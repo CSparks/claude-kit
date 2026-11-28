@@ -463,6 +463,11 @@ await test('a caller search piped through head sees every file: whole-identifier
     assert.ok(head(ring).includes('src/trailer/lay.rs:1'), 'the import row itself sits inside the first ten lines');
     const one = await codeVerbRows('code', ['least_plot', '--path', 'src/layout'], g);
     assert.ok(one.every((x) => x.loc), 'a short answer carries no header row');
+    const colon = await codeVerbRows('code', ['ring::', '--lang', 'rust'], g);
+    assert.match(colon[0].text, /^\d+ hit\(s\) in \d+ file\(s\)/, 'a pattern ending in a colon under --lang rust answers, header first (KIT-T1626)');
+    assert.ok(locs(colon).includes('src/trailer/lay.rs:1'));
+    w('src/rules.rs', 'pub struct Rules {\n    pub pad_levelling: bool,\n}\n');
+    assert.deepEqual(locs(await codeVerbRows('code', ['pad_levelling:', '--lang', 'rust'], g)), ['src/rules.rs:2']);
   } finally { rmSync(g, { recursive: true, force: true }); }
 });
 
