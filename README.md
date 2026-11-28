@@ -308,7 +308,8 @@ for sessions still inside them; the query cache is shared across shas.
 **Bare commands** (`q`, `t`, `cap`, `code-graph`, `builds` and the other `bin/` shims, sh and `.cmd`) likewise run their script from `current/scripts` when it is published, even when `PATH` names a checkout's `bin` (KIT-T1633); `CLAUDE_KIT_LIVE=1` or `node scripts/<name>.mjs` runs the working tree.
 
 **Writer loop — live in your session:** `node scripts/dev-link.mjs --live` points the installed plugin at this
-working repo (junction): edit the repo, `/reload-plugins`, no version bump. `node scripts/dev-link.mjs` with no
+working repo (junction): edit the repo, `/reload-plugins`, no version bump. The bare commands still run the
+published runtime; set `CLAUDE_KIT_LIVE=1` in the shell to run them from the repo too. `node scripts/dev-link.mjs` with no
 flag points it back at the sealed runtime; `--unlink` restores the frozen snapshot. `/plugin update` replaces
 the link with a fresh snapshot, so re-run bootstrap or dev-link afterwards.
 
