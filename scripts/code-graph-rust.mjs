@@ -1,14 +1,14 @@
 // code-graph-rust.mjs — resolves the Rust paths rustImports extracts to repo files (KIT-T1627):
 // `mod x;` (with `#[path]`), `crate::`, `self::`, `super::`, a child module named bare, and
-// other workspace crates by their Cargo package or `[lib]` name (dependency renames included).
+// other crates as Cargo names them (code-graph-cargo.mjs).
 // A path walks module files as far as they go; a leftover name that one `pub use` in the landed
 // file re-exports adds that target too, one level deep.
 //
 //   const resolve = rustResolver(absRoot, files);   // files: code-graph file records
 //   resolve('src/a.rs', 'crate::ring::Strip')        // -> ['src/ring.rs']
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { posix } from 'node:path';
+import { cargoIndex } from './code-graph-cargo.mjs';
 
 const CRATE_ROOT_DIRS = /^(?:tests|examples|benches|src\/bin)\/[^/]+\.rs$/;
 const ROOT_NAMES = new Set(['lib.rs', 'main.rs', 'build.rs']);
@@ -16,65 +16,14 @@ const ROOT_NAMES = new Set(['lib.rs', 'main.rs', 'build.rs']);
 const dirOf = (rel) => { const d = posix.dirname(rel); return d === '.' ? '' : d; };
 const under = (dir, rel) => (dir ? `${dir}/${rel}` : rel);
 const baseOf = (rel) => posix.basename(rel);
-const crateIdent = (name) => name.replace(/-/g, '_');
-
-export function parseManifest(text) {
-  const out = { name: null, libName: null, libPath: null, renames: new Map() };
-  let section = '';
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.replace(/\s#.*$/, '').trim();
-    const sec = line.match(/^\[\[?(?<name>[^\]]+)\]\]?$/);
-    if (sec) { section = sec.groups.name.trim(); continue; }
-    const kv = line.match(/^(?<key>[\w-]+)\s*=\s*"(?<value>[^"]*)"/);
-    if (kv && section === 'package' && kv.groups.key === 'name') out.name = kv.groups.value;
-    if (kv && section === 'lib' && kv.groups.key === 'name') out.libName = kv.groups.value;
-    if (kv && section === 'lib' && kv.groups.key === 'path') out.libPath = kv.groups.value;
-    const dep = section.match(/(?:^|\.)(?:dev-|build-)?dependencies(?:\.(?<alias>[\w-]+))?$/);
-    if (!dep) continue;
-    if (dep.groups.alias && kv && kv.groups.key === 'package') {
-      out.renames.set(crateIdent(dep.groups.alias), crateIdent(kv.groups.value));
-    }
-    const inline = line.match(/^(?<alias>[\w-]+)\s*=\s*\{.*\bpackage\s*=\s*"(?<pkg>[^"]+)"/);
-    if (inline) out.renames.set(crateIdent(inline.groups.alias), crateIdent(inline.groups.pkg));
-  }
-  return out;
-}
 
 export function rustResolver(absRoot, files) {
   const fileSet = new Set(files.map((f) => f.path));
   const byPath = new Map(files.map((f) => [f.path, f]));
   const has = (rel) => fileSet.has(rel);
-
-  const manifestDirCache = new Map();
-  const manifests = new Map();
-  function crateDirOf(rel) {
-    const dir = dirOf(rel);
-    if (manifestDirCache.has(dir)) return manifestDirCache.get(dir);
-    let found = null;
-    const file = join(absRoot, dir, 'Cargo.toml');
-    if (existsSync(file)) {
-      const m = parseManifest(readFileSync(file, 'utf8'));
-      if (m.name) { found = dir; manifests.set(dir, m); }
-    }
-    if (found === null && dir) found = crateDirOf(dir);
-    manifestDirCache.set(dir, found);
-    return found;
-  }
-
   const rustFiles = files.filter((f) => f.lang === 'rust').map((f) => f.path);
-  const crates = new Map();
+  const { crateDirOf, manifestAt, crateNamed } = cargoIndex(absRoot, has);
   for (const rel of rustFiles) crateDirOf(rel);
-  for (const [dir, m] of manifests) {
-    const lib = posix.normalize(under(dir, m.libPath || 'src/lib.rs'));
-    if (!has(lib)) continue;
-    crates.set(crateIdent(m.name), lib);
-    if (m.libName) crates.set(crateIdent(m.libName), lib);
-  }
-  const crateNamed = (from, name) => {
-    const dir = crateDirOf(from);
-    const renamed = dir !== null ? manifests.get(dir).renames.get(name) : undefined;
-    return crates.get(renamed || name) || null;
-  };
 
   function isRootShaped(rel) {
     if (ROOT_NAMES.has(baseOf(rel))) return true;
@@ -121,7 +70,7 @@ export function rustResolver(absRoot, files) {
     if (isRootShaped(top)) return top;
     const dir = crateDirOf(rel);
     if (dir === null) return null;
-    return [under(dir, manifests.get(dir).libPath || 'src/lib.rs'), under(dir, 'src/main.rs')]
+    return [under(dir, manifestAt(dir).libPath || 'src/lib.rs'), under(dir, 'src/main.rs')]
       .map((p) => posix.normalize(p)).find(has) || null;
   }
 

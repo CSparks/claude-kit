@@ -26,6 +26,7 @@ import { wantsHelp } from './cli-help.mjs';
 import { FAMILIES, RELATIVE_IMPORT_TARGETS } from './code-graph-families.mjs';
 import { rustImports } from './code-graph-rust-extract.mjs';
 import { rustEdges, rustResolver } from './code-graph-rust.mjs';
+import { indexRoots } from './code-index-source.mjs';
 import { isMain } from './is-main.mjs';
 import { legacyDir } from '../hooks/lib/config.mjs';
 import { underLegacy } from '../hooks/lib/legacy-paths.mjs';
@@ -116,9 +117,9 @@ function familyFor(ext) {
 }
 
 // Prefer git for the file list: `ls-files` (tracked) + untracked-but-not-ignored. This
-// respects .gitignore AND excludes submodule internals for free (a submodule is one
-// gitlink entry, not its files). Returns absolute source paths, or null if `root` isn't
-// a git repo / git is unavailable — caller falls back to a raw FS walk.
+// respects .gitignore; a submodule is one gitlink entry here, its files come from its own
+// root (listSourceFiles). Returns absolute source paths, or null if `root` isn't a git repo /
+// git is unavailable — caller falls back to a raw FS walk.
 function gitFiles(root) {
   try {
     const opts = { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
@@ -222,13 +223,13 @@ function resolveImport(spec, fromFileAbs, root, fileSet) {
   return null;
 }
 
-// Absolute paths of the source files for a repo (git-aware when possible, else a walk).
-// Exported so the maintenance hook can stat them for a cheap staleness check without
-// reading + parsing every file.
+// Absolute paths of the source files for a repo and the framework submodules q code searches
+// (indexRoots, KIT-T1630), git-aware when possible, else a walk. Exported so the maintenance
+// hook can stat them for a cheap staleness check without reading + parsing every file.
 // Frozen legacy code (`legacy_dir` in .ai/config.yml, KIT-T989) is left out unless `legacy` asks for it.
 export function listSourceFiles(root, { legacy = false } = {}) {
   const absRoot = resolve(root);
-  const all = gitFiles(absRoot) || walk(absRoot);
+  const all = [...new Set(indexRoots(absRoot).flatMap(({ dir }) => gitFiles(dir) || walk(dir)))];
   const dir = legacy ? '' : legacyDir(absRoot);
   return dir ? all.filter((f) => !underLegacy(absRoot, dir, f)) : all;
 }

@@ -61,11 +61,12 @@ const STORE = /\.ai[\\/]|(?:^|[\s"'=\\/])\.ai(?=$|[\s"'])|(?:^|[\s"'=])\.?[\\/]?
 const RECURSIVE_FLAG = /(?:^|\s)(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive|--include\b|--include-dir\b)/;
 const FILEISH = /\.[A-Za-z0-9]{1,6}$/; // a concrete file arg (has an extension)
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/; // `FOO=1 rg x crates/` runs rg: the prefix names no tool
-// Extensions where code-graph resolves the MODULE graph (relative-import edges: JS/TS), so a
-// grep q cannot answer exactly still has a full code-graph answer and is blocked. Other source
-// (Rust, Python, Go, C-family: definitions only, no import edges; WGSL, GLSL, TOML: not at all)
-// has no full answer there, so such greps are allowed (KIT-T085, KIT-T424).
-const IMPORT_GRAPH_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx', '.tsx', '.vue', '.svelte']);
+// Extensions where code-graph resolves the MODULE graph (JS/TS relative imports; Rust modules and
+// crates, submodules included), so a grep q cannot answer exactly still has a full code-graph
+// answer and is blocked. Other source (Python, Go, C-family: definitions only; WGSL, GLSL, TOML:
+// not at all) has no full answer there, so such greps are allowed (KIT-T085, KIT-T424, KIT-T1630).
+const IMPORT_GRAPH_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.jsx', '.tsx', '.vue', '.svelte', '.rs']);
+const RG_TYPE_EXT = { python: 'py', bash: 'sh', rust: 'rs' };
 const DEFINITION_LANGS = FAMILIES.map((f) => f.name).join(', ');
 // Detects --include=*.rs / --include=*.wgsl / -g '*.rs' style glob flags, or a path/dir
 // argument that ends in a non-indexed extension or a dir segment that implies one
@@ -96,7 +97,7 @@ function targetsOnlyNonIndexedExtensions(c) {
     const lang = m[1].toLowerCase();
     // Map known rg type-names that are non-indexed source langs.
     if (['rust', 'wgsl', 'glsl', 'hlsl', 'py', 'python', 'c', 'cpp', 'go', 'java', 'kotlin', 'swift', 'ruby', 'sh', 'bash', 'fish', 'toml', 'yaml'].includes(lang)) {
-      exts.add('.' + (lang === 'python' ? 'py' : lang === 'bash' ? 'sh' : lang));
+      exts.add('.' + (RG_TYPE_EXT[lang] || lang));
     }
     if (['js', 'javascript', 'ts', 'typescript'].includes(lang)) exts.add('.js');
   }
@@ -478,9 +479,9 @@ function graphMsg(c, paths = []) {
     ...targetedLookLines(Boolean(grepInput)),
     '',
     `NOTE: code-graph indexes definitions (defines / surface / duplicate-defines) for ${DEFINITION_LANGS};`,
-    'import edges (importers-of, entry-points) resolve for JS/TS relative imports only, and submodule',
-    'contents are not indexed. A grep scoped to non-JS/TS source (--include=*.rs, --include=*.wgsl,',
-    '-t rust, etc.) that q code cannot answer exactly is ALLOWED (KIT-T085).',
+    'import edges (importers-of) resolve for JS/TS relative imports and Rust modules and crates, framework',
+    'submodules included. A grep scoped to other source (--include=*.py, --include=*.wgsl, -t go, etc.)',
+    'that q code cannot answer exactly is ALLOWED (KIT-T085).',
     '',
   ].join('\n');
 }

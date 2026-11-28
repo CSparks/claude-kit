@@ -169,13 +169,18 @@ expect('allows reading ONE named decision ITEM file (KIT-T272)', run(d, 'cat .ai
 expect('allows reading ONE named ticket ITEM file (KIT-T272)', run(d, 'sed -n 1,5p .ai/tickets/KIT-T001.md').code, 0);
 expect('blocks multi-file store read (not "one specific")', run(d, 'cat .ai/config.yml .ai/SESSION.md').code, 2);
 
-// KIT-T085 — a Rust/WGSL grep the code index cannot answer exactly is allowed: code-graph
-// resolves import edges for JS/TS only, so blocking other source discovery is a dead end.
+// KIT-T085 — a WGSL/Python grep the code index cannot answer exactly is allowed: code-graph
+// resolves import edges for JS/TS and Rust only, so blocking other source discovery is a dead end.
 expect('redirects grep --include=*.rs to the code index (KIT-T101)', run(d, 'grep -rn "set_environment" --include=*.rs src/').code, 2);
 expect('redirects grep --include=*.wgsl to the code index (KIT-T101)', run(d, 'grep -rn "terrain" --include=*.wgsl src/shaders/').code, 2);
 expect('the redirect names the exact q equivalent', /q\.mjs" code terrain --lang wgsl --path src\/shaders/.test(run(d, 'grep -rn "terrain" --include=*.wgsl src/shaders/').err), true);
 expect('redirects rg -t rust to the code index (KIT-T101)', run(d, 'rg -t rust "fn spawn"').code, 2);
-expect('still allows a Rust grep the index cannot answer exactly (-v)', run(d, 'rg -v -t rust "fn spawn"').code, 0);
+{
+  const rustInverse = run(d, 'rg -v -t rust "fn spawn"');
+  expect('KIT-T1630: a Rust grep the index cannot answer exactly gets the code-graph redirect (-v)', rustInverse.code === 2 && /--query importers-of/.test(rustInverse.err), true);
+  expect('KIT-T1630: the same grep with --include=*.rs is judged alike', run(d, 'rg -v --include=*.rs "fn spawn"').code, 2);
+  expect('still allows a Python grep the index cannot answer exactly (-v)', run(d, 'rg -v -t py "def spawn"').code, 0);
+}
 expect('allows find . -name "*.rs" (Rust — not indexed)', run(d, 'find . -name "*.rs"').code, 0);
 expect('allows find . -name "*.wgsl" (WGSL — not indexed)', run(d, 'find . -name "*.wgsl"').code, 0);
 expect('redirects rg --include=*.rs to the code index (KIT-T101)', run(d, 'rg --include=*.rs "impl Vehicle"').code, 2);
