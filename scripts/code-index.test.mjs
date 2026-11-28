@@ -433,6 +433,32 @@ await test('q code answers a grep-style pattern, a --lang list, an absolute --pa
   } finally { rmSync(g, { recursive: true, force: true }); }
 });
 
+// KIT-T1625: two callers a `q code … | head` caller search lost below the cut.
+await test('a caller search piped through head sees every file: whole-identifier hits rank first, a long answer opens with its file list', async () => {
+  const g = mkdtempSync(join(tmpdir(), 'ci-callers-'));
+  const w = (rel, text) => { mkdirSync(dirname(join(g, rel)), { recursive: true }); writeFileSync(join(g, rel), text); };
+  const many = (n, line) => Array.from({ length: n }, (_, i) => line.replace('#', String(i))).join('\n') + '\n';
+  w('src/lots.rs', 'pub(crate) const LEAST_SIDE_M: f64 = 4.0;\nconst LEAST_DEPTH_SHARE: f64 = 0.5;\nconst LEAST_DEPTH_CAP_M: f64 = 20.0;\n'
+    + many(5, 'fn s#() -> f64 { LEAST_SIDE_M.max(LEAST_DEPTH_SHARE) }') + 'use crate::ring::Strip;\n');
+  w('src/layout/settle/lots.rs', 'use crate::lots::least_plot;\nfn a() { least_plot(); }\nfn b() { least_plot(); }\n');
+  w('src/rounding.rs', 'use crate::lots::LEAST_SIDE_M;\nfn c() { LEAST_SIDE_M; }\nfn d() { LEAST_SIDE_M; }\n');
+  w('src/ring.rs', 'pub fn ring() {}\n');
+  w('src/trailer/lay.rs', 'use crate::ring::{ring, Strip};\nfn e() { ring(); }\n');
+  for (const k of ['a', 'b', 'c', 'd', 'e']) w(`src/names/${k}.rs`, many(3, 'let n# = String::new();'));
+  const head = (r) => r.slice(0, 10).map((x) => `${x.loc}  ${x.text}`).join('\n');
+  try {
+    const consts = await codeVerbRows('code', ['LEAST_SIDE_M|least_plot|LEAST_DEPTH', '--regex', '--path', 'src'], g);
+    assert.match(consts[0].text, /^\d+ hit\(s\) in 3 file\(s\)/, 'a long answer over several files opens with its totals');
+    assert.ok(head(consts).includes('rounding.rs'), 'rounding.rs is named inside the first ten lines');
+    const ring = await codeVerbRows('code', ['ring::', '--path', 'src'], g);
+    const files = [...new Set(locs(ring).map((l) => l.split(':')[0]))];
+    assert.deepEqual(files.slice(0, 2).sort(), ['src/lots.rs', 'src/trailer/lay.rs'], 'whole-identifier hits rank above String:: and the like');
+    assert.ok(head(ring).includes('src/trailer/lay.rs:1'), 'the import row itself sits inside the first ten lines');
+    const one = await codeVerbRows('code', ['least_plot', '--path', 'src/layout'], g);
+    assert.ok(one.every((x) => x.loc), 'a short answer carries no header row');
+  } finally { rmSync(g, { recursive: true, force: true }); }
+});
+
 rmSync(deco, { recursive: true, force: true });
 rmSync(root, { recursive: true, force: true });
 rmSync(cache, { recursive: true, force: true });

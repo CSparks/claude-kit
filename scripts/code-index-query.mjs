@@ -17,6 +17,7 @@ import { addPath, pathHintRows, strayPathRows, unindexedPath } from './q-code-pa
 import { scanPathRows } from './q-scan-path.mjs';
 import { dropLegacy, legacyTest } from './q-legacy.mjs';
 import { multilineRegex, multilineSpans, renderSpans } from './q-multiline.mjs';
+import { answerHeader, wholeHitTester } from './q-code-rank.mjs';
 
 export const DEFAULT_LIMIT = 40;
 const MIN_LITERAL = 3;
@@ -244,6 +245,7 @@ async function codeVerb(root, text, flags, refresh) {
   const spanRe = flags.multiline ? multilineRegex(text, flags) : null;
   const matcher = flags.multiline ? null : buildMatcher(text, flags);
   if (!(spanRe || matcher)) return [{ loc: '', text: `invalid pattern: ${text}` }];
+  const whole = matcher && wholeHitTester(text, flags);
   const kinds = flags.kinds || DEFAULT_KINDS;
   const idx = await refresh(root, { tickets: kinds.includes('ticket') });
   const dropped = excluder(flags);
@@ -259,8 +261,9 @@ async function codeVerb(root, text, flags, refresh) {
       continue;
     }
     const hits = [];
-    splitLines(body).forEach((l, i) => { if (matcher(l)) hits.push(i); });
-    if (hits.length) perFile.push({ path: c.path, text: body, hits });
+    const lines = splitLines(body);
+    lines.forEach((l, i) => { if (matcher(l)) hits.push(i); });
+    if (hits.length) perFile.push({ path: c.path, text: body, hits, whole: whole ? hits.filter((i) => whole(lines[i])).length : hits.length });
   }
   const defLines = new Set();
   if (idx.handle && /^[A-Za-z_]\w*$/.test(text) && !flags.regex) {
@@ -271,7 +274,7 @@ async function codeVerb(root, text, flags, refresh) {
   if (!perFile.length) return emptyResult(root, text, flags, refresh, memFilter(idx.files, flags, kinds).length);
   if (defLines.size) for (const f of perFile) f.rank = f.hits.some((i) => defLines.has(`${f.path}:${i + 1}`)) ? 0 : 1;
   const rank = (f) => f.rank ?? 1;
-  perFile.sort((a, b) => rank(a) - rank(b) || b.hits.length - a.hits.length || byName(a.path, b.path));
+  perFile.sort((a, b) => rank(a) - rank(b) || b.whole - a.whole || b.hits.length - a.hits.length || byName(a.path, b.path));
   if (flags.filesOnly || flags.count) return perFile.map((f) => ({ loc: f.path, text: flags.count ? String(f.hits.length) : `${f.hits.length} hit(s)` }));
   if (spanRe) return renderSpans(perFile, flags, { clip, splitLines });
   return renderHits(perFile, flags, flags.only ? buildExtractor(text, flags) : null);
@@ -334,7 +337,8 @@ function renderHits(perFile, flags, extract) {
     }
   }
   if (flags.limit && total > shown) rows.push({ loc: '', text: `+${total - shown} more hit(s) in ${perFile.length} file(s) — --limit 0 for all` });
-  return rows;
+  const header = !extract && answerHeader(perFile, rows);
+  return header ? [header, ...rows] : rows;
 }
 
 // Symbols of the listed files, extracted here: the answer when there is no index to ask.
