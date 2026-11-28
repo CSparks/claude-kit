@@ -119,12 +119,12 @@ export function buildMatcher(text, flags) {
 export function buildExtractor(text, flags) {
   try {
     if (flags.fuzzy && !flags.regex) {
-      const terms = text.split(/s+/).filter(Boolean).map(escapeRe);
+      const terms = text.split(/\s+/).filter(Boolean).map(escapeRe);
       const re = new RegExp(terms.join('|'), 'gi');
       return (line) => line.match(re) || [];
     }
     let src = flags.regex ? text : escapeRe(text);
-    if (flags.word) src = `\b(?:${src})\b`;
+    if (flags.word) src = `\\b(?:${src})\\b`;
     const re = new RegExp(src, flags.ignoreCase ? 'gi' : 'g');
     return (line) => [...line.matchAll(re)].map((m) => m[0]).filter(Boolean);
   } catch {

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { classify, extractSymbols } from './code-index-extract.mjs';
 import { execFileSync } from 'node:child_process';
 import { listIndexable, refreshIndex } from './code-index.mjs';
-import { buildMatcher, codeVerbRows, ftsCodeDefs, ftsDocLines, parseCodeArgs, prefilter } from './code-index-query.mjs';
+import { buildExtractor, buildMatcher, codeVerbRows, ftsCodeDefs, ftsDocLines, parseCodeArgs, prefilter } from './code-index-query.mjs';
 import { resolveEngine } from './db-engine.mjs';
 
 let pass = 0;
@@ -176,8 +176,15 @@ await test('q code: -i, -w, --regex, --fuzzy, --lang, --path, -C, -l, -c, --limi
   assert.match((await rows('code', ['camp', '--lang', 'rust', '-c']))[0].text, /^\d+$/);
   assert.deepEqual(await rows('code', ['(?<=async fn )\\w+', '--regex', '--lang', 'rust', '--path', 'src/sim.rs', '-o']), [{ loc: 'src/sim.rs:13', text: 'spawn' }], '-o prints the matched text only');
   assert.deepEqual((await rows('code', ['Wake', '--path', 'rapid-game', '-o'])).map((r) => r.text), ['Wake']);
+  assert.deepEqual((await rows('code', ['Camp', '--path', 'src/sim.rs', '-w', '-o'])).map((r) => r.text), ['Camp', 'Camp', 'Camp'], '-o -w extracts whole-word hits (KIT-T1628)');
+  assert.deepEqual((await rows('code', ['spawn async', '--path', 'src/sim.rs', '--fuzzy', '-o'])).map((r) => r.text), ['async', 'spawn'], '-o --fuzzy splits terms on whitespace (KIT-T1628)');
   const limited = await rows('code', ['camp', '--limit', '1', '--kind', 'code,doc,config']);
   assert.match(limited[limited.length - 1].text, /more hit\(s\).*--limit 0/);
+});
+
+await test('buildExtractor: -w keeps word boundaries, --fuzzy splits on whitespace, not the letter s (KIT-T1628)', () => {
+  assert.deepEqual(buildExtractor('foo', { word: true })('a foo b foobar'), ['foo']);
+  assert.deepEqual(buildExtractor('class list', { fuzzy: true })('the list of class names'), ['list', 'class']);
 });
 
 await test('definitions rank before plain mentions', async () => {
