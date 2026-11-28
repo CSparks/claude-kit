@@ -1,2 +1,7 @@
 #!/bin/sh
-exec node "$(dirname "$0")/../scripts/move-lines.mjs" "$@"
+# Runs the published kit runtime's copy of the script; CLAUDE_KIT_LIVE=1 runs this checkout's copy (KIT-T1633).
+script=scripts/move-lines.mjs
+target="$(dirname "$0")/../$script"
+runtime="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current/$script"
+if [ "$CLAUDE_KIT_LIVE" != 1 ] && [ -f "$runtime" ]; then target=$runtime; fi
+exec node "$target" "$@"

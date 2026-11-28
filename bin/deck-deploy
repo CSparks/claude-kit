@@ -1,3 +1,8 @@
 #!/bin/sh
 # The harness exposes <plugin>/bin on PATH — these shims are what make the documented bare names real (KIT-T180).
-exec node "$(dirname "$0")/../scripts/deck-deploy.mjs" "$@"
+# Runs the published kit runtime's copy of the script; CLAUDE_KIT_LIVE=1 runs this checkout's copy (KIT-T1633).
+script=scripts/deck-deploy.mjs
+target="$(dirname "$0")/../$script"
+runtime="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current/$script"
+if [ "$CLAUDE_KIT_LIVE" != 1 ] && [ -f "$runtime" ]; then target=$runtime; fi
+exec node "$target" "$@"

@@ -305,6 +305,7 @@ at `current`. Run bootstrap once after the first publish, and again after any ch
 or the private overlay: a publish never recomposes `~/.claude/CLAUDE.md`, so sessions keep the contract text of the last bootstrap run.
 **Hooks** run the sealed copy whatever the plugin root is: `hooks/compat-run.mjs` is a tiny stable launcher that loads `compat-core.mjs` and the hook scripts from `current/hooks` when a published copy exists (`--live` as the first argument or `CLAUDE_KIT_LIVE=1` selects the working tree; a published core that fails to load falls back to the working tree). A hook CODE change therefore reaches every session at its next event after `publish:runtime`, with no restart; only a NEW `hooks.json` entry needs a plugin reload, because registrations are read at session start. The last 3 shas stay
 for sessions still inside them; the query cache is shared across shas.
+**Bare commands** (`q`, `t`, `cap`, `code-graph`, `builds` and the other `bin/` shims, sh and `.cmd`) likewise run their script from `current/scripts` when it is published, even when `PATH` names a checkout's `bin` (KIT-T1633); `CLAUDE_KIT_LIVE=1` or `node scripts/<name>.mjs` runs the working tree.
 
 **Writer loop — live in your session:** `node scripts/dev-link.mjs --live` points the installed plugin at this
 working repo (junction): edit the repo, `/reload-plugins`, no version bump. `node scripts/dev-link.mjs` with no

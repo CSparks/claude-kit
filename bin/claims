@@ -1,3 +1,8 @@
 #!/bin/sh
 # Release the file claims and write holds of an agent that died without a stop event (KIT-T1287): `claims --release <agent id> --reason "<why>"`. Main thread only.
-exec node "$(dirname "$0")/../scripts/claims.mjs" "$@"
+# Runs the published kit runtime's copy of the script; CLAUDE_KIT_LIVE=1 runs this checkout's copy (KIT-T1633).
+script=scripts/claims.mjs
+target="$(dirname "$0")/../$script"
+runtime="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current/$script"
+if [ "$CLAUDE_KIT_LIVE" != 1 ] && [ -f "$runtime" ]; then target=$runtime; fi
+exec node "$target" "$@"

@@ -1,4 +1,9 @@
 #!/bin/sh
 # Who is building on this machine, how many cores each holds, who waits (KIT-D135). `builds --audit` adds project settings over the budget.
 # `builds --wait <file>` waits once until no build compiles that file (KIT-T1142).
-exec node "$(dirname "$0")/../scripts/broker/build-status.mjs" "$@"
+# Runs the published kit runtime's copy of the script; CLAUDE_KIT_LIVE=1 runs this checkout's copy (KIT-T1633).
+script=scripts/broker/build-status.mjs
+target="$(dirname "$0")/../$script"
+runtime="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current/$script"
+if [ "$CLAUDE_KIT_LIVE" != 1 ] && [ -f "$runtime" ]; then target=$runtime; fi
+exec node "$target" "$@"

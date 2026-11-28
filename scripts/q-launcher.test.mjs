@@ -3,7 +3,8 @@
 // space (C:\Users\Chris Sparks). Drives every launcher this machine can run, two ways:
 //   1. cwd inside a space-named project, real q.mjs: `q open` returns the project's ticket.
 //   2. the launcher installed under a space-named kit dir: arguments and cwd arrive intact.
-// ISOLATION: CLAUDE_KIT_REGISTRY and CLAUDE_PLUGIN_ROOT point under a temp dir.
+// ISOLATION: CLAUDE_KIT_REGISTRY and CLAUDE_PLUGIN_ROOT point under a temp dir; CLAUDE_KIT_RUNTIME names no
+// published runtime, so each launcher runs the q.mjs beside it (runtime resolution: bin-runtime.test.mjs).
 
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,7 +31,9 @@ const env = {
   ...process.env,
   CLAUDE_KIT_REGISTRY: registry,
   CLAUDE_PLUGIN_ROOT: join(tmpRoot, 'plugin'),
+  CLAUDE_KIT_RUNTIME: join(tmpRoot, 'no-runtime'),
 };
+delete env.CLAUDE_KIT_LIVE;
 
 const quoteAll = (args) => args.map((a) => `"${a}"`).join(' ');
 const viaCmd = (shim, args, cwd) => spawnSync('cmd.exe', ['/d', '/s', '/c', `""${shim}" ${quoteAll(args)}"`],
