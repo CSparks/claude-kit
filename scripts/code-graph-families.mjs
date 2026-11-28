@@ -3,13 +3,15 @@
 // (group 1 = symbol name, with a kind). code-graph.mjs applies it; the query-gate reads it to
 // state which languages the graph covers (KIT-T424).
 //
-// Import EDGES resolve only for relative specifiers (`./x`, `../y`), which in practice is the
-// js family; every other family contributes definitions and external import nodes.
+// `resolvesImports` marks a family whose imports become edges to repo files: js through relative
+// specifiers (`./x`), rust through module and crate paths (code-graph-rust.mjs, which reads Rust
+// imports itself). The other families contribute definitions and external import nodes only.
 
 export const FAMILIES = [
   {
     name: 'js',
     exts: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx'],
+    resolvesImports: true,
     imports: [
       /^\s*import\b[^'"]*['"]([^'"]+)['"]/,
       /\brequire\(\s*['"]([^'"]+)['"]\s*\)/,
@@ -34,7 +36,8 @@ export const FAMILIES = [
   {
     name: 'rust',
     exts: ['.rs'],
-    imports: [/^\s*use\s+([\w:]+)/, /^\s*(?:pub\s+)?mod\s+(\w+)/],
+    resolvesImports: true,
+    imports: [],
     defs: [
       [/^\s*(?:pub\s+)?(?:async\s+)?fn\s+([A-Za-z_]\w*)/, 'function'],
       [/^\s*(?:pub\s+)?(?:struct|enum|trait|type)\s+([A-Za-z_]\w*)/, 'type'],

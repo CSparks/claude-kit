@@ -24,6 +24,8 @@ import { execFileSync } from 'node:child_process';
 import { loadTreeSitter } from './treesitter.mjs';
 import { wantsHelp } from './cli-help.mjs';
 import { FAMILIES } from './code-graph-families.mjs';
+import { rustImports } from './code-graph-rust-extract.mjs';
+import { rustEdges, rustResolver } from './code-graph-rust.mjs';
 import { isMain } from './is-main.mjs';
 import { legacyDir } from '../hooks/lib/config.mjs';
 import { underLegacy } from '../hooks/lib/legacy-paths.mjs';
@@ -82,8 +84,9 @@ export function coverageOf(files) {
 // A query's non-answer is only trustworthy when the index actually COVERS the question (KIT-T272,
 // KIT-T168/T243). An EMPTY index answering `[]` reads as "no match" when it means "nothing indexed"
 // — the silent failure agents route around. Return a diagnostic string (caller prints it + exits
-// non-zero) or null when the empty result is a genuine "no match".
-export function notIndexedDiagnostic(graph, query, arg) {
+// non-zero) or null when the empty result is a genuine "no match". An empty importers-of on a
+// file whose language has no import resolution is the same non-answer (KIT-T1627).
+export function notIndexedDiagnostic(graph, query, arg, result = null) {
   if (graph.files.length === 0) {
     return `code-graph: NOT-INDEXED — 0 source files indexed at ${graph.root}. The graph is empty ` +
       `(no JS/TS or known-source files here, or an unbuilt/foreign repo), so '${query}' cannot be ` +
@@ -91,11 +94,17 @@ export function notIndexedDiagnostic(graph, query, arg) {
       `by the query-gate for non-JS/TS source).`;
   }
   if ((query === 'surface' || query === 'importers-of') && arg && FILEISH.test(arg)) {
-    const known = graph.files.some((f) => f.path === arg);
+    const known = graph.files.find((f) => f.path === arg);
     if (!known) {
       return `code-graph: PATH-NOT-INDEXED — '${arg}' is not in the graph (${graph.files.length} files ` +
         `indexed). Check the path or spelling; the file's language may be un-indexed. An empty result ` +
         `here means "unknown path", not "no surface".`;
+    }
+    const resolved = FAMILIES.some((f) => f.name === known.lang && f.resolvesImports);
+    if (query === 'importers-of' && !resolved && Array.isArray(result) && !result.length) {
+      return `code-graph: IMPORTS-NOT-RESOLVED — '${arg}' is indexed, but code-graph does not resolve ` +
+        `${known.lang} imports to files, so [] here is NOT "no importers". Search for the module's name ` +
+        `with q code instead.`;
     }
   }
   return null;
@@ -143,9 +152,11 @@ async function extractFile(absPath, root, ts) {
   const text = readFileSync(absPath, 'utf8');
   const lines = text.split(/\r?\n/);
 
-  // Imports stay heuristic (language-agnostic, works well) regardless of tree-sitter.
-  const importRules = [...(fam ? fam.imports : []), ...GENERIC.imports];
-  const imports = new Set();
+  // Imports stay heuristic (language-agnostic, works well) regardless of tree-sitter; Rust reads
+  // whole statements (code-graph-rust-extract.mjs).
+  const rust = fam && fam.name === 'rust' ? rustImports(text) : null;
+  const importRules = rust ? [] : [...(fam ? fam.imports : []), ...GENERIC.imports];
+  const imports = new Set(rust ? rust.imports : []);
   for (const line of lines) {
     for (const re of importRules) {
       const m = line.match(re);
@@ -191,6 +202,7 @@ async function extractFile(absPath, root, ts) {
     symbols,
     refs,
     precise,
+    ...(rust ? { paths: rust.paths, reexports: rust.reexports } : {}),
   };
 }
 
@@ -246,7 +258,9 @@ export async function buildGraph(root, { legacy = false } = {}) {
   files.sort((a, b) => a.path.localeCompare(b.path));
   const fileSet = new Set(files.map((f) => f.path));
   const edges = [];
+  const resolveRust = rustResolver(absRoot, files);
   for (const f of files) {
+    if (f.lang === 'rust') { edges.push(...rustEdges(f, resolveRust)); continue; }
     const fromAbs = join(absRoot, f.path);
     for (const spec of f.imports) {
       const to = resolveImport(spec, fromAbs, absRoot, fileSet);
@@ -511,7 +525,7 @@ async function main() {
     // caller sees the tool concede it cannot help (KIT-T272), so a silent fallback has nothing to
     // hide behind. entry-points builds its own list (never [] from a missing index), so skip it.
     if (query !== 'entry-points') {
-      const diag = notIndexedDiagnostic(graph, query, queryArg);
+      const diag = notIndexedDiagnostic(graph, query, queryArg, result);
       if (diag) {
         process.stderr.write(diag + '\n');
         process.stdout.write(JSON.stringify(result, null, 2) + '\n');
