@@ -175,14 +175,16 @@ export function rustResolver(absRoot, files) {
   return resolve;
 }
 
-// One Rust file's edges: each import resolved to files (or kept as an external node), plus each
-// qualified path in code that resolves, one edge per target.
+const IN_CRATE = /^(?:(?:crate|self|super)(?:::|$)|mod )/;
+
+// One Rust file's edges: each import resolved to files, an unresolved one kept as an external node
+// unless it names the file's own crate, plus each qualified path in code that resolves.
 export function rustEdges(file, resolve) {
   const edges = new Map();
   const edge = (to, kind, external) => ({ from: file.path, to, kind, external });
   for (const spec of file.imports) {
     const targets = resolve(file.path, spec);
-    if (!targets.length) edges.set(spec, edge(spec, 'import', true));
+    if (!targets.length && !IN_CRATE.test(spec)) edges.set(spec, edge(spec, 'import', true));
     for (const t of targets) edges.set(t, edge(t, 'import', false));
   }
   for (const spec of file.paths || []) {

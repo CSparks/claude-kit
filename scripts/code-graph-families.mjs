@@ -6,6 +6,8 @@
 // `resolvesImports` marks a family whose imports become edges to repo files: js through relative
 // specifiers (`./x`), rust through module and crate paths (code-graph-rust.mjs, which reads Rust
 // imports itself). The other families contribute definitions and external import nodes only.
+// RELATIVE_IMPORT_TARGETS are component files with no family that js reaches by relative import.
+export const RELATIVE_IMPORT_TARGETS = ['.vue', '.svelte'];
 
 export const FAMILIES = [
   {

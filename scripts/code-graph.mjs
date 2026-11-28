@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { loadTreeSitter } from './treesitter.mjs';
 import { wantsHelp } from './cli-help.mjs';
-import { FAMILIES } from './code-graph-families.mjs';
+import { FAMILIES, RELATIVE_IMPORT_TARGETS } from './code-graph-families.mjs';
 import { rustImports } from './code-graph-rust-extract.mjs';
 import { rustEdges, rustResolver } from './code-graph-rust.mjs';
 import { isMain } from './is-main.mjs';
@@ -100,7 +100,8 @@ export function notIndexedDiagnostic(graph, query, arg, result = null) {
         `indexed). Check the path or spelling; the file's language may be un-indexed. An empty result ` +
         `here means "unknown path", not "no surface".`;
     }
-    const resolved = FAMILIES.some((f) => f.name === known.lang && f.resolvesImports);
+    const resolved = FAMILIES.some((f) => f.name === known.lang && f.resolvesImports)
+      || RELATIVE_IMPORT_TARGETS.includes(extname(arg));
     if (query === 'importers-of' && !resolved && Array.isArray(result) && !result.length) {
       return `code-graph: IMPORTS-NOT-RESOLVED — '${arg}' is indexed, but code-graph does not resolve ` +
         `${known.lang} imports to files, so [] here is NOT "no importers". Search for the module's name ` +

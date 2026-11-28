@@ -45,6 +45,9 @@ put('crates/town/tests/geo/report.rs', 'use super::fixture::built;\n');
 put('crates/app/Cargo.toml', '[package]\nname = "app"\n\n[dependencies]\nrg-town = { path = "../town" }\ntown2 = { package = "rg-town", path = "../town" }\n');
 put('crates/app/src/main.rs', 'use rg_town::Strip;\nuse town2::area;\nfn main() { rg_town::trailer::go(); }\n');
 put('tool.py', 'import os\n');
+put('web/a.ts', "import C from './C.vue';\n");
+put('web/C.vue', '<template></template>\n');
+put('web/D.vue', '<template></template>\n');
 
 const g = await buildGraph(root);
 const T = 'crates/town/src/';
@@ -61,12 +64,17 @@ ok('#[path] modules: super:: from a path-declared module reaches its sibling',
   same(importersOf(g, 'crates/town/tests/geo/fixture.rs'), ['crates/town/tests/geo.rs', 'crates/town/tests/geo/report.rs']));
 ok('a std path stays an external node', g.edges.some((e) => e.from === T + 'ring.rs' && e.to === 'std::fmt' && e.external));
 ok('no file imports itself', g.edges.every((e) => e.from !== e.to));
+ok('an in-crate path that stays in its own file is no external node',
+  !g.edges.some((e) => e.external && /^(?:crate|self|super)\b|^mod /.test(e.to)));
 
 const CLI = fileURLToPath(new URL('./code-graph.mjs', import.meta.url));
 const cg = (args) => spawnSync(process.execPath, [CLI, root, ...args], { cwd: root, encoding: 'utf8' });
 const py = cg(['--query', 'importers-of', 'tool.py']);
 ok('importers-of a file whose imports are not resolved warns and exits non-zero',
   py.status === 1 && /IMPORTS-NOT-RESOLVED/.test(py.stderr));
+const vue = cg(['--query', 'importers-of', 'web/D.vue']);
+ok('a component file reached by relative imports is a clean exit 0 with no importers', vue.status === 0 && !vue.stderr);
+ok('a relative import reaches a component file', importersOf(g, 'web/C.vue').includes('web/a.ts'));
 const rs = cg(['--query', 'importers-of', 'crates/app/src/main.rs']);
 ok('importers-of a Rust file with no importers is a clean exit 0 (negative control)', rs.status === 0 && !rs.stderr);
 
