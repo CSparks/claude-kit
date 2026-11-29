@@ -37,6 +37,8 @@ const BUILT_EXE = /(?:^|[\\/])target[\\/](?:[\w.-]+[\\/])?(?:debug|release)[\\/]
 const PS_READERS = /^(?:Set-Location|Push-Location|Pop-Location|Select-Object|Select-String|Where-Object|Out-String|Out-Host|Measure-Object|Sort-Object|Format-Table|Format-List|Get-Content|Get-ChildItem|Get-Item|Test-Path|Write-Output|Write-Host|sls|gc|gci|sl|select|where|measure)$/i;
 const PS_WRITES = /\b(?:Set-Content|Add-Content|Out-File|Tee-Object|Remove-Item|Copy-Item|Move-Item|New-Item|Rename-Item|Invoke-Expression|iex|WriteAll\w+|File\]::)|>/i;
 const PURE_READERS =/^(?:nl|tac|rev|paste|comm|fold|column|basename|dirname|realpath|readlink|du|df|jq|sha1sum|sha256sum|md5sum|cksum|tree)$/i;
+// Makes directories only: no file content is written (KIT-T1658, `mkdir -p target/logs && cargo test > target/logs/t.log`).
+const DIRECTORY_MAKERS = /^mkdir$/i;
 const BROKER_CLIENT = /^(?:submit|wait|watch|broker)\.mjs$/i;
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const KEYWORD_ONLY = /^(?:for|select|case|in|esac|done|fi|function|\{|\}|\(|\))$/;
@@ -115,7 +117,7 @@ function inertSegment(text, ctx) {
   if (move) return !move.problem;
   const leader = nameOf(words[0]);
   if (GENERATORS.test(leader) || KIT_TOOL.test(leader)) return true;
-  const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
+  const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);
   if (readsOnly || psReads || BUILT_EXE.test(words[0])) return !ctx.intoSource;
   if (!/^node$/i.test(leader)) return false;

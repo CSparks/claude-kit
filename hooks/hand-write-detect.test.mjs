@@ -164,13 +164,28 @@ try {
   });
   ok('KIT-T888 control: a shell rewrite AFTER another writer\'s Edit changes the content, so the exemption lapses and it is flagged', viaOverwrite.status === 2 && viaOverwrite.stderr.includes('src/a.mjs'));
 
-  // KIT-T1212: an Edit the call's own writer issued in parallel with the call (one round of tool calls) is that tool's write.
+  // An Edit or Write by the session `sid` itself, its PostToolUse recorder run only when `confirm` (KIT-T1212, KIT-T1658).
   const ownEdit = (d, sid, rel, text, { confirm }) => {
     const input = { session_id: sid, tool_input: { file_path: join(d, rel), content: text } };
     spawnHook('pre-write.mjs', input, d);
     writeFileSync(join(d, rel), text);
     if (confirm) spawnHook('tool-write-record.mjs', { ...input, hook_event_name: 'PostToolUse', tool_response: {} }, d);
   };
+
+  // KIT-T1658: two sessions in one checkout. Session S31 makes a log folder and runs cargo test into it while another
+  // session's shell call (its `git stash pop`) changes a source file: a mkdir and a cargo test write no source file.
+  const cargoLog = fresh();
+  const viaCargo = call(cargoLog, 'S31', 'cd src && mkdir -p ../target/logs && timeout 165 cargo test -p x --test t -- --nocapture > ../target/logs/t.log 2>&1; echo exit=$?',
+    () => rewrite(cargoLog, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
+  ok('KIT-T1658: a mkdir then a cargo test into a log is not blamed for a source file another session changed', viaCargo.status === 0 && !viaCargo.stderr.includes('HAND WRITE'), viaCargo.stderr);
+  ok('KIT-T1658: and S31 is not held to that file at commit', !commit(cargoLog, 'S31', ['src/a.mjs']).out.includes('KIT-T706'));
+  for (const [name, command] of [['mkdir then sed -i', 'mkdir -p target/logs && sed -i s/a/b/ src/a.mjs'], ['mkdir then a redirect into source', 'mkdir -p target/logs && echo x > src/a.mjs'], ['mkdir then node -e', `mkdir -p target/logs && node -e "require('fs').writeFileSync('src/a.mjs','x')"`]]) {
+    const e = fresh();
+    const r = call(e, `S32${name}`, command, () => rewrite(e, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
+    ok(`KIT-T1658 control: ${name} still counts as a hand write`, r.status === 2 && r.stderr.includes('src/a.mjs'));
+  }
+
+  // KIT-T1212: an Edit the call's own writer issued in parallel with the call (one round of tool calls) is that tool's write.
   const parallel = fresh();
   const viaParallel = call(parallel, 'S22', 'node scratch.js', () => ownEdit(parallel, 'S22', 'src/a.mjs', 'export const a = 9;\n', { confirm: true }));
   ok('KIT-T1212: the call\'s own writer\'s confirmed Edit landing during the call is not blamed on the call', viaParallel.status === 0 && !viaParallel.stderr.includes('HAND WRITE'));
