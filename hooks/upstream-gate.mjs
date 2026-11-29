@@ -8,6 +8,8 @@
 //            With ai-allowed: no the pending commits (and the command text) must also be free
 //            of Claude trailers and AI attribution.
 // Runs in any repo, adopted or not: the fork checkout a contribution comes from is not one.
+// Ambiguous quoting blocks only when git or gh leads a piece of the command with a submission word after it (KIT-T1655):
+// prose in a quoted argument of another command is never a submission.
 // Check-id: upstream-policy (path glob subject: the target's owner/repo).
 // Also: a `git push` of a repo that tracks a pre-push gate git is not set to run is blocked with the command that wires
 // it, and a push whose wiring cannot be checked is blocked (KIT-T1300; lib/push-hooks.mjs). Check-id: pre-push-wired
@@ -21,7 +23,7 @@
 import { resolve } from 'node:path';
 import { payload, git, gitRoot, pathExcluded, markerExcludedLines, excludeFooter } from './lib.mjs';
 import { AMBIGUOUS_MESSAGE, segments } from './lib/shell-segments.mjs';
-import { foreignSubmissions, policyToken, pushedRepos, slugOf, CLAUDE_TRAILER, POLICY_URLS } from './lib/upstream-policy.mjs';
+import { foreignSubmissions, leadsSubmission, policyToken, pushedRepos, slugOf, CLAUDE_TRAILER, POLICY_URLS } from './lib/upstream-policy.mjs';
 import { pushHookStatus, wireCommand } from './lib/push-hooks.mjs';
 import { unpushedPinMessage, unpushedPins } from './lib/push-pins.mjs';
 import { driftMessage, submoduleDrift } from './lib/push-drift.mjs';
@@ -175,7 +177,7 @@ try {
   const marks = markerExcludedLines(command, CHECK_ID);
   const upstreamMarked = marks.wholeFile || marks.lines.size;
 
-  if (segments(command).ambiguous && !upstreamMarked) {
+  if (segments(command).ambiguous && !upstreamMarked && leadsSubmission(command)) {
     process.stderr.write(`\nBLOCKED: a gh or git submission cannot be matched to its target repo (KIT-T395). ${AMBIGUOUS_MESSAGE}\n${excludeFooter(CHECK_ID)}`);
     process.exit(2);
   }

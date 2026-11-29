@@ -48,6 +48,25 @@ try {
   ok('KIT-T705: a foreign submission hidden behind an escaped quote or a $\'…\' string blocks', hiddenBehindQuotes('gh pr create --repo bevyengine/bevy --title t').every((c) => blocks(c)));
   ok('chained segment blocks', blocks('git status && gh pr create --repo bevyengine/bevy --title t'));
 
+  // KIT-T1655: a submission is read from a git or gh command word in command position, never from prose inside a quoted
+  // argument of another command, even when escaped quotes make the quoting ambiguous; every real submission still blocks.
+  const forkPath = fork.replace(/\\/g, '/');
+  const REAL = [
+    'git push upstream main',
+    'gh pr create --repo bevyengine/bevy --title t',
+    'gh issue create -R bevyengine/bevy -t t',
+    'gh pr comment 5 --repo bevyengine/bevy -b hi',
+    'GH_REPO=bevyengine/bevy gh pr create --title t',
+    'timeout 60 git push upstream main',
+    `git -C "${forkPath}" push upstream main`,
+  ];
+  const shapes = (c) => [c, `cd "${forkPath}" && ${c}`, `git status; ${c}`, `git status && ${c}`, ...hiddenBehindQuotes(c), `t notes KIT-T1 "a \\"quoted\\" word" && ${c}`];
+  for (const c of REAL.flatMap(shapes)) ok(`KIT-T1655: a real submission still blocks: ${c}`, blocks(c));
+  const prose = 't notes KIT-T1655 "moved the file with git mv, then push it; the \\"before\\" form had a gh pr create in it"';
+  ok('KIT-T1655: a t notes call whose quoted prose names git mv, push and gh pr create, with escaped quotes, passes', !blocks(prose), run(prose).out);
+  ok('KIT-T1655: the same prose without escaped quotes passes', !blocks('t notes KIT-T1655 "moved the file with git mv, then push it"'));
+  ok('KIT-T1655: a push inside bash -c behind escaped quotes still blocks', blocks(`echo \\" ; bash -c 'git push upstream main' ; echo \\"`));
+
   ok('token with ai-allowed: yes clears', !blocks(`gh pr create --repo bevyengine/bevy --title t  # ${TOKEN_YES}`));
   ok('token with ai-allowed: no and clean pending commits clears', !blocks(`gh pr create --repo bevyengine/bevy --title t  # ${TOKEN_NO}`));
   ok('token without a policy reference does not clear', blocks('gh pr create --repo bevyengine/bevy [upstream-policy-read: ; ai-allowed: yes]'));

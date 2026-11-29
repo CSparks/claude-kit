@@ -7,10 +7,11 @@
 //   ctx.defaultRemote(dir)  -> name | ''                  where a bare `git push` goes
 //   ctx.ghResolved(dir)     -> 'owner/repo' | remote name | ''   `gh repo set-default` choice
 
-import { segments, cdTarget, toPath } from './shell-segments.mjs';
+import { blindSegments, segments, cdTarget, toPath } from './shell-segments.mjs';
 import { tokenize } from './branch-ops.mjs';
 import { gitCommand } from './git-subcommand.mjs';
-import { MAX_NESTING, commandRuns } from './lead-command-walk.mjs';
+import { MAX_NESTING, cleaned, commandRuns } from './lead-command-walk.mjs';
+import { commandName, commandWordIndex } from './command-lead.mjs';
 
 export const OWN_OWNERS = (process.env.CLAUDE_KIT_OWN_OWNERS || 'CSparks').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
@@ -74,6 +75,26 @@ function pushTarget(toks, dir, ctx) {
   return remote ? { slug: slugOf(remote.url), remote } : { slug: '', remote: null };
 }
 
+const SUBMIT_WORD = { git: /^push$/, gh: /^(?:create|comment)$/ };
+const SUBMISSION_TEXT = /\b(?:gh|git)(?:\.exe)?\b[\s\S]*\b(?:create|comment|push)\b/;
+const bare = (word) => word.replace(/^["']+|["']+$/g, '');
+
+/**
+ * Whether a piece of `command`, cut on every operator whatever the quoting (so a command hidden behind an escaped quote
+ * still leads its piece), has git or gh as its command word with a submission word after it, or runs another command
+ * (`bash -c`, `eval`, `ssh`, a substitution) whose text names one (KIT-T1655). Words inside a quoted argument of another
+ * command (`t notes "... git mv, then push"`) lead nothing.
+ */
+export function leadsSubmission(command) {
+  return blindSegments(String(command)).some(({ text }) => {
+    const words = cleaned(text.trim().split(/\s+/));
+    const at = commandWordIndex(words);
+    const submits = at >= 0 && SUBMIT_WORD[commandName(bare(words[at])).toLowerCase()];
+    if (submits) return words.slice(at + 1).some((w) => submits.test(bare(w)));
+    return commandRuns(text, '').length > 0 && SUBMISSION_TEXT.test(text);
+  });
+}
+
 // Every submission in `command` aimed at a repo the account does not own:
 // [{ kind: 'gh pr create' | 'git push' | ..., slug, remote, dir }].
 export function foreignSubmissions(command, cwd, ctx) {
@@ -102,6 +123,7 @@ function collectSubmissions(command, cwd, ctx, out, depth, every) {
     const toks = tokenize(seg);
     const env = {};
     while (toks.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(toks[0])) { const [k, ...v] = toks.shift().split('='); env[k] = v.join('='); }
+    toks.splice(0, Math.max(commandWordIndex(toks), 0));
     const bin = (toks.shift() || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
     let found = null;
     if (bin === 'gh' && GH_SUBMIT.has(`${toks[0]} ${toks[1]}`)) {
