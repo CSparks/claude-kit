@@ -83,7 +83,7 @@ const ALLOWED = [
   ['a scratchpad glob into grep', 'cat C:/Users/x/scratchpad/*.txt | grep ramps'],
   ['a grep of one scratchpad file', 'grep -E "census|ramps" C:/Users/x/scratchpad/census.txt'],
   ['an output filter to a scratch file', 'cargo run 2>&1 | grep -E "ramps|bridges" > C:/Users/x/scratchpad/census.txt'],
-  ['a Rust glob grep with a wildcard directory (no exact index answer: KIT-T085)', 'grep -n fn crates/*/src/*.rs'],
+  ['a WGSL glob grep with a wildcard directory (no exact index answer: KIT-T085)', 'grep -n vs_main assets/*/shaders/*.wgsl'],
 ];
 for (const [name, cmd] of ALLOWED) expect(`KIT-T1121 control: allows ${name}`, run(d, cmd).code, 0);
 

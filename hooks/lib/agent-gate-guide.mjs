@@ -19,8 +19,9 @@ export const BASELINE_ROUTE = [
 ];
 
 export const GATE_GUIDE = [
-  'Shell forms the kit refuses, and what to call instead (check ids one-file-search, source-shell-write):',
+  'Shell forms the kit refuses, and what to call instead (check ids one-file-search, store-grep, source-shell-write):',
   '- One named file: Read (file_path, offset, limit) shows it; the Grep tool (pattern, path = that one file) searches it. Never `grep`, `rg`, `awk \'/x/\'` or `sed -n \'/x/p\'` on it in Bash.',
+  '- A `.ai` work-store item (ticket, decision, question, note) is `q show <id>`, never the Grep tool or a shell read on its path (check store-grep); a long one: `q show <id> > <scratchpad>/<id>.md`, then Read that copy.',
   '- A directory, tree or glob: `q code <text> [--path <dir>] [--lang <l>] [--regex -i -w -C 2]`, `q sym <name>`, `q file <glob>`.',
   '- A saved log or build output is one named file: Read it (offset, limit) or search it with the Grep tool on that one file, in a call after the Bash call that wrote it; never grep, sed, awk or tail it in Bash.',
   '- Filtering a command\'s own output inline stays allowed, with no file in between: `cargo test 2>&1 | grep -E \'test result|FAILED\' | tail -20`.',

@@ -36,3 +36,14 @@ export function searchPaths(args, { git = false } = {}) {
 export const isConcreteFile = (path) => FILE_NAME.test(path) && !hasGlob(path) && !/[\\/]$/.test(path);
 
 export const targetsOnlyFiles = (paths) => paths.length > 0 && paths.every(isConcreteFile);
+
+const RECURSIVE = /^-[A-Za-z]*[rR][A-Za-z]*$|^--(?:dereference-)?recursive$|^--directories=recurse$/;
+const UNDER_DIRECTORY = /[\\/][^\\/.][^\\/]*$/;
+const isNamedPath = (path) => isConcreteFile(path) || (UNDER_DIRECTORY.test(path) && !hasGlob(path));
+
+/**
+ * A grep that does not recurse reads each path it names as a file: one with an extension, or one with no extension under a
+ * directory (`target/debug/build-output`); a bare word is no path, since the words of a mis-split quoted pattern are bare (KIT-T1638).
+ */
+export const grepTargetsOnlyFiles = (paths, args) => (args.some((a) => RECURSIVE.test(a))
+  ? targetsOnlyFiles(paths) : paths.length > 0 && paths.every(isNamedPath));

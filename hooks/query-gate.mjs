@@ -40,6 +40,7 @@ import { grepToolLines, targetedLookLines } from './lib/grep-tool-note.mjs';
 import { pipedTreeMsg, pipedTreeSearch, targetsOnlyScratch } from './lib/pipe-tree-search.mjs';
 import { exemptFiles, fedFile, fedSearch, oneFileMsg, oneFileSearch, readFileMsg, readsOneFile } from './lib/one-file-search.mjs';
 import { awkTool } from './lib/awk-program.mjs';
+import { withoutRedirects } from './lib/redirect-operands.mjs';
 import { resolvedSegments, targetsOutsideRepos, unresolvedTargetNote } from './lib/search-outside.mjs';
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mjs';
 import { FAMILIES } from '../scripts/code-graph-families.mjs';
@@ -180,10 +181,12 @@ function readsItemFile(c) {
 }
 
 const toolOf = (tok) => awkTool((tok[0] || '').replace(/.*[\\/]/, '').toLowerCase());
+// A segment's words with its redirections out, so `grep -c x f.log 2>/dev/null` names one file (KIT-T1638).
+const commandTokens = (c) => withoutRedirects(shellTokens(c));
 
 // The one named non-store file a cat/head/tail/sed-range segment reads, or ''.
 function readsSourceFile(c) {
-  const tok = shellTokens(c);
+  const tok = commandTokens(c);
   const file = fedFile(toolOf(tok), tok.slice(1));
   return file && !STORE.test(file) ? file : '';
 }
@@ -209,7 +212,7 @@ function oneFileVerdict(c, found, message = oneFileMsg) {
 }
 
 function fedSearchVerdict(c, file) {
-  const tok = shellTokens(c);
+  const tok = commandTokens(c);
   const found = fedSearch(toolOf(tok), tok.slice(1), file);
   return found && oneFileVerdict(c, found);
 }
@@ -252,7 +255,7 @@ function globValues(argv) {
 // Return a block message, or null to allow. One simple command (no pipe/chain).
 // `piped` = this segment reads the previous command's stdout. `base` = the `.ai/...` directory the segment runs in, or ''.
 function judge(c, piped = false, base = '') {
-  let tok = shellTokens(c);
+  let tok = commandTokens(c);
   while (tok.length && (ENV_ASSIGNMENT.test(tok[0]) || tok[0] === 'env')) tok = tok.slice(1);
   if (!tok.length) return null;
   let tool = toolOf(tok); // basename, lower; gawk/mawk/nawk judged as awk

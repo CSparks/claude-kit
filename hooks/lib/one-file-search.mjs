@@ -14,7 +14,7 @@
 //   oneFileMsg({ command, files, pattern, q, root, cwd }) -> string    the block text with the exact q equivalent
 //     both messages take `chain` (the whole call) and `named` (the files as written) to name a segment that wrote the file
 
-import { searchPaths, targetsOnlyFiles, isConcreteFile } from './search-targets.mjs';
+import { grepTargetsOnlyFiles, searchPaths, targetsOnlyFiles, isConcreteFile } from './search-targets.mjs';
 import { fileOperands } from './store-search.mjs';
 import { quote, indexEquivalent } from './index-answerable.mjs';
 import { registryFileTarget, registryLine } from './registry-target.mjs';
@@ -25,6 +25,7 @@ import { producerLines } from './chain-producer.mjs';
 import { awkArgs, awkRegex } from './awk-program.mjs';
 
 const GREP = /^(?:grep|egrep|fgrep|rg|ag|ack)$/;
+const PLAIN_GREP = /^(?:grep|egrep|fgrep)$/;
 const SED_QUIET = /^-[A-Za-z]*n[A-Za-z]*$|^--(?:quiet|silent)$/;
 const SED_IN_PLACE = /^-[A-Za-z]*i|^--in-place/;
 const SED_SCRIPT_FLAG = /^-[A-Za-z]*[ef]$|^--(?:expression|file)\b/;
@@ -67,7 +68,8 @@ function powershellSearch(argv) {
 export function oneFileSearch(tool, argv, { git = false } = {}) {
   if (GREP.test(tool) || git) {
     const files = searchPaths(argv, { git });
-    return targetsOnlyFiles(files) ? { files, pattern: null, regex: false } : null;
+    const named = PLAIN_GREP.test(tool) && !git ? grepTargetsOnlyFiles(files, argv) : targetsOnlyFiles(files);
+    return named ? { files, pattern: null, regex: false } : null;
   }
   if (tool === 'sed') return sedAddressSearch(argv);
   if (tool === 'awk') return awkSearch(argv);
