@@ -23,6 +23,7 @@ import { targetsOutsideRepos } from './search-outside.mjs';
 import { grepToolCall } from './agent-gate-guide.mjs';
 import { producerLines } from './chain-producer.mjs';
 import { awkArgs, awkRegex } from './awk-program.mjs';
+import { cdTarget, segments } from './shell-segments.mjs';
 
 const GREP = /^(?:grep|egrep|fgrep|rg|ag|ack)$/;
 const PLAIN_GREP = /^(?:grep|egrep|fgrep)$/;
@@ -177,12 +178,28 @@ const logLeadLines = (files) => (files.some((f) => LOG_FILE.test(f))
 
 const searchedPattern = ({ pattern, command, q, root, cwd }) => pattern || indexEquivalent(command, { qPath: q, root, cwd, file: true })?.pattern || null;
 
-// The gate judges one segment of a chain, but a refusal stops the whole Bash call: in a chain the block says so and names
-// the call, so the other segments are rerun rather than assumed to have run (KIT-T1646).
+// The gate judges one segment of a chain, but a refusal stops the whole Bash call: when another pipeline of the call does
+// work of its own (not a `cd`, not the feed or consumer of the refused segment), the block names it as not run, so it is
+// rerun rather than read as empty output (KIT-T1646).
 const CHAINED_LINE = 'In a chained command (&&, ;, |) keep the other segments in Bash as written; only the search segment becomes the call above.';
-const chainedLine = (command, chain) => (chain && chain.trim() !== command.trim()
-  ? `Only the segment above is refused, yet NOTHING in this call ran, its other segments included (the call: ${trunc(chain)}). Rerun them: keep the other segments in Bash as written; only the refused segment becomes the call above.`
-  : CHAINED_LINE);
+
+function pipelines(chain) {
+  const segs = segments(chain);
+  if (segs.ambiguous) return [];
+  return segs.reduce((out, s) => {
+    if (s.after === '|' && out.length) out[out.length - 1].push(s.text.trim());
+    else out.push([s.text.trim()]);
+    return out;
+  }, []).map((p) => p.filter(Boolean).join(' | ')).filter(Boolean);
+}
+
+function chainedLine(command, chain) {
+  const refused = command.trim();
+  const others = chain ? pipelines(chain).filter((p) => !p.includes(refused) && !cdTarget(p)) : [];
+  return others.length
+    ? `NOTHING in this call ran: only the segment above is refused, yet ${others.map((p) => `\`${trunc(p)}\``).join(', ')} did not run either. Rerun ${others.length === 1 ? 'it' : 'them'}: keep the other segments in Bash as written; only the refused segment becomes the call above.`
+    : CHAINED_LINE;
+}
 
 export function oneFileMsg(call) {
   const { command, files, q, chain = command, named = files } = call;
