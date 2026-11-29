@@ -21,8 +21,7 @@
 import { resolve } from 'node:path';
 import { payload, git, gitRoot, pathExcluded, markerExcludedLines, excludeFooter } from './lib.mjs';
 import { AMBIGUOUS_MESSAGE, segments } from './lib/shell-segments.mjs';
-import { foreignSubmissions, policyToken, pushChains, pushedRepos, slugOf, CLAUDE_TRAILER, POLICY_URLS } from './lib/upstream-policy.mjs';
-import { chainedPins } from './lib/chain-pins.mjs';
+import { foreignSubmissions, policyToken, pushedRepos, slugOf, CLAUDE_TRAILER, POLICY_URLS } from './lib/upstream-policy.mjs';
 import { pushHookStatus, wireCommand } from './lib/push-hooks.mjs';
 import { unpushedPinMessage, unpushedPins } from './lib/push-pins.mjs';
 import { driftMessage, submoduleDrift } from './lib/push-drift.mjs';
@@ -140,14 +139,13 @@ function checkPushHooks(command) {
 }
 
 // A `git push` of a superproject whose HEAD points a submodule at a commit the submodule's remote lacks is blocked, naming
-// the submodule push to do first (KIT-T1363). A repo with no submodule is untouched; a git error never blocks. Here and in
-// checkPushDrift a pin commit chained before the push in the same command is judged in place of HEAD (KIT-T1639).
+// the submodule push to do first (KIT-T1363). A repo with no submodule is untouched; a git error never blocks.
 function checkPushPins(command) {
   let repos = [];
-  try { repos = pushChains(command, process.cwd(), ctx); } catch { return; }
-  for (const { dir, prior } of repos) {
+  try { repos = pushedRepos(command, process.cwd(), ctx); } catch { return; }
+  for (const { dir } of repos) {
     const top = gitRoot(dir);
-    const pins = top ? unpushedPins(top, chainedPins(top, prior, gitRoot)).filter((pin) => !pathExcluded(top, PIN_CHECK_ID, pin.path)) : [];
+    const pins = top ? unpushedPins(top).filter((pin) => !pathExcluded(top, PIN_CHECK_ID, pin.path)) : [];
     if (!pins.length) continue;
     process.stderr.write(unpushedPinMessage(top, pins, excludeFooter(PIN_CHECK_ID)));
     process.exit(2);
@@ -160,9 +158,9 @@ function checkPushDrift(command) {
   try {
     const marks = markerExcludedLines(command, DRIFT_CHECK_ID);
     if (marks.wholeFile || marks.lines.size) return;
-    for (const { dir, prior } of pushChains(command, process.cwd(), ctx)) {
+    for (const { dir } of pushedRepos(command, process.cwd(), ctx)) {
       const top = gitRoot(dir);
-      const drifts = top ? submoduleDrift(top, chainedPins(top, prior, gitRoot)).filter((d) => !pathExcluded(top, DRIFT_CHECK_ID, d.path)) : [];
+      const drifts = top ? submoduleDrift(top).filter((d) => !pathExcluded(top, DRIFT_CHECK_ID, d.path)) : [];
       if (!drifts.length) continue;
       process.stderr.write(driftMessage(top, drifts, excludeFooter(DRIFT_CHECK_ID)));
       process.exit(2);

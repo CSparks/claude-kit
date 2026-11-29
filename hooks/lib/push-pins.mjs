@@ -3,9 +3,8 @@
 // submodule contains the commit HEAD records.
 //
 //   pinPublished(top, path, sha) -> true when a remote-tracking branch of the submodule at `path` contains `sha`
-//   unpushedPins(top, pins) -> [{ path, sha }] gitlinks of HEAD whose commit no remote-tracking branch of the submodule
-//                        contains; a submodule that is not checked out, or has no remote, cannot be judged and is skipped.
-//                        pins: the Map(path -> sha) a commit chained before the push records (chain-pins), read in place of HEAD
+//   unpushedPins(top) -> [{ path, sha }] gitlinks of HEAD whose commit no remote-tracking branch of the submodule contains;
+//                        a submodule that is not checked out, or has no remote, cannot be judged and is skipped
 //   unpushedPinMessage(top, pins, footer) -> the block message, naming the submodule push to do first
 
 import { join } from 'node:path';
@@ -20,9 +19,9 @@ export function pinPublished(top, path, sha) {
   return found.ok && Boolean(found.out.trim());
 }
 
-export function unpushedPins(top, pins = null) {
+export function unpushedPins(top) {
   return gitlinkPaths(top).flatMap((path) => {
-    const sha = pins?.get(path) || treePin(top, 'HEAD', path);
+    const sha = treePin(top, 'HEAD', path);
     if (!sha || !worktreePin(top, path) || !gitTry(['remote'], join(top, path)).out.trim()) return [];
     return pinPublished(top, path, sha) ? [] : [{ path, sha }];
   });
