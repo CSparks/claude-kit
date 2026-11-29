@@ -27,6 +27,7 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AMBIGUOUS_MESSAGE, segments, shellOfTool, shellTokens } from './lib/shell-segments.mjs';
 import { commandLeads } from './lib/command-leads.mjs';
+import { fromCommandWord } from './lib/command-lead.mjs';
 import { fileOperands, hasGlob, isItemPath, isPatternSearch, itemEquivalent } from './lib/store-search.mjs';
 import { gitCommand } from './lib/git-subcommand.mjs';
 import { commandCwd } from './lib/shell-cwd.mjs';
@@ -152,7 +153,8 @@ async function main() {
   const resolved = parts.ambiguous ? new Map() : resolvedSegments(parts, shellOfTool(p.tool_name));
   for (const [at, seg] of [...parts].entries()) {
     const { text, after } = seg;
-    const c = (resolved.get(seg) ?? text).trim();
+    // A loop or conditional body (`do tail -n 1 f`, `then head f`) is judged from its command word (KIT-T1647).
+    const c = fromCommandWord((resolved.get(seg) ?? text).trim()).trim();
     if (!c) continue;
     const base = storeBaseOf(cmd, at, p.tool_name);
     segmentCwd = cwdBefore(cmd, at, p.tool_name);
