@@ -158,6 +158,11 @@ is what the staleness window covers.
   project ROADMAP) is present. Global install must never punish unadopted repos.
 - **Fail-open on parse errors** — a malformed payload must not wedge the session.
 - **Least surprise:** block only on hard violations; warn (stderr, exit 0) otherwise.
+- **Testing a hook:** each hook has `hooks/<name>.test.mjs`, which spawns it against throwaway state; run that file by
+  name (`node hooks/<name>.test.mjs > <scratchpad>/<name>.txt 2>&1`, then Read it). A subagent never runs a hook by hand
+  with typed stdin (check `hook-entry-run`, KIT-T1357, KIT-T1650): assert a block's text in the test, or import the
+  `hooks/lib` function that builds it. Saved test logs in one folder are searched with `q code <text> --dir <folder>`;
+  the Grep tool takes one file.
 - Wired into `~/.claude/settings.json` via `user-config/settings.recommended.json`;
   installed/symlinked by `bootstrap.sh`.
 

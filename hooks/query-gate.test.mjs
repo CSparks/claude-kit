@@ -4,7 +4,7 @@
 // (single-file search: query-gate-one-file.test.mjs). Run: node hooks/query-gate.test.mjs
 
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -297,6 +297,13 @@ expect('Grep tool: allows one named file',runGrepTool(d, { pattern: 'foo', path:
 expect('Grep tool: allows one named store file', runGrepTool(d, { pattern: 'foo', path: '.ai/SESSION.md' }).code, 0);
 expect('Grep tool: allows a scratchpad directory', runGrepTool(d, { pattern: 'foo', path: SP }).code, 0);
 expect('Grep tool: allows an unadopted repo', runGrepTool(un, { pattern: 'PhysicsSim' }).code, 0);
+
+// KIT-T1650: a Grep tool search of a gitignored log directory leads with q code --dir on that directory, not a repo-wide q code.
+writeFileSync(join(d, '.gitignore'), 'target/\n');
+mkdirSync(join(d, 'target', 'logs'), { recursive: true });
+const logDir = runGrepTool(d, { pattern: 'FAIL|passed', path: 'target/logs' });
+expect('KIT-T1650: a gitignored log directory is blocked with q code --dir on it', logDir.code === 2 && /Exact equivalent:  node "[^"]+" code 'FAIL\|passed' --regex --dir target\/logs /.test(logDir.err), true);
+expect('KIT-T1650 control: a source directory keeps the repo-scoped q code', /--dir/.test(runGrepTool(d, { pattern: 'PhysicsSim', path: 'src' }).err.split('Query the code graph')[0]), false);
 
 console.log(failures ? `\n${failures} FAIL` : '\nall pass');
 process.exit(failures ? 1 : 0);

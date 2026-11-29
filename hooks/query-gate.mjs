@@ -32,7 +32,8 @@ import { fileOperands, hasGlob, isItemPath, isPatternSearch, itemEquivalent } fr
 import { gitCommand } from './lib/git-subcommand.mjs';
 import { commandCwd } from './lib/shell-cwd.mjs';
 import { searchPaths, targetsOnlyFiles } from './lib/search-targets.mjs';
-import { indexEquivalent } from './lib/index-answerable.mjs';
+import { indexEquivalent, quote as quoteArg } from './lib/index-answerable.mjs';
+import { buildOutputJudge } from './lib/build-output.mjs';
 import { logSearch } from './lib/search-log.mjs';
 import { classifyCalls } from './lib/search-shape.mjs';
 import { registryLine, registryTarget } from './lib/registry-target.mjs';
@@ -375,6 +376,17 @@ function scopeFlags(paths) {
   return rels.slice(0, MAX_SCOPE_PATHS).map((r) => ` --path ${r}`).join('');
 }
 
+// A directory the index does not cover: gitignored build output (target/) or another checkout. q scans it with --dir (KIT-T1650).
+function unindexedDir(paths) {
+  const [root, cwd] = [repoRoot, process.cwd()].map((p) => realpathSync.native(p));
+  const outputOf = buildOutputJudge(root);
+  return paths.find((p) => {
+    if (!p || hasGlob(p)) return false;
+    const rel = relative(root, resolve(cwd, p));
+    return rel.startsWith('..') || isAbsolute(rel) || outputOf(rel);
+  }) || null;
+}
+
 // The exact q command for the blocked search: its pattern, scope and regex flag, ready to run.
 function exactLine(c, verb, paths = []) {
   const call = callOf(c);
@@ -384,6 +396,8 @@ function exactLine(c, verb, paths = []) {
   const terms = pattern.split(/\\?\|/);
   if (verb === 'fts' && terms.length > 1 && terms.every((t) => /^[\w.-]+$/.test(t))) return [`Exact equivalent:  node "${Q}" fts ${terms.join(' ')} --any`, ''];
   if (verb !== 'code') return [`Exact equivalent:  node "${Q}" ${verb} ${quoted}`, ''];
+  const dir = unindexedDir(paths);
+  if (dir) return [`Exact equivalent:  node "${Q}" code ${quoted}${call.shape === 'regex' ? ' --regex' : ''} --dir ${quoteArg(dir)}   (a log, build-output or other-checkout directory: q scans it on demand)`, ''];
   const scope = scopeFlags(paths);
   return [`Exact equivalent:  node "${Q}" code ${quoted}${call.shape === 'regex' ? ' --regex' : ''}${scope}${scope ? '' : '   (add --lang L --path P as needed)'}`, ''];
 }

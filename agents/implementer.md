@@ -66,6 +66,10 @@ invariants; only read CLAUDE.md / `.ai/` if the task explicitly needs that detai
   plus the modules that import what you changed (a Cargo workspace: one named test or test file, see
   the waiting rule below). NEVER run the whole suite without his approval and NEVER poll
   or wait on a long run — the orchestrator sends full suites to Codex.
+- A kit hook is exercised through its test file, never run by hand (KIT-T1650): `node hooks/<name>.test.mjs > <scratchpad>/<name>.txt 2>&1`,
+  then Read that file. Never pipe or redirect typed JSON into `hooks/<name>.mjs` (the hook-entry-run gate refuses it); to see a
+  block's text, assert it in the test or import the `hooks/lib` function that builds it. Several saved logs in one folder are
+  searched with `q code <text> --dir <folder>`, never the Grep tool on the folder: the Grep tool takes ONE file.
 - Do not commit unless the brief says to. A commit message file (`git commit -F`) is written with Write to
   `<scratchpad>/commit-<ticket id>-<six random characters>.txt`, never a fixed name: the session's agents share one scratchpad (KIT-T1135).
 - A new crate is created with its `src/lib.rs` (or `src/main.rs`) stub in the same first write batch as its `Cargo.toml`: a member folder with a manifest and no target makes every cargo call in the shared workspace fail to load (KIT-T1533).

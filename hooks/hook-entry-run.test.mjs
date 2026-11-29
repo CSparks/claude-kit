@@ -54,6 +54,10 @@ for (const [name, command] of Object.entries(REFUSED)) {
   const r = gate(command);
   check(`a subagent is refused: ${name}`, r.status === 2 && /hook-entry-run/.test(r.stderr), `${command} -> ${r.status}`);
 }
+const routed = gate('echo {} | node hooks/agent-roster.mjs').stderr;
+check('KIT-T1650: the block names the hook\'s own test file first, before the why',
+  routed.indexOf('Instead, run its test file by name: `node hooks/agent-roster.test.mjs') > 0 && routed.indexOf('Instead, run its test file') < routed.indexOf('Why:'), routed);
+check('KIT-T1650: an entry it cannot name still gets the test-file route', /node hooks\/<name>\.test\.mjs/.test(gate('node hooks/agent-r\\oster.mjs < p.json').stderr));
 const ps = gate('Get-Content p.json | node hooks\\agent-roster.mjs', { tool: 'PowerShell' });
 check('a subagent is refused: a PowerShell pipe', ps.status === 2 && /hook-entry-run/.test(ps.stderr));
 
