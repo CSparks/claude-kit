@@ -129,7 +129,7 @@ export function readFileMsg({ command, files, q, chain = command, named = files 
     'Instead, call a tool, not Bash:',
     `  Read tool: file_path ${JSON.stringify(files[0])}, offset and limit for the lines wanted (the end of a file: its last lines by offset).`,
     `  ${grepToolCall(files, null)}`,
-    `  ${CHAINED_LINE}`,
+    `  ${chainedLine(command, chain)}`,
     `To search it: node "${q}" code <text> --dir ${quote(files[0])}.`,
     '',
     "Still allowed: filtering a command's own output (cargo test 2>&1 | tail -20), tail -f / -F following a running log,",
@@ -177,8 +177,12 @@ const logLeadLines = (files) => (files.some((f) => LOG_FILE.test(f))
 
 const searchedPattern = ({ pattern, command, q, root, cwd }) => pattern || indexEquivalent(command, { qPath: q, root, cwd, file: true })?.pattern || null;
 
-// The gate judges one segment of a chain: the other segments are not refused.
+// The gate judges one segment of a chain, but a refusal stops the whole Bash call: in a chain the block says so and names
+// the call, so the other segments are rerun rather than assumed to have run (KIT-T1646).
 const CHAINED_LINE = 'In a chained command (&&, ;, |) keep the other segments in Bash as written; only the search segment becomes the call above.';
+const chainedLine = (command, chain) => (chain && chain.trim() !== command.trim()
+  ? `Only the segment above is refused, yet NOTHING in this call ran, its other segments included (the call: ${trunc(chain)}). Rerun them: keep the other segments in Bash as written; only the refused segment becomes the call above.`
+  : CHAINED_LINE);
 
 export function oneFileMsg(call) {
   const { command, files, q, chain = command, named = files } = call;
@@ -192,7 +196,7 @@ export function oneFileMsg(call) {
     'Instead, call a tool, not Bash:',
     `  ${grepToolCall(files, searchedPattern(call))}`,
     `  Read tool: file_path ${JSON.stringify(files.length === 1 ? files[0] : '<file>')}, offset and limit for a line range.`,
-    `  ${CHAINED_LINE}`,
+    `  ${chainedLine(command, chain)}`,
     `Exact equivalent:  ${equivalentLine(call)}`,
     ...(files.length > 1 ? ['  --dir takes one path: run it once per file, or scope with --path <dir> when they share one.'] : []),
     '',
