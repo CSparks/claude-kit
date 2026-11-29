@@ -40,7 +40,7 @@ import { registryLine, registryTarget } from './lib/registry-target.mjs';
 import { grepToolCommand } from './lib/grep-tool-command.mjs';
 import { grepToolLines, targetedLookLines } from './lib/grep-tool-note.mjs';
 import { pipedTreeMsg, pipedTreeSearch, targetsOnlyScratch } from './lib/pipe-tree-search.mjs';
-import { exemptFiles, fedFile, fedSearch, oneFileMsg, oneFileSearch, readFileMsg, readsOneFile } from './lib/one-file-search.mjs';
+import { exemptFiles, fedFile, fedRead, fedSearch, oneFileMsg, oneFileSearch, readFileMsg, readsOneFile } from './lib/one-file-search.mjs';
 import { awkTool } from './lib/awk-program.mjs';
 import { withoutRedirects } from './lib/redirect-operands.mjs';
 import { resolvedSegments, targetsOutsideRepos, unresolvedTargetNote } from './lib/search-outside.mjs';
@@ -160,7 +160,7 @@ async function main() {
     const base = storeBaseOf(cmd, at, p.tool_name);
     segmentCwd = cwdBefore(cmd, at, p.tool_name);
     const piped = after === '|';
-    const verdict = (piped && feedsFromItem && leadsSearch(c)) ? { id: 'store-grep', msg: storeMsg(c) } : (piped && fedPath && fedSearchVerdict(c, fedPath)) || judge(c, piped, base);
+    const verdict = (piped && feedsFromItem && leadsSearch(c)) ? { id: 'store-grep', msg: storeMsg(c) } : (piped && fedPath && (fedSearchVerdict(c, fedPath) || fedReadVerdict(c, fedPath))) || judge(c, piped, base);
     feedsFromItem = readsItemFile(c);
     fedPath = readsSourceFile(c);
     if (verdict) {
@@ -218,6 +218,13 @@ function fedSearchVerdict(c, file) {
   const tok = commandTokens(c);
   const found = fedSearch(toolOf(tok), tok.slice(1), file);
   return found && oneFileVerdict(c, found);
+}
+
+// `cat f | head -40`: a line read of the file the previous segment fed, the Read tool's (KIT-T1657).
+function fedReadVerdict(c, file) {
+  const tok = commandTokens(c);
+  const found = fedRead(toolOf(tok), tok.slice(1), file);
+  return found && oneFileVerdict(c, found, readFileMsg);
 }
 
 // True iff any path-ish argument in the command is excluded from `id` by a config glob.

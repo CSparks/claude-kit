@@ -1,7 +1,8 @@
 // one-file-search.mjs — a pattern search of ONE named file with a text tool (KIT-D134, KIT-T1342). `q code <text> --dir <file>`
 // answers it for any file (indexed, gitignored, outside the repo) and the Read tool shows the file, so the retrieval gate
 // blocks the shell form. A line-range read of one named file (head, a non-following tail, `sed -n 1,40p`) is Read's, and is
-// blocked the same way (KIT-T1551); cat of a whole file and any command's own output filtered through head or tail stay allowed.
+// blocked the same way (KIT-T1551), as is a cat of one file piped into such a read (KIT-T1657); cat of a whole file, a cat that
+// feeds another program, and any command's own output filtered through head or tail stay allowed.
 //
 //   oneFileSearch(tool, argv, { git }) -> { files, pattern } | null   grep/rg/ag/ack, git grep, `sed -n '/x/p'`, an awk regex
 //                                                                      pattern (any awk over a log), Select-String; `tool` is
@@ -10,6 +11,7 @@
 //   readFileMsg({ command, files, q }) -> string                        the block text for that read
 //   fedFile(tool, argv) -> path | null                                  the one named file a cat/head/tail/type/sed-range reads (it feeds `| grep`)
 //   fedSearch(tool, argv, file) -> { files, pattern } | null            the grep that filters that file
+//   fedRead(tool, argv, file) -> { files } | null                       the head/tail/sed/awk line read of that file
 //   exemptFiles(files, { root, cwd }) -> boolean                        session scratch and files outside every adopted repo, never a dependency file
 //   oneFileMsg({ command, files, pattern, q, root, cwd }) -> string    the block text with the exact q equivalent
 //     both messages take `chain` (the whole call) and `named` (the files as written) to name a segment that wrote the file;
@@ -118,6 +120,18 @@ export function readsOneFile(tool, argv) {
   if (tool === 'tail' && flags.some((a) => FOLLOW_FLAG.test(a))) return null;
   const file = fedFile(tool, argv);
   return file ? { files: [file], pattern: null, regex: false } : null;
+}
+
+/**
+ * A head, a non-following tail, a quiet `sed -n` range or an awk line read with no file operand, fed `file` by the previous
+ * segment (`cat f | head -40`), reads that file's lines (KIT-T1657); a reader that names a file of its own is no match.
+ */
+export function fedRead(tool, argv, file) {
+  const positionals = argv.filter((a) => !a.startsWith('-'));
+  const operandless = tool === 'awk' ? awkArgs(argv)?.files.length === 0
+    : tool === 'sed' ? positionals.length === 1
+      : LINE_READERS.test(tool) && fileOperands(tool, argv).filter((a) => !COUNT_ARG.test(a)).length === 0;
+  return operandless ? readsOneFile(tool, [...argv, file]) : null;
 }
 
 export function readFileMsg({ command, files, q, chain = command, named = files }) {

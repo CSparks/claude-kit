@@ -55,6 +55,14 @@ try {
     ['KIT-T1551 control: head of the .ai config file', 'head -n 5 .ai/config.yml', PASS],
     ['cat of one file', 'cat crates/x/src/lib.rs', PASS],
     ['cat of one file into wc', 'cat crates/x/src/lib.rs | wc -l', PASS],
+    ['KIT-T1657: cat of one file into head', 'cat hooks/hidden-command-cases.mjs | head -40', BLOCK],
+    ['KIT-T1657: cat of one file into tail', 'cat crates/x/src/lib.rs | tail -n 20', BLOCK],
+    ['KIT-T1657: cat of one file into a quiet sed range', 'cat crates/x/src/lib.rs | sed -n 1,40p', BLOCK],
+    ['KIT-T1657: cat of one file into an awk line read', "cat crates/x/src/lib.rs | awk 'NR==5'", BLOCK],
+    ['KIT-T1657 control: cat of one file into a program', 'cat crates/x/src/lib.rs | node script.mjs', PASS],
+    ['KIT-T1657 control: cat of one file into tail -f', 'cat crates/x/src/lib.rs | tail -f', PASS],
+    ['KIT-T1657 control: a command\'s own output into head', 'cargo test -p x 2>&1 | head -40', PASS],
+    ['KIT-T1657 control: cat of two files into head', 'cat crates/x/src/lib.rs crates/x/src/main.rs | head -40', PASS],
     ['sed in-place edit', "sed -i 's/a/b/' crates/x/src/lib.rs", PASS],
     ['sed substitution print', "sed 's/a/b/' crates/x/src/lib.rs", PASS],
     ['awk field print', "awk '{print $1}' crates/x/src/lib.rs", PASS],
@@ -121,6 +129,10 @@ try {
   ok('a flag q has no form for still names the pattern and --dir', /code usePhysics --dir crates\/x\/src\/lib\.rs\n/.test(exact('grep -v usePhysics crates/x/src/lib.rs')));
   ok('the sed block names the address pattern as a regex', /code usePhysics --regex --dir src\/a\.cpp\n/.test(exact("sed -n '/usePhysics/p' src/a.cpp")));
   ok('the cat-into-grep block names the fed file', /code fn --dir crates\/x\/src\/lib\.rs\n/.test(exact('cat crates/x/src/lib.rs | grep fn')));
+  const catHead = exact('cat crates/x/src/lib.rs | head -40');
+  ok('KIT-T1657: the cat-into-head block leads with the Read tool on the fed file', /line-range read/.test(catHead) && catHead.indexOf('Read tool: file_path "crates/x/src/lib.rs"') > 0 && catHead.indexOf('Read tool: file_path') < catHead.indexOf('To search it'), catHead);
+  const catLogTail = exact('cat target/out.txt | tail -n 30');
+  ok('KIT-T1657: a cat of a log into tail leads with the Grep tool on that log', catLogTail.indexOf('Grep tool: pattern "FAIL|panicked|test result", path "target/out.txt"') > 0 && catLogTail.indexOf('Grep tool: pattern') < catLogTail.indexOf('Read tool: file_path'), catLogTail);
   ok('the PowerShell block names the pattern and --dir', /code fn --regex --dir 'crates\\x\\src\\lib\.rs'\n/.test(gate('Select-String -Path crates\\x\\src\\lib.rs -Pattern fn', 'PowerShell').out));
   const regBlock = exact('grep -n reset_forces ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_pbr-0.16.0/src/lib.rs');
   ok('a registry file names q code --registry <crate>', /code reset_forces --registry bevy_pbr-0\.16\.0\n/.test(regBlock));
