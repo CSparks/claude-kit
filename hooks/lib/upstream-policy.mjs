@@ -89,16 +89,37 @@ export function pushedRepos(command, cwd, ctx) {
   return out.filter((f) => f.kind === 'git push').map(({ dir }) => ({ dir }));
 }
 
+// Every `git push` in `command` with the git calls of the `&&` run that leads to it: [{ dir, prior }] (KIT-T1639).
+// prior: [{ sub, args, dir }] in order, or null when that run also holds another command or a nested command string that
+// does more than print, or the push sits inside one, so what the run changes before the push cannot be read.
+export function pushChains(command, cwd, ctx) {
+  const out = [];
+  collectSubmissions(String(command), cwd, ctx, out, 0, true);
+  return out.filter((f) => f.kind === 'git push').map(({ dir, prior }) => ({ dir, prior }));
+}
+
+// A nested command string that only prints (a commit message read through `$(cat <<'EOF' ... EOF)`) changes no repo.
+const PRINTER = /^(?:cat|echo|printf)(?:\s|$)/;
+const printsOnly = (text) => {
+  const parts = segments(text);
+  return !parts.ambiguous && parts.every(({ text: t }) => !t.trim() || (PRINTER.test(t.trim()) && !commandRuns(t.trim(), '').length));
+};
+
 // One command text: each segment, then the command strings it runs (`bash -c`, `ssh`, `eval`, substitutions), each from
 // the directory the segments before it reached.
 function collectSubmissions(command, cwd, ctx, out, depth, every) {
   let dir = cwd;
-  for (const { text } of segments(command)) {
+  const fresh = () => (depth ? null : []);
+  let prior = fresh();
+  for (const { text, after } of segments(command)) {
+    if (after !== '&&' && after !== 'start') prior = fresh();
     const seg = text.trim();
     if (!seg) continue;
     const cd = cdTarget(seg);
     if (cd) { dir = ctx.resolveDir(dir, cd); continue; }
-    if (depth < MAX_NESTING) commandRuns(seg, '').forEach((run) => collectSubmissions(run.text, dir, ctx, out, depth + 1, every));
+    const runs = depth < MAX_NESTING ? commandRuns(seg, '') : [];
+    runs.forEach((run) => collectSubmissions(run.text, dir, ctx, out, depth + 1, every));
+    if (!runs.every((run) => printsOnly(run.text))) prior = null;
     const toks = tokenize(seg);
     const env = {};
     while (toks.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(toks[0])) { const [k, ...v] = toks.shift().split('='); env[k] = v.join('='); }
@@ -111,8 +132,11 @@ function collectSubmissions(command, cwd, ctx, out, depth, every) {
     } else if (bin === 'git') {
       const call = gitCommand(toks);
       const segDir = call.options.filter(({ flag }) => flag === '-C').reduce((d, { value }) => ctx.resolveDir(d, toPath(value)), dir);
-      if (call.sub === 'push') found = { kind: 'git push', ...pushTarget(call.args, segDir, ctx) };
+      if (call.sub === 'push') found = { kind: 'git push', ...pushTarget(call.args, segDir, ctx), prior: prior && [...prior] };
       if (found) found.dir = segDir;
+      if (prior) prior.push({ sub: call.sub, args: call.args, dir: segDir });
+    } else {
+      prior = null;
     }
     if (found && (every || (found.slug && !isOwnSlug(found.slug)))) out.push({ ...found, dir: found.dir || dir });
   }

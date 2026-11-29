@@ -2,9 +2,11 @@
 // The pushed commit then carries code written against a submodule state its pointer does not name (or names without the
 // submodule's unpushed work), so a clean clone cannot build it. Order to follow: submodule first, then the pin commit, then this push.
 //
-//   submoduleDrift(top) -> [{ path, recorded, current, branch, onRemote, behind }] one per checked-out submodule with a remote whose
-//                          HEAD differs from the commit HEAD of `top` records (a staged but uncommitted pin counts); a submodule that
-//                          is not checked out, has no remote, or is new in the index cannot be judged and is skipped
+//   submoduleDrift(top, pins) -> [{ path, recorded, current, branch, onRemote, behind, chained }] one per checked-out submodule
+//                          with a remote whose HEAD differs from the commit HEAD of `top` records (a staged but uncommitted pin
+//                          counts); a submodule that is not checked out, has no remote, or is new in the index cannot be judged
+//                          and is skipped. pins: the Map(path -> sha) a commit chained before the push records (chain-pins,
+//                          KIT-T1639), read in place of HEAD; `chained` marks a pointer read from it
 //   driftMessage(top, drifts, footer) -> the block message, naming the exact steps in order
 
 import { join } from 'node:path';
@@ -14,16 +16,17 @@ import { gitlinkPaths, treePin, worktreePin } from './gitlinks.mjs';
 const SHORT = 8;
 const fwd = (p) => p.replace(/\\/g, '/');
 
-export function submoduleDrift(top) {
+export function submoduleDrift(top, pins = null) {
   return gitlinkPaths(top).flatMap((path) => {
-    const recorded = treePin(top, 'HEAD', path);
+    const chained = Boolean(pins?.get(path));
+    const recorded = chained ? pins.get(path) : treePin(top, 'HEAD', path);
     const current = worktreePin(top, path);
     const dir = join(top, path);
     if (!recorded || !current || recorded === current || !gitTry(['remote'], dir).out.trim()) return [];
     const found = gitTry(['branch', '-r', '--contains', current], dir);
     const behind = gitTry(['merge-base', '--is-ancestor', current, recorded], dir).ok;
     const branch = gitTry(['branch', '--show-current'], dir).out.trim();
-    return [{ path, recorded, current, branch, onRemote: found.ok && !!found.out.trim(), behind }];
+    return [{ path, recorded, current, branch, onRemote: found.ok && !!found.out.trim(), behind, chained }];
   });
 }
 
@@ -48,7 +51,7 @@ export function driftMessage(top, drifts, footer) {
     '',
     `BLOCKED: this push leaves ${drifts.length} submodule pointer(s) out of step with their checkouts (KIT-T1447).`,
     '',
-    ...drifts.flatMap((d) => [`  ${d.path}: HEAD records ${d.recorded.slice(0, SHORT)} (${d.recorded}), ${state(d)} ${d.current.slice(0, SHORT)} (${d.current})`]),
+    ...drifts.flatMap((d) => [`  ${d.path}: ${d.chained ? 'the commit this command makes records' : 'HEAD records'} ${d.recorded.slice(0, SHORT)} (${d.recorded}), ${state(d)} ${d.current.slice(0, SHORT)} (${d.current})`]),
     '',
     'Code pushed now was written against the checkout, not the recorded pointer; a clean clone cannot build it. In this order:',
     ...drifts.flatMap((d) => steps(top, d)),
