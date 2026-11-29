@@ -5,6 +5,9 @@
 // the pieces at the moment of the mistake.
 //
 //   GATE_GUIDE        lines handed to a subagent at start
+//   DECISION_SEARCH_STEP  the command that lists the recorded decisions a question must cite; the main thread's orientation
+//                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
+//   QUESTION_DRY_RUN  the subagent guide's line: that search before the draft, then the dry run of every questionnaire gate
 //   BASELINE_ROUTE    the ways to learn "does this fail without my change?" in a checkout other writers share
 //   grepToolCall(files, pattern) -> the exact Grep tool call that answers a one-file search
 //   editToolLine(path)           -> the Edit tool line that replaces a shell write of an existing `path`
@@ -18,6 +21,15 @@ export const BASELINE_ROUTE = [
   '  4. otherwise raise it to the coordinator, who runs it when no other writer is live.',
 ];
 
+export const DECISION_SEARCH_STEP = 'q gates question --check-text "<q>"';
+
+export const QUESTION_DRY_RUN = [
+  `Before an AskUserQuestion, before you draft it: \`${DECISION_SEARCH_STEP}\` (q = the question) and \`--check "<option label>"\``,
+  'list the recorded decisions and open tickets it must cite (read each with `q show <id>`); then write the draft to a scratch',
+  'file and run `q gates question --draft <file.json>` ({ "summary": "<text above the call>", "questions": [...] }); it prints',
+  'EVERY failing questionnaire check at once, each with its fix. The real call is refused once with the same list.',
+].join(' ');
+
 export const GATE_GUIDE = [
   'Shell forms the kit refuses, and what to call instead (check ids one-file-search, store-grep, source-shell-write):',
   '- One named file: Read (file_path, offset, limit) shows it; the Grep tool (pattern, path = that one file) searches it. Never `grep`, `rg`, `awk \'/x/\'` or `sed -n \'/x/p\'` on it in Bash.',
@@ -27,7 +39,7 @@ export const GATE_GUIDE = [
   '- Filtering a command\'s own output inline stays allowed, with no file in between: `cargo test 2>&1 | grep -E \'test result|FAILED\' | tail -20`.',
   '- Changing source: the Edit tool (old_string, new_string; replace_all for a rename) or the Write tool. Never sed -i, perl -i, a redirect, tee, a heredoc or `node -e` on a repo file.',
   ...BASELINE_ROUTE.map((line, i) => (i === 0 ? `- ${line}` : line)),
-  '- Before an AskUserQuestion: write the draft to a scratch file and run `q gates question --draft <file.json>` ({ "summary": "<text above the call>", "questions": [...] }); it prints EVERY failing questionnaire check at once, each with its fix. The real call is refused once with the same list.',
+  `- ${QUESTION_DRY_RUN}`,
   'On any hook block your next reply says whether it was a process failure, a kit bug or a known kit bug; never retry or route around it.',
 ];
 

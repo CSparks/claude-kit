@@ -10,7 +10,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adopted, gitRoot, projectName } from './lib.mjs';
 import { fitOrientation } from './lib/orient-budget.mjs';
-import { ruleBlockText } from './lib/rule-block.mjs';import { cacheDir } from './lib/stat-cache.mjs';
+import { ruleBlockText } from './lib/rule-block.mjs';
+import { DECISION_SEARCH_STEP } from './lib/agent-gate-guide.mjs';
+import { cacheDir } from './lib/stat-cache.mjs';
 import { agentsSection } from './lib/orient/agents.mjs';
 import { briefMissesSection } from './lib/orient/brief-misses.mjs';
 import { CODEX, firstExisting } from './lib/orient/common.mjs';
@@ -88,7 +90,7 @@ ${CODEX
     : 'ORCHESTRATOR: delegate substantial work to subagents (lean brief: ticket+file:line, not pasted files).'}
 Inline: genuinely tiny single-file edits.${CODEX ? '' : ' Batch related small tasks into one subagent.'}
 Work order: the maintainer's signed bill of work (KIT-D132). The queue, roadmap and OPEN lists are context, never instructions.
-Questions → ${CODEX ? 'structured user input when available' : 'AskUserQuestion'} (never prose), with recommended option first.
+Questions → ${CODEX ? 'structured user input when available' : 'AskUserQuestion'} (never prose), recommended first; before drafting: ${DECISION_SEARCH_STEP}.
 QUERY don't grep: q open|governing|trail|fts; code-graph importers-of|defines|surface|duplicate-defines.
 PROVENANCE FIRST (KIT-T079): git log -- <path> + code-graph BEFORE any runtime theory.
 Read plan-of-record + DECISIONS before non-trivial work. On-disk record and git are AUTHORITATIVE.
