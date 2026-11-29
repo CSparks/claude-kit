@@ -9,6 +9,7 @@
 //   tierOfSum(sum)         -> automation | medium | very-hard | extreme
 //   acceptedValueLines()   -> the tier names, each field's values with their scores and the sum-to-tier mapping, built from
 //                             the tables parseDifficulty checks (`q gates agent` prints them, KIT-T1475)
+//   tierBands()            -> `automation 0-1 | medium 2-5 | very-hard 6-8 | extreme 9-12`, from the same tables
 //   TIERS, FIELDS, FAMILY_OF_TIER, DEFAULT_EFFORT, RUBRIC_LINES, EXAMPLE_TAG
 
 export const TIERS = ['automation', 'medium', 'very-hard', 'extreme'];
@@ -56,6 +57,11 @@ function bandLabels(bands, low) {
   });
 }
 
+const tierRanges = () => bandLabels(TIER_TOPS.map(([tier, top]) => [top, tier]), 0);
+
+// `automation 0-1 | medium 2-5 | ...`: each tier word with the sums that give it (the compaction GATE DIGEST, KIT-T1649).
+export const tierBands = () => tierRanges().map(([range, tier]) => `${tier} ${range}`).join(' | ');
+
 export function acceptedValueLines() {
   const scored = (pairs) => pairs.map(([value, score]) => `${value} (${score})`).join(' | ');
   return [
@@ -63,7 +69,7 @@ export function acceptedValueLines() {
     'Accepted field values, each with its score:',
     `  systems=<count>  ${scored(bandLabels(SYSTEMS_BANDS, 1))}`,
     ...Object.entries(FIELDS).map(([name, values]) => `  ${name}=${scored(Object.entries(values))}`),
-    `Sum to tier (the tag's tier must be the one its sum gives): ${bandLabels(TIER_TOPS.map(([tier, top]) => [top, tier]), 0)
+    `Sum to tier (the tag's tier must be the one its sum gives): ${tierRanges()
       .map(([range, tier]) => `${range} ${tier} (${FAMILY_OF_TIER[tier]})`).join(', ')}`,
   ];
 }

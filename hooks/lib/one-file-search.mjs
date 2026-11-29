@@ -12,7 +12,8 @@
 //   fedSearch(tool, argv, file) -> { files, pattern } | null            the grep that filters that file
 //   exemptFiles(files, { root, cwd }) -> boolean                        session scratch and files outside every adopted repo, never a dependency file
 //   oneFileMsg({ command, files, pattern, q, root, cwd }) -> string    the block text with the exact q equivalent
-//     both messages take `chain` (the whole call) and `named` (the files as written) to name a segment that wrote the file
+//     both messages take `chain` (the whole call) and `named` (the files as written) to name a segment that wrote the file;
+//     for a log or build output both lead with the Grep tool on that file (TEST_LOG_PATTERN when no pattern was searched)
 
 import { grepTargetsOnlyFiles, searchPaths, targetsOnlyFiles, isConcreteFile } from './search-targets.mjs';
 import { fileOperands } from './store-search.mjs';
@@ -120,16 +121,17 @@ export function readsOneFile(tool, argv) {
 }
 
 export function readFileMsg({ command, files, q, chain = command, named = files }) {
+  const log = isLog(files);
   return [
     '',
     'BLOCKED: a line-range read of a named file with a shell text tool (Read shows any line range of it).',
     `  ${trunc(command)}`,
     '',
+    ...(log ? logLeadLines(files, null) : []),
     ...producerLines({ command: chain, files: named, filter: 'tail -n 40', tool: 'Read' }),
-    ...logLeadLines(files),
     'Instead, call a tool, not Bash:',
     `  Read tool: file_path ${JSON.stringify(files[0])}, offset and limit for the lines wanted (the end of a file: its last lines by offset).`,
-    `  ${grepToolCall(files, null)}`,
+    ...(log ? [] : [`  ${grepToolCall(files, null)}`]),
     `  ${chainedLine(command, chain)}`,
     `To search it: node "${q}" code <text> --dir ${quote(files[0])}.`,
     '',
@@ -170,11 +172,18 @@ const MSG_WIDTH = 120;
 const trunc = (s) => (s.length > MSG_WIDTH ? `${s.slice(0, MSG_WIDTH - 3)}...` : s);
 
 const LOG_FILE = /\.(?:log|txt|out|err)$|(?:^|[\\/])target[\\/]/i;
+const isLog = (files) => files.some((f) => LOG_FILE.test(f));
+// The lines of a test log that say how a run went, and the lines after each hit that carry the assertion (KIT-T1648).
+export const TEST_LOG_PATTERN = 'FAIL|panicked|test result';
+const LOG_AFTER_LINES = 5;
 
-// A build log or other output file is read, or its producing command is filtered inline: the Read tool comes first.
-const logLeadLines = (files) => (files.some((f) => LOG_FILE.test(f))
-  ? ['This is a log or build output. FIRST: read it with the Read tool (offset, limit), or next time filter the producing command inline', "(cargo build 2>&1 | grep -E 'error|warning' | head -40). To search it, the q form below.", '']
-  : []);
+// A saved log or build output leads with the Grep tool on that one file, then the Read tool and the inline filter.
+const logLeadLines = (files, pattern) => [
+  'This is a log or build output. FIRST: the Grep tool on that one file, in a call of its own after the Bash call that wrote it:',
+  `  ${grepToolCall(files, pattern || TEST_LOG_PATTERN, { after: LOG_AFTER_LINES })}`,
+  "  or the Read tool (offset, limit); next time filter the producing command inline (cargo test 2>&1 | grep -E 'FAIL|panicked|test result').",
+  '',
+];
 
 const searchedPattern = ({ pattern, command, q, root, cwd }) => pattern || indexEquivalent(command, { qPath: q, root, cwd, file: true })?.pattern || null;
 
@@ -203,15 +212,17 @@ function chainedLine(command, chain) {
 
 export function oneFileMsg(call) {
   const { command, files, q, chain = command, named = files } = call;
+  const log = isLog(files);
+  const pattern = searchedPattern(call);
   return [
     '',
     'BLOCKED: a pattern search of a named file with a text tool (q code searches any file; Read shows it).',
     `  ${trunc(command)}`,
     '',
-    ...producerLines({ command: chain, files: named, filter: call.filter || `grep -E ${quote(searchedPattern(call) || '<pattern>')}`, tool: call.filter && !call.pattern ? 'Read' : 'Grep' }),
-    ...logLeadLines(files),
+    ...(log ? logLeadLines(files, pattern) : []),
+    ...producerLines({ command: chain, files: named, filter: call.filter || `grep -E ${quote(pattern || '<pattern>')}`, tool: call.filter && !call.pattern ? 'Read' : 'Grep' }),
     'Instead, call a tool, not Bash:',
-    `  ${grepToolCall(files, searchedPattern(call))}`,
+    ...(log ? [] : [`  ${grepToolCall(files, pattern)}`]),
     `  Read tool: file_path ${JSON.stringify(files.length === 1 ? files[0] : '<file>')}, offset and limit for a line range.`,
     `  ${chainedLine(command, chain)}`,
     `Exact equivalent:  ${equivalentLine(call)}`,

@@ -22,6 +22,11 @@ try {
   ok('a compact start prints the digest and exits 0', compact.code === 0 && lines[0].startsWith('GATE DIGEST'));
   ok('it names the per-type tags the compaction summary loses', /patch-worker-discipline: \[paths:/.test(compact.out) && /conformance-named: \[conformance:/.test(compact.out) && /dispatch-job: \[job:/.test(compact.out) && /lessons-checked: \[lessons-checked:/.test(compact.out));
   ok('it names the model parameter and the question gate', /model:'sonnet'/.test(compact.out) && /^question:/m.test(compact.out));
+  ok('KIT-T1649: the difficulty example is followed by the four tier words and their sum bands',
+    compact.out.includes('dispatch-difficulty tiers: automation 0-1 | medium 2-5 | very-hard 6-8 | extreme 9-12')
+    && compact.out.indexOf('dispatch-difficulty: [difficulty:') < compact.out.indexOf('dispatch-difficulty tiers:'), compact.out);
+  const noted = gateDigest({ g: { checks: [{ check: 'c', wants: ['x'], tokens: [{ form: '[c: <x>]', meaning: 'y' }], digestNote: 'one 0-1 | two 2-3' }] } }).join('\n');
+  ok('KIT-T1649: a check\'s digest note follows its form as an entry of its own', noted.includes('c: [c: <x>]; c tiers: one 0-1 | two 2-3'), noted);
   const digest = lines.slice(0, lines.indexOf(RULE_BLOCK_TITLE));
   ok(`the digest stays within ${LINE_BUDGET} lines of ${WIDTH_BUDGET} characters`, digest.length > 0 && digest.length <= LINE_BUDGET && digest.every((l) => l.length <= WIDTH_BUDGET), `${digest.length} lines`);
   ok('the standing-rules block closes the compact restatement (KIT-T1463)', compact.out.trim().endsWith(ruleBlockText()));

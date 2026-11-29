@@ -9,7 +9,7 @@
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
 //   QUESTION_DRY_RUN  the subagent guide's line: that search before the draft, then the dry run of every questionnaire gate
 //   BASELINE_ROUTE    the ways to learn "does this fail without my change?" in a checkout other writers share
-//   grepToolCall(files, pattern) -> the exact Grep tool call that answers a one-file search
+//   grepToolCall(files, pattern, { after }) -> the exact Grep tool call that answers a one-file search (`after`: its -A lines)
 //   editToolLine(path)           -> the Edit tool line that replaces a shell write of an existing `path`
 //   writeToolLine(path)          -> the Write tool line that replaces a shell write that creates `path`
 
@@ -43,10 +43,10 @@ export const GATE_GUIDE = [
   'On any hook block your next reply says whether it was a process failure, a kit bug or a known kit bug; never retry or route around it.',
 ];
 
-export function grepToolCall(files, pattern) {
+export function grepToolCall(files, pattern, { after = 0 } = {}) {
   const target = files.length === 1 ? files[0] : '<one of the files>';
   const text = pattern || '<pattern>';
-  return `Grep tool: pattern ${JSON.stringify(text)}, path ${JSON.stringify(target)}, output_mode "content" (-n, -i and -C <lines> are Grep parameters)${files.length > 1 ? '; one call per file' : ''}`;
+  return `Grep tool: pattern ${JSON.stringify(text)}, path ${JSON.stringify(target)}, output_mode "content"${after ? `, -A ${after}` : ''} (-n, -i, -A and -C <lines> are Grep parameters)${files.length > 1 ? '; one call per file' : ''}`;
 }
 
 export const writeToolLine = (path) => `Write tool: file_path ${JSON.stringify(path)}, content (the whole new file).`;
