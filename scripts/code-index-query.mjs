@@ -483,9 +483,9 @@ async function answerRows(cmd, args, root, refresh, scanDisk) {
   flags.path = target.path;
   dropLegacy(flags, target.root);
   const found = await verbRows(cmd, text, flags, target.root, target.refresh);
-  const onDisk = cmd === 'code' && !target.scanned && !target.prefix && !found.some((r) => r.loc) && await unindexedPath(flags, target.root, target.refresh);
+  const onDisk = cmd === 'code' && !target.scanned && !found.some((r) => r.loc) && await unindexedPath(flags, target.root, target.refresh);
   if (onDisk && !scanDisk) return [{ loc: '', text: '', fallback: true }];
-  if (onDisk) return scanPathRows(onDisk, target.root, (idx) => verbRows(cmd, text, { ...flags, path: undefined }, onDisk, async () => idx));
+  if (onDisk) return scanPathRows(onDisk, target.prefix ? '' : target.root, (idx) => verbRows(cmd, text, { ...flags, path: undefined }, onDisk, async () => idx));
   const rows = target.prefix ? found.map((r) => (r.loc ? { ...r, loc: `${target.prefix}/${r.loc}` } : r)) : found;
   const note = target.scanned && (target.scanned.truncated || !rows.some((r) => r.loc));
   const empty = !rows.some((r) => r.loc);

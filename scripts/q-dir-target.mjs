@@ -1,7 +1,9 @@
 // q-dir-target.mjs — where a `q code --dir <path>` (or an absolute `--path` outside the repo) is
 // answered from. A path inside a git work tree and not ignored is answered from that checkout's
 // code index (cached, incremental, gitignore-aware), so a sibling repo costs what a q inside it
-// costs; anything else (logs, build output, a plain directory) is scanned on demand (q-scan-dir).
+// costs; anything else (logs, build output, a plain directory) is scanned on demand (q-scan-dir). A path
+// here that the index holds no file at or under (an untracked .patch, a file over its size cap) is
+// scanned on demand by the caller's fallback (q-scan-path, KIT-T1642).
 //
 //   indexedPlace(dir) -> { root, path } | null   root: the work-tree top; path: dir relative to it ('' = whole tree)
 

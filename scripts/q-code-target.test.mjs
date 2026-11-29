@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// KIT-T852 / KIT-T850 / KIT-T848 / KIT-T1563: `q code --test|--not-test`, `--repo`, and `--dir` on another git
-// checkout (answered from its index, paths absolute) versus a gitignored or plain directory
-// (scanned on demand, bounded), and a `--path` naming a gitignored file or directory (scanned the same way,
+// KIT-T852 / KIT-T850 / KIT-T848 / KIT-T1563 / KIT-T1642: `q code --test|--not-test`, `--repo`, and `--dir` on another git
+// checkout (answered from its index, paths absolute) versus a gitignored or plain directory or a file the index
+// skips (scanned on demand, bounded), and a `--path` naming a gitignored file or directory (scanned the same way,
 // paths repo-relative). Run: node scripts/q-code-target.test.mjs
 
 import { execFileSync } from 'node:child_process';
@@ -67,6 +67,18 @@ await test('--dir / --repo on another git checkout answers from its index with a
 
 await test('--dir on a gitignored directory inside a checkout is scanned on demand', async () => {
   assert.deepEqual(locs(await codeVerbRows('code', ['sibling_marker', '--dir', join(sibling, 'logs')], home)), [`${posix(sibling)}/logs/run.log:1`]);
+});
+
+await test('--dir on an untracked file the index skips (a .patch) inside a checkout is scanned on demand (KIT-T1642)', async () => {
+  const patch = join(sibling, 'dev', 'fix.patch');
+  mkdirSync(dirname(patch), { recursive: true });
+  writeFileSync(patch, '+ patch_marker in an untracked patch\n');
+  assert.deepEqual(locs(await codeVerbRows('code', ['patch_marker', '--dir', patch], home)), [`${posix(sibling)}/dev/fix.patch:1`]);
+  assert.deepEqual(locs(await codeVerbRows('code', ['patch_marker', '--dir', patch, '--regex'], home)), [`${posix(sibling)}/dev/fix.patch:1`]);
+  const miss = (await codeVerbRows('code', ['zz_absent_text', '--dir', patch], home)).map((r) => r.text || '').join('\n');
+  assert.match(miss, /searched 1 file under .*\/dev\/fix\.patch/);
+  assert.doesNotMatch(miss, /no indexed file passes|matches no indexed file/);
+  rmSync(join(sibling, 'dev'), { recursive: true, force: true });
 });
 
 const rowsIn = (args, options) => codeVerbRows('code', args, sibling, undefined, options);
