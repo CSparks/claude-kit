@@ -15,6 +15,7 @@ import { SLOT_PREFIX } from './build-slot-store.mjs';
 import { findReal } from './build-run.mjs';
 import { requestedCores } from './build-env.mjs';
 import { clampJobs, requestedJobs } from './jobs-flags.mjs';
+import { copyName, withCopyRunner } from './test-exe-copy.mjs';
 
 const RUNNER = fileURLToPath(new URL('./build-run.mjs', import.meta.url));
 const PHYSICAL = 16;
@@ -29,6 +30,12 @@ function fakeCargo(dir) {
   const file = join(dir, win ? 'cargo.cmd' : 'cargo');
   writeFileSync(file, win ? `@"${process.execPath}" "${probe}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${probe}" "$@"\n`);
   if (!win) chmodSync(file, 0o755);
+}
+
+// The arguments with the copy runner's `--config` pair removed (KIT-T1677), for the tests that check the jobs clamp alone.
+function withoutCopyRunner(args) {
+  const at = args.findIndex((a, i) => a === '--config' && /test-exe-copy\.mjs/.test(args[i + 1] || ''));
+  return at < 0 ? args : [...args.slice(0, at), ...args.slice(at + 2)];
 }
 
 function holdCores(dir, jobs, ageMs) {
@@ -98,7 +105,7 @@ test('findReal skips the shim directory', () => {
 test('a project -j 24 reaches cargo as the budget, with every thread setting cut to it', () => {
   const r = run(['test', '-j', '24']);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.seen.args, ['test', '-j', String(BUDGET)]);
+  assert.deepEqual(withoutCopyRunner(r.seen.args), ['test', '-j', String(BUDGET)]);
   assert.deepEqual([r.seen.jobs, r.seen.test, r.seen.nextest], [String(BUDGET), String(BUDGET), String(BUDGET)]);
   assert.ok(r.seen.held, 'the child is marked as holding cores, so nested tools pass through');
 });
@@ -106,7 +113,8 @@ test('a project -j 24 reaches cargo as the budget, with every thread setting cut
 test('a test thread count after `--` is the test binary\'s: the build still gets the budget and the arguments arrive as written', () => {
   const r = run(['test', '-p', 'x', '--test', 'y', '--', '--nocapture', '--test-threads=1']);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.seen.args, ['test', '-p', 'x', '--test', 'y', '--', '--nocapture', '--test-threads=1']);
+  assert.deepEqual(withoutCopyRunner(r.seen.args), ['test', '-p', 'x', '--test', 'y', '--', '--nocapture', '--test-threads=1']);
+  assert.equal(r.seen.args[0] === '--config', process.platform === 'win32', 'KIT-T1677: on Windows a held cargo test carries the copy runner');
   assert.equal(r.seen.jobs, String(BUDGET));
   assert.doesNotMatch(r.stderr, /asked for 1 cores/);
 });
@@ -168,6 +176,27 @@ test('KIT-T1031: a hold under the ceiling gives the build no slice', () => {
   const r = run(['test', '-p', 'x'], { CLAUDE_KIT_BUILD_MAX_WAIT_S: QUEUE_WAIT_S }, { held: BUDGET, heldForMs: LONG_HOLD_MS - 60000 });
   assert.equal(r.status, 75);
   assert.equal(r.seen, null);
+});
+
+test('KIT-T1677 withCopyRunner: on Windows the copy runner goes after a +toolchain; off Windows or beside another runner, the args are untouched', () => {
+  const home = mkdtempSync(join(tmpdir(), 'cargo-home-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'copy-runner-'));
+  const win = { cwd, env: {}, platform: 'win32', home };
+  const added = withCopyRunner(['+stable', 'test', '-p', 'x'], win);
+  assert.deepEqual([added[0], added[1], added.slice(3)], ['+stable', '--config', ['test', '-p', 'x']]);
+  assert.match(added[2], /^target\.'cfg\(windows\)'\.runner=\['[^']+node[^']*','[^']+test-exe-copy\.mjs'\]$/);
+  assert.deepEqual(withCopyRunner(['test'], { ...win, platform: 'linux' }), ['test'], 'off Windows nothing changes');
+  assert.deepEqual(withCopyRunner(['test'], { ...win, env: { CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: 'wine' } }), ['test'], 'a runner variable wins');
+  assert.deepEqual(withCopyRunner(['--config', 'target.x.runner="y"', 'test'], win), ['--config', 'target.x.runner="y"', 'test'], 'a runner argument wins');
+  mkdirSync(join(cwd, '.cargo'));
+  writeFileSync(join(cwd, '.cargo', 'config.toml'), "[target.x86_64-pc-windows-msvc]\nrunner = 'my-runner'\n");
+  assert.deepEqual(withCopyRunner(['test'], win), ['test'], 'a runner in a cargo config file wins');
+  rmSync(home, { recursive: true, force: true });
+  rmSync(cwd, { recursive: true, force: true });
+});
+
+test('KIT-T1677 copyName: the per-run copy sits beside the test binary, same extension', () => {
+  assert.equal(copyName(join('t', 'debug', 'deps', 'street_census-0f1e.exe'), '7-x'), join('t', 'debug', 'deps', 'street_census-0f1e.kitrun-7-x.exe'));
 });
 
 test('a build that does not compile, and a tool a build started, pass untouched without taking cores', () => {
