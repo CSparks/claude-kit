@@ -19,7 +19,7 @@ import { shellOfTool } from './lib/shell-segments.mjs';
 import { compiledScope } from '../scripts/broker/cargo-scope-dirs.mjs';
 import { findReal } from '../scripts/broker/build-run.mjs';
 import { blockedText, brokenFor, brokenIn, clearCovered, culpritText, markBroken, markTold, packageCrates } from './lib/broken-crates.mjs';
-import { cargoCompiles, crateDirOf, exitCoversEveryCompile, wasKilled, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
+import { cargoCompiles, crateDirOf, exitCoversEveryCompile, wasKilled, wasLinkLocked, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
 
 const CHECK = 'crate-check';
 
@@ -76,18 +76,20 @@ function afterCheck(p, root, writer) {
   const { failed } = outcomeOf(output, { compileOnly: compiles.every((c) => c.compileOnly) });
   const scope = [...new Set(compiles.flatMap(({ args, at }) => scopeOf(args, commandCwd(command, start, { upto: at, shell }))))];
   const killed = wasKilled(output);
-  if (!failed && !killed) {
+  const locked = wasLinkLocked(output);
+  if (!failed && !killed && !locked) {
     recordCheck(root, { writer, ok: true, scope });
     clearCovered(scope);
     return;
   }
   // A failure is pinned only on the crates its error diagnostics name (KIT-T1672): an error site, or a package cargo says failed
-  // due to its errors. A check that was killed or timed out, or whose compiler died naming no error, did not finish: it credits
-  // nothing, condemns no other crate and marks none broken.
+  // due to its errors. A check that was killed or timed out, whose linker found its output locked by another process (KIT-T1675;
+  // cargo then counts the link error as the package's, so only error sites count), or whose compiler died naming no error, did
+  // not finish: it credits nothing, condemns no other crate and marks none broken.
   const files = failed ? errorFiles(output, cwd) : [];
-  const crates = failed ? packageCrates(output, scope) : [];
+  const crates = failed && !locked ? packageCrates(output, scope) : [];
   const failedIn = [...new Set([...crates, ...files.map(crateDirOf).filter(Boolean)])];
-  recordCheck(root, { writer, ok: false, scope, failed: failedIn, unfinished: killed || !failedIn.length });
+  recordCheck(root, { writer, ok: false, scope, failed: failedIn, unfinished: killed || locked || !failedIn.length });
   if (!failedIn.length) return;
   const marked = markBroken({ output, files, crates, checker: writer, trees: [root, ...submodulePaths(root)], treeOf: gitRootOfFile });
   marked.filter((m) => m.writer === writer).forEach((m) => markTold(m, writer));

@@ -9,6 +9,7 @@
 //                                                 diagnostics (never a warning's) or, in the short format, `path:line:col: error` lines
 //   recordCheck(root, { writer, ok, scope, failed?, unfinished?, ts }) / readChecks(root)   the append-only record of checks
 //   wasKilled(output)                          -> true when the output shows a process ended by a signal or a timeout (exit 124/137/143)
+//   wasLinkLocked(output)                      -> true when the linker could not open its output file another process holds (LNK1104)
 //   culprits({ files, writer, claimants })     -> [{ file, claimant }] other live writers claiming a failing file
 //   cargoCompiles(command)                     -> [{ args, compileOnly, at }] each `cargo check|build|clippy|test` of the line, past
 //                                                 wrappers (`timeout 165`); a test run is a check of its packages that fails only on a
@@ -120,6 +121,11 @@ export const recordCheck = (root, { writer, ok, scope, failed, unfinished = fals
 // signal, or Windows' console-interrupt status. Writers print the exit as `exit=$?`.
 const KILLED = /\((?:exit (?:code|status)): (?:124|137|143|0xc000013a)\)|\bexit=(?:124|137|143)\b|\(signal: (?:9|15)\b|\bSIG(?:TERM|KILL)\b/i;
 export const wasKilled = (output) => KILLED.test(String(output || ''));
+
+// The linker could not write its output because another process holds the file (a test exe still running): no fault of the
+// code, so it counts like a killed check (KIT-T1675).
+const LINK_LOCK = /\bLNK1104\b|cannot open file|being used by another process|os error 32\b/i;
+export const wasLinkLocked = (output) => LINK_LOCK.test(String(output || ''));
 export const readChecks = (root) => readTurnRecords(root, SLOT).slice(-RECORDS_MAX);
 
 const slash = (p) => String(p).replace(/\\/g, '/').toLowerCase();
