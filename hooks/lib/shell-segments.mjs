@@ -61,24 +61,27 @@ export const shellOfTool = (toolName) => (/powershell/i.test(String(toolName || 
 /** Operator split that ignores quoting: the pieces a command leads with when quote pairing cannot be trusted. */
 export const blindSegments = (cmd) => pieces(String(cmd), lex(cmd, { blind: true }).tokens);
 
-// A double-quoted span holds backslash escapes as bash reads them (`"\"C:/Program Files\" --build"` is one word, KIT-T1666).
-const ARG = /(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"'])+/g;
-export const WHOLLY_QUOTED = /^(?:"(?:[^"\\]|\\.)*"|'[^']*')$/;
+// A double-quoted span holds backslash escapes as bash reads them (`"\"C:/Program Files\" --build"` is one word, KIT-T1666); the
+// escaped character may be a newline, so a backslash-newline never ends the span early (KIT-T1668).
+const ARG = /(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s"'])+/g;
+export const WHOLLY_QUOTED = /^(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*')$/;
 const QUOTES = /["']/g;
-const DOUBLE_QUOTE_ESCAPE = /\\(["\\$`])/g;
+// Inside double quotes bash drops a backslash-newline and keeps the character after `\"`, `\\`, `\$` and `` \` ``.
+const DOUBLE_QUOTE_ESCAPE = /\\(["\\$`])|\\\r?\n/g;
 
 /** Whitespace-split tokens with every quoted span kept whole and its quotes in place. */
 export const shellTokens = (text) => [...String(text).matchAll(ARG)].map((m) => m[0]);
 
 /** One token without its quotes: only the outer pair when the token is one quoted span, so an inner quote survives; inside
- * double quotes `\"`, `\\`, `\$` and a backslash before a backtick read as the character they escape. */
+ * double quotes `\"`, `\\`, `\$` and a backslash before a backtick read as the character they escape, and a backslash-newline
+ * is dropped. */
 export const dequoted = (token) => {
   if (!WHOLLY_QUOTED.test(token)) return token.replace(QUOTES, '');
   const inner = token.slice(1, -1);
-  return token.startsWith('"') ? inner.replace(DOUBLE_QUOTE_ESCAPE, '$1') : inner;
+  return token.startsWith('"') ? inner.replace(DOUBLE_QUOTE_ESCAPE, (_, kept) => kept ?? '') : inner;
 };
 
-const QUOTED_SPAN = /"((?:[^"\\]|\\.)*)"|'([^']*)'/g;
+const QUOTED_SPAN = /"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'/g;
 
 /** A token with each quoted span replaced by its content: `'it'"'"'s'` and `'it''s'` read back as the words they spell. */
 export const unquoteSpans = (token) => String(token).replace(QUOTED_SPAN, (_, double, single) => double ?? single);
