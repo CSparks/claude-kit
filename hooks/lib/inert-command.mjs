@@ -40,6 +40,10 @@ const PURE_READERS =/^(?:nl|tac|rev|paste|comm|fold|column|basename|dirname|real
 // Makes directories only: no file content is written (KIT-T1658, `mkdir -p target/logs && cargo test > target/logs/t.log`).
 const DIRECTORY_MAKERS = /^mkdir$/i;
 const BROKER_CLIENT = /^(?:submit|wait|watch|broker)\.mjs$/i;
+// The build budget's readout (`builds`, `--status`, `--result`, `--wait`, `--broken`, `--audit`) only reads; `--run "<command>"`
+// starts that command, which is judged as itself (KIT-T1678).
+const BUILDS = /^builds$/i;
+const BUILDS_RUN = '--run';
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const KEYWORD_ONLY = /^(?:for|select|case|in|esac|done|fi|function|\}|\))$/;
 // A subshell or group opening before the command, alone or glued to it: `( cargo test`, `(cargo test`, `{ cargo test` (KIT-T1004).
@@ -129,6 +133,10 @@ function inertSegment(text, ctx) {
   const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);
   if (readsOnly || psReads || BUILT_EXE.test(words[0])) return !ctx.intoSource;
+  if (BUILDS.test(leader)) {
+    const run = words.indexOf(BUILDS_RUN);
+    return !ctx.intoSource && (run < 0 || (run + 1 < words.length && isInert(words[run + 1], ctx)));
+  }
   if (!/^node$/i.test(leader)) return false;
   const args = words.slice(1);
   const script = nodeScriptName(args);

@@ -184,6 +184,21 @@ try {
   const viaGrouped = call(grouped, 'S35', 'cd src && time (timeout 168 cargo test -p x --features glam/libm --test corners t -- --nocapture > ../target/t.txt 2>&1; echo exit=$?)',
     () => rewrite(grouped, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
   ok('KIT-T1004: a cargo test inside a time ( ... ) subshell is not blamed for a source file another session changed', viaGrouped.status === 0 && !viaGrouped.stderr.includes('HAND WRITE'), viaGrouped.stderr);
+  // KIT-T1678: the build budget's readout and a git status / diff only read; another session's Edit landing meanwhile is its own.
+  const readout = fresh();
+  const viaReadout = call(readout, 'S37', 'cd src && builds --status 2>&1 | head -8; git status --short src/; git diff HEAD --stat -- src/',
+    () => rewrite(readout, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
+  ok('KIT-T1678: builds --status, git status and git diff are not blamed for a source file another session changed', viaReadout.status === 0 && !viaReadout.stderr.includes('HAND WRITE'), viaReadout.stderr);
+  for (const command of ['builds --result run-20261130000000-abcd', 'builds --wait "src/a.mjs" --timeout 170', 'builds --run "cargo test -p x"']) {
+    const e = fresh();
+    const r = call(e, `S38${command}`, command, () => rewrite(e, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
+    ok(`KIT-T1678: ${command} is not blamed for another session's change`, r.status === 0 && !r.stderr.includes('HAND WRITE'));
+  }
+  for (const [name, command] of [['builds --run of sed -i', 'builds --run "sed -i s/a/b/ src/a.mjs"'], ['builds --run of a script', 'builds --run "node scratch.js"'], ['builds redirected into source', 'builds --status > src/a.mjs']]) {
+    const e = fresh();
+    const r = call(e, `S39${name}`, command, () => rewrite(e, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
+    ok(`KIT-T1678 control: ${name} still counts as a hand write`, r.status === 2 && r.stderr.includes('src/a.mjs'));
+  }
   for (const [name, command] of [['a spaced subshell around sed -i', '( sed -i s/a/b/ src/a.mjs )'], ['a glued subshell around sed -i', '(sed -i s/a/b/ src/a.mjs)'], ['a subshell around a script', '(node scratch.js)'], ['a group around a redirect into source', '{ echo x > src/a.mjs; }']]) {
     const e = fresh();
     const r = call(e, `S36${name}`, command, () => rewrite(e, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
