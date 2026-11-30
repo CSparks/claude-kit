@@ -62,12 +62,14 @@ export const shellOfTool = (toolName) => (/powershell/i.test(String(toolName || 
 export const blindSegments = (cmd) => pieces(String(cmd), lex(cmd, { blind: true }).tokens);
 
 // A double-quoted span holds backslash escapes as bash reads them (`"\"C:/Program Files\" --build"` is one word, KIT-T1666); the
-// escaped character may be a newline, so a backslash-newline never ends the span early (KIT-T1668).
+// escaped character may be a newline, so a backslash-newline never ends the span early (KIT-T1668). Pairing a backslash with ANY
+// next character finds the same closing quote bash does: only `\"` and `\\` change where a span ends, and bash escapes both.
 const ARG = /(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s"'])+/g;
 export const WHOLLY_QUOTED = /^(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*')$/;
 const QUOTES = /["']/g;
-// Inside double quotes bash drops a backslash-newline and keeps the character after `\"`, `\\`, `\$` and `` \` ``.
-const DOUBLE_QUOTE_ESCAPE = /\\(["\\$`])|\\\r?\n/g;
+// Inside double quotes bash drops a backslash-LF and keeps the character after `\"`, `\\`, `\$` and `` \` ``. A backslash
+// before a CR is kept with the CR: bash joins no CR-LF line (KIT-T1669).
+const DOUBLE_QUOTE_ESCAPE = /\\(["\\$`])|\\\n/g;
 
 /** Whitespace-split tokens with every quoted span kept whole and its quotes in place. */
 export const shellTokens = (text) => [...String(text).matchAll(ARG)].map((m) => m[0]);
