@@ -347,7 +347,8 @@ function judge(c, piped = false, base = '') {
       const eq = indexEquivalent(c, { qPath: Q, root: repoRoot, cwd: segmentCwd });
       const unresolved = unresolvedTargetNote(paths);
       if (eq) return { id: 'source-discovery', msg: indexMsg(c, eq) + unresolved };
-      if (targetsOnlyNonIndexedExtensions(c)) return null; // no exact index answer — allow
+      // No exact index answer: allow, unless the target is a directory q code --dir scans whole (KIT-T1667).
+      if (!unindexedDir(paths) && targetsOnlyNonIndexedExtensions(c)) return null;
       return { id: 'source-discovery', msg: graphMsg(c, paths) + unresolved };
     }
   }
