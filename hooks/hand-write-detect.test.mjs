@@ -179,6 +179,16 @@ try {
     () => rewrite(cargoLog, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
   ok('KIT-T1658: a mkdir then a cargo test into a log is not blamed for a source file another session changed', viaCargo.status === 0 && !viaCargo.stderr.includes('HAND WRITE'), viaCargo.stderr);
   ok('KIT-T1658: and S31 is not held to that file at commit', !commit(cargoLog, 'S31', ['src/a.mjs']).out.includes('KIT-T706'));
+  // KIT-T1004: the same with the cargo test inside a `time ( ... )` subshell, the paren glued to its first word.
+  const grouped = fresh();
+  const viaGrouped = call(grouped, 'S35', 'cd src && time (timeout 168 cargo test -p x --features glam/libm --test corners t -- --nocapture > ../target/t.txt 2>&1; echo exit=$?)',
+    () => rewrite(grouped, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
+  ok('KIT-T1004: a cargo test inside a time ( ... ) subshell is not blamed for a source file another session changed', viaGrouped.status === 0 && !viaGrouped.stderr.includes('HAND WRITE'), viaGrouped.stderr);
+  for (const [name, command] of [['a spaced subshell around sed -i', '( sed -i s/a/b/ src/a.mjs )'], ['a glued subshell around sed -i', '(sed -i s/a/b/ src/a.mjs)'], ['a subshell around a script', '(node scratch.js)'], ['a group around a redirect into source', '{ echo x > src/a.mjs; }']]) {
+    const e = fresh();
+    const r = call(e, `S36${name}`, command, () => rewrite(e, "fs.writeFileSync(p, 'export const a = 9;\\n')"));
+    ok(`KIT-T1004 control: ${name} still counts as a hand write`, r.status === 2 && r.stderr.includes('src/a.mjs'));
+  }
   for (const [name, command] of [['mkdir then sed -i', 'mkdir -p target/logs && sed -i s/a/b/ src/a.mjs'], ['mkdir then a redirect into source', 'mkdir -p target/logs && echo x > src/a.mjs'], ['mkdir then node -e', `mkdir -p target/logs && node -e "require('fs').writeFileSync('src/a.mjs','x')"`]]) {
     const e = fresh();
     const r = call(e, `S32${name}`, command, () => rewrite(e, "fs.writeFileSync(p, 'export const a = 9;\\n')"));

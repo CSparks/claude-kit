@@ -41,7 +41,9 @@ const PURE_READERS =/^(?:nl|tac|rev|paste|comm|fold|column|basename|dirname|real
 const DIRECTORY_MAKERS = /^mkdir$/i;
 const BROKER_CLIENT = /^(?:submit|wait|watch|broker)\.mjs$/i;
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const KEYWORD_ONLY = /^(?:for|select|case|in|esac|done|fi|function|\{|\}|\(|\))$/;
+const KEYWORD_ONLY = /^(?:for|select|case|in|esac|done|fi|function|\}|\))$/;
+// A subshell or group opening before the command, alone or glued to it: `( cargo test`, `(cargo test`, `{ cargo test` (KIT-T1004).
+const GROUP_OPEN = /^[({]+/;
 const KEYWORD_THEN_COMMAND = /^(?:do|then|else|elif|if|while|until|time|!)$/;
 const UNRESOLVED_TARGET = /[$`*?]/;
 const NULL_DEVICE = /^\/dev\/null$/;
@@ -53,11 +55,18 @@ const leadingWords = (text) => {
   const words = shellArgs(text);
   for (;;) {
     if (words.length && (ENV_ASSIGN.test(words[0]) || CALL_OPERATOR.test(words[0]))) words.shift();
+    else if (words.length && GROUP_OPEN.test(words[0])) dropGroupOpen(words);
     else if (words.length && KEYWORD_THEN_COMMAND.test(words[0])) words.shift();
     else if (words.length && TIMEOUT_WRAPPER.test(words[0])) dropTimeoutWrapper(words);
     else return words;
   }
 };
+
+function dropGroupOpen(words) {
+  const rest = words[0].replace(GROUP_OPEN, '');
+  if (rest) words[0] = rest;
+  else words.shift();
+}
 
 function dropTimeoutWrapper(words) {
   words.shift();
