@@ -61,15 +61,22 @@ export const shellOfTool = (toolName) => (/powershell/i.test(String(toolName || 
 /** Operator split that ignores quoting: the pieces a command leads with when quote pairing cannot be trusted. */
 export const blindSegments = (cmd) => pieces(String(cmd), lex(cmd, { blind: true }).tokens);
 
-const ARG = /(?:"[^"]*"|'[^']*'|[^\s"'])+/g;
-export const WHOLLY_QUOTED = /^(?:"[^"]*"|'[^']*')$/;
+// A double-quoted span holds backslash escapes as bash reads them (`"\"C:/Program Files\" --build"` is one word, KIT-T1666).
+const ARG = /(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"'])+/g;
+export const WHOLLY_QUOTED = /^(?:"(?:[^"\\]|\\.)*"|'[^']*')$/;
 const QUOTES = /["']/g;
+const DOUBLE_QUOTE_ESCAPE = /\\(["\\$`])/g;
 
 /** Whitespace-split tokens with every quoted span kept whole and its quotes in place. */
 export const shellTokens = (text) => [...String(text).matchAll(ARG)].map((m) => m[0]);
 
-/** One token without its quotes: only the outer pair when the token is one quoted span, so an inner quote survives. */
-export const dequoted = (token) => (WHOLLY_QUOTED.test(token) ? token.slice(1, -1) : token.replace(QUOTES, ''));
+/** One token without its quotes: only the outer pair when the token is one quoted span, so an inner quote survives; inside
+ * double quotes `\"`, `\\`, `\$` and a backslash before a backtick read as the character they escape. */
+export const dequoted = (token) => {
+  if (!WHOLLY_QUOTED.test(token)) return token.replace(QUOTES, '');
+  const inner = token.slice(1, -1);
+  return token.startsWith('"') ? inner.replace(DOUBLE_QUOTE_ESCAPE, '$1') : inner;
+};
 
 const QUOTED_SPAN = /"((?:[^"\\]|\\.)*)"|'([^']*)'/g;
 
