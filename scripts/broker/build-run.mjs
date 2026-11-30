@@ -10,7 +10,8 @@
 // runs untouched. A build queued past MAX_WAIT_S exits EXIT_QUEUED with one line naming who holds the cores, from which
 // root and for how long, then the readout; never waits in silence. A hold past the 5-minute ceiling is filed once as a
 // kit bug (build-long-hold.mjs). A held build that reaches its test run phase has its hold shrunk to what the tests use
-// (build-phase.mjs), so the cores it no longer compiles on go to the next build. The hold records the paths the build
+// (build-phase.mjs), so the cores it no longer compiles on go to the next build; a `cargo test` also switches the phase at
+// cargo's own `Running <binary>` and `Doc-tests` lines (test-run-phase.mjs, KIT-T1673). The hold records the paths the build
 // compiles (cargo-scope-dirs.mjs) and the agent that started it (CLAUDE_KIT_BUILD_WRITER), so another agent's write into
 // them while it compiles is refused (KIT-T1114). A build takes its hold only after another writer's refused or released
 // edit has had START_WAIT_S to land (write-window.mjs, KIT-T1175).
@@ -34,6 +35,7 @@ import { compiledScope } from './cargo-scope-dirs.mjs';
 import { targetSelection } from './cargo-targets.mjs';
 import { shimConfigWarnings } from './manifest-config.mjs';
 import { START_WAIT_S, waitOutWindows } from './write-window.mjs';
+import { watchTestOutput } from './test-run-phase.mjs';
 
 const EXIT_QUEUED = 75;
 const EXIT_NOT_FOUND = 127;
@@ -42,6 +44,9 @@ const DEFAULT_MAX_WAIT_S = 280;
 const LABEL_CHARS = 100;
 const SHIM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'build-shims');
 const PROGRAM_STARTED = /^\s*Running `/;
+// The hold phases the write guard reads (build-write-hold.mjs): `running` holds no sources.
+const TEST_RUNNING = 'running';
+const TEST_COMPILING = 'compiling';
 const WINDOWS = process.platform === 'win32';
 
 export function findReal(tool, env = process.env, shimDir = SHIM_DIR) {
@@ -120,10 +125,17 @@ async function runGated(real, tool, args, verdict, cwd) {
   const cores = slot.granted;
   if (requested > cores) process.stderr.write(`[build-budget] ${tool} asked for ${requested} cores, running on ${cores}\n`);
   const env = { ...process.env, ...heldEnv(process.env, cores) };
-  const child = start(real, clampJobs(args, cores), env, ['inherit', 'inherit', verdict.runs ? 'pipe' : 'inherit']);
+  const child = start(real, clampJobs(args, cores), env, ['inherit', 'inherit', verdict.runs || verdict.tests ? 'pipe' : 'inherit']);
   if (!child) { slot.release(); return EXIT_NOT_STARTED; }
   lowerPriority(child, snapshot().game);
   if (verdict.runs) forwardUntilProgram(child, () => slot.release());
+  else if (verdict.tests) {
+    watchTestOutput(child.stderr, {
+      write: (chunk) => process.stderr.write(chunk),
+      onRunning: () => slot.update({ phase: TEST_RUNNING, rustc: 0 }),
+      onCompiling: () => slot.update({ phase: TEST_COMPILING }),
+    });
+  }
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
   const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests });
   const watching = setInterval(() => phase.poll(), PHASE_POLL_MS);
