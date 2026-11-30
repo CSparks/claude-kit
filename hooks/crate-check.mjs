@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // PostToolUse (Bash|PowerShell) + SubagentStop — the crate-check watch (KIT-T1211). A finished `cargo check|build|clippy` is
-// recorded with the files it compiled; when it failed in a file another live writer holds uncommitted edits in, the call hears
+// recorded with the files it compiled, and so is a `builds --run` of one that `builds --result` read as ended with exit 0; when it failed in a file another live writer holds uncommitted edits in, the call hears
 // which writer and file (exit 2 shows it). A subagent that ends holding an edited crate its own last check did not cover, or
 // covered and failed, is blocked once (SubagentStop exit 2) and told which crates to check. Check-id crate-check.
 // A failed check also marks the crates it failed in as broken (lib/broken-crates.mjs, KIT-T1245): the failing writer hears whose
@@ -19,7 +19,7 @@ import { shellOfTool } from './lib/shell-segments.mjs';
 import { compiledScope } from '../scripts/broker/cargo-scope-dirs.mjs';
 import { findReal } from '../scripts/broker/build-run.mjs';
 import { blockedText, brokenFor, brokenIn, clearCovered, culpritText, markBroken, markTold, packageCrates } from './lib/broken-crates.mjs';
-import { cargoCompiles, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
+import { cargoCompiles, exitCoversEveryCompile, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
 
 const CHECK = 'crate-check';
 
@@ -40,6 +40,27 @@ function submodulePaths(root) {
   } catch {
     return [];
   }
+}
+
+const RESULT_READ = /(?:^|[\s;&|(])builds(?:\.cmd|\.mjs)?\s+--result\s+(run-[\w-]+)/;
+const ENDED = 'ended';
+
+// `builds --result <id>` read a detached run (KIT-T1663): the run's record, not its output file, says what ran and how it
+// ended. An ended run whose exit of 0 speaks for every cargo compile in its command credits those compiles, dated when the run
+// started, so an edit made after it began stays unverified. A red, timed-out, running or unread run credits nothing.
+async function afterResult(p, root, writer) {
+  const command = String((p.tool_input && p.tool_input.command) || '');
+  const id = (RESULT_READ.exec(command) || [])[1];
+  if (!id) return false;
+  const shell = shellOfTool(p.tool_name);
+  const { locateRun } = await import('../scripts/broker/detached-run.mjs');
+  const { record } = locateRun(commandCwd(command, p.cwd || process.cwd(), { shell }), id);
+  if (!record || record.status !== ENDED || record.exit !== 0 || !exitCoversEveryCompile(record.command)) return true;
+  const compiles = cargoCompiles(record.command);
+  if (!compiles.length) return true;
+  const scope = [...new Set(compiles.flatMap(({ args, at }) => scopeOf(args, commandCwd(record.command, record.cwd, { upto: at }))))];
+  recordCheck(root, { writer, ok: true, scope, ts: Date.parse(record.startedAt) });
+  return true;
 }
 
 // Each cargo compile of the call is recorded with its own scope, from the directory its segment runs in (KIT-T1663). The output
@@ -89,7 +110,7 @@ try {
   if (p.session_id && adopted(root) && !pathExcluded(root, CHECK, root)) {
     const writer = writerId(p.session_id, subagentId(p));
     if (p.hook_event_name === 'SubagentStop') atStop(p, root, writer);
-    else afterCheck(p, root, writer);
+    else if (!(await afterResult(p, root, writer))) afterCheck(p, root, writer);
   }
 } catch {
   /* a watch never wedges a tool call */

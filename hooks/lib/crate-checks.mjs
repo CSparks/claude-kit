@@ -13,6 +13,7 @@
 //                                                 wrappers (`timeout 165`); a test run is a check of its packages that fails only on a
 //                                                 compile error; `at` is its segment index
 //   cargoCompile(command)                      -> the first of those, or null
+//   exitCoversEveryCompile(command)            -> true when the command's exit speaks for each compile in it (`&&` joins only)
 //   unverifiedCrates({ trees, writer, checks, notAfter?, since? }) -> [{ crate, failed }] crates the writer edited after, or that
 //     failed in, its last covering check; a check covers a crate when the crate directory is inside its recorded scope; an edit
 //     newer than `notAfter` or older than `since` (ms) is not counted, nor is an edit of a file no uncommitted change holds
@@ -60,6 +61,15 @@ export function cargoCompiles(command) {
     found.push({ args: compileOnly ? [CHECK_ARG, ...cargoArgs.slice(1).filter((w) => w !== NO_RUN)] : args, compileOnly, at });
   }
   return found;
+}
+
+/**
+ * Whether a command's exit status speaks for every compile in it: one segment, or segments joined by `&&` alone. A pipe
+ * (`cargo check | tail`) or a `;` hands the exit to a later program, so an exit of 0 there proves nothing (KIT-T1663).
+ */
+export function exitCoversEveryCompile(command) {
+  const parts = segments(String(command || ''), { shell: '' });
+  return !parts.ambiguous && parts.every((s, i) => i === 0 || s.after === '&&');
 }
 
 /** The first compile of a cargo line ({ args, compileOnly, at }), or null. */

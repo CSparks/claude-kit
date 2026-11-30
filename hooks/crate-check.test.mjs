@@ -105,6 +105,34 @@ check('agentSliver', FAILED_OUTPUT.replace(REL, 'crates/b/src/lib.rs'), TWO);
 const failedTwo = stop('agentSliver');
 expect('KIT-T1663 control: a failure anywhere in the two-check call credits neither crate', failedTwo.status === 2 && /FAILED/.test(failedTwo.stderr) ? 1 : 0, 1, failedTwo.stderr);
 
+// KIT-T1663: a `builds --run` the writer reads with `builds --result <id>` credits its crates from the run's record.
+const runsDir = join(tree, 'target', 'broker', 'runs');
+mkdirSync(runsDir, { recursive: true });
+const iso = (offsetMs) => new Date(Date.now() + offsetMs).toISOString();
+const run_ = (id, fields) => writeFileSync(join(runsDir, `${id}.json`), JSON.stringify({ id, cwd: crate, root: tree, out: join(tree, 'target', `${id}.txt`), status: 'ended', exit: 0, startedAt: iso(-2000), endedAt: iso(-1000), command: 'cargo check -p a --tests', ...fields }));
+const readResult = (agent, id) => check(agent, `run ${id}: ended`, `builds --result ${id} 2>&1 | head -3`);
+recordToolWrite(tree, REL, 'hash-10', at(-3000), 'S1|agentRunner');
+run_('run-20261130000000-good', {});
+expect('KIT-T1663 control: a green run nobody read with builds --result credits nothing', stop('agentRunner').status, 2);
+readResult('agentRunner', 'run-20261130000000-good');
+expect('KIT-T1663: builds --result of an ended exit-0 run of cargo check -p a --tests credits crate a', stop('agentRunner').status, 0);
+recordToolWrite(tree, REL, 'hash-11', at(-3000), 'S1|agentRed');
+run_('run-20261130000000-red1', { exit: 101 });
+readResult('agentRed', 'run-20261130000000-red1');
+expect('KIT-T1663 control: a red run result credits nothing', stop('agentRed').status, 2);
+run_('run-20261130000000-pipe', { command: 'cargo check -p a --tests 2>&1 | tail -5' });
+readResult('agentRed', 'run-20261130000000-pipe');
+expect('KIT-T1663 control: exit 0 of a cargo check piped into tail credits nothing (the exit is tail\'s)', stop('agentRed').status, 2);
+run_('run-20261130000000-slow', { status: 'running', exit: undefined });
+readResult('agentRed', 'run-20261130000000-slow');
+expect('KIT-T1663 control: a run still running credits nothing', stop('agentRed').status, 2);
+run_('run-20261130000000-old1', { startedAt: iso(-6000) });
+readResult('agentRed', 'run-20261130000000-old1');
+expect('KIT-T1663 control: a green run that started before the edit credits nothing', stop('agentRed').status, 2);
+run_('run-20261130000000-chain', { command: 'cd . && cargo check -p a --tests && cargo test -p a --no-run' });
+readResult('agentRed', 'run-20261130000000-chain');
+expect('KIT-T1663: a green run of checks joined by && credits the crate', stop('agentRed').status, 0);
+
 const wiring = JSON.parse(readFileSync(fileURLToPath(new URL('./hooks.json', import.meta.url)), 'utf8'));
 const wiredIn = (event, matcher) => (wiring.hooks[event] || []).filter((e) => e.matcher === matcher).some((e) => e.hooks.some((h) => h.command.includes('crate-check.mjs')));
 expect('crate-check is wired on PostToolUse for Bash and PowerShell and on SubagentStop', wiredIn('PostToolUse', 'Bash|PowerShell') && wiredIn('SubagentStop', undefined) ? 1 : 0, 1);
