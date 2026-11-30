@@ -19,7 +19,7 @@ import { shellOfTool } from './lib/shell-segments.mjs';
 import { compiledScope } from '../scripts/broker/cargo-scope-dirs.mjs';
 import { findReal } from '../scripts/broker/build-run.mjs';
 import { blockedText, brokenFor, brokenIn, clearCovered, culpritText, markBroken, markTold, packageCrates } from './lib/broken-crates.mjs';
-import { cargoCompile, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
+import { cargoCompiles, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
 
 const CHECK = 'crate-check';
 
@@ -42,15 +42,18 @@ function submodulePaths(root) {
   }
 }
 
+// Each cargo compile of the call is recorded with its own scope, from the directory its segment runs in (KIT-T1663). The output
+// is one text for the whole call, so a failure in it fails every compile of the call: no crate is credited by another's pass.
 function afterCheck(p, root, writer) {
   const command = String((p.tool_input && p.tool_input.command) || '');
-  const compile = cargoCompile(command);
-  if (!compile) return;
-  const { args, compileOnly } = compile;
-  const cwd = commandCwd(command, p.cwd || process.cwd(), { shell: shellOfTool(p.tool_name) });
+  const compiles = cargoCompiles(command);
+  if (!compiles.length) return;
+  const shell = shellOfTool(p.tool_name);
+  const start = p.cwd || process.cwd();
+  const cwd = commandCwd(command, start, { upto: compiles[0].at, shell });
   const output = textOf(p.tool_response);
-  const { failed } = outcomeOf(output, { compileOnly });
-  const scope = scopeOf(args, cwd);
+  const { failed } = outcomeOf(output, { compileOnly: compiles.every((c) => c.compileOnly) });
+  const scope = [...new Set(compiles.flatMap(({ args, at }) => scopeOf(args, commandCwd(command, start, { upto: at, shell }))))];
   recordCheck(root, { writer, ok: !failed, scope });
   if (!failed) {
     clearCovered(scope);

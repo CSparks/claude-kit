@@ -12,7 +12,7 @@ import { expect, finish, gitTop } from './dispatch-guard-harness.mjs';
 
 process.env.CLAUDE_KIT_TURN_STATE = mkdtempSync(join(tmpdir(), 'cc-state-'));
 process.env.CLAUDE_KIT_HOLDERS_DIR = mkdtempSync(join(tmpdir(), 'cc-holders-'));
-const { cargoCompile, crateCheckArgs, outcomeOf, errorFiles } = await import('./lib/crate-checks.mjs');
+const { cargoCompile, cargoCompiles, crateCheckArgs, outcomeOf, errorFiles } = await import('./lib/crate-checks.mjs');
 const { claimFile } = await import('./lib/checkout-holder.mjs');
 const { recordToolWrite } = await import('./lib/tool-writes.mjs');
 
@@ -81,6 +81,29 @@ expect('control: the edit is unverified while its file is uncommitted', stop('ag
 execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '--', REL], { cwd: tree });
 execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'land the edit', '--', REL], { cwd: tree });
 expect('an edit a commit landed is no longer unverified', stop('agentCommitter').status, 0);
+
+// KIT-T1663: the incident line, two crates checked behind `timeout` wrappers in one call, the second after a `cd`.
+const crateB = join(tree, 'crates', 'b');
+mkdirSync(join(crateB, 'src'), { recursive: true });
+writeFileSync(join(crateB, 'Cargo.toml'), '[package]\nname = "b"\nversion = "0.1.0"\nedition = "2021"\n');
+writeFileSync(join(crateB, 'src', 'lib.rs'), 'pub fn g() {}\n');
+writeFileSync(join(crate, 'src', 'lib.rs'), 'pub fn f() { }\n');
+const TWO = 'timeout 165 cargo check -p a --tests 2>&1 | grep -E "^error|Finished" | head -5; cd ../b && timeout 100 cargo check -p b --tests 2>&1 | grep -E "^error|Finished" | head -5';
+expect('KIT-T1663: cargoCompiles finds both checks past their timeout wrappers, with their segment indexes',
+  cargoCompiles(TWO).map((c) => `${c.args.join(' ')}@${c.at}`).join(', ') === 'check -p a --tests@0, check -p b --tests@4' ? 1 : 0, 1);
+expect('KIT-T1663 control: a wrapper before a non-cargo program is no check', cargoCompiles('timeout 60 node x.mjs check').length, 0);
+recordToolWrite(tree, REL, 'hash-7', at(-3000), 'S1|agentSliver');
+recordToolWrite(tree, 'crates/b/src/lib.rs', 'hash-8', at(-3000), 'S1|agentSliver');
+expect('KIT-T1663 control: both edited crates are unverified before any check', stop('agentSliver').status, 2);
+check('agentSliver', '    Finished `dev` profile in 2s\n    Finished `dev` profile in 1s', 'timeout 165 cargo check -p a --tests 2>&1 | grep -E "^error|Finished" | head -5');
+const onlyA = stop('agentSliver');
+expect('KIT-T1663 control: a passing check of crate a alone leaves crate b blocked, named', onlyA.status === 2 && /crates\/b/.test(onlyA.stderr) && !/crates\/a:/.test(onlyA.stderr) ? 1 : 0, 1, onlyA.stderr);
+check('agentSliver', '    Finished `dev` profile in 2s\n    Finished `dev` profile in 1s', TWO);
+expect('KIT-T1663: one passing call checking both crates behind timeout wrappers credits both', stop('agentSliver').status, 0);
+recordToolWrite(tree, 'crates/b/src/lib.rs', 'hash-9', at(2000), 'S1|agentSliver');
+check('agentSliver', FAILED_OUTPUT.replace(REL, 'crates/b/src/lib.rs'), TWO);
+const failedTwo = stop('agentSliver');
+expect('KIT-T1663 control: a failure anywhere in the two-check call credits neither crate', failedTwo.status === 2 && /FAILED/.test(failedTwo.stderr) ? 1 : 0, 1, failedTwo.stderr);
 
 const wiring = JSON.parse(readFileSync(fileURLToPath(new URL('./hooks.json', import.meta.url)), 'utf8'));
 const wiredIn = (event, matcher) => (wiring.hooks[event] || []).filter((e) => e.matcher === matcher).some((e) => e.hooks.some((h) => h.command.includes('crate-check.mjs')));

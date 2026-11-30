@@ -9,8 +9,10 @@
 //                                                 message format, `path:line:col: error` lines
 //   recordCheck(root, { writer, ok, scope, ts }) / readChecks(root)   the append-only record of finished checks
 //   culprits({ files, writer, claimants })     -> [{ file, claimant }] other live writers claiming a failing file
-//   cargoCompile(command)                      -> { args, compileOnly } for a `cargo check|build|clippy|test` line, or null; a test run
-//                                                 is a check of its packages that fails only on a compile error
+//   cargoCompiles(command)                     -> [{ args, compileOnly, at }] each `cargo check|build|clippy|test` of the line, past
+//                                                 wrappers (`timeout 165`); a test run is a check of its packages that fails only on a
+//                                                 compile error; `at` is its segment index
+//   cargoCompile(command)                      -> the first of those, or null
 //   unverifiedCrates({ trees, writer, checks, notAfter?, since? }) -> [{ crate, failed }] crates the writer edited after, or that
 //     failed in, its last covering check; a check covers a crate when the crate directory is inside its recorded scope; an edit
 //     newer than `notAfter` or older than `since` (ms) is not counted, nor is an edit of a file no uncommitted change holds
@@ -25,6 +27,7 @@ import { gitTry } from './exec.mjs';
 import { segments } from './shell-segments.mjs';
 import { inScope } from '../../scripts/broker/cargo-scope-dirs.mjs';
 import { sameWriterId, writerId } from './tool-writes.mjs';
+import { commandWordIndex } from './command-lead.mjs';
 
 const SLOT = 'cratechecks';
 const CHECK_VERB = /^(?:check|c|clippy|build|b)$/;
@@ -38,20 +41,29 @@ const REDIRECT = /^\d*>/;
 const RECORDS_MAX = 400;
 const LEADING = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*/;
 
-/** The compile a cargo line did: { args, compileOnly } for check, build, clippy (any error fails it) and test (only a compile error fails it: a failing test compiled), else null. */
-export function cargoCompile(command) {
-  for (const { text } of segments(String(command || ''), { shell: '' })) {
-    const words = text.trim().replace(LEADING, '').split(/\s+/);
+/**
+ * Every compile a cargo line did, in order: { args, compileOnly, at } for check, build, clippy (any error fails it) and test
+ * (only a compile error fails it: a failing test compiled), `at` its segment index (for its directory after a `cd`). The cargo
+ * word is found past env assignments and wrappers (`timeout 165 cargo check`, KIT-T1663).
+ */
+export function cargoCompiles(command) {
+  const found = [];
+  for (const [at, { text }] of [...segments(String(command || ''), { shell: '' })].entries()) {
+    const all = text.trim().replace(LEADING, '').split(/\s+/);
+    const words = all.slice(Math.max(commandWordIndex(all), 0));
     const cargo = /(?:^|[\\/])cargo(?:\.exe)?$/i.test(words[0] || '');
     const verb = words.slice(1).find((w) => !w.startsWith('+'));
     const compileOnly = TEST_VERB.test(verb || '');
     if (!cargo || !(CHECK_VERB.test(verb || '') || compileOnly)) continue;
     const args = words.slice(words.indexOf(verb)).filter((w) => !REDIRECT.test(w));
     const cargoArgs = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
-    return { args: compileOnly ? [CHECK_ARG, ...cargoArgs.slice(1).filter((w) => w !== NO_RUN)] : args, compileOnly };
+    found.push({ args: compileOnly ? [CHECK_ARG, ...cargoArgs.slice(1).filter((w) => w !== NO_RUN)] : args, compileOnly, at });
   }
-  return null;
+  return found;
 }
+
+/** The first compile of a cargo line ({ args, compileOnly, at }), or null. */
+export const cargoCompile = (command) => cargoCompiles(command)[0] ?? null;
 
 export const crateCheckArgs = (command) => cargoCompile(command)?.args ?? null;
 
