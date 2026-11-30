@@ -23,8 +23,9 @@
 // A write tool counts WHEREVER its name appears as a word (`sudo -u root sed -i`, `ssh -i k host tee x`): no wrapper
 // is parsed, so a deny gate cannot be steered by how a wrapper takes its options. The one text blanked is the quoted
 // remote command of an ssh call, which runs on another machine (ssh-remote-mask.mjs, KIT-T1471). A segment led by
-// a reader or a kit verb is no write tool, but its redirects are judged: a kit or git segment counts only a `>`
-// outside quotes (KIT-T951). A node call is judged on every module it loads, except repo and package modules.
+// a reader or a kit verb is no write tool, but its redirects are judged: a kit, git or reader segment counts only a `>`
+// outside quotes (KIT-T951, KIT-T1670), and so does a `node -e` / `python -c` whose code cannot reach a shell, whose
+// quoted code is judged for its own file writes and never for shell words. A node call is judged on every module it loads, except repo and package modules.
 // An applier is the command a segment leads with, past wrappers and grouping words, also in a command another runs
 // (`bash -c "..."`, `find -exec`, `ssh host`, a `trap` string, a `$(...)` substitution: patch-apply.mjs); a copy
 // destination holding a variable the command assigns once and literally is judged by the value (shell-variables.mjs).
@@ -81,6 +82,10 @@ const COPY_CMD = /^(?:cp|copy|copy-item|install|mv|move-item)$/i;
 const IN_PLACE_TOOL = /^(?:sed|perl)$/i;
 const IN_PLACE_FLAG = /^(?:-[A-Za-z]*i[A-Za-z]*|--in-place(?:=.*)?)$/;
 const INTERPRETER = /^(?:node|python3?|py|powershell|pwsh)$/i;
+// Interpreters whose inline code is their own language, not shell: a `>` or a tool name in its quoted code is text (KIT-T1670),
+// unless the code can reach a shell or load code by a computed name, when the whole segment is judged as before.
+const CODE_INTERPRETER = /^(?:node|python3?|py)$/i;
+const SHELL_CAPABLE = /child_process|\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork|system|popen|eval|Function)\s*\(|\bimport\s*\(|\brequire\s*\(\s*[^'"\s)]|subprocess|\bos\.(?:system|popen|exec\w*|spawn\w*)|__import__|importlib|getattr\s*\(|\bshell\s*[:=]\s*true|\$`/i;
 const INLINE_FLAG = /^(?:-e|--eval|-p|--print|-c|-command)$/i;
 const SCRIPT_FILE = /\.(?:m?js|cjs|py|ps1)$/i;
 const DATA_URL = /^data:/i;
@@ -172,6 +177,14 @@ function judgeTouch(argText, ctx) {
   return proven.files.map(ctx.hit).filter(Boolean).map((h) => ({ ...h, mtimeOnly: { noCreate: proven.noCreate } }));
 }
 
+// `node -e "<code>"` or `python -c "<code>"` led by the interpreter itself, whose code calls nothing that runs a shell.
+function inlineCodeOnly(leader, words, text) {
+  if (!CODE_INTERPRETER.test(leader)) return false;
+  const isNode = /^node$/i.test(leader);
+  const inline = words.slice(1).find((r) => INLINE_FLAG.test(r.w) || (isNode && isNodeInlineFlag(r.w)));
+  return Boolean(inline) && !SHELL_CAPABLE.test(text.slice(inline.at + inline.w.length));
+}
+
 function judgeSegment(segmentText, ctx) {
   const whole = resolveLeader(segmentText, ctx.leaders);
   const text = maskSshRemote(whole);
@@ -181,7 +194,8 @@ function judgeSegment(segmentText, ctx) {
   // `builds --run "<command>"`: its quoted command is scanned as a command of its own below, so a `>` inside the quotes is no
   // redirect of the launcher (KIT-T1284).
   const buildsRun = BUILDS_LEAD.test(leader) ? runnerTexts(leader, cleaned(commandTokens(text)).slice(1), { shell: ctx.shell }) : [];
-  const quotedArgsInert = kitLed(text, ctx.cwd) || /^git$/i.test(leader) || buildsRun.length > 0;
+  const ownCode = inlineCodeOnly(leader, words, text);
+  const quotedArgsInert = kitLed(text, ctx.cwd) || /^git$/i.test(leader) || buildsRun.length > 0 || READER.test(leader) || ownCode;
 
   const hits = redirectTargets(text, quotedArgsInert, ctx.shell === 'bash').map(ctx.hit).filter(Boolean);
   hits.push(...patchApplyHits(whole, ctx));
@@ -202,7 +216,9 @@ function judgeSegment(segmentText, ctx) {
       return [...hits, ...own, ...nested];
     }
   }
-  if (quotedArgsInert || READER.test(leader) || printsOnly(leader, text, ctx.raw)) return hits;
+  // Inline code that cannot reach a shell: its own file writes are judged (codeHit), its words are code, not shell tools.
+  if (ownCode) return [...hits, ...listed(judgeTool(leader, words.slice(1), text, ctx, text.slice(words[0].at + words[0].w.length))).map((h) => ({ ...h, token: words[0].w }))];
+  if (quotedArgsInert || printsOnly(leader, text, ctx.raw)) return hits;
   const touched = TOUCH_CMD.test(leader) ? judgeTouch(text.slice(words[0].at + words[0].w.length), ctx) : null;
   if (touched) return [...hits, ...touched];
   const installIsArgument = leadsNoInstall(text, ctx.shell);
