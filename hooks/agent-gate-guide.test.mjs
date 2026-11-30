@@ -26,6 +26,7 @@ try {
   ok('KIT-T1616: the guide sends a saved log to Read or the Grep tool in a call of its own, and own output to an inline filter',
     /saved log or build output is one named file: Read it \(offset, limit\) or search it with the Grep tool on that one file, in a call after the Bash call that wrote it/.test(added)
     && /own output inline stays allowed, with no file in between/.test(added));
+  ok('KIT-T1662: the guide puts an edit and the run that measures it in separate messages, edit first', /An edit and the test or build run that measures it go in separate messages, edit first/.test(added));
   ok('KIT-T1650: beside the one-file Grep rule, the guide sends a folder of logs to q code --dir', /that one file\) searches it\.[^\n]*A folder of logs \(target\/\) is `q code <text> --dir <folder>`, never the Grep tool/.test(added));
   const bare = tmpDir('agg-unadopted-');
   execFileSync('git', ['init', '-q'], { cwd: bare, stdio: 'ignore' });

@@ -38,6 +38,7 @@ export const GATE_GUIDE = [
   '- A saved log or build output is one named file: Read it (offset, limit) or search it with the Grep tool on that one file, in a call after the Bash call that wrote it; never grep, sed, awk or tail it in Bash.',
   '- Filtering a command\'s own output inline stays allowed, with no file in between: `cargo test 2>&1 | grep -E \'test result|FAILED\' | tail -20`.',
   '- Changing source: the Edit tool (old_string, new_string; replace_all for a rename) or the Write tool. Never sed -i, perl -i, a redirect, tee, a heredoc or `node -e` on a repo file.',
+  '- An edit and the test or build run that measures it go in separate messages, edit first: a run sent beside a refused or late edit measures the old tree.',
   ...BASELINE_ROUTE.map((line, i) => (i === 0 ? `- ${line}` : line)),
   `- ${QUESTION_DRY_RUN}`,
   'On any hook block your next reply says whether it was a process failure, a kit bug or a known kit bug; never retry or route around it.',

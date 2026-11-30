@@ -50,6 +50,8 @@ hold({ scope: [crate], writer: OWNER, phase: 'compiling' });
 const refused = edit('S1', 'agentOther', 'crates', 'a', 'src', 'lib.rs');
 expect('another agent\'s edit of a source file in the building crate is refused', refused.status, 2);
 expect('the refusal names the build and its starter', /cargo test -p a/.test(refused.stderr) && /S1\|agentBuilder/.test(refused.stderr) ? 1 : 0, 1);
+expect('KIT-T1662: the refusal says a run sent beside the edit measured the old tree and is rerun after the edit lands',
+  /run sent in the same message as this edit measured the old tree/.test(refused.stderr) && /Rerun it in a message of its own after the edit lands/.test(refused.stderr) ? 1 : 0, 1);
 const abs = join(crate, 'src', 'lib.rs').replace(/\\/g, '/');
 const named = refused.stderr.split('\n').find((l) => l.trim().startsWith('builds --wait')) || '';
 expect('KIT-T1142: the refusal names the one-call wait for the refused file, its cap and its Bash timeout', named.trim() === buildWaitCommand(join(crate, 'src', 'lib.rs'), 'S1|agentOther') && named.includes(`"${abs}"`) && /--timeout 170 --tool-timeout 180/.test(named) && /Bash timeout 180000/.test(refused.stderr) ? 1 : 0, 1);
