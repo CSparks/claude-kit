@@ -18,7 +18,7 @@ const TAIL_CHARS = 240;
 const askText = (q) => [q?.header, q?.question].filter(Boolean).join(' ');
 
 export const READINESS_STANDARD = [
-  'exploring: the newest maintainer message is not a question or a floated idea; answer those in prose and let the discussion converge, ask once the choice is his (a message that says "ask me" or invokes /decide invites the questionnaire; a message whose words after its last question sign off work ("let\'s do X", "sounds good") is ready; a turn whose prose says work waits on him ("waiting on you", "your call") also passes; prose in the same reply as the call is not on disk before the call, so an answer to his question goes in an earlier reply)',
+  'exploring: the newest maintainer message is not a question or a floated idea; answer those in prose and let the discussion converge, ask once the choice is his (a message that says "ask me" or invokes /decide invites the questionnaire; a message whose words after its last question sign off work ("let\'s do X", "sounds good") is ready; a turn whose prose says work waits on him ("waiting on you", "your call") also passes; prose in the same reply as the call is not on disk before the call, so an answer to his question goes above an earlier tool call, such as the --draft dry run, and the questionnaire follows in the same turn)',
   `stated: no question restates what his newest message already says (every distinctive word of the question sentence, at least ${MIN_STATED_STEMS}, is in his message; a question that names a detail he did not state asks something new); act on his words`,
 ];
 

@@ -31,6 +31,11 @@ function blockMessage(ready) {
     ...lines(ready),
     '  Discuss it in prose first; ask once it has converged and the choice is his.',
     '',
+    `In this turn (KIT-T1665): write the prose answer to his question (${ANSWER_MIN_WORDS}+ words) above a tool call other than the`,
+    'questionnaire (the dry run q gates question --draft <file.json> serves), then send the questionnaire in the next message:',
+    'that prose is on disk by then and this check passes. Never end the turn with the follow-up choice in prose (the prose-ask',
+    'Stop gate refuses it). With no choice to put to him yet, end the turn on the answer alone, with no choice in it.',
+    '',
     'Every requirement of a questionnaire: q gates question',
     excludeFooter(READY_CHECK),
   ].join('\n');
