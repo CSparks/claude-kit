@@ -103,7 +103,7 @@ expect('KIT-T1663: one passing call checking both crates behind timeout wrappers
 recordToolWrite(tree, 'crates/b/src/lib.rs', 'hash-9', at(2000), 'S1|agentSliver');
 check('agentSliver', FAILED_OUTPUT.replace(REL, 'crates/b/src/lib.rs'), TWO);
 const failedTwo = stop('agentSliver');
-expect('KIT-T1663 control: a failure anywhere in the two-check call credits neither crate', failedTwo.status === 2 && /FAILED/.test(failedTwo.stderr) ? 1 : 0, 1, failedTwo.stderr);
+expect('KIT-T1663 control: a failure anywhere in the two-check call credits neither crate', failedTwo.status === 2 && /crates\/a/.test(failedTwo.stderr) && /crates\/b/.test(failedTwo.stderr) ? 1 : 0, 1, failedTwo.stderr);
 
 // KIT-T1663: a `builds --run` the writer reads with `builds --result <id>` credits its crates from the run's record.
 const runsDir = join(tree, 'target', 'broker', 'runs');
@@ -132,6 +132,41 @@ expect('KIT-T1663 control: a green run that started before the edit credits noth
 run_('run-20261130000000-chain', { command: 'cd . && cargo check -p a --tests && cargo test -p a --no-run' });
 readResult('agentRed', 'run-20261130000000-chain');
 expect('KIT-T1663: a green run of checks joined by && credits the crate', stop('agentRed').status, 0);
+
+// KIT-T1672: a failure is pinned only on the crates its error diagnostics name; warnings and a compiler that died name none.
+const { packageCrates, readBroken } = await import('./lib/broken-crates.mjs');
+const REL_B = 'crates/b/src/lib.rs';
+const WARNED_B = `warning: unused variable: \`y\`\n --> ${REL_B}:1:5\n  |\nerror[E0425]: cannot find value \`x\`\n --> ${REL}:1:15\n  |\nerror: could not compile \`a\` (lib) due to 1 previous error`;
+expect('KIT-T1672: errorFiles names an error site, never a warning\'s', errorFiles(WARNED_B, tree).map((f) => f.replace(/\\/g, '/')).join() === `${tree.replace(/\\/g, '/')}/${REL}` ? 1 : 0, 1);
+const DIED = 'error: could not compile `vello_cpu` (lib)\n\nCaused by:\n  process didn\'t exit successfully: `rustc --crate-name vello_cpu` (exit code: 0xc0000409)';
+expect('KIT-T1672: a bare could-not-compile (a compiler that died) names no package; one due to its errors does',
+  packageCrates(DIED.replace('vello_cpu', 'a'), [crate]).length === 0 && packageCrates('error: could not compile `a` (lib test) due to 2 previous errors', [crate]).length === 1 ? 1 : 0, 1);
+const markerOf = (dir) => readBroken().find((m) => m.crate.replace(/\\/g, '/').toLowerCase() === dir.replace(/\\/g, '/').toLowerCase());
+recordToolWrite(tree, REL, 'hash-12', at(-3000), 'S1|agentRoadworks');
+check('agentRoadworks', `${DIED}\nerror: could not compile \`image\` (lib)`, 'cargo test -p a');
+const died = stop('agentRoadworks');
+expect('KIT-T1672: a run whose compiler died is not "your last cargo check FAILED"; the edit is unverified, the check did not finish', died.status === 2 && !/FAILED/.test(died.stderr) && /did not finish/.test(died.stderr) ? 1 : 0, 1, died.stderr);
+expect('KIT-T1672: and it marks no crate broken', !markerOf(crate) ? 1 : 0, 1);
+recordToolWrite(tree, REL, 'hash-14', at(-3000), 'S1|agentKilled');
+check('agentKilled', 'error: could not compile `rg-roadside-mesh` (lib)\n\nCaused by:\n  process didn\'t exit successfully: `rustc --crate-name rg_roadside_mesh` (exit code: 143)', 'cargo check -p a');
+const killedStop = stop('agentKilled');
+expect('KIT-T1672: a check whose compiler was killed (exit 143) neither credits nor condemns: unverified, did not finish', killedStop.status === 2 && /did not finish/.test(killedStop.stderr) && !/FAILED/.test(killedStop.stderr) ? 1 : 0, 1, killedStop.stderr);
+check('agentKilled', '   Compiling a v0.1.0\nexit=124', 'timeout 165 cargo check -p a 2>&1 | tail -3; echo exit=$?');
+const timedOut = stop('agentKilled');
+expect('KIT-T1672: a check timed out with no error line (exit=124) is not credited: did not finish', timedOut.status === 2 && /did not finish/.test(timedOut.stderr) ? 1 : 0, 1, timedOut.stderr);
+check('agentRoadworks', `error[E0425]: cannot find value \`x\`\n --> ${REL_B}:1:15\n  |\nerror: could not compile \`b\` (lib) due to 1 previous error`, 'cargo test -p a');
+const elsewhere = stop('agentRoadworks');
+expect('KIT-T1672: errors only in another crate do not fail the edited crate; it stays unverified, not FAILED', elsewhere.status === 2 && !/crates\/a: your last cargo check of it FAILED/.test(elsewhere.stderr) ? 1 : 0, 1, elsewhere.stderr);
+check('agentRoadworks', '    Finished `dev` profile in 0.97s', 'cargo check -p a');
+expect('KIT-T1672: the crate\'s own clean check then lets the writer finish', stop('agentRoadworks').status, 0);
+check('agentWarned', '    Finished `dev` profile in 1s', 'cd ../b && cargo check -p b');
+expect('KIT-T1672 setup: a clean check of crate b clears its marker', !markerOf(crateB) ? 1 : 0, 1);
+check('agentWarned', WARNED_B, 'cargo check -p a');
+expect('KIT-T1672: a warning in crate b next to an error in crate a marks only crate a broken', markerOf(crate) && !markerOf(crateB) ? 1 : 0, 1);
+recordToolWrite(tree, REL, 'hash-13', at(-3000), 'S1|agentReal');
+check('agentReal', FAILED_OUTPUT, 'cargo check -p a');
+const real = stop('agentReal');
+expect('KIT-T1672 control: a real error in the edited crate still says its last check FAILED', real.status === 2 && /FAILED/.test(real.stderr) ? 1 : 0, 1, real.stderr);
 
 const wiring = JSON.parse(readFileSync(fileURLToPath(new URL('./hooks.json', import.meta.url)), 'utf8'));
 const wiredIn = (event, matcher) => (wiring.hooks[event] || []).filter((e) => e.matcher === matcher).some((e) => e.hooks.some((h) => h.command.includes('crate-check.mjs')));

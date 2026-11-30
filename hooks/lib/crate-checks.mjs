@@ -5,9 +5,10 @@
 //
 //   crateCheckArgs(command)                    -> ['check', '-p', 'x'] for a `cargo check|build|clippy` line, or null
 //   outcomeOf(output)                          -> { failed }  from cargo's text: an `error` line, `could not compile`
-//   errorFiles(output, cwd)                    -> absolute paths of the files named by `--> path:line:col` lines or, in the short
-//                                                 message format, `path:line:col: error` lines
-//   recordCheck(root, { writer, ok, scope, ts }) / readChecks(root)   the append-only record of finished checks
+//   errorFiles(output, cwd)                    -> absolute paths of the files named by the `--> path:line:col` lines of error
+//                                                 diagnostics (never a warning's) or, in the short format, `path:line:col: error` lines
+//   recordCheck(root, { writer, ok, scope, failed?, unfinished?, ts }) / readChecks(root)   the append-only record of checks
+//   wasKilled(output)                          -> true when the output shows a process ended by a signal or a timeout (exit 124/137/143)
 //   culprits({ files, writer, claimants })     -> [{ file, claimant }] other live writers claiming a failing file
 //   cargoCompiles(command)                     -> [{ args, compileOnly, at }] each `cargo check|build|clippy|test` of the line, past
 //                                                 wrappers (`timeout 165`); a test run is a check of its packages that fails only on a
@@ -37,7 +38,9 @@ const CHECK_ARG = 'check';
 const NO_RUN = '--no-run';
 const FAILED = /\berror(?:\[E\d+\])?:|could not compile|aborting due to/;
 const COMPILE_FAILED = /\berror\[E\d+\]:|could not compile|aborting due to/;
-const ERROR_SITE = /-->\s+(\S+?):\d+:\d+|^(\S+?):\d+:\d+:\s+error/gm;
+const DIAGNOSTIC_HEADER = /^\s*(error|warning)(?:\[[A-Z]\d+\])?:/i;
+const ARROW_SITE = /^\s*-->\s+(\S+?):\d+:\d+/;
+const SHORT_ERROR_SITE = /^(\S+?):\d+:\d+:\s+error/;
 const REDIRECT = /^\d*>/;
 const RECORDS_MAX = 400;
 const LEADING = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*/;
@@ -79,10 +82,25 @@ export const crateCheckArgs = (command) => cargoCompile(command)?.args ?? null;
 
 export const outcomeOf = (output, { compileOnly = false } = {}) => ({ failed: (compileOnly ? COMPILE_FAILED : FAILED).test(String(output || '')) });
 
+// The `--> path:line:col` sites of error diagnostics only: a warning's site, or any line after a warning header, names no failure
+// (KIT-T1672). The short message format names its kind on the site line itself.
+function errorSites(output) {
+  const sites = [];
+  let kind = '';
+  for (const line of String(output || '').split(/\r?\n/)) {
+    const header = DIAGNOSTIC_HEADER.exec(line);
+    if (header) kind = header[1].toLowerCase();
+    const arrow = ARROW_SITE.exec(line);
+    if (arrow && kind === 'error') sites.push(arrow[1]);
+    const short = SHORT_ERROR_SITE.exec(line);
+    if (short) sites.push(short[1]);
+  }
+  return sites;
+}
+
 export function errorFiles(output, cwd) {
   const found = new Set();
-  for (const [, arrow, short] of String(output || '').matchAll(ERROR_SITE)) {
-    const rel = arrow || short;
+  for (const rel of errorSites(output)) {
     for (let dir = resolve(cwd); ; dir = dirname(dir)) {
       if (existsSync(resolve(dir, rel))) { found.add(resolve(dir, rel)); break; }
       if (dirname(dir) === dir) break;
@@ -91,7 +109,17 @@ export function errorFiles(output, cwd) {
   return [...found];
 }
 
-export const recordCheck = (root, { writer, ok, scope, ts = Date.now() }) => appendTurnRecord(root, SLOT, { w: writer, ts, ok, scope });
+/**
+ * `failed`: on a failed check, the crate directories its diagnostics name (slash, lower case); the check fails only those.
+ * `unfinished`: the check was killed or timed out, or its compiler died: it credits nothing and condemns no other crate.
+ */
+export const recordCheck = (root, { writer, ok, scope, failed, unfinished = false, ts = Date.now() }) => appendTurnRecord(root, SLOT,
+  { w: writer, ts, ok, scope, ...(failed ? { failed: failed.map(slash) } : {}), ...(unfinished ? { unfinished: true } : {}) });
+
+// A cargo or compiler process ended by a signal or a timeout: exit 124 (timeout), 137 (SIGKILL), 143 (SIGTERM), a reported
+// signal, or Windows' console-interrupt status. Writers print the exit as `exit=$?`.
+const KILLED = /\((?:exit (?:code|status)): (?:124|137|143|0xc000013a)\)|\bexit=(?:124|137|143)\b|\(signal: (?:9|15)\b|\bSIG(?:TERM|KILL)\b/i;
+export const wasKilled = (output) => KILLED.test(String(output || ''));
 export const readChecks = (root) => readTurnRecords(root, SLOT).slice(-RECORDS_MAX);
 
 const slash = (p) => String(p).replace(/\\/g, '/').toLowerCase();
@@ -133,14 +161,18 @@ export function unverifiedCrates({ trees, writer, checks, notAfter = Infinity, s
   return [...lastEdit].flatMap(([crate, editedAt]) => {
     const covering = mine.filter((c) => (c.scope || []).length && inScope(join(crate, 'src', 'lib.rs'), c.scope)).sort((a, b) => b.ts - a.ts)[0];
     if (!covering || covering.ts < editedAt) return [{ crate: slash(crate), failed: false }];
-    return covering.ok ? [] : [{ crate: slash(crate), failed: true }];
+    if (covering.ok) return [];
+    // A failed check that names the crates it failed in (KIT-T1672) fails only those; another crate it covered is unverified, and
+    // a check that did not finish (killed, timed out, a compiler that died) condemns none.
+    const failedHere = !Array.isArray(covering.failed) || covering.failed.includes(slash(crate));
+    return [{ crate: slash(crate), failed: failedHere, unfinished: !failedHere && covering.unfinished === true }];
   });
 }
 
 export function nudgeText(unverified) {
   return [
     'You edited Rust crates whose last check you cannot vouch for, and other writers share them (KIT-T1211):',
-    ...unverified.map((u) => `  ${u.crate}: ${u.failed ? 'your last cargo check of it FAILED' : 'no cargo check after your last edit of it'}`),
+    ...unverified.map((u) => `  ${u.crate}: ${u.failed ? 'your last cargo check of it FAILED' : u.unfinished ? 'your last cargo check of it did not finish (killed, timed out or its compiler died): run it again' : 'no cargo check after your last edit of it'}`),
     'Run `cargo check -p <crate>` for each (a foreground call), fix what it reports, then finish. A crate left not compiling blocks every other writer and the maintainer\'s demo.',
   ].join('\n');
 }

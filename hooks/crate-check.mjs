@@ -19,7 +19,7 @@ import { shellOfTool } from './lib/shell-segments.mjs';
 import { compiledScope } from '../scripts/broker/cargo-scope-dirs.mjs';
 import { findReal } from '../scripts/broker/build-run.mjs';
 import { blockedText, brokenFor, brokenIn, clearCovered, culpritText, markBroken, markTold, packageCrates } from './lib/broken-crates.mjs';
-import { cargoCompiles, exitCoversEveryCompile, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
+import { cargoCompiles, crateDirOf, exitCoversEveryCompile, wasKilled, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
 
 const CHECK = 'crate-check';
 
@@ -75,13 +75,21 @@ function afterCheck(p, root, writer) {
   const output = textOf(p.tool_response);
   const { failed } = outcomeOf(output, { compileOnly: compiles.every((c) => c.compileOnly) });
   const scope = [...new Set(compiles.flatMap(({ args, at }) => scopeOf(args, commandCwd(command, start, { upto: at, shell }))))];
-  recordCheck(root, { writer, ok: !failed, scope });
-  if (!failed) {
+  const killed = wasKilled(output);
+  if (!failed && !killed) {
+    recordCheck(root, { writer, ok: true, scope });
     clearCovered(scope);
     return;
   }
-  const files = errorFiles(output, cwd);
-  const marked = markBroken({ output, files, crates: packageCrates(output, scope), checker: writer, trees: [root, ...submodulePaths(root)], treeOf: gitRootOfFile });
+  // A failure is pinned only on the crates its error diagnostics name (KIT-T1672): an error site, or a package cargo says failed
+  // due to its errors. A check that was killed or timed out, or whose compiler died naming no error, did not finish: it credits
+  // nothing, condemns no other crate and marks none broken.
+  const files = failed ? errorFiles(output, cwd) : [];
+  const crates = failed ? packageCrates(output, scope) : [];
+  const failedIn = [...new Set([...crates, ...files.map(crateDirOf).filter(Boolean)])];
+  recordCheck(root, { writer, ok: false, scope, failed: failedIn, unfinished: killed || !failedIn.length });
+  if (!failedIn.length) return;
+  const marked = markBroken({ output, files, crates, checker: writer, trees: [root, ...submodulePaths(root)], treeOf: gitRootOfFile });
   marked.filter((m) => m.writer === writer).forEach((m) => markTold(m, writer));
   const waitsOn = (marked.length || files.length ? marked : brokenIn(scope)).filter((m) => m.writer && m.writer !== writer);
   const claimants = files.flatMap((f) => liveClaimants(gitRootOfFile(f)).map((c) => ({ ...c, tree: gitRootOfFile(f) })));

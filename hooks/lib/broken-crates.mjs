@@ -5,8 +5,9 @@
 // the writer that broke it is told once. Machine-local state beside the build slots; every path fails open.
 //
 //   firstError(output)                                -> "error[E0425]: cannot find value `x` (src/lib.rs:1:15)", or ''
-//   packageCrates(output, scope)                      -> crate directories of the packages `could not compile` lines name, matched against
-//                                                        the manifests in `scope` (survives an output filtered to error lines)
+//   packageCrates(output, scope)                      -> crate directories of the packages `could not compile ... due to N previous errors`
+//                                                        lines name, matched against the manifests in `scope` (survives an output filtered
+//                                                        to error lines); a bare `could not compile` (a compiler that died) names none
 //   markBroken({ output, files, crates?, checker, trees, treeOf, now? }) -> the markers this failure wrote or refreshed for the crates
 //                                                        of `files` and the crate directories `crates` inside `trees`; treeOf(file)
 //                                                        is the git root of a file
@@ -40,7 +41,9 @@ const MS_PER_MINUTE = 60000;
 const RECENT_EDIT_MS = 30 * MS_PER_MINUTE;
 const RECORDER_FRESH_MS = 12 * 60 * MS_PER_MINUTE;
 const ERROR_LINE = /^\s*(?:\S+?:\d+:\d+:\s+)?error(?:\[E\d+\])?:\s*(?!aborting|could not compile)(.+)$/;
-const COULD_NOT_COMPILE = /could not compile `([^`]+)`/g;
+// A package its own diagnostics failed: cargo counts them (due to N previous errors). A bare could-not-compile line with no
+// such count is a compiler that died (a crash, a file locked by a concurrent build), naming no fault of the code (KIT-T1672).
+const COULD_NOT_COMPILE = /could not compile `([^`]+)`[^\n]*\bdue to (?:\d+ )?previous errors?/g;
 const PACKAGE_NAME = /^\s*name\s*=\s*"([^"]+)"/m;
 const SITE_LINE = /^\s*-->\s+(\S+?:\d+:\d+)/;
 const slash = (p) => String(p).replace(/\\/g, '/');
