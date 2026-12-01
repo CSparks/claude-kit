@@ -15,7 +15,8 @@
 //   exemptFiles(files, { root, cwd }) -> boolean                        session scratch and files outside every adopted repo, never a dependency file
 //   oneFileMsg({ command, files, pattern, q, root, cwd }) -> string    the block text with the exact q equivalent
 //     both messages take `chain` (the whole call) and `named` (the files as written) to name a segment that wrote the file;
-//     for a log or build output both lead with the Grep tool on that file (TEST_LOG_PATTERN when no pattern was searched)
+//     for a log or build output both lead with the Grep tool on that file (TEST_LOG_PATTERN when no pattern was searched); a
+//     line-range read of target/broker/finished.log leads with `builds --result <id>` and the Read tool by offset (KIT-T1686)
 
 import { grepTargetsOnlyFiles, searchPaths, targetsOnlyFiles, isConcreteFile } from './search-targets.mjs';
 import { fileOperands } from './store-search.mjs';
@@ -134,18 +135,28 @@ export function fedRead(tool, argv, file) {
   return operandless ? readsOneFile(tool, [...argv, file]) : null;
 }
 
+// The runner's end-of-run log: one line per run, grown past the Read tool's size limit; read one run, or its end by offset (KIT-T1686).
+const finishedLogLines = (file) => [
+  `${file} is the build runner's end-of-run log, one line per run. FIRST:`,
+  '  One run: builds --result <run id>  (its exit, its time and the tail of its output).',
+  `  Its last lines: Read tool, file_path ${JSON.stringify(file)}, offset = its line count (wc -l ${file}) minus the lines wanted;`,
+  '  the whole file is past the Read tool\'s size limit, so always give an offset.',
+  '',
+];
+
 export function readFileMsg({ command, files, q, chain = command, named = files }) {
-  const log = isLog(files);
+  const finished = files.length === 1 && FINISHED_LOG_FILE.test(files[0]);
+  const log = isLog(files) && !finished;
   return [
     '',
     'BLOCKED: a line-range read of a named file with a shell text tool (Read shows any line range of it).',
     `  ${trunc(command)}`,
     '',
-    ...(log ? logLeadLines(files, null) : []),
+    ...(finished ? finishedLogLines(files[0]) : log ? logLeadLines(files, null) : []),
     ...producerLines({ command: chain, files: named, filter: 'tail -n 40', tool: 'Read' }),
     'Instead, call a tool, not Bash:',
     `  Read tool: file_path ${JSON.stringify(files[0])}, offset and limit for the lines wanted (the end of a file: its last lines by offset).`,
-    ...(log ? [] : [`  ${grepToolCall(files, null)}`]),
+    ...(log || finished ? [] : [`  ${grepToolCall(files, null)}`]),
     `  ${chainedLine(command, chain)}`,
     `To search it: node "${q}" code <text> --dir ${quote(files[0])}.`,
     '',

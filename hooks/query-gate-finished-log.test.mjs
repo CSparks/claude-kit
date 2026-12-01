@@ -26,6 +26,13 @@ try {
   ok('negative control: a finished.log outside target/broker is still refused', elsewhere.code === 2 && /one-file-search/.test(elsewhere.out), elsewhere.out.trim());
   const read = verdict('tail -n 200 target/broker/finished.log | grep j-1');
   ok('negative control: a plain read of finished.log piped to grep is still refused', read.code === 2 && /one-file-search/.test(read.out), read.out.trim());
+  const tailed = verdict('ls -t target/broker | head; tail -5 target/broker/finished.log; which builds');
+  ok('KIT-T1686: a tail of finished.log (the incident line) is still refused', tailed.code === 2 && /one-file-search/.test(tailed.out), tailed.out.trim());
+  const lead = tailed.out.indexOf('builds --result <run id>');
+  ok('KIT-T1686: its block leads with builds --result and the Read tool by offset, not the test-log Grep form',
+    lead > 0 && lead < tailed.out.indexOf('Instead, call a tool') && /offset = its line count \(wc -l target\/broker\/finished\.log\)/.test(tailed.out) && !/FAIL\|panicked/.test(tailed.out), tailed.out.trim());
+  const otherTail = verdict('tail -5 target/out.txt');
+  ok('KIT-T1686 control: a tail of a test log keeps the Grep lead', /FAIL\|panicked\|test result/.test(otherTail.out) && !/builds --result <run id>/.test(otherTail.out));
   const direct = verdict('grep j-1 target/broker/finished.log');
   ok('negative control: grep of finished.log itself is still refused', direct.code === 2 && /one-file-search/.test(direct.out), direct.out.trim());
   ok('the block names the sanctioned stream', /tail -n 0 -F target\/broker\/finished\.log/.test(direct.out), direct.out.trim());
