@@ -1,17 +1,24 @@
 // prune.mjs — plan and apply the removal of dead cargo generations (KIT-T636).
 //
-//   planProfile(profileDir) -> [{ path, bytes }]  older generations in deps/, .fingerprint/, build/, incremental/
+//   planProfile(profileDir) -> [{ path, bytes }]  older generations in deps/, .fingerprint/, build/, incremental/; a deps/ or
+//                              .fingerprint/ entry is a generation of its cargo unit (package and target, read off .fingerprint/
+//                              by hash), so two packages' same-named test targets, or one package's lib and tests, never stand
+//                              in for each other (KIT-T1689)
 //   touchedSince(path, ms)  -> true when anything anywhere under path was modified at or after ms
 //   removeAll(items, dryRun) -> { count, bytes, failed }   fs.rm recursive; a locked path is counted, not fatal
 
 import { lstatSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { ARTIFACT_HASH, INCREMENTAL_HASH, parseName, staleItems } from './generations.mjs';
+import { ARTIFACT_HASH, INCREMENTAL_HASH, parseName, staleItems, staleUnits } from './generations.mjs';
 
 const RM_RETRIES = 2;
+const DEPS = 'deps';
+const FINGERPRINT = '.fingerprint';
+// The folders whose generations are judged per cargo unit; build/ and incremental/ keep the by-name judgement.
+const UNIT_KEYED = new Set([DEPS, FINGERPRINT]);
 const SUBDIRS = [
-  { name: 'deps', hash: ARTIFACT_HASH },
-  { name: '.fingerprint', hash: ARTIFACT_HASH },
+  { name: DEPS, hash: ARTIFACT_HASH },
+  { name: FINGERPRINT, hash: ARTIFACT_HASH },
   { name: 'build', hash: ARTIFACT_HASH },
   { name: 'incremental', hash: INCREMENTAL_HASH },
 ];
@@ -57,11 +64,28 @@ export function treeSize(path) {
   return entryNames(path).reduce((sum, name) => sum + treeSize(join(path, name)), 0);
 }
 
-function listGenerations(dir, hashPattern) {
+// The cargo unit of each artifact hash, `<package>::<unit>`, read off `.fingerprint/<package>-<hash>/`, whose fingerprint file
+// names the unit (`lib-x`, `test-lib-x`, `test-integration-test-frame`, `build-script-build`) (KIT-T1689). Two packages' test
+// targets may share a name (`frame`, `road_ends`), and one package has several units; only the unit tells generations apart.
+const NOT_UNIT = /^dep-|\.json$|^invoked\.timestamp$|^output/;
+function unitsByHash(profile) {
+  const byHash = new Map();
+  const dir = join(profile, '.fingerprint');
+  for (const name of entryNames(dir)) {
+    const parsed = parseName(name, ARTIFACT_HASH);
+    const unit = parsed && entryNames(join(dir, name)).find((f) => !NOT_UNIT.test(f));
+    if (unit) byHash.set(parsed.hash, `${parsed.crate}::${unit}`);
+  }
+  return byHash;
+}
+
+function listGenerations(dir, hashPattern, units = null) {
   const items = [];
   for (const name of entryNames(dir)) {
-    const parsed = parseName(name, hashPattern);
-    if (!parsed) continue;
+    const named = parseName(name, hashPattern);
+    if (!named) continue;
+    const unit = units && units.get(named.hash);
+    const parsed = { ...named, crate: unit || named.crate, bare: named.crate, mapped: Boolean(unit) };
     const path = join(dir, name);
     const st = stat(path);
     if (!st) continue;
@@ -73,8 +97,11 @@ function listGenerations(dir, hashPattern) {
 
 export function planProfile(profile) {
   const plan = [];
+  const units = unitsByHash(profile);
   for (const { name, hash } of SUBDIRS) {
-    for (const it of staleItems(listGenerations(join(profile, name), hash))) {
+    const byUnit = UNIT_KEYED.has(name);
+    const items = listGenerations(join(profile, name), hash, byUnit ? units : null);
+    for (const it of byUnit ? staleUnits(items) : staleItems(items)) {
       plan.push({ path: it.path, bytes: it.size ?? treeSize(it.path) });
     }
   }

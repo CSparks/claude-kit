@@ -14,6 +14,7 @@ import { heldBy, readHolds } from './build-sweep/holds.mjs';
 import { formatReceipt, lastReceipt } from './build-sweep/receipt.mjs';
 import { launchdPlist, windowsRegisterScript } from './build-sweep/schedule.mjs';
 import { sweep } from './build-sweep/sweep.mjs';
+import { planProfile } from './build-sweep/prune.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'build-sweep.mjs');
 const DAY = 86400000;
@@ -308,6 +309,51 @@ rmSync(holdFile);
 const freeReceipt = sweep(heldRoot, { now: NOW, snapshot: { commands: [] } });
 ok('control: with the hold removed the same dir is pruned', !existsSync(join(heldTarget, 'deps', `libserde-${H.a}.rlib`)) && freeReceipt.held.length === 0);
 rmSync(heldRoot, { recursive: true, force: true });
+
+// KIT-T1689: generations are judged per cargo unit, read off .fingerprint/<package>-<hash>/<unit file>.
+const U = { roadMesh: '1111111111111111', town: '2222222222222222', endsOld: '3333333333333333', endsNew: '4444444444444444', lib: '5555555555555555', test: '6666666666666666' };
+const unitRoot = mkdtempSync(join(tmpdir(), 'sweep-units-'));
+const up = join(unitRoot, 'debug');
+const unitBuild = (pkg, unit, target, hash, ageDays, exe = true) => {
+  put(join(up, '.fingerprint', `${pkg}-${hash}`, unit), ageDays);
+  put(join(up, '.fingerprint', `${pkg}-${hash}`, `dep-${unit}`), ageDays);
+  if (exe) put(join(up, 'deps', `${target}-${hash}.exe`), ageDays);
+};
+unitBuild('rg-road-mesh-bevy', 'test-integration-test-frame', 'frame', U.roadMesh, 2);
+unitBuild('rg-townplan', 'test-integration-test-frame', 'frame', U.town, 0);
+unitBuild('rg-roadworks', 'test-integration-test-road_ends', 'road_ends', U.endsOld, 3);
+unitBuild('rg-roadworks', 'test-integration-test-road_ends', 'road_ends', U.endsNew, 0);
+unitBuild('rg-pkg', 'lib-rg_pkg', 'rg_pkg', U.lib, 4, false);
+unitBuild('rg-pkg', 'test-lib-rg_pkg', 'rg_pkg', U.test, 0);
+settleDirs(up);
+const unitPlan = planProfile(up).map((p) => posix(relative(up, p.path))).sort();
+ok('KIT-T1689: two packages\' same-named test exes are different units: the older package\'s live exe is kept',
+  !unitPlan.includes(`deps/frame-${U.roadMesh}.exe`) && !unitPlan.includes(`.fingerprint/rg-road-mesh-bevy-${U.roadMesh}`));
+same('KIT-T1689 control: an older generation of the same unit (road_ends) goes, exe and fingerprint', unitPlan, [`.fingerprint/rg-roadworks-${U.endsOld}`, `deps/road_ends-${U.endsOld}.exe`]);
+ok('KIT-T1689: a package\'s lib fingerprint is not a stale generation of its newer test fingerprint', !unitPlan.some((p) => p.includes(U.lib)));
+rmSync(unitRoot, { recursive: true, force: true });
+
+// KIT-T1689: a build that starts while the sweep runs defers its repo: the live-build check is made right before each repo.
+const liveRoot = mkdtempSync(join(tmpdir(), 'sweep-live-'));
+for (const repo of ['repoX', 'repoY']) {
+  const t = join(liveRoot, repo, 'target', 'debug');
+  put(join(liveRoot, repo, 'Cargo.toml'), 0);
+  tag(join(liveRoot, repo, 'target', 'CACHEDIR.TAG'), 30);
+  dep(t, 'serde', H.a, 30);
+  dep(t, 'serde', H.b, 20);
+  fingerprint(t, 'serde', H.a, 30);
+  fingerprint(t, 'serde', H.b, 20);
+}
+let asked = 0;
+const lateCargo = () => { asked += 1; return { commands: asked > 1 ? [`cargo nextest run ${posix(join(liveRoot, 'repoY')).toLowerCase()}`] : [] }; };
+const lateReceipt = sweep(liveRoot, { now: NOW, snapshot: lateCargo, buildHolds: () => [] });
+ok('KIT-T1689: the process list is read again for each repo', asked === 2);
+ok('KIT-T1689: a cargo run that started after the sweep began defers its repo', lateReceipt.skipped.some((s) => s.repo === 'repoY') && existsSync(join(liveRoot, 'repoY', 'target', 'debug', 'deps', `libserde-${H.a}.rlib`)));
+ok('KIT-T1689 control: the repo swept before it was pruned', !existsSync(join(liveRoot, 'repoX', 'target', 'debug', 'deps', `libserde-${H.a}.rlib`)));
+dep(join(liveRoot, 'repoX', 'target', 'debug'), 'serde', H.a, 30);
+const heldBySlot = sweep(liveRoot, { now: NOW, snapshot: { commands: [] }, buildHolds: () => [{ cwd: join(liveRoot, 'repoX', 'rust'), pid: 1 }] });
+ok('KIT-T1689: a build-budget hold started inside a repo defers it', heldBySlot.skipped.some((s) => s.repo === 'repoX' && /holds cores/.test(s.reason)) && existsSync(join(liveRoot, 'repoX', 'target', 'debug', 'deps', `libserde-${H.a}.rlib`)));
+rmSync(liveRoot, { recursive: true, force: true });
 
 // scheduler artifacts
 const ps = windowsRegisterScript();

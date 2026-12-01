@@ -1,11 +1,12 @@
 // guard.mjs — decide whether a repo's build dirs are in use right now (KIT-T636).
 //
 //   processSnapshot(list?) -> { commands: [lowercased cargo/rustc command lines] }
-//   skipReason(repoDir, builds, snapshot, root, alive?) -> string | null
+//   skipReason(repoDir, builds, snapshot, root, holds?) -> string | null
 //
 // A cargo/rustc process whose command line names no path under the scan root has an unknown
 // owner, so it defers every repo. A live target/broker/broker.lock (pid alive on this host)
-// defers the repo that owns it.
+// defers the repo that owns it, and so does a build-budget hold (`holds`, the live build slots) started
+// inside it. The caller asks again right before each repo it sweeps (KIT-T1689).
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -47,11 +48,12 @@ function lockLive(buildDir) {
   }
 }
 
-export function skipReason(repoDir, builds, snapshot, root) {
+export function skipReason(repoDir, builds, snapshot, root, holds = []) {
   const rootKey = norm(root);
   const repoKey = norm(repoDir);
   if (snapshot.commands.some((c) => !c.includes(rootKey))) return 'cargo/rustc running with an unknown owner';
   if (snapshot.commands.some((c) => c.includes(repoKey))) return 'cargo/rustc running against it';
+  if (holds.some((h) => h.cwd && `${norm(h.cwd)}/`.startsWith(`${repoKey}/`))) return 'a build holds cores in it';
   const dirs = builds.flatMap(function flat(b) { return [b.dir, ...b.lanes.flatMap(flat)]; });
   if (dirs.some(lockLive)) return 'live broker lock';
   return null;

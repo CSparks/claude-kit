@@ -7,6 +7,7 @@
 //
 //   parseName(name, hashPattern) -> { crate, hash } | null
 //   staleItems(items)            -> the items of older generations; items = [{ crate, hash, mtimeMs, ... }]
+//   staleUnits(items)            -> the same for deps/ and .fingerprint/ keyed by cargo unit (package and target), KIT-T1689
 
 export const ARTIFACT_HASH = '[0-9a-f]{16}';
 export const INCREMENTAL_HASH = '[0-9a-z]{8,14}';
@@ -19,6 +20,23 @@ export function parseName(name, hashPattern = ARTIFACT_HASH) {
   if (!m) return null;
   const crate = m[1].startsWith(LIB_PREFIX) && LIB_EXT.test(m[3] || '') ? m[1].slice(LIB_PREFIX.length) : m[1];
   return { crate, hash: m[2] };
+}
+
+/**
+ * The stale items of a set keyed by cargo unit (KIT-T1689): `{ crate: <unit key>, bare, mapped, hash, mtimeMs }`. A mapped item
+ * (its unit is known, `pkg::unit`) is stale only beside a newer generation of the same unit; an unmapped one (no fingerprint names
+ * it: nothing cargo will reuse) is stale beside a newer generation of anything with its bare name, as by name alone.
+ */
+export function staleUnits(items) {
+  const newestBy = (pick) => {
+    const newest = new Map();
+    for (const it of items) newest.set(pick(it), Math.max(newest.get(pick(it)) ?? 0, it.mtimeMs));
+    return newest;
+  };
+  const byUnit = newestBy((it) => it.crate);
+  const byBare = newestBy((it) => it.bare);
+  const generation = newestBy((it) => `${it.crate}\u0000${it.hash}`);
+  return items.filter((it) => generation.get(`${it.crate}\u0000${it.hash}`) < (it.mapped ? byUnit.get(it.crate) : byBare.get(it.bare)) - GENERATION_WINDOW_MS);
 }
 
 export function staleItems(items) {

@@ -5,8 +5,8 @@
 // Only verified cargo build dirs (discover.mjs) are touched. Per profile dir: drop the older
 // generations in deps/, .fingerprint/, build/, incremental/ (the newest generation of each crate
 // always survives). A build dir that may be deleted whole (safety.mjs) and has had nothing
-// modified anywhere inside it for IDLE_DAYS goes whole. A repo with cargo running against it or a
-// live broker lock is skipped. A build dir on the hold list (holds.mjs) is never touched and is reported as held with
+// modified anywhere inside it for IDLE_DAYS goes whole. A repo with cargo running against it, a
+// live broker lock or a live build-budget hold inside it is skipped, judged right before that repo is swept. A build dir on the hold list (holds.mjs) is never touched and is reported as held with
 // its size. Unverified build dirs are never touched; the receipt lists each with its size.
 
 import { existsSync } from 'node:fs';
@@ -16,6 +16,10 @@ import { processSnapshot, skipReason } from './guard.mjs';
 import { heldBy, readHolds } from './holds.mjs';
 import { planProfile, removeAll, touchedSince, treeSize } from './prune.mjs';
 import { wholeDirBlocker } from './safety.mjs';
+import { liveHolds } from '../broker/build-slot-store.mjs';
+
+// The live build slots; a slot store that cannot be read defers nothing it cannot see, the process list still guards.
+const liveSlots = (read) => { try { return read(); } catch { return []; } };
 
 export const IDLE_DAYS = 14;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -47,7 +51,10 @@ function sweepBuild(b, ctx, tally, parent = null) {
   for (const profile of sweepableProfiles(b)) tally(removeAll(planProfile(profile), ctx.dryRun), false);
 }
 
-export function sweep(root, { dryRun = false, now = Date.now(), snapshot = processSnapshot(), holds = readHolds() } = {}) {
+// `snapshot` is the cargo/rustc process list, or a function that takes it; `buildHolds` lists the live build-budget slots. Both are
+// read again right before each repo is swept: a sweep takes minutes, and a build that starts meanwhile defers its repo (KIT-T1689).
+export function sweep(root, { dryRun = false, now = Date.now(), snapshot = processSnapshot, holds = readHolds(), buildHolds = liveHolds } = {}) {
+  const current = () => (typeof snapshot === 'function' ? snapshot() : snapshot);
   const builds = findBuildDirs(root);
   const byRepo = new Map();
   for (const b of builds) {
@@ -60,7 +67,7 @@ export function sweep(root, { dryRun = false, now = Date.now(), snapshot = proce
     removed: 0, wholeDirs: 0, bytes: 0, failed: 0, unverified: 0, unverifiedDirs: [], held: [], repos: {}, skipped: [],
   };
   for (const [repo, list] of byRepo) {
-    const reason = skipReason(repo, list, snapshot, root);
+    const reason = skipReason(repo, list, current(), root, liveSlots(buildHolds));
     const name = relative(root, repo) || repo;
     if (reason) {
       receipt.skipped.push({ repo: name, reason });
