@@ -145,6 +145,12 @@ try {
   check('PowerShell: a recursive delete behind a variable is blocked', blocked(rmBy('Remove-Item -Recurse "$d/out"', 'S1', '', 'PowerShell')));
   check('PowerShell control: -Force is no recursion', !blocked(rmBy('Remove-Item -Force "$d/out"', 'S1', '', 'PowerShell')));
   check('PowerShell control: a plain delete of a file the caller wrote passes', !blocked(rmBy('Remove-Item mine.rs', 'S1', '', 'PowerShell')));
+  check('KIT-T1688: Remove-Item of a file the caller wrote with -Confirm:$false passes (a switch names no file)', !blocked(rmBy('Remove-Item mine.rs -Confirm:$false', 'S1', '', 'PowerShell')));
+  check('KIT-T1688: and with -Force -Confirm:$false before the path', !blocked(rmBy('Remove-Item -Force -Confirm:$false mine.rs', 'S1', '', 'PowerShell')));
+  check('KIT-T1688 control: the same switch on tracked source still blocks', blocked(rmBy('Remove-Item tracked.rs -Confirm:$false', 'S1', '', 'PowerShell')));
+  check('KIT-T1688 control: the same switch on another session\'s file still blocks', blocked(rmBy('Remove-Item theirs.rs -Confirm:$false', 'S1', '', 'PowerShell')));
+  check('KIT-T1688 control: a -Path: value held in a variable is still unresolved and blocked', blocked(rmBy('Remove-Item -Path:$p -Confirm:$false', 'S1', '', 'PowerShell')));
+  check('KIT-T1688 control: a -LiteralPath: value naming tracked source still blocks', blocked(rmBy('Remove-Item -LiteralPath:tracked.rs', 'S1', '', 'PowerShell')));
   check('an unresolved directory variable before a source file name is blocked with the variable message', /names \$SCRATCH\/a\.rs[^]*NAME=value/.test(said('rm "$SCRATCH/a.rs"', 'S1')));
   const unresolved = said('rm "$UNSET"', 'S1');
   check('the block names the variable and the way out', /names \$UNSET[^]*NAME=value[^]*rm "\$NAME"/.test(unresolved), unresolved);

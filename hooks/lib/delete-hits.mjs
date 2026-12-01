@@ -25,11 +25,21 @@ function decidingParts(operand, recursive) {
   return recursive ? parts : parts.slice(-1);
 }
 
+// A switch names no file (KIT-T1688): `-f`, `--force`, `-Recurse`, `-Confirm:$false`. A PowerShell path parameter written with a
+// colon (`-Path:x`, `-LiteralPath:x`) names its value; a path parameter followed by its value is two words, the value kept.
+const SWITCH = /^--?[A-Za-z][\w-]*(?::(.*))?$/;
+const PATH_PARAMETER = /^-(?:path|literalpath|lp|pspath):/i;
+const namedOperands = (words) => words.flatMap((w) => {
+  if (!SWITCH.test(w)) return [w];
+  return PATH_PARAMETER.test(w) ? [w.slice(w.indexOf(':') + 1)].filter(Boolean) : [];
+});
+
 // The delete operands no segment of the command resolves to a file: a variable or substitution left in a deciding
 // component, a source-looking name behind a variable, a bash backtick or a PowerShell subexpression.
-function unresolvedOperands({ operands, substitutions }, argText, ctx) {
+function unresolvedOperands({ operands: words, substitutions }, argText, ctx) {
   const power = ctx.shell === 'powershell';
-  const recursive = operands.some((o) => (power ? RECURSIVE_POWERSHELL : RECURSIVE_BASH).test(o));
+  const recursive = words.some((o) => (power ? RECURSIVE_POWERSHELL : RECURSIVE_BASH).test(o));
+  const operands = namedOperands(words);
   const substituted = (o) => SUBSTITUTION.test(o) || (!power && o.includes(BACKTICK));
   const open = operands.filter((o) => substituted(o) || (o.includes('$') && (decidingParts(o, recursive).some((p) => p.includes('$')) || ctx.hit(o))));
   const shown = [...open.map((o) => (o === '$' ? '$(...)' : o)), ...Array(substitutions).fill('$(...)')];
@@ -51,9 +61,9 @@ export function deleteHits(ctx, allArgText) {
   const { hit, removals } = ctx;
   const argText = deleteOperandText(allArgText, ctx.shell);
   const deleting = (h) => ({ ...h, deletes: true });
-  if (!removals) return fileOperands(argText, ctx.shell).operands.map(hit).filter(Boolean).map(deleting);
+  if (!removals) return namedOperands(fileOperands(argText, ctx.shell).operands).map(hit).filter(Boolean).map(deleting);
   const found = fileOperands(expandVariables(argText, ctx.vars, ctx.shell), ctx.shell);
-  const { operands } = found;
+  const operands = namedOperands(found.operands);
   const { open, shown } = unresolvedOperands(found, argText, ctx);
   return [
     ...operands.filter((o) => !open.includes(o)).map(hit).filter(Boolean).map(deleting),
