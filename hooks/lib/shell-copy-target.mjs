@@ -1,5 +1,6 @@
 // What a cp, mv, Copy-Item or Move-Item call may write, read from the call's argument text under a STRICT allowlist.
 //   copyTargets(tool, argText) -> { proven: { sources, destination, landings, under, recursive } | null, writes: string[] }
+//     (cp and mv words bash brace-expands, `src/{a,b}.rs`, are expanded first: expandBraces)
 //
 // `proven` is set only for the shapes whose destination is known without running the shell:
 //   - the tool is cp, mv, Copy-Item or Move-Item;
@@ -176,9 +177,31 @@ function everyOperand(tokens) {
   return operands.flatMap((p) => [p, `${stripSlash(p)}/${ANY_SOURCE_NAME}`]);
 }
 
+// A word bash brace-expands: unquoted, every `{...}` group a comma list of plain path characters, no group nested (KIT-T1685).
+const PLAIN = String.raw`[^\s'"{}$\`\\,]*`;
+const BRACE_WORD = new RegExp(String.raw`^[^\s'"{}$\`\\]*(?:\{${PLAIN}(?:,${PLAIN})+\}[^\s'"{}$\`\\]*)+$`);
+const FIRST_GROUP = /\{([^{}]*)\}/;
+
+function expandWord(word) {
+  const group = FIRST_GROUP.exec(word);
+  if (!group) return [word];
+  const [before, after] = [word.slice(0, group.index), word.slice(group.index + group[0].length)];
+  return group[1].split(',').flatMap((alt) => expandWord(`${before}${alt}${after}`));
+}
+
+/**
+ * The argument text with each brace word expanded as bash does (`src/{a,b}.rs` -> `src/a.rs src/b.rs`), so a copy written with
+ * braces is judged by its real operands. Text holding a quote is left as is: its words cannot be split safely, and stays unproven.
+ */
+export function expandBraces(argText) {
+  const text = String(argText);
+  if (/['"]/.test(text)) return text;
+  return text.split(/(\s+)/).map((word) => (BRACE_WORD.test(word) ? expandWord(word).join(' ') : word)).join('');
+}
+
 export function copyTargets(tool, argText) {
   const powershell = PS_TOOL.test(tool);
-  const { tokens, open } = tokenize(String(argText), powershell);
+  const { tokens, open } = tokenize(powershell ? String(argText) : expandBraces(argText), powershell);
   const plain = !open && tokens.every((t) => !t.impure);
   const supported = powershell || GNU_TOOL.test(tool);
   const proven = plain && supported ? (powershell ? psProven(tokens) : gnuProven(tool, tokens)) : null;
