@@ -14,7 +14,9 @@ import { resolveUser } from '../../scripts/identity.mjs';
 
 export const PROMOTE_COMMAND = 't decide --file <draft.md> --from <inbox id>';
 
-const EXPLICIT = /\b(?:verbatim|rulings?|ruled|directives?|standing (?:rule|instruction|order))\b/i;
+const EXPLICIT = /\b(?:rulings?|ruled|directives?|standing (?:rule|instruction|order))\b/i;
+const VERBATIM = /\bverbatim\b/i;
+const MAINTAINER_PARAGRAPH = /\*\*Maintainer:\*\*/i;
 const MAINTAINER = /\bmaintainer\b/i;
 const SAID = /\b(?:said|says|stated|wants|wanted|asked|told|ruled|rules|insists|directed|wrote)\b/i;
 const DATE_AFTER = /^\W*\d{4}-\d{2}-\d{2}/;
@@ -24,7 +26,6 @@ const MIN_QUOTE_WORDS = 5;
 const QUOTED = /(?:^|[\s(:[])(?:"([^"]+)"|“([^”]+)”|'([^']+)'(?=[\s.,;:)\]]|$)|‘([^’]+)’)/g;
 const TYPE_TAG = /^\(([a-z][\w-]*)\)\s*/i;
 const TICKET_TYPES = new Set(['bug', 'feature', 'task', 'process-failure']);
-const VERBATIM_MARK = /\*\*Maintainer:\*\*|\bverbatim\b/i;
 const WORDS = /\S+/g;
 const HOURS_PER_DAY = 24;
 
@@ -45,14 +46,24 @@ function namesSpeaker(text, user) {
 
 const quotesASentence = (text) => [...text.matchAll(QUOTED)].some((m) => wordCount(m[1] || m[2] || m[3] || m[4]) >= MIN_QUOTE_WORDS);
 
+// The word verbatim marks his words only beside a quote of them (a quote opening within SPEECH_REACH after it) or an
+// attribution (his name or the word maintainer as a speaker); "moved verbatim" in a code report quotes no one (KIT-T1681).
+function verbatimQuote(text, user) {
+  const at = text.search(VERBATIM);
+  if (at === -1) return false;
+  return [...text.matchAll(QUOTED)].some((m) => m.index >= at && m.index <= at + SPEECH_REACH) || namesSpeaker(text, user);
+}
+
+const maintainerWords = (text, user) => MAINTAINER_PARAGRAPH.test(text) || verbatimQuote(text, user);
+
 // A bug, feature, task or process-failure capture is the assistant's report: it quotes error text, labels and its own
-// words, so only the maintainer's verbatim words (a **Maintainer:** paragraph or the word verbatim) make it a ruling.
+// words, so only the maintainer's verbatim words (a **Maintainer:** paragraph or a verbatim quote of him) make it a ruling.
 export function isRuling(text, user = resolveUser()) {
   const body = String(text || '').trim();
   const type = (TYPE_TAG.exec(body) || [])[1];
   const prose = body.replace(TYPE_TAG, '');
-  if (type && TICKET_TYPES.has(type.toLowerCase())) return VERBATIM_MARK.test(prose);
-  return EXPLICIT.test(prose) || namesSpeaker(prose, user) || quotesASentence(prose);
+  if (type && TICKET_TYPES.has(type.toLowerCase())) return maintainerWords(prose, user);
+  return EXPLICIT.test(prose) || maintainerWords(prose, user) || namesSpeaker(prose, user) || quotesASentence(prose);
 }
 
 const inboxDir = (root) => join(root, '.ai', 'inbox');
