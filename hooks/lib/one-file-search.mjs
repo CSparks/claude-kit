@@ -210,6 +210,30 @@ const logLeadLines = (files, pattern) => [
   '',
 ];
 
+// The line range the rest of the chain asks for, as Read arguments: `| sed -n '20,70p'`, `| head -n 40`, `| tail -n 30` (KIT-T1690).
+const SED_RANGE = /\bsed\s+-n\s+['"]?(\d+),(\d+)p/;
+const HEAD_COUNT = /\bhead\s+(?:-n\s*)?-?(\d+)/;
+const TAIL_COUNT = /\btail\s+(?:-n\s*)?-?(\d+)/;
+function readRange(chain, file) {
+  const text = String(chain || '');
+  const sed = SED_RANGE.exec(text);
+  if (sed) return `offset ${sed[1]}, limit ${Number(sed[2]) - Number(sed[1]) + 1}`;
+  const head = HEAD_COUNT.exec(text);
+  if (head) return `offset 1, limit ${head[1]}`;
+  const tail = TAIL_COUNT.exec(text);
+  if (tail) return `offset = its line count (wc -l ${file}) minus ${tail[1]}`;
+  return 'offset and limit for the lines wanted';
+}
+
+// An awk program over a log that selects by no pattern (`{print NR": "substr($0,1,260)}`) reads lines: the Read tool numbers each
+// line and cuts a long one itself, so it is named first, with the range the chain asked for (KIT-T1690).
+const lineReadLeadLines = (file, chain) => [
+  'This reads lines of a log, not a search. FIRST, a tool call of its own:',
+  `  Read tool: file_path ${JSON.stringify(file)}, ${readRange(chain, file)}  (Read numbers each line and cuts a long one itself).`,
+  '  To find lines first: the Grep tool on that file with the pattern, output_mode "content", -n.',
+  '',
+];
+
 const searchedPattern = ({ pattern, command, q, root, cwd }) => pattern || indexEquivalent(command, { qPath: q, root, cwd, file: true })?.pattern || null;
 
 // The gate judges one segment of a chain, but a refusal stops the whole Bash call: when another pipeline of the call does
@@ -239,12 +263,14 @@ export function oneFileMsg(call) {
   const { command, files, q, chain = command, named = files } = call;
   const log = isLog(files);
   const pattern = searchedPattern(call);
+  const lineRead = log && files.length === 1 && Boolean(call.filter) && !call.pattern;
   return [
     '',
-    'BLOCKED: a pattern search of a named file with a text tool (q code searches any file; Read shows it).',
+    lineRead ? 'BLOCKED: a line read of a named log with a text tool (the Read tool shows any line range of it).'
+      : 'BLOCKED: a pattern search of a named file with a text tool (q code searches any file; Read shows it).',
     `  ${trunc(command)}`,
     '',
-    ...(log ? logLeadLines(files, pattern) : []),
+    ...(lineRead ? lineReadLeadLines(files[0], chain) : log ? logLeadLines(files, pattern) : []),
     ...producerLines({ command: chain, files: named, filter: call.filter || `grep -E ${quote(pattern || '<pattern>')}`, tool: call.filter && !call.pattern ? 'Read' : 'Grep' }),
     'Instead, call a tool, not Bash:',
     ...(log ? [] : [`  ${grepToolCall(files, pattern)}`]),

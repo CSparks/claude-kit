@@ -34,6 +34,16 @@ try {
   ok('KIT-T1648: a log written then tailed in one call leads with the Grep form, before "Nothing ran"',
     tailChained.code === 2 && before(tailChained.out, 'Grep tool: pattern "FAIL|panicked|test result"', 'Nothing ran'), tailChained.out.trim());
 
+  // KIT-T1690: an awk that numbers or trims the lines of a log (no pattern) is a line read: the Read tool with the range comes first.
+  const numbered = verdict(`awk '{print NR": "substr($0,1,260)}' target/pin7-launch-release.txt | sed -n '20,70p'`);
+  ok('KIT-T1690: the incident awk line read of a launch log is still refused', numbered.code === 2 && /one-file-search/.test(numbered.out), numbered.out.trim());
+  ok('KIT-T1690: its block leads with the Read tool and the range the chain asked for, not the test-log Grep form',
+    /FIRST, a tool call of its own:\n  Read tool: file_path "target\/pin7-launch-release\.txt", offset 20, limit 51/.test(numbered.out) && !/FAIL\|panicked/.test(numbered.out), numbered.out.trim());
+  const headed = verdict(`awk '{print substr($0,1,200)}' target/run.log | head -n 40`);
+  ok('KIT-T1690: an awk trim of a log through head names offset 1, limit 40', /offset 1, limit 40/.test(headed.out), headed.out.trim());
+  const searched = verdict(`awk '/error/' target/run.log`);
+  ok('KIT-T1690 control: an awk pattern search of a log keeps the Grep lead with its pattern', searched.code === 2 && /Grep tool: pattern "error", path "target\/run\.log"/.test(searched.out) && !/reads lines of a log/.test(searched.out), searched.out.trim());
+
   const source = verdict('grep -n "fn main" src/main.rs');
   ok('negative control: a source file is still refused without the log lead', source.code === 2 && !source.out.includes(LEAD) && /Grep tool: pattern "fn main"/.test(source.out), source.out.trim());
   const headSource = verdict('head -n 20 src/main.rs');
