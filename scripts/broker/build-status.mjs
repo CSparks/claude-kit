@@ -12,6 +12,7 @@
 // last edited by whom; `--broken` prints that section alone.
 // `--run "<command>"` runs a long command once in a process that outlives the agent's turn and `--result <id>` reads it (detached-run.mjs, KIT-T1283).
 // `--wait <file>` blocks once until no build compiles that file (build-wait.mjs, KIT-T1142): the wait a refused edit names.
+// `--help` / `-h` prints every form (BUILDS_HELP, KIT-T1687).
 
 import { isMain } from '../is-main.mjs';
 import { snapshot } from './build-slot-store.mjs';
@@ -59,6 +60,11 @@ export function formatSnapshot({ physical, reserve, full, budget, game, holds, w
 }
 
 if (isMain(import.meta.url)) {
+  if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    const { BUILDS_HELP } = await import('../../hooks/lib/builds-run-usage.mjs');
+    console.log(BUILDS_HELP.join('\n'));
+    process.exit(0);
+  }
   if (process.argv.includes('--run') || process.argv.includes('--result')) {
     const { runCli } = await import('./detached-run.mjs');
     process.exit(await runCli(process.argv.slice(2)));
