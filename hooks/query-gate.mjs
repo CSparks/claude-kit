@@ -43,6 +43,7 @@ import { pipedTreeMsg, pipedTreeSearch, targetsOnlyScratch } from './lib/pipe-tr
 import { exemptFiles, fedFile, fedRead, fedSearch, oneFileMsg, oneFileSearch, readFileMsg, readsOneFile } from './lib/one-file-search.mjs';
 import { awkTool } from './lib/awk-program.mjs';
 import { useStore, useTree } from './lib/agent-gate-guide.mjs';
+import { loopFileVariable, loopSearchMsg, loopedSearch } from './lib/loop-search.mjs';
 import { withoutRedirects } from './lib/redirect-operands.mjs';
 import { resolvedSegments, targetsOutsideRepos, unresolvedTargetNote } from './lib/search-outside.mjs';
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mjs';
@@ -152,6 +153,8 @@ async function main() {
   }
   let feedsFromItem = ''; // the item file the previous segment read, so a piped search filters it
   let fedPath = ''; // the one source file the previous segment read, so a piped grep searches it
+  const loops = []; // the open shell loops whose variable ranges over files (lib/loop-search.mjs)
+  let previous = ''; // the text of the previous segment
   const resolved = parts.ambiguous ? new Map() : resolvedSegments(parts, shellOfTool(p.tool_name));
   for (const [at, seg] of [...parts].entries()) {
     const { text, after } = seg;
@@ -161,7 +164,11 @@ async function main() {
     const base = storeBaseOf(cmd, at, p.tool_name);
     segmentCwd = cwdBefore(cmd, at, p.tool_name);
     const piped = after === '|';
-    const verdict = (piped && feedsFromItem && leadsSearch(c)) ? { id: 'store-grep', msg: storeMsg(c, feedsFromItem) } : (piped && fedPath && (fedSearchVerdict(c, fedPath) || fedReadVerdict(c, fedPath))) || judge(c, piped, base);
+    const opened = loopFileVariable(c, piped ? previous : '');
+    previous = c;
+    if (opened) loops.push(opened);
+    else if (c === 'done') loops.pop();
+    const verdict = (piped && feedsFromItem && leadsSearch(c)) ? { id: 'store-grep', msg: storeMsg(c, feedsFromItem) } : (piped && fedPath && (fedSearchVerdict(c, fedPath) || fedReadVerdict(c, fedPath))) || judge(c, piped, base, loops);
     feedsFromItem = readsItemFile(c);
     fedPath = readsSourceFile(c);
     if (verdict) {
@@ -265,7 +272,7 @@ function globValues(argv) {
 
 // Return a block message, or null to allow. One simple command (no pipe/chain).
 // `piped` = this segment reads the previous command's stdout. `base` = the `.ai/...` directory the segment runs in, or ''.
-function judge(c, piped = false, base = '') {
+function judge(c, piped = false, base = '', loops = []) {
   let tok = commandTokens(c);
   while (tok.length && (ENV_ASSIGNMENT.test(tok[0]) || tok[0] === 'env')) tok = tok.slice(1);
   if (!tok.length) return null;
@@ -286,6 +293,9 @@ function judge(c, piped = false, base = '') {
   const isSearch = SEARCH.test(tool) || gitGrep;
   const isRead = READ.test(tool);
   const isFind = tool === 'find' || tool === 'get-childitem' || tool === 'gci';
+  // A search naming a loop variable that ranges over files searches the whole set, one grep per file (KIT-T1723).
+  const looped = isSearch ? loopedSearch(tool, argv, loops) : null;
+  if (looped) return STORE.test(looped.list) ? { id: 'store-grep', msg: storeMsg(c) } : { id: 'source-discovery', msg: loopSearchMsg({ command: c, loop: looped, pattern: (callOf(c) || {}).pattern, q: Q }) };
   // A piped search/read with no FILE argument is filtering the previous command's
   // OUTPUT — the explicitly-allowed case. Patterns must not count as paths: quoted
   // spans are stripped (regexes carry \d, alternation /) and the first bare positional
