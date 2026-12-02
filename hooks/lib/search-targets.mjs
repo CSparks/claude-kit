@@ -5,9 +5,11 @@
 //   targetsOnlyFiles(paths) -> boolean     true when there is at least one path and every one is a concrete file
 //
 // A short-flag bundle whose last letter takes a value (`-nA 3`) consumes the next word; an attached value (`-nA3`) does not.
-// One named file is a targeted look; a directory, a glob or a mix of files and directories is discovery, so a single
+// A path is a file or a directory by its entry on disk, by its extension when it does not exist. One named file is a targeted look; a directory, a glob or a mix of files and directories is discovery, so a single
 // file operand never launders the rest.
 
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { hasGlob } from './store-search.mjs';
 
 const VALUE_FLAG = new RegExp(
@@ -33,7 +35,17 @@ export function searchPaths(args, { git = false } = {}) {
   return patternByFlag ? positionals : positionals.slice(1);
 }
 
-export const isConcreteFile = (path) => FILE_NAME.test(path) && !hasGlob(path) && !/[\\/]$/.test(path);
+// A path that exists is judged by what it is on disk (a Dockerfile is a file, `pkg.v1/` a directory); one that does not exist, or
+// that resolves against another directory, by its name having an extension.
+function onDisk(path) {
+  try { return statSync(resolve(process.cwd(), path)).isDirectory() ? 'directory' : 'file'; } catch { return ''; }
+}
+
+export const isConcreteFile = (path) => {
+  if (hasGlob(path) || /[\\/]$/.test(path)) return false;
+  const found = onDisk(path);
+  return found ? found === 'file' : FILE_NAME.test(path);
+};
 
 export const targetsOnlyFiles = (paths) => paths.length > 0 && paths.every(isConcreteFile);
 

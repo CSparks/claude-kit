@@ -173,6 +173,15 @@ try {
 
   const grepTool = (tool_input, cwd = repo) => hook('query-gate.mjs', { tool_name: 'Grep', tool_input }, cwd).code;
   ok('control: the Grep tool on ONE file passes', grepTool({ pattern: 'usePhysics', path: 'crates/x/src/lib.rs' }) === PASS);
+  mkdirSync(join(repo, 'immortal-shop', 'pkg.v1'), { recursive: true });
+  writeFileSync(join(repo, 'immortal-shop', 'Dockerfile'), 'FROM node\nENV A=1\n');
+  writeFileSync(join(repo, 'Makefile'), 'all:\n');
+  ok('KIT-T1693: the Grep tool on ONE extensionless file (Dockerfile, relative) passes', grepTool({ pattern: 'env', path: 'immortal-shop/Dockerfile' }) === PASS);
+  ok('KIT-T1693: the Grep tool on ONE extensionless file (Dockerfile, absolute) passes', grepTool({ pattern: 'env', path: slashed(join(repo, 'immortal-shop', 'Dockerfile')) }) === PASS);
+  ok('KIT-T1693: the Grep tool on the Makefile passes', grepTool({ pattern: 'all', path: 'Makefile' }) === PASS);
+  ok('KIT-T1693 control: the Grep tool on a directory still blocks as source discovery', grepTool({ pattern: 'env', path: 'immortal-shop' }) === BLOCK);
+  ok('KIT-T1693 control: the Grep tool on a directory whose name has a dot still blocks', grepTool({ pattern: 'env', path: 'immortal-shop/pkg.v1' }) === BLOCK);
+  ok('KIT-T1693 control: the Grep tool on the directory beside the Dockerfile still blocks', grepTool({ pattern: 'env', path: slashed(join(repo, 'immortal-shop')) }) === BLOCK);
   ok('control: the Read tool is never judged', hook('query-gate.mjs', { tool_name: 'Read', tool_input: { file_path: 'crates/x/src/lib.rs' } }, repo).code === PASS);
   ok('control: an unadopted repo is never gated', hook('query-gate.mjs', { tool_name: 'Bash', tool_input: { command: 'grep -n x src/lib.rs' } }, unadopted).code === PASS);
   ok('control: a tree-wide grep still blocks as source discovery', /grepping the source tree/.test(exact('grep -rn usePhysics src/')));
