@@ -31,9 +31,10 @@ export function backgroundRunBlock({ prompt, footer }) {
     'BLOCKED: this brief tells the agent to run a program in the background without the built exe.',
     '  The broker-wait gate refuses `cargo run` and `cargo test` in the background, and a subagent cannot idle on a background job (KIT-D115).',
     '',
-    'The one sanctioned long-run form (docs/wait-rule.md): build in the foreground (one call), start the BUILT exe',
-    'in the background (target/debug/<name>.exe), then end the turn; the orchestrator reads the result after the finish notice.',
-    'Fix: name the built exe in the brief, for example "build with cargo build, then start target/debug/<name>.exe in the background and end your turn".',
+    'The one sanctioned long-run form (docs/wait-rule.md): build in the foreground (one call), copy the BUILT exe beside itself',
+    '(target/debug/<name>-<tag>.exe; Windows locks a running exe, so a run in place blocks every writer\'s rebuild), start the copy',
+    'in the background, then end the turn; the orchestrator reads the result after the finish notice.',
+    'Fix: name the built exe in the brief, for example "build with cargo build, copy target/debug/<name>.exe to target/debug/<name>-run1.exe, start the copy in the background and end your turn".',
     '',
     footer,
   ].join('\n');

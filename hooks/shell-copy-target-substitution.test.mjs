@@ -25,6 +25,8 @@ check('the incident move passes the gate scan', passes(INCIDENT), hits(INCIDENT)
 
 const BUILD_ARTEFACT_MOVES = [
   'mv target/debug/probe.exe target/scratch-t180/probe.exe',
+  'cp target/debug/probe.exe target/debug/probe-run1.exe',
+  'cp target/debug/probe.exe target/debug/probe-run1.exe && ./target/debug/probe-run1.exe --frames 3',
   'cp target/debug/probe.exe target/runs/probe-$(date +%s).exe',
   'cp target/debug/probe.exe "target/runs/probe-$(date +%s).exe"',
   'cp target/debug/probe.exe target/runs/probe-`date +%s`.exe',
@@ -46,6 +48,34 @@ const SOURCE_STILL_STOPS = [
   'cp src/lib.rs src/lib-$(date +%s).rs',
 ];
 for (const command of SOURCE_STILL_STOPS) check(`source stays refused: ${command}`, stops(command));
+
+// A write hidden inside a substitution body is never excused by the build directory around it.
+const HIDDEN_IN_SUBSTITUTION = [
+  'cp target/a.exe target/x-$(echo hi > src/lib.rs).exe',
+  'cp target/a.exe target/x-`echo hi > src/lib.rs`.exe',
+  'cp target/a.exe target/x-$(echo hi >src/lib.rs).exe',
+  'cp target/a.exe target/x-$(echo a; echo b).exe',
+  'cp target/a.exe target/x-$(echo a && echo b).exe',
+  'cp target/a.exe target/x-$(echo a | tee src/lib.rs).exe',
+  'cp target/a.exe target/x-`echo a | tee src/lib.rs`.exe',
+  'cp target/a.exe "target/x-$(echo hi > src/lib.rs).exe"',
+  'cp target/a.exe target/x-$(cp src/lib.rs src/b.rs).exe',
+  'cp target/a.exe target/x-`cp src/lib.rs src/b.rs`.exe',
+  'cp $(echo src/lib.rs) target/x.exe',
+  'cp $(echo src/lib.rs) target/lib.rs',
+  'cp src/lib.rs $(echo target/x.rs)',
+  'cp target/a.exe $(echo src/lib.rs)',
+  'cp target/a.exe `echo src/lib.rs`',
+  'cp target/a.exe target/x-$(echo hi',
+  'touch target/x-$(echo hi > src/lib.rs)',
+  'touch target/x-`echo hi > src/lib.rs`',
+  'touch $(echo src/lib.rs)',
+  'echo $(echo hi > src/lib.rs)',
+  'mv target/a.exe target/b.exe $(echo hi > src/lib.rs)',
+];
+for (const command of HIDDEN_IN_SUBSTITUTION) check(`write hidden in a substitution stays refused: ${command}`, stops(command));
+check('PowerShell: a subexpression holding a redirect stays refused', shellSourceWrites('Copy-Item target/a.exe "target/x-$(Set-Content src/lib.rs 1).exe"', { shell: 'powershell' }).some((h) => !h.outsideTo));
+check('PowerShell: a plain subexpression under target/ passes', !shellSourceWrites('Copy-Item target/a.exe "target/x-$(Get-Date).exe"', { shell: 'powershell' }).some((h) => !h.outsideTo));
 
 const root = mkdtempSync(join(tmpdir(), 'sct-sub-'));
 execFileSync('git', ['init', '-q'], { cwd: root });

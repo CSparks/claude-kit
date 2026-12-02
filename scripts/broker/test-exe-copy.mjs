@@ -57,7 +57,10 @@ export function withCopyRunner(args, { cwd = process.cwd(), env = process.env, p
   return [...args.slice(0, at), '--config', `target.'cfg(windows)'.runner=['${node}','${self}']`, ...args.slice(at)];
 }
 
-export const copyName = (exe, tag) => join(dirname(exe), `${basename(exe, extname(exe))}${COPY_MARK}${tag}${extname(exe)}`);
+/** The image name of a running process with the exe's own name restored: `probe.kitrun-7-x.exe` -> `probe`. */
+export const builtName = (image) => String(image).replace(/\.exe$/i, '').replace(new RegExp(`${COPY_MARK.replace('.', '\\.')}.*$`), '');
+
+export const copyName =(exe, tag) => join(dirname(exe), `${basename(exe, extname(exe))}${COPY_MARK}${tag}${extname(exe)}`);
 
 function sweepStaleCopies(dir) {
   let names = [];

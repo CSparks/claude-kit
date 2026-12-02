@@ -133,6 +133,14 @@ test('a manifest path into a workspace with its own .cargo warns on stderr and n
   } finally { rmSync(ws, { recursive: true, force: true }); }
 });
 
+test('KIT-T1709: on Windows a held cargo run carries the copy runner, a cargo build never does', () => {
+  const runs = run(['run', '--bin', 'probe']);
+  assert.equal(runs.status, 0, runs.stderr);
+  assert.equal(runs.seen.args.includes('--config'), process.platform === 'win32');
+  assert.deepEqual(withoutCopyRunner(runs.seen.args), ['run', '--bin', 'probe']);
+  assert.equal(run(['build']).seen.args.includes('--config'), false);
+});
+
 test('a running game cuts the budget the build gets', () => {
   const r = run(['build'], { CLAUDE_KIT_GAME_RUNNING: '1' });
   assert.equal(r.seen.jobs, String(GAME_BUDGET));

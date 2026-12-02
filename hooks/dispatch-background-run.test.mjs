@@ -28,7 +28,8 @@ for (const [name, prompt] of BLOCKED) check(`blocks ${name}`, block(prompt) !== 
 
 const PASSES = [
   ['the built-exe form', 'Build with cargo build, then start target/debug/road-generator.exe in the background and end your turn.'],
-  ['the words built exe', 'Run cargo test --no-run, then start the built exe in the background and end the turn.'],
+  ['the run-copy form', 'Build with cargo build, copy target/debug/probe.exe to target/debug/probe-run1.exe, start the copy in the background and end your turn.'],
+  ['the words built exe','Run cargo test --no-run, then start the built exe in the background and end the turn.'],
   ['a release path', 'Start target/release/probe in the background, end your turn.'],
   ['the built test exe after a --no-run build (the road-generator brief)', 'Build in the foreground (`cargo test -p road-generator --test town --no-run`), then start the BUILT test exe in the background with CARGO_MANIFEST_DIR set to the crate directory, and end your turn.'],
   ['a built integration test binary', 'Run cargo test --no-run in the foreground, then launch the built integration test binary in the background and end the turn.'],

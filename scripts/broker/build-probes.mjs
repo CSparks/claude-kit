@@ -6,6 +6,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { builtName } from './test-exe-copy.mjs';
 
 const PROBE_TTL_MS = 5000;
 const KIB = 1024;
@@ -45,5 +46,5 @@ export function gameRunning(patterns) {
   if (process.env.CLAUDE_KIT_GAME_RUNNING) return process.env.CLAUDE_KIT_GAME_RUNNING === '1';
   const res = patterns.map((p) => new RegExp(p, 'i'));
   if (!res.length) return false;
-  return cached('names', imageNames).some((n) => res.some((re) => re.test(n.replace(/\.exe$/i, ''))));
+  return cached('names', imageNames).some((n) => res.some((re) => re.test(builtName(n))));
 }
