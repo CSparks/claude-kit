@@ -148,7 +148,7 @@ export function crateDirOf(file) {
 const STATUS_PATH_AT = 3;
 
 // The files of `tree` with changes no commit holds yet (tracked changes and untracked files), as lower-case slash paths; null when git cannot say.
-function uncommittedFiles(tree) {
+export function uncommittedFiles(tree) {
   const status = gitTry(['-c', 'core.quotepath=off', 'status', '--porcelain', '-uall'], tree);
   if (!status.ok) return null;
   return new Set(status.out.split('\n').filter(Boolean).map((l) => slash(l.slice(STATUS_PATH_AT).split(' -> ').pop().replace(/^"|"$/g, ''))));

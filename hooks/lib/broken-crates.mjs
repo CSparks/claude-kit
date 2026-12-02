@@ -31,7 +31,7 @@ import { slotDir } from '../../scripts/broker/build-slot-store.mjs';
 import { inScope } from '../../scripts/broker/cargo-scope-dirs.mjs';
 import { readTurnRecords } from './turn-state.mjs';
 import { liveClaimants } from './checkout-holder.mjs';
-import { crateDirOf, readChecks, unverifiedCrates } from './crate-checks.mjs';
+import { crateDirOf, readChecks, uncommittedFiles, unverifiedCrates } from './crate-checks.mjs';
 import { contentHashOf } from './shell-snapshot.mjs';
 import { writerId } from './tool-writes.mjs';
 
@@ -95,16 +95,24 @@ export function packageCrates(output, scope) {
   }))];
 }
 
-// The writer whose edit is on disk: an entry of `file` whose recorded content hash is the file's hash now (a refused edit's
-// predicted entry never matches), else the newest confirmed entry, else the newest .rs entry of the crate.
+// The writer whose edit is on disk in the failing file: an entry of `file` whose recorded content hash is the file's hash now (a
+// refused edit's predicted entry never matches), else its newest confirmed entry, else its newest entry. A file no writer edited
+// (or none named) is the crate's when exactly one writer holds uncommitted edits in it; with several the failure is
+// unattributed, never pinned on the crate's last editor.
 function lastWriterOf({ tree, crate, file }) {
   const entries = readTurnRecords(tree, 'toolwrites').filter((e) => e && e.w);
   const rel = file ? slash(relative(tree, file)) : '';
   const own = rel ? entries.filter((e) => e.p === rel) : [];
-  const disk = rel ? contentHashOf(tree, rel) : '';
+  if (own.length) {
+    const disk = contentHashOf(tree, rel);
+    return (newest(own.filter((e) => e.h === disk)) || newest(own.filter((e) => e.c)) || newest(own))?.w || '';
+  }
   const prefix = `${slash(relative(tree, crate))}/`;
-  const inCrate = entries.filter((e) => /\.rs$/i.test(e.p || '') && slash(e.p).startsWith(prefix));
-  return (newest(own.filter((e) => e.h === disk)) || newest(own.filter((e) => e.c)) || newest(inCrate.filter((e) => e.c)) || newest(own) || newest(inCrate))?.w || '';
+  const dirty = uncommittedFiles(tree);
+  const holders = new Set(entries
+    .filter((e) => /\.rs$/i.test(e.p || '') && slash(e.p).startsWith(prefix) && (!dirty || dirty.has(slash(e.p).toLowerCase())))
+    .map((e) => e.w));
+  return holders.size === 1 ? [...holders][0] : '';
 }
 
 function labelOf(tree, writer) {
@@ -145,7 +153,7 @@ export function markTold(marker, writer) {
   if (current) writeMarker({ ...current, told: [...new Set([...(current.told || []), writer])] });
 }
 
-const who = (m) => (m.writer ? `${m.label ? `${m.label}, ` : ''}writer ${m.writer}` : 'a writer the kit cannot name');
+const who = (m) => (m.writer ? `${m.label ? `${m.label}, ` : ''}writer ${m.writer}` : 'unattributed (no single writer\'s edits are in the failing files)');
 
 export function blockedText(markers, now = Date.now()) {
   return markers.map((m) => [
@@ -157,7 +165,7 @@ export function blockedText(markers, now = Date.now()) {
 export function culpritText(markers, now = Date.now()) {
   return [
     'A crate you edited last does not compile, and every other writer\'s cargo check and launch check fails on it (KIT-T1245):',
-    ...markers.map((m) => `  ${slash(m.crate)}: ${m.error || 'an error'} (not compiling since ${clock(m.since)}Z, ${minutesAgo(m.since, now)} min; found by ${m.checker})`),
+    ...markers.map((m) => `  ${slash(m.crate)}: ${m.error || 'an error'} (not compiling since ${clock(m.since)}Z, ${minutesAgo(m.since, now)} min${m.checker && m.checker !== m.writer ? `; the check that failed was run by writer ${m.checker}, which only reports it` : ''})`),
     'Fix it before any other work. If an edit of yours is refused by another writer\'s running build, run the `builds --wait` the refusal names and land it at once.',
   ].join('\n');
 }
