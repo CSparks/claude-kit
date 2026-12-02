@@ -12,6 +12,8 @@
 // ledger, KIT-T888): a tool's write is credited by pre-write to the session that made it, never to a shell
 // call it overlapped (KIT-T953). A removal or move another session's shell call makes inside this call's window is
 // likewise credited to both: git leaves no author and a rename's ctime or index entry changes for either call alike.
+// A path another live writer holds a claim on, or a move of one, is never claimed for this call: the holder's claim moves with
+// the file and no overlapping call of another agent is credited (lib/shell-claims.mjs, KIT-T1721).
 // A file the call's own `>` / `>>` redirect names counts for its repo even when the call ran in another repo (KIT-T1479).
 // No-ops on unadopted repos. Fails open on any error; never blocks.
 
@@ -27,6 +29,7 @@ import { contentHashOf } from './lib/shell-snapshot.mjs';
 import { toolWriteProves, writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
+import { claimablePaths } from './lib/shell-claims.mjs';
 
 const START_MAX_AGE_MS = 3600000;
 const STATUS_ENTRIES_MAX = 5000;
@@ -61,19 +64,21 @@ export function deletedPaths(porcelain) {
   return out;
 }
 
-// Both sides of every rename the porcelain shows (`git mv`): the destination and the path it left. A move leaves the
-// file's mtime, so a call's own moves are the ones absent from the Pre snapshot and present at Post (KIT-T1433).
-export function movedPaths(porcelain) {
+// Every rename the porcelain shows (`git mv`): the destination and the path it left. A move leaves the file's mtime, so a
+// call's own moves are the ones absent from the Pre snapshot and present at Post (KIT-T1433).
+export function movedPairs(porcelain) {
   const parts = String(porcelain).split('\0');
   const out = [];
   for (let i = 0; i < parts.length && out.length < STATUS_ENTRIES_MAX; i++) {
     const e = parts[i];
     if (e.length < MIN_ENTRY_LENGTH) continue;
     if (!/[RC]/.test(e.slice(0, 2))) continue;
-    out.push(e.slice(MIN_ENTRY_LENGTH - 1), parts[++i]);
+    out.push({ dest: e.slice(MIN_ENTRY_LENGTH - 1), orig: parts[++i] });
   }
-  return out.filter(Boolean);
+  return out.filter(({ dest, orig }) => dest && orig);
 }
+
+export const movedPaths = (porcelain) => movedPairs(porcelain).flatMap(({ dest, orig }) => [dest, orig]);
 
 const changedByMoveOrRemoval = (porcelain) => [...deletedPaths(porcelain), ...movedPaths(porcelain)];
 const statusOf = (root) => git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], root);
@@ -105,14 +110,16 @@ try {
   const status = statusOf(root);
   const alreadyRemoved = new Set(removedBefore[key]);
   const ownRemovals = key in removedBefore ? changedByMoveOrRemoval(status).filter((rel) => !alreadyRemoved.has(rel)) : [];
+  const ownMoves = key in removedBefore ? movedPairs(status).filter(({ dest }) => !alreadyRemoved.has(dest)) : [];
   delete starts[key];
   delete removedBefore[key];
   writeTurnState(root, { starts, removed: removedBefore }, slot);
   // A call's own removal is also claimed for the writer that made it (KIT-T1401): a `git rm` stays staged in the index every
-  // writer shares, and the claim makes another writer's commit that would take it refuse (lib/commit-agent-claims.mjs).
+  // writer shares, and the claim makes another writer's commit that would take it refuse (lib/commit-agent-claims.mjs). A path
+  // another live writer holds, or a move of one, is never credited to this call (lib/shell-claims.mjs, KIT-T1721).
   const head = ownRemovals.length ? git(['rev-parse', 'HEAD'], root).trim() : '';
-  for (const rel of ownRemovals) {
-    recordSessionPath(root, rel, sid);
+  for (const rel of ownRemovals) recordSessionPath(root, rel, sid);
+  for (const rel of claimablePaths({ tree: root, session: sid, agent: subagentId(p), paths: ownRemovals, moves: ownMoves })) {
     claimFile({ tree: root, session: sid, agent: subagentId(p), label: p.agent_type || '', rel, head });
   }
   const caller = writerId(sid, subagentId(p));
