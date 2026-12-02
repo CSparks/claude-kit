@@ -55,6 +55,9 @@ const ALLOWED = [
   ['Copy-Item with -Path, -Destination and -Force', `Copy-Item -Path src/a.cpp -Destination "${spaced}/a.cpp" -Force`],
   ['Copy-Item with -destination:value in lower case', `Copy-Item src/a.cpp -destination:"${spaced}/a.cpp"`],
   ['Move-Item out to the temp dir', `Move-Item src/a.cpp "${spaced}/a.cpp"`],
+  ['a brace copy of a source file into a directory outside the repo', 'cp src/a.cpp /tmp/kit-copytarget/{a,b}.cpp'],
+  ['a Windows 8.3 short temp path, its tilde mid-component a literal', 'cp src/a.cpp C:/Users/CHRISS~1/AppData/Local/Temp/a.cpp'],
+  ['a brace copy into a Windows 8.3 short temp path', 'cp src/a.cpp C:/Users/CHRISS~1/AppData/Local/Temp/{a,b}.cpp'],
   ['a proven move, then a read-only command', `mv src/a.cpp ${temp}/a.cpp && git status`],
 ];
 for (const [name, command] of ALLOWED) allows(name, command);
@@ -78,7 +81,8 @@ const BLOCKED = [
   ['a glob source', `cp src/*.cpp ${temp}/`],
   ['a variable destination', 'cp src/a.cpp "$DEST/a.cpp"'],
   ['an unquoted variable destination', 'cp src/a.cpp $DEST'],
-  ['a brace expansion', `cp src/a.cpp ${temp}/{a,b}.cpp`],
+  ['a brace expansion whose expanded destination is source', `cp ${temp}/x.cpp src/{a,b}.cpp`],
+  ['a leading tilde, which the shell expands to home', 'cp src/a.cpp ~/a.cpp'],
   ['a command substitution', 'cp src/a.cpp "$(pwd)/a.cpp"'],
   ['a copy onto a source file', `cp ${temp}/x.cpp src/a.cpp`],
   ['a copy between source files', 'cp src/a.cpp src/b.cpp'],
