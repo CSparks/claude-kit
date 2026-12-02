@@ -38,8 +38,8 @@ import { shimConfigWarnings } from './manifest-config.mjs';
 import { START_WAIT_S, waitOutWindows } from './write-window.mjs';
 import { watchTestOutput } from './test-run-phase.mjs';
 import { withCopyRunner } from './test-exe-copy.mjs';
+import { EXIT_QUEUED, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
 
-const EXIT_QUEUED = 75;
 const EXIT_NOT_FOUND = 127;
 const EXIT_NOT_STARTED = 126;
 const DEFAULT_MAX_WAIT_S = 280;
@@ -121,7 +121,8 @@ async function runGated(real, tool, args, verdict, cwd) {
   await flagLongHolds(liveHolds());
   if (slot.cancelled) {
     const state = snapshot();
-    process.stderr.write(`[build-budget] still queued after ${maxWaitMs / 1000}s, not started; run again when cores free up\n${holderLine(state)}${formatSnapshot(state)}\n`);
+    process.stderr.write(`${queuedGiveUpLine(maxWaitMs / 1000)}\n${holderLine(state)}${formatSnapshot(state)}\n`);
+    noteGiveUp();
     return EXIT_QUEUED;
   }
   const cores = slot.granted;

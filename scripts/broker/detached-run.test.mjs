@@ -93,6 +93,39 @@ test('a command past its limit is stopped and recorded as a timeout', () => {
   assert.throws(() => process.kill(ended.pid, 0), 'the stopped command is gone');
 });
 
+const QUEUE_MODULE = fileURLToPath(new URL('./queue-timeout.mjs', import.meta.url)).replace(/\\/g, '/');
+
+test('KIT-T1707: a run whose build gave up in the queue ends non-zero as queued-timeout even when a pipe hid the exit', () => {
+  const root = checkout();
+  const body = `import { queuedGiveUpLine } from 'file:///${QUEUE_MODULE}'; console.error(queuedGiveUpLine(280)); process.exit(0);`;
+  const record = startRun({ command: script(root, body), cwd: root, root, writer: 'S1|agentX' });
+  const ended = waitRun(root, record.id, { capS: 20 });
+  assert.equal(ended.status, 'queued-timeout');
+  assert.equal(ended.exit, 75);
+  assert.match(describeRun(ended), /never started/);
+  assert.match(describeRun(ended), /run it again/);
+  assert.match(finishedLog(root), new RegExp(`${record.id} queued-timeout agent=agentX ticket=-`));
+  assert.equal(readFinished(join(root, 'target', 'broker')).find((l) => l.job === record.id).verdict, 'queued-timeout');
+});
+
+test('KIT-T1707: the marker file the give-up leaves marks the run even when the output line was filtered away', () => {
+  const root = checkout();
+  const body = `import { noteGiveUp } from 'file:///${QUEUE_MODULE}'; noteGiveUp(); console.log('filtered'); process.exit(0);`;
+  const record = startRun({ command: script(root, body), cwd: root, root });
+  const ended = waitRun(root, record.id, { capS: 20 });
+  assert.equal(ended.status, 'queued-timeout');
+  assert.equal(ended.exit, 75);
+});
+
+test('a run that never mentions the queue still ends as exit 0 (KIT-T1707 control)', () => {
+  const root = checkout();
+  const record = startRun({ command: script(root, "console.log('ok');"), cwd: root, root });
+  const ended = waitRun(root, record.id, { capS: 20 });
+  assert.equal(ended.status, 'ended');
+  assert.equal(ended.exit, 0);
+  assert.match(finishedLog(root), new RegExp(`${record.id} exit0 `));
+});
+
 test('the output goes to the named file, relative to the working directory', () => {
   const root = checkout();
   const record = startRun({ command: script(root, "console.log('to a file');"), cwd: root, root, out: 'target/probe/out.txt' });

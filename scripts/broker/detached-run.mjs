@@ -40,6 +40,7 @@ import { FINGERPRINT_ENV, harvestDirty } from './fingerprint-log.mjs';
 import { commandConfigWarnings } from './manifest-config.mjs';
 import { GIT_BASH_MISSING, resolveGitBash } from './git-bash.mjs';
 import { waitWindow } from './wait-limits.mjs';
+import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, neverStarted } from './queue-timeout.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const SHIM_DIR = resolve(dirname(SELF), '..', '..', 'bin', 'build-shims');
@@ -50,7 +51,7 @@ const MS_PER_SECOND = 1000;
 const TAIL_LINES = 30;
 const REBUILT_SHOWN = 6;
 const EXIT = { ENDED_OK: 0, RUNNING: 2, USAGE: 64 };
-export const RUN_STATUS = { RUNNING: 'running', ENDED: 'ended', TIMEOUT: 'timeout' };
+export const RUN_STATUS = { RUNNING: 'running', ENDED: 'ended', TIMEOUT: 'timeout', QUEUED_TIMEOUT: QUEUED_STATUS };
 const STATUS = RUN_STATUS;
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -120,10 +121,11 @@ export function describeRun(record, tailLines = TAIL_LINES) {
   const head = `run ${record.id}: ${record.command}`;
   if (record.status === STATUS.RUNNING) {
     return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${seconds(record.startedAt, new Date().toISOString())} s, ${limitText(record)})`, `  output: ${record.out}`,
-      `  its end is one line in ${join(record.root, 'target', 'broker', 'finished.log')} (${record.id} exit<N>|timeout); read it once with \`builds --result ${record.id}\`.`,
+      `  its end is one line in ${join(record.root, 'target', 'broker', 'finished.log')} (${record.id} exit<N>|timeout|queued-timeout); read it once with \`builds --result ${record.id}\`.`,
       '  Do not sleep or poll: write your handoff naming this id and the output file, and end; the orchestrator resumes you from that line.'].join('\n');
   }
-  const verdict = record.status === STATUS.TIMEOUT ? `stopped at its ${record.limitS} s limit` : `ended with exit ${record.exit}`;
+  const verdicts = { [STATUS.TIMEOUT]: `stopped at its ${record.limitS} s limit`, [STATUS.QUEUED_TIMEOUT]: `${NEVER_STARTED_TEXT} (exit ${record.exit})` };
+  const verdict = verdicts[record.status] || `ended with exit ${record.exit}`;
   return [head, `  ${verdict} after ${seconds(record.startedAt, record.endedAt)} s (${limitText(record)})`, `  output: ${record.out}`, ...rebuiltLine(record.dirty), tailOf(record.out, tailLines)].join('\n');
 }
 
@@ -152,17 +154,21 @@ async function work(path) {
   const record = JSON.parse(readFileSync(path, 'utf8'));
   const fd = openSync(record.out, 'w');
   const [file, args] = shellFor(record.command);
-  const env = { ...FINGERPRINT_ENV, ...process.env, PATH: `${SHIM_DIR}${delimiter}${process.env.PATH || ''}`, ...(record.writer ? { [WRITER_ENV]: record.writer } : {}) };
+  const queuedMarker = `${path}.queued`;
+  const env = { ...FINGERPRINT_ENV, ...process.env, PATH: `${SHIM_DIR}${delimiter}${process.env.PATH || ''}`, ...(record.writer ? { [WRITER_ENV]: record.writer } : {}), [QUEUED_ENV]: queuedMarker };
   const child = spawn(file, args, { cwd: record.cwd, stdio: ['ignore', fd, fd], env, windowsHide: true });
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; killTree(child.pid); }, record.limitS * MS_PER_SECOND);
-  const end = (exit) => {
+  const end = (commandExit) => {
     clearTimeout(timer);
     closeSync(fd);
-    const ended = harvestDirty({ ...record, status: timedOut ? STATUS.TIMEOUT : STATUS.ENDED, exit, endedAt: new Date().toISOString(), pid: child.pid }, record.out, () => undefined);
+    const queued = !timedOut && neverStarted(record.out, queuedMarker);
+    const exit = queued ? EXIT_QUEUED : commandExit;
+    const status = timedOut ? STATUS.TIMEOUT : queued ? STATUS.QUEUED_TIMEOUT : STATUS.ENDED;
+    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child.pid }, record.out, () => undefined);
     writeRecord(path, ended);
     const agent = String(record.writer || '').split('|')[1] || '-';
-    recordFinished({ targetDir: join(record.root, 'target') }, { id: record.id, status: timedOut ? STATUS.TIMEOUT : `exit${exit}`, agent, ...(record.why ? { limitS: record.limitS, why: record.why } : {}) });
+    recordFinished({ targetDir: join(record.root, 'target') }, { id: record.id, status: status === STATUS.ENDED ? `exit${exit}` : status, agent, ...(record.why ? { limitS: record.limitS, why: record.why } : {}) });
   };
   child.on('error', () => end(EXIT.USAGE));
   child.on('exit', (code) => end(code ?? EXIT.USAGE));
