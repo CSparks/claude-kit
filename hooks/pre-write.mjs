@@ -24,6 +24,7 @@ import { crateFolderViolation } from './lib/crate-folder-gate.mjs';
 import { scratchOnlyViolation } from './lib/scratch-only.mjs';
 import { uiPixelViolation } from './lib/ui-pixel-gate.mjs';
 import { cutNamedLiterals, firstMagicLiteral, isDeclaration, MAGIC_NUMBER_RULE } from './lib/pre-write-numbers.mjs';
+import { blankJsxText } from './lib/jsx-text.mjs';
 
 // Fail-open guard (KIT-T055): an unexpected throw anywhere below must never wedge a
 // write. The HOOK CONTRACT requires EXPLICIT fail-open; before this, an uncaught throw
@@ -275,11 +276,14 @@ function postEdit() {
 }
 // The code-only lines of the fragment, blanked against the whole post-edit file so a fragment that starts inside a
 // block comment or string is judged in that state (KIT-T966); the fragment alone when its place is unknown.
+const JSX_EXT = new Set(['jsx', 'tsx']);
+// The rendered text of JSX is copy: blanked with the strings and comments (KIT-T1694).
+const codeOfSource = (source) => codeOnly(JSX_EXT.has(ext) ? blankJsxText(source) : source);
 function fragmentCodeLines(fragment) {
   const { text, charAt } = postEdit();
-  if (charAt === null || text === fragment) return codeOnly(fragment).split('\n');
+  if (charAt === null || text === fragment) return codeOfSource(fragment).split('\n');
   const span = fragment.replace(/\r\n/g, '\n').length;
-  return codeOnly(text).slice(charAt, charAt + span).split('\n');
+  return codeOfSource(text).slice(charAt, charAt + span).split('\n');
 }
 const markersIn = (() => {
   const cache = new Map();
