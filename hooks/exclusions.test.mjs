@@ -26,11 +26,12 @@ function expect(name, actual, wanted) {
   if (!ok) failures++;
 }
 
-// A throwaway adopted repo (.git marks the project root for projectRoot()).
+// A throwaway repo under the temp dir. It must be a real git repo: a temp-dir tree with no git root is a scratchpad, whose
+// files pre-write never lints for magic numbers (KIT-T1385).
 function makeRepo(ignoreYaml) {
   const d = mkdtempSync(join(realpathSync.native(tmpdir()), 'kit-excl-')) /* long form: git reports it */;
   fixtures.push(d);
-  mkdirSync(join(d, '.git'), { recursive: true });
+  spawnSync('git', ['init', '-q'], { cwd: d });
   mkdirSync(join(d, 'src', 'gen'), { recursive: true });
   mkdirSync(join(d, 'src', 'other'), { recursive: true });
   if (ignoreYaml != null) writeFileSync(join(d, '.claude-kit-ignore.yaml'), ignoreYaml);
