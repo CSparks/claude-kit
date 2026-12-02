@@ -116,7 +116,8 @@ run_('run-20261130000000-good', {});
 expect('KIT-T1663 control: a green run nobody read with builds --result credits nothing', stop('agentRunner').status, 2);
 readResult('agentRunner', 'run-20261130000000-good');
 expect('KIT-T1663: builds --result of an ended exit-0 run of cargo check -p a --tests credits crate a', stop('agentRunner').status, 0);
-recordToolWrite(tree, REL, 'hash-11', at(-3000), 'S1|agentRed');
+const redEditAt = at(-3000);
+recordToolWrite(tree, REL, 'hash-11', redEditAt, 'S1|agentRed');
 run_('run-20261130000000-red1', { exit: 101 });
 readResult('agentRed', 'run-20261130000000-red1');
 expect('KIT-T1663 control: a red run result credits nothing', stop('agentRed').status, 2);
@@ -126,7 +127,7 @@ expect('KIT-T1663 control: exit 0 of a cargo check piped into tail credits nothi
 run_('run-20261130000000-slow', { status: 'running', exit: undefined });
 readResult('agentRed', 'run-20261130000000-slow');
 expect('KIT-T1663 control: a run still running credits nothing', stop('agentRed').status, 2);
-run_('run-20261130000000-old1', { startedAt: iso(-6000) });
+run_('run-20261130000000-old1', { startedAt: new Date(redEditAt - 3000).toISOString() });
 readResult('agentRed', 'run-20261130000000-old1');
 expect('KIT-T1663 control: a green run that started before the edit credits nothing', stop('agentRed').status, 2);
 run_('run-20261130000000-chain', { command: 'cd . && cargo check -p a --tests && cargo test -p a --no-run' });

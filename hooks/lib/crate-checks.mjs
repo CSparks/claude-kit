@@ -7,7 +7,8 @@
 //   outcomeOf(output)                          -> { failed }  from cargo's text: an `error` line, `could not compile`
 //   errorFiles(output, cwd)                    -> absolute paths of the files named by the `--> path:line:col` lines of error
 //                                                 diagnostics (never a warning's) or, in the short format, `path:line:col: error` lines
-//   recordCheck(root, { writer, ok, scope, failed?, unfinished?, ts }) / readChecks(root)   the append-only record of checks
+//   recordCheck(root, { writer, ok, scope, failed?, unfinished?, ts }) / readChecks(root)   the append-only record of checks:
+//     written under the outermost superproject of `root`, read from every root that can hold one (check-roots.mjs, KIT-T1722)
 //   wasKilled(output)                          -> true when the output shows a process ended by a signal or a timeout (exit 124/137/143)
 //   wasLinkLocked(output)                      -> true when the linker could not open its output file another process holds (LNK1104)
 //   culprits({ files, writer, claimants })     -> [{ file, claimant }] other live writers claiming a failing file
@@ -31,6 +32,7 @@ import { segments } from './shell-segments.mjs';
 import { inScope } from '../../scripts/broker/cargo-scope-dirs.mjs';
 import { sameWriterId, writerId } from './tool-writes.mjs';
 import { commandWordIndex } from './command-lead.mjs';
+import { checkTrees, outermostRoot } from './check-roots.mjs';
 
 const SLOT = 'cratechecks';
 const CHECK_VERB = /^(?:check|c|clippy|build|b)$/;
@@ -114,7 +116,7 @@ export function errorFiles(output, cwd) {
  * `failed`: on a failed check, the crate directories its diagnostics name (slash, lower case); the check fails only those.
  * `unfinished`: the check was killed or timed out, or its compiler died: it credits nothing and condemns no other crate.
  */
-export const recordCheck = (root, { writer, ok, scope, failed, unfinished = false, ts = Date.now() }) => appendTurnRecord(root, SLOT,
+export const recordCheck = (root, { writer, ok, scope, failed, unfinished = false, ts = Date.now() }) => appendTurnRecord(outermostRoot(root), SLOT,
   { w: writer, ts, ok, scope, ...(failed ? { failed: failed.map(slash) } : {}), ...(unfinished ? { unfinished: true } : {}) });
 
 // A cargo or compiler process ended by a signal or a timeout: exit 124 (timeout), 137 (SIGKILL), 143 (SIGTERM), a reported
@@ -126,7 +128,7 @@ export const wasKilled = (output) => KILLED.test(String(output || ''));
 // code, so it counts like a killed check (KIT-T1675).
 const LINK_LOCK = /\bLNK1104\b|cannot open file|being used by another process|os error 32\b/i;
 export const wasLinkLocked = (output) => LINK_LOCK.test(String(output || ''));
-export const readChecks = (root) => readTurnRecords(root, SLOT).slice(-RECORDS_MAX);
+export const readChecks = (root) => checkTrees(root).flatMap((tree) => readTurnRecords(tree, SLOT)).sort((a, b) => a.ts - b.ts).slice(-RECORDS_MAX);
 
 const slash = (p) => String(p).replace(/\\/g, '/').toLowerCase();
 

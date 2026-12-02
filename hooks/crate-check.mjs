@@ -5,10 +5,9 @@
 // covered and failed, is blocked once (SubagentStop exit 2) and told which crates to check. Check-id crate-check.
 // A failed check also marks the crates it failed in as broken (lib/broken-crates.mjs, KIT-T1245): the failing writer hears whose
 // crate it waits on, a passing check over a marked crate clears it, and a subagent stopping while it is the last writer of a
-// broken crate is told. No-ops on unadopted repos; fails open.
+// broken crate is told. Checks are recorded under the outermost superproject and read from every root the writer's edits and
+// checks can sit under (lib/check-roots.mjs, KIT-T1722). No-ops on unadopted repos; fails open.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { payload, gitRoot, gitRootOfFile, adopted, pathExcluded, excludeFooter } from './lib.mjs';
 import { repoRelative } from './turn-writes.mjs';
 import { liveClaimants } from './lib/checkout-holder.mjs';
@@ -19,6 +18,7 @@ import { shellOfTool } from './lib/shell-segments.mjs';
 import { compiledScope } from '../scripts/broker/cargo-scope-dirs.mjs';
 import { findReal } from '../scripts/broker/build-run.mjs';
 import { blockedText, brokenFor, brokenIn, clearCovered, culpritText, markBroken, markTold, packageCrates } from './lib/broken-crates.mjs';
+import { checkTrees } from './lib/check-roots.mjs';
 import { cargoCompiles, crateDirOf, exitCoversEveryCompile, wasKilled, wasLinkLocked, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
 
 const CHECK = 'crate-check';
@@ -30,15 +30,6 @@ function scopeOf(args, cwd) {
     return compiledScope(args, cwd, findReal('cargo') || 'cargo').scope.filter((s) => !s.startsWith('!'));
   } catch {
     return [cwd];
-  }
-}
-
-function submodulePaths(root) {
-  try {
-    const file = join(root, '.gitmodules');
-    return existsSync(file) ? [...readFileSync(file, 'utf8').matchAll(/^\s*path\s*=\s*(\S+)/gm)].map((m) => join(root, m[1])) : [];
-  } catch {
-    return [];
   }
 }
 
@@ -91,7 +82,7 @@ function afterCheck(p, root, writer) {
   const failedIn = [...new Set([...crates, ...files.map(crateDirOf).filter(Boolean)])];
   recordCheck(root, { writer, ok: false, scope, failed: failedIn, unfinished: killed || locked || !failedIn.length });
   if (!failedIn.length) return;
-  const marked = markBroken({ output, files, crates, checker: writer, trees: [root, ...submodulePaths(root)], treeOf: gitRootOfFile });
+  const marked = markBroken({ output, files, crates, checker: writer, trees: checkTrees(root), treeOf: gitRootOfFile });
   marked.filter((m) => m.writer === writer).forEach((m) => markTold(m, writer));
   const waitsOn = (marked.length || files.length ? marked : brokenIn(scope)).filter((m) => m.writer && m.writer !== writer);
   const claimants = files.flatMap((f) => liveClaimants(gitRootOfFile(f)).map((c) => ({ ...c, tree: gitRootOfFile(f) })));
@@ -106,7 +97,7 @@ function afterCheck(p, root, writer) {
 
 function atStop(p, root, writer) {
   if (p.stop_hook_active || !subagentId(p)) return;
-  const unverified = unverifiedCrates({ trees: [root, ...submodulePaths(root)], writer, checks: readChecks(root) });
+  const unverified = unverifiedCrates({ trees: checkTrees(root), writer, checks: readChecks(root) });
   const left = brokenFor(writer);
   if (!unverified.length && !left.length) return;
   left.forEach((m) => markTold(m, writer));
