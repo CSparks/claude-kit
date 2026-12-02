@@ -1,55 +1,72 @@
 // prose-segments.mjs — shell text whose quoted spans are prose for the write scan, never file operands.
 //
-//   embeddedKitCall(segment, cwd) -> { head, call, rest } | null
-//     A kit verb (`t`, `cap`, `q`, kit-led.mjs) that does not lead its segment but starts a command inside it: after a block
-//     opener (`foreach (...) { t new ...`, `try { t ...`), a substitution (`(t q x)`, `$(t q x)`), a call operator or an
-//     assignment (`$id = t new feature "..."`). `call` runs from the verb to the first unquoted `}` or `)`, `head` is what
-//     precedes it and `rest` what follows. Null when quotes do not pair simply (an escaped quote): the segment is judged whole.
-//   assignsText(segment) -> boolean
-//     A segment that only stores a string literal in a variable (`$d = "prose"`, `$d = @'...'@`, `x='a b'`): no command runs,
-//     unless a double-quoted string holds a substitution. Only one plain literal counts: `"a" + (cp x y)` is judged whole.
+//   maskKitProse(segment, cwd, shell) -> string
+//     The segment with the content of the quoted spans that are prose blanked (same length, quotes and everything else kept), so
+//     the scan still judges the WHOLE segment and only prose can no longer read as a tool word or an operand. Prose is:
+//       - the quoted spans of a kit verb (`t`, `cap`, `q`: kit-led.mjs) that starts a command at a real opener inside the
+//         segment, that is, after an assignment whose left side is the segment's first word (`$id = t new ...`, `id=$(t q ...)`)
+//         or in the block of a control statement that opens the segment (`foreach (...) { t ...`, `try { t ...`), up to the first
+//         unquoted `}` or `)`;
+//       - the string literal of a segment that only stores that literal in a variable (`$d = "prose"`, `x='a b'`).
+//     A double-quoted span holding a substitution (`$(`, a backtick, `<(`, `>(`) is code and stays. A segment whose quotes do
+//     not pair simply (an escaped quote) is returned unchanged.
 
 import { kitLed } from './kit-led.mjs';
 
-const CANDIDATE = /(?:[{(&]\s*|=\s+)(?=[^\s{(&=])/g;
+const OPENER = /[{(=]\s*(?=[^\s{(=])/g;
 const ESCAPED_QUOTE = /[\\`]["']/;
-const STRING_ASSIGNMENT = /^\s*(?:\$[\w:]+|[A-Za-z_]\w*)\s*=\s*@?(?:"([^"]*)"|'[^']*')@?\s*$/;
 const RUNS_TEXT = /\$\(|`|[<>]\(/;
 const CLOSERS = new Set(['}', ')']);
+const BLANK = 'x';
+const CONTROL = 'if|elseif|else|foreach|for|while|until|do|try|catch|finally|switch';
+const ASSIGNMENT = {
+  powershell: { literal: /^\s*\$[\w:]+\s*=\s*@?(?:"[^"]*"|'[^']*')@?\s*$/, head: /^\s*\$[\w:]+\s*=\s*(?:\$?\(\s*)?$/ },
+  bash: { literal: /^[A-Za-z_]\w*=(?:"[^"]*"|'[^']*')\s*$/, head: /^[A-Za-z_]\w*=(?:\$\(\s*)?$/ },
+};
+const BLOCK_HEAD = new RegExp(`^\\s*(?:${CONTROL})\\b[^{}]*\\{\\s*$`, 'i');
 
-/** For each character, whether it sits inside a quoted span (quotes included); null when a quote never closes. */
-function quoteMask(text) {
-  const inside = new Array(text.length).fill(false);
-  let open = '';
+/** The quoted spans `{ start, end, quote }` (quotes included); null when a quote never closes. */
+function quoteSpans(text) {
+  const spans = [];
+  let open = null;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (open) {
-      inside[i] = true;
-      if (ch === open) open = '';
-    } else if (ch === '"' || ch === "'") {
-      open = ch;
-      inside[i] = true;
-    }
+      if (ch === open.quote) { spans.push({ ...open, end: i }); open = null; }
+    } else if (ch === '"' || ch === "'") open = { start: i, quote: ch };
   }
-  return open ? null : inside;
+  return open ? null : spans;
 }
 
-export function embeddedKitCall(segment, cwd) {
-  const text = String(segment);
-  if (ESCAPED_QUOTE.test(text)) return null;
-  const inside = quoteMask(text);
-  if (!inside) return null;
-  for (const match of text.matchAll(CANDIDATE)) {
+function blank(text, spans, from, to) {
+  const chars = [...text];
+  for (const { start, end, quote } of spans) {
+    if (start < from || end >= to) continue;
+    if (quote === '"' && RUNS_TEXT.test(text.slice(start, end))) continue;
+    for (let i = start + 1; i < end; i++) if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = BLANK;
+  }
+  return chars.join('');
+}
+
+function kitCallRange(text, spans, cwd, rules) {
+  const quoted = (at) => spans.some((s) => at >= s.start && at <= s.end);
+  for (const match of text.matchAll(OPENER)) {
     const start = match.index + match[0].length;
-    if (inside[match.index] || !kitLed(text.slice(start), cwd)) continue;
+    const head = text.slice(0, start);
+    if (quoted(match.index) || !(rules.head.test(head) || BLOCK_HEAD.test(head)) || !kitLed(text.slice(start), cwd)) continue;
     let end = start;
-    while (end < text.length && !(CLOSERS.has(text[end]) && !inside[end])) end++;
-    return { head: text.slice(0, start), call: text.slice(start, end), rest: text.slice(end) };
+    while (end < text.length && !(CLOSERS.has(text[end]) && !quoted(end))) end++;
+    return [start, end];
   }
   return null;
 }
 
-export const assignsText = (segment) => {
-  const found = STRING_ASSIGNMENT.exec(String(segment));
-  return Boolean(found) && (found[1] === undefined || !RUNS_TEXT.test(found[1]));
-};
+export function maskKitProse(segment, cwd, shell) {
+  const text = String(segment);
+  const spans = ESCAPED_QUOTE.test(text) ? null : quoteSpans(text);
+  if (!spans || !spans.length) return text;
+  const rules = ASSIGNMENT[shell === 'powershell' ? 'powershell' : 'bash'];
+  if (rules.literal.test(text)) return blank(text, spans, 0, text.length + 1);
+  const range = kitCallRange(text, spans, cwd, rules);
+  return range ? blank(text, spans, range[0], range[1]) : text;
+}

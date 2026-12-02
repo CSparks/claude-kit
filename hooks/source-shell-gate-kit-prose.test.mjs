@@ -41,6 +41,20 @@ check('control: a redirect after a kit call in braces is still a write', writes(
 check('control: a string assignment joined to a cp by plus is still judged', ps('$d = "a" + (Copy-Item x src/a.rs)').length > 0);
 check('control: a string assignment with a subexpression is still judged', ps('$d = "$(Copy-Item x src/a.rs)"').length > 0);
 check('control: a copy after the assigned kit call on the same line is still a write', writes(`$r = ${call('A')}; Copy-Item x src/a.rs`, 'src/a.rs'));
+const bashWrites = (command, path) => hits(command, 'bash').some((h) => h.path === path);
+check('bypass: bash `cp = "src/a.rs"` is a copy, not an assignment', bashWrites('cp = "src/a.rs"', 'src/a.rs'));
+check('bypass: bash `mv = \'src/a.rs\'` is a move, not an assignment', bashWrites("mv = 'src/a.rs'", 'src/a.rs'));
+check('bypass: bash `install = "src/a.rs"` is no assignment', bashWrites('install = "src/a.rs"', 'src/a.rs'));
+check('bypass: powershell `Set-Content = "src/a.rs"` has no $variable on the left', writes('Set-Content = "src/a.rs"', 'src/a.rs'));
+check('bypass: powershell a bare word before = is no assignment', writes('Out-File = "src/a.rs"', 'src/a.rs'));
+check('bypass: bash tee operand after `= t q` is no kit call position', bashWrites('tee y = t q "src/a.rs"', 'src/a.rs'));
+check('bypass: powershell Set-Content with a parenthesised kit call as its path is judged whole', writes('Set-Content (t q "src/a.rs") v', 'src/a.rs'));
+check('bypass: powershell a braced kit call after a write tool inside try is judged whole', writes('try { Set-Content { t q "src/a.rs" } }', 'src/a.rs'));
+check('bypass: powershell a write tool and its operand split by a kit call are judged whole', writes('if ($x) { Out-File t q "src/a.rs" }', 'src/a.rs'));
+check('bypass: bash a substitution nested in a kit call quote is judged', hits('r=$(t note "$(cp x src/a.rs)")', 'bash').length > 0);
+check('bypass: bash a backtick substitution nested in a kit call quote is judged', hits('r=$(t note "`cp x src/a.rs`")', 'bash').length > 0);
+check('bypass: powershell a subexpression nested in an assigned kit call quote is judged', ps('$r = t note "$(Copy-Item x src/a.rs)"').length > 0);
+check('bypass: powershell a nested subexpression in a block kit call is judged', ps('foreach ($x in 1) { t note "$(Copy-Item x src/a.rs)" }').length > 0);
 check('control: a bare cp x src/a.rs is a write', hits('cp x src/a.rs', 'bash').some((h) => h.path === 'src/a.rs'));
 check('control: Copy-Item x src/a.rs is a write', hits('Copy-Item x src/a.rs', 'powershell').some((h) => h.path === 'src/a.rs'));
 
