@@ -58,6 +58,7 @@ import { blankArgumentInstall, leadsNoInstall } from './package-install.mjs';
 import { maskSshRemote } from './ssh-remote-mask.mjs';
 import { deleteHits } from './delete-hits.mjs';
 import { words } from './shell-lexer.mjs';
+import { assignsText, embeddedKitCall } from './prose-segments.mjs';
 
 // Every run of characters outside whitespace, quotes, backticks, operators, brackets and angle brackets, with its start.
 const wordsIn = (text) => words(text, { blind: true }).map((word) => ({ w: word.raw, at: word.start }));
@@ -195,7 +196,12 @@ function judgeSegment(segmentText, ctx) {
   // redirect of the launcher (KIT-T1284).
   const buildsRun = BUILDS_LEAD.test(leader) ? runnerTexts(leader, cleaned(commandTokens(text)).slice(1), { shell: ctx.shell }) : [];
   const ownCode = inlineCodeOnly(leader, words, text);
-  const quotedArgsInert = kitLed(text, ctx.cwd) || /^git$/i.test(leader) || buildsRun.length > 0 || READER.test(leader) || ownCode;
+  const quotedArgsInert = kitLed(text, ctx.cwd) || /^git$/i.test(leader) || buildsRun.length > 0 || READER.test(leader) || ownCode || assignsText(text);
+  const embedded = quotedArgsInert ? null : embeddedKitCall(text, ctx.cwd);
+  if (embedded) {
+    const callHits = redirectTargets(embedded.call, true, ctx.shell === 'bash').map(ctx.hit).filter(Boolean);
+    return [...judgeSegment(embedded.head, ctx), ...callHits, ...judgeSegment(embedded.rest, ctx)];
+  }
 
   const hits = redirectTargets(text, quotedArgsInert, ctx.shell === 'bash').map(ctx.hit).filter(Boolean);
   hits.push(...patchApplyHits(whole, ctx));
