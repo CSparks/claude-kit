@@ -11,8 +11,8 @@
 // root and for how long, then the readout; never waits in silence. A hold past the 5-minute ceiling is filed once as a
 // kit bug (build-long-hold.mjs). A held build that reaches its test run phase has its hold shrunk to what the tests use
 // (build-phase.mjs), so the cores it no longer compiles on go to the next build; a `cargo test` also switches the phase at
-// cargo's own `Running <binary>` and `Doc-tests` lines (test-run-phase.mjs, KIT-T1673), and on Windows runs each test binary as a
-// copy so another writer's relink of it is never locked out (test-exe-copy.mjs, KIT-T1677). The hold records the paths the build
+// cargo's own `Running <binary>` and `Doc-tests` lines (test-run-phase.mjs, KIT-T1673), and on Windows a `cargo test` or `cargo run`
+// starts each binary as a copy so another writer's relink of it is never locked out (test-exe-copy.mjs, KIT-T1677, KIT-T1709). The hold records the paths the build
 // compiles (cargo-scope-dirs.mjs) and the agent that started it (CLAUDE_KIT_BUILD_WRITER), so another agent's write into
 // them while it compiles is refused (KIT-T1114). A build takes its hold only after another writer's refused or released
 // edit has had START_WAIT_S to land (write-window.mjs, KIT-T1175).
@@ -37,7 +37,7 @@ import { targetSelection } from './cargo-targets.mjs';
 import { shimConfigWarnings } from './manifest-config.mjs';
 import { START_WAIT_S, waitOutWindows } from './write-window.mjs';
 import { watchTestOutput } from './test-run-phase.mjs';
-import { withCopyRunner } from './test-exe-copy.mjs';
+import { COPY_RUNNER_SUBS, withCopyRunner } from './test-exe-copy.mjs';
 import { EXIT_QUEUED, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
 
 const EXIT_NOT_FOUND = 127;
@@ -128,8 +128,8 @@ async function runGated(real, tool, args, verdict, cwd) {
   const cores = slot.granted;
   if (requested > cores) process.stderr.write(`[build-budget] ${tool} asked for ${requested} cores, running on ${cores}\n`);
   const env = { ...process.env, ...heldEnv(process.env, cores) };
-  // A cargo test on Windows runs each test binary as a copy, so its file is free for another writer's relink (KIT-T1677).
-  const runArgs = tool === 'cargo' && verdict.sub === 'test' ? withCopyRunner(clampJobs(args, cores), { cwd, env }) : clampJobs(args, cores);
+  // A cargo test or cargo run on Windows starts the built binary as a copy, so its file is free for another writer's relink (KIT-T1677, KIT-T1709).
+  const runArgs = tool === 'cargo' && COPY_RUNNER_SUBS.has(verdict.sub) ? withCopyRunner(clampJobs(args, cores), { cwd, env }) : clampJobs(args, cores);
   const child = start(real, runArgs, env, ['inherit', 'inherit', verdict.runs || verdict.tests ? 'pipe' : 'inherit']);
   if (!child) { slot.release(); return EXIT_NOT_STARTED; }
   lowerPriority(child, snapshot().game);

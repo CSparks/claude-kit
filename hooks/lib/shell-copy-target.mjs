@@ -43,7 +43,19 @@ const DOUBLE_QUOTED_SPECIAL = /[$`]|\\[$`"\\\n]/;
 const OPTION_START = /^[-–—―]/;
 const ANY_SOURCE_NAME = 'any.rs';
 
-/** Tokens `{ v, quoted, impure }` of `text` with redirects cut out; `open` when a quote never closes. */
+// Where the command substitution (`$(...)`, balanced; a backtick pair outside PowerShell) that starts at `at` ends, or -1.
+function substitutionEnd(text, at, powershell) {
+  if (text[at] === '`' && !powershell) return text.indexOf('`', at + 1) + 1 || -1;
+  if (text[at] !== '$' || text[at + 1] !== '(') return -1;
+  let depth = 0;
+  for (let i = at + 1; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/** Tokens `{ v, quoted, impure }` of `text` with redirects cut out; `open` when a quote never closes. A command substitution stays inside its word. */
 export function tokenize(text, powershell) {
   const special = powershell ? PS_UNQUOTED_SPECIAL : GNU_UNQUOTED_SPECIAL;
   const out = [];
@@ -66,6 +78,8 @@ export function tokenize(text, powershell) {
     }
     if (ch === '"' || ch === "'") { start(true); quote = ch; continue; }
     if (/\s/.test(ch)) { flush(); continue; }
+    const substitution = substitutionEnd(text, i, powershell);
+    if (substitution > 0) { start(false); cur.v += text.slice(i, substitution); cur.impure = true; i = substitution - 1; continue; }
     if (ch === '>' || ch === '<') {
       if (cur && !cur.quoted && REDIRECT_FD.test(cur.v)) cur = null; else flush();
       let j = i + 1;
@@ -171,9 +185,27 @@ function optionValues(option) {
   return [...values, ...Array.from({ length: Math.max(0, option.length - 2) }, (_, k) => option.slice(k + 2))];
 }
 
+// An operand holding command substitutions is judged by its literal text when every substitution is a plain command line
+// (words and `+%-=:,` only) in the operand's last path component, where its output can only extend a file name: each is
+// read as `x`. Any other substitution may name a directory, so the operand stands for a path no build directory excuses.
+const SUBSTITUTION = /\$\([^()]*\)|`[^`]*`/g;
+const PLAIN_COMMAND = /^[\w\s+%=:,-]*$/;
+const SUBSTITUTION_MARK = /\$\(|`/;
+const SUBSTITUTED_OPERAND = 'substituted-operand';
+const LITERAL_NAME_PART = 'x';
+
+function literalOperand(operand) {
+  if (!SUBSTITUTION_MARK.test(operand)) return operand;
+  const literal = operand.replace(SUBSTITUTION, (span, at) => {
+    const body = span.startsWith('`') ? span.slice(1, -1) : span.slice(2, -1);
+    return PLAIN_COMMAND.test(body) && !/[\\/]/.test(operand.slice(at + span.length)) ? LITERAL_NAME_PART : span;
+  });
+  return SUBSTITUTION_MARK.test(literal) ? SUBSTITUTED_OPERAND : literal;
+}
+
 /** Every operand as a path a call might write, plus the names a directory operand could receive. */
 function everyOperand(tokens) {
-  const operands = tokens.flatMap((t) => (isOption(t) ? optionValues(t.v) : [t.v])).filter(Boolean);
+  const operands = tokens.flatMap((t) => (isOption(t) ? optionValues(t.v) : [t.v])).filter(Boolean).map(literalOperand);
   return operands.flatMap((p) => [p, `${stripSlash(p)}/${ANY_SOURCE_NAME}`]);
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// test-exe-copy.mjs — cargo's target runner for a held `cargo test` on Windows (KIT-T1677). Windows keeps a running exe's file
-// locked, so a long test run would block every other writer's relink of the same test target (LNK1104). Cargo calls this with
-// the built test binary and its arguments, in the binary's own working directory and environment; it runs a copy beside the
+// test-exe-copy.mjs — cargo's target runner for a held `cargo test` or `cargo run` on Windows (KIT-T1677, KIT-T1709). Windows keeps a
+// running exe's file locked, so a long test run or probe would block every other writer's relink of the same target (LNK1104).
+// Cargo calls this with the built binary and its arguments, in the binary's own working directory and environment; it runs a copy beside the
 // binary (same folder: the same DLLs and exe-relative paths) under a per-run name, so the built file is free at once, and
 // exits with the copy's exit code. The copy is deleted when it ends; copies a killed run left behind are deleted on the next
 // run, a copy still running is skipped.
@@ -22,6 +22,8 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
 
+/** The cargo subcommands that start a built binary: the runner applies to each. */
+export const COPY_RUNNER_SUBS = new Set(['test', 'run']);
 const COPY_MARK = '.kitrun-';
 const EXIT_NOT_STARTED = 126;
 const EXIT_SIGNALLED = 101;
