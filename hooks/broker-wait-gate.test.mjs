@@ -60,6 +60,12 @@ try {
   ok('broker.mjs watch is blocked', blocked(sub(`node ${BROKER}/broker.mjs watch`)));
   ok('submit.mjs --wait is blocked', blocked(sub(`node ${BROKER}/submit.mjs --root D:/x --ticket T-1 --wait`)));
   ok('the incident shape, a wait piped through grep -v, is blocked on its second wait', blocked(sub(`node ${BROKER}/wait.mjs j-aaa-111 --root D:/x | grep -v "queued at position\\|running"`)));
+  const helpAgent = 'bbbbbbbbbbbbbbbbb';
+  const helpCalls = [`node ${BROKER}/wait.mjs --help 2>&1`, `node ${BROKER}/wait.mjs --help 2>&1`, `node ${BROKER}/wait.mjs -h 2>/dev/null`, `node ${BROKER}/wait.mjs --help`];
+  ok('KIT-T1728: a wait.mjs --help call, with or without a 2>&1 redirect, is never a wait: repeated, it passes', helpCalls.every((c) => sub(c, {}, helpAgent).code === 0));
+  ok('KIT-T1728: the help calls do not use up the one real wait', sub(`node ${BROKER}/wait.mjs j-hhh-777 --root D:/x 2>&1`, {}, helpAgent).code === 0);
+  const second = sub(`node ${BROKER}/wait.mjs j-hhh-777 --root D:/x 2>&1`, {}, helpAgent);
+  ok('KIT-T1728: a second wait on a real job still blocks and names that job, not the redirect', blocked(second) && second.out.includes('a second wait on j-hhh-777') && !second.out.includes('on 2>&1'));
   ok('a wait hidden in bash -c is blocked when it repeats', blocked(sub(`bash -c "node ${BROKER}/wait.mjs j-aaa-111"`)));
 
   ok('a sleep loop around the broker is blocked', blocked(sub('while true; do node ' + BROKER + '/broker.mjs status; sleep 20; done')));

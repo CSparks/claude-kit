@@ -10,7 +10,8 @@
 //     way to wait on it and SubagentStop ends its shells, so a build past one 300000 ms call goes in a Handoff
 //   - a Bash timeout over 300000 ms
 //   - watch.mjs / `broker.mjs watch|wait` (the orchestrator's tools), `submit.mjs --wait`
-//   - wait.mjs with --timeout over 300 s, or a SECOND wait on the same job (polling)
+//   - wait.mjs with --timeout over 300 s, or a SECOND wait on the same job (polling); only a call naming a
+//     `j-<time>-<rand>` job is a wait, so a `--help` call or a redirect (`2>&1`) is never counted
 //   - the same submit command repeated verbatim without --revises (re-running a job to read its status)
 //   - sleep / while / until / for loops, `tail -f`, `Get-Content -Wait` around a broker call or target/broker
 //   - a sleep over 10 s, Wait-Process, Wait-Job or `timeout /t` anywhere (long-waits.mjs)
@@ -49,7 +50,8 @@ function problems(command, input, state) {
     if (c.words.includes('--wait')) found.push(`${c.script}.mjs --wait: a submit never waits`);
     if (c.script === 'wait') {
       if (Number(flagValue(c.words, '--timeout')) > MAX_WAIT_S) found.push(`wait.mjs --timeout over ${MAX_WAIT_S} s`);
-      if (state.waited.includes(jobId(c))) found.push(`a second wait on ${jobId(c)}: that is polling`);
+      const job = jobId(c);
+      if (job && state.waited.includes(job)) found.push(`a second wait on ${job}: that is polling`);
     }
     if (c.script === 'submit' && !c.words.includes('--revises') && state.submits.includes(digest(command))) found.push('the same submit repeated verbatim: re-running a job to read its status');
   }
@@ -108,7 +110,7 @@ try {
     process.exit(2);
   }
   for (const c of brokerCalls(command)) {
-    if (c.script === 'wait') state.waited.push(jobId(c));
+    if (c.script === 'wait' && jobId(c)) state.waited.push(jobId(c));
     if (c.script === 'submit') state.submits.push(digest(command));
   }
   writeTurnState(root, state, slot);
