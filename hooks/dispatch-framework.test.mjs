@@ -43,6 +43,23 @@ expect('negative control: a repo without the framework passes a plan dispatch', 
 expect('negative control: a framework repo without an index file passes', plan(noIndex, '').code, 0);
 expect('the ignore file lifts framework-checked', plan(ignoreFile(game(), 'framework-checked'), '').code, 0);
 
+const build = (dir, prompt) => run(dir, { subagent_type: 'claude-kit:implementer', model: 'sonnet', prompt }, opus);
+const KERB = 'draw the kerb and the road edge along each lot border';
+const kerbBlock = build(repo, KERB);
+expect('a build brief mentioning kerb with no tag is blocked', kerbBlock.code, 2);
+expect('the block names the matched words, the exact tag and how to find the crate', /matched words: kerb, road, edge, border/.test(kerbBlock.err) && kerbBlock.err.includes('[framework-checked: <crate rows or surfaces read') && /find the crate: q code kerb/.test(kerbBlock.err) ? 1 : 0, 1);
+expect('a build brief naming an indexed crate passes', build(repo, `${KERB} [framework-checked: rg-landform far ring edges read]`).code, 0);
+expect('a build brief naming a made-up crate is blocked', build(repo, `${KERB} [framework-checked: rg-curb]`).code, 2);
+expect('a build brief with the none-apply form and a reason passes', build(repo, `${KERB} [framework-checked: none apply: a one-off debug overlay]`).code, 0);
+expect('a read-only brief mentioning kerb passes', build(repo, `${KERB} [read-only: audit only]`).code, 0);
+expect('a read-only agent type mentioning kerb passes', run(repo, { subagent_type: 'claude-kit:analyst', model: 'sonnet', prompt: KERB }, opus).code, 0);
+expect('a build brief with no geometry word passes', build(repo, 'fix the off-by-one in the exporter').code, 0);
+expect('a tag value alone (paths, tree) is not a geometry word', build(repo, 'fix the off-by-one in the exporter [paths: hooks, scripts, ground-truth]').code, 0);
+expect('a job that writes no code (research) mentioning kerb passes', run(repo, { subagent_type: 'claude-kit:researcher', model: 'sonnet', prompt: `${KERB} [job: research]`, jobless: true }, opus).code, 0);
+expect('negative control: a build brief mentioning kerb in a repo without the framework passes', build(plain, KERB).code, 0);
+expect('negative control: a framework repo without an index passes a kerb build brief', build(noIndex, KERB).code, 0);
+expect('the ignore file lifts the kerb build check', build(ignoreFile(game(), 'framework-checked'), KERB).code, 0);
+
 const exited = exitPlan(repo, 'Plan: add a per-tier reach inside rg-flora and a view-detail resource.');
 expect('a plan leaving plan mode with no citation is blocked', exited.status, 2);
 expect('the plan-exit block names q gates plan and the tag', /q gates plan/.test(exited.stderr) && exited.stderr.includes('[framework-checked:') ? 1 : 0, 1);

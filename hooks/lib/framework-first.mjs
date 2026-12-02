@@ -6,7 +6,8 @@
 //   crateNames(file)                       -> Set of crate names the index lists (first backticked cell of a table row)
 //   frameworkCitationOk(said, names)       -> does `said` (a [framework-checked: …] value) name an indexed crate, or `none apply: <why>`
 //   frameworkFirstSection(root, framework) -> the orient block lines, [] when the repo has no index
-//   frameworkFirstMessage({ subject, framework, names, said, footer }) -> the block text
+//   geometryWords(text)                    -> the kerb, edge, path, ground … words a brief's prose mentions (tags cut)
+//   frameworkFirstMessage({ subject, framework, names, said, footer, matched }) -> the block text; `matched` adds the geometry words and how to find the crate
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,11 +49,24 @@ export function frameworkFirstSection(root, framework) {
   ];
 }
 
-export function frameworkFirstMessage({ subject, framework, names, said, footer }) {
+// Words that name ground, edge or marking geometry, which the framework's road and surface crates already draw.
+const GEOMETRY_WORD = /\b(kerbs?|curbs?|edges?|borders?|markings?|stripes?|paths?|roads?|junctions?|surfaces?|ground|mesh(?:es)?)\b/gi;
+// A `[key: value]` tag is the brief's own bookkeeping ([paths: …], [tree: …]); only a quoted maintainer sentence is prose.
+const BRIEF_TAG = /\[(?!maintainer-words:)[\w-]+:[^\]]*\]/gi;
+
+/** The distinct geometry words the brief's prose mentions (lower case), tags cut. */
+export function geometryWords(text) {
+  const prose = String(text || '').replace(BRIEF_TAG, ' ');
+  return [...new Set([...prose.matchAll(GEOMETRY_WORD)].map((m) => m[1].toLowerCase()))];
+}
+
+export function frameworkFirstMessage({ subject, framework, names, said, footer, matched = [] }) {
   const examples = [...names].slice(0, EXAMPLE_CRATES).join(', ') || 'rg-…';
   return [
     `BLOCKED: this ${subject} is for a repo that uses ${framework.name}, and the framework already ships crates for most needs (${framework.crates}).`,
+    ...(matched.length ? [`  matched words: ${matched.join(', ')} (ground, edge and marking geometry is drawn by indexed framework crates)`] : []),
     said ? `  cited: "${said}" (no crate of the index named)` : '  cited: nothing',
+    ...(matched.length ? [`  find the crate: q code ${matched[0]} --path ${framework.crates} -i   (then q sym <fn> --path <crate> for its surface)`] : []),
     '',
     'Read the crate index and the surface of each candidate crate (q sym / q code --path <crate>) for EVERY mechanism the plan proposes,',
     'before designing it. A mechanism the framework has is tuned there, never rebuilt in the game; one it lacks goes into the framework first.',
