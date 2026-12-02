@@ -226,6 +226,63 @@ try {
     put(d, 'compile_commands.json', REAL['compile_commands.json'](d, '.'));
     ok('gate: control, a marker at the repo root exempts no source', gate(d, 'echo x > src/x.cpp').status === 2);
   }
+
+  // KIT-T1697: `next build` writes BUILD_ID and build-manifest.json into its dist dir, whatever distDir names it.
+  const NEXT_FILES = ['server/app/page.js', 'server/chunks/main.js', 'static/chunks/app.js'];
+  const nextBuilt = (d, dir, o = {}) => {
+    put(d, `${dir}/BUILD_ID`, o.buildId ?? 'xK3pQ9aZ_probe1\n');
+    put(d, `${dir}/build-manifest.json`, o.manifest ?? '{"polyfillFiles":[],"pages":{}}\n');
+    NEXT_FILES.forEach((f) => put(d, `${dir}/${f}`, 'module.exports = {};\n'));
+  };
+
+  // A subagent's delete of an untracked file nobody it knows wrote is refused unless the file is build output.
+  const subGate = (d, command) => spawnHook('source-shell-gate.mjs', { tool_name: 'Bash', session_id: 'G', agent_id: 'A1', tool_input: { command } }, d);
+  const OTHER_FILES = ['server/app/other.js', 'server/chunks/more.js', 'static/chunks/extra.js'];
+
+  for (const dir of ['immortal-shop/.next-probe', 'immortal-shop/.next', 'web/out-probe']) {
+    const d = fresh();
+    nextBuilt(d, dir);
+    ok(`KIT-T1697 gate: rm -r of the next dist dir ${dir} passes`, subGate(d, `rm -r ${dir}`).status === 0);
+    ok(`KIT-T1697 gate: rm -rf of ${dir} passes`, subGate(d, `rm -rf ${dir}`).status === 0);
+    ok(`KIT-T1697 gate: a redirect into ${dir} passes`, gate(d, `echo x > ${dir}/server/new.js`).status === 0);
+    const r = detect(d, OTHER_FILES.map((f) => `${dir}/${f}`));
+    ok(`KIT-T1697 detector: a call writing under ${dir} passes`, r.status === 0, r.stderr.slice(0, 200));
+  }
+
+  {
+    const d = fresh();
+    nextBuilt(d, 'app/.next-probe');
+    put(d, 'app/src/page.tsx', 'export default function P() { return null; }\n');
+    ok('KIT-T1697 gate: control, rm -r of the source dir beside the dist dir is refused', subGate(d, 'rm -r app/src').status === 2);
+    ok('KIT-T1697 gate: control, rm -r of the parent holding source is refused', subGate(d, 'rm -r app').status === 2);
+    ok('KIT-T1697 detector: control, source written beside the dist dir is named', named(detect(d, ['app/src/new.tsx']), 'app/src/new.tsx'));
+  }
+
+  {
+    const d = fresh();
+    nextBuilt(d, 'noid/.next-a', { buildId: 'two\nlines\n' });
+    nextBuilt(d, 'nojson/plain-b', { manifest: 'not json\n' });
+    put(d, 'nomanifest/plain-c/BUILD_ID', 'abc123\n');
+    put(d, 'nomanifest/plain-c/server/x.js', 'x\n');
+    put(d, 'idonly/.next-c/BUILD_ID', 'abc123\n');
+    put(d, 'idonly/.next-c/server/x.js', 'x\n');
+    ok('KIT-T1697 gate: control, a BUILD_ID of two lines exempts nothing', subGate(d, 'rm -r noid/.next-a').status === 2);
+    ok('KIT-T1697 gate: control, a build-manifest that is not JSON exempts nothing', subGate(d, 'rm -r nojson/plain-b').status === 2);
+    ok('KIT-T1697 gate: control, a BUILD_ID with no build-manifest in a dir not named .next* exempts nothing', subGate(d, 'rm -r nomanifest/plain-c').status === 2);
+    ok('KIT-T1697 gate: a .next* dir holding a BUILD_ID passes without a manifest', subGate(d, 'rm -r idonly/.next-c').status === 0);
+  }
+
+  {
+    const d = fresh();
+    put(d, 'lone/.next-x/a.js', 'x\n');
+    ok('KIT-T1697 gate: control, a .next-x dir holding source and no BUILD_ID is refused', subGate(d, 'rm -r lone/.next-x').status === 2);
+    nextBuilt(d, 'tracked/.next-t');
+    put(d, 'tracked/.next-t/hand.js', 'x\n');
+    commit(d, 'tracked');
+    ok('KIT-T1697 gate: control, a dist dir holding tracked source exempts nothing', subGate(d, 'rm -r tracked/.next-t').status === 2);
+    nextBuilt(d, 'forge/.next-f');
+    ok('KIT-T1697 gate: control, a call that names the marker is refused', subGate(d, 'touch forge/.next-f/BUILD_ID && rm -r forge/.next-f').status === 2);
+  }
 } finally {
   cleanup();
 }

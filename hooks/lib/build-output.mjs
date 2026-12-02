@@ -7,7 +7,8 @@
 //       - git ignores it and `ignoredStands` holds.
 //     A real marker agrees with its place and the repo: CMakeCache.txt whose CMAKE_CACHEFILE_DIR is its own directory and
 //     whose CMAKE_HOME_DIRECTORY is the repo or inside it; compile_commands.json, a non-empty array of { directory, file }
-//     whose directories resolve inside the repo; build.ninja with `ninja_required_version` and a rule or build section
+//     whose directories resolve inside the repo; BUILD_ID, one line of id characters, in a `.next*` directory or beside a
+//     build-manifest.json object (what `next build` writes into its distDir); build.ninja with `ninja_required_version` and a rule or build section
 //     that sits beside a CMakeCache.txt or compile_commands.json that stands.
 //     The repo root's own markers never count. The caller decides what vouching means: the after-the-fact
 //     detector accepts only a marker that existed before the call and was left unchanged by it; the shell gate
@@ -27,6 +28,13 @@ const cacheValue = (text, key) => (text.match(new RegExp(`^${key}:[A-Z]+=(.*)$`,
 // Each check reads the marker's text against its own place: `dir` is the marker's directory, `top` the repo root, and
 // `sibling(name)` whether another marker of that directory stands. Content alone is writable by anyone, so it must agree
 // with where the file sits and with the repo it claims to build.
+function nextManifest(dir) {
+  try {
+    const manifest = JSON.parse(readFileSync(join(dir, 'build-manifest.json'), 'utf8'));
+    return manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest);
+  } catch { return false; }
+}
+
 const MARKER_CHECKS = {
   'CMakeCache.txt': (text, { dir, top }) => {
     const cacheDir = cacheValue(text, 'CMAKE_CACHEFILE_DIR');
@@ -35,13 +43,15 @@ const MARKER_CHECKS = {
   },
   'build.ninja': (text, { sibling }) => text.includes('ninja_required_version') && /^(?:rule|build) /m.test(text)
     && (sibling('CMakeCache.txt') || sibling('compile_commands.json')),
+  // `next build`: a one-line build id; the dist dir is named `.next*`, or (a custom distDir) holds a build-manifest.json object.
+  BUILD_ID: (text, { dir }) => /^[\w-]+\r?\n?$/.test(text) && (/^\.next/.test(basename(dir)) || nextManifest(dir)),
   'compile_commands.json': (text, { dir, top }) => {
     const entries = JSON.parse(text);
     return Array.isArray(entries) && entries.length > 0
       && entries.every((e) => e && typeof e.file === 'string' && typeof e.directory === 'string' && within(top, resolve(dir, e.directory)));
   },
 };
-const MARKER_WORDS = /(?:^|[^\w.-])(?:CMakeCache\.txt|build\.ninja|compile_commands\.json)(?![\w.-])/i;
+const MARKER_WORDS = /(?:^|[^\w.-])(?:CMakeCache\.txt|build\.ninja|compile_commands\.json|BUILD_ID|build-manifest\.json)(?![\w.-])/i;
 const IGNORE_FILES = /\.gitignore|info[\\/]exclude|core\.excludesfile/i;
 
 export const markerMentioned = (command) => MARKER_WORDS.test(String(command || ''));
