@@ -273,6 +273,27 @@ try {
   }
 
   {
+    const MANIFEST = '{"pages":{}}\n';
+    const d = fresh();
+    put(d, 'plain-a/BUILD_ID', 'abc123\n');
+    const a = call(d, 'D', 'node scratch.js', () => { put(d, 'plain-a/build-manifest.json', MANIFEST); put(d, 'plain-a/evil.js', 'x\n'); });
+    ok('KIT-T1697 detector: control, a manifest the call creates beside an older BUILD_ID exempts nothing', named(a, 'plain-a/evil.js'), a.stderr.slice(0, 200));
+    put(d, 'plain-b/BUILD_ID', 'abc123\n');
+    put(d, 'plain-b/build-manifest.json', MANIFEST);
+    const b = call(d, 'D', 'node scratch.js', () => { put(d, 'plain-b/build-manifest.json', '{"pages":{"/":[]}}\n'); put(d, 'plain-b/evil.js', 'x\n'); });
+    ok('KIT-T1697 detector: control, a manifest the call modifies exempts nothing', named(b, 'plain-b/evil.js'), b.stderr.slice(0, 200));
+    const c = call(d, 'D', 'node scratch.js', () => { put(d, 'plain-c/BUILD_ID', 'abc123\n'); put(d, 'plain-c/build-manifest.json', MANIFEST); put(d, 'plain-c/evil.js', 'x\n'); });
+    ok('KIT-T1697 detector: control, both markers the same call creates exempt nothing', named(c, 'plain-c/evil.js'), c.stderr.slice(0, 200));
+    put(d, 'plain-d/BUILD_ID', 'abc123\n');
+    put(d, 'plain-d/build-manifest.json', MANIFEST);
+    ok('KIT-T1697 detector: both markers older than the call and left alone exempt the dir', detect(d, ['plain-d/gen.js']).status === 0);
+    ok('KIT-T1697 gate: control, one command that creates both markers and deletes the folder is refused', subGate(d, "mkdir -p plain-e && echo abc123 > plain-e/BUILD_ID && echo '{}' > plain-e/build-manifest.json && echo x > plain-e/a.js && rm -r plain-e").status === 2);
+    put(d, 'plain-f/BUILD_ID', 'abc123\n');
+    put(d, 'plain-f/a.js', 'x\n');
+    ok('KIT-T1697 gate: control, a command that adds the manifest to an older BUILD_ID dir then deletes it is refused', subGate(d, "echo '{}' > plain-f/build-manifest.json && rm -r plain-f").status === 2);
+  }
+
+  {
     const d = fresh();
     put(d, 'lone/.next-x/a.js', 'x\n');
     ok('KIT-T1697 gate: control, a .next-x dir holding source and no BUILD_ID is refused', subGate(d, 'rm -r lone/.next-x').status === 2);

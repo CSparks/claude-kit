@@ -28,9 +28,11 @@ const cacheValue = (text, key) => (text.match(new RegExp(`^${key}:[A-Z]+=(.*)$`,
 // Each check reads the marker's text against its own place: `dir` is the marker's directory, `top` the repo root, and
 // `sibling(name)` whether another marker of that directory stands. Content alone is writable by anyone, so it must agree
 // with where the file sits and with the repo it claims to build.
-function nextManifest(dir) {
+// `companion(name)` is the text of another file of the marker's directory that the caller vouches for (it existed before the
+// call and the call left it unchanged), or null.
+function nextManifest(companion) {
   try {
-    const manifest = JSON.parse(readFileSync(join(dir, 'build-manifest.json'), 'utf8'));
+    const manifest = JSON.parse(companion('build-manifest.json'));
     return manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest);
   } catch { return false; }
 }
@@ -44,7 +46,7 @@ const MARKER_CHECKS = {
   'build.ninja': (text, { sibling }) => text.includes('ninja_required_version') && /^(?:rule|build) /m.test(text)
     && (sibling('CMakeCache.txt') || sibling('compile_commands.json')),
   // `next build`: a one-line build id; the dist dir is named `.next*`, or (a custom distDir) holds a build-manifest.json object.
-  BUILD_ID: (text, { dir }) => /^[\w-]+\r?\n?$/.test(text) && (/^\.next/.test(basename(dir)) || nextManifest(dir)),
+  BUILD_ID: (text, { dir, companion }) => /^[\w-]+\r?\n?$/.test(text) && (/^\.next/.test(basename(dir)) || nextManifest(companion)),
   'compile_commands.json': (text, { dir, top }) => {
     const entries = JSON.parse(text);
     return Array.isArray(entries) && entries.length > 0
@@ -89,7 +91,11 @@ export function buildOutputJudge(root, { markerStands = () => true, ignoredStand
     if (!existsSync(path) || !markerStands(join(dirRel, name).replace(/\\/g, '/'))) return false;
     try {
       const sibling = (other) => other !== name && standing(dirRel, other);
-      return MARKER_CHECKS[name](readFileSync(path, 'utf8'), { dir: join(top, dirRel), top, sibling });
+      const companion = (other) => {
+        const file = join(top, dirRel, other);
+        return existsSync(file) && markerStands(join(dirRel, other).replace(/\\/g, '/')) ? readFileSync(file, 'utf8') : null;
+      };
+      return MARKER_CHECKS[name](readFileSync(path, 'utf8'), { dir: join(top, dirRel), top, sibling, companion });
     } catch { return false; }
   };
   const verifiedTree = (dirRel) => {
