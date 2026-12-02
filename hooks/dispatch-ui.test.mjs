@@ -6,7 +6,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UI_CHECK, uiBlock, uiWork } from './dispatch-ui.mjs';
+import { UI_CHECK, uiBlock, uiMatch, uiWork } from './dispatch-ui.mjs';
 
 let fails = 0;
 let passes = 0;
@@ -56,6 +56,24 @@ try {
   check('a scroll-list and nav screen brief still blocks', block(game, 'claude-kit:implementer', SCROLL_NAV) !== null);
   check('a UI noun and a sizing word in different clauses is not UI work', !uiWork('Fix the menu enum variant.\nKeep a safety margin from the ledge.') && uiWork('the menu: padding 8px'));
   check('a file name holding a UI noun does not count', !uiWork('Edit screens.rs and hud/mod.rs, keep a safety margin'));
+
+  // KIT-T1726: procedural prop geometry uses panel, layout, gap and scale for a prop's parts.
+  const PROPS = 'Build the swing set prop: lay out the tower footprint and frame, panel seam at the deck, gap between the slats, scale the chute; aim the close view at the exit.';
+  const PROP_PATHS = '[paths: rapid-game/rust/crates/rg-props/src/play, crates/rdg-editor/src/props]';
+  const propBrief = `${PROPS} ${PROP_PATHS}`;
+  const generic = block(game, 'claude-kit:implementer', propBrief);
+  check('control: a props brief to a generic writer still trips on panel and gap', generic !== null);
+  check('the block prints the matched words', /matched: "panel" with "(?:gap|scale)"/.test(generic || ''), generic || '');
+  check('a game-asset writer with every path outside UI crates passes', block(game, 'claude-kit:game-asset-artist', propBrief) === null);
+  check('a townplan writer and a props writer pass the same way', block(game, 'claude-kit:rg-townplan', propBrief) === null && block(game, 'rg-props-writer', propBrief) === null);
+  check('a game-asset writer that declares no [paths:] is still checked', block(game, 'claude-kit:game-asset-artist', PROPS) !== null);
+  check('a [paths: *] declaration is no proof of non-UI paths', block(game, 'claude-kit:game-asset-artist', `${PROPS} [paths: *]`) !== null);
+  check('a game-asset writer with one path in a UI crate is still checked', block(game, 'claude-kit:game-asset-artist', `${PROPS} [paths: crates/rg-props/src/play, rapid-game/rust/crates/rg-ui/src]`) !== null);
+  const HUD_TO_ARTIST = `${BRIEF} ${PROP_PATHS}`;
+  check('a real HUD brief to a game-asset writer is still blocked', block(game, 'claude-kit:game-asset-artist', HUD_TO_ARTIST) !== null);
+  check('a text-fitting menu-label brief to a props writer is still blocked', block(game, 'claude-kit:game-asset-artist', `${FIT_TEXT} ${PROP_PATHS}`) !== null);
+  check('a button label brief with padding to a game-asset writer is still blocked', block(game, 'claude-kit:game-asset-artist', `Style the button label: padding 12px, margin 4px. ${PROP_PATHS}`) !== null);
+  check('uiMatch strictOnly ignores panel and gap but keeps menu padding', uiMatch(PROPS, { strictOnly: true }) === null && uiMatch('menu: padding 8px', { strictOnly: true }) !== null);
 } finally {
   rmSync(game, { recursive: true, force: true });
   rmSync(plain, { recursive: true, force: true });
