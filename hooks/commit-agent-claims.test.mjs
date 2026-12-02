@@ -65,6 +65,7 @@ try {
 
   claimFile({ tree, session: 'S1', agent: 'agentRoads', label: 'roads agent', rel: 'src/roads.rs', head: head() });
   claimFile({ tree, session: 'S1', agent: 'agentTerrain', label: 'terrain agent', rel: 'src/roads.rs', head: head() });
+  claimFile({ tree, session: 'S1', agent: 'agentTerrain', label: 'terrain agent', rel: 'src/mine.rs', head: head() });
   const both = verdict('agentTerrain', `git -C ${target} commit -m "${MSG}"`);
   ok('control: a path the committing agent holds a claim on too is not foreign', both.code === 0, both.out.trim());
 

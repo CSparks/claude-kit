@@ -7,6 +7,10 @@
 // a pointer to a commit a remote-tracking branch of the submodule holds is published work that no claim refuses (KIT-T1497).
 //
 //   foreignClaims({ tree, session, agent, paths, now }) -> [{ rel, claimants }] paths of `paths` held by another live writer
+//   unclaimedStaged({ tree, session, agent, paths, now }) -> [{ rel, claimants }] staged paths this writer holds no claim on, while another
+//                                                         writer is live (a bare commit, -a or an unread call takes them all; KIT-T1717)
+//   unclaimedStagedMessage({ found, staged, messageArg, footer }) -> the block message: the claimed and the unclaimed paths in two groups
+//                                                         and the commit by explicit path (`git commit -m <msg> -- <paths>`)
 //   claimSubmodulePin({ subRoot, session, agent, label }) -> claim the gitlink of `subRoot` in its superproject (KIT-T1257)
 //   foreignClaimMessage({ found, paths, messageArg, footer }) -> the block message: who holds what, and the commit that leaves
 //                                                             their staged work staged (a commit by explicit path)
@@ -15,7 +19,7 @@ import { claimFile, liveClaimants } from './checkout-holder.mjs';
 import { claimConflicts, describeWriter, sameWriter } from './agent-claims.mjs';
 import { git } from './exec.mjs';
 import { adopted } from '../lib.mjs';
-import { repoRelative } from '../turn-writes.mjs';
+import { repoRelative, sessionWrites } from '../turn-writes.mjs';
 import { gitlinkPaths, stagedPin, treePin, worktreePin } from './gitlinks.mjs';
 import { pinPublished } from './push-pins.mjs';
 
@@ -45,6 +49,48 @@ export function foreignClaims({ tree, session, agent = '', paths, now = Date.now
       const claimants = claimConflicts({ tree, session, agent, rel, now });
       return claimants.length ? [{ rel, claimants, pointer: links.has(rel) }] : [];
     });
+}
+
+/**
+ * The staged paths a commit that takes the whole index would carry although this writer holds no claim on them, while another
+ * live writer exists (KIT-T1717): [{ rel, claimants }], claimants being the other live writers that claim the path (none when
+ * nobody does: a `git rm`, `git mv` or `cp` leaves no write claim). Store paths are never judged.
+ */
+export function unclaimedStaged({ tree, session, agent = '', paths, now = Date.now() }) {
+  const live = liveClaimants(tree, now);
+  const others = live.filter((c) => !sameWriter(c, session, agent));
+  if (!others.length) return [];
+  const mine = live.filter((c) => sameWriter(c, session, agent));
+  // A main thread no sibling agent shares its session with can trust the session's own write ledger (a shell-written file has no claim).
+  const ledger = agent || others.some((c) => c.session === session) ? new Set() : sessionWrites(tree, session);
+  return paths
+    .filter((rel) => !rel.startsWith(STORE_DIR) && !ledger.has(rel) && !mine.some((c) => Object.hasOwn(c.claims || {}, rel)))
+    .map((rel) => ({ rel, claimants: others.filter((c) => Object.hasOwn(c.claims || {}, rel)) }));
+}
+
+const quoted = (p) => (/\s/.test(p) ? `"${p}"` : p);
+
+export function unclaimedStagedMessage({ found, staged, messageArg, footer }) {
+  const listed = new Set(found.map((f) => f.rel));
+  const own = staged.filter((p) => !listed.has(p)).map(quoted);
+  const claimed = found.filter((f) => f.claimants.length);
+  const unclaimed = found.filter((f) => !f.claimants.length);
+  const shown = (list) => [...list.slice(0, MAX_SHOWN), ...(list.length > MAX_SHOWN ? [`  +${list.length - MAX_SHOWN} more`] : [])];
+  return [
+    '',
+    `BLOCKED: ${found.length} staged path(s) this commit takes that you do not claim, while another writer is live in this checkout (KIT-T1717).`,
+    '',
+    ...(claimed.length ? ['Claimed by another live writer:', ...shown(claimed.map((f) => `  ${f.rel}: ${f.claimants.map(describeWriter).join(' and ')}`))] : []),
+    ...(unclaimed.length ? ['Staged by no recorded writer (a git rm, git mv or copy leaves no claim): another writer\'s, or yours; if it is yours, name it after `--`:', ...shown(unclaimed.map((f) => `  ${f.rel}`))] : []),
+    '',
+    'Every writer of this checkout shares one git index, so a bare `git commit` takes all of it under your message.',
+    'A commit by explicit path takes only those paths and leaves the rest staged:',
+    `  git commit ${messageArg} -- ${own.length ? own.slice(0, MAX_SHOWN).join(' ') : '<your own paths>'}${own.length > MAX_SHOWN ? ' ...' : ''}`,
+    'Do not `git restore --staged` their paths: that unstages their work.',
+    'Their paths intended (you are finishing that writer\'s work): add [commit-foreign: <reason>] to the message.',
+    '',
+    footer,
+  ].join('\n');
 }
 
 /**

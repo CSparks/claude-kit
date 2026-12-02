@@ -21,7 +21,7 @@ import { payloadStartDir } from './lib/shell-cwd.mjs';
 import { isKitCheckout } from './lib/kit-checkout.mjs';
 import { overlapLines } from './lib/session-overlap.mjs';
 import { overlappingHolders } from './lib/live-claims.mjs';
-import { claimSubmodulePin, foreignClaimMessage, foreignClaims } from './lib/commit-agent-claims.mjs';
+import { claimSubmodulePin, foreignClaimMessage, foreignClaims, unclaimedStaged, unclaimedStagedMessage } from './lib/commit-agent-claims.mjs';
 import { gitlinkPaths } from './lib/gitlinks.mjs';
 import { pinCiteMessage, pinCiteProblems } from './lib/pin-cite.mjs';
 import { overlaps } from './lib/path-overlap.mjs';
@@ -232,6 +232,22 @@ if (p.session_id && !COMMIT_FOREIGN_ESCAPE.test(cited)) {
     }
   } catch {
     /* the claim check is best-effort — never wedge a commit on a scan error */
+  }
+}
+
+// KIT-T1717: a commit that takes the whole index (bare, -a, unread) carries every staged path, a `git rm` deletion another
+// writer staged included (no write claim): with another writer live, a staged path this writer neither claims nor adds in
+// this command stays out. Same escape and ignore key as above.
+if (p.session_id && spec.mode !== 'paths' && !COMMIT_FOREIGN_ESCAPE.test(cited)) {
+  try {
+    const staged = uniq(lines(git(['-C', root, 'diff', '--cached', '--name-only']))).filter((f) => !overlaps(adds, [f]) && !pathExcluded(root, 'commit-foreign', f) && !isGeneratedPath(f));
+    const found = unclaimedStaged({ tree: root, session: p.session_id, agent: subagentId(p), paths: staged });
+    if (found.length) {
+      process.stderr.write(unclaimedStagedMessage({ found, staged, messageArg: messageFile ? `-F "${messageFile}"` : '-m "<message>"', footer: excludeFooter('commit-foreign') }));
+      process.exit(2);
+    }
+  } catch {
+    /* the staged-claim check is best-effort — never wedge a commit on a scan error */
   }
 }
 
