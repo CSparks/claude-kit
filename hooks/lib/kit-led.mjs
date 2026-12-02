@@ -17,7 +17,11 @@ export const KIT_TOOL = /^(?:t|cap|rem|q|code-graph|t\.mjs|cap\.mjs|rem\.mjs|q\.
 const SCRIPT_VARIABLE = /^\$\{?\w+\}?$/;
 const NODE = /^node$/i;
 
+// `r=$(t q x)`: the first word opens a substitution whose command is not the segment's command word.
+const OPEN_SUBSTITUTION_ASSIGNMENT = /^\s*[A-Za-z_]\w*=(?:[^\s"'`$]|\$(?!\())*(?:\$\([^\s)]*|`[^\s`]*)(?=\s|$)/;
+
 export function kitLed(segment, cwd = process.cwd()) {
+  if (OPEN_SUBSTITUTION_ASSIGNMENT.test(segment)) return false;
   const text = fromCommandWord(segment);
   const move = moveLinesCall(text, cwd);
   if (move) return !move.problem;

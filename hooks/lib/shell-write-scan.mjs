@@ -188,7 +188,7 @@ function inlineCodeOnly(leader, words, text) {
 
 function judgeSegment(segmentText, ctx) {
   const whole = resolveLeader(segmentText, ctx.leaders);
-  const text = maskKitProse(maskSshRemote(whole), ctx.cwd, ctx.shell);
+  const text = maskKitProse(maskSshRemote(whole), ctx.cwd, ctx.shell, WRITE_WORD);
   const words = wordsIn(text);
   if (!words.length) return [];
   const leader = nameOf(words[0].w);
@@ -247,7 +247,8 @@ export function readTempScript(path) {
 }
 
 const wordsOf = (...patterns) => patterns.map((p) => p.source.slice('^(?:'.length, -')$'.length)).join('|');
-const WRITE_TOKEN = new RegExp(`\\b(?:${wordsOf(WRITING_CMD, COPY_CMD, IN_PLACE_TOOL)})\\b|>`, 'i');
+const WRITE_WORD = new RegExp(`\\b(?:${wordsOf(WRITING_CMD, COPY_CMD, IN_PLACE_TOOL)})\\b`, 'i');
+const WRITE_TOKEN = new RegExp(`${WRITE_WORD.source}|>`, 'i');
 // Redirections that write no file: fd duplication (`2>&1`, `>&2`) and output sent to the null device.
 const HARMLESS_REDIRECT = /\d*>&(?:\d+|-)|\d*&?>>?\s*\/dev\/null\b/g;
 

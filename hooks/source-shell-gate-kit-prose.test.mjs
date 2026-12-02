@@ -55,6 +55,21 @@ check('bypass: bash a substitution nested in a kit call quote is judged', hits('
 check('bypass: bash a backtick substitution nested in a kit call quote is judged', hits('r=$(t note "`cp x src/a.rs`")', 'bash').length > 0);
 check('bypass: powershell a subexpression nested in an assigned kit call quote is judged', ps('$r = t note "$(Copy-Item x src/a.rs)"').length > 0);
 check('bypass: powershell a nested subexpression in a block kit call is judged', ps('foreach ($x in 1) { t note "$(Copy-Item x src/a.rs)" }').length > 0);
+check('bypass: bash `FOO=t cp x "src/a.rs"` is an env prefix, not a kit call', bashWrites('FOO=t cp x "src/a.rs"', 'src/a.rs'));
+check('bypass: bash `FOO=q mv x "src/a.rs"` is an env prefix, not a kit call', bashWrites('FOO=q mv x "src/a.rs"', 'src/a.rs'));
+check('bypass: bash a command substitution after the kit call is judged', hits('r=$(t q "a" $(cp x "src/a.rs"))', 'bash').length > 0);
+check('bypass: bash a backtick substitution after the kit call is judged', hits('r=$(t q "a" `cp x "src/a.rs"`)', 'bash').length > 0);
+check('bypass: powershell a braced block after the kit call is judged', writes('foreach ($x in 1) { t q "a" { Set-Content "src/a.rs" v } }', 'src/a.rs'));
+check('bypass: powershell a parenthesised command after the kit call is judged', ps('$r = t q "a" (Copy-Item x "src/a.rs")').length > 0);
+check('bypass: bash env prefix then a kit-named argument is no kit call: `r=$(cp q "src/a.rs")`', hits('r=$(cp q "src/a.rs")', 'bash').length > 0);
+check('bypass: powershell a write tool word among the kit call arguments is judged', writes('$r = t q Set-Content "src/a.rs"', 'src/a.rs'));
+check('bypass: bash a write tool word among the kit call arguments is judged', bashWrites('r=$(t q tee "src/a.rs")', 'src/a.rs'));
+check('bypass: powershell a quoted redirect target after an assigned kit call is judged', writes('$r = t q "a" > "src/a.rs"', 'src/a.rs'));
+check('bypass: powershell a quoted redirect target after a block kit call is judged', writes('foreach ($x in 1) { t q "a" > "src/a.rs" }', 'src/a.rs'));
+check('bypass: bash a quoted redirect target after a substitution kit call is judged', bashWrites('r=$(t q "a" > "src/a.rs")', 'src/a.rs'));
+check('bypass: astral characters in a masked span do not shift the mask onto the command', writes(`foreach ($x in 1) { t q "${'\u{1F600}'.repeat(16)}" } else { Out-File "src/a.rs" }`, 'src/a.rs'));
+check('control: a redirect to null after an assigned feature call is no write', ps(`$r = ${call('A')} > $null`).length === 0);
+check('control: an emoji in the prose of an assigned feature call is no write', ps(`$r = t new feature "${'\u{1F600}'} ${SENTENCE}"`).length === 0);
 check('control: a bare cp x src/a.rs is a write', hits('cp x src/a.rs', 'bash').some((h) => h.path === 'src/a.rs'));
 check('control: Copy-Item x src/a.rs is a write', hits('Copy-Item x src/a.rs', 'powershell').some((h) => h.path === 'src/a.rs'));
 
