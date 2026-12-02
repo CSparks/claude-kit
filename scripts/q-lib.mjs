@@ -461,7 +461,7 @@ async function main() {
 
   if (cmd === 'gates') {
     const { runGates } = await import('./q-gates.mjs');
-    process.exit(await runGates(rawArgs, { root: cwdRoot }));
+    process.exit(await runGates(rawArgs, { root: cwdRoot, cwd: root || process.cwd() }));
   }
 
   const args = scopeFlagToPositional(cmd, rawArgs);

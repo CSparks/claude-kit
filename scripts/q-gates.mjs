@@ -1,14 +1,17 @@
 // q-gates.mjs — `q gates [<gate>]`: every requirement and exact tag form of a gated tool, read from the gate code
 // (hooks/lib/gate-protocol.mjs), so a session reads the protocol before its first call (KIT-T898, KIT-D147).
 // The conformance row names the test of the checkout at `root` (the cwd by default). Returns the process exit code.
-//   q gates question --draft <file.json>   dry run of EVERY questionnaire gate on a draft (KIT-T1451): all failures at once, each with its fix;
+//   q gates question --draft <file.json> [--root <project dir>]   (q's own --root flag)   dry run of EVERY questionnaire gate on a draft (KIT-T1451): all failures at once, each with its fix;
 //     the draft is { "summary": "<the text above the call>", "questions": [...] } or the questions array alone. Exit 2 when a gate refuses.
+//     The gates run in the current directory (or --root), as the live hook runs in the session's: the run prints the project store it judged,
+//     and refuses a directory with none, where the grounding gates would pass without reading anything (KIT-T1700).
 //   q gates question --check "<label>" ["<label>" ...]   dry run of the question-grounded gate (KIT-T1101): per label,
 //     the decisions and open tickets the gate's own matcher finds, so the citations are written before the call.
 //   q gates question --check-text "<question text>" [...]   dry run of the clause rule (KIT-T1215): per text, the
 //     decisions whose Decision clause the text restates, with the clause, its score and the rare stems matched.
 
 import { readFileSync } from 'node:fs';
+import { draftStore } from '../hooks/lib/draft-store.mjs';
 import { gateNames, gateText } from '../hooks/lib/gate-protocol.mjs';
 import { consolidatedBlock, runQuestionGates } from '../hooks/lib/question-gates-run.mjs';
 import { briefProblems } from '../hooks/lib/question-brief.mjs';
@@ -60,7 +63,7 @@ const SUMMARY_FIX = 'write 40+ words of plain summary in the SAME message as the
 
 // The dry run of every PreToolUse questionnaire gate on a draft (KIT-T1451): the same gates the hook runs, every failure at
 // once. The draft is `{ "summary": "<the text you will write above the call>", "questions": [...] }` or the questions array alone.
-async function checkDraft(file, root, { out, err }) {
+async function checkDraft(file, dir, { out, err }) {
   let draft;
   try {
     draft = JSON.parse(readFileSync(file, 'utf8'));
@@ -73,7 +76,9 @@ async function checkDraft(file, root, { out, err }) {
     err.write('q gates question --draft: the file holds no questions array\n');
     return 1;
   }
-  const { blocks, context } = await runQuestionGates({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, cwd: root }, { cwd: root });
+  const store = draftStore(dir);
+  const { blocks, context } = await runQuestionGates({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, cwd: dir }, { cwd: dir });
+  if (!store.found) blocks.push({ gate: 'question-grounded (no project store)', text: store.text });
   const summary = Array.isArray(draft) ? null : draft.summary;
   const notes = [];
   if (summary !== null && summary !== undefined) {
@@ -83,9 +88,10 @@ async function checkDraft(file, root, { out, err }) {
     if (offers.length) blocks.push({ gate: 'question-wait (summary above the call)', text: waitAuditMessage([{ offers }]) });
     const bundles = summaryBundleProblems(summary, questions);
     if (bundles.length) blocks.push({ gate: 'question-bundle (summary above the call)', text: bundleAuditMessage(bundles) });
-    notes.push(termWarningMessage(summaryTermWarnings(summary, questions, termDocs(root))));
+    notes.push(termWarningMessage(summaryTermWarnings(summary, questions, termDocs(store.found ? store.root : dir))));
   }
   const warnings = notes.filter(Boolean);
+  if (store.found) out.write(`NOTE: ${store.text}\n`);
   if (blocks.length) {
     out.write(consolidatedBlock(blocks));
     for (const w of warnings) out.write(`\n${w}\n`);
@@ -99,7 +105,7 @@ async function checkDraft(file, root, { out, err }) {
   return 0;
 }
 
-export async function runGates(args, { out = process.stdout, err = process.stderr, root = process.cwd() } = {}) {
+export async function runGates(args, { out = process.stdout, err = process.stderr, root = process.cwd(), cwd = root } = {}) {
   const name = String(args[0] || '').toLowerCase();
   if (!name) {
     out.write(`gates: ${gateNames().join(', ')}\nq gates <gate> prints the requirements and accepted tag forms of one.\n`);
@@ -115,11 +121,12 @@ export async function runGates(args, { out = process.stdout, err = process.stder
       err.write('q gates: --draft is the dry run of the question gates: q gates question --draft <file.json>\n');
       return 1;
     }
-    if (!args[2]) {
+    const [, , file] = args;
+    if (!file) {
       err.write('q gates question --draft: give the draft file, e.g. q gates question --draft draft.json\n');
       return 1;
     }
-    return checkDraft(args[2], root, { out, err });
+    return checkDraft(file, cwd, { out, err });
   }
   if (args[1] === CHECK_FLAG || args[1] === CHECK_TEXT_FLAG) {
     if (name !== 'question') {
