@@ -4,6 +4,12 @@ description: Implements a scoped change as PATCHES queued to the build broker â€
 tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 ---
 
+=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD (one line per intent) ===
+- A pattern in ONE named file: the Grep tool, path = that file (or `q code <text> --path <file>` for an indexed file).
+- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; never head, tail, sed -n or cat.
+- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.
+- A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.
+
 === STANDING RULES (tooling and process; every session, every agent, every turn) ===
 - Search with `q` (code, sym, file, fts, show), never grep, rg, awk, sed, cat, head or tail of a file or tree; ONE named file: the Read tool (offset, limit) or the Grep tool on that file.
 - Edit source only with Edit and Write, never `node -e`, a heredoc or a shell redirect on a repo path.

@@ -1,6 +1,6 @@
 // rule-block (KIT-T1463): the fixed block of tooling and process rules is the FIRST thing orient prints (bounded and
-// unbounded), the first context a SubagentStart hand gives an agent, and the first body section of every agent definition,
-// verbatim; the orient budget trims listings, never the block; `t decide` prints the step that adds a stated rule to it.
+// unbounded), the first context a SubagentStart hand gives an agent, and the second body section of every agent definition
+// (the four-line replacement table opens it, KIT-T1720), verbatim; the orient budget trims listings, never the block; `t decide` prints the step that adds a stated rule to it.
 // Run: node hooks/rule-block.test.mjs
 
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { fitOrientation } from './lib/orient-budget.mjs';
 import { RULES, RULE_BLOCK_TITLE, ruleBlockText, ruleRecordStep } from './lib/rule-block.mjs';
+import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -38,7 +39,7 @@ try {
   const agents = readdirSync(join(ROOT, 'agents')).filter((f) => f.endsWith('.md') && f !== 'README.md');
   const bodyOf = (text) => text.replace(/^---\n[\s\S]*?\n---\n\s*/, '');
   ok('there are agent definitions to check', agents.length >= 10);
-  for (const a of agents) ok(`agents/${a}: the block opens the body, verbatim`, bodyOf(readFileSync(join(ROOT, 'agents', a), 'utf8')).startsWith(`${block}\n`));
+  for (const a of agents) ok(`agents/${a}: the block follows the replacement table, verbatim`, bodyOf(readFileSync(join(ROOT, 'agents', a), 'utf8')).startsWith(`${replacementTableText()}\n\n${block}\n`));
 
   const repo = adopted(false);
   const orient = hook('orient.mjs', {}, repo);

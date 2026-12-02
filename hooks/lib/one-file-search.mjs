@@ -14,6 +14,7 @@
 //   fedRead(tool, argv, file) -> { files } | null                       the head/tail/sed/awk line read of that file
 //   exemptFiles(files, { root, cwd }) -> boolean                        session scratch and files outside every adopted repo, never a dependency file
 //   oneFileMsg({ command, files, pattern, q, root, cwd }) -> string    the block text with the exact q equivalent
+//     both messages print the intent's one `USE:` line under the refused command (agent-gate-guide.mjs, KIT-T1720)
 //     both messages take `chain` (the whole call) and `named` (the files as written) to name a segment that wrote the file;
 //     for a log or build output both lead with the Grep tool on that file (TEST_LOG_PATTERN when no pattern was searched); a
 //     line-range read of target/broker/finished.log leads with `builds --result <id>` and the Read tool by offset (KIT-T1686)
@@ -24,7 +25,7 @@ import { quote, indexEquivalent } from './index-answerable.mjs';
 import { registryFileTarget, registryLine } from './registry-target.mjs';
 import { targetsOnlyScratch } from './pipe-tree-search.mjs';
 import { targetsOutsideRepos } from './search-outside.mjs';
-import { grepToolCall } from './agent-gate-guide.mjs';
+import { grepToolCall, readRange, useRead, useRunResult, useSearch } from './agent-gate-guide.mjs';
 import { producerLines } from './chain-producer.mjs';
 import { awkArgs, awkRegex } from './awk-program.mjs';
 import { cdTarget, segments } from './shell-segments.mjs';
@@ -152,6 +153,8 @@ export function readFileMsg({ command, files, q, chain = command, named = files 
     'BLOCKED: a line-range read of a named file with a shell text tool (Read shows any line range of it).',
     `  ${trunc(command)}`,
     '',
+    finished ? useRunResult : useRead(files[0], [command, chain], log),
+    '',
     ...(finished ? finishedLogLines(files[0]) : log ? logLeadLines(files, null) : []),
     ...producerLines({ command: chain, files: named, filter: 'tail -n 40', tool: 'Read' }),
     'Instead, call a tool, not Bash:',
@@ -210,26 +213,11 @@ const logLeadLines = (files, pattern) => [
   '',
 ];
 
-// The line range the rest of the chain asks for, as Read arguments: `| sed -n '20,70p'`, `| head -n 40`, `| tail -n 30` (KIT-T1690).
-const SED_RANGE = /\bsed\s+-n\s+['"]?(\d+),(\d+)p/;
-const HEAD_COUNT = /\bhead\s+(?:-n\s*)?-?(\d+)/;
-const TAIL_COUNT = /\btail\s+(?:-n\s*)?-?(\d+)/;
-function readRange(chain, file) {
-  const text = String(chain || '');
-  const sed = SED_RANGE.exec(text);
-  if (sed) return `offset ${sed[1]}, limit ${Number(sed[2]) - Number(sed[1]) + 1}`;
-  const head = HEAD_COUNT.exec(text);
-  if (head) return `offset 1, limit ${head[1]}`;
-  const tail = TAIL_COUNT.exec(text);
-  if (tail) return `offset = its line count (wc -l ${file}) minus ${tail[1]}`;
-  return 'offset and limit for the lines wanted';
-}
-
 // An awk program over a log that selects by no pattern (`{print NR": "substr($0,1,260)}`) reads lines: the Read tool numbers each
 // line and cuts a long one itself, so it is named first, with the range the chain asked for (KIT-T1690).
 const lineReadLeadLines = (file, chain) => [
   'This reads lines of a log, not a search. FIRST, a tool call of its own:',
-  `  Read tool: file_path ${JSON.stringify(file)}, ${readRange(chain, file)}  (Read numbers each line and cuts a long one itself).`,
+  `  Read tool: file_path ${JSON.stringify(file)}, ${readRange(chain, file) || 'offset and limit for the lines wanted'}  (Read numbers each line and cuts a long one itself).`,
   '  To find lines first: the Grep tool on that file with the pattern, output_mode "content", -n.',
   '',
 ];
@@ -269,6 +257,8 @@ export function oneFileMsg(call) {
     lineRead ? 'BLOCKED: a line read of a named log with a text tool (the Read tool shows any line range of it).'
       : 'BLOCKED: a pattern search of a named file with a text tool (q code searches any file; Read shows it).',
     `  ${trunc(command)}`,
+    '',
+    lineRead ? useRead(files[0], [chain], log) : useSearch(files, pattern, log),
     '',
     ...(lineRead ? lineReadLeadLines(files[0], chain) : log ? logLeadLines(files, pattern) : []),
     ...producerLines({ command: chain, files: named, filter: call.filter || `grep -E ${quote(pattern || '<pattern>')}`, tool: call.filter && !call.pattern ? 'Read' : 'Grep' }),

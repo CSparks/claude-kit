@@ -42,6 +42,7 @@ import { grepToolLines, targetedLookLines } from './lib/grep-tool-note.mjs';
 import { pipedTreeMsg, pipedTreeSearch, targetsOnlyScratch } from './lib/pipe-tree-search.mjs';
 import { exemptFiles, fedFile, fedRead, fedSearch, oneFileMsg, oneFileSearch, readFileMsg, readsOneFile } from './lib/one-file-search.mjs';
 import { awkTool } from './lib/awk-program.mjs';
+import { useStore, useTree } from './lib/agent-gate-guide.mjs';
 import { withoutRedirects } from './lib/redirect-operands.mjs';
 import { resolvedSegments, targetsOutsideRepos, unresolvedTargetNote } from './lib/search-outside.mjs';
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mjs';
@@ -149,7 +150,7 @@ async function main() {
     process.stderr.write(pipedTreeMsg({ ...laundered, exact: exactLine(laundered.search, 'code'), q: Q }) + excludeFooter('source-discovery'));
     process.exit(2);
   }
-  let feedsFromItem = false; // the previous segment read an item file, so a piped search filters it
+  let feedsFromItem = ''; // the item file the previous segment read, so a piped search filters it
   let fedPath = ''; // the one source file the previous segment read, so a piped grep searches it
   const resolved = parts.ambiguous ? new Map() : resolvedSegments(parts, shellOfTool(p.tool_name));
   for (const [at, seg] of [...parts].entries()) {
@@ -160,7 +161,7 @@ async function main() {
     const base = storeBaseOf(cmd, at, p.tool_name);
     segmentCwd = cwdBefore(cmd, at, p.tool_name);
     const piped = after === '|';
-    const verdict = (piped && feedsFromItem && leadsSearch(c)) ? { id: 'store-grep', msg: storeMsg(c) } : (piped && fedPath && (fedSearchVerdict(c, fedPath) || fedReadVerdict(c, fedPath))) || judge(c, piped, base);
+    const verdict = (piped && feedsFromItem && leadsSearch(c)) ? { id: 'store-grep', msg: storeMsg(c, feedsFromItem) } : (piped && fedPath && (fedSearchVerdict(c, fedPath) || fedReadVerdict(c, fedPath))) || judge(c, piped, base);
     feedsFromItem = readsItemFile(c);
     fedPath = readsSourceFile(c);
     if (verdict) {
@@ -176,11 +177,11 @@ async function main() {
   process.exit(0);
 }
 
-// A segment feeds a piped search only when it names an item FILE; a sed script such as /Notes/,/History/p is not one.
+// The item file a segment names, or ''. A segment feeds a piped search only when it names an item FILE; a sed script such as /Notes/,/History/p is not one.
 function readsItemFile(c) {
   const tok = shellTokens(c);
   const tool = (tok[0] || '').replace(/.*[\\/]/, '').toLowerCase();
-  return (READ.test(tool) || tool === 'sed') && fileOperands(tool, tok.slice(1)).some((a) => STORE.test(a) && isItemPath(a));
+  return (READ.test(tool) || tool === 'sed') ? fileOperands(tool, tok.slice(1)).find((a) => STORE.test(a) && isItemPath(a)) || '' : '';
 }
 
 const toolOf = (tok) => awkTool((tok[0] || '').replace(/.*[\\/]/, '').toLowerCase());
@@ -410,12 +411,16 @@ function exactLine(c, verb, paths = []) {
   return [`Exact equivalent:  node "${Q}" code ${quoted}${call.shape === 'regex' ? ' --regex' : ''}${scope}${scope ? '' : '   (add --lang L --path P as needed)'}`, ''];
 }
 
+const exactCommand = (lines) => (lines[0] || '').replace(/^Exact equivalent:\s+/, '');
+
 function storeMsg(c, itemPath) {
   const show = itemPath && itemEquivalent(itemPath, Q);
   return [
     '',
     'BLOCKED: searching the .ai work store with a text tool.',
     `  ${trunc(c)}`,
+    '',
+    useStore(show, exactCommand(exactLine(c, 'fts')), Q),
     '',
     ...(show ? [`Exact equivalent:  ${show}`, ''] : exactLine(c, 'fts')),
     'Query the work graph instead — it knows the links/history a grep is blind to:',
@@ -463,6 +468,8 @@ function indexMsg(c, eq) {
     '',
     'BLOCKED: grepping the source tree — the code index answers this exactly.',
     `  ${trunc(c)}`,
+    '',
+    useTree(eq.q, Q),
     ...grepToolLines(Boolean(grepInput)),
     '',
     'Same hits, ranked and compact (definitions first, 40 lines by default; --limit 0 for all):',
@@ -485,6 +492,8 @@ function graphMsg(c, paths = []) {
     '',
     'BLOCKED: grepping the source tree to discover code.',
     `  ${trunc(c)}`,
+    '',
+    useTree(exactCommand(exactLine(c, 'code', paths)), Q),
     ...grepToolLines(Boolean(grepInput)),
     '',
     ...exactLine(c, 'code', paths),

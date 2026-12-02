@@ -4,6 +4,10 @@
 // a `general-purpose` writer, which has no agent definition, still learns it before its first call; the block texts reuse
 // the pieces at the moment of the mistake.
 //
+//   REPLACEMENT_TABLE four lines, one per refused intent (pattern in one file, excerpt, saved run output, tree or store item); the
+//                     agent definitions open with replacementTableText() and GATE_GUIDE starts with it (KIT-T1720)
+//   useSearch / useRead / useTree / useStore / useRunResult   the one `USE:` line every refusal prints under the refused command
+//   readRange(text, file) -> the Read offset and limit a head, tail, sed -n or awk line read asked for, or null
 //   GATE_GUIDE        lines handed to a subagent at start
 //   DECISION_SEARCH_STEP  the command that lists the recorded decisions a question must cite; the main thread's orientation
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
@@ -30,7 +34,20 @@ export const QUESTION_DRY_RUN = [
   'EVERY failing questionnaire check at once, each with its fix. The real call is refused once with the same list.',
 ].join(' ');
 
+export const REPLACEMENT_TITLE = '=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD (one line per intent) ===';
+
+export const REPLACEMENT_TABLE = [
+  '- A pattern in ONE named file: the Grep tool, path = that file (or `q code <text> --path <file>` for an indexed file).',
+  '- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; never head, tail, sed -n or cat.',
+  '- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.',
+  '- A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.',
+];
+
+export const replacementTableText = () => [REPLACEMENT_TITLE, ...REPLACEMENT_TABLE].join('\n');
+
 export const GATE_GUIDE = [
+  REPLACEMENT_TITLE,
+  ...REPLACEMENT_TABLE,
   'Shell forms the kit refuses, and what to call instead (check ids one-file-search, store-grep, source-shell-write):',
   '- One named file: Read (file_path, offset, limit) shows it; the Grep tool (pattern, path = that one file) searches it. Never `grep`, `rg`, `awk \'/x/\'` or `sed -n \'/x/p\'` on it in Bash. A folder of logs (target/) is `q code <text> --dir <folder>`, never the Grep tool.',
   '- A `.ai` work-store item (ticket, decision, question, note) is `q show <id>`, never the Grep tool or a shell read on its path (check store-grep); a long one: `q show <id> > <scratchpad>/<id>.md`, then Read that copy.',
@@ -49,6 +66,53 @@ export function grepToolCall(files, pattern, { after = 0 } = {}) {
   const text = pattern || '<pattern>';
   return `Grep tool: pattern ${JSON.stringify(text)}, path ${JSON.stringify(target)}, output_mode "content"${after ? `, -A ${after}` : ''} (-n, -i, -A and -C <lines> are Grep parameters)${files.length > 1 ? '; one call per file' : ''}`;
 }
+
+const RUN_RESULT = "a run's output: builds --result <run id> (exit, time and output tail)";
+const USE = 'USE:';
+
+// The Read arguments the refused command asked for: `sed -n 20,70p`, `sed -n 12p`, `awk 'NR>=10 && NR<=20'`, `awk 'NR==5'`, `head -n 40`, `tail -n 30`.
+const SED_RANGE = /\bsed\s+-n\s+['"]?(\d+),(\d+)p/;
+const SED_LINE = /\bsed\s+-n\s+['"]?(\d+)p/;
+const AWK_RANGE = /\bNR\s*>=?\s*(\d+)\s*&&\s*NR\s*<=?\s*(\d+)/;
+const AWK_LINE = /\bNR\s*==\s*(\d+)/;
+const HEAD_COUNT = /\bhead\s+(?:-n\s*)?-?(\d+)/;
+const TAIL_COUNT = /\btail\s+(?:-n\s*)?-?(\d+)/;
+export function readRange(text, file) {
+  const span = (from, to) => `offset ${from}, limit ${Number(to) - Number(from) + 1}`;
+  const source = String(text || '');
+  let m;
+  if ((m = SED_RANGE.exec(source)) || (m = AWK_RANGE.exec(source))) return span(m[1], m[2]);
+  if ((m = SED_LINE.exec(source)) || (m = AWK_LINE.exec(source))) return span(m[1], m[1]);
+  if ((m = HEAD_COUNT.exec(source))) return `offset 1, limit ${m[1]}`;
+  if ((m = TAIL_COUNT.exec(source))) return `offset = its line count (wc -l ${file}) minus ${m[1]}`;
+  return null;
+}
+
+/**
+ * The USE line of a refused pattern search of one file. A saved log or run output points at the Grep call its block prints
+ * next (the block leads with it) and adds the run-result form.
+ */
+export const useSearch = (files, pattern, log) => (log
+  ? `${USE} the Grep tool on that one file (the call is printed next); ${RUN_RESULT}`
+  : `${USE} ${grepToolCall(files, pattern)}`);
+
+/** The USE line of a refused excerpt read of one file, with the range the command asked for (`texts`: the command, then its chain). */
+export function useRead(file, texts, log) {
+  const range = texts.map((t) => readRange(t, file)).find(Boolean) || 'offset and limit for the lines wanted';
+  return log
+    ? `${USE} the Read tool on that log, file_path ${JSON.stringify(file)}, ${range}; ${RUN_RESULT}`
+    : `${USE} Read tool: file_path ${JSON.stringify(file)}, ${range}`;
+}
+
+/** The USE line of a refusal of a tree-wide search: the exact q code line, or its general form. */
+export const useTree = (exact, q) => `${USE} ${exact || `node "${q}" code <text> [--path <dir>]  (or q sym <name>, q file <glob>)`}`;
+
+/** The USE line of a refused search or read of the work store: the item by id, else the full-text search. */
+export const useStore = (show, fts, q) => (show
+  ? `${USE} ${show}  (a pattern inside it: ${show} > <scratchpad file>, then the Grep tool on that copy)`
+  : `${USE} ${fts || `node "${q}" fts <terms>`}`);
+
+export const useRunResult = `${USE} builds --result <run id>  (the run's exit, time and output tail; the id is the one \`builds --run\` printed)`;
 
 export const writeToolLine = (path) => `Write tool: file_path ${JSON.stringify(path)}, content (the whole new file).`;
 

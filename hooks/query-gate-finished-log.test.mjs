@@ -32,7 +32,7 @@ try {
   ok('KIT-T1686: its block leads with builds --result and the Read tool by offset, not the test-log Grep form',
     lead > 0 && lead < tailed.out.indexOf('Instead, call a tool') && /offset = its line count \(wc -l target\/broker\/finished\.log\)/.test(tailed.out) && !/FAIL\|panicked/.test(tailed.out), tailed.out.trim());
   const otherTail = verdict('tail -5 target/out.txt');
-  ok('KIT-T1686 control: a tail of a test log keeps the Grep lead', /FAIL\|panicked\|test result/.test(otherTail.out) && !/builds --result <run id>/.test(otherTail.out));
+  ok('KIT-T1686 control: a tail of a test log keeps the Grep lead and none of the finished-log lead', /FAIL\|panicked\|test result/.test(otherTail.out) && !/end-of-run log/.test(otherTail.out));
   const direct = verdict('grep j-1 target/broker/finished.log');
   ok('negative control: grep of finished.log itself is still refused', direct.code === 2 && /one-file-search/.test(direct.out), direct.out.trim());
   ok('the block names the sanctioned stream', /tail -n 0 -F target\/broker\/finished\.log/.test(direct.out), direct.out.trim());
