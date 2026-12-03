@@ -16,6 +16,7 @@ const VERB_FLAGS = {
 // A flag a caller reaches for on the wrong verb: the hint names the verb that takes it, so no gap is filed (KIT-T1304).
 const FLAG_HINTS = {
   'fts:--path': 'q fts searches the work store (tickets, decisions, notes) and has no path scope; to search files under a path use `q code <text> --path <dir>`.',
+  'code:--head-limit': 'q code caps its hits with --limit N (--limit 0 for all); there is no --head-limit.',
 };
 
 /** The one-line hint for a flag on the wrong verb, or ''. */

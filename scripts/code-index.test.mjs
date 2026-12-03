@@ -235,6 +235,13 @@ await test('unknown flag is reported, not silently ignored', async () => {
   assert.equal(parseCodeArgs(['x', '-3']).flags.unknown.length, 0);
 });
 
+await test('KIT-T1744: --head-limit is refused by naming --limit, and files no kit bug', async () => {
+  process.env.CLAUDE_KIT_BUG_STORE = 'off';
+  const [r] = await rows('code', ['camp', '--head-limit', '15']);
+  assert.match(r.text, /does not take --head-limit\. .*--limit N/);
+  assert.doesNotMatch(r.text, /Filed as/);
+});
+
 await test('a lone -- makes the next token search text, and flags after it still apply (KIT-T678)', () => {
   const dashed = parseCodeArgs(['--', '--capture', '--limit', '0']);
   assert.equal(dashed.text, '--capture');
