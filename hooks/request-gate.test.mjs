@@ -339,6 +339,7 @@ for (const [store, file] of [['decisions', 'MAR-D013-overworld.md'], ['requests'
   expect('the alien design story is not a request (built-in signals)', verdict(makeRepo(), STORY), 0);
   expect('the alien design story is not a request (a project list with "at some point")', verdict(withSignals(), STORY), 0);
   expect('a past-tense "eventually" in a story is not a request', verdict(withSignals(), 'Eventually the colony ship ran dry and the crew scattered.'), 0);
+  expect('a second-person story line is not a request', verdict(withSignals(), 'Eventually you find the wreck of the seed ship.'), 0);
   expect('"at some point we should add X" still blocks (project list)', verdict(withSignals(), 'At some point we should add a minimap.'), 2);
   expect('"eventually you could add X" still blocks on a time phrase alone', verdict(withSignals(), 'Eventually you could add rain to the tropics.'), 2);
   expect('"down the road the city needs X" still blocks', verdict(withSignals(), 'Down the road the city needs a subway.'), 2);

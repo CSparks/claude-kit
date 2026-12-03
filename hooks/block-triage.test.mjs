@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { ENV, HOOKS, cleanup, git, identify, reporter, repo } from './test-harness.mjs';
 import { TRIAGE_ANSWERS, TRIAGE_LINE, TRIAGE_SHORT, stripTriage, triageFooter, triageText } from './lib/block-triage.mjs';
 import { excludeFooter } from './lib/exclusions.mjs';
+import { agentTranscript } from './lib/hook-transcript.mjs';
 
 const { ok, done } = reporter('block-triage');
 
@@ -79,6 +80,14 @@ try {
   ok('a transcript that never showed the rule to the agent: the full rule', triageText(unseen) === TRIAGE_LINE);
   ok('a transcript whose tool error carried the rule: the short line', triageText(shown) === TRIAGE_SHORT);
   ok('stripTriage removes either form', !/BLOCK TRIAGE/.test(stripTriage(`a ${TRIAGE_LINE} b`)) && !/BLOCK TRIAGE/.test(stripTriage(`a ${TRIAGE_SHORT} b`)));
+  const sideDir = join(shown.replace(/\.jsonl$/, ''), 'subagents');
+  mkdirSync(sideDir, { recursive: true });
+  const side = join(sideDir, 'agent-a1.jsonl');
+  writeFileSync(side, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'brief' } })}\n`);
+  ok('a subagent reads its own transcript, not the main one', agentTranscript({ transcript_path: shown, agent_id: 'a1' }) === side && agentTranscript({ transcript_path: shown }) === shown && agentTranscript({ transcript_path: side, agent_id: 'a1' }) === side);
+  ok('a subagent whose own transcript never showed the rule gets the full rule though the main one did', triageText(agentTranscript({ transcript_path: shown, agent_id: 'a1' })) === TRIAGE_LINE);
+  const subBlock = live('query-gate.mjs', d, { transcript_path: shown, agent_id: 'a1', tool_input: { command: 'grep -rn physics .ai/decisions/' } });
+  ok('a live subagent block prints the full rule its own transcript lacks', subBlock.status === 2 && subBlock.stderr.includes(TRIAGE_LINE));
   const firstBlock = live('query-gate.mjs', d, { transcript_path: unseen, tool_input: { command: 'grep -rn physics .ai/decisions/' } });
   ok('a live block early in a session prints the full rule', firstBlock.status === 2 && firstBlock.stderr.includes(TRIAGE_LINE));
   const laterBlock = live('query-gate.mjs', d, { transcript_path: shown, tool_input: { command: 'grep -rn physics .ai/decisions/' } });
