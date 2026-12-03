@@ -68,6 +68,9 @@ try {
     'I can push a snapshot now if you want.',
     'If you would like the lane wired, I can do that next.',
     'Tell me.',
+    'Just reply with the lane.',
+    'You can just say so.',
+    'If the second lane is wrong, then just ping me.',
   ];
   for (const phrase of CONDITIONAL_OFFERS) {
     const hit = stop(turn(`Landed in 1a2b3c4. ${phrase}`));
@@ -79,7 +82,10 @@ try {
     ['"tells me" is not "tell me"', 'The failing test tells me the mesher drops the east bend.'],
     ['an if clause with no hand-back', 'If you run the script, the output lists 12 passed.'],
     ['a plain condition on the build', 'If the build fails, the snapshot is skipped.'],
+    ['KIT-T1732 a design sentence about game entities', 'One pacing director owns the rhythm. It sets build, peak and relief phases, and the classes just respond.'],
+    ['KIT-T1732 a third-party subject with "simply send"', 'The workers simply send their results to the collector.'],
   ]) ok(`KIT-T1229 passes: ${name}`, passed(stop(turn(reply))));
+  ok('KIT-T1732 the design sentence yields no match', proseAskMatches('It sets build, peak and relief phases, and the classes just respond.').length === 0);
   for (const [name, reply] of [
     ['inside a code fence', 'Output:\n```\nwaiting on you\nyour call\n```\nDone.'],
     ['inside an inline code span', 'The block prints `which one is it` and nothing else.'],

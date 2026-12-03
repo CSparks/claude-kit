@@ -36,9 +36,12 @@ const HARD_PHRASES = [
 function conditionalOffers() {
   const wish = "(?:meant|want|wish|prefer|would (?:like|rather|prefer)|'d (?:like|rather|prefer)|need)";
   const handBack = '(?:just |please |simply )?(?:say|reply|respond|ping|message|flag|shout|holler|send)\\b';
+  // A bare "just say" asks him only as a request: at the head of a clause or after "you can", "please", "feel free to".
+  // "the classes just respond" has a third-party subject and asks nothing.
+  const requestLead = "(?:^|[,;:—–]\\s*|\\s-\\s|\\b(?:and|or|then|so|please|feel free to|you (?:can|could|may|might|should|'d))\\s+)";
   return [
     new RegExp(`\\bif you ${wish}\\b[^.?!\\n]*?[,;]?\\s*${handBack}`, 'i'),
-    new RegExp(`\\b(?:just|simply) ${handBack}`, 'i'),
+    new RegExp(`${requestLead}(?:just|simply) ${handBack}`, 'i'),
     new RegExp(`\\bI (?:can|could|will|would|'ll)\\b[^.?!\\n]*\\bif you (?:want|wish|like|prefer|'d like)\\b`, 'i'),
     new RegExp(`\\bif you ${wish}\\b[^.?!\\n]*?,\\s*I (?:can|could|will|would|'ll)\\b`, 'i'),
   ];
