@@ -4,7 +4,9 @@
 // AskUserQuestion; the prose-ask-gate Stop hook uses this. A closing question that opens with "Which" or offers named
 // options is a hard ask too (lib/option-question.mjs, KIT-T1235).
 //
-//   proseAskMatches(text) -> [{ sentence, phrase, hard }] the matched sentences, oldest first, with the phrase that matched
+//   proseAskMatches(text) -> [{ sentence, phrase, hard }] the matched sentences, oldest first, with the phrase that matched;
+//                            the closing option question also carries `discussable`: it asks his view, and the reply holds
+//                            no pick, no lettered or numbered options and no wait phrase (KIT-T1733)
 //   proseAsks(text)       -> the matched sentences only ([] when none)
 //   hasHardAsk(text)      -> true when a sentence says work waits on him (waiting on you, your call, a "Your calls" lead-in,
 //                            yours to decide, pending your decision, up to you, which one is it ...)
@@ -59,6 +61,9 @@ const SOFT_PHRASES = [
   /\bsay so if you (?:want|prefer|would like)\b/i,
   ...conditionalOffers(),
 ];
+
+// A reply that says the next step waits on his answer ("before I scope it", "once you pick") is a wait, never a discussion.
+const SCOPE_WAIT = /\b(?:before|until) I (?:scope|start|build|plan|write|draft|begin|dispatch|commit)\b|\bonce you (?:answer|reply|pick|choose|decide)\b/i;
 
 const DESCRIPTIVE = [
   /\b(?:was|were|had been|been) (?:\w+ )?(?:waiting|awaiting)\b/i,
@@ -133,7 +138,8 @@ export function proseAskMatches(text) {
   const closing = optionQuestionMatch(own, segments);
   if (!closing || descriptive(closing.sentence)) return asks;
   const rest = asks.filter((m) => m.sentence !== closing.sentence);
-  return [...rest, { ...closing, hard: true }];
+  const discussable = closing.discussable && !asks.some((m) => m.hard) && !SCOPE_WAIT.test(own);
+  return [...rest, { ...closing, hard: true, discussable }];
 }
 
 export const hasHardAsk = (text) => proseAskMatches(text).some((m) => m.hard);

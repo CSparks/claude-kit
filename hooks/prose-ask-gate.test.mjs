@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { ENV, HOOKS, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { hasHardAsk, proseAskMatches, proseAsks } from './lib/prose-ask.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
+import { activeSkill, brainstormingActive } from './lib/active-skill.mjs';
 
 const { ok, done } = reporter('prose-ask-gate');
 const GATE = 'prose-ask-gate.mjs';
@@ -157,6 +158,52 @@ try {
     ['a plain statement of preference with no question', 'I would pick lane 2 and went with it.'],
     ['one lettered label only', 'A) The mesher is fixed. Anything else?'],
   ]) ok(`KIT-T1235 passes: ${name}`, passed(stop(turn(reply))));
+
+  const PROPOSALS = 'Playing it back: something ancient has always been here.\n\nThat one idea ties the pieces together:\n- **Other people** become the believers.\n- **The predator** is the thing itself.\n\nMy proposals, which Chris hasn\'t said:\n- **The reveal is environmental and layered.** Early on the imagery reads as demonic.\n- **Tone is menace and unease, not gore.** The fear comes from places.';
+  const UAT_LINE = '\n\n[no-test: design discussion, nothing built]';
+  const DEMONIC = `${PROPOSALS}\n\nDoes the demonic reading turn out to be plainly wrong, or partly right?${UAT_LINE}`;
+  const SLEEP = `${PROPOSALS}\n\nHow does the player sleep, heal or repair if staying put is dangerous?${UAT_LINE}`;
+  const AFRAID = `${PROPOSALS}\n\nWhat do you want to be afraid of out there?${UAT_LINE}`;
+  const skillCall = (id, skill) => [toolUse(id, 'Skill', { skill }), toolResult(id, `Launching skill: ${skill}`)];
+  const brainTurn = (reply, { user = 'The player is always moving; staying put draws them in.', skills = ['superpowers:brainstorming'] } = {}) => transcript([
+    entry('user', 'I want to design a survival game.'), ...skills.flatMap((skill, i) => skillCall(`toolu_S${i}`, skill)),
+    assistantText('Playing it back.'), entry('user', user), assistantText(reply),
+  ]);
+  ok('KIT-T1733 lib: "or" in a verb list inside an open question is no option question', proseAskMatches(SLEEP).length === 0);
+  ok('KIT-T1733 a bold proposal list closing on an open "how ... or ..." question passes without the skill', passed(stop(turn(SLEEP))));
+  ok('KIT-T1733 lib: "Does X, or Y?" under a bold list is a hard, discussable option question', (() => {
+    const [m] = proseAskMatches(DEMONIC);
+    return proseAskMatches(DEMONIC).length === 1 && m.hard && m.discussable && m.sentence.startsWith('Does the demonic');
+  })());
+  ok('KIT-T1733 "Does X, or Y?" under a bold list blocks outside a brainstorming session', blocked(stop(turn(DEMONIC))));
+  ok('KIT-T1733 "Does X, or Y?" under a bold list passes while brainstorming is active', passed(stop(brainTurn(DEMONIC))));
+  ok('KIT-T1733 "What do you want ...?" blocks outside a brainstorming session', blocked(stop(turn(AFRAID))));
+  ok('KIT-T1733 "What do you want ...?" asking his view passes while brainstorming is active', passed(stop(brainTurn(AFRAID))));
+  ok('KIT-T1733 the sleep reply passes while brainstorming is active', passed(stop(brainTurn(SLEEP))));
+  const BRAINSTORM_HELD = [true, true, true, true, true, false];
+  BRAINSTORM.forEach((reply, i) => {
+    const hard = BRAINSTORM_HELD[i];
+    ok(`KIT-T1733 while brainstorming, ${hard ? 'a pick, lettered or numbered options or a Which lead still block' : 'a view question with no pick or options passes'}: ${reply.split('\n').pop()}`,
+      hard ? blocked(stop(brainTurn(reply))) : passed(stop(brainTurn(reply))));
+  });
+  for (const [name, reply] of [
+    ['a scope wait', `${PROPOSALS}\n\nWhat do you want to be afraid of out there? Before I scope the predator, that has to be settled.`],
+    ['a wait once he answers', `${PROPOSALS}\n\nOnce you answer, I write the spec. What do you want to be afraid of out there?`],
+    ['a hard wait phrase', `${PROPOSALS}\n\nThis one is your call. What do you want to be afraid of out there?`],
+    ['a stated pick', `${PROPOSALS}\n\nI would pick menace. What do you want to be afraid of out there?`],
+    ['numbered options', 'Two fears.\n\n1. The predator.\n2. The hazards.\n\nWhat do you want to be afraid of out there?'],
+  ]) ok(`KIT-T1733 while brainstorming, a reply with ${name} still blocks after his question`, blocked(stop(brainTurn(reply, { user: 'What scares the player?' }))));
+  ok('KIT-T1733 while brainstorming, a soft offer to act keeps today\'s rule and blocks', blocked(stop(brainTurn('The meter idea holds. Want me to sketch the meter?'))));
+  ok('KIT-T1733 a later Skill call ends the brainstorming pass', blocked(stop(brainTurn(DEMONIC, { skills: ['superpowers:brainstorming', 'superpowers:writing-plans'] }))));
+  ok('KIT-T1733 a skill listing that names brainstorming is not a Skill call', blocked(stop(transcript([
+    entry('user', '<system-reminder>Skills: superpowers:brainstorming, superpowers:writing-plans</system-reminder>'), entry('user', 'Design the game.'), assistantText(DEMONIC),
+  ]))));
+  ok('KIT-T1733 lib: activeSkill names the newest Skill call, brainstormingActive follows it', (() => {
+    const one = brainTurn('x');
+    const two = brainTurn('x', { skills: ['superpowers:brainstorming', 'superpowers:writing-plans'] });
+    return activeSkill(one) === 'superpowers:brainstorming' && brainstormingActive(one) && activeSkill(two) === 'superpowers:writing-plans' && !brainstormingActive(two)
+      && activeSkill(turn('x')) === '' && activeSkill('/no/such/file.jsonl') === '';
+  })());
 
   const ITEMS = '- **Push (RDG-Q005):** approve the framework push or hold it.\n- **Whole suites:** restart them on a quiet machine, yes or no.\n- **Near hamlet vs City:** choose the trade.';
   const rollup = (heading) => `Overnight rollup.\n\n**Landed**\n- Pockets layout (abc1234).\n- Seam steps all 0.00.\n\n${heading}\n${ITEMS}\n\n**Try next:** [no-test: nothing user-facing]`;
