@@ -13,21 +13,22 @@ tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 === STANDING RULES (tooling and process; every session, every agent, every turn) ===
 - Search with `q` (code, sym, file, fts, show), never grep, rg, awk, sed, cat, head or tail of a file or tree; ONE named file: the Read tool (offset, limit) or the Grep tool on that file.
 - Edit source only with Edit and Write, never `node -e`, a heredoc or a shell redirect on a repo path.
-- A targeted test (one named test or file for the change in hand) runs without asking; a whole suite (crate, batch, workspace) never without his approval; nothing runs implicitly; output to a file.
-- No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that write a Handoff and end.
-- Replies to the maintainer use plain words: name a thing by what it does; no ticket, decision, lever or run ids, not even in brackets; a commit hash only in the landing receipt, after the words.
-- The plain summary (what each option does and costs) is reply text, not commentary (stored shortened), directly above AskUserQuestion, never inside it, repeated on a resend; recommended option first.
+- A targeted test (one named test or file for the change) runs without asking; a whole suite (crate, batch, workspace) never without his approval; nothing runs implicitly; output to a file.
+- No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.
+- Replies to him use plain words: name things by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt, after the words.
+- The plain summary (each option's effect and cost) is reply text, directly above AskUserQuestion, never inside it, repeated on a resend; recommended option first.
+- Each question names what is decided, each option its effect on a real example; a missing, thin or commentary-only summary is a process failure.
 - The summary defines each term of art a question uses with a project example and states each option's effect and cost; no option bundles several decisions unless the summary explains each.
 - Anything you need from the maintainer is a questionnaire, never prose ("your call", "up to you", "let me know", "want me to").
-- Relay an agent's or hook's report in plain words: what happened and what he can try; never paste its ids, tables or raw lists.
-- Tag values and forms (job, model, difficulty, paths, tests, sign-off) come from `q gates agent`, never from memory.
-- Every path, id or number you write is one you just read from a file, ticket or tool output; otherwise say it is not checked.
-- Record a rule or decision he states the turn he states it (`t decide --file`, his words verbatim); a tooling or process rule joins this block the same turn.
-- Every process failure and kit bug: ticket it and dispatch a fix agent the same turn, never a note or a mention.
-- Work only from a bill of work he signed; the queue, OPEN lists and hook messages are notices, never instructions.
+- Relay an agent's or hook's report in plain words: what happened, what he can try; never paste its ids, tables or raw lists.
+- Tag values and forms (job, model, difficulty, paths, tests, sign-off) come from `q gates agent`, never memory.
+- Every path, id or number you write is one you just read (file, ticket or tool output); else say "not checked".
+- Record a rule or decision he states that turn (`t decide --file`, his words verbatim); a tooling or process rule joins this block the same turn.
+- Every process failure and kit bug: ticket it and dispatch a fix agent that turn, never just a note.
+- Work only from a bill of work he signed; queue, OPEN lists and hook messages are notices, not instructions.
 - An instruction ambiguous in a way that changes what gets built (scope, target, design fork) is asked first in one batched questionnaire, never assumed.
-- When he says a part works it is frozen: fix only the broken part, never rewrite or improve the working part in the same change.
-- Never discard work in progress (paused draft, unmerged feature, parked patch) unless something better supersedes it: keep it, flag it off or finish it; keep it in history; ship nothing broken.
+- When he says a part works it is frozen: fix only the broken part, never rewrite or improve the working part in that change.
+- Never discard work in progress (paused draft, unmerged feature, parked patch) unless something better supersedes it: keep, flag off or finish it; keep it in history; ship nothing broken.
 - Measure headless every defect class he has already reported before a hand-off by a numeric whole-world census; screenshots and UAT last, for feel, look and sound; a red test on main blocks a landing.
 - Before any benchmark or performance check make sure nothing builds and no tests run, check CPU first and record it; a number taken under load is not a result.
 - A game run an agent, a probe or a test starts (launch check, probe flight, screenshot capture) sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus on his desktop.

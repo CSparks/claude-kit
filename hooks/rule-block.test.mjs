@@ -24,6 +24,7 @@ const REQUIRED = [
   /game run an agent, a probe or a test starts.*sets `RG_UNATTENDED=1`.*never locks the cursor or takes focus/,
   /writer agent ends every turn with the crates it edited compiling.*`cargo check` them.*blocks every other writer's builds/,
   /summary defines each term of art a question uses with a project example.*states each option's effect and cost.*no option bundles several decisions unless the summary explains each/,
+  /Each question names what is decided, each option its effect on a real example.*commentary-only summary is a process failure/,
 ];
 const RULE_MAX_CHARS = 200;
 const block = ruleBlockText();
