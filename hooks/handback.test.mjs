@@ -7,7 +7,7 @@ import { appendFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'no
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { adopted, cleanup, hook, reporter } from './test-harness.mjs';
+import { ENV, adopted, cleanup, hook, reporter } from './test-harness.mjs';
 import { resubmitJob } from '../scripts/broker/submissions.mjs';
 
 const RUN = `${process.pid}-${Date.now()}`;
@@ -182,6 +182,14 @@ try {
   ok('a non-resumable agent whose job only passed (work remains) lists a fresh worker briefed from its Handoff', noticed(unfinished) && /not resumable here\. If the maintainer signs it: a fresh worker citing KIT-T900/.test(unfinished.out));
   roster(resumableRow(`gone-${RUN}`));
   ok('control: a transcript from another session is still not reachable from this one', /a fresh worker citing/.test(stop().out));
+  const liveSid = `live-${RUN}`;
+  const liveSubagents = join(ENV.CLAUDE_HOME, 'projects', 'proj', liveSid, 'subagents');
+  mkdirSync(liveSubagents, { recursive: true });
+  writeFileSync(join(liveSubagents, `agent-${OLD}.jsonl`), '');
+  reset(); roster(row()); ledger(); finishedLine(30); result();
+  const live = stop(liveSid);
+  ok('KIT-T1743: an agent whose transcript is in the asking session is resumable: its finished job says SendMessage it, not not-resumable-here', noticed(live) && new RegExp(`SendMessage ${OLD} to finish`).test(live.out) && !/not resumable here/.test(live.out));
+  rmSync(join(ENV.CLAUDE_HOME, 'projects'), { recursive: true, force: true });
 
   const git = (...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-C', d, ...args], { encoding: 'utf8' }).trim();
   git('commit', '-q', '--allow-empty', '-m', 'landed work');

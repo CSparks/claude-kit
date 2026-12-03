@@ -5,6 +5,7 @@
 //
 //   transcriptPaths(row, { claudeHome? }) -> every written transcript of the agent: its subagent transcripts and a
 //                                            non-empty outputFile; [] when nothing readable exists
+//   inSession(row, sessionId, opts)       -> true when the agent's transcript is in that session's subagent folder
 //   lastActivityMs(row, opts)             -> the newest modification time among them, null when none
 //   isLive(row, nowMs, opts)              -> true when one was written within LIVE_WINDOW_MS
 //   stoppedByHarness(row, opts)           -> true when its freshest subagent transcript ends on the harness's interruption
@@ -37,6 +38,13 @@ function subagentFiles(id, claudeHome) {
 }
 
 const writtenSize = (path) => { try { return statSync(path).size; } catch { return 0; } };
+
+// True when the agent's transcript sits in the given session's own subagent folder (any project), the place a
+// SendMessage in that session resumes it from.
+export function inSession(row, sessionId, { claudeHome = claudeHomeDir() } = {}) {
+  if (!row || !row.id || !sessionId) return false;
+  return dirsIn(join(claudeHome, 'projects')).some((project) => existsSync(join(project, sessionId, 'subagents', `agent-${row.id}.jsonl`)));
+}
 
 export function transcriptPaths(row, { claudeHome = claudeHomeDir() } = {}) {
   const paths = row && row.id ? subagentFiles(row.id, claudeHome) : [];
