@@ -29,7 +29,8 @@ const TASK_OUTPUT = /\.output$/i;
 const BUILD_FILE = /\.output\b|\.log\b|[\\/]tasks[\\/]|\btarget[\\/]|\bbuild[\\/]|\bnpm-debug|\.out\b/i;
 const FINISH_LOG = /target[\\/]broker[\\/]finished\.log/gi;
 const READ_CMD =/^(?:cat|tail|head|type|get-content|gc|less|more)$/i;
-const SLEEP_CMD = /(?:^|[\s;&|(])(?:sleep|start-sleep)\b/i;
+// A sleep in command position: at a line start, after ; & | ( {, or after the keyword do, then or else (KIT-T1738).
+const SLEEP_CMD = /(?:^|[;&|({]|\b(?:do|then|else)\s)\s*(?:sleep|start-sleep)\b/im;
 const CHECK_CMD = /\b(?:tail|cat|head|ls|stat|wc|grep|get-content|gc|test|type)\b|\[\s+(?:!\s+)?-[fsde]\b|\btest-path\b/i;
 
 const norm = (p) => toPath(p).replace(/\\/g, '/');

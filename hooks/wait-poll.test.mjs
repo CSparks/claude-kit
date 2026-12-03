@@ -69,6 +69,12 @@ try {
   const FINISH_BLOCKED = [1, 2, 3].map(() => run(d, { tool_name: 'Bash', session_id: 'fl-block', agent_id: 'agentZ', tool_input: { command: FINISH_LOOP } }));
   ok('KIT-T1309: the block message names the sanctioned Monitor form', FINISH_BLOCKED[2].code === 2 && FINISH_BLOCKED[2].out.includes('tail -F target/broker/finished.log | grep --line-buffered'));
   ok('PowerShell Start-Sleep loop is an offence', /offence 1/.test(bash(adopted(false), 'pos4', 'while (-not (Test-Path target\out.log)) { Start-Sleep 5 }').out));
+  const WORD_LIST = 'for d in sleep demonic; do q gates reply --draft target/t1733-draft-$d.txt > target/t1733-$d.txt 2>&1; wc -l target/t1733-$d.txt; done';
+  const wl = adopted(false);
+  ok('KIT-T1738: the word sleep in a for-loop word list is no sleep command, never an offence', [1, 2, 3, 4].every(() => { const r = bash(wl, 'wordlist', WORD_LIST); return r.code === 0 && r.out === ''; }));
+  const cmd = adopted(false);
+  const commandSleeps = ['while [ ! -s target/out.log ]; do sleep 5; done', 'sleep 10 && tail target/out.log', 'echo go; sleep 10 || cat build.log'].map((c) => bash(cmd, 'cmdpos', c));
+  ok('KIT-T1738 control: a sleep in command position (after do, at line start, after ;) still warns, warns, then blocks', /offence 1/.test(commandSleeps[0].out) && /offence 2/.test(commandSleeps[1].out) && commandSleeps[2].code === 2);
 
   const doneOut = join(tmpDir('wp-done-'), 'bk9.output');
   writeFileSync(doneOut, 'wait: j-1 passed\n[exited with code 0]\n');
