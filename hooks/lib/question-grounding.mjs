@@ -3,6 +3,8 @@
 // when it shares GROUNDED_MIN_SHARED stems with the label, GROUNDED_MIN_TITLE of them in its title, and the match rests on
 // the document's subject: GROUNDED_MIN_DISTINCT of the shared stems are distinctive (in no more than GROUNDED_DISTINCT_SHARE of
 // the store's documents, stem-rarity.mjs), or the label's stems, GROUNDED_TITLE_COVER_MIN or more, all sit in the title.
+// A match with a single shared stem in the title needs BODY_MATCH_MIN_SHARED shared stems: one title word plus one body word
+// ('Pocket interior' against a test-failure ticket listing 'pockets') is not the document's subject (KIT-T1735).
 // Common words (hand, back, tree, first) shared with a text never match alone. The best
 // GROUNDED_PER_OPTION matches per option must be cited by id in the questionnaire text or the readable turn prose.
 //
@@ -27,6 +29,7 @@ const STOPWORDS = new Set([
 const WORD = new RegExp(`[a-z]{${GROUNDED_MIN_WORD},}`, 'g');
 const SUFFIX = /(?:ing|ed|es|s|e)$/;
 const CITE = new RegExp(ID_CITE_SRC, 'g');
+const BODY_MATCH_MIN_SHARED = 3;
 
 export const optionStems = (text) => new Set((String(text).toLowerCase().match(WORD) || [])
   .filter((w) => !STOPWORDS.has(w)).map((w) => w.replace(SUFFIX, '')).filter((s) => !GENERIC_STEMS.has(s)));
@@ -45,9 +48,10 @@ function matchesFor({ indexed, isRare }, label) {
   if (wanted.size < GROUNDED_MIN_SHARED) return [];
   const distinct = (d) => [...wanted].filter((s) => d.allStems.has(s) && isRare(s)).length;
   const restatesTitle = (m) => m.inTitle >= GROUNDED_TITLE_COVER_MIN && m.inTitle === wanted.size;
+  const onSubject = (m) => m.inTitle > GROUNDED_MIN_TITLE || m.shared >= BODY_MATCH_MIN_SHARED;
   return indexed
     .map((d) => ({ d, shared: overlap(wanted, d.allStems), inTitle: overlap(wanted, d.titleStems), distinct: distinct(d) }))
-    .filter((m) => m.shared >= GROUNDED_MIN_SHARED && m.inTitle >= GROUNDED_MIN_TITLE && (m.distinct >= GROUNDED_MIN_DISTINCT || restatesTitle(m)))
+    .filter((m) => m.shared >= GROUNDED_MIN_SHARED && m.inTitle >= GROUNDED_MIN_TITLE && onSubject(m) && (m.distinct >= GROUNDED_MIN_DISTINCT || restatesTitle(m)))
     .sort((a, b) => b.inTitle - a.inTitle || b.shared - a.shared || b.d.id.localeCompare(a.d.id))
     .slice(0, GROUNDED_PER_OPTION)
     .map((m) => ({ ...m.d, words: [...wanted].filter((s) => m.d.allStems.has(s)) }));
