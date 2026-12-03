@@ -250,8 +250,11 @@ try {
   const firstBlock = fileCase('Landed. This one is your call.');
   ok('KIT-T1151 the block files one process-failure ticket in the kit store', firstBlock.code === 2 && filed().length === 1
     && /PROCESS FAILURE/.test(readFileSync(join(store, '.ai', 'tickets', filed()[0]), 'utf8')) && firstBlock.out.includes('filed as a process failure'));
-  fileCase('Landed. It is up to you.');
+  const secondBlock = fileCase('Landed. It is up to you.');
   ok('KIT-T1151 a second block in the same session adds no second ticket', filed().length === 1);
+  ok('KIT-T1733 a second block in the same session says it is counted on the session\'s open ticket and needs no new dispatch', secondBlock.code === 2
+    && secondBlock.out.includes('counted on the session\'s open process-failure ticket') && secondBlock.out.includes('no new dispatch')
+    && !secondBlock.out.includes('filed as a process failure'));
   const otherSession = hook(GATE, { hook_event_name: 'Stop', session_id: `other-${RUN}`, transcript_path: turn('Landed. Waiting on you.') }, d, { CLAUDE_KIT_BUG_STORE: store });
   ok('KIT-T1151 another session files its own ticket', otherSession.code === 2 && filed().length === 2);
 

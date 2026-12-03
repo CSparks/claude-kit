@@ -21,6 +21,7 @@
 // `// claude-kit-ignore-line prose-ask` (or a start/end block) is not read.
 
 import { basename } from 'node:path';
+import { fileProcessFailure } from '../scripts/kit-bug.mjs';
 import { firstSighting } from './block-once.mjs';
 import { adopted, excludeFooter, gitRoot, markerExcludedLines, pathExcluded, payload, unboundedRoot } from './lib.mjs';
 import { brainstormingActive } from './lib/active-skill.mjs';
@@ -66,24 +67,19 @@ const message = ({ sentence, phrase }) => [
   'no lettered or numbered options and no wait, stands while that skill is active (KIT-T1733). A rollup heading ("Waiting on you:", "Needs your decision:",',
   '"Open for you:", "Decisions for you:") with list items under it is the same ask: each item is a ready decision, so send ONE AskUserQuestion',
   '(one question per decision, summary first, recommended option first) and keep the rollup to what happened (KIT-T1312).',
-  'This stop is filed as a process failure in the kit store.',
   'The fix: make the call and report it, or send AskUserQuestion.',
 ].join('\n');
 
-async function fileProcessFailure(root, sessionId, { sentence, phrase }) {
-  try {
-    const { fileKitBug } = await import('../scripts/kit-bug.mjs');
-    const project = basename(root);
-    fileKitBug({
-      shape: `process-failure:prose-ask:${sessionId}`,
-      title: `PROCESS FAILURE (${project} main thread): a reply said work waits on the maintainer ("${phrase}") with no questionnaire`,
-      detail: `Stop gate prose-ask (KIT-T1151, GG-D088) blocked: ${sentence.slice(0, SENTENCE_SHOWN_CHARS)}`,
-      project,
-    });
-  } catch {
-    /* filing is best effort */
-  }
-}
+const filing = (root, sessionId, { sentence, phrase }) => {
+  const project = basename(root);
+  return fileProcessFailure({
+    gate: CHECK_ID,
+    sessionId,
+    title: `PROCESS FAILURE (${project} main thread): a reply said work waits on the maintainer ("${phrase}") with no questionnaire`,
+    detail: `Stop gate prose-ask (KIT-T1151, GG-D088) blocked: ${sentence.slice(0, SENTENCE_SHOWN_CHARS)}`,
+    project,
+  });
+};
 
 try {
   const p = await payload();
@@ -99,8 +95,8 @@ try {
   if (p.transcript_path && turnCalls(p.transcript_path, QUESTION_TOOLS).some((c) => !c.denied)) process.exit(0);
   const sessionId = p.session_id || 'nosession';
   if (!firstSighting(`prose-ask-${sessionId}`, match.sentence)) process.exit(0);
-  await fileProcessFailure(root, sessionId, match);
-  process.stderr.write(`${message(match)}\n${excludeFooter(CHECK_ID)}`);
+  const filed = filing(root, sessionId, match);
+  process.stderr.write(`${message(match)}\n${filed.note}\n${excludeFooter(CHECK_ID)}`);
   process.exit(2);
 } catch {
   /* fail open */

@@ -155,9 +155,10 @@ tracked (`search-report.mjs`): the share of greps against q is a measured regres
   a wait ("waiting on your answers", "before I scope X"), or a question is a ready choice with options, send an
   AskUserQuestion the same turn: summary first, recommended option first. A skill's wording never overrides this rule.
   A closing question that carries named options (A/B/C, numbered or bold-labelled items, "I'd pick X"), or opens
-  "Which ...?" / "What do you want ...?", is that ready choice: an AskUserQuestion, the brainstorming skill's
-  "end with a question" wording included. The Stop gate `prose-ask` blocks it and files a process failure, in an
-  unbounded session too (KIT-T1235).
+  "Which ...?" / "What do you want ...?", is that ready choice: an AskUserQuestion. The Stop gate `prose-ask` blocks it
+  and files a process failure, in an unbounded session too (KIT-T1235). One exception (KIT-T1733): while the
+  brainstorming skill is active, a question asking his view ("What do you want to be afraid of?") stands as discussion
+  when the reply states no pick, has no lettered or numbered options and no wait; a "Which ...?" lead still blocks.
 
 ## ⛔ QUESTIONNAIRE PROTOCOL — a plain summary, then the questionnaire (KIT-D153)
 Every decision put to the maintainer is a plain summary (what is being decided, what each option
