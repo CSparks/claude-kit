@@ -4,7 +4,8 @@
 // kit's own store; orient lists the open ones with the order to dispatch a fix agent for each now (KIT-D145). Never throws: filing is best-effort and must not cost the caller.
 //
 //   fileKitBug({ shape, title, detail, project }) -> { id, created } | null
-//   fileProcessFailure({ gate, sessionId, title, detail, project }) -> { id, created, note }: one ticket per gate and session
+//   fileProcessFailure({ gate, sessionId, title, detail, project }) -> { id, created, note }: one ticket per gate and session;
+//                                                    each call is recorded so process-failure-dispatch asks for a fix agent (KIT-T1742)
 //   commentKitBug({ shape, text, project })       -> { id } | null: a comment on the OPEN ticket of that shape, never a new ticket
 //   openKitBugs(limit)                            -> [{ id, title, status, priority, queued }] most urgent first; queued = labelled kit-queue: the kit agent owns it and no session is blamed for it
 //   openKitBugFor(root, shape)                    -> { path, text } of the open ticket of that shape, or null
@@ -22,6 +23,7 @@ import { scaffoldNew, readConfig } from './t.mjs';
 import { bumpAsked } from './asked-again.mjs';
 import { stamp } from './md-body.mjs';
 import { pathKey, statCached, statMarkdownFiles } from '../hooks/lib/stat-cache.mjs';
+import { recordFiling } from '../hooks/lib/process-failure-filings.mjs';
 
 const KIT_PROJECT = 'claude-kit';
 const LABELS = { bug: 'kit-bug', feature: 'kit-feature' };
@@ -90,6 +92,7 @@ export function fileKitBug({ shape, title, detail = '', project = '', kind = 'bu
  */
 export function fileProcessFailure({ gate, sessionId, title, detail = '', project = '' }) {
   const filed = fileKitBug({ shape: `process-failure:${gate}:${sessionId || 'nosession'}`, title, detail, project });
+  if (!isGateDryRun()) recordFiling({ session: sessionId, gate, id: filed?.id });
   return { ...filed, note: filingNote(filed) };
 }
 
