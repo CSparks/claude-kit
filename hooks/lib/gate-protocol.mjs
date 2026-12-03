@@ -9,7 +9,7 @@
 
 import { LABEL_CHECK, LABEL_REQUIREMENTS } from './dispatch-label.mjs';
 import { TOKENS } from './gate-tokens.mjs';
-import { jobsSection } from './gate-jobs.mjs';
+import { jobIds, jobsSection } from './gate-jobs.mjs';
 import { STALE_TABLE_CHECK } from './capability-stale.mjs';
 import { DIFFICULTY_CHECK } from '../dispatch-difficulty.mjs';
 import { acceptedValueLines, tierBands } from './difficulty.mjs';
@@ -212,6 +212,9 @@ export function gateDigest(gates = GATES) {
   ];
 }
 
+// The job tag names its ids from the capability table, so the id list is never a copy of the table.
+const tagMeaning = (t) => (t === TOKENS.job ? `${t.meaning}; ids: ${jobIds().join(', ')}` : t.meaning);
+
 export function gateText(name, { root } = {}) {
   const gate = GATES[name];
   if (!gate) return null;
@@ -224,7 +227,7 @@ export function gateText(name, { root } = {}) {
     'REQUIREMENTS',
     ...gate.checks.flatMap((c) => checkLines(c, root)),
     ...(gate.reminder ? ['', `REMEMBER: ${gate.reminder}`] : []),
-    ...(tags.length ? ['', 'ACCEPTED TAG FORMS (exact; in the prompt unless noted)', ...tags.map((t) => `  ${t.form}  `.padEnd(TAG_COLUMN) + t.meaning)] : []),
+    ...(tags.length ? ['', 'ACCEPTED TAG FORMS (exact; in the prompt unless noted)', ...tags.map((t) => `  ${t.form}  `.padEnd(TAG_COLUMN) + tagMeaning(t))] : []),
     ...(name === 'agent' ? ['', ...jobsSection({ root })] : []),
     '',
   ].join('\n');

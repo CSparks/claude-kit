@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { ENV, ROOT, adopted, cleanup, fixtureKit as ladderKit, hook, isoDaysAgo, reporter, tmpDir } from './test-harness.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
 import { GATES, gateText } from './lib/gate-protocol.mjs';
+import { readLadder } from '../scripts/dispatch-ladder.mjs';
 import { FIELDS as DIFFICULTY_FIELDS, RUBRIC_LINES, TIERS, parseDifficulty } from './lib/difficulty.mjs';
 import * as protocol from './lib/gate-protocol.mjs';
 import * as capabilityStale from './lib/capability-stale.mjs';
@@ -66,6 +67,8 @@ try {
   ok('q gates agent prints every tag form exactly', Object.values(TOKENS).filter((t) => GATES.agent.checks.some((c) => c.tokens.includes(t))).every((t) => agent.stdout.includes(t.form)));
   ok('q gates agent states the canonical description form', agent.stdout.includes('[Sonnet 5.5]'));
   const agentLines = agent.stdout.split('\n');
+  const jobTag = agentLines.find((l) => l.startsWith(`  ${TOKENS.job.form}`)) || '';
+  ok('q gates agent names every capability-table job id on the job tag line (KIT-T1745)', Object.keys(readLadder().jobs).length > 0 && Object.keys(readLadder().jobs).every((id) => jobTag.includes(id)));
   const tierLine = agentLines.find((l) => l.includes('Accepted tier names')) || '';
   ok('q gates agent names every tier the difficulty validator accepts (KIT-T1475)', TIERS.length === 4 && TIERS.every((t) => tierLine.split(/[:|]/).map((s) => s.trim()).includes(t)));
   ok('every printed tier name passes the validator, and no refused alias is printed as a tier',

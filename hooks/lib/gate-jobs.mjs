@@ -3,6 +3,7 @@
 // The table is read from the ladder (scripts/dispatch-ladder.mjs) and the default jobs from the agent definitions
 // (definitionJob); nothing here carries a copy of either.
 //   RESOLVE_COMMAND          -> the one-job lookup, in the form a project session runs
+//   jobIds()                 -> the capability table's job ids, in table order
 //   jobsSection({ root })    -> printable lines; agent types are the kit's (`claude-kit:<name>`) and <root>/.claude/agents
 
 import { existsSync, readdirSync } from 'node:fs';
@@ -29,6 +30,8 @@ function agentTypes(dirs) {
 
 const useText = (row) => (row.use || '').split(/;\s|\.\s/)[0].slice(0, MAX_USE);
 const familyText =(row) => (row ? `${row.family}${row.fallback ? ` (fallback ${row.fallback})` : ''}${row.explicit_only ? ' explicit only' : ''}` : 'not in the table');
+
+export const jobIds = () => Object.keys(readLadder().jobs);
 
 export function jobsSection({ root } = {}) {
   const ladder = readLadder();

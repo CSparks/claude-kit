@@ -12,7 +12,9 @@ const call = (input) => run(d, { jobless: true, subagent_type: 'general-purpose'
 expect('blocks a dispatch naming no job', call({ model: 'sonnet', prompt: 'x' }).code, 2);
 const noJob = call({ model: 'sonnet', prompt: 'x' }).err;
 expect('the no-job block lists the job ids', /Job ids: .*targeted-change.*fix/.test(noJob) ? 1 : 0, 1);
-expect('blocks an unknown job id', call({ model: 'sonnet', prompt: 'x [job: nonesuch]' }).code, 2);
+const unknown = call({ model: 'sonnet', prompt: 'x [job: feature]' });
+expect('blocks an unknown job id', unknown.code, 2);
+expect('the unknown-job block lists the table job ids, not only the example tag', /Job ids: .*targeted-change.*fix.*research/.test(unknown.err) ? 1 : 0, 1);
 expect('job + matching model passes', call({ model: 'sonnet', prompt: 'x [job: fix]' }).code, 0);
 expect('the job may ride in the description label', call({ model: 'sonnet', description: '[sonnet] x [job: fix]', prompt: 'x' }).code, 0);
 const higher = call({ model: 'opus', prompt: 'x [job: fix]' });
