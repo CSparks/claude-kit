@@ -19,6 +19,7 @@
 //   recordToolWrite(root, rel, hash, now, writer)                    -> add a confirmed entry
 //   recordPredictedWrite(root, rel, file, toolInput, writer, now)    -> add the unconfirmed entries for the content `toolInput` leaves
 //   toolWriteProves(root, rel, sinceMs, currentHash, byWriter, { ownConfirmed }) -> true when another writer's tool (or, with ownConfirmed, `byWriter`'s confirmed one) left `currentHash` (one hash or a list) in `rel` since `sinceMs`
+//   holdsLastToolWrite(root, rel)                                    -> true when the file holds its latest confirmed tool write's content
 //   contentHashVariants(root, rel)                                   -> the file's hash as is, with LF and with CRLF endings (git rewrites endings on a stash pop)
 //   movedWrite(root, rel, session)                                   -> true when git stages `rel` as the rename of a path whose confirmed entry holds exactly the staged content
 //   cleanWriters(root, rel, currentHash)                             -> writers whose predicted write left `currentHash` and started from committed or their own clean-based text
@@ -142,6 +143,19 @@ export function toolWriteProves(root, rel, sinceMs, currentHash, byWriter = '', 
   const hashes = [currentHash].flat().filter(Boolean);
   return hashes.length > 0 && toolWriteEntries(root, rel).some((e) => hashes.includes(e.h) && !(byWriter && sameWriterId(e.w, byWriter) && !(ownConfirmed && e.c === true))
     && (e.ts || 0) >= sinceMs - (e.c ? CONFIRMED_SLACK_MS : 0));
+}
+
+/**
+ * True when `rel` holds exactly the content its latest CONFIRMED Edit or Write left (any writer; as is, LF or CRLF): bytes
+ * pre-write judged, so whatever put them back (a stash pop, another writer's restore during this call) authored nothing
+ * (KIT-T1736, KIT-T1737). An older recorded write's content does not count.
+ */
+export function holdsLastToolWrite(root, rel) {
+  const confirmed = toolWriteEntries(root, rel).filter((e) => e.c === true);
+  if (!confirmed.length) return false;
+  const lastTs = Math.max(...confirmed.map((e) => e.ts || 0));
+  const last = new Set(confirmed.filter((e) => (e.ts || 0) === lastTs).map((e) => e.h));
+  return contentHashVariants(root, rel).some((h) => last.has(h));
 }
 
 /**

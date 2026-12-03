@@ -9,7 +9,8 @@
 // ledger, tool-write-record.mjs): another writer's concurrent edit, judged by pre-write, never the call's (KIT-T888).
 // A file holding another writer's predicted content whose confirmation has not landed yet waits for it (lib/settle-writes.mjs, KIT-T1010).
 // A file git put back (content equal to HEAD, a blob a reachable commit holds for that path or an earlier Edit's content, in a call that runs git) is no write either
-// (lib/restored-content.mjs, KIT-T982), and so is a byte-identical git rename (lib/identical-renames.mjs, KIT-T991).
+// (lib/restored-content.mjs, KIT-T982), and so is a byte-identical git rename (lib/identical-renames.mjs, KIT-T991), and so is a
+// file git put back to its latest confirmed Edit or Write content, by this call or another writer during it (KIT-T1736).
 // A snapshot that cannot be taken (git status fails in an adopted repo) is a check that could not complete: Post exits 2 and says so
 // (KIT-T1271). Check-id source-shell-write. Post exits 2 to show the message. No-ops on unadopted repos; any other error fails open.
 
@@ -19,7 +20,7 @@ import { snapshotDirty, handWrittenSources, headOf, contentHashOf } from './lib/
 import { ignoreSnapshot } from './lib/ignore-state.mjs';
 import { addHandWrites } from './lib/hand-writes.mjs';
 import { toolWriteProves, writerId } from './lib/tool-writes.mjs';
-import { restoredSources } from './lib/restored-content.mjs';
+import { restoredSources, restoresLastToolWrite } from './lib/restored-content.mjs';
 import { hasPendingPrediction, settleOwned, settleMsFromEnv } from './lib/settle-writes.mjs';
 import { unmovedHandWrites } from './lib/identical-renames.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
@@ -80,7 +81,7 @@ try {
   }
   const changed = await settleOwned(candidates, { pending: awaitsConfirmation, proven: toolWrote, maxMs: settleMsFromEnv() });
   const restored = restoredSources(root, changed, command, { session: sid });
-  const written = unmovedHandWrites(root, changed.filter((rel) => !restored.has(rel)));
+  const written = unmovedHandWrites(root, changed.filter((rel) => !restored.has(rel) && !restoresLastToolWrite(root, rel)));
   if (written.length) {
     addHandWrites(root, sid, written);
     const shown = written.slice(0, SHOWN_MAX);

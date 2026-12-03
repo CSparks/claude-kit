@@ -12,12 +12,14 @@
 // --no-filters` prints), so no clean filter runs; any git failure means "not restored".
 //
 //   restoredSources(root, rels, command, { session, now }) -> Set of the paths in `rels` that git restored
+//   restoresLastToolWrite(root, rel) -> true when git put back the content `rel`'s latest confirmed Edit or Write left
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { segments } from './shell-segments.mjs';
 import { leaderOf } from './inert-command.mjs';
 import { toolWriteEntries } from './tool-write-ledger.mjs';
+import { holdsLastToolWrite } from './tool-writes.mjs';
 import { blobId, committedPathContent, headBlobs, variants } from './history-blobs.mjs';
 import { restoreTreeCall } from './restore-tree-call.mjs';
 
@@ -48,6 +50,16 @@ function replaysOwnWrite(root, rel, session, now) {
   if (!session || !bytes.length) return false;
   const recorded = sessionHashes(root, rel, session, now);
   return bytes.some((b) => recorded.has(sha1(b))) && inObjectStore(root, bytes.slice(0, 2).map(blobId));
+}
+
+/**
+ * True when `rel` holds the content its latest confirmed Edit or Write left (any writer) and git's object store holds those
+ * bytes: a stash pop or checkout put back bytes pre-write judged, whether this call ran it or another writer did while the
+ * call ran (KIT-T1736). Content git never stored, or an older Edit's content, is no restore.
+ */
+export function restoresLastToolWrite(root, rel) {
+  const bytes = variants(root, rel);
+  return bytes.length > 0 && holdsLastToolWrite(root, rel) && inObjectStore(root, bytes.slice(0, 2).map(blobId));
 }
 
 export function restoredSources(root, rels, command, { session = '', now = Date.now() } = {}) {
