@@ -18,9 +18,10 @@ const RUN = `${process.pid}-${Date.now()}`;
 
 const bugStore = project('BUG');
 const holders = process.env.CLAUDE_KIT_HOLDERS_DIR;
-const shared = { CLAUDE_KIT_REGISTRY: TMP_REG, CLAUDE_KIT_BUG_STORE: bugStore, CLAUDE_KIT_LADDER_ROOT: FRESH_KIT, CLAUDE_KIT_ALLOW_FABLE: '', CLAUDE_KIT_HOLDERS_DIR: holders };
+const turnState = tmpDir('dry-turn-state-');
+const shared = { CLAUDE_KIT_REGISTRY: TMP_REG, CLAUDE_KIT_BUG_STORE: bugStore, CLAUDE_KIT_LADDER_ROOT: FRESH_KIT, CLAUDE_KIT_ALLOW_FABLE: '', CLAUDE_KIT_HOLDERS_DIR: holders, CLAUDE_KIT_TURN_STATE: turnState };
 Object.assign(process.env, shared);
-const liveEnv = { ...shared, CLAUDE_KIT_TURN_STATE: tmpDir('dry-live-state-') };
+const liveEnv = shared;
 
 const tickets = () => readdirSync(join(bugStore, '.ai', 'tickets')).filter((n) => n.endsWith('.md'));
 const capture = async (args, cwd) => {
@@ -82,6 +83,27 @@ try {
   ok('reply dry run: the SESSION anchor is untouched', readFileSync(join(repo, '.ai', 'SESSION.md'), 'utf8') === anchorBefore);
   ok('live land-alert blocks the same reply after the dry run (no alert marker written)', stop('land-alert.mjs', txLand, quiet).code === REFUSED);
   ok('live flush passes the same turn and notes the landing in the anchor', stop('flush.mjs', txLand, quiet).code === 0 && /landed [0-9a-f]{7}/.test(readFileSync(join(repo, '.ai', 'SESSION.md'), 'utf8')));
+
+  const asked = 'Fix the kerb seam, it does not look right.';
+  const txReq = transcript(dir, asked, Date.now() - MINUTE_MS);
+  const busy = 'Looking into the kerb seam now.';
+  const stateBefore = readdirSync(turnState).length;
+  delete process.env.CLAUDE_KIT_BUG_STORE;
+  const dryReq = await capture(['reply', '--draft', draft('req.txt', busy), '--transcript', txReq], repo);
+  ok('reply dry run: an uncaptured request is refused by request-gate', dryReq.code === REFUSED && dryReq.out.includes('== request-gate =='));
+  ok('reply dry run: no turn state was written', readdirSync(turnState).length === stateBefore);
+  const liveReq = hook('request-gate.mjs', { hook_event_name: 'Stop', session_id: 'live-req', transcript_path: txReq, last_assistant_message: busy }, repo, { ...liveEnv, CLAUDE_KIT_BUG_STORE: '' });
+  process.env.CLAUDE_KIT_BUG_STORE = bugStore;
+  ok('live request-gate blocks the same reply after the dry run', liveReq.code === REFUSED);
+  const captured = `${busy} [no-capture: fixture]`;
+  const dryCaptured = await capture(['reply', '--draft', draft('req-ok.txt', captured), '--transcript', transcript(dir, asked, Date.now() - MINUTE_MS)], repo);
+  ok('reply dry run: the same request with a capture receipt passes request-gate', !dryCaptured.out.includes('== request-gate =='));
+
+  const faults = 'Two known faults are still open: the kerb seam and the bridge gap.';
+  const txFault = transcript(dir, 'How are the roads?', Date.now() - MINUTE_MS);
+  const dryFault = await capture(['reply', '--draft', draft('fault.txt', faults), '--transcript', txFault], repo);
+  ok('reply dry run: open faults with no agent working them are refused by open-fault-dispatch', dryFault.code === REFUSED && dryFault.out.includes('== open-fault-dispatch =='));
+  ok('live open-fault-dispatch blocks the same reply after the dry run', stop('open-fault-dispatch.mjs', txFault, faults).code === REFUSED);
 
   const bare = tmpDir('dry-bare-');
   execFileSync('git', ['init', '-q'], { cwd: bare });

@@ -32,7 +32,7 @@ function refusal(what, blocks) {
   return [
     '',
     `REFUSED: this ${what} fails ${count} check${count === 1 ? '' : 's'}; every one is listed so a single rewrite passes them all.`,
-    'Each check is the live hook, run on the draft; nothing is filed, queued or remembered by the run.',
+    'Each check is the live hook, run on the draft with what it remembers of this session; the run files, queues and remembers nothing.',
     '',
     blocks.map((b) => `== ${b.gate} ==\n${cleaned(b.text)}`).join('\n\n'),
     '',
@@ -79,9 +79,8 @@ export async function replyDraft(file, { cwd, transcript, out, err }) {
     for (const w of warnings) out.write(`WARN ${w}\n`);
     return REFUSED;
   }
-  out.write('PASS: every Stop check accepts this reply as a first send.\n');
+  out.write('PASS: every Stop check accepts this reply.\n');
   for (const w of warnings) out.write(`WARN ${w}\n`);
-  out.write('NOTE: a block the live hook already gave this session does not repeat there; the dry run always judges the draft as a first sighting.\n');
   return 0;
 }
 

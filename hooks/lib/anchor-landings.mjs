@@ -84,8 +84,10 @@ export function noteLandings(store, turnStartMs, { now = new Date() } = {}) {
   const result = { noted: [], shas: [], failed: false };
   if (!turnStartMs || !existsSync(join(store, '.ai'))) return result;
   try {
+    const dry = isGateDryRun();
     for (const { line, sha } of unnoted(store, turnStartMs, now.getTime())) {
-      if (!isGateDryRun()) writeSession(store, line, { now, backup: false });
+      if (!dry) writeSession(store, line, { now, backup: false });
+      if (!dry && !isNoted(store, sha)) continue;
       result.noted.push(line);
       result.shas.push(sha);
     }

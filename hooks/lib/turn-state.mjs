@@ -9,10 +9,12 @@
 // later-running Stop hook stashed in the same object. A slot gives land-alert its own file so the
 // two never race. The default slot keeps the original `<repo>.json` filename (back-compat for the
 // existing review-count snapshot).
+// A gate dry run (lib/gate-dry-flag.mjs) reads the state as the live hook does and writes none of it.
 
 import { appendFileSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
+import { isGateDryRun } from './gate-dry-flag.mjs';
 
 export const stateDir = () => process.env.CLAUDE_KIT_TURN_STATE || join(tmpdir(), 'claude-kit-turnstate');
 const repoKey = (root) => String(root).replace(/[:\\/ ]/g, '-').replace(/^-+/, '') || 'root';
@@ -27,6 +29,7 @@ function turnStatePath(root, slot = '') {
 const recordsPath = (root, slot) => join(stateDir(), `${repoKey(root)}.${slot}.jsonl`);
 
 export function appendTurnRecord(root, slot, record) {
+  if (isGateDryRun()) return;
   try {
     const p = recordsPath(root, slot);
     mkdirSync(dirname(p), { recursive: true });
@@ -80,6 +83,7 @@ export function readTurnState(root, slot = '') {
 }
 
 export function clearTurnState(root, slot = '') {
+  if (isGateDryRun()) return;
   try {
     rmSync(turnStatePath(root, slot), { force: true });
   } catch {
@@ -88,6 +92,7 @@ export function clearTurnState(root, slot = '') {
 }
 
 export function writeTurnState(root, state, slot = '') {
+  if (isGateDryRun()) return;
   try {
     const p = turnStatePath(root, slot);
     mkdirSync(dirname(p), { recursive: true });

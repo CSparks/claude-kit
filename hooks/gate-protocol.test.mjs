@@ -122,7 +122,7 @@ try {
   const unknown = q('gates', 'nope');
   ok('an unknown gate exits 1 and names the valid ones', unknown.status === 1 && unknown.stderr.includes('agent, plan, question'));
   ok('gateText of an unknown name is null', gateText('nope') === null);
-  ok('q --help lists the gates verb', q('--help').stdout.includes('gates [agent|plan|question|source]'));
+  ok('q --help lists the gates verb and its dry runs', q('--help').stdout.includes('gates [agent|plan|question|source|reply]') && q('--help').stdout.includes('gates agent|question|reply --draft'));
   const source = q('gates', 'source');
   ok('q gates source names the check and the move-lines verb for a file split (KIT-T1155)',
     source.status === 0 && /^ {2}source-shell-write\s+source changes through Edit and Write/m.test(source.stdout) && source.stdout.includes('move-lines <source> <ranges>=<dest>'));
