@@ -1,9 +1,48 @@
 // The block-triage rule every gate block carries (KIT-T920, GG-D053): on ANY hook block the agent answers
 // "process failure, kit bug, or known kit bug with the fix in progress?" in its next reply, before anything else.
 // One definition, appended by excludeFooter (most gates) and by triageFooter (gates that print no exclusion footer).
+//
+// The full rule (TRIAGE_LINE) prints until the session transcript shows it reached the agent once (a tool error or a
+// Stop feedback message holding it); after that a block carries the one-line TRIAGE_SHORT. A hook with no transcript
+// path in its payload always prints the full rule.
+//
+//   triageText(transcript)  -> TRIAGE_LINE or TRIAGE_SHORT for that session (the payload's transcript by default)
+//   triageFooter()          -> the triage text as a footer
+//   stripTriage(text)       -> text without either form
+
+import { readFileSync } from 'node:fs';
+import { hookTranscript } from './hook-transcript.mjs';
 
 export const TRIAGE_ANSWERS = ['PROCESS FAILURE', 'KIT BUG', 'KNOWN KIT BUG, FIX IN PROGRESS'];
 
-export const TRIAGE_LINE = 'BLOCK TRIAGE (KIT-D154): in your next reply say which of three this is. PROCESS FAILURE (you broke a rule the gate enforces): ticket the root cause and a prevention that stops the recurrence. KIT BUG (the gate misfired, missed or printed too little): ticket it and dispatch the fix agent this turn (KIT-D145). KNOWN KIT BUG, FIX IN PROGRESS: name the open ticket id and the agent working it; no new ticket, no new dispatch.';
+const FULL_RULE_MARK = 'ticket the root cause and a prevention that stops the recurrence';
 
-export const triageFooter = () => `\n${TRIAGE_LINE}\n`;
+export const TRIAGE_LINE = `BLOCK TRIAGE (KIT-D154): in your next reply say which of three this is. PROCESS FAILURE (you broke a rule the gate enforces): ${FULL_RULE_MARK}. KIT BUG (the gate misfired, missed or printed too little): ticket it and dispatch the fix agent this turn (KIT-D145). KNOWN KIT BUG, FIX IN PROGRESS: name the open ticket id and the agent working it; no new ticket, no new dispatch.`;
+
+export const TRIAGE_SHORT = 'BLOCK TRIAGE (KIT-D154): say first in your next reply whether this is a PROCESS FAILURE, a KIT BUG, or a KNOWN KIT BUG, FIX IN PROGRESS (the full rule came with this session\'s first block).';
+
+// A transcript entry the agent was shown: a user-role entry (a tool result or a hook's Stop feedback).
+function shownEntry(line) {
+  try {
+    return JSON.parse(line)?.type === 'user';
+  } catch {
+    return false;
+  }
+}
+
+function ruleShown(transcript) {
+  if (!transcript) return false;
+  try {
+    const text = readFileSync(transcript, 'utf8');
+    if (!text.includes(FULL_RULE_MARK)) return false;
+    return text.split('\n').some((line) => line.includes(FULL_RULE_MARK) && shownEntry(line));
+  } catch {
+    return false;
+  }
+}
+
+export const triageText = (transcript = hookTranscript()) => (ruleShown(transcript) ? TRIAGE_SHORT : TRIAGE_LINE);
+
+export const triageFooter = () => `\n${triageText()}\n`;
+
+export const stripTriage = (text) => String(text).replace(TRIAGE_LINE, '').replace(TRIAGE_SHORT, '');

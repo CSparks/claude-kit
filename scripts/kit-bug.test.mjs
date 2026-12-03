@@ -15,7 +15,7 @@ mkdirSync(join(store, '.ai', 'tickets'), { recursive: true });
 copyFileSync(join(KIT, '.ai', 'config.yml'), join(store, '.ai', 'config.yml'));
 const env = { CLAUDE_KIT_BUG_STORE: store, CLAUDE_KIT_TURN_STATE: tmpDir('kit-turn-'), CLAUDE_KIT_SEARCH_LOG_DIR: tmpDir('kit-slog-') };
 process.env.CLAUDE_KIT_BUG_STORE = store;
-const { fileKitBug, openKitBugs, openKitBugPage, kitStoreRoot, kitBugBlock, STANDING_KIT_AGENT } = await import('./kit-bug.mjs');
+const { fileKitBug, fileProcessFailure, filingNote, openKitBugs, openKitBugPage, kitStoreRoot, kitBugBlock, STANDING_KIT_AGENT } = await import('./kit-bug.mjs');
 const { reportHookCrash } = await import('../hooks/compat-core.mjs');
 
 let pass = 0;
@@ -230,6 +230,22 @@ await test('kit bugs list by priority, then asked count, then newest; the block 
   assert.match(block[0], /dispatch a fix agent for each now/);
   assert.doesNotMatch(block.join('\n'), /awaiting a bill of work|only inside a signed bill/);
   assert.doesNotMatch(block.join('\n'), /dispatch required/);
+});
+
+await test('a process failure is one ticket per gate and session; a repeat says nothing new was filed (KIT-T1733)', () => {
+  const before = tickets().length;
+  const first = fileProcessFailure({ gate: 'prose-ask', sessionId: 'sess-a', title: 'PROCESS FAILURE: prose ask', detail: 'What do you want?', project: 'game' });
+  assert.equal(first.created, true);
+  assert.match(first.note, new RegExp(`filed as a process failure in the kit store \\(${first.id}\\)`));
+  const again = fileProcessFailure({ gate: 'prose-ask', sessionId: 'sess-a', title: 'PROCESS FAILURE: prose ask', detail: 'How should it sound?', project: 'game' });
+  assert.equal(again.created, false);
+  assert.equal(again.id, first.id);
+  assert.doesNotMatch(again.note, /filed as a process failure/);
+  assert.match(again.note, new RegExp(`counted on the session's open process-failure ticket ${first.id}; nothing new was filed`));
+  assert.equal(tickets().length, before + 1);
+  assert.match(read(tickets().find((n) => n.startsWith(`${first.id}-`))), /seen again in game: How should it sound\?/);
+  assert.equal(fileProcessFailure({ gate: 'prose-ask', sessionId: 'sess-b', title: 'PROCESS FAILURE: prose ask', detail: 'x' }).created, true, 'another session files its own');
+  assert.equal(filingNote(null), 'Nothing was filed in the kit store.');
 });
 
 cleanup();

@@ -4,6 +4,7 @@
 // kit's own store; orient lists the open ones with the order to dispatch a fix agent for each now (KIT-D145). Never throws: filing is best-effort and must not cost the caller.
 //
 //   fileKitBug({ shape, title, detail, project }) -> { id, created } | null
+//   fileProcessFailure({ gate, sessionId, title, detail, project }) -> { id, created, note }: one ticket per gate and session
 //   commentKitBug({ shape, text, project })       -> { id } | null: a comment on the OPEN ticket of that shape, never a new ticket
 //   openKitBugs(limit)                            -> [{ id, title, status, priority, queued }] most urgent first; queued = labelled kit-queue: the kit agent owns it and no session is blamed for it
 //   openKitBugFor(root, shape)                    -> { path, text } of the open ticket of that shape, or null
@@ -80,6 +81,22 @@ export function fileKitBug({ shape, title, detail = '', project = '', kind = 'bu
   } catch {
     return null;
   }
+}
+
+/**
+ * A gate's process-failure filing: one open ticket per gate and session, every later block of that session a
+ * "seen again" line on it. `note` is the sentence the gate prints, true to what happened: a new ticket, the
+ * session's open ticket counted again (nothing new to dispatch), or nothing filed.
+ */
+export function fileProcessFailure({ gate, sessionId, title, detail = '', project = '' }) {
+  const filed = fileKitBug({ shape: `process-failure:${gate}:${sessionId || 'nosession'}`, title, detail, project });
+  return { ...filed, note: filingNote(filed) };
+}
+
+export function filingNote(filed) {
+  if (!filed) return 'Nothing was filed in the kit store.';
+  if (filed.created) return `This stop is filed as a process failure in the kit store (${filed.id}).`;
+  return `This stop is counted on the session's open process-failure ticket ${filed.id}; nothing new was filed, so it needs no new ticket and no new dispatch.`;
 }
 
 export function commentKitBug({ shape, text, project = '' }) {

@@ -28,6 +28,7 @@ import {
 import { frameworkStores } from '../scripts/q-framework.mjs';
 import { assistantTextOf } from './lib/assistant-text.mjs';
 import { routedByCommand, routedByDispatch } from './lib/request-routing.mjs';
+import { requestSignal } from './lib/request-signal.mjs';
 import { resolve } from 'node:path';
 
 // Built-in defaults — overridable/extendable via `capture.signals` in .ai/config.yml.
@@ -92,8 +93,7 @@ async function main() {
   const turnStartMs = parsed.turnStartMs || Number(snapshot.ts) || 0;
   if (!lastUser) process.exit(0);
 
-  const hit = cfg.signals.find((re) => re.test(lastUser));
-  if (!hit) process.exit(0);                            // not request-shaped
+  if (!requestSignal(cfg.signals, lastUser)) process.exit(0); // not request-shaped
 
   const promptKey = `${turnStartMs}:${lastUser.slice(0, 200)}`;
   const answered = (readTurnState(root, ROUTED_SLOT) || {}).keys || [];

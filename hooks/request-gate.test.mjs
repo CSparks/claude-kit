@@ -325,5 +325,25 @@ for (const [store, file] of [['decisions', 'MAR-D013-overworld.md'], ['requests'
   const e = turn();
   expect('the claude-kit store always counts', run(e.d, { transcript_path: e.file }, env).code, 0);
 }
+// 24. storytelling and design description are not requests, on the built-in signals and on a project's own list
+//     that carries the time phrases (road-generator's capture.signals); a time phrase in an ask still blocks
+{
+  const STORY = "So it's alien technology. An acient race of aliens seeds organic life on planets because it must consume organic life, but there was a kink in the plan at some point. Yadda yadda, almost everyone disappeared and very little of humanity remains.";
+  const PROJECT_SIGNALS = ["we should", "in the future", "eventually", "at some point", "down the (road|line)"];
+  const withSignals = () => {
+    const d = makeRepo();
+    writeFileSync(join(d, '.ai', 'config.yml'), `capture:\n  enabled: true\n  mode: block-once\n  signals:\n${PROJECT_SIGNALS.map((s) => `    - "${s}"`).join('\n')}\n`);
+    return d;
+  };
+  const verdict = (d, text) => run(d, { transcript_path: writeTranscript(d, text, 'ok', new Date().toISOString()) }).code;
+  expect('the alien design story is not a request (built-in signals)', verdict(makeRepo(), STORY), 0);
+  expect('the alien design story is not a request (a project list with "at some point")', verdict(withSignals(), STORY), 0);
+  expect('a past-tense "eventually" in a story is not a request', verdict(withSignals(), 'Eventually the colony ship ran dry and the crew scattered.'), 0);
+  expect('"at some point we should add X" still blocks (project list)', verdict(withSignals(), 'At some point we should add a minimap.'), 2);
+  expect('"eventually you could add X" still blocks on a time phrase alone', verdict(withSignals(), 'Eventually you could add rain to the tropics.'), 2);
+  expect('"down the road the city needs X" still blocks', verdict(withSignals(), 'Down the road the city needs a subway.'), 2);
+  expect('"at some point we should add X" still blocks (built-in signals)', verdict(makeRepo(), 'At some point we should add a minimap.'), 2);
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASS');
 process.exit(failures ? 1 : 0);

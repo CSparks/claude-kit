@@ -2,6 +2,7 @@
 // `payload()` is the normal entry point; it never throws (a missing/malformed
 // payload yields {} so a hook fails open).
 
+import { noteTranscript } from './hook-transcript.mjs';
 import { setShellCwd } from './paths.mjs';
 import { commandCwd } from './shell-cwd.mjs';
 
@@ -21,6 +22,7 @@ export async function payload() {
   try {
     const p = JSON.parse(await readStdin());
     if (SHELL_TOOLS.has(p.tool_name) && typeof p.tool_input?.command === 'string') setShellCwd(commandCwd(p.tool_input.command));
+    noteTranscript(p);
     return p;
   } catch {
     return {};

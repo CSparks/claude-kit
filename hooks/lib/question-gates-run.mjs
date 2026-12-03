@@ -12,7 +12,7 @@
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TRIAGE_LINE } from './block-triage.mjs';
+import { stripTriage, triageText } from './block-triage.mjs';
 import { BRIEF_MIN_WORDS } from './question-brief.mjs';
 
 const HOOKS = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,7 +51,7 @@ export async function runQuestionGates(payload, { cwd = process.cwd(), env = pro
 }
 
 export function consolidatedBlock(blocks) {
-  const body = blocks.map((b) => `== ${b.gate} ==\n${b.text.replace(TRIAGE_LINE, '').trim()}`);
+  const body = blocks.map((b) => `== ${b.gate} ==\n${stripTriage(b.text).trim()}`);
   return [
     '',
     `BLOCKED: this questionnaire fails ${blocks.length} check${blocks.length === 1 ? '' : 's'}; every one is listed so a single rewrite passes them all.`,
@@ -60,7 +60,7 @@ export function consolidatedBlock(blocks) {
     '',
     body.join('\n\n'),
     '',
-    TRIAGE_LINE,
+    triageText(),
     '',
   ].join('\n');
 }

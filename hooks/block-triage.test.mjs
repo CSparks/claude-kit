@@ -3,12 +3,12 @@
 // print it on a live block.
 // Run: node hooks/block-triage.test.mjs
 
-import { readdirSync, readFileSync, mkdirSync } from 'node:fs';
+import { readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { ENV, HOOKS, cleanup, git, identify, reporter, repo } from './test-harness.mjs';
-import { TRIAGE_ANSWERS, TRIAGE_LINE, triageFooter } from './lib/block-triage.mjs';
+import { TRIAGE_ANSWERS, TRIAGE_LINE, TRIAGE_SHORT, stripTriage, triageFooter, triageText } from './lib/block-triage.mjs';
 import { excludeFooter } from './lib/exclusions.mjs';
 
 const { ok, done } = reporter('block-triage');
@@ -19,7 +19,7 @@ const NOT_A_GATE = new Map([
 ]);
 // A gate whose text is built by a helper module of its own.
 const MESSAGE_MODULE = new Map([['question-brief-audit.mjs', 'lib/question-audit.mjs'], ['question-gates.mjs', 'lib/question-gates-run.mjs']]);
-const REACHES_FOOTER = /\b(?:excludeFooter|triageFooter)\(|\bTRIAGE_LINE\b/; // a call, so a bare import or re-export does not count
+const REACHES_FOOTER = /\b(?:excludeFooter|triageFooter|triageText)\(|\bTRIAGE_LINE\b/; // a call, so a bare import or re-export does not count
 
 try {
   ok('the line names all three answers and their remedies', TRIAGE_ANSWERS.every((a) => TRIAGE_LINE.includes(a)) && TRIAGE_ANSWERS.length === 3 && /KIT-D145/.test(TRIAGE_LINE) && /open ticket id and the agent/.test(TRIAGE_LINE));
@@ -60,6 +60,29 @@ try {
   ok('a live branch-guard block prints the triage line', blockedBranch.status === 2 && blockedBranch.stderr.includes(TRIAGE_LINE));
   const allowed = live('query-gate.mjs', d, { tool_input: { command: 'npm run build' } });
   ok('control: an allowed command prints no triage line', allowed.status === 0 && !allowed.stderr.includes('BLOCK TRIAGE'));
+
+  // Once per session: the full rule until the transcript shows it reached the agent, then the short line.
+  const transcript = (entries) => {
+    const f = join(d, `tx-${Math.random().toString(36).slice(2)}.jsonl`);
+    writeFileSync(f, entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
+    return f;
+  };
+  const toolError = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', is_error: true, content: `BLOCKED: x\n${TRIAGE_LINE}` }] } };
+  const shown = transcript([{ type: 'user', message: { role: 'user', content: 'hi' } }, toolError]);
+  const unseen = transcript([
+    { type: 'user', message: { role: 'user', content: 'hi' } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: TRIAGE_LINE }] } },
+    { type: 'attachment', attachment: { type: 'hook_success', stdout: TRIAGE_LINE } },
+  ]);
+  ok('the short line names all three answers and is not the full rule', TRIAGE_ANSWERS.every((a) => TRIAGE_SHORT.includes(a)) && !TRIAGE_SHORT.includes(TRIAGE_LINE) && TRIAGE_SHORT.length < TRIAGE_LINE.length / 2);
+  ok('no transcript: the full rule', triageText('') === TRIAGE_LINE);
+  ok('a transcript that never showed the rule to the agent: the full rule', triageText(unseen) === TRIAGE_LINE);
+  ok('a transcript whose tool error carried the rule: the short line', triageText(shown) === TRIAGE_SHORT);
+  ok('stripTriage removes either form', !/BLOCK TRIAGE/.test(stripTriage(`a ${TRIAGE_LINE} b`)) && !/BLOCK TRIAGE/.test(stripTriage(`a ${TRIAGE_SHORT} b`)));
+  const firstBlock = live('query-gate.mjs', d, { transcript_path: unseen, tool_input: { command: 'grep -rn physics .ai/decisions/' } });
+  ok('a live block early in a session prints the full rule', firstBlock.status === 2 && firstBlock.stderr.includes(TRIAGE_LINE));
+  const laterBlock = live('query-gate.mjs', d, { transcript_path: shown, tool_input: { command: 'grep -rn physics .ai/decisions/' } });
+  ok('a live block after the rule was shown prints only the short line', laterBlock.status === 2 && laterBlock.stderr.includes(TRIAGE_SHORT) && !laterBlock.stderr.includes(TRIAGE_LINE));
 } finally {
   cleanup();
 }
