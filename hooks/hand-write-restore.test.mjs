@@ -28,6 +28,19 @@ try {
     writeFileSync(join(d, rel), text);
     spawnHook('tool-write-record.mjs', { ...input, hook_event_name: 'PostToolUse', tool_response: {} }, d);
   };
+  // An Edit confirmed a minute before the call: older than the slack a parallel Edit landing inside the call gets
+  // (KIT-T1212), so only a restore rule can excuse its content.
+  process.env.CLAUDE_KIT_TURN_STATE = state;
+  const { recordToolWrite, writerId } = await import('./lib/tool-writes.mjs');
+  const { contentHashOf } = await import('./lib/shell-snapshot.mjs');
+  const EARLIER_MS = 60 * 1000;
+  const earlierEdit = (d, session, rel, text) => {
+    writeFileSync(join(d, rel), text);
+    const root = git(['rev-parse', '--show-toplevel'], d).trim();
+    recordToolWrite(root, rel, contentHashOf(d, rel), Date.now() - EARLIER_MS, writerId(session, ''));
+  };
+  // A command that can write source: the shell edit in a fixture's action is then the call's own (lib/inert-command.mjs).
+  const WRITER = 'node scratch.js';
 
   const reverted = fresh();
   rewrite(reverted, HAND);
@@ -62,7 +75,7 @@ try {
   ok('KIT-T982 control: popping content no Edit or Write ever left is still a hand write', flagged(viaHandPop));
 
   const noGit = fresh();
-  edit(noGit, 'S1', 'src/a.mjs', EDITED);
+  earlierEdit(noGit, 'S1', 'src/a.mjs', EDITED);
   rewrite(noGit, HAND);
   const viaReplay = call(noGit, 'S1', NOT_GENERATOR, () => writeFileSync(join(noGit, 'src', 'a.mjs'), EDITED));
   ok('KIT-T982 control: without git in the command, content an earlier Edit left is not an exemption (KIT-T949)', flagged(viaReplay));
@@ -74,7 +87,7 @@ try {
   ok('control: a restore of one file does not excuse a hand write of another', flagged(viaMixed, 'src/b.mjs') && !viaMixed.stderr.includes('src/a.mjs'));
 
   const neverStored = fresh();
-  edit(neverStored, 'S1', 'src/a.mjs', EDITED);
+  earlierEdit(neverStored, 'S1', 'src/a.mjs', EDITED);
   rewrite(neverStored, HAND);
   const viaUnstored = call(neverStored, 'S1', `git status && ${NOT_GENERATOR}`, () => writeFileSync(join(neverStored, 'src', 'a.mjs'), EDITED));
   ok('KIT-T982 control: Edit content git never stored (no stash, index or commit holds it) is not a restore, git in the command or not', flagged(viaUnstored));
@@ -88,7 +101,7 @@ try {
   ok('byte-identical git mv renames (R100) in a loop with a mkdir are no hand write', clean(viaMove));
 
   const movedEdited = fresh();
-  const viaMoveEdit = call(movedEdited, 'S1', 'mkdir -p legacy && git mv src/a.mjs legacy/a.mjs', () => {
+  const viaMoveEdit = call(movedEdited, 'S1', `mkdir -p legacy && git mv src/a.mjs legacy/a.mjs && ${WRITER}`, () => {
     mkdirSync(join(movedEdited, 'legacy'));
     git(['mv', 'src/a.mjs', 'legacy/a.mjs'], movedEdited);
     writeFileSync(join(movedEdited, 'legacy', 'a.mjs'), 'export const a = 9;\n');
@@ -96,7 +109,7 @@ try {
   ok('control: a git mv followed by a shell edit of the destination is still a hand write', flagged(viaMoveEdit, 'legacy/a.mjs'));
 
   const movedStaged = fresh();
-  const viaMoveStaged = call(movedStaged, 'S1', 'mkdir -p legacy && git mv src/a.mjs legacy/a.mjs', () => {
+  const viaMoveStaged = call(movedStaged, 'S1', `mkdir -p legacy && git mv src/a.mjs legacy/a.mjs && ${WRITER}`, () => {
     mkdirSync(join(movedStaged, 'legacy'));
     git(['mv', 'src/a.mjs', 'legacy/a.mjs'], movedStaged);
     writeFileSync(join(movedStaged, 'legacy', 'a.mjs'), 'export const a = 1;\nexport const z = 3;\n');
