@@ -1,12 +1,13 @@
 // question-brief-audit counts the assistant text directly above the call (KIT-T893, KIT-T1448): the commentary Claude
 // Code shows between tool calls is a thinking block whose signature names "narration", a task notification or hand-back
-// is not a cut, a tool call or its result is, and ordinary thinking is never prose.
+// is not a cut, a tool call or its result is, and ordinary thinking is never prose. A summary held only as commentary fails at
+// any length, and every failing audit is filed as a process failure in the kit store (KIT-D182, KIT-T1741).
 // Run: node hooks/question-brief-narration.test.mjs
 
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adopted, cleanup, reporter, tmpDir } from './test-harness.mjs';
-import { auditAsk } from './question-audit-harness.mjs';
+import { auditAsk, freshState } from './question-audit-harness.mjs';
 import { REAL_FIXED_BRIEF, SHORT_QUESTIONS } from './question-brief-real-fixtures.mjs';
 
 const { ok, done } = reporter('question-brief-narration');
@@ -42,7 +43,7 @@ const HALVES = ['The gusset bolts test fails only with your twelve uncommitted m
 const perReplyBrief = () => pieces.flatMap((piece, i) => [reply(narration(piece), bash(`toolu_${i}`)), result(`toolu_${i}`)]);
 
 try {
-  const all = ask(transcript(entry('user', SETTLED), reply(emptyThinking, text('Still blocked: the other session holds the tree.')), taskNotification, handBack, reply(narration('Checking the log.'), bash('toolu_z')), result('toolu_z'), reply(emptyThinking, narration(REAL_FIXED_BRIEF), call)));
+  const all = ask(transcript(entry('user', SETTLED), reply(emptyThinking, text('Still blocked: the other session holds the tree.')), taskNotification, handBack, reply(narration('Checking the log.'), bash('toolu_z')), result('toolu_z'), reply(emptyThinking, text(REAL_FIXED_BRIEF), call)));
   ok('a summary directly above the call passes after earlier tool calls, a task notification and a hand-back', all.code === 0);
 
   const spread = ask(transcript(entry('user', SETTLED), taskNotification, handBack, ...perReplyBrief(), reply(emptyThinking, call)));
@@ -52,7 +53,8 @@ try {
   ok('control: prose above earlier tool calls is neither counted nor listed in the blocks read', newest.code === 2 && !newest.out.includes('Still blocked') && !newest.out.includes('Checking the log'));
 
   const sameReply = ask(transcript(entry('user', SETTLED), reply(narration(REAL_FIXED_BRIEF), call)));
-  ok('a narration block in the same reply as the call counts', sameReply.code === 0);
+  ok('KIT-D182: a full brief held only as commentary above the call fails and says why', sameReply.code === 2 && sameReply.out.includes('commentary only') && sameReply.out.includes('fails at any length (KIT-D182)'));
+  ok('control: the same brief as reply text passes', ask(transcript(entry('user', SETTLED), reply(text(REAL_FIXED_BRIEF), call))).code === 0);
 
   const privateOnly = ask(transcript(entry('user', SETTLED), reply(privateThinking(REAL_FIXED_BRIEF), call)));
   ok('control: private thinking is never prose, even when its content is a full brief', privateOnly.code === 2);
@@ -65,8 +67,8 @@ try {
 
   const aloneHalf = ask(transcript(entry('user', SETTLED), reply(text(HALVES[0])), reply(call)));
   ok('control: one half of the summary alone is too short', aloneHalf.code === 2);
-  const midTurnNotice = ask(transcript(entry('user', SETTLED), reply(narration(HALVES[0])), taskNotification, reply(narration(HALVES[1])), reply(call)));
-  ok('a task notification between the halves does not cut the summary: the narration on both sides counts', midTurnNotice.code === 0);
+  const midTurnNotice = ask(transcript(entry('user', SETTLED), reply(text(HALVES[0])), taskNotification, reply(text(HALVES[1])), reply(call)));
+  ok('a task notification between the halves does not cut the summary: the text on both sides counts', midTurnNotice.code === 0);
 
   const PARAGRAPHS = [
     'Two levers are on the table: foliage and the parallel road sweep, and both need a decision before the perf agent builds anything.',
@@ -89,12 +91,27 @@ try {
   const onlyNarration = ask(transcript(entry('user', SETTLED), reply(narration(HALVES[0].split(' ').slice(0, 19).join(' ')), call)));
   ok('KIT-T1454: a thin report over narration blocks alone says the transcript holds the platform copy', onlyNarration.code === 2
     && onlyNarration.out.includes('[narration, 19 words]') && onlyNarration.out.includes('Only narration blocks were recorded'));
-  ok('KIT-T1465: the narration note says the copy is judged at 20 words and where to write the summary so it is counted whole', /judged at 20 words instead of 40/.test(onlyNarration.out) && /write the summary as reply text \(not commentary\) directly above the call/.test(onlyNarration.out));
+  ok('KIT-D182: the narration note says a commentary-only summary fails at any length and where to write the summary', /fails at any length \(KIT-D182\)/.test(onlyNarration.out) && /write the summary as reply text \(not commentary\) directly above the call/.test(onlyNarration.out));
   const words = (count) => Array.from({ length: count }, (_, i) => `w${i}`).join(' ');
   const shortened = ask(transcript(entry('user', SETTLED), reply(narration(words(37)), call)));
-  ok('KIT-T1465: a 37-word narration copy (a 170-word summary as stored) passes', shortened.code === 0 && shortened.out.trim() === '');
+  ok('KIT-D182: a 37-word commentary copy (a 170-word summary as stored) fails', shortened.code === 2 && shortened.out.includes('[narration, 37 words]'));
   ok('KIT-T1465: control: the same 37 words as reply text are thin, the 40-word bar applies', ask(transcript(entry('user', SETTLED), reply(text(words(37)), call))).code === 2);
-  ok('KIT-T1465: boundary: a 19-word narration is thin, a 20-word narration passes', ask(transcript(entry('user', SETTLED), reply(narration(words(19)), call))).code === 2 && ask(transcript(entry('user', SETTLED), reply(narration(words(20)), call))).code === 0);
+  ok('KIT-D182: a 400-word commentary-only summary fails; 40 words of reply text pass', ask(transcript(entry('user', SETTLED), reply(narration(words(400)), call))).code === 2 && ask(transcript(entry('user', SETTLED), reply(text(words(40)), call))).code === 0);
+  const STATUS_LINE = 'Stress tests are running and a reviewer agent is checking the 64 Song-mode changes. Two open questions are pending: whether a dropped ensemble\'s track joins behind the existing tracks in each role or takes the lead chair, and whether "Save as ensemble" should capture only the selected tracks or every track with a role. I\'ll handle the smaller points myself.';
+  const incident = ask(transcript(entry('user', SETTLED), reply(emptyThinking, narration(STATUS_LINE), call)));
+  ok('KIT-T1741: the GrooveGrid Chair / Save case, a 60-word commentary status line alone above the call, is a process failure', incident.code === 2 && incident.out.includes('PROCESS FAILURE'), incident.out);
+
+  const store = tmpDir('question-brief-store-');
+  mkdirSync(join(store, '.ai', 'tickets'), { recursive: true });
+  writeFileSync(join(store, '.ai', 'config.yml'), 'ids:\n  key: "KIT"\nuat:\n  default: manual\n');
+  const filed = () => readdirSync(join(store, '.ai', 'tickets')).filter((f) => f.endsWith('.md') && f !== 'INDEX.md');
+  const askFiled = (file, session) => auditAsk({ tool_name: 'AskUserQuestion', tool_use_id: CALL_ID, session_id: session, tool_input: { questions: SHORT_QUESTIONS }, transcript_path: file }, repoDir, { ...freshState(), CLAUDE_KIT_BUG_STORE: store });
+  const firstFiling = askFiled(transcript(entry('user', SETTLED), reply(narration(STATUS_LINE), call)), 'pf-1');
+  ok('KIT-D182: a failing audit files one process-failure ticket in the kit store and names it', firstFiling.code === 2 && filed().length === 1
+    && /PROCESS FAILURE/.test(readFileSync(join(store, '.ai', 'tickets', filed()[0]), 'utf8')) && firstFiling.out.includes('filed as a process failure'), firstFiling.out);
+  const again = askFiled(transcript(entry('user', SETTLED), reply(text(words(12)), call)), 'pf-1');
+  ok('KIT-D182: a second failure in the same session is counted on its open ticket, nothing new filed', again.code === 2 && filed().length === 1 && again.out.includes('counted on the session\'s open process-failure ticket'));
+  ok('KIT-D182: a sound reply-text summary files nothing', askFiled(transcript(entry('user', SETTLED), reply(text(REAL_FIXED_BRIEF), call)), 'pf-2').code === 0 && filed().length === 1);
   const printed = ask(transcript(entry('user', SETTLED), reply(text(words(30)), call)));
   ok('KIT-T1465: a shortfall prints the counted text so it is explained, not just its first words', printed.code === 2 && printed.out.includes('w29') && /Counted 30 words in 1 block/.test(printed.out));
   const beforeTool = ask(transcript(entry('user', SETTLED), reply(text(PARAGRAPHS[0]), bash('toolu_q')), result('toolu_q'), reply(text(thinBlocks[0]), call)));

@@ -51,7 +51,7 @@ export const storeWithDecisions = () => writeDecisions(project('required', 'FQD'
 
 export const option = (label, description) => ({ label, description });
 
-export const question = (text, header = 'Choice', options = [option('(Recommended) Do it now', 'builds on the current approach'), option('Defer it', 'leaves the current approach as it is')]) => ({
+export const question = (text, header = 'Choice', options = [option('(Recommended) Do it now', 'Builds on the current approach, so the harbour scene draws 40 boats this week.'), option('Defer it', 'Leaves the current approach as it is, so the harbour scene keeps its 12 boats.')]) => ({
   header, question: text, multiSelect: false, options,
 });
 

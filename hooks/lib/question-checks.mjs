@@ -1,5 +1,5 @@
 // question-checks — the check ids and thresholds of the questionnaire gates, defined once. The gates
-// (question-gate, reask-gate, ids-described-gate, question-brief-gate, question-brief-audit) import them and `q gates question` prints them
+// (question-gate, reask-gate, ids-described-gate, question-standalone-gate, question-brief-gate, question-brief-audit) import them and `q gates question` prints them
 // (hooks/lib/gate-protocol.mjs), so the printout cannot drift from what a gate enforces (KIT-T898).
 
 export const BRIEF_CHECK = 'question-brief';
@@ -10,6 +10,9 @@ export const GROUNDED_CHECK = 'question-grounded';
 export const BUNDLE_CHECK = 'question-bundle';
 export const WAIT_CHECK = 'question-wait';
 export const SPEAKER_CHECK = 'speaker-names';
+export const STANDALONE_CHECK = 'question-standalone';
+export const STANDALONE_QUESTION_MIN_WORDS = 6;
+export const STANDALONE_OPTION_MIN_WORDS = 6;
 export const WAIT_MAX_SECONDS = 60;
 export const RECOMMENDED_MARKER = '(Recommended)';
 export const IDS_MIN_HITS = 2;

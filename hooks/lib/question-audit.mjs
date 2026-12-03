@@ -4,14 +4,15 @@
 // above the call (KIT-T1448): the text and narration between the last tool call or answer and this call, in the same
 // reply. Text above an earlier tool call, or above an earlier questionnaire's answer, does not count; a re-ask needs its
 // own summary, and so does a resend after a hook refused the call (KIT-T1465). The question fields never count and never carry the summary (RDG-D145).
+// A summary held only as commentary fails at any length (KIT-D182); a failing audit is a process failure the hook files.
 //
 //   auditQuestionnaire(file, call) -> null when the call cannot be audited yet (no questions, or its entry is not in
 //                                     the transcript); else { problems, turn, words } where problems is [] for a sound
 //                                     summary and words is the count judged
-//   auditMessage(audits)           -> the text sent to the model for the thin summaries in `audits`
-//                                     ([{ call, audit }] with a non-empty audit.problems)
+//   auditMessage(audits, filingNote?) -> the text sent to the model for the thin summaries in `audits`
+//                                     ([{ call, audit }] with a non-empty audit.problems), ending with the filing note
 
-import { BRIEF_MIN_NARRATION_WORDS, BRIEF_MIN_WORDS, BRIEF_RULE, briefProblems, wordCount } from './question-brief.mjs';
+import { BRIEF_RULE, briefProblems, wordCount } from './question-brief.mjs';
 import { turnText } from './turn-text.mjs';
 import { BRIEF_CHECK } from './question-checks.mjs';
 import { excludeFooter } from './exclusions.mjs';
@@ -30,14 +31,14 @@ export function auditQuestionnaire(file, call) {
 
 const lines = (problems) => problems.map((p) => `  - ${p.part}: ${p.wanted}`);
 const blocksRead = (turn) => turn.blocks.map((b) => `    [${b.kind}, ${wordCount(b.text)} words] "${b.text.replace(/\s+/g, ' ').slice(0, BLOCK_CHARS)}"`);
-const NARRATION_NOTE = `  Only narration blocks were recorded above the call: Claude Code stores commentary written beside a tool call as a shortened platform copy (a 170-word summary was recorded as 37 words), so the transcript cannot show what you wrote. Such a copy is judged at ${BRIEF_MIN_NARRATION_WORDS} words instead of ${BRIEF_MIN_WORDS}; to be counted whole, write the summary as reply text (not commentary) directly above the call, and repeat it in full on a re-ask.`;
+const NARRATION_NOTE = '  Only narration blocks were recorded above the call: Claude Code stores commentary written beside a tool call as a shortened platform copy (a 170-word summary was recorded as 37 words), and the maintainer sees that copy, or nothing while the dialog is open. A commentary-only summary fails at any length (KIT-D182): write the summary as reply text (not commentary) directly above the call, and repeat it in full on a re-ask.';
 
 function oneAudit({ call, audit }) {
   const header = call.input.questions.map((q) => q?.header || q?.question).filter(Boolean).join(' / ');
   const read = blocksRead(audit.turn);
   const count = `${audit.turn.blocks.length} block${audit.turn.blocks.length === 1 ? '' : 's'}`;
   return [
-    `Questionnaire "${header}": the summary above it is missing or too short`,
+    `Questionnaire "${header}": the summary above it is missing, too short, or commentary only`,
     ...lines(audit.problems),
     `  Counted ${audit.words} words in ${count}: every text and narration block directly above the call, back to the previous tool call or answer (nothing above that counts).${read.length ? ' Blocks counted, oldest first:' : ''}`,
     ...read,
@@ -45,11 +46,12 @@ function oneAudit({ call, audit }) {
   ].join('\n');
 }
 
-export function auditMessage(audits) {
+export function auditMessage(audits, filingNote = '') {
   return [
-    'Question-brief audit (KIT-D153): the questionnaire already reached the maintainer without a plain summary above it.',
+    'PROCESS FAILURE. Question-brief audit (KIT-D153, KIT-D182): the questionnaire already reached the maintainer without a plain summary above it.',
     ...audits.map(oneAudit),
     `Write the summary now, in the same message as the call and directly above it (${BRIEF_RULE}), then re-ask (or tell him what changed) so the answer rests on it. A re-ask, and a resend after a block, needs its own whole summary (KIT-T1465).`,
+    ...(filingNote ? [filingNote] : []),
     excludeFooter(BRIEF_CHECK),
   ].join('\n');
 }

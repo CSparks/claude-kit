@@ -166,10 +166,15 @@ does and costs, your recommendation), then an AskUserQuestion. No labels, no sen
 The summary is plain text in the message directly above the call (the same message, no tool call
 between; every text block since the previous tool call counts; a re-ask needs its own) and NEVER
 inside the questionnaire (RDG-D145; Chris: "The fucking summary does not go into the questionnaire."):
-each question stays one short sentence plus its options and never embeds or repeats the summary.
+no question embeds or repeats the summary.
+**The dialog still makes sense alone (KIT-D182; Chris chose "Check before asking").** He may see only the dialog while it
+is open, so each question line names what is being decided in plain words, and each option description says what that
+option does on a real example (a named thing, a number, a quoted name, "for example", "such as"); never "see above",
+"the summary" or "Option A". The `question-standalone` gate refuses a dialog that does not.
 A resend after a block repeats the whole summary (at least 40 words) directly above it; a one-line note does not count (KIT-T1465).
-Write the summary as reply text, not commentary: Claude Code stores commentary written beside a tool call as a shortened copy
-(a 170-word summary was recorded as 37 words); the audit judges such a copy at 20 words and prints the counted text.
+Write the summary as reply text, never commentary: Claude Code stores commentary written beside a tool call as a shortened copy
+(a 170-word summary was recorded as 37 words) and he may not see it. A summary that is missing, under 40 words or only
+commentary is a process failure (KIT-D182): the after-the-call audit files it in the kit store and you re-ask.
 Dry-run a draft first: `q gates question --draft <file.json>` runs every questionnaire gate and prints
 all failures and their fixes at once (KIT-T1451). `q gates question` prints every other requirement.
 In a questionnaire, name the parties "Chris" and "Claude", never you, your, yours, I, my, me, we, our or us, in the question text, option

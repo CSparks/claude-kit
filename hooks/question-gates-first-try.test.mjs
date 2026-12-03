@@ -91,12 +91,12 @@ try {
   const run = await runQuestionGates({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: bad } }, { cwd: root });
   const protocol = JSON.stringify(GATES.question);
   ok('RDG-D145: the question protocol lists no in-question summary check and says the summary lives above the call', !/self-contained|400 characters/.test(protocol) && protocol.includes('RDG-D145') && !QUESTION_GATES.includes('question-self-contained-gate.mjs'));
-  ok('every failing check is reported in one run (recommendation and ids)', run.blocks.map((b) => b.gate).join() === 'question-gate,ids-described-gate', run.blocks.map((b) => b.gate).join());
-  const shortOk = [question('Which lever goes first?', 'Lever')];
+  ok('every failing check is reported in one run (recommendation, ids and a dialog that cannot stand alone)', run.blocks.map((b) => b.gate).join() === 'question-gate,ids-described-gate,question-standalone-gate', run.blocks.map((b) => b.gate).join());
+  const shortOk = [question('Which lever goes first for the harbour scene?', 'Lever')];
   ok('RDG-D145: a short question with no summary inside passes every gate', gate('question-gates.mjs', root, shortOk).code === PASS);
   const hookRun = gate('question-gates.mjs', root, bad);
   ok('the orchestrator refuses once with every failure, the gate names and the triage line once', hookRun.code === BLOCK
-    && /fails 2 checks/.test(hookRun.out) && hookRun.out.includes('== question-gate ==') && hookRun.out.includes('== ids-described-gate ==')
+    && /fails 3 checks/.test(hookRun.out) && hookRun.out.includes('== question-gate ==') && hookRun.out.includes('== ids-described-gate ==') && hookRun.out.includes('== question-standalone-gate ==')
     && hookRun.out.split('BLOCK TRIAGE').length === 2 && hookRun.out.includes('q gates question --draft'));
   ok('every refusal says to repeat the whole summary of at least 40 words directly above a resend (KIT-T1465)', /Resending: repeat the WHOLE plain summary \(at least 40 words/.test(hookRun.out) && /directly above the call/.test(hookRun.out) && /summary above the blocked call is not read/.test(hookRun.out));
   ok('control: a questionnaire that passes every gate carries no resend text', !/Resending:/.test(gate('question-gates.mjs', root, shortOk).out));

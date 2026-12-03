@@ -21,7 +21,7 @@ try {
   const bare = tmpDir('qdraft-bare-');
   const draftFile = (name, label) => {
     const file = join(workDir, name);
-    const questions = [question('Which work comes next?', 'Next', [option(`(Recommended) ${label}`, 'moves the tests onto it'), option('Leave it', 'nothing changes')])];
+    const questions = [question('Which work comes next for the harbour scene?', 'Next', [option(`(Recommended) ${label}`, 'Moves the tests onto it, for example the 12 harbour checks.'), option('Leave it', 'Nothing changes, so the 12 harbour checks stay where they are.')])];
     writeFileSync(file, JSON.stringify({ summary: LONG_SUMMARY, questions }));
     return file;
   };

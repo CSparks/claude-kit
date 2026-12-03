@@ -82,7 +82,7 @@ try {
     const code = await runGates(['question', '--draft', file], { root, out: { write: (s) => { out += s; } }, err: { write: () => {} } });
     return { code, out };
   };
-  const calm = question('Which lever goes first?', 'Lever');
+  const calm = question('Which lever goes first for the harbour scene?', 'Lever');
   const accepting = `${LONG_SUMMARY} We can accept the wait of about 3 minutes for a cold launch.`;
   const refused = await dry({ summary: accepting, questions: [calm] });
   ok('the dry run refuses a summary that accepts a 3 minute wait', refused.code === BLOCK && /question-wait \(summary above the call\)/.test(refused.out), refused.out);

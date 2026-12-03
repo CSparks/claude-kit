@@ -55,7 +55,8 @@ try {
   ok('a one-line summary is reported', ask(sameReply('Sign all, in order, or leave them.'), SHORT_QUESTION).code === 2);
   ok('the report asks for no label and no sentence shape', !/Decision:|Evidence:|Not asked:|Recommendation:/.test(none.out));
 
-  ok('a summary stored only as a narration block passes', ask(transcript([...assistant(narration(PLAIN_SUMMARY), call), answer]), SHORT_QUESTION).code === 0);
+  ok('KIT-D182: a summary stored only as a narration block (commentary) is reported', ask(transcript([...assistant(narration(PLAIN_SUMMARY), call), answer]), SHORT_QUESTION).code === 2);
+  ok('control: the same summary as reply text passes', ask(transcript([...assistant(text(PLAIN_SUMMARY), call), answer]), SHORT_QUESTION).code === 0);
   const inQuestion = [{ ...SHORT_QUESTION[0], question: `${PLAIN_SUMMARY} Which way do the mine edits go?` }];
   ok('a summary written only in the question text never counts (RDG-D145): the prose above the call is required', ask(noSummary(), inQuestion).code === 2);
   const longOptionsOnly = [{ ...SHORT_QUESTION[0], options: SHORT_QUESTION[0].options.map((o) => ({ ...o, description: PLAIN_SUMMARY })) }];

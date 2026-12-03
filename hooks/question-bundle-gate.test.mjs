@@ -24,10 +24,10 @@ const PASS = 0;
 const PARTS = 'New core crate with the road web as a consumer; RON tables; ground-relative heights; archive then restore the stopped edits.';
 const DESIGN = question(
   "Do you accept the planner's recommendations on crate shape, table format, height datum and the old step-2 files?", 'Design',
-  [option('(Recommended) Accept all four', PARTS), option('Go through them one by one', 'Each point becomes its own question before the landing that depends on it.'), option('Reject the plan', 'Discard it; a new plan is drawn.')],
+  [option('(Recommended) Accept all four', PARTS), option('Go through them one by one', 'Each point becomes its own question, for example the table format is asked before the landing that needs it.'), option('Reject the plan', 'Discards it and a new plan is drawn, so the 4 points are all reopened.')],
 );
 const UNRULED = question('What does the core do when two claims collide and no rule covers the pair?', 'Unruled', [
-  option('(Recommended) Refuse in enforce mode', 'Audit mode grants it and names it; enforce mode refuses it.'), option('Grant and log it', 'Both modes grant and name the collision.'),
+  option('(Recommended) Refuse in enforce mode', 'Audit mode grants it and names it; enforce mode refuses it, for example a hut on a fence line.'), option('Grant and log it', 'Both modes grant and name the collision, for example a hut on a fence line.'),
 ]);
 const BARE = 'There are two questions below about the road work and the design. I recommend accepting the planner on all of it, because the plan was reviewed twice and the rulings stand. The collision question has a recommended option as well.';
 const EXPLAINED = [
@@ -39,7 +39,7 @@ const EXPLAINED = [
 ].join(' ');
 const STORE = ['Chunks stream in rings', 'Roads carry a datum', 'Heights follow terrain', 'Collisions are named centrally', 'Pairs with no rule are unruled', 'Tables use RON', 'Saves carry a version',
   'Cameras ease with a spring', 'Menus swallow keys', 'Audio is synthesised', 'Input goes through contexts', 'Water is a shader'].map((title, i) => ({ id: `T-D${i}`, title, text: i === 4 ? 'the unruled pair is refused' : `${title} everywhere.` }));
-const OWNER = [question('Does `ClaimGrid` own the cell?', 'Owner')];
+const OWNER = [question('Does `ClaimGrid` own the cell under the harbour crane?', 'Owner')];
 
 try {
   ok('wired into hooks.json for AskUserQuestion (through question-gates)', questionGateWired(GATE));
@@ -101,7 +101,7 @@ try {
   const bad = await dry({ summary: `${BARE} ${LONG_SUMMARY}`, questions: [DESIGN, UNRULED] });
   ok('the dry run refuses the design draft: a bundled label whose parts the summary never names', bad.code === BLOCK && /question-bundle \(summary above the call\)/.test(bad.out) && bad.out.includes('crate'), bad.out);
   ok('the dry run passes it once the summary explains each part', (await dry({ summary: `${EXPLAINED} ${LONG_SUMMARY}`, questions: [DESIGN, UNRULED] })).code === PASS);
-  const calm = await dry({ summary: LONG_SUMMARY, questions: [question('Which lever goes first?', 'Lever')] });
+  const calm = await dry({ summary: LONG_SUMMARY, questions: [question('Which lever goes first for the harbour scene?', 'Lever')] });
   ok('control: the dry run passes the long summary with the shared default question', calm.code === PASS && !/WARN/.test(calm.out));
   ok('the dry run lists a gate-level bundle block through the gate', (await dry({ questions: [unlisted] })).out.includes('== question-bundle-gate =='));
   const spanned = await dry({ summary: LONG_SUMMARY, questions: OWNER });

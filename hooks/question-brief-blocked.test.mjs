@@ -59,7 +59,7 @@ try {
   );
   ok('a long reply, a denied call, then a one-line note above the resend blocks the stop (KIT-T1465)', stop(longThenBlocked).code === 2);
   const onePoint = reask(longThenBlocked);
-  ok('the resend judged on PostToolUse counts only the one line above it, not the long reply before the denied call', onePoint.out.includes('the summary above it is missing or too short') && /Counted \d+ words in 1 block/.test(onePoint.out) && onePoint.out.includes('resend after a block'));
+  ok('the resend judged on PostToolUse counts only the one line above it, not the long reply before the denied call', onePoint.out.includes('the summary above it is missing, too short, or commentary only') && /Counted \d+ words in 1 block/.test(onePoint.out) && onePoint.out.includes('resend after a block'));
 
   const resentWhole = transcript(
     reply(text(REAL_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID),

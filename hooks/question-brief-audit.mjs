@@ -6,6 +6,8 @@
 //              (exit 0, an advisory line, never an error). A call whose entry is not in the transcript is left for Stop.
 // Stop         the backstop: every questionnaire of this turn not yet audited is judged; a thin one blocks the stop
 //              with the same message. Silent when PostToolUse already audited every call.
+// A summary that is missing, under the bar or commentary only is a process failure (KIT-D182): it is filed in the kit store
+// (scripts/kit-bug.mjs fileProcessFailure, one ticket per session) and the report names the filing.
 //
 // The same audit reads the summary for an offer to accept a wait over 60 seconds (lib/question-wait-audit.mjs, check id question-wait),
 // for a bundling option label whose parts the summary does not name (blocks the Stop backstop), and for terms of art no sentence
@@ -13,6 +15,7 @@
 // Each audited call is recorded (lib/question-audits.mjs) so it is judged once and orient can show repeat offenders.
 
 import { payload, gitRoot, pathExcluded, projectName } from './lib.mjs';
+import { fileProcessFailure } from '../scripts/kit-bug.mjs';
 import { auditQuestionnaire, auditMessage } from './lib/question-audit.mjs';
 import { auditedCalls, recordAudit } from './lib/question-audits.mjs';
 import { turnCalls } from './lib/turn-text.mjs';
@@ -41,10 +44,24 @@ function audited(p, root, calls) {
 
 const blocking = (r) => r.audit.problems.length || r.offers.length || r.bundles.length;
 
-function reportOf(found) {
+const SHOWN_HEADER_CHARS = 120;
+
+function filing(p, root, thin) {
+  const project = projectName(root) || 'unknown project';
+  const headers = thin.map((r) => r.call.input.questions.map((q) => q?.header || q?.question).filter(Boolean).join(' / ')).join('; ').slice(0, SHOWN_HEADER_CHARS);
+  return fileProcessFailure({
+    gate: BRIEF_CHECK,
+    sessionId: p.session_id,
+    title: `PROCESS FAILURE (${project}): a questionnaire reached the maintainer with no plain summary above it as reply text ("${headers}")`,
+    detail: `question-brief audit (KIT-D153, KIT-D182): ${thin.map((r) => `${r.audit.words} words in ${r.audit.turn.blocks.length} block(s), kinds ${r.audit.turn.blocks.map((b) => b.kind).join(',') || 'none'}`).join('; ')}`,
+    project,
+  }).note;
+}
+
+function reportOf(p, root, found) {
   const thin = found.filter((r) => r.audit.problems.length);
   return [
-    thin.length ? auditMessage(thin) : '',
+    thin.length ? auditMessage(thin, filing(p, root, thin)) : '',
     waitAuditMessage(found.filter((r) => r.offers.length)),
     bundleAuditMessage(found.flatMap((r) => r.bundles)),
     termWarningMessage([...new Set(found.flatMap((r) => r.terms))]),
@@ -59,12 +76,12 @@ try {
     if (p.stop_hook_active) process.exit(0);
     const thin = audited(p, root, turnCalls(p.transcript_path, TOOLS)).filter(blocking);
     if (thin.length) {
-      process.stderr.write(reportOf(thin));
+      process.stderr.write(reportOf(p, root, thin));
       process.exit(2);
     }
   } else if (TOOLS.has(p.tool_name)) {
     const thin = audited(p, root, [{ id: p.tool_use_id, input: p.tool_input }]);
-    if (thin.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: reportOf(thin) } }));
+    if (thin.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: reportOf(p, root, thin) } }));
   }
 } catch {
   /* fail open */
