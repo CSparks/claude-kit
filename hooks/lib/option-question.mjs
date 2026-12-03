@@ -8,8 +8,9 @@
 // among the final CLOSING_WINDOW segments (a UAT line may follow it). It matches when it opens with a choice lead
 // ("Which ...", "What do you want ..."), or the reply enumerates options (A/B/C labels, "Option A/Option B", numbered or
 // bold-labelled items) or states a pick ("I'd pick", "my recommendation", "(Recommended)"). With a numbered or bold list the
-// question must speak of choosing; an "or" counts only in a question that opens with an auxiliary verb ("Does X, or Y?"),
-// never in an open question ("How does the player sleep, heal or repair ...?").
+// question must speak of choosing; an "or" counts ("Bone-driven or mesh-first?", "Does X, or Y?") except inside a series of
+// three or more that the question runs on past, in a question that opens with no auxiliary verb ("How does the player
+// sleep, heal or repair if staying put is dangerous?").
 //
 // `discussable` is true for a question that asks his view rather than a pick among options: it does not open with
 // "Which", and the reply states no pick and carries no lettered or numbered options (a bold list may stand). The gate
@@ -24,6 +25,7 @@ const WHICH = /^which\b/i;
 const CHOICE_WORD = /\b(?:which|prefer|pick|choose|closest|option|approach|direction|go with|better)\b/i;
 const ALTERNATIVE = /\bor\b/i;
 const AUXILIARY_LEAD = /^[\s*_(["']*(?:so,? |and )?(?:is|are|was|were|does|do|did|should|shall|would|will|can|could|may|might|must|has|have|had)\b/i;
+const MID_SERIES = /\b[\w'-]+(?:,\s+[\w'-]+(?:\s[\w'-]+)?)+,?\s+or\s+[\w'-]+\s+\w/i;
 const PICK = /\bI(?:'d| would| will)? (?:pick|recommend|suggest|go with|choose|lean)\b|\bmy (?:recommendation|pick)\b|\(Recommended\)/i;
 
 const LETTER_LABEL = /^\s*(?:[-*•]\s+)?(?:\*\*|__)?(?:option\s+)?\(?([A-Ea-e])[.):](?=\s|\*|_)/;
@@ -43,7 +45,8 @@ function lettered(text) {
 const listed = (text, re) => lines(text).filter((l) => re.test(l)).length >= MIN_OPTIONS;
 const numbered = (text) => listed(text, NUMBERED);
 const ordinal = (text) => numbered(text) || listed(text, BOLD_ITEM);
-const choosing = (sentence) => CHOICE_WORD.test(sentence) || (ALTERNATIVE.test(sentence) && AUXILIARY_LEAD.test(sentence));
+const listOnly = (sentence) => MID_SERIES.test(sentence) && !AUXILIARY_LEAD.test(sentence);
+const choosing = (sentence) => CHOICE_WORD.test(sentence) || (ALTERNATIVE.test(sentence) && !listOnly(sentence));
 
 export function optionQuestionMatch(ownText, segments) {
   const tail = segments.slice(-CLOSING_WINDOW);

@@ -171,6 +171,9 @@ try {
   ]);
   ok('KIT-T1733 lib: "or" in a verb list inside an open question is no option question', proseAskMatches(SLEEP).length === 0);
   ok('KIT-T1733 a bold proposal list closing on an open "how ... or ..." question passes without the skill', passed(stop(turn(SLEEP))));
+  for (const question of ['Bone-driven or mesh-first?', 'What should the rig be, bone-driven or mesh-first?', 'For the rig, is it bone-driven or mesh-first?']) {
+    ok(`KIT-T1733 a numbered list closing on an "or" alternative still blocks: ${question}`, blocked(stop(turn(`Two rigs.\n\n1. Bone-driven.\n2. Mesh-first.\n\n${question}`))));
+  }
   ok('KIT-T1733 lib: "Does X, or Y?" under a bold list is a hard, discussable option question', (() => {
     const [m] = proseAskMatches(DEMONIC);
     return proseAskMatches(DEMONIC).length === 1 && m.hard && m.discussable && m.sentence.startsWith('Does the demonic');
