@@ -6,8 +6,9 @@
 // repo) is left out, and the writer refuses a linked anchor (anchor-guard.mjs).
 // The line only ever adds to the anchor: nothing is rewritten, trimmed or backed up.
 //
-//   noteLandings(store, turnStartMs, { now }) -> { noted: [line], failed }   notes every commit since the turn start
-//                                                                            that touches project files and is not noted yet
+//   noteLandings(store, turnStartMs, { now }) -> { noted: [line], shas: [full sha], failed }   notes every commit since the
+//                                                                            turn start that touches project files and is not
+//                                                                            noted yet; in a gate dry run it only reports them
 //   isNoted(store, sha)                       -> true when the anchor already carries a line for that commit
 //
 // Idempotent per sha: the line starts `landed <label><7-char sha> `, which isNoted looks for (the broker's
@@ -18,6 +19,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { writeSession } from '../../scripts/t-session.mjs';
 import { git } from './exec.mjs';
+import { isGateDryRun } from './gate-dry-flag.mjs';
 import { TURN_SKEW_MS, commitState, commitsSince, madeLocally, submodulesOf, touchesProjectFiles } from './landed-commits.mjs';
 
 const SHA_CHARS = 7;
@@ -73,18 +75,19 @@ function unnoted(store, turnStartMs, nowMs) {
     const email = git(['-C', root, 'config', 'user.email']).trim();
     const fresh = commitsSince(root, window)
       .filter((c) => isOwnCommit(c, made, email, nowMs) && touchesProjectFiles(root, c.sha) && !isNoted(store, c.sha));
-    for (const c of fresh.reverse()) pending.push(noteLine(root, label, c));
+    for (const c of fresh.reverse()) pending.push({ line: noteLine(root, label, c), sha: c.sha });
   }
   return pending;
 }
 
 export function noteLandings(store, turnStartMs, { now = new Date() } = {}) {
-  const result = { noted: [], failed: false };
+  const result = { noted: [], shas: [], failed: false };
   if (!turnStartMs || !existsSync(join(store, '.ai'))) return result;
   try {
-    for (const line of unnoted(store, turnStartMs, now.getTime())) {
-      writeSession(store, line, { now, backup: false });
+    for (const { line, sha } of unnoted(store, turnStartMs, now.getTime())) {
+      if (!isGateDryRun()) writeSession(store, line, { now, backup: false });
       result.noted.push(line);
+      result.shas.push(sha);
     }
   } catch {
     result.failed = true;

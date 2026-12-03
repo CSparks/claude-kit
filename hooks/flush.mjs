@@ -165,10 +165,10 @@ After compaction, trust .ai/ + git (${branch}@${head}) over the summary.
 // --- Stop: the block-once ratchets, one block message, one exit (mirrors request-gate.mjs) ---
 
 // SESSION-anchor ratchet: a turn that landed work without touching SESSION.md. Empty when current or unbounded.
-function anchorNudgeText(root, turnStartMs, touchedMs) {
+function anchorNudgeText(root, turnStartMs, touchedMs, notedShas) {
   if (!turnStartMs) return '';
   if (touchedMs >= turnStartMs - TURN_SKEW_MS) return '';  // the anchor is current
-  const work = workSince(root, turnStartMs);                           // a no-op turn stays silent
+  const work = workSince(root, turnStartMs, notedShas);                // a no-op turn stays silent
   if (!work) return '';
   return `⚠ SESSION.md is the resume anchor and wasn't updated this turn, but ${work} landed.\n` +
     'The rule: flush at every commit, landing receipt and decision, the same turn, before replying. Run t session "<state + next steps>" (or --file <draft>): it adds a dated line and deletes nothing. Never --replace unless the draft is the complete anchor. Then stop.\n';
@@ -181,8 +181,8 @@ function stopBlockOnce(store, p, unbounded) {
   const rulings = rulingStop(store, { turnStartMs, stopActive: !!p.stop_hook_active });
   if (rulings.warn) process.stderr.write(`${rulings.warn}\n`);
   const touchedMs = sessionMtimeMs(store);  // read before the landing notes below move it
-  if (!unbounded) noteLandings(store, turnStartMs);
-  const anchor = unbounded || p.stop_hook_active ? '' : anchorNudgeText(store, turnStartMs, touchedMs);
+  const noted = unbounded ? [] : noteLandings(store, turnStartMs).shas;
+  const anchor = unbounded || p.stop_hook_active ? '' : anchorNudgeText(store, turnStartMs, touchedMs, noted);
   const blocks = [rulings.block, anchor].filter(Boolean);
   const wiring = gateWiringLine(p);
   if (!blocks.length) {
@@ -240,11 +240,12 @@ function isSystemNotice(text) {
 // What meaningful work landed since `ms`? A short label naming the first kind found (a commit
 // authored this turn and not yet noted in the anchor, or a write into a durable .ai store), else ''
 // for "nothing to anchor".
-function workSince(root, ms) {
+function workSince(root, ms, notedShas) {
   const tol = ms - TURN_SKEW_MS;
   const lastCommit = git(['-C', root, 'log', '-1', '--format=%ct']).trim();
+  const head = git(['-C', root, 'rev-parse', 'HEAD']).trim();
   if (lastCommit && Number(lastCommit) * MS_PER_SEC >= tol && touchesProjectFiles(root)
-    && !isNoted(root, git(['-C', root, 'rev-parse', 'HEAD']).trim())) return 'a commit';
+    && !notedShas.includes(head) && !isNoted(root, head)) return 'a commit';
   // A durable store write this turn (a decision/note/question file changed).
   for (const store of WORK_STORES) {
     const dir = join(root, '.ai', store);

@@ -16,6 +16,7 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readRegistry } from '../hooks/lib.mjs';
+import { isGateDryRun } from '../hooks/lib/gate-dry-flag.mjs';
 import { scaffoldNew, readConfig } from './t.mjs';
 import { bumpAsked } from './asked-again.mjs';
 import { stamp } from './md-body.mjs';
@@ -60,7 +61,7 @@ export function openKitBugFor(root, shape) {
 export function fileKitBug({ shape, title, detail = '', project = '', kind = 'bug', repeatAsk = false }) {
   try {
     const root = kitStoreRoot();
-    if (!root || !shape) return null;
+    if (!root || !shape || isGateDryRun()) return null;
     const full = String(detail).trim();
     const example = full.replace(/\s+/g, ' ').slice(0, EXAMPLE_MAX);
     const where = project ? ` in ${project}` : '';
@@ -84,7 +85,7 @@ export function fileKitBug({ shape, title, detail = '', project = '', kind = 'bu
 export function commentKitBug({ shape, text, project = '' }) {
   try {
     const root = kitStoreRoot();
-    const open = root && shape ? openKitBugFor(root, shape) : null;
+    const open = root && shape && !isGateDryRun() ? openKitBugFor(root, shape) : null;
     if (!open) return null;
     const where = project ? ` in ${project}` : '';
     appendFileSync(open.path, `- [${stamp()}] (comment) update${where}: ${String(text).replace(/\s+/g, ' ').slice(0, EXAMPLE_MAX)}\n`);

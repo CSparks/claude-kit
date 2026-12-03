@@ -9,12 +9,14 @@
 //   registerWriter({ tree, session, label, now })      -> record the allowed writer dispatch as the session's hold
 
 import { beatHolder } from './lib/checkout-holder.mjs';
+import { isGateDryRun } from './lib/gate-dry-flag.mjs';
 import { overlapLines } from './lib/session-overlap.mjs';
 import { overlappingHolders } from './lib/live-claims.mjs';
 
 export const HOLDER_CHECK = 'checkout-holder';
 
 export function registerWriter({ tree, session, label, origin, now = Date.now() }) {
+  if (isGateDryRun()) return;
   beatHolder({ tree, session, label, origin, now });
 }
 

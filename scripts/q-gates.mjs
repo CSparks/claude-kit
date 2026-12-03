@@ -9,6 +9,9 @@
 //     the decisions and open tickets the gate's own matcher finds, so the citations are written before the call.
 //   q gates question --check-text "<question text>" [...]   dry run of the clause rule (KIT-T1215): per text, the
 //     decisions whose Decision clause the text restates, with the clause, its score and the rare stems matched.
+//   q gates reply --draft <reply.txt> [--transcript <file>]   dry run of every Stop check of a closing reply (KIT-T1733)
+//   q gates agent --draft <file.json>   dry run of every dispatch check of an Agent call, with the paste-ready difficulty tag (KIT-T1733)
+//     both in q-gates-dry.mjs; exit 2 when a gate refuses.
 
 import { readFileSync } from 'node:fs';
 import { draftStore } from '../hooks/lib/draft-store.mjs';
@@ -21,6 +24,7 @@ import { groundingMatches } from '../hooks/lib/question-grounding.mjs';
 import { clauseMatches } from '../hooks/lib/question-clause-grounding.mjs';
 import { GROUNDED_CLAUSE_SCORE, GROUNDED_CLAUSE_SHOWN } from '../hooks/lib/question-checks.mjs';
 import { storeDocs } from '../hooks/lib/store-docs.mjs';
+import { agentDraft, replyDraft, transcriptArg } from './q-gates-dry.mjs';
 
 const DRAFT_FLAG = '--draft';
 const CHECK_FLAG = '--check';
@@ -58,6 +62,12 @@ function checkTexts(texts, root, { out, err }) {
   }
   return 0;
 }
+
+const DRY_RUNS = {
+  question: { usage: 'q gates question --draft <file.json>', run: (file, { cwd, out, err }) => checkDraft(file, cwd, { out, err }) },
+  reply: { usage: 'q gates reply --draft <reply.txt> [--transcript <file>]', run: replyDraft },
+  agent: { usage: 'q gates agent --draft <file.json>', run: agentDraft },
+};
 
 const SUMMARY_FIX = 'write 40+ words of plain summary in the SAME message as the AskUserQuestion call, directly above it (no tool call between): what is being decided, what each option does and costs, your recommendation';
 
@@ -117,16 +127,17 @@ export async function runGates(args, { out = process.stdout, err = process.stder
     return 1;
   }
   if (args[1] === DRAFT_FLAG) {
-    if (name !== 'question') {
-      err.write('q gates: --draft is the dry run of the question gates: q gates question --draft <file.json>\n');
+    const dryRun = DRY_RUNS[name];
+    if (!dryRun) {
+      err.write(`q gates: --draft is the dry run of ${Object.keys(DRY_RUNS).join(', ')}: ${Object.values(DRY_RUNS).map((d) => d.usage).join('; ')}\n`);
       return 1;
     }
     const [, , file] = args;
     if (!file) {
-      err.write('q gates question --draft: give the draft file, e.g. q gates question --draft draft.json\n');
+      err.write(`q gates ${name} --draft: give the draft file, e.g. ${dryRun.usage}\n`);
       return 1;
     }
-    return checkDraft(file, cwd, { out, err });
+    return dryRun.run(file, { cwd, transcript: transcriptArg(args), out, err });
   }
   if (args[1] === CHECK_FLAG || args[1] === CHECK_TEXT_FLAG) {
     if (name !== 'question') {

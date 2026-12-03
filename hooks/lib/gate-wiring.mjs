@@ -12,6 +12,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { countStop, heartbeatRan, markWarned, toolsSeen, warnedKeys } from './gate-heartbeat.mjs';
+import { isGateDryRun } from './gate-dry-flag.mjs';
 import { SCRIPT_IN_COMMAND } from './hook-entries.mjs';
 
 const WATCHED_EVENTS = ['Stop', 'PreToolUse'];
@@ -78,7 +79,7 @@ const listed = (names) => (names.length > LISTED_MAX
  */
 export function wiringWarning(p, wiring) {
   const session = p?.session_id;
-  if (!session || p.stop_hook_active) return '';
+  if (!session || p.stop_hook_active || isGateDryRun()) return '';
   if (countStop(session) < MIN_LIVE_STOPS) return '';
   const missing = missingGates(session, expectedGates(wiring.hooksJson, wiring.hooksDir));
   if (!missing.length) return '';

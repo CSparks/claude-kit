@@ -5,6 +5,7 @@
 //   parseDifficulty(text)  -> null when the text carries no tag, else { tier, fields, scores, sum, impliedTier, family,
 //                             problems: [why the tag does not hold together] }
 //   assessedFamily(text)   -> the family a well-formed tag implies, or ''
+//   assessFields(fields)   -> { tag, tier, sum, family, problems }: the paste-ready tag for six field values, its tier derived from the sum
 //   splitReason(assessment, prompt) -> '' or why the brief must be split into one dispatch per concern
 //   tierOfSum(sum)         -> automation | medium | very-hard | extreme
 //   acceptedValueLines()   -> the tier names, each field's values with their scores and the sum-to-tier mapping, built from
@@ -102,6 +103,20 @@ export function parseDifficulty(text) {
   const impliedTier = complete ? tierOfSum(sum) : '';
   if (complete && TIERS.includes(tier) && impliedTier !== tier) problems.push(`the scores sum to ${sum}, which is ${impliedTier}, not ${tier}`);
   return { tier, fields, scores, sum, impliedTier, family: FAMILY_OF_TIER[impliedTier] || '', problems };
+}
+
+/**
+ * The paste-ready tag for six field values ({ systems, root, proof, ref, coupling, context }): its tier is the one the scores
+ * sum to, so a tag built here never fails the tier-sum check. `tag` is '' while a field is missing or off its accepted values,
+ * and `problems` then says which.
+ */
+export function assessFields(fields) {
+  const given = FIELD_NAMES.filter((name) => String(fields?.[name] ?? '').trim());
+  const probe = parseDifficulty(`[difficulty: ${TIERS[0]}; ${given.map((name) => `${name}=${String(fields[name]).trim()}`).join(' ')}]`);
+  const problems = probe.problems.filter((p) => !p.startsWith('the scores sum'));
+  if (problems.length) return { tag: '', tier: '', sum: probe.sum, family: '', problems };
+  const tag = `[difficulty: ${probe.impliedTier}; ${FIELD_NAMES.map((name) => `${name}=${probe.fields[name]}`).join(' ')}]`;
+  return { tag, tier: probe.impliedTier, sum: probe.sum, family: probe.family, problems: [] };
 }
 
 export function assessedFamily(text) {

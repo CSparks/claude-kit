@@ -50,12 +50,15 @@ export const SOURCE_SHELL_CHECK = 'source-shell-write';
 const CHECK_COLUMN = 30;
 const TAG_COLUMN = 60;
 const T = TOKENS;
+export const REPLY_DRY_RUN = 'q gates reply --draft <reply.txt> [--transcript <file>]';
+export const AGENT_DRY_RUN = 'q gates agent --draft <file.json>';
+const PROSE_ASK_WANTS = 'no closing reply says or implies that work waits on the maintainer ("waiting on you", "your call", "up to you", "open for Chris", "which one is it", "want me to", "let me know" ...) or closes on a question that offers named options (A/B/C, numbered, a stated pick) or opens "Which ...?", or carries a rollup heading with list items under it ("Waiting on you:", "Needs your decision:", "Decisions for you:"; each item is a decision for the questionnaire), unless a questionnaire reached him the same turn (Stop gate prose-ask, GG-D088): the block names the phrase and files a process-failure ticket; quoted words, code and past-tense descriptions pass';
 export const SUBAGENT_CLAIM_RULE = "a subagent's claim is verified in source (a file:line read) before it becomes a question to the maintainer (KIT-T1215)";
 
 export const GATES = {
   agent: {
     title: 'Agent / Task dispatch',
-    hooks: ['dispatch-label (every repo)', 'dispatch-guard (adopted repos)'],
+    hooks: [`dry run: ${AGENT_DRY_RUN} ({ "description", "prompt", "model", "subagent_type" }, optional "difficulty" fields), every check below at once with the paste-ready difficulty tag, nothing registered or queued`, 'dispatch-label (every repo)', 'dispatch-guard (adopted repos)'],
     reminder: SUBAGENT_CLAIM_RULE,
     checks: [
       { check: LABEL_CHECK, wants: LABEL_REQUIREMENTS.map((r) => `${r.part}: ${r.wants}`), tokens: [] },
@@ -106,7 +109,7 @@ export const GATES = {
       { check: SPEAKER_CHECK, wants: ['in a project whose store holds the speaker-names decision (RDG-D177: found by its id or a title saying "name the speakers"), the question text, option labels and option descriptions name the parties "Chris" and "Claude", never you, your, yours, I, my, me, we, our or us (KIT-T1624); the block names each word and its sentence. Words in double quotes, `code` and gate tags pass; the summary above the call and ordinary replies are not judged'], tokens: [] },
       { check: BRIEF_CHECK, wants: [`summary first, then the questionnaire (KIT-D153): ${BRIEF_RULE}. Only text or narration between the last tool call (or answer) and this call counts: a summary earlier in the turn, before other tool calls, does not; no wording or labels are required. The summary lives ONLY above the call (RDG-D145): each question stays one short sentence plus its options and never embeds or repeats the summary. Judged AFTER the call by a PostToolUse audit (Stop is the backstop): a missing summary is reported to you and you re-ask.`], tokens: [] },
       { check: READY_CHECK, wants: READINESS_STANDARD, tokens: [] },
-      { check: PROSE_ASK_CHECK, wants: ['no closing reply says or implies that work waits on the maintainer ("waiting on you", "your call", "up to you", "open for Chris", "which one is it", "want me to", "let me know" ...) or closes on a question that offers named options (A/B/C, numbered, a stated pick) or opens "Which ...?", or carries a rollup heading with list items under it ("Waiting on you:", "Needs your decision:", "Decisions for you:"; each item is a decision for the questionnaire), unless a questionnaire reached him the same turn (Stop gate prose-ask, GG-D088): the block names the phrase and files a process-failure ticket; quoted words, code and past-tense descriptions pass'], tokens: [] },
+      { check: PROSE_ASK_CHECK, wants: [PROSE_ASK_WANTS], tokens: [] },
     ],
   },
   source: {
@@ -123,6 +126,17 @@ export const GATES = {
         BASELINE_ROUTE.map((line) => line.trim()).join(' '),
         VENDOR_ROUTE.join(' '),
       ], tokens: [] },
+    ],
+  },
+  reply: {
+    title: 'Closing reply of a turn (Stop)',
+    hooks: [`dry run: ${REPLY_DRY_RUN}, every check below on a draft reply at once, each failure with its fix, nothing filed`, 'prose-ask-gate', 'land-alert', 'flush', 'request-gate', 'open-fault-dispatch', 'bare-id-gate (warns)', 'red-test-dispatch', 'process-failure-dispatch'],
+    checks: [
+      { check: PROSE_ASK_CHECK, wants: [PROSE_ASK_WANTS], tokens: [] },
+      { check: 'landing-alert', wants: ['a turn that landed a commit names it (its sha, or "landed" / "pushed") and says what the maintainer can try as a user ("To try: ..." or "[no-test: <reason>]"); "[no-alert: <reason>]" suppresses the check'], tokens: [] },
+      { check: 'session-flush', wants: ['a turn that landed work (a commit, a decision, note or question) updates the SESSION anchor the same turn: t session "<state + next steps>"; a maintainer ruling captured this turn is promoted with t decide --from'], tokens: [] },
+      { check: 'request-capture', wants: ['a maintainer message that reads as a request is routed the same turn (cap, a ticket, a decision, a dispatch carrying his words) or the reply carries "[no-capture: <reason>]"'], tokens: [] },
+      { check: 'open-fault-dispatch', wants: ['a reply naming open faults or failing tests ends with an agent working them, a resumed agent, or a questionnaire'], tokens: [] },
     ],
   },
 };

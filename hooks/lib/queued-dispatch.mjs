@@ -7,12 +7,14 @@
 
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isGateDryRun } from './gate-dry-flag.mjs';
 
 export const QUEUE_REL = '.ai/queued-dispatch.jsonl';
 const BRIEF_MAX = 6000;
 
 export function queueDispatch(root, { tickets = [], blockedBy, scope = '', brief = '' }) {
   const id = `q-${blockedBy}-${[...tickets].sort().join('+') || 'none'}`;
+  if (isGateDryRun()) return id;
   try {
     const file = join(root, QUEUE_REL);
     mkdirSync(dirname(file), { recursive: true });
