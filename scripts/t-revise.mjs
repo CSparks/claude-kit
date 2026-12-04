@@ -9,13 +9,16 @@
 // takes the decision off orient's RULED, NOT BUILT list (KIT-T1225).
 // `supersedes` (`--supersedes <id,...>`) adds decisions this one replaces to its `supersedes:` after the fact (KIT-T1374): a
 // correction recorded only in prose leaves the old rule standing for every reader; `q show` and orient print the link.
+// `amends` (`--amends <KEY-D####N,...>`) records that this decision replaces one clause of an older one, which stays in force;
+// `dropSupersedes` (`--drop-supersedes <id,...|all>`) removes ids from `supersedes:` (narrow or clear it).
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { field, frontmatterBlock, splitFrontmatter } from './frontmatter.mjs';
 import { findItemFile } from './q-show.mjs';
+import { checkedAmends, mergedAmends, withoutSupersedes } from './decision-amends.mjs';
 
-const DRAFT_KEYS = ['title', 'summary', 'date', 'supersedes', 'source', 'status', 'promoted', 'implemented_by', 'no_work'];
+const DRAFT_KEYS = ['title', 'summary', 'date', 'supersedes', 'amends', 'source', 'status', 'promoted', 'implemented_by', 'no_work'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ID_KEY_RE = /^([A-Za-z][A-Za-z0-9]*-D\d+)$/;
 
@@ -54,13 +57,28 @@ function addedSupersedes(root, id, current, list) {
   return [...new Set([...String(current || '').split(/\s+/).filter(Boolean), ...ids])].join(' ');
 }
 
-export function reviseDecision(root, id, { status, summary, promoted, ticket, noWork, supersedes, draftText, now = new Date() } = {}) {
+// `--amends` and `--drop-supersedes` change the clause-level and whole-decision links (decision-amends.mjs, KIT-T1755).
+function linkChanges(root, id, fields, current, { supersedes, amends, dropSupersedes }) {
+  if (/#/.test(supersedes || '')) throw new Error('t revise: --supersedes links a whole decision; a clause is --amends <KEY-D####N>');
+  if (supersedes) fields.supersedes = addedSupersedes(root, id, fields.supersedes ?? current.supersedes, supersedes);
+  if (dropSupersedes) {
+    const before = fields.supersedes ?? current.supersedes ?? '';
+    fields.supersedes = withoutSupersedes(before, dropSupersedes);
+    if (fields.supersedes === before.trim()) throw new Error(`t revise: ${id} supersedes nothing named '${dropSupersedes}'`);
+  }
+  if (amends) {
+    checkedAmends(amends, (other) => { try { return Boolean(decisionFile(root, other)); } catch { return false; } }, id);
+    fields.amends = mergedAmends(fields.amends ?? current.amends, amends);
+  }
+}
+
+export function reviseDecision(root, id, { status, summary, promoted, ticket, noWork, supersedes, amends, dropSupersedes, draftText, now = new Date() } = {}) {
   const path = decisionFile(root, id);
   const text = readFileSync(path, 'utf8');
   const split = splitFrontmatter(text);
   if (!split) throw new Error(`t revise: ${id} has no frontmatter block`);
   const { fields, body } = draftChanges(draftText);
-  if (supersedes) fields.supersedes = addedSupersedes(root, id, fields.supersedes ?? field(split.fm, 'supersedes'), supersedes);
+  linkChanges(root, id, fields, { supersedes: field(split.fm, 'supersedes'), amends: field(split.fm, 'amends') }, { supersedes, amends, dropSupersedes });
   if (status) fields.status = status;
   if (summary !== undefined && summary !== null) fields.summary = summary;
   if (promoted) fields.promoted = promoted;
@@ -70,7 +88,7 @@ export function reviseDecision(root, id, { status, summary, promoted, ticket, no
     fields.implemented_by = ticket;
   }
   if (noWork) fields.no_work = noWork;
-  if (!Object.keys(fields).length && !body) throw new Error('t revise: nothing to change (give --status, --summary, --promoted, --ticket, --no-work, --supersedes or --file)');
+  if (!Object.keys(fields).length && !body) throw new Error('t revise: nothing to change (give --status, --summary, --promoted, --ticket, --no-work, --supersedes, --amends, --drop-supersedes or --file)');
   if (fields.title && /[\r\n]/.test(fields.title)) throw new Error('t revise: title is one line');
   if (fields.date && !DATE.test(fields.date)) throw new Error(`t revise: date '${fields.date}' is not YYYY-MM-DD`);
   if (body && !(/\*\*Decision:\*\*/.test(body) && /\*\*Why:\*\*/.test(body))) throw new Error('t revise: a replacement body needs **Decision:** and **Why:** paragraphs');

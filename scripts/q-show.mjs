@@ -1,10 +1,10 @@
 // q-show.mjs — `q show <id>`: print one ticket/decision/note/question in full (KIT-T287), found
 // in the project store, its adopted framework stores, then every registered project, so reading
-// an item never needs a text tool on .ai files. A decision a later one supersedes gets a SUPERSEDED BY line first.
+// an item never needs a text tool on .ai files. A decision a later one supersedes gets a SUPERSEDED BY line first; one a later decision amends (a clause) gets an AMENDED line and stays in force.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { retiredDecisions } from './contract-rules/superseded-citations.mjs';
+import { amendedDecisions, retiredDecisions } from './contract-rules/superseded-citations.mjs';
 import { hydrationSources } from './hydrate-db.mjs';
 import { synthId } from './db-parse.mjs';
 import { readIdConfig } from './id-utils.mjs';
@@ -110,11 +110,16 @@ function supersededLines(file, text) {
   const aiDir = dirname(dirname(file));
   const id = (/^id:[ \t]*(\S+)/m.exec(text) || [])[1];
   const by = id ? retiredDecisions(dirname(aiDir)).get(id) || [] : [];
-  return by.map((other) => {
+  const amendedBy = id ? amendedDecisions(dirname(aiDir)).get(id) || [] : [];
+  const named = (other) => {
     const otherFile = findIn(aiDir, other);
     const title = otherFile ? (/^title:[ \t]*(.+)$/m.exec(readFileSync(otherFile, 'utf8')) || [])[1] : '';
-    return `SUPERSEDED BY ${other}${title ? ` (${title.trim()})` : ''}: this decision no longer stands as written; the rule is ${other} (q show ${other})`;
-  });
+    return `${other}${title ? ` (${title.trim()})` : ''}`;
+  };
+  return [
+    ...by.map((other) => `SUPERSEDED BY ${named(other)}: this decision no longer stands as written; the rule is ${other} (q show ${other})`),
+    ...amendedBy.map(({ by: other, clause }) => `AMENDED (${clause ? `clause ${clause}` : 'one part'}) BY ${named(other)}: ${clause ? `clause ${clause}` : 'that part'} is replaced by ${other} (q show ${other}); the rest of this decision stands`),
+  ];
 }
 
 /** `q open` rows with the ASKED label appended to each asked question's title (KIT-T448). */

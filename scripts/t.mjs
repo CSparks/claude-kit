@@ -355,6 +355,8 @@ function parseArgs(argv) {
     else if (a === '--ticket') flags.ticket = argv[++i];
     else if (a === '--no-work') flags.noWork = argv[++i] || '';
     else if (a === '--supersedes') flags.supersedes = argv[++i];
+    else if (a === '--amends') flags.amends = argv[++i];
+    else if (a === '--drop-supersedes') flags.dropSupersedes = argv[++i];
     else if (a === '--decided-by') flags.decidedBy = String(argv[++i] || '').split(',').map((x) => x.trim()).filter(Boolean);
     else if (a === '--reason') flags.reason = argv[++i];
     else if (a === '--owner') flags.owner = argv[++i];
@@ -374,7 +376,7 @@ async function main() {
   const resolved = flags.root || resolveStoreRoot(process.cwd()) || process.cwd();
   // A framework item id (RG-T390) run from a game that consumes the framework addresses the framework store (KIT-T1443).
   const root = !flags.root && ID_VERBS.has(cmd) ? storeRootForId(resolved, rest[0]) : resolved;
-  const usage = 'usage: t <new|note|notes|edit|epic|request|question|session|config|decide|revise|triage|status|tick|untick|criterion|link|comment|ack|asked|ask|resolve|move|receipt|red-by-design> …  (t red-by-design add <test> --decided-by <id,...> --reason "<why>" [--owner <who>] | remove <test> | list: the named-debt tests the red-test gate exempts | t receipt [--since <sha|30m|2h>]: the landing receipt skeleton for the commits landed in this repo and its submodules | t new <type> "<title>" [--description "<text>" | --file <path>] [--regressed-from <id> --causing-commit <sha>: both required for a regression] | t note|epic|request|question "<title>" [--body|--file] | t notes <id> "<prose>" | t edit <id> --section Description|Plan|Notes --file <path> | t session "<text>" [--append] | --replace --file <path> | t config get <dotted.key> | t config set <dotted.key> <value>… | t decide --file <draft.md> [--from <inbox-id,...>] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--not-dup <id,...>] | t revise <decision-id> [--status-to <state>] [--summary "<text>"] [--promoted "<id|none (why)>"] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--file <draft.md>] | t triage <inbox-file> [--type <t>] [--title "<text>"] [--skip] | t status <id> <state> [--human | --lapsed] | t tick <id> <ordinal|match> | t untick <id> <ordinal|match> | t criterion <id> "<text>" | t link <id> <rel> <target> | t comment <id> "<text>" --author <who> | t ack <id>#<n> --agent <name> | t asked <id> [--note <capture>] | t ask <Q-id> [--session <name>] | t resolve <Q-id> "<answer>" | t move <id> <repo-path>)';
+  const usage = 'usage: t <new|note|notes|edit|epic|request|question|session|config|decide|revise|triage|status|tick|untick|criterion|link|comment|ack|asked|ask|resolve|move|receipt|red-by-design> …  (t red-by-design add <test> --decided-by <id,...> --reason "<why>" [--owner <who>] | remove <test> | list: the named-debt tests the red-test gate exempts | t receipt [--since <sha|30m|2h>]: the landing receipt skeleton for the commits landed in this repo and its submodules | t new <type> "<title>" [--description "<text>" | --file <path>] [--regressed-from <id> --causing-commit <sha>: both required for a regression] | t note|epic|request|question "<title>" [--body|--file] | t notes <id> "<prose>" | t edit <id> --section Description|Plan|Notes --file <path> | t session "<text>" [--append] | --replace --file <path> | t config get <dotted.key> | t config set <dotted.key> <value>… | t decide --file <draft.md> [--from <inbox-id,...>] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--not-dup <id,...>] | t revise <decision-id> [--status-to <state>] [--summary "<text>"] [--promoted "<id|none (why)>"] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--drop-supersedes <id,...|all>] [--file <draft.md>] | t triage <inbox-file> [--type <t>] [--title "<text>"] [--skip] | t status <id> <state> [--human | --lapsed] | t tick <id> <ordinal|match> | t untick <id> <ordinal|match> | t criterion <id> "<text>" | t link <id> <rel> <target> | t comment <id> "<text>" --author <who> | t ack <id>#<n> --agent <name> | t asked <id> [--note <capture>] | t ask <Q-id> [--session <name>] | t resolve <Q-id> "<answer>" | t move <id> <repo-path>)';
 
   if (wantsHelp(process.argv.slice(2))) { process.stdout.write(usage + '\n'); return; }
   if (!cmd) { console.error(usage); process.exit(2); }
@@ -486,7 +488,7 @@ async function main() {
     const { lines, refusal: duplicate } = await dedupVerdict(root, parseDraft(text), { notDup: flags.notDup, supersedes: flags.supersedes });
     if (lines.length) process.stdout.write(lines.join('\n') + '\n');
     if (duplicate) { console.error(duplicate); process.exit(1); }
-    const r = recordDecision(root, text, { from: flags.from, ticket: flags.ticket, noWork: flags.noWork, supersedes: flags.supersedes, notDup: flags.notDup });
+    const r = recordDecision(root, text, { from: flags.from, ticket: flags.ticket, noWork: flags.noWork, supersedes: flags.supersedes, amends: flags.amends, notDup: flags.notDup });
     await refresh(root);
     process.stdout.write(`decide: ${r.id} -> ${relative(root, r.path)}\n`);
     const ruleStep = ruleRecordStep(text);
@@ -498,9 +500,9 @@ async function main() {
   }
   if (cmd === 'revise') {
     const [id] = rest;
-    if (!id) { console.error('usage: t revise <decision-id> [--status-to <state>] [--summary "<text>"] [--promoted "<KIT-D###|RG-D###|none (why)>"] [--supersedes <id,...>] [--file <draft.md>]'); process.exit(2); }
+    if (!id) { console.error('usage: t revise <decision-id> [--status-to <state>] [--summary "<text>"] [--promoted "<KIT-D###|RG-D###|none (why)>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--drop-supersedes <id,...|all>] [--file <draft.md>]'); process.exit(2); }
     const { reviseDecision } = await import('./t-revise.mjs');
-    const r = reviseDecision(root, id, { status: flags.statusTo, summary: flags.summary, promoted: flags.promoted, ticket: flags.ticket, noWork: flags.noWork, supersedes: flags.supersedes, draftText: flags.file ? readFileSync(flags.file, 'utf8') : '' });
+    const r = reviseDecision(root, id, { status: flags.statusTo, summary: flags.summary, promoted: flags.promoted, ticket: flags.ticket, noWork: flags.noWork, supersedes: flags.supersedes, amends: flags.amends, dropSupersedes: flags.dropSupersedes, draftText: flags.file ? readFileSync(flags.file, 'utf8') : '' });
     await refresh(root);
     process.stdout.write(`revise: ${r.id} changed ${r.changed.join(', ')} -> ${relative(root, r.path)}\n`);
     return;

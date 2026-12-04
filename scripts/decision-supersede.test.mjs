@@ -61,6 +61,35 @@ test('orient lists the replacement under a superseded recent decision and drops 
   assert.deepEqual(standing.shownIds, ['SP-D070'], 'the superseded standing decision is no longer shown as standing');
 });
 
+test('KIT-T1755: --amends records a one-clause replacement that keeps the older decision in force; --drop-supersedes clears a wrong whole-decision link', () => {
+  const root = store();
+  const file = (id) => join(root, '.ai', 'decisions', `${id}-x.md`);
+  const freeText = '---\nsupersedes: the "only while it holds the default" clause of SP-D063 (clause 1); the rest of SP-D063 stands\n---\n';
+  reviseDecision(root, 'SP-D065', { draftText: freeText });
+  assert.match(showRows('SP-D063', root)[1], /^SUPERSEDED BY SP-D065/, 'control: the free-text form wrongly retires the whole decision');
+
+  assert.throws(() => reviseDecision(root, 'SP-D065', { dropSupersedes: 'SP-D122' }), /supersedes nothing named 'SP-D122'/);
+  assert.deepEqual(reviseDecision(root, 'SP-D065', { dropSupersedes: 'SP-D063' }).changed, ['supersedes']);
+  assert.match(readFileSync(file('SP-D065'), 'utf8'), /^supersedes:\s*$/m);
+  assert.equal(retiredDecisions(root).has('SP-D063'), false, 'the wrong link is cleared');
+
+  assert.throws(() => reviseDecision(root, 'SP-D065', { supersedes: 'SP-D063#1' }), /--amends/);
+  assert.throws(() => reviseDecision(root, 'SP-D065', { amends: 'SP-D063 clause 1' }), /not a clause reference/);
+  assert.throws(() => reviseDecision(root, 'SP-D065', { amends: 'SP-D065#1' }), /cannot amend itself/);
+  assert.throws(() => reviseDecision(root, 'SP-D065', { amends: 'SP-D999#1' }), /amends SP-D999, which is not in the store/);
+  assert.deepEqual(reviseDecision(root, 'SP-D065', { amends: 'SP-D063#1' }).changed, ['amends']);
+  reviseDecision(root, 'SP-D065', { amends: 'SP-D063#1,SP-D122' });
+  assert.match(readFileSync(file('SP-D065'), 'utf8'), /^amends: SP-D063#1 SP-D122$/m, 'a reference is added once');
+
+  const banner = showRows('SP-D063', root);
+  assert.match(banner[1], /^AMENDED \(clause 1\) BY SP-D065 \(Targeted tests are allowed; a whole suite needs approval\): clause 1 is replaced by SP-D065 .*the rest of this decision stands/);
+  assert.ok(!banner.some((l) => l.startsWith('SUPERSEDED BY')), 'the amended decision is not marked superseded');
+  assert.match(showRows('SP-D122', root)[1], /^AMENDED \(one part\) BY SP-D065/, 'a bare id names no clause');
+  assert.ok(!showRows('SP-D065', root).some((l) => /^(AMENDED|SUPERSEDED)/.test(l)), 'negative control: the amending decision carries no banner');
+  assert.deepEqual(decisionViews(root).standingDecisions('', []).shownIds.includes('SP-D063'), true, 'the amended standing decision stays in force');
+  assert.equal(supersededCitationWarning(root, 'Run only cargo check, per SP-D063.'), '', 'a brief citing it is not warned');
+});
+
 test('a dispatch brief citing a superseded decision gets a warning naming the replacement', () => {
   const root = store();
   reviseDecision(root, 'SP-D065', { supersedes: 'SP-D063' });

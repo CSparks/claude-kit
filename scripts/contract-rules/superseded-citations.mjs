@@ -2,6 +2,7 @@
 //
 //   retiredDecisions(root)                          -> Map<id, [superseding ids]> from the `supersedes:` links of `<root>/.ai/decisions/`
 //   retiredFrom(entries)                            -> the same map from [{ id, supersedes, status }] already read
+//   amendedDecisions(root) / amendedFrom(entries)   -> Map<id, [{ by, clause }]> from the `amends:` links (decision-amends.mjs): the clause is replaced, the decision stands
 //   staleCitations(text, retired, exempt = {})      -> [{ id, by, line }] one per citation of a retired decision in `text`
 //
 // A superseder retires the cited decision only when it names it without a scope: `supersedes: KIT-D116` retires,
@@ -12,6 +13,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { field, frontmatterBlock } from '../frontmatter.mjs';
+import { amendRefs } from '../decision-amends.mjs';
 
 const VOID_STATUS = new Set(['rejected', 'withdrawn', 'retired']);
 const ID = /[A-Z]+-D\d+/g;
@@ -32,15 +34,28 @@ export function retiredFrom(entries) {
   return retired;
 }
 
-export function retiredDecisions(root) {
-  const dir = join(root, '.ai', 'decisions');
-  if (!existsSync(dir)) return new Map();
-  const entries = readdirSync(dir).filter((f) => /-D\d+.*\.md$/.test(f)).flatMap((file) => {
-    const fm = frontmatterBlock(readFileSync(join(dir, file), 'utf8'));
-    return fm ? [{ id: field(fm, 'id'), supersedes: field(fm, 'supersedes'), status: field(fm, 'status') }] : [];
-  });
-  return retiredFrom(entries);
+/** Map<id, [{ by, clause }]> from the `amends:` links of [{ id, amends, status }]: the decision stays in force, one clause is replaced. */
+export function amendedFrom(entries) {
+  const amended = new Map();
+  for (const { id: by, amends, status } of entries) {
+    if (!by || VOID_STATUS.has(String(status || '').trim())) continue;
+    for (const { id, clause } of amendRefs(amends)) amended.set(id, [...(amended.get(id) || []), { by, clause }]);
+  }
+  return amended;
 }
+
+function decisionEntries(root) {
+  const dir = join(root, '.ai', 'decisions');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => /-D\d+.*\.md$/.test(f)).flatMap((file) => {
+    const fm = frontmatterBlock(readFileSync(join(dir, file), 'utf8'));
+    return fm ? [{ id: field(fm, 'id'), supersedes: field(fm, 'supersedes'), amends: field(fm, 'amends'), status: field(fm, 'status') }] : [];
+  });
+}
+
+export const retiredDecisions = (root) => retiredFrom(decisionEntries(root));
+
+export const amendedDecisions = (root) => amendedFrom(decisionEntries(root));
 
 export function staleCitations(text, retired, exempt = {}) {
   const found = [];
