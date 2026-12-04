@@ -172,9 +172,11 @@ is open, so each question line names what is being decided in plain words, and e
 option does on a real example (a named thing, a number, a quoted name, "for example", "such as"); never "see above",
 "the summary" or "Option A". The `question-standalone` gate refuses a dialog that does not.
 A resend after a block repeats the whole summary (at least 40 words) directly above it; a one-line note does not count (KIT-T1465).
-Write the summary as reply text, never commentary: Claude Code stores commentary written beside a tool call as a shortened copy
-(a 170-word summary was recorded as 37 words) and he may not see it. A summary that is missing, under 40 words or only
-commentary is a process failure (KIT-D182): the after-the-call audit files it in the kit store and you re-ask.
+Claude Code can store prose written above a tool call as a short narration rewrite whatever the writer meant (KIT-T1747:
+about 140 words stored as 63), and he sees only that copy; the self-sufficient dialog is the guarantee. A summary that is missing,
+under 40 words or stored only as a narration copy is a process failure (KIT-D182): the after-the-call audit files it in the
+kit store. Missing or short: re-ask. Narration copy only: restate the whole summary in the turn's closing reply (a message
+with no tool call, stored whole) and say whether his answer still holds.
 Dry-run a draft first: `q gates question --draft <file.json>` runs every questionnaire gate and prints
 all failures and their fixes at once (KIT-T1451). `q gates question` prints every other requirement.
 In a questionnaire, name the parties "Chris" and "Claude", never you, your, yours, I, my, me, we, our or us, in the question text, option

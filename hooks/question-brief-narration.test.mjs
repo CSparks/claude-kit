@@ -53,7 +53,7 @@ try {
   ok('control: prose above earlier tool calls is neither counted nor listed in the blocks read', newest.code === 2 && !newest.out.includes('Still blocked') && !newest.out.includes('Checking the log'));
 
   const sameReply = ask(transcript(entry('user', SETTLED), reply(narration(REAL_FIXED_BRIEF), call)));
-  ok('KIT-D182: a full brief held only as commentary above the call fails and says why', sameReply.code === 2 && sameReply.out.includes('commentary only') && sameReply.out.includes('fails at any length (KIT-D182)'));
+  ok('KIT-D182: a full brief held only as commentary above the call fails and says why', sameReply.code === 2 && sameReply.out.includes('stored only as a narration copy') &&sameReply.out.includes('fails at any length (KIT-D182)'));
   ok('control: the same brief as reply text passes', ask(transcript(entry('user', SETTLED), reply(text(REAL_FIXED_BRIEF), call))).code === 0);
 
   const privateOnly = ask(transcript(entry('user', SETTLED), reply(privateThinking(REAL_FIXED_BRIEF), call)));
@@ -91,7 +91,10 @@ try {
   const onlyNarration = ask(transcript(entry('user', SETTLED), reply(narration(HALVES[0].split(' ').slice(0, 19).join(' ')), call)));
   ok('KIT-T1454: a thin report over narration blocks alone says the transcript holds the platform copy', onlyNarration.code === 2
     && onlyNarration.out.includes('[narration, 19 words]') && onlyNarration.out.includes('Only narration blocks were recorded'));
-  ok('KIT-D182: the narration note says a commentary-only summary fails at any length and where to write the summary', /fails at any length \(KIT-D182\)/.test(onlyNarration.out) && /write the summary as reply text \(not commentary\) directly above the call/.test(onlyNarration.out));
+  ok('KIT-D182: the narration note says a narration-only summary fails at any length', /fails at any length \(KIT-D182\)/.test(onlyNarration.out));
+  ok('KIT-T1747: a narration-only report says the writer does not choose the form and asks for the summary in the closing reply, not a re-ask above the call', /does not choose this form/.test(onlyNarration.out)
+    && /closing reply of this turn, a message with no tool call/.test(onlyNarration.out) && !/not commentary/.test(onlyNarration.out) && !onlyNarration.out.includes('then re-ask (or tell him what changed)'), onlyNarration.out);
+  ok('KIT-T1747: control: a thin reply-text summary keeps the re-ask remedy and no closing-reply remedy', thin.out.includes('then re-ask (or tell him what changed)') && !thin.out.includes('closing reply of this turn'));
   const words = (count) => Array.from({ length: count }, (_, i) => `w${i}`).join(' ');
   const shortened = ask(transcript(entry('user', SETTLED), reply(narration(words(37)), call)));
   ok('KIT-D182: a 37-word commentary copy (a 170-word summary as stored) fails', shortened.code === 2 && shortened.out.includes('[narration, 37 words]'));

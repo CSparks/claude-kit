@@ -89,7 +89,9 @@ try {
   const protocol = gateText('question');
   ok('q gates question lists the check and the hook', protocol.includes('question-standalone') && protocol.includes('makes sense alone') && GATES.question.hooks.includes('question-standalone-gate'));
   const globalSource = readFileSync(join(ROOT, 'user-config', 'CLAUDE.global.md'), 'utf8');
-  ok('the global questionnaire protocol names the rule, the gate and the process failure', /dialog still makes sense alone \(KIT-D182/.test(globalSource) && globalSource.includes('`question-standalone`') && /only\s+commentary is a process failure/.test(globalSource));
+  ok('the global questionnaire protocol names the rule, the gate and the process failure', /dialog still makes sense alone \(KIT-D182/.test(globalSource) && globalSource.includes('`question-standalone`') && /stored only as a narration copy is a process failure/.test(globalSource.replace(/\s+/g, ' ')));
+  ok('KIT-T1747: the global protocol and q gates question give the closing-reply remedy for a narration copy', /restate the whole summary in the turn's closing reply/.test(globalSource.replace(/\s+/g, ' '))
+    && protocol.includes("restate the whole summary in the turn's closing reply"));
   ok('the /decide command names the rule', /makes sense alone \(KIT-D182\)/.test(readFileSync(join(ROOT, 'commands', 'decide.md'), 'utf8')));
 } finally {
   cleanup();

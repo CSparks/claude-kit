@@ -6,7 +6,7 @@
 //              (exit 0, an advisory line, never an error). A call whose entry is not in the transcript is left for Stop.
 // Stop         the backstop: every questionnaire of this turn not yet audited is judged; a thin one blocks the stop
 //              with the same message. Silent when PostToolUse already audited every call.
-// A summary that is missing, under the bar or commentary only is a process failure (KIT-D182): it is filed in the kit store
+// A summary that is missing, under the bar or stored only as a narration copy is a process failure (KIT-D182): it is filed in the kit store
 // (scripts/kit-bug.mjs fileProcessFailure, one ticket per session) and the report names the filing.
 //
 // The same audit reads the summary for an offer to accept a wait over 60 seconds (lib/question-wait-audit.mjs, check id question-wait),
@@ -52,7 +52,7 @@ function filing(p, root, thin) {
   return fileProcessFailure({
     gate: BRIEF_CHECK,
     sessionId: p.session_id,
-    title: `PROCESS FAILURE (${project}): a questionnaire reached the maintainer with no plain summary above it as reply text ("${headers}")`,
+    title: `PROCESS FAILURE (${project}): a questionnaire reached the maintainer with no plain summary he could read above it ("${headers}")`,
     detail: `question-brief audit (KIT-D153, KIT-D182): ${thin.map((r) => `${r.audit.words} words in ${r.audit.turn.blocks.length} block(s), kinds ${r.audit.turn.blocks.map((b) => b.kind).join(',') || 'none'}`).join('; ')}`,
     project,
   }).note;
