@@ -32,7 +32,7 @@ export const LOCAL_ONLY = 'local only (no remote)';
 
 // Code extensions whose presence makes a commit "real work" (vs docs/config-only noise); kept in
 // lock-step with commit-gate.mjs's CODE set.
-const CODE = new Set(
+export const CODE = new Set(
   'ts tsx js jsx mjs cjs rs py go java rb php cs swift kt c cc cpp cxx h hpp css scss sass less vue svelte sql'.split(' '),
 );
 const CITE = new RegExp(ID_CITE_SRC);

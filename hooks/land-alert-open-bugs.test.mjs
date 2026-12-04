@@ -1,0 +1,102 @@
+// KIT-T1759: a landing whose commits change a source file named in an open crash or high bug ticket is blocked until each such
+// bug is fixed or waived with the maintainer's quoted words. The replay case is GrooveGrid GG-T277 (a silent crash ending in
+// SampleMachineBase::initialize) against the ensemble commits 87a0a5d8, daf1a7ed and 78cd498a: their changed paths and the
+// ticket's text are copied below, so the replay shows what today's text can and cannot match.
+// Run: node hooks/land-alert-open-bugs.test.mjs
+
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { reporter } from './test-harness.mjs';
+import { openBugsReaching, waivedIn } from './lib/open-bugs-reaching.mjs';
+
+const HOOK = fileURLToPath(new URL('./land-alert.mjs', import.meta.url));
+const { ok, done } = reporter('land-alert-open-bugs');
+
+const ticket = ({ id, title, priority = 'high', status = 'todo', files = '[]', body = '' }) => `---\nid: ${id}\ntitle: ${title}\ntype: bug\nstatus: ${status}\npriority: ${priority}\nlabels: []\nfiles: ${files}\n---\n\n## Description\n${body}\n`;
+
+const GG_T277_BODY = 'Dragging a .ggkit onto the tracks in Song mode crashed the Debug app. groovegrid.log ends mid-load of pad 2 (CompuRythm 78 Snaredrum.wav, SampleMachineBase::initialize after loading pad 1). Headless kit drop into a Song-scene project passes (tests/test_KitDropInSongMode.cpp).\n\n## History\n- [2026-12-03 21:50] (comment) @claude: test_KitDropInSongMode.cpp:13-28 builds state only and constructs no machine; the crash log ends in SampleMachineBase::initialize (changed by 1f3ce55d, a5cdca9b, 5a227840).';
+const GG_T277_TITLE = 'Dragging a kit onto the tracks in Song mode crashed the app; no crash record written';
+const ENSEMBLE_PATHS = [
+  ['src/ui/tracks/DrumKitDialogs.cpp', 'src/ui/tracks/EnsembleDialogs.cpp', 'src/ui/tracks/TracksList.cpp', 'src/ui/browser/Browser.cpp', 'CMakeLists.txt'],
+  ['src/state/ensemble/EnsembleDrop.cpp', 'src/state/kit/DrumKitCapture.cpp', 'src/state/kit/KitsPlace.cpp', 'tests/test_EnsembleDrop.cpp', 'CMakeLists.txt'],
+  ['tests/test_EnsembleDrop.cpp'],
+];
+
+function repo(tickets) {
+  const dir = mkdtempSync(join(tmpdir(), 'oba-'));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  git('config', 'core.autocrlf', 'false');
+  mkdirSync(join(dir, '.ai', 'tickets'), { recursive: true });
+  for (const [name, text] of Object.entries(tickets)) writeFileSync(join(dir, '.ai', 'tickets', name), text);
+  return { dir, commit(paths, message) {
+    for (const p of paths) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), `${p} ${Math.random()}\n`); }
+    git('add', '-A');
+    git('commit', '-q', '-m', message);
+    return git('rev-parse', 'HEAD').trim();
+  } };
+}
+
+function stop(dir, reply) {
+  const transcript = join(dir, 'transcript.jsonl');
+  const ts = new Date(Date.now() - 20000).toISOString();
+  writeFileSync(transcript, [
+    JSON.stringify({ type: 'user', message: { role: 'user', content: 'go' }, timestamp: ts }),
+    JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'working' }] } }),
+  ].join('\n'));
+  const r = spawnSync(process.execPath, [HOOK], { cwd: dir, encoding: 'utf8', input: JSON.stringify({ transcript_path: transcript, last_assistant_message: reply }), env: { ...process.env, CLAUDE_KIT_TURN_STATE: mkdtempSync(join(tmpdir(), 'oba-ts-')) } });
+  return { code: r.status, err: r.stderr || '' };
+}
+
+const HANDOFF = 'Ensembles landed and pushed. UAT: open the app and drag an ensemble onto the tracks.';
+
+try {
+  const replay = repo({ 'GG-T277.md': ticket({ id: 'GG-T277', title: GG_T277_TITLE, body: GG_T277_BODY }) });
+  const shas = ENSEMBLE_PATHS.map((paths, i) => replay.commit(paths, `GG-T278: ensemble commit ${i}`));
+  ok('replay: GG-T277 (priority high, "crashed" in the title) is not matched by the ensemble commits: its text names only tests/test_KitDropInSongMode.cpp and the symbol SampleMachineBase::initialize, and none of the three commits changed those files', openBugsReaching(replay.dir, shas).length === 0);
+  const filesFilled = repo({ 'GG-T277.md': ticket({ id: 'GG-T277', title: GG_T277_TITLE, files: '[src/ui/tracks/DrumKitDialogs.cpp]', body: GG_T277_BODY }) });
+  const filledShas = ENSEMBLE_PATHS.map((paths, i) => filesFilled.commit(paths, `GG-T278: ensemble commit ${i}`));
+  ok('replay: the same ticket with the kit-drop file listed in files: is matched', openBugsReaching(filesFilled.dir, filledShas).map((b) => b.id).join() === 'GG-T277');
+
+  const naming = { 'GG-T277.md': ticket({ id: 'GG-T277', title: GG_T277_TITLE, body: `${GG_T277_BODY}\nThe crash is in src/machines/core/SampleMachineBase.cpp.` }) };
+  const blocked = repo(naming);
+  blocked.commit(['src/machines/core/SampleMachineBase.cpp', 'src/ui/tracks/EnsembleMenu.cpp'], 'GG-T278: ensembles');
+  const first = stop(blocked.dir, HANDOFF);
+  ok('a hand-off whose commits change a file the open crash ticket names is blocked and names the ticket and the file', first.code === 2 && first.err.includes('OPEN BUG on this landing: GG-T277') && first.err.includes('src/machines/core/SampleMachineBase.cpp'), first.err);
+
+  const noAlert = repo(naming);
+  noAlert.commit(['src/machines/core/SampleMachineBase.cpp'], 'GG-T278: ensembles');
+  ok('[no-alert] and [no-test] do not waive it', stop(noAlert.dir, `${HANDOFF} [no-alert: done] [no-test: none]`).code === 2);
+
+  const waived = repo(naming);
+  waived.commit(['src/machines/core/SampleMachineBase.cpp'], 'GG-T278: ensembles');
+  ok('a waiver tag quoting the maintainer\'s words passes', stop(waived.dir, `${HANDOFF} [open-bug-waived: GG-T277 "ship it, I will take the crash risk"]`).code === 0);
+  ok('a waiver with no quoted words, or for another id, does not', !waivedIn('[open-bug-waived: GG-T277]', 'GG-T277') && !waivedIn('[open-bug-waived: GG-T276 "fine by me"]', 'GG-T277') && waivedIn('[open-bug-waived: GG-T277 "fine by me"]', 'GG-T277'));
+
+  const symbol = repo({ 'GG-T277.md': ticket({ id: 'GG-T277', title: GG_T277_TITLE, body: GG_T277_BODY }) });
+  symbol.commit(['src/machines/core/SampleMachineBase.cpp'], 'GG-T278: ensembles');
+  ok('a Name::member symbol in the ticket text matches the changed file of that name', stop(symbol.dir, HANDOFF).code === 2);
+
+  const fixed = repo({ 'GG-T277.md': ticket({ id: 'GG-T277', title: GG_T277_TITLE, status: 'review', body: `${GG_T277_BODY}\nsrc/machines/core/SampleMachineBase.cpp` }) });
+  fixed.commit(['src/machines/core/SampleMachineBase.cpp'], 'GG-T278: ensembles');
+  ok('a fixed ticket (review) no longer blocks', stop(fixed.dir, HANDOFF).code === 0);
+
+  const minor = repo({ 'GG-T9.md': ticket({ id: 'GG-T9', title: 'Tooltip is clipped', priority: 'low', body: 'src/machines/core/SampleMachineBase.cpp' }) });
+  minor.commit(['src/machines/core/SampleMachineBase.cpp'], 'GG-T278: ensembles');
+  ok('a low-priority bug without "crash" in the title never blocks', stop(minor.dir, HANDOFF).code === 0);
+
+  const crashLow = repo({ 'GG-T10.md': ticket({ id: 'GG-T10', title: 'Crash on exit', priority: 'low', body: 'src/machines/core/SampleMachineBase.cpp' }) });
+  crashLow.commit(['src/machines/core/SampleMachineBase.cpp'], 'GG-T278: ensembles');
+  ok('"crash" in the title counts whatever the priority', stop(crashLow.dir, HANDOFF).code === 2);
+
+  const unrelated = repo(naming);
+  unrelated.commit(['src/ui/tracks/EnsembleMenu.cpp'], 'GG-T278: ensembles');
+  ok('control: commits that change none of the named files pass', stop(unrelated.dir, HANDOFF).code === 0);
+} finally {
+  done();
+}

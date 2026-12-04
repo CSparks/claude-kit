@@ -14,6 +14,10 @@
 // STATE CHANGE (local commit → pushed/building) is a fresh landing worth its own alert. That is
 // what distinguishes "pushed (building)" from "committed (not pushed)" across turns.
 //
+// A landing whose commits change a source file named in an open bug ticket (priority high or critical, or "crash" in the title:
+// lib/open-bugs-reaching.mjs, KIT-T1759) is blocked until each such bug is fixed or the reply carries
+// `[open-bug-waived: <id> "<his words>"]`; [no-alert:] and [no-test:] do not waive it.
+//
 // Runs LAST on Stop (after sync-data pushes), so it observes the post-push state. FAIL-OPEN on
 // every error: an alert hook must never wedge a session (the hook contract) → exit 0.
 
@@ -23,6 +27,7 @@ import { namedInReply, unannouncedIn } from './lib/announced-landings.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
 import { LAND_SLOT, isPushed, landedThisTurn } from './lib/landed-commits.mjs';
 import { FILL_LINE, commitLine } from './lib/receipt-lines.mjs';
+import { openBugsReaching, waivedIn, waiverForm } from './lib/open-bugs-reaching.mjs';
 import {
   gitRoot, adopted, payload, git, remoteCommitUrl, readTurnState, writeTurnState,
 } from './lib.mjs';
@@ -94,14 +99,24 @@ async function main() {
   const hasLanding = LANDED_RECEIPT.test(reply) || namedInReply(landed, reply).length > 0;
   const hasTest = TEST_RECEIPT.test(reply) || UAT_LINE.test(reply);
   const listing = { listed: landed.map((c) => c.sha), turnStartMs, at: Date.now() };
-  if (hasLanding && hasTest) {
+  const openBugs = unwaivedBugs(root, landed, reply);
+  if (hasLanding && hasTest && !openBugs.length) {
     recordAlerted(root, head, pushed, listing);
     process.exit(0);
   }
 
-  recordAlerted(root, head, pushed, listing);
-  process.stderr.write(renderAlert(root, landed, pushed, hasLanding, hasTest) + triageFooter());
+  if (!openBugs.length || !hasLanding || !hasTest) recordAlerted(root, head, pushed, listing);
+  process.stderr.write(renderAlert(root, landed, pushed, hasLanding, hasTest, openBugs) + triageFooter());
   process.exit(2); // block-once (rigid) — the same ratchet as request-gate / flush
+}
+
+// Open crash or high bugs whose ticket text names a source file this landing changed (KIT-T1759); fail-open.
+function unwaivedBugs(root, landed, reply) {
+  try {
+    return openBugsReaching(root, landed.map((c) => c.sha)).filter((b) => !waivedIn(reply, b.id));
+  } catch {
+    return [];
+  }
 }
 
 // The closing reply: the Stop payload carries it whole; the transcript may not hold it yet, and
@@ -113,7 +128,7 @@ function closingReply(p, transcriptReply) {
 
 // --- the alert ------------------------------------------------------------------
 
-function renderAlert(root, landed, pushed, hasLanding, hasTest) {
+function renderAlert(root, landed, pushed, hasLanding, hasTest, openBugs = []) {
   const state = pushed
     ? 'PUSHED (building) — confirm it is LIVE once the deploy completes'
     : 'COMMITTED locally — NOT pushed yet (push at the task boundary, then confirm)';
@@ -134,6 +149,9 @@ function renderAlert(root, landed, pushed, hasLanding, hasTest) {
   if (!hasTest) {
     lines.push('  - MISSING: no UAT step or no-test tag found — state WHAT THE MAINTAINER CAN UAT — a user-facing command/experience to try (open X, run Y and read it), or "[no-test: <reason>]"; automated suites are Claude\'s to run — cite results, never assign them (KIT-D045);');
     lines.push(`    accepted: a line led by ${UAT_LEADS.map((l) => `"${l}:"`).join(', ')} with the step after it (a bold lead, a bullet list below it and ", at <sha>" before the colon all count), or "[no-test: <reason>]";`);
+  }
+  for (const b of openBugs) {
+    lines.push(`  - OPEN BUG on this landing: ${b.id} [${b.priority || 'no priority'}] ${b.title} — its text names ${b.matched.join(', ')}, which the landed commits changed. Fix it, or hand the feature over only with ${waiverForm(b.id)} quoting his words (KIT-T1759);`);
   }
   lines.push(
     '  - if a deploy follows, confirm when it is LIVE (not just pushed);',
