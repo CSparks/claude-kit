@@ -5,7 +5,8 @@
 //
 // An order is `cargo <verb>`, `builds --run`, `restore-tree`, "run the tests", `npm test`, `node x.test.mjs`. A clause that forbids
 // it ("do not run cargo"), a clause that cites it as evidence or says another agent runs it, a command that is the subject of a
-// describing verb ("cargo r builds these into the game", KIT-T1612) and a blockquote line are no order.
+// describing verb ("cargo r builds these into the game", KIT-T1612), a command named by a copula ("the editor is `cargo r editor`",
+// KIT-T1757) and a blockquote line are no order.
 //
 //   readOnlyOrders(prompt)                          -> the ordered commands found, [] when none
 //   readOnlyOrdersBlock({ type, prompt, footer })   -> block message | null (check `readonly-orders`)
@@ -48,6 +49,16 @@ const VERIFY_ORDER = /\b(?:check|confirm|verify|ensure|make sure|see (?:if|wheth
 
 const described = (text, m, before) => DESCRIBED.test(text.slice(m.index + m[0].length)) && !RUN_WORD_BEFORE.test(before) && !VERIFY_ORDER.test(before);
 
+// A command that follows a naming copula is an identifier ("the asset editor is `cargo r editor`", KIT-T1757), unless the subject
+// is the work itself ("your task is cargo test -p x").
+const NAMED_AS = /(\w+)\s+(?:is|are|was|were|means|called|named)\s+[`"']?$/i;
+const WORK_SUBJECT = /^(?:task|job|step|next|goal|ask|order|orders|instruction|instructions|assignment|request|action|command|plan|todo)$/i;
+
+const named = (before) => {
+  const subject = NAMED_AS.exec(before);
+  return Boolean(subject) && !WORK_SUBJECT.test(subject[1]);
+};
+
 const clauseAround = (text, index, length) => {
   const before = text.slice(0, index).split(CLAUSE_END).pop();
   const after = text.slice(index + length).split(CLAUSE_END)[0];
@@ -56,7 +67,7 @@ const clauseAround = (text, index, length) => {
 
 function ordered(text, m) {
   const { before, clause } = clauseAround(text, m.index, m[0].length);
-  return !NEGATION.test(before.slice(-NEGATION_REACH)) && !EVIDENCE.some((re) => re.test(clause)) && !described(text, m, before);
+  return !NEGATION.test(before.slice(-NEGATION_REACH)) && !EVIDENCE.some((re) => re.test(clause)) && !described(text, m, before) && !named(before);
 }
 
 export function readOnlyOrders(prompt) {

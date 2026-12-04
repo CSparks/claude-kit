@@ -27,6 +27,9 @@ const ORDERS = [
   ['a run order whose command is followed by a verb', 'Run cargo test -p x prints nothing; read the output.'],
   ['an order to verify what a command builds', 'Check that cargo r builds these into the maintainer\'s game.'],
   ['an order to confirm a command passes', 'Confirm cargo test -p x passes on main.'],
+  ['a run order in backticks', 'Run `cargo test -p x` and report the failures.'],
+  ['a task named as a command', 'Your task is `cargo test -p x`.'],
+  ['a run order after a named command', 'The editor is `cargo r editor`. Run `cargo test -p x` and report.'],
 ];
 for (const [name, prompt] of ORDERS) {
   for (const type of ['claude-kit:analyst', 'claude-kit:analyst-max', 'claude-kit:researcher', 'claude-kit:code-reviewer', 'analyst']) {
@@ -47,6 +50,9 @@ const PASSING = [
   ['the incident: a sentence describing what cargo r builds', 'Today cargo r builds these into the maintainer\'s game.'],
   ['a described command with flags', 'cargo build -p road-generator --release produces the shipped exe.'],
   ['a described restore-tree', 'restore-tree puts the named folder back at an old commit.'],
+  ['a command named as an identifier', 'Today: the demo\'s asset editor is `cargo r editor` (crate rdg-editor).'],
+  ['the incident brief naming the launch command and forbidding builds', 'Today: the demo\'s asset editor is `cargo r editor` (crate rdg-editor). Never edit, build or run tests.'],
+  ['a command named with a plural copula', 'The launch commands are `cargo r editor`.'],
 ];
 for (const [name, prompt] of PASSING) check(`passes ${name} for analyst-max`, block('claude-kit:analyst-max', prompt) === null);
 
