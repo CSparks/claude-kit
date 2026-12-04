@@ -115,6 +115,25 @@ try {
   const again = askFiled(transcript(entry('user', SETTLED), reply(text(words(12)), call)), 'pf-1');
   ok('KIT-D182: a second failure in the same session is counted on its open ticket, nothing new filed', again.code === 2 && filed().length === 1 && again.out.includes('counted on the session\'s open process-failure ticket'));
   ok('KIT-D182: a sound reply-text summary files nothing', askFiled(transcript(entry('user', SETTLED), reply(text(REAL_FIXED_BRIEF), call)), 'pf-2').code === 0 && filed().length === 1);
+  ok('KIT-T1749: a narration-only filing with no anchor ticket carries the recurrence key so later cases find it', /^kit-bug-recurrence: process-failure:question-brief:narration-only$/m.test(readFileSync(join(store, '.ai', 'tickets', filed()[0]), 'utf8')));
+
+  const known = tmpDir('question-brief-known-');
+  const archive = join(known, '.ai', 'tickets', 'archive');
+  mkdirSync(archive, { recursive: true });
+  writeFileSync(join(known, '.ai', 'config.yml'), 'ids:\n  key: "KIT"\nuat:\n  default: manual\n');
+  const anchorFile = join(archive, 'KIT-T1-narration-anchor.md');
+  writeFileSync(anchorFile, 'id: KIT-T1\nstatus: done\n\nkit-bug-recurrence: process-failure:question-brief:narration-only\n\n## History\n- [2026-12-04 01:23] (created) bug\n');
+  const knownTickets = () => readdirSync(join(known, '.ai', 'tickets')).filter((f) => f.endsWith('.md') && f !== 'INDEX.md');
+  const askKnown = (file, session) => auditAsk({ tool_name: 'AskUserQuestion', tool_use_id: CALL_ID, session_id: session, tool_input: { questions: SHORT_QUESTIONS }, transcript_path: file }, repoDir, { ...freshState(), CLAUDE_KIT_BUG_STORE: known });
+  const recurrenceLines = () => readFileSync(anchorFile, 'utf8').split('\n').filter((l) => l.includes('(recurrence)'));
+  const recurred = askKnown(transcript(entry('user', SETTLED), reply(narration(words(19)), call)), 'pf-a');
+  ok('KIT-T1749: a narration-only failure is a recurrence line on the done ticket that anchors it, no new ticket, and the report is unchanged', recurred.code === 2 && knownTickets().length === 0
+    && recurrenceLines().length === 1 && /session pf-a, questionnaire "Bill", 19 words stored as narration/.test(recurrenceLines()[0])
+    && recurred.out.includes('recurrence of the known process failure KIT-T1') && recurred.out.includes('Only narration blocks were recorded') && recurred.out.includes('closing reply of this turn'), recurred.out);
+  askKnown(transcript(entry('user', SETTLED), reply(narration(words(23)), call)), 'pf-b');
+  ok('KIT-T1749: every later narration-only case, in any session, adds its own line to the same ticket', recurrenceLines().length === 2 && knownTickets().length === 0);
+  const plain = askKnown(transcript(entry('user', SETTLED), reply(text(words(12)), call)), 'pf-c');
+  ok('KIT-T1749: control: a thin reply-text summary is not a recurrence; it files a ticket and leaves the anchor alone', plain.code === 2 && knownTickets().length === 1 && recurrenceLines().length === 2);
   const printed = ask(transcript(entry('user', SETTLED), reply(text(words(30)), call)));
   ok('KIT-T1465: a shortfall prints the counted text so it is explained, not just its first words', printed.code === 2 && printed.out.includes('w29') && /Counted 30 words in 1 block/.test(printed.out));
   const beforeTool = ask(transcript(entry('user', SETTLED), reply(text(PARAGRAPHS[0]), bash('toolu_q')), result('toolu_q'), reply(text(thinBlocks[0]), call)));

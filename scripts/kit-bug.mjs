@@ -4,7 +4,8 @@
 // kit's own store; orient lists the open ones with the order to dispatch a fix agent for each now (KIT-D145). Never throws: filing is best-effort and must not cost the caller.
 //
 //   fileKitBug({ shape, title, detail, project }) -> { id, created } | null
-//   fileProcessFailure({ gate, sessionId, title, detail, project }) -> { id, created, note }: one ticket per gate and session;
+//   fileProcessFailure({ gate, sessionId, title, detail, project, recurrence? }) -> { id, created, recurred?, note }: one ticket per gate and session
+//                                                    (`recurrence` = { key, text }: a known cause is a recurrence line, never a new ticket);
 //                                                    each call is recorded so process-failure-dispatch asks for a fix agent (KIT-T1742)
 //   commentKitBug({ shape, text, project })       -> { id } | null: a comment on the OPEN ticket of that shape, never a new ticket
 //   openKitBugs(limit)                            -> [{ id, title, status, priority, queued }] most urgent first; queued = labelled kit-queue: the kit agent owns it and no session is blamed for it
@@ -31,6 +32,7 @@ const ANY_LABEL = /^labels:.*kit-(?:bug|feature)/m;
 const CLOSED = /^status:\s*(?:review|done|superseded)\b/m;
 const QUEUED = /^labels:.*\bkit-queue\b/m;
 const SHAPE_LINE = /^kit-bug-shape:\s*(.+)$/m;
+const RECURRENCE_LINE = /^kit-bug-recurrence:\s*(.+)$/m;
 const PRIORITY_ORDER = ['critical', 'high', 'medium', 'low'];
 const TITLE_MAX = 140;
 const EXAMPLE_MAX = 300; // the one-line "seen again" comment only; a ticket's Description keeps the full capture
@@ -46,10 +48,33 @@ export function kitStoreRoot() {
   }
 }
 
-const ticketFiles = (root) => {
-  const dir = join(root, '.ai', 'tickets');
+const markdownIn = (dir) => {
   try { return readdirSync(dir).filter((n) => n.endsWith('.md') && !n.startsWith('_') && n !== 'INDEX.md').map((n) => join(dir, n)); } catch { return []; }
 };
+const ticketFiles = (root) => markdownIn(join(root, '.ai', 'tickets'));
+
+// The ticket, open, done or archived, that anchors a recurrence key: a `kit-bug-recurrence:` line in its body.
+export function recurrenceTicketFor(root, key) {
+  for (const p of [...ticketFiles(root), ...markdownIn(join(root, '.ai', 'tickets', 'archive'))]) {
+    const text = readFileSync(p, 'utf8');
+    const m = RECURRENCE_LINE.exec(text);
+    if (m && m[1].trim() === key) return { path: p, text };
+  }
+  return null;
+}
+
+function recordRecurrence({ key, text }) {
+  try {
+    const root = kitStoreRoot();
+    const anchor = root && !isGateDryRun() ? recurrenceTicketFor(root, key) : null;
+    if (!anchor) return null;
+    const line = String(text).replace(/\s+/g, ' ').trim();
+    if (!anchor.text.includes(`(recurrence) ${line}`)) appendFileSync(anchor.path, `- [${stamp()}] (recurrence) ${line}\n`);
+    return { id: (/^id:\s*(\S+)/m.exec(anchor.text) || [, ''])[1], created: false, recurred: true };
+  } catch {
+    return null;
+  }
+}
 
 export function openKitBugFor(root, shape) {
   for (const p of ticketFiles(root)) {
@@ -88,10 +113,13 @@ export function fileKitBug({ shape, title, detail = '', project = '', kind = 'bu
 /**
  * A gate's process-failure filing: one open ticket per gate and session, every later block of that session a
  * "seen again" line on it. `note` is the sentence the gate prints, true to what happened: a new ticket, the
- * session's open ticket counted again (nothing new to dispatch), or nothing filed.
+ * session's open ticket counted again (nothing new to dispatch), a recurrence line on the ticket that anchors
+ * `recurrence.key` (open, done or archived), or nothing filed. Without such an anchor the new ticket carries the key.
  */
-export function fileProcessFailure({ gate, sessionId, title, detail = '', project = '' }) {
-  const filed = fileKitBug({ shape: `process-failure:${gate}:${sessionId || 'nosession'}`, title, detail, project });
+export function fileProcessFailure({ gate, sessionId, title, detail = '', project = '', recurrence = null }) {
+  const shape = `process-failure:${gate}:${sessionId || 'nosession'}`;
+  const anchored = recurrence ? `${detail}\n\nkit-bug-recurrence: ${recurrence.key}` : detail;
+  const filed = (recurrence && recordRecurrence(recurrence)) || fileKitBug({ shape, title, detail: anchored, project });
   if (!isGateDryRun()) recordFiling({ session: sessionId, gate, id: filed?.id });
   return { ...filed, note: filingNote(filed) };
 }
@@ -99,6 +127,7 @@ export function fileProcessFailure({ gate, sessionId, title, detail = '', projec
 export function filingNote(filed) {
   if (!filed) return 'Nothing was filed in the kit store.';
   if (filed.created) return `This stop is filed as a process failure in the kit store (${filed.id}).`;
+  if (filed.recurred) return `This stop is a recurrence of the known process failure ${filed.id}, recorded on that ticket; nothing new was filed, so it needs no new ticket.`;
   return `This stop is counted on the session's open process-failure ticket ${filed.id}; nothing new was filed, so it needs no new ticket and no new dispatch.`;
 }
 

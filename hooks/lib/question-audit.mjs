@@ -11,6 +11,7 @@
 //   auditQuestionnaire(file, call) -> null when the call cannot be audited yet (no questions, or its entry is not in
 //                                     the transcript); else { problems, turn, words } where problems is [] for a sound
 //                                     summary and words is the count judged
+//   narrationOnly(turn) -> true when every block counted above the call is a narration copy
 //   auditMessage(audits, filingNote?) -> the text sent to the model for the thin summaries in `audits`
 //                                     ([{ call, audit }] with a non-empty audit.problems), ending with the filing note
 
@@ -21,7 +22,7 @@ import { excludeFooter } from './exclusions.mjs';
 
 const BLOCK_CHARS = 400;
 
-const narrationOnly = (turn) => turn.blocks.length > 0 && turn.blocks.every((b) => b.kind === 'narration');
+export const narrationOnly = (turn) => turn.blocks.length > 0 && turn.blocks.every((b) => b.kind === 'narration');
 
 export function auditQuestionnaire(file, call) {
   const questions = call?.input?.questions;

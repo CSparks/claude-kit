@@ -7,7 +7,8 @@
 // Stop         the backstop: every questionnaire of this turn not yet audited is judged; a thin one blocks the stop
 //              with the same message. Silent when PostToolUse already audited every call.
 // A summary that is missing, under the bar or stored only as a narration copy is a process failure (KIT-D182): it is filed in the kit store
-// (scripts/kit-bug.mjs fileProcessFailure, one ticket per session) and the report names the filing.
+// (scripts/kit-bug.mjs fileProcessFailure, one ticket per session) and the report names the filing; a narration-only case is a
+// recurrence line on the ticket that anchors BRIEF_NARRATION_RECURRENCE (KIT-T1747), a new ticket only when none does.
 //
 // The same audit reads the summary for an offer to accept a wait over 60 seconds (lib/question-wait-audit.mjs, check id question-wait),
 // for a bundling option label whose parts the summary does not name (blocks the Stop backstop), and for terms of art no sentence
@@ -16,10 +17,10 @@
 
 import { payload, gitRoot, pathExcluded, projectName } from './lib.mjs';
 import { fileProcessFailure } from '../scripts/kit-bug.mjs';
-import { auditQuestionnaire, auditMessage } from './lib/question-audit.mjs';
+import { auditQuestionnaire, auditMessage, narrationOnly } from './lib/question-audit.mjs';
 import { auditedCalls, recordAudit } from './lib/question-audits.mjs';
 import { turnCalls } from './lib/turn-text.mjs';
-import { BRIEF_CHECK, BUNDLE_CHECK, WAIT_CHECK } from './lib/question-checks.mjs';
+import { BRIEF_CHECK, BRIEF_NARRATION_RECURRENCE, BUNDLE_CHECK, WAIT_CHECK } from './lib/question-checks.mjs';
 import { summaryWaitOffers, waitAuditMessage } from './lib/question-wait-audit.mjs';
 import { bundleAuditMessage, summaryBundleProblems, summaryTermWarnings, termDocs, termWarningMessage } from './lib/question-explain-audit.mjs';
 
@@ -55,8 +56,11 @@ function filing(p, root, thin) {
     title: `PROCESS FAILURE (${project}): a questionnaire reached the maintainer with no plain summary he could read above it ("${headers}")`,
     detail: `question-brief audit (KIT-D153, KIT-D182): ${thin.map((r) => `${r.audit.words} words in ${r.audit.turn.blocks.length} block(s), kinds ${r.audit.turn.blocks.map((b) => b.kind).join(',') || 'none'}`).join('; ')}`,
     project,
+    recurrence: thin.every((r) => narrationOnly(r.audit.turn)) ? { key: BRIEF_NARRATION_RECURRENCE, text: recurrenceText(p, project, headers, thin) } : null,
   }).note;
 }
+
+const recurrenceText = (p, project, headers, thin) => `${project}, session ${p.session_id || 'nosession'}, questionnaire "${headers}", ${thin.map((r) => r.audit.words).join(' + ')} words stored as narration`;
 
 function reportOf(p, root, found) {
   const thin = found.filter((r) => r.audit.problems.length);

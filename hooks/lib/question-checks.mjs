@@ -3,6 +3,7 @@
 // (hooks/lib/gate-protocol.mjs), so the printout cannot drift from what a gate enforces (KIT-T898).
 
 export const BRIEF_CHECK = 'question-brief';
+export const BRIEF_NARRATION_RECURRENCE = `process-failure:${BRIEF_CHECK}:narration-only`;
 export const READY_CHECK = 'question-ready';
 export const REASK_CHECK = 'reask-gate';
 export const IDS_CHECK = 'ids-described';
