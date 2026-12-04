@@ -94,6 +94,15 @@ try {
   crashLow.commit(['src/machines/core/SampleMachineBase.cpp'], 'GG-T278: ensembles');
   ok('"crash" in the title counts whatever the priority', stop(crashLow.dir, HANDOFF).code === 2);
 
+  for (const [form, message] of [['an "implements" cite', 'fix the drop crash (implements GG-T277)'], ['an id prefix', 'GG-T277: guard the machine rebuild'], ['a bare cite', 'guard the machine rebuild, see GG-T277']]) {
+    const working = repo(naming);
+    working.commit(['src/machines/core/SampleMachineBase.cpp'], message);
+    ok(`KIT-T1762: a commit citing the bug itself is work on it, not a hand-off past it (${form})`, stop(working.dir, HANDOFF).code === 0);
+  }
+  const otherCite = repo(naming);
+  otherCite.commit(['src/machines/core/SampleMachineBase.cpp'], 'GG-T278: ensembles (implements GG-T2770)');
+  ok('KIT-T1762: control: a commit citing another ticket, even one whose id starts with the bug\'s id, still blocks', stop(otherCite.dir, HANDOFF).code === 2);
+
   const unrelated = repo(naming);
   unrelated.commit(['src/ui/tracks/EnsembleMenu.cpp'], 'GG-T278: ensembles');
   ok('control: commits that change none of the named files pass', stop(unrelated.dir, HANDOFF).code === 0);
