@@ -43,3 +43,7 @@ kit-bug-recurrence: process-failure:question-brief:narration-only
 - [2026-12-04 01:23] (created) bug — PROCESS FAILURE (groovegrid): a questionnaire reached the maintainer with no plain summary above it as reply text ("Close app")
 - [2026-12-04 01:37] (status) todo → done
 - [2026-12-04 16:54] (comment) @kit-fix: (recurrence) groovegrid, session 18e3a4af-f4f5-431b-8b99-b99b92b15075, questionnaire "Pad jumps", 56 words stored as narration (filed as KIT-T1749, closed as this recurrence)
+- [2026-12-04 17:45] (recurrence) road-generator, session d7af9c62-bff4-4591-8fa8-ca4b9f7ebe20, questionnaire "Terraces", 60 words stored as narration
+- [2026-12-04 20:42] (recurrence) road-generator, session d7af9c62-bff4-4591-8fa8-ca4b9f7ebe20, questionnaire "Ruling text / Order", 49 words stored as narration
+- [2026-12-04 20:43] (recurrence) groovegrid, session 18e3a4af-f4f5-431b-8b99-b99b92b15075, questionnaire "Recurrences", 40 words stored as narration
+- [2026-12-04 20:46] (comment) @kit-fix: KIT-D183: a narration-only recurrence line no longer records a filing, so the process-failure-dispatch Stop gate asks for no fix agent for it; every other failure still does.

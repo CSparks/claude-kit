@@ -6,7 +6,7 @@
 //   fileKitBug({ shape, title, detail, project }) -> { id, created } | null
 //   fileProcessFailure({ gate, sessionId, title, detail, project, recurrence? }) -> { id, created, recurred?, note }: one ticket per gate and session
 //                                                    (`recurrence` = { key, text }: a known cause is a recurrence line, never a new ticket);
-//                                                    each call is recorded so process-failure-dispatch asks for a fix agent (KIT-T1742)
+//                                                    each call but a recurrence is recorded so process-failure-dispatch asks for a fix agent (KIT-T1742, KIT-D183)
 //   commentKitBug({ shape, text, project })       -> { id } | null: a comment on the OPEN ticket of that shape, never a new ticket
 //   openKitBugs(limit)                            -> [{ id, title, status, priority, queued }] most urgent first; queued = labelled kit-queue: the kit agent owns it and no session is blamed for it
 //   openKitBugFor(root, shape)                    -> { path, text } of the open ticket of that shape, or null
@@ -120,7 +120,7 @@ export function fileProcessFailure({ gate, sessionId, title, detail = '', projec
   const shape = `process-failure:${gate}:${sessionId || 'nosession'}`;
   const anchored = recurrence ? `${detail}\n\nkit-bug-recurrence: ${recurrence.key}` : detail;
   const filed = (recurrence && recordRecurrence(recurrence)) || fileKitBug({ shape, title, detail: anchored, project });
-  if (!isGateDryRun()) recordFiling({ session: sessionId, gate, id: filed?.id });
+  if (!isGateDryRun() && !filed?.recurred) recordFiling({ session: sessionId, gate, id: filed?.id });
   return { ...filed, note: filingNote(filed) };
 }
 
