@@ -31,6 +31,7 @@ for (const file of sources) {
   ok(`${file} names no timeout over ${MAX_TOOL_TIMEOUT_MS} ms`, overCeiling(text).length === 0);
   ok(`${file} never tells a subagent to background a build and wait for it`, !ADVISES_BACKGROUND_WAIT.test(text));
   ok(`${file} sends a build past the ceiling to a Handoff`, !/wait-rule\.md|Waiting on builds/.test(text) || /Handoff/.test(text));
+  ok(`KIT-T1774: ${file} says one build or test run per call, never a build chained with several runs`, !/Waiting on builds and tests/.test(text) || /One build or test run per call: a call that chains a build and several test runs is still ONE call/.test(text));
 }
 
 ok('negative control: background-and-wait advice is caught', ADVISES_BACKGROUND_WAIT.test('or with `run_in_background` and wait for the completion notification') && ADVISES_BACKGROUND_WAIT.test('use run_in_background'));
