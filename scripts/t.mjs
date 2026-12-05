@@ -24,6 +24,7 @@
 //                                                   writes both files (newer.supersedes, older.superseded_by)
 //   t unlink <id> <rel> <target>                    remove that link (both sides of a supersede; the retired
 //                                                   ticket returns to its prior status)
+//   t files <id> <path...> [--add | --remove]       the ticket's files: list becomes these paths (--add / --remove edit it)
 //   t edit <id> --section Description|Plan|Notes --file <path>   replace one section of an item (History line stamped)
 //   t move <id> <repo-path>                         promote an item into an adopted repo's .ai/
 //   t receipt [--since <sha|30m|2h>]                print the landing receipt skeleton (writes nothing; scripts/t-receipt.mjs)
@@ -52,6 +53,7 @@ import { findDuplicates, refusal } from './t-dedup.mjs';
 import { findTicket } from './t/ticket-file.mjs';
 import { setStatus } from './t/status.mjs';
 import { link, unlink, LINK_REL_NAMES } from './t/link.mjs';
+import { setFiles } from './t/files.mjs';
 import { askQuestion, resolveQuestionFile } from './t/ask.mjs';
 import { isMain } from './is-main.mjs';
 import { runVerb } from './t-verbs.mjs';
@@ -346,6 +348,8 @@ function parseArgs(argv) {
     else if (a === '--title') flags.title = argv[++i];
     else if (a === '--type') flags.type = argv[++i];
     else if (a === '--replace') flags.replace = true;
+    else if (a === '--add') flags.add = true;
+    else if (a === '--remove') flags.remove = true;
     else if (a === '--skip') flags.skip = true;
     else if (a === '--not-dup') flags.notDup = String(argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--since') flags.since = argv[++i];
@@ -376,7 +380,7 @@ async function main() {
   const resolved = flags.root || resolveStoreRoot(process.cwd()) || process.cwd();
   // A framework item id (RG-T390) run from a game that consumes the framework addresses the framework store (KIT-T1443).
   const root = !flags.root && ID_VERBS.has(cmd) ? storeRootForId(resolved, rest[0]) : resolved;
-  const usage = 'usage: t <new|note|notes|edit|epic|request|question|session|config|decide|revise|triage|status|tick|untick|criterion|link|comment|ack|asked|ask|resolve|move|receipt|red-by-design> …  (t red-by-design add <test> --decided-by <id,...> --reason "<why>" [--owner <who>] | remove <test> | list: the named-debt tests the red-test gate exempts | t receipt [--since <sha|30m|2h>]: the landing receipt skeleton for the commits landed in this repo and its submodules | t new <type> "<title>" [--description "<text>" | --file <path>] [--regressed-from <id> --causing-commit <sha>: both required for a regression] | t note|epic|request|question "<title>" [--body|--file] | t notes <id> "<prose>" | t edit <id> --section Description|Plan|Notes --file <path> | t session "<text>" [--append] | --replace --file <path> | t config get <dotted.key> | t config set <dotted.key> <value>… | t decide --file <draft.md> [--from <inbox-id,...>] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--not-dup <id,...>] | t revise <decision-id> [--status-to <state>] [--summary "<text>"] [--promoted "<id|none (why)>"] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--drop-supersedes <id,...|all>] [--file <draft.md>] | t triage <inbox-file> [--type <t>] [--title "<text>"] [--skip] | t status <id> <state> [--human | --lapsed] | t tick <id> <ordinal|match> | t untick <id> <ordinal|match> | t criterion <id> "<text>" | t link <id> <rel> <target> | t comment <id> "<text>" --author <who> | t ack <id>#<n> --agent <name> | t asked <id> [--note <capture>] | t ask <Q-id> [--session <name>] | t resolve <Q-id> "<answer>" | t move <id> <repo-path>)';
+  const usage = 'usage: t <new|note|notes|edit|epic|request|question|session|config|decide|revise|triage|status|tick|untick|criterion|link|files|comment|ack|asked|ask|resolve|move|receipt|red-by-design> …  (t files <id> <path...> [--add | --remove]: set, add to or remove from the ticket files: list | t red-by-design add <test> --decided-by <id,...> --reason "<why>" [--owner <who>] | remove <test> | list: the named-debt tests the red-test gate exempts | t receipt [--since <sha|30m|2h>]: the landing receipt skeleton for the commits landed in this repo and its submodules | t new <type> "<title>" [--description "<text>" | --file <path>] [--regressed-from <id> --causing-commit <sha>: both required for a regression] | t note|epic|request|question "<title>" [--body|--file] | t notes <id> "<prose>" | t edit <id> --section Description|Plan|Notes --file <path> | t session "<text>" [--append] | --replace --file <path> | t config get <dotted.key> | t config set <dotted.key> <value>… | t decide --file <draft.md> [--from <inbox-id,...>] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--not-dup <id,...>] | t revise <decision-id> [--status-to <state>] [--summary "<text>"] [--promoted "<id|none (why)>"] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--drop-supersedes <id,...|all>] [--file <draft.md>] | t triage <inbox-file> [--type <t>] [--title "<text>"] [--skip] | t status <id> <state> [--human | --lapsed] | t tick <id> <ordinal|match> | t untick <id> <ordinal|match> | t criterion <id> "<text>" | t link <id> <rel> <target> | t comment <id> "<text>" --author <who> | t ack <id>#<n> --agent <name> | t asked <id> [--note <capture>] | t ask <Q-id> [--session <name>] | t resolve <Q-id> "<answer>" | t move <id> <repo-path>)';
 
   if (wantsHelp(process.argv.slice(2))) { process.stdout.write(usage + '\n'); return; }
   if (!cmd) { console.error(usage); process.exit(2); }
@@ -441,6 +445,15 @@ async function main() {
     await refresh(root);
     const sides = r.bothSides ? ` (${r.newer}.supersedes, ${r.older}.superseded_by)` : '';
     process.stdout.write(`${cmd}: ${r.id} ${r.rel} ${r.target}${sides}\n`);
+    return;
+  }
+  if (cmd === 'files') {
+    const [id, ...paths] = rest;
+    if (!id || !paths.length) { console.error('usage: t files <id> <path...> [--add | --remove]   (without a flag the list becomes exactly these paths)'); process.exit(2); }
+    if (flags.add && flags.remove) { console.error('t files: --add and --remove are exclusive'); process.exit(2); }
+    const r = setFiles(root, id, paths, flags.add ? 'add' : flags.remove ? 'remove' : 'set');
+    await refresh(root);
+    process.stdout.write(`files: ${r.id} ${r.mode} -> ${r.files.join(', ')}\n`);
     return;
   }
   if (cmd === 'comment') {

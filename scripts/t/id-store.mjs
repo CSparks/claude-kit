@@ -12,7 +12,7 @@ import { readIdConfig } from '../id-utils.mjs';
 import { projectStoreRoot } from '../../hooks/lib/framework-store.mjs';
 import { consumesFramework, FRAMEWORK_PROJECT } from '../../hooks/lib/framework-scope.mjs';
 
-export const ID_VERBS = new Set(['notes', 'edit', 'status', 'tick', 'untick', 'criterion', 'link', 'unlink', 'comment', 'ack', 'asked', 'ask', 'resolve', 'revise']);
+export const ID_VERBS = new Set(['notes', 'edit', 'status', 'tick', 'untick', 'criterion', 'link', 'unlink', 'files', 'comment', 'ack', 'asked', 'ask', 'resolve', 'revise']);
 
 const KEYED_ID = /^([A-Za-z][A-Za-z0-9]*)-[A-Za-z]?\d+/;
 
