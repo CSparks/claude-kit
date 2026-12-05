@@ -6,7 +6,8 @@
 //   logPhase(text)                -> { phase: 'compiling'|'testing'|'waiting'|'starting', compiled, registry, crates: [name], target, lock }
 //     registry: crates compiled from a registry (a `Compiling x v1` line with no path), which a warm build does not redo;
 //     waiting: cargo is blocked on a file lock (`lock` names it), held by another cargo build
-//   treeOf(rows, rootPid)         -> rows of the root and everything below it
+//   treeOf(rows, rootPid)         -> rows of the root and everything below it, each pid once (a parent
+//                                 cycle from a reused pid ends the walk)
 //   cpuByPid(rows)                -> Map<pid, cpuMs>
 //   cpuGain(before, rows)         -> CPU ms the rows used since `before` (a new process counts all of its time)
 //   isCompiler(row)               -> true for rustc, rustdoc, clippy-driver, a linker, a C compiler or a build script
@@ -49,8 +50,11 @@ export function treeOf(rows, rootPid) {
   const kids = new Map();
   for (const r of rows) kids.set(r.ppid, [...(kids.get(r.ppid) || []), r]);
   const byPid = new Map(rows.map((r) => [r.pid, r]));
-  const out = byPid.has(rootPid) ? [byPid.get(rootPid)] : [];
-  for (const r of out) out.push(...(kids.get(r.pid) || []).filter((k) => k.pid !== r.pid));
+  const seen = new Set();
+  const out = [];
+  const visit = (r) => { if (!seen.has(r.pid)) { seen.add(r.pid); out.push(r); } };
+  if (byPid.has(rootPid)) visit(byPid.get(rootPid));
+  for (const r of out) (kids.get(r.pid) || []).forEach(visit);
   return out;
 }
 
