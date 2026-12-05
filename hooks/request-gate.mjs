@@ -189,8 +189,12 @@ function isToolResult(content) {
 // match is a fail-safe for the rare entry that lacks the flag. The bug it closes: a `cap`/
 // `standup` skill prompt ("Classify and route the following…") is request-shaped, so when it
 // was treated as the last user message it tripped the gate on the skill's OWN instructions.
+// A subagent hand-back arrives as a user-role turn opening `<agent-message from="…">` and carrying the
+// `[Subagent hand-back]` frame; the harness injects it, so it never is a request.
+const SYSTEM_NOTICE_OPENING = /^\s*(?:<task-notification\b|<agent-message\b|<system-reminder\b|\[SYSTEM NOTIFICATION\b|Stop hook feedback:)/i;
+const HAND_BACK_FRAME = /\[Subagent hand-back\]/i;
 function isSystemNotice(text) {
-  return /^\s*(?:<task-notification\b|<system-reminder\b|\[SYSTEM NOTIFICATION\b|Stop hook feedback:)/i.test(text);
+  return SYSTEM_NOTICE_OPENING.test(text) || HAND_BACK_FRAME.test(text);
 }
 
 // A context-COMPACTION summary is injected as a user-role entry ("This session is being continued

@@ -190,6 +190,29 @@ for (const [store, file] of [['decisions', 'MAR-D013-overworld.md'], ['requests'
   expect('still blocks the real request behind a later notification', run(d, { transcript_path: file }).code, 2);
 }
 
+// 14b. a subagent hand-back (request-shaped, harness-injected) is NOT a user request -> ALLOW
+{
+  const handBack = '<agent-message from="a04fab6619902ed75">\n[Subagent hand-back] The text below is the final report of a subagent.\nThere needs to be a wider street and we should fix the gate.\n</agent-message>';
+  const bare = '[Subagent hand-back] The text below is the final report of a subagent. We should fix the gate.';
+  const d = makeRepo();
+  expect('ignores an agent-message hand-back as a request', run(d, { transcript_path: writeTranscript(d, handBack, 'Relayed.', new Date().toISOString()) }).code, 0);
+  const d2 = makeRepo();
+  expect('ignores a bare hand-back frame as a request', run(d2, { transcript_path: writeTranscript(d2, bare, 'Relayed.', new Date().toISOString()) }).code, 0);
+}
+// 14c. a genuine prompt AFTER a hand-back is still caught when nothing captured it
+{
+  const d = makeRepo();
+  const file = join(d, 'transcript.jsonl');
+  const handBack = '<agent-message from="a04fab6619902ed75">\n[Subagent hand-back] The text below is the final report of a subagent.\nDone.\n</agent-message>';
+  writeFileSync(file, [
+    JSON.stringify({ type: 'user', message: { role: 'user', content: handBack }, timestamp: new Date().toISOString() }),
+    JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Relayed.' }] } }),
+    JSON.stringify({ type: 'user', message: { role: 'user', content: 'There needs to be a wider street' }, timestamp: new Date().toISOString() }),
+    JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } }),
+  ].join('\n') + '\n');
+  expect('still blocks a genuine prompt after a hand-back', run(d, { transcript_path: file }).code, 2);
+}
+
 // 15. a skill/slash-command prompt (isMeta:true, request-shaped) is NOT a user request -> ALLOW
 {
   const d = makeRepo();
