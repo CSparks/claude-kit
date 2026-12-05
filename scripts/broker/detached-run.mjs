@@ -139,10 +139,13 @@ function rebuiltLine(dirty) {
   return [`  cargo rebuilt ${crates.length} crate${crates.length === 1 ? '' : 's'}: ${shown}${dirty.length > REBUILT_SHOWN ? `, +${dirty.length - REBUILT_SHOWN} more` : ''}`];
 }
 
+// pipefail makes a pipeline's exit the failing stage's, so `cargo build 2>&1 | tail` records cargo's status (KIT-T1771).
+const bashScript = (command) => `(set -o pipefail) 2>/dev/null && set -o pipefail\n${withPushGate(command)}`;
+
 function shellFor(command) {
-  if (process.platform !== 'win32') return ['sh', ['-c', withPushGate(command)]];
+  if (process.platform !== 'win32') return ['sh', ['-c', bashScript(command)]];
   const bash = resolveGitBash();
-  return bash ? [bash, ['-c', withPushGate(command)]] : ['cmd.exe', ['/d', '/s', '/c', command]];
+  return bash ? [bash, ['-c', bashScript(command)]] : ['cmd.exe', ['/d', '/s', '/c', command]];
 }
 
 function killTree(pid) {
