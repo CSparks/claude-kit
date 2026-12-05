@@ -106,6 +106,22 @@ try {
   const unrelated = repo(naming);
   unrelated.commit(['src/ui/tracks/EnsembleMenu.cpp'], 'GG-T278: ensembles');
   ok('control: commits that change none of the named files pass', stop(unrelated.dir, HANDOFF).code === 0);
+
+  const FLOORPLAN_PATHS = ['crates/rdg-editor/src/floorplans/mod.rs', 'crates/rdg-editor/src/floorplans/dials.rs', 'crates/rdg-editor/src/floorplans/draw.rs', 'crates/rdg-editor/src/lib.rs', 'crates/rdg-editor/src/buildings/mod.rs'];
+  const OLD_TICKET_BODY = 'Roads stop short of settlements. See mod.rs, lib.rs, dials.rs and draw.rs, and src/lib.rs.';
+  const basenames = repo({ 'RDG-T024.md': ticket({ id: 'RDG-T024', title: 'Roads stop short of settlements', body: OLD_TICKET_BODY }) });
+  basenames.commit(['crates/rdg-world/src/lib.rs', 'crates/rdg-world/src/built_cache.rs', 'crates/rdg-editor/src/buildings/mod.rs'], 'RDG-T100: earlier work');
+  const floorplanSha = basenames.commit(FLOORPLAN_PATHS, 'RDG-T193: floor plans');
+  ok('KIT-T1770: a ticket naming only bare basenames or a non-unique directory suffix matches no file of the floor-plan commit', openBugsReaching(basenames.dir, [floorplanSha]).length === 0);
+
+  const fullPath = repo({ 'RDG-T031.md': ticket({ id: 'RDG-T031', title: 'Terrain relief breaks', body: 'The cache is in crates/rdg-world/src/built_cache.rs.' }) });
+  const cacheSha = fullPath.commit(['crates/rdg-world/src/built_cache.rs'], 'RDG-T100: cache');
+  ok('KIT-T1770: a ticket naming a full repo path still matches a commit changing it', openBugsReaching(fullPath.dir, [cacheSha]).map((b) => b.matched.join()).join() === 'crates/rdg-world/src/built_cache.rs');
+
+  const suffix = repo({ 'RDG-T061.md': ticket({ id: 'RDG-T061', title: 'Trees pop', body: 'See src/built_cache.rs and src/lib.rs.' }) });
+  suffix.commit(['crates/rdg-world/src/lib.rs', 'crates/rdg-editor/src/lib.rs'], 'RDG-T100: libs');
+  const suffixSha = suffix.commit(['crates/rdg-world/src/built_cache.rs', 'crates/rdg-world/src/lib.rs'], 'RDG-T101: cache');
+  ok('KIT-T1770: a directory suffix matches only when no other file of the repo shares it (built_cache matches, lib.rs does not)', openBugsReaching(suffix.dir, [suffixSha]).map((b) => b.matched.join()).join() === 'crates/rdg-world/src/built_cache.rs');
 } finally {
   done();
 }

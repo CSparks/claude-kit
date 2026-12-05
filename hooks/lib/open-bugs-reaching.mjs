@@ -3,8 +3,8 @@
 //
 //   openBugsReaching(root, shas)   -> [{ id, title, priority, matched: [changed path] }] open bug tickets of `<root>/.ai/tickets`
 //                                      that are priority high or critical, or carry "crash" in the title, and whose text names a
-//                                      source file (a path, or a `Name::member` symbol read as the file stem `Name`) that one of
-//                                      the commits changed; a bug any of the commits cites by id (KIT-T1762) is work on it, never listed
+//                                      source file (its full repo path, a unique suffix holding a directory, or a `Name::member`
+//                                      symbol read as the file stem `Name`; never a bare basename) that one of the commits changed; a bug any of the commits cites by id (KIT-T1762) is work on it, never listed
 //   waivedIn(reply, id)            -> true when the reply carries `[open-bug-waived: <id> "<the maintainer's words>"]`
 //   waiverForm(id)                 -> that tag with its placeholders, for the block text
 //
@@ -36,16 +36,23 @@ function changedPaths(root, shas) {
 
 const messagesOf = (root, shas) => shas.map((sha) => git(['-C', root, 'log', '-1', '--format=%B', sha])).join('\n');
 
-function namedBy(text, changed) {
-  const files = new Set([...text.matchAll(PATH_IN_TEXT)].map((m) => m[0]).filter((n) => !GENERIC_NAMES.has(basename(n))));
+const repoFiles = (root, changed) => new Set([...git(['-C', root, 'ls-files']).split('\n').map((p) => p.trim()).filter(Boolean), ...changed]);
+
+// A named path reaches a changed file when it is that file's full repo path, or a suffix of it holding a directory that no
+// other file of the repo shares; a bare basename never matches.
+const reaches = (named, p, known) => p === named || (named.includes('/') && p.endsWith(`/${named}`) && [...known].filter((k) => k === named || k.endsWith(`/${named}`)).length === 1);
+
+function namedBy(text, changed, known) {
+  const files = new Set([...text.matchAll(PATH_IN_TEXT)].map((m) => m[0].replace(/^(?:\.\/)+/, '')).filter((n) => !GENERIC_NAMES.has(basename(n))));
   const stems = new Set([...text.matchAll(SYMBOL_STEM)].map((m) => m[1]));
-  return changed.filter((p) => [...files].some((f) => p === f || p.endsWith(`/${f}`) || basename(p) === basename(f)) || stems.has(stem(basename(p))));
+  return changed.filter((p) => [...files].some((f) => reaches(f, p, known)) || stems.has(stem(basename(p))));
 }
 
 export function openBugsReaching(root, shas) {
   const dir = join(root, '.ai', 'tickets');
   if (!existsSync(dir) || !shas.length) return [];
   const changed = changedPaths(root, shas);
+  const known = repoFiles(root, changed);
   const messages = messagesOf(root, shas);
   const found = [];
   for (const name of readdirSync(dir).filter((n) => n.endsWith('.md') && !n.startsWith('_') && n !== 'INDEX.md')) {
@@ -55,7 +62,7 @@ export function openBugsReaching(root, shas) {
     if (!IS_BUG.test(text) || SETTLED.test(text) || !urgent) continue;
     const id = line(text, 'id');
     if (id && new RegExp(String.raw`(?<![\w-])${id}(?![\w-])`).test(messages)) continue;
-    const matched = namedBy(text, changed);
+    const matched = namedBy(text, changed, known);
     if (matched.length) found.push({ id, title, priority: line(text, 'priority'), matched });
   }
   return found;
