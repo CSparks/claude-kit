@@ -27,6 +27,8 @@
 // --manifest-path reaches into a workspace whose .cargo the working directory will not load (manifest-config.mjs).
 // The worker is this file run with `--worker <record path>`; the command runs through Git for Windows' bash -c (git-bash.mjs; never a bare `bash`, which may be WSL) with
 // bin/build-shims first on PATH, so a cargo call inside it takes cores from the machine budget like any other.
+// A command that names `git ... push` runs the repo's pre-push hook before the push (push-gate.mjs, KIT-T1766), so a long gate
+// never holds the remote connection open inside `git push`.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
@@ -39,6 +41,7 @@ import { recordFinished } from './finished-log.mjs';
 import { FINGERPRINT_ENV, harvestDirty } from './fingerprint-log.mjs';
 import { commandConfigWarnings } from './manifest-config.mjs';
 import { GIT_BASH_MISSING, resolveGitBash } from './git-bash.mjs';
+import { withPushGate } from './push-gate.mjs';
 import { waitWindow } from './wait-limits.mjs';
 import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, neverStarted } from './queue-timeout.mjs';
 
@@ -137,9 +140,9 @@ function rebuiltLine(dirty) {
 }
 
 function shellFor(command) {
-  if (process.platform !== 'win32') return ['sh', ['-c', command]];
+  if (process.platform !== 'win32') return ['sh', ['-c', withPushGate(command)]];
   const bash = resolveGitBash();
-  return bash ? [bash, ['-c', command]] : ['cmd.exe', ['/d', '/s', '/c', command]];
+  return bash ? [bash, ['-c', withPushGate(command)]] : ['cmd.exe', ['/d', '/s', '/c', command]];
 }
 
 function killTree(pid) {

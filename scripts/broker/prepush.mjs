@@ -6,6 +6,9 @@
 //
 // `buildEnv(cfg)` → the environment for every broker build or hook: the shared CARGO_TARGET_DIR,
 //   CARGO_BUILD_JOBS, NEXTEST_TEST_THREADS when `parallelism.test_threads` is set, and no inherited GIT_* variables.
+// `withoutGitEnv()` → process.env without the GIT_* variables a hook run from inside git would inherit.
+// `prePushHookArgv({ cwd, remote, dst, local, remoteSha, stdinPath })` → the `git hook run` argv for one branch update, its
+//   stdin line written to stdinPath (shared by the landing and by push-gate.mjs).
 // `runPrePush(cfg, cwd, remote, branch, logPath)` → { ok, exit, log }. The gate runs beside a beating
 //   daemon (run-pulsing.mjs), so a 17-minute gate never reads as a stall (KIT-T493).
 //   Every Cargo.lock is put back as found afterwards: the gate's cargo may rewrite one, and the
@@ -22,22 +25,31 @@ import { heldEnv } from './build-env.mjs';
 
 const ZERO = '0'.repeat(40);
 
+export const withoutGitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+
 export function buildEnv(cfg, granted) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+  const env = withoutGitEnv();
   return { ...env, PYTHONDONTWRITEBYTECODE: '1', CARGO_TARGET_DIR: cfg.targetDir, CARGO_BUILD_JOBS: String(cfg.jobs), ...(cfg.testThreads ? { NEXTEST_TEST_THREADS: String(cfg.testThreads) } : {}), ...(granted ? heldEnv(env, granted) : {}) };
 }
 
-export function runPrePush(cfg, cwd, remote, branch, logPath) {
-  const local = revParse(cwd, 'HEAD');
-  const remoteSha = revParse(cwd, `${remote}/${branch}`) || ZERO;
+/**
+ * The `git hook run` argv for the pre-push hook of one update, `local` to `remoteSha` of refs/heads/<dst>, with the
+ * hook's stdin line written to `stdinPath`: the same line and arguments the hook gets from the push that follows.
+ */
+export function prePushHookArgv({ cwd, remote, dst, local, remoteSha, stdinPath }) {
   const url = git(['remote', 'get-url', remote], cwd).out || remote;
+  writeFileSync(stdinPath, `refs/heads/${dst} ${local} refs/heads/${dst} ${remoteSha || ZERO}\n`);
+  return ['git', 'hook', 'run', '--ignore-missing', `--to-stdin=${stdinPath}`, 'pre-push', '--', remote, url];
+}
+
+export function runPrePush(cfg, cwd, remote, branch, logPath) {
   const stdin = `${logPath}.stdin`;
-  writeFileSync(stdin, `refs/heads/${branch} ${local} refs/heads/${branch} ${remoteSha}\n`);
+  const argv = prePushHookArgv({ cwd, remote, dst: branch, local: revParse(cwd, 'HEAD'), remoteSha: revParse(cwd, `${remote}/${branch}`), stdinPath: stdin });
   let exit;
   const slot = acquireBuildSlot('pre-push gate', { jobs: cfg.jobs, label: `pre-push gate ${cwd}`, force: true });
   const guard = enterBuild('pre-push gate', { cwd, targetDir: cfg.targetDir, force: true });
   try {
-    exit = holdLocks(cwd, () => runPulsing(['git', 'hook', 'run', '--ignore-missing', `--to-stdin=${stdin}`, 'pre-push', '--', remote, url], { cwd, env: buildEnv(cfg, slot.granted), logPath }).status);
+    exit = holdLocks(cwd, () => runPulsing(argv, { cwd, env: buildEnv(cfg, slot.granted), logPath }).status);
   } finally {
     guard.release();
     slot.release();
