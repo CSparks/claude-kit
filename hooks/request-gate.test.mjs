@@ -213,6 +213,27 @@ for (const [store, file] of [['decisions', 'MAR-D013-overworld.md'], ['requests'
   expect('still blocks a genuine prompt after a hand-back', run(d, { transcript_path: file }).code, 2);
 }
 
+// 14d. real shape: a compaction summary, then a peer hand-back (isMeta) whose UserPromptSubmit
+// snapshot holds the bare `<agent-message` text -> the snapshot fallback must not nudge on it
+{
+  const d = makeRepo();
+  const stateDir = mkdtempSync(join(tmpdir(), 'rg-state-'));
+  const env = { ...ISOLATED, CLAUDE_KIT_TURN_STATE: stateDir };
+  const body = '<agent-message from="ae81eec5ba046208c">\n[Subagent hand-back] The text below is the final report of a subagent this session delegated to.\n  There needs to be a wider street and we should fix the gate.\n</agent-message>';
+  const file = join(d, 'transcript.jsonl');
+  const ts = new Date().toISOString();
+  writeFileSync(file, [
+    JSON.stringify({ type: 'user', isCompactSummary: true, message: { role: 'user', content: 'This session is being continued from a previous conversation that ran out of context. Summary follows.' }, timestamp: ts }),
+    JSON.stringify({ type: 'user', isMeta: true, origin: { kind: 'peer', handback: true }, message: { role: 'user', content: `Another Claude session sent a message:\n${body}\n\nThat "other Claude session" is an agent working inside this same session.` }, timestamp: ts }),
+    JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Relayed.' }] } }),
+  ].join('\n') + '\n');
+  capturePrompt(d, body, env);
+  expect('ignores a hand-back snapshot after a compaction summary', run(d, { transcript_path: file }, env).code, 0);
+  const d2 = makeRepo();
+  capturePrompt(d2, body, env);
+  expect('ignores a hand-back snapshot when the transcript is unavailable', run(d2, { last_assistant_message: 'Relayed.' }, env).code, 0);
+}
+
 // 15. a skill/slash-command prompt (isMeta:true, request-shaped) is NOT a user request -> ALLOW
 {
   const d = makeRepo();

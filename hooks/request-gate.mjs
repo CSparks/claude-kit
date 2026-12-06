@@ -88,7 +88,9 @@ async function main() {
   const tx = p.transcript_path;
   const parsed = tx && existsSync(tx) ? parseTranscript(tx) : {};
   const snapshot = readTurnState(root, 'request-capture') || {};
-  const lastUser = parsed.lastUser || snapshot.prompt || '';
+  const snapshotPrompt = typeof snapshot.prompt === 'string' && !isSystemNotice(snapshot.prompt) && !COMPACT_PREAMBLE.test(snapshot.prompt)
+    ? snapshot.prompt : '';
+  const lastUser = parsed.lastUser || snapshotPrompt;
   const lastAssistant = [parsed.sinceUser, p.last_assistant_message].filter(Boolean).join('\n');
   const turnStartMs = parsed.turnStartMs || Number(snapshot.ts) || 0;
   if (!lastUser) process.exit(0);
