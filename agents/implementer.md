@@ -75,6 +75,7 @@ invariants; only read CLAUDE.md / `.ai/` if the task explicitly needs that detai
   plus the modules that import what you changed (a Cargo workspace: one named test or test file, see
   the waiting rule below). NEVER run the whole suite without his approval and NEVER poll
   or wait on a long run — the orchestrator sends full suites to Codex.
+- A throwaway probe (a measuring case, a printout, a scratch assertion) lives in its own temporary test file from the first edit, never in the real test file (the 600-line check refuses a file the probes grew), and is removed before the commit.
 - A kit hook is exercised through its test file, never run by hand (KIT-T1650): `node hooks/<name>.test.mjs > <scratchpad>/<name>.txt 2>&1`,
   then Read that file. Never pipe or redirect typed JSON into `hooks/<name>.mjs` (the hook-entry-run gate refuses it); to see a
   block's text, assert it in the test or import the `hooks/lib` function that builds it. Several saved logs in one folder are

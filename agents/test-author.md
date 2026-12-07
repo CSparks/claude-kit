@@ -59,6 +59,7 @@ CLAUDE.md *section* on demand — don't ingest it wholesale.
   the specific behavior asked about. Prefer a few sharp tests over many shallow ones.
 - Keep tests deterministic and isolated: no reliance on wall-clock, network, ordering,
   or shared mutable state. Seed randomness. Test behavior, not implementation detail.
+- A throwaway probe (a measuring case, a printout, a scratch assertion) lives in its own temporary test file from the first edit, never in the real test file (the 600-line check refuses a file the probes grew), and is removed before the commit.
 
 ## Verify
 - Run the tests you added (via Bash) and report the real output: the single new test, and the tests of the

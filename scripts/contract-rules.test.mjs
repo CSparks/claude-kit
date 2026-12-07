@@ -69,6 +69,11 @@ try {
       text.includes('## Shell deletes (KIT-T1213)') && text.includes('one named file per operand: never a directory, `rm -r` or a glob') && text.includes('`git rm -- <path>`'));
   }
 
+  for (const a of ['implementer', 'rg-implementer', 'test-author']) {
+    ok(`agents/${a}.md says a throwaway probe lives in its own temporary test file and is removed before the commit (KIT-T1810)`,
+      /A throwaway probe[^\n]*lives in its own temporary test file[^\n]*removed before the commit/.test(read(`agents/${a}.md`)));
+  }
+
   const store = mkdtempSync(join(tmpdir(), 'contract-rules-'));
   try {
     mkdirSync(join(store, '.ai', 'decisions'), { recursive: true });
