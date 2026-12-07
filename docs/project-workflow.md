@@ -118,6 +118,7 @@ History and regenerates the views. The pre-write hook (check-id `store-write`) r
 | ticket/epic/request/note Notes prose | `t notes <id> "<prose>"` appends; `t edit <id> --section Description\|Plan\|Notes --file <path>` replaces (a hand Edit of an existing item is refused, KIT-D120) |
 | decision | `t decide --file <draft.md>` |
 | question | `t question "<q>"`, `t ask`, `t resolve` |
+| UAT handoff (KIT-D184: never over 24 h of session work without one; a screenshot, plan, test result or push is not one) | `t uat --run "<the app or command he starts>" --do "<what he does in it and should see>"`; one line in `.ai/uat-handoffs.jsonl`; orient shows the hours since, the Stop hook blocks once past 24 h on a reply that does not open with how long it has been and what blocks the handoff; work counts per project from each Stop, a gap of 3 h or more is idle and not counted |
 | red-by-design test (named debt the red-test gate exempts) | `t red-by-design add <test> --decided-by <id,...> --reason "<why>" [--owner <who>]` (renews the date), `remove <test>`, `list`; one file per entry in `.ai/red-by-design/` |
 | note / epic / request | `t note` / `t epic` / `t request "<title>" [--body|--file]`; `t status`/`t tick` also address epics and requests |
 | inbox capture, resolved event | `cap [type] "<text>"`, `cap --done`; promotion by `triage.mjs --plan/--apply` |

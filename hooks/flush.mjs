@@ -12,6 +12,7 @@
 //    First it adds a dated line per landed commit to the anchor (lib/anchor-landings.mjs, KIT-T1150), whoever made
 //    the commit; a noted commit no longer counts as unflushed work, but the nudge judges "touched" by the anchor's
 //    mtime from BEFORE those lines, so a decision or note edit still needs a real `t session`.
+//  • Stop counts the project's session work and blocks once past 24 h without a UAT handoff (lib/uat-day.mjs, KIT-D184).
 //  • Stop also blocks once on a maintainer ruling captured this turn that still rests in the inbox, and warns
 //    on every older one until `t decide --from` / `t triage` moves it out (KIT-T938).
 //
@@ -22,7 +23,9 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { wiringWarning } from './lib/gate-wiring.mjs';
-import { gitRoot, adopted, git, payload, sessionMtimeMs, unboundedRoot } from './lib.mjs';
+import { gitRoot, adopted, git, payload, sessionMtimeMs, unboundedRoot, pathExcluded, excludeFooter } from './lib.mjs';
+import { UAT_CHECK, noteActivity, stopCheck } from './lib/uat-day.mjs';
+import { parseTranscript } from './lib/turn-transcript.mjs';
 import { missingCitations } from './session-citations.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
 import { unresolvedAsks } from '../scripts/question-store.mjs';
@@ -183,7 +186,8 @@ function stopBlockOnce(store, p, unbounded) {
   const touchedMs = sessionMtimeMs(store);  // read before the landing notes below move it
   const noted = unbounded ? [] : noteLandings(store, turnStartMs).shas;
   const anchor = unbounded || p.stop_hook_active ? '' : anchorNudgeText(store, turnStartMs, touchedMs, noted);
-  const blocks = [rulings.block, anchor].filter(Boolean);
+  const uat = unbounded ? '' : uatStop(store, p);
+  const blocks = [rulings.block, anchor, uat].filter(Boolean);
   const wiring = gateWiringLine(p);
   if (!blocks.length) {
     if (!wiring) return;
@@ -192,6 +196,20 @@ function stopBlockOnce(store, p, unbounded) {
   }
   process.stderr.write(`${[...blocks, wiring].filter(Boolean).join('\n')}${triageFooter()}`);
   process.exit(2);
+}
+
+// The UAT-day check (lib/uat-day.mjs, KIT-D184): every Stop counts the work since the previous one; past the limit a closing
+// reply that does not open with how long it has been and what blocks the handoff is blocked once.
+function uatStop(root, p) {
+  try {
+    if (pathExcluded(root, UAT_CHECK, root)) return '';
+    noteActivity(root, Date.now());
+    const sent = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : '';
+    const reply = sent.trim() ? sent : (p.transcript_path && existsSync(p.transcript_path) ? parseTranscript(p.transcript_path).lastAssistant : '') || '';
+    return stopCheck(root, { reply, stopActive: !!p.stop_hook_active, footer: excludeFooter(UAT_CHECK) });
+  } catch {
+    return '';
+  }
 }
 
 // The gate-wiring line (lib/gate-wiring.mjs, KIT-T1335), or '' when every listed gate ran.

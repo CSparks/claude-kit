@@ -42,6 +42,7 @@ const FIXED = {
   'SESSION.md': ['t session "<text>" | --file <path> [--append] | --fix "<old>" "<new>" | --drop "<text>"', 'the resume anchor'],
   'agents.jsonl': ['(written by the Task hooks; no hand edit)', 'the agent roster'],
   'agents-progress.jsonl': ['(written by the progress hook; no hand edit)', 'the agent progress log'],
+  'uat-handoffs.jsonl': ['t uat --run "<what he runs>" --do "<what to do in it>"', 'the UAT handoff record'],
   'read-receipts.json': ['t ack <id>#<n> --agent <name>', 'the read receipts'],
   'model-lineup.json': ['node scripts/model-refresh.mjs', 'the model lineup'],
   'REGRESSIONS.md': ['node scripts/index-tickets.mjs', 'a generated view'],

@@ -1,5 +1,5 @@
 // The `t` verbs that file or write a non-ticket store item (KIT-T509): note, epic, request,
-// question, notes, session. t.mjs routes here; each verb validates its args, writes through its
+// question, notes, session, uat (a UAT handoff, KIT-D184). t.mjs routes here; each verb validates its args, writes through its
 // own module, and refreshes the derived board + cache like every other mutation.
 //
 //   runVerb(cmd, rest, flags, root, refresh) -> true when `cmd` was one of these verbs
@@ -12,9 +12,11 @@ import { editSection } from './t-edit.mjs';
 import { editSession, writeSession } from './t-session.mjs';
 import { runConfig } from './config-edit.mjs';
 import { RED_USAGE, runRedByDesign } from './t/red-by-design.mjs';
+import { RECORD_USAGE, UAT_LOG, recordHandoff } from '../hooks/lib/uat-day.mjs';
 
 const USAGE = {
   'red-by-design': RED_USAGE,
+  uat: RECORD_USAGE,
   note: 't note "<title>" [--body "<text>" | --file <path>] [--links A,B]',
   epic: 't epic "<title>" [--body "<text>" | --file <path>] [--priority <p>] [--links A,B]',
   request: 't request "<title>" [--body "<text>" | --file <path>] [--priority <p>] [--links A,B]',
@@ -49,6 +51,17 @@ export async function runVerb(cmd, rest, flags, root, refresh) {
     await refresh(root);
     const how = flags.replace ? 'replaced' : flags.append ? 'appended' : 'noted';
     process.stdout.write(`session: ${relative(root, r.path)} ${how} (${r.lines} lines)${r.backup ? `; previous kept at ${relative(root, r.backup)}` : ''}\n`);
+    return true;
+  }
+  if (cmd === 'uat') {
+    if (!flags.run || !flags.do) fail(cmd);
+    try {
+      const r = recordHandoff(root, { run: flags.run, doWhat: flags.do });
+      process.stdout.write(`uat: handoff recorded ${r.at} -> ${UAT_LOG}\n`);
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    }
     return true;
   }
   if (cmd === 'red-by-design') {

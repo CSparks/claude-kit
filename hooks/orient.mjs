@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { adopted, gitRoot, projectName } from './lib.mjs';
 import { fitOrientation } from './lib/orient-budget.mjs';
 import { ruleBlockText } from './lib/rule-block.mjs';
+import { orientLine } from './lib/uat-day.mjs';
 import { DECISION_SEARCH_STEP } from './lib/agent-gate-guide.mjs';
 import { cacheDir } from './lib/stat-cache.mjs';
 import { agentsSection } from './lib/orient/agents.mjs';
@@ -57,6 +58,7 @@ try {
 } catch { /* the warning is best-effort */ }
 out.push(ruleBlockText());
 header(ctx);
+try { const uat = orientLine(root); if (uat) out.push(uat); } catch { /* the UAT line is best-effort */ }
 await notices(ctx);
 rulingsSection(ctx);
 ruledNotBuiltSection(ctx);
