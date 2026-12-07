@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { liveHolds, snapshot } from './build-slot-store.mjs';
-import { COMPILE_MIN_CORES, RUN_MIN_CORES, SETTLE_MS, chargeFor, phaseWatch, readPhase } from './build-phase.mjs';
+import { COMPILE_MIN_CORES, RUN_MIN_CORES, SETTLE_MS, chargeFor, compileFloor, phaseWatch, readPhase } from './build-phase.mjs';
 import { startedBy } from './build-origin.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
 
@@ -64,12 +64,57 @@ test('a test run using 9 cores is charged 9', () => {
 
 const compiling = (perPollCpuMs, polls) => Array.from({ length: polls }, (_, i) => [cargo, rustc(i * perPollCpuMs)]);
 const CORES_10 = 50000;
+const FLOOR = compileFloor(GRANTED);
 
 test('KIT-T1789: a compile that uses far less than its charge for the underuse time shrinks to the compile floor', () => {
   const slot = drive(compiling(500, 8), true, { shrinkCompile: true });
   assert.equal(slot.last().phase, 'compiling');
-  assert.equal(slot.last().jobs, COMPILE_MIN_CORES);
+  assert.equal(slot.last().jobs, FLOOR);
   assert.equal(slot.updates[0].jobs, GRANTED, 'it starts at the full grant');
+});
+
+// Frames of a compile with `n` rustc processes whose CPU per poll is `perPoll(i)` ms (the tree's total on the first rustc).
+const fanned = (n, perPoll, polls) => Array.from({ length: polls }, (_, i) => [cargo, ...Array.from({ length: n }, (_, k) => ({ pid: 201 + k, ppid: ROOT, name: 'rustc.exe', cpuMs: k === 0 ? perPoll(i) : 0 }))]);
+const cumulative = (steps) => { let total = 0; return (i) => { total += steps(i); return total; }; };
+
+test('KIT-T1808: a burst of CPU every few polls does not hold the charge: the average over the window decides', () => {
+  const burst = cumulative((i) => (i % 4 === 3 ? 14 * POLL : 0.1 * POLL));
+  const slot = drive(fanned(1, burst, 11), true, { shrinkCompile: true });
+  const last = slot.last().jobs;
+  assert.ok(last < GRANTED, `charged ${last} of ${GRANTED}`);
+  assert.ok(last >= Math.ceil(3.6), `never below what the window average uses (${last})`);
+});
+
+test('KIT-T1808: a compile with 6 rustc alive and almost no CPU is charged its rustc count', () => {
+  const slot = drive(fanned(6, cumulative(() => 50), 8), true, { shrinkCompile: true });
+  assert.equal(slot.last().jobs, 6);
+});
+
+test('KIT-T1808: the incident: 11 granted, 3 rustc and about 2.5 cores in use is charged within 20 s a few cores, not 11', () => {
+  const slot = fakeSlot();
+  slot.granted = 11;
+  let at = START;
+  let rows = [];
+  const watch = phaseWatch({ slot, pid: ROOT, tests: true, list: () => rows, now: () => at, pollMs: POLL, shrinkCompile: true, room: () => 0 });
+  const frames = fanned(3, cumulative(() => 2.5 * POLL), 8);
+  for (const frame of frames) { rows = frame; watch.poll(); at += POLL; }
+  assert.ok(slot.last().jobs <= 5, `charged ${slot.last().jobs}`);
+  assert.ok(slot.last().jobs >= 3, 'never below the live rustc count or what it uses');
+});
+
+test('KIT-T1808: when the tail fans out again the charge follows the rustc count only into free cores', () => {
+  const quiet = fanned(2, cumulative(() => 100), 8);
+  const wide = fanned(9, cumulative(() => 100), 1);
+  const none = drive([...quiet, ...wide], true, { shrinkCompile: true, room: () => 0 });
+  assert.equal(none.last().jobs, FLOOR, 'no free cores, so no growth, however many rustc run');
+  const some = drive([...quiet, ...wide], true, { shrinkCompile: true, room: () => 3 });
+  assert.equal(some.last().jobs, FLOOR + 3);
+});
+
+test('KIT-T1808: the charge never falls under the fan-out floor, so a shrunk job cannot add more than the rest of its grant to the machine', () => {
+  const slot = drive(fanned(1, cumulative(() => 1), 12), true, { shrinkCompile: true });
+  assert.equal(slot.last().jobs, compileFloor(GRANTED));
+  assert.ok(compileFloor(GRANTED) >= Math.ceil(GRANTED / 4) && compileFloor(GRANTED) >= COMPILE_MIN_CORES);
 });
 
 test('KIT-T1789: a compile that has not been idle for the underuse time keeps its grant', () => {
@@ -82,22 +127,22 @@ test('KIT-T1789: a compile using most of its charge never shrinks', () => {
   assert.ok(slot.updates.every((u) => u.jobs === GRANTED));
 });
 
-test('KIT-T1789: a shrunk compile grows back to the grant when its use returns and the cores are free', () => {
+test('KIT-T1789: a shrunk compile grows back to what it uses when its use returns and the cores are free', () => {
   const idle = compiling(500, 8);
   const busy = Array.from({ length: 2 }, (_, i) => [cargo, rustc(4000 + i * CORES_10)]);
   const slot = drive([...idle, ...busy], true, { shrinkCompile: true, room: () => GRANTED });
   const jobs = slot.updates.map((u) => u.jobs);
-  assert.equal(jobs[jobs.length - 1], GRANTED);
-  assert.ok(jobs.includes(COMPILE_MIN_CORES));
+  assert.equal(jobs[jobs.length - 1], 10);
+  assert.ok(jobs.includes(FLOOR));
 });
 
 test('KIT-T1789: a shrunk compile grows back only into the cores that are free', () => {
   const idle = compiling(500, 8);
   const busy = Array.from({ length: 2 }, (_, i) => [cargo, rustc(4000 + i * CORES_10)]);
   const slot = drive([...idle, ...busy], true, { shrinkCompile: true, room: () => 0 });
-  assert.equal(slot.last().jobs, COMPILE_MIN_CORES, 'no free cores, no growth');
+  assert.equal(slot.last().jobs, FLOOR, 'no free cores, no growth');
   const some = drive([...idle, ...busy], true, { shrinkCompile: true, room: () => 3 });
-  assert.equal(some.last().jobs, COMPILE_MIN_CORES + 3);
+  assert.equal(some.last().jobs, FLOOR + 3);
 });
 
 test('control: a compiling job never shrinks, however little CPU it shows', () => {
