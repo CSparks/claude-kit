@@ -23,6 +23,8 @@
 // worker and named the ticket (reopened.mjs) takes the handoff over, and stays taken over after the resumed run retires
 // until the worker writes a newer Handoff block; silence past SILENT_MS brings it back as 'reopened'. A job still queued or running is waiting, not a failure.
 // A row marked stale whose subagent transcript is being written now is a running worker, never an ended one (subagent-transcript.mjs).
+// So is a row resumed after its last end whose transcript is being written, and a run an agent saw (it started a later run, or its
+// transcript names the run id or output file after the run ended) is read (handback-seen.mjs, KIT-T1814).
 
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,6 +40,7 @@ import { ticketNotes } from '../../scripts/broker/red-run.mjs';
 import { wasteFlag, handoffCount, hasHandoff } from './agent-context.mjs';
 import { agentRef } from './agent-format.mjs';
 import { isLive } from './subagent-transcript.mjs';
+import { resumedAndLive, seenByAgent } from './handback-seen.mjs';
 import { ticketsCited } from '../dispatch-context.mjs';
 import { CLOSED, dispatchedTickets, handoffClosed, openTicketStatus, recent, retiredAt, succeeded, ticketText } from './successor.mjs';
 
@@ -119,13 +122,13 @@ const readyStep = (fin, canReopen) => {
   return fin.verdict === LANDED && fin.landed ? 'ack' : 'fresh-worker';
 };
 
-function jobItem(root, dir, rows, row, job, acks, nowMs, { sessionId, autoAck }) {
+function jobItem(root, dir, rows, row, job, acks, nowMs, { sessionId, autoAck, jobs }) {
   const since = job.fin ? job.fin.ts : job.submittedAt;
   if (acks.has(job.id) || (job.ticket && (!openTicket(root, job.ticket) || succeeded(root, rows, row, job.ticket, since)))) return null;
   const base = { agent: row.id, scope: row.scope, ticket: job.ticket, job: job.id };
   if (job.fin) {
     const unread = ABNORMAL.has(row.status) || job.fin.ts > retiredAt(row);
-    if (!unread) return null;
+    if (!unread || seenByAgent(dir, row, job, jobs)) return null;
     if (job.fin.verdict === LANDED && autoAck && landedOnMain(root, job.ticket, job.fin.landed)) {
       ackJobs(dir, [job.id], AUTO_ACK);
       return null;
@@ -183,10 +186,10 @@ export function reconcileHandbacks(root, rows, { nowMs = Date.now(), sessionId =
   const items = [];
   for (const row of rows) {
     if (!ENDED.has(row.status) || !recent(row, nowMs) || !ownsWork(root, row)) continue;
-    if (row.status === 'stale' && isLive(row, nowMs)) continue;
+    if ((row.status === 'stale' && isLive(row, nowMs)) || resumedAndLive(row, nowMs)) continue;
     const jobs = jobsOf(row, ledger, finished, byJob, claims.get(row.id));
     const waiting = jobs.some((j) => !j.fin && (inLane(dir, 'queue', j.id) || inLane(dir, 'results', j.id)));
-    let found = jobs.map((j) => jobItem(root, dir, rows, row, j, acks, nowMs, { sessionId, autoAck })).filter(Boolean);
+    let found = jobs.map((j) => jobItem(root, dir, rows, row, j, acks, nowMs, { sessionId, autoAck, jobs })).filter(Boolean);
     if (!found.length && !waiting) found = workItems(root, rows, row, nowMs, live);
     for (const item of found) items.push({ ...item, text: describe(item, row), retired: retiredAt(row) });
   }

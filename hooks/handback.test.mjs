@@ -241,6 +241,54 @@ try {
   ticket('doing');
   const unattributed = stop().out;
   ok('KIT-T1011 control: when no cited ticket names the agent, every cited ticket is listed', unattributed.includes(TICKET) && unattributed.includes(OTHER_TICKET));
+
+  // KIT-T1814: a worker resumed by SendMessage that keeps starting runs and reading them is not an ended worker.
+  mkdirSync(join(broker, 'runs'), { recursive: true });
+  const RUNS = ['run-20261207221010-76b9', 'run-20261207221823-gw6l', 'run-20261207222211-vkl3', 'run-20261207222440-9m4m'];
+  const OUT = (i) => `D:\\proj\\target\\t-walk-${i}.txt`;
+  const runLine = (id, agoMin) => appendFileSync(join(broker, 'finished.log'), `${at(agoMin * MINUTE_MS)} ${id} exit0 agent=${OLD} ticket=-\n`);
+  const runRecord = (id, i, startedAgoMin) => writeFileSync(join(broker, 'runs', `${id}.json`), JSON.stringify({ id, out: OUT(i), startedAt: at(startedAgoMin * MINUTE_MS), status: 'ended' }));
+  const sessionRuns = () => {
+    reset();
+    RUNS.forEach((id, i) => { runLine(id, [48, 40, 37, 34][i]); runRecord(id, i, [50, 42, 39, 36][i]); });
+  };
+  const resumedRow = () => ({ ts: at(59 * MINUTE_MS), id: OLD, resumed: true, source: 'sendmessage' });
+  const SID_T1814 = `t1814-${RUN}`;
+  const subagentFile = join(ENV.CLAUDE_HOME, 'projects', 'proj', SID_T1814, 'subagents', `agent-${OLD}.jsonl`);
+  const transcript = (lines) => {
+    mkdirSync(dirname(subagentFile), { recursive: true });
+    writeFileSync(subagentFile, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  };
+  const heard = (agoMin, text) => ({ timestamp: at(agoMin * MINUTE_MS), type: 'user', message: { content: text } });
+  const noTranscript = () => rmSync(join(ENV.CLAUDE_HOME, 'projects'), { recursive: true, force: true });
+  ticket('doing');
+
+  sessionRuns(); roster(row(), resumedRow()); transcript([heard(1, 'working')]);
+  const running = stop();
+  ok('KIT-T1814: the incident, four runs listed while the worker was resumed and its transcript is being written: nothing is listed', silent(running));
+  noTranscript();
+  ok('KIT-T1814 control: the same roster with no transcript to show it is running is still listed', noticed(stop()));
+  roster(row(), resumedRow(), { ts: at(20 * MINUTE_MS), id: OLD, status: 'done', scope: 'implementer', model: 'claude-sonnet-5-5' }); transcript([heard(1, 'working')]);
+  ok('KIT-T1814 control: resumed and ended again after the runs finished: its own end saw them, nothing is listed', silent(stop()));
+  roster(row(), resumedRow(), { ts: at(40 * MINUTE_MS), id: OLD, status: 'done', scope: 'implementer', model: 'claude-sonnet-5-5' }); transcript([heard(1, 'old')]);
+  ok('KIT-T1814 control: a worker that ended before the last runs finished is not running: those runs are listed', noticed(stop()));
+  noTranscript();
+
+  sessionRuns(); roster(row());
+  const ended = stop().out;
+  ok('KIT-T1814: an ended worker whose later runs started after each earlier one finished leaves only the last run unread', ended.includes(RUNS[3]) && !ended.includes(RUNS[0]) && !ended.includes(RUNS[1]) && !ended.includes(RUNS[2]));
+
+  reset(); runLine(RUNS[0], 30); runRecord(RUNS[0], 0, 32);
+  ok('KIT-T1814 control: a really ended worker with one unread result is still listed', noticed(stop()));
+  transcript([heard(25, `Read ${OUT(0)} and saw exit 0`)]);
+  ok('KIT-T1814: the worker read the output file after the run ended: acknowledged, nothing is listed', silent(stop()));
+  transcript([heard(25, `Read ${RUNS[0]} result`)]);
+  ok('KIT-T1814: the worker read the result by run id after the run ended: acknowledged', silent(stop()));
+  transcript([heard(40, `Read ${OUT(0)} and saw exit 0`)]);
+  ok('KIT-T1814 control: a mention of the output file from before the run ended is no read of it', noticed(stop()));
+  transcript([heard(25, `Read ${OUT(1)} and saw exit 0`)]);
+  ok('KIT-T1814 control: a read of another run\'s output file is no read of this one', noticed(stop()));
+  noTranscript();
 } finally {
   cleanup();
 }

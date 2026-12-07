@@ -64,7 +64,9 @@ export const AGENT_TERMINAL = new Set(['done', 'error', 'collected', 'merged', '
 // SubagentStop row. Later rows still enrich the fields, but a terminal status is never overridden
 // by a live one, so a finished agent can't be resurrected as permanently uncollected (KIT-T228).
 // FAIL-OPEN: a missing file → []; a malformed line is skipped, never thrown. Returns rows
-// sorted oldest-first by firstSeen (stable render order). `tail` bounds the rows scanned
+// sorted oldest-first by firstSeen (stable render order). A resume keeps the row terminal and its `ts` the end time, and
+// stamps `resumedAt`: a row whose `resumedAt` is later than its `ts` was resumed after its last end (KIT-T1814).
+// `tail` bounds the rows scanned
 // (Infinity = the whole file, for outcome reports). By default in-flight rows whose agent died
 // without a SubagentStop are reconciled to killed/stale (KIT-T428); `{ reconcile: false }` is a pure read.
 export function readAgents(root, tail = AGENT_ROSTER_TAIL, { reconcile = true } = {}) {
@@ -89,7 +91,7 @@ export function readAgents(root, tail = AGENT_ROSTER_TAIL, { reconcile = true } 
       merged.ts = prev.ts;
       if (prev.source) merged.source = prev.source;
     }
-    if (prev && row.resumed) merged.ts = prev.ts;
+    if (prev && row.resumed) { merged.ts = prev.ts; merged.resumedAt = row.ts; }
     byId.set(row.id, merged);
   }
   const rows = [...byId.values()].sort((a, b) => String(a.firstSeen).localeCompare(String(b.firstSeen)));
