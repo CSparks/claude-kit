@@ -71,6 +71,47 @@ test('a UNC or device path in the log is never used or touched; the configured t
   }
 });
 
+// The log's path is judged by its text first: a rejected path reaches no filesystem function. `realpath` is a recording stand-in.
+const WIN = { platform: 'win32', root: 'D:\\dev\\road-generator\\rapid-game', cwd: 'D:\\dev\\road-generator\\rapid-game\\rust', env: {} };
+const FALLBACK = 'D:\\dev\\road-generator\\rapid-game\\rust\\target';
+function judged(logPath, opts = WIN) {
+  const calls = [];
+  const realpath = (p) => { calls.push(p); return p; };
+  return { target: targetDirOf(staleLinkLog(logPath), { ...opts, realpath }), calls };
+}
+
+test('a log path is accepted by text only as a drive-absolute path inside the checkout or equal to the configured target', () => {
+  const real = 'D:\\dev\\road-generator\\rapid-game\\rust\\target';
+  assert.equal(judged(real).target, real, 'the road-generator log case');
+  assert.equal(judged('d:\\DEV\\Road-Generator\\RAPID-game\\rust\\target').target, 'd:\\DEV\\Road-Generator\\RAPID-game\\rust\\target', 'case is ignored on Windows');
+  assert.equal(judged('E:\\shared\\target', { ...WIN, env: { CARGO_TARGET_DIR: 'E:\\shared\\target' } }).target, 'E:\\shared\\target', 'the configured target outside the checkout');
+  assert.equal(judged('/work/repo/rust/target', { platform: 'linux', root: '/work/repo', cwd: '/work/repo/rust', env: {} }).target, '/work/repo/rust/target');
+});
+
+test('a rejected log path is replaced by the fallback and no filesystem function is called with it', () => {
+  const rejected = [
+    ['\\??\\UNC\\host\\share\\target', 'host'],
+    ['\\\\?\\UNC\\host\\share\\target', 'host'],
+    ['\\\\host\\share\\target', 'host'],
+    ['//host/share/target', 'host'],
+    ['\\\\?\\D:\\dev\\road-generator\\rapid-game\\rust\\target', '?'],
+    ['\\\\.\\D:\\dev\\road-generator\\rapid-game\\target', '.\\d:'],
+    ['C:foo\\target', 'c:foo'],
+    ['D:\\dev\\road-generator\\rapid-game-evil\\target', 'rapid-game-evil'],
+    ['D:\\dev\\road-generator-evil\\target', 'road-generator-evil'],
+    ['D:\\dev\\road-generator\\rapid-game\\..\\..\\other\\target', 'other'],
+    ['D:\\dev\\road-generator\\rapid-game\\rust\\target:stream', 'stream'],
+  ];
+  for (const [path, marker] of rejected) {
+    const { target, calls } = judged(path);
+    assert.equal(target, FALLBACK, path);
+    assert.ok(calls.every((c) => !c.toLowerCase().includes(marker)), `${path}: realpath saw ${JSON.stringify(calls)}`);
+  }
+  const posix = judged('//host/share/target', { platform: 'linux', root: '/work/repo', cwd: '/work/repo/rust', env: {} });
+  assert.equal(posix.target, '/work/repo/rust/target');
+  assert.ok(posix.calls.every((c) => !c.includes('host')));
+});
+
 test('a path outside the checkout is ignored, unless it is the configured CARGO_TARGET_DIR', () => {
   const root = checkout();
   const outside = mkdtempSync(join(tmpdir(), 'linkrec-outside-'));
