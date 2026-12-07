@@ -91,5 +91,5 @@ export function snapshot(probes) {
   const lim = limits(probes);
   const holds = liveHolds(dir);
   const mode = widthMode();
-  return { ...lim, holds, waiting: waiting.map((w) => ({ ...w, reason: waitReason(w, { holds, budget: lim.budget, mode }) })) };
+  return { ...lim, holds, waiting: waiting.map((w) => ({ ...w, reason: waitReason(w, { holds, budget: lim.budget, mode, queue: waiting }) })) };
 }

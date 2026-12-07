@@ -77,6 +77,19 @@ test('a build waiting for a folder lock does not hold up a build of another fold
   c.release();
 }));
 
+test('KIT-T1804: builds of one folder start in the order they came: a small later one never passes a large earlier one', () => withDir((dir) => {
+  const other = acquire('/t/other', { label: 'other folder' });
+  const queue = join(dir, 'queue');
+  mkdirSync(queue, { recursive: true });
+  writeFileSync(join(queue, `${String(Date.now() - POLL * 5).padStart(15, '0')}-big`), JSON.stringify({ pid: process.pid, host: hostname(), label: 'big, earlier', jobs: BUDGET, elastic: false, targetDir: '/t/a', ts: new Date().toISOString() }));
+  const small = acquire('/t/a', { label: 'small, later', shouldCancel: polls(3) });
+  assert.equal(small.cancelled, true, 'the earlier build of the same folder is still waiting for its cores');
+  const aside = acquire('/t/b', { label: 'another folder', shouldCancel: polls(3) });
+  assert.equal(aside.cancelled, false, 'neither of them holds up a build of another folder');
+  aside.release();
+  other.release();
+}));
+
 test('the full switch restores the old behaviour: same folder, free cores, no wait', () => withDir(() => {
   process.env[WIDTH_ENV] = 'full';
   const a = acquire('/t/a', { label: 'a' });

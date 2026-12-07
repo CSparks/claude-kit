@@ -35,7 +35,7 @@ import { startedBy } from './build-origin.mjs';
 import { slotPriority } from './slot-priority.mjs';
 import { pulse } from './stall.mjs';
 import { widthMode } from './build-width.mjs';
-import { lockHolder } from './build-wait-reason.mjs';
+import { behindSameFolder, lockHolder } from './build-wait-reason.mjs';
 
 export { slotDir };
 
@@ -67,8 +67,9 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const free = (probes.commitFreeBytes ? probes.commitFreeBytes() : holds.length ? commitFreeBytes() : null) ?? Infinity;
     const grantTo = (asks) => grantFor({ requested: asks.jobs, elastic: asks.elastic, budget, held: holds, commitFreeBytes: free });
     const mode = widthMode();
-    const lock = lockHolder(ticket, holds, mode);
-    const queued = waiting.filter((t) => t.name === name || !lockHolder(t, holds, mode)).map((t) => ({ name: t.name, fits: grantTo(t) > 0 }));
+    const idle = (t) => lockHolder(t, holds, mode) || behindSameFolder(waiting, t, mode);
+    const lock = idle({ ...ticket, name });
+    const queued = waiting.filter((t) => t.name === name || !idle(t)).map((t) => ({ name: t.name, fits: grantTo(t) > 0 }));
     if (!lock && mayStart({ name, queue: queued })) {
       const granted = grantTo({ jobs, elastic });
       if (granted) {

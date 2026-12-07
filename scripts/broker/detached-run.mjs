@@ -7,7 +7,8 @@
 // reads the record once.
 //
 //   builds --run "<command>" [--out <file>] [--limit <s> --why "<reason>"] [--timeout <s> --tool-timeout <s>]
-//       the run is stopped after RUN_LIMIT_S.DEFAULT s; a run known to be longer raises it up to RUN_LIMIT_S.MAX with a reason,
+//       the run is stopped after RUN_LIMIT_S.DEFAULT s of running; the time its builds wait in the build queue is counted apart
+//       (run-limit-clock.mjs) and a build of the run waits there up to that same limit (KIT-T1804); a run known to be longer raises it up to RUN_LIMIT_S.MAX with a reason,
 //       which the record, describeRun and its finished.log line carry (KIT-T1377)
 //       the command runs in the directory the call starts in (the project root); the source-shell gate accepts only this
 //       surface: --out under target/ or the scratchpad, numbers for the three time flags, no other flag (a --cwd is refused:
@@ -46,11 +47,14 @@ import { recoverStaleLink } from './detached-recover.mjs';
 import { GIT_BASH_MISSING, resolveGitBash } from './git-bash.mjs';
 import { withPushGate } from './push-gate.mjs';
 import { waitWindow } from './wait-limits.mjs';
-import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, neverStarted } from './queue-timeout.mjs';
+import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, WAITING_ENV, neverStarted } from './queue-timeout.mjs';
+import { limitClock } from './run-limit-clock.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const SHIM_DIR = resolve(dirname(SELF), '..', '..', 'bin', 'build-shims');
 const WRITER_ENV = 'CLAUDE_KIT_BUILD_WRITER';
+const MAX_WAIT_ENV = 'CLAUDE_KIT_BUILD_MAX_WAIT_S';
+const LIMIT_TICK_MS = 250;
 const DEFAULT_LIMIT_S = RUN_LIMIT_S.DEFAULT;
 const POLL_MS = 500;
 const MS_PER_SECOND = 1000;
@@ -120,7 +124,7 @@ export function waitRun(root, id, { capS, pollMs = POLL_MS, now = Date.now, slee
 const tailOf = (file, lines) => { try { return readFileSync(file, 'utf8').split(/\r?\n/).filter((l, i, all) => l || i < all.length - 1).slice(-lines).join('\n'); } catch { return ''; } };
 const seconds = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / MS_PER_SECOND));
 
-const limitText = (record) => `limit ${record.limitS} s${record.why ? `, raised: ${record.why}` : ''}`;
+const limitText = (record) => `limit ${record.limitS} s${record.why ? `, raised: ${record.why}` : ''}${record.waitedS ? `, queued ${record.waitedS} s, not counted in the limit` : ''}`;
 
 export function describeRun(record, tailLines = TAIL_LINES) {
   if (!record) return 'builds --result: no such run record';
@@ -166,19 +170,25 @@ async function work(path) {
   let fd = openSync(record.out, 'w');
   const [file, args] = shellFor(record.command);
   const queuedMarker = `${path}.queued`;
-  const env = { ...FINGERPRINT_ENV, ...process.env, PATH: `${SHIM_DIR}${delimiter}${process.env.PATH || ''}`, ...(record.writer ? { [WRITER_ENV]: record.writer } : {}), [QUEUED_ENV]: queuedMarker };
+  const waitingMarker = `${path}.waiting`;
+  const env = {
+    ...FINGERPRINT_ENV, ...process.env, PATH: `${SHIM_DIR}${delimiter}${process.env.PATH || ''}`, ...(record.writer ? { [WRITER_ENV]: record.writer } : {}),
+    [QUEUED_ENV]: queuedMarker, [WAITING_ENV]: waitingMarker, [MAX_WAIT_ENV]: String(record.limitS),
+  };
   const launch = () => spawn(file, args, { cwd: record.cwd, stdio: ['ignore', fd, fd], env, windowsHide: true });
   let child = launch();
   let timedOut = false;
   let recovered = '';
-  const timer = setTimeout(() => { timedOut = true; killTree(child.pid); }, record.limitS * MS_PER_SECOND);
+  const clock = limitClock({ limitMs: record.limitS * MS_PER_SECOND, waiting: () => existsSync(waitingMarker) });
+  const timer = setInterval(() => { if (clock.tick()) { timedOut = true; killTree(child.pid); } }, LIMIT_TICK_MS);
   const end = (commandExit) => {
-    clearTimeout(timer);
+    clearInterval(timer);
     closeSync(fd);
     const queued = !timedOut && neverStarted(record.out, queuedMarker);
     const exit = queued ? EXIT_QUEUED : commandExit;
     const status = timedOut ? STATUS.TIMEOUT : queued ? STATUS.QUEUED_TIMEOUT : STATUS.ENDED;
-    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child.pid, ...(recovered ? { recovered } : {}) }, record.out, () => undefined);
+    const waitedS = clock.waitedS();
+    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child.pid, ...(waitedS ? { waitedS } : {}), ...(recovered ? { recovered } : {}) }, record.out, () => undefined);
     writeRecord(path, ended);
     const agent = String(record.writer || '').split('|')[1] || '-';
     recordFinished({ targetDir: join(record.root, 'target') }, { id: record.id, status: status === STATUS.ENDED ? `exit${exit}` : status, agent, ...(record.why ? { limitS: record.limitS, why: record.why } : {}) });

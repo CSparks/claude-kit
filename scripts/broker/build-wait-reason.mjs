@@ -6,6 +6,7 @@
 //
 //   sameFolder(a, b)                      -> two target folder paths name one folder (case and slash blind)
 //   lockHolder(ticket, holds, mode)       -> the hold whose folder lock `ticket` waits for, or null
+//   behindSameFolder(queue, ticket, mode) -> an earlier ticket of `queue` (in queue order) waits for the same folder
 //   waitReason(ticket, { holds, budget, mode }) -> text: "the folder lock held by pid 7 (label)" | "cores: wants 4, 2 free"
 
 const slash = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -17,9 +18,17 @@ export function lockHolder(ticket, holds, mode = 'scope') {
   return holds.find((h) => h.phase !== 'running' && sameFolder(h.targetDir, ticket.targetDir)) || null;
 }
 
-export function waitReason(ticket, { holds, budget, mode = 'scope' }) {
+/** True when an earlier ticket of the queue waits for the same target folder: builds of one folder start in the order they came (KIT-T1804). */
+export function behindSameFolder(queue, ticket, mode = 'scope') {
+  const at = queue.findIndex((t) => t.name === ticket.name);
+  if (mode === 'full' || !ticket.targetDir || at < 1) return false;
+  return queue.slice(0, at).some((t) => sameFolder(t.targetDir, ticket.targetDir));
+}
+
+export function waitReason(ticket, { holds, budget, mode = 'scope', queue = [] }) {
   const lock = lockHolder(ticket, holds, mode);
   if (lock) return `the folder lock held by pid ${lock.pid} (${lock.label})`;
+  if (behindSameFolder(queue, ticket, mode)) return 'an earlier build of the same folder, which starts first';
   const free = Math.max(0, budget - holds.reduce((n, h) => n + (Number(h.jobs) || budget), 0));
   return `cores: wants ${ticket.jobs}, ${free} free`;
 }

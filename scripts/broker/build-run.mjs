@@ -41,7 +41,7 @@ import { shimConfigWarnings } from './manifest-config.mjs';
 import { START_WAIT_S, waitOutWindows } from './write-window.mjs';
 import { watchTestOutput } from './test-run-phase.mjs';
 import { COPY_RUNNER_SUBS, withCopyRunner } from './test-exe-copy.mjs';
-import { EXIT_QUEUED, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
+import { EXIT_QUEUED, clearWaiting, markWaiting, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
 
 const EXIT_NOT_FOUND = 127;
 const EXIT_NOT_STARTED = 126;
@@ -114,6 +114,7 @@ async function runGated(real, tool, args, verdict, cwd) {
   const shouldCancel = () => {
     if (!told) {
       told = true;
+      markWaiting();
       const state = snapshot();
       process.stderr.write(`[build-budget] queued for ${Math.min(requested, state.budget)} cores (budget ${state.budget})\n${holderLine(state)}${formatSnapshot(state)}\n`);
     }
@@ -124,6 +125,7 @@ async function runGated(real, tool, args, verdict, cwd) {
   const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, ...(targets ? { targets } : {}) };
   const beforeStart = () => waitOutWindows({ scope, writer, onWait: (w) => process.stderr.write(`[build-budget] holding the start up to ${START_WAIT_S}s: ${w.writer || 'another writer'} has an edit to ${w.file} to land first\n`) });
   const slot = acquireBuildSlot(`${tool} ${verdict.sub}`, { jobs: requested, elastic: true, force: true, label, cwd, shouldCancel, meta, beforeStart });
+  clearWaiting();
   await flagLongHolds(liveHolds());
   if (slot.cancelled) {
     const state = snapshot();
