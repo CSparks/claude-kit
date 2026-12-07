@@ -16,7 +16,7 @@ import { recordPredictedWrite, writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { handEditWarning } from './lib/broker-hand-edit.mjs';
 import { newUnitMissingHeader } from './lib/doc-tree-gates.mjs';
-import { FILE_HARD, FILE_SOFT, fileLengthVerdict } from './lib/limits.mjs';
+import { FILE_HARD, FILE_SOFT, OVERSIZED_NET_GROWTH_ALLOWED, fileLengthVerdict } from './lib/limits.mjs';
 import { commentFindings } from './lib/comment-gate.mjs';
 import { storeWriteViolation } from './lib/store-write-gate.mjs';
 import { isDeadCodeTrace } from './lib/dead-code-trace.mjs';
@@ -551,10 +551,24 @@ function preEditLength() {
   }
 }
 
+// The block message says which case fired: a file already over the limit (the net lines this
+// edit adds against the allowance), or an edit that pushes the file over the limit.
+function fileLengthBlockMessage(before, after) {
+  if (before > FILE_HARD) {
+    const added = after - before;
+    return `File length ${after} exceeds hard limit ${FILE_HARD}: the file was already ${before} lines before this edit, ` +
+      `which adds ${added} net lines. An edit to a file already over the hard limit may add at most ` +
+      `${OVERSIZED_NET_GROWTH_ALLOWED} net lines; an edit adding no more than that passes. Split the new code into its own module.`;
+  }
+  return `File length ${after} exceeds hard limit ${FILE_HARD}: this edit pushes the file over the hard limit from ${before} lines. ` +
+    'Split it into cohesive modules.';
+}
+
 if (!excludedFile('file-length')) {
+  const before = preEditLength();
   const len = postEdit().text.split('\n').length;
-  const verdict = fileLengthVerdict(preEditLength(), len);
-  if (verdict === 'block') viols.push({ id: 'file-length', msg: `File length ${len} exceeds hard limit ${FILE_HARD} — split into cohesive modules.` });
+  const verdict = fileLengthVerdict(before, len);
+  if (verdict === 'block') viols.push({ id: 'file-length', msg: fileLengthBlockMessage(before, len) });
   else if (verdict === 'warn') warns.push({ id: 'file-length', msg: `File length ${len} exceeds soft limit ${FILE_SOFT} — consider splitting.` });
 }
 

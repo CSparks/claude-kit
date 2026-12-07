@@ -80,6 +80,34 @@ const filler = (n) => Array.from({ length: n }, (_, i) => `// filler line ${i}`)
   expect('LF control: growth past the hard limit still blocks', r.code, 2);
 }
 
+// An edit to a file already over the hard limit that adds more than the allowance blocks,
+// and the message states the pre-edit length, the net lines added and the allowance.
+{
+  const file = join(repo, 'oversized.ts');
+  writeFileSync(file, filler(OVER_HARD + 75).join('\n'));
+  const r = run(repo, {
+    file_path: file,
+    old_string: '// filler line 10',
+    new_string: '// filler line 10\n// added a\n// added b\n// added c\n// added d',
+  });
+  expect('oversized file, net +4 lines blocks', r.code, 2);
+  ok('oversized block names the pre-edit length (700)', r.err.includes('already 700 lines'));
+  ok('oversized block names the net lines added (4)', r.err.includes('adds 4 net lines'));
+  ok('oversized block names the allowance (3)', r.err.includes('at most 3 net lines'));
+}
+
+// An edit that pushes a file from within the limit over it blocks, and the message says so.
+{
+  const file = join(repo, 'pushed.ts');
+  writeFileSync(file, filler(UNDER_HARD).join('\n'));
+  const grown = ['// filler line 10', ...filler(UNDER_HARD).map((l) => `${l} pad`), '// filler line 11'].join('\n');
+  const r = run(repo, { file_path: file, old_string: '// filler line 10\n// filler line 11', new_string: grown });
+  expect('pushed-over file blocks', r.code, 2);
+  ok('pushed-over block says this edit pushes the file over the hard limit from 500 lines',
+    r.err.includes('this edit pushes the file over the hard limit from 500 lines'));
+  ok('pushed-over block does not claim the file was already oversized', !r.err.includes('already'));
+}
+
 // replace_all takes the same normalized path.
 {
   const file = join(repo, 'all.ts');
