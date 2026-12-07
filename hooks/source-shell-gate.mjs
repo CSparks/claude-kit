@@ -66,7 +66,7 @@ try {
   for (const found of hits) {
     // The hit's own directory: the `cd` segments before its segment, not where the whole command ends.
     const cwd = found.from || commandCwd(command, process.cwd(), { upto: found.segment, shell });
-    if (outsideRepoDeadCd(command, found.segment, shell)) continue;
+    if (!found.from && outsideRepoDeadCd(command, found.segment, shell)) continue;
     const named = namedPath(found);
     if (named !== found.path && !isSourcePath(toPath(named))) continue; // the variable holds a build-output or temp path
     const file = resolve(cwd, toPath(named));

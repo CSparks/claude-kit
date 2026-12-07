@@ -6,12 +6,12 @@
 //   commandCwd(command, start?, { upto?, shell? }) -> the directory after every `cd <dir>` segment naming an existing
 //     directory; `start` when none. With `upto` (a segment index of segments(command, { shell })) only the segments
 //     before it count: the directory a hit in that segment runs in, not where the whole command ends.
-//   failedCd(command, index, { start?, shell? }) -> the directory of an earlier `cd` that cannot succeed (it does not exist and
-//     no `mkdir` before it makes it) when only `&&` joins that cd to segment `index`, so the shell never reaches the segment
-//     (KIT-T1794); '' when the segment runs.
+//   failedCd(command, index, { shell? }) -> the directory of a first-step `cd` that is certain to fail (one literal absolute
+//     word, no such directory) when only `&&` joins it to segment `index`, so the shell never reaches the segment (KIT-T1794);
+//     '' whenever the segment may run.
 
 import { statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { cdTarget, segments, shellArgs, toPath } from './shell-segments.mjs';
 
 export const isDirectory = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
@@ -28,26 +28,24 @@ function madeDirectories(text, cwd) {
 // cwd, which is the session project root and not the directory a subagent's shell sits in (KIT-T1347).
 export const payloadStartDir = (p) => (typeof p?.cwd === 'string' && p.cwd && isDirectory(p.cwd) ? p.cwd : process.cwd());
 
+// `cd` and exactly one fully literal word: a quoted string with no `$`, backtick, backslash or `!`, or a bare word with no
+// shell-special character and no leading `-` or `~`. Anything else (a redirect, a comment, a second argument) is not matched.
+const LITERAL_WORD = String.raw`(?:"[^"$\`\\!]*"|'[^']*'|[^\s"'$\`\\*?\[\]{}()<>|&;#!~-][^\s"'$\`\\*?\[\]{}()<>|&;#!]*)`;
+const LITERAL_CD = new RegExp(String.raw`^cd\s+(${LITERAL_WORD})$`);
+
 /**
- * The directory a failed `cd` names when segment `index` never runs: an earlier `cd <dir>` whose directory does not exist and
- * no earlier `mkdir` makes, with only `&&` between it and the segment, so the shell stops at the cd. '' when the segment runs.
+ * The directory of a `cd` that is certain to fail when segment `index` is behind it, else ''. Certain means: the cd is the
+ * command's first step, its target is one literal absolute word naming a directory that does not exist, and only `&&` joins
+ * the steps from the cd to the segment, so the shell stops at the cd and never reaches the segment.
  */
-export function failedCd(command, index, { start = process.cwd(), shell = '' } = {}) {
-  let cwd = start;
-  let failed = '';
-  const made = new Set();
+export function failedCd(command, index, { shell = '' } = {}) {
   const parts = segments(String(command || ''), { shell });
-  for (let i = 0; i < index && i < parts.length; i++) {
-    const text = parts[i].text.trim();
-    madeDirectories(text, cwd).forEach((dir) => made.add(dir));
-    if (failed && parts[i].after !== '&&') failed = '';
-    const target = cdTarget(text);
-    if (!target) continue;
-    const next = resolve(cwd, target);
-    if (isDirectory(next) || made.has(next)) cwd = next;
-    else if (!failed) failed = next;
-  }
-  return failed && parts[index]?.after === '&&' ? failed : '';
+  if (!(index >= 1 && index < parts.length) || parts.ambiguous) return '';
+  const word = LITERAL_CD.exec(parts[0].text.trim())?.[1];
+  if (!word) return '';
+  const target = toPath(word);
+  if (!isAbsolute(target) || isDirectory(target)) return '';
+  return parts.slice(1, index + 1).every((part) => part.after === '&&') ? target : '';
 }
 
 export function commandCwd(command, start = process.cwd(), { upto = Infinity, shell = '' } = {}) {
