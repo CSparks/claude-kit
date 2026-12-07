@@ -153,11 +153,9 @@ function renderAlert(root, landed, pushed, hasLanding, hasTest, openBugs = []) {
   for (const b of openBugs) {
     lines.push(`  - OPEN BUG on this landing: ${b.id} [${b.priority || 'no priority'}] ${b.title} — its text names ${b.matched.join(', ')}, which the landed commits changed. Fix it, or hand the feature over only with ${waiverForm(b.id)} quoting his words (KIT-T1759);`);
   }
-  lines.push(
-    '  - if a deploy follows, confirm when it is LIVE (not just pushed);',
-    '  - or "[no-alert: <reason>]" to suppress the whole gate.',
-    '',
-  );
+  lines.push('  - if a deploy follows, confirm when it is LIVE (not just pushed);');
+  if (!openBugs.length) lines.push('  - or "[no-alert: <reason>]" to suppress the whole gate.');
+  lines.push('');
   return lines.join('\n');
 }
 

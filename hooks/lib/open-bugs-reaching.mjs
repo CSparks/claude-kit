@@ -3,8 +3,10 @@
 //
 //   openBugsReaching(root, shas)   -> [{ id, title, priority, matched: [changed path] }] open bug tickets of `<root>/.ai/tickets`
 //                                      that are priority high or critical, or carry "crash" in the title, and whose text names a
-//                                      source file (its full repo path, a unique suffix holding a directory, or a `Name::member`
-//                                      symbol read as the file stem `Name`; never a bare basename) that one of the commits changed; a bug any of the commits cites by id (KIT-T1762) is work on it, never listed
+//                                      source file that one of the commits changed: named by its full repo path or a unique suffix
+//                                      holding a directory (any change to it reaches), or by a `Name::member` symbol read as the file
+//                                      stem `Name` (reaches only when a commit changes that member there, KIT-T1790); never a bare
+//                                      basename. A bug any of the commits cites by id (KIT-T1762) is work on it, never listed
 //   waivedIn(reply, id)            -> true when the reply carries `[open-bug-waived: <id> "<the maintainer's words>"]`
 //   waiverForm(id)                 -> that tag with its placeholders, for the block text
 //
@@ -16,6 +18,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { git } from './exec.mjs';
+import { changesMember } from './changed-members.mjs';
 import { CODE } from './landed-commits.mjs';
 import { versionBumpOnly } from './version-bump-only.mjs';
 
@@ -24,7 +27,7 @@ const CRASH_TITLE = /crash/i;
 const SETTLED = /^status:\s*(?:review|done|superseded|wontfix|rejected)\b/m;
 const IS_BUG = /^type:\s*bug\b/m;
 const PATH_IN_TEXT = new RegExp(String.raw`(?:[\w.-]+/)*[\w.-]+\.(?:${[...CODE].join('|')})\b`, 'g');
-const SYMBOL_STEM = /\b([A-Z][A-Za-z0-9_]{3,})::\w+/g;
+const SYMBOL_STEM = /\b([A-Z][A-Za-z0-9_]{3,})::(\w+)/g;
 const GENERIC_NAMES = new Set(['CMakeLists.txt']);
 const MIN_QUOTE_CHARS = 3;
 
@@ -45,10 +48,19 @@ const repoFiles = (root, changed) => new Set([...git(['-C', root, 'ls-files']).s
 // other file of the repo shares; a bare basename never matches.
 const reaches = (named, p, known) => p === named || (named.includes('/') && p.endsWith(`/${named}`) && [...known].filter((k) => k === named || k.endsWith(`/${named}`)).length === 1);
 
-function namedBy(text, changed, known) {
+// A `Name::member` mention reaches the file stemmed `Name` only when the commits change that member there (changed-members.mjs).
+function namedMembers(text) {
+  const members = new Map();
+  for (const [, name, member] of text.matchAll(SYMBOL_STEM)) members.set(name, (members.get(name) || new Set()).add(member));
+  return members;
+}
+
+function namedBy(text, changed, known, root, shas) {
   const files = new Set([...text.matchAll(PATH_IN_TEXT)].map((m) => m[0].replace(/^(?:\.\/)+/, '')).filter((n) => !GENERIC_NAMES.has(basename(n))));
-  const stems = new Set([...text.matchAll(SYMBOL_STEM)].map((m) => m[1]));
-  return changed.filter((p) => [...files].some((f) => reaches(f, p, known)) || stems.has(stem(basename(p))));
+  const members = namedMembers(text);
+  const byPath = (p) => [...files].some((f) => reaches(f, p, known));
+  const byMember = (p) => members.has(stem(basename(p))) && changesMember(root, shas, p, members.get(stem(basename(p))));
+  return changed.filter((p) => byPath(p) || byMember(p));
 }
 
 export function openBugsReaching(root, shas) {
@@ -67,7 +79,7 @@ export function openBugsReaching(root, shas) {
     if (!IS_BUG.test(text) || SETTLED.test(text) || !urgent) continue;
     const id = line(text, 'id');
     if (id && new RegExp(String.raw`(?<![\w-])${id}(?![\w-])`).test(messages)) continue;
-    const matched = namedBy(text, changed, known).filter((p) => !bumpOnly(p));
+    const matched = namedBy(text, changed, known, root, shas).filter((p) => !bumpOnly(p));
     if (matched.length) found.push({ id, title, priority: line(text, 'priority'), matched });
   }
   return found;

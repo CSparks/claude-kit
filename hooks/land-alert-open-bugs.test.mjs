@@ -2,6 +2,7 @@
 // bug is fixed or waived with the maintainer's quoted words. The replay case is GrooveGrid GG-T277 (a silent crash ending in
 // SampleMachineBase::initialize) against the ensemble commits 87a0a5d8, daf1a7ed and 78cd498a: their changed paths and the
 // ticket's text are copied below, so the replay shows what today's text can and cannot match.
+// KIT-T1790: a Name::member mention reaches a changed file only when a landed commit changes that member there.
 // Run: node hooks/land-alert-open-bugs.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -161,6 +162,58 @@ try {
   const created = cacheBug();
   const createdSha = created.commitText({ [CACHE]: cacheSource(1) }, 'rdg-world: the cache');
   ok('KIT-T1770: a new file holding a version constant is a real change', openBugsReaching(created.dir, [createdSha]).map((b) => b.id).join() === 'RDG-T134');
+
+  const APP_CPP = 'src/state/AppState.cpp';
+  const APP_H = 'src/state/AppState.h';
+  const appCpp = (resetBody, saveBody) => `#include "AppState.h"\n\nvoid AppState::reset()\n{\n    ${resetBody}\n}\n\nbool AppState::saveToFile(const File& f)\n{\n    ${saveBody}\n}\n`;
+  const appH = (resetDecl, saveDecl) => `class AppState {\npublic:\n    ${resetDecl}\n    ${saveDecl}\n};\n`;
+  const memberBug = (body) => repo({ 'GG-T279.md': ticket({ id: 'GG-T279', title: 'Note timing is off after a save', body }) });
+  const MEMBER_BODY = 'AppState::saveToFile writes the old timing. Seen near AppState.h:422.';
+  const memberIds = (r, sha) => openBugsReaching(r.dir, [sha]).map((b) => b.id).join();
+  const seeded = (body) => {
+    const r = memberBug(body);
+    r.commitText({ [APP_CPP]: appCpp('clear();', 'write(f);'), [APP_H]: appH('void reset();', 'bool saveToFile(const File& f);') }, 'GG-T1: first');
+    return r;
+  };
+
+  const otherMember = seeded(MEMBER_BODY);
+  const resetSha = otherMember.commitText({ [APP_CPP]: appCpp('clear(); ensureScene();', 'write(f);') }, 'GG-T2: reset keeps a scene');
+  ok('KIT-T1790: a commit that changes another member of the class a ticket names (AppState::reset against AppState::saveToFile) matches nothing', memberIds(otherMember, resetSha) === '');
+
+  const otherDecl = seeded(MEMBER_BODY);
+  const declSha = otherDecl.commitText({ [APP_H]: appH('void reset(bool keep);', 'bool saveToFile(const File& f);') }, 'GG-T2: reset declaration');
+  ok('KIT-T1790: a changed declaration line of another member in the header matches nothing', memberIds(otherDecl, declSha) === '');
+
+  const namedLine = seeded(MEMBER_BODY);
+  const lineSha = namedLine.commitText({ [APP_H]: appH('void reset();', 'bool saveToFile(const File& f, bool atomic);') }, 'GG-T2: atomic save');
+  ok('KIT-T1790: a commit that changes the line naming the member matches the ticket', memberIds(namedLine, lineSha) === 'GG-T279');
+
+  const insideBody = seeded(MEMBER_BODY);
+  const bodySha = insideBody.commitText({ [APP_CPP]: appCpp('clear();', 'write(f); flush(f);') }, 'GG-T2: flush after a save');
+  ok('KIT-T1790: a commit that changes a line inside the named member\'s body matches the ticket, though the line does not hold its name', memberIds(insideBody, bodySha) === 'GG-T279');
+
+  const byPath = seeded(`The timing bug is in ${APP_CPP}.`);
+  const pathSha = byPath.commitText({ [APP_CPP]: appCpp('clear(); ensureScene();', 'write(f);') }, 'GG-T2: reset keeps a scene');
+  ok('KIT-T1790: a ticket naming the file by path still matches a commit changing any part of it', memberIds(byPath, pathSha) === 'GG-T279');
+
+  const bareBasename = seeded('The timing is wrong, see AppState.h:422 and AppState.cpp.');
+  const bareSha = bareBasename.commitText({ [APP_CPP]: appCpp('clear(); ensureScene();', 'write(f);') }, 'GG-T2: reset keeps a scene');
+  ok('KIT-T1790: a bare basename (AppState.h:422) never matches', memberIds(bareBasename, bareSha) === '');
+
+  const series2 = seeded(MEMBER_BODY);
+  const seriesA = series2.commitText({ [APP_CPP]: appCpp('clear(); ensureScene();', 'write(f);') }, 'GG-T2: reset keeps a scene');
+  const seriesB = series2.commitText({ [APP_CPP]: appCpp('clear(); ensureScene();', 'write(f); flush(f);') }, 'GG-T3: flush');
+  ok('KIT-T1790: of several landed commits, one that changes the named member is enough', openBugsReaching(series2.dir, [seriesA, seriesB]).map((b) => b.id).join() === 'GG-T279');
+
+  const created2 = memberBug(MEMBER_BODY);
+  const newFileSha = created2.commitText({ [APP_CPP]: appCpp('clear();', 'write(f);') }, 'GG-T1: first');
+  ok('KIT-T1790: a file the landing creates counts every member as changed', memberIds(created2, newFileSha) === 'GG-T279');
+
+  ok('KIT-T1790: the block text of an open bug does not offer [no-alert] (it clears no open-bug block)', first.err.includes('OPEN BUG on this landing') && !first.err.includes('no-alert'), first.err);
+  const noBug = repo({});
+  noBug.commit(['src/a.cpp'], 'GG-T2: change');
+  const plain = stop(noBug.dir, 'done.');
+  ok('KIT-T1790: the block text with no open bug still offers [no-alert: reason]', plain.code === 2 && plain.err.includes('[no-alert: <reason>]'), plain.err);
 } finally {
   done();
 }
