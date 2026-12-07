@@ -1,7 +1,7 @@
 // detached-recover.mjs — the stale-link recovery of link-recover.mjs (KIT-T500) for a `builds --run` command (KIT-T1283),
 // which runs in its own worker and not through the daemon's runCancellable.
 //
-//   recoverStaleLink({ log, cwd, env?, isAborted?, probe?, sleep?, waitMs?, pollMs? })
+//   recoverStaleLink({ log, cwd, root?, env?, isAborted?, probe?, sleep?, waitMs?, pollMs? })
 //       -> null                    the log shows no stale link failure (or the run was stopped while it waited)
 //       -> { retry: true, note }   the failing crate's incremental units are cleared: run the command once more
 //       -> { note }                nothing cleared and no retry (the target folder is unknown, or another build still holds it)
@@ -29,10 +29,10 @@ export function busyHolds(targetDir, holds = liveHolds()) {
     .map((h) => `pid ${h.pid} ${h.label || 'a cargo build'}`);
 }
 
-export async function recoverStaleLink({ log, cwd, env = process.env, isAborted = () => false, probe, sleep = sleepAsync, waitMs = RECOVER_WAIT_MS, pollMs = POLL_MS }) {
+export async function recoverStaleLink({ log, cwd, root = cwd, env = process.env, isAborted = () => false, probe, sleep = sleepAsync, waitMs = RECOVER_WAIT_MS, pollMs = POLL_MS }) {
   const failure = linkFailure(log);
   if (!failure) return null;
-  const targetDir = targetDirOf(log, { cwd, env });
+  const targetDir = targetDirOf(log, { cwd, root, env });
   if (!targetDir) return { note: 'link failure (undefined anon.*.llvm symbol): the target folder is not known, so nothing was cleared and the command was not retried' };
   const busyNow = probe || (() => busyHolds(targetDir));
   const started = Date.now();

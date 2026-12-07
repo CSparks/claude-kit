@@ -192,7 +192,7 @@ async function work(path) {
   };
   const settle = async (code) => {
     if (code && !timedOut) {
-      const found = await recoverStaleLink({ log: readFileSync(record.out, 'utf8'), cwd: record.cwd, env, isAborted: () => timedOut });
+      const found = await recoverStaleLink({ log: readFileSync(record.out, 'utf8'), cwd: record.cwd, root: record.root, env, isAborted: () => timedOut });
       if (found) {
         recovered = found.note;
         appendFileSync(record.out, `\n[broker] ${found.note}\n`);

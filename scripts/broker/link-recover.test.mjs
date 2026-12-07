@@ -1,9 +1,9 @@
 // link-recover.test.mjs — a stale-incremental link failure clears that crate's incremental units and retries once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { linkFailure, recoverLink, targetDirOf } from './link-recover.mjs';
 import { LINKING_CRATE, staleLinkLog } from './link-recover-fixture.mjs';
 import { runCancellable } from './run-cancellable.mjs';
@@ -49,14 +49,52 @@ test('recovering that log clears rg-floorplan\'s incremental units, which the li
   assert.match(note, /cleared 2 incremental unit\(s\) of rg_floorplan, rg-buildings and retried once/);
 });
 
-test('the target folder is read from the linker\'s /OUT: path in the log', () => {
-  const target = mkdtempSync(join(tmpdir(), 'linkrec-'));
-  assert.equal(targetDirOf(staleLinkLog(target), { cwd: tmpdir(), env: {} }), resolve(target));
-  mkdirSync(join(target, 'envtarget'));
-  assert.equal(targetDirOf('no linker path here', { cwd: target, env: { CARGO_TARGET_DIR: join(target, 'envtarget') } }), resolve(target, 'envtarget'));
-  mkdirSync(join(target, 'target'));
-  assert.equal(targetDirOf('no linker path here', { cwd: target, env: {} }), join(target, 'target'));
-  assert.equal(targetDirOf('no linker path here', { cwd: tmpdir(), env: {} }), null);
+const real = (p) => realpathSync.native(p);
+const checkout = () => { const root = mkdtempSync(join(tmpdir(), 'linkrec-')); mkdirSync(join(root, 'target')); return root; };
+
+test('the target folder is read from the linker\'s /OUT: path in the log when it lies inside the checkout', () => {
+  const root = checkout();
+  const target = join(root, 'rust', 'target');
+  mkdirSync(target, { recursive: true });
+  assert.equal(targetDirOf(staleLinkLog(target), { cwd: root, root, env: {} }), real(target));
+  mkdirSync(join(root, 'envtarget'));
+  assert.equal(targetDirOf('no linker path here', { cwd: root, root, env: { CARGO_TARGET_DIR: join(root, 'envtarget') } }), real(join(root, 'envtarget')));
+  assert.equal(targetDirOf('no linker path here', { cwd: root, root, env: {} }), real(join(root, 'target')));
+  assert.equal(targetDirOf('no linker path here', { cwd: tmpdir(), root: tmpdir(), env: {} }), null);
+});
+
+test('a UNC or device path in the log is never used or touched; the configured target or <cwd>/target stands in', () => {
+  const root = checkout();
+  for (const unc of ['\\\\evil-host\\share\\target', '//evil-host/share/target', '\\\\.\\C:\\target', '\\\\?\\C:\\target']) {
+    assert.equal(targetDirOf(staleLinkLog(unc), { cwd: root, root, env: {} }), real(join(root, 'target')), unc);
+    assert.equal(targetDirOf(staleLinkLog(unc), { cwd: tmpdir(), root: tmpdir(), env: {} }), null, `${unc}: no fallback, no recovery`);
+  }
+});
+
+test('a path outside the checkout is ignored, unless it is the configured CARGO_TARGET_DIR', () => {
+  const root = checkout();
+  const outside = mkdtempSync(join(tmpdir(), 'linkrec-outside-'));
+  assert.equal(targetDirOf(staleLinkLog(outside), { cwd: root, root, env: {} }), real(join(root, 'target')));
+  assert.equal(targetDirOf(staleLinkLog(outside), { cwd: root, root, env: { CARGO_TARGET_DIR: outside } }), real(outside));
+});
+
+test('a link inside the checkout that leads out of it is followed and refused', () => {
+  const root = checkout();
+  const outside = mkdtempSync(join(tmpdir(), 'linkrec-outside-'));
+  symlinkSync(outside, join(root, 'escape'), 'junction');
+  assert.equal(targetDirOf(staleLinkLog(join(root, 'escape')), { cwd: root, root, env: {} }), real(join(root, 'target')));
+  symlinkSync(outside, join(root, 'linked'), 'junction');
+  rmSync(join(root, 'target'), { recursive: true });
+  symlinkSync(outside, join(root, 'target'), 'junction');
+  assert.equal(targetDirOf('no linker path here', { cwd: root, root, env: {} }), null, 'a <cwd>/target that leads out is refused too');
+});
+
+test('a crate name that is not plain crate-name characters is never used: the failure is not recovered', () => {
+  const frame = (name) => `error: linking with \`cc\` failed\n= note: undefined symbol: anon.ab12.1.llvm.2\n>>> lib${name}-0123456789abcdef.rlib(x.o)\nerror: could not compile \`rg-ok\` (lib)\n`;
+  const named = (name) => `error: linking with \`cc\` failed\n= note: undefined symbol: anon.ab12.1.llvm.2\nerror: could not compile \`${name}\` (test "x")\n`;
+  for (const bad of ['..\\..\\evil', '../../evil', 'a/b', 'a\\b', 'a b']) assert.equal(linkFailure(named(bad)), null, JSON.stringify(bad));
+  assert.deepEqual(linkFailure(frame('..\\x')).from, undefined, 'a frame whose crate holds a separator names no crate');
+  assert.deepEqual(linkFailure(named('rg-ok_2')), { crate: 'rg-ok_2' });
 });
 
 test('a plain failure is not retried', () => {
