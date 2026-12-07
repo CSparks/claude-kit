@@ -5,18 +5,11 @@
 // KIT-T1790: a Name::member mention reaches a changed file only when a landed commit changes that member there.
 // Run: node hooks/land-alert-open-bugs.test.mjs
 
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { reporter } from './test-harness.mjs';
 import { openBugsReaching, waivedIn } from './lib/open-bugs-reaching.mjs';
+import { repo, stop, ticket } from './land-alert-fixture.mjs';
 
-const HOOK = fileURLToPath(new URL('./land-alert.mjs', import.meta.url));
 const { ok, done } = reporter('land-alert-open-bugs');
-
-const ticket = ({ id, title, priority = 'high', status = 'todo', files = '[]', body = '' }) => `---\nid: ${id}\ntitle: ${title}\ntype: bug\nstatus: ${status}\npriority: ${priority}\nlabels: []\nfiles: ${files}\n---\n\n## Description\n${body}\n`;
 
 const GG_T277_BODY = 'Dragging a .ggkit onto the tracks in Song mode crashed the Debug app. groovegrid.log ends mid-load of pad 2 (CompuRythm 78 Snaredrum.wav, SampleMachineBase::initialize after loading pad 1). Headless kit drop into a Song-scene project passes (tests/test_KitDropInSongMode.cpp).\n\n## History\n- [2026-12-03 21:50] (comment) @claude: test_KitDropInSongMode.cpp:13-28 builds state only and constructs no machine; the crash log ends in SampleMachineBase::initialize (changed by 1f3ce55d, a5cdca9b, 5a227840).';
 const GG_T277_TITLE = 'Dragging a kit onto the tracks in Song mode crashed the app; no crash record written';
@@ -25,39 +18,6 @@ const ENSEMBLE_PATHS = [
   ['src/state/ensemble/EnsembleDrop.cpp', 'src/state/kit/DrumKitCapture.cpp', 'src/state/kit/KitsPlace.cpp', 'tests/test_EnsembleDrop.cpp', 'CMakeLists.txt'],
   ['tests/test_EnsembleDrop.cpp'],
 ];
-
-function repo(tickets) {
-  const dir = mkdtempSync(join(tmpdir(), 'oba-'));
-  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
-  git('init', '-q');
-  git('config', 'user.email', 'test@example.com');
-  git('config', 'user.name', 'Test');
-  git('config', 'core.autocrlf', 'false');
-  mkdirSync(join(dir, '.ai', 'tickets'), { recursive: true });
-  for (const [name, text] of Object.entries(tickets)) writeFileSync(join(dir, '.ai', 'tickets', name), text);
-  return { dir, commit(paths, message) {
-    for (const p of paths) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), `${p} ${Math.random()}\n`); }
-    git('add', '-A');
-    git('commit', '-q', '-m', message);
-    return git('rev-parse', 'HEAD').trim();
-  }, commitText(files, message) {
-    for (const [p, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), text); }
-    git('add', '-A');
-    git('commit', '-q', '-m', message);
-    return git('rev-parse', 'HEAD').trim();
-  } };
-}
-
-function stop(dir, reply) {
-  const transcript = join(dir, 'transcript.jsonl');
-  const ts = new Date(Date.now() - 20000).toISOString();
-  writeFileSync(transcript, [
-    JSON.stringify({ type: 'user', message: { role: 'user', content: 'go' }, timestamp: ts }),
-    JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'working' }] } }),
-  ].join('\n'));
-  const r = spawnSync(process.execPath, [HOOK], { cwd: dir, encoding: 'utf8', input: JSON.stringify({ transcript_path: transcript, last_assistant_message: reply }), env: { ...process.env, CLAUDE_KIT_TURN_STATE: mkdtempSync(join(tmpdir(), 'oba-ts-')) } });
-  return { code: r.status, err: r.stderr || '' };
-}
 
 const HANDOFF = 'Ensembles landed and pushed. UAT: open the app and drag an ensemble onto the tracks.';
 

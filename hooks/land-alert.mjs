@@ -16,7 +16,8 @@
 //
 // A landing whose commits change a source file named in an open bug ticket (priority high or critical, or "crash" in the title:
 // lib/open-bugs-reaching.mjs, KIT-T1759; a file changed only by a version constant's value is no change, KIT-T1770) is blocked until each such bug is fixed or the reply carries
-// `[open-bug-waived: <id> "<his words>"]`; [no-alert:] and [no-test:] do not waive it.
+// `[open-bug-waived: <id> "<his words>"]`; [no-alert:] and [no-test:] do not waive it. A reply that offers nothing to try and ends in a
+// valid [no-test: <reason>] hands nothing over (lib/open-bug-handover.mjs, KIT-T1817): it passes once it tells him the bug is open.
 //
 // Runs LAST on Stop (after sync-data pushes), so it observes the post-push state. FAIL-OPEN on
 // every error: an alert hook must never wedge a session (the hook contract) → exit 0.
@@ -28,6 +29,7 @@ import { triageFooter } from './lib/block-triage.mjs';
 import { LAND_SLOT, isPushed, landedThisTurn } from './lib/landed-commits.mjs';
 import { FILL_LINE, commitLine } from './lib/receipt-lines.mjs';
 import { openBugsReaching, waivedIn, waiverForm } from './lib/open-bugs-reaching.mjs';
+import { UAT_LEADS, UAT_LINE, stillBlocking } from './lib/open-bug-handover.mjs';
 import {
   gitRoot, adopted, payload, git, remoteCommitUrl, readTurnState, writeTurnState,
 } from './lib.mjs';
@@ -55,9 +57,6 @@ const LANDED_RECEIPT = new RegExp(
 // (test/verify/repro), a runner/command mention (cargo, npm, pytest, race_sim, … — as evidence),
 // "N passed", an explicit "nothing to test", or "[no-test: <reason>]". Absent → the landing
 // reply never said what to try. ([no-alert:] still suppresses the whole gate.)
-const UAT_LEADS = ['To fly', 'To try', 'To look at', 'UAT'];
-// A line led by one of UAT_LEADS (bold, bulleted or quoted; an optional ", at <sha>" before the colon) and followed by text.
-const UAT_LINE = new RegExp(String.raw`(?:^|\n)[ \t>*-]*(?:${UAT_LEADS.join('|')})\b[^:\n]{0,60}:[*_\x60\s]*[^\s*_\x60]`, 'i');
 const TEST_RECEIPT = new RegExp(
   String.raw`\[no-?(?:test|alert)\b` +
     String.raw`|\bUAT\b` +
@@ -110,10 +109,14 @@ async function main() {
   process.exit(2); // block-once (rigid) — the same ratchet as request-gate / flush
 }
 
-// Open crash or high bugs whose ticket text names a source file this landing changed (KIT-T1759); fail-open.
+// Open crash or high bugs whose ticket text names a source file this landing changed (KIT-T1759) that the reply neither waives nor
+// handles: a reply that hands nothing over passes once it tells him the bug is open (`why`, KIT-T1817); fail-open.
 function unwaivedBugs(root, landed, reply) {
   try {
-    return openBugsReaching(root, landed.map((c) => c.sha)).filter((b) => !waivedIn(reply, b.id));
+    return openBugsReaching(root, landed.map((c) => c.sha))
+      .filter((b) => !waivedIn(reply, b.id))
+      .map((b) => ({ ...b, why: stillBlocking(reply, b) }))
+      .filter((b) => b.why);
   } catch {
     return [];
   }
@@ -151,7 +154,10 @@ function renderAlert(root, landed, pushed, hasLanding, hasTest, openBugs = []) {
     lines.push(`    accepted: a line led by ${UAT_LEADS.map((l) => `"${l}:"`).join(', ')} with the step after it (a bold lead, a bullet list below it and ", at <sha>" before the colon all count), or "[no-test: <reason>]";`);
   }
   for (const b of openBugs) {
-    lines.push(`  - OPEN BUG on this landing: ${b.id} [${b.priority || 'no priority'}] ${b.title} — its text names ${b.matched.join(', ')}, which the landed commits changed. Fix it, or hand the feature over only with ${waiverForm(b.id)} quoting his words (KIT-T1759);`);
+    const named = `OPEN BUG on this landing: ${b.id} [${b.priority || 'no priority'}] ${b.title} — its text names ${b.matched.join(', ')}, which the landed commits changed.`;
+    lines.push(b.why === 'unmentioned'
+      ? `  - ${named} Your reply hands nothing over, so it needs no waiver, but it must tell him in plain words that this bug is still open (use the words of its title); say that in one line (KIT-T1817);`
+      : `  - ${named} Fix it, or hand the feature over only with ${waiverForm(b.id)} quoting his words (KIT-T1759); a reply that offers nothing to try, ends in [no-test: <reason>] and says the bug is open needs no waiver (KIT-T1817);`);
   }
   lines.push('  - if a deploy follows, confirm when it is LIVE (not just pushed);');
   if (!openBugs.length) lines.push('  - or "[no-alert: <reason>]" to suppress the whole gate.');
