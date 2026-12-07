@@ -11,11 +11,13 @@
 // label matches (KIT-T1431, KIT-T1451). It never clears a clause match for a decision the questionnaire does not name: the claim
 // "no other decision applies" is the author's, so every decision whose clause the text restates is listed until its id appears in
 // the question or the tag (KIT-T1457). The tag text itself is never matched. A question is judged sentence by sentence (a long
-// summary pooled would share loose words with most decisions). Fails open on any error.
+// summary pooled would share loose words with most decisions). A pass prints the decisions nearest each question by shared
+// words as advisory context, clause text included (KIT-T1793). Fails open on any error.
 
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mjs';
 import { groundingMisses } from './lib/question-grounding.mjs';
-import { clauseMisses } from './lib/question-clause-grounding.mjs';
+import { clauseMisses, closestDecisions } from './lib/question-clause-grounding.mjs';
+import { clauseExcerpt } from './lib/clause-excerpt.mjs';
 import { storeDocs } from './lib/store-docs.mjs';
 import { turnText } from './lib/turn-text.mjs';
 import { GROUNDED_CHECK, GROUNDED_CLAUSE_SHOWN } from './lib/question-checks.mjs';
@@ -54,6 +56,26 @@ function blockMessage(misses, restated) {
   ].join('\n');
 }
 
+const CLOSEST_WORDS_SHOWN = 6;
+
+// A ruling worded differently from the question (meter for time signature) never reaches the restatement bar: the nearest
+// decisions by score ride along as context so the author reads them before sending (KIT-T1793).
+const title = (m) => m.title.slice(0, MAX_TITLE_SHOWN);
+const withClause = (m) => `  ${m.id} "${title(m)}" — nearest the ${m.headers.join(', ')} question: "${clauseExcerpt(m.clause, m.stems, GROUNDED_CLAUSE_SHOWN)}" (score ${m.score}; shared words: ${m.stems.slice(0, CLOSEST_WORDS_SHOWN).join(', ')})`;
+const titleOnly = (m) => `  ${m.id} "${title(m)}" — ${m.headers.join(', ')} (score ${m.score})`;
+
+const advisory = (closest) => ({
+  hookSpecificOutput: {
+    hookEventName: 'PreToolUse',
+    additionalContext: [
+      'Recorded decisions nearest this questionnaire by shared words (context, not a block; a ruling that says the same in other words shares few, so read each with q show <id>: when one already answers a question here, act on it and cite it, never ask it again; the clause shown is the nearest by wording, not always the one that governs):',
+      ...closest.filter((m) => m.tier === 'clause').map(withClause),
+      ...(closest.some((m) => m.tier === 'title') ? ['Also near, title only (the scores here sit on a plateau of common words, so a title is the quick read):'] : []),
+      ...closest.filter((m) => m.tier === 'title').map(titleOnly),
+    ].join('\n'),
+  },
+});
+
 try {
   const p = await payload();
   if (p.tool_name && !TOOLS.has(p.tool_name)) process.exit(0);
@@ -72,6 +94,8 @@ try {
     process.stderr.write(blockMessage(misses, restated));
     process.exit(2);
   }
+  const closest = closestDecisions(docs, judged, questions.map(questionText).join('\n'));
+  if (closest.length) process.stdout.write(JSON.stringify(advisory(closest)));
 } catch {
   /* fail open */
 }

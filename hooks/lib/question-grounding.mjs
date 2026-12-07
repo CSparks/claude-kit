@@ -23,7 +23,7 @@ import { GENERIC_STEMS } from './generic-stems.mjs';
 const STOPWORDS = new Set([
   'about', 'across', 'after', 'again', 'also', 'avoid', 'both', 'build', 'change', 'check', 'create', 'defer', 'does', 'each', 'else', 'every',
   'from', 'have', 'here', 'instead', 'into', 'just', 'keep', 'later', 'leave', 'make', 'more', 'most', 'need', 'none', 'only', 'option', 'other',
-  'over', 'proceed', 'rather', 'same', 'skip', 'some', 'than', 'that', 'them', 'then', 'this', 'those', 'until', 'using', 'wait', 'want', 'what',
+  'over', 'proceed', 'rather', 'same', 'skip', 'some', 'than', 'that', 'them', 'then', 'this', 'those', 'unless', 'until', 'using', 'wait', 'want', 'what',
   'when', 'which', 'while', 'will', 'with', 'without', 'would', 'your',
 ]);
 const WORD = new RegExp(`[a-z]{${GROUNDED_MIN_WORD},}`, 'g');
@@ -33,6 +33,12 @@ const BODY_MATCH_MIN_SHARED = 3;
 
 export const optionStems = (text) => new Set((String(text).toLowerCase().match(WORD) || [])
   .filter((w) => !STOPWORDS.has(w)).map((w) => w.replace(SUFFIX, '')).filter((s) => !GENERIC_STEMS.has(s)));
+
+// optionStems with each stem's own suffix cut once more, so the plural and the singular of a word meet ("settings" is
+// "setting", "setting" is "sett"; both fold to "sett"). Looser than optionStems: for a listing, never a block.
+const FOLD_MIN_STEM = 4;
+const foldStem = (stem) => { const cut = stem.replace(SUFFIX, ''); return cut.length >= FOLD_MIN_STEM ? cut : stem; };
+export const foldedStems = (text) => new Set([...optionStems(text)].map(foldStem));
 
 export const groundingLabel = (option) => String(option?.label || '').replace(RECOMMENDED_MARKER, '').trim();
 const overlap = (a, b) => [...a].filter((s) => b.has(s)).length;

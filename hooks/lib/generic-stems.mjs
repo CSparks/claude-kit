@@ -7,6 +7,6 @@
 
 export const GENERIC_STEMS = new Set([
   'check', 'run', 'runn', 'work', 'open', 'road', 'agent', 'fix', 'test', 'several', 'parallel', 'point', 'tim', 'usag', 'onc',
-  'fram', 'perform', 'performanc', 'file', 'item', 'step', 'case', 'part', 'rule', 'list', 'name', 'tool', 'thing',
+  'fram', 'perform', 'performanc', 'file', 'item', 'step', 'case', 'part', 'rule', 'list', 'name', 'tool', 'thing', 'exampl',
   'long', 'full', 'good', 'whole', 'start', 'stop', 'land', 'must', 'never', 'always', 'already',
 ]);

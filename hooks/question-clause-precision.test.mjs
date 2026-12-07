@@ -7,8 +7,11 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { ENV, ROOT, adopted, cleanup, hook, reporter } from './test-harness.mjs';
-import { clauseMatches, clauseMisses, indexClauses } from './lib/question-clause-grounding.mjs';
-import { GROUNDED_CLAUSE_SCORE } from './lib/question-checks.mjs';
+import { clauseMatches, clauseMisses, indexClauses, nearestDecisions } from './lib/question-clause-grounding.mjs';
+import { GROUNDED_CLAUSE_SCORE, NEAREST_PER_QUESTION, NEAREST_TITLES_PER_QUESTION } from './lib/question-checks.mjs';
+import { storeDocs } from './lib/store-docs.mjs';
+import { supersededIds } from './lib/superseded-decisions.mjs';
+import { SONGS_QUESTIONNAIRE, SONGS_RULED_IDS, writeSongsStore } from './question-songs-fixture.mjs';
 
 const { ok, done } = reporter('question-clause-precision');
 const GATE = 'question-grounded-gate.mjs';
@@ -76,6 +79,44 @@ try {
   const dry = spawnSync(process.execPath, [join(ROOT, 'scripts', 'q.mjs'), 'gates', 'question', '--check-text', REPLAY_D080, '--root', d], { cwd: d, encoding: 'utf8', env: ENV });
   ok('--check-text prints the matched decision with its score, the block threshold and the rare stems', dry.stdout.includes('GG-D080')
     && /score \d/.test(dry.stdout) && dry.stdout.includes(`gate blocks at ${GROUNDED_CLAUSE_SCORE}`) && /rare stems: [a-z, ]*render/.test(dry.stdout));
+
+  const replacing = (value) => `---\nid: XX-D9\ntitle: replacing\nsupersedes: ${value}\n---\n`;
+  const replaced = (value) => [...supersededIds([replacing(value)])].sort().join();
+  ok('KIT-T1793: a bare id list, or an id with a label in brackets, supersedes the whole decision',
+    replaced('XX-D1, XX-D2') === 'XX-D1,XX-D2' && replaced('XX-D3 (presence per track)') === 'XX-D3' && replaced('XX-D1 XX-D2') === 'XX-D1,XX-D2');
+  ok('KIT-T1793: a field that names a clause, a half or a line of a decision supersedes none of it', [
+    'the voice order of the default pad layout in a header (pads 1 to 5), recorded under XX-D4 (7)',
+    'XX-D5 clause (3), XX-D6 clause (3), the XX-D7 assistant-added line that XX-D5 (3) overrides XX-D8',
+    'XX-D5 (2), XX-D6 (2)', 'XX-D4 (1) (2)', 'the "roles are project level" half of XX-D4 for stored scenes',
+  ].every((v) => replaced(v) === ''));
+  ok('KIT-T1793: a title phrase supersedes whole unless it scopes the id to a clause', supersededIds(['---\nid: XX-D9\ntitle: newer (supersedes XX-D5 and XX-D6)\n---\n']).size === 2
+    && supersededIds(['---\nid: XX-D9\ntitle: newer (supersedes XX-D5 (2))\n---\n']).size === 0);
+
+  const songs = adopted(false);
+  writeSongsStore(songs);
+  const songDocs = storeDocs(songs);
+  ok('KIT-T1793: the ruling a clause-scoped supersedes line names stays in the store', SONGS_RULED_IDS.every((id) => songDocs.some((x) => x.id === id)));
+  ok('KIT-T1793: no clause of the store is restated by wording, so nothing blocks (the two rulings are met by meaning only)', clauseMisses(songDocs, SONGS_QUESTIONNAIRE, '').length === 0);
+  const [meter, key] = SONGS_QUESTIONNAIRE;
+  const closest = (q, cited = '') => nearestDecisions(songDocs, q, cited);
+  ok('KIT-T1793: the closest list of the meter and the key question holds both rulings, below the block score, within the cap',
+    [meter, key].every((q) => SONGS_RULED_IDS.every((id) => closest(q).some((m) => m.id === id)) && closest(q).filter((m) => m.tier === 'clause').length <= NEAREST_PER_QUESTION
+      && closest(q).length <= NEAREST_PER_QUESTION + NEAREST_TITLES_PER_QUESTION && closest(q).every((m) => m.score >= GROUNDED_CLAUSE_SCORE) && clauseMatches(songDocs, q.question).every((m) => !SONGS_RULED_IDS.includes(m.id))));
+  ok('KIT-T1793: a ruling the questionnaire already cites is not listed', closest(meter, 'GG-D073 and GG-D079 rule it').every((m) => !SONGS_RULED_IDS.includes(m.id)));
+  const songAsk = (qs) => hook(GATE, { tool_name: 'AskUserQuestion', tool_input: { questions: qs } }, songs);
+  const advisoryOf = (r) => { try { return JSON.parse(r.out).hookSpecificOutput.additionalContext; } catch { return ''; } };
+  const listed = songAsk(SONGS_QUESTIONNAIRE);
+  ok('KIT-T1793: the gate lets the questionnaire through and lists both rulings with their clause as context',
+    listed.code === 0 && SONGS_RULED_IDS.every((id) => advisoryOf(listed).includes(id)) && /GG-D079[^\n]*(preset|hidden)[^\n]*score \d/.test(advisoryOf(listed)) && /GG-D073[^\n]*meter[^\n]*score \d/.test(advisoryOf(listed))
+    && advisoryOf(listed).includes('not a block'));
+  ok('KIT-T1793: ranks 1 to 5 of a question carry their clause, ranks 6 to 10 their title only', [meter, key].every((q) => closest(q).every((m, rank) => m.tier === (rank < NEAREST_PER_QUESTION ? 'clause' : 'title')))
+    && closest(meter).some((m) => m.tier === 'title'));
+  const titleLine = advisoryOf(listed).split('\n').find((l) => l.includes('GG-D077')) || '';
+  ok('KIT-T1793: a title-tier ruling prints under its own heading, with no clause quoted', advisoryOf(listed).includes('Also near, title only') && titleLine.includes('(score') && !titleLine.includes('nearest the'));
+  ok('KIT-T1793: the list names the ruling once however many questions it is nearest to', (advisoryOf(listed).match(/GG-D073/g) || []).length === 1);
+  const citing = songAsk(SONGS_QUESTIONNAIRE.map((q) => ({ ...q, question: `${q.question} GG-D073 and GG-D079 govern it.` })));
+  ok('KIT-T1793: the same questionnaire naming both rulings lists neither', citing.code === 0 && SONGS_RULED_IDS.every((id) => !advisoryOf(citing).includes(id)));
+  ok('negative control: a questionnaire about other words lists no decision', advisoryOf(songAsk([{ question: 'Which text should the stadium sign carry?', header: 'Sign', options: [{ label: '(Recommended) Welcome' }, { label: 'Goodbye' }] }])) === '');
 } finally {
   cleanup();
 }
