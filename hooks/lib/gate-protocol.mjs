@@ -26,6 +26,7 @@ import { PRIOR_WORK_CHECK } from '../dispatch-prior-work.mjs';
 import { FRAMEWORK_CHECK } from '../dispatch-framework.mjs';
 import { DECISIONS_CHECK } from '../dispatch-decisions.mjs';
 import { UI_CHECK } from '../dispatch-ui.mjs';
+import { MIN_SEEDS, SEEDS_CHECK } from '../dispatch-seeds.mjs';
 import { BACKGROUND_RUN_CHECK } from '../dispatch-background-run.mjs';
 import { TESTS_CHECK } from '../dispatch-tests.mjs';
 import { TREE_PROJECT_CHECK } from '../dispatch-tree-project.mjs';
@@ -81,6 +82,7 @@ export const GATES = {
       { check: READONLY_ORDERS_CHECK, wants: ['a brief that orders cargo, `builds --run`, `restore-tree` or a test run goes to a writer-capable type (implementer, perf-tuner), never to analyst, analyst-max, researcher or code-reviewer: those carry no build tool and refuse the order; a clause that forbids the run, cites it as evidence or says another agent runs it passes'], tokens: [] },
       { check: TESTS_CHECK, wants: ['in a Cargo workspace a targeted test (one named test or test file) needs no tag, and a brief orders no whole suite as a routine step ("re-run the suite", "run the tests", an unscoped `cargo test`): verify with `cargo check`, write tests and do not run them, the coordinator batches whole-suite runs on a quiet machine (KIT-D162, KIT-D163); a brief that forbids runs passes; in a repo that uses rapid-game a targeted test (one named test or test file) needs no tag and a brief that orders a whole suite carries [tests-signoff: <his words>] (RDG-D065), the [tests:] reasons do not pass there'], tokens: [T.tests, T.testsNone, T.testsSignoff] },
       { check: UI_CHECK, wants: ['UI sizing or layout work goes to claude-kit:rg-ui-engineer or names the framework mechanism it reuses'], tokens: [T.uiFrameworkChecked] },
+      { check: SEEDS_CHECK, wants: [`a brief that sends a procedural asset for critique or review names at least ${MIN_SEEDS} seeds or the spread it covers (seeds 0-11, a census, every seed), or says why the asset is not procedural`], tokens: [T.notProcedural] },
       { check: BRIEF_GROUNDED_CHECK, wants: ['a feature or request ticket brief quotes the maintainer; a variant also names what it reuses'], tokens: [T.maintainerWords, T.reuses] },
       { check: PRIOR_WORK_CHECK, wants: ['a build or fix brief (a job that writes code; a read-only brief is exempt) into a checkout that holds untracked source files or stashes under its [paths:] (every path when it declares none; submodules included) names what it read of them: untracked files are earlier work, possibly a switched-off feature, never another writer\'s to leave alone while the rule is built again (KIT-T1553); the block lists each with its age'], tokens: [T.priorWorkChecked] },
       { check: RULINGS_CHECK, wants: ['a design or plan brief (job plan, or an analyst or researcher briefed with design words) cites the inbox search for maintainer rulings while the inbox holds un-triaged notes'], tokens: [T.rulingsChecked] },

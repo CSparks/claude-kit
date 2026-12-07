@@ -43,5 +43,7 @@ The exact forms every gate prints: `q gates agent`.
   that exists in the index (KIT-T1716). In a Cargo workspace a targeted test (one named test or test file) needs no tag,
   and a brief that orders a whole suite adds `[tests: troubleshoot <the fault>]` or `[tests: periodic batch]`, or
   `[tests: none]` naming `cargo check` (KIT-T1186; check `tests-not-implicit`). In a repo that uses rapid-game an
-  ordered whole suite needs `[tests-signoff: <his quoted words or the questionnaire answer>]` instead (RDG-D065, KIT-T1353).
+  ordered whole suite needs `[tests-signoff: <his quoted words or the questionnaire answer>]` instead (RDG-D065, KIT-T1353). A brief that
+  sends a procedural asset for critique or review names at least 12 seeds or the spread it covers, or adds
+  `[not-procedural: <why>]` (KIT-T1784; check `seeds-for-critique`).
 - Don't burn main-thread fable context on basic work — delegate it DOWN the table.

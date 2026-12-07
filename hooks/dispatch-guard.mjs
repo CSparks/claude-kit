@@ -14,6 +14,7 @@
 //   lessons-checked      (KIT-T690) — rendering/perf/asset/streaming work briefed without citing the framework lessons ledger
 //   conformance-named    (KIT-T690) — the same work briefed without naming the framework's conformance test
 //   ui-framework-first   (KIT-T583) — UI sizing/layout work briefed to a generic agent in a rapid-game repo
+//   seeds-for-critique   (KIT-T1784) — a procedural asset sent for critique or review with fewer than 12 seeds named
 //   tests-not-implicit   (KIT-T1186, KIT-D162) — a Cargo-workspace brief that orders routine test runs, no [tests:] reason
 //   readonly-orders      (KIT-T1488) — a brief that orders cargo, builds --run, restore-tree or a test run for an agent type that cannot run them
 //   dispatch-unattended  (KIT-T1492) — WARNS when a rapid-game brief orders a game run and never names RG_UNATTENDED
@@ -48,6 +49,7 @@ import { SUPERSEDED_CHECK, supersededCitationWarning } from './dispatch-supersed
 import { DIFFICULTY_CHECK, difficultyCheck } from './dispatch-difficulty.mjs';
 import { TREE_PROJECT_CHECK, treeProjectBlock } from './dispatch-tree-project.mjs';
 import { UI_CHECK, uiBlock } from './dispatch-ui.mjs';
+import { SEEDS_CHECK, seedsBlock } from './dispatch-seeds.mjs';
 import { BACKGROUND_RUN_CHECK, backgroundRunBlock } from './dispatch-background-run.mjs';
 import { PATH_RESTORE_CHECK, pathRestoreBlock } from './dispatch-path-restore.mjs';
 import { TESTS_CHECK, testsBlock } from './dispatch-tests.mjs';
@@ -98,6 +100,7 @@ try {
     lessonsCheck(root, input, prompt, p),
     conformanceCheck(root, input, prompt, p),
     uiCheck(root, input, prompt, p),
+    seedsCheck(root, input, prompt, p),
     backgroundRunCheck(root, prompt, p),
     pathRestoreCheck(root, prompt, p),
     testsCheck(root, input, prompt, p),
@@ -263,6 +266,12 @@ function lessonsCheck(root, input, prompt, p) {
 function conformanceCheck(root, input, prompt, p) {
   if (!p.tool_input || pathExcluded(root, CONFORMANCE_CHECK, root)) return null;
   return conformanceBlock({ root, input, prompt, footer: excludeFooter(CONFORMANCE_CHECK) });
+}
+
+// --- seeds-for-critique (KIT-T1784) -------------------------------------------------
+function seedsCheck(root, input, prompt, p) {
+  if (!p.tool_input || pathExcluded(root, SEEDS_CHECK, root)) return null;
+  return seedsBlock({ root, input, prompt, footer: excludeFooter(SEEDS_CHECK) });
 }
 
 // --- ui-framework-first (KIT-T583) --------------------------------------------------
