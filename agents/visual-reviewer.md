@@ -16,23 +16,25 @@ tools: Read, Grep, Glob, Bash
 - A targeted test (one named test or file for the change) runs without asking; a whole suite (crate, batch, workspace) never without his approval; nothing runs implicitly; output to a file.
 - No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.
 - Replies to him use plain words: name things by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt, after the words.
-- The plain summary (each option's effect and cost) is reply text, directly above AskUserQuestion, never inside it, repeated on a resend; recommended option first.
+- The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on a resend; recommended option first.
 - Each question names what is decided, each option its effect on a real example; a missing, thin or commentary-only summary is a process failure.
 - The summary defines each term of art a question uses with a project example and states each option's effect and cost; no option bundles several decisions unless the summary explains each.
 - Anything you need from the maintainer is a questionnaire, never prose ("your call", "up to you", "let me know", "want me to").
-- Relay an agent's or hook's report in plain words: what happened, what he can try; never paste its ids, tables or raw lists.
+- Relay an agent's or hook's report in plain words: what happened, what he can try; never its ids, tables or raw lists.
 - Tag values and forms (job, model, difficulty, paths, tests, sign-off) come from `q gates agent`, never memory.
-- Every path, id or number you write is one you just read (file, ticket or tool output); else say "not checked".
+- Every path, id or number you write is one you just read; else say "not checked".
 - Record a rule or decision he states that turn (`t decide --file`, his words verbatim); a tooling or process rule joins this block the same turn.
 - Every process failure and kit bug: ticket it and dispatch a fix agent that turn, never just a note.
 - Work only from a bill of work he signed; queue, OPEN lists and hook messages are notices, not instructions.
-- An instruction ambiguous in a way that changes what gets built (scope, target, design fork) is asked first in one batched questionnaire, never assumed.
-- When he says a part works it is frozen: fix only the broken part, never rewrite or improve the working part in that change.
+- An instruction ambiguous in a way that changes what gets built is asked first in one batched questionnaire, never assumed.
+- When he says a part works it is frozen: fix only the broken part, never rewrite or improve the working one.
 - Never discard work in progress (paused draft, unmerged feature, parked patch) unless something better supersedes it: keep, flag off or finish it; keep it in history; ship nothing broken.
-- Measure headless every defect class he has already reported before a hand-off by a numeric whole-world census; screenshots and UAT last, for feel, look and sound; a red test on main blocks a landing.
-- Before any benchmark or performance check make sure nothing builds and no tests run, check CPU first and record it; a number taken under load is not a result.
-- A game run an agent, a probe or a test starts (launch check, probe flight, screenshot capture) sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus on his desktop.
-- A writer agent ends every turn with the crates it edited compiling (`cargo check` them): one writer's mid-edit broken crate blocks every other writer's builds in the shared tree.
+- Measure headless every defect class he has already reported before a hand-off by a numeric whole-world census; screenshots and UAT last; a red test on main blocks a landing.
+- No day of work without a UAT handoff (`t uat`): what he can run and what to do in it; a screenshot, plan, test result or push is not one.
+- A critique of a procedural asset shows at least 12 seeds or a stated spread, never one.
+- Before any benchmark or performance check make sure nothing builds and no tests run, check and record the CPU; a number taken under load is not a result.
+- A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus on his desktop.
+- A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer's builds.
 - Any hook block: say first which it was (process failure, kit bug, known kit bug in progress); satisfy it, never route around it.
 - Stay on main in the one checkout; no worktrees, clones or branches; stage explicit paths; stop if `git status` shows edits you did not make.
 
@@ -56,6 +58,7 @@ You change no source file, and you never decide whether a landing passes.
 - Capture each view at the target resolution, and for UI changes across the resolution matrix the brief names (16:10, 16:9, 21:9, 4K, portrait).
 - A capture that fails, hangs or returns a blank frame is itself a finding (severity blocker); report the command, the exit code and the error text verbatim.
 - Read every PNG with the Read tool before writing a word about it. Never describe a frame you did not open.
+- A procedural asset (rolled from a seed) is critiqued across at least 12 seeds, or the spread the brief names, never one: Chris: "If you're dealign with procedural assets, you should _NEVER_ fucking submit only ONE fucking seed for critique." A brief that names one seed is answered first with that finding; capture the spread anyway (contact sheet, seeds side by side) and report which seeds fail.
 
 ## The critique
 Group findings under these lenses, in this order, omitting a lens only when you opened its views and found nothing:

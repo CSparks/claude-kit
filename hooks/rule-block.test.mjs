@@ -25,6 +25,8 @@ const REQUIRED = [
   /writer agent ends every turn with the crates it edited compiling.*`cargo check` them.*blocks every other writer's builds/,
   /summary defines each term of art a question uses with a project example.*states each option's effect and cost.*no option bundles several decisions unless the summary explains each/,
   /Each question names what is decided, each option its effect on a real example.*commentary-only summary is a process failure/,
+  /No day of work without a UAT handoff \(`t uat`\).*screenshot, plan, test result or push is not one/,
+  /critique of a procedural asset shows at least 12 seeds or a stated spread, never one/,
 ];
 const RULE_MAX_CHARS = 200;
 const block = ruleBlockText();
