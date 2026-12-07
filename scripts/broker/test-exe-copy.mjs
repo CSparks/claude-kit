@@ -5,6 +5,7 @@
 // binary (same folder: the same DLLs and exe-relative paths) under a per-run name, so the built file is free at once, and
 // exits with the copy's exit code. The copy is deleted when it ends; copies a killed run left behind are deleted on the next
 // run, a copy still running is skipped.
+// The same command runs a CMake test program by hand: test-exe-in-place-gate.mjs refuses the in-place start and prints it (KIT-T1802).
 //
 //   node test-exe-copy.mjs <test binary> [args...]
 //   copyName(exe, tag) -> the per-run copy path beside `exe`
