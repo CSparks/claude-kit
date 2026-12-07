@@ -27,7 +27,10 @@ const transcript = (...lines) => {
   return file;
 };
 const ready = (file) => hook('question-brief-gate.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: QUESTIONS }, transcript_path: file }, repo);
-const stop = (file, closing) => hook('prose-ask-gate.mjs', { hook_event_name: 'Stop', session_id: `s${n}`, transcript_path: file, last_assistant_message: closing }, repo);
+// prose-ask blocks a distinct sentence once per session id and keeps that record in the OS temp dir (block-once.mjs): a session id
+// that repeats across runs reads as a repeat and passes, so each run uses its own.
+const RUN = `${process.pid}-${Date.now()}`;
+const stop = (file, closing) => hook('prose-ask-gate.mjs', { hook_event_name: 'Stop', session_id: `s${n}-${RUN}`, transcript_path: file, last_assistant_message: closing }, repo);
 
 try {
   const blocked = ready(transcript());
