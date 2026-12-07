@@ -33,7 +33,7 @@ import { isGeneratedPath, isSourcePath, shellSourceWrites } from './lib/shell-so
 import { hitPathResolver } from './lib/hit-path-variables.mjs';
 import { buildOutputJudge, ignoreEditMentioned, markerMentioned } from './lib/build-output.mjs';
 import { AMBIGUOUS_MESSAGE, describeAmbiguity, shellOfTool, toPath } from './lib/shell-segments.mjs';
-import { commandCwd } from './lib/shell-cwd.mjs';
+import { commandCwd, failedCd } from './lib/shell-cwd.mjs';
 import { landsOutsideRepo } from './lib/lands-outside-repo.mjs';
 import { deleteJudgement } from './lib/delete-judge.mjs';
 import { directoryDeleteHits } from './lib/directory-delete.mjs';
@@ -48,6 +48,12 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { repoRelative } from './turn-writes.mjs';
 
 const CHECK = 'source-shell-write';
+
+// A segment behind `cd <dir> &&` never runs when the directory is missing; one outside every repo cannot lead the chain into a repo.
+function outsideRepoDeadCd(command, segment, shell) {
+  const missing = Number.isInteger(segment) ? failedCd(command, segment, { shell }) : '';
+  try { return Boolean(missing) && gitRootOfFileChecked(missing) === ''; } catch { return false; }
+}
 const SINGLE_QUOTE_WORKAROUND = 'Workaround: put the whole command text inside single quotes, with no backticks or escaped quotes in it.';
 
 try {
@@ -60,6 +66,7 @@ try {
   for (const found of hits) {
     // The hit's own directory: the `cd` segments before its segment, not where the whole command ends.
     const cwd = found.from || commandCwd(command, process.cwd(), { upto: found.segment, shell });
+    if (outsideRepoDeadCd(command, found.segment, shell)) continue;
     const named = namedPath(found);
     if (named !== found.path && !isSourcePath(toPath(named))) continue; // the variable holds a build-output or temp path
     const file = resolve(cwd, toPath(named));

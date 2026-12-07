@@ -6,6 +6,9 @@
 //   commandCwd(command, start?, { upto?, shell? }) -> the directory after every `cd <dir>` segment naming an existing
 //     directory; `start` when none. With `upto` (a segment index of segments(command, { shell })) only the segments
 //     before it count: the directory a hit in that segment runs in, not where the whole command ends.
+//   failedCd(command, index, { start?, shell? }) -> the directory of an earlier `cd` that cannot succeed (it does not exist and
+//     no `mkdir` before it makes it) when only `&&` joins that cd to segment `index`, so the shell never reaches the segment
+//     (KIT-T1794); '' when the segment runs.
 
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -24,6 +27,28 @@ function madeDirectories(text, cwd) {
 // Where a shell tool call starts: the payload's `cwd` (the shell's directory) when it names a directory, else the hook's own
 // cwd, which is the session project root and not the directory a subagent's shell sits in (KIT-T1347).
 export const payloadStartDir = (p) => (typeof p?.cwd === 'string' && p.cwd && isDirectory(p.cwd) ? p.cwd : process.cwd());
+
+/**
+ * The directory a failed `cd` names when segment `index` never runs: an earlier `cd <dir>` whose directory does not exist and
+ * no earlier `mkdir` makes, with only `&&` between it and the segment, so the shell stops at the cd. '' when the segment runs.
+ */
+export function failedCd(command, index, { start = process.cwd(), shell = '' } = {}) {
+  let cwd = start;
+  let failed = '';
+  const made = new Set();
+  const parts = segments(String(command || ''), { shell });
+  for (let i = 0; i < index && i < parts.length; i++) {
+    const text = parts[i].text.trim();
+    madeDirectories(text, cwd).forEach((dir) => made.add(dir));
+    if (failed && parts[i].after !== '&&') failed = '';
+    const target = cdTarget(text);
+    if (!target) continue;
+    const next = resolve(cwd, target);
+    if (isDirectory(next) || made.has(next)) cwd = next;
+    else if (!failed) failed = next;
+  }
+  return failed && parts[index]?.after === '&&' ? failed : '';
+}
 
 export function commandCwd(command, start = process.cwd(), { upto = Infinity, shell = '' } = {}) {
   let cwd = start;
