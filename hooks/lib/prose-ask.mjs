@@ -14,7 +14,8 @@
 // Text that is not the reply's own voice never counts: fenced and inline code, blockquote lines, and text inside
 // double quotes (the maintainer's words, a message quoted back). A sentence in the past tense, or one that negates the
 // ask ("he didn't want me to"), describes and needs nothing from him. So does a wait phrase a negation governs in its
-// own clause ("Nothing else needs your input", KIT-T1273).
+// own clause ("Nothing else needs your input", KIT-T1273), and a notice relayed from the kit's machinery in the past tense
+// when the next sentence says the work went on (KIT-T1811).
 
 import { optionQuestionMatch } from './option-question.mjs';
 
@@ -94,7 +95,21 @@ const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
 const SENTENCE_BREAK = /(?<=[.!?])\s+|\n+/;
 
 export const ownVoice = (text) => text.replace(FENCE, ' ').replace(BLOCKQUOTE, ' ').replace(INLINE_CODE, ' ').replace(QUOTED, ' ').replace(/\.{2,}/g, '…');
-const descriptive = (sentence) => DESCRIPTIVE.some((re) => re.test(sentence));
+// A sentence that still says work is parked or stopped is never a description of the past.
+const STILL_WAITING = /\b(?:is|are|am|remains?|stays?) (?:\w+ )?(?:paused|waiting|stopped|halted|blocked|on hold|held)\b|\bnothing (?:runs|ships|moves|happens|starts)\b|\buntil (?:then|you)\b|\bstill (?:waiting|needs?|pending)\b/i;
+const descriptive = (sentence) => !STILL_WAITING.test(sentence) && DESCRIPTIVE.some((re) => re.test(sentence));
+
+// A relayed notice: the kit's own machinery (kit, hook, gate ...) asked for something in the past tense, and the next sentence
+// says the work went on ("The kit asked me to wait for your sign-off. ... so I had the same writer continue."). Only that
+// sentence is exempt; a person as subject, a present tense, a second clause or a question after it keeps the block.
+const MACHINERY_ASKED = /^(?:the |a |this |that )?(?:[a-z-]+ )?(?:kit|hook|gate|harness|broker|checker|linter)\s+(?:asked|wanted|required|said|told|needed|demanded|insisted|expected)\b/i;
+const WORK_WENT_ON = /\b(?:I|we) (?:had (?!to\b)|let |kept |went |carried |continued|proceeded|resumed|ran |dispatched|started|finished|made |took |applied|committed|built|wrote)/i;
+const PARKED = /;|[—–]|\b(?:until|unless|still|pending|paused|halted|stopped|held|blocked|wait|waiting|tell me|let me know)\b/i;
+
+function relayedNotice(sentence, next) {
+  if (!MACHINERY_ASKED.test(sentence) || PARKED.test(sentence.replace(/\bto wait\b/i, ''))) return false;
+  return Boolean(next) && WORK_WENT_ON.test(next) && !PARKED.test(next);
+}
 
 // A rollup heading that names what waits on him ("Waiting on you:", "**Needs your decision:**", "Decisions for you") with at
 // least one list item under it is the same ask as the sentence: each item is a decision to put in a questionnaire (KIT-T1312).
@@ -123,8 +138,8 @@ export function proseAskMatches(text) {
   const own = ownVoice(text);
   const segments = own.split(SENTENCE_BREAK).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const headings = headingAsks(own);
-  const sentences = segments.flatMap((sentence) => {
-    if (descriptive(sentence)) return [];
+  const sentences = segments.flatMap((sentence, i) => {
+    if (descriptive(sentence) || relayedNotice(sentence, segments[i + 1])) return [];
     const live = (re) => {
       const found = re.exec(sentence);
       return found && !negatedBefore(sentence, found.index) ? found : null;

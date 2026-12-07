@@ -134,6 +134,32 @@ try {
     ['a blockquote', '> Your calls:\n> - lane count\n\nLanded in 1a2b3c4.'],
   ]) ok(`KIT-T1459 passes: ${name}`, passed(stop(turn(reply))));
 
+  const MACHINE_ASK = 'The kit asked me to wait for your sign-off before carrying on from this count.';
+  for (const [name, reply] of [
+    ['KIT-T1811 the reported incident', `${MACHINE_ASK} It's part of the walkable street you already signed off, so I had the same writer continue.`],
+    ['KIT-T1811 a hook that wanted approval, work went on', 'The hook wanted your approval. I went ahead with the lane change.'],
+    ['KIT-T1811 a named gate that required a sign-off, work went on', 'The Stop gate required your sign-off on the plan. I carried on with the mesher work.'],
+  ]) ok(`${name} passes`, passed(stop(turn(reply))));
+  for (const [name, reply] of [
+    ['I asked the writer to wait', 'I asked the writer to wait for your sign-off.'],
+    ['it waited and is paused', 'It waited for your sign-off, so it is paused.'],
+    ['the kit asked and nothing runs', 'The kit asked for your sign-off; nothing runs until then.'],
+    ['it still needs the sign-off', 'This still needs your sign-off.'],
+    ['a past line then a question', `${MACHINE_ASK} Which lane do you prefer?`],
+    ['a past line and nothing after it', MACHINE_ASK],
+    ['present tense', `The kit asks me to wait for your sign-off. I continued with the mesher.`],
+    ['"had to" is no continuation', `${MACHINE_ASK} I had to stop.`],
+    ['the continuation is itself blocked on him', `${MACHINE_ASK} I continued, but the rest is blocked on you.`],
+    ['a continuation that asks again', `${MACHINE_ASK} I continued the mesher. Do I have your sign-off?`],
+    ['a still-waiting clause in the same sentence', 'The kit asked me to wait for your sign-off, and I am still waiting. I made the call on lanes.'],
+    ['a person is the subject, not the kit', 'The writer asked me to wait for your sign-off. I continued.'],
+    ['"we" is the subject', 'We asked the kit to wait for your sign-off. I continued.'],
+    ['a tell-me after the past line', `${MACHINE_ASK} Meanwhile, tell me which lane.`],
+    ['a let-me-know after the continuation', `${MACHINE_ASK} I went ahead. Let me know.`],
+    ['a tell-me inside the continuation', 'The hook wanted your approval. Tell me if it is fine, I continued meanwhile.'],
+  ]) ok(`KIT-T1811 blocks: ${name}`, blocked(stop(turn(reply))));
+  ok('KIT-T1273 a negated statement already passes', passed(stop(turn('Nothing else needs your input right now.'))));
+
   const BRAINSTORM = [
     'Three directions for the rig.\n\nA) Bone-driven: one skeleton, blend shapes on top.\nB) Mesh-first: sculpt then retopo.\nC) Hybrid.\n\nI would pick A.\n\nWhich of these is closest to what you picture ...?',
     'Options:\n\n- **Bone-driven** -- one skeleton.\n- **Mesh-first** -- sculpt then retopo.\n\nWhich do you prefer?',
