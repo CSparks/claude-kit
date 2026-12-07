@@ -39,6 +39,11 @@ function repo(tickets) {
     git('add', '-A');
     git('commit', '-q', '-m', message);
     return git('rev-parse', 'HEAD').trim();
+  }, commitText(files, message) {
+    for (const [p, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), text); }
+    git('add', '-A');
+    git('commit', '-q', '-m', message);
+    return git('rev-parse', 'HEAD').trim();
   } };
 }
 
@@ -122,6 +127,40 @@ try {
   suffix.commit(['crates/rdg-world/src/lib.rs', 'crates/rdg-editor/src/lib.rs'], 'RDG-T100: libs');
   const suffixSha = suffix.commit(['crates/rdg-world/src/built_cache.rs', 'crates/rdg-world/src/lib.rs'], 'RDG-T101: cache');
   ok('KIT-T1770: a directory suffix matches only when no other file of the repo shares it (built_cache matches, lib.rs does not)', openBugsReaching(suffix.dir, [suffixSha]).map((b) => b.matched.join()).join() === 'crates/rdg-world/src/built_cache.rs');
+
+  const CACHE = 'crates/rdg-world/src/built_cache.rs';
+  const cacheSource = (generation, extra = 'fn lookup() {}') => `/// The build's code generation.\npub const CODE_GENERATION: u32 = ${generation};\npub const MAX_ENTRIES: u32 = 8;\n${extra}\n`;
+  const cacheBug = () => repo({ 'RDG-T134.md': ticket({ id: 'RDG-T134', title: 'The land record is not the authority', body: `Handoff: ${CACHE} now CODE_GENERATION 14.` }) });
+  const bumped = cacheBug();
+  bumped.commitText({ [CACHE]: cacheSource(32) }, 'RDG-T100: cache');
+  const bumpSha = bumped.commitText({ [CACHE]: cacheSource(33) }, 'rdg-world: CODE_GENERATION 32 -> 33');
+  ok('KIT-T1770: a commit whose only change to the file a bug names is the value of a version constant reaches no bug', openBugsReaching(bumped.dir, [bumpSha]).length === 0);
+
+  const bumpedAndEdited = cacheBug();
+  bumpedAndEdited.commitText({ [CACHE]: cacheSource(32) }, 'RDG-T100: cache');
+  const editedSha = bumpedAndEdited.commitText({ [CACHE]: cacheSource(33, 'fn lookup() { miss(); }') }, 'rdg-world: bump and change');
+  ok('KIT-T1770: a version bump together with a real edit of the file still reaches the bug', openBugsReaching(bumpedAndEdited.dir, [editedSha]).map((b) => b.id).join() === 'RDG-T134');
+
+  const otherConstant = cacheBug();
+  otherConstant.commitText({ [CACHE]: cacheSource(32) }, 'RDG-T100: cache');
+  const limitSha = otherConstant.commitText({ [CACHE]: cacheSource(32).replace('MAX_ENTRIES: u32 = 8', 'MAX_ENTRIES: u32 = 9') }, 'rdg-world: more entries');
+  ok('KIT-T1770: a changed constant that is not a version, generation, revision or schema number still reaches the bug', openBugsReaching(otherConstant.dir, [limitSha]).map((b) => b.id).join() === 'RDG-T134');
+
+  const tuning = cacheBug();
+  const tuningSource = (radius) => `pub const GENERATION_RADIUS: u32 = ${radius};\npub const VERSIONS_KEPT: u32 = ${radius};\n`;
+  tuning.commitText({ [CACHE]: tuningSource(4) }, 'RDG-T100: cache');
+  const radiusSha = tuning.commitText({ [CACHE]: tuningSource(5) }, 'rdg-world: wider generation');
+  ok('KIT-T1770: a changed constant that only holds a version word inside its name (GENERATION_RADIUS, VERSIONS_KEPT) still reaches the bug', openBugsReaching(tuning.dir, [radiusSha]).map((b) => b.id).join() === 'RDG-T134');
+
+  const series = cacheBug();
+  series.commitText({ [CACHE]: cacheSource(32) }, 'RDG-T100: cache');
+  const seriesBump = series.commitText({ [CACHE]: cacheSource(33) }, 'rdg-world: bump');
+  const seriesEdit = series.commitText({ [CACHE]: cacheSource(33, 'fn lookup() { miss(); }') }, 'rdg-world: edit');
+  ok('KIT-T1770: a bump in one landed commit and an edit in another still reaches the bug', openBugsReaching(series.dir, [seriesBump, seriesEdit]).map((b) => b.id).join() === 'RDG-T134');
+
+  const created = cacheBug();
+  const createdSha = created.commitText({ [CACHE]: cacheSource(1) }, 'rdg-world: the cache');
+  ok('KIT-T1770: a new file holding a version constant is a real change', openBugsReaching(created.dir, [createdSha]).map((b) => b.id).join() === 'RDG-T134');
 } finally {
   done();
 }

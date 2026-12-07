@@ -8,6 +8,8 @@
 //   waivedIn(reply, id)            -> true when the reply carries `[open-bug-waived: <id> "<the maintainer's words>"]`
 //   waiverForm(id)                 -> that tag with its placeholders, for the block text
 //
+// A file the commits changed only by the value of a version constant (lib/version-bump-only.mjs, KIT-T1770) is never matched.
+//
 // Only ticket text can name the code: a bug whose text names no source file the commits touched (a crash seen from the
 // outside, a file list left empty) is never matched.
 
@@ -15,6 +17,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { git } from './exec.mjs';
 import { CODE } from './landed-commits.mjs';
+import { versionBumpOnly } from './version-bump-only.mjs';
 
 const URGENT = new Set(['high', 'critical']);
 const CRASH_TITLE = /crash/i;
@@ -54,6 +57,8 @@ export function openBugsReaching(root, shas) {
   const changed = changedPaths(root, shas);
   const known = repoFiles(root, changed);
   const messages = messagesOf(root, shas);
+  const bumps = new Map();
+  const bumpOnly = (p) => { if (!bumps.has(p)) bumps.set(p, versionBumpOnly(root, shas, p)); return bumps.get(p); };
   const found = [];
   for (const name of readdirSync(dir).filter((n) => n.endsWith('.md') && !n.startsWith('_') && n !== 'INDEX.md')) {
     const text = readFileSync(join(dir, name), 'utf8');
@@ -62,7 +67,7 @@ export function openBugsReaching(root, shas) {
     if (!IS_BUG.test(text) || SETTLED.test(text) || !urgent) continue;
     const id = line(text, 'id');
     if (id && new RegExp(String.raw`(?<![\w-])${id}(?![\w-])`).test(messages)) continue;
-    const matched = namedBy(text, changed, known);
+    const matched = namedBy(text, changed, known).filter((p) => !bumpOnly(p));
     if (matched.length) found.push({ id, title, priority: line(text, 'priority'), matched });
   }
   return found;

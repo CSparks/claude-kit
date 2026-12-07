@@ -15,7 +15,7 @@
 // what distinguishes "pushed (building)" from "committed (not pushed)" across turns.
 //
 // A landing whose commits change a source file named in an open bug ticket (priority high or critical, or "crash" in the title:
-// lib/open-bugs-reaching.mjs, KIT-T1759) is blocked until each such bug is fixed or the reply carries
+// lib/open-bugs-reaching.mjs, KIT-T1759; a file changed only by a version constant's value is no change, KIT-T1770) is blocked until each such bug is fixed or the reply carries
 // `[open-bug-waived: <id> "<his words>"]`; [no-alert:] and [no-test:] do not waive it.
 //
 // Runs LAST on Stop (after sync-data pushes), so it observes the post-push state. FAIL-OPEN on
