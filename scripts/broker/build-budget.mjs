@@ -5,7 +5,8 @@
 //   physicalCores()             -> OS physical core count (CLAUDE_KIT_PHYSICAL_CORES overrides, tests)
 //   reserveCores(cfg?)          -> cores kept free: the configured value, never below MIN_RESERVE_CORES
 //   buildCores(physical?, cfg?) -> the budget in cores, at least 1
-//   readBudgetConfig(file?)     -> { reserveCores, gameCores, gameProcesses } from ~/.claude/claude-kit-build-budget.json
+//   readBudgetConfig(file?)     -> { reserveCores, gameCores, gameProcesses, width } from ~/.claude/claude-kit-build-budget.json
+//     width: 'scope' (a build is sized by what it can use, build-width.mjs) or 'full' (every build asks for its cargo width)
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -28,6 +29,7 @@ export function readBudgetConfig(file = budgetConfigPath()) {
     reserveCores: count(raw.reserveCores, MIN_RESERVE_CORES),
     gameCores: count(raw.gameCores, DEFAULT_GAME_CORES),
     gameProcesses: Array.isArray(raw.gameProcesses) ? raw.gameProcesses.map(String) : DEFAULT_GAME_PROCESSES,
+    width: raw.width === 'full' ? 'full' : 'scope',
   };
 }
 

@@ -11,8 +11,9 @@
 //     holding `cwd`, else the default members. A `--manifest-path` or `-C` flag moves the workspace (cargo-metadata-read.mjs).
 //     Two forms the parser cannot resolve keep the guard wide and say why in `reason`: metadata that cannot be read holds the
 //     workspace directory whole, a `-p` name outside the graph holds every member.
-//   compiledScope(args, cwd, cargo?) -> { scope, via, reason }: the same paths, `via` mapping each held path to the
-//     dependency chain that reaches it ("rg-reflections -> rg-graphics -> rg-engine"), `reason` the wide-hold cause or ''
+//   compiledScope(args, cwd, cargo?) -> { scope, via, reason, crates, targetDir }: the same paths, `via` mapping each held path to the
+//     dependency chain that reaches it ("rg-reflections -> rg-graphics -> rg-engine"), `reason` the wide-hold cause or '',
+//     `crates` how many local packages the build compiles (0 when unknown), `targetDir` the workspace's target folder ('' when unknown)
 //   selection(args)                  -> { names, workspace } as the command line states it
 //   scopeOf(metadata, picked, cwd, kinds?) -> { scope, via, reason } for an already-read metadata document
 //   inScope(file, scope)             -> whether a write to `file` lands in a recorded scope (held paths minus "!" paths)
@@ -113,7 +114,7 @@ export function scopeOf(meta, picked, cwd, kinds = new Set(ALL_KINDS)) {
   });
   const files = ROOT_FILES.map((f) => resolve(join(meta.workspace_root, f)));
   for (const f of files) via[f] = `workspace root file of ${start.map((id) => byId.get(id).name).join(', ')}`;
-  return { scope: [...new Set([...dirs, ...files])], via, reason };
+  return { scope: [...new Set([...dirs, ...files])], via, reason, crates: order.length, targetDir: meta.target_directory || '' };
 }
 
 export function scopeVia(file, via = {}) {
@@ -154,7 +155,7 @@ function dependencyInputs(pkg) {
 export function compiledScope(args, cwd, cargo = 'cargo') {
   const where = workspaceArgs(args, cwd);
   const whole = resolve(where.manifest ? dirname(where.manifest) : where.cwd);
-  const unread = (reason) => ({ scope: [whole], via: { [whole]: 'the whole workspace directory' }, reason });
+  const unread = (reason) => ({ scope: [whole], via: { [whole]: 'the whole workspace directory' }, reason, crates: 0, targetDir: '' });
   try {
     const { meta, reason } = readMetadata(args, cwd, cargo);
     return meta ? scopeOf(meta, selection(args), where.cwd, builtKinds(args)) : unread(reason);

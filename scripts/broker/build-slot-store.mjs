@@ -5,11 +5,12 @@
 //   queueDir(dir?)           -> arrival-order tickets `<time>-<pid>-<rand>`, each { pid, host, label, cwd, jobs, ts }
 //   liveTickets(queue)       -> ticket names whose process is alive, oldest first, a priority ticket ahead of its own
 //                               checkout's earlier ones (slot-order.mjs); dead ones are deleted
-//   liveTicketRecords(queue) -> the same order as [{ name, jobs, elastic }] (build-backfill.mjs reads what each ticket asks for)
+//   liveTicketRecords(queue) -> the same order as [{ name, jobs, elastic, targetDir }] (build-backfill.mjs reads what each ticket asks for)
 //   liveHolds(dir)           -> [{ name, ...record }] holds `slot-<ticket>` whose process is alive (dead ones are deleted)
 //   rewriteHold(path, rec)   -> replaces a live hold's record atomically (build-phase.mjs resizes holds with it)
 //   limits(probes?)        -> { physical, budget, game } the budget in force now; a running game takes gameCores off it
-//   snapshot(probes?)        -> everything the readout prints
+//   freeCores(probes?)       -> the cores of the budget no hold is charged for (a compiling hold grows back into them)
+//   snapshot(probes?)        -> everything the readout prints; each waiting build carries `reason`, why it waits (build-wait-reason.mjs)
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
@@ -17,6 +18,8 @@ import { basename, dirname, join } from 'node:path';
 import { buildCores, physicalCores, readBudgetConfig, reserveCores } from './build-budget.mjs';
 import { gameRunning } from './build-probes.mjs';
 import { orderTickets } from './slot-order.mjs';
+import { widthMode } from './build-width.mjs';
+import { waitReason } from './build-wait-reason.mjs';
 
 export const SLOT_PREFIX = 'slot-';
 
@@ -39,7 +42,7 @@ export function liveTicketRecords(queue) {
     if (alive(rec)) { entries.push({ name, group: rec.group, priority: rec.priority }); recs.set(name, rec); }
     else rmSync(join(queue, name), { force: true });
   }
-  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic }));
+  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir }));
 }
 
 export const liveTickets = (queue) => liveTicketRecords(queue).map((t) => t.name);
@@ -75,9 +78,18 @@ export function limits({ physicalCores: physical = physicalCores, gameRunning: g
   return { physical: cores, reserve: reserveCores(cfg), full, budget: running ? Math.max(1, full - cfg.gameCores) : full, game: running };
 }
 
+/** The cores of the budget no hold is charged for now. */
+export function freeCores(probes) {
+  const { budget } = limits(probes);
+  return Math.max(0, budget - liveHolds().reduce((n, h) => n + (Number(h.jobs) || budget), 0));
+}
+
 export function snapshot(probes) {
   const dir = slotDir();
   mkdirSync(queueDir(dir), { recursive: true });
   const waiting = liveTickets(queueDir(dir)).map((name) => ({ name, ...readRec(join(queueDir(dir), name)) }));
-  return { ...limits(probes), holds: liveHolds(dir), waiting };
+  const lim = limits(probes);
+  const holds = liveHolds(dir);
+  const mode = widthMode();
+  return { ...lim, holds, waiting: waiting.map((w) => ({ ...w, reason: waitReason(w, { holds, budget: lim.budget, mode }) })) };
 }

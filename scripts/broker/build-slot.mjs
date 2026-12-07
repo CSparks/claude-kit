@@ -20,6 +20,8 @@
 //   `scopeReason` (why a scope is wide), `writer` (the agent that started it) and `targets` (the target selection, cargo-targets.mjs);
 //   a write by another agent into the scope while the hold compiles is refused (hooks/lib/build-write-hold.mjs).
 //   `beforeStart()` runs once the cores are granted and before the hold is written (the build-start wait of write-window.mjs).
+//   `meta.targetDir` is the folder the build compiles into: a build waits, uncharged and out of everyone's way, while another
+//   hold that still compiles holds that folder's cargo lock (build-wait-reason.mjs, KIT-T1789).
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -32,6 +34,8 @@ import { SLOT_PREFIX, limits, liveHolds, liveTicketRecords, queueDir, rewriteHol
 import { startedBy } from './build-origin.mjs';
 import { slotPriority } from './slot-priority.mjs';
 import { pulse } from './stall.mjs';
+import { widthMode } from './build-width.mjs';
+import { lockHolder } from './build-wait-reason.mjs';
 
 export { slotDir };
 
@@ -62,8 +66,10 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const holds = liveHolds(dir);
     const free = (probes.commitFreeBytes ? probes.commitFreeBytes() : holds.length ? commitFreeBytes() : null) ?? Infinity;
     const grantTo = (asks) => grantFor({ requested: asks.jobs, elastic: asks.elastic, budget, held: holds, commitFreeBytes: free });
-    const queued = waiting.map((t) => ({ name: t.name, fits: grantTo(t) > 0 }));
-    if (mayStart({ name, queue: queued })) {
+    const mode = widthMode();
+    const lock = lockHolder(ticket, holds, mode);
+    const queued = waiting.filter((t) => t.name === name || !lockHolder(t, holds, mode)).map((t) => ({ name: t.name, fits: grantTo(t) > 0 }));
+    if (!lock && mayStart({ name, queue: queued })) {
       const granted = grantTo({ jobs, elastic });
       if (granted) {
         beforeStart();
@@ -71,7 +77,7 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
       }
     }
     if (shouldCancel()) { rmSync(ticketPath, { force: true }); return { ...NO_SLOT, cancelled: true, waitedMs: Date.now() - started }; }
-    holder ??= holds[0]?.label ?? null;
+    holder ??= (lock || holds[0])?.label ?? null;
     pulse();
     sleep(pollMs);
   }

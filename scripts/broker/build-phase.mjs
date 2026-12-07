@@ -1,10 +1,14 @@
 // build-phase.mjs — a hold covers compilation, not the tests that follow it (KIT-T1056). While a held build compiles it
 // keeps the cores it was granted. Once its process tree has no compiler for SETTLE_MS and a test process runs, the hold
 // shrinks to what the tests use (measured CPU, at least RUN_MIN_CORES) and waiting builds are granted the rest. A compiler
-// that reappears (the next test target builds) grows the hold back to the grant at once. Every poll also writes the phase,
+// that reappears (the next test target builds) grows the hold back to the grant at once. A hold that compiles but uses under
+// half of its charge for UNDERUSE_MS (a single-threaded link, a wait on the folder's cargo lock) shrinks to what it uses,
+// at least COMPILE_MIN_CORES, and grows back into the cores that are free once it uses most of the charge again (KIT-T1789;
+// `shrinkCompile` false, the `full` width switch, keeps the grant). Every poll also writes the phase,
 // the live compiler count and the CPU the tree used into the hold, which `builds` prints.
 //
-//   phaseWatch({ slot, pid, tests?, list?, now?, pollMs?, settleMs? }) -> { poll() }
+//   phaseWatch({ slot, pid, tests?, list?, now?, pollMs?, settleMs?, shrinkCompile?, room? }) -> { poll() }
+//     room() -> cores of the budget not charged to any hold (growth is bounded by it)
 //     slot: an acquired slot (update(patch), granted); pid: the build's root process. poll() is cheap between samples and
 //     never throws: a failed sample is written to stderr once.
 //     tests: the command has a run phase (classify().tests). A build with none (build, check, clippy, doc) never enters the
@@ -15,8 +19,14 @@
 
 import { listProcesses } from './build-contention.mjs';
 import { cpuByPid, cpuGain, isCompiler, treeOf } from './build-progress.mjs';
+import { widthMode } from './build-width.mjs';
 
 export const RUN_MIN_CORES = 2;
+export const COMPILE_MIN_CORES = 2;
+const UNDERUSE_RATIO = 0.5;
+const UNDERUSE_MS = 20000;
+const GROW_RATIO = 0.75;
+const SHRINK_MARGIN = 1.5;
 export const SETTLE_MS = 10000;
 export const PHASE_POLL_MS = 5000;
 const RUSTC = /^(rustc|rustdoc|clippy-driver)(\.exe)?$/i;
@@ -33,9 +43,30 @@ export function readPhase(tree) {
 
 export const chargeFor = (cores, granted) => Math.min(granted, Math.max(RUN_MIN_CORES, Math.ceil(cores)));
 
-export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now = Date.now, pollMs = PHASE_POLL_MS, settleMs = SETTLE_MS }) {
+/** The charge of a compiling hold: it shrinks when the build uses far less than it is charged, and grows back into free cores. */
+export function compileWatch({ granted, room, now }) {
+  let charge = granted;
+  let idleSince = null;
+  return {
+    reset() { charge = granted; idleSince = null; },
+    charge(cores, at = now()) {
+      if (charge < granted && cores >= charge * GROW_RATIO) {
+        idleSince = null;
+        charge = Math.min(granted, charge + Math.max(0, room()));
+      } else if (charge > COMPILE_MIN_CORES && cores < charge * UNDERUSE_RATIO) {
+        idleSince ??= at;
+        if (at - idleSince >= UNDERUSE_MS) { charge = Math.min(granted, Math.max(COMPILE_MIN_CORES, Math.ceil(cores * SHRINK_MARGIN))); idleSince = null; }
+      } else idleSince = null;
+      return charge;
+    },
+  };
+}
+
+export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now = Date.now, pollMs = PHASE_POLL_MS, settleMs = SETTLE_MS, shrinkCompile = widthMode() === 'scope', room = () => Infinity }) {
   let next = 0;
   let quietSince = null;
+  let compile = compileWatch({ granted: slot.granted, room, now });
+  let phase = '';
   let before = new Map();
   let beforeAt = 0;
   let reported = false;
@@ -51,10 +82,13 @@ export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now 
     beforeAt = at;
     if (seen.compiling) {
       quietSince = null;
-      slot.update({ phase: 'compiling', rustc: seen.rustc, cpuMs: seen.cpuMs, cores, jobs: slot.granted });
+      if (phase !== 'compiling') compile.reset();
+      phase = 'compiling';
+      const jobs = shrinkCompile ? compile.charge(cores, at) : slot.granted;
+      slot.update({ phase: 'compiling', rustc: seen.rustc, cpuMs: seen.cpuMs, cores, jobs });
     } else if (seen.testing && tests) {
       quietSince ??= at;
-      if (at - quietSince >= settleMs) slot.update({ phase: 'running', rustc: 0, cpuMs: seen.cpuMs, cores, jobs: chargeFor(cores, slot.granted) });
+      if (at - quietSince >= settleMs) { phase = 'running'; slot.update({ phase: 'running', rustc: 0, cpuMs: seen.cpuMs, cores, jobs: chargeFor(cores, slot.granted) }); }
     }
   }
   return {

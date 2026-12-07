@@ -15,7 +15,9 @@
 // starts each binary as a copy so another writer's relink of it is never locked out (test-exe-copy.mjs, KIT-T1677, KIT-T1709). The hold records the paths the build
 // compiles (cargo-scope-dirs.mjs) and the agent that started it (CLAUDE_KIT_BUILD_WRITER), so another agent's write into
 // them while it compiles is refused (KIT-T1114). A build takes its hold only after another writer's refused or released
-// edit has had START_WAIT_S to land (write-window.mjs, KIT-T1175).
+// edit has had START_WAIT_S to land (write-window.mjs, KIT-T1175). A build asks for the cores it can use, not its cargo
+// config's width (an explicit -j is honoured as written), and builds of one target folder take turns uncharged (build-width.mjs, build-wait-reason.mjs, KIT-T1789;
+// CLAUDE_KIT_BUILD_WIDTH=full restores the old behaviour).
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -26,7 +28,8 @@ import { isMain } from '../is-main.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { classify } from './build-classify.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
-import { liveHolds, snapshot } from './build-slot-store.mjs';
+import { freeCores, liveHolds, snapshot } from './build-slot-store.mjs';
+import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
 import { flagLongHolds } from './build-long-hold.mjs';
 import { PHASE_POLL_MS, phaseWatch } from './build-phase.mjs';
 import { HELD_ENV, heldEnv } from './build-env.mjs';
@@ -99,9 +102,13 @@ function forwardUntilProgram(child, release) {
 const holderLine = (state) => (state.holds.length ? `${describeHolder(state.holds[0], state.budget)}\n` : '');
 
 async function runGated(real, tool, args, verdict, cwd) {
-  const requested = requestedJobs(args) ?? (Number(process.env.CARGO_BUILD_JOBS) || cargoConfigJobs(cwd) || availableParallelism());
+  const asked = requestedJobs(args) ?? (Number(process.env.CARGO_BUILD_JOBS) || cargoConfigJobs(cwd) || availableParallelism());
   const maxWaitMs = (Number(process.env.CLAUDE_KIT_BUILD_MAX_WAIT_S) || DEFAULT_MAX_WAIT_S) * 1000;
   const label = `${cwd}: ${tool} ${args.join(' ')}`.slice(0, LABEL_CHARS);
+  const { scope, via, reason, crates, targetDir: metaTarget } = compiledScope(args, cwd, findReal('cargo') || 'cargo');
+  const targetDir = targetDirOf(args, process.env, metaTarget, cwd);
+  const requested = widthFor({ requested: asked, crates, cold: targetIsCold(targetDir), mode: widthMode(), explicit: requestedJobs(args) != null });
+  if (requested < asked) process.stderr.write(`[build-budget] ${tool} asked for ${asked} cores; sized to ${requested} for ${crates} crates in a warm target folder\n`);
   const deadline = Date.now() + maxWaitMs;
   let told = false;
   const shouldCancel = () => {
@@ -112,10 +119,9 @@ async function runGated(real, tool, args, verdict, cwd) {
     }
     return Date.now() > deadline;
   };
-  const { scope, via, reason } = compiledScope(args, cwd, findReal('cargo') || 'cargo');
   const writer = process.env.CLAUDE_KIT_BUILD_WRITER || '';
   const targets = targetSelection(args);
-  const meta = { scope, scopeVia: via, scopeReason: reason, writer, ...(targets ? { targets } : {}) };
+  const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, ...(targets ? { targets } : {}) };
   const beforeStart = () => waitOutWindows({ scope, writer, onWait: (w) => process.stderr.write(`[build-budget] holding the start up to ${START_WAIT_S}s: ${w.writer || 'another writer'} has an edit to ${w.file} to land first\n`) });
   const slot = acquireBuildSlot(`${tool} ${verdict.sub}`, { jobs: requested, elastic: true, force: true, label, cwd, shouldCancel, meta, beforeStart });
   await flagLongHolds(liveHolds());
@@ -142,7 +148,7 @@ async function runGated(real, tool, args, verdict, cwd) {
     });
   }
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
-  const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests });
+  const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: freeCores });
   const watching = setInterval(() => phase.poll(), PHASE_POLL_MS);
   return new Promise((done) => {
     child.on('exit', (code, signal) => { clearInterval(watching); slot.release(); done(code ?? (signal ? 1 : 0)); });

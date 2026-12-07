@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { liveHolds, snapshot } from './build-slot-store.mjs';
-import { RUN_MIN_CORES, SETTLE_MS, chargeFor, phaseWatch, readPhase } from './build-phase.mjs';
+import { COMPILE_MIN_CORES, RUN_MIN_CORES, SETTLE_MS, chargeFor, phaseWatch, readPhase } from './build-phase.mjs';
 import { startedBy } from './build-origin.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
 
@@ -25,11 +25,11 @@ function fakeSlot() {
   return { granted: GRANTED, updates, update: (patch) => updates.push(patch), last: () => updates[updates.length - 1] };
 }
 
-function drive(frames, tests = true) {
+function drive(frames, tests = true, extra = {}) {
   const slot = fakeSlot();
   let at = START;
   let rows = [];
-  const watch = phaseWatch({ slot, pid: ROOT, tests, list: () => rows, now: () => at, pollMs: POLL, settleMs: SETTLE_MS });
+  const watch = phaseWatch({ slot, pid: ROOT, tests, list: () => rows, now: () => at, pollMs: POLL, settleMs: SETTLE_MS, shrinkCompile: false, ...extra });
   for (const frame of frames) { rows = frame; watch.poll(); at += POLL; }
   return slot;
 }
@@ -60,6 +60,44 @@ test('a test run at about 1.9 cores shrinks the hold to the 2-core floor after t
 
 test('a test run using 9 cores is charged 9', () => {
   assert.equal(drive(testing(45000, 4)).last().jobs, 9);
+});
+
+const compiling = (perPollCpuMs, polls) => Array.from({ length: polls }, (_, i) => [cargo, rustc(i * perPollCpuMs)]);
+const CORES_10 = 50000;
+
+test('KIT-T1789: a compile that uses far less than its charge for the underuse time shrinks to the compile floor', () => {
+  const slot = drive(compiling(500, 8), true, { shrinkCompile: true });
+  assert.equal(slot.last().phase, 'compiling');
+  assert.equal(slot.last().jobs, COMPILE_MIN_CORES);
+  assert.equal(slot.updates[0].jobs, GRANTED, 'it starts at the full grant');
+});
+
+test('KIT-T1789: a compile that has not been idle for the underuse time keeps its grant', () => {
+  const slot = drive(compiling(500, 3), true, { shrinkCompile: true });
+  assert.ok(slot.updates.every((u) => u.jobs === GRANTED));
+});
+
+test('KIT-T1789: a compile using most of its charge never shrinks', () => {
+  const slot = drive(compiling(CORES_10 * 1.3, 10), true, { shrinkCompile: true });
+  assert.ok(slot.updates.every((u) => u.jobs === GRANTED));
+});
+
+test('KIT-T1789: a shrunk compile grows back to the grant when its use returns and the cores are free', () => {
+  const idle = compiling(500, 8);
+  const busy = Array.from({ length: 2 }, (_, i) => [cargo, rustc(4000 + i * CORES_10)]);
+  const slot = drive([...idle, ...busy], true, { shrinkCompile: true, room: () => GRANTED });
+  const jobs = slot.updates.map((u) => u.jobs);
+  assert.equal(jobs[jobs.length - 1], GRANTED);
+  assert.ok(jobs.includes(COMPILE_MIN_CORES));
+});
+
+test('KIT-T1789: a shrunk compile grows back only into the cores that are free', () => {
+  const idle = compiling(500, 8);
+  const busy = Array.from({ length: 2 }, (_, i) => [cargo, rustc(4000 + i * CORES_10)]);
+  const slot = drive([...idle, ...busy], true, { shrinkCompile: true, room: () => 0 });
+  assert.equal(slot.last().jobs, COMPILE_MIN_CORES, 'no free cores, no growth');
+  const some = drive([...idle, ...busy], true, { shrinkCompile: true, room: () => 3 });
+  assert.equal(some.last().jobs, COMPILE_MIN_CORES + 3);
 });
 
 test('control: a compiling job never shrinks, however little CPU it shows', () => {
