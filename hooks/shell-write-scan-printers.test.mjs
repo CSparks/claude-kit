@@ -20,6 +20,11 @@ const PRINTS = [
   ['echo of unquoted words that spell a copy', 'echo cp a src/b.rs'],
   ['printf of a delete command', "printf 'rm src/a.rs\\n'"],
   ['printf with a single-quoted substitution marker', "printf '%s' '$(rm src/a.rs)'"],
+  ['echo whose quoted prose says copy beside a read-only substitution', 'echo "old copy exit $? | $(tail -n 1 target/run.log)"'],
+  ['a test loop followed by that echo', 'for f in a b; do node hooks/$f.test.mjs > target/$f.txt 2>&1; done; echo "old copy exit $? | $(tail -n 1 target/b.txt)"'],
+  ['printf of a move word beside a counting substitution', 'printf "mv done %s\\n" "$(wc -l < src/a.rs)"'],
+  ['echo of a delete word beside a nested read substitution', 'echo "rm of the old copy: $(cat $(ls target/note*.txt))"'],
+  ['echo of a move word beside an unquoted substitution', 'echo mv done $(wc -l src/a.rs)'],
 ];
 for (const [name, command] of PRINTS) check(`${name} writes nothing`, hit(command) === null);
 
@@ -33,6 +38,12 @@ const RUNS = [
   ['a redirect from echo', 'echo x > src/a.rs'],
   ['a write chained after echo', 'echo done; cp a src/b.rs'],
   ['printf teed into a source file', "printf x | tee src/a.rs"],
+  ['a real cp after && behind an echo', 'echo "old copy" && cp a src/b.rs'],
+  ['a real mv after ; behind an echo that holds a substitution', 'echo "copy $(date)"; mv a src/b.rs'],
+  ['a real cp inside a subshell', '(echo "copy"; cp a src/b.rs)'],
+  ['a real redirect after an echo with a substitution', 'echo "copy $(date)" && echo x > src/a.rs'],
+  ['a write inside a substitution in a quoted echo string', 'echo "old copy $(sed -i s/a/b/ src/a.rs)"'],
+  ['a real copy command inside a substitution beside prose', 'echo "old copy: $(cp a src/b.rs; echo ok)"'],
 ];
 for (const [name, command] of RUNS) check(`${name} still counts`, hit(command) !== null);
 

@@ -59,6 +59,7 @@ import { maskSshRemote } from './ssh-remote-mask.mjs';
 import { deleteHits } from './delete-hits.mjs';
 import { words } from './shell-lexer.mjs';
 import { maskKitProse } from './prose-segments.mjs';
+import { substitutionBodies } from './printer-substitutions.mjs';
 
 // Every run of characters outside whitespace, quotes, backticks, operators, brackets and angle brackets, with its start.
 const wordsIn = (text) => words(text, { blind: true }).map((word) => ({ w: word.raw, at: word.start }));
@@ -70,13 +71,13 @@ export { KIT_TOOL, kitLed };
 const READER = /^(?:grep|egrep|fgrep|rg|ag|ack|cat|less|more|head|tail|wc|ls|stat|file|diff|cmp)$/i;
 const WRITING_CMD = /^(?:rm|rd|del|erase|ren|rename|rmdir|unlink|tee|touch|truncate|remove-item|rename-item|new-item|set-content|add-content|out-file|clear-content)$/i;
 const TOUCH_CMD = /^touch$/i;
-// echo and printf only print their arguments: a write-tool word among them is text, unless the text runs (a substitution
-// outside single quotes) or the command feeds its output to a shell or an eval.
+// echo and printf only print their arguments: a write-tool word among them is text, and only the substitutions outside
+// single quotes run, each as a command of its own; unless the command feeds its output to a shell or an eval.
 const PRINTER = /^(?:echo|printf)$/i;
-const SINGLE_QUOTED = /'[^']*'/g;
-const RUNS_ARGUMENT_TEXT = /\$\(|`|[<>]\(/;
 const FEEDS_A_SHELL = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)\b|\b(?:eval|source)\s|\b(?:iex|invoke-expression)\b/i;
-const printsOnly = (leader, text, raw) => PRINTER.test(leader) && !RUNS_ARGUMENT_TEXT.test(text.replace(SINGLE_QUOTED, '')) && !FEEDS_A_SHELL.test(String(raw || text));
+const printsOnly = (leader, text, raw) => PRINTER.test(leader) && !FEEDS_A_SHELL.test(String(raw || text));
+const substitutionHits = (text, ctx) => substitutionBodies(text).flatMap((body) => scanAllShellWrites(body, ctx)
+  .map((found) => ({ ...found, from: found.from || commandCwd(body, ctx.cwd, { upto: found.segment, shell: ctx.shell }) })));
 const DELETE_CMD =/^(?:rm|del|erase|unlink|remove-item)$/i;
 const MOVE_CMD = /^(?:mv|move-item)$/i;
 const COPY_CMD = /^(?:cp|copy|copy-item|install|mv|move-item)$/i;
@@ -219,7 +220,8 @@ function judgeSegment(segmentText, ctx) {
   }
   // Inline code that cannot reach a shell: its own file writes are judged (codeHit), its words are code, not shell tools.
   if (ownCode) return [...hits, ...listed(judgeTool(leader, words.slice(1), text, ctx, text.slice(words[0].at + words[0].w.length))).map((h) => ({ ...h, token: words[0].w }))];
-  if (quotedArgsInert || printsOnly(leader, text, ctx.raw)) return hits;
+  if (quotedArgsInert) return hits;
+  if (printsOnly(leader, text, ctx.raw)) return [...hits, ...substitutionHits(text, ctx)];
   const touched = TOUCH_CMD.test(leader) ? judgeTouch(text.slice(words[0].at + words[0].w.length), ctx) : null;
   if (touched) return [...hits, ...touched];
   const installIsArgument = leadsNoInstall(text, ctx.shell);
