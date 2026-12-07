@@ -14,13 +14,17 @@
 //     install`, `dotnet tool install`, `nix profile install`); an option between the manager and `install` must be one the
 //     manager's table lists, and a value option directly before `install` took it as its value;
 //   `make` and `gmake`, `ninja`: `install` a target word among the listed options and assignments;
-//   `meson install`; `cmake --build DIR --target install`; git, whose words are text.
+//   `meson install`; `cmake --build DIR --target install`; git, whose words are text;
+//   `python -m pip|pipx|uv ... install` (python, python3, py, with interpreter flags such as -I before `-m`): the module is the manager.
 // The owner is the command a strict walk finds past wrappers (`sudo`, `fakeroot`, `chroot DIR`, `wsl -d Ubuntu --`).
 
 import { commandName, commandWordIndex, leadIndex } from './command-lead.mjs';
 
 const INSTALL = /^install$/i;
 const NO_GROUP = [[]];
+const PYTHON = /^(?:python\d*(?:\.\d+)*|py)$/i;
+const PYTHON_FLAGS = new Set(['-I', '-u', '-B', '-s', '-S', '-E', '-q', '-O', '-OO']);
+const PYTHON_MODULES = new Set(['pip', 'pip3', 'pipx', 'uv']);
 
 const SHARED_FLAGS = new Set(['-y', '--yes', '-q', '--quiet', '-v', '--verbose', '--silent', '-g', '--global', '--no-audit', '--no-fund', '--force', '--dry-run', '--locked', '--frozen', '--offline', '--user']);
 
@@ -133,10 +137,22 @@ function owns(owner, between) {
   return MANAGERS.has(name) && managerOwns(MANAGERS.get(name), between);
 }
 
+// `python -m pip install x`: the interpreter runs the manager as a module, and the words after the module are the manager's own.
+function pythonModule(between) {
+  let i = 0;
+  while (i < between.length && PYTHON_FLAGS.has(between[i])) i++;
+  const module = String(between[i + 1] ?? '').toLowerCase();
+  return between[i] === '-m' && PYTHON_MODULES.has(module) ? { owner: module, between: between.slice(i + 2) } : null;
+}
+
 /** Whether the `install` word at `at` is an argument of the command a strict walk finds before it, and that command owns it. */
 function owned(words, at) {
   const lead = ownerLeadIndex(words);
-  return lead >= 0 && lead < at && owns(words[lead], words.slice(lead + 1, at));
+  if (lead < 0 || lead >= at) return false;
+  const between = words.slice(lead + 1, at);
+  if (!PYTHON.test(commandName(words[lead]))) return owns(words[lead], between);
+  const module = pythonModule(between);
+  return module !== null && owns(module.owner, module.between);
 }
 
 export const ownerLeadIndex = (words) => commandWordIndex(words, OWNER_WALK);
