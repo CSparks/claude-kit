@@ -42,6 +42,7 @@ const TARGETED = [
   ['the clause after a semicolon beside a negation', 'Do not edit the lib; run the new test once it compiles.'],
   ['N passed as evidence', 'Report "tests: N passed" for each step.'],
   ['a counted pass as evidence', 'Cite 12 passed in your report.'],
+  ['a sentence that limits runs to named tests', 'Run only named tests, output to a file: `cargo test -p road-generator --test walk_street`, and `framework_conformance` once at the end.'],
 ];
 for (const [name, prompt] of TARGETED) expect(`passes a targeted order without a tag: ${name}`, blocked(rust, prompt), 0);
 
@@ -105,7 +106,13 @@ const FRAMEWORK_PASSING = [
   ['a single test, no crate words', 'Run the test for the wall when done.'],
   ['one measuring test per point', 'Per point: cargo check; ONE measuring test per point, once.'],
   ['a named test inside builds --run', 'Start builds --run "cargo test -p rg-terrain --test skirt_gap" --out run.txt.'],
+  ['a sentence that limits runs to named tests', 'Run only named tests, output to a file: `cargo test -p road-generator --test walk_street`, and `framework_conformance` once at the end.'],
+  ['a sentence that limits runs to the named tests', 'Run just the named tests once.'],
 ];
+expect('a limit beside a real whole-suite order still blocks', blocked(framework, 'Run only named tests. Then re-run the suite.'), 2);
+expect('"only" with no naming word is still a whole-suite order', wholeSuiteOrders('Run only the suite once.').length, 1);
+expect('"just" with no naming word is still a whole-suite order', wholeSuiteOrders('Run just the tests once.').length, 1);
+expect('a limit to named tests is no whole-suite order', wholeSuiteOrders('Run only named tests, output to a file.').length, 0);
 for (const [name, prompt] of FRAMEWORK_PASSING) expect(`rapid-game repo passes ${name}`, blocked(framework, prompt), 0);
 expect('control: a Cargo repo without rapid-game still passes a troubleshoot tag', blocked(rust, 'Run cargo test -p rg-noise. [tests: troubleshoot noise is grey]'), 0);
 expect('a signoff also passes a Cargo repo without rapid-game', blocked(rust, `Run cargo test -p x. ${SIGNOFF}`), 0);

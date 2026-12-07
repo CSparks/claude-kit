@@ -85,8 +85,11 @@ function selectsOneTest(rest) {
   return false;
 }
 
+const LIMITING_WORD = /\b(?:named|targeted|specific|single|listed)\b/i;
+
 // The orders that run a whole suite (every test of a crate, a batch across crates, the workspace, the demo's full set):
-// an unscoped `cargo test`, "the suite", "the tests", "all tests", `--workspace`. A named test or test file is not one.
+// an unscoped `cargo test`, "the suite", "the tests", "all tests", `--workspace`. A named test or test file is not one,
+// and a phrase that limits runs to named tests ("run only named tests") is a limit, not an order.
 export function wholeSuiteOrders(prompt) {
   const text = String(prompt || '');
   const found = [];
@@ -95,7 +98,10 @@ export function wholeSuiteOrders(prompt) {
     found.push(m[0].trim());
   }
   for (const re of WHOLE_SUITE_WORDS) {
-    for (const m of text.matchAll(re)) if (!negated(text, m.index) && !compileOnly(text, m.index, m[0].length)) found.push(m[0].trim());
+    for (const m of text.matchAll(re)) {
+      if (negated(text, m.index) || compileOnly(text, m.index, m[0].length) || LIMITING_WORD.test(m[0])) continue;
+      found.push(m[0].trim());
+    }
   }
   return [...new Set(found.map((s) => s.toLowerCase()))];
 }
