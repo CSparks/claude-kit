@@ -33,7 +33,7 @@ import { isGeneratedPath, isSourcePath, shellSourceWrites } from './lib/shell-so
 import { hitPathResolver } from './lib/hit-path-variables.mjs';
 import { buildOutputJudge, ignoreEditMentioned, markerMentioned } from './lib/build-output.mjs';
 import { AMBIGUOUS_MESSAGE, describeAmbiguity, shellOfTool, toPath } from './lib/shell-segments.mjs';
-import { commandCwd, failedCd } from './lib/shell-cwd.mjs';
+import { commandCwd, missingCd } from './lib/shell-cwd.mjs';
 import { landsOutsideRepo } from './lib/lands-outside-repo.mjs';
 import { deleteJudgement } from './lib/delete-judge.mjs';
 import { directoryDeleteHits } from './lib/directory-delete.mjs';
@@ -48,12 +48,6 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { repoRelative } from './turn-writes.mjs';
 
 const CHECK = 'source-shell-write';
-
-// A segment behind `cd <dir> &&` never runs when the directory is missing; one outside every repo cannot lead the chain into a repo.
-function outsideRepoDeadCd(command, segment, shell) {
-  const missing = Number.isInteger(segment) ? failedCd(command, segment, { shell }) : '';
-  try { return Boolean(missing) && gitRootOfFileChecked(missing) === ''; } catch { return false; }
-}
 const SINGLE_QUOTE_WORKAROUND = 'Workaround: put the whole command text inside single quotes, with no backticks or escaped quotes in it.';
 
 try {
@@ -66,7 +60,6 @@ try {
   for (const found of hits) {
     // The hit's own directory: the `cd` segments before its segment, not where the whole command ends.
     const cwd = found.from || commandCwd(command, process.cwd(), { upto: found.segment, shell });
-    if (!found.from && outsideRepoDeadCd(command, found.segment, shell)) continue;
     const named = namedPath(found);
     if (named !== found.path && !isSourcePath(toPath(named))) continue; // the variable holds a build-output or temp path
     const file = resolve(cwd, toPath(named));
@@ -98,7 +91,9 @@ try {
       : found.discard
       ? `\`${found.discard}\` would remove, overwrite or hide a source file (${found.path}).`
       : `a shell command ${found.deletes ? 'deletes' : 'writes'} a source file by hand (${found.path})${found.token ? `, matched the word \`${found.token}\`` : ''}.`;
-    const couldNot = incomplete ? `  The check could not complete (${incomplete}), and a check that cannot complete refuses. Retry once git runs and the registry of live writers reads.\n` : '';
+    const missing = found.from || !Number.isInteger(found.segment) ? '' : missingCd(command, found.segment, { shell });
+    const noFolder = missing ? `  The cd target ${missing} does not exist: create it first, then run the write.\n` : '';
+    const couldNot = noFolder + (incomplete ? `  The check could not complete (${incomplete}), and a check that cannot complete refuses. Retry once git runs and the registry of live writers reads.\n` : '');
     process.stderr.write(`
 BLOCKED: ${found.ambiguous ? `a shell command may write a source file by hand. ${AMBIGUOUS_MESSAGE}\n  ${describeAmbiguity(found.ambiguity)}\n  ${SINGLE_QUOTE_WORKAROUND}` : what}
 ${couldNot}${copyVariableAdvice(found.copyVariable, shell)}${deleteGuidance(refusal, { path: found.path, cwd, operand: found.unresolved, verb: found.discard, what: found.sweep, mainThread: isMainThread(caller), holders: refusal === DELETE_REFUSALS.liveWriter ? liveWriterNames(root, rel, caller) : [] })}${found.launcherProblem ? LAUNCHER_ADVICE : writeAdvice(found, file)}

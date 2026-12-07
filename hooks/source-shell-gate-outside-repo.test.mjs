@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// source-shell-gate-outside-repo.test.mjs — KIT-T1794: a research agent wrote a scratch script with
-//   cd "/c/Users/Chris Sparks/rsch-libs" && cat > extjpg.mjs <<'EOF' ... EOF
-// where the folder did not exist. The shell stops at the failed cd, so nothing is written; the gate judged the heredoc in the
-// session repo and blocked it. A segment behind a `cd` into a missing folder outside every repo, joined by `&&`, never runs and
-// passes; a missing folder inside the repo, a `;` after the cd and the same name written in the repo stay blocked.
+// source-shell-gate-outside-repo.test.mjs — KIT-T1794, KIT-T1796: a heredoc that writes a source-extension file into an
+// EXISTING folder outside every repo (spaces in the path, MSYS or Windows style) passes. A write behind a `cd` into a folder
+// that does not exist is judged where the command starts, so it blocks, and the block says the folder does not exist.
+// No exception is made for a cd that looks certain to fail: Git Bash has `cd /usr` and `cd /d`, PowerShell expands wildcards in a
+// quoted target, and a `||` can skip the cd while the write runs.
 // Run: node hooks/source-shell-gate-outside-repo.test.mjs
 
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { touchHarness } from './source-shell-gate-touch-harness.mjs';
 
-const { repo, expectPass, expectBlock, finish } = touchHarness();
+const { repo, run, check, expectPass, expectBlock, finish } = touchHarness();
 const outside = mkdtempSync(join(tmpdir(), 'kit-outside-'));
 
 try {
@@ -26,15 +26,16 @@ try {
 
   const PASS = [
     ['a quoted MSYS cd into an existing outside folder with a space, a write-API script, then a loop that runs it', `cd "${msys}" && ${writer('extjpg.mjs')}\n${loop}`],
+    ['a quoted Windows-style cd into an existing outside folder with a space', `cd "${folder}" && ${writer('extjpg.mjs')}`],
+    ['a single-quoted cd into an existing outside folder with a space', `cd '${msys}' && ${writer('extjpg.mjs')}`],
     ['the same script by an absolute path with a space', `${writer(`"${folder}/extjpg.mjs"`)}\nnode "${folder}/extjpg.mjs" a.pdf out`],
-    ['the reported command: a cd into a missing outside folder, then the heredoc (the shell stops at the cd)', `cd "${missing}" && ${writer('extjpg.mjs')}`],
-    ['a missing outside folder, a chain of && segments after the cd', `cd "${missing}" && echo go && ${writer('extjpg.mjs')}`],
-    ['a single-quoted literal target', `cd '${missing}' && ${writer('extjpg.mjs')}`],
-    ['a missing outside folder given as a Windows path', `cd "${folder}/missing" && ${writer('extjpg.mjs')}`],
   ];
   for (const [name, command] of PASS) expectPass(name, command);
 
   const BLOCK = [
+    ['the reported command: a cd into a missing outside folder, then the heredoc', `cd "${missing}" && ${writer('extjpg.mjs')}`],
+    ['a missing outside folder, a chain of && segments after the cd', `cd "${missing}" && echo go && ${writer('extjpg.mjs')}`],
+    ['a missing outside folder given as a Windows path', `cd "${folder}/missing" && ${writer('extjpg.mjs')}`],
     ['the write-API script written and run in the repo', `${writer('extjpg.mjs')}\n${loop}`],
     ['a missing outside folder, then ; so the heredoc runs in the repo', `cd "${missing}"; ${writer('extjpg.mjs')}`],
     ['a missing outside folder, then || so the heredoc runs in the repo', `cd "${missing}" || ${writer('extjpg.mjs')}`],
@@ -56,8 +57,17 @@ try {
     ['a cd with a trailing comment', `cd "${missing}" # there\n${writer('extjpg.mjs')}`],
     ['a cd to a relative name (CDPATH may find it)', `cd never-made-kit-dir && ${writer('extjpg.mjs')}`],
     ['a nested bash -c write that runs after a ; behind the failed cd', `cd "${missing}" && echo go; bash -c 'echo go; echo x > extjpg.mjs'`],
+    ['Git Bash: cd /usr exists there, the gate sees a path that is missing on Windows', `cd /usr && ${writer('extjpg.mjs')}`],
+    ['Git Bash: cd /d exists there (the drive), the gate sees a path that is missing', `cd /d && ${writer('extjpg.mjs')}`],
   ];
   for (const [name, command] of BLOCK) expectBlock(name, command);
+
+  expectBlock('PowerShell: a wildcard inside a quoted cd target expands to a folder that exists', `cd "${folder.slice(0, -2)}*"; 'x' > extjpg.mjs`, 'PowerShell');
+
+  const note = run(`cd "${missing}" && ${writer('extjpg.mjs')}`).stderr;
+  check('a block behind a cd into a missing folder says that folder does not exist and to create it first', /does not exist: create it first, then run the write/.test(note) && /missing does not exist/.test(note), note.slice(0, 200));
+  const plain = run(writer('extjpg.mjs')).stderr;
+  check('a block with no cd carries no missing-folder line', !/does not exist/.test(plain), plain.slice(0, 200));
 } finally {
   rmSync(outside, { recursive: true, force: true });
   finish();
