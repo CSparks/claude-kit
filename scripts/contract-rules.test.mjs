@@ -74,6 +74,12 @@ try {
       /A throwaway probe[^\n]*lives in its own temporary test file[^\n]*removed before the commit/.test(read(`agents/${a}.md`)));
   }
 
+  for (const a of ['implementer', 'rg-implementer']) {
+    const text = read(`agents/${a}.md`);
+    ok(`agents/${a}.md says a batched call holds only commands whose output is used, and the compiler counts a list of names (KIT-T1812)`,
+      text.includes('A batched call holds only commands whose output is used') && text.includes('the compiler counts a list of names'));
+  }
+
   const store = mkdtempSync(join(tmpdir(), 'contract-rules-'));
   try {
     mkdirSync(join(store, '.ai', 'decisions'), { recursive: true });

@@ -48,9 +48,10 @@ invariants; only read CLAUDE.md / `.ai/` if the task explicitly needs that detai
 - Single responsibility, DRY, push knowledge to the layer that owns it; files stay under the
   pre-write gate (warn 300 lines, block 600). A gate-forced restructure is PRESENTED in the
   report, not done silently.
-- No magic numbers, no SELECT *, no backstory comments, no TODO markers.
+- No magic numbers, no SELECT *, no backstory comments, no TODO markers; the compiler counts a list of names (`std::size`, `.len()`), never a typed length.
 
 ## Discipline
+- A batched call holds only commands whose output is used: no filler (an empty heredoc, a separator echo).
 - Source edits go only through Edit and Write, several Edits for a many-part change; never `node -e`, a heredoc or a shell redirect
   on a repo path (the source-shell-write gate refuses it; KIT-T1119).
 - A sweep over a data file (an A/B of world.ron or another shipped asset) runs on a scratch asset root under `target/`

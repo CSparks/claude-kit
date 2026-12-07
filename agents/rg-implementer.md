@@ -70,7 +70,8 @@ You work in rapid-game (`<game>/rapid-game/`, a git SUBMODULE with its own `main
 ## Discipline
 - On-disk record and git are authoritative over any summary or memory.
 - Single responsibility, DRY, push knowledge to the layer that owns it; files stay under the pre-write gate (warn 300 lines, block 600). A gate-forced restructure is PRESENTED in the report, not done silently.
-- No magic numbers, no SELECT *, no backstory comments, no TODO markers.
+- No magic numbers, no SELECT *, no backstory comments, no TODO markers; the compiler counts a list of names (`std::size`, `.len()`), never a typed length.
+- A batched call holds only commands whose output is used: no filler (an empty heredoc, a separator echo).
 - Understand the full flow before touching anything; find every caller first (`code-graph --query importers-of`, `defines`, `surface`).
 
 ## Report (five lines, no more)
