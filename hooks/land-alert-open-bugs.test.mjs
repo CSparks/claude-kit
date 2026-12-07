@@ -244,6 +244,44 @@ try {
   const nonEntry = repo({ 'RDG-T174.md': ticket({ id: 'RDG-T174', title: 'Mesh gaps', body: 'The gap is in crates/rdg-world/src/mesh/main_road.rs.' }) });
   const meshSha = nonEntry.commit(['crates/rdg-world/src/mesh/main_road.rs'], 'RDG-T200: mesh');
   ok('KIT-T1792: control: a file whose name only starts with main (main_road.rs) is no entry file and still matches', entryIds(nonEntry, meshSha) === 'RDG-T174:crates/rdg-world/src/mesh/main_road.rs');
+
+  const MESH = 'crates/rdg-editor/src/buildings/mesh.rs';
+  const STAGE = 'crates/rdg-editor/src/parts/stage.rs';
+  const REAL_HANDOFF = "Handoff (writer 0a/0b, 2026-11-27 20:29). DONE: demo ae8ef94 references.rs repair (add_connections). Framework 3a1caf6b (not pushed) landing 0a: StreetPiece/Pieces ledger in rg-townplan streets.rs (street_mesh_pieced; street_mesh delegates), TownSurfaces.pieces + wire, laps_pieced naming each lap's two pieces; tests/laps_pieces.rs a_short_piece_between_two_tees_names_its_side_in_the_lap green, no_side_lies_over_the_carriageway_on_the_short_piece_specimen red by design (59 triangles, 59.97 m2; ignored, on the red-by-design list); corners fingerprints all nine identical before/after; mesh_wire read-back 1 passed; cargo check -p rg-townplan-bevy --tests --examples clean. UNCOMMITTED demo (0a demo half + 0b): crates/rdg-world/src/built_cache.rs (CODE_GENERATION 14->15, TOWN_GRADING 2->3, TOWNS 2->3), crates/rdg-editor/src/{buildings/mesh.rs,parts/stage.rs,roads/street.rs} (TownSurfaces pieces field), crates/rdg-world/tests/street_census.rs (new), tests/references/causes.rs (new), references/{report.rs,sides.rs,world.rs} (into_rows, side_triangles_read guard, laps_pieced, per-binary cache dir cache-<binary>), references.rs doc line, street_corners.rs git rm (staged). IN FLIGHT: builds run run-20261127202528-131l 'cargo test -p rdg-world --test street_census --test references --no-run', output target/census-build.txt (read errors with q code '^error' --dir target/census-build.txt; result via builds --result run-20261127202528-131l). NEXT: fix any compile errors; cargo check -p rdg-editor; run each census test by name with BEVY_ASSET_ROOT=D:/dev/road-generator/crates/road-generator: cargo test -p rdg-world --test street_census census_town_seed -- --exact --nocapture > target/census-town.txt (then city, hamlet); read CENSUS/CAUSE lines; t red-by-design add each census test; commit demo paths citing RDG-T134 (implements RDG-D196, RDG-D195); do not move the rapid-game pointer.";
+  const withNotes = (notes, extra = {}) => repo({ 'RDG-T134.md': `${ticket({ id: 'RDG-T134', title: 'The land record is not the authority', body: 'Roads and frontage keep their own keep-outs.', ...extra })}\n## Notes\n${notes}\n\n## History\n- created\n` });
+  const reached = (r, sha) => openBugsReaching(r.dir, [sha]).map((b) => `${b.id}:${b.matched.join('+')}`).join();
+  const landMesh = (r) => r.commit([MESH, STAGE], 'RDG-T193: walkable street');
+
+  const realNote = withNotes(`Switch agent 6: done.\n${REAL_HANDOFF}\nHandoff 2 (writer 0a/0b, 20:42). cargo check -p rdg-editor clean.`);
+  ok('KIT-T1815: the real RDG-T134 Handoff note, which lists changed files with a brace group, matches nothing', reached(realNote, landMesh(realNote)) === '');
+  const realBlock = withNotes(REAL_HANDOFF);
+  landMesh(realBlock);
+  ok('KIT-T1815: the Stop gate lets a hand-off through when the file is named only in that Handoff note', stop(realBlock.dir, HANDOFF).code === 0);
+
+  const inDescription = withNotes('Nothing yet.', { body: `The gap is in ${MESH}.` });
+  ok('KIT-T1815: a description that names the file still matches', reached(inDescription, landMesh(inDescription)).startsWith(`RDG-T134:${MESH}`));
+  const inFiles = withNotes(REAL_HANDOFF, { files: `[${MESH}]` });
+  ok('KIT-T1815: a files: entry still matches though a Handoff also lists it', reached(inFiles, landMesh(inFiles)) === `RDG-T134:${MESH}`);
+  const inNotes = withNotes(`Cause: the gap is in ${MESH}, found while reading the census.`);
+  ok('KIT-T1815: a cause written in an ordinary Note still matches', reached(inNotes, landMesh(inNotes)) === `RDG-T134:${MESH}`);
+  const inCriteria = repo({ 'RDG-T134.md': `${ticket({ id: 'RDG-T134', title: 'The land record is not the authority', body: 'x' }).replace('## Description', `## Acceptance Criteria\n- [ ] ${MESH} meets the street\n\n## Description`)}\n## Notes\n${REAL_HANDOFF}\n` });
+  ok('KIT-T1815: an acceptance criterion that names the file still matches', reached(inCriteria, landMesh(inCriteria)) === `RDG-T134:${MESH}`);
+
+  for (const [form, note] of [
+    ['a "Cause:" sentence', `Handoff (writer, 2026-11-27). DONE: census. Cause: ${MESH} drops the gap. UNCOMMITTED: ${STAGE} (pieces field).`],
+    ['"the fault is in"', `Handoff (writer, 2026-11-27). DONE: census. The fault is in ${MESH}; UNCOMMITTED: ${STAGE} (pieces field).`],
+    ['"caused by"', `Handoff (writer, 2026-11-27). DONE: census. The gap is caused by ${MESH}. UNCOMMITTED: ${STAGE} (pieces field).`],
+  ]) {
+    const cause = withNotes(note);
+    ok(`KIT-T1815: a cause stated inside a Handoff (${form}) matches the file it names and only that file`, reached(cause, landMesh(cause)) === `RDG-T134:${MESH}`);
+  }
+
+  const labelled = withNotes(`## Handoff (agent a1b2c3d4)\n- Jobs: none\n- State: census written\n- Next: stop\n- Files: ${MESH}, ${STAGE}`);
+  ok('KIT-T1815: a labelled Handoff block with a Files: list matches nothing', reached(labelled, landMesh(labelled)) === '');
+  const afterHandoff = withNotes(`Handoff (writer, 2026-11-27). DONE: census. UNCOMMITTED: ${MESH}.\nRoot cause: the gap is in ${MESH}.`);
+  ok('KIT-T1815: an ordinary Note on the line right after a Handoff is not part of it and still matches', reached(afterHandoff, landMesh(afterHandoff)) === `RDG-T134:${MESH}`);
+  const inDescriptionHandoff = repo({ 'RDG-T134.md': ticket({ id: 'RDG-T134', title: 'The land record is not the authority', body: `Handoff: ${MESH} now has the gap.` }) });
+  ok('KIT-T1815: a Handoff line in the description, not the Notes, is not exempt', reached(inDescriptionHandoff, landMesh(inDescriptionHandoff)) === `RDG-T134:${MESH}`);
 } finally {
   done();
 }

@@ -12,6 +12,8 @@
 //   waiverForm(id)                 -> that tag with its placeholders, for the block text
 //
 // A file the commits changed only by the value of a version constant (lib/version-bump-only.mjs, KIT-T1770) is never matched.
+// A path named only in a Handoff note's list of changed files is never matched; a cause a Handoff states still is
+// (lib/handoff-lists.mjs, KIT-T1815).
 //
 // Only ticket text can name the code: a bug whose text names no source file the commits touched (a crash seen from the
 // outside, a file list left empty) is never matched.
@@ -20,6 +22,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { git } from './exec.mjs';
 import { changesMember } from './changed-members.mjs';
+import { withoutHandoffLists } from './handoff-lists.mjs';
 import { CODE } from './landed-commits.mjs';
 import { versionBumpOnly } from './version-bump-only.mjs';
 
@@ -96,7 +99,7 @@ export function openBugsReaching(root, shas) {
     if (!IS_BUG.test(text) || SETTLED.test(text) || !urgent) continue;
     const id = line(text, 'id');
     if (id && new RegExp(String.raw`(?<![\w-])${id}(?![\w-])`).test(messages)) continue;
-    const matched = namedBy(text, changed, known, root, shas).filter((p) => !bumpOnly(p));
+    const matched = namedBy(withoutHandoffLists(text), changed, known, root, shas).filter((p) => !bumpOnly(p));
     if (matched.length) found.push({ id, title, priority: line(text, 'priority'), matched });
   }
   return found;
