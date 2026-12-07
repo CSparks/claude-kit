@@ -27,11 +27,13 @@
 // --manifest-path reaches into a workspace whose .cargo the working directory will not load (manifest-config.mjs).
 // The worker is this file run with `--worker <record path>`; the command runs through Git for Windows' bash -c (git-bash.mjs; never a bare `bash`, which may be WSL) with
 // bin/build-shims first on PATH, so a cargo call inside it takes cores from the machine budget like any other.
+// A command that ends on a stale-incremental link failure runs once more after its crate's incremental units are cleared, within the
+// same time limit and only once no other build holds the target folder (detached-recover.mjs, KIT-T500); the output and the record say so.
 // A command that names `git ... push` runs the repo's pre-push hook before the push (push-gate.mjs, KIT-T1766), so a long gate
 // never holds the remote connection open inside `git push`.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAUNCHER_EXAMPLE, LAUNCHER_NOTES, LAUNCHER_USAGE, RUN_LIMIT_S } from '../../hooks/lib/builds-run-usage.mjs';
@@ -40,6 +42,7 @@ import { parseFlags } from './cli.mjs';
 import { recordFinished } from './finished-log.mjs';
 import { FINGERPRINT_ENV, harvestDirty } from './fingerprint-log.mjs';
 import { commandConfigWarnings } from './manifest-config.mjs';
+import { recoverStaleLink } from './detached-recover.mjs';
 import { GIT_BASH_MISSING, resolveGitBash } from './git-bash.mjs';
 import { withPushGate } from './push-gate.mjs';
 import { waitWindow } from './wait-limits.mjs';
@@ -129,7 +132,7 @@ export function describeRun(record, tailLines = TAIL_LINES) {
   }
   const verdicts = { [STATUS.TIMEOUT]: `stopped at its ${record.limitS} s limit`, [STATUS.QUEUED_TIMEOUT]: `${NEVER_STARTED_TEXT} (exit ${record.exit})` };
   const verdict = verdicts[record.status] || `ended with exit ${record.exit}`;
-  return [head, `  ${verdict} after ${seconds(record.startedAt, record.endedAt)} s (${limitText(record)})`, `  output: ${record.out}`, ...rebuiltLine(record.dirty), tailOf(record.out, tailLines)].join('\n');
+  return [head, `  ${verdict} after ${seconds(record.startedAt, record.endedAt)} s (${limitText(record)})`, `  output: ${record.out}`, ...(record.recovered ? [`  broker: ${record.recovered}`] : []), ...rebuiltLine(record.dirty), tailOf(record.out, tailLines)].join('\n');
 }
 
 function rebuiltLine(dirty) {
@@ -156,14 +159,18 @@ function killTree(pid) {
 }
 
 // The worker: one command, its output to the record's file, its end written to the record and to finished.log.
+// A stale-incremental link failure (KIT-T500) is recovered once: the failing crate's units are cleared and the command runs again
+// inside the same time limit; the note goes to the output and the record (`recovered`).
 async function work(path) {
   const record = JSON.parse(readFileSync(path, 'utf8'));
-  const fd = openSync(record.out, 'w');
+  let fd = openSync(record.out, 'w');
   const [file, args] = shellFor(record.command);
   const queuedMarker = `${path}.queued`;
   const env = { ...FINGERPRINT_ENV, ...process.env, PATH: `${SHIM_DIR}${delimiter}${process.env.PATH || ''}`, ...(record.writer ? { [WRITER_ENV]: record.writer } : {}), [QUEUED_ENV]: queuedMarker };
-  const child = spawn(file, args, { cwd: record.cwd, stdio: ['ignore', fd, fd], env, windowsHide: true });
+  const launch = () => spawn(file, args, { cwd: record.cwd, stdio: ['ignore', fd, fd], env, windowsHide: true });
+  let child = launch();
   let timedOut = false;
+  let recovered = '';
   const timer = setTimeout(() => { timedOut = true; killTree(child.pid); }, record.limitS * MS_PER_SECOND);
   const end = (commandExit) => {
     clearTimeout(timer);
@@ -171,13 +178,31 @@ async function work(path) {
     const queued = !timedOut && neverStarted(record.out, queuedMarker);
     const exit = queued ? EXIT_QUEUED : commandExit;
     const status = timedOut ? STATUS.TIMEOUT : queued ? STATUS.QUEUED_TIMEOUT : STATUS.ENDED;
-    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child.pid }, record.out, () => undefined);
+    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child.pid, ...(recovered ? { recovered } : {}) }, record.out, () => undefined);
     writeRecord(path, ended);
     const agent = String(record.writer || '').split('|')[1] || '-';
     recordFinished({ targetDir: join(record.root, 'target') }, { id: record.id, status: status === STATUS.ENDED ? `exit${exit}` : status, agent, ...(record.why ? { limitS: record.limitS, why: record.why } : {}) });
   };
+  const retry = () => {
+    closeSync(fd);
+    fd = openSync(record.out, 'a');
+    child = launch();
+    child.on('error', () => end(EXIT.USAGE));
+    child.on('exit', (code) => { appendFileSync(record.out, `[broker] retry exit ${code ?? EXIT.USAGE}\n`); end(code ?? EXIT.USAGE); });
+  };
+  const settle = async (code) => {
+    if (code && !timedOut) {
+      const found = await recoverStaleLink({ log: readFileSync(record.out, 'utf8'), cwd: record.cwd, env, isAborted: () => timedOut });
+      if (found) {
+        recovered = found.note;
+        appendFileSync(record.out, `\n[broker] ${found.note}\n`);
+        if (found.retry && !timedOut) return retry();
+      }
+    }
+    return end(code);
+  };
   child.on('error', () => end(EXIT.USAGE));
-  child.on('exit', (code) => end(code ?? EXIT.USAGE));
+  child.on('exit', (code) => settle(code ?? EXIT.USAGE));
 }
 
 export async function runCli(argv) {
