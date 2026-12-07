@@ -32,6 +32,7 @@
 // An `install` that a known non-copying command owns (`npm install x@1`, `ninja -C build install`: install-owner.mjs) is that
 // tool's work; an `install` leading a command, or following an unknown command, is the coreutils copy.
 // A segment led by a `touch` with only mtime options tags its hits `mtimeOnly` for the caller (touch-target.mjs).
+// The arguments of a call to a function the command defined earlier, whose body runs none of them, are data (inert-argument-functions.mjs).
 
 import { readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,6 +61,7 @@ import { deleteHits } from './delete-hits.mjs';
 import { words } from './shell-lexer.mjs';
 import { maskKitProse } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
+import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functions.mjs';
 
 // Every run of characters outside whitespace, quotes, backticks, operators, brackets and angle brackets, with its start.
 const wordsIn = (text) => words(text, { blind: true }).map((word) => ({ w: word.raw, at: word.start }));
@@ -221,7 +223,7 @@ function judgeSegment(segmentText, ctx) {
   // Inline code that cannot reach a shell: its own file writes are judged (codeHit), its words are code, not shell tools.
   if (ownCode) return [...hits, ...listed(judgeTool(leader, words.slice(1), text, ctx, text.slice(words[0].at + words[0].w.length))).map((h) => ({ ...h, token: words[0].w }))];
   if (quotedArgsInert) return hits;
-  if (printsOnly(leader, text, ctx.raw)) return [...hits, ...substitutionHits(text, ctx)];
+  if (printsOnly(leader, text, ctx.raw) || isFunctionCall(words, text, ctx.functions)) return [...hits, ...substitutionHits(text, ctx)];
   const touched = TOUCH_CMD.test(leader) ? judgeTouch(text.slice(words[0].at + words[0].w.length), ctx) : null;
   if (touched) return [...hits, ...touched];
   const installIsArgument = leadsNoInstall(text, ctx.shell);
@@ -285,7 +287,7 @@ export function scanAllShellWrites(command, { hit, codeHit, readScript = readTem
   const variables = assignedValues(parts, shell);
   const leaders = leaderValues(parts, shell);
   const all = [...parts];
-  return all.flatMap((seg, i) => judgeSegment(seg.text, { ...ctx, at: i, vars: variables.get(seg), leaders: leaders.get(seg), touchPlaceKnown: touchPlaceKnown(all, i, ctx.raw), cwd: commandCwd(ctx.raw, process.cwd(), { upto: i, shell }) })
+  return all.flatMap((seg, i) => judgeSegment(seg.text, { ...ctx, at: i, vars: variables.get(seg), leaders: leaders.get(seg), functions: inertArgumentFunctions(all.slice(0, i).map((s) => s.text).join(' ; ')), touchPlaceKnown: touchPlaceKnown(all, i, ctx.raw), cwd: commandCwd(ctx.raw, process.cwd(), { upto: i, shell }) })
     .map((found) => ({ ...found, segment: i })));
 }
 
