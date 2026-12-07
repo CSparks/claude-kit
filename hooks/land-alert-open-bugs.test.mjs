@@ -214,6 +214,36 @@ try {
   noBug.commit(['src/a.cpp'], 'GG-T2: change');
   const plain = stop(noBug.dir, 'done.');
   ok('KIT-T1790: the block text with no open bug still offers [no-alert: reason]', plain.code === 2 && plain.err.includes('[no-alert: <reason>]'), plain.err);
+
+  const MAIN = 'crates/road-generator/src/main.rs';
+  const WALK = 'crates/road-generator/src/walk.rs';
+  const PASSING_BODY = `Settlements are unreachable by road. Census run from ${MAIN}; probe note: ${MAIN} prints the count; fix brief edits ${WALK}.`;
+  const entryBug = (files) => repo({ 'RDG-T172.md': ticket({ id: 'RDG-T172', title: 'Settlements unreachable by road', files, body: PASSING_BODY }) });
+  const entryIds = (r, sha) => openBugsReaching(r.dir, [sha]).map((b) => `${b.id}:${b.matched.join('+')}`).join();
+
+  const entryOnly = entryBug('[]');
+  const walkArmSha = entryOnly.commit([MAIN], 'RDG-T193: add the walk command arm');
+  ok('KIT-T1792: a landing that only changes a binary entry file (main.rs) the bug names in passing matches nothing', entryIds(entryOnly, walkArmSha) === '');
+
+  const entryAndFault = entryBug('[]');
+  const bothSha = entryAndFault.commit([MAIN, WALK], 'RDG-T193: walk');
+  ok('KIT-T1792: the entry file is left out of the match while the named non-entry file still reaches the bug', entryIds(entryAndFault, bothSha) === `RDG-T172:${WALK}`);
+
+  const entryListed = entryBug(`[${MAIN}]`);
+  const listedSha = entryListed.commit([MAIN], 'RDG-T193: add the walk command arm');
+  ok('KIT-T1792: an entry file listed in the ticket\'s files: frontmatter does reach the bug', entryIds(entryListed, listedSha) === `RDG-T172:${MAIN}`);
+
+  const entryBlock = entryBug('[]');
+  entryBlock.commit([MAIN], 'RDG-T193: add the walk command arm');
+  ok('KIT-T1792: the Stop gate lets a hand-off through when only an entry file the bug names in passing changed', stop(entryBlock.dir, HANDOFF).code === 0);
+
+  const libOnly = repo({ 'RDG-T173.md': ticket({ id: 'RDG-T173', title: 'Cache miss', body: 'See crates/rdg-world/src/lib.rs and crates/rdg-world/src/entry.rs.' }) });
+  const libSha = libOnly.commit(['crates/rdg-world/src/lib.rs', 'crates/rdg-world/src/entry.rs'], 'RDG-T200: wiring');
+  ok('KIT-T1792: lib.rs and entry.rs named by full path in passing match nothing either', entryIds(libOnly, libSha) === '');
+
+  const nonEntry = repo({ 'RDG-T174.md': ticket({ id: 'RDG-T174', title: 'Mesh gaps', body: 'The gap is in crates/rdg-world/src/mesh/main_road.rs.' }) });
+  const meshSha = nonEntry.commit(['crates/rdg-world/src/mesh/main_road.rs'], 'RDG-T200: mesh');
+  ok('KIT-T1792: control: a file whose name only starts with main (main_road.rs) is no entry file and still matches', entryIds(nonEntry, meshSha) === 'RDG-T174:crates/rdg-world/src/mesh/main_road.rs');
 } finally {
   done();
 }

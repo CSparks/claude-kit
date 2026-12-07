@@ -6,7 +6,8 @@
 //                                      source file that one of the commits changed: named by its full repo path or a unique suffix
 //                                      holding a directory (any change to it reaches), or by a `Name::member` symbol read as the file
 //                                      stem `Name` (reaches only when a commit changes that member there, KIT-T1790); never a bare
-//                                      basename. A bug any of the commits cites by id (KIT-T1762) is work on it, never listed
+//                                      basename; a binary or crate entry file (main.rs, entry.rs, lib.rs) is matched only when the
+//                                      ticket's `files:` list names it, never by a mention in the text (KIT-T1792). A bug any of the commits cites by id (KIT-T1762) is work on it, never listed
 //   waivedIn(reply, id)            -> true when the reply carries `[open-bug-waived: <id> "<the maintainer's words>"]`
 //   waiverForm(id)                 -> that tag with its placeholders, for the block text
 //
@@ -29,6 +30,7 @@ const IS_BUG = /^type:\s*bug\b/m;
 const PATH_IN_TEXT = new RegExp(String.raw`(?:[\w.-]+/)*[\w.-]+\.(?:${[...CODE].join('|')})\b`, 'g');
 const SYMBOL_STEM = /\b([A-Z][A-Za-z0-9_]{3,})::(\w+)/g;
 const GENERIC_NAMES = new Set(['CMakeLists.txt']);
+const ENTRY_FILE = /^(?:main|entry|lib)\.\w+$/i;
 const MIN_QUOTE_CHARS = 3;
 
 const stem = (name) => name.replace(/\.[^.]+$/, '');
@@ -55,10 +57,25 @@ function namedMembers(text) {
   return members;
 }
 
+// The paths the ticket's `files:` frontmatter lists, inline (`[a, b]`) or as `- a` lines below the key.
+function listedFiles(text) {
+  const front = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] || '';
+  const block = /^files:[ \t]*(.*)\n((?:[ \t]*-[ \t]+.*\n?)*)/m.exec(`${front}\n`);
+  if (!block) return [];
+  return [...block[1].replace(/^\[|\]$/g, '').split(','), ...block[2].split('\n').map((l) => l.replace(/^[ \t]*-[ \t]+/, ''))]
+    .map((f) => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+}
+
+// A binary or crate entry file (main.rs, entry.rs, lib.rs) is shared wiring: a bug's text names it as a place to run from or
+// edit, so a mention in passing never reaches a landing; only the ticket's `files:` list does.
+const isEntryFile = (p) => ENTRY_FILE.test(basename(p));
+
 function namedBy(text, changed, known, root, shas) {
   const files = new Set([...text.matchAll(PATH_IN_TEXT)].map((m) => m[0].replace(/^(?:\.\/)+/, '')).filter((n) => !GENERIC_NAMES.has(basename(n))));
+  const listed = listedFiles(text);
   const members = namedMembers(text);
-  const byPath = (p) => [...files].some((f) => reaches(f, p, known));
+  const named = (p) => (isEntryFile(p) ? listed : [...files, ...listed]);
+  const byPath = (p) => named(p).some((f) => reaches(f, p, known));
   const byMember = (p) => members.has(stem(basename(p))) && changesMember(root, shas, p, members.get(stem(basename(p))));
   return changed.filter((p) => byPath(p) || byMember(p));
 }
