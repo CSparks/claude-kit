@@ -82,8 +82,8 @@ try {
 
   const replacing = (value) => `---\nid: XX-D9\ntitle: replacing\nsupersedes: ${value}\n---\n`;
   const replaced = (value) => [...supersededIds([replacing(value)])].sort().join();
-  ok('KIT-T1793: a bare id list, or an id with a label in brackets, supersedes the whole decision',
-    replaced('XX-D1, XX-D2') === 'XX-D1,XX-D2' && replaced('XX-D3 (presence per track)') === 'XX-D3' && replaced('XX-D1 XX-D2') === 'XX-D1,XX-D2');
+  ok('KIT-T1793: a bare id list supersedes the whole decision; an id with a label in brackets is scoped and does not (KIT-T1798)',
+    replaced('XX-D1, XX-D2') === 'XX-D1,XX-D2' && replaced('XX-D3 (presence per track)') === '' && replaced('XX-D1 XX-D2') === 'XX-D1,XX-D2');
   ok('KIT-T1793: a field that names a clause, a half or a line of a decision supersedes none of it', [
     'the voice order of the default pad layout in a header (pads 1 to 5), recorded under XX-D4 (7)',
     'XX-D5 clause (3), XX-D6 clause (3), the XX-D7 assistant-added line that XX-D5 (3) overrides XX-D8',

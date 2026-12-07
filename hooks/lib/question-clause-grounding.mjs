@@ -15,7 +15,9 @@
 // prose; a tag clears only the decisions it names (KIT-T1457).
 //
 //   decisionClauses(text)                    -> [string] the numbered clauses (1)..(n) of the `**Decision:**` paragraph, or its sentences
-//   indexClauses(docs)                       -> the decision clauses with their stems, the stem weight and the rarity test
+//   numberedClauses(text)                    -> [{ n, clause }] the same clauses with their own numbers
+//   indexClauses(docs)                       -> the decision clauses with their stems, the stem weight and the rarity test; a clause whose
+//                                               number a doc lists in `replaced` (store-docs.mjs) is left out (KIT-T1798)
 //   clauseMatches(docs, text, index?, bar?)  -> [{ id, kind, title, clause, shared, stems, rare, score }] best clause per decision, highest score first; bar = CLAUSE_BAR
 //   clauseMisses(docs, questions, cited, bar?) -> clauseMatches of each text unit whose decision id `cited` never names
 //   questionRestatementTexts(question)       -> the question and each option description (labels stay with the label matcher)
@@ -38,12 +40,21 @@ const NUMBERED_MARKER = /\(\d+\)/;
 const SENTENCE_BREAK = /(?<=[.;])\s+/;
 const CITE = new RegExp(ID_CITE_SRC, 'g');
 
-export function decisionClauses(text) {
+const tidy = (p) => p.replace(/\s+/g, ' ').trim();
+
+// [{ n, clause }]: a numbered paragraph keeps each clause's own number (text before the first number is clause 0), an
+// unnumbered one counts its sentences from 1.
+export function numberedClauses(text) {
   const body = DECISION_PARAGRAPH.exec(String(text))?.[1];
   if (!body) return [];
-  const parts = NUMBERED_MARKER.test(body) ? body.split(/\(\d+\)/) : body.split(SENTENCE_BREAK);
-  return parts.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (!NUMBERED_MARKER.test(body)) return body.split(SENTENCE_BREAK).map((p, i) => ({ n: i + 1, clause: tidy(p) })).filter((c) => c.clause);
+  const parts = body.split(/\((\d+)\)/);
+  const found = [{ n: 0, clause: tidy(parts[0]) }];
+  for (let i = 1; i < parts.length; i += 2) found.push({ n: Number(parts[i]), clause: tidy(parts[i + 1]) });
+  return found.filter((c) => c.clause);
 }
+
+export const decisionClauses = (text) => numberedClauses(text).map((c) => c.clause);
 
 const QUESTION_SENTENCE_BREAK = /(?<=[.;?!])\s+/;
 const sentences = (text) => String(text ?? '').split(QUESTION_SENTENCE_BREAK).map((s) => s.trim()).filter(Boolean);
@@ -56,7 +67,10 @@ const SCORE_DIGITS = 2;
 export function indexClauses(docs, stemsOf = optionStems) {
   const clauses = [];
   for (const d of docs.filter((x) => x.kind === 'decision')) {
-    for (const clause of decisionClauses(d.text)) clauses.push({ id: d.id, kind: d.kind, title: d.title, clause, stems: stemsOf(clause) });
+    const replaced = new Set(d.replaced || []);
+    for (const { n, clause } of numberedClauses(d.text)) {
+      if (!replaced.has(n)) clauses.push({ id: d.id, kind: d.kind, title: d.title, clause, stems: stemsOf(clause) });
+    }
   }
   const { weight, isRare } = stemRarity(clauses.map((c) => c.stems), { share: GROUNDED_CLAUSE_RARE_SHARE, minDf: GROUNDED_CLAUSE_RARE_MIN_DF });
   return { clauses, weight, isRare };

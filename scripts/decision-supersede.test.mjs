@@ -66,7 +66,8 @@ test('KIT-T1755: --amends records a one-clause replacement that keeps the older 
   const file = (id) => join(root, '.ai', 'decisions', `${id}-x.md`);
   const freeText = '---\nsupersedes: the "only while it holds the default" clause of SP-D063 (clause 1); the rest of SP-D063 stands\n---\n';
   reviseDecision(root, 'SP-D065', { draftText: freeText });
-  assert.match(showRows('SP-D063', root)[1], /^SUPERSEDED BY SP-D065/, 'control: the free-text form wrongly retires the whole decision');
+  assert.equal(retiredDecisions(root).has('SP-D063'), false, 'the free-text scoped form retires nothing (KIT-T1798)');
+  assert.doesNotMatch(showRows('SP-D063', root).join('\n'), /^SUPERSEDED BY/m);
 
   assert.throws(() => reviseDecision(root, 'SP-D065', { dropSupersedes: 'SP-D122' }), /supersedes nothing named 'SP-D122'/);
   assert.deepEqual(reviseDecision(root, 'SP-D065', { dropSupersedes: 'SP-D063' }).changed, ['supersedes']);
