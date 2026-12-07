@@ -36,21 +36,35 @@ import { longestSharedRun } from './shared-run.mjs';
 import { ID_CITE_SRC } from './ids.mjs';
 
 const DECISION_PARAGRAPH = /\*\*Decision:\*\*([\s\S]*?)(?=\n\s*\*\*[A-Za-z][\w -]*:\*\*|$)/i;
-const NUMBERED_MARKER = /\(\d+\)/;
+const NUMBER_IN_BRACKETS = /\((\d+)\)/g;
+const BEFORE_CLAUSE = /(?:[.;:!?,)]|\n)$/;
 const SENTENCE_BREAK = /(?<=[.;])\s+/;
 const CITE = new RegExp(ID_CITE_SRC, 'g');
 
 const tidy = (p) => p.replace(/\s+/g, ' ').trim();
+
+// The numbers that start a clause: at the start of the text or after the end of a sentence, a clause or a line, and the next
+// number of the run. "clause (3) of GG-D083" and "supersedes GG-D109 (2)" inside a sentence are references, never clauses.
+function clauseStarts(body) {
+  const starts = [];
+  for (const m of body.matchAll(NUMBER_IN_BRACKETS)) {
+    const before = body.slice(0, m.index).trimEnd();
+    const n = Number(m[1]);
+    const startsClause = (!before || BEFORE_CLAUSE.test(before) || /\n\s*$/.test(body.slice(0, m.index))) && (!starts.length || n === starts.at(-1).n + 1);
+    if (startsClause) starts.push({ n, from: m.index, to: m.index + m[0].length });
+  }
+  return starts;
+}
 
 // [{ n, clause }]: a numbered paragraph keeps each clause's own number (text before the first number is clause 0), an
 // unnumbered one counts its sentences from 1.
 export function numberedClauses(text) {
   const body = DECISION_PARAGRAPH.exec(String(text))?.[1];
   if (!body) return [];
-  if (!NUMBERED_MARKER.test(body)) return body.split(SENTENCE_BREAK).map((p, i) => ({ n: i + 1, clause: tidy(p) })).filter((c) => c.clause);
-  const parts = body.split(/\((\d+)\)/);
-  const found = [{ n: 0, clause: tidy(parts[0]) }];
-  for (let i = 1; i < parts.length; i += 2) found.push({ n: Number(parts[i]), clause: tidy(parts[i + 1]) });
+  const starts = clauseStarts(body);
+  if (!starts.length) return body.split(SENTENCE_BREAK).map((p, i) => ({ n: i + 1, clause: tidy(p) })).filter((c) => c.clause);
+  const found = [{ n: 0, clause: tidy(body.slice(0, starts[0].from)) }];
+  starts.forEach((s, i) => found.push({ n: s.n, clause: tidy(body.slice(s.to, starts[i + 1]?.from ?? body.length)) }));
   return found.filter((c) => c.clause);
 }
 
