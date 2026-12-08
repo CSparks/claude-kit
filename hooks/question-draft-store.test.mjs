@@ -1,16 +1,24 @@
-// KIT-T1700: the `q gates question --draft` dry run judges the same project store the live question-grounded gate reads, says which
-// store it judged, and refuses a directory with no project store instead of passing without reading anything.
+// KIT-T1700, KIT-T1730: the `q gates question --draft` dry run judges the same project store the live question-grounded gate reads
+// and says which one. Where there is no project store the live gate judges nothing, so the dry run reports the grounding check as
+// skipped and the other gates decide the exit code.
 // Run: node hooks/question-draft-store.test.mjs
 
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, reporter, script, tmpDir } from './test-harness.mjs';
+import { TMP_REG, cleanup, repo, reporter, script, tmpDir } from './test-harness.mjs';
 import { LONG_SUMMARY, option, question, storeWithDecisions } from './question-gates-fixture.mjs';
 import { runGates } from '../scripts/q-gates.mjs';
 
 const { ok, done } = reporter('question-draft-store');
 const REFUSED = 2;
+const UNUSABLE = 1;
 const TICKET = 'FQD-T176';
+const SKIP = /question-grounded SKIPPED[^\n]*no project store/;
+
+process.env.CLAUDE_KIT_REGISTRY = TMP_REG;
+process.env.CLAUDE_KIT_UNBOUNDED_AI = '';
+
+const skipped = (r) => r.code === 0 && SKIP.test(r.out) && /PASS/.test(r.out) && !/BLOCKED/.test(r.out);
 
 try {
   const root = storeWithDecisions();
@@ -19,10 +27,10 @@ try {
 
   const workDir = tmpDir('qdraft-work-');
   const bare = tmpDir('qdraft-bare-');
-  const draftFile = (name, label) => {
+  const draftFile = (name, label, summary = LONG_SUMMARY) => {
     const file = join(workDir, name);
     const questions = [question('Which work comes next for the harbour scene?', 'Next', [option(`(Recommended) ${label}`, 'Moves the tests onto it, for example the 12 harbour checks.'), option('Leave it', 'Nothing changes, so the 12 harbour checks stay where they are.')])];
-    writeFileSync(file, JSON.stringify({ summary: LONG_SUMMARY, questions }));
+    writeFileSync(file, JSON.stringify({ summary, questions }));
     return file;
   };
   const dry = async (args, opts) => {
@@ -41,13 +49,28 @@ try {
   ok('the judged-store line counts the open ticket and the decisions in force', /\d+ decisions in force, 1 open tickets/.test(clean.out));
 
   const none = await dry([shares], { root: bare });
-  ok('a directory with no project store is refused, never passed: the grounding gates read nothing there', none.code === REFUSED && /no project store/.test(none.out) && !/PASS/.test(none.out));
+  ok('a directory with no git root and no store passes, and says the grounding check was skipped', skipped(none), none.out + none.err);
+
+  const thirdParty = await dry([shares], { root: repo() });
+  ok('a third-party git root with no .ai passes, and says the grounding check was skipped', skipped(thirdParty), thirdParty.out + thirdParty.err);
+
+  const brief = await dry([draftFile('brief.json', 'Settle helper migration', 'Too short.')], { root: bare });
+  ok('a skipped grounding check never hides another failure', brief.code === REFUSED && SKIP.test(brief.out) && brief.out.includes('== question-brief'), brief.out);
+
+  const missing = await dry([shares], { root: join(bare, 'no-such-folder') });
+  ok('a directory that does not exist is unusable input, never a pass', missing.code === UNUSABLE && /not a directory/.test(missing.err) && !/PASS/.test(missing.out), missing.out + missing.err);
 
   const cli = (extra) => script('q.mjs', ['gates', 'question', '--draft', shares, ...extra], bare);
+  const dataRepo = repo();
+  const catchAll = join(dataRepo, 'unbounded');
+  mkdirSync(join(catchAll, '.ai'), { recursive: true });
+  writeFileSync(join(catchAll, '.ai', 'config.yml'), 'ids:\n  key: "UNB"\n');
+  const unbounded = cli(['--root', catchAll]);
+  ok('q --root on a store folder inside a data repo with no top .ai passes with the skip note', skipped(unbounded), unbounded.out + unbounded.err);
   const rooted = cli(['--root', root]);
   ok('q --root judges the named project from any directory: the ticket match fails the dry run', rooted.code === REFUSED && rooted.out.includes(TICKET) && !/no project store/.test(rooted.out), rooted.out + rooted.err);
   const unrooted = cli([]);
-  ok('control: the same CLI call with no project at the cwd is refused for lack of a store', unrooted.code === REFUSED && /no project store/.test(unrooted.out) && !/PASS/.test(unrooted.out));
+  ok('control: the same CLI call with no project at the cwd passes with the skip note, naming no ticket', skipped(unrooted) && !unrooted.out.includes(TICKET), unrooted.out + unrooted.err);
 
   const separate = await dry([shares], { root: bare, cwd: root });
   ok('the gates run in the cwd, not the store root: the live hook reads the git root of its own directory', separate.code === REFUSED && separate.out.includes(TICKET));

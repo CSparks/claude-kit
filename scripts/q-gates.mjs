@@ -4,7 +4,7 @@
 //   q gates question --draft <file.json> [--root <project dir>]   (q's own --root flag)   dry run of EVERY questionnaire gate on a draft (KIT-T1451): all failures at once, each with its fix;
 //     the draft is { "summary": "<the text above the call>", "questions": [...] } or the questions array alone. Exit 2 when a gate refuses.
 //     The gates run in the current directory (or --root), as the live hook runs in the session's: the run prints the project store it judged,
-//     and refuses a directory with none, where the grounding gates would pass without reading anything (KIT-T1700).
+//     or, in a directory with none, that the grounding check was skipped, as the live gate reads nothing there (KIT-T1700, KIT-T1730).
 //   q gates question --check "<label>" ["<label>" ...]   dry run of the question-grounded gate (KIT-T1101): per label,
 //     the decisions and open tickets the gate's own matcher finds, so the citations are written before the call.
 //   q gates question --check-text "<question text>" [...]   dry run of the clause rule (KIT-T1215): per text, the
@@ -13,7 +13,7 @@
 //   q gates agent --draft <file.json>   dry run of every dispatch check of an Agent call, with the paste-ready difficulty tag (KIT-T1733)
 //     both in q-gates-dry.mjs; exit 2 when a gate refuses.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { draftStore } from '../hooks/lib/draft-store.mjs';
 import { gateNames, gateText } from '../hooks/lib/gate-protocol.mjs';
 import { consolidatedBlock, runQuestionGates } from '../hooks/lib/question-gates-run.mjs';
@@ -86,9 +86,12 @@ async function checkDraft(file, dir, { out, err }) {
     err.write('q gates question --draft: the file holds no questions array\n');
     return 1;
   }
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+    err.write(`q gates question --draft: ${dir} is not a directory, so no gate can run there\n`);
+    return 1;
+  }
   const store = draftStore(dir);
   const { blocks, context } = await runQuestionGates({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, cwd: dir }, { cwd: dir });
-  if (!store.found) blocks.push({ gate: 'question-grounded (no project store)', text: store.text });
   const summary = Array.isArray(draft) ? null : draft.summary;
   const notes = [];
   if (summary !== null && summary !== undefined) {
@@ -101,7 +104,7 @@ async function checkDraft(file, dir, { out, err }) {
     notes.push(termWarningMessage(summaryTermWarnings(summary, questions, termDocs(store.found ? store.root : dir))));
   }
   const warnings = notes.filter(Boolean);
-  if (store.found) out.write(`NOTE: ${store.text}\n`);
+  out.write(`NOTE: ${store.found ? '' : 'question-grounded SKIPPED (not applicable): '}${store.text}\n`);
   if (blocks.length) {
     out.write(consolidatedBlock(blocks));
     for (const w of warnings) out.write(`\n${w}\n`);

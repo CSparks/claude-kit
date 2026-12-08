@@ -1,5 +1,5 @@
-// draft-store — the project store a `q gates question --draft` dry run judges, found the way the live question-grounded gate
-// finds it: the git root of the directory the gates run in, adopted only when it holds `.ai` (KIT-T1700).
+// draft-store — the project store a `q gates` dry run judges, found the way the live question-grounded gate finds it: the git
+// root of the directory the gates run in, adopted only when it holds `.ai` (KIT-T1700). The caller decides what none means.
 //
 //   draftStore(dir) -> { found: false, dir, text }                  no adopted project there: the grounding gates judge nothing
 //                   -> { found: true, root, decisions, tickets, text }   the store the matchers read, with its in-force counts
