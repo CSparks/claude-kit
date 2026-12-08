@@ -11,13 +11,14 @@ import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { resolveEngine } from './db-engine.mjs';
 import { cacheDir } from './q-server-proto.mjs';
-import { extractSymbols } from './code-index-extract.mjs';
+import { CLASSIFY_STAMP, extractSymbols } from './code-index-extract.mjs';
 import { aiPaths, aiTopFiles, changedPaths, describe, gitStates, indexRoots, listIndexable } from './code-index-source.mjs';
 
 export { listIndexable };
 
 const BINARY_PROBE = 4096;
 const META_KEY = 'git';
+const STAMP_KEY = 'classify';
 
 const SCHEMA = `
 PRAGMA busy_timeout = 5000;
@@ -70,6 +71,7 @@ function apply(db, stale, gone, state) {
       insertFile(db, f, buf.toString('utf8'));
     }
     if (state) db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [META_KEY, JSON.stringify(state)]);
+    db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [STAMP_KEY, CLASSIFY_STAMP]);
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');
@@ -132,7 +134,8 @@ export async function refreshIndex(root, { files, dbPath = indexDbPath(root), ti
   }
   const roots = indexRoots(root);
   const cur = files ? null : await gitStates(roots);
-  const prevRow = cur && db.all('SELECT value FROM meta WHERE key = ?', [META_KEY])[0];
+  const stamped = db.all('SELECT value FROM meta WHERE key = ?', [STAMP_KEY])[0]?.value === CLASSIFY_STAMP;
+  const prevRow = cur && stamped && db.all('SELECT value FROM meta WHERE key = ?', [META_KEY])[0];
   let plan = prevRow ? gitSync(db, root, roots, JSON.parse(prevRow.value), cur, tickets) : null;
   let listed = files;
   if (!plan) {

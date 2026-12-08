@@ -15,6 +15,7 @@ import { globToRegExp } from '../hooks/lib/exclusions.mjs';
 import { grepPattern } from './q-grep-pattern.mjs';
 import { addPath, pathHintRows, strayPathRows, unindexedPath } from './q-code-paths.mjs';
 import { scanPathRows } from './q-scan-path.mjs';
+import { leftOutHint } from './q-left-out.mjs';
 import { dropLegacy, legacyTest } from './q-legacy.mjs';
 import { multilineRegex, multilineSpans, renderSpans } from './q-multiline.mjs';
 import { answerHeader, wholeHitTester } from './q-code-rank.mjs';
@@ -464,8 +465,10 @@ export async function codeVerbRows(cmd, args, root, refresh = refreshIndex, { sc
   const missing = uncheckedFrameworks(root);
   const names = missing.map((m) => `${m.name} (${m.path})`).join(', ');
   const notChecked = missing.length ? [{ loc: '', text: `NOT searched: framework submodule ${names} is not checked out here, so "no results" proves nothing about it (git submodule update --init)` }] : [];
-  return [...rows, ...notChecked, ...(cmd === 'code' ? [...outsideIndexHint(args), ...emptyHint()] : [])];
+  const left = cmd === 'code' || cmd === 'file' ? leftOutHint(args, root) : [];
+  return [...rows, ...notChecked, ...(cmd === 'code' ? outsideIndexHint(args) : []), ...left, ...(cmd === 'code' ? emptyHint() : [])];
 }
+
 
 // A grep habit starts from an empty answer: name every q form that widens it, so none is a reason to grep.
 const emptyHint = () => [{ loc: '', text: 'No hits: try --regex (a|b alternation) or -i, a wider --path, -C 2 for context lines; work items are `q fts <terms> [--any]`, one item `q show <id>`. Never grep.' }];

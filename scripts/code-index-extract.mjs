@@ -8,7 +8,9 @@
 // Symbol types: fn struct enum trait type mod const macro impl use class var section heading.
 
 const LANG = {
-  rs: 'rust', wgsl: 'wgsl', glsl: 'glsl', rhai: 'rhai', py: 'py', go: 'go', java: 'java', c: 'c', h: 'c', cpp: 'cpp', hpp: 'cpp',
+  rs: 'rust', wgsl: 'wgsl', glsl: 'glsl', rhai: 'rhai', py: 'py', go: 'go', java: 'java', c: 'c', h: 'c',
+  cpp: 'cpp', hpp: 'cpp', cc: 'cpp', cxx: 'cpp', hh: 'cpp', hxx: 'cpp', ipp: 'cpp', inl: 'cpp', tpp: 'cpp', mm: 'cpp',
+  s: 'asm', asm: 'asm', cmake: 'cmake', bat: 'bat', cmd: 'bat',
   js: 'js/ts', mjs: 'js/ts', cjs: 'js/ts', jsx: 'js/ts', ts: 'js/ts', tsx: 'js/ts', vue: 'js/ts', svelte: 'js/ts',
   cs: 'cs', kt: 'kt', swift: 'swift', rb: 'rb', php: 'php', sql: 'sql', sh: 'sh', ps1: 'ps1', css: 'css', scss: 'css', html: 'html',
   md: 'md', txt: 'txt', rst: 'rst', toml: 'toml', json: 'json', yaml: 'yaml', yml: 'yaml', ron: 'ron', ini: 'ini', cfg: 'ini',
@@ -17,6 +19,9 @@ const DOC = new Set(['md', 'txt', 'rst']);
 const CONFIG = new Set(['toml', 'json', 'yaml', 'yml', 'ron', 'ini', 'cfg']);
 const SKIP_NAMES = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/;
 const CARGO_LOCK = /(?:^|\/)Cargo\.lock$/;
+
+/** Names the file types the index covers: a cache stamped with another value is re-listed whole, so a type added here reaches files already in the tree. */
+export const CLASSIFY_STAMP = Object.keys(LANG).sort().join(',');
 
 /** The indexed language a `--lang` token names: a language (`rust`) or a file extension (`rs`, `mjs`). */
 export const langOfToken = (token) => (Object.values(LANG).includes(token) ? token : LANG[token.toLowerCase()] || token);

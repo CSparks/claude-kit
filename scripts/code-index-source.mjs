@@ -3,7 +3,7 @@
 // cache) plus the HEAD it was taken at, so a warm call never walks the tree. A root that is not
 // a git repo falls back to the full walk. Paths are root-relative with the framework prefix.
 
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { execFile, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { SKIP_DIRS } from './tree-walk.mjs';
@@ -121,6 +121,49 @@ function universeOf(r) {
   const listed = git(r.dir, ['ls-files', '-co', '--exclude-standard', '-z']);
   const code = listed === null ? [...walk(r.dir, '')] : listed.split('\0').filter(Boolean);
   return [...code.map((p) => r.prefix + p), ...aiPaths(r.dir, r.prefix), ...aiTopFiles(r.dir, r.prefix)];
+}
+
+const PROBE_BYTES = 4096;
+
+function isText(abs) {
+  let fd;
+  try {
+    fd = openSync(abs, 'r');
+    const buf = Buffer.alloc(PROBE_BYTES);
+    return !buf.subarray(0, readSync(fd, buf, 0, PROBE_BYTES, 0)).includes(0);
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+const NO_EXTENSION = '(no extension)';
+const extOf = (rel) => { const name = rel.split('/').pop(); return name.includes('.') ? `.${name.split('.').pop().toLowerCase()}` : NO_EXTENSION; };
+
+/**
+ * What the index leaves out of the repo's files on purpose, for a search with no hits to name:
+ * { types: [[extension, count]] the text file types it skips, most files first; tooLarge: [rel] the files over the size cap }.
+ * A type whose first file is binary (png, wav) is not listed.
+ */
+export function leftOut(root) {
+  const counts = new Map();
+  const tooLarge = [];
+  for (const r of indexRoots(root)) {
+    for (const rel of universeOf(r)) {
+      if (AI_ITEM.test(rel)) continue;
+      if (classify(rel)) {
+        try { if (statSync(join(root, rel)).size > MAX_BYTES) tooLarge.push(rel); } catch { /* gone: nothing to name */ }
+        continue;
+      }
+      const ext = extOf(rel);
+      const seen = counts.get(ext);
+      if (seen) seen.n++;
+      else counts.set(ext, { n: 1, text: isText(join(root, rel)) });
+    }
+  }
+  const types = [...counts].filter(([, v]) => v.text).map(([ext, v]) => [ext, v.n]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return { types, tooLarge };
 }
 
 /** Every indexable file of the repo and its framework submodules. */
