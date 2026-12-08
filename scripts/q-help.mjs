@@ -4,6 +4,7 @@
 import { CONFIRMATION_DAYS } from './q-inbox.mjs';
 import { DEFAULT_DAYS as RECENT_DAYS } from './q-recent.mjs';
 import { MS_PER_SECOND, SCAN_BUDGET_MS } from './q-scan-dir.mjs';
+import { DEFAULT_LINES } from './q-lines.mjs';
 
 const CONTINUATION = /^\s{3,}\S/;
 
@@ -48,8 +49,14 @@ export const QUERY_SURFACE = `usage: q.mjs [--json] [--no-db] [--root <dir>] <qu
                               --repo <project|dir>  --project, or --dir when it is a directory (bare --repo = the cwd repo, a no-op)
                               --dir <path>  another tree: inside a git work tree it is answered from that checkout's index (paths absolute);
                               logs, build output and plain directories are scanned on demand, stopping after ${SCAN_BUDGET_MS / MS_PER_SECOND} s with a notice
+                              --rev <rev>  search the files as COMMITTED at a revision (HEAD, HEAD~2, a branch, a sha), read from git with no
+                              checkout, e.g. q code ChordBank --rev HEAD --path src/a.cc --path docs (paths read path@rev:line)
                               --registry <crate-version|crate>  search one dependency crate's source (cargo registry or a vendor dir), paths absolute;
                               a bare crate resolves to the one version Cargo.lock pins, e.g. q code force --registry rapier3d-0.25.1 --lang rust
+  lines <file...> [--rev <rev>] [--range A-B|A-|N|-N] [--count] [--limit N]
+                              read a line range of a file (the working copy, or as committed at --rev) or count its lines (--count); any
+                              file, logs outside the index included; no range reads from line 1 up to --limit (default ${DEFAULT_LINES}, 0 = all);
+                              -N = the last N lines, e.g. q lines src/a.cc --rev HEAD --range 10-40 | q lines run.log --count
   sym [<name>] [--type fn,struct,impl,use,mod,…] [--fuzzy] [--lang L] [--path P] [--not-path G] [--glob G] [--registry <crate>]
                               definitions, impls, uses and the mod tree (Rust, WGSL, JS/TS, Python, md, toml; Cargo.lock pins as type package, version in the scope column)
   file <substring|glob> [--not-path G]

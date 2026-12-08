@@ -411,6 +411,7 @@ async function queryOnce(cmd, args, { root, cwdRoot = root || process.cwd(), noD
     const crate = takeRegistry(args).spec !== undefined;
     return { rows: await (crate ? registryRows(cmd, args, { root: cwdRoot }) : codeVerbRows(cmd, args, codeRoot(process.cwd(), root))), cached: false };
   }
+  if (cmd === 'lines') return { rows: (await import('./q-lines.mjs')).linesRows(args, process.cwd()), cached: false };
   if (cmd === 'governing' || cmd === 'drift' || cmd === 'mentions' || cmd === 'topics' || cmd === 'topic') {
     return { rows: fallback(cmd, args, cwdRoot), cached: false };
   }

@@ -16,6 +16,7 @@ import { grepPattern } from './q-grep-pattern.mjs';
 import { addPath, pathHintRows, strayPathRows, unindexedPath } from './q-code-paths.mjs';
 import { scanPathRows } from './q-scan-path.mjs';
 import { leftOutHint } from './q-left-out.mjs';
+import { revRows } from './q-rev.mjs';
 import { dropLegacy, legacyTest } from './q-legacy.mjs';
 import { multilineRegex, multilineSpans, renderSpans } from './q-multiline.mjs';
 import { answerHeader, wholeHitTester } from './q-code-rank.mjs';
@@ -29,14 +30,14 @@ const GAP = '\u0000';
 const DEFAULT_KINDS = ['code', 'doc', 'config'];
 const ALL_KINDS = [...DEFAULT_KINDS, 'ticket'];
 const TYPE_RANK = { fn: 0, struct: 1, enum: 1, trait: 1, class: 1, type: 1, const: 2, var: 2, macro: 2, mod: 3, impl: 4, use: 5, heading: 6, section: 6 };
-const VALUE_FLAGS = new Set(['--kind', '--lang', '--path', '--not-path', '--glob', '-g', '--include', '--type', '--limit', '--project', '--dir', '--repo', '-C', '-A', '-B']);
+const VALUE_FLAGS = new Set(['--kind', '--lang', '--path', '--not-path', '--glob', '-g', '--include', '--type', '--limit', '--project', '--dir', '--repo', '--rev', '-C', '-A', '-B']);
 
 // grep habits whose behaviour q has always: line numbers are shown, the walk is recursive, paths are printed.
 const GREP_NOOP_FLAGS = new Set(['-n', '--line-number', '-r', '-R', '--recursive', '-H', '--with-filename', '--no-heading', '--color=never', '-s']);
 
 const GLOB_FLAGS = new Set(['--glob', '-g', '--include']);
 const ATTACHED_COUNT = /^-([ABC])(\d+)$/;
-const ATTACHED_VALUE = /^(--(?:kind|lang|path|not-path|glob|include|type|limit|project|dir|repo))=(.*)$/;
+const ATTACHED_VALUE = /^(--(?:kind|lang|path|not-path|glob|include|type|limit|project|dir|repo|rev))=(.*)$/;
 
 const cleanPath = (v) => v.replace(/\\/g, '/').replace(/^\.\//, '');
 
@@ -72,6 +73,7 @@ export function parseCodeArgs(rawArgs) {
       else if (a === '--project') flags.project = String(v);
       else if (a === '--dir') flags.dir = String(v);
       else if (a === '--repo') flags.repo = String(v);
+      else if (a === '--rev') flags.rev = String(v);
       else if (a === '--limit') flags.limit = Number(v);
       else if (a === '-C') { flags.before = Number(v) || 0; flags.after = Number(v) || 0; }
       else if (a === '-A') flags.after = Number(v) || 0;
@@ -483,6 +485,11 @@ function outsideIndexHint(args) {
 async function answerRows(cmd, args, root, refresh, scanDisk) {
   const { text, flags } = parseCodeArgs(args);
   if (flags.unknown.length) return unknownFlagRows(cmd, args, flags.unknown, root);
+  if (flags.rev !== undefined) {
+    if (!scanDisk) return [{ loc: '', text: '', fallback: true }];
+    const searchIn = (dir, idx) => verbRows(cmd, text, { ...flags, path: undefined, paths: undefined, anyPaths: undefined, rev: undefined }, dir, async () => idx);
+    return revRows({ cmd, flags, root, searchIn });
+  }
   const target = await resolveTarget(flags, root, refresh);
   if (target.error) return [{ loc: '', text: target.error }];
   flags.path = target.path;

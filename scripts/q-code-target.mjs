@@ -29,7 +29,7 @@ export function repoRelative(root, path) {
 const outsideIndex = (flags, root) => flags.dir === undefined && flags.path && isAbsolutePath(flags.path) && repoRelative(root, flags.path) === flags.path;
 
 export function scansOnDemand(flags, root) {
-  return flags.dir !== undefined || flags.repo !== undefined || outsideIndex(flags, root);
+  return flags.dir !== undefined || flags.repo !== undefined || flags.rev !== undefined || outsideIndex(flags, root);
 }
 
 const projectTarget = (name, flags) => {
