@@ -53,11 +53,9 @@ function readDraft(file, label, err) {
   }
 }
 
-function missingStore(dir, out) {
-  const store = draftStore(dir);
-  if (store.found) return null;
-  out.write(`REFUSED: ${store.text}\n`);
-  return REFUSED;
+function noteMissingStore(dir, out) {
+  if (draftStore(dir).found) return;
+  out.write(`NOTE: no project store at ${dir}: each check ran as its live hook does there, so one that needs a project store judged nothing. Run from the project's directory, or add --root <project dir>, to judge a project.\n`);
 }
 
 export async function replyDraft(file, { cwd, transcript, out, err }) {
@@ -67,8 +65,7 @@ export async function replyDraft(file, { cwd, transcript, out, err }) {
     err.write('q gates reply --draft: the file holds no reply text\n');
     return 1;
   }
-  const refused = missingStore(cwd, out);
-  if (refused) return refused;
+  noteMissingStore(cwd, out);
   const run = await runReplyGates({ reply, cwd, ...(transcript ? { transcript } : {}) });
   out.write(run.transcript
     ? `NOTE: the turn was read from ${run.transcript}; pass ${TRANSCRIPT_FLAG} <file> to judge another session.\n`
@@ -113,8 +110,7 @@ export async function agentDraft(file, { cwd, transcript, out, err }) {
     err.write('q gates agent --draft: the file holds no "prompt"\n');
     return 1;
   }
-  const refused = missingStore(cwd, out);
-  if (refused) return refused;
+  noteMissingStore(cwd, out);
   const input = { description: draft.description, prompt: draft.prompt, model: draft.model, subagent_type: draft.subagent_type };
   const run = await runAgentGates({ input, cwd, ...(transcript ? { transcript } : {}) });
   const guarded = run.blocks.some((b) => b.gate === 'dispatch-guard');

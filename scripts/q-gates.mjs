@@ -86,10 +86,6 @@ async function checkDraft(file, dir, { out, err }) {
     err.write('q gates question --draft: the file holds no questions array\n');
     return 1;
   }
-  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
-    err.write(`q gates question --draft: ${dir} is not a directory, so no gate can run there\n`);
-    return 1;
-  }
   const store = draftStore(dir);
   const { blocks, context } = await runQuestionGates({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, cwd: dir }, { cwd: dir });
   const summary = Array.isArray(draft) ? null : draft.summary;
@@ -138,6 +134,11 @@ export async function runGates(args, { out = process.stdout, err = process.stder
     const [, , file] = args;
     if (!file) {
       err.write(`q gates ${name} --draft: give the draft file, e.g. ${dryRun.usage}\n`);
+      return 1;
+    }
+    // A gate that cannot start reads as a pass, so a directory no process can run in is refused first.
+    if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+      err.write(`q gates ${name} --draft: ${cwd} is not a directory, so no gate can run there\n`);
       return 1;
     }
     return dryRun.run(file, { cwd, transcript: transcriptArg(args), out, err });

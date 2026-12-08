@@ -1,6 +1,7 @@
 // gate dry runs (KIT-T1733): `q gates reply --draft` and `q gates agent --draft` decide as the live hooks do on the same
 // input, a block and a pass alike, and leave nothing behind: no filed ticket, no remembered block, no SESSION note, no
 // registered writer. The dry run goes first each time, so a live block after it proves the run consumed no block-once.
+// A directory with no project store is judged as the live hooks judge it, and the run says there is none (KIT-T1831).
 // Run: node hooks/gate-dry-run.test.mjs
 
 import { execFileSync } from 'node:child_process';
@@ -13,6 +14,7 @@ import { runGates } from '../scripts/q-gates.mjs';
 
 const { ok, done } = reporter('gate-dry-run');
 const REFUSED = 2;
+const UNUSABLE = 1;
 const MINUTE_MS = 60000;
 const RUN = `${process.pid}-${Date.now()}`;
 
@@ -55,7 +57,7 @@ try {
   const repo = repoWithAnchor();
   const dir = tmpDir('dry-tx-');
   const draft = (name, text) => { const f = join(dir, name); writeFileSync(f, text); return f; };
-  const stop = (script, tx, reply) => hook(script, { hook_event_name: 'Stop', session_id: tx.replace(/^.*[\\/]|\.jsonl$/g, ''), transcript_path: tx, last_assistant_message: reply }, repo, liveEnv);
+  const stop = (script, tx, reply, cwd = repo, env = liveEnv) => hook(script, { hook_event_name: 'Stop', session_id: tx.replace(/^.*[\\/]|\.jsonl$/g, ''), transcript_path: tx, last_assistant_message: reply }, cwd, env);
 
   const ask = 'The mesher lane is half done. Want me to wire the second lane too?';
   const txAsk = transcript(dir, 'Carry on with the mesher.', Date.now() - MINUTE_MS);
@@ -105,11 +107,6 @@ try {
   ok('reply dry run: open faults with no agent working them are refused by open-fault-dispatch', dryFault.code === REFUSED && dryFault.out.includes('== open-fault-dispatch =='));
   ok('live open-fault-dispatch blocks the same reply after the dry run', stop('open-fault-dispatch.mjs', txFault, faults).code === REFUSED);
 
-  const bare = tmpDir('dry-bare-');
-  execFileSync('git', ['init', '-q'], { cwd: bare });
-  const none = await capture(['reply', '--draft', draft('none.txt', fine), '--transcript', txFine], bare);
-  ok('reply dry run: a directory with no project store is refused, never passed', none.code === REFUSED && /no project store/.test(none.out) && !/PASS/.test(none.out));
-
   const mismatch = assessFields({ systems: 2, root: 'area', proof: 'numeric', ref: 'yes', coupling: 'own', context: 'm' });
   ok('assessFields derives the tier from the sum', mismatch.tag === '[difficulty: medium; systems=2 root=area proof=numeric ref=yes coupling=own context=m]' && mismatch.family === 'sonnet');
   ok('assessFields names a missing field and gives no tag', assessFields({ systems: 2, root: 'area' }).tag === '' && /proof= is missing/.test(assessFields({ systems: 2 }).problems.join(';')));
@@ -133,6 +130,35 @@ try {
   mkdirSync(holders, { recursive: true });
   ok('agent dry run registered no writer; the live pass did', heldBefore === 0 && readdirSync(holders).length > 0);
   ok('the gate texts name both dry runs', (await capture(['reply'], repo)).out.includes('q gates reply --draft') && (await capture(['agent'], repo)).out.includes('q gates agent --draft'));
+
+  const thirdParty = tmpDir('dry-bare-');
+  execFileSync('git', ['init', '-q'], { cwd: thirdParty });
+  const noGit = tmpDir('dry-nogit-');
+  const catchAll = project('UNB');
+  process.env.CLAUDE_KIT_UNBOUNDED_AI = join(catchAll, '.ai');
+  const passed = (r) => r.code === 0 && /no project store/.test(r.out) && /PASS/.test(r.out) && !/REFUSED/.test(r.out);
+
+  for (const [where, cwd] of [['a third-party git root', thirdParty], ['a directory with no git root', noGit]]) {
+    const reply = await capture(['reply', '--draft', draft('bare-fine.txt', fine), '--transcript', txFine], cwd);
+    ok(`reply dry run: ${where} with no store passes a plain reply and says there is no store`, passed(reply), reply.out + reply.err);
+    const agent = await capture(['agent', '--draft', agentDraft('bare.json', rightTier), '--transcript', txAgent], cwd);
+    ok(`agent dry run: ${where} with no store passes and says there is no store`, passed(agent), agent.out + agent.err);
+  }
+
+  const filedBefore = tickets().length;
+  const txBare = transcript(dir, 'Carry on with the mesher.', Date.now() - MINUTE_MS);
+  const bareAsk = await capture(['reply', '--draft', draft('bare-ask.txt', ask), '--transcript', txBare], thirdParty);
+  ok('reply dry run: with no project store a check the live hook runs there still refuses', bareAsk.code === REFUSED && bareAsk.out.includes('== prose-ask-gate ==') && /no project store/.test(bareAsk.out), bareAsk.out);
+  ok('reply dry run: with no project store nothing is filed', tickets().length === filedBefore);
+  const liveBare = stop('prose-ask-gate.mjs', txBare, ask, thirdParty, { ...liveEnv, CLAUDE_KIT_UNBOUNDED_AI: join(catchAll, '.ai') });
+  ok('live prose-ask blocks the same reply in the same directory after the dry run', liveBare.code === REFUSED, liveBare.out);
+
+  const gone = join(noGit, 'no-such-folder');
+  const goneDrafts = [['reply', draft('gone.txt', fine)], ['agent', agentDraft('gone.json', rightTier)], ['question', draft('gone-question.json', '[]')]];
+  for (const [name, file] of goneDrafts) {
+    const missing = await capture([name, '--draft', file], gone);
+    ok(`${name} dry run: a directory that does not exist is unusable input, never a pass`, missing.code === UNUSABLE && /not a directory/.test(missing.err) && !/PASS/.test(missing.out), missing.out + missing.err);
+  }
 } finally {
   cleanup();
 }
