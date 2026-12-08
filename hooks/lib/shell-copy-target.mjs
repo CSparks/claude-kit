@@ -21,7 +21,9 @@
 // backslash, install, the `copy` alias) is uncertain: `writes` then lists every operand, every value glued to an
 // option, and `<operand>/any.rs` (anything may land under a directory operand), so a gate judging them fails closed.
 // A redirect (`> f`, `2>&1`, `< f`) is cut out of the tokens with its target; the caller judges redirects itself.
-// `tokenize` and `isOption` are shared with touch-target.mjs.
+// `tokenize` and `isOption` are shared with touch-target.mjs. PowerShell parameters are read by powershell-parameter.mjs.
+
+import { parameterOf } from './powershell-parameter.mjs';
 
 const SAFE_SHORT = { cp: 'fpvnrR', mv: 'fvn' };
 const SAFE_LONG = { cp: ['--force', '--preserve', '--verbose', '--no-clobber', '--recursive'], mv: ['--force', '--verbose', '--no-clobber'] };
@@ -33,7 +35,7 @@ const GNU_TOOL = /^(?:cp|mv)$/i;
 const PS_TOOL = /^(?:copy-item|move-item)$/i;
 const PS_RECURSE = 'recurse';
 const PS_SWITCHES = ['force', PS_RECURSE];
-const PS_VALUE_PARAMS = ['path', 'destination'];
+const PS_VALUE_PARAMS = ['path', 'literalpath', 'destination'];
 const REDIRECT_FD = /^(?:\d+|&)$/;
 const ENDS_IN_SLASH = /[\\/]$/;
 const NON_ASCII = '\\u0080-\\uffff';
@@ -101,6 +103,8 @@ export function tokenize(text, powershell) {
 const stripSlash = (p) => String(p).replace(/[\\/]+$/, '');
 const baseName = (p) => stripSlash(p).replace(/.*[\\/]/, '');
 export const isOption = (t) => OPTION_START.test(t.v);
+// A PowerShell option token read as a named parameter (the dash may be an en or em dash: PowerShell takes them all).
+const parameterToken = (t) => parameterOf(`-${t.v.slice(1)}`);
 const shapeOf = (source, destination) => ({ sources: [source], destination, landings: [destination], under: [`${stripSlash(destination)}/${baseName(source)}`], recursive: false });
 
 // Sources copied into a directory: each lands at DIR/<its name>. A lone source named by -t has DIR/<name> as destination.
@@ -163,15 +167,17 @@ function psProven(tokens) {
     const t = tokens[i];
     if (!isOption(t)) { positional.push(t.v); continue; }
     if (t.quoted) return null;
-    const colon = t.v.indexOf(':');
-    const name = (colon > 0 ? t.v.slice(1, colon) : t.v.slice(1)).toLowerCase();
-    if (PS_SWITCHES.includes(name) && colon < 0) { recursive = recursive || name === PS_RECURSE; continue; }
+    const parameter = parameterToken(t);
+    if (!parameter) return null;
+    const { name, value: glued } = parameter;
+    if (PS_SWITCHES.includes(name) && glued === null) { recursive = recursive || name === PS_RECURSE; continue; }
     if (!PS_VALUE_PARAMS.includes(name) || named[name] !== undefined) return null;
-    const value = colon > 0 ? t.v.slice(colon + 1) : tokens[++i]?.v;
+    const value = glued ?? tokens[++i]?.v;
     if (!value) return null;
     named[name] = value;
   }
-  const source = named.path ?? positional.shift();
+  if (named.path !== undefined && named.literalpath !== undefined) return null;
+  const source = named.path ?? named.literalpath ?? positional.shift();
   const destination = named.destination ?? positional.shift();
   if (!source || !destination || positional.length || ENDS_IN_SLASH.test(destination)) return null;
   const shape = shapeOf(source, destination);
@@ -203,9 +209,17 @@ function literalOperand(operand) {
   return SUBSTITUTION_MARK.test(literal) ? SUBSTITUTED_OPERAND : literal;
 }
 
+// What an option token may carry as a path: PowerShell reads `-Name` or `-Name:value` (the value after the colon); a word that is no
+// parameter stays whole. Elsewhere the POSIX rules apply (optionValues).
+function optionOperands(t, powershell) {
+  if (!powershell) return optionValues(t.v);
+  const parameter = parameterToken(t);
+  return parameter ? [parameter.value] : [t.v];
+}
+
 /** Every operand as a path a call might write, plus the names a directory operand could receive. */
-function everyOperand(tokens) {
-  const operands = tokens.flatMap((t) => (isOption(t) ? optionValues(t.v) : [t.v])).filter(Boolean).map(literalOperand);
+function everyOperand(tokens, powershell) {
+  const operands = tokens.flatMap((t) => (isOption(t) ? optionOperands(t, powershell) : [t.v])).filter(Boolean).map(literalOperand);
   return operands.flatMap((p) => [p, `${stripSlash(p)}/${ANY_SOURCE_NAME}`]);
 }
 
@@ -237,5 +251,5 @@ export function copyTargets(tool, argText) {
   const plain = !open && tokens.every((t) => !t.impure);
   const supported = powershell || GNU_TOOL.test(tool);
   const proven = plain && supported ? (powershell ? psProven(tokens) : gnuProven(tool, tokens)) : null;
-  return { proven, writes: proven ? [] : everyOperand(tokens) };
+  return { proven, writes: proven ? [] : everyOperand(tokens, powershell) };
 }

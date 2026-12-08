@@ -9,6 +9,7 @@
 // holds a substitution, quoted or not, is unresolved.
 
 import { deleteOperandText, isStatusParameter } from './delete-operands.mjs';
+import { isPathParameter, parameterOf } from './powershell-parameter.mjs';
 import { lex, words } from './shell-lexer.mjs';
 import { expandVariables } from './shell-variables.mjs';
 
@@ -28,10 +29,10 @@ function decidingParts(operand, recursive) {
 // A switch names no file (KIT-T1688): `-f`, `--force`, `-Recurse`, `-Confirm:$false`. A PowerShell path parameter written with a
 // colon (`-Path:x`, `-LiteralPath:x`) names its value; a path parameter followed by its value is two words, the value kept.
 const SWITCH = /^--?[A-Za-z][\w-]*(?::(.*))?$/;
-const PATH_PARAMETER = /^-(?:path|literalpath|lp|pspath):/i;
 const namedOperands = (words) => words.flatMap((w) => {
   if (!SWITCH.test(w)) return [w];
-  return PATH_PARAMETER.test(w) ? [w.slice(w.indexOf(':') + 1)].filter(Boolean) : [];
+  const parameter = parameterOf(w);
+  return parameter && isPathParameter(parameter.name) && parameter.value ? [parameter.value] : [];
 });
 
 // The delete operands no segment of the command resolves to a file: a variable or substitution left in a deciding
