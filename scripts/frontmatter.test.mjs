@@ -18,6 +18,16 @@ assert.ok(splitFrontmatter(CRLF), 'splitFrontmatter must parse CRLF');
   assert.equal(p.open + p.fm + p.close + p.rest, CRLF, 'split must reassemble losslessly');
 }
 
+// A file saved with a UTF-8 byte-order mark (hustle-or-die has tickets that were) still has its frontmatter: the board and
+// the cache must not drop it, and a rewrite keeps the mark.
+{
+  const BOM = `﻿${LF}`;
+  assert.equal(field(frontmatterBlock(BOM), 'id'), 'GG-T001');
+  const p = splitFrontmatter(BOM);
+  assert.ok(p, 'splitFrontmatter must parse a file with a byte-order mark');
+  assert.equal(p.open + p.fm + p.close + p.rest, BOM, 'a rewrite keeps the byte-order mark');
+}
+
 // KIT-T107: a template line whose value is ONLY a trailing comment reads as EMPTY —
 // reconcile-supersede read it as a real pointer and mass-flipped fresh tickets to
 // status: superseded (2026-07-14).

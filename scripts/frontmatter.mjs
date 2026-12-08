@@ -10,16 +10,16 @@
 // already made every CRLF ticket unwritable through the CLI ("no frontmatter block to update").
 
 // The frontmatter block's inner text, or '' when the file has none. Tolerates \r\n on
-// the delimiter lines — Windows editors and autocrlf checkouts produce them routinely.
+// the delimiter lines — Windows editors and autocrlf checkouts produce them routinely — and a leading UTF-8 byte-order mark.
 export function frontmatterBlock(text) {
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const m = text.match(/^﻿?---\r?\n([\s\S]*?)\r?\n---/);
   return m ? m[1] : '';
 }
 
 // Split form for writers that reassemble the file (reconcile-supersede). Returns
 // { open, fm, close, rest } or null when the file has no frontmatter.
 export function splitFrontmatter(text) {
-  const m = text.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
+  const m = text.match(/^(﻿?---\r?\n)([\s\S]*?)(\r?\n---)/);
   if (!m) return null;
   return { open: m[1], fm: m[2], close: m[3], rest: text.slice(m[0].length) };
 }

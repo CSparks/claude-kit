@@ -8,10 +8,11 @@
 //     opts.beforeLoad script run before the page's own scripts (for example, to set localStorage)
 //     opts.actions    scripts run once `until` has appeared; the page is read again 400 ms after the last
 //     opts.limitMs    the longest wait
+//     opts.shot       a path; a PNG of the page (1280 x 900) is written there after the last read
 //   renderedHtml(browser, url, opts)   -> renderPage(...).html
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,8 @@ import { join } from 'node:path';
 const BROWSERS = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'];
 const POLL_MS = 250;
 const SETTLE_MS = 400;
+const VIEW_WIDTH = 1280;
+const VIEW_HEIGHT = 900;
 const DEFAULT_LIMIT_MS = 45000;
 const READ_HTML = 'document.documentElement.outerHTML';
 const READ_TEXT = 'document.body ? document.body.innerText : ""';
@@ -66,7 +69,7 @@ function session(socket) {
   return { send, evaluate };
 }
 
-export async function renderPage(browser, url, { until, beforeLoad, actions = [], limitMs = DEFAULT_LIMIT_MS } = {}) {
+export async function renderPage(browser, url, { until, beforeLoad, actions = [], limitMs = DEFAULT_LIMIT_MS, shot } = {}) {
   const profile = mkdtempSync(join(tmpdir(), 'kit-browser-'));
   const debugPort = await freePort();
   const child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
@@ -78,6 +81,7 @@ export async function renderPage(browser, url, { until, beforeLoad, actions = []
     await new Promise((resolve, reject) => { socket.addEventListener('open', resolve); socket.addEventListener('error', reject); });
     const { send, evaluate } = session(socket);
     await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: VIEW_WIDTH, height: VIEW_HEIGHT, deviceScaleFactor: 1, mobile: false });
     if (beforeLoad) await send('Page.addScriptToEvaluateOnNewDocument', { source: beforeLoad });
     await send('Page.navigate', { url });
     const read = async () => { html = await evaluate(READ_HTML); text = await evaluate(READ_TEXT); };
@@ -89,6 +93,7 @@ export async function renderPage(browser, url, { until, beforeLoad, actions = []
       for (const action of actions) { await evaluate(action); await pause(SETTLE_MS); }
       await read();
     }
+    if (shot) writeFileSync(shot, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     socket.close();
   } finally {
     stopTree(child);
