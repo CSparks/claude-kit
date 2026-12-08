@@ -8,9 +8,13 @@
 //   answerQuestion(dir, idOrPrefix, { text, session?, at? }) -> the record; a new answer is added after the earlier ones
 //   dismissQuestion(dir, idOrPrefix, { reason, session?, at? }) -> the record; "this was not a question"
 //   markSeen(dir, at?)                           -> every answer up to `at` counts as seen
+//   setProject(dir, idOrPrefix, project)         -> the record, filed under the right project
+//   unannounced(dir, now?)                       -> answered records whose newest answer no reply has announced yet (48 h window)
+//   markTold(dir, ids, { session?, at? })        -> those answers count as announced
 //   readState(dir)                               -> { records, seenUpTo }; records newest first, open ones on top
 //   openFor(dir, session)                        -> the open (unanswered, not dismissed) records of one session
-//   summaryLine(dir, now?)                       -> one line for a session start, or '' when there is nothing to say
+//   questionCounts(dir)                          -> { open, answered, dismissed, total, unseen, seenUpTo }
+//   summaryLine(dir, where?)                     -> one line for a session start, or '' when there is nothing to say
 //   recordStatus(record)                         -> 'open' | 'answered' | 'dismissed'
 //   readConfig(dir) / writeConfig(dir, patch)    -> { notify: boolean }, off until turned on
 
@@ -53,9 +57,11 @@ export function readState(dir) {
   const byId = new Map();
   let seenUpTo = '';
   for (const e of readEvents(dir)) {
-    if (e.t === 'asked' && !byId.has(e.id)) byId.set(e.id, { id: e.id, asked: e.at, project: e.project, session: e.session, key: e.key, words: e.words, message: e.message, source: e.source, answers: [], dismissed: null });
+    if (e.t === 'asked' && !byId.has(e.id)) byId.set(e.id, { id: e.id, asked: e.at, project: e.project, session: e.session, key: e.key, words: e.words, message: e.message, source: e.source, answers: [], dismissed: null, toldAt: '' });
     else if (e.t === 'answered') byId.get(e.id)?.answers.push({ at: e.at, by: e.session, text: e.text });
     else if (e.t === 'dismissed' && byId.has(e.id)) byId.get(e.id).dismissed = { at: e.at, reason: e.reason };
+    else if (e.t === 'project' && byId.has(e.id)) byId.get(e.id).project = e.project;
+    else if (e.t === 'told') for (const id of e.ids || []) { const r = byId.get(id); if (r && e.at > r.toldAt) r.toldAt = e.at; }
     else if (e.t === 'seen' && e.at > seenUpTo) seenUpTo = e.at;
   }
   const records = [...byId.values()].sort((a, b) => RANK[recordStatus(a)] - RANK[recordStatus(b)] || String(activity(b)).localeCompare(String(activity(a))));
@@ -97,17 +103,39 @@ export function dismissQuestion(dir, idOrPrefix, { reason, session = 'cli', at =
 
 export const markSeen = (dir, at = new Date().toISOString()) => append(dir, { t: 'seen', at });
 
+export function setProject(dir, idOrPrefix, project) {
+  const record = resolve(dir, idOrPrefix);
+  append(dir, { t: 'project', id: record.id, at: new Date().toISOString(), project: String(project).trim() });
+  return resolve(dir, record.id);
+}
+
+const newestAnswer = (record) => record.answers.at(-1)?.at || '';
+const recent = (record, now) => now - Date.parse(newestAnswer(record)) <= UNSEEN_WINDOW_MS;
+
+/** Answers given after the question was recorded in a live session and not yet announced in any reply; backfilled ones were given in the conversation. */
+export const unannounced = (dir, now = Date.now()) => readState(dir).records
+  .filter((r) => r.source !== 'backfill' && r.answers.length && newestAnswer(r) > r.toldAt && recent(r, now))
+  .sort((a, b) => newestAnswer(a).localeCompare(newestAnswer(b)));
+
+export const markTold = (dir, ids, { session = 'cli', at = new Date().toISOString() } = {}) => append(dir, { t: 'told', ids, at, session });
+
 export const openFor = (dir, session) => readState(dir).records.filter((r) => r.session === session && recordStatus(r) === 'open');
 
-export function summaryLine(dir, now = Date.now()) {
+/** Exact counts for every view: an answer is unseen until a view of the question list marks it seen on disk. */
+export function questionCounts(dir) {
   const { records, seenUpTo } = readState(dir);
-  const open = records.filter((r) => recordStatus(r) === 'open').length;
-  const unseen = records.filter((r) => r.answers.length && r.answers.at(-1).at > seenUpTo && now - Date.parse(r.answers.at(-1).at) <= UNSEEN_WINDOW_MS).length;
+  const count = (status) => records.filter((r) => recordStatus(r) === status).length;
+  return { open: count('open'), answered: count('answered'), dismissed: count('dismissed'), total: records.length, unseen: records.filter((r) => newestAnswer(r) > seenUpTo).length, seenUpTo };
+}
+
+/** One line for a session start or `/standup`; `where` is the address of the question list. */
+export function summaryLine(dir, where = join(dir, 'index.html')) {
+  const { open, unseen } = questionCounts(dir);
   if (!open && !unseen) return '';
   const parts = [];
   if (unseen) parts.push(`${unseen} answer${unseen === 1 ? '' : 's'} to your questions not yet seen`);
   if (open) parts.push(`${open} question${open === 1 ? '' : 's'} still unanswered`);
-  return `${parts.join(', ')}: open ${join(dir, 'index.html')}`;
+  return `${parts.join(', ')}: open ${where}`;
 }
 
 export function readConfig(dir) {

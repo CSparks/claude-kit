@@ -5,9 +5,17 @@
 //   dismissCommand(record)    -> `asked dismiss <id> "<why this is not a question>"`
 //   recordedNotice(records)   -> context for the session right after the questions were recorded
 //   pendingNotice(records)    -> the Stop block text for questions still unanswered
+//   answersNotice(records, page) -> context asking the session to open its reply with one line of answers Chris has not seen
 
 const SHOWN = 3;
 const WORDS_SHOWN = 200;
+const QUESTION_SHOWN = 60;
+const ANSWER_SHOWN = 160;
+
+const clip = (text, max) => {
+  const flat = String(text).replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+};
 
 export const answerCommand = (r) => `asked answer ${r.id} "<the answer in plain words, a few sentences>"`;
 export const dismissCommand = (r) => `asked dismiss ${r.id} "<why this is not a question>"`;
@@ -19,6 +27,15 @@ export const recordedNotice = (records) => [
   `[asked] Chris's ${records.length === 1 ? 'question was' : 'questions were'} recorded word for word on his question page. Answer ${records.length === 1 ? 'it' : 'each'} in your reply, then attach the answer so it outlives the scrollback:`,
   ...records.slice(0, SHOWN).map(entry),
 ].join('\n') + more(records);
+
+const answerEntry = (r) => `"${clip(r.words, QUESTION_SHOWN)}" (${r.project}): ${clip(r.answers.at(-1).text, ANSWER_SHOWN)}`;
+
+export const answersLine = (records, page) => `Answers since your last message: ${records.slice(0, SHOWN).map(answerEntry).join(' | ')}${records.length > SHOWN ? ` | +${records.length - SHOWN} more` : ''}. All answers: ${page}`;
+
+export const answersNotice = (records, page) => [
+  `[asked] ${records.length === 1 ? 'An answer' : 'Answers'} to Chris's earlier questions came in that he has not seen. Begin your reply with this line, unchanged, on a line of its own, then carry on with his message:`,
+  answersLine(records, page),
+].join('\n');
 
 export const pendingNotice = (records) => [
   `Unanswered question${records.length === 1 ? '' : 's'} from Chris, recorded on his question page with no answer attached (KIT-T1821). He reads answers there, not in the scrollback. Attach each answer, short and in plain words, then finish:`,

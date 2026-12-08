@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { excludedAmong } from './lib/excluded-trees.mjs';
 import { hookLimitMs } from './lib/hook-limits.mjs';
 import { recordHeartbeat } from './lib/gate-heartbeat.mjs';
+import { blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/riders.mjs';
 
 const MICROS_PER_MS = 1000;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -196,6 +197,17 @@ export async function reportHookCrash(scriptName, results) {
   }
 }
 
+// Runs the riders that follow `carrier` (lib/riders.mjs) with the carrier's payload; each result is tagged with its script.
+function runRiders(payload, carrier) {
+  return ridersFor(payload.hook_event_name, carrier)
+    .filter((rider) => existsSync(resolve(HERE, rider.script)) && (!rider.everyMs || dueNow(rider.script, rider.everyMs)))
+    .map((rider) => rider.script)
+    .map((script) => {
+      recordHeartbeat(payload, script);
+      return { script, result: runHook(resolve(HERE, script), payload, hookLimitMs(script)) };
+    });
+}
+
 export async function main() {
   const scriptName = process.argv[2] || '';
   if (!/^[a-z0-9-]+\.mjs$/.test(scriptName) || scriptName === 'compat-run.mjs' || scriptName === 'compat-core.mjs') {
@@ -211,6 +223,8 @@ export async function main() {
   // hooks.json can name a hook the sealed runtime does not carry yet (wiring edited ahead of the
   // publish): that hook is simply not live yet, so nothing runs and nothing is reported.
   if (!existsSync(scriptPath)) process.exit(0);
+  // A rider runs after its carrier (lib/riders.mjs); a wiring line that names it directly adds nothing.
+  if (isRider(scriptName)) process.exit(0);
 
   const started = Date.now();
   const limitMs = hookLimitMs(scriptName);
@@ -223,20 +237,26 @@ export async function main() {
   recordHeartbeat(payload, scriptName);
   const isCodex = Boolean(process.env.PLUGIN_ROOT);
   const payloads = isCodex ? codexFilePayloads(payload, scriptName) : [payload];
-  const results = payloads.map((item) => runHook(scriptPath, item, Math.max(1, limitMs - (Date.now() - started))));
+  const carried = payloads.map((item) => runHook(scriptPath, item, Math.max(1, limitMs - (Date.now() - started))));
+  await reportHookCrash(scriptName, carried);
+  const riders = isCodex ? [] : runRiders(payload, scriptName);
+  for (const rider of riders) await reportHookCrash(rider.script, [rider.result]);
+  const results = [...carried, ...riders.map((rider) => rider.result)];
   const hung = results.some(timedOut);
   const failed = results.find((result) => !timedOut(result) && (result.error || (result.status ?? 1) !== 0));
-  await reportHookCrash(scriptName, results);
   if (hung && !failed) {
     for (const result of results.filter((r) => !timedOut(r))) if (result.stdout) process.stdout.write(result.stdout);
     failOpen(scriptName, limitMs);
   }
 
   if (!isCodex || failed) {
-    for (const result of results) {
-      if (result.stdout) process.stdout.write(result.stdout);
-      if (result.stderr) process.stderr.write(result.stderr);
-    }
+    const blocked = failed && failed.status === 2;
+    const stdouts = results.map((result) => result.stdout);
+    if (blocked) process.stdout.write(stdouts.filter(Boolean).join(''));
+    else process.stdout.write(mergeStdout(stdouts));
+    for (const result of results) if (result.stderr) process.stderr.write(result.stderr);
+    const riderText = blocked ? blockedContext(riders.map((rider) => rider.result.stdout)) : '';
+    if (riderText) process.stderr.write(`${riderText}\n`);
     if (failed?.error) process.stderr.write(`${failed.error.message}\n`);
     process.exit(failed ? (failed.status ?? 1) : 0);
   }

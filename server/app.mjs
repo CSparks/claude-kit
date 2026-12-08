@@ -5,10 +5,12 @@
 import express from 'express';
 import cors from 'cors';
 import { mountRoutes } from './routes/index.mjs';
+import { activity } from './lib/activity.mjs';
 
 export function buildApp(config) {
   const app = express();
   app.disable('x-powered-by');
+  if (config.webDir) app.use(activity(config.webDir));
   app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json());
   mountRoutes(app, config);

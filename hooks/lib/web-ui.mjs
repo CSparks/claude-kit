@@ -1,0 +1,115 @@
+// web-ui — the hook-side half of the kit web UI that runs whenever a Claude session or agent runs (KIT-D185, KIT-T291).
+// One server per machine (server/index.mjs) on 127.0.0.1; any hook may call ensureUp, which never waits for it and never throws.
+// The server writes its lease when it listens and ends itself after IDLE_MS with no hook or request touching `active`.
+//
+//   webDir(home?)                        -> `<claude home>/claude-kit-web`
+//   DEFAULT_PORT                         -> the known address's port
+//   touchActive(dir)                     -> a hook or request ran: the server stays up
+//   readLease(dir) / liveLease(dir)      -> { pid, port, root, startedAt }; live = the process still exists
+//   webUrl(dir, path?)                   -> the server's address (its lease port, else the default port)
+//   ensureUp({ dir, serverFile })        -> 'running' | 'started' | 'busy' | 'failed': starts the server when there is no live lease
+//   addressTold(dir) / markAddressTold(dir) -> Chris has been told the address once
+
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export const DEFAULT_PORT = 4319;
+export const HOST = '127.0.0.1';
+const DIR_NAME = 'claude-kit-web';
+const ACTIVE = 'active';
+const LEASE = 'server.json';
+const STARTING = 'starting.lock';
+const TOLD = 'address-told';
+const START_LOCK_MS = 20 * 1000;
+
+export const webDir = (home = process.env.CLAUDE_HOME || join(homedir(), '.claude')) => join(home, DIR_NAME);
+
+function touch(file) {
+  const now = new Date();
+  try {
+    utimesSync(file, now, now);
+  } catch {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, '');
+  }
+}
+
+export const touchActive = (dir) => touch(join(dir, ACTIVE));
+
+export function activeAgeMs(dir, now = Date.now()) {
+  try {
+    return now - statSync(join(dir, ACTIVE)).mtimeMs;
+  } catch {
+    return Infinity;
+  }
+}
+
+export function readLease(dir) {
+  try {
+    const lease = JSON.parse(readFileSync(join(dir, LEASE), 'utf8'));
+    return Number.isInteger(lease.pid) && Number.isInteger(lease.port) ? lease : null;
+  } catch {
+    return null;
+  }
+}
+
+export function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+export function liveLease(dir) {
+  const lease = readLease(dir);
+  return lease && pidAlive(lease.pid) ? lease : null;
+}
+
+export const webUrl = (dir, path = '/') => `http://${HOST}:${readLease(dir)?.port ?? DEFAULT_PORT}${path}`;
+
+function takeStartLock(dir, now) {
+  const lock = join(dir, STARTING);
+  try {
+    writeFileSync(lock, String(process.pid), { flag: 'wx' });
+    return true;
+  } catch {
+    try {
+      if (now - statSync(lock).mtimeMs < START_LOCK_MS) return false;
+      rmSync(lock, { force: true });
+      writeFileSync(lock, String(process.pid), { flag: 'wx' });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+export const releaseStartLock = (dir) => rmSync(join(dir, STARTING), { force: true });
+
+/** Starts the server detached and hidden unless a live lease exists; two callers at once start one (the lock, then the port). */
+export function ensureUp({ dir, serverFile, now = Date.now() }) {
+  try {
+    mkdirSync(dir, { recursive: true });
+    touchActive(dir);
+    if (liveLease(dir)) return 'running';
+    if (!existsSync(serverFile)) return 'failed';
+    if (!takeStartLock(dir, now)) return 'busy';
+    const child = spawn(process.execPath, [serverFile], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
+    child.on('error', () => releaseStartLock(dir));
+    child.unref();
+    return 'started';
+  } catch {
+    return 'failed';
+  }
+}
+
+export const addressTold = (dir) => existsSync(join(dir, TOLD));
+
+export function markAddressTold(dir) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, TOLD), new Date().toISOString());
+}

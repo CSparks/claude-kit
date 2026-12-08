@@ -2,13 +2,15 @@
 // UserPromptSubmit + PostToolUse — records the questions the maintainer writes, with his exact words, the time, the project and
 // the session (KIT-T1821). The prompt carries the message that starts a turn; a message typed while a turn runs reaches no
 // prompt hook, so the transcript is read for new messages at each tool call. Agent reports, task notices and hook text are
-// never his questions. Prints the exact command that attaches the answer. Fails open; subagents record nothing.
+// never his questions. Prints the exact command that attaches the answer. A prompt in any project also carries the answers
+// given since the last one, as one line for the reply to open with. Runs as a rider (lib/riders.mjs). Fails open; subagents
+// record nothing.
 
 import { basename } from 'node:path';
 import { adopted, gitRoot, payload, pathExcluded } from './lib.mjs';
-import { askedDir } from './lib/asked-store.mjs';
-import { writePage } from './lib/asked-page.mjs';
-import { recordedNotice } from './lib/asked-notice.mjs';
+import { askedDir, markTold, unannounced } from './lib/asked-store.mjs';
+import { pagePath, writePage } from './lib/asked-page.mjs';
+import { answersNotice, recordedNotice } from './lib/asked-notice.mjs';
 import { captureMessages, humanMessages, scanOrSkip, scanTranscript } from './lib/asked-scan.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 
@@ -32,10 +34,16 @@ try {
   } else if (p.transcript_path) {
     made.push(...scanTranscript(dir, { file: p.transcript_path, session, project }));
   }
-  if (made.length) {
+  const unseen = event === 'UserPromptSubmit' ? unannounced(dir) : [];
+  if (made.length || unseen.length) {
     writePage(dir);
-    const additionalContext = recordedNotice(made);
-    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } })}\n`);
+    const parts = [];
+    if (unseen.length) {
+      markTold(dir, unseen.map((r) => r.id), { session });
+      parts.push(answersNotice(unseen, pagePath(dir)));
+    }
+    if (made.length) parts.push(recordedNotice(made));
+    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: parts.join('\n\n') } })}\n`);
   }
 } catch {
   /* recording is advisory; it never blocks a prompt or a tool call */

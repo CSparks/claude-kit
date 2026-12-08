@@ -5,12 +5,14 @@ import { healthRoutes } from './health.mjs';
 import { meRoutes } from './me.mjs';
 import { mentionsRoutes } from './mentions.mjs';
 import { projectRoutes } from './projects.mjs';
+import { residentRoutes } from './resident.mjs';
 import { waitingRoutes } from './waiting.mjs';
 import { staticUiRoutes } from '../lib/static-ui.mjs';
 import { notFoundHandler, errorHandler } from '../lib/errors.mjs';
 
 export function mountRoutes(app, config) {
   app.use('/health', healthRoutes(config));
+  app.use('/api/resident', residentRoutes(config.identity || {}));
   app.use('/api/me', meRoutes());
   app.use('/api/mentions', mentionsRoutes(config));
   app.use('/api/projects', projectRoutes(config));

@@ -2,7 +2,7 @@
 // Stop — blocks ONCE when a recorded question of this session ends the turn with no answer attached, with the exact command
 // that attaches it (KIT-T1821). Answers are read on the question page, not in the scrollback. The transcript is read first, so
 // a message typed during the turn is recorded before the check. Exempt: a subagent's stop, a question already answered or
-// dismissed, `stop_hook_active`. Fails open. Check-id: asked-answer.
+// dismissed, `stop_hook_active`. Runs as a rider (lib/riders.mjs). Fails open. Check-id: asked-answer.
 
 import { basename } from 'node:path';
 import { firstSighting } from './block-once.mjs';

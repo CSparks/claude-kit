@@ -76,6 +76,23 @@ Windows (which `execFileSync` can't spawn) works without ever invoking a shell.
 `lint`/`jscpd` are advisory and intentionally **not** gated on `.ai/` (they run in any
 repo, like `pre-write`); only the enforcement hooks no-op on unadopted repos.
 
+## Riders (`lib/riders.mjs`, KIT-T1821, KIT-D185)
+
+A session reads its hook wiring once, at start, so a script added to `hooks.json` later never runs in a session that is
+already open. A **rider** is a script that `compat-core.mjs` runs after an already-wired hook (its **carrier**) on the same
+event, with the carrier's payload. Every wired line goes through the launcher, which loads the core from the published
+runtime's `current`, so a rider reaches every open session in every project with no restart. `RIDERS` in `lib/riders.mjs` is
+the table: event, carrier, script and an optional machine-wide throttle (`everyMs`). A rider is **never** listed in
+`hooks.json`: a line that names one exits at once, so a session that loaded such a line records nothing twice. A carrier must
+be wired exactly once for its event with no matcher (`hooks/riders.test.mjs` checks it). Riders run only under Claude, and an
+excluded tree runs none.
+
+| Event | Carrier | Rider | Does |
+|---|---|---|---|
+| `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` | `orient`, `capture-prompt`, `broken-crate-notice`, `flush` | `web-ui-ensure` | Keeps the kit web UI up while any session or agent runs (`lib/web-ui.mjs`, `server/resident.mjs`): marks the machine active and starts the server, detached and hidden, when no live one holds the lease. |
+| `UserPromptSubmit`, `PostToolUse` | `capture-prompt`, `broken-crate-notice` | `asked-capture` | Records the questions Chris writes, mid-turn ones included. |
+| `Stop` | `flush` | `asked-gate` | Blocks once when a recorded question ends the turn with no answer. |
+
 ## Dispatch checks (`dispatch-guard`)
 A delegation's cost is decided at ONE choke point — the Agent/Task dispatch — so every
 dispatch rule is enforced there. Each check is independent (own escape token, own
