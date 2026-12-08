@@ -97,6 +97,9 @@ test('the window wait ends at its cap, counted from the first sighting', () => w
   assert.ok(gate.window(), 'still parked just before the cap');
   clock += 2;
   assert.equal(gate.window(), null, 'free to start at the cap');
+  closeWindow({ file: join(dir, 'crate', 'src', 'eye.rs'), writer: OTHER });
+  openWindow({ file: join(dir, 'crate', 'src', 'eye.rs'), writer: OTHER, seconds: WINDOW_S, kind: KIND.FREE });
+  assert.equal(gate.window(), null, 'a window opened again after the cap does not park the build again');
 }));
 
 test('a writer\'s own window never parks its build', () => withDir((dir) => {

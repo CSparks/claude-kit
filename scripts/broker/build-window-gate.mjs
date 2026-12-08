@@ -7,6 +7,7 @@
 //   parkedOn(ticket, now?)      -> true when a window of another writer than the ticket's covers the ticket's scope
 //   startGate({ scope, writer, capMs?, now? }) -> { window() }
 //     window() -> the window the build waits on, or null once none covers its scope or it has waited capMs since first parked
+//                 (one cap per build, as before: a writer editing in bursts cannot park it again and again)
 
 import { START_WAIT_MS, blockingWindows } from './write-window.mjs';
 
@@ -19,7 +20,7 @@ export function startGate({ scope, writer = '', capMs = START_WAIT_MS, now = Dat
   return {
     window() {
       const [first] = covering({ scope, writer }, now());
-      if (!first) { since = null; return null; }
+      if (!first) return null;
       since ??= now();
       return now() - since >= capMs ? null : first;
     },
