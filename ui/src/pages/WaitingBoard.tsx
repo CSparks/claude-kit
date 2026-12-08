@@ -16,8 +16,8 @@ function Item({ item }: { item: WaitingItem }) {
     return (
       <Link className="waiting-item review" to={`/p/${keyFromId(item.id)}/t/${item.id}`}>
         <span className="waiting-kind">review</span>
-        <span className="waiting-id">{item.id}</span>
         <span className="waiting-text">{item.title ?? item.text}</span>
+        <span className="waiting-id">{item.id}</span>
       </Link>
     );
   }
@@ -54,7 +54,7 @@ export default function WaitingBoard() {
             <section key={g.project} className="waiting-group">
               <h2 className="waiting-group-head">
                 <Link to={`/p/${g.items.find((i) => i.id) ? keyFromId(g.items.find((i) => i.id)!.id!) : g.project}`}>
-                  {g.project}
+                  {g.label}
                 </Link>
                 {g.active && <span className="active-dot" title="active project">active</span>}
                 <span className="group-count">{g.items.length}</span>

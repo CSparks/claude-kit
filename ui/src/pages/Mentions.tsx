@@ -85,20 +85,19 @@ export default function Mentions() {
         <section key={g.key} className="mentions-group">
           <h2 className="mentions-group-head">
             <span className="mentions-group-name">{g.name}</span>
-            <span className="mentions-group-key">{g.key}</span>
             {g.unread > 0 && <span className="mentions-group-badge">{g.unread}</span>}
           </h2>
           <ul className="mentions-list">
             {g.items.map((m) => (
               <li key={m.ref} className={m.unread ? 'mention-card unread' : 'mention-card'}>
                 <Link className="mention-main" to={`/p/${m.projectKey}/t/${m.id}#comment-${m.ordinal}`}>
+                  <div className="mention-excerpt">{m.excerpt}</div>
                   <div className="mention-meta">
-                    <span className="mention-id">{m.id}</span>
                     <span className="mention-author">@{m.author}</span>
                     <span className="mention-time">{m.ts}</span>
+                    <span className="mention-id">{m.id}</span>
                     {m.unread && <span className="mention-unread-dot" aria-label="unread" />}
                   </div>
-                  <div className="mention-excerpt">{m.excerpt}</div>
                 </Link>
                 {m.unread && (
                   m.writable ? (

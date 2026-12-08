@@ -13,23 +13,37 @@ import { notFound } from '../lib/errors.mjs';
 
 const byId = (a, b) => compareIds(a.id, b.id);
 
+const NO_COUNTS = { open: 0, review: 0 };
+
+// A project whose store cannot be read still lists, with no counts, so one broken store never empties the list.
+function countsFor(handle, key) {
+  try { return fetchCounts(handle, key); } catch { return NO_COUNTS; }
+}
+
+function taxonomy(p) {
+  try {
+    const cfg = readConfig(p.root || p.aiDir, p.aiDir);
+    return { types: cfg.ticketTypes, priorities: cfg.priorities };
+  } catch {
+    return { types: [], priorities: [] };
+  }
+}
+
 // Every adopted project with its open/review counts (one cache open, one count query each).
 export async function projectSummaries(config) {
   const projects = config.discovery.listProjects();
   return withCache(config, (handle) =>
     projects.map((p) => {
-      const { open, review } = fetchCounts(handle, p.key);
+      const { open, review } = countsFor(handle, p.key);
       // The taxonomy travels with the row so a create form offers THIS project's configured types
       // and priorities instead of a hardcoded copy that drifts from config.yml (KIT-T153).
-      const cfg = readConfig(p.root || p.aiDir, p.aiDir);
       return {
         key: p.key,
         name: p.name,
-        displayName: readDisplayName(p.aiDir, p.key),
+        displayName: readDisplayName(p.aiDir, p.label),
         openCount: open,
         reviewCount: review,
-        types: cfg.ticketTypes,
-        priorities: cfg.priorities,
+        ...taxonomy(p),
       };
     }));
 }

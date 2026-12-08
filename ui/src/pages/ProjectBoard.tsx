@@ -26,7 +26,8 @@ export default function ProjectBoard() {
   const { data: projects } = useAsync(getProjects, []);
   const project = projects?.find((p) => p.key.toLowerCase() === key.toLowerCase()) ?? null;
 
-  if (loading) return <Loading label={`Loading ${key} board…`} />;
+  const name = project?.displayName ?? '';
+  if (loading) return <Loading label="Loading the board…" />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
 
   const tickets = data ?? [];
@@ -36,7 +37,7 @@ export default function ProjectBoard() {
     <div className="project-board">
       <header className="page-header board-header">
         <div>
-          <h1>{key} board</h1>
+          <h1>{name} board</h1>
           <p className="page-sub">{tickets.length} ticket{tickets.length === 1 ? '' : 's'}{statusFilter ? ` in ${statusLabel(statusFilter)}` : ''}</p>
         </div>
         <div className="board-tools">
@@ -59,7 +60,7 @@ export default function ProjectBoard() {
       <KanbanBoard tickets={tickets} projectKey={key} columns={columns} />
 
       <Modal isOpen={creating} onClose={() => setCreating(false)}>
-        <ModalHeader onClose={() => setCreating(false)}>New ticket in {key}</ModalHeader>
+        <ModalHeader onClose={() => setCreating(false)}>New ticket in {name}</ModalHeader>
         <ModalContent>
           <NewTicketForm
             project={project}

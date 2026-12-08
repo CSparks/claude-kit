@@ -1,4 +1,4 @@
-// One collapsible project swimlane on the /all view: a tinted heading (full name + key + open/review
+// One collapsible project swimlane on the /all view: a tinted heading (proper name + open/review
 // counts) over that project's KanbanBoard. Each section owns its ticket fetch so a slow project never
 // blocks the rest of the page, and defers the fetch until first expand — the body mounts on the first
 // open and then stays mounted (hidden while collapsed) so re-expanding is instant, no refetch. Collapse
@@ -50,8 +50,7 @@ export function ProjectSection({ project }: { project: ProjectSummary }) {
       <button className="project-section-head" onClick={toggle} aria-expanded={!collapsed}>
         <span className="project-section-caret" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
         <span className="project-section-title">
-          <span className="project-section-name">{project.name}</span>
-          <span className="project-section-key">({project.key})</span>
+          <span className="project-section-name">{project.displayName}</span>
         </span>
         <span className="project-section-counts">
           <span className="project-section-open">{project.openCount} open</span>
@@ -62,18 +61,18 @@ export function ProjectSection({ project }: { project: ProjectSummary }) {
       </button>
       {mounted && (
         <div className="project-section-body" hidden={collapsed}>
-          <ProjectSectionBody projectKey={project.key} />
+          <ProjectSectionBody projectKey={project.key} name={project.displayName} />
         </div>
       )}
     </section>
   );
 }
 
-function ProjectSectionBody({ projectKey }: { projectKey: string }) {
+function ProjectSectionBody({ projectKey, name }: { projectKey: string; name: string }) {
   const fetchTickets = useCallback(() => getTickets(projectKey), [projectKey]);
   const { data, loading, error, reload } = useAsync(fetchTickets, [projectKey]);
 
-  if (loading) return <Loading label={`Loading ${projectKey}…`} />;
+  if (loading) return <Loading label={`Loading ${name}…`} />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
 
   return <KanbanBoard tickets={data ?? []} projectKey={projectKey} />;

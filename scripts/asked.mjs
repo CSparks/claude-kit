@@ -12,9 +12,9 @@
 //
 // The store is `<claude home>/claude-kit-asked/`; hooks/lib/asked-store.mjs holds the format.
 
-import { basename } from 'node:path';
 import { isMain } from './is-main.mjs';
 import { gitRoot } from '../hooks/lib/paths.mjs';
+import { projectNameFor } from '../hooks/lib/project-name.mjs';
 import { askedDir, addQuestion, answerQuestion, dismissQuestion, markSeen, readConfig, readState, recordStatus, setProject, writeConfig } from '../hooks/lib/asked-store.mjs';
 import { notifyAnswered } from '../hooks/lib/asked-notify.mjs';
 import { questionsUrl, writePage } from '../hooks/lib/asked-page.mjs';
@@ -29,9 +29,9 @@ function option(args, name) {
 
 function currentProject() {
   try {
-    return basename(gitRoot() || process.cwd());
+    return projectNameFor(gitRoot() || process.cwd());
   } catch {
-    return basename(process.cwd());
+    return projectNameFor(process.cwd());
   }
 }
 

@@ -6,13 +6,13 @@
 // given since the last one, as one line for the reply to open with. Runs as a rider (lib/riders.mjs). Fails open; subagents
 // record nothing.
 
-import { basename } from 'node:path';
 import { adopted, gitRoot, payload, pathExcluded } from './lib.mjs';
 import { askedDir, markTold, unannounced } from './lib/asked-store.mjs';
 import { questionsUrl, writePage } from './lib/asked-page.mjs';
 import { addressNotice, answersNotice, recordedNotice } from './lib/asked-notice.mjs';
 import { addressTold, liveLease, markAddressTold, webDir } from './lib/web-ui.mjs';
 import { captureMessages, humanMessages, scanOrSkip, scanTranscript } from './lib/asked-scan.mjs';
+import { projectNameFor } from './lib/project-name.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 
 const CHECK_ID = 'asked-capture';
@@ -24,7 +24,7 @@ try {
   if (root && adopted(root) && pathExcluded(root, CHECK_ID, '.')) process.exit(0);
   const dir = askedDir();
   const session = p.session_id || 'nosession';
-  const project = basename(root || p.cwd || process.cwd());
+  const project = projectNameFor(root || p.cwd || process.cwd());
   const event = p.hook_event_name || 'UserPromptSubmit';
   const made = [];
   if (event === 'UserPromptSubmit') {

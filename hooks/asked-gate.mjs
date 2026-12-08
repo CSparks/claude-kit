@@ -4,7 +4,7 @@
 // a message typed during the turn is recorded before the check. Exempt: a subagent's stop, a question already answered or
 // dismissed, `stop_hook_active`. Runs as a rider (lib/riders.mjs). Fails open. Check-id: asked-answer.
 
-import { basename } from 'node:path';
+import { projectNameFor } from './lib/project-name.mjs';
 import { firstSighting } from './block-once.mjs';
 import { adopted, excludeFooter, gitRoot, pathExcluded, payload } from './lib.mjs';
 import { writePage } from './lib/asked-page.mjs';
@@ -22,7 +22,7 @@ try {
   if (root && adopted(root) && pathExcluded(root, CHECK_ID, '.')) process.exit(0);
   const dir = askedDir();
   const session = p.session_id || 'nosession';
-  if (p.transcript_path && scanTranscript(dir, { file: p.transcript_path, session, project: basename(root || p.cwd || process.cwd()) }).length) writePage(dir);
+  if (p.transcript_path && scanTranscript(dir, { file: p.transcript_path, session, project: projectNameFor(root || p.cwd || process.cwd()) }).length) writePage(dir);
   const open = openFor(dir, session);
   if (!open.length || !firstSighting(`asked-${session}`, open.map((r) => r.id).join(','))) process.exit(0);
   process.stderr.write(`\n${pendingNotice(open)}\n${excludeFooter(CHECK_ID)}`);

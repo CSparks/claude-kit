@@ -24,7 +24,7 @@ function Card({ question }: { question: Question }) {
         {question.unseen && <span className="question-new">NEW</span>}
         {question.words}
       </p>
-      <p className="question-meta">{question.project} · asked {when(question.asked)} · {question.status}</p>
+      <p className="question-meta">{question.projectName} · asked {when(question.asked)} · {question.status}</p>
       {question.answers.map((a) => (
         <div className="question-answer" key={a.at}>
           <p className="question-answer-text">{a.text}</p>
@@ -77,7 +77,7 @@ export default function Questions() {
         <label>Project
           <select value={project} onChange={(e) => setProject(e.target.value)}>
             <option value="">All projects</option>
-            {view.projects.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.open} open of {p.total})</option>)}
+            {view.projects.map((p) => <option key={p.name} value={p.name}>{p.label} ({p.open} open of {p.total})</option>)}
           </select>
         </label>
         <label>Show

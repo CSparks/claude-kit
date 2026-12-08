@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect } from 'react';
 import { useParams, useLocation, Link } from 'react-router-dom';
-import { getTicket } from '../services/api';
+import { getProjects, getTicket } from '../services/api';
 import { useAsync } from '../lib/useAsync';
 import { useIdentity } from '../lib/identity';
 import { mergeActivity } from '../lib/activity';
@@ -27,6 +27,8 @@ export default function TicketDetail() {
 
   const fetchDetail = useCallback(() => getTicket(key, id, viewer), [key, id, viewer]);
   const { data, loading, error, reload } = useAsync(fetchDetail, [key, id, viewer]);
+  const { data: projects } = useAsync(getProjects, []);
+  const projectName = projects?.find((p) => p.key.toLowerCase() === key.toLowerCase())?.displayName ?? '';
 
   // A mention click-through (/…#comment-<n>, KIT-T146) scrolls to that comment once it renders,
   // with a brief flash so the anchored comment is unmistakable.
@@ -40,7 +42,7 @@ export default function TicketDetail() {
     return () => window.clearTimeout(t);
   }, [data, hash]);
 
-  if (loading) return <Loading label={`Loading ${id}…`} />;
+  if (loading) return <Loading label="Loading the ticket…" />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return <ErrorState message="Ticket not found" />;
 
@@ -51,7 +53,7 @@ export default function TicketDetail() {
       <nav className="crumbs">
         <Link to="/">Waiting</Link>
         <span>›</span>
-        <Link to={`/p/${key}`}>{key}</Link>
+        <Link to={`/p/${key}`}>{projectName}</Link>
         <span>›</span>
         <span className="crumb-current">{id}</span>
       </nav>

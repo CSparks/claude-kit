@@ -3,6 +3,7 @@
 // reimplementation: the CLI briefing and this endpoint answer from one scan of the same
 // notebooks. `deps` is injectable for tests; production uses the real survey imports.
 
+import { properName } from '../../hooks/lib/project-name.mjs';
 import { discoverProjects, scan } from '../../scripts/survey.mjs';
 
 export function waitingBoard({ discover = discoverProjects, scanFn = scan } = {}) {
@@ -16,7 +17,8 @@ export function waitingBoard({ discover = discoverProjects, scanFn = scan } = {}
     }
     for (const q of sc.questions) items.push({ kind: 'question', id: q, text: `open question: ${q}` });
     for (const n of sc.needs) items.push({ kind: 'needs', text: n });
-    if (items.length) board.push({ project: name, active: name === activeName, items });
+    const { repo, notebook } = projects[name];
+    if (items.length) board.push({ project: name, label: properName({ name, root: repo, aiDir: notebook }), active: name === activeName, items });
   }
   return board;
 }

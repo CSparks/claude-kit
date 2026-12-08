@@ -24,6 +24,7 @@ export function resolveConfig(overrides = {}) {
     hydrateRoot: undefined,
     discovery: createRegistryDiscovery(),
     uiDist: UI_DIST,
+    stallMs: Number(process.env.KIT_SLOW_STALL_MS) || 0,
     ...overrides,
   };
 }

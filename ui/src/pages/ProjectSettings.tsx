@@ -18,11 +18,11 @@ export default function ProjectSettings() {
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
 
-  if (loading) return <Loading label={`Loading ${key} settings…`} />;
+  if (loading) return <Loading label="Loading the settings…" />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
 
   const project = (data ?? []).find((p) => p.key.toLowerCase() === key.toLowerCase());
-  if (!project) return <ErrorState message={`unknown project '${key}'`} onRetry={reload} />;
+  if (!project) return <ErrorState message="This project is not registered on this machine." onRetry={reload} />;
 
   // Tolerate an API predating displayName (server not yet restarted after upgrade) —
   // a version skew must degrade to the key, never blank-page the app (2026-07-23 UAT crash).
@@ -68,8 +68,7 @@ export default function ProjectSettings() {
           maxLength={48}
         />
         <p className="settings-hint">
-          Shown on the nav tab and boards. The id prefix stays <code>{project.key}</code> —
-          it keys tickets and URLs; this only changes what you read.
+          Shown on the nav tab and boards. Ticket ids keep their prefix; this only changes what you read.
         </p>
         <div className="settings-actions">
           <button className="btn btn-primary" type="submit" disabled={saving || !value.trim()}>

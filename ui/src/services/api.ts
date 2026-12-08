@@ -54,7 +54,18 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
 
 // ---- reads ----
 export const getMe = () => request<Me>('/me');
-export const getProjects = () => request<ProjectSummary[]>('/projects');
+// Every part of the page asks for the project list; they share one request for a few seconds.
+const PROJECTS_SHARE_MS = 4000;
+let sharedProjects: { at: number; promise: Promise<ProjectSummary[]> } | null = null;
+
+export function getProjects(): Promise<ProjectSummary[]> {
+  if (sharedProjects && Date.now() - sharedProjects.at < PROJECTS_SHARE_MS) return sharedProjects.promise;
+  const promise = request<ProjectSummary[]>('/projects');
+  const entry = { at: Date.now(), promise };
+  sharedProjects = entry;
+  promise.catch(() => { if (sharedProjects === entry) sharedProjects = null; });
+  return promise;
+}
 export const getWaiting = () => request<WaitingGroup[]>('/waiting');
 
 export function getTickets(key: string, status?: string) {
@@ -158,7 +169,10 @@ export function watchQuestionCounts(onCounts: (counts: QuestionCounts) => void):
 
 // Fired after a project-meta write so live views (the Nav tabs) refetch without a reload.
 export const PROJECTS_CHANGED_EVENT = 'kit:projects-changed';
-export const announceProjectsChanged = () => window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
+export const announceProjectsChanged = () => {
+  sharedProjects = null;
+  window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
+};
 
 // Fired after a mention ack so the nav's unread badge refetches without a reload.
 export const MENTIONS_CHANGED_EVENT = 'kit:mentions-changed';

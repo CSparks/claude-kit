@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { activeAgeMs, readLease, releaseStartLock, touchActive, webDir } from '../hooks/lib/web-ui.mjs';
-import { claudeRunning } from './lib/claude-running.mjs';
+import { claudeRunningAsync } from './lib/claude-running.mjs';
 
 const MINUTE_MS = 60 * 1000;
 const SHA_DIR = /^[0-9a-f]{7,40}$/;
@@ -69,7 +69,7 @@ export function startResident({ server, port, dir = webDir() }) {
   process.on('SIGTERM', () => leave());
   process.on('SIGINT', () => leave());
   process.on('exit', () => removeOwnLease(dir));
-  const timer = setInterval(() => {
+  const timer = setInterval(async () => {
     const next = newerRuntime();
     if (next) {
       clearInterval(timer);
@@ -79,7 +79,9 @@ export function startResident({ server, port, dir = webDir() }) {
       startSuccessor(next, dir);
       process.exit(0);
     }
-    const verdict = keepAlive(Date.now(), state, { activeAgeMs: activeAgeMs(dir), claude: () => claudeRunning() }, limits);
+    const quiet = activeAgeMs(dir) >= limits.idleMs;
+    const claude = quiet && await claudeRunningAsync();
+    const verdict = keepAlive(Date.now(), state, { activeAgeMs: activeAgeMs(dir), claude: () => claude }, limits);
     state.noneSince = verdict.noneSince;
     if (!verdict.stay) leave();
   }, limits.checkMs);

@@ -29,7 +29,7 @@ export function TabBar({ projectTabs, onTogglePin }: Props) {
           key={t.key}
           className={`tab tab--project${t.active ? ' active' : ''}${t.pinned ? ' pinned' : ' transient'}`}
         >
-          <Link to={t.path} className="tab-link" role="tab" aria-selected={t.active} title={t.key}>
+          <Link to={t.path} className="tab-link" role="tab" aria-selected={t.active} title={t.label}>
             <span className="tab-label">{t.label}</span>
             {t.reviewCount > 0 && <span className="tab-badge">{t.reviewCount}</span>}
           </Link>

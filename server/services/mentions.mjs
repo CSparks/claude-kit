@@ -32,7 +32,7 @@ export function collectMentions(config, agentArg) {
     } catch {
       continue; // one unreadable project store never sinks the whole inbox
     }
-    const projectName = readDisplayName(p.aiDir, p.key);
+    const projectName = readDisplayName(p.aiDir, p.label);
     for (const m of mentionsForAgent(items, receipts, agent)) {
       mentions.push({
         projectKey: p.key,

@@ -10,7 +10,8 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { readableName } from '../hooks/lib/project-name.mjs';
 
 // Isolate the cache path (CLAUDE_PLUGIN_ROOT drives defaultDbPath) and the registry BEFORE any
 // module reads them at call time.
@@ -397,10 +398,11 @@ test('static UI disabled cleanly when no build exists', async () => {
 });
 
 // ---- project settings: display title (KIT-T137) ----
-test('GET /api/projects defaults displayName to the id key', async () => {
+test('GET /api/projects defaults displayName to the folder name made readable, never the id key', async () => {
   const r = await get('/api/projects');
   const tst = r.body.data.find((p) => p.key === 'TST');
-  assert.equal(tst.displayName, 'TST');
+  assert.equal(tst.displayName, readableName(basename(fixtureRoot)));
+  assert.notEqual(tst.displayName, 'TST');
 });
 
 test('PATCH /api/projects/:key writes display_name durably and serves it on the next read', async () => {

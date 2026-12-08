@@ -1,7 +1,8 @@
 // Cache-READ layer (KIT-D044). Every read is served from the per-project SQLite FTS5 cache
 // through q.mjs's dbOpen — which verifies staleness and REHYDRATES from the markdown truth
 // before answering, exactly as the CLI does. The API never opens the DB any other way and
-// never writes it. `openFresh` hands back a fresh handle (caller closes); the fetchers are
+// never writes it; the backend process sets `assumeFresh` and keeps the cache fresh in the background instead (backend.mjs).
+// `openFresh` hands back a fresh handle (caller closes); the fetchers are
 // pure reads over it with EXPLICIT columns and bound `?` params (no SELECT *, no string SQL).
 
 import { dbOpen } from '../../scripts/q-lib.mjs';
@@ -13,7 +14,7 @@ const OPEN_STATUSES = ['todo', 'doing', 'review'];
 const OPEN_PLACEHOLDERS = OPEN_STATUSES.map(() => '?').join(',');
 
 export async function openFresh(config) {
-  const { handle, wasStale } = await dbOpen(config.hydrateRoot, config.dbPath);
+  const { handle, wasStale } = await dbOpen(config.hydrateRoot, config.dbPath, { assumeFresh: !!config.assumeFresh });
   if (!handle) {
     throw new ApiError(STATUS.SERVER_ERROR, 'no SQLite engine — cannot serve from the cache', 'no_cache');
   }

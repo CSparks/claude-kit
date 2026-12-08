@@ -108,6 +108,8 @@ export interface WaitingItem {
 // GET /api/waiting — one group per project with waiting items (services/waiting.mjs waitingBoard).
 export interface WaitingGroup {
   project: string;
+  label: string; // the project's proper name
+
   active: boolean;
   items: WaitingItem[];
 }
@@ -199,6 +201,7 @@ export interface Question {
   id: string;
   asked: string;
   project: string;
+  projectName: string;
   words: string;
   message: string;
   status: QuestionStatus;
@@ -218,6 +221,7 @@ export interface QuestionCounts {
 
 export interface QuestionProject {
   name: string;
+  label: string;
   total: number;
   open: number;
 }

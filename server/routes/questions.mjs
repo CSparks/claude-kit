@@ -6,6 +6,7 @@ import { Router } from 'express';
 import { askedDir, questionCounts } from '../../hooks/lib/asked-store.mjs';
 import { touchActive } from '../../hooks/lib/web-ui.mjs';
 import { asyncHandler, send } from '../lib/respond.mjs';
+import { createLabeler } from '../lib/project-labels.mjs';
 import { createFeed } from '../services/questions-feed.mjs';
 import { markViewed, questionsView } from '../services/questions.mjs';
 
@@ -15,10 +16,11 @@ export function questionsRoutes(config) {
   const router = Router();
   const dir = config.askedDir || askedDir();
   const feed = createFeed(dir, { pollMs: config.feedPollMs });
+  const labelOf = createLabeler(config);
 
   router.get('/', asyncHandler(async (req, res) => {
     const { project, status, q } = req.query;
-    const data = questionsView(dir, { project: project ? String(project) : '', status: status ? String(status) : '', q: q ? String(q) : '' });
+    const data = questionsView(dir, { project: project ? String(project) : '', status: status ? String(status) : '', q: q ? String(q) : '' }, labelOf);
     send(res, data, { count: data.records.length });
   }));
 

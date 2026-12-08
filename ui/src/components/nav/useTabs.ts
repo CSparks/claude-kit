@@ -27,7 +27,11 @@ export function projectKeyFromPath(pathname: string): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-export function useTabs(projects: ProjectSummary[]) {
+const LOADING_LABEL = '…';
+const MISSING_LABEL = 'Project not found';
+
+// `loaded` is true once the project list has arrived; until then a tab reads "…", never a letter code.
+export function useTabs(projects: ProjectSummary[], loaded: boolean) {
   const { pathname } = useLocation();
   const [pinned, setPinned] = useState<string[]>(loadPinned);
   useEffect(() => { savePinned(pinned); }, [pinned]);
@@ -44,7 +48,7 @@ export function useTabs(projects: ProjectSummary[]) {
     return {
       key,
       path: `/p/${key}`,
-      label: p?.displayName || key,
+      label: p ? p.displayName : (loaded ? MISSING_LABEL : LOADING_LABEL),
       reviewCount: p?.reviewCount ?? 0,
       pinned: pinned.includes(key),
       active: key === activeKey,

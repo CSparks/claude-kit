@@ -2,12 +2,14 @@
 // tickets, and any page open in a browser on this machine can send it requests (KIT-T291 review).
 //
 //   hostGuard()              -> refuses a Host that is not 127.0.0.1:<port> or localhost:<port> (DNS rebinding), on every route
+//   tokenGuard(token)        -> the backend process refuses any request that does not carry its parent's token
 //   writeGuard({ origin? })  -> refuses a write (any method but GET or HEAD) from another site or that is not JSON
 //   fromOtherSite(req)       -> true for a request the browser marks cross-site or same-site
 // `origin` is the Vite development origin, allowed only while the development server is in use (KIT_WEB_DEV=1).
 
 import { STATUS } from './status.mjs';
 
+export const TOKEN_HEADER = 'x-kit-backend';
 const READ_METHODS = new Set(['GET', 'HEAD']);
 const OTHER_SITE = new Set(['cross-site', 'same-site']);
 const JSON_TYPE = /^application\/json\s*(?:;|$)/i;
@@ -25,6 +27,14 @@ export function hostGuard() {
     const host = String(req.headers.host || '').toLowerCase();
     if (HOSTS.some((h) => host === `${h}:${port}`)) return next();
     return refuse(res, STATUS.FORBIDDEN, 'bad_host', 'this server answers only 127.0.0.1 and localhost');
+  };
+}
+
+/** The backend process answers only its parent, which holds the token. */
+export function tokenGuard(token) {
+  return (req, res, next) => {
+    if (token && req.headers[TOKEN_HEADER] === token) return next();
+    return refuse(res, STATUS.FORBIDDEN, 'bad_token', 'this part of the server answers only the web UI itself');
   };
 }
 

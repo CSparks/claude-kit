@@ -22,7 +22,7 @@ export function NavBar() {
     return () => window.removeEventListener(PROJECTS_CHANGED_EVENT, reload);
   }, [reload]);
 
-  const { projectTabs, togglePin } = useTabs(projects);
+  const { projectTabs, togglePin } = useTabs(projects, data !== null);
 
   return (
     <header className="navbar">

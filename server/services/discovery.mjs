@@ -5,12 +5,14 @@
 //   - name = the registry/central folder name.
 //   - root = the repo whose <root>/.ai IS this store (writes need it); null for a
 //            central-only notebook with no local repo — reads still work, writes 4xx.
+//   - label = the name the maintainer calls it by (display_name, else the folder's readable name).
 // A Discovery is an object exposing listProjects(); the registry-backed one is production,
 // createStaticDiscovery injects a fixed list for tests (never the real registry).
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { projectAiDirs } from '../../hooks/lib.mjs';
+import { properNames } from '../../hooks/lib/project-name.mjs';
 import { readIdConfig } from '../../scripts/id-utils.mjs';
 import { notFound } from '../lib/errors.mjs';
 
@@ -37,6 +39,7 @@ function parseScalar(raw) {
 // The human tab title (KIT-T137): top-level `display_name:` in config.yml, read LIVE per
 // request (same line-wise no-YAML-dep discipline as readIdConfig) so a settings write shows
 // on the next read without a cache cycle. Falls back to the id key when absent/unreadable.
+// (Callers pass the project's `label` as the fallback.)
 export function readDisplayName(aiDir, fallback) {
   try {
     const cfg = readFileSync(join(aiDir, 'config.yml'), 'utf8');
@@ -51,16 +54,22 @@ export function readDisplayName(aiDir, fallback) {
   return fallback;
 }
 
+// Every project carries `label`: the name it is called by, never its letter code (hooks/lib/project-name.mjs).
+function labelled(projects) {
+  const labels = properNames(projects);
+  return projects.map((p) => ({ ...p, label: labels.get(p.key) }));
+}
+
 export function createRegistryDiscovery() {
   return {
     listProjects() {
-      return projectAiDirs().map(toProject);
+      return labelled(projectAiDirs().map(toProject));
     },
   };
 }
 
 export function createStaticDiscovery(projects) {
-  return { listProjects: () => projects.slice() };
+  return { listProjects: () => labelled(projects.slice()) };
 }
 
 // Resolve a URL :key segment to its project, or throw a typed 404. Case-insensitive on the
