@@ -1,0 +1,14 @@
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem 1.2rem;
+  margin: 0.8rem 0;
+  font-size: 0.9rem;
+}
+
+.pager-range { font-weight: 600; }
+.pager-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.pager-page { color: var(--text-dim); padding: 0 0.4rem; }
+.pager-size { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; color: var(--text-dim); }
+.pager-size select { width: auto; }

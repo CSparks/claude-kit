@@ -102,14 +102,14 @@ export interface WaitingItem {
   kind: WaitingKind;
   id?: string;
   title?: string;
+  updated?: string;
   text: string;
 }
 
-// GET /api/waiting — one group per project with waiting items (services/waiting.mjs waitingBoard).
+// GET /api/waiting — one group per project with waiting items (services/waiting.mjs waitingBoard); review tickets come newest first.
 export interface WaitingGroup {
   project: string;
   label: string; // the project's proper name
-
   active: boolean;
   items: WaitingItem[];
 }
@@ -228,6 +228,10 @@ export interface QuestionProject {
 
 export interface QuestionsView {
   records: Question[];
+  total: number; // matches over all pages
+  page: number;
+  pageSize: number;
+  pages: number;
   counts: QuestionCounts;
   projects: QuestionProject[];
 }

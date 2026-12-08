@@ -2,6 +2,7 @@
    the components reference (no per-component color literals except a few status accents). */
 
 :root {
+  color-scheme: light dark;
   --surface: #ffffff;
   --surface-2: #f4f6f8;
   --border: #e2e8f0;

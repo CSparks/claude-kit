@@ -19,8 +19,8 @@ export function questionsRoutes(config) {
   const labelOf = createLabeler(config);
 
   router.get('/', asyncHandler(async (req, res) => {
-    const { project, status, q } = req.query;
-    const data = questionsView(dir, { project: project ? String(project) : '', status: status ? String(status) : '', q: q ? String(q) : '' }, labelOf);
+    const { project, status, q, page, pageSize } = req.query;
+    const data = questionsView(dir, { project: project ? String(project) : '', status: status ? String(status) : '', q: q ? String(q) : '', page, pageSize }, labelOf);
     send(res, data, { count: data.records.length });
   }));
 

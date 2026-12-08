@@ -67,5 +67,30 @@ a.waiting-item.review:hover { background: var(--surface-2); transform: translate
   min-width: 3.5rem;
 }
 
-.waiting-id { font-family: var(--mono); font-size: 0.8rem; font-weight: 600; color: var(--accent); }
-.waiting-text { color: var(--text); font-size: 0.9rem; }
+.waiting-id { font-family: var(--mono); font-size: 0.8rem; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.waiting-text { flex: 1; min-width: 0; color: var(--text); font-size: 0.9rem; overflow-wrap: break-word; }
+
+.waiting-more { margin-top: 0.5rem; }
+
+.waiting-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  margin: 0 0 1.2rem;
+}
+
+.waiting-jump a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.waiting-jump a:hover { border-color: var(--accent); }
+.waiting-jump .group-count { margin-left: 0; }

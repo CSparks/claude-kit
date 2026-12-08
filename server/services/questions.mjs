@@ -1,18 +1,40 @@
-// The questions Chris asks and their answers, shaped from the asked store for the web UI's Questions section (KIT-D185).
+// The maintainer's questions and their answers, shaped from the asked store for the web UI's Questions section.
 //
-//   questionsView(dir, { project?, status?, q? }) -> { records, counts, projects }
-//   markViewed(dir, upTo)                          -> the counts once every answer up to `upTo` counts as seen
-// status: open | answered | unseen | dismissed | all (default: everything not dismissed). Text goes out as written.
+//   questionsView(dir, { project?, status?, q?, page?, pageSize? }, labelOf?) -> { records, total, page, pageSize, pages, counts, projects }
+//   markViewed(dir, upTo)  -> the counts once every answer up to `upTo` counts as seen
+// status: open | answered | unseen | dismissed | all (default: everything not dismissed). The search covers the question, the
+// whole message and every answer, over all pages; `records` is one page of the matches. Text goes out as written.
+// The parsed store is kept until the log changes, so a page of a few thousand questions is cut from memory.
 
-import { markSeen, questionCounts, readState, recordStatus } from '../../hooks/lib/asked-store.mjs';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { countsOf, markSeen, questionCounts, readState, recordStatus } from '../../hooks/lib/asked-store.mjs';
 import { ApiError } from '../lib/errors.mjs';
 import { STATUS } from '../lib/status.mjs';
 
 const FUTURE_SLACK_MS = 60 * 1000;
 const SEARCH_MAX = 200;
+export const PAGE_SIZES = [10, 25, 50, 100];
+const DEFAULT_PAGE_SIZE = 25;
 const STATUSES = new Set(['open', 'answered', 'unseen', 'dismissed', 'all']);
 
 const newest = (r) => r.answers.at(-1)?.at || '';
+
+let memo = { key: '', state: null, text: new Map() };
+
+function stateOf(dir) {
+  let key = dir;
+  try {
+    const s = statSync(join(dir, 'events.jsonl'));
+    key = `${dir}:${s.size}:${s.mtimeMs}`;
+  } catch { /* no log yet */ }
+  if (memo.key !== key) {
+    const state = readState(dir);
+    const text = new Map(state.records.map((r) => [r.id, [r.words, r.message, ...r.answers.map((a) => a.text)].join('\n').toLowerCase()]));
+    memo = { key, state, text };
+  }
+  return memo;
+}
 
 function shape(record, seenUpTo, labelOf) {
   return {
@@ -27,21 +49,30 @@ function statusFits(record, status) {
   return status ? record.status === status : record.status !== 'dismissed';
 }
 
-function matches(record, { project, status, q }) {
-  if (project && record.project !== project) return false;
-  if (!statusFits(record, status)) return false;
-  if (!q) return true;
-  const needle = q.toLowerCase();
-  return [record.words, record.message, ...record.answers.map((a) => a.text)].some((t) => String(t).toLowerCase().includes(needle));
-}
+const wholeNumber = (value, fallback) => (Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : fallback);
 
-export function questionsView(dir, { project, status, q } = {}, labelOf = (folder) => folder) {
+export function questionsView(dir, { project, status, q, page, pageSize } = {}, labelOf = (folder) => folder) {
   if (status && !STATUSES.has(status)) throw new ApiError(STATUS.BAD_REQUEST, `status must be one of ${[...STATUSES].join(', ')}`, 'bad_request');
-  const { records, seenUpTo } = readState(dir);
-  const all = records.map((r) => shape(r, seenUpTo, labelOf));
-  const projects = [...new Set(all.map((r) => r.project))].map((name) => ({ name, label: labelOf(name), total: all.filter((r) => r.project === name).length, open: all.filter((r) => r.project === name && r.status === 'open').length })).sort((a, b) => a.label.localeCompare(b.label));
-  const wanted = { project, status, q: q ? String(q).slice(0, SEARCH_MAX) : '' };
-  return { records: all.filter((r) => matches(r, wanted)), counts: questionCounts(dir), projects };
+  const size = PAGE_SIZES.includes(Number(pageSize)) ? Number(pageSize) : DEFAULT_PAGE_SIZE;
+  const { state, text } = stateOf(dir);
+  const needle = q ? String(q).trim().slice(0, SEARCH_MAX).toLowerCase() : '';
+  const projects = new Map();
+  const matched = [];
+  for (const record of state.records) {
+    const entry = projects.get(record.project) || { name: record.project, label: labelOf(record.project), total: 0, open: 0 };
+    entry.total += 1;
+    if (recordStatus(record) === 'open') entry.open += 1;
+    projects.set(record.project, entry);
+    if (project && record.project !== project) continue;
+    const shaped = shape(record, state.seenUpTo, labelOf);
+    if (statusFits(shaped, status) && (!needle || text.get(record.id).includes(needle))) matched.push(shaped);
+  }
+  const pages = Math.max(1, Math.ceil(matched.length / size));
+  const at = Math.min(wholeNumber(page, 1), pages);
+  return {
+    records: matched.slice((at - 1) * size, at * size), total: matched.length, page: at, pageSize: size, pages,
+    counts: countsOf(state), projects: [...projects.values()].sort((a, b) => a.label.localeCompare(b.label)),
+  };
 }
 
 export function markViewed(dir, upTo) {

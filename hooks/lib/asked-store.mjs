@@ -122,11 +122,12 @@ export const markTold = (dir, ids, { session = 'cli', at = new Date().toISOStrin
 export const openFor = (dir, session) => readState(dir).records.filter((r) => r.session === session && recordStatus(r) === 'open');
 
 /** Exact counts for every view: an answer is unseen until a view of the question list marks it seen on disk. */
-export function questionCounts(dir) {
-  const { records, seenUpTo } = readState(dir);
+export function countsOf({ records, seenUpTo }) {
   const count = (status) => records.filter((r) => recordStatus(r) === status).length;
   return { open: count('open'), answered: count('answered'), dismissed: count('dismissed'), total: records.length, unseen: records.filter((r) => newestAnswer(r) > seenUpTo).length, seenUpTo };
 }
+
+export const questionCounts = (dir) => countsOf(readState(dir));
 
 /** One line for a session start or `/standup`; `where` is the address of the question list. */
 export function summaryLine(dir, where = join(dir, 'index.html')) {

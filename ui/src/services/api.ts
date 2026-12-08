@@ -149,9 +149,9 @@ export function ackAllMentions(agent?: string) {
   });
 }
 
-export function getQuestions(filter: { project?: string; status?: string; q?: string }) {
+export function getQuestions(filter: { project?: string; status?: string; q?: string; page?: number; pageSize?: number }) {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
+  for (const [key, value] of Object.entries(filter)) if (value) params.set(key, String(value));
   const query = params.toString();
   return request<QuestionsView>(`/questions${query ? `?${query}` : ''}`);
 }

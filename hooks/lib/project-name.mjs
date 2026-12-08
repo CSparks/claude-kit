@@ -16,9 +16,11 @@ import { readRegistry } from './registry.mjs';
 const GENERIC = new Set(['src', 'app', 'apps', 'code', 'repo', 'repos', 'project', 'projects', 'source', 'main', 'web', 'lib', 'packages', 'crates', 'server', 'client']);
 const README_FILES = ['README.md', 'readme.md', 'Readme.md'];
 const TITLE_MAX = 60;
+const TAGLINE = /\s[-—–:|]\s/;
 
 const letters = (text) => String(text).toLowerCase().replace(/[^a-z0-9]/g, '');
-const capitalized = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+const ACRONYM = /^[b-df-hj-np-tv-xz]{3,5}$/i; // a short word with no vowel is an abbreviation: "llm", "gpu"
+const capitalized = (word) => (ACRONYM.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1));
 
 export function readableName(folder) {
   return String(folder).split(/[-_\s]+/).filter(Boolean).map(capitalized).join(' ');
@@ -54,7 +56,7 @@ function readmeTitle(root) {
     if (!existsSync(path)) continue;
     try {
       const heading = (readFileSync(path, 'utf8').match(/^#\s+(.+)$/m) || [])[1] || '';
-      return heading.replace(/[^\p{L}\p{N} '’-]/gu, '').replace(/\s+/g, ' ').trim();
+      return heading.split(TAGLINE)[0].replace(/[^\p{L}\p{N} '’-]/gu, '').replace(/\s+/g, ' ').trim();
     } catch { return ''; }
   }
   return '';

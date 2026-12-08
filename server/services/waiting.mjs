@@ -10,10 +10,11 @@ export function waitingBoard({ discover = discoverProjects, scanFn = scan } = {}
   const { projects, activeName } = discover();
   const board = [];
   for (const name of Object.keys(projects).sort()) {
-    const sc = scanFn(projects[name].notebook);
+    const sc = scanFn(projects[name].notebook, Infinity);
     const items = [];
-    for (const t of sc.review) {
-      items.push({ kind: 'review', id: t.id, title: t.title, text: `${t.id} in review — awaiting your \`done\`` });
+    const newestFirst = [...sc.review].sort((a, b) => String(b.updated || '').localeCompare(String(a.updated || '')));
+    for (const t of newestFirst) {
+      items.push({ kind: 'review', id: t.id, title: t.title, updated: t.updated || '', text: `${t.id} in review — awaiting your \`done\`` });
     }
     for (const q of sc.questions) items.push({ kind: 'question', id: q, text: `open question: ${q}` });
     for (const n of sc.needs) items.push({ kind: 'needs', text: n });

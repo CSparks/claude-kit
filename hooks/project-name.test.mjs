@@ -31,6 +31,8 @@ try {
   ok('name: display_name in config.yml wins', properName(mk('x-y', 'display_name: "Hustle or Die"\nids:\n  key: "H"\n')) === 'Hustle or Die');
   ok('name: a README title that spells the folder\'s letters keeps its own spelling', properName(mk('jollys-vinyl', undefined, "# Jolly's Vinyl\n")) === "Jolly's Vinyl" && properName(mk('groovegrid', undefined, '# GrooveGrid\n')) === 'GrooveGrid');
   ok('name: a README tagline, an all-capitals title or a lowercase repeat of the folder never replaces the readable folder name', properName(mk('stiletto-2349', undefined, '# STILETTO-2349\n')) === 'Stiletto 2349' && properName(mk('hustle-or-die', undefined, '# GTA 7 - Guns\n')) === 'Hustle Or Die' && properName(mk('fountain-previz', undefined, '# fountain-previz\n')) === 'Fountain Previz');
+  ok('name: a README title followed by a tagline gives the title before the tagline when it spells the folder', properName(mk('autoaudit', undefined, '# AutoAudit - Dealership Compliance Monitoring\n')) === 'AutoAudit');
+  ok('name: an abbreviation keeps its capitals and a short two-letter word does not', readableName('llm') === 'LLM' && readableName('client-rx-clinical') === 'Client Rx Clinical');
   ok('name: a project in a central notebook (no repo) is named from its folder', properName({ name: 'asset-forge', root: null, aiDir: store(join(parent, 'central-asset'), 'ids:\n  key: "AF"\n') }) === 'Asset Forge');
 
   const a = { ...mk('one-yard'), key: 'A1' };

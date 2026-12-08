@@ -29,6 +29,7 @@ import {
 import { askedDir } from '../hooks/lib/asked-store.mjs';
 import { questionsLine } from '../hooks/lib/asked-page.mjs';
 import { resolveUser } from './identity.mjs';
+import { frontmatterBlock } from './frontmatter.mjs';
 import { isMain } from './is-main.mjs';
 
 const OPEN_STATUSES = ['todo', 'doing', 'review'];
@@ -84,18 +85,15 @@ export function discoverProjects(cwdRoot = gitRoot()) {
 
 // ---- notebook readers -----------------------------------------------------
 function frontmatter(text) {
-  const m = text.match(/^---\n([\s\S]*?)\n---/);
   const fm = {};
-  if (m) {
-    for (const line of m[1].split('\n')) {
-      const f = line.match(/^([a-zA-Z_]+):[ \t]*(.*)$/);
-      if (f) fm[f[1]] = f[2].trim();
-    }
+  for (const line of frontmatterBlock(text).split(/\r?\n/)) {
+    const f = line.match(/^([a-zA-Z_]+):[ \t]*(.*)$/);
+    if (f) fm[f[1]] = f[2].trim();
   }
   return fm;
 }
 const GENERATED = new Set(['INDEX.md', 'REGRESSIONS.md', 'ROADMAP.md']);
-export function readTickets(notebook) {
+export function readTickets(notebook, titleMax = TITLE_MAX) {
   const dir = join(notebook, 'tickets');
   let files;
   try {
@@ -107,8 +105,8 @@ export function readTickets(notebook) {
   for (const f of files) {
     try {
       const fm = frontmatter(readFileSync(join(dir, f), 'utf8'));
-      const title = (fm.title || '').replace(/^["']|["']$/g, '').slice(0, TITLE_MAX);
-      out.push({ id: fm.id || f.replace(/\.md$/, ''), title, status: fm.status || 'todo', priority: fm.priority || '' });
+      const title = (fm.title || '').replace(/^["']|["']$/g, '').slice(0, titleMax);
+      out.push({ id: fm.id || f.replace(/\.md$/, ''), title, status: fm.status || 'todo', priority: fm.priority || '', updated: fm.updated || fm.created || '' });
     } catch {
       /* unreadable ticket — skip */
     }
@@ -158,8 +156,8 @@ export function needsBlock(notebook) {
   }
   return items.slice(0, NEEDS_MAX);
 }
-export function scan(notebook) {
-  const tickets = readTickets(notebook);
+export function scan(notebook, titleMax = TITLE_MAX) {
+  const tickets = readTickets(notebook, titleMax);
   const open = tickets.filter((t) => OPEN_STATUSES.includes(t.status));
   const counts = { doing: 0, review: 0, todo: 0 };
   for (const t of open) if (counts[t.status] !== undefined) counts[t.status]++;
