@@ -268,6 +268,8 @@ the source lines it changes, so it is not authored source (KIT-T231).
 | `kit-bug-dispatch-gate` | `kit-bug-dispatch` | path glob matched against the ticket id (`- "KIT-T801"`) |
 | `successor-gate` | `successor` | path glob matched against the ticket id (`- "KIT-T801"`) |
 | `prose-ask-gate` | `prose-ask` | path glob matched against the project root (`- "."`) |
+| `asked-gate` | `asked-answer` | path glob matched against the project root (`- "."`); a recorded question of Chris's with no answer attached blocks the stop once (KIT-T1821) |
+| `asked-capture` | `asked-capture` | path glob matched against the project root (`- "."`); records the questions Chris writes: UserPromptSubmit and every tool call (KIT-T1821) |
 | `bare-id-gate` | `bare-ids` | path glob matched against the project root (`- "."`) |
 | `process-failure-dispatch` | `process-failure-dispatch` | path glob matched against the project root (`- "."`) |
 | `red-test-dispatch` | `red-test-dispatch` | path glob matched against the project root (`- "."`) |

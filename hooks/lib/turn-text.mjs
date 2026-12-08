@@ -37,7 +37,8 @@ const textOf = (content) => {
   return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 };
 const isToolResult = (content) => Array.isArray(content) && content.some((b) => b && b.type === 'tool_result');
-const isHarness = (entry, text) => entry.isMeta === true || entry.isCompactSummary === true || NOTICE.test(text) || COMPACT.test(text);
+export const harnessText = (text) => NOTICE.test(text) || COMPACT.test(text);
+const isHarness = (entry, text) => entry.isMeta === true || entry.isCompactSummary === true || harnessText(text);
 
 const STOP_SUMMARY = 'stop_hook_summary';
 const HOOK_DENIAL = /^\s*PreToolUse:\S+ hook error/;

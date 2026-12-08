@@ -18,6 +18,7 @@ import { autoReviewDirective } from './lib/auto-review.mjs';
 import { processTable } from './lib/process-tree.mjs';
 import { stuckHooksLine } from './lib/stuck-hooks.mjs';
 import { activeInboxNotes } from './lib/active-inbox.mjs';
+import { askedDir, summaryLine } from './lib/asked-store.mjs';
 import { payload, MAINT_LOG, git, gitRoot, adopted, wipSummary, scanInbox, scanReviewQueue, scanStaleDoingTickets, scanReminders, readTurnState, writeTurnState } from './lib.mjs';
 
 const REVIEW_DAYS = 7;
@@ -245,6 +246,13 @@ try {
 
 const subagentModel = subagentModelLine();
 if (subagentModel) reminders.push(subagentModel);
+
+try {
+  const asked = summaryLine(askedDir());
+  if (asked) reminders.push(asked);
+} catch {
+  /* best-effort — never break orientation */
+}
 
 // A runaway build dir costs the disk whether or not the repo adopted the workflow. The repo walk
 // needs a repo; an unbounded session still gets the sweep status.

@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+// UserPromptSubmit + PostToolUse — records the questions the maintainer writes, with his exact words, the time, the project and
+// the session (KIT-T1821). The prompt carries the message that starts a turn; a message typed while a turn runs reaches no
+// prompt hook, so the transcript is read for new messages at each tool call. Agent reports, task notices and hook text are
+// never his questions. Prints the exact command that attaches the answer. Fails open; subagents record nothing.
+
+import { basename } from 'node:path';
+import { adopted, gitRoot, payload, pathExcluded } from './lib.mjs';
+import { askedDir } from './lib/asked-store.mjs';
+import { writePage } from './lib/asked-page.mjs';
+import { recordedNotice } from './lib/asked-notice.mjs';
+import { captureMessages, humanMessages, scanOrSkip, scanTranscript } from './lib/asked-scan.mjs';
+import { subagentId } from './lib/subagent-id.mjs';
+
+const CHECK_ID = 'asked-capture';
+
+try {
+  const p = await payload();
+  if (subagentId(p)) process.exit(0);
+  const root = gitRoot();
+  if (root && adopted(root) && pathExcluded(root, CHECK_ID, '.')) process.exit(0);
+  const dir = askedDir();
+  const session = p.session_id || 'nosession';
+  const project = basename(root || p.cwd || process.cwd());
+  const event = p.hook_event_name || 'UserPromptSubmit';
+  const made = [];
+  if (event === 'UserPromptSubmit') {
+    const prompt = typeof p.prompt === 'string' ? p.prompt : '';
+    const messages = humanMessages([{ type: 'user', message: { content: prompt }, timestamp: new Date().toISOString() }]);
+    made.push(...captureMessages(dir, { project, session, messages, source: 'prompt' }));
+    if (p.transcript_path) made.push(...scanOrSkip(dir, { file: p.transcript_path, session, project }));
+  } else if (p.transcript_path) {
+    made.push(...scanTranscript(dir, { file: p.transcript_path, session, project }));
+  }
+  if (made.length) {
+    writePage(dir);
+    const additionalContext = recordedNotice(made);
+    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } })}\n`);
+  }
+} catch {
+  /* recording is advisory; it never blocks a prompt or a tool call */
+}
+process.exit(0);
