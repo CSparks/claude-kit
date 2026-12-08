@@ -13,18 +13,19 @@
 //   snapshot(probes?)        -> everything the readout prints; each waiting build carries `reason`, why it waits (build-wait-reason.mjs)
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, hostname } from 'node:os';
+import { hostname } from 'node:os';
+import { queueDir, slotDir } from './build-slot-dir.mjs';
 import { basename, dirname, join } from 'node:path';
 import { buildCores, physicalCores, readBudgetConfig, reserveCores } from './build-budget.mjs';
 import { gameRunning } from './build-probes.mjs';
 import { orderTickets } from './slot-order.mjs';
 import { widthMode } from './build-width.mjs';
 import { waitReason } from './build-wait-reason.mjs';
+import { parkedOn } from './build-window-gate.mjs';
 
 export const SLOT_PREFIX = 'slot-';
 
-export const slotDir = () => process.env.CLAUDE_KIT_BUILD_SLOT_DIR || join(homedir(), '.claude', 'claude-kit-build-slots');
-export const queueDir = (dir = slotDir()) => join(dir, 'queue');
+export { queueDir, slotDir };
 
 export const alive = (rec) => {
   if (!rec || rec.host !== hostname() || !Number.isInteger(rec.pid)) return false;
@@ -33,7 +34,7 @@ export const alive = (rec) => {
 
 export const readRec = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
 
-// The live tickets in queue order with what each asks for: [{ name, jobs, elastic }].
+// The live tickets in queue order with what each asks for: [{ name, jobs, elastic, targetDir, scope, writer }].
 export function liveTicketRecords(queue) {
   const entries = [];
   const recs = new Map();
@@ -42,7 +43,7 @@ export function liveTicketRecords(queue) {
     if (alive(rec)) { entries.push({ name, group: rec.group, priority: rec.priority }); recs.set(name, rec); }
     else rmSync(join(queue, name), { force: true });
   }
-  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir }));
+  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir, scope: recs.get(name).scope, writer: recs.get(name).writer }));
 }
 
 export const liveTickets = (queue) => liveTicketRecords(queue).map((t) => t.name);
@@ -91,5 +92,5 @@ export function snapshot(probes) {
   const lim = limits(probes);
   const holds = liveHolds(dir);
   const mode = widthMode();
-  return { ...lim, holds, waiting: waiting.map((w) => ({ ...w, reason: waitReason(w, { holds, budget: lim.budget, mode, queue: waiting }) })) };
+  return { ...lim, holds, waiting: waiting.map((w) => ({ ...w, reason: waitReason(w, { holds, budget: lim.budget, mode, queue: waiting, parked: parkedOn(w) }) })) };
 }

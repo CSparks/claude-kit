@@ -55,7 +55,7 @@ export function formatSnapshot({ physical, reserve, full, budget, game, holds, w
   lines.push(holds.length ? `building ${held}/${budget} cores:` : 'building: nobody');
   for (const h of holds) lines.push(`  ${cores(h.jobs ?? budget)}  pid ${h.pid}  ${age(h.ts)}  ${h.label}`, detailLine(h));
   lines.push(waiting.length ? `waiting ${waiting.length}:` : 'waiting: nobody');
-  for (const w of waiting) lines.push(`  want ${w.jobs}  pid ${w.pid}  ${age(w.ts)}  ${w.label}${w.reason ? `  -- waits for ${w.reason}` : ''}`);
+  for (const w of waiting) lines.push(`  want ${Math.min(Number(w.jobs) || budget, budget)}  pid ${w.pid}  ${age(w.ts)}  ${w.label}${w.reason ? `  -- waits for ${w.reason}` : ''}`);
   return lines.join('\n');
 }
 

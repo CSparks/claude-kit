@@ -19,7 +19,9 @@
 //   `meta` = extra fields for the record: `scope` (absolute paths the build compiles), `scopeVia` (path -> dependency chain),
 //   `scopeReason` (why a scope is wide), `writer` (the agent that started it) and `targets` (the target selection, cargo-targets.mjs);
 //   a write by another agent into the scope while the hold compiles is refused (hooks/lib/build-write-hold.mjs).
-//   `beforeStart()` runs once the cores are granted and before the hold is written (the build-start wait of write-window.mjs).
+//   While another writer's edit window covers `meta.scope` the build is parked, up to START_WAIT_S (build-window-gate.mjs):
+//   it keeps polling, `onParked(window)` runs once, and every other ticket treats it like a build behind a folder lock, so a
+//   parked ticket at the head of the queue never holds up the builds behind it, in any folder.
 //   `meta.targetDir` is the folder the build compiles into: a build waits, uncharged and out of everyone's way, while another
 //   hold that still compiles holds that folder's cargo lock (build-wait-reason.mjs, KIT-T1789).
 
@@ -35,6 +37,7 @@ import { startedBy } from './build-origin.mjs';
 import { slotPriority } from './slot-priority.mjs';
 import { pulse } from './stall.mjs';
 import { widthMode } from './build-width.mjs';
+import { parkedOn, startGate } from './build-window-gate.mjs';
 import { behindSameFolder, lockHolder } from './build-wait-reason.mjs';
 
 export { slotDir };
@@ -46,7 +49,7 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 const NO_SLOT = { cancelled: false, waitedMs: 0, holder: null, granted: 0, update() {}, release() {} };
 
-export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false, elastic = false, cwd = process.cwd(), shouldCancel = () => false, probes = {}, pollMs = POLL_MS, meta = {}, beforeStart = () => {} } = {}) {
+export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false, elastic = false, cwd = process.cwd(), shouldCancel = () => false, probes = {}, pollMs = POLL_MS, meta = {}, onParked = () => {} } = {}) {
   if (!force && !isCargoBuild(cmd)) return NO_SLOT;
   const dir = slotDir();
   const queue = queueDir(dir);
@@ -57,7 +60,9 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
   const ticket = { ...record, elastic, ...(slotPriority() || {}) };
   writeFileSync(ticketPath, JSON.stringify(ticket));
   const started = Date.now();
+  const gate = startGate({ scope: meta.scope, writer: meta.writer });
   let holder = null;
+  let told = false;
   for (;;) {
     const now = slotPriority();
     if (now && now.priority !== !!ticket.priority) writeFileSync(ticketPath, JSON.stringify(Object.assign(ticket, now)));
@@ -67,15 +72,16 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const free = (probes.commitFreeBytes ? probes.commitFreeBytes() : holds.length ? commitFreeBytes() : null) ?? Infinity;
     const grantTo = (asks) => grantFor({ requested: asks.jobs, elastic: asks.elastic, budget, held: holds, commitFreeBytes: free });
     const mode = widthMode();
-    const idle = (t) => lockHolder(t, holds, mode) || behindSameFolder(waiting, t, mode);
-    const lock = idle({ ...ticket, name });
+    const parked = new Set(waiting.filter((t) => t.name !== name && parkedOn(t)).map((t) => t.name));
+    const inLine = waiting.filter((t) => !parked.has(t.name));
+    const idle = (t) => parked.has(t.name) || lockHolder(t, holds, mode) || behindSameFolder(inLine, t, mode);
+    const window = gate.window();
+    if (window && !told) { told = true; onParked(window); }
+    const lock = idle({ ...ticket, name }) || window;
     const queued = waiting.filter((t) => t.name === name || !idle(t)).map((t) => ({ name: t.name, fits: grantTo(t) > 0 }));
     if (!lock && mayStart({ name, queue: queued })) {
       const granted = grantTo({ jobs, elastic });
-      if (granted) {
-        beforeStart();
-        return hold(dir, name, ticketPath, { ...record, jobs: granted }, started, holder);
-      }
+      if (granted) return hold(dir, name, ticketPath, { ...record, jobs: granted }, started, holder);
     }
     if (shouldCancel()) { rmSync(ticketPath, { force: true }); return { ...NO_SLOT, cancelled: true, waitedMs: Date.now() - started }; }
     holder ??= (lock || holds[0])?.label ?? null;

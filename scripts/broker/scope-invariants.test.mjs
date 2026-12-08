@@ -27,7 +27,7 @@ const brokerModules = () => readdirSync(DIR).filter((f) => f.endsWith('.mjs') &&
 // KIT-D105, KIT-D135: the machine build budget is the one cross-directory state. Exactly the lines that name its
 // directory and its config file (the homedir import and the path definition, in two modules) may leave the checkout.
 const SLOT_EXCEPTION = {
-  'build-slot-store.mjs': [/^import \{ homedir,/, /^export const slotDir = /],
+  'build-slot-dir.mjs': [/^import \{ homedir \}/, /^export const slotDir = /],
   'build-budget.mjs': [/^import \{ availableParallelism, homedir,/, /^export const budgetConfigPath = /],
 };
 
@@ -48,7 +48,7 @@ test('no broker module builds a lock, queue or state path outside the checkout, 
 
 test('the slot exception is exactly the budget modules and their directory lines, nothing wider', () => {
   const excepted = Object.keys(SLOT_EXCEPTION);
-  assert.deepEqual(excepted, ['build-slot-store.mjs', 'build-budget.mjs']);
+  assert.deepEqual(excepted, ['build-slot-dir.mjs', 'build-budget.mjs']);
   for (const f of excepted) {
     const lines = new Set(outsideHits([f]).map((h) => h.split(':')[1]));
     assert.equal(lines.size, SLOT_EXCEPTION[f].length, `without the exception ${f} hits only its directory lines`);

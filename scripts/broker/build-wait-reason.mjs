@@ -7,7 +7,8 @@
 //   sameFolder(a, b)                      -> two target folder paths name one folder (case and slash blind)
 //   lockHolder(ticket, holds, mode)       -> the hold whose folder lock `ticket` waits for, or null
 //   behindSameFolder(queue, ticket, mode) -> an earlier ticket of `queue` (in queue order) waits for the same folder
-//   waitReason(ticket, { holds, budget, mode }) -> text: "the folder lock held by pid 7 (label)" | "cores: wants 4, 2 free"
+//   waitReason(ticket, { holds, budget, mode, queue, parked }) -> text: "the folder lock held by pid 7 (label)" | "cores: wants 4, 2 free"
+//     | "another writer's edit to land first" (`parked`); a want above the budget reads as the budget
 
 const slash = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
@@ -25,10 +26,11 @@ export function behindSameFolder(queue, ticket, mode = 'scope') {
   return queue.slice(0, at).some((t) => sameFolder(t.targetDir, ticket.targetDir));
 }
 
-export function waitReason(ticket, { holds, budget, mode = 'scope', queue = [] }) {
+export function waitReason(ticket, { holds, budget, mode = 'scope', queue = [], parked = false }) {
+  if (parked) return "another writer's edit to land first (the start waits for it, and holds nobody up)";
   const lock = lockHolder(ticket, holds, mode);
   if (lock) return `the folder lock held by pid ${lock.pid} (${lock.label})`;
   if (behindSameFolder(queue, ticket, mode)) return 'an earlier build of the same folder, which starts first';
   const free = Math.max(0, budget - holds.reduce((n, h) => n + (Number(h.jobs) || budget), 0));
-  return `cores: wants ${ticket.jobs}, ${free} free`;
+  return `cores: wants ${Math.min(Number(ticket.jobs) || budget, budget)}, ${free} free`;
 }

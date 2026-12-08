@@ -22,13 +22,13 @@
 //   blockingWindows({ scope, writer, now? })            -> [record] live windows of OTHER writers on a file inside `scope`
 //   waitOutWindows({ scope, writer, capS?, onWait?, sleep?, now? }) -> { waitedMs, window }
 //     blocks until no other writer's window covers `scope` or START_WAIT_S passes; `window` is the one waited on last
-// Windows live as `<hash>.json` under the build-slot directory's `windows/` (build-slot-store.mjs).
+// Windows live as `<hash>.json` under the build-slot directory's `windows/` (build-slot-dir.mjs).
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { inScope } from './cargo-scope-dirs.mjs';
-import { slotDir } from './build-slot-store.mjs';
+import { slotDir } from './build-slot-dir.mjs';
 import { toPath } from '../../hooks/lib/shell-segments.mjs';
 import { LONG_LIMIT_MS } from '../../hooks/lib/hook-limits.mjs';
 
@@ -45,6 +45,7 @@ export const BATCH_CEILING_S = 600;
 export const START_WAIT_S = BATCH_CEILING_S + EDIT_GAP_S;
 export const KIND = { REFUSED: 'refused', FREE: 'free', SETTLE: 'settle' };
 const MS_PER_SECOND = 1000;
+export const START_WAIT_MS = START_WAIT_S * MS_PER_SECOND;
 const POLL_MS = 250;
 const HASH_CHARS = 16;
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

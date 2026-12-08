@@ -1,0 +1,144 @@
+// build-parked.test.mjs — the queue never stalls with nothing building (KIT-T1852): a build waiting for another writer's edit window
+// to close is parked and holds nobody up, a want above the budget counts as the budget, and a process that is gone holds no place
+// and no folder lock.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { acquireBuildSlot } from './build-slot.mjs';
+import { SLOT_PREFIX, snapshot } from './build-slot-store.mjs';
+import { formatSnapshot } from './build-status.mjs';
+import { startGate } from './build-window-gate.mjs';
+import { WIDTH_ENV } from './build-width.mjs';
+import { closeWindow, KIND, openWindow } from './write-window.mjs';
+
+const PROBES = { physicalCores: () => 10, commitFreeBytes: () => Infinity, gameRunning: () => false };
+const BUDGET = 8;
+const CARGO = 'cargo check -p game';
+const POLL = 20;
+const SMALL = 4;
+const OVER_BUDGET = 32;
+const WINDOW_S = 60;
+const WRITER = 'the-build-writer';
+const OTHER = 'another-writer';
+
+function withDir(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'build-parked-'));
+  const saved = [process.env.CLAUDE_KIT_BUILD_SLOT_DIR, process.env.CLAUDE_KIT_BUILD_BUDGET_FILE, process.env[WIDTH_ENV]];
+  process.env.CLAUDE_KIT_BUILD_SLOT_DIR = dir;
+  process.env.CLAUDE_KIT_BUILD_BUDGET_FILE = join(dir, 'no-budget.json');
+  delete process.env[WIDTH_ENV];
+  try { return fn(dir); } finally {
+    ['CLAUDE_KIT_BUILD_SLOT_DIR', 'CLAUDE_KIT_BUILD_BUDGET_FILE', WIDTH_ENV].forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; });
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const polls = (n) => { let left = n; return () => left-- <= 0; };
+const acquire = (targetDir, extra = {}) => acquireBuildSlot(CARGO, { jobs: SMALL, elastic: true, probes: PROBES, pollMs: POLL, meta: { targetDir }, ...extra });
+
+function ticket(dir, name, rec) {
+  const queue = join(dir, 'queue');
+  mkdirSync(queue, { recursive: true });
+  writeFileSync(join(queue, name), JSON.stringify({ pid: process.pid, host: hostname(), elastic: true, ts: new Date().toISOString(), ...rec }));
+}
+
+const olderName = (suffix) => `${String(Date.now() - POLL * 5).padStart(15, '0')}-${suffix}`;
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
+
+function windowOver(dir) {
+  const file = join(dir, 'crate', 'src', 'eye.rs');
+  openWindow({ file, writer: OTHER, seconds: WINDOW_S, kind: KIND.FREE });
+  return { file, scope: [join(dir, 'crate')] };
+}
+
+test('a build parked for another writer\'s edit holds up no build behind it, in any folder', () => withDir((dir) => {
+  const { scope } = windowOver(dir);
+  ticket(dir, olderName('parked'), { pid: process.pid, label: 'parked head', jobs: BUDGET, elastic: false, targetDir: '/t/a', scope, writer: WRITER });
+  const other = acquire('/t/b', { label: 'another folder', shouldCancel: polls(3) });
+  assert.equal(other.cancelled, false, 'the head is parked, so the build of another folder starts on the free cores');
+  other.release();
+  const same = acquire('/t/a', { label: 'same folder', shouldCancel: polls(3) });
+  assert.equal(same.cancelled, false, 'a build of the parked build\'s folder is not held behind it either');
+  same.release();
+}));
+
+test('a parked build starts once the window closes, says so once, and keeps polling meanwhile', () => withDir((dir) => {
+  const { file, scope } = windowOver(dir);
+  let calls = 0;
+  const told = [];
+  const slot = acquire('/t/a', {
+    label: 'parked', meta: { targetDir: '/t/a', scope, writer: WRITER }, onParked: (w) => told.push(w.writer),
+    shouldCancel: () => { if (++calls === 3) closeWindow({ file, writer: OTHER }); return calls > 40; },
+  });
+  assert.equal(slot.cancelled, false);
+  assert.equal(slot.granted, SMALL);
+  assert.ok(calls >= 3, 'it polled while parked');
+  assert.deepEqual(told, [OTHER]);
+  slot.release();
+}));
+
+test('a parked build can be cancelled while it waits', () => withDir((dir) => {
+  const { scope } = windowOver(dir);
+  const slot = acquire('/t/a', { label: 'parked', meta: { targetDir: '/t/a', scope, writer: WRITER }, shouldCancel: polls(3) });
+  assert.equal(slot.cancelled, true);
+  assert.deepEqual(readdirSync(join(dir, 'queue')), [], 'its ticket is gone');
+}));
+
+test('the window wait ends at its cap, counted from the first sighting', () => withDir((dir) => {
+  const { scope } = windowOver(dir);
+  let clock = Date.now();
+  const gate = startGate({ scope, writer: WRITER, capMs: 1000, now: () => clock });
+  assert.ok(gate.window(), 'parked at first');
+  clock += 999;
+  assert.ok(gate.window(), 'still parked just before the cap');
+  clock += 2;
+  assert.equal(gate.window(), null, 'free to start at the cap');
+}));
+
+test('a writer\'s own window never parks its build', () => withDir((dir) => {
+  const { scope } = windowOver(dir);
+  const slot = acquire('/t/a', { label: 'own', meta: { targetDir: '/t/a', scope, writer: OTHER }, shouldCancel: polls(3) });
+  assert.equal(slot.cancelled, false);
+  slot.release();
+}));
+
+test('builds says a parked build waits for an edit to land, not for cores', () => withDir((dir) => {
+  const { scope } = windowOver(dir);
+  ticket(dir, olderName('parked'), { label: 'parked head', jobs: BUDGET, targetDir: '/t/a', scope, writer: WRITER });
+  const reasons = Object.fromEntries(snapshot(PROBES).waiting.map((w) => [w.label, w.reason]));
+  assert.match(reasons['parked head'], /another writer's edit to land first/);
+}));
+
+test('a want above the budget counts as the budget: granted, and read out, as the budget', () => withDir((dir) => {
+  const big = acquire('/t/a', { label: 'big', jobs: OVER_BUDGET, elastic: false });
+  assert.equal(big.granted, BUDGET, 'the first build gets the whole budget, not 32');
+  ticket(dir, '000000000000009-big-waiting', { label: 'big waiting', jobs: OVER_BUDGET, elastic: false, targetDir: '/t/b' });
+  const snap = snapshot(PROBES);
+  assert.match(snap.waiting[0].reason, new RegExp(`cores: wants ${BUDGET}, 0 free`));
+  assert.match(formatSnapshot(snap), new RegExp(`want ${BUDGET}  pid`));
+  big.release();
+}));
+
+test('a want above the budget that cannot fit yet is judged as the budget, so it holds up no smaller build', () => withDir((dir) => {
+  const held = acquire('/t/a', { label: 'held', jobs: SMALL });
+  ticket(dir, olderName('big'), { label: 'big', jobs: OVER_BUDGET, elastic: false, targetDir: '/t/b' });
+  const small = acquire('/t/c', { label: 'small', shouldCancel: polls(3) });
+  assert.equal(small.cancelled, false, 'a want above the budget that cannot fit yet does not hold a smaller build');
+  held.release();
+  small.release();
+}));
+
+test('a process that is gone holds no place in the queue and no folder lock', () => withDir((dir) => {
+  const gone = deadPid();
+  ticket(dir, olderName('dead-head'), { pid: gone, label: 'dead waiter', jobs: BUDGET, elastic: false, targetDir: '/t/a' });
+  writeFileSync(join(dir, `${SLOT_PREFIX}dead-hold`), JSON.stringify({ pid: gone, host: hostname(), label: 'dead hold', jobs: BUDGET, targetDir: '/t/a', ts: new Date().toISOString() }));
+  const slot = acquire('/t/a', { label: 'live', shouldCancel: polls(3) });
+  assert.equal(slot.cancelled, false, 'neither the dead waiter ahead of it nor the dead hold on its folder stops it');
+  assert.equal(existsSync(join(dir, `${SLOT_PREFIX}dead-hold`)), false, 'the dead hold is removed');
+  assert.equal(readdirSync(join(dir, 'queue')).length, 0, 'the dead ticket is removed');
+  slot.release();
+}));

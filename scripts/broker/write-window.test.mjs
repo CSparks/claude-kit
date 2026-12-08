@@ -164,13 +164,15 @@ test('control: with no window the build starts without waiting', () => {
   assert.equal(waitOutWindows({ scope: [crate], writer: BUILDER, sleep: t.sleep, now: t.now }).waitedMs, 0);
 });
 
-test('acquireBuildSlot runs beforeStart after the cores are granted and before the hold exists', () => {
+test('acquireBuildSlot writes no hold while another writer\'s window covers the scope, and writes it once the window closes', () => {
   reset();
-  let holdExisted = null;
-  const slot = acquireBuildSlot('cargo test', { jobs: 1, force: true, probes, meta: { scope: [crate], writer: BUILDER }, beforeStart: () => { holdExisted = readdirSync(slots).some((n) => n.startsWith('slot-')); } });
-  const holds = readdirSync(slots).filter((n) => n.startsWith('slot-')).length;
+  openWindow({ file, writer: WAITER, seconds: START_WAIT_S, kind: KIND.FREE });
+  const holdCount = () => readdirSync(slots).filter((n) => n.startsWith('slot-')).length;
+  const seen = [];
+  const slot = acquireBuildSlot('cargo test', { jobs: 1, force: true, probes, meta: { scope: [crate], writer: BUILDER }, shouldCancel: () => { seen.push(holdCount()); if (seen.length === 2) closeWindow({ file, writer: WAITER }); return false; } });
+  const holds = holdCount();
   slot.release();
-  assert.equal(holdExisted, false, 'the window wait precedes the hold');
+  assert.deepEqual(seen, [0, 0], 'the window wait precedes the hold');
   assert.equal(holds, 1, 'control: the hold is written after it');
 });
 
