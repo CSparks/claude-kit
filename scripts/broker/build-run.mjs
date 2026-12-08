@@ -20,9 +20,8 @@
 // CLAUDE_KIT_BUILD_WIDTH=full restores the old behaviour).
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { availableParallelism, constants, setPriority } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
@@ -42,6 +41,7 @@ import { START_WAIT_S, waitOutWindows } from './write-window.mjs';
 import { watchTestOutput } from './test-run-phase.mjs';
 import { COPY_RUNNER_SUBS, withCopyRunner } from './test-exe-copy.mjs';
 import { EXIT_QUEUED, clearWaiting, markWaiting, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
+import { MAX_DEPTH, deeper, findReal as findRealTool, shimDepth } from './shim-path.mjs';
 
 const EXIT_NOT_FOUND = 127;
 const EXIT_NOT_STARTED = 126;
@@ -52,20 +52,8 @@ const PROGRAM_STARTED = /^\s*Running `/;
 // The hold phases the write guard reads (build-write-hold.mjs): `running` holds no sources.
 const TEST_RUNNING = 'running';
 const TEST_COMPILING = 'compiling';
-const WINDOWS = process.platform === 'win32';
 
-export function findReal(tool, env = process.env, shimDir = SHIM_DIR) {
-  const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH';
-  const skip = shimDir.toLowerCase();
-  for (const dir of String(env[pathKey] || '').split(delimiter).filter(Boolean)) {
-    if (resolve(dir).toLowerCase() === skip) continue;
-    for (const ext of WINDOWS ? ['.exe', '.cmd', '.bat'] : ['']) {
-      const file = join(dir, tool + ext);
-      if (existsSync(file)) return file;
-    }
-  }
-  return null;
-}
+export const findReal = (tool, env = process.env, shimDir = SHIM_DIR) => findRealTool(tool, env, shimDir);
 
 const quoted = (a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
 
@@ -135,7 +123,7 @@ async function runGated(real, tool, args, verdict, cwd) {
   }
   const cores = slot.granted;
   if (requested > cores) process.stderr.write(`[build-budget] ${tool} asked for ${requested} cores, running on ${cores}\n`);
-  const env = { ...process.env, ...heldEnv(process.env, cores) };
+  const env = deeper({ ...process.env, ...heldEnv(process.env, cores) });
   // A cargo test or cargo run on Windows starts the built binary as a copy, so its file is free for another writer's relink (KIT-T1677, KIT-T1709).
   const runArgs = tool === 'cargo' && COPY_RUNNER_SUBS.has(verdict.sub) ? withCopyRunner(clampJobs(args, cores), { cwd, env }) : clampJobs(args, cores);
   const child = start(real, runArgs, env, ['inherit', 'inherit', verdict.runs || verdict.tests ? 'pipe' : 'inherit']);
@@ -159,6 +147,10 @@ async function runGated(real, tool, args, verdict, cwd) {
 }
 
 async function main([tool, ...args]) {
+  if (shimDepth(process.env) >= MAX_DEPTH) {
+    process.stderr.write(`[build-budget] ${tool}: the build shim has started itself ${MAX_DEPTH} times in a row; stopped. A shim folder is ahead of the real ${tool} on PATH and no real one was found past it (KIT-T1830).\n`);
+    return EXIT_NOT_STARTED;
+  }
   const real = findReal(tool);
   if (!real) { process.stderr.write(`[build-budget] ${tool}: not found on PATH\n`); return EXIT_NOT_FOUND; }
   const cwd = process.cwd();
@@ -167,7 +159,7 @@ async function main([tool, ...args]) {
     for (const line of shimConfigWarnings(args, cwd)) process.stderr.write(`${line}\n`);
     return runGated(real, tool, args, verdict, cwd);
   }
-  const child = start(real, args, process.env, 'inherit');
+  const child = start(real, args, deeper(process.env), 'inherit');
   if (!child) return EXIT_NOT_STARTED;
   return new Promise((done) => {
     child.on('exit', (code, signal) => done(code ?? (signal ? 1 : 0)));
