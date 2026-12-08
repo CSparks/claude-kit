@@ -7,7 +7,7 @@
 import type {
   Me, ProjectSummary, ProjectPatchResult, TicketListItem, StoreItem, TicketDetail,
   WaitingGroup, CommentResult, StatusResult, MentionsResponse, AckResult, AckAllResult,
-  CriterionResult, CriterionAddResult, TicketCreateResult,
+  CriterionResult, CriterionAddResult, TicketCreateResult, QuestionCounts, QuestionsView,
 } from '../types';
 
 const API_BASE = '/api';
@@ -136,6 +136,24 @@ export function ackAllMentions(agent?: string) {
     method: 'POST',
     body: JSON.stringify(agent ? { agent } : {}),
   });
+}
+
+export function getQuestions(filter: { project?: string; status?: string; q?: string }) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) if (value) params.set(key, value);
+  const query = params.toString();
+  return request<QuestionsView>(`/questions${query ? `?${query}` : ''}`);
+}
+
+// Marks every answer up to `upTo` seen, on disk, so the count is the same everywhere.
+export const markQuestionsSeen = (upTo: string) =>
+  request<QuestionCounts>('/questions/seen', { method: 'POST', body: JSON.stringify({ upTo }) });
+
+// Server-sent counts: the callback runs once on connect and again whenever any session records a question or an answer.
+export function watchQuestionCounts(onCounts: (counts: QuestionCounts) => void): () => void {
+  const source = new EventSource(`${API_BASE}/questions/stream`);
+  source.addEventListener('counts', (event) => onCounts(JSON.parse((event as MessageEvent<string>).data) as QuestionCounts));
+  return () => source.close();
 }
 
 // Fired after a project-meta write so live views (the Nav tabs) refetch without a reload.

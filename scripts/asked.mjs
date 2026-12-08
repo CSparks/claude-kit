@@ -8,7 +8,7 @@
 //   asked project <id> <name>             file a question under another project (the log keeps the change as an event)
 //   asked seen                            every answer so far counts as seen
 //   asked notify on|off|status            a desktop notification when an answer is recorded (off by default)
-//   asked page                            rewrite the local page and print its path
+//   asked page                            print the address of the Questions section of the web UI
 //
 // The store is `<claude home>/claude-kit-asked/`; hooks/lib/asked-store.mjs holds the format.
 
@@ -17,7 +17,7 @@ import { isMain } from './is-main.mjs';
 import { gitRoot } from '../hooks/lib/paths.mjs';
 import { askedDir, addQuestion, answerQuestion, dismissQuestion, markSeen, readConfig, readState, recordStatus, setProject, writeConfig } from '../hooks/lib/asked-store.mjs';
 import { notifyAnswered } from '../hooks/lib/asked-notify.mjs';
-import { writePage } from '../hooks/lib/asked-page.mjs';
+import { questionsUrl, writePage } from '../hooks/lib/asked-page.mjs';
 
 const SESSION = process.env.CLAUDE_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || 'cli';
 const SHOWN_CHARS = 160;
@@ -75,7 +75,7 @@ export function run(args, dir = askedDir(), notifier) {
     if (rest[0] === 'on' || rest[0] === 'off') writeConfig(dir, { notify: rest[0] === 'on' });
     return `desktop notification: ${readConfig(dir).notify ? 'on' : 'off'}`;
   }
-  if (verb === 'page') return writePage(dir);
+  if (verb === 'page') { writePage(dir); return questionsUrl(dir); }
   throw new Error('usage: asked answer <id> <text> | dismiss <id> [why] | list [--all] | add --words W ... | seen | notify on|off | page');
 }
 

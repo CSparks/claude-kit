@@ -8,6 +8,7 @@ import { useAsync } from '../lib/useAsync';
 import { keyFromId } from '../lib/ids';
 import type { WaitingItem } from '../types';
 import { Loading, ErrorState } from '../components/AsyncState';
+import { QuestionsBanner } from '../components/QuestionsBanner';
 import './WaitingBoard.css';
 
 function Item({ item }: { item: WaitingItem }) {
@@ -39,6 +40,7 @@ export default function WaitingBoard() {
 
   return (
     <div className="waiting-board">
+      <QuestionsBanner />
       <header className="page-header">
         <h1>Waiting on you</h1>
         <p className="page-sub">{total} item{total === 1 ? '' : 's'} across {groups.length} project{groups.length === 1 ? '' : 's'}</p>

@@ -4,6 +4,7 @@
 //   answerCommand(record)     -> `asked answer <id> "<the answer in plain words>"`
 //   dismissCommand(record)    -> `asked dismiss <id> "<why this is not a question>"`
 //   recordedNotice(records)   -> context for the session right after the questions were recorded
+//   addressNotice(url)        -> context asking the session to tell Chris, once, where the Questions section lives
 //   pendingNotice(records)    -> the Stop block text for questions still unanswered
 //   answersNotice(records, page) -> context asking the session to open its reply with one line of answers Chris has not seen
 
@@ -35,6 +36,11 @@ export const answersLine = (records, page) => `Answers since your last message: 
 export const answersNotice = (records, page) => [
   `[asked] ${records.length === 1 ? 'An answer' : 'Answers'} to Chris's earlier questions came in that he has not seen. Begin your reply with this line, unchanged, on a line of its own, then carry on with his message:`,
   answersLine(records, page),
+].join('\n');
+
+export const addressNotice = (url) => [
+  '[asked] Chris has not yet been told where his questions and their answers are kept. Say this once, in plain words, on a line of its own at the start of your reply:',
+  `Your questions and their answers are listed live at ${url} (the kit web UI, on this machine only).`,
 ].join('\n');
 
 export const pendingNotice = (records) => [

@@ -18,7 +18,8 @@ import { autoReviewDirective } from './lib/auto-review.mjs';
 import { processTable } from './lib/process-tree.mjs';
 import { stuckHooksLine } from './lib/stuck-hooks.mjs';
 import { activeInboxNotes } from './lib/active-inbox.mjs';
-import { askedDir, summaryLine } from './lib/asked-store.mjs';
+import { askedDir } from './lib/asked-store.mjs';
+import { questionsLine } from './lib/asked-page.mjs';
 import { payload, MAINT_LOG, git, gitRoot, adopted, wipSummary, scanInbox, scanReviewQueue, scanStaleDoingTickets, scanReminders, readTurnState, writeTurnState } from './lib.mjs';
 
 const REVIEW_DAYS = 7;
@@ -248,7 +249,7 @@ const subagentModel = subagentModelLine();
 if (subagentModel) reminders.push(subagentModel);
 
 try {
-  const asked = summaryLine(askedDir());
+  const asked = questionsLine(askedDir());
   if (asked) reminders.push(asked);
 } catch {
   /* best-effort — never break orientation */

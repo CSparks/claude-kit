@@ -3,7 +3,7 @@
 // questions. Run: node hooks/asked.test.mjs
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ENV, SCRIPTS, adopted, cleanup, hook, reporter, script, tmpDir } from './test-harness.mjs';
 import { questionsIn } from './lib/asked-detect.mjs';
@@ -12,7 +12,8 @@ import { addQuestion, answerQuestion, askedDir, dismissQuestion, markSeen, markT
 import { answersLine } from './lib/asked-notice.mjs';
 import { notifyAnswered } from './lib/asked-notify.mjs';
 import { writeConfig } from './lib/asked-store.mjs';
-import { pagePath, writePage } from './lib/asked-page.mjs';
+import { pagePath, questionsUrl, writePage } from './lib/asked-page.mjs';
+import { webDir } from './lib/web-ui.mjs';
 
 const { ok, done } = reporter('asked');
 const RUN = `${process.pid}-${Date.now()}`;
@@ -88,9 +89,9 @@ try {
   const pagePathWritten = writePage(pageDir);
   const dataJs = readFileSync(join(pageDir, 'data.js'), 'utf8');
   const shell = readFileSync(pagePathWritten, 'utf8');
-  ok('page: one fixed path, a shell that reloads data.js itself, and the records in data.js', pagePathWritten === join(pageDir, 'index.html') && shell.includes('data.js') && shell.includes('setInterval') && dataJs.startsWith('window.ASKED_DATA = ') && dataJs.includes('"status":"answered"'));
-  ok('page: markup in a question cannot close the script tag, and nothing is fetched from outside', !dataJs.includes('</script>') && dataJs.includes('\\u003c/script>') && !/https?:\/\//.test(shell));
-  ok('page: the shell marks unseen answers and keeps the maintainer\'s questions apart from Claude\'s', shell.includes('NEW') && shell.includes('Mark all seen') && shell.includes('.ai/questions'));
+  const forwardTo = questionsUrl(pageDir);
+  ok('page: one fixed path, and the old page and its data file forward to the web UI Questions section', pagePathWritten === join(pageDir, 'index.html') && /^http:\/\/127\.0\.0\.1:\d+\/questions$/.test(forwardTo) && shell.includes(`url=${forwardTo}`) && dataJs.includes(`location.replace("${forwardTo}")`));
+  ok('page: the forwarder holds no question text, so a question cannot inject markup into it', !shell.includes('</script><b>') && !dataJs.includes('</script><b>') && !shell.includes('Why does'));
 
   const repoDir = adopted(false);
   const project = basename(repoDir);
@@ -103,7 +104,7 @@ try {
   ok('capture: a prompt with a question records his exact words, the project and the session, open', recorded.length === 1 && recorded[0].words === 'Do we need them all?' && recorded[0].message === OLD_FILES && recorded[0].project === project && recordStatus(recorded[0]) === 'open' && Math.abs(Date.parse(recorded[0].asked) - Date.now()) < 60000);
   const context = (r) => { try { return JSON.parse(r.out).hookSpecificOutput.additionalContext; } catch { return ''; } };
   ok('capture: the hook tells the session the exact command that attaches the answer', first.code === 0 && context(first).includes(`asked answer ${recorded[0].id} "`) && context(first).includes('Do we need them all?'));
-  ok('capture: the page files exist after a capture', existsSync(join(storeDir, 'index.html')) && readFileSync(join(storeDir, 'data.js'), 'utf8').includes('Do we need them all?'));
+  ok('capture: the forwarding page exists after a capture', existsSync(join(storeDir, 'index.html')) && readFileSync(join(storeDir, 'data.js'), 'utf8').includes('/questions'));
   prompt(OLD_FILES);
   ok('capture: the same prompt twice is one record', readState(storeDir).records.filter((r) => r.session === sid).length === 1);
   prompt(`${FLATLAND} Also: I don't know why the lanes are so narrow. Push it.`);
@@ -119,6 +120,17 @@ try {
   appendFileSync(transcript, lines(userEntry('And is the second lane wired? Say what you see.', 13)));
   hook('asked-capture.mjs', { hook_event_name: 'PostToolUse', session_id: sid, cwd: repoDir, transcript_path: transcript }, repoDir);
   ok('capture: the same message again as a user entry is no second record', readState(storeDir).records.filter((r) => r.session === sid).length === 4);
+
+  const web = webDir(home);
+  mkdirSync(web, { recursive: true });
+  const noLease = prompt('Push it, then tell me the sha.');
+  ok('address: with no live web UI the prompt says nothing about it', context(noLease) === '' && !existsSync(join(web, 'address-told')));
+  writeFileSync(join(web, 'server.json'), JSON.stringify({ pid: process.pid, port: 4399, root: 'x', startedAt: new Date().toISOString() }));
+  const withAddress = prompt('Push it again, then tell me the sha.');
+  ok('address: with the web UI up, the first prompt asks the reply to tell Chris the address, once', context(withAddress).includes('http://127.0.0.1:4399/questions') && existsSync(join(web, 'address-told')));
+  ok('address: the next prompt does not repeat it', context(prompt('Push it a third time, then tell me the sha.')) === '');
+  rmSync(join(web, 'server.json'));
+  rmSync(join(web, 'address-told'));
 
   const gsid = `gate-${RUN}`;
   const gtranscript = join(tmpDir('asked-gate-'), 'session.jsonl');
@@ -160,11 +172,11 @@ try {
   ok('cli add: a record is made by hand with its own times and answer (backfill)', added.code === 0 && cliState.records.length === 1 && cliState.records[0].asked === '2026-12-08T04:17:30.537Z' && cliState.records[0].answers[0].at === '2026-12-08T04:30:00.000Z' && cliState.records[0].session === 'backfill');
   ok('cli add: the same record twice is refused quietly', cli(['add', '--project', 'road-generator', '--words', 'Are these running in a flatland vacuum?']).out.includes('already'));
   const id = cliState.records[0].id;
-  ok('cli answer: a second answer is added and the page is rewritten', cli(['answer', id, 'Correction:', 'ten', 'houses.']).code === 0 && readState(askedDir(cliHome)).records[0].answers.length === 2 && readFileSync(join(askedDir(cliHome), 'data.js'), 'utf8').includes('Correction: ten houses.'));
+  ok('cli answer: a second answer is added to the record', cli(['answer', id, 'Correction:', 'ten', 'houses.']).code === 0 && readState(askedDir(cliHome)).records[0].answers.length === 2 && readState(askedDir(cliHome)).records[0].answers[1].text === 'Correction: ten houses.');
   ok('cli list: open questions only unless --all', cli(['list']).out.includes('no open questions') && cli(['list', '--all']).out.includes('flatland'));
   ok('cli answer: an unknown id exits 1 with a plain message', (() => { const r = cli(['answer', 'qa-none', 'x']); return r.code === 1 && /no question/.test(r.err); })());
   ok('cli notify: off by default, on and off by command', cli(['notify', 'status']).out.includes('off') && cli(['notify', 'on']).out.includes('on') && cli(['notify', 'off']).out.includes('off'));
-  ok('cli seen and page: seen records the time, page prints the fixed path', cli(['seen']).code === 0 && cli(['page']).out.trim() === pagePath(askedDir(cliHome)));
+  ok('cli seen and page: seen records the time, page prints the web UI address', cli(['seen']).code === 0 && cli(['page']).out.trim() === questionsUrl(askedDir(cliHome)));
   ok('cli: no verb prints the usage and exits 1', cli([]).code === 1);
   const linked = join(tmpDir('asked-link-'), 'current');
   symlinkSync(join(SCRIPTS, '..'), linked, 'junction');
@@ -179,7 +191,7 @@ try {
   ok('notify: with notifications on, one is sent naming the question', notifyAnswered(notifyDir, nrec, (t, b) => calls.push([t, b])) === true && calls.length === 1 && calls[0][1] === 'Why is it red?');
 
   const brief = script('survey.mjs', ['--brief'], repoDir, { CLAUDE_HOME: home });
-  ok('/standup: the briefing carries one Your questions line with the page path', /Your questions: .*still unanswered/.test(brief.out) && brief.out.includes(join(storeDir, 'index.html')));
+  ok('/standup: the briefing carries one Your questions line with the web UI address', /Your questions: .*still unanswered/.test(brief.out) && brief.out.includes(questionsUrl(storeDir)));
   const start = hook('housekeeping.mjs', { hook_event_name: 'SessionStart' }, repoDir);
   ok('session start: the housekeeping reminders carry the same line', /still unanswered: open /.test(start.out));
 } finally {

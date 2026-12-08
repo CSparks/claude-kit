@@ -9,8 +9,9 @@
 import { basename } from 'node:path';
 import { adopted, gitRoot, payload, pathExcluded } from './lib.mjs';
 import { askedDir, markTold, unannounced } from './lib/asked-store.mjs';
-import { pagePath, writePage } from './lib/asked-page.mjs';
-import { answersNotice, recordedNotice } from './lib/asked-notice.mjs';
+import { questionsUrl, writePage } from './lib/asked-page.mjs';
+import { addressNotice, answersNotice, recordedNotice } from './lib/asked-notice.mjs';
+import { addressTold, liveLease, markAddressTold, webDir } from './lib/web-ui.mjs';
 import { captureMessages, humanMessages, scanOrSkip, scanTranscript } from './lib/asked-scan.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 
@@ -35,12 +36,18 @@ try {
     made.push(...scanTranscript(dir, { file: p.transcript_path, session, project }));
   }
   const unseen = event === 'UserPromptSubmit' ? unannounced(dir) : [];
-  if (made.length || unseen.length) {
+  const web = webDir();
+  const tellAddress = event === 'UserPromptSubmit' && liveLease(web) && !addressTold(web);
+  if (made.length || unseen.length || tellAddress) {
     writePage(dir);
     const parts = [];
+    if (tellAddress) {
+      markAddressTold(web);
+      parts.push(addressNotice(questionsUrl(dir)));
+    }
     if (unseen.length) {
       markTold(dir, unseen.map((r) => r.id), { session });
-      parts.push(answersNotice(unseen, pagePath(dir)));
+      parts.push(answersNotice(unseen, questionsUrl(dir)));
     }
     if (made.length) parts.push(recordedNotice(made));
     process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: parts.join('\n\n') } })}\n`);

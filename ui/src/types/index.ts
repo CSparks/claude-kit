@@ -185,3 +185,45 @@ export interface AckAllResult {
   acked: number;
   skipped: number;
 }
+
+// GET /api/questions — the questions Chris asks and their answers (services/questions.mjs).
+export type QuestionStatus = 'open' | 'answered' | 'dismissed';
+
+export interface QuestionAnswer {
+  at: string;
+  by: string;
+  text: string;
+}
+
+export interface Question {
+  id: string;
+  asked: string;
+  project: string;
+  words: string;
+  message: string;
+  status: QuestionStatus;
+  answers: QuestionAnswer[];
+  dismissed: { at: string; reason: string } | null;
+  unseen: boolean;
+}
+
+export interface QuestionCounts {
+  open: number;
+  answered: number;
+  dismissed: number;
+  total: number;
+  unseen: number;
+  seenUpTo: string;
+}
+
+export interface QuestionProject {
+  name: string;
+  total: number;
+  open: number;
+}
+
+export interface QuestionsView {
+  records: Question[];
+  counts: QuestionCounts;
+  projects: QuestionProject[];
+}

@@ -26,7 +26,8 @@ import {
   gitRoot, adopted, projectName, readRegistry, recordProject,
   formatWip, watchRepos, wipSummary, WIP_FILES, WIP_COMMITS,
 } from '../hooks/lib.mjs';
-import { askedDir, summaryLine } from '../hooks/lib/asked-store.mjs';
+import { askedDir } from '../hooks/lib/asked-store.mjs';
+import { questionsLine } from '../hooks/lib/asked-page.mjs';
 import { resolveUser } from './identity.mjs';
 import { isMain } from './is-main.mjs';
 
@@ -243,7 +244,7 @@ function main() {
       ? '=== status — what needs you? ==='
       : '=== /prime — what needs you? (lazy cross-project briefing) ===');
 
-    const asked = summaryLine(askedDir());
+    const asked = questionsLine(askedDir());
     if (asked) lines.push('', `Your questions: ${asked}`);
 
     const waiting = [];
