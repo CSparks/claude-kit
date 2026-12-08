@@ -22,7 +22,7 @@ const PROV_SUBJECT_COL = 50;    // chars of a candidate commit subject in the hu
 function inboxCaps(db, scopeFilter) {
   return db.all(
     `SELECT i.id, i.scope, i.file, i.title, f.body
-     FROM items i JOIN items_fts f ON f.id = i.id
+     FROM items i JOIN items_fts f ON f.rowid = i.fts_rowid
      WHERE i.store = 'inbox'${scopeFilter ? ' AND i.scope = ?' : ''}
      ORDER BY i.scope, i.id`,
     scopeFilter ? [scopeFilter] : [],

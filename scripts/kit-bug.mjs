@@ -22,6 +22,7 @@ import { readRegistry } from '../hooks/lib.mjs';
 import { isGateDryRun } from '../hooks/lib/gate-dry-flag.mjs';
 import { scaffoldNew, readConfig } from './t.mjs';
 import { bumpAsked } from './asked-again.mjs';
+import { capTitle } from './triage/cap-text.mjs';
 import { stamp } from './md-body.mjs';
 import { pathKey, statCached, statMarkdownFiles } from '../hooks/lib/stat-cache.mjs';
 import { recordFiling } from '../hooks/lib/process-failure-filings.mjs';
@@ -101,8 +102,11 @@ export function fileKitBug({ shape, title, detail = '', project = '', kind = 'bu
       if (repeatAsk) bumpAsked(open.path, shape, readConfig(root).priorities);
       return { id: idm ? idm[1] : '', created: false };
     }
-    const description = `${full}\n\nkit-bug-shape: ${shape}\nfirst seen${where}. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).`;
-    const { id, path } = scaffoldNew(root, kind === 'feature' ? 'feature' : 'bug', String(title).slice(0, TITLE_MAX), { description });
+    const shown = capTitle(String(title), TITLE_MAX);
+    const whole = String(title).trim();
+    const lead = shown !== whole && !full.startsWith(whole) ? `${whole}\n\n` : '';
+    const description = `${lead}${full}\n\nkit-bug-shape: ${shape}\nfirst seen${where}. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).`;
+    const { id, path } = scaffoldNew(root, kind === 'feature' ? 'feature' : 'bug', shown, { description });
     writeFileSync(path, readFileSync(path, 'utf8').replace(/^labels: \[\]$/m,`labels: [${LABELS[kind] || LABELS.bug}]`));
     return { id, created: true };
   } catch {

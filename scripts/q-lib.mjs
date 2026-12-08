@@ -178,7 +178,7 @@ function inboxItems(db) {
   return db.all(
     `SELECT i.id, i.scope, i.type, i.title, i.file, f.body, sf.mtime AS mtimeMs
      FROM items i
-     LEFT JOIN items_fts f ON f.id = i.id
+     LEFT JOIN items_fts f ON f.rowid = i.fts_rowid
      LEFT JOIN source_files sf ON sf.relpath = i.file AND sf.scope = i.scope
      WHERE i.store = 'inbox' AND i.archived = 0`);
 }

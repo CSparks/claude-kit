@@ -68,7 +68,8 @@ CREATE TABLE items (
   milestone TEXT,
   num       INTEGER,
   archived  INTEGER NOT NULL DEFAULT 0,
-  file      TEXT NOT NULL
+  file      TEXT NOT NULL,
+  fts_rowid INTEGER
 );
 CREATE INDEX idx_items_scope    ON items(scope);
 CREATE INDEX idx_items_store    ON items(store);
@@ -141,7 +142,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 // and it fires only on a genuine schema change, never on a routine sync. KIT-T026 added the
 // source_files manifest (v2) + the index set the incremental sync / next-id / integrity scans
 // need (v3): idx_items_file (per-file delete), idx_items_type, (scope,store,num), (item_id,ts).
-const SCHEMA_VERSION = '5'; // 5: files with a UTF-8 byte-order mark are parsed, so a v4 cache is rebuilt
+const SCHEMA_VERSION = '6'; // 6: items.fts_rowid points at the item's search row, so its body is read by rowid, not by a scan
 
 // Newest mtime across every markdown file under an .ai store dir — the staleness signal
 // for --if-stale. Takes the .ai dir directly so central-data stores (no nested .ai) work.
@@ -242,6 +243,7 @@ function insertItem(db, it) {
       it.parent || null, it.milestone || null, it.num, it.archived, it.file],
   );
   db.run('INSERT INTO items_fts (id, title, body) VALUES (?,?,?)', [it.id, it.title || '', it.body || '']);
+  db.run('UPDATE items SET fts_rowid = last_insert_rowid() WHERE id = ?', [it.id]);
 
   for (const a of it.aka) db.run('INSERT INTO aka (item_id, alias) VALUES (?,?)', [it.id, a]);
 
@@ -274,8 +276,8 @@ function insertItem(db, it) {
 // Drop every row a single item id owns — the inverse of insertItem. artifacts has no item_id
 // column, so it is keyed by the file path the artifact edge was inserted with (it.file).
 function deleteItemRows(db, id, file) {
+  db.run('DELETE FROM items_fts WHERE rowid = (SELECT fts_rowid FROM items WHERE id = ?)', [id]);
   db.run('DELETE FROM items WHERE id = ?', [id]);
-  db.run('DELETE FROM items_fts WHERE id = ?', [id]);
   db.run('DELETE FROM aka WHERE item_id = ?', [id]);
   db.run('DELETE FROM links WHERE from_id = ?', [id]);
   db.run('DELETE FROM history WHERE item_id = ?', [id]);

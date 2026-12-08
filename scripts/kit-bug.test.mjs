@@ -43,6 +43,20 @@ await test('a long capture lands in the ticket Description whole', () => {
   assert.ok(body.length > 1000 && text.includes(body), 'full text, newlines kept');
 });
 
+await test('a title past 140 characters is cut at the end of a sentence, else at a word; the whole title opens the Description', () => {
+  const sentence = 'The cargo wrapper calls itself without end and uses up the memory of the machine.';
+  const title = `${sentence} At 22:57 road-generator ran a command that became a chain of about 1,800 processes for six minutes`;
+  assert.ok(title.length > 140);
+  fileKitBug({ shape: 'title:sentence', title, detail: 'x' });
+  const text = read(tickets().find((n) => /title:sentence/.test(read(n))));
+  assert.match(text, new RegExp(`^title: ${sentence.replace(/\./g, '\\.')}$`, 'm'));
+  assert.ok(text.includes(`${title}\n\nx`), 'the whole title leads the body');
+  const words = `${'plainword '.repeat(20)}and more words after the cut`;
+  fileKitBug({ shape: 'title:word', title: words, detail: words });
+  const cut = /^title: (.*)$/m.exec(read(tickets().find((n) => /title:word/.test(read(n)))))[1];
+  assert.ok(cut.length <= 140 && /plainword…$/.test(cut), `cut at a word: ${cut}`);
+});
+
 await test('the same shape recurs into the open ticket instead of a new one', () => {
   const before = tickets().length;
   const r = fileKitBug({ shape: 'q-gap:verb:nope', title: 'q gap: unknown query nope', detail: 'q nope y', project: 'other' });

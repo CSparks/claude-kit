@@ -6,6 +6,7 @@
 // (root null) reads as "no acks" (fail-open), so mentions simply surface as unread.
 
 import { parseComments, buildRef, readReceipts, isAcked } from '../../scripts/comments.mjs';
+import { shownTitle } from '../../scripts/ticket-title.mjs';
 import { parseTicketBody } from './ticket-parse.mjs';
 
 function mapLinks(links) {
@@ -41,7 +42,7 @@ export function buildTicketDetail(row, { root, agent, remoteUrl = null }) {
     type: item.type,
     status: item.status,
     priority: item.priority,
-    title: item.title,
+    title: shownTitle(item.title, body),
     milestone: item.milestone || null,
     parent: item.parent || null,
     archived: !!item.archived,

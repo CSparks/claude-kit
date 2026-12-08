@@ -57,22 +57,27 @@ export function fetchTickets(handle, key, status) {
     params.push(status);
   }
   return handle.all(
-    `SELECT id, type, status, priority, title, milestone FROM items
+    `SELECT id, type, status, priority, title, milestone, fts_rowid FROM items
      WHERE ${where.join(' AND ')}`,
     params,
   );
+}
+
+// The stored body of the item whose search row is `ftsRowid` ('' when there is none).
+export function fetchBody(handle, ftsRowid) {
+  return handle.all('SELECT body FROM items_fts WHERE rowid = ?', [ftsRowid])[0]?.body ?? '';
 }
 
 // One ticket's cache rows: the item, its stored body (FTS copy), history events, and edges.
 // Returns null when the id is absent from the scope.
 export function fetchTicket(handle, key, id) {
   const item = handle.all(
-    `SELECT id, scope, store, type, status, priority, title, parent, milestone, num, archived, file
+    `SELECT id, scope, store, type, status, priority, title, parent, milestone, num, archived, file, fts_rowid
      FROM items WHERE id = ? AND scope = ?`,
     [id, key],
   )[0];
   if (!item) return null;
-  const bodyRow = handle.all('SELECT body FROM items_fts WHERE id = ?', [id])[0];
+  const bodyRow = handle.all('SELECT body FROM items_fts WHERE rowid = ?', [item.fts_rowid])[0];
   const history = handle.all(
     'SELECT ts, event, detail FROM history WHERE item_id = ? ORDER BY ts',
     [id],

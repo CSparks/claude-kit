@@ -41,6 +41,9 @@ function writeLog(dir, count) {
     lines.push(JSON.stringify({ t: 'asked', id, at, project: PROJECTS[i % PROJECTS.length], session: `s${i}`, key: id, words, message: words, source: 'prompt' }));
     if (i % 4 === 0) lines.push(JSON.stringify({ t: 'answered', id, at: new Date(START + i * MINUTE_MS + 1000).toISOString(), session: 'cli', text: `Answer ${i}: it is how it is.` }));
   }
+  for (const [n, text] of [[1, 'First reply: it is broken.'], [2, 'Second reply: still broken.'], [3, 'Newest reply: it works again.']]) {
+    lines.push(JSON.stringify({ t: 'answered', id: 'qa-00006', at: `2026-12-02T0${n}:00:00.000Z`, session: 'cli', text }));
+  }
   lines.push(JSON.stringify({ t: 'answered', id: 'qa-00003', at: '2026-12-05T00:00:00.000Z', session: 'cli', text: 'The rare word is quokka.' }));
   writeFileSync(join(dir, 'events.jsonl'), `${lines.join('\n')}\n`);
 }
@@ -126,6 +129,15 @@ test('the page shows the search, both filters and the pager, the first page of 2
   const searched = await page('/questions?status=all', { until: `1 to 25 of ${SMALL}`, actions: [typeInto('quokka')], shot: join(SHOTS, 'questions-search.png') });
   assert.match(searched.text, /1 to 1 of 1/);
   assert.match(searched.html, /<mark class="search-hit">quokka<\/mark>/, 'the match is marked');
+});
+
+test('a question with several answers shows the newest, and the older ones sit closed under "Earlier answers"', { skip: !browser }, async () => {
+  const { text, html } = await page('/questions?status=all&q=question%206%20about', { until: '1 to 1 of 1' });
+  assert.match(text, /Newest reply: it works again\./);
+  assert.match(text, /Earlier answers \(2\)/);
+  assert.doesNotMatch(text, /First reply|Second reply/, 'the older answers are not shown while the group is closed');
+  assert.match(html, /<details class="question-earlier">/);
+  assert.ok(html.includes('First reply') && html.indexOf('Second reply') < html.indexOf('First reply'), 'the older answers are in the page, the nearer one first');
 });
 
 test('the address holds the page and the rows per page; a size chosen is kept by the browser and used when the address has none', { skip: !browser }, async () => {

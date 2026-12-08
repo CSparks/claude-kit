@@ -87,6 +87,13 @@
   color: #c47a00;
 }
 
+.question-earlier {
+  margin-top: 0.4rem;
+  opacity: 0.85;
+}
+
+.question-earlier .question-answer { margin-left: 0.8rem; border-left: 2px solid var(--border); padding-left: 0.8rem; }
+
 .question-message {
   margin-top: 0.3rem;
   opacity: 0.8;

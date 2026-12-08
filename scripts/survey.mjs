@@ -29,7 +29,8 @@ import {
 import { askedDir } from '../hooks/lib/asked-store.mjs';
 import { questionsLine } from '../hooks/lib/asked-page.mjs';
 import { resolveUser } from './identity.mjs';
-import { frontmatterBlock } from './frontmatter.mjs';
+import { frontmatterBlock, splitFrontmatter } from './frontmatter.mjs';
+import { shownTitle } from './ticket-title.mjs';
 import { isMain } from './is-main.mjs';
 
 const OPEN_STATUSES = ['todo', 'doing', 'review'];
@@ -104,8 +105,10 @@ export function readTickets(notebook, titleMax = TITLE_MAX) {
   const out = [];
   for (const f of files) {
     try {
-      const fm = frontmatter(readFileSync(join(dir, f), 'utf8'));
-      const title = (fm.title || '').replace(/^["']|["']$/g, '').slice(0, titleMax);
+      const text = readFileSync(join(dir, f), 'utf8');
+      const fm = frontmatter(text);
+      const stored = (fm.title || '').replace(/^["']|["']$/g, '');
+      const title = shownTitle(stored, splitFrontmatter(text)?.rest).slice(0, titleMax);
       out.push({ id: fm.id || f.replace(/\.md$/, ''), title, status: fm.status || 'todo', priority: fm.priority || '', updated: fm.updated || fm.created || '' });
     } catch {
       /* unreadable ticket — skip */

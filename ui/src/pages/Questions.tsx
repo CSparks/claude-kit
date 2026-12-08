@@ -32,7 +32,18 @@ function savedSize(): number {
   return PAGE_SIZES.includes(size) ? size : DEFAULT_PAGE_SIZE;
 }
 
+function Answer({ answer, needle }: { answer: Question['answers'][number]; needle: string }) {
+  return (
+    <div className="question-answer">
+      <p className="question-answer-text"><Highlight text={answer.text} needle={needle} /></p>
+      <p className="question-meta">answered {when(answer.at)}</p>
+    </div>
+  );
+}
+
 function Card({ question, needle }: { question: Question; needle: string }) {
+  const newest = question.answers[question.answers.length - 1];
+  const earlier = question.answers.slice(0, -1).reverse();
   return (
     <article className={`question-card question-card--${question.status}${question.unseen ? ' question-card--new' : ''}`} id={question.id}>
       <p className="question-words">
@@ -40,12 +51,13 @@ function Card({ question, needle }: { question: Question; needle: string }) {
         <Highlight text={question.words} needle={needle} />
       </p>
       <p className="question-meta">{question.projectName} · asked {when(question.asked)} · {question.status}</p>
-      {question.answers.map((a) => (
-        <div className="question-answer" key={a.at}>
-          <p className="question-answer-text"><Highlight text={a.text} needle={needle} /></p>
-          <p className="question-meta">answered {when(a.at)}</p>
-        </div>
-      ))}
+      {newest && <Answer answer={newest} needle={needle} />}
+      {earlier.length > 0 && (
+        <details className="question-earlier" open={earlier.some((a) => needle && a.text.toLowerCase().includes(needle.trim().toLowerCase()))}>
+          <summary>Earlier answers ({earlier.length})</summary>
+          {earlier.map((a) => <Answer key={a.at} answer={a} needle={needle} />)}
+        </details>
+      )}
       {question.status === 'open' && <p className="question-waiting">No answer yet.</p>}
       {question.dismissed && <p className="question-meta">Not a question: {question.dismissed.reason}</p>}
       {question.message !== question.words && (

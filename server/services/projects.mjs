@@ -6,7 +6,8 @@ import { resolveAgent } from '../../scripts/comments.mjs';
 import { compareIds } from '../../scripts/id-utils.mjs';
 import { readConfig } from '../../scripts/t.mjs';
 import { remoteWebUrl } from '../../hooks/lib.mjs';
-import { withCache, fetchCounts, fetchTickets, fetchTicket, fetchStore } from './cache-read.mjs';
+import { withCache, fetchCounts, fetchTickets, fetchTicket, fetchBody, fetchStore } from './cache-read.mjs';
+import { mayBeCut, shownTitle } from '../../scripts/ticket-title.mjs';
 import { buildTicketDetail } from './ticket-detail.mjs';
 import { readDisplayName } from './discovery.mjs';
 import { notFound } from '../lib/errors.mjs';
@@ -48,13 +49,15 @@ export async function projectSummaries(config) {
     }));
 }
 
-const ticketListItem = (r) => ({
-  id: r.id, type: r.type, status: r.status, priority: r.priority, title: r.title, milestone: r.milestone || null,
+const ticketListItem = (r, title) => ({
+  id: r.id, type: r.type, status: r.status, priority: r.priority, title, milestone: r.milestone || null,
 });
 
 export async function listTickets(config, project, status) {
   return withCache(config, (handle) =>
-    fetchTickets(handle, project.key, status).map(ticketListItem).sort(byId));
+    fetchTickets(handle, project.key, status)
+      .map((r) => ticketListItem(r, mayBeCut(r.title) ? shownTitle(r.title, fetchBody(handle, r.fts_rowid)) : r.title))
+      .sort(byId));
 }
 
 export async function getTicketDetail(config, project, id, agent = resolveAgent()) {

@@ -24,15 +24,18 @@ const REVIEW_COUNT = 8;
 const PREVIEW = 5;
 const LONG_TITLE = 'A title that runs well past the old eighty character cut and goes on to name the whole problem and ends with ZEBRA-END';
 const BOM = '﻿';
+const FIRST_SENTENCE = 'The cargo wrapper calls itself without end and uses up the memory of the machine.';
+const WHOLE_BODY = `${FIRST_SENTENCE} At 22:57 a command became a chain of about 1,800 processes that ran for six minutes before anyone saw it.`;
+const CUT_TITLE = WHOLE_BODY.slice(0, 140);
 
 function writeProject(folder, key, tickets) {
   const repo = join(base, 'repos', folder);
   const ai = join(repo, '.ai');
   mkdirSync(join(ai, 'tickets'), { recursive: true });
   writeFileSync(join(ai, 'config.yml'), `ids:\n  key: "${key}"\n  prefix: "${key}-T"\n  pad: 3\n`);
-  for (const { n, title, updated, bom } of tickets) {
+  for (const { n, title, updated, bom, body = 'Body.' } of tickets) {
     const id = `${key}-T${String(n).padStart(3, '0')}`;
-    writeFileSync(join(ai, 'tickets', `${id}-t.md`), `${bom ? BOM : ''}---\nid: ${id}\ntitle: "${title}"\ntype: feature\nstatus: review\npriority: high\nupdated: ${updated}\n---\n\nBody.\n`);
+    writeFileSync(join(ai, 'tickets', `${id}-t.md`), `${bom ? BOM : ''}---\nid: ${id}\ntitle: "${title}"\ntype: feature\nstatus: review\npriority: high\nupdated: ${updated}\n---\n\n## Description\n${body}\n`);
   }
   return repo;
 }
@@ -41,6 +44,7 @@ let server;
 before(async () => {
   mkdirSync(SHOTS, { recursive: true });
   const delta = Array.from({ length: REVIEW_COUNT }, (_, i) => ({ n: i + 1, title: i === 5 ? LONG_TITLE : `Delta item ${i + 1}`, updated: `2026-12-0${i + 1}T00:00:00Z` }));
+  delta[6] = { ...delta[6], title: CUT_TITLE, body: WHOLE_BODY };
   const echo = [{ n: 1, title: 'Echo item saved with a mark', updated: '2026-11-01T00:00:00Z', bom: true }];
   server = await startServer({ base, registry: { projects: { 'delta-mill': writeProject('delta-mill', 'DLM', delta), 'echo-farm': writeProject('echo-farm', 'ECF', echo) } } });
 });
@@ -67,6 +71,14 @@ test('a title is shown in full, and a ticket file saved with a byte-order mark i
   const { text } = await page({ actions: ["[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Show all')).click()"] });
   assert.ok(text.includes('ZEBRA-END'), 'the title is not cut');
   assert.match(text, /Echo item saved with a mark/);
+});
+
+test('a ticket whose stored title is a cut-off beginning of its body shows the body\'s first sentence, on the board and in the list', { skip: !browser }, async () => {
+  const { text } = await page();
+  assert.ok(text.includes(FIRST_SENTENCE), 'the start page shows the first sentence');
+  assert.ok(!text.includes(CUT_TITLE.slice(-12)), 'the cut-off end is gone');
+  const list = (await (await fetch(server.url('/api/projects/DLM/tickets'))).json()).data;
+  assert.equal(list.find((t) => t.id === 'DLM-T007').title, FIRST_SENTENCE);
 });
 
 test('a row of project names at the top reaches every project', { skip: !browser }, async () => {

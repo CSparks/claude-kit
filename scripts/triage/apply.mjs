@@ -102,7 +102,7 @@ export async function apply({ decisionsPath, json, dbPath }) {
   try {
     for (const d of decisions) {
       const cap = handle.all(
-        'SELECT i.id, i.scope, i.file, f.body FROM items i JOIN items_fts f ON f.id = i.id WHERE i.id = ?',
+        'SELECT i.id, i.scope, i.file, f.body FROM items i JOIN items_fts f ON f.rowid = i.fts_rowid WHERE i.id = ?',
         [d.capId],
       )[0];
       if (!cap) { receipts.push({ capId: d.capId, scope: '?', action: d.action || 'create', dest: 'cap not found' }); continue; }
