@@ -115,7 +115,7 @@ function unwaivedBugs(root, landed, reply) {
   try {
     return openBugsReaching(root, landed.map((c) => c.sha))
       .filter((b) => !waivedIn(reply, b.id))
-      .map((b) => ({ ...b, why: stillBlocking(reply, b) }))
+      .map((b) => ({ ...b, why: stillBlocking(reply, b, landed.map((c) => c.subject).join(' ')) }))
       .filter((b) => b.why);
   } catch {
     return [];

@@ -4,7 +4,7 @@
 // Run: node hooks/land-alert-no-handover.test.mjs
 
 import { reporter } from './test-harness.mjs';
-import { handsNothingOver, namesBug, noTestReason, offersToTry, stillBlocking } from './lib/open-bug-handover.mjs';
+import { handsNothingOver, namesBug, noTestReason, offerSentences, offersOnlyElsewhere, offersToTry, stillBlocking } from './lib/open-bug-handover.mjs';
 import { repo, stop, ticket } from './land-alert-fixture.mjs';
 
 const { ok, done } = reporter('land-alert-no-handover');
@@ -72,6 +72,27 @@ try {
   ok('unit: handsNothingOver needs a reason and no offer', handsNothingOver('[no-test: tests only]') && !handsNothingOver('To try: it [no-test: x]') && !handsNothingOver('plain reply'));
   ok('unit: namesBug takes the id or two title words by stem (songs matches song)', namesBug('see GG-T285', BUG) && namesBug('the missing bass is open', BUG) && namesBug('a generated song lost its bass', BUG) && !namesBug('the bass is fine', BUG) && !namesBug('all good', BUG));
   ok('unit: stillBlocking separates a hand-over from an unmentioned bug', stillBlocking('To try: x', BUG) === 'handover' && stillBlocking('[no-test: tests]', BUG) === 'unmentioned' && stillBlocking('[no-test: the missing bass is open]', BUG) === '');
+
+  const UI_OFFER = 'To try: the web UI, above all Questions and your pinned tab.';
+  const elsewhere = landing();
+  const elsewhereReply = stop(elsewhere.dir, `${closing(elsewhere.sha, 'The melody work is not ready to hear yet. Open http://127.0.0.1:4319 and reload.')}\n\n**${UI_OFFER.replace(': ', ':** ')} The songs are not ready yet.`);
+  ok('KIT-T1817: a reply whose only offer is the kit\'s own web UI, unrelated to the landing, passes with a bug open on the landed file', elsewhereReply.code === 0, elsewhereReply.err);
+
+  const sameThing = landing();
+  const onFeature = stop(sameThing.dir, `${closing(sameThing.sha, 'The bass part is still open.')}\n\nTo try: the web UI and the bass part of a generated song.`);
+  ok('an offer that names the web UI and the landed feature is still a hand-over: blocked', onFeature.code === 2 && onFeature.err.includes('open-bug-waived'), onFeature.err);
+
+  const mixed = landing();
+  const twoOffers = stop(mixed.dir, `${closing(mixed.sha, 'The web UI answers fast.')}\n\n${UI_OFFER}\nTo try: play a generated song.`);
+  ok('a second offer that is not the web UI keeps the block', twoOffers.code === 2 && twoOffers.err.includes('open-bug-waived'), twoOffers.err);
+
+  const prose = landing();
+  const youCan = stop(prose.dir, closing(prose.sha, 'You can open the web UI at http://127.0.0.1:4319 and you can try the melody leaps in a song.'));
+  ok('prose offers: one sentence offering both the web UI and the landed melody leaps is blocked', youCan.code === 2, youCan.err);
+
+  ok('unit: offerSentences cuts each offer at the end of its sentence', JSON.stringify(offerSentences(`Done. ${UI_OFFER} The songs are not ready.`)).includes('pinned tab.') && !offerSentences(`${UI_OFFER} The songs are not ready.`).some((s) => s.includes('songs')));
+  ok('unit: offersOnlyElsewhere needs every offer on the web UI and no word shared with the landing', offersOnlyElsewhere(UI_OFFER, 'Town record, demo side') && !offersOnlyElsewhere(UI_OFFER, 'Questions page') && !offersOnlyElsewhere('To try: the town record', 'Town record') && !offersOnlyElsewhere('all done', 'Town record'));
+  ok('unit: stillBlocking passes the web-UI-only offer and blocks the same offer when the landing is about it', stillBlocking(UI_OFFER, BUG, 'Town record') === '' && stillBlocking(UI_OFFER, BUG, 'The web UI pinned tab') === 'handover');
 } finally {
   done();
 }
