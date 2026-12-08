@@ -73,7 +73,7 @@ export function properName({ name, root, aiDir }) {
   const folder = root ? meaningfulFolder(root) : name;
   const readable = readableName(folder);
   const title = root ? readmeTitle(root) : '';
-  const spelledAlike = title && letters(title) === letters(folder) && title !== title.toUpperCase() && title.length <= TITLE_MAX;
+  const spelledAlike = title && letters(title) === letters(folder) && /[A-Z]/.test(title) && title !== title.toUpperCase() && title.length <= TITLE_MAX;
   return spelledAlike ? title : readable;
 }
 
