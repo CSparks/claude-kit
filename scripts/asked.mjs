@@ -11,7 +11,7 @@
 //
 // The store is `<claude home>/claude-kit-asked/`; hooks/lib/asked-store.mjs holds the format.
 
-import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 import { askedDir, addQuestion, answerQuestion, dismissQuestion, markSeen, readConfig, readState, recordStatus, writeConfig } from '../hooks/lib/asked-store.mjs';
 import { notifyAnswered } from '../hooks/lib/asked-notify.mjs';
 import { writePage } from '../hooks/lib/asked-page.mjs';
@@ -62,7 +62,7 @@ export function run(args, dir = askedDir(), notifier) {
   throw new Error('usage: asked answer <id> <text> | dismiss <id> [why] | list [--all] | add --words W ... | seen | notify on|off | page');
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try {
     console.log(run(process.argv.slice(2)));
   } catch (error) {

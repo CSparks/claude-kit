@@ -2,9 +2,10 @@
 // check blocks an unanswered one once, and one local page lists them. Agent reports, task notices and hook text are never his
 // questions. Run: node hooks/asked.test.mjs
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { ENV, adopted, cleanup, hook, reporter, script, tmpDir } from './test-harness.mjs';
+import { ENV, SCRIPTS, adopted, cleanup, hook, reporter, script, tmpDir } from './test-harness.mjs';
 import { questionsIn } from './lib/asked-detect.mjs';
 import { captureMessages, humanMessages } from './lib/asked-scan.mjs';
 import { addQuestion, answerQuestion, askedDir, dismissQuestion, markSeen, openFor, readState, recordStatus, summaryLine } from './lib/asked-store.mjs';
@@ -151,6 +152,10 @@ try {
   ok('cli notify: off by default, on and off by command', cli(['notify', 'status']).out.includes('off') && cli(['notify', 'on']).out.includes('on') && cli(['notify', 'off']).out.includes('off'));
   ok('cli seen and page: seen records the time, page prints the fixed path', cli(['seen']).code === 0 && cli(['page']).out.trim() === pagePath(askedDir(cliHome)));
   ok('cli: no verb prints the usage and exits 1', cli([]).code === 1);
+  const linked = join(tmpDir('asked-link-'), 'current');
+  symlinkSync(join(SCRIPTS, '..'), linked, 'junction');
+  const viaLink = spawnSync(process.execPath, [join(linked, 'scripts', 'asked.mjs'), 'list', '--all'], { cwd: cliDir, encoding: 'utf8', env: { ...ENV, CLAUDE_HOME: cliHome } });
+  ok('cli: run through a junction like the published runtime, it still runs', viaLink.status === 0 && viaLink.stdout.includes('flatland'));
 
   const calls = [];
   const notifyDir = tmpDir('asked-notify-');
