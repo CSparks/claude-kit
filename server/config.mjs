@@ -1,5 +1,5 @@
-// Server config. Localhost-ONLY bind and a CORS allow-list scoped to the Vite dev client are
-// baked in (KIT-D044 phase 1: no auth, dev machine only). `hydrateRoot: undefined` means the
+// Server config. The Localhost-ONLY bind is baked in (KIT-D044 phase 1: no auth, dev machine only);
+// the Vite dev client is a CORS and write origin only when KIT_WEB_DEV=1. `hydrateRoot: undefined` means the
 // shared cache is cross-scope (covers every registered project); the DB path follows the kit
 // install (CLAUDE_PLUGIN_ROOT-aware via defaultDbPath). Tests pass overrides to swap in a
 // fixture discovery + a temp DB — never the real registry or cache.
@@ -10,7 +10,7 @@ import { defaultDbPath } from '../scripts/hydrate-db.mjs';
 import { createRegistryDiscovery } from './services/discovery.mjs';
 
 const HOST = '127.0.0.1'; // localhost only — never binds a public interface (KIT-D044)
-const CORS_ORIGIN = 'http://localhost:5173'; // the Vite dev origin
+const CORS_ORIGIN = 'http://localhost:5173'; // the Vite dev origin, allowed only with KIT_WEB_DEV=1
 const DEFAULT_PORT = 4319;
 const UI_DIST = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui', 'dist');
 
@@ -19,7 +19,7 @@ export function resolveConfig(overrides = {}) {
   return {
     host: HOST,
     port,
-    corsOrigin: CORS_ORIGIN,
+    corsOrigin: process.env.KIT_WEB_DEV === '1' ? CORS_ORIGIN : undefined,
     dbPath: defaultDbPath(),
     hydrateRoot: undefined,
     discovery: createRegistryDiscovery(),

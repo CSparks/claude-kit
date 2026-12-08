@@ -1,17 +1,23 @@
 // buildApp(config) → a wired Express app WITHOUT listening (so tests can mount it on an
-// ephemeral port and the entry point owns the 127.0.0.1 bind). CORS is scoped to the
-// configured Vite origin; JSON bodies are parsed for the write endpoints.
+// ephemeral port and the entry point owns the 127.0.0.1 bind). The first middleware is the Host
+// check, so nothing below it (static files, the event stream, health, every route) answers a
+// request that is not addressed to this server; writes must come from its own page as JSON.
+// CORS exists only while the Vite development server is in use (config.corsOrigin); JSON bodies
+// are parsed for the write endpoints.
 
 import express from 'express';
 import cors from 'cors';
 import { mountRoutes } from './routes/index.mjs';
 import { activity } from './lib/activity.mjs';
+import { hostGuard, writeGuard } from './lib/request-guard.mjs';
 
 export function buildApp(config) {
   const app = express();
   app.disable('x-powered-by');
+  app.use(hostGuard());
   if (config.webDir) app.use(activity(config.webDir));
-  app.use(cors({ origin: config.corsOrigin }));
+  app.use(writeGuard({ origin: config.corsOrigin }));
+  if (config.corsOrigin) app.use(cors({ origin: config.corsOrigin }));
   app.use(express.json());
   mountRoutes(app, config);
   return app;

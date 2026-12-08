@@ -3,14 +3,10 @@
 // session or agent runs, in any project (KIT-D185). Marks the machine active and starts the server, detached and hidden, when no
 // live one holds the lease. Prints nothing, never waits for the server and fails open.
 
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { ensureUp, webDir } from './lib/web-ui.mjs';
-
-const SERVER = join(dirname(fileURLToPath(import.meta.url)), '..', 'server', 'index.mjs');
+import { ensureUp, serverFile, webDir } from './lib/web-ui.mjs';
 
 try {
-  ensureUp({ dir: webDir(), serverFile: SERVER });
+  ensureUp({ dir: webDir(), serverFile: serverFile() });
 } catch {
   /* the web UI is a convenience; a hook never fails for it */
 }

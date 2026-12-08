@@ -3,6 +3,7 @@
 // The server writes its lease when it listens and ends itself after IDLE_MS with no hook or request touching `active`.
 //
 //   webDir(home?)                        -> `<claude home>/claude-kit-web`
+//   serverFile()                         -> the server entry to start (the published runtime's when there is one)
 //   DEFAULT_PORT                         -> the known address's port
 //   touchActive(dir)                     -> a hook or request ran: the server stays up
 //   readLease(dir) / liveLease(dir)      -> { pid, port, root, startedAt }; live = the process still exists
@@ -14,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writ
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PORT = 4319;
 export const HOST = '127.0.0.1';
@@ -24,7 +26,15 @@ const STARTING = 'starting.lock';
 const TOLD = 'address-told';
 const START_LOCK_MS = 20 * 1000;
 
-export const webDir = (home = process.env.CLAUDE_HOME || join(homedir(), '.claude')) => join(home, DIR_NAME);
+const claudeHome = () => process.env.CLAUDE_HOME || join(homedir(), '.claude');
+export const webDir = (home = claudeHome()) => join(home, DIR_NAME);
+
+/** The server entry to start: the published runtime's when there is one (a checkout never holds the machine's port), else this tree's. */
+export function serverFile() {
+  const runtime = process.env.CLAUDE_KIT_RUNTIME || join(claudeHome(), 'claude-kit-runtime');
+  const published = join(runtime, 'current', 'server', 'index.mjs');
+  return existsSync(published) ? published : join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'server', 'index.mjs');
+}
 
 function touch(file) {
   const now = new Date();
