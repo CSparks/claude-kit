@@ -13,8 +13,10 @@ import { editSession, writeSession } from './t-session.mjs';
 import { runConfig } from './config-edit.mjs';
 import { RED_USAGE, runRedByDesign } from './t/red-by-design.mjs';
 import { RECORD_USAGE, UAT_LOG, recordHandoff } from '../hooks/lib/uat-day.mjs';
+import { SIGN_USAGE, signTickets } from './t-sign.mjs';
 
 const USAGE = {
+  sign: SIGN_USAGE,
   'red-by-design': RED_USAGE,
   uat: RECORD_USAGE,
   note: 't note "<title>" [--body "<text>" | --file <path>] [--links A,B]',
@@ -51,6 +53,19 @@ export async function runVerb(cmd, rest, flags, root, refresh) {
     await refresh(root);
     const how = flags.replace ? 'replaced' : flags.append ? 'appended' : 'noted';
     process.stdout.write(`session: ${relative(root, r.path)} ${how} (${r.lines} lines)${r.backup ? `; previous kept at ${relative(root, r.backup)}` : ''}\n`);
+    return true;
+  }
+  if (cmd === 'sign') {
+    const [decision, ...tickets] = rest;
+    if (!decision || !tickets.length) fail(cmd);
+    try {
+      const r = signTickets(root, decision, tickets.join(' '));
+      await refresh(root);
+      process.stdout.write(`sign: ${r.id} signed ${r.tickets.join(', ')}\n`);
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    }
     return true;
   }
   if (cmd === 'uat') {

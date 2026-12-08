@@ -16,6 +16,10 @@
 // old (hooks/lib/orient/ruled-not-built.mjs). `--supersedes <id,...>` adds to the draft's `supersedes:`; `--amends <KEY-D####N,...>` records a clause-level replacement (`amends:`, decision-amends.mjs); `--not-dup <id,...>`
 // records the decisions read before a near-duplicate was recorded (t-decide-dedup.mjs runs the check before this writer).
 //
+// `--signs <ticket,...>` (or `signs:`) marks the named tickets signed by this decision (t-sign.mjs, KIT-T1820): each gains `signed_by:` and a
+// History line, and orient lists signed tickets that are not built. A decision that says it signs work and names tickets without it
+// returns them as `unsigned`, for the `t sign` step.
+//
 // `--from <inbox-id,...>` names the inbox notes the decision promotes (KIT-T938): each moves to inbox/triaged/
 // once the decision is written, and an unknown id refuses before an id is minted.
 //
@@ -42,10 +46,11 @@ import { writeSession } from './t-session.mjs';
 import { findItemFile } from './q-show.mjs';
 import { restateRefusal, restatedDecisions } from './t-decide-restate.mjs';
 import { amendRefs, checkedAmends, mergedAmends } from './decision-amends.mjs';
+import { checkedSigns, stampSigned, unsignedNamed } from './t-sign.mjs';
 
 const SLUG_MAX = 64;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const KEYS = ['title', 'summary', 'date', 'supersedes', 'amends', 'source', 'implemented_by', 'no_work'];
+const KEYS = ['title', 'summary', 'date', 'supersedes', 'amends', 'source', 'implemented_by', 'no_work', 'signs'];
 
 export function parseDraft(text) {
   const fm = frontmatterBlock(text);
@@ -116,9 +121,11 @@ function resolveLinks(root, draft, { ticket, noWork, supersedes, amends }) {
   return { implementedBy: implementedBy || '', noWork: nothingToBuild || '', supersedes: added.length ? replaced : draft.supersedes, amends: allAmends };
 }
 
-export function recordDecision(root, text, { from = [], ticket = '', noWork = '', supersedes = '', amends = '', notDup = [] } = {}) {
+export function recordDecision(root, text, { from = [], ticket = '', noWork = '', supersedes = '', amends = '', signs = '', notDup = [] } = {}) {
   const draft = parseDraft(text);
   const links = resolveLinks(root, draft, { ticket, noWork, supersedes, amends });
+  let signed;
+  try { signed = checkedSigns(root, `${draft.signs} ${signs}`); } catch (e) { throw new Error(`t decide: ${e.message}`); }
   const restated = restatedDecisions(root, text, [...idList(links.supersedes), ...amendRefs(links.amends).map((r) => r.id), ...notDup]);
   if (restated.length) throw new Error(restateRefusal(restated));
   const notes = resolveInboxNotes(root, from);
@@ -128,9 +135,11 @@ export function recordDecision(root, text, { from = [], ticket = '', noWork = ''
   const path = join(dir, `${id}-${slug}.md`);
   if (existsSync(path)) throw new Error(`t decide: ${path} already exists`);
   const date = draft.date || new Date().toISOString().slice(0, 10);
-  const head = [`id: ${id}`, `title: ${draft.title}`, `summary: ${draft.summary}`, `date: ${date}`, `supersedes: ${links.supersedes}`, `source: ${draft.source}`, `implemented_by: ${links.implementedBy}`, `no_work: ${links.noWork}`, ...(links.amends ? [`amends: ${links.amends}`] : [])];
+  const head = [`id: ${id}`, `title: ${draft.title}`, `summary: ${draft.summary}`, `date: ${date}`, `supersedes: ${links.supersedes}`, `source: ${draft.source}`, `implemented_by: ${links.implementedBy}`, `no_work: ${links.noWork}`, ...(links.amends ? [`amends: ${links.amends}`] : []), ...(signed.length ? [`signs: ${[...new Set(signed)].join(' ')}`] : [])];
   const checked = notDup.length ? `\n\n**Checked, not duplicates:** ${notDup.join(', ')}` : '';
   writeFileSync(path, `---\n${head.join('\n')}\n---\n\n${draft.body}${checked}\n`);
+  stampSigned(root, id, signed);
   const cleared = notes.map((file) => moveCapToTriaged(join(root, '.ai'), join('inbox', file)));
-  return { id, path, cleared, ...mirrored(root, path), ...anchored(root, id, draft.title) };
+  const unsigned = signed.length ? [] : unsignedNamed(root, `${draft.title} ${draft.summary} ${draft.body}`);
+  return { id, path, cleared, ...(unsigned.length ? { unsigned } : {}), ...mirrored(root, path), ...anchored(root, id, draft.title) };
 }

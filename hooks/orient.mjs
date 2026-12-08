@@ -23,6 +23,7 @@ import { lineageSection, roadmapSection, sessionSection } from './lib/orient/rec
 import { rulingsSection } from './lib/orient/rulings.mjs';
 import { redByDesignSection } from './lib/orient/red-by-design.mjs';
 import { ruledNotBuiltSection } from './lib/orient/ruled-not-built.mjs';
+import { signedNotBuiltSection } from './lib/orient/signed-not-built.mjs';
 import { priorWorkSection } from './lib/orient/prior-work.mjs';
 import { worktreeSection } from './lib/orient/worktree.mjs';
 import { governsSection, mentionsSection, openWorkSection, porcelainPath, zombiesSection } from './lib/orient/work.mjs';
@@ -62,6 +63,7 @@ try { const uat = orientLine(root); if (uat) out.push(uat); } catch { /* the UAT
 await notices(ctx);
 rulingsSection(ctx);
 ruledNotBuiltSection(ctx);
+signedNotBuiltSection(ctx);
 redByDesignSection(ctx);
 const foundational = identity(ctx, views);
 const { repos, wips, recentCommitLines } = await worktreeSection(ctx);

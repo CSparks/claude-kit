@@ -359,6 +359,7 @@ function parseArgs(argv) {
     else if (a === '--ticket') flags.ticket = argv[++i];
     else if (a === '--no-work') flags.noWork = argv[++i] || '';
     else if (a === '--supersedes') flags.supersedes = argv[++i];
+    else if (a === '--signs') flags.signs = argv[++i];
     else if (a === '--amends') flags.amends = argv[++i];
     else if (a === '--drop-supersedes') flags.dropSupersedes = argv[++i];
     else if (a === '--decided-by') flags.decidedBy = String(argv[++i] || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -382,7 +383,7 @@ async function main() {
   const resolved = flags.root || resolveStoreRoot(process.cwd()) || process.cwd();
   // A framework item id (RG-T390) run from a game that consumes the framework addresses the framework store (KIT-T1443).
   const root = !flags.root && ID_VERBS.has(cmd) ? storeRootForId(resolved, rest[0]) : resolved;
-  const usage = 'usage: t <new|note|notes|edit|epic|request|question|session|config|decide|revise|triage|status|tick|untick|criterion|link|files|comment|ack|asked|ask|resolve|move|receipt|red-by-design|uat> …  (t uat --run "<what he runs>" --do "<what to do in it>": record a UAT handoff | t files <id> <path...> [--add | --remove]: set, add to or remove from the ticket files: list | t red-by-design add <test> --decided-by <id,...> --reason "<why>" [--owner <who>] | remove <test> | list: the named-debt tests the red-test gate exempts | t receipt [--since <sha|30m|2h>]: the landing receipt skeleton for the commits landed in this repo and its submodules | t new <type> "<title>" [--description "<text>" | --file <path>] [--regressed-from <id> --causing-commit <sha>: both required for a regression] | t note|epic|request|question "<title>" [--body|--file] | t notes <id> "<prose>" | t edit <id> --section Description|Plan|Notes --file <path> | t session "<text>" [--append] | --replace --file <path> | t config get <dotted.key> | t config set <dotted.key> <value>… | t decide --file <draft.md> [--from <inbox-id,...>] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--not-dup <id,...>] | t revise <decision-id> [--status-to <state>] [--summary "<text>"] [--promoted "<id|none (why)>"] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--drop-supersedes <id,...|all>] [--file <draft.md>] | t triage <inbox-file> [--type <t>] [--title "<text>"] [--skip] | t status <id> <state> [--human | --lapsed] | t tick <id> <ordinal|match> | t untick <id> <ordinal|match> | t criterion <id> "<text>" | t link <id> <rel> <target> | t comment <id> "<text>" --author <who> | t ack <id>#<n> --agent <name> | t asked <id> [--note <capture>] | t ask <Q-id> [--session <name>] | t resolve <Q-id> "<answer>" | t move <id> <repo-path>)';
+  const usage = 'usage: t <new|note|notes|edit|epic|request|question|session|config|decide|revise|sign|triage|status|tick|untick|criterion|link|files|comment|ack|asked|ask|resolve|move|receipt|red-by-design|uat> …  (t uat --run "<what he runs>" --do "<what to do in it>": record a UAT handoff | t files <id> <path...> [--add | --remove]: set, add to or remove from the ticket files: list | t red-by-design add <test> --decided-by <id,...> --reason "<why>" [--owner <who>] | remove <test> | list: the named-debt tests the red-test gate exempts | t receipt [--since <sha|30m|2h>]: the landing receipt skeleton for the commits landed in this repo and its submodules | t new <type> "<title>" [--description "<text>" | --file <path>] [--regressed-from <id> --causing-commit <sha>: both required for a regression] | t note|epic|request|question "<title>" [--body|--file] | t notes <id> "<prose>" | t edit <id> --section Description|Plan|Notes --file <path> | t session "<text>" [--append] | --replace --file <path> | t config get <dotted.key> | t config set <dotted.key> <value>… | t decide --file <draft.md> [--from <inbox-id,...>] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--not-dup <id,...>] | t revise <decision-id> [--status-to <state>] [--summary "<text>"] [--promoted "<id|none (why)>"] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--amends <KEY-D####N,...>] [--drop-supersedes <id,...|all>] [--file <draft.md>] | t sign <decision-id> <ticket-id...>: mark the tickets a decision signed (t decide --signs <ids> does it when recording) | t triage <inbox-file> [--type <t>] [--title "<text>"] [--skip] | t status <id> <state> [--human | --lapsed] | t tick <id> <ordinal|match> | t untick <id> <ordinal|match> | t criterion <id> "<text>" | t link <id> <rel> <target> | t comment <id> "<text>" --author <who> | t ack <id>#<n> --agent <name> | t asked <id> [--note <capture>] | t ask <Q-id> [--session <name>] | t resolve <Q-id> "<answer>" | t move <id> <repo-path>)';
 
   if (wantsHelp(process.argv.slice(2))) { process.stdout.write(usage + '\n'); return; }
   if (!cmd) { console.error(usage); process.exit(2); }
@@ -495,7 +496,7 @@ async function main() {
     return;
   }
   if (cmd === 'decide') {
-    if (!flags.file) { console.error('usage: t decide --file <draft.md> [--from <inbox-id,...>] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--not-dup <id,...>]'); process.exit(2); }
+    if (!flags.file) { console.error('usage: t decide --file <draft.md> [--from <inbox-id,...>] [--ticket <id> | --no-work "<why>"] [--supersedes <id,...>] [--signs <ticket,...>] [--not-dup <id,...>]'); process.exit(2); }
     const { recordDecision, parseDraft } = await import('./t-decide.mjs');
     const { ruleRecordStep } = await import('../hooks/lib/rule-block.mjs');
     const { dedupVerdict } = await import('./t-decide-dedup.mjs');
@@ -503,9 +504,10 @@ async function main() {
     const { lines, refusal: duplicate } = await dedupVerdict(root, parseDraft(text), { notDup: flags.notDup, supersedes: flags.supersedes });
     if (lines.length) process.stdout.write(lines.join('\n') + '\n');
     if (duplicate) { console.error(duplicate); process.exit(1); }
-    const r = recordDecision(root, text, { from: flags.from, ticket: flags.ticket, noWork: flags.noWork, supersedes: flags.supersedes, amends: flags.amends, notDup: flags.notDup });
+    const r = recordDecision(root, text, { from: flags.from, ticket: flags.ticket, noWork: flags.noWork, supersedes: flags.supersedes, amends: flags.amends, signs: flags.signs, notDup: flags.notDup });
     await refresh(root);
     process.stdout.write(`decide: ${r.id} -> ${relative(root, r.path)}\n`);
+    if (r.unsigned) process.stdout.write(`this decision says it signs work and names ${r.unsigned.join(', ')}: mark them signed with  t sign ${r.id} ${r.unsigned.join(' ')}  (KIT-T1820)\n`);
     const ruleStep = ruleRecordStep(text);
     if (ruleStep) process.stdout.write(`${ruleStep}\n`);
     if (r.mirrored) process.stdout.write(`mirrored: ${r.id} -> ${r.mirrored.ticket} in the framework store (KIT-T943)\n`);
