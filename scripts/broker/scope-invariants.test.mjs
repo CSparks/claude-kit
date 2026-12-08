@@ -1,7 +1,7 @@
 // scope-invariants.test.mjs — the broker is scoped to ONE checkout directory and Cargo only (KIT-D097).
 // (a) no broker module builds a lock, queue or state path outside the checkout: a machine-wide
 //     location (home dir, temp dir, ~/.claude, an env-var directory) would make checkouts wait on each other.
-//     The one exception is the machine build slot (KIT-D105, build-slot.mjs).
+//     The exceptions are the machine build slot (KIT-D105, build-slot-dir.mjs) and a short list of tool and config lookups (LOOKUPS).
 // (b) the behavioural twin is push-race.test.mjs: two checkouts of one remote land at once, neither waits.
 // (c) a checkout without a tracked Cargo.toml is never brokered: the daemon and submit refuse it.
 
@@ -31,6 +31,18 @@ const SLOT_EXCEPTION = {
   'build-budget.mjs': [/^import \{ availableParallelism, homedir,/, /^export const budgetConfigPath = /],
 };
 
+// Modules that read a location outside the checkout to find a tool or a config, or hold one scratch file for one call. Each
+// pattern names exactly the lines allowed; none of them is a lock, queue or state path.
+const LOOKUPS = {
+  'detached-run.mjs': { why: 'puts the shim folder ahead of the inherited PATH in the child run\'s environment', lines: [/PATH: `\$\{SHIM_DIR\}/] },
+  'git-bash.mjs': { why: 'looks for the Git for Windows install through PATH and the program folders', lines: [/env\.LOCALAPPDATA/, /^export function resolveGitBash\(/] },
+  'manifest-config.mjs': { why: 'reads the cargo home config files to warn about a config cargo will not load', lines: [/^import \{ homedir \}/, /^export function unloadedConfigs\(/] },
+  'push-gate.mjs': { why: 'one stdin scratch file named by its pid, deleted when the pre-push hook call ends', lines: [/^import \{ tmpdir \}/, /const stdinPath = /] },
+  'shim-path.mjs': { why: 'looks for the real tool in the cargo home bin folder', lines: [/const cargoHome = /] },
+  'test-exe-copy.mjs': { why: 'reads the cargo home config files to see whether a test runner is already set', lines: [/^import \{ homedir \}/, /^export function withCopyRunner\(/] },
+};
+const lookupAllowed = Object.fromEntries(Object.entries(LOOKUPS).map(([f, { lines }]) => [f, lines]));
+
 const outsideHits = (modules, allowed = {}) => {
   const hits = [];
   for (const f of modules) {
@@ -43,7 +55,16 @@ const outsideHits = (modules, allowed = {}) => {
 };
 
 test('no broker module builds a lock, queue or state path outside the checkout, except the machine build slot (KIT-D105)', () => {
-  assert.deepEqual(outsideHits(brokerModules(), SLOT_EXCEPTION), []);
+  assert.deepEqual(outsideHits(brokerModules(), { ...SLOT_EXCEPTION, ...lookupAllowed }), []);
+});
+
+test('the lookup list is exactly the six modules and their lines, each with its reason, nothing wider', () => {
+  assert.deepEqual(Object.keys(LOOKUPS), ['detached-run.mjs', 'git-bash.mjs', 'manifest-config.mjs', 'push-gate.mjs', 'shim-path.mjs', 'test-exe-copy.mjs']);
+  for (const [f, { why, lines }] of Object.entries(LOOKUPS)) {
+    assert.ok(why.length > 0, `${f} states its reason`);
+    const hit = new Set(outsideHits([f]).map((h) => h.split(':')[1]));
+    assert.equal(hit.size, lines.length, `without the list ${f} hits only its listed lines`);
+  }
 });
 
 test('the slot exception is exactly the budget modules and their directory lines, nothing wider', () => {
@@ -53,7 +74,7 @@ test('the slot exception is exactly the budget modules and their directory lines
     const lines = new Set(outsideHits([f]).map((h) => h.split(':')[1]));
     assert.equal(lines.size, SLOT_EXCEPTION[f].length, `without the exception ${f} hits only its directory lines`);
   }
-  assert.deepEqual(outsideHits(brokerModules().filter((f) => !excepted.includes(f))), [], 'every other module has no exception');
+  assert.deepEqual(outsideHits(brokerModules().filter((f) => !excepted.includes(f) && !(f in LOOKUPS))), [], 'every other module has no exception');
 });
 
 test('negative control: a second path outside the checkout in the slot module is flagged', () => {
