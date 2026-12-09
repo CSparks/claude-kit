@@ -11,6 +11,8 @@
 //   waivedIn(reply, id)            -> true when the reply carries `[open-bug-waived: <id> "<the maintainer's words>"]`
 //   waiverForm(id)                 -> that tag with its placeholders, for the block text
 //
+// A path named only in the ticket text reaches a file only as evidence (lib/shared-file-evidence.mjs, KIT-T1862): never a hub file
+// many tickets touched, and, once the bug has landed work of its own, only a file that work changed; a `files:` entry always does.
 // A file the commits changed only by the value of a version constant (lib/version-bump-only.mjs, KIT-T1770) is never matched.
 // A path named only in a Handoff note's list of changed files is never matched; a cause a Handoff states still is
 // (lib/handoff-lists.mjs, KIT-T1815).
@@ -24,6 +26,7 @@ import { git } from './exec.mjs';
 import { changesMember } from './changed-members.mjs';
 import { withoutHandoffLists } from './handoff-lists.mjs';
 import { CODE } from './landed-commits.mjs';
+import { hubTester, ownPaths, textMentionReaches } from './shared-file-evidence.mjs';
 import { versionBumpOnly } from './version-bump-only.mjs';
 
 const URGENT = new Set(['high', 'critical']);
@@ -73,12 +76,13 @@ function listedFiles(text) {
 // edit, so a mention in passing never reaches a landing; only the ticket's `files:` list does.
 const isEntryFile = (p) => ENTRY_FILE.test(basename(p));
 
-function namedBy(text, changed, known, root, shas) {
+function namedBy(text, changed, known, root, shas, shared) {
   const files = new Set([...text.matchAll(PATH_IN_TEXT)].map((m) => m[0].replace(/^(?:\.\/)+/, '')).filter((n) => !GENERIC_NAMES.has(basename(n))));
   const listed = listedFiles(text);
   const members = namedMembers(text);
-  const named = (p) => (isEntryFile(p) ? listed : [...files, ...listed]);
-  const byPath = (p) => named(p).some((f) => reaches(f, p, known));
+  const byListed = (p) => listed.some((f) => reaches(f, p, known));
+  const byText = (p) => !isEntryFile(p) && [...files].some((f) => reaches(f, p, known)) && textMentionReaches(p, shared.own(), shared.isHub);
+  const byPath = (p) => byListed(p) || byText(p);
   const byMember = (p) => members.has(stem(basename(p))) && changesMember(root, shas, p, members.get(stem(basename(p))));
   return changed.filter((p) => byPath(p) || byMember(p));
 }
@@ -89,6 +93,7 @@ export function openBugsReaching(root, shas) {
   const changed = changedPaths(root, shas);
   const known = repoFiles(root, changed);
   const messages = messagesOf(root, shas);
+  const isHub = hubTester(root);
   const bumps = new Map();
   const bumpOnly = (p) => { if (!bumps.has(p)) bumps.set(p, versionBumpOnly(root, shas, p)); return bumps.get(p); };
   const found = [];
@@ -99,7 +104,9 @@ export function openBugsReaching(root, shas) {
     if (!IS_BUG.test(text) || SETTLED.test(text) || !urgent) continue;
     const id = line(text, 'id');
     if (id && new RegExp(String.raw`(?<![\w-])${id}(?![\w-])`).test(messages)) continue;
-    const matched = namedBy(withoutHandoffLists(text), changed, known, root, shas).filter((p) => !bumpOnly(p));
+    let own;
+    const shared = { isHub, own: () => (own ??= ownPaths(root, id)) };
+    const matched = namedBy(withoutHandoffLists(text), changed, known, root, shas, shared).filter((p) => !bumpOnly(p));
     if (matched.length) found.push({ id, title, priority: line(text, 'priority'), matched });
   }
   return found;
