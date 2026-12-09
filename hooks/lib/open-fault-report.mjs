@@ -29,7 +29,13 @@ const FAULT_SUBJECT = new RegExp(`\\b${FAULT_NOUN}\\b|\\b(?:failing|failed|red) 
 const TICKET_ID = /\b[A-Z]{2,}-[A-Z]\d+\b/;
 const FAULT_SUBJECT_WINDOW = 60;
 
+const FAULT_KIND = '(?:(?:failing |red )?tests?|bugs?|faults?|tickets?|issues?|regressions?|defects?|failures?|crash(?:es)?|errors?)';
+const GATE_TALK = /\b(?:the|this|that) (?:gate|hook|scanner|check|rule)\b|\b(?:it|which|that) (?:still |also |now |only )?(?:blocks|flags|catches|passes)\b/i;
+const EXAMPLE_LIST = new RegExp(`\\ban? ${FAULT_KIND}(?:\\s*,\\s*an? ${FAULT_KIND})+\\s*,?\\s*(?:or|and)\\s+an? ${FAULT_KIND}\\b`, 'i');
+
 const NOT_A_REPORT = [
+  GATE_TALK,
+  EXAMPLE_LIST,
   new RegExp(`\\b(?:no|zero|none|nothing|without|never|0)\\s+(?:\\w+\\s+){0,2}?(?:${FAULT_NOUN}|open|outstanding|remain\\w*)\\b`, 'i'),
   /\b(?:all|every|each)\s+(?:\w+\s+){0,2}?(?:fixed|resolved|closed)\b/i,
   /\bopen[- ]faults?[- ](?:gate|check|hook|rule|report|scanner)\b|\bidle[- ]turn (?:gate|check)\b/i,

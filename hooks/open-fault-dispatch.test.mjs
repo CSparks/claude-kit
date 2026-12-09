@@ -48,6 +48,8 @@ const REPORTS = [
   ['a ticket id still open', 'KIT-T1234 is still open.'],
   ['open faults remain', 'Open faults remain.'],
   ['a bug in a file still open', 'The bug in the file is still open.'],
+  ['a bug unresolved', 'The bug is unresolved.'],
+  ['failing tests remain unresolved', 'Two failing tests remain unresolved.'],
 ];
 const NOT_REPORTS = [
   ['no known faults', 'There are no known faults on the roads.'],
@@ -66,6 +68,9 @@ const NOT_REPORTS = [
   ['a mockup tab still open', 'The mockup tab is still open.'],
   ['a server still open on a port', 'The server is still open on the port.'],
   ['a panel still open', 'The preview panel is still open.'],
+  ['a description of what the gate blocks', 'It still blocks the real cases: a bug, a failing test or a ticket that stays unresolved while no agent is working on it.'],
+  ['the hook named as subject', 'The hook flags a fault that is unresolved after the turn.'],
+  ['fault words listed as examples', 'Examples are a bug, a ticket or a failure that stays unresolved.'],
 ];
 
 try {
