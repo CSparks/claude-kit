@@ -4,7 +4,6 @@
 // Run: node hooks/agent-skeleton.test.mjs
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TMP_REG, cleanup, git, hook, identify, project, reporter, tmpDir } from './test-harness.mjs';
 import { spawnSync } from 'node:child_process';
@@ -16,10 +15,10 @@ import { runGates } from '../scripts/q-gates.mjs';
 const { ok, done } = reporter('agent-skeleton');
 const REFUSED = 2;
 const MINUTE_MS = 60000;
-const DRAFTS = join(tmpdir(), 'claude-kit-drafts');
 const footer = (id) => `To exclude from this check (id: ${id}) — add ONE:`;
 
 const env = { CLAUDE_KIT_REGISTRY: TMP_REG, CLAUDE_KIT_BUG_STORE: project('BUG'), CLAUDE_KIT_LADDER_ROOT: FRESH_KIT, CLAUDE_KIT_ALLOW_FABLE: '', CLAUDE_KIT_TURN_STATE: tmpDir('skel-state-') };
+const DRAFTS = join(env.CLAUDE_KIT_TURN_STATE, 'refused-drafts');
 Object.assign(process.env, env);
 
 const capture = async (args, cwd) => {
