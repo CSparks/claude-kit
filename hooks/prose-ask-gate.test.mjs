@@ -252,7 +252,10 @@ try {
     ['a heading in a blockquote', 'Pasted:\n> Decisions for you:\n> - push\n\nDone.'],
     ['a heading quoted in double quotes', 'The old rollup said "Needs your decision:" and listed items.\n- first\n- second'],
     ['an ordinary list heading', 'Landed.\n\n**Hand-backs**\n- Streets agent done.\n- Power agent done.'],
+    ['KIT-T1870 a panel name in a pipe-separated column list', 'Mockup is up.\n\n- Width 1250 and up: three columns (Waiting on you | In progress and Up next | Questions and Mentions).'],
   ]) ok(`KIT-T1312 passes: ${name}`, passed(stop(turn(reply))));
+  const panelList = 'Mockup is up.\n\n- Width 1250 and up: three columns (Waiting on you | In progress and Up next | Questions and Mentions).\n\n';
+  ok('KIT-T1870 control, a real heading after the panel list still blocks', blocked(stop(turn(`${panelList}Waiting on you:\n${ITEMS}`))));
   ok('KIT-T1312 a subagent report with the heading is exempt', passed(stop(turn(rollup('**Waiting on you:**')), { agent_id: 'a1b2c3d4e5f6a7b8c' })));
   ok('KIT-T1312 lib: the heading match carries the heading as its phrase and is hard', (() => {
     const [m] = proseAskMatches(rollup('Open for you:'));

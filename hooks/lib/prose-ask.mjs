@@ -80,6 +80,13 @@ const CLAUSE_BREAK = /[,;:—–]|\s-\s|\b(?:but|however|yet|although|though)\b/
 const QUANTIFIER_NEGATION = /\b(?:nothing|nobody|no one|none|neither|nor|no)\b/i;
 const VERB_NEGATION = /(?:\b(?:not|never|no longer)|n't)\s+(?:\w+\s+){0,2}$/i;
 
+// A wait phrase bordered by a pipe is one name in a "A | B | C" list of panels, columns or tabs of a design being described.
+function pipeListed(sentence, found) {
+  const before = sentence.slice(0, found.index);
+  const after = sentence.slice(found.index + found[0].length);
+  return /\|\s*$/.test(before) || /^\s*\|/.test(after);
+}
+
 function negatedBefore(sentence, index) {
   const breaks = [...sentence.slice(0, index).matchAll(CLAUSE_BREAK)];
   const last = breaks[breaks.length - 1];
@@ -142,7 +149,7 @@ export function proseAskMatches(text) {
     if (descriptive(sentence) || relayedNotice(sentence, segments[i + 1])) return [];
     const live = (re) => {
       const found = re.exec(sentence);
-      return found && !negatedBefore(sentence, found.index) ? found : null;
+      return found && !negatedBefore(sentence, found.index) && !pipeListed(sentence, found) ? found : null;
     };
     const hard = HARD_PHRASES.map(live).find(Boolean);
     const hit = hard || SOFT_PHRASES.map(live).find(Boolean);
