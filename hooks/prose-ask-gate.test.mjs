@@ -256,6 +256,22 @@ try {
   ]) ok(`KIT-T1312 passes: ${name}`, passed(stop(turn(reply))));
   const panelList = 'Mockup is up.\n\n- Width 1250 and up: three columns (Waiting on you | In progress and Up next | Questions and Mentions).\n\n';
   ok('KIT-T1870 control, a real heading after the panel list still blocks', blocked(stop(turn(`${panelList}Waiting on you:\n${ITEMS}`))));
+  for (const [name, reply] of [
+    ['a bare panel name after "with"', 'Mockup is up.\n\n- The phone is one stacked column with Waiting on you first.'],
+    ['the name before "panel"', 'Mockup is up. The Waiting on you panel sits at the top of the page.'],
+    ['the name before "first"', 'On the phone it shows Waiting on you first, then In progress.'],
+    ['the name in double quotes', 'The phone puts "Waiting on you" at the top of the column.'],
+    ['the name in backticks', 'The phone puts `Waiting on you` at the top of the column.'],
+    ['the name before "count"', 'Each tab carries a Waiting on you count in its header.'],
+  ]) ok(`KIT-T1871 passes: ${name}`, passed(stop(turn(reply))));
+  for (const [name, reply] of [
+    ['a heading with items under it', `Mockup is up.\n\nWaiting on you:\n${ITEMS}`],
+    ['work is waiting on you in prose', 'The mockup is done and the build is waiting on you to decide.'],
+    ['a capitalised wait before "to decide"', 'The pass is paused with Waiting on you to decide.'],
+    ['a lowercase wait before "first"', 'I am waiting on you first.'],
+    ['a sentence-initial wait', 'Landed. Waiting on you.'],
+    ['your call', 'The two layouts both work; it is your call.'],
+  ]) ok(`KIT-T1871 control, still blocks: ${name}`, blocked(stop(turn(reply))));
   ok('KIT-T1312 a subagent report with the heading is exempt', passed(stop(turn(rollup('**Waiting on you:**')), { agent_id: 'a1b2c3d4e5f6a7b8c' })));
   ok('KIT-T1312 lib: the heading match carries the heading as its phrase and is hard', (() => {
     const [m] = proseAskMatches(rollup('Open for you:'));

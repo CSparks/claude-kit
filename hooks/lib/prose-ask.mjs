@@ -87,6 +87,17 @@ function pipeListed(sentence, found) {
   return /\|\s*$/.test(before) || /^\s*\|/.test(after);
 }
 
+// A capitalised "Waiting on you" used as a name: after "with", "the", "a" ... or before "panel", "column", "first" ...
+// ("one stacked column with Waiting on you first"). A lowercase phrase, or one followed by "to decide", is a real wait.
+const NAME_LEAD = /\b(?:with|the|a|an|under|above|below|into|plus|shows?|showing|called|named|labell?ed)\s+$/i;
+const NAME_TRAIL = /^\s+(?:panel|column|tab|section|first|last|count|badge|list|card|group|header|heading|row|bucket|lane|pane)s?\b/i;
+function panelNamed(sentence, found) {
+  if (!/^(?:W|Aw)(?:aiting)\b/.test(found[0])) return false;
+  const before = sentence.slice(0, found.index);
+  const after = sentence.slice(found.index + found[0].length);
+  return NAME_LEAD.test(before) ? !/^\s+to\b/i.test(after) : NAME_TRAIL.test(after);
+}
+
 function negatedBefore(sentence, index) {
   const breaks = [...sentence.slice(0, index).matchAll(CLAUSE_BREAK)];
   const last = breaks[breaks.length - 1];
@@ -149,7 +160,7 @@ export function proseAskMatches(text) {
     if (descriptive(sentence) || relayedNotice(sentence, segments[i + 1])) return [];
     const live = (re) => {
       const found = re.exec(sentence);
-      return found && !negatedBefore(sentence, found.index) && !pipeListed(sentence, found) ? found : null;
+      return found && !negatedBefore(sentence, found.index) && !pipeListed(sentence, found) && !panelNamed(sentence, found) ? found : null;
     };
     const hard = HARD_PHRASES.map(live).find(Boolean);
     const hit = hard || SOFT_PHRASES.map(live).find(Boolean);
