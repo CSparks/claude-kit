@@ -8,6 +8,7 @@
 //                     agent definitions open with replacementTableText() and GATE_GUIDE starts with it (KIT-T1720)
 //   useSearch / useRead / useTree / useStore / useRunResult   the one `USE:` line every refusal prints under the refused command
 //   readRange(text, file) -> the Read offset and limit a head, tail, sed -n or awk line read asked for, or null
+//   linesRange(text)      -> the `q lines --range` value of the same read, the drop-in for a shell segment ('A-B' when unknown)
 //   GATE_GUIDE        lines handed to a subagent at start
 //   DECISION_SEARCH_STEP  the command that lists the recorded decisions a question must cite; the main thread's orientation
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
@@ -38,7 +39,7 @@ export const REPLACEMENT_TITLE = '=== REFUSED SHELL SEARCH OR READ? CALL THIS IN
 
 export const REPLACEMENT_TABLE = [
   '- A pattern in ONE named file: the Grep tool, path = that file (or `q code <text> --path <file>` for an indexed file).',
-  '- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; never head, tail, sed -n or cat.',
+  '- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; inside a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.',
   '- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.',
   '- A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.',
 ];
@@ -88,6 +89,19 @@ export function readRange(text, file) {
   return null;
 }
 
+// The `q lines --range` value of the same request, the drop-in for the shell segment: `20-70`, `12`, `1-40`, `-30`.
+export function linesRange(text) {
+  const source = String(text || '');
+  let m;
+  if ((m = SED_RANGE.exec(source)) || (m = AWK_RANGE.exec(source))) return `${m[1]}-${m[2]}`;
+  if ((m = SED_LINE.exec(source)) || (m = AWK_LINE.exec(source))) return m[1];
+  if ((m = HEAD_COUNT.exec(source))) return `1-${m[1]}`;
+  if ((m = TAIL_COUNT.exec(source))) return `-${m[1]}`;
+  return 'A-B';
+}
+
+const shellLines = (file, texts) => `; inside a shell command: q lines ${JSON.stringify(file)} --range ${texts.map(linesRange).find((r) => r !== 'A-B') || 'A-B'}`;
+
 /**
  * The USE line of a refused pattern search of one file. A saved log or run output points at the Grep call its block prints
  * next (the block leads with it) and adds the run-result form.
@@ -100,8 +114,8 @@ export const useSearch = (files, pattern, log) => (log
 export function useRead(file, texts, log) {
   const range = texts.map((t) => readRange(t, file)).find(Boolean) || 'offset and limit for the lines wanted';
   return log
-    ? `${USE} the Read tool on that log, file_path ${JSON.stringify(file)}, ${range}; ${RUN_RESULT}`
-    : `${USE} Read tool: file_path ${JSON.stringify(file)}, ${range}`;
+    ? `${USE} the Read tool on that log, file_path ${JSON.stringify(file)}, ${range}${shellLines(file, texts)}; ${RUN_RESULT}`
+    : `${USE} Read tool: file_path ${JSON.stringify(file)}, ${range}${shellLines(file, texts)}`;
 }
 
 /** The USE line of a refusal of a tree-wide search: the exact q code line, or its general form. */

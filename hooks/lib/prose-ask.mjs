@@ -15,7 +15,8 @@
 // double quotes (the maintainer's words, a message quoted back). A sentence in the past tense, or one that negates the
 // ask ("he didn't want me to"), describes and needs nothing from him. So does a wait phrase a negation governs in its
 // own clause ("Nothing else needs your input", KIT-T1273), and a notice relayed from the kit's machinery in the past tense
-// when the next sentence says the work went on (KIT-T1811).
+// when the next sentence says the work went on (KIT-T1811). A closing UAT receipt's open invitation to report what he sees
+// is not an ask when the reply offers no options and asks nothing else (KIT-T1874).
 
 import { optionQuestionMatch } from './option-question.mjs';
 
@@ -151,6 +152,26 @@ function headingAsks(own) {
   });
 }
 
+// A closing UAT receipt may end with an open invitation to report what he sees (KIT-T1874, approved by the maintainer):
+// "tell me what looks wrong", in the reply's last paragraph, which names what he runs and what he does in it, in a reply
+// that offers no options and no pick and asks nothing else. Any other ask, a closing option question or an offered option
+// still blocks the whole reply.
+const INVITATION = /\b(?:tell me|let me know)\s+(?:what|how|where|whether|if|anything)\b/i;
+const RUNS = /`[^`\n]+`|\b(?:run|launch|start|open|load)\b/i;
+const DOES = /\b(?:walk|climb|click|press|drive|fly|enter|look|watch|try|drag|scroll|play|type|select|zoom|turn|move|go|hold|tap|steer|place)\b/i;
+const OPTIONS_OFFERED = /^\s*(?:[-*•]\s*)?(?:\(?[A-H][).:]\s|[*_]*option\s+[A-H1-9]\b)|\b(?:I'?d (?:pick|go with|choose)|my (?:pick|recommendation)|I recommend|\(recommended\))/im;
+const PARAGRAPHS = /\n\s*\n/;
+const squash = (s) => s.replace(/\s+/g, ' ').trim();
+const lastParagraph = (text) => text.split(PARAGRAPHS).map((p) => p.trim()).filter(Boolean).pop() || '';
+
+function uatInvitationOnly(text, own, asks, closing) {
+  if (closing || !asks.length || OPTIONS_OFFERED.test(own)) return false;
+  const closingOwn = squash(lastParagraph(own));
+  const receipt = lastParagraph(text);
+  return RUNS.test(receipt) && DOES.test(receipt)
+    && asks.every((m) => !m.hard && INVITATION.test(m.sentence) && closingOwn.includes(m.sentence));
+}
+
 export function proseAskMatches(text) {
   if (typeof text !== 'string' || !text) return [];
   const own = ownVoice(text);
@@ -169,6 +190,7 @@ export function proseAskMatches(text) {
   const headed = (m) => headings.some((h) => m.sentence.replace(/^[^a-z]+/i, '').toLowerCase().startsWith(h.phrase.toLowerCase()));
   const asks = [...sentences.filter((m) => !headed(m)), ...headings];
   const closing = optionQuestionMatch(own, segments);
+  if (uatInvitationOnly(text, own, asks, closing && !descriptive(closing.sentence) ? closing : null)) return [];
   if (!closing || descriptive(closing.sentence)) return asks;
   const rest = asks.filter((m) => m.sentence !== closing.sentence);
   const discussable = closing.discussable && !asks.some((m) => m.hard) && !SCOPE_WAIT.test(own);

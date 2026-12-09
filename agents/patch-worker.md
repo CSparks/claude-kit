@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 
 === REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD (one line per intent) ===
 - A pattern in ONE named file: the Grep tool, path = that file (or `q code <text> --path <file>` for an indexed file).
-- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; never head, tail, sed -n or cat.
+- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; inside a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.
 - A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.
 - A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.
 
