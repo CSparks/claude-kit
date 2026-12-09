@@ -1,20 +1,24 @@
 // summary-drafts — the summary of a questionnaire draft that passed `q gates question --draft` (KIT-T1875), kept so the live
 // call shows it to the maintainer above the dialog (question-gates.mjs, a systemMessage), whatever Claude Code stores of the
 // prose written above the call: it may keep only a short narration copy, and he sees only that (KIT-T1747).
-// Machine-local turn state; an entry older than SUMMARY_TTL_MS is ignored and pruned on the next write.
+// One file per questionnaire in a folder only this user can write (lib/private-dir.mjs), so no other local user can plant
+// the text shown to him; an entry older than SUMMARY_TTL_MS is ignored and removed on the next write.
 //
 //   questionsKey(questions)                  -> the fingerprint of a questionnaire: every question line and option label, in order
-//   recordSummary(questions, summary, now?)  -> keeps the summary for that questionnaire
-//   draftSummary(questions, now?)            -> the newest kept summary for it within the TTL, '' when none
+//   recordSummary(questions, summary, now?)  -> keeps the summary for that questionnaire; false when no safe folder exists
+//   draftSummary(questions, now?)            -> the kept summary for it within the TTL, '' when none
 //   summaryShownAsText(summary, blocks)      -> true when a text block of the turn already carries the summary's opening words
 //   summaryMessage(summary)                  -> the text the maintainer sees above the dialog
 
-import { readTurnState, writeTurnState } from './turn-state.mjs';
+import { createHash } from 'node:crypto';
+import { readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { privateDir, readPrivate, writeReplacing } from './private-dir.mjs';
 
 export const SUMMARY_TTL_MS = 60 * 60 * 1000;
-const STATE_ROOT = 'question-drafts';
-const SLOT = 'summaries';
+const FOLDER = 'question-summaries';
 const OPENING_WORDS = 10;
+const ENTRY = /^[0-9a-f]{64}\.json$/;
 
 const norm = (text) => String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -22,15 +26,32 @@ export const questionsKey = (questions) => (Array.isArray(questions) ? questions
   .map((q) => [q?.question, ...(Array.isArray(q?.options) ? q.options.map((o) => o?.label) : [])].map(norm).join('|'))
   .join('||');
 
-const fresh = (entries, now) => Object.fromEntries(Object.entries(entries || {}).filter(([, e]) => now - (e?.at || 0) < SUMMARY_TTL_MS));
+const entryName = (questions) => `${createHash('sha256').update(questionsKey(questions)).digest('hex')}.json`;
 
-export function recordSummary(questions, summary, now = Date.now()) {
-  const entries = fresh(readTurnState(STATE_ROOT, SLOT)?.entries, now);
-  entries[questionsKey(questions)] = { at: now, summary: String(summary || '').trim() };
-  writeTurnState(STATE_ROOT, { entries }, SLOT);
+function readEntry(file, now) {
+  try {
+    const entry = JSON.parse(readPrivate(file) || 'null');
+    return entry && now - (entry.at || 0) < SUMMARY_TTL_MS ? entry : null;
+  } catch {
+    return null;
+  }
 }
 
-export const draftSummary = (questions, now = Date.now()) => fresh(readTurnState(STATE_ROOT, SLOT)?.entries, now)[questionsKey(questions)]?.summary || '';
+function pruneStale(dir, now) {
+  for (const name of readdirSync(dir).filter((n) => ENTRY.test(n))) if (!readEntry(join(dir, name), now)) rmSync(join(dir, name), { force: true });
+}
+
+export function recordSummary(questions, summary, now = Date.now()) {
+  const dir = privateDir(FOLDER);
+  if (!dir) return false;
+  try { pruneStale(dir, now); } catch { /* pruning is housekeeping */ }
+  return writeReplacing(dir, entryName(questions), JSON.stringify({ at: now, summary: String(summary || '').trim() }));
+}
+
+export function draftSummary(questions, now = Date.now()) {
+  const dir = privateDir(FOLDER);
+  return dir ? readEntry(join(dir, entryName(questions)), now)?.summary || '' : '';
+}
 
 export function summaryShownAsText(summary, blocks = []) {
   const opening = norm(String(summary || '').split(/\s+/).slice(0, OPENING_WORDS).join(' '));

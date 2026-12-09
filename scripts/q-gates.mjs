@@ -126,8 +126,8 @@ async function checkDraft(file, dir, { out, err }) {
   out.write('PASS: every PreToolUse questionnaire gate accepts this draft.\n');
   for (const w of warnings) out.write(`WARN: ${w}\n`);
   if (summary === null || summary === undefined) out.write(`NOTE: the draft has no "summary". The audit after the call judges it: ${SUMMARY_FIX}. Add "summary" to the draft to check its length now, and Chris sees it above the dialog.\n`);
+  else if (!recordSummary(questions, summary)) out.write('NOTE: no private kit state folder could be made (lib/private-dir.mjs), so the summary is not kept: write it above the call.\n');
   else {
-    recordSummary(questions, summary);
     out.write(`NOTE: the summary is kept for ${SUMMARY_TTL_MS / MINUTE_MS} minutes: the AskUserQuestion call with these same questions shows it to Chris above the dialog, whatever Claude Code stores of the prose above the call. Still write it above the call.\n`);
   }
   out.write('NOTE: question-ready (is the topic ready to ask) reads the live transcript and is not judged here.\n');
