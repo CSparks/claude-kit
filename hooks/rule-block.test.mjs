@@ -13,7 +13,7 @@ import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const BLOCK_MAX_CHARS = 3700;
+const BLOCK_MAX_CHARS = 3900;
 const REQUIRED = [
   /Search with `q`/, /never grep/, /ONE named file/, /targeted test.*runs without asking.*whole suite.*never without his approval.*nothing runs implicitly/, /No waiting loops/, /plain words/,
   /no ticket, decision, lever or run ids/, /commit hash only in the landing receipt/, /plain summary.*directly above AskUserQuestion, never inside it/,
@@ -27,6 +27,7 @@ const REQUIRED = [
   /Each question names what is decided, each option its effect on a real example.*commentary-only summary is a process failure/,
   /No day of work without a UAT handoff \(`t uat`\).*screenshot, plan, test result or push is not one/,
   /critique of a procedural asset shows at least 12 seeds or a stated spread, never one/,
+  /gate block is a process failure until its cause is fixed at the system level.*dispatch the kit agent.*retry or a known ticket number is not a fix/,
 ];
 const RULE_MAX_CHARS = 200;
 const block = ruleBlockText();

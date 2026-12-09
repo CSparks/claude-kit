@@ -71,6 +71,8 @@ import { latestAssistantModel, rowModel, isKnownModel } from './model-tag.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
 import { LADDER_CHECK, COLD_BUILD_CHECK, SHARED_TREE_CHECK } from './lib/gate-protocol.mjs';
 import { labelBlockText, labelProblems } from './lib/dispatch-label.mjs';
+import { draftLine, saveRefusedDraft } from './lib/refused-draft.mjs';
+import { isGateDryRun } from './lib/gate-dry-flag.mjs';
 
 // The only escapes are the maintainer's own words, quoted (KIT-D074). An agent cannot grant itself
 // a worktree or a second writer; an empty token does not count.
@@ -128,14 +130,23 @@ try {
     if (advice) console.error(advice);
     const waste = pathExcluded(root, WASTE_CHECK, root) ? null : wasteWarning(root);
     if (waste) console.error(waste);
+    passBriefNotes([unattended, compileState].filter(Boolean));
     process.exit(0);
   }
   const queued = blocks.length === 1 ? queueBehindOverlap(root, input, prompt, p) : null;
   const label = labelCheck(root, input, p);
-  console.error([...blocks, ...(label ? [label] : []), ...(queued ? [queued] : []), 'Every requirement and tag form of a dispatch, before you resend: q gates agent'].join('\n'));
+  const draft = saveRefusedDraft('agent', { description: input.description, prompt, model: input.model, subagent_type: input.subagent_type }, p.tool_use_id);
+  console.error([...blocks, ...(label ? [label] : []), ...(queued ? [queued] : []), `${draftLine('agent', draft)} It lists every failing check and a SKELETON of the tags each needs; every requirement and tag form: q gates agent`].join('\n'));
   process.exit(2);
 } catch {
   process.exit(0);
+}
+
+// A warning about the brief reaches the model only as additionalContext: the stderr of a call let through is never shown.
+function passBriefNotes(notes) {
+  if (!notes.length || isGateDryRun()) return;
+  const context = `${notes.join('\n')}\nThe agent starts without that line: send it to the agent now (SendMessage) and put it in the next brief.`;
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: context } }));
 }
 
 // --- dispatch-ladder (KIT-T151) -------------------------------------------------

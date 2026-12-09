@@ -3,6 +3,8 @@
 // The conformance row names the test of the checkout at `root` (the cwd by default). Returns the process exit code.
 //   q gates question --draft <file.json> [--root <project dir>]   (q's own --root flag)   dry run of EVERY questionnaire gate on a draft (KIT-T1451): all failures at once, each with its fix;
 //     the draft is { "summary": "<the text above the call>", "questions": [...] } or the questions array alone. Exit 2 when a gate refuses.
+//     A pass keeps the summary so the live call shows it to the maintainer (lib/summary-drafts.mjs); a refusal writes
+//     <draft>.fixed.json with the moves lib/question-skeleton.mjs can make (KIT-T1875).
 //     The gates run in the current directory (or --root), as the live hook runs in the session's: the run prints the project store it judged,
 //     or, in a directory with none, that the grounding check was skipped, as the live gate reads nothing there (KIT-T1700, KIT-T1730).
 //   q gates question --check "<label>" ["<label>" ...]   dry run of the question-grounded gate (KIT-T1101): per label,
@@ -13,8 +15,10 @@
 //   q gates agent --draft <file.json>   dry run of every dispatch check of an Agent call, with the paste-ready difficulty tag (KIT-T1733)
 //     both in q-gates-dry.mjs; exit 2 when a gate refuses.
 
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { draftStore } from '../hooks/lib/draft-store.mjs';
+import { fixedQuestions } from '../hooks/lib/question-skeleton.mjs';
+import { SUMMARY_TTL_MS, recordSummary } from '../hooks/lib/summary-drafts.mjs';
 import { gateNames, gateText } from '../hooks/lib/gate-protocol.mjs';
 import { consolidatedBlock, runQuestionGates } from '../hooks/lib/question-gates-run.mjs';
 import { briefProblems } from '../hooks/lib/question-brief.mjs';
@@ -69,7 +73,19 @@ const DRY_RUNS = {
   agent: { usage: 'q gates agent --draft <file.json>', run: agentDraft },
 };
 
-const SUMMARY_FIX = 'write 40+ words of plain summary in the SAME message as the AskUserQuestion call, directly above it (no tool call between): what is being decided, what each option does and costs, your recommendation';
+const MINUTE_MS = 60000;
+const FIXED_SUFFIX = '.fixed.json';
+
+// The refused draft with the moves question-skeleton makes, written beside it; nothing is written when there is none.
+function writeSkeleton(file, draft, questions, out) {
+  const { questions: fixed, changes } = fixedQuestions(questions);
+  if (!changes.length) return;
+  const target = `${String(file).replace(/\.json$/i, '')}${FIXED_SUFFIX}`;
+  writeFileSync(target, `${JSON.stringify(Array.isArray(draft) ? fixed : { ...draft, questions: fixed }, null, 2)}\n`);
+  out.write(`\nSKELETON: ${target} holds the draft with these fixes made; the other failures above are still the writer's:\n${changes.map((c) => `  ${c}`).join('\n')}\n`);
+}
+
+const SUMMARY_FIX ='write 40+ words of plain summary in the SAME message as the AskUserQuestion call, directly above it (no tool call between): what is being decided, what each option does and costs, your recommendation';
 
 // The dry run of every PreToolUse questionnaire gate on a draft (KIT-T1451): the same gates the hook runs, every failure at
 // once. The draft is `{ "summary": "<the text you will write above the call>", "questions": [...] }` or the questions array alone.
@@ -104,11 +120,16 @@ async function checkDraft(file, dir, { out, err }) {
   if (blocks.length) {
     out.write(consolidatedBlock(blocks));
     for (const w of warnings) out.write(`\n${w}\n`);
+    writeSkeleton(file, draft, questions, out);
     return 2;
   }
   out.write('PASS: every PreToolUse questionnaire gate accepts this draft.\n');
   for (const w of warnings) out.write(`WARN: ${w}\n`);
-  if (summary === null || summary === undefined) out.write(`NOTE: the draft has no "summary". The audit after the call judges it: ${SUMMARY_FIX}. Add "summary" to the draft to check its length now.\n`);
+  if (summary === null || summary === undefined) out.write(`NOTE: the draft has no "summary". The audit after the call judges it: ${SUMMARY_FIX}. Add "summary" to the draft to check its length now, and Chris sees it above the dialog.\n`);
+  else {
+    recordSummary(questions, summary);
+    out.write(`NOTE: the summary is kept for ${SUMMARY_TTL_MS / MINUTE_MS} minutes: the AskUserQuestion call with these same questions shows it to Chris above the dialog, whatever Claude Code stores of the prose above the call. Still write it above the call.\n`);
+  }
   out.write('NOTE: question-ready (is the topic ready to ask) reads the live transcript and is not judged here.\n');
   for (const c of context) out.write(`\n${c}\n`);
   return 0;

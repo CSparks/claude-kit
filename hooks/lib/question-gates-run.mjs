@@ -7,7 +7,8 @@
 //   runQuestionGates(payload, { cwd, env }) -> Promise<{ blocks: [{ gate, text }], context: [string] }>
 //       each gate runs as its own process with the payload on stdin (what the harness would have done); a block is an exit 2
 //       and its stderr, `context` the advisory text a gate prints on stdout; a gate that crashes or exits otherwise passes
-//   consolidatedBlock(blocks)               -> the one refusal text, the triage line once at the end
+//   consolidatedBlock(blocks, { resendLine }) -> the one refusal text, the triage line once at the end; `resendLine` names the
+//                                             dry run to run before resending (the live hook names the saved copy of the call)
 
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -50,12 +51,15 @@ export async function runQuestionGates(payload, { cwd = process.cwd(), env = pro
   };
 }
 
-export function consolidatedBlock(blocks) {
+const DRY_RUN_LINE = 'Dry run before resending: q gates question --draft <file.json> (the same checks, every failure and fix at once).';
+
+export function consolidatedBlock(blocks, { resendLine = DRY_RUN_LINE } = {}) {
   const body = blocks.map((b) => `== ${b.gate} ==\n${stripTriage(b.text).trim()}`);
   return [
     '',
     `BLOCKED: this questionnaire fails ${blocks.length} check${blocks.length === 1 ? '' : 's'}; every one is listed so a single rewrite passes them all.`,
-    'Dry run before resending: q gates question --draft <file.json> (the same checks, every failure and fix at once).',
+    resendLine,
+    'A draft that passes with its "summary" is shown to Chris above the dialog when the call is sent with the same questions.',
     `Resending: repeat the WHOLE plain summary (at least ${BRIEF_MIN_WORDS} words: what is decided, what each option does and costs, your recommendation) in the same message, directly above the call. A one-line note does not count, and the summary above the blocked call is not read for the resend (KIT-T1465).`,
     '',
     body.join('\n\n'),

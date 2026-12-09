@@ -25,6 +25,7 @@ export const RIDERS = [
   { event: 'PostToolUse', carrier: 'broken-crate-notice.mjs', script: 'web-ui-ensure.mjs', everyMs: WEB_UI_EVERY_MS },
   { event: 'Stop', carrier: 'flush.mjs', script: 'web-ui-ensure.mjs', everyMs: WEB_UI_EVERY_MS },
   { event: 'UserPromptSubmit', carrier: 'capture-prompt.mjs', script: 'asked-capture.mjs' },
+  { event: 'UserPromptSubmit', carrier: 'capture-prompt.mjs', script: 'uat-due-notice.mjs' },
   { event: 'PostToolUse', carrier: 'broken-crate-notice.mjs', script: 'asked-capture.mjs' },
   { event: 'Stop', carrier: 'flush.mjs', script: 'asked-gate.mjs' },
 ];

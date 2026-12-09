@@ -20,7 +20,7 @@ try {
   const wired = wiredCommands();
   ok('wiring: every carrier is wired exactly once for its event, with no matcher', RIDERS.every((r) => wired.filter((w) => w.event === r.event && w.script === r.carrier && !w.matcher).length === 1));
   ok('wiring: no rider is wired on its own, so none can run twice', RIDERS.every((r) => !wired.some((w) => w.script === r.script)));
-  ok('riders: a carrier names its riders in order, a rider is known as one', ridersFor('UserPromptSubmit', 'capture-prompt.mjs').map((r) => r.script).join() === 'web-ui-ensure.mjs,asked-capture.mjs' && isRider('asked-gate.mjs') && !isRider('flush.mjs'));
+  ok('riders: a carrier names its riders in order, a rider is known as one', ridersFor('UserPromptSubmit', 'capture-prompt.mjs').map((r) => r.script).join() === 'web-ui-ensure.mjs,asked-capture.mjs,uat-due-notice.mjs' &&isRider('asked-gate.mjs') && !isRider('flush.mjs'));
 
   const state = tmpDir('riders-state-');
   process.env.CLAUDE_KIT_TURN_STATE = state;

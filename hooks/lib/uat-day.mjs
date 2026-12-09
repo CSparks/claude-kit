@@ -13,6 +13,7 @@
 //   noteActivity(root, nowMs)                 -> adds the work since the previous Stop (never writes under a gate dry run)
 //   uatStatus(root, nowMs)                    -> { last, workMs, hours, over } | null when there is no record and no work
 //   orientLine(root, nowMs)                   -> the orient line, '' when there is nothing to say
+//   dueLine(root, nowMs)                      -> the mid-session notice from UAT_WARN_HOURS before the limit, '' before that
 //   openingOk(reply)                          -> the reply opens with a duration and a blocker, in its first OPEN_CHARS
 //   stopCheck(root, { reply, stopActive, nowMs }) -> the block text, '' when the check passes or is spent
 
@@ -24,6 +25,7 @@ export const UAT_CHECK = 'uat-day';
 export const UAT_LOG = join('.ai', 'uat-handoffs.jsonl');
 export const UAT_LIMIT_HOURS = 24;
 export const IDLE_GAP_HOURS = 3;
+export const UAT_WARN_HOURS = 4;
 const MS_PER_HOUR = 3600000;
 const SLOT = 'uat-day';
 const OPEN_CHARS = 400;
@@ -84,6 +86,16 @@ export function orientLine(root, nowMs = Date.now()) {
   if (!s.over) return `UAT handoff: ${lastText(s)}; ${hoursText(s)} of session work since (limit ${UAT_LIMIT_HOURS} h).`;
   return `UAT HANDOFF OVERDUE: ${hoursText(s)} of session work since the last UAT handoff (${lastText(s)}); the limit is ${UAT_LIMIT_HOURS} h. `
     + `Cut the work to the thinnest slice he can run and open the next reply with how long it has been and what blocks the handoff. Record it: ${RECORD_USAGE}`;
+}
+
+// The mid-session notice (uat-due-notice.mjs, KIT-T1875): from UAT_WARN_HOURS before the limit, so the work is cut to a
+// handoff before the Stop check blocks; past the limit it is the orient line.
+export function dueLine(root, nowMs = Date.now()) {
+  const s = uatStatus(root, nowMs);
+  if (!s || s.hours < UAT_LIMIT_HOURS - UAT_WARN_HOURS) return '';
+  if (s.over) return orientLine(root, nowMs);
+  return `UAT HANDOFF DUE: ${hoursText(s)} of session work since the last UAT handoff (${lastText(s)}); at ${UAT_LIMIT_HOURS} h the Stop check blocks. `
+    + `Steer the work now to the thinnest slice he can run, launch-check it, and record it: ${RECORD_USAGE}`;
 }
 
 const DURATION = /\b\d+(?:\.\d+)?\s*(?:h|hrs?|hours?|days?|d)\b|\b(?:a|one|two|three|four|five|six|seven)\s+days?\b/i;

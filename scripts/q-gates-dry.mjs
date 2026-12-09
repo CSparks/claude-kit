@@ -5,7 +5,8 @@
 //   q gates reply --draft <file> [--transcript <file>]   <file> holds the closing reply text; the turn is read from the transcript of
 //                                                        the session running in the directory (newest file of its project folder)
 //   q gates agent --draft <file.json>                    { "description", "prompt", "model", "subagent_type" }, plus an optional
-//                                                        "difficulty" { systems, root, proof, ref, coupling, context } to get its tag
+//                                                        "difficulty" { systems, root, proof, ref, coupling, context } to get its tag;
+//                                                        a SKELETON lists the tags each failing check needs (lib/agent-skeleton.mjs)
 //
 //   replyDraft(file, { cwd, transcript, out, err }) / agentDraft(file, { cwd, transcript, out, err }) -> exit code: 0 pass, 2 refused, 1 unusable input
 
@@ -14,6 +15,7 @@ import { runAgentGates } from '../hooks/lib/agent-gates-run.mjs';
 import { TRIAGE_LINE } from '../hooks/lib/block-triage.mjs';
 import { assessFields, parseDifficulty, splitReason } from '../hooks/lib/difficulty.mjs';
 import { draftStore } from '../hooks/lib/draft-store.mjs';
+import { skeletonLines } from '../hooks/lib/agent-skeleton.mjs';
 import { TURN_GATES, runReplyGates } from '../hooks/lib/reply-gates-run.mjs';
 import { familyOf } from './dispatch-outcomes.mjs';
 
@@ -81,6 +83,9 @@ export async function replyDraft(file, { cwd, transcript, out, err }) {
   return 0;
 }
 
+const TAG_LINE_PREFIX = '  [difficulty:';
+const pasteReadyTag = (lines) => (lines.find((l) => l.startsWith(TAG_LINE_PREFIX)) || '').trim();
+
 function difficultyLines(draft, input) {
   const found = parseDifficulty(input.prompt) || parseDifficulty(input.description);
   const fields = draft.difficulty || found?.fields;
@@ -117,9 +122,11 @@ export async function agentDraft(file, { cwd, transcript, out, err }) {
   const blocks = run.blocks.filter((b) => !(guarded && b.gate === 'dispatch-label'));
   const warnings = run.notes.map((n) => `${n.gate}: ${shown(cleaned(n.text))}`);
   const difficulty = difficultyLines(draft, input);
+  const skeleton = skeletonLines({ texts: [...blocks, ...run.notes].map((b) => b.text), difficultyTag: pasteReadyTag(difficulty) });
   if (blocks.length) out.write(refusal('dispatch', blocks));
   else out.write('PASS: every dispatch check accepts this call.\n');
   for (const w of warnings) out.write(`WARN ${w}\n`);
   if (difficulty.length) out.write(`${difficulty.join('\n')}\n`);
+  if (skeleton.length) out.write(`${skeleton.join('\n')}\n`);
   return blocks.length ? REFUSED : 0;
 }

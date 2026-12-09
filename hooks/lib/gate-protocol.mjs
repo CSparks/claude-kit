@@ -60,7 +60,7 @@ export const SUBAGENT_CLAIM_RULE = "a subagent's claim is verified in source (a 
 export const GATES = {
   agent: {
     title: 'Agent / Task dispatch',
-    hooks: [`dry run: ${AGENT_DRY_RUN} ({ "description", "prompt", "model", "subagent_type" }, optional "difficulty" fields), every check below at once with the paste-ready difficulty tag, nothing registered or queued`, 'dispatch-label (every repo)', 'dispatch-guard (adopted repos)'],
+    hooks: [`dry run: ${AGENT_DRY_RUN} ({ "description", "prompt", "model", "subagent_type" }, optional "difficulty" fields), every check below at once with the paste-ready difficulty tag and a SKELETON of the tags each failing check needs, nothing registered or queued; a refused call is saved as a draft file the refusal names`, 'dispatch-label (every repo)', 'dispatch-guard (adopted repos)'],
     reminder: SUBAGENT_CLAIM_RULE,
     checks: [
       { check: LABEL_CHECK, wants: LABEL_REQUIREMENTS.map((r) => `${r.part}: ${r.wants}`), tokens: [] },
@@ -100,7 +100,7 @@ export const GATES = {
   },
   question: {
     title: 'AskUserQuestion / request_user_input',
-    hooks: ['question-gates (one hook run: refuses ONCE with every failing check below, each with its fix; dry run: q gates question --draft <file.json>, the same checks on a draft { "summary": "<text above the call>", "questions": [...] })', 'question-gate', 'reask-gate', 'ids-described-gate', 'question-grounded-gate', 'question-wait-gate', 'question-bundle-gate', 'speaker-names-gate', 'question-standalone-gate', 'question-brief-gate (readiness)', 'question-brief-audit (after the call)', 'prose-ask-gate (Stop: a prose ask without a questionnaire)'],
+    hooks: ['question-gates (one hook run: refuses ONCE with every failing check below, each with its fix; dry run: q gates question --draft <file.json>, the same checks on a draft { "summary": "<text above the call>", "questions": [...] }; a pass keeps the summary and the call with the same questions shows it to Chris above the dialog, so dry-run every questionnaire first; a refused draft gets <draft>.fixed.json with the recommendation moves made, a refused call is saved as a draft file the refusal names)', 'question-gate', 'reask-gate', 'ids-described-gate', 'question-grounded-gate', 'question-wait-gate', 'question-bundle-gate', 'speaker-names-gate', 'question-standalone-gate', 'question-brief-gate (readiness)', 'question-brief-audit (after the call)', 'prose-ask-gate (Stop: a prose ask without a questionnaire)'],
     reminder: SUBAGENT_CLAIM_RULE,
     checks: [
       { check: RECOMMENDATION_CHECK, wants: [`every question marks its recommended option on the LABEL with ${RECOMMENDED_MARKER} as the prefix (a suffix for request_user_input), and a single-select recommendation is the first option; the description never carries it`], tokens: [] },

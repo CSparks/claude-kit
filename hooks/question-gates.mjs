@@ -4,20 +4,44 @@
 // (lib/question-gates-run.mjs QUESTION_GATES) and refuses ONCE with every failure, each with its fix. A gate's own exclusion
 // keys, check ids and fail-open rules are unchanged: the gate scripts run as they always did. exit 2 = block, 0 = allow.
 // Advisory text a gate prints (decision-gate's related decisions) is passed on as one additionalContext. Fails open on any error.
+//
+// A refusal saves the call as a draft file and names the one dry run of it (lib/refused-draft.mjs, KIT-T1875).
+// A call that passes, whose questions match a draft that passed `q gates question --draft` with its summary, shows that
+// summary to the maintainer above the dialog as a systemMessage (lib/summary-drafts.mjs, KIT-T1875), unless a text block of
+// the turn already carries it: Claude Code may store the prose above the call only as a short narration copy (KIT-T1747).
 
 import { readStdin } from './lib.mjs';
 import { QUESTION_GATES, consolidatedBlock, runQuestionGates } from './lib/question-gates-run.mjs';
+import { draftLine, saveRefusedDraft } from './lib/refused-draft.mjs';
+import { draftSummary, summaryMessage, summaryShownAsText } from './lib/summary-drafts.mjs';
+import { turnText } from './lib/turn-text.mjs';
+
+const SUMMARY_SLOT = '<the whole plain summary Claude writes above the call: what is decided, what each option does and costs, the recommendation>';
+
+function shownSummary(payload, questions) {
+  const summary = draftSummary(questions);
+  if (!summary) return '';
+  const turn = payload.transcript_path ? turnText(payload.transcript_path) : null;
+  return summaryShownAsText(summary, turn?.blocks || []) ? '' : summary;
+}
 
 try {
   const raw = await readStdin();
   const payload = JSON.parse(raw || '{}');
-  if (!Array.isArray(payload?.tool_input?.questions) || !QUESTION_GATES.length) process.exit(0);
+  const questions = payload?.tool_input?.questions;
+  if (!Array.isArray(questions) || !QUESTION_GATES.length) process.exit(0);
   const { blocks, context } = await runQuestionGates(payload);
   if (blocks.length) {
-    process.stderr.write(consolidatedBlock(blocks));
+    const file = saveRefusedDraft('question', { summary: draftSummary(questions) || SUMMARY_SLOT, questions }, payload.tool_use_id);
+    process.stderr.write(consolidatedBlock(blocks, { resendLine: draftLine('question', file) }));
     process.exit(2);
   }
-  if (context.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: context.join('\n\n') } }));
+  const summary = shownSummary(payload, questions);
+  const out = {
+    ...(summary ? { systemMessage: summaryMessage(summary) } : {}),
+    ...(context.length ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: context.join('\n\n') } } : {}),
+  };
+  if (Object.keys(out).length) process.stdout.write(JSON.stringify(out));
 } catch {
   /* fail open */
 }
