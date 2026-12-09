@@ -43,6 +43,11 @@ const REPORTS = [
   ['a still-open heading with a list', 'Still open:\n- the curb gap\n- the kerb return overlap'],
   ['a not-fixed fault beside a fixed one', 'The bridge seam is fixed, but the curb gap is not fixed.'],
   ['the incident status answer','Roads: the junction kerbs land; the known faults still open are the start-up freeze and the curb gap.'],
+  ['a bug still open', 'The bug is still open.'],
+  ['failing tests still open', 'Two failing tests are still open.'],
+  ['a ticket id still open', 'KIT-T1234 is still open.'],
+  ['open faults remain', 'Open faults remain.'],
+  ['a bug in a file still open', 'The bug in the file is still open.'],
 ];
 const NOT_REPORTS = [
   ['no known faults', 'There are no known faults on the roads.'],
@@ -57,6 +62,10 @@ const NOT_REPORTS = [
   ['a known fault described as fixed', 'The known fault at the junction is fixed.'],
   ['a fix of an open bug', 'Fixed the open bug in the lane builder.'],
   ['a pull request still open', 'The pull request is still open.'],
+  ['a design page still open', 'Design v2 is unchanged and still open at the same link.'],
+  ['a mockup tab still open', 'The mockup tab is still open.'],
+  ['a server still open on a port', 'The server is still open on the port.'],
+  ['a panel still open', 'The preview panel is still open.'],
 ];
 
 try {

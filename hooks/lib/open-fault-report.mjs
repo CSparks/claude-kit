@@ -23,16 +23,28 @@ const ALWAYS_OPEN = [
 ];
 const OPEN_BESIDE_FAULT = /\bremain(?:s|ing)?\b|\boutstanding\b|\bopen\b/i;
 const FIXED = /\b(?:fixed|resolved|repaired|closed)\b/i;
-const OPEN_THING = /\b(?:questionnaires?|questions?|decisions?|pull requests?|PRs?|prompts?|dialogs?|windows?|tabs?|sessions?|branch(?:es)?|polls?|ports?|connections?|discussions?|threads?|files?)\b[^.!?;]{0,30}\b(?:still|remains?) open\b/i;
+const OPEN_THING = /\b(?:questionnaires?|questions?|decisions?|pull requests?|PRs?|prompts?|dialogs?|windows?|tabs?|sessions?|branch(?:es)?|polls?|ports?|connections?|discussions?|threads?|files?|designs?|mock-?ups?|pages?|links?|urls?|panels?|servers?|doors?|browsers?|previews?)\b[^.!?;]{0,30}\b(?:still|remains?) open\b/i;
+const STAYS_OPEN = /\b(?:still|remains?) open\b/i;
+const FAULT_SUBJECT = new RegExp(`\\b${FAULT_NOUN}\\b|\\b(?:failing|failed|red) tests?\\b|\\bfailures?\\b|\\berrors?\\b|\\btickets?\\b`, 'i');
+const TICKET_ID = /\b[A-Z]{2,}-[A-Z]\d+\b/;
+const FAULT_SUBJECT_WINDOW = 60;
 
 const NOT_A_REPORT = [
   new RegExp(`\\b(?:no|zero|none|nothing|without|never|0)\\s+(?:\\w+\\s+){0,2}?(?:${FAULT_NOUN}|open|outstanding|remain\\w*)\\b`, 'i'),
   /\b(?:all|every|each)\s+(?:\w+\s+){0,2}?(?:fixed|resolved|closed)\b/i,
-  OPEN_THING,
   /\bopen[- ]faults?[- ](?:gate|check|hook|rule|report|scanner)\b|\bidle[- ]turn (?:gate|check)\b/i,
 ];
 
 const isFixDescription = (sentence) => FIXED.test(sentence) && !STILL_OPEN.test(sentence);
+
+// A non-fault thing (a page, a tab, a server) staying open is no fault, unless a fault word or ticket id sits just before "still open".
+function thingStaysOpen(sentence) {
+  const thing = OPEN_THING.exec(sentence);
+  if (!thing) return false;
+  const end = thing.index + STAYS_OPEN.exec(thing[0]).index;
+  const before = sentence.slice(Math.max(0, end - FAULT_SUBJECT_WINDOW), end);
+  return !FAULT_SUBJECT.test(before) && !TICKET_ID.test(before);
+}
 
 const KEBAB_ID = /\b[\w]+(?:-[\w]+){2,}\b/g;
 const SENTENCE_BREAK = /(?<=[.!?;])\s+|\n+/;
@@ -40,7 +52,7 @@ const squash = (s) => s.replace(/\s+/g, ' ').trim();
 
 function phraseOf(sentence) {
   const bare = sentence.replace(KEBAB_ID, ' ');
-  if (isFixDescription(bare) || NOT_A_REPORT.some((re) => re.test(bare))) return null;
+  if (isFixDescription(bare) || NOT_A_REPORT.some((re) => re.test(bare)) || thingStaysOpen(bare)) return null;
   for (const re of ALWAYS_OPEN) {
     const m = re.exec(bare);
     if (m) return m[0];
