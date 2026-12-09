@@ -76,10 +76,11 @@ try {
   answerQuestion(told, live.id, { text: 'The cache was cold.', at: '2026-12-08T07:30:00.000Z' });
   answerQuestion(told, old.id, { text: 'Same cause.', at: '2026-11-20T07:30:00.000Z' });
   answerQuestion(told, backfilled.id, { text: 'Yes.', at: '2026-12-08T07:31:00.000Z' });
-  ok('announce: only a live answer inside the window is announced; a backfilled or old one is not', unannounced(told, NOW).map((r) => r.id).join() === live.id);
+  const asker = { session: 's9', project: 'p', now: NOW };
+  ok('announce: only a live answer inside the window is announced; a backfilled or old one is not', unannounced(told, asker).map((r) => r.id).join() === live.id);
   markTold(told, [live.id], { at: '2026-12-08T07:50:00.000Z' });
-  ok('announce: a told answer is not announced again, a newer answer to it is', unannounced(told, NOW).length === 0 && (answerQuestion(told, live.id, { text: 'Fixed since.', at: '2026-12-08T07:55:00.000Z' }), unannounced(told, NOW).length === 1));
-  const line = answersLine(unannounced(told, NOW), 'http://127.0.0.1:4319/questions');
+  ok('announce: a told answer is not announced again, a newer answer to it is', unannounced(told, asker).length === 0 && (answerQuestion(told, live.id, { text: 'Fixed since.', at: '2026-12-08T07:55:00.000Z' }), unannounced(told, asker).length === 1));
+  const line = answersLine(unannounced(told, asker), 'http://127.0.0.1:4319/questions');
   ok('announce: the reply line carries the question, its project, the newest answer and the address', line.startsWith('Answers since your last message: "Why is it slow?" (p): Fixed since.') && line.endsWith('All answers: http://127.0.0.1:4319/questions'));
   ok('project: a record is refiled by an event and the log keeps the original', setProject(told, live.id, 'road-generator').project === 'road-generator' && readFileSync(join(told, 'events.jsonl'), 'utf8').includes('"project":"p"'));
 

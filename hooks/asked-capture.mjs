@@ -2,8 +2,8 @@
 // UserPromptSubmit + PostToolUse — records the questions the maintainer writes, with his exact words, the time, the project and
 // the session (KIT-T1821). The prompt carries the message that starts a turn; a message typed while a turn runs reaches no
 // prompt hook, so the transcript is read for new messages at each tool call. Agent reports, task notices and hook text are
-// never his questions. Prints the exact command that attaches the answer. A prompt in any project also carries the answers
-// given since the last one, as one line for the reply to open with. Runs as a rider (lib/riders.mjs). Fails open; subagents
+// never his questions. Prints the exact command that attaches the answer. A prompt also carries the answers to the questions
+// that same session asked, given since the last one, as one line for the reply to open with. Runs as a rider (lib/riders.mjs). Fails open; subagents
 // record nothing.
 
 import { adopted, gitRoot, payload, pathExcluded } from './lib.mjs';
@@ -35,7 +35,7 @@ try {
   } else if (p.transcript_path) {
     made.push(...scanTranscript(dir, { file: p.transcript_path, session, project }));
   }
-  const unseen = event === 'UserPromptSubmit' ? unannounced(dir) : [];
+  const unseen = event === 'UserPromptSubmit' ? unannounced(dir, { session, project }) : [];
   const web = webDir();
   const tellAddress = event === 'UserPromptSubmit' && liveLease(web) && !addressTold(web);
   if (made.length || unseen.length || tellAddress) {

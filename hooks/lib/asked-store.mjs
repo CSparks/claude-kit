@@ -9,7 +9,7 @@
 //   dismissQuestion(dir, idOrPrefix, { reason, session?, at? }) -> the record; "this was not a question"
 //   markSeen(dir, at?)                           -> every answer up to `at` counts as seen
 //   setProject(dir, idOrPrefix, project)         -> the record, filed under the right project
-//   unannounced(dir, now?)                       -> answered records whose newest answer no reply has announced yet (48 h window)
+//   unannounced(dir, { session, project, now? }) -> answered records that session asked (by project when the record has no session id) whose newest answer no reply has announced yet (48 h window)
 //   markTold(dir, ids, { session?, at? })        -> those answers count as announced
 //   readState(dir)                               -> { records, seenUpTo }; records newest first, open ones on top
 //   openFor(dir, session)                        -> the open (unanswered, not dismissed) records of one session
@@ -112,9 +112,13 @@ export function setProject(dir, idOrPrefix, project) {
 const newestAnswer = (record) => record.answers.at(-1)?.at || '';
 const recent = (record, now) => now - Date.parse(newestAnswer(record)) <= UNSEEN_WINDOW_MS;
 
-/** Answers given after the question was recorded in a live session and not yet announced in any reply; backfilled ones were given in the conversation. */
-export const unannounced = (dir, now = Date.now()) => readState(dir).records
-  .filter((r) => r.source !== 'backfill' && r.answers.length && newestAnswer(r) > r.toldAt && recent(r, now))
+const NO_SESSION = 'nosession';
+const hasSession = (record) => Boolean(record.session) && record.session !== NO_SESSION;
+const askedBy = (record, { session, project }) => (hasSession(record) ? record.session === session : record.project === project);
+
+/** Answers to the questions `session` asked (a record with no session id: its `project` asked), given after the question was recorded in a live session and not yet announced in any reply; backfilled ones were given in the conversation. */
+export const unannounced = (dir, { session, project, now = Date.now() }) => readState(dir).records
+  .filter((r) => askedBy(r, { session, project }) && r.source !== 'backfill' && r.answers.length && newestAnswer(r) > r.toldAt && recent(r, now))
   .sort((a, b) => newestAnswer(a).localeCompare(newestAnswer(b)));
 
 export const markTold = (dir, ids, { session = 'cli', at = new Date().toISOString() } = {}) => append(dir, { t: 'told', ids, at, session });
