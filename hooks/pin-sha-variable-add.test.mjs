@@ -42,6 +42,11 @@ try {
   ok('the add parser expands a variable the command assigns', sameCommandAdds('P=crates/p && git add -- $P/a.rs $P/b.rs').join() === 'crates/p/a.rs,crates/p/b.rs');
   ok('control: a variable the command does not assign stays a whole-tree add', sameCommandAdds('git add -- $P/a.rs').includes('.'));
   ok('control: a variable assigned twice stays a whole-tree add', sameCommandAdds('P=crates/p && P=sub && git add -- $P/a.rs').includes('.'));
+  const ps = (tail) => sameCommandAdds(`$P = 'crates/p'; git add -- ${tail}`, { shell: 'powershell' });
+  ok('PowerShell: $P/a.rs and $P\\a.rs expand to the path', ps('$P/a.rs').join() === 'crates/p/a.rs' && ps('$P\\a.rs').join() === 'crates/p\\a.rs');
+  for (const tail of ['$P[0]', '$P.Name', '$P::x', '$P(1)', '${P}.Name', '${P}[0]', '$P.Substring(0,3)/a.rs']) {
+    ok(`PowerShell: a variable that continues an expression (${tail}) stays a whole-tree add`, ps(tail).includes('.'));
+  }
 
   edit();
   const named = commit(`cd "${parent}" && P=crates/p && git add -- $P/a.rs $P/b.rs 2>/dev/null && git diff --cached --stat | tail -1 && git commit -q -m "${MSG}" && git log --oneline -1`);

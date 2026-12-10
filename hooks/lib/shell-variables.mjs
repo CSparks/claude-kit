@@ -24,6 +24,9 @@ const IMPURE_VALUE = /^~|[$`\n]/;
 const BASH_ESCAPE_IN_DOUBLE_QUOTES = /\\[\\"$`]|\\$/;
 const PLAIN_VALUE = /^(?!~)[\w@%+=:,./~-]+$/;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*/;
+// The characters that may follow a PowerShell variable for it to expand to its value alone: any other (`[`, `.`, `:`, `(`,
+// a letter after `${P}`) continues an expression ($P[0], $P.Name, $P::x), so the variable stays unresolved (KIT-T1562).
+const POWERSHELL_WORD_END = /[\s/\\"';|&),]/;
 const UNCONDITIONAL_BEFORE = new Set(['start', ';']);
 const SEQUENTIAL_AFTER = new Set([';', '&&']);
 const CHAIN = '&&';
@@ -196,7 +199,11 @@ export function whyUnresolved(parts, index, name, shell, visible) {
   return UNRESOLVED.chain;
 }
 
-/** `text` with `$NAME` / `${NAME}` replaced by their assigned literal wherever the shell would expand them to exactly that. */
+/**
+ * `text` with `$NAME` / `${NAME}` replaced by their assigned literal wherever the shell would expand them to exactly that. In
+ * PowerShell the variable must end its word or meet a path separator (POWERSHELL_WORD_END); bash's own name rule already ends
+ * an unbraced name at the first non-name character.
+ */
 export function expandVariables(text, values, shell) {
   if (!values || !values.size) return text;
   const power = isPowershell(shell);
@@ -213,7 +220,9 @@ export function expandVariables(text, values, shell) {
       const name = (NAME.exec(text.slice(start)) || [''])[0];
       const end = start + name.length;
       const closed = braced ? text[end] === '}' : !(power && text[end] === ':');
-      const value = name && closed ? values.get(power ? name.toLowerCase() : name) : undefined;
+      const after = braced ? end + 1 : end;
+      const ends = !power || after >= text.length || POWERSHELL_WORD_END.test(text[after]);
+      const value = name && closed && ends ? values.get(power ? name.toLowerCase() : name) : undefined;
       if (value !== undefined && (quote === '"' || PLAIN_VALUE.test(value))) {
         out += value;
         i = braced ? end : end - 1;
