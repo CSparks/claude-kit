@@ -7,12 +7,9 @@
 export const STATUS_FLOW = ['todo', 'doing', 'review', 'done'] as const;
 export type FlowStatus = (typeof STATUS_FLOW)[number];
 
-export const STATUS_LABELS: Record<string, string> = {
-  todo: 'To Do',
-  doing: 'Doing',
-  review: 'Review',
-  done: 'Done',
-};
+import { STATUS_LABELS } from './lanes';
+
+export { STATUS_LABELS };
 
 export interface Transition {
   to: string;
