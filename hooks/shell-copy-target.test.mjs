@@ -59,6 +59,7 @@ const ALLOWED = [
   ['a Windows 8.3 short temp path, its tilde mid-component a literal', 'cp src/a.cpp C:/Users/CHRISS~1/AppData/Local/Temp/a.cpp'],
   ['a brace copy into a Windows 8.3 short temp path', 'cp src/a.cpp C:/Users/CHRISS~1/AppData/Local/Temp/{a,b}.cpp'],
   ['a proven move, then a read-only command', `mv src/a.cpp ${temp}/a.cpp && git status`],
+  ['KIT-T1890: a glob source copied into a directory outside the repo (the destination is the last operand)', `cp src/*.cpp ${temp}/`],
 ];
 for (const [name, command] of ALLOWED) allows(name, command);
 
@@ -78,7 +79,8 @@ const BLOCKED = [
   ['an option cluster', 'cp -rf dir src'],
   ['an unquoted backslash escape in the destination', `cp ${temp}/x.cpp src\\/a.cpp`],
   ['an unquoted escaped space', `cp x.cpp src\\ ${temp}/a.cpp`],
-  ['a glob source', `cp src/*.cpp ${temp}/`],
+  ['a glob source moved (mv removes its matches)', `mv src/*.cpp ${temp}/`],
+  ['a glob source that starts the word', `cp *.cpp ${temp}/`],
   ['a variable destination', 'cp src/a.cpp "$DEST/a.cpp"'],
   ['an unquoted variable destination', 'cp src/a.cpp $DEST'],
   ['a brace expansion whose expanded destination is source', `cp ${temp}/x.cpp src/{a,b}.cpp`],

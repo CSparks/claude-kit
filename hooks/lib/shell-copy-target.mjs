@@ -6,7 +6,8 @@
 //   - the tool is cp, mv, Copy-Item or Move-Item;
 //   - every token is a plain literal: no glob, variable, substitution, brace, parenthesis, comment, unquoted
 //     backslash (bash tools), backtick or comma (PowerShell tools), non-ASCII character, leading tilde or
-//     unterminated quote;
+//     unterminated quote; one exception: a cp source that is a glob after a literal start (`agents/*.md`), never the last
+//     operand nor a -t value, lands at <directory>/<any name> (withGlobSources, KIT-T1890);
 //   - the options are the small set that cannot change where bytes land (cp: -f -p -v -n -r -R, alone or clustered, and
 //     their long forms with --recursive; mv: -f -v -n; Copy-Item/Move-Item: -Path -Destination -Force -Recurse, exact names),
 //     plus `-t DIR` / `--target-directory DIR|=DIR` in their exact forms; a quoted token that starts with a dash is an
@@ -44,6 +45,10 @@ const PS_UNQUOTED_SPECIAL = new RegExp(`[*?[\\]{}()$\`,#@${NON_ASCII}]`);
 const DOUBLE_QUOTED_SPECIAL = /[$`]|\\[$`"\\\n]/;
 const OPTION_START = /^[-–—―]/;
 const ANY_SOURCE_NAME = 'any.rs';
+const GLOB_CHAR = /[*?[\]]/;
+const GLOB_LEAD = /^[*?[\]]/;
+const CP_TOOL = /^cp$/i;
+const TARGET_OPTION = /^(?:-t|--target-directory(?:=.*)?)$/;
 
 // Where the command substitution (`$(...)`, balanced; a backtick pair outside PowerShell) that starts at `at` ends, or -1.
 function substitutionEnd(text, at, powershell) {
@@ -57,7 +62,8 @@ function substitutionEnd(text, at, powershell) {
   return -1;
 }
 
-/** Tokens `{ v, quoted, impure }` of `text` with redirects cut out; `open` when a quote never closes. A command substitution stays inside its word. */
+/** Tokens `{ v, quoted, impure, glob, other }` of `text` with redirects cut out (`glob`: an unquoted glob character made it
+ * impure, `other`: anything else did); `open` when a quote never closes. A command substitution stays inside its word. */
 export function tokenize(text, powershell) {
   const special = powershell ? PS_UNQUOTED_SPECIAL : GNU_UNQUOTED_SPECIAL;
   const out = [];
@@ -75,13 +81,13 @@ export function tokenize(text, powershell) {
     if (quote) {
       if (ch === quote) { quote = ''; continue; }
       cur.v += ch;
-      if (quote === '"' && (DOUBLE_QUOTED_SPECIAL.test(ch + (text[i + 1] || '')) || (powershell && ch === '`'))) cur.impure = true;
+      if (quote === '"' && (DOUBLE_QUOTED_SPECIAL.test(ch + (text[i + 1] || '')) || (powershell && ch === '`'))) cur.impure = cur.other = true;
       continue;
     }
     if (ch === '"' || ch === "'") { start(true); quote = ch; continue; }
     if (/\s/.test(ch)) { flush(); continue; }
     const substitution = substitutionEnd(text, i, powershell);
-    if (substitution > 0) { start(false); cur.v += text.slice(i, substitution); cur.impure = true; i = substitution - 1; continue; }
+    if (substitution > 0) { start(false); cur.v += text.slice(i, substitution); cur.impure = cur.other = true; i = substitution - 1; continue; }
     if (ch === '>' || ch === '<') {
       if (cur && !cur.quoted && REDIRECT_FD.test(cur.v)) cur = null; else flush();
       let j = i + 1;
@@ -93,7 +99,10 @@ export function tokenize(text, powershell) {
     }
     start(false);
     cur.v += ch;
-    if (special.test(ch) || (ch === '~' && cur.v === '~')) cur.impure = true;
+    if (special.test(ch) || (ch === '~' && cur.v === '~')) {
+      cur.impure = true;
+      if (GLOB_CHAR.test(ch)) cur.glob = true; else cur.other = true;
+    }
   }
   const open = quote !== '';
   flush();
@@ -122,7 +131,17 @@ function recursiveShape(shape) {
   return { ...shape, recursive: true, under: [...shape.under, ...beneath] };
 }
 
-function gnuProven(tool, tokens) {
+// A cp source written as a glob (`agents/*.md`) names files whose names are unknown: each lands at <directory>/<any name>,
+// and a pair's destination may be a file (one match) or a directory (several), so both are judged (KIT-T1890).
+function withGlobSources(shape, globs) {
+  if (!shape.sources.some((s) => globs.has(s))) return shape;
+  const dir = shape.directory ?? stripSlash(shape.destination);
+  const anywhere = `${dir}/${ANY_SOURCE_NAME}`;
+  const landings = shape.sources.map((s, i) => (globs.has(s) ? anywhere : shape.landings[i]));
+  return { ...shape, destination: shape.directory ? dir : shape.destination, landings, under: [...shape.under, anywhere], directory: dir };
+}
+
+function gnuProven(tool, tokens, globs = new Set()) {
   const name = tool.toLowerCase();
   const longs = SAFE_LONG[name];
   const positional = [];
@@ -135,7 +154,7 @@ function gnuProven(tool, tokens) {
     const joined = t.v.startsWith('--target-directory=') ? t.v.slice('--target-directory='.length) : null;
     if (t.v === '-t' || t.v === '--target-directory' || joined !== null) {
       const value = joined ?? tokens[++i]?.v;
-      if (!value || dir !== null || (joined === null && isOption(tokens[i]))) return null;
+      if (!value || dir !== null || globs.has(value) || (joined === null && isOption(tokens[i]))) return null;
       dir = value;
     } else if (SHORT_CLUSTER.test(t.v)) {
       const letters = SHORT_CLUSTER.exec(t.v)[1];
@@ -145,7 +164,8 @@ function gnuProven(tool, tokens) {
       recursive = recursive || t.v === '--recursive';
     } else return null;
   }
-  const shape = plainShape(positional, dir);
+  const plain = plainShape(positional, dir);
+  const shape = plain && withGlobSources(plain, globs);
   return shape && recursive ? recursiveShape(shape) : shape;
 }
 
@@ -245,11 +265,23 @@ export function expandBraces(argText) {
   return text.split(/(\s+)/).map((word) => (BRACE_WORD.test(word) ? expandWord(word).join(' ') : word)).join('');
 }
 
+// The cp operands written as globs whose expansion cannot move the destination: only glob characters made them impure, they
+// start with a literal (so no match can read as an option), and none is the last operand, which stays the destination
+// (with -t the directory is its value, which gnuProven refuses as a glob).
+function globSources(tool, tokens) {
+  if (!CP_TOOL.test(tool)) return [];
+  const targetOption = tokens.some((t) => TARGET_OPTION.test(t.v));
+  const last = targetOption ? null : tokens.findLast((t) => !isOption(t));
+  return tokens.filter((t) => t !== last && t.glob && !t.other && !t.quoted && !isOption(t) && !GLOB_LEAD.test(t.v));
+}
+
 export function copyTargets(tool, argText) {
   const powershell = PS_TOOL.test(tool);
   const { tokens, open } = tokenize(powershell ? String(argText) : expandBraces(argText), powershell);
-  const plain = !open && tokens.every((t) => !t.impure);
+  const globs = powershell ? [] : globSources(tool, tokens);
+  const plain = !open && tokens.every((t) => !t.impure || globs.includes(t));
   const supported = powershell || GNU_TOOL.test(tool);
-  const proven = plain && supported ? (powershell ? psProven(tokens) : gnuProven(tool, tokens)) : null;
+  const globNames = new Set(globs.map((t) => t.v));
+  const proven = plain && supported ? (powershell ? psProven(tokens) : gnuProven(tool, tokens, globNames)) : null;
   return { proven, writes: proven ? [] : everyOperand(tokens, powershell) };
 }
