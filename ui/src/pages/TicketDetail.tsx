@@ -88,14 +88,13 @@ export default function TicketDetail() {
         <section className="detail-section">
           <h2>Description</h2>
           <div className="prose">{data.description || <span className="muted">No description.</span>}</div>
+          {data.notes && (
+            <>
+              <h2 className="notes-head">Notes</h2>
+              <div className="prose notes">{data.notes}</div>
+            </>
+          )}
         </section>
-
-        {data.notes && (
-          <section className="detail-section">
-            <h2>Notes</h2>
-            <div className="prose notes">{data.notes}</div>
-          </section>
-        )}
 
         <section className="detail-section">
           <h2>Acceptance criteria</h2>

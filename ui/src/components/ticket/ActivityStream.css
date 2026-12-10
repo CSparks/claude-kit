@@ -1,15 +1,10 @@
 .activity-stream {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
 
-.activity-item {
-  border-left: 3px solid var(--line);
-  border-radius: 9px;
-  padding: 9px 12px 10px;
-  background: var(--ground);
-}
+.activity-item { padding: 2px 0 3px; }
 
 .activity-head {
   display: flex;
@@ -39,14 +34,8 @@
   overflow-wrap: anywhere;
 }
 
-.activity-comment { border-left-color: var(--doing); }
-.activity-comment.unread { border-left-color: var(--ink); background: var(--panel2); }
-
-.event-status { border-left-color: var(--doing); }
-.event-fixed { border-left-color: var(--done); }
-.event-created { border-left-color: var(--todo); }
-.event-blocker { border-left-color: var(--crit); }
-.event-regressed { border-left-color: var(--crit); }
+.activity-comment.unread { padding-left: 10px; box-shadow: inset 3px 0 0 var(--ink); }
+.event-blocker .activity-kind, .event-regressed .activity-kind { color: var(--crit); }
 
 .mention {
   color: var(--doing);
