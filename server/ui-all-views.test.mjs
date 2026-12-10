@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findBrowser, renderWidths } from './browser-dom.mjs';
+import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
 import { AMBER_ALLOWED, amberOutside, assertInside, assertNoOverflow, layoutProbe, warmOutside } from './layout-probe.mjs';
 import { waitForText } from './page-actions.mjs';
 import { startServer } from './test-server.mjs';
@@ -66,6 +66,17 @@ test('All boards shows four named lanes per project, stacked at 390 and side by 
   const lefts = (v) => new Set(v.measured.boxes['.kb-all .kcol'].slice(0, 4).map((b) => Math.round(b.left)));
   assert.equal(lefts(views[0]).size, 1, 'lanes stack in one column at 390');
   assert.equal(lefts(views[1]).size, 4, 'lanes sit side by side at 1500');
+});
+
+const OPEN_BETA = "[...document.querySelectorAll('.project-section-head')].find((e) => e.textContent.includes('Beta Works')).click()";
+test('All boards sections start collapsed and open on a click; an empty Done lane claims no time window', { skip: !browser }, async () => {
+  const r = await renderPage(browser, server.url('/all'), { limitMs: PAGE_LIMIT_MS, until: 'class="project-section', actions: ["document.querySelectorAll('.kcard').length", OPEN_BETA, waitForText('BWK-T002')], measure: "({ expanded: document.querySelector('.project-section-head[aria-expanded=true]')?.textContent ?? '', cards: document.querySelectorAll('.kcard').length })" });
+  assert.equal(r.results[0], 0, 'no card shows while every section is collapsed');
+  assert.equal(r.results[2], true, 'the cards show once the section opens');
+  assert.match(r.measured.expanded, /Beta Works/);
+  assert.equal(r.measured.cards, 2);
+  assert.match(r.text, /1 waiting/); assert.doesNotMatch(r.text, /in review|Nothing closed/);
+  assert.match(r.text, /Done\s*0\s*No tickets/);
 });
 
 for (const [path, marker] of VIEWS) {

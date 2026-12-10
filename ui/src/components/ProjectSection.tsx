@@ -16,6 +16,7 @@ import './ProjectSection.css';
 const COLLAPSE_PREFIX = 'ck.all.collapsed.';
 const ALL_TYPES = 'all';
 const NO_FILTER = '';
+const NO_TICKETS = 'No tickets';
 const laneOfStatus = (ticket: TicketListItem) => ticket.status;
 
 function readCollapsed(key: string, fallback: boolean): boolean {
@@ -56,7 +57,7 @@ export function ProjectSection({ project }: { project: ProjectSummary }) {
         <span className="project-section-counts">
           <span className="project-section-open">{project.openCount} open</span>
           {project.reviewCount > 0 && (
-            <span className="project-section-review">{project.reviewCount} review</span>
+            <span className="project-section-review">{project.reviewCount} waiting</span>
           )}
         </span>
       </button>
@@ -83,7 +84,7 @@ function ProjectSectionBody({ project }: { project: ProjectSummary }) {
   return (
     <div className="kb kb-all">
       {lanes.map(({ lane, tickets }) => (
-        <KanbanColumn key={lane.status} lane={lane} tickets={tickets} projectKey={project.key} movable={false} shown />
+        <KanbanColumn key={lane.status} lane={lane} tickets={tickets} projectKey={project.key} movable={false} shown doneEmpty={NO_TICKETS} />
       ))}
     </div>
   );

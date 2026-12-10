@@ -23,7 +23,7 @@ export default function AllBoards() {
       <header className="page-header">
         <h1>All boards</h1>
         <p className="page-sub">
-          {projects.length} project{projects.length === 1 ? '' : 's'} · {totalOpen} open · {totalReview} in review
+          {projects.length} project{projects.length === 1 ? '' : 's'} · {totalOpen} open · {totalReview} waiting on you
         </p>
       </header>
 

@@ -1,5 +1,6 @@
 // One lane of the board: its head (name and count) over its cards. On wide screens it is a drop target; on narrow screens only
 // the lane picked by the lane buttons shows. `movable: false` makes the lane a plain list (no drag, no drops, no Move).
+// `doneEmpty` is the words for an empty Done lane; the default names the last-day window the project board loads.
 
 import { DONE_EMPTY, DONE_STATUS, type Lane } from '../../lib/lanes';
 import type { TicketListItem } from '../../types';
@@ -15,11 +16,12 @@ interface Props {
   projectKey: string;
   movable: boolean;
   shown: boolean;
+  doneEmpty?: string;
   drop?: LaneDrop;
   onMove?(ticket: TicketListItem, to: string): void;
 }
 
-export function KanbanColumn({ lane, tickets, projectKey, movable, shown, drop, onMove }: Props) {
+export function KanbanColumn({ lane, tickets, projectKey, movable, shown, doneEmpty = DONE_EMPTY, drop, onMove }: Props) {
   const canMove = movable && lane.status !== DONE_STATUS;
   const classes = ['panel', 'kcol', shown ? 'show' : '', movable && drop?.overLane === lane.status ? 'over' : ''].filter(Boolean).join(' ');
   return (
@@ -30,7 +32,7 @@ export function KanbanColumn({ lane, tickets, projectKey, movable, shown, drop, 
         <span className="n">{tickets.length}</span>
       </header>
       <div className="kc">
-        {tickets.length === 0 && <div className="empty">{lane.status === DONE_STATUS ? DONE_EMPTY : NO_TICKETS}</div>}
+        {tickets.length === 0 && <div className="empty">{lane.status === DONE_STATUS ? doneEmpty : NO_TICKETS}</div>}
         {tickets.map((ticket) => (
           <KanbanCard
             key={ticket.id}
