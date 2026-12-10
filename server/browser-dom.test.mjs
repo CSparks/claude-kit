@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
-import { AMBER_ALLOWED, assertInside, assertMinSize, assertNoOverflow, layoutProbe, amberOutside } from './layout-probe.mjs';
+import { AMBER_ALLOWED, assertInside, assertMinSize, assertNoOverflow, layoutProbe, amberOutside, warmOutside } from './layout-probe.mjs';
 import { click, dragTo, typeInto, waitForPath, waitForText } from './page-actions.mjs';
 
 const browser = findBrowser();
@@ -64,6 +64,17 @@ test('AMBER_ALLOWED allows the top bar, the Waiting on you panel and the summary
   const body = page(`<div class=top><i ${seg}></i></div><div class=a-wait><i ${seg}></i></div><div class=band><div class=pipe><i ${seg}></i></div><i class=stray ${seg}></i></div><div class=other style="color:rgb(242,169,0)">out</div>`);
   const r = await renderPage(browser, body, { until: 'class="other"', measure: amberOutside(AMBER_ALLOWED) });
   assert.deepEqual(r.measured.map((e) => e.cls).sort(), ['other', 'stray']);
+});
+
+test('warmOutside finds any warm hue outside the allowed areas and stays quiet on blue, green and red', { skip: !browser }, async () => {
+  const swatch = (cls, css) => `<div class="${cls}" style="${css}">${cls}</div>`;
+  const body = page([
+    swatch('legacy', 'color:%23d97706'), swatch('amber', 'background:%23f59e0b'), swatch('edge', 'border:2px solid %23b45309'), swatch('shadow', 'box-shadow:0 0 0 2px %23f59e0b'),
+    swatch('blue', 'color:%232d6bff'), swatch('green', 'color:%232e9c6d'), swatch('red', 'color:%23d8453b'), swatch('grey', 'color:%23566474'),
+    `<div class=top>${swatch('barlamp', 'background:%23f2a900')}</div>`,
+  ].join(''));
+  const r = await renderPage(browser, body, { until: 'class="grey"', measure: warmOutside(AMBER_ALLOWED) });
+  assert.deepEqual(r.measured.map((e) => e.cls).sort(), ['amber', 'edge', 'legacy', 'shadow']);
 });
 
 test('an action that throws is recorded as an error and the next action still runs', { skip: !browser }, async () => {

@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findBrowser, renderPage } from './browser-dom.mjs';
-import { AMBER_ALLOWED, amberOutside } from './layout-probe.mjs';
+import { AMBER_ALLOWED, amberOutside, warmOutside } from './layout-probe.mjs';
 import { clickText, waitForText } from './page-actions.mjs';
 import { startServer } from './test-server.mjs';
 import { writeUiStore } from './ui-fixture.mjs';
@@ -36,28 +36,7 @@ const browser = findBrowser();
 const page = (path, opts) => renderPage(browser, url(path), { limitMs: PAGE_LIMIT_MS, ...opts });
 const post = (path, body) => fetch(url(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-// Warm hues (amber, orange, brown, cream) in every colour a visible element under .ticket-detail shows; colours are
-// normalised through a canvas so color-mix() results read the same as hex ones.
-const WARM_HUE = `(() => {
-  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  const rgba = (css) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1); return ctx.getImageData(0, 0, 1, 1).data; };
-  const warm = (css) => {
-    const [r, g, b, a] = rgba(css);
-    if (a < 13) return false;
-    const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255, l = (max + min) / 2, d = max - min;
-    if (d === 0 || l < 0.08 || l > 0.98) return false;
-    const s = d / (1 - Math.abs(2 * l - 1));
-    const h = max === r / 255 ? 60 * (((g - b) / 255 / d + 6) % 6) : max === g / 255 ? 60 * ((b - r) / 255 / d + 2) : 60 * ((r - g) / 255 / d + 4);
-    return s >= 0.45 && h >= 20 && h <= 52;
-  };
-  const colours = (s) => [s.color, s.backgroundColor, s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor, ...(s.outlineStyle === 'none' ? [] : [s.outlineColor]), ...(s.boxShadow.match(/(?:rgba?|color)\\([^)]*\\)/g) ?? [])];
-  const shows = (s) => colours(s).some(warm);
-  return [...document.querySelectorAll('.ticket-detail, .ticket-detail *')]
-    .filter((e) => e.getClientRects().length > 0)
-    .filter((e) => shows(getComputedStyle(e)) || ['::before', '::after'].some((p) => { const s = getComputedStyle(e, p); return s.content !== 'none' && s.content !== 'normal' && shows(s); }))
-    .map((e) => ({ tag: e.tagName.toLowerCase(), cls: String(e.className), text: (e.textContent || '').trim().slice(0, 40) }));
-})()`;
-const AMBER = `({ lamp: ${amberOutside(AMBER_ALLOWED)}, warm: ${WARM_HUE} })`;
+const AMBER = `({ lamp: ${amberOutside(AMBER_ALLOWED)}, warm: ${warmOutside(AMBER_ALLOWED)} })`;
 
 test('a ticket waiting on the viewer offers Send back and no Accept & close; a closed one offers Reopen', { skip: !browser }, async () => {
   const waiting = await page('/p/AYD/t/AYD-T003', { until: 'alpha ticket 3' });
