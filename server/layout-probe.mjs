@@ -8,11 +8,12 @@
 //   assertMinSize(measured, sel, px)   every box of `sel` is at least px wide and px tall
 //   amberOutside(allowed)        -> expression: visible elements showing amber (opaque or translucent, on the element or its
 //                                   ::before / ::after) outside every `allowed` selector, as { tag, cls, text }
-//   AMBER_ALLOWED                the areas amber may appear in
+//   AMBER_ALLOWED                the areas amber may appear in: the top bar, the Overview Waiting on you panel and the
+//                                Waiting segment of the Overview summary bar
 
 import assert from 'node:assert/strict';
 
-export const AMBER_ALLOWED = ['.top', '.a-wait'];
+export const AMBER_ALLOWED = ['.top', '.a-wait', '.band .pipe'];
 
 const AMBER = String.raw`rgba?\(242, 169, 0\b`;
 

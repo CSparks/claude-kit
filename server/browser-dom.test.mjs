@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
-import { assertInside, assertMinSize, assertNoOverflow, layoutProbe, amberOutside } from './layout-probe.mjs';
+import { AMBER_ALLOWED, assertInside, assertMinSize, assertNoOverflow, layoutProbe, amberOutside } from './layout-probe.mjs';
 import { click, dragTo, typeInto, waitForPath, waitForText } from './page-actions.mjs';
 
 const browser = findBrowser();
@@ -57,6 +57,13 @@ test('amberOutside also finds amber in ::before and ::after and translucent ambe
   const body = page('<style>.pre::before{content:"x";color:rgb(242,169,0)}.tr{background:rgba(242,169,0,.4)}.ok .post::after{content:"y";color:rgb(242,169,0)}</style><div class=pre>p</div><div class=tr>t</div><div class=ok><div class=post>o</div></div><div class=plain>n</div>');
   const r = await renderPage(browser, body, { until: 'class="plain"', measure: amberOutside(['.ok']) });
   assert.deepEqual(r.measured.map((e) => e.text), ['p', 't']);
+});
+
+test('AMBER_ALLOWED allows the top bar, the Waiting on you panel and the summary bar, and nothing else', { skip: !browser }, async () => {
+  const seg = 'style="display:block;width:9px;height:9px;background:rgb(242,169,0)"';
+  const body = page(`<div class=top><i ${seg}></i></div><div class=a-wait><i ${seg}></i></div><div class=band><div class=pipe><i ${seg}></i></div><i class=stray ${seg}></i></div><div class=other style="color:rgb(242,169,0)">out</div>`);
+  const r = await renderPage(browser, body, { until: 'class="other"', measure: amberOutside(AMBER_ALLOWED) });
+  assert.deepEqual(r.measured.map((e) => e.cls).sort(), ['other', 'stray']);
 });
 
 test('an action that throws is recorded as an error and the next action still runs', { skip: !browser }, async () => {

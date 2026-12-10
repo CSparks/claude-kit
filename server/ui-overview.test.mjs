@@ -31,7 +31,6 @@ const PROJECTS = [
 ];
 const CRITICAL_ID = 'OVR-T005';
 const TICKET_ID = /\b[A-Z]{2,5}-[TDQN]\d+\b/g;
-const SUMMARY_AMBER = '.band .pipe';
 
 let server;
 const url = (path) => server.url(path);
@@ -82,7 +81,7 @@ test('390 wide: one column in order Waiting, Questions, Mentions, In progress, U
 });
 
 test('amber appears only where the spec allows it', { skip: !browser }, async () => {
-  for (const width of [390, 1500]) assert.deepEqual((await page('/p/OVR', { width, until: 'Waiting on you', measure: amberOutside([...AMBER_ALLOWED, SUMMARY_AMBER]) })).measured, []);
+  for (const width of [390, 1500]) assert.deepEqual((await page('/p/OVR', { width, until: 'Waiting on you', measure: amberOutside(AMBER_ALLOWED) })).measured, []);
 });
 
 test('the summary line: 21 open, 6 in progress · 5 to do, one colored segment', { skip: !browser }, async () => {
