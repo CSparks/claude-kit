@@ -14,5 +14,8 @@ CLAUDE.local.md
 # second; a committed running-line from another machine would be a lie, not history
 .ai/agents-progress.jsonl
 
+# design-mockup scratch from the visual companion
+.superpowers/
+
 # node deps (none today; the tree-sitter accuracy layer (KIT-T012) will add some — never commit node_modules)
 node_modules/
