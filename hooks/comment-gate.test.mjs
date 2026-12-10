@@ -62,6 +62,22 @@ try {
     '// Tuned on 2026-11-17 against docs/perf/mountain-shape-2026-11-17.md',
   ];
   for (const comment of history) ok(`KIT-T1343: a real dated stamp still blocks: ${comment}`, stamps(comment) === 1);
+  // --- KIT-T1878: a date given as an example value is a value; a line naming an event stays a stamp -----------
+  const values = [
+    "//   localDate(date) -> '2026-12-09'",
+    '// Returns the local calendar date, e.g. 2026-12-09.',
+    '// for example 2026-12-09',
+    '// The key is the day: day => "2026-12-09".',
+  ];
+  for (const comment of values) ok(`KIT-T1878: a date given as an example value passes: ${comment}`, stamps(comment, 'mjs') === 0);
+  const events = [
+    '// The format was changed on 2026-12-09.',
+    '// Default -> 2026-12-09 since the seam fix',
+    '// e.g. 2026-12-09: tuned the seam',
+    '// Updated -> 2026-12-09',
+  ];
+  for (const comment of events) ok(`KIT-T1878: a dated event still blocks beside an example word: ${comment}`, stamps(comment, 'mjs') === 1);
+  ok('KIT-T1878: the pre-write gate passes the usage line it refused', write(d, 'ld.mjs', "// localDate — the local date.\n//   localDate(date) -> '2026-12-09'\nexport const a = 1;\n").code === 0);
   const pathDoc = write(d, 'p.rs', '//! Header names docs/perf/mountain-shape-2026-11-17.md.\npub fn a() {}\n');
   ok('KIT-T1343: the pre-write gate passes a Rust //! doc comment naming a dated file', pathDoc.code === 0);
   ok('KIT-T1343: the pre-write gate still blocks a Rust dated stamp', write(d, 'q.rs', '// Rewritten on 2026-11-17.\npub fn a() {}\n').code === 2);

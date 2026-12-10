@@ -35,10 +35,24 @@ const CODE_SPAN_OR_LINK_TARGET = /`[^`]*`|\]\([^)]*\)/g;
 const NAME_BEFORE = /(?:[/\\_.]|[A-Za-z0-9]-)$/;
 const NAME_AFTER = /^(?:[/\\_]|\.[A-Za-z0-9]{1,6}\b|-[A-Za-z0-9])/;
 
-/** True when a comment holds a date as a stamp; a date inside a path, a file name, a code span or a link target is a name. */
+// A date given as a value: after a result arrow, an assignment or an example word, optionally quoted (`f(d) -> '2026-01-31'`).
+const VALUE_BEFORE = /(?:->|=>|=|\breturns?|\be\.g\.,?|\bfor example,?|\bsuch as)\s*["'“‘]?$/i;
+// A line that says what happened stays a stamp whatever the date's form.
+const HISTORY_WORDS = new RegExp(String.raw`\b(?:${TICKET_VERBS}|changed|tuned|rewritten|measured|updated|as of|since|until)\b`, 'i');
+
+const lineAround = (text, at) => text.slice(text.lastIndexOf('\n', at) + 1, (text.indexOf('\n', at) + 1 || text.length + 1) - 1);
+
+/**
+ * True when a comment holds a date as a stamp. A date inside a path, a file name, a code span or a link target is a name; a
+ * date given as an example value (VALUE_BEFORE) on a line that names no event (HISTORY_WORDS) is a value.
+ */
 function hasDatedStamp(text) {
   const plain = text.replace(CODE_SPAN_OR_LINK_TARGET, ' ');
-  return [...plain.matchAll(DATE)].some((m) => !NAME_BEFORE.test(plain.slice(0, m.index)) && !NAME_AFTER.test(plain.slice(m.index + m[0].length)));
+  return [...plain.matchAll(DATE)].some((m) => {
+    const before = plain.slice(0, m.index);
+    if (NAME_BEFORE.test(before) || NAME_AFTER.test(plain.slice(m.index + m[0].length))) return false;
+    return !(VALUE_BEFORE.test(before) && !HISTORY_WORDS.test(lineAround(plain, m.index)));
+  });
 }
 
 const NARRATION = [
