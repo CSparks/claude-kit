@@ -1,0 +1,14 @@
+/* The row of filters above a screen (Kanban, Questions, Mentions): a wrapping flex row, and the segmented button group in it. */
+
+.toolbar { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+
+.toolbar label { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; font-weight: 600; }
+.toolbar .input { min-height: 36px; padding: 6px 11px; border-radius: 8px; font-weight: 400; }
+
+.seg { display: flex; gap: 2px; max-width: 100%; padding: 3px; border-radius: 9px; background: var(--panel); overflow-x: auto; }
+.seg button { padding: 5px 11px; border: 0; border-radius: 7px; background: none; color: var(--dim); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.seg button.on { background: var(--ink); color: var(--panel); }
+
+@media (pointer: coarse) {
+  .seg button { min-height: 44px; }
+}

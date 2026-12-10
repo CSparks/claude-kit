@@ -1,8 +1,9 @@
-// ui-questions-mentions.test.mjs — the Questions screen (and, from the next task, Mentions), opened in a real headless browser
-// against a filled test store: the project fixed in a project tab and free on the top bar page, list and thread side by side
-// at laptop width and the thread opening under the chosen row on a phone, the four filters, the selection in the address, and
-// amber only where the design allows it.
-// The store: AYD (alpha-yard) asked an answered and an open question; BWK (beta-works) asked one open question.
+// ui-questions-mentions.test.mjs — the Questions and Mentions screens, opened in a real headless browser against a filled test
+// store: the project fixed in a project tab and free on the top bar page, list and thread side by side at laptop width and the
+// thread opening under the chosen row on a phone, the four question filters, the selection in the address, the mention cards in
+// one, two and three columns, and amber only where the design allows it.
+// The store: AYD (alpha-yard) asked an answered and an open question and holds two mentions of the maintainer; BWK (beta-works)
+// asked one open question and holds one mention.
 // Run: node --test server/ui-questions-mentions.test.mjs
 
 import { test, before, after } from 'node:test';
@@ -25,9 +26,10 @@ const { addQuestion, answerQuestion } = await import('../hooks/lib/asked-store.m
 
 const PAGE_LIMIT_MS = 40000;
 const PROJECTS = [
-  { folder: 'alpha-yard', key: 'AYD', displayName: 'Alpha Yard', tickets: [] },
-  { folder: 'beta-works', key: 'BWK', displayName: 'Beta Works', tickets: [] },
+  { folder: 'alpha-yard', key: 'AYD', displayName: 'Alpha Yard', tickets: [{ status: 'doing' }] },
+  { folder: 'beta-works', key: 'BWK', displayName: 'Beta Works', tickets: [{ status: 'doing' }] },
 ];
+const MENTIONS = [['AYD', 'first alpha ping @user'], ['AYD', 'second alpha ping @user'], ['BWK', 'beta ping @user']];
 const TICKET_ID = /\b[A-Z]{2,5}-[TDQN]\d+\b/g;
 const NARROW = 390;
 const WIDE = 1500;
@@ -39,6 +41,7 @@ let server;
 let Q1;
 let BETA_ID;
 const url = (path) => server.url(path);
+const post = async (path, body) => (await fetch(url(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 
 before(async () => {
   const store = join(home, 'claude-kit-asked');
@@ -49,6 +52,7 @@ before(async () => {
   ask('alpha-yard', 'alpha question two');
   BETA_ID = ask('beta-works', 'beta question').id;
   server = await startServer({ base, registry: writeUiStore(base, PROJECTS) });
+  for (const [key, text] of MENTIONS) await post(`/api/projects/${key}/tickets/${key}-T001/comments`, { text, author: 'claude' });
 });
 after(async () => {
   await server.stop();
@@ -114,8 +118,49 @@ test('choosing a row puts it in the address and opens its thread', { skip: !brow
   assert.equal(measured, `?sel=${Q1}`); assert.match(text, /the first answer/);
 });
 
-test('amber stays off the questions screens, on a project tab and the top bar page, narrow and wide', { skip: !browser }, async () => {
-  for (const path of ['/p/AYD/questions', '/questions']) {
-    for (const width of [NARROW, WIDE]) assert.deepEqual((await page(path, { width, until: 'question-words', measure: amberOutside(AMBER_ALLOWED) })).measured, [], `${path} at ${width}`);
+test('amber stays off the questions and mentions screens, on a project tab and the top bar page, narrow and wide', { skip: !browser }, async () => {
+  for (const [path, until] of [['/p/AYD/questions', 'question-words'], ['/questions', 'question-words'], ['/p/AYD/mentions', 'mcard'], ['/mentions', 'mcard']]) {
+    for (const width of [NARROW, WIDE]) assert.deepEqual((await page(path, { width, until, measure: amberOutside(AMBER_ALLOWED) })).measured, [], `${path} at ${width}`);
   }
+});
+
+const MENTION_SELECT = `(() => { const s = document.querySelector('.mentions-filters select'); return s && { options: [...s.options].map((o) => o.textContent.trim()), value: s.value }; })()`;
+const CARD_BOXES = layoutProbe(['.mg .mcard']);
+const MARKED = "[...document.querySelectorAll('.mentions-filters .seg button.on')].map((b) => b.textContent.trim())";
+
+test('a project tab lists only its own mentions, with the two filters and no project control', { skip: !browser }, async () => {
+  const { text, measured } = await page('/p/AYD/mentions', { width: WIDE, until: 'mcard', measure: `({ cards: document.querySelectorAll('.mg .mcard').length, select: ${MENTION_SELECT}, marked: ${MARKED} })` });
+  assert.deepEqual(measured, { cards: 2, select: null, marked: ['All'] });
+  assert.match(text, /2 unread/); assert.match(text, /first alpha ping/); assert.doesNotMatch(text, /beta ping/); noCodes(text, 'project mentions');
+});
+
+test('the top bar page lists every mention and chooses a project by proper name', { skip: !browser }, async () => {
+  const all = await page('/mentions', { width: WIDE, until: 'mcard', measure: MENTION_SELECT });
+  assert.deepEqual(all.measured, { options: ['All projects', 'Alpha Yard (2 unread of 2)', 'Beta Works (1 unread of 1)'], value: '' });
+  assert.match(all.text, /Alpha Yard/); assert.match(all.text, /Beta Works/); assert.match(all.text, /3 unread/); noCodes(all.text, 'mentions page');
+  const beta = await page('/mentions?project=BWK', { width: WIDE, until: 'mcard', measure: MENTION_SELECT });
+  assert.equal(beta.measured.value, 'BWK'); assert.match(beta.text, /beta ping/); assert.doesNotMatch(beta.text, /alpha ping/); assert.match(beta.text, /1 unread/);
+});
+
+test('cards: one column at 390, two at 1000, three at 1500, nothing overflows', { skip: !browser }, async () => {
+  const views = await renderWidths(browser, url('/mentions'), [NARROW, 1000, WIDE], { until: 'mcard', measure: CARD_BOXES });
+  assert.deepEqual(views.map((v) => new Set(v.measured.boxes['.mg .mcard'].map((b) => Math.round(b.left))).size), [1, 2, 3]);
+  for (const v of views) assertNoOverflow(v.measured);
+});
+
+test('Unread narrows the cards, Mark read settles one, Mark all read clears the project and leaves the others', { skip: !browser }, async () => {
+  const receipts = join(base, 'repos', 'alpha-yard', '.ai', 'read-receipts.json');
+  const COUNT = "document.querySelectorAll('.mg .mcard').length";
+  try {
+    const first = await page('/p/AYD/mentions', {
+      width: WIDE, until: 'mcard',
+      actions: [clickText('.mentions-filters .seg button', 'Unread'), clickText('.mcard button', 'Mark read'), waitForText('1 unread'), COUNT,
+        clickText('.mentions-filters .seg button', 'All'), COUNT, clickText('button', 'Mark all read'), waitForText('0 unread')],
+      measure: `({ marked: ${MARKED}, cards: ${COUNT}, unreadCards: document.querySelectorAll('.mg .mcard.unread').length })`,
+    });
+    assert.deepEqual(first.results.filter((r) => typeof r === 'number'), [1, 2], 'Unread shows the one left, All the two');
+    assert.deepEqual(first.measured, { marked: ['All'], cards: 2, unreadCards: 0 });
+    const counts = (await (await fetch(url('/api/mentions'))).json()).data.projects;
+    assert.equal(counts.find((p) => p.key === 'AYD').unread, 0); assert.equal(counts.find((p) => p.key === 'BWK').unread, 1);
+  } finally { rmSync(receipts, { force: true }); }
 });

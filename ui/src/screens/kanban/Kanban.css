@@ -5,11 +5,7 @@
 .body:has(.kbs) > .phead { flex: none; }
 .kbs { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
-.kbs .tool { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
 .kbs .tool input { flex: 1 1 200px; min-width: 0; max-width: 340px; min-height: 36px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; }
-.kbs .seg { display: flex; gap: 2px; max-width: 100%; padding: 3px; border-radius: 9px; background: var(--panel); overflow-x: auto; }
-.kbs .seg button { padding: 5px 11px; border: 0; border-radius: 7px; background: none; color: var(--dim); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
-.kbs .seg button.on { background: var(--ink); color: var(--panel); }
 
 .kbs .lanes { flex: none; width: 100%; margin-bottom: 10px; }
 .kbs .lanes button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 6px 3px; font-size: 12.5px; line-height: 1.2; white-space: normal;

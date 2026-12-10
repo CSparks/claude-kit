@@ -149,10 +149,12 @@ export function ackMention(payload: { projectKey: string; ref: string; agent?: s
   return request<AckResult>('/mentions/ack', { method: 'POST', body: JSON.stringify(payload) });
 }
 
-export function ackAllMentions(agent?: string) {
+// Acks every unread mention, or only those of `project` (a project key) when given.
+export function ackAllMentions(opts: { agent?: string; project?: string } = {}) {
+  const { agent, project } = opts;
   return request<AckAllResult>('/mentions/ack-all', {
     method: 'POST',
-    body: JSON.stringify(agent ? { agent } : {}),
+    body: JSON.stringify({ ...(agent ? { agent } : {}), ...(project ? { project } : {}) }),
   });
 }
 

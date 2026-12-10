@@ -2,10 +2,12 @@
 // top bar page only, the project select. A status in the address outside the four buttons is sent as is and marks no button.
 
 import { useEffect, useState } from 'react';
+import { Segmented } from '../../components/toolbar/Segmented';
+import { Toolbar } from '../../components/toolbar/Toolbar';
 import type { QuestionProject } from '../../types';
 
 const SEARCH_DELAY_MS = 250;
-const STATUS_BUTTONS: Array<[string, string]> = [['', 'All'], ['open', 'Open'], ['unseen', 'New answers'], ['answered', 'Answered']];
+const STATUS_OPTIONS = [{ value: '', label: 'All' }, { value: 'open', label: 'Open' }, { value: 'unseen', label: 'New answers' }, { value: 'answered', label: 'Answered' }];
 
 interface Props {
   search: string;
@@ -27,15 +29,11 @@ export function QuestionFilters({ search, status, project, projects, projectFree
 
   const known = projects.some((p) => p.name === project);
   return (
-    <div className="questions-filters">
+    <Toolbar className="questions-filters">
       <label>Search
         <input className="input" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="words in a question or an answer" autoFocus />
       </label>
-      <div className="seg">
-        {STATUS_BUTTONS.map(([value, label]) => (
-          <button key={label} type="button" className={status === value ? 'on' : ''} aria-pressed={status === value} onClick={() => onChange({ status: value, page: '' })}>{label}</button>
-        ))}
-      </div>
+      <Segmented label="Status" options={STATUS_OPTIONS} value={status} onChange={(value) => onChange({ status: value, page: '' })} />
       {projectFree && (
         <label>Project
           <select className="input" value={project} onChange={(e) => onChange({ project: e.target.value, page: '' })}>
@@ -45,6 +43,6 @@ export function QuestionFilters({ search, status, project, projects, projectFree
           </select>
         </label>
       )}
-    </div>
+    </Toolbar>
   );
 }

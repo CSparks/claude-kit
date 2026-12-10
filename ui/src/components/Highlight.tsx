@@ -1,5 +1,7 @@
 // Text with every occurrence of the search words marked. The text is drawn as text, never as markup.
 
+import './Highlight.css';
+
 export function Highlight({ text, needle }: { text: string; needle: string }) {
   const word = needle.trim().toLowerCase();
   if (!word) return <>{text}</>;
