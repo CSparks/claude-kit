@@ -37,10 +37,16 @@ const MISSING_LABEL = 'Project not found';
 const RELOAD_EVENTS = [PROJECTS_CHANGED_EVENT] as const;
 const NO_PROJECTS: ProjectSummary[] = [];
 
-// The project a path belongs to (board, settings or a ticket all map to their project), or null on a cross-project route.
+// The project a path belongs to (board, settings or a ticket all map to their project), or null on a cross-project route
+// or when the key holds a malformed percent escape.
 export function projectKeyFromPath(pathname: string): string | null {
   const m = pathname.match(PROJECT_ROUTE);
-  return m ? decodeURIComponent(m[1]) : null;
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
 }
 
 const TabsContext = createContext<TabsApi | null>(null);

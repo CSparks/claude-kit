@@ -1,6 +1,6 @@
-// The pinned-tabs store (KIT-T149): which project boards stay open across sessions. Pins live in
-// localStorage so they survive a reload; everything else (transient tabs) is derived from the route.
-// Best-effort — a disabled/throwing storage degrades to "no pins", never breaks the nav.
+// The pinned project tabs: which projects come back as tabs after a refresh. Pins live in localStorage;
+// the open tabs live in memory (TabsProvider).
+// Best-effort: a disabled or throwing storage reads as "no pins" and never breaks the tab bar.
 
 const PINNED_KEY = 'kit:pinned-project-tabs';
 

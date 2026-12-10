@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
 import { assertInside, assertMinSize, assertNoOverflow, layoutProbe, amberOutside } from './layout-probe.mjs';
-import { click, dragTo, typeInto, waitForText } from './page-actions.mjs';
+import { click, dragTo, typeInto, waitForPath, waitForText } from './page-actions.mjs';
 
 const browser = findBrowser();
 const page = (body) => `data:text/html,<meta name="viewport" content="width=device-width, initial-scale=1.0">${body}`;
@@ -75,6 +75,12 @@ test('an action that never settles is cut off at the time limit and the next act
 
 test('renderWidths with no widths throws', async () => {
   await assert.rejects(renderWidths(browser, PAGE, []), /at least one width/);
+});
+
+test('waitForPath is true on the current path and false when the path never comes', { skip: !browser }, async () => {
+  const here = (await renderPage(browser, PAGE, { until: 'id="m"', measure: 'location.pathname' })).measured;
+  const r = await renderPage(browser, PAGE, { until: 'id="m"', actions: [waitForPath(here, 2000), waitForPath('/never', 200)] });
+  assert.deepEqual(r.results, [true, false]);
 });
 
 test('typeInto and waitForText drive an input and read the page', { skip: !browser }, async () => {

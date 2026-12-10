@@ -1,0 +1,35 @@
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  max-width: calc(100% - 24px);
+  padding: 10px 12px 10px 16px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+.toast .tx {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.toast .tx:hover { opacity: 1; }
+.toast .tx svg { width: 12px; height: 12px; }
+
+@media (pointer: coarse) {
+  .toast .tx { width: 44px; height: 44px; margin: -12px -12px -12px 0; }
+}

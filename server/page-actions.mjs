@@ -5,6 +5,7 @@
 //   typeInto(selector, text)           set an input's value through the native setter and fire `input`
 //   dragTo(sourceSelector, targetSelector)   dragstart, dragenter, dragover, drop, dragend on one shared DataTransfer
 //   waitForText(text, ms = 8000)       promise: true once the body text includes `text`, false after `ms`
+//   waitForPath(path, ms = 8000)       promise: true once location.pathname equals `path`, false after `ms`
 
 const q = JSON.stringify;
 
@@ -31,12 +32,16 @@ export const dragTo = (sourceSelector, targetSelector) => `(() => {
   fire(source, 'dragend');
 })()`;
 
-export const waitForText = (text, ms = 8000) => `new Promise((resolve) => {
+const waitFor = (condition, ms) => `new Promise((resolve) => {
   const end = Date.now() + ${ms};
   const check = () => {
-    if (document.body.innerText.includes(${q(text)})) resolve(true);
+    if (${condition}) resolve(true);
     else if (Date.now() >= end) resolve(false);
     else setTimeout(check, 50);
   };
   check();
 })`;
+
+export const waitForText = (text, ms = 8000) => waitFor(`document.body.innerText.includes(${q(text)})`, ms);
+
+export const waitForPath = (path, ms = 8000) => waitFor(`location.pathname === ${q(path)}`, ms);

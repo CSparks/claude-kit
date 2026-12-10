@@ -24,9 +24,8 @@ export default function ProjectSettings() {
   const project = (data ?? []).find((p) => p.key.toLowerCase() === key.toLowerCase());
   if (!project) return <ErrorState message="This project is not registered on this machine." onRetry={reload} />;
 
-  // Tolerate an API predating displayName (server not yet restarted after upgrade) —
-  // a version skew must degrade to the key, never blank-page the app (2026-07-23 UAT crash).
-  const current = project.displayName ?? project.key;
+  // An API predating displayName degrades to the project's name, never to its key or a blank page.
+  const current = project.displayName ?? project.name;
   const value = draft ?? current;
 
   const save = async () => {

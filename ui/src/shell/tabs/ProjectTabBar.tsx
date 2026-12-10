@@ -31,7 +31,7 @@ export function ProjectTabBar() {
               <span className="nm">{t.label}</span>
               {t.reviewCount > 0 && <b className="badge">{t.reviewCount}</b>}
             </Link>
-            <button type="button" className="px" aria-pressed={t.pinned} aria-label={`${t.pinned ? 'Unpin' : 'Pin'} ${t.label}`} title={pinTitle(t)} onClick={() => togglePin(t.key)}>
+            <button type="button" className="px" aria-pressed={t.pinned} aria-label={`Pin ${t.label}`} title={pinTitle(t)} onClick={() => togglePin(t.key)}>
               <IconPin on={t.pinned} />
             </button>
             <button type="button" className="cx" aria-label={`Close ${t.label}`} title={`Close tab${t.pinned ? ' (a pinned tab returns after a refresh)' : ''}`} onClick={() => close(t.key)}>

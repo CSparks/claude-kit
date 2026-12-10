@@ -1,11 +1,11 @@
-// The route table (KIT-D044 phase-1 screens): / = the cross-project waiting board (landing),
-// /all = every project's kanban stacked (KIT-T144), /p/:key = a project's kanban, /p/:key/t/:id =
-// ticket detail. Every route renders inside AppShell. Board routes (/all, /p/:key) get a full-bleed
-// main so swimlanes claim all the width the screen offers (KIT-T144); detail + waiting keep the
-// readable centered column.
+// The route table. Every route renders inside AppShell. /p/:key and everything under it renders inside ProjectShell
+// (the project head); the head's page tabs are the sub-routes: Overview (the index), kanban, questions, mentions, settings.
+// /p/:key/t/:id is a ticket of the project and marks no page tab. Board routes get a full-bleed main so swimlanes claim
+// all the width the screen offers; the other pages keep the readable centered column.
 
 import { Outlet, Routes, Route, useLocation } from 'react-router-dom';
 import { AppShell } from './shell/AppShell';
+import { ProjectShell } from './shell/ProjectShell';
 import WaitingBoard from './pages/WaitingBoard';
 import AllBoards from './pages/AllBoards';
 import ProjectBoard from './pages/ProjectBoard';
@@ -15,16 +15,12 @@ import Mentions from './pages/Mentions';
 import Questions from './pages/Questions';
 import './App.css';
 
-// Board routes render full-width: /all and a single project board (/p/:key), but NOT ticket detail
-// (/p/:key/t/:id) which stays a readable column.
-function isBoardRoute(pathname: string): boolean {
-  return pathname === '/all' || /^\/p\/[^/]+$/.test(pathname);
-}
+const BOARD_ROUTE = /^\/(all|p\/[^/]+(\/kanban)?)$/;
 
 function PageColumn() {
   const { pathname } = useLocation();
   return (
-    <div className={isBoardRoute(pathname) ? 'main main--wide' : 'main'}>
+    <div className={BOARD_ROUTE.test(pathname) ? 'main main--wide' : 'main'}>
       <Outlet />
     </div>
   );
@@ -39,9 +35,16 @@ export default function App() {
           <Route path="/all" element={<AllBoards />} />
           <Route path="/mentions" element={<Mentions />} />
           <Route path="/questions" element={<Questions />} />
-          <Route path="/p/:key" element={<ProjectBoard />} />
-          <Route path="/p/:key/settings" element={<ProjectSettings />} />
-          <Route path="/p/:key/t/:id" element={<TicketDetail />} />
+        </Route>
+        <Route path="/p/:key" element={<ProjectShell />}>
+          <Route element={<PageColumn />}>
+            <Route index element={<ProjectBoard />} />
+            <Route path="kanban" element={<ProjectBoard />} />
+            <Route path="questions" element={<Questions />} />
+            <Route path="mentions" element={<Mentions />} />
+            <Route path="settings" element={<ProjectSettings />} />
+            <Route path="t/:id" element={<TicketDetail />} />
+          </Route>
         </Route>
       </Route>
     </Routes>

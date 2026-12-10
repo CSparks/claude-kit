@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
 import { assertInside, assertMinSize, assertNoOverflow, layoutProbe } from './layout-probe.mjs';
-import { click, clickText, waitForText } from './page-actions.mjs';
+import { click, clickText, waitForPath, waitForText } from './page-actions.mjs';
 import { startServer } from './test-server.mjs';
 import { writeUiStore } from './ui-fixture.mjs';
 
@@ -117,8 +117,8 @@ test('pins: pinned tabs come back by name, a gone project says so, no pin shows 
 });
 
 test('close: the active tab hands over to its neighbor; the last one goes Home; a pinned one returns after refresh', { skip: !browser }, async () => {
-  const r = await page('/p/AYD', { until: 'ptab active', beforeLoad: NO_PINS, actions: [click('.padd'), waitForText('Beta Works'), clickText('.picker .it .nm', 'Beta Works'), click('.ptab.active .cx'), 'location.pathname', click('.ptab.active .cx'), 'location.pathname'] });
-  assert.deepEqual([r.results[4], r.results[6]], ['/p/AYD', '/']);
+  const r = await page('/p/AYD', { until: 'ptab active', beforeLoad: NO_PINS, actions: [click('.padd'), waitForText('Beta Works'), clickText('.picker .it .nm', 'Beta Works'), waitForPath('/p/BWK'), click('.ptab.active .cx'), waitForPath('/p/AYD'), click('.ptab.active .cx'), waitForPath('/')] });
+  assert.deepEqual([r.results[3], r.results[5], r.results[7]], [true, true, true]);
   const back = await page('/p/AYD', { until: 'ptab active', beforeLoad: `localStorage.setItem('kit:pinned-project-tabs','["AYD"]')`, actions: [click('.ptab.active .cx')] });
   assert.doesNotMatch(back.html, /class="ptab/);
   const refreshed = await page('/', { until: '<span class="nm">Alpha Yard<', beforeLoad: `localStorage.setItem('kit:pinned-project-tabs','["AYD"]')` });
@@ -129,6 +129,16 @@ test('pin: the pin mark on a tab keeps it across a refresh, and a second press l
   const STORED = "localStorage.getItem('kit:pinned-project-tabs')";
   const r = await page('/p/AYD', { until: 'ptab active', beforeLoad: NO_PINS, actions: [click('.ptab.active .px'), STORED, click('.ptab.active .px'), STORED] });
   assert.deepEqual([r.results[1], r.results[3]], ['["AYD"]', '[]']);
+});
+
+const PIN_STATE = (selector) => `(() => { const b = document.querySelector(${JSON.stringify(selector)}); return [b.getAttribute('aria-label'), b.getAttribute('aria-pressed')]; })()`;
+test('the pin button keeps one label and shows its state with aria-pressed, on the tab and in the phone sheet', { skip: !browser }, async () => {
+  const tab = await page('/p/AYD', { width: 1500, until: 'ptab active', beforeLoad: NO_PINS, actions: [PIN_STATE('.ptab.active .px'), click('.ptab.active .px'), PIN_STATE('.ptab.active .px')] });
+  assert.deepEqual(tab.results[0], ['Pin Alpha Yard', 'false']);
+  assert.deepEqual(tab.results[2], ['Pin Alpha Yard', 'true']);
+  const sheet = await page('/p/AYD', { width: 390, until: 'class="pswitch', beforeLoad: NO_PINS, actions: [click('.pswitch .cur'), waitForText('Add a project'), PIN_STATE('.srow.active .px'), click('.srow.active .px'), PIN_STATE('.srow.active .px')] });
+  assert.deepEqual(sheet.results[2], ['Pin Alpha Yard', 'false']);
+  assert.deepEqual(sheet.results[4], ['Pin Alpha Yard', 'true']);
 });
 
 test('a project tab names its project, never its code, at 1500 wide; the picker row opens the project', { skip: !browser }, async () => {
@@ -154,11 +164,6 @@ test('the active tab stays clear of + Project at 760 wide with six tabs open', {
   assertInside(v.measured, '.padd');
 });
 
-const waitForPath = (path) => `new Promise((resolve) => {
-  const end = Date.now() + 8000;
-  const look = () => (location.pathname === ${JSON.stringify(path)} || Date.now() > end ? resolve(location.pathname) : setTimeout(look, 50));
-  look();
-})`;
 const BAR_END = `(() => {
   const rect = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; };
   const bar = document.querySelector('.pbar');
@@ -222,4 +227,39 @@ test('the top bar shows Waiting, Questions and Mentions with counts, and fits at
   const labels = views[1].measured.boxes['.top a'].map((b) => b.text);
   assert.ok(labels.some((t) => new RegExp(`^Waiting\\s*${WAITING}$`).test(t)), `the top bar links read ${JSON.stringify(labels)}`);
   assert.ok(labels.some((t) => t.startsWith('Questions')) && labels.some((t) => t.startsWith('Mentions')), `the top bar links read ${JSON.stringify(labels)}`);
+});
+
+test('the project head shows the name, five page tabs with counts, New ticket, and no project code', { skip: !browser }, async () => {
+  const { text, html } = await page('/p/AYD', { until: 'class="phead' });
+  assert.match(text, /Alpha Yard/);
+  for (const t of ['Overview', 'Kanban', 'Questions', 'Mentions', 'Settings']) assert.match(text, new RegExp(t));
+  assert.match(text, /Kanban\s*6/);
+  assert.doesNotMatch(html, /class="key"/);
+  noCodes(text, 'the project head');
+});
+test('every page tab is inside the screen at 390; nothing overflows at 390 or 1500', { skip: !browser }, async () => {
+  const views = await renderWidths(browser, url('/p/AYD'), [390, 1500], { until: 'class="phead', actions: [waitForText('Alpha Yard')], measure: layoutProbe(['.ptabs a', '.phead .acts .btn']) });
+  for (const v of views) { assertNoOverflow(v.measured); assertInside(v.measured, '.ptabs a'); assertInside(v.measured, '.phead .acts .btn'); }
+});
+test('a gone project says so in tab and head', { skip: !browser }, async () => {
+  const { text } = await page('/p/GONE', { until: 'Project not found' });
+  assert.match(text, /Project not found/); noCodes(text, 'a gone project');
+  const head = await page('/p/GONE', { until: 'class="phead', measure: "document.querySelector('.phead h1').textContent" });
+  assert.equal(head.measured, 'Project not found');
+});
+const GO_MALFORMED = "history.pushState({}, '', '/p/%E0%A4%A'); dispatchEvent(new PopStateEvent('popstate'))";
+test('a malformed percent escape in the address leaves the app standing and says the project is not found', { skip: !browser }, async () => {
+  const r = await page('/', { until: 'class="top"', actions: [GO_MALFORMED, waitForText('Project not found')] });
+  assert.equal(r.results[1], true, `the page reads: ${r.text.slice(0, 200)}`);
+  assert.match(r.text, /Waiting/);
+});
+test('page tabs are addresses: /p/AYD/kanban marks Kanban; /p/AYD/settings still opens settings', { skip: !browser }, async () => {
+  const CURRENT = "document.querySelector('.ptabs a[aria-current=\"page\"]').textContent";
+  assert.match((await page('/p/AYD/kanban', { until: 'class="phead', measure: CURRENT })).measured, /^Kanban/);
+  const s = await page('/p/AYD/settings', { until: 'Display title', measure: CURRENT });
+  assert.match(s.measured, /^Settings/); assert.match(s.text, /Display title/);
+});
+test('a ticket opens inside the project head with no page tab marked', { skip: !browser }, async () => {
+  const r = await page('/p/AYD/t/AYD-T001', { until: 'alpha ticket 1', measure: "[document.querySelectorAll('.phead').length, document.querySelectorAll('.ptabs a[aria-current]').length]" });
+  assert.deepEqual(r.measured, [1, 0]);
 });

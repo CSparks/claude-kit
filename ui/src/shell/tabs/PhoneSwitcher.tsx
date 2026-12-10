@@ -22,7 +22,7 @@ function SheetRow({ tab, onChoose }: { tab: ProjectTab; onChoose: () => void }) 
         <span className={tab.pinned ? 'nm' : 'nm loose'}>{tab.label}</span>
         {tab.reviewCount > 0 && <b className="badge">{tab.reviewCount}</b>}
       </Link>
-      <button type="button" className="px" aria-pressed={tab.pinned} aria-label={`${tab.pinned ? 'Unpin' : 'Pin'} ${tab.label}`} onClick={() => togglePin(tab.key)}>
+      <button type="button" className="px" aria-pressed={tab.pinned} aria-label={`Pin ${tab.label}`} onClick={() => togglePin(tab.key)}>
         <IconPin on={tab.pinned} />
       </button>
       <button type="button" className="cx" aria-label={`Close ${tab.label}`} onClick={() => close(tab.key)}>
