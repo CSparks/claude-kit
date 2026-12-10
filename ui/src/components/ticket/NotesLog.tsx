@@ -7,6 +7,7 @@ import { Markdown } from '../Markdown';
 import './NotesLog.css';
 
 const FOLD_OVER_CHARS = 420;
+const RECENT_ENTRIES = 3;
 
 function Entry({ entry }: { entry: NoteEntry }) {
   const long = entry.body.length > FOLD_OVER_CHARS;
@@ -27,9 +28,17 @@ function Entry({ entry }: { entry: NoteEntry }) {
 }
 
 export function NotesLog({ notes }: { notes: string }) {
+  const entries = noteEntries(notes);
+  const [showAll, setShowAll] = useState(false);
+  const hidden = showAll ? 0 : Math.max(0, entries.length - RECENT_ENTRIES);
   return (
     <div className="notes-log">
-      {noteEntries(notes).map((e, i) => <Entry key={i} entry={e} />)}
+      {entries.length > RECENT_ENTRIES && (
+        <button type="button" className="note-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+          {showAll ? 'Show only the latest notes' : `Show ${hidden} earlier notes`}
+        </button>
+      )}
+      {entries.slice(hidden).map((e, i) => <Entry key={hidden + i} entry={e} />)}
     </div>
   );
 }

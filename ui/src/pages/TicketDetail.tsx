@@ -87,42 +87,36 @@ export default function TicketDetail() {
           </ul>
         )}
 
-        <div className="detail-cols">
-          <div className="detail-col detail-story">
-            <section className="detail-section">
-              <h2>Description</h2>
-              <div className="prose">
-                {data.description ? <Markdown text={data.description} /> : <span className="muted">No description.</span>}
-              </div>
-            </section>
-
-            <section className="detail-section">
-              <h2>Acceptance criteria</h2>
-              <AcceptanceList
-                items={data.acceptanceCriteria}
-                projectKey={key}
-                ticketId={id}
-                onChanged={reload}
-              />
-              <CriterionForm projectKey={key} ticketId={id} onAdded={reload} />
-            </section>
-
-            {data.notes && (
-              <section className="detail-section">
-                <h2>Notes</h2>
-                <NotesLog notes={data.notes} />
-              </section>
-            )}
+        <section className="detail-section">
+          <h2>Description</h2>
+          <div className="prose">
+            {data.description ? <Markdown text={data.description} /> : <span className="muted">No description.</span>}
           </div>
+        </section>
 
-          <div className="detail-col detail-log">
-            <section className="detail-section">
-              <h2>Activity</h2>
-              <ActivityStream entries={activity} />
-              <CommentForm projectKey={key} ticketId={id} onPosted={reload} />
-            </section>
-          </div>
-        </div>
+        <section className="detail-section">
+          <h2>Acceptance criteria</h2>
+          <AcceptanceList
+            items={data.acceptanceCriteria}
+            projectKey={key}
+            ticketId={id}
+            onChanged={reload}
+          />
+          <CriterionForm projectKey={key} ticketId={id} onAdded={reload} />
+        </section>
+
+        <section className="detail-section">
+          <h2>Activity</h2>
+          <ActivityStream entries={activity} />
+          <CommentForm projectKey={key} ticketId={id} onPosted={reload} />
+        </section>
+
+        {data.notes && (
+          <section className="detail-section">
+            <h2>Notes</h2>
+            <NotesLog notes={data.notes} />
+          </section>
+        )}
       </div>
     </div>
   );

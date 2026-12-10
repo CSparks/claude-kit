@@ -19,7 +19,7 @@ import { QuestionsScreen } from './screens/questions/QuestionsScreen';
 import { useProject } from './shell/useProject';
 import './App.css';
 
-const BOARD_ROUTE = /^\/(all$|p\/[^/]+\/t\/)/;
+const BOARD_ROUTE = /^\/all$/;
 
 function ProjectQuestions() {
   const { project } = useProject();
