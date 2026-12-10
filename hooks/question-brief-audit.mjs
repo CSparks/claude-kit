@@ -34,7 +34,7 @@ function audited(p, root, calls) {
     const audit = auditQuestionnaire(p.transcript_path, call);
     if (!audit) continue;
     const offers = enabled(root, WAIT_CHECK) ? summaryWaitOffers(audit.turn, call) : [];
-    const explained = enabled(root, BUNDLE_CHECK) && !audit.problems.length;
+    const explained = enabled(root, BUNDLE_CHECK) && !audit.problems.length && !audit.narrationAccepted;
     const bundles = explained ? summaryBundleProblems(audit.turn.prose, call.input.questions) : [];
     const terms = explained ? summaryTermWarnings(audit.turn.prose, call.input.questions, termDocs(root)) : [];
     recordAudit({ session: p.session_id, project: projectName(root), call: call.id, parts: [...audit.problems.map((x) => x.part), ...(offers.length ? [WAIT_CHECK] : []), ...(bundles.length ? [BUNDLE_CHECK] : [])] });

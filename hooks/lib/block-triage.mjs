@@ -17,9 +17,9 @@ export const TRIAGE_ANSWERS = ['PROCESS FAILURE', 'KIT BUG', 'KNOWN KIT BUG, FIX
 
 const FULL_RULE_MARK = 'ticket the root cause and a prevention that stops the recurrence';
 
-export const TRIAGE_LINE = `BLOCK TRIAGE (KIT-D154): in your next reply say which of three this is. PROCESS FAILURE (you broke a rule the gate enforces): ${FULL_RULE_MARK}. KIT BUG (the gate misfired, missed or printed too little): ticket it and dispatch the fix agent this turn (KIT-D145). KNOWN KIT BUG, FIX IN PROGRESS: name the open ticket id and the agent working it; no new ticket, no new dispatch.`;
+export const TRIAGE_LINE = `BLOCK TRIAGE (KIT-D154): in your next reply say which of three this is. PROCESS FAILURE (you broke a rule the gate enforces): ${FULL_RULE_MARK}. A refusal that already stopped the act (a shell read or tree search refused before it ran) is counted in that reply and files no ticket and orders no dispatch; a failure that reached the maintainer still gets a ticket and a fix agent. KIT BUG (the gate misfired, missed or printed too little): ticket it and dispatch the fix agent this turn (KIT-D145). KNOWN KIT BUG, FIX IN PROGRESS: name the open ticket id and the agent working it; no new ticket, no new dispatch.`;
 
-export const TRIAGE_SHORT = 'BLOCK TRIAGE (KIT-D154): say first in your next reply whether this is a PROCESS FAILURE, a KIT BUG, or a KNOWN KIT BUG, FIX IN PROGRESS (the full rule came with this session\'s first block).';
+export const TRIAGE_SHORT = 'BLOCK TRIAGE (KIT-D154): say first in your next reply whether this is a PROCESS FAILURE, a KIT BUG, or a KNOWN KIT BUG, FIX IN PROGRESS (the full rule came with this session\'s first block). A refusal that already stopped the act is counted only: no ticket, no dispatch.';
 
 // A transcript entry the agent was shown: a user-role entry (a tool result or a hook's Stop feedback).
 function shownEntry(line) {

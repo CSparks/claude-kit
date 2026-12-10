@@ -45,7 +45,7 @@ const closingText = (p, turn) => (typeof p.last_assistant_message === 'string' &
 function turnAsks(p, turn, discussion, brainstorming) {
   const asks = (text) => proseAskMatches(unmarked(text)).filter((m) => !(brainstorming && m.discussable));
   const closing = asks(closingText(p, turn)).filter((m) => m.hard || !discussion);
-  const earlier = (turn?.blocks || []).filter((b) => b.afterStop).flatMap((b) => asks(b.text).filter((m) => m.hard));
+  const earlier = (turn?.blocks || []).filter((b) => b.afterStop && b.kind === 'text').flatMap((b) => asks(b.text).filter((m) => m.hard));
   return [...closing, ...earlier];
 }
 

@@ -22,11 +22,28 @@ import { optionQuestionMatch } from './option-question.mjs';
 
 const OWNER = "(?:your|chris'?s?|his|the maintainer'?s)";
 
+// Phrases that name a need of his; inside a relative clause ("anything that needs your decision") they describe, not ask.
+const OWNER_CALL = new RegExp(`\\b${OWNER} call\\b`, 'i');
+const RELATIVE_NEEDS = /\bneeds? (?:your|chris'?s?) (?:say|call|go|go-ahead|approval|decision|input|answer|ok|sign-?off)\b/i;
+const RELATIVE_OWNED = /\b(?:your|chris'?s?) (?:approval|go-ahead|sign-?off)\b/i;
+const RELATIVE_EXEMPT = new Set([OWNER_CALL, RELATIVE_NEEDS, RELATIVE_OWNED]);
+const RELATIVE_LEAD = /(\w+)[\s,]+(?:that|which)\s+(?:\w+\s+){0,2}$/i;
+const NOT_A_NOUN = new Set(['is', 'are', 'was', 'were', 'be', 'if', 'so', 'see', 'say', 'mean', 'means', 'like']);
+
+function inRelativeClause(sentence, found) {
+  const lead = RELATIVE_LEAD.exec(sentence.slice(0, found.index));
+  return Boolean(lead) && !NOT_A_NOUN.has(lead[1].toLowerCase());
+}
+
+// "If it still says 18%, tell me and I'll check" reports back on a check he may run; it asks nothing of him.
+const TELL_ME = /\btell me\b/i;
+const CONDITIONAL_REPORT = /^if (?!you\b).*\bI'll\b/i;
+
 // HARD phrases say work waits on him; they block even when his newest message was a question (GG-D093), and a
 // reply carrying one lets the questionnaire gate pass a questionnaire.
 const HARD_PHRASES = [
   /\b(?:waiting|awaiting) (?:on |for )?(?:you|your|chris)\b/i,
-  new RegExp(`\\b${OWNER} call\\b`, 'i'),
+  OWNER_CALL,
   new RegExp(`^[\\s#>*_\\-•\\d.)]*${OWNER} calls?\\b\\s*(?:[:,—–-]|$)`, 'i'),
   /\byours to (?:decide|choose|pick|call|say|sign)\b/i,
   /\bpending (?:your|chris'?s?) (?:decisions?|calls?|input|approval|answer|go-ahead|sign-?off|say)\b/i,
@@ -52,14 +69,14 @@ function conditionalOffers() {
 }
 
 const SOFT_PHRASES = [
-  /\bneeds? (?:your|chris'?s?) (?:say|call|go|go-ahead|approval|decision|input|answer|ok|sign-?off)\b/i,
+  RELATIVE_NEEDS,
   /\bneed (?:\w+ )?from (?:you|chris)\b/i,
-  /\b(?:your|chris'?s?) (?:approval|go-ahead|sign-?off)\b/i,
+  RELATIVE_OWNED,
   /\b(?:want me to|do you want|should I|shall I|would you like me to)\b/i,
   /\blet me know\b/i,
   /\bonce you (?:sign|approve|say|confirm)\b/i,
   /\bsay the word\b/i,
-  /\btell me\b/i,
+  TELL_ME,
   /\bsay so if you (?:want|prefer|would like)\b/i,
   ...conditionalOffers(),
 ];
@@ -187,6 +204,8 @@ export function proseAskMatches(text) {
     if (descriptive(sentence) || relayedNotice(sentence, segments[i + 1])) return [];
     const live = (re) => {
       const found = re.exec(sentence);
+      if (found && RELATIVE_EXEMPT.has(re) && inRelativeClause(sentence, found)) return null;
+      if (found && re === TELL_ME && CONDITIONAL_REPORT.test(sentence)) return null;
       return found && !negatedBefore(sentence, found.index) && !pipeListed(sentence, found) && !panelNamed(sentence, found) ? found : null;
     };
     const hard = HARD_PHRASES.map(live).find(Boolean);

@@ -4,9 +4,10 @@
 // above the call (KIT-T1448): the text and narration between the last tool call or answer and this call, in the same
 // reply. Text above an earlier tool call, or above an earlier questionnaire's answer, does not count; a re-ask needs its
 // own summary, and so does a resend after a hook refused the call (KIT-T1465). The question fields never count and never carry the summary (RDG-D145).
-// A summary stored only as a narration copy fails at any length (KIT-D182); a failing audit is a process failure the hook
-// files. The writer does not choose that form (KIT-T1747), so its remedy is a restatement in the turn's closing reply, which
-// Claude Code stores whole. A summary the PreToolUse hook itself showed the maintainer for this call (a kept dry-run summary,
+// A summary stored only as a narration copy fails at any length (KIT-D182) unless the dialog stands alone (question-standalone
+// passes) and the copy is not empty: then the audit passes it and the bundle and term checks are skipped (narrationAccepted).
+// A failing audit is a process failure the hook files. The writer does not choose that form (KIT-T1747), so its remedy is a
+// restatement in the turn's closing reply, which Claude Code stores whole. A summary the PreToolUse hook itself showed the maintainer for this call (a kept dry-run summary,
 // recorded as a hook_system_message, lib/shown-summary.mjs) of at least the brief length passes; prose the session wrote
 // is judged by the rule above, unchanged (KIT-T1875).
 //
@@ -22,6 +23,7 @@ import { turnText } from './turn-text.mjs';
 import { hookShownSummary } from './shown-summary.mjs';
 import { BRIEF_CHECK } from './question-checks.mjs';
 import { excludeFooter } from './exclusions.mjs';
+import { standaloneProblems } from './question-standalone.mjs';
 
 const BLOCK_CHARS = 400;
 
@@ -34,7 +36,9 @@ export function auditQuestionnaire(file, call) {
   if (!turn) return null;
   const shown = hookShownSummary(file, call.id);
   if (shown && !briefProblems(shown).length) return { problems: [], turn: { ...turn, prose: shown }, words: wordCount(shown), shownByHook: true };
-  return { problems: briefProblems(turn.prose, { narrationOnly: narrationOnly(turn) }), turn, words: wordCount(turn.prose) };
+  const words = wordCount(turn.prose);
+  if (narrationOnly(turn) && words > 0 && !standaloneProblems(questions).length) return { problems: [], turn, words, narrationAccepted: true };
+  return { problems: briefProblems(turn.prose, { narrationOnly: narrationOnly(turn) }), turn, words };
 }
 
 const lines = (problems) => problems.map((p) => `  - ${p.part}: ${p.wanted}`);

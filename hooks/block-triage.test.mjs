@@ -24,6 +24,9 @@ const REACHES_FOOTER = /\b(?:excludeFooter|triageFooter|triageText)\(|\bTRIAGE_L
 
 try {
   ok('the line names all three answers and their remedies', TRIAGE_ANSWERS.every((a) => TRIAGE_LINE.includes(a)) && TRIAGE_ANSWERS.length === 3 && /KIT-D145/.test(TRIAGE_LINE) && /open ticket id and the agent/.test(TRIAGE_LINE));
+  const STOPPED_BEFORE_RUN = /refusal that already stopped the act[^.]*is counted[^.]*files no ticket and orders no dispatch/;
+  ok('the full rule counts a refusal that stopped the act with no ticket and no dispatch, and still files a failure that reached him', STOPPED_BEFORE_RUN.test(TRIAGE_LINE) && /reached the maintainer still gets a ticket and a fix agent/.test(TRIAGE_LINE));
+  ok('the short line carries the same exemption', /already stopped the act/.test(TRIAGE_SHORT) && /no ticket/.test(TRIAGE_SHORT));
   ok('every footer carries every answer', [triageFooter(), excludeFooter('store-grep')].every((f) => TRIAGE_ANSWERS.every((a) => f.includes(a))));
   ok('triageFooter carries the line', triageFooter().includes(TRIAGE_LINE));
   ok('excludeFooter carries the line for every check id', ['store-grep', 'file-length'].every((id) => excludeFooter(id).includes(TRIAGE_LINE)));

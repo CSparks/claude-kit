@@ -10,7 +10,7 @@ import { REWORDINGS, rewordingFor } from './lib/prose-ask-rewording.mjs';
 
 const { ok, done } = reporter('prose-ask-rewording');
 const RUN = `${process.pid}-${Date.now()}`;
-const INCIDENT = 'Dispatched the planner.\n\n- **Questions:** it brings back anything that needs your decision, with options.';
+const INCIDENT = 'Dispatched the planner.\n\n- **Questions:** the plan needs your decision, with options.';
 
 try {
   for (const r of REWORDINGS) ok(`the ${r.kind} wording passes the matcher: ${r.example}`, proseAskMatches(r.example).length === 0);
