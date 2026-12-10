@@ -4,20 +4,22 @@
 // (`--strictPort`). Only a Vite this module spawned gets a lease, and only that one is ended with the resident.
 //
 //   VITE_PORT                          -> the page server's port (KIT_VITE_PORT overrides it for a test)
-//   kitUiDir()                         -> the live checkout's ui folder when the registry names one with Vite installed, else ''
+//   kitRepo()                          -> the checkout the maintainer names: CLAUDE_KIT_REPO, else the registry's `claude-kit` entry
+//   kitUiDir()                         -> that checkout's ui folder when it is the kit with Vite installed inside its own real path, else ''
 //   pageUrl(dir, path?)                -> the address to open: the Vite page, else the resident server's own address
 //   ensureVite({ dir, uiDir?, port?, answers?, start?, now? }) -> 'running' | 'started' | 'busy' | 'failed' | 'absent'
 //   stopVite(dir)                      -> ends the Vite this module started, when it is still alive
 //   portAnswers(port, timeoutMs?)      -> true when something accepts a connection on 127.0.0.1:port
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
-import { join } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { isKitCheckout } from './kit-checkout.mjs';
 import { readRegistry } from './registry.mjs';
 import { HOST, pidAlive, takeLock, webUrl } from './web-ui.mjs';
 
+const KIT_PROJECT = 'claude-kit';
 const DEFAULT_VITE_PORT = 5173;
 const LEASE = 'vite.json';
 const STARTING = 'vite-starting.lock';
@@ -26,13 +28,27 @@ const VITE_BIN = ['node_modules', 'vite', 'bin', 'vite.js'];
 
 export const vitePort = () => Number(process.env.KIT_VITE_PORT) || DEFAULT_VITE_PORT;
 
-/** The ui folder of the live kit checkout, found through the machine registry; '' when there is none or Vite is not installed. */
+const realPath = (path) => {
+  try { return realpathSync.native(path); } catch { return ''; }
+};
+
+const within = (root, path) => {
+  const rel = path ? relative(root, path) : '..';
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+};
+
+/** The kit checkout the maintainer names: CLAUDE_KIT_REPO, else the registry entry of the project `claude-kit`. No other project is read. */
+export const kitRepo = (env = process.env) => env.CLAUDE_KIT_REPO || readRegistry().projects[KIT_PROJECT] || '';
+
+/** The ui folder of the named kit checkout; '' unless it is the kit (package name), has Vite installed, and its ui folder and Vite binary stay inside its real path. */
 export function kitUiDir() {
-  for (const repo of Object.values(readRegistry().projects)) {
-    const ui = join(String(repo), 'ui');
-    if (isKitCheckout(repo) && existsSync(join(ui, 'vite.config.ts')) && existsSync(join(ui, ...VITE_BIN))) return ui;
-  }
-  return '';
+  const repo = kitRepo();
+  if (!repo || !isKitCheckout(repo)) return '';
+  const root = realPath(repo);
+  const ui = join(repo, 'ui');
+  const bin = join(ui, ...VITE_BIN);
+  if (!root || !existsSync(join(ui, 'vite.config.ts')) || !existsSync(bin)) return '';
+  return within(root, realPath(ui)) && within(root, realPath(bin)) ? ui : '';
 }
 
 export function pageUrl(dir, path = '/') {
