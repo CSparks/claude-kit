@@ -23,13 +23,16 @@ export function readRegistry() {
   try {
     const r = JSON.parse(readFileSync(registryPath(), 'utf8'));
     return {
-      dataRoot: r.dataRoot || null, unbounded: r.unbounded || null, user: r.user || null,
+      dataRoot: r.dataRoot || null, unbounded: r.unbounded || null, user: r.user || null, kitRepo: r.kitRepo || null,
       projects: r.projects || {}, excluded: Array.isArray(r.excluded) ? r.excluded : [],
     };
   } catch {
-    return { dataRoot: null, user: null, projects: {}, excluded: [] };
+    return { dataRoot: null, user: null, kitRepo: null, projects: {}, excluded: [] };
   }
 }
+
+// `kitRepo` is the one checkout the machine runs the kit's web page server from. It is a trust anchor: only
+// scripts/registry-set.mjs writes it, so recordProject (which runs on repo content) carries it along and never sets it.
 
 // One project's .ai store directory, or '' when it has none. A project's store lives either in its repo
 // (<repo>/.ai) or in the central data root (<dataRoot>/projects/<name>, which IS the .ai dir, not a parent of one);

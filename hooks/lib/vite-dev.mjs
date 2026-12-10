@@ -4,7 +4,8 @@
 // (`--strictPort`). Only a Vite this module spawned gets a lease, and only that one is ended with the resident.
 //
 //   VITE_PORT                          -> the page server's port (KIT_VITE_PORT overrides it for a test)
-//   kitRepo()                          -> the checkout the maintainer names: CLAUDE_KIT_REPO, else the registry's `claude-kit` entry
+//   kitRepo()                          -> the checkout the maintainer names: CLAUDE_KIT_REPO, else the registry's `kitRepo` field (registry-set.mjs only)
+//   unsetNotice(dir)                   -> the one-line command that sets it, once, while it is unset
 //   kitUiDir()                         -> that checkout's ui folder when it is the kit with Vite installed inside its own real path, else ''
 //   pageUrl(dir, path?)                -> the address to open: the Vite page, else the resident server's own address
 //   ensureVite({ dir, uiDir?, port?, answers?, start?, now? }) -> 'running' | 'started' | 'busy' | 'failed' | 'absent'
@@ -16,10 +17,10 @@ import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { isAbsolute, join, relative } from 'node:path';
 import { isKitCheckout } from './kit-checkout.mjs';
-import { readRegistry } from './registry.mjs';
+import { readRegistry, SET_COMMAND } from './registry.mjs';
 import { HOST, pidAlive, takeLock, webUrl } from './web-ui.mjs';
 
-const KIT_PROJECT = 'claude-kit';
+const UNSET_TOLD = 'kit-repo-told';
 const DEFAULT_VITE_PORT = 5173;
 const LEASE = 'vite.json';
 const STARTING = 'vite-starting.lock';
@@ -37,8 +38,16 @@ const within = (root, path) => {
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 };
 
-/** The kit checkout the maintainer names: CLAUDE_KIT_REPO, else the registry entry of the project `claude-kit`. No other project is read. */
-export const kitRepo = (env = process.env) => env.CLAUDE_KIT_REPO || readRegistry().projects[KIT_PROJECT] || '';
+/** The kit checkout the maintainer names: CLAUDE_KIT_REPO, else the registry's `kitRepo` field, which only scripts/registry-set.mjs writes. No project entry is read. */
+export const kitRepo = (env = process.env) => env.CLAUDE_KIT_REPO || readRegistry().kitRepo || '';
+
+/** The one line that says how to set the kit checkout, once per machine while it is unset; '' when it is set or has been said. */
+export function unsetNotice(dir) {
+  if (kitRepo() || existsSync(join(dir, UNSET_TOLD))) return '';
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, UNSET_TOLD), new Date().toISOString());
+  return `The kit web page server on port ${vitePort()} did not start: the kit checkout is not set. Run once: node "${SET_COMMAND}" kit-repo "<path of the claude-kit checkout>"\n`;
+}
 
 /** The ui folder of the named kit checkout; '' unless it is the kit (package name), has Vite installed, and its ui folder and Vite binary stay inside its real path. */
 export function kitUiDir() {

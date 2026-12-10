@@ -11,7 +11,9 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureVite, kitUiDir, pageUrl, portAnswers, stopVite } from './lib/vite-dev.mjs';
+import { recordProject, recordUnbounded, readRegistry } from './lib/registry.mjs';
+import { ensureVite, kitUiDir, pageUrl, portAnswers, stopVite, unsetNotice } from './lib/vite-dev.mjs';
+import { setKitRepo } from '../scripts/registry-set.mjs';
 import { liveLease, pidAlive, readLease } from './lib/web-ui.mjs';
 
 const ENSURE = join(dirname(fileURLToPath(import.meta.url)), 'web-ui-ensure.mjs');
@@ -31,7 +33,7 @@ writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'claude-kit' })
 writeFileSync(join(ui, 'vite.config.ts'), '');
 writeFileSync(stub, `const args = process.argv; const port = Number(args[args.indexOf('--port') + 1]);
 require('node:net').createServer((s) => s.end()).listen(port, args[args.indexOf('--host') + 1]);\n`);
-writeFileSync(registry, JSON.stringify({ projects: { 'claude-kit': repo } }));
+writeFileSync(registry, JSON.stringify({ kitRepo: repo, projects: {} }));
 
 const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 const vitePort = await freePort();
@@ -87,15 +89,15 @@ function fakeKit(name, { packageName = 'claude-kit', viteLink = '' } = {}) {
   }
   return root;
 }
-const registryOf = (name, projects) => { const file = join(base, `${name}.json`); writeFileSync(file, JSON.stringify({ projects })); return file; };
+const registryOf = (name, content) => { const file = join(base, `${name}.json`); writeFileSync(file, JSON.stringify({ projects: {}, ...content })); return file; };
 const withEnvRepo = (repoPath, run) => {
   process.env.CLAUDE_KIT_REPO = repoPath;
   try { return run(); } finally { delete process.env.CLAUDE_KIT_REPO; }
 };
 
-test('only the named kit checkout is used: a project that claims the kit package name under another entry is never spawned from', async () => {
+test('with kitRepo unset no project is trusted and Vite is never spawned, however a project is named or what package it claims', async () => {
   const impostor = fakeKit('impostor');
-  const claims = registryOf('claims', { 'some-app': impostor, 'claude-kit-fork': impostor });
+  const claims = registryOf('claims', { projects: { 'claude-kit': impostor, 'some-app': impostor } });
   assert.equal(withRegistry(claims, kitUiDir), '');
   const calls = [];
   const result = await withRegistry(claims, () => ensureVite({ dir: join(base, 'impostor-web'), answers: async () => false, start: (...c) => { calls.push(c); return { pid: 1, on() {}, unref() {} }; } }));
@@ -103,11 +105,37 @@ test('only the named kit checkout is used: a project that claims the kit package
   assert.equal(calls.length, 0, 'nothing was spawned');
 });
 
-test('the claude-kit entry must itself be the kit, and an explicit CLAUDE_KIT_REPO takes its place', () => {
+test('a project named claude-kit recorded by recordProject never becomes kitRepo, and a recorded kitRepo survives every later record', () => {
+  const impostor = fakeKit('recorded-impostor');
+  const real = fakeKit('recorded-real');
+  const file = registryOf('recorded', {});
+  withRegistry(file, () => {
+    recordProject('claude-kit', impostor);
+    assert.equal(readRegistry().kitRepo, null);
+    assert.equal(kitUiDir(), '');
+    setKitRepo(real);
+    assert.equal(kitUiDir(), join(real, 'ui'));
+    recordProject('claude-kit', impostor);
+    recordProject('another-app', impostor);
+    recordUnbounded(join(base, 'unbounded', '.ai'));
+    assert.equal(readRegistry().kitRepo, real.replace(/\\/g, '/'), 'the anchor is carried along, never replaced');
+    assert.equal(kitUiDir(), join(real.replace(/\\/g, '/'), 'ui'));
+  });
+});
+
+test('setKitRepo takes only the kit checkout itself', () => {
+  const notKit = fakeKit('set-not-kit', { packageName: 'other-app' });
+  withRegistry(registryOf('set-refused', {}), () => {
+    assert.throws(() => setKitRepo(notKit), /not the claude-kit checkout/);
+    assert.equal(readRegistry().kitRepo, null);
+  });
+});
+
+test('the registry kitRepo must be the kit by package name, and an explicit CLAUDE_KIT_REPO takes its place', () => {
   const notKit = fakeKit('not-kit', { packageName: 'other-app' });
   const real = fakeKit('real');
-  assert.equal(withRegistry(registryOf('wrong-entry', { 'claude-kit': notKit }), kitUiDir), '');
-  const decoy = registryOf('decoy', { 'claude-kit': notKit });
+  assert.equal(withRegistry(registryOf('wrong-entry', { kitRepo: notKit }), kitUiDir), '');
+  const decoy = registryOf('decoy', { kitRepo: notKit });
   assert.equal(withRegistry(decoy, () => withEnvRepo(real, kitUiDir)), join(real, 'ui'));
   assert.equal(withRegistry(decoy, () => withEnvRepo(notKit, kitUiDir)), '');
 });
@@ -115,7 +143,16 @@ test('the claude-kit entry must itself be the kit, and an explicit CLAUDE_KIT_RE
 test('a Vite or ui folder that leads outside the kit checkout is never spawned', () => {
   const outside = join(base, 'outside-vite');
   const escaping = fakeKit('escaping', { viteLink: outside });
-  assert.equal(withRegistry(registryOf('escape', { 'claude-kit': escaping }), kitUiDir), '');
+  assert.equal(withRegistry(registryOf('escape', { kitRepo: escaping }), kitUiDir), '');
+});
+
+test('while kitRepo is unset the one-line command that sets it is given once, and never once it is set', () => {
+  const dir = join(base, 'told');
+  const unset = registryOf('unset', {});
+  const line = withRegistry(unset, () => unsetNotice(dir));
+  assert.match(line, /registry-set\.mjs" kit-repo "<path of the claude-kit checkout>"/);
+  assert.equal(withRegistry(unset, () => unsetNotice(dir)), '', 'said once');
+  assert.equal(withRegistry(registry, () => unsetNotice(join(base, 'told-set'))), '', 'nothing to say when it is set');
 });
 
 test('pageUrl is the Vite page when a checkout is found, else the resident server address', () => {
