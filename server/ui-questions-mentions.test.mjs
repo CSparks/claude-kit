@@ -32,8 +32,12 @@ const TICKET_ID = /\b[A-Z]{2,5}-[TDQN]\d+\b/g;
 const NARROW = 390;
 const WIDE = 1500;
 
+const PROJECT_SELECT = `(() => { const s = document.querySelector('.questions-filters select'); return s && { options: [...s.options].map((o) => o.textContent.trim()) }; })()`;
+const LIST_AND_THREAD = `({ rows: document.querySelectorAll('.qm .qrow').length, threadWords: (document.querySelector('.qm .thread .question-words')?.textContent ?? '').trim() })`;
+
 let server;
 let Q1;
+let BETA_ID;
 const url = (path) => server.url(path);
 
 before(async () => {
@@ -43,7 +47,7 @@ before(async () => {
   answerQuestion(store, first.id, { text: 'the first answer' });
   Q1 = first.id;
   ask('alpha-yard', 'alpha question two');
-  ask('beta-works', 'beta question');
+  BETA_ID = ask('beta-works', 'beta question').id;
   server = await startServer({ base, registry: writeUiStore(base, PROJECTS) });
 });
 after(async () => {
@@ -59,9 +63,25 @@ const noCodes = (text, label) => {
 };
 
 test('a project tab lists only its own questions, with four filters and no project control', { skip: !browser }, async () => {
-  const { text, html } = await page('/p/AYD/questions', { width: WIDE, until: 'question-words' });
+  const { text, measured } = await page('/p/AYD/questions', { width: WIDE, until: 'question-words', measure: PROJECT_SELECT });
   assert.match(text, /All[\s\S]*Open[\s\S]*New answers[\s\S]*Answered/); assert.doesNotMatch(text, /beta question/);
-  assert.doesNotMatch(html, /<select[^>]*project/); noCodes(text, 'project questions');
+  assert.equal(measured, null, 'a project tab has no project control'); noCodes(text, 'project questions');
+});
+
+test('the top bar page has the project control, listing projects by proper name', { skip: !browser }, async () => {
+  const { measured } = await page('/questions', { width: WIDE, until: 'question-words', measure: PROJECT_SELECT });
+  assert.ok(measured, 'the free page shows the project control');
+  assert.deepEqual(measured.options, ['All projects', 'Alpha Yard (1 open of 2)', 'Beta Works (1 open of 1)']);
+  noCodes(measured.options.join(' '), 'the project options');
+});
+
+test('a chosen row that is not on the loaded page (another project, or no such id) still shows the list and a thread', { skip: !browser }, async () => {
+  for (const sel of [BETA_ID, 'nope']) {
+    const { text, measured } = await page(`/p/AYD/questions?sel=${sel}`, { width: WIDE, until: 'question-words', measure: LIST_AND_THREAD });
+    assert.equal(measured.rows, 2, `the list holds the project's two rows for sel=${sel}`);
+    assert.ok(measured.threadWords.length > 0, `the thread pane is not blank for sel=${sel}`);
+    assert.doesNotMatch(text, /Something went wrong|beta question/);
+  }
 });
 
 test('wide: list left and thread right; narrow: the thread opens under the chosen row', { skip: !browser }, async () => {
