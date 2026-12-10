@@ -1,6 +1,6 @@
 // The colour theme. The stored choice is light, dark or system; system follows the OS preference live.
-// applyStoredTheme runs before the first render so the page never flashes the wrong theme; useTheme
-// drives the choice from the UI and keeps data-theme on <html> current.
+// An inline script in index.html sets the first data-theme before paint; applyStoredTheme re-applies it
+// when the app starts, and useTheme drives the choice from the UI and keeps data-theme on <html> current.
 
 import { useCallback, useEffect, useState } from 'react';
 import { THEME_KEY, parseThemeChoice, resolveTheme, type ThemeChoice } from './theme';

@@ -116,11 +116,22 @@ test('System is the default and follows the OS scheme live', { skip: !browser },
   const r = await page('/', { until: 'class="top"', colorScheme: 'light', actions: [THEME, { colorScheme: 'dark' }, THEME] });
   assert.deepEqual([r.results[0], r.results[2]], ['light', 'dark']);
 });
-test('a stored choice beats the OS and applies before first paint', { skip: !browser }, async () => {
+test('a stored choice beats the OS', { skip: !browser }, async () => {
   const dark = await page('/', { until: 'class="top"', colorScheme: 'light', beforeLoad: "localStorage.setItem('kit:theme','dark')", measure: 'getComputedStyle(document.body).backgroundColor' });
   assert.equal(dark.measured, 'rgb(8, 15, 22)');
   const light = await page('/', { until: 'class="top"', colorScheme: 'dark', beforeLoad: "localStorage.setItem('kit:theme','light')", measure: THEME });
   assert.equal(light.measured, 'light');
+});
+
+// Records data-theme at the moment the parser inserts #root: only an inline script in the head can have set it by then,
+// because the module bundle runs after parsing ends.
+const THEME_AT_ROOT = `window.__themeAtRoot = undefined; new MutationObserver((_, watch) => { if (document.getElementById('root')) { window.__themeAtRoot = document.documentElement.dataset.theme ?? null; watch.disconnect(); } }).observe(document, { childList: true, subtree: true });`;
+test('the theme is set before the page body is parsed, so the first paint has the right ground', { skip: !browser }, async () => {
+  const seen = async (colorScheme, stored) => (await page('/', { until: 'class="top"', colorScheme, beforeLoad: `${stored ? `localStorage.setItem('kit:theme','${stored}');` : ''}${THEME_AT_ROOT}`, measure: 'window.__themeAtRoot' })).measured;
+  assert.equal(await seen('light', 'dark'), 'dark');
+  assert.equal(await seen('dark', 'light'), 'light');
+  assert.equal(await seen('dark', null), 'dark');
+  assert.equal(await seen('light', null), 'light');
 });
 test('the user menu sets the theme and remembers it', { skip: !browser }, async () => {
   const r = await page('/', { until: 'class="top"', actions: [click('.me'), clickText('[role="menu"] label', 'Dark'), "localStorage.getItem('kit:theme')", THEME] });

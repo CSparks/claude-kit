@@ -1,5 +1,11 @@
 /* Design tokens. Light on html, dark on html[data-theme=dark]; useTheme sets data-theme.
-   The old names at the end alias the new ones so pages not yet restyled follow the theme. */
+   The old names at the end alias the new ones so pages not yet restyled follow the theme.
+
+   Breakpoints are container widths on the app root (`container: app / inline-size`), used only in
+   `@container app (...)` rules:
+     640px   phone switcher
+     900px   two columns, fill height
+     1250px  three columns */
 
 html {
   --ground: #E3E8ED;
