@@ -3,13 +3,22 @@
 //
 //   findBrowser()                      -> path of Edge or Chrome on this machine, or undefined
 //   freePort()                         -> an unused local port
-//   renderPage(browser, url, opts)     -> { html, text } as soon as `until` is in the page's HTML, else the last read
+//   renderPage(browser, url, opts)     -> { html, text, results, measured } as soon as `until` is in the page's HTML, else the last read
 //     opts.until      text that must appear in the HTML
 //     opts.beforeLoad script run before the page's own scripts (for example, to set localStorage)
-//     opts.actions    scripts run once `until` has appeared; the page is read again 400 ms after the last
+//     opts.actions    run once `until` has appeared, the page is read again 400 ms after the last. A string is evaluated
+//                     (promises awaited) and its value lands in `results[i]`; { colorScheme } switches the emulated scheme (result null)
 //     opts.limitMs    the longest wait
-//     opts.shot       a path; a PNG of the page (1280 x 900) is written there after the last read
+//     opts.shot       a path; a PNG of the page is written there after the last read
+//     opts.width      viewport width, default 1280 (mobile emulation at 640 or less)
+//     opts.height     viewport height, default 900
+//     opts.colorScheme  'light' (default) or 'dark', pinned before navigation
+//     opts.measure    expression evaluated after the actions and the last read; its value is `measured`
+//   renderWidths(browser, url, widths, opts) -> [{ width, html, text, measured }], one browser and one navigation
+//     the first width is set before navigation and the actions run at it; each width is then set, settled, read and measured
+//     opts: until, beforeLoad, actions, limitMs, height, colorScheme, measure as above
 //   renderedHtml(browser, url, opts)   -> renderPage(...).html
+//   Companions: page-actions.mjs (action expressions), layout-probe.mjs (measure expressions and assertions).
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +31,7 @@ const POLL_MS = 250;
 const SETTLE_MS = 400;
 const VIEW_WIDTH = 1280;
 const VIEW_HEIGHT = 900;
+const MOBILE_MAX_WIDTH = 640;
 const DEFAULT_LIMIT_MS = 45000;
 const READ_HTML = 'document.documentElement.outerHTML';
 const READ_TEXT = 'document.body ? document.body.innerText : ""';
@@ -65,36 +75,28 @@ function session(socket) {
     waiting.set(next, resolve);
     socket.send(JSON.stringify({ id: next, method, params }));
   });
-  const evaluate = async (expression) => (await send('Runtime.evaluate', { expression }))?.result?.value ?? '';
+  const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value ?? null;
   return { send, evaluate };
 }
 
-export async function renderPage(browser, url, { until, beforeLoad, actions = [], limitMs = DEFAULT_LIMIT_MS, shot } = {}) {
+const setView = (send, width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: 1, mobile: width <= MOBILE_MAX_WIDTH });
+const setScheme = (send, value) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+
+async function withPage(browser, limitMs, run) {
   const profile = mkdtempSync(join(tmpdir(), 'kit-browser-'));
   const debugPort = await freePort();
   const child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
   const deadline = Date.now() + limitMs;
-  let html = '';
-  let text = '';
   try {
     const socket = new WebSocket(await pageSocket(debugPort, deadline));
     await new Promise((resolve, reject) => { socket.addEventListener('open', resolve); socket.addEventListener('error', reject); });
     const { send, evaluate } = session(socket);
-    await send('Page.enable');
-    await send('Emulation.setDeviceMetricsOverride', { width: VIEW_WIDTH, height: VIEW_HEIGHT, deviceScaleFactor: 1, mobile: false });
-    if (beforeLoad) await send('Page.addScriptToEvaluateOnNewDocument', { source: beforeLoad });
-    await send('Page.navigate', { url });
-    const read = async () => { html = await evaluate(READ_HTML); text = await evaluate(READ_TEXT); };
-    while (Date.now() < deadline && !(until && html.includes(until))) {
-      await pause(POLL_MS);
-      await read();
+    const read = async () => ({ html: (await evaluate(READ_HTML)) ?? '', text: (await evaluate(READ_TEXT)) ?? '' });
+    try {
+      return await run({ send, evaluate, read, deadline });
+    } finally {
+      socket.close();
     }
-    if (actions.length && html.includes(until)) {
-      for (const action of actions) { await evaluate(action); await pause(SETTLE_MS); }
-      await read();
-    }
-    if (shot) writeFileSync(shot, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
-    socket.close();
   } finally {
     stopTree(child);
     await pause(POLL_MS);
@@ -102,7 +104,52 @@ export async function renderPage(browser, url, { until, beforeLoad, actions = []
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: POLL_MS });
     } catch { /* a browser process may still hold its scratch profile; the temp folder is cleared later */ }
   }
-  return { html, text };
+}
+
+async function openPage({ send, evaluate, read, deadline }, url, { until, beforeLoad, actions, width, height, colorScheme }) {
+  await send('Page.enable');
+  await setView(send, width, height);
+  await setScheme(send, colorScheme);
+  if (beforeLoad) await send('Page.addScriptToEvaluateOnNewDocument', { source: beforeLoad });
+  await send('Page.navigate', { url });
+  let seen = { html: '', text: '' };
+  while (Date.now() < deadline && !(until && seen.html.includes(until))) {
+    await pause(POLL_MS);
+    seen = await read();
+  }
+  const results = [];
+  if (actions.length && seen.html.includes(until)) {
+    for (const action of actions) {
+      if (typeof action === 'string') results.push(await evaluate(action));
+      else { await setScheme(send, action.colorScheme); results.push(null); }
+      await pause(SETTLE_MS);
+    }
+    seen = await read();
+  }
+  return { ...seen, results };
+}
+
+export async function renderPage(browser, url, { until, beforeLoad, actions = [], limitMs = DEFAULT_LIMIT_MS, shot, width = VIEW_WIDTH, height = VIEW_HEIGHT, colorScheme = 'light', measure } = {}) {
+  return withPage(browser, limitMs, async (ctx) => {
+    const page = await openPage(ctx, url, { until, beforeLoad, actions, width, height, colorScheme });
+    const measured = measure ? await ctx.evaluate(measure) : undefined;
+    if (shot) writeFileSync(shot, Buffer.from((await ctx.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    return { ...page, measured };
+  });
+}
+
+export async function renderWidths(browser, url, widths, { until, beforeLoad, actions = [], limitMs = DEFAULT_LIMIT_MS, height = VIEW_HEIGHT, colorScheme = 'light', measure } = {}) {
+  return withPage(browser, limitMs, async (ctx) => {
+    await openPage(ctx, url, { until, beforeLoad, actions, width: widths[0], height, colorScheme });
+    const out = [];
+    for (const width of widths) {
+      await setView(ctx.send, width, height);
+      await pause(SETTLE_MS);
+      const { html, text } = await ctx.read();
+      out.push({ width, html, text, measured: measure ? await ctx.evaluate(measure) : undefined });
+    }
+    return out;
+  });
 }
 
 export const renderedHtml = async (browser, url, opts) => (await renderPage(browser, url, opts)).html;
