@@ -34,13 +34,14 @@ export function AcceptanceList({ items, projectKey, ticketId, onChanged }: Props
     }
   }
 
-  if (!items.length) return <p className="muted">No acceptance criteria.</p>;
-  const done = items.filter((c) => c.checked).length;
+  const written = items.filter((c) => c.text.trim() !== ''); // the blank `- [ ]` template line is not a criterion
+  if (!written.length) return <p className="muted">No acceptance criteria yet.</p>;
+  const done = written.filter((c) => c.checked).length;
   return (
     <div className="ac-list">
-      <div className="ac-progress">{done}/{items.length} met</div>
+      <div className="ac-progress">{done}/{written.length} met</div>
       <ul>
-        {items.map((c) => (
+        {written.map((c) => (
           <li key={c.index} className={c.checked ? 'ac-item checked' : 'ac-item'}>
             <label>
               <input
