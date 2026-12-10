@@ -15,6 +15,7 @@ import {
 } from '../../scripts/t.mjs';
 import { resolveUser } from '../../scripts/identity.mjs';
 import { parseComments, resolveAgent } from '../../scripts/comments.mjs';
+import { remainingNote } from '../../scripts/landed.mjs';
 import { regenerateIndexes } from '../../scripts/index-tickets.mjs';
 import { hydrate } from '../../scripts/hydrate-db.mjs';
 import { scheduleStoreCommit } from '../store-commit.mjs';
@@ -247,6 +248,8 @@ export async function setTicketStatus(config, project, id, { status, agent, comm
       );
     }
     assertEvidenceFloor(text, cfg.uatDefault, status, id);
+    // The landed-commits refusal setStatus would raise, raised before the comment lands so a refused move writes nothing.
+    remainingNote(id, status, text);
     // With a reason: the comment lands durably FIRST (History (comment) event) — a send-back
     // auto-@mentions the agent who should pick the work back up — THEN the status event rides after.
     if (reason) {

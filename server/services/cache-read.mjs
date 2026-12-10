@@ -63,6 +63,21 @@ export function fetchTickets(handle, key, status) {
   );
 }
 
+// Done tickets (active or archived) whose latest close event is at or after `since` (`YYYY-MM-DDTHH:MM`),
+// each with `closed_at`, that close event's stamp. A done ticket with no close event is left out.
+export function fetchClosedTickets(handle, key, since) {
+  return handle.all(
+    `SELECT items.id, items.type, items.status, items.priority, items.title, items.milestone, items.fts_rowid,
+            MAX(history.ts) AS closed_at
+     FROM items JOIN history ON history.item_id = items.id
+     WHERE items.scope = ? AND items.store = 'tickets' AND items.status = 'done'
+       AND history.event = 'status' AND history.detail LIKE ?
+     GROUP BY items.id
+     HAVING MAX(history.ts) >= ?`,
+    [key, '%→ done%', since],
+  );
+}
+
 // The stored body of the item whose search row is `ftsRowid` ('' when there is none).
 export function fetchBody(handle, ftsRowid) {
   return handle.all('SELECT body FROM items_fts WHERE rowid = ?', [ftsRowid])[0]?.body ?? '';

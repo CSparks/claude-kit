@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { asyncHandler, send } from '../lib/respond.mjs';
 import { STATUS } from '../lib/status.mjs';
 import { resolveProject } from '../services/discovery.mjs';
+import { parseWindowHours } from '../services/closed-window.mjs';
 import { projectSummaries, listTickets, getTicketDetail, listStore } from '../services/projects.mjs';
 import {
   postComment, setTicketStatus, setProjectDisplayName,
@@ -23,8 +24,9 @@ export function projectRoutes(config) {
   }));
 
   router.get('/:key/tickets', asyncHandler(async (req, res) => {
-    const data = await listTickets(config, project(req), req.query.status);
-    send(res, data, { count: data.length, status: req.query.status || null });
+    const closedWithinHours = parseWindowHours(req.query.closedWithinHours);
+    const data = await listTickets(config, project(req), req.query.status, closedWithinHours);
+    send(res, data, { count: data.length, status: req.query.status || null, closedWithinHours });
   }));
 
   router.get('/:key/tickets/:id', asyncHandler(async (req, res) => {

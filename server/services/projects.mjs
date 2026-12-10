@@ -6,7 +6,8 @@ import { resolveAgent } from '../../scripts/comments.mjs';
 import { compareIds } from '../../scripts/id-utils.mjs';
 import { readConfig } from '../../scripts/t.mjs';
 import { remoteWebUrl } from '../../hooks/lib.mjs';
-import { withCache, fetchCounts, fetchTickets, fetchTicket, fetchBody, fetchStore } from './cache-read.mjs';
+import { withCache, fetchCounts, fetchTickets, fetchClosedTickets, fetchTicket, fetchBody, fetchStore } from './cache-read.mjs';
+import { windowStart, closedAtIso } from './closed-window.mjs';
 import { mayBeCut, shownTitle } from '../../scripts/ticket-title.mjs';
 import { buildTicketDetail } from './ticket-detail.mjs';
 import { readDisplayName } from './discovery.mjs';
@@ -53,11 +54,20 @@ const ticketListItem = (r, title) => ({
   id: r.id, type: r.type, status: r.status, priority: r.priority, title, milestone: r.milestone || null,
 });
 
-export async function listTickets(config, project, status) {
-  return withCache(config, (handle) =>
-    fetchTickets(handle, project.key, status)
-      .map((r) => ticketListItem(r, mayBeCut(r.title) ? shownTitle(r.title, fetchBody(handle, r.fts_rowid)) : r.title))
-      .sort(byId));
+// The board's tickets, optionally one status. With `closedWithinHours`, the done tickets leave the list
+// except those closed inside the window, each carrying `closedAt`; the window is read from the cache.
+export async function listTickets(config, project, status, closedWithinHours = null) {
+  return withCache(config, (handle) => {
+    const item = (r, extra) => ({
+      ...ticketListItem(r, mayBeCut(r.title) ? shownTitle(r.title, fetchBody(handle, r.fts_rowid)) : r.title),
+      ...extra,
+    });
+    if (closedWithinHours === null) return fetchTickets(handle, project.key, status).map((r) => item(r)).sort(byId);
+    const since = windowStart(new Date(), closedWithinHours);
+    const open = fetchTickets(handle, project.key).filter((r) => r.status !== 'done').map((r) => item(r));
+    const closed = fetchClosedTickets(handle, project.key, since).map((r) => item(r, { closedAt: closedAtIso(r.closed_at) }));
+    return [...open, ...closed].filter((t) => !status || t.status === status).sort(byId);
+  });
 }
 
 export async function getTicketDetail(config, project, id, agent = resolveAgent()) {
