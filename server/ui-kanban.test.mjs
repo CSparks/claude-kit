@@ -134,12 +134,42 @@ test('a refused card is back in its own lane on screen under the server\'s messa
   const r = await page('/p/SGN/kanban', { width: 1500, until: 'SGN-T001', actions: [dragTo('[data-id="SGN-T001"]', '.kcol[data-st="review"]'), waitForText('evidence floor: cannot move'), LANE_OF, TOAST] });
   assert.equal(r.results[2], 'doing'); assert.match(r.results[3], /evidence floor: cannot move/);
 });
-test('a move reloads the board once', { skip: !browser }, async () => {
-  const LOADS = "performance.getEntriesByType('resource').filter((e) => /\\/tickets\\?closedWithinHours=24/.test(e.name)).length";
+// Counts, from the page's first script on, the board list requests issued (`loads`) and finished (`done`) and the
+// project-changed announcements (`announced`).
+const WATCH_LOADS = `(() => {
+  const watch = { loads: 0, done: 0, announced: 0 };
+  window.__watch = watch;
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const target = typeof input === 'string' ? input : input.url;
+    if (!/\\/tickets\\?closedWithinHours=24/.test(target)) return realFetch(input, init);
+    watch.loads += 1;
+    return realFetch(input, init).finally(() => { watch.done += 1; });
+  };
+  window.addEventListener('kit:projects-changed', () => { watch.announced += 1; });
+})()`;
+// Resolves with the counts once `loads` requests were issued and all have finished, then after ten more animation frames, so a
+// second reload that follows the first is counted. A bounded wait; { timedOut: true } when the requests never settle.
+const loadsSettled = (loads) => `new Promise((resolve) => {
+  const end = Date.now() + 8000;
+  const afterFrames = (n, then) => (n === 0 ? then() : requestAnimationFrame(() => afterFrames(n - 1, then)));
+  const check = () => {
+    const w = window.__watch;
+    if (w.loads >= ${loads} && w.done === w.loads) afterFrames(10, () => resolve({ loads: w.loads, done: w.done, announced: w.announced }));
+    else if (Date.now() >= end) resolve({ loads: w.loads, done: w.done, announced: w.announced, timedOut: true });
+    else setTimeout(check, 50);
+  };
+  check();
+})`;
+test('a successful move announces once and reloads the board once', { skip: !browser }, async () => {
   try {
-    const r = await page('/p/KAN/kanban', { width: 1500, until: 'KAN-T001', actions: [LOADS, dragTo('[data-id="KAN-T001"]', '.kcol[data-st="doing"]'), waitForText('KAN-T001 moved to In progress'), LOADS] });
-    assert.deepEqual([r.results[0], r.results[3]], [1, 2]);
+    const r = await page('/p/KAN/kanban', { width: 1500, until: 'KAN-T001', beforeLoad: WATCH_LOADS, actions: [dragTo('[data-id="KAN-T001"]', '.kcol[data-st="doing"]'), waitForText('KAN-T001 moved to In progress'), loadsSettled(2)] });
+    assert.deepEqual(r.results.at(-1), { loads: 2, done: 2, announced: 1 });
   } finally { await restore('KAN', 'KAN-T001', 'todo'); }
+});
+test('a refused move reloads the board once and announces nothing', { skip: !browser }, async () => {
+  const r = await page('/p/SGN/kanban', { width: 1500, until: 'SGN-T001', beforeLoad: WATCH_LOADS, actions: [dragTo('[data-id="SGN-T001"]', '.kcol[data-st="review"]'), waitForText('evidence floor: cannot move'), loadsSettled(2)] });
+  assert.deepEqual(r.results.at(-1), { loads: 2, done: 2, announced: 0 });
 });
 test('the Move menu moves a card to another lane and never offers Done', { skip: !browser }, async () => {
   try {
