@@ -343,7 +343,9 @@ Hooks are portable Node gates from claude-kit; each no-ops unless the repo has `
 - **Never bypass a hook; never loosen one without explicit approval.** A block gets a root-cause fix and is satisfied
   as written; read `q gates agent` / `q gates question` before the first gated call (KIT-D147, KIT-D148).
 - **Triage every block: process failure, kit bug, or known kit bug with the fix in progress? (KIT-D154).** Say which in the
-  next reply, before anything else; ticket and dispatch as in the section above.
+  next reply, before anything else; ticket and dispatch as in the section above. A refusal that already stopped the act (a
+  shell read or tree search refused before it ran) is counted in the reply and files no ticket and orders no dispatch; a
+  failure that reached Chris still gets a ticket and a fix agent (KIT-T1894).
 - Exclusions are per-check, per-path, with a stated reason; on an apparent false positive STOP and discuss before adding one.
   Surface a hook's warning in the next response.
 
