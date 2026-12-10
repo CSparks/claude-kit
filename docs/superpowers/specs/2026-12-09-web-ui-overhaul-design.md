@@ -24,7 +24,8 @@ column stacked on mobile and a broad multi-column layout on desktop". After two 
 
 ## Non-goals
 
-- No change to the store, the CLI verbs or the API contract, except where "Server and data" below names one.
+- No change to the store, the CLI verbs or the API contract, except the one change "Server and data" names (recently
+  closed tickets for the Done lane).
 - No new data on screen that the API cannot give today (ages of waiting tickets, throughput, a dashboard strip).
 - No redesign of the ticket detail page, the all-boards page or the global settings menu (see "Not designed").
 
@@ -111,9 +112,15 @@ with unread count, Settings), and a New ticket button (icon only on a phone). Th
 - **Lanes are the standard four only** (builder-check call). Every project is assumed to use todo, doing, review, done;
   other statuses (for example `superseded`) are not on the board, and a project with a custom flow is out of scope.
   Cards in each lane sort by priority (critical first), then ticket id; the Overview panels use the same order.
-- **Done holds no cards.** The server archives a ticket the moment it reaches `done`, and the ticket list never returns
-  archived tickets, so the Done lane always shows the note "Closed tickets move to the archive" (as the mockup does).
-  Done accepts no drops (Chris's decision, below): closing stays in chat and the CLI.
+- **Done is a short-lived record of what just closed.** Chris: "closing should be automated on a timer to disappear
+  it from the view after a certain amount of time ... Like, hours, maybe even a day after closing." The Done lane
+  shows tickets closed within the last 24 hours (Claude's reading of that window; one constant, flagged for UAT),
+  newest first, each with "closed 3h ago". A card disappears from the board when its 24 hours pass. There is no
+  separate timer or scheduler (Chris: "The closing ticket process can be part of the cache/update churn"): the
+  server works out "closed in the window" at read time from the cache it already refreshes, and the UI's normal
+  refresh makes the card drop off. An empty lane says "Nothing closed in the last day". Done accepts no drops and its
+  cards are not draggable (Chris's decision, below): closing stays in chat and the CLI. This needs a server change:
+  see "Server and data".
 - **Moving a card:** drag it onto a column (wide) or onto a lane button (narrow, mouse or long-press touch); a Move
   button on each card opens the lane list as the fallback. The write goes to the server at once. While it runs the
   card shows in its new lane; if the server refuses, the card snaps back and the toast shows the server's message
@@ -174,17 +181,24 @@ choice is stored in the browser.
   4. Moving to To do a ticket that has recorded landed commits throws unless a `remaining` value is given; the
      status endpoint never passes one, so it returns 400.
   The UI must show the server's message when a move is refused and put the card back.
-- The ticket list endpoint has no dates and returns no archived tickets, so the Overview shows no ages and the
-  Done lane no cards. It also does not expose a project's configured flow.
+- The ticket list endpoint has no dates and returns no archived tickets (`fetchTickets` filters archived out;
+  `setStatus` archives a ticket as it reaches `done`), so today the Done lane could never hold a card. **Required server
+  change (the one exception to the no-API-change non-goal):** the project ticket list also returns tickets closed
+  within a requested window (24 hours from the UI), each with a `closedAt` timestamp taken from the ticket's recorded
+  close event, and nothing older. The Overview still shows no ages. The list does not expose a project's
+  configured flow.
 - The tab bar and project head counts (open questions, unread mentions) are not on `/api/projects`: fetch them once
   per open project. The questions filter takes the project's folder name, not its key.
 
 ## Decisions
 
-Chris decided (2026-12-09, questionnaire): **closing stays out of the web UI.** The Done lane shows the note "Closed
-tickets move to the archive" and accepts no drops; cards move between To do, In progress and Waiting on you only.
-No server change; the human-only close guard in KIT-D044 (web UI and API architecture) stands. Rejected: closing as
-Chris through a new server path, and letting Done take drops that the server refuses in projects needing his close.
+Chris decided (2026-12-09, questionnaire): **closing stays out of the web UI.** The Done lane accepts no drops; cards
+move between To do, In progress and Waiting on you only. The human-only close guard in KIT-D044 (web UI and API
+architecture) stands. Rejected: closing as Chris through a new server path, and letting Done take drops that the
+server refuses in projects needing his close.
+
+Chris decided (2026-12-09, in conversation): **recently closed tickets show on the Done lane and age off by
+themselves**, "hours, maybe even a day after closing". Claude set the window at 24 hours.
 
 Settled by the builder check, as Claude's calls (reversible, flagged for UAT): standard four lanes only; a reason
 dialog on a backward drag; no Undo toast (the server treats an undo as a backward move needing its own reason);
@@ -217,7 +231,8 @@ rules.
 
 1. Tokens, theme, top bar, tab bar and phone switcher, project head, routes; old pages inside.
 2. Overview.
-3. Kanban with moves.
+3. Kanban with moves, and the server change that lists tickets closed in the last 24 hours (with `closedAt`) for the
+   Done lane.
 4. Questions and Mentions (project tabs, then the top bar pages with the filter).
 5. Settings tab and Home.
 6. Restyle ticket detail, all boards and settings menu; delete the old components and CSS.
