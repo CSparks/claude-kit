@@ -1,8 +1,8 @@
 .phead {
   position: sticky;
-  top: 0;
+  top: -10px;
   z-index: 5;
-  margin: -10px -10px 10px;
+  margin: -10px -10px 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -72,6 +72,8 @@
   .phead.bare { padding-bottom: 0; }
   .phead h1 { padding: 6px 0 9px; }
   .ptabs { order: 0; width: auto; margin-left: 6px; align-self: flex-end; }
+  /* The head's content sits at the shared column width on every project page, the Kanban included; the bar stays full width. */
+  .phead { top: -12px; margin-bottom: 20px; padding-inline: max(16px, calc((100% - var(--page-col-width, 1380px)) / 2 + 14px)); }
 }
 
 @container app (max-width: 640px) {
