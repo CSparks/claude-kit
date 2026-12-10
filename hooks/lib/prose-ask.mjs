@@ -114,12 +114,20 @@ const STATUS_NAME = '(?:To ?do|In progress|In review|Doing|Done|Review|Backlog|B
 const LIST_JOIN = ',\\s*(?:(?:and|or)\\s+)?';
 const STATUS_BEFORE = new RegExp(`\\b${STATUS_NAME}${LIST_JOIN}$`);
 const STATUS_AFTER = new RegExp(`^${LIST_JOIN}${STATUS_NAME}\\b`);
+// The name as the subject of a sentence about the element ("Waiting on you is large and first"), or set off as a label in bold,
+// underscores or single quotes ("the **Waiting on you** panel"). A heading's colon inside the bold ("**Waiting on you:**") is no label.
+const NAME_SUBJECT = /^\s+(?:is|are|was|were|stays|remains|comes|sits|shows|reads|has|gets|looks|appears)\b/;
+const LABEL_END = '(?=$|\\s+[a-z]|[).,;])';
+const LABEL_WRAPS = [[/[*_]+$/, new RegExp(`^[*_]+${LABEL_END}`)], [/['‘]$/, new RegExp(`^['’]${LABEL_END}`)]];
+const wrappedLabel = (before, after) => LABEL_WRAPS.some(([open, close]) => open.test(before) && close.test(after));
+
 function panelNamed(sentence, found) {
-  if (!/^(?:W|Aw)(?:aiting)\b/.test(found[0])) return false;
   const before = sentence.slice(0, found.index);
   const after = sentence.slice(found.index + found[0].length);
+  if (/^(?:waiting|awaiting)\b/i.test(found[0]) && wrappedLabel(before, after)) return true;
+  if (!/^(?:W|Aw)(?:aiting)\b/.test(found[0])) return false;
   if (/^\s+to\b/i.test(after)) return false;
-  return NAME_LEAD.test(before) || STATUS_BEFORE.test(before) || STATUS_AFTER.test(after) || NAME_TRAIL.test(after);
+  return NAME_LEAD.test(before) || STATUS_BEFORE.test(before) || STATUS_AFTER.test(after) || NAME_TRAIL.test(after) || NAME_SUBJECT.test(after);
 }
 
 function negatedBefore(sentence, index) {
