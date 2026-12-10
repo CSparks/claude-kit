@@ -83,10 +83,9 @@ test('All boards: every project with its open count', { skip: !browser }, async 
   noCodes(text, 'All boards');
 });
 
-test('a project board holds every ticket of its store', { skip: !browser }, async () => {
-  const { text } = await page('/p/AYD/kanban', { until: '7 tickets' });
-  assert.match(text, /Alpha Yard board/);
-  assert.match(text, /7 tickets/);
+test('a project board shows the four lanes with the counts of its store', { skip: !browser }, async () => {
+  const { text } = await page('/p/AYD/kanban', { until: 'Nothing closed in the last day' });
+  assert.match(text, /To do\s*2[\s\S]*In progress\s*2[\s\S]*Waiting on you\s*2[\s\S]*Done\s*0/);
   noCodes(text, 'the project board');
 });
 

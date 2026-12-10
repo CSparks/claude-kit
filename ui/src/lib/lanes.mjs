@@ -35,7 +35,7 @@ export const DONE_WINDOW_HOURS = 24;
 export const MOVE_TOAST_MS = 4000;
 export const DONE_EMPTY = 'Nothing closed in the last day';
 
-const DONE_STATUS = 'done';
+export const DONE_STATUS = 'done';
 
 // What a move needs: nothing, a refusal (Done takes and gives no cards), a reason (a backward move), or a direct move.
 export function planMove(from, to) {

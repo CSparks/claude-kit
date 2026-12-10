@@ -12,6 +12,7 @@ export declare const TYPE_FILTERS: readonly ['all', 'bug', 'feature', 'tech-debt
 export declare const DONE_WINDOW_HOURS: 24;
 export declare const MOVE_TOAST_MS: 4000;
 export declare const DONE_EMPTY: 'Nothing closed in the last day';
+export declare const DONE_STATUS: 'done';
 export declare function planMove(from: string, to: string): MoveOutcome;
 export declare function moveTargets(from: string): Lane[];
 export declare function sortDone<T extends { id: string; closedAt?: string }>(tickets: T[]): T[];

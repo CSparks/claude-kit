@@ -68,9 +68,13 @@ export function getProjects(): Promise<ProjectSummary[]> {
 }
 export const getWaiting = () => request<WaitingGroup[]>('/waiting');
 
-export function getTickets(key: string, status?: string) {
-  const query = status ? `?status=${encodeURIComponent(status)}` : '';
-  return request<TicketListItem[]>(`/projects/${key}/tickets${query}`);
+// `closedWithinHours` adds the tickets closed in that window (each with `closedAt`) to the open ones.
+export function getTickets(key: string, opts: { status?: string; closedWithinHours?: number } = {}) {
+  const params = new URLSearchParams();
+  if (opts.status) params.set('status', opts.status);
+  if (opts.closedWithinHours) params.set('closedWithinHours', String(opts.closedWithinHours));
+  const query = params.toString();
+  return request<TicketListItem[]>(`/projects/${key}/tickets${query ? `?${query}` : ''}`);
 }
 
 export function getTicket(key: string, id: string, agent?: string) {

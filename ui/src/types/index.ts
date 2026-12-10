@@ -33,6 +33,7 @@ export interface TicketListItem {
   priority: string;
   title: string;
   milestone: string | null;
+  closedAt?: string; // UTC ISO minute; present only on tickets returned by the closed-in-the-last-N-hours window
 }
 
 // GET /api/projects/:key/{questions,decisions,inbox,notes} (services/projects.mjs storeItem).

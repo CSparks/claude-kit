@@ -6,6 +6,7 @@
 import { useState, type FormEvent } from 'react';
 import { createTicket, ApiError } from '../../services/api';
 import type { ProjectSummary } from '../../types';
+import './NewTicketForm.css';
 
 const FALLBACK_TYPE = 'feature';
 const FALLBACK_PRIORITY = 'medium';

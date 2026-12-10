@@ -1,7 +1,7 @@
 // ui-fixture — writes a small project store for a web UI browser test, with invented titles.
 //
 //   writeUiStore(base, projects)  -> { projects: { [folder]: repoPath } }, the registry object for startServer
-//     FixtureProject = { folder, key, displayName?, uat?: 'required', broken?: boolean,
+//     FixtureProject = { folder, key, displayName?, uat?: 'required' | 'none', broken?: boolean,   (no `uat`: the kit default, required)
 //       tickets: [{ status, priority?, type?, title?, history?: string[], archived?: boolean, landed?: boolean }] }
 //     ticket ids are `<key>-T001`, `<key>-T002`, ... in list order; `history` entries are whole History lines
 //     (`- [<stamp>] (status) review → done`); `archived` puts the file in the archive folder; `landed` adds a (landed) line;
