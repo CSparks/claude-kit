@@ -45,7 +45,7 @@ const isCommit = commit !== null;
 // `git add -A` / `git add .` with no pathspec limit. -A is TREE-WIDE regardless of cwd, so in
 // the shared data repo it stages every project's subtree, not the one being worked (KIT-T230).
 // KIT-T1159: one parser (commit-files.mjs) reads every add, `-c k=v`, `--git-dir` and `stage` forms included.
-const adds = sameCommandAdds(command);
+const adds = sameCommandAdds(command, { shell });
 const isBareAdd = adds.includes('.');
 if (!isCommit && !isBareAdd) process.exit(0);
 

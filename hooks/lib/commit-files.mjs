@@ -1,8 +1,9 @@
 // The files a `git commit` would include, from `git status --porcelain -uall -- <paths>` (KIT-T1020, KIT-T1158, KIT-T1159).
 //   pathspecFiles(porcelain, { staged })  -> string[]  the entries a pathspec commit takes; untracked entries only when `staged`
 //   pathspecStatus(root, paths)           -> string  the porcelain of `paths`, untracked directories listed file by file
-//   sameCommandAdds(command)              -> string[]  the pathspecs of every `git add` or `git stage` in the command
-//     ('.' for a bare add, -A or -u with no pathspec, a --pathspec-from-file add, a pathspec holding a variable or a find `{}`, and any add the
+//   sameCommandAdds(command, { shell })   -> string[]  the pathspecs of every `git add` or `git stage` in the command; a variable the
+//     command itself provably assigns (shell-variables.mjs assignedValues, KIT-T1562) is read as the literal bash expands it to
+//     ('.' for a bare add, -A or -u with no pathspec, a --pathspec-from-file add, a pathspec holding any other variable or a find `{}`, and any add the
 //     parser cannot place: it fails closed; a grouping `(`, `$(` or backtick around the add is read through)
 // A `git add` earlier in the SAME command has not run when the commit gate does: its pathspecs name files the commit will
 // carry, and `status -uall` lists them as files, never as a collapsed `dir/`.
@@ -12,6 +13,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { blindSegments, segments, shellArgs } from './shell-segments.mjs';
+import { assignedValues, expandVariables } from './shell-variables.mjs';
 
 const UNTRACKED = '??';
 const STATUS_COLUMNS = 'XY '.length;
@@ -87,9 +89,10 @@ function segmentAdds(text) {
   return ADD_VERBS.has(sub) ? addPathspecs(words.slice(subAt + 1)) : [];
 }
 
-export function sameCommandAdds(command) {
+export function sameCommandAdds(command, { shell = 'bash' } = {}) {
   const text = String(command);
-  const parts = segments(text);
-  const pieces = parts.ambiguous ? blindSegments(text) : parts;
-  return [...new Set([...pieces].flatMap(({ text: segment }) => segmentAdds(segment)))];
+  const parts = segments(text, { shell });
+  if (parts.ambiguous) return [...new Set([...blindSegments(text)].flatMap(({ text: segment }) => segmentAdds(segment)))];
+  const values = assignedValues(parts, shell);
+  return [...new Set([...parts].flatMap((seg) => segmentAdds(expandVariables(seg.text, values.get(seg), shell))))];
 }
