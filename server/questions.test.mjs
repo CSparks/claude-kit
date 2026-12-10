@@ -139,7 +139,7 @@ test('free text is shown as text: a script tag in a question never runs (real he
   const pagePort = await freePort();
   const pageServer = await startServerProcess(pagePort);
   try {
-    const dom = await renderedHtml(browser, `http://127.0.0.1:${pagePort}/questions`, { until: 'class="question-words"', limitMs: PAGE_LIMIT_MS });
+    const dom = await renderedHtml(browser, `http://127.0.0.1:${pagePort}/questions?sel=${ids.seen}`, { until: 'class="question-words"', limitMs: PAGE_LIMIT_MS });
     assert.match(dom, /Your questions/, 'the Questions page rendered');
     assert.match(dom, /class="question-words"/);
     assert.ok(dom.includes('&lt;script&gt;document.title = "pwned"&lt;/script&gt;'), 'the tag is text in the page');

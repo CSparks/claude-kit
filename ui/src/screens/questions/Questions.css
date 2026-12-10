@@ -1,0 +1,76 @@
+/* The Questions screen. Narrow: one column, the chosen row opens its thread under itself, the page scrolls. Wide (900px and
+   over): the screen fills the window; the list sits left and the thread right, each scrolling on its own. No amber here:
+   open is an outline chip, a new answer is an ink dot and a bold title. */
+
+.qs { display: flex; flex-direction: column; }
+
+.qs .questions-filters { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.qs .questions-filters label { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; font-weight: 600; }
+.qs .questions-filters label:first-child { flex: 1 1 260px; max-width: 420px; }
+.qs .questions-filters input, .qs .questions-filters select { min-height: 36px; padding: 6px 11px; border-radius: 8px; font-weight: 400; }
+.qs .questions-filters input { flex: 1; min-width: 0; }
+.qs .seg { display: flex; gap: 2px; max-width: 100%; padding: 3px; border-radius: 9px; background: var(--panel); overflow-x: auto; }
+.qs .seg button { padding: 5px 11px; border: 0; border-radius: 7px; background: none; color: var(--dim); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.qs .seg button.on { background: var(--ink); color: var(--panel); }
+.qs .questions-new { align-self: flex-start; margin-bottom: 10px; }
+
+.qm { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.qm .panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.qm .ph { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px 6px; }
+.qm .ph h2 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--dim); }
+.qm .ph .n { font-size: 12px; font-weight: 600; color: var(--dim); }
+.qm .list { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 8px; }
+.qm .empty { padding: 8px 10px; color: var(--dim); font-size: 13px; }
+.qm .qlist .pager { flex: none; margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); }
+
+.qrow { border-radius: 8px; }
+.qrow.sel { background: var(--panel2); }
+.qhead { display: flex; flex-direction: column; align-items: stretch; gap: 3px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.qhead:hover { background: var(--hover); }
+.qrow .meta { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11.5px; color: var(--dim); }
+.qrow .proj { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.qrow .age { flex: none; margin-left: auto; }
+.qrow .question-words { overflow-wrap: anywhere; font-weight: 500; color: var(--ink); }
+.qrow:not(.sel) .question-words { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.qrow.unread .question-words { font-weight: 750; }
+.qrow .mk { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+
+.qm .stat { flex: none; padding: 1px 7px; border-radius: 5px; font-size: 11.5px; font-weight: 800; }
+.qm .stat.open { box-shadow: inset 0 0 0 1px var(--dim); color: var(--dim); }
+.qm .stat.answered { background: rgba(46, 156, 109, 0.16); color: var(--done); }
+.qm .stat.dismissed { background: var(--panel2); color: var(--dim); }
+
+.qm .thread { padding: 16px 20px; overflow: auto; }
+.qm .thread .question-words { margin: 0 0 6px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; }
+.qm .thread .full { margin: 0 0 16px; color: var(--dim); }
+.inl { padding: 2px 12px 12px 30px; }
+
+.ans { max-width: 72ch; margin: 14px 0; padding: 2px 0 2px 14px; border-left: 3px solid var(--done); }
+.ans p { margin: 0 0 4px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ans small { color: var(--dim); }
+.ans.none { border-color: var(--line); color: var(--dim); }
+.qm .note { color: var(--dim); }
+.question-earlier, .question-message { max-width: 72ch; margin: 10px 0; color: var(--dim); }
+.question-earlier summary, .question-message summary { cursor: pointer; }
+.question-earlier .ans { margin-left: 4px; }
+.question-message p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+
+.search-hit { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 2px; }
+
+@media (pointer: coarse) {
+  .qs .seg button, .qhead { min-height: 44px; }
+}
+
+@container app (max-width: 899px) {
+  .qm .thread { display: none; }
+}
+
+@container app (min-width: 900px) {
+  .body:has(.qs) { display: flex; flex-direction: column; overflow: hidden; }
+  .body:has(.qs) > .phead { flex: none; }
+  .qs { flex: 1; min-height: 0; }
+  .qm { flex: 1; min-height: 0; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
+  .qm .panel { overflow: hidden; }
+  .qm .thread { overflow: auto; }
+  .inl { display: none; }
+}
