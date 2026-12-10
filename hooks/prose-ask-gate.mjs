@@ -26,6 +26,7 @@ import { firstSighting } from './block-once.mjs';
 import { adopted, excludeFooter, gitRoot, markerExcludedLines, pathExcluded, payload, unboundedRoot } from './lib.mjs';
 import { brainstormingActive } from './lib/active-skill.mjs';
 import { proseAskMatches } from './lib/prose-ask.mjs';
+import { rewordingFor } from './lib/prose-ask-rewording.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls, turnText } from './lib/turn-text.mjs';
 
@@ -68,7 +69,18 @@ const message = ({ sentence, phrase }) => [
   '"Open for you:", "Decisions for you:") with list items under it is the same ask: each item is a ready decision, so send ONE AskUserQuestion',
   '(one question per decision, summary first, recommended option first) and keep the rollup to what happened (KIT-T1312).',
   'The fix: make the call and report it, or send AskUserQuestion.',
+  ...describingLines(phrase),
 ].join('\n');
+
+// When nothing waits on him and the sentence only describes (what an agent will report, what runs next), the wording that
+// passes names who acts instead of addressing him (KIT-T1883).
+function describingLines(phrase) {
+  const { kind, example } = rewordingFor(phrase);
+  return [
+    `If nothing waits on him and the sentence only describes ${kind}, name who acts and say it without addressing him, for example:`,
+    `  "${example}"`,
+  ];
+}
 
 const filing = (root, sessionId, { sentence, phrase }) => {
   const project = basename(root);
