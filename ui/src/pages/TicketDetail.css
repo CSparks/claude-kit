@@ -16,7 +16,9 @@
 .crumb-current { font-family: var(--mono); color: var(--ink); }
 
 .detail-header { margin-bottom: 18px; }
-.detail-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.crumb-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
+.crumb-row .crumbs { margin-bottom: 0; }
+.detail-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-left: auto; }
 .detail-header h1 { margin: 3px 0; font-size: 30px; font-weight: 800; line-height: 1.2; letter-spacing: -0.025em; overflow-wrap: anywhere; }
 .detail-id { font-family: var(--mono); font-size: 13px; color: var(--dim); }
 .detail-milestone {

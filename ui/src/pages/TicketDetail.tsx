@@ -52,21 +52,23 @@ export default function TicketDetail() {
 
   return (
     <div className="ticket-detail">
-      <nav className="crumbs">
-        <Link to="/">Waiting</Link>
-        <span>›</span>
-        <Link to={`/p/${key}`}>{projectName}</Link>
-        <span>›</span>
-        <span className="crumb-current">{id}</span>
-      </nav>
-
-      <header className="detail-header">
+      <div className="crumb-row">
+        <nav className="crumbs">
+          <Link to="/">Waiting</Link>
+          <span>›</span>
+          <Link to={`/p/${key}`}>{projectName}</Link>
+          <span>›</span>
+          <span className="crumb-current">{id}</span>
+        </nav>
         <div className="detail-badges">
           <StatusBadge status={data.status} />
           <PriorityBadge priority={data.priority} />
           <TypeBadge type={data.type} />
           {data.milestone && <span className="detail-milestone">{data.milestone}</span>}
         </div>
+      </div>
+
+      <header className="detail-header">
         <h1>{data.title}</h1>
         <div className="detail-id">{data.id}</div>
       </header>
