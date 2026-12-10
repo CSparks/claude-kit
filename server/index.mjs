@@ -6,7 +6,8 @@
 // replaces it when a newer runtime is published. A second start finds the port taken and ends quietly: one server per machine.
 // This process answers the browser; the slow reads of the project stores run in a child process (backend.mjs) behind a pool
 // that keeps the last answers (lib/backend-pool.mjs), so the questions and the page never wait on them.
-// The React/Vite client (http://localhost:5173) is the CORS-allowed origin in development.
+// This is the data API; the page to open is the Vite page server on 5173 (hooks/lib/vite-dev.mjs), which proxies /api here.
+// ui/dist is not committed: this process builds it after it listens when it has none (lib/ui-on-demand.mjs).
 
 import http from 'node:http';
 import { basename, join } from 'node:path';
@@ -15,7 +16,8 @@ import { resolveConfig } from './config.mjs';
 import { buildApp } from './app.mjs';
 import { createBackend } from './lib/backend-pool.mjs';
 import { ROOT, startResident } from './resident.mjs';
-import { staticUiRoutes } from './lib/static-ui.mjs';
+import { uiIsBuilt } from './lib/static-ui.mjs';
+import { buildUiIfMissing } from './lib/ui-on-demand.mjs';
 import { warmPaths } from './routes/backend-proxy.mjs';
 
 const BIND_RETRY_MS = 300;
@@ -35,8 +37,9 @@ function listen(retriesLeft) {
     startResident({ server, port: server.address().port });
     backend.start();
     backend.warm(warmPaths());
-    const uiState = staticUiRoutes(config.uiDist) ? `UI at http://${config.host}:${config.port}/` : 'no ui/dist build';
-    process.stdout.write(`claude-kit web UI listening on http://${config.host}:${config.port} (${uiState})\n`);
+    const uiState = uiIsBuilt(config.uiDist) ? `built UI at http://${config.host}:${config.port}/` : 'no ui/dist build yet, building it';
+    process.stdout.write(`claude-kit web UI listening on http://${config.host}:${config.port} (${uiState}; the page to open is the Vite page server on port 5173)\n`);
+    buildUiIfMissing({ uiDist: config.uiDist, dir: webDir() }).catch(() => {});
   });
 }
 

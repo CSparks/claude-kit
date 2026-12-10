@@ -9,12 +9,14 @@
 //   - Else a Claude process exists (server/lib/claude-running.mjs): stay.
 //   - Else end once no Claude process has been seen for GONE_MS in a row. Sessions left open overnight keep it up.
 // The lease (`server.json`) names this process; hooks read it to know a server is up and remove nothing.
+// Ending also ends the Vite page server the hooks started (hooks/lib/vite-dev.mjs); a replacement by a newer runtime leaves it up.
 
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { activeAgeMs, readLease, releaseStartLock, touchActive, webDir } from '../hooks/lib/web-ui.mjs';
+import { stopVite } from '../hooks/lib/vite-dev.mjs';
 import { claudeRunningAsync } from './lib/claude-running.mjs';
 
 const MINUTE_MS = 60 * 1000;
@@ -65,7 +67,7 @@ export function startResident({ server, port, dir = webDir() }) {
   writeLease(dir, port);
   releaseStartLock(dir);
   touchActive(dir);
-  const leave = (code = 0) => { removeOwnLease(dir); process.exit(code); };
+  const leave = (code = 0) => { removeOwnLease(dir); stopVite(dir); process.exit(code); };
   process.on('SIGTERM', () => leave());
   process.on('SIGINT', () => leave());
   process.on('exit', () => removeOwnLease(dir));

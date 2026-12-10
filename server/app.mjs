@@ -2,7 +2,7 @@
 // ephemeral port and the entry point owns the 127.0.0.1 bind). The first middleware is the Host
 // check, so nothing below it (static files, the event stream, health, every route) answers a
 // request that is not addressed to this server; writes must come from its own page as JSON.
-// CORS exists only while the Vite development server is in use (config.corsOrigin); JSON bodies
+// CORS and writes are open to the Vite page server's origins only (config.corsOrigin); JSON bodies
 // are parsed for the write endpoints. config.role picks the part this process serves: 'front'
 // (what the browser talks to), 'backend' (the slow store reads, token-guarded), or all of it.
 

@@ -26,7 +26,6 @@ import { referencedRuntimes } from './runtime-refs.mjs';
 import { CHILD_OPTIONS, gitOrThrow, stopProcessesUnder, sweepScratch, withPublishLock } from './runtime-publish-guard.mjs';
 import { claimFollowup, finishFollowup, followupFiles, readFollowup } from './publish-followup.mjs';
 import { followupSuite } from './publish-suite.mjs';
-import { distIsStale } from './ui-sources.mjs';
 
 const PUBLISH_SCRIPT = 'publish:runtime';
 const DEFAULT_KEEP = 3;
@@ -159,7 +158,6 @@ function publishMain(repo, runtimeRoot, keep) {
 export function guardedPublish({ installed, ...options }) {
   const { refuse, warn } = publishCheck({ repo: options.repo, installed });
   for (const w of warn) process.stderr.write(`runtime-publish: ${w}\n`);
-  if (existsSync(join(options.repo, 'ui', 'package.json')) && distIsStale(join(options.repo, 'ui'))) refuse.push('ui/dist is older than the web UI sources: run `npm run ui:build` and commit ui/dist (scripts/ui-sources.mjs)');
   if (refuse.length) throw new Error(`refusing to publish; \`current\` is unchanged.\n  - ${refuse.join('\n  - ')}`);
   return publishRuntime(options);
 }

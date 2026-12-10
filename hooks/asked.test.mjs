@@ -15,6 +15,7 @@ import { writeConfig } from './lib/asked-store.mjs';
 import { pagePath, questionsUrl, writePage } from './lib/asked-page.mjs';
 import { webDir } from './lib/web-ui.mjs';
 
+process.env.CLAUDE_KIT_REGISTRY = ENV.CLAUDE_KIT_REGISTRY;
 const { ok, done } = reporter('asked');
 const RUN = `${process.pid}-${Date.now()}`;
 const home = ENV.CLAUDE_HOME;

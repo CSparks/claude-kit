@@ -3,17 +3,18 @@
 //
 //   pagePath(dir)     -> the page's fixed path, `<store>/index.html`
 //   writePage(dir)    -> writes index.html and data.js when they differ; returns the page path
-//   questionsUrl(dir) -> the Questions section's address, from the web UI's lease beside the store
+//   questionsUrl(dir) -> the Questions section's address: the Vite page, else the resident server's lease address
 //   questionsLine(dir) -> the one line for a session start and `/standup`, or '' when there is nothing to say
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { summaryLine } from './asked-store.mjs';
-import { webDir, webUrl } from './web-ui.mjs';
+import { pageUrl } from './vite-dev.mjs';
+import { webDir } from './web-ui.mjs';
 
 export const pagePath = (dir) => join(dir, 'index.html');
 
-export const questionsUrl = (dir) => webUrl(webDir(dirname(dir)), '/questions');
+export const questionsUrl = (dir) => pageUrl(webDir(dirname(dir)), '/questions');
 
 /** The session-start and `/standup` line, pointing at the web UI. */
 export const questionsLine = (dir) => summaryLine(dir, questionsUrl(dir));

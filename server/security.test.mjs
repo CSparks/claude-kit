@@ -81,6 +81,21 @@ test('a write from another site is refused: foreign Origin, cross-site or same-s
   }
 });
 
+test('with the default config the Vite page server may write through its proxy, and no other origin on its port or elsewhere may', async () => {
+  const pageServer = http.createServer(buildApp(resolveConfig({ discovery: createStaticDiscovery([]), dbPath: join(base, 'cache.db'), uiDist: ui, webDir })));
+  await new Promise((resolve) => pageServer.listen(0, '127.0.0.1', resolve));
+  const pagePort = pageServer.address().port;
+  const write = (headers) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: pagePort, method: 'POST', path: '/api/mentions/ack-all', agent: false, headers: { Host: `127.0.0.1:${pagePort}`, ...json, ...headers } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject);
+    req.end('{}');
+  });
+  try {
+    for (const origin of ['http://127.0.0.1:5173', 'http://localhost:5173']) assert.equal(await write({ Origin: origin, 'Sec-Fetch-Site': 'same-origin' }), 200, origin);
+    for (const origin of ['http://127.0.0.1:5174', 'http://localhost:3000', 'http://evil.example']) assert.equal(await write({ Origin: origin, 'Sec-Fetch-Site': 'same-origin' }), 403, origin);
+  } finally { pageServer.closeAllConnections(); pageServer.close(); }
+});
+
 test('a write must be JSON, with a body or without: a form post is refused', async () => {
   for (const headers of [{ 'Content-Type': 'application/x-www-form-urlencoded' }, { 'Content-Type': 'text/plain' }, { 'Content-Type': 'multipart/form-data; boundary=x' }, {}]) {
     const r = await call('POST', '/api/mentions/ack-all', { headers, body: headers['Content-Type'] ? 'a=b' : undefined });

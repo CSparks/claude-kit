@@ -5,7 +5,7 @@
 //   tokenGuard(token)        -> the backend process refuses any request that does not carry its parent's token
 //   writeGuard({ origin? })  -> refuses a write (any method but GET or HEAD) from another site or that is not JSON
 //   fromOtherSite(req)       -> true for a request the browser marks cross-site or same-site
-// `origin` is the Vite development origin, allowed only while the development server is in use (KIT_WEB_DEV=1).
+// `origin` is the page origin (or a list) of the Vite page server that proxies /api here (config.corsOrigin); no other site writes.
 
 import { STATUS } from './status.mjs';
 
@@ -19,7 +19,7 @@ const refuse = (res, status, code, message) => res.status(status).json({ error: 
 
 export const fromOtherSite = (req) => OTHER_SITE.has(String(req.headers['sec-fetch-site'] || '').toLowerCase());
 
-const ownOrigins = (port, extra) => [...HOSTS.map((h) => `http://${h}:${port}`), ...(extra ? [extra] : [])];
+const ownOrigins = (port, extra) => [...HOSTS.map((h) => `http://${h}:${port}`), ...extra];
 
 export function hostGuard() {
   return (req, res, next) => {
@@ -39,11 +39,12 @@ export function tokenGuard(token) {
 }
 
 export function writeGuard({ origin } = {}) {
+  const pageOrigins = [origin ?? []].flat();
   return (req, res, next) => {
     if (READ_METHODS.has(req.method)) return next();
-    if (fromOtherSite(req) && !(origin && req.headers.origin === origin)) return refuse(res, STATUS.FORBIDDEN, 'bad_origin', 'a write must come from this server\'s own page');
+    if (fromOtherSite(req) && !pageOrigins.includes(req.headers.origin)) return refuse(res, STATUS.FORBIDDEN, 'bad_origin', 'a write must come from this server\'s own page');
     const sent = req.headers.origin;
-    if (sent !== undefined && !ownOrigins(req.socket.localPort, origin).includes(sent)) return refuse(res, STATUS.FORBIDDEN, 'bad_origin', 'a write must come from this server\'s own page');
+    if (sent !== undefined && !ownOrigins(req.socket.localPort, pageOrigins).includes(sent)) return refuse(res, STATUS.FORBIDDEN, 'bad_origin', 'a write must come from this server\'s own page');
     if (!JSON_TYPE.test(String(req.headers['content-type'] || ''))) return refuse(res, STATUS.UNSUPPORTED_MEDIA, 'json_required', 'a write must be sent as application/json');
     return next();
   };

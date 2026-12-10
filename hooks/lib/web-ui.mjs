@@ -8,6 +8,8 @@
 //   touchActive(dir)                     -> a hook or request ran: the server stays up
 //   readLease(dir) / liveLease(dir)      -> { pid, port, root, startedAt }; live = the process still exists
 //   webUrl(dir, path?)                   -> the server's address (its lease port, else the default port)
+//   pidAlive(pid)                        -> true while that process exists
+//   takeLock(dir, name, now?, staleMs?) / releaseLock(dir, name) -> a lock file one caller at a time holds; a stale one is taken over
 //   ensureUp({ dir, serverFile })        -> 'running' | 'started' | 'busy' | 'failed': starts the server when there is no live lease
 //   addressTold(dir) / markAddressTold(dir) -> Chris has been told the address once
 
@@ -81,14 +83,15 @@ export function liveLease(dir) {
 
 export const webUrl = (dir, path = '/') => `http://${HOST}:${readLease(dir)?.port ?? DEFAULT_PORT}${path}`;
 
-function takeStartLock(dir, now) {
-  const lock = join(dir, STARTING);
+/** Takes the lock file `name` under `dir` unless a holder younger than `staleMs` has it; true when this caller holds it. */
+export function takeLock(dir, name, now = Date.now(), staleMs = START_LOCK_MS) {
+  const lock = join(dir, name);
   try {
     writeFileSync(lock, String(process.pid), { flag: 'wx' });
     return true;
   } catch {
     try {
-      if (now - statSync(lock).mtimeMs < START_LOCK_MS) return false;
+      if (now - statSync(lock).mtimeMs < staleMs) return false;
       rmSync(lock, { force: true });
       writeFileSync(lock, String(process.pid), { flag: 'wx' });
       return true;
@@ -98,7 +101,11 @@ function takeStartLock(dir, now) {
   }
 }
 
-export const releaseStartLock = (dir) => rmSync(join(dir, STARTING), { force: true });
+export const releaseLock = (dir, name) => rmSync(join(dir, name), { force: true });
+
+const takeStartLock = (dir, now) => takeLock(dir, STARTING, now);
+
+export const releaseStartLock = (dir) => releaseLock(dir, STARTING);
 
 /** Starts the server detached and hidden unless a live lease exists; two callers at once start one (the lock, then the port). */
 export function ensureUp({ dir, serverFile, now = Date.now() }) {
