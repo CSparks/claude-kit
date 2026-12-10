@@ -189,7 +189,10 @@ try {
   ok('cp blocks: a nested subshell is not trusted', gate(`SP="${scratch}"; ((bash x)); cp src/a.cpp "$SP/b.cpp"`, 'Bash') === BLOCK);
   ok('cp blocks: an assignment alone in a subshell is no command', gate(`SP="${scratch}"; (A=1); cp src/a.cpp "$SP/b.cpp"`, 'Bash') === BLOCK);
   ok('cp blocks: a function named like a safe child', gate(`SP="${scratch}"; bash() { SP=src; }; cp src/a.cpp "$SP/b.cpp"`, 'Bash') === BLOCK);
-  ok('rm blocks: its operand is judged as written, never through a variable', gate(`SP="${scratch}"; rm -rf $SP/after.cpp`, 'Bash') === BLOCK);
+  ok('rm blocks: an unquoted variable whose value the shell splits (a space) is unresolved, never named through its assignment', gate(`SP="${scratch}"; rm -rf $SP/after.cpp`, 'Bash') === BLOCK);
+  const plainScratch = tmpDir('kit-plain-scratch-').replace(/\\/g, '/');
+  ok('rm passes: an unquoted variable holding a plain scratch path resolves outside the repo', gate(`SP=${plainScratch}; rm -rf $SP/after.cpp`, 'Bash') === PASS);
+  ok('rm blocks: an unquoted variable holding a plain source path resolves to it', gate('SP=src; rm -rf $SP/after.cpp', 'Bash') === BLOCK);
   ok('cp passes: a trailing semicolon after the copy', gate(`SP="${scratch}"; cp src/a.cpp "$SP/b.cpp";`, 'Bash') === PASS);
   ok('cp passes: only the assignment and the copy', gate(`SP="${scratch}"; cp src/a.cpp "$SP/b.cpp"`, 'Bash') === PASS);
   ok('cp blocks: an unresolved destination variable', gate('cp src/a.cpp "$UNKNOWN/b.cpp"', 'Bash') === BLOCK);

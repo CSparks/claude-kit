@@ -60,7 +60,9 @@ try {
   for (const found of hits) {
     // The hit's own directory: the `cd` segments before its segment, not where the whole command ends.
     const cwd = found.from || commandCwd(command, process.cwd(), { upto: found.segment, shell });
-    const named = namedPath(found);
+    // A delete operand the scan left unresolved (the shell would split or glob the value, or nothing proves it) keeps its
+    // refusal: naming it through the assignment would read one path where the shell removes others (KIT-T1882).
+    const named = found.unresolved ? found.path : namedPath(found);
     if (named !== found.path && !isSourcePath(toPath(named))) continue; // the variable holds a build-output or temp path
     const file = resolve(cwd, toPath(named));
     let root = '';
