@@ -5,7 +5,6 @@
 // readable centered column.
 
 import { Outlet, Routes, Route, useLocation } from 'react-router-dom';
-import { NavBar } from './components/nav/NavBar';
 import { AppShell } from './shell/AppShell';
 import WaitingBoard from './pages/WaitingBoard';
 import AllBoards from './pages/AllBoards';
@@ -34,7 +33,7 @@ function PageColumn() {
 export default function App() {
   return (
     <Routes>
-      <Route element={<AppShell tabs={<NavBar />} />}>
+      <Route element={<AppShell />}>
         <Route element={<PageColumn />}>
           <Route path="/" element={<WaitingBoard />} />
           <Route path="/all" element={<AllBoards />} />

@@ -166,11 +166,20 @@ export interface Mention {
   unread: boolean;
 }
 
+// One project's mention totals in the inbox payload; every project is listed (services/mentions.mjs collectMentions).
+export interface MentionProject {
+  key: string;
+  name: string;
+  total: number;
+  unread: number;
+}
+
 // GET /api/mentions — the inbox payload (services/mentions.mjs collectMentions).
 export interface MentionsResponse {
   agent: string;
   unreadCount: number;
   mentions: Mention[];
+  projects: MentionProject[];
 }
 
 // POST /api/mentions/ack response (services/mentions.mjs ackMention).

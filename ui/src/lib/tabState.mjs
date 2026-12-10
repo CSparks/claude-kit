@@ -3,7 +3,8 @@
 // (initialTabs); unpinned tabs do not.
 
 export function initialTabs(pinned) {
-  return { open: [...pinned], pinned: [...pinned] };
+  const keys = [...new Set(pinned)];
+  return { open: [...keys], pinned: [...keys] };
 }
 
 export function openTab(state, key) {

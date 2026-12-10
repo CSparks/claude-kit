@@ -1,7 +1,8 @@
 // tabs.test.mjs — every view of the web UI, opened in a real headless browser against a filled test store, shows what the store
 // holds and never a project's letter code (KIT-T1838, KIT-D186). The real entry point runs as its own process, as published.
-// The store: three projects whose folder names differ from their codes (a fourth has a broken ticket file), one pinned project
-// that no longer exists, and one question. A tab that shows nothing, fewer items than the store holds, or a code fails.
+// The store: three projects whose folder names differ from their codes, one with a broken ticket file, two with long names
+// (they fill the tab bar), one pinned project that no longer exists, and one question. A tab that shows nothing, fewer items
+// than the store holds, or a code fails. The project tab bar, its + Project list and the phone switcher are covered here.
 // Run: node --test server/tabs.test.mjs
 
 import { test, before, after } from 'node:test';
@@ -10,8 +11,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
-import { assertInside, assertNoOverflow, layoutProbe } from './layout-probe.mjs';
-import { click, clickText } from './page-actions.mjs';
+import { assertInside, assertMinSize, assertNoOverflow, layoutProbe } from './layout-probe.mjs';
+import { click, clickText, waitForText } from './page-actions.mjs';
 import { startServer } from './test-server.mjs';
 import { writeUiStore } from './ui-fixture.mjs';
 
@@ -29,7 +30,12 @@ const PROJECTS = [
   { folder: 'beta-works', key: 'BWK', name: 'Beta Works', tickets: tickets('todo', 'doing', 'review') },
   { folder: 'gamma-lab', key: 'GLB', name: 'Gamma Lab', tickets: [] },
   { folder: 'bad-store', key: 'BAD', name: 'Bad Store', tickets: [], broken: true },
+  { folder: 'meridian-harbour-logistics-planning-office', key: 'LONGA', name: 'Meridian Harbour Logistics Planning Office', tickets: [] },
+  { folder: 'northern-coastline-freight-consolidation-programme', key: 'LONGB', name: 'Northern Coastline Freight Consolidation Programme', tickets: [] },
 ];
+const SIX_PINS = `localStorage.setItem('kit:pinned-project-tabs', '${JSON.stringify(PROJECTS.map((p) => p.key))}')`;
+const NO_PINS = "localStorage.removeItem('kit:pinned-project-tabs')";
+const LONGB_NAME = PROJECTS.find((p) => p.key === 'LONGB').name;
 const WAITING = PROJECTS.flatMap((p) => p.tickets).filter((t) => t.status === 'review').length;
 const TICKET_ID = /\b[A-Z]{2,5}-[TDQN]\d+\b/g;
 
@@ -63,10 +69,10 @@ test('the start page lists the waiting items of the store, under proper project 
   noCodes(text, 'the start page');
 });
 
-test('the project dropdown lists every project by its proper name, also the one with a broken ticket file', { skip: !browser }, async () => {
-  const { text } = await page('/', { until: 'across 2 projects', actions: [click('.secondary-nav .dropdown-trigger')] });
-  for (const { name } of PROJECTS) assert.match(text, new RegExp(name), `the dropdown lacks ${name}: ${text.replace(/\s+/g, ' ').slice(0, 400)}`);
-  noCodes(text, 'the dropdown');
+test('+ Project lists every project by its proper name, also the one with a broken ticket file', { skip: !browser }, async () => {
+  const { text } = await page('/', { until: 'class="padd', actions: [click('.padd'), waitForText(LONGB_NAME)] });
+  for (const { name } of PROJECTS) assert.match(text, new RegExp(name), `the list lacks ${name}: ${text.replace(/\s+/g, ' ').slice(0, 400)}`);
+  noCodes(text, 'the project list');
 });
 
 test('All boards: every project with its open count', { skip: !browser }, async () => {
@@ -103,12 +109,79 @@ test('project settings, mentions and questions open with data', { skip: !browser
   noCodes(questions.text, 'the questions page');
 });
 
-test('pins: a pinned project keeps its tab under its name, a pinned project that is gone says so, and with no pin no project tab shows', { skip: !browser }, async () => {
-  const pinned = await page('/', { until: 'across 2 projects', beforeLoad: `localStorage.setItem('kit:pinned-project-tabs', '${PINS}')` });
-  const tabs = [...pinned.html.matchAll(/<span class="tab-label">([^<]*)</g)].map((m) => m[1]);
-  assert.deepEqual(tabs, ['Alpha Yard', 'Project not found'], `the pinned tabs, from ${pinned.html.slice(pinned.html.indexOf('tabbar'), pinned.html.indexOf('tabbar') + 700)}`);
-  const none = await page('/', { until: 'across 2 projects', beforeLoad: "localStorage.removeItem('kit:pinned-project-tabs')" });
-  assert.doesNotMatch(none.html, /tab--project/);
+test('pins: pinned tabs come back by name, a gone project says so, no pin shows no tab', { skip: !browser }, async () => {
+  const pinned = await page('/', { until: 'Project not found', beforeLoad: `localStorage.setItem('kit:pinned-project-tabs', '${PINS}')` });
+  assert.deepEqual([...pinned.html.matchAll(/<span class="nm">([^<]*)</g)].map((m) => m[1]), ['Alpha Yard', 'Project not found']);
+  const none = await page('/', { until: 'class="padd', beforeLoad: NO_PINS });
+  assert.doesNotMatch(none.html, /class="ptab/);
+});
+
+test('close: the active tab hands over to its neighbor; the last one goes Home; a pinned one returns after refresh', { skip: !browser }, async () => {
+  const r = await page('/p/AYD', { until: 'ptab active', beforeLoad: NO_PINS, actions: [click('.padd'), waitForText('Beta Works'), clickText('.picker .it .nm', 'Beta Works'), click('.ptab.active .cx'), 'location.pathname', click('.ptab.active .cx'), 'location.pathname'] });
+  assert.deepEqual([r.results[4], r.results[6]], ['/p/AYD', '/']);
+  const back = await page('/p/AYD', { until: 'ptab active', beforeLoad: `localStorage.setItem('kit:pinned-project-tabs','["AYD"]')`, actions: [click('.ptab.active .cx')] });
+  assert.doesNotMatch(back.html, /class="ptab/);
+  const refreshed = await page('/', { until: '<span class="nm">Alpha Yard<', beforeLoad: `localStorage.setItem('kit:pinned-project-tabs','["AYD"]')` });
+  assert.match(refreshed.html, /<span class="nm">Alpha Yard</);
+});
+
+test('pin: the pin mark on a tab keeps it across a refresh, and a second press lets it go', { skip: !browser }, async () => {
+  const STORED = "localStorage.getItem('kit:pinned-project-tabs')";
+  const r = await page('/p/AYD', { until: 'ptab active', beforeLoad: NO_PINS, actions: [click('.ptab.active .px'), STORED, click('.ptab.active .px'), STORED] });
+  assert.deepEqual([r.results[1], r.results[3]], ['["AYD"]', '[]']);
+});
+
+test('a project tab names its project, never its code, at 1500 wide; the picker row opens the project', { skip: !browser }, async () => {
+  const r = await page('/', { width: 1500, until: 'class="padd', beforeLoad: NO_PINS, actions: [click('.padd'), waitForText('Gamma Lab'), clickText('.picker .it .nm', 'Gamma Lab'), waitForText('Gamma Lab')], measure: 'location.pathname' });
+  assert.equal(r.measured, '/p/GLB');
+  assert.match(r.html, /<span class="nm">Gamma Lab</);
+  assert.doesNotMatch(r.html, /class="picker/, 'the list closes once a project is chosen');
+});
+
+test('the active tab and + Project stay visible at 390 and 1500', { skip: !browser }, async () => {
+  const views = await renderWidths(browser, url('/p/AYD'), [390, 1500], { until: 'ptab active', beforeLoad: NO_PINS, actions: [waitForText('Alpha Yard')], measure: layoutProbe(['.ptab.active', '.padd', '.pswitch .cur']) });
+  const [phone, desk] = views.map((v) => v.measured);
+  assertNoOverflow(phone); assertNoOverflow(desk);
+  assertInside(phone, '.pswitch .cur');
+  assert.equal(phone.boxes['.ptab.active'].length, 0, 'the tab strip gives way to the switcher on a phone');
+  assertInside(desk, '.ptab.active'); assertInside(desk, '.padd');
+  assert.equal(desk.boxes['.pswitch .cur'].length, 0);
+});
+
+test('the active tab stays clear of + Project at 760 wide with six tabs open', { skip: !browser }, async () => {
+  const [v] = await renderWidths(browser, url('/p/LONGB'), [760], { until: 'ptab active', beforeLoad: SIX_PINS, actions: [waitForText(LONGB_NAME)], measure: layoutProbe(['.ptab.active', '.padd']) });
+  assert.ok(v.measured.boxes['.ptab.active'][0].right <= v.measured.boxes['.padd'][0].left, 'the active tab runs under + Project');
+  assertInside(v.measured, '.padd');
+});
+
+const waitForPath = (path) => `new Promise((resolve) => {
+  const end = Date.now() + 8000;
+  const look = () => (location.pathname === ${JSON.stringify(path)} || Date.now() > end ? resolve(location.pathname) : setTimeout(look, 50));
+  look();
+})`;
+const BAR_END = `(() => {
+  const rect = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right }; };
+  const bar = document.querySelector('.pbar');
+  const active = rect(bar.querySelector('.ptab.active'));
+  const addBefore = rect(bar.querySelector('.padd'));
+  bar.scrollLeft = bar.scrollWidth;
+  const tabs = [...bar.querySelectorAll('.ptab')];
+  return { bar: rect(bar), count: tabs.length, active, addBefore, last: rect(tabs.at(-1)), add: rect(bar.querySelector('.padd')) };
+})()`;
+test('closing the last tab at 760 leaves no blank run at the end of the bar', { skip: !browser }, async () => {
+  const r = await page('/p/LONGB', { width: 760, until: 'ptab active', beforeLoad: SIX_PINS, actions: [waitForText(LONGB_NAME), click('.ptab:last-of-type .cx'), waitForPath('/p/LONGA'), BAR_END] });
+  const m = r.results.at(-1);
+  assert.equal(m.count, PROJECTS.length - 1, 'the last tab closed');
+  assert.ok(m.active.left >= m.bar.left && m.active.right <= m.addBefore.left, `the active tab ${m.active.left}..${m.active.right} is not clear of + Project at ${m.addBefore.left}`);
+  assert.ok(m.last.right > m.bar.left && m.last.right <= m.bar.right, `the last tab ends at ${m.last.right}, outside the bar ${m.bar.left}..${m.bar.right}`);
+  assert.ok(m.add.left - m.last.right <= 12, `${m.add.left - m.last.right}px of blank bar between the last tab and + Project`);
+});
+
+test('phone: one switcher button, a sheet with 44px pin and close, nothing wider than the screen', { skip: !browser }, async () => {
+  const [v] = await renderWidths(browser, url('/p/AYD'), [390], { until: 'class="pswitch', beforeLoad: NO_PINS, actions: [click('.pswitch .cur'), waitForText('Add a project')], measure: layoutProbe(['.pbar', '.pswitch .cur', '.srow .px', '.srow .cx']) });
+  assert.equal(v.measured.boxes['.pbar'].length, 0);
+  assertMinSize(v.measured, '.srow .px', 44); assertMinSize(v.measured, '.srow .cx', 44);
+  assertNoOverflow(v.measured); assert.match(v.text, /Alpha Yard/); noCodes(v.text, 'the switcher');
 });
 
 const THEME = 'document.documentElement.dataset.theme';

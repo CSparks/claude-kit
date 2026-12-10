@@ -5,6 +5,18 @@ import { initialTabs, withActive, openTab, togglePin, closeTab, orderedTabs } fr
 
 test('refresh keeps only pinned tabs', () => assert.deepEqual(initialTabs(['A', 'B']), { open: ['A', 'B'], pinned: ['A', 'B'] }));
 
+test('a pinned key stored twice opens one tab', () => {
+  assert.deepEqual(initialTabs(['A', 'B', 'A']), { open: ['A', 'B'], pinned: ['A', 'B'] });
+  assert.deepEqual(orderedTabs(initialTabs(['A', 'A'])), [{ key: 'A', pinned: true }]);
+});
+
+test('closing a key that is not open changes nothing and stays put', () => {
+  const s = { open: ['A'], pinned: ['A'] };
+  const r = closeTab(s, 'Z', 'A');
+  assert.equal(r.state, s);
+  assert.equal(r.goTo, undefined);
+});
+
 test('a deep link opens its project once', () => {
   const s = withActive(initialTabs(['A']), 'C');
   assert.deepEqual(s.open, ['A', 'C']);

@@ -1,0 +1,19 @@
+.picker {
+  position: absolute;
+  z-index: 20;
+  left: 12px;
+  top: 4px;
+  width: min(380px, calc(100cqw - 24px));
+  max-height: min(520px, 70cqh);
+  overflow: auto;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+  padding: 8px;
+}
+
+@container app (max-width: 640px) {
+  .picker { display: none; }
+}
