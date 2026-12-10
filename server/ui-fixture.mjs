@@ -1,7 +1,8 @@
 // ui-fixture — writes a small project store for a web UI browser test, with invented titles.
 //
 //   writeUiStore(base, projects)  -> { projects: { [folder]: repoPath } }, the registry object for startServer
-//     FixtureProject = { folder, key, displayName?, uat?: 'required' | 'none', broken?: boolean,   (no `uat`: the kit default, required)
+//     FixtureProject = { folder, key, displayName?, uat?: 'required' | 'none', types?: string[], broken?: boolean,   (no `uat`: the kit default, required;
+//       `types` become the config's ticket types, none by default)
 //       tickets: [{ status, priority?, type?, title?, history?: string[], archived?: boolean, landed?: boolean }] }
 //     ticket ids are `<key>-T001`, `<key>-T002`, ... in list order; `history` entries are whole History lines
 //     (`- [<stamp>] (status) review → done`); `archived` puts the file in the archive folder; `landed` adds a (landed) line;
@@ -15,12 +16,13 @@ const pad = (n) => String(n).padStart(3, '0');
 
 export const stampAgo = (ms) => new Date(Date.now() - ms).toISOString().slice(0, 16).replace('T', ' ');
 
-const configText = ({ key, displayName, uat }) => [
+const configText = ({ key, displayName, uat, types }) => [
   'statuses:', '  flow: [todo, doing, review, done]', '  human_only: [done]',
   'history:', '  archive_done_to: tickets/archive',
   'ids:', `  key: "${key}"`, `  prefix: "${key}-T"`, '  pad: 3',
   ...(uat ? ['uat:', `  default: ${uat}`] : []),
   ...(displayName ? [`display_name: "${displayName}"`] : []),
+  ...(types ? ['classifications:', ...types.map((type) => `  ${type}:`)] : []),
 ].join('\n') + '\n';
 
 function ticketText({ id, folder, n, ticket }) {

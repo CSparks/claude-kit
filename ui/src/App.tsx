@@ -1,8 +1,8 @@
 // The route table. Every route renders inside AppShell. /p/:key and everything under it renders inside ProjectShell
 // (the project head); the head's page tabs are the sub-routes: Overview (the index), kanban, questions, mentions, settings.
 // /p/:key/t/:id is a ticket of the project and marks no page tab. The Overview and the Kanban fill the screen and sit outside
-// the page column, and so do the Questions and Mentions screens (a project tab fixes the project, the top bar route leaves it
-// free). The all-boards route gets a full-bleed main so swimlanes claim all the width the screen offers; the other pages keep
+// the page column, and so do the Questions, Mentions and Settings screens (a project tab fixes the project, the top bar route
+// leaves it free; the page column would drop the project head's outlet context). The all-boards route gets a full-bleed main so swimlanes claim all the width the screen offers; the other pages keep
 // the readable centered column.
 
 import { Outlet, Routes, Route, useLocation } from 'react-router-dom';
@@ -12,7 +12,7 @@ import WaitingBoard from './pages/WaitingBoard';
 import AllBoards from './pages/AllBoards';
 import { KanbanScreen } from './screens/kanban/KanbanScreen';
 import { OverviewScreen } from './screens/overview/OverviewScreen';
-import ProjectSettings from './pages/ProjectSettings';
+import { SettingsScreen } from './screens/settings/SettingsScreen';
 import TicketDetail from './pages/TicketDetail';
 import { MentionsScreen } from './screens/mentions/MentionsScreen';
 import { QuestionsScreen } from './screens/questions/QuestionsScreen';
@@ -29,6 +29,11 @@ function ProjectQuestions() {
 function ProjectMentions() {
   const { project } = useProject();
   return project ? <MentionsScreen key={project.key} fixedProjectKey={project.key} /> : null;
+}
+
+function ProjectSettings() {
+  const { project } = useProject();
+  return project ? <SettingsScreen key={project.key} project={project} /> : null;
 }
 
 function PageColumn() {
@@ -55,8 +60,8 @@ export default function App() {
           <Route path="kanban" element={<KanbanScreen />} />
           <Route path="questions" element={<ProjectQuestions />} />
           <Route path="mentions" element={<ProjectMentions />} />
+          <Route path="settings" element={<ProjectSettings />} />
           <Route element={<PageColumn />}>
-            <Route path="settings" element={<ProjectSettings />} />
             <Route path="t/:id" element={<TicketDetail />} />
           </Route>
         </Route>

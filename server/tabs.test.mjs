@@ -97,8 +97,9 @@ test('a ticket shows its title and the project name', { skip: !browser }, async 
 });
 
 test('project settings, mentions and questions open with data', { skip: !browser }, async () => {
-  const settings = await page('/p/AYD/settings', { until: 'Display title' });
-  assert.match(settings.text, /Alpha Yard settings/);
+  const settings = await page('/p/AYD/settings', { until: 'Display title', measure: "document.querySelector('.phead h1').textContent" });
+  assert.equal(settings.measured.trim(), 'Alpha Yard');
+  assert.match(settings.text, /Ticket types[\s\S]*Priorities[\s\S]*Identity/);
   noCodes(settings.text, 'settings');
   const mentions = await page('/mentions', { until: 'Mentions' });
   assert.match(mentions.text, /No @mentions|unread of/);
