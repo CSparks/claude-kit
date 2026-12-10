@@ -3,11 +3,7 @@
 // answer the question he last asked. Fenced code is not counted. A reply he asked to expand, or a turn he opened with a slash
 // command (/standup, /prime), is exempt (expandAsked).
 //   closingProblems(reply, question, limits) -> [string] one plain problem each;  shortening(problems, question, limits) -> lines
-//   openedByHim(file) -> true when the newest user text of the transcript (tool results skipped) is his own message, not an
-//                        agent's notice or hook feedback: only then is the first line judged against his question
-
-import { readFileSync } from 'node:fs';
-import { harnessText } from './turn-text.mjs';
+//   The caller passes as `question` his latest message (lib/latest-message.mjs) only while no closing reply has answered it.
 
 const FENCE = /```[\s\S]*?(?:```|$)/g;
 const HEADING = /^\s*#{1,6}\s+\S|^\s*\*\*[^*\n]{2,80}\*\*:?\s*$/m;
@@ -24,23 +20,6 @@ const wordsOf = (text) => text.split(/\s+/).filter(Boolean);
 const stems = (text) => new Set(wordsOf(text.toLowerCase().replace(/[^a-z0-9\s']/g, ' ')).filter((w) => w.length >= STEM && !STOPWORDS.has(w)).map((w) => w.slice(0, STEM)));
 
 export const expandAsked = (lastUser) => EXPAND.test(String(lastUser || '')) || COMMAND_TURN.test(String(lastUser || ''));
-
-const userText = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.filter((b) => b?.type === 'text').map((b) => b.text).join('\n') : '');
-
-export function openedByHim(file) {
-  let lines;
-  try { lines = readFileSync(file, 'utf8').split('\n'); } catch { return false; }
-  for (let i = lines.length - 1; i >= 0; i--) {
-    let entry;
-    try { entry = JSON.parse(lines[i]); } catch { continue; }
-    if ((entry?.type || entry?.message?.role) !== 'user' || entry.isMeta === true) continue;
-    const content = entry.message?.content;
-    if (Array.isArray(content) && content.some((b) => b?.type === 'tool_result')) continue;
-    const text = userText(content).trim();
-    if (text) return !entry.isCompactSummary && !harnessText(text);
-  }
-  return false;
-}
 
 const asked = (lastUser) => /\?/.test(String(lastUser || ''));
 const plainLine = (line) => line.replace(/^[\s#>*_\-•]+|[*_`]/g, '').trim();

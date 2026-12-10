@@ -64,7 +64,13 @@ try {
   const off = stop(transcript('Two agents are running on the terrace pass.', { user: 'Have the API warnings cleared?' }));
   ok('gate: a first line that misses his question is held and quotes it', off.code === 2 && off.out.includes('Have the API warnings cleared?'));
   ok('gate: his question is judged across the turn\'s tool calls', stop(transcript('Two agents are running on the terrace pass.', { user: 'Have the API warnings cleared?', middle: [toolUse('toolu_B', 'Bash'), toolResult('toolu_B')] })).code === 2);
-  ok('gate: a turn an agent notice opened does not judge the first line', stop(transcript('Two agents are running on the terrace pass.', { user: 'Have the API warnings cleared?', middle: [entry('user', '<task-notification>agent done</task-notification>')] })).code === 0);
+  const turnEnd = JSON.stringify({ type: 'system', subtype: 'turn_duration' });
+  const queued = (prompt) => JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt } });
+  const STATUS = 'Two agents are running on the terrace pass.';
+  ok('gate: a question a closing reply already answered is not judged again', stop(transcript(STATUS, { user: 'Have all the assets been fixed?', middle: [entry('assistant', [{ type: 'text', text: 'No, two remain.' }]), turnEnd, entry('user', '<task-notification>agent done</task-notification>')] })).code === 0);
+  ok('gate: his later mid-turn statement is the latest message, so the stale question is not judged', stop(transcript(STATUS, { user: 'Have all the assets been fixed?', middle: [toolUse('toolu_C', 'Bash'), toolResult('toolu_C'), queued('That needs to be a KIT enforced rule.')] })).code === 0);
+  ok('gate: his later mid-turn question is judged', stop(transcript(STATUS, { user: 'Fix the kerbs.', middle: [queued('Have the API warnings cleared?')] })).code === 2);
+  ok('gate: a queued agent notice is not his message', stop(transcript(STATUS, { user: 'Have the API warnings cleared?', middle: [queued('<task-notification>agent done</task-notification>')] })).code === 2);
   ok('gate: a short answer passes', stop(transcript(SHORT)).code === 0);
   ok('gate: a reply he asked to expand passes', stop(transcript(words(L.words * 2), { user: 'Expand on that, in full.' })).code === 0);
   ok('gate: a /standup rollup passes', stop(transcript(ROLLUP, { user: '<command-message>standup</command-message>\n<command-name>/standup</command-name>' })).code === 0);
