@@ -24,6 +24,7 @@ import { capabilityCoverage } from './capability-research.mjs';
 import { readOutcomes } from '../hooks/lib/dispatch-ledger.mjs';
 import { isMain } from './is-main.mjs';
 import { calibrationFor, calibrationLines } from './difficulty-calibration.mjs';
+import { localDate } from './local-date.mjs';
 
 const DOCS_MODELS = 'https://docs.claude.com/en/docs/about-claude/models/overview';
 const DOCS_PRICING = 'https://docs.claude.com/en/docs/about-claude/pricing';
@@ -89,8 +90,7 @@ function proposal(kitRoot, date, status, ladder) {
   return file;
 }
 
-// The research doc is named by the local calendar date its author sees (KIT-T641).
-export const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export { localDate };
 
 export async function refresh({ kitRoot = kitDataWriteRoot(ladderRoot()), now = new Date(), fetchImpl = fetch, env = process.env, outcomeRoots = [] } = {}) {
   const date = localDate(now);

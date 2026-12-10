@@ -26,6 +26,7 @@ export const RIDERS = [
   { event: 'Stop', carrier: 'flush.mjs', script: 'web-ui-ensure.mjs', everyMs: WEB_UI_EVERY_MS },
   { event: 'UserPromptSubmit', carrier: 'capture-prompt.mjs', script: 'asked-capture.mjs' },
   { event: 'UserPromptSubmit', carrier: 'capture-prompt.mjs', script: 'uat-due-notice.mjs' },
+  { event: 'UserPromptSubmit', carrier: 'capture-prompt.mjs', script: 'capability-stale-notice.mjs' },
   { event: 'PostToolUse', carrier: 'broken-crate-notice.mjs', script: 'asked-capture.mjs' },
   { event: 'Stop', carrier: 'flush.mjs', script: 'asked-gate.mjs' },
 ];
@@ -62,18 +63,23 @@ function parsed(text) {
 
 const contextOf = (text) => parsed(text)?.hookSpecificOutput?.additionalContext ?? text;
 
-/** One stdout from several hooks' stdouts: JSON context objects are joined into one object, anything else line by line. */
+/**
+ * One stdout from several hooks' stdouts: context is joined in order, and every hook's user-facing `systemMessage` is kept.
+ * JSON context objects become one object; plain text joins line by line, unless a systemMessage needs the JSON form.
+ */
 export function mergeStdout(outputs) {
   const present = outputs.map((o) => String(o || '')).filter((o) => o.trim());
   if (present.length < 2) return present[0] || '';
   const texts = present.map((o) => o.trim());
   const objects = texts.map(parsed);
-  if (objects.every((o) => o?.hookSpecificOutput)) {
-    const first = objects[0];
-    const additionalContext = objects.map((o) => o.hookSpecificOutput.additionalContext).filter(Boolean).join('\n');
-    return `${JSON.stringify({ ...first, hookSpecificOutput: { ...first.hookSpecificOutput, additionalContext } })}\n`;
-  }
-  return `${texts.map(contextOf).join('\n')}\n`;
+  const systemMessage = objects.map((o) => o?.systemMessage).filter(Boolean).join('\n');
+  const head = objects.find((o) => o?.hookSpecificOutput);
+  if (!head || (!systemMessage && !objects.every((o) => o?.hookSpecificOutput))) return `${texts.map(contextOf).join('\n')}\n`;
+  const additionalContext = texts.map((t, i) => (objects[i]?.hookSpecificOutput ? objects[i].hookSpecificOutput.additionalContext : objects[i]?.systemMessage ? '' : t)).filter(Boolean).join('\n');
+  const merged = { ...head, hookSpecificOutput: { ...head.hookSpecificOutput, additionalContext } };
+  if (systemMessage) merged.systemMessage = systemMessage;
+  else delete merged.systemMessage;
+  return `${JSON.stringify(merged)}\n`;
 }
 
 /** The rider context a blocking exit would otherwise lose: stdout is ignored on exit 2, stderr is what the model reads. */

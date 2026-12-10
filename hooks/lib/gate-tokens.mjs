@@ -5,8 +5,13 @@
 //   TOKENS.<key>.{ name, form, meaning, pattern }
 
 import { ID_CITE_SRC } from './ids.mjs';
+import { localDate } from '../../scripts/local-date.mjs';
+import { REFRESH_PATHS_TAG } from './model-refresh-paths.mjs';
 
 const token = (name, form, meaning, pattern) => ({ name, form, meaning, pattern });
+
+/** The reassessment tag for a date: the date must equal the one in research/models-capability-<date>.md. */
+export const modelRefreshForm = (date) => `[model-refresh: ${date}]`;
 
 export const TOKENS = {
   job: token('job', '[job: fix]', 'the capability-table job this delegation serves (prompt or description; kit agents carry no default)', /\[job:\s*([\w-]+)\s*\]/i),
@@ -21,7 +26,9 @@ export const TOKENS = {
   maintainerParallel: token('maintainer-asked-parallel', '[maintainer-asked-parallel: <his words>]', 'a writer whose [paths:] overlap an in-flight writer\'s, only on the maintainer\'s quoted words', /\[maintainer-asked-parallel:\s*[^\]\s][^\]]*\]/i),
   maintainerTree: token('maintainer-asked-tree', '[maintainer-asked-tree: <his words>]', 'a [tree:] that is another registered project\'s checkout, when the brief cites no ticket of that project, only on the maintainer\'s quoted words', /\[maintainer-asked-tree:\s*[^\]\s][^\]]*\]/i),
   maintainerWorktree: token('maintainer-asked-worktree', '[maintainer-asked-worktree: <his words>]', 'a worktree dispatch, only on the maintainer\'s quoted words', /\[maintainer-asked-worktree:\s*[^\]\s][^\]]*\]/i),
-  modelRefresh: token('model-refresh', '[model-refresh: 2026-11-11]', 'the weekly capability reassessment: a [job: research] brief that names research/models-capability-<that date>.md and declares [paths:] only under research/, .ai/config.yml, .ai/decisions/ or .ai/model-lineup.json passes a stale capability table', /\[model-refresh:\s*(\d{4}-\d{2}-\d{2})\s*\]/i),
+  get modelRefresh() {
+    return token('model-refresh', modelRefreshForm(localDate(new Date())), `the weekly capability reassessment, on today's local date: a [job: research] brief that names research/models-capability-<the same date>.md (the tag date must equal the file's) and declares [paths:] whose every entry begins with research/ or .ai/decisions/ (with the slash: a bare .ai/decisions fails) or is .ai/config.yml or .ai/model-lineup.json, for example ${REFRESH_PATHS_TAG}; it passes a stale capability table`, /\[model-refresh:\s*(\d{4}-\d{2}-\d{2})\s*\]/i);
+  },
   lessonsChecked: token('lessons-checked', '[lessons-checked: L-R01, L-S02]', 'rendering, performance, asset or streaming work cites the framework lessons it checked, or `[lessons-checked: none apply: <why>]`', /\[lessons-checked:\s*([^\]]*)\]/i),
   rulingsChecked: token('rulings-checked', '[rulings-checked: <q inbox or q fts run, or inbox ids read>]', 'a design or plan brief cites the inbox search for maintainer rulings it made first, or `[rulings-checked: none apply: <why>]`', /\[rulings-checked:\s*[^\]\s][^\]]*\]/i),
   frameworkChecked: token('framework-checked', '[framework-checked: <CRATES.md rows or crate surfaces read, per mechanism>]', 'in a repo that uses a framework with a crate index: a plan (in the plan text at plan-mode exit), a plan or design brief, or a build, fix, greenfield, targeted-change or refactor brief that mentions kerb, curb, edge, border, marking, stripe, path, road, junction, surface, ground or mesh names the indexed crates it read for each mechanism it proposes (a crate that exists in the index), or `[framework-checked: none apply: <why>]`', /\[framework-checked:\s*([^\]\s][^\]]*)\]/i),

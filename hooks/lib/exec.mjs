@@ -10,9 +10,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 
+// Room for a `git status --untracked-files=all` of a checkout with many untracked files: Node's 1 MiB default fails such a
+// call with ENOBUFS, and a check that cannot read the tree refuses (KIT-T1271).
+export const GIT_MAX_BUFFER = 256 * 1024 * 1024;
+
 export function git(args, cwd) {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, maxBuffer: GIT_MAX_BUFFER });
   } catch {
     return '';
   }
@@ -23,7 +27,7 @@ export function git(args, cwd) {
 // push verification — git() swallowing a rejected push produced false receipts).
 export function gitTry(args, cwd) {
   try {
-    return { ok: true, out: execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }) };
+    return { ok: true, out: execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, maxBuffer: GIT_MAX_BUFFER }) };
   } catch (e) {
     const err = (e && e.stderr && e.stderr.toString()) || (e && e.message) || 'git failed';
     return { ok: false, out: err };

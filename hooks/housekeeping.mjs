@@ -204,6 +204,11 @@ if (maintAge >= REVIEW_DAYS) {
 
 // KIT-T339, KIT-D088: the weekly model reassessment runs as an agent. The dispatch gate blocks past
 // dispatch.refresh_days; the directive fires one day before, so the agent lands before the gate does.
+// The bill-of-work wait is real, so the notice says when every dispatch stops, for the maintainer to sign before then.
+function refusalLine(daysLeft) {
+  const when = daysLeft < 0 ? 'now' : `in ${daysLeft + 1} day${daysLeft ? 's' : ''}`;
+  return `Every agent dispatch is refused ${when} until this reassessment lands (the dispatch check prints its tags and steps): raise it for signing first.`;
+}
 try {
   const { readLineup } = await import('../scripts/model-lineup.mjs');
   const { ladderRoot, readLadder, capabilityFreshness } = await import('../scripts/dispatch-ladder.mjs');
@@ -220,7 +225,8 @@ try {
       brief: `in ${kit}: web-research what each current model can do for EVERY dispatch.jobs row (benchmarks plus named hands-on reports, each source graded A Anthropic / B named hands-on / C aggregator) and write research/models-capability-<date>.md with a table whose columns include Job and Basis, one row per job; then run node scripts/model-refresh.mjs (it refuses without that table); re-date only the rows the evidence confirms with node scripts/job-capability.mjs redate <date> <job,job|all>; commit and push. `
         + 'Rank by cost per landing: routing decides how fast the weekly usage limit is hit.',
       receipt: 'model reassessment <date>: N rows confirmed, M exceptions',
-    }) + ' Exceptions: a proposed family change on a row; a model or alias you cannot resolve.');
+    }) + ' Exceptions: a proposed family change on a row; a model or alias you cannot resolve.'
+      + ` ${refusalLine(readLadder().refreshDays - age)}`);
   }
 } catch {
   /* best-effort — never break orientation */

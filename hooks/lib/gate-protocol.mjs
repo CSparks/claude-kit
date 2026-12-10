@@ -67,7 +67,7 @@ export const GATES = {
       { check: LADDER_CHECK, wants: ["a model resolvable to a known family: pass model:'sonnet' | 'opus' | 'haiku' | 'fable' on every call; a model-less call that would inherit a fable session is refused"], tokens: [T.allowFable] },
       { check: JOB_CHECK, wants: ["a job: [job: <id>] in the prompt or description (kit agents carry no default job); a model outside the job row's families needs the override tag or a difficulty assessment that gives that family"], tokens: [T.job, T.modelOverride], digest: [T.job, T.modelOverride] },
       { check: DIFFICULTY_CHECK, wants: ['a difficulty assessment on every brief (KIT-T1414): six fields scored 0-2, the sum names the tier and the tier the family; the model must be that family (or the override tag); a brief with four or more systems and an over-200k context, or two or more listed concerns, is split first; refused only in sessions begun after the check took effect, a warning before', ...acceptedValueLines()], tokens: [T.difficulty, T.modelOverride], digest: [T.difficulty], digestNote: `${tierBands()} (the sum's band; no other tier word)` },
-      { check: STALE_TABLE_CHECK, wants: ['no dispatch while a capability table row is older than dispatch.refresh_days (a reminder prints from 2 days before); the weekly reassessment is exempt: [job: research], a brief naming research/models-capability-<date>.md, [paths:] only under research/, .ai/config.yml, .ai/decisions/, .ai/model-lineup.json'], tokens: [T.modelRefresh] },
+      { check: STALE_TABLE_CHECK, wants: ['no dispatch while a capability table row is older than dispatch.refresh_days (a reminder prints from 2 days before, at a dispatch and on the next prompt); the weekly reassessment is exempt: [job: research], the tag on today\'s local date, a brief naming research/models-capability-<that date>.md, [paths:] entries each beginning research/ or .ai/decisions/ (a bare .ai/decisions fails) or being .ai/config.yml or .ai/model-lineup.json; the block prints the tags for today and the steps in order (the note first: model-refresh refuses without it)'], tokens: [T.modelRefresh], digest: [{ form: '[model-refresh: <today>]' }] },
       { check: ESCALATION_CHECK, wants: ['a job no dearer than the default of the ticket type the brief names'], tokens: [T.escalate] },
       { check: COLD_BUILD_CHECK, wants: ['no worktree, clone or second checkout: one checkout, on main'], tokens: [T.maintainerWorktree] },
       { check: SHARED_TREE_CHECK, wants: ['any number of writers share a checkout (KIT-T1114); a writer dispatched while another is in flight there declares [paths:] (alone it needs none), and is refused only when its paths overlap an in-flight writer\'s', 'two things are guarded at write time, per file and per build: one file, one writer; no write into the files a running build compiles', 'research agents are read-only types or carry the read-only tag'], tokens: [T.paths, T.pathsUnknown, T.readOnly, T.tree, T.maintainerParallel] },
@@ -175,13 +175,15 @@ const digestForm = (form) => form.replace(PLACEHOLDER, (whole, text) => {
   return words.length > DIGEST_PLACEHOLDER_WORDS ? `<${words.slice(0, DIGEST_PLACEHOLDER_WORDS).join(' ').replace(DANGLING_JOINER, '')} …>` : whole;
 });
 
-function wrapWords(words, width, indent) {
-  const lines = [];
-  let line = '';
-  for (const w of words) {
-    if (line && line.length + 1 + w.length > width) { lines.push(line); line = indent + w; } else line = line ? `${line} ${w}` : w;
+// Entries after `head`, each in the first line with room (first fit), joined by "; ", so a short entry fills a gap a long
+// one left; every line but the last ends with ";".
+function packEntries(head, entries, width, indent) {
+  const lines = [{ text: head, filled: false }];
+  for (const e of entries) {
+    const line = lines.find((l) => `${l.text}${l.filled ? '; ' : ' '}${e};`.length <= width);
+    if (line) { line.text = `${line.text}${line.filled ? '; ' : ' '}${e}`; line.filled = true; } else lines.push({ text: `${indent}${e}`, filled: true });
   }
-  return line ? [...lines, line] : lines;
+  return lines.map((l, i) => (i < lines.length - 1 ? `${l.text};` : l.text));
 }
 
 // One entry per distinct first tag form, as `check/check: form` for the checks that take it; the ladder entry also names the
@@ -209,7 +211,7 @@ export function gateDigest(gates = GATES) {
     `GATE DIGEST (a tag listed once serves every gate taking it; read q gates ${Object.keys(gates).join('|')} before the first call):`,
     ...Object.entries(gates).flatMap(([name, gate]) => {
       const entries = digestEntries(gate).filter((e) => !shown.has(e) && shown.add(e));
-      return entries.length ? wrapWords([`${name}:`, ...entries.map((e, i) => (i < entries.length - 1 ? `${e};` : e))], DIGEST_WIDTH, '  ') : [];
+      return entries.length ? packEntries(`${name}:`, entries, DIGEST_WIDTH, '  ') : [];
     }),
   ];
 }

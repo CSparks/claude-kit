@@ -20,7 +20,7 @@ try {
   const wired = wiredCommands();
   ok('wiring: every carrier is wired exactly once for its event, with no matcher', RIDERS.every((r) => wired.filter((w) => w.event === r.event && w.script === r.carrier && !w.matcher).length === 1));
   ok('wiring: no rider is wired on its own, so none can run twice', RIDERS.every((r) => !wired.some((w) => w.script === r.script)));
-  ok('riders: a carrier names its riders in order, a rider is known as one', ridersFor('UserPromptSubmit', 'capture-prompt.mjs').map((r) => r.script).join() === 'web-ui-ensure.mjs,asked-capture.mjs,uat-due-notice.mjs' &&isRider('asked-gate.mjs') && !isRider('flush.mjs'));
+  ok('riders: a carrier names its riders in order, a rider is known as one', ridersFor('UserPromptSubmit', 'capture-prompt.mjs').map((r) => r.script).join() === 'web-ui-ensure.mjs,asked-capture.mjs,uat-due-notice.mjs,capability-stale-notice.mjs' &&isRider('asked-gate.mjs') && !isRider('flush.mjs'));
 
   const state = tmpDir('riders-state-');
   process.env.CLAUDE_KIT_TURN_STATE = state;
@@ -29,6 +29,12 @@ try {
   const two = JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'second' } });
   ok('merge: one output passes unchanged, two context objects become one, plain text joins by line', mergeStdout(['', one]) === one && JSON.parse(mergeStdout([one, two])).hookSpecificOutput.additionalContext === 'first\nsecond' && mergeStdout(['a\n', 'b\n']) === 'a\nb\n');
   ok('merge: a blocking call carries the rider context on stderr', blockedContext([two, '']) === 'second');
+  const told = JSON.stringify({ systemMessage: 'for Chris', hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'third' } });
+  const withTold = JSON.parse(mergeStdout([one, told]));
+  ok('merge: a later hook\'s systemMessage is kept beside the joined context', withTold.systemMessage === 'for Chris' && withTold.hookSpecificOutput.additionalContext === 'first\nthird', JSON.stringify(withTold));
+  const mixed = JSON.parse(mergeStdout(['plain line\n', told]));
+  ok('merge: plain text beside a systemMessage keeps both, the text as context', mixed.systemMessage === 'for Chris' && mixed.hookSpecificOutput.additionalContext === 'plain line\nthird', JSON.stringify(mixed));
+  ok('control: two context objects with no systemMessage carry none', !('systemMessage' in JSON.parse(mergeStdout([one, two]))));
 
   const runtime = tmpDir('riders-rt-');
   const sealed = join(runtime, 'current');

@@ -6,6 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fixtureKit, isoDaysAgo } from './test-harness.mjs';
+import { localDate } from '../scripts/local-date.mjs';
 import { expect, finish, makeRepo, runRaw, transcript } from './dispatch-guard-harness.mjs';
 
 process.env.CLAUDE_KIT_TURN_STATE = mkdtempSync(join(tmpdir(), 'dg-stale-state-'));
@@ -40,10 +41,22 @@ expect('a tag whose date differs from the named file blocks', send(`reassess [jo
 expect('a brief naming the file without the tag blocks', send(`reassess [job: research] ${NOTE} [paths: research/x.md]`).code, 2);
 expect('the stale block names the exemption tag', /\[model-refresh:/.test(ordinary().err) ? 1 : 0, 1);
 
+const TODAY = localDate(new Date());
+const blockText = ordinary().err;
+const tagLine = (/\[job: research\] \[model-refresh: [^\]]+\] \[paths: [^\]]+\]/.exec(blockText) || [''])[0];
+const noteName = (/research\/models-capability-\d{4}-\d{2}-\d{2}\.md/.exec(blockText) || [''])[0];
+expect('the block prints the tag on today\'s local date, not an example date', tagLine.includes(`[model-refresh: ${TODAY}]`) && noteName === `research/models-capability-${TODAY}.md` ? 1 : 0, 1);
+expect('a brief pasted from the block\'s own tag and note lines passes', send(`reassess models ${tagLine} write ${noteName}`).code, 0);
+expect('the block says a bare .ai/decisions fails and the tag date must equal the file date', /bare \.ai\/decisions fails/.test(blockText) && /tag date must equal the date in that file name/.test(blockText) ? 1 : 0, 1);
+const order = ['1. Dispatch the reassessment', `2. The agent writes ${noteName} first`, 'model-refresh.mjs (it refuses to run until that note exists)', `redate ${TODAY}`, 'move dispatch.aliases'].map((s) => blockText.indexOf(s));
+expect('the block lists the steps in order: dispatch, note, model-refresh, redate, aliases', order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])) ? 1 : 0, 1);
+expect('a bare .ai/decisions path in the exemption still blocks', refresh('[paths: research/x.md, .ai/decisions]').code, 2);
+
 withKit(WARN_DAYS);
 const first = send('fix [job: fix]', 'session-a');
 expect('a table five days old passes', first.code, 0);
 expect('the five-day pass prints the refresh reminder', /capability table: WARNING/.test(first.err) && /model-refresh/.test(first.err) ? 1 : 0, 1);
+expect('the reminder names the day dispatches stop and today\'s tag', /from \d{4}-\d{2}-\d{2} every dispatch is blocked/.test(first.err) && first.err.includes(`[model-refresh: ${TODAY}]`) ? 1 : 0, 1);
 const second = send('fix [job: fix]', 'session-a');
 expect('the reminder prints once per session', second.code === 0 && !/capability table: WARNING/.test(second.err) ? 1 : 0, 1);
 expect('a new session hears the reminder again', /capability table: WARNING/.test(send('fix [job: fix]', 'session-b').err) ? 1 : 0, 1);
