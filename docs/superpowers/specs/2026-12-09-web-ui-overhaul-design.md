@@ -118,7 +118,11 @@ with unread count, Settings), and a New ticket button (icon only on a phone). Th
   newest first, each with "closed 3h ago". A card disappears from the board when its 24 hours pass. There is no
   separate timer or scheduler (Chris: "The closing ticket process can be part of the cache/update churn"): the
   server works out "closed in the window" at read time from the cache it already refreshes, and the UI's normal
-  refresh makes the card drop off. An empty lane says "Nothing closed in the last day". Done accepts no drops and its
+  refresh makes the card drop off.
+  This is a standing rule for the whole build (Chris: "Anything like that should be tied to code we're already
+  running regularly so that they can just opportunistically run maintenance."): any housekeeping the web UI or
+  server needs (ageing off cards, clearing stale state) rides on code that already runs on a schedule or on every
+  read, never on a new timer, job or scheduler. An empty lane says "Nothing closed in the last day". Done accepts no drops and its
   cards are not draggable (Chris's decision, below): closing stays in chat and the CLI. This needs a server change:
   see "Server and data".
 - **Moving a card:** drag it onto a column (wide) or onto a lane button (narrow, mouse or long-press touch); a Move
