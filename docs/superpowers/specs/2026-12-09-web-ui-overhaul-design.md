@@ -1,6 +1,6 @@
 # Web UI overhaul: design
 
-Status: draft for Chris's approval. Ticket: KIT-T1869. Date: 2026-12-09.
+Status: awaiting Chris's approval of this document. Ticket: KIT-T1869. Date: 2026-12-09.
 Visual reference: design v2 mockup, `.superpowers/brainstorm/74153-1796853736/content/web-ui-design-v2.html`
 (local and gitignored; it renders live data from this machine's API, so it is not committed). This document is
 self-sufficient for building; the mockup is the picture, not the source of truth.
@@ -108,9 +108,21 @@ with unread count, Settings), and a New ticket button (icon only on a phone). Th
   columns, each scrolls. Narrow: four equal lane buttons (label and count) pinned at the top of the scroll area; one
   lane's cards shown at a time. The old row that scrolled sideways hid Done.
 - A type filter (All, bug, feature, tech-debt) and a find box sit above.
+- **Lanes are the standard four only** (builder-check call). Every project is assumed to use todo, doing, review, done;
+  other statuses (for example `superseded`) are not on the board, and a project with a custom flow is out of scope.
+  Cards in each lane sort by priority (critical first), then ticket id; the Overview panels use the same order.
+- **Done holds no cards.** The server archives a ticket the moment it reaches `done`, and the ticket list never returns
+  archived tickets, so the Done lane always shows the note "Closed tickets move to the archive" (as the mockup does).
+  Done accepts no drops (Chris's decision, below): closing stays in chat and the CLI.
 - **Moving a card:** drag it onto a column (wide) or onto a lane button (narrow, mouse or long-press touch); a Move
-  button on each card opens the lane list as the fallback. A toast says "<id> moved to <lane>" with Undo for 7 seconds.
-  Counts and the Overview follow the move. The server rules in "Server and data" decide whether a move is allowed.
+  button on each card opens the lane list as the fallback. The write goes to the server at once. While it runs the
+  card shows in its new lane; if the server refuses, the card snaps back and the toast shows the server's message
+  verbatim. A successful move shows a short toast ("<id> moved to <lane>", 4 seconds). Counts and the Overview follow.
+  A backward drag (to an earlier lane) first opens a small dialog asking for the reason; Cancel snaps the card back.
+  There is no Undo: the server treats an undo of a forward move as a backward move that needs its own reason, and the
+  first move has already written history. Reversing is dragging back. (The mockup's Undo toast is dropped.)
+  A move to To do is refused by the server when the ticket has recorded landed commits; the UI shows that message
+  and sends no `remaining` input.
 - Card styling is not yet restyled in the mockup (colored edges and type chips on every card). Apply the Overview's
   attention rules (neutral chips, edge for critical and high only) and let Chris judge it at UAT.
 
@@ -159,17 +171,24 @@ choice is stored in the browser.
   2. Moving a ticket into its closing status needs a test artifact or a `[no-test: ...]` note, else it returns 422.
   3. `done` in a project that requires sign-off is refused with 403: the API acts as an agent on purpose, so the
      maintainer's close stays the maintainer's.
+  4. Moving to To do a ticket that has recorded landed commits throws unless a `remaining` value is given; the
+     status endpoint never passes one, so it returns 400.
   The UI must show the server's message when a move is refused and put the card back.
-- The ticket list endpoint has no dates, so the Overview shows no ages.
+- The ticket list endpoint has no dates and returns no archived tickets, so the Overview shows no ages and the
+  Done lane no cards. It also does not expose a project's configured flow.
+- The tab bar and project head counts (open questions, unread mentions) are not on `/api/projects`: fetch them once
+  per open project. The questions filter takes the project's folder name, not its key.
 
-## Open decisions for Chris
+## Decisions
 
-Resolved in a questionnaire after the builder check; the answers are written into this section.
+Chris decided (2026-12-09, questionnaire): **closing stays out of the web UI.** The Done lane shows the note "Closed
+tickets move to the archive" and accepts no drops; cards move between To do, In progress and Waiting on you only.
+No server change; the human-only close guard in KIT-D044 (web UI and API architecture) stands. Rejected: closing as
+Chris through a new server path, and letting Done take drops that the server refuses in projects needing his close.
 
-1. Dragging to Done: should the web UI close tickets as Chris (a trusted human action), or keep refusing and only
-   offer the other lanes?
-2. Dragging backward: a small dialog asking for the reason (send-back comment), or block the drag and send Chris to
-   the ticket page?
+Settled by the builder check, as Claude's calls (reversible, flagged for UAT): standard four lanes only; a reason
+dialog on a backward drag; no Undo toast (the server treats an undo as a backward move needing its own reason);
+cards and panels sorted by priority then ticket id; tab and head counts fetched per open project.
 
 ## Not designed
 
@@ -189,7 +208,9 @@ rules.
 - Pure logic (tab open, pin, close and refresh; theme resolution; move-rule outcomes) is node-tested.
 - `server/tabs.test.mjs` (headless browser) renders every view at 390 and 1500 wide and asserts: no horizontal
   overflow, the active tab and `+ Project` visible, every lane control inside the screen, project names shown not
-  project codes. It is updated for the new tab model.
+  project codes. It is updated for the new tab model. The helper `server/browser-dom.mjs` fixes the viewport at
+  1280x900 and discards what an action returns; extending it to take a width and return measurements is part of the
+  first landing.
 - Screenshots are for critique at UAT only.
 
 ## Landing order (each lands usable)
