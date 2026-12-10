@@ -10,7 +10,7 @@ import './Settings.css';
 
 export function SettingsScreen({ project }: { project: ProjectSummary }) {
   return (
-    <div className="set">
+    <div className="set page-col">
       <DisplayTitleCard project={project} />
       <PinCard project={project} />
       <TaxonomyCard title="Ticket types" about="The kinds of ticket this project files, from its config." values={project.types} />
