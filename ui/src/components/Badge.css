@@ -1,6 +1,8 @@
-/* Status, priority and type pills on the design tokens. No amber: that stays on the top bar and the waiting panels. */
+/* Status, priority and type stickers, one colour scheme for the whole app: a tinted pill whose text takes the colour.
+   No amber or orange: that stays on the top bar and the waiting panels. */
 
 .badge {
+  --c: var(--dim);
   display: inline-block;
   padding: 1px 9px;
   border-radius: 999px;
@@ -10,16 +12,19 @@
   text-transform: uppercase;
   line-height: 1.6;
   white-space: nowrap;
+  background: color-mix(in srgb, var(--c) 18%, var(--panel));
+  color: color-mix(in srgb, var(--c) 78%, var(--ink));
 }
 
-.badge-type { background: var(--panel2); color: var(--dim); }
+.status-todo { --c: #8795a5; }
+.status-doing { --c: var(--doing); }
+.status-review { --c: #8b5cf6; }
+.status-done { --c: var(--done); }
+.status-superseded { --c: #8795a5; opacity: 0.7; }
 
-.status-todo { background: var(--panel2); color: var(--dim); }
-.status-doing { background: color-mix(in srgb, var(--doing) 16%, var(--panel)); color: var(--ink); }
-.status-review { background: var(--ink); color: var(--panel); }
-.status-done { background: color-mix(in srgb, var(--done) 18%, var(--panel)); color: var(--ink); }
-.status-superseded { background: var(--panel2); color: var(--dim); opacity: 0.7; }
+.priority-critical { --c: var(--crit); }
+.priority-high { --c: #e5603f; }
+.priority-medium { --c: #8795a5; }
+.priority-low { --c: #8795a5; opacity: 0.75; }
 
-.priority-critical { background: color-mix(in srgb, var(--crit) 16%, var(--panel)); color: var(--ink); }
-.priority-high { background: var(--panel2); color: var(--ink); }
-.priority-medium, .priority-low { background: var(--panel2); color: var(--dim); }
+.badge-type { --c: hsl(var(--th, 215) 65% 52%); }

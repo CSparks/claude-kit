@@ -1,6 +1,8 @@
 // A read-only card listing one configured set of values as chips: the project's ticket types, or its priorities with the
 // priority edge each ticket row shows. The values come from the project's config.yml.
 
+import { PriorityBadge, TypeBadge } from '../../components/Badge';
+
 const NONE = 'None configured.';
 
 interface TaxonomyCardProps {
@@ -19,12 +21,9 @@ export function TaxonomyCard({ title, about, values, edge = false }: TaxonomyCar
         ? <p className="note">{NONE}</p>
         : (
           <div className="chips">
-            {values.map((value) => (
-              <span key={value} className="chip">
-                {edge && <span className={`pri ${value}`} />}
-                {value}
-              </span>
-            ))}
+            {values.map((value) => (edge
+              ? <PriorityBadge key={value} priority={value} />
+              : <TypeBadge key={value} type={value} />))}
           </div>
         )}
     </section>

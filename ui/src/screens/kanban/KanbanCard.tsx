@@ -4,6 +4,7 @@
 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { TypeBadge } from '../../components/Badge';
 import { leadMarker } from '../../lib/lanes';
 import { relativeTime } from '../../lib/time';
 import type { TicketListItem } from '../../types';
@@ -33,7 +34,7 @@ export function KanbanCard({ projectKey, ticket, lane, movable = true, dragging 
       <div className="kbody">
         <div className="mt">
           <span className="tid">{ticket.id}</span>
-          <span className="chip">{ticket.type}</span>
+          <TypeBadge type={ticket.type} />
           {ticket.closedAt && <span className="age">{`closed ${relativeTime(ticket.closedAt)}`}</span>}
           {movable && (
             <button type="button" className="mv" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>Move</button>

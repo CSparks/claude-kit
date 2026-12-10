@@ -70,7 +70,6 @@ export default function TicketDetail() {
 
       <header className="detail-header">
         <h1>{data.title}</h1>
-        <div className="detail-id">{data.id}</div>
       </header>
 
       <div className="detail-stack">

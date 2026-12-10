@@ -8,6 +8,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // Local page only: no other origin or host may read through the dev server.
+    cors: { origin: ['http://127.0.0.1:5173', 'http://localhost:5173'] },
+    allowedHosts: ['127.0.0.1', 'localhost'],
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:4319',
