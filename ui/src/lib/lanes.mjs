@@ -29,3 +29,45 @@ export function sortCards(tickets, priorities) {
 export function leadMarker(priority) {
   return priority === 'critical' || priority === 'high' ? priority : null;
 }
+
+export const TYPE_FILTERS = ['all', 'bug', 'feature', 'tech-debt'];
+export const DONE_WINDOW_HOURS = 24;
+export const MOVE_TOAST_MS = 4000;
+export const DONE_EMPTY = 'Nothing closed in the last day';
+
+const DONE_STATUS = 'done';
+
+// What a move needs: nothing, a refusal (Done takes and gives no cards), a reason (a backward move), or a direct move.
+export function planMove(from, to) {
+  const order = LANES.map((l) => l.status);
+  const fromIdx = order.indexOf(from);
+  const toIdx = order.indexOf(to);
+  if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return 'none';
+  if (from === DONE_STATUS || to === DONE_STATUS) return 'refused-done';
+  return toIdx < fromIdx ? 'needs-reason' : 'direct';
+}
+
+// The lanes the Move menu offers: every lane but Done and the card's own; none for a Done card.
+export function moveTargets(from) {
+  if (from === DONE_STATUS) return [];
+  return LANES.filter((l) => l.status !== DONE_STATUS && l.status !== from);
+}
+
+// Newest close first; a ticket with no close time sorts last.
+export function sortDone(tickets) {
+  const closed = (t) => {
+    const ms = Date.parse(t.closedAt ?? '');
+    return Number.isNaN(ms) ? -Infinity : ms;
+  };
+  return [...tickets].sort((a, b) => {
+    const ca = closed(a);
+    const cb = closed(b);
+    return ca === cb ? compareIds(a.id, b.id) : cb - ca;
+  });
+}
+
+// Case-insensitive substring test on the id or title.
+export function matchesFind(ticket, needle) {
+  const n = needle.toLowerCase();
+  return ticket.id.toLowerCase().includes(n) || ticket.title.toLowerCase().includes(n);
+}
