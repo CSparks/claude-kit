@@ -6,6 +6,7 @@
 import type { TicketComment } from '../../types';
 import type { ActivityEntry } from '../../lib/activity';
 import { friendlyStamp } from '../../lib/stamp';
+import { Markdown } from '../Markdown';
 import './ActivityStream.css';
 
 // A readable label; the store's exact stamp shows on hover.
@@ -13,18 +14,11 @@ function Stamp({ ts }: { ts: string }) {
   return <time className="activity-time" title={ts}>{friendlyStamp(ts)}</time>;
 }
 
-const MENTION_SPLIT = /(@[\w-]+)/g;
-const IS_MENTION = /^@[\w-]+$/; // non-global: a stateless per-part test (no lastIndex surprises)
+const MENTION = /(^|\s)(@[\w-]+)/g;
 
-// Split comment text so each @handle renders as a highlighted span (the ones addressed at the
-// viewing agent are already surfaced via the unread marker on the whole comment).
-function renderText(text: string) {
-  return text.split(MENTION_SPLIT).map((part, i) =>
-    IS_MENTION.test(part)
-      ? <span key={i} className="mention">{part}</span>
-      : <span key={i}>{part}</span>,
-  );
-}
+// Comment text renders as markdown with each @handle in bold (the ones addressed at the viewing agent
+// are already surfaced via the unread marker on the whole comment).
+const withMentions = (text: string) => text.replace(MENTION, '$1**$2**');
 
 function CommentEntry({ c }: { c: TicketComment }) {
   return (
@@ -35,7 +29,7 @@ function CommentEntry({ c }: { c: TicketComment }) {
         {c.unread && <span className="unread-badge">unread @mention</span>}
         <Stamp ts={c.ts} />
       </div>
-      <div className="activity-body">{renderText(c.text)}</div>
+      <Markdown className="activity-body" text={withMentions(c.text)} />
     </div>
   );
 }
@@ -47,7 +41,7 @@ function HistoryEntry({ event, detail, ts }: { event: string; detail: string; ts
         <span className="activity-kind">{event}</span>
         <Stamp ts={ts} />
       </div>
-      {detail && <div className="activity-body">{detail}</div>}
+      {detail && <Markdown className="activity-body" text={detail} />}
     </div>
   );
 }
