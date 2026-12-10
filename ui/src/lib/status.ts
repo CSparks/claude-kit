@@ -2,7 +2,7 @@
 // (config.yml statuses.flow). The API is the enforcement point for per-project human_only/uat
 // config: the UI offers the flow transitions and the server's guards (403 human_only, 422 evidence
 // floor) decide what actually lands — surfaced inline. `transitionsFor` is the honest set of moves
-// to offer from a given status; on `review`, the forward move (accept/close → done) is primary.
+// to offer from a given status. Closing (review → done) stays out of the web UI.
 
 import { STATUS_LABELS } from './lanes';
 
@@ -17,18 +17,15 @@ export interface Transition {
   primary: boolean;
 }
 
-// The moves offered from each status. On review, → done is the prominent accept/close; the
-// backward move is a secondary "send back". Unknown/off-board statuses offer no transitions.
+// The moves offered from each status; review offers only the "send back". Unknown/off-board
+// statuses offer no transitions.
 const TRANSITIONS: Record<string, Transition[]> = {
   todo: [{ to: 'doing', label: 'Start', primary: true }],
   doing: [
     { to: 'review', label: 'Submit for review', primary: true },
     { to: 'todo', label: `Back to ${STATUS_LABELS.todo}`, primary: false },
   ],
-  review: [
-    { to: 'done', label: 'Accept & close', primary: true },
-    { to: 'doing', label: 'Send back', primary: false },
-  ],
+  review: [{ to: 'doing', label: 'Send back', primary: false }],
   done: [{ to: 'doing', label: 'Reopen', primary: false }],
 };
 

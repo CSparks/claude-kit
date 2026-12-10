@@ -4,7 +4,7 @@
 import { useIdentity } from '../lib/identity';
 import { useTheme } from '../lib/useTheme';
 import type { ThemeChoice } from '../lib/theme';
-import { Dropdown } from '../components/nav/Dropdown';
+import { Dropdown } from './Dropdown';
 
 const CHOICES: { value: ThemeChoice; label: string }[] = [
   { value: 'light', label: 'Light' },

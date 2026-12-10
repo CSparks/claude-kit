@@ -1,7 +1,6 @@
-// A reusable dropdown shell for the secondary nav (KIT-T149). Owns the open/close behavior every
-// menu needs: a trigger button (aria-haspopup/expanded), Escape closes AND returns focus to the
-// trigger, a click outside closes, and the menu is exposed as role="menu". Content is a render-prop
-// receiving `close` so an item (e.g. a project link) can dismiss the menu on activation.
+// The dropdown shell of the user menu: a trigger button (aria-haspopup/expanded), Escape closes and
+// returns focus to the trigger, a click outside closes, and the menu is exposed as role="menu".
+// Content is a render-prop receiving `close` so an item can dismiss the menu on activation.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import './Dropdown.css';
@@ -10,11 +9,10 @@ interface Props {
   label: ReactNode;
   ariaLabel: string;
   align?: 'left' | 'right';
-  badge?: number;
   children: (close: () => void) => ReactNode;
 }
 
-export function Dropdown({ label, ariaLabel, align = 'left', badge, children }: Props) {
+export function Dropdown({ label, ariaLabel, align = 'left', children }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -49,7 +47,6 @@ export function Dropdown({ label, ariaLabel, align = 'left', badge, children }: 
         onClick={() => setOpen((o) => !o)}
       >
         <span className="dropdown-label">{label}</span>
-        {badge && badge > 0 ? <span className="dropdown-badge">{badge}</span> : null}
         <span className="dropdown-caret" aria-hidden>▾</span>
       </button>
       {open && (

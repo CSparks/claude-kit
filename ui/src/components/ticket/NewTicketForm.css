@@ -2,6 +2,6 @@
 .new-ticket-form { display: flex; flex-direction: column; gap: 0.8rem; }
 .new-ticket-row { display: flex; gap: 0.8rem; flex-wrap: wrap; }
 .new-ticket-row label,
-.new-ticket-field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: var(--text-dim); }
+.new-ticket-field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: var(--dim); }
 .new-ticket-field textarea { resize: vertical; font-family: inherit; }
 .new-ticket-actions { display: flex; justify-content: flex-end; gap: 0.6rem; }

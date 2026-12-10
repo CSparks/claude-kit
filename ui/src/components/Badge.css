@@ -1,38 +1,25 @@
+/* Status, priority and type pills on the design tokens. No amber: that stays on the top bar and the waiting panels. */
+
 .badge {
   display: inline-block;
-  padding: 0.15rem 0.55rem;
+  padding: 1px 9px;
   border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  line-height: 1.5;
+  line-height: 1.6;
   white-space: nowrap;
 }
 
-.badge-type {
-  background: var(--surface-2);
-  color: var(--text-dim);
-  border: 1px solid var(--border);
-}
+.badge-type { background: var(--panel2); color: var(--dim); }
 
-/* Status colors track the flow: todo (neutral) → doing (amber) → review (blue) → done (green). */
-.status-todo { background: #e2e8f0; color: #334155; }
-.status-doing { background: #fef3c7; color: #92400e; }
-.status-review { background: #dbeafe; color: #1e40af; }
-.status-done { background: #dcfce7; color: #166534; }
-.status-superseded { background: #f1f5f9; color: #94a3b8; }
+.status-todo { background: var(--panel2); color: var(--dim); }
+.status-doing { background: color-mix(in srgb, var(--doing) 16%, var(--panel)); color: var(--ink); }
+.status-review { background: var(--ink); color: var(--panel); }
+.status-done { background: color-mix(in srgb, var(--done) 18%, var(--panel)); color: var(--ink); }
+.status-superseded { background: var(--panel2); color: var(--dim); opacity: 0.7; }
 
-/* Priority: high (red) → medium (amber) → low (slate). */
-.priority-high { background: #fee2e2; color: #991b1b; }
-.priority-medium { background: #fef3c7; color: #92400e; }
-.priority-low { background: #e2e8f0; color: #475569; }
-
-html[data-theme=dark] .status-todo { background: #334155; color: #cbd5e1; }
-html[data-theme=dark] .status-doing { background: #78350f; color: #fcd34d; }
-html[data-theme=dark] .status-review { background: #1e3a8a; color: #bfdbfe; }
-html[data-theme=dark] .status-done { background: #14532d; color: #bbf7d0; }
-html[data-theme=dark] .status-superseded { background: #1e293b; color: #64748b; }
-html[data-theme=dark] .priority-high { background: #7f1d1d; color: #fecaca; }
-html[data-theme=dark] .priority-medium { background: #78350f; color: #fcd34d; }
-html[data-theme=dark] .priority-low { background: #334155; color: #cbd5e1; }
+.priority-critical { background: color-mix(in srgb, var(--crit) 16%, var(--panel)); color: var(--ink); }
+.priority-high { background: var(--panel2); color: var(--ink); }
+.priority-medium, .priority-low { background: var(--panel2); color: var(--dim); }

@@ -96,6 +96,16 @@ test('a ticket shows its title and the project name', { skip: !browser }, async 
   noCodes(text, 'the ticket');
 });
 
+const TICKET_STYLE = "({ ground: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.querySelector('.ticket-detail h1')).fontFamily })";
+test('the ticket page sits on the new tokens and fits at 390 and 1500', { skip: !browser }, async () => {
+  const views = await renderWidths(browser, url('/p/AYD/t/AYD-T001'), [390, 1500], { until: 'alpha ticket 1', measure: `({ ...${layoutProbe(['.ticket-detail button'])}, style: ${TICKET_STYLE} })` });
+  for (const v of views) {
+    assertNoOverflow(v.measured); assertInside(v.measured, '.ticket-detail button');
+    assert.match(v.text, /Alpha Yard/); noCodes(v.text, 'the ticket');
+    assert.equal(v.measured.style.ground, 'rgb(227, 232, 237)'); assert.match(v.measured.style.font, /Hanken Grotesk/);
+  }
+});
+
 test('project settings, mentions and questions open with data', { skip: !browser }, async () => {
   const settings = await page('/p/AYD/settings', { until: 'Display title', measure: "document.querySelector('.phead h1').textContent" });
   assert.equal(settings.measured.trim(), 'Alpha Yard');

@@ -1,68 +1,67 @@
 .activity-stream {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 8px;
 }
 
 .activity-item {
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--border);
-  border-radius: 6px;
-  padding: 0.7rem 0.9rem;
-  background: var(--surface);
+  border-left: 3px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 12px 10px;
+  background: var(--ground);
 }
 
 .activity-head {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 9px;
   flex-wrap: wrap;
-  font-size: 0.78rem;
+  font-size: 12.5px;
 }
 
 .activity-kind {
-  font-weight: 700;
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--text-dim);
+  letter-spacing: 0.04em;
+  color: var(--dim);
 }
 
-.activity-author { font-weight: 600; color: var(--text); }
+.activity-author { font-weight: 700; color: var(--ink); }
 
-.activity-time { margin-left: auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.activity-time { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
 
 .activity-body {
-  margin-top: 0.4rem;
-  font-size: 0.9rem;
+  margin-top: 6px;
+  font-size: 14px;
   line-height: 1.5;
-  color: var(--text);
+  color: var(--ink);
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
-.activity-comment { border-left-color: var(--accent); }
-.activity-comment.unread { border-left-color: #d97706; background: var(--unread-bg); }
+.activity-comment { border-left-color: var(--doing); }
+.activity-comment.unread { border-left-color: var(--ink); background: var(--panel2); }
 
-.event-status { border-left-color: #3b82f6; }
-.event-fixed { border-left-color: #16a34a; }
-.event-created { border-left-color: #94a3b8; }
-.event-blocker { border-left-color: #ef4444; }
-.event-regressed { border-left-color: #ef4444; }
+.event-status { border-left-color: var(--doing); }
+.event-fixed { border-left-color: var(--done); }
+.event-created { border-left-color: var(--todo); }
+.event-blocker { border-left-color: var(--crit); }
+.event-regressed { border-left-color: var(--crit); }
 
 .mention {
-  color: var(--accent);
-  font-weight: 600;
+  color: var(--doing);
+  font-weight: 700;
   background: var(--mention-bg);
   border-radius: 4px;
-  padding: 0 0.15rem;
+  padding: 0 3px;
 }
 
 .unread-badge {
-  background: #d97706;
-  color: white;
-  font-size: 0.66rem;
-  font-weight: 700;
+  background: var(--ink);
+  color: var(--panel);
+  font-size: 11px;
+  font-weight: 800;
   text-transform: uppercase;
-  padding: 0.1rem 0.4rem;
+  padding: 1px 7px;
   border-radius: 999px;
 }

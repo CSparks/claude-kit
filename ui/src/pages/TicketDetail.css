@@ -1,125 +1,139 @@
+/* The ticket page on the design tokens (styles/tokens.css). Each section is a panel on the ground. */
+
 .crumbs {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
-  font-size: 0.82rem;
-  color: var(--text-dim);
-  margin-bottom: 1rem;
+  font-size: 13px;
+  color: var(--dim);
+  margin-bottom: 14px;
 }
-.crumbs a { color: var(--accent); text-decoration: none; }
-.crumbs a:hover { text-decoration: underline; }
-.crumb-current { font-family: var(--mono); color: var(--text); }
+.crumbs a { color: var(--dim); font-weight: 600; text-decoration: none; }
+.crumbs a:hover { color: var(--ink); text-decoration: underline; }
+.crumb-current { font-family: var(--mono); color: var(--ink); }
 
-.detail-header { margin-bottom: 1.5rem; }
-.detail-badges { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.5rem; }
-.detail-header h1 { margin: 0.2rem 0; font-size: 1.5rem; line-height: 1.25; color: var(--text); }
-.detail-id { font-family: var(--mono); font-size: 0.85rem; color: var(--text-dim); }
+.detail-header { margin-bottom: 18px; }
+.detail-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.detail-header h1 { margin: 3px 0; font-size: 22px; line-height: 1.25; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.detail-id { font-family: var(--mono); font-size: 13px; color: var(--dim); }
 .detail-milestone {
-  font-size: 0.72rem;
-  color: var(--text-dim);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.12rem 0.5rem;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--dim);
+  background: var(--panel2);
+  border-radius: 5px;
+  padding: 1px 7px;
 }
 
 .detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 1.5rem;
+  gap: 14px;
   align-items: start;
 }
+.detail-main, .detail-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
-.detail-section { margin-bottom: 1.75rem; }
+.detail-section {
+  padding: 14px 16px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
 .detail-section h2 {
-  font-size: 0.82rem;
+  font-size: 12px;
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-dim);
-  margin: 0 0 0.7rem;
+  letter-spacing: 0.05em;
+  color: var(--dim);
+  margin: 0 0 10px;
 }
 
-.prose { font-size: 0.92rem; line-height: 1.6; color: var(--text); white-space: pre-wrap; word-break: break-word; }
-.prose.notes { font-size: 0.86rem; color: var(--text-dim); }
+.prose { font-size: 14.5px; line-height: 1.6; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose.notes { font-size: 13.5px; color: var(--dim); }
 
-.ac-list ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
-.ac-progress { font-size: 0.78rem; color: var(--text-dim); margin-bottom: 0.5rem; }
-.ac-item { display: flex; gap: 0.55rem; align-items: flex-start; font-size: 0.9rem; line-height: 1.45; }
-.ac-item.checked span { color: var(--text-dim); text-decoration: line-through; }
-.ac-item input { margin-top: 0.2rem; }
-/* The whole criterion is the hit target now that ticking is live (KIT-T153). */
-.ac-item label { display: flex; gap: 0.55rem; align-items: flex-start; cursor: pointer; }
+.ac-list ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.ac-progress { font-size: 12.5px; color: var(--dim); margin-bottom: 8px; }
+.ac-item { display: flex; gap: 9px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
+.ac-item.checked span { color: var(--dim); text-decoration: line-through; }
+.ac-item input { margin-top: 3px; accent-color: var(--done); }
+.ac-item label { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
 .ac-item input:disabled { cursor: progress; }
 .ac-item input:disabled + span { opacity: 0.65; }
 
-.criterion-form { margin-top: 0.75rem; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.criterion-form { margin-top: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .criterion-input { flex: 1 1 14rem; }
 .criterion-form .inline-error { flex-basis: 100%; }
 
 .comment-form {
-  margin-top: 1.25rem;
-  border-top: 1px solid var(--border);
-  padding-top: 1rem;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 10px;
 }
-.comment-form-row label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: var(--text-dim); }
+.comment-form-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--dim); }
 .author-input { max-width: 12rem; }
 .comment-textarea { resize: vertical; font-family: inherit; }
 .comment-form-actions { display: flex; justify-content: flex-end; }
 
-.status-controls { border: 1px solid var(--border); border-radius: 8px; padding: 1rem; background: var(--surface-2); }
-.status-current { font-size: 0.85rem; margin-bottom: 0.75rem; color: var(--text); }
-.status-buttons { display: flex; flex-direction: column; gap: 0.5rem; }
+.ticket-detail .btn { border-radius: 8px; }
+.ticket-detail .btn-primary { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.ticket-detail .btn-primary:hover:not(:disabled) { background: var(--ink); filter: brightness(1.12); }
 
-/* Inline send-back reason box (KIT-T147): revealed beneath the controls when a backward move is
-   chosen; submit stays disabled until the reason is non-empty. */
+.status-current { font-size: 13.5px; margin-bottom: 12px; color: var(--ink); }
+.status-buttons { display: flex; flex-direction: column; gap: 8px; }
+
+/* Inline send-back reason box, revealed under the controls on a backward move. */
 .send-back-form {
-  margin-top: 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
-  border-radius: 7px;
-  background: var(--surface);
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--panel2);
+  box-shadow: inset 0 0 0 1px var(--line);
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 8px;
 }
-.send-back-label { font-size: 0.8rem; font-weight: 600; color: var(--text); }
+.send-back-label { font-size: 13px; font-weight: 700; color: var(--ink); }
 .send-back-textarea { resize: vertical; min-height: 3.5rem; }
-.send-back-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.send-back-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 .inline-guard {
-  margin-top: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 6px;
-  font-size: 0.82rem;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
   line-height: 1.4;
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fcd34d;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--crit) 12%, var(--panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--crit) 45%, var(--line));
 }
-.inline-guard strong { text-transform: uppercase; font-size: 0.72rem; letter-spacing: 0.03em; }
+.inline-guard strong { text-transform: uppercase; font-size: 11.5px; letter-spacing: 0.03em; }
 
-.inline-error { color: #b91c1c; font-size: 0.82rem; }
+.inline-error { color: var(--crit); font-size: 13px; }
 
-.link-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem; }
-.link-list .link-rel { color: var(--text-dim); margin-right: 0.4rem; text-transform: uppercase; font-size: 0.7rem; }
-.link-list a { color: var(--accent); text-decoration: none; font-family: var(--mono); }
+.link-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.link-list .link-rel { color: var(--dim); margin-right: 6px; text-transform: uppercase; font-size: 11px; font-weight: 700; }
+.link-list a { color: var(--ink); text-decoration: none; font-family: var(--mono); }
+.link-list a:hover { text-decoration: underline; }
 
-html[data-theme=dark] .inline-guard { background: #78350f; color: #fcd34d; border-color: #92400e; }
-html[data-theme=dark] .inline-error { color: #fca5a5; }
-
-@media (max-width: 860px) {
+@container app (max-width: 899px) {
   .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Flash the comment a mention click-through anchored to (KIT-T146). */
+@media (pointer: coarse) {
+  .ticket-detail .btn { min-height: 44px; }
+  .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Flash the comment a mention click-through anchored to. */
 .anchor-flash {
   animation: anchor-flash 1.6s ease-out;
   border-radius: 8px;
 }
 @keyframes anchor-flash {
-  0% { box-shadow: 0 0 0 3px var(--accent); }
+  0% { box-shadow: 0 0 0 3px var(--ink); }
   100% { box-shadow: 0 0 0 3px transparent; }
 }
