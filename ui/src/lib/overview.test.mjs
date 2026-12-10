@@ -31,6 +31,14 @@ test('ticket panels split by status and sort by priority', () => {
   assert.deepEqual(p.waiting.map((t) => t.id), ['A-T4', 'A-T5']);
   assert.deepEqual(p.doing.map((t) => t.id), ['A-T6']);
   assert.deepEqual(p.next.map((t) => t.id), ['A-T2', 'A-T3']);
+  const shown = [...p.waiting, ...p.doing, ...p.next].map((t) => t.id);
+  assert.ok(!shown.includes('A-T7'), 'a done ticket appears in no panel');
+});
+
+test('a loading state with no questions, mentions or priorities yields empty panels, not an error', () => {
+  const p = overviewPanels({ tickets: [{ id: 'A-T1', status: 'todo', priority: 'low' }] });
+  assert.deepEqual(p.next.map((t) => t.id), ['A-T1']);
+  assert.deepEqual([p.questions, p.mentions, p.waiting, p.doing], [[], [], [], []]);
 });
 
 test('questions and mentions keep server order', () => {

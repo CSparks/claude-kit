@@ -11,7 +11,7 @@ export function summarize(tickets) {
   return { open: todo + doing + review, review, doing, todo };
 }
 
-export function overviewPanels({ tickets, priorities, questions, mentions }) {
+export function overviewPanels({ tickets = [], priorities = [], questions = [], mentions = [] }) {
   const lane = (status) => sortCards(tickets.filter((t) => t.status === status), priorities);
   return {
     waiting: lane('review'),

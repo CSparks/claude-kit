@@ -1,7 +1,8 @@
 // The route table. Every route renders inside AppShell. /p/:key and everything under it renders inside ProjectShell
 // (the project head); the head's page tabs are the sub-routes: Overview (the index), kanban, questions, mentions, settings.
-// /p/:key/t/:id is a ticket of the project and marks no page tab. Board routes get a full-bleed main so swimlanes claim
-// all the width the screen offers; the other pages keep the readable centered column.
+// /p/:key/t/:id is a ticket of the project and marks no page tab. The Overview fills the screen and sits outside the page
+// column. Board routes get a full-bleed main so swimlanes claim all the width the screen offers; the other pages keep the
+// readable centered column.
 
 import { Outlet, Routes, Route, useLocation } from 'react-router-dom';
 import { AppShell } from './shell/AppShell';
@@ -9,13 +10,14 @@ import { ProjectShell } from './shell/ProjectShell';
 import WaitingBoard from './pages/WaitingBoard';
 import AllBoards from './pages/AllBoards';
 import ProjectBoard from './pages/ProjectBoard';
+import { OverviewScreen } from './screens/overview/OverviewScreen';
 import ProjectSettings from './pages/ProjectSettings';
 import TicketDetail from './pages/TicketDetail';
 import Mentions from './pages/Mentions';
 import Questions from './pages/Questions';
 import './App.css';
 
-const BOARD_ROUTE = /^\/(all|p\/[^/]+(\/kanban)?)$/;
+const BOARD_ROUTE = /^\/(all|p\/[^/]+\/kanban)$/;
 
 function PageColumn() {
   const { pathname } = useLocation();
@@ -37,8 +39,8 @@ export default function App() {
           <Route path="/questions" element={<Questions />} />
         </Route>
         <Route path="/p/:key" element={<ProjectShell />}>
+          <Route index element={<OverviewScreen />} />
           <Route element={<PageColumn />}>
-            <Route index element={<ProjectBoard />} />
             <Route path="kanban" element={<ProjectBoard />} />
             <Route path="questions" element={<Questions />} />
             <Route path="mentions" element={<Mentions />} />

@@ -9,7 +9,7 @@ import { useReloadOn } from '../../lib/useReloadOn';
 const RELOAD_EVENTS = [MENTIONS_CHANGED_EVENT, 'focus'] as const;
 
 export function useUnreadMentions(): number {
-  const { data, reload } = useAsync(getMentions, []);
+  const { data, reload } = useAsync(() => getMentions(), []);
   useReloadOn(reload, RELOAD_EVENTS);
   return data?.unreadCount ?? 0;
 }

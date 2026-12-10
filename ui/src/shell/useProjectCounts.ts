@@ -20,7 +20,7 @@ export interface ProjectCounts {
 export function useProjectCounts(): ProjectCounts {
   const live = useQuestionCounts();
   const questions = useAsync(() => getQuestions({ pageSize: PAGE_SIZE }), [live?.open, live?.total]);
-  const mentions = useAsync(getMentions, []);
+  const mentions = useAsync(() => getMentions(), []);
   const reloadQuestions = questions.reload;
   const reloadMentions = mentions.reload;
   const reload = useCallback(() => { reloadQuestions(); reloadMentions(); }, [reloadQuestions, reloadMentions]);

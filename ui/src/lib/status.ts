@@ -4,10 +4,10 @@
 // floor) decide what actually lands — surfaced inline. `transitionsFor` is the honest set of moves
 // to offer from a given status; on `review`, the forward move (accept/close → done) is primary.
 
+import { STATUS_LABELS } from './lanes';
+
 export const STATUS_FLOW = ['todo', 'doing', 'review', 'done'] as const;
 export type FlowStatus = (typeof STATUS_FLOW)[number];
-
-import { STATUS_LABELS } from './lanes';
 
 export { STATUS_LABELS };
 
@@ -23,7 +23,7 @@ const TRANSITIONS: Record<string, Transition[]> = {
   todo: [{ to: 'doing', label: 'Start', primary: true }],
   doing: [
     { to: 'review', label: 'Submit for review', primary: true },
-    { to: 'todo', label: 'Back to To Do', primary: false },
+    { to: 'todo', label: `Back to ${STATUS_LABELS.todo}`, primary: false },
   ],
   review: [
     { to: 'done', label: 'Accept & close', primary: true },

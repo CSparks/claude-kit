@@ -81,9 +81,12 @@ export function getTicket(key: string, id: string, agent?: string) {
 export const getStore = (key: string, store: string) =>
   request<StoreItem[]>(`/projects/${key}/${store}`);
 
-export function getMentions(agent?: string) {
-  const query = agent ? `?agent=${encodeURIComponent(agent)}` : '';
-  return request<MentionsResponse>(`/mentions${query}`);
+export function getMentions(opts: { agent?: string; project?: string } = {}) {
+  const params = new URLSearchParams();
+  if (opts.agent) params.set('agent', opts.agent);
+  if (opts.project) params.set('project', opts.project);
+  const query = params.toString();
+  return request<MentionsResponse>(`/mentions${query ? `?${query}` : ''}`);
 }
 
 // ---- writes (markdown truth via the t.mjs code paths; a guard rejection is a typed ApiError) ----

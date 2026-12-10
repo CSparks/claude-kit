@@ -17,6 +17,16 @@ test('cards sort by the project priority order, then id numerically', () => {
   assert.deepEqual(out.map((t) => t.id), ['A-T9', 'A-T999', 'A-T1000', 'A-T10', 'A-T2']);
 });
 
+test('ids with different prefixes sort by prefix, then number', () => {
+  const out = sortCards([{ id: 'KIT-T2', priority: 'high' }, { id: 'KIT-D10', priority: 'high' }, { id: 'KIT-D9', priority: 'high' }], ['high']);
+  assert.deepEqual(out.map((t) => t.id), ['KIT-D9', 'KIT-D10', 'KIT-T2']);
+});
+
+test('an id with no trailing number sorts by text without throwing', () => {
+  const out = sortCards([{ id: 'beta', priority: 'high' }, { id: 'A-T1', priority: 'high' }, { id: 'alpha', priority: 'high' }], ['high']);
+  assert.deepEqual(out.map((t) => t.id), ['A-T1', 'alpha', 'beta']);
+});
+
 test('sorting leaves the input array untouched', () => {
   const input = [{ id: 'A-T2', priority: 'low' }, { id: 'A-T1', priority: 'high' }];
   sortCards(input, ['high', 'low']);

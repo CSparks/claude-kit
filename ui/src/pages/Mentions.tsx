@@ -34,7 +34,7 @@ function groupByProject(mentions: Mention[]): Group[] {
 }
 
 export default function Mentions() {
-  const { data, loading, error, reload } = useAsync(getMentions, []);
+  const { data, loading, error, reload } = useAsync(() => getMentions(), []);
   const [busy, setBusy] = useState<Set<string>>(new Set());
 
   const settle = useCallback(() => { announceMentionsChanged(); reload(); }, [reload]);

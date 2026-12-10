@@ -6,7 +6,7 @@ export declare function overviewPanels<
   T extends { id: string; priority: string; status: string },
   Q extends { status: string; unseen?: boolean },
   M extends { unread?: boolean },
->(input: { tickets: T[]; priorities: string[]; questions: Q[]; mentions: M[] }): {
+>(input: { tickets?: T[]; priorities?: string[]; questions?: Q[]; mentions?: M[] }): {
   waiting: T[];
   questions: Q[];
   mentions: M[];

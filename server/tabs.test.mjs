@@ -84,7 +84,7 @@ test('All boards: every project with its open count', { skip: !browser }, async 
 });
 
 test('a project board holds every ticket of its store', { skip: !browser }, async () => {
-  const { text } = await page('/p/AYD', { until: '7 tickets' });
+  const { text } = await page('/p/AYD/kanban', { until: '7 tickets' });
   assert.match(text, /Alpha Yard board/);
   assert.match(text, /7 tickets/);
   noCodes(text, 'the project board');
