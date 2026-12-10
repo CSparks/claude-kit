@@ -3,11 +3,12 @@
 //
 //   selectProjects(selector)        -> [{ name, aiDir }]: one registry project, or every project for `--all`
 //   projectItems({ name, aiDir })   -> [{ project, id, type, store, archived, path }]: every ticket, decision, question, note, epic and request
-//   findItem(id, project?)          -> { project, aiDir, id, path }: the item that carries the id, in the named project or the one whose id key fits
+//   findItem(id, project?)          -> { project, aiDir, root, id, path }: the item that carries the id, in the named project or the one whose id key fits
+//   storeRoot(name, aiDir)          -> the repo root that hydrates the web cache for that store, '' when none is known
 //   readRegion(path)                -> { region, tail } | null: the body between the frontmatter and `## History`, and History on
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { projectAiDir, projectAiDirs, readRegistry } from '../hooks/lib/registry.mjs';
 import { fileForId, readIdConfig, scanStores } from './id-utils.mjs';
 import { splitFrontmatter } from './frontmatter.mjs';
@@ -33,7 +34,15 @@ export function findItem(id, project) {
   const candidates = project ? selectProjects(project) : projectAiDirs().filter((p) => id.startsWith(`${readIdConfig(null, p.aiDir).key}-`));
   const hits = candidates.filter((p) => fileForId(p.aiDir, id));
   if (hits.length !== 1) throw new Error(hits.length ? `md: ${id} is in several projects (${hits.map((h) => h.name).join(', ')}); name one with --project` : `md: no item ${id}${project ? ` in ${project}` : ' in any registered project'}`);
-  return { project: hits[0].name, aiDir: hits[0].aiDir, id, path: join(hits[0].aiDir, fileForId(hits[0].aiDir, id)) };
+  const { name, aiDir } = hits[0];
+  return { project: name, aiDir, root: storeRoot(name, aiDir), id, path: join(aiDir, fileForId(aiDir, id)) };
+}
+
+// The repo root the web cache is hydrated by: the registry's repo for the project, else the folder holding a `.ai` store.
+export function storeRoot(name, aiDir) {
+  const repo = readRegistry().projects[name];
+  if (repo) return repo;
+  return basename(aiDir) === '.ai' ? dirname(aiDir) : '';
 }
 
 export function readRegion(path) {

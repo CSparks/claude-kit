@@ -2,7 +2,8 @@
 //
 //   words(text)                 -> the word sequence of a body with markdown markers, list enumerators and whitespace stripped
 //   checkFidelity(before, after) -> { ok, problems, diff }: ok when the word sequences are equal, the `## ` heading lines are
-//                                  the same and every `[ ]`/`[x]` checkbox keeps its state; `diff` shows where they part
+//                                  the same, every `[ ]`/`[x]` checkbox keeps its state and the number of backticks and of
+//                                  `**` bold markers is unchanged; `diff` shows where the words part
 //
 // Stripped before comparing: `*`, `` ` ``, `~` and word-edge `_`; a line's leading `#`, `>`, `-`, `+`, `*` and `1.` markers;
 // table rules and pipes; horizontal rules; and enumerators written `(1)`, `1)` or `(a)` (a list may replace "(1) a (2) b").
@@ -42,6 +43,10 @@ export function words(text) {
     .filter((w) => w && !MARKER_ONLY.test(w));
 }
 
+// Inline markers a reformat must leave alone: a backtick added around a path or word changes what the text says.
+const MARKERS = [['backtick', /`/g], ['`**` bold marker', /\*\*/g]];
+const countOf = (text, mark) => (String(text).match(mark) || []).length;
+
 const headings = (text) => String(text).replace(/\r/g, '').split('\n').map((l) => l.trimEnd()).filter((l) => HEADING.test(l));
 const checkboxes = (text) => [...String(text).matchAll(CHECKBOX)].map((m) => m[1].toLowerCase());
 
@@ -64,5 +69,10 @@ export function checkFidelity(before, after) {
   if (!sameWords) problems.push(`the words differ: ${wasWords.length} before, ${nowWords.length} after`);
   if (headings(before).join('\n') !== headings(after).join('\n')) problems.push('the `## ` section headings differ');
   if (checkboxes(before).join('') !== checkboxes(after).join('')) problems.push('a checkbox was added, removed or toggled');
+  for (const [name, mark] of MARKERS) {
+    const was = countOf(before, mark);
+    const now = countOf(after, mark);
+    if (was !== now) problems.push(`the ${name} count changed (${was} before, ${now} after): a reformat adds and removes no ${name}`);
+  }
   return { ok: problems.length === 0, problems, diff: sameWords ? '' : wordDiff(wasWords, nowWords) };
 }

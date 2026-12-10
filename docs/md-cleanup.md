@@ -38,13 +38,15 @@ Each agent, for each item in its batch:
    - a note entry (`Name 2026-11-13 (aside): ...`) as its own paragraph;
    - keep every `## ` heading, every `- [ ]`/`- [x]` line and every HTML comment as they are.
 3. **Never** add, drop, reorder or reword a word, a number, a path or an id. Punctuation attached to a word stays, except a trailing
-   comma or semicolon. Do not summarise. When unsure, leave the text where it is.
+   comma or semicolon. **Never add, remove or move a backtick or a `**` bold marker**: do not put code quotes around a file path,
+   crate or identifier. Do not summarise. When unsure, leave the text where it is.
 4. `node scripts/md-apply.mjs <id> <scratch>/<id>.new.md` checks and writes. Add `--dry-run` to check only.
 
 `md-apply` writes through `t edit --section Body` (frontmatter untouched, a History line `(edit) Body replaced`) only when, with
 markdown markers, list enumerators (`(1)`, `1)`, `1.` at a line start) and whitespace stripped, the word sequence is identical, the
-`## ` headings are the same and no checkbox changed. Otherwise it exits 1 and prints the first difference; the item is untouched.
-The agent fixes the file and applies again, or reports the id as unfixable.
+`## ` headings are the same, no checkbox changed and the number of backticks and of `**` markers is the same. Otherwise it exits 1 and
+prints the problem and the first difference; the item is untouched. The agent fixes the file and applies again, or reports the id as
+unfixable. After a write it hydrates the web cache for the project's repo, so the page shows the new text at once.
 
 The id's project is found from its key (`RDG-` ...); pass `--project <name>` when two projects share a key.
 
@@ -52,6 +54,20 @@ The id's project is found from its key (`RDG-` ...); pass `--project <name>` whe
 
 Run the census again: the batch's items drop out of the worklist. Items that stay are the ones an agent could not fix or whose
 remaining paragraph is still over 600 characters; send them back with the paragraph length.
+
+## Repair: items a cleanup damaged
+
+```
+node scripts/md-repair.mjs <project> [--since <YYYY-MM-DD>] [--out <dir>]
+```
+
+For every item whose History holds an `(edit) ... replaced` line since `--since`, it compares the body's backtick count with the
+newest earlier version in the store's git history (one `git log -n 3` page at a time, for that file only; about two minutes for a
+project of 500 items). For each item whose count differs it prints the id and both counts and writes the earlier body to
+`target/md-repair/<id>.orig.md`, ready for a new reformat pass: reformat that file, then
+`node scripts/md-apply.mjs <id> <new file> --against target/md-repair/<id>.orig.md`, which checks the new body against the earlier
+one (words, backticks, bold markers) instead of the damaged current body. `md-repair` itself writes no store file. Text a person added
+after the earlier version and before the cleanup counts as a difference too; read the counts before restoring.
 
 ## Another project
 

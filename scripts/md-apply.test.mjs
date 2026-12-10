@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyReformat, extractBody } from './md-apply.mjs';
+import { applyAndRefresh, applyReformat, extractBody, refreshCache } from './md-apply.mjs';
 import { checkFidelity, words } from './md-fidelity.mjs';
 
 let passed = 0;
@@ -52,6 +52,18 @@ ok('changed `## ` headings and a toggled checkbox are refused', () => {
   assert.equal(checkFidelity(ticket, ticket.replace('## Description\nwhy', '## Description\n\nwhy')).ok, true);
   assert.equal(checkFidelity(ticket, ticket.replace('## Description', '## Summary')).ok, false);
   assert.equal(checkFidelity(ticket, ticket.replace('[ ] one', '[x] one')).ok, false);
+});
+
+ok('an added, removed or moved backtick is refused, as is an added or removed bold marker', () => {
+  const path = 'The stage is in crates/rdg-world/src/stage.rs and **matters**.';
+  assert.equal(checkFidelity(path, path).ok, true);
+  const wrapped = checkFidelity(path, 'The stage is in crates/`rdg-world`/src/stage.rs and **matters**.');
+  assert.equal(wrapped.ok, false);
+  assert.match(wrapped.problems.join(' '), /backtick count changed \(0 before, 2 after\)/);
+  assert.equal(checkFidelity('Run `a` then `b`.', 'Run `a` then b.').ok, false);
+  assert.equal(checkFidelity(path, path.replace('**matters**', 'matters')).ok, false);
+  assert.equal(checkFidelity(path, path.replace('and **matters**', 'and **matters** **here**')).ok, false);
+  assert.equal(checkFidelity('Run `a` then `b`.', 'Run `a`\n\nthen `b`.').ok, true, 'layout alone still passes');
 });
 
 const root = mkdtempSync(join(tmpdir(), 'kit-md-apply-'));
@@ -103,6 +115,40 @@ try {
   });
 
   ok('an empty reformat is refused', () => assert.equal(applyReformat({ item: ticket, text: '  \n' }).ok, false));
+
+  ok('repair: a damaged body is replaced by a reformat of the earlier body only when it matches that earlier body', () => {
+    const original = 'The stage is in crates/rdg-world/src/stage.rs here.\n';
+    const damagedPath = join(aiDir, 'decisions', 'ZZ-D002-damaged.md');
+    writeFileSync(damagedPath, `---\nid: ZZ-D002\ntitle: d\n---\n\nThe stage is in crates/\`rdg-world\`/src/stage.rs here.\n`);
+    const damaged = { aiDir, id: 'ZZ-D002', path: damagedPath };
+    const text = 'The stage is in\n\ncrates/rdg-world/src/stage.rs here.\n';
+    assert.equal(applyReformat({ item: damaged, text }).ok, false, 'against the damaged body the backtick count differs');
+    assert.equal(applyReformat({ item: damaged, text: text.replace('stage', 'stag'), against: original }).ok, false);
+    assert.equal(applyReformat({ item: damaged, text, against: original }).applied, true);
+    assert.ok(!readFileSync(damagedPath, 'utf8').includes('`'));
+  });
+
+  const calls = [];
+  const hydrateFn = async (args) => { calls.push(args); return { ok: true }; };
+  const again = { ...ticket, project: 'zz', root: join(root, 'repo') };
+  const body = () => extractBody(ticket);
+  const refreshed = async () => {
+    const r = await applyAndRefresh({ item: again, text: body().replace('note one', 'note one\n\n'), hydrateFn });
+    assert.deepEqual([r.applied, r.cache], [true, { ok: true }]);
+    assert.deepEqual(calls, [{ root: again.root }], 'the cache was hydrated once, for the repo root');
+    const refused = await applyAndRefresh({ item: again, text: body().replace('note one', 'note ten'), hydrateFn });
+    assert.equal(refused.applied, false);
+    const dry = await applyAndRefresh({ item: again, text: body(), dryRun: true, hydrateFn });
+    assert.equal(dry.applied, false);
+    assert.equal(calls.length, 1, 'a refusal and a dry run hydrate nothing');
+    const failed = await applyAndRefresh({ item: { ...again, root: '' }, text: body().replace('note two', 'note two\n\n'), hydrateFn });
+    assert.deepEqual([failed.applied, failed.cache.ok], [true, false]);
+    const thrown = await refreshCache(again, async () => { throw new Error('no engine'); });
+    assert.deepEqual(thrown, { ok: false, reason: 'the cache refresh failed: no engine' });
+  };
+  await refreshed();
+  passed += 1;
+  console.log('  ok    after a write the cache is hydrated for the repo root; a refusal, a dry run and a hydrate failure leave the write alone');
   console.log(`${passed} passed`);
 } finally {
   rmSync(root, { recursive: true, force: true });
