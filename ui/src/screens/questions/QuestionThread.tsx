@@ -3,6 +3,7 @@
 // answers sit closed under "Earlier answers" unless the search matches one. Question and answer text is shown as text.
 
 import { Highlight } from '../../components/Highlight';
+import { Markdown } from '../../components/Markdown';
 import type { Question } from '../../types';
 
 const when = (iso: string) => new Date(iso).toLocaleString();
@@ -10,7 +11,9 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 function Answer({ answer, needle }: { answer: Question['answers'][number]; needle: string }) {
   return (
     <div className="ans">
-      <p className="question-answer-text"><Highlight text={answer.text} needle={needle} /></p>
+      {needle.trim()
+        ? <p className="question-answer-text"><Highlight text={answer.text} needle={needle} /></p>
+        : <Markdown className="question-answer-text" text={answer.text} />}
       <small>Answered {when(answer.at)}</small>
     </div>
   );

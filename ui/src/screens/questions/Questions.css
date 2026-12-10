@@ -2,7 +2,7 @@
    over): the screen fills the window; the list sits left and the thread right, each scrolling on its own. No amber here:
    open is an outline chip, a new answer is an ink dot and a bold title. */
 
-.qs { display: flex; flex-direction: column; }
+.qs { display: flex; flex-direction: column; width: 100%; max-width: 1400px; margin-inline: auto; }
 
 .qs .questions-filters label:first-child { flex: 1 1 260px; max-width: 420px; }
 .qs .questions-filters input { flex: 1; min-width: 0; }
@@ -39,12 +39,13 @@
 .qm .thread .full { margin: 0 0 16px; color: var(--dim); }
 .inl { padding: 2px 12px 12px 30px; }
 
-.ans { max-width: 72ch; margin: 14px 0; padding: 2px 0 2px 14px; border-left: 3px solid var(--done); }
+.ans { margin: 14px 0; padding: 2px 0 2px 14px; border-left: 3px solid var(--done); font-size: 15px; }
 .ans p { margin: 0 0 4px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ans .md { margin-bottom: 6px; }
 .ans small { color: var(--dim); }
 .ans.none { border-color: var(--line); color: var(--dim); }
 .qm .note { color: var(--dim); }
-.question-earlier, .question-message { max-width: 72ch; margin: 10px 0; color: var(--dim); }
+.question-earlier, .question-message { margin: 10px 0; color: var(--dim); }
 .question-earlier summary, .question-message summary { cursor: pointer; }
 .question-earlier .ans { margin-left: 4px; }
 .question-message p { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
