@@ -1,69 +1,46 @@
-/* The project Overview. Narrow: one stacked column that scrolls with the page. Wide: the five panels fill the window height
-   and each list scrolls on its own. Waiting on you is the one raised, lit panel; the rest are quiet outlines. */
+/* The project Overview: one column in the shared page width, most important first. Waiting on you leads, large; Questions,
+   Mentions, In progress and Up next follow quieter. Each shows only its newest few rows and links to the rest. No boxes. */
 
 .ov { display: flex; flex-direction: column; }
 
 /* summary line: only the waiting segment carries the lamp color */
-.ov .band { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 2px 4px 12px; color: var(--dim); font-size: 13px; }
-.ov .band .open b { color: var(--ink); font-size: 15px; }
+.ov .band { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 2px 4px 22px; color: var(--dim); font-size: 14px; }
+.ov .band .open b { color: var(--ink); font-size: 16px; }
 .ov .band .pipe { display: flex; gap: 2px; flex: 1 1 200px; min-width: 140px; height: 6px; border-radius: 99px; overflow: hidden; }
 .ov .band .pipe i { display: block; min-width: 0; }
 .ov .band .s-doing, .ov .band .s-todo { background: var(--line); }
 .ov .band .s-review { background: var(--lamp); }
 
-.ov .cols { display: grid; gap: 12px; align-items: start; grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "wait" "ques" "ment" "doing" "next"; }
-.ov .a-wait { grid-area: wait; }
-.ov .a-ques { grid-area: ques; }
-.ov .a-ment { grid-area: ment; }
-.ov .a-doing { grid-area: doing; }
-.ov .a-next { grid-area: next; }
+.ov .cols { display: flex; flex-direction: column; gap: 30px; }
 
-.ov .panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: transparent; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
-.ov .ph { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px 6px; }
-.ov .ph h2 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--dim); letter-spacing: -0.005em; }
-.ov .ph .n { font-size: 12px; font-weight: 600; color: var(--dim); }
-.ov .list { overflow: auto; padding: 0 6px 8px; min-height: 0; }
-.ov .empty { padding: 8px 10px; color: var(--dim); font-size: 13px; }
+.ov .panel { display: flex; flex-direction: column; min-width: 0; }
+.ov .ph { display: flex; align-items: center; gap: 8px; padding: 0 4px 6px; }
+.ov .ph h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--dim); letter-spacing: -0.005em; }
+.ov .ph .n { font-size: 13px; font-weight: 600; color: var(--dim); }
+.ov .empty { padding: 6px 10px; color: var(--dim); font-size: 14px; }
 
-.ov .row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; color: inherit; text-decoration: none; }
+.ov .row { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 8px; color: inherit; text-decoration: none; }
 .ov .row:hover { background: var(--hover); }
-.ov .row .tt { display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 450; color: var(--dim); }
+.ov .row.over { display: none; }
+.ov .row .tt { display: block; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 450; color: var(--dim); }
 .ov .row.unread .tt { color: var(--ink); font-weight: 600; }
-.ov .row .tid { flex: none; min-width: 4.6em; font-family: var(--mono); font-size: 12px; color: var(--dim); }
-.ov .row .age { flex: none; margin-left: auto; font-size: 11.5px; color: var(--dim); }
-.ov .mk { flex: none; width: 7px; height: 7px; border-radius: 50%; background: transparent; }
+.ov .row .tid { flex: none; min-width: 4.6em; font-family: var(--mono); font-size: 12.5px; color: var(--dim); }
+.ov .row .age { flex: none; margin-left: auto; font-size: 12.5px; color: var(--dim); }
+.ov .mk { flex: none; width: 8px; height: 8px; border-radius: 50%; background: transparent; }
 .ov .mk.new { background: var(--ink); }
-.ov .pri { flex: none; align-self: center; width: 4px; height: 14px; border-radius: 2px; background: transparent; }
+.ov .pri { flex: none; align-self: center; width: 4px; height: 16px; border-radius: 2px; background: transparent; }
 .ov .pri.critical { background: var(--crit); }
 .ov .pri.high { background: var(--dim); }
 
-.ov .a-wait { background: var(--panel); box-shadow: 0 1px 0 var(--line), 0 10px 28px -14px rgba(15, 25, 35, 0.35); }
-.ov .a-wait .ph { padding: 16px 16px 8px; }
-.ov .a-wait .ph h2 { font-size: 18px; font-weight: 750; letter-spacing: -0.015em; color: var(--ink); }
-.ov .a-wait .ph .n { padding: 0 9px; border-radius: 999px; background: var(--lamp); color: var(--lampink); font-size: 13px; font-weight: 800; line-height: 21px; }
-.ov .a-wait .row { padding: 9px 10px; }
-.ov .a-wait .row .tt { color: var(--ink); font-size: 14.5px; font-weight: 600; }
+.ov .a-wait .ph { padding-bottom: 10px; }
+.ov .a-wait .ph h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+.ov .a-wait .ph .n { padding: 0 10px; border-radius: 999px; background: var(--lamp); color: var(--lampink); font-size: 14px; font-weight: 800; line-height: 24px; }
+.ov .a-wait .row { padding: 11px 10px; }
+.ov .a-wait .row .tt { color: var(--ink); font-size: 17px; font-weight: 600; }
 
-.ov .rest { display: block; padding: 4px 16px 14px; color: var(--dim); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.ov .rest { display: block; padding: 6px 10px; color: var(--dim); font-size: 14px; font-weight: 600; text-decoration: none; }
 .ov .rest:hover { color: var(--ink); }
 
-@container app (max-width: 899px) {
-  .ov .row.over { display: none; }
-}
-
-@container app (min-width: 900px) {
-  .body:has(.ov) { display: flex; flex-direction: column; overflow: hidden; }
-  .body:has(.ov) > .phead { flex: none; }
-  .ov { flex: 1; min-height: 0; }
-  .ov .cols { flex: 1; min-height: 0; align-items: stretch; grid-template-rows: repeat(3, minmax(0, 1fr));
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-areas: "wait ques" "wait ment" "doing next"; }
-  .ov .panel { overflow: hidden; }
-  .ov .list { flex: 1; }
-  .ov .rest { display: none; }
-}
-
-@container app (min-width: 1250px) {
-  .ov .cols { grid-template-rows: repeat(2, minmax(0, 1fr));
-    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "wait ques ment" "wait doing next"; }
+@media (pointer: coarse) {
+  .ov .row, .ov .rest { min-height: 44px; }
 }

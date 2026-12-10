@@ -31,7 +31,7 @@ function Overview({ projectKey, project }: { projectKey: string; project: Projec
   );
 
   return (
-    <div className="ov">
+    <div className="ov page-col">
       <SummaryLine {...summarize(tickets)} />
       <div className="cols">
         <OverviewPanel area="a-wait" title="Waiting on you" items={panels.waiting} cap={NARROW_ROWS.lead} seeAll={kanban('review')} row={ticketRow(true)} />

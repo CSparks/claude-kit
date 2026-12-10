@@ -1,5 +1,5 @@
-// One Overview panel: a title with its count, the rows (the ones past `cap` are marked for narrow screens), "Nothing here"
-// when empty, and a "See all N …" link below 900px once the list is longer than `cap`.
+// One Overview panel: a title with its count, the newest `cap` rows (the ones past it are marked and hidden), "Nothing here"
+// when empty, and a "See all N …" link once the list is longer than `cap`.
 
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
