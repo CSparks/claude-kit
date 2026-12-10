@@ -83,5 +83,5 @@ test('a ticket whose stored title is a cut-off beginning of its body shows the b
 
 test('a row of project names at the top reaches every project', { skip: !browser }, async () => {
   const { html } = await page();
-  assert.match(html, /<nav class="waiting-jump"[\s\S]*Delta Mill[\s\S]*Echo Farm[\s\S]*<\/nav>/);
+  assert.match(html, /<nav class="jump"[\s\S]*Delta Mill[\s\S]*Echo Farm[\s\S]*<\/nav>/);
 });

@@ -1,7 +1,7 @@
-// ui-settings-home.test.mjs — the Settings tab (and, with the Home screen, the start page), opened in a real headless browser
-// against a filled test store: five cards in one, two or three columns, a rename that shows on the tab and the head at once,
-// the pin switch, no project code on the page, and amber nowhere on the screen.
-// The store: AYD (alpha-yard) and BWK (beta-works), each with one open ticket.
+// ui-settings-home.test.mjs — the Settings tab and the Home start page, opened in a real headless browser against a filled test
+// store: five cards in one, two or three columns, a rename that shows on the tab and the head at once, the pin switch, Home's
+// panels in as many 340px columns as fit with each head opening its project tab, no project code on a page, and amber nowhere.
+// The store: AYD (alpha-yard) and BWK (beta-works), each with one ticket in progress and one waiting in review.
 // Run: node --test server/ui-settings-home.test.mjs
 
 import { test, before, after } from 'node:test';
@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
 import { AMBER_ALLOWED, amberOutside, assertNoOverflow, layoutProbe } from './layout-probe.mjs';
-import { click, clickText, typeInto, waitForText } from './page-actions.mjs';
+import { click, clickText, typeInto, waitForPath, waitForText } from './page-actions.mjs';
 import { startServer } from './test-server.mjs';
 import { writeUiStore } from './ui-fixture.mjs';
 
@@ -23,8 +23,8 @@ delete process.env.KIT_USER;
 
 const PAGE_LIMIT_MS = 40000;
 const PROJECTS = [
-  { folder: 'alpha-yard', key: 'AYD', displayName: 'Alpha Yard', types: ['bug', 'feature'], tickets: [{ status: 'doing' }] },
-  { folder: 'beta-works', key: 'BWK', displayName: 'Beta Works', tickets: [{ status: 'doing' }] },
+  { folder: 'alpha-yard', key: 'AYD', displayName: 'Alpha Yard', types: ['bug', 'feature'], tickets: [{ status: 'doing' }, { status: 'review' }] },
+  { folder: 'beta-works', key: 'BWK', displayName: 'Beta Works', tickets: [{ status: 'doing' }, { status: 'review' }] },
 ];
 const TICKET_ID = /\b[A-Z]{2,5}-[TDQN]\d+\b/g;
 const NARROW = 390;
@@ -103,5 +103,47 @@ test('amber stays off the settings screen, the pin switch on and off, narrow and
   for (const width of [NARROW, WIDE]) {
     const r = await page('/p/BWK/settings', { width, until: 'Display title', beforeLoad: NO_PINS, actions: [amberOutside(AMBER_ALLOWED), click('.sw'), amberOutside(AMBER_ALLOWED)] });
     assert.deepEqual([r.results[0], r.results[2]], [[], []], `the settings screen at ${width}`);
+  }
+});
+
+const HOME_RULES = `(() => {
+  const rules = [...document.styleSheets].flatMap((s) => [...s.cssRules]).flatMap(function walk(r) { return r.selectorText === undefined && r.cssRules ? [...r.cssRules].flatMap(walk) : [r]; })
+    .filter((r) => r.selectorText && /\\.hp\\b/.test(r.selectorText));
+  return { count: rules.length, hoverFocus: rules.filter((r) => /:hover|:focus/.test(r.selectorText)).length, withAmber: rules.filter((r) => /--lamp|242, ?169|#f2a900/i.test(r.cssText)).map((r) => r.selectorText) };
+})()`;
+const QUESTION_KIND_IS_DIM = `(() => {
+  const home = document.querySelector('.home');
+  const colorOf = (cls) => { const s = document.createElement('span'); s.className = cls; home.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+  return colorOf('kind question') === colorOf('kind');
+})()`;
+
+test('Home: panels of 340px columns, as many as fit; each head opens its project tab', { skip: !browser }, async () => {
+  const [narrow, wide] = await renderWidths(browser, url('/'), [NARROW, WIDE], { until: 'across', measure: layoutProbe(['.home .panel']) });
+  assert.equal(new Set(narrow.measured.boxes['.home .panel'].map((b) => Math.round(b.left))).size, 1);
+  assert.ok(new Set(wide.measured.boxes['.home .panel'].map((b) => Math.round(b.left))).size >= 2);
+  for (const v of [narrow, wide]) { assertNoOverflow(v.measured); noCodes(v.text, 'home'); }
+});
+
+test('a panel head opens its project tab', { skip: !browser }, async () => {
+  const r = await page('/', { width: WIDE, until: 'across', beforeLoad: NO_PINS, actions: [clickText('.home .panel h2 a', 'Alpha Yard'), waitForPath('/p/AYD'), 'location.pathname'] });
+  assert.equal(r.results.at(-1), '/p/AYD');
+  assert.match(r.html, /class="ptab[^"]*active/);
+});
+
+test('Home: the page head carries the summary and an All boards link; the project row names every panel', { skip: !browser }, async () => {
+  const r = await page('/', { width: WIDE, until: 'across', actions: [clickText('.hp .hhead a', 'All boards'), waitForPath('/all')] });
+  assert.equal(r.results.at(-1), true);
+  const home = await page('/', { width: WIDE, until: 'across', measure: "({ names: [...document.querySelectorAll('.hp .jump a')].map((a) => a.textContent.trim()), summary: document.querySelector('.hp .hhead').innerText })" });
+  assert.deepEqual(home.measured.names, ['Alpha Yard 1', 'Beta Works 1']);
+  assert.match(home.measured.summary, /2 items across 2 projects/);
+});
+
+test('amber stays off Home, in the panels, on hover and focus, narrow and wide', { skip: !browser }, async () => {
+  for (const width of [NARROW, WIDE]) {
+    const r = await page('/', { width, until: 'across', actions: [amberOutside(['.top']), HOME_RULES, QUESTION_KIND_IS_DIM] });
+    assert.deepEqual(r.results[0], [], `Home at ${width}`);
+    assert.ok(r.results[1].count > 0 && r.results[1].hoverFocus > 0, `the scan reaches the Home rules, hover and focus included: ${JSON.stringify(r.results[1])}`);
+    assert.deepEqual(r.results[1].withAmber, [], 'no Home rule names the lamp color');
+    assert.equal(r.results[2], true, 'a question kind is as dim as the other kinds');
   }
 });

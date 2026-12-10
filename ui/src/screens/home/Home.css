@@ -1,0 +1,43 @@
+/* Home. Panels flow into as many columns as fit the width; each panel stays whole in one column. Quiet outlined panels and
+   dim kind labels, as the Overview's non-lead panels: no lamp color anywhere on this screen. */
+
+.hp { --home-column: 340px; --home-gap: 10px; }
+
+.hp .hhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 2px 4px 10px; }
+.hp .hhead h1 { margin: 0; font-size: 18px; font-weight: 750; letter-spacing: -0.015em; color: var(--ink); }
+.hp .hhead .sub { margin: 0; color: var(--dim); font-size: 13px; }
+.hp .hhead .all { margin-left: auto; color: var(--dim); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.hp .hhead .all:hover { color: var(--ink); }
+
+.hp .jump { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 0 4px 12px; }
+.hp .jump a { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font-size: 13px; text-decoration: none; }
+.hp .jump a:hover { background: var(--hover); }
+.hp .n { font-size: 12px; font-weight: 600; color: var(--dim); }
+
+.hp .home { column-width: var(--home-column); column-gap: var(--home-gap); }
+.hp .panel { break-inside: avoid; margin-bottom: var(--home-gap); background: var(--panel); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+.hp .ph { display: flex; align-items: center; gap: 8px; padding: 12px 14px 6px; }
+.hp .ph h2 { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.005em; }
+.hp .ph h2 a { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.hp .ph h2 a:hover { text-decoration: underline; }
+.hp .ph .dot { flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--h); }
+.hp .ph .n { margin-left: auto; }
+
+.hp .list { padding: 0 6px 8px; }
+.hp .row { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: 8px; color: inherit; text-decoration: none; }
+.hp a.row:hover { background: var(--hover); }
+.hp .mt { display: flex; align-items: baseline; gap: 8px; }
+.hp .kind { font-size: 11px; font-weight: 800; color: var(--dim); }
+.hp .tid { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.hp .tt { min-width: 0; font-size: 14px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+
+.hp .showall { display: block; width: calc(100% - 12px); margin: 0 6px 8px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: var(--dim); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.hp .showall:hover { background: var(--hover); color: var(--ink); }
+
+.hp a:focus-visible, .hp .showall:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 8px; }
+
+@media (pointer: coarse) {
+  .hp .ph h2 a, .hp .hhead .all, .hp .jump a, .hp .showall { display: inline-flex; align-items: center; min-height: 44px; }
+  .hp .showall { display: flex; }
+  .hp .row { min-height: 44px; justify-content: center; }
+}
