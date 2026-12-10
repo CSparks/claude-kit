@@ -17,6 +17,7 @@ import { firstSighting } from './block-once.mjs';
 import { adopted, excludeFooter, gitRoot, markerExcludedLines, pathExcluded, payload } from './lib.mjs';
 import { liveRosterRows } from './lib/live-roster.mjs';
 import { openFaultReports } from './lib/open-fault-report.mjs';
+import { askOrQuiet } from './lib/quiet-advice.mjs';
 import { readEntries } from './lib/red-by-design.mjs';
 import { unlistedReports } from './lib/red-by-design-match.mjs';
 import { redTestReports } from './lib/red-test-report.mjs';
@@ -41,14 +42,19 @@ function unmarked(text) {
 
 const reached = (file, tools) => turnCalls(file, tools).some((c) => !c.denied);
 
-const message = ({ sentence, phrase }) => [
+const DAY_LINES = [
+  'Or put the genuine choice in an AskUserQuestion (summary first, recommended option first) while the work goes on.',
+  'A fault outside the signed bill of work: ask him to sign it in, in the same questionnaire.',
+];
+
+const message = ({ sentence, phrase }, root) => [
   '',
   `Open faults and no agent working them (KIT-T1611, RDG-D194): your closing reply says "${phrase}":`,
   `  "${sentence.slice(0, SENTENCE_SHOWN_CHARS)}"`,
   'Known open faults are worked without waiting to be asked again: a status answer or a relayed report never ends the turn idle',
   'while faults stay open, and no agent on the roster is live. Dispatch the next fault THIS turn (q gates agent for the tags; one writer at',
-  'a time, read-only diagnosis alongside, RDG-D137), or put the genuine choice in an AskUserQuestion (summary first, recommended option',
-  'first) while the work goes on. A fault outside the signed bill of work: ask him to sign it in, in the same questionnaire.',
+  'a time, read-only diagnosis alongside, RDG-D137).',
+  ...askOrQuiet(root, DAY_LINES),
 ].join('\n');
 
 try {
@@ -63,7 +69,7 @@ try {
   if (reached(p.transcript_path, QUESTION_TOOLS) || reached(p.transcript_path, RESUME_TOOLS)) process.exit(0);
   if (liveRosterRows(root).length) process.exit(0);
   if (!firstSighting(`open-fault-dispatch-${p.session_id || 'nosession'}`, report.sentence)) process.exit(0);
-  process.stderr.write(`${message(report)}\n${excludeFooter(CHECK_ID)}`);
+  process.stderr.write(`${message(report, root)}\n${excludeFooter(CHECK_ID)}`);
   process.exit(2);
 } catch {
   /* fail open */

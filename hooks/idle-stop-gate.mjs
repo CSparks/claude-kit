@@ -8,6 +8,7 @@
 import { adopted, excludeFooter, gitRoot, pathExcluded, payload } from './lib.mjs';
 import { liveRosterRows } from './lib/live-roster.mjs';
 import { openLoops, toldToStop } from './lib/open-work.mjs';
+import { askOrQuiet } from './lib/quiet-advice.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls, turnText } from './lib/turn-text.mjs';
 
@@ -28,7 +29,7 @@ try {
     '',
     `Idle with signed work open (KIT-T1889, RDG-D276, RDG-D277): loop ruling ${loops.join(', ')} is in force, no agent is running and this turn scheduled no wakeup.`,
     'Dispatch the next loop step now (the next fix, critique round or launch check; q gates agent for the tags), or schedule a wakeup.',
-    'Stop only for a question only he can answer (a questionnaire while the rest runs, never between 11 PM and 9 AM) or a block only he can clear, said plainly.',
+    ...askOrQuiet(root, ['Stop only for a question only he can answer (a questionnaire while the rest runs) or a block only he can clear, said plainly.']),
     '',
     excludeFooter(CHECK_ID),
   ].join('\n'));
