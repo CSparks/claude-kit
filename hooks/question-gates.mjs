@@ -9,11 +9,13 @@
 // A call that passes, whose questions match a draft that passed `q gates question --draft` with its summary, shows that
 // summary to the maintainer above the dialog as a systemMessage (lib/summary-drafts.mjs, KIT-T1875), unless a text block of
 // the turn already carries it: Claude Code may store the prose above the call only as a short narration copy (KIT-T1747).
+// Claude Code records that message as a hook_system_message of the call, which the after-the-call audit reads
+// (lib/shown-summary.mjs); the session is told in additionalContext, since a systemMessage never reaches the model.
 
 import { readStdin } from './lib.mjs';
 import { QUESTION_GATES, consolidatedBlock, runQuestionGates } from './lib/question-gates-run.mjs';
 import { draftLine, saveRefusedDraft } from './lib/refused-draft.mjs';
-import { draftSummary, summaryMessage, summaryShownAsText } from './lib/summary-drafts.mjs';
+import { draftSummary, shownNote, summaryMessage, summaryShownAsText } from './lib/summary-drafts.mjs';
 import { turnText } from './lib/turn-text.mjs';
 
 const SUMMARY_SLOT = '<the whole plain summary Claude writes above the call: what is decided, what each option does and costs, the recommendation>';
@@ -37,9 +39,10 @@ try {
     process.exit(2);
   }
   const summary = shownSummary(payload, questions);
+  const notes = [...(summary ? [shownNote(summary)] : []), ...context];
   const out = {
     ...(summary ? { systemMessage: summaryMessage(summary) } : {}),
-    ...(context.length ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: context.join('\n\n') } } : {}),
+    ...(notes.length ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: notes.join('\n\n') } } : {}),
   };
   if (Object.keys(out).length) process.stdout.write(JSON.stringify(out));
 } catch {

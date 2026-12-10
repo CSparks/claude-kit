@@ -8,7 +8,8 @@
 //   recordSummary(questions, summary, now?)  -> keeps the summary for that questionnaire; false when no safe folder exists
 //   draftSummary(questions, now?)            -> the kept summary for it within the TTL, '' when none
 //   summaryShownAsText(summary, blocks)      -> true when a text block of the turn already carries the summary's opening words
-//   summaryMessage(summary)                  -> the text the maintainer sees above the dialog
+//   summaryMessage(summary)                  -> the text the maintainer sees above the dialog: SUMMARY_PREFIX, then the summary
+//   shownNote(summary)                       -> the line that tells the session the summary was shown
 
 import { createHash } from 'node:crypto';
 import { readdirSync, rmSync } from 'node:fs';
@@ -58,4 +59,6 @@ export function summaryShownAsText(summary, blocks = []) {
   return Boolean(opening) && blocks.some((b) => b.kind === 'text' && norm(b.text).includes(opening));
 }
 
-export const summaryMessage = (summary) => `Summary of the question below (Claude's dry-run draft):\n\n${summary}`;
+export const SUMMARY_PREFIX = "Summary of the question below (Claude's dry-run draft):\n\n";
+export const summaryMessage = (summary) => `${SUMMARY_PREFIX}${summary}`;
+export const shownNote = (summary) => `The kept dry-run summary (${String(summary).split(/\s+/).filter(Boolean).length} words) was shown to Chris above the dialog as a hook message.`;

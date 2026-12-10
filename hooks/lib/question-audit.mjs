@@ -6,17 +6,20 @@
 // own summary, and so does a resend after a hook refused the call (KIT-T1465). The question fields never count and never carry the summary (RDG-D145).
 // A summary stored only as a narration copy fails at any length (KIT-D182); a failing audit is a process failure the hook
 // files. The writer does not choose that form (KIT-T1747), so its remedy is a restatement in the turn's closing reply, which
-// Claude Code stores whole.
+// Claude Code stores whole. A summary the PreToolUse hook itself showed the maintainer for this call (a kept dry-run summary,
+// recorded as a hook_system_message, lib/shown-summary.mjs) of at least the brief length passes; prose the session wrote
+// is judged by the rule above, unchanged (KIT-T1875).
 //
 //   auditQuestionnaire(file, call) -> null when the call cannot be audited yet (no questions, or its entry is not in
 //                                     the transcript); else { problems, turn, words } where problems is [] for a sound
-//                                     summary and words is the count judged
+//                                     summary and words is the count judged; shownByHook is true when the hook-shown summary passed it
 //   narrationOnly(turn) -> true when every block counted above the call is a narration copy
 //   auditMessage(audits, filingNote?) -> the text sent to the model for the thin summaries in `audits`
 //                                     ([{ call, audit }] with a non-empty audit.problems), ending with the filing note
 
 import { BRIEF_RULE, briefProblems, wordCount } from './question-brief.mjs';
 import { turnText } from './turn-text.mjs';
+import { hookShownSummary } from './shown-summary.mjs';
 import { BRIEF_CHECK } from './question-checks.mjs';
 import { excludeFooter } from './exclusions.mjs';
 
@@ -29,6 +32,8 @@ export function auditQuestionnaire(file, call) {
   if (!call?.id || !Array.isArray(questions) || !questions.length) return null;
   const turn = turnText(file, { beforeToolUseId: call.id, adjacent: true });
   if (!turn) return null;
+  const shown = hookShownSummary(file, call.id);
+  if (shown && !briefProblems(shown).length) return { problems: [], turn: { ...turn, prose: shown }, words: wordCount(shown), shownByHook: true };
   return { problems: briefProblems(turn.prose, { narrationOnly: narrationOnly(turn) }), turn, words: wordCount(turn.prose) };
 }
 
