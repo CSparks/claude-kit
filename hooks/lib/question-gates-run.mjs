@@ -21,6 +21,7 @@ const HOOKS = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const QUESTION_GATES = [
   'question-gate.mjs', 'reask-gate.mjs', 'ids-described-gate.mjs', 'question-grounded-gate.mjs', 'question-brief-gate.mjs',
   'decision-gate.mjs', 'question-wait-gate.mjs', 'question-bundle-gate.mjs', 'speaker-names-gate.mjs', 'question-standalone-gate.mjs',
+  'quiet-hours-gate.mjs',
 ];
 
 /** Runs hooks/<script> as its own process with `input` on stdin: { script, code, out, err }; a spawn failure reads as a pass. */

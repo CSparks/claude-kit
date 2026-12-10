@@ -47,5 +47,6 @@ export const TOKENS = {
   reuses: token('reuses', '[reuses: <existing mechanism>]', 'a variant of an existing feature names what it reuses, or `[reuses: none: <why>]`', /\[reuses:\s*[^\]\s][^\]]*\]/i),
   handoffWaived: token('handoff-waived', '[handoff-waived: <reason>]', 'replace an agent flagged for waste although it wrote no handoff (only when the handoff is impossible)', /\[handoff-waived:\s*[^\]\s][^\]]*\]/i),
   writeHandoff: token('write-handoff', '[write-handoff]', 'the one message an agent retired for waste is resumed with: its handoff request', /\[write-handoff\]/i),
+  emergency: token('emergency', '[emergency: <why only he can answer it now>]', 'in the question text, between quiet_hours (default 23:00 to 09:00): a question only the maintainer can answer, in an emergency, while quiet_hours_emergency is not false (quiet-hours)', /\[emergency:\s*[^\]\s][^\]]*\]/i),
   reAsk: token('re-ask', '[re-ask: <reason>]', 'ask a question another session already asked and nobody resolved (in the question text)', /\[re-ask:\s*[^\]]+\]/i),
 };

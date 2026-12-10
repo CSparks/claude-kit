@@ -29,6 +29,8 @@ export const RIDERS = [
   { event: 'UserPromptSubmit', carrier: 'capture-prompt.mjs', script: 'capability-stale-notice.mjs' },
   { event: 'PostToolUse', carrier: 'broken-crate-notice.mjs', script: 'asked-capture.mjs' },
   { event: 'Stop', carrier: 'flush.mjs', script: 'asked-gate.mjs' },
+  { event: 'Stop', carrier: 'flush.mjs', script: 'closing-reply-gate.mjs' },
+  { event: 'Stop', carrier: 'flush.mjs', script: 'idle-stop-gate.mjs' },
   { event: 'SubagentStop', carrier: 'agent-roster.mjs', script: 'blocks-hit-check.mjs' },
 ];
 

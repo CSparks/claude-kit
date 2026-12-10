@@ -6,7 +6,8 @@
 //
 // Importing this module isolates the process: CLAUDE_PLUGIN_ROOT and the kit registry are
 // redirected to throwaway temp paths BEFORE any hook is spawned, so a fixture store can
-// never replace a scope in the maintainer's live cache or registry.
+// never replace a scope in the maintainer's live cache or registry. The gates' clock (CLAUDE_KIT_NOW) is pinned to a
+// daytime HARNESS_NOW, so a questionnaire test passes at any hour; a quiet-hours test sets its own.
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, readFileSync } from 'node:fs';
@@ -30,6 +31,8 @@ export function tmpDir(prefix) {
 
 export const TMP_REG = join(tmpDir('kit-reg-'), 'registry.json');
 process.env.CLAUDE_PLUGIN_ROOT = tmpDir('kit-hooks-plugin-');
+export const HARNESS_NOW = '2026-06-15T12:00:00';
+process.env.CLAUDE_KIT_NOW = HARNESS_NOW;
 
 export const ENV = { ...process.env, CLAUDE_KIT_REGISTRY: TMP_REG, CLAUDE_HOME: tmpDir('kit-claude-home-'), CLAUDE_KIT_LIVE: '1' };
 
