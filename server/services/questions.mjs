@@ -1,5 +1,6 @@
 // The maintainer's questions and their answers, shaped from the asked store for the web UI's Questions section.
 //
+// project: one folder name or a list of them; none lists every project, a name no question carries lists nothing.
 //   questionsView(dir, { project?, status?, q?, page?, pageSize? }, labelOf?) -> { records, total, page, pageSize, pages, counts, projects }
 //   markViewed(dir, upTo)  -> the counts once every answer up to `upTo` counts as seen
 // status: open | answered | unseen | dismissed | all (default: everything not dismissed). The search covers the question, the
@@ -11,6 +12,7 @@ import { join } from 'node:path';
 import { countsOf, markSeen, questionCounts, readState, recordStatus } from '../../hooks/lib/asked-store.mjs';
 import { ApiError } from '../lib/errors.mjs';
 import { STATUS } from '../lib/status.mjs';
+import { projectFits, projectList } from '../lib/project-filter.mjs';
 
 const FUTURE_SLACK_MS = 60 * 1000;
 const SEARCH_MAX = 200;
@@ -56,6 +58,7 @@ export function questionsView(dir, { project, status, q, page, pageSize } = {}, 
   const size = PAGE_SIZES.includes(Number(pageSize)) ? Number(pageSize) : DEFAULT_PAGE_SIZE;
   const { state, text } = stateOf(dir);
   const needle = q ? String(q).trim().slice(0, SEARCH_MAX).toLowerCase() : '';
+  const wanted = projectList(project);
   const projects = new Map();
   const matched = [];
   for (const record of state.records) {
@@ -63,7 +66,7 @@ export function questionsView(dir, { project, status, q, page, pageSize } = {}, 
     entry.total += 1;
     if (recordStatus(record) === 'open') entry.open += 1;
     projects.set(record.project, entry);
-    if (project && record.project !== project) continue;
+    if (!projectFits(wanted, record.project)) continue;
     const shaped = shape(record, state.seenUpTo, labelOf);
     if (statusFits(shaped, status) && (!needle || text.get(record.id).includes(needle))) matched.push(shaped);
   }

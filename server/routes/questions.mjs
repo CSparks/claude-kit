@@ -20,7 +20,7 @@ export function questionsRoutes(config) {
 
   router.get('/', asyncHandler(async (req, res) => {
     const { project, status, q, page, pageSize } = req.query;
-    const data = questionsView(dir, { project: project ? String(project) : '', status: status ? String(status) : '', q: q ? String(q) : '', page, pageSize }, labelOf);
+    const data = questionsView(dir, { project, status: status ? String(status) : '', q: q ? String(q) : '', page, pageSize }, labelOf);
     send(res, data, { count: data.records.length });
   }));
 

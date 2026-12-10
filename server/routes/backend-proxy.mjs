@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { Warming } from '../lib/backend-pool.mjs';
 import { STATUS } from '../lib/status.mjs';
 import { send } from '../lib/respond.mjs';
+import { filterMentions, projectList } from '../lib/project-filter.mjs';
 
 const WARM_PATHS = ['/api/projects', '/api/waiting', '/api/mentions', '/health'];
 const RETRY_AFTER_S = 2;
@@ -20,12 +21,36 @@ function withProvenance(answer) {
 
 const reply = (res, answer) => res.status(answer.status).type('application/json').send(withProvenance(answer));
 
+const MENTIONS_PATH = '/api/mentions';
+
+// The mentions list is saved once for every project; a project choice in the address is applied here, so each choice
+// reads the saved answer instead of starting its own slow scan.
+function withoutProjectParams(url) {
+  const parsed = new URL(url, 'http://local');
+  parsed.searchParams.delete('project');
+  return `${parsed.pathname}${parsed.search}`;
+}
+
+function cutToProjects(answer, projects) {
+  if (answer.status !== STATUS.OK) return answer;
+  try {
+    const json = JSON.parse(answer.body);
+    return { ...answer, body: JSON.stringify({ ...json, data: filterMentions(json.data, projects) }) };
+  } catch { return answer; }
+}
+
+async function read(backend, req) {
+  const mentionsList = req.baseUrl === MENTIONS_PATH && req.path === '/';
+  if (!mentionsList) return backend.get(req.originalUrl);
+  return cutToProjects(await backend.get(withoutProjectParams(req.originalUrl)), projectList(req.query.project));
+}
+
 export function backendProxy(backend) {
   const router = Router();
   router.use(async (req, res) => {
     try {
       const answer = req.method === 'GET' || req.method === 'HEAD'
-        ? await backend.get(req.originalUrl)
+        ? await read(backend, req)
         : await backend.write(req.method, req.originalUrl, req.body);
       reply(res, answer);
     } catch (error) {

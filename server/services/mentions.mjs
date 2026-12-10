@@ -12,6 +12,7 @@ import { ack as tAck } from '../../scripts/t.mjs';
 import { readDisplayName, resolveProject } from './discovery.mjs';
 import { ApiError } from '../lib/errors.mjs';
 import { STATUS } from '../lib/status.mjs';
+import { filterMentions } from '../lib/project-filter.mjs';
 
 const EXCERPT_MAX = 240;
 function excerpt(text) {
@@ -23,6 +24,7 @@ function excerpt(text) {
 export function collectMentions(config, agentArg) {
   const agent = (agentArg && String(agentArg).trim()) || resolveUser();
   const mentions = [];
+  const projects = [];
   for (const p of config.discovery.listProjects()) {
     let items;
     let receipts;
@@ -33,7 +35,9 @@ export function collectMentions(config, agentArg) {
       continue; // one unreadable project store never sinks the whole inbox
     }
     const projectName = readDisplayName(p.aiDir, p.label);
-    for (const m of mentionsForAgent(items, receipts, agent)) {
+    const own = mentionsForAgent(items, receipts, agent);
+    projects.push({ key: p.key, name: projectName, total: own.length, unread: own.filter((m) => !m.acked).length });
+    for (const m of own) {
       mentions.push({
         projectKey: p.key,
         projectName,
@@ -50,7 +54,12 @@ export function collectMentions(config, agentArg) {
   }
   // Unread first; within a state, newest timestamp first (string-ISO compare).
   mentions.sort((a, b) => Number(b.unread) - Number(a.unread) || String(b.ts).localeCompare(String(a.ts)));
-  return { agent, unreadCount: mentions.filter((m) => m.unread).length, mentions };
+  return { agent, unreadCount: mentions.filter((m) => m.unread).length, mentions, projects };
+}
+
+// The mentions of the chosen projects only (none chosen: all). `projects` of the answer always lists every project.
+export function collectMentionsFor(config, agentArg, chosen) {
+  return filterMentions(collectMentions(config, agentArg), chosen);
 }
 
 // Ack ONE mention (write a per-agent read receipt via the t.mjs code path).
@@ -72,9 +81,9 @@ export function ackMention(config, { projectKey, ref, agent: agentArg }) {
 
 // Ack EVERY unread mention for the agent across projects (mark-all-read). Central-only projects
 // (no writable root) can't persist a receipt, so their mentions are reported as `skipped`.
-export function ackAllMentions(config, agentArg) {
+export function ackAllMentions(config, agentArg, chosen) {
   const agent = (agentArg && String(agentArg).trim()) || resolveUser();
-  const { mentions } = collectMentions(config, agent);
+  const { mentions } = collectMentionsFor(config, agent, chosen);
   const byKey = new Map(config.discovery.listProjects().map((p) => [p.key, p]));
   let acked = 0;
   let skipped = 0;

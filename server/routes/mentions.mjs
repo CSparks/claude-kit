@@ -4,15 +4,15 @@
 
 import { Router } from 'express';
 import { asyncHandler, send } from '../lib/respond.mjs';
-import { collectMentions, ackMention, ackAllMentions } from '../services/mentions.mjs';
+import { collectMentionsFor, ackMention, ackAllMentions } from '../services/mentions.mjs';
 
 export function mentionsRoutes(config) {
   const router = Router();
 
   router.get('/', asyncHandler(async (req, res) => {
     const agent = req.query.agent ? String(req.query.agent) : undefined;
-    const { agent: resolved, unreadCount, mentions } = collectMentions(config, agent);
-    send(res, { agent: resolved, unreadCount, mentions }, { count: mentions.length, unreadCount });
+    const data = collectMentionsFor(config, agent, req.query.project);
+    send(res, data, { count: data.mentions.length, unreadCount: data.unreadCount });
   }));
 
   router.post('/ack', asyncHandler(async (req, res) => {
@@ -22,8 +22,8 @@ export function mentionsRoutes(config) {
   }));
 
   router.post('/ack-all', asyncHandler(async (req, res) => {
-    const { agent } = req.body || {};
-    const data = ackAllMentions(config, agent);
+    const { agent, project } = req.body || {};
+    const data = ackAllMentions(config, agent, project);
     send(res, data, { written: true });
   }));
 
