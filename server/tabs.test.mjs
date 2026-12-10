@@ -75,11 +75,14 @@ test('+ Project lists every project by its proper name, also the one with a brok
   noCodes(text, 'the project list');
 });
 
-test('All boards: every project with its open count', { skip: !browser }, async () => {
-  const { text } = await page('/all', { until: '6 open' });
+const EXPAND_AYD = "localStorage.setItem('ck.all.collapsed.AYD', '0')";
+test('All boards uses the shared card and lists every project with its open count', { skip: !browser }, async () => {
+  const { text, html } = await page('/all', { until: 'class="kcard', beforeLoad: EXPAND_AYD });
   assert.match(text, /Alpha Yard\s+6 open/);
   assert.match(text, /Beta Works\s+3 open/);
   assert.match(text, /Gamma Lab\s+0 open/);
+  assert.match(html, /class="kcard/); assert.doesNotMatch(html, /class="ticket-card/);
+  assert.doesNotMatch(html, /class="mv"/, 'a card on All boards has no Move button');
   noCodes(text, 'All boards');
 });
 

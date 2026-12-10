@@ -5,6 +5,7 @@ import { DONE_EMPTY, DONE_STATUS, type Lane } from '../../lib/lanes';
 import type { TicketListItem } from '../../types';
 import { KanbanCard } from './KanbanCard';
 import type { LaneDrop } from './useLaneDrop';
+import './Kanban.css';
 
 const NO_TICKETS = 'No tickets';
 

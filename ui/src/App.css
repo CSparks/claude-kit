@@ -4,30 +4,27 @@
   padding: 1.75rem 1.5rem 3rem;
 }
 
-/* Board routes (/all, /p/:key) go full-bleed so wider screens fit more swimlanes (KIT-T144);
-   within that width the lane set rides centered with a guaranteed outer gutter (KIT-T136). */
+/* The all-boards route goes full-bleed so the lanes claim all the width the screen offers. */
 .main--wide { max-width: none; padding-inline: 2rem; }
 
 .page-header { margin-bottom: 1.5rem; }
-.page-header h1 { margin: 0; font-size: 1.5rem; color: var(--text); }
-.page-sub { margin: 0.25rem 0 0; color: var(--text-dim); font-size: 0.9rem; }
+.page-header h1 { margin: 0; font-size: 1.5rem; }
+.page-sub { margin: 0.25rem 0 0; color: var(--dim); font-size: 0.9rem; }
 
 .empty-state {
   padding: 3rem 1rem;
   text-align: center;
-  color: var(--text-dim);
-  border: 1px dashed var(--border);
+  color: var(--dim);
+  border: 1px dashed var(--line);
   border-radius: 8px;
 }
 
-.async-loading { padding: 3rem 1rem; text-align: center; color: var(--text-dim); }
+.async-loading { padding: 3rem 1rem; text-align: center; color: var(--dim); }
 .async-error {
   padding: 2rem 1rem;
   text-align: center;
-  color: #b91c1c;
-  border: 1px solid var(--border);
+  color: var(--crit);
+  border: 1px solid var(--line);
   border-radius: 8px;
 }
 .async-error button { margin-top: 0.75rem; }
-
-html[data-theme=dark] .async-error { color: #fca5a5; }

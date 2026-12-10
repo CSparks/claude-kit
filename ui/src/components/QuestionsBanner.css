@@ -4,15 +4,15 @@
   align-items: baseline;
   margin: 0 0 1rem;
   padding: 0.6rem 0.9rem;
-  border: 1px solid var(--border, #8884);
+  border: 1px solid var(--line);
   border-radius: 6px;
   color: inherit;
   text-decoration: none;
 }
 
 .questions-banner--unseen {
-  border-color: var(--accent, #2b7cd6);
-  box-shadow: 0 0 0 1px var(--accent, #2b7cd6);
+  border-color: var(--doing);
+  box-shadow: 0 0 0 1px var(--doing);
 }
 
 .questions-banner-title {

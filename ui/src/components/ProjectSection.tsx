@@ -1,19 +1,22 @@
-// One collapsible project swimlane on the /all view: a tinted heading (proper name + open/review
-// counts) over that project's KanbanBoard. Each section owns its ticket fetch so a slow project never
-// blocks the rest of the page, and defers the fetch until first expand — the body mounts on the first
-// open and then stays mounted (hidden while collapsed) so re-expanding is instant, no refetch. Collapse
-// state is remembered per project in localStorage; the default is collapsed for every section
-// (KIT-T139, amending KIT-T144's review-expanded default) — the stored toggle wins thereafter.
+// One collapsible project section on the /all view: a heading (proper name and open/review counts) over that
+// project's four lanes, drawn with the shared board column and card (not movable). Each section owns its ticket
+// fetch so a slow project never blocks the rest, and defers it until the first expand; the body then stays
+// mounted (hidden while collapsed) so re-expanding is instant. Collapse is remembered per project in
+// localStorage and every section starts collapsed.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { getTickets } from '../services/api';
 import { useAsync } from '../lib/useAsync';
-import type { ProjectSummary } from '../types';
-import { KanbanBoard } from './KanbanBoard';
+import { buildLanes } from '../screens/kanban/buildLanes';
+import { KanbanColumn } from '../screens/kanban/KanbanColumn';
+import type { ProjectSummary, TicketListItem } from '../types';
 import { Loading, ErrorState } from './AsyncState';
 import './ProjectSection.css';
 
 const COLLAPSE_PREFIX = 'ck.all.collapsed.';
+const ALL_TYPES = 'all';
+const NO_FILTER = '';
+const laneOfStatus = (ticket: TicketListItem) => ticket.status;
 
 function readCollapsed(key: string, fallback: boolean): boolean {
   try {
@@ -49,9 +52,7 @@ export function ProjectSection({ project }: { project: ProjectSummary }) {
     <section className={`project-section${collapsed ? ' is-collapsed' : ''}`}>
       <button className="project-section-head" onClick={toggle} aria-expanded={!collapsed}>
         <span className="project-section-caret" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
-        <span className="project-section-title">
-          <span className="project-section-name">{project.displayName}</span>
-        </span>
+        <span className="project-section-name">{project.displayName}</span>
         <span className="project-section-counts">
           <span className="project-section-open">{project.openCount} open</span>
           {project.reviewCount > 0 && (
@@ -61,19 +62,29 @@ export function ProjectSection({ project }: { project: ProjectSummary }) {
       </button>
       {mounted && (
         <div className="project-section-body" hidden={collapsed}>
-          <ProjectSectionBody projectKey={project.key} name={project.displayName} />
+          <ProjectSectionBody project={project} />
         </div>
       )}
     </section>
   );
 }
 
-function ProjectSectionBody({ projectKey, name }: { projectKey: string; name: string }) {
-  const fetchTickets = useCallback(() => getTickets(projectKey), [projectKey]);
-  const { data, loading, error, reload } = useAsync(fetchTickets, [projectKey]);
+function ProjectSectionBody({ project }: { project: ProjectSummary }) {
+  const fetchTickets = useCallback(() => getTickets(project.key), [project.key]);
+  const { data, loading, error, reload } = useAsync(fetchTickets, [project.key]);
+  const lanes = useMemo(
+    () => buildLanes({ tickets: data ?? [], priorities: project.priorities, laneOf: laneOfStatus, type: ALL_TYPES, find: NO_FILTER }),
+    [data, project.priorities],
+  );
 
-  if (loading) return <Loading label={`Loading ${name}…`} />;
+  if (loading) return <Loading label={`Loading ${project.displayName}…`} />;
   if (error) return <ErrorState message={error} onRetry={reload} />;
 
-  return <KanbanBoard tickets={data ?? []} projectKey={projectKey} />;
+  return (
+    <div className="kb kb-all">
+      {lanes.map(({ lane, tickets }) => (
+        <KanbanColumn key={lane.status} lane={lane} tickets={tickets} projectKey={project.key} movable={false} shown />
+      ))}
+    </div>
+  );
 }

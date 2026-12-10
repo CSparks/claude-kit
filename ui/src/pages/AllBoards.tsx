@@ -1,7 +1,6 @@
-// The /all view (KIT-T144): every adopted project stacked as a collapsible swimlane board, so the
-// whole portfolio is scannable on one page without hopping /p/:key routes. The project list loads
-// once; each ProjectSection then fetches its own tickets independently (a slow project never blocks
-// the rest) and remembers its collapse state per project in localStorage.
+// The /all view: every adopted project stacked as a collapsible section of the shared board lanes, so the
+// whole portfolio is scannable on one page. The project list loads once; each ProjectSection then fetches
+// its own tickets independently (a slow project never blocks the rest).
 
 import { getProjects } from '../services/api';
 import { useAsync } from '../lib/useAsync';

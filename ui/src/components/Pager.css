@@ -9,6 +9,6 @@
 
 .pager-range { font-weight: 600; }
 .pager-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-.pager-page { color: var(--text-dim); padding: 0 0.4rem; }
-.pager-size { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; color: var(--text-dim); }
+.pager-page { color: var(--dim); padding: 0 0.4rem; }
+.pager-size { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; color: var(--dim); }
 .pager-size select { width: auto; }
