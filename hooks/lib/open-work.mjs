@@ -2,17 +2,22 @@
 // .ai/config.yml `loop_rulings` that are still in force (a decision file of that id exists and no decision supersedes it
 // whole; an amended part leaves it in force). Signed tickets stay a notice (orient/signed-not-built.mjs, KIT-D132).
 //   openLoops(root) -> [id]
-//   toldToStop(text) -> true when his message tells the session to stop or pause ("don't stop" does not)
+//   toldToStop(text) -> true when his message tells the session to stop or pause ("don't stop", "good night" and a
+//                       question such as "why did you stop now?" do not)
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { supersededIds } from './superseded-decisions.mjs';
 import { loopRulings } from './stop-rules-config.mjs';
 
-const TOLD_TO_STOP = /^\s*(?:ok(?:ay)?,?\s+)?(?:please\s+)?(?:stop|pause|halt|that'?s all|good ?night)\b|\b(?:you can|please) (?:stop|pause)\b|\bstop (?:the loop|now|here)\b/i;
+const TOLD_TO_STOP = /^\s*(?:ok(?:ay)?,?\s+)?(?:please\s+)?(?:stop|pause|halt)\b|\b(?:you can|please) (?:stop|pause)\b|\bstop (?:the loop|now|here)\b/i;
 const NEGATED = /\b(?:don'?t|do not|never|not|no)\s+(?:\w+\s+)?(?:stop|pause|halt)/i;
+const QUESTION = /\?\s*$/;
 
-export const toldToStop = (text) => TOLD_TO_STOP.test(String(text || '')) && !NEGATED.test(String(text || ''));
+export const toldToStop = (text) => {
+  const said = String(text || '').trim();
+  return TOLD_TO_STOP.test(said) && !NEGATED.test(said) && !QUESTION.test(said);
+};
 
 function decisionTexts(root) {
   const dir = join(root, '.ai', 'decisions');

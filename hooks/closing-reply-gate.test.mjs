@@ -45,6 +45,8 @@ try {
   ok('first line: no question asked, nothing judged', closingProblems('Two agents are running on the terrace pass.', 'Carry on with the roads.', L).length === 0);
   ok('expand: "give me the full list" is an expand ask', expandAsked('Give me the full list of what landed'));
   ok('expand: a plain question is not', !expandAsked('What landed overnight?'));
+  ok('expand: a slash command turn is exempt', expandAsked('<command-message>standup</command-message>\n<command-name>/standup</command-name>') && expandAsked('/prime'));
+  ok('expand: a path in his words is not a command', !expandAsked('Is the /tmp folder full?'));
   ok('config: closing_reply_max_words overrides the ceiling', (() => {
     const d = adopted(false);
     writeFileSync(join(d, '.ai', 'config.yml'), 'closing_reply_max_words: 200\n');
@@ -65,6 +67,7 @@ try {
   ok('gate: a turn an agent notice opened does not judge the first line', stop(transcript('Two agents are running on the terrace pass.', { user: 'Have the API warnings cleared?', middle: [entry('user', '<task-notification>agent done</task-notification>')] })).code === 0);
   ok('gate: a short answer passes', stop(transcript(SHORT)).code === 0);
   ok('gate: a reply he asked to expand passes', stop(transcript(words(L.words * 2), { user: 'Expand on that, in full.' })).code === 0);
+  ok('gate: a /standup rollup passes', stop(transcript(ROLLUP, { user: '<command-message>standup</command-message>\n<command-name>/standup</command-name>' })).code === 0);
   ok('gate: after a questionnaire reached him the length ceiling lifts', stop(transcript(words(L.words + 1), { middle: [toolUse('toolu_Q', 'AskUserQuestion'), toolResult('toolu_Q')] })).code === 0);
   ok('gate: a denied questionnaire does not lift it', stop(transcript(words(L.words + 1), { middle: [toolUse('toolu_D', 'AskUserQuestion'), toolResult('toolu_D', 'PreToolUse:AskUserQuestion hook error: [x]: blocked')] })).code === 2);
   const sid = `repeat-${RUN}`;

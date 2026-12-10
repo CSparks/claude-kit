@@ -32,3 +32,4 @@ Closing-reply ceiling census (652 past closing replies, median 242 words, 11 lin
 
 ## History
 - [2026-12-10 15:32] (created) feature — Chris 2026-12-10 (RDG-D275): 'Your last message before going idle needs to be more concise and human readable.
+- [2026-12-10 16:00] (landed) a6d4b5d4 hooks: closing-reply, idle-stop and quiet-hours gates; three standing rules (implements KIT-T1888, KIT-T1889)

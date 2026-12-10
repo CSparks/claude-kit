@@ -46,7 +46,8 @@ try {
   } })).length === 0);
   ok('stop words: "stop" passes', toldToStop('Stop.') && toldToStop('ok, stop the loop') && toldToStop('You can stop now.'));
   ok('stop words: "don\'t stop now" does not', !toldToStop("Don't stop now.") && !toldToStop('Never stop the loop.') && !toldToStop('do not pause'));
-  ok('stop words: a question about stopping does not', !toldToStop('So why did you stop working overnight?'));
+  ok('stop words: a question about stopping does not', !toldToStop('So why did you stop working overnight?') && !toldToStop('Why did you stop now?'));
+  ok('stop words: "good night" and "that\'s all" do not', !toldToStop('Good night.') && !toldToStop("That's all for today."));
 
   let s = 0;
   const stop = (file, cwd, extra = {}) => hook(GATE, { hook_event_name: 'Stop', session_id: `s${RUN}-${s++}`, transcript_path: file, ...extra }, cwd);
@@ -59,6 +60,7 @@ try {
   ok('gate: a wakeup scheduled in the turn passes', stop(transcript({ calls: [call('toolu_W', 'ScheduleWakeup')] }), d).code === 0);
   ok('gate: his "stop" passes', stop(transcript({ user: 'Stop the loop.' }), d).code === 0);
   ok('gate: his "don\'t stop" is held', stop(transcript({ user: "Don't stop working tonight." }), d).code === 2);
+  ok('gate: his "good night" is held', stop(transcript({ user: 'Good night.' }), d).code === 2);
   ok('gate: no loop ruling, no hold', stop(transcript(), project({ config: '' })).code === 0);
   ok('gate: stop_hook_active passes', stop(transcript(), d, { stop_hook_active: true }).code === 0);
   ok('gate: a subagent passes', stop(transcript(), d, { agent_id: 'a1b2c3d4e5f6a7b8c' }).code === 0);

@@ -92,6 +92,8 @@ excluded tree runs none.
 | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` | `orient`, `capture-prompt`, `broken-crate-notice`, `flush` | `web-ui-ensure` | Keeps the kit web UI up while any session or agent runs (`lib/web-ui.mjs`, `server/resident.mjs`): marks the machine active and starts the server, detached and hidden, when no live one holds the lease. |
 | `UserPromptSubmit`, `PostToolUse` | `capture-prompt`, `broken-crate-notice` | `asked-capture` | Records the questions Chris writes, mid-turn ones included. |
 | `Stop` | `flush` | `asked-gate` | Blocks once when a recorded question ends the turn with no answer. |
+| `Stop` | `flush` | `closing-reply-gate` | Holds once a closing reply over the ceiling (120 words, 8 lines), sectioned, a bullet rollup, or whose first line misses his question; prints the shortening (KIT-T1888). |
+| `Stop` | `flush` | `idle-stop-gate` | Holds once a stop with a `loop_rulings` decision in force, no live agent and no wakeup in the turn (KIT-T1889). |
 
 ## Dispatch checks (`dispatch-guard`)
 A delegation's cost is decided at ONE choke point — the Agent/Task dispatch — so every
@@ -291,6 +293,9 @@ the source lines it changes, so it is not authored source (KIT-T231).
 | `process-failure-dispatch` | `process-failure-dispatch` | path glob matched against the project root (`- "."`) |
 | `red-test-dispatch` | `red-test-dispatch` | path glob matched against the project root (`- "."`) |
 | `open-fault-dispatch` | `open-fault-dispatch` | path glob matched against the project root (`- "."`) |
+| `closing-reply-gate` | `closing-reply` | path glob matched against the project root (`- "."`); ceilings from `.ai/config.yml` `closing_reply_max_words`, `_max_lines`, `_max_bullets` (KIT-T1888) |
+| `idle-stop-gate` | `idle-stop` | path glob matched against the project root (`- "."`); loops from `.ai/config.yml` `loop_rulings: [ID]` (KIT-T1889) |
+| `quiet-hours-gate` (run by `question-gates`) | `quiet-hours` | path glob matched against the project root (`- "."`); window from `.ai/config.yml` `quiet_hours` (default `23:00-09:00`, `off` disables), `[emergency: <why>]` in a question passes unless `quiet_hours_emergency: false` (KIT-T1889) |
 | `request-gate` | `request-capture` | repo-wide glob over `.ai/` disables the gate (like `capture.enabled: false`) |
 | `worktree-guard` | `worktree-stash` · `worktree-cwd` | path glob matched against the target checkout (`- "**"` disables a check for the repo); prefer the inline `[allow-stash:]` token for a one-off |
 | `tree-liveness` | `tree-liveness` | path glob matched against the edited file (`- "**"` disables the check); prefer the inline `[allow-live-tree:]` token for a one-off |
