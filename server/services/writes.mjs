@@ -15,7 +15,7 @@ import {
 } from '../../scripts/t.mjs';
 import { resolveUser } from '../../scripts/identity.mjs';
 import { parseComments, resolveAgent } from '../../scripts/comments.mjs';
-import { remainingNote } from '../../scripts/landed.mjs';
+import { validateMove } from '../../scripts/t/status.mjs';
 import { regenerateIndexes } from '../../scripts/index-tickets.mjs';
 import { hydrate } from '../../scripts/hydrate-db.mjs';
 import { scheduleStoreCommit } from '../store-commit.mjs';
@@ -248,16 +248,16 @@ export async function setTicketStatus(config, project, id, { status, agent, comm
       );
     }
     assertEvidenceFloor(text, cfg.uatDefault, status, id);
-    // The landed-commits refusal setStatus would raise, raised before the comment lands so a refused move writes nothing.
-    remainingNote(id, status, text);
+    // Every refusal setStatus can raise, raised before the comment lands so a refused move writes nothing.
+    // No human flag: the API acts as an agent.
+    validateMove(root, id, status, {});
     // With a reason: the comment lands durably FIRST (History (comment) event) — a send-back
     // auto-@mentions the agent who should pick the work back up — THEN the status event rides after.
     if (reason) {
       tComment(root, id, backward ? withMention(reason, sendBackTarget(text)) : reason, { author: who });
     }
-    // Deliberately NO human flag: the API acts as an agent, so a human_only transition (e.g.
-    // `done` in a uat=required project) is REFUSED by setStatus and mapped to 403 — the
-    // maintainer's call stays the maintainer's.
+    // A human_only transition (e.g. `done` in a uat=required project) is refused by validateMove and
+    // mapped to 403 — the maintainer's call stays the maintainer's.
     const note = `status set via web API (agent: ${who})`;
     result = setStatus(root, id, status, { note });
   } catch (e) {

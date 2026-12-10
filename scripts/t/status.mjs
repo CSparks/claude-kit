@@ -26,11 +26,12 @@ function assertLapsable(id, state, from, text, opts) {
   if (!verdict.eligible) throw new Error(`${id}: not lapsable — ${verdict.reason}`);
 }
 
-// Transition a ticket's status. Enforces config.statuses (target must be a known state),
-// guards human_only / uat-required closes behind --human, stamps a (status) History line, and
-// — for `done` — runs the done tail (archive + fixed_commit hygiene). Pure markdown mutation:
-// the CLI main wraps this with the index/cache refresh so tests can drive it in isolation.
-export function setStatus(root, id, state, opts = {}) {
+// Every refusal a move can raise, in one place and before any write: a known target status, the
+// landed-commit refusal, --lapsed eligibility, the human_only / uat gate and a well-formed
+// --fixed-commit. A caller that writes anything ahead of setStatus (the web API's send-back
+// comment) calls this first, so a refused move leaves the ticket untouched. Returns what
+// setStatus reads from the ticket.
+export function validateMove(root, id, state, opts = {}) {
   const cfg = readConfig(root);
   const t = findTicket(root, id);
   if (!t.parts) throw new Error(`${id}: no frontmatter block to update`);
@@ -48,6 +49,16 @@ export function setStatus(root, id, state, opts = {}) {
     const why = uatRequiredClose ? `uat=required for ${id}` : `'${state}' is human_only`;
     throw new Error(`${id}: ${why} — re-run with --human once the maintainer has said it works (KIT-D125)`);
   }
+  if (opts.fixedCommit && !SHA_RE.test(opts.fixedCommit)) throw new Error(`--fixed-commit '${opts.fixedCommit}' is not a sha`);
+  return { cfg, t, from, remaining };
+}
+
+// Transition a ticket's status. Validates the whole move first (validateMove), stamps a (status)
+// History line, and — for `done` — runs the done tail (archive + fixed_commit hygiene). Pure
+// markdown mutation: the CLI main wraps this with the index/cache refresh so tests can drive it
+// in isolation.
+export function setStatus(root, id, state, opts = {}) {
+  const { cfg, t, from, remaining } = validateMove(root, id, state, opts);
 
   let fm = setField(t.parts.fm, 'status', state);
   fm = setField(fm, 'updated', new Date().toISOString().replace(/\.\d+Z$/, 'Z'));
@@ -60,7 +71,6 @@ export function setStatus(root, id, state, opts = {}) {
   const tailNotes = [];
   // A sha the caller passes is written on any transition and any type (KIT-T190).
   if (opts.fixedCommit) {
-    if (!SHA_RE.test(opts.fixedCommit)) throw new Error(`--fixed-commit '${opts.fixedCommit}' is not a sha`);
     fm = setField(fm, 'fixed_commit', opts.fixedCommit);
   } else if (state === 'done' && (type === 'bug' || type === 'regression') && !field(t.parts.fm, 'fixed_commit')) {
     tailNotes.push(`set fixed_commit on this ${type}: t status ${id} done --fixed-commit <sha> (or t link ${id} fixed_commit <sha>) — regression tracking needs the fixing commit`);

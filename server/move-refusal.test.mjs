@@ -1,5 +1,6 @@
 // move-refusal.test.mjs — a refused status move writes nothing: sending a ticket with recorded landed commits
-// back to todo answers 400 and leaves the ticket file byte-identical (no send-back comment, no mention).
+// back to todo answers 400, and closing a uat-required ticket answers 403; each leaves the ticket file
+// byte-identical (no comment, no mention).
 // Run: node --test server/move-refusal.test.mjs
 
 import { test, after } from 'node:test';
@@ -18,6 +19,7 @@ const fx = await startApiFixture({
   tickets: [
     doc(1, 'doing', '- [2026-01-02 10:00] (landed) abc1234 first slice'),
     doc(2, 'doing', ''),
+    doc(3, 'doing', ''),
   ],
 });
 after(() => fx.stop());
@@ -31,6 +33,14 @@ test('a send-back to todo of a ticket with landed commits is a 400 and writes no
   assert.equal(r.status, 400);
   assert.match(r.body.error.message, /landed commit/);
   assert.equal(readFileSync(fileOf(1), 'utf8'), before);
+});
+
+test('a done move with a comment in a uat-required project is a 403 and writes nothing', async () => {
+  const before = readFileSync(fileOf(3), 'utf8');
+  const r = await fx.post('/api/projects/MRF/tickets/MRF-T003/status', { status: 'done', comment: 'shipped' });
+  assert.equal(r.status, 403);
+  assert.match(r.body.error.message, /uat=required/);
+  assert.equal(readFileSync(fileOf(3), 'utf8'), before);
 });
 
 test('a send-back to todo of a ticket with no landed commits still lands its comment', async () => {
