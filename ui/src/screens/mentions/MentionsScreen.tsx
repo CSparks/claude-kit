@@ -3,6 +3,7 @@
 // as `project`). The filter All / Unread works on the loaded cards and lives in the address as `show`. Cards fill one, two or
 // three columns by the width of the screen.
 
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorState, Loading } from '../../components/AsyncState';
 import { Segmented } from '../../components/toolbar/Segmented';
@@ -12,6 +13,7 @@ import { useMentionAcks } from './useMentionAcks';
 import { useMentionsData } from './useMentionsData';
 import './Mentions.css';
 
+const PAGE = 25;
 const SHOW_UNREAD = 'unread';
 const SHOW_OPTIONS = [{ value: '', label: 'All' }, { value: SHOW_UNREAD, label: 'Unread' }];
 
@@ -21,6 +23,7 @@ export function MentionsScreen({ fixedProjectKey }: { fixedProjectKey?: string }
   const show = params.get('show') ?? '';
   const { data, loading, error, reload } = useMentionsData(project);
   const { busy, ackingAll, failure, ackOne, ackAll } = useMentionAcks(project);
+  const [limit, setLimit] = useState(PAGE);
 
   const change = (key: string, value: string) => setParams((old) => {
     const next = new URLSearchParams(old);
@@ -33,7 +36,7 @@ export function MentionsScreen({ fixedProjectKey }: { fixedProjectKey?: string }
   const shown = show === SHOW_UNREAD ? data.mentions.filter((m) => m.unread) : data.mentions;
   const known = data.projects.some((p) => p.key === project);
   return (
-    <div className="ms">
+    <div className="ms page-col">
       <Toolbar className="mentions-filters">
         <Segmented label="Show" options={SHOW_OPTIONS} value={show} onChange={(value) => change('show', value)} />
         {!fixedProjectKey && (
@@ -51,7 +54,14 @@ export function MentionsScreen({ fixedProjectKey }: { fixedProjectKey?: string }
       {failure && <p className="muted" role="alert">{failure}</p>}
       {shown.length === 0
         ? <p className="muted">{show === SHOW_UNREAD ? 'No unread mentions.' : 'No @mentions.'}</p>
-        : <div className="mg">{shown.map((m) => <MentionCard key={m.ref} mention={m} showProject={!fixedProjectKey} busy={busy.has(m.ref)} onAck={ackOne} />)}</div>}
+        : (
+          <>
+            <div className="mg">{shown.slice(0, limit).map((m) => <MentionCard key={m.ref} mention={m} showProject={!fixedProjectKey} busy={busy.has(m.ref)} onAck={ackOne} />)}</div>
+            {shown.length > limit && (
+              <button type="button" className="more" onClick={() => setLimit(limit + PAGE)}>Show {Math.min(PAGE, shown.length - limit)} more ({shown.length - limit} left)</button>
+            )}
+          </>
+        )}
     </div>
   );
 }

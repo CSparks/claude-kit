@@ -1,5 +1,5 @@
-// Home (/): the cross-project waiting board. A page head with the summary and the All boards link, a row of project names that
-// jumps to a panel, then one panel per project in as many 340px columns as the width allows.
+// Home (/): the cross-project waiting board. A page head with the summary and the All boards link, then one column of project
+// panels, the most recently active first; the first OPEN_PANELS show their newest items and the rest start closed.
 
 import { Link } from 'react-router-dom';
 import { ErrorState, Loading } from '../../components/AsyncState';
@@ -11,17 +11,15 @@ import type { ProjectSummary, WaitingGroup } from '../../types';
 import { HomePanel } from './HomePanel';
 import './Home.css';
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const OPEN_PANELS = 6;
+
+const plural =(n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function projectKeyOf(group: WaitingGroup, projects: ProjectSummary[]): string {
   const known = projects.find((p) => p.name === group.project);
   if (known) return known.key;
   const firstId = group.items.find((item) => item.id)?.id;
   return firstId ? keyFromId(firstId) : group.project;
-}
-
-function jumpTo(project: string) {
-  document.getElementById(`waiting-${project}`)?.scrollIntoView();
 }
 
 export function HomeScreen() {
@@ -34,9 +32,11 @@ export function HomeScreen() {
   const groups = waiting.data ?? [];
   const known = projects.data ?? [];
   const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const activity = (g: WaitingGroup) => known.find((p) => p.name === g.project)?.lastActivity ?? '';
+  const ordered = [...groups].sort((a, b) => activity(b).localeCompare(activity(a)) || a.label.localeCompare(b.label));
 
   return (
-    <div className="hp">
+    <div className="hp page-col">
       <QuestionsBanner />
       <header className="hhead">
         <h1>Waiting on you</h1>
@@ -48,15 +48,8 @@ export function HomeScreen() {
         <div className="empty-state">Nothing is waiting on you. Inbox zero across every project.</div>
       ) : (
         <>
-          <nav className="jump" aria-label="Projects">
-            {groups.map((g) => (
-              <a key={g.project} href={`#waiting-${g.project}`} onClick={(e) => { e.preventDefault(); jumpTo(g.project); }}>
-                {g.label} <span className="n">{g.items.length}</span>
-              </a>
-            ))}
-          </nav>
           <div className="home">
-            {groups.map((g) => <HomePanel key={g.project} group={g} projectKey={projectKeyOf(g, known)} />)}
+            {ordered.map((g, i) => <HomePanel key={g.project} group={g} projectKey={projectKeyOf(g, known)} startOpen={i < OPEN_PANELS} />)}
           </div>
         </>
       )}

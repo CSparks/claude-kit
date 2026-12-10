@@ -1,7 +1,5 @@
 /* The ticket page on the design tokens (styles/tokens.css). Each section is a panel on the ground. */
 
-.ticket-detail { max-width: 1100px; margin: 0 auto; }
-
 .crumbs {
   display: flex;
   align-items: center;

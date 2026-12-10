@@ -51,7 +51,7 @@ export default function TicketDetail() {
   const activity = mergeActivity(data.history, data.comments);
 
   return (
-    <div className="ticket-detail">
+    <div className="ticket-detail page-col">
       <div className="crumb-row">
         <nav className="crumbs">
           <Link to="/">Waiting</Link>

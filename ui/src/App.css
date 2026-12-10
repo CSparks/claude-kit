@@ -1,8 +1,10 @@
 .main {
-  max-width: 1200px;
   margin: 0 auto;
   padding: 1.75rem 1.5rem 3rem;
 }
+
+/* The shared single-column page: Waiting, Mentions, Questions and the ticket page all use this one width. */
+.page-col { width: 100%; max-width: var(--page-col-width, 1380px); margin-inline: auto; }
 
 /* The all-boards route goes full-bleed so the lanes claim all the width the screen offers. */
 .main--wide { max-width: none; padding-inline: 2rem; }
