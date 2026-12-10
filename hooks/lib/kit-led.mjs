@@ -13,7 +13,7 @@ import { moveLinesCall } from './move-lines-call.mjs';
 import { nodeScriptName } from './node-args.mjs';
 import { shellArgs } from './shell-segments.mjs';
 
-export const KIT_TOOL = /^(?:t|cap|rem|q|code-graph|t\.mjs|cap\.mjs|rem\.mjs|q\.mjs|index-tickets\.mjs|triage\.mjs|code-graph\.mjs)$/i;
+export const KIT_TOOL = /^(?:t|cap|rem|q|asked|code-graph|t\.mjs|cap\.mjs|rem\.mjs|q\.mjs|asked\.mjs|index-tickets\.mjs|triage\.mjs|code-graph\.mjs)$/i;
 const SCRIPT_VARIABLE = /^\$\{?\w+\}?$/;
 const NODE = /^node$/i;
 
