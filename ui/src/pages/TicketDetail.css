@@ -7,9 +7,9 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
-  font-size: 13px;
+  font-size: 16px;
   color: var(--dim);
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .crumbs a { color: var(--dim); font-weight: 600; text-decoration: none; }
 .crumbs a:hover { color: var(--ink); text-decoration: underline; }
