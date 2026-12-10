@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+// SubagentStop — holds a subagent once whose run hit a kit hook block and whose report carries no `Blocks hit:` line
+// (KIT-T1884): a read-only agent cannot ticket its own block, so the report is how the coordinator learns of it. The agent
+// is told which blocks its transcript shows and to deliver its report again with the line. Runs as a rider (lib/riders.mjs)
+// after agent-roster.mjs. `stop_hook_active` allows (one hold per stop), and so does any error.
+
+import { excludeFooter, gitRoot, pathExcluded, payload } from './lib.mjs';
+import { BLOCKS_HIT_RULE, agentReport, kitBlocks, namesBlocks } from './lib/blocks-hit.mjs';
+
+const CHECK_ID = 'blocks-hit';
+
+try {
+  const p = await payload();
+  const file = p.agent_transcript_path || p.agentTranscriptPath;
+  if (p.stop_hook_active || !file) process.exit(0);
+  const root = gitRoot(p.cwd || undefined);
+  if (root && pathExcluded(root, CHECK_ID, '.')) process.exit(0);
+  const blocks = kitBlocks(file);
+  if (!blocks.length || namesBlocks(agentReport(file))) process.exit(0);
+  process.stderr.write([
+    '',
+    `Your run hit ${blocks.length} kit hook block(s) and your report has no \`Blocks hit:\` line (KIT-T1884):`,
+    ...blocks.map((b) => `  - ${b.check}: ${b.line}`),
+    BLOCKS_HIT_RULE,
+    'Deliver your full report again with that line added.',
+    '',
+    excludeFooter(CHECK_ID),
+  ].join('\n'));
+  process.exit(2);
+} catch {
+  /* fail open: never wedge a subagent stop */
+}
+process.exit(0);

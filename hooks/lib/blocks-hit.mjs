@@ -1,0 +1,53 @@
+// blocks-hit — a subagent's report names every kit hook block its run hit (KIT-T1884). A read-only agent may not run `cap`,
+// so it cannot ticket its own block; its report carries a `Blocks hit:` line and the coordinator tickets from it. The
+// SubagentStop check (blocks-hit-check.mjs) holds an agent whose transcript shows a block and whose report lacks the line.
+//
+//   BLOCKS_HIT_RULE                -> the report rule, as the subagent guide prints it
+//   kitBlocks(transcriptFile)      -> [{ check, line }] each kit hook refusal in the agent's transcript, oldest first
+//   agentReport(transcriptFile)    -> the report: the last SubagentHandback message, else the last assistant text
+//   namesBlocks(report)            -> true when the report carries a `Blocks hit:` line
+
+import { readFileSync } from 'node:fs';
+
+export const BLOCKS_HIT_RULE = 'Your report ends with a `Blocks hit:` line naming each kit hook block this run hit: its check id, its kind (process failure, kit bug, known kit bug) and what you did instead; `Blocks hit: none` when there were none. A read-only agent never runs cap: the coordinator tickets what that line names.';
+
+const HANDBACK_TOOL = 'SubagentHandback';
+const HOOK_REFUSAL = /\bhook error\b/;
+const BLOCK_WORD = /\bBLOCK(?:ED| TRIAGE)\b/;
+const CHECK_ID = /\(id: ([\w-]+)\)|check-id:? ([\w-]+)/;
+const BLOCKS_LINE = /^[\s>*_\-•]*(?:\d+[.)]\s*)?[*_]*Blocks hit[*_]*\s*:/im;
+const LINE_SHOWN_CHARS = 160;
+
+function rows(file) {
+  try {
+    return readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap((line) => {
+      try { return [JSON.parse(line)]; } catch { return []; }
+    });
+  } catch {
+    return [];
+  }
+}
+
+const contentOf = (row) => (Array.isArray(row?.message?.content) ? row.message.content : []);
+const resultText = (block) => (typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c) => c?.text || '').join('\n') : '');
+
+export function kitBlocks(file) {
+  return rows(file).flatMap(contentOf).filter((b) => b?.type === 'tool_result').map(resultText)
+    .filter((text) => HOOK_REFUSAL.test(text) && BLOCK_WORD.test(text))
+    .map((text) => {
+      const id = CHECK_ID.exec(text);
+      const line = text.split('\n').find((l) => /\bBLOCKED\b/.test(l)) || text.split('\n')[0];
+      return { check: id ? id[1] || id[2] : 'unnamed', line: line.trim().slice(0, LINE_SHOWN_CHARS) };
+    });
+}
+
+export function agentReport(file) {
+  let report = '';
+  for (const block of rows(file).filter((r) => r.type === 'assistant').flatMap(contentOf)) {
+    if (block?.type === 'tool_use' && block.name === HANDBACK_TOOL) report = String(block.input?.message || '');
+    else if (block?.type === 'text' && block.text?.trim()) report = block.text;
+  }
+  return report;
+}
+
+export const namesBlocks = (report) => BLOCKS_LINE.test(String(report || ''));

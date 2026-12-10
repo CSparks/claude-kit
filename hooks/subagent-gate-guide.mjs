@@ -7,12 +7,13 @@
 import { payload, gitRoot, adopted } from './lib.mjs';
 import { GATE_GUIDE } from './lib/agent-gate-guide.mjs';
 import { ruleBlockLines } from './lib/rule-block.mjs';
+import { BLOCKS_HIT_RULE } from './lib/blocks-hit.mjs';
 
 try {
   const p = await payload();
   const root = gitRoot(p && p.cwd ? p.cwd : undefined);
   if (adopted(root)) {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: [...ruleBlockLines(), ...GATE_GUIDE].join('\n') } }));
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: [...ruleBlockLines(), ...GATE_GUIDE, BLOCKS_HIT_RULE].join('\n') } }));
   }
 } catch { /* fail-open: the agent starts without the guide */ }
 process.exit(0);

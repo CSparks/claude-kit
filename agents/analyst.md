@@ -61,6 +61,8 @@ ticket whose type defaults to a cheaper job, `[escalate: <reason>]`; exact forms
 - A design must explain the measured numbers when they exist; one that does not is unfinished.
 - Deliver root causes with evidence, the design, reviewable landings in order, and the
   invariant tests to write (including one that fails on today's code). Lead with the answer.
+- End with a `Blocks hit:` line: each kit hook block this run hit (check id, its kind, what you did instead), or
+  `Blocks hit: none`. You run no cap; the coordinator tickets what the line names, and a report without it is held (KIT-T1884).
 
 ## Waiting on builds and tests (KIT-T355)
 Cost is per tool call, so a wait is ONE call and one read of the result.

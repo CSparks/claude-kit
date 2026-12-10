@@ -93,6 +93,8 @@ For anything deeper, read the relevant CLAUDE.md *section* on demand — don't i
 - Separate what you *verified* from what you *infer*. Flag gaps and unknowns
   explicitly rather than papering over them.
 - If the question is ambiguous, state the interpretation you took.
+- End with a `Blocks hit:` line: each kit hook block this run hit (check id, its kind, what you did instead), or
+  `Blocks hit: none`. A read-only run uses no cap; the coordinator tickets what the line names, and a report without it is held (KIT-T1884).
 
 Your final message IS the result — make it self-contained and skimmable.
 
