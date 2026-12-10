@@ -184,6 +184,8 @@ test('GET /api/projects lists the adopted project with open/review counts', asyn
   assert.equal(tst.name, 'test-proj');
   assert.equal(tst.openCount, 3);
   assert.equal(tst.reviewCount, 0);
+  assert.ok('lastActivity' in tst, 'the row carries the project\'s last activity stamp');
+  assert.ok(tst.lastActivity === null || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(tst.lastActivity), `lastActivity is a stamp or null, got ${tst.lastActivity}`);
   // The store's own taxonomy travels with the row so a create form can't offer a type the server
   // would reject (KIT-T153) — read from THIS project's config.yml, not a client-side copy. Only
   // BOARD-bound classifications: `question` routes to the questions store, so it is not a ticket type.

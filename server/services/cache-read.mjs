@@ -48,6 +48,16 @@ export function fetchCounts(handle, key) {
   return { open, review };
 }
 
+// The newest history stamp of any item in one scope (`YYYY-MM-DDTHH:MM`), null when the scope has none.
+export function fetchLastActivity(handle, key) {
+  const row = handle.all(
+    `SELECT MAX(history.ts) AS ts FROM history JOIN items ON items.id = history.item_id
+     WHERE items.scope = ?`,
+    [key],
+  )[0];
+  return row?.ts || null;
+}
+
 // A scope's tickets, optionally filtered to one status. Active board only (archived excluded).
 export function fetchTickets(handle, key, status) {
   const where = ['scope = ?', "store = 'tickets'", 'archived = 0'];

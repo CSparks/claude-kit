@@ -15,7 +15,8 @@ export interface ProjectSummary {
   displayName: string; // human tab title (KIT-T137); server defaults it to the key
   openCount: number;
   reviewCount: number;
-  types: string[];      // this project's configured classifications (config.yml) — create-form options
+  lastActivity: string | null; // newest history stamp (YYYY-MM-DDTHH:MM) of any item in the project
+  types: string[];    // this project's configured classifications (config.yml) — create-form options
   priorities: string[]; // config.priorities, highest first
 }
 

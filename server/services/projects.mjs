@@ -6,7 +6,7 @@ import { resolveAgent } from '../../scripts/comments.mjs';
 import { compareIds } from '../../scripts/id-utils.mjs';
 import { readConfig } from '../../scripts/t.mjs';
 import { remoteWebUrl } from '../../hooks/lib.mjs';
-import { withCache, fetchCounts, fetchTickets, fetchClosedTickets, fetchTicket, fetchBody, fetchStore } from './cache-read.mjs';
+import { withCache, fetchCounts, fetchLastActivity, fetchTickets, fetchClosedTickets, fetchTicket, fetchBody, fetchStore } from './cache-read.mjs';
 import { windowStart, closedAtIso } from './closed-window.mjs';
 import { mayBeCut, shownTitle } from '../../scripts/ticket-title.mjs';
 import { buildTicketDetail } from './ticket-detail.mjs';
@@ -20,6 +20,10 @@ const NO_COUNTS = { open: 0, review: 0 };
 // A project whose store cannot be read still lists, with no counts, so one broken store never empties the list.
 function countsFor(handle, key) {
   try { return fetchCounts(handle, key); } catch { return NO_COUNTS; }
+}
+
+function lastActivityFor(handle, key) {
+  try { return fetchLastActivity(handle, key); } catch { return null; }
 }
 
 function taxonomy(p) {
@@ -45,6 +49,7 @@ export async function projectSummaries(config) {
         displayName: readDisplayName(p.aiDir, p.label),
         openCount: open,
         reviewCount: review,
+        lastActivity: lastActivityFor(handle, p.key),
         ...taxonomy(p),
       };
     }));
