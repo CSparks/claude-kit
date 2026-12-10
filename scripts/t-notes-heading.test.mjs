@@ -32,7 +32,7 @@ try {
   appendNotes(root, t.id, 'after padded heading');
   const after = readFileSync(t.path, 'utf8');
   assert.equal((after.match(/^## Notes/gm) ?? []).length, 1, 'no duplicate ## Notes section');
-  assert.match(after, /^## Notes {3}\nearlier prose\nafter padded heading\n\n## History/m);
+  assert.match(after, /^## Notes {3}\nearlier prose\n\nafter padded heading\n\n## History/m);
   console.log('  ok    t notes matches a ## Notes / ## History heading with trailing whitespace');
   console.log('1 passed');
 } finally {

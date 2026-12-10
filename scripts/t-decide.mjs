@@ -4,7 +4,8 @@
 // no id.
 //
 // A draft: frontmatter with `title:` (one line) and optional `summary:`, `date:` (YYYY-MM-DD,
-// default today), `supersedes:`, `source:`, `id:`; a body holding `**Decision:**` and `**Why:**`.
+// default today), `supersedes:`, `source:`, `id:`; a body holding `**Decision:**` and `**Why:**`. The body lands as written
+// except that every bold label starts its own paragraph (md-labels.mjs, KIT-D188).
 // A `source:` naming the maintainer also needs a `**Maintainer:**` paragraph quoting their words verbatim;
 // what the assistant added goes in `**Assistant-added:**` (decision-attribution.mjs).
 // The id is the store's next one (id-reserve). A draft `id:` is claimed exactly or refused (taken
@@ -47,6 +48,7 @@ import { findItemFile } from './q-show.mjs';
 import { restateRefusal, restatedDecisions } from './t-decide-restate.mjs';
 import { amendRefs, checkedAmends, mergedAmends } from './decision-amends.mjs';
 import { checkedSigns, stampSigned, unsignedNamed } from './t-sign.mjs';
+import { labelParagraphs } from './md-labels.mjs';
 
 const SLUG_MAX = 64;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -137,7 +139,7 @@ export function recordDecision(root, text, { from = [], ticket = '', noWork = ''
   const date = draft.date || new Date().toISOString().slice(0, 10);
   const head = [`id: ${id}`, `title: ${draft.title}`, `summary: ${draft.summary}`, `date: ${date}`, `supersedes: ${links.supersedes}`, `source: ${draft.source}`, `implemented_by: ${links.implementedBy}`, `no_work: ${links.noWork}`, ...(links.amends ? [`amends: ${links.amends}`] : []), ...(signed.length ? [`signs: ${[...new Set(signed)].join(' ')}`] : [])];
   const checked = notDup.length ? `\n\n**Checked, not duplicates:** ${notDup.join(', ')}` : '';
-  writeFileSync(path, `---\n${head.join('\n')}\n---\n\n${draft.body}${checked}\n`);
+  writeFileSync(path, `---\n${head.join('\n')}\n---\n\n${labelParagraphs(draft.body)}${checked}\n`);
   stampSigned(root, id, signed);
   const cleared = notes.map((file) => moveCapToTriaged(join(root, '.ai'), join('inbox', file)));
   const unsigned = signed.length ? [] : unsignedNamed(root, `${draft.title} ${draft.summary} ${draft.body}`);

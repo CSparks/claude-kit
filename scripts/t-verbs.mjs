@@ -24,7 +24,7 @@ const USAGE = {
   request: 't request "<title>" [--body "<text>" | --file <path>] [--priority <p>] [--links A,B]',
   question: 't question "<question>" [--body "<detail>" | --file <path>] [--answerable-by chris|claude]',
   notes: 't notes <id> "<prose>" | --file <path>',
-  edit: 't edit <id> --section Description|Plan|Notes --file <path>',
+  edit: 't edit <id> --section Description|Plan|Notes|Body --file <path>',
   config: 't config get <dotted.key> | t config set <dotted.key> <value>… (several values make a list; e.g. broker.affected.conformance "cargo t -p game --test conformance")',
   session: 't session "<text>" | --file <path> [--append] | --replace --file <path> | --fix "<old>" "<new>" [--all] | --drop "<text>"',
 };

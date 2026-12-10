@@ -23,6 +23,25 @@ export function appendUnderSection(body, heading, line) {
   return body.slice(0, idx) + section + `\n${line}\n` + (after === -1 ? '' : body.slice(end));
 }
 
+// Append `text` as its own paragraph under `## <heading>`: a blank line separates it from what the section already holds, so
+// entries never run together (KIT-D188). An empty section gets the text directly under its heading.
+export function appendParagraph(body, heading, text) {
+  const h = `## ${heading}`;
+  const idx = body.indexOf(`${h}\n`) === -1 ? body.indexOf(h) : body.indexOf(`${h}\n`);
+  const after = idx === -1 ? -1 : body.indexOf('\n## ', idx + h.length);
+  const held = idx !== -1 && body.slice(idx + h.length, after === -1 ? body.length : after).trim() !== '';
+  return appendUnderSection(body, heading, held ? `\n${text}` : text);
+}
+
+const HISTORY_HEADING = /^## History[ \t]*$/gm;
+
+// An item body split at its `## History` section (the last such heading): { region, tail }, where `tail` starts at that
+// heading, or is '' when the item has none. `region` is everything a reformat may touch.
+export function splitHistory(body) {
+  const last = [...body.matchAll(HISTORY_HEADING)].pop();
+  return last ? { region: body.slice(0, last.index), tail: body.slice(last.index) } : { region: body, tail: '' };
+}
+
 // The line span of a `## <heading>` section as [start, end) EXCLUDING the heading line itself —
 // what a caller needs to mutate lines in place. null when the section is absent.
 export function sectionRange(lines, heading) {
