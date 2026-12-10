@@ -88,6 +88,7 @@ test('two hooks at the same moment start one server; a direct second start ends 
   const lease = liveLease(dir);
   assert.equal(lease.pid, who.pid);
   assert.equal(lease.port, port);
+  assert.equal(lease.dbPath, join(env.CLAUDE_PLUGIN_ROOT, '.cache', 'workflow.db'), 'the lease names the cache file the server reads');
   const second = spawnSync(process.execPath, [SERVER], { env, encoding: 'utf8', windowsHide: true, timeout: WAIT_MS });
   assert.equal(second.status, 0);
   assert.equal((await identity()).pid, who.pid, 'the first server still answers');

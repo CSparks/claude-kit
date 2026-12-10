@@ -46,7 +46,11 @@ Each agent, for each item in its batch:
 markdown markers, list enumerators (`(1)`, `1)`, `1.` at a line start) and whitespace stripped, the word sequence is identical, the
 `## ` headings are the same, no checkbox changed and the number of backticks and of `**` markers is the same. Otherwise it exits 1 and
 prints the problem and the first difference; the item is untouched. The agent fixes the file and applies again, or reports the id as
-unfixable. After a write it hydrates the web cache for the project's repo, so the page shows the new text at once.
+unfixable. After a write it hydrates the cache file the running web server reads (the server's lease, `claude-kit-web/server.json`,
+names it; with no server it is this process's default file), reads the item's row back and compares it with the file, and for a
+ticket waits until the server's own answer is newer than the write (the server keeps saved answers a few seconds). When any step
+fails the write stays, stderr carries a `!!! <id> WAS WRITTEN BUT THE WEB UI DOES NOT SHOW IT !!!` report with the repair command
+(`node scripts/hydrate-db.mjs --db <file>`) and the exit code is 3. A batch driver treats exit 3 as a failed item.
 
 The id's project is found from its key (`RDG-` ...); pass `--project <name>` when two projects share a key.
 

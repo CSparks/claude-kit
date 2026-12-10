@@ -1,7 +1,7 @@
 // resident — the web UI process's lifetime (KIT-D185, KIT-T291): one server per machine, up while any Claude process runs.
 //
 //   keepAlive(now, state, facts)   -> { stay, noneSince }: the pure rule below
-//   startResident({ server, port, dir? })  -> writes the lease, then every CHECK_MS applies the rules below
+//   startResident({ server, port, dbPath, dir? })  -> writes the lease (pid, port, the cache file it reads), then every CHECK_MS applies the rules below
 //
 // Rules, every CHECK_MS:
 //   - A newer published runtime exists (`current` moved): close, start the server from it, end. The new one binds the port.
@@ -46,8 +46,8 @@ export function newerRuntime(root = ROOT) {
   }
 }
 
-function writeLease(dir, port) {
-  writeFileSync(join(dir, 'server.json'), JSON.stringify({ pid: process.pid, port, root: ROOT, startedAt: new Date().toISOString() }));
+function writeLease(dir, port, dbPath) {
+  writeFileSync(join(dir, 'server.json'), JSON.stringify({ pid: process.pid, port, root: ROOT, dbPath, startedAt: new Date().toISOString() }));
 }
 
 function removeOwnLease(dir) {
@@ -60,11 +60,11 @@ function startSuccessor(root, dir) {
   child.unref();
 }
 
-export function startResident({ server, port, dir = webDir() }) {
+export function startResident({ server, port, dbPath, dir = webDir() }) {
   const limits = timing();
   const state = { noneSince: 0 };
   mkdirSync(dir, { recursive: true });
-  writeLease(dir, port);
+  writeLease(dir, port, dbPath);
   releaseStartLock(dir);
   touchActive(dir);
   const leave = (code = 0) => { removeOwnLease(dir); stopVite(dir); process.exit(code); };

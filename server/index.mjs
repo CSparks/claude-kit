@@ -34,7 +34,7 @@ function listen(retriesLeft) {
     else process.exit(0);
   });
   server.listen(config.port, config.host, () => {
-    startResident({ server, port: server.address().port });
+    startResident({ server, port: server.address().port, dbPath: config.dbPath });
     backend.start();
     backend.warm(warmPaths());
     const uiState = uiIsBuilt(config.uiDist) ? `built UI at http://${config.host}:${config.port}/` : 'no ui/dist build yet, building it';

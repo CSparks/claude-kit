@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { applyAndRefresh, applyReformat, extractBody, refreshCache } from './md-apply.mjs';
+import { parseItem } from './db-parse.mjs';
+import { applyAndRefresh, applyReformat, cacheAlarm, extractBody } from './md-apply.mjs';
 import { checkFidelity, words } from './md-fidelity.mjs';
 
 let passed = 0;
@@ -129,26 +130,30 @@ try {
   });
 
   const calls = [];
-  const hydrateFn = async (args) => { calls.push(args); return { ok: true }; };
+  const cacheOptions = {
+    target: { dbPath: join(root, 'cache.db'), port: 0 },
+    registered: () => true,
+    hydrateFn: async (args) => { calls.push(args); return { ok: true }; },
+    readBack: async () => ({ body: parseItem(ticket.path, 'tickets').body }),
+  };
   const again = { ...ticket, project: 'zz', root: join(root, 'repo') };
   const body = () => extractBody(ticket);
   const refreshed = async () => {
-    const r = await applyAndRefresh({ item: again, text: body().replace('note one', 'note one\n\n'), hydrateFn });
-    assert.deepEqual([r.applied, r.cache], [true, { ok: true }]);
-    assert.deepEqual(calls, [{ root: again.root }], 'the cache was hydrated once, for the repo root');
-    const refused = await applyAndRefresh({ item: again, text: body().replace('note one', 'note ten'), hydrateFn });
+    const r = await applyAndRefresh({ item: again, text: body().replace('note one', 'note one\n\n'), cacheOptions });
+    assert.deepEqual([r.applied, r.cache.ok], [true, true]);
+    assert.deepEqual(calls, [{ root: again.root, dbPath: cacheOptions.target.dbPath }], 'the cache was hydrated once, for the repo root, in the target file');
+    const refused = await applyAndRefresh({ item: again, text: body().replace('note one', 'note ten'), cacheOptions });
     assert.equal(refused.applied, false);
-    const dry = await applyAndRefresh({ item: again, text: body(), dryRun: true, hydrateFn });
+    const dry = await applyAndRefresh({ item: again, text: body(), dryRun: true, cacheOptions });
     assert.equal(dry.applied, false);
     assert.equal(calls.length, 1, 'a refusal and a dry run hydrate nothing');
-    const failed = await applyAndRefresh({ item: { ...again, root: '' }, text: body().replace('note two', 'note two\n\n'), hydrateFn });
+    const failed = await applyAndRefresh({ item: { ...again, root: '' }, text: body().replace('note two', 'note two\n\n'), cacheOptions });
     assert.deepEqual([failed.applied, failed.cache.ok], [true, false]);
-    const thrown = await refreshCache(again, async () => { throw new Error('no engine'); });
-    assert.deepEqual(thrown, { ok: false, reason: 'the cache refresh failed: no engine' });
+    assert.match(cacheAlarm(again, failed.cache), /WAS WRITTEN BUT THE WEB UI DOES NOT SHOW IT[\s\S]*hydrate-db\.mjs --db/);
   };
   await refreshed();
   passed += 1;
-  console.log('  ok    after a write the cache is hydrated for the repo root; a refusal, a dry run and a hydrate failure leave the write alone');
+  console.log('  ok    after a write the cache is hydrated in the target file; a refusal and a dry run hydrate nothing; a failed refresh is reported loudly');
   console.log(`${passed} passed`);
 } finally {
   rmSync(root, { recursive: true, force: true });
