@@ -2,19 +2,14 @@
 // refetches on the MENTIONS_CHANGED_EVENT (an ack from the /mentions page) and on window focus, so
 // the badge stays current without a manual reload. Best-effort — a failed fetch reads as 0.
 
-import { useEffect } from 'react';
 import { getMentions, MENTIONS_CHANGED_EVENT } from '../../services/api';
 import { useAsync } from '../../lib/useAsync';
+import { useReloadOn } from '../../lib/useReloadOn';
+
+const RELOAD_EVENTS = [MENTIONS_CHANGED_EVENT, 'focus'] as const;
 
 export function useUnreadMentions(): number {
   const { data, reload } = useAsync(getMentions, []);
-  useEffect(() => {
-    window.addEventListener(MENTIONS_CHANGED_EVENT, reload);
-    window.addEventListener('focus', reload);
-    return () => {
-      window.removeEventListener(MENTIONS_CHANGED_EVENT, reload);
-      window.removeEventListener('focus', reload);
-    };
-  }, [reload]);
+  useReloadOn(reload, RELOAD_EVENTS);
   return data?.unreadCount ?? 0;
 }

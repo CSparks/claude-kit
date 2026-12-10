@@ -33,5 +33,3 @@
   border-top: 1px solid var(--border);
   background: var(--surface-2);
 }
-
-.secondary-nav-spacer { flex: 1 1 auto; }

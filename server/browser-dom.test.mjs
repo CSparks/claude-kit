@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
 import { assertInside, assertMinSize, assertNoOverflow, layoutProbe, amberOutside } from './layout-probe.mjs';
-import { dragTo, typeInto, waitForText } from './page-actions.mjs';
+import { click, dragTo, typeInto, waitForText } from './page-actions.mjs';
 
 const browser = findBrowser();
 const page = (body) => `data:text/html,<meta name="viewport" content="width=device-width, initial-scale=1.0">${body}`;
@@ -51,6 +51,30 @@ test('colorScheme pins the media query and an object action flips it mid-page', 
 test('amberOutside lists amber outside the allowed areas only', { skip: !browser }, async () => {
   const r = await renderPage(browser, AMBER_PAGE, { until: 'id="x"', measure: amberOutside(['.ok']) });
   assert.deepEqual(r.measured.map((e) => e.text), ['x']);
+});
+
+test('amberOutside also finds amber in ::before and ::after and translucent amber', { skip: !browser }, async () => {
+  const body = page('<style>.pre::before{content:"x";color:rgb(242,169,0)}.tr{background:rgba(242,169,0,.4)}.ok .post::after{content:"y";color:rgb(242,169,0)}</style><div class=pre>p</div><div class=tr>t</div><div class=ok><div class=post>o</div></div><div class=plain>n</div>');
+  const r = await renderPage(browser, body, { until: 'class="plain"', measure: amberOutside(['.ok']) });
+  assert.deepEqual(r.measured.map((e) => e.text), ['p', 't']);
+});
+
+test('an action that throws is recorded as an error and the next action still runs', { skip: !browser }, async () => {
+  const r = await renderPage(browser, PAGE, { until: 'id="m"', actions: ['throw new Error("boom")', click('#absent'), 'Promise.reject(new Error("late"))', '1 + 1'] });
+  assert.match(r.results[0].error, /boom/);
+  assert.ok(r.results[1].error, 'a click on a missing element is an error');
+  assert.match(r.results[2].error, /late/);
+  assert.equal(r.results[3], 2);
+});
+
+test('an action that never settles is cut off at the time limit and the next action still runs', { skip: !browser }, async () => {
+  const r = await renderPage(browser, PAGE, { until: 'id="m"', limitMs: 6000, actions: ['new Promise(() => {})', '3'] });
+  assert.match(r.results[0].error, /timed out/);
+  assert.equal(r.results[1], 3);
+});
+
+test('renderWidths with no widths throws', async () => {
+  await assert.rejects(renderWidths(browser, PAGE, []), /at least one width/);
 });
 
 test('typeInto and waitForText drive an input and read the page', { skip: !browser }, async () => {

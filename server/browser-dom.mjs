@@ -7,15 +7,17 @@
 //     opts.until      text that must appear in the HTML
 //     opts.beforeLoad script run before the page's own scripts (for example, to set localStorage)
 //     opts.actions    run once `until` has appeared, the page is read again 400 ms after the last. A string is evaluated
-//                     (promises awaited) and its value lands in `results[i]`; { colorScheme } switches the emulated scheme (result null)
-//     opts.limitMs    the longest wait
+//                     (promises awaited) and its value lands in `results[i]`; one that throws, or is still unsettled after
+//                     limitMs, lands as { error }; { colorScheme } switches the emulated scheme (result null)
+//     opts.limitMs    the longest wait for the page, and for each action
 //     opts.shot       a path; a PNG of the page is written there after the last read
 //     opts.width      viewport width, default 1280 (mobile emulation at 640 or less)
 //     opts.height     viewport height, default 900
 //     opts.colorScheme  'light' (default) or 'dark', pinned before navigation
 //     opts.measure    expression evaluated after the actions and the last read; its value is `measured`
 //   renderWidths(browser, url, widths, opts) -> [{ width, html, text, measured }], one browser and one navigation
-//     the first width is set before navigation and the actions run at it; each width is then set, settled, read and measured
+//     the first width is set before navigation and the actions run at it; each width is then set, settled, read and measured;
+//     an empty `widths` throws
 //     opts: until, beforeLoad, actions, limitMs, height, colorScheme, measure as above
 //   renderedHtml(browser, url, opts)   -> renderPage(...).html
 //   Companions: page-actions.mjs (action expressions), layout-probe.mjs (measure expressions and assertions).
@@ -75,8 +77,26 @@ function session(socket) {
     waiting.set(next, resolve);
     socket.send(JSON.stringify({ id: next, method, params }));
   });
-  const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value ?? null;
-  return { send, evaluate };
+  const run = (expression) => send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  const evaluate = async (expression) => (await run(expression))?.result?.value ?? null;
+  const attempt = async (expression) => {
+    const reply = await run(expression);
+    const thrown = reply?.exceptionDetails;
+    if (thrown) return { error: thrown.exception?.description ?? thrown.text ?? 'the action threw' };
+    return reply?.result?.value ?? null;
+  };
+  return { send, evaluate, attempt };
+}
+
+// attempt() or { error } when `ms` pass first, so an action that never settles cannot hold the run.
+async function attemptWithin(attempt, expression, ms) {
+  let timer;
+  const cutOff = new Promise((resolve) => { timer = setTimeout(() => resolve({ error: `the action timed out after ${ms} ms` }), ms); });
+  try {
+    return await Promise.race([attempt(expression), cutOff]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const setView = (send, width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: 1, mobile: width <= MOBILE_MAX_WIDTH });
@@ -90,10 +110,10 @@ async function withPage(browser, limitMs, run) {
   try {
     const socket = new WebSocket(await pageSocket(debugPort, deadline));
     await new Promise((resolve, reject) => { socket.addEventListener('open', resolve); socket.addEventListener('error', reject); });
-    const { send, evaluate } = session(socket);
+    const { send, evaluate, attempt } = session(socket);
     const read = async () => ({ html: (await evaluate(READ_HTML)) ?? '', text: (await evaluate(READ_TEXT)) ?? '' });
     try {
-      return await run({ send, evaluate, read, deadline });
+      return await run({ send, evaluate, attempt, read, deadline });
     } finally {
       socket.close();
     }
@@ -106,7 +126,7 @@ async function withPage(browser, limitMs, run) {
   }
 }
 
-async function openPage({ send, evaluate, read, deadline }, url, { until, beforeLoad, actions, width, height, colorScheme }) {
+async function openPage({ send, evaluate, attempt, read, deadline }, url, { until, beforeLoad, actions, width, height, colorScheme, limitMs }) {
   await send('Page.enable');
   await setView(send, width, height);
   await setScheme(send, colorScheme);
@@ -120,7 +140,7 @@ async function openPage({ send, evaluate, read, deadline }, url, { until, before
   const results = [];
   if (actions.length && seen.html.includes(until)) {
     for (const action of actions) {
-      if (typeof action === 'string') results.push(await evaluate(action));
+      if (typeof action === 'string') results.push(await attemptWithin(attempt, action, limitMs));
       else { await setScheme(send, action.colorScheme); results.push(null); }
       await pause(SETTLE_MS);
     }
@@ -131,7 +151,7 @@ async function openPage({ send, evaluate, read, deadline }, url, { until, before
 
 export async function renderPage(browser, url, { until, beforeLoad, actions = [], limitMs = DEFAULT_LIMIT_MS, shot, width = VIEW_WIDTH, height = VIEW_HEIGHT, colorScheme = 'light', measure } = {}) {
   return withPage(browser, limitMs, async (ctx) => {
-    const page = await openPage(ctx, url, { until, beforeLoad, actions, width, height, colorScheme });
+    const page = await openPage(ctx, url, { until, beforeLoad, actions, width, height, colorScheme, limitMs });
     const measured = measure ? await ctx.evaluate(measure) : undefined;
     if (shot) writeFileSync(shot, Buffer.from((await ctx.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     return { ...page, measured };
@@ -139,8 +159,9 @@ export async function renderPage(browser, url, { until, beforeLoad, actions = []
 }
 
 export async function renderWidths(browser, url, widths, { until, beforeLoad, actions = [], limitMs = DEFAULT_LIMIT_MS, height = VIEW_HEIGHT, colorScheme = 'light', measure } = {}) {
+  if (!widths?.length) throw new Error('renderWidths needs at least one width');
   return withPage(browser, limitMs, async (ctx) => {
-    await openPage(ctx, url, { until, beforeLoad, actions, width: widths[0], height, colorScheme });
+    await openPage(ctx, url, { until, beforeLoad, actions, width: widths[0], height, colorScheme, limitMs });
     const out = [];
     for (const width of widths) {
       await setView(ctx.send, width, height);

@@ -30,6 +30,4 @@
 }
 .async-error button { margin-top: 0.75rem; }
 
-@media (prefers-color-scheme: dark) {
-  .async-error { color: #fca5a5; }
-}
+html[data-theme=dark] .async-error { color: #fca5a5; }

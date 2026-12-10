@@ -15,6 +15,4 @@
 .settings-saved { color: #16a34a; font-size: 0.85rem; font-weight: 600; }
 .settings-error { color: #b91c1c; font-size: 0.85rem; }
 
-@media (prefers-color-scheme: dark) {
-  .settings-error { color: #fca5a5; }
-}
+html[data-theme=dark] .settings-error { color: #fca5a5; }

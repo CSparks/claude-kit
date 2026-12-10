@@ -6,14 +6,15 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { findBrowser, freePort, renderPage } from './browser-dom.mjs';
+import { join } from 'node:path';
+import { findBrowser, renderPage, renderWidths } from './browser-dom.mjs';
+import { assertInside, assertNoOverflow, layoutProbe } from './layout-probe.mjs';
+import { click, clickText } from './page-actions.mjs';
+import { startServer } from './test-server.mjs';
+import { writeUiStore } from './ui-fixture.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const base = mkdtempSync(join(tmpdir(), 'kit-tabs-'));
 const home = join(base, 'home');
 mkdirSync(home, { recursive: true });
@@ -21,54 +22,28 @@ process.env.CLAUDE_HOME = home;
 const { addQuestion, answerQuestion } = await import('../hooks/lib/asked-store.mjs');
 
 const PAGE_LIMIT_MS = 40000;
-const START_LIMIT_MS = 15000;
 const PINS = JSON.stringify(['AYD', 'GONE']);
+const tickets = (...statuses) => statuses.map((status) => ({ status }));
 const PROJECTS = [
-  { folder: 'alpha-yard', key: 'AYD', name: 'Alpha Yard', statuses: ['todo', 'todo', 'doing', 'doing', 'review', 'review', 'done'] },
-  { folder: 'beta-works', key: 'BWK', name: 'Beta Works', statuses: ['todo', 'doing', 'review'] },
-  { folder: 'gamma-lab', key: 'GLB', name: 'Gamma Lab', statuses: [] },
-  { folder: 'bad-store', key: 'BAD', name: 'Bad Store', statuses: [], broken: true },
+  { folder: 'alpha-yard', key: 'AYD', name: 'Alpha Yard', tickets: tickets('todo', 'todo', 'doing', 'doing', 'review', 'review', 'done') },
+  { folder: 'beta-works', key: 'BWK', name: 'Beta Works', tickets: tickets('todo', 'doing', 'review') },
+  { folder: 'gamma-lab', key: 'GLB', name: 'Gamma Lab', tickets: [] },
+  { folder: 'bad-store', key: 'BAD', name: 'Bad Store', tickets: [], broken: true },
 ];
+const WAITING = PROJECTS.flatMap((p) => p.tickets).filter((t) => t.status === 'review').length;
 const TICKET_ID = /\b[A-Z]{2,5}-[TDQN]\d+\b/g;
 
 let server;
-let port;
-const url = (path) => `http://127.0.0.1:${port}${path}`;
-const stopTree = (child) => (process.platform === 'win32' ? spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }) : child.kill());
+const url = (path) => server.url(path);
 const noIds = (text) => text.replace(TICKET_ID, '');
 
-function writeProject({ folder, key, statuses, broken }) {
-  const repo = join(base, 'repos', folder);
-  const ai = join(repo, '.ai');
-  mkdirSync(join(ai, 'tickets'), { recursive: true });
-  writeFileSync(join(ai, 'config.yml'), `statuses:\n  flow: [todo, doing, review, done]\n  human_only: [done]\nids:\n  key: "${key}"\n  prefix: "${key}-T"\n  pad: 3\n`);
-  statuses.forEach((status, i) => {
-    const id = `${key}-T${String(i + 1).padStart(3, '0')}`;
-    writeFileSync(join(ai, 'tickets', `${id}-t.md`), `---\nid: ${id}\ntitle: ${folder.split('-')[0]} ticket ${i + 1}\ntype: feature\nstatus: ${status}\npriority: high\n---\n\n## Description\nBody ${i + 1}.\n`);
-  });
-  if (broken) writeFileSync(join(ai, 'tickets', `${key}-T001-broken.md`), 'no front matter at all, just words\n');
-  return repo;
-}
-
 before(async () => {
-  const registry = { projects: Object.fromEntries(PROJECTS.map((p) => [p.folder, writeProject(p)])) };
-  const registryFile = join(base, 'registry.json');
-  writeFileSync(registryFile, JSON.stringify(registry));
   const asked = addQuestion(join(home, 'claude-kit-asked'), { project: 'alpha-yard', session: 's', words: 'Where is the yard gate?', message: 'Where is the yard gate?' });
   answerQuestion(join(home, 'claude-kit-asked'), asked.id, { text: 'Behind the shed.' });
-  port = await freePort();
-  server = spawn(process.execPath, [join(ROOT, 'server', 'index.mjs')], {
-    env: { ...process.env, CLAUDE_KIT_REGISTRY: registryFile, CLAUDE_PLUGIN_ROOT: join(base, 'plugin'), KIT_SERVER_PORT: String(port), KIT_WEB_CLAUDE_CHECK: 'none' },
-    cwd: base, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  await new Promise((resolve, reject) => {
-    const limit = setTimeout(() => reject(new Error('the server did not start')), START_LIMIT_MS);
-    server.stdout.on('data', (c) => { if (String(c).includes('listening')) { clearTimeout(limit); resolve(); } });
-  });
+  server = await startServer({ base, registry: writeUiStore(base, PROJECTS) });
 });
 after(async () => {
-  stopTree(server);
-  await new Promise((resolve) => setTimeout(resolve, 500));
+  await server.stop();
   try { rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* the server's files may still be closing */ }
 });
 
@@ -89,7 +64,7 @@ test('the start page lists the waiting items of the store, under proper project 
 });
 
 test('the project dropdown lists every project by its proper name, also the one with a broken ticket file', { skip: !browser }, async () => {
-  const { text } = await page('/', { until: 'across 2 projects', actions: ["document.querySelector('.dropdown-trigger').click()"] });
+  const { text } = await page('/', { until: 'across 2 projects', actions: [click('.secondary-nav .dropdown-trigger')] });
   for (const { name } of PROJECTS) assert.match(text, new RegExp(name), `the dropdown lacks ${name}: ${text.replace(/\s+/g, ' ').slice(0, 400)}`);
   noCodes(text, 'the dropdown');
 });
@@ -134,4 +109,33 @@ test('pins: a pinned project keeps its tab under its name, a pinned project that
   assert.deepEqual(tabs, ['Alpha Yard', 'Project not found'], `the pinned tabs, from ${pinned.html.slice(pinned.html.indexOf('tabbar'), pinned.html.indexOf('tabbar') + 700)}`);
   const none = await page('/', { until: 'across 2 projects', beforeLoad: "localStorage.removeItem('kit:pinned-project-tabs')" });
   assert.doesNotMatch(none.html, /tab--project/);
+});
+
+const THEME = 'document.documentElement.dataset.theme';
+test('System is the default and follows the OS scheme live', { skip: !browser }, async () => {
+  const r = await page('/', { until: 'class="top"', colorScheme: 'light', actions: [THEME, { colorScheme: 'dark' }, THEME] });
+  assert.deepEqual([r.results[0], r.results[2]], ['light', 'dark']);
+});
+test('a stored choice beats the OS and applies before first paint', { skip: !browser }, async () => {
+  const dark = await page('/', { until: 'class="top"', colorScheme: 'light', beforeLoad: "localStorage.setItem('kit:theme','dark')", measure: 'getComputedStyle(document.body).backgroundColor' });
+  assert.equal(dark.measured, 'rgb(8, 15, 22)');
+  const light = await page('/', { until: 'class="top"', colorScheme: 'dark', beforeLoad: "localStorage.setItem('kit:theme','light')", measure: THEME });
+  assert.equal(light.measured, 'light');
+});
+test('the user menu sets the theme and remembers it', { skip: !browser }, async () => {
+  const r = await page('/', { until: 'class="top"', actions: [click('.me'), clickText('[role="menu"] label', 'Dark'), "localStorage.getItem('kit:theme')", THEME] });
+  assert.deepEqual(r.results.slice(-2), ['dark', 'dark']);
+});
+test('the user menu names who is signed in and offers Light, Dark and System', { skip: !browser }, async () => {
+  const r = await page('/', { until: 'class="top"', actions: [click('.me')], measure: "document.querySelector('[role=\"menu\"]').innerText" });
+  assert.match(r.measured, /Signed in as/);
+  for (const choice of ['Light', 'Dark', 'System']) assert.match(r.measured, new RegExp(choice));
+});
+test('the top bar shows Waiting, Questions and Mentions with counts, and fits at 390 and 1500', { skip: !browser }, async () => {
+  const badgeShown = `new Promise((resolve) => { const end = Date.now() + 8000; const look = () => (document.querySelector('.top a .badge') || Date.now() > end ? resolve(true) : setTimeout(look, 50)); look(); })`;
+  const views = await renderWidths(browser, url('/'), [390, 1500], { until: 'class="top"', actions: [badgeShown], measure: layoutProbe(['.top a', '.top .me']) });
+  for (const v of views) { assertNoOverflow(v.measured); assertInside(v.measured, '.top a'); assertInside(v.measured, '.top .me'); }
+  const labels = views[1].measured.boxes['.top a'].map((b) => b.text);
+  assert.ok(labels.some((t) => new RegExp(`^Waiting\\s*${WAITING}$`).test(t)), `the top bar links read ${JSON.stringify(labels)}`);
+  assert.ok(labels.some((t) => t.startsWith('Questions')) && labels.some((t) => t.startsWith('Mentions')), `the top bar links read ${JSON.stringify(labels)}`);
 });

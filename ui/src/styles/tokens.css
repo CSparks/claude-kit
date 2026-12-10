@@ -1,0 +1,50 @@
+/* Design tokens. Light on html, dark on html[data-theme=dark]; useTheme sets data-theme.
+   The old names at the end alias the new ones so pages not yet restyled follow the theme. */
+
+html {
+  --ground: #E3E8ED;
+  --panel: #F7F9FB;
+  --panel2: #EBEFF3;
+  --ink: #0F1923;
+  --dim: #566474;
+  --line: #D2D9E1;
+  --bar: #0C1620;
+  --barink: #E8EEF4;
+  --bardim: #8CA0B4;
+  --lamp: #F2A900;
+  --lampink: #2A1D00;
+  --doing: #2D6BFF;
+  --done: #2E9C6D;
+  --todo: #8795A5;
+  --crit: #D8453B;
+  --hover: rgba(15, 25, 35, 0.06);
+  --font: 'Hanken Grotesk Variable', system-ui, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+  --unread-bg: #fffbeb;
+  --mention-bg: #eff6ff;
+  color-scheme: light;
+}
+
+html[data-theme=dark] {
+  --ground: #080F16;
+  --panel: #111B26;
+  --panel2: #0E1721;
+  --ink: #E5ECF3;
+  --dim: #8697AA;
+  --line: #223141;
+  --bar: #050A0F;
+  --hover: rgba(255, 255, 255, 0.06);
+  --unread-bg: #2a2213;
+  --mention-bg: #172554;
+  color-scheme: dark;
+}
+
+html {
+  --sans: var(--font);
+  --surface: var(--panel);
+  --surface-2: var(--ground);
+  --border: var(--line);
+  --text: var(--ink);
+  --text-dim: var(--dim);
+  --accent: var(--doing);
+}

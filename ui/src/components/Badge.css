@@ -28,13 +28,11 @@
 .priority-medium { background: #fef3c7; color: #92400e; }
 .priority-low { background: #e2e8f0; color: #475569; }
 
-@media (prefers-color-scheme: dark) {
-  .status-todo { background: #334155; color: #cbd5e1; }
-  .status-doing { background: #78350f; color: #fcd34d; }
-  .status-review { background: #1e3a8a; color: #bfdbfe; }
-  .status-done { background: #14532d; color: #bbf7d0; }
-  .status-superseded { background: #1e293b; color: #64748b; }
-  .priority-high { background: #7f1d1d; color: #fecaca; }
-  .priority-medium { background: #78350f; color: #fcd34d; }
-  .priority-low { background: #334155; color: #cbd5e1; }
-}
+html[data-theme=dark] .status-todo { background: #334155; color: #cbd5e1; }
+html[data-theme=dark] .status-doing { background: #78350f; color: #fcd34d; }
+html[data-theme=dark] .status-review { background: #1e3a8a; color: #bfdbfe; }
+html[data-theme=dark] .status-done { background: #14532d; color: #bbf7d0; }
+html[data-theme=dark] .status-superseded { background: #1e293b; color: #64748b; }
+html[data-theme=dark] .priority-high { background: #7f1d1d; color: #fecaca; }
+html[data-theme=dark] .priority-medium { background: #78350f; color: #fcd34d; }
+html[data-theme=dark] .priority-low { background: #334155; color: #cbd5e1; }

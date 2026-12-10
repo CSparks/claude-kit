@@ -6,14 +6,15 @@
 //   assertNoOverflow(measured)   the page is no wider than the viewport
 //   assertInside(measured, sel)  every box of `sel` lies within the viewport horizontally
 //   assertMinSize(measured, sel, px)   every box of `sel` is at least px wide and px tall
-//   amberOutside(allowed)        -> expression: visible elements showing amber outside every `allowed` selector, as { tag, cls, text }
+//   amberOutside(allowed)        -> expression: visible elements showing amber (opaque or translucent, on the element or its
+//                                   ::before / ::after) outside every `allowed` selector, as { tag, cls, text }
 //   AMBER_ALLOWED                the areas amber may appear in
 
 import assert from 'node:assert/strict';
 
 export const AMBER_ALLOWED = ['.top', '.a-wait'];
 
-const AMBER = 'rgb(242, 169, 0)';
+const AMBER = String.raw`rgba?\(242, 169, 0\b`;
 
 export const layoutProbe = (selectors) => `(() => {
   const boxes = {};
@@ -28,10 +29,12 @@ export const layoutProbe = (selectors) => `(() => {
 
 export const amberOutside = (allowed) => `(() => {
   const props = ['color', 'backgroundColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'boxShadow'];
+  const amber = new RegExp(${JSON.stringify(AMBER)});
+  const showsAmber = (s) => props.some((p) => amber.test(s[p]));
   const allowed = ${JSON.stringify(allowed)};
   return [...document.body.querySelectorAll('*')]
     .filter((e) => e.getClientRects().length > 0)
-    .filter((e) => { const s = getComputedStyle(e); return props.some((p) => s[p].includes(${JSON.stringify(AMBER)})); })
+    .filter((e) => showsAmber(getComputedStyle(e)) || ['::before', '::after'].some((p) => { const s = getComputedStyle(e, p); return s.content !== 'none' && s.content !== 'normal' && showsAmber(s); }))
     .filter((e) => !allowed.some((selector) => e.closest(selector)))
     .map((e) => ({ tag: e.tagName.toLowerCase(), cls: String(e.className), text: (e.textContent || '').trim().slice(0, 60) }));
 })()`;

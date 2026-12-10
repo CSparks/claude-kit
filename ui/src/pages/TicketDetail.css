@@ -107,10 +107,8 @@
 .link-list .link-rel { color: var(--text-dim); margin-right: 0.4rem; text-transform: uppercase; font-size: 0.7rem; }
 .link-list a { color: var(--accent); text-decoration: none; font-family: var(--mono); }
 
-@media (prefers-color-scheme: dark) {
-  .inline-guard { background: #78350f; color: #fcd34d; border-color: #92400e; }
-  .inline-error { color: #fca5a5; }
-}
+html[data-theme=dark] .inline-guard { background: #78350f; color: #fcd34d; border-color: #92400e; }
+html[data-theme=dark] .inline-error { color: #fca5a5; }
 
 @media (max-width: 860px) {
   .detail-grid { grid-template-columns: minmax(0, 1fr); }
