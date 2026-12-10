@@ -38,6 +38,7 @@
 
 .top .dropdown-trigger { background: none; border: 0; padding: 0; color: inherit; font: inherit; }
 .top .dropdown-trigger:hover { background: none; }
+.top .dropdown-trigger:focus-visible { outline-color: var(--barink); }
 .top .dropdown-caret { display: none; }
 .top .dropdown-menu { color: var(--ink); background: var(--panel); border-color: var(--line); }
 
