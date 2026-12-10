@@ -46,6 +46,13 @@ export async function notices({ out, root }) {
     /* broker health is best-effort */
   }
   try {
+    const { dataSyncAlert } = await import('../data-sync-alert.mjs');
+    const pending = dataSyncAlert();
+    if (pending) out.push(`!! ${pending}`);
+  } catch {
+    /* the data-sync alert is best-effort */
+  }
+  try {
     const { runtimeRoot } = await import('../../../scripts/runtime-path.mjs');
     const { followupLine } = await import('../../../scripts/publish-followup.mjs');
     const line = followupLine(runtimeRoot());

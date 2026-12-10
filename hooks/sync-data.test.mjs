@@ -4,58 +4,20 @@
 // success says pushed, a rejected push rebases + retries, a conflicted divergence fails
 // LOUDLY while keeping the local commit. exit 0 = all pass.
 
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { newBase, cleanup, sh, clone, runHook, world, remoteHead } from './lib/sync-data-fixture.mjs';
 
-const HOOK = join(dirname(fileURLToPath(import.meta.url)), 'sync-data.mjs');
 let pass = 0;
 let fail = 0;
-const fixtures = [];
 
 function ok(name, cond, detail = '') {
   if (cond) { pass++; console.log('PASS  ' + name); }
   else { fail++; console.log('FAIL  ' + name + (detail ? `  (${detail})` : '')); }
 }
-function sh(args, cwd) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-}
-function clone(bare, name, base) {
-  const d = join(base, name);
-  sh(['clone', '-q', bare, d], base);
-  sh(['config', 'user.email', 'test@test'], d);
-  sh(['config', 'user.name', 'test'], d);
-  return d;
-}
-function runHook(projDir) {
-  const r = spawnSync(process.execPath, [HOOK], { input: '{}', cwd: projDir, encoding: 'utf8' });
-  return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
-}
-// A fresh world: bare remote, clone A (this machine's data repo), and a project repo
-// whose .ai is a junction/symlink to A's store dir. Returns the pieces.
-function world(base) {
-  const bare = join(base, 'remote.git');
-  mkdirSync(bare);
-  sh(['init', '-q', '--bare', bare], base);
-  const a = clone(bare, 'dataA', base);
-  mkdirSync(join(a, 'projects', 'projX', 'tickets'), { recursive: true });
-  writeFileSync(join(a, 'projects', 'projX', 'tickets', 'X-T001-seed.md'), '---\nid: X-T001\ntitle: seed\nstatus: todo\n---\n');
-  sh(['add', '-A'], a);
-  sh(['commit', '-q', '-m', 'seed'], a);
-  sh(['push', '-q', '-u', 'origin', 'HEAD'], a);
-  const proj = join(base, 'proj');
-  mkdirSync(proj);
-  sh(['init', '-q', proj], base);
-  symlinkSync(join(a, 'projects', 'projX'), join(proj, '.ai'), 'junction');
-  return { bare, a, proj };
-}
-const remoteHead = (bare) => sh(['rev-parse', 'HEAD'], bare).trim();
 
 try {
-  const base = mkdtempSync(join(tmpdir(), 'kit-sync-'));
-  fixtures.push(base);
+  const base = newBase();
 
   // 1. clean data repo -> silent no-op
   {
@@ -124,7 +86,8 @@ try {
     sh(['push', '-q'], b);
     writeFileSync(join(w.a, 'projects', 'projX', 'tickets', 'X-T001-seed.md'), '---\nid: X-T001\ntitle: seed\nstatus: doing\n---\n');
     const r = runHook(w.proj);
-    ok('conflicted divergence reports PUSH FAILED (no false receipt)', r.code === 0 && r.out.includes('PUSH FAILED'), r.out.trim());
+    ok('conflicted divergence blocks the Stop and names the file (no false receipt)',
+      r.code === 2 && r.out.includes('DATA SYNC FAILED (conflict)') && r.out.includes('X-T001-seed.md') && !r.out.includes('committed + pushed'), r.out.trim());
     ok('local commit is kept', sh(['log', '--oneline'], w.a).includes('sync: workflow data'));
     ok('repo is not left mid-rebase', sh(['status'], w.a).includes('working tree clean') || !sh(['status'], w.a).includes('rebase'));
   }
@@ -175,7 +138,7 @@ try {
     ok('unrecognized layout still commits + pushes', r.out.includes('committed + pushed'), r.out.trim());
   }
 } finally {
-  for (const f of fixtures) { try { rmSync(f, { recursive: true, force: true }); } catch { /* best-effort */ } }
+  cleanup();
 }
 
 console.log(fail === 0 ? `\nall pass (${pass})` : `\n${fail} FAILED, ${pass} passed`);

@@ -15,6 +15,8 @@ import {
 const { ok, done } = reporter('orient');
 // No kit store: the live kit decisions it would replay (kit-decisions.test.mjs covers that) are not part of this fixture.
 process.env.CLAUDE_KIT_BUG_STORE = join(tmpDir('orient-no-kit-'), 'none');
+// No machine-level data-sync alert: a real pending one must not leak into the fixtures.
+process.env.CLAUDE_KIT_DATA_SYNC_HOME = tmpDir('orient-no-sync-alert-');
 
 const STALE_SESSION_DAYS = 6; // backdates SESSION before its repo's last commit
 const MS_PER_MINUTE = 60 * 1000;
@@ -115,6 +117,17 @@ try {
       !hook('orient.mjs', { hook_event_name: 'SessionStart' }, clean, env).out.includes('DEVICES / DEPLOY TARGETS'));
     ok('orient KIT-T406: a missing device config is silent',
       !hook('orient.mjs', { hook_event_name: 'SessionStart' }, g, { CLAUDE_KIT_STEAMDECK: join(deckJson, 'nope.json') }).out.includes('DEVICES / DEPLOY TARGETS'));
+  }
+
+  {
+    // KIT-T1880: a claude-kit-data push that did not land stays visible each session until one lands.
+    const alertHome = tmpDir('orient-sync-alert-');
+    const env = { CLAUDE_KIT_DATA_SYNC_HOME: alertHome };
+    ok('orient KIT-T1880: no pending data-sync alert, no line',
+      !hook('orient.mjs', { hook_event_name: 'SessionStart' }, clean, env).out.includes('DATA SYNC FAILED'));
+    writeFileSync(join(alertHome, 'alert.txt'), '2026-12-09T00:00:00Z DATA SYNC FAILED (conflict): 3 commit(s) NOT on the remote. Files: a.md.\n');
+    const shown = hook('orient.mjs', { hook_event_name: 'SessionStart' }, clean, env).out;
+    ok('orient KIT-T1880: a pending data-sync alert is listed as a warning with its files', shown.includes('!! 2026-12-09T00:00:00Z DATA SYNC FAILED (conflict)') && shown.includes('Files: a.md.'));
   }
 
   // --- SESSION staleness: one line, only when stale (KIT-T062) --------------------

@@ -8,6 +8,8 @@ import { gitRoot, git, gitTry, centralDataRoot } from './lib.mjs';
 import { dataProjectPathspec } from './data-repo.mjs';
 import { clearSighting, firstSighting } from './block-once.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
+import { aheadCount } from './lib/data-sync.mjs';
+import { pushAndReport } from './lib/data-sync-report.mjs';
 
 const proj = gitRoot();
 if (!proj) process.exit(0);
@@ -29,7 +31,10 @@ if (!scope) {
   );
 }
 
-if (!git(['-C', dataRoot, 'status', '--porcelain', ...pathspec]).trim()) process.exit(0);
+const hasRemote = Boolean(git(['-C', dataRoot, 'remote']).trim());
+const hasChanges = Boolean(git(['-C', dataRoot, 'status', '--porcelain', ...pathspec]).trim());
+const unpushed = hasRemote ? aheadCount(dataRoot) : 0;
+if (!hasChanges) process.exit(unpushed ? pushAndReport(dataRoot, { earlier: unpushed }) : 0);
 
 // Don't auto-commit a duplicate/mismatched id into the data repo. This is the
 // guard for centralized projects (the path that let two HOD-T045 files persist):
@@ -75,28 +80,9 @@ if (!commit.ok) {
   process.exit(0);
 }
 
-if (!git(['-C', dataRoot, 'remote']).trim()) {
+if (!hasRemote) {
   process.stderr.write('[sync-data] committed claude-kit-data (no remote configured — not pushed)\n');
   process.exit(0);
 }
 
-// Rejected push (the other machine moved first): fetch+rebase once, retry. A rebase
-// that conflicts is aborted so the repo is never left mid-rebase; the local commit
-// stays and the failure is reported for manual reconciliation.
-let push = gitTry(['-C', dataRoot, 'push']);
-if (!push.ok) {
-  const rebase = gitTry(['-C', dataRoot, 'pull', '--rebase']);
-  if (rebase.ok) {
-    push = gitTry(['-C', dataRoot, 'push']);
-  } else {
-    gitTry(['-C', dataRoot, 'rebase', '--abort']);
-    push = { ok: false, out: `${push.out.trim()}\nrebase also failed:\n${rebase.out.trim()}` };
-  }
-}
-if (push.ok) {
-  process.stderr.write('[sync-data] committed + pushed claude-kit-data\n');
-} else {
-  process.stderr.write(
-    `[sync-data] committed locally but PUSH FAILED — claude-kit-data is NOT synced (other machines cannot see this turn). Reconcile manually:\n${push.out.trim()}\n`,
-  );
-}
+process.exit(pushAndReport(dataRoot));
