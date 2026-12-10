@@ -90,13 +90,19 @@ function pipeListed(sentence, found) {
 
 // A capitalised "Waiting on you" used as a name: after "with", "the", "a" ... or before "panel", "column", "first" ...
 // ("one stacked column with Waiting on you first"). A lowercase phrase, or one followed by "to decide", is a real wait.
+// It is also a name when it sits next to a status name in a comma list ("To do, In progress, Waiting on you, Done").
 const NAME_LEAD = /\b(?:with|the|a|an|under|above|below|into|plus|shows?|showing|called|named|labell?ed)\s+$/i;
 const NAME_TRAIL = /^\s+(?:panel|column|tab|section|first|last|count|badge|list|card|group|header|heading|row|bucket|lane|pane)s?\b/i;
+const STATUS_NAME = '(?:To ?do|In progress|In review|Doing|Done|Review|Backlog|Blocked|Up next|Ready|Open|Closed|Inbox|Questions|Mentions)';
+const LIST_JOIN = ',\\s*(?:(?:and|or)\\s+)?';
+const STATUS_BEFORE = new RegExp(`\\b${STATUS_NAME}${LIST_JOIN}$`);
+const STATUS_AFTER = new RegExp(`^${LIST_JOIN}${STATUS_NAME}\\b`);
 function panelNamed(sentence, found) {
   if (!/^(?:W|Aw)(?:aiting)\b/.test(found[0])) return false;
   const before = sentence.slice(0, found.index);
   const after = sentence.slice(found.index + found[0].length);
-  return NAME_LEAD.test(before) ? !/^\s+to\b/i.test(after) : NAME_TRAIL.test(after);
+  if (/^\s+to\b/i.test(after)) return false;
+  return NAME_LEAD.test(before) || STATUS_BEFORE.test(before) || STATUS_AFTER.test(after) || NAME_TRAIL.test(after);
 }
 
 function negatedBefore(sentence, index) {

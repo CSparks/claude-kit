@@ -263,6 +263,9 @@ try {
     ['the name in double quotes', 'The phone puts "Waiting on you" at the top of the column.'],
     ['the name in backticks', 'The phone puts `Waiting on you` at the top of the column.'],
     ['the name before "count"', 'Each tab carries a Waiting on you count in its header.'],
+    ['KIT-T1877 a name inside a comma list of status buttons', 'Mockup is up.\n\n- drag a card onto one of the four status buttons at the top (To do, In progress, Waiting on you, Done) to move it.'],
+    ['KIT-T1877 a comma list ending with the name', 'The board lanes are To do, In progress, Done, Waiting on you.'],
+    ['KIT-T1877 a comma list starting with the name', 'The board lanes are Waiting on you, To do, In progress and Done.'],
   ]) ok(`KIT-T1871 passes: ${name}`, passed(stop(turn(reply))));
   for (const [name, reply] of [
     ['a heading with items under it', `Mockup is up.\n\nWaiting on you:\n${ITEMS}`],
@@ -271,6 +274,8 @@ try {
     ['a lowercase wait before "first"', 'I am waiting on you first.'],
     ['a sentence-initial wait', 'Landed. Waiting on you.'],
     ['your call', 'The two layouts both work; it is your call.'],
+    ['KIT-T1877 a lowercase wait after a comma list', 'Landed, merged, waiting on you.'],
+    ['KIT-T1877 a wait after a status word, then "to decide"', 'The build is Done, Waiting on you to decide.'],
   ]) ok(`KIT-T1871 control, still blocks: ${name}`, blocked(stop(turn(reply))));
   ok('KIT-T1312 a subagent report with the heading is exempt', passed(stop(turn(rollup('**Waiting on you:**')), { agent_id: 'a1b2c3d4e5f6a7b8c' })));
   ok('KIT-T1312 lib: the heading match carries the heading as its phrase and is hard', (() => {
