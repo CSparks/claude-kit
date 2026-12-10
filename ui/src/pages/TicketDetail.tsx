@@ -69,57 +69,50 @@ export default function TicketDetail() {
         <div className="detail-id">{data.id}</div>
       </header>
 
-      <div className="detail-grid">
-        <div className="detail-main">
+      <div className="detail-stack">
+        <section className="detail-section">
+          <StatusControls projectKey={key} ticketId={id} status={data.status} onChanged={reload} />
+        </section>
+
+        {data.links.length > 0 && (
+          <ul className="link-list">
+            {data.links.map((l, i) => (
+              <li key={i}>
+                <span className="link-rel">{l.rel}</span>
+                <Chip value={l.to} projectKey={key} remoteUrl={data.remoteUrl} />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <section className="detail-section">
+          <h2>Description</h2>
+          <div className="prose">{data.description || <span className="muted">No description.</span>}</div>
+        </section>
+
+        {data.notes && (
           <section className="detail-section">
-            <h2>Description</h2>
-            <div className="prose">{data.description || <span className="muted">No description.</span>}</div>
+            <h2>Notes</h2>
+            <div className="prose notes">{data.notes}</div>
           </section>
+        )}
 
-          <section className="detail-section">
-            <h2>Acceptance criteria</h2>
-            <AcceptanceList
-              items={data.acceptanceCriteria}
-              projectKey={key}
-              ticketId={id}
-              onChanged={reload}
-            />
-            <CriterionForm projectKey={key} ticketId={id} onAdded={reload} />
-          </section>
+        <section className="detail-section">
+          <h2>Acceptance criteria</h2>
+          <AcceptanceList
+            items={data.acceptanceCriteria}
+            projectKey={key}
+            ticketId={id}
+            onChanged={reload}
+          />
+          <CriterionForm projectKey={key} ticketId={id} onAdded={reload} />
+        </section>
 
-          <section className="detail-section">
-            <h2>Activity</h2>
-            <ActivityStream entries={activity} />
-            <CommentForm projectKey={key} ticketId={id} onPosted={reload} />
-          </section>
-        </div>
-
-        <aside className="detail-side">
-          <section className="detail-section">
-            <StatusControls projectKey={key} ticketId={id} status={data.status} onChanged={reload} />
-          </section>
-
-          {data.links.length > 0 && (
-            <section className="detail-section">
-              <h2>Links</h2>
-              <ul className="link-list">
-                {data.links.map((l, i) => (
-                  <li key={i}>
-                    <span className="link-rel">{l.rel}</span>
-                    <Chip value={l.to} projectKey={key} remoteUrl={data.remoteUrl} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {data.notes && (
-            <section className="detail-section">
-              <h2>Notes</h2>
-              <div className="prose notes">{data.notes}</div>
-            </section>
-          )}
-        </aside>
+        <section className="detail-section">
+          <h2>Activity</h2>
+          <ActivityStream entries={activity} />
+          <CommentForm projectKey={key} ticketId={id} onPosted={reload} />
+        </section>
       </div>
     </div>
   );

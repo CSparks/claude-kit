@@ -5,7 +5,13 @@
 
 import type { TicketComment } from '../../types';
 import type { ActivityEntry } from '../../lib/activity';
+import { friendlyStamp } from '../../lib/stamp';
 import './ActivityStream.css';
+
+// A readable label; the store's exact stamp shows on hover.
+function Stamp({ ts }: { ts: string }) {
+  return <time className="activity-time" title={ts}>{friendlyStamp(ts)}</time>;
+}
 
 const MENTION_SPLIT = /(@[\w-]+)/g;
 const IS_MENTION = /^@[\w-]+$/; // non-global: a stateless per-part test (no lastIndex surprises)
@@ -27,7 +33,7 @@ function CommentEntry({ c }: { c: TicketComment }) {
         <span className="activity-kind">comment</span>
         <span className="activity-author">{c.author}</span>
         {c.unread && <span className="unread-badge">unread @mention</span>}
-        <span className="activity-time">{c.ts}</span>
+        <Stamp ts={c.ts} />
       </div>
       <div className="activity-body">{renderText(c.text)}</div>
     </div>
@@ -39,7 +45,7 @@ function HistoryEntry({ event, detail, ts }: { event: string; detail: string; ts
     <div className={`activity-item activity-history event-${event}`}>
       <div className="activity-head">
         <span className="activity-kind">{event}</span>
-        <span className="activity-time">{ts}</span>
+        <Stamp ts={ts} />
       </div>
       {detail && <div className="activity-body">{detail}</div>}
     </div>
