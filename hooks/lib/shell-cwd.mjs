@@ -12,10 +12,17 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { cdTarget, segments, shellArgs, toPath } from './shell-segments.mjs';
+import { expandTempVariable } from './temp-variables.mjs';
 
 export const isDirectory = (path) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
 const MKDIR = /^(?:mkdir|md)$/i;
+
+// The directory a `cd` segment names, its leading OS temp variable read the way a write's path is (temp-variables.mjs).
+const cdDirectory = (text, command, shell) => {
+  const target = cdTarget(text);
+  return target ? expandTempVariable(target, { command, shell }) : '';
+};
 
 // The directories a `mkdir [-p] dir...` segment makes, resolved against `cwd`; a later `cd` into one follows it before it exists.
 function madeDirectories(text, cwd) {
@@ -38,7 +45,7 @@ export function missingCd(command, index, { start = process.cwd(), shell = '' } 
   for (let i = 0; i < index && i < parts.length; i++) {
     const text = parts[i].text.trim();
     madeDirectories(text, cwd).forEach((dir) => made.add(dir));
-    const target = cdTarget(text);
+    const target = cdDirectory(text, command, shell);
     if (!target) continue;
     const next = resolve(cwd, target);
     if (isDirectory(next) || made.has(next)) cwd = next;
@@ -54,7 +61,7 @@ export function commandCwd(command, start = process.cwd(), { upto = Infinity, sh
   for (const { text } of segments(String(command || ''), { shell })) {
     if (index++ >= upto) break;
     madeDirectories(text.trim(), cwd).forEach((dir) => made.add(dir));
-    const target = cdTarget(text.trim());
+    const target = cdDirectory(text.trim(), command, shell);
     if (!target) continue;
     const next = resolve(cwd, target);
     if (isDirectory(next) || made.has(next)) cwd = next;

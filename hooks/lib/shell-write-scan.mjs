@@ -59,6 +59,7 @@ import { blankArgumentInstall, leadsNoInstall } from './package-install.mjs';
 import { maskSshRemote } from './ssh-remote-mask.mjs';
 import { deleteHits } from './delete-hits.mjs';
 import { words } from './shell-lexer.mjs';
+import { pathOperands } from './quoted-operands.mjs';
 import { maskKitProse } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
 import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functions.mjs';
@@ -93,7 +94,9 @@ const SHELL_CAPABLE = /child_process|\b(?:exec|execSync|execFile|execFileSync|sp
 const INLINE_FLAG = /^(?:-e|--eval|-p|--print|-c|-command)$/i;
 const SCRIPT_FILE = /\.(?:m?js|cjs|py|ps1)$/i;
 const DATA_URL = /^data:/i;
-const REDIRECT = /(?<![-=])>>?\s*(["']?)([^\s"'|;&<>)`]+)/g;
+// A target: a quoted span read whole, else a run of characters up to whitespace (a backslash before whitespace escapes it).
+const REDIRECT = /(?<![-=])>>?\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)'|["']?(?<bare>(?:\\\s|[^\s"'|;&<>)`])+))/g;
+const ESCAPED_SPACE = /\\(\s)/g;
 const HEREDOC_CODE = /\b(?:node|python3?)(?:\.exe)?\s+-?\s*<<-?/i;
 const PIPED_CODE = /\|\s*(?:node|python3?|py)(?:\.exe)?(?:\s+-)?\s*(?:$|[|;&\n])/i;
 
@@ -124,7 +127,8 @@ export function redirectTargets(text, outsideQuotes, bashEscapes = false) {
     if (bashEscapes && text[i] === '\\' && open !== "'") { quoted[i + 1] = true; i++; continue; }
     if (open) { if (text[i] === open) open = ''; } else if (text[i] === '"' || text[i] === "'") open = text[i];
   }
-  return [...text.matchAll(REDIRECT)].filter((m) => !quoted[m.index]).map((m) => m[2]);
+  return [...text.matchAll(REDIRECT)].filter((m) => !quoted[m.index])
+    .map(({ groups: { double, single, bare } }) => double ?? single ?? (bashEscapes ? bare.replace(ESCAPED_SPACE, '$1') : bare));
 }
 
 function judgeNodeModules(rest, text, { codeHit, readScript }) {
@@ -159,10 +163,11 @@ function judgeTool(tool, rest, text, ctx, argText) {
   const { hit, codeHit, readScript } = ctx;
   const operands = rest.map((r) => r.w);
   if (DELETE_CMD.test(tool)) return deleteHits(ctx, argText);
-  if (WRITING_CMD.test(tool)) return operands.map(hit).find(Boolean) || null;
-  if (MOVE_CMD.test(tool) && ctx.judgeMoveSources) return operands.map(hit).find(Boolean) || null;
+  const paths = () => pathOperands(argText, operands, ctx.shell);
+  if (WRITING_CMD.test(tool)) return paths().map(hit).find(Boolean) || null;
+  if (MOVE_CMD.test(tool) && ctx.judgeMoveSources) return paths().map(hit).find(Boolean) || null;
   if (COPY_CMD.test(tool)) return judgeCopy(tool, argText, ctx);
-  if (IN_PLACE_TOOL.test(tool)) return operands.some((a) => IN_PLACE_FLAG.test(a)) ? operands.map(hit).find(Boolean) || null : null;
+  if (IN_PLACE_TOOL.test(tool)) return operands.some((a) => IN_PLACE_FLAG.test(a)) ? paths().map(hit).find(Boolean) || null : null;
   if (!INTERPRETER.test(tool)) return null;
   const isNode = /^node$/i.test(tool);
   const inline = rest.find((r) => INLINE_FLAG.test(r.w) || (isNode && isNodeInlineFlag(r.w)));

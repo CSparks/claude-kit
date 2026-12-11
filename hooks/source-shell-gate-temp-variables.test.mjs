@@ -59,7 +59,6 @@ try {
     ['$env:TEMP', "Set-Content -Path $env:TEMP\\tile.py -Value 'print(1)'"],
     ['$env:TMP', "Set-Content -Path $env:TMP\\tile.py -Value 'print(1)'"],
     ['a quoted $env:TEMP', "Set-Content -Path \"$env:TEMP\\tile.py\" -Value 'print(1)'"],
-    ['%TEMP%', "Set-Content -Path %TEMP%\\tile.py -Value 'print(1)'"],
   ];
   if (shortTemp) POWERSHELL_PASS.push(['a short-form Windows path', `Set-Content -Path "${shortTemp.replace(/\//g, '\\')}\\tile.py" -Value 'print(1)'`]);
   for (const [name, command] of POWERSHELL_PASS) pass(`PowerShell ${name}`, command, 'PowerShell');
@@ -87,6 +86,7 @@ try {
     ['a repo path through $env:TEMP\\..', `Set-Content -Path $env:TEMP\\..\\${root.split('/').pop()}\\src\\tile.py -Value 'print(1)'`],
     ['a repo file by a plain relative path', "Set-Content -Path src\\tile.py -Value 'print(1)'"],
     ['a TEMP set to the repo first', "$env:TEMP = 'src'; Set-Content -Path $env:TEMP\\tile.py -Value 'print(1)'"],
+    ['%TEMP% is cmd spelling, a literal name here', "Set-Content -Path %TEMP%\\tile.py -Value 'print(1)'"],
   ];
   for (const [name, command] of POWERSHELL_BLOCK) block(`PowerShell ${name}`, command, 'PowerShell');
 
@@ -116,23 +116,23 @@ try {
   // Variable table: the leading temp variable becomes the folder; any other shape is left as written.
   const environment = { TEMP: 'C:\\Win\\Temp', TMP: 'C:\\Win\\Tmp', TMPDIR: '/var/t/' };
   const EXPAND_TABLE = [
-    ['$TEMP/a.py', '', 'C:/Win/Temp/a.py'],
-    ['${TEMP}/a.py', '', 'C:/Win/Temp/a.py'],
-    ['$TMP\\a.py', '', 'C:/Win/Tmp\\a.py'],
-    ['$TMPDIR/a.py', '', '/var/t/a.py'],
-    ['$env:TEMP/a.py', '', 'C:/Win/Temp/a.py'],
-    ['$env:tmp/a.py', '', 'C:/Win/Tmp/a.py'],
-    ['%TEMP%/a.py', '', 'C:/Win/Temp/a.py'],
-    ['$TEMP', '', 'C:/Win/Temp'],
-    ['$TEMPLATES/a.py', '', '$TEMPLATES/a.py'],
-    ['src/$TEMP/a.py', '', 'src/$TEMP/a.py'],
-    ['$HOME/a.py', '', '$HOME/a.py'],
-    ['$TEMP/a.py', 'TEMP=src', '$TEMP/a.py'],
-    ['$env:TEMP/a.py', "$env:TEMP = 'src'", '$env:TEMP/a.py'],
-    ['$TEMP/a.py', "[Environment]::SetEnvironmentVariable('TEMP', 'src')", '$TEMP/a.py'],
+    ['$TEMP/a.py', '', 'bash', 'C:/Win/Temp/a.py'],
+    ['${TEMP}/a.py', '', 'bash', 'C:/Win/Temp/a.py'],
+    ['$TMP\\a.py', '', 'bash', 'C:/Win/Tmp\\a.py'],
+    ['$TMPDIR/a.py', '', 'bash', '/var/t/a.py'],
+    ['$env:TEMP/a.py', '', 'powershell', 'C:/Win/Temp/a.py'],
+    ['$env:tmp/a.py', '', 'powershell', 'C:/Win/Tmp/a.py'],
+    ['%TEMP%/a.py', '', 'cmd', 'C:/Win/Temp/a.py'],
+    ['$TEMP', '', 'bash', 'C:/Win/Temp'],
+    ['$TEMPLATES/a.py', '', 'bash', '$TEMPLATES/a.py'],
+    ['src/$TEMP/a.py', '', 'bash', 'src/$TEMP/a.py'],
+    ['$HOME/a.py', '', 'bash', '$HOME/a.py'],
+    ['$TEMP/a.py', 'TEMP=src', 'bash', '$TEMP/a.py'],
+    ['$env:TEMP/a.py', "$env:TEMP = 'src'", 'powershell', '$env:TEMP/a.py'],
+    ['$TEMP/a.py', "[Environment]::SetEnvironmentVariable('TEMP', 'src')", 'bash', '$TEMP/a.py'],
   ];
-  for (const [path, command, expected] of EXPAND_TABLE) check(`expandTempVariable(${path}) with command "${command}" is ${expected}`, expandTempVariable(path, { command, env: environment, tempDir: 'C:/Other' }) === expected);
-  check('an unset variable falls back to the temp folder', expandTempVariable('$TEMP/a.py', { env: {}, tempDir: 'C:\\Fallback\\' }) === 'C:/Fallback/a.py');
+  for (const [path, command, shell, expected] of EXPAND_TABLE) check(`expandTempVariable(${path}) in ${shell} with command "${command}" is ${expected}`, expandTempVariable(path, { command, shell, env: environment, tempDir: 'C:/Other' }) === expected);
+  check('an unset variable falls back to the temp folder', expandTempVariable('$TEMP/a.py', { shell: 'bash', env: {}, tempDir: 'C:\\Fallback\\' }) === 'C:/Fallback/a.py');
 
   expectBlock('the default environment: a heredoc onto a repo source path', heredoc('src/tile.py'));
   expectPass('the default environment: $TEMP is the process temp folder', heredoc('$TEMP/tile.py'));
