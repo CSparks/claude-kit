@@ -8,6 +8,7 @@
 import { mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { redirectTargets } from './lib/redirect-targets.mjs';
 import { shellSourceWrites } from './lib/shell-source-write.mjs';
 import { touchHarness } from './source-shell-gate-touch-harness.mjs';
 
@@ -42,13 +43,23 @@ const SCAN_TABLE = [
   ['unquoted tee into the repo', 'echo hi | tee src/x.py', 'bash', POSIX_TEMP, ['src/x.py']],
   ['unquoted PowerShell Set-Content into the repo', "Set-Content src\\x.py -Value 'a'", 'powershell', WIN_TEMP, ['src/x.py']],
   ['a quoted path without a space still reads', 'echo hi > "src/x.py"', 'bash', POSIX_TEMP, ['src/x.py']],
-  ['a substitution in a quoted operand stays judged', 'tee "$(echo src/x.py)"', 'bash', POSIX_TEMP, ['src/x.py']],
+  ['> target of adjacent quoted and bare pieces', 'echo hi > "src/"x.py', 'bash', POSIX_TEMP, ['src/x.py']],
+  ['> target of single then double quoted pieces', 'echo hi > \'src/\'"x.py"', 'bash', POSIX_TEMP, ['src/x.py']],
+  ['> target of a quoted spaced folder then a bare name', 'echo hi > "src/my dir"/x.py', 'bash', POSIX_TEMP, ['src/my dir/x.py']],
+  ['> target of a quoted spaced temp folder then a bare name', 'echo hi > "/tmp dir/"x.py', 'bash', POSIX_TEMP, []],
+  ['PowerShell > target of adjacent quoted pieces', 'Write-Output hi > \'src/\'"x.py"', 'powershell', WIN_TEMP, ['src/x.py']],
+  ['a substitution in a quoted operand stays judged','tee "$(echo src/x.py)"', 'bash', POSIX_TEMP, ['src/x.py']],
   ['a quoted command that holds the tool judges its words', 'sh -c "tee src/x.py && echo ok"', 'bash', POSIX_TEMP, ['src/x.py']],
 ];
 for (const [name, command, shell, tempDir, expected] of SCAN_TABLE) {
   const got = paths(command, shell, tempDir);
   check(`scan: ${name}`, JSON.stringify(got) === JSON.stringify(expected), `got ${JSON.stringify(got)}`);
 }
+
+const UNREADABLE = redirectTargets('echo hi > "src/a"x.py"', false, 'bash');
+check('a target the lexer cannot read as one word is judged raw too', UNREADABLE.includes('src/ax.py') && UNREADABLE.includes('src/a'), JSON.stringify(UNREADABLE));
+check('a redirect to a descriptor names no file', redirectTargets('cmd 2>&1 >&2', false, 'bash').length === 0);
+check('a redirect inside quotes is skipped when quotes are outside', redirectTargets('echo "a > b.py"', true, 'bash').length === 0);
 
 try {
   mkdirSync(join(repo, 'src', 'my dir'), { recursive: true });

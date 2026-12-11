@@ -14,6 +14,12 @@ import { tmpdir } from 'node:os';
 
 const NAMES = 'TEMP|TMP|TMPDIR';
 const ENVIRONMENT_EDIT = /SetEnvironmentVariable|Set-Item|\bsetx\b/i;
+// Code that builds a name or a command at run time can bind the variable without spelling it: eval, source, a leading dot-source,
+// indirect expansion, a name reference, Invoke-Expression, iex, Set-Variable, New-Variable and their aliases. The first two count
+// only where a command word may stand, so prose inside a script body does not.
+const DYNAMIC = /(?:^|[;&|(){'"`\n]|\b(?:then|do|else|time|command|builtin|exec|sudo|xargs)\s)[ \t]*(?:eval|source)(?=\s|$)|(?:^|[;&|(\n])[ \t]*\.\s|\$\{!|\b(?:declare|typeset|local)\s+-\w*n\b|\bnameref\b|\b(?:Invoke-Expression|iex|Set-Variable|sv|New-Variable|nv)\b/i;
+// Text after the leading reference that expands again (a variable, a substitution, a process substitution) leaves the folder unknown.
+const EXPANSION = /[$`%]|[<>]\(/;
 
 // Per shell: the spelling of a reference to NAME (`name` is the capture group), and whether names are case sensitive.
 const SPELLINGS = {
@@ -36,9 +42,10 @@ export function expandTempVariable(path, { command = '', shell = '', env = proce
   const text = String(path);
   if (!SPELLINGS[shell]) return text;
   const m = leading(shell).exec(text);
-  if (!m) return text;
+  if (!m || EXPANSION.test(text.slice(m[0].length))) return text;
   const name = m.slice(1).find(Boolean).toUpperCase();
-  if (touchesVariable(String(command), shell, name) || ENVIRONMENT_EDIT.test(command)) return text;
+  const source = String(command);
+  if (touchesVariable(source, shell, name) || ENVIRONMENT_EDIT.test(source) || DYNAMIC.test(source)) return text;
   const folder = String(env[name] || env[name.toLowerCase()] || tempDir).replace(/\\/g, '/').replace(/\/+$/, '');
   return `${folder}${text.slice(m[0].length)}`;
 }

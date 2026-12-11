@@ -3,7 +3,7 @@
 // source-shell gate judges the resolved path. Only an assignment the command proves (shell-variables.mjs assignedValues)
 // expands; anything else stays as written and is judged fail-closed. A leading OS temp variable ($TEMP, $env:TMP, %TEMP%) the
 // command does not touch expands to the temp folder (temp-variables.mjs), once and on the path exactly as written: a path an
-// assignment filled in is never expanded again, and a temp path that still holds a variable stays as written.
+// assignment filled in is never expanded again, and a path that holds any further expansion stays as written.
 //
 //   hitPathResolver(command, shell) -> (found) -> path     `found` is a shellSourceWrites hit
 
@@ -20,7 +20,7 @@ export function hitPathResolver(command, shell) {
     const path = String(found.path || '');
     if (!VARIABLE.test(path)) return path;
     const temp = expandTempVariable(path, { command, shell });
-    if (temp !== path) return VARIABLE.test(temp) ? path : temp;
+    if (temp !== path) return temp;
     parts ??= segments(command, { shell });
     values ??= assignedValues(parts, shell);
     return expandVariables(`"${path}"`, values.get([...parts][found.segment]), shell).slice(1, -1);

@@ -60,6 +60,7 @@ import { maskSshRemote } from './ssh-remote-mask.mjs';
 import { deleteHits } from './delete-hits.mjs';
 import { words } from './shell-lexer.mjs';
 import { pathOperands } from './quoted-operands.mjs';
+import { redirectTargets } from './redirect-targets.mjs';
 import { maskKitProse } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
 import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functions.mjs';
@@ -94,9 +95,6 @@ const SHELL_CAPABLE = /child_process|\b(?:exec|execSync|execFile|execFileSync|sp
 const INLINE_FLAG = /^(?:-e|--eval|-p|--print|-c|-command)$/i;
 const SCRIPT_FILE = /\.(?:m?js|cjs|py|ps1)$/i;
 const DATA_URL = /^data:/i;
-// A target: a quoted span read whole, else a run of characters up to whitespace (a backslash before whitespace escapes it).
-const REDIRECT = /(?<![-=])>>?\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)'|["']?(?<bare>(?:\\\s|[^\s"'|;&<>)`])+))/g;
-const ESCAPED_SPACE = /\\(\s)/g;
 const HEREDOC_CODE = /\b(?:node|python3?)(?:\.exe)?\s+-?\s*<<-?/i;
 const PIPED_CODE = /\|\s*(?:node|python3?|py)(?:\.exe)?(?:\s+-)?\s*(?:$|[|;&\n])/i;
 
@@ -115,21 +113,7 @@ export const FS_WRITE = new RegExp(String.raw`\b(?:${WRITE_NAMES})\b|\.(?:${WRIT
 const nameOf = (word) => word.replace(/.*[\\/]/, '').replace(/\.exe$/i, '');
 const listed = (found) => [].concat(found || []);
 
-/**
- * The target of every `>` or `>>` in `text`; with `outsideQuotes` a `>` inside a quoted span is skipped. With
- * `bashEscapes` (the caller knows the shell is bash) a backslash outside single quotes escapes the next character.
- */
-export function redirectTargets(text, outsideQuotes, bashEscapes = false) {
-  const quoted = new Array(text.length).fill(false);
-  let open = '';
-  for (let i = 0; i < text.length && outsideQuotes; i++) {
-    quoted[i] = open !== '' || text[i] === '"' || text[i] === "'";
-    if (bashEscapes && text[i] === '\\' && open !== "'") { quoted[i + 1] = true; i++; continue; }
-    if (open) { if (text[i] === open) open = ''; } else if (text[i] === '"' || text[i] === "'") open = text[i];
-  }
-  return [...text.matchAll(REDIRECT)].filter((m) => !quoted[m.index])
-    .map(({ groups: { double, single, bare } }) => double ?? single ?? (bashEscapes ? bare.replace(ESCAPED_SPACE, '$1') : bare));
-}
+export { redirectTargets };
 
 function judgeNodeModules(rest, text, { codeHit, readScript }) {
   const operands = rest.map((r) => r.w);
@@ -206,7 +190,7 @@ function judgeSegment(segmentText, ctx) {
   const ownCode = inlineCodeOnly(leader, words, text);
   const quotedArgsInert = kitLed(text, ctx.cwd) || /^git$/i.test(leader) || buildsRun.length > 0 || READER.test(leader) || ownCode;
 
-  const hits = redirectTargets(text, quotedArgsInert, ctx.shell === 'bash').map(ctx.hit).filter(Boolean);
+  const hits = redirectTargets(text, quotedArgsInert, ctx.shell).map(ctx.hit).filter(Boolean);
   hits.push(...patchApplyHits(whole, ctx));
   if (ctx.removals) hits.push(...discardHits(text, ctx), ...gitInnerHits(expandVariables(text, ctx.vars, ctx.shell), ctx, judgeSegment));
   const move = moveLinesCall(text, ctx.cwd);

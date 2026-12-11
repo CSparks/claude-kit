@@ -39,6 +39,42 @@ const MENTIONS = [
 ];
 for (const [name, command, shell, path] of MENTIONS) check(`stays as written: ${name}`, expand(path, command, shell) === path);
 
+// [name, command, shell, path]: code that binds the variable at run time without spelling its name.
+const DYNAMIC = [
+  ['eval', 'eval "$setup"; cat > $TEMP/a.py', 'bash', '$TEMP/a.py'],
+  ['eval after then', 'if true; then eval "$setup"; fi; cat > $TEMP/a.py', 'bash', '$TEMP/a.py'],
+  ['source', 'source env.sh; cat > $TEMP/a.py', 'bash', '$TEMP/a.py'],
+  ['a leading dot-source', '. ./env.sh; cat > $TEMP/a.py', 'bash', '$TEMP/a.py'],
+  ['a dot-source after an operator', 'cd src && . ./env.sh; cat > $TEMP/a.py', 'bash', '$TEMP/a.py'],
+  ['indirect expansion', 'echo ${!n}; cat > $TEMP/a.py', 'bash', '$TEMP/a.py'],
+  ['declare -n', 'declare -n ref=$n; ref=src; cat > $TEMP/a.py', 'bash', '$TEMP/a.py'],
+  ['local -n', 'f() { local -n ref=$n; ref=src; cat > $TEMP/a.py; }; f', 'bash', '$TEMP/a.py'],
+  ['a nameref word', 'typeset -n ref=$n; cat > $TEMP/a.py', 'bash', '$TEMP/a.py'],
+  ['Invoke-Expression', "Invoke-Expression $s; Set-Content $env:TEMP\\a.py -Value 'a'", 'powershell', '$env:TEMP\\a.py'],
+  ['iex', "iex $s; Set-Content $env:TEMP\\a.py -Value 'a'", 'powershell', '$env:TEMP\\a.py'],
+  ['Set-Variable by a computed name', "Set-Variable -Name $n -Value src; Set-Content $env:TEMP\\a.py -Value 'a'", 'powershell', '$env:TEMP\\a.py'],
+  ['New-Variable by a computed name', "New-Variable -Name $n -Value src; Set-Content $env:TEMP\\a.py -Value 'a'", 'powershell', '$env:TEMP\\a.py'],
+  ['Set-Item with a wildcard', "Set-Item env:T* src; Set-Content $env:TEMP\\a.py -Value 'a'", 'powershell', '$env:TEMP\\a.py'],
+  ['a PowerShell dot-source', ". .\\env.ps1; Set-Content $env:TEMP\\a.py -Value 'a'", 'powershell', '$env:TEMP\\a.py'],
+];
+for (const [name, command, shell, path] of DYNAMIC) check(`stays as written: dynamic ${name}`, expand(path, command, shell) === path);
+
+// [name, shell, path]: the text after the leading reference expands again, so the folder it names is unknown.
+const FURTHER_EXPANSION = [
+  ['a command substitution', 'bash', '$TEMP/$(cmd)/a.py'],
+  ['an arithmetic expansion', 'bash', '$TEMP/$[1+1]/a.py'],
+  ['a process substitution in', 'bash', '$TEMP/<(cmd)/a.py'],
+  ['a process substitution out', 'bash', '$TEMP/>(cmd)/a.py'],
+  ['a backtick substitution', 'bash', '$TEMP/`cmd`/a.py'],
+  ['a second variable', 'bash', '$TEMP/$D/a.py'],
+  ['a braced second variable', 'bash', '$TEMP/${D}/a.py'],
+  ['a PowerShell subexpression', 'powershell', '$env:TEMP\\$(cmd)\\a.py'],
+  ['a PowerShell second variable', 'powershell', '$env:TEMP\\$D\\a.py'],
+  ['a cmd second variable', 'cmd', '%TEMP%\\%D%\\a.py'],
+];
+for (const [name, shell, path] of FURTHER_EXPANSION) check(`stays as written: ${name}`, expand(path, path, shell) === path);
+check('prose in a script body does not stop the expansion', expand('$TEMP/a.py', 'cat > $TEMP/a.py <<EOF\n# source of truth\nx = foo.eval(1)\nEOF', 'bash') === EXPANDED);
+
 // [name, command, shell, path, expected]: a plain reference, the only mention of the name, expands.
 const EXPANDS = [
   ['bash $TEMP', 'cat > $TEMP/a.py', 'bash', '$TEMP/a.py', EXPANDED],
@@ -71,7 +107,7 @@ for (const [name, shell, path] of SPELLINGS) check(`stays as written: ${name}`, 
 const RESOLVER = [
   ['a variable assigned a temp spelling', "D='%TEMP%/x'\ncat > $D/a.py", 'bash', '$D/a.py', '%TEMP%/x/a.py'],
   ['a variable assigned a $TEMP spelling stays unresolved', "D='$TEMP/x'\ncat > $D/a.py", 'bash', '$D/a.py', '$D/a.py'],
-  ['a temp variable then another variable', 'D=..\ncat > $TEMP/$D/a.py', 'bash', '$TEMP/$D/a.py', '$TEMP/$D/a.py'],
+  ['a temp variable then another variable', 'D=..\ncat > $TEMP/$D/a.py', 'bash', '$TEMP/$D/a.py', '$TEMP/../a.py'],
   ['a plain temp reference', 'cat > $TEMP/a.py', 'bash', '$TEMP/a.py', null],
   ['a variable assigned a repo folder', 'D=src\ncat > $D/a.py', 'bash', '$D/a.py', 'src/a.py'],
 ];
@@ -93,12 +129,20 @@ try {
     ['a single-quoted $TEMP path is a literal file name', heredoc("'$TEMP/tile.py'"), 'Bash', false],
     ['a variable holding a temp spelling', `D='$TEMP/x'\n${heredoc('$D/tile.py')}`, 'Bash', false],
     ['a variable holding a %TEMP% spelling', `D='%TEMP%/x'\n${heredoc('$D/tile.py')}`, 'Bash', false],
-    ['a temp reference then a climbing variable', `D=../..\n${heredoc('$TEMP/$D/src/tile.py')}`, 'Bash', false],
+    ['a temp reference then a climbing variable', `D=..\n${heredoc(`$TEMP/$D/${slash(repo).split('/').pop()}/src/tile.py`)}`, 'Bash', false],
     ['$env:TEMP in bash is a literal name', heredoc('$env:TEMP/tile.py'), 'Bash', false],
     ['%TEMP% in PowerShell is a literal name', "Set-Content -Path %TEMP%\\tile.py -Value 'print(1)'", 'PowerShell', false],
     ['$TEMP in PowerShell is no environment variable', "Set-Content -Path $TEMP\\tile.py -Value 'print(1)'", 'PowerShell', false],
     ['$env:TEMP in PowerShell', "Set-Content -Path $env:TEMP\\tile.py -Value 'print(1)'", 'PowerShell', true],
-    ['Set-Variable binds TEMP', "Set-Variable TEMP src; Set-Content -Path $env:TEMP\\tile.py -Value 'print(1)'", 'PowerShell', false],
+    ['a substitution after the temp reference', heredoc('$TEMP/$(echo ../../x)/src/tile.py'), 'Bash', false],
+    ['a quoted temp reference joined to a climbing path', heredoc(`"$TEMP"/../${slash(repo).split('/').pop()}/src/tile.py`), 'Bash', false],
+    ['a quoted temp reference joined to a plain name', heredoc('"$TEMP"/tile.py'), 'Bash', true],
+    ['eval before the write', `eval "$setup"\n${heredoc('$TEMP/tile.py')}`, 'Bash', false],
+    ['source before the write', `source env.sh\n${heredoc('$TEMP/tile.py')}`, 'Bash', false],
+    ['indirect expansion before the write', `echo \${!n}\n${heredoc('$TEMP/tile.py')}`, 'Bash', false],
+    ['a name reference before the write', `declare -n ref=$n\n${heredoc('$TEMP/tile.py')}`, 'Bash', false],
+    ['Invoke-Expression before the write', "Invoke-Expression $s; Set-Content -Path $env:TEMP\\tile.py -Value 'print(1)'", 'PowerShell', false],
+    ['Set-Variable binds TEMP',"Set-Variable TEMP src; Set-Content -Path $env:TEMP\\tile.py -Value 'print(1)'", 'PowerShell', false],
   ];
   for (const [name, command, tool, allowed] of GATE_TABLE) {
     const r = run(command, tool, env);

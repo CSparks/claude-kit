@@ -107,7 +107,7 @@ function splitSubstitutions(text) {
 function redirectsIntoSource(command, { root, shell, cwd }) {
   const parts = segments(command, { shell });
   if (parts.ambiguous) return parts.text.includes('>');
-  return redirectTargets(parts.text, true, shell === 'bash').some((raw) => {
+  return redirectTargets(parts.text, true, shell).some((raw) => {
     const target = raw.replace(/^["']|["']$/g, '');
     if (NULL_DEVICE.test(target)) return false;
     if (UNRESOLVED_TARGET.test(target)) return true;
