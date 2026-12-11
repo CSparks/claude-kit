@@ -47,11 +47,16 @@ export function closingProblems(reply, lastUser, limits) {
   return problems;
 }
 
+const ceilingClause = ({ lines, words }) => {
+  const parts = [Number.isFinite(lines) && `${lines} lines`, Number.isFinite(words) && `${words} words`].filter(Boolean);
+  return parts.length ? `at most ${parts.join(' and ')} in all: ` : '';
+};
+
 export function shortening(problems, lastUser, limits) {
   const question = String(lastUser || '').replace(/\s+/g, ' ').trim().slice(0, SHOWN_QUESTION_CHARS);
   return [
     `Rewrite it: ${asked(lastUser) ? `the first line answers "${question}" in plain words` : 'the first line says what changed or what happens next'};`,
-    `then at most ${limits.lines} lines and ${limits.words} words in all: no headings, at most ${limits.bullets} short bullets, other news in one line;`,
+    `then ${ceilingClause(limits)}no headings, at most ${limits.bullets} short bullets each at most ${limits.bulletWords} words, other news in one line;`,
     'commit lists, ticket words and rollups go to the ticket or a file, not here. A reply he asked to expand is exempt.',
   ];
 }

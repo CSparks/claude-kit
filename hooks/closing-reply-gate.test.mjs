@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
-import { closingProblems, expandAsked } from './lib/closing-reply.mjs';
+import { closingProblems, expandAsked, shortening } from './lib/closing-reply.mjs';
 import { CLOSING_DEFAULTS, closingLimits } from './lib/stop-rules-config.mjs';
 import { ridersFor } from './lib/riders.mjs';
 
@@ -43,6 +43,17 @@ try {
   ok('first line: an overlap with his question passes', closingProblems('The warnings cleared at the restart.', 'Have the API warnings cleared?', L).length === 0);
   ok('first line: a status rollup in place of the answer is refused', closingProblems('Two agents are running on the terrace pass.', 'Have the API warnings cleared?', L).includes('the first line does not answer his question'));
   ok('first line: no question asked, nothing judged', closingProblems('Two agents are running on the terrace pass.', 'Carry on with the roads.', L).length === 0);
+  const LIFTED = { ...L, words: Infinity, lines: Infinity };
+  const refusalCases = [
+    ['ceilings active', L, [`at most ${L.lines} lines and ${L.words} words in all`], []],
+    ['ceilings lifted', LIFTED, [`at most ${L.bullets} short bullets`, `each at most ${L.bulletWords} words`, 'no headings'], ['Infinity', 'NaN', 'lines and', 'words in all']],
+  ];
+  for (const [name, limits, present, absent] of refusalCases) {
+    const text = shortening([], '', limits).join('\n');
+    ok(`refusal text: ${name} names what applies`, present.every((s) => text.includes(s)));
+    ok(`refusal text: ${name} omits what does not`, absent.every((s) => !text.includes(s)));
+  }
+  ok('refusal text: a long bullet with the ceilings lifted is still a problem', closingProblems(`Done.\n- ${words(L.bulletWords + 1)}`, '', LIFTED).some((p) => p.includes('bullet over')));
   ok('expand: "give me the full list" is an expand ask', expandAsked('Give me the full list of what landed'));
   ok('expand: a plain question is not', !expandAsked('What landed overnight?'));
   ok('expand: a slash command turn is exempt', expandAsked('<command-message>standup</command-message>\n<command-name>/standup</command-name>') && expandAsked('/prime'));
@@ -76,6 +87,8 @@ try {
   ok('gate: a /standup rollup passes', stop(transcript(ROLLUP, { user: '<command-message>standup</command-message>\n<command-name>/standup</command-name>' })).code === 0);
   ok('gate: after a questionnaire reached him the length ceiling lifts', stop(transcript(words(L.words + 1), { middle: [toolUse('toolu_Q', 'AskUserQuestion'), toolResult('toolu_Q')] })).code === 0);
   ok('gate: a denied questionnaire does not lift it', stop(transcript(words(L.words + 1), { middle: [toolUse('toolu_D', 'AskUserQuestion'), toolResult('toolu_D', 'PreToolUse:AskUserQuestion hook error: [x]: blocked')] })).code === 2);
+  const liftedHold = stop(transcript(`Done.\n- ${words(L.bulletWords + 1)}`, { middle: [toolUse('toolu_L', 'AskUserQuestion'), toolResult('toolu_L')] }));
+  ok('gate: a hold after a questionnaire prints no non-finite number', liftedHold.code === 2 && !liftedHold.out.includes('Infinity') && liftedHold.out.includes('no headings'));
   const sid = `repeat-${RUN}`;
   const file = transcript(words(L.words + 1));
   const first = hook(GATE, { hook_event_name: 'Stop', session_id: sid, transcript_path: file }, d);
