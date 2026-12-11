@@ -1,6 +1,7 @@
 // redirect-targets.mjs — the file every `>` or `>>` of a command names (KIT-T1906). The target is read as the shell reads a word, so
 // adjacent pieces join (`"a"b`, `'src/'"x.py"`, `"$TEMP"/../repo/x.py`) and a quoted span holding a space stays whole. Text the lexer
 // cannot read as one word (a quote that never closes, an ambiguous escape) is judged both ways: the first span or run, and the raw run.
+// Under bash a word is judged as written and with its escapes resolved, as the shell resolves them.
 //
 //   redirectTargets(text, outsideQuotes, shell?) -> string[]   one target per redirect, a fallback adding more
 //     outsideQuotes  a `>` inside a quoted span is skipped
@@ -39,7 +40,10 @@ function targetsAt(rest, shell) {
   const word = tokens.find((t) => t.kind === 'word');
   const cut = rest.length > window.length && word?.end >= window.length;
   const readable = word && word.start === 0 && !cut && !marks.some((m) => m.at < word.end);
-  if (readable) return SUBSTITUTION.test(word.raw) ? [word.literal, firstSpan(rest), word.raw] : [word.literal];
+  if (readable) {
+    const spellings = shell === 'bash' ? [word.literal, word.value] : [word.literal];
+    return SUBSTITUTION.test(word.raw) ? [...spellings, firstSpan(rest), word.raw] : spellings;
+  }
   return [firstSpan(rest), RAW_RUN.exec(rest)?.[0].replace(QUOTE_CHARACTERS, '')];
 }
 
@@ -47,6 +51,6 @@ export function redirectTargets(text, outsideQuotes, shell = '') {
   const quoted = outsideQuotes ? quotedPositions(text, shell === 'bash') : [];
   return [...text.matchAll(OPERATOR)].filter((m) => !quoted[m.index]).flatMap((m) => {
     const rest = text.slice(m.index + m[0].length);
-    return !rest || NO_TARGET.test(rest) ? [] : targetsAt(rest, shell).filter((target) => typeof target === 'string' && target);
+    return !rest || NO_TARGET.test(rest) ? [] : [...new Set(targetsAt(rest, shell).filter((target) => typeof target === 'string' && target))];
   });
 }

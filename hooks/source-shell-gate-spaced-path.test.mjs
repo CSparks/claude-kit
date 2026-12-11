@@ -58,6 +58,13 @@ for (const [name, command, shell, tempDir, expected] of SCAN_TABLE) {
 
 const UNREADABLE = redirectTargets('echo hi > "src/a"x.py"', false, 'bash');
 check('a target the lexer cannot read as one word is judged raw too', UNREADABLE.includes('src/ax.py') && UNREADABLE.includes('src/a'), JSON.stringify(UNREADABLE));
+const ESCAPED = redirectTargets('echo hi > src/\\x.py', false, 'bash');
+check('under bash an escaped target is judged as written and with its escapes resolved', ESCAPED.includes('src/\\x.py') && ESCAPED.includes('src/x.py'), JSON.stringify(ESCAPED));
+check('an escaped repo path under bash is refused with its resolved path', paths('echo hi > src/\\x.py', 'bash', POSIX_TEMP).includes('src/x.py'));
+check('an escaped temp path under bash is allowed', paths('echo hi > /tmp\\ dir/x\\.py', 'bash', POSIX_TEMP).length === 0, JSON.stringify(paths('echo hi > /tmp\\ dir/x\\.py', 'bash', POSIX_TEMP)));
+check('a plain target under bash is the same path both ways', redirectTargets('echo hi > src/x.py', false, 'bash').every((target) => target === 'src/x.py'));
+check('a plain target is one hit', paths('echo hi > src/x.py', 'bash', POSIX_TEMP).length === 1);
+check('PowerShell keeps its single reading', JSON.stringify(redirectTargets('echo hi > src\\x.py', false, 'powershell')) === '["src\\\\x.py"]', JSON.stringify(redirectTargets('echo hi > src\\x.py', false, 'powershell')));
 check('a redirect to a descriptor names no file', redirectTargets('cmd 2>&1 >&2', false, 'bash').length === 0);
 check('a redirect inside quotes is skipped when quotes are outside', redirectTargets('echo "a > b.py"', true, 'bash').length === 0);
 
