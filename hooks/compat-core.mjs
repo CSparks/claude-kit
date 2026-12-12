@@ -17,7 +17,9 @@ import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { excludedAmong } from './lib/excluded-trees.mjs';
 import { hookLimitMs } from './lib/hook-limits.mjs';
+import { checkIdOf } from './lib/blocks-hit.mjs';
 import { recordHeartbeat } from './lib/gate-heartbeat.mjs';
+import { recordBlock } from './lib/gate-strictness.mjs';
 import { blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/riders.mjs';
 
 const MICROS_PER_MS = 1000;
@@ -197,6 +199,21 @@ export async function reportHookCrash(scriptName, results) {
   }
 }
 
+// Records each hook block (exit 2) with the check id its message names, falling back to the script name (KIT-D190).
+// Best-effort — never changes the hook's outcome.
+function recordBlocks(payload, ran) {
+  try {
+    for (const { script, result } of ran) {
+      if (result.status !== 2) continue;
+      const stderr = String(result.stderr || '');
+      const line = stderr.split('\n').find((l) => /\bBLOCKED\b/.test(l)) || stderr.trim().split('\n')[0] || '';
+      recordBlock({ session: payload.session_id, check: checkIdOf(stderr, script.replace(/\.mjs$/, '')), project: basename(payload.cwd || process.cwd()), line });
+    }
+  } catch {
+    /* recording is best-effort */
+  }
+}
+
 // Runs the riders that follow `carrier` (lib/riders.mjs) with the carrier's payload; each result is tagged with its script.
 function runRiders(payload, carrier) {
   return ridersFor(payload.hook_event_name, carrier)
@@ -242,6 +259,7 @@ export async function main() {
   const riders = isCodex ? [] : runRiders(payload, scriptName);
   for (const rider of riders) await reportHookCrash(rider.script, [rider.result]);
   const results = [...carried, ...riders.map((rider) => rider.result)];
+  recordBlocks(payload, [...carried.map((result) => ({ script: scriptName, result })), ...riders]);
   const hung = results.some(timedOut);
   const failed = results.find((result) => !timedOut(result) && (result.error || (result.status ?? 1) !== 0));
   if (hung && !failed) {

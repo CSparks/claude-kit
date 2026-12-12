@@ -3,7 +3,8 @@
 // dispatch at a Stop settles every filing of the session made before it. The file lives in `<claude home>/claude-kit-state`.
 //
 //   recordFiling({ session, gate, id, now? })     append one filing (fileProcessFailure calls it)
-//   pendingFilings(session)                       [{ at, gate, id }] filings of the session since its last settle, oldest first
+//   filingEntries()                               every filing, any session: [{ at, session, gate, id }]
+//   pendingFilings(session)                     [{ at, gate, id }] filings of the session since its last settle, oldest first
 //   settleFilings(session, now?)                  mark every filing of the session so far as answered by a dispatch
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -28,6 +29,8 @@ function append(entry) {
     if (entries.length > MAX_LINES) writeFileSync(path(), `${entries.slice(-MAX_LINES).map((e) => JSON.stringify(e)).join('\n')}\n`);
   } catch { /* the record is best-effort */ }
 }
+
+export const filingEntries = () => readEntries().filter((e) => !e.settled && e.gate);
 
 export function recordFiling({ session, gate, id, now = Date.now() }) {
   if (!session) return;

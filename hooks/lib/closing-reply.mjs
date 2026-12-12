@@ -1,8 +1,13 @@
-// closing-reply — what makes the closing reply of a turn too long or off the question (KIT-T1888, RDG-D275): over the word
-// or line ceiling, sectioned with headings, a bullet rollup (too many bullets or a long one), or a first line that does not
-// answer the question he last asked. Fenced code is not counted. A reply he asked to expand, or a turn he opened with a slash
-// command (/standup, /prime), is exempt (expandAsked).
-//   closingProblems(reply, question, limits) -> [string] one plain problem each;  shortening(problems, question, limits) -> lines
+// closing-reply — what is wrong with the closing reply of a turn (KIT-T1888, RDG-D275, KIT-D189). Two kinds:
+//   problems  refuse the reply once: sectioned with headings, or a first line that does not answer the question he last asked
+//   overages  only nudge toward concision, never refuse: over the word or line ceiling, a bullet rollup (too many bullets or a
+//             long one). A reply with more to say than fits is allowed.
+// Fenced code is not counted. A reply he asked to expand, or a turn he opened with a slash command (/standup, /prime), is
+// exempt (expandAsked).
+//   closingProblems(reply, question) -> [string] one plain problem each
+//   lengthOverages(reply, limits)    -> [string] one plain overage each; a limit of Infinity is never over
+//   shortening(question)             -> lines telling the writer how to fix a refused reply
+//   concisionNudge(overages, limits) -> lines suggesting concision for a reply over a ceiling
 //   The caller passes as `question` his latest message (lib/latest-message.mjs) only while no closing reply has answered it.
 
 const FENCE = /```[\s\S]*?(?:```|$)/g;
@@ -31,32 +36,39 @@ function answersFirst(reply, lastUser) {
   return [...stems(first)].some((s) => question.has(s));
 }
 
-export function closingProblems(reply, lastUser, limits) {
-  const text = own(reply);
-  const lines = text.split('\n').filter((l) => l.trim());
-  const bullets = lines.filter((l) => BULLET.test(l));
-  const words = wordsOf(text).length;
+export function closingProblems(reply, lastUser) {
   const problems = [];
-  if (words > limits.words) problems.push(`${words} words, over the ceiling of ${limits.words}`);
-  if (lines.length > limits.lines) problems.push(`${lines.length} lines, over the ceiling of ${limits.lines}`);
-  if (HEADING.test(text)) problems.push('sectioned with headings');
-  if (bullets.length > limits.bullets) problems.push(`a rollup of ${bullets.length} bullets, over ${limits.bullets}`);
-  const long = bullets.filter((b) => wordsOf(b).length > limits.bulletWords).length;
-  if (long) problems.push(`${long} bullet${long === 1 ? '' : 's'} over ${limits.bulletWords} words`);
+  if (HEADING.test(own(reply))) problems.push('sectioned with headings');
   if (asked(lastUser) && !answersFirst(reply, lastUser)) problems.push('the first line does not answer his question');
   return problems;
 }
 
-const ceilingClause = ({ lines, words }) => {
-  const parts = [Number.isFinite(lines) && `${lines} lines`, Number.isFinite(words) && `${words} words`].filter(Boolean);
-  return parts.length ? `at most ${parts.join(' and ')} in all: ` : '';
-};
+export function lengthOverages(reply, limits) {
+  const text = own(reply);
+  const lines = text.split('\n').filter((l) => l.trim());
+  const bullets = lines.filter((l) => BULLET.test(l));
+  const words = wordsOf(text).length;
+  const overages = [];
+  if (words > limits.words) overages.push(`${words} words, over the soft ceiling of ${limits.words}`);
+  if (lines.length > limits.lines) overages.push(`${lines.length} lines, over the soft ceiling of ${limits.lines}`);
+  if (bullets.length > limits.bullets) overages.push(`a rollup of ${bullets.length} bullets, over ${limits.bullets}`);
+  const long = bullets.filter((b) => wordsOf(b).length > limits.bulletWords).length;
+  if (long) overages.push(`${long} bullet${long === 1 ? '' : 's'} over ${limits.bulletWords} words`);
+  return overages;
+}
 
-export function shortening(problems, lastUser, limits) {
+export function shortening(lastUser) {
   const question = String(lastUser || '').replace(/\s+/g, ' ').trim().slice(0, SHOWN_QUESTION_CHARS);
   return [
-    `Rewrite it: ${asked(lastUser) ? `the first line answers "${question}" in plain words` : 'the first line says what changed or what happens next'};`,
-    `then ${ceilingClause(limits)}no headings, at most ${limits.bullets} short bullets each at most ${limits.bulletWords} words, other news in one line;`,
+    `Rewrite it: ${asked(lastUser) ? `the first line answers "${question}" in plain words` : 'the first line says what changed or what happens next'}; no headings;`,
     'commit lists, ticket words and rollups go to the ticket or a file, not here. A reply he asked to expand is exempt.',
+  ];
+}
+
+export function concisionNudge(overages, { lines, words, bullets, bulletWords }) {
+  const ceilings = [Number.isFinite(lines) && `${lines} lines`, Number.isFinite(words) && `${words} words`, Number.isFinite(bullets) && `${bullets} bullets of at most ${bulletWords} words`].filter(Boolean);
+  return [
+    `Concision nudge (KIT-D189, soft, not a block): ${overages.join('; ')}.`,
+    `The default is a short reply: the answer first, ${ceilings.join(', ')}, other news in one line. Keep what the reader needs even when it runs over; trim only what he does not.`,
   ];
 }

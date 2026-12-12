@@ -4,8 +4,9 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { ENV, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { BLOCKS_HIT_RULE, agentReport, kitBlocks, namesBlocks } from './lib/blocks-hit.mjs';
+import { readEvents } from './lib/gate-strictness.mjs';
 import { isRider, ridersFor } from './lib/riders.mjs';
 
 const { ok, done } = reporter('blocks-hit-check');
@@ -38,6 +39,9 @@ try {
   ok('a hand-back without the line, after a block, is held', held.code === 2 && /Blocks hit:/.test(held.out) && /one-file-search/.test(held.out), held.out);
   ok('control: a second stop of the same agent passes (stop_hook_active)', stop(silent, { stop_hook_active: true }).code === 0);
   ok('a hand-back naming the block passes', stop(blockedRun([handback('The plan.\nBlocks hit: one-file-search (process failure): used Read instead.')])).code === 0);
+  process.env.CLAUDE_HOME = ENV.CLAUDE_HOME;
+  const calledStrict = stop(blockedRun([handback('The plan.\nBlocks hit: one-file-search (gate too strict): the read was reasonable.')]));
+  ok('a hand-back calling the block too strict passes and records the verdict (KIT-D190)', calledStrict.code === 0 && readEvents().some((e) => e.kind === 'verdict' && e.check === 'one-file-search' && e.stopped));
   ok('a final text report with the line passes', stop(blockedRun([text('The plan.\n- **Blocks hit:** one-file-search, process failure.')])).code === 0);
   ok('a final text report without the line is held', stop(blockedRun([text('The plan.')])).code === 2);
   ok('control: a run with no block needs no line', stop(transcript([row('user', 'x'), handback('Done.')])).code === 0);

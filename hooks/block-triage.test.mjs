@@ -23,7 +23,9 @@ const MESSAGE_MODULE = new Map([['question-brief-audit.mjs', 'lib/question-audit
 const REACHES_FOOTER = /\b(?:excludeFooter|triageFooter|triageText)\(|\bTRIAGE_LINE\b/; // a call, so a bare import or re-export does not count
 
 try {
-  ok('the line names all three answers and their remedies', TRIAGE_ANSWERS.every((a) => TRIAGE_LINE.includes(a)) && TRIAGE_ANSWERS.length === 3 && /KIT-D145/.test(TRIAGE_LINE) && /open ticket id and the agent/.test(TRIAGE_LINE));
+  ok('the line names all four answers and their remedies', TRIAGE_ANSWERS.every((a) => TRIAGE_LINE.includes(a)) && TRIAGE_ANSWERS.length === 4 && /KIT-D145/.test(TRIAGE_LINE) && /open ticket id and the agent/.test(TRIAGE_LINE));
+  ok('a process failure is filed in the kit store by default', /PROCESS FAILURE[^.]*claude-kit store by default/.test(TRIAGE_LINE) && /KIT-D191/.test(TRIAGE_LINE));
+  ok('gate too strict: satisfy the block, record it with the command, loosening goes to the maintainer, never an exclusion', /GATE TOO STRICT[^]*satisfy it as written[^]*gate-strictness mark <check-id> stopped[^]*never add an exclusion[^]*maintainer first/.test(TRIAGE_LINE) && /gate-strictness mark/.test(TRIAGE_SHORT));
   const STOPPED_BEFORE_RUN = /refusal that already stopped the act[^.]*is counted[^.]*files no ticket and orders no dispatch/;
   ok('the full rule counts a refusal that stopped the act with no ticket and no dispatch, and still files a failure that reached him', STOPPED_BEFORE_RUN.test(TRIAGE_LINE) && /reached the maintainer still gets a ticket and a fix agent/.test(TRIAGE_LINE));
   ok('the short line carries the same exemption', /already stopped the act/.test(TRIAGE_SHORT) && /no ticket/.test(TRIAGE_SHORT));

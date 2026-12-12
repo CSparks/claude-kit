@@ -2,10 +2,12 @@
 // SubagentStop — holds a subagent once whose run hit a kit hook block and whose report carries no `Blocks hit:` line
 // (KIT-T1884): a read-only agent cannot ticket its own block, so the report is how the coordinator learns of it. The agent
 // is told which blocks its transcript shows and to deliver its report again with the line. Runs as a rider (lib/riders.mjs)
-// after agent-roster.mjs. `stop_hook_active` allows (one hold per stop), and so does any error.
+// after agent-roster.mjs. `stop_hook_active` allows (one hold per stop), and so does any error. A report that calls a block
+// "gate too strict" records that verdict for its check (lib/gate-strictness.mjs, KIT-D190).
 
 import { excludeFooter, gitRoot, pathExcluded, payload } from './lib.mjs';
-import { BLOCKS_HIT_RULE, agentReport, kitBlocks, namesBlocks } from './lib/blocks-hit.mjs';
+import { BLOCKS_HIT_RULE, agentReport, kitBlocks, namesBlocks, strictChecks } from './lib/blocks-hit.mjs';
+import { recordVerdict } from './lib/gate-strictness.mjs';
 
 const CHECK_ID = 'blocks-hit';
 
@@ -16,7 +18,12 @@ try {
   const root = gitRoot(p.cwd || undefined);
   if (root && pathExcluded(root, CHECK_ID, '.')) process.exit(0);
   const blocks = kitBlocks(file);
-  if (!blocks.length || namesBlocks(agentReport(file))) process.exit(0);
+  const report = agentReport(file);
+  if (blocks.length && namesBlocks(report)) {
+    const note = `agent report: ${(report.split('\n').find((l) => /too strict/i.test(l)) || '').trim()}`;
+    for (const check of strictChecks(report, blocks.map((b) => b.check))) recordVerdict({ check, stopped: true, note, session: p.session_id });
+  }
+  if (!blocks.length || namesBlocks(report)) process.exit(0);
   process.stderr.write([
     '',
     `Your run hit ${blocks.length} kit hook block(s) and your report has no \`Blocks hit:\` line (KIT-T1884):`,

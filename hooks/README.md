@@ -92,7 +92,7 @@ excluded tree runs none.
 | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` | `orient`, `capture-prompt`, `broken-crate-notice`, `flush` | `web-ui-ensure` | Keeps the kit web UI up while any session or agent runs (`lib/web-ui.mjs`, `server/resident.mjs`): marks the machine active and starts the server (port 4319, the data API), detached and hidden, when no live one holds the lease; also starts the Vite page server on 127.0.0.1:5173 from the live kit checkout (`lib/vite-dev.mjs`, the page to open: an edit to `ui/src` shows at once) unless 5173 already answers, and the resident server ends it when it ends. |
 | `UserPromptSubmit`, `PostToolUse` | `capture-prompt`, `broken-crate-notice` | `asked-capture` | Records the questions Chris writes, mid-turn ones included. |
 | `Stop` | `flush` | `asked-gate` | Blocks once when a recorded question ends the turn with no answer. |
-| `Stop` | `flush` | `closing-reply-gate` | Holds once a closing reply over the ceiling (120 words, 8 lines), sectioned, a bullet rollup, or whose first line misses his question; prints the shortening (KIT-T1888). |
+| `Stop` | `flush` | `closing-reply-gate` | Holds once a closing reply that is sectioned or whose first line misses his question; prints the shortening (KIT-T1888). A reply over the ceiling (120 words, 8 lines, 5 bullets) is only nudged toward concision on stderr, never held (KIT-D189). |
 | `Stop` | `flush` | `idle-stop-gate` | Holds once a stop with a `loop_rulings` decision in force, no live agent and no wakeup in the turn (KIT-T1889). |
 
 ## Dispatch checks (`dispatch-guard`)

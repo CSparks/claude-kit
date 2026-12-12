@@ -13,7 +13,7 @@ import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const BLOCK_MAX_CHARS = 4400;
+const BLOCK_MAX_CHARS = 4700;
 const REQUIRED = [
   /Search with `q`/, /never grep/, /ONE named file/, /targeted test.*runs without asking.*whole suite.*never without his approval.*nothing runs implicitly/, /No waiting loops/, /plain words/,
   /no ticket, decision, lever or run ids/, /commit hash only in the landing receipt/, /plain summary.*directly above AskUserQuestion, never inside it/,
@@ -28,7 +28,9 @@ const REQUIRED = [
   /No day of work without a UAT handoff \(`t uat`\).*screenshot, plan, test result or push is not one/,
   /critique of a procedural asset shows at least 12 seeds or a stated spread, never one/,
   /gate block is a process failure until its cause is fixed at the system level.*dispatch the kit agent.*retry or a known ticket number is not a fix/,
-  /closing reply answers his last question in its first line.*no headings, rollups or commit lists/,
+  /closing reply answers his last question in its first line.*no headings, rollups or commit lists.*short by default, longer when the content needs it/,
+  /Any hook block: say first which it was \(process failure, kit bug, known kit bug in progress, gate too strict.*record it\)/,
+  /File every ruling, ticket and capture in the store of its own scope \(project, submodule or claude-kit\).*process failures and tooling or process rules are claude-kit's.*unclear scope: ask/,
   /Never idle with signed work open.*dispatch the next loop step or schedule a wakeup/,
   /From 11 PM to 9 AM no questionnaires.*decide and record reversible choices, park the rest/,
 ];

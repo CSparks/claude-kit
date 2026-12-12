@@ -342,10 +342,13 @@ Hooks are portable Node gates from claude-kit; each no-ops unless the repo has `
 `excluded` root (`q`/`cap`/`t` refuse there — do not route around it).
 - **Never bypass a hook; never loosen one without explicit approval.** A block gets a root-cause fix and is satisfied
   as written; read `q gates agent` / `q gates question` before the first gated call (KIT-D147, KIT-D148).
-- **Triage every block: process failure, kit bug, or known kit bug with the fix in progress? (KIT-D154).** Say which in the
-  next reply, before anything else; ticket and dispatch as in the section above. A refusal that already stopped the act (a
+- **Triage every block: process failure, kit bug, known kit bug with the fix in progress, or gate too strict? (KIT-D154,
+  KIT-D190).** Say which in the next reply, before anything else; ticket and dispatch as in the section above, a process
+  failure in the claude-kit store by default (KIT-D191). A refusal that already stopped the act (a
   shell read or tree search refused before it ran) is counted in the reply and files no ticket and orders no dispatch; a
-  failure that reached Chris still gets a ticket and a fix agent (KIT-T1894).
+  failure that reached Chris still gets a ticket and a fix agent (KIT-T1894). Gate too strict (the block stopped reasonable
+  work): satisfy it as written and record it with `gate-strictness mark <check-id> stopped "<what it stopped>"`; checks that
+  repeatedly stop reasonable work surface in `gate-strictness report` as loosen candidates, and loosening goes to Chris first.
 - Exclusions are per-check, per-path, with a stated reason; on an apparent false positive STOP and discuss before adding one.
   Surface a hook's warning in the next response.
 

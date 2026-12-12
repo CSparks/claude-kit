@@ -59,7 +59,7 @@ export const GATE_GUIDE = [
   '- An edit and the test or build run that measures it go in separate messages, edit first: a run sent beside a refused or late edit measures the old tree.',
   ...BASELINE_ROUTE.map((line, i) => (i === 0 ? `- ${line}` : line)),
   `- ${QUESTION_DRY_RUN}`,
-  'On any hook block your next reply says whether it was a process failure, a kit bug or a known kit bug; never retry or route around it.',
+  'On any hook block your next reply says whether it was a process failure, a kit bug, a known kit bug or a gate too strict (`gate-strictness mark <check-id> stopped "<what>"`); never retry or route around it.',
 ];
 
 export function grepToolCall(files, pattern, { after = 0 } = {}) {

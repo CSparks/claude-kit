@@ -6,10 +6,12 @@
 //   kitBlocks(transcriptFile)      -> [{ check, line }] each kit hook refusal in the agent's transcript, oldest first
 //   agentReport(transcriptFile)    -> the report: the last SubagentHandback message, else the last assistant text
 //   namesBlocks(report)            -> true when the report carries a `Blocks hit:` line
+//   checkIdOf(text, fallback?)     -> the check id a hook refusal names
+//   strictChecks(report, checks)   -> the checks the report's `Blocks hit:` text calls a too-strict gate
 
 import { readFileSync } from 'node:fs';
 
-export const BLOCKS_HIT_RULE = 'Your report ends with a `Blocks hit:` line naming each kit hook block this run hit: its check id, its kind (process failure, kit bug, known kit bug) and what you did instead; `Blocks hit: none` when there were none. A read-only agent never runs cap: the coordinator tickets what that line names.';
+export const BLOCKS_HIT_RULE = 'Your report ends with a `Blocks hit:` line naming each kit hook block this run hit: its check id, its kind (process failure, kit bug, known kit bug, gate too strict: the block stopped reasonable work) and what you did instead; `Blocks hit: none` when there were none. A read-only agent never runs cap: the coordinator tickets what that line names.';
 
 const HANDBACK_TOOL = 'SubagentHandback';
 const HOOK_REFUSAL = /\bhook error\b/;
@@ -35,9 +37,8 @@ export function kitBlocks(file) {
   return rows(file).flatMap(contentOf).filter((b) => b?.type === 'tool_result').map(resultText)
     .filter((text) => HOOK_REFUSAL.test(text) && BLOCK_WORD.test(text))
     .map((text) => {
-      const id = CHECK_ID.exec(text);
       const line = text.split('\n').find((l) => /\bBLOCKED\b/.test(l)) || text.split('\n')[0];
-      return { check: id ? id[1] || id[2] : 'unnamed', line: line.trim().slice(0, LINE_SHOWN_CHARS) };
+      return { check: checkIdOf(text), line: line.trim().slice(0, LINE_SHOWN_CHARS) };
     });
 }
 
@@ -51,3 +52,18 @@ export function agentReport(file) {
 }
 
 export const namesBlocks = (report) => BLOCKS_LINE.test(String(report || ''));
+
+/** The check id a hook refusal text names, or `fallback` when it names none. */
+export function checkIdOf(text, fallback = 'unnamed') {
+  const m = CHECK_ID.exec(String(text || ''));
+  return m ? m[1] || m[2] : fallback;
+}
+
+/** Of `checks`, those the report's `Blocks hit:` text calls a too-strict gate (an item mentions the id and "too strict"). */
+export function strictChecks(report, checks) {
+  const text = String(report || '');
+  const at = text.search(BLOCKS_LINE);
+  if (at < 0) return [];
+  const items = text.slice(at).split(/[;\n]/).filter((item) => /too strict/i.test(item));
+  return [...new Set(checks)].filter((check) => items.some((item) => item.includes(check)));
+}
