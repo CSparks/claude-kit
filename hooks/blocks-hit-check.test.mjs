@@ -42,6 +42,12 @@ try {
   process.env.CLAUDE_HOME = ENV.CLAUDE_HOME;
   const calledStrict = stop(blockedRun([handback('The plan.\nBlocks hit: one-file-search (gate too strict): the read was reasonable.')]));
   ok('a hand-back calling the block too strict passes and records the verdict (KIT-D190)', calledStrict.code === 0 && readEvents().some((e) => e.kind === 'verdict' && e.check === 'one-file-search' && e.stopped));
+  const first = handback('The plan.');
+  const second = handback('The plan.\nBlocks hit: one-file-search (process failure): used Read instead.');
+  const dupRefused = row('user', [{ type: 'tool_result', tool_use_id: 'h1', content: 'SubagentHandback refused: a report was already delivered', is_error: true }]);
+  ok('a second hand-back refused as a duplicate still names the blocks (KIT-T1921)', stop(blockedRun([first, dupRefused, second, dupRefused])).code === 0);
+  ok('a plain text after a hand-back that carried the line does not hide it', stop(blockedRun([second, text('Delivered.')])).code === 0);
+  ok('control: no report carries the line, still held', stop(blockedRun([first, dupRefused, text('Delivered.')])).code === 2);
   ok('a final text report with the line passes', stop(blockedRun([text('The plan.\n- **Blocks hit:** one-file-search, process failure.')])).code === 0);
   ok('a final text report without the line is held', stop(blockedRun([text('The plan.')])).code === 2);
   ok('control: a run with no block needs no line', stop(transcript([row('user', 'x'), handback('Done.')])).code === 0);

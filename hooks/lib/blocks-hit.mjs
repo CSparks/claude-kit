@@ -5,6 +5,7 @@
 //   BLOCKS_HIT_RULE                -> the report rule, as the subagent guide prints it
 //   kitBlocks(transcriptFile)      -> [{ check, line }] each kit hook refusal in the agent's transcript, oldest first
 //   agentReport(transcriptFile)    -> the report: the last SubagentHandback message, else the last assistant text
+//   agentReports(transcriptFile)   -> [report] every hand-back message and the last text, oldest first
 //   namesBlocks(report)            -> true when the report carries a `Blocks hit:` line
 //   checkIdOf(text, fallback?)     -> the check id a hook refusal names
 //   strictChecks(report, checks)   -> the checks the report's `Blocks hit:` text calls a too-strict gate
@@ -51,7 +52,21 @@ export function agentReport(file) {
   return report;
 }
 
-export const namesBlocks = (report) => BLOCKS_LINE.test(String(report || ''));
+/**
+ * Every report the agent gave: each SubagentHandback message (a second one may have been refused as a duplicate, and its
+ * text is still the agent's report) and the last plain text, oldest first.
+ */
+export function agentReports(file) {
+  const reports = [];
+  let lastText = '';
+  for (const block of rows(file).filter((r) => r.type === 'assistant').flatMap(contentOf)) {
+    if (block?.type === 'tool_use' && block.name === HANDBACK_TOOL) reports.push(String(block.input?.message || ''));
+    else if (block?.type === 'text' && block.text?.trim()) lastText = block.text;
+  }
+  return lastText ? [...reports, lastText] : reports;
+}
+
+export const namesBlocks =(report) => BLOCKS_LINE.test(String(report || ''));
 
 /** The check id a hook refusal text names, or `fallback` when it names none. */
 export function checkIdOf(text, fallback = 'unnamed') {
