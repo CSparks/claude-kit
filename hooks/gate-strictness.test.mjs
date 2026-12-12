@@ -61,6 +61,8 @@ const blocked = spawnSync(process.execPath, [runner, 'pre-write.mjs'], {
   encoding: 'utf8',
 });
 const added = readEvents().slice(before).filter((e) => e.kind === 'block');
+recordBlock({ check: 'no-session', project: 'p', line: 'BLOCKED' });
+ok('a block with no session (a test run) is not recorded', !readEvents().some((e) => e.check === 'no-session'));
 ok('a real hook block through the launcher is recorded with its check id', blocked.status === 2 && added.length === 1 && added[0].check === 'magic-numbers' && added[0].session === 'e2e');
 
 done();

@@ -204,12 +204,15 @@ Portable Node enforcement hooks (from claude-kit) gate Write/Edit (code quality)
   the session-side cause. An end-around is allowed only to repair that block itself. Before the first call to a gated tool
   (Agent, AskUserQuestion) read `q gates agent` / `q gates question`: every requirement and exact tag form, derived from the
   gate code.
-- **Triage every block: process failure, kit bug, or known kit bug with the fix in progress? (KIT-D154, GG-D053).** On ANY hook
+- **Triage every block: process failure, kit bug, known kit bug with the fix in progress, or gate too strict? (KIT-D154, GG-D053, KIT-D190).** On ANY hook
   block, the next reply says which it was, before anything else. Process failure (you broke a rule the gate enforces): ticket
-  the root cause plus a prevention that stops the recurrence. Kit bug (the gate misfired, missed or printed too little):
+  the root cause plus a prevention that stops the recurrence, in the claude-kit store by default (KIT-D191). Kit bug (the gate misfired, missed or printed too little):
   ticket it and dispatch the fix agent the same turn (KIT-D145). Known kit bug, fix in progress: name the open ticket id and
-  the agent working it; no new ticket, no new dispatch. Every gate block text ends with this line; every dispatched agent
-  inherits it.
+  the agent working it; no new ticket, no new dispatch. Gate too strict (the block stopped reasonable work): satisfy it as
+  written and run `gate-strictness mark <check-id> stopped "<what it stopped>"`; `gate-strictness report` lists the checks that
+  repeatedly stopped reasonable work as loosen candidates, and loosening goes to the maintainer first. Every gate block text
+  ends with this line; every dispatched agent inherits it. Every hook block is recorded with its check id (compat-core.mjs,
+  lib/gate-strictness.mjs).
 - `.claude-tooling-ok` silences missing-tool warnings per project.
 
 ## Exclusions — `.claude-kit-ignore.yaml` + in-source markers (KIT-T051)

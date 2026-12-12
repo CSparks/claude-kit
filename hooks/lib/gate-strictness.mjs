@@ -3,7 +3,7 @@
 // work is a candidate to loosen; loosening itself always goes to the maintainer first. Process-failure captures a gate
 // filed itself (lib/process-failure-filings.mjs) join the report by check id. The file lives in `<claude home>/claude-kit-state`.
 //
-//   recordBlock({ session, check, project, line, now? })        append one hook block (compat-core calls it on every exit 2)
+//   recordBlock({ session, check, project, line, now? })        append one hook block (compat-core calls it on every exit 2); no session = a test run, nothing recorded
 //   recordVerdict({ check, stopped, note, session?, now? })     append the verdict on a check's block: stopped = reasonable work was stopped
 //   strictnessReport({ events?, filings?, minStops? })          -> { checks, candidates }: per check blocks, captures, stopped, fair, examples
 //   reportLines(report)                                         -> the plain lines `gate-strictness report` prints
@@ -40,7 +40,7 @@ function append(entry) {
 }
 
 export function recordBlock({ session = '', check, project = '', line = '', now = Date.now() }) {
-  if (!check) return;
+  if (!check || !session) return;
   append({ at: now, kind: 'block', session, check, project, line: clip(line) });
 }
 
