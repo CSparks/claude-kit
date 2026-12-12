@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describeRun, locateRun, missingRunText, readRun, startRun, waitRun } from './detached-run.mjs';
+import { appliesPipefail, describeRun, locateRun, missingRunText, readRun, shellFor, startRun, waitRun } from './detached-run.mjs';
 import { readFinished } from './finished-log.mjs';
 import { launcherProblem, limitProblem } from '../../hooks/lib/builds-run-args.mjs';
 
@@ -40,6 +40,14 @@ test('a command that ends inside the wait window reports its exit, its output an
   assert.match(text, /ended with exit 3/);
   assert.match(text, /probe frame 2/);
   assert.match(finishedLog(root), new RegExp(`${record.id} exit3 agent=agentX ticket=-`));
+});
+
+test('KIT-T1924: an ended record carries pipefail only when the run shell accepts set -o pipefail', () => {
+  const root = checkout();
+  const record = startRun({ command: script(root, 'process.exit(0);'), cwd: root, root });
+  const ended = waitRun(root, record.id, { capS: 20 });
+  assert.equal(appliesPipefail(shellFor('true')), ended.pipefail === true);
+  assert.equal(appliesPipefail(['cmd.exe', ['/d', '/s', '/c', 'x']]), false);
 });
 
 test('a command longer than the wait window keeps running after the launcher stopped waiting, and names how to resume', () => {

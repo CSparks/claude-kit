@@ -1,6 +1,6 @@
 // run-credits.mjs — what a finished broker run (`builds --run`, scripts/broker/detached-run.mjs) proves about the crates it
-// compiled (KIT-T1663, KIT-T1924). The run's record, not its output, says what ran and how it ended; the worker runs the
-// command under `set -o pipefail`, so an exit of 0 speaks for every stage of a pipeline too.
+// compiled (KIT-T1663, KIT-T1924). The run's record, not its output, says what ran and how it ended; a record with
+// `pipefail: true` (the worker confirmed `set -o pipefail` applied) lets an exit of 0 speak for every stage of a pipeline too.
 //
 //   runCredit(record)                 -> { scope, ts } when the run ended green over every cargo compile in its command, else null;
 //                                        ts is when the run started: an edit made after it began stays unverified
@@ -28,7 +28,7 @@ export function scopeOf(args, cwd) {
 }
 
 export function runCredit(record) {
-  if (!record || record.status !== ENDED || record.exit !== 0 || !exitCoversEveryCompile(record.command, { pipefail: true })) return null;
+  if (!record || record.status !== ENDED || record.exit !== 0 || !exitCoversEveryCompile(record.command, { pipefail: record.pipefail === true })) return null;
   const compiles = cargoCompiles(record.command);
   if (!compiles.length) return null;
   const scope = [...new Set(compiles.flatMap(({ args, at }) => scopeOf(args, commandCwd(record.command, record.cwd, { upto: at }))))];

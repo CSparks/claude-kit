@@ -33,7 +33,7 @@
 // A command that names `git ... push` runs the repo's pre-push hook before the push (push-gate.mjs, KIT-T1766), so a long gate
 // never holds the remote connection open inside `git push`.
 
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -149,10 +149,16 @@ function rebuiltLine(dirty) {
 // pipefail makes a pipeline's exit the failing stage's, so `cargo build 2>&1 | tail` records cargo's status (KIT-T1771).
 const bashScript = (command) => `(set -o pipefail) 2>/dev/null && set -o pipefail\n${withPushGate(command)}`;
 
-function shellFor(command) {
+export function shellFor(command) {
   if (process.platform !== 'win32') return ['sh', ['-c', bashScript(command)]];
   const bash = resolveGitBash();
   return bash ? [bash, ['-c', bashScript(command)]] : ['cmd.exe', ['/d', '/s', '/c', command]];
+}
+
+// True when the shell the run uses accepts `set -o pipefail`, so a pipeline's exit is its first failing stage's (the cmd.exe fallback has none).
+export function appliesPipefail([file, args]) {
+  if (args[0] !== '-c') return false;
+  try { return spawnSync(file, ['-c', '(set -o pipefail) 2>/dev/null'], { stdio: 'ignore', windowsHide: true }).status === 0; } catch { return false; }
 }
 
 function killTree(pid) {
@@ -169,6 +175,7 @@ async function work(path) {
   const record = JSON.parse(readFileSync(path, 'utf8'));
   let fd = openSync(record.out, 'w');
   const [file, args] = shellFor(record.command);
+  const pipefail = appliesPipefail([file, args]);
   const queuedMarker = `${path}.queued`;
   const waitingMarker = `${path}.waiting`;
   const env = {
@@ -188,7 +195,7 @@ async function work(path) {
     const exit = queued ? EXIT_QUEUED : commandExit;
     const status = timedOut ? STATUS.TIMEOUT : queued ? STATUS.QUEUED_TIMEOUT : STATUS.ENDED;
     const waitedS = clock.waitedS();
-    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child.pid, ...(waitedS ? { waitedS } : {}), ...(recovered ? { recovered } : {}) }, record.out, () => undefined);
+    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child.pid, ...(pipefail ? { pipefail } : {}), ...(waitedS ? { waitedS } : {}), ...(recovered ? { recovered } : {}) }, record.out, () => undefined);
     writeRecord(path, ended);
     const agent = String(record.writer || '').split('|')[1] || '-';
     recordFinished({ targetDir: join(record.root, 'target') }, { id: record.id, status: status === STATUS.ENDED ? `exit${exit}` : status, agent, ...(record.why ? { limitS: record.limitS, why: record.why } : {}) });
