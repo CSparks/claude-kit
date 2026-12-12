@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Stop — a session never goes idle while signed work is open (KIT-T1889, RDG-D276, RDG-D277). When a loop ruling is in force
-// (lib/open-work.mjs openLoops), no agent on the roster is live (lib/live-roster.mjs) and the turn scheduled no wakeup, the
-// stop is held once (`stop_hook_active` lets the next one through) with the instruction to dispatch the next loop step or
+// (lib/open-work.mjs openLoops), nothing is live (lib/live-work.mjs: a roster agent under the repo or its submodules, a
+// running or queued build, a queued broker job) and the turn scheduled no wakeup, the stop is held once (`stop_hook_active` lets the next one through) with the instruction to dispatch the next loop step or
 // schedule a wakeup. His own "stop" or "pause" as the last message passes (toldToStop), so does a subagent. A wakeup scheduled
 // in an earlier turn is not seen. Runs as a rider after flush.mjs (lib/riders.mjs). Check-id: idle-stop. Fails open.
 
 import { adopted, excludeFooter, gitRoot, pathExcluded, payload } from './lib.mjs';
-import { liveRosterRows } from './lib/live-roster.mjs';
+import { hasLiveWork } from './lib/live-work.mjs';
 import { openLoops, toldToStop } from './lib/open-work.mjs';
 import { askOrQuiet } from './lib/quiet-advice.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
@@ -23,11 +23,11 @@ try {
   const loops = openLoops(root);
   if (!loops.length) process.exit(0);
   if (toldToStop(turnText(p.transcript_path)?.lastUser)) process.exit(0);
-  if (liveRosterRows(root).length) process.exit(0);
+  if (hasLiveWork(root)) process.exit(0);
   if (turnCalls(p.transcript_path, WAKEUP_TOOLS).some((c) => !c.denied)) process.exit(0);
   process.stderr.write([
     '',
-    `Idle with signed work open (KIT-T1889, RDG-D276, RDG-D277): loop ruling ${loops.join(', ')} is in force, no agent is running and this turn scheduled no wakeup.`,
+    `Idle with signed work open (KIT-T1889, RDG-D276, RDG-D277): loop ruling ${loops.join(', ')} is in force, no agent, build or broker job is running and this turn scheduled no wakeup.`,
     'Dispatch the next loop step now (the next fix, critique round or launch check; q gates agent for the tags), or schedule a wakeup.',
     ...askOrQuiet(root, ['Stop only for a question only he can answer (a questionnaire while the rest runs) or a block only he can clear, said plainly.']),
     '',

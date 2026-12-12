@@ -2,7 +2,8 @@
 // is held once with the dispatch-or-wakeup instruction; his "stop" passes, "don't stop" does not.
 // Run: node hooks/idle-stop-gate.test.mjs
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
@@ -15,6 +16,7 @@ const RUN = `${process.pid}-${Date.now()}`;
 const dir = tmpDir('idle-stop-');
 const MINUTE_MS = 60 * 1000;
 const LIVE_AGE_MS = 5 * MINUTE_MS;
+const DEAD_PID = 2 ** 22 - 1;
 const LOOP = 'RDG-D024';
 const AMENDED = `AMENDED (one part) BY RDG-D276 (Never stop working): that part is replaced by RDG-D276; the rest of this decision stands\n---\nid: ${LOOP}\ntitle: The loop runs until Chris says stop\n---\n`;
 
@@ -50,7 +52,8 @@ try {
   ok('stop words: "good night" and "that\'s all" do not', !toldToStop('Good night.') && !toldToStop("That's all for today."));
 
   let s = 0;
-  const stop = (file, cwd, extra = {}) => hook(GATE, { hook_event_name: 'Stop', session_id: `s${RUN}-${s++}`, transcript_path: file, ...extra }, cwd);
+  const slots = tmpDir('idle-stop-slots-');
+  const stop = (file, cwd, extra = {}, env = { CLAUDE_KIT_BUILD_SLOT_DIR: slots }) => hook(GATE, { hook_event_name: 'Stop', session_id: `s${RUN}-${s++}`, transcript_path: file, ...extra }, cwd, env);
   const d = project();
   const held = stop(transcript(), d);
   ok('gate: a loop in force with nothing running is held', held.code === 2 && held.out.includes(LOOP) && held.out.includes('schedule a wakeup'));
@@ -65,6 +68,51 @@ try {
   ok('gate: stop_hook_active passes', stop(transcript(), d, { stop_hook_active: true }).code === 0);
   ok('gate: a subagent passes', stop(transcript(), d, { agent_id: 'a1b2c3d4e5f6a7b8c' }).code === 0);
   ok('gate: a payload with no transcript passes', hook(GATE, { hook_event_name: 'Stop', session_id: `s${RUN}-none` }, d).code === 0);
+  const withSubmodule = (rows = []) => {
+    const top = project();
+    const sub = adopted(false);
+    writeFileSync(join(top, '.gitmodules'), `[submodule "sub"]\n\tpath = sub\n\turl = ${sub}\n`);
+    cpSync(sub, join(top, 'sub'), { recursive: true });
+    if (rows.length) writeFileSync(join(top, 'sub', '.ai', 'agents.jsonl'), `${rows.join('\n')}\n`);
+    return top;
+  };
+  ok('gate: a live row in a submodule roster passes (a dispatch hook that ran in the submodule wrote it)', stop(transcript(), withSubmodule([liveRow()])).code === 0);
+  ok('gate: a finished row in a submodule roster is still held', stop(transcript(), withSubmodule([JSON.stringify({ ts: new Date().toISOString(), id: 'alive0001', status: 'done' })])).code === 2);
+  ok('gate: a submodule with no live row is held', stop(transcript(), withSubmodule()).code === 2);
+
+  const ticket = (dir, name, rec) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), JSON.stringify({ pid: process.pid, host: hostname(), label: 'cargo check', jobs: 1, ts: new Date().toISOString(), ...rec }));
+  };
+  const slotsFor = () => tmpDir('idle-stop-slots-');
+  const withSlots = (dir) => ({ CLAUDE_KIT_BUILD_SLOT_DIR: dir });
+  const queuedBuild = slotsFor();
+  mkdirSync(join(d, 'rust'));
+  ticket(join(queuedBuild, 'queue'), '001-1-aaaaaa', { cwd: join(d, 'rust') });
+  ok('gate: a queued cargo check in the repo passes', stop(transcript(), d, {}, withSlots(queuedBuild)).code === 0);
+  const runningBuild = slotsFor();
+  ticket(runningBuild, 'slot-001-1-bbbbbb', { cwd: d });
+  ok('gate: a running cargo build in the repo passes', stop(transcript(), d, {}, withSlots(runningBuild)).code === 0);
+  const otherRepo = slotsFor();
+  ticket(join(otherRepo, 'queue'), '001-1-cccccc', { cwd: join(tmpDir('idle-stop-other-'), 'rust') });
+  ok('gate: a queued build of another checkout is held', stop(transcript(), d, {}, withSlots(otherRepo)).code === 2);
+  const deadBuild = slotsFor();
+  ticket(join(deadBuild, 'queue'), '001-1-dddddd', { cwd: d, pid: DEAD_PID });
+  ok('gate: a queued build whose process is gone is held', stop(transcript(), d, {}, withSlots(deadBuild)).code === 2);
+
+  const job = (tree, id, rec = {}, result = false) => {
+    mkdirSync(join(tree, 'target', 'broker', 'queue'), { recursive: true });
+    writeFileSync(join(tree, 'target', 'broker', 'queue', `${id}.json`), JSON.stringify({ id, ...rec }));
+    if (result) {
+      mkdirSync(join(tree, 'target', 'broker', 'results'), { recursive: true });
+      writeFileSync(join(tree, 'target', 'broker', 'results', `${id}.json`), '{}');
+    }
+    return tree;
+  };
+  ok('gate: a queued broker job passes', stop(transcript(), job(project(), 'j-1')).code === 0);
+  ok('gate: a broker job with a final result is held', stop(transcript(), job(project(), 'j-2', {}, true)).code === 2);
+  ok('gate: a queued measurement job is held', stop(transcript(), job(project(), 'j-3', { measure: true })).code === 2);
+
   ok('wiring: rides after flush.mjs on Stop', ridersFor('Stop', 'flush.mjs').some((r) => r.script === GATE));
 } finally {
   cleanup();
