@@ -13,6 +13,8 @@ const hook = (script, tool_name, tool_input) => {
   const r = spawnSync(process.execPath, [script], { input: JSON.stringify({ tool_name, tool_input }), encoding: 'utf8' });
   return { code: r.status, out: r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.updatedInput : null };
 };
+const call = (tool_input, ids = {}, tool_name = 'Bash') => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name, tool_input, ...ids }), encoding: 'utf8' });
+const resendOf = (r) => r.stderr.split('\n').find((l) => /^(export |\$env:)/.test(l));
 
 test('a command that runs cargo, nextest or ndk is led by the shim directory', () => {
   for (const cmd of ['cargo test -p x', 'cd rust && cargo t | tail -5', 'FOO=1 cargo-nextest run', 'cargo-ndk -t arm64-v8a build', 'bash -c "cargo build"']) {
@@ -30,10 +32,6 @@ test('a writer is exported to the build, in each shell\'s syntax, and absent whe
   assert.match(shimmedCommand('cargo test', 'PowerShell', undefined, 'S1|'), /^\$env:CLAUDE_KIT_BUILD_WRITER = 'S1\|'; \$env:PATH = /);
   assert.ok(!shimmedCommand('cargo test', 'Bash', undefined, '').includes('CLAUDE_KIT_BUILD_WRITER'));
   assert.ok(!shimmedCommand('cargo test', 'Bash', undefined, "x'; rm -rf /; '").includes("rm -rf /;"), 'a writer id cannot break out of its quotes');
-  const r = hook(HOOK, 'Bash', { command: 'cargo test' });
-  assert.ok(!r.out.command.includes('CLAUDE_KIT_BUILD_WRITER'), 'a payload with no session names no writer');
-  const withSession = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', session_id: 'S9', agent_id: 'agent-3', tool_input: { command: 'cargo build' } }), encoding: 'utf8' });
-  assert.match(JSON.parse(withSession.stdout).hookSpecificOutput.updatedInput.command, /CLAUDE_KIT_BUILD_WRITER='S9\|agent-3'/);
 });
 
 test('a builds --run is run with the writer, so its run record and the build hold name the agent (KIT-T1320)', () => {
@@ -42,8 +40,6 @@ test('a builds --run is run with the writer, so its run record and the build hol
   assert.equal(shimmedCommand(run, 'PowerShell', undefined, 'S1|agent-7'), `$env:CLAUDE_KIT_BUILD_WRITER = 'S1|agent-7'; ${run}`);
   assert.equal(shimmedCommand(run, 'Bash'), null, 'no writer known: left alone');
   assert.equal(shimmedCommand('builds --result run-1', 'Bash', undefined, 'S1|agent-7'), null, 'reading a result needs no writer');
-  const viaHook = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', session_id: 'S9', agent_id: 'agent-3', tool_input: { command: run } }), encoding: 'utf8' });
-  assert.match(JSON.parse(viaHook.stdout).hookSpecificOutput.updatedInput.command, /^export CLAUDE_KIT_BUILD_WRITER='S9\|agent-3'; builds --run /);
 });
 
 test('commands that build nothing, and broker calls that name cargo in a test, are left alone', () => {
@@ -53,12 +49,44 @@ test('commands that build nothing, and broker calls that name cargo in a test, a
   assert.equal(shimmedCommand(shimmedCommand('cargo check', 'Bash'), 'Bash'), null, 'never wrapped twice');
 });
 
-test('the hook rewrites a foreground cargo command and keeps every other field', () => {
-  const r = hook(HOOK, 'Bash', { command: 'cargo test', timeout: 5000, description: 'run tests' });
-  assert.equal(r.code, 0);
-  assert.ok(r.out.command.includes(SHIMS));
-  assert.deepEqual([r.out.timeout, r.out.description], [5000, 'run tests']);
-  assert.equal(hook(HOOK, 'Bash', { command: 'ls' }).out, null);
+const AGENT = { session_id: 'S9', agent_id: 'agent-3' };
+
+test('KIT-T1924: a foreground cargo command is blocked once with the exact command to resend, and the hook rewrites nothing', () => {
+  const blocked = call({ command: 'cargo test -p x', timeout: 5000 }, AGENT);
+  assert.equal(blocked.status, 2);
+  assert.equal(blocked.stdout, '', 'no updatedInput is emitted');
+  const resend = resendOf(blocked);
+  assert.match(resend, /^export CLAUDE_KIT_BUILD_WRITER='S9\|agent-3'; export PATH=".*build-shims.*"; cargo test -p x$/);
+  assert.match(blocked.stderr, /build-wrap/);
+  assert.equal(call({ command: resend }, AGENT).status, 0, 'the resend passes untouched');
+  assert.equal(call({ command: resend }, AGENT).stdout, '');
+});
+
+test('KIT-T1924: a builds --run or --wait without the writer is blocked with the prefixed command; with it, it passes', () => {
+  const run = 'builds --run "cargo check -p x" --out target/x.txt --timeout 170 --tool-timeout 180';
+  const blocked = call({ command: run }, AGENT);
+  assert.equal(blocked.status, 2);
+  assert.equal(resendOf(blocked), `export CLAUDE_KIT_BUILD_WRITER='S9|agent-3'; ${run}`);
+  assert.equal(call({ command: resendOf(blocked) }, AGENT).status, 0);
+  assert.equal(call({ command: 'builds --wait x' }, AGENT).status, 2);
+  assert.equal(call({ command: 'builds --result run-1' }, AGENT).status, 0, 'reading a result needs no writer');
+});
+
+test('KIT-T1924: PowerShell is told the resend in its own syntax', () => {
+  const blocked = call({ command: 'cargo build' }, AGENT, 'PowerShell');
+  assert.equal(blocked.status, 2);
+  assert.match(resendOf(blocked), /^\$env:CLAUDE_KIT_BUILD_WRITER = 'S9\|agent-3'; \$env:PATH = '.*build-shims;' \+ \$env:PATH; cargo build$/);
+});
+
+test('KIT-T1924: a non-cargo command, a background command and a payload with no session are untouched or named without a writer', () => {
+  for (const command of ['ls -la', 'git status', 'q code "cargo test"', 'node scripts/broker/wait.mjs abc']) {
+    const r = call({ command }, AGENT);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], command);
+  }
+  assert.equal(call({ command: 'cargo build', run_in_background: true }, AGENT).status, 0);
+  const noSession = call({ command: 'cargo test' });
+  assert.equal(noSession.status, 2);
+  assert.ok(!resendOf(noSession).includes('CLAUDE_KIT_BUILD_WRITER'), 'a payload with no session names no writer');
 });
 
 test('a background cargo command is wrapped by row-tag in the same input as its description, never by the hook alone', () => {
