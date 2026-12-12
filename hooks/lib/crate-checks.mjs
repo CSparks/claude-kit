@@ -72,10 +72,12 @@ export function cargoCompiles(command) {
 /**
  * Whether a command's exit status speaks for every compile in it: one segment, or segments joined by `&&` alone. A pipe
  * (`cargo check | tail`) or a `;` hands the exit to a later program, so an exit of 0 there proves nothing (KIT-T1663).
+ * `pipefail` (a broker run's shell sets it, KIT-T1771) lets a pipe join too: its exit is the first failing stage's.
  */
-export function exitCoversEveryCompile(command) {
+export function exitCoversEveryCompile(command, { pipefail = false } = {}) {
   const parts = segments(String(command || ''), { shell: '' });
-  return !parts.ambiguous && parts.every((s, i) => i === 0 || s.after === '&&');
+  const joins = pipefail ? ['&&', '|'] : ['&&'];
+  return !parts.ambiguous && parts.every((s, i) => i === 0 || joins.includes(s.after));
 }
 
 /** The first compile of a cargo line ({ args, compileOnly, at }), or null. */

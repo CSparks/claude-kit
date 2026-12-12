@@ -121,9 +121,9 @@ recordToolWrite(tree, REL, 'hash-11', redEditAt, 'S1|agentRed');
 run_('run-20261130000000-red1', { exit: 101 });
 readResult('agentRed', 'run-20261130000000-red1');
 expect('KIT-T1663 control: a red run result credits nothing', stop('agentRed').status, 2);
-run_('run-20261130000000-pipe', { command: 'cargo check -p a --tests 2>&1 | tail -5' });
+run_('run-20261130000000-pipe', { command: 'cargo check -p a --tests; tail -5 x.txt' });
 readResult('agentRed', 'run-20261130000000-pipe');
-expect('KIT-T1663 control: exit 0 of a cargo check piped into tail credits nothing (the exit is tail\'s)', stop('agentRed').status, 2);
+expect('KIT-T1663 control: exit 0 of a cargo check joined by ; to another command credits nothing (the exit is the last command\'s)', stop('agentRed').status, 2);
 run_('run-20261130000000-slow', { status: 'running', exit: undefined });
 readResult('agentRed', 'run-20261130000000-slow');
 expect('KIT-T1663 control: a run still running credits nothing', stop('agentRed').status, 2);
@@ -133,6 +133,7 @@ expect('KIT-T1663 control: a green run that started before the edit credits noth
 run_('run-20261130000000-chain', { command: 'cd . && cargo check -p a --tests && cargo test -p a --no-run' });
 readResult('agentRed', 'run-20261130000000-chain');
 expect('KIT-T1663: a green run of checks joined by && credits the crate', stop('agentRed').status, 0);
+
 
 // KIT-T1672: a failure is pinned only on the crates its error diagnostics name; warnings and a compiler that died name none.
 const { packageCrates, readBroken } = await import('./lib/broken-crates.mjs');
@@ -178,6 +179,31 @@ recordToolWrite(tree, REL, 'hash-13', at(-3000), 'S1|agentReal');
 check('agentReal', FAILED_OUTPUT, 'cargo check -p a');
 const real = stop('agentReal');
 expect('KIT-T1672 control: a real error in the edited crate still says its last check FAILED', real.status === 2 && /FAILED/.test(real.stderr) ? 1 : 0, 1, real.stderr);
+
+// KIT-T1924: a run the writer started (its record names the writer) that ended green counts at the writer's stop, read or not.
+const queued = (id, writer, fields = {}) => run_(id, { writer, ...fields });
+recordToolWrite(tree, REL, 'hash-16', at(-3000), 'S1|agentQueued');
+expect('KIT-T1924 control: an edited crate and no check at all stays blocked', stop('agentQueued').status, 2);
+queued('run-20261130000001-q0', 'S1|agentOther');
+expect('KIT-T1924 control: another writer\'s green run credits nothing', stop('agentQueued').status, 2);
+queued('run-20261130000001-q1', 'S1|agentQueued', { exit: 101 });
+queued('run-20261130000001-q2', 'S1|agentQueued', { status: 'running', exit: undefined });
+queued('run-20261130000001-q3', 'S1|agentQueued', { startedAt: new Date(Date.now() - 60000).toISOString() });
+queued('run-20261130000001-q4', 'S1|agentQueued', { command: 'cargo check -p a --tests; tail -5 x.txt' });
+queued('run-20261130000001-q6', '', {});
+expect('KIT-T1924 control: a red run, a running one, one started before the edit, a ;-joined one and an unattributed one credit nothing', stop('agentQueued').status, 2);
+queued('run-20261130000001-q7', 'S1|agentQueued', { command: 'cargo check -p a --tests 2>&1 | tail -5' });
+expect('KIT-T1924: a broker run of cargo check piped into tail that ended exit 0 (pipefail) credits the crate, though never read', stop('agentQueued').status, 0);
+recordToolWrite(tree, REL, 'hash-17', at(2000), 'S1|agentQueued');
+expect('KIT-T1924 control: an edit after the run began is unverified again', stop('agentQueued').status, 2);
+
+recordToolWrite(tree, REL, 'hash-18', at(-3000), 'S1|agentFixer');
+check('agentFixer', FAILED_OUTPUT);
+expect('KIT-T1924 control: the failed direct check marks the crate broken against the fixer', markerOf(crate) ? 1 : 0, 1);
+queued('run-20261130000001-r1', 'S1|agentFixer', { startedAt: iso(-60000) });
+expect('KIT-T1924 control: a green run that began before the break neither credits the later failure nor clears its marker', stop('agentFixer').status === 2 && markerOf(crate) ? 1 : 0, 1);
+queued('run-20261130000001-r2', 'S1|agentFixer', { startedAt: iso(1000) });
+expect('KIT-T1924: a green run begun after the break credits the crate and clears its broken marker', stop('agentFixer').status === 0 && !markerOf(crate) ? 1 : 0, 1);
 
 const wiring = JSON.parse(readFileSync(fileURLToPath(new URL('./hooks.json', import.meta.url)), 'utf8'));
 const wiredIn = (event, matcher) => (wiring.hooks[event] || []).filter((e) => e.matcher === matcher).some((e) => e.hooks.some((h) => h.command.includes('crate-check.mjs')));

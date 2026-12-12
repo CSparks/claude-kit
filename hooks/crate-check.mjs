@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // PostToolUse (Bash|PowerShell) + SubagentStop — the crate-check watch (KIT-T1211). A finished `cargo check|build|clippy` is
-// recorded with the files it compiled, and so is a `builds --run` of one that `builds --result` read as ended with exit 0; when it failed in a file another live writer holds uncommitted edits in, the call hears
+// recorded with the files it compiled, and so is a `builds --run` of one that ended with exit 0 by `builds --result`, or by the writer's stop when its run records name it as the writer (KIT-T1924); when it failed in a file another live writer holds uncommitted edits in, the call hears
 // which writer and file (exit 2 shows it). A subagent that ends holding an edited crate its own last check did not cover, or
 // covered and failed, is blocked once (SubagentStop exit 2) and told which crates to check. Check-id crate-check.
 // A failed check also marks the crates it failed in as broken (lib/broken-crates.mjs, KIT-T1245): the failing writer hears whose
@@ -15,30 +15,20 @@ import { writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { commandCwd } from './lib/shell-cwd.mjs';
 import { shellOfTool } from './lib/shell-segments.mjs';
-import { compiledScope } from '../scripts/broker/cargo-scope-dirs.mjs';
-import { findReal } from '../scripts/broker/build-run.mjs';
 import { blockedText, brokenFor, brokenIn, clearCovered, culpritText, markBroken, markTold, packageCrates } from './lib/broken-crates.mjs';
 import { checkTrees } from './lib/check-roots.mjs';
-import { cargoCompiles, crateDirOf, exitCoversEveryCompile, wasKilled, wasLinkLocked, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
+import { cargoCompiles, crateDirOf, wasKilled, wasLinkLocked, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
+import { runCredit, scopeOf, writerRunCredits } from './lib/run-credits.mjs';
 
 const CHECK = 'crate-check';
 
 const textOf = (value) => (typeof value === 'string' ? value : value && typeof value === 'object' ? Object.values(value).map(textOf).join('\n') : '');
 
-function scopeOf(args, cwd) {
-  try {
-    return compiledScope(args, cwd, findReal('cargo') || 'cargo').scope.filter((s) => !s.startsWith('!'));
-  } catch {
-    return [cwd];
-  }
-}
-
 const RESULT_READ = /(?:^|[\s;&|(])builds(?:\.cmd|\.mjs)?\s+--result\s+(run-[\w-]+)/;
-const ENDED = 'ended';
 
-// `builds --result <id>` read a detached run (KIT-T1663): the run's record, not its output file, says what ran and how it
-// ended. An ended run whose exit of 0 speaks for every cargo compile in its command credits those compiles, dated when the run
-// started, so an edit made after it began stays unverified. A red, timed-out, running or unread run credits nothing.
+// `builds --result <id>` read a detached run (KIT-T1663): the run's record says what ran and how it ended (lib/run-credits.mjs).
+// A green run credits its compiles and clears the crates they had marked broken; a red, timed-out, running or unread run credits
+// nothing. A run the writer never read is credited at its stop (atStop).
 async function afterResult(p, root, writer) {
   const command = String((p.tool_input && p.tool_input.command) || '');
   const id = (RESULT_READ.exec(command) || [])[1];
@@ -46,11 +36,10 @@ async function afterResult(p, root, writer) {
   const shell = shellOfTool(p.tool_name);
   const { locateRun } = await import('../scripts/broker/detached-run.mjs');
   const { record } = locateRun(commandCwd(command, p.cwd || process.cwd(), { shell }), id);
-  if (!record || record.status !== ENDED || record.exit !== 0 || !exitCoversEveryCompile(record.command)) return true;
-  const compiles = cargoCompiles(record.command);
-  if (!compiles.length) return true;
-  const scope = [...new Set(compiles.flatMap(({ args, at }) => scopeOf(args, commandCwd(record.command, record.cwd, { upto: at }))))];
-  recordCheck(root, { writer, ok: true, scope, ts: Date.parse(record.startedAt) });
+  const credit = runCredit(record);
+  if (!credit) return true;
+  recordCheck(root, { writer, ok: true, scope: credit.scope, ts: credit.ts });
+  clearCovered(credit.scope, { checkedBefore: credit.ts });
   return true;
 }
 
@@ -97,7 +86,10 @@ function afterCheck(p, root, writer) {
 
 function atStop(p, root, writer) {
   if (p.stop_hook_active || !subagentId(p)) return;
-  const unverified = unverifiedCrates({ trees: checkTrees(root), writer, checks: readChecks(root) });
+  const trees = checkTrees(root);
+  const runs = writerRunCredits(trees, writer);
+  runs.forEach((run) => clearCovered(run.scope, { checkedBefore: run.ts }));
+  const unverified = unverifiedCrates({ trees, writer, checks: [...readChecks(root), ...runs] });
   const left = brokenFor(writer);
   if (!unverified.length && !left.length) return;
   left.forEach((m) => markTold(m, writer));

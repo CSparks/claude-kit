@@ -139,9 +139,10 @@ export function markBroken({ output, files, crates = [], checker, trees, treeOf,
   return written;
 }
 
-export function clearCovered(scope) {
+/** Clears the markers `scope` covers; with `checkedBefore` (ms) only those whose last failing check was no later (a run that started first proves nothing about a later break). */
+export function clearCovered(scope, { checkedBefore = Infinity } = {}) {
   if (!scope || !scope.length) return [];
-  return readBroken().filter((m) => inScope(join(m.crate, 'src', 'lib.rs'), scope)).map((m) => { rmSync(fileOf(m.crate), { force: true }); return m; });
+  return readBroken().filter((m) => inScope(join(m.crate, 'src', 'lib.rs'), scope) && Date.parse(m.checkedAt || m.since || 0) <= checkedBefore).map((m) => { rmSync(fileOf(m.crate), { force: true }); return m; });
 }
 
 export const brokenIn = (scope) => readBroken().filter((m) => inScope(join(m.crate, 'src', 'lib.rs'), scope || []));
