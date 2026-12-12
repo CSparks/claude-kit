@@ -84,6 +84,9 @@ const realDir = (path) => {
 };
 const sameDir = (a, b) => !!realDir(a) && realDir(a) === realDir(b);
 
+/** True when `root` is the checkout of a project recorded in the machine registry. */
+export const isRegisteredRoot = (root, reg = readRegistry()) => Object.values(reg.projects).some((p) => sameDir(p, root));
+
 export const SET_COMMAND = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'registry-set.mjs');
 
 export function writeRegistry(reg) {

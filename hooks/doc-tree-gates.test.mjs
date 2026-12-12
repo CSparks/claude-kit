@@ -4,7 +4,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { adopted, cleanup, git, hook, identify, reporter, script } from './test-harness.mjs';
+import { adopted, cleanup, git, hook, identify, reporter, script, TMP_REG } from './test-harness.mjs';
 import { buildIndex, INDEX_REL } from '../scripts/doc-tree.mjs';
 import { publicSurface } from './lib/doc-tree-gates.mjs';
 
@@ -209,17 +209,23 @@ try {
     git(['add', '-A'], d);
     ok('commit: a repo without docs/TREE.md may change a surface', commit(d).code === 0);
   }
-  for (const [exit, code, label] of [[1, 2, 'a stale crates-md --check blocks'], [0, 0, 'a passing crates-md --check lets it through']]) {
+  for (const [exit, code, registered, label] of [
+    [1, 2, true, 'a stale crates-md --check blocks'],
+    [0, 0, true, 'a passing crates-md --check lets it through'],
+    [1, 0, false, 'an unregistered checkout never has its own script run'],
+  ]) {
     const d = treeRepo({ withIndex: false });
     put(d, 'scripts/crates-md.mjs', `console.log('docs/CRATES.md is stale'); process.exit(${exit});\n`);
     put(d, 'docs/CRATES.md', '# Crates\n');
     git(['add', '-A'], d);
     git(['commit', '-q', '-m', 'ledger [no-log: fixture]'], d);
+    writeFileSync(TMP_REG, JSON.stringify({ projects: registered ? { fixture: d } : {} }));
     put(d, 'crates/alpha/Cargo.toml', '[package]\nname = "alpha"\n');
     git(['add', '-A'], d);
     const r = commit(d);
     ok(`commit: with a shipped crates-md, a manifest change where ${label}`, r.code === code && (code === 0 || /crates-md/.test(r.out)));
   }
+  writeFileSync(TMP_REG, '{}');
 
   // --- (c) orient ----------------------------------------------------------------
   {
