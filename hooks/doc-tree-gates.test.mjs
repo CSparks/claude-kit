@@ -2,11 +2,15 @@
 // no header doc, commit-gate blocks structural source changes that leave the doc tree behind,
 // orient prints the trunk map. Throwaway git repos, real hook runs. Run: node hooks/doc-tree-gates.test.mjs
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { adopted, cleanup, git, hook, identify, reporter, script, TMP_REG } from './test-harness.mjs';
+import { ENV, ROOT, adopted, cleanup, git, hook, identify, reporter, script, TMP_REG } from './test-harness.mjs';
 import { buildIndex, INDEX_REL } from '../scripts/doc-tree.mjs';
 import { publicSurface } from './lib/doc-tree-gates.mjs';
+import { recordProject } from './lib/registry.mjs';
+
+const trustScripts = (path) => spawnSync(process.execPath, [join(ROOT, 'scripts', 'registry-set.mjs'), 'trust-scripts', path], { encoding: 'utf8', env: ENV });
 
 const { ok, done } = reporter('doc-tree-gates');
 const CITE = 'git commit -m "implements KIT-T284"';
@@ -209,21 +213,34 @@ try {
     git(['add', '-A'], d);
     ok('commit: a repo without docs/TREE.md may change a surface', commit(d).code === 0);
   }
-  for (const [exit, code, registered, label] of [
-    [1, 2, true, 'a stale crates-md --check blocks'],
+  for (const [exit, code, trusted, label] of [
+    [1, 2, true, 'a stale crates-md --check blocks in a trusted root'],
     [0, 0, true, 'a passing crates-md --check lets it through'],
-    [1, 0, false, 'an unregistered checkout never has its own script run'],
+    [1, 0, false, 'an opened but untrusted repo never has its own script run'],
   ]) {
     const d = treeRepo({ withIndex: false });
     put(d, 'scripts/crates-md.mjs', `console.log('docs/CRATES.md is stale'); process.exit(${exit});\n`);
     put(d, 'docs/CRATES.md', '# Crates\n');
     git(['add', '-A'], d);
     git(['commit', '-q', '-m', 'ledger [no-log: fixture]'], d);
-    writeFileSync(TMP_REG, JSON.stringify({ projects: registered ? { fixture: d } : {} }));
+    writeFileSync(TMP_REG, JSON.stringify({ projects: { fixture: d } }));
+    if (trusted) ok('registry-set trust-scripts lists the root', trustScripts(d).status === 0);
     put(d, 'crates/alpha/Cargo.toml', '[package]\nname = "alpha"\n');
     git(['add', '-A'], d);
     const r = commit(d);
     ok(`commit: with a shipped crates-md, a manifest change where ${label}`, r.code === code && (code === 0 || /crates-md/.test(r.out)));
+  }
+  {
+    writeFileSync(TMP_REG, '{}');
+    const d = treeRepo();
+    const bad = trustScripts(join(d, 'missing'));
+    ok('registry-set trust-scripts refuses a path that is no git repo root', bad.status === 1 && !JSON.parse(readFileSync(TMP_REG, 'utf8')).trustedScripts);
+    trustScripts(d);
+    process.env.CLAUDE_KIT_REGISTRY = TMP_REG;
+    recordProject('opened', d, null);
+    const reg = JSON.parse(readFileSync(TMP_REG, 'utf8'));
+    ok('recording an opened project keeps the trusted list and never extends it',
+      reg.trustedScripts.length === 1 && reg.projects.opened === d);
   }
   writeFileSync(TMP_REG, '{}');
 

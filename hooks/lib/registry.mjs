@@ -25,14 +25,16 @@ export function readRegistry() {
     return {
       dataRoot: r.dataRoot || null, unbounded: r.unbounded || null, user: r.user || null, kitRepo: r.kitRepo || null,
       projects: r.projects || {}, excluded: Array.isArray(r.excluded) ? r.excluded : [],
+      trustedScripts: Array.isArray(r.trustedScripts) ? r.trustedScripts : [],
     };
   } catch {
-    return { dataRoot: null, user: null, kitRepo: null, projects: {}, excluded: [] };
+    return { dataRoot: null, user: null, kitRepo: null, projects: {}, excluded: [], trustedScripts: [] };
   }
 }
 
-// `kitRepo` is the one checkout the machine runs the kit's web page server from. It is a trust anchor: only
-// scripts/registry-set.mjs writes it, so recordProject (which runs on repo content) carries it along and never sets it.
+// `kitRepo` is the one checkout the machine runs the kit's web page server from; `trustedScripts` lists the repo roots
+// whose own scripts a hook may run. Both are trust anchors: only scripts/registry-set.mjs writes them, so recordProject
+// (which runs on repo content) carries them along and never sets them.
 
 // One project's .ai store directory, or '' when it has none. A project's store lives either in its repo
 // (<repo>/.ai) or in the central data root (<dataRoot>/projects/<name>, which IS the .ai dir, not a parent of one);
@@ -84,8 +86,8 @@ const realDir = (path) => {
 };
 const sameDir = (a, b) => !!realDir(a) && realDir(a) === realDir(b);
 
-/** True when `root` is the checkout of a project recorded in the machine registry. */
-export const isRegisteredRoot = (root, reg = readRegistry()) => Object.values(reg.projects).some((p) => sameDir(p, root));
+/** True when `root` is a repo the maintainer listed with `registry-set.mjs trust-scripts`. */
+export const isTrustedScriptRoot = (root, reg = readRegistry()) => reg.trustedScripts.some((p) => sameDir(p, root));
 
 export const SET_COMMAND = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'registry-set.mjs');
 

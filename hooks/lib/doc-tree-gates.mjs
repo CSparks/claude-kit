@@ -11,7 +11,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, relative, basename, dirname, resolve } from 'node:path';
 import { gitRoot } from './paths.mjs';
-import { isRegisteredRoot } from './registry.mjs';
+import { isTrustedScriptRoot } from './registry.mjs';
 import { walkTree, isSource, MANIFESTS, SKIP_DIRS } from '../../scripts/tree-walk.mjs';
 import { adoptedDocTree, buildIndex, unitKind, orphanDocs, docLinkTargets, HEADER, INDEX_REL, HEADER_MAX_LINES } from '../../scripts/doc-tree.mjs';
 
@@ -181,10 +181,10 @@ export function surfaceCommitViolation(root, changed, hits) {
 /**
  * Block message when the repo ships scripts/crates-md.mjs and its `--check` finds the crate index
  * stale, run when a manifest, the ledger or a crate surface changed. A script that fails to run
- * passes. Only a checkout recorded in the machine registry is trusted to run its own script.
+ * passes. Only a root the maintainer listed with `registry-set.mjs trust-scripts` may run its own script.
  */
 export function crateIndexViolation(root, changed, surfaceChanged) {
-  if (!existsSync(join(root, CRATES_SCRIPT)) || !existsSync(join(root, CRATES_REL)) || !isRegisteredRoot(root)) return null;
+  if (!existsSync(join(root, CRATES_SCRIPT)) || !existsSync(join(root, CRATES_REL)) || !isTrustedScriptRoot(root)) return null;
   const relevant = surfaceChanged || changed.map(norm).some((f) => basename(f) === 'Cargo.toml' || f === CRATES_REL || f === CHOICES_REL);
   if (!relevant) return null;
   const r = spawnSync(process.execPath, [CRATES_SCRIPT, '--check'], { cwd: root, encoding: 'utf8', timeout: CRATES_CHECK_TIMEOUT_MS, windowsHide: true });
