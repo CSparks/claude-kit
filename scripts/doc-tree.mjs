@@ -120,8 +120,52 @@ export function trunkMap(root) {
   });
 }
 
-const mdLinks = (text) => [...text.matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)].map((m) => m[1]).filter((t) => !/^(?:[a-z]+:|\/\/)/i.test(t));
+const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const INLINE_LINK = /\]\(<?([^)\s#>]+)/g;
+const REFERENCE_LINK = /^ {0,3}\[[^\]]+\]:\s*<?([^\s>#]+)/gm;
 const titleOf = (text) => ((text.match(/^#\s+(.+)$/m) || [, ''])[1]).trim().toLowerCase();
+
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
+/**
+ * Repo-relative paths a markdown file links to: inline and reference links, a leading `/` meaning
+ * the repo root, and a link to a folder also naming that folder's header doc.
+ */
+export function docLinkTargets(fromRel, text) {
+  const raw = [...text.matchAll(INLINE_LINK), ...text.matchAll(REFERENCE_LINK)].map((m) => m[1]).filter((t) => !EXTERNAL.test(t));
+  const out = [];
+  for (const link of raw) {
+    const path = decoded(link);
+    const target = posix.normalize(path.startsWith('/') ? path.slice(1) : join2(parentOf(fromRel), path)).replace(/\/$/, '');
+    out.push(target, join2(target, HEADER));
+  }
+  return out;
+}
+
+const markdownFiles = (tree) => {
+  const mds = [];
+  for (const [dir, e] of tree) for (const f of e.files) if (f.endsWith('.md') && !LICENSE_DOC.test(f)) mds.push(join2(dir, f));
+  return mds;
+};
+
+/** Doc files no header doc, the index or a root doc reaches by links (the orphaned children). */
+export function orphanDocs(root, tree = walkTree(root)) {
+  const headers = new Set(findUnits(root, tree).map((u) => join2(u.dir, HEADER)));
+  const mds = markdownFiles(tree);
+  const mdSet = new Set(mds);
+  const seeds = [...headers, INDEX_REL, ...mds.filter((p) => ALWAYS_ROOTS.has(p))].filter((p) => mdSet.has(p));
+  const reached = new Set(seeds);
+  const queue = [...seeds];
+  while (queue.length) {
+    const cur = queue.pop();
+    let text;
+    try { text = readFileSync(join(root, cur), 'utf8'); } catch { continue; }
+    for (const target of docLinkTargets(cur, text)) {
+      if (mdSet.has(target) && !reached.has(target)) { reached.add(target); queue.push(target); }
+    }
+  }
+  return mds.filter((p) => !headers.has(p) && p !== INDEX_REL && !reached.has(p));
+}
 
 /** Findings [{ rule, path, msg }] for the doc tree of `root`. */
 export function lintDocTree(root) {
@@ -144,25 +188,11 @@ export function lintDocTree(root) {
     if (purposes.has(key)) found.push({ rule: 'duplicate-doc', path, msg: `same purpose line as ${purposes.get(key)}` });
     else purposes.set(key, path);
   }
-  const mds = [];
-  for (const [dir, e] of tree) for (const f of e.files) if (f.endsWith('.md') && !LICENSE_DOC.test(f)) mds.push(join2(dir, f));
-  const mdSet = new Set(mds);
-  const seeds = [...headers, INDEX_REL, ...mds.filter((p) => ALWAYS_ROOTS.has(p))].filter((p) => mdSet.has(p));
-  const reached = new Set(seeds);
-  const queue = [...seeds];
-  while (queue.length) {
-    const cur = queue.pop();
-    let text;
-    try { text = readFileSync(join(root, cur), 'utf8'); } catch { continue; }
-    for (const link of mdLinks(text)) {
-      const target = posix.normalize(join2(parentOf(cur), link));
-      if (mdSet.has(target) && !reached.has(target)) { reached.add(target); queue.push(target); }
-    }
-  }
+  const orphans = new Set(orphanDocs(root, tree));
   const titles = new Map();
-  for (const p of mds) {
+  for (const p of markdownFiles(tree)) {
     if (headers.has(p) || p === INDEX_REL) continue;
-    if (!reached.has(p)) found.push({ rule: 'orphan-doc', path: p, msg: 'not reachable from the doc tree (link it from a header doc or the index)' });
+    if (orphans.has(p)) found.push({ rule: 'orphan-doc', path: p, msg: 'not reachable from the doc tree (link it from a header doc or the index)' });
     const t = titleOf(readFileSync(join(root, p), 'utf8'));
     if (t && titles.has(t)) found.push({ rule: 'duplicate-doc', path: p, msg: `same title as ${titles.get(t)}` });
     else if (t) titles.set(t, p);

@@ -1,15 +1,18 @@
 // Hook-side checks for the doc tree (KIT-T284; the tree itself is scripts/doc-tree.mjs).
-// A repo is covered once docs/TREE.md exists. Both checks are pure decisions — the hooks own
+// A repo is covered once docs/TREE.md exists. Every check is a pure decision — the hooks own
 // exit codes and exclusions (check-id `doc-tree`).
 //
 //   newUnitMissingHeader(file, isExcluded)         pre-write: new crate/concern folder, no header
 //   structuralPaths / docTreeCommitViolation       commit-gate: structure moved, tree not updated
+//   orphanCommitViolation                          commit-gate: a doc the commit adds, changes or unlinks has no parent
+//   surfaceCommitViolation / crateIndexViolation   commit-gate: a crate's public surface changed, docs did not
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join, relative, basename, dirname, resolve } from 'node:path';
 import { gitRoot } from './paths.mjs';
 import { walkTree, isSource, MANIFESTS, SKIP_DIRS } from '../../scripts/tree-walk.mjs';
-import { adoptedDocTree, buildIndex, unitKind, HEADER, INDEX_REL, HEADER_MAX_LINES } from '../../scripts/doc-tree.mjs';
+import { adoptedDocTree, buildIndex, unitKind, orphanDocs, docLinkTargets, HEADER, INDEX_REL, HEADER_MAX_LINES } from '../../scripts/doc-tree.mjs';
 
 const SHOWN = 6;
 const norm = (p) => p.replace(/\\/g, '/');
@@ -73,6 +76,129 @@ export function structuralPaths(root, mode, git) {
   }
   if (mode !== 'staged') for (const f of read(['ls-files', '--others', '--exclude-standard'])) found.add(norm(f));
   return [...found].filter((f) => isSource(basename(f)) || MANIFESTS.has(basename(f)));
+}
+
+const joinRel = (dir, name) => (dir ? `${dir}/${name}` : name);
+const readDisk = (root, rel) => { try { return readFileSync(join(root, rel), 'utf8'); } catch { return ''; } };
+
+/**
+ * Block message when the commit adds, changes or renames a doc no parent doc links to, or edits a
+ * parent so a child loses its last link. Orphans the commit does not touch are left to `lint`.
+ */
+export function orphanCommitViolation(root, changed, git, isExcluded = () => false) {
+  const docs = changed.map(norm).filter((f) => f.endsWith('.md'));
+  if (!adoptedDocTree(root) || !docs.length) return null;
+  const orphans = new Set(orphanDocs(root));
+  const found = new Map();
+  for (const f of docs) if (orphans.has(f)) found.set(f, 'no parent doc links to it');
+  for (const parent of docs) {
+    const before = new Set(docLinkTargets(parent, git(['-C', root, 'show', `HEAD:${parent}`]) || ''));
+    const after = new Set(docLinkTargets(parent, readDisk(root, parent)));
+    for (const child of before) if (!after.has(child) && orphans.has(child) && !found.has(child)) found.set(child, `${parent} no longer links to it`);
+  }
+  const rows = [...found].filter(([f]) => !isExcluded(f));
+  if (!rows.length) return null;
+  return [
+    `this commit leaves ${rows.length} doc(s) orphaned in the doc tree:`,
+    ...rows.slice(0, SHOWN).map(([f, why]) => `  ${f} — ${why}`),
+    ...(rows.length > SHOWN ? [`  +${rows.length - SHOWN} more`] : []),
+    `Link each from its crate/concern header doc (${HEADER}) or a doc that header reaches, then regenerate the index:`,
+    `  node scripts/doc-tree.mjs index --write`,
+  ].join('\n');
+}
+
+const ITEM_KINDS = 'fn|struct|enum|trait|type|const|static|mod|union|macro';
+const PUB_ITEM = new RegExp(`^[ \\t]*pub\\s+(?:(?:unsafe|async|const|extern(?:\\s+"[^"]*")?)\\s+)*(?:${ITEM_KINDS})\\b[^{;=]*`, 'gm');
+const PUB_USE = /^[ \t]*pub\s+use\b[^;]*;/gm;
+const PUB_FIELD = new RegExp(`\\bpub\\s+(?!(?:${ITEM_KINDS}|use|unsafe|async|extern)\\b)[A-Za-z_]\\w*\\s*:[^,;{}=\\n]*`, 'g');
+const CFG_TEST = '#[cfg(test)]';
+const CRATES_SCRIPT = 'scripts/crates-md.mjs';
+const CRATES_REL = 'docs/CRATES.md';
+const CHOICES_REL = 'docs/CHOICES.toml';
+const CRATES_CHECK_TIMEOUT_MS = 60_000;
+const CRATES_OUTPUT_LINES = 8;
+
+/** The public declarations of Rust source, normalised and sorted, one per line. */
+export function publicSurface(text) {
+  const code = text.split(CFG_TEST)[0].replace(/^\s*\/\/.*$/gm, '');
+  const decls = [PUB_ITEM, PUB_USE, PUB_FIELD].flatMap((re) => [...code.matchAll(re)].map((m) => m[0].replace(/\s+/g, ' ').trim()));
+  return [...new Set(decls)].sort().join('\n');
+}
+
+function crateOf(root, rel) {
+  let dir = dirname(rel);
+  for (;;) {
+    const here = dir === '.' ? '' : dir;
+    if (existsSync(join(root, here, 'Cargo.toml'))) return here;
+    if (!here) return null;
+    dir = dirname(dir);
+  }
+}
+
+// True when every module on the path from lib.rs down to this file is declared `pub mod`.
+function inPublicModule(root, crate, srcRel) {
+  if (srcRel === 'lib.rs') return true;
+  const mods = srcRel.replace(/\.rs$/, '').split('/').filter((seg, i, all) => !(seg === 'mod' && i === all.length - 1));
+  return mods.every((seg, i) => {
+    const parent = mods.slice(0, i).join('/');
+    const files = i === 0 ? ['lib.rs'] : [`${parent}.rs`, `${parent}/mod.rs`];
+    const declared = new RegExp(`^[ \\t]*pub\\s+mod\\s+${seg}\\b`, 'm');
+    return files.some((f) => declared.test(readDisk(root, joinRel(joinRel(crate, 'src'), f))));
+  });
+}
+
+/** Rust files of the commit whose public declarations differ from HEAD: [{ crate, file }]. */
+export function changedSurfaces(root, changed, mode, git) {
+  const hits = [];
+  for (const file of changed.map(norm)) {
+    if (!file.endsWith('.rs')) continue;
+    const crate = crateOf(root, file);
+    const prefix = joinRel(joinRel(crate ?? '', 'src'), '');
+    if (crate === null || !file.startsWith(prefix) || !inPublicModule(root, crate, file.slice(prefix.length))) continue;
+    const before = git(['-C', root, 'show', `HEAD:${file}`]) || '';
+    const after = (mode === 'staged' ? git(['-C', root, 'show', `:${file}`]) : '') || readDisk(root, file);
+    if (publicSurface(before) !== publicSurface(after)) hits.push({ crate, file });
+  }
+  return hits;
+}
+
+/** Block message when a crate's public surface changed and neither its header doc nor an index moved. */
+export function surfaceCommitViolation(root, changed, hits) {
+  if (!adoptedDocTree(root) || !hits.length) return null;
+  const touched = new Set(changed.map(norm));
+  const indexed = touched.has(INDEX_REL) || (existsSync(join(root, CRATES_REL)) && touched.has(CRATES_REL));
+  const stale = hits.filter((h) => !indexed && !touched.has(joinRel(h.crate, HEADER)));
+  if (!stale.length) return null;
+  return [
+    `this commit changes the public surface of ${new Set(stale.map((h) => h.crate || '.')).size} crate(s) without touching its header doc or the generated index:`,
+    ...stale.slice(0, SHOWN).map((h) => `  ${h.file} (header: ${joinRel(h.crate, HEADER)})`),
+    ...(stale.length > SHOWN ? [`  +${stale.length - SHOWN} more`] : []),
+    `Update the crate's header doc to match, then regenerate the index: node scripts/doc-tree.mjs index --write`,
+  ].join('\n');
+}
+
+/**
+ * Block message when the repo ships scripts/crates-md.mjs and its `--check` finds the crate index
+ * stale, run when a manifest, the ledger or a crate surface changed. A script that fails to run
+ * passes.
+ */
+export function crateIndexViolation(root, changed, surfaceChanged) {
+  if (!existsSync(join(root, CRATES_SCRIPT)) || !existsSync(join(root, CRATES_REL))) return null;
+  const relevant = surfaceChanged || changed.map(norm).some((f) => basename(f) === 'Cargo.toml' || f === CRATES_REL || f === CHOICES_REL);
+  if (!relevant) return null;
+  const r = spawnSync(process.execPath, [CRATES_SCRIPT, '--check'], { cwd: root, encoding: 'utf8', timeout: CRATES_CHECK_TIMEOUT_MS, windowsHide: true });
+  if (r.status !== 1 || /ENOENT|node:internal/.test(r.stderr || '')) return null;
+  const out = `${r.stdout || ''}${r.stderr || ''}`.trim().split('\n').slice(0, CRATES_OUTPUT_LINES);
+  return [`${CRATES_REL} fails \`node ${CRATES_SCRIPT} --check\`:`, ...out.map((l) => `  ${l}`), `Regenerate it: node ${CRATES_SCRIPT}`].join('\n');
+}
+
+/** The first doc-reflection block message for this commit, or null. */
+export function docReflectionViolation(root, changed, mode, git, isExcluded = () => false) {
+  const files = changed.filter((f) => !isExcluded(norm(f)));
+  const hits = changedSurfaces(root, files, mode, git);
+  return orphanCommitViolation(root, files, git, isExcluded)
+    || surfaceCommitViolation(root, changed, hits)
+    || crateIndexViolation(root, changed, hits.length > 0);
 }
 
 /** Block message when source structure changed without the doc tree moving with it. */

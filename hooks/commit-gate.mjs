@@ -275,12 +275,14 @@ if (spec.mode === 'staged') {
   }
 }
 
-// DOC TREE (KIT-T284): in a repo that adopted docs/TREE.md, adding/moving/renaming/deleting
-// source files must move the header docs + generated index in the same commit. Fail-open.
+// DOC TREE (KIT-T284, KIT-T1916, KIT-T1917): in a repo that adopted docs/TREE.md, adding/moving/renaming/deleting
+// source files must move the header docs + generated index in the same commit, a doc must stay linked from
+// its parent, and a changed crate surface must move its header doc. Fail-open.
 try {
-  const { structuralPaths, docTreeCommitViolation } = await import('./lib/doc-tree-gates.mjs');
+  const { structuralPaths, docTreeCommitViolation, docReflectionViolation } = await import('./lib/doc-tree-gates.mjs');
   const structural = structuralPaths(root, spec.mode, git).filter((f) => !pathExcluded(root, 'doc-tree', f));
-  const violation = docTreeCommitViolation(root, changed, structural);
+  const violation = docTreeCommitViolation(root, changed, structural)
+    || docReflectionViolation(root, changed, spec.mode, git, (f) => pathExcluded(root, 'doc-tree', f));
   if (violation) {
     process.stderr.write(`\nBLOCKED: ${violation}\n` + excludeFooter('doc-tree'));
     process.exit(2);
