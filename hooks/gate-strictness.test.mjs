@@ -43,7 +43,9 @@ ok('the CLI marks a verdict', run(['mark', 'prose-ask', 'stopped', 'a', 'long', 
 ok('the CLI reports', run(['report'], (l) => lines.push(l)) === 0 && lines.some((l) => l.startsWith('Loosen candidates')));
 ok('the CLI refuses a bad verdict word', run(['mark', 'x', 'maybe'], () => {}) === 1);
 
-const agentReport = 'Done.\nBlocks hit: one-file-search (process failure, counted); closing-reply (gate too strict: it held a reply with more to say)';
+const cli = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/gate-strictness.mjs', import.meta.url)), 'report'], { env: { ...process.env, CLAUDE_HOME: home }, encoding: 'utf8' });
+ok('the script run as a program prints the report', cli.status === 0 && /Loosen candidates/.test(cli.stdout));
+const agentReport ='Done.\nBlocks hit: one-file-search (process failure, counted); closing-reply (gate too strict: it held a reply with more to say)';
 ok('an agent report calls the too-strict checks', strictChecks(agentReport, ['one-file-search', 'closing-reply']).join() === 'closing-reply');
 ok('a report with no Blocks hit line calls none', strictChecks('too strict closing-reply', ['closing-reply']).length === 0);
 

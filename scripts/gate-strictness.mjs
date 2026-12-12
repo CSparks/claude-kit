@@ -4,9 +4,8 @@
 //   gate-strictness report                                                  checks that repeatedly stopped reasonable work (loosen candidates), then every check
 // A verdict is never a loosening: the block is still satisfied as written, and loosening goes to the maintainer first.
 
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { reportLines, recordVerdict, strictnessReport } from '../hooks/lib/gate-strictness.mjs';
+import { isMain } from './is-main.mjs';
 
 const USAGE = 'usage: gate-strictness mark <check-id> <stopped|fair> ["<what it stopped>"] | gate-strictness report';
 const VERDICTS = new Set(['stopped', 'fair']);
@@ -26,4 +25,4 @@ export function run(argv, out = console.log) {
   return 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(run(process.argv.slice(2)));
+if (isMain(import.meta.url)) process.exit(run(process.argv.slice(2)));
