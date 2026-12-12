@@ -2,7 +2,7 @@
 // (KIT-T283, folding in the backstory check KIT-T207). Comments say what the code is and how to
 // use it — never the conversation that produced it.
 //
-//   commentRuns(src, ext)            -> [{ start, length, text }]   consecutive comment lines
+//   commentRuns(src, ext)            -> [{ start, length, text }]   consecutive comment lines; `length` counts prose only, not a fenced code example (KIT-T1920)
 //   narrationHits(src, ext)          -> [{ line, why, text }]       backstory / discussion / ticket-history comments
 //   commentStats(src, ext)           -> { comment, code, ratio, longest }
 //
@@ -21,6 +21,7 @@ const HASH = new Set('py rb sh bash zsh yaml yml toml pl r'.split(' '));
 const DASH = new Set('sql lua hs'.split(' '));
 const BLOCK = new Set('js jsx mjs cjs ts tsx rs go java c cc cpp cxx h hpp cs swift kt php css scss less vue svelte sql'.split(' '));
 const LICENSE = /copyright|licen[sc]e|spdx/i;
+const FENCE = /^```/;
 
 // The maintainer is a configured alias (scripts/identity.mjs), never a literal in this file.
 const escapeRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -91,6 +92,18 @@ function classify(src, ext) {
     const marked = (p.slash && t.startsWith('//')) || (p.hash && t.startsWith('#') && !t.startsWith('#!') && !(ext === 'rs')) || (p.dash && t.startsWith('--'));
     rows.push({ line, isComment: !!marked, text: marked ? t.replace(/^(?:\/\/[/!]?|#+|--)\s?/, '') : t });
   });
+  return markFences(rows);
+}
+
+/** Flags the fence lines of a code example inside a comment, and the lines between them, as `fenced`. */
+function markFences(rows) {
+  let open = false;
+  for (const r of rows) {
+    if (!r.isComment) { open = false; continue; }
+    const fence = FENCE.test(r.text);
+    r.fenced = open || fence;
+    if (fence) open = !open;
+  }
   return rows;
 }
 
@@ -100,7 +113,7 @@ export function commentRuns(src, ext) {
   for (const r of classify(src, ext)) {
     if (r.isComment) {
       if (!cur) cur = { start: r.line, length: 0, text: [] };
-      cur.length++;
+      if (!r.fenced) cur.length++;
       cur.text.push(r.text);
     } else if (cur) { runs.push({ start: cur.start, length: cur.length, text: cur.text.join('\n') }); cur = null; }
   }

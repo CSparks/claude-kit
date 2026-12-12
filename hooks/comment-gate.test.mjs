@@ -103,6 +103,17 @@ try {
   ok('a short TOML comment passes', write(d, 'b/Cargo.toml', '# the crate name\n[package]\nname = "x"\n').code === 0);
   ok('other config (json) is still not scanned', write(d, 'x.json', '{"a": 1}\n').code === 0);
 
+  // --- a fenced code example in a doc comment is not prose (KIT-T1920) ----------------------
+  const example = (n) => ['//! ```', ...Array.from({ length: n }, (_, i) => `//! let step${i} = run(${i});`), '//! ```'].join('\n');
+  const doc = (prose, fenced) => `${block(prose, '//!')}\n${example(fenced)}\n`;
+  ok('commentRuns counts prose only: the fence lines and the lines between do not count', commentRuns(doc(3, 15), 'rs')[0].length === 3);
+  ok('a prose line after the example counts again', commentRuns(`${example(4)}\n//! after\n`, 'rs')[0].length === 1);
+  ok('a fenced example of 15 lines beside 5 prose lines passes silently', (() => { const r = write(d, 'f1.rs', `${doc(5, 15)}pub fn go() {}\n`); return r.code === 0 && !/comment/i.test(r.out); })());
+  ok('prose over the warn line count still warns beside an example', (() => { const r = write(d, 'f2.rs', `${doc(RUN_WARN + 1, 15)}pub fn go() {}\n`); return r.code === 0 && /Long comment block/.test(r.out); })());
+  ok('prose over the hard line count still blocks beside an example', write(d, 'f3.rs', `${doc(RUN_BLOCK + 1, 15)}pub fn go() {}\n`).code === 2);
+  ok('a fence in /// comments is skipped too', commentRuns(['/// ```', '/// a();', '/// b();', '/// ```', '/// prose'].join('\n'), 'rs')[0].length === 1);
+  ok('an unclosed fence stops at the first code line', commentRuns('// ```\n// a();\nlet x = 1;\n// prose\n', 'mjs').map((r) => r.length).join() === '0,1');
+
   // --- ratio on a whole-file Write ----------------------------------------------------
   const chatty = Array.from({ length: 30 }, (_, i) => `// note ${i}\nexport const v${i} = ${i % 2};`).join('\n\n');
   ok('a comment-heavy whole file warns on ratio', /% of this file/.test(write(d, 'p.mjs', chatty + '\n').out));
