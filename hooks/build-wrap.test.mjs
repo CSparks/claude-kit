@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { shimmedCommand } from './lib/build-wrap.mjs';
+import { buildWaitCommand } from './lib/build-write-hold.mjs';
 
 const HOOK = new URL('./build-wrap.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const ROW_TAG = new URL('./row-tag.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
@@ -87,6 +88,24 @@ test('KIT-T1924: a non-cargo command, a background command and a payload with no
   const noSession = call({ command: 'cargo test' });
   assert.equal(noSession.status, 2);
   assert.ok(!resendOf(noSession).includes('CLAUDE_KIT_BUILD_WRITER'), 'a payload with no session names no writer');
+});
+
+test('KIT-T1930: the wait command the build-write hold prints is accepted by the build-wrap gate verbatim', () => {
+  const printed = buildWaitCommand('D:/dev/x/crates/a/src/one.rs', 'S9|agent-3');
+  assert.match(printed, /^export CLAUDE_KIT_BUILD_WRITER='S9\|agent-3'; builds --wait "/);
+  const verdict = call({ command: printed }, AGENT);
+  assert.deepEqual([verdict.status, verdict.stdout, verdict.stderr], [0, '', ''], 'the printed wait passes untouched');
+  assert.equal(call({ command: printed.replace(/^[^;]*; /, '') }, AGENT).status, 2, 'control: without the prefix the same wait is blocked');
+  assert.ok(!buildWaitCommand('D:/dev/x/a.rs').includes('CLAUDE_KIT_BUILD_WRITER'), 'no writer known: no prefix');
+});
+
+test('KIT-T1932: a search whose quoted text names a builds --wait or --run is no build call; a real one is', () => {
+  for (const command of ['q code "builds --wait" --path hooks', 'q code "buildWaitCommand|builds --wait" --regex', 'q fts "builds --run" --any', 'echo "x; builds --wait y"', 'git log --grep="builds --run"']) {
+    assert.deepEqual([call({ command }, AGENT).status, call({ command }, AGENT).stderr], [0, ''], command);
+  }
+  for (const command of ['builds --wait x', 'cd d && builds --run "cargo check" --out o.txt', 'FOO=1 builds.cmd --wait x', 'bash -c "builds --wait x"']) {
+    assert.equal(call({ command }, AGENT).status, 2, command);
+  }
 });
 
 test('a background cargo command is wrapped by row-tag in the same input as its description, never by the hook alone', () => {

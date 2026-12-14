@@ -9,7 +9,7 @@
 
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brokerCalls, usesTool } from './broker-calls.mjs';
+import { brokerCalls, toolCalls, usesTool } from './broker-calls.mjs';
 
 const BUILD_TOOL = /^cargo(?:-nextest|-ndk)?(?:\.exe)?$/i;
 const SHIM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'build-shims');
@@ -19,12 +19,14 @@ const safeWriter = (w) => String(w || '').replace(/[^\w.|-]/g, '_');
 
 // `builds --wait` needs the writer too: a wait without it opens windows no build of the same agent can tell are its own (KIT-T1281).
 // `builds --run` records it in its run record and hands it to the build's hold, so the agent's own edits pass its own build (KIT-T1320).
-const BUILDS_WRITER_CALL = /(?:^|[\s;&|(])builds(?:\.cmd)?\s+(?:"[^"]*"\s+)*--(?:wait|run)\b/;
+const BUILDS_TOOL = /^builds(?:\.cmd)?$/i;
+const BUILDS_WRITER_FLAG = /^--(?:wait|run)\b/;
+const isBuildsWriterCall = (text) => toolCalls(text, BUILDS_TOOL).some((args) => BUILDS_WRITER_FLAG.test(args.find((w) => !/^["']/.test(w)) || ''));
 
 export function shimmedCommand(command, toolName, shimDir = SHIM_DIR, writer = '') {
   const text = String(command || '');
   const who = safeWriter(writer);
-  if (who && BUILDS_WRITER_CALL.test(text) && !usesTool(text, BUILD_TOOL) && !text.includes(WRITER_ENV)) {
+  if (who && isBuildsWriterCall(text) && !usesTool(text, BUILD_TOOL) && !text.includes(WRITER_ENV)) {
     return toolName === 'PowerShell' ? `$env:${WRITER_ENV} = '${who}'; ${text}` : `export ${WRITER_ENV}='${who}'; ${text}`;
   }
   if (!usesTool(text, BUILD_TOOL) || brokerCalls(text).length) return null;

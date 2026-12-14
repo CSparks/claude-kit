@@ -53,7 +53,7 @@ expect('the refusal names the build and its starter', /cargo test -p a/.test(ref
 expect('KIT-T1662: the refusal says a run sent beside the edit measured the old tree and is rerun after the edit lands',
   /run sent in the same message as this edit measured the old tree/.test(refused.stderr) && /Rerun it in a message of its own after the edit lands/.test(refused.stderr) ? 1 : 0, 1);
 const abs = join(crate, 'src', 'lib.rs').replace(/\\/g, '/');
-const named = refused.stderr.split('\n').find((l) => l.trim().startsWith('builds --wait')) || '';
+const named = refused.stderr.split('\n').find((l) => /^(export .*; )?builds --wait/.test(l.trim())) || '';
 expect('KIT-T1142: the refusal names the one-call wait for the refused file, its cap and its Bash timeout', named.trim() === buildWaitCommand(join(crate, 'src', 'lib.rs'), 'S1|agentOther') && named.includes(`"${abs}"`) && /--timeout 170 --tool-timeout 180/.test(named) && /Bash timeout 180000/.test(refused.stderr) ? 1 : 0, 1);
 const subagentGate = (command) => spawnSync(process.execPath, [fileURLToPath(new URL('./broker-wait-gate.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', session_id: 'S1', agent_id: 'a1b2c3d4e5f6a7b8c', tool_input: { command, timeout: 180000 } }) });
 expect('KIT-T1142: the wait the refusal names passes the subagent broker-wait gate', subagentGate(named.trim()).status, 0);

@@ -10,7 +10,8 @@
 //   compilingHolds({ file, holds? })            -> every live hold whose build is compiling `file`, whoever started it
 //   buildHoldConflict({ file, writer, holds? }) -> the hold of ANOTHER writer that compiles `file`, or null
 //   describeHold(hold, now?) / holdStarter(hold) -> "pid 7, 12s, root R, cargo test" / "writer S1|a"
-//   buildWaitCommand(file)                      -> the exact one-call wait for `file`, with the Bash timeout it needs
+//   buildWaitCommand(file, writer?)             -> the exact one-call wait for `file`, with the Bash timeout it needs and the
+//                                                  build-wrap writer prefix, so it passes that gate verbatim
 //   holdScopeLines({ absFile, hold })           -> the refusal lines saying which dependency chain puts `absFile` in the
 //                                                  build's scope and, for a wide hold, why the scope is wide (KIT-T1147)
 //   buildHoldMessage({ file, absFile, hold, footer, writer, extra? }) -> the block message; says whether a build that started after a
@@ -29,6 +30,7 @@ import { inScope, scopeVia } from '../../scripts/broker/cargo-scope-dirs.mjs';
 import { testFileUnread } from '../../scripts/broker/cargo-targets.mjs';
 import { HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S } from '../../scripts/broker/wait-limits.mjs';
 import { EDIT_GAP_S, FREE_WINDOW_S, KIND, REFUSED_WINDOW_S, holdWindowsInFlight, openWindow, settleWindows, windowFor } from '../../scripts/broker/write-window.mjs';
+import { shimmedCommand } from './build-wrap.mjs';
 import { isUnreachableSource } from './unreachable-source.mjs';
 import { toPath } from './shell-segments.mjs';
 import { writerSession } from './tool-writes.mjs';
@@ -63,7 +65,13 @@ export function describeHold(hold, now = Date.now()) {
   return `pid ${hold.pid}, ${age}s, root ${hold.cwd}, ${String(hold.label).slice(String(hold.cwd).length + 2)}`;
 }
 
-export const buildWaitCommand = (file, writer = '') => `builds --wait "${resolve(toPath(file)).replace(/\\/g, '/')}"${writer ? ` --writer "${writer}"` : ''} --timeout ${MAX_FOREGROUND_WAIT_S} --tool-timeout ${HARNESS_FOREGROUND_S}`;
+const plainWaitCommand = (file, writer) => `builds --wait "${resolve(toPath(file)).replace(/\\/g, '/')}"${writer ? ` --writer "${writer}"` : ''} --timeout ${MAX_FOREGROUND_WAIT_S} --tool-timeout ${HARNESS_FOREGROUND_S}`;
+
+// The call exactly as the build-wrap gate wants it sent (lib/build-wrap.mjs forms the writer export prefix), so a wait run verbatim passes it.
+export const buildWaitCommand = (file, writer = '') => {
+  const plain = plainWaitCommand(file, writer);
+  return shimmedCommand(plain, 'Bash', undefined, writer) || plain;
+};
 
 const clock = (iso) => String(iso).slice(11, 19);
 

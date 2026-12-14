@@ -3,6 +3,7 @@
 //   brokerCalls(command) -> [{ script: 'submit'|'wait'|'watch'|'broker', words: [...], sub }]
 //   usesCargo(command)   -> does any segment run `cargo`
 //   usesTool(command, re) -> does any segment's command word match `re`
+//   toolCalls(command, re) -> the argument words of each segment whose command word matches `re`
 //
 // A call is a segment whose command word is `node`/a path to one of the broker scripts (after env
 // assignments and loop keywords such as `do`); `sub` is the first positional word after `broker.mjs`. A shell wrapper
@@ -54,16 +55,23 @@ export function brokerCalls(command, depth = 0) {
 
 const CARGO = /^cargo(?:\.exe)?$/i;
 
-// True when any segment's command word matches `tool`, a shell wrapper's quoted argument included.
-export function usesTool(command, tool, depth = 0) {
+// The argument words (after the command word) of every segment whose command word matches `tool`, a shell wrapper's quoted
+// argument included. A mention inside a quoted argument of another command is not a call.
+export function toolCalls(command, tool, depth = 0) {
+  const out = [];
   for (const { text } of segments(String(command || ''))) {
     const ws = words(text);
-    const lead = ws.find((w) => !ENV_ASSIGN.test(w));
-    if (!lead) continue;
-    if (tool.test(base(lead))) return true;
-    if (depth < WRAP_DEPTH && WRAPPER.test(base(lead)) && ws.some((w) => /^["']/.test(w) && w.length > 2 && usesTool(unquote(w), tool, depth + 1))) return true;
+    const at = ws.findIndex((w) => !ENV_ASSIGN.test(w));
+    if (at < 0) continue;
+    if (tool.test(base(ws[at]))) out.push(ws.slice(at + 1));
+    else if (depth < WRAP_DEPTH && WRAPPER.test(base(ws[at]))) {
+      for (const w of ws) if (/^["']/.test(w) && w.length > 2) out.push(...toolCalls(unquote(w), tool, depth + 1));
+    }
   }
-  return false;
+  return out;
 }
+
+// True when any segment's command word matches `tool`, a shell wrapper's quoted argument included.
+export const usesTool = (command, tool) => toolCalls(command, tool).length > 0;
 
 export const usesCargo = (command) => usesTool(command, CARGO);
