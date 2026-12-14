@@ -1,0 +1,63 @@
+// hand-write-detect and a published kit script that writes only the kit store (KIT-T1935): a file another writer changed
+// in the project's tree during `node <runtime>/current/scripts/model-refresh.mjs` is not blamed on the call; a same-named
+// script anywhere else, a runtime script that is not a store writer, a redirect into source and a plain hand write still block.
+// Run: node hooks/hand-write-kit-runtime-script.test.mjs
+
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+
+import { ENV, cleanup, reporter, tmpDir } from './test-harness.mjs';
+import { handWriteHarness } from './hand-write-harness.mjs';
+import { isKitRuntimeScript } from './lib/kit-runtime-script.mjs';
+
+const { ok, done } = reporter('hand-write-kit-runtime-script');
+
+try {
+  const runtime = tmpDir('kit-runtime-');
+  ENV.CLAUDE_KIT_RUNTIME = runtime;
+  const published = join(runtime, 'abc1234');
+  const scriptsDir = join(published, 'scripts');
+  mkdirSync(scriptsDir, { recursive: true });
+  for (const name of ['model-refresh.mjs', 'job-capability.mjs', 'restore-tree.mjs']) writeFileSync(join(scriptsDir, name), '// kit script\n');
+  symlinkSync(published, join(runtime, 'current'), 'junction');
+  const current = join(runtime, 'current', 'scripts');
+
+  const elsewhere = tmpDir('kit-other-');
+  mkdirSync(join(elsewhere, 'scripts'));
+  writeFileSync(join(elsewhere, 'scripts', 'model-refresh.mjs'), '// not the kit\n');
+
+  const { call, fresh, rewrite } = handWriteHarness();
+  const OTHER_WRITER = "fs.writeFileSync(p, 'export const a = 9;\\n')";
+  const blamed = (command, setup = () => {}) => {
+    const d = fresh();
+    setup(d);
+    const r = call(d, 'S1', command, () => rewrite(d, OTHER_WRITER));
+    return r.status === 2 && r.stderr.includes('src/a.mjs');
+  };
+
+  ok('model-refresh from the published current copy: another writer\'s change is not blamed', !blamed(`node "${join(current, 'model-refresh.mjs')}"`));
+  ok('job-capability redate from the published current copy: not blamed', !blamed(`node "${join(current, 'job-capability.mjs')}" redate`));
+  ok('the same script by its sha directory: not blamed', !blamed(`node "${join(scriptsDir, 'model-refresh.mjs')}"`));
+  ok('after a cd into the project: not blamed', !blamed(`cd . && node "${join(current, 'job-capability.mjs')}" redate 2026-12-14`));
+
+  ok('NEGATIVE CONTROL: an unknown script in the project is blamed', blamed('node scratch.js'));
+  ok('a project script named model-refresh.mjs is blamed', blamed('node scripts/model-refresh.mjs', (d) => {
+    mkdirSync(join(d, 'scripts'));
+    writeFileSync(join(d, 'scripts', 'model-refresh.mjs'), '// project script\n');
+  }));
+  ok('a model-refresh.mjs outside the runtime is blamed', blamed(`node "${join(elsewhere, 'scripts', 'model-refresh.mjs')}"`));
+  ok('a path that climbs out of the runtime is blamed', blamed(`node "${current}/${relative(current, join(elsewhere, 'scripts', 'model-refresh.mjs')).replace(/\\/g, '/')}"`));
+  ok('a runtime script that is no store writer is blamed', blamed(`node "${join(current, 'restore-tree.mjs')}"`));
+  ok('a runtime store script redirected into source is blamed', blamed(`node "${join(current, 'model-refresh.mjs')}" > src/a.mjs`));
+  ok('a runtime store script chained with a hand-writing script is blamed', blamed(`node "${join(current, 'model-refresh.mjs')}" && node scratch.js`));
+
+  const env = { CLAUDE_KIT_RUNTIME: runtime, HOME: dirname(runtime) };
+  const homeWord = `$HOME/${relative(dirname(runtime), join(current, 'job-capability.mjs')).replace(/\\/g, '/')}`;
+  ok('a $HOME-spelled runtime path resolves', isKitRuntimeScript(homeWord, elsewhere, env));
+  ok('an unresolved variable path does not', !isKitRuntimeScript('$KIT/scripts/model-refresh.mjs', elsewhere, env));
+  ok('a script outside the configured runtime does not', !isKitRuntimeScript(join(current, 'model-refresh.mjs'), elsewhere, { CLAUDE_KIT_RUNTIME: tmpDir('kit-empty-runtime-') }));
+} finally {
+  cleanup();
+}
+
+done();

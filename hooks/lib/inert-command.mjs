@@ -6,6 +6,7 @@
 //     verb, a build or test runner, a shell keyword or an assignment, and no redirect aims at a source file inside `root`
 //   leaderOf(text) -> the program a segment runs: its first word past leading assignments, path and .exe/.bat/.cmd dropped
 //
+// A published runtime script that writes only the kit store (kit-runtime-script.mjs, KIT-T1935) is a kit verb by its resolved path.
 // Anything else (an unknown program, a script, `node -e`, `bash`) stays attributable: the changed files then decide
 // (KIT-D117). Command substitutions are classified as the commands they run; a quoting that cannot be trusted is
 // judged piece by piece with every operator splitting (shell-segments.mjs blindSegments).
@@ -13,7 +14,8 @@
 import { moveLinesCall } from './move-lines-call.mjs';
 import { KIT_TOOL, redirectTargets } from './shell-write-scan.mjs';
 import { blindSegments, segments, shellArgs } from './shell-segments.mjs';
-import { nodeScriptName, nodeTestFiles } from './node-args.mjs';
+import { nodeScriptName, nodeScriptPath, nodeTestFiles } from './node-args.mjs';
+import { isKitRuntimeScript } from './kit-runtime-script.mjs';
 import { isSourcePath } from './shell-source-write.mjs';
 import { landsOutsideRepo } from './lands-outside-repo.mjs';
 import { commandCwd } from './shell-cwd.mjs';
@@ -140,7 +142,7 @@ function inertSegment(text, ctx) {
   if (!/^node$/i.test(leader)) return false;
   const args = words.slice(1);
   const script = nodeScriptName(args);
-  return KIT_TOOL.test(script) || isTestRun(args, ctx) || (!ctx.intoSource && BROKER_CLIENT.test(script));
+  return KIT_TOOL.test(script) || isTestRun(args, ctx) || (!ctx.intoSource && (BROKER_CLIENT.test(script) || isKitRuntimeScript(nodeScriptPath(args), ctx.cwd)));
 }
 
 function isInert(command, ctx) {

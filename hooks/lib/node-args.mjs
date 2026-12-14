@@ -3,6 +3,7 @@
 //   isNodeInlineFlag(arg) -> boolean   arg carries inline code: -e, -p, --eval[=], --print[=], or combined short flags with e or p (-pe)
 //   nodeLoadedModules(args) -> string[]  the module or file each code-loading option names, in call order
 //   nodeTestFiles(args) -> string[]|null  the test files a `node --test` or `node x.test.mjs` call runs; null for any other call
+//   nodeScriptPath(args) -> string     the script word as written, '' under the conditions below
 //   nodeScriptName(args) -> string     args: the words after `node`, quotes dropped
 //     the script's file name, or '' when the call runs inline code, stdin, loads code before the script
 //     (-r, --require, --import, --loader, --experimental-loader, --env-file[-if-exists], in any spelling), or uses
@@ -47,11 +48,12 @@ export function nodeLoadedModules(args) {
   return loaded;
 }
 
-export function nodeScriptName(args) {
+/** The script word as written (path and all), '' under the same conditions as nodeScriptName. */
+export function nodeScriptPath(args) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === END_OF_OPTIONS) return args[i + 1] ? baseName(args[i + 1]) : '';
-    if (!a.startsWith('-')) return baseName(a);
+    if (a === END_OF_OPTIONS) return args[i + 1] || '';
+    if (!a.startsWith('-')) return a;
     if (a === STDIN || isNodeInlineFlag(a) || loadsCode(a)) return '';
     if (HARMLESS_VALUE_OPTIONS.has(a)) { i++; continue; }
     if (a === CHECK_SHORT || SELF_CONTAINED_LONG.test(a) || BOOLEAN_LONG.test(a)) continue;
@@ -59,6 +61,8 @@ export function nodeScriptName(args) {
   }
   return '';
 }
+
+export const nodeScriptName = (args) => baseName(nodeScriptPath(args));
 
 const TEST_OPTION = /^--test(?:=|$)/;
 const PLAIN_OPTION = /^--[\w-]+(?:=\S*)?$/;
