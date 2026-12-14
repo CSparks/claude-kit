@@ -17,7 +17,7 @@ import { KIT_TOOL, redirectTargets } from './shell-write-scan.mjs';
 import { blindSegments, segments, shellArgs } from './shell-segments.mjs';
 import { nodeLoadedModules, nodeScriptName, nodeScriptPath, nodeTestFiles } from './node-args.mjs';
 import { isKitRuntimeScript } from './kit-runtime-script.mjs';
-import { copyTargets } from './shell-copy-target.mjs';
+import { copiesNoSource } from './copy-landing.mjs';
 import { isSourcePath } from './shell-source-write.mjs';
 import { landsOutsideRepo } from './lands-outside-repo.mjs';
 import { commandCwd } from './shell-cwd.mjs';
@@ -156,17 +156,7 @@ function isTestRun(args, ctx) {
   return files !== null && files.every((f) => !UNRESOLVED_TARGET.test(f) && !landsOutsideRepo(f, ctx.root, ctx.cwd));
 }
 
-// A cp or mv in the proven shape (shell-copy-target.mjs: plain literal operands, options that cannot move the destination) whose every
-// landing, including a name inside a destination that is a directory, is no hand-authored source path writes no source file.
 const COPY_TOOL = /^(?:cp|mv)$/i;
-const COPY_CALL = /^\s*(cp|mv)\s+([\s\S]*)$/i;
-
-function copiesNoSource(text) {
-  const call = COPY_CALL.exec(text);
-  const { proven } = call ? copyTargets(call[1], call[2]) : {};
-  if (!proven) return false;
-  return [...proven.landings, ...proven.under, proven.destination, proven.directory].filter(Boolean).every((path) => !isSourcePath(path));
-}
 
 function inertSegment(text, ctx) {
   const { outer, inner } = splitSubstitutions(text);
@@ -178,7 +168,7 @@ function inertSegment(text, ctx) {
   const leader = nameOf(words[0]);
   if (GENERATORS.test(leader)) return true;
   if (KIT_TOOL.test(leader)) return !ctx.shaped;
-  if (COPY_TOOL.test(leader)) return !ctx.intoSource && copiesNoSource(outer);
+  if (COPY_TOOL.test(leader)) return !ctx.intoSource && copiesNoSource(outer, ctx);
   const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);
   if (readsOnly || psReads || BUILT_EXE.test(words[0])) return !ctx.intoSource;
