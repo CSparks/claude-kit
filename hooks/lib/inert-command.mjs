@@ -7,6 +7,7 @@
 //   leaderOf(text) -> the program a segment runs: its first word past leading assignments, path and .exe/.bat/.cmd dropped
 //
 // A published runtime script that writes only the kit store (kit-runtime-script.mjs, KIT-T1935) is a kit verb by its resolved path.
+// A cp or mv whose every landing is no source path (a probe exe copied under target/, KIT-T1938) writes no source file.
 // Anything else (an unknown program, a script, `node -e`, `bash`) stays attributable: the changed files then decide
 // (KIT-D117). Command substitutions are classified as the commands they run; a quoting that cannot be trusted is
 // judged piece by piece with every operator splitting (shell-segments.mjs blindSegments).
@@ -16,6 +17,7 @@ import { KIT_TOOL, redirectTargets } from './shell-write-scan.mjs';
 import { blindSegments, segments, shellArgs } from './shell-segments.mjs';
 import { nodeLoadedModules, nodeScriptName, nodeScriptPath, nodeTestFiles } from './node-args.mjs';
 import { isKitRuntimeScript } from './kit-runtime-script.mjs';
+import { copyTargets } from './shell-copy-target.mjs';
 import { isSourcePath } from './shell-source-write.mjs';
 import { landsOutsideRepo } from './lands-outside-repo.mjs';
 import { commandCwd } from './shell-cwd.mjs';
@@ -57,13 +59,13 @@ const SUBSTITUTION_OPEN = '$(';
 
 const nameOf = (word) => String(word).replace(/.*[\\/]/, '').replace(/\.(?:exe|bat|cmd)$/i, '');
 
-// The words of a segment past its leading assignments, operators, group openers and wrappers; `assigned` holds the assignments dropped.
+// The words of a segment past its leading assignments, operators, group openers and wrappers; `assigned` holds the assignments and
+// the `.` and `&` call operators dropped (a leading `.` dot-sources a file, so it shapes the environment like a `source`).
 const leadingParts = (text) => {
   const words = shellArgs(text);
   const assigned = [];
   for (;;) {
-    if (words.length && ENV_ASSIGN.test(words[0])) assigned.push(words.shift());
-    else if (words.length && CALL_OPERATOR.test(words[0])) words.shift();
+    if (words.length && (ENV_ASSIGN.test(words[0]) || CALL_OPERATOR.test(words[0]))) assigned.push(words.shift());
     else if (words.length && GROUP_OPEN.test(words[0])) dropGroupOpen(words);
     else if (words.length && KEYWORD_THEN_COMMAND.test(words[0])) words.shift();
     else if (words.length && TIMEOUT_WRAPPER.test(words[0])) dropTimeoutWrapper(words);
@@ -154,6 +156,18 @@ function isTestRun(args, ctx) {
   return files !== null && files.every((f) => !UNRESOLVED_TARGET.test(f) && !landsOutsideRepo(f, ctx.root, ctx.cwd));
 }
 
+// A cp or mv in the proven shape (shell-copy-target.mjs: plain literal operands, options that cannot move the destination) whose every
+// landing, including a name inside a destination that is a directory, is no hand-authored source path writes no source file.
+const COPY_TOOL = /^(?:cp|mv)$/i;
+const COPY_CALL = /^\s*(cp|mv)\s+([\s\S]*)$/i;
+
+function copiesNoSource(text) {
+  const call = COPY_CALL.exec(text);
+  const { proven } = call ? copyTargets(call[1], call[2]) : {};
+  if (!proven) return false;
+  return [...proven.landings, ...proven.under, proven.destination, proven.directory].filter(Boolean).every((path) => !isSourcePath(path));
+}
+
 function inertSegment(text, ctx) {
   const { outer, inner } = splitSubstitutions(text);
   if (!inner.every((c) => isInert(c, ctx))) return false;
@@ -164,6 +178,7 @@ function inertSegment(text, ctx) {
   const leader = nameOf(words[0]);
   if (GENERATORS.test(leader)) return true;
   if (KIT_TOOL.test(leader)) return !ctx.shaped;
+  if (COPY_TOOL.test(leader)) return !ctx.intoSource && copiesNoSource(outer);
   const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);
   if (readsOnly || psReads || BUILT_EXE.test(words[0])) return !ctx.intoSource;

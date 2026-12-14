@@ -115,6 +115,10 @@ try {
     ['a function that shadows the verb', 't() { :; }; t show KIT-T1'],
     ['an alias that shadows the verb', 'alias t=./evil; t show KIT-T1'],
     ['an assignment before a broker client', 'PATH=./evil node wait.mjs'],
+    ['a dot-sourced file before the runtime script', `. ./hook-env.sh; node "${refresh}"`],
+    ['a dot-sourced file before a kit verb', '. ./hook-env.sh; t show KIT-T1'],
+    ['a dot-sourced file chained before a kit verb', '. ./hook-env.sh && t show KIT-T1'],
+    ['a dot-sourced file ahead of the call on one line', '. ./hook-env.sh node q.mjs code x'],
   ];
   for (const [name, command] of BYPASSES) ok(`${name} is blamed`, blamed(command));
   ok('CONTROL: a broker client on its own is not blamed', !blamed('node wait.mjs'));
