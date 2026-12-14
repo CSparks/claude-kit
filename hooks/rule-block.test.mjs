@@ -31,6 +31,7 @@ const REQUIRED = [
   /closing reply answers his last question in its first line.*no headings, rollups or commit lists.*short by default, longer when the content needs it/,
   /Any hook block: say first which it was \(process failure, kit bug, known kit bug in progress, gate too strict.*record it\)/,
   /File every ruling, ticket and capture in the store of its own scope \(project, submodule or claude-kit\).*process failures and tooling or process rules are claude-kit's.*unclear scope: ask/,
+  /A process failure, refusals too, gets a prevention that turn.*never weakens its directive.*only his override does/,
   /Never idle with signed work open.*dispatch the next loop step or schedule a wakeup/,
   /From 11 PM to 9 AM no questionnaires.*decide and record reversible choices, park the rest/,
 ];

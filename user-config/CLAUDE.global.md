@@ -148,7 +148,13 @@ tracked (`search-report.mjs`): the share of greps against q is a measured regres
   questionnaire reached him that turn, files a process-failure ticket, and names the phrase: put it in an
   AskUserQuestion, summary first, recommended option first. Exempt: a subagent's report, his own question,
   quoted words, code and past-tense descriptions. Before sending, scan the closing reply for "your call", "your calls",
-  "yours to decide" and "pending your decision" (KIT-T1459); turn each such item into an AskUserQuestion.
+  "yours to decide" and "pending your decision" (KIT-T1459), and for "waiting for your", "waiting on your", "awaiting
+  your" and "your sign-off" (KIT-T1887); turn each item that waits on him into an AskUserQuestion. A line that only
+  describes a state names it without addressing him: "church and school sets are not in the signed bill", never
+  "church and school sets are waiting for your sign-off". Scan also for "tell me", "let me know" and "report back to
+  me" (KIT-T1887) about an agent: name who acts and drop the address, "the writer reports which view shows the rear",
+  never "the writer will tell me which view shows the rear" (the gate reads that as a request to him). Dry-run a draft
+  with `q gates reply --draft <file>` first.
 - **A brainstorming or clarifying-question flow stays open discussion until a question is a wait (KIT-T1230).**
   A skill that says "end with an open question and invite corrections" (superpowers:brainstorming) is satisfied by
   prose questions that ask for his view, with no closing line saying work waits on him. The moment the reply names

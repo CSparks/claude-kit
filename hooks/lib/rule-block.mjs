@@ -38,6 +38,7 @@ export const RULES = [
   'A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer\'s builds.',
   'Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: it stopped reasonable work, record it); satisfy it, never route around it.',
   'A gate block is a process failure until its cause is fixed at the system level; fix it the same turn or dispatch the kit agent; a retry or a known ticket number is not a fix.',
+  'A process failure, refusals too, gets a prevention that turn; it never weakens its directive; only his override does.',
   'Stay on main in the one checkout; no worktrees, clones or branches; stage explicit paths; stop if `git status` shows edits you did not make.',
   'The closing reply answers his last question in its first line, in plain words: no headings, rollups or commit lists unless he asks; short by default, longer when the content needs it.',
   'Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only for what only he can answer or clear.',
