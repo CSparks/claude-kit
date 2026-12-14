@@ -47,7 +47,6 @@ const BROKER_CLIENT = /^(?:submit|wait|watch|broker)\.mjs$/i;
 const BUILDS = /^builds$/i;
 const BUILDS_RUN = '--run';
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const NODE_ASSIGNMENT = /(?:^|[\s;&|(){}"'`])NODE_[A-Za-z0-9_]*=/i;
 const KEYWORD_ONLY = /^(?:for|select|case|in|esac|done|fi|function|\}|\))$/;
 // A subshell or group opening before the command, alone or glued to it: `( cargo test`, `(cargo test`, `{ cargo test` (KIT-T1004).
 const GROUP_OPEN = /^[({]+/;
@@ -69,11 +68,28 @@ const leadingWords = (text) => {
   }
 };
 
-// node loads code through NODE_OPTIONS, NODE_PATH and NODE_REPL_EXTERNAL_MODULE: a line that sets any NODE_ variable anywhere
-// (a leading assignment, `export`, a quoted assignment), or runs under a hook environment whose NODE_OPTIONS preloads a module,
-// leaves a node call to be judged by what that code may write.
-const loadsCodeThroughEnvironment = (command) => NODE_ASSIGNMENT.test(command)
+// node loads code through NODE_OPTIONS, NODE_PATH and NODE_REPL_EXTERNAL_MODULE. A line is read as loading code when NODE_ appears
+// in it once the shell's quotes and backslashes are gone (so `N""ODE_OPTIONS=`, `NODE_\OPTIONS=` and `export NODE_PATH` all
+// count), when a builtin that names a variable (export, declare, read, printf -v ...) takes an expansion (`export "$name=..."`),
+// or when the hook's own NODE_OPTIONS preloads a module. Such a line is never inert by what it runs.
+const SHELL_QUOTING = /["'`\\]/g;
+const NODE_NAME = /NODE_/i;
+const NAMING_BUILTIN = /^(?:export|declare|typeset|readonly|local|read|eval)$/i;
+const EXPANSION = /[$*?]/;
+
+const setsVariableByExpansion = (pieces) => [...pieces].some(({ text }) => {
+  const words = leadingWords(text);
+  const leader = nameOf(words[0] || '');
+  return (NAMING_BUILTIN.test(leader) || (/^printf$/i.test(leader) && words.includes('-v'))) && EXPANSION.test(text);
+});
+
+const loadsCodeThroughEnvironment = (command, pieces) => NODE_NAME.test(command.replace(SHELL_QUOTING, ''))
+  || setsVariableByExpansion(pieces)
   || nodeLoadedModules(shellArgs(process.env.NODE_OPTIONS || '')).length > 0;
+
+// The line is one call, at most preceded by `cd` moves: nothing else in it can set up the call's environment.
+const isLoneCall = (parts) => !parts.ambiguous
+  && [...parts].filter(({ text }) => text.trim() && nameOf(leadingWords(text)[0] || '') !== 'cd').length === 1;
 
 function dropGroupOpen(words) {
   const rest = words[0].replace(GROUP_OPEN, '');
@@ -138,7 +154,8 @@ function inertSegment(text, ctx) {
   const move = moveLinesCall(outer, ctx.cwd);
   if (move) return !move.problem;
   const leader = nameOf(words[0]);
-  if (GENERATORS.test(leader) || KIT_TOOL.test(leader)) return true;
+  if (GENERATORS.test(leader)) return true;
+  if (KIT_TOOL.test(leader)) return !ctx.loadsCode;
   const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);
   if (readsOnly || psReads || BUILT_EXE.test(words[0])) return !ctx.intoSource;
@@ -149,8 +166,8 @@ function inertSegment(text, ctx) {
   if (!/^node$/i.test(leader)) return false;
   const args = words.slice(1);
   const script = nodeScriptName(args);
-  const byPath = !ctx.intoSource && !ctx.loadsCode && (BROKER_CLIENT.test(script) || isKitRuntimeScript(nodeScriptPath(args), ctx.cwd));
-  return KIT_TOOL.test(script) || isTestRun(args, ctx) || byPath;
+  const byPath = !ctx.intoSource && !ctx.loadsCode && (BROKER_CLIENT.test(script) || (ctx.lone && isKitRuntimeScript(nodeScriptPath(args), ctx.cwd)));
+  return (KIT_TOOL.test(script) && !ctx.loadsCode) || isTestRun(args, ctx) || byPath;
 }
 
 function isInert(command, ctx) {
@@ -162,5 +179,7 @@ function isInert(command, ctx) {
 export function isInertCommand(command, { root, shell = '' } = {}) {
   const text = String(command || '');
   const cwd = commandCwd(text, root);
-  return isInert(text, { shell, root, cwd, intoSource: redirectsIntoSource(text, { root, shell, cwd }), loadsCode: loadsCodeThroughEnvironment(text) });
+  const parts = segments(text, { shell });
+  const pieces = parts.ambiguous ? blindSegments(text) : parts;
+  return isInert(text, { shell, root, cwd, intoSource: redirectsIntoSource(text, { root, shell, cwd }), loadsCode: loadsCodeThroughEnvironment(text, pieces), lone: isLoneCall(parts) });
 }

@@ -83,6 +83,25 @@ try {
   ok('a lookalike copy resolves to no kit script', !isKitRuntimeScript(notSha, elsewhere, { CLAUDE_KIT_RUNTIME: runtime })
     && !isKitRuntimeScript(deeper, elsewhere, { CLAUDE_KIT_RUNTIME: runtime }) && !isKitRuntimeScript(sibling, elsewhere, { CLAUDE_KIT_RUNTIME: runtime }));
 
+  const OPTIONS = '--require ./x.js';
+  ok('a quoted-apart NODE_OPTIONS name is blamed', blamed(`N""ODE_OPTIONS="${OPTIONS}" node "${refresh}"`));
+  ok('a backslash-split NODE_OPTIONS name is blamed', blamed(`NODE_\\OPTIONS="${OPTIONS}" node "${refresh}"`));
+  ok('an export of a NODE_ name on its own segment is blamed', blamed(`export NODE_PATH=./x; node "${refresh}"`));
+  ok('a variable built, then exported by expansion, is blamed', blamed(`a=NOD; b=E_OPTIONS; export "$a$b=${OPTIONS}"; node "${refresh}"`));
+  ok('printf -v writing a built name is blamed', blamed(`a=NOD; printf -v "$a" %s x; node "${refresh}"`));
+  ok('read into a built name is blamed', blamed(`a=NOD; read "$a" <<< x; node "${refresh}"`));
+  ok('a trailing second segment is blamed', blamed(`node "${refresh}"; echo done`));
+  ok('a leading second segment is blamed', blamed(`echo start; node "${refresh}"`));
+  ok('CONTROL: the plain table check on its own is not blamed', !blamed(`node "${join(current, 'job-capability.mjs')}" table`));
+  ok('CONTROL: cd then the store script is not blamed', !blamed(`cd . && node "${refresh}"`));
+
+  ok('a kit verb under a NODE_OPTIONS assignment is blamed', blamed(`NODE_OPTIONS="${OPTIONS}" t show KIT-T1`));
+  ok('a kit script under a NODE_ assignment is blamed', blamed(`NODE_PATH=./x node q.mjs code x`));
+  ok('a kit verb after a built-name export is blamed', blamed(`a=NOD; export "$a"E_OPTIONS=1; t show KIT-T1`));
+  ok('CONTROL: a kit verb on its own is not blamed', !blamed('t show KIT-T1'));
+  ok('CONTROL: a kit script on its own is not blamed', !blamed('node q.mjs code x'));
+  ok('CONTROL: a kit verb after a plain export is not blamed', !blamed('export FOO=1; t show KIT-T1'));
+
   const env = { CLAUDE_KIT_RUNTIME: runtime, HOME: dirname(runtime) };
   const homeWord = `$HOME/${relative(dirname(runtime), join(current, 'job-capability.mjs')).replace(/\\/g, '/')}`;
   ok('a $HOME-spelled runtime path resolves', isKitRuntimeScript(homeWord, elsewhere, env));
