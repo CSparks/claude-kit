@@ -11,6 +11,8 @@ import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 
 const PROBE = join('scripts', 'q.mjs');
+/** The folder name of a published copy: the short or full commit sha it was exported from. */
+export const SEALED_COPY_NAME = /^[0-9a-f]{7,40}$/;
 
 export function runtimeRoot(env = process.env) {
   return env.CLAUDE_KIT_RUNTIME || join(env.CLAUDE_HOME || join(homedir(), '.claude'), 'claude-kit-runtime');
@@ -25,5 +27,5 @@ export function runtimeCurrent(env = process.env) {
 export function isSealedRuntime(dir, env = process.env) {
   const base = resolve(runtimeRoot(env)).toLowerCase() + sep;
   const here = resolve(dir).toLowerCase();
-  return here.startsWith(base) && /^[0-9a-f]{7,40}$/.test(here.slice(base.length).split(sep)[0]);
+  return here.startsWith(base) && SEALED_COPY_NAME.test(here.slice(base.length).split(sep)[0]);
 }

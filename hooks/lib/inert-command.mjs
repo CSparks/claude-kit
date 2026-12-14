@@ -14,7 +14,7 @@
 import { moveLinesCall } from './move-lines-call.mjs';
 import { KIT_TOOL, redirectTargets } from './shell-write-scan.mjs';
 import { blindSegments, segments, shellArgs } from './shell-segments.mjs';
-import { nodeScriptName, nodeScriptPath, nodeTestFiles } from './node-args.mjs';
+import { nodeLoadedModules, nodeScriptName, nodeScriptPath, nodeTestFiles } from './node-args.mjs';
 import { isKitRuntimeScript } from './kit-runtime-script.mjs';
 import { isSourcePath } from './shell-source-write.mjs';
 import { landsOutsideRepo } from './lands-outside-repo.mjs';
@@ -47,6 +47,7 @@ const BROKER_CLIENT = /^(?:submit|wait|watch|broker)\.mjs$/i;
 const BUILDS = /^builds$/i;
 const BUILDS_RUN = '--run';
 const ENV_ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const NODE_ASSIGNMENT = /(?:^|[\s;&|(){}"'`])NODE_[A-Za-z0-9_]*=/i;
 const KEYWORD_ONLY = /^(?:for|select|case|in|esac|done|fi|function|\}|\))$/;
 // A subshell or group opening before the command, alone or glued to it: `( cargo test`, `(cargo test`, `{ cargo test` (KIT-T1004).
 const GROUP_OPEN = /^[({]+/;
@@ -67,6 +68,12 @@ const leadingWords = (text) => {
     else return words;
   }
 };
+
+// node loads code through NODE_OPTIONS, NODE_PATH and NODE_REPL_EXTERNAL_MODULE: a line that sets any NODE_ variable anywhere
+// (a leading assignment, `export`, a quoted assignment), or runs under a hook environment whose NODE_OPTIONS preloads a module,
+// leaves a node call to be judged by what that code may write.
+const loadsCodeThroughEnvironment = (command) => NODE_ASSIGNMENT.test(command)
+  || nodeLoadedModules(shellArgs(process.env.NODE_OPTIONS || '')).length > 0;
 
 function dropGroupOpen(words) {
   const rest = words[0].replace(GROUP_OPEN, '');
@@ -142,7 +149,8 @@ function inertSegment(text, ctx) {
   if (!/^node$/i.test(leader)) return false;
   const args = words.slice(1);
   const script = nodeScriptName(args);
-  return KIT_TOOL.test(script) || isTestRun(args, ctx) || (!ctx.intoSource && (BROKER_CLIENT.test(script) || isKitRuntimeScript(nodeScriptPath(args), ctx.cwd)));
+  const byPath = !ctx.intoSource && !ctx.loadsCode && (BROKER_CLIENT.test(script) || isKitRuntimeScript(nodeScriptPath(args), ctx.cwd));
+  return KIT_TOOL.test(script) || isTestRun(args, ctx) || byPath;
 }
 
 function isInert(command, ctx) {
@@ -154,5 +162,5 @@ function isInert(command, ctx) {
 export function isInertCommand(command, { root, shell = '' } = {}) {
   const text = String(command || '');
   const cwd = commandCwd(text, root);
-  return isInert(text, { shell, root, cwd, intoSource: redirectsIntoSource(text, { root, shell, cwd }) });
+  return isInert(text, { shell, root, cwd, intoSource: redirectsIntoSource(text, { root, shell, cwd }), loadsCode: loadsCodeThroughEnvironment(text) });
 }

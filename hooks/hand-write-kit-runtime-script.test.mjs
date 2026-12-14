@@ -3,7 +3,7 @@
 // script anywhere else, a runtime script that is not a store writer, a redirect into source and a plain hand write still block.
 // Run: node hooks/hand-write-kit-runtime-script.test.mjs
 
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 
 import { ENV, cleanup, reporter, tmpDir } from './test-harness.mjs';
@@ -12,8 +12,9 @@ import { isKitRuntimeScript } from './lib/kit-runtime-script.mjs';
 
 const { ok, done } = reporter('hand-write-kit-runtime-script');
 
+const runtime = tmpDir('kit-runtime-');
+
 try {
-  const runtime = tmpDir('kit-runtime-');
   ENV.CLAUDE_KIT_RUNTIME = runtime;
   const published = join(runtime, 'abc1234');
   const scriptsDir = join(published, 'scripts');
@@ -51,12 +52,44 @@ try {
   ok('a runtime store script redirected into source is blamed', blamed(`node "${join(current, 'model-refresh.mjs')}" > src/a.mjs`));
   ok('a runtime store script chained with a hand-writing script is blamed', blamed(`node "${join(current, 'model-refresh.mjs')}" && node scratch.js`));
 
+  const refresh = join(current, 'model-refresh.mjs');
+  for (const assignment of ['NODE_OPTIONS="--require ./x.js"', 'NODE_PATH=./x', 'NODE_REPL_EXTERNAL_MODULE=./x.js']) {
+    ok(`${assignment.split('=')[0]} set before a runtime script is blamed`, blamed(`${assignment} node "${refresh}"`));
+  }
+  ok('an exported NODE_OPTIONS before a runtime script is blamed', blamed(`export NODE_OPTIONS="--require ./x.js" && node "${refresh}"`));
+  ok('CONTROL: a plain variable before a runtime script is not blamed', !blamed(`FOO=1 node "${refresh}"`));
+
+  const preload = join(tmpDir('kit-preload-'), 'preload.cjs');
+  writeFileSync(preload, '// preload\n');
+  ENV.NODE_OPTIONS = `--require ${preload.replace(/\\/g, '/')}`;
+  const preloaded = handWriteHarness();
+  const blamedUnderPreload = (() => {
+    const d = preloaded.fresh();
+    const r = preloaded.call(d, 'S1', `node "${refresh}"`, () => preloaded.rewrite(d, OTHER_WRITER));
+    return r.status === 2 && r.stderr.includes('src/a.mjs');
+  })();
+  delete ENV.NODE_OPTIONS;
+  ok('a hook environment whose NODE_OPTIONS preloads code blames a runtime script call', blamedUnderPreload);
+
+  const layoutFiles = [join(runtime, 'notasha', 'scripts'), join(published, 'sub', 'scripts'), join(`${runtime}-evil`, 'abc1234', 'scripts')];
+  for (const dir of layoutFiles) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'model-refresh.mjs'), '// lookalike\n');
+  }
+  const [notSha, deeper, sibling] = layoutFiles.map((dir) => join(dir, 'model-refresh.mjs'));
+  ok('a runtime folder that is no published copy is blamed', blamed(`node "${notSha}"`));
+  ok('a script nested deeper than <copy>/scripts is blamed', blamed(`node "${deeper}"`));
+  ok('a sibling folder named like the runtime is blamed', blamed(`node "${sibling}"`));
+  ok('a lookalike copy resolves to no kit script', !isKitRuntimeScript(notSha, elsewhere, { CLAUDE_KIT_RUNTIME: runtime })
+    && !isKitRuntimeScript(deeper, elsewhere, { CLAUDE_KIT_RUNTIME: runtime }) && !isKitRuntimeScript(sibling, elsewhere, { CLAUDE_KIT_RUNTIME: runtime }));
+
   const env = { CLAUDE_KIT_RUNTIME: runtime, HOME: dirname(runtime) };
   const homeWord = `$HOME/${relative(dirname(runtime), join(current, 'job-capability.mjs')).replace(/\\/g, '/')}`;
   ok('a $HOME-spelled runtime path resolves', isKitRuntimeScript(homeWord, elsewhere, env));
   ok('an unresolved variable path does not', !isKitRuntimeScript('$KIT/scripts/model-refresh.mjs', elsewhere, env));
   ok('a script outside the configured runtime does not', !isKitRuntimeScript(join(current, 'model-refresh.mjs'), elsewhere, { CLAUDE_KIT_RUNTIME: tmpDir('kit-empty-runtime-') }));
 } finally {
+  rmSync(`${runtime}-evil`, { recursive: true, force: true });
   cleanup();
 }
 
