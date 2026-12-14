@@ -19,7 +19,7 @@ export const KIT_STORE_SCRIPT = /^(?:model-refresh|job-capability)\.mjs$/i;
 const SCRIPTS_DIR = 'scripts';
 const CURRENT_COPY = 'current';
 const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/;
-const UNRESOLVED = /[$`*?%]/;
+const UNRESOLVED = /[$`*?%{}]/;
 
 export function isKitRuntimeScript(word, cwd, env = process.env) {
   const written = String(word || '').replace(HOME_PREFIX, () => env.HOME || homedir());

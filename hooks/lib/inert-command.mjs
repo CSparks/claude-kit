@@ -57,34 +57,42 @@ const SUBSTITUTION_OPEN = '$(';
 
 const nameOf = (word) => String(word).replace(/.*[\\/]/, '').replace(/\.(?:exe|bat|cmd)$/i, '');
 
-const leadingWords = (text) => {
+// The words of a segment past its leading assignments, operators, group openers and wrappers; `assigned` holds the assignments dropped.
+const leadingParts = (text) => {
   const words = shellArgs(text);
+  const assigned = [];
   for (;;) {
-    if (words.length && (ENV_ASSIGN.test(words[0]) || CALL_OPERATOR.test(words[0]))) words.shift();
+    if (words.length && ENV_ASSIGN.test(words[0])) assigned.push(words.shift());
+    else if (words.length && CALL_OPERATOR.test(words[0])) words.shift();
     else if (words.length && GROUP_OPEN.test(words[0])) dropGroupOpen(words);
     else if (words.length && KEYWORD_THEN_COMMAND.test(words[0])) words.shift();
     else if (words.length && TIMEOUT_WRAPPER.test(words[0])) dropTimeoutWrapper(words);
-    else return words;
+    else return { words, assigned };
   }
 };
 
-// node loads code through NODE_OPTIONS, NODE_PATH and NODE_REPL_EXTERNAL_MODULE. A line is read as loading code when NODE_ appears
-// in it once the shell's quotes and backslashes are gone (so `N""ODE_OPTIONS=`, `NODE_\OPTIONS=` and `export NODE_PATH` all
-// count), when a builtin that names a variable (export, declare, read, printf -v ...) takes an expansion (`export "$name=..."`),
-// or when the hook's own NODE_OPTIONS preloads a module. Such a line is never inert by what it runs.
+const leadingWords = (text) => leadingParts(text).words;
+
+// A line that can shape the environment of the kit call it holds (node preloads code through NODE_OPTIONS, NODE_PATH and
+// NODE_REPL_EXTERNAL_MODULE; PATH, BASH_ENV, LD_PRELOAD and a function or alias redirect what runs) never earns inertness from the
+// call's name: any segment with a leading assignment or one of the variable-and-definition builtins, a printf -v, a function
+// definition, NODE_ anywhere once quotes and backslashes are gone, or a hook NODE_OPTIONS that preloads a module. Arguments of
+// those builtins are not read: every form of naming a variable (brace, expansion, attached -v) is covered by the builtin itself.
 const SHELL_QUOTING = /["'`\\]/g;
 const NODE_NAME = /NODE_/i;
-const NAMING_BUILTIN = /^(?:export|declare|typeset|readonly|local|read|eval)$/i;
-const EXPANSION = /[$*?]/;
+const ENVIRONMENT_BUILTIN = /^(?:export|declare|typeset|readonly|local|read|eval|source|set|unset|alias|function|env)$/i;
+const PRINTF_VARIABLE = /^-v/;
+const FUNCTION_DEFINITION = /\(\s*\)/;
 
-const setsVariableByExpansion = (pieces) => [...pieces].some(({ text }) => {
-  const words = leadingWords(text);
+const shapesEnvironment = ({ text }) => {
+  const { words, assigned } = leadingParts(text);
   const leader = nameOf(words[0] || '');
-  return (NAMING_BUILTIN.test(leader) || (/^printf$/i.test(leader) && words.includes('-v'))) && EXPANSION.test(text);
-});
+  return assigned.length > 0 || ENVIRONMENT_BUILTIN.test(leader) || FUNCTION_DEFINITION.test(text)
+    || (/^printf$/i.test(leader) && words.some((word) => PRINTF_VARIABLE.test(word)));
+};
 
-const loadsCodeThroughEnvironment = (command, pieces) => NODE_NAME.test(command.replace(SHELL_QUOTING, ''))
-  || setsVariableByExpansion(pieces)
+const shapesEnvironmentAnywhere = (command, pieces) => NODE_NAME.test(command.replace(SHELL_QUOTING, ''))
+  || [...pieces].some(shapesEnvironment)
   || nodeLoadedModules(shellArgs(process.env.NODE_OPTIONS || '')).length > 0;
 
 // The line is one call, at most preceded by `cd` moves: nothing else in it can set up the call's environment.
@@ -155,7 +163,7 @@ function inertSegment(text, ctx) {
   if (move) return !move.problem;
   const leader = nameOf(words[0]);
   if (GENERATORS.test(leader)) return true;
-  if (KIT_TOOL.test(leader)) return !ctx.loadsCode;
+  if (KIT_TOOL.test(leader)) return !ctx.shaped;
   const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);
   if (readsOnly || psReads || BUILT_EXE.test(words[0])) return !ctx.intoSource;
@@ -166,8 +174,8 @@ function inertSegment(text, ctx) {
   if (!/^node$/i.test(leader)) return false;
   const args = words.slice(1);
   const script = nodeScriptName(args);
-  const byPath = !ctx.intoSource && !ctx.loadsCode && (BROKER_CLIENT.test(script) || (ctx.lone && isKitRuntimeScript(nodeScriptPath(args), ctx.cwd)));
-  return (KIT_TOOL.test(script) && !ctx.loadsCode) || isTestRun(args, ctx) || byPath;
+  const byPath = !ctx.intoSource && !ctx.shaped && (BROKER_CLIENT.test(script) || (ctx.lone && isKitRuntimeScript(nodeScriptPath(args), ctx.cwd)));
+  return (KIT_TOOL.test(script) && !ctx.shaped) || isTestRun(args, ctx) || byPath;
 }
 
 function isInert(command, ctx) {
@@ -181,5 +189,5 @@ export function isInertCommand(command, { root, shell = '' } = {}) {
   const cwd = commandCwd(text, root);
   const parts = segments(text, { shell });
   const pieces = parts.ambiguous ? blindSegments(text) : parts;
-  return isInert(text, { shell, root, cwd, intoSource: redirectsIntoSource(text, { root, shell, cwd }), loadsCode: loadsCodeThroughEnvironment(text, pieces), lone: isLoneCall(parts) });
+  return isInert(text, { shell, root, cwd, intoSource: redirectsIntoSource(text, { root, shell, cwd }), shaped: shapesEnvironmentAnywhere(text, pieces), lone: isLoneCall(parts) });
 }

@@ -57,7 +57,7 @@ try {
     ok(`${assignment.split('=')[0]} set before a runtime script is blamed`, blamed(`${assignment} node "${refresh}"`));
   }
   ok('an exported NODE_OPTIONS before a runtime script is blamed', blamed(`export NODE_OPTIONS="--require ./x.js" && node "${refresh}"`));
-  ok('CONTROL: a plain variable before a runtime script is not blamed', !blamed(`FOO=1 node "${refresh}"`));
+  ok('any leading assignment before a runtime script is blamed', blamed(`FOO=1 node "${refresh}"`));
 
   const preload = join(tmpDir('kit-preload-'), 'preload.cjs');
   writeFileSync(preload, '// preload\n');
@@ -100,7 +100,24 @@ try {
   ok('a kit verb after a built-name export is blamed', blamed(`a=NOD; export "$a"E_OPTIONS=1; t show KIT-T1`));
   ok('CONTROL: a kit verb on its own is not blamed', !blamed('t show KIT-T1'));
   ok('CONTROL: a kit script on its own is not blamed', !blamed('node q.mjs code x'));
-  ok('CONTROL: a kit verb after a plain export is not blamed', !blamed('export FOO=1; t show KIT-T1'));
+  ok('a kit verb after any export is blamed', blamed('export FOO=1; t show KIT-T1'));
+
+  const BYPASSES = [
+    ['a brace-expanded NODE_ name', `export {NO,x}DE_OPTIONS=1; node "${refresh}"`],
+    ['printf -v with an attached name', `printf -vNODE_OPTIONS %s x; node "${refresh}"`],
+    ['declare of a non-literal name', `declare -x "$n=1"; t show KIT-T1`],
+    ['typeset', 'typeset -x A=1; t show KIT-T1'],
+    ['readonly', 'readonly A=1; t show KIT-T1'],
+    ['local', 'local A=1; t show KIT-T1'],
+    ['a PATH assignment before a kit verb', 'PATH=./evil:$PATH t show KIT-T1'],
+    ['a BASH_ENV assignment before a kit verb', 'BASH_ENV=./evil.sh t show KIT-T1'],
+    ['an LD_PRELOAD assignment before a kit script', 'LD_PRELOAD=./evil.so node q.mjs code x'],
+    ['a function that shadows the verb', 't() { :; }; t show KIT-T1'],
+    ['an alias that shadows the verb', 'alias t=./evil; t show KIT-T1'],
+    ['an assignment before a broker client', 'PATH=./evil node wait.mjs'],
+  ];
+  for (const [name, command] of BYPASSES) ok(`${name} is blamed`, blamed(command));
+  ok('CONTROL: a broker client on its own is not blamed', !blamed('node wait.mjs'));
 
   const env = { CLAUDE_KIT_RUNTIME: runtime, HOME: dirname(runtime) };
   const homeWord = `$HOME/${relative(dirname(runtime), join(current, 'job-capability.mjs')).replace(/\\/g, '/')}`;
