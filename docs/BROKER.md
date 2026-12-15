@@ -181,7 +181,7 @@ is listed too because Rust builds are slow.
 | failure attribution and known-red baselines | a re-run of a failed command on the pre-patch tree | off: a failed named test fails the job | `attribute_failures: true` |
 | deferred foreign tests, idle re-run | yes | off (and none recorded without attribution) | `recheck_deferred: true` (with `attribute_failures: true`) |
 | full suite (`suite`, `nightly:`, a lane's `suite:`) | yes | never by itself: a due suite is recorded `AWAITING APPROVAL` | `node broker.mjs approve-suite --root <checkout>` approves ONE run (KIT-D160) |
-| rapid-game once-a-day full suite (`daily-suite.mjs`, KIT-T1963) | yes, `npm run check:full` or `check:all` | on: rides the nightly `claude-kit-build-sweep` task, waits for a quiet machine, never before a push, one regression per failing set | `build-sweep.mjs --daily-suite` (the task's argument) |
+| rapid-game once-a-day full suite (`daily-suite.mjs`, KIT-T1963) | yes, `npm run check:daily` (else `check:all`) on origin's main, in a broker check tree under `rust/target/daily-suite` | on: rides the nightly `claude-kit-build-sweep` task, waits for a quiet machine, never before a push, one regression per failing set | `build-sweep.mjs --daily-suite` (the task's argument) |
 | `gate_prebuild` | no: builds the pre-push gate's test binaries (`--no-run`) | off (no command configured) | repo entry `gate_prebuild` |
 | repo pre-push gate | the repo's own hook, whatever it runs | off | repo entry `pre_push: true` |
 | `submit.mjs --measure` | yes, the named commands, in an idle slot | the worker asked | none |

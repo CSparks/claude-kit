@@ -1,7 +1,7 @@
 ---
 id: KIT-D162
 title: No test gate on commit: a commit or landing never waits on a test run, because projects share one machine
-summary: Superseded by KIT-D195 (2026-12-15): the tests covering what a change touched run before its commit; no full suite at commit or push.
+summary: Chris 2026-11-11 - committing must not be gated on running tests; several projects share this machine and the runs are too taxing (superseded by KIT-D195)
 date: 2026-11-11
 supersedes: 
 source: Chris 2026-11-11, road-generator session (d7f52e60)

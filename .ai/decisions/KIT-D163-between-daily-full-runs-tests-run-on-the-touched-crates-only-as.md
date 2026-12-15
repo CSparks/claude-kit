@@ -1,7 +1,7 @@
 ---
 id: KIT-D163
 title: Between daily full runs, tests run on the touched crates only, as needed and never implicitly; the kit publish is covered by the no-test-gate rule (extends KIT-D162)
-summary: Superseded by KIT-D195 (2026-12-15): what a change touched is tested before its commit; no full suite at commit or push; full suite about daily on a quiet machine.
+summary: Chris 2026-11-11 - confirms the kit publish counts as a commit gate; between daily full runs tests run on the touched crates, when needed, started deliberately and never as an implicit step (superseded by KIT-D195)
 date: 2026-11-11
 supersedes: 
 source: Chris 2026-11-11, road-generator session (d7f52e60)

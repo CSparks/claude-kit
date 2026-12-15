@@ -32,11 +32,18 @@ function project(scripts = { 'check:all': RED_WHILE_BAD }) {
     root, fileBug: (b) => (bugs.push(b), true), othersBuilding: () => false,
     clock: () => time, sleep: (ms) => { time += ms; }, pollMs: 100, ...over,
   });
+  const remote = mkdtempSync(join(tmpdir(), 'kit-daily-origin-'));
+  const publishThenRewind = () => {
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+    git('remote', 'add', 'origin', remote);
+    git('push', '-q', 'origin', 'main');
+    git('reset', '-q', '--hard', 'HEAD~1');
+  };
   const done = () => {
     delete process.env.CLAUDE_KIT_SWEEP_HOME;
-    for (const d of [root, home]) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+    for (const d of [root, home, remote]) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
   };
-  return { root, home, bugs, commit, run, done };
+  return { root, home, bugs, commit, run, done, publishThenRewind };
 }
 
 test('a quiet machine runs check:all with no approval: green files nothing, red files one regression', () => {
@@ -57,11 +64,33 @@ test('a quiet machine runs check:all with no approval: green files nothing, red 
   } finally { p.done(); }
 });
 
-test('check:full is preferred over check:all when the project has it', () => {
-  const p = project({ 'check:all': 'node -e "process.exit(1)"', 'check:full': 'node -e "0"' });
+test('check:daily is preferred over check:all when the project has it', () => {
+  const p = project({ 'check:all': 'node -e "process.exit(1)"', 'check:daily': 'node -e "0"' });
   try {
     assert.equal(p.run().status, 'passed');
     assert.deepEqual(p.bugs, []);
+  } finally { p.done(); }
+});
+
+test('uncommitted work in the checkout neither blocks the run nor reaches it', () => {
+  const p = project();
+  try {
+    p.commit('lib.rs', 'ok');
+    writeFileSync(join(p.root, 'lib.rs'), 'half-written');
+    writeFileSync(join(p.root, 'bad.txt'), 'uncommitted');
+    assert.equal(p.run().status, 'passed');
+    assert.equal(readFileSync(join(p.root, 'lib.rs'), 'utf8'), 'half-written');
+    assert.equal(readFileSync(join(p.root, 'bad.txt'), 'utf8'), 'uncommitted');
+  } finally { p.done(); }
+});
+
+test('the run tests origin main even when the checkout lags behind it', () => {
+  const p = project();
+  try {
+    p.commit('bad.txt', 'x');
+    p.publishThenRewind();
+    assert.equal(p.run().status, 'failed');
+    assert.equal(p.bugs.length, 1);
   } finally { p.done(); }
 });
 

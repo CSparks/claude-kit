@@ -1,7 +1,7 @@
 ---
 id: KIT-D161
 title: Targeted, compartmentalised tests run freely; a full run is nagged daily and started only by the maintainer, never automatically (amends KIT-D160)
-summary: Superseded by KIT-D195 (2026-12-15): the full suite runs about once a day on a quiet machine as a scheduled run; targeted tests of touched code still run freely.
+summary: Chris 2026-11-11 - targeted suites for the code being worked on are fine and must be compartmentalised to keep builds short; a daily nag asks for at least one full run; the full run is never automatic (superseded by KIT-D195)
 date: 2026-11-11
 supersedes: 
 source: Chris 2026-11-11, road-generator session (d7f52e60)

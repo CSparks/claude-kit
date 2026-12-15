@@ -4,7 +4,7 @@
 //
 //   prepareCheckTree(cfg, repo, { kind }) -> { cfg, cwd } | { error }   (kind 'check' by default; precheck.mjs keeps its own 'precheck' tree)
 //     cfg: `cfg` with root moved to the check root, so every join(cfg.root, path) lands in the check tree;
-//     cwd: the repo's directory in it, synced to the live checkout's HEAD (a submodule repo: its own HEAD).
+//     cwd: the repo's directory in it, synced to `base` when given, else to the live checkout's HEAD (a submodule repo: its own HEAD).
 //     Submodules of the repo are worktrees of their own repos, at the sha HEAD records for them.
 //   A project's `.ai` is linked in (a junction) when the tree does not carry it, so the pre-write gate reads the same config.
 //
@@ -43,10 +43,10 @@ function linkProjectStore(cfg, root) {
   try { symlinkSync(store, link, 'junction'); } catch { /* the gate then sees an unadopted tree and passes; the live run is unaffected */ }
 }
 
-export function prepareCheckTree(cfg, repo, { kind = 'check' } = {}) {
+export function prepareCheckTree(cfg, repo, { kind = 'check', base: asked = null } = {}) {
   try {
     const live = join(cfg.root, repo.path);
-    const base = revParse(live, 'HEAD');
+    const base = asked || revParse(live, 'HEAD');
     if (!base) return { error: `${live} has no HEAD` };
     const root = treeRoot(cfg, repo, kind);
     const cwd = join(root, repo.path);
