@@ -7,6 +7,8 @@
 //
 //   handWrites(root, sid) -> Set of flagged paths
 //   addHandWrites(root, sid, rels, now?) / clearHandWrite(root, sid, rel)
+//   withdrawHandWrites(root, sid, rels, flaggedAt) -> drop the entries of `rels` still flagged at `flaggedAt`, so a flag
+//     another call of the session raised since stays
 //   pendingHandWrites(root, sid, paths) -> the flagged paths of `paths` a commit may not carry yet
 
 import { existsSync } from 'node:fs';
@@ -51,6 +53,13 @@ export function addHandWrites(root, sid, rels, now = Date.now()) {
   const { files, at } = stateOf(root, sid);
   const merged = [...new Set([...files, ...rels])].slice(-HAND_WRITES_MAX);
   save(root, sid, merged, { ...at, ...Object.fromEntries(rels.map((r) => [r, now])) });
+}
+
+export function withdrawHandWrites(root, sid, rels, flaggedAt) {
+  if (!sid || !rels.length) return;
+  const { files, at } = stateOf(root, sid);
+  const gone = new Set(rels.filter((rel) => at[rel] === flaggedAt));
+  if (gone.size) save(root, sid, files.filter((f) => !gone.has(f)), at);
 }
 
 export function clearHandWrite(root, sid, rel) {

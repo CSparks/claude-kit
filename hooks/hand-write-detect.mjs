@@ -8,8 +8,9 @@
 // file, and so is a file whose content an Edit or Write of any session left during the call (the accepted-writes
 // ledger, tool-write-record.mjs): another writer's concurrent edit, judged by pre-write, never the call's (KIT-T888).
 // A file holding another writer's predicted content whose confirmation has not landed yet waits for it (lib/settle-writes.mjs, KIT-T1010).
-// A Codex session writes outside these hooks: a change its logged patches wholly account for is not the call's either, and a patch
-// it is still applying is waited for (lib/codex-writes.mjs, KIT-T735).
+// A Codex session writes outside these hooks: a change its logged patches wholly account for is not reported, and a patch it is
+// still applying is waited for (lib/codex-writes.mjs, KIT-T735). That record only silences the block: the file stays ledgered,
+// so the commit is still refused (KIT-T1945).
 // A file git put back (content equal to HEAD, a blob a reachable commit holds for that path or an earlier Edit's content, in a call that runs git) is no write either
 // (lib/restored-content.mjs, KIT-T982), and so is a byte-identical git rename (lib/identical-renames.mjs, KIT-T991), and so is a
 // file git put back to its latest confirmed Edit or Write content, by this call or another writer during it (KIT-T1736).
@@ -20,7 +21,8 @@ import { payload, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mj
 import { clearTurnState, readTurnState, writeTurnState } from './lib/turn-state.mjs';
 import { snapshotDirty, handWrittenSources, headOf, contentHashOf } from './lib/shell-snapshot.mjs';
 import { ignoreSnapshot } from './lib/ignore-state.mjs';
-import { addHandWrites } from './lib/hand-writes.mjs';
+import { addHandWrites, handWrites, withdrawHandWrites } from './lib/hand-writes.mjs';
+import { hookLimitMs } from './lib/hook-limits.mjs';
 import { toolWriteProves, writerId } from './lib/tool-writes.mjs';
 import { restoredSources, restoresLastToolWrite } from './lib/restored-content.mjs';
 import { hasPendingPrediction, settleOwned, settleMsFromEnv } from './lib/settle-writes.mjs';
@@ -32,6 +34,12 @@ import { shellOfTool } from './lib/shell-segments.mjs';
 
 const CHECK = 'source-shell-write';
 const SHOWN_MAX = 10;
+// One deadline for every wait of the hook: its launcher ends it at its time limit and fails open (hook-limits.mjs). What is
+// left after the waits pays for the checks and the report.
+const REPORT_RESERVE_MS = 4000;
+const LIMIT_MS = hookLimitMs('hand-write-detect.mjs');
+const DEADLINE = Date.now() + LIMIT_MS - Math.min(REPORT_RESERVE_MS, LIMIT_MS / 2);
+const left = (wantedMs) => Math.max(0, Math.min(wantedMs, DEADLINE - Date.now()));
 // A snapshot git could not take names no file: the check refuses what it cannot judge (KIT-T1271).
 function couldNotComplete(reason) {
   process.stderr.write(`
@@ -82,13 +90,20 @@ try {
   } catch (e) {
     couldNotComplete(String((e && e.message) || e));
   }
-  const unowned = await settleOwned(candidates, { pending: awaitsConfirmation, proven: toolWrote, maxMs: settleMsFromEnv() });
+  // Ledgered before any wait: a hook ended at its time limit leaves every file it had not cleared refused at commit.
+  const flaggedAt = Date.now();
+  const flagged = handWrites(root, sid);
+  const unflagged = candidates.filter((rel) => !flagged.has(rel));
+  addHandWrites(root, sid, unflagged, flaggedAt);
+  const unowned = await settleOwned(candidates, { pending: awaitsConfirmation, proven: toolWrote, maxMs: left(settleMsFromEnv()) });
+  const restored = restoredSources(root, unowned, command, { session: sid });
+  const hand = unmovedHandWrites(root, unowned.filter((rel) => !restored.has(rel) && !restoresLastToolWrite(root, rel)));
+  withdrawHandWrites(root, sid, unflagged.filter((rel) => !hand.includes(rel)), flaggedAt);
+  // A Codex record lies where this call could have written it, so it silences the block and leaves the file ledgered.
   const codexWrote = (rel) => codexAccounts(root, rel, { sinceMs: since, signature: (before.files || {})[rel], head: before.head || '' });
-  const changed = await settleOwned(unowned, {
-    pending: () => codexBusy(root, since), proven: codexWrote, pollMs: CODEX_POLL_MS, maxMs: Math.min(settleMsFromEnv(), CODEX_SETTLE_MAX_MS),
+  const written = await settleOwned(hand, {
+    pending: () => codexBusy(root, since), proven: codexWrote, pollMs: CODEX_POLL_MS, maxMs: left(Math.min(settleMsFromEnv(), CODEX_SETTLE_MAX_MS)),
   });
-  const restored = restoredSources(root, changed, command, { session: sid });
-  const written = unmovedHandWrites(root, changed.filter((rel) => !restored.has(rel) && !restoresLastToolWrite(root, rel)));
   if (written.length) {
     addHandWrites(root, sid, written);
     const shown = written.slice(0, SHOWN_MAX);

@@ -5,17 +5,23 @@
 
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { setTimeout as pause } from 'node:timers/promises';
 
-import { cleanup, git, reporter } from './test-harness.mjs';
+import { ENV, HOOKS, cleanup, git, reporter } from './test-harness.mjs';
 import { handWriteHarness } from './hand-write-harness.mjs';
 
 const { ok, done } = reporter('hand-write-codex-writes');
 
 const MINUTE_MS = 60000;
 const RECORD_DELAY_MS = 700;
+// Shorter than the longest wait for a Codex record, so an unbounded wait is ended by the launcher.
+const TIGHT_LIMIT_MS = 7000;
+const RECORD_WITHIN_MS = 6000;
+const POLL_MS = 100;
 
 try {
-  const { codexHome, spawnHook, spawnHookAsync, call, commit, fresh } = handWriteHarness();
+  const { state, codexHome, spawnHook, spawnHookAsync, call, commit, fresh } = handWriteHarness();
   const sessions = join(codexHome, 'sessions', '2026', '12', '14');
   mkdirSync(sessions, { recursive: true });
 
@@ -44,15 +50,19 @@ try {
     const d = fresh();
     arrange(d);
     const session = codex(d);
-    const r = call(d, `S${serial}`, command, () => action(d, session));
-    return { d, r, sid: `S${serial}`, blames: (rel) => r.status === 2 && r.stderr.includes(rel) };
+    const sid = `S${serial}`;
+    const r = call(d, sid, command, () => action(d, session));
+    return { d, r, sid, blames: (rel) => r.status === 2 && r.stderr.includes(rel) };
   };
   const clean = ({ r }) => r.status === 0 && !r.stderr.includes('HAND WRITE');
 
   const READ_ONLY = 'node target/scratch/read.mjs';
   const quiet = run(READ_ONLY, patchA);
   ok('a read-only script is not blamed for a file Codex patched during it', clean(quiet), quiet.r.stderr);
-  ok('and the session is not held to that file at commit', !commit(quiet.d, quiet.sid, ['src/a.mjs']).out.includes('KIT-T706'));
+  ok('and the file stays held at commit: a Codex record silences the block, never the commit (KIT-T1945)',
+    commit(quiet.d, quiet.sid, ['src/a.mjs']).out.includes('KIT-T706'));
+  const forged = run('node forge.js', (d) => { put(d, 'src/a.mjs', A9); codex(d).change('src/a.mjs', set('a', 1, 9)); });
+  ok('KIT-T1945: a call that writes a file and forges a rollout for it gains no commit', commit(forged.d, forged.sid, ['src/a.mjs']).out.includes('KIT-T706'));
   const dirty = run(READ_ONLY, (d, s) => { put(d, 'src/a.mjs', A9); s.change('src/a.mjs', set('a', 5, 9)); },
     (d) => put(d, 'src/a.mjs', 'export const a = 5;\n'));
   ok('the same for a file already dirty before the call', clean(dirty), dirty.r.stderr);
@@ -124,6 +134,43 @@ try {
   const never = await lagged(false);
   ok('CONTROL: an open Codex call that logs nothing leaves the change blamed, and the message says Codex is writing',
     never.status === 2 && never.stderr.includes('src/a.mjs') && /Codex session/.test(never.stderr), never.stderr);
+
+  // KIT-T1945: the hook runs under compat-run's time limit, and a hook it ends fails open.
+  const hookEnv = (extra) => ({ ...ENV, CLAUDE_KIT_TURN_STATE: state, CODEX_HOME: codexHome, ...extra });
+  const startPost = (script, args, extra) => {
+    const d = fresh();
+    const sid = `T${++serial}`;
+    const input = { session_id: sid, tool_use_id: 'slow', tool_input: { command: 'node scratch.js' } };
+    spawnHook('hand-write-detect.mjs', { ...input, hook_event_name: 'PreToolUse' }, d);
+    codex(d).open();
+    put(d, 'src/a.mjs', A9);
+    const child = spawn(process.execPath, [join(HOOKS, script), ...args], { cwd: d, env: hookEnv(extra) });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const closed = new Promise((resolve) => { child.on('close', (status) => resolve({ status, stderr })); });
+    child.stdin.end(JSON.stringify({ ...input, hook_event_name: 'PostToolUse', tool_response: {} }));
+    return { d, sid, child, closed };
+  };
+
+  const tight = startPost('compat-run.mjs', ['hand-write-detect.mjs'], {
+    CLAUDE_KIT_HOOK_LIMIT_MS: String(TIGHT_LIMIT_MS), CLAUDE_KIT_WRITE_SETTLE_MS: String(MINUTE_MS),
+  });
+  const inTime = await tight.closed;
+  ok('KIT-T1945: a hand write beside a busy Codex session is still reported inside the hook\'s time limit',
+    inTime.status === 2 && inTime.stderr.includes('src/a.mjs') && !inTime.stderr.includes('failing open'), inTime.stderr);
+
+  const killed = startPost('hand-write-detect.mjs', [], {
+    CLAUDE_KIT_HOOK_LIMIT_MS: String(MINUTE_MS), CLAUDE_KIT_WRITE_SETTLE_MS: String(MINUTE_MS),
+  });
+  process.env.CLAUDE_KIT_TURN_STATE = state;
+  const { handWrites } = await import('./lib/hand-writes.mjs');
+  const { gitRoot } = await import('./lib.mjs');
+  const until = Date.now() + RECORD_WITHIN_MS;
+  while (!handWrites(gitRoot(killed.d), killed.sid).has('src/a.mjs') && Date.now() < until) await pause(POLL_MS);
+  killed.child.kill();
+  await killed.closed;
+  ok('KIT-T1945: a hook killed while it waits has already recorded the file, so the commit is refused',
+    commit(killed.d, killed.sid, ['src/a.mjs']).out.includes('KIT-T706'));
 } finally {
   cleanup();
 }
