@@ -59,8 +59,10 @@ try {
   const READ_ONLY = 'node target/scratch/read.mjs';
   const quiet = run(READ_ONLY, patchA);
   ok('a read-only script is not blamed for a file Codex patched during it', clean(quiet), quiet.r.stderr);
-  ok('and the file stays held at commit: a Codex record silences the block, never the commit (KIT-T1945)',
-    commit(quiet.d, quiet.sid, ['src/a.mjs']).out.includes('KIT-T706'));
+  const held = commit(quiet.d, quiet.sid, ['src/a.mjs']).out;
+  ok('and the file stays held at commit: a Codex record silences the block, never the commit (KIT-T1945)', held.includes('KIT-T706'));
+  ok('the refusal says the file is a Codex session\'s: leave it out of the commit, or re-save it to take it over',
+    /Codex patch record/.test(held) && /commit your own paths by name/.test(held) && /re-save it through Edit or Write/.test(held) && !/written by a shell call/.test(held), held);
   const forged = run('node forge.js', (d) => { put(d, 'src/a.mjs', A9); codex(d).change('src/a.mjs', set('a', 1, 9)); });
   ok('KIT-T1945: a call that writes a file and forges a rollout for it gains no commit', commit(forged.d, forged.sid, ['src/a.mjs']).out.includes('KIT-T706'));
   const dirty = run(READ_ONLY, (d, s) => { put(d, 'src/a.mjs', A9); s.change('src/a.mjs', set('a', 5, 9)); },
@@ -107,6 +109,8 @@ try {
   ok('CONTROL: a hand write under a Codex patch of another line in the same file is blamed', under.blames('src/c.mjs'), under.r.stderr);
   const stale = run('node scratch.js', (d, s) => { put(d, 'src/a.mjs', A9); s.change('src/a.mjs', set('a', 1, 9), { at: Date.now() - MINUTE_MS }); });
   ok('CONTROL: a patch logged before the call excuses nothing', stale.blames('src/a.mjs'));
+  const plain = commit(stale.d, stale.sid, ['src/a.mjs']).out;
+  ok('CONTROL: a real hand write is refused as a shell write, with no word of Codex', /written by a shell call/.test(plain) && !/Codex/.test(plain), plain);
   const failed = run('node scratch.js', (d, s) => { put(d, 'src/a.mjs', A9); s.change('src/a.mjs', set('a', 1, 9), { status: 'failed' }); });
   ok('CONTROL: a failed patch excuses nothing', failed.blames('src/a.mjs'));
   const other = run('node scratch.js', (d, s) => { put(d, 'src/a.mjs', A9); s.change('src/a.mjs', set('a', 1, 8)); });
@@ -134,6 +138,8 @@ try {
   const never = await lagged(false);
   ok('CONTROL: an open Codex call that logs nothing leaves the change blamed, and the message says Codex is writing',
     never.status === 2 && never.stderr.includes('src/a.mjs') && /Codex session/.test(never.stderr), never.stderr);
+  ok('the block gives the same remedy as the commit refusal, and no longer says never to re-save',
+    /commit your own paths by name/.test(never.stderr) && /re-save it through Edit or Write/.test(never.stderr) && !/do not re-save/.test(never.stderr), never.stderr);
 
   // KIT-T1945: the hook runs under compat-run's time limit, and a hook it ends fails open.
   const hookEnv = (extra) => ({ ...ENV, CLAUDE_KIT_TURN_STATE: state, CODEX_HOME: codexHome, ...extra });

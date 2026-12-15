@@ -16,12 +16,13 @@
 // file git put back to its latest confirmed Edit or Write content, by this call or another writer during it (KIT-T1736).
 // A snapshot that cannot be taken (git status fails in an adopted repo) is a check that could not complete: Post exits 2 and says so
 // (KIT-T1271). Check-id source-shell-write. Post exits 2 to show the message. No-ops on unadopted repos; any other error fails open.
+// Ended at its time limit the check refuses: compat-run speaks for it (lib/hand-write-timeout.mjs, KIT-T1945).
 
 import { payload, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mjs';
 import { clearTurnState, readTurnState, writeTurnState } from './lib/turn-state.mjs';
 import { snapshotDirty, handWrittenSources, headOf, contentHashOf } from './lib/shell-snapshot.mjs';
 import { ignoreSnapshot } from './lib/ignore-state.mjs';
-import { addHandWrites, withdrawHandWrites } from './lib/hand-writes.mjs';
+import { addHandWrites, holdRemedy, noteCodexAccounted, snapshotSlot, withdrawHandWrites } from './lib/hand-writes.mjs';
 import { hookLimitMs } from './lib/hook-limits.mjs';
 import { toolWriteProves, writerId } from './lib/tool-writes.mjs';
 import { restoredSources, restoresLastToolWrite } from './lib/restored-content.mjs';
@@ -50,14 +51,12 @@ ${excludeFooter(CHECK)}`);
   process.exit(2);
 }
 
-const slotOf = (sid, id) => `hwsnap-${String(sid).replace(/[^A-Za-z0-9_-]/g, '_')}-${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}`;
-
 try {
   const p = await payload();
   const sid = p.session_id;
   const root = gitRoot();
   if (!sid || !adopted(root)) process.exit(0);
-  const slot = slotOf(sid, p.tool_use_id || 'call');
+  const slot = snapshotSlot(sid, p.tool_use_id || 'call');
   const isPost = p.hook_event_name === 'PostToolUse' || (p.hook_event_name === undefined && p.tool_response !== undefined);
 
   if (!isPost) {
@@ -71,11 +70,12 @@ try {
     process.exit(0);
   }
 
+  // The snapshot stays until the comparison is over: a launcher that ends the hook before then holds the call as unjudged.
   const before = readTurnState(root, slot);
-  clearTurnState(root, slot);
   if (!before) process.exit(0);
   const command = String((p.tool_input && p.tool_input.command) || '');
   if (before.failed) {
+    clearTurnState(root, slot);
     if (isInertCommand(command, { root, shell: shellOfTool(p.tool_name) })) process.exit(0);
     couldNotComplete(before.failed);
   }
@@ -94,6 +94,7 @@ try {
   // flags are this call's own, so a call running beside it can withdraw none of them, nor this one theirs.
   const owner = `${slot}:${process.pid}`;
   addHandWrites(root, sid, candidates, Date.now(), owner);
+  clearTurnState(root, slot);
   const unowned = await settleOwned(candidates, { pending: awaitsConfirmation, proven: toolWrote, maxMs: left(settleMsFromEnv()) });
   const restored = restoredSources(root, unowned, command, { session: sid });
   const hand = unmovedHandWrites(root, unowned.filter((rel) => !restored.has(rel) && !restoresLastToolWrite(root, rel)));
@@ -103,18 +104,17 @@ try {
   const written = await settleOwned(hand, {
     pending: () => codexBusy(root, since), proven: codexWrote, pollMs: CODEX_POLL_MS, maxMs: left(Math.min(settleMsFromEnv(), CODEX_SETTLE_MAX_MS)),
   });
+  noteCodexAccounted(root, sid, hand.filter((rel) => !written.includes(rel)), owner);
   if (written.length) {
     // Flagged again at the report, so a confirmation that arrived during the waits lapses nothing.
     addHandWrites(root, sid, written, Date.now(), owner);
     const shown = written.slice(0, SHOWN_MAX);
-    const codexNote = codexBusy(root, since)
-      ? '\n  A Codex session is writing in this checkout. A file this call did not write is its file: leave it, do not re-save it.'
-      : '';
+    const codex = codexBusy(root, since);
     process.stderr.write(`
 HAND WRITE: this shell call changed source by hand (check-id ${CHECK}, KIT-T706):
-${shown.map((f) => `  ${f}`).join('\n')}${written.length > shown.length ? `\n  +${written.length - shown.length} more` : ''}${codexNote}
+${shown.map((f) => `  ${f}`).join('\n')}${written.length > shown.length ? `\n  +${written.length - shown.length} more` : ''}${codex ? '\n  A Codex session is writing in this checkout: a listed file this call did not write is its file.' : ''}
   Source changes through Edit and Write, where the pre-write gate checks file length, comment prose and literals.
-  Re-save each file through Edit or Write: a commit holding it is refused until you do.
+${holdRemedy({ codex }).map((line) => `  ${line}`).join('\n')}
   Generated output a tool writes (cargo, a formatter, a codegen) is not a hand write: run the tool.
 ${excludeFooter(CHECK)}`);
     process.exit(2);

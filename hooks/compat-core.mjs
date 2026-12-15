@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { excludedAmong } from './lib/excluded-trees.mjs';
-import { hookLimitMs } from './lib/hook-limits.mjs';
+import { failsClosed, hookLimitMs } from './lib/hook-limits.mjs';
 import { checkIdOf } from './lib/blocks-hit.mjs';
 import { recordHeartbeat } from './lib/gate-heartbeat.mjs';
 import { recordBlock } from './lib/gate-strictness.mjs';
@@ -54,6 +54,19 @@ function failOpen(scriptName, limitMs) {
 }
 
 const timedOut = (result) => result.error?.code === 'ETIMEDOUT';
+
+// A hook that fails closed refuses at its limit when what it left unjudged could have mattered; every other one fails open.
+async function endAtLimit(scriptName, payload, limitMs) {
+  if (failsClosed(scriptName)) {
+    const { timeoutRefusal } = await import('./lib/hand-write-timeout.mjs');
+    const refusal = timeoutRefusal(payload);
+    if (refusal) {
+      process.stderr.write(refusal);
+      process.exit(2);
+    }
+  }
+  failOpen(scriptName, limitMs);
+}
 
 function safeJson(raw) {
   try {
@@ -246,7 +259,7 @@ export async function main() {
   const started = Date.now();
   const limitMs = hookLimitMs(scriptName);
   const { raw, complete } = await readStdin(limitMs);
-  if (!complete) failOpen(scriptName, limitMs);
+  if (!complete) await endAtLimit(scriptName, null, limitMs);
   const payload = safeJson(raw);
   // An excluded tree (KIT-T447) never runs a hook: the session's cwd, the launcher's cwd and
   // the file a tool is about to touch are all checked, and a hit exits silently.
@@ -264,7 +277,7 @@ export async function main() {
   const failed = results.find((result) => !timedOut(result) && (result.error || (result.status ?? 1) !== 0));
   if (hung && !failed) {
     for (const result of results.filter((r) => !timedOut(r))) if (result.stdout) process.stdout.write(result.stdout);
-    failOpen(scriptName, limitMs);
+    await endAtLimit(scriptName, payload, limitMs);
   }
 
   if (!isCodex || failed) {

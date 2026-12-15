@@ -1,6 +1,7 @@
 // hook-limits.mjs — the wall-clock limit of every hook run through compat-run (KIT-T1289).
 //
 //   hookLimitMs(script, env?) -> ms a hook may live, stdin read included
+//   failsClosed(script)       -> true when a hook ended at that limit refuses instead of failing open
 //
 // A hook is a short gate: DEFAULT_LIMIT_MS. A hook that lists processes, fetches, pushes, lints or
 // indexes declares the longer LONG_LIMIT_MS by name in LONG_HOOKS, kept under the 5-minute ceiling
@@ -27,6 +28,11 @@ const LONG_HOOKS = new Set([
   'orphan-reaper.mjs',
   'sync-data.mjs',
 ]);
+
+// A hook ended at its limit lets the call through, unless it is named here: then the launcher refuses (KIT-T1945).
+const FAIL_CLOSED_HOOKS = new Set(['hand-write-detect.mjs']);
+
+export const failsClosed = (script) => FAIL_CLOSED_HOOKS.has(script);
 
 export function hookLimitMs(script, env = process.env) {
   const override = Number(env[LIMIT_ENV]);

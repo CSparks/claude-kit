@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { payload, git, gitRoot, adopted, pathExcluded, excludeFooter, ID_CITE_SRC } from './lib.mjs';
 import { isDataRepo, dataProjectsSpanned } from './data-repo.mjs';
 import { turnWrites, turnStartMs, foreignPaths, recordSubmoduleActivity } from './turn-writes.mjs';
-import { pendingHandWrites } from './lib/hand-writes.mjs';
+import { holdKinds, holdRemedy, pendingHandWrites } from './lib/hand-writes.mjs';
 import { pathspecFiles, pathspecStatus, sameCommandAdds } from './lib/commit-files.mjs';
 import { commitSpec } from './lib/commit-spec.mjs';
 import { commitCall, firstGitCall } from './lib/git-calls.mjs';
@@ -32,6 +32,12 @@ const CODE = new Set(
 );
 // Foreign staged paths listed before the warning collapses to a "+N more" tail.
 const MAX_FOREIGN = 10;
+// What a held file's line says beside its path, by why it is held (lib/hand-writes.mjs holdKinds).
+const HOLD_NOTES = {
+  shell: '',
+  codex: '  (a Codex patch record accounts for this change)',
+  unjudged: '  (changed since a shell call the hand-write check could not finish)',
+};
 const COMMIT_FOREIGN_ESCAPE = /\[commit-foreign:\s*[^\]\s][^\]]*\]/i;
 const ADD_SUBCOMMANDS = ['add', 'stage'];
 
@@ -168,16 +174,18 @@ try {
 try {
   const handWritten = pendingHandWrites(root, p.session_id, changed).filter((f) => !pathExcluded(root, 'source-shell-write', f));
   if (handWritten.length) {
+    const kinds = holdKinds(root, p.session_id, handWritten);
+    const allShell = [...kinds.values()].every((kind) => kind === 'shell');
     process.stderr.write(
       [
         '',
-        `BLOCKED: ${handWritten.length} path(s) in this commit were written by a shell call, not Edit or Write (KIT-T706).`,
+        `BLOCKED: ${handWritten.length} path(s) in this commit ${allShell ? 'were written by a shell call, not Edit or Write' : 'are held: changed outside Edit and Write'} (KIT-T706).`,
         '',
-        ...handWritten.slice(0, MAX_FOREIGN).map((f) => `  ${f}`),
+        ...handWritten.slice(0, MAX_FOREIGN).map((f) => `  ${f}${HOLD_NOTES[kinds.get(f)]}`),
         ...(handWritten.length > MAX_FOREIGN ? [`  +${handWritten.length - MAX_FOREIGN} more`] : []),
         '',
         'Edit and Write run the pre-write checks (file length, comment prose, literals) that a shell write skips.',
-        'Re-save each file through Edit or Write, then commit.',
+        ...holdRemedy({ codex: [...kinds.values()].includes('codex') }),
         '',
       ].join('\n') + excludeFooter('source-shell-write'),
     );
