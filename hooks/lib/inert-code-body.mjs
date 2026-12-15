@@ -1,55 +1,80 @@
-// inert-code-body.mjs — proves that a node or python body cannot run a command (KIT-T1973).
+// inert-code-body.mjs — proves that a node or python body cannot run a command (KIT-T1973, KIT-T1975).
 //   provenInert(code, kind) -> boolean   kind: 'python' | 'node' | 'any' (both rule sets, for text of unknown language)
-// An allowlist: true only when every import names a module known not to run commands and no name that reaches a command by
-// reflection appears. Anything else is not proven, and the caller keeps the body in the scanned line. A file write the code makes is
-// no concern here: codeHit judges it. The rules read the raw text, quotes and comments included, so a form hidden in a string
-// is still seen.
+// An exact grammar, not a filter: true only for text that is ASCII, holds no line continuation, imports only through whole-line
+// statements of a fixed form naming allowlisted modules, and uses no name that reaches a command by reflection. Everything else,
+// a string or comment that merely says `import` included, is not proven and the caller keeps the body in the scanned line. A file
+// write the code makes is no concern here: codeHit judges it. The rules read the raw text, so a form hidden in a string is seen.
 
-const PYTHON_MODULES = new Set(['json', 're', 'sys', 'math', 'cmath', 'collections', 'itertools', 'functools', 'datetime', 'time', 'calendar',
-  'csv', 'string', 'textwrap', 'statistics', 'pathlib', 'typing', 'dataclasses', 'enum', 'hashlib', 'hmac', 'base64', 'binascii', 'random',
-  'decimal', 'fractions', 'heapq', 'bisect', 'copy', 'pprint', 'io', 'glob', 'fnmatch', 'difflib', 'unicodedata', 'zlib', 'gzip', 'struct',
-  'uuid', 'shutil', 'tempfile', 'argparse', 'html', 'xml', 'configparser', 'tomllib', 'abc', 'contextlib', 'warnings', 'traceback', 'secrets',
-  'zipfile', 'tarfile', 'locale', 'urllib', 'os']);
-const NODE_MODULES = new Set(['fs', 'path', 'util', 'os', 'url', 'crypto', 'assert', 'readline', 'zlib', 'buffer', 'string_decoder', 'events',
-  'stream', 'querystring', 'perf_hooks', 'fs/promises', 'path/posix', 'path/win32']);
-const OS_SAFE = 'path|getcwd|listdir|environ|getenv|sep|linesep|walk|scandir|stat|name|cpu_count|getpid|makedirs|mkdir|remove|unlink|rename|replace|rmdir|curdir|pardir|fspath|fsencode|fsdecode';
-const PYTHON_IMPORT = /\bimport\s+([\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+(?:\s+as\s+\w+)?)*)/g;
-const PYTHON_FROM = /\bfrom\s+([\w.]+)\s+import\s+([\w*, ()\t]+)/g;
-const PYTHON_NAMES = /\b(?:getattr|setattr|delattr|vars|globals|locals|eval|exec|compile|breakpoint|attrgetter|methodcaller)\b|\._|\b__(?!(?:name|main|file|doc|version)__)\w+__/;
+const NON_ASCII = /[^\x00-\x7f]/;
+const CONTINUATION = /\\\r?\n/;
+const NAME = String.raw`[A-Za-z_]\w*`;
+const MODULE = String.raw`${NAME}(?:\.${NAME})*`;
+const ALIASED = (item) => String.raw`${item}(?:[ \t]+as[ \t]+${NAME})?`;
+const LIST = (item) => String.raw`${ALIASED(item)}(?:[ \t]*,[ \t]*${ALIASED(item)})*`;
+const IMPORT_WORD = /\bimport\b/;
+
+const PYTHON_MODULES = new Set(['json', 're', 'sys', 'math', 'collections', 'itertools', 'functools', 'datetime', 'time', 'csv', 'string', 'textwrap',
+  'statistics', 'pathlib', 'typing', 'dataclasses', 'enum', 'hashlib', 'base64', 'random', 'decimal', 'fractions', 'heapq', 'bisect', 'copy', 'pprint',
+  'io', 'glob', 'fnmatch', 'difflib', 'unicodedata', 'zlib', 'struct', 'shutil', 'argparse', 'os']);
+const PYTHON_FROM = new Set([...PYTHON_MODULES].filter((name) => name !== 'os' && name !== 'sys' && name !== 'shutil'));
+const OS_SAFE = 'path|getcwd|listdir|environ|getenv|sep|linesep|walk|scandir|stat|name|cpu_count|getpid|makedirs|mkdir|remove|unlink|rename|replace|rmdir|curdir|pardir|fspath';
+const SYS_SAFE = 'argv|stdout|stderr|stdin|exit|version|version_info|platform|maxsize|path|byteorder|float_info|getsizeof';
+const DENIED_IMPORTS = new Set(['os', 'sys', 'modules', 'subprocess', 'pty', 'ctypes', 'importlib', 'runpy', 'code', 'codeop', 'pdb', 'builtins', 'posix', 'nt',
+  'signal', 'socket', 'asyncio', 'multiprocessing', 'threading', 'platform', 'shlex', 'cmd', 'pickle', 'marshal', 'shelve', 'webbrowser', 'timeit', 'trace',
+  'imp', 'sysconfig', 'site', 'select', 'selectors', 'mmap', 'fcntl', 'resource', 'pwd', 'grp', 'termios', 'tty', 'pkgutil', 'zipimport', 'inspect', 'types']);
+const PYTHON_IMPORT_LINE = new RegExp(String.raw`^[ \t]*import[ \t]+(${LIST(MODULE)})[ \t]*$`);
+const PYTHON_FROM_LINE = new RegExp(String.raw`^[ \t]*from[ \t]+(${MODULE})[ \t]+import[ \t]+(${LIST(NAME)})[ \t]*$`);
+const PYTHON_NAMES = /\b(?:getattr|setattr|delattr|vars|globals|locals|eval|exec|compile|breakpoint|attrgetter|methodcaller|help)\b|\._|\b__(?!(?:name|main|file|doc|version)__)\w+__/;
+const PYTHON_ATTRIBUTES = /\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile|fork\w*|modules|os|sys|subprocess|builtins|posix|nt|pty|ctypes|importlib)\b/;
 const OS_USE = new RegExp(String.raw`\bos\b(?!\.(?:${OS_SAFE})\b)`);
-const NODE_NAMES = /\b(?:eval|Function|constructor|__proto__|globalThis|global|Reflect|Proxy|mainModule|binding|dlopen|child_process|exec|execSync|spawn)\b|\bimport\s*\(|\bprocess\b(?!\.(?:argv|env|cwd|stdout|stderr|stdin|exit|exitCode|platform|version|versions|hrtime|nextTick|on|once|memoryUsage|uptime|pid|arch|title)\b)/;
-const COMPUTED_MEMBER = /\[[^\]]*(?:\+|\$\{|fromCharCode|atob|Buffer|join|concat|replace|slice|split)[^\]]*\]/;
-const NODE_REQUIRE = /\brequire\b(?!\s*\(\s*(['"])([^'"`\\$]*)\1\s*\))/;
-const NODE_REQUIRE_ALL = /\brequire\s*\(\s*(['"])([^'"`\\$]*)\1\s*\)/g;
-const NODE_IMPORT = /\bimport\b(?:[^;\n'"]*?\bfrom)?\s*(['"])([^'"`\\$]*)\1/g;
-const NODE_ANY_IMPORT = /\bimport\b/g;
-const NODE_PREFIX = /^node:/;
-
+const SYS_USE = new RegExp(String.raw`\bsys\b(?!\.(?:${SYS_SAFE})\b)`);
 const root = (name) => name.split('.')[0];
+const importedNames = (list) => list.split(',').map((item) => item.trim().split(/[ \t]+as[ \t]+/));
 
-function pythonImportsSafe(code) {
-  for (const [, list] of code.replace(PYTHON_FROM, ' ').matchAll(PYTHON_IMPORT)) {
-    for (const item of list.split(',')) {
-      const [module, alias] = item.trim().split(/\s+as\s+/);
-      if (!PYTHON_MODULES.has(root(module)) || (root(module) === 'os' && alias)) return false;
-    }
-  }
-  for (const [, module, names] of code.matchAll(PYTHON_FROM)) {
-    if (!PYTHON_MODULES.has(root(module))) return false;
-    if (root(module) === 'os' && !names.split(/[\s,()]+/).filter(Boolean).every((name) => new RegExp(`^(?:${OS_SAFE})$`).test(name))) return false;
-  }
-  return true;
+function pythonStatement(line) {
+  const plain = PYTHON_IMPORT_LINE.exec(line);
+  if (plain) return importedNames(plain[1]).every(([module, alias]) => PYTHON_MODULES.has(root(module)) && !(root(module) === 'os' && alias) && !(root(module) === 'sys' && alias));
+  const from = PYTHON_FROM_LINE.exec(line);
+  if (!from) return false;
+  const [, module, list] = from;
+  const names = importedNames(list).map(([name]) => name);
+  if (names.some((name) => DENIED_IMPORTS.has(name) || name.startsWith('_'))) return false;
+  if (module === 'os') return names.every((name) => new RegExp(`^(?:${OS_SAFE})$`).test(name));
+  if (module === 'sys') return names.every((name) => new RegExp(`^(?:${SYS_SAFE})$`).test(name));
+  return PYTHON_FROM.has(root(module));
 }
 
-const pythonInert = (code) => pythonImportsSafe(code)
-  && !PYTHON_NAMES.test(code)
-  && !OS_USE.test(code.replace(PYTHON_FROM, ' ').replace(PYTHON_IMPORT, ' '));
+function pythonInert(code) {
+  if (NON_ASCII.test(code) || CONTINUATION.test(code)) return false;
+  const lines = code.split(/\r?\n/);
+  if (!lines.filter((line) => IMPORT_WORD.test(line)).every(pythonStatement)) return false;
+  const rest = lines.filter((line) => !IMPORT_WORD.test(line)).join('\n');
+  return !PYTHON_NAMES.test(rest) && !PYTHON_ATTRIBUTES.test(rest) && !OS_USE.test(rest) && !SYS_USE.test(rest);
+}
+
+const NODE_MODULES = new Set(['fs', 'path', 'util', 'os', 'url', 'crypto', 'assert', 'readline', 'zlib', 'buffer', 'string_decoder', 'events', 'stream',
+  'querystring', 'perf_hooks', 'fs/promises', 'path/posix', 'path/win32']);
+const NODE_NAMES = /\b(?:eval|Function|constructor|prototype|__proto__|globalThis|global|this|arguments|Reflect|Proxy|mainModule|binding|dlopen|child_process|exec|execSync|spawn|getPrototypeOf|setPrototypeOf|getOwnPropertyDescriptors?|getOwnPropertyNames|getOwnPropertySymbols|defineProperty|defineProperties|__defineGetter__|__defineSetter__|__lookupGetter__|__lookupSetter__)\b|\._\w|\bimport\s*\(|\bprocess\b(?!\.(?:argv|env|cwd|stdout|stderr|stdin|exit|exitCode|platform|version|versions|hrtime|nextTick|memoryUsage|uptime|pid|arch|title)\b)/;
+const SAFE_ESCAPE = /\\[ntr\\'"/.dDsSwWbB()[\]{}*+?^$|-]/g;
+const NODE_REQUIRE_CALL = /\brequire\s*\(\s*(['"])([^'"`\\$]*)\1\s*\)/g;
+const NODE_IMPORT_LINE = /^[ \t]*import[ \t]+(?:[\w*${},\t ]+[ \t]+from[ \t]+)?(['"])([^'"`\\$]*)\1[ \t]*;?[ \t]*$/;
+const MEMBER_KEY = /(?<=[\w$)\]'"`.])\s*\[([^\]]*)\]/g;
+const SAFE_KEY = /^\s*(?:\d+|(['"])[\w .:/-]*\1)\s*$/;
+
+function nodeImportsSafe(code) {
+  const lines = code.split(/\r?\n/);
+  if (!lines.filter((line) => IMPORT_WORD.test(line)).every((line) => { const m = NODE_IMPORT_LINE.exec(line); return m && NODE_MODULES.has(m[2].replace(/^node:/, '')); })) return false;
+  const rest = lines.filter((line) => !IMPORT_WORD.test(line)).join('\n');
+  const required = [...rest.matchAll(NODE_REQUIRE_CALL)];
+  const requireWords = [...rest.matchAll(/\brequire\b/g)].length;
+  return requireWords === required.length && required.every((m) => NODE_MODULES.has(m[2].replace(/^node:/, '')));
+}
 
 function nodeInert(code) {
-  if (NODE_NAMES.test(code) || COMPUTED_MEMBER.test(code) || NODE_REQUIRE.test(code)) return false;
-  const modules = [...code.matchAll(NODE_REQUIRE_ALL), ...code.matchAll(NODE_IMPORT)].map((m) => m[2].replace(NODE_PREFIX, ''));
-  const imports = [...code.matchAll(NODE_ANY_IMPORT)].length;
-  return modules.every((name) => NODE_MODULES.has(name)) && [...code.matchAll(NODE_IMPORT)].length >= imports;
+  if (NON_ASCII.test(code) || CONTINUATION.test(code) || /\\/.test(code.replace(SAFE_ESCAPE, ''))) return false;
+  if (NODE_NAMES.test(code)) return false;
+  if ([...code.matchAll(MEMBER_KEY)].some((m) => !SAFE_KEY.test(m[1]))) return false;
+  return nodeImportsSafe(code);
 }
 
 export function provenInert(code, kind = 'any') {

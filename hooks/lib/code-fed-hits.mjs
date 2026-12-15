@@ -17,13 +17,20 @@ import { assignedValues } from './shell-variables.mjs';
 import { leaderValues } from './variable-leader.mjs';
 import { withOuter } from './outer-values.mjs';
 import { provenInert } from './inert-code-body.mjs';
+import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 
 const FEEDS_STDIN = /[<|]/;
 const SPAN_LENGTH = 80;
 export const UNREAD_PATH = '(unread code)';
 const listed = (found) => [].concat(found || []);
 
-export const feedsCode = (text) => FEEDS_STDIN.test(text) && new RegExp(INTERPRETER_MENTION.source, 'i').test(text);
+/** A pipe or input redirect stands in the text and an interpreter is named, in the raw text or by the lexer, or a feed is not placed exactly; `raw` is the line before the data-heredoc cut. */
+export function feedsCode(text, shell = '', raw = text) {
+  if (!FEEDS_STDIN.test(text)) return false;
+  if (new RegExp(INTERPRETER_MENTION.source, 'i').test(text)) return true;
+  const split = splitHeredocs(raw, { shell });
+  return Boolean(split) && (split.codeAts.length > 0 || split.pipedCode || !split.exact);
+}
 
 export function codeFedHits(text, options, scan, blind) {
   const { shell = '', codeHit, outer = null, ambiguous } = options;
@@ -43,7 +50,7 @@ export function codeFedHits(text, options, scan, blind) {
     const nested = { ...options, cwd: opened, codeFed: false, outer: { vars: variables.get(parts[at]), leaders: leaders.get(parts[at]) } };
     return heredocSubstitutions(body).flatMap((run) => scan(run, nested).map((found) => ({ ...found, from: whereFrom(run, opened, found) })));
   });
-  const trigger = split.pipedCode && !provenInert(text) ? blind(text, base) : '';
+  const trigger = split.pipedCode && (!provenInert(text) || SHELL_CAPABLE.test(text)) ? blind(text, base) : '';
   const ambiguity = { reason: 'code piped into an interpreter that may reach a shell', at: 0, span: text.slice(0, SPAN_LENGTH), trigger };
   const piped = trigger ? [ambiguous ? ambiguous(ambiguity) : { path: UNREAD_PATH, ambiguous: true, ambiguity }] : [];
   return [...code, ...around, ...inBodies, ...piped];
