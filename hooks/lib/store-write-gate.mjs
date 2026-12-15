@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { exactVerb } from './store-write-verb.mjs';
 
-const PROSE = 't notes <id> "<prose>" (append) | t edit <id> --section Description|Plan|Notes --file <path> (replace)';
+const PROSE = 't notes <id> "<prose>" (append) | t edit <id> --section Description|Plan|Notes|Body --file <path> (replace)';
 
 export const ITEM_VERBS = {
   tickets: `t status <id> <state> | t tick | t criterion | t link / t unlink | t comment <id> "<text>" --author <who> | ${PROSE}`,

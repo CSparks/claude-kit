@@ -105,7 +105,7 @@ try {
   check('control: a decision status Edit gets its own menu (t revise), never the ticket verb', decisionEdit.status === 2 && !decisionEdit.stderr.includes('This edit changes') && decisionEdit.stderr.includes('Use: t revise'));
   check('control: an Edit whose old text is not in the file gets the menu only', !editOf('not in the file').stderr.includes('This edit changes'));
   const tHelp = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/t.mjs', import.meta.url)), '--help'], { encoding: 'utf8' });
-  check('t --help lists the edit verb the block names', /t <new\|note\|notes\|edit\|/.test(tHelp.stdout) && tHelp.stdout.includes('t edit <id> --section Description|Plan|Notes --file <path>'));
+  check('t --help lists the edit verb the block names', /t <new\|note\|notes\|edit\|/.test(tHelp.stdout) && tHelp.stdout.includes('t edit <id> --section Description|Plan|Notes|Body --file <path>') && whole.stderr.includes('t edit <id> --section Description|Plan|Notes|Body --file <path>'));
 
   for (const doc of ['CLAUDE.md', 'project-template/CLAUDE.snippet.md']) {
     const text = readFileSync(fileURLToPath(new URL(`../${doc}`, import.meta.url)), 'utf8');
