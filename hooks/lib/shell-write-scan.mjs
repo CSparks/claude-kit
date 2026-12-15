@@ -2,7 +2,7 @@
 // a heredoc, a scratch script, `git apply` / `git am` / `patch` of a diff: patch-apply.mjs) aimed at a path some gate
 // protects. Callers supply the policy:
 //
-//   scanAllShellWrites(command, { hit, codeHit, readScript, judgeMoveSources, exemptByDestination, removals, shell }) -> every hit
+//   scanAllShellWrites(command, { hit, codeHit, readScript, judgeMoveSources, exemptByDestination, removals, shell, cwd }) -> every hit (cwd: where it starts)
 //     shell ('bash' | 'powershell'): the escape rules segments() applies; omitted, any escape before a quote is ambiguous
 //   scanShellWrites(command, options) -> the first hit, or null
 //     hit(path)     judge one operand path of a writing command or redirect
@@ -54,7 +54,8 @@ import { assignedValues, expandVariables } from './shell-variables.mjs';
 import { fromCommandWordOn } from './command-word.mjs';
 import { withOuter } from './outer-values.mjs';
 import { runsCode } from './powershell-runs-code.mjs';
-import { codeFedHits } from './code-fed-hits.mjs';
+import { codeFedHits, feedsCode } from './code-fed-hits.mjs';
+import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 import { copyVariable } from './copy-variable.mjs';
 import { leaderValues, resolveLeader } from './variable-leader.mjs';
 import { gitInnerHits } from './git-inner-hits.mjs';
@@ -66,7 +67,7 @@ import { deleteHits } from './delete-hits.mjs';
 import { words } from './shell-lexer.mjs';
 import { pathOperands } from './quoted-operands.mjs';
 import { redirectTargets } from './redirect-targets.mjs';
-import { maskKitProse } from './prose-segments.mjs';
+import { RUNS_TEXT, maskKitProse } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
 import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functions.mjs';
 import { AWK_TOOL, IN_PLACE_TOOL, awkInPlaceText, editsInPlace } from './in-place-edit.mjs';
@@ -97,12 +98,9 @@ const INTERPRETER = /^(?:node|python3?|py|powershell|pwsh)$/i;
 // Interpreters whose inline code is their own language, not shell: a `>` or a tool name in its quoted code is text (KIT-T1670),
 // unless the code can reach a shell or load code by a computed name, when the whole segment is judged as before.
 const CODE_INTERPRETER = /^(?:node|python3?|py)$/i;
-const SHELL_CAPABLE = /child_process|\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork|system|popen|eval|Function)\s*\(|\bimport\s*\(|\brequire\s*\(\s*[^'"\s)]|subprocess|\bos\.(?:system|popen|exec\w*|spawn\w*)|__import__|importlib|getattr\s*\(|\bshell\s*[:=]\s*true|\$`/i;
 const INLINE_FLAG = /^(?:-e|--eval|-p|--print|-c|-command)$/i;
 const SCRIPT_FILE = /\.(?:m?js|cjs|py|ps1)$/i;
 const DATA_URL = /^data:/i;
-const HEREDOC_CODE = /\b(?:node|python3?)(?:\.exe)?\s+-?\s*<<-?/i;
-const PIPED_CODE = /\|\s*(?:node|python3?|py)(?:\.exe)?(?:\s+-)?\s*(?:$|[|;&\n])/i;
 
 export const WRITE_NAMES = 'writeFile(?:Sync)?|writeSync|writev(?:Sync)?|appendFile(?:Sync)?|openSync|renameSync|rmSync|rmdirSync|unlinkSync|copyFileSync|cpSync|truncateSync|ftruncateSync|symlinkSync|linkSync|createWriteStream|outputFile|WriteAllText|WriteAllLines|WriteAllBytes';
 // Methods only (`fs.rm(`, `p.unlink()`): a bare word before `(` is as often prose, as in "t unlink (or replace)".
@@ -269,7 +267,7 @@ const HARMLESS_REDIRECT = /\d*>&(?:\d+|-)|\d*&?>>?\s*\/dev\/null\b/g;
 // Returns the write word that made it a hit ('' for none), so a block can name it.
 const ambiguousWrite = (text, hit, cwd, removals) => {
   const pieces = blindSegments(text);
-  const kitPieces = pieces.filter((s) => kitLed(s.text, cwd));
+  const kitPieces = pieces.filter((s) => kitLed(s.text, cwd) && !RUNS_TEXT.test(s.text));
   const kitRedirect = kitPieces.flatMap((s) => redirectTargets(s.text, false)).find((target) => hit(target));
   if (kitRedirect) return `> ${kitRedirect}`;
   const rest = pieces
@@ -281,19 +279,19 @@ const ambiguousWrite = (text, hit, cwd, removals) => {
 };
 
 export function scanAllShellWrites(command, options) {
-  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false } = options;
+  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false, cwd: startDir = process.cwd() } = options;
   const parts = segments(String(command || ''), { shell });
   const text = parts.text;
   if (parts.ambiguous && ambiguous) {
-    const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), process.cwd(), { shell }), removals);
+    const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), startDir, { shell }), removals);
     return trigger ? [ambiguous({ ...parts.ambiguity, trigger })] : [];
   }
-  if (!codeFed && (HEREDOC_CODE.test(text) || PIPED_CODE.test(text))) return codeFedHits(text, options, scanAllShellWrites);
+  if (!codeFed && feedsCode(text)) return codeFedHits(text, options, scanAllShellWrites, (found, dir) => ambiguousWrite(found, hit, dir, removals));
   const ctx = { hit, codeHit, readScript, judgeMoveSources, exemptByDestination, removals, shell, parts, raw: String(command || '') };
   const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
   const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);
   const all = [...parts];
-  return all.flatMap((seg, i) => judgeSegment(seg.text, { ...ctx, at: i, vars: variables.get(seg), leaders: leaders.get(seg), functions: inertArgumentFunctions(all.slice(0, i).map((s) => s.text).join(' ; ')), touchPlaceKnown: touchPlaceKnown(all, i, ctx.raw), cwd: commandCwd(ctx.raw, process.cwd(), { upto: i, shell }) })
+  return all.flatMap((seg, i) => judgeSegment(seg.text, { ...ctx, at: i, vars: variables.get(seg), leaders: leaders.get(seg), functions: inertArgumentFunctions(all.slice(0, i).map((s) => s.text).join(' ; ')), touchPlaceKnown: touchPlaceKnown(all, i, ctx.raw), cwd: commandCwd(ctx.raw, startDir, { upto: i, shell }) })
     .map((found) => ({ ...found, segment: i })));
 }
 

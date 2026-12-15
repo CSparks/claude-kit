@@ -20,6 +20,7 @@
 import { commandName, leadIndex } from './command-lead.mjs';
 import { runnerTexts } from './runner-texts.mjs';
 import { segments, shellArgs, shellTokens } from './shell-segments.mjs';
+import { unreadSpan } from './substitution-unread.mjs';
 
 export const MAX_NESTING = 4;
 const QUOTE_START = /^["']/;
@@ -66,7 +67,7 @@ function closingParen(text, from, escapes) {
     else if (quote) quote = ch === quote ? '' : quote;
     else if (QUOTE_CHAR.test(ch)) quote = ch;
     else if (ch === '(') depth++;
-    else if (ch === ')' && --depth === 0) return i;
+    else if (ch === ')' && --depth === 0) return unreadSpan(text.slice(from, i)) ? text.length : i;
   }
   return text.length;
 }

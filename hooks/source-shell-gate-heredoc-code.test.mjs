@@ -76,5 +76,53 @@ const NOT_EXACT = [
 ];
 for (const [name, command] of NOT_EXACT) check(`split: null for ${name}`, split(command) === null);
 
+const CAPABLE = [
+  ['os.system in a python body', "python - <<'EOF'\nimport os\nos.system('cp a.txt src/b.rs')\nEOF"],
+  ['subprocess with a list in a python body', "python - <<'EOF'\nimport subprocess\nsubprocess.run(['cp', 'a.txt', 'src/b.rs'])\nEOF"],
+  ['subprocess with a shell string in a python body', "python - <<'EOF'\nimport subprocess\nsubprocess.run('cp a.txt src/b.rs', shell=True)\nEOF"],
+  ['child_process in a node body', "node - <<'EOF'\nrequire('child_process').execSync('cp a.txt src/b.rs')\nEOF"],
+  ['os.system in an unquoted python body', 'python - <<EOF\nimport os\nos.system("cp a.txt src/b.rs")\nEOF'],
+];
+for (const [name, command] of CAPABLE) check(`shell-capable body is judged as shell text: ${name}`, hits(command).length > 0);
+const capable = split(CAPABLE[0][1]);
+check('split: a shell-capable body stays in the line, its interpreter still recorded', capable && capable.bare === CAPABLE[0][1] && capable.expanded.length === 0 && capable.codeAts.join() === '0');
+check('split: a body that cannot reach a shell is still cut', split("python - <<'EOF'\nimport os\nprint(os.getcwd())\nEOF").bare === "python - <<'EOF'\n");
+
+const QUOTED_SUBSTITUTIONS = [
+  ['a paren inside single quotes in the span', 'python - <<EOF\nprint("$(printf %s \')\' ; cp a.txt src/b.rs)")\nEOF'],
+  ['a paren inside double quotes in the span', 'python - <<EOF\nprint("$(echo ")" ; cp a.txt src/b.rs)")\nEOF'],
+  ['a quoted operand in the span', 'python - <<EOF\nprint("$(cp \'a.txt\' \'src/b.rs\')")\nEOF'],
+  ['an apostrophe before the span and a quote after', "python - <<EOF\nprint(it's $(cp a.txt src/b.rs) 'x')\nEOF"],
+];
+for (const [name, command] of QUOTED_SUBSTITUTIONS) check(`unquoted body substitution keeps its own quotes: ${name}`, lands(command));
+check('a quoted heredoc body holding the same span is only text', hits('python - <<\'EOF\'\nprint("$(printf %s \')\' ; cp a.txt src/b.rs)")\nEOF').length === 0);
+
+check('a leader a segment assigns is read inside the body substitution', lands('C=cp; python - <<EOF\nprint("$($C a.txt src/b.rs)")\nEOF'));
+check('a variable the line assigns is no free path in the body substitution', hits('X=src/b.rs; python - <<EOF\nprint("$(cp a.txt $X)")\nEOF').length > 0);
+
+const UNREAD = [
+  ['a case clause in an unquoted body span', 'python - <<EOF\nprint("$(case x in x) cp a.txt src/b.rs;; esac)")\nEOF'],
+  ['a comment in an unquoted body span', 'python - <<EOF\nprint("$(echo # )\ncp a.txt src/b.rs)")\nEOF'],
+  ['a case clause in a printed substitution', 'echo "$(case x in x) cp a.txt src/b.rs;; esac)"'],
+  ['a comment in a printed substitution', 'echo "$(echo # )\ncp a.txt src/b.rs)"'],
+  ['a closing brace parameter holding a paren in a printed substitution', 'echo "$(echo ${X:-)} ; cp a.txt src/b.rs)"'],
+];
+for (const [name, command] of UNREAD) check(`a span the reader cannot close is read to the end: ${name}`, hits(command).length > 0);
+check('a hash inside a word of a body span is no comment', hits('python - <<EOF\nprint("$(echo a#b)")\nEOF').length === 0);
+check('balanced braces in a body span end it at the paren', hits('python - <<EOF\nprint("$(echo ${HOME})")\nEOF').length === 0);
+
+const PIPED_DATA = [
+  ['quoted code that runs a shell piped into python', 'echo "import os; os.system(\'cp a.txt src/b.rs\')" | python -'],
+  ['the same into a wrapped python', 'echo "import os; os.system(\'cp a.txt src/b.rs\')" | sudo python -'],
+];
+for (const [name, command] of PIPED_DATA) check(`piped code that reaches a shell is judged as shell text: ${name}`, hits(command).length > 0);
+check('piped code that reaches a shell and holds no write word is clean', hits('echo "import os; os.system(\'ls\')" | python -').length === 0);
+check('piped plain code is clean', hits('echo "print(1)" | python -').length === 0);
+
+const pipes = split('cd a | python -\nx');
+check('split: a pipe-fed interpreter is recorded with its segment index', pipes && pipes.codeAts.join() === '1' && pipes.exact);
+check('split: a heredoc and a pipe both record theirs', split("python - <<'E'\nx\nE\necho y | node -").codeAts.join() === '0,4');
+check('split: an interpreter word a wrapper leads makes the indexes inexact', split('echo y | sudo python -').exact === false);
+
 console.log(`\nsource-shell-gate-heredoc-code: ${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

@@ -36,6 +36,8 @@ try {
     ['the code runs in build output; a cd into source comes after the heredoc', `cd target/x && ${body(WRITE)}\ncd ../../src`],
     ['a substitution in an unquoted body runs in build output; a cd into source follows', `cd target/x && python - <<EOF\nprint("$(touch o.rs)")\nEOF\ncd ../../src`],
     ['a cd written in the python body moves nothing', `cd target/x && ${body('cd ../../src')}\ncd ../../src`],
+    ['the code of a pipe runs in build output; a cd into source comes after it', `cd target/x && echo "${WRITE}" | python -\ncd ../../src`],
+    ['a nested substitution in an unquoted body runs in build output; a cd into source follows', `cd target/x && python - <<EOF\nprint("$(echo $(touch o.rs))")\nEOF\ncd ../../src`],
   ];
   for (const [name, command] of PASSES) { const r = gate(command); check(`passes: ${name}`, r.code === 0, r.text); }
 
@@ -45,6 +47,10 @@ try {
     ['a command after the heredoc is judged in the directory of its own segment', `cd target/x && ${body('print(1)')}\ncd ../../src\ntouch o.rs`],
     ['a command before the heredoc is judged in the directory before it', `cd src\ntouch o.rs\ncd ../target/x && ${body('print(1)')}`],
     ['the code of a second heredoc is judged in every heredoc directory', `cd target/x && ${body('print(1)')}\ncd ../../src && ${body(WRITE)}`],
+    ['the code of a pipe runs in source; a cd into build output comes after it', `cd src && echo "${WRITE}" | python -\ncd ../target/x`],
+    ['the code of a second pipe is judged in every pipe directory', `cd target/x && echo 1 | python -\ncd ../../src && echo "${WRITE}" | python -`],
+    ['a pipe into a wrapped interpreter is judged in every segment directory', `cd src && echo "${WRITE}" | sudo python -\ncd ../target/x`],
+    ['a nested substitution in an unquoted body runs in source; a cd into build output follows', `cd src && python - <<EOF\nprint("$(echo $(touch o.rs))")\nEOF\ncd ../target/x`],
   ];
   for (const [name, command] of BLOCKS) { const r = gate(command); check(`blocks: ${name}`, r.code === BLOCKED, r.text); }
 } finally {

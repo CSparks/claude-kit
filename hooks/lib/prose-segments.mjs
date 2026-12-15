@@ -17,7 +17,7 @@ import { kitLed } from './kit-led.mjs';
 
 const OPENER = /[{(=]\s*(?=[^\s{(=])/g;
 const ESCAPED_QUOTE = /[\\`]["']/;
-const RUNS_TEXT = /\$\(|`|[<>]\(/;
+export const RUNS_TEXT = /\$\(|`|[<>]\(/;
 const REDIRECT_BEFORE = /[<>]\s*$/;
 const CALL_ENDERS = new Set(['}', ')', '(', '{', '`']);
 const BLANK = 'x';
