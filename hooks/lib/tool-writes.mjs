@@ -21,6 +21,7 @@
 //   toolWriteProves(root, rel, sinceMs, currentHash, byWriter, { ownConfirmed }) -> true when another writer's tool (or, with ownConfirmed, `byWriter`'s confirmed one) left `currentHash` (one hash or a list) in `rel` since `sinceMs`
 //   holdsLastToolWrite(root, rel)                                    -> true when the file holds its latest confirmed tool write's content
 //   contentHashVariants(root, rel)                                   -> the file's hash as is, with LF and with CRLF endings (git rewrites endings on a stash pop)
+//   stagedRenames(root)                                              -> Map of destination -> source for the renames git stages
 //   movedWrite(root, rel, session)                                   -> true when git stages `rel` as the rename of a path whose confirmed entry holds exactly the staged content
 //   cleanWriters(root, rel, currentHash)                             -> writers whose predicted write left `currentHash` and started from committed or their own clean-based text
 //   predictedHashes(current, toolInput)                             -> hashes of the content an Edit or Write leaves ([] when unknown)
@@ -98,21 +99,22 @@ export function recordPredictedWrite(root, rel, file, toolInput, writer = '', no
 export const cleanWriters = (root, rel, currentHash) => toolWriteEntries(root, rel)
   .filter((e) => e.h === currentHash && e.k === true).map((e) => e.w);
 
-// The path git's staged rename detection says `rel` was renamed from, '' when it reports none.
-function stagedRenameSource(root, rel) {
+/** Map of destination -> source for every rename git's staged rename detection reports; empty when it reports none. */
+export function stagedRenames(root) {
+  const renames = new Map();
   const listing = gitTry(['diff', '--cached', '-M', '--name-status', '-z'], root);
-  if (!listing.ok) return '';
+  if (!listing.ok) return renames;
   const parts = listing.out.split('\0');
   for (let i = 0; i < parts.length; i++) {
     const status = parts[i];
     if (/^[RC]/.test(status)) {
-      if (status.startsWith('R') && parts[i + 2] === rel) return parts[i + 1];
+      if (status.startsWith('R')) renames.set(parts[i + 2], parts[i + 1]);
       i += 2;
     } else {
       i += 1;
     }
   }
-  return '';
+  return renames;
 }
 
 /**
@@ -123,7 +125,7 @@ function stagedRenameSource(root, rel) {
  */
 export function movedWrite(root, rel, session) {
   try {
-    const from = session ? stagedRenameSource(root, rel) : '';
+    const from = session ? stagedRenames(root).get(rel) : '';
     if (!from) return false;
     const staged = execFileSync('git', ['-C', root, 'cat-file', 'blob', `:${rel}`], { maxBuffer: HASH_MAX_BYTES, stdio: ['ignore', 'pipe', 'ignore'] });
     if (!staged.length) return false;

@@ -7,7 +7,8 @@
 //     readBytes(rel) -> [Buffer] the byte variants to try, the first being the bytes on disk
 //   blobId(bytes) -> the id git gives a blob of those bytes
 //   variants(root, rel, maxBytes) -> [Buffer] the file as on disk, with CRLF read as LF, and with LF written as CRLF; [] when unreadable or over maxBytes (1 MiB by default)
-//   headBlobs(root, rels) -> Map of path -> blob id for the regular files of `rels` that HEAD records
+//   byteVariants(raw) -> [Buffer] the same three readings of bytes already in hand
+//   headBlobs(root, rels, rev) -> Map of path -> blob id for the regular files of `rels` that `rev` (HEAD by default) records
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -25,22 +26,25 @@ const REACHABLE = ['HEAD', '--branches', '--tags', '--remotes'];
 
 export const blobId = (bytes) => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 
+export function byteVariants(raw) {
+  const lf = raw.toString('utf8').replace(/\r\n/g, '\n');
+  return [raw, Buffer.from(lf), Buffer.from(lf.replace(/\n/g, '\r\n'))];
+}
+
 export function variants(root, rel, maxBytes = HASH_MAX_BYTES) {
   try {
     const path = join(root, rel);
     if (statSync(path).size > maxBytes) return [];
-    const raw = readFileSync(path);
-    const lf = raw.toString('utf8').replace(/\r\n/g, '\n');
-    return [raw, Buffer.from(lf), Buffer.from(lf.replace(/\n/g, '\r\n'))];
+    return byteVariants(readFileSync(path));
   } catch {
     return [];
   }
 }
 
-export function headBlobs(root, rels) {
+export function headBlobs(root, rels, rev = 'HEAD') {
   const blobs = new Map();
   for (let i = 0; i < rels.length; i += CHUNK) {
-    const listing = gitTry(['ls-tree', '-z', 'HEAD', '--', ...rels.slice(i, i + CHUNK)], root);
+    const listing = gitTry(['ls-tree', '-z', rev, '--', ...rels.slice(i, i + CHUNK)], root);
     if (!listing.ok) continue;
     for (const entry of listing.out.split('\0').filter(Boolean)) {
       const [meta, path] = entry.split('\t');

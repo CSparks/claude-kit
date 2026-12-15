@@ -155,11 +155,25 @@ if (dataRepo) {
 }
 if (!adopted(root)) process.exit(0);
 
+const fromWorktree = (f) => spec.mode !== 'staged' || adds.includes('.') || overlaps(adds, [f]);
+
+// KIT-T1954, report-only: logged once every check has allowed the commit, so it can neither refuse one nor undo a refusal.
+try {
+  const { logStagedProvenance } = await import('./lib/staged-provenance.mjs');
+  const unread = spec.mode === 'tree';
+  process.once('exit', (code) => {
+    if (code !== 0) return;
+    const paths = unread ? lines(git(['-C', root, 'diff', '--cached', '--name-only'])) : changed;
+    logStagedProvenance({ root, paths, fromWorktree: unread ? () => false : fromWorktree, session: p.session_id });
+  });
+} catch {
+  /* a report that cannot load is dropped */
+}
+
 // KIT-T1363: a commit that moves a submodule pointer names the sha it records; the pin-sha ignore key lifts it.
 try {
   const links = new Set(gitlinkPaths(root));
   const pins = changed.filter((f) => links.has(f) && !pathExcluded(root, 'pin-sha', f));
-  const fromWorktree = (f) => spec.mode !== 'staged' || adds.includes('.') || overlaps(adds, [f]);
   const unnamed = pins.length ? pinCiteProblems({ root, paths: pins, message: cited, fromWorktree }) : [];
   if (unnamed.length) {
     process.stderr.write(pinCiteMessage(unnamed, excludeFooter('pin-sha')));
