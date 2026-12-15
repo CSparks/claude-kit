@@ -13,7 +13,7 @@ import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const BLOCK_MAX_CHARS = 5050;
+const BLOCK_MAX_CHARS = 5250;
 const REQUIRED = [
   /A problem solved in one game becomes a rapid-game framework rule.*where measurable, a gate/,
   /Anything a change touched is tested before its commit: a targeted test.*runs without asking.*whole suite never without his approval/,
@@ -37,6 +37,7 @@ const REQUIRED = [
   /A process failure, refusals too, gets a prevention that turn.*never weakens its directive.*only his override does/,
   /Never idle with signed work open.*dispatch the next loop step or schedule a wakeup/,
   /From 11 PM to 9 AM no questionnaires.*decide and record reversible choices, park the rest/,
+  /automated security review finding on the write gate's inert-code check is filed as a ticket and waits for his sign-in.*no same-turn patch, no dispatch/,
 ];
 const RULE_MAX_CHARS = 200;
 const block = ruleBlockText();
