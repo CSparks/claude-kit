@@ -4,6 +4,7 @@
 //   substitutionBodies(text) -> string[]   one entry per outermost substitution, in text order; a nested one stays in its parent
 //   heredocSubstitutions(text) -> string[]  the same for the body of an unquoted heredoc, where quotes outside a span mean nothing
 
+import { backtickSpan } from './backtick-span.mjs';
 import { unreadSpan } from './substitution-unread.mjs';
 
 const OPENERS = new Set(['$', '<', '>']);
@@ -23,14 +24,6 @@ function closeParen(text, from) {
   return text.length;
 }
 
-function closeBacktick(text, from) {
-  for (let i = from; i < text.length; i++) {
-    if (text[i] === '\\') i++;
-    else if (text[i] === '`') return i;
-  }
-  return text.length;
-}
-
 /**
  * The substitutions a heredoc body runs, outermost first: `$(...)` and backtick spans. Quotes outside a span mean nothing (a heredoc
  * body is no quoted text); inside one the original text is kept, quotes and all, so a `)` in a quoted string does not end it.
@@ -39,12 +32,15 @@ export function heredocSubstitutions(text) {
   const bodies = [];
   for (let i = 0; i < text.length; i++) {
     if (text[i] === '\\') { i++; continue; }
-    const backtick = text[i] === '`';
-    if (!backtick && !(text[i] === '$' && text[i + 1] === '(')) continue;
-    const from = i + (backtick ? 1 : 2);
-    const end = backtick ? closeBacktick(text, from) : closeParen(text, from);
-    bodies.push(text.slice(from, end));
-    i = end;
+    if (text[i] === '`') {
+      const { body, end } = backtickSpan(text, i + 1);
+      bodies.push(body);
+      i = end;
+    } else if (text[i] === '$' && text[i + 1] === '(') {
+      const end = closeParen(text, i + 2);
+      bodies.push(text.slice(i + 2, end));
+      i = end;
+    }
   }
   return bodies;
 }
@@ -60,8 +56,8 @@ export function substitutionBodies(text) {
     if (ch === "'" && !double) { single = true; continue; }
     if (ch === '"') { double = !double; continue; }
     if (ch === '`') {
-      const end = closeBacktick(text, i + 1);
-      bodies.push(text.slice(i + 1, end));
+      const { body, end } = backtickSpan(text, i + 1);
+      bodies.push(body);
       i = end;
     } else if (OPENERS.has(ch) && text[i + 1] === '(' && (ch === '$' || !double)) {
       const end = closeParen(text, i + 2);

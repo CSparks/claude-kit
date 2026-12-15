@@ -50,6 +50,7 @@ try {
     ['the code of a pipe runs in source; a cd into build output comes after it', `cd src && echo "${WRITE}" | python -\ncd ../target/x`],
     ['the code of a second pipe is judged in every pipe directory', `cd target/x && echo 1 | python -\ncd ../../src && echo "${WRITE}" | python -`],
     ['a pipe into a wrapped interpreter is judged in every segment directory', `cd src && echo "${WRITE}" | sudo python -\ncd ../target/x`],
+    ['an interpreter in a loop that reads the pipe is judged in every segment directory', `cd src && echo "${WRITE}" | while read l; do python -; done\ncd ../target/x`],
     ['a nested substitution in an unquoted body runs in source; a cd into build output follows', `cd src && python - <<EOF\nprint("$(echo $(touch o.rs))")\nEOF\ncd ../target/x`],
   ];
   for (const [name, command] of BLOCKS) { const r = gate(command); check(`blocks: ${name}`, r.code === BLOCKED, r.text); }

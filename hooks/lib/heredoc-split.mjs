@@ -1,17 +1,23 @@
-// heredoc-split.mjs — cuts the heredoc bodies an interpreter reads out of a shell line (KIT-T1967, KIT-T1970, KIT-T1971).
-//   splitHeredocs(cmd, { shell }) -> { bare, expanded: [{ text, at }], codeAts, exact } | null
-//   bare: the line without the body of each heredoc whose command is node or python and whose code cannot reach a shell; every
-//   other body stays in it. expanded: those bodies whose delimiter is unquoted (the shell runs their `$(...)`), `at` the segment
-//   index of the line that opened them. codeAts: the segment index of each interpreter a heredoc or a pipe feeds. exact: false when
-//   a heredoc or pipe feeds a segment that holds an interpreter word without leading with it (`sudo python -`): the indexes then
-//   miss it. null whenever a form is not read exactly (a lexer mark, a delimiter the lexer and the span reader disagree on, no
+// heredoc-split.mjs — cuts the heredoc bodies an interpreter reads out of a shell line (KIT-T1967, KIT-T1970, KIT-T1971, KIT-T1973).
+//   splitHeredocs(cmd, { shell }) -> { bare, expanded: [{ text, at }], codeAts, exact, pipedCode } | null
+//   bare: the line without the body of each heredoc whose command is node or python and whose body is provenInert; every other
+//   body stays in it. expanded: those bodies whose delimiter is unquoted (the shell runs their `$(...)`), `at` the segment index of
+//   the line that opened them. codeAts: the segment index of each segment a heredoc, a here-string, a `<` redirect or a pipe feeds
+//   when an interpreter word stands anywhere in it. exact: every interpreter mention of the line stands in such a segment; when it
+//   does not (`sh -c "python -"`, a loop reading the pipe) the indexes miss code. pipedCode: a pipe feeds a segment that runs an
+//   interpreter. null whenever a form is not read exactly (a lexer mark, a delimiter the lexer and the span reader disagree on, no
 //   terminator).
 
 import { lex } from './shell-lexer.mjs';
 import { heredocDelimiter, terminates } from './shell-lexer-spans.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
+import { provenInert } from './inert-code-body.mjs';
 
-const INTERPRETER = /^(?:node|python3?|py)(?:\.exe)?$/i;
+const INTERPRETER_NAME = String.raw`(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
+const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
+export const INTERPRETER_MENTION = new RegExp(String.raw`(?<![\w.-])${INTERPRETER_NAME}(?![\w-])`, 'gi');
+const NODE_LEAD = /^node/i;
+const READ_ONLY_LEAD = /^(?:grep|egrep|fgrep|rg|ag|ack|pgrep|pkill|which|whereis|type|man|echo|printf)$/i;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const ARITHMETIC_INDEX = '$[';
 const HEREDOC_OPS = new Set(['<<', '<<-']);
@@ -30,7 +36,7 @@ function bodyFrom(text, from, heredoc) {
   return null;
 }
 
-/** The words of the segment that holds token `index`, its redirect targets left out, as { lead, interpreterWord }. */
+/** The words of the segment that holds token `index`, redirect targets left out: its lead word and its count of interpreter words. */
 function segmentWords(tokens, index) {
   let first = index;
   while (first > 0 && !['op', 'open', 'close'].includes(tokens[first - 1].kind)) first--;
@@ -38,11 +44,11 @@ function segmentWords(tokens, index) {
   for (let i = first; i < tokens.length && !BOUNDARY.has(tokens[i].kind); i++) {
     if (tokens[i].kind === 'word' && !tokens[i].redirect) values.push(tokens[i].value.replace(/.*[\\/]/, ''));
   }
-  const lead = values.find((value) => !ASSIGNMENT.test(value)) || '';
-  return { lead, interpreterWord: values.some((value) => INTERPRETER.test(value)) };
+  return { lead: values.find((value) => !ASSIGNMENT.test(value)) || '', interpreters: values.filter((value) => INTERPRETER.test(value)).length };
 }
 
 const newlineOp = (text, token) => token.kind === 'op' && text[token.start] === '\n';
+const readsStdin = (token) => token.kind === 'heredoc' || (token.kind === 'redirect' && token.op.includes('<'));
 
 export function splitHeredocs(cmd, { shell = '' } = {}) {
   const text = String(cmd);
@@ -54,33 +60,35 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
   for (const token of tokens) { opsBefore.push(ops); if (token.kind === 'op') ops++; }
   let pending = [];
   const cuts = [];
-  const codeAt = [];
   const expanded = [];
-  let exact = true;
+  const fed = new Map();
+  let pipedCode = false;
   const feeds = (index, at) => {
-    const { lead, interpreterWord } = segmentWords(tokens, index);
-    if (INTERPRETER.test(lead)) codeAt.push(at);
-    else if (interpreterWord) exact = false;
-    return INTERPRETER.test(lead);
+    const { lead, interpreters } = segmentWords(tokens, index);
+    if (interpreters) fed.set(at, interpreters);
+    return { lead, interpreters };
   };
   let resume = 0;
   for (const [index, token] of tokens.entries()) {
     if (token.start < resume) continue;
     if (token.kind === 'op' && token.op === PIPE && tokens[index + 1]) {
-      feeds(index + 1, opsBefore[index] + 1);
-    } else if (token.kind === 'heredoc' && HEREDOC_OPS.has(token.op)) {
-      const delimiter = heredocDelimiter(text, token.end - token.op.length);
-      const word = tokens[index + 1];
-      if (!delimiter || delimiter.escaped || word?.kind !== 'word' || !word.redirect || word.end !== delimiter.end || word.value !== delimiter.word) return null;
-      const at = opsBefore[index];
-      pending.push({ ...delimiter, interpreter: feeds(index, at), at });
+      const { lead, interpreters } = feeds(index + 1, opsBefore[index] + 1);
+      if (interpreters && !READ_ONLY_LEAD.test(lead)) pipedCode = true;
+    } else if (readsStdin(token)) {
+      const { lead } = feeds(index, opsBefore[index]);
+      if (token.kind === 'heredoc' && HEREDOC_OPS.has(token.op)) {
+        const delimiter = heredocDelimiter(text, token.end - token.op.length);
+        const word = tokens[index + 1];
+        if (!delimiter || delimiter.escaped || word?.kind !== 'word' || !word.redirect || word.end !== delimiter.end || word.value !== delimiter.word) return null;
+        pending.push({ ...delimiter, kind: INTERPRETER.test(lead) ? (NODE_LEAD.test(lead) ? 'node' : 'python') : '', at: opsBefore[index] });
+      }
     } else if (pending.length && newlineOp(text, token)) {
       let from = token.end;
       for (const heredoc of pending) {
         const found = bodyFrom(text, from, heredoc);
         if (!found) return null;
         const body = text.slice(from, found.end);
-        if (heredoc.interpreter && !SHELL_CAPABLE.test(body)) {
+        if (heredoc.kind && !SHELL_CAPABLE.test(body) && provenInert(body, heredoc.kind)) {
           cuts.push([from, found.next]);
           if (!heredoc.quoted) expanded.push({ text: body, at: heredoc.at });
         }
@@ -92,5 +100,8 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
   }
   if (pending.length) return null;
   const bare = cuts.reduceRight((rest, [from, to]) => rest.slice(0, from) + rest.slice(to), text);
-  return { bare, expanded, codeAts: codeAt, exact };
+  const recorded = [...fed.values()].reduce((sum, count) => sum + count, 0);
+  const mentions = bare.match(INTERPRETER_MENTION)?.length ?? 0;
+  const exact = recorded === mentions;
+  return { bare, expanded, codeAts: [...fed.keys()], exact, pipedCode: pipedCode || !exact };
 }

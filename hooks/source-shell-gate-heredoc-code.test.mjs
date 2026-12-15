@@ -122,7 +122,10 @@ check('piped plain code is clean', hits('echo "print(1)" | python -').length ===
 const pipes = split('cd a | python -\nx');
 check('split: a pipe-fed interpreter is recorded with its segment index', pipes && pipes.codeAts.join() === '1' && pipes.exact);
 check('split: a heredoc and a pipe both record theirs', split("python - <<'E'\nx\nE\necho y | node -").codeAts.join() === '0,4');
-check('split: an interpreter word a wrapper leads makes the indexes inexact', split('echo y | sudo python -').exact === false);
+const wrapped = split('echo y | sudo python -');
+check('split: an interpreter word a wrapper leads is recorded too', wrapped.exact && wrapped.codeAts.join() === '1');
+check('split: an interpreter mention outside every fed segment makes the indexes inexact', split('echo y | sh -c "python -"').exact === false);
+check('split: an interpreter in a loop that reads the pipe makes the indexes inexact', split('echo y | while read l; do python -; done').exact === false);
 
 console.log(`\nsource-shell-gate-heredoc-code: ${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

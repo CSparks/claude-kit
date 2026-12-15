@@ -5,6 +5,7 @@
 
 import { substitutionBodies, heredocSubstitutions } from './lib/printer-substitutions.mjs';
 import { substitutions } from './lib/lead-command-walk.mjs';
+import { backtickSpan } from './lib/backtick-span.mjs';
 import { shellSourceWrites } from './lib/shell-source-write.mjs';
 
 let fails = 0;
@@ -21,6 +22,15 @@ const RUNS = [
   ['a $( ) that closes a kit note', 'cap note "$(cp a.txt src/b.rs)"'],
 ];
 for (const [name, command] of RUNS) check(`runs: ${name}`, hits(command).length > 0);
+
+const NESTED = [
+  ['a printer', 'echo `echo \\`cp a.txt src/b.rs\\``'],
+  ['a git call', 'git log `echo \\`cp a.txt src/b.rs\\``'],
+  ['a reader', 'grep x `echo \\`cp a.txt src/b.rs\\`` notes.md'],
+  ['an unquoted heredoc body', 'python - <<EOF\nprint("`echo \\`cp a.txt src/b.rs\\``")\nEOF'],
+];
+for (const [name, command] of NESTED) check(`runs: a backtick substitution nested in another under ${name}`, hits(command).length > 0);
+check('a backtick span undoes its escapes and ends at the first bare backtick', backtickSpan('a \\`b\\` c` d', 0).body === 'a `b` c');
 
 const TEXT = [
   ['a kit note with copy prose', 'cap note "copy rows"'],

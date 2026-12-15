@@ -20,6 +20,7 @@
 import { commandName, leadIndex } from './command-lead.mjs';
 import { runnerTexts } from './runner-texts.mjs';
 import { segments, shellArgs, shellTokens } from './shell-segments.mjs';
+import { backtickSpan } from './backtick-span.mjs';
 import { unreadSpan } from './substitution-unread.mjs';
 
 export const MAX_NESTING = 4;
@@ -92,9 +93,8 @@ export function substitutions(text, shellName) {
       found.push(text.slice(i + 2, end));
       i = end;
     } else if (bash && ch === '`') {
-      const close = text.indexOf('`', i + 1);
-      const end = close < 0 ? text.length : close;
-      found.push(text.slice(i + 1, end));
+      const { body, end } = backtickSpan(text, i + 1);
+      found.push(body);
       i = end;
     }
   }
