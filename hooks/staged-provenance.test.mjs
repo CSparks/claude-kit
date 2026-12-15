@@ -66,16 +66,17 @@ try {
   {
     const repo = fresh();
     const content = "export const edited = 'through the tool';\n";
-    const file = join(repo, 'edited.js');
-    h.hook('pre-write.mjs', { tool_name: 'Write', tool_input: { file_path: file, content } }, repo);
-    put(repo, 'edited.js', content);
-    add(repo, 'edited.js');
+    const rel = 'src/nested/edited.js';
+    mkdirSync(dirname(join(repo, rel)), { recursive: true });
+    h.hook('pre-write.mjs', { tool_name: 'Write', tool_input: { file_path: join(repo, rel), content } }, repo);
+    put(repo, rel, content);
+    add(repo, rel);
     stageControl(repo);
     gate(repo);
-    ok('an Edit-recorded file is not reported', onlyControl(repo));
+    ok('an Edit-recorded file in a subfolder is not reported', onlyControl(repo));
 
-    put(repo, 'edited.js', content.replace(/\n/g, '\r\n'));
-    add(repo, 'edited.js');
+    put(repo, rel, content.replace(/\n/g, '\r\n'));
+    add(repo, rel);
     gate(repo);
     ok('the recorded content with CRLF endings is not reported', onlyControl(repo));
   }

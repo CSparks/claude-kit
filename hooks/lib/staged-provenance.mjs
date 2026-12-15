@@ -24,16 +24,20 @@ export const PROVENANCE_SLOT = 'staged-provenance';
 const MAX_BYTES = 1 << 20;
 const REGULAR_ENTRY = /^100(?:644|755) ([0-9a-f]+) 0\t([\s\S]+)$/;
 const CONFLICT_STATUS = 1;
+// Paths per git call, under the Windows command-line limit.
+const CHUNK = 100;
 // History is searched for the first two readings given, so a third one (mixed endings) takes a second pass.
 const HISTORY_READINGS = 2;
 
 function indexIds(root, rels) {
   const ids = new Map();
-  const listing = gitTry(['--literal-pathspecs', 'ls-files', '-s', '-z', '--', ...rels], root);
-  if (!listing.ok) return ids;
-  for (const entry of listing.out.split('\0')) {
-    const match = REGULAR_ENTRY.exec(entry);
-    if (match) ids.set(match[2], match[1]);
+  for (let i = 0; i < rels.length; i += CHUNK) {
+    const listing = gitTry(['--literal-pathspecs', 'ls-files', '-s', '-z', '--', ...rels.slice(i, i + CHUNK)], root);
+    if (!listing.ok) continue;
+    for (const entry of listing.out.split('\0')) {
+      const match = REGULAR_ENTRY.exec(entry);
+      if (match) ids.set(match[2], match[1]);
+    }
   }
   return ids;
 }
