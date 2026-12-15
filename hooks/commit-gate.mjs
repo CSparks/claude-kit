@@ -24,6 +24,7 @@ import { overlappingHolders } from './lib/live-claims.mjs';
 import { claimSubmodulePin, foreignClaimMessage, foreignClaims, unclaimedStaged, unclaimedStagedMessage } from './lib/commit-agent-claims.mjs';
 import { gitlinkPaths } from './lib/gitlinks.mjs';
 import { pinCiteMessage, pinCiteProblems } from './lib/pin-cite.mjs';
+import { pinRestoreMessage, pinRestoreProblems } from './lib/pin-restore.mjs';
 import { overlaps } from './lib/path-overlap.mjs';
 import { isGeneratedPath } from './lib/source-path.mjs';
 
@@ -179,8 +180,16 @@ try {
     process.stderr.write(pinCiteMessage(unnamed, excludeFooter('pin-sha')));
     process.exit(2);
   }
+  // KIT-T1979: an upgrade does not restore an input binding a game decision names; the pin-restore ignore key lifts it.
+  const moving = changed.filter((f) => links.has(f) && !pathExcluded(root, 'pin-restore', f));
+  const absorbed = moving.length ? changed.filter((f) => !links.has(f) && !pathExcluded(root, 'pin-restore', f)) : [];
+  const restored = pinRestoreProblems({ root, pins: moving, files: absorbed, message: cited, fromWorktree });
+  if (restored.length) {
+    process.stderr.write(pinRestoreMessage(restored, excludeFooter('pin-restore')));
+    process.exit(2);
+  }
 } catch {
-  /* the pin check is best-effort — never wedge a commit on a git error */
+  /* the pin checks are best-effort — never wedge a commit on a git error */
 }
 
 // KIT-T706: a source file a shell call wrote by hand (hooks/hand-write-detect.mjs) stays out of a commit
