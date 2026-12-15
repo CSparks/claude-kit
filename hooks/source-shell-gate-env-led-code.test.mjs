@@ -23,6 +23,8 @@ const TEXT = [
   ['node -e behind an assignment', `NODE_ENV=test node -e "console.log({ copy: 1 }, 'copy rows')"`],
   ['after cd and &&', `cd /d/dev/pits-compression && PYTHONIOENCODING=utf-8 python -c "print({'copy': 1}, 'copy rows')"`],
   ['no assignment (unchanged)', `python -c "print({'copy': 1}, 'copy rows')"`],
+  ['a substitution written inside single quotes is not run', `python -c 'print("$(cp a.txt src/b.rs)")'`],
+  ['a benign substitution beside copy text', `X=1 python -c "print('copy rows')" $(date)`],
 ];
 for (const [name, command] of TEXT) check(`text, not a write: ${name}`, hits(command).length === 0);
 
@@ -33,8 +35,22 @@ const WRITES = [
   ['python reaching a shell behind an assignment', `X=1 python -c "import os; os.system('cp a.txt src/a.rs')"`],
   ['a redirect of the python call behind an assignment', `X=1 python -c "print(1)" > src/a.rs`],
   ['an assignment holding a substitution stays judged as before', `X=$(date) python -c "print('copy rows')"`],
+  ['a double-quoted assignment value naming python is no command', `X="python -c" cp a.txt src/b.rs`],
+  ['a single-quoted assignment value naming python is no command', `X='python -c' cp a.txt src/b.rs`],
+  ['a double-quoted assignment value naming node is no command', `X="node -e" cp a.txt src/b.rs`],
+  ['an escaped space in an assignment value', `X=python\\ -c cp a.txt src/b.rs`],
 ];
 for (const [name, command] of WRITES) check(`still a write: ${name}`, hits(command).length > 0);
+
+const SUBSTITUTIONS = [
+  ['a $( ) inside the double-quoted code', `python -c "print('$(cp a.txt src/b.rs)')"`],
+  ['a $( ) inside the code behind an assignment', `X=1 python -c "print('$(cp a.txt src/b.rs)')"`],
+  ['a $( ) after the code, unquoted', `python -c "print(1)" $(cp a.txt src/b.rs)`],
+  ['a backtick substitution after the code', 'python -c "print(1)" `cp a.txt src/b.rs`'],
+  ['a process substitution after the code', `python -c "print(1)" <(cp a.txt src/b.rs)`],
+  ['a $( ) inside node code', `node -e "console.log('$(cp a.txt src/b.rs)')"`],
+];
+for (const [name, command] of SUBSTITUTIONS) check(`substitution runs: ${name}`, hits(command).some((h) => h.path === 'src/b.rs'));
 check('the real copy names its destination', hits('cp a.txt src/b.rs').some((h) => h.path === 'src/b.rs'));
 check('the redirect names its target', hits(`X=1 python -c "print(1)" > src/a.rs`).some((h) => h.path === 'src/a.rs'));
 
