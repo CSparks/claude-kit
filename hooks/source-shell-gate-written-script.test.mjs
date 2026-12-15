@@ -36,7 +36,31 @@ const RUNS = [
 ];
 for (const [name, command] of RUNS) check(`written then run is judged: ${name}`, hits(command).length > 0);
 
+const SHELL_BODY = heredoc('/tmp/t1976-x.sh', COPY);
+const PY_BODY = heredoc('/tmp/t1976-x.py', WRITE_PY);
+const NAMED = [
+  ['a path written through a variable and run by its literal name', `F=/tmp/t1976-x.sh\n${heredoc('$F', COPY)}\nbash /tmp/t1976-x.sh`],
+  ['a path written literally and run through a variable', `${SHELL_BODY}\nR=/tmp/t1976-x.sh; bash $R`],
+  ['a path run through a variable no segment assigns', `${SHELL_BODY}\nbash $UNKNOWN`],
+  ['a glob operand', `${SHELL_BODY}\nbash /tmp/t1976-*.sh`],
+  ['a copy of the written file, run', `${SHELL_BODY}\ncp /tmp/t1976-x.sh /tmp/t1976-y.sh && bash /tmp/t1976-y.sh`],
+  ['a move of the written file, run', `${SHELL_BODY}\nmv /tmp/t1976-x.sh /tmp/t1976-z.sh; sh /tmp/t1976-z.sh`],
+  ['a pipeline that reads the file into python', `${PY_BODY}\ncat /tmp/t1976-x.py | python -`],
+  ['a pipeline that reads the file into a shell', `${SHELL_BODY}\ncat /tmp/t1976-x.sh | bash`],
+  ['an input redirect into python', `${PY_BODY}\npython - < /tmp/t1976-x.py`],
+  ['an input redirect into a shell', `${SHELL_BODY}\nbash < /tmp/t1976-x.sh`],
+  ['a run that also redirects its output to the path', `${SHELL_BODY}\nbash /tmp/t1976-x.sh >> /tmp/t1976-x.sh`],
+  ['an arithmetic index on the line, beside a run', `${SHELL_BODY}\necho $[1 + 2]\nbash /tmp/t1976-x.sh`],
+  ['a case statement on the line, beside a run', `case x in x) echo hi;; esac\n${SHELL_BODY}\nbash /tmp/t1976-x.sh`],
+  ['a command substitution in an unquoted body', `cat <<EOF > /tmp/t1976-x.sh\n$(cp a.txt src/b.rs)\nEOF\nbash /tmp/t1976-x.sh`],
+  ['a heredoc that cannot be read exactly, beside a run', `cat <<'EOF' > /tmp/t1976-x.sh\n${COPY}\nbash /tmp/t1976-x.sh`],
+];
+for (const [name, command] of NAMED) check(`written then run, names resolved: ${name}`, hits(command).length > 0);
+
 const CLEAN = [
+  ['a pipeline that reads the file and counts it', `${SHELL_BODY}\ncat /tmp/t1976-x.sh | wc -l`],
+  ['a pipeline that reads the file into a search', `${PY_BODY}\ncat /tmp/t1976-x.py | grep import`],
+  ['an unrelated interpreter call beside a harmless write', `${heredoc('/tmp/t1976-notes.txt', 'copy rows')}\npython -c "print(1)"`],
   ['an inert python body run by python', `${heredoc('/tmp/t1974-x.py', INERT)}\npython /tmp/t1974-x.py`],
   ['a shell script written and never run', heredoc('/tmp/t1974-x.sh', COPY)],
   ['a python script written and only read back', `${heredoc('/tmp/t1974-x.py', WRITE_PY)}\ncat /tmp/t1974-x.py`],

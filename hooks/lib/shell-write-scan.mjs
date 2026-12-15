@@ -287,8 +287,9 @@ export function scanAllShellWrites(command, options) {
     const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), startDir, { shell }), removals);
     return trigger ? [ambiguous({ ...parts.ambiguity, trigger })] : [];
   }
-  const authored = codeFed ? [] : writtenScriptHits(String(command || ''), parts, options, scanAllShellWrites, startDir);
-  if (!codeFed && feedsCode(text, shell, String(command || ''))) return [...authored, ...codeFedHits(text, options, scanAllShellWrites, (found, dir) => ambiguousWrite(found, hit, dir, removals))];
+  const blind = (found, dir) => ambiguousWrite(found, hit, dir, removals);
+  const authored = codeFed ? [] : writtenScriptHits(String(command || ''), parts, options, scanAllShellWrites, startDir, blind);
+  if (!codeFed && feedsCode(text, shell, String(command || ''))) return [...authored, ...codeFedHits(text, options, scanAllShellWrites, blind)];
   const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, parts, raw: String(command || '') };
   const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
   const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);

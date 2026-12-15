@@ -24,6 +24,9 @@ const SPAN_LENGTH = 80;
 export const UNREAD_PATH = '(unread code)';
 const listed = (found) => [].concat(found || []);
 
+/** The blocking hit for text the scan cannot read: the gate's own ambiguity hit when it gave a builder, else a generic one. */
+export const unreadHit = (ambiguous, ambiguity) => (ambiguous ? ambiguous(ambiguity) : { path: UNREAD_PATH, ambiguous: true, ambiguity });
+
 /** A pipe or input redirect stands in the text and an interpreter is named, in the raw text or by the lexer, or a feed is not placed exactly; `raw` is the line before the data-heredoc cut. */
 export function feedsCode(text, shell = '', raw = text) {
   if (!FEEDS_STDIN.test(text)) return false;
@@ -52,6 +55,6 @@ export function codeFedHits(text, options, scan, blind) {
   });
   const trigger = split.pipedCode && (!provenInert(text) || SHELL_CAPABLE.test(text)) ? blind(text, base) : '';
   const ambiguity = { reason: 'code piped into an interpreter that may reach a shell', at: 0, span: text.slice(0, SPAN_LENGTH), trigger };
-  const piped = trigger ? [ambiguous ? ambiguous(ambiguity) : { path: UNREAD_PATH, ambiguous: true, ambiguity }] : [];
+  const piped = trigger ? [unreadHit(ambiguous, ambiguity)] : [];
   return [...code, ...around, ...inBodies, ...piped];
 }
