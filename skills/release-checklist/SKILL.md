@@ -15,8 +15,9 @@ vibe-based "looks good."
 1. **Clean tree & scope** — `git status` is clean or intentional; the diff
    (`git diff origin/<base>...`) contains only what this change should contain. No
    stray files, no unrelated edits.
-2. **Tests** — run the full suite. Green is required; quote the summary line. A
-   skipped/quarantined test is called out, not ignored.
+2. **Tests** — run the tests covering what the change touched, by name, never the full
+   suite (it is a daily run on a quiet machine, KIT-D195). Green is required; quote the
+   summary line. A skipped/quarantined test is called out, not ignored.
 3. **Build / typecheck / lint** — run them. They must pass. Treat warnings as
    findings, not noise.
 4. **Debug leftovers** — scan the diff for `console.log`/`print`/`dbg!`, commented-out

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// dispatch-tests.test.mjs — the tests-not-implicit dispatch check (KIT-T1186, KIT-D162, KIT-D163): in a Cargo workspace a
+// dispatch-tests.test.mjs — the tests-not-implicit dispatch check (KIT-T1186, KIT-D195): in a Cargo workspace a
 // brief that orders routine test runs is blocked unless it carries a [tests:] reason; a brief that forbids runs, a
 // compile-only `--no-run`, and any brief into a repo with no Cargo.toml (the kit) pass. In a repo that uses rapid-game
 // the [tests:] reasons no longer pass for a whole suite: only [tests-signoff:] lifts it, while a targeted test (one named
@@ -67,7 +67,7 @@ const fromRust = send(rust, `Run the test once; cargo test is fine. [tree: ${nod
 expect('a Cargo session dispatching into the kit checkout via [tree:] is not judged', fromRust.err.includes(TESTS_CHECK) ? 1 : 0, 0);
 expect('the same brief with no [tree:] from the Cargo session is judged', send(rust, 'Run the test once; cargo test is fine.').err.includes(TESTS_CHECK) ? 1 : 0, 1);
 const refused = send(rust, 'Re-run the suite once.');
-expect('the block states the rule, the default and the tag forms', /KIT-D162/.test(refused.err) && /cargo check/.test(refused.err) && /do not run them/.test(refused.err) && /\[tests: periodic batch\]/.test(refused.err) ? 1 : 0, 1);
+expect('the block states the rule, the default and the tag forms', /KIT-D195/.test(refused.err) && /tested before its commit/.test(refused.err) && !/do not run them/.test(refused.err) && /\[tests: periodic batch\]/.test(refused.err) ? 1 : 0, 1);
 expect('the block says a targeted test needs no tag and a whole suite needs his approval', /targeted test/.test(refused.err) && /whole suite/.test(refused.err) && /needs no tag/.test(refused.err) ? 1 : 0, 1);
 expect('control: a targeted order beside a forbidding clause passes with no block text', send(rust, 'Run cargo test -p x --test town_walls once.').err.includes(TESTS_CHECK) ? 1 : 0, 0);
 expect('the ignore file lifts the check', send(ignoreFile(makeRepoCargo(), TESTS_CHECK), 'Re-run the suite once.').code, 0);

@@ -56,11 +56,11 @@ try {
     /No context size limit; waste is the limit \(KIT-D149, KIT-D158, supersedes KIT-D116\)/.test(delegation) && /real work is fine at any size/.test(delegation) && /No context size limit; waste is the limit \(KIT-D149, KIT-D158\)/.test(base)
     && /waste share per agent/.test(delegation) && /redirect long output to a file and read only what they need/.test(delegation) && !/context_ceiling_tokens|context ceiling/i.test(base + delegation));
 
-  ok('the base contract carries the one tests rule in the maintainer\'s words (targeted allowed, whole suite needs his approval, nothing implicit) and names the [tests:] tags (RDG-D065, KIT-D162, KIT-D163, KIT-T1186)',
-    ['One tests rule (RDG-D065; KIT-D162, KIT-D163)', 'TARGETED TESTS are allowed. RUNNING THE WHOLE FUCKING SUITE WITHOUT MY', 'nothing runs implicitly', '[tests: troubleshoot <the fault>]', '[tests: periodic batch]', '[tests: none]', 'tests-not-implicit', '[tests-signoff: <his quoted words or the questionnaire answer>]', 'RDG-D065, KIT-T1353']
-      .every((s) => base.includes(s)) && !base.includes('RDG-D063'));
+  ok('the base contract carries the one tests rule in the maintainer\'s words (touched code tested before its commit, no full suite at commit or push, daily quiet-machine full run) and names the [tests:] tags (RDG-D065, KIT-D195, KIT-T1186)',
+    ['One tests rule (RDG-D065; KIT-D195)', 'TARGETED TESTS are allowed. RUNNING THE WHOLE FUCKING SUITE WITHOUT MY', 'anything that was touched gets tested before commits', 'never runs at a commit or a push', 'about once a day on a quiet', '[tests: troubleshoot <the fault>]', '[tests: periodic batch]', '[tests: none]', 'tests-not-implicit', '[tests-signoff: <his quoted words or the questionnaire answer>]', 'RDG-D065, KIT-T1353']
+      .every((s) => base.includes(s)) && !base.includes('RDG-D063') && !base.includes('nothing runs implicitly'));
   const waitRule = read('docs/wait-rule.md');
-  ok('the wait rule says a targeted test runs without asking and a whole suite needs his approval in a Cargo workspace, and every agent carries it', /In a Cargo workspace no test run is implicit/.test(waitRule) && waitRule.includes('[tests: periodic batch]') && !waitRule.includes('RDG-D063')
+  ok('the wait rule says touched code is tested before its commit and a whole suite needs his approval in a Cargo workspace, and every agent carries it', /In a Cargo workspace what a change touched is tested before its commit \(KIT-D195\)/.test(waitRule) && waitRule.includes('[tests: periodic batch]') && !waitRule.includes('RDG-D063')
     && ['implementer', 'perf-tuner', 'refactorer', 'game-asset-artist', 'light-and-shadow', 'rg-ui-engineer', 'test-author', ...RG_AGENTS].every((a) => read(`agents/${a}.md`).includes(waitRule)));
 
   for (const a of ['implementer', 'perf-tuner', 'refactorer', 'game-asset-artist', 'light-and-shadow', 'rg-ui-engineer', 'test-author', 'audio-synthesist', 'editor-workbench', ...RG_AGENTS]) {

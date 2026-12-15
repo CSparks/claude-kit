@@ -15,11 +15,12 @@ export const TASK_NAME = 'claude-kit-build-sweep';
 export const LAUNCHD_LABEL = 'com.claude-kit.build-sweep';
 const RUN_HOUR = 3;
 const RUN_MINUTE = 30;
-const TIME_LIMIT_HOURS = 3;
+const TIME_LIMIT_HOURS = 6;
+const JOB_FLAG = '--daily-suite';
 const plistPath = () => join(homedir(), 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`);
 
 export const windowsRegisterScript = () => `
-$action = New-ScheduledTaskAction -Execute $env:SWEEP_NODE -Argument ('"' + $env:SWEEP_SCRIPT + '"')
+$action = New-ScheduledTaskAction -Execute $env:SWEEP_NODE -Argument ('"' + $env:SWEEP_SCRIPT + '" ${JOB_FLAG}')
 $trigger = New-ScheduledTaskTrigger -Daily -At '${String(RUN_HOUR).padStart(2, '0')}:${RUN_MINUTE}'
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours ${TIME_LIMIT_HOURS})
 Register-ScheduledTask -TaskName '${TASK_NAME}' -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
@@ -30,7 +31,7 @@ export const launchdPlist = (node, script) => `<?xml version="1.0" encoding="UTF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${LAUNCHD_LABEL}</string>
-<key>ProgramArguments</key><array><string>${node}</string><string>${script}</string></array>
+<key>ProgramArguments</key><array><string>${node}</string><string>${script}</string><string>${JOB_FLAG}</string></array>
 <key>StartCalendarInterval</key><dict><key>Hour</key><integer>${RUN_HOUR}</integer><key>Minute</key><integer>${RUN_MINUTE}</integer></dict>
 </dict></plist>
 `;

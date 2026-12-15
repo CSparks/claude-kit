@@ -78,8 +78,8 @@ ticket goes to the same agent once the last one lands. No worktrees, clones, bra
 are unrestricted; a writer in another checkout declares `[tree: <absolute path>]`. Batch all maintainer decisions into one AskUserQuestion questionnaire rather
 than surfacing them piecemeal. Never `git stash` (KIT-T233); baseline via `git diff > <file>` +
 checkout, or a WIP commit on main. A delegated agent must VERIFY its change by exercising it as the user would — start the
-app or hit the probe — and report empirical evidence. In a Cargo workspace it verifies with `cargo check`
-and runs no tests unless the brief carries a `[tests:]` tag (KIT-D162, KIT-D163).
+app or hit the probe — and report empirical evidence. Before it commits it runs the tests covering what it
+touched, by name; never the full suite, at a commit or a push (KIT-D195).
 
 **DEPLOY-CONFIRM RULE (KIT-T021):** after a push that triggers a deploy (e.g. Pages-Actions,
 Cloudflare, Railway), you MUST confirm the change is LIVE — not just pushed. "Pushed (building)"

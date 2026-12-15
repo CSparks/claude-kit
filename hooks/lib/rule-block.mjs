@@ -14,7 +14,8 @@ export const RULE_BLOCK_TITLE = '=== STANDING RULES (tooling and process; every 
 export const RULES = [
   'Search with `q` (code, sym, file, fts, show), never grep, rg, awk, sed, cat, head or tail of a file or tree; ONE named file: the Read tool (offset, limit) or the Grep tool on that file.',
   'Edit source only with Edit and Write, never `node -e`, a heredoc or a shell redirect on a repo path.',
-  'A targeted test (one named test or file for the change) runs without asking; a whole suite (crate, batch, workspace) never without his approval; nothing runs implicitly; output to a file.',
+  'Anything a change touched is tested before its commit: a targeted test covering it (named test or file) runs without asking, output to a file; a whole suite never without his approval.',
+  'No full suite at commit or push: only the independent tests covering the changes; the full suite is the scheduled daily run on a quiet machine, never one an agent starts.',
   'No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.',
   'Replies to him use plain words: name things by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt, after the words.',
   'The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on a resend; recommended option first.',
@@ -44,6 +45,7 @@ export const RULES = [
   'Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only for what only he can answer or clear.',
   'From 11 PM to 9 AM no questionnaires: do work that needs no feedback, decide and record reversible choices, park the rest.',
   'File every ruling, ticket and capture in the store of its own scope (project, submodule or claude-kit); process failures and tooling or process rules are claude-kit\'s; unclear scope: ask.',
+  'A problem solved in one game becomes a rapid-game framework rule (docs, new-game template) and, where measurable, a gate; briefs cite it.',
 ];
 
 const MAINTAINER_PARAGRAPH = /^\*\*Maintainer:\*\*/m;

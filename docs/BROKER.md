@@ -163,12 +163,12 @@ Stop at the first failure; each writes `target/broker/results/<id>.json`.
 - **Check tree** (KIT-T698, KIT-D114; `check-tree.mjs`, `check-run.mjs`, `live-patch.mjs`): the maintainer's checkout holds landed code only. A check-only job, a train of them and the gate of a landing apply the patch, build and test in a git worktree the broker owns at `target/broker/check/<repo>` (synced to the live HEAD between jobs and kept for incremental builds; a superproject's submodules are worktrees at the recorded sha; a submodule lane has its own). A landing runs its gate there first, then writes the live tree once and lands on that evidence (the green cache) without building again. `broker status` and orient print `live tree: landed code only` or `live tree: PATCHED by <job> (<why>)`; the marker (`live-patched.json`) is set only for a landing write or a fallback run and cleared when it ends, and `phase.json` is removed when a job finishes. If the worktree cannot be made the job runs in the live checkout and the marker says so; `check_tree: false` turns it off. Check-only jobs no longer take the live submodule tree lock, so a root job does not wait on a submodule job for them.
 - **Heartbeat** (`heartbeat.mjs`): `wait.mjs` prints the job's queue position, or its running time and command, every `--heartbeat` seconds (default 60).
 
-## Implicit runs (KIT-D162, KIT-D163, KIT-T1115)
+## Implicit runs (KIT-D195, KIT-T1115)
 
-The broker starts no test the worker did not name. Every run that starts a test without being asked is listed here with the ONE
-setting that turns it on; every such setting is off by default. Tests run to troubleshoot, once per body of work (the one that
-measures the change), and in a full run the maintainer approves. A `cargo check` is a build, not a test, and is listed
-too because Rust builds are slow.
+A worker names the tests covering what its patch touched and the broker runs them before the landing commits; no landing or
+push runs the full suite, which is the daily run on a quiet machine. The broker starts no test the worker did not name: every
+other run that starts a test is listed here with the ONE setting that turns it on. A `cargo check` is a build, not a test, and
+is listed too because Rust builds are slow.
 
 | Run | Starts a test? | Default | Setting |
 | --- | --- | --- | --- |
@@ -181,6 +181,7 @@ too because Rust builds are slow.
 | failure attribution and known-red baselines | a re-run of a failed command on the pre-patch tree | off: a failed named test fails the job | `attribute_failures: true` |
 | deferred foreign tests, idle re-run | yes | off (and none recorded without attribution) | `recheck_deferred: true` (with `attribute_failures: true`) |
 | full suite (`suite`, `nightly:`, a lane's `suite:`) | yes | never by itself: a due suite is recorded `AWAITING APPROVAL` | `node broker.mjs approve-suite --root <checkout>` approves ONE run (KIT-D160) |
+| rapid-game once-a-day full suite (`daily-suite.mjs`, KIT-T1963) | yes, `npm run check:full` or `check:all` | on: rides the nightly `claude-kit-build-sweep` task, waits for a quiet machine, never before a push, one regression per failing set | `build-sweep.mjs --daily-suite` (the task's argument) |
 | `gate_prebuild` | no: builds the pre-push gate's test binaries (`--no-run`) | off (no command configured) | repo entry `gate_prebuild` |
 | repo pre-push gate | the repo's own hook, whatever it runs | off | repo entry `pre_push: true` |
 | `submit.mjs --measure` | yes, the named commands, in an idle slot | the worker asked | none |

@@ -22,6 +22,8 @@
 // `runSuite(cfg, { fileBug, pollMs })` → null (not due, or already announced as awaiting approval)
 //   | { sha, status: 'deferred', deferred: true, line } the first time a due suite is not approved
 //   | { sha, status, cancelled?, starved?, filed? } an approved run.
+// `scheduled: true` is the once-a-day quiet-machine run (daily-suite.mjs): due for any HEAD not yet run, no approval.
+// `cancelWhen()` adds a caller's own reason to cancel the running suite.
 // `approveSuite(cfg, { by?, now? })` → true when this lane has a suite to approve; the approval is consumed by the run.
 // `suiteState(cfg)` → { lastRun, lastGreen, filed, approved?, awaiting? }.
 
@@ -124,7 +126,7 @@ function deferSuite(cfg, state, head, now) {
   return { sha: head, status: 'deferred', deferred: true, line: `full suite ${short(head)}${lane} is due and deferred: it runs only when approved (${approveCommand(cfg)})` };
 }
 
-export function runSuite(cfg, { fileBug = fileBugViaCap, pollMs, now = Date.now() } = {}) {
+export function runSuite(cfg, { fileBug = fileBugViaCap, pollMs, now = Date.now(), scheduled = false, cancelWhen = () => false } = {}) {
   const scope = suiteScope(cfg);
   if (!scope || stopRequested(cfg)) return null;
   const cwd = scope.cwd;
@@ -134,8 +136,8 @@ export function runSuite(cfg, { fileBug = fileBugViaCap, pollMs, now = Date.now(
     save(cfg, { ...state, since: head, sinceAt: new Date(now).toISOString() });
     if (cfg.suiteSchedule === 'nightly') state.sinceAt = new Date(now).toISOString();
   }
-  if (!due(cfg, cwd, state, head, now)) return null;
-  if (!state.approved) return deferSuite(cfg, state, head, now);
+  if (scheduled ? !head || head === state.lastRun : !due(cfg, cwd, state, head, now)) return null;
+  if (!state.approved && !scheduled) return deferSuite(cfg, state, head, now);
   if (listQueue(cfg).length > 0) { notePutOff(cfg, state, head, now); return null; }
   const untrackedBlocks = (cfg.untrackedDerived && derivedUntrackedBlocks(cwd)) || cfg.untrackedBlocks;
   if (!checkoutState(cwd, { untrackedBlocks, dirtyBlocks: dirtyBlocksOf(cfg, cwd) }).clean) return null;
@@ -151,7 +153,7 @@ export function runSuite(cfg, { fileBug = fileBugViaCap, pollMs, now = Date.now(
   for (let n = 0; n < suite.length; n++) {
     const logPath = logPathFor(cfg, id, n);
     if (kept[n] && kept[n].cmd === suite[n].trim()) { commands.push(kept[n]); continue; }
-    const run = guardLocks(cfg, { id, cwd }, () => runCancellable(suite[n], { cwd, targetDir: cfg.targetDir, logPath, jobs: cfg.jobs, testThreads: cfg.testThreads }, { shouldCancel: () => !!laneBusy(cfg) || stopRequested(cfg), pollMs }));
+    const run = guardLocks(cfg, { id, cwd }, () => runCancellable(suite[n], { cwd, targetDir: cfg.targetDir, logPath, jobs: cfg.jobs, testThreads: cfg.testThreads }, { shouldCancel: () => !!laneBusy(cfg) || stopRequested(cfg) || cancelWhen(), pollMs }));
     if (run.cancelled) { save(cfg, { ...state, putOff: state.putOff || { sha: head, at: new Date(now).toISOString() }, partial: { id, commands } }); return { sha: head, status: 'cancelled', cancelled: true }; }
     commands.push({ cmd: run.cmd, exit: run.exit, durationMs: run.durationMs, log: logPath });
   }

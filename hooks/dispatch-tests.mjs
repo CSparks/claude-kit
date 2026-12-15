@@ -1,7 +1,7 @@
-// tests-not-implicit — a dispatch check for dispatch-guard (KIT-T1186, KIT-D162, KIT-D163). Rust builds are slow and
-// projects share one machine, so a brief into a Cargo workspace never orders test runs as a routine step: "run the
-// test", "one measuring test per point", "re-run the suite", `cargo test` as a step, "N passed" as evidence. Default
-// verification is `cargo check`; agents write tests and do not run them; the coordinator batches runs on a quiet machine.
+// tests-not-implicit — a dispatch check for dispatch-guard (KIT-T1186, KIT-D195). Anything a change touched is tested
+// before its commit, by name; a whole suite is never a commit or push step. Rust builds are slow and projects share one
+// machine, so a brief into a Cargo workspace never orders a whole suite as a routine step: "re-run the suite", "run the
+// tests", an unscoped `cargo test`. The full suite is the daily run on a quiet machine.
 // A brief that orders a whole suite says why with `[tests: troubleshoot <fault>]`, `[tests: periodic batch]`, or
 // `[tests: none]` naming `cargo check`; a targeted test (one named test or test file) needs no tag, in any Cargo repo.
 // A clause that forbids a run ("write the test, do not run it") is the rule itself.
@@ -120,9 +120,9 @@ function signoffBlock(orders, footer) {
   return [
     `BLOCKED: this brief orders a whole suite in a repo that uses ${FRAMEWORK_NAME} (${orders.slice(0, 3).map((o) => `"${o}"`).join(', ')}) with no maintainer sign-off.`,
     '  RDG-D065: a targeted test (one named test or test file aimed at the change or fault in hand) needs no sign-off; a whole suite (every test of a crate, a batch across crates, the workspace, the demo\'s full set) never runs without his approval.',
-    '  [tests: troubleshoot <fault>] and [tests: periodic batch] are not a sign-off here. Name the one test or test file (`cargo test -p <crate> --test <file>`), or verify with `cargo check`.',
+    '  [tests: troubleshoot <fault>] and [tests: periodic batch] are not a sign-off here. What the change touched is tested before its commit (KIT-D195): name the test or test file that covers it (`cargo test -p <crate> --test <file>`).',
     '',
-    'Fix: order the one named test, say "write the test, do not run it; verify with cargo check" (or `--no-run`), or, once he has said yes in a questionnaire or in his own words, add:',
+    'Fix: order the named tests that cover the change or, once he has said yes to a whole suite in a questionnaire or in his own words, add:',
     `  ${TOKENS.testsSignoff.form}`,
     '',
     footer,
@@ -142,10 +142,10 @@ export function testsBlock({ root, input, prompt, footer }) {
   if (!whole.length || reasonGiven(brief)) return null;
   return [
     `BLOCKED: this brief orders a whole suite as a routine step (${whole.slice(0, 3).map((o) => `"${o}"`).join(', ')}).`,
-    '  Nothing runs implicitly (KIT-D162, KIT-D163): Rust builds are slow and every project shares one machine. A targeted test (one named test or test file aimed at the change or fault in hand) needs no tag; a whole suite (every test of a crate, a batch across crates, the workspace) never runs without his approval.',
-    '  Default: order the one named test, or verify with `cargo check` (write tests, do not run them); the coordinator batches whole-suite runs on a quiet machine.',
+    '  KIT-D195: anything a change touched is tested before its commit, never with the full suite. A targeted test (one named test or test file aimed at the change or fault in hand) needs no tag; a whole suite (every test of a crate, a batch across crates, the workspace) never runs at a commit or a push, and never without his approval.',
+    '  Default: order the named tests that cover the change; the full suite is the daily run on a quiet machine.',
     '',
-    'Fix: order the one named test (`cargo test -p <crate> --test <file>`), say "write the test, do not run it; verify with cargo check", or name why a whole-suite run is wanted with one tag:',
+    'Fix: order the named test (`cargo test -p <crate> --test <file>`), or name why a whole-suite run is wanted with one tag:',
     `  ${TOKENS.tests.form}`,
     '  [tests: periodic batch]   the coordinator\'s own batch run',
     `  ${TOKENS.testsNone.form}             no run; the brief names \`cargo check\` as the verification`,

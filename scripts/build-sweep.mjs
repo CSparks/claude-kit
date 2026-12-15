@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // build-sweep.mjs — nightly, age-based sweep of cargo build dirs (KIT-T636).
 //
-//   node scripts/build-sweep.mjs [root] [--dry-run] [--json]
+//   node scripts/build-sweep.mjs [root] [--dry-run] [--json] [--daily-suite]
 //   node scripts/build-sweep.mjs --install | --uninstall      register / remove the 03:30 nightly job
+// `--daily-suite` (what the nightly job passes) follows the sweep with the once-a-day full-suite run.
 //
 // root defaults to the parent directory most registered projects share (the dev root).
 
@@ -13,6 +14,7 @@ import { isMain } from './is-main.mjs';
 import { appendReceipt, formatReceipt } from './build-sweep/receipt.mjs';
 import { installSchedule, uninstallSchedule } from './build-sweep/schedule.mjs';
 import { sweep } from './build-sweep/sweep.mjs';
+import { dailySuite } from './daily-suite.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -44,6 +46,7 @@ function main(argv) {
   const receipt = sweep(resolve(root), { dryRun: flag('--dry-run') });
   if (!receipt.dryRun) appendReceipt(receipt);
   console.log(flag('--json') ? JSON.stringify(receipt) : formatReceipt(receipt).join('\n'));
+  if (flag('--daily-suite') && !receipt.dryRun) console.log(dailySuite().line);
   return 0;
 }
 

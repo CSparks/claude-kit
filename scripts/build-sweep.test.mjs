@@ -360,6 +360,7 @@ const ps = windowsRegisterScript();
 ok('windows task runs at 03:30, on battery, catching missed runs', /03:30/.test(ps) && /AllowStartIfOnBatteries/.test(ps) && /StartWhenAvailable/.test(ps));
 const plist = launchdPlist('/n', '/s');
 ok('launchd plist fires at 03:30', /<key>Hour<\/key><integer>3<\/integer>/.test(plist) && /<key>Minute<\/key><integer>30<\/integer>/.test(plist));
+ok('KIT-T1963: the nightly job carries the daily full-suite run on both schedulers', ps.includes(`'" --daily-suite'`) && plist.includes('<string>--daily-suite</string>'));
 
 rmSync(root, { recursive: true, force: true });
 rmSync(home, { recursive: true, force: true });

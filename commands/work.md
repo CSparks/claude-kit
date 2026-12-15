@@ -59,8 +59,8 @@ Work ticket $ARGUMENTS per the contract:
      >
      > **Verify as the user plays:** after completing your change, exercise it as the user
      > would — start the app or hit the probe — and report empirical evidence (exit code,
-     > rendered output, probe readings). In a Cargo workspace verify with `cargo check` and
-     > do not run tests unless this brief carries a `[tests:]` tag (KIT-D162, KIT-D163).
+     > rendered output, probe readings). What you touched is tested before you commit it, by
+     > named test; never the full suite, at a commit or a push (KIT-D195).
 4. Execute. Tick each criterion as satisfied with `node <kit>/scripts/t.mjs tick $ARGUMENTS
    <ordinal|match>`; append narrative progress to the ticket's Notes by hand (prose).
 5. When all criteria pass, use `node <kit>/scripts/end-task.mjs $ARGUMENTS review --root <repo>`

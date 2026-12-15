@@ -86,12 +86,14 @@ tracked (`search-report.mjs`): the share of greps against q is a measured regres
 - **Automated tests are Claude's, end to end (KIT-D045).** Run them and act on the
   results. Never hand the maintainer a test command as the receipt — they do UAT
   only. Cite results as already-run evidence ("116 passed", the sha), never as
-  instructions. **One tests rule (RDG-D065; KIT-D162, KIT-D163):** a targeted test (one named
-  test or test file aimed at the change or fault in hand) may be run without asking, output to a
-  file; a whole suite (every test of a crate, a batch across crates, the workspace, the demo's full
-  set) is never run without his approval; nothing runs implicitly (no commit gate, not routine, not
-  per edit). His words: "TARGETED TESTS are allowed. RUNNING THE WHOLE FUCKING SUITE WITHOUT MY
-  APPROVAL is not." Rust builds are slow: a brief orders a named test, never a suite.
+  instructions. **One tests rule (RDG-D065; KIT-D195):** the tests covering what a change touched
+  run before that change is committed: a targeted test (one named test or test file aimed at the
+  change or fault in hand) runs without asking, output to a file. A whole suite (every test of a
+  crate, a batch across crates, the workspace, the demo's full set) never runs at a commit or a push
+  and is never run without his approval; the full suite is a scheduled run, about once a day on a quiet
+  machine. His words: "The policy should be anything that was touched gets tested before commits. NOt
+  full suite." and "TARGETED TESTS are allowed. RUNNING THE WHOLE FUCKING SUITE WITHOUT MY
+  APPROVAL is not." Rust builds are slow: a brief orders the named tests, never a suite.
 - **Five more rules he stated (KIT-D174 to KIT-D178), each a line in the block:** ask on an ambiguity that changes what
   gets built; a part he says works is frozen; never discard work in progress; headless before UAT; a quiet machine for timing.
 - Analysis is allowed anytime; **file-changing work requires explicit approval.**

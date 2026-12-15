@@ -13,9 +13,12 @@ import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const BLOCK_MAX_CHARS = 4700;
+const BLOCK_MAX_CHARS = 5050;
 const REQUIRED = [
-  /Search with `q`/, /never grep/, /ONE named file/, /targeted test.*runs without asking.*whole suite.*never without his approval.*nothing runs implicitly/, /No waiting loops/, /plain words/,
+  /A problem solved in one game becomes a rapid-game framework rule.*where measurable, a gate/,
+  /Anything a change touched is tested before its commit: a targeted test.*runs without asking.*whole suite never without his approval/,
+  /No full suite at commit or push.*only the independent tests covering the changes.*scheduled daily run on a quiet machine, never one an agent starts/,
+  /Search with `q`/, /never grep/, /ONE named file/, /No waiting loops/, /plain words/,
   /no ticket, decision, lever or run ids/, /commit hash only in the landing receipt/, /plain summary.*directly above AskUserQuestion, never inside it/,
   /Anything you need from the maintainer is a questionnaire/, /Record a rule or decision/, /process failure and kit bug.*dispatch a fix agent/,
   /ambiguous in a way that changes what gets built.*asked first in one batched questionnaire, never assumed/, /When he says a part works it is frozen/, /Never discard work in progress.*ship nothing broken/,

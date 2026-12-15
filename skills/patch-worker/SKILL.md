@@ -8,9 +8,8 @@ description: Work a ticket as a broker patch worker — read the tree, author th
 The broker daemon (`scripts/broker/broker.mjs`) is the ONLY writer of the build inputs it owns. It
 applies your patch, runs the kit's pre-write gate on every file, compile-checks the packages you touched
 with the one warm `CARGO_TARGET_DIR`, runs EXACTLY the `--test` commands you name (no others), and with `--land` commits by
-explicit paths and pushes. It never starts a test you did not name (KIT-D162, KIT-D163): tests slow every project on the
-machine, so they run to troubleshoot, once per body of work (the one that measures your change), or in a full run the
-maintainer approves. Your Write tool reaches only the system temp dir (envelopes, drafts); you never run cargo. Operator setup + schemas: `docs/BROKER.md`.
+explicit paths and pushes. It never starts a test you did not name, so a landing names the tests covering what the patch
+touched (KIT-D195); the full suite is never part of a landing or a push and runs daily on a quiet machine. Your Write tool reaches only the system temp dir (envelopes, drafts); you never run cargo. Operator setup + schemas: `docs/BROKER.md`.
 
 ## The loop
 
@@ -42,8 +41,8 @@ maintainer approves. Your Write tool reaches only the system temp dir (envelopes
    - `write` creates a new file; it refuses a path that already exists.
    - `--test` is repeatable and names the commands the broker runs for this patch. Omit it and the broker
      runs only the compile check of the touched packages (`patch_check`) and no test; a project that set
-     `verify_default` gets those commands too. Name a test only when the brief carries a `[tests:]` tag
-     (KIT-D162, KIT-D163), and then only the one test (scoped to the crate and target the change reaches), never a suite, a whole package or "affected" tests.
+     `verify_default` gets those commands too. Name the tests that cover what the patch touched (KIT-D195), each
+     scoped to the crate and target the change reaches, never a suite or a whole package.
      Use the project's cargo aliases (`cargo t`, `cargo b`); the broker adds `-j` and `--no-fail-fast`.
    - `--repo rapid-game` targets the submodule; paths are relative to it.
 
