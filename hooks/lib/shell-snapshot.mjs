@@ -24,7 +24,8 @@ import { newIgnoredSources } from './ignore-state.mjs';
 
 const ENTRIES_MAX = 5000;
 const MIN_ENTRY_LENGTH = 4;
-const GONE = 'gone';
+/** The signature of a path that is not on disk. */
+export const GONE = 'gone';
 
 const HASH_MAX_BYTES = 1 << 20;
 
