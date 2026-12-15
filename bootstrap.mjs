@@ -10,7 +10,7 @@
 //
 //   node bootstrap.mjs                 # overlay mode: CLAUDE.md + private overlay + statusline
 //   LINK_TOOLING=1 node bootstrap.mjs  # ALSO symlink the public tooling (non-plugin install)
-//   DRY_RUN=1 node bootstrap.mjs       # print what it would do, change nothing
+//   node bootstrap.mjs --dry-run       # print what it would do, change nothing (same as DRY_RUN=1)
 
 import {
   existsSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, lstatSync,
@@ -25,10 +25,22 @@ import { runtimeCurrent } from './scripts/runtime-path.mjs';
 import { linkPlugin } from './scripts/dev-link.mjs';
 import { sourceHash, stampLine } from './scripts/composed-claude.mjs';
 
+const DRY_RUN_FLAG = '--dry-run';
+const ARGS = process.argv.slice(2);
+const unknownArg = ARGS.find((a) => a !== DRY_RUN_FLAG);
+if (unknownArg !== undefined) {
+  console.error(`bootstrap: unknown argument ${unknownArg}; the only flag is ${DRY_RUN_FLAG}. Nothing was changed.`);
+  process.exit(2);
+}
+
 const KIT = dirname(fileURLToPath(import.meta.url));
 const CLAUDE = process.env.CLAUDE_HOME || join(homedir(), '.claude');
-const DRY_RUN = process.env.DRY_RUN === '1';
+const DRY_RUN = ARGS.includes(DRY_RUN_FLAG) || process.env.DRY_RUN === '1';
 const LINK_TOOLING = process.env.LINK_TOOLING === '1';
+
+function ensureDir(dir) {
+  if (!DRY_RUN) mkdirSync(dir, { recursive: true });
+}
 
 // Sessions run the tested, published copy (KIT-T450); the checkout in KIT is the writer's.
 // Every kit path bootstrap installs or prints comes from SRC, so a half-edit never reaches a session.
@@ -37,7 +49,7 @@ const SRC = RUNTIME || KIT;
 const home = homedir();
 const KIT_REF = (RUNTIME || KIT).replaceAll('\\', '/').replace(home.replaceAll('\\', '/'), '~');
 
-for (const d of ['commands', 'agents', 'skills', 'hooks']) mkdirSync(join(CLAUDE, d), { recursive: true });
+for (const d of ['commands', 'agents', 'skills', 'hooks']) ensureDir(join(CLAUDE, d));
 
 // Back up a real (non-symlink) file/dir before it's replaced by a link or generated file.
 function backup(dst) {
@@ -71,7 +83,7 @@ function link(src, dst, type) {
 // kind: md | md-noreadme | dirs | mjs — link a layer's items; no-op if the dir is absent.
 function linkItems(src, dst, kind) {
   if (!existsSync(src)) return;
-  mkdirSync(dst, { recursive: true });
+  ensureDir(dst);
   for (const e of readdirSync(src, { withFileTypes: true })) {
     if (kind === 'dirs') {
       if (e.isDirectory()) link(join(src, e.name), join(dst, e.name), 'junction');
@@ -144,7 +156,9 @@ if (LINK_TOOLING) {
 }
 
 link(join(SRC, 'user-config', 'statusline.sh'), join(CLAUDE, 'statusline.sh'), 'file');
-try { chmodSync(join(SRC, 'user-config', 'statusline.sh'), 0o755); } catch { /* no-op on Windows */ }
+if (!DRY_RUN) {
+  try { chmodSync(join(SRC, 'user-config', 'statusline.sh'), 0o755); } catch { /* no-op on Windows */ }
+}
 
 const DATA = process.env.CLAUDE_DATA || '';
 if (DATA && existsSync(join(DATA, 'overlay'))) {
