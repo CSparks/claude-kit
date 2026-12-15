@@ -1,11 +1,12 @@
 // worktree.mjs — commits and working-tree temperature (KIT-T225, KIT-T054, KIT-T134, KIT-T016): recent and fresh
-// commits, the not-centralized and memory-split banners, and uncommitted + unpushed work across the project, its data
-// repo and any watched repos.
+// commits, the not-centralized, memory-split and stale-git-lock banners, and uncommitted + unpushed work across the
+// project, its data repo and any watched repos.
 //
 //   worktreeSection(ctx) -> { repos, wips, recentCommitLines }
 
 import { existsSync } from 'node:fs';
 import { isKitCheckout } from '../kit-checkout.mjs';
+import { staleLockLines } from '../git-locks.mjs';
 import { basename, join, resolve } from 'node:path';
 import { aheadBehind, centralDataRoot, fetchRepos, formatWip, git, projectName, readRegistry, recordProject, watchRepos, wipSummary } from '../../lib.mjs';
 import { memoryLinkCommand, unifyMemory } from '../../memory-link.mjs';
@@ -39,6 +40,14 @@ function memoryBanners(root) {
     /* unification is best-effort — never break orientation */
   }
   return [];
+}
+
+function lockBanners(repos) {
+  try {
+    return repos.flatMap(([r]) => staleLockLines(r));
+  } catch {
+    return [];
+  }
 }
 
 export async function worktreeSection({ out, root }) {
@@ -85,5 +94,6 @@ export async function worktreeSection({ out, root }) {
   }
   if (memBanners.length) out.splice(1, 0, ...memBanners);
   if (banners.length) out.splice(1, 0, ...banners);
+  out.splice(1, 0, ...lockBanners(repos));
   return { repos, wips, recentCommitLines };
 }
