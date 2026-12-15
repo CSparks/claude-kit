@@ -20,7 +20,7 @@ const LONG_IN_PLACE = /^--i(?:n(?:-(?:p(?:l(?:a(?:ce?)?)?)?)?)?)?(?:=.*)?$/;
 const CLUSTER = /^-[A-Za-z0-9]+\S*$/;
 const PERL_TAKES_REST = /^[MmIeEFx]$/;
 const SED_TAKES_REST = /^[ef]$/;
-const INPLACE = String.raw`(?<![A-Za-z0-9_])i?inplace\b`;
+const INPLACE = String.raw`(?:(?<![A-Za-z0-9_])|(?<=-[A-Za-z]*))i?inplace\b`;
 const AWK_INPLACE_WORD = new RegExp(INPLACE, 'i');
 const AWK_WORD_THEN_INPLACE = new RegExp(String.raw`\b(?:awk|gawk|mawk|nawk)\b[^;|&\n]*${INPLACE}`, 'i');
 
