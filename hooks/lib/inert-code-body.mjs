@@ -24,8 +24,9 @@ const DENIED_IMPORTS = new Set(['os', 'sys', 'modules', 'subprocess', 'pty', 'ct
   'imp', 'sysconfig', 'site', 'select', 'selectors', 'mmap', 'fcntl', 'resource', 'pwd', 'grp', 'termios', 'tty', 'pkgutil', 'zipimport', 'inspect', 'types']);
 const PYTHON_IMPORT_LINE = new RegExp(String.raw`^[ \t]*import[ \t]+(${LIST(MODULE)})[ \t]*$`);
 const PYTHON_FROM_LINE = new RegExp(String.raw`^[ \t]*from[ \t]+(${MODULE})[ \t]+import[ \t]+(${LIST(NAME)})[ \t]*$`);
-const PYTHON_NAMES = /\b(?:getattr|setattr|delattr|vars|globals|locals|eval|exec|compile|breakpoint|attrgetter|methodcaller|help)\b|\._|\b__(?!(?:name|main|file|doc|version)__)\w+__/;
-const PYTHON_ATTRIBUTES = /\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile|fork\w*|modules|os|sys|subprocess|builtins|posix|nt|pty|ctypes|importlib)\b/;
+const FRAME_NAME = String.raw`\b(?:gi|cr|ag|tb|f|co)_\w+`;
+const PYTHON_NAMES = new RegExp(String.raw`\b(?:getattr|setattr|delattr|vars|globals|locals|eval|exec|compile|breakpoint|attrgetter|methodcaller|help|currentframe|_getframe|get_field|get_value|vformat)\b|\._|\b__(?!(?:name|main|file|doc|version)__)\w+__|${FRAME_NAME}`);
+const PYTHON_ATTRIBUTES = new RegExp(String.raw`\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile|fork\w*|modules|${[...DENIED_IMPORTS].filter((name) => name !== 'platform').join('|')})\b`);
 const OS_USE = new RegExp(String.raw`\bos\b(?!\.(?:${OS_SAFE})\b)`);
 const SYS_USE = new RegExp(String.raw`\bsys\b(?!\.(?:${SYS_SAFE})\b)`);
 const root = (name) => name.split('.')[0];
@@ -49,7 +50,7 @@ function pythonInert(code) {
   const lines = code.split(/\r?\n/);
   if (!lines.filter((line) => IMPORT_WORD.test(line)).every(pythonStatement)) return false;
   const rest = lines.filter((line) => !IMPORT_WORD.test(line)).join('\n');
-  return !PYTHON_NAMES.test(rest) && !PYTHON_ATTRIBUTES.test(rest) && !OS_USE.test(rest) && !SYS_USE.test(rest);
+  return !PYTHON_NAMES.test(code) && !PYTHON_ATTRIBUTES.test(rest) && !OS_USE.test(rest) && !SYS_USE.test(rest) && bracketsSafe(code, PYTHON_KEY);
 }
 
 const NODE_MODULES = new Set(['fs', 'path', 'util', 'os', 'url', 'crypto', 'assert', 'readline', 'zlib', 'buffer', 'string_decoder', 'events', 'stream',
@@ -58,8 +59,24 @@ const NODE_NAMES = /\b(?:eval|Function|constructor|prototype|__proto__|globalThi
 const SAFE_ESCAPE = /\\[ntr\\'"/.dDsSwWbB()[\]{}*+?^$|-]/g;
 const NODE_REQUIRE_CALL = /\brequire\s*\(\s*(['"])([^'"`\\$]*)\1\s*\)/g;
 const NODE_IMPORT_LINE = /^[ \t]*import[ \t]+(?:[\w*${},\t ]+[ \t]+from[ \t]+)?(['"])([^'"`\\$]*)\1[ \t]*;?[ \t]*$/;
-const MEMBER_KEY = /(?<=[\w$)\]'"`.])\s*\[([^\]]*)\]/g;
-const SAFE_KEY = /^\s*(?:\d+|(['"])[\w .:/-]*\1)\s*$/;
+const LITERAL = String.raw`(?:-?\d+(?:\.\d+)?|'[\w .:/-]*'|"[\w .:/-]*")`;
+const LITERAL_LIST = String.raw`${LITERAL}(?:\s*,\s*${LITERAL})*\s*,?`;
+const SLICE = String.raw`-?\d*\s*:\s*-?\d*(?:\s*:\s*-?\d*)?`;
+const NODE_KEY = new RegExp(String.raw`^\s*(?:${LITERAL_LIST})?\s*$`);
+const PYTHON_KEY = new RegExp(String.raw`^\s*(?:${LITERAL_LIST}|${SLICE})?\s*$`);
+const INNERMOST_BRACKET = /\[([^[\]]*)\]/;
+
+/** True when every bracket pair, innermost first, holds only number or plain-string literals (a subscript, a slice or a literal list); any other bracket, whatever precedes it, is a computed key or an unread form. */
+function bracketsSafe(code, key) {
+  let text = code;
+  for (let guard = text.length; guard >= 0; guard--) {
+    const found = INNERMOST_BRACKET.exec(text);
+    if (!found) return !/[[\]]/.test(text);
+    if (!key.test(found[1])) return false;
+    text = `${text.slice(0, found.index)} 0 ${text.slice(found.index + found[0].length)}`;
+  }
+  return false;
+}
 
 function nodeImportsSafe(code) {
   const lines = code.split(/\r?\n/);
@@ -73,8 +90,7 @@ function nodeImportsSafe(code) {
 function nodeInert(code) {
   if (NON_ASCII.test(code) || CONTINUATION.test(code) || /\\/.test(code.replace(SAFE_ESCAPE, ''))) return false;
   if (NODE_NAMES.test(code)) return false;
-  if ([...code.matchAll(MEMBER_KEY)].some((m) => !SAFE_KEY.test(m[1]))) return false;
-  return nodeImportsSafe(code);
+  return bracketsSafe(code, NODE_KEY) && nodeImportsSafe(code);
 }
 
 export function provenInert(code, kind = 'any') {

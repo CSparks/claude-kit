@@ -1,5 +1,5 @@
 // code-fed-hits.mjs — the hits of a command that may feed text into an interpreter (KIT-T1967, KIT-T1970, KIT-T1971, KIT-T1973).
-//   feedsCode(text) -> true when an interpreter word and a pipe or an input redirect both stand in the text
+//   feedsCode(text, shell, raw) -> true when a pipe or an input redirect stands in the text and an interpreter is named or a feed is unplaced
 //   codeFedHits(text, options, scan, blind) -> [hit]
 // Closed by default: codeHit judges the whole text in the directory of each segment an interpreter word stands in, or of every
 // segment when those are not read exactly. The line is scanned as any command, except the heredoc bodies of node and python that
@@ -9,7 +9,7 @@
 // the scan cannot see into: a write word anywhere in the command is a hit (`options.ambiguous` builds it, else UNREAD_HIT).
 // `scan` is scanAllShellWrites; `blind(text, dir)` is its write-word search that ignores quoting.
 
-import { INTERPRETER_MENTION, splitHeredocs } from './heredoc-split.mjs';
+import { INTERPRETER_MENTION, namesInterpreter, splitHeredocs } from './heredoc-split.mjs';
 import { heredocSubstitutions } from './printer-substitutions.mjs';
 import { commandCwd } from './shell-cwd.mjs';
 import { segments } from './shell-segments.mjs';
@@ -32,7 +32,8 @@ export function feedsCode(text, shell = '', raw = text) {
   if (!FEEDS_STDIN.test(text)) return false;
   if (new RegExp(INTERPRETER_MENTION.source, 'i').test(text)) return true;
   const split = splitHeredocs(raw, { shell });
-  return Boolean(split) && (split.codeAts.length > 0 || split.pipedCode || !split.exact);
+  if (!split) return namesInterpreter(raw, { shell });
+  return split.codeAts.length > 0 || split.pipedCode || !split.exact;
 }
 
 export function codeFedHits(text, options, scan, blind) {

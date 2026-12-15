@@ -1,0 +1,82 @@
+// source-shell-gate-inert-brackets (KIT-T1978): every bracket of a node or python body must hold a number, a plain string or a
+// literal list, whatever precedes it; python frame and code attributes and built-string subscripts are refused; a heredoc line the
+// splitter cannot read still routes to the code-fed scan when it names an interpreter; a mention in a body that is not cut makes the
+// line inexact; a variable or substitution after a wrapper word is an unplaced command word. Run: node hooks/source-shell-gate-inert-brackets.test.mjs
+
+import { provenInert } from './lib/inert-code-body.mjs';
+import { feedsCode } from './lib/code-fed-hits.mjs';
+import { splitHeredocs } from './lib/heredoc-split.mjs';
+import { shellSourceWrites } from './lib/shell-source-write.mjs';
+
+let fails = 0;
+let passes = 0;
+const check = (name, cond) => {
+  if (cond) { passes++; console.log(`  ok    ${name}`); } else { fails++; console.log(`  FAIL  ${name}`); }
+};
+const hits = (command) => shellSourceWrites(command, { shell: 'bash' });
+const python = (code) => provenInert(code, 'python');
+const node = (code) => provenInert(code, 'node');
+
+const NODE_REFUSED = [
+  ['a bracket after a comment', "const o = {}; o/**/['a' + 'b']"],
+  ['a bracket after a call result', 'f()[k]'],
+  ['a bracket after a keyword', 'return [k]'],
+  ['a computed object key', 'const o = { [k]: 1 };'],
+  ['a destructuring key', 'const { [k]: v } = o;'],
+  ['a spread in an array', 'const a = [...xs];'],
+  ['an array of names', 'const a = [x, y];'],
+  ['a template-literal key', 'o?.[`a`]'],
+  ['a bracket in a string', "console.log('[x]');"],
+  ['a bracket in a regex', 'console.log(/[a-z]/.test(s));'],
+];
+for (const [name, code] of NODE_REFUSED) check(`node not proven inert: ${name}`, !node(code));
+
+const NODE_ACCEPTED = [
+  ['an index and a literal list', "console.log([1, 2, 3][0], ['a', 'b'].length);"],
+  ['a nested literal list', 'console.log([[1, 2], [3]].length);'],
+  ['a plain string key', "const o = { k: 1 }; console.log(o['k']);"],
+];
+for (const [name, code] of NODE_ACCEPTED) check(`node proven inert: ${name}`, node(code));
+
+const PYTHON_REFUSED = [
+  ['a generator frame', 'g = (x for x in [1])\nprint(g.gi_frame.f_back)'],
+  ['a frame builtins read', 'print(f.f_builtins)'],
+  ['a code object attribute', 'print(fn.gi_code)'],
+  ['a traceback frame', 'print(e.tb_frame)'],
+  ['a built-string subscript', "d = {}\nd['a' + 'b']"],
+  ['a variable subscript', 'd = {}\nd[k]'],
+  ['a comprehension', 'print([x for x in range(3)])'],
+  ['a module that reaches the types module', 'import enum\nprint(enum.types.CodeType)'],
+  ['an inspect module reached as an attribute', 'import dataclasses\nprint(dataclasses.inspect)'],
+  ['a current frame call', 'import json\nprint(json.currentframe())'],
+];
+for (const [name, code] of PYTHON_REFUSED) check(`python not proven inert: ${name}`, !python(code));
+
+const PYTHON_ACCEPTED = [
+  ['an int index, a slice and a string key', "d = {'k': 1}\nprint(d['k'], 'abc'[1], 'abc'[:2], [1, 2][-1])"],
+  ['sys.platform', 'import sys\nprint(sys.platform)'],
+];
+for (const [name, code] of PYTHON_ACCEPTED) check(`python proven inert: ${name}`, python(code));
+
+const UNREADABLE = "p'y'thon - <<'EOF'\nprint(1)\nx = $[1]\nEOF";
+check('an unreadable heredoc line that names a quoted interpreter routes to the code-fed scan', splitHeredocs(UNREADABLE, { shell: 'bash' }) === null && feedsCode(UNREADABLE, 'bash', UNREADABLE));
+const PLAIN_UNREADABLE = "cat <<'EOF'\nx = $[1]\nEOF";
+check('an unreadable heredoc line that names no interpreter stays on the normal scan', !feedsCode(PLAIN_UNREADABLE, 'bash', PLAIN_UNREADABLE));
+
+const WRITE = "open('src/o.rs', 'w').write('x')";
+const mentioned = splitHeredocs("cat <<'EOF' | bash\npython -\nEOF", { shell: 'bash' });
+check('split: an interpreter mention in a body that is not cut makes the line inexact', mentioned && mentioned.exact === false);
+const cutBody = splitHeredocs("python - <<'EOF'\nprint('python')\nEOF", { shell: 'bash' });
+check('split: a mention in a body cut as inert stays exact', cutBody && cutBody.exact === true);
+check('a shell-fed body that mentions python is judged', hits(`bash <<'EOF'\necho "${WRITE}" | python -\nEOF`).length > 0);
+
+const wrapped = splitHeredocs('echo x | sudo $PY -', { shell: 'bash' });
+check('split: a variable after a wrapper word is an unplaced command word', wrapped && wrapped.exact === false && wrapped.pipedCode);
+const wrappedOpt = splitHeredocs('echo x | env -i `which python` -', { shell: 'bash' });
+check('split: a substitution after a wrapper and its option is unplaced', wrappedOpt && wrappedOpt.exact === false);
+const plainArg = splitHeredocs('echo x | grep "$A"', { shell: 'bash' });
+check('split: a variable argument of a plain command stays placed', plainArg && plainArg.exact === true);
+check('a wrapper-led variable interpreter feed that writes is judged', hits(`echo "${WRITE}" | sudo $PY -`).length > 0);
+
+console.log(`\nsource-shell-gate-inert-brackets: ${passes} passed, ${fails} failed`);
+process.exit(fails ? 1 : 0);
