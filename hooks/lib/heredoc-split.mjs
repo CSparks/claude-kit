@@ -1,5 +1,6 @@
 // heredoc-split.mjs — cuts the heredoc bodies an interpreter reads out of a shell line (KIT-T1967, KIT-T1970, KIT-T1971, KIT-T1973).
-//   splitHeredocs(cmd, { shell }) -> { bare, expanded: [{ text, at }], codeAts, exact, pipedCode } | null
+//   splitHeredocs(cmd, { shell }) -> { bare, expanded: [{ text, at }], heredocs: [{ body, quoted, targets }], codeAts, exact, pipedCode } | null
+//   heredocs: every heredoc body of the line with the files its command writes (`> f`, `>> f`, `tee f`).
 //   bare: the line without the body of each heredoc whose command is node or python and whose body is provenInert; every other
 //   body stays in it. expanded: those bodies whose delimiter is unquoted (the shell runs their `$(...)`), `at` the segment index of
 //   the line that opened them. codeAts: the segment index of each segment a heredoc, a here-string, a `<` redirect or a pipe feeds
@@ -48,6 +49,23 @@ function segmentWords(tokens, index) {
 }
 
 const newlineOp = (text, token) => token.kind === 'op' && text[token.start] === '\n';
+
+/** The files the segment holding token `index` writes: every `>` / `>>` target and, behind a `tee`, every operand. */
+function outputTargets(tokens, index) {
+  let first = index;
+  while (first > 0 && !['op', 'open', 'close'].includes(tokens[first - 1].kind)) first--;
+  const targets = [];
+  let tee = false;
+  for (let i = first; i < tokens.length && !BOUNDARY.has(tokens[i].kind); i++) {
+    const token = tokens[i];
+    if (token.kind === 'redirect' && token.op.includes('>') && tokens[i + 1]?.kind === 'word') targets.push(tokens[i + 1].value);
+    else if (token.kind === 'word' && !token.redirect) {
+      if (/^tee$/i.test(token.value.replace(/.*[\\/]/, ''))) tee = true;
+      else if (tee && !token.value.startsWith('-')) targets.push(token.value);
+    }
+  }
+  return targets;
+}
 const readsStdin = (token) => token.kind === 'heredoc' || (token.kind === 'redirect' && token.op.includes('<'));
 
 export function splitHeredocs(cmd, { shell = '' } = {}) {
@@ -61,6 +79,7 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
   let pending = [];
   const cuts = [];
   const expanded = [];
+  const heredocs = [];
   const fed = new Map();
   let pipedCode = false;
   const feeds = (index, at) => {
@@ -80,7 +99,7 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
         const delimiter = heredocDelimiter(text, token.end - token.op.length);
         const word = tokens[index + 1];
         if (!delimiter || delimiter.escaped || word?.kind !== 'word' || !word.redirect || word.end !== delimiter.end || word.value !== delimiter.word) return null;
-        pending.push({ ...delimiter, kind: INTERPRETER.test(lead) ? (NODE_LEAD.test(lead) ? 'node' : 'python') : '', at: opsBefore[index] });
+        pending.push({ ...delimiter, kind: INTERPRETER.test(lead) ? (NODE_LEAD.test(lead) ? 'node' : 'python') : '', at: opsBefore[index], targets: outputTargets(tokens, index) });
       }
     } else if (pending.length && newlineOp(text, token)) {
       let from = token.end;
@@ -88,6 +107,7 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
         const found = bodyFrom(text, from, heredoc);
         if (!found) return null;
         const body = text.slice(from, found.end);
+        heredocs.push({ body, quoted: heredoc.quoted, targets: heredoc.targets });
         if (heredoc.kind && !SHELL_CAPABLE.test(body) && provenInert(body, heredoc.kind)) {
           cuts.push([from, found.next]);
           if (!heredoc.quoted) expanded.push({ text: body, at: heredoc.at });
@@ -103,5 +123,5 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
   const recorded = [...fed.values()].reduce((sum, count) => sum + count, 0);
   const mentions = bare.match(INTERPRETER_MENTION)?.length ?? 0;
   const exact = recorded === mentions;
-  return { bare, expanded, codeAts: [...fed.keys()], exact, pipedCode: pipedCode || !exact };
+  return { bare, expanded, heredocs, codeAts: [...fed.keys()], exact, pipedCode: pipedCode || !exact };
 }

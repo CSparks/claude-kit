@@ -55,6 +55,7 @@ import { fromCommandWordOn } from './command-word.mjs';
 import { withOuter } from './outer-values.mjs';
 import { runsCode } from './powershell-runs-code.mjs';
 import { codeFedHits, feedsCode } from './code-fed-hits.mjs';
+import { writtenScriptHits } from './written-script-hits.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 import { copyVariable } from './copy-variable.mjs';
 import { leaderValues, resolveLeader } from './variable-leader.mjs';
@@ -286,13 +287,14 @@ export function scanAllShellWrites(command, options) {
     const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), startDir, { shell }), removals);
     return trigger ? [ambiguous({ ...parts.ambiguity, trigger })] : [];
   }
-  if (!codeFed && feedsCode(text)) return codeFedHits(text, options, scanAllShellWrites, (found, dir) => ambiguousWrite(found, hit, dir, removals));
+  const authored = codeFed ? [] : writtenScriptHits(String(command || ''), parts, options, scanAllShellWrites, startDir);
+  if (!codeFed && feedsCode(text)) return [...authored, ...codeFedHits(text, options, scanAllShellWrites, (found, dir) => ambiguousWrite(found, hit, dir, removals))];
   const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, parts, raw: String(command || '') };
   const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
   const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);
   const all = [...parts];
-  return all.flatMap((seg, i) => judgeSegment(seg.text, { ...ctx, at: i, vars: variables.get(seg), leaders: leaders.get(seg), functions: inertArgumentFunctions(all.slice(0, i).map((s) => s.text).join(' ; ')), touchPlaceKnown: touchPlaceKnown(all, i, ctx.raw), cwd: commandCwd(ctx.raw, startDir, { upto: i, shell }) })
-    .map((found) => ({ ...found, segment: i })));
+  return [...authored, ...all.flatMap((seg, i) => judgeSegment(seg.text, { ...ctx, at: i, vars: variables.get(seg), leaders: leaders.get(seg), functions: inertArgumentFunctions(all.slice(0, i).map((s) => s.text).join(' ; ')), touchPlaceKnown: touchPlaceKnown(all, i, ctx.raw), cwd: commandCwd(ctx.raw, startDir, { upto: i, shell }) })
+    .map((found) => ({ ...found, segment: i })))];
 }
 
 export const scanShellWrites = (command, options) => scanAllShellWrites(command, options)[0] || null;
