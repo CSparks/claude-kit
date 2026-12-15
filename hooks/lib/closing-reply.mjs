@@ -8,6 +8,7 @@
 //   lengthOverages(reply, limits)    -> [string] one plain overage each; a limit of Infinity is never over
 //   shortening(question)             -> lines telling the writer how to fix a refused reply
 //   concisionNudge(overages, limits) -> lines suggesting concision for a reply over a ceiling
+//   shapeHint(limits)         -> the one line that states the shape before the reply is written (KIT-T1944)
 //   The caller passes as `question` his latest message (lib/latest-message.mjs) only while no closing reply has answered it.
 
 const FENCE = /```[\s\S]*?(?:```|$)/g;
@@ -63,6 +64,10 @@ export function shortening(lastUser) {
     `Rewrite it: ${asked(lastUser) ? `the first line answers "${question}" in plain words` : 'the first line says what changed or what happens next'}; no headings;`,
     'commit lists, ticket words and rollups go to the ticket or a file, not here. A reply he asked to expand is exempt.',
   ];
+}
+
+export function shapeHint({ lines }) {
+  return `Closing reply shape (KIT-T1888, KIT-D189): the first line answers what he last asked; no headings; about ${lines} lines, longer only when the content needs it; commit lists, ticket words and rollups go to the ticket or a file.`;
 }
 
 export function concisionNudge(overages, { lines, words, bullets, bulletWords }) {
