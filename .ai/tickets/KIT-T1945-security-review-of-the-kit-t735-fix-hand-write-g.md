@@ -1,0 +1,39 @@
+---
+id: KIT-T1945
+title: Security review of the KIT-T735 fix: hand-write gate can be bypassed.
+type: bug
+status: review
+priority: high
+milestone:
+labels: [kit-bug]
+links: []
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-15T04:02:20Z
+updated: 2026-12-15T04:19:54Z
+---
+
+## Description
+Security review of the KIT-T735 fix: hand-write gate can be bypassed. (1) hooks/lib/codex-writes.mjs accepts rollout evidence the judged command itself could forge; (2) hooks/hand-write-detect.mjs waits for Codex past the hook time budget, so a killed hook fails open without recording the candidates
+
+kit-bug-shape: cap:bug:security-review-of-the-kit-t735-fix-hand-write-g:2bc4f76b
+first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Both fixed in 0263eb2b, runtime 0263eb2b, pushed. (1) A Codex record silences the block only: the excused file stays in the hand-write ledger, so a forged record buys no commit. (2) Candidates are ledgered before any wait, a flag is withdrawn only on a Claude tool proof, a restore or a rename, and both waits share one deadline 4 s inside the hook limit. hooks/hand-write-codex-writes.test.mjs 24 passed (4 new cases failed before the fix); hand-write-detect 90, restore 29, last-tool-write 6, incomplete 5, edit-sequences 14 passed.
+
+Second review finding, both fixed: (1) the hand-write ledger is now an append-only record with no cap, so later flags evict nothing and there is no overflow to drop; a state file an older hook version wrote is still read. (2) each call owns its flags and withdraws only those; commit is refused while any flag stands; every changed file is flagged before any wait. New hooks/hand-write-ledger.test.mjs 9 passed (4 failed before); Codex writer cases 24, detector 90, restore 29, edit sequences 14, last tool write 6, incomplete 5 passed. The detector test file now runs close to or past 170 s.
+
+## History
+- [2026-12-15 04:02] (created) bug — Security review of the KIT-T735 fix: hand-write gate can be bypassed.
+- [2026-12-15 04:18] (landed) 0263eb2b hand-write-detect: a Codex record silences the block only, and every wait shares one deadline (implements KIT-T1945, KIT
+- [2026-12-15 04:19] (status) todo → review
+- [2026-12-15 04:29] (landed) 3932f580 hand-write ledger: append-only, no cap, and each call owns its flags (implements KIT-T1945)
