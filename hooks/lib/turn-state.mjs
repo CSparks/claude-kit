@@ -20,13 +20,13 @@ import { isGateDryRun } from './gate-dry-flag.mjs';
 const userSuffix = () => (typeof process.getuid === 'function' ? `-${process.getuid()}` : '');
 export const stateDir = () => process.env.CLAUDE_KIT_TURN_STATE || join(tmpdir(), `claude-kit-turnstate${userSuffix()}`);
 // The state holds session ids and file names: private to the user.
-const DIR_MODE = 0o700;
-const FILE_MODE = 0o600;
+export const DIR_MODE = 0o700;
+export const FILE_MODE = 0o600;
 const repoKey = (root) => String(root).replace(/[:\\/ ]/g, '-').replace(/^-+/, '') || 'root';
 
 // The state directory, only when it is a real directory (never a link) its user owns; null otherwise, and nothing is read from
 // or written to it. A shared temp folder lets another user pre-make the name. Where there is no user id the owner is not tested.
-function privateStateDir(create) {
+export function privateStateDir(create) {
   const dir = stateDir();
   try {
     if (create) mkdirSync(dir, { recursive: true, mode: DIR_MODE });

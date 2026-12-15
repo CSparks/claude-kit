@@ -13,7 +13,7 @@
 // judged piece by piece with every operator splitting (shell-segments.mjs blindSegments).
 
 import { moveLinesCall } from './move-lines-call.mjs';
-import { KIT_TOOL, redirectTargets } from './shell-write-scan.mjs';
+import { redirectTargets } from './shell-write-scan.mjs';
 import { blindSegments, segments, shellArgs } from './shell-segments.mjs';
 import { nodeLoadedModules, nodeScriptName, nodeScriptPath, nodeTestFiles } from './node-args.mjs';
 import { isKitRuntimeScript } from './kit-runtime-script.mjs';
@@ -157,8 +157,9 @@ function isTestRun(args, ctx) {
 }
 
 const COPY_TOOL = /^(?:cp|mv)$/i;
-// A kit command that only reads or writes the kit store, by its bare name (the shim on PATH); a script of the kit is inert only by its resolved path.
-const KIT_STORE_VERB = /^gate-strictness$/i;
+// A kit verb that only reads or writes the kit store, by its bare name as typed (the shim on PATH, never a path to a file of the
+// project); a script of the kit is inert only by its resolved path (isKitRuntimeScript). code-graph can write a file (--out).
+const KIT_STORE_VERB = /^(?:t|cap|rem|q|asked|gate-strictness)$/i;
 
 function inertSegment(text, ctx) {
   const { outer, inner } = splitSubstitutions(text);
@@ -169,7 +170,7 @@ function inertSegment(text, ctx) {
   if (move) return !move.problem;
   const leader = nameOf(words[0]);
   if (GENERATORS.test(leader)) return true;
-  if (KIT_TOOL.test(leader) || KIT_STORE_VERB.test(leader)) return !ctx.shaped && !ctx.intoSource;
+  if (KIT_STORE_VERB.test(words[0])) return !ctx.shaped && !ctx.intoSource;
   if (COPY_TOOL.test(leader)) return !ctx.intoSource && copiesNoSource(outer, ctx);
   const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);

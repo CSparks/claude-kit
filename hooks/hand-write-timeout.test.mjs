@@ -118,6 +118,40 @@ try {
   ok('a re-save through Edit then clears it', spawnHook('pre-write.mjs', { session_id: 'A1', tool_input: { file_path: join(aged, 'src', 'a.mjs'), content: A9 } }, aged).status === 0
     && !commit(aged, 'A1', ['src/a.mjs']).out.includes('KIT-T706'));
 
+  // A snapshot that Pre did not stamp as a write-capable call's (a reader's, from before Pre skipped them) holds nothing and goes.
+  const legacy = fresh();
+  spawnHook(SCRIPT, input('L1', 'node scratch.js', 'PreToolUse'), legacy);
+  writeFileSync(join(legacy, 'src', 'a.mjs'), A9);
+  const legacySlot = snapshotSlot('L1', 'slow');
+  const { canWrite, ...unstamped } = readTurnState(gitRoot(legacy), legacySlot);
+  ok('CONTROL: Pre stamps a write-capable call\'s snapshot', canWrite === true);
+  writeTurnState(gitRoot(legacy), { ...unstamped, ts: Date.now() - AGE_MS }, legacySlot);
+  ok('an aged snapshot with no stamp holds nothing, and is dropped', !commit(legacy, 'L1', ['src/a.mjs']).out.includes('KIT-T706') && readTurnState(gitRoot(legacy), legacySlot) === null);
+
+  // A comparison that could not run keeps the snapshot and holds the commit's source files; it is not settled by default.
+  const blind = fresh();
+  spawnHook(SCRIPT, input('B1', 'node scratch.js', 'PreToolUse'), blind);
+  writeFileSync(join(blind, 'src', 'a.mjs'), A9);
+  const blindSlot = snapshotSlot('B1', 'slow');
+  writeTurnState(gitRoot(blind), { ...readTurnState(gitRoot(blind), blindSlot), ts: Date.now() - AGE_MS }, blindSlot);
+  const blindRoot = gitRoot(blind);
+  process.env.GIT_DIR = join(blind, 'no-such-git-dir');
+  let heldBlind = [];
+  try { heldBlind = pendingHandWrites(blindRoot, 'B1', ['src/a.mjs']); } catch { heldBlind = ['threw']; }
+  delete process.env.GIT_DIR;
+  ok('a comparison that cannot run holds the file and keeps the snapshot', heldBlind.includes('src/a.mjs') && readTurnState(gitRoot(blind), blindSlot) !== null, JSON.stringify(heldBlind));
+  ok('and the next commit, with git back, settles it', commit(blind, 'B1', ['src/a.mjs']).out.includes('KIT-T706') && readTurnState(gitRoot(blind), blindSlot) === null);
+
+  // A snapshot that never captured a tree flags the commit's source files for good (they hold until re-saved) and goes.
+  const noTree = fresh();
+  writeFileSync(join(noTree, 'src', 'a.mjs'), A9);
+  const noTreeSlot = snapshotSlot('N1', 'slow');
+  writeTurnState(gitRoot(noTree), { failed: 'git died', canWrite: true, ts: Date.now() - AGE_MS }, noTreeSlot);
+  ok('a snapshot with no tree flags the commit\'s source files', commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706') && readTurnState(gitRoot(noTree), noTreeSlot) === null);
+  ok('and the flag outlives the snapshot until the file is re-saved', commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706')
+    && spawnHook('pre-write.mjs', { session_id: 'N1', tool_input: { file_path: join(noTree, 'src', 'a.mjs'), content: A9 } }, noTree).status === 0
+    && !commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706'));
+
   // Many left-behind snapshots (every failed call used to leave one) cost one comparison, not one each.
   const MANY = 60;
   const crowd = fresh();
@@ -153,6 +187,9 @@ try {
   const READERS = ['gate-strictness mark x stopped "y"', 'cap bug "x" --project claude-kit', 't notes KIT-T1 "x"', 'q code x', 'asked list', 'builds --status'];
   ok('the kit verbs and readers are inert', READERS.every((c) => isInertCommand(c, { root: gitRoot(reader) })), READERS.filter((c) => !isInertCommand(c, { root: gitRoot(reader) })).join('; '));
   ok('CONTROL: an unknown script is not', !isInertCommand('node scratch.js', { root: gitRoot(reader) }));
+  const NOT_VERBS = ['./t show X', './t.mjs status X', 'scripts/q.mjs code x', 'node scripts/q.mjs code x', 'tools/gate-strictness mark x stopped y', '/tmp/cap bug x', 'q.mjs code x',
+    'code-graph --out src/a.rs', 'code-graph --query defines x', 'node code-graph.mjs --out src/a.rs', 'gate-strictness mark x stopped y > src/a.mjs', 'cap bug x > src/a.rs'];
+  ok('CONTROL: a path to a file of the project, or code-graph, is no kit verb', NOT_VERBS.every((c) => !isInertCommand(c, { root: gitRoot(reader) })), NOT_VERBS.filter((c) => isInertCommand(c, { root: gitRoot(reader) })).join('; '));
 
   // KIT-T1948: a state folder that is a link (a planted name in a shared temp folder) is neither read nor written.
   const real = tmpDir('hw-real-');

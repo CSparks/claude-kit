@@ -65,9 +65,9 @@ try {
     if (isInertCommand(String((p.tool_input && p.tool_input.command) || ''), { root, shell: shellOfTool(p.tool_name) })) process.exit(0);
     let snapshot;
     try {
-      snapshot = { files: snapshotDirty(root), ignore: ignoreSnapshot(root), head: headOf(root), ts: Date.now() };
+      snapshot = { files: snapshotDirty(root), ignore: ignoreSnapshot(root), head: headOf(root), ts: Date.now(), canWrite: true };
     } catch (e) {
-      snapshot = { failed: String((e && e.message) || e), ts: Date.now() };
+      snapshot = { failed: String((e && e.message) || e), ts: Date.now(), canWrite: true };
     }
     writeTurnState(root, snapshot, slot);
     process.exit(0);

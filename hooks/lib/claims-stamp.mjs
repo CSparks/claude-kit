@@ -13,9 +13,9 @@
 // for the SAME id the main thread asked to release. It cannot mint one, name another id, or reuse one.
 
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { stateDir } from './turn-state.mjs';
+import { DIR_MODE, FILE_MODE, privateStateDir } from './turn-state.mjs';
 
 export const STAMP_ENV = 'CLAUDE_KIT_CLAIMS_STAMP';
 export const STAMP_TTL_MS = 60000;
@@ -23,28 +23,45 @@ const STAMP_DIR = 'claims-stamps';
 const NONCE_BYTES = 16;
 const NONCE = new RegExp(`^[0-9a-f]{${NONCE_BYTES * 2}}$`);
 
-const dir = () => join(stateDir(), STAMP_DIR);
-
-function sweep(now) {
+// The stamps folder inside the verified private state folder; null when that folder is not the user's own real directory.
+function stampDir(create) {
+  const base = privateStateDir(create);
+  if (!base) return null;
+  const dir = join(base, STAMP_DIR);
   try {
-    for (const name of readdirSync(dir())) {
-      const file = join(dir(), name);
-      if (now - statSync(file).mtimeMs > STAMP_TTL_MS) rmSync(file, { force: true });
-    }
-  } catch { /* a missing dir has nothing to sweep */ }
+    if (create) mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+    const entry = lstatSync(dir);
+    const mine = typeof process.getuid !== 'function' || entry.uid === process.getuid();
+    return entry.isDirectory() && mine ? dir : null;
+  } catch {
+    return null;
+  }
 }
 
+function sweep(dir, now) {
+  try {
+    for (const name of readdirSync(dir)) {
+      const file = join(dir, name);
+      if (now - statSync(file).mtimeMs > STAMP_TTL_MS) rmSync(file, { force: true });
+    }
+  } catch { /* nothing to sweep */ }
+}
+
+/** A one-use nonce for `id`; throws when no private state folder exists, so no stamp is issued and the release stays refused. */
 export function issueStamp(id, now = Date.now()) {
-  mkdirSync(dir(), { recursive: true });
-  sweep(now);
+  const dir = stampDir(true);
+  if (!dir) throw new Error('claims stamp: the turn state folder is not a private directory of this user');
+  sweep(dir, now);
   const nonce = randomBytes(NONCE_BYTES).toString('hex');
-  writeFileSync(join(dir(), `${nonce}.json`), JSON.stringify({ id: String(id), at: now }), { flag: 'wx' });
+  writeFileSync(join(dir, `${nonce}.json`), JSON.stringify({ id: String(id), at: now }), { flag: 'wx', mode: FILE_MODE });
   return nonce;
 }
 
 export function consumeStamp(nonce, id, now = Date.now()) {
   if (!NONCE.test(String(nonce || ''))) return false;
-  const file = join(dir(), `${nonce}.json`);
+  const dir = stampDir(false);
+  if (!dir) return false;
+  const file = join(dir, `${nonce}.json`);
   let stamp;
   try {
     stamp = JSON.parse(readFileSync(file, 'utf8'));

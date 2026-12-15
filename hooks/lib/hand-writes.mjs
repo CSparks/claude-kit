@@ -82,24 +82,27 @@ function confirmedSince(root, rel, flaggedAt) {
   return entries.some((c) => c.c === true && (c.ts || 0) >= flaggedAt && entries.some((p) => p.c !== true && p.w === c.w));
 }
 
-// The source files `call` changed, from its snapshot against the tree now; every source path of `paths` when it cannot be compared.
+// What `call` changed: { compared, paths }. `compared` is true when its snapshot was set against the tree now; when it could not be
+// (git failed, or the snapshot never held a tree) every source path of `paths` counts, and `compared` is false.
 function changedDuring(root, { state, ts }, paths, now) {
-  if (state.failed) return paths.filter((p) => isSourcePath(p));
+  const everySource = { compared: false, paths: paths.filter((p) => isSourcePath(p)) };
+  if (state.failed) return everySource;
   try {
-    return handWrittenSources(root, state.files || {}, '', state.head || '', { ignoreBefore: state.ignore, canWrite: true, ...now })
-      .filter((rel) => !confirmedSince(root, rel, ts));
+    const changed = handWrittenSources(root, state.files || {}, '', state.head || '', { ignoreBefore: state.ignore, canWrite: true, ...now });
+    return { compared: true, paths: changed.filter((rel) => !confirmedSince(root, rel, ts)) };
   } catch {
-    return paths.filter((p) => isSourcePath(p));
+    return everySource;
   }
 }
 
-// Every snapshot the session left: `old` are calls nothing can still be running (noted by the launcher, or past RUNNING_CALL_MS).
+// The snapshots the session left of calls that can write (Pre stamps them): `old` are calls nothing can still be running (noted by
+// the launcher, or past RUNNING_CALL_MS). A snapshot with no stamp is a reader's, taken before Pre skipped them: it holds nothing and goes.
 function leftSnapshots(root, sid, ended) {
-  const calls = [...readTurnSlots(root, snapshotSlot(sid, ''))].map(([slot, state]) => ({ slot, state, ts: state.ts || 0 }));
-  return {
-    old: calls.filter((call) => ended.has(call.slot) || Date.now() - call.ts > RUNNING_CALL_MS),
-    young: calls.filter((call) => !ended.has(call.slot) && Date.now() - call.ts <= RUNNING_CALL_MS),
-  };
+  const all = [...readTurnSlots(root, snapshotSlot(sid, ''))].map(([slot, state]) => ({ slot, state, ts: state.ts || 0 }));
+  const isOld = (call) => ended.has(call.slot) || Date.now() - call.ts > RUNNING_CALL_MS;
+  const stamped = all.filter((call) => call.state.canWrite === true || ended.has(call.slot));
+  all.filter((call) => !stamped.includes(call) && isOld(call)).forEach((call) => clearTurnState(root, call.slot));
+  return { old: stamped.filter(isOld), young: stamped.filter((call) => !isOld(call)) };
 }
 
 // The tree and ignore state now, taken once however many snapshots are compared against it. When git cannot answer, each
@@ -112,13 +115,21 @@ function treeNow(root) {
   }
 }
 
-// Compares each old unjudged call once: what it changed becomes an ordinary flag of its own, and its snapshot is dropped.
+// Compares each old unjudged call once: what it changed becomes an ordinary flag of its own, saved before its snapshot is dropped.
+// A snapshot that holds no tree can never be compared: every source path of this commit is flagged for it, and it goes. One git
+// could not be compared against now stays for the next commit, and holds this commit's source paths meanwhile (returned).
 function settleUnjudged(root, sid, old, paths, now) {
+  const held = new Set();
   for (const call of old) {
-    const changed = changedDuring(root, call, paths, now());
-    if (changed.length) append(root, sid, changed.map((p) => ({ p, ts: Date.now(), o: call.slot, u: true })));
-    clearTurnState(root, call.slot);
+    const { compared, paths: changed } = changedDuring(root, call, paths, now());
+    const retry = !compared && !call.state.failed;
+    if (retry) changed.forEach((p) => held.add(p));
+    else {
+      if (changed.length) append(root, sid, changed.map((p) => ({ p, ts: Date.now(), o: call.slot, u: true })));
+      clearTurnState(root, call.slot);
+    }
   }
+  return held;
 }
 
 /** The paths among `paths` (repo-relative, POSIX) still on disk, not byte-identical git renames and held: flagged with no tool write confirmed since, or changed since a snapshot left with no Post and not confirmed by a tool write. */
@@ -128,10 +139,10 @@ export function pendingHandWrites(root, sid, paths) {
   const { old, young } = leftSnapshots(root, sid, before.ended);
   let tree = null;
   const now = () => (tree ||= treeNow(root));
-  settleUnjudged(root, sid, old, paths, now);
+  const unsettled = settleUnjudged(root, sid, old, paths, now);
   const { flags } = old.length ? ledgerOf(root, sid) : before;
   const present = paths.filter((p) => existsSync(join(root, p)));
-  const running = new Set(young.flatMap((call) => changedDuring(root, call, present, now())));
+  const running = new Set([...unsettled, ...young.flatMap((call) => changedDuring(root, call, present, now()).paths)]);
   const flaggedAt = (p) => Math.max(...[...flags.get(p).values()].map((flag) => flag.ts));
   return unmovedHandWrites(root, present.filter((p) => running.has(p) || (flags.has(p) && !confirmedSince(root, p, flaggedAt(p)))));
 }
