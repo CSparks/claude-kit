@@ -15,7 +15,7 @@ import { SEALED_COPY_NAME, runtimeRoot } from '../../scripts/runtime-path.mjs';
 import { realPath } from './lands-outside-repo.mjs';
 import { toPath } from './shell-segments.mjs';
 
-export const KIT_STORE_SCRIPT = /^(?:model-refresh|job-capability)\.mjs$/i;
+export const KIT_STORE_SCRIPT = /^(?:model-refresh|job-capability|t|cap|rem|q|asked|code-graph|gate-strictness|index-tickets|triage)\.mjs$/i;
 const SCRIPTS_DIR = 'scripts';
 const CURRENT_COPY = 'current';
 const HOME_PREFIX = /^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/;

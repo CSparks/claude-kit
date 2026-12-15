@@ -157,6 +157,8 @@ function isTestRun(args, ctx) {
 }
 
 const COPY_TOOL = /^(?:cp|mv)$/i;
+// A kit command that only reads or writes the kit store, by its bare name (the shim on PATH); a script of the kit is inert only by its resolved path.
+const KIT_STORE_VERB = /^gate-strictness$/i;
 
 function inertSegment(text, ctx) {
   const { outer, inner } = splitSubstitutions(text);
@@ -167,7 +169,7 @@ function inertSegment(text, ctx) {
   if (move) return !move.problem;
   const leader = nameOf(words[0]);
   if (GENERATORS.test(leader)) return true;
-  if (KIT_TOOL.test(leader)) return !ctx.shaped;
+  if (KIT_TOOL.test(leader) || KIT_STORE_VERB.test(leader)) return !ctx.shaped && !ctx.intoSource;
   if (COPY_TOOL.test(leader)) return !ctx.intoSource && copiesNoSource(outer, ctx);
   const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);
@@ -180,7 +182,7 @@ function inertSegment(text, ctx) {
   const args = words.slice(1);
   const script = nodeScriptName(args);
   const byPath = !ctx.intoSource && !ctx.shaped && (BROKER_CLIENT.test(script) || (ctx.lone && isKitRuntimeScript(nodeScriptPath(args), ctx.cwd)));
-  return (KIT_TOOL.test(script) && !ctx.shaped) || isTestRun(args, ctx) || byPath;
+  return isTestRun(args, ctx) || byPath;
 }
 
 function isInert(command, ctx) {

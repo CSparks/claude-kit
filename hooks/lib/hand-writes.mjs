@@ -1,26 +1,29 @@
 // The session's HAND-WRITE ledger (KIT-T706): source files a shell call changed, which the pre-write gate never judged.
 // commit-gate refuses them. A flag belongs to the call that raised it, which alone may withdraw it; a re-save through Edit
-// or Write clears every flag on a file, and so does a tool write confirmed after the flag (KIT-T1257). An UNJUDGED call is
-// a call that can write whose tree comparison never finished: the launcher noted it, or its snapshot was left behind with no
-// Post and no call can still be running (KIT-T1945, KIT-T1948). What changed since its snapshot is held the same way.
-// Machine-local turn state per session, append-only: no call drops another's flags and none is evicted. The state file an
-// older hook version wrote is read first. A read or write that fails fails open.
+// or Write clears every flag on a file, and so does a tool write confirmed after the flag (KIT-T1257).
+// An UNJUDGED call is a call that can write whose tree comparison never ran: the launcher noted it, or its snapshot was left
+// with no Post (a failed, denied or ended call). At commit it is compared once and its changes become ordinary flags, unless a
+// tool write left the same content; a snapshot younger than any call can run is compared and held without being settled
+// (KIT-T1945, KIT-T1948). Machine-local turn state per session, append-only: no call drops another's flags and none is
+// evicted. The state file an older hook version wrote is read first. A read or write that fails fails open.
 //
 //   handWrites(root, sid) -> Set of flagged paths       snapshotSlot(sid, callId) -> a call's snapshot slot
 //   addHandWrites(root, sid, rels, now?, owner?)        withdrawHandWrites(root, sid, rels, owner)
 //   clearHandWrite(root, sid, rel) -> drop every flag   noteUnjudged(root, sid, { slot, ts })
 //   noteCodexAccounted(root, sid, rels, owner)          a label for the refusal's words; it excuses nothing
-//   pendingHandWrites(root, sid, paths) -> the paths of `paths` a commit may not carry yet
+//   isPostEvent(payload) -> true for the end of a shell call, whether it worked or failed
+//   pendingHandWrites(root, sid, paths) -> the paths of `paths` a commit may not carry yet (settles unjudged calls first)
 //   holdKinds(root, sid, held) -> Map path -> 'shell' | 'codex' | 'unjudged'
 //   holdRemedy({ codex }) -> what to do about a held file, the same words in the block and the commit refusal
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { unmovedHandWrites } from './identical-renames.mjs';
-import { contentHashOf, handWrittenSources } from './shell-snapshot.mjs';
+import { captureIgnore } from './ignore-state.mjs';
+import { contentHashOf, handWrittenSources, snapshotDirty } from './shell-snapshot.mjs';
 import { isSourcePath } from './shell-source-write.mjs';
 import { toolWriteEntries } from './tool-write-ledger.mjs';
-import { appendTurnRecord, readTurnRecords, readTurnSlots, readTurnState } from './turn-state.mjs';
+import { appendTurnRecord, clearTurnState, readTurnRecords, readTurnSlots, readTurnState } from './turn-state.mjs';
 
 // The longest a foreground shell call runs (ten minutes) and a minute more: a snapshot younger than that may belong to a call still running.
 const RUNNING_CALL_MS = 11 * 60 * 1000;
@@ -38,41 +41,31 @@ export const holdRemedy = ({ codex = false } = {}) => (codex ? [REMEDY, CODEX_RE
 
 export const snapshotSlot = (sid, callId) => `hwsnap-${String(sid).replace(/[^A-Za-z0-9_-]/g, '_')}-${String(callId).replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
+export const isPostEvent = (p) => p.hook_event_name === 'PostToolUse' || p.hook_event_name === 'PostToolUseFailure'
+  || (p.hook_event_name === undefined && p.tool_response !== undefined);
+
 const legacyRecords = (root, slot) => {
   const state = readTurnState(root, slot) || {};
   return (Array.isArray(state.files) ? state.files : []).map((p) => ({ p, ts: (state.at || {})[p] || 0, o: '' }));
 };
 
-// flags: path -> (owner -> { ts, codex }) for every path still flagged; unjudged: the calls the launcher noted; clears: path -> when
-// a re-save last cleared it.
+// flags: path -> (owner -> { ts, codex, unjudged }) for every path still flagged; ended: the slots of calls the launcher noted.
 function ledgerOf(root, sid) {
   const slot = slotOf(sid);
   const flags = new Map();
-  const unjudged = [];
-  const clears = new Map();
-  for (const { p, o, ts, op } of [...legacyRecords(root, slot), ...readTurnRecords(root, slot)]) {
-    if (op === UNJUDGED) unjudged.push({ slot: o, ts });
-    else if (op === CLEAR) {
-      flags.delete(p);
-      clears.set(p, ts || 0);
-    } else if (op === CODEX) {
+  const ended = new Set();
+  for (const { p, o, ts, op, u } of [...legacyRecords(root, slot), ...readTurnRecords(root, slot)]) {
+    if (op === UNJUDGED) ended.add(o);
+    else if (op === CLEAR) flags.delete(p);
+    else if (op === CODEX) {
       const flag = flags.get(p)?.get(o);
       if (flag) flag.codex = true;
     } else if (op === WITHDRAW) {
       flags.get(p)?.delete(o);
       if (flags.get(p)?.size === 0) flags.delete(p);
-    } else flags.set(p, (flags.get(p) || new Map()).set(o, { ts, codex: false }));
+    } else flags.set(p, (flags.get(p) || new Map()).set(o, { ts, codex: false, unjudged: Boolean(u) }));
   }
-  return { flags, unjudged, clears };
-}
-
-// The unjudged calls: those the launcher noted, and every snapshot left behind that no running call can still own.
-function unjudgedCalls(root, sid, noted) {
-  const known = new Set(noted.map((call) => call.slot));
-  const left = [...readTurnSlots(root, snapshotSlot(sid, ''))]
-    .filter(([slot, state]) => !known.has(slot) && Date.now() - (state.ts || 0) > RUNNING_CALL_MS)
-    .map(([slot, state]) => ({ slot, ts: state.ts || 0 }));
-  return [...noted, ...left];
+  return { flags, ended };
 }
 
 const append = (root, sid, records) => records.forEach((record) => appendTurnRecord(root, slotOf(sid), record));
@@ -89,44 +82,67 @@ function confirmedSince(root, rel, flaggedAt) {
   return entries.some((c) => c.c === true && (c.ts || 0) >= flaggedAt && entries.some((p) => p.c !== true && p.w === c.w));
 }
 
-// The comparison the check never finished, as a test of one path. With no snapshot to compare, every source file counts.
-function changedDuring(root, { slot }) {
-  const before = readTurnState(root, slot);
-  if (!before || before.failed) return isSourcePath;
+// The source files `call` changed, from its snapshot against the tree now; every source path of `paths` when it cannot be compared.
+function changedDuring(root, { state, ts }, paths, now) {
+  if (state.failed) return paths.filter((p) => isSourcePath(p));
   try {
-    const changed = new Set(handWrittenSources(root, before.files || {}, '', before.head || '', { ignoreBefore: before.ignore, canWrite: true }));
-    return (rel) => changed.has(rel);
+    return handWrittenSources(root, state.files || {}, '', state.head || '', { ignoreBefore: state.ignore, canWrite: true, ...now })
+      .filter((rel) => !confirmedSince(root, rel, ts));
   } catch {
-    return isSourcePath;
+    return paths.filter((p) => isSourcePath(p));
   }
 }
 
-function unjudgedPaths(root, calls, clears, paths) {
-  const held = new Set();
-  for (const call of calls) {
-    const changed = changedDuring(root, call);
-    paths.filter((p) => (clears.get(p) ?? -1) < call.ts && changed(p) && !confirmedSince(root, p, call.ts)).forEach((p) => held.add(p));
-  }
-  return held;
+// Every snapshot the session left: `old` are calls nothing can still be running (noted by the launcher, or past RUNNING_CALL_MS).
+function leftSnapshots(root, sid, ended) {
+  const calls = [...readTurnSlots(root, snapshotSlot(sid, ''))].map(([slot, state]) => ({ slot, state, ts: state.ts || 0 }));
+  return {
+    old: calls.filter((call) => ended.has(call.slot) || Date.now() - call.ts > RUNNING_CALL_MS),
+    young: calls.filter((call) => !ended.has(call.slot) && Date.now() - call.ts <= RUNNING_CALL_MS),
+  };
 }
 
-/** The paths among `paths` (repo-relative, POSIX) still on disk, not byte-identical git renames and held: flagged with no tool write confirmed since, or changed during an unjudged call. */
+// The tree and ignore state now, taken once however many snapshots are compared against it. When git cannot answer, each
+// comparison asks for itself and fails alike (changedDuring).
+function treeNow(root) {
+  try {
+    return { after: snapshotDirty(root), captured: captureIgnore(root) };
+  } catch {
+    return {};
+  }
+}
+
+// Compares each old unjudged call once: what it changed becomes an ordinary flag of its own, and its snapshot is dropped.
+function settleUnjudged(root, sid, old, paths, now) {
+  for (const call of old) {
+    const changed = changedDuring(root, call, paths, now());
+    if (changed.length) append(root, sid, changed.map((p) => ({ p, ts: Date.now(), o: call.slot, u: true })));
+    clearTurnState(root, call.slot);
+  }
+}
+
+/** The paths among `paths` (repo-relative, POSIX) still on disk, not byte-identical git renames and held: flagged with no tool write confirmed since, or changed since a snapshot left with no Post and not confirmed by a tool write. */
 export function pendingHandWrites(root, sid, paths) {
   if (!sid) return [];
-  const { flags, unjudged, clears } = ledgerOf(root, sid);
-  const calls = unjudgedCalls(root, sid, unjudged);
-  if (!flags.size && !calls.length) return [];
+  const before = ledgerOf(root, sid);
+  const { old, young } = leftSnapshots(root, sid, before.ended);
+  let tree = null;
+  const now = () => (tree ||= treeNow(root));
+  settleUnjudged(root, sid, old, paths, now);
+  const { flags } = old.length ? ledgerOf(root, sid) : before;
   const present = paths.filter((p) => existsSync(join(root, p)));
-  const unchecked = unjudgedPaths(root, calls, clears, present);
+  const running = new Set(young.flatMap((call) => changedDuring(root, call, present, now())));
   const flaggedAt = (p) => Math.max(...[...flags.get(p).values()].map((flag) => flag.ts));
-  return unmovedHandWrites(root, present.filter((p) => unchecked.has(p) || (flags.has(p) && !confirmedSince(root, p, flaggedAt(p)))));
+  return unmovedHandWrites(root, present.filter((p) => running.has(p) || (flags.has(p) && !confirmedSince(root, p, flaggedAt(p)))));
 }
 
 export function holdKinds(root, sid, held) {
   const { flags } = ledgerOf(root, sid);
   return new Map(held.map((p) => {
-    if (!flags.has(p)) return [p, UNJUDGED];
-    return [p, [...flags.get(p).values()].every((flag) => flag.codex) ? CODEX : 'shell'];
+    const owners = [...(flags.get(p)?.values() || [])];
+    if (!owners.length) return [p, UNJUDGED];
+    if (owners.every((flag) => flag.codex)) return [p, CODEX];
+    return [p, owners.every((flag) => flag.unjudged) ? UNJUDGED : 'shell'];
   }));
 }
 
@@ -147,7 +163,5 @@ export function noteUnjudged(root, sid, { slot, ts }) {
 }
 
 export function clearHandWrite(root, sid, rel) {
-  if (!sid || !rel) return;
-  const { flags, unjudged } = ledgerOf(root, sid);
-  if (flags.has(rel) || unjudgedCalls(root, sid, unjudged).length) append(root, sid, [{ p: rel, op: CLEAR, ts: Date.now() }]);
+  if (sid && rel && ledgerOf(root, sid).flags.has(rel)) append(root, sid, [{ p: rel, op: CLEAR }]);
 }

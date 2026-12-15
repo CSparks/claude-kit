@@ -7,6 +7,7 @@
 //     config     { excludes, info }     the resolved paths of the global excludes file and of info/exclude, whether or not they exist
 //     entries    { [path]: true }       every ignored path git lists, an ignored directory collapsed to `dir/`
 //     truncated  the entries were cut at ENTRIES_MAX, so they cannot prove a path was ignored before
+//   captureIgnore(root) -> the state now, which newIgnoredSources(root, before, current?) takes to skip its own capture
 //   newIgnoredSources(root, before) -> relPaths   hand-authored source files that are ignored now and may have been hidden by
 //     the call. Any difference in the ignore rules (a rule file added, removed or changed, either config path moved) lists every
 //     ignored source `before` did not cover, whichever rule ignores it; with the rules untouched every ignored path is the
@@ -42,6 +43,9 @@ function capture(root) {
   };
 }
 
+/** The ignore state as it is now; one capture serves the comparison of several snapshots. */
+export const captureIgnore = capture;
+
 export function ignoreSnapshot(root) {
   const { rules, config, listed } = capture(root);
   const entries = {};
@@ -60,9 +64,9 @@ const covered = (before, rel) => {
 
 const sourcesIn = (root, entry) => (entry.endsWith('/') ? lines(git([...LIST_IGNORED, '--', entry], root)) : [entry]).filter((rel) => isSourcePath(rel));
 
-export function newIgnoredSources(root, before) {
+export function newIgnoredSources(root, before, current = null) {
   if (!before || !before.entries || !before.rules || !before.config) return [];
-  const { rules, config, listed } = capture(root);
+  const { rules, config, listed } = current || capture(root);
   if (sameRules(before.rules, rules) && before.config.excludes === config.excludes && before.config.info === config.info) return [];
   return listed.filter((rel) => !covered(before, rel) && !isGeneratedPath(rel)).flatMap((entry) => sourcesIn(root, entry));
 }

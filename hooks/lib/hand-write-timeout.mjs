@@ -5,7 +5,7 @@
 //   timeoutRefusal(payload | null) -> the refusal text, or '' when nothing could have been written by hand
 
 import { adopted, excludeFooter, gitRoot } from '../lib.mjs';
-import { noteUnjudged, snapshotSlot } from './hand-writes.mjs';
+import { isPostEvent, noteUnjudged, snapshotSlot } from './hand-writes.mjs';
 import { isInertCommand } from './inert-command.mjs';
 import { shellOfTool } from './shell-segments.mjs';
 import { useCommandDirectory } from './stdin.mjs';
@@ -18,8 +18,6 @@ HAND WRITE CHECK: this shell call could not be checked for hand-written source (
   ${what}
 ${excludeFooter(CHECK)}`;
 
-const isPost = (p) => p.hook_event_name === 'PostToolUse' || (p.hook_event_name === undefined && p.tool_response !== undefined);
-
 export function timeoutRefusal(payload) {
   if (payload) useCommandDirectory(payload);
   const root = gitRoot();
@@ -30,7 +28,7 @@ export function timeoutRefusal(payload) {
   const command = String(payload.tool_input?.command || '');
   const shell = shellOfTool(payload.tool_name);
   if (isInertCommand(command, { root, shell })) return '';
-  if (!isPost(payload)) return refusal('The tree was not recorded, so the call did not run. Run it again when the machine is less loaded.');
+  if (!isPostEvent(payload)) return refusal('The tree was not recorded, so the call did not run. Run it again when the machine is less loaded.');
   const slot = snapshotSlot(payload.session_id, payload.tool_use_id || 'call');
   const before = readTurnState(root, slot);
   if (!before) return '';

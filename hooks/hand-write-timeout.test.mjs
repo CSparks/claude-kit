@@ -2,7 +2,7 @@
 // run; after it, what changed since the call's snapshot is held from commit until it is re-saved. A command that cannot
 // write, and every other hook, still pass. Run: node hooks/hand-write-timeout.test.mjs
 
-import { cpSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 
@@ -90,18 +90,53 @@ try {
   ok('the launcher\'s ledger entry holds the verdict only, never the command',
     !JSON.stringify(readTurnRecords(gitRoot(repo), 'handwrites-S1')).includes('scratch.js') && readTurnRecords(gitRoot(repo), 'handwrites-S1').some((r) => r.op === 'unjudged'));
 
-  // A snapshot left with no Post is an unjudged call once no call can still be running.
+  // A snapshot left with no Post: a call that may still be running holds what changed since, until a tool write confirms the
+  // content; an older one is compared once and its changes become ordinary flags.
   const orphan = fresh();
+  const root = gitRoot(orphan);
+  const slot = snapshotSlot('O1', 'slow');
   spawnHook(SCRIPT, input('O1', 'node scratch.js', 'PreToolUse'), orphan);
   writeFileSync(join(orphan, 'src', 'a.mjs'), A9);
-  ok('a call that may still be running holds nothing', !commit(orphan, 'O1', ['src/a.mjs']).out.includes('KIT-T706'));
-  const slot = snapshotSlot('O1', 'slow');
-  const AGE_MS = 30 * 60000;
-  writeTurnState(gitRoot(orphan), { ...readTurnState(gitRoot(orphan), slot), ts: Date.now() - AGE_MS }, slot);
-  ok('a snapshot left behind with no Post holds what changed since it', commit(orphan, 'O1', ['src/a.mjs']).out.includes('KIT-T706'));
+  const young = commit(orphan, 'O1', ['src/a.mjs']);
+  ok('a call that may still be running holds a committed file changed since its snapshot', young.out.includes('KIT-T706') && /could not finish/.test(young.out), young.out);
   ok('and a file unchanged since it commits', !commit(orphan, 'O1', ['src/b.mjs']).out.includes('KIT-T706'));
-  ok('a re-save clears it', spawnHook('pre-write.mjs', { session_id: 'O1', tool_input: { file_path: join(orphan, 'src', 'a.mjs'), content: A9 } }, orphan).status === 0
-    && !commit(orphan, 'O1', ['src/a.mjs']).out.includes('KIT-T706'));
+  const edit = { session_id: 'O1', tool_input: { file_path: join(orphan, 'src', 'a.mjs'), content: A9 } };
+  spawnHook('pre-write.mjs', edit, orphan);
+  ok('a clear alone excuses nothing while the call may still run', commit(orphan, 'O1', ['src/a.mjs']).out.includes('KIT-T706'));
+  spawnHook('tool-write-record.mjs', { ...edit, hook_event_name: 'PostToolUse', tool_response: {} }, orphan);
+  ok('a re-save the tool confirmed, content still on disk, releases it', !commit(orphan, 'O1', ['src/a.mjs']).out.includes('KIT-T706'));
+  ok('and the snapshot stays for the call that may still end', readTurnState(root, slot) !== null);
+
+  const AGE_MS = 30 * 60000;
+  const aged = fresh();
+  spawnHook(SCRIPT, input('A1', 'node scratch.js', 'PreToolUse'), aged);
+  writeFileSync(join(aged, 'src', 'a.mjs'), A9);
+  const agedSlot = snapshotSlot('A1', 'slow');
+  writeTurnState(gitRoot(aged), { ...readTurnState(gitRoot(aged), agedSlot), ts: Date.now() - AGE_MS }, agedSlot);
+  ok('a snapshot nothing can still own holds what changed since it', commit(aged, 'A1', ['src/a.mjs']).out.includes('KIT-T706'));
+  ok('and is settled once: its snapshot is gone', readTurnState(gitRoot(aged), agedSlot) === null);
+  ok('a re-save through Edit then clears it', spawnHook('pre-write.mjs', { session_id: 'A1', tool_input: { file_path: join(aged, 'src', 'a.mjs'), content: A9 } }, aged).status === 0
+    && !commit(aged, 'A1', ['src/a.mjs']).out.includes('KIT-T706'));
+
+  // Many left-behind snapshots (every failed call used to leave one) cost one comparison, not one each.
+  const MANY = 60;
+  const crowd = fresh();
+  spawnHook(SCRIPT, input('M0', 'node scratch.js', 'PreToolUse'), crowd);
+  const base = readTurnState(gitRoot(crowd), snapshotSlot('M0', 'slow'));
+  for (let i = 0; i < MANY; i++) writeTurnState(gitRoot(crowd), { ...base, ts: Date.now() - AGE_MS - i }, snapshotSlot('M0', `old${i}`));
+  writeFileSync(join(crowd, 'src', 'a.mjs'), A9);
+  const crowded = Date.now();
+  ok('many left-behind snapshots hold the changed file', commit(crowd, 'M0', ['src/a.mjs']).out.includes('KIT-T706'));
+  const SETTLE_BUDGET_MS = 60000;
+  ok(`and are all settled inside ${SETTLE_BUDGET_MS} ms`, Date.now() - crowded < SETTLE_BUDGET_MS && !readTurnState(gitRoot(crowd), snapshotSlot('M0', `old${MANY - 1}`)), `${Date.now() - crowded} ms`);
+
+  // A failed call is judged when it ends.
+  const failedRepo = fresh();
+  spawnHook(SCRIPT, input('F1', 'node scratch.js', 'PreToolUse'), failedRepo);
+  writeFileSync(join(failedRepo, 'src', 'a.mjs'), A9);
+  const failedPost = spawnHook(SCRIPT, { ...input('F1', 'node scratch.js', 'PostToolUseFailure'), tool_response: undefined }, failedRepo);
+  ok('a failed call that wrote source is reported when it ends, and leaves no snapshot', failedPost.status === 2 && /HAND WRITE/.test(failedPost.stderr)
+    && readTurnState(gitRoot(failedRepo), snapshotSlot('F1', 'slow')) === null, `${failedPost.status} ${failedPost.stderr}`);
   ok('a call that finished its check leaves nothing behind', (() => {
     const done = fresh();
     spawnHook(SCRIPT, input('O2', 'node scratch.js', 'PreToolUse'), done);
@@ -118,6 +153,15 @@ try {
   const READERS = ['gate-strictness mark x stopped "y"', 'cap bug "x" --project claude-kit', 't notes KIT-T1 "x"', 'q code x', 'asked list', 'builds --status'];
   ok('the kit verbs and readers are inert', READERS.every((c) => isInertCommand(c, { root: gitRoot(reader) })), READERS.filter((c) => !isInertCommand(c, { root: gitRoot(reader) })).join('; '));
   ok('CONTROL: an unknown script is not', !isInertCommand('node scratch.js', { root: gitRoot(reader) }));
+
+  // KIT-T1948: a state folder that is a link (a planted name in a shared temp folder) is neither read nor written.
+  const real = tmpDir('hw-real-');
+  const link = join(tmpDir('hw-link-'), 'state');
+  symlinkSync(real, link, 'junction');
+  process.env.CLAUDE_KIT_TURN_STATE = link;
+  writeTurnState(gitRoot(reader), { a: 1 }, 'linked');
+  ok('a state folder that is a link takes no write and gives no read', readdirSync(real).length === 0 && readTurnState(gitRoot(reader), 'linked') === null);
+  process.env.CLAUDE_KIT_TURN_STATE = state;
 
   // KIT-T1948: the turn state is private to the user.
   if (process.platform !== 'win32') {

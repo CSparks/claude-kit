@@ -11,32 +11,45 @@
 // existing review-count snapshot).
 // A gate dry run (lib/gate-dry-flag.mjs) reads the state as the live hook does and writes none of it.
 
-import { appendFileSync, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { appendFileSync, readFileSync, writeFileSync, mkdirSync, lstatSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { isGateDryRun } from './gate-dry-flag.mjs';
 
-export const stateDir = () => process.env.CLAUDE_KIT_TURN_STATE || join(tmpdir(), 'claude-kit-turnstate');
+// One folder per user where the temp folder is shared (no user id on Windows, whose temp folder is already the user's own).
+const userSuffix = () => (typeof process.getuid === 'function' ? `-${process.getuid()}` : '');
+export const stateDir = () => process.env.CLAUDE_KIT_TURN_STATE || join(tmpdir(), `claude-kit-turnstate${userSuffix()}`);
 // The state holds session ids and file names: private to the user.
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const repoKey = (root) => String(root).replace(/[:\\/ ]/g, '-').replace(/^-+/, '') || 'root';
 
-function turnStatePath(root, slot = '') {
-  const key = repoKey(root);
-  return join(stateDir(), slot ? `${key}.${slot}.json` : `${key}.json`);
+// The state directory, only when it is a real directory (never a link) its user owns; null otherwise, and nothing is read from
+// or written to it. A shared temp folder lets another user pre-make the name. Where there is no user id the owner is not tested.
+function privateStateDir(create) {
+  const dir = stateDir();
+  try {
+    if (create) mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+    const entry = lstatSync(dir);
+    const mine = typeof process.getuid !== 'function' || entry.uid === process.getuid();
+    return entry.isDirectory() && mine ? dir : null;
+  } catch {
+    return null;
+  }
 }
+
+const inDir = (dir, name) => (dir ? join(dir, name) : null);
+const statePathIn = (dir, root, slot) => inDir(dir, slot ? `${repoKey(root)}.${slot}.json` : `${repoKey(root)}.json`);
 
 // A RECORD slot is an append-only JSON-lines file: concurrent writers each add a line and none rewrites another's, which a
 // read-modify-write state file cannot promise (KIT-T1133). Used where several writers of one session record at once.
-const recordsPath = (root, slot) => join(stateDir(), `${repoKey(root)}.${slot}.jsonl`);
+const recordsPathIn = (dir, root, slot) => inDir(dir, `${repoKey(root)}.${slot}.jsonl`);
 
 export function appendTurnRecord(root, slot, record) {
   if (isGateDryRun()) return;
   try {
-    const p = recordsPath(root, slot);
-    mkdirSync(dirname(p), { recursive: true, mode: DIR_MODE });
-    appendFileSync(p, `${JSON.stringify(record)}\n`, { mode: FILE_MODE });
+    const p = recordsPathIn(privateStateDir(true), root, slot);
+    if (p) appendFileSync(p, `${JSON.stringify(record)}\n`, { mode: FILE_MODE });
   } catch {
     /* turn state is best-effort — never break a hook */
   }
@@ -45,7 +58,7 @@ export function appendTurnRecord(root, slot, record) {
 /** The records of a RECORD slot, oldest first; a torn or unreadable line is skipped. */
 export function readTurnRecords(root, slot) {
   let text = '';
-  try { text = readFileSync(recordsPath(root, slot), 'utf8'); } catch { return []; }
+  try { text = readFileSync(recordsPathIn(privateStateDir(false), root, slot), 'utf8'); } catch { return []; }
   return text.split('\n').filter(Boolean).flatMap((line) => {
     try { return [JSON.parse(line)]; } catch { return []; }
   });
@@ -55,7 +68,7 @@ export function readTurnRecords(root, slot) {
 export function turnSlotNames(root, prefix) {
   const head = `${repoKey(root)}.${prefix}`;
   try {
-    const names = readdirSync(stateDir()).filter((f) => f.startsWith(head)).map((f) => f.slice(repoKey(root).length + 1).replace(/\.jsonl?$/, ''));
+    const names = readdirSync(privateStateDir(false)).filter((f) => f.startsWith(head)).map((f) => f.slice(repoKey(root).length + 1).replace(/\.jsonl?$/, ''));
     return [...new Set(names)];
   } catch {
     return [];
@@ -67,19 +80,19 @@ export function readTurnSlots(root, prefix) {
   const head = `${repoKey(root)}.${prefix}`;
   const slots = new Map();
   try {
-    for (const f of readdirSync(stateDir())) {
+    for (const f of readdirSync(privateStateDir(false))) {
       if (!f.startsWith(head) || !f.endsWith('.json')) continue;
       const slot = f.slice(repoKey(root).length + 1, -'.json'.length);
       const state = readTurnState(root, slot);
       if (state) slots.set(slot, state);
     }
-  } catch { /* no state dir yet */ }
+  } catch { /* no state dir yet, or one that is not the user's own */ }
   return slots;
 }
 
 export function readTurnState(root, slot = '') {
   try {
-    return JSON.parse(readFileSync(turnStatePath(root, slot), 'utf8'));
+    return JSON.parse(readFileSync(statePathIn(privateStateDir(false), root, slot), 'utf8'));
   } catch {
     return null;
   }
@@ -88,7 +101,8 @@ export function readTurnState(root, slot = '') {
 export function clearTurnState(root, slot = '') {
   if (isGateDryRun()) return;
   try {
-    rmSync(turnStatePath(root, slot), { force: true });
+    const p = statePathIn(privateStateDir(false), root, slot);
+    if (p) rmSync(p, { force: true });
   } catch {
     /* already gone */
   }
@@ -97,9 +111,8 @@ export function clearTurnState(root, slot = '') {
 export function writeTurnState(root, state, slot = '') {
   if (isGateDryRun()) return;
   try {
-    const p = turnStatePath(root, slot);
-    mkdirSync(dirname(p), { recursive: true, mode: DIR_MODE });
-    writeFileSync(p, JSON.stringify(state) + '\n', { mode: FILE_MODE });
+    const p = statePathIn(privateStateDir(true), root, slot);
+    if (p) writeFileSync(p, JSON.stringify(state) + '\n', { mode: FILE_MODE });
   } catch {
     /* turn state is best-effort — never break a hook */
   }

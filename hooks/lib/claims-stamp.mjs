@@ -14,8 +14,8 @@
 
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stateDir } from './turn-state.mjs';
 
 export const STAMP_ENV = 'CLAUDE_KIT_CLAIMS_STAMP';
 export const STAMP_TTL_MS = 60000;
@@ -23,7 +23,7 @@ const STAMP_DIR = 'claims-stamps';
 const NONCE_BYTES = 16;
 const NONCE = new RegExp(`^[0-9a-f]{${NONCE_BYTES * 2}}$`);
 
-const dir = () => join(process.env.CLAUDE_KIT_TURN_STATE || join(tmpdir(), 'claude-kit-turnstate'), STAMP_DIR);
+const dir = () => join(stateDir(), STAMP_DIR);
 
 function sweep(now) {
   try {

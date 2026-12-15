@@ -6,7 +6,8 @@
 //   headOf(root) -> the commit HEAD names, '' outside a repo
 //   changedSince(root, before, headBefore) -> paths the call created, modified, deleted or reverted; a path a
 //     HEAD move since headBefore committed (a broker landing) and that is clean now is the landing's, not the call's
-//   handWrittenSources(root, before, command, headBefore, { shell, ignoreBefore, canWrite }) -> created or changed hand-authored source paths
+//   (`after` and `captured`: the tree and ignore state now, taken once for several comparisons)
+//   handWrittenSources(root, before, command, headBefore, { shell, ignoreBefore, canWrite, after, captured }) -> created or changed hand-authored source paths
 //     still on disk, none of it build output (build-output.mjs: a build-tree marker counts only when `before` held it and the call
 //     left it alone; an ignore rule the call added or changed exempts nothing, ignore-state.mjs lists what it hid); a deleted path
 //     is no write (nothing is left to re-save), and [] when the command cannot write a source
@@ -84,19 +85,18 @@ const landedSince = (root, headBefore) => {
   return new Set(git(['diff', '--name-only', '-z', headBefore, now], root).split('\0').filter(Boolean));
 };
 
-export function changedSince(root, before, headBefore = '') {
-  const after = snapshotDirty(root);
+export function changedSince(root, before, headBefore = '', after = snapshotDirty(root)) {
   const landed = landedSince(root, headBefore);
   const rels = new Set([...Object.keys(after), ...Object.keys(before)]);
   return [...rels].filter((rel) => !(landed.has(rel) && !(rel in after))
     && (after[rel] ?? signature(root, rel)) !== (before[rel] ?? null));
 }
 
-export function handWrittenSources(root, before, command, headBefore = '', { shell = '', ignoreBefore = null, canWrite = false } = {}) {
+export function handWrittenSources(root, before, command, headBefore = '', { shell = '', ignoreBefore = null, canWrite = false, after, captured = null } = {}) {
   if (!canWrite && isInertCommand(command, { root, shell })) return [];
-  const changed = changedSince(root, before, headBefore);
+  const changed = changedSince(root, before, headBefore, after);
   const changedSet = new Set(changed);
   const outputOf = buildOutputJudge(root, { markerStands: (marker) => marker in before && !changedSet.has(marker), ignoredStands: false });
-  return [...new Set([...changed, ...newIgnoredSources(root, ignoreBefore)])]
+  return [...new Set([...changed, ...newIgnoredSources(root, ignoreBefore, captured)])]
     .filter((rel) => isSourcePath(rel) && signature(root, rel) !== GONE && !outputOf(rel));
 }

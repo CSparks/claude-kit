@@ -19,7 +19,7 @@ try {
   const published = join(runtime, 'abc1234');
   const scriptsDir = join(published, 'scripts');
   mkdirSync(scriptsDir, { recursive: true });
-  for (const name of ['model-refresh.mjs', 'job-capability.mjs', 'restore-tree.mjs']) writeFileSync(join(scriptsDir, name), '// kit script\n');
+  for (const name of ['model-refresh.mjs', 'job-capability.mjs', 'restore-tree.mjs', 'q.mjs', 't.mjs', 'gate-strictness.mjs']) writeFileSync(join(scriptsDir, name), '// kit script\n');
   symlinkSync(published, join(runtime, 'current'), 'junction');
   const current = join(runtime, 'current', 'scripts');
 
@@ -99,7 +99,10 @@ try {
   ok('a kit script under a NODE_ assignment is blamed', blamed(`NODE_PATH=./x node q.mjs code x`));
   ok('a kit verb after a built-name export is blamed', blamed(`a=NOD; export "$a"E_OPTIONS=1; t show KIT-T1`));
   ok('CONTROL: a kit verb on its own is not blamed', !blamed('t show KIT-T1'));
-  ok('CONTROL: a kit script on its own is not blamed', !blamed('node q.mjs code x'));
+  ok('CONTROL: a kit script from the published copy is not blamed', !blamed(`node "${join(current, 'q.mjs')}" code x`) && !blamed(`node "${join(current, 'gate-strictness.mjs')}" mark x stopped y`));
+  ok('KIT-T1948: a kit script name in the project is no kit script, whatever its directory says', blamed('node q.mjs code x') && blamed('node t.mjs show KIT-T1') && blamed('node gate-strictness.mjs mark x stopped y'));
+  ok('KIT-T1948: a kit verb redirected into source is blamed', blamed('t show KIT-T1 > src/a.mjs') && blamed('gate-strictness mark x stopped y > src/a.mjs') && blamed('cap bug x > src/a.mjs'));
+  ok('KIT-T1948: gate-strictness by its bare name is a kit verb', !blamed('gate-strictness mark x stopped y'));
   ok('a kit verb after any export is blamed', blamed('export FOO=1; t show KIT-T1'));
 
   const BYPASSES = [

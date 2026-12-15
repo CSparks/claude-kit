@@ -23,7 +23,7 @@ import { payload, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mj
 import { clearTurnState, readTurnState, writeTurnState } from './lib/turn-state.mjs';
 import { snapshotDirty, handWrittenSources, headOf, contentHashOf } from './lib/shell-snapshot.mjs';
 import { ignoreSnapshot } from './lib/ignore-state.mjs';
-import { addHandWrites, holdRemedy, noteCodexAccounted, snapshotSlot, withdrawHandWrites } from './lib/hand-writes.mjs';
+import { addHandWrites, holdRemedy, isPostEvent, noteCodexAccounted, snapshotSlot, withdrawHandWrites } from './lib/hand-writes.mjs';
 import { hookLimitMs } from './lib/hook-limits.mjs';
 import { toolWriteProves, writerId } from './lib/tool-writes.mjs';
 import { restoredSources, restoresLastToolWrite } from './lib/restored-content.mjs';
@@ -58,7 +58,7 @@ try {
   const root = gitRoot();
   if (!sid || !adopted(root)) process.exit(0);
   const slot = snapshotSlot(sid, p.tool_use_id || 'call');
-  const isPost = p.hook_event_name === 'PostToolUse' || (p.hook_event_name === undefined && p.tool_response !== undefined);
+  const isPost = isPostEvent(p);
 
   if (!isPost) {
     // A call that cannot write source takes no snapshot, so no tree scan sits in front of a reader, a kit verb or a build.
