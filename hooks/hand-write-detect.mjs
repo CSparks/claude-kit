@@ -21,7 +21,7 @@ import { payload, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mj
 import { clearTurnState, readTurnState, writeTurnState } from './lib/turn-state.mjs';
 import { snapshotDirty, handWrittenSources, headOf, contentHashOf } from './lib/shell-snapshot.mjs';
 import { ignoreSnapshot } from './lib/ignore-state.mjs';
-import { addHandWrites, handWrites, withdrawHandWrites } from './lib/hand-writes.mjs';
+import { addHandWrites, withdrawHandWrites } from './lib/hand-writes.mjs';
 import { hookLimitMs } from './lib/hook-limits.mjs';
 import { toolWriteProves, writerId } from './lib/tool-writes.mjs';
 import { restoredSources, restoresLastToolWrite } from './lib/restored-content.mjs';
@@ -90,22 +90,22 @@ try {
   } catch (e) {
     couldNotComplete(String((e && e.message) || e));
   }
-  // Ledgered before any wait: a hook ended at its time limit leaves every file it had not cleared refused at commit.
-  const flaggedAt = Date.now();
-  const flagged = handWrites(root, sid);
-  const unflagged = candidates.filter((rel) => !flagged.has(rel));
-  addHandWrites(root, sid, unflagged, flaggedAt);
+  // Ledgered before any wait: a hook ended at its time limit leaves every file it had not cleared refused at commit. The
+  // flags are this call's own, so a call running beside it can withdraw none of them, nor this one theirs.
+  const owner = `${slot}:${process.pid}`;
+  addHandWrites(root, sid, candidates, Date.now(), owner);
   const unowned = await settleOwned(candidates, { pending: awaitsConfirmation, proven: toolWrote, maxMs: left(settleMsFromEnv()) });
   const restored = restoredSources(root, unowned, command, { session: sid });
   const hand = unmovedHandWrites(root, unowned.filter((rel) => !restored.has(rel) && !restoresLastToolWrite(root, rel)));
-  withdrawHandWrites(root, sid, unflagged.filter((rel) => !hand.includes(rel)), flaggedAt);
+  withdrawHandWrites(root, sid, candidates.filter((rel) => !hand.includes(rel)), owner);
   // A Codex record lies where this call could have written it, so it silences the block and leaves the file ledgered.
   const codexWrote = (rel) => codexAccounts(root, rel, { sinceMs: since, signature: (before.files || {})[rel], head: before.head || '' });
   const written = await settleOwned(hand, {
     pending: () => codexBusy(root, since), proven: codexWrote, pollMs: CODEX_POLL_MS, maxMs: left(Math.min(settleMsFromEnv(), CODEX_SETTLE_MAX_MS)),
   });
   if (written.length) {
-    addHandWrites(root, sid, written);
+    // Flagged again at the report, so a confirmation that arrived during the waits lapses nothing.
+    addHandWrites(root, sid, written, Date.now(), owner);
     const shown = written.slice(0, SHOWN_MAX);
     const codexNote = codexBusy(root, since)
       ? '\n  A Codex session is writing in this checkout. A file this call did not write is its file: leave it, do not re-save it.'

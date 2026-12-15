@@ -1,14 +1,17 @@
-// The session's HAND-WRITE ledger (KIT-T706): source files a shell call changed, which the pre-write gate
-// never judged. commit-gate refuses a commit holding one; re-saving the file through Edit or Write
-// (which pre-write judges) clears its entry. An entry also lapses when a tool write confirmed AFTER the flag left exactly the
-// content on disk: the flag was raised before that write's confirmation arrived (KIT-T1257).
+// The session's HAND-WRITE ledger (KIT-T706): source files a shell call changed, which the pre-write gate never judged.
+// commit-gate refuses a commit holding one while any flag on it stands. A flag belongs to the call that raised it, which
+// alone may withdraw it; re-saving the file through Edit or Write (which pre-write judges) clears every flag on it. A flag
+// also lapses when a tool write confirmed AFTER it left exactly the content on disk: it was raised before that write's
+// confirmation arrived (KIT-T1257).
 //
-// Machine-local turn state, per session, capped; every path fails open.
+// Machine-local turn state, per session, an append-only record file: calls recording at once never drop each other's
+// flags, and no flag is evicted by later ones (KIT-T1945). The state file an older hook version wrote is read before the
+// records. A read or write that fails fails open.
 //
 //   handWrites(root, sid) -> Set of flagged paths
-//   addHandWrites(root, sid, rels, now?) / clearHandWrite(root, sid, rel)
-//   withdrawHandWrites(root, sid, rels, flaggedAt) -> drop the entries of `rels` still flagged at `flaggedAt`, so a flag
-//     another call of the session raised since stays
+//   addHandWrites(root, sid, rels, now?, owner?)  -> flag `rels` for `owner`
+//   withdrawHandWrites(root, sid, rels, owner)    -> drop `owner`'s flags on `rels`
+//   clearHandWrite(root, sid, rel)                -> drop every flag on `rel`
 //   pendingHandWrites(root, sid, paths) -> the flagged paths of `paths` a commit may not carry yet
 
 import { existsSync } from 'node:fs';
@@ -16,20 +19,35 @@ import { join } from 'node:path';
 import { unmovedHandWrites } from './identical-renames.mjs';
 import { contentHashOf } from './shell-snapshot.mjs';
 import { toolWriteEntries } from './tool-write-ledger.mjs';
-import { readTurnState, writeTurnState } from './turn-state.mjs';
+import { appendTurnRecord, readTurnRecords, readTurnState } from './turn-state.mjs';
 
-const HAND_WRITES_MAX = 500;
 const slotOf = (sid) => `handwrites-${String(sid).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+const WITHDRAW = 'withdraw';
+const CLEAR = 'clear';
 
-const stateOf = (root, sid) => {
-  const state = readTurnState(root, slotOf(sid)) || {};
-  return { files: Array.isArray(state.files) ? state.files : [], at: state.at && typeof state.at === 'object' ? state.at : {} };
+const legacyRecords = (root, slot) => {
+  const state = readTurnState(root, slot) || {};
+  return (Array.isArray(state.files) ? state.files : []).map((p) => ({ p, ts: (state.at || {})[p] || 0, o: '' }));
 };
 
-const save = (root, sid, files, at) => writeTurnState(root, { files, at: Object.fromEntries(files.map((f) => [f, at[f] || 0])) }, slotOf(sid));
+// path -> (owner -> the time of that owner's latest flag), for every path still flagged.
+function flagsOf(root, sid) {
+  const slot = slotOf(sid);
+  const flags = new Map();
+  for (const { p, o, ts, op } of [...legacyRecords(root, slot), ...readTurnRecords(root, slot)]) {
+    if (op === CLEAR) flags.delete(p);
+    else if (op === WITHDRAW) {
+      flags.get(p)?.delete(o);
+      if (flags.get(p)?.size === 0) flags.delete(p);
+    } else flags.set(p, (flags.get(p) || new Map()).set(o, ts));
+  }
+  return flags;
+}
+
+const append = (root, sid, records) => records.forEach((record) => appendTurnRecord(root, slotOf(sid), record));
 
 export function handWrites(root, sid) {
-  return sid ? new Set(stateOf(root, sid).files) : new Set();
+  return sid ? new Set(flagsOf(root, sid).keys()) : new Set();
 }
 
 // True when a tool write CONFIRMED at or after `flaggedAt` left exactly the file's content on disk, and the same writer's
@@ -40,30 +58,23 @@ function confirmedSince(root, rel, flaggedAt) {
   return entries.some((c) => c.c === true && (c.ts || 0) >= flaggedAt && entries.some((p) => p.c !== true && p.w === c.w));
 }
 
-/** The ledgered paths among `paths` (repo-relative, POSIX) still on disk, not byte-identical git renames and not content a tool write confirmed after the flag: the files a commit may not carry yet. */
+/** The ledgered paths among `paths` (repo-relative, POSIX) still on disk, not byte-identical git renames and not content a tool write confirmed after the latest flag: the files a commit may not carry yet. */
 export function pendingHandWrites(root, sid, paths) {
-  const { files, at } = stateOf(root, sid);
-  const ledger = new Set(files);
-  const held = ledger.size ? paths.filter((p) => ledger.has(p) && existsSync(join(root, p)) && !confirmedSince(root, p, at[p])) : [];
+  const flags = sid ? flagsOf(root, sid) : new Map();
+  const held = flags.size
+    ? paths.filter((p) => flags.has(p) && existsSync(join(root, p)) && !confirmedSince(root, p, Math.max(...flags.get(p).values())))
+    : [];
   return unmovedHandWrites(root, held);
 }
 
-export function addHandWrites(root, sid, rels, now = Date.now()) {
-  if (!sid || !rels.length) return;
-  const { files, at } = stateOf(root, sid);
-  const merged = [...new Set([...files, ...rels])].slice(-HAND_WRITES_MAX);
-  save(root, sid, merged, { ...at, ...Object.fromEntries(rels.map((r) => [r, now])) });
+export function addHandWrites(root, sid, rels, now = Date.now(), owner = '') {
+  if (sid) append(root, sid, rels.map((p) => ({ p, ts: now, o: owner })));
 }
 
-export function withdrawHandWrites(root, sid, rels, flaggedAt) {
-  if (!sid || !rels.length) return;
-  const { files, at } = stateOf(root, sid);
-  const gone = new Set(rels.filter((rel) => at[rel] === flaggedAt));
-  if (gone.size) save(root, sid, files.filter((f) => !gone.has(f)), at);
+export function withdrawHandWrites(root, sid, rels, owner) {
+  if (sid) append(root, sid, rels.map((p) => ({ p, o: owner, op: WITHDRAW })));
 }
 
 export function clearHandWrite(root, sid, rel) {
-  if (!sid || !rel) return;
-  const { files, at } = stateOf(root, sid);
-  if (files.includes(rel)) save(root, sid, files.filter((f) => f !== rel), at);
+  if (sid && rel && flagsOf(root, sid).has(rel)) append(root, sid, [{ p: rel, op: CLEAR }]);
 }
