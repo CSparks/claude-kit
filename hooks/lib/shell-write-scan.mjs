@@ -50,7 +50,8 @@ import { appliesPatch, patchApplyHits } from './patch-apply.mjs';
 import { blindSegments, dequoted, segments } from './shell-segments.mjs';
 import { fromCommandWord } from './command-lead.mjs';
 import { launcherProblem } from './builds-run-args.mjs';
-import { assignedValues, expandVariables } from './shell-variables.mjs';
+import { assignedValues, expandVariables, writesTo } from './shell-variables.mjs';
+import { runsCode } from './powershell-runs-code.mjs';
 import { copyVariable } from './copy-variable.mjs';
 import { leaderValues, resolveLeader } from './variable-leader.mjs';
 import { gitInnerHits } from './git-inner-hits.mjs';
@@ -82,8 +83,14 @@ const TOUCH_CMD = /^touch$/i;
 const PRINTER = /^(?:echo|printf)$/i;
 const FEEDS_A_SHELL = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)\b|\b(?:eval|source)\s|\b(?:iex|invoke-expression)\b/i;
 const printsOnly = (leader, text, raw) => PRINTER.test(leader) && !FEEDS_A_SHELL.test(String(raw || text));
-const substitutionHits = (text, ctx) => substitutionBodies(text).flatMap((body) => scanAllShellWrites(body, ctx)
+const POWERSHELL = 'powershell';
+// A substitution body runs where its segment runs: the variables and leader values the segment reads are the body's too.
+const substitutionHits = (text, ctx) => substitutionBodies(text).flatMap((body) => scanAllShellWrites(body, { ...ctx, outer: { vars: ctx.vars, leaders: ctx.leaders } })
   .map((found) => ({ ...found, from: found.from || commandCwd(body, ctx.cwd, { upto: found.segment, shell: ctx.shell }) })));
+// `own` (a segment's maps from this body) over the enclosing segment's `outer`, minus every name the body writes itself.
+const seeded = (own, outer, body, shell) => (outer?.size
+  ? new Map([...outer].filter(([name]) => !writesTo(body, name, shell)).concat([...(own || [])]))
+  : own);
 const DELETE_CMD =/^(?:rm|del|erase|unlink|remove-item)$/i;
 const MOVE_CMD = /^(?:mv|move-item)$/i;
 const COPY_CMD = /^(?:cp|copy|copy-item|install|mv|move-item)$/i;
@@ -173,13 +180,13 @@ function judgeTouch(argText, ctx) {
   return proven.files.map(ctx.hit).filter(Boolean).map((h) => ({ ...h, mtimeOnly: { noCreate: proven.noCreate } }));
 }
 
-// The segment's words from its command word on: a text prefix of bare `NAME=value` assignments (no quote, escape or substitution
-// in a value) holds no command. Any other prefix leaves every word in play.
-const ENV_PREFIX = /^(?:\s*[A-Za-z_]\w*=[\w.:/+,%@-]*(?=\s))+\s+/;
+// The segment's words from its command word on, or none: the command word must follow only grouping characters and bare
+// `NAME=value` assignments (no quote, escape or substitution in a value). A redirect or any other prefix leaves no command word.
+const COMMAND_PREFIX = /^[\s({]*(?:[A-Za-z_]\w*=[\w.:/+,%@-]*\s+)*/;
 function fromCommandWordOn(words, text) {
-  const prefix = ENV_PREFIX.exec(text)?.[0].length ?? 0;
+  const prefix = COMMAND_PREFIX.exec(text)[0].length;
   const at = words.findIndex((w) => w.at >= prefix);
-  return prefix && at > 0 ? words.slice(at) : words;
+  return at >= 0 && words[at].at === prefix ? words.slice(at) : [];
 }
 
 // `node -e "<code>"` or `python -c "<code>"` led by the interpreter itself, whose code calls nothing that runs a shell.
@@ -200,9 +207,11 @@ function judgeSegment(segmentText, ctx) {
   // redirect of the launcher (KIT-T1284).
   const buildsRun = BUILDS_LEAD.test(leader) ? runnerTexts(leader, cleaned(commandTokens(text)).slice(1), { shell: ctx.shell }) : [];
   const codeWords = fromCommandWordOn(words, text);
-  const codeLeader = nameOf(codeWords[0].w);
-  const ownCode = inlineCodeOnly(codeLeader, codeWords, text);
-  const quotedArgsInert = kitLed(text, ctx.cwd) || /^git$/i.test(leader) || buildsRun.length > 0 || READER.test(leader) || ownCode;
+  const codeLeader = codeWords.length ? nameOf(codeWords[0].w) : '';
+  // PowerShell runs code in parentheses and `$(...)` by rules the substitution reader does not know: the words are all judged.
+  const failClosed = ctx.shell === POWERSHELL && runsCode(text);
+  const ownCode = !failClosed && inlineCodeOnly(codeLeader, codeWords, text);
+  const quotedArgsInert = !failClosed && (kitLed(text, ctx.cwd) || /^git$/i.test(leader) || buildsRun.length > 0 || READER.test(leader) || ownCode);
 
   const hits = redirectTargets(text, quotedArgsInert, ctx.shell).map(ctx.hit).filter(Boolean);
   hits.push(...patchApplyHits(whole, ctx));
@@ -220,16 +229,16 @@ function judgeSegment(segmentText, ctx) {
     if (buildsRun.length || problem) {
       const nested = buildsRun.flatMap((run) => scanAllShellWrites(run.text, { ...ctx, shell: run.shell })
         .map((found) => ({ ...found, from: found.from || commandCwd(run.text, ctx.cwd, { upto: found.segment, shell: run.shell }) })));
-      return [...hits, ...own, ...nested];
+      return [...hits, ...own, ...nested, ...substitutionHits(whole, ctx)];
     }
   }
   // Inline code that cannot reach a shell: its own file writes are judged (codeHit), its words are code, not shell tools.
   if (ownCode) {
     const own = listed(judgeTool(codeLeader, codeWords.slice(1), text, ctx, text.slice(codeWords[0].at + codeWords[0].w.length))).map((h) => ({ ...h, token: codeWords[0].w }));
-    return [...hits, ...own, ...substitutionHits(text, ctx)];
+    return [...hits, ...own, ...substitutionHits(whole, ctx)];
   }
-  if (quotedArgsInert) return hits;
-  if (printsOnly(leader, text, ctx.raw) || isFunctionCall(words, text, ctx.functions)) return [...hits, ...substitutionHits(text, ctx)];
+  if (quotedArgsInert) return [...hits, ...substitutionHits(whole, ctx)];
+  if (!failClosed && (printsOnly(leader, text, ctx.raw) || isFunctionCall(words, text, ctx.functions))) return [...hits, ...substitutionHits(text, ctx)];
   const touched = TOUCH_CMD.test(leader) ? judgeTouch(text.slice(words[0].at + words[0].w.length), ctx) : null;
   if (touched) return [...hits, ...touched];
   const installIsArgument = leadsNoInstall(text, ctx.shell);
@@ -281,7 +290,7 @@ const ambiguousWrite = (text, hit, cwd, removals) => {
   return WRITE_TOKEN.exec(rest)?.[0] || (awkInPlaceText(rest) ? 'awk inplace' : '') || (appliesPatch(rest) ? 'a patch apply' : '') || (removals && discardsBlind(rest) ? 'a git discard' : '') || FS_WRITE.exec(rest)?.[0] || '';
 };
 
-export function scanAllShellWrites(command, { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '' }) {
+export function scanAllShellWrites(command, { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null }) {
   const parts = segments(String(command || ''), { shell });
   const text = parts.text;
   if (parts.ambiguous && ambiguous) {
@@ -290,11 +299,13 @@ export function scanAllShellWrites(command, { hit, codeHit, readScript = readTem
   }
   if (HEREDOC_CODE.test(text) || PIPED_CODE.test(text)) return listed(codeHit(text));
   const ctx = { hit, codeHit, readScript, judgeMoveSources, exemptByDestination, removals, shell, parts, raw: String(command || '') };
-  const variables = assignedValues(parts, shell);
-  const leaders = leaderValues(parts, shell);
+  const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
+  const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);
   const all = [...parts];
   return all.flatMap((seg, i) => judgeSegment(seg.text, { ...ctx, at: i, vars: variables.get(seg), leaders: leaders.get(seg), functions: inertArgumentFunctions(all.slice(0, i).map((s) => s.text).join(' ; ')), touchPlaceKnown: touchPlaceKnown(all, i, ctx.raw), cwd: commandCwd(ctx.raw, process.cwd(), { upto: i, shell }) })
     .map((found) => ({ ...found, segment: i })));
 }
+
+const withOuter = (own, outer, text, shell) => new Map([...own].map(([seg, values]) => [seg, seeded(values, outer, text, shell)]));
 
 export const scanShellWrites = (command, options) => scanAllShellWrites(command, options)[0] || null;
