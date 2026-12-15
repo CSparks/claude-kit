@@ -15,11 +15,13 @@
 // A path another live writer holds a claim on, or a move of one, is never claimed for this call: the holder's claim moves with
 // the file and no overlapping call of another agent is credited (lib/shell-claims.mjs, KIT-T1721).
 // A file the call's own `>` / `>>` redirect names counts for its repo even when the call ran in another repo (KIT-T1479).
-// No-ops on unadopted repos. Fails open on any error; never blocks.
+// A repo with no .ai/ keeps only the call's start stamp, so the files a call that adopts it writes are credited too (KIT-T1960).
+// Fails open on any error; never blocks.
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { payload, git, gitRoot, adopted, readTurnState, writeTurnState } from './lib.mjs';
+import { clearTurnState } from './lib/turn-state.mjs';
 import { recordSessionPath, repoRelative } from './turn-writes.mjs';
 import { redirectedFiles } from './lib/redirect-writes.mjs';
 import { gitRootOfFile } from './lib/paths.mjs';
@@ -88,7 +90,7 @@ try {
   const sid = p.session_id;
   if (!sid) process.exit(0);
   const root = gitRoot();
-  if (!adopted(root)) process.exit(0);
+  if (!root) process.exit(0);
 
   const slot = slotOf(sid);
   const key = String(p.tool_use_id || 'call');
@@ -98,6 +100,14 @@ try {
   const isPost = p.hook_event_name === 'PostToolUse' || (p.hook_event_name === undefined && p.tool_response !== undefined);
 
   const removedBefore = Object.fromEntries(Object.entries(state.removed || {}).filter(([k]) => k in starts));
+
+  // A repo with no .ai/ yet keeps only the call's start stamp: a call that adopts it (init-project) writes
+  // .claude-project, AGENTS.md and CLAUDE.md, and Post credits them to the session by that stamp (KIT-T1960).
+  if (!adopted(root)) {
+    if (isPost) clearTurnState(root, slot);
+    else writeTurnState(root, { starts: { ...starts, [key]: now }, removed: removedBefore }, slot);
+    process.exit(0);
+  }
 
   if (!isPost) {
     starts[key] = now;
