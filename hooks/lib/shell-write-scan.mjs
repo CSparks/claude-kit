@@ -52,6 +52,7 @@ import { fromCommandWord } from './command-lead.mjs';
 import { launcherProblem } from './builds-run-args.mjs';
 import { assignedValues, expandVariables, writesTo } from './shell-variables.mjs';
 import { runsCode } from './powershell-runs-code.mjs';
+import { splitHeredocs } from './heredoc-split.mjs';
 import { copyVariable } from './copy-variable.mjs';
 import { leaderValues, resolveLeader } from './variable-leader.mjs';
 import { gitInnerHits } from './git-inner-hits.mjs';
@@ -290,14 +291,26 @@ const ambiguousWrite = (text, hit, cwd, removals) => {
   return WRITE_TOKEN.exec(rest)?.[0] || (awkInPlaceText(rest) ? 'awk inplace' : '') || (appliesPatch(rest) ? 'a patch apply' : '') || (removals && discardsBlind(rest) ? 'a git discard' : '') || FS_WRITE.exec(rest)?.[0] || '';
 };
 
-export function scanAllShellWrites(command, { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null }) {
+const QUOTE_CHARS = /["']/g;
+
+// A heredoc or a pipe feeds an interpreter: codeHit judges the code, the commands around it are judged as any other (the body of
+// a heredoc is code, not shell words), and so is each substitution an unquoted heredoc body runs (its quotes are plain text).
+function codeFedHits(text, options) {
+  const { bare, bodies } = splitHeredocs(text) ?? { bare: text, bodies: [] };
+  const inBodies = bodies.filter((body) => body.expands)
+    .flatMap((body) => substitutionBodies(body.text.replace(QUOTE_CHARS, ' ')).flatMap((run) => scanAllShellWrites(run, options)));
+  return [...listed(options.codeHit(text)), ...scanAllShellWrites(bare, { ...options, codeFed: true }), ...inBodies];
+}
+
+export function scanAllShellWrites(command, options) {
+  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false } = options;
   const parts = segments(String(command || ''), { shell });
   const text = parts.text;
   if (parts.ambiguous && ambiguous) {
     const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), process.cwd(), { shell }), removals);
     return trigger ? [ambiguous({ ...parts.ambiguity, trigger })] : [];
   }
-  if (HEREDOC_CODE.test(text) || PIPED_CODE.test(text)) return listed(codeHit(text));
+  if (!codeFed && (HEREDOC_CODE.test(text) || PIPED_CODE.test(text))) return codeFedHits(text, options);
   const ctx = { hit, codeHit, readScript, judgeMoveSources, exemptByDestination, removals, shell, parts, raw: String(command || '') };
   const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
   const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);

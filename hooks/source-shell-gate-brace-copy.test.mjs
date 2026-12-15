@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // source-shell-gate-brace-copy.test.mjs — a cp or mv written with bash braces is judged by its expanded operands (KIT-T1685):
 // `cp src/{a,b}.rs target/x/` copies FROM source into build output and passes; a brace copy or move INTO source still blocks,
-// and a brace word the parser cannot expand exactly (a glob beside it, a nested group) stays refused.
+// and a brace word the parser cannot expand exactly (a glob destination, a nested group) stays refused. A glob source is judged
+// by where it lands (KIT-T1890), so a brace-and-glob read from source into build output passes.
 // Run: node hooks/source-shell-gate-brace-copy.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -41,6 +42,7 @@ try {
     ['a brace copy into build output with -t', 'cp -t target/x src/{a,b}.rs'],
     ['a brace move out of source into build output', 'mv src/{a,b}.rs target/x/'],
     ['control: the same copy without braces', 'cp src/a.rs src/b.rs target/x/'],
+    ['a brace word with a glob beside it, read from source into build output', 'cp src/{a,b}*.rs target/x/'],
   ];
   for (const [name, command] of FROM_SOURCE) check(`passes: ${name}`, gate(command).code === 0, gate(command).text.trim());
 
@@ -48,7 +50,8 @@ try {
     ['a brace copy from build output into source', 'cp target/x/{a,b}.rs src/'],
     ['a brace copy whose expanded destination is source', 'cp target/x/a.rs src/{a,b}.rs'],
     ['a brace move that renames inside source (mv src/a.rs src/b.rs)', 'mv src/{a,b}.rs'],
-    ['a brace word with a glob beside it stays refused (no exact operands)', 'cp src/{a,b}*.rs target/x/'],
+    ['a brace word with a glob beside it, copied from build output into source', 'cp target/x/{a,b}*.rs src/'],
+    ['a brace word with a glob beside it as the destination stays refused (no exact operands)', 'cp target/x/a.rs src/{a,b}*.rs'],
     ['a nested brace group stays unproven and refused', 'cp src/{a,{b,c}}.rs target/x/'],
   ];
   for (const [name, command] of INTO_SOURCE) check(`blocks: ${name}`, gate(command).code === 2, gate(command).text.trim().slice(0, 300));
