@@ -1,7 +1,7 @@
-// source-shell-gate-heredoc-code (KIT-T1967): a command that feeds a heredoc or a pipe into an interpreter has its code judged by
-// the code check and every other command around it judged as any other (a file transfer before or after the heredoc, a redirect
-// on the opener line); the substitutions an unquoted heredoc body runs are read; a quoted heredoc body is only code, so the word
-// copy inside it stays text. Run: node hooks/source-shell-gate-heredoc-code.test.mjs
+// source-shell-gate-heredoc-code (KIT-T1967, KIT-T1970): a command that feeds a heredoc or a pipe into node or python has its code
+// judged by the code check and everything around it judged as any other command, bodies of other readers (bash, sh, ssh, sudo)
+// included; an unquoted python body's substitutions are read; a quoted one is only code. A form the splitter does not read
+// exactly (a shift, a backslash delimiter, no terminator) is judged whole. Run: node hooks/source-shell-gate-heredoc-code.test.mjs
 
 import { splitHeredocs } from './lib/heredoc-split.mjs';
 import { shellSourceWrites } from './lib/shell-source-write.mjs';
@@ -40,12 +40,41 @@ check('a redirect on the opener line names its target', lands("python - <<'EOF' 
 check('code in the body that writes a file is still judged', lands("python - <<'EOF'\nopen('src/a.rs', 'w').write('x')\nEOF", 'src/a.rs'));
 check('an unterminated heredoc is judged as a whole, not trusted', hits("cp a.txt src/b.rs; python - <<'EOF'\nprint(1)").length > 0);
 
-const split = splitHeredocs("cat <<'A' <<B\none\nA\n$(two)\nB\nrest");
-check('split: two heredocs on one line give their bodies in order', split && split.bodies.map((b) => b.text).join('|') === 'one\n|$(two)\n');
-check('split: only the unquoted delimiter expands', split && split.bodies.map((b) => b.expands).join() === 'false,true');
-check('split: the line keeps its openers and what follows the terminators', split && split.bare === "cat <<'A' <<B\nrest");
-check('split: a << inside quotes or a comment or <<< opens nothing', splitHeredocs("echo '<<EOF' \"<<EOF\" <<<x # <<EOF").bodies.length === 0);
-check('split: no terminator is null', splitHeredocs('cat <<EOF\nbody') === null);
+const OPAQUE = [
+  ['a shift inside $(( ))', 'echo $((1 << 2)); cp a.txt src/b.rs'],
+  ['a shift inside (( ))', '((x = 1 << 2)); cp a.txt src/b.rs'],
+  ['a shift inside $[ ]', 'echo $[1 << 2]; cp a.txt src/b.rs'],
+  ['an escaped quote before a << in a double-quoted string', 'echo "a\\" <<EOF"; cp a.txt src/b.rs'],
+];
+for (const [name, command] of OPAQUE) check(`not an opener: ${name}`, lands(command));
+const MIXED = [
+  ['a bash heredoc beside a python heredoc', "bash <<EOF\ncp a.txt src/b.rs\nEOF\npython - <<'EOF2'\nprint('copy rows')\nEOF2"],
+  ['an sh heredoc beside a python heredoc', "python - <<'EOF2'\nprint(1)\nEOF2\nsh <<EOF\ncp a.txt src/b.rs\nEOF"],
+  ['a bash heredoc on the same line as a python one', "python - <<'A' && bash <<B\nprint(1)\nA\ncp a.txt src/b.rs\nB"],
+  ['an ssh heredoc', "ssh host <<EOF\ncp a.txt src/b.rs\nEOF\npython - <<'EOF2'\nprint(1)\nEOF2"],
+  ['a sudo wrapped shell heredoc', "sudo bash <<EOF\ncp a.txt src/b.rs\nEOF\npython - <<'EOF2'\nprint(1)\nEOF2"],
+];
+for (const [name, command] of MIXED) check(`every other body is scanned: ${name}`, lands(command));
+check('a concatenated quoted delimiter keeps the body literal', hits("python - <<E\"O\"F\nprint('$(cp a.txt src/b.rs)')\nEOF").length === 0);
+check('a backslash in the delimiter is not trusted', lands('cp a.txt src/b.rs && python - <<\\EOF\nprint(1)\nEOF'));
+check('a carriage return on the terminator line is not trusted', lands("cp a.txt src/b.rs\npython - <<'EOF'\nprint(1)\nEOF\r\n"));
+
+const split = (command) => splitHeredocs(command, { shell: 'bash' });
+const cut = split("python - <<'EOF'\none\nEOF\nrest");
+check('split: a quoted python body is cut, the line keeps its opener and what follows', cut && cut.bare === "python - <<'EOF'\nrest" && cut.expanded.length === 0 && cut.codeAts.join() === '0');
+const open = split('x\npython - <<EOF\n$(two)\nEOF');
+check('split: an unquoted python body is kept for its substitutions, with its segment index', open && open.expanded.length === 1 && open.expanded[0].text === '$(two)\n' && open.expanded[0].at === 1);
+const shellBody = split("bash <<EOF\ncp a b\nEOF\npython - <<'EOF'\nx\nEOF");
+check('split: a bash body stays in the line', shellBody && shellBody.bare === "bash <<EOF\ncp a b\nEOF\npython - <<'EOF'\n");
+check('split: a << inside quotes or a comment or <<< opens nothing', split("echo '<<EOF' \"<<EOF\" <<<x # <<EOF").bare === "echo '<<EOF' \"<<EOF\" <<<x # <<EOF");
+const NOT_EXACT = [
+  ['no terminator', 'python - <<EOF\nbody'],
+  ['a shift in $[ ]', 'echo $[1<<2]\npython - <<EOF\nx\nEOF'],
+  ['a backslash delimiter', 'python - <<\\EOF\nx\nEOF'],
+  ['an unclosed quote', "echo 'a\npython - <<EOF\nx\nEOF"],
+  ['a heredoc inside a group', '(python - <<EOF\nx\nEOF\n)'],
+];
+for (const [name, command] of NOT_EXACT) check(`split: null for ${name}`, split(command) === null);
 
 console.log(`\nsource-shell-gate-heredoc-code: ${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

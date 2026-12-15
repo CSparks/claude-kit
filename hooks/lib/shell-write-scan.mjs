@@ -50,9 +50,11 @@ import { appliesPatch, patchApplyHits } from './patch-apply.mjs';
 import { blindSegments, dequoted, segments } from './shell-segments.mjs';
 import { fromCommandWord } from './command-lead.mjs';
 import { launcherProblem } from './builds-run-args.mjs';
-import { assignedValues, expandVariables, writesTo } from './shell-variables.mjs';
+import { assignedValues, expandVariables } from './shell-variables.mjs';
+import { fromCommandWordOn } from './command-word.mjs';
+import { withOuter } from './outer-values.mjs';
 import { runsCode } from './powershell-runs-code.mjs';
-import { splitHeredocs } from './heredoc-split.mjs';
+import { codeFedHits } from './code-fed-hits.mjs';
 import { copyVariable } from './copy-variable.mjs';
 import { leaderValues, resolveLeader } from './variable-leader.mjs';
 import { gitInnerHits } from './git-inner-hits.mjs';
@@ -88,10 +90,6 @@ const POWERSHELL = 'powershell';
 // A substitution body runs where its segment runs: the variables and leader values the segment reads are the body's too.
 const substitutionHits = (text, ctx) => substitutionBodies(text).flatMap((body) => scanAllShellWrites(body, { ...ctx, outer: { vars: ctx.vars, leaders: ctx.leaders } })
   .map((found) => ({ ...found, from: found.from || commandCwd(body, ctx.cwd, { upto: found.segment, shell: ctx.shell }) })));
-// `own` (a segment's maps from this body) over the enclosing segment's `outer`, minus every name the body writes itself.
-const seeded = (own, outer, body, shell) => (outer?.size
-  ? new Map([...outer].filter(([name]) => !writesTo(body, name, shell)).concat([...(own || [])]))
-  : own);
 const DELETE_CMD =/^(?:rm|del|erase|unlink|remove-item)$/i;
 const MOVE_CMD = /^(?:mv|move-item)$/i;
 const COPY_CMD = /^(?:cp|copy|copy-item|install|mv|move-item)$/i;
@@ -179,15 +177,6 @@ function judgeTouch(argText, ctx) {
   const proven =touchTargets(expandVariables(argText, ctx.vars, ctx.shell), ctx.shell === 'powershell');
   if (!proven) return null;
   return proven.files.map(ctx.hit).filter(Boolean).map((h) => ({ ...h, mtimeOnly: { noCreate: proven.noCreate } }));
-}
-
-// The segment's words from its command word on, or none: the command word must follow only grouping characters and bare
-// `NAME=value` assignments (no quote, escape or substitution in a value). A redirect or any other prefix leaves no command word.
-const COMMAND_PREFIX = /^[\s({]*(?:[A-Za-z_]\w*=[\w.:/+,%@-]*\s+)*/;
-function fromCommandWordOn(words, text) {
-  const prefix = COMMAND_PREFIX.exec(text)[0].length;
-  const at = words.findIndex((w) => w.at >= prefix);
-  return at >= 0 && words[at].at === prefix ? words.slice(at) : [];
 }
 
 // `node -e "<code>"` or `python -c "<code>"` led by the interpreter itself, whose code calls nothing that runs a shell.
@@ -291,17 +280,6 @@ const ambiguousWrite = (text, hit, cwd, removals) => {
   return WRITE_TOKEN.exec(rest)?.[0] || (awkInPlaceText(rest) ? 'awk inplace' : '') || (appliesPatch(rest) ? 'a patch apply' : '') || (removals && discardsBlind(rest) ? 'a git discard' : '') || FS_WRITE.exec(rest)?.[0] || '';
 };
 
-const QUOTE_CHARS = /["']/g;
-
-// A heredoc or a pipe feeds an interpreter: codeHit judges the code, the commands around it are judged as any other (the body of
-// a heredoc is code, not shell words), and so is each substitution an unquoted heredoc body runs (its quotes are plain text).
-function codeFedHits(text, options) {
-  const { bare, bodies } = splitHeredocs(text) ?? { bare: text, bodies: [] };
-  const inBodies = bodies.filter((body) => body.expands)
-    .flatMap((body) => substitutionBodies(body.text.replace(QUOTE_CHARS, ' ')).flatMap((run) => scanAllShellWrites(run, options)));
-  return [...listed(options.codeHit(text)), ...scanAllShellWrites(bare, { ...options, codeFed: true }), ...inBodies];
-}
-
 export function scanAllShellWrites(command, options) {
   const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false } = options;
   const parts = segments(String(command || ''), { shell });
@@ -310,7 +288,7 @@ export function scanAllShellWrites(command, options) {
     const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), process.cwd(), { shell }), removals);
     return trigger ? [ambiguous({ ...parts.ambiguity, trigger })] : [];
   }
-  if (!codeFed && (HEREDOC_CODE.test(text) || PIPED_CODE.test(text))) return codeFedHits(text, options);
+  if (!codeFed && (HEREDOC_CODE.test(text) || PIPED_CODE.test(text))) return codeFedHits(text, options, scanAllShellWrites);
   const ctx = { hit, codeHit, readScript, judgeMoveSources, exemptByDestination, removals, shell, parts, raw: String(command || '') };
   const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
   const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);
@@ -318,7 +296,5 @@ export function scanAllShellWrites(command, options) {
   return all.flatMap((seg, i) => judgeSegment(seg.text, { ...ctx, at: i, vars: variables.get(seg), leaders: leaders.get(seg), functions: inertArgumentFunctions(all.slice(0, i).map((s) => s.text).join(' ; ')), touchPlaceKnown: touchPlaceKnown(all, i, ctx.raw), cwd: commandCwd(ctx.raw, process.cwd(), { upto: i, shell }) })
     .map((found) => ({ ...found, segment: i })));
 }
-
-const withOuter = (own, outer, text, shell) => new Map([...own].map(([seg, values]) => [seg, seeded(values, outer, text, shell)]));
 
 export const scanShellWrites = (command, options) => scanAllShellWrites(command, options)[0] || null;

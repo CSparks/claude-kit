@@ -1,7 +1,9 @@
 // shell-lexer-spans.mjs — where the multi-line spans shell-lexer.mjs reads end: heredoc bodies, PowerShell here-strings,
 // and the substitutions inside a double-quoted string whose inner quotes a plain quote pairing would misread.
 //
-//   heredocDelimiter(text, at) -> { word, dash } | null   the delimiter of the `<<` or `<<-` at `at`, quotes dropped
+//   heredocDelimiter(text, at) -> { word, dash, end, quoted, escaped } | null   the delimiter of the `<<` or `<<-` at `at`, quotes
+//                                                         dropped; `end` is the index after the word, `quoted` any quote or
+//                                                         backslash in it (the body is then literal), `escaped` any backslash
 //   terminates(line, { word, dash }) -> boolean           the line ends that heredoc body (`<<-` strips leading tabs)
 //   hasTerminator(text, from, heredoc) -> boolean         a line from `from` on ends the body
 //   hereString(text, at) -> { end, body } | null          the here-string opened at `at`: the index after its closing
@@ -23,15 +25,17 @@ export function heredocDelimiter(text, at) {
   while (text[i] === ' ' || text[i] === '\t') i++;
   let word = '';
   let quote = '';
+  let quoted = false;
+  let escaped = false;
   for (; i < text.length; i++) {
     const ch = text[i];
     if (quote) { if (ch === quote) quote = ''; else word += ch; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; continue; }
-    if (ch === '\\') { word += text[++i] ?? ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; quoted = true; continue; }
+    if (ch === '\\') { word += text[++i] ?? ''; quoted = true; escaped = true; continue; }
     if (DELIMITER_END.test(ch)) break;
     word += ch;
   }
-  return word && !quote ? { word, dash } : null;
+  return word && !quote ? { word, dash, end: i, quoted, escaped } : null;
 }
 
 // Exact, as bash compares: a terminator line ending in a carriage return ends nothing.

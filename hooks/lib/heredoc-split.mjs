@@ -1,61 +1,75 @@
-// heredoc-split.mjs — separates the heredoc bodies of a shell line from the commands around them (KIT-T1967).
-//   splitHeredocs(cmd) -> { bare, bodies: [{ text, expands }] } | null
-//   bare: the line without each body and its terminator line; `expands`: the delimiter is unquoted, so `$(...)` runs in the body;
-//   null: an opener has no terminator line. A `<<` in a quote, a comment, behind a backslash or in `<<<` opens nothing.
+// heredoc-split.mjs — cuts the heredoc bodies an interpreter reads out of a shell line (KIT-T1967, KIT-T1970).
+//   splitHeredocs(cmd, { shell }) -> { bare, expanded: [{ text, at }], codeAts } | null
+//   bare: the line without the body of each heredoc whose command is node or python; every other body stays in it. expanded: those
+//   bodies whose delimiter is unquoted (the shell runs their `$(...)`), `at` the segment index of the line that opened them;
+//   codeAts: that index for each cut body. null whenever a form is not read exactly (a lexer mark, a delimiter the lexer and the
+//   span reader disagree on, no terminator).
 
-const OPENER = /^<<(?<dash>-?)[ \t]*(?:'(?<single>[^'\n]+)'|"(?<double>[^"\n]+)"|(?<bare>[^\s;|&)<>'"]+))/;
-const COMMENT_START = /[\s;|&(]/;
+import { lex } from './shell-lexer.mjs';
+import { heredocDelimiter, terminates } from './shell-lexer-spans.mjs';
 
-/** The body lines that follow `from` up to the terminator line, or null when none ends them: { body, next }. */
-function bodyFrom(cmd, from, { word, dash }) {
+const INTERPRETER = /^(?:node|python3?|py)(?:\.exe)?$/i;
+const ASSIGNMENT = /^[A-Za-z_]\w*=/;
+const ARITHMETIC_INDEX = '$[';
+const HEREDOC_OPS = new Set(['<<', '<<-']);
+
+/** The body lines that follow `from` up to the terminator line, or null when none ends them: { end, next } (the body is [from, end)). */
+function bodyFrom(text, from, heredoc) {
   let at = from;
-  while (at < cmd.length) {
-    const end = cmd.indexOf('\n', at);
-    const line = cmd.slice(at, end < 0 ? cmd.length : end);
-    const next = end < 0 ? cmd.length : end + 1;
-    if ((dash ? line.replace(/^\t+/, '') : line) === word) return { body: cmd.slice(from, at), next };
+  while (at < text.length) {
+    const lineEnd = text.indexOf('\n', at);
+    const next = lineEnd < 0 ? text.length : lineEnd + 1;
+    if (terminates(text.slice(at, lineEnd < 0 ? text.length : lineEnd), heredoc)) return { end: at, next };
     at = next;
   }
   return null;
 }
 
-const heredocOf = ({ dash, single, double, bare }) => ({ word: single ?? double ?? bare, dash: dash === '-', expands: bare !== undefined });
+/** The command word of the segment holding token `index`: the first word past env assignments and redirect targets. */
+function commandOf(tokens, index) {
+  let first = index;
+  while (first > 0 && !['op', 'open', 'close'].includes(tokens[first - 1].kind)) first--;
+  const word = tokens.slice(first, index).find((t) => t.kind === 'word' && !t.redirect && !ASSIGNMENT.test(t.value));
+  return word ? word.value.replace(/.*[\\/]/, '') : '';
+}
 
-export function splitHeredocs(cmd) {
+const newlineOp = (text, token) => token.kind === 'op' && text[token.start] === '\n';
+
+export function splitHeredocs(cmd, { shell = '' } = {}) {
   const text = String(cmd);
-  let bare = '';
-  let quote = '';
+  if (text.includes(ARITHMETIC_INDEX)) return null;
+  const { tokens, marks } = lex(text, { shell });
+  if (marks.length) return null;
   let pending = [];
-  const bodies = [];
-  for (let i = 0; i < text.length;) {
-    const ch = text[i];
-    if (quote) { bare += ch; if (ch === quote) quote = ''; i++; continue; }
-    if (ch === '\\') { bare += text.slice(i, i + 2); i += 2; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; bare += ch; i++; continue; }
-    if (ch === '#' && COMMENT_START.test(text[i - 1] || ' ')) {
-      const end = text.indexOf('\n', i);
-      const stop = end < 0 ? text.length : end;
-      bare += text.slice(i, stop);
-      i = stop;
-      continue;
+  const cuts = [];
+  const codeAt = [];
+  const expanded = [];
+  let resume = 0;
+  for (const [index, token] of tokens.entries()) {
+    if (token.start < resume) continue;
+    if (token.kind === 'heredoc' && HEREDOC_OPS.has(token.op)) {
+      const delimiter = heredocDelimiter(text, token.end - token.op.length);
+      const word = tokens[index + 1];
+      if (!delimiter || delimiter.escaped || word?.kind !== 'word' || !word.redirect || word.end !== delimiter.end || word.value !== delimiter.word) return null;
+      const at = tokens.slice(0, index).filter((t) => t.kind === 'op').length;
+      pending.push({ ...delimiter, interpreter: INTERPRETER.test(commandOf(tokens, index)), at });
+    } else if (pending.length && newlineOp(text, token)) {
+      let from = token.end;
+      for (const heredoc of pending) {
+        const found = bodyFrom(text, from, heredoc);
+        if (!found) return null;
+        if (heredoc.interpreter) {
+          cuts.push([from, found.next]);
+          codeAt.push(heredoc.at);
+          if (!heredoc.quoted) expanded.push({ text: text.slice(from, found.end), at: heredoc.at });
+        }
+        from = found.next;
+      }
+      resume = from;
+      pending = [];
     }
-    const opener = ch === '<' && text[i + 1] === '<' && text[i - 1] !== '<' && text[i + 2] !== '<' ? OPENER.exec(text.slice(i)) : null;
-    if (opener) {
-      pending.push(heredocOf(opener.groups));
-      bare += opener[0];
-      i += opener[0].length;
-      continue;
-    }
-    bare += ch;
-    i++;
-    if (ch !== '\n' || !pending.length) continue;
-    for (const heredoc of pending) {
-      const found = bodyFrom(text, i, heredoc);
-      if (!found) return null;
-      bodies.push({ text: found.body, expands: heredoc.expands });
-      i = found.next;
-    }
-    pending = [];
   }
-  return pending.length ? null : { bare, bodies };
+  if (pending.length) return null;
+  const bare = cuts.reduceRight((rest, [from, to]) => rest.slice(0, from) + rest.slice(to), text);
+  return { bare, expanded, codeAts: codeAt };
 }
