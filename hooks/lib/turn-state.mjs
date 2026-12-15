@@ -17,6 +17,9 @@ import { tmpdir } from 'node:os';
 import { isGateDryRun } from './gate-dry-flag.mjs';
 
 export const stateDir = () => process.env.CLAUDE_KIT_TURN_STATE || join(tmpdir(), 'claude-kit-turnstate');
+// The state holds session ids and file names: private to the user.
+const DIR_MODE = 0o700;
+const FILE_MODE = 0o600;
 const repoKey = (root) => String(root).replace(/[:\\/ ]/g, '-').replace(/^-+/, '') || 'root';
 
 function turnStatePath(root, slot = '') {
@@ -32,8 +35,8 @@ export function appendTurnRecord(root, slot, record) {
   if (isGateDryRun()) return;
   try {
     const p = recordsPath(root, slot);
-    mkdirSync(dirname(p), { recursive: true });
-    appendFileSync(p, `${JSON.stringify(record)}\n`);
+    mkdirSync(dirname(p), { recursive: true, mode: DIR_MODE });
+    appendFileSync(p, `${JSON.stringify(record)}\n`, { mode: FILE_MODE });
   } catch {
     /* turn state is best-effort — never break a hook */
   }
@@ -95,8 +98,8 @@ export function writeTurnState(root, state, slot = '') {
   if (isGateDryRun()) return;
   try {
     const p = turnStatePath(root, slot);
-    mkdirSync(dirname(p), { recursive: true });
-    writeFileSync(p, JSON.stringify(state) + '\n');
+    mkdirSync(dirname(p), { recursive: true, mode: DIR_MODE });
+    writeFileSync(p, JSON.stringify(state) + '\n', { mode: FILE_MODE });
   } catch {
     /* turn state is best-effort — never break a hook */
   }

@@ -16,7 +16,8 @@
 // file git put back to its latest confirmed Edit or Write content, by this call or another writer during it (KIT-T1736).
 // A snapshot that cannot be taken (git status fails in an adopted repo) is a check that could not complete: Post exits 2 and says so
 // (KIT-T1271). Check-id source-shell-write. Post exits 2 to show the message. No-ops on unadopted repos; any other error fails open.
-// Ended at its time limit the check refuses: compat-run speaks for it (lib/hand-write-timeout.mjs, KIT-T1945).
+// Ended at its time limit the check refuses: compat-run speaks for it (lib/hand-write-timeout.mjs, KIT-T1945). Pre takes a snapshot
+// only of a call that can write (KIT-T1948); a snapshot left with no Post is an unjudged call (lib/hand-writes.mjs).
 
 import { payload, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mjs';
 import { clearTurnState, readTurnState, writeTurnState } from './lib/turn-state.mjs';
@@ -60,6 +61,8 @@ try {
   const isPost = p.hook_event_name === 'PostToolUse' || (p.hook_event_name === undefined && p.tool_response !== undefined);
 
   if (!isPost) {
+    // A call that cannot write source takes no snapshot, so no tree scan sits in front of a reader, a kit verb or a build.
+    if (isInertCommand(String((p.tool_input && p.tool_input.command) || ''), { root, shell: shellOfTool(p.tool_name) })) process.exit(0);
     let snapshot;
     try {
       snapshot = { files: snapshotDirty(root), ignore: ignoreSnapshot(root), head: headOf(root), ts: Date.now() };

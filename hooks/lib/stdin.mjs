@@ -18,10 +18,15 @@ export async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** Points the repo lookup (gitRoot) at the directory a shell payload's command acts in. */
+export function useCommandDirectory(p) {
+  if (SHELL_TOOLS.has(p?.tool_name) && typeof p.tool_input?.command === 'string') setShellCwd(commandCwd(p.tool_input.command));
+}
+
 export async function payload() {
   try {
     const p = JSON.parse(await readStdin());
-    if (SHELL_TOOLS.has(p.tool_name) && typeof p.tool_input?.command === 'string') setShellCwd(commandCwd(p.tool_input.command));
+    useCommandDirectory(p);
     noteTranscript(p);
     return p;
   } catch {

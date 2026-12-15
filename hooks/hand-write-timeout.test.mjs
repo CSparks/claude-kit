@@ -2,7 +2,7 @@
 // run; after it, what changed since the call's snapshot is held from commit until it is re-saved. A command that cannot
 // write, and every other hook, still pass. Run: node hooks/hand-write-timeout.test.mjs
 
-import { cpSync, writeFileSync } from 'node:fs';
+import { cpSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 
@@ -70,6 +70,66 @@ try {
   ok('a re-save through Edit clears it: the commit passes', resave.status === 0 && !commit(repo, 'S1', ['src/a.mjs']).out.includes('KIT-T706'));
   const read = ended('S2', 'ls -la');
   ok('CONTROL: ended after a command that cannot write, nothing is held', read.r.status === 0 && !commit(read.repo, 'S2', ['src/a.mjs']).out.includes('KIT-T706'), read.r.stderr);
+
+  // KIT-T1948: the repo is the one the command acts in, as the hook itself finds it.
+  const home = fresh();
+  const away = fresh();
+  const hop = `cd ${away.replace(/\\/g, '/')} && node scratch.js`;
+  spawnHook(SCRIPT, input('C1', hop, 'PreToolUse'), home);
+  writeFileSync(join(away, 'src', 'a.mjs'), A9);
+  const hopped = launch(SCRIPT, input('C1', hop, 'PostToolUse'), home);
+  ok('a command that starts in another repo is refused for that repo, not let through', hopped.status === 2, `${hopped.status} ${hopped.stderr}`);
+  ok('and the other repo\'s commit is held', commit(away, 'C1', ['src/a.mjs']).out.includes('KIT-T706'));
+
+  process.env.CLAUDE_KIT_TURN_STATE = state;
+  const { snapshotSlot, pendingHandWrites } = await import('./lib/hand-writes.mjs');
+  const { readTurnRecords, readTurnState, writeTurnState, stateDir } = await import('./lib/turn-state.mjs');
+  const { gitRoot } = await import('./lib.mjs');
+  const { isInertCommand } = await import('./lib/inert-command.mjs');
+
+  ok('the launcher\'s ledger entry holds the verdict only, never the command',
+    !JSON.stringify(readTurnRecords(gitRoot(repo), 'handwrites-S1')).includes('scratch.js') && readTurnRecords(gitRoot(repo), 'handwrites-S1').some((r) => r.op === 'unjudged'));
+
+  // A snapshot left with no Post is an unjudged call once no call can still be running.
+  const orphan = fresh();
+  spawnHook(SCRIPT, input('O1', 'node scratch.js', 'PreToolUse'), orphan);
+  writeFileSync(join(orphan, 'src', 'a.mjs'), A9);
+  ok('a call that may still be running holds nothing', !commit(orphan, 'O1', ['src/a.mjs']).out.includes('KIT-T706'));
+  const slot = snapshotSlot('O1', 'slow');
+  const AGE_MS = 30 * 60000;
+  writeTurnState(gitRoot(orphan), { ...readTurnState(gitRoot(orphan), slot), ts: Date.now() - AGE_MS }, slot);
+  ok('a snapshot left behind with no Post holds what changed since it', commit(orphan, 'O1', ['src/a.mjs']).out.includes('KIT-T706'));
+  ok('and a file unchanged since it commits', !commit(orphan, 'O1', ['src/b.mjs']).out.includes('KIT-T706'));
+  ok('a re-save clears it', spawnHook('pre-write.mjs', { session_id: 'O1', tool_input: { file_path: join(orphan, 'src', 'a.mjs'), content: A9 } }, orphan).status === 0
+    && !commit(orphan, 'O1', ['src/a.mjs']).out.includes('KIT-T706'));
+  ok('a call that finished its check leaves nothing behind', (() => {
+    const done = fresh();
+    spawnHook(SCRIPT, input('O2', 'node scratch.js', 'PreToolUse'), done);
+    spawnHook(SCRIPT, input('O2', 'node scratch.js', 'PostToolUse'), done);
+    return readTurnState(gitRoot(done), snapshotSlot('O2', 'slow')) === null;
+  })());
+
+  // KIT-T1948: a command that cannot write takes no snapshot, so no scan stands in front of it.
+  const reader = fresh();
+  spawnHook(SCRIPT, input('R1', 'gate-strictness mark source-shell-write stopped "x"', 'PreToolUse'), reader);
+  ok('a kit verb takes no snapshot', readTurnState(gitRoot(reader), snapshotSlot('R1', 'slow')) === null);
+  spawnHook(SCRIPT, input('R2', 'node scratch.js', 'PreToolUse'), reader);
+  ok('CONTROL: a call that can write does', readTurnState(gitRoot(reader), snapshotSlot('R2', 'slow')) !== null);
+  const READERS = ['gate-strictness mark x stopped "y"', 'cap bug "x" --project claude-kit', 't notes KIT-T1 "x"', 'q code x', 'asked list', 'builds --status'];
+  ok('the kit verbs and readers are inert', READERS.every((c) => isInertCommand(c, { root: gitRoot(reader) })), READERS.filter((c) => !isInertCommand(c, { root: gitRoot(reader) })).join('; '));
+  ok('CONTROL: an unknown script is not', !isInertCommand('node scratch.js', { root: gitRoot(reader) }));
+
+  // KIT-T1948: the turn state is private to the user.
+  if (process.platform !== 'win32') {
+    const fresh0 = join(tmpDir('hw-mode-'), 'state');
+    process.env.CLAUDE_KIT_TURN_STATE = fresh0;
+    writeTurnState(gitRoot(reader), { a: 1 }, 'mode');
+    const { statSync } = await import('node:fs');
+    ok('the state directory is 0700 and a state file 0600', (statSync(stateDir()).mode & 0o777) === 0o700 && (statSync(join(stateDir(), readdirSync(stateDir())[0])).mode & 0o777) === 0o600);
+    process.env.CLAUDE_KIT_TURN_STATE = state;
+  } else {
+    console.log('  skip  state directory modes (Windows)');
+  }
 } finally {
   cleanup();
 }

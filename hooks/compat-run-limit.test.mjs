@@ -91,6 +91,7 @@ try {
   ok('a blocking hook: exit 2 and its reason unchanged', blocked.code === 2 && /BLOCKED: reason/.test(blocked.stderr), `${blocked.code} ${blocked.stderr}`);
 
   ok('a gate hook gets the short default limit', hookLimitMs('pre-write.mjs', {}) === DEFAULT_LIMIT_MS);
+  ok('the hand-write check scans the whole tree and gets the long limit: one stalled scan under build load is no refusal (KIT-T1948)', hookLimitMs('hand-write-detect.mjs', {}) === LONG_LIMIT_MS);
   ok('a hook that fetches, pushes, lints or indexes declares the long limit', ['sync-data.mjs', 'framework-pin.mjs', 'lint.mjs', 'orient.mjs'].every((h) => hookLimitMs(h, {}) === LONG_LIMIT_MS));
   ok('the long limit stays under the 5-minute ceiling', LONG_LIMIT_MS < 300000);
   ok('the env override replaces both limits', hookLimitMs('lint.mjs', { CLAUDE_KIT_HOOK_LIMIT_MS: '250' }) === 250);
