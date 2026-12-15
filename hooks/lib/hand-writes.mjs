@@ -10,6 +10,7 @@
 //   handWrites(root, sid) -> Set of flagged paths       snapshotSlot(sid, callId) -> a call's snapshot slot
 //   addHandWrites(root, sid, rels, now?, owner?)        withdrawHandWrites(root, sid, rels, owner)
 //   clearHandWrite(root, sid, rel) -> drop every flag   noteUnjudged(root, sid, { slot, ts })
+//   noteRefused(root, sid, slot)                        a call a PreToolUse hook blocked never ran: its snapshot is dropped, now or when found
 //   noteCodexAccounted(root, sid, rels, owner)          a label for the refusal's words; it excuses nothing
 //   isPostEvent(payload) -> true for the end of a shell call, whether it worked or failed
 //   pendingHandWrites(root, sid, paths) -> the paths of `paths` a commit may not carry yet (settles unjudged calls first)
@@ -33,6 +34,7 @@ const WITHDRAW = 'withdraw';
 const CLEAR = 'clear';
 const CODEX = 'codex';
 const UNJUDGED = 'unjudged';
+const REFUSED = 'refused';
 
 const REMEDY = 'To commit a listed file, re-save it through Edit or Write first: until then a commit holding it is refused.';
 const CODEX_REMEDY = 'A file a Codex session wrote that is no part of your work stays as it is: leave it out, and commit your own paths by name (git commit -- <path> ...).';
@@ -49,13 +51,16 @@ const legacyRecords = (root, slot) => {
   return (Array.isArray(state.files) ? state.files : []).map((p) => ({ p, ts: (state.at || {})[p] || 0, o: '' }));
 };
 
-// flags: path -> (owner -> { ts, codex, unjudged }) for every path still flagged; ended: the slots of calls the launcher noted.
+// flags: path -> (owner -> { ts, codex, unjudged }) for every path still flagged; ended: the slots of calls the launcher noted;
+// refused: the slots of calls a PreToolUse hook blocked, which never ran.
 function ledgerOf(root, sid) {
   const slot = slotOf(sid);
   const flags = new Map();
   const ended = new Set();
+  const refused = new Set();
   for (const { p, o, ts, op, u } of [...legacyRecords(root, slot), ...readTurnRecords(root, slot)]) {
     if (op === UNJUDGED) ended.add(o);
+    else if (op === REFUSED) refused.add(o);
     else if (op === CLEAR) flags.delete(p);
     else if (op === CODEX) {
       const flag = flags.get(p)?.get(o);
@@ -65,7 +70,7 @@ function ledgerOf(root, sid) {
       if (flags.get(p)?.size === 0) flags.delete(p);
     } else flags.set(p, (flags.get(p) || new Map()).set(o, { ts, codex: false, unjudged: Boolean(u) }));
   }
-  return { flags, ended };
+  return { flags, ended, refused };
 }
 
 const append = (root, sid, records) => records.forEach((record) => appendTurnRecord(root, slotOf(sid), record));
@@ -98,8 +103,10 @@ function changedDuring(root, { state, ts }, paths, now) {
 
 // The snapshots the session left of calls that can write (Pre stamps them): `old` are calls nothing can still be running (noted by
 // the launcher, or past RUNNING_CALL_MS). A snapshot with no stamp is a reader's, taken before Pre skipped them: it holds nothing and goes.
-function leftSnapshots(root, sid, ended) {
-  const all = [...readTurnSlots(root, snapshotSlot(sid, ''))].map(([slot, state]) => ({ slot, state, ts: state.ts || 0 }));
+function leftSnapshots(root, sid, { ended, refused }) {
+  const taken = [...readTurnSlots(root, snapshotSlot(sid, ''))].map(([slot, state]) => ({ slot, state, ts: state.ts || 0 }));
+  taken.filter((call) => refused.has(call.slot)).forEach((call) => clearTurnState(root, call.slot));
+  const all = taken.filter((call) => !refused.has(call.slot));
   const isOld = (call) => ended.has(call.slot) || Date.now() - call.ts > RUNNING_CALL_MS;
   const stamped = all.filter((call) => call.state.canWrite === true || ended.has(call.slot));
   all.filter((call) => !stamped.includes(call) && isOld(call)).forEach((call) => clearTurnState(root, call.slot));
@@ -137,7 +144,7 @@ function settleUnjudged(root, sid, old, paths, now) {
 export function pendingHandWrites(root, sid, paths) {
   if (!sid) return [];
   const before = ledgerOf(root, sid);
-  const { old, young } = leftSnapshots(root, sid, before.ended);
+  const { old, young } = leftSnapshots(root, sid, before);
   let tree = null;
   const now = () => (tree ||= treeNow(root));
   const unsettled = settleUnjudged(root, sid, old, paths, now);
@@ -172,6 +179,13 @@ export function noteCodexAccounted(root, sid, rels, owner) {
 
 export function noteUnjudged(root, sid, { slot, ts }) {
   if (sid) append(root, sid, [{ o: slot, ts, op: UNJUDGED }]);
+}
+
+/** A PreToolUse hook blocked the call in `slot`: it never ran, so the snapshot its Pre took (before or after this note) judges nothing. */
+export function noteRefused(root, sid, slot) {
+  if (!sid) return;
+  append(root, sid, [{ o: slot, op: REFUSED }]);
+  clearTurnState(root, slot);
 }
 
 export function clearHandWrite(root, sid, rel) {

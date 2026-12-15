@@ -227,6 +227,16 @@ function recordBlocks(payload, ran) {
   }
 }
 
+// A blocked PreToolUse shell call never runs: the hand-write ledger forgets its snapshot (lib/refused-call.mjs, KIT-T1961). Best-effort.
+const BLOCK_STATUS = 2;
+async function noteRefused(payload) {
+  try {
+    (await import('./lib/refused-call.mjs')).noteRefusedCall(payload);
+  } catch {
+    /* noting is best-effort */
+  }
+}
+
 // Runs the riders that follow `carrier` (lib/riders.mjs) with the carrier's payload; each result is tagged with its script.
 function runRiders(payload, carrier) {
   return ridersFor(payload.hook_event_name, carrier)
@@ -273,6 +283,7 @@ export async function main() {
   for (const rider of riders) await reportHookCrash(rider.script, [rider.result]);
   const results = [...carried, ...riders.map((rider) => rider.result)];
   recordBlocks(payload, [...carried.map((result) => ({ script: scriptName, result })), ...riders]);
+  if (results.some((result) => result.status === BLOCK_STATUS)) await noteRefused(payload);
   const hung = results.some(timedOut);
   const failed = results.find((result) => !timedOut(result) && (result.error || (result.status ?? 1) !== 0));
   if (hung && !failed) {
