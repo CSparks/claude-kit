@@ -65,7 +65,7 @@ import { redirectTargets } from './redirect-targets.mjs';
 import { maskKitProse } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
 import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functions.mjs';
-import { AWK_TOOL, IN_PLACE_TOOL, editsInPlace } from './in-place-edit.mjs';
+import { AWK_TOOL, IN_PLACE_TOOL, awkInPlaceText, editsInPlace } from './in-place-edit.mjs';
 
 // Every run of characters outside whitespace, quotes, backticks, operators, brackets and angle brackets, with its start.
 const wordsIn = (text) => words(text, { blind: true }).map((word) => ({ w: word.raw, at: word.start }));
@@ -151,7 +151,10 @@ function judgeTool(tool, rest, text, ctx, argText) {
   if (WRITING_CMD.test(tool)) return paths().map(hit).find(Boolean) || null;
   if (MOVE_CMD.test(tool) && ctx.judgeMoveSources) return paths().map(hit).find(Boolean) || null;
   if (COPY_CMD.test(tool)) return judgeCopy(tool, argText, ctx);
-  if (IN_PLACE_TOOL.test(tool) || AWK_TOOL.test(tool)) return editsInPlace(tool, operands, text) ? paths().map(hit).find(Boolean) || null : null;
+  if (IN_PLACE_TOOL.test(tool) || AWK_TOOL.test(tool)) {
+    const resolved = shellWords(argText, ctx.shell).map((word) => word.value);
+    return editsInPlace(tool, [...operands, ...resolved], text) ? paths().map(hit).find(Boolean) || null : null;
+  }
   if (!INTERPRETER.test(tool)) return null;
   const isNode = /^node$/i.test(tool);
   const inline = rest.find((r) => INLINE_FLAG.test(r.w) || (isNode && isNodeInlineFlag(r.w)));
@@ -261,7 +264,7 @@ const ambiguousWrite = (text, hit, cwd, removals) => {
     .map((s) => blankArgumentInstall(s.text))
     .join(' ; ')
     .replace(HARMLESS_REDIRECT, ' ');
-  return WRITE_TOKEN.exec(rest)?.[0] || (appliesPatch(rest) ? 'a patch apply' : '') || (removals && discardsBlind(rest) ? 'a git discard' : '') || FS_WRITE.exec(rest)?.[0] || '';
+  return WRITE_TOKEN.exec(rest)?.[0] || (awkInPlaceText(rest) ? 'awk inplace' : '') || (appliesPatch(rest) ? 'a patch apply' : '') || (removals && discardsBlind(rest) ? 'a git discard' : '') || FS_WRITE.exec(rest)?.[0] || '';
 };
 
 export function scanAllShellWrites(command, { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '' }) {
