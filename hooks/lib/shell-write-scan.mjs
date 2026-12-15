@@ -27,7 +27,8 @@
 // outside quotes (KIT-T951, KIT-T1670), and so does a `node -e` / `python -c` whose code cannot reach a shell, whose
 // quoted code is judged for its own file writes and never for shell words. A node call is judged on every module it loads, except repo and package modules.
 // An applier is the command a segment leads with, past wrappers and grouping words, also in a command another runs
-// (`bash -c "..."`, `find -exec`, `ssh host`, a `trap` string, a `$(...)` substitution: patch-apply.mjs); a copy
+// (`bash -c "..."`, `find -exec`, `ssh host`, a `trap` string, a `$(...)` substitution: patch-apply.mjs); an in-place sed, perl or
+// awk call is read by in-place-edit.mjs; a copy
 // destination holding a variable the command assigns once and literally is judged by the value (shell-variables.mjs).
 // An `install` that a known non-copying command owns (`npm install x@1`, `ninja -C build install`: install-owner.mjs) is that
 // tool's work; an `install` leading a command, or following an unknown command, is the coreutils copy.
@@ -64,6 +65,7 @@ import { redirectTargets } from './redirect-targets.mjs';
 import { maskKitProse } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
 import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functions.mjs';
+import { AWK_TOOL, IN_PLACE_TOOL, editsInPlace } from './in-place-edit.mjs';
 
 // Every run of characters outside whitespace, quotes, backticks, operators, brackets and angle brackets, with its start.
 const wordsIn = (text) => words(text, { blind: true }).map((word) => ({ w: word.raw, at: word.start }));
@@ -85,8 +87,6 @@ const substitutionHits = (text, ctx) => substitutionBodies(text).flatMap((body) 
 const DELETE_CMD =/^(?:rm|del|erase|unlink|remove-item)$/i;
 const MOVE_CMD = /^(?:mv|move-item)$/i;
 const COPY_CMD = /^(?:cp|copy|copy-item|install|mv|move-item)$/i;
-const IN_PLACE_TOOL = /^(?:sed|perl)$/i;
-const IN_PLACE_FLAG = /^(?:-[A-Za-z]*i[A-Za-z]*|--in-place(?:=.*)?)$/;
 const INTERPRETER = /^(?:node|python3?|py|powershell|pwsh)$/i;
 // Interpreters whose inline code is their own language, not shell: a `>` or a tool name in its quoted code is text (KIT-T1670),
 // unless the code can reach a shell or load code by a computed name, when the whole segment is judged as before.
@@ -151,7 +151,7 @@ function judgeTool(tool, rest, text, ctx, argText) {
   if (WRITING_CMD.test(tool)) return paths().map(hit).find(Boolean) || null;
   if (MOVE_CMD.test(tool) && ctx.judgeMoveSources) return paths().map(hit).find(Boolean) || null;
   if (COPY_CMD.test(tool)) return judgeCopy(tool, argText, ctx);
-  if (IN_PLACE_TOOL.test(tool)) return operands.some((a) => IN_PLACE_FLAG.test(a)) ? paths().map(hit).find(Boolean) || null : null;
+  if (IN_PLACE_TOOL.test(tool) || AWK_TOOL.test(tool)) return editsInPlace(tool, operands, text) ? paths().map(hit).find(Boolean) || null : null;
   if (!INTERPRETER.test(tool)) return null;
   const isNode = /^node$/i.test(tool);
   const inline = rest.find((r) => INLINE_FLAG.test(r.w) || (isNode && isNodeInlineFlag(r.w)));
