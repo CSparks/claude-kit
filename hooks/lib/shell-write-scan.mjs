@@ -173,6 +173,10 @@ function judgeTouch(argText, ctx) {
   return proven.files.map(ctx.hit).filter(Boolean).map((h) => ({ ...h, mtimeOnly: { noCreate: proven.noCreate } }));
 }
 
+// The segment's words from its command word on: plain `NAME=value` assignments (no substitution) before it are not the command.
+const ENV_ASSIGNMENT = /^[A-Za-z_]\w*=[^$`()]*$/;
+const fromCommandWordOn = (words) => words.slice(Math.max(0, words.findIndex((w) => !ENV_ASSIGNMENT.test(w.w))));
+
 // `node -e "<code>"` or `python -c "<code>"` led by the interpreter itself, whose code calls nothing that runs a shell.
 function inlineCodeOnly(leader, words, text) {
   if (!CODE_INTERPRETER.test(leader)) return false;
@@ -190,7 +194,9 @@ function judgeSegment(segmentText, ctx) {
   // `builds --run "<command>"`: its quoted command is scanned as a command of its own below, so a `>` inside the quotes is no
   // redirect of the launcher (KIT-T1284).
   const buildsRun = BUILDS_LEAD.test(leader) ? runnerTexts(leader, cleaned(commandTokens(text)).slice(1), { shell: ctx.shell }) : [];
-  const ownCode = inlineCodeOnly(leader, words, text);
+  const codeWords = fromCommandWordOn(words);
+  const codeLeader = nameOf(codeWords[0].w);
+  const ownCode = inlineCodeOnly(codeLeader, codeWords, text);
   const quotedArgsInert = kitLed(text, ctx.cwd) || /^git$/i.test(leader) || buildsRun.length > 0 || READER.test(leader) || ownCode;
 
   const hits = redirectTargets(text, quotedArgsInert, ctx.shell).map(ctx.hit).filter(Boolean);
@@ -213,7 +219,7 @@ function judgeSegment(segmentText, ctx) {
     }
   }
   // Inline code that cannot reach a shell: its own file writes are judged (codeHit), its words are code, not shell tools.
-  if (ownCode) return [...hits, ...listed(judgeTool(leader, words.slice(1), text, ctx, text.slice(words[0].at + words[0].w.length))).map((h) => ({ ...h, token: words[0].w }))];
+  if (ownCode) return [...hits, ...listed(judgeTool(codeLeader, codeWords.slice(1), text, ctx, text.slice(codeWords[0].at + codeWords[0].w.length))).map((h) => ({ ...h, token: codeWords[0].w }))];
   if (quotedArgsInert) return hits;
   if (printsOnly(leader, text, ctx.raw) || isFunctionCall(words, text, ctx.functions)) return [...hits, ...substitutionHits(text, ctx)];
   const touched = TOUCH_CMD.test(leader) ? judgeTouch(text.slice(words[0].at + words[0].w.length), ctx) : null;
