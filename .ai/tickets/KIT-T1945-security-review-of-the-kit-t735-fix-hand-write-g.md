@@ -32,6 +32,8 @@ Both fixed in 0263eb2b, runtime 0263eb2b, pushed. (1) A Codex record silences th
 
 Second review finding, both fixed: (1) the hand-write ledger is now an append-only record with no cap, so later flags evict nothing and there is no overflow to drop; a state file an older hook version wrote is still read. (2) each call owns its flags and withdraws only those; commit is refused while any flag stands; every changed file is flagged before any wait. New hooks/hand-write-ledger.test.mjs 9 passed (4 failed before); Codex writer cases 24, detector 90, restore 29, edit sequences 14, last tool write 6, incomplete 5 passed. The detector test file now runs close to or past 170 s.
 
+Cost of flagging before the waits, not weakened: a hook ended at its time limit while waiting leaves every changed file flagged, including one another agent saved through Edit just before the flag, since a confirmation older than the flag lapses nothing. The commit is then refused until the file is re-saved. Latest hashes: 1aee3c6b, 0263eb2b, 3932f580; later commits in this checkout are 0658489d (reply shape) and ticket records. Not checked: whether a judged command can delete the ledger record itself. A hook ended before the tree comparison finishes still fails open.
+
 ## History
 - [2026-12-15 04:02] (created) bug — Security review of the KIT-T735 fix: hand-write gate can be bypassed.
 - [2026-12-15 04:18] (landed) 0263eb2b hand-write-detect: a Codex record silences the block only, and every wait shares one deadline (implements KIT-T1945, KIT
