@@ -7,6 +7,8 @@
 //   seedsNamed(prompt) -> how many seeds the brief names (Infinity for a named spread, 0 for none)
 //   procedural(prompt) / critiqueOrder(prompt) -> boolean
 //
+// A sentence about code or engine cost is no critique order unless it also asks for a critique or screenshots (KIT-T1942).
+//
 // Escape: `[not-procedural: <why the asset is hand-made or one fixed mesh>]` in the prompt.
 
 import { TOKENS } from './lib/gate-tokens.mjs';
@@ -44,7 +46,17 @@ export function seedsNamed(prompt) {
 }
 
 export const procedural = (prompt) => PROCEDURAL.test(String(prompt || ''));
-export const critiqueOrder = (prompt) => CRITIQUE.test(String(prompt || ''));
+
+// A sentence about code or engine cost (a review of scheduling code, a reflection-capture timing) judges no asset's look,
+// unless it also names a plain critique or screenshots.
+const CODE_SENSE = /\b(?:code|diffs?|patch(?:es)?|commits?|crates?|modules?|functions?|implementation|schedul\w*|performance|latency|cpu|gpu|frame[- ]?times?|cache|threads?|rescan\w*|refactor\w*|bugs?)\b/i;
+const PLAIN_CRITIQUE = /\bcritiqu\w+|\bcritic\b|\bvisual[- ]review\w*|\bscreenshots?\b/i;
+const SENTENCE_END = /[.\n]+/;
+
+/** True when a sentence orders a critique or review of looks; a sentence about code or cost counts only with a plain critique. */
+export const critiqueOrder = (prompt) => String(prompt || '').split(SENTENCE_END)
+  .filter((sentence) => PLAIN_CRITIQUE.test(sentence) || !CODE_SENSE.test(sentence))
+  .some((sentence) => CRITIQUE.test(sentence));
 
 export function seedsBlock({ input, prompt, footer }) {
   const type = String(input.subagent_type || input.agent_type || '').trim();

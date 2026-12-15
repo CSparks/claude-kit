@@ -42,7 +42,16 @@ const PASSING = [
 ];
 for (const [name, type, prompt] of PASSING) expect(`passes ${name}`, block(type, prompt) === null ? 0 : 2, 0);
 
-expect('an empty tag does not count', block(REVIEWER, 'Critique the generated cottage at seed 42. [not-procedural: ]') === null ? 0 : 2, 2);
+// KIT-T1942: a performance brief and a code review that only use asset and generator words send no asset for critique.
+const PERFORMANCE_BRIEF = 'Reflection-capture performance: measure why the rg-reflections idle rescan re-renders the generated probe captures of the world every frame, and assess the capture cost per view.';
+const CODE_REVIEW_BRIEF = 'Read-only review of the streaming scheduling code in rg-physics: review the chunk generator for load quality on the world terrain.';
+const PROP_CRITIQUE_BRIEF = 'Critique the generated prop: look at it from the front and the side.';
+expect('KIT-T1942: a reflection-capture performance brief passes', block(ARTIST, PERFORMANCE_BRIEF) === null ? 0 : 2, 0);
+expect('KIT-T1942: a read-only review of streaming scheduling code passes', block('claude-kit:code-reviewer', CODE_REVIEW_BRIEF) === null ? 0 : 2, 0);
+expect('KIT-T1942 control: a critique of a generated prop with no seeds named is still blocked', block(ARTIST, PROP_CRITIQUE_BRIEF) === null ? 0 : 2, 2);
+expect('KIT-T1942 control: a critique sentence beside a code sentence still counts', block(ARTIST, `${CODE_REVIEW_BRIEF} Then critique the generated cottage from three views.`) === null ? 0 : 2, 2);
+
+expect('an empty tag does not count',block(REVIEWER, 'Critique the generated cottage at seed 42. [not-procedural: ]') === null ? 0 : 2, 2);
 
 const message = block(REVIEWER, 'Critique the generated cottage at seed 42.') || '';
 expect('the block names the minimum', message.includes(`${MIN_SEEDS} seeds`) ? 0 : 1, 0);
