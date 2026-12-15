@@ -2,7 +2,7 @@
 // is held once with the dispatch-or-wakeup instruction; his "stop" passes, "don't stop" does not.
 // Run: node hooks/idle-stop-gate.test.mjs
 
-import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
@@ -112,6 +112,30 @@ try {
   ok('gate: a queued broker job passes', stop(transcript(), job(project(), 'j-1')).code === 0);
   ok('gate: a broker job with a final result is held', stop(transcript(), job(project(), 'j-2', {}, true)).code === 2);
   ok('gate: a queued measurement job is held', stop(transcript(), job(project(), 'j-3', { measure: true })).code === 2);
+
+  // KIT-T1943: an agent a SendMessage resumed is live until it stops; the roster keeps its row terminal and stamps resumedAt.
+  const claudeHome = tmpDir('idle-stop-home-');
+  const withHome = { CLAUDE_KIT_BUILD_SLOT_DIR: slots, CLAUDE_HOME: claudeHome };
+  const agentTranscript = (id, idleMs) => {
+    const sub = join(claudeHome, 'projects', 'p', 'sess', 'subagents');
+    mkdirSync(sub, { recursive: true });
+    const file = join(sub, `agent-${id}.jsonl`);
+    writeFileSync(file, `${entry('user', 'continue')}\n`);
+    const at = (Date.now() - idleMs) / 1000;
+    utimesSync(file, at, at);
+  };
+  const ago = (minutes) => new Date(Date.now() - minutes * MINUTE_MS).toISOString();
+  const rosterOf = (id, ...rows) => project({ roster: rows.map(([minutes, rec]) => JSON.stringify({ ts: ago(minutes), id, ...rec })) });
+  const DISPATCHED = [30, { status: 'in-flight', scope: 'x:fix', model: 'sonnet' }];
+  const ENDED = [20, { status: 'done' }];
+  const RESUMED = [5, { resumed: true, model: 'sonnet', source: 'sendmessage' }];
+  agentTranscript('resumed001', MINUTE_MS);
+  ok('KIT-T1943: an agent resumed by SendMessage after its last end, its transcript fresh, is live: no hold', stop(transcript(), rosterOf('resumed001', DISPATCHED, ENDED, RESUMED), {}, withHome).code === 0);
+  ok('KIT-T1943: no agent at all with a loop open is still held', stop(transcript(), d, {}, withHome).code === 2);
+  ok('KIT-T1943: an agent that ended and was never resumed is held though its transcript is fresh', stop(transcript(), rosterOf('resumed001', DISPATCHED, ENDED), {}, withHome).code === 2);
+  ok('KIT-T1943: a resumed agent that ended again is held', stop(transcript(), rosterOf('resumed001', DISPATCHED, ENDED, [10, { resumed: true, model: 'sonnet', source: 'sendmessage' }], [2, { status: 'done' }]), {}, withHome).code === 2);
+  agentTranscript('resumed002', 3 * 60 * MINUTE_MS);
+  ok('KIT-T1943: a resumed agent whose transcript went quiet for hours is held', stop(transcript(), rosterOf('resumed002', DISPATCHED, ENDED, RESUMED), {}, withHome).code === 2);
 
   ok('wiring: rides after flush.mjs on Stop', ridersFor('Stop', 'flush.mjs').some((r) => r.script === GATE));
 } finally {
