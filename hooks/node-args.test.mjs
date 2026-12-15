@@ -5,10 +5,23 @@
 // yield '' so a kit verb is never assumed.
 // Run: node hooks/node-args.test.mjs
 
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { isNodeInlineFlag, nodeScriptName } from './lib/node-args.mjs';
 import { kitLed } from './lib/shell-write-scan.mjs';
 import { shellArgs } from './lib/shell-segments.mjs';
 import { shellSourceWrite } from './lib/shell-source-write.mjs';
+
+// A published runtime of its own: a kit script counts by this path, never by its name.
+const runtime = mkdtempSync(join(tmpdir(), 'node-args-rt-'));
+const scriptsDir = join(runtime, 'abc1234', 'scripts');
+mkdirSync(scriptsDir, { recursive: true });
+writeFileSync(join(scriptsDir, 'q.mjs'), '// kit script\n');
+symlinkSync(join(runtime, 'abc1234'), join(runtime, 'current'), 'junction');
+process.env.CLAUDE_KIT_RUNTIME = runtime;
+const kitQ = join(runtime, 'current', 'scripts', 'q.mjs').replace(/\\/g, '/');
 
 let fails = 0;
 let passes = 0;
@@ -55,9 +68,12 @@ for (const [name, args] of NONE) check(`no script: ${name}`, nodeScriptName(args
 for (const flag of ['-e', '-p', '-pe', '-ep', '--eval', '--eval=x', '--print', '--print=x']) check(`inline flag: ${flag}`, isNodeInlineFlag(flag));
 for (const flag of ['-r', '-C', '-c', '--check', '--require', '--no-warnings', 'q.mjs', '--evaluate']) check(`not an inline flag: ${flag}`, !isNodeInlineFlag(flag));
 
-check('kitLed: node with harmless options then a kit script', kitLed('node --no-warnings --conditions dev /k/scripts/q.mjs code x'));
-check('kitLed: node at a quoted path with a space', kitLed('node "C:/Users/Chris Sparks/rt/scripts/q.mjs" code x'));
+check('kitLed: node with harmless options then a kit script', kitLed(`node --no-warnings --conditions dev "${kitQ}" code x`));
+check('kitLed: a published kit script, quoted', kitLed(`node "${kitQ}" code x`));
 check('kitLed: a bare kit verb', kitLed('q code x'));
+for (const line of ['node proj/q.mjs code x', 'node /k/scripts/q.mjs code x', './q', './t.mjs status x', 'scripts/q.mjs code x', 'node q.mjs code x']) {
+  check(`negative control: a file of that name outside the runtime is no kit verb: ${line}`, !kitLed(line), line);
+}
 for (const [name, line] of [
   ['node -r <module> <kit script>', 'node -r ./evil.js scripts/t.mjs status x'],
   ['node --require=<module> <kit script>', 'node --require=./evil.js scripts/t.mjs status x'],
@@ -76,11 +92,12 @@ check('gate: node -pe writing a source file is found', !!shellSourceWrite(`node 
 check('gate: node --eval= writing a source file is found', !!shellSourceWrite(`node --eval="${writeCode}"`));
 check('gate: node --print= writing a source file is found', !!shellSourceWrite(`node --print="${writeCode}"`));
 check('gate: node -pe reading a source file passes', shellSourceWrite(`node -pe "require('fs').readFileSync('hooks/x.mjs','utf8')"`) === null);
-check('gate: a kit script behind harmless options and escaped quotes passes', shellSourceWrite('node --no-warnings --conditions dev /k/scripts/q.mjs code "a > \\"b\\" rm"') === null);
+check('gate: a kit script behind harmless options and escaped quotes passes', shellSourceWrite(`node --no-warnings --conditions dev "${kitQ}" code "a > \\"b\\" rm"`) === null);
 for (const opt of ['-r ./p.cjs', '--require=./p.cjs', '--import ./p.mjs', '--env-file .env']) {
-  const command = `node ${opt} /k/scripts/q.mjs code "rm \\"b\\""`;
+  const command = `node ${opt} "${kitQ}" code "rm \\"b\\""`;
   check(`gate: an ambiguous kit script run behind ${opt} is judged as a write`, !!shellSourceWrite(command), command);
 }
+rmSync(runtime, { recursive: true, force: true });
 
 console.log(`\n${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

@@ -158,8 +158,11 @@ function isTestRun(args, ctx) {
 
 const COPY_TOOL = /^(?:cp|mv)$/i;
 // A kit verb that only reads or writes the kit store, by its bare name as typed (the shim on PATH, never a path to a file of the
-// project); a script of the kit is inert only by its resolved path (isKitRuntimeScript). code-graph can write a file (--out).
+// project); a script of the kit is inert only by its resolved path (isKitRuntimeScript).
 const KIT_STORE_VERB = /^(?:t|cap|rem|q|asked|gate-strictness)$/i;
+// code-graph reads, and writes the file --out names: a call with no --out argument is a reader.
+const CODE_GRAPH_VERB = /^code-graph$/i;
+const CODE_GRAPH_OUT = /^--out(?:=|$)/;
 
 function inertSegment(text, ctx) {
   const { outer, inner } = splitSubstitutions(text);
@@ -171,6 +174,7 @@ function inertSegment(text, ctx) {
   const leader = nameOf(words[0]);
   if (GENERATORS.test(leader)) return true;
   if (KIT_STORE_VERB.test(words[0])) return !ctx.shaped && !ctx.intoSource;
+  if (CODE_GRAPH_VERB.test(words[0])) return !ctx.shaped && !ctx.intoSource && !words.some((word) => CODE_GRAPH_OUT.test(word));
   if (COPY_TOOL.test(leader)) return !ctx.intoSource && copiesNoSource(outer, ctx);
   const readsOnly = READERS.test(leader) || PURE_READERS.test(leader) || DIRECTORY_MAKERS.test(leader) || (/^sed$/i.test(leader) && !SED_IN_PLACE.test(outer)) || (AWK.test(leader) && !AWK_WRITES.test(outer));
   const psReads = PS_READERS.test(leader) && !PS_WRITES.test(outer);

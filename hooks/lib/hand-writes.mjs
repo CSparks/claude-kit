@@ -83,9 +83,10 @@ function confirmedSince(root, rel, flaggedAt) {
 }
 
 // What `call` changed: { compared, paths }. `compared` is true when its snapshot was set against the tree now; when it could not be
-// (git failed, or the snapshot never held a tree) every source path of `paths` counts, and `compared` is false.
+// (git failed, or the snapshot never held a tree) every source path of `paths` that no tool write confirmed since the call
+// counts, and `compared` is false.
 function changedDuring(root, { state, ts }, paths, now) {
-  const everySource = { compared: false, paths: paths.filter((p) => isSourcePath(p)) };
+  const everySource = { compared: false, paths: paths.filter((p) => isSourcePath(p) && !confirmedSince(root, p, ts)) };
   if (state.failed) return everySource;
   try {
     const changed = handWrittenSources(root, state.files || {}, '', state.head || '', { ignoreBefore: state.ignore, canWrite: true, ...now });
@@ -116,18 +117,18 @@ function treeNow(root) {
 }
 
 // Compares each old unjudged call once: what it changed becomes an ordinary flag of its own, saved before its snapshot is dropped.
-// A snapshot that holds no tree can never be compared: every source path of this commit is flagged for it, and it goes. One git
-// could not be compared against now stays for the next commit, and holds this commit's source paths meanwhile (returned).
+// A snapshot that cannot be compared (git failed now, or it never held a tree) is never dropped: it holds the source paths of every
+// commit, this one and later ones, until a tool write confirmed after the call covers each (returned).
 function settleUnjudged(root, sid, old, paths, now) {
   const held = new Set();
   for (const call of old) {
     const { compared, paths: changed } = changedDuring(root, call, paths, now());
-    const retry = !compared && !call.state.failed;
-    if (retry) changed.forEach((p) => held.add(p));
-    else {
-      if (changed.length) append(root, sid, changed.map((p) => ({ p, ts: Date.now(), o: call.slot, u: true })));
-      clearTurnState(root, call.slot);
+    if (!compared) {
+      changed.forEach((p) => held.add(p));
+      continue;
     }
+    if (changed.length) append(root, sid, changed.map((p) => ({ p, ts: Date.now(), o: call.slot, u: true })));
+    clearTurnState(root, call.slot);
   }
   return held;
 }

@@ -20,7 +20,8 @@
 // only of a call that can write (KIT-T1948); a snapshot left with no Post is an unjudged call (lib/hand-writes.mjs).
 
 import { payload, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mjs';
-import { clearTurnState, readTurnState, writeTurnState } from './lib/turn-state.mjs';
+import { clearTurnState, readTurnState, stateDir, writeTurnState } from './lib/turn-state.mjs';
+import { isGateDryRun } from './lib/gate-dry-flag.mjs';
 import { snapshotDirty, handWrittenSources, headOf, contentHashOf } from './lib/shell-snapshot.mjs';
 import { ignoreSnapshot } from './lib/ignore-state.mjs';
 import { addHandWrites, holdRemedy, isPostEvent, noteCodexAccounted, snapshotSlot, withdrawHandWrites } from './lib/hand-writes.mjs';
@@ -70,6 +71,7 @@ try {
       snapshot = { failed: String((e && e.message) || e), ts: Date.now(), canWrite: true };
     }
     writeTurnState(root, snapshot, slot);
+    if (!isGateDryRun() && !readTurnState(root, slot)) couldNotComplete(`its snapshot cannot be kept: the turn state folder (${stateDir()}) is missing, a link, or another user's`);
     process.exit(0);
   }
 

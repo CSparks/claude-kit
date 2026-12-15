@@ -142,15 +142,32 @@ try {
   ok('a comparison that cannot run holds the file and keeps the snapshot', heldBlind.includes('src/a.mjs') && readTurnState(gitRoot(blind), blindSlot) !== null, JSON.stringify(heldBlind));
   ok('and the next commit, with git back, settles it', commit(blind, 'B1', ['src/a.mjs']).out.includes('KIT-T706') && readTurnState(gitRoot(blind), blindSlot) === null);
 
-  // A snapshot that never captured a tree flags the commit's source files for good (they hold until re-saved) and goes.
+  // A snapshot that never captured a tree is never dropped: every commit's source files hold until a tool write confirmed after it.
   const noTree = fresh();
   writeFileSync(join(noTree, 'src', 'a.mjs'), A9);
+  writeFileSync(join(noTree, 'src', 'b.mjs'), 'export const b = 9;\n');
   const noTreeSlot = snapshotSlot('N1', 'slow');
   writeTurnState(gitRoot(noTree), { failed: 'git died', canWrite: true, ts: Date.now() - AGE_MS }, noTreeSlot);
-  ok('a snapshot with no tree flags the commit\'s source files', commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706') && readTurnState(gitRoot(noTree), noTreeSlot) === null);
-  ok('and the flag outlives the snapshot until the file is re-saved', commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706')
-    && spawnHook('pre-write.mjs', { session_id: 'N1', tool_input: { file_path: join(noTree, 'src', 'a.mjs'), content: A9 } }, noTree).status === 0
-    && !commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706'));
+  ok('a snapshot with no tree holds the commit\'s source files', commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706'));
+  ok('and a later commit of another source file, and the same one again', commit(noTree, 'N1', ['src/b.mjs']).out.includes('KIT-T706') && commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706')
+    && readTurnState(gitRoot(noTree), noTreeSlot) !== null);
+  const noTreeEdit = { session_id: 'N1', tool_input: { file_path: join(noTree, 'src', 'a.mjs'), content: A9 } };
+  spawnHook('pre-write.mjs', noTreeEdit, noTree);
+  ok('a pre-write alone releases nothing', commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706'));
+  spawnHook('tool-write-record.mjs', { ...noTreeEdit, hook_event_name: 'PostToolUse', tool_response: {} }, noTree);
+  ok('a tool write confirmed after the call releases that file only', !commit(noTree, 'N1', ['src/a.mjs']).out.includes('KIT-T706') && commit(noTree, 'N1', ['src/b.mjs']).out.includes('KIT-T706'));
+
+  // Pre refuses a call that can write when its snapshot cannot be kept: no state folder means no check.
+  const linkedState = join(tmpDir('hw-nokeep-'), 'state');
+  symlinkSync(tmpDir('hw-nokeep-real-'), linkedState, 'junction');
+  const unkept = spawnSync(process.execPath, [join(HOOKS, SCRIPT)], {
+    input: JSON.stringify(input('K1', 'node scratch.js', 'PreToolUse')), cwd: fresh(), encoding: 'utf8', env: { ...ENV, CLAUDE_KIT_TURN_STATE: linkedState }, timeout: OUTER_MS,
+  });
+  ok('a call that can write is refused when its snapshot cannot be kept', unkept.status === 2 && /cannot be kept/.test(unkept.stderr), `${unkept.status} ${unkept.stderr}`);
+  const unkeptReader = spawnSync(process.execPath, [join(HOOKS, SCRIPT)], {
+    input: JSON.stringify(input('K2', 'q code x', 'PreToolUse')), cwd: fresh(), encoding: 'utf8', env: { ...ENV, CLAUDE_KIT_TURN_STATE: linkedState }, timeout: OUTER_MS,
+  });
+  ok('CONTROL: a reader needs no snapshot and passes', unkeptReader.status === 0, `${unkeptReader.status} ${unkeptReader.stderr}`);
 
   // Many left-behind snapshots (every failed call used to leave one) cost one comparison, not one each.
   const MANY = 60;
@@ -184,11 +201,11 @@ try {
   ok('a kit verb takes no snapshot', readTurnState(gitRoot(reader), snapshotSlot('R1', 'slow')) === null);
   spawnHook(SCRIPT, input('R2', 'node scratch.js', 'PreToolUse'), reader);
   ok('CONTROL: a call that can write does', readTurnState(gitRoot(reader), snapshotSlot('R2', 'slow')) !== null);
-  const READERS = ['gate-strictness mark x stopped "y"', 'cap bug "x" --project claude-kit', 't notes KIT-T1 "x"', 'q code x', 'asked list', 'builds --status'];
+  const READERS = ['code-graph --query defines x', 'code-graph surface hooks/lib/hand-writes.mjs', 'gate-strictness mark x stopped "y"', 'cap bug "x" --project claude-kit', 't notes KIT-T1 "x"', 'q code x', 'asked list', 'builds --status'];
   ok('the kit verbs and readers are inert', READERS.every((c) => isInertCommand(c, { root: gitRoot(reader) })), READERS.filter((c) => !isInertCommand(c, { root: gitRoot(reader) })).join('; '));
   ok('CONTROL: an unknown script is not', !isInertCommand('node scratch.js', { root: gitRoot(reader) }));
   const NOT_VERBS = ['./t show X', './t.mjs status X', 'scripts/q.mjs code x', 'node scripts/q.mjs code x', 'tools/gate-strictness mark x stopped y', '/tmp/cap bug x', 'q.mjs code x',
-    'code-graph --out src/a.rs', 'code-graph --query defines x', 'node code-graph.mjs --out src/a.rs', 'gate-strictness mark x stopped y > src/a.mjs', 'cap bug x > src/a.rs'];
+    'code-graph --out src/a.rs', 'code-graph --out=src/a.rs surface', './code-graph --query defines x', 'node code-graph.mjs --out src/a.rs', 'gate-strictness mark x stopped y > src/a.mjs', 'cap bug x > src/a.rs'];
   ok('CONTROL: a path to a file of the project, or code-graph, is no kit verb', NOT_VERBS.every((c) => !isInertCommand(c, { root: gitRoot(reader) })), NOT_VERBS.filter((c) => isInertCommand(c, { root: gitRoot(reader) })).join('; '));
 
   // KIT-T1948: a state folder that is a link (a planted name in a shared temp folder) is neither read nor written.
