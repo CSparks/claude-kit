@@ -2,7 +2,7 @@
 id: KIT-T1999
 title: source-shell-write refuses a gate-strictness mark call whose quoted note text holds a greater-than sign: the gate reads plain argument…
 type: bug
-status: doing
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-16T19:59:05Z
-updated: 2026-12-16T21:51:04Z
+updated: 2026-12-16T23:00:12Z
 ---
 
 ## Description
@@ -33,3 +33,5 @@ Root cause: feedsCode in hooks/lib/code-fed-hits.mjs tested the feed characters 
 ## History
 - [2026-12-16 19:59] (created) bug — source-shell-write refuses a gate-strictness mark call whose quoted note text holds a greater-than sign: the gate reads plain argument…
 - [2026-12-16 21:51] (status) todo → doing
+- [2026-12-16 23:00] (landed) 2d441c01 source-shell-write: a < or | or interpreter name inside a kit verb's quoted note or a lone python -c program is no stdin
+- [2026-12-16 23:00] (status) doing → review

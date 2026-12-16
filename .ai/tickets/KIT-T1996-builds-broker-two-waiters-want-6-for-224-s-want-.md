@@ -2,7 +2,7 @@
 id: KIT-T1996
 title: builds broker: two waiters (want 6 for 224 s, want 14 for 128 s) both shown 'waits for cores ...
 type: bug
-status: doing
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-16T19:50:09Z
-updated: 2026-12-16T21:51:09Z
+updated: 2026-12-16T22:52:38Z
 ---
 
 ## Description
@@ -33,3 +33,5 @@ Finding: admission stalled; the ordering claim does not hold. Records: the pits 
 ## History
 - [2026-12-16 19:50] (created) bug — builds broker: two waiters (want 6 for 224 s, want 14 for 128 s) both shown 'waits for cores ...
 - [2026-12-16 21:51] (status) todo → doing
+- [2026-12-16 22:52] (landed) d8166847 builds queue: a machine probe ends at 15 s, so a waiting build's poll never wedges and holds up the queue; the readout n
+- [2026-12-16 22:52] (status) doing → review
