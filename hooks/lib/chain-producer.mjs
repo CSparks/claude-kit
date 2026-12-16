@@ -4,9 +4,9 @@
 //
 //   chainProducer(command, file) -> the command through the producing segment, earlier segments kept and the redirect
 //                                   cut; null when no segment of the command redirects into `file`
-//   producerLines({ command, files, filter, tool }) -> block lines (empty when no producer writes the file)
+//   producerLines({ command, files, filter, then }) -> block lines (empty when no producer writes the file)
 //     filter  the output filter the rewrite pipes into (`grep -E '<pattern>'`, `tail -n 40`)
-//     tool    the tool that then reads the kept log ('Grep' or 'Read')
+//     then    what reads the kept log (`the Read tool on <file>`, a `q code ... --dir <file>` line)
 
 const SEGMENT_SPLIT = /\s*(?:&&|\|\||;|\n)\s*/;
 const STDERR_MERGE = /\s*2>&1/g;
@@ -27,14 +27,14 @@ export function chainProducer(command, file) {
   return `${text.slice(0, m.index)} ${rest.replace(STDERR_MERGE, '')}`.replace(/\s+/g, ' ').trim() || null;
 }
 
-export function producerLines({ command, files, filter, tool }) {
+export function producerLines({ command, files, filter, then }) {
   const file = files.length === 1 ? files[0] : null;
   const producer = file && chainProducer(command, file);
   if (!producer) return [];
   return [
     `Nothing ran: the gate refuses the whole command, so the segment that writes ${file} did not run either.`,
     `  One call, the producer's own output filtered:  ${producer} 2>&1 | ${filter}`,
-    `  Or keep the log: run  ${producer} > ${file} 2>&1; echo exit=$?  then the ${tool} tool on ${file}.`,
+    `  Or keep the log: run  ${producer} > ${file} 2>&1; echo exit=$?  then ${then}.`,
     '',
   ];
 }

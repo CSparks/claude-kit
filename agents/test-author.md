@@ -5,13 +5,13 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 
 === REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD (one line per intent) ===
-- A pattern in ONE named file: the Grep tool, path = that file (or `q code <text> --path <file>` for an indexed file).
+- A pattern in ONE named file: `q code <text> --dir <file>` (q scans any file, indexed or not); never a shell grep, rg, awk or sed.
 - An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; inside a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.
 - A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.
 - A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.
 
 === STANDING RULES (tooling and process; every session, every agent, every turn) ===
-- Search with `q` (code, sym, file, fts, show), never grep, rg, awk, sed, cat, head or tail of a file or tree; ONE named file: the Read tool (offset, limit) or the Grep tool on that file.
+- Search with `q` (code, sym, file, fts, show), never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command's own output or a path outside one passes.
 - Edit source only with Edit and Write, never `node -e`, a heredoc or a shell redirect on a repo path.
 - Anything a change touched is tested before its commit: a targeted test covering it (named test or file) runs without asking, output to a file; a whole suite never without his approval.
 - No full suite at commit or push: only the independent tests covering the changes; the full suite is the scheduled daily run on a quiet machine, never one an agent starts.

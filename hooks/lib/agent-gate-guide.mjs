@@ -14,7 +14,6 @@
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
 //   QUESTION_DRY_RUN  the subagent guide's line: that search before the draft, then the dry run of every questionnaire gate
 //   BASELINE_ROUTE    the ways to learn "does this fail without my change?" in a checkout other writers share
-//   grepToolCall(files, pattern, { after }) -> the exact Grep tool call that answers a one-file search (`after`: its -A lines)
 //   editToolLine(path)           -> the Edit tool line that replaces a shell write of an existing `path`
 //   writeToolLine(path)          -> the Write tool line that replaces a shell write that creates `path`
 
@@ -38,7 +37,7 @@ export const QUESTION_DRY_RUN = [
 export const REPLACEMENT_TITLE = '=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD (one line per intent) ===';
 
 export const REPLACEMENT_TABLE = [
-  '- A pattern in ONE named file: the Grep tool, path = that file (or `q code <text> --path <file>` for an indexed file).',
+  '- A pattern in ONE named file: `q code <text> --dir <file>` (q scans any file, indexed or not); never a shell grep, rg, awk or sed.',
   '- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; inside a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.',
   '- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.',
   '- A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.',
@@ -50,23 +49,18 @@ export const GATE_GUIDE = [
   REPLACEMENT_TITLE,
   ...REPLACEMENT_TABLE,
   'Shell forms the kit refuses, and what to call instead (check ids one-file-search, store-grep, source-shell-write):',
-  '- One named file: Read (file_path, offset, limit) shows it; the Grep tool (pattern, path = that one file) searches it. Never `grep`, `rg`, `awk \'/x/\'` or `sed -n \'/x/p\'` on it in Bash. A folder of logs (target/) is `q code <text> --dir <folder>`, never the Grep tool.',
+  '- One named file: Read (file_path, offset, limit) shows it; `q code <text> --dir <file>` searches it. Never `grep`, `rg`, `awk \'/x/\'` or `sed -n \'/x/p\'` on it in Bash. A folder of logs (target/) is `q code <text> --dir <folder>`.',
   '- A `.ai` work-store item (ticket, decision, question, note) is `q show <id>`, never the Grep tool or a shell read on its path (check store-grep); a long one: `q show <id> > <scratchpad>/<id>.md`, then Read that copy.',
   '- A directory, tree or glob: `q code <text> [--path <dir>] [--lang <l>] [--regex -i -w -C 2]`, `q sym <name>`, `q file <glob>`.',
-  '- A saved log or build output is one named file: Read it (offset, limit) or search it with the Grep tool on that one file, in a call after the Bash call that wrote it; never grep, sed, awk or tail it in Bash.',
+  '- A saved log or build output is one named file: Read it (offset, limit) or search it with `q code <text> --dir <file>`, in a call after the Bash call that wrote it; never grep, sed, awk or tail it in Bash.',
   '- Filtering a command\'s own output inline stays allowed, with no file in between: `cargo test 2>&1 | grep -E \'test result|FAILED\' | tail -20`.',
+  '- Never gated, because q has no index there: a grep run on a remote host (`ssh host \'grep -n x file\'`) and any path outside every registered codebase (temp dirs, scratchpads, home files).',
   '- Changing source: the Edit tool (old_string, new_string; replace_all for a rename) or the Write tool. Never sed -i, perl -i, a redirect, tee, a heredoc or `node -e` on a repo file.',
   '- An edit and the test or build run that measures it go in separate messages, edit first: a run sent beside a refused or late edit measures the old tree.',
   ...BASELINE_ROUTE.map((line, i) => (i === 0 ? `- ${line}` : line)),
   `- ${QUESTION_DRY_RUN}`,
   'On any hook block your next reply says whether it was a process failure, a kit bug, a known kit bug or a gate too strict (`gate-strictness mark <check-id> stopped "<what>"`); never retry or route around it.',
 ];
-
-export function grepToolCall(files, pattern, { after = 0 } = {}) {
-  const target = files.length === 1 ? files[0] : '<one of the files>';
-  const text = pattern || '<pattern>';
-  return `Grep tool: pattern ${JSON.stringify(text)}, path ${JSON.stringify(target)}, output_mode "content"${after ? `, -A ${after}` : ''} (-n, -i, -A and -C <lines> are Grep parameters)${files.length > 1 ? '; one call per file' : ''}`;
-}
 
 const RUN_RESULT = "a run's output: builds --result <run id> (exit, time and output tail)";
 const USE = 'USE:';
@@ -102,13 +96,8 @@ export function linesRange(text) {
 
 const shellLines = (file, texts) => `; inside a shell command: q lines ${JSON.stringify(file)} --range ${texts.map(linesRange).find((r) => r !== 'A-B') || 'A-B'}`;
 
-/**
- * The USE line of a refused pattern search of one file. A saved log or run output points at the Grep call its block prints
- * next (the block leads with it) and adds the run-result form.
- */
-export const useSearch = (files, pattern, log) => (log
-  ? `${USE} the Grep tool on that one file (the call is printed next); ${RUN_RESULT}`
-  : `${USE} ${grepToolCall(files, pattern)}`);
+/** The USE line of a refused pattern search of one file: the exact q command; a saved log or run output adds the run-result form. */
+export const useSearch = (exact, log) => (log ? `${USE} ${exact}; ${RUN_RESULT}` : `${USE} ${exact}`);
 
 /** The USE line of a refused excerpt read of one file, with the range the command asked for (`texts`: the command, then its chain). */
 export function useRead(file, texts, log) {

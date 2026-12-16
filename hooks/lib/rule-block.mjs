@@ -12,7 +12,7 @@
 export const RULE_BLOCK_TITLE = '=== STANDING RULES (tooling and process; every session, every agent, every turn) ===';
 
 export const RULES = [
-  'Search with `q` (code, sym, file, fts, show), never grep, rg, awk, sed, cat, head or tail of a file or tree; ONE named file: the Read tool (offset, limit) or the Grep tool on that file.',
+  'Search with `q` (code, sym, file, fts, show), never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command\'s own output or a path outside one passes.',
   'Edit source only with Edit and Write, never `node -e`, a heredoc or a shell redirect on a repo path.',
   'Anything a change touched is tested before its commit: a targeted test covering it (named test or file) runs without asking, output to a file; a whole suite never without his approval.',
   'No full suite at commit or push: only the independent tests covering the changes; the full suite is the scheduled daily run on a quiet machine, never one an agent starts.',
@@ -57,7 +57,7 @@ const MAINTAINER_PARAGRAPH = /^\*\*Maintainer:\*\*/m;
 // The step `t decide` prints after recording a decision the maintainer stated: a tooling or process rule joins RULES the
 // same turn (cap feature to the kit store and the kit agent, or an edit of this file in the kit checkout).
 export const ruleRecordStep = (draftText) => (MAINTAINER_PARAGRAPH.test(draftText)
-  ? 'STANDING RULES: if this is a tooling or process rule he stated, add one line to the block the same turn: hooks/lib/rule-block.mjs (RULES) in the claude-kit checkout, then agents/*.md via the rule-block test; `cap feature "standing rules block: <rule>" --project claude-kit` and dispatch the kit agent.'
+  ? 'STANDING RULES: if this is a tooling or process rule he stated, add one line to the block the same turn: hooks/lib/rule-block.mjs (RULES) in the claude-kit checkout, then agents/*.md via `node scripts/sync-rule-block-agents.mjs` (the rule-block test checks them); `cap feature "standing rules block: <rule>" --project claude-kit` and dispatch the kit agent.'
   : '');
 
 export const ruleBlockLines = () => [RULE_BLOCK_TITLE, ...RULES.map((r) => `- ${r}`)];

@@ -21,7 +21,7 @@ const REQUIRED = [
   /Every process rule he dictates goes into the kit the same turn.*whether or not he calls it a process rule/,
   /Anything a change touched is tested before its commit: a targeted test.*runs without asking.*whole suite never without his approval/,
   /No full suite at commit or push.*only the independent tests covering the changes.*scheduled daily run on a quiet machine, never one an agent starts/,
-  /Search with `q`/, /never grep/, /ONE named file/, /No waiting loops/, /plain words/,
+  /Search with `q`/, /never local grep, rg, awk or sed in a registered codebase.*Read reads a file.*remote grep.*command's own output.*path outside one passes/, /No waiting loops/, /plain words/,
   /no ticket, decision, lever or run ids/, /commit hash only in the landing receipt/, /plain summary.*directly above AskUserQuestion, never inside it/,
   /Anything you need from the maintainer is a questionnaire/, /Record a rule or decision/, /process failure and kit bug.*dispatch a fix agent/,
   /ambiguous in a way that changes what gets built.*asked first in one batched questionnaire, never assumed/, /When he says a part works it is frozen/, /Never discard work in progress.*ship nothing broken/,
@@ -52,6 +52,7 @@ try {
   ok('the global source carries one tests rule: targeted allowed, whole suite needs his approval, no "Run suites AND"', /One tests rule/.test(globalSource) && /TARGETED TESTS are allowed/.test(globalSource) && !/Run suites AND/.test(globalSource) && !/RDG-D063, KIT-T1353/.test(globalSource));
   ok(`the block stays short (${block.length} of ${BLOCK_MAX_CHARS} chars)`, block.length <= BLOCK_MAX_CHARS);
   ok('the block carries every named tooling and process rule', REQUIRED.every((re) => re.test(block)));
+  ok('KIT-D181: the block sends no search to the Grep tool', !/Grep tool|ONE named file/.test(block));
 
   const agents = readdirSync(join(ROOT, 'agents')).filter((f) => f.endsWith('.md') && f !== 'README.md');
   const bodyOf = (text) => text.replace(/^---\n[\s\S]*?\n---\n\s*/, '');

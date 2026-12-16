@@ -16,7 +16,7 @@
 //   oneFileMsg({ command, files, pattern, q, root, cwd }) -> string    the block text with the exact q equivalent
 //     both messages print the intent's one `USE:` line under the refused command (agent-gate-guide.mjs, KIT-T1720)
 //     both messages take `chain` (the whole call) and `named` (the files as written) to name a segment that wrote the file;
-//     for a log or build output both lead with the Grep tool on that file (TEST_LOG_PATTERN when no pattern was searched); a
+//     for a log or build output both lead with q code on that file (TEST_LOG_PATTERN when no pattern was searched); a
 //     line-range read of target/broker/finished.log leads with `builds --result <id>` and the Read tool by offset (KIT-T1686)
 
 import { grepTargetsOnlyFiles, searchPaths, targetsOnlyFiles, isConcreteFile } from './search-targets.mjs';
@@ -25,7 +25,7 @@ import { quote, indexEquivalent } from './index-answerable.mjs';
 import { registryFileTarget, registryLine } from './registry-target.mjs';
 import { targetsOnlyScratch } from './pipe-tree-search.mjs';
 import { targetsOutsideRepos } from './search-outside.mjs';
-import { grepToolCall, readRange, useRead, useRunResult, useSearch } from './agent-gate-guide.mjs';
+import { readRange, useRead, useRunResult, useSearch } from './agent-gate-guide.mjs';
 import { producerLines } from './chain-producer.mjs';
 import { awkArgs, awkRegex } from './awk-program.mjs';
 import { cdTarget, segments } from './shell-segments.mjs';
@@ -148,6 +148,7 @@ const finishedLogLines = (file) => [
 export function readFileMsg({ command, files, q, chain = command, named = files }) {
   const finished = files.length === 1 && FINISHED_LOG_FILE.test(files[0]);
   const log = isLog(files) && !finished;
+  const readLog = `node "${q}" code ${quote(TEST_LOG_PATTERN)} --regex --dir ${quote(files[0])} -C ${LOG_CONTEXT_LINES}`;
   return [
     '',
     'BLOCKED: a line-range read of a named file with a shell text tool (Read shows any line range of it).',
@@ -155,16 +156,15 @@ export function readFileMsg({ command, files, q, chain = command, named = files 
     '',
     finished ? useRunResult : useRead(files[0], [command, chain], log),
     '',
-    ...(finished ? finishedLogLines(files[0]) : log ? logLeadLines(files, null) : []),
-    ...producerLines({ command: chain, files: named, filter: 'tail -n 40', tool: 'Read' }),
+    ...(finished ? finishedLogLines(files[0]) : log ? logLeadLines(readLog) : []),
+    ...producerLines({ command: chain, files: named, filter: 'tail -n 40', then: `the Read tool on ${named[0]}` }),
     'Instead, call a tool, not Bash:',
     `  Read tool: file_path ${JSON.stringify(files[0])}, offset and limit for the lines wanted (the end of a file: its last lines by offset).`,
-    ...(log || finished ? [] : [`  ${grepToolCall(files, null)}`]),
     `  ${chainedLine(command, chain)}`,
     `To search it: node "${q}" code <text> --dir ${quote(files[0])}.`,
     '',
     "Still allowed: filtering a command's own output (cargo test 2>&1 | tail -20), tail -f / -F following a running log,",
-    'files in a session scratchpad or outside every adopted repo.',
+    `${STILL_ALLOWED}.`,
     '',
   ].join('\n');
 }
@@ -203,12 +203,15 @@ const LOG_FILE = /\.(?:log|txt|out|err)$|(?:^|[\\/])target[\\/]/i;
 const isLog = (files) => files.some((f) => LOG_FILE.test(f));
 // The lines of a test log that say how a run went, and the lines after each hit that carry the assertion (KIT-T1648).
 export const TEST_LOG_PATTERN = 'FAIL|panicked|test result';
-const LOG_AFTER_LINES = 5;
+const LOG_CONTEXT_LINES = 5;
 
-// A saved log or build output leads with the Grep tool on that one file, then the Read tool and the inline filter.
-const logLeadLines = (files, pattern) => [
-  'This is a log or build output. FIRST: the Grep tool on that one file, in a call of its own after the Bash call that wrote it:',
-  `  ${grepToolCall(files, pattern || TEST_LOG_PATTERN, { after: LOG_AFTER_LINES })}`,
+// What the gate leaves open: a grep on a remote host, a command's own output (stated beside it) and any path outside every registered codebase.
+const STILL_ALLOWED = "a grep on a remote host (ssh host 'grep ...') and any path outside every registered codebase (scratchpads, temp dirs, home files)";
+
+// A saved log or build output leads with q code on that one file, then the Read tool and the inline filter.
+const logLeadLines = (exact) => [
+  'This is a log or build output. FIRST: q code on that one file (it scans any file on demand), in a call of its own after the Bash call that wrote it:',
+  `  ${exact}`,
   "  or the Read tool (offset, limit); next time filter the producing command inline (cargo test 2>&1 | grep -E 'FAIL|panicked|test result').",
   '',
 ];
@@ -218,7 +221,7 @@ const logLeadLines = (files, pattern) => [
 const lineReadLeadLines = (file, chain) => [
   'This reads lines of a log, not a search. FIRST, a tool call of its own:',
   `  Read tool: file_path ${JSON.stringify(file)}, ${readRange(chain, file) || 'offset and limit for the lines wanted'}  (Read numbers each line and cuts a long one itself).`,
-  '  To find lines first: the Grep tool on that file with the pattern, output_mode "content", -n.',
+  '  To find lines first: q code <text> --dir <that file> (-C 2 for context).',
   '',
 ];
 
@@ -252,27 +255,28 @@ export function oneFileMsg(call) {
   const log = isLog(files);
   const pattern = searchedPattern(call);
   const lineRead = log && files.length === 1 && Boolean(call.filter) && !call.pattern;
+  const testLog = log && !lineRead && !pattern;
+  const exact = equivalentLine({ ...call, pattern: testLog ? TEST_LOG_PATTERN : pattern, regex: call.regex || testLog });
   return [
     '',
     lineRead ? 'BLOCKED: a line read of a named log with a text tool (the Read tool shows any line range of it).'
       : 'BLOCKED: a pattern search of a named file with a text tool (q code searches any file; Read shows it).',
     `  ${trunc(command)}`,
     '',
-    lineRead ? useRead(files[0], [chain], log) : useSearch(files, pattern, log),
+    lineRead ? useRead(files[0], [chain], log) : useSearch(exact, log),
     '',
-    ...(lineRead ? lineReadLeadLines(files[0], chain) : log ? logLeadLines(files, pattern) : []),
-    ...producerLines({ command: chain, files: named, filter: call.filter || `grep -E ${quote(pattern || '<pattern>')}`, tool: call.filter && !call.pattern ? 'Read' : 'Grep' }),
-    'Instead, call a tool, not Bash:',
-    ...(log ? [] : [`  ${grepToolCall(files, pattern)}`]),
+    ...(lineRead ? lineReadLeadLines(files[0], chain) : log ? logLeadLines(exact) : []),
+    ...producerLines({ command: chain, files: named, filter: call.filter || `grep -E ${quote(pattern || '<pattern>')}`, then: call.filter && !call.pattern ? `the Read tool on ${named[0]}` : exact }),
+    `Exact equivalent:  ${exact}`,
+    ...(files.length > 1 ? ['  --dir takes one path: run it once per file, or scope with --path <dir> when they share one.'] : []),
+    'To read lines of it, call the Read tool, not Bash:',
     `  Read tool: file_path ${JSON.stringify(files.length === 1 ? files[0] : '<file>')}, offset and limit for a line range.`,
     `  ${chainedLine(command, chain)}`,
-    `Exact equivalent:  ${equivalentLine(call)}`,
-    ...(files.length > 1 ? ['  --dir takes one path: run it once per file, or scope with --path <dir> when they share one.'] : []),
     '',
-    'Reading a file or a line range is the Read tool (offset, limit); searching one file is the Grep tool.',
+    'Reading a file or a line range is the Read tool (offset, limit); searching it is q code --dir.',
     `Logs, build output, gitignored or sibling-checkout files: node "${q}" code <text> --dir <path> [-c|-l] [-i] [--regex] [-C 2].`,
     "Still allowed: filtering a command's own output (cargo test 2>&1 | grep -E 'test result|FAILED' | tail -20),",
-    'files in a session scratchpad or outside every adopted repo, and the Grep tool on ONE file.',
+    `${STILL_ALLOWED}.`,
     'The end of a broker run: `tail -n 0 -F target/broker/finished.log | grep --line-buffered -E "<run ids>"` in one Monitor (docs/wait-rule.md).',
     'If q ERRORS or answers wrongly: HARD STOP — `cap bug <what failed>`, then fix it (KIT-T236).',
     '',

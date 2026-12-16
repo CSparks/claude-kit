@@ -132,7 +132,7 @@ try {
   const catHead = exact('cat crates/x/src/lib.rs | head -40');
   ok('KIT-T1657: the cat-into-head block leads with the Read tool on the fed file', /line-range read/.test(catHead) && catHead.indexOf('Read tool: file_path "crates/x/src/lib.rs"') > 0 && catHead.indexOf('Read tool: file_path') < catHead.indexOf('To search it'), catHead);
   const catLogTail = exact('cat target/out.txt | tail -n 30');
-  ok('KIT-T1657: a cat of a log into tail leads with the Grep tool on that log', catLogTail.indexOf('Grep tool: pattern "FAIL|panicked|test result", path "target/out.txt"') > 0 && catLogTail.indexOf('Grep tool: pattern') < catLogTail.indexOf('Read tool: file_path'), catLogTail);
+  ok('KIT-T1657: a cat of a log into tail leads with q code on that log', catLogTail.indexOf("code 'FAIL|panicked|test result' --regex --dir target/out.txt") > 0 && catLogTail.indexOf("code 'FAIL|panicked|test result'") < catLogTail.indexOf('Read tool: file_path'), catLogTail);
   ok('the PowerShell block names the pattern and --dir', /code fn --regex --dir 'crates\\x\\src\\lib\.rs'\n/.test(gate('Select-String -Path crates\\x\\src\\lib.rs -Pattern fn', 'PowerShell').out));
   const regBlock = exact('grep -n reset_forces ~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bevy_pbr-0.16.0/src/lib.rs');
   ok('a registry file names q code --registry <crate>', /code reset_forces --registry bevy_pbr-0\.16\.0\n/.test(regBlock));
@@ -145,8 +145,8 @@ try {
   const written = exact('node hooks/x.test.mjs > target/t1594-before.txt 2>&1; echo exit=$?; grep -E "FAIL|passed" target/t1594-before.txt | head');
   ok('KIT-T1439: a log written and grepped in one chain leads with "Nothing ran" and the one-call filter of the producer',
     /Nothing ran: the gate refuses the whole command/.test(written) && written.includes("One call, the producer's own output filtered:  node hooks/x.test.mjs 2>&1 | grep -E 'FAIL|passed'"));
-  ok('KIT-T1439: it also names the keep-the-log route, producer then the Grep tool',
-    written.includes('Or keep the log: run  node hooks/x.test.mjs > target/t1594-before.txt 2>&1; echo exit=$?  then the Grep tool on target/t1594-before.txt.'));
+  ok('KIT-T1439: it also names the keep-the-log route, producer then the q code call on the log',
+    /Or keep the log: run {2}node hooks\/x\.test\.mjs > target\/t1594-before\.txt 2>&1; echo exit=\$\? {2}then node ".*q\.mjs" code .*--dir target\/t1594-before\.txt\./.test(written));
   const afterCdChain = exact('cd crates && mkdir -p target && node x.test.mjs > target/t.txt 2>&1; echo exit=$?; grep -E "FAIL|passed" target/t.txt');
   ok('KIT-T1439: the rewrite keeps the segments ahead of the producer (a leading cd and mkdir)',
     afterCdChain.includes("cd crates && mkdir -p target && node x.test.mjs 2>&1 | grep -E 'FAIL|passed'"));
