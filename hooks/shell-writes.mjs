@@ -16,13 +16,15 @@
 // the file and no overlapping call of another agent is credited (lib/shell-claims.mjs, KIT-T1721).
 // A file the call's own `>` / `>>` redirect names counts for its repo even when the call ran in another repo (KIT-T1479).
 // A repo with no .ai/ keeps only the call's start stamp, so the files a call that adopts it writes are credited too (KIT-T1960).
+// A submodule pointer a call's checkout, switch, pull, merge, reset or submodule update moved counts for the session (KIT-T961).
 // Fails open on any error; never blocks.
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { payload, git, gitRoot, adopted, readTurnState, writeTurnState } from './lib.mjs';
 import { clearTurnState } from './lib/turn-state.mjs';
-import { recordSessionPath, repoRelative } from './turn-writes.mjs';
+import { recordSessionPath, recordSubmoduleActivity, repoRelative } from './turn-writes.mjs';
+import { movedSubmodulePins, snapshotSubmodulePins } from './lib/submodule-moves.mjs';
 import { redirectedFiles } from './lib/redirect-writes.mjs';
 import { gitRootOfFile } from './lib/paths.mjs';
 import { payloadStartDir } from './lib/shell-cwd.mjs';
@@ -85,19 +87,30 @@ export const movedPaths = (porcelain) => movedPairs(porcelain).flatMap(({ dest, 
 const changedByMoveOrRemoval = (porcelain) => [...deletedPaths(porcelain), ...movedPaths(porcelain)];
 const statusOf = (root) => git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], root);
 
+// A submodule pointer this call moved is the session's own in the superproject (KIT-T961); the call may run inside the
+// submodule, where no status of the superproject sees it.
+function creditSubmodulePins(p, sid, key, isPost) {
+  try {
+    const call = { command: String((p.tool_input && p.tool_input.command) || ''), shell: shellOfTool(p.tool_name), cwd: payloadStartDir(p), session: sid, key };
+    if (isPost) movedSubmodulePins(call).forEach((subRoot) => recordSubmoduleActivity(subRoot, sid));
+    else snapshotSubmodulePins(call);
+  } catch { /* the ledger is best-effort */ }
+}
+
 try {
   const p = await payload();
   const sid = p.session_id;
   if (!sid) process.exit(0);
+  const key = String(p.tool_use_id || 'call');
+  const isPost = p.hook_event_name === 'PostToolUse' || (p.hook_event_name === undefined && p.tool_response !== undefined);
+  creditSubmodulePins(p, sid, key, isPost);
   const root = gitRoot();
   if (!root) process.exit(0);
 
   const slot = slotOf(sid);
-  const key = String(p.tool_use_id || 'call');
   const now = Date.now();
   const state = readTurnState(root, slot) || {};
   const starts = Object.fromEntries(Object.entries(state.starts || {}).filter(([, t]) => now - t < START_MAX_AGE_MS));
-  const isPost = p.hook_event_name === 'PostToolUse' || (p.hook_event_name === undefined && p.tool_response !== undefined);
 
   const removedBefore = Object.fromEntries(Object.entries(state.removed || {}).filter(([k]) => k in starts));
 
