@@ -12,9 +12,10 @@
 //   - the command word and the inline program of `python -c "<code>"` / `node -e "<code>"` led by the interpreter itself, when
 //     nothing pipes or redirects into the segment and the code cannot reach a shell (SHELL_CAPABLE): the inline-code judge reads
 //     that program (shell-write-scan.mjs), and a `<` or `|` inside it is an operator of its own language;
-//   - the interpreter word and the script file of `node a.mjs` / `python a.py`, alone or behind `timeout <duration>`, on a line where
-//     nothing is fed at all: every pipe ends in a reader, and no heredoc, `<` redirect, group or substitution stands in it. The
-//     script's own code is a file the line does not write; the mention is no stdin feed to read.
+//   - the interpreter word and the script file of `node a.mjs` / `python a.py`, alone, after a loop's `do`, or behind `timeout
+//     <duration>`, with at most bare no-argument flags (`--no-warnings`, `-I`) between them, on a line where nothing is fed at all:
+//     every pipe ends in a reader, and no heredoc, `<` redirect, group or substitution stands in it. The script's own code is a
+//     file the line does not write; the mention is no stdin feed to read (KIT-T2003, KIT-T2004).
 // A word holding a substitution (`$(`, a backtick, `<(`, `>(`) is shell code and never inert.
 
 import { lex } from './shell-lexer.mjs';
@@ -28,6 +29,10 @@ export const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
 export const READER = /^(?:grep|egrep|fgrep|rg|ag|ack|cat|less|more|head|tail|wc|ls|stat|file|diff|cmp)$/i;
 const PIPE_FILTER = /^cut$/i;
 const SCRIPT_FILE = /\.(?:[cm]?js|pyw?)$/i;
+const SCRIPT_START = /^[^$`-]/;
+const NODE_FLAG = /^--(?:no-warnings|no-deprecation|trace-warnings|enable-source-maps)$/;
+const PYTHON_FLAG = /^-[BIuOEsSq]+$/;
+const LOOP_LEAD = /^(?:do|then|else)$/i;
 const TIMEOUT = /^timeout$/i;
 const DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
 const FEED_KINDS = new Set(['heredoc', 'open', 'close']);
@@ -79,11 +84,19 @@ function outputRead(segments, index) {
 const feedsNothing = (tokens, segments) => !tokens.some((token) => FEED_KINDS.has(token.kind) || (token.kind === 'redirect' && token.op.includes('<')))
   && segments.every((segment) => !isPipe(segment.before) || readsOnly(commandWords(segment)[0]));
 
-/** The interpreter word and the script file of a segment that runs one, alone or behind `timeout <duration>`. */
+/**
+ * The interpreter word and the script file of a segment that runs one: after a loop's `do`, alone or behind `timeout <duration>`,
+ * with only bare no-argument flags (NODE_FLAG, PYTHON_FLAG) between them. The script word is a file name that no variable, flag or
+ * stdin dash can stand in for.
+ */
 function scriptRun(words) {
-  const skip = TIMEOUT.test(nameOf(words[0])) && DURATION.test(words[1]?.value ?? '') ? 2 : 0;
-  const [lead, script] = words.slice(skip);
-  if (!lead || !script || words.some(runsShell) || !INTERPRETER.test(nameOf(lead)) || !SCRIPT_FILE.test(script.value)) return [];
+  const body = LOOP_LEAD.test(words[0].value) ? words.slice(1) : words;
+  const skip = body[0] && TIMEOUT.test(nameOf(body[0])) && DURATION.test(body[1]?.value ?? '') ? 2 : 0;
+  const [lead, ...rest] = body.slice(skip);
+  if (!lead || words.some(runsShell) || !INTERPRETER.test(nameOf(lead))) return [];
+  const bare = NODE_LEAD.test(nameOf(lead)) ? NODE_FLAG : PYTHON_FLAG;
+  const script = rest.find((token) => !bare.test(token.value));
+  if (!script || !SCRIPT_FILE.test(script.value) || !SCRIPT_START.test(script.value)) return [];
   return [lead, script];
 }
 
