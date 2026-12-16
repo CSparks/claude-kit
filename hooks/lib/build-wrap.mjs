@@ -5,11 +5,14 @@
 // `writer` (session|agent, lib/tool-writes.mjs) is exported as CLAUDE_KIT_BUILD_WRITER so the build's hold names who started
 // it and that writer's own edits pass the write-time build guard (hooks/lib/build-write-hold.mjs, KIT-T1114).
 // `builds --wait` and `builds --run` calls carry the writer too (no shim path: their children get the shims from the worker).
+//   splitGitCalls(command, shell?) -> null, or { build, git }: the chain without its git pieces, and the git pieces alone
 // A command that runs a broker script is left alone: the broker holds its own cores and the shims would queue it twice.
 
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brokerCalls, toolCalls, usesTool } from './broker-calls.mjs';
+import { gitCalls } from './git-calls.mjs';
+import { segments } from './shell-segments.mjs';
 
 const BUILD_TOOL = /^cargo(?:-nextest|-ndk)?(?:\.exe)?$/i;
 const SHIM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'build-shims');
@@ -22,6 +25,25 @@ const safeWriter = (w) => String(w || '').replace(/[^\w.|-]/g, '_');
 const BUILDS_TOOL = /^builds(?:\.cmd)?$/i;
 const BUILDS_WRITER_FLAG = /^--(?:wait|run)\b/;
 const isBuildsWriterCall = (text) => toolCalls(text, BUILDS_TOOL).some((args) => BUILDS_WRITER_FLAG.test(args.find((w) => !/^["']/.test(w)) || ''));
+
+const isBuildPiece = (text) => usesTool(text, BUILD_TOOL) || isBuildsWriterCall(text);
+
+const joinPieces = (kept) => kept.reduce((acc, p, i) => (i === 0 ? p.text.trim() : `${acc} ${p.after} ${p.text.trim()}`), '');
+
+// splitGitCalls(command, shell) -> null when the command holds no git call, else { build, git }: the pieces of the chain
+// without a git call, and the git-only pieces, each joined by its own operators. `build` is null when a build piece also
+// holds a git call or the quoting is ambiguous: the two cannot be told apart.
+export function splitGitCalls(command, shell = 'bash') {
+  const text = String(command || '');
+  if (!gitCalls(text, { shell }).length) return null;
+  const parts = segments(text, { shell });
+  if (parts.ambiguous) return { build: null, git: null };
+  const pieces = [...parts].filter((p) => p.text.trim());
+  const isGitOnly = (p) => !isBuildPiece(p.text) && gitCalls(p.text, { shell }).length > 0;
+  const build = pieces.filter((p) => !isGitOnly(p));
+  const clean = !build.some((p) => gitCalls(p.text, { shell }).length);
+  return { build: clean ? joinPieces(build) : null, git: joinPieces(pieces.filter(isGitOnly)) };
+}
 
 export function shimmedCommand(command, toolName, shimDir = SHIM_DIR, writer = '') {
   const text = String(command || '');

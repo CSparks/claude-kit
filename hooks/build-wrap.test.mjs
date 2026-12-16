@@ -90,6 +90,32 @@ test('KIT-T1924: a non-cargo command, a background command and a payload with no
   assert.ok(!resendOf(noSession).includes('CLAUDE_KIT_BUILD_WRITER'), 'a payload with no session names no writer');
 });
 
+test('KIT-T1995: a blocked build chained with a git read resends the build alone and names the git command as its own call', () => {
+  const blocked = call({ command: 'cargo check --tests; git diff --stat' }, AGENT);
+  assert.equal(blocked.status, 2);
+  const resend = resendOf(blocked);
+  assert.match(resend, /^export CLAUDE_KIT_BUILD_WRITER='S9\|agent-3'; export PATH=".*build-shims.*"; cargo check --tests$/);
+  assert.ok(!/git/.test(resend.replace(/build-shims/g, '')), 'the printed resend holds no git command');
+  assert.match(blocked.stderr, /Call 2, the git command by itself, with no prefix:\n\ngit diff --stat\n/);
+  assert.match(blocked.stderr, /Send two calls/);
+  assert.ok(!blocked.stderr.includes('Resend the call with this prefix'), 'the whole-call wording is gone');
+  assert.equal(call({ command: resend }, AGENT).status, 0, 'the build-only resend passes');
+  const chain = resendOf(call({ command: 'cd x && cargo test 2>&1 | tail -5 && git log -1' }, AGENT));
+  assert.match(chain, /; cd x && cargo test 2>&1 \| tail -5$/);
+  const inside = call({ command: 'bash -c "cargo check; git status"' }, AGENT);
+  assert.equal(inside.status, 2);
+  assert.ok(!resendOf(inside), 'a build and a git call in one word cannot be separated: no resend is printed');
+  assert.match(inside.stderr, /Send two calls/);
+});
+
+test('KIT-T1995: a blocked build with no git command keeps the whole-call resend text', () => {
+  const blocked = call({ command: 'cargo check --tests; ls target' }, AGENT);
+  assert.equal(blocked.status, 2);
+  assert.match(blocked.stderr, /Resend the call with this prefix already in place/);
+  assert.match(resendOf(blocked), /; cargo check --tests; ls target$/);
+  assert.ok(!blocked.stderr.includes('Send two calls'));
+});
+
 test('KIT-T1930: the wait command the build-write hold prints is accepted by the build-wrap gate verbatim', () => {
   const printed = buildWaitCommand('D:/dev/x/crates/a/src/one.rs', 'S9|agent-3');
   assert.match(printed, /^export CLAUDE_KIT_BUILD_WRITER='S9\|agent-3'; builds --wait "/);
