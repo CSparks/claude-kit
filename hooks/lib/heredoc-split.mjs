@@ -16,7 +16,7 @@ import { provenInert } from './inert-code-body.mjs';
 
 const INTERPRETER_NAME = String.raw`(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
 const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
-export const INTERPRETER_MENTION = new RegExp(String.raw`(?<![\w.-])${INTERPRETER_NAME}(?![\w-])`, 'gi');
+export const INTERPRETER_MENTION = new RegExp(String.raw`(?<![\w.-])${INTERPRETER_NAME}(?![\w:-])`, 'gi');
 const NODE_LEAD = /^node/i;
 const READ_ONLY_LEAD = /^(?:grep|egrep|fgrep|rg|ag|ack|pgrep|pkill|which|whereis|type|man|echo|printf)$/i;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;

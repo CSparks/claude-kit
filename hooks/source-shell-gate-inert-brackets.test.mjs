@@ -70,6 +70,10 @@ const cutBody = splitHeredocs("python - <<'EOF'\nprint('python')\nEOF", { shell:
 check('split: a mention in a body cut as inert stays exact', cutBody && cutBody.exact === true);
 check('a shell-fed body that mentions python is judged', hits(`bash <<'EOF'\necho "${WRITE}" | python -\nEOF`).length > 0);
 
+const specifier = splitHeredocs("cd /tmp/x && cat > a.mjs <<'EOF'\nimport fs from \"node:fs\";\nconst [a] = process.argv;\nEOF", { shell: 'bash' });
+check('split: a node: module specifier in a written file body is not an interpreter mention', specifier && specifier.exact === true && !specifier.pipedCode);
+check('a written file body with a node: specifier keeps its missing-folder context (no from)', hits("cd /tmp/x-missing && cat > a.mjs <<'EOF'\nimport fs from \"node:fs\";\nEOF").every((found) => !found.from));
+
 const wrapped = splitHeredocs('echo x | sudo $PY -', { shell: 'bash' });
 check('split: a variable after a wrapper word is an unplaced command word', wrapped && wrapped.exact === false && wrapped.pipedCode);
 const wrappedOpt = splitHeredocs('echo x | env -i `which python` -', { shell: 'bash' });
