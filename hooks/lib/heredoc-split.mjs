@@ -28,9 +28,8 @@ const NODE_LEAD = /^node/i;
 const READ_ONLY_LEAD = /^(?:grep|egrep|fgrep|rg|ag|ack|pgrep|pkill|which|whereis|type|man|echo|printf)$/i;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const UNREAD_LEAD = /[$`]/;
-const WRAPPERS = /^(?:env|sudo|doas|command|builtin|exec|nohup|time|nice|ionice|timeout|stdbuf|setsid|xargs|unbuffer|chroot|runuser|su|watch|caffeinate|script|strace|ltrace|taskset|chrt|flock|busybox|winpty|cmd|start|call)$/i;
-const SUBSTITUTION_OPEN = /^(?:`|\$\()$/;
-const VARIABLE_WORD = /^\$[\w{]/;
+const WRAPPERS = /^(?:env|sudo|doas|command|builtin|exec|eval|nohup|time|nice|ionice|timeout|stdbuf|setsid|xargs|unbuffer|chroot|runuser|su|watch|caffeinate|script|strace|ltrace|taskset|chrt|flock|busybox|winpty|cmd|start|call|nsenter|unshare|systemd-run|fakeroot|fakechroot|proot|bwrap|firejail|setpriv|runas|ssh|sshpass|parallel|rlwrap|npx|pnpx|bunx|uvx|uv|pipx|poetry|pdm|hatch|conda|mamba|pyenv|nvm|fnm|volta|asdf|mise|direnv|dotenv|cross|wsl|msys2|cygwin|bash|sh|zsh|dash|ksh|pwsh|powershell|exec|gosu|su-exec|chpst|numactl|perf|valgrind|gdb|lldb|then|do|else|if|while|until|\{|!)$/i;
+const SUBSTITUTION_OPEN = /^(?:`|\$\(|<\(|>\()$/;
 const ARITHMETIC_INDEX = '$[';
 const HEREDOC_OPS = new Set(['<<', '<<-']);
 const PIPE = '|';
@@ -101,13 +100,13 @@ export function namesInterpreter(cmd, { shell = '' } = {}) {
   const { tokens } = lex(text, { shell });
   let leading = true;
   return tokens.some((token, i) => {
-    if (token.kind === 'open' && SUBSTITUTION_OPEN.test(token.raw ?? '')) return leading;
+    if (token.kind === 'open' && SUBSTITUTION_OPEN.test(token.op ?? '')) return leading;
     if (BOUNDARY.has(token.kind) || token.kind === 'open') { leading = true; return false; }
     if (token.kind !== 'word' || token.redirect) return false;
     if (interpreterAt(tokens, i)) return true;
     const lead = leading && !ASSIGNMENT.test(token.raw ?? '');
     if (lead) leading = false;
-    return lead && VARIABLE_WORD.test(token.raw ?? '');
+    return lead && UNREAD_LEAD.test(token.raw ?? '');
   });
 }
 

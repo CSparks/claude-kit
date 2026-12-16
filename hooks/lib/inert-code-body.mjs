@@ -25,8 +25,9 @@ const DENIED_IMPORTS = new Set(['os', 'sys', 'modules', 'subprocess', 'pty', 'ct
 const PYTHON_IMPORT_LINE = new RegExp(String.raw`^[ \t]*import[ \t]+(${LIST(MODULE)})[ \t]*$`);
 const PYTHON_FROM_LINE = new RegExp(String.raw`^[ \t]*from[ \t]+(${MODULE})[ \t]+import[ \t]+(${LIST(NAME)})[ \t]*$`);
 const FRAME_NAME = String.raw`\b(?:gi|cr|ag|tb|f|co)_\w+`;
-const PYTHON_NAMES = new RegExp(String.raw`\b(?:getattr|setattr|delattr|vars|globals|locals|eval|exec|compile|breakpoint|attrgetter|methodcaller|help|currentframe|_getframe|get_field|get_value|vformat)\b|\._|\b__(?!(?:name|main|file|doc|version)__)\w+__|${FRAME_NAME}`);
-const PYTHON_ATTRIBUTES = new RegExp(String.raw`\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile|fork\w*|modules|${[...DENIED_IMPORTS].filter((name) => name !== 'platform').join('|')})\b`);
+const PYTHON_NAMES = new RegExp(String.raw`\b(?:getattr|setattr|delattr|vars|globals|locals|eval|exec|compile|breakpoint|attrgetter|methodcaller|help|currentframe|_getframe|get_field|get_value|vformat|get_type_hints|get_annotations|ForwardRef|evaluate|eval_type|_eval_type|TypeAliasType)\b|\._|\b__(?!(?:name|main|file|doc|version)__)\w+__|${FRAME_NAME}`);
+const DENIED_NAMES = [...DENIED_IMPORTS].filter((name) => name !== 'os' && name !== 'sys' && name !== 'platform').join('|');
+const PYTHON_ATTRIBUTES = new RegExp(String.raw`\.\s*(?:os|sys)\b|\b(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile|fork\w*|modules|${DENIED_NAMES})\b`);
 const OS_USE = new RegExp(String.raw`\bos\b(?!\.(?:${OS_SAFE})\b)`);
 const SYS_USE = new RegExp(String.raw`\bsys\b(?!\.(?:${SYS_SAFE})\b)`);
 const root = (name) => name.split('.')[0];
@@ -45,8 +46,10 @@ function pythonStatement(line) {
   return PYTHON_FROM.has(root(module));
 }
 
+const hasUnsafeEscape = (code) => /\\/.test(code.replace(SAFE_ESCAPE, ''));
+
 function pythonInert(code) {
-  if (NON_ASCII.test(code) || CONTINUATION.test(code)) return false;
+  if (NON_ASCII.test(code) || CONTINUATION.test(code) || hasUnsafeEscape(code)) return false;
   const lines = code.split(/\r?\n/);
   if (!lines.filter((line) => IMPORT_WORD.test(line)).every(pythonStatement)) return false;
   const rest = lines.filter((line) => !IMPORT_WORD.test(line)).join('\n');
@@ -88,7 +91,7 @@ function nodeImportsSafe(code) {
 }
 
 function nodeInert(code) {
-  if (NON_ASCII.test(code) || CONTINUATION.test(code) || /\\/.test(code.replace(SAFE_ESCAPE, ''))) return false;
+  if (NON_ASCII.test(code) || CONTINUATION.test(code) || hasUnsafeEscape(code)) return false;
   if (NODE_NAMES.test(code)) return false;
   return bracketsSafe(code, NODE_KEY) && nodeImportsSafe(code);
 }
