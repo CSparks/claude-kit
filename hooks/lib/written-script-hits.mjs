@@ -53,17 +53,32 @@ function writtenScripts(parts, shell, split) {
 
 const readsFile = (words, path) => words.some((word) => !word.output && !word.value.startsWith('-') && sameFile(word.value, path));
 
-/** Every copy of a written file, found through the line's copy, move and link segments, is a written file with the same text. */
-function withCopies(scripts, words) {
+const isOperand = (word) => !word.output && !word.value.startsWith('-');
+const leadOf = (words) => words.filter((word) => isOperand(word) && !word.redirect).find((word) => !ASSIGNMENT.test(word.value))?.value ?? '';
+
+/** The files a pipeline unit writes besides its copies: each output redirect target and each operand of a tee. */
+function unitOutputs(unitWords) {
+  const redirected = unitWords.filter((word) => word.output).map((word) => word.value);
+  const teed = unitWords.flatMap((word, i) => (/^tee$/i.test(fileName(word.value)) && isOperand(word) ? unitWords.slice(i + 1).filter(isOperand).map((next) => next.value) : []));
+  return [...redirected, ...teed];
+}
+
+/** Every copy of a written file is a written file with the same text: a copy, move or link segment, and any pipeline unit that reads it and writes a file. */
+function withCopies(scripts, words, units) {
   const all = [...scripts];
+  const add = (path, script) => { if (!all.some((s) => s.path === path && s.body === script.body)) all.push({ path, body: script.body, segment: script.segment }); };
   for (let pass = 0; pass < words.length; pass++) {
     for (const segment of words) {
-      const operands = segment.filter((word) => !word.output && !word.value.startsWith('-'));
-      const lead = operands.find((word) => !ASSIGNMENT.test(word.value))?.value ?? '';
-      if (!COPIER.test(lead) || operands.length <= 2) continue;
-      const target = operands.at(-1).value;
+      const operands = segment.filter(isOperand);
+      if (!COPIER.test(leadOf(segment)) || operands.length <= 2) continue;
       for (const script of all.slice()) {
-        if (operands.slice(1, -1).some((word) => sameFile(word.value, script.path)) && !all.some((s) => s.path === target)) all.push({ path: target, body: script.body, segment: script.segment });
+        if (operands.slice(1, -1).some((word) => sameFile(word.value, script.path))) add(operands.at(-1).value, script);
+      }
+    }
+    for (const unit of units) {
+      const unitWords = unit.flatMap((index) => words[index]);
+      for (const script of all.slice()) {
+        if (unitWords.some((word) => isOperand(word) && sameFile(word.value, script.path))) unitOutputs(unitWords).forEach((path) => add(path, script));
       }
     }
   }
@@ -73,7 +88,7 @@ function withCopies(scripts, words) {
 /** The interpreter kinds ('python', 'node', 'shell') the pipeline that holds a segment runs the file with. */
 function runKinds(unitText, segmentWords, path) {
   const lead = segmentWords.filter((word) => !word.redirect).find((word) => !ASSIGNMENT.test(word.value))?.value ?? '';
-  const direct = lead && !READER.test(lead) && !COPIER.test(lead) && sameFile(lead, path) && FILE_LEAD.test(lead);
+  const direct = lead && !READER.test(lead) && !COPIER.test(lead) && sameFile(lead, path);
   return [PYTHON.test(unitText) && 'python', NODE.test(unitText) && 'node', (SHELL.test(unitText) || direct) && 'shell'].filter(Boolean);
 }
 
@@ -86,36 +101,43 @@ function unreadLine(raw, parts, options, startDir, blind) {
   return [...code, ...(trigger ? [unreadHit(options.ambiguous, ambiguity)] : [])];
 }
 
+/** The pipeline units of the line: each a list of consecutive segment indexes joined by `|`. */
+function pipelineUnits(parts) {
+  const units = [];
+  parts.forEach((segment, index) => {
+    if (index > 0 && segment.after === '|') units.at(-1).push(index);
+    else units.push([index]);
+  });
+  return units;
+}
+
 export function writtenScriptHits(raw, parts, options, scan, startDir, blind) {
   const { shell = '', codeHit } = options;
-  const split = splitHeredocs(raw, { shell });
-  if (!split) return unreadLine(raw, parts, options, startDir, blind);
+  const read = splitHeredocs(raw, { shell });
+  const split = read || { heredocs: [] };
+  const unread = read ? [] : unreadLine(raw, parts, options, startDir, blind);
   const assigned = assignedValues(parts, shell);
   const words = parts.map((segment) => wordsOf(segment.text, assigned.get(segment), shell));
-  const scripts = withCopies(writtenScripts(parts, shell, split), words);
-  if (!scripts.length) return [];
-  const unitOf = (index) => {
-    let first = index;
-    let last = index;
-    while (first > 0 && parts[first].after === '|') first--;
-    while (last + 1 < parts.length && parts[last + 1].after === '|') last++;
-    return parts.slice(first, last + 1).map((segment) => segment.text).join(' | ');
-  };
+  const units = pipelineUnits(parts);
+  const scripts = withCopies(writtenScripts(parts, shell, split), words, units);
+  if (!scripts.length) return unread;
+  const unitOf = (index) => units.find((unit) => unit.includes(index)).map((member) => parts[member].text).join(' | ');
   const seen = new Set();
-  return parts.flatMap((segment, index) => {
+  const found = parts.flatMap((segment, index) => {
     const dir = commandCwd(raw, startDir, { upto: index, shell });
     return scripts.flatMap(({ path, body, segment: writer }, which) => {
       if (writer === index) return [];
       const resolved = expandVariables(path, assigned.get(segment), shell);
       const kinds = readsFile(words[index], resolved) ? runKinds(unitOf(index), words[index], resolved) : [];
-      const key = `${which}:${dir}`;
+      const key = `${which}:${dir}:${kinds.join()}`;
       if (!kinds.length || seen.has(key)) return [];
       seen.add(key);
-      const code = listed(codeHit(body)).map((found) => ({ ...found, from: found.from || dir }));
+      const code = listed(codeHit(body)).map((hit) => ({ ...hit, from: hit.from || dir }));
       const inert = kinds.every((kind) => kind !== 'shell' && provenInert(body, kind));
       const text = inert ? [] : scan(body, { ...options, cwd: dir, codeFed: false, outer: null })
-        .map((found) => ({ ...found, from: found.from || commandCwd(body, dir, { upto: found.segment, shell }) }));
+        .map((hit) => ({ ...hit, from: hit.from || commandCwd(body, dir, { upto: hit.segment, shell }) }));
       return [...code, ...text];
     });
   });
+  return [...unread, ...found];
 }

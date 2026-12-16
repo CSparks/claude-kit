@@ -57,6 +57,21 @@ const NAMED = [
 ];
 for (const [name, command] of NAMED) check(`written then run, names resolved: ${name}`, hits(command).length > 0);
 
+const UNREAD = "cat <<'EOF'\nx = $[1]\nEOF";
+const T1982 = [
+  ['a quoted redirect script beside an unreadable heredoc', `echo "${COPY}" > /tmp/t1982-a.sh\n${UNREAD}\nbash /tmp/t1982-a.sh`],
+  ['a quoted redirect script on a line the lexer cannot read, no heredoc', `echo "${COPY}" > /tmp/t1982-n.sh; echo $[1 + 2]; bash /tmp/t1982-n.sh`],
+  ['a script run by an inert interpreter and then by a shell', `${heredoc('/tmp/t1982-b.sh', COPY)}\npython /tmp/t1982-b.sh\nbash /tmp/t1982-b.sh`],
+  ['a copy onto a path another body already writes', `${heredoc('/tmp/t1982-c.sh', COPY)}\n${heredoc('/tmp/t1982-d.sh', 'echo hi')}\ncp /tmp/t1982-c.sh /tmp/t1982-d.sh && bash /tmp/t1982-d.sh`],
+  ['a run by a bare relative name after a cd', `${heredoc('/tmp/t1982-e.sh', COPY)}\ncd /tmp && PATH=.:$PATH t1982-e.sh`],
+  ['a run by a bare relative name', `${heredoc('t1982-f.sh', COPY)}\nPATH=.:$PATH t1982-f.sh`],
+  ['a copy made by a redirect', `${heredoc('/tmp/t1982-g.sh', COPY)}\ncat /tmp/t1982-g.sh > /tmp/t1982-h.sh; bash /tmp/t1982-h.sh`],
+  ['a copy made by a filter and a redirect', `${heredoc('/tmp/t1982-i.sh', COPY)}\nsed 's/x/y/' /tmp/t1982-i.sh > /tmp/t1982-j.sh; bash /tmp/t1982-j.sh`],
+  ['a copy made through tee', `${heredoc('/tmp/t1982-k.sh', COPY)}\ncat /tmp/t1982-k.sh | tee /tmp/t1982-l.sh >/dev/null; bash /tmp/t1982-l.sh`],
+  ['a copy made with a target directory option', `${heredoc('/tmp/t1982-m.sh', COPY)}\ncp -t /tmp/t1982-dir /tmp/t1982-m.sh && bash /tmp/t1982-dir/t1982-m.sh`],
+];
+for (const [name, command] of T1982) check(`written then run, closed: ${name}`, hits(command).length > 0);
+
 const CLEAN = [
   ['a pipeline that reads the file and counts it', `${SHELL_BODY}\ncat /tmp/t1976-x.sh | wc -l`],
   ['a pipeline that reads the file into a search', `${PY_BODY}\ncat /tmp/t1976-x.py | grep import`],
