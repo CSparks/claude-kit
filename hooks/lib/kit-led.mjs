@@ -15,7 +15,7 @@ import { isKitRuntimeScript } from './kit-runtime-script.mjs';
 import { nodeScriptPath } from './node-args.mjs';
 import { shellArgs } from './shell-segments.mjs';
 
-export const KIT_TOOL = /^(?:t|cap|rem|q|asked|code-graph)$/i;
+export const KIT_TOOL = /^(?:t|cap|rem|q|asked|code-graph|gate-strictness)$/i;
 const PATH_SEPARATOR = /[\\/]/;
 const SCRIPT_VARIABLE = /^\$\{?\w+\}?$/;
 const NODE = /^node$/i;

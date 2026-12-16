@@ -18,6 +18,7 @@ import { leaderValues } from './variable-leader.mjs';
 import { withOuter } from './outer-values.mjs';
 import { provenInert } from './inert-code-body.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
+import { blankSpans, inertSpans } from './inert-spans.mjs';
 
 const FEEDS_STDIN = /[<|]/;
 const SPAN_LENGTH = 80;
@@ -27,10 +28,11 @@ const listed = (found) => [].concat(found || []);
 /** The blocking hit for text the scan cannot read: the gate's own ambiguity hit when it gave a builder, else a generic one. */
 export const unreadHit = (ambiguous, ambiguity) => (ambiguous ? ambiguous(ambiguity) : { path: UNREAD_PATH, ambiguous: true, ambiguity });
 
-/** A pipe or input redirect stands in the text and an interpreter is named, in the raw text or by the lexer, or a feed is not placed exactly; `raw` is the line before the data-heredoc cut. */
+/** A pipe or input redirect stands in the text and an interpreter is named, in the raw text or by the lexer, or a feed is not placed exactly; `raw` is the line before the data-heredoc cut. Text that feeds nothing (inertSpans) is left out of the first two tests. */
 export function feedsCode(text, shell = '', raw = text) {
-  if (!FEEDS_STDIN.test(text)) return false;
-  if (new RegExp(INTERPRETER_MENTION.source, 'i').test(text)) return true;
+  const open = blankSpans(text, inertSpans(text, { shell }));
+  if (!FEEDS_STDIN.test(open)) return false;
+  if (new RegExp(INTERPRETER_MENTION.source, 'i').test(open)) return true;
   const split = splitHeredocs(raw, { shell });
   if (!split) return namesInterpreter(raw, { shell });
   return split.codeAts.length > 0 || split.pipedCode || !split.exact;

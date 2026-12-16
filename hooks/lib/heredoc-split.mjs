@@ -4,8 +4,8 @@
 //   bare: the line without the body of each heredoc whose command is node or python and whose body is provenInert; every other
 //   body stays in it. expanded: those bodies whose delimiter is unquoted (the shell runs their `$(...)`), `at` the segment index of
 //   the line that opened them. codeAts: the segment index of each segment a heredoc, a here-string, a `<` redirect or a pipe feeds
-//   when an interpreter word stands anywhere in it. exact: every interpreter mention of the line stands in such a segment; when it
-//   does not (`sh -c "python -"`, a loop reading the pipe) the indexes miss code. pipedCode: a pipe feeds a segment that runs an
+//   when an interpreter word stands anywhere in it. exact: every interpreter mention of the line stands in such a segment, a cut
+//   body or text that feeds nothing (inert-spans.mjs: kit verb prose, a lone `python -c` program); when it does not (`sh -c "python -"`, a loop reading the pipe) the indexes miss code. pipedCode: a pipe feeds a segment that runs an
 //   interpreter. null whenever a form is not read exactly (a lexer mark, a delimiter the lexer and the span reader disagree on, no
 //   terminator).
 
@@ -13,9 +13,8 @@ import { lex } from './shell-lexer.mjs';
 import { heredocDelimiter, terminates } from './shell-lexer-spans.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 import { provenInert } from './inert-code-body.mjs';
+import { INTERPRETER, inertSpans } from './inert-spans.mjs';
 
-const INTERPRETER_NAME = String.raw`(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
-const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
 const NODE_NAME = String.raw`node(?:js)?(?:\.exe)?`;
 const OTHER_NAME = String.raw`(?:python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
 const IMPORT_QUOTE = String.raw`(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*['"\`]`;
@@ -168,10 +167,11 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
   }
   if (pending.length) return null;
   const bare = cuts.reduceRight((rest, [from, to]) => rest.slice(0, from) + rest.slice(to), text);
-  const covered = (at) => recorded.some(([from, to]) => at >= from && at < to);
-  const inCut = (at) => cuts.some(([from, to]) => at >= from && at < to);
-  const loose = tokens.some((token, i) => interpreterAt(tokens, i) && !inCut(token.start) && !covered(token.start))
-    || [...text.matchAll(INTERPRETER_MENTION)].some((mention) => !inCut(mention.index) && !covered(mention.index));
+  const inert = inertSpans(text, { shell });
+  const inRanges = (ranges, at) => ranges.some(([from, to]) => at >= from && at < to);
+  const placed = (at) => inRanges(cuts, at) || inRanges(inert, at) || inRanges(recorded, at);
+  const loose = tokens.some((token, i) => interpreterAt(tokens, i) && !placed(token.start))
+    || [...text.matchAll(INTERPRETER_MENTION)].some((mention) => !placed(mention.index));
   const exact = !unplaced && !loose;
   return { bare, expanded, heredocs, codeAts: [...fedAts], exact, pipedCode: pipedCode || !exact };
 }

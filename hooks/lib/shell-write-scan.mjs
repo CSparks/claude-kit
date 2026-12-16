@@ -55,6 +55,7 @@ import { fromCommandWordOn } from './command-word.mjs';
 import { withOuter } from './outer-values.mjs';
 import { runsCode } from './powershell-runs-code.mjs';
 import { codeFedHits, feedsCode } from './code-fed-hits.mjs';
+import { READER } from './inert-spans.mjs';
 import { writtenScriptHits } from './written-script-hits.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 import { copyVariable } from './copy-variable.mjs';
@@ -80,7 +81,6 @@ const BUILDS_LEAD = /^builds(?:\.cmd)?$/i;
 const RUN_FLAG = '--run';
 
 export { KIT_TOOL, kitLed };
-const READER = /^(?:grep|egrep|fgrep|rg|ag|ack|cat|less|more|head|tail|wc|ls|stat|file|diff|cmp)$/i;
 const WRITING_CMD = /^(?:rm|rd|del|erase|ren|rename|rmdir|unlink|tee|touch|truncate|remove-item|rename-item|new-item|set-content|add-content|out-file|clear-content)$/i;
 const TOUCH_CMD = /^touch$/i;
 // echo and printf only print their arguments: a write-tool word among them is text, and only the substitutions outside
