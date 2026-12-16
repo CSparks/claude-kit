@@ -5,7 +5,7 @@
 
 import { provenInert } from './lib/inert-code-body.mjs';
 import { feedsCode } from './lib/code-fed-hits.mjs';
-import { splitHeredocs } from './lib/heredoc-split.mjs';
+import { INTERPRETER_MENTION, splitHeredocs } from './lib/heredoc-split.mjs';
 import { shellSourceWrites } from './lib/shell-source-write.mjs';
 
 let fails = 0;
@@ -82,6 +82,20 @@ const IMAGES = [
   ['a quoted node image', `echo "${WRITE}" | docker run -i 'node:alpine'`],
 ];
 for (const [name, command] of IMAGES) check(`a container image is an interpreter feed: ${name}`, hits(command).length > 0);
+const OPEN_IMAGES = [
+  ['an image with a tag outside any list, behind sh -c', `echo "${WRITE}" | sh -c "docker run -i python:rc"`],
+  ['a quoted node image on docker.exe', `echo "${WRITE}" | docker.exe run -i "node:iron"`],
+  ['an image held in a variable', `IMG=node:iron; echo "${WRITE}" | docker run -i $IMG`],
+  ['an image tag built from a variable', `T=iron; echo "${WRITE}" | docker run -i node:$T`],
+  ['a quoted image that is not an import', `echo "${WRITE}" | docker run -i "node:fs"`],
+];
+for (const [name, command] of OPEN_IMAGES) check(`an image of any tag is an interpreter feed: ${name}`, hits(command).length > 0);
+for (const text of ["import p from 'node:path';", 'const f = require("node:fs");', "const m = await import('node:test');", 'import {a} from "node:util"']) {
+  check(`a node: specifier is no mention: ${text}`, !new RegExp(INTERPRETER_MENTION.source, 'i').test(text));
+}
+for (const text of ['x = "node:iron"', "echo 'python:rc'", 'docker run node:alpine', "img = 'node:path'", 'from python:rc']) {
+  check(`outside an import, a mention stands: ${text}`, new RegExp(INTERPRETER_MENTION.source, 'i').test(text));
+}
 check('a node image feed is recorded as a fed interpreter by position', splitHeredocs('echo x | docker run -i node:22', { shell: 'bash' }).codeAts.join() === '1');
 check('an image of another tool stays no interpreter', splitHeredocs('echo x | docker run -i redis:7', { shell: 'bash' }).exact === true);
 check('a node: specifier in single quotes in a body is no mention', splitHeredocs("cat > a.mjs <<'EOF'\nimport p from 'node:path';\nEOF", { shell: 'bash' }).exact === true);

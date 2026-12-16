@@ -16,11 +16,14 @@ import { provenInert } from './inert-code-body.mjs';
 
 const INTERPRETER_NAME = String.raw`(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
 const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
-const IMAGE_TAGS = 'alpine|slim|latest|current|lts|bullseye|bookworm|buster|jessie|stretch|trixie|bionic|focal|jammy|noble|windowsservercore|nanoserver';
-const QUOTED_SPECIFIER = String.raw`(?!:(?!(?:${IMAGE_TAGS})['"\`])[a-z_][\w/]*['"\`])`;
-export const INTERPRETER_MENTION = new RegExp(String.raw`(?<![\w.-])${INTERPRETER_NAME}(?![\w-])${QUOTED_SPECIFIER}`, 'gi');
+const NODE_NAME = String.raw`node(?:js)?(?:\.exe)?`;
+const OTHER_NAME = String.raw`(?:python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
+const IMPORT_QUOTE = String.raw`(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*['"\`]`;
+const SPECIFIER_TAIL = String.raw`:[\w/]+['"\`]`;
+// A node mention is exempt only as a module specifier: a quote that follows from, import or require( , then node:word and the closing quote.
+export const INTERPRETER_MENTION = new RegExp(String.raw`(?<![\w.-])(?:(?<!${IMPORT_QUOTE})${NODE_NAME}(?![\w-])|${NODE_NAME}(?![\w-])(?!${SPECIFIER_TAIL})|${OTHER_NAME}(?![\w-]))`, 'gi');
 const IMAGE_WORD = /(?:^|\/)(?:node(?:js)?|python[\d.]*|pypy[\d.]*)(?::[\w.-]+)?$/i;
-const CONTAINER_RUNNER = /^(?:docker|podman|nerdctl)$/i;
+const CONTAINER_RUNNER = /^(?:docker|podman|nerdctl)(?:\.exe)?$/i;
 const NODE_LEAD = /^node/i;
 const READ_ONLY_LEAD = /^(?:grep|egrep|fgrep|rg|ag|ack|pgrep|pkill|which|whereis|type|man|echo|printf)$/i;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
@@ -61,7 +64,8 @@ function segmentWords(tokens, index) {
   const unread = [lead, ...wrapped].some((token) => token && UNREAD_LEAD.test(token.raw ?? ''));
   const container = words.some((token) => CONTAINER_RUNNER.test(nameOf(token)));
   const interpreters = words.filter((token) => isInterpreterWord(token) || (container && IMAGE_WORD.test(token.value)));
-  return { lead: lead ? nameOf(lead) : '', unread, interpreters };
+  const unreadImage = container && words.some((token) => UNREAD_LEAD.test(token.raw ?? ''));
+  return { lead: lead ? nameOf(lead) : '', unread: unread || unreadImage, interpreters };
 }
 
 /** True when the token at `index` names an interpreter: its own name, or a node or python image word of a docker, podman or nerdctl segment. */
