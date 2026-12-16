@@ -5,13 +5,16 @@
 //   inertSpans(text, { shell }) -> [[start, end)]: UTF-16 ranges whose `<`, `|` and interpreter names are text, not a feed
 //   blankSpans(text, spans)     -> the text with each range blanked (same length)
 //
-// Proven from the lexer's words, never guessed: a line the lexer marks, and any PowerShell line, gives none. Two forms, each in a
-// segment whose output goes nowhere or only through READER programs:
+// Proven from the lexer's words, never guessed: a line the lexer marks, and any PowerShell line, gives none. Three forms, each in a
+// segment whose output goes nowhere or only through READER programs (and `cut`):
 //   - each quoted argument of a kit verb (KIT_TOOL: `t`, `cap`, `q`, `gate-strictness`) typed bare as the segment's command
 //     word: the verb stores the text and never runs it;
 //   - the command word and the inline program of `python -c "<code>"` / `node -e "<code>"` led by the interpreter itself, when
 //     nothing pipes or redirects into the segment and the code cannot reach a shell (SHELL_CAPABLE): the inline-code judge reads
-//     that program (shell-write-scan.mjs), and a `<` or `|` inside it is an operator of its own language.
+//     that program (shell-write-scan.mjs), and a `<` or `|` inside it is an operator of its own language;
+//   - the interpreter word and the script file of `node a.mjs` / `python a.py`, alone or behind `timeout <duration>`, on a line where
+//     nothing is fed at all: every pipe ends in a reader, and no heredoc, `<` redirect, group or substitution stands in it. The
+//     script's own code is a file the line does not write; the mention is no stdin feed to read.
 // A word holding a substitution (`$(`, a backtick, `<(`, `>(`) is shell code and never inert.
 
 import { lex } from './shell-lexer.mjs';
@@ -23,6 +26,11 @@ import { isNodeInlineFlag } from './node-args.mjs';
 const INTERPRETER_NAME = String.raw`(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
 export const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
 export const READER = /^(?:grep|egrep|fgrep|rg|ag|ack|cat|less|more|head|tail|wc|ls|stat|file|diff|cmp)$/i;
+const PIPE_FILTER = /^cut$/i;
+const SCRIPT_FILE = /\.(?:[cm]?js|pyw?)$/i;
+const TIMEOUT = /^timeout$/i;
+const DURATION = /^\d+(?:\.\d+)?[smhd]?$/;
+const FEED_KINDS = new Set(['heredoc', 'open', 'close']);
 const INLINE_FLAG = /^(?:-c|-e|--eval|-p|--print)$/;
 const NODE_LEAD = /^node/i;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
@@ -57,13 +65,26 @@ function commandWords(segment) {
   return at < 0 ? [] : words.slice(at);
 }
 
+const readsOnly = (lead) => Boolean(lead) && !runsShell(lead) && (READER.test(nameOf(lead)) || PIPE_FILTER.test(nameOf(lead)));
+
 /** True when the segment's output goes nowhere or only through READER programs, to the end of its pipeline. */
 function outputRead(segments, index) {
   for (let i = index; isPipe(segments[i].after); i++) {
-    const [lead] = segments[i + 1] ? commandWords(segments[i + 1]) : [];
-    if (!lead || runsShell(lead) || !READER.test(nameOf(lead))) return false;
+    if (!readsOnly(segments[i + 1] ? commandWords(segments[i + 1])[0] : null)) return false;
   }
   return true;
+}
+
+/** True when nothing in the line is fed: every pipe ends in a reader; no heredoc, `<` redirect, group or substitution stands in it. */
+const feedsNothing = (tokens, segments) => !tokens.some((token) => FEED_KINDS.has(token.kind) || (token.kind === 'redirect' && token.op.includes('<')))
+  && segments.every((segment) => !isPipe(segment.before) || readsOnly(commandWords(segment)[0]));
+
+/** The interpreter word and the script file of a segment that runs one, alone or behind `timeout <duration>`. */
+function scriptRun(words) {
+  const skip = TIMEOUT.test(nameOf(words[0])) && DURATION.test(words[1]?.value ?? '') ? 2 : 0;
+  const [lead, script] = words.slice(skip);
+  if (!lead || !script || words.some(runsShell) || !INTERPRETER.test(nameOf(lead)) || !SCRIPT_FILE.test(script.value)) return [];
+  return [lead, script];
 }
 
 const kitProse = (words) => words.slice(1).filter((token) => QUOTE.test(token.raw ?? '') && !runsShell(token));
@@ -84,10 +105,12 @@ export function inertSpans(text, { shell = '' } = {}) {
   const { tokens, marks } = lex(String(text), { shell });
   if (marks.length) return [];
   const segments = segmentsOf(tokens);
+  const unfed = feedsNothing(tokens, segments);
   return segments.flatMap((segment, index) => {
     const words = commandWords(segment);
     if (!words.length || !outputRead(segments, index)) return [];
-    const found = KIT_TOOL.test(words[0].raw ?? '') ? kitProse(words) : inlineProgram(segment, words);
+    const run = () => [...inlineProgram(segment, words), ...(unfed ? scriptRun(words) : [])];
+    const found = KIT_TOOL.test(words[0].raw ?? '') ? kitProse(words) : run();
     return found.map((token) => [token.start, token.end]);
   });
 }
