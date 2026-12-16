@@ -74,7 +74,11 @@ tracked (`search-report.mjs`): the share of greps against q is a measured regres
 - Minimize prepositional phrases and adverbs.
 - **Compress every reply. Lead with the answer; cut preamble and process narration.**
   Tight bullets, one idea each. Expand only when asked or genuinely needed. A yes/no
-  question gets the bare word first, then at most one line.
+  question gets the bare word first, then at most one line. The short-reply default governs
+  conversation, not analysis: an analysis, review or audit agent's brief never carries a word or
+  length limit, and its report is relayed to him whole, never condensed; a long report goes to a
+  file with every finding still stated (his words: "WHY would we leave any good analysis on the
+  table. This isn't a fucking verbal exchange. This is an analysis.").
 - **Plain words, no ids in replies to him (the block; KIT-D128, KIT-T1462):** name a thing by what it does; only a
   commit hash, in the landing receipt after the words. The Stop gate `bare-ids` warns on a closing reply that carries one.
 - **Progress = one-line receipts** (what + commit sha), no approval-seeking. Fuller
@@ -319,6 +323,11 @@ compaction summary.
   promote it that turn with `t decide --file <draft.md> --from <inbox id>` (his words verbatim under `**Maintainer:**`).
   The Stop hook blocks once while it rests in the inbox; orient lists un-promoted rulings near the top (a note that is
   not a ruling clears with `t triage <id> --skip`).
+- **Important data lives in the kit store first.** Analysis and review reports, findings, decisions, rulings and plans of
+  record are written to the store the same turn they are produced (`t note`, `t decide`, `t new` or `cap`); a repo file,
+  a temp file or a reply holds only a copy or paraphrase, never the record.
+- **Every process rule he dictates goes into the kit the same turn** (the standing-rules block and this contract),
+  whether or not he names it a process rule.
 
 ## Don't drift
 - Do not start deferred/gated work without the maintainer flipping it.
