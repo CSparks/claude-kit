@@ -8,10 +8,10 @@
 //   readBudgetConfig(file?)     -> { reserveCores, gameCores, gameProcesses, width } from ~/.claude/claude-kit-build-budget.json
 //     width: 'scope' (a build is sized by what it can use, build-width.mjs) or 'full' (every build asks for its cargo width)
 
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism, homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
+import { probeOutput } from './build-probes.mjs';
 
 export const MIN_RESERVE_CORES = 2;
 const DEFAULT_GAME_CORES = 6;
@@ -36,13 +36,10 @@ export function readBudgetConfig(file = budgetConfigPath()) {
 const POWERSHELL_CORES = '(Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum';
 
 function detectPhysicalCores() {
-  const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  try {
-    if (process.platform === 'win32') return parseInt(run('powershell', ['-NoProfile', '-Command', POWERSHELL_CORES]), DECIMAL);
-    if (process.platform === 'darwin') return parseInt(run('sysctl', ['-n', 'hw.physicalcpu']), DECIMAL);
-    const rows = run('lscpu', ['-p=CORE,SOCKET']).split('\n').filter((l) => l && !l.startsWith('#'));
-    return new Set(rows).size;
-  } catch { return NaN; }
+  if (process.platform === 'win32') return parseInt(probeOutput('powershell', ['-NoProfile', '-Command', POWERSHELL_CORES]), DECIMAL);
+  if (process.platform === 'darwin') return parseInt(probeOutput('sysctl', ['-n', 'hw.physicalcpu']), DECIMAL);
+  const out = probeOutput('lscpu', ['-p=CORE,SOCKET']);
+  return out === null ? NaN : new Set(out.split('\n').filter((l) => l && !l.startsWith('#'))).size;
 }
 
 export function physicalCores() {

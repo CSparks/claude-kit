@@ -8,7 +8,10 @@
 //   lockHolder(ticket, holds, mode)       -> the hold whose folder lock `ticket` waits for, or null
 //   behindSameFolder(queue, ticket, mode) -> an earlier ticket of `queue` (in queue order) waits for the same folder
 //   waitReason(ticket, { holds, budget, mode, queue, parked }) -> text: "the folder lock held by pid 7 (label)" | "cores: wants 4, 2 free"
-//     | "another writer's edit to land first" (`parked`); a want above the budget reads as the budget
+//     | "another writer's edit to land first" (`parked`); a want above the budget reads as the budget. A build whose cores are
+//     free (an elastic one needs MIN_ELASTIC_GRANT of them) is never said to wait for cores: it reads "its own start" (KIT-T1996)
+
+import { MIN_ELASTIC_GRANT } from './build-grant.mjs';
 
 const slash = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
@@ -32,5 +35,8 @@ export function waitReason(ticket, { holds, budget, mode = 'scope', queue = [], 
   if (lock) return `the folder lock held by pid ${lock.pid} (${lock.label})`;
   if (behindSameFolder(queue, ticket, mode)) return 'an earlier build of the same folder, which starts first';
   const free = Math.max(0, budget - holds.reduce((n, h) => n + (Number(h.jobs) || budget), 0));
-  return `cores: wants ${Math.min(Number(ticket.jobs) || budget, budget)}, ${free} free`;
+  const want = Math.min(Number(ticket.jobs) || budget, budget);
+  const need = ticket.elastic ? Math.min(want, MIN_ELASTIC_GRANT) : want;
+  if (need <= free) return `its own start: wants ${want}, ${free} free, so the cores are there; an earlier build that fits, free memory or this build's next queue poll comes first`;
+  return `cores: wants ${want}, ${free} free`;
 }
