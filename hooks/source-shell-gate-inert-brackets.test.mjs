@@ -74,6 +74,18 @@ const specifier = splitHeredocs("cd /tmp/x && cat > a.mjs <<'EOF'\nimport fs fro
 check('split: a node: module specifier in a written file body is not an interpreter mention', specifier && specifier.exact === true && !specifier.pipedCode);
 check('a written file body with a node: specifier keeps its missing-folder context (no from)', hits("cd /tmp/x-missing && cat > a.mjs <<'EOF'\nimport fs from \"node:fs\";\nEOF").every((found) => !found.from));
 
+const IMAGES = [
+  ['a piped node image', `echo "${WRITE}" | docker run -i node:22`],
+  ['a heredoc-fed python image', `docker run -i python:3 <<'EOF'\n${WRITE}\nEOF`],
+  ['a podman python image with a registry path', `echo "${WRITE}" | podman run -i docker.io/library/python:3.12`],
+  ['a nerdctl pypy image behind sudo', `echo "${WRITE}" | sudo nerdctl run --rm -i pypy:3`],
+  ['a quoted node image', `echo "${WRITE}" | docker run -i 'node:alpine'`],
+];
+for (const [name, command] of IMAGES) check(`a container image is an interpreter feed: ${name}`, hits(command).length > 0);
+check('a node image feed is recorded as a fed interpreter by position', splitHeredocs('echo x | docker run -i node:22', { shell: 'bash' }).codeAts.join() === '1');
+check('an image of another tool stays no interpreter', splitHeredocs('echo x | docker run -i redis:7', { shell: 'bash' }).exact === true);
+check('a node: specifier in single quotes in a body is no mention', splitHeredocs("cat > a.mjs <<'EOF'\nimport p from 'node:path';\nEOF", { shell: 'bash' }).exact === true);
+
 const wrapped = splitHeredocs('echo x | sudo $PY -', { shell: 'bash' });
 check('split: a variable after a wrapper word is an unplaced command word', wrapped && wrapped.exact === false && wrapped.pipedCode);
 const wrappedOpt = splitHeredocs('echo x | env -i `which python` -', { shell: 'bash' });

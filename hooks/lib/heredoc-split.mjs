@@ -16,7 +16,11 @@ import { provenInert } from './inert-code-body.mjs';
 
 const INTERPRETER_NAME = String.raw`(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
 const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
-export const INTERPRETER_MENTION = new RegExp(String.raw`(?<![\w.-])${INTERPRETER_NAME}(?![\w:-])`, 'gi');
+const IMAGE_TAGS = 'alpine|slim|latest|current|lts|bullseye|bookworm|buster|jessie|stretch|trixie|bionic|focal|jammy|noble|windowsservercore|nanoserver';
+const QUOTED_SPECIFIER = String.raw`(?!:(?!(?:${IMAGE_TAGS})['"\`])[a-z_][\w/]*['"\`])`;
+export const INTERPRETER_MENTION = new RegExp(String.raw`(?<![\w.-])${INTERPRETER_NAME}(?![\w-])${QUOTED_SPECIFIER}`, 'gi');
+const IMAGE_WORD = /(?:^|\/)(?:node(?:js)?|python[\d.]*|pypy[\d.]*)(?::[\w.-]+)?$/i;
+const CONTAINER_RUNNER = /^(?:docker|podman|nerdctl)$/i;
 const NODE_LEAD = /^node/i;
 const READ_ONLY_LEAD = /^(?:grep|egrep|fgrep|rg|ag|ack|pgrep|pkill|which|whereis|type|man|echo|printf)$/i;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
@@ -55,7 +59,16 @@ function segmentWords(tokens, index) {
   const lead = words.find((token) => !ASSIGNMENT.test(nameOf(token)));
   const wrapped = lead && WRAPPERS.test(nameOf(lead)) ? words.slice(words.indexOf(lead) + 1) : [];
   const unread = [lead, ...wrapped].some((token) => token && UNREAD_LEAD.test(token.raw ?? ''));
-  return { lead: lead ? nameOf(lead) : '', unread, interpreters: words.filter(isInterpreterWord) };
+  const container = words.some((token) => CONTAINER_RUNNER.test(nameOf(token)));
+  const interpreters = words.filter((token) => isInterpreterWord(token) || (container && IMAGE_WORD.test(token.value)));
+  return { lead: lead ? nameOf(lead) : '', unread, interpreters };
+}
+
+/** True when the token at `index` names an interpreter: its own name, or a node or python image word of a docker, podman or nerdctl segment. */
+function interpreterAt(tokens, index) {
+  const token = tokens[index];
+  if (isInterpreterWord(token)) return true;
+  return token.kind === 'word' && !token.redirect && IMAGE_WORD.test(token.value) && segmentWords(tokens, index).interpreters.includes(token);
 }
 
 const newlineOp = (text, token) => token.kind === 'op' && text[token.start] === '\n';
@@ -83,11 +96,11 @@ export function namesInterpreter(cmd, { shell = '' } = {}) {
   if (new RegExp(INTERPRETER_MENTION.source, 'i').test(text)) return true;
   const { tokens } = lex(text, { shell });
   let leading = true;
-  return tokens.some((token) => {
+  return tokens.some((token, i) => {
     if (token.kind === 'open' && SUBSTITUTION_OPEN.test(token.raw ?? '')) return leading;
     if (BOUNDARY.has(token.kind) || token.kind === 'open') { leading = true; return false; }
     if (token.kind !== 'word' || token.redirect) return false;
-    if (isInterpreterWord(token)) return true;
+    if (interpreterAt(tokens, i)) return true;
     const lead = leading && !ASSIGNMENT.test(token.raw ?? '');
     if (lead) leading = false;
     return lead && VARIABLE_WORD.test(token.raw ?? '');
@@ -154,7 +167,7 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
   const bare = cuts.reduceRight((rest, [from, to]) => rest.slice(0, from) + rest.slice(to), text);
   const covered = (at) => recorded.some(([from, to]) => at >= from && at < to);
   const inCut = (at) => cuts.some(([from, to]) => at >= from && at < to);
-  const loose = tokens.some((token) => isInterpreterWord(token) && !inCut(token.start) && !covered(token.start))
+  const loose = tokens.some((token, i) => interpreterAt(tokens, i) && !inCut(token.start) && !covered(token.start))
     || [...text.matchAll(INTERPRETER_MENTION)].some((mention) => !inCut(mention.index) && !covered(mention.index));
   const exact = !unplaced && !loose;
   return { bare, expanded, heredocs, codeAts: [...fedAts], exact, pipedCode: pipedCode || !exact };
