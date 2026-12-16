@@ -19,6 +19,7 @@
 // A word holding a substitution (`$(`, a backtick, `<(`, `>(`) is shell code and never inert.
 
 import { lex } from './shell-lexer.mjs';
+import { REASON } from './shell-lexer-rules.mjs';
 import { KIT_TOOL } from './kit-led.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 import { RUNS_TEXT } from './prose-segments.mjs';
@@ -28,6 +29,7 @@ const INTERPRETER_NAME = String.raw`(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py)(?
 export const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
 export const READER = /^(?:grep|egrep|fgrep|rg|ag|ack|cat|less|more|head|tail|wc|ls|stat|file|diff|cmp)$/i;
 const PIPE_FILTER = /^cut$/i;
+const PLAIN_ARGUMENT = /^[\w.\/=:+,%@~*?${}-]*$/;
 const SCRIPT_FILE = /\.(?:[cm]?js|pyw?)$/i;
 const SCRIPT_START = /^[^$`-]/;
 const NODE_FLAG = /^--(?:no-warnings|no-deprecation|trace-warnings|enable-source-maps)$/;
@@ -113,10 +115,28 @@ function inlineProgram(segment, words) {
   return [lead, code];
 }
 
+/**
+ * True when the `$(` at `at` opens a plain reader command inside double quotes: a READER program first, then words of name
+ * characters and single-quoted text only, closed by its first `)`. No pipe, redirect, second quote, parenthesis, backtick, escape,
+ * semicolon or variable lead can stand in it, so the substitution feeds nothing and runs only a reader.
+ */
+function plainReader(src, at) {
+  if (!src.startsWith('$(', at)) return false;
+  const close = src.indexOf(')', at);
+  if (close < 0) return false;
+  const body = src.slice(at + 2, close);
+  if (/[\r\n]/.test(body) || (body.match(/'/g) ?? []).length % 2) return false;
+  const [lead, ...args] = body.replace(/'[^']*'/g, 'q').trim().split(/\s+/);
+  return READER.test(lead) && args.every((word) => PLAIN_ARGUMENT.test(word));
+}
+
+/** True when every mark is a substitution inside double quotes whose body is a plain reader command (plainReader). */
+export const readableMarks = (src, marks) => marks.every((mark) => mark.reason === REASON.quotedSubstitution && plainReader(src, mark.at));
+
 export function inertSpans(text, { shell = '' } = {}) {
   if (shell === POWERSHELL) return [];
   const { tokens, marks } = lex(String(text), { shell });
-  if (marks.length) return [];
+  if (!readableMarks(String(text), marks)) return [];
   const segments = segmentsOf(tokens);
   const unfed = feedsNothing(tokens, segments);
   return segments.flatMap((segment, index) => {

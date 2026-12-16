@@ -6,14 +6,14 @@
 //   the line that opened them. codeAts: the segment index of each segment a heredoc, a here-string, a `<` redirect or a pipe feeds
 //   when an interpreter word stands anywhere in it. exact: every interpreter mention of the line stands in such a segment, a cut
 //   body or text that feeds nothing (inert-spans.mjs: kit verb prose, a lone `python -c` program); when it does not (`sh -c "python -"`, a loop reading the pipe) the indexes miss code. pipedCode: a pipe feeds a segment that runs an
-//   interpreter. null whenever a form is not read exactly (a lexer mark, a delimiter the lexer and the span reader disagree on, no
-//   terminator).
+//   interpreter. null whenever a form is not read exactly (a lexer mark other than a plain reader substitution inside double quotes,
+//   a delimiter the lexer and the span reader disagree on, no terminator).
 
 import { lex } from './shell-lexer.mjs';
 import { heredocDelimiter, terminates } from './shell-lexer-spans.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 import { provenInert } from './inert-code-body.mjs';
-import { INTERPRETER, inertSpans } from './inert-spans.mjs';
+import { INTERPRETER, inertSpans, readableMarks } from './inert-spans.mjs';
 
 const NODE_NAME = String.raw`node(?:js)?(?:\.exe)?`;
 const OTHER_NAME = String.raw`(?:python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
@@ -115,7 +115,7 @@ export function splitHeredocs(cmd, { shell = '' } = {}) {
   const text = String(cmd);
   if (text.includes(ARITHMETIC_INDEX)) return null;
   const { tokens, marks } = lex(text, { shell });
-  if (marks.length) return null;
+  if (!readableMarks(text, marks)) return null;
   const opsBefore = [];
   let ops = 0;
   for (const token of tokens) { opsBefore.push(ops); if (token.kind === 'op') ops++; }
