@@ -144,6 +144,7 @@ const withoutQuotedRuns = (text, found) => found.filter((s) => s.quoted).reduceR
 export function runsHookEntry(command, toolName, names = hookEntryNames()) {
   const shell = shellOfTool(toolName);
   const found = substitutions(String(command || ''), { shell });
+  if (found.unreadable) return true;
   if (found.some((s) => runsHookEntry(s.body, toolName, names))) return true;
   const text = withoutQuotedRuns(String(command || ''), found);
   const prose = blankSpans(text, kitProseSpans(text, { shell }));
