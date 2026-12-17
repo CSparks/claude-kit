@@ -2,7 +2,8 @@
 // Every command runs with --no-optional-locks so no read refreshes the index. While a broker holds the tree the
 // working tree and HEAD are not read: the state comes from the recorded gitlink and origin/main alone.
 //
-//   workingTree(sub) -> { head, branch, trackedEdits[], untracked[], localCommits[] }   one checkout, read only
+//   workingTree(sub, run) -> { head, branch, trackedEdits[], untracked[], localCommits[] }   one checkout, read only; `run` is the
+//     git runner (exec.mjs git by default; the drift census passes a hardened one)
 //   readPinState(root, subPath, { held }) -> {
 //     gitlink, origin, gitlinkKnown, gitlinkOnOrigin, behind, ahead,
 //     head, branch, trackedEdits[], untracked[], localCommits[]        (the last five empty when held)
@@ -22,8 +23,8 @@ const editedPath = (record) => record.split('\t')[0].split(' ').slice(FIELDS_BEF
 
 // One porcelain-v2 status answers HEAD, branch, tracked edits and untracked files: `1`/`2`/`u` records are edits
 // (rename records carry "path<TAB>origPath"), `?` records are untracked.
-export function workingTree(sub) {
-  const g = (...args) => git(['--no-optional-locks', '-C', sub, ...args]);
+export function workingTree(sub, run = git) {
+  const g = (...args) => run(['--no-optional-locks', '-C', sub, ...args]);
   const rows = lines(g('status', '--porcelain=v2', '--branch', '--untracked-files=all'));
   const header = (key) => rows.find((r) => r.startsWith(`# ${key} `))?.slice(`# ${key} `.length) || '';
   const branch = header('branch.head');
