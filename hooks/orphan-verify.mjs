@@ -4,11 +4,14 @@
 //
 //   verifyOrphans(list, { project, procs? }) -> the rows still worth listing, each with `command` filled from the
 //       session transcript and its subagent transcripts. A row is dropped when the session transcript holds a finished
-//       <task-notification> for it, or when its command is known, the process list was read, and no process carries it.
+//       <task-notification> for it, when its file holds exactly the output of a foreground call those transcripts show
+//       returning (begun with the call, not written after it), or when its command is known, the process list was read,
+//       and no process carries it.
 //       A live match gains { pid, ppid, cmdline }; a row that cannot be checked (no command, no process list) stays with
 //       { unverified: true }, so the check fails open, unless its output has been silent for 2 h (presumed dead).
 //   finishedTasks(transcriptPath)  -> Set of task ids the harness reported completed / failed / killed / stopped
 //   osProcesses()                  -> [{ pid, ppid, cmd }] of the machine, or null when it cannot be read
+//   foregroundReturns(transcriptPath) -> the foreground Bash calls a transcript shows returning, with their output
 //
 // CLAUDE_KIT_TRANSCRIPTS_BASE overrides `~/.claude/projects` (tests).
 
@@ -25,7 +28,10 @@ const SIGNATURE_TOKENS = 3;
 const MIN_TOKEN_CHARS = 8;
 const TOKEN_SPLIT = /[\s"'`|&;<>()]+/;
 const PROCESS_LIST_TIMEOUT_MS = 15000;
-const PS_LIST = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress';
+const MOVED = /moved to the background|running in background with ID/;
+const CALL_SLACK_MS = 60000;
+const FOREGROUND_READ_MAX_BYTES = 4 << 20;
+const PS_LIST ='Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress';
 
 export function finishedTasks(transcriptPath) {
   try { return new Set([...readFileSync(transcriptPath, 'utf8').matchAll(NOTIFICATION)].map((m) => m[1])); } catch { return new Set(); }
@@ -46,14 +52,55 @@ export function osProcesses() {
 const signature = (command) => [...new Set(String(command).split(TOKEN_SPLIT).filter((t) => t.length >= MIN_TOKEN_CHARS))]
   .sort((a, b) => b.length - a.length).slice(0, SIGNATURE_TOKENS);
 
-function commandsOf(transcript, tasksDir) {
-  const commands = shellCommands(transcript);
-  try {
-    for (const name of readdirSync(tasksDir).filter((n) => AGENT_OUTPUT.test(n))) {
-      for (const [id, command] of shellCommands(join(tasksDir, name))) if (!commands.has(id)) commands.set(id, command);
-    }
-  } catch { /* no subagent transcripts */ }
+// The session transcript and the subagent transcripts its tasks folder holds.
+function transcriptsOf(transcript, tasksDir) {
+  try { return [transcript, ...readdirSync(tasksDir).filter((n) => AGENT_OUTPUT.test(n)).map((n) => join(tasksDir, n))]; } catch { return [transcript]; }
+}
+
+function commandsOf(transcripts) {
+  const commands = new Map();
+  for (const file of transcripts) for (const [id, command] of shellCommands(file)) if (!commands.has(id)) commands.set(id, command);
   return commands;
+}
+
+/**
+ * Every Bash call a transcript shows returning in the foreground: { startedAt, endedAt, outputs } (outputs: its stdout, and
+ * stdout with stderr, trimmed). The harness backs a foreground call with a task output file too and can leave that file
+ * behind with no end marker (KIT-T2038); a call moved to the background or started there is never one of these.
+ */
+export function foregroundReturns(transcriptPath) {
+  const starts = new Map();
+  const out = [];
+  let lines;
+  try { lines = readFileSync(transcriptPath, 'utf8').split('\n'); } catch { return out; }
+  for (const line of lines) {
+    if (!line.includes('"tool_use')) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    for (const block of Array.isArray(entry?.message?.content) ? entry.message.content : []) {
+      if (block?.type === 'tool_use' && block.name === 'Bash' && !block.input?.run_in_background) starts.set(block.id, Date.parse(entry.timestamp));
+      const result = entry.toolUseResult;
+      if (block?.type !== 'tool_result' || !starts.has(block.tool_use_id) || typeof result?.stdout !== 'string' || result.backgroundTaskId) continue;
+      if (MOVED.test(JSON.stringify(block.content))) continue;
+      const stdout = result.stdout.trim();
+      out.push({ startedAt: starts.get(block.tool_use_id), endedAt: Date.parse(entry.timestamp), outputs: [stdout, `${stdout}\n${String(result.stderr || '').trim()}`.trim()] });
+    }
+  }
+  return out;
+}
+
+// A row whose file holds exactly what a returned foreground call printed, begun with that call and not written after it.
+function returnedInForeground(row, returns) {
+  try {
+    const st = statSync(row.file);
+    if (!st.size || st.size > FOREGROUND_READ_MAX_BYTES) return false;
+    const text = readFileSync(row.file, 'utf8').trim();
+    const started = Math.min(st.birthtimeMs || st.mtimeMs, st.mtimeMs);
+    return Boolean(text) && returns.some((r) => r.outputs.includes(text) && started >= r.startedAt - CALL_SLACK_MS && started <= r.endedAt
+      && st.mtimeMs <= r.endedAt + CALL_SLACK_MS);
+  } catch {
+    return false;
+  }
 }
 
 // A row nothing can check stays listed while its output is recent; one silent for UNVERIFIED_SILENT_MS is presumed dead.
@@ -71,9 +118,12 @@ export function verifyOrphans(list, { project, procs = osProcesses, now = Date.n
   for (const [session, rows] of bySession) {
     const transcript = join(transcriptBase(), project, `${session}.jsonl`);
     const finished = finishedTasks(transcript);
-    const commands = commandsOf(transcript, rows[0].tasksDir);
+    const transcripts = transcriptsOf(transcript, rows[0].tasksDir);
+    const commands = commandsOf(transcripts);
+    let returns;
     for (const row of rows) {
       if (finished.has(row.id)) continue;
+      if (returnedInForeground(row, returns ??= transcripts.flatMap(foregroundReturns))) continue;
       const command = row.command !== UNKNOWN_COMMAND ? row.command : commands.get(row.id) || UNKNOWN_COMMAND;
       const tokens = command === UNKNOWN_COMMAND ? [] : signature(command);
       if (!tokens.length) { keepUnverified(kept, row, command, now); continue; }

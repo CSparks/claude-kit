@@ -36,6 +36,17 @@ try {
   };
   for (const id of ['bfinished1', 'bdeadpid02', 'blivepid03', 'bnocmd0004', 'bsubagent5']) shell(id);
   shell('bancient006', ANCIENT_MIN);
+  const FOREGROUND_OUT = 'decide: PC-D024 -> .ai/decisions/PC-D024.md\nSTANDING RULES: one line\n';
+  const callStart = Date.now() - AGE_MIN * MIN;
+  const resultAt = callStart + 30000;
+  const foregroundFile = (id, text, modifiedAt) => {
+    const f = join(dir, `${id}.output`);
+    writeFileSync(f, text);
+    utimesSync(f, callStart / 1000, modifiedAt / 1000);
+  };
+  foregroundFile('bforegrnd7', FOREGROUND_OUT, resultAt - 2000);
+  foregroundFile('bfgstill08', FOREGROUND_OUT, Date.now() - 40 * MIN);
+  foregroundFile('bfgdiffer9', 'a different shell still writing\n', resultAt - 2000);
 
   const use = (id, command) => JSON.stringify({ message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command, run_in_background: true } }] } });
   const result = (id, task) => JSON.stringify({ message: { content: [{ type: 'tool_result', tool_use_id: id, content: `Command running in background with ID: ${task}` }] } });
@@ -44,13 +55,15 @@ try {
     use('t1', 'npm run publish:runtime'), result('t1', 'bfinished1'), notification('bfinished1', 'failed'),
     use('t2', 'node scripts/never-running-script.mjs --flag'), result('t2', 'bdeadpid02'),
     use('t3', `node -e "setTimeout(()=>{},${LIVE_MS})" ${LIVE_TOKEN}`), result('t3', 'blivepid03'),
+    JSON.stringify({ timestamp: new Date(callStart + 1500).toISOString(), message: { content: [{ type: 'tool_use', id: 'f1', name: 'Bash', input: { command: 't decide --file d.md' } }] } }),
+    JSON.stringify({ timestamp: new Date(resultAt).toISOString(), toolUseResult: { stdout: FOREGROUND_OUT.trimEnd(), stderr: '', interrupted: false }, message: { content: [{ type: 'tool_result', tool_use_id: 'f1', content: FOREGROUND_OUT.trimEnd() }] } }),
   ].join('\n'));
   writeFileSync(join(dir, 'a0123456789abcdef.output'), [use('s1', 'node scripts/subagent-only-script.mjs'), result('s1', 'bsubagent5')].join('\n'));
 
   ok('finishedTasks reads completed / failed / killed notifications', finishedTasks(join(transcripts, PROJECT, `${SESSION}.jsonl`)).has('bfinished1'));
 
   const candidates = () => orphanShells({ project: PROJECT, minAgeMin: 30 }).filter((o) => o.id.startsWith('b'));
-  ok('control: every never-exited file is a candidate before verification', candidates().length === 6);
+  ok('control: every never-exited file is a candidate before verification', candidates().length === 9);
 
   child = spawn(process.execPath, ['-e', `setTimeout(()=>{},${LIVE_MS})`, LIVE_TOKEN], { stdio: 'ignore', windowsHide: true });
   const rows = verifyOrphans(candidates(), { project: PROJECT });
@@ -62,6 +75,9 @@ try {
   ok('a command found only in a subagent transcript is checked too (no process: dropped)', !byId.has('bsubagent5'));
   ok('a row with no known command stays, flagged unverified, with its output file', byId.get('bnocmd0004')?.unverified === true);
   ok('negative control: an unverifiable row whose output has been silent for 2 h is presumed dead', !byId.has('bancient006'));
+  ok('a foreground call the transcript shows returning, whose output file the harness left without an end marker, is dropped (KIT-T2038)', !byId.has('bforegrnd7'));
+  ok('negative control: the same output still written after that call returned stays, unverified', byId.get('bfgstill08')?.unverified === true);
+  ok('negative control: an output no returned call printed stays, unverified', byId.get('bfgdiffer9')?.unverified === true);
   const lines = orphanLines(rows);
   ok('the warning line names pid, session and command line of the live row, the output file of the unverified one',
     lines.some((l) => l.includes('blivepid03') && l.includes(`pid ${child.pid}`) && l.includes(`session ${SESSION}`)) && lines.some((l) => l.includes('bnocmd0004') && l.includes('unverified') && l.includes('bnocmd0004.output')));
@@ -70,7 +86,7 @@ try {
   ok('negative control: with that process present the subagent shell is listed with its pid', injected.some((r) => r.id === 'bsubagent5' && r.pid === 4242));
 
   const unreadable = verifyOrphans(candidates(), { project: PROJECT, procs: () => null });
-  ok('control: an unreadable process list fails open (rows stay, unverified) except the finished one', unreadable.length === 4 && unreadable.every((r) => r.unverified));
+  ok('control: an unreadable process list fails open (rows stay, unverified) except the finished one', unreadable.length === 6 && unreadable.every((r) => r.unverified));
 
   ok('osProcesses reads this machine and finds the live child', (osProcesses() || []).some((p) => p.pid === child.pid));
 } finally {
