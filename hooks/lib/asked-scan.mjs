@@ -18,13 +18,12 @@ import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, write
 import { join } from 'node:path';
 import { questionsIn } from './asked-detect.mjs';
 import { addQuestion } from './asked-store.mjs';
+import { fromElsewhere, ownWords } from './harness-frames.mjs';
 import { harnessText } from './turn-text.mjs';
 
 const FIRST_WINDOW_BYTES = 512 * 1024;
 const FIRST_WINDOW_MS = 10 * 60 * 1000;
 const SYSTEM_TEXT = /^\s*(?:<command-\w+|<bash-\w+|\[Request interrupted)/i;
-const WRAPPERS = ['cross-session-message', 'agent-message', 'teammate-message', 'channel', 'task-notification', 'system-reminder', 'local-command-stdout', 'local-command-caveat', 'user-prompt-submit-hook'];
-const WRAPPED = new RegExp(`(^|\\n)[ \\t]*<(${WRAPPERS.join('|')})\\b[^>\\n]*>[\\s\\S]*?(?:</\\2>|$)`, 'gi');
 const HUMAN = 'human';
 const STATE_DIR = 'scan-state';
 
@@ -35,8 +34,6 @@ const textOf = (content) => {
 };
 const isToolResult = (content) => Array.isArray(content) && content.some((b) => b && b.type === 'tool_result');
 const wrote = (text) => Boolean(text) && !harnessText(text) && !SYSTEM_TEXT.test(text);
-const ownWords = (text) => String(text).replace(WRAPPED, '$1').trim();
-const fromElsewhere = (e) => Boolean(e.origin?.kind) && e.origin.kind !== HUMAN;
 
 export function humanMessages(entries) {
   const out = [];

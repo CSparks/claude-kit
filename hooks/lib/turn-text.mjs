@@ -27,8 +27,8 @@
 
 import { readFileSync } from 'node:fs';
 import { assistantBlocksOf } from './assistant-text.mjs';
+import { harnessFrame } from './harness-frames.mjs';
 
-const NOTICE = /^\s*(?:<task-notification\b|<system-reminder\b|<local-command-(?:stdout|caveat)\b|\[SYSTEM NOTIFICATION\b|Stop hook feedback:)/i;
 const COMPACT = /^\s*This session is being continued from a previous conversation that ran out of context\b/;
 
 const textOf = (content) => {
@@ -37,7 +37,7 @@ const textOf = (content) => {
   return content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 };
 const isToolResult = (content) => Array.isArray(content) && content.some((b) => b && b.type === 'tool_result');
-export const harnessText = (text) => NOTICE.test(text) || COMPACT.test(text);
+export const harnessText = (text) => harnessFrame(text) || COMPACT.test(text);
 const isHarness = (entry, text) => entry.isMeta === true || entry.isCompactSummary === true || harnessText(text);
 
 const STOP_SUMMARY = 'stop_hook_summary';

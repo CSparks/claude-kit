@@ -27,6 +27,7 @@ import {
 } from './lib.mjs';
 import { frameworkStores } from '../scripts/q-framework.mjs';
 import { assistantTextOf } from './lib/assistant-text.mjs';
+import { fromElsewhere, harnessFrame } from './lib/harness-frames.mjs';
 import { routedByCommand, routedByDispatch } from './lib/request-routing.mjs';
 import { requestSignal } from './lib/request-signal.mjs';
 import { resolve } from 'node:path';
@@ -152,7 +153,7 @@ function parseTranscript(file) {
       }
       continue;
     }
-    if (!userResolved && role === 'user' && !isToolResult(content) && e?.isMeta !== true) {
+    if (!userResolved && role === 'user' && !isToolResult(content) && e?.isMeta !== true && !fromElsewhere(e)) {
       const text = extractText(content);
       if (text && text.trim() && !isSystemNotice(text)) {
         // The first real user-role message walking back IS this turn's input. If that's the
@@ -191,12 +192,11 @@ function isToolResult(content) {
 // match is a fail-safe for the rare entry that lacks the flag. The bug it closes: a `cap`/
 // `standup` skill prompt ("Classify and route the following…") is request-shaped, so when it
 // was treated as the last user message it tripped the gate on the skill's OWN instructions.
-// A subagent hand-back arrives as a user-role turn opening `<agent-message from="…">` and carrying the
-// `[Subagent hand-back]` frame; the harness injects it, so it never is a request.
-const SYSTEM_NOTICE_OPENING = /^\s*(?:<task-notification\b|<agent-message\b|<system-reminder\b|\[SYSTEM NOTIFICATION\b|Stop hook feedback:)/i;
-const HAND_BACK_FRAME = /\[Subagent hand-back\]/i;
+// A subagent hand-back (`<agent-message from="…">`, the `[Subagent hand-back]` frame) and a peer session's message
+// (`<cross-session-message from="…">`) are injected by the harness whatever the way they arrive, so they never are a
+// request; lib/harness-frames.mjs holds the one list of those frames.
 function isSystemNotice(text) {
-  return SYSTEM_NOTICE_OPENING.test(text) || HAND_BACK_FRAME.test(text);
+  return harnessFrame(text);
 }
 
 // A context-COMPACTION summary is injected as a user-role entry ("This session is being continued

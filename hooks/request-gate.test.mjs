@@ -389,6 +389,59 @@ for (const [store, file] of [['decisions', 'MAR-D013-overworld.md'], ['requests'
   expect('"down the road the city needs X" still blocks', verdict(withSignals(), 'Down the road the city needs a subway.'), 2);
   expect('"at some point we should add X" still blocks (built-in signals)', verdict(makeRepo(), 'At some point we should add a minimap.'), 2);
 }
+// 25. a peer session's message and every harness frame are never a request, however the frame arrives (KIT-T2062, KIT-T1767)
+{
+  const ASK = 'There needs to be a wider street';
+  const frames = {
+    'a cross-session-message': `<cross-session-message from="claude-kit-ad">\n${ASK}\n</cross-session-message>`,
+    'a cross-session-message with its attributes on several lines': `<cross-session-message\n  from="claude-kit-ad"\n  sent="now"\n>\n${ASK}\n</cross-session-message>`,
+    'a cross-session-message with leading text': `Another Claude session sent a message while you were working:\n<cross-session-message from="claude-kit-ad">\n${ASK}\n</cross-session-message>`,
+    'a cross-session-message with no closing tag': `<cross-session-message from="claude-kit-ad">\n${ASK}`,
+    'a cross-session-message inside a system-reminder': `<system-reminder>\n<cross-session-message from="claude-kit-ad">\n${ASK}\n</cross-session-message>\n</system-reminder>`,
+    'a cross-session-message inside a task-notification': `<task-notification>\n<cross-session-message from="claude-kit-ad">\n${ASK}\n</cross-session-message>\n</task-notification>`,
+    'an agent-message with leading text': `Another Claude session sent a message:\n<agent-message from="a04fab6619902ed75">\n${ASK}\n</agent-message>`,
+    'a teammate-message': `<teammate-message teammate_id="lead">\n${ASK}\n</teammate-message>`,
+    'a channel message': `<channel source="chat">\n${ASK}\n</channel>`,
+    'a hand-back frame after leading text': `Relay this.\n[Subagent hand-back] The text below is the final report of a subagent.\n${ASK}`,
+  };
+  for (const [name, text] of Object.entries(frames)) {
+    const d = makeRepo();
+    expect(`ignores ${name} as a request`, run(d, { transcript_path: writeTranscript(d, text, 'Relayed.', new Date().toISOString()) }).code, 0);
+  }
+  {
+    const d = makeRepo();
+    const file = join(d, 'transcript.jsonl');
+    writeFileSync(file, `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `<cross-session-message from="x">\n${ASK}\n</cross-session-message>` }] }, timestamp: new Date().toISOString() })}\n${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Relayed.' }] } })}\n`);
+    expect('ignores a peer message delivered as a text block', run(d, { transcript_path: file }).code, 0);
+  }
+  {
+    const d = makeRepo();
+    const file = join(d, 'transcript.jsonl');
+    writeFileSync(file, `${JSON.stringify({ type: 'user', origin: { kind: 'peer' }, message: { role: 'user', content: ASK }, timestamp: new Date().toISOString() })}\n${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Relayed.' }] } })}\n`);
+    expect('ignores an entry whose origin is a peer, whatever its text', run(d, { transcript_path: file }).code, 0);
+  }
+  {
+    const d = makeRepo();
+    const env = { ...ISOLATED, CLAUDE_KIT_TURN_STATE: mkdtempSync(join(tmpdir(), 'rg-state-')) };
+    capturePrompt(d, `<cross-session-message from="claude-kit-ad">\n${ASK}\n</cross-session-message>`, env);
+    expect('ignores a peer message held only as the prompt snapshot', run(d, { last_assistant_message: 'Relayed.' }, env).code, 0);
+  }
+  {
+    const d = makeRepo();
+    const file = join(d, 'transcript.jsonl');
+    writeFileSync(file, [
+      JSON.stringify({ type: 'user', message: { role: 'user', content: ASK }, timestamp: new Date().toISOString() }),
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } }),
+      JSON.stringify({ type: 'user', message: { role: 'user', content: `<cross-session-message from="claude-kit-ad">\nstatus: done\n</cross-session-message>` }, timestamp: new Date().toISOString() }),
+      JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Relayed.' }] } }),
+    ].join('\n') + '\n');
+    expect('still blocks the real request behind a later peer message', run(d, { transcript_path: file }).code, 2);
+  }
+  {
+    const d = makeRepo();
+    expect('still blocks a real request that only names the frame in words', run(d, { transcript_path: writeTranscript(d, `${ASK}, like the cross-session message did`, 'ok', new Date().toISOString()) }).code, 2);
+  }
+}
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASS');
 process.exit(failures ? 1 : 0);
