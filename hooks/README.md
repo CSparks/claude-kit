@@ -22,6 +22,7 @@ the tool payload from stdin, decides, and exits (`exit 2` = block, `0` = allow).
 ## The hooks
 | Event | Hook | Does |
 | --- | --- | --- |
+| `SessionStart` (every source) | rules-start | Print the standing-rules block (`lib/rule-block.mjs`) whole, once, as a message of its own on startup, resume, clear and compact (KIT-D201), so it and the orientation each fit the per-message limit. Its registration passes `--rules-apart` to orient and gate-digest, which then leave the block out; a session started from an older registration passes no flag and keeps getting the block from them. A block that cannot be loaded prints `!! STANDING RULES NOT PRINTED`. |
 | `SessionStart` | orient + housekeeping | Inject the on-disk record (`.ai/` ROADMAP + DECISIONS + SESSION + recent commits + **in-flight delegated agents**) so a fresh/compacted session resumes cold; surface any due weekly reviews + project gaps. |
 | `PreToolUse` (Edit\|Write) | pre-write | Code-quality gates on source; **doc files** get a broken-link check instead of magic-number/etc; license/meta + data files skip. |
 | `PostToolUse` (Edit\|Write) | lint + jscpd + ingest-data | Language-aware linters (ruff/clippy/eslint/…) + copy-paste detection (advisory — never block). **ingest-data** incrementally syncs the SQLite cache for the edited `.ai` store immediately, so a same-turn query sees the change (KIT-T026; fail-open). |

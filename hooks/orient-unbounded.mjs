@@ -12,7 +12,7 @@ import { payload } from './lib/stdin.mjs';
 import { unboundedRoot } from './lib/unbounded.mjs';
 import { readIdentity, writeIdentity } from './lib/session-identity.mjs';
 import { BILL_HEADER, billOfWorkLines } from './lib/bill-of-work.mjs';
-import { ruleBlockLines } from './lib/rule-block.mjs';
+import { ruleBlockLines, rulesApart } from './lib/rule-block.mjs';
 
 const TOPICS_SHOWN = 5;
 const SESSION_SHORT = 8;
@@ -56,7 +56,7 @@ export async function orientUnbounded() {
 
   const lines = [
     ...(await staleLine()),
-    ...ruleBlockLines(),
+    ...(rulesApart() ? [] : ruleBlockLines()),
     '=== UNBOUNDED SESSION — no .ai above this cwd; the catch-all store is in use ===',
     `store: ${aiDir}${id.session ? `   session: ${id.session.slice(0, SESSION_SHORT)}` : ''}`,
     id.topic

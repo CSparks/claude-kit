@@ -2,14 +2,18 @@
 // stale warning are never shortened, and the lists of finished runs, built-less rulings and unpromoted decisions shrink to a
 // count and one command. Run: node hooks/orient-overflow.test.mjs
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { adopted, cleanup, git, hook, reporter } from './test-harness.mjs';
+import { adopted, cleanup, git, hook, reporter, tmpDir } from './test-harness.mjs';
 import { COST_LINE_RESERVE_BYTES, ORIENT_BUDGET_BYTES, fitOrientation } from './lib/orient-budget.mjs';
-import { ruleBlockText } from './lib/rule-block.mjs';
+import { RULES_APART_ENV, ruleBlockText } from './lib/rule-block.mjs';
+import { projectSlug } from './orphan-shells.mjs';
 
 const { ok, done } = reporter('orient-overflow');
 const ROWS = 70;
+const ORPHAN_SHELL_AGE_MIN = 90;
+const MS_PER_MIN = 60000;
+const MS_PER_S = 1000;
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
 const block = ruleBlockText();
 
@@ -73,11 +77,19 @@ try {
     writeFileSync(join(repo, '.ai', 'tickets', `${id}-work.md`), `---\nid: ${id}\ntitle: open work number ${i} with a title that runs on for a while\nstatus: doing\n---\n\n## Notes\n\n### Handoff agent-${i}\n- Jobs: j-${i} (landed)\n- State: the worker stopped after step ${i} with the lane host half wired\n- Next: finish step ${i + 1} and re-check the lane host output against the baseline\n- Files: crates/lanes/src/host_${i}.rs\n\n## History\n`);
     rows.push({ ts: new Date().toISOString(), id: `agent-${i}`, status: 'done', scope: 'p:implementer', tickets: [id] });
   }
+  rows.push({ ts: new Date().toISOString(), id: 'live01', status: 'in-flight', task: 'fix 3 sim regressions', scope: 'general-purpose', model: 'opus' });
   writeFileSync(join(repo, '.ai', 'agents.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
   git(['add', '-A'], repo);
-  const r = hook('orient.mjs', {}, repo);
+  const tasks = tmpDir('kit-tasks-');
+  const shellDir = join(tasks, projectSlug(git(['rev-parse', '--show-toplevel'], repo).trim()), 'sess-1', 'tasks');
+  mkdirSync(shellDir, { recursive: true });
+  writeFileSync(join(shellDir, 'bhung0001.output'), 'compiling...\n');
+  const shellAge = (Date.now() - ORPHAN_SHELL_AGE_MIN * MS_PER_MIN) / MS_PER_S;
+  utimesSync(join(shellDir, 'bhung0001.output'), shellAge, shellAge);
+  const r = hook('orient.mjs', {}, repo, { [RULES_APART_ENV]: '1', CLAUDE_KIT_TASKS_BASE: tasks });
   ok(`real orient with ${ROWS} finished runs prints at most ${ORIENT_BUDGET_BYTES} bytes (${bytes(r.out)} bytes)`, bytes(r.out) <= ORIENT_BUDGET_BYTES);
-  ok('real orient starts with the rules block', r.out.startsWith(`${block}\n`));
+  ok('real orient leaves the rules block to its own message (KIT-D201)', !r.out.includes(block.split('\n')[0]));
+  ok('real orient over budget keeps its In-flight row and its ORPHAN shell row', /… \(\+\d+ lines\)/.test(r.out) && /live01  in-flight .*fix 3 sim regressions/.test(r.out) && /ORPHAN bhung0001 \d+m/.test(r.out));
   ok('real orient names the finished-runs list as a count and `q open`', /OPEN, awaiting a bill of work[^\n]*\n(?:[^\n]*\n)*?\s+… \(\+\d+ lines\) — `q open`/.test(r.out));
   ok('real orient still carries the cost line last', /context: orient \d+/.test(r.out.trim().split('\n').pop()));
 } finally {

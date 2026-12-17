@@ -1,5 +1,5 @@
-// rule-block (KIT-T1463): the fixed block of tooling and process rules is the FIRST thing orient prints (bounded and
-// unbounded), the first context a SubagentStart hand gives an agent, and the second body section of every agent definition
+// rule-block (KIT-T1463): the fixed block of tooling and process rules is a session-start message of its own (bounded and
+// unbounded, KIT-D201), the first context a SubagentStart hand gives an agent, and the second body section of every agent definition
 // (the four-line replacement table opens it, KIT-T1720), verbatim; the orient budget trims listings, never the block; `t decide` prints the step that adds a stated rule to it.
 // Run: node hooks/rule-block.test.mjs
 
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { fitOrientation } from './lib/orient-budget.mjs';
-import { RULES, RULE_BLOCK_TITLE, ruleBlockText, ruleRecordStep } from './lib/rule-block.mjs';
+import { RULES, RULES_APART_ENV, RULE_BLOCK_TITLE, ruleBlockText, ruleRecordStep } from './lib/rule-block.mjs';
 import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
@@ -60,16 +60,20 @@ try {
   for (const a of agents) ok(`agents/${a}: the block follows the replacement table, verbatim`, bodyOf(readFileSync(join(ROOT, 'agents', a), 'utf8')).startsWith(`${replacementTableText()}\n\n${block}\n`));
 
   const repo = adopted(false);
-  const orient = hook('orient.mjs', {}, repo);
-  ok('orient prints the block as its very first lines', orient.out.startsWith(`${block}\n`));
-  ok('the block precedes the project header', orient.out.indexOf(RULE_BLOCK_TITLE) === 0 && orient.out.indexOf('PROJECT ORIENTATION') > block.length);
+  const apart = { [RULES_APART_ENV]: '1' };
+  const rules = hook('rules-start.mjs', { hook_event_name: 'SessionStart', source: 'startup' }, repo);
+  ok('the rules message is the block, whole (KIT-D201)', rules.out.trim() === block);
+  const orient = hook('orient.mjs', {}, repo, apart);
+  ok('the orientation leaves the block to the rules message and opens with the project header', !orient.out.includes(RULE_BLOCK_TITLE) && /PROJECT ORIENTATION/.test(orient.out));
+  ok('an orientation started from an older registration still prints the block first', hook('orient.mjs', {}, repo).out.startsWith(`${block}\n`));
 
   const unbounded = tmpDir('rule-block-unbounded-');
   mkdirSync(join(unbounded, '.ai'), { recursive: true });
   writeFileSync(join(unbounded, '.ai', 'config.yml'), 'key: UB\n');
   const bare = tmpDir('rule-block-bare-');
-  const free = hook('orient.mjs', {}, bare, { CLAUDE_KIT_UNBOUNDED_AI: join(unbounded, '.ai') });
-  ok('an unbounded session prints the block first too', free.out.startsWith(`${block}\n`));
+  const free = hook('orient.mjs', {}, bare, { CLAUDE_KIT_UNBOUNDED_AI: join(unbounded, '.ai'), ...apart });
+  ok('an unbounded orientation leaves the block to the rules message too', /UNBOUNDED SESSION/.test(free.out) && !free.out.includes(RULE_BLOCK_TITLE));
+  ok('an unbounded session gets the rules message', hook('rules-start.mjs', {}, bare, { CLAUDE_KIT_UNBOUNDED_AI: join(unbounded, '.ai') }).out.trim() === block);
 
   const listing = Array.from({ length: 300 }, (_, i) => `  open item ${i} with a long line of listing text to push the output over the budget`);
   const over = fitOrientation([block, '=== PROJECT ORIENTATION ===', '--- Open work ---', ...listing].join('\n'));
@@ -79,8 +83,9 @@ try {
   const added = JSON.parse(guide.out).hookSpecificOutput.additionalContext;
   ok('SubagentStart hands every agent the block first', added.startsWith(`${block}\n`));
 
-  const compact = hook('gate-digest.mjs', { hook_event_name: 'SessionStart', source: 'compact' }, repo);
-  ok('after a compaction the restatement carries the tag-forms digest and closes with the standing-rules block', /q gates agent/.test(compact.out) && compact.out.trim().endsWith(block));
+  const compact = hook('gate-digest.mjs', { hook_event_name: 'SessionStart', source: 'compact' }, repo, apart);
+  ok('after a compaction the digest carries the tag forms and leaves the block to the rules message', /q gates agent/.test(compact.out) && !compact.out.includes(RULE_BLOCK_TITLE));
+  ok('a digest started from an older registration still closes with the block', hook('gate-digest.mjs', { hook_event_name: 'SessionStart', source: 'compact' }, repo).out.trim().endsWith(block));
   ok('a startup prints no restatement', hook('gate-digest.mjs', { hook_event_name: 'SessionStart', source: 'startup' }, repo).out.trim() === '');
 
   ok('a decision with his words prints the step that adds the rule to the block', /rule-block\.mjs/.test(ruleRecordStep('**Maintainer:** "never grep"\n\n**Decision:** x')));

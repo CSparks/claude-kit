@@ -21,6 +21,7 @@ import { checkIdOf } from './lib/blocks-hit.mjs';
 import { recordHeartbeat } from './lib/gate-heartbeat.mjs';
 import { recordBlock } from './lib/gate-strictness.mjs';
 import { blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/riders.mjs';
+import { RULES_APART_ENV, RULES_APART_FLAG } from './lib/rule-block.mjs';
 
 const MICROS_PER_MS = 1000;
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -265,6 +266,7 @@ export async function main() {
   if (!existsSync(scriptPath)) process.exit(0);
   // A rider runs after its carrier (lib/riders.mjs); a wiring line that names it directly adds nothing.
   if (isRider(scriptName)) process.exit(0);
+  if (process.argv.includes(RULES_APART_FLAG)) process.env[RULES_APART_ENV] = '1';
 
   const started = Date.now();
   const limitMs = hookLimitMs(scriptName);

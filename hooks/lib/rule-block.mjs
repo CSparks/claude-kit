@@ -1,13 +1,14 @@
 // rule-block — the fixed block of tooling and process rules every session and every agent starts from (KIT-T1463). One line
 // per rule, no size filter: each rule the maintainer states as a rule joins the list the turn it is recorded
-// (`t decide`). The block is the first thing orient prints (restated on every start, resume, clear and compaction, since
-// SessionStart runs for each), the first context a SubagentStart hook hands an agent, and the first body section of every
-// agent definition (agents/*.md, verbatim; hooks/rule-block.test.mjs holds all three to it).
+// (`t decide`). The block is a session-start message of its own (rules-start.mjs, on every start, resume, clear and
+// compaction, KIT-D201), the first context a SubagentStart hook hands an agent, and the first body section of every
+// agent definition (agents/*.md, verbatim; hooks/rule-block.test.mjs and rules-start.test.mjs hold them to it).
 //
 //   RULES            -> the rule lines, without bullets
 //   RULE_BLOCK_TITLE -> the heading line
 //   ruleBlockLines() -> [title, ...one bullet line per rule]
 //   ruleBlockText()  -> those lines joined by newlines, the text the agent definitions carry
+//   RULES_APART_FLAG, RULES_APART_ENV, rulesApart() -> whether the rules message carries the block for this start
 
 export const RULE_BLOCK_TITLE = '=== STANDING RULES (tooling and process; every session, every agent, every turn) ===';
 
@@ -63,3 +64,10 @@ export const ruleRecordStep = (draftText) => (MAINTAINER_PARAGRAPH.test(draftTex
 export const ruleBlockLines = () => [RULE_BLOCK_TITLE, ...RULES.map((r) => `- ${r}`)];
 
 export const ruleBlockText = () => ruleBlockLines().join('\n');
+
+// A registration line that also runs rules-start.mjs passes this flag to the orientation and the compaction digest; the
+// launcher turns it into the environment value below, and those hooks then leave the block to the rules message. A
+// session started from an older registration passes no flag, so they keep printing it and the rules are never lost.
+export const RULES_APART_FLAG = '--rules-apart';
+export const RULES_APART_ENV = 'CLAUDE_KIT_RULES_APART';
+export const rulesApart = () => process.env[RULES_APART_ENV] === '1';
