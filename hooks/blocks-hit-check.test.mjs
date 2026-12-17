@@ -54,6 +54,27 @@ try {
   ok('control: an ordinary tool error is no kit block', kitBlocks(transcript([row('user', [{ type: 'tool_result', tool_use_id: 'x', content: 'Exit code 1\nerror: pathspec', is_error: true }])])).length === 0);
   ok('the line is read wherever the report puts it', namesBlocks('Report.\n5. Blocks hit: none') && !namesBlocks('no blocks were hit'));
 
+  // KIT-T2014: a turn that ends only to wait for the agent's own background shell is no report; the hand-back that follows is.
+  const CONTRACT = row('user', '<system-reminder>Your final report is delivered through SubagentHandback: call SubagentHandback({message}).</system-reminder>');
+  const moved = [
+    row('assistant', [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'python run.py' } }]),
+    row('user', [{ type: 'tool_result', tool_use_id: 'b1', content: 'Command did not complete within its 175s timeout and was moved to the background (ID: bgglebu3p). You will be notified when it completes.' }]),
+  ];
+  const finished = row('user', '<task-notification>\n<task-id>bgglebu3p</task-id>\n<status>completed</status>\n</task-notification>');
+  const waitText = text('The runner is still running in the background; waiting for its finish notice.');
+  const run = (rows) => transcript([CONTRACT, ...rows]);
+  const blockedThen = (rows) => run([
+    row('assistant', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'cat -n error.rs | head -60' } }]),
+    row('user', [{ type: 'tool_result', tool_use_id: 't1', content: REFUSAL, is_error: true }]),
+    ...rows,
+  ]);
+  ok('the incident: a turn that waits for its own background shell, no hand-back yet, is not held', stop(blockedThen([...moved, waitText])).code === 0);
+  ok('control: once the shell finished, a final text without the line is held', stop(blockedThen([...moved, finished, text('The result: 6.9% smaller.')])).code === 2);
+  ok('control: a hand-back without the line is held even while a shell still runs', stop(blockedThen([...moved, handback('The result.')])).code === 2);
+  ok('control: the hand-back after the wait names the block and passes', stop(blockedThen([...moved, waitText, finished, handback('The result.\nBlocks hit: one-file-search (process failure).')])).code === 0);
+  ok('control: without the hand-back contract a live shell does not excuse the report', stop(blockedRun([...moved, waitText])).code === 2);
+  ok('control: a waiting turn with no block passes as before', stop(run([...moved, waitText])).code === 0);
+
   const start = hook('subagent-gate-guide.mjs', { hook_event_name: 'SubagentStart', cwd: d }, d);
   ok('every subagent is told the rule at start', start.out.includes(BLOCKS_HIT_RULE.slice(0, 60)));
 } finally {

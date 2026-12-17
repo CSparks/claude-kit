@@ -7,10 +7,15 @@
 //   agentReport(transcriptFile)    -> the report: the last SubagentHandback message, else the last assistant text
 //   agentReports(transcriptFile)   -> [report] every hand-back message and the last text, oldest first
 //   namesBlocks(report)            -> true when the report carries a `Blocks hit:` line
+//   waitingTurn(transcriptFile)    -> true when the stop ends a turn that only waits: the harness delivers reports through
+//                                     SubagentHandback (its instruction stands in the transcript), the agent has not called it
+//                                     yet, and a background shell it started has no finish notice. The harness wakes the agent
+//                                     when the shell ends, so that turn's text is no report (KIT-T2014).
 //   checkIdOf(text, fallback?)     -> the check id a hook refusal names
 //   strictChecks(report, checks)   -> the checks the report's `Blocks hit:` text calls a too-strict gate
 
 import { readFileSync } from 'node:fs';
+import { shellCommands } from '../orphan-shells.mjs';
 
 export const BLOCKS_HIT_RULE = 'Your report ends with a `Blocks hit:` line naming each kit hook block this run hit: its check id, its kind (process failure, kit bug, known kit bug, gate too strict: the block stopped reasonable work) and what you did instead; `Blocks hit: none` when there were none. A read-only agent never runs cap: the coordinator tickets what that line names.';
 
@@ -64,6 +69,17 @@ export function agentReports(file) {
     else if (block?.type === 'text' && block.text?.trim()) lastText = block.text;
   }
   return lastText ? [...reports, lastText] : reports;
+}
+
+const userText = (row) => (typeof row?.message?.content === 'string' ? row.message.content : contentOf(row).map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n'));
+const FINISH_NOTICE = '<task-notification>';
+
+export function waitingTurn(file) {
+  const all = rows(file);
+  if (!all.some((r) => r.type === 'user' && userText(r).includes(HANDBACK_TOOL))) return false;
+  if (all.filter((r) => r.type === 'assistant').flatMap(contentOf).some((b) => b?.type === 'tool_use' && b.name === HANDBACK_TOOL)) return false;
+  const notices = all.filter((r) => r.type === 'user').map(userText).filter((t) => t.includes(FINISH_NOTICE)).join('\n');
+  return [...shellCommands(file).keys()].some((id) => !notices.includes(`<task-id>${id}</task-id>`));
 }
 
 export const namesBlocks =(report) => BLOCKS_LINE.test(String(report || ''));
