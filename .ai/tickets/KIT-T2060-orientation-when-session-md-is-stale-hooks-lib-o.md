@@ -2,7 +2,7 @@
 id: KIT-T2060
 title: orientation: when SESSION.md is stale, hooks/lib/orient/record.mjs pushes the '!!
 type: bug
-status: doing
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-17T22:40:11Z
-updated: 2026-12-17T22:42:56Z
+updated: 2026-12-17T22:49:07Z
 ---
 
 ## Description
@@ -33,3 +33,5 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 - [2026-12-17 22:48] (comment) @claude: Fix: sessionSection pushes the stale notice ahead of the SESSION.md header, so the notice is its own block (never shorte (full comment #1 in ## Notes)
 ### comment #1 [2026-12-17 22:48] @claude
 Fix: sessionSection pushes the stale notice ahead of the SESSION.md header, so the notice is its own block (never shortened past its own line) and the state lines and the 'read .ai/SESSION.md' pointer stay in the SESSION.md block, cut under its own rule (keep 4). Same lines reordered, so the output does not grow. Test in hooks/orient-notice-blocks.test.mjs: a stale SESSION.md with 8 state lines; the SESSION.md block holds the first state line and the pointer; at the largest budget that shortens the SESSION.md block it keeps the notice, the title and 3 state lines and the '… (+N lines)' pointer. Both cases failed on the old code; 16/16 pass now.
+- [2026-12-17 22:48] (landed) 299d99da orientation: the stale SESSION.md notice sits ahead of the SESSION.md block, so the state lines are cut under their own
+- [2026-12-17 22:49] (status) doing → review
