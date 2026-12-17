@@ -55,9 +55,10 @@ export function sessionGist(text, template) {
 export function sessionSection({ out, root }, session) {
   if (!existsSync(session)) return;
   out.push('');
-  out.push('--- .ai/SESSION.md (last session\'s state: context, not orders; confer before acting on its next steps; flush: t session at every commit, landing, decision; first lines) ---');
+  // The stale notice is its own block ahead of the header, so the state lines stay in the SESSION.md block (KIT-T2060).
   const ss = sessionStale(root);
   if (ss.stale) out.push(`!! SESSION.md is STALE (${ss.sessionDays}d, older than the last commit) — reconcile it to the work below before trusting it.`);
+  out.push('--- .ai/SESSION.md (last session\'s state: context, not orders; confer before acting on its next steps; flush: t session at every commit, landing, decision; first lines) ---');
   const gist = sessionGist(readFileSync(session, 'utf8'), readTemplate());
   if (gist.length) out.push(gist.join('\n'));
   const total = lineCount(session);
