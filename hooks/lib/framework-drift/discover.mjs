@@ -5,8 +5,10 @@
 //   frameworkCheckouts({ frameworks, registry }) -> [{ framework, path }]   registry order, one entry per real directory
 //
 // Only directories with a `.git` entry count; a registry root marked excluded is never listed. Reads directory names only.
+// The system temp folder is never scanned as a folder of projects: what sits beside a project registered there is throwaway.
 
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { loadFrameworks } from '../frameworks.mjs';
 import { readRegistry } from '../registry.mjs';
@@ -18,6 +20,11 @@ function realKey(dir) {
   try { return normal(realpathSync(dir)); } catch { return normal(dir); }
 }
 
+// The long form of a path, so the temp folder's short Windows name (`CHRISS~1`) and its long name compare equal.
+function nativeKey(dir) {
+  try { return normal(realpathSync.native(dir)); } catch { return normal(dir); }
+}
+
 function childDirs(dir) {
   try { return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name)); } catch { return []; }
 }
@@ -27,7 +34,8 @@ const namedLike = (dir, name) => basename(dir) === name || basename(dir).startsW
 export function frameworkCheckouts({ frameworks = loadFrameworks(), registry = readRegistry() } = {}) {
   const projects = Object.values(registry.projects).filter(Boolean).map((p) => resolve(p));
   const excluded = registry.excluded.map(normal);
-  const beside = [...new Set(projects.map(dirname))];
+  const temp = nativeKey(tmpdir());
+  const beside = [...new Set(projects.map(dirname))].filter((parent) => nativeKey(parent) !== temp);
   const seen = new Set();
   const found = [];
   const add = (framework, dir) => {

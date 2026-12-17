@@ -2,7 +2,8 @@
 // session's own framework writes, and the unfinished-work verdict. Temp git repos only; nothing here touches a real checkout.
 // Run: node hooks/framework-drift.test.mjs
 
-import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanup, git, identify, reporter, tmpDir } from './test-harness.mjs';
 import { frameworkCheckouts } from './lib/framework-drift/discover.mjs';
@@ -54,6 +55,13 @@ ok('a registered project without the framework directory is not listed', !paths.
 ok('an excluded root is never listed', !paths.some((p) => p.includes('/fleet/')));
 ok('a folder that is no repository is never listed', !paths.some((p) => p.endsWith('plain-folder')));
 ok('each checkout is listed once', new Set(paths).size === paths.length && found.length === 2);
+const inTemp = join(tmpdir(), `kit-drift-intemp-${process.pid}`);
+const strayBeside = checkout(join(tmpdir(), `kit-drift-stray-${process.pid}`, 'rapid-game'));
+mkdirSync(inTemp, { recursive: true });
+const tempFound = frameworkCheckouts({ frameworks: FRAMEWORKS, registry: { projects: { t: inTemp }, excluded: [] } }).map((c) => normalPath(c.path));
+ok('a project registered in the system temp folder does not make its other folders framework checkouts (KIT-T2039)', !tempFound.includes(normalPath(strayBeside)));
+rmSync(inTemp, { recursive: true, force: true });
+rmSync(join(strayBeside, '..'), { recursive: true, force: true });
 
 const clean = readDrift(standalone);
 ok('a checkout on its origin/main holds no drift', !clean.drifted && clean.sinceMs === null);

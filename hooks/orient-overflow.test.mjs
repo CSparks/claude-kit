@@ -69,6 +69,16 @@ try {
   ok('when the guide alone is enough, the LIVE agents block stays whole', liveBlock.every((l) => guideEnough.text.includes(l)) && guideEnough.demoted.length === 1);
   ok('within budget the LIVE agents block is untouched', fitOrientation(withLive, { budget: bytes(withLive), pointer: longPointer }).text === withLive);
 
+  const openWork = ['--- Open work ---', ...unit(8, (i) => `  KIT-T${i} an open ticket with a long title ${'words '.repeat(6)}`)];
+  const fresh = ['!! FRESH COMMITS (last 60 min) — MAY BE ANOTHER LIVE SESSION in this repo:', ...unit(6, (i) => `  abc${i} a fresh commit ${'words '.repeat(6)}`)];
+  const order = [block, ...busyFlight, ...openWork, ...fresh].join('\n');
+  const orderFit = fitOrientation(order, { budget: bytes(order) - 400, pointer: longPointer });
+  ok('this project\'s In-flight rows outlast the open-work and fresh-commit lists (KIT-T2039)', busyFlight.every((l) => orderFit.text.includes(l)) && orderFit.demoted.some((h) => h.startsWith('--- Open work')));
+  const hopeless = fitOrientation(order, { budget: bytes(block) + 100, pointer: longPointer });
+  ok('a text that overflows even with the In-flight rows cut keeps them whole: the cut would buy nothing', busyFlight.every((l) => hopeless.text.includes(l)));
+  const buys = fitOrientation([block, ...busyFlight, ...guide].join('\n'), { budget: bytes([block, ...busyFlight, guide[0], `  … (+12 lines)${longPointer}`].join('\n')) - 50, pointer: longPointer });
+  ok('negative control: when cutting the In-flight rows makes the text fit, they are cut', !busyFlight.slice(1).every((l) => buys.text.includes(l)));
+
   const repo = adopted(false);
   mkdirSync(join(repo, '.ai', 'tickets'), { recursive: true });
   const rows = [];

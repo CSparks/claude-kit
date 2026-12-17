@@ -7,7 +7,8 @@
 // Size is counted in bytes (a "—" is three), and the cost line the caller appends afterwards is
 // reserved up front (COST_LINE_RESERVE_BYTES), so the printed text never passes ORIENT_BUDGET_BYTES.
 // Blocks start at a line beginning "--- ", "!! " or "=== "; a block matching no DEMOTE rule is
-// never shortened, and neither is a block whose shortened form (rows kept plus the pointer line) would not be smaller. A rule with a `command` leaves "(+N lines) — <command>" in place of the rows: a count and the
+// never shortened, and neither is a block whose shortened form (rows kept plus the pointer line) would not be smaller, nor a
+// last-resort block whose cut would leave the text over budget anyway. A rule with a `command` leaves "(+N lines) — <command>" in place of the rows: a count and the
 // one command that lists them.
 
 export const ORIENT_BUDGET_BYTES = 9500;
@@ -17,7 +18,8 @@ const BLOCK_START = /^(--- |!! |=== )/;
 // Lowest priority first. The q search guide is static and can be looked up at any time, so it becomes a pointer before
 // anything else yields (KIT-D199), then the machine-wide LIVE agents list shrinks to its header before this project's
 // In-flight and ORPHAN rows lose anything (KIT-D200); the framework contract lives in the kit's frameworks/ tree, so it yields before the
-// session's own state does. `keep` is how many body lines a shortened block retains on the first pass; if the text still
+// session's own state does. This project's In-flight agents yield last of all, and only when that cut makes the text fit
+// (KIT-D199, KIT-D200). `keep` is how many body lines a shortened block retains on the first pass; if the text still
 // overflows, a second pass cuts every listed block to its header.
 const DEMOTE = [
   { match: /^--- SEARCH WITH q/, keep: 0 },
@@ -37,11 +39,11 @@ const DEMOTE = [
   { match: /^--- EARLIER UNCOMMITTED WORK/, keep: 4 },
   { match: /^--- Recent commits/, keep: 2 },
   { match: /^--- Working tree/, keep: 3 },
-  { match: /^--- In-flight agents/, keep: 3 },
   { match: /^--- Open work/, keep: 5 },
   { match: /^--- \.ai\/SESSION\.md/, keep: 4 },
   { match: /^!! SESSION\.md is STALE/, keep: 3 },
   { match: /^!! FRESH COMMITS/, keep: 3 },
+  { match: /^--- In-flight agents/, keep: 3, lastResort: true },
 ];
 
 function splitBlocks(lines) {
@@ -55,6 +57,17 @@ function splitBlocks(lines) {
 
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
 const size = (blocks) => blocks.reduce((n, b) => n + bytes(b.join('\n')) + 1, 0);
+
+const bodyOf = (b) => b.original || b.slice(1).filter((l) => l.trim());
+const shortened = (b, rule, keep, pointer) => {
+  const body = bodyOf(b);
+  return [b[0], ...body.slice(0, keep), `  … (+${body.length - keep} lines)${rule.command ? ` — ${rule.command}` : ''}${pointer}`];
+};
+
+// Whether cutting every block `rule` matches to the rows this pass keeps brings the text inside the budget: a last-resort
+// block (this project's In-flight agents) is cut only when the cut buys the fit, never to shave bytes off a text that
+// overflows anyway.
+const cutBuysFit = (blocks, rule, keep, pointer, budget) => size(blocks.map((b) => (rule.match.test(b[0]) && bodyOf(b).length > keep ? shortened(b, rule, keep, pointer) : b))) <= budget;
 
 /**
  * Returns { text, demoted }: `text` fits `budget` bytes when the demotable blocks allow
@@ -71,12 +84,12 @@ export function fitOrientation(text, { budget = ORIENT_BUDGET_BYTES - COST_LINE_
       const keep = pass(rule);
       blocks.forEach((b, i) => {
         if (size(blocks) <= budget || !rule.match.test(b[0])) return;
-        const body = b.original || b.slice(1).filter((l) => l.trim());
+        const body = bodyOf(b);
         const kept = b.original ? b.cut : body.length;
         if (kept <= keep) return;
-        const command = rule.command ? ` — ${rule.command}` : '';
-        const cut = [b[0], ...body.slice(0, keep), `  … (+${body.length - keep} lines)${command}${pointer}`];
+        const cut = shortened(b, rule, keep, pointer);
         if (bytes(cut.join('\n')) >= bytes(b.join('\n'))) return;
+        if (rule.lastResort && !cutBuysFit(blocks, rule, keep, pointer, budget)) return;
         cut.cut = keep;
         cut.original = body;
         blocks[i] = cut;
