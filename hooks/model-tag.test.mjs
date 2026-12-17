@@ -44,10 +44,13 @@ function ok(name, cond) {
   else { fail++; console.log('  FAIL  ' + name); }
 }
 
-// Isolate every spawned hook from the real ~/.claude registry (orient self-heals it).
+// Isolate every spawned hook from the real ~/.claude registry (orient self-heals it) and from this machine's ~/.claude
+// (its live agents of every session and its composed CLAUDE.md stamp would otherwise size the orientation).
 const TMP_REG = join(mkdtempSync(join(tmpdir(), 'kit-mt-reg-')), 'registry.json');
 fixtures.push(dirname(TMP_REG));
-const ENV = { ...process.env, CLAUDE_KIT_REGISTRY: TMP_REG };
+const TMP_CLAUDE_HOME = mkdtempSync(join(tmpdir(), 'kit-mt-home-'));
+fixtures.push(TMP_CLAUDE_HOME);
+const ENV = { ...process.env, CLAUDE_KIT_REGISTRY: TMP_REG, CLAUDE_HOME: TMP_CLAUDE_HOME };
 
 function makeRepo({ adopt = true, commit = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'kit-mt-'));

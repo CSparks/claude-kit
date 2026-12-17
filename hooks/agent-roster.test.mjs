@@ -33,10 +33,13 @@ function ok(name, cond) {
   else { fail++; console.log('  FAIL  ' + name); }
 }
 
-// Isolate every spawned hook from the real ~/.claude registry (orient self-heals it).
+// Isolate every spawned hook from the real ~/.claude registry (orient self-heals it) and from this machine's ~/.claude
+// (its live agents of every session and its composed CLAUDE.md stamp would otherwise size the orientation).
 const TMP_REG = join(mkdtempSync(join(tmpdir(), 'kit-ar-reg-')), 'registry.json');
 fixtures.push(dirname(TMP_REG));
-const ENV = { ...process.env, CLAUDE_KIT_REGISTRY: TMP_REG };
+const TMP_CLAUDE_HOME = mkdtempSync(join(tmpdir(), 'kit-ar-home-'));
+fixtures.push(TMP_CLAUDE_HOME);
+const ENV = { ...process.env, CLAUDE_KIT_REGISTRY: TMP_REG, CLAUDE_HOME: TMP_CLAUDE_HOME };
 
 function makeRepo({ adopt = true, commit = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'kit-ar-'));
@@ -294,6 +297,7 @@ try {
     // The cold resume: orient runs at SessionStart with an empty context.
     const resume = hook(join(HERE, 'orient.mjs'), { hook_event_name: 'SessionStart' }, d);
     ok('drill: orient emits the In-flight agents section', resume.out.includes('In-flight agents'));
+    ok('drill: the orientation is over its byte budget, so the search guide is a pointer (KIT-D199)', /--- SEARCH WITH q[^\n]*\n  … \(\+\d+ lines\)/.test(resume.out));
     ok('drill: the still-running delegation is surfaced (ZERO loss)', /live01  in-flight .*fix 3 sim regressions/.test(resume.out));
     ok('drill: the finished delegation is shown so its output gets collected', /live02  done/.test(resume.out));
 
