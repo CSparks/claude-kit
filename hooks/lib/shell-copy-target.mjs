@@ -25,6 +25,7 @@
 // `tokenize` and `isOption` are shared with touch-target.mjs. PowerShell parameters are read by powershell-parameter.mjs.
 
 import { parameterOf } from './powershell-parameter.mjs';
+import { substitutionEnd } from './shell-substitutions.mjs';
 
 const SAFE_SHORT = { cp: 'fpvnrR', mv: 'fvn' };
 const SAFE_LONG = { cp: ['--force', '--preserve', '--verbose', '--no-clobber', '--recursive'], mv: ['--force', '--verbose', '--no-clobber'] };
@@ -49,18 +50,6 @@ const GLOB_CHAR = /[*?[\]]/;
 const GLOB_LEAD = /^[*?[\]]/;
 const CP_TOOL = /^cp$/i;
 const TARGET_OPTION = /^(?:-t|--target-directory(?:=.*)?)$/;
-
-// Where the command substitution (`$(...)`, balanced; a backtick pair outside PowerShell) that starts at `at` ends, or -1.
-function substitutionEnd(text, at, powershell) {
-  if (text[at] === '`' && !powershell) return text.indexOf('`', at + 1) + 1 || -1;
-  if (text[at] !== '$' || text[at + 1] !== '(') return -1;
-  let depth = 0;
-  for (let i = at + 1; i < text.length; i++) {
-    if (text[i] === '(') depth++;
-    else if (text[i] === ')' && --depth === 0) return i + 1;
-  }
-  return -1;
-}
 
 /** Tokens `{ v, quoted, impure, glob, other }` of `text` with redirects cut out (`glob`: an unquoted glob character made it
  * impure, `other`: anything else did); `open` when a quote never closes. A command substitution stays inside its word. */

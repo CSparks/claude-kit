@@ -10,6 +10,7 @@
 //        script given an entry's path as an argument, a git or read command, and a lone print command pass, and so does
 //        exactly `node --check <one .mjs path>` (a parse, no run; no other word, flag, redirect or chained command).
 //        The quoted text of a kit verb (`t notes`, `cap`) whose output goes nowhere or only to readers is prose, not a run.
+//        A command substitution (`$(...)`, a backtick pair), bare or inside double quotes, is judged as its own line.
 //   spawnsHookEntry(command, toolName, { cwd?, names? }) -> the script path when a line runs a non-test script whose
 //        source spawns an entry (a scratch probe that feeds a hook a payload), else null
 
@@ -19,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { segments, shellOfTool, shellTokens, unquoteSpans } from './shell-segments.mjs';
 import { printsOnly } from './claims-release-match.mjs';
 import { blankSpans, kitProseSpans } from './inert-spans.mjs';
+import { substitutions } from './shell-substitutions.mjs';
 
 export const SCRIPT_IN_COMMAND = /compat-run\.mjs"?\s+([a-z0-9-]+\.mjs)/;
 const LAUNCHERS = ['compat-run.mjs', 'compat-core.mjs'];
@@ -39,6 +41,7 @@ const SPAWNS = /\b(?:spawnSync|spawn|execFileSync|execFile|execSync|fork)\s*\(|t
 const SCRATCH_PATH = /(?:^|[\\/])(?:target|scratchpad|tmp|temp)[\\/]/i;
 const HOOKS_FOLDER = /\bhooks\b/i;
 const SCRIPT_READ_MAX_BYTES = 1 << 20;
+const SUBSTITUTED = 'output';
 
 export function hookEntryNames(hooksJsonPath = HOOKS_JSON) {
   const names = new Set(LAUNCHERS);
@@ -135,8 +138,14 @@ export function spawnsHookEntry(command, toolName, { cwd = process.cwd(), names 
   }) || null;
 }
 
+// The line with each substitution inside double quotes cut to a plain word, once its body has been judged on its own.
+const withoutQuotedRuns = (text, found) => found.filter((s) => s.quoted).reduceRight((t, s) => `${t.slice(0, s.start)}${SUBSTITUTED}${t.slice(s.end)}`, text);
+
 export function runsHookEntry(command, toolName, names = hookEntryNames()) {
-  const text = String(command || '');
-  const prose = blankSpans(text, kitProseSpans(text, { shell: shellOfTool(toolName) }));
+  const shell = shellOfTool(toolName);
+  const found = substitutions(String(command || ''), { shell });
+  if (found.some((s) => runsHookEntry(s.body, toolName, names))) return true;
+  const text = withoutQuotedRuns(String(command || ''), found);
+  const prose = blankSpans(text, kitProseSpans(text, { shell }));
   return commandRuns(prose, toolName, names, { allowParseOnly: true });
 }

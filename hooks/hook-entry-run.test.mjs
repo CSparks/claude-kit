@@ -51,6 +51,10 @@ const REFUSED = {
   'a syntax check inside bash -c': 'bash -c "node --check hooks/dispatch-guard.mjs"',
   'a kit note piped into a hook': 't notes KIT-T1 "a note" | node hooks/agent-roster.mjs',
   'a kit note whose prose names a hook, piped into a hook': 't notes KIT-T1 "orient.mjs runs; flush.mjs too" | node hooks/agent-roster.mjs',
+  'a hook run inside a substitution in a kit note (KIT-T2022)': 't notes KIT-T1 "$(node hooks/agent-roster.mjs < p.json)"',
+  'a hook run inside a backtick substitution in a kit note': 'cap bug "seen: `node hooks/flush.mjs < p.json`" --project claude-kit',
+  'a hook run inside a substitution nested in another': 't notes KIT-T1 "count: $(wc -l <<< "$(node hooks/orient.mjs < p.json)")"',
+  'a hook run inside a bare substitution': 'echo $(node hooks/agent-roster.mjs < p.json)',
 };
 for (const [name, command] of Object.entries(REFUSED)) {
   const r = gate(command);
@@ -79,6 +83,10 @@ const PASSED = [
   't notes KIT-T2016 "Registration: the orientation runs on every source; gate-digest.mjs has the compact matcher; orient.mjs has none."',
   't notes KIT-T2016 "Registration: orient.mjs has no matcher; gate-digest.mjs has matcher compact." 2>&1 | tail -1',
   'cap bug "the gate refused: node hooks/agent-roster.mjs < p.json was only quoted text" --project claude-kit',
+  "t notes KIT-T2022 'the gap: $(node hooks/agent-roster.mjs < p.json) inside a quoted note was not refused'",
+  't notes KIT-T2022 "the gap: \\$(node hooks/agent-roster.mjs < p.json) inside a quoted note"',
+  't notes KIT-T1 "orient.mjs is $(wc -l < hooks/orient.mjs) lines; gate-digest.mjs runs on compact"',
+  't notes KIT-T1 "tests: $(node hooks/orient.test.mjs 2>&1 | tail -1)"',
 ];
 for (const command of PASSED) check(`a subagent's command passes: ${command}`, gate(command).status === 0, String(gate(command).stderr).slice(0, 200));
 const scratch = join(repo, 'target', 'probe');
