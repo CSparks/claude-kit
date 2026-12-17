@@ -9,11 +9,16 @@
 //        a quoted body (`bash -c`, `eval`, `builds --run`) that does either. A test file (`agent-roster.test.mjs`), a node
 //        script given an entry's path as an argument, a git or read command, and a lone print command pass, and so does
 //        exactly `node --check <one .mjs path>` (a parse, no run; no other word, flag, redirect or chained command).
+//        The quoted text of a kit verb (`t notes`, `cap`) whose output goes nowhere or only to readers is prose, not a run.
+//   spawnsHookEntry(command, toolName, { cwd?, names? }) -> the script path when a line runs a non-test script whose
+//        source spawns an entry (a scratch probe that feeds a hook a payload), else null
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { segments, shellOfTool, shellTokens, unquoteSpans } from './shell-segments.mjs';
 import { printsOnly } from './claims-release-match.mjs';
+import { blankSpans, kitProseSpans } from './inert-spans.mjs';
 
 export const SCRIPT_IN_COMMAND = /compat-run\.mjs"?\s+([a-z0-9-]+\.mjs)/;
 const LAUNCHERS = ['compat-run.mjs', 'compat-core.mjs'];
@@ -28,6 +33,12 @@ const PARSE_ONLY_ARITY = 3;
 const NODE_WORD = /^node(?:\.exe)?$/i;
 const CHECK_FLAG = '--check';
 const PLAIN_MJS_PATH = /^[\w./\\:-]+\.mjs$/;
+const SCRIPT_FILE = /\.[cm]?js$/i;
+const TEST_FILE = /\.test\.[cm]?js$/i;
+const SPAWNS = /\b(?:spawnSync|spawn|execFileSync|execFile|execSync|fork)\s*\(|test-harness(?:\.mjs)?['"]/;
+const SCRATCH_PATH = /(?:^|[\\/])(?:target|scratchpad|tmp|temp)[\\/]/i;
+const HOOKS_FOLDER = /\bhooks\b/i;
+const SCRIPT_READ_MAX_BYTES = 1 << 20;
 
 export function hookEntryNames(hooksJsonPath = HOOKS_JSON) {
   const names = new Set(LAUNCHERS);
@@ -90,6 +101,42 @@ function commandRuns(text, toolName, names, { allowParseOnly = false } = {}) {
   return segs.some((s) => runs(shellTokens(s.text), names, toolName));
 }
 
+// The script files a line hands a runtime word to run (its first non-flag argument), test files left out.
+function scriptsRun(text, toolName) {
+  const segs = segments(text, { shell: shellOfTool(toolName) });
+  if (segs.ambiguous) return [];
+  return segs.flatMap((s) => {
+    const tokens = shellTokens(s.text);
+    const at = tokens.findIndex((t) => baseNames(t).some((b) => RUNTIMES.has(b)));
+    if (at < 0) return [];
+    const script = tokens.slice(at + 1).map((t) => unquoteSpans(t)).find((t) => !t.startsWith('-'));
+    return script && SCRIPT_FILE.test(script) && !TEST_FILE.test(script) ? [script] : [];
+  });
+}
+
+const entryLiteral = (source, names) => [...names].some((n) => new RegExp(`['"\`/\\\\]${n.replace('.', '\\.')}['"\`]`).test(source));
+
+/**
+ * The scratch script a line runs (`node target/probe.mjs`: a path through a target, scratchpad, tmp or temp folder) when
+ * its own source spawns a kit hook entry point: it calls a process-spawning function or the test harness, names a hooks
+ * folder and quotes an entry's file name. Kit scripts (`scripts/claims.mjs` spawns its own helpers) and test files are
+ * never judged; a test file is where a hook is spawned against throwaway state. A file that cannot be read is not judged.
+ */
+export function spawnsHookEntry(command, toolName, { cwd = process.cwd(), names = hookEntryNames() } = {}) {
+  return scriptsRun(String(command || ''), toolName).find((script) => {
+    try {
+      const path = isAbsolute(script) ? script : resolve(cwd, script);
+      if (!SCRATCH_PATH.test(path) || statSync(path).size > SCRIPT_READ_MAX_BYTES) return false;
+      const source = readFileSync(path, 'utf8');
+      return SPAWNS.test(source) && HOOKS_FOLDER.test(source) && entryLiteral(source, names);
+    } catch {
+      return false;
+    }
+  }) || null;
+}
+
 export function runsHookEntry(command, toolName, names = hookEntryNames()) {
-  return commandRuns(String(command || ''), toolName, names, { allowParseOnly: true });
+  const text = String(command || '');
+  const prose = blankSpans(text, kitProseSpans(text, { shell: shellOfTool(toolName) }));
+  return commandRuns(prose, toolName, names, { allowParseOnly: true });
 }

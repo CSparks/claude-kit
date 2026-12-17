@@ -3,7 +3,7 @@
 // Run: node hooks/hook-entry-run.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +49,8 @@ const REFUSED = {
   'a syntax check with -e code': `node --check -e "import('./hooks/dispatch-guard.mjs')"`,
   'node -c, not the exact --check': 'node -c hooks/dispatch-guard.mjs',
   'a syntax check inside bash -c': 'bash -c "node --check hooks/dispatch-guard.mjs"',
+  'a kit note piped into a hook': 't notes KIT-T1 "a note" | node hooks/agent-roster.mjs',
+  'a kit note whose prose names a hook, piped into a hook': 't notes KIT-T1 "orient.mjs runs; flush.mjs too" | node hooks/agent-roster.mjs',
 };
 for (const [name, command] of Object.entries(REFUSED)) {
   const r = gate(command);
@@ -74,8 +76,31 @@ const PASSED = [
   'node --check hooks/dispatch-guard.mjs',
   'node --check "D:/dev/kit/hooks/agent-roster.mjs"',
   'node.exe --check hooks\\flush.mjs',
+  't notes KIT-T2016 "Registration: the orientation runs on every source; gate-digest.mjs has the compact matcher; orient.mjs has none."',
+  't notes KIT-T2016 "Registration: orient.mjs has no matcher; gate-digest.mjs has matcher compact." 2>&1 | tail -1',
+  'cap bug "the gate refused: node hooks/agent-roster.mjs < p.json was only quoted text" --project claude-kit',
 ];
 for (const command of PASSED) check(`a subagent's command passes: ${command}`, gate(command).status === 0, String(gate(command).stderr).slice(0, 200));
+const scratch = join(repo, 'target', 'probe');
+mkdirSync(scratch, { recursive: true });
+const probe = (name, body) => { writeFileSync(join(scratch, name), body); return `node target/probe/${name}`; };
+const SPAWNING = {
+  'a scratch script that spawns a hook with a payload': probe('spawns.mjs', "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs'], { input: '{}' });\n"),
+  'a scratch script that names the hooks folder and the entry apart': probe('apart.mjs', "import { spawnSync } from 'node:child_process';\nconst HOOKS = 'D:/kit/hooks';\nconst run = (n) => spawnSync('node', [`${HOOKS}/${n}`], { input: '{}' });\nrun('gate-digest.mjs');\n"),
+  'a scratch script that runs a hook through the test harness': probe('harness.mjs', "import { hook } from '../../hooks/test-harness.mjs';\nhook('orient.mjs', {}, '.');\n"),
+};
+for (const [name, command] of Object.entries(SPAWNING)) {
+  const r = gate(command);
+  check(`a subagent is refused (KIT-T2018): ${name}`, r.status === 2 && /hook-entry-run/.test(r.stderr) && /spawns a kit hook entry point/.test(r.stderr), `${command} -> ${r.status} ${r.stderr.slice(0, 200)}`);
+}
+const SCRIPTS_PASSED = {
+  'a scratch runner of test files': probe('runner.mjs', "import { spawnSync } from 'node:child_process';\nfor (const n of ['orient', 'flush']) spawnSync('node', [`hooks/${n}.test.mjs`]);\n"),
+  'a scratch script that imports a hooks/lib function': probe('measure.mjs', "import { fitOrientation } from '../../hooks/lib/orient-budget.mjs';\nconsole.log(fitOrientation('x').text);\n"),
+  'a scratch script that spawns git, naming no entry': probe('git.mjs', "import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['log', '--', 'hooks/README.md']);\n"),
+  'a kit script outside any scratch folder (claims spawns its own helpers)': `node "${fileURLToPath(new URL('../scripts/claims.mjs', import.meta.url))}" --list`,
+};
+for (const [name, command] of Object.entries(SCRIPTS_PASSED)) check(`a subagent's command passes (KIT-T2018): ${name}`, gate(command).status === 0, String(gate(command).stderr).slice(0, 200));
+
 check('the main thread may run a hook by hand', gate('node hooks/dispatch-guard.mjs < p.json', { agent: '' }).status === 0);
 check('negative control: the matcher alone says a test file runs no hook', !runsHookEntry('node hooks/agent-roster.test.mjs', 'Bash') && runsHookEntry('node hooks/agent-roster.mjs', 'Bash'));
 

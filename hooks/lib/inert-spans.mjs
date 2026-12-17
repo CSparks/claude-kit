@@ -3,6 +3,7 @@
 //   INTERPRETER                 a command word's name (path dropped) that is node or python
 //   READER                      a program that only reads its input and never runs it
 //   inertSpans(text, { shell }) -> [[start, end)]: UTF-16 ranges whose `<`, `|` and interpreter names are text, not a feed
+//   kitProseSpans(text, { shell }) -> the same, for the kit-verb form below only (a hook name in a note is no hook run)
 //   blankSpans(text, spans)     -> the text with each range blanked (same length)
 //
 // Proven from the lexer's words, never guessed: a line the lexer marks, and any PowerShell line, gives none. Three forms, each in a
@@ -133,7 +134,8 @@ function plainReader(src, at) {
 /** True when every mark is a substitution inside double quotes whose body is a plain reader command (plainReader). */
 export const readableMarks = (src, marks) => marks.every((mark) => mark.reason === REASON.quotedSubstitution && plainReader(src, mark.at));
 
-export function inertSpans(text, { shell = '' } = {}) {
+// The spans `pick(segment, words, unfed)` names, in each segment whose output goes nowhere or only through readers.
+function lineSpans(text, shell, pick) {
   if (shell === POWERSHELL) return [];
   const { tokens, marks } = lex(String(text), { shell });
   if (!readableMarks(String(text), marks)) return [];
@@ -142,10 +144,17 @@ export function inertSpans(text, { shell = '' } = {}) {
   return segments.flatMap((segment, index) => {
     const words = commandWords(segment);
     if (!words.length || !outputRead(segments, index)) return [];
-    const run = () => [...inlineProgram(segment, words), ...(unfed ? scriptRun(words) : [])];
-    const found = KIT_TOOL.test(words[0].raw ?? '') ? kitProse(words) : run();
-    return found.map((token) => [token.start, token.end]);
+    return pick(segment, words, unfed).map((token) => [token.start, token.end]);
   });
 }
+
+const kitLed = (words) => KIT_TOOL.test(words[0].raw ?? '');
+
+export const inertSpans = (text, { shell = '' } = {}) => lineSpans(text, shell, (segment, words, unfed) => (kitLed(words)
+  ? kitProse(words)
+  : [...inlineProgram(segment, words), ...(unfed ? scriptRun(words) : [])]));
+
+/** Only the first form: the quoted arguments of a kit verb, text the verb stores and never runs. */
+export const kitProseSpans = (text, { shell = '' } = {}) => lineSpans(text, shell, (segment, words) => (kitLed(words) ? kitProse(words) : []));
 
 export const blankSpans = (text, spans) => spans.reduce((out, [from, to]) => out.slice(0, from) + ' '.repeat(to - from) + out.slice(to), String(text));
