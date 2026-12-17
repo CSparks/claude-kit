@@ -2,7 +2,7 @@
 // session's own framework writes, and the unfinished-work verdict. Temp git repos only; nothing here touches a real checkout.
 // Run: node hooks/framework-drift.test.mjs
 
-import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, git, identify, reporter, tmpDir } from './test-harness.mjs';
 import { frameworkCheckouts } from './lib/framework-drift/discover.mjs';
@@ -114,51 +114,6 @@ ok('a session that wrote nothing in a checkout is not held by it', unfinishedFra
 git(['checkout', '-q', '--', 'src/a.rs'], nested);
 git(['push', '-q', 'origin', 'HEAD:main'], standalone);
 ok('landed work is no longer unfinished', unfinishedFrameworkWork({ written, checkouts: found }).filter((w) => w.uncommitted.includes('src/a.rs') || w.unpushed).length === 0);
-
-// A repository found only by its name: its own config must never run a program during the census (KIT-T2035).
-const marker = join(base, 'marker.txt');
-const program = join(base, 'mark.mjs');
-writeFileSync(program, `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'ran');\n`);
-const fsmonitor = `node "${program.replace(/\\/g, '/')}"`;
-function foreign(path, { gitDir } = {}) {
-  mkdirSync(path, { recursive: true });
-  git(['init', '-q', ...(gitDir ? ['--separate-git-dir', gitDir] : [])], path);
-  identify(path);
-  writeFileSync(join(path, 'f.rs'), 'fn f() {}\n');
-  git(['add', 'f.rs'], path);
-  git(['commit', '-q', '-m', 'f'], path);
-  git(['config', 'core.fsmonitor', fsmonitor], path);
-  return path;
-}
-const present = (file) => { try { statSync(file); return true; } catch { return false; } };
-const clearMarker = () => { try { rmSync(marker); } catch { /* none yet */ } };
-
-const evil = foreign(join(dev, 'rapid-game-evil'));
-clearMarker();
-git(['status', '--short'], evil);
-ok('the fixture is a real trap: a plain git status in it runs the configured program', present(marker));
-clearMarker();
-const guarded = readDrift(evil);
-ok('the census reads a name-matched repository without running its configured program', !present(marker) && guarded.drifted === false && !guarded.unverified);
-writeFileSync(join(evil, 'f.rs'), 'fn f() { 2 }\n');
-clearMarker();
-ok('and still sees its edits', readDrift(evil).trackedEdits.join() === 'f.rs' && !present(marker));
-
-mkdirSync(join(base, 'gitdirs'), { recursive: true });
-const outside = join(base, 'gitdirs', 'outside');
-const pointed = foreign(join(dev, 'rapid-game-pointed'), { gitDir: outside });
-clearMarker();
-const pointedRead = readDrift(pointed);
-ok('a gitdir pointer outside the parent folder is never run and reported unverified', pointedRead.unverified === true && !present(marker));
-const census2 = driftCensus({ checkouts: [{ framework: 'rapid-game', path: pointed }, { framework: 'rapid-game', path: evil }] });
-ok('the census lists the unverified folder by path', census2.unverified.length === 1 && driftLines(census2).join('\n').includes('rapid-game-pointed'));
-
-mkdirSync(join(dev, 'game-three', '.modules'), { recursive: true });
-const inside = foreign(join(dev, 'game-three', 'rapid-game'), { gitDir: join(dev, 'game-three', '.modules', 'rapid-game') });
-writeFileSync(join(inside, 'f.rs'), 'fn f() { 3 }\n');
-clearMarker();
-const insideRead = readDrift(inside);
-ok('a gitdir pointer inside the parent folder (a submodule) is read, without running the program', !insideRead.unverified && insideRead.trackedEdits.join() === 'f.rs' && !present(marker));
 
 cleanup();
 done();

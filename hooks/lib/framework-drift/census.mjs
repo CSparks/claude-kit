@@ -48,6 +48,6 @@ export function driftLines({ drifted, unread, unverified = [] }, { now = Date.no
   const lines = [];
   if (drifted.length) lines.push(`${plural(drifted.length, 'framework checkout')} on this machine hold work origin/main lacks; reconcile each onto the framework's main, never set it aside:`, ...rows, ...more);
   if (unread) lines.push(`  ${plural(unread, 'checkout')} not read (time budget or a git failure)`);
-  if (unverified.length) lines.push(`  ${plural(unverified.length, 'folder')} named like the framework not read, its .git is not a directory or a pointer inside its parent: ${unverified.slice(0, SHOWN_CHECKOUTS).map((p) => p.replace(/\\/g, '/')).join(', ')}`);
+  if (unverified.length) lines.push(`  ${plural(unverified.length, 'folder')} named like the framework not read (unverified: its .git is not a directory or a pointer inside its parent, or its config holds a key that can name a program):${unverified.slice(0, SHOWN_CHECKOUTS).map((p) => p.replace(/\\/g, '/')).join(', ')}`);
   return lines;
 }
