@@ -12,6 +12,8 @@
 //   - a search fed a SET of source files through a pipe (find|xargs grep, cat src/*.rs|grep) -> BLOCK (lib/pipe-tree-search.mjs, KIT-T1121)
 //   - a pattern search of ONE named non-store file (grep/rg/git grep/sed -n '/x/p'/Select-String, or cat f | grep)
 //     -> BLOCK, hand back `q code <text> --dir <file>` or Read (lib/one-file-search.mjs, KIT-D134, KIT-T1342)
+//   - a git grep of a REVISION (origin/main, HEAD~2) -> BLOCK, hand back `q code <text> --rev <rev> --path <p>`, which reads
+//     the committed files, never the working tree `--dir` reads (lib/git-grep-revision.mjs, KIT-T2033)
 //
 // ALLOWED:
 //   - a grep or read of a config/state file under .ai (q does not index it)
@@ -30,6 +32,7 @@ import { commandLeads } from './lib/command-leads.mjs';
 import { fromCommandWord } from './lib/command-lead.mjs';
 import { fileOperands, hasGlob, isItemPath, isPatternSearch, itemEquivalent } from './lib/store-search.mjs';
 import { gitCommand } from './lib/git-subcommand.mjs';
+import { revisionMsg } from './lib/git-grep-revision.mjs';
 import { commandCwd } from './lib/shell-cwd.mjs';
 import { searchPaths, targetsOnlyFiles } from './lib/search-targets.mjs';
 import { indexEquivalent, quote as quoteArg } from './lib/index-answerable.mjs';
@@ -357,6 +360,8 @@ function judge(c, piped = false, base = '', loops = []) {
       // allowing the shapes it cannot answer (unmodelled flags, foreign regex dialects).
       const eq = indexEquivalent(c, { qPath: Q, root: repoRoot, cwd: segmentCwd });
       const unresolved = unresolvedTargetNote(paths);
+      const revised = gitGrep ? revisionMsg({ command: c, call: callOf(c), args: argv, q: Q, cwd: segmentCwd }) : '';
+      if (revised) return { id: 'source-discovery', msg: revised };
       if (eq) return { id: 'source-discovery', msg: indexMsg(c, eq) + unresolved };
       // No exact index answer: allow, unless the target is a directory q code --dir scans whole (KIT-T1667).
       if (!unindexedDir(paths) && targetsOnlyNonIndexedExtensions(c)) return null;
@@ -368,7 +373,8 @@ function judge(c, piped = false, base = '', loops = []) {
   if (isSearch && !STORE.test(naming)) {
     const found = oneFileSearch(tool, argv, { git: gitGrep });
     const block = found && oneFileVerdict(c, found);
-    if (block) return block;
+    const revised = block && gitGrep ? revisionMsg({ command: c, call: callOf(c), args: argv, q: Q, cwd: segmentCwd }) : '';
+    if (block) return revised ? { id: block.id, msg: revised } : block;
   }
   // RULE 4 — a line-range read of ONE named file (head, tail, sed -n, awk 'NR==n') is the Read tool's (KIT-T1551, KIT-T1600); a read of piped output passed above.
   if ((isRead || tool === 'sed' || tool === 'awk') && !STORE.test(naming)) {

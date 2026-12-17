@@ -28,7 +28,8 @@ import { commandName } from './command-lead.mjs';
 import { gitCallProblem } from './git-call-policy.mjs';
 import { rawGitCall } from './git-run-commands.mjs';
 import { gitCommand } from './git-subcommand.mjs';
-import { leadCommandHits } from './lead-command-walk.mjs';
+import { cleaned, leadCommandHits } from './lead-command-walk.mjs';
+import { printsOnly } from './blind-printer.mjs';
 import { blindSegments, toPath } from './shell-segments.mjs';
 import { expandVariables } from './shell-variables.mjs';
 
@@ -231,7 +232,8 @@ function discardsBlindly({ sub, args }) {
 
 export function discardsBlind(text) {
   return blindSegments(text).flatMap((piece) => piece.text.split(SUBSTITUTION_START)).some((piece) => {
-    const words = piece.split(WORD_SEPARATOR).filter(Boolean);
+    if (printsOnly(piece)) return false;
+    const words = cleaned(piece.split(WORD_SEPARATOR));
     const at = words.findIndex((w) => /^git$/i.test(commandName(w)));
     if (at < 0) return false;
     const git = gitCommand(words.slice(at + 1));

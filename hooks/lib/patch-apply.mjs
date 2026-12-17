@@ -17,12 +17,14 @@
 //
 //   appliesPatch(text) -> boolean
 //     the shell-write-scan fallback for a command whose quoting cannot be trusted: true when any piece, cut on every
-//     operator, is led by an applier (or by a command whose operands run one); a flag cannot lift it, so `--check` also counts.
+//     operator, is led by an applier (or by a command whose operands run one); only a `git apply` whose every flag is a report
+//     flag (`--check|--stat|--numstat|--summary`), `-v`, `-q`, `-z` or `-p<n>` is lifted, and a piece that only echoes or prints one.
 
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { commandName, leadIndex } from './command-lead.mjs';
 import { gitCommand } from './git-subcommand.mjs';
+import { printsOnly } from './blind-printer.mjs';
 import { cleaned, leadCommandHits, MAX_NESTING } from './lead-command-walk.mjs';
 import { runnerTexts } from './runner-texts.mjs';
 import { blindSegments } from './shell-segments.mjs';
@@ -41,6 +43,9 @@ const GIT_APPLY_STRIP = 1;
 const PATCH_STRIP = 0;
 const GIT_REPORT_ONLY = new Set(['--check', '--stat', '--numstat', '--summary', '--cached']);
 const GIT_WRITES = new Set(['--apply', '--index']);
+const BLIND_REPORT_FLAGS = new Set(['--check', '--stat', '--numstat', '--summary']);
+const REPORT_COMPANIONS = new Set(['-v', '--verbose', '-q', '--quiet', '-z']);
+const STRIP_COUNT = /^-p\d+$/;
 const AM_PASSIVE = new Set(['--show-current-patch', '--abort', '--quit', '--skip']);
 const PATCH_REPORT_ONLY = new Set(['--dry-run', '--check', '-C']);
 const PATCH_VALUE_SHORT = /^-[BdDFgioprVYz]$/;
@@ -141,6 +146,16 @@ export const patchApplyHits = (text, ctx) => leadCommandHits(text, ctx, { isLead
 
 const blindWords = (text) => cleaned(String(text).split(BLIND_SEPARATOR));
 
+// A `git apply` whose every flag is a report flag, a companion that only changes the report, or `-p<n>` applies nothing: the
+// one form a line of untrusted quoting may carry. Any other flag (--apply, --index, --cached, --3way, --reject) keeps the refusal.
+const reportsOnly = (rest) => {
+  const git = gitCommand(rest);
+  const flags = git.args.filter((a) => a.startsWith('-') && a !== '-');
+  return git.sub === 'apply' && flags.some((f) => BLIND_REPORT_FLAGS.has(f))
+    && flags.every((f) => BLIND_REPORT_FLAGS.has(f) || REPORT_COMPANIONS.has(f) || STRIP_COUNT.test(f));
+};
+const blindApplier = (name, rest) => isApplier(name, rest) && !(/^git$/i.test(name) && reportsOnly(rest));
+
 /**
  * True when some piece of `text`, cut on every operator whatever the quoting, runs `git apply` or `git am` anywhere in
  * it, or is led by `patch` or by a shell whose command string is. A caller whose quoting cannot be trusted blocks on it;
@@ -149,13 +164,14 @@ const blindWords = (text) => cleaned(String(text).split(BLIND_SEPARATOR));
 export function appliesPatch(text, depth = 0) {
   const pieces = blindSegments(text).flatMap((piece) => piece.text.split(SUBSTITUTION_START));
   return pieces.some((piece) => {
+    if (printsOnly(piece)) return false;
     const words = blindWords(piece);
-    if (words.some((w, i) => /^git$/i.test(commandName(w)) && isApplier('git', words.slice(i + 1)))) return true;
+    if (words.some((w, i) => /^git$/i.test(commandName(w)) && blindApplier('git', words.slice(i + 1)))) return true;
     const at = leadIndex(words, leadsCommand);
     if (at < 0) return false;
     const name = commandName(words[at]);
     const rest = words.slice(at + 1);
-    if (isApplier(name, rest)) return true;
+    if (isApplier(name, rest)) return blindApplier(name, rest);
     return depth < MAX_NESTING && runnerTexts(name, rest, { blind: true }).some((run) => appliesPatch(run.text, depth + 1));
   });
 }
