@@ -52,7 +52,7 @@ const READABLE = [
   'echo $(echo $(date) | cut -c1)',
   'echo `date`',
   "echo '$(' still literal",
-  'echo \\$(not a substitution',
+  'echo \\$(not a substitution)',
   'git log --format="%h (%s)" -3',
   'echo "(" and ")"',
 ];
