@@ -27,7 +27,10 @@ try {
   ok('the finished-runs list becomes a count and one command', /--- OPEN, awaiting a bill of work[^\n]*\n(?:  [^\n]*\n){0,2}  … \(\+\d+ lines\) — `q open`/.test(fit.text));
   ok('the rulings list becomes a count and one command', /--- RULED, NOT BUILT[^\n]*\n(?:  [^\n]*\n){0,2}  … \(\+\d+ lines\) — `t revise <id> --ticket <ticket>`/.test(fit.text));
   ok('the unpromoted decisions list becomes a count and one command', /--- UNPROMOTED KIT\/FRAMEWORK DECISIONS[^\n]*\n(?:  [^\n]*\n){0,2}  … \(\+\d+ lines\) — `q recent 30d`/.test(fit.text));
-  const multibyte = ['--- Open work ---', ...unit(160, () => `  ${'—'.repeat(40)}`)].join('\n');
+  const decisions = [block, '--- Decisions (recent) ---', ...unit(8, (i) => `  KIT-D${i} (2d) a recent ruling — ${'words '.repeat(8)}`), '  +40 more — q recent 30d'].join('\n');
+  const decisionsFit = fitOrientation(decisions, { budget: bytes(decisions) - 200, pointer: ' — full: /tmp/orient.txt' });
+  ok('a shortened recent-decisions list still names `q recent 30d`', /--- Decisions \(recent\) ---\n  [^\n]*\n  … \(\+\d+ lines\) — `q recent 30d`/.test(decisionsFit.text));
+  const multibyte =['--- Open work ---', ...unit(160, () => `  ${'—'.repeat(40)}`)].join('\n');
   ok('size counts bytes, not characters', multibyte.length < ORIENT_BUDGET_BYTES && bytes(multibyte) > ORIENT_BUDGET_BYTES && bytes(fitOrientation(multibyte, { budget: ORIENT_BUDGET_BYTES }).text) <= ORIENT_BUDGET_BYTES);
 
   const longPointer = ` — full: C:\\Users\\someone\\AppData\\Local\\Temp\\kit-hooks-plugin-abcdef\\.cache\\orient-project.txt`;

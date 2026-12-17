@@ -29,7 +29,7 @@ const DEMOTE = [
   { match: /^--- SIGNED, NOT BUILT/, keep: 2, command: '`q code "signed_by:" --kind ticket`' },
   { match: /^--- RED BY DESIGN/, keep: 3, command: '`t red-by-design list`' },
   { match: /^--- UNPROMOTED KIT\/FRAMEWORK DECISIONS/, keep: 2, command: '`q recent 30d`' },
-  { match: /^--- Decisions \(recent\)/i, keep: 1 },
+  { match: /^--- Decisions \(recent\)/i, keep: 1, command: '`q recent 30d`' },
   { match: /^--- Lineage/, keep: 0 },
   { match: /^--- Plan-of-record/, keep: 1 },
   { match: /^--- DOC TREE/, keep: 2 },

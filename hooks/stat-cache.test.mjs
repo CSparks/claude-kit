@@ -88,7 +88,7 @@ test('fitOrientation shortens low-priority blocks first and never the protected 
   const { text: fit, demoted } = fitOrientation(text, { budget: 2600, pointer: ' — full: /tmp/x' });
   assert.ok(fit.length <= 2600, `fits (${fit.length})`);
   assert.deepEqual(demoted, ['--- Decisions (recent) ---']);
-  assert.match(fit, /… \(\+\d+ lines\) — full: \/tmp\/x/);
+  assert.match(fit, /… \(\+\d+ lines\) — `q recent 30d` — full: \/tmp\/x/);
   assert.ok(fit.includes('line 5 ') && fit.split('--- RETRIEVAL FIRST ---')[1].includes('line 5'), 'protected block intact');
   assert.equal(fit.split('\n').filter((l) => l.startsWith('--- ')).length, 4, 'every header survives');
 });
