@@ -11,32 +11,43 @@ import { readLineage, sessionStale } from '../../lib.mjs';
 import { LINE_MAX, ROADMAP_GIST_LINES, SESSION_GIST_LINES, clip, head, lineCount } from './common.mjs';
 
 const SESSION_TEMPLATE = new URL('../../../project-template/.ai/SESSION.md', import.meta.url);
+const SESSION_LINE_MAX = LINE_MAX * 3;
+const PARTIAL_LINE_MIN = LINE_MAX / 2; // a clipped last line shorter than this says nothing; it is left out
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
 
 const readTemplate = () => {
   try { return readFileSync(SESSION_TEMPLATE, 'utf8'); } catch { return ''; }
 };
 
+// `line` cut to at most `room` bytes, ending in "…" when cut.
+function clipBytes(line, room) {
+  if (bytes(line) <= room) return line;
+  let cut = line.slice(0, room);
+  while (cut && bytes(`${cut}…`) > room) cut = cut.slice(0, -1);
+  return `${cut}…`;
+}
+
 /**
  * Up to SESSION_GIST_LINES lines of `text` that are neither blank nor a line of the kit's SESSION template (its
- * fixed heading, section titles and placeholders), each clipped to LINE_MAX, in file order: the dated entries
- * `t session` writes below the first heading come first. The gist holds no more bytes than the template's own first
- * SESSION_GIST_LINES lines, which is what a template-started file showed before.
+ * fixed heading, section titles and placeholders), in file order: the dated entries `t session` writes below the first
+ * heading come first. The gist holds no more bytes than the file's first SESSION_GIST_LINES lines (each clipped to
+ * SESSION_LINE_MAX), so a file with no template lines shows what it always did; the last line is clipped to the bytes
+ * left.
  */
 export function sessionGist(text, template) {
-  const rows = template.split('\n');
-  const fixed = new Set(rows.map((l) => l.trim()).filter(Boolean));
-  const budget = bytes(rows.slice(0, SESSION_GIST_LINES).join('\n'));
+  const fixed = new Set(template.split('\n').map((l) => l.trim()).filter(Boolean));
+  const lines = text.split('\n');
+  const budget = bytes(lines.slice(0, SESSION_GIST_LINES).map((l) => clip(l, SESSION_LINE_MAX)).join('\n'));
   const shown = [];
   let used = 0;
-  for (const line of text.split('\n')) {
+  for (const line of lines) {
     if (shown.length >= SESSION_GIST_LINES) break;
     if (!line.trim() || fixed.has(line.trim())) continue;
-    const row = clip(line, LINE_MAX);
-    const cost = bytes(row) + (shown.length ? 1 : 0);
-    if (used + cost > budget) break;
+    const room = budget - used - (shown.length ? 1 : 0);
+    const row = clipBytes(clip(line, SESSION_LINE_MAX), room);
+    if (row !== line && bytes(row) < PARTIAL_LINE_MIN) break;
     shown.push(row);
-    used += cost;
+    used = budget - room + bytes(row);
   }
   return shown;
 }

@@ -4,7 +4,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { LINE_MAX, SESSION_GIST_LINES } from './lib/orient/common.mjs';
+import { SESSION_GIST_LINES } from './lib/orient/common.mjs';
 import { RULES_APART_ENV } from './lib/rule-block.mjs';
 import { basename, join } from 'node:path';
 import { finishFollowup, recordFollowup } from '../scripts/publish-followup.mjs';
@@ -227,10 +227,17 @@ try {
     const block = (out.split('--- .ai/SESSION.md')[1] || '').split('\n---')[0].split('\n').slice(1);
     const gist = block.filter((l) => l.trim() && !l.startsWith('  … ')).join('\n');
     const headingGist = template.split('\n').slice(0, SESSION_GIST_LINES).join('\n');
-    ok('orient KIT-T2046: the newest dated state line is shown', gist.startsWith(entries[0].slice(0, LINE_MAX - 1)));
+    ok('orient KIT-T2046: the newest dated state line is shown whole', gist.startsWith(`${entries[0]}\n`));
     ok('orient KIT-T2046: the template heading text is not shown', !/Working memory for the active task|Updated: <YYYY|## Goal \(this session\)/.test(gist));
     ok(`orient KIT-T2046: the gist takes no more bytes than the heading did: ${Buffer.byteLength(gist)} of ${Buffer.byteLength(headingGist)}`, Buffer.byteLength(gist) <= Buffer.byteLength(headingGist));
     ok('orient KIT-T2046: the pointer to the whole file stays', block.some((l) => l.includes('read .ai/SESSION.md')));
+
+    // A SESSION.md that `t session` created has no template heading: its gist is the first lines, as before.
+    const own = project('none', 'TST');
+    writeFileSync(join(own, '.ai', 'SESSION.md'), `# SESSION\n\n${entries.join('\n')}\n`);
+    const ownBlock = (orient({}, own).out.split('--- .ai/SESSION.md')[1] || '').split('\n---')[0].split('\n').slice(1);
+    const ownGist = ownBlock.filter((l) => l.trim() && !l.startsWith('  … '));
+    ok('orient KIT-T2046: a file with no template heading shows its first lines whole, as before', ownGist.join('\n') === ['# SESSION', ...entries.slice(0, SESSION_GIST_LINES - 2)].join('\n'));
   }
 
   // --- the result of a two-phase publish's follow-up shows at orient (KIT-T839) ---------
