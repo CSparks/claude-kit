@@ -48,3 +48,4 @@ KIT-D200 built: the LIVE agents block is second in the yield order and shrinks t
 - [2026-12-17 16:43] (landed) 73ddc617 tests: agent-roster and model-tag run their hooks with an empty Claude home, so this machine's live agents and composed-
 - [2026-12-17 16:57] (status) review → doing
 - [2026-12-17 17:07] (status) doing → review
+- [2026-12-17 17:08] (landed) 1846fdd2 orientation budget: after the search guide, the machine-wide LIVE agents list shrinks to its header before this project'
