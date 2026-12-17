@@ -36,6 +36,8 @@ const REPORTS = [
   ['a still-failing count with a not-yet fix', '3 of 7 lanes tests still fail; not fixed yet.'],
   ['a hand-back listing red tests', 'The hand-back reports red tests (rg-chunk-stream-bevy engine 5/6, lanes 3-4/7, rebaked 1/1, towns_planned_once seed_424242).'],
   ['a kebab-named test that fails', 'The fence-preview-test example fails on seed 7.'],
+  ['a bare count of failing tests', '3 tests fail on main.'],
+  ['a failing list after a colon', 'The share-cards tests are failing: card-spec.'],
 ];
 const NOT_REPORTS = [
   ['a fixed test', 'The lanes test was failing; it is fixed and passes now.'],
@@ -54,6 +56,11 @@ const NOT_REPORTS = [
   ['the gate named by id', 'The red-test-dispatch gate landed and its tests pass.'],
   ['the gate named in words', 'The red test gate blocks once per report.'],
   ['pre-existing tests that pass', 'The pre-existing tests still pass.'],
+  ['a conditional description of a new test assertion', '- **The proof:** a test renders every card over a plain colour and fails if any text or photo pixel falls outside that square.'],
+  ['a fails-when description of a test', 'The share-card test fails when the title overflows its box.'],
+  ['a fails-unless description of a test', 'The render test fails unless every card sits inside its square.'],
+  ['a would-fail description of a test', 'The new share-cards test would fail on the old layout.'],
+  ['a should-fail-if description of a test', 'The share-cards test should fail if a photo leaves its frame.'],
 ];
 
 try {

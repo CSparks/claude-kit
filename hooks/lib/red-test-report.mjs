@@ -7,8 +7,9 @@
 //
 // A reply is read in its own voice (lib/prose-ask.mjs ownVoice): fenced and inline code, blockquotes and double-quoted
 // text never count. A capture command is read raw (its text sits inside quotes). A sentence that describes a fix
-// ("fixed", "now passes", "green"), a negated count ("0 failed", "no failures") or test-writing talk ("write the failing
-// test first", "should fail") is no report.
+// ("fixed", "now passes", "green"), a negated count ("0 failed", "no failures"), a conditional description of an
+// assertion ("fails if", "fails when", "fails unless", "would fail") or test-writing talk ("write the failing test
+// first", "should fail") is no report.
 
 import { ownVoice } from './prose-ask.mjs';
 
@@ -34,6 +35,7 @@ const NOT_A_REPORT = [
   /\b(?:no|zero|none|nothing|without|never|not|0)\s+(?:\w+\s+){0,2}(?:fail\w*|red)\b/i,
   /\b(?:write|wrote|writing|add|added|adding|watch|watched)\s+(?:the |a |an )?(?:failing|red)\b/i,
   /\b(?:should|would|must|will|expected to|to) fail\b/i,
+  /\bfails?\s+(?:if|when|unless)\b/i,
   /\bfail(?:s|ing)? first\b/i,
   /\bnegative control\b/i,
 ];
