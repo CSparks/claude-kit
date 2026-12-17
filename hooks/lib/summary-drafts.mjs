@@ -54,6 +54,9 @@ export function draftSummary(questions, now = Date.now()) {
   return dir ? readEntry(join(dir, entryName(questions)), now)?.summary || '' : '';
 }
 
+/** Whether a private folder exists to keep summaries in; without one no summary can be kept and none is demanded. */
+export const summaryStoreAvailable = () => Boolean(privateDir(FOLDER));
+
 export function summaryShownAsText(summary, blocks = []) {
   const opening = norm(String(summary || '').split(/\s+/).slice(0, OPENING_WORDS).join(' '));
   return Boolean(opening) && blocks.some((b) => b.kind === 'text' && norm(b.text).includes(opening));

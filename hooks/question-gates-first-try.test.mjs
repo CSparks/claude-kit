@@ -5,7 +5,8 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, reporter, tmpDir } from './test-harness.mjs';
+import { cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { recordSummary } from './lib/summary-drafts.mjs';
 import { LONG_SUMMARY, gate, option, question, storeWithDecisions } from './question-gates-fixture.mjs';
 import { runGates } from '../scripts/q-gates.mjs';
 import { QUESTION_GATES, runQuestionGates } from './lib/question-gates-run.mjs';
@@ -20,6 +21,8 @@ const DECISION_GATE = 'decision-gate.mjs';
 const TAG = (ids) => `[options-checked: ${ids} govern this; no other recorded decision applies]`;
 const BLOCK = 2;
 const PASS = 0;
+const summaryState = tmpDir('qgft-summaries-');
+process.env.CLAUDE_KIT_TURN_STATE = summaryState;
 
 try {
   const root = storeWithDecisions();
@@ -93,16 +96,18 @@ try {
   ok('RDG-D145: the question protocol lists no in-question summary check and says the summary lives above the call', !/self-contained|400 characters/.test(protocol) && protocol.includes('RDG-D145') && !QUESTION_GATES.includes('question-self-contained-gate.mjs'));
   ok('every failing check is reported in one run (recommendation, ids and a dialog that cannot stand alone)', run.blocks.map((b) => b.gate).join() === 'question-gate,ids-described-gate,question-standalone-gate', run.blocks.map((b) => b.gate).join());
   const shortOk = [question('Which lever goes first for the harbour scene?', 'Lever')];
-  ok('RDG-D145: a short question with no summary inside passes every gate', gate('question-gates.mjs', root, shortOk).code === PASS);
-  const hookRun = gate('question-gates.mjs', root, bad);
+  const good = [question(LONG_SUMMARY)];
+  const orchestrate = (questions) => hook('question-gates.mjs', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions } }, root, { CLAUDE_KIT_TURN_STATE: summaryState });
+  [shortOk, good, bad].forEach((kept) => recordSummary(kept, LONG_SUMMARY));
+  ok('RDG-D145: a short question with no summary inside passes every gate', orchestrate(shortOk).code === PASS);
+  const hookRun = orchestrate(bad);
   ok('the orchestrator refuses once with every failure, the gate names and the triage line once', hookRun.code === BLOCK
     && /fails 3 checks/.test(hookRun.out) && hookRun.out.includes('== question-gate ==') && hookRun.out.includes('== ids-described-gate ==') && hookRun.out.includes('== question-standalone-gate ==')
     && hookRun.out.split('BLOCK TRIAGE').length === 2 && hookRun.out.includes('q gates question --draft'));
   ok('every refusal says to repeat the whole summary of at least 40 words directly above a resend (KIT-T1465)', /Resending: repeat the WHOLE plain summary \(at least 40 words/.test(hookRun.out) && /directly above the call/.test(hookRun.out) && /summary above the blocked call is not read/.test(hookRun.out));
-  ok('control: a questionnaire that passes every gate carries no resend text', !/Resending:/.test(gate('question-gates.mjs', root, shortOk).out));
-  const good = [question(LONG_SUMMARY)];
-  ok('a well-formed questionnaire passes the orchestrator', gate('question-gates.mjs', root, good).code === PASS);
-  ok('negative control: the orchestrator fails open on a payload with no questions', gate('question-gates.mjs', root, []).code === PASS);
+  ok('control: a questionnaire that passes every gate carries no resend text', !/Resending:/.test(orchestrate(shortOk).out));
+  ok('a well-formed questionnaire passes the orchestrator', orchestrate(good).code === PASS);
+  ok('negative control: the orchestrator fails open on a payload with no questions', orchestrate([]).code === PASS);
 
   const draftDir = tmpDir('qgft-draft-');
   const writeDraft = (name, value) => { const file = join(draftDir, name); writeFileSync(file, JSON.stringify(value)); return file; };
