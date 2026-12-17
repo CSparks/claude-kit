@@ -258,7 +258,7 @@ const wordsOf = (...patterns) => patterns.map((p) => p.source.slice('^(?:'.lengt
 const WRITE_WORD = new RegExp(`\\b(?:${wordsOf(WRITING_CMD, COPY_CMD, IN_PLACE_TOOL)})\\b`, 'i');
 const WRITE_TOKEN = new RegExp(`${WRITE_WORD.source}|>`, 'i');
 // Redirections that write no file: fd duplication (`2>&1`, `>&2`) and output sent to the null device.
-const HARMLESS_REDIRECT = /\d*>&(?:\d+|-)|\d*&?>>?\s*\/dev\/null\b/g;
+export const HARMLESS_REDIRECT = /\d*>&(?:\d+|-)|\d*&?>>?\s*\/dev\/null\b/g;
 
 // With ambiguous quoting no segment can be trusted: a write-tool word, a `>` or a filesystem write call
 // anywhere in the command is a hit, and `ambiguous({ reason, at, span, trigger })` builds the gate's result for it. Pieces cut on every

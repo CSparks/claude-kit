@@ -40,6 +40,29 @@ try {
   ok('ended before the call: the call is refused, and says it did not run', before.status === 2 && /did not run/.test(before.stderr), `${before.status} ${before.stderr}`);
   const listing = launch(SCRIPT, input('P2', 'ls -la', 'PreToolUse'), d);
   ok('a command that cannot write still runs', listing.status === 0, `${listing.status} ${listing.stderr}`);
+  // KIT-T2031: a line that provably reads only still runs when the check is ended at its limit; a line that may write does not.
+  const READ_ONLY = [
+    'git ls-files hooks | xargs sha256sum | head -3',
+    'git ls-files hooks | xargs -n 1 -I{} sha256sum {} | head -3',
+    'find D:/dev -maxdepth 2 -name rapid-game -type d | sort',
+    'find . -name "*.rs" | xargs wc -l 2>&1',
+  ];
+  const MAY_WRITE = [
+    'find . -name "*.tmp" -delete',
+    'find . -name "*.rs" -exec sed -i s/a/b/ {} +',
+    'git ls-files | xargs rm',
+    'git ls-files | xargs sh -c "echo x"',
+    'git ls-files | xargs sha256sum > src/sums.txt',
+    'node scripts/mutate.mjs | head -3',
+  ];
+  READ_ONLY.forEach((line, i) => {
+    const r = launch(SCRIPT, input(`R${i}`, line, 'PreToolUse'), d);
+    ok(`ended at the limit, a read-only line still runs: ${line}`, r.status === 0, `${r.status} ${r.stderr}`);
+  });
+  MAY_WRITE.forEach((line, i) => {
+    const r = launch(SCRIPT, input(`W${i}`, line, 'PreToolUse'), d);
+    ok(`ended at the limit, a line that may write is refused: ${line}`, r.status === 2, `${r.status} ${r.stderr}`);
+  });
   const unrelated = launch('hang.mjs', input('P3', 'node build.js', 'PreToolUse'), d);
   ok('CONTROL: any other hook ended at its limit still fails open', unrelated.status === 0 && /failing open/.test(unrelated.stderr), `${unrelated.status} ${unrelated.stderr}`);
   const bare = launch(SCRIPT, input('P4', 'node build.js', 'PreToolUse'), tmpDir('hw-bare-'));
