@@ -1,0 +1,54 @@
+// framework-drift/discover.mjs — every checkout of a framework on this machine (KIT-D202, KIT-D203): the framework's submodule
+// directory of each registered project, each registered project that is the framework itself, and every folder beside the
+// registered projects that holds the submodule directory or is named like the framework (`rapid-game`, `rapid-game-refactor`).
+//
+//   frameworkCheckouts({ frameworks, registry }) -> [{ framework, path }]   registry order, one entry per real directory
+//
+// Only directories with a `.git` entry count; a registry root marked excluded is never listed. Reads directory names only.
+
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { loadFrameworks } from '../frameworks.mjs';
+import { readRegistry } from '../registry.mjs';
+
+const normal = (path) => resolve(path).replace(/\\/g, '/').toLowerCase();
+const isRepo = (dir) => existsSync(join(dir, '.git'));
+
+function realKey(dir) {
+  try { return normal(realpathSync(dir)); } catch { return normal(dir); }
+}
+
+function childDirs(dir) {
+  try { return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name)); } catch { return []; }
+}
+
+const namedLike = (dir, name) => basename(dir) === name || basename(dir).startsWith(`${name}-`);
+
+export function frameworkCheckouts({ frameworks = loadFrameworks(), registry = readRegistry() } = {}) {
+  const projects = Object.values(registry.projects).filter(Boolean).map((p) => resolve(p));
+  const excluded = registry.excluded.map(normal);
+  const beside = [...new Set(projects.map(dirname))];
+  const seen = new Set();
+  const found = [];
+  const add = (framework, dir) => {
+    if (!isRepo(dir) || excluded.some((root) => normal(dir).startsWith(root))) return;
+    const key = realKey(dir);
+    if (seen.has(key)) return;
+    seen.add(key);
+    found.push({ framework: framework.name, path: resolve(dir) });
+  };
+  for (const framework of frameworks.filter((f) => f.submodule)) {
+    const name = framework.submodule;
+    for (const project of projects) {
+      if (basename(project) === name) add(framework, project);
+      add(framework, join(project, name));
+    }
+    for (const parent of beside) {
+      for (const child of childDirs(parent)) {
+        add(framework, join(child, name));
+        if (namedLike(child, name)) add(framework, child);
+      }
+    }
+  }
+  return found;
+}

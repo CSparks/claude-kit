@@ -83,9 +83,9 @@ export function usedBy(root, framework) {
   return false;
 }
 
-/** Every framework contract binding in `root`, in name order. */
-export function frameworksFor(root, dir = join(KIT, 'frameworks')) {
-  if (!root || !existsSync(dir)) return [];
+/** Every framework contract the kit knows, in name order; a malformed doc is skipped. */
+export function loadFrameworks(dir = join(KIT, 'frameworks')) {
+  if (!existsSync(dir)) return [];
   let files;
   try {
     files = readdirSync(dir).filter((f) => f.endsWith('.md')).sort();
@@ -96,12 +96,18 @@ export function frameworksFor(root, dir = join(KIT, 'frameworks')) {
   for (const file of files) {
     try {
       const framework = parseFramework(readFileSync(join(dir, file), 'utf8'));
-      if (framework && usedBy(root, framework)) found.push(framework);
+      if (framework) found.push(framework);
     } catch {
       /* one malformed framework doc must not cost the others */
     }
   }
   return found;
+}
+
+/** Every framework contract binding in `root`, in name order. */
+export function frameworksFor(root, dir = join(KIT, 'frameworks')) {
+  if (!root) return [];
+  return loadFrameworks(dir).filter((framework) => usedBy(root, framework));
 }
 
 /** The orientation section, or '' when this repo uses no known framework. */
