@@ -16,7 +16,7 @@ import { DECISION_SEARCH_STEP } from './lib/agent-gate-guide.mjs';
 import { cacheDir } from './lib/stat-cache.mjs';
 import { agentsSection } from './lib/orient/agents.mjs';
 import { briefMissesSection } from './lib/orient/brief-misses.mjs';
-import { CODEX, firstExisting } from './lib/orient/common.mjs';
+import { CODEX, asBlock, firstExisting } from './lib/orient/common.mjs';
 import { decisionViews, kitDecisionsSection, recentSection, standingSection } from './lib/orient/decisions.mjs';
 import { header, identity, notices } from './lib/orient/notices.mjs';
 import { lineageSection, roadmapSection, sessionSection } from './lib/orient/record.mjs';
@@ -60,7 +60,7 @@ try {
 } catch { /* the warning is best-effort */ }
 if (!rulesApart()) out.push(ruleBlockText());
 header(ctx);
-try { const uat = orientLine(root); if (uat) out.push(uat); } catch { /* the UAT line is best-effort */ }
+try { const uat = orientLine(root); if (uat) out.push(asBlock(uat)); } catch { /* the UAT line is best-effort */ }
 await notices(ctx);
 rulingsSection(ctx);
 ruledNotBuiltSection(ctx);

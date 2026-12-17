@@ -16,7 +16,7 @@ import { formatAgentLine, statusOnlyAgents, unlabelledAgents } from '../agent-fo
 import { liveAgentLines, liveAgents, terminalAgentIds } from '../live-agents.mjs';
 import { ORPHAN_AGE_MIN, excludedIds, orphanLines, orphanShells, projectSlug } from '../../orphan-shells.mjs';
 import { verifyOrphans } from '../../orphan-verify.mjs';
-import { CODEX, LINE_MAX, clip } from './common.mjs';
+import { CODEX, LINE_MAX, asBlock, clip } from './common.mjs';
 
 const UNLABELLED_SHOWN = 5;
 const MS_PER_MIN = 60000;
@@ -102,8 +102,8 @@ export async function agentsSection(ctx) {
   }
   try {
     const { brokerLines } = await import('../../../scripts/broker/summary.mjs');
-    const lines = brokerLines(root);
-    if (lines.length) out.push('', ...lines);
+    const [status, ...rest] = brokerLines(root);
+    if (status) out.push('', asBlock(status), ...rest);
   } catch {
     /* broker summary is best-effort — orientation proceeds without it */
   }

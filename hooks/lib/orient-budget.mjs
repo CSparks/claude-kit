@@ -13,7 +13,7 @@
 
 export const ORIENT_BUDGET_BYTES = 9500;
 export const COST_LINE_RESERVE_BYTES = 256;
-const BLOCK_START = /^(--- |!! |=== )/;
+export const BLOCK_START = /^(--- |!! |=== )/;
 
 // Lowest priority first. The q search guide is static and can be looked up at any time, so it becomes a pointer before
 // anything else yields (KIT-D199), then the machine-wide LIVE agents list shrinks to its header before this project's

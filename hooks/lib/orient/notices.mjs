@@ -11,12 +11,12 @@ import { frameworkSection } from '../frameworks.mjs';
 import { promotionLines } from '../../../scripts/decision-promotion.mjs';
 import { adoptedDocTree, trunkMap } from '../../../scripts/doc-tree.mjs';
 import { AWAITING_BILL, BILL_HEADER, billOfWorkLines } from '../bill-of-work.mjs';
-import { clip } from './common.mjs';
+import { asBlock, clip } from './common.mjs';
 
 const REPEAT_ASKS_SHOWN = 8;
 const DIRECTIVES_SHOWN = 5;
 const PAYLOAD_WAIT_MS = 500;
-const GATES_LINE = 'GATES: q gates agent|plan|question|source (read first, KIT-D147)';
+const GATES_LINE = '  q gates agent|plan|question|source   read first (KIT-D147)';
 
 export function header({ out, root }) {
   out.push('=== PROJECT ORIENTATION (on-disk record — trust over any summary or your memory) ===');
@@ -28,6 +28,7 @@ export function header({ out, root }) {
   out.push('  q fts <nouns>        already settled/filed? SEARCH before you design — relitigation is a process failure');
   out.push('  q recent [Nd] [scope] what happened lately: decisions, fixed, moves, created (default 7d)');
   out.push('  q open | trail <id> | governing <path> | doc-trail <id> | show <id>   (full surface: q --help)');
+  out.push(GATES_LINE);
   out.push('--- SEARCH WITH q, NOT grep/rg (code, docs, configs, tickets — this repo + its framework submodule; ranked, exact) ---');
   out.push('  q code <text> [--lang rust] [--path crates/x] [--regex -i -w] [--multiline] [-C 2] [--kind code|doc|config|ticket] [-l] [--limit 0]');
   out.push('  q sym <name> [--type fn,struct,impl,use,mod]   definitions, impls, uses, mod tree');
@@ -56,7 +57,7 @@ export async function notices({ out, root }) {
     const { runtimeRoot } = await import('../../../scripts/runtime-path.mjs');
     const { followupLine } = await import('../../../scripts/publish-followup.mjs');
     const line = followupLine(runtimeRoot());
-    if (line) out.push(line);
+    if (line) out.push(asBlock(line));
   } catch {
     /* the publish follow-up line is best-effort */
   }
@@ -66,7 +67,7 @@ export async function notices({ out, root }) {
     const drift = dispatchDrift(root);
     if (drift) out.push(`!! ${drift}`);
     const { capabilityStatus, modelsLine } = await import('../../../scripts/model-lineup.mjs');
-    out.push(modelsLine(capabilityStatus()));
+    out.push(asBlock(modelsLine(capabilityStatus())));
     if (!pathExcluded(root, 'coordination-model', root)) {
       const { mainThreadNotice } = await import('../../../scripts/coordination-model.mjs');
       const hookInput = await Promise.race([payload(), new Promise((r) => setTimeout(() => r({}), PAYLOAD_WAIT_MS))]);
@@ -130,7 +131,6 @@ export async function notices({ out, root }) {
 }
 
 export function identity({ out, root }, views) {
-  out.push(GATES_LINE);
   const foundational = views.foundationalDecisions();
   if (foundational.length) {
     out.push('--- PROJECT IDENTITY (foundational — ALWAYS true; this is what the project IS; cite, never contradict) ---');

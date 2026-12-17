@@ -1,6 +1,7 @@
 // common.mjs — the budgets and text helpers every orientation section shares (KIT-T071).
 
 import { existsSync, readFileSync } from 'node:fs';
+import { BLOCK_START } from '../orient-budget.mjs';
 
 export const COMMITS = 6;
 export const SESSION_GIST_LINES = 6; // first lines of SESSION.md shown inline
@@ -41,3 +42,7 @@ export const lineCount = (f) => {
 };
 
 export const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+// A one-line notice as a block of its own: the fitter reads a line with no block header as part of the block above it
+// and cuts it with that block (KIT-T2058).
+export const asBlock = (line) => (BLOCK_START.test(line) ? line : `--- ${line}`);
