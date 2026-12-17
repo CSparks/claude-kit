@@ -20,14 +20,13 @@
 //   words(text, opts) -> the word tokens of lex(text, opts)
 
 import { belongsToRedirection } from './redirection-operator.mjs';
-import { AMBIGUOUS, REASON, readsTypographicQuote, rulesFor, TYPOGRAPHIC_QUOTE } from './shell-lexer-rules.mjs';
+import { AMBIGUOUS, PLAIN_HASH_LEAD, REASON, readsTypographicQuote, rulesFor, TYPOGRAPHIC_QUOTE } from './shell-lexer-rules.mjs';
 import { backtickHoldsQuote, hasTerminator, heredocDelimiter, hereString as readHereString, opensHereString, substitutionHoldsQuote, terminates } from './shell-lexer-spans.mjs';
 
 export { REASON, readsTypographicQuote, TYPOGRAPHIC_QUOTE };
 
 const LEGACY_ESCAPE = /[\\`]["']/;
 const UNKNOWN_ESCAPE = /[`^]|\\["'();|&]/;
-const PLAIN_HASH_LEAD = /[\w${]/;
 const COMMENT_LEAD = /[\s;&|()]/;
 const CASE_WORD = 'case';
 const CASE_LEAD = /[\s;&|(]/;

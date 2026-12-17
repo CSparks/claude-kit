@@ -16,7 +16,11 @@
 // substitution (a dollar-quoted `$'...'`, `$((` or `((` arithmetic, `$[`, a `${` with an operator, a `#` comment, a `<<`
 // heredoc or here-string, a `case` or `[[` form, a PowerShell here-string or block comment) makes its end unreadable, so a
 // construct the reader does not model can never be read as ended early. The outer text, with each substitution cut out, is read
-// the same way: a quote left open, a stray parenthesis, `$'`, `<<` or a `#` comment there makes the line unreadable too.
+// the same way, by the one check `unmodeledAt` below (its `#` rule is shell-lexer's, from shell-lexer-rules.mjs): an unmodeled
+// construct, a quote left open, a stray parenthesis, or (PowerShell, or a shell not known) a typographic quote makes the line
+// unreadable too.
+
+import { PLAIN_HASH_LEAD, readsTypographicQuote, TYPOGRAPHIC_QUOTE } from './shell-lexer-rules.mjs';
 
 const POWERSHELL = 'powershell';
 const SINGLE = "'";
@@ -24,6 +28,9 @@ const DOUBLE = '"';
 const OPENER_WIDTH = { '`': 1, $: 2 };
 const PROCESS_OPENERS = new Set(['<', '>']);
 const SIMPLE_PARAM = /^\$\{(?:[#!]?[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])\}/;
+const PARAM_WINDOW = 40;
+const WORD_WINDOW = 6;
+const simpleParam = (text, at) => SIMPLE_PARAM.test(text.slice(at, at + PARAM_WINDOW));
 const WORD_START_BEFORE = /[\s;&|(]/;
 const UNMODELED_WORD = /^(?:case|\[\[)(?![^\s;|&()])/;
 const POWERSHELL_UNMODELED = /^(?:@['"]|<#)/;
@@ -45,8 +52,8 @@ function backtickEnd(text, at) {
 function dollarEnd(text, at, powershell, inDouble) {
   const next = text[at + 1];
   if (next === '(') return text[at + 2] === '(' ? -1 : parenEnd(text, at + 2, powershell);
-  if (next === '{') { const simple = SIMPLE_PARAM.exec(text.slice(at, at + 40)); return simple ? at + simple[0].length : -1; }
-  if (!inDouble && (next === SINGLE || next === '[')) return -1;
+  if (next === '{') { const simple = SIMPLE_PARAM.exec(text.slice(at, at + PARAM_WINDOW)); return simple ? at + simple[0].length : -1; }
+  if (next === '[' || (!inDouble && next === SINGLE)) return -1;
   return at;
 }
 
@@ -69,14 +76,18 @@ function doubleQuoteEnd(text, from, powershell) {
   return -1;
 }
 
-// Whether the text at `at` starts a construct whose parentheses or quotes this reader does not model.
+// The one check for a construct this reader does not model, used for a substitution's body and for the outer text alike: the text
+// at `at`, outside any quote, starts a comment (a `#` not after a word character: shell-lexer's rule), a heredoc or here-string,
+// arithmetic, a dollar-quoted string, a `case` or `[[` form, or (PowerShell) a here-string or block comment.
 function unmodeledAt(text, at, powershell) {
   const ch = text[at];
-  if (ch === '#' && atWordStart(text, at)) return true;
+  if (ch === '#') return at === 0 || !PLAIN_HASH_LEAD.test(text[at - 1]);
   if (ch === '<' && text[at + 1] === '<') return true;
   if (ch === '(' && text[at + 1] === '(') return true;
+  if (ch === '$' && (text[at + 1] === SINGLE || text[at + 1] === '[') && !powershell) return true;
+  if (ch === '$' && text[at + 1] === '{') return !simpleParam(text, at);
   if (!atWordStart(text, at)) return false;
-  const rest = text.slice(at, at + 6);
+  const rest = text.slice(at, at + WORD_WINDOW);
   return UNMODELED_WORD.test(rest) || (powershell && POWERSHELL_UNMODELED.test(rest));
 }
 
@@ -130,16 +141,11 @@ function outerUnreadable(outer, powershell) {
   return depth !== 0;
 }
 
-// Whether the outer text at `i`, outside quotes, holds a construct the reader does not model.
-const outerUnmodeled = (source, i, powershell) => (source[i] === '#' && atWordStart(source, i))
-  || (source[i] === '<' && source[i + 1] === '<')
-  || (!powershell && source[i] === '$' && source[i + 1] === SINGLE);
-
 export function substitutions(text, { shell = '' } = {}) {
   const source = String(text || '');
   const powershell = shell === POWERSHELL;
   const found = [];
-  let unreadable = false;
+  let unreadable = readsTypographicQuote(shell) && TYPOGRAPHIC_QUOTE.test(source);
   let quote = '';
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
@@ -147,7 +153,8 @@ export function substitutions(text, { shell = '' } = {}) {
     if (ch === escapeOf(powershell)) { i++; continue; }
     if (ch === SINGLE && !quote) { quote = SINGLE; continue; }
     if (ch === DOUBLE) { quote = quote ? '' : DOUBLE; continue; }
-    if (!quote && outerUnmodeled(source, i, powershell)) { unreadable = true; continue; }
+    if (quote === DOUBLE && ch === '$' && source[i + 1] === '{' && !simpleParam(source, i)) { unreadable = true; continue; }
+    if (!quote && unmodeledAt(source, i, powershell)) { unreadable = true; continue; }
     const fed = !quote && !powershell && PROCESS_OPENERS.has(ch) && source[i + 1] === '(';
     if (!fed && !opensSubstitution(source, i, powershell)) continue;
     const end = fed ? substitutionEnd(`$${source.slice(i + 1)}`, 0, powershell) : substitutionEnd(source, i, powershell);

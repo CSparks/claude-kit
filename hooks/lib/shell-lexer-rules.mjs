@@ -29,6 +29,9 @@ export const AMBIGUOUS = [REASON.dollar, REASON.typographic, REASON.escape, REAS
 // The Unicode single and double quotes PowerShell reads as quote characters (U+2018 to U+201B, U+201C to U+201E).
 export const TYPOGRAPHIC_QUOTE = /[‘-„]/;
 
+// A hash after one of these (a word character, `$` or `{`) is part of a word; after anything else it starts a comment.
+export const PLAIN_HASH_LEAD = /[\w${]/;
+
 /** True when a typographic quote may be a quote: PowerShell reads it as one, and a caller that does not know its shell must assume so. */
 export const readsTypographicQuote = (shell) => shell === 'powershell' || !shell;
 
