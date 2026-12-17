@@ -74,8 +74,8 @@ export async function notices({ out, root }) {
       if (notice) out.push(notice);
     }
     const { dispatchLine } = await import('../../../scripts/dispatch-report.mjs');
-    const { KIT_ROOT } = await import('../../../scripts/dispatch-ladder.mjs');
-    const proposal = dispatchLine([root, KIT_ROOT]);
+    const { kitStoreRoot } = await import('../../../scripts/kit-bug.mjs');
+    const proposal = dispatchLine([root, kitStoreRoot()].filter(Boolean));
     if (proposal) out.push(proposal);
   } catch {
     /* drift check is best-effort */
