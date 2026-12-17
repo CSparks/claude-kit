@@ -10,7 +10,8 @@
 //     operator pieces: only a piece that LEADS with python can block.
 //   isStorePython(name)  true when `name` resolves into the Microsoft Store WindowsApps stub
 //
-// Allowed: a non-empty heredoc, a here-string, `< file`, a pipe, and scripts, `-c`, `-m`.
+// Allowed: a non-empty heredoc, a here-string, `< file`, a pipe, and scripts, `-c`, `-m`, and the flags that print and exit
+// (`--version`, `--help`, the py launcher's `-0`, `-0p`, `--list`, `--list-paths`).
 
 import { spawnSync } from 'node:child_process';
 import { heredocAfter } from './heredoc.mjs';
@@ -24,7 +25,7 @@ const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const REDIRECT = /^(?:\d*[<>]|&>)/;
 const INPUT_REDIRECT = /(?:^|\s)\d*<(?![<(])\s*\S/;
 const VALUE_FLAGS = new Set(['-W', '-X', '-Q']);
-const EXITING_FLAGS = new Set(['--version', '-V', '-VV', '--help', '-h']);
+const EXITING_FLAGS = new Set(['--version', '-V', '-VV', '--help', '-h', '-0', '-0p', '--list', '--list-paths']);
 const CODE_FLAGS = new Set(['-c', '-m']);
 
 const tokens = (text) => text.trim().match(/"[^"]*"|'[^']*'|\S+/g) || [];
