@@ -14,9 +14,8 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { shellCommands } from './orphan-shells.mjs';
+import { shellCommands, transcriptBase } from './orphan-shells.mjs';
 
 const NOTIFICATION = /<task-id>([a-z0-9]+)<\/task-id>[\s\S]{0,600}?<status>(?:completed|failed|killed|stopped)<\/status>/g;
 const UNKNOWN_COMMAND = '(command unknown)';
@@ -27,8 +26,6 @@ const MIN_TOKEN_CHARS = 8;
 const TOKEN_SPLIT = /[\s"'`|&;<>()]+/;
 const PROCESS_LIST_TIMEOUT_MS = 15000;
 const PS_LIST = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress';
-
-const transcriptBase = () => process.env.CLAUDE_KIT_TRANSCRIPTS_BASE || join(homedir(), '.claude', 'projects');
 
 export function finishedTasks(transcriptPath) {
   try { return new Set([...readFileSync(transcriptPath, 'utf8').matchAll(NOTIFICATION)].map((m) => m[1])); } catch { return new Set(); }

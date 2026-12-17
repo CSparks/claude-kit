@@ -7,7 +7,7 @@
 // Size is counted in bytes (a "—" is three), and the cost line the caller appends afterwards is
 // reserved up front (COST_LINE_RESERVE_BYTES), so the printed text never passes ORIENT_BUDGET_BYTES.
 // Blocks start at a line beginning "--- ", "!! " or "=== "; a block matching no DEMOTE rule is
-// never shortened. A rule with a `command` leaves "(+N lines) — <command>" in place of the rows: a count and the
+// never shortened, and neither is a block whose shortened form (rows kept plus the pointer line) would not be smaller. A rule with a `command` leaves "(+N lines) — <command>" in place of the rows: a count and the
 // one command that lists them.
 
 export const ORIENT_BUDGET_BYTES = 9500;
@@ -74,6 +74,7 @@ export function fitOrientation(text, { budget = ORIENT_BUDGET_BYTES - COST_LINE_
         if (kept <= keep) return;
         const command = rule.command ? ` — ${rule.command}` : '';
         const cut = [b[0], ...body.slice(0, keep), `  … (+${body.length - keep} lines)${command}${pointer}`];
+        if (bytes(cut.join('\n')) >= bytes(b.join('\n'))) return;
         cut.cut = keep;
         cut.original = body;
         blocks[i] = cut;

@@ -30,6 +30,16 @@ try {
   const multibyte = ['--- Open work ---', ...unit(160, () => `  ${'—'.repeat(40)}`)].join('\n');
   ok('size counts bytes, not characters', multibyte.length < ORIENT_BUDGET_BYTES && bytes(multibyte) > ORIENT_BUDGET_BYTES && bytes(fitOrientation(multibyte, { budget: ORIENT_BUDGET_BYTES }).text) <= ORIENT_BUDGET_BYTES);
 
+  const longPointer = ` — full: C:\\Users\\someone\\AppData\\Local\\Temp\\kit-hooks-plugin-abcdef\\.cache\\orient-project.txt`;
+  const small = ['--- Recent commits ---', '  abc1234 one', '--- Open work ---', '  T-1 x'];
+  const inFlight = ['--- In-flight agents (delegated work) ---', '  live01  in-flight  fix 3 sim regressions', '  live02  done  audit road topology'];
+  const guide = ['--- SEARCH WITH q, NOT grep/rg ---', ...unit(12, (i) => `  q guide line ${i} ${'words '.repeat(8)}`)];
+  const tight = [...small, ...inFlight, ...guide].join('\n');
+  const tightBudget = bytes(tight) - 600;
+  const tightFit = fitOrientation(tight, { budget: tightBudget, pointer: longPointer });
+  ok('a cut that would not shrink its block is skipped: the 2-row In-flight block keeps its rows while the q guide yields', tightFit.text.includes('live01  in-flight') && tightFit.text.includes('  abc1234 one') && bytes(tightFit.text) <= tightBudget);
+  ok('no shortened block is larger than it was', tightFit.demoted.every((h) => h.startsWith('--- SEARCH WITH q')));
+
   const repo = adopted(false);
   mkdirSync(join(repo, '.ai', 'tickets'), { recursive: true });
   const rows = [];

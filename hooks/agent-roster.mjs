@@ -23,8 +23,9 @@ import { rowModel, isKnownModel, stripModelTag } from './model-tag.mjs';
 import { appendOutcome, outcomeRow } from './lib/dispatch-ledger.mjs';
 import { dispatchJob, modelOverride } from './dispatch-job.mjs';
 import { outcomeFromResponse, outcomeFromTranscript } from './agent-outcome.mjs';
-import { subagentOrphans, orphanLines } from './orphan-shells.mjs';
+import { subagentOrphans, orphanLines, killable } from './orphan-shells.mjs';
 import { killOrphanTasks } from './lib/task-kill.mjs';
+import { waitingTurn } from './lib/blocks-hit.mjs';
 import { ticketsCited } from './dispatch-context.mjs';
 import { wasteFlag } from './lib/agent-context.mjs';
 import { releaseAgent, releaseTree } from './lib/checkout-holder.mjs';
@@ -150,14 +151,16 @@ function recordKill(root, p) {
 
 // The stopped agent's background shells that never exited: printed for the orchestrator and kept
 // on the roster row so orient shows them until stopped (KIT-T455). Their Bash-tool shell trees are
-// ended here: the subagent is gone and cannot TaskStop them (KIT-T699).
+// ended here when the kill can find them: the subagent is gone and cannot TaskStop them (KIT-T699). A stop that only
+// waits for the agent's own running shell is no end, so it reports and ends nothing (KIT-T2015).
 function reportOrphanShells(root, row, p) {
   const { id } = row;
+  if (waitingTurn(firstString(p.agent_transcript_path, p.agentTranscriptPath))) return;
   const orphans = subagentOrphans(p, root);
   if (!orphans.length) return;
   process.stderr.write(`AGENT ${agentRef(row)} ENDED WITH ${orphans.length} LIVE BACKGROUND TASK(S) (KIT-D115): an agent writes its handoff and ends with nothing running.\n${orphanLines(orphans).join('\n')}\n`);
   updateAgent(root, id, { orphan_shells: orphans.map((o) => o.id) });
-  const killed = killOrphanTasks(orphans);
+  const killed = killOrphanTasks(killable(orphans));
   if (!killed.length) return;
   process.stderr.write(killed.map((k) => `KILLED ORPHAN SHELL: ${k.id} (${k.killed.length} process(es)); its tree is ended`).join('\n') + '\n');
   updateAgent(root, id, { killed_shells: killed.map((k) => k.id) });
