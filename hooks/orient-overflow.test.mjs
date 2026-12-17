@@ -51,6 +51,17 @@ try {
   ok('over budget, the In-flight rows and the ORPHAN rows stay whole', busyFlight.concat(orphanRows).every((l) => overFit.text.includes(l)) && overFit.demoted.every((h) => h.startsWith('--- SEARCH WITH q')));
   ok('within budget nothing is shortened', fitOrientation(over, { budget: bytes(over), pointer: longPointer }).demoted.length === 0);
 
+  const liveRow = (i) => `  [opus] general-purpose  a0${i}c22386  D--dev-other-project-${i}  idle ${i}m  job=fix (table: sonnet|opus)  a long brief about other work`;
+  const liveBlock = ['--- LIVE agents on this machine, all sessions (3, none flagged) ---', ...unit(3, liveRow)];
+  const withLive = [block, ...busyFlight, ...orphanRows, ...liveBlock, ...guide].join('\n');
+  const afterGuide = bytes(withLive) - guideOnly + 1;
+  const liveFit = fitOrientation(withLive, { budget: afterGuide - 1, pointer: longPointer });
+  ok('over budget after the guide yields, the LIVE agents block shrinks to its header next (KIT-D200)', /--- LIVE agents[^\n]*\n  … \(\+3 lines\) — full:/.test(liveFit.text) && bytes(liveFit.text) < afterGuide - 1);
+  ok('then the In-flight and ORPHAN rows stay whole', busyFlight.concat(orphanRows).every((l) => liveFit.text.includes(l)) && liveFit.demoted.every((h) => /^--- (SEARCH WITH q|LIVE agents)/.test(h)));
+  const guideEnough = fitOrientation(withLive, { budget: afterGuide, pointer: longPointer });
+  ok('when the guide alone is enough, the LIVE agents block stays whole', liveBlock.every((l) => guideEnough.text.includes(l)) && guideEnough.demoted.length === 1);
+  ok('within budget the LIVE agents block is untouched', fitOrientation(withLive, { budget: bytes(withLive), pointer: longPointer }).text === withLive);
+
   const repo = adopted(false);
   mkdirSync(join(repo, '.ai', 'tickets'), { recursive: true });
   const rows = [];

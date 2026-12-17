@@ -1,5 +1,5 @@
 // agents.mjs — delegated work in orientation: the in-flight roster with each agent's running build (KIT-T014, KIT-T178),
-// every live agent on the machine (KIT-T461), orphan background shells (KIT-T455) and the broker's lands (KIT-T276).
+// every live agent on the machine (KIT-T461) with this project's unrecorded ones also under In-flight (KIT-D200), orphan background shells (KIT-T455) and the broker's lands (KIT-T276).
 // Each part is best-effort.
 //
 // Work an ended worker left open is listed as an OPEN notice (KIT-T718, KIT-T822, KIT-D132): a finished job, a lost
@@ -73,6 +73,13 @@ function successorSection({ out, root }) {
   }
 }
 
+// This project's live agents with no in-flight roster row (a synchronous dispatch is recorded only when its result
+// lands). They are listed beside the In-flight block, which outlasts the machine-wide list under the byte budget (KIT-D200).
+function unrecordedOwnAgents(live, root) {
+  const recorded = new Set(partitionAgents(readAgents(root)).inFlight.map((r) => r.id));
+  return live.filter((a) => a.project === projectSlug(root) && !recorded.has(a.id));
+}
+
 export async function agentsSection(ctx) {
   const { out, root } = ctx;
   rosterSection(ctx);
@@ -81,6 +88,8 @@ export async function agentsSection(ctx) {
     const live = liveAgents({ terminalIds: terminalAgentIds(projectAiDirs().map((p) => p.aiDir)) });
     const lines = liveAgentLines(live);
     if (lines.length) out.push('', ...lines);
+    const own = unrecordedOwnAgents(live, root);
+    if (own.length) out.push('', '--- In-flight agents: live in this project, no dispatch row ---', ...liveAgentLines(own).slice(1));
   } catch {
     /* cross-session agent view is best-effort */
   }

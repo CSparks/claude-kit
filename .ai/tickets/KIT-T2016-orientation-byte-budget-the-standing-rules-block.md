@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-17T06:52:59Z
-updated: 2026-12-17T16:30:04Z
+updated: 2026-12-17T17:07:39Z
 ---
 
 ## Description
@@ -36,6 +36,8 @@ Recheck after bootstrap (2026-12-17). Measured, the drill's orientation in the t
 
 Correction to the previous note: the LIVE agents saving is an estimate, not measured: a header plus pointer line is about 195 bytes, so cutting the 503-byte block saves about 300 bytes, still more than the 198 over. The fresh-commits figure (210 to 154, 56 saved) was measured in an earlier fit.
 
+KIT-D200 built: the LIVE agents block is second in the yield order and shrinks to its header (no rows kept); a live agent of this project with no in-flight roster row is also listed in its own In-flight block (In-flight priority), so it is never lost from both. live-agents.test orient case: its fixture is over budget, so under the ruling the LIVE rows move to the full text; the case now checks the header with its counts inline and every row and flag in the full text the pointer names. Measured, this PC's real pits-compression orientation (fitter before = 73ddc617, after = this change), usable 9244: full 18499, fitted before 12747, after 12747, printed 12828, so it still spills. Blocks no rule can shorten: standing rules 5710, OPEN kit tickets 1595, identity 1029, bill of work 434, retrieval 369, kit decisions last 3 d 332, stale git lock 286, dispatch proposals 173, zombie doing 135, thin summaries 122, project orientation 118: 10303 together, over the budget alone. Every shortenable block is already a header: search guide 1021 to 242, LIVE 521 to 189, In-flight 383 to 235, own no-row In-flight 272 to 185, open work 1131 to 140, decisions 787 to 148, plan 806 to 176, working tree 746 to 168, recent commits 736 to 144, SESSION 494 to 294, ruled-not-built 738 to 267, unpromoted 562 to 257. In-flight rows are still cut on the real PC; no further cut made.
+
 ## History
 - [2026-12-17 06:52] (created) bug — orientation byte budget: the standing-rules block (5710 of 9244 usable bytes) plus the unshortenable bill-of-work, retrieval and identity…
 - [2026-12-17 06:53] (landed) 3dcd74d4 tickets: the orphan-shell red tests go to review with their causes; the orientation byte budget is filed for a ruling (i
@@ -43,3 +45,6 @@ Correction to the previous note: the LIVE agents saving is an estimate, not meas
 - [2026-12-17 16:26] (status) todo → doing
 - [2026-12-17 16:30] (status) doing → review
 - [2026-12-17 16:31] (landed) 72b85cbd orientation budget: the q search guide becomes a pointer before any other block yields, so the In-flight agents and ORPH
+- [2026-12-17 16:43] (landed) 73ddc617 tests: agent-roster and model-tag run their hooks with an empty Claude home, so this machine's live agents and composed-
+- [2026-12-17 16:57] (status) review → doing
+- [2026-12-17 17:07] (status) doing → review

@@ -2,7 +2,7 @@
 // capability-table row, and flags with !! any agent with no model, no job, or a model off its row.
 // Run: node hooks/live-agents.test.mjs
 
-import { mkdirSync, writeFileSync, utimesSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { TMP_REG, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
@@ -71,7 +71,11 @@ try {
   const d = adopted(false);
   writeFileSync(join(d, '.ai', 'agents.jsonl'), `${JSON.stringify({ ts: new Date().toISOString(), id: 'astop000001', status: 'done', source: 'subagentstop' })}\n${JSON.stringify({ ts: new Date().toISOString(), id: 'adisp000001', status: 'in-flight', task: 'live work', scope: 'general-purpose', model: 'sonnet' })}\n`);
   const out = hook('orient.mjs', { hook_event_name: 'SessionStart' }, d, { CLAUDE_HOME: home }).out;
-  ok('orient lists the live agents of every session with the !! flags', /LIVE agents on this machine/.test(out) && /aok00000/.test(out) && /!! model opus is not in the table row for fix/.test(out));
+  // These live agents put this orientation over its byte budget, so the list shrinks to its header and a pointer to the
+  // full text (KIT-D200); the header keeps the counts, the full text keeps every row and flag.
+  const header = /--- LIVE agents on this machine, all sessions \(\d+, 1 kit OFF, \d+ flagged !!\) ---\n  … \(\+\d+ lines\) — full: ([^\n]+\.txt)/.exec(out);
+  const full = header ? readFileSync(header[1], 'utf8') : '';
+  ok('orient lists the live agents of every session with the !! flags (over budget: the header inline, the rows in the full text)', !!header && /aok00000/.test(full) && /!! model opus is not in the table row for fix/.test(full));
   ok('orient does not call a status-only row an unlabelled dispatch', /1 status-only row\(s\)/.test(out) && !/carry no model/.test(out));
 } finally {
   cleanup();
