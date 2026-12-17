@@ -3,7 +3,9 @@
 // attachment of origin `human` and no prompt hook runs for it, so the transcript is read for new bytes at tool calls and at Stop.
 //
 //   humanMessages(entries)                 -> [{ text, at }]  what the maintainer wrote: plain user messages and human
-//                                              queued messages; never tool results, task notices, agent reports, hook text
+//                                              queued messages; never tool results, task notices, agent reports, hook text.
+//                                              A block the harness wraps (another session's message, a hand-back, a notice,
+//                                              a reminder) is cut from the text; an entry whose origin is not human is skipped.
 //   captureMessages(dir, { project, session, messages, source }) -> the records newly made, one per question sentence
 //   scanTranscript(dir, { file, session, project, now? }) -> the records newly made from the bytes written since the last scan
 //   skipToEnd(dir, session, file)          -> the next scan starts at the transcript's current end
@@ -20,7 +22,10 @@ import { harnessText } from './turn-text.mjs';
 
 const FIRST_WINDOW_BYTES = 512 * 1024;
 const FIRST_WINDOW_MS = 10 * 60 * 1000;
-const SYSTEM_TEXT = /^\s*(?:<agent-message\b|<command-\w+|<bash-\w+|<user-prompt-submit-hook|\[Request interrupted)/i;
+const SYSTEM_TEXT = /^\s*(?:<command-\w+|<bash-\w+|\[Request interrupted)/i;
+const WRAPPERS = ['cross-session-message', 'agent-message', 'teammate-message', 'channel', 'task-notification', 'system-reminder', 'local-command-stdout', 'local-command-caveat', 'user-prompt-submit-hook'];
+const WRAPPED = new RegExp(`(^|\\n)[ \\t]*<(${WRAPPERS.join('|')})\\b[^>\\n]*>[\\s\\S]*?(?:</\\2>|$)`, 'gi');
+const HUMAN = 'human';
 const STATE_DIR = 'scan-state';
 
 const textOf = (content) => {
@@ -30,15 +35,17 @@ const textOf = (content) => {
 };
 const isToolResult = (content) => Array.isArray(content) && content.some((b) => b && b.type === 'tool_result');
 const wrote = (text) => Boolean(text) && !harnessText(text) && !SYSTEM_TEXT.test(text);
+const ownWords = (text) => String(text).replace(WRAPPED, '$1').trim();
+const fromElsewhere = (e) => Boolean(e.origin?.kind) && e.origin.kind !== HUMAN;
 
 export function humanMessages(entries) {
   const out = [];
   for (const e of entries) {
-    if (e?.type === 'user' && !e.isMeta && !e.isCompactSummary && !e.isSidechain && !isToolResult(e.message?.content)) {
-      const text = textOf(e.message?.content).trim();
+    if (e?.type === 'user' && !e.isMeta && !e.isCompactSummary && !e.isSidechain && !fromElsewhere(e) && !isToolResult(e.message?.content)) {
+      const text = ownWords(textOf(e.message?.content));
       if (wrote(text)) out.push({ text, at: e.timestamp });
-    } else if (e?.type === 'attachment' && e.attachment?.type === 'queued_command' && e.attachment.origin?.kind === 'human') {
-      const text = String(e.attachment.prompt || '').trim();
+    } else if (e?.type === 'attachment' && e.attachment?.type === 'queued_command' && e.attachment.origin?.kind === HUMAN) {
+      const text = ownWords(e.attachment.prompt || '');
       if (wrote(text)) out.push({ text, at: e.attachment.timestamp || e.timestamp });
     }
   }
