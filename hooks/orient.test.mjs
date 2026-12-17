@@ -3,7 +3,8 @@
 // budget (KIT-T071). Run: node hooks/orient.test.mjs
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { LINE_MAX, SESSION_GIST_LINES } from './lib/orient/common.mjs';
 import { RULES_APART_ENV } from './lib/rule-block.mjs';
 import { basename, join } from 'node:path';
 import { finishFollowup, recordFollowup } from '../scripts/publish-followup.mjs';
@@ -213,6 +214,23 @@ try {
     ok('orient KIT-T071: lineage does not dump all relation details inline', !r.out.includes('[engine] rapid-game'));
     ok('orient KIT-T071: SESSION does not dump all 80 lines', !r.out.includes('## Step 80:'));
     ok('orient KIT-T071: ROADMAP does not dump all 60 items', !r.out.includes('item 56:'));
+  }
+
+  // --- a SESSION.md started from the kit template shows its state lines, not the fixed heading (KIT-T2046) ---------
+  {
+    const template = readFileSync(new URL('../project-template/.ai/SESSION.md', import.meta.url), 'utf8');
+    const goal = '## Goal (this session)';
+    const entries = Array.from({ length: SESSION_LINES }, (_, i) => `- [2026-12-17 ${String(i % 24).padStart(ID_PAD, '0')}:00] landed e61757${i} "Decode time per coder mode on 45 archives: the coding loop is 83% of numeric and 87% of text decode…" (PC-D024): pushed`);
+    const tb = project('none', 'TST');
+    writeFileSync(join(tb, '.ai', 'SESSION.md'), template.replace(goal, `${goal}\n\n${entries.join('\n')}`));
+    const out = orient({}, tb).out;
+    const block = (out.split('--- .ai/SESSION.md')[1] || '').split('\n---')[0].split('\n').slice(1);
+    const gist = block.filter((l) => l.trim() && !l.startsWith('  … ')).join('\n');
+    const headingGist = template.split('\n').slice(0, SESSION_GIST_LINES).join('\n');
+    ok('orient KIT-T2046: the newest dated state line is shown', gist.startsWith(entries[0].slice(0, LINE_MAX - 1)));
+    ok('orient KIT-T2046: the template heading text is not shown', !/Working memory for the active task|Updated: <YYYY|## Goal \(this session\)/.test(gist));
+    ok(`orient KIT-T2046: the gist takes no more bytes than the heading did: ${Buffer.byteLength(gist)} of ${Buffer.byteLength(headingGist)}`, Buffer.byteLength(gist) <= Buffer.byteLength(headingGist));
+    ok('orient KIT-T2046: the pointer to the whole file stays', block.some((l) => l.includes('read .ai/SESSION.md')));
   }
 
   // --- the result of a two-phase publish's follow-up shows at orient (KIT-T839) ---------
