@@ -27,5 +27,9 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Numbers: roster drill orientation 10246 bytes in full; without the stale-instructions warning and LIVE agents block it fits at 9243 of 9244 usable bytes with the In-flight rows kept; with them the header-only pass reaches the In-flight block before the q guide. This needs a decision on what yields first, not a fix agent.
+
 ## History
 - [2026-12-17 06:52] (created) bug — orientation byte budget: the standing-rules block (5710 of 9244 usable bytes) plus the unshortenable bill-of-work, retrieval and identity…
+- [2026-12-17 06:53] (landed) 3dcd74d4 tickets: the orphan-shell red tests go to review with their causes; the orientation byte budget is filed for a ruling (i
