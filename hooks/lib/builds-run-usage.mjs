@@ -5,10 +5,12 @@
 //   LAUNCHER_EXAMPLE  one call that passes: a cd and a filter inside the quotes, --out under the directory's target/
 //   LAUNCHER_NOTES    the wrong turns agents make, one line each
 //   BUILDS_HELP       every form of `builds`, one line each: what `builds --help` prints
+//   RUN_WINDOW_END_ENV  the variable that carries the end of the call's wait window to the command (run-window.mjs, KIT-T2012)
 //   RUN_LIMIT_S       the run's kill limit: DEFAULT, and MAX for an override that names its reason (`--limit N --why "<reason>"`,
 //                     KIT-T1377); the gate and the launcher both refuse a raise with no reason or past MAX
 
 export const RUN_LIMIT_S = { DEFAULT: 1200, MAX: 7200 };
+export const RUN_WINDOW_END_ENV = 'CLAUDE_KIT_RUN_WINDOW_END';
 export const LAUNCHER_USAGE = 'builds --run "<command>" --out <file> --timeout N --tool-timeout N';
 export const LAUNCHER_EXAMPLE = 'builds --run "cd crates/foo && cargo test -p foo 2>&1 | tail -30" --out crates/foo/target/test.txt --timeout 170 --tool-timeout 180';
 export const LAUNCHER_NOTES = [
@@ -29,4 +31,5 @@ export const BUILDS_HELP = [
   `example: ${LAUNCHER_EXAMPLE}`,
   ...LAUNCHER_NOTES,
   'A run\'s end is one line in target/broker/finished.log: read one run with builds --result <id>, never tail the log.',
+  `A runner that starts units one after another (a feed or census loop) reads ${RUN_WINDOW_END_ENV} (epoch seconds: the end of this call's wait window) and must stop starting a unit whose expected seconds exceed what is left, so the run ends inside the window; a node runner calls unitFits from scripts/broker/run-window.mjs.`,
 ];

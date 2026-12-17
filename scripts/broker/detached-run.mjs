@@ -16,7 +16,8 @@
 //       exit = the command's exit when it ended inside the wait window; 2 when it still runs (id, out file and how to resume named)
 //   builds --result <id>      one read of the record: running, or ended with its exit and the tail of the output
 //
-//   startRun({ command, cwd, out, writer, limitS, root }) -> record     the record written, the worker spawned detached
+//   startRun({ command, cwd, out, writer, limitS, windowS, root }) -> record     the record written, the worker spawned detached;
+//       windowS, the seconds the caller waits, reaches the command as the window end (run-window.mjs, KIT-T2012)
 //   readRun(root, id)                                      -> record | null
 //   locateRun(cwd, id)                                     -> { record, roots }  the record under the caller's checkout, else under a superproject or submodule of it
 //   missingRunText(id, roots)                              -> the answer for an unknown id: names every folder looked in and where to call from
@@ -49,6 +50,7 @@ import { withPushGate } from './push-gate.mjs';
 import { waitWindow } from './wait-limits.mjs';
 import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, WAITING_ENV, neverStarted } from './queue-timeout.mjs';
 import { limitClock } from './run-limit-clock.mjs';
+import { windowEnv } from './run-window.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const SHIM_DIR = resolve(dirname(SELF), '..', '..', 'bin', 'build-shims');
@@ -99,13 +101,13 @@ export function locateRun(cwd, id) {
 
 export const missingRunText = (id, roots) => [`builds --result: no such run record ${id}, looked in:`, ...roots.map((r) => `  ${runsDir(r)}`), 'A run is recorded under the checkout it started in: call builds --result from that folder (or one inside the same checkout).'].join('\n');
 
-export function startRun({ command, cwd = process.cwd(), out = '', writer = '', limitS = DEFAULT_LIMIT_S, why = '', root = repoRoot(cwd) }) {
+export function startRun({ command, cwd = process.cwd(), out = '', writer = '', limitS = DEFAULT_LIMIT_S, why = '', windowS = 0, root = repoRoot(cwd) }) {
   mkdirSync(runsDir(root), { recursive: true });
   const id = `run-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
   const logFile = out ? resolve(cwd, out) : join(runsDir(root), `${id}.log`);
   mkdirSync(dirname(logFile), { recursive: true });
   const reason = String(why || '').replace(/\s+/g, ' ').trim();
-  const record = { id, command, cwd: resolve(cwd), root, out: logFile, writer, limitS, ...(reason ? { why: reason } : {}), status: STATUS.RUNNING, startedAt: new Date().toISOString() };
+  const record = { id, command, cwd: resolve(cwd), root, out: logFile, writer, limitS, ...(reason ? { why: reason } : {}), ...(windowS ? { windowS } : {}), status: STATUS.RUNNING, startedAt: new Date().toISOString() };
   writeRecord(recordPath(root, id), record);
   const worker = spawn(process.execPath, [SELF, '--worker', recordPath(root, id)], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
   worker.unref();
@@ -180,7 +182,7 @@ async function work(path) {
   const waitingMarker = `${path}.waiting`;
   const env = {
     ...FINGERPRINT_ENV, ...process.env, PATH: `${SHIM_DIR}${delimiter}${process.env.PATH || ''}`, ...(record.writer ? { [WRITER_ENV]: record.writer } : {}),
-    [QUEUED_ENV]: queuedMarker, [WAITING_ENV]: waitingMarker, [MAX_WAIT_ENV]: String(record.limitS),
+    [QUEUED_ENV]: queuedMarker, [WAITING_ENV]: waitingMarker, [MAX_WAIT_ENV]: String(record.limitS), ...windowEnv(record.startedAt, record.windowS),
   };
   const launch = () => spawn(file, args, { cwd: record.cwd, stdio: ['ignore', fd, fd], env, windowsHide: true });
   let child = launch();
@@ -245,8 +247,9 @@ export async function runCli(argv) {
     return EXIT.USAGE;
   }
   for (const line of commandConfigWarnings(flags.run, process.cwd())) console.error(line);
-  const record = startRun({ command: flags.run, cwd: process.cwd(), out: typeof flags.out === 'string' ? flags.out : '', writer: process.env[WRITER_ENV] || '', limitS: Number(flags.limit) || DEFAULT_LIMIT_S, why });
-  const waited = waitRun(record.root, record.id, { capS: waitWindow(flags, { subagent }).seconds });
+  const windowS = waitWindow(flags, { subagent }).seconds;
+  const record = startRun({ command: flags.run, cwd: process.cwd(), out: typeof flags.out === 'string' ? flags.out : '', writer: process.env[WRITER_ENV] || '', limitS: Number(flags.limit) || DEFAULT_LIMIT_S, why, windowS });
+  const waited = waitRun(record.root, record.id, { capS: windowS });
   console.log(describeRun(waited));
   return waited.status === STATUS.RUNNING ? EXIT.RUNNING : waited.exit ?? EXIT.ENDED_OK;
 }
