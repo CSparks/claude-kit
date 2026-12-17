@@ -24,6 +24,7 @@ try {
   ok('a prompt carries the shape: first line answers, no headings, commit lists elsewhere', /first line answers/.test(line) && /no headings/.test(line) && /commit lists/.test(line), line);
   ok(`and the length as a soft ceiling of ${CLOSING_DEFAULTS.lines} lines`, line.includes(`about ${CLOSING_DEFAULTS.lines} lines`) && /longer (?:only )?when/.test(line), line);
   ok('it is one line', line.length > 0 && !line.includes('\n'), line);
+  ok('it names the dry run of every Stop check before the reply goes out', /q gates reply --draft/.test(line) && /name who acts/i.test(line), line);
   ok('the next prompt of the session carries it again', context(prompt(repo, 'and now?')) === line);
   ok('a task notification carries it too, whatever words it holds: the reply after it is judged the same', context(prompt(repo, '<task-notification>report on the run in detail</task-notification>')) === line);
   ok('a reply he asked to expand is exempt', context(prompt(repo, 'walk me through it')) === '');

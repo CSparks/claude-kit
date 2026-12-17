@@ -5,6 +5,10 @@
 //
 //   REWORDINGS                -> [{ kind, test, example }] in match order
 //   rewordingFor(phrase)      -> the first entry whose test matches the phrase, else the fallback
+//   rewriteSentence(sentence, phrase) -> the sentence itself with a hand-back phrase swapped for "report", else null
+//   CONCRETE_LEAD             -> the line that introduces that sentence in the refusal
+
+import { proseAskMatches } from './prose-ask.mjs';
 
 const REPORT = {
   kind: 'a decision or input a report will carry',
@@ -35,3 +39,23 @@ const FALLBACK = {
 export const REWORDINGS = [CHOICE, REPORT, NEXT_STEP, HAND_BACK, FALLBACK];
 
 export const rewordingFor = (phrase) => REWORDINGS.find((r) => r.test.test(String(phrase || ''))) || FALLBACK;
+
+// A hand-back phrase swaps for a verb the writer of the sentence can keep: "commit them or tell me what they want" becomes
+// "commit them or report what they want". The swap is offered only when the whole reworded sentence passes the matcher.
+const SWAPS = [/^tell me$/i, /^let me know$/i];
+const SWAP_VERB = 'report';
+export const CONCRETE_LEAD = 'This sentence with the phrase swapped for a verb that names who acts (use it only when nothing waits on him):';
+
+const capitalised = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** The sentence with its matched phrase swapped, or null when the phrase has no swap or the result still matches. */
+export function rewriteSentence(sentence, phrase) {
+  const text = String(sentence || '');
+  const found = String(phrase || '');
+  if (!SWAPS.some((swap) => swap.test(found))) return null;
+  const at = text.toLowerCase().indexOf(found.toLowerCase());
+  if (at < 0) return null;
+  const verb = /^[A-Z]/.test(found) ? capitalised(SWAP_VERB) : SWAP_VERB;
+  const reworded = `${text.slice(0, at)}${verb}${text.slice(at + found.length)}`;
+  return proseAskMatches(reworded).length === 0 ? reworded : null;
+}

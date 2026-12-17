@@ -27,7 +27,7 @@ import { adopted, excludeFooter, gitRoot, markerExcludedLines, pathExcluded, pay
 import { brainstormingActive } from './lib/active-skill.mjs';
 import { proseAskMatches } from './lib/prose-ask.mjs';
 import { askOrQuiet } from './lib/quiet-advice.mjs';
-import { rewordingFor } from './lib/prose-ask-rewording.mjs';
+import { CONCRETE_LEAD, rewordingFor, rewriteSentence } from './lib/prose-ask-rewording.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls, turnText } from './lib/turn-text.mjs';
 
@@ -60,7 +60,7 @@ const message = ({ sentence, phrase }, root) => [
   `Prose request to the maintainer (KIT-T1130, KIT-T1136, KIT-T1151, GG-D088): your closing reply says "${phrase}" outside a questionnaire:`,
   `  "${sentence.slice(0, SENTENCE_SHOWN_CHARS)}"`,
   ...askOrQuiet(root, DAY_LINES),
-  ...describingLines(phrase),
+  ...describingLines(phrase, sentence),
 ].join('\n');
 
 const DAY_LINES = [
@@ -78,12 +78,14 @@ const DAY_LINES = [
 ];
 
 // When nothing waits on him and the sentence only describes (what an agent will report, what runs next), the wording that
-// passes names who acts instead of addressing him (KIT-T1883).
-function describingLines(phrase) {
+// passes names who acts instead of addressing him (KIT-T1883); a hand-back phrase also gets the sentence itself reworded (KIT-T2020).
+function describingLines(phrase, sentence) {
   const { kind, example } = rewordingFor(phrase);
+  const swapped = rewriteSentence(sentence, phrase);
   return [
     `If nothing waits on him and the sentence only describes ${kind}, name who acts and say it without addressing him, for example:`,
     `  "${example}"`,
+    ...(swapped ? [CONCRETE_LEAD, `  "${swapped.slice(0, SENTENCE_SHOWN_CHARS)}"`] : []),
   ];
 }
 
