@@ -12,9 +12,7 @@
 //     word: the verb stores the text and never runs it;
 //   - the command word and the inline program of `python -c "<code>"` / `node -e "<code>"` led by the interpreter itself, when
 //     nothing pipes or redirects into the segment and the code cannot reach a shell (SHELL_CAPABLE): the inline-code judge reads
-//     that program (shell-write-scan.mjs), and a `<` or `|` inside it is an operator of its own language. A program that can reach a
-//     shell is placed by its command word alone, and only on a line where nothing is fed (as below): the line is scanned as shell text,
-//     as it is without the reader pipes before it (KIT-T2024);
+//     that program (shell-write-scan.mjs), and a `<` or `|` inside it is an operator of its own language;
 //   - the interpreter word and the script file of `node a.mjs` / `python a.py`, alone, after a loop's `do`, or behind `timeout
 //     <duration>`, with at most bare no-argument flags (`--no-warnings`, `--test`, `-I`) between them, on a line where nothing is fed at all:
 //     every pipe ends in a reader, and no heredoc, `<` redirect, group or substitution stands in it. The script's own code is a
@@ -31,7 +29,7 @@ import { isNodeInlineFlag } from './node-args.mjs';
 const INTERPRETER_NAME = String.raw`(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py)(?:\.exe)?`;
 export const INTERPRETER = new RegExp(`^${INTERPRETER_NAME}$`, 'i');
 export const READER = /^(?:grep|egrep|fgrep|rg|ag|ack|cat|less|more|head|tail|wc|ls|stat|file|diff|cmp)$/i;
-const PIPE_FILTER = /^(?:cut|tr)$/i;
+const PIPE_FILTER = /^cut$/i;
 const PLAIN_ARGUMENT = /^[\w.\/=:+,%@~*?${}-]*$/;
 const SCRIPT_FILE = /\.(?:[cm]?js|pyw?)$/i;
 const SCRIPT_START = /^[^$`-]/;
@@ -107,16 +105,15 @@ function scriptRun(words) {
 
 const kitProse = (words) => words.slice(1).filter((token) => QUOTE.test(token.raw ?? '') && !runsShell(token));
 
-function inlineProgram(segment, words, unfed) {
+function inlineProgram(segment, words) {
   const [lead] = words;
   const fed = isPipe(segment.before) || segment.tokens.some((token) => token.kind === 'heredoc' || (token.kind === 'redirect' && token.op.includes('<')));
   if (fed || runsShell(lead) || !INTERPRETER.test(nameOf(lead))) return [];
   const node = NODE_LEAD.test(nameOf(lead));
   const flag = words.findIndex((token, i) => i > 0 && (INLINE_FLAG.test(token.value) || (node && isNodeInlineFlag(token.value))));
   const code = flag > 0 ? words[flag + 1] : null;
-  if (!code || runsShell(code)) return [];
-  if (!SHELL_CAPABLE.test(code.value)) return [lead, code];
-  return unfed ? [lead] : [];
+  if (!code || runsShell(code) || SHELL_CAPABLE.test(code.value)) return [];
+  return [lead, code];
 }
 
 /**
@@ -155,7 +152,7 @@ const kitLed = (words) => KIT_TOOL.test(words[0].raw ?? '');
 
 export const inertSpans = (text, { shell = '' } = {}) => lineSpans(text, shell, (segment, words, unfed) => (kitLed(words)
   ? kitProse(words)
-  : [...inlineProgram(segment, words, unfed), ...(unfed ? scriptRun(words) : [])]));
+  : [...inlineProgram(segment, words), ...(unfed ? scriptRun(words) : [])]));
 
 /** Only the first form: the quoted arguments of a kit verb, text the verb stores and never runs. */
 export const kitProseSpans = (text, { shell = '' } = {}) => lineSpans(text, shell, (segment, words) => (kitLed(words) ? kitProse(words) : []));
