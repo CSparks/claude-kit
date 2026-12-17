@@ -110,6 +110,8 @@ export function orphanCommitViolation(root, changed, git, isExcluded = () => fal
 
 const ITEM_KINDS = 'fn|struct|enum|trait|type|const|static|mod|union|macro';
 const PUB_ITEM = new RegExp(`^[ \\t]*pub\\s+(?:(?:unsafe|async|const|extern(?:\\s+"[^"]*")?)\\s+)*(?:${ITEM_KINDS})\\b[^{;=]*`, 'gm');
+const FUNCTIONAL_ITEM = new RegExp(`^[ \\t]*pub\\s+(?:(?:unsafe|async|const|extern(?:\\s+"[^"]*")?)\\s+)*(?:fn|struct|enum|trait|union)\\b[^{;=]*`, 'gm');
+const IMPL_HEADER = /^[ \t]*(?:unsafe\s+)?impl\b[^{;]*/gm;
 const PUB_USE = /^[ \t]*pub\s+use\b[^;]*;/gm;
 const PUB_FIELD = new RegExp(`\\bpub\\s+(?!(?:${ITEM_KINDS}|use|unsafe|async|extern)\\b)[A-Za-z_]\\w*\\s*:[^,;{}=\\n]*`, 'g');
 const CFG_TEST = '#[cfg(test)]';
@@ -119,12 +121,18 @@ const CHOICES_REL = 'docs/CHOICES.toml';
 const CRATES_CHECK_TIMEOUT_MS = 60_000;
 const CRATES_OUTPUT_LINES = 8;
 
-/** The public declarations of Rust source, normalised and sorted, one per line. */
-export function publicSurface(text) {
+// The declarations of `patterns` in the code of Rust source (comments and the test module cut), normalised and sorted, one per line.
+function declarations(text, patterns) {
   const code = text.split(CFG_TEST)[0].replace(/^\s*\/\/.*$/gm, '');
-  const decls = [PUB_ITEM, PUB_USE, PUB_FIELD].flatMap((re) => [...code.matchAll(re)].map((m) => m[0].replace(/\s+/g, ' ').trim()));
+  const decls = patterns.flatMap((re) => [...code.matchAll(re)].map((m) => m[0].replace(/\s+/g, ' ').trim()));
   return [...new Set(decls)].sort().join('\n');
 }
+
+/** The public declarations of Rust source, normalised and sorted, one per line. */
+export const publicSurface = (text) => declarations(text, [PUB_ITEM, PUB_USE, PUB_FIELD]);
+
+/** The public functions, structs, enums, traits and unions plus every impl header of Rust source, one per line. */
+export const publicFunctionality = (text) => declarations(text, [FUNCTIONAL_ITEM, IMPL_HEADER]);
 
 function crateOf(root, rel) {
   let dir = dirname(rel);
@@ -148,8 +156,10 @@ function inPublicModule(root, crate, srcRel) {
   });
 }
 
-/** Rust files of the commit whose public declarations differ from HEAD: [{ crate, file }]. */
-export function changedSurfaces(root, changed, mode, git) {
+const surfaceMoved = (before, after) => publicSurface(before) !== publicSurface(after);
+
+/** Rust files of the commit whose public declarations differ from HEAD (`moved(before, after)` says how): [{ crate, file }]. */
+export function changedSurfaces(root, changed, mode, git, moved = surfaceMoved) {
   const hits = [];
   for (const file of changed.map(norm)) {
     if (!file.endsWith('.rs')) continue;
@@ -158,7 +168,7 @@ export function changedSurfaces(root, changed, mode, git) {
     if (crate === null || !file.startsWith(prefix) || !inPublicModule(root, crate, file.slice(prefix.length))) continue;
     const before = git(['-C', root, 'show', `HEAD:${file}`]) || '';
     const after = (mode === 'staged' ? git(['-C', root, 'show', `:${file}`]) : '') || readDisk(root, file);
-    if (publicSurface(before) !== publicSurface(after)) hits.push({ crate, file });
+    if (moved(before, after)) hits.push({ crate, file });
   }
   return hits;
 }

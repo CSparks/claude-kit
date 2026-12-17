@@ -322,6 +322,19 @@ try {
   /* the doc-tree check is best-effort — never wedge a commit on a scan error */
 }
 
+// KIT-T2025: new public Rust functionality in a crate that keeps a test map needs a covering test in that map;
+// `[no-test: <reason>]` or the crate-test-coverage ignore key lifts it. Fail-open on a scan error.
+try {
+  const { crateCoverageViolation } = await import('./lib/crate-coverage.mjs');
+  const uncovered = crateCoverageViolation({ root, changed, mode: spec.mode, git, message: cited, isExcluded: (f) => pathExcluded(root, 'crate-test-coverage', f) });
+  if (uncovered) {
+    process.stderr.write(`\nBLOCKED: ${uncovered}\n` + excludeFooter('crate-test-coverage'));
+    process.exit(2);
+  }
+} catch {
+  /* the coverage check is best-effort — never wedge a commit on a scan error */
+}
+
 // ID integrity: if this commit touches the markdown stores, refuse it when the
 // stores hold a duplicate id or a frontmatter/filename mismatch. This runs BEFORE
 // the plan-of-record early-allow below so touching a ticket can't bypass it. The

@@ -278,6 +278,7 @@ the source lines it changes, so it is not authored source (KIT-T231).
 | `jscpd` | `duplication` | path glob |
 | `lint` | `lint` | path glob |
 | `commit-gate` | `commit-log` | path glob (an excluded code path doesn't require a citation) |
+| `commit-gate` | `crate-test-coverage` | path glob matched against the Rust source file: new public functionality (a pub fn, struct, enum, trait or union, or an impl header, outside the test module) in a crate that keeps a `test-map.json` is refused unless the map lists an existing covering test for that file; `[no-test: <reason>]` in the message also clears it (KIT-T2025) |
 | `license-guard` | `license-guard` | path glob (an excluded path skips the dep-name check for local/vendored deps) |
 | `upstream-gate` | `upstream-policy` | path glob matched against the target `owner/repo` (`- bevyengine/bevy`); the trailing marker `# claude-kit-ignore upstream-policy` in the command also clears it |
 | `upstream-gate` | `push-pin` | path glob matched against the submodule path: a push whose HEAD points a submodule at a commit its remote lacks (KIT-T1363) |
