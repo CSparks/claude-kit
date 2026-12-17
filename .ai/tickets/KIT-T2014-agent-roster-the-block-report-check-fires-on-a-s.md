@@ -2,7 +2,7 @@
 id: KIT-T2014
 title: agent-roster: the block-report check fires on a subagent turn that only ends to wait for its own background run, and treats it as a final…
 type: bug
-status: doing
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-17T06:25:49Z
-updated: 2026-12-17T06:26:32Z
+updated: 2026-12-17T06:32:05Z
 ---
 
 ## Description
@@ -33,3 +33,5 @@ Verdict: misfire. The block-report check runs at SubagentStop, which fires at th
 ## History
 - [2026-12-17 06:25] (created) bug — agent-roster: the block-report check fires on a subagent turn that only ends to wait for its own background run, and treats it as a final…
 - [2026-12-17 06:26] (status) todo → doing
+- [2026-12-17 06:32] (status) doing → review
+- [2026-12-17 06:32] (landed) 39887a7b blocks-hit: a subagent turn that only waits for its own background shell, before any hand-back, is no report and is not 
