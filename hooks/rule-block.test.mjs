@@ -42,6 +42,7 @@ const REQUIRED = [
   /From 11 PM to 9 AM no questionnaires.*decide and record reversible choices, park the rest/,
   /automated security review finding on the write gate's inert-code check is filed as a ticket and waits for his sign-in.*no same-turn patch, no dispatch/,
   /Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned.*never set aside.*stash.*parked patch.*absent owner/,
+  /A push never waits on a full suite or is refused for edits it lacks.*crate map's covering tests run.*new functionality ships with its covering test/,
 ];
 const RULE_MAX_CHARS = 200;
 const block = ruleBlockText();
