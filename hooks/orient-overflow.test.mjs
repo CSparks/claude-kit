@@ -40,6 +40,17 @@ try {
   ok('a cut that would not shrink its block is skipped: the 2-row In-flight block keeps its rows while the q guide yields', tightFit.text.includes('live01  in-flight') && tightFit.text.includes('  abc1234 one') && bytes(tightFit.text) <= tightBudget);
   ok('no shortened block is larger than it was', tightFit.demoted.every((h) => h.startsWith('--- SEARCH WITH q')));
 
+  const agentRow = (i) => `  live0${i}  in-flight  [opus] general-purpose  fix sim regression number ${i} in the lane host ${'detail '.repeat(4)}`;
+  const busyFlight = ['--- In-flight agents (delegated work) ---', ...unit(3, agentRow)];
+  const orphanRows = ['--- In-flight agents: ORPHAN background shells (stop them with TaskStop) ---', '  ORPHAN bhung0001 90m cargo nextest run --workspace -j 3 && echo done | unverified: no pid known'];
+  const over = [block, ...busyFlight, ...orphanRows, ...guide].join('\n');
+  const guideOnly = bytes(guide.join('\n')) - bytes([guide[0], `  … (+${guide.length - 1} lines)${longPointer}`].join('\n'));
+  const overBudget = bytes(over) - guideOnly + 1;
+  const overFit = fitOrientation(over, { budget: overBudget, pointer: longPointer });
+  ok('over budget, the q search guide becomes a pointer first (KIT-D199)', /--- SEARCH WITH q[^\n]*\n  … \(\+12 lines\) — full:/.test(overFit.text) && bytes(overFit.text) <= overBudget);
+  ok('over budget, the In-flight rows and the ORPHAN rows stay whole', busyFlight.concat(orphanRows).every((l) => overFit.text.includes(l)) && overFit.demoted.every((h) => h.startsWith('--- SEARCH WITH q')));
+  ok('within budget nothing is shortened', fitOrientation(over, { budget: bytes(over), pointer: longPointer }).demoted.length === 0);
+
   const repo = adopted(false);
   mkdirSync(join(repo, '.ai', 'tickets'), { recursive: true });
   const rows = [];

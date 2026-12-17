@@ -14,10 +14,12 @@ export const ORIENT_BUDGET_BYTES = 9500;
 export const COST_LINE_RESERVE_BYTES = 256;
 const BLOCK_START = /^(--- |!! |=== )/;
 
-// Lowest priority first. The framework contract is static and lives in the kit's frameworks/
-// tree, so it yields before the session's own state does. `keep` is how many body lines a shortened block retains on the first
-// pass; if the text still overflows, a second pass cuts every listed block to its header.
+// Lowest priority first. The q search guide is static and can be looked up at any time, so it becomes a pointer before
+// anything else yields (KIT-D199); the framework contract lives in the kit's frameworks/ tree, so it yields before the
+// session's own state does. `keep` is how many body lines a shortened block retains on the first pass; if the text still
+// overflows, a second pass cuts every listed block to its header.
 const DEMOTE = [
+  { match: /^--- SEARCH WITH q/, keep: 0 },
   { match: /^--- FRAMEWORK CONTRACT/, keep: 10 },
   { match: /^--- FRAMEWORK LESSONS/, keep: 12 },
   { match: /^--- OPEN, awaiting a bill of work/, keep: 2, command: '`q open`' },
@@ -39,7 +41,6 @@ const DEMOTE = [
   { match: /^!! SESSION\.md is STALE/, keep: 3 },
   { match: /^!! FRESH COMMITS/, keep: 3 },
   { match: /^--- LIVE agents/, keep: 3 },
-  { match: /^--- SEARCH WITH q/, keep: 4 },
 ];
 
 function splitBlocks(lines) {
