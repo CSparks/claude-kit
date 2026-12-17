@@ -17,10 +17,10 @@ const OUTER_MS = 20000;
 const NEAR_ZERO_CPU_MS = 1000;
 const FAST_EXIT_MS = 8000;
 const LAUNCHER = ['compat-run.mjs', 'compat-core.mjs'];
-const RELATIVE_IMPORT = /^import\s[^'"]*['"](\.{1,2}\/[^'"]+)['"]/gm;
+const RELATIVE_IMPORT = /^(?:import|export)\s[^'"]*['"](\.{1,2}\/[^'"]+)['"]/gm;
 
-// Copies the launcher with every module it imports, followed through relative imports, so a new import of the
-// launcher needs no edit here (KIT-T1424).
+// Copies the launcher with every module it imports or re-exports (`export { x } from './lib/y.mjs'`), followed through
+// relative specifiers, so a new import of the launcher needs no edit here (KIT-T1424, KIT-T2019).
 function makeHooksDir() {
   const dir = join(tmpDir('kit-limit-'), 'hooks');
   const pending = [...LAUNCHER];
