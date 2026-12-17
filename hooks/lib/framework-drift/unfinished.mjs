@@ -3,6 +3,7 @@
 //
 //   unfinishedFrameworkWork({ written, checkouts, read }) -> [{ framework, path, uncommitted: [relative path], unpushed: n }]
 //     written    the session's written paths (session-writes.mjs); checkouts: frameworkCheckouts(); read: readDrift
+//     only a registered checkout is read (KIT-T2037); work in a folder found only by its name is not judged
 //   unfinishedLines(list) -> the lines that name them and the way to land them
 
 import { join } from 'node:path';
@@ -14,7 +15,8 @@ const SHOWN_FILES = 5;
 
 export function unfinishedFrameworkWork({ written, checkouts = frameworkCheckouts(), read = readDrift }) {
   const out = [];
-  for (const { framework, path } of checkouts) {
+  for (const { framework, path, registered } of checkouts) {
+    if (registered !== true) continue;
     const prefix = `${normalPath(path)}/`;
     if (![...written].some((file) => file.startsWith(prefix))) continue;
     const drift = read(path);

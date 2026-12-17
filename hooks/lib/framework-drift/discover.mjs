@@ -2,7 +2,9 @@
 // directory of each registered project, each registered project that is the framework itself, and every folder beside the
 // registered projects that holds the submodule directory or is named like the framework (`rapid-game`, `rapid-game-refactor`).
 //
-//   frameworkCheckouts({ frameworks, registry }) -> [{ framework, path }]   registry order, one entry per real directory
+//   frameworkCheckouts({ frameworks, registry }) -> [{ framework, path, registered }]   registry order, one entry per real directory
+//     registered  true for a registered project and for the submodule directory of one (the session's own project is registered at
+//                 session start); false for a folder found only by its name beside them. Git runs only where it is true (KIT-T2037).
 //
 // Only directories with a `.git` entry count; a registry root marked excluded is never listed. Reads directory names only.
 // The system temp folder is never scanned as a folder of projects: what sits beside a project registered there is throwaway.
@@ -16,12 +18,8 @@ import { readRegistry } from '../registry.mjs';
 const normal = (path) => resolve(path).replace(/\\/g, '/').toLowerCase();
 const isRepo = (dir) => existsSync(join(dir, '.git'));
 
+// The long, real form of a path, so a Windows short name (`CHRISS~1`) and the long name compare equal.
 function realKey(dir) {
-  try { return normal(realpathSync(dir)); } catch { return normal(dir); }
-}
-
-// The long form of a path, so the temp folder's short Windows name (`CHRISS~1`) and its long name compare equal.
-function nativeKey(dir) {
   try { return normal(realpathSync.native(dir)); } catch { return normal(dir); }
 }
 
@@ -34,19 +32,24 @@ const namedLike = (dir, name) => basename(dir) === name || basename(dir).startsW
 export function frameworkCheckouts({ frameworks = loadFrameworks(), registry = readRegistry() } = {}) {
   const projects = Object.values(registry.projects).filter(Boolean).map((p) => resolve(p));
   const excluded = registry.excluded.map(normal);
-  const temp = nativeKey(tmpdir());
-  const beside = [...new Set(projects.map(dirname))].filter((parent) => nativeKey(parent) !== temp);
+  const temp = realKey(tmpdir());
+  const beside = [...new Set(projects.map(dirname))].filter((parent) => realKey(parent) !== temp);
   const seen = new Set();
   const found = [];
+  const trusted = new Set();
   const add = (framework, dir) => {
     if (!isRepo(dir) || excluded.some((root) => normal(dir).startsWith(root))) return;
     const key = realKey(dir);
     if (seen.has(key)) return;
     seen.add(key);
-    found.push({ framework: framework.name, path: resolve(dir) });
+    found.push({ framework: framework.name, path: resolve(dir), registered: trusted.has(key) });
   };
   for (const framework of frameworks.filter((f) => f.submodule)) {
     const name = framework.submodule;
+    for (const project of projects) {
+      trusted.add(realKey(project));
+      trusted.add(realKey(join(project, name)));
+    }
     for (const project of projects) {
       if (basename(project) === name) add(framework, project);
       add(framework, join(project, name));

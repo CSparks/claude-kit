@@ -46,7 +46,7 @@ mkdirSync(gameTwo, { recursive: true });
 const excludedRoot = join(dev, 'fleet');
 checkout(join(excludedRoot, 'rapid-game'));
 mkdirSync(join(dev, 'plain-folder'), { recursive: true });
-const registry = { projects: { one: gameOne, two: gameTwo }, excluded: [excludedRoot] };
+const registry = { projects: { one: gameOne, two: gameTwo, refactor: standalone }, excluded: [excludedRoot] };
 
 const found = frameworkCheckouts({ frameworks: FRAMEWORKS, registry });
 const paths = found.map((c) => normalPath(c.path));
