@@ -13,7 +13,7 @@
 //     nothing pipes or redirects into the segment and the code cannot reach a shell (SHELL_CAPABLE): the inline-code judge reads
 //     that program (shell-write-scan.mjs), and a `<` or `|` inside it is an operator of its own language;
 //   - the interpreter word and the script file of `node a.mjs` / `python a.py`, alone, after a loop's `do`, or behind `timeout
-//     <duration>`, with at most bare no-argument flags (`--no-warnings`, `-I`) between them, on a line where nothing is fed at all:
+//     <duration>`, with at most bare no-argument flags (`--no-warnings`, `--test`, `-I`) between them, on a line where nothing is fed at all:
 //     every pipe ends in a reader, and no heredoc, `<` redirect, group or substitution stands in it. The script's own code is a
 //     file the line does not write; the mention is no stdin feed to read (KIT-T2003, KIT-T2004).
 // A word holding a substitution (`$(`, a backtick, `<(`, `>(`) is shell code and never inert.
@@ -32,7 +32,7 @@ const PIPE_FILTER = /^cut$/i;
 const PLAIN_ARGUMENT = /^[\w.\/=:+,%@~*?${}-]*$/;
 const SCRIPT_FILE = /\.(?:[cm]?js|pyw?)$/i;
 const SCRIPT_START = /^[^$`-]/;
-const NODE_FLAG = /^--(?:no-warnings|no-deprecation|trace-warnings|enable-source-maps)$/;
+const NODE_FLAG = /^--(?:no-warnings|no-deprecation|trace-warnings|enable-source-maps|test)$/;
 const PYTHON_FLAG = /^-[BIuOEsSq]+$/;
 const LOOP_LEAD = /^(?:do|then|else)$/i;
 const TIMEOUT = /^timeout$/i;
