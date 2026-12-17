@@ -4,7 +4,7 @@
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TMP_REG, cleanup, git, hook, identify, reporter, tmpDir } from './test-harness.mjs';
+import { TMP_REG, cleanup, git, hook, identify, reporter, submoduleOf, tmpDir } from './test-harness.mjs';
 
 const { ok, done } = reporter('orient-framework-drift');
 const START = { hook_event_name: 'SessionStart' };
@@ -23,10 +23,7 @@ git(['commit', '-q', '-m', 'seed'], seed);
 git(['push', '-q', 'origin', 'main'], seed);
 
 const game = join(base, 'dev', 'game');
-const framework = join(game, 'rapid-game');
-mkdirSync(game, { recursive: true });
-git(['clone', '-q', '-b', 'main', bare, framework], base);
-identify(framework);
+const framework = submoduleOf(game, bare, 'rapid-game');
 writeFileSync(TMP_REG, JSON.stringify({ projects: { game }, excluded: [] }));
 // Orientation records its own project in the registry, and the census scans the folders beside every registered project: the
 // session's repo sits inside the fixture so only fixture folders are scanned.

@@ -5,7 +5,7 @@
 import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanup, git, identify, reporter, tmpDir } from './test-harness.mjs';
+import { cleanup, git, identify, reporter, submoduleOf, tmpDir } from './test-harness.mjs';
 import { frameworkCheckouts } from './lib/framework-drift/discover.mjs';
 import { driftCensus, driftLines } from './lib/framework-drift/census.mjs';
 import { readDrift } from './lib/framework-drift/state.mjs';
@@ -40,7 +40,7 @@ const dev = join(base, 'dev');
 const gameOne = join(dev, 'game-one');
 const gameTwo = join(dev, 'game-two');
 const standalone = join(dev, 'rapid-game-refactor');
-const nested = checkout(join(gameOne, 'rapid-game'));
+const nested = submoduleOf(gameOne, bare, 'rapid-game');
 checkout(standalone);
 mkdirSync(gameTwo, { recursive: true });
 const excludedRoot = join(dev, 'fleet');
@@ -66,7 +66,7 @@ rmSync(join(strayBeside, '..'), { recursive: true, force: true });
 const clean = readDrift(standalone);
 ok('a checkout on its origin/main holds no drift', !clean.drifted && clean.sinceMs === null);
 
-const indexFile = join(nested, '.git', 'index');
+const indexFile = join(git(['rev-parse', '--absolute-git-dir'], nested).trim(), 'index');
 const before = statSync(indexFile).mtimeMs;
 writeFileSync(join(nested, 'src', 'a.rs'), 'fn a() { 1 }\n');
 writeFileSync(join(nested, 'src', 'new.rs'), 'fn n() {}\n');

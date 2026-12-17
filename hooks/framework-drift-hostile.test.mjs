@@ -66,11 +66,19 @@ for (const [name, config] of Object.entries(TRAPS)) {
   ok(`${name}: unfinished work there is not judged either`, unfinishedFrameworkWork({ written: new Set([`${sibling.replace(/\\/g, '/').toLowerCase()}/f.rs`]), checkouts: [entry(sibling, false)] }).length === 0 && !present());
 }
 const lines = driftLines(census(entry(join(dev, 'rapid-game-trap-0'), false)).result).join('\n');
-ok('the lines name the unregistered folder and say it is not read', lines.includes('rapid-game-trap-0') && /not read \(not a registered checkout/.test(lines));
+ok('the lines name the unregistered folder and say it is not read', lines.includes('rapid-game-trap-0') && /not read \(not a registered project's own folder or real submodule/.test(lines));
 
-const registeredMonitor = repo(join(dev, 'proj-a', 'rapid-game'), TRAPS['an fsmonitor']);
+let m = 0;
+for (const [name, config] of Object.entries(TRAPS)) {
+  const registered = repo(join(dev, `proj-trap-${m++}`, 'rapid-game'), config, { touchOnly: name === 'a filter driver' });
+  const { result, ran } = census(entry(registered, true));
+  ok(`${name} in a REGISTERED checkout: git never runs, the checkout is listed unverified and not read`, !ran && result.unverified.length === 1 && result.drifted.length === 0);
+}
+const unverifiedLines = driftLines(census(entry(join(dev, 'proj-trap-0', 'rapid-game'), true)).result).join('\n');
+ok('the lines name the registered checkout and say it is unverified, not read', unverifiedLines.includes('proj-trap-0') && /unverified, not read/.test(unverifiedLines));
+const registeredMonitor = repo(join(dev, 'proj-a', 'rapid-game'), []);
 const monitored = census(entry(registeredMonitor, true));
-ok('a registered checkout with an fsmonitor is read without running it, and its edit is seen', !monitored.ran && monitored.result.drifted.length === 1 && monitored.result.drifted[0].trackedEdits.join() === 'f.rs');
+ok('a registered checkout with a plain config is read, and its edit is seen', !monitored.ran && monitored.result.drifted.length === 1 && monitored.result.drifted[0].trackedEdits.join() === 'f.rs');
 const registeredHooks = repo(join(dev, 'proj-b', 'rapid-game'), [['core.hooksPath', join(base, 'hooks-dir').replace(/\\/g, '/')]]);
 ok('a registered checkout is read and its edit seen', census(entry(registeredHooks, true)).result.drifted.length === 1);
 
@@ -101,11 +109,47 @@ identify(inside);
 writeFileSync(join(inside, 'g.rs'), 'fn g() {}\n');
 ok('a gitdir pointer inside the parent folder (a submodule) is read', readDrift(inside).untracked.join() === 'g.rs');
 
-const registry = { projects: { a: join(dev, 'proj-a'), b: join(dev, 'proj-b'), refactor: join(dev, 'rapid-game-refactor') }, excluded: [] };
+const source = repo(join(dev, 'framework-source'), []);
+function project(name) {
+  const dir = join(dev, name);
+  mkdirSync(dir, { recursive: true });
+  git(['init', '-q'], dir);
+  identify(dir);
+  return dir;
+}
+const real = project('proj-real');
+git(['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source.replace(/\\/g, '/'), 'rapid-game'], real);
+const realSubmodule = join(real, 'rapid-game');
+const strayClone = repo(join(project('proj-stray'), 'rapid-game'), []);
+const replaced = project('proj-replaced');
+writeFileSync(join(replaced, '.gitmodules'), '[submodule "rapid-game"]\n\tpath = rapid-game\n\turl = x\n');
+const replacedClone = repo(join(replaced, 'rapid-game'), []);
+const elsewhere = project('proj-elsewhere');
+writeFileSync(join(elsewhere, '.gitmodules'), '[submodule "rapid-game"]\n\tpath = rapid-game\n\turl = x\n');
+mkdirSync(join(elsewhere, 'rapid-game'), { recursive: true });
+mkdirSync(join(elsewhere, '.other'), { recursive: true });
+git(['init', '-q', '--separate-git-dir', join(elsewhere, '.other', 'rapid-game')], join(elsewhere, 'rapid-game'));
+const unlisted = project('proj-unlisted');
+mkdirSync(join(unlisted, 'rapid-game'), { recursive: true });
+mkdirSync(join(unlisted, '.git', 'modules'), { recursive: true });
+git(['init', '-q', '--separate-git-dir', join(unlisted, '.git', 'modules', 'rapid-game')], join(unlisted, 'rapid-game'));
+
+const registry = { projects: { a: join(dev, 'proj-a'), b: join(dev, 'proj-b'), refactor: join(dev, 'rapid-game-refactor'), real, stray: join(dev, 'proj-stray'), replaced, elsewhere, unlisted }, excluded: [] };
 const refactor = repo(join(dev, 'rapid-game-refactor'), []);
 const found = frameworkCheckouts({ frameworks: FRAMEWORKS, registry });
 const flag = (path) => found.find((c) => c.path.replace(/\\/g, '/') === path.replace(/\\/g, '/'))?.registered;
-ok('the submodule folder of a registered project is registered', flag(registeredMonitor) === true && flag(registeredHooks) === true);
+ok('a real submodule of a registered project is registered', flag(realSubmodule) === true);
+ok('a look-alike clone inside a registered project, with no .gitmodules entry, is not registered', flag(strayClone) === false);
+ok('a folder .gitmodules lists but whose .git is a directory (a clone put in its place) is not registered', flag(replacedClone) === false);
+ok('a folder .gitmodules lists whose .git points outside the modules folder is not registered', flag(join(elsewhere, 'rapid-game')) === false);
+ok('a folder whose .git points into the modules folder but .gitmodules does not list it is not registered', flag(join(unlisted, 'rapid-game')) === false);
+ok('a look-alike inside a registered project is listed not read and git never runs in it', (() => {
+  const all = driftCensus({ checkouts: found });
+  return [strayClone, replacedClone].every((p) => all.unregistered.some((u) => u.replace(/\\/g, '/') === p.replace(/\\/g, '/')));
+})());
+writeFileSync(join(realSubmodule, 'g.rs'), 'fn g() {}\n');
+ok('the real submodule is read and its untracked file seen', readDrift(realSubmodule).untracked.join() === 'g.rs');
+ok('a registered project that is not a submodule folder keeps registered: the project is what the registry names', flag(refactor) === true);
 ok('a registered project named like the framework is registered', flag(refactor) === true);
 ok('a folder beside the registered projects found only by its name is not registered', flag(join(dev, 'rapid-game-trap-0')) === false && flag(join(dev, 'rapid-game-control')) === false);
 ok('so a census of what discovery found runs git only in the registered ones', (() => {

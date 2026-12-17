@@ -64,6 +64,16 @@ export function identify(dir) {
   return dir;
 }
 
+// `name` inside `project` as a real submodule of `source` on `branch`: the project's .gitmodules lists the path and the folder's
+// .git file points into the project's .git/modules. Returns the submodule's folder.
+export function submoduleOf(project, source, name, branch = 'main') {
+  mkdirSync(project, { recursive: true });
+  git(['init', '-q'], project);
+  identify(project);
+  git(['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', '-b', branch, source.replace(/\\/g, '/'), name], project);
+  return identify(join(project, name));
+}
+
 // `withCode` STAGES foo.ts rather than leaving it untracked: a bare `git commit` is judged
 // on the staged set (KIT-T052).
 export function adopted(withCode) {

@@ -3,18 +3,22 @@
 // registered projects that holds the submodule directory or is named like the framework (`rapid-game`, `rapid-game-refactor`).
 //
 //   frameworkCheckouts({ frameworks, registry }) -> [{ framework, path, registered }]   registry order, one entry per real directory
-//     registered  true for a registered project and for the submodule directory of one (the session's own project is registered at
-//                 session start); false for a folder found only by its name beside them. Git runs only where it is true (KIT-T2037).
+//     registered  true for a registered project and for a REAL submodule of one: the project's `.gitmodules` lists the path and the
+//                 folder's `.git` file points into the project's `.git/modules/<name>` (the session's own project is registered at
+//                 session start); false for a folder found only by its name, beside the projects or inside one. Git runs only
+//                 where it is true (KIT-T2037, KIT-T2052).
 //
 // Only directories with a `.git` entry count; a registry root marked excluded is never listed. Reads directory names only.
 // The system temp folder is never scanned as a folder of projects: what sits beside a project registered there is throwaway.
 
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { loadFrameworks } from '../frameworks.mjs';
 import { readRegistry } from '../registry.mjs';
 
+const GITMODULES_PATH = /^\s*path\s*=\s*(.+?)\s*$/gm;
+const GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
 const normal = (path) => resolve(path).replace(/\\/g, '/').toLowerCase();
 const isRepo = (dir) => existsSync(join(dir, '.git'));
 
@@ -25,6 +29,29 @@ function realKey(dir) {
 
 function childDirs(dir) {
   try { return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name)); } catch { return []; }
+}
+
+/** The project's own git directory: its `.git` directory, or the target of its `gitdir:` file; null when it has neither. */
+function projectGitDir(project) {
+  const dotGit = join(project, '.git');
+  if (statSync(dotGit).isDirectory()) return dotGit;
+  const target = GITDIR_LINE.exec(readFileSync(dotGit, 'utf8'))?.[1];
+  return target ? (isAbsolute(target) ? target : resolve(project, target)) : null;
+}
+
+/** Whether `<project>/<name>` is a real submodule of the project: its `.gitmodules` lists the path and the folder's `.git` file points into the project's modules folder for it. */
+function isSubmoduleOf(project, name) {
+  try {
+    const listed = [...readFileSync(join(project, '.gitmodules'), 'utf8').matchAll(GITMODULES_PATH)].some((m) => m[1].replace(/\\/g, '/').replace(/^\.\//, '') === name);
+    const gitDir = projectGitDir(project);
+    const target = GITDIR_LINE.exec(readFileSync(join(project, name, '.git'), 'utf8'))?.[1];
+    if (!listed || !gitDir || !target) return false;
+    const pointed = realKey(isAbsolute(target) ? target : resolve(project, name, target));
+    const modules = realKey(join(gitDir, 'modules', name));
+    return pointed === modules || pointed.startsWith(`${modules}/`);
+  } catch {
+    return false;
+  }
 }
 
 const namedLike = (dir, name) => basename(dir) === name || basename(dir).startsWith(`${name}-`);
@@ -48,7 +75,7 @@ export function frameworkCheckouts({ frameworks = loadFrameworks(), registry = r
     const name = framework.submodule;
     for (const project of projects) {
       trusted.add(realKey(project));
-      trusted.add(realKey(join(project, name)));
+      if (isSubmoduleOf(project, name)) trusted.add(realKey(join(project, name)));
     }
     for (const project of projects) {
       if (basename(project) === name) add(framework, project);

@@ -4,7 +4,7 @@
 //   driftCensus({ checkouts, read, clock, budgetMs }) -> { drifted: [drift], unread: n, unverified: [path], unregistered: [path] }
 //     checkouts are read in order until budgetMs has passed on `clock`; the rest count as unread; git runs only in a checkout
 //     whose `registered` is true (discover.mjs): any other is listed in `unregistered` and never run (KIT-T2037); a registered
-//     checkout whose `.git` is not verified (state.mjs) is listed in `unverified`
+//     checkout whose `.git` or git config is not verified (state.mjs, safe-git.mjs) is listed in `unverified` and not run either (KIT-T2052)
 //   driftLines(census, { now }) -> [line]   [] when nothing drifted and nothing went unread
 
 import { ageText } from '../framework-pin/render.mjs';
@@ -45,13 +45,14 @@ function holdings(drift) {
 }
 
 export function driftLines({ drifted, unread, unverified = [], unregistered = [] }, { now = Date.now() } = {}) {
-  const skipped = [...unregistered, ...unverified];
-  if (!drifted.length && !unread && !skipped.length) return [];
+  if (!drifted.length && !unread && !unregistered.length && !unverified.length) return [];
+  const named = (paths) => paths.slice(0, SHOWN_CHECKOUTS).map((p) => p.replace(/\\/g, '/')).join(', ');
   const rows = drifted.slice(0, SHOWN_CHECKOUTS).map((d) => `  ${d.path.replace(/\\/g, '/')} (${d.framework}): ${holdings(d)}${d.sinceMs === null ? '' : `; oldest ${ageText(now - d.sinceMs)}`}`);
   const more = drifted.length > SHOWN_CHECKOUTS ? [`  +${drifted.length - SHOWN_CHECKOUTS} more`] : [];
   const lines = [];
   if (drifted.length) lines.push(`${plural(drifted.length, 'framework checkout')} on this machine hold work origin/main lacks; reconcile each onto the framework's main, never set it aside:`, ...rows, ...more);
   if (unread) lines.push(`  ${plural(unread, 'checkout')} not read (time budget or a git failure)`);
-  if (skipped.length) lines.push(`  ${plural(skipped.length, 'folder')} named like the framework not read (not a registered checkout, or its .git is not a directory or a pointer inside its parent; register the project to read it): ${skipped.slice(0, SHOWN_CHECKOUTS).map((p) => p.replace(/\\/g, '/')).join(', ')}`);
+  if (unregistered.length) lines.push(`  ${plural(unregistered.length, 'folder')} named like the framework not read (not a registered project's own folder or real submodule; register the project to read it): ${named(unregistered)}`);
+  if (unverified.length) lines.push(`  ${plural(unverified.length, 'registered checkout')} unverified, not read (its git config holds a key git could run a program from, or its .git is not a directory or a pointer inside its parent): ${named(unverified)}`);
   return lines;
 }

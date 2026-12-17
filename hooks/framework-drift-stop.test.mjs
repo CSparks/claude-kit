@@ -4,7 +4,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TMP_REG, adopted, cleanup, git, hook, identify, reporter, tmpDir } from './test-harness.mjs';
+import { TMP_REG, adopted, cleanup, git, hook, identify, reporter, submoduleOf, tmpDir } from './test-harness.mjs';
 
 const { ok, done } = reporter('framework-drift-stop');
 const GATE = 'framework-drift-stop.mjs';
@@ -24,10 +24,7 @@ git(['commit', '-q', '-m', 'seed'], seed);
 git(['push', '-q', 'origin', 'main'], seed);
 
 const game = join(base, 'dev', 'game');
-const framework = join(game, 'rapid-game');
-mkdirSync(game, { recursive: true });
-git(['clone', '-q', '-b', 'main', bare, framework], base);
-identify(framework);
+const framework = submoduleOf(game, bare, 'rapid-game');
 writeFileSync(TMP_REG, JSON.stringify({ projects: { game }, excluded: [] }));
 
 const cwd = adopted(false);

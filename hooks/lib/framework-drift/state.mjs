@@ -3,7 +3,8 @@
 // safe-git.mjs: the checkout may be a repository the census only found by name.
 //
 //   readDrift(path) -> { path, trackedEdits[], untracked[], localCommits[], stashes[{ ref, subject, atMs }], sinceMs, drifted, unverified? }
-//     unverified: true (and no git run) when `.git` is not a directory or a gitdir file pointing inside the checkout's parent folder
+//     unverified: true (and no git run) when `.git` is not a directory or a gitdir file pointing inside the checkout's parent folder,
+//                 or a config file git would read holds a key outside the allowlist (safe-git.mjs, repo-config-check.mjs)
 //     sinceMs  the oldest of the edited files' modification times (the first AGE_SAMPLE_FILES are stat'ed), the local commits'
 //              and the stashes' dates; null when none
 
