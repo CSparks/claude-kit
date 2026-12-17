@@ -9,7 +9,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cleanup, tmpDir } from '../hooks/test-harness.mjs';
+import { cleanup, hook, tmpDir } from '../hooks/test-harness.mjs';
+import { RULES_APART_ENV } from '../hooks/lib/rule-block.mjs';
 
 const KIT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const store = tmpDir('asked-store-');
@@ -81,11 +82,14 @@ await test('askedAgainOpen lists asked>=2 open tickets, not closed or once-asked
 });
 
 await test('orient prints asked Nx under OPEN, awaiting a bill of work', () => {
-  const r = spawnSync(process.execPath, [join(KIT, 'hooks', 'orient.mjs')], {
-    cwd: store, encoding: 'utf8', input: '{}',
-    env: { ...process.env, CLAUDE_KIT_TURN_STATE: tmpDir('asked-turn-') },
+  // The harness environment (temp registry and Claude home) on the registered path; this store is the kit store.
+  const { out } = hook('orient.mjs', {}, store, {
+    [RULES_APART_ENV]: '1',
+    CLAUDE_KIT_BUG_STORE: store,
+    CLAUDE_KIT_DB: process.env.CLAUDE_KIT_DB,
+    CLAUDE_KIT_TURN_STATE: tmpDir('asked-turn-'),
+    CLAUDE_KIT_DATA_SYNC_HOME: tmpDir('asked-no-sync-'),
   });
-  const out = `${r.stdout}${r.stderr}`;
   assert.match(out, /OPEN, awaiting a bill of work: tickets asked for again/);
   assert.doesNotMatch(out, /DISPATCH NOW/);
   assert.match(out, /asked \d+x/);

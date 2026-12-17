@@ -62,14 +62,20 @@ test('orient lines list the patch in flight and landings since the last look, on
   } finally { s.done(); }
 });
 
-test('the orient hook prints the broker lines', () => {
+test('the orient hook prints the broker lines', async () => {
+  // Imported here: the harness sets its own clock and plugin root in process.env, which the daemon cases above must not see.
+  const { hook, tmpDir } = await import('../../hooks/test-harness.mjs');
+  const { RULES_APART_ENV } = await import('../../hooks/lib/rule-block.mjs');
   const s = fixture();
   try {
     const { job } = buildPatchJob(s.cfg, { ticket: 'T-6', land: true, title: 'x' }, envelope(['beta', 'BETA']));
     writeJob(s.cfg, job);
     processOnce(s.cfg);
-    const orient = join(import.meta.dirname, '..', '..', 'hooks', 'orient.mjs');
-    const out = spawnSync(process.execPath, [orient], { cwd: s.root, encoding: 'utf8', input: '{}' }).stdout;
+    const { out } = hook('orient.mjs', {}, s.root, {
+      [RULES_APART_ENV]: '1',
+      CLAUDE_KIT_BUG_STORE: join(tmpDir('control-no-kit-'), 'none'),
+      CLAUDE_KIT_DATA_SYNC_HOME: tmpDir('control-no-sync-'),
+    });
     assert.match(out, /broker: daemon not running/);
     assert.match(out, /landed [0-9a-f]{8} T-6/);
   } finally { s.done(); }
