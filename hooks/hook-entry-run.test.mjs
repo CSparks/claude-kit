@@ -55,6 +55,9 @@ const REFUSED = {
   'a hook run inside a backtick substitution in a kit note': 'cap bug "seen: `node hooks/flush.mjs < p.json`" --project claude-kit',
   'a hook run inside a substitution nested in another': 't notes KIT-T1 "count: $(wc -l <<< "$(node hooks/orient.mjs < p.json)")"',
   'a hook run inside a bare substitution': 'echo $(node hooks/agent-roster.mjs < p.json)',
+  'a hook run inside an input process substitution (KIT-T2029)': 'cat <(node hooks/agent-roster.mjs < p.json)',
+  'a hook run inside an output process substitution': 'tee >(node hooks/flush.mjs) < p.json',
+  'a hook run inside a process substitution nested in a quoted substitution': 't notes KIT-T1 "$(cat <(node hooks/orient.mjs < p.json))"',
 };
 for (const [name, command] of Object.entries(REFUSED)) {
   const r = gate(command);
@@ -87,6 +90,11 @@ const PASSED = [
   't notes KIT-T2022 "the gap: \\$(node hooks/agent-roster.mjs < p.json) inside a quoted note"',
   't notes KIT-T1 "orient.mjs is $(wc -l < hooks/orient.mjs) lines; gate-digest.mjs runs on compact"',
   't notes KIT-T1 "tests: $(node hooks/orient.test.mjs 2>&1 | tail -1)"',
+  'diff <(git show HEAD:hooks/orient.mjs) hooks/orient.mjs',
+  'tee >(wc -l) < hooks/flush.mjs',
+  't notes KIT-T2029 "the gap: cat <(node hooks/agent-roster.mjs < p.json) was not refused"',
+  "t notes KIT-T2029 'the gap: tee >(node hooks/flush.mjs) was not refused'",
+  'echo the form \\<\\(node hooks/agent-roster.mjs\\) is a process substitution',
 ];
 for (const command of PASSED) check(`a subagent's command passes: ${command}`, gate(command).status === 0, String(gate(command).stderr).slice(0, 200));
 const scratch = join(repo, 'target', 'probe');
