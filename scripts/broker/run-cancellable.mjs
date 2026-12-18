@@ -17,6 +17,7 @@ import { pulse } from './stall.mjs';
 import { linkFailure, recoverLink } from './link-recover.mjs';
 import { LOCK_BACKOFF_MS, fileLockFailure, holdersOf, lockNote } from './file-lock.mjs';
 import { killTree, trackChild, untrackChild } from './children.mjs';
+import { releasedLine, releaseKilledGitLocks } from './killed-git-locks.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { checkpointWatch } from './build-checkpoint.mjs';
 import { phaseWatch } from './build-phase.mjs';
@@ -107,11 +108,15 @@ function runInSlot(cmd, composed, { cwd, targetDir, logPath, timeoutMs = 0, chec
   let cancelled = false;
   let timedOut = false;
   let stalled = '';
+  const killRun = () => {
+    killTree(child.pid);
+    appendFileSync(logPath, releasedLine(releaseKilledGitLocks({ cwd, sinceMs: started })));
+  };
   while (!existsSync(marker)) {
-    if (shouldCancel()) { cancelled = true; killTree(child.pid); break; }
+    if (shouldCancel()) { cancelled = true; killRun(); break; }
     phase?.poll();
     if (watch) stalled = watch.poll(Date.now() - started)?.stop || '';
-    if (stalled || (!watch && timeoutMs && Date.now() - started > timeoutMs)) { timedOut = true; killTree(child.pid); break; }
+    if (stalled || (!watch && timeoutMs && Date.now() - started > timeoutMs)) { timedOut = true; killRun(); break; }
     pulse();
     sleep(pollMs);
   }

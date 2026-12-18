@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { LAUNCHER_EXAMPLE, LAUNCHER_NOTES, LAUNCHER_USAGE, RUN_LIMIT_S } from '../../hooks/lib/builds-run-usage.mjs';
 import { limitProblem } from '../../hooks/lib/builds-run-args.mjs';
 import { parseFlags } from './cli.mjs';
+import { releasedLine, releaseKilledGitLocks } from './killed-git-locks.mjs';
 import { recordFinished } from './finished-log.mjs';
 import { FINGERPRINT_ENV, harvestDirty } from './fingerprint-log.mjs';
 import { commandConfigWarnings } from './manifest-config.mjs';
@@ -215,7 +216,11 @@ async function work(path) {
   const queueCheck = queueWaitWatch(record);
   let shownWaitedS = 0;
   const timer = setInterval(() => {
-    if (clock.tick()) { timedOut = true; killTree(child.pid); }
+    if (clock.tick()) {
+      timedOut = true;
+      killTree(child.pid);
+      appendFileSync(record.out, releasedLine(releaseKilledGitLocks({ cwd: record.cwd, sinceMs: Date.parse(record.startedAt) })));
+    }
     queueCheck(clock.waitedMs());
     if (!timedOut && clock.waitedS() !== shownWaitedS) {
       shownWaitedS = clock.waitedS();
