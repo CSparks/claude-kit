@@ -40,7 +40,7 @@ const REQUIRED = [
   /A process failure, refusals too, gets a prevention that turn.*never weakens its directive.*only his override does/,
   /Never idle with signed work open.*dispatch the next loop step or schedule a wakeup/,
   /From 11 PM to 9 AM no questionnaires.*decide and record reversible choices, park the rest/,
-  /automated security review finding on the write gate's inert-code check is filed as a ticket and waits for his sign-in.*no same-turn patch, no dispatch/,
+  /automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in.*no same-turn patch, no dispatch/,
   /Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned.*never set aside.*stash.*parked patch.*absent owner/,
   /A push never waits on a full suite or is refused for edits it lacks.*crate map's covering tests run.*new functionality ships with its covering test/,
 ];
