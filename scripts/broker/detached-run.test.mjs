@@ -42,6 +42,26 @@ test('a command that ends inside the wait window reports its exit, its output an
   assert.match(finishedLog(root), new RegExp(`${record.id} exit3 agent=agentX ticket=-`));
 });
 
+test('KIT-T2133: a run started in a subfolder of the checkout logs its end to the checkout root, and only there', () => {
+  const root = checkout();
+  const sub = join(root, 'rust');
+  mkdirSync(sub);
+  const record = startRun({ command: script(root, 'process.exit(101);'), cwd: sub });
+  assert.equal(realpathSync.native(record.root), realpathSync.native(root));
+  const ended = waitRun(record.root, record.id, { capS: 20 });
+  assert.equal(ended.status, 'ended');
+  assert.match(finishedLog(root), new RegExp(`${record.id} exit101 agent=- ticket=-`));
+  assert.equal(existsSync(join(sub, 'target', 'broker', 'finished.log')), false, 'no second log under the subfolder');
+});
+
+test('KIT-T2133: runs that end together each leave their own line in the one finished.log', () => {
+  const root = checkout();
+  const ids = [0, 1, 2, 3].map((n) => startRun({ command: script(root, `process.exit(${n});`), cwd: root, root }).id);
+  for (const id of ids) assert.equal(waitRun(root, id, { capS: 30 }).status, 'ended');
+  const lines = finishedLog(root).split('\n').filter(Boolean);
+  for (const [n, id] of ids.entries()) assert.equal(lines.filter((l) => l.includes(`${id} exit${n} `)).length, 1, `one line for ${id}`);
+});
+
 test('KIT-T1924: an ended record carries pipefail only when the run shell accepts set -o pipefail', () => {
   const root = checkout();
   const record = startRun({ command: script(root, 'process.exit(0);'), cwd: root, root });
