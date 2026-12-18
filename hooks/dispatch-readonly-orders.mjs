@@ -8,7 +8,12 @@
 // describing verb ("cargo r builds these into the game", KIT-T1612), a command named by a copula ("the editor is `cargo r editor`",
 // KIT-T1757) and a blockquote line are no order.
 //
-//   readOnlyOrders(prompt)                          -> the ordered commands found, [] when none
+// The same agents have no Write tool and run no store verb: a brief that orders `t note`, `t new`, `cap bug` or "write the report to
+// x.md" is refused too (KIT-T2123), and the fix says the orchestrator files the report. The same clauses lift it, and so does "the
+// orchestrator files it".
+//
+//   readOnlyOrders(prompt)                          -> the ordered run commands found, [] when none
+//   readOnlyWriteOrders(prompt)                     -> the ordered file writes and store verbs found, [] when none
 //   readOnlyOrdersBlock({ type, prompt, footer })   -> block message | null (check `readonly-orders`)
 
 export const READONLY_ORDERS_CHECK = 'readonly-orders';
@@ -31,7 +36,21 @@ const ORDERS = [
   /\bnode\s+\S+\.test\.mjs\b/gi,
 ];
 
+// An order to write a file or to run a store verb (KIT-T2123): these agents have no Write tool and run no `t` or `cap` verb.
+const STORE_VERB_BEFORE = String.raw`(?<![\w'’-])`;
+const FILE_NOUN = String.raw`(?:report|file|findings|analysis|diagnosis|summary|notes?|document)s?`;
+const WRITE_WORD = String.raw`\b(?:write|save|dump|create|store|put)\b`;
+const WRITE_ORDERS = [
+  new RegExp(String.raw`${STORE_VERB_BEFORE}t\s+(?:note|notes|new|decide|status|move|triage|session|uat)\b`, 'gi'),
+  /\bt\.mjs\s+(?:note|notes|new|decide|status|move|triage|session)\b/gi,
+  new RegExp(String.raw`${STORE_VERB_BEFORE}cap\s+(?:bug|feature|note|request|decision|ruling|idea|topic|question|task)\b`, 'gi'),
+  new RegExp(String.raw`${WRITE_WORD}\s+(?:the|your|a|an|this|that|its|all)?\s*(?:[\w'-]+\s+){0,3}${FILE_NOUN}\b[^.\n]{0,40}?\b(?:to|into|in|at|as)\s+[\`"']?[\w./\\~:-]+`, 'gi'),
+  new RegExp(String.raw`${WRITE_WORD}[^.\n]{0,60}?[\w./\\-]+\.(?:md|txt|json|jsonl|csv|html)\b`, 'gi'),
+  /\b(?:write|create|save)\s+(?:a|the|your)\s+(?:[\w'-]+\s+){0,2}(?:file|report file)\b/gi,
+];
+
 const EVIDENCE = [
+  /\b(?:the (?:coordinator|orchestrator|main thread)|another agent|a writer)\s+(?:will\s+|already\s+|then\s+)?(?:files?|writes?|saves?|records?)\b/i,
   /\bevidence\b/i,
   /\bfor reference\b/i,
   /\b(?:already|previously|earlier)\s+(?:ran|run)\b|\b(?:was|were|has been|have been|is being|are being)\s+run\b/i,
@@ -70,27 +89,41 @@ function ordered(text, m) {
   return !NEGATION.test(before.slice(-NEGATION_REACH)) && !EVIDENCE.some((re) => re.test(clause)) && !described(text, m, before) && !named(before);
 }
 
-export function readOnlyOrders(prompt) {
+function orderedIn(prompt, patterns) {
   const text = String(prompt || '').replace(BLOCKQUOTE_LINE, ' ');
-  const found = ORDERS.flatMap((re) => [...text.matchAll(re)].filter((m) => ordered(text, m)).map((m) => m[0].trim().toLowerCase()));
+  const found = patterns.flatMap((re) => [...text.matchAll(re)].filter((m) => ordered(text, m)).map((m) => m[0].trim().toLowerCase()));
   return [...new Set(found)];
 }
+
+export const readOnlyOrders = (prompt) => orderedIn(prompt, ORDERS);
+
+export const readOnlyWriteOrders = (prompt) => orderedIn(prompt, WRITE_ORDERS);
 
 export const noRunType = (type) => NO_RUN_TYPES.has(String(type || '').split(':').pop().trim().toLowerCase());
 
 export function readOnlyOrdersBlock({ type, prompt, footer }) {
   if (!noRunType(type)) return null;
   const orders = readOnlyOrders(prompt);
-  if (!orders.length) return null;
+  const writes = readOnlyWriteOrders(prompt);
+  if (!orders.length && !writes.length) return null;
   const name = String(type).trim();
-  return [
-    `BLOCKED: this brief orders ${orders.slice(0, ORDERS_SHOWN).map((o) => `"${o}"`).join(', ')} for ${name}, an agent that cannot run them (KIT-T1488).`,
+  const quoted = (list) => list.slice(0, ORDERS_SHOWN).map((o) => `"${o}"`).join(', ');
+  const runPart = orders.length ? [
+    `BLOCKED: this brief orders ${quoted(orders)} for ${name}, an agent that cannot run them (KIT-T1488).`,
     `  ${name} carries no build tool by its own limits: it never runs cargo, builds, tests or restore-tree, refuses the order and returns a report`,
     '  built on inference alone, so the dispatch is wasted.',
     '',
     `Fix: dispatch a writer-capable type that can run them (${WRITER_TYPES}), adding [read-only: <reason>] when it changes no source; or drop the`,
     `  orders and brief ${name} on what it can read (cite the run output as evidence, or say the coordinator or another agent runs the command).`,
     '',
-    footer,
-  ].join('\n');
+  ] : [];
+  const writePart = writes.length ? [
+    `BLOCKED: this brief orders ${quoted(writes)} for ${name}, an agent that cannot write a file or run a store verb (KIT-T2123).`,
+    `  ${name} has no Write tool and runs no t or cap verb: it refuses the order and the report comes back in its reply, so the order wastes the dispatch.`,
+    '',
+    `Fix: say in the brief that the orchestrator files the report: ${name} returns the whole report as its final reply and the orchestrator writes the`,
+    '  file and runs t note, t new or cap itself; or dispatch a writer-capable type (implementer or perf-tuner) when the agent must write.',
+    '',
+  ] : [];
+  return [...runPart, ...writePart, footer].join('\n');
 }
