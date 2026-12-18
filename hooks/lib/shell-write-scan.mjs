@@ -73,6 +73,7 @@ import { RUNS_TEXT, maskKitProse } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
 import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functions.mjs';
 import { AWK_TOOL, IN_PLACE_TOOL, awkInPlaceText, editsInPlace } from './in-place-edit.mjs';
+import { SHELL_INTERPRETER, mergeFileHits, shellScriptHits } from './shell-script-hits.mjs';
 
 // Every run of characters outside whitespace, quotes, backticks, operators, brackets and angle brackets, with its start.
 const wordsIn = (text) => words(text, { blind: true }).map((word) => ({ w: word.raw, at: word.start }));
@@ -160,6 +161,7 @@ function judgeTool(tool, rest, text, ctx, argText) {
     const resolved = shellWords(argText, ctx.shell).map((word) => word.value);
     return editsInPlace(tool, [...operands, ...resolved], text) ? paths().map(hit).find(Boolean) || null : null;
   }
+  if (SHELL_INTERPRETER.test(tool)) return shellScriptHits(rest, ctx, scanAllShellWrites);
   if (!INTERPRETER.test(tool)) return null;
   const isNode = /^node$/i.test(tool);
   const inline = rest.find((r) => INLINE_FLAG.test(r.w) || (isNode && isNodeInlineFlag(r.w)));
@@ -204,6 +206,7 @@ function judgeSegment(segmentText, ctx) {
 
   const hits = redirectTargets(text, quotedArgsInert, ctx.shell).map(ctx.hit).filter(Boolean);
   hits.push(...patchApplyHits(whole, ctx));
+  if (/^git$/i.test(leader)) hits.push(...mergeFileHits(text, ctx.hit));
   if (ctx.removals) hits.push(...discardHits(text, ctx), ...gitInnerHits(expandVariables(text, ctx.vars, ctx.shell), ctx, judgeSegment));
   const move = moveLinesCall(text, ctx.cwd);
   if (move && move.problem) hits.push(...move.paths.map(ctx.hit).filter(Boolean).map((h) => ({ ...h, moveLinesProblem: move.problem })));
@@ -280,7 +283,7 @@ const ambiguousWrite = (text, hit, cwd, removals) => {
 };
 
 export function scanAllShellWrites(command, options) {
-  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false, cwd: startDir = process.cwd() } = options;
+  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false, scriptDepth = 0, cwd: startDir = process.cwd() } = options;
   const parts = segments(String(command || ''), { shell });
   const text = parts.text;
   if (parts.ambiguous && ambiguous) {
@@ -290,7 +293,7 @@ export function scanAllShellWrites(command, options) {
   const blind = (found, dir) => ambiguousWrite(found, hit, dir, removals);
   const authored = codeFed ? [] : writtenScriptHits(String(command || ''), parts, options, scanAllShellWrites, startDir, blind);
   if (!codeFed && feedsCode(text, shell, String(command || ''))) return [...authored, ...codeFedHits(text, options, scanAllShellWrites, blind)];
-  const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, parts, raw: String(command || '') };
+  const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, scriptDepth, parts, raw: String(command || '') };
   const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
   const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);
   const all = [...parts];
