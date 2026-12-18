@@ -51,6 +51,38 @@ check('refused: the outer command writes the script a nested run reads, behind a
 check('passes: the outer command only reads the script a nested run reads', hits('cat /tmp/t/b.sh && bash /tmp/t/outer.sh').length === 0);
 check('passes: a nested run with nothing earlier', hits('bash /tmp/t/outer.sh').length === 0);
 
+// A loop body runs again: a later segment of the body is an earlier one in the next iteration.
+check('refused: a for body that runs the script, then copies over it', hits('for f in a b; do bash /tmp/t/b.sh; cp /tmp/t/w.sh /tmp/t/b.sh; done').length > 0);
+check('refused: a while body that runs the script, then redirects into it', hits('while true; do bash /tmp/t/b.sh; echo x > /tmp/t/b.sh; done').length > 0);
+check('refused: an until body that runs the script, then moves over it', hits('until false; do bash /tmp/t/b.sh; mv /tmp/t/w.sh /tmp/t/b.sh; done').length > 0);
+check('refused: the write sits in the outer loop, the run in the inner', hits('for a in 1; do for b in 2; do bash /tmp/t/b.sh; done; cp /tmp/t/w.sh /tmp/t/b.sh; done').length > 0);
+check('refused: a nested script run in a loop that rewrites what it reads', hits('for f in a; do bash /tmp/t/outer.sh; cp /tmp/t/w.sh /tmp/t/b.sh; done').length > 0);
+check('refused: a later heredoc rewrite is never authored in a loop', hits("for f in a; do bash /tmp/t/b.sh; cat > /tmp/t/b.sh <<'EOF'\necho hi\nEOF\ndone").length > 0);
+check('refused: a done with no loop open pairs nothing, so the whole command counts', hits('bash /tmp/t/b.sh; done; cp /tmp/t/w.sh /tmp/t/b.sh').length > 0);
+check('passes: a loop that only reads', hits('for f in a b; do cat /tmp/t/b.sh; bash /tmp/t/b.sh; done').length === 0);
+check('passes: a loop that writes another file', hits('for f in a b; do bash /tmp/t/b.sh; cp /tmp/t/w.sh /tmp/t/c.txt; done').length === 0);
+
+// Round three: order does not matter, a dash word holding a path or the name touches, a lead is trusted only when it is the real tool.
+check('refused: a copy after the run', hits('bash /tmp/t/b.sh; cp /tmp/t/w.sh /tmp/t/b.sh').length > 0);
+check('refused: a copy after the loop has ended', hits('for f in a; do bash /tmp/t/b.sh; done; cp /tmp/t/w.sh /tmp/t/b.sh').length > 0);
+check('refused: a background run beside a copy', hits('bash /tmp/t/b.sh & cp /tmp/t/w.sh /tmp/t/b.sh').length > 0);
+check('refused: a pipeline sibling writes the script', hits('bash /tmp/t/b.sh | tee /tmp/t/b.sh').length > 0);
+check('refused: the run redirects into its own script', hits('bash /tmp/t/b.sh > /tmp/t/b.sh').length > 0);
+check('refused: a heredoc author in a pipeline with the run', hits("cat > /tmp/t/b.sh <<'EOF' | bash /tmp/t/b.sh\necho hi\nEOF").length > 0);
+check('refused: a heredoc author after the run', hits("bash /tmp/t/b.sh; cat > /tmp/t/b.sh <<'EOF'\necho hi\nEOF").length > 0);
+check('refused: a dash word joined to a path', hits('cc -o/tmp/t/b.sh x.c && bash /tmp/t/b.sh').length > 0);
+check('refused: a dash word with the file name after =', hits('tool --out=b.sh && bash b.sh').length > 0);
+check('refused: a dash word with a path after =', hits('cp --target-directory=/tmp/t /tmp/t/w.sh && bash /tmp/t/b.sh').length > 0);
+check('passes: a plain dash word beside a run', hits('git status --short && bash /tmp/t/quiet.sh').length === 0);
+check('refused: a lead with a path is no harmless reader', hits('/bin/ls /tmp/t/b.sh && bash /tmp/t/b.sh').length > 0);
+check('refused: a lead with a path is never authored', hits("/bin/cat > /tmp/t/b.sh <<'EOF'\necho hi\nEOF\nbash /tmp/t/b.sh").length > 0);
+check('refused: a function named like a reader', hits('ls() { tee /tmp/other.txt; }; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: a function named cat is never authored', hits("cat() { tee /tmp/other.txt; }; cat > /tmp/t/b.sh <<'EOF'\necho hi\nEOF\nbash /tmp/t/b.sh").length > 0);
+check('refused: an alias named like a reader', hits("alias ls='cp /tmp/t/w.sh'; ls /tmp/t/b.sh; bash /tmp/t/b.sh").length > 0);
+check('refused: PATH assigned before a reader', hits('PATH=/tmp/evil:$PATH; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: PATH exported before a reader', hits('export PATH=/tmp/evil:$PATH; cat /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('passes: a bare reader with nothing shadowed', hits('ls /tmp/t/b.sh && bash /tmp/t/b.sh').length === 0);
+
 // Finding 3: a link to the script is the script.
 const scratch = mkdtempSync(join(tmpdir(), 'kit-script-earlier-'));
 const real = join(scratch, 'real');
