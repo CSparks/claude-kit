@@ -3,13 +3,17 @@
 // A ledger per target dir and workspace holds each repo's HEAD plus the files that differ from it at the last build; before a
 // build `alignSources` gives every file whose content differs from that record a fresh mtime, so cargo rebuilds exactly those crates.
 //
-//   alignSources(cwd, targetDir) -> { touched, error? }   never throws; the repos are cwd's repo and its checked-out submodules
+//   alignSources(cwd, targetDir) -> { touched, error? }   never throws; the repos are cwd's repo and its checked-out submodules.
+//     A cwd that is no git checkout (or that its host repo ignores) is an extract: extract-align.mjs hashes its sources instead
+//     (KIT-T2139). A git build straight after an extract in the same target folder treats every tracked file as changed.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git } from './git.mjs';
+import { alignExtract } from './extract-align.mjs';
+import { KIND, lastBuildKind, setLastBuildKind } from './last-build-kind.mjs';
 
 const NUL = String.fromCharCode(0);
 const GITLINK_MODE = '160000';
@@ -111,21 +115,26 @@ function writeLedger(file, state) {
   renameSync(tmp, file);
 }
 
+/** True when `cwd` lies inside a git checkout that does not track it (an archive extract under target/ is ignored by its host). */
+const ignoredByHost = (top, cwd) => run(['check-ignore', '-q', '--', cwd], top).code === 0;
+
 export function alignSources(cwd, targetDir) {
   try {
     const top = git(['rev-parse', '--show-toplevel'], cwd).out;
-    if (!top) return { touched: 0 };
+    if (!top || ignoredByHost(top, cwd)) return alignExtract(cwd, targetDir);
     const file = ledgerFile(targetDir, top);
     const next = treeState(top);
     const prev = readLedger(file);
+    const afterExtract = lastBuildKind(targetDir) === KIND.EXTRACT;
     const when = new Date();
     let touched = 0;
     for (const [prefix, state] of Object.entries(next)) {
-      if (!prev?.[prefix]) continue;
+      if (!prev?.[prefix] && !afterExtract) continue;
       const root = join(top, prefix);
-      touched += touch(root, differing(root, prev[prefix], state) ?? trackedFiles(root), when);
+      touched += touch(root, afterExtract || !prev?.[prefix] ? trackedFiles(root) : differing(root, prev[prefix], state) ?? trackedFiles(root), when);
     }
     writeLedger(file, { ...prev, ...next });
+    setLastBuildKind(targetDir, KIND.GIT);
     return { touched };
   } catch (e) {
     return { touched: 0, error: e.message };
