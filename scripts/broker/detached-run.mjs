@@ -8,7 +8,8 @@
 //
 //   builds --run "<command>" [--out <file>] [--limit <s> --why "<reason>"] [--timeout <s> --tool-timeout <s>]
 //       the run is stopped after RUN_LIMIT_S.DEFAULT s of running; the time its builds wait in the build queue is counted apart
-//       (run-limit-clock.mjs) and a build of the run waits there up to that same limit (KIT-T1804); a run known to be longer raises it up to RUN_LIMIT_S.MAX with a reason,
+//       (run-limit-clock.mjs) and a build of the run waits there up to that same limit (KIT-T1804); a wait summed past the 5-minute
+//       ceiling is filed once as a kit bug and a queued run says so in `builds --result` (run-queue-wait.mjs, KIT-T2065); a run known to be longer raises it up to RUN_LIMIT_S.MAX with a reason,
 //       which the record, describeRun and its finished.log line carry (KIT-T1377)
 //       the command runs in the directory the call starts in (the project root); the source-shell gate accepts only this
 //       surface: --out under target/ or the scratchpad, numbers for the three time flags, no other flag (a --cwd is refused:
@@ -35,7 +36,7 @@
 // never holds the remote connection open inside `git push`.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAUNCHER_EXAMPLE, LAUNCHER_NOTES, LAUNCHER_USAGE, RUN_LIMIT_S } from '../../hooks/lib/builds-run-usage.mjs';
@@ -50,6 +51,7 @@ import { withPushGate } from './push-gate.mjs';
 import { waitWindow } from './wait-limits.mjs';
 import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, WAITING_ENV, neverStarted } from './queue-timeout.mjs';
 import { limitClock } from './run-limit-clock.mjs';
+import { queueWaitWatch, queuedText } from './run-queue-wait.mjs';
 import { windowEnv } from './run-window.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -69,6 +71,8 @@ const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0
 
 const runsDir = (root) => join(root, 'target', 'broker', 'runs');
 const recordPath = (root, id) => join(runsDir(root), `${id}.json`);
+const WAITING_SUFFIX = '.waiting';
+const mtimeMs = (file) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
 const writeRecord = (path, record) => writeFileSync(path, JSON.stringify(record));
 
 function repoRoot(cwd) {
@@ -132,7 +136,9 @@ export function describeRun(record, tailLines = TAIL_LINES) {
   if (!record) return 'builds --result: no such run record';
   const head = `run ${record.id}: ${record.command}`;
   if (record.status === STATUS.RUNNING) {
-    return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${seconds(record.startedAt, new Date().toISOString())} s, ${limitText(record)})`, `  output: ${record.out}`,
+    const queuedSince = mtimeMs(`${recordPath(record.root, record.id)}${WAITING_SUFFIX}`);
+    return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${seconds(record.startedAt, new Date().toISOString())} s, ${limitText(record)})`,
+      ...(queuedSince ? [queuedText(record, Date.now() - queuedSince)] : []), `  output: ${record.out}`,
       `  its end is one line in ${join(record.root, 'target', 'broker', 'finished.log')} (${record.id} exit<N>|timeout|queued-timeout); read it once with \`builds --result ${record.id}\`.`,
       '  Do not sleep or poll: write your handoff naming this id and the output file, and end; the orchestrator resumes you from that line.'].join('\n');
   }
@@ -179,7 +185,7 @@ async function work(path) {
   const [file, args] = shellFor(record.command);
   const pipefail = appliesPipefail([file, args]);
   const queuedMarker = `${path}.queued`;
-  const waitingMarker = `${path}.waiting`;
+  const waitingMarker = `${path}${WAITING_SUFFIX}`;
   const env = {
     ...FINGERPRINT_ENV, ...process.env, PATH: `${SHIM_DIR}${delimiter}${process.env.PATH || ''}`, ...(record.writer ? { [WRITER_ENV]: record.writer } : {}),
     [QUEUED_ENV]: queuedMarker, [WAITING_ENV]: waitingMarker, [MAX_WAIT_ENV]: String(record.limitS), ...windowEnv(record.startedAt, record.windowS),
@@ -189,7 +195,11 @@ async function work(path) {
   let timedOut = false;
   let recovered = '';
   const clock = limitClock({ limitMs: record.limitS * MS_PER_SECOND, waiting: () => existsSync(waitingMarker) });
-  const timer = setInterval(() => { if (clock.tick()) { timedOut = true; killTree(child.pid); } }, LIMIT_TICK_MS);
+  const queueCheck = queueWaitWatch(record);
+  const timer = setInterval(() => {
+    if (clock.tick()) { timedOut = true; killTree(child.pid); }
+    queueCheck(clock.waitedMs());
+  }, LIMIT_TICK_MS);
   const end = (commandExit) => {
     clearInterval(timer);
     closeSync(fd);

@@ -166,6 +166,7 @@ test('KIT-T1017: a build that never gets cores does not run and exits non-zero n
   assert.equal(r.seen, null, 'cargo was not started');
   assert.match(r.stderr, /not started/);
   assert.match(r.stderr, new RegExp(`queued for ${BUDGET} cores \\(budget ${BUDGET}\\)`), 'the queue message names the cores the build can get, never more than the budget');
+  assert.match(r.stderr, new RegExp(`waits up to ${QUEUE_WAIT_S} s for them`), 'the queue message says how long the build may wait (KIT-T2065)');
 });
 
 test('KIT-T1031: the exit-75 message names who holds the cores, the root and for how long', () => {

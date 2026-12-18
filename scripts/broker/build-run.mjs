@@ -104,7 +104,7 @@ async function runGated(real, tool, args, verdict, cwd) {
       told = true;
       markWaiting();
       const state = snapshot();
-      process.stderr.write(`[build-budget] queued for ${Math.min(requested, state.budget)} cores (budget ${state.budget})\n${holderLine(state)}${formatSnapshot(state)}\n`);
+      process.stderr.write(`[build-budget] queued for ${Math.min(requested, state.budget)} cores (budget ${state.budget}); waits up to ${maxWaitMs / 1000} s for them, then exits not started\n${holderLine(state)}${formatSnapshot(state)}\n`);
     }
     return Date.now() > deadline;
   };
