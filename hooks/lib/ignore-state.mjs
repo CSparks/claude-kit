@@ -22,14 +22,26 @@ import { git } from './exec.mjs';
 import { isGeneratedPath, isSourcePath, slashed } from './source-path.mjs';
 
 const ENTRIES_MAX = 5000;
+const RULE_FILE = '.gitignore';
 const LIST_IGNORED = ['ls-files', '-z', '--others', '--ignored', '--exclude-standard'];
 
 const normalized = (p) => (process.platform === 'win32' ? slashed(resolve(p)).toLowerCase() : resolve(p));
 const sha = (path) => { try { return createHash('sha1').update(readFileSync(path)).digest('hex'); } catch { return ''; } };
 const lines = (text) => text.split('\0').filter(Boolean);
 
+// The rule files git reads: the tracked and the untracked-but-not-ignored ones by name, and the ones an ignore rule hides found
+// from the ignored list (a hidden file by its own entry, a collapsed ignored folder by the file it may hold at its top). Listing
+// every untracked file for them walks the whole build tree of a framework checkout (65 s measured, KIT-T1948).
+function ruleFiles(root, listed) {
+  const named = ['--', '.gitignore', '*/.gitignore'];
+  const visible = [...lines(git(['ls-files', '-z', '--cached', ...named], root)), ...lines(git(['ls-files', '-z', '--others', '--exclude-standard', ...named], root))];
+  const hidden = listed.flatMap((entry) => (entry.endsWith('/') ? [`${entry}${RULE_FILE}`] : entry === RULE_FILE || entry.endsWith(`/${RULE_FILE}`) ? [entry] : []));
+  return [...new Set([...visible, ...hidden])].map((rel) => join(root, rel));
+}
+
 function capture(root) {
-  const nested = lines(git(['ls-files', '-z', '--cached', '--others', '--', '.gitignore', '*/.gitignore'], root)).map((rel) => join(root, rel));
+  const listed = lines(git([...LIST_IGNORED, '--directory'], root));
+  const nested = ruleFiles(root, listed);
   const excludes = git(['config', '--type=path', '--get', 'core.excludesFile'], root).trim()
     || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'git', 'ignore');
   const infoPath = git(['rev-parse', '--git-path', 'info/exclude'], root).trim();
@@ -39,7 +51,7 @@ function capture(root) {
   return {
     rules,
     config: { excludes: normalized(excludes), info: info && normalized(info) },
-    listed: lines(git([...LIST_IGNORED, '--directory'], root)),
+    listed,
   };
 }
 

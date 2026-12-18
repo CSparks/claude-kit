@@ -2,18 +2,18 @@
 //
 //   planUntracked({ dir, root, realRoot, manifest, matches }) -> { copy, same, conflicts, problems }
 //     dir      the folder holding the files at their checkout paths; it lies inside the manifest's folder
-//     copy     [{ rel, from, to, hash }] files to write: no file at the path yet
+//     copy     [{ rel, bytes, to, hash }] files to write: no file at the path yet; the bytes are the ones the manifest was checked on
 //     same     [rel] files the checkout already holds with the same bytes
 //     conflicts [{ rel, why }] a file the checkout holds with other bytes (never overwritten)
 //     problems [string] anything that refuses the whole run: no manifest entry, a hash that differs, a link, a protected or
 //              outside path
-//   copyUntracked(copy) -> [rel]    writes each file and checks the bytes it wrote
+//   copyUntracked(copy) -> [rel]    creates each file (never over an existing one) and checks the bytes it wrote
 
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { hashOf } from '../../hooks/lib/tool-writes.mjs';
 import { inside, linkOnTheWay, protectedProblem, realTarget } from '../move-lines/guard.mjs';
-import { verifyFile } from './manifest.mjs';
+import { verifyBytes } from './manifest.mjs';
 
 const slashed = (p) => p.split(sep).join('/');
 
@@ -43,11 +43,11 @@ export function planUntracked({ dir, root, realRoot, manifest, matches }) {
     const rel = slashed(relative(dir, path));
     if (!matches(rel)) continue;
     if (link) { plan.problems.push(`${rel} in ${dir} is a symlink`); continue; }
-    const bad = verifyFile(manifest, path) || destinationProblem(rel, join(root, rel), realRoot);
+    const bytes = readFileSync(path);
+    const bad = verifyBytes(manifest, path, bytes) || destinationProblem(rel, join(root, rel), realRoot);
     if (bad) { plan.problems.push(bad); continue; }
     const to = join(root, rel);
-    const bytes = readFileSync(path);
-    if (!existsSync(to)) plan.copy.push({ rel, from: path, to, hash: hashOf(bytes) });
+    if (!existsSync(to)) plan.copy.push({ rel, bytes, to, hash: hashOf(bytes) });
     else if (lstatSync(to).isFile() && readFileSync(to).equals(bytes)) plan.same.push(rel);
     else plan.conflicts.push({ rel, why: 'the checkout already holds a different file there; it is not overwritten' });
   }
@@ -55,9 +55,9 @@ export function planUntracked({ dir, root, realRoot, manifest, matches }) {
 }
 
 export function copyUntracked(copy) {
-  return copy.flatMap(({ rel, from, to, hash }) => {
+  return copy.flatMap(({ rel, bytes, to, hash }) => {
     mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(from, to);
+    writeFileSync(to, bytes, { flag: 'wx' });
     if (hashOf(readFileSync(to)) !== hash) throw new Error(`${rel} changed while it was copied`);
     return [rel];
   });

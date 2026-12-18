@@ -5,10 +5,8 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
-import { cleanup, ENV, git, HOOKS, hook, reporter, ROOT, TMP_REG, tmpDir } from './test-harness.mjs';
+import { cleanup, ENV, git, HOOKS, hook, reporter, TMP_REG, tmpDir } from './test-harness.mjs';
 import { handWriteHarness } from './hand-write-harness.mjs';
-import { isInertCommand } from './lib/inert-command.mjs';
-import { landingOnly } from './lib/land-patch-call.mjs';
 import { runVerb, scenario } from './land-patch-fixture.mjs';
 
 const { ok, done } = reporter('land-patch-gates');
@@ -32,21 +30,31 @@ try {
   const viaVerb = harness.call(s.d, 'S1', land, () => runVerb(s.d, [s.patch, '--include', 'src/*']));
   ok('the files the verb wrote are no hand write', viaVerb.status === 0 && !viaVerb.stderr.includes('HAND WRITE'));
 
-  const s2 = scenario();
-  const beside = harness.call(s2.d, 'S1', `land-patch ${s2.patch.replace(/\\/g, '/')} --include 'docs/*' && node -e "require('fs')"`, () => {
-    runVerb(s2.d, [s2.patch, '--include', 'docs/*']);
-    spawnSync(process.execPath, ['--input-type=commonjs', '-e', "require('fs').writeFileSync('src/z.mjs', 'export const z = 9;\\n')"], { cwd: s2.d });
-  });
-  ok('negative control: a source file written beside the verb in one call is still a hand write, the verb\'s own files are not', beside.status === 2 && beside.stderr.includes('src/z.mjs') && !beside.stderr.includes('docs/c.md'));
+  // No spelling of the command decides whether the call is checked: every land-patch call takes the tree snapshot, and only the
+  // exact bytes the verb recorded are exempt.
+  const writeZ = (d) => spawnSync(process.execPath, ['--input-type=commonjs', '-e', "require('fs').writeFileSync('src/z.mjs', 'export const z = 9;\\n')"], { cwd: d });
+  const spellings = [
+    ['the bare verb', (p) => `land-patch ${p} --include 'docs/*'`],
+    ['behind an environment assignment', (p) => `PATH=/tmp/x:$PATH land-patch ${p} --include 'docs/*'`],
+    ['behind a runtime override', (p) => `CLAUDE_KIT_RUNTIME=/tmp/x land-patch ${p} --include 'docs/*'`],
+    ['behind NODE_OPTIONS', (p) => `NODE_OPTIONS=--require=/tmp/x.js land-patch ${p} --include 'docs/*'`],
+    ['beside a cd', (p) => `cd . && land-patch ${p} --include 'docs/*'`],
+  ];
+  for (const [name, spell] of spellings) {
+    const t = scenario();
+    const flagged = harness.call(t.d, 'S1', spell(t.patch.replace(/\\/g, '/')), () => {
+      runVerb(t.d, [t.patch, '--include', 'docs/*']);
+      writeZ(t.d);
+    });
+    ok(`a source file written in a call with the verb ${name} is a hand write, the verb's own file is not`, flagged.status === 2 && flagged.stderr.includes('src/z.mjs') && !flagged.stderr.includes('docs/c.md'));
+  }
 
-  const inert = (segment) => isInertCommand(segment, { root: s.d, shell: '' });
-  const only = (command) => landingOnly(command, { shell: '', isInert: inert, cwd: s.d });
-  const kitScript = join(ROOT, 'scripts', 'land-patch.mjs').replace(/\\/g, '/');
-  ok('the verb alone, behind a cd, or beside readers and builds is a landing-only call', only(land) && only(`cd ${s.d.replace(/\\/g, '/')} && ${land}`) && only(`${land} && git status && cargo check -p a`));
-  ok('node on the kit script is the verb too', only(`node ${kitScript} ${s.patch.replace(/\\/g, '/')} --include 'src/*'`));
-  ok('negative control: a program at a path, a scratch script, or a redirect on the verb is no landing-only call', !only(`./land-patch p --include x`) && !only(`node ${join(tmpDir('land-scratch-'), 'land-patch.mjs').replace(/\\/g, '/')} p --include x`) && !only(`${land} > src/x.rs`) && !only(`${land} $(echo hi)`));
-  ok('negative control: a segment that can write beside the verb makes it an ordinary call', !only(`${land} && node scratch.js`) && !only(`${land}; sed -i s/a/b/ src/a.mjs`));
-  ok('no verb, no landing-only call', !only('git status') && !only('cargo check'));
+  const t2 = scenario();
+  const rewritten = harness.call(t2.d, 'S1', `land-patch ${t2.patch.replace(/\\/g, '/')} --include 'src/a.mjs'`, () => {
+    runVerb(t2.d, [t2.patch, '--include', 'src/a.mjs']);
+    spawnSync(process.execPath, ['--input-type=commonjs', '-e', "require('fs').writeFileSync('src/a.mjs', 'export const a = 666;\\n')"], { cwd: t2.d });
+  });
+  ok('a file the verb wrote and the call then changed is no longer exempt: only the recorded bytes are', rewritten.status === 2 && rewritten.stderr.includes('src/a.mjs'));
 
   const crate = scenario({
     tracked: { 'crates/a/Cargo.toml': '[package]\nname = "a"\nversion = "0.1.0"\nedition = "2021"\n', 'crates/a/src/lib.rs': 'pub fn f() {}\n' },

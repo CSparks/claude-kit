@@ -99,6 +99,40 @@ try {
     const r = runVerb(s14.d, [patch, '--include', '.ai/*']);
     return r.code === 1 && /hook, config or settings/.test(r.err) && !existsSync(join(s14.d, '.ai', 'x.md'));
   })());
+
+  const s15 = scenario();
+  const quoted = join(s15.unit, 'quoted.patch');
+  writeFileSync(quoted, 'diff --git "a/.ai/x.md" "b/.ai/x.md"\nnew file mode 100644\nindex 0000000..e69de29\n--- /dev/null\n+++ "b/.ai/x.md"\n@@ -0,0 +1 @@\n+x\n');
+  writeManifest(s15.unit, ['tracked.patch', 'quoted.patch']);
+  const viaGit = runVerb(s15.d, [quoted, '--include', '.ai/*']);
+  ok('the paths judged are the ones git reads: a quoted header a hand parser skips still names the protected path', viaGit.code === 1 && /hook, config or settings/.test(viaGit.err) && !existsSync(join(s15.d, '.ai', 'x.md')));
+
+  const s16 = scenario();
+  const garbage = join(s16.unit, 'garbage.patch');
+  writeFileSync(garbage, 'diff --git a/x b/x\n@@ nonsense\n');
+  writeManifest(s16.unit, ['tracked.patch', 'garbage.patch']);
+  ok('a patch git cannot read is refused', runVerb(s16.d, [garbage, '--include', 'x']).code === 1 && status(s16.d) === '');
+
+  const s17 = scenario();
+  const big = join(s17.unit, 'big.patch');
+  writeFileSync(big, Buffer.alloc((1 << 26) + 1));
+  writeManifest(s17.unit, ['tracked.patch', 'big.patch']);
+  const oversized = runVerb(s17.d, [big, '--include', 'src/*']);
+  ok('a patch over the size limit is refused, not truncated', oversized.code === 1 && /over the \d+ byte limit/.test(oversized.err));
+
+  const s18 = scenario();
+  const elsewhere = tmpDir('land-elsewhere-');
+  const outside = runVerb(s18.d, [s18.patch, '--include', 'src/*'], { roots: [elsewhere] });
+  ok('a manifest outside every kit-owned backup root vouches for nothing: a patch and manifest an agent wrote itself are refused', outside.code === 1 && /not under a kit-owned backup root/.test(outside.err) && status(s18.d) === '');
+  ok('with no backup root recorded nothing lands', runVerb(s18.d, [s18.patch, '--include', 'src/*'], { roots: [] }).code === 1);
+  const young = runVerb(s18.d, [s18.patch, '--include', 'src/*'], { now: Date.now() });
+  ok('a manifest made within the hour (a running session\'s) vouches for nothing', young.code === 1 && /less than 60 minutes old/.test(young.err) && status(s18.d) === '');
+
+  const s19 = scenario();
+  process.env.GIT_DIR = join(tmpDir('land-gitdir-'), 'nope');
+  process.env.GIT_INDEX_FILE = join(tmpDir('land-gitindex-'), 'idx');
+  const redirected = runVerb(s19.d, [s19.patch, '--include', 'src/*']);
+  ok('a git environment variable cannot redirect the verb: it is dropped, and the landing goes to the checkout', redirected.code === 0 && text(s19.d, 'src/a.mjs') === CHANGED['src/a.mjs'] && process.env.GIT_DIR === undefined);
 } finally {
   cleanup();
 }
