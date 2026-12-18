@@ -1,6 +1,7 @@
 // build-probes.mjs — two machine facts the build budget reads while a build waits (KIT-D135).
 //
 //   commitFreeBytes()        -> free commit-limit memory in bytes, null where the OS gives none
+//   commitFreeFor(holds, probes?) -> the reading the grant and the wait reason use: Infinity with no hold or no reading
 //   gameRunning(patterns)    -> true while a process whose image name matches a pattern runs (a game or UAT session)
 //   probeOutput(cmd, args, { timeoutMs? }) -> the stdout of a probe command, null when it fails or runs past timeoutMs
 // Both facts are cached for PROBE_TTL_MS: a waiting build polls twice a second and a probe spawns a process. A probe ends at
@@ -47,6 +48,9 @@ function readCommitFree() {
 }
 
 export const commitFreeBytes = () => (process.env.CLAUDE_KIT_COMMIT_FREE_BYTES ? Number(process.env.CLAUDE_KIT_COMMIT_FREE_BYTES) : cached('commit', readCommitFree));
+
+/** The free commit memory the grant weighs beside `holds`: unread (Infinity) on an idle machine, `probes.commitFreeBytes` in tests. */
+export const commitFreeFor = (holds, probes = {}) => (probes.commitFreeBytes ? probes.commitFreeBytes() : holds.length ? commitFreeBytes() : null) ?? Infinity;
 
 function imageNames() {
   if (process.platform === 'win32') {

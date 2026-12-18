@@ -17,7 +17,7 @@ import { hostname } from 'node:os';
 import { queueDir, slotDir } from './build-slot-dir.mjs';
 import { basename, dirname, join } from 'node:path';
 import { buildCores, physicalCores, readBudgetConfig, reserveCores } from './build-budget.mjs';
-import { gameRunning } from './build-probes.mjs';
+import { commitFreeFor, gameRunning } from './build-probes.mjs';
 import { orderTickets } from './slot-order.mjs';
 import { widthMode } from './build-width.mjs';
 import { waitReason } from './build-wait-reason.mjs';
@@ -92,5 +92,6 @@ export function snapshot(probes) {
   const lim = limits(probes);
   const holds = liveHolds(dir);
   const mode = widthMode();
-  return { ...lim, holds, waiting: waiting.map((w) => ({ ...w, reason: waitReason(w, { holds, budget: lim.budget, mode, queue: waiting, parked: parkedOn(w) }) })) };
+  const commitFreeBytes = commitFreeFor(holds, probes);
+  return { ...lim, holds, waiting: waiting.map((w) => ({ ...w, reason: waitReason(w, { holds, budget: lim.budget, mode, queue: waiting, parked: parkedOn(w), commitFreeBytes }) })) };
 }

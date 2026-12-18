@@ -30,7 +30,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { isCargoBuild } from './cargo-subs.mjs';
 import { grantFor } from './build-grant.mjs';
-import { commitFreeBytes } from './build-probes.mjs';
+import { commitFreeFor } from './build-probes.mjs';
 import { mayStart } from './build-backfill.mjs';
 import { SLOT_PREFIX, limits, liveHolds, liveTicketRecords, queueDir, rewriteHold, slotDir } from './build-slot-store.mjs';
 import { startedBy } from './build-origin.mjs';
@@ -69,7 +69,7 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const { budget } = limits(probes);
     const waiting = liveTicketRecords(queue);
     const holds = liveHolds(dir);
-    const free = (probes.commitFreeBytes ? probes.commitFreeBytes() : holds.length ? commitFreeBytes() : null) ?? Infinity;
+    const free = commitFreeFor(holds, probes);
     const grantTo = (asks) => grantFor({ requested: asks.jobs, elastic: asks.elastic, budget, held: holds, commitFreeBytes: free });
     const mode = widthMode();
     const parked = new Set(waiting.filter((t) => t.name !== name && parkedOn(t)).map((t) => t.name));

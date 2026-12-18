@@ -19,6 +19,14 @@ test('a fixed build short of cores still waits for cores', () => {
   assert.equal(waitReason({ name: 'a', jobs: 10 }, { holds: [hold(6)], budget: BUDGET }), 'cores: wants 10, 8 free');
 });
 
+test('the pits incident: cores free but too little commit memory for the smallest start reads as memory, never "the cores are there"', () => {
+  const GIB = 2 ** 30;
+  const old = { pid: 1, label: 'x', jobs: 3, ts: new Date(Date.now() - 868000).toISOString() };
+  const reason = waitReason({ name: 'a', jobs: 4, elastic: true }, { holds: [old], budget: 8, commitFreeBytes: 13 * GIB });
+  assert.match(reason, /^memory: wants 4, 5 cores free, but 13 GiB commit memory is free and a start on 4 cores needs 16 GiB \(4 GiB a core\)$/);
+  assert.match(waitReason({ name: 'a', jobs: 4, elastic: true }, { holds: [old], budget: 8, commitFreeBytes: 40 * GIB }), /^its own start:/, 'control: memory enough');
+});
+
 test('an elastic build waits for cores only below its smallest grant', () => {
   assert.match(waitReason({ name: 'a', jobs: 10, elastic: true }, { holds: [hold(12)], budget: BUDGET }), /^cores: wants 10, 2 free$/);
   assert.match(waitReason({ name: 'a', jobs: 10, elastic: true }, { holds: [hold(8)], budget: BUDGET }), /^its own start: wants 10, 6 free/);

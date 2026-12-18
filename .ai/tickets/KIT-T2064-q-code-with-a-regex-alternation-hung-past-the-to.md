@@ -36,3 +36,7 @@ Cause, two parts. (1) q code|sym|file go to one resident q server per index cach
 - [2026-12-18 00:35] (landed) 3e4d3f96 q code ends within its time limits and says so: the client leaves a busy server after 20 s, matching stops at 60 s (impl
 - [2026-12-18 00:41] (landed) 40ebe27f q code's query limit covers the index refresh and file loading; the q server skips a request whose caller already left (
 - [2026-12-18 00:51] (status) doing → review
+- [2026-12-18 00:51] (landed) 2d660604 The q time limits and the queue-wait filing to review; four more hand-write check stalls added to their ticket (implemen
+- [2026-12-18 01:00] (comment) @claude: Second commit: the 60 s query limit now starts before the index refresh and the candidate load (the steps a regex with n (full comment #2 in ## Notes)
+### comment #2 [2026-12-18 01:00] @claude
+Second commit: the 60 s query limit now starts before the index refresh and the candidate load (the steps a regex with no prefilter spends longest in; the refresh itself cannot be cut short, only counted), and the q server skips a queued request whose client has already closed its socket. Checked: the in-process fallback cannot hang on the server's index lock, because q-lock bounds every lock wait (10 s, 750 ms with a cache). Not checked: the skip has no test of its own (a busy server cannot be staged reliably), and the 20 s server wait is unmeasured; a search the server is already running is then run again here.
