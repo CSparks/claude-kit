@@ -28,6 +28,8 @@
 // The command runs with CARGO_LOG asking for cargo's fingerprint lines (fingerprint-log.mjs); at the end they leave the output file and the
 // record carries `dirty`, which `builds --result` summarises as the crates cargo rebuilt and why. `builds --run` warns on stderr when a cargo
 // --manifest-path reaches into a workspace whose .cargo the working directory will not load (manifest-config.mjs).
+// The record is replaced whole, never torn, and while a build of the run waits for cores the worker records the wait so far
+// (`waitedS`), so `builds --result` shows the running time apart from it (KIT-T2092, KIT-T2090).
 // The worker is this file run with `--worker <record path>`; the command runs through Git for Windows' bash -c (git-bash.mjs; never a bare `bash`, which may be WSL) with
 // bin/build-shims first on PATH, so a cargo call inside it takes cores from the machine budget like any other.
 // A command that ends on a stale-incremental link failure runs once more after its crate's incremental units are cleared, within the
@@ -36,7 +38,7 @@
 // never holds the remote connection open inside `git push`.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAUNCHER_EXAMPLE, LAUNCHER_NOTES, LAUNCHER_USAGE, RUN_LIMIT_S } from '../../hooks/lib/builds-run-usage.mjs';
@@ -73,7 +75,19 @@ const runsDir = (root) => join(root, 'target', 'broker', 'runs');
 const recordPath = (root, id) => join(runsDir(root), `${id}.json`);
 const WAITING_SUFFIX = '.waiting';
 const mtimeMs = (file) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
-const writeRecord = (path, record) => writeFileSync(path, JSON.stringify(record));
+
+// The record is replaced whole: a reader polling while the worker writes sees the old record or the new one, never a torn file (KIT-T2092).
+export function writeRecord(path, record) {
+  const staging = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(staging, JSON.stringify(record));
+    renameSync(staging, path);
+  } catch {
+    writeFileSync(path, JSON.stringify(record));
+  } finally {
+    rmSync(staging, { force: true });
+  }
+}
 
 function repoRoot(cwd) {
   try { return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return cwd; }
@@ -122,7 +136,8 @@ export function waitRun(root, id, { capS, pollMs = POLL_MS, now = Date.now, slee
   const begun = now();
   for (;;) {
     const record = readRun(root, id);
-    if (!record || record.status !== STATUS.RUNNING || now() - begun >= capS * MS_PER_SECOND) return record;
+    const unreadable = !record && existsSync(recordPath(root, id));
+    if ((!record && !unreadable) || (record && record.status !== STATUS.RUNNING) || now() - begun >= capS * MS_PER_SECOND) return record;
     sleep(pollMs);
   }
 }
@@ -137,7 +152,8 @@ export function describeRun(record, tailLines = TAIL_LINES) {
   const head = `run ${record.id}: ${record.command}`;
   if (record.status === STATUS.RUNNING) {
     const queuedSince = mtimeMs(`${recordPath(record.root, record.id)}${WAITING_SUFFIX}`);
-    return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${seconds(record.startedAt, new Date().toISOString())} s, ${limitText(record)})`,
+    const sinceStart = seconds(record.startedAt, new Date().toISOString());
+    return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${sinceStart} s, ran ${Math.max(0, sinceStart - (record.waitedS || 0))} s, ${limitText(record)})`,
       ...(queuedSince ? [queuedText(record, Date.now() - queuedSince)] : []), `  output: ${record.out}`,
       `  its end is one line in ${join(record.root, 'target', 'broker', 'finished.log')} (${record.id} exit<N>|timeout|queued-timeout); read it once with \`builds --result ${record.id}\`.`,
       '  Do not sleep or poll: write your handoff naming this id and the output file, and end; the orchestrator resumes you from that line.'].join('\n');
@@ -196,9 +212,14 @@ async function work(path) {
   let recovered = '';
   const clock = limitClock({ limitMs: record.limitS * MS_PER_SECOND, waiting: () => existsSync(waitingMarker) });
   const queueCheck = queueWaitWatch(record);
+  let shownWaitedS = 0;
   const timer = setInterval(() => {
     if (clock.tick()) { timedOut = true; killTree(child.pid); }
     queueCheck(clock.waitedMs());
+    if (!timedOut && clock.waitedS() !== shownWaitedS) {
+      shownWaitedS = clock.waitedS();
+      writeRecord(path, { ...record, waitedS: shownWaitedS });
+    }
   }, LIMIT_TICK_MS);
   const end = (commandExit) => {
     clearInterval(timer);
@@ -259,9 +280,18 @@ export async function runCli(argv) {
   for (const line of commandConfigWarnings(flags.run, process.cwd())) console.error(line);
   const windowS = waitWindow(flags, { subagent }).seconds;
   const record = startRun({ command: flags.run, cwd: process.cwd(), out: typeof flags.out === 'string' ? flags.out : '', writer: process.env[WRITER_ENV] || '', limitS: Number(flags.limit) || DEFAULT_LIMIT_S, why, windowS });
-  const waited = waitRun(record.root, record.id, { capS: windowS });
-  console.log(describeRun(waited));
-  return waited.status === STATUS.RUNNING ? EXIT.RUNNING : waited.exit ?? EXIT.ENDED_OK;
+  const outcome = launchOutcome(waitRun(record.root, record.id, { capS: windowS }), record);
+  console.log(outcome.text);
+  return outcome.exit;
+}
+
+/** What `builds --run` prints and exits with after its one wait: the run's description, or a plain note when its record cannot be read. */
+export function launchOutcome(waited, started) {
+  if (!waited) {
+    const text = `builds --run: the record of run ${started.id} could not be read after the launch (${recordPath(started.root, started.id)}); the run may be going: read it once with \`builds --result ${started.id}\`.`;
+    return { text, exit: EXIT.RUNNING };
+  }
+  return { text: describeRun(waited), exit: waited.status === STATUS.RUNNING ? EXIT.RUNNING : waited.exit ?? EXIT.ENDED_OK };
 }
 
 if (process.argv[2] === '--worker' && existsSync(process.argv[3] || '')) await work(process.argv[3]);
