@@ -73,7 +73,8 @@ import { RUNS_TEXT, maskKitProse } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
 import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functions.mjs';
 import { AWK_TOOL, IN_PLACE_TOOL, awkInPlaceText, editsInPlace } from './in-place-edit.mjs';
-import { SHELL_INTERPRETER, mergeFileHits, shellScriptHits } from './shell-script-hits.mjs';
+import { SHELL_INTERPRETER, shellScriptHits } from './shell-script-hits.mjs';
+import { mergeFileHits } from './merge-file-hits.mjs';
 
 // Every run of characters outside whitespace, quotes, backticks, operators, brackets and angle brackets, with its start.
 const wordsIn = (text) => words(text, { blind: true }).map((word) => ({ w: word.raw, at: word.start }));
@@ -206,7 +207,7 @@ function judgeSegment(segmentText, ctx) {
 
   const hits = redirectTargets(text, quotedArgsInert, ctx.shell).map(ctx.hit).filter(Boolean);
   hits.push(...patchApplyHits(whole, ctx));
-  if (/^git$/i.test(leader)) hits.push(...mergeFileHits(text, ctx.hit));
+  if (/^git$/i.test(leader)) hits.push(...mergeFileHits(text, ctx));
   if (ctx.removals) hits.push(...discardHits(text, ctx), ...gitInnerHits(expandVariables(text, ctx.vars, ctx.shell), ctx, judgeSegment));
   const move = moveLinesCall(text, ctx.cwd);
   if (move && move.problem) hits.push(...move.paths.map(ctx.hit).filter(Boolean).map((h) => ({ ...h, moveLinesProblem: move.problem })));

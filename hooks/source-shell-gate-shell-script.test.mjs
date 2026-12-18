@@ -1,6 +1,8 @@
 // source-shell-gate-shell-script (KIT-T2116): a shell script file run by bash, sh, zsh, dash or ksh is judged by its body, as a heredoc
 // body is: a write of a source file in it refuses the run, and so does `git merge-file` into one. A script that writes only build
-// output, scratch or nothing passes, and so does `git merge-file -p`. Scripts are read through the scratch-script reader (the temp dir).
+// output, scratch or nothing passes, and so does `git merge-file -p`. Scripts are read from the temp dir and from any path outside every
+// adopted repo; one inside an adopted repo is not judged (KIT-T2116). The shell's argv and the merge-file operands are parsed, and a
+// script or target the scan cannot name refuses (KIT-T2119).
 // Run: node hooks/source-shell-gate-shell-script.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -8,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mergeFileHits } from './lib/merge-file-hits.mjs';
 import { shellSourceWrites } from './lib/shell-source-write.mjs';
 
 let fails = 0;
@@ -43,21 +46,67 @@ const REFUSED = [
   ['a script run after a plain command', 'cd /repo && bash /s/merge.sh'],
   ['the script run with arguments', 'bash /s/redirect.sh one two'],
   ['git merge-file typed directly', 'git merge-file src/a.cpp base.cpp other.cpp'],
+  // KIT-T2119: the shell's own argv is parsed, never guessed
+  ['-o NAME before the script', 'bash -o pipefail /s/redirect.sh'],
+  ['-O NAME before the script', 'bash -O extglob /s/redirect.sh'],
+  ['-eo NAME in a cluster before the script', 'bash -eo pipefail /s/redirect.sh'],
+  ['--rcfile FILE before the script', 'bash --rcfile /s/build.sh /s/redirect.sh'],
+  ['--init-file FILE before the script', 'bash --init-file /s/build.sh /s/redirect.sh'],
+  ['-c after the script is the script\'s own argument', 'bash /s/redirect.sh -c'],
+  ['-- before the script', 'bash -- /s/redirect.sh'],
+  ['an option that wants a value and has none', 'bash -o'],
+  ['an option the scan cannot place', 'bash -$flag /s/build.sh'],
+  ['a script path a variable supplies', 'bash $SCRIPT'],
+  ['a script that cannot be read', 'bash /s/missing.sh'],
+  ['a script that runs itself past the depth limit', 'bash /s/again.sh'],
+  ['git merge-file after -L labels', 'git merge-file -L ours -L base -L theirs src/a.cpp base.cpp other.cpp'],
+  ['git merge-file after -Llabel', 'git merge-file -Lours src/a.cpp base.cpp other.cpp'],
+  ['git merge-file after --diff-algorithm ALG', 'git merge-file --diff-algorithm patience src/a.cpp base.cpp other.cpp'],
+  ['git merge-file after --marker-size N', 'git merge-file --marker-size 5 src/a.cpp base.cpp other.cpp'],
+  ['git merge-file behind a spaced --git-dir', 'git --git-dir .git merge-file src/a.cpp base.cpp other.cpp'],
+  ['git merge-file behind a spaced --work-tree', 'git --work-tree . merge-file src/a.cpp base.cpp other.cpp'],
+  ['git merge-file behind -C DIR', 'git -C . merge-file src/a.cpp base.cpp other.cpp'],
+  ['git merge-file behind an assigned variable', 'GIT_X=1 git merge-file src/a.cpp base.cpp other.cpp'],
+  ['git merge-file with no file operand', 'git merge-file'],
+  ['git merge-file with only valued options', 'git merge-file -L ours'],
+  ['git merge-file whose target a variable supplies', 'git merge-file $TARGET base.cpp other.cpp'],
 ];
 for (const [name, command] of REFUSED) check(`refused: ${name}`, hits(command).length > 0, command);
 
 const PASSED = [
   ['a script that writes only build output', 'bash /s/build.sh'],
   ['a script that only reads, and merges to stdout', 'bash /s/read.sh'],
-  ['a script that does not exist or cannot be read', 'bash /s/missing.sh'],
-  ['a script that runs itself', 'bash /s/again.sh'],
   ['an inline command string', 'bash -c "echo hi"'],
+  ['an inline command string with a script-looking $0', 'bash -c "echo hi" /s/redirect.sh'],
+  ['options only (a shell on stdin)', 'bash -x'],
+  ['a shell with no arguments', 'bash'],
+  ['a shell that reads stdin', 'bash -s'],
+  ['the -o value is not the script', 'bash -o pipefail /s/build.sh'],
+  ['a script in an adopted repo (a later ruling)', 'bash scripts/build.sh'],
+  ['git merge-file with labels and -p', 'git merge-file -L a -L b -L c -p src/a.cpp base.cpp other.cpp'],
+  ['git merge-file --object-id', 'git merge-file --object-id aaaa bbbb cccc'],
+  ['git merge-file in a commit message after -m', 'git commit -m "git merge-file -L x src/a.cpp"'],
   ['git merge-file to stdout', 'git merge-file -p src/a.cpp base.cpp other.cpp > target/m.txt'],
   ['git merge-file --stdout', 'git merge-file --stdout src/a.cpp base.cpp other.cpp > target/m.txt'],
   ['a commit message that names git merge-file and a source path', 'git commit -m "use git merge-file src/a.cpp for this"'],
   ['git merge-file into a build folder', 'git merge-file target/a.cpp base.cpp other.cpp'],
 ];
 for (const [name, command] of PASSED) check(`passes: ${name}`, hits(command).length === 0, command);
+
+// The merge-file reader alone (the gate's git-call policy refuses some global options before it is asked).
+const direct = (text) => mergeFileHits(text, { hit: (path) => ({ path }), ambiguous: undefined });
+const target = (text) => direct(text).map((h) => h.path);
+check('direct: a spaced --git-dir is skipped to the target', target('git --git-dir .git merge-file src/a.cpp b o').join() === 'src/a.cpp');
+check('direct: a spaced --work-tree and -C are skipped to the target', target('git --work-tree . -C x merge-file src/a.cpp b o').join() === 'src/a.cpp');
+check('direct: -L labels are skipped to the target', target('git merge-file -L a -L b -L c src/a.cpp b o').join() === 'src/a.cpp');
+check('direct: a quoted -L label with a space is one word', target('git merge-file -L "our side" src/a.cpp b o').join() === 'src/a.cpp');
+check('direct: --diff-algorithm and --marker-size values are skipped', target('git merge-file --diff-algorithm patience --marker-size 9 src/a.cpp b o').join() === 'src/a.cpp');
+check('direct: -pL label sends the result to stdout', target('git --git-dir .git merge-file -pL x src/a.cpp b o').length === 0);
+check('direct: --stdout behind a spaced --git-dir names no target', target('git --git-dir .git merge-file --stdout src/a.cpp b o').length === 0);
+check('direct: a -Llabel is no -p', target('git merge-file -Lpick src/a.cpp b o').join() === 'src/a.cpp');
+check('direct: no target is an ambiguous hit', direct('git merge-file -L x')[0]?.ambiguous === true);
+check('direct: a variable target is an ambiguous hit', direct('git merge-file $F b o')[0]?.ambiguous === true);
+check('direct: another git subcommand is no merge-file', direct('git --git-dir .git status src/a.cpp').length === 0);
 
 const repo = mkdtempSync(join(tmpdir(), 'kit-shellscript-'));
 try {
@@ -74,6 +123,19 @@ try {
   check('the gate refuses a scratch script that merge-files a tracked source file', blocked.status === 2 && /source-shell-write/.test(blocked.stderr), blocked.stderr.slice(0, 200));
   writeFileSync(script, 'echo hi > target/log.txt\n');
   check('the gate passes a scratch script that writes only build output', run(`bash ${script}`).status === 0);
+  // A script outside every repo and outside the temp dir (the gate's temp dir is moved elsewhere) is read; one inside an adopted repo is not.
+  const elsewhere = mkdtempSync(join(tmpdir(), 'kit-shellscript-e-'));
+  const moved = (command) => spawnSync(process.execPath, [gate], { cwd: repo, env: { ...process.env, TEMP: elsewhere, TMP: elsewhere, TMPDIR: elsewhere }, input: JSON.stringify({ session_id: 'S1', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' });
+  writeFileSync(script, 'git merge-file src/a.cpp base.cpp other.cpp\n');
+  const outsideBlocked = moved(`bash ${script}`);
+  check('the gate refuses a script outside every repo and outside the temp dir that merge-files a tracked file', outsideBlocked.status === 2 && /source-shell-write/.test(outsideBlocked.stderr), outsideBlocked.stderr.slice(0, 200));
+  writeFileSync(script, 'echo hi > target/log.txt\n');
+  check('the gate passes that script when it writes only build output', moved(`bash ${script}`).status === 0);
+  check('the gate refuses a script outside every repo that does not exist', moved(`bash ${join(scratch, 'gone.sh').replace(/\\/g, '/')}`).status === 2);
+  const inside = join(repo, 'merge_in_repo.sh').replace(/\\/g, '/');
+  writeFileSync(inside, 'git merge-file src/a.cpp base.cpp other.cpp\n');
+  check('the gate leaves a script inside an adopted repo unjudged', moved(`bash ${inside}`).status === 0);
+  rmSync(elsewhere, { recursive: true, force: true });
   rmSync(scratch, { recursive: true, force: true });
 } finally {
   rmSync(repo, { recursive: true, force: true });

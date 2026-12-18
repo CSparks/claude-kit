@@ -32,7 +32,9 @@ try {
     ['env A=1 echo git apply (git named anywhere)', 'env A=1 echo git apply'],
     ['bash -c patch', heredoc('bash -c "patch -p1"', SRC_DIFF)],
     ['bash -c sudo patch with a redirect', 'bash -c "sudo patch -p1 < x.patch"'],
-    ['git apply --check (a flag cannot lift an untrusted line)', 'git apply --check x.patch'],
+    ['git apply --check with --apply (a write flag keeps the line refused)', 'git apply --check --apply x.patch'],
+    ['git apply --check with --index', 'git apply --check --index x.patch'],
+    ['git apply with no report flag', 'git apply x.patch'],
     ['a negated ! patch', heredoc('! patch -p1', SRC_DIFF)],
     ['then patch on one line', `if true; then ${heredoc('patch -p1', SRC_DIFF)}\nfi`],
   ];
@@ -43,6 +45,7 @@ try {
     ['echo patch', 'echo patch'],
     ['grep patch', 'grep patch f.txt'],
     ['sudo ls', 'sudo ls -la'],
+    ['git apply --check (report flags only)', 'git apply --check x.patch'],
     ['echo of the word apply', 'echo git status; echo apply'],
     ['bash -c echo patch', 'bash -c "echo patch"'],
     ['a commit message that mentions patch and apply', 'git commit -m "fix \\"patch\\" handling of apply"'],

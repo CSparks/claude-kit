@@ -80,7 +80,7 @@ const CLEAN = [
   ['a shell script written and never run', heredoc('/tmp/t1974-x.sh', COPY)],
   ['a python script written and only read back', `${heredoc('/tmp/t1974-x.py', WRITE_PY)}\ncat /tmp/t1974-x.py`],
   ['a script written and then listed and removed', `${heredoc('/tmp/t1974-x.sh', COPY)}\nls -l /tmp/t1974-x.sh && rm /tmp/t1974-x.sh`],
-  ['another file run after the write', `${heredoc('/tmp/t1974-x.sh', COPY)}\nbash /tmp/t1974-other.sh`],
+  ['another file read after the write', `${heredoc('/tmp/t1974-x.sh', COPY)}\ncat /tmp/t1974-other.sh`],
   ['a text note written and printed', `${heredoc('/tmp/t1974-notes.txt', 'copy rows')}\ncat /tmp/t1974-notes.txt`],
   ['an echoed note never run', 'echo "copy rows" > /tmp/t1974-notes.txt; wc -l /tmp/t1974-notes.txt'],
 ];
