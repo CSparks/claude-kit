@@ -57,6 +57,48 @@ test('the time a run waits in the queue is not counted against its limit', async
   assert.match(describeRun(ended), /queued \d+ s, not counted in the limit/);
 });
 
+const WAITER = `import { markWaiting } from 'file:///${QUEUE_MODULE}'; markWaiting(); setTimeout(() => {}, 60000);`;
+// A main script for a run whose builds are child processes: `spawnWaiter()` starts one that waits in the queue, `settled(n)` blocks until n entries stand.
+const mainScript = (root, body) => {
+  const waiter = join(root, 'waiter.mjs');
+  writeFileSync(waiter, WAITER);
+  const head = `import { spawn } from 'node:child_process'; import { readdirSync } from 'node:fs';
+import { markWaiting, clearWaiting } from 'file:///${QUEUE_MODULE}';
+const dir = process.env.CLAUDE_KIT_RUN_WAITING_DIR;
+const spawnWaiter = () => spawn(process.execPath, [${JSON.stringify(waiter)}], { stdio: 'ignore' });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const settled = async (n) => { for (let i = 0; i < 200; i++) { let have = 0; try { have = readdirSync(dir).length; } catch {} if (have >= n) return; await wait(50); } };
+const dead = (child) => new Promise((r) => { child.on('exit', r); child.kill(); });
+`;
+  return script(root, `${head}${body}`);
+};
+
+test('KIT-T2110: a build waiting beside a build that runs does not pause the run\'s limit', () => {
+  const root = checkout();
+  const body = 'markWaiting(); clearWaiting(); const w = spawnWaiter(); await settled(2); await wait(60000);';
+  const record = startRun({ command: mainScript(root, body), cwd: root, root, limitS: 2 });
+  const ended = waitRun(root, record.id, { capS: 40 });
+  assert.equal(ended.status, 'timeout', 'the running build\'s time counts although another build of the run queues');
+  assert.ok((ended.waitedS || 0) < 2, `little of it counted as queue wait (${ended.waitedS})`);
+});
+
+test('KIT-T2110: a build killed in the queue leaves nothing that pauses the run\'s limit', () => {
+  const root = checkout();
+  const body = 'const w = spawnWaiter(); await settled(1); await dead(w); await wait(60000);';
+  const record = startRun({ command: mainScript(root, body), cwd: root, root, limitS: 2 });
+  const ended = waitRun(root, record.id, { capS: 40 });
+  assert.equal(ended.status, 'timeout', 'a waiter whose process is gone is ignored');
+});
+
+test('KIT-T2110: while every live build of the run waits, the wait is still not counted (KIT-T1804)', () => {
+  const root = checkout();
+  const body = 'const a = spawnWaiter(); const b = spawnWaiter(); await settled(2); await wait(6000); await dead(a); await dead(b); await wait(300);';
+  const record = startRun({ command: mainScript(root, body), cwd: root, root, limitS: 4 });
+  const ended = waitRun(root, record.id, { capS: 60 });
+  assert.equal(ended.status, 'ended', 'six seconds in the queue, inside a 4 s limit');
+  assert.ok(ended.waitedS >= 4, `the queue wait is recorded apart (${ended.waitedS})`);
+});
+
 test('a run still past its limit while NOT waiting is stopped (control)', () => {
   const root = checkout();
   const record = startRun({ command: script(root, 'setTimeout(() => {}, 60000);'), cwd: root, root, limitS: 2 });

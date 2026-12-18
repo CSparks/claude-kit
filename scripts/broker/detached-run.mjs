@@ -7,7 +7,8 @@
 // reads the record once.
 //
 //   builds --run "<command>" [--out <file>] [--limit <s> --why "<reason>"] [--timeout <s> --tool-timeout <s>]
-//       the run is stopped after RUN_LIMIT_S.DEFAULT s of running; the time its builds wait in the build queue is counted apart
+//       the run is stopped after RUN_LIMIT_S.DEFAULT s of running; the time its builds wait in the build queue is counted apart,
+//       only while every live build of the run waits (run-waiting.mjs, KIT-T2110)
 //       (run-limit-clock.mjs) and a build of the run waits there up to that same limit (KIT-T1804); a wait summed past the 5-minute
 //       ceiling is filed once as a kit bug and a queued run says so in `builds --result` (run-queue-wait.mjs, KIT-T2065); a run known to be longer raises it up to RUN_LIMIT_S.MAX with a reason,
 //       which the record, describeRun and its finished.log line carry (KIT-T1377)
@@ -38,7 +39,7 @@
 // never holds the remote connection open inside `git push`.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAUNCHER_EXAMPLE, LAUNCHER_NOTES, LAUNCHER_USAGE, RUN_LIMIT_S } from '../../hooks/lib/builds-run-usage.mjs';
@@ -54,6 +55,7 @@ import { waitWindow } from './wait-limits.mjs';
 import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, WAITING_ENV, neverStarted } from './queue-timeout.mjs';
 import { limitClock } from './run-limit-clock.mjs';
 import { queueWaitWatch, queuedText } from './run-queue-wait.mjs';
+import { readWaiting } from './run-waiting.mjs';
 import { windowEnv } from './run-window.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -74,7 +76,6 @@ const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0
 const runsDir = (root) => join(root, 'target', 'broker', 'runs');
 const recordPath = (root, id) => join(runsDir(root), `${id}.json`);
 const WAITING_SUFFIX = '.waiting';
-const mtimeMs = (file) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
 
 // The record is replaced whole: a reader polling while the worker writes sees the old record or the new one, never a torn file (KIT-T2092).
 export function writeRecord(path, record) {
@@ -151,7 +152,7 @@ export function describeRun(record, tailLines = TAIL_LINES) {
   if (!record) return 'builds --result: no such run record';
   const head = `run ${record.id}: ${record.command}`;
   if (record.status === STATUS.RUNNING) {
-    const queuedSince = mtimeMs(`${recordPath(record.root, record.id)}${WAITING_SUFFIX}`);
+    const queuedSince = readWaiting(`${recordPath(record.root, record.id)}${WAITING_SUFFIX}`).since;
     const sinceStart = seconds(record.startedAt, new Date().toISOString());
     return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${sinceStart} s, ran ${Math.max(0, sinceStart - (record.waitedS || 0))} s, ${limitText(record)})`,
       ...(queuedSince ? [queuedText(record, Date.now() - queuedSince)] : []), `  output: ${record.out}`,
@@ -210,7 +211,7 @@ async function work(path) {
   let child = launch();
   let timedOut = false;
   let recovered = '';
-  const clock = limitClock({ limitMs: record.limitS * MS_PER_SECOND, waiting: () => existsSync(waitingMarker) });
+  const clock = limitClock({ limitMs: record.limitS * MS_PER_SECOND, waiting: () => readWaiting(waitingMarker).waiting });
   const queueCheck = queueWaitWatch(record);
   let shownWaitedS = 0;
   const timer = setInterval(() => {
@@ -224,6 +225,7 @@ async function work(path) {
   const end = (commandExit) => {
     clearInterval(timer);
     closeSync(fd);
+    rmSync(waitingMarker, { recursive: true, force: true });
     const queued = !timedOut && neverStarted(record.out, queuedMarker);
     const exit = queued ? EXIT_QUEUED : commandExit;
     const status = timedOut ? STATUS.TIMEOUT : queued ? STATUS.QUEUED_TIMEOUT : STATUS.ENDED;
