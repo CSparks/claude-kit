@@ -11,14 +11,14 @@
 //   - the options are the small set that cannot change where bytes land (cp: -f -p -v -n -r -R, alone or clustered, and
 //     their long forms with --recursive; mv: -f -v -n; Copy-Item/Move-Item: -Path -Destination -Force -Recurse, exact names),
 //     plus `-t DIR` / `--target-directory DIR|=DIR` in their exact forms; a quoted token that starts with a dash is an
-//     unknown option;
+//     unknown option; cp `--parents` only with -t DIR and sources that stay under it: each lands at DIR/<its whole path>;
 //   - one source and one destination, or several sources into a directory (the last operand, or -t DIR, or a lone
 //     destination named with a trailing slash; cp and mv only); each source lands at DIR/<its name>.
 // `landings[i]` is where `sources[i]` lands (the destination itself for a pair). `under` is where a source would land
 // if the destination turns out to be a directory; a recursive copy adds `<landing>/any.rs` (and `<directory>/any.rs`
 // for a copy into a directory), since anything may land beneath it. The caller must still show a landing resolves outside every adopted repo and is no existing directory.
 //
-// Everything else (any other option or cluster, -a --parents, links, a glob, an unquoted
+// Everything else (any other option or cluster, -a, --parents without -t, links, a glob, an unquoted
 // backslash, install, the `copy` alias) is uncertain: `writes` then lists every operand, every value glued to an
 // option, and `<operand>/any.rs` (anything may land under a directory operand), so a gate judging them fails closed.
 // A redirect (`> f`, `2>&1`, `< f`) is cut out of the tokens with its target; the caller judges redirects itself.
@@ -50,6 +50,7 @@ const GLOB_CHAR = /[*?[\]]/;
 const GLOB_LEAD = /^[*?[\]]/;
 const CP_TOOL = /^cp$/i;
 const TARGET_OPTION = /^(?:-t|--target-directory(?:=.*)?)$/;
+const PARENTS_OPTION = '--parents';
 
 /** Tokens `{ v, quoted, impure, glob, other }` of `text` with redirects cut out (`glob`: an unquoted glob character made it
  * impure, `other`: anything else did); `open` when a quote never closes. A command substitution stays inside its word. */
@@ -106,11 +107,16 @@ const parameterToken = (t) => parameterOf(`-${t.v.slice(1)}`);
 const shapeOf = (source, destination) => ({ sources: [source], destination, landings: [destination], under: [`${stripSlash(destination)}/${baseName(source)}`], recursive: false });
 
 // Sources copied into a directory: each lands at DIR/<its name>. A lone source named by -t has DIR/<name> as destination.
-function directoryShape(sources, dir) {
+function directoryShape(sources, dir, nameOf = baseName) {
   const root = stripSlash(dir);
-  const landings = sources.map((s) => `${root}/${baseName(s)}`);
+  const landings = sources.map((s) => `${root}/${nameOf(s)}`);
   return { sources, destination: sources.length === 1 ? landings[0] : root, landings, under: landings, recursive: false, directory: root };
 }
+
+// `cp --parents` writes each source under DIR at its whole relative path; a source that can leave DIR (absolute, drive-lettered,
+// a `..` segment) has no provable landing.
+const CLIMBS_OUT = /^(?:[\\/]|[A-Za-z]:|~)|(?:^|[\\/])\.\.(?:[\\/]|$)/;
+const parentsName = (source) => String(source).replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
 
 // A recursive copy writes anything beneath its landing path, so each landing is also judged as a directory; a copy into a
 // directory that does not exist yet writes the copied tree straight into it, so the directory is judged too.
@@ -136,10 +142,12 @@ function gnuProven(tool, tokens, globs = new Set()) {
   const positional = [];
   let dir = null;
   let recursive = false;
+  let parents = false;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (!isOption(t)) { positional.push(t.v); continue; }
     if (t.quoted) return null;
+    if (t.v === PARENTS_OPTION && name === 'cp') { parents = true; continue; }
     const joined = t.v.startsWith('--target-directory=') ? t.v.slice('--target-directory='.length) : null;
     if (t.v === '-t' || t.v === '--target-directory' || joined !== null) {
       const value = joined ?? tokens[++i]?.v;
@@ -153,9 +161,17 @@ function gnuProven(tool, tokens, globs = new Set()) {
       recursive = recursive || t.v === '--recursive';
     } else return null;
   }
+  if (parents) return parentsShape(positional, dir, globs, recursive);
   const plain = plainShape(positional, dir);
   const shape = plain && withGlobSources(plain, globs);
   return shape && recursive ? recursiveShape(shape) : shape;
+}
+
+// Only `-t DIR` proves a --parents copy: the directory is named, never guessed from the last operand.
+function parentsShape(sources, dir, globs, recursive) {
+  if (dir === null || !sources.length || sources.some((s) => globs.has(s) || CLIMBS_OUT.test(s))) return null;
+  const shape = directoryShape(sources, dir, parentsName);
+  return recursive ? recursiveShape(shape) : shape;
 }
 
 // -t DIR takes every operand as a source; otherwise the last of several operands is the directory, and two operands
