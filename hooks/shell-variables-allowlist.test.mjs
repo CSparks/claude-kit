@@ -25,6 +25,7 @@ try {
   const scratch = tmpDir('kit scratch ').replace(/\\/g, '/');
   mkdirSync(join(scratch, 'after'));
   for (const script of ['run.sh', 'after/run.sh']) writeFileSync(join(scratch, script), 'true\n');
+  mkdirSync(join(scratch, 'base'));
   const gate = (command, tool) => spawnHookChecked(join(HOOKS, 'source-shell-gate.mjs'), { cwd: repo, input: JSON.stringify({ tool_name: tool, tool_input: { command } }), encoding: 'utf8' }).status;
   const bashCopy = (middle) => gate(`SP="${scratch}"; ${middle}; cp src/a.cpp "$SP/b.cpp"`, 'Bash');
   const powershellCopy = (middle) => gate(`$sp = "${scratch}"; ${middle}; Copy-Item src/a.cpp "$sp\\b.cpp"`, 'PowerShell');
@@ -185,7 +186,8 @@ try {
     ['a whole subshell around cd', '(cd src)'],
     ['a child whose own script text names no variable', 'bash -c "echo hi"'],
   ]);
-  ok('cp passes: rm, a recursive copy and a subshell child in one chain', gate(`SP="${scratch}"; rm -rf "$SP/after" && cp -r "$SP/base" "$SP/after" && (bash "$SP/after/run.sh")`, 'Bash') === PASS);
+  ok('cp passes: rm, a recursive copy and a subshell child in one chain', gate(`SP="${scratch}"; rm -rf "$SP/after" && cp -r "$SP/base" "$SP/after" && (bash "$SP/run.sh")`, 'Bash') === PASS);
+  ok('cp blocks: a subshell child that runs a script the chain just copied into place', gate(`SP="${scratch}"; rm -rf "$SP/after" && cp -r "$SP/base" "$SP/after" && (bash "$SP/after/run.sh")`, 'Bash') === BLOCK);
   ok('cp blocks: an assignment inside a subshell does not reach the parent', gate(`(true; SP="${scratch}"); cp src/a.cpp "$SP/b.cpp"`, 'Bash') === BLOCK);
   ok('cp blocks: a subshell split across segments is not trusted', gate(`SP="${scratch}"; (true; echo hi); cp src/a.cpp "$SP/b.cpp"`, 'Bash') === BLOCK);
   ok('cp blocks: a nested subshell is not trusted', gate(`SP="${scratch}"; ((bash x)); cp src/a.cpp "$SP/b.cpp"`, 'Bash') === BLOCK);

@@ -23,6 +23,7 @@ import { commandCwd } from './shell-cwd.mjs';
 import { toPath } from './shell-segments.mjs';
 import { shellInvocation } from './shell-invocation.mjs';
 import { expandVariables } from './shell-variables.mjs';
+import { writtenEarlier } from './script-written-earlier.mjs';
 import { pathOperands } from './quoted-operands.mjs';
 
 export const SHELL_INTERPRETER = /^(?:bash|sh|zsh|dash|ksh)$/i;
@@ -86,6 +87,9 @@ export function shellScriptHits(rest, ctx, scan, argText = '') {
   const script = scriptPath(invocation.script, argText, ctx);
   if (UNNAMEABLE.test(script)) return refuse(ctx, 'a shell script whose path a variable or a substitution supplies', named);
   if (depth >= MAX_SCRIPT_DEPTH) return refuse(ctx, 'shell scripts run more than three deep', named);
+  const earlier = writtenEarlier(script, ctx);
+  if (earlier === 'authored') return [];
+  if (earlier) return refuse(ctx, 'a shell script that an earlier part of the same command writes, copies or moves', named);
   const read = readScriptFile(script, ctx);
   if (read.skip) return [];
   if (read.unread) return refuse(ctx, 'a shell script the scan cannot read', named);
