@@ -270,8 +270,9 @@ export const HARMLESS_REDIRECT = /\d*>&(?:\d+|-)|\d*&?>>?\s*\/dev\/null\b/g;
 // not a write, but a redirect in one is still judged by its target, and a write behind an operator is its own
 // piece and still tested.
 // Returns the write word that made it a hit ('' for none), so a block can name it.
-const ambiguousWrite = (text, hit, cwd, removals) => {
-  const pieces = blindSegments(text);
+// `readPieces`: the segments of a text whose quoting resolved exactly; an operator inside a quoted kit argument then splits nothing.
+const ambiguousWrite = (text, hit, cwd, removals, readPieces = null) => {
+  const pieces = readPieces || blindSegments(text);
   const kitPieces = pieces.filter((s) => kitLed(s.text, cwd) && !RUNS_TEXT.test(s.text));
   const kitRedirect = kitPieces.flatMap((s) => redirectTargets(s.text, false)).find((target) => hit(target));
   if (kitRedirect) return `> ${kitRedirect}`;
@@ -291,7 +292,7 @@ export function scanAllShellWrites(command, options) {
     const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), startDir, { shell }), removals);
     return trigger ? [ambiguous({ ...parts.ambiguity, trigger })] : [];
   }
-  const blind = (found, dir) => ambiguousWrite(found, hit, dir, removals);
+  const blind = (found, dir, readPieces) => ambiguousWrite(found, hit, dir, removals, readPieces);
   const authored = codeFed ? [] : writtenScriptHits(String(command || ''), parts, options, scanAllShellWrites, startDir, blind);
   if (!codeFed && feedsCode(text, shell, String(command || ''))) return [...authored, ...codeFedHits(text, options, scanAllShellWrites, blind)];
   const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, scriptDepth, parts, raw: String(command || '') };

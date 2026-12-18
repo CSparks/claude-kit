@@ -7,7 +7,7 @@
 // own, where its opener runs and with the variables the opener's segment holds. Every hit carries `from`, the directory its path is
 // relative to. A line the splitter cannot read exactly is scanned whole. Code that can reach a shell and arrives by a pipe is data
 // the scan cannot see into: a write word anywhere in the command is a hit (`options.ambiguous` builds it, else UNREAD_HIT).
-// `scan` is scanAllShellWrites; `blind(text, dir)` is its write-word search that ignores quoting.
+// `scan` is scanAllShellWrites; `blind(text, dir, pieces)` is its write-word search that ignores quoting; `pieces` (the exact segments, when the line's quoting resolved) replace its blind split.
 
 import { INTERPRETER_MENTION, namesInterpreter, splitHeredocs } from './heredoc-split.mjs';
 import { heredocSubstitutions } from './printer-substitutions.mjs';
@@ -56,7 +56,7 @@ export function codeFedHits(text, options, scan, blind) {
     const nested = { ...options, cwd: opened, codeFed: false, outer: { vars: variables.get(parts[at]), leaders: leaders.get(parts[at]) } };
     return heredocSubstitutions(body).flatMap((run) => scan(run, nested).map((found) => ({ ...found, from: whereFrom(run, opened, found) })));
   });
-  const trigger = split.pipedCode && (!provenInert(text) || SHELL_CAPABLE.test(text)) ? blind(text, base) : '';
+  const trigger = split.pipedCode && (!provenInert(text) || SHELL_CAPABLE.test(text)) ? blind(text, base, parts.ambiguous ? null : parts) : '';
   const ambiguity = { reason: 'code piped into an interpreter that may reach a shell', at: 0, span: text.slice(0, SPAN_LENGTH), trigger };
   const piped = trigger ? [unreadHit(ambiguous, ambiguity)] : [];
   return [...code, ...around, ...inBodies, ...piped];

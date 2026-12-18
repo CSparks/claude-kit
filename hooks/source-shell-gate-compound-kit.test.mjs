@@ -34,6 +34,12 @@ allows('a while loop reading a list into q', 'while read l; do q code "$l" --pat
 allows('a 2>&1 fd dup into head after a kit call', 'q code x --path $S/a.rs 2>&1 | head -2');
 allows('stderr to the null device in a loop', 'for w in a; do q code x --path $S/a.rs 2> /dev/null | head; done');
 
+// KIT-T2128: a pipe sign inside the kit call's quoted pattern splits nothing; the exact segments are what the write search reads.
+allows('a quoted pipe with cp and rm words in the pattern before a reader pipe', `for w in a; do ${Q} 'rm x|cp y|install z' --path $S/a.rs 2>&1 | head -2; done`);
+blocks('a quoted pipe in the pattern, then a real cp in the same loop', `for w in a; do ${Q} 'fn install|pub x' --path $S/a.rs 2>&1 | head -2; cp a.txt hooks/a.mjs; done`);
+blocks('a quoted pipe in the pattern, then a redirect of the kit call into a source file', `for w in a; do ${Q} 'fn install|pub x' --path $S/a.rs > hooks/a.mjs 2>&1 | head -2; done`);
+blocks('a quoted pipe in the pattern, then a substitution that writes', `for w in a; do ${Q} 'fn install|pub x' $(cp a.txt hooks/a.mjs) 2>&1 | head -2; done`);
+blocks('a quoted pipe in the pattern, then a tee into a source file', `for w in a; do ${Q} 'fn install|pub x' --path $S/a.rs 2>&1 | tee hooks/a.mjs; done`);
 blocks('a kit call in a loop redirected into a source file', 'for w in a; do q code x --path $S/a.rs > hooks/a.mjs; done');
 blocks('a kit call after then appended to a source file', 'if true; then q code x >> hooks/a.mjs; fi');
 blocks('a 2>&1 merge then a real redirect into a source file', 'for f in a; do q code x --path $S/a.rs 2>&1 > hooks/a.mjs; done');
