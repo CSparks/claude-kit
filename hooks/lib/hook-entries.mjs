@@ -11,8 +11,9 @@
 //        exactly `node --check <one .mjs path>` (a parse, no run; no other word, flag, redirect or chained command).
 //        The quoted text of a kit verb (`t notes`, `cap`) whose output goes nowhere or only to readers is prose, not a run.
 //        A command substitution (`$(...)`, a backtick pair), bare or inside double quotes, is judged as its own line.
-//        A node or python heredoc script that splitHeredocs proves inert is cut before the line is read, unless its body spawns or
-//        imports an entry; any other heredoc leaves the line unreadable, which is refused (KIT-T2103).
+//        A node or python heredoc script that splitHeredocs proves inert, or an inert node script a cat or tee heredoc writes to a
+//        .js/.mjs file, is cut before the line is read, unless its body spawns or imports an entry; any other heredoc leaves the
+//        line unreadable, which is refused (KIT-T2103).
 //   spawnsHookEntry(command, toolName, { cwd?, names? }) -> the script path when a line runs a non-test script whose
 //        source spawns an entry (a scratch probe that feeds a hook a payload), else null
 
@@ -24,6 +25,8 @@ import { printsOnly } from './claims-release-match.mjs';
 import { blankSpans, kitProseSpans } from './inert-spans.mjs';
 import { substitutions } from './shell-substitutions.mjs';
 import { splitHeredocs } from './heredoc-split.mjs';
+import { provenInert } from './inert-code-body.mjs';
+import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 
 export const SCRIPT_IN_COMMAND = /compat-run\.mjs"?\s+([a-z0-9-]+\.mjs)/;
 const LAUNCHERS = ['compat-run.mjs', 'compat-core.mjs'];
@@ -145,11 +148,16 @@ export function spawnsHookEntry(command, toolName, { cwd = process.cwd(), names 
 const withoutQuotedRuns = (text, found) => found.filter((s) => s.quoted).reduceRight((t, s) => `${t.slice(0, s.start)}${SUBSTITUTED}${t.slice(s.end)}`, text);
 
 const EXPANDING = /[$`]/;
+const DATA_LEAD = /^(?:cat|tee)$/i;
 const IMPORT_WORD = /\b(?:import|require)\b/;
 
 // A heredoc body that names an entry the way a script reaches it (a spawn, the test harness, an import) or that is itself a command line running one.
 const bodyRunsEntry = (body, toolName, names) => (HOOKS_FOLDER.test(body) && ((SPAWNS.test(body) && entryLiteral(body, names)) || (IMPORT_WORD.test(body) && [...body.matchAll(HOOKS_PATH)].some((m) => names.has(m[1])))))
   || commandRuns(body, toolName, names);
+
+// A cat or tee heredoc that writes only script files (`cat > target/count.mjs <<'EOF'`) from a body proven inert as node code.
+const writesInertScript = (h) => DATA_LEAD.test(h.lead) && h.targets.length > 0 && h.targets.every((t) => SCRIPT_FILE.test(t) && !TEST_FILE.test(t))
+  && !SHELL_CAPABLE.test(h.body) && provenInert(h.body, 'node');
 
 /**
  * The line with each plain heredoc cut out, its operator word with it: a script a node or python reads that splitHeredocs proved inert
@@ -160,7 +168,7 @@ function withoutPlainHeredocs(command, toolName, names) {
   const split = splitHeredocs(command, { shell: shellOfTool(toolName) });
   if (!split) return { text: command, hooked: false };
   const hooked = split.heredocs.some((h) => bodyRunsEntry(h.body, toolName, names));
-  const plain = split.heredocs.filter((h) => h.cut && (h.quoted || !EXPANDING.test(h.body)));
+  const plain = split.heredocs.filter((h) => (h.cut || writesInertScript(h)) && (h.quoted || !EXPANDING.test(h.body)));
   const ranges = plain.flatMap((h) => [h.operator, h.span]).sort((a, b) => b[0] - a[0]);
   return { text: ranges.reduce((rest, [from, to]) => rest.slice(0, from) + rest.slice(to), command), hooked };
 }
