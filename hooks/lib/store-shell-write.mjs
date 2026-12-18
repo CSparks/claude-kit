@@ -2,11 +2,12 @@
 // PowerShell cmdlet, `node -e`, a heredoc or scratch script). The store changes through t, cap and rem;
 // this is the shell twin of pre-write's `store-write` check.
 //
-//   shellStoreWrite(command, { readScript, shell }) -> null | { path, hint, ambiguous?, ambiguity? }
+//   shellStoreWrites(command, { readScript, shell }) -> every hit { path, hint, outsideTo?, from?, segment?, ambiguous?, ambiguity? }
+//   shellStoreWrite(command, { readScript, shell }) -> the first hit no destination can lift, or null
 //     shell ('bash' | 'powershell', shellOfTool of the hook payload): the escape rules that settle quoting; omitted, any escape before a quote is ambiguous
 //   ambiguity (quoting that could not be split) = { reason, at, span, trigger }: the construct, where, its text, the write word found
 
-import { FS_WRITE, readTempScript, scanShellWrites } from './shell-write-scan.mjs';
+import { FS_WRITE, readTempScript, scanAllShellWrites } from './shell-write-scan.mjs';
 import { ITEM_VERBS } from './store-write-gate.mjs';
 
 const ITEM_DIRS = 'tickets|decisions|questions|notes|epics|requests|inbox|resolved|reminders|red-by-design';
@@ -46,6 +47,13 @@ function codeWrites(code) {
   return { path: named ? named[0] : '.ai/…', hint: named ? hintFor(named[0]) : HINTS.other };
 }
 
-export function shellStoreWrite(command, { readScript = readTempScript, shell = '' } = {}) {
-  return scanShellWrites(command, { hit, codeHit: codeWrites, readScript, shell, judgeMoveSources: true, ambiguous: (ambiguity) => ({ path: '.ai/…', hint: HINTS.other, ambiguous: true, ambiguity }) });
+const ambiguous = (ambiguity) => ({ path: '.ai/…', hint: HINTS.other, ambiguous: true, ambiguity });
+
+/** Every hit of the command. A hit tagged `outsideTo` is a source operand of a proven cp: the gate drops it when that destination leaves every adopted repo. */
+export function shellStoreWrites(command, { readScript = readTempScript, shell = '' } = {}) {
+  return scanAllShellWrites(command, { hit, codeHit: codeWrites, readScript, shell, judgeMoveSources: true, exemptByDestination: true, ambiguous });
+}
+
+export function shellStoreWrite(command, options) {
+  return shellStoreWrites(command, options).find((found) => !found.outsideTo) || null;
 }

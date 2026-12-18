@@ -109,6 +109,37 @@ try {
   ];
   for (const [name, command] of READS) check(`allows ${name}`, !blocked(command), run(command).stderr.slice(0, 120));
 
+  // KIT-T2109: the path counts only when its .ai folder stands in an adopted repo.
+  const outside = mkdtempSync(join(tmpdir(), 'kit-shellstore-out-')).replace(/\\/g, '/');
+  const other = mkdtempSync(join(tmpdir(), 'kit-shellstore-other-')).replace(/\\/g, '/');
+  const bare = mkdtempSync(join(tmpdir(), 'kit-shellstore-bare-')).replace(/\\/g, '/');
+  execFileSync('git', ['init', '-q'], { cwd: other });
+  mkdirSync(join(other, '.ai', 'tickets'), { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: bare });
+  const NOT_STORES = [
+    ['a cp of a store file into a backup folder outside every repo', `cp -p .ai/tickets/X-T001-a.md ${outside}/ignored/.ai/tickets/`],
+    ['a cp of several store files into a backup folder', `cp .ai/tickets/X-T001-a.md .ai/tickets/X-T002-b.md ${outside}/`],
+    ['a cp that reads a store file into an ordinary file', `cp .ai/tickets/X-T001-a.md ${other}/copy.md`],
+    ['a cp of a store file with -t into a backup folder', `cp -t ${outside}/ .ai/tickets/X-T001-a.md`],
+    ['a redirect into an .ai folder outside every repo', `echo x > ${outside}/.ai/tickets/a.md`],
+    ['a cp into an .ai folder outside every repo', `cp draft.md ${outside}/.ai/notes/a.md`],
+    ['an rm in an .ai folder outside every repo', `rm ${outside}/.ai/inbox/a.md`],
+    ['a write in the .ai folder of a repo that has not adopted the workflow', `echo x > ${bare}/.ai/tickets/a.md`],
+  ];
+  for (const [name, command] of NOT_STORES) check(`KIT-T2109 allows ${name}`, !blocked(command), run(command).stderr.slice(0, 160));
+  const REAL_STORES = [
+    ['a cp into the store', `cp ${outside}/a.md .ai/notes/X-N001.md`],
+    ['a cp of a store file into the store', 'cp .ai/tickets/X-T001-a.md .ai/tickets/X-T002-b.md'],
+    ['a mv of a store file out of the store', `mv .ai/tickets/X-T001-a.md ${outside}/`],
+    ['an rm of a store file by its absolute path', `rm ${repo.replace(/\\/g, '/')}/.ai/tickets/X-T001-a.md`],
+    ['a write into another adopted repo\'s store', `echo x >> ${other}/.ai/SESSION.md`],
+    ['a cp into another adopted repo\'s store', `cp d.md ${other}/.ai/tickets/X-T009-z.md`],
+    ['a store path built at run time by node', `node -e "require('fs').writeFileSync('${other}/.ai/tickets/a.md','x')"`],
+  ];
+  for (const [name, command] of REAL_STORES) check(`KIT-T2109 control: blocks ${name}`, blocked(command), run(command).stderr.slice(0, 160));
+  check('KIT-T2109: a copy that reads the store and writes the store in one command still blocks', blocked(`cp .ai/tickets/X-T001-a.md ${outside}/a.md && echo x >> .ai/SESSION.md`));
+  for (const dir of [outside, other, bare]) rmSync(dir, { recursive: true, force: true });
+
   const script = join(tmpdir(), `kit-shellstore-script-${process.pid}.mjs`);
   writeFileSync(script, "import fs from 'node:fs';\nfs.writeFileSync('.ai/decisions/X-D001-a.md', 'x');\n");
   check('blocks a scratch script that writes a store path', blocked(`node ${script}`));
