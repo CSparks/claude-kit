@@ -17,7 +17,9 @@
 // them while it compiles is refused (KIT-T1114). A build takes its hold only after another writer's refused or released
 // edit has had START_WAIT_S to land (write-window.mjs, KIT-T1175). A build asks for the cores it can use, not its cargo
 // config's width (an explicit -j is honoured as written), and builds of one target folder take turns uncharged (build-width.mjs, build-wait-reason.mjs, KIT-T1789;
-// CLAUDE_KIT_BUILD_WIDTH=full restores the old behaviour).
+// CLAUDE_KIT_BUILD_WIDTH=full restores the old behaviour). Once it holds its cores and before cargo starts, a gated build gives
+// every source file whose content differs from the target folder's last build a fresh mtime (content-align.mjs, KIT-T2134), so
+// cargo never links a binary built from other source: cargo frees a crate by mtime alone.
 
 import { spawn } from 'node:child_process';
 import { availableParallelism, constants, setPriority } from 'node:os';
@@ -26,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { classify } from './build-classify.mjs';
+import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
 import { freeCores, liveHolds, snapshot } from './build-slot-store.mjs';
 import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
@@ -126,6 +129,7 @@ async function runGated(real, tool, args, verdict, cwd) {
     noteGiveUp();
     return EXIT_QUEUED;
   }
+  alignSources(cwd, targetDir);
   const cores = slot.granted;
   if (requested > cores) process.stderr.write(`[build-budget] ${tool} asked for ${requested} cores, running on ${cores}\n`);
   const env = deeper({ ...process.env, ...heldEnv(process.env, cores) });
