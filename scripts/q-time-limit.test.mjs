@@ -56,6 +56,30 @@ try {
     assert.doesNotMatch(r.out, /STOPPED/);
   });
 
+  await test('an index another q holds for writing is answered from as it stands, with a note naming it, never "database is locked" or "No hits"', async () => {
+    const off = { CLAUDE_KIT_Q_SERVER: 'off', CLAUDE_KIT_Q_LOCK_TIMEOUT_MS: String(SERVER_WAIT_MS) };
+    await q(['code', 'spawn_camp'], off);
+    put('src/lib.rs', 'pub fn spawn_camp() {}\npub fn despawn_camp() {}\npub fn zz_busy_token() {}\n');
+    const { indexDbPath } = await import('./code-index.mjs');
+    const { resolveEngine } = await import('./db-engine.mjs');
+    const writer = (await resolveEngine())(indexDbPath(repo));
+    writer.exec('BEGIN IMMEDIATE');
+    writer.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('test-writer', 'held')");
+    try {
+      const r = await q(['code', 'spawn_camp'], off);
+      assert.equal(r.killed, false, 'q ended by itself');
+      assert.doesNotMatch(r.err + r.out, /database is locked/);
+      assert.match(r.out, /src\/lib\.rs:1/, 'answered from the index as it stands');
+      assert.match(r.out, /index .* is being written by another q/);
+      const none = await q(['code', 'zz_no_such_token_anywhere'], off);
+      assert.doesNotMatch(none.out, /No hits/, 'a busy index never claims no hits');
+      assert.match(none.out, /being written by another q/);
+    } finally {
+      writer.exec('ROLLBACK');
+      writer.close();
+    }
+  });
+
   await test('a server that never answers is left after the wait limit; q answers here and says why', async () => {
     const silent = createServer((sock) => { sock.on('data', () => {}); sock.on('error', () => {}); });
     await new Promise((up) => silent.listen(endpoint(), up));

@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { resolveEngine } from './db-engine.mjs';
+import { isLockError } from './q-lock.mjs';
 import { cacheDir } from './q-server-proto.mjs';
 import { CLASSIFY_STAMP, extractSymbols } from './code-index-extract.mjs';
 import { aiPaths, aiTopFiles, changedPaths, describe, gitStates, indexRoots, listIndexable } from './code-index-source.mjs';
@@ -80,6 +81,17 @@ function apply(db, stale, gone, state) {
   return { added, changed, removed: gone.length };
 }
 
+// Another q (the resident server, another session) holding the cache for writing past busy_timeout leaves it as it stands:
+// the answer comes from that index, marked `busy` so the caller says so (q-time-limit.mjs busyRow), never a failed call.
+function applyUnlessBusy(db, plan, cur) {
+  try {
+    return apply(db, plan.stale, plan.gone, cur);
+  } catch (e) {
+    if (!isLockError(e)) throw e;
+    return { added: 0, changed: 0, removed: 0, busy: true };
+  }
+}
+
 function fullSync(db, files) {
   const known = new Map(db.all('SELECT id, path, mtime, size FROM files').map((r) => [r.path, r]));
   const seen = new Set(files.map((f) => f.rel));
@@ -120,8 +132,8 @@ export async function openIndex(root, dbPath = indexDbPath(root)) {
 }
 
 /**
- * Bring the cache level with the tree: { handle, files, added, … }; handle is null without an
- * engine. `tickets: false` skips re-checking the work-store items (a stat per ticket) for
+ * Bring the cache level with the tree: { handle, files, added, …, busy? }; handle is null without an
+ * engine; `busy` is true when another writer held the cache, so the index was left as it stood. `tickets: false` skips re-checking the work-store items (a stat per ticket) for
  * queries that never read them. A caller-held `db` (openIndex) stays open: the returned handle's
  * close() is then a no-op.
  */
@@ -143,8 +155,8 @@ export async function refreshIndex(root, { files, dbPath = indexDbPath(root), ti
     plan = fullSync(db, listed);
   }
   const same = prevRow && prevRow.value === JSON.stringify(cur);
-  const counts = !plan.stale.length && !plan.gone.length && same ? { added: 0, changed: 0, removed: 0 } : apply(db, plan.stale, plan.gone, cur);
-  const unchanged = !counts.added && !counts.changed && !counts.removed;
+  const counts = !plan.stale.length && !plan.gone.length && same ? { added: 0, changed: 0, removed: 0 } : applyUnlessBusy(db, plan, cur);
+  const unchanged = !counts.added && !counts.changed && !counts.removed && !counts.busy;
   const all = listed || (unchanged && plan.rows ? toFiles(plan.rows, root) : filesFromDb(db, root));
   const handle = held ? { ...db, close() {} } : db;
   return { handle, files: all, ...counts, total: all.length, ms: Date.now() - t0 };

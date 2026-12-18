@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { extractSymbols, langsOfToken } from './code-index-extract.mjs';
 import { basename } from 'node:path';
-import { refreshIndex } from './code-index.mjs';
+import { indexDbPath, refreshIndex } from './code-index.mjs';
 import { scanSummary } from './q-scan-dir.mjs';
 import { isAbsolutePath, resolveTarget, scansOnDemand } from './q-code-target.mjs';
 import { isTestPath } from './q-test-path.mjs';
@@ -20,7 +20,7 @@ import { revRows } from './q-rev.mjs';
 import { dropLegacy, legacyTest } from './q-legacy.mjs';
 import { multilineRegex, multilineSpans, renderSpans } from './q-multiline.mjs';
 import { answerHeader, wholeHitTester } from './q-code-rank.mjs';
-import { queryBudgetMs, stoppedRow } from './q-time-limit.mjs';
+import { busyRow, queryBudgetMs, stoppedRow } from './q-time-limit.mjs';
 
 export const DEFAULT_LIMIT = 40;
 const MIN_LITERAL = 3;
@@ -279,7 +279,7 @@ async function codeVerb(root, text, flags, refresh) {
     for (const r of defs) defLines.add(`${r.path}:${r.line}`);
   }
   idx.handle?.close();
-  const stopped = read < candidates.length ? [stoppedRow(read, candidates.length)] : [];
+  const stopped = [...(idx.busy ? [busyRow(indexDbPath(root))] : []), ...(read < candidates.length ? [stoppedRow(read, candidates.length)] : [])];
   if (!perFile.length) return stopped.length ? stopped : emptyResult(root, text, flags, refresh, memFilter(idx.files, flags, kinds).length);
   if (defLines.size) for (const f of perFile) f.rank = f.hits.some((i) => defLines.has(`${f.path}:${i + 1}`)) ? 0 : 1;
   const rank = (f) => f.rank ?? 1;

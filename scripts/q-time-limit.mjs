@@ -4,6 +4,7 @@
 //   queryBudgetMs()          -> how long `q code` may spend refreshing, loading and matching (CLAUDE_KIT_Q_BUDGET_MS)
 //   serverWaitMs()           -> how long the client waits for the resident server (CLAUDE_KIT_Q_SERVER_WAIT_MS)
 //   stoppedRow(read, total)  -> the answer row a search cut short by the query limit carries
+//   busyRow(dbPath)          -> the answer row when another writer held the index, so it was searched as it stood
 //   serverWaitNote(ms)       -> the stderr line when the client leaves a server that has not answered
 
 export const QUERY_BUDGET_MS = 60_000;
@@ -30,4 +31,11 @@ export const stoppedRow = (read, total) => ({
   text: `STOPPED at the ${seconds(queryBudgetMs())} query limit after ${read} of ${total} candidate files: the hits below are partial and a missing hit proves nothing; narrow with --path, --lang or a longer literal`,
 });
 
-export const serverWaitNote = (ms) => `q: no answer from the q server in ${seconds(ms)} (it answers one query at a time for every session on this machine); answering here instead`;
+// A partial answer like `stoppedRow`: the index could not be brought up to date, so a missing hit proves nothing.
+export const busyRow = (dbPath) => ({
+  loc: '',
+  stopped: true,
+  text: `NOTE: the index ${dbPath} is being written by another q (the resident server or another session), so this answer comes from it as last refreshed: edits since then may be missing and a missing hit proves nothing`,
+});
+
+export const serverWaitNote =(ms) => `q: no answer from the q server in ${seconds(ms)} (it answers one query at a time for every session on this machine); answering here instead`;
