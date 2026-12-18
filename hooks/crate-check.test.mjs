@@ -187,11 +187,11 @@ expect('KIT-T1924 control: an edited crate and no check at all stays blocked', s
 queued('run-20261130000001-q0', 'S1|agentOther');
 expect('KIT-T1924 control: another writer\'s green run credits nothing', stop('agentQueued').status, 2);
 queued('run-20261130000001-q1', 'S1|agentQueued', { exit: 101 });
-queued('run-20261130000001-q2', 'S1|agentQueued', { status: 'running', exit: undefined });
+queued('run-20261130000001-q2', '', { status: 'running', exit: undefined });
 queued('run-20261130000001-q3', 'S1|agentQueued', { startedAt: new Date(Date.now() - 60000).toISOString() });
 queued('run-20261130000001-q4', 'S1|agentQueued', { command: 'cargo check -p a --tests; tail -5 x.txt' });
 queued('run-20261130000001-q6', '', {});
-expect('KIT-T1924 control: a red run, a running one, one started before the edit, a ;-joined one and an unattributed one credit nothing', stop('agentQueued').status, 2);
+expect('KIT-T1924 control: a red run, an unattributed running one, one started before the edit, a ;-joined one and an unattributed one credit nothing', stop('agentQueued').status, 2);
 queued('run-20261130000001-q7', 'S1|agentQueued', { command: 'cargo check -p a --tests 2>&1 | tail -5' });
 expect('KIT-T1924 control: a run of cargo check piped into tail whose record does not say pipefail applied credits nothing (the exit is tail\'s)', stop('agentQueued').status, 2);
 queued('run-20261130000001-q8', 'S1|agentQueued', { command: 'cargo check -p a --tests 2>&1 | tail -5', pipefail: true });

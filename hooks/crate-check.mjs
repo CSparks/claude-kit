@@ -5,7 +5,7 @@
 // covered and failed, is blocked once (SubagentStop exit 2) and told which crates to check. Check-id crate-check.
 // A failed check also marks the crates it failed in as broken (lib/broken-crates.mjs, KIT-T1245): the failing writer hears whose
 // crate it waits on, a passing check over a marked crate clears it, and a subagent stopping while it is the last writer of a
-// broken crate is told. Checks are recorded under the outermost superproject and read from every root the writer's edits and
+// broken crate is told; a run of its own still in flight over the crate counts as its check (KIT-T2067). Checks are recorded under the outermost superproject and read from every root the writer's edits and
 // checks can sit under (lib/check-roots.mjs, KIT-T1722). No-ops on unadopted repos; fails open.
 
 import { payload, gitRoot, gitRootOfFile, adopted, pathExcluded, excludeFooter } from './lib.mjs';
@@ -18,7 +18,7 @@ import { shellOfTool } from './lib/shell-segments.mjs';
 import { blockedText, brokenFor, brokenIn, clearCovered, culpritText, markBroken, markTold, packageCrates } from './lib/broken-crates.mjs';
 import { checkTrees } from './lib/check-roots.mjs';
 import { cargoCompiles, crateDirOf, wasKilled, wasLinkLocked, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
-import { runCredit, scopeOf, writerRunCredits } from './lib/run-credits.mjs';
+import { runCredit, scopeOf, writerLiveRuns, writerRunCredits } from './lib/run-credits.mjs';
 
 const CHECK = 'crate-check';
 
@@ -89,7 +89,7 @@ function atStop(p, root, writer) {
   const trees = checkTrees(root);
   const runs = writerRunCredits(trees, writer);
   runs.forEach((run) => clearCovered(run.scope, { checkedBefore: run.ts }));
-  const unverified = unverifiedCrates({ trees, writer, checks: [...readChecks(root), ...runs] });
+  const unverified = unverifiedCrates({ trees, writer, checks: [...readChecks(root), ...runs, ...writerLiveRuns(trees, writer)] });
   const left = brokenFor(writer);
   if (!unverified.length && !left.length) return;
   left.forEach((m) => markTold(m, writer));
