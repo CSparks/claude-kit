@@ -5,7 +5,7 @@
 // covered and failed, is blocked once (SubagentStop exit 2) and told which crates to check. Check-id crate-check.
 // A failed check also marks the crates it failed in as broken (lib/broken-crates.mjs, KIT-T1245): the failing writer hears whose
 // crate it waits on, a passing check over a marked crate clears it, and a subagent stopping while it is the last writer of a
-// broken crate is told; a run of its own still in flight over the crate counts as its check (KIT-T2067). Checks are recorded under the outermost superproject and read from every root the writer's edits and
+// broken crate is told; the files a `land-patch` call wrote count as that writer's edits (lib/landing-record.mjs, KIT-T2069); a run of its own still in flight over the crate counts as its check (KIT-T2067). Checks are recorded under the outermost superproject and read from every root the writer's edits and
 // checks can sit under (lib/check-roots.mjs, KIT-T1722). No-ops on unadopted repos; fails open.
 
 import { payload, gitRoot, gitRootOfFile, adopted, pathExcluded, excludeFooter } from './lib.mjs';
@@ -19,6 +19,7 @@ import { blockedText, brokenFor, brokenIn, clearCovered, culpritText, markBroken
 import { checkTrees } from './lib/check-roots.mjs';
 import { cargoCompiles, crateDirOf, wasKilled, wasLinkLocked, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
 import { runCredit, scopeOf, writerLiveRuns, writerRunCredits } from './lib/run-credits.mjs';
+import { claimLandings, LAND_VERB } from './lib/landing-record.mjs';
 
 const CHECK = 'crate-check';
 
@@ -41,6 +42,14 @@ async function afterResult(p, root, writer) {
   recordCheck(root, { writer, ok: true, scope: credit.scope, ts: credit.ts });
   clearCovered(credit.scope, { checkedBefore: credit.ts });
   return true;
+}
+
+// A `land-patch` call (KIT-T2069) wrote files for this writer: they join its edits, so its stop asks for a check of their crates.
+function afterLanding(p, writer) {
+  const command = String((p.tool_input && p.tool_input.command) || '');
+  if (!LAND_VERB.test(command)) return;
+  const cwd = commandCwd(command, p.cwd || process.cwd(), { shell: shellOfTool(p.tool_name) });
+  claimLandings(gitRoot(cwd), command, writer);
 }
 
 // Each cargo compile of the call is recorded with its own scope, from the directory its segment runs in (KIT-T1663). The output
@@ -103,7 +112,10 @@ try {
   if (p.session_id && adopted(root) && !pathExcluded(root, CHECK, root)) {
     const writer = writerId(p.session_id, subagentId(p));
     if (p.hook_event_name === 'SubagentStop') atStop(p, root, writer);
-    else if (!(await afterResult(p, root, writer))) afterCheck(p, root, writer);
+    else if (!(await afterResult(p, root, writer))) {
+      afterLanding(p, writer);
+      afterCheck(p, root, writer);
+    }
   }
 } catch {
   /* a watch never wedges a tool call */

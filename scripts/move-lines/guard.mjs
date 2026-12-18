@@ -21,11 +21,11 @@ const PROTECTED_DIR = /^(?:\.claude|\.claude-plugin|\.githooks|\.husky|\.ai)\//i
 const KIT_HOOKS_DIR = /^hooks\//;
 const INSTALL_HOOKS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'hooks');
 
-const realOrNull = (p) => { try { return realpathSync.native(p); } catch { return null; } };
-const inside = (root, path) => { const rel = relative(root, path); return !rel.startsWith('..') && !isAbsolute(rel); };
+export const realOrNull = (p) => { try { return realpathSync.native(p); } catch { return null; } };
+export const inside = (root, path) => { const rel = relative(root, path); return !rel.startsWith('..') && !isAbsolute(rel); };
 
 // The real path of `path`, whether or not it exists yet: its nearest existing ancestor made real, the rest appended.
-function realTarget(path) {
+export function realTarget(path) {
   const tail = [];
   let head = path;
   while (!existsSync(head) && dirname(head) !== head) { tail.unshift(basename(head)); head = dirname(head); }
@@ -34,14 +34,14 @@ function realTarget(path) {
 }
 
 // A symlink or junction between `path` and the repo root (the path itself and every existing ancestor).
-function linkOnTheWay(path, realRoot) {
+export function linkOnTheWay(path, realRoot) {
   for (let p = path, parent = dirname(p); ; p = parent, parent = dirname(p)) {
     try { if (lstatSync(p).isSymbolicLink()) return p; } catch { /* not yet created */ }
     if (realOrNull(p) === realRoot || parent === p) return '';
   }
 }
 
-function protectedProblem(rel, realRoot, real) {
+export function protectedProblem(rel, realRoot, real) {
   const hooksOfKit = isKitCheckout(realRoot) && KIT_HOOKS_DIR.test(rel);
   const installHooks = realOrNull(INSTALL_HOOKS);
   if (PROTECTED_DIR.test(rel) || hooksOfKit || (installHooks !== null && inside(installHooks, real))) return 'a hook, config or settings file of the kit or the project';

@@ -33,6 +33,7 @@ import { CODEX_POLL_MS, CODEX_SETTLE_MAX_MS, codexAccounts, codexBusy } from './
 import { unmovedHandWrites } from './lib/identical-renames.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { isInertCommand } from './lib/inert-command.mjs';
+import { landingOnly } from './lib/land-patch-call.mjs';
 import { shellOfTool } from './lib/shell-segments.mjs';
 
 const CHECK = 'source-shell-write';
@@ -43,6 +44,9 @@ const REPORT_RESERVE_MS = 4000;
 const LIMIT_MS = hookLimitMs('hand-write-detect.mjs');
 const DEADLINE = Date.now() + LIMIT_MS - Math.min(REPORT_RESERVE_MS, LIMIT_MS / 2);
 const left = (wantedMs) => Math.max(0, Math.min(wantedMs, DEADLINE - Date.now()));
+// A call that cannot write source, or lands a manifest-checked backup through the land-patch verb beside such calls (KIT-T2069).
+const cannotWrite = (command, root, shell) => isInertCommand(command, { root, shell })
+  || landingOnly(command, { shell, isInert: (segment) => isInertCommand(segment, { root, shell }) });
 // A snapshot git could not take names no file: the check refuses what it cannot judge (KIT-T1271).
 function couldNotComplete(reason) {
   process.stderr.write(`
@@ -63,7 +67,7 @@ try {
 
   if (!isPost) {
     // A call that cannot write source takes no snapshot, so no tree scan sits in front of a reader, a kit verb or a build.
-    if (isInertCommand(String((p.tool_input && p.tool_input.command) || ''), { root, shell: shellOfTool(p.tool_name) })) process.exit(0);
+    if (cannotWrite(String((p.tool_input && p.tool_input.command) || ''), root, shellOfTool(p.tool_name))) process.exit(0);
     let snapshot;
     try {
       snapshot = { files: snapshotDirty(root), ignore: ignoreSnapshot(root), head: headOf(root), ts: Date.now(), canWrite: true };
@@ -81,7 +85,7 @@ try {
   const command = String((p.tool_input && p.tool_input.command) || '');
   if (before.failed) {
     clearTurnState(root, slot);
-    if (isInertCommand(command, { root, shell: shellOfTool(p.tool_name) })) process.exit(0);
+    if (cannotWrite(command, root, shellOfTool(p.tool_name))) process.exit(0);
     couldNotComplete(before.failed);
   }
   const since = before.ts || Date.now();
