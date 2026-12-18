@@ -1,7 +1,7 @@
 // q-time-limit.mjs — the time limits a q call keeps, so it ends with a message instead of hanging (KIT-T2064).
 // No imports: the thin client (q-client.mjs) loads it before anything else.
 //
-//   queryBudgetMs()          -> how long `q code` may spend matching candidate files (CLAUDE_KIT_Q_BUDGET_MS)
+//   queryBudgetMs()          -> how long `q code` may spend refreshing, loading and matching (CLAUDE_KIT_Q_BUDGET_MS)
 //   serverWaitMs()           -> how long the client waits for the resident server (CLAUDE_KIT_Q_SERVER_WAIT_MS)
 //   stoppedRow(read, total)  -> the answer row a search cut short by the query limit carries
 //   serverWaitNote(ms)       -> the stderr line when the client leaves a server that has not answered

@@ -251,12 +251,12 @@ async function codeVerb(root, text, flags, refresh) {
   if (!(spanRe || matcher)) return [{ loc: '', text: `invalid pattern: ${text}` }];
   const whole = matcher && wholeHitTester(text, flags);
   const kinds = flags.kinds || DEFAULT_KINDS;
+  const deadline = Date.now() + queryBudgetMs();
   const idx = await refresh(root, { tickets: kinds.includes('ticket') });
   const dropped = excluder(flags);
   const candidates = (await candidatesFor(idx, text, flags, kinds)).filter((c) => !dropped(c.path));
   const abs = idx.handle ? null : new Map(idx.files.map((f) => [f.rel, f.abs]));
   const perFile = [];
-  const deadline = Date.now() + queryBudgetMs();
   let read = 0;
   for (const c of candidates) {
     if (Date.now() >= deadline) break;

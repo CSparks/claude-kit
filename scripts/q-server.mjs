@@ -1,7 +1,7 @@
 // q-server.mjs — the resident q server (KIT-T290). Holds one Session per root (index open,
 // watcher running) and answers `q code|sym|file` for the thin client (q-client.mjs) over a
 // named pipe / unix socket, one server per index cache dir (q-server-proto.mjs). Requests run
-// one at a time. It exits after CLAUDE_KIT_Q_SERVER_IDLE_MS (default 30 min) without a request,
+// one at a time; one whose client has gone by its turn is skipped. It exits after CLAUDE_KIT_Q_SERVER_IDLE_MS (default 30 min) without a request,
 // on a `stop` request, or when its own code changed on disk. Started detached by the client.
 
 import { createConnection, createServer } from 'node:net';
@@ -75,6 +75,9 @@ async function handle(req) {
   } catch { return { fallback: true }; }
 }
 
+// A client that stopped waiting (q-time-limit.mjs) has closed its end: its queued request is skipped, never run for no one.
+const left = (sock) => sock.destroyed || sock.readableEnded;
+
 function serve(sock) {
   let buf = '';
   sock.setEncoding('utf8');
@@ -85,9 +88,9 @@ function serve(sock) {
     let req;
     try { req = JSON.parse(buf); } catch { sock.end(JSON.stringify({ fallback: true })); return; }
     buf = '';
-    queue = queue.then(() => handle(req)).then((reply) => {
+    queue = queue.then(() => (left(sock) ? null : handle(req))).then((reply) => {
       retime();
-      sock.end(JSON.stringify(reply), () => { if (reply.exit) shutdown(); });
+      if (reply) sock.end(JSON.stringify(reply), () => { if (reply.exit) shutdown(); });
     });
   });
 }
