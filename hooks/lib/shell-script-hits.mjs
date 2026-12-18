@@ -2,27 +2,33 @@
 // body (KIT-T2116, KIT-T2119).
 //
 //   SHELL_INTERPRETER                   the shells whose script argument is read
-//   shellScriptHits(rest, ctx, scan)    -> hits of the script's body: `rest` the words after the shell word ({ w, at }), `ctx` the
-//                                          scan context, `scan` scanAllShellWrites; [] for an inline `-c` string, a shell that reads
-//                                          stdin, a script that stands in an adopted repo (a later ruling) or no operands at all
+//   shellScriptHits(rest, ctx, scan, argText) -> hits of the script's body: `rest` the words after the shell word ({ w, at }), `ctx` the
+//                                          scan context, `scan` scanAllShellWrites, `argText` the text after the shell word (a quoted
+//                                          path with a space is one operand); [] for an inline `-c` string, a shell that reads
+//                                          stdin, a committed script of an adopted repo (a later ruling) or no operands at all
 //
-// The script is the first operand after the options (shell-invocation.mjs). It is read from the temp dir or from any path outside every
-// adopted repo. Closed by default: an ambiguous hit (the gate refuses) stands for arguments that name no script, a script path a
-// variable or a substitution supplies, a script that cannot be read and a chain of scripts run more than MAX_SCRIPT_DEPTH deep.
+// The script is the first operand after the options (shell-invocation.mjs). It is read from the temp dir, from any path outside every
+// adopted repo, and from a script inside one that is untracked, changed since its commit or under a build-output folder (an agent can
+// write those itself); only a committed, unchanged, tracked script stays unjudged. Closed by default: an ambiguous hit (the gate
+// refuses) stands for arguments that name no script, a script path a variable or a substitution supplies, a script that cannot be
+// read and a chain of scripts run more than MAX_SCRIPT_DEPTH deep.
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { unreadHit } from './code-fed-hits.mjs';
+import { gitTry } from './exec.mjs';
 import { adopted, gitRootOfFileChecked } from './paths.mjs';
 import { commandCwd } from './shell-cwd.mjs';
 import { toPath } from './shell-segments.mjs';
 import { shellInvocation } from './shell-invocation.mjs';
+import { pathOperands } from './quoted-operands.mjs';
 
 export const SHELL_INTERPRETER = /^(?:bash|sh|zsh|dash|ksh)$/i;
 const MAX_SCRIPT_DEPTH = 3;
 const SPAN_LENGTH = 80;
 const UNNAMEABLE = /[$`]/;
+const BUILD_OUTPUT = /(?:^|\/)(?:node_modules|vendor|\.venv|venv|dist|build|target|out|obj|\.cache|tmp|temp)\//;
 
 const unquoted = (word) => word.replace(/^["']|["']$/g, '');
 const refuse = (ctx, reason, trigger) => [unreadHit(ctx.ambiguous, { reason, at: 0, span: trigger.slice(0, SPAN_LENGTH), trigger })];
@@ -32,23 +38,33 @@ const underTemp = (abs) => {
   return !rel.startsWith('..') && !isAbsolute(rel);
 };
 
-/** { body } of a script the scan may read, { skip } for one in an adopted repo, { unread } for one it may read and cannot. */
+/** True for a script the repo's own history holds: tracked, unchanged, and outside every build-output folder (an agent writes those itself). */
+function committedScript(real, root) {
+  const rel = relative(root, real).replace(/\\/g, '/');
+  if (BUILD_OUTPUT.test(rel)) return false;
+  if (!gitTry(['ls-files', '--error-unmatch', '--', rel], root).ok) return false;
+  const status = gitTry(['status', '--porcelain', '--untracked-files=no', '--', rel], root);
+  return status.ok && status.out.trim() === '';
+}
+
+/** { body } of a script the scan may read, { skip } for a committed one in an adopted repo, { unread } for one it may read and cannot. */
 function readScriptFile(path, ctx) {
   const injected = ctx.readScript(path);
   if (injected) return { body: injected };
   try {
     const abs = resolve(ctx.cwd || process.cwd(), toPath(path));
     const real = existsSync(abs) ? realpathSync.native(abs) : abs;
-    if (!underTemp(real) && adopted(gitRootOfFileChecked(real))) return { skip: true };
+    const root = underTemp(real) ? '' : gitRootOfFileChecked(real);
+    if (adopted(root) && committedScript(real, root)) return { skip: true };
     return { body: readFileSync(real, 'utf8') };
   } catch {
     return { unread: true };
   }
 }
 
-export function shellScriptHits(rest, ctx, scan) {
+export function shellScriptHits(rest, ctx, scan, argText = '') {
   const depth = ctx.scriptDepth || 0;
-  const invocation = shellInvocation(rest.map((r) => unquoted(r.w)));
+  const invocation = shellInvocation(pathOperands(argText, rest.map((r) => unquoted(r.w)), ctx.shell));
   const named = rest.map((r) => r.w).join(' ');
   if (invocation.inline || invocation.stdin) return [];
   if (invocation.broken) return refuse(ctx, 'a shell whose arguments name no script file the scan can identify', named);

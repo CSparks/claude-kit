@@ -70,6 +70,11 @@ const REFUSED = [
   ['git merge-file with no file operand', 'git merge-file'],
   ['git merge-file with only valued options', 'git merge-file -L ours'],
   ['git merge-file whose target a variable supplies', 'git merge-file $TARGET base.cpp other.cpp'],
+  ['--object-id as the value of -L', 'git merge-file -L --object-id src/a.cpp base.cpp other.cpp'],
+  ['--object-id as the value of --diff-algorithm', 'git merge-file --diff-algorithm --object-id src/a.cpp base.cpp other.cpp'],
+  ['--object-id as the value of --marker-size', 'git merge-file --marker-size --object-id src/a.cpp base.cpp other.cpp'],
+  ['--object-id after the -- that ends the options', 'git merge-file -- src/a.cpp --object-id base.cpp'],
+  ['--stdout as the value of -L', 'git merge-file -L --stdout src/a.cpp base.cpp other.cpp'],
 ];
 for (const [name, command] of REFUSED) check(`refused: ${name}`, hits(command).length > 0, command);
 
@@ -82,7 +87,7 @@ const PASSED = [
   ['a shell with no arguments', 'bash'],
   ['a shell that reads stdin', 'bash -s'],
   ['the -o value is not the script', 'bash -o pipefail /s/build.sh'],
-  ['a script in an adopted repo (a later ruling)', 'bash scripts/build.sh'],
+  ['git merge-file --object-id after a -L label', 'git merge-file -L x --object-id aaaa bbbb cccc'],
   ['git merge-file with labels and -p', 'git merge-file -L a -L b -L c -p src/a.cpp base.cpp other.cpp'],
   ['git merge-file --object-id', 'git merge-file --object-id aaaa bbbb cccc'],
   ['git merge-file in a commit message after -m', 'git commit -m "git merge-file -L x src/a.cpp"'],
@@ -132,9 +137,35 @@ try {
   writeFileSync(script, 'echo hi > target/log.txt\n');
   check('the gate passes that script when it writes only build output', moved(`bash ${script}`).status === 0);
   check('the gate refuses a script outside every repo that does not exist', moved(`bash ${join(scratch, 'gone.sh').replace(/\\/g, '/')}`).status === 2);
-  const inside = join(repo, 'merge_in_repo.sh').replace(/\\/g, '/');
-  writeFileSync(inside, 'git merge-file src/a.cpp base.cpp other.cpp\n');
-  check('the gate leaves a script inside an adopted repo unjudged', moved(`bash ${inside}`).status === 0);
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo, stdio: 'ignore' });
+  const inRepo = (name) => join(repo, name).replace(/\\/g, '/');
+  const MERGE = 'git merge-file src/a.cpp base.cpp other.cpp\n';
+  const tracked = inRepo('merge_tracked.sh');
+  writeFileSync(tracked, MERGE);
+  git('add', 'merge_tracked.sh');
+  git('commit', '-q', '-m', 'init');
+  check('the gate leaves a committed, unchanged script of an adopted repo unjudged', moved(`bash ${tracked}`).status === 0);
+  writeFileSync(tracked, `${MERGE}echo more\n`);
+  check('the gate judges a tracked script changed since its commit', moved(`bash ${tracked}`).status === 2);
+  git('checkout', '--', 'merge_tracked.sh');
+  const untracked = inRepo('merge_untracked.sh');
+  writeFileSync(untracked, MERGE);
+  check('the gate judges an untracked script inside an adopted repo', moved(`bash ${untracked}`).status === 2);
+  mkdirSync(join(repo, 'target'));
+  const built = inRepo('target/merge_built.sh');
+  writeFileSync(built, MERGE);
+  check('the gate judges an untracked script under target/', moved(`bash ${built}`).status === 2);
+  git('add', '-f', 'target/merge_built.sh');
+  git('commit', '-q', '-m', 'force');
+  check('the gate judges a script under target/ even when tracked', moved(`bash ${built}`).status === 2);
+  check('the gate refuses a script of an adopted repo that does not exist', moved(`bash ${inRepo('gone.sh')}`).status === 2);
+  const spaced = mkdtempSync(join(tmpdir(), 'kit shell script spaced ')).replace(/\\/g, '/');
+  writeFileSync(`${spaced}/merge.sh`, MERGE);
+  writeFileSync(`${spaced}/quiet.sh`, 'echo hello\n');
+  const realHits = (command) => shellSourceWrites(command, { shell: 'bash' }).filter((h) => !h.outsideTo);
+  check('a quoted script path with a space is one operand: its merge-file is refused', realHits(`bash "${spaced}/merge.sh"`).some((h) => h.path === 'src/a.cpp'));
+  check('a quoted script path with a space that only prints passes', realHits(`bash "${spaced}/quiet.sh" one two`).length === 0);
+  rmSync(spaced, { recursive: true, force: true });
   rmSync(elsewhere, { recursive: true, force: true });
   rmSync(scratch, { recursive: true, force: true });
 } finally {

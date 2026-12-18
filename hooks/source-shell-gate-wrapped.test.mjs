@@ -12,9 +12,12 @@
 
 import { AMBIGUOUS, BLOCK, DOC_DIFF, PASS, SRC_DIFF, STORE_DIFF, heredoc, wrappedHarness } from './source-shell-gate-wrapped-harness.mjs';
 
-const { ok, src, store, finish } = wrappedHarness('source-shell-gate-wrapped');
+import { writeFileSync } from 'node:fs';
+
+const { ok, src, store, finish, scratch } = wrappedHarness('source-shell-gate-wrapped');
 
 try {
+  writeFileSync(`${scratch}/hello.sh`, 'echo hello\n');
   const ambiguousBlocks = [
     ['sudo patch', heredoc('sudo patch -p1', SRC_DIFF)],
     ['timeout 5 patch', heredoc('timeout 5 patch -p0', SRC_DIFF)],
@@ -81,7 +84,7 @@ try {
     ['bash -c git apply of a diff that names no source', heredoc('bash -c "git apply"', DOC_DIFF)],
     ['bash -c git am --abort', 'bash -c "git am --abort"'],
     ['bash -c grep patch', 'bash -c "grep -n patch src/ui/Main.h"'],
-    ['bash script.sh (no -c string)', 'bash scripts/build.sh'],
+    ['bash script.sh (no -c string): a scratch script that only prints', `bash "${scratch}/hello.sh"`],
     ['bash -c git status', 'bash -c "git status"'],
     ['eval echo', 'eval "echo patch"'],
   ];

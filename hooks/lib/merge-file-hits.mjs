@@ -29,10 +29,12 @@ const wordsOf = (text) => {
 function operandsOf(operands) {
   const files = [];
   let stdout = false;
+  let objectId = false;
   for (let i = 0; i < operands.length; i += 1) {
     const word = operands[i];
     if (word === '--') { files.push(...operands.slice(i + 1)); break; }
     if (word === '--stdout') { stdout = true; continue; }
+    if (word === '--object-id') { objectId = true; continue; }
     if (VALUED_LONG.has(word)) { i += 1; continue; }
     if (word.startsWith('--')) continue;
     if (!SHORT_CLUSTER.test(word)) { files.push(word); continue; }
@@ -44,7 +46,7 @@ function operandsOf(operands) {
       break;
     }
   }
-  return { files, stdout };
+  return { files, stdout, objectId };
 }
 
 export function mergeFileHits(text, ctx) {
@@ -56,9 +58,8 @@ export function mergeFileHits(text, ctx) {
   while (at < words.length && words[at].startsWith('-')) at += GIT_OPTIONS_WITH_VALUE.has(words[at]) ? 2 : 1;
   if (words[at] !== SUBCOMMAND) return [];
   const operands = words.slice(at + 1);
-  if (operands.includes('--object-id')) return [];
-  const { files, stdout } = operandsOf(operands);
-  if (stdout) return [];
+  const { files, stdout, objectId } = operandsOf(operands);
+  if (stdout || objectId) return [];
   const target = files[0] || '';
   if (!target || UNNAMEABLE.test(target)) {
     return [unreadHit(ctx.ambiguous, { reason: 'git merge-file with no file operand the scan can name', at: 0, span: text.slice(0, SPAN_LENGTH), trigger: 'git merge-file' })];

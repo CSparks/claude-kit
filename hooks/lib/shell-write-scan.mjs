@@ -162,7 +162,7 @@ function judgeTool(tool, rest, text, ctx, argText) {
     const resolved = shellWords(argText, ctx.shell).map((word) => word.value);
     return editsInPlace(tool, [...operands, ...resolved], text) ? paths().map(hit).find(Boolean) || null : null;
   }
-  if (SHELL_INTERPRETER.test(tool)) return shellScriptHits(rest, ctx, scanAllShellWrites);
+  if (SHELL_INTERPRETER.test(tool)) return shellScriptHits(rest, ctx, scanAllShellWrites, argText);
   if (!INTERPRETER.test(tool)) return null;
   const isNode = /^node$/i.test(tool);
   const inline = rest.find((r) => INLINE_FLAG.test(r.w) || (isNode && isNodeInlineFlag(r.w)));
