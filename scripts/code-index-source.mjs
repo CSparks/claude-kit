@@ -11,6 +11,7 @@ import { frameworkRoots } from './q-framework.mjs';
 import { classify } from './code-index-extract.mjs';
 
 const MAX_BYTES = 1_500_000;
+const GITIGNORE = '.gitignore';
 const AI_STORES = ['tickets', 'decisions', 'notes', 'questions', 'inbox'];
 const GIT_BUFFER = 1 << 28;
 const OID_HEADER = '# branch.oid ';
@@ -66,14 +67,22 @@ export function changedPaths(roots, prev, cur) {
     if (!before) return null; // a root the index has never seen: list it whole
     const now = cur[r.prefix];
     for (const p of [...before.dirty, ...now.dirty]) set.add(r.prefix + p);
+    // An ignore file that turned dirty, turned clean or moved with HEAD can hide whole trees git then never reports:
+    // list the roots whole so their rows go. One that stays dirty across refreshes does not re-list every call.
+    const ignoreFlip = (p) => isIgnoreFile(p) && before.dirty.includes(p) !== now.dirty.includes(p);
+    if ([...before.dirty, ...now.dirty].some(ignoreFlip)) return null;
     if (before.head && before.head !== now.head) {
       const diff = git(r.dir, ['diff', '--name-only', '-z', '--no-renames', before.head, now.head]);
       if (diff === null) return null;
-      for (const p of diff.split('\0').filter(Boolean)) set.add(r.prefix + p);
+      const moved = diff.split('\0').filter(Boolean);
+      if (moved.some(isIgnoreFile)) return null;
+      for (const p of moved) set.add(r.prefix + p);
     }
   }
   return set;
 }
+
+const isIgnoreFile = (p) => p.split('/').pop() === GITIGNORE;
 
 /** One record for `rel`, or null when it is not (or no longer) indexable. */
 export function describe(root, rel) {

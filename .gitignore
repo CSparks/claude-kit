@@ -14,6 +14,10 @@ CLAUDE.local.md
 # second; a committed running-line from another machine would be a lie, not history
 .ai/agents-progress.jsonl
 
+# agent scratch and broker run records: briefs send probes, logs and sweep copies to target/ (KIT-T1360); untracked
+# and unignored, q indexed all of it as source
+/target/
+
 # design-mockup scratch from the visual companion
 .superpowers/
 

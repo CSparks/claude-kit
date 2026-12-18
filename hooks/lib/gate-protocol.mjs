@@ -34,7 +34,8 @@ import { WORKER_CHECK, DEFAULT_WRITER_CAP } from '../dispatch-worker.mjs';
 import { BUNDLE_CHECK, SPEAKER_CHECK, STANDALONE_CHECK, WAIT_CHECK, WAIT_MAX_SECONDS, BRIEF_CHECK, GROUNDED_CHECK,GROUNDED_CLAUSE_MIN_RARE, GROUNDED_CLAUSE_RARE_SHARE, GROUNDED_CLAUSE_SCORE, GROUNDED_CLAUSE_SHARED, GROUNDED_MIN_SHARED, GROUNDED_MIN_TITLE, GROUNDED_MIN_WORD, GROUNDED_PER_OPTION, READY_CHECK, REASK_CHECK, IDS_CHECK, RECOMMENDED_MARKER, IDS_MIN_HITS, REASK_WINDOW_DAYS } from './question-checks.mjs';
 import { BRIEF_MIN_WORDS, BRIEF_RULE } from './question-brief.mjs';
 import { KEPT_SUMMARY_FIX } from './question-summary-kept.mjs';
-import { SUMMARY_KEPT_CHECK } from './question-checks.mjs';
+import { SUMMARY_KEPT_CHECK, SUMMARY_ONLY_CHECK } from './question-checks.mjs';
+import { SUMMARY_ONLY_RULE } from './question-summary-only.mjs';
 import { STANDALONE_RULE } from './question-standalone.mjs';
 import { DELETE_RULE, RESTORE_TREE_FORM } from './delete-guidance.mjs';
 import { PATH_RESTORE_CHECK } from '../dispatch-path-restore.mjs';
@@ -115,6 +116,7 @@ export const GATES = {
       { check: STANDALONE_CHECK, wants: [`${STANDALONE_RULE}; judged before the call on the questionnaire alone, and the dry run shows it`], tokens: [] },
       { check: 'quiet-hours', wants: ['no questionnaire between quiet_hours in .ai/config.yml (default 23:00 to 09:00 local time, RDG-D277): do the work that needs no feedback, decide reversible choices and record them, park the rest; a question only he can answer in an emergency carries the tag, unless quiet_hours_emergency is false'], tokens: [T.emergency] },
       { check: SUMMARY_KEPT_CHECK, wants: [`before the call: a summary of at least ${BRIEF_MIN_WORDS} words kept by a dry run for the SAME questions (KIT-T2034): ${KEPT_SUMMARY_FIX}. The hook shows that kept summary to Chris above the dialog, so he sees it whatever Claude Code stores of the prose above the call; a call with none kept is refused. The kept summary lasts 60 minutes; changing a question line or option label needs a new dry run`], tokens: [] },
+      { check: SUMMARY_ONLY_CHECK, wants: [`${SUMMARY_ONLY_RULE}; the dry run and the live call refuse a kept summary that reports a refusal, a slip, a triage verdict, a kit bug filed or a landing receipt, and the audit after the call reports such text above it`], tokens: [] },
       { check: BRIEF_CHECK, wants: [`summary first, then the questionnaire (KIT-D153): ${BRIEF_RULE}. Only text or narration between the last tool call (or answer) and this call counts: a summary earlier in the turn, before other tool calls, does not; no wording or labels are required. The summary block lives ONLY above the call (RDG-D145, KIT-D173): no question embeds or repeats it (each question still names what it decides and each option its effect on an example, KIT-D182). Judged AFTER the call by a PostToolUse audit (Stop is the backstop): a summary that is missing, under the bar, or stored only as a narration copy is a process failure (KIT-D182): it is filed in the kit store and reported to you. Missing or short: re-ask with the summary as reply text. Narration copy only: Claude Code can store prose written above a tool call as a short narration rewrite whatever the writer meant (KIT-T1747), so restate the whole summary in the turn's closing reply (a message with no tool call, stored whole) and say whether his answer still holds.`], tokens: [] },
       { check: READY_CHECK, wants: READINESS_STANDARD, tokens: [] },
       { check: PROSE_ASK_CHECK, wants: [PROSE_ASK_WANTS], tokens: [] },
