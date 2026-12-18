@@ -45,10 +45,23 @@ function pieces(text, tokens) {
   return out;
 }
 
+// The text with each comment the lexer read blanked to spaces (offsets kept): a comment runs nothing, and its words are no command.
+// Only text whose quoting is fully resolved, and a comment with no quote character in it (a quote there is where shells disagree
+// on where the comment ends), is blanked.
+const QUOTE_CHAR = /["']/;
+function withoutComments(text, tokens) {
+  let out = text;
+  for (const token of tokens) {
+    if (token.kind !== 'comment' || QUOTE_CHAR.test(text.slice(token.start, token.end))) continue;
+    out = `${out.slice(0, token.start)}${' '.repeat(token.end - token.start)}${out.slice(token.end)}`;
+  }
+  return out;
+}
+
 export function segments(cmd, { shell = '' } = {}) {
   const text = inertText(cmd);
   const { tokens, ambiguity } = lex(text, { shell });
-  const out = pieces(text, tokens);
+  const out = pieces(ambiguity ? text : withoutComments(text, tokens), tokens);
   out.ambiguous = ambiguity !== null;
   out.ambiguity = ambiguity;
   out.text = text;

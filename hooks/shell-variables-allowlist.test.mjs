@@ -5,7 +5,7 @@
 // Run: node hooks/shell-variables-allowlist.test.mjs
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assignedValues, expandVariables } from './lib/shell-variables.mjs';
@@ -23,6 +23,8 @@ try {
   execFileSync('git', ['init', '-q'], { cwd: repo });
   mkdirSync(join(repo, '.ai'), { recursive: true });
   const scratch = tmpDir('kit scratch ').replace(/\\/g, '/');
+  mkdirSync(join(scratch, 'after'));
+  for (const script of ['run.sh', 'after/run.sh']) writeFileSync(join(scratch, script), 'true\n');
   const gate = (command, tool) => spawnHookChecked(join(HOOKS, 'source-shell-gate.mjs'), { cwd: repo, input: JSON.stringify({ tool_name: tool, tool_input: { command } }), encoding: 'utf8' }).status;
   const bashCopy = (middle) => gate(`SP="${scratch}"; ${middle}; cp src/a.cpp "$SP/b.cpp"`, 'Bash');
   const powershellCopy = (middle) => gate(`$sp = "${scratch}"; ${middle}; Copy-Item src/a.cpp "$sp\\b.cpp"`, 'PowerShell');

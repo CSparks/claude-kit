@@ -6,12 +6,14 @@
 //     expand, and the ones no segment resolves to a file are the caller's `unresolved` hits.
 // The operands are every word either reading finds: the shell's (shell-lexer.mjs, substitutions split open) and the
 // blind one that splits at every quote and bracket, so a word inside a quoted `$(...)` is judged too. An operand that
-// holds a substitution, quoted or not, is unresolved.
+// holds a substitution, quoted or not, is unresolved, except exactly a variable the command binds once to a `mktemp` it runs itself
+// (fresh-temp-names.mjs): that delete removes only what the command made.
 
 import { deleteOperandText, isStatusParameter } from './delete-operands.mjs';
 import { isPathParameter, parameterOf } from './powershell-parameter.mjs';
 import { lex, words } from './shell-lexer.mjs';
 import { expandVariables } from './shell-variables.mjs';
+import { freshTempNames, isFreshOperand } from './fresh-temp-names.mjs';
 
 const SUBSTITUTION = /\$\(/;
 const BACKTICK = '`';
@@ -42,7 +44,8 @@ function unresolvedOperands({ operands: words, substitutions }, argText, ctx) {
   const recursive = words.some((o) => (power ? RECURSIVE_POWERSHELL : RECURSIVE_BASH).test(o));
   const operands = namedOperands(words);
   const substituted = (o) => SUBSTITUTION.test(o) || (!power && o.includes(BACKTICK));
-  const open = operands.filter((o) => substituted(o) || (o.includes('$') && (decidingParts(o, recursive).some((p) => p.includes('$')) || ctx.hit(o))));
+  const fresh = ctx.parts ? freshTempNames(ctx.parts, ctx.at) : new Set();
+  const open = operands.filter((o) => !isFreshOperand(o, fresh) && (substituted(o) || (o.includes('$') && (decidingParts(o, recursive).some((p) => p.includes('$')) || ctx.hit(o)))));
   const shown = [...open.map((o) => (o === '$' ? '$(...)' : o)), ...Array(substitutions).fill('$(...)')];
   if (!power && argText.includes('`')) shown.push('`...`');
   if (power && POWERSHELL_SUBEXPRESSION.test(argText)) shown.push('(...)');

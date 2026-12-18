@@ -22,6 +22,7 @@ import { adopted, gitRootOfFileChecked } from './paths.mjs';
 import { commandCwd } from './shell-cwd.mjs';
 import { toPath } from './shell-segments.mjs';
 import { shellInvocation } from './shell-invocation.mjs';
+import { expandVariables } from './shell-variables.mjs';
 import { pathOperands } from './quoted-operands.mjs';
 
 export const SHELL_INTERPRETER = /^(?:bash|sh|zsh|dash|ksh)$/i;
@@ -68,6 +69,13 @@ function readScriptFile(path, ctx) {
   }
 }
 
+/** The script operand with the variables the command assigns as one literal expanded, read as the shell reads it (quoted or not). */
+function scriptPath(script, argText, ctx) {
+  if (!script.includes('$')) return script;
+  if (!argText.includes(`"${script}"`)) return expandVariables(script, ctx.vars, ctx.shell);
+  return expandVariables(`"${script}"`, ctx.vars, ctx.shell).slice(1, -1);
+}
+
 export function shellScriptHits(rest, ctx, scan, argText = '') {
   const depth = ctx.scriptDepth || 0;
   const invocation = shellInvocation(pathOperands(argText, rest.map((r) => unquoted(r.w)), ctx.shell));
@@ -75,9 +83,10 @@ export function shellScriptHits(rest, ctx, scan, argText = '') {
   if (invocation.inline || invocation.stdin) return [];
   if (invocation.broken) return refuse(ctx, 'a shell whose arguments name no script file the scan can identify', named);
   if (invocation.script === null) return [];
-  if (UNNAMEABLE.test(invocation.script)) return refuse(ctx, 'a shell script whose path a variable or a substitution supplies', named);
+  const script = scriptPath(invocation.script, argText, ctx);
+  if (UNNAMEABLE.test(script)) return refuse(ctx, 'a shell script whose path a variable or a substitution supplies', named);
   if (depth >= MAX_SCRIPT_DEPTH) return refuse(ctx, 'shell scripts run more than three deep', named);
-  const read = readScriptFile(invocation.script, ctx);
+  const read = readScriptFile(script, ctx);
   if (read.skip) return [];
   if (read.unread) return refuse(ctx, 'a shell script the scan cannot read', named);
   const options = { hit: ctx.hit, codeHit: ctx.codeHit, readScript: ctx.readScript, ambiguous: ctx.ambiguous, judgeMoveSources: ctx.judgeMoveSources, exemptByDestination: ctx.exemptByDestination, removals: ctx.removals, shell: 'bash', cwd: ctx.cwd, scriptDepth: depth + 1 };
