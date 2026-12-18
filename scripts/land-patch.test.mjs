@@ -1,11 +1,16 @@
 // land-patch.test.mjs — the land-patch verb (KIT-T2069): a backed-up patch lands only when its sha256 matches the backup manifest,
 // only for the included paths, with conflicts printed whole and untracked files copied without overwriting. Run: node scripts/land-patch.test.mjs
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, git, reporter, repo, TMP_REG, tmpDir } from '../hooks/test-harness.mjs';
 import { CHANGED, runVerb, scenario, TRACKED, UNTRACKED, writeManifest } from '../hooks/land-patch-fixture.mjs';
 import { includeMatcher, parseLandPatchArgs } from './land-patch/args.mjs';
+import { ageProblem, backupRoots } from './land-patch/manifest.mjs';
+
+const HOUR_MS = 60 * 60 * 1000;
+const HOURS_AHEAD = 3;
+const FUTURE = new Date(Date.now() + HOURS_AHEAD * HOUR_MS);
 
 process.env.CLAUDE_KIT_REGISTRY = TMP_REG;
 process.env.CLAUDE_KIT_TURN_STATE = tmpDir('land-state-');
@@ -127,6 +132,36 @@ try {
   ok('with no backup root recorded nothing lands', runVerb(s18.d, [s18.patch, '--include', 'src/*'], { roots: [] }).code === 1);
   const young = runVerb(s18.d, [s18.patch, '--include', 'src/*'], { now: Date.now() });
   ok('a manifest made within the hour (a running session\'s) vouches for nothing', young.code === 1 && /less than 60 minutes old/.test(young.err) && status(s18.d) === '');
+
+  const s20 = scenario();
+  utimesSync(s20.patch, FUTURE, FUTURE);
+  const touchedPatch = runVerb(s20.d, [s20.patch, ...all(s20)]);
+  ok('a patch whose modification time is recent is refused, though its creation time is old enough', touchedPatch.code === 1 && /tracked\.patch is less than 60 minutes old/.test(touchedPatch.err) && status(s20.d) === '');
+
+  const s21 = scenario();
+  utimesSync(join(s21.untracked, 'src', 'new.mjs'), FUTURE, FUTURE);
+  const touchedFile = runVerb(s21.d, [s21.patch, ...all(s21)]);
+  ok('an untracked file made or changed within the hour is refused and nothing is written', touchedFile.code === 1 && /new\.mjs is less than 60 minutes old/.test(touchedFile.err) && untouched(s21.d, ['src/a.mjs']) && !existsSync(join(s21.d, 'docs', 'new.md')));
+
+  const s22 = scenario();
+  utimesSync(join(s22.unit, 'manifest.txt'), FUTURE, FUTURE);
+  ok('a manifest whose modification time is recent is refused', /manifest\.txt is less than 60 minutes old/.test(runVerb(s22.d, [s22.patch, ...all(s22)]).err));
+
+  const created = Date.now() - 2 * HOUR_MS;
+  const aged = { birthtimeMs: created, mtimeMs: created, ctimeMs: created };
+  ok('a file with every time old enough passes the age check', ageProblem('f', aged, Date.now()) === '');
+  ok('the newest of creation, modification and change time sets the age', [{ mtimeMs: Date.now() }, { ctimeMs: Date.now() }].every((recent) => /less than 60 minutes/.test(ageProblem('f', { ...aged, ...recent }, Date.now()))));
+  ok('a file system that records no creation time vouches for nothing', /no creation time/.test(ageProblem('f', { ...aged, birthtimeMs: 0 }, Date.now())));
+
+  const evil = tmpDir('land-evil-');
+  mkdirSync(join(evil, '.claude'), { recursive: true });
+  writeFileSync(join(evil, '.claude', 'claude-kit-projects.json'), JSON.stringify({ backupRoots: [evil] }));
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  Object.assign(process.env, { HOME: evil, USERPROFILE: evil });
+  const underEnvironment = backupRoots();
+  Object.entries(saved).forEach(([name, value]) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+  ok('the backup roots come from the account home: a HOME or USERPROFILE a caller sets redirects nothing', !underEnvironment.includes(evil));
+  ok('the registry read is the one in the home it is given', backupRoots({ home: evil }).includes(evil));
 
   const s19 = scenario();
   process.env.GIT_DIR = join(tmpDir('land-gitdir-'), 'nope');

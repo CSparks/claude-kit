@@ -30,7 +30,7 @@ import { isMain } from './is-main.mjs';
 import { applyPatch, patchTargets, scrubGitEnv } from './land-patch/apply.mjs';
 import { includeMatcher, parseLandPatchArgs } from './land-patch/args.mjs';
 import { landingCheckout } from './land-patch/checkout.mjs';
-import { entryKey, trustedManifest, verifyBytes } from './land-patch/manifest.mjs';
+import { ageProblem, entryKey, trustedManifest, verifyBytes } from './land-patch/manifest.mjs';
 import { copyUntracked, destinationProblem, planUntracked } from './land-patch/untracked.mjs';
 
 const SHOWN = 25;
@@ -50,7 +50,8 @@ function preflight(args, cwd, trust) {
   const trusted = trustedManifest(args.patch, trust);
   if (trusted.problem) return { problems: [trusted.problem] };
   const { manifest } = trusted;
-  const patchProblem = verifyBytes(manifest, args.patch, bytes);
+  const now = trust.now ?? Date.now();
+  const patchProblem = ageProblem(args.patch, statSync(args.patch), now) || verifyBytes(manifest, args.patch, bytes);
   if (patchProblem) return { problems: [patchProblem] };
   const matches = includeMatcher(args.includes);
   const targets = patchTargets({ root: checkout.root, bytes, includes: args.includes });
@@ -58,7 +59,7 @@ function preflight(args, cwd, trust) {
   let untracked = { copy: [], same: [], conflicts: [], problems: [] };
   if (args.untrackedFrom) {
     if (entryKey(manifest, args.untrackedFrom).startsWith('./..')) problems.push(`${args.untrackedFrom} is outside the backup folder ${manifest.dir}`);
-    else untracked = planUntracked({ dir: args.untrackedFrom, root: checkout.root, realRoot: checkout.root, manifest, matches });
+    else untracked = planUntracked({ dir: args.untrackedFrom, root: checkout.root, realRoot: checkout.root, manifest, matches, now });
   }
   problems.push(...untracked.problems);
   if (!targets.length && !untracked.copy.length && !untracked.same.length && !untracked.conflicts.length) problems.push(`no path of the patch${args.untrackedFrom ? ' or the untracked folder' : ''} matches ${args.includes.join(' ')}`);

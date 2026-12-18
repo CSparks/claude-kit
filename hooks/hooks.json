@@ -18,6 +18,10 @@
       {
         "matcher": "Bash|PowerShell",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/compat-run.mjs\" commit-gate.mjs" }]
+        },
+        {
+          "matcher": "Write|Edit|Bash|PowerShell",
+          "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/compat-run.mjs\" registry-guard.mjs" }]
       },
       {
         "matcher": "Bash|PowerShell",
