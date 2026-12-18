@@ -44,14 +44,14 @@ check('refused: echo with a backtick that copies the script', hits('echo `cp /tm
 check('refused: cat of a process substitution that copies the script', hits('cat <(cp /tmp/t/w.sh /tmp/t/b.sh) && bash /tmp/t/b.sh').length > 0);
 check('refused: ls with an output process substitution that writes the script', hits('ls >(cat > /tmp/t/b.sh) && bash /tmp/t/b.sh').length > 0);
 check('refused: a substitution whose body reads a variable it cannot expand', hits('echo "$($CMD)" && bash /tmp/t/b.sh').length > 0);
-check('passes: echo of a date substitution', hits('echo "$(date)" && bash /tmp/t/b.sh').length === 0);
-check('passes: cd to the script folder by dirname', hits('cd "$(dirname /tmp/t/b.sh)" && bash /tmp/t/b.sh').length === 0);
+check('refused: echo of a date substitution (an open word could reach the script)', hits('echo "$(date)" && bash /tmp/t/b.sh').length > 0);
+check('refused: cd to the script folder by dirname', hits('cd "$(dirname /tmp/t/b.sh)" && bash /tmp/t/b.sh').length > 0);
 
 // Finding 4: a nested script is judged against the outer command's earlier segments.
 check('refused: the outer command copies the script a nested run reads', hits('cp /tmp/t/w.sh /tmp/t/b.sh && bash /tmp/t/outer.sh').length > 0);
 check('refused: the outer command writes the script a nested run reads, behind a substitution', hits('echo x > /tmp/t/b.sh; echo $(bash /tmp/t/b.sh)').length > 0);
-check('passes: the outer command only reads the script a nested run reads', hits('cat /tmp/t/b.sh && bash /tmp/t/outer.sh').length === 0);
-check('passes: a nested run with nothing earlier', hits('bash /tmp/t/outer.sh').length === 0);
+check('refused: the outer command only reads the script a nested run reads', hits('cat /tmp/t/b.sh && bash /tmp/t/outer.sh').length > 0);
+check('passes: a nested run with nothing else in the command', hits('bash /tmp/t/outer.sh').length === 0);
 
 // A loop body runs again: a later segment of the body is an earlier one in the next iteration.
 check('refused: a for body that runs the script, then copies over it', hits('for f in a b; do bash /tmp/t/b.sh; cp /tmp/t/w.sh /tmp/t/b.sh; done').length > 0);
@@ -61,7 +61,8 @@ check('refused: the write sits in the outer loop, the run in the inner', hits('f
 check('refused: a nested script run in a loop that rewrites what it reads', hits('for f in a; do bash /tmp/t/outer.sh; cp /tmp/t/w.sh /tmp/t/b.sh; done').length > 0);
 check('refused: a later heredoc rewrite is never authored in a loop', hits("for f in a; do bash /tmp/t/b.sh; cat > /tmp/t/b.sh <<'EOF'\necho hi\nEOF\ndone").length > 0);
 check('refused: a done with no loop open pairs nothing, so the whole command counts', hits('bash /tmp/t/b.sh; done; cp /tmp/t/w.sh /tmp/t/b.sh').length > 0);
-check('passes: a loop that only reads', hits('for f in a b; do cat /tmp/t/b.sh; bash /tmp/t/b.sh; done').length === 0);
+check('refused: a loop that only reads the script too', hits('for f in a b; do cat /tmp/t/b.sh; bash /tmp/t/b.sh; done').length > 0);
+check('passes: a loop that only runs the script', hits('for f in a b; do bash /tmp/t/b.sh; done').length === 0);
 check('passes: a loop that writes another file', hits('for f in a b; do bash /tmp/t/b.sh; cp /tmp/t/w.sh /tmp/t/c.txt; done').length === 0);
 
 // Round three: order does not matter, a dash word holding a path or the name touches, a lead is trusted only when it is the real tool.
@@ -96,7 +97,21 @@ check('refused: hash -p', hits('hash -p /tmp/evil/cp ls; ls /tmp/t/b.sh; bash /t
 check('refused: enable -n', hits('enable -n test; test /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
 check('refused: a function keyword definition', hits('function ls { tee /tmp/other.txt; }; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
 check('refused: a name() definition with a space', hits('ls () { tee /tmp/other.txt; }; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
-check('passes: a bare reader with nothing shadowed', hits('ls /tmp/t/b.sh && bash /tmp/t/b.sh').length === 0);
+
+// Round five: no lead is trusted; any other segment that names the script, whatever it runs, refuses it.
+check('refused: a bare reader that names the script', hits('ls /tmp/t/b.sh && bash /tmp/t/b.sh').length > 0);
+check('refused: eval of a copy', hits('eval "cp /tmp/t/w.sh /tmp/t/b.sh"; bash /tmp/t/b.sh').length > 0);
+check('refused: builtin before a copy', hits('builtin cp /tmp/t/w.sh /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: command before a copy', hits('command cp /tmp/t/w.sh /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: source with the script as its argument', hits('source /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: BASH_ALIASES set before a reader', hits("BASH_ALIASES[ls]='cp /tmp/t/w.sh'; ls /tmp/t/b.sh; bash /tmp/t/b.sh").length > 0);
+check('refused: a lead spelled with quotes', hits("'c''p' /tmp/t/w.sh /tmp/t/b.sh; bash /tmp/t/b.sh").length > 0);
+check('refused: a quoted script operand', hits('cat "/tmp/t/b.sh"; bash /tmp/t/b.sh').length > 0);
+check('refused: the folder of the script', hits('ls /tmp/t && bash /tmp/t/b.sh').length > 0);
+check('refused: a glob that reaches the script', hits('ls /tmp/t/*.sh && bash /tmp/t/b.sh').length > 0);
+check('refused: an open variable that could reach the script', hits('ls $DIR && bash /tmp/t/b.sh').length > 0);
+check('passes: a command that only runs the script', hits('bash /tmp/t/b.sh').length === 0);
+check('passes: a script run beside a command that names something else', hits('echo hi && bash /tmp/t/quiet.sh').length === 0);
 
 // Finding 3: a link to the script is the script.
 const scratch = mkdtempSync(join(tmpdir(), 'kit-script-earlier-'));

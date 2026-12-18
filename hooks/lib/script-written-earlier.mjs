@@ -7,11 +7,11 @@
 //   writtenEarlier(script, ctx) -> boolean   true when another segment may write or touch the script
 //   ancestry(ctx) -> [{ text, vars, cwd }]   every other segment of this command and of the commands that run it, for a nested scan
 //
-// A segment touches the script when one of its words (a dash word when it holds a path separator or the file name anywhere) is the
-// script, shares its file name, holds the name, is a folder above it, is a variable or glob left open, or resolves through links
-// (symlink, hard link) to the same file. A segment whose lead is a trusted bare tool (lead-identity.mjs) that only reads touches it
-// through an output redirect alone; a substitution in a segment must itself hold only segments that touch nothing. The segment that
-// runs the script touches it only through its own output redirect.
+// A segment touches the script when one of its words, quotes removed (a dash word when it holds a path separator or the file name
+// anywhere), is the script, shares its file name, holds the name, is a folder above it, is a variable or glob left open, or resolves
+// through links (symlink, hard link) to the same file, whatever the segment's lead: no command is trusted to only read. A
+// substitution in a segment must itself hold only segments that touch nothing. The segment that runs the script touches it only
+// through its own output redirect, so a command that only runs the script is never refused.
 
 import { expandVariables } from './shell-variables.mjs';
 import { lex } from './shell-lexer.mjs';
@@ -19,12 +19,8 @@ import { commandCwd } from './shell-cwd.mjs';
 import { RUNS_TEXT } from './prose-segments.mjs';
 import { substitutionBodies } from './printer-substitutions.mjs';
 import { segments } from './shell-segments.mjs';
-import { leadTrust } from './lead-identity.mjs';
 import { aliasOf, scriptIdentity } from './script-alias.mjs';
 
-const HARMLESS_LEAD = /^(?:cat|less|more|head|tail|wc|ls|stat|file|diff|cmp|rm|chmod|touch|grep|egrep|fgrep|rg|echo|printf|test|\[|md5sum|sha\d*sum|cd|pushd|popd|mkdir|true|false|pwd|export|set|shift|exit|return|:|dirname|basename|readlink|realpath|date|uname|whoami|hostname|id|which|nproc)$/i;
-const ASSIGNMENT = /^[A-Za-z_]\w*=/;
-const CONTROL_WORD = /^(?:do|then|else|elif|if|while|until|!|\{)$/;
 const OPEN_PATH = /[$`*?[]/;
 const PATH_SEPARATOR = /[\\/]/;
 
@@ -61,13 +57,10 @@ function substitutionsInert(segment, world) {
 
 function touched(segment, world) {
   const { text, vars, cwd } = segment;
-  const { script, identity, ctx, trusted } = world;
+  const { script, identity, ctx } = world;
   if (RUNS_TEXT.test(text) && !substitutionsInert(segment, world)) return true;
   const { words, outputs } = wordsOf(text, vars, ctx.shell);
-  const lead = words.find((token) => !token.redirect && !ASSIGNMENT.test(token.value) && !CONTROL_WORD.test(token.value))?.value;
-  if (!lead) return false;
-  const readsOnly = segment.running || (trusted(lead) && HARMLESS_LEAD.test(lead));
-  return (readsOnly ? outputs : words).some((token) => touches(token.value, script, identity, cwd));
+  return (segment.running ? outputs : words).some((token) => touches(token.value, script, identity, cwd));
 }
 
 /** Every segment of the command, the outer commands' first: { text, vars, cwd, running } (running: the one that runs the script). */
@@ -87,6 +80,6 @@ export function ancestry(ctx) {
 
 export function writtenEarlier(script, ctx) {
   const all = allSegments(ctx);
-  const world = { script: slashed(script), identity: scriptIdentity(script, ctx.cwd), ctx, trusted: leadTrust(all.map((segment) => segment.text)) };
+  const world = { script: slashed(script), identity: scriptIdentity(script, ctx.cwd), ctx };
   return all.some((segment) => touched(segment, world));
 }
