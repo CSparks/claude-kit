@@ -38,13 +38,19 @@ const underTemp = (abs) => {
   return !rel.startsWith('..') && !isAbsolute(rel);
 };
 
-/** True for a script the repo's own history holds: tracked, unchanged, and outside every build-output folder (an agent writes those itself). */
+/**
+ * True for a script the repo's own history holds: HEAD has a blob at exactly that path (a literal pathspec, so a name with glob
+ * characters matches no other file) and the file's content hashes to that blob, whatever the index flags (assume-unchanged and
+ * skip-worktree hide an edit from `git status`). A script under a build-output folder is never committed work: an agent writes those.
+ */
 function committedScript(real, root) {
   const rel = relative(root, real).replace(/\\/g, '/');
   if (BUILD_OUTPUT.test(rel)) return false;
-  if (!gitTry(['ls-files', '--error-unmatch', '--', rel], root).ok) return false;
-  const status = gitTry(['status', '--porcelain', '--untracked-files=no', '--', rel], root);
-  return status.ok && status.out.trim() === '';
+  const listed = gitTry(['ls-files', '-z', '--', `:(literal)${rel}`], root);
+  if (!listed.ok || listed.out !== `${rel}\0`) return false;
+  const committed = gitTry(['rev-parse', '--verify', '-q', `HEAD:${rel}`], root);
+  const current = gitTry(['hash-object', '--', real], root);
+  return committed.ok && current.ok && committed.out.trim() !== '' && committed.out.trim() === current.out.trim();
 }
 
 /** { body } of a script the scan may read, { skip } for a committed one in an adopted repo, { unread } for one it may read and cannot. */
