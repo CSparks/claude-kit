@@ -75,6 +75,7 @@ import { inertArgumentFunctions, isFunctionCall } from './inert-argument-functio
 import { AWK_TOOL, IN_PLACE_TOOL, awkInPlaceText, editsInPlace } from './in-place-edit.mjs';
 import { SHELL_INTERPRETER, shellScriptHits } from './shell-script-hits.mjs';
 import { mergeFileHits } from './merge-file-hits.mjs';
+import { ancestry } from './script-written-earlier.mjs';
 
 // Every run of characters outside whitespace, quotes, backticks, operators, brackets and angle brackets, with its start.
 const wordsIn = (text) => words(text, { blind: true }).map((word) => ({ w: word.raw, at: word.start }));
@@ -92,7 +93,7 @@ const FEEDS_A_SHELL = /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|pwsh|powershell)\b|\
 const printsOnly = (leader, text, raw) => PRINTER.test(leader) && !FEEDS_A_SHELL.test(String(raw || text));
 const POWERSHELL = 'powershell';
 // A substitution body runs where its segment runs: the variables and leader values the segment reads are the body's too.
-const substitutionHits = (text, ctx) => substitutionBodies(text).flatMap((body) => scanAllShellWrites(body, { ...ctx, outer: { vars: ctx.vars, leaders: ctx.leaders } })
+const substitutionHits = (text, ctx) => substitutionBodies(text).flatMap((body) => scanAllShellWrites(body, { ...ctx, ancestors: ancestry(ctx), outer: { vars: ctx.vars, leaders: ctx.leaders } })
   .map((found) => ({ ...found, from: found.from || commandCwd(body, ctx.cwd, { upto: found.segment, shell: ctx.shell }) })));
 const DELETE_CMD =/^(?:rm|del|erase|unlink|remove-item)$/i;
 const MOVE_CMD = /^(?:mv|move-item)$/i;
@@ -285,7 +286,7 @@ const ambiguousWrite = (text, hit, cwd, removals, readPieces = null) => {
 };
 
 export function scanAllShellWrites(command, options) {
-  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false, scriptDepth = 0, cwd: startDir = process.cwd() } = options;
+  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false, scriptDepth = 0, ancestors = [], cwd: startDir = process.cwd() } = options;
   const parts = segments(String(command || ''), { shell });
   const text = parts.text;
   if (parts.ambiguous && ambiguous) {
@@ -295,7 +296,7 @@ export function scanAllShellWrites(command, options) {
   const blind = (found, dir, readPieces) => ambiguousWrite(found, hit, dir, removals, readPieces);
   const authored = codeFed ? [] : writtenScriptHits(String(command || ''), parts, options, scanAllShellWrites, startDir, blind);
   if (!codeFed && feedsCode(text, shell, String(command || ''))) return [...authored, ...codeFedHits(text, options, scanAllShellWrites, blind)];
-  const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, scriptDepth, parts, raw: String(command || '') };
+  const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, scriptDepth, ancestors, startDir, parts, raw: String(command || '') };
   const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
   const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);
   const all = [...parts];

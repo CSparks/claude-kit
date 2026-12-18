@@ -23,7 +23,7 @@ import { commandCwd } from './shell-cwd.mjs';
 import { toPath } from './shell-segments.mjs';
 import { shellInvocation } from './shell-invocation.mjs';
 import { expandVariables } from './shell-variables.mjs';
-import { writtenEarlier } from './script-written-earlier.mjs';
+import { ancestry, writtenEarlier } from './script-written-earlier.mjs';
 import { pathOperands } from './quoted-operands.mjs';
 
 export const SHELL_INTERPRETER = /^(?:bash|sh|zsh|dash|ksh)$/i;
@@ -93,6 +93,6 @@ export function shellScriptHits(rest, ctx, scan, argText = '') {
   const read = readScriptFile(script, ctx);
   if (read.skip) return [];
   if (read.unread) return refuse(ctx, 'a shell script the scan cannot read', named);
-  const options = { hit: ctx.hit, codeHit: ctx.codeHit, readScript: ctx.readScript, ambiguous: ctx.ambiguous, judgeMoveSources: ctx.judgeMoveSources, exemptByDestination: ctx.exemptByDestination, removals: ctx.removals, shell: 'bash', cwd: ctx.cwd, scriptDepth: depth + 1 };
+  const options = { hit: ctx.hit, codeHit: ctx.codeHit, readScript: ctx.readScript, ambiguous: ctx.ambiguous, judgeMoveSources: ctx.judgeMoveSources, exemptByDestination: ctx.exemptByDestination, removals: ctx.removals, shell: 'bash', cwd: ctx.cwd, scriptDepth: depth + 1, ancestors: ancestry(ctx) };
   return scan(read.body, options).map((found) => ({ ...found, from: found.from || commandCwd(read.body, ctx.cwd, { upto: found.segment, shell: 'bash' }) }));
 }
