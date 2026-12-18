@@ -20,6 +20,7 @@ import { revRows } from './q-rev.mjs';
 import { dropLegacy, legacyTest } from './q-legacy.mjs';
 import { multilineRegex, multilineSpans, renderSpans } from './q-multiline.mjs';
 import { answerHeader, wholeHitTester } from './q-code-rank.mjs';
+import { queryBudgetMs, stoppedRow } from './q-time-limit.mjs';
 
 export const DEFAULT_LIMIT = 40;
 const MIN_LITERAL = 3;
@@ -255,7 +256,11 @@ async function codeVerb(root, text, flags, refresh) {
   const candidates = (await candidatesFor(idx, text, flags, kinds)).filter((c) => !dropped(c.path));
   const abs = idx.handle ? null : new Map(idx.files.map((f) => [f.rel, f.abs]));
   const perFile = [];
+  const deadline = Date.now() + queryBudgetMs();
+  let read = 0;
   for (const c of candidates) {
+    if (Date.now() >= deadline) break;
+    read++;
     let body;
     try { body = c.body ?? readFileSync(abs.get(c.path), 'utf8'); } catch { continue; }
     if (spanRe) {
@@ -274,13 +279,14 @@ async function codeVerb(root, text, flags, refresh) {
     for (const r of defs) defLines.add(`${r.path}:${r.line}`);
   }
   idx.handle?.close();
-  if (!perFile.length) return emptyResult(root, text, flags, refresh, memFilter(idx.files, flags, kinds).length);
+  const stopped = read < candidates.length ? [stoppedRow(read, candidates.length)] : [];
+  if (!perFile.length) return stopped.length ? stopped : emptyResult(root, text, flags, refresh, memFilter(idx.files, flags, kinds).length);
   if (defLines.size) for (const f of perFile) f.rank = f.hits.some((i) => defLines.has(`${f.path}:${i + 1}`)) ? 0 : 1;
   const rank = (f) => f.rank ?? 1;
   perFile.sort((a, b) => rank(a) - rank(b) || b.whole - a.whole || b.hits.length - a.hits.length || byName(a.path, b.path));
-  if (flags.filesOnly || flags.count) return perFile.map((f) => ({ loc: f.path, text: flags.count ? String(f.hits.length) : `${f.hits.length} hit(s)` }));
-  if (spanRe) return renderSpans(perFile, flags, { clip, splitLines });
-  return renderHits(perFile, flags, flags.only ? buildExtractor(text, flags) : null);
+  if (flags.filesOnly || flags.count) return [...stopped, ...perFile.map((f) => ({ loc: f.path, text: flags.count ? String(f.hits.length) : `${f.hits.length} hit(s)` }))];
+  if (spanRe) return [...stopped, ...renderSpans(perFile, flags, { clip, splitLines })];
+  return [...stopped, ...renderHits(perFile, flags, flags.only ? buildExtractor(text, flags) : null)];
 }
 
 // Alternatives of a grep-style pattern typed without --regex (`a\|b`, `a|b`), or null.
@@ -461,8 +467,9 @@ export async function codeVerbRows(cmd, args, root, refresh = refreshIndex, { sc
   const rows = await answerRows(cmd, args, root, refresh, scanDisk);
   if (rows.some((r) => r.fallback)) return rows;
   const scanned = rows.some((r) => r.scanned);
-  const plain = scanned ? rows.map(({ scanned: _marker, ...r }) => r) : rows;
-  if (plain.some((r) => r.loc)) return plain;
+  const stopped = rows.some((r) => r.stopped);
+  const plain = scanned || stopped ? rows.map(({ scanned: _scan, stopped: _stop, ...r }) => r) : rows;
+  if (stopped || plain.some((r) => r.loc)) return plain;
   if (scanned) return [...plain, ...emptyHint()];
   const missing = uncheckedFrameworks(root);
   const names = missing.map((m) => `${m.name} (${m.path})`).join(', ');

@@ -1,6 +1,7 @@
 // q-client.mjs — the thin front of q.mjs (KIT-T290): answer `q code|sym|file` through the
 // resident server (q-server.mjs) when one is up, else start one detached and let the caller
-// answer in-process this once. Imports builtins and q-server-proto/q-print only.
+// answer in-process this once; a server that has not answered within the wait limit is left the same way
+// (q-time-limit.mjs). Imports builtins and q-server-proto/q-print/q-time-limit only.
 //
 // CLAUDE_KIT_Q_SERVER=off disables both the lookup and the auto-start.
 
@@ -9,19 +10,23 @@ import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { endpoint, kitEnv, SERVED_VERBS, stamp } from './q-server-proto.mjs';
 import { printRows } from './q-print.mjs';
+import { serverWaitMs, serverWaitNote } from './q-time-limit.mjs';
 
 const SERVER = join(import.meta.dirname, 'q-server.mjs');
 const FLAG_VALUES = new Set(['--root']);
 
-function ask(request, path) {
+// The server's reply, or { busy } when it has not answered within the wait limit (the socket is then dropped).
+function ask(request, path, waitMs = serverWaitMs()) {
   return new Promise((resolve) => {
     const sock = createConnection(path);
     let buf = '';
+    const timer = setTimeout(() => { sock.destroy(); resolve({ busy: true }); }, waitMs);
+    const done = (reply) => { clearTimeout(timer); resolve(reply); };
     sock.setEncoding('utf8');
     sock.on('connect', () => sock.write(JSON.stringify(request) + '\n'));
     sock.on('data', (d) => { buf += d; });
-    sock.on('end', () => { try { resolve(JSON.parse(buf)); } catch { resolve(null); } });
-    sock.on('error', (e) => resolve({ down: e.code === 'ENOENT' || e.code === 'ECONNREFUSED' }));
+    sock.on('end', () => { try { done(JSON.parse(buf)); } catch { done(null); } });
+    sock.on('error', (e) => done({ down: e.code === 'ENOENT' || e.code === 'ECONNREFUSED' }));
   });
 }
 
@@ -56,6 +61,7 @@ export async function serverReply(argv, cwd) {
 export async function tryServer(argv, cwd) {
   const reply = await serverReply(argv, cwd);
   if (reply?.rows) { printRows(reply.rows, argv.includes('--json')); return true; }
+  if (reply?.busy) process.stderr.write(`${serverWaitNote(serverWaitMs())}\n`);
   if (reply?.down || reply?.restart) startServer();
   return false;
 }
