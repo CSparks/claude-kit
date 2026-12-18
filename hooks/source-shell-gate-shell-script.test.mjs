@@ -74,6 +74,7 @@ const REFUSED = [
   ['git merge-file with only valued options', 'git merge-file -L ours'],
   ['git merge-file whose target a variable supplies', 'git merge-file $TARGET base.cpp other.cpp'],
   // KIT-T2130: the scan reads a script before the command runs, so a script the command writes first is unread
+  ['a heredoc-written benign script run by name in the same command', "cat > /tmp/authored.sh <<'EOF'\necho hi\nEOF\nbash /tmp/authored.sh"],
   ['a copy over a benign script, then run', 'cp /tmp/t/w.sh /tmp/t/b.sh && bash /tmp/t/b.sh'],
   ['a move over a benign script, then run', 'mv /tmp/t/w.sh /tmp/t/b.sh && bash /tmp/t/b.sh'],
   ['a redirect over a benign script, then run', "echo 'echo x > src/a.cpp' > /tmp/t/b.sh; bash /tmp/t/b.sh"],
@@ -105,7 +106,6 @@ const PASSED = [
   ['a cd and a listing before it runs', 'cd /tmp/t && ls /tmp/t && bash /tmp/t/b.sh'],
   ['a copy of another file before it runs', 'cp /tmp/t/w.sh /tmp/t/other.txt && bash /tmp/t/b.sh'],
   ['a chmod before it runs', 'chmod +x /tmp/t/b.sh && bash /tmp/t/b.sh'],
-  ['a heredoc-written benign script run by name (its body is read from the line)', "cat > /tmp/authored.sh <<'EOF'\necho hi\nEOF\nbash /tmp/authored.sh"],
   ['git merge-file --object-id after a -L label', 'git merge-file -L x --object-id aaaa bbbb cccc'],
   ['git merge-file with labels and -p', 'git merge-file -L a -L b -L c -p src/a.cpp base.cpp other.cpp'],
   ['git merge-file --object-id', 'git merge-file --object-id aaaa bbbb cccc'],

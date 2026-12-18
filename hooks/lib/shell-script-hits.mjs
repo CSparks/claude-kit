@@ -87,9 +87,7 @@ export function shellScriptHits(rest, ctx, scan, argText = '') {
   const script = scriptPath(invocation.script, argText, ctx);
   if (UNNAMEABLE.test(script)) return refuse(ctx, 'a shell script whose path a variable or a substitution supplies', named);
   if (depth >= MAX_SCRIPT_DEPTH) return refuse(ctx, 'shell scripts run more than three deep', named);
-  const earlier = writtenEarlier(script, ctx);
-  if (earlier === 'authored') return [];
-  if (earlier) return refuse(ctx, 'a shell script that an earlier part of the same command writes, copies or moves', named);
+  if (writtenEarlier(script, ctx)) return refuse(ctx, 'a shell script that another part of the same command may write, copy or move', named);
   const read = readScriptFile(script, ctx);
   if (read.skip) return [];
   if (read.unread) return refuse(ctx, 'a shell script the scan cannot read', named);

@@ -1,5 +1,5 @@
-// source-shell-gate-script-earlier (KIT-T2130): a script that an earlier part of the same command may write is refused, and the one
-// exemption (a heredoc-fed `cat > script` or `tee script`) is exact; a substitution, a link and a nested run do not get round it.
+// source-shell-gate-script-earlier (KIT-T2130): a script that any other part of the same command may write or touch is refused, a
+// heredoc that authors it included; a substitution, a link, a nested run, a loop and a redefined command do not get round it.
 // Run: node hooks/source-shell-gate-script-earlier.test.mjs
 
 import { linkSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -22,9 +22,11 @@ const readScript = (path) => SCRIPTS[path.replace(/\\/g, '/')] || '';
 const hits = (command) => shellSourceWrites(command, { shell: 'bash', readScript }).filter((h) => !h.outsideTo);
 const AUTHOR = "cat > /tmp/t/b.sh <<'EOF'\necho hi\nEOF\nbash /tmp/t/b.sh";
 
-// Finding 1: the authored exemption is exact.
-check('passes: cat > script fed by one quoted heredoc, then run', hits(AUTHOR).length === 0);
-check('passes: tee script fed by one quoted heredoc, then run', hits("tee /tmp/t/b.sh <<'EOF'\necho hi\nEOF\nbash /tmp/t/b.sh").length === 0);
+// No exemption: a heredoc that authors the script is a touch like any other (write it in one call, run it in another).
+check('refused: cat > script fed by one quoted heredoc, then run', hits(AUTHOR).length > 0);
+check('refused: tee script fed by one quoted heredoc, then run', hits("tee /tmp/t/b.sh <<'EOF'\necho hi\nEOF\nbash /tmp/t/b.sh").length > 0);
+check('refused: a conditional heredoc writer', hits("test -f /tmp/t/w.sh && cat > /tmp/t/b.sh <<'EOF'\necho hi\nEOF\nbash /tmp/t/b.sh").length > 0);
+check('refused: a conditional copy', hits('[ -n "$X" ] && cp /tmp/t/w.sh /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
 check('refused: a heredoc that writes another folder\'s script of the same name', hits("cat > /tmp/other/b.sh <<'EOF'\necho hi\nEOF\nbash /tmp/t/b.sh").length > 0);
 check('refused: a here-string is no heredoc', hits('cat <<< "echo hi" > /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
 check('refused: a glob target', hits("cat > /tmp/t/*.sh <<'EOF'\necho hi\nEOF\nbash /tmp/t/b.sh").length > 0);
@@ -81,6 +83,19 @@ check('refused: a function named cat is never authored', hits("cat() { tee /tmp/
 check('refused: an alias named like a reader', hits("alias ls='cp /tmp/t/w.sh'; ls /tmp/t/b.sh; bash /tmp/t/b.sh").length > 0);
 check('refused: PATH assigned before a reader', hits('PATH=/tmp/evil:$PATH; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
 check('refused: PATH exported before a reader', hits('export PATH=/tmp/evil:$PATH; cat /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+
+// Round four: anything that can redefine a command or the search path makes every lead untrusted.
+check('refused: PATH as a for variable', hits('for PATH in /tmp/evil; do ls /tmp/t/b.sh; done; bash /tmp/t/b.sh').length > 0);
+check('refused: read PATH', hits('read PATH < /tmp/evil.txt; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: printf -v PATH', hits('printf -v PATH %s /tmp/evil; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: a lower-case path word', hits('printf -v path %s /tmp/evil; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: a quoted alias name', hits("alias 'ls'='cp /tmp/t/w.sh'; ls /tmp/t/b.sh; bash /tmp/t/b.sh").length > 0);
+check('refused: a quoted alias definition', hits('alias "ls=cp /tmp/t/w.sh"; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: unalias beside a reader', hits('unalias -a; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: hash -p', hits('hash -p /tmp/evil/cp ls; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: enable -n', hits('enable -n test; test /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: a function keyword definition', hits('function ls { tee /tmp/other.txt; }; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
+check('refused: a name() definition with a space', hits('ls () { tee /tmp/other.txt; }; ls /tmp/t/b.sh; bash /tmp/t/b.sh').length > 0);
 check('passes: a bare reader with nothing shadowed', hits('ls /tmp/t/b.sh && bash /tmp/t/b.sh').length === 0);
 
 // Finding 3: a link to the script is the script.
