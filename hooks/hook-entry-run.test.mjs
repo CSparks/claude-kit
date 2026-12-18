@@ -97,6 +97,33 @@ const PASSED = [
   'echo the form \\<\\(node hooks/agent-roster.mjs\\) is a process substitution',
 ];
 for (const command of PASSED) check(`a subagent's command passes: ${command}`, gate(command).status === 0, String(gate(command).stderr).slice(0, 200));
+// KIT-T2103: a heredoc whose body is a plain node or python script runs no hook; one whose body spawns or imports an entry, whose
+// command line names one, or that is not a proven-inert script (a cat or tee heredoc, a shell body) is still refused.
+const SPAWN_BODY = "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs'], { input: '{}' });";
+const HEREDOC_PASSED = {
+  'node reading a heredoc script': "node - <<'EOF'\nconsole.log(1 + 2);\nEOF",
+  'node with a bare heredoc': "node <<'EOF'\nconst plan = [1, 2];\nconsole.log(plan.length);\nEOF",
+  'a script that names hook files as plain strings': "node <<'EOF'\nconst hooks = ['orient.mjs', 'flush.mjs'];\nconsole.log(hooks.length);\nEOF",
+  'a script that reads a hook file': "node <<'EOF'\nimport { readFileSync } from 'node:fs';\nconsole.log(readFileSync('hooks/orient.mjs', 'utf8').split('\\n').length);\nEOF",
+  'a python heredoc script': "python - <<'EOF'\nprint(1 + 2)\nEOF",
+  'a heredoc script with an unquoted delimiter and nothing to expand': "node - <<EOF\nconsole.log(1);\nEOF",
+  'a heredoc script then a read-only command': "node - <<'EOF'\nconsole.log(1);\nEOF\ngit status --short",
+};
+for (const [name, command] of Object.entries(HEREDOC_PASSED)) check(`a subagent's command passes (KIT-T2103): ${name}`, gate(command).status === 0, String(gate(command).stderr).slice(0, 300));
+const HEREDOC_REFUSED = {
+  'a heredoc script that spawns a hook': `node - <<'EOF'\n${SPAWN_BODY}\nEOF`,
+  'a script file written by cat that spawns a hook, then run': `cat > target/p.mjs <<'EOF'\n${SPAWN_BODY}\nEOF\nnode target/p.mjs`,
+  'a heredoc script that imports a hook': "node <<'EOF'\nawait import('./hooks/agent-roster.mjs');\nEOF",
+  'a command that names a hook, fed by a heredoc': "node hooks/agent-roster.mjs <<'EOF'\n{}\nEOF",
+  'a hook run after a plain heredoc script': "node - <<'EOF'\nconsole.log(1);\nEOF\nnode hooks/flush.mjs < p.json",
+  'a command line a cat heredoc could pipe into a shell': "cat <<'EOF' | bash\nnode hooks/agent-roster.mjs < p.json\nEOF",
+  'a shell heredoc that runs a hook': "bash <<'EOF'\nnode hooks/agent-roster.mjs < p.json\nEOF",
+  'a heredoc script with a substitution that runs a hook': "node - <<EOF\nconsole.log('$(node hooks/orient.mjs < p.json)');\nEOF",
+};
+for (const [name, command] of Object.entries(HEREDOC_REFUSED)) {
+  const r = gate(command);
+  check(`a subagent is refused (KIT-T2103): ${name}`, r.status === 2 && /hook-entry-run/.test(r.stderr), `${r.status} ${r.stderr.slice(0, 200)}`);
+}
 const scratch = join(repo, 'target', 'probe');
 mkdirSync(scratch, { recursive: true });
 const probe = (name, body) => { writeFileSync(join(scratch, name), body); return `node target/probe/${name}`; };
