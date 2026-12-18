@@ -21,6 +21,7 @@ import { fixedQuestions } from '../hooks/lib/question-skeleton.mjs';
 import { SUMMARY_TTL_MS, recordSummary } from '../hooks/lib/summary-drafts.mjs';
 import { gateNames, gateText } from '../hooks/lib/gate-protocol.mjs';
 import { consolidatedBlock, runQuestionGates } from '../hooks/lib/question-gates-run.mjs';
+import { summaryOnlyProblem } from '../hooks/lib/question-summary-only.mjs';
 import { briefProblems } from '../hooks/lib/question-brief.mjs';
 import { summaryWaitOffers, waitAuditMessage } from '../hooks/lib/question-wait-audit.mjs';
 import { bundleAuditMessage, summaryBundleProblems, summaryTermWarnings, termDocs, termWarningMessage } from '../hooks/lib/question-explain-audit.mjs';
@@ -109,6 +110,8 @@ async function checkDraft(file, dir, { out, err }) {
   if (summary !== null && summary !== undefined) {
     const problems = briefProblems(summary);
     if (problems.length) blocks.push({ gate: 'question-brief (summary above the call)', text: `${problems[0].wanted}\nFix: ${SUMMARY_FIX}.` });
+    const offTopic = summaryOnlyProblem(summary);
+    if (offTopic) blocks.push({ gate: 'question-summary-only (summary above the call)', text: offTopic });
     const offers = summaryWaitOffers({ prose: summary }, { input: { questions } });
     if (offers.length) blocks.push({ gate: 'question-wait (summary above the call)', text: waitAuditMessage([{ offers }]) });
     const bundles = summaryBundleProblems(summary, questions);

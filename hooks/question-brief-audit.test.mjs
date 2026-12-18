@@ -50,7 +50,9 @@ try {
   ok('replay: the real Shift+click questionnaire (summary and call in one reply) is not reported', silent(post(asked('toolu_shift', SHIFT_BRIEF, SHIFT_QUESTIONS), 'toolu_shift', SHIFT_QUESTIONS)));
   ok('replay: the real gate-fix questionnaire is not reported', silent(post(asked('toolu_gate', GATE_BRIEF, GATE_QUESTIONS), 'toolu_gate', GATE_QUESTIONS)));
 
-  ok('replay: the real status report, which uses none of the old labels, is not reported', silent(post(asked('toolu_status', REAL_BRIEF), 'toolu_status', SHORT_QUESTIONS)));
+  const statusReport = post(asked('toolu_status', REAL_BRIEF), 'toolu_status', SHORT_QUESTIONS, { ...state(), CLAUDE_KIT_BUG_STORE: tmpDir('audit-bugs-') });
+  ok('replay: the real status report, which uses none of the old labels, draws no thin-summary report', statusReport.code === 0 && !/Question-brief audit/.test(statusReport.out));
+  ok('replay: its landing receipts ("landed earlier (afb73cb6)", "committed (8a794b6") draw the summary-only report (KIT-D204)', /Question-summary-only audit/.test(statusReport.out) && statusReport.out.includes('afb73cb6') && statusReport.out.includes('8a794b6'));
 
   const status = post(asked('toolu_none', THIN_BRIEF), 'toolu_none', SHORT_QUESTIONS);
   const report = advisory(status);

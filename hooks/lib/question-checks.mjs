@@ -4,6 +4,7 @@
 
 export const BRIEF_CHECK = 'question-brief';
 export const SUMMARY_KEPT_CHECK = 'question-summary-kept';
+export const SUMMARY_ONLY_CHECK = 'question-summary-only';
 export const BRIEF_NARRATION_RECURRENCE = `process-failure:${BRIEF_CHECK}:narration-only`;
 export const READY_CHECK = 'question-ready';
 export const REASK_CHECK = 'reask-gate';

@@ -13,6 +13,8 @@
 // The same audit reads the summary for an offer to accept a wait over 60 seconds (lib/question-wait-audit.mjs, check id question-wait),
 // for a bundling option label whose parts the summary does not name (blocks the Stop backstop), and for terms of art no sentence
 // of the summary mentions (an advisory only: never blocks, never recorded) (lib/question-explain-audit.mjs, check id question-bundle).
+// Text above the call that reports on the work instead of the decision (a refusal, a slip, a triage verdict, a receipt) is reported
+// and filed as a process failure, never blocking (lib/question-summary-only.mjs, check id question-summary-only, KIT-D204).
 // Each audited call is recorded (lib/question-audits.mjs) so it is judged once and orient can show repeat offenders.
 
 import { payload, gitRoot, pathExcluded, projectName } from './lib.mjs';
@@ -20,7 +22,8 @@ import { fileProcessFailure } from '../scripts/kit-bug.mjs';
 import { auditQuestionnaire, auditMessage, narrationOnly } from './lib/question-audit.mjs';
 import { auditedCalls, recordAudit } from './lib/question-audits.mjs';
 import { turnCalls } from './lib/turn-text.mjs';
-import { BRIEF_CHECK, BRIEF_NARRATION_RECURRENCE, BUNDLE_CHECK, WAIT_CHECK } from './lib/question-checks.mjs';
+import { BRIEF_CHECK, BRIEF_NARRATION_RECURRENCE, BUNDLE_CHECK, SUMMARY_ONLY_CHECK, WAIT_CHECK } from './lib/question-checks.mjs';
+import { offTopicLines, summaryOnlyAuditMessage } from './lib/question-summary-only.mjs';
 import { summaryWaitOffers, waitAuditMessage } from './lib/question-wait-audit.mjs';
 import { bundleAuditMessage, summaryBundleProblems, summaryTermWarnings, termDocs, termWarningMessage } from './lib/question-explain-audit.mjs';
 
@@ -37,8 +40,9 @@ function audited(p, root, calls) {
     const explained = enabled(root, BUNDLE_CHECK) && !audit.problems.length && !audit.narrationAccepted;
     const bundles = explained ? summaryBundleProblems(audit.turn.prose, call.input.questions) : [];
     const terms = explained ? summaryTermWarnings(audit.turn.prose, call.input.questions, termDocs(root)) : [];
+    const offTopic = enabled(root, SUMMARY_ONLY_CHECK) ? offTopicLines(audit.turn.prose) : [];
     recordAudit({ session: p.session_id, project: projectName(root), call: call.id, parts: [...audit.problems.map((x) => x.part), ...(offers.length ? [WAIT_CHECK] : []), ...(bundles.length ? [BUNDLE_CHECK] : [])] });
-    if (audit.problems.length || offers.length || bundles.length || terms.length) results.push({ call, audit, offers, bundles, terms });
+    if (audit.problems.length || offers.length || bundles.length || terms.length || offTopic.length) results.push({ call, audit, offers, bundles, terms, offTopic });
   }
   return results;
 }
@@ -62,10 +66,23 @@ function filing(p, root, thin) {
 
 const recurrenceText = (p, project, headers, thin) => `${project}, session ${p.session_id || 'nosession'}, questionnaire "${headers}", ${thin.map((r) => r.audit.words).join(' + ')} words stored as narration`;
 
+function offTopicFiling(p, root, lines) {
+  const project = projectName(root) || 'unknown project';
+  return fileProcessFailure({
+    gate: SUMMARY_ONLY_CHECK,
+    sessionId: p.session_id,
+    title: `PROCESS FAILURE (${project}): the message carrying a questionnaire reported on the work instead of only the decision (KIT-D204)`,
+    detail: `question-summary-only audit: ${lines.join(' | ')}`,
+    project,
+  }).note;
+}
+
 function reportOf(p, root, found) {
   const thin = found.filter((r) => r.audit.problems.length);
+  const offTopic = found.flatMap((r) => r.offTopic || []);
   return [
     thin.length ? auditMessage(thin, filing(p, root, thin)) : '',
+    offTopic.length ? summaryOnlyAuditMessage(offTopic, offTopicFiling(p, root, offTopic)) : '',
     waitAuditMessage(found.filter((r) => r.offers.length)),
     bundleAuditMessage(found.flatMap((r) => r.bundles)),
     termWarningMessage([...new Set(found.flatMap((r) => r.terms))]),

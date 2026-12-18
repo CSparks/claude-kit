@@ -52,7 +52,9 @@ export async function runQuestionGates(payload, { cwd = process.cwd(), env = pro
   };
 }
 
-const DRY_RUN_LINE = 'Dry run before resending: q gates question --draft <file.json> (the same checks, every failure and fix at once).';
+const QUESTION_TRIAGE_WAITS = 'For a questionnaire refusal the triage goes in the first reply after the dialog, a message with no questionnaire; never above the resend (KIT-D204).';
+
+const DRY_RUN_LINE ='Dry run before resending: q gates question --draft <file.json> (the same checks, every failure and fix at once).';
 
 export function consolidatedBlock(blocks, { resendLine = DRY_RUN_LINE } = {}) {
   const body = blocks.map((b) => `== ${b.gate} ==\n${stripTriage(b.text).trim()}`);
@@ -61,11 +63,12 @@ export function consolidatedBlock(blocks, { resendLine = DRY_RUN_LINE } = {}) {
     `BLOCKED: this questionnaire fails ${blocks.length} check${blocks.length === 1 ? '' : 's'}; every one is listed so a single rewrite passes them all.`,
     resendLine,
     'A draft that passes with its "summary" is kept and shown to Chris above the dialog when the call is sent with the same questions; a call with no kept summary is refused (question-summary-kept).',
-    `Resending: repeat the WHOLE plain summary (at least ${BRIEF_MIN_WORDS} words: what is decided, what each option does and costs, your recommendation) in the same message, directly above the call. A one-line note does not count, and the summary above the blocked call is not read for the resend (KIT-T1465).`,
+    `Resending: repeat the WHOLE plain summary (at least ${BRIEF_MIN_WORDS} words: what is decided, what each option does and costs, your recommendation) in the same message, directly above the call, and nothing else: no triage of this refusal, no note about it, no receipt (KIT-D204). A one-line note does not count, and the summary above the blocked call is not read for the resend (KIT-T1465).`,
     '',
     body.join('\n\n'),
     '',
     triageText(),
+    QUESTION_TRIAGE_WAITS,
     '',
   ].join('\n');
 }

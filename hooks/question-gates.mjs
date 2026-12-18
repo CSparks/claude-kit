@@ -9,12 +9,14 @@
 // A call that passes, whose questions match a draft that passed `q gates question --draft` with its summary, shows that
 // summary to the maintainer above the dialog as a systemMessage (lib/summary-drafts.mjs, KIT-T1875), unless a text block of
 // the turn already carries it: Claude Code may store the prose above the call only as a short narration copy (KIT-T1747).
-// A call with no such kept summary of the brief length for its questions is refused (lib/question-summary-kept.mjs, KIT-T2034).
+// A call with no such kept summary of the brief length for its questions is refused (lib/question-summary-kept.mjs, KIT-T2034), and so is
+// one whose kept summary reports on the work instead of the decision (lib/question-summary-only.mjs, KIT-D204).
 // Claude Code records that message as a hook_system_message of the call, which the after-the-call audit reads
 // (lib/shown-summary.mjs); the session is told in additionalContext, since a systemMessage never reaches the model.
 
 import { excludeFooter, gitRoot, pathExcluded, readStdin } from './lib.mjs';
-import { SUMMARY_KEPT_CHECK } from './lib/question-checks.mjs';
+import { SUMMARY_KEPT_CHECK, SUMMARY_ONLY_CHECK } from './lib/question-checks.mjs';
+import { summaryOnlyProblem } from './lib/question-summary-only.mjs';
 import { QUESTION_GATES, consolidatedBlock, runQuestionGates } from './lib/question-gates-run.mjs';
 import { keptSummaryProblem } from './lib/question-summary-kept.mjs';
 import { draftLine, saveRefusedDraft } from './lib/refused-draft.mjs';
@@ -39,6 +41,8 @@ try {
   const root = gitRoot();
   const missing = !root || !pathExcluded(root, SUMMARY_KEPT_CHECK, root) ? keptSummaryProblem(questions) : '';
   if (missing) blocks.push({ gate: SUMMARY_KEPT_CHECK, text: `${missing}\n${excludeFooter(SUMMARY_KEPT_CHECK)}` });
+  const offTopic = !root || !pathExcluded(root, SUMMARY_ONLY_CHECK, root) ? summaryOnlyProblem(draftSummary(questions)) : '';
+  if (offTopic) blocks.push({ gate: SUMMARY_ONLY_CHECK, text: `${offTopic}\n${excludeFooter(SUMMARY_ONLY_CHECK)}` });
   if (blocks.length) {
     const file = saveRefusedDraft('question', { summary: draftSummary(questions) || SUMMARY_SLOT, questions }, payload.tool_use_id);
     process.stderr.write(consolidatedBlock(blocks, { resendLine: draftLine('question', file) }));
