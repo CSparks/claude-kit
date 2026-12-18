@@ -116,6 +116,18 @@ test('KIT-T1995: a blocked build with no git command keeps the whole-call resend
   assert.ok(!blocked.stderr.includes('Send two calls'));
 });
 
+test('KIT-T2095: a builds --run of a git push is blocked once with the whole-call resend, and the resend passes build-wrap', () => {
+  const push = 'builds --run "git push origin HEAD:main" --out target/push.txt --timeout 170 --tool-timeout 180';
+  const blocked = call({ command: push }, AGENT);
+  assert.equal(blocked.status, 2);
+  assert.equal(resendOf(blocked), `export CLAUDE_KIT_BUILD_WRITER='S9|agent-3'; ${push}`);
+  assert.ok(!blocked.stderr.includes('Send two calls'), 'the git inside the quoted command needs no second call');
+  assert.match(blocked.stderr, /Resend the call with this prefix already in place/);
+  assert.equal(call({ command: resendOf(blocked) }, AGENT).status, 0, 'the resend passes untouched');
+  const chained = resendOf(call({ command: 'builds --run "cargo check" --out target/c.txt; git log -1' }, AGENT));
+  assert.equal(chained, `export CLAUDE_KIT_BUILD_WRITER='S9|agent-3'; builds --run "cargo check" --out target/c.txt; git log -1`);
+});
+
 test('KIT-T1930: the wait command the build-write hold prints is accepted by the build-wrap gate verbatim', () => {
   const printed = buildWaitCommand('D:/dev/x/crates/a/src/one.rs', 'S9|agent-3');
   assert.match(printed, /^export CLAUDE_KIT_BUILD_WRITER='S9\|agent-3'; builds --wait "/);

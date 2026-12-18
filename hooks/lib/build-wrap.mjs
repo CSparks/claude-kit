@@ -5,7 +5,8 @@
 // `writer` (session|agent, lib/tool-writes.mjs) is exported as CLAUDE_KIT_BUILD_WRITER so the build's hold names who started
 // it and that writer's own edits pass the write-time build guard (hooks/lib/build-write-hold.mjs, KIT-T1114).
 // `builds --wait` and `builds --run` calls carry the writer too (no shim path: their children get the shims from the worker).
-//   splitGitCalls(command, shell?) -> null, or { build, git }: the chain without its git pieces, and the git pieces alone
+//   splitGitCalls(command, shell?) -> null, or { build, git }: the chain without its git pieces, and the git pieces alone;
+//   null too when the call needs only the writer export (a builds call, no cargo of its own): git beside it stays in one call
 // A command that runs a broker script is left alone: the broker holds its own cores and the shims would queue it twice.
 
 import { dirname, resolve } from 'node:path';
@@ -26,6 +27,9 @@ const BUILDS_TOOL = /^builds(?:\.cmd)?$/i;
 const BUILDS_WRITER_FLAG = /^--(?:wait|run)\b/;
 const isBuildsWriterCall = (text) => toolCalls(text, BUILDS_TOOL).some((args) => BUILDS_WRITER_FLAG.test(args.find((w) => !/^["']/.test(w)) || ''));
 
+// A builds call with no cargo of its own needs only the writer export, which the git gate accepts beside a git call (KIT-T2095).
+const needsOnlyWriter = (text) => isBuildsWriterCall(text) && !usesTool(text, BUILD_TOOL);
+
 const isBuildPiece = (text) => usesTool(text, BUILD_TOOL) || isBuildsWriterCall(text);
 
 const joinPieces = (kept) => kept.reduce((acc, p, i) => (i === 0 ? p.text.trim() : `${acc} ${p.after} ${p.text.trim()}`), '');
@@ -35,7 +39,7 @@ const joinPieces = (kept) => kept.reduce((acc, p, i) => (i === 0 ? p.text.trim()
 // holds a git call or the quoting is ambiguous: the two cannot be told apart.
 export function splitGitCalls(command, shell = 'bash') {
   const text = String(command || '');
-  if (!gitCalls(text, { shell }).length) return null;
+  if (needsOnlyWriter(text) || !gitCalls(text, { shell }).length) return null;
   const parts = segments(text, { shell });
   if (parts.ambiguous) return { build: null, git: null };
   const pieces = [...parts].filter((p) => p.text.trim());

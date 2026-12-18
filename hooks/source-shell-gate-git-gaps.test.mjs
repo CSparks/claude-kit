@@ -164,6 +164,18 @@ try {
   check('negative: an export whose value is such a path keeps the refusal', stops('export GIT_DIR=C:/Users/x/AppData/Local/repo; git log -1'));
   const offList = run('export PAGER=less; git log -1 --format=%h -- src/a.rs').stderr;
   check('the headline names the git call and its reason, not a hand delete', /a git call outside the allow-list may take files it does not name \([^)]*\), refused because: the environment is named in the same command \(`export`\)/.test(offList) && !/deletes a source file by hand/.test(offList), offList);
+
+  // KIT-T2095: the writer id build-wrap demands before a builds --run is no environment git reads.
+  const WRITER = "export CLAUDE_KIT_BUILD_WRITER='S1|agent-7'";
+  const PUSH_RUN = 'builds --run "git push origin HEAD:main" --out target/push.txt --timeout 170 --tool-timeout 180';
+  check('the writer export in front of a builds --run of a git push passes', passes_(`${WRITER}; ${PUSH_RUN}`));
+  check('the writer export in front of a builds --run beside a git read passes', passes_(`${WRITER}; builds --run "cargo test -p x" --out target/t.txt; git log --oneline -1`));
+  check('the PowerShell writer prefix in front of a builds --run of a git push passes', !blocked(spawnHook('source-shell-gate.mjs', { session_id: 'S1', tool_name: 'PowerShell', tool_input: { command: `$env:CLAUDE_KIT_BUILD_WRITER = 'S1|agent-7'; ${PUSH_RUN}` } })));
+  check('negative: the writer export with a GIT_* name beside it keeps the refusal', stops(`${WRITER} GIT_DIR=elsewhere; ${PUSH_RUN}`));
+  check('negative: the writer set from a substitution keeps the refusal', stops('export CLAUDE_KIT_BUILD_WRITER="$(pwd)"; git status --short -- src'));
+  check('negative: the writer export beside a second, plain export keeps the refusal', stops(`${WRITER}; export PAGER=less; git log -1 -- src/a.rs`));
+  check('negative: a PowerShell prefix of another name keeps the refusal', blocked(spawnHook('source-shell-gate.mjs', { session_id: 'S1', tool_name: 'PowerShell', tool_input: { command: `$env:GIT_DIR = 'x'; ${PUSH_RUN}` } })));
+  check('negative: the writer export does not lift a real discard', stops(`${WRITER}; git clean -fd`));
 } finally {
   rmSync(repo, { recursive: true, force: true });
   rmSync(state, { recursive: true, force: true });

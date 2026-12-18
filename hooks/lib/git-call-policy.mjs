@@ -39,12 +39,14 @@ export const ALLOWED_CONFIG_PREFIXES = ['color.', 'advice.'];
 export const ALLOWED_ASSIGNED_NAMES = [];
 // Build and engine settings git never reads, nor anything git launches (pager, editor, ssh, hooks, diff drivers): a program
 // run in the same command may set them (KIT-T1367). Only a literal value counts; one name outside these keeps the refusal.
-export const ALLOWED_ENV_PREFIXES = ['CARGO_', 'BEVY_', 'RUST_', 'WGPU_'];
+// CLAUDE_KIT_BUILD_WRITER is the writer id build-wrap puts in front of a builds --run (KIT-T2095).
+export const ALLOWED_ENV_PREFIXES = ['CARGO_', 'BEVY_', 'RUST_', 'WGPU_', 'CLAUDE_KIT_BUILD_WRITER'];
 const allowedName = (name) => ALLOWED_ASSIGNED_NAMES.includes(name) || ALLOWED_ENV_PREFIXES.some((p) => name.startsWith(p));
 const LITERAL_VALUE = String.raw`(?:"[^"$\x60\\]*"|'[^']*'|[^\s;&|$\x60"'\\()<>]*)`;
 const ALLOWED_EXPORT = new RegExp(String.raw`(?<![\w-])export((?:\s+(?:${ALLOWED_ENV_PREFIXES.join('|')})\w*=${LITERAL_VALUE})+)\s*(?=$|[;&|\n)])`, 'g');
+const ALLOWED_POWERSHELL_ASSIGN = new RegExp(String.raw`\$env:(?:${ALLOWED_ENV_PREFIXES.join('|')})\w*[ \t]*=[ \t]*(?:"[^"$\x60\\]*"|'[^']*')[ \t]*(?=$|[;\n)])`, 'gi');
 // An export that sets only allowed names to literal values changes nothing git reads, so it is blanked before the search.
-const withoutAllowedExports = (text) => String(text).replace(ALLOWED_EXPORT, (match) => blank(match));
+const withoutAllowedExports = (text) => String(text).replace(ALLOWED_EXPORT, (match) => blank(match)).replace(ALLOWED_POWERSHELL_ASSIGN, (match) => blank(match));
 
 export const GIT_ALLOW_RULE = `a git call is judged precisely only when it stays on the allow-list: a built-in subcommand; global options -C <dir>, --no-pager, -P, --no-optional-locks, --literal-pathspecs and -c with ${ALLOWED_CONFIG.join(', ')}, ${ALLOWED_CONFIG_PREFIXES.map((p) => `${p}*`).join(', ')}; no environment assigned in front of it, exported in the command, or (bare) assigned to a name already in the environment (PATH, HOME, XDG_CONFIG_HOME, GIT_*), except ${ALLOWED_ENV_PREFIXES.map((p) => `${p}*`).join(', ')} set to literal values; any other git call (an alias, an external git-x program, --exec-path, --git-dir, --work-tree, --config-env, an include or core.* key, an environment prefix, submodule foreach, for-each-repo, filter-branch, difftool or mergetool with a tool or command, a rebase --exec or bisect run whose command cannot be read) is refused while another writer is live in the checkout: write the call plainly, with a built-in command and those options`;
 
