@@ -49,6 +49,37 @@ test('a target folder in the build\'s own tree, in a member of it, or outside ev
   assert.equal(foreignTarget(join(live, 'target'), outside), null, 'a build outside every source tree has nothing to compare');
 });
 
+// KIT-T2112: the pre-push gate builds a private export of the pushed commit under the checkout's own .git, into the checkout's target.
+function checkoutWithGateExport(parent, name) {
+  const root = join(parent, name);
+  const workspace = tree(root, 'rust');
+  mkdirSync(join(root, '.git'), { recursive: true });
+  const exported = tree(join(root, '.git', 'rg-gate-export'), 'rust');
+  return { root, workspace, exported };
+}
+const game = checkoutWithGateExport(base, 'game');
+const other = checkoutWithGateExport(base, 'other');
+
+test('KIT-T2112: an export of the checkout under its own .git builds into the checkout\'s target folder', () => {
+  assert.equal(foreignTarget(join(game.workspace, 'target'), game.exported), null);
+  assert.equal(foreignTarget(join(game.workspace, 'target'), join(game.exported, 'crates', 'a')), null);
+  assert.equal(foreignTarget(join(game.exported, 'target'), game.workspace), null, 'and the other way round');
+});
+
+test('KIT-T2112: an export under another checkout\'s .git, or beside it, stays foreign to this checkout\'s target', () => {
+  assert.ok(foreignTarget(join(game.workspace, 'target'), other.exported), 'a gate export of a different checkout');
+  assert.ok(foreignTarget(join(game.workspace, 'target'), other.workspace));
+  assert.ok(foreignTarget(join(game.workspace, 'target'), scratch));
+  assert.ok(foreignTarget(join(other.workspace, 'target'), game.exported));
+});
+
+test('KIT-T2112: the build shim lets the gate export build into its own checkout\'s target and still refuses another\'s', () => {
+  const own = shim(['test', '-p', 'a'], game.exported, { CARGO_TARGET_DIR: join(game.workspace, 'target') });
+  assert.equal(own.status, 0, own.stderr);
+  const foreign = shim(['test', '-p', 'a'], other.exported, { CARGO_TARGET_DIR: join(game.workspace, 'target') });
+  assert.equal(foreign.status, REFUSED_EXIT, foreign.stderr);
+});
+
 function fakeCargo(dir) {
   const probe = join(dir, 'probe.mjs');
   writeFileSync(probe, "console.log('cargo ran');");

@@ -5,13 +5,16 @@
 //   sourceRootOf(path)                      -> the nearest folder at or above `path` holding a Cargo.lock, a .git or a workspace
 //                                              Cargo.toml, as its real path; '' when none does
 //   foreignTarget(targetDir, cwd)           -> null, or { targetRoot, cwdRoot } when `targetDir` lies in a source tree other than
-//                                              the one `cwd` is in; null when either has no source root (a folder outside every tree)
+//                                              the one `cwd` is in; null when either has no source root (a folder outside every tree), and
+//                                              when one root is a private export under `<checkout>/.git/` of the checkout holding the other
+//                                              (the pre-push gate's export of the pushed commit, KIT-T2112)
 //   foreignTargetText({ targetDir, targetRoot, cwdRoot }) -> the refusal the build shim prints
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const WORKSPACE_TABLE = /^\s*\[workspace\]/m;
+const GIT_FOLDER = '/.git/';
 
 const holdsWorkspace = (dir) => {
   try { return WORKSPACE_TABLE.test(readFileSync(join(dir, 'Cargo.toml'), 'utf8')); } catch { return false; }
@@ -25,12 +28,26 @@ export function sourceRootOf(path) {
   }
 }
 
+const comparable = (path) => {
+  const slashed = path.replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? slashed.toLowerCase() : slashed;
+};
+
+// A root under `<checkout>/.git/` is a private export of that checkout's own commit (the pre-push gate's): it belongs to the
+// checkout when the other root lies inside the checkout's work tree.
+function exportOf(root, other) {
+  const at = comparable(root).indexOf(GIT_FOLDER);
+  if (at < 0) return false;
+  const checkout = comparable(root).slice(0, at);
+  return comparable(other).startsWith(`${checkout}/`);
+}
+
 export function foreignTarget(targetDir, cwd) {
   if (!targetDir) return null;
   const targetRoot = sourceRootOf(targetDir);
   const cwdRoot = sourceRootOf(cwd);
   if (!targetRoot || !cwdRoot) return null;
-  const same = process.platform === 'win32' ? targetRoot.toLowerCase() === cwdRoot.toLowerCase() : targetRoot === cwdRoot;
+  const same = comparable(targetRoot) === comparable(cwdRoot) || exportOf(cwdRoot, targetRoot) || exportOf(targetRoot, cwdRoot);
   return same ? null : { targetRoot, cwdRoot };
 }
 
