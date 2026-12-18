@@ -1,6 +1,6 @@
 // source-shell-gate-script-comments (KIT-T2127): a comment runs nothing, so a script or command whose comment names `sh x.sh`, `cp` or `rm`
-// is judged on its code; `rm -r "$tmp"` of a folder the command made with `mktemp -d` removes only what it made. Every control that
-// keeps a real write, an inline-quoted hash, a rebound variable or another delete shape refused stays refused.
+// is judged on its code. A delete by a mktemp variable stays refused (RDG-D191). Every control that keeps a real write, a hash in
+// a quote or a word, or a delete shape refused stays refused.
 // Run: node hooks/source-shell-gate-script-comments.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -32,19 +32,15 @@ refused('a hash inside a word is no comment', 'echo x#y > src/a.cpp');
 refused('a write after a trailing comment on the line before', 'echo hi # note\ncp a.cpp src/b.cpp');
 refused('a hash in single quotes does not hide the command after it', "echo '#' ; cp a.cpp src/b.cpp");
 
-passed('rm of a folder the command made with mktemp -d', 'tmp=$(mktemp -d); echo x > "$tmp/a"; rm -r "$tmp"');
-passed('rm of a mktemp folder in double quotes and braces', 'tmp="$(mktemp -d -p /tmp)"; rm -rf "${tmp}"');
-passed('rm of a mktemp folder bound in backticks', 'tmp=`mktemp -d`; rm -r $tmp');
-refused('a mktemp variable deleted before it is bound', 'rm -r "$tmp"; tmp=$(mktemp -d)');
-refused('a mktemp variable bound twice', 'tmp=$(mktemp -d); tmp=src; rm -r "$tmp"');
-refused('a mktemp -u name (nothing is made)', 'tmp=$(mktemp -u); rm -r "$tmp"');
-refused('a variable bound to another command', 'tmp=$(echo src); rm -r "$tmp"');
-refused('a path below the mktemp folder', 'tmp=$(mktemp -d); rm -r "$tmp/../src"');
-refused('another variable beside a mktemp one', 'tmp=$(mktemp -d); rm -r "$other"');
-refused('a mktemp variable rebound by read', 'tmp=$(mktemp -d); read tmp; rm -r "$tmp"');
-refused('a mktemp variable rebound by a for loop', 'tmp=$(mktemp -d); for tmp in src; do rm -r "$tmp"; done');
-refused('a mktemp variable beside eval', 'tmp=$(mktemp -d); eval "tmp=src"; rm -r "$tmp"');
-refused('a mktemp variable of a command with a nested substitution', 'tmp=$(mktemp -d -p "$(echo src)"); rm -r "$tmp"');
+// A delete whose operand a substitution supplies stays unresolved, a mktemp folder included (RDG-D191: no relaxation that a
+// rebinding, a word split or a binding that may not run can turn against the gate); the way out is a delete by literal path.
+refused('rm of a folder the command made with mktemp -d', 'tmp=$(mktemp -d); echo x > "$tmp/a"; rm -r "$tmp"');
+refused('rm of a mktemp folder in double quotes and braces', 'tmp="$(mktemp -d -p /tmp)"; rm -rf "${tmp}"');
+refused('rm of a mktemp folder bound in backticks', 'tmp=`mktemp -d`; rm -r $tmp');
+refused('a mktemp variable appended to with +=', 'tmp=$(mktemp -d); tmp+=src; rm -r "$tmp"');
+refused('a mktemp variable rebound by ${tmp:=}', 'tmp=$(mktemp -d); : "${tmp:=src}"; rm -r "$tmp"');
+refused('an unquoted mktemp variable the shell splits', 'tmp=$(mktemp -d); rm -r $tmp');
+refused('a mktemp binding that may not run', 'false && tmp=$(mktemp -d); rm -r "$tmp"');
 
 const PROBE = [
   '#!/bin/sh',
@@ -58,7 +54,6 @@ const PROBE = [
   '  git merge-file -p "$tmp/ours" "$tmp/base.lf" "$tmp/theirs.lf" > "$tmp/merged"',
   '  echo "$p: conflicts=$?"',
   'done',
-  'rm -r "$tmp"',
   '',
 ].join('\n');
 
@@ -79,8 +74,8 @@ try {
   check('the gate refuses the same script once it writes a source file', moved(`sh ${script}`).status === 2);
   writeFileSync(script, `${PROBE}git merge-file src/a.cpp base other\n`);
   check('the gate refuses the same script once it merge-files a source file', moved(`sh ${script}`).status === 2);
-  writeFileSync(script, `${PROBE}rm -r "$tmp/../src"\n`);
-  check('the gate refuses the same script once it deletes below the mktemp folder', moved(`sh ${script}`).status === 2);
+  writeFileSync(script, `${PROBE}rm -r "$tmp"\n`);
+  check('the gate refuses the same script when it deletes its mktemp folder by variable (delete it by literal path)', moved(`sh ${script}`).status === 2);
 } finally {
   for (const dir of [repo, outside, elsewhere]) rmSync(dir, { recursive: true, force: true });
 }
