@@ -77,6 +77,8 @@ const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0
 const runsDir = (root) => join(root, 'target', 'broker', 'runs');
 const recordPath = (root, id) => join(runsDir(root), `${id}.json`);
 const WAITING_SUFFIX = '.waiting';
+// The folder where a run's builds say whether they wait for cores (run-waiting.mjs).
+export const waitingDirOf = (record) => `${recordPath(record.root, record.id)}${WAITING_SUFFIX}`;
 
 // The record is replaced whole: a reader polling while the worker writes sees the old record or the new one, never a torn file (KIT-T2092).
 export function writeRecord(path, record) {
@@ -153,7 +155,7 @@ export function describeRun(record, tailLines = TAIL_LINES) {
   if (!record) return 'builds --result: no such run record';
   const head = `run ${record.id}: ${record.command}`;
   if (record.status === STATUS.RUNNING) {
-    const queuedSince = readWaiting(`${recordPath(record.root, record.id)}${WAITING_SUFFIX}`).since;
+    const queuedSince = readWaiting(waitingDirOf(record)).since;
     const sinceStart = seconds(record.startedAt, new Date().toISOString());
     return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${sinceStart} s, ran ${Math.max(0, sinceStart - (record.waitedS || 0))} s, ${limitText(record)})`,
       ...(queuedSince ? [queuedText(record, Date.now() - queuedSince)] : []), `  output: ${record.out}`,

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describeRun, launchOutcome, readRun, startRun, waitRun, writeRecord } from './detached-run.mjs';
+import { buildQueued } from './queued-wait-harness.mjs';
 
 const STATUS_CLI = fileURLToPath(new URL('./build-status.mjs', import.meta.url));
 const QUEUE_MODULE = fileURLToPath(new URL('./queue-timeout.mjs', import.meta.url)).replace(/\\/g, '/');
@@ -83,10 +84,11 @@ test('KIT-T2092: a builds --run whose command holds a grep -E -A3 filter ends wi
   assert.doesNotMatch(`${run.stdout}${run.stderr}`, /no such run record|TypeError/);
 });
 
-test('KIT-T2090: a running record carries the queue wait so far, and builds --result shows it apart from the running time', () => {
+test('KIT-T2090: a running record carries the queue wait so far, and builds --result shows it apart from the running time', async () => {
   const root = checkout();
   const body = `import { markWaiting } from 'file:///${QUEUE_MODULE}'; markWaiting(); await new Promise((r) => setTimeout(r, 6000));`;
   const record = startRun({ command: script(root, body), cwd: root, root, limitS: 600 });
+  await buildQueued(record, 30);
   const early = waitRun(root, record.id, { capS: 3 });
   assert.equal(early.status, 'running');
   assert.ok(readRun(root, record.id).waitedS >= 1, `the record holds the wait so far (${readRun(root, record.id).waitedS})`);

@@ -9,6 +9,7 @@ import { hostname, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describeRun, startRun, waitRun } from './detached-run.mjs';
+import { buildQueued } from './queued-wait-harness.mjs';
 import { SLOT_PREFIX } from './build-slot-store.mjs';
 
 const QUEUE_MODULE = fileURLToPath(new URL('./queue-timeout.mjs', import.meta.url)).replace(/\\/g, '/');
@@ -129,6 +130,7 @@ test('a detached cargo behind a folder lock held past the foreground wait starts
   };
   await withEnv(env, async () => {
     const record = startRun({ command: 'cargo check -p x', cwd: root, root, limitS: RUN_LIMIT_S });
+    await buildQueued(record, RUN_LIMIT_S);
     await sleep(HOLD_MS);
     assert.equal(readFileSync(record.out, 'utf8').includes('fake cargo ran'), false, 'still queued behind the lock');
     rmSync(lock, { force: true });
