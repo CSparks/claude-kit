@@ -12,6 +12,7 @@
 import { git } from './exec.mjs';
 import { liveHolders } from './checkout-holder.mjs';
 import { overlaps } from './path-overlap.mjs';
+import { authoredByOther } from './kit-script-writes.mjs';
 import { sessionWriteHeads, sessionWrites } from '../turn-writes.mjs';
 
 const STORE_DIR = '.ai/';
@@ -46,7 +47,7 @@ export function overlappingHolders({ tree, session, paths, now = Date.now() }) {
     const candidates = [...sessionWrites(tree, holder.session)].filter((f) => !refused.has(f) && overlaps(wanted, [f]));
     const dirty = stillDirty(tree, candidates);
     const wrote = sessionWriteHeads(tree, holder.session);
-    const files = candidates.filter((f) => dirty.has(f) && !committedSince(tree, f, wrote[f]));
+    const files = candidates.filter((f) => dirty.has(f) && !committedSince(tree, f, wrote[f]) && !authoredByOther(tree, f, holder.session));
     return files.length ? [{ holder, files }] : [];
   });
 }

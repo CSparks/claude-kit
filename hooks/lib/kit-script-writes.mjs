@@ -1,0 +1,63 @@
+// kit-script-writes.mjs — a file a published kit script wrote belongs to the session that ran the script (KIT-T2147).
+// `node <runtime>/current/scripts/model-refresh.mjs` writes research/models-<date>.md into the registered kit checkout, which may
+// not be the repo the call ran in; and any other session's shell call that overlapped it would credit the file to itself
+// (shell-writes.mjs, credit by time window). The script's own call records the file with its mtime; a holder check then drops a
+// holder's credit for a file whose current mtime is a script's write by another session. A later edit changes the mtime, so the
+// record stops matching and the hold stands.
+//
+//   runsKitScript(command, { start, shell }) -> true when a segment runs `node <published kit store script>` (kit-runtime-script.mjs)
+//   kitCheckout()                            -> the registered claude-kit checkout, '' when none
+//   recordScriptAuthored(root, rel, session, mtimeMs)
+//   scriptAuthors(root, rel, mtimeMs)        -> Set of sessions whose script call wrote `rel` as it stands at `mtimeMs`
+//   authoredByOther(root, rel, session)      -> true when a script call of another session wrote `rel` as it stands now
+
+import { realpathSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { commandName, fromCommandWord } from './command-lead.mjs';
+import { isKitRuntimeScript } from './kit-runtime-script.mjs';
+import { nodeScriptPath } from './node-args.mjs';
+import { readRegistry } from './registry.mjs';
+import { commandCwd } from './shell-cwd.mjs';
+import { segments, shellArgs } from './shell-segments.mjs';
+import { appendTurnRecord, readTurnRecords } from './turn-state.mjs';
+
+const SLOT = 'script-authored';
+const KIT_PROJECT = 'claude-kit';
+const NODE = /^node$/i;
+const RECORDS_MAX = 2000;
+
+export function runsKitScript(command, { start = process.cwd(), shell = '' } = {}) {
+  const text = String(command || '');
+  return [...segments(text, { shell })].some((segment, index) => {
+    const args = shellArgs(fromCommandWord(segment.text));
+    if (!args.length || !NODE.test(commandName(args[0]))) return false;
+    const script = nodeScriptPath(args.slice(1));
+    return Boolean(script) && isKitRuntimeScript(script, commandCwd(text, start, { upto: index, shell }));
+  });
+}
+
+export function kitCheckout() {
+  const registered = readRegistry().projects[KIT_PROJECT] || '';
+  try {
+    return registered ? realpathSync.native(registered) : '';
+  } catch {
+    return registered;
+  }
+}
+
+export function recordScriptAuthored(root, rel, session, mtimeMs) {
+  if (root && rel && session && mtimeMs) appendTurnRecord(root, SLOT, { p: rel, s: session, m: mtimeMs });
+}
+
+export function scriptAuthors(root, rel, mtimeMs) {
+  return new Set(readTurnRecords(root, SLOT).slice(-RECORDS_MAX).filter((r) => r && r.p === rel && r.m === mtimeMs).map((r) => r.s));
+}
+
+export function authoredByOther(root, rel, session) {
+  try {
+    const authors = scriptAuthors(root, rel, statSync(join(root, rel)).mtimeMs);
+    return authors.size > 0 && !authors.has(session);
+  } catch {
+    return false;
+  }
+}

@@ -15,6 +15,7 @@
 // A path another live writer holds a claim on, or a move of one, is never claimed for this call: the holder's claim moves with
 // the file and no overlapping call of another agent is credited (lib/shell-claims.mjs, KIT-T1721).
 // A file the call's own `>` / `>>` redirect names counts for its repo even when the call ran in another repo (KIT-T1479).
+// A file a published kit script wrote is the calling session's, in the registered kit checkout too, and no overlapping call of another session owns it (KIT-T2147).
 // A repo with no .ai/ keeps only the call's start stamp, so the files a call that adopts it writes are credited too (KIT-T1960).
 // A submodule pointer a call's checkout, switch, pull, merge, reset or submodule update moved counts for the session (KIT-T961).
 // Fails open on any error; never blocks.
@@ -34,11 +35,13 @@ import { toolWriteProves, writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 import { claimablePaths } from './lib/shell-claims.mjs';
+import { kitCheckout, recordScriptAuthored, runsKitScript } from './lib/kit-script-writes.mjs';
 
 const START_MAX_AGE_MS = 3600000;
 const STATUS_ENTRIES_MAX = 5000;
 const CLOCK_SLACK_MS = 100;
 const MIN_ENTRY_LENGTH = 4;
+const sameTree = (a, b) => String(a).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const slotOf = (sid) => `shellstart-${String(sid).replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
 // Paths from `git status --porcelain=v1 -z`: "XY path\0", with a second "origpath\0" after a rename/copy.
@@ -146,14 +149,24 @@ try {
     claimFile({ tree: root, session: sid, agent: subagentId(p), label: p.agent_type || '', rel, head });
   }
   const caller = writerId(sid, subagentId(p));
-  for (const rel of dirtyPaths(status)) {
-    try {
-      const touched = statSync(join(root, rel)).mtimeMs >= startedAt - CLOCK_SLACK_MS;
-      if (touched && !toolWriteProves(root, rel, startedAt, contentHashOf(root, rel), caller, { ownConfirmed: true })) recordSessionPath(root, rel, sid);
-    } catch { /* vanished or unreadable: not recorded */ }
-  }
-  // A redirect names its file: one that landed in another repo than the call ran in is the session's own there (KIT-T1479).
   const command = String((p.tool_input && p.tool_input.command) || '');
+  // A published kit script writes the registered kit checkout, wherever the call ran: its files are the session's, and an
+  // overlapping call of another session is not their author (lib/kit-script-writes.mjs, KIT-T2147).
+  const scriptCall = runsKitScript(command, { start: payloadStartDir(p), shell: shellOfTool(p.tool_name) });
+  const creditDirty = (dir, dirStatus) => {
+    for (const rel of dirtyPaths(dirStatus)) {
+      try {
+        const mtimeMs = statSync(join(dir, rel)).mtimeMs;
+        if (mtimeMs < startedAt - CLOCK_SLACK_MS || toolWriteProves(dir, rel, startedAt, contentHashOf(dir, rel), caller, { ownConfirmed: true })) continue;
+        recordSessionPath(dir, rel, sid);
+        if (scriptCall) recordScriptAuthored(dir, rel, sid, mtimeMs);
+      } catch { /* vanished or unreadable: not recorded */ }
+    }
+  };
+  creditDirty(root, status);
+  const kit = scriptCall ? kitCheckout() : '';
+  if (kit && sameTree(kit, root) === false && adopted(kit)) creditDirty(kit, statusOf(kit));
+  // A redirect names its file: one that landed in another repo than the call ran in is the session's own there (KIT-T1479).
   for (const file of redirectedFiles(command, { start: payloadStartDir(p), shell: shellOfTool(p.tool_name) })) {
     try {
       const fileRoot = gitRootOfFile(file);
