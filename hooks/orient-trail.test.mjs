@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { RULES_APART_ENV } from './lib/rule-block.mjs';
 
 const ORIENT = join(dirname(fileURLToPath(import.meta.url)), 'orient.mjs');
 const fixtures = [];
@@ -41,11 +42,19 @@ function repo({ doing = true } = {}) {
   return d;
 }
 
+// The hook runs as its SessionStart registration does (the standing rules are their own message), with no kit store and
+// no data-sync alert: the fixture's own blocks are what share the orientation's byte budget, not this machine's.
+const ISOLATED = {
+  [RULES_APART_ENV]: '1',
+  CLAUDE_KIT_BUG_STORE: join(PLUGIN_ROOT, 'no-kit-store'),
+  CLAUDE_KIT_DATA_SYNC_HOME: PLUGIN_ROOT,
+};
+
 function orient(cwd) {
   const r = spawnSync(process.execPath, [ORIENT], {
     input: JSON.stringify({ hook_event_name: 'SessionStart' }),
     cwd, encoding: 'utf8',
-    env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_KIT_REGISTRY: REGISTRY },
+    env: { ...process.env, ...ISOLATED, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_KIT_REGISTRY: REGISTRY },
   });
   return `${r.stdout || ''}${r.stderr || ''}`;
 }
