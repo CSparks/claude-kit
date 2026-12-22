@@ -20,6 +20,7 @@ import { failsClosed, hookLimitMs } from './lib/hook-limits.mjs';
 import { checkIdOf } from './lib/blocks-hit.mjs';
 import { recordHeartbeat } from './lib/gate-heartbeat.mjs';
 import { recordBlock } from './lib/gate-strictness.mjs';
+import { subagentId } from './lib/subagent-id.mjs';
 import { blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/riders.mjs';
 import { RULES_APART_ENV, RULES_APART_FLAG } from './lib/rule-block.mjs';
 
@@ -221,7 +222,7 @@ function recordBlocks(payload, ran) {
       if (result.status !== 2) continue;
       const stderr = String(result.stderr || '');
       const line = stderr.split('\n').find((l) => /\bBLOCKED\b/.test(l)) || stderr.trim().split('\n')[0] || '';
-      recordBlock({ session: payload.session_id, check: checkIdOf(stderr, script.replace(/\.mjs$/, '')), project: basename(payload.cwd || process.cwd()), line });
+      recordBlock({ session: payload.session_id, agent: subagentId(payload), check: checkIdOf(stderr, script.replace(/\.mjs$/, '')), project: basename(payload.cwd || process.cwd()), line });
     }
   } catch {
     /* recording is best-effort */

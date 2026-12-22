@@ -96,6 +96,7 @@ excluded tree runs none.
 | `UserPromptSubmit`, `PostToolUse` | `capture-prompt`, `broken-crate-notice` | `asked-capture` | Records the questions Chris writes, mid-turn ones included. |
 | `Stop` | `flush` | `asked-gate` | Blocks once when a recorded question ends the turn with no answer. |
 | `UserPromptSubmit` | `capture-prompt` | `reply-shape-notice` | States the closing-reply shape on every prompt, before the reply is written: the first line answers, no headings, about the project's line ceiling, commit lists elsewhere. Silent for a subagent, a reply he asked to expand, a slash-command turn and a `closing-reply` exclusion (KIT-T1944). |
+| `UserPromptSubmit` | `capture-prompt` | `habit-reminder-notice` | A session refused twice or more by `one-file-search`, `store-grep` or `source-shell-write` gets one line naming the habit's replacement on its next prompt, once per further refusal; subagent refusals are not counted (KIT-T1720). |
 | `Stop` | `flush` | `closing-reply-gate` | Holds once a closing reply that is sectioned or whose first line misses his question; prints the shortening (KIT-T1888). A reply over the ceiling (120 words, 8 lines, 5 bullets) is only nudged toward concision on stderr, never held (KIT-D189). |
 | `Stop` | `flush` | `idle-stop-gate` | Holds once a stop with a `loop_rulings` decision in force, no live agent and no wakeup in the turn (KIT-T1889). |
 

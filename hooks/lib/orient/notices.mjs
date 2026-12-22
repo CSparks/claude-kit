@@ -12,6 +12,7 @@ import { promotionLines } from '../../../scripts/decision-promotion.mjs';
 import { adoptedDocTree, trunkMap } from '../../../scripts/doc-tree.mjs';
 import { AWAITING_BILL, BILL_HEADER, billOfWorkLines } from '../bill-of-work.mjs';
 import { asBlock, clip } from './common.mjs';
+import { HABITS } from '../refused-habits.mjs';
 
 const REPEAT_ASKS_SHOWN = 8;
 const DIRECTIVES_SHOWN = 5;
@@ -19,8 +20,8 @@ const PAYLOAD_WAIT_MS = 500;
 const GATES_LINE = '  q gates agent|plan|question|source   read first (KIT-D147); dry-run a brief or questionnaire (q gates agent|question --draft <file.json>) until PASS';
 const READ_WRITE_LINES = [
   '--- READ AND WRITE (one refused segment throws away the whole batched call) ---',
-  '  one file or a line range: the Read tool, never cat/sed/head/tail/grep, saved logs too (search one: q code <text> --dir <file>). A .ai/ item: q show <id> [<id> ...]',
-  '  a new file you author, drafts included: the Write tool, never a heredoc or redirect',
+  `  ${HABITS['one-file-search']}. ${HABITS['store-grep']}`,
+  `  ${HABITS['source-shell-write']}`,
 ];
 
 export function header({ out, root }) {
