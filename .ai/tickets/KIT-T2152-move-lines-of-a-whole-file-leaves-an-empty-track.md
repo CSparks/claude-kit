@@ -2,7 +2,7 @@
 id: KIT-T2152
 title: move-lines of a whole file leaves an empty tracked source that no tool may delete: git rm refuses (local modifications), git rm -f, git…
 type: bug
-status: review
+status: todo
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-22T11:54:27Z
-updated: 2026-12-22T15:29:07Z
+updated: 2026-12-22T16:31:53Z
 ---
 
 ## Description
@@ -36,9 +36,14 @@ Second review round (3 medium), all verified as real and fixed, each with a cont
 
 Design replaced (third review round, 2 medium, both real: a withheld move was credited through a staged rename destination; withheld removals depended on the ledger alone). The before/after reconciliation, withheld lists and ledger matching are gone. move-lines now judges on the bytes it reads: claimable = equal to HEAD, or accounted for by this session's tool writes or earlier moves; it removes an emptied source only then, checks every file again before writing, and records per file the hash read, the hash written and which writers may claim it. The hook credits exactly those records, filtered to the calling agent; a command holding a move-lines call gets no tree-window or removal credit at all. No record, no credit. Earlier controls kept and passing, plus one per new finding. Residuals: the agent id does not reach a shell command, so the verb removes on session-level account, and two agents of one session running move-lines in overlapping calls can be credited each other's committed-content files; a wrapper script that does not show move-lines in the command line gets the ordinary time-window commit credit but no ownership; with the state folder redirected, a wrapped call still gets the ordinary time-window commit credit every shell write gets.
 
+CREDIT WITHDRAWN (coordinator ruling after the fourth automated security review). Why: move-lines runs as an ordinary process and cannot prove who called it, so ownership it grants or records cannot be made sound by more patches. Removed: --remove-empty, the move ledger, the claims module, the hook-side crediting and their test; shell-writes, the delete judgement and the accepted-writes ledger are as at f87ee8f0. The commits 23d8f5c0, 004dd487, 0fc526f9 and 1ea92295 stay in history, superseded. All review findings, every one medium. Round 1: (a) ownership judged before the call, file credited after on the verb's output hash alone, so an edit landing between was credited. Round 2: (b) ledger entries matched by path and time, so another session's run could be credited; (c) withheld removals compared case-sensitively; (d) an unparsed or wrapped command returned no calls and the removal was still credited. Round 3: (e) a withheld move credited through the destination of a staged rename (git add -A); (f) withheld list depended on the ledger alone, failing open on a missing entry or a redirected state folder. Round 4: (g) ownership laundered through an earlier shell edit; (h) the result hashed after the write rather than the bytes written; (i) session identity taken from the environment; (j) a sibling agent's file removable; (k) one agent's record credited to another. STILL OPEN, the original problem: a file move-lines empties is awkward to remove (the move's files are not credited to the caller, so git rm -f and git restore are refused as another writer's; the workaround is to commit it empty, then git rm, with a commit-foreign tag). No new design is to be started for it under this ticket without Chris. Kept: move-lines prints that the source is empty and left in place; restore-tree no longer reads the whole index when it has nothing to reset and skips submodule entries (independent of the credit code).
+
 ## History
 - [2026-12-22 11:54] (created) bug — move-lines of a whole file leaves an empty tracked source that no tool may delete: git rm refuses (local modifications), git rm -f, git…
 - [2026-12-22 15:29] (status) todo → review
 - [2026-12-22 15:30] (landed) 23d8f5c0 move-lines: what a move wrote is the calling session's in every repo it touched, --remove-empty deletes an emptied sourc
 - [2026-12-22 15:58] (landed) 004dd487 move-lines credit: only a move that read what was judged is the caller's, and piped or cd-led calls are credited (implem
 - [2026-12-22 16:11] (landed) 0fc526f9 move-lines credit fails closed: one parsed move, one ledger entry per file, and an unproven removal is nobody's (impleme
+- [2026-12-22 16:23] (landed) 1ea92295 move-lines decides ownership as it acts, and the hooks credit only what it recorded (implements KIT-T2152)
+- [2026-12-22 16:31] (status) review → todo
+- [2026-12-22 16:31] (comment) remaining after 4 landed commit(s): An emptied file is awkward to remove: move-lines credits no ownership, so git rm -f and git restore of the emptied source are refused. No new design without Chris.

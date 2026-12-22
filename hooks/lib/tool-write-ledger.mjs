@@ -7,7 +7,7 @@
 //                                            that path's entries only, so a busy checkout never evicts another path's owner
 //   toolWriteHashes(root)                 -> Map of path -> Set of every hash recorded for it, uncapped, from one read
 
-import{ appendTurnRecord, readTurnRecords, readTurnState } from './turn-state.mjs';
+import { appendTurnRecord, readTurnRecords, readTurnState } from './turn-state.mjs';
 
 const SLOT = 'toolwrites';
 export const TOOL_WRITE_ENTRIES_MAX = 300;

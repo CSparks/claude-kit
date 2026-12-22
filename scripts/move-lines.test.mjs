@@ -49,6 +49,11 @@ try {
   const relative = run(['rel.cpp', '1=out/rel-part.cpp']);
   ok('a relative source and destination resolve against the cwd', relative.code === 0 && read('out/rel-part.cpp') === 'line 1\n', relative.err);
 
+  tracked('all.cpp', numbered(2));
+  const emptied = run([at('all.cpp'), '1-2=' + at('all-part.cpp')]);
+  ok('a source left with no line stays on disk, and one line says the caller removes it', emptied.code === 0 && read('all.cpp') === '' && /all\.cpp is now empty and left in place/.test(emptied.out), emptied.out);
+  ok('negative control: a source that keeps lines prints no such line', !/now empty/.test(split.out));
+
   tracked('keep.cpp', numbered(6));
   const refused = run([at('keep.cpp'), '1-2=' + at('tail.cpp')]);
   ok('negative control: an existing destination is refused without --append and nothing changes', refused.code === 1 && /--append/.test(refused.err) && read('keep.cpp') === numbered(6) && read('tail.cpp') === 'line 10\n');
