@@ -121,7 +121,8 @@
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"$HOME/.claude/hooks/orient.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/rules-start.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/orient.mjs\" --rules-apart" },
           { "type": "command", "command": "node \"$HOME/.claude/hooks/housekeeping.mjs\"" }
         ]
       }

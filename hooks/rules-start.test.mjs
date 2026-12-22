@@ -52,6 +52,18 @@ try {
   ok('an older registration (no --rules-apart) still gets the block whole from the orientation', old.includes(`${block}\n`));
   ok('an older registration still gets the block after a compaction from the digest', launch(['gate-digest.mjs'], 'compact', repo).trim().endsWith(block));
 
+  // KIT-T2166: a non-plugin install wires the start hooks as the plugin registration does.
+  const startFlags = (file, pattern) => new Map(JSON.parse(readFileSync(join(HOOKS, '..', file), 'utf8')).hooks.SessionStart
+    .filter((group) => !group.matcher)
+    .flatMap((group) => group.hooks.map((h) => pattern.exec(h.command)))
+    .filter(Boolean)
+    .map((m) => [m[1], m[2].trim()]));
+  const plugin = startFlags('hooks/hooks.json', SCRIPT_AND_ARGS);
+  const recommended = startFlags('user-config/settings.recommended.json', /\/hooks\/([a-z0-9-]+\.mjs)"?((?:\s+--[a-z-]+)*)/);
+  const differing = [...recommended].filter(([script, flags]) => plugin.get(script) !== flags).map(([script]) => script);
+  ok(`the recommended settings pass each start hook the plugin's flags${differing.length ? ` (differing: ${differing.join(', ')})` : ''}`, differing.length === 0);
+  ok('the recommended settings wire the orientation and the rules message it leaves the block to', recommended.get('orient.mjs') === '--rules-apart' && recommended.has('rules-start.mjs'));
+
   const unbounded = tmpDir('rules-start-unbounded-');
   mkdirSync(join(unbounded, '.ai'), { recursive: true });
   writeFileSync(join(unbounded, '.ai', 'config.yml'), 'key: UB\n');
