@@ -14,7 +14,7 @@ import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mj
 import { subagentId } from './lib/subagent-id.mjs';
 import { namesRelease, releaseTarget } from './lib/claims-release-match.mjs';
 import { issueStamp, stampedCommand } from './lib/claims-stamp.mjs';
-import { hookEntryNames, runsHookEntry, spawnsHookEntry } from './lib/hook-entries.mjs';
+import { hookEntryNames, runsHookEntry, spawnsHookEntry, unreadablePart } from './lib/hook-entries.mjs';
 
 // The entry file the command names, for its test file's name in the block; null when it is spelled past a plain match.
 const hookEntryName = (command) => [...hookEntryNames()].find((n) => new RegExp(`(?:^|[\\\\/\\s"'])${n.replace('.', '\\.')}(?![\\w.-])`).test(command)) || null;
@@ -33,6 +33,11 @@ try {
       process.exit(2);
     }
     if (runsHookEntry(command, p.tool_name) && adopted(root) && !pathExcluded(root, HOOK_RUN_CHECK, root)) {
+      const part = unreadablePart(command, p.tool_name);
+      if (part) {
+        process.stderr.write(`\nBLOCKED: this command could not be read at ${part}, so it is refused unjudged (KIT-T1357): a line that may hide a hook run must read whole.\nInstead, write that part plainly. For an exit status end with \`echo "exit=$?"\`; a plain \`\${name}\` is read, an indexed or operator form is not.\n${excludeFooter(HOOK_RUN_CHECK)}`);
+        process.exit(2);
+      }
       const test = `hooks/${(hookEntryName(command) || '<name>.mjs').replace(/\.mjs$/, '')}.test.mjs`;
       process.stderr.write(`\nBLOCKED: this command runs a kit hook entry point (KIT-T1357); only the harness runs hooks.\nInstead, run its test file by name: \`node ${test} > <scratchpad>/<name>.txt 2>&1\`, then Read that file; the test spawns the hook against throwaway state (CLAUDE_KIT_HOLDERS_DIR, CLAUDE_KIT_TURN_STATE). To see a block's text, add an assertion to that test or import the hooks/lib function that builds it (KIT-T1650); to read a gate's verdict on a live call, raise it to the main thread.\nWhy: a hook takes its stdin as the harness's payload, so a subagent that feeds one acts with the harness's authority (a made-up TaskStop releases another agent's claims).\n${excludeFooter(HOOK_RUN_CHECK)}`);
       process.exit(2);

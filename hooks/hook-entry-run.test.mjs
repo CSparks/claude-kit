@@ -100,6 +100,14 @@ const PASSED = [
   'echo the form \\<\\(node hooks/agent-roster.mjs\\) is a process substitution',
 ];
 for (const command of PASSED) check(`a subagent's command passes: ${command}`, gate(command).status === 0, String(gate(command).stderr).slice(0, 200));
+// KIT-T2153: a line refused only because it cannot be read says so, names the part and gives the working form.
+const unread = gate('node hooks/agent-roster.test.mjs; echo "exit=${PIPESTATUS[0]}"');
+check('an unreadable line is still refused', unread.status === 2 && /hook-entry-run/.test(unread.stderr), `${unread.status}`);
+check('its block says it could not be read, names the part and gives echo "exit=$?"',
+  unread.stderr.includes('could not be read at `${PIPESTATUS[0]}`') && unread.stderr.includes('echo "exit=$?"') && !unread.stderr.includes('runs a kit hook entry point'), unread.stderr);
+check('a line left with an open quote says that', /could not be read at a quote left open/.test(gate('echo "abc').stderr));
+check('an unreadable line that also plainly runs a hook still says it runs one', /runs a kit hook entry point/.test(gate('node hooks/flush.mjs; echo ${X[0]}').stderr));
+
 // KIT-T2103: a heredoc whose body is a plain node or python script runs no hook; one whose body spawns or imports an entry, whose
 // command line names one, or that is not a proven-inert script (a cat or tee heredoc, a shell body) is still refused.
 const SPAWN_BODY = "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs'], { input: '{}' });";

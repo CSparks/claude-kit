@@ -8,7 +8,8 @@
 //                                            single quotes or after an escape (`\$(` in bash, `` `$( `` in PowerShell);
 //                                            quoted: it sits inside double quotes. The array's `unreadable` is true when the
 //                                            line holds anything this reader does not fully model; a caller that must not
-//                                            miss a substitution refuses the line
+//                                            miss a substitution refuses the line. `unreadableAt` is the index of the first
+//                                            unmodeled construct, -1 for none or for an open quote or stray parenthesis
 //   substitutionBodies(text, { shell })   -> [body text] of those substitutions
 //
 // Closed by construction: the reader models only plain words, single and double quotes, backslash escapes (a backtick in
@@ -145,7 +146,8 @@ export function substitutions(text, { shell = '' } = {}) {
   const source = String(text || '');
   const powershell = shell === POWERSHELL;
   const found = [];
-  let unreadable = readsTypographicQuote(shell) && TYPOGRAPHIC_QUOTE.test(source);
+  let unreadableAt = readsTypographicQuote(shell) ? source.search(TYPOGRAPHIC_QUOTE) : -1;
+  const stuck = (at) => { if (unreadableAt === -1) unreadableAt = at; };
   let quote = '';
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
@@ -153,18 +155,19 @@ export function substitutions(text, { shell = '' } = {}) {
     if (ch === escapeOf(powershell)) { i++; continue; }
     if (ch === SINGLE && !quote) { quote = SINGLE; continue; }
     if (ch === DOUBLE) { quote = quote ? '' : DOUBLE; continue; }
-    if (quote === DOUBLE && ch === '$' && source[i + 1] === '{' && !simpleParam(source, i)) { unreadable = true; continue; }
-    if (!quote && unmodeledAt(source, i, powershell)) { unreadable = true; continue; }
+    if (quote === DOUBLE && ch === '$' && source[i + 1] === '{' && !simpleParam(source, i)) { stuck(i); continue; }
+    if (!quote && unmodeledAt(source, i, powershell)) { stuck(i); continue; }
     const fed = !quote && !powershell && PROCESS_OPENERS.has(ch) && source[i + 1] === '(';
     if (!fed && !opensSubstitution(source, i, powershell)) continue;
     const end = fed ? substitutionEnd(`$${source.slice(i + 1)}`, 0, powershell) : substitutionEnd(source, i, powershell);
-    if (end === -1) { unreadable = true; continue; }
+    if (end === -1) { stuck(i); continue; }
     const stop = fed ? end + i : end;
     found.push({ start: i, end: stop, body: source.slice(i + (fed ? OPENER_WIDTH.$ : OPENER_WIDTH[ch]), stop - 1), quoted: quote === DOUBLE });
     i = stop - 1;
   }
   const outer = found.reduceRight((t, s) => `${t.slice(0, s.start)}${PLACEHOLDER}${t.slice(s.end)}`, source);
-  found.unreadable = unreadable || outerUnreadable(outer, powershell);
+  found.unreadable = unreadableAt !== -1 || outerUnreadable(outer, powershell);
+  found.unreadableAt = unreadableAt;
   return found;
 }
 

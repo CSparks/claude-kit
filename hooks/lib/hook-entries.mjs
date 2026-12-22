@@ -173,6 +173,27 @@ function withoutPlainHeredocs(command, toolName, names) {
   return { text: ranges.reduce((rest, [from, to]) => rest.slice(0, from) + rest.slice(to), command), hooked };
 }
 
+const PART_MAX = 40;
+const OPEN_ENDED = 'a quote left open or a parenthesis that does not balance';
+
+// The construct at `at` as the block quotes it: a parameter expansion to its brace, else the rest of its line.
+const partAt = (text, at) => {
+  const rest = text.slice(at, at + PART_MAX).split('\n')[0];
+  return `\`${/^\$\{[^}]*\}/.exec(rest)?.[0] || rest}\``;
+};
+
+/**
+ * The part that stopped the reader, for a line runsHookEntry refuses only because it cannot read it; null when the line
+ * reads whole or plainly runs an entry. Words the block, never the verdict.
+ */
+export function unreadablePart(command, toolName, names = hookEntryNames()) {
+  const heredocs = withoutPlainHeredocs(String(command || ''), toolName, names);
+  if (heredocs.hooked || commandRuns(heredocs.text, toolName, names)) return null;
+  const found = substitutions(heredocs.text, { shell: shellOfTool(toolName) });
+  if (!found.unreadable) return null;
+  return found.unreadableAt === -1 ? OPEN_ENDED : partAt(heredocs.text, found.unreadableAt);
+}
+
 export function runsHookEntry(command, toolName, names = hookEntryNames()) {
   const shell = shellOfTool(toolName);
   const heredocs = withoutPlainHeredocs(String(command || ''), toolName, names);
