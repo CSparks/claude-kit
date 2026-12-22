@@ -66,7 +66,7 @@ const quoted = (a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)
 // A start that fails (spawn throws for a file the system cannot execute, or emits `error`) names the program and ends the run
 // with EXIT_NOT_STARTED instead of a bare stack trace.
 function start(real, args, env, stdio) {
-  const report = (e) => process.stderr.write(`[build-budget] could not start ${real}: ${e.message}\n`);
+  const report = (e) => process.stderr.write(`${notBuiltLine(`could not start ${real}: ${e.message}`)}\n`);
   try {
     const child = /\.(cmd|bat)$/i.test(real)
       ? spawn([`"${real}"`, ...args.map(quoted)].join(' '), { stdio, env, shell: true })
@@ -157,11 +157,11 @@ async function runGated(real, tool, args, verdict, cwd) {
 
 async function main([tool, ...args]) {
   if (shimDepth(process.env) >= MAX_DEPTH) {
-    process.stderr.write(`[build-budget] ${tool}: the build shim has started itself ${MAX_DEPTH} times in a row; stopped. A shim folder is ahead of the real ${tool} on PATH and no real one was found past it (KIT-T1830).\n`);
+    process.stderr.write(`${notBuiltLine(`${tool}: the build shim has started itself ${MAX_DEPTH} times in a row; stopped. A shim folder is ahead of the real ${tool} on PATH and no real one was found past it (KIT-T1830)`)}\n`);
     return EXIT_NOT_STARTED;
   }
   const real = findReal(tool);
-  if (!real) { process.stderr.write(`[build-budget] ${tool}: not found on PATH\n`); return EXIT_NOT_FOUND; }
+  if (!real) { process.stderr.write(`${notBuiltLine(`${tool}: not found on PATH`)}\n`); return EXIT_NOT_FOUND; }
   const cwd = process.cwd();
   const verdict = process.env[HELD_ENV] ? { gated: false } : classify(tool, args, cwd);
   if (verdict.gated) {

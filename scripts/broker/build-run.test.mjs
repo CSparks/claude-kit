@@ -260,6 +260,6 @@ test('KIT-T1550: a tool that cannot be started is named and exits 126, not silen
   try {
     const r = spawnSync(process.execPath, [RUNNER, 'cargo', '--version'], { env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, CLAUDE_KIT_BUG_STORE: join(dir, 'none') }, cwd: dir, encoding: 'utf8' });
     assert.equal(r.status, 126);
-    assert.match(r.stderr, /\[build-budget\] could not start .*cargo/);
+    assert.match(r.stderr, /NOT BUILT: could not start .*cargo/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

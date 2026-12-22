@@ -19,7 +19,7 @@ export const QUEUED_ENV = 'CLAUDE_KIT_RUN_QUEUED_FILE';
 export const QUEUED_STATUS = 'queued-timeout';
 export const NEVER_STARTED_TEXT = 'never started (still queued for cores when its queue wait ended): run it again';
 
-// A queue give-up and a refused target folder end the output with this line. It opens with `error:` so a filter that keeps
+// Every build the runner did not start ends the output with this line. It opens with `error:` so a filter that keeps
 // compiler errors keeps it too (KIT-T2170).
 const NOT_BUILT = 'error: [build-budget] NOT BUILT';
 const GIVE_UP_LINE = /^error: \[build-budget\] NOT BUILT: still queued after \d+s, not started/m;

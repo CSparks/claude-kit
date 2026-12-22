@@ -19,6 +19,7 @@ expect('an experiment brief with a stop rule is not', warned('Run the experiment
 expect('the stop tag passes', warned(`${BRIEF} [stop: first win over 2%]`), 0);
 expect('a run cap passes', warned('Benchmark the coder, at most 6 variants.'), 0);
 expect('an order to measure with no stop is warned', warned('Measure decode speed of each variant.'), 1);
-expect('a brief that orders neither is not judged',warned('Rename the menu enum and update the callers.'), 0);
+expect('a commit sweep is no trial', warned('Run the commit-and-push sweep.'), 0);
+expect('a brief that orders neither is not judged', warned('Rename the menu enum and update the callers.'), 0);
 
 finish();

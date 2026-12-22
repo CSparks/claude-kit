@@ -127,6 +127,12 @@ try {
   const liveRight = live(rightTier);
   ok('agent dry run and live guard agree on a well-formed writer call', (dryRight.code === 0) === (liveRight.code === 0), `${dryRight.out}\n---\n${liveRight.out}`);
   ok('agent dry run: a passing writer call passes', dryRight.code === 0, dryRight.out);
+  const stopWarning = /WARN[^\n]*no stop condition/;
+  const tuning = (name, extra) => capture(['agent', '--draft', agentDraft(name, { ...rightTier, prompt: `${rightTier.prompt} Tune the weights.${extra}` }), '--transcript', txAgent], repo);
+  const unbounded = await tuning('unbounded.json', '');
+  const bounded = await tuning('bounded.json', ' Stop after 20 minutes.');
+  ok('KIT-T2170 agent dry run: a tuning brief with no stop condition passes with a WARN line', unbounded.code === 0 && stopWarning.test(unbounded.out), unbounded.out);
+  ok('KIT-T2170 agent dry run: a tuning brief that names a stop draws no warning', !stopWarning.test(bounded.out), bounded.out);
   mkdirSync(holders, { recursive: true });
   ok('agent dry run registered no writer; the live pass did', heldBefore === 0 && readdirSync(holders).length > 0);
   ok('the gate texts name both dry runs', (await capture(['reply'], repo)).out.includes('q gates reply --draft') && (await capture(['agent'], repo)).out.includes('q gates agent --draft'));
