@@ -19,7 +19,8 @@ import { excludedAmong } from './lib/excluded-trees.mjs';
 import { failsClosed, hookLimitMs } from './lib/hook-limits.mjs';
 import { checkIdOf } from './lib/blocks-hit.mjs';
 import { recordHeartbeat } from './lib/gate-heartbeat.mjs';
-import { recordBlock } from './lib/gate-strictness.mjs';
+import { readEvents, recordBlock } from './lib/gate-strictness.mjs';
+import { subagentLead } from './lib/refused-habits.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/riders.mjs';
 import { RULES_APART_ENV, RULES_APART_FLAG } from './lib/rule-block.mjs';
@@ -214,15 +215,18 @@ export async function reportHookCrash(scriptName, results) {
   }
 }
 
-// Records each hook block (exit 2) with the check id its message names, falling back to the script name (KIT-D190).
-// Best-effort — never changes the hook's outcome.
+// Records each hook block (exit 2) with the check id its message names, falling back to the script name (KIT-D190), and
+// leads a subagent's repeat refusal with the habit's replacement (KIT-T1720). Best-effort — never changes the hook's outcome.
 function recordBlocks(payload, ran) {
   try {
     for (const { script, result } of ran) {
       if (result.status !== 2) continue;
       const stderr = String(result.stderr || '');
       const line = stderr.split('\n').find((l) => /\bBLOCKED\b/.test(l)) || stderr.trim().split('\n')[0] || '';
-      recordBlock({ session: payload.session_id, agent: subagentId(payload), check: checkIdOf(stderr, script.replace(/\.mjs$/, '')), project: basename(payload.cwd || process.cwd()), line });
+      const refusal = { session: payload.session_id, agent: subagentId(payload), check: checkIdOf(stderr, script.replace(/\.mjs$/, '')) };
+      const lead = refusal.agent ? subagentLead(readEvents(), refusal) : '';
+      recordBlock({ ...refusal, project: basename(payload.cwd || process.cwd()), line });
+      if (lead) result.stderr = `${lead}\n${stderr}`;
     }
   } catch {
     /* recording is best-effort */

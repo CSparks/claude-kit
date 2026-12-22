@@ -40,7 +40,7 @@ try {
   ok('a subagent\'s refusals and a check with no read or write habit add no line', prompt() === '');
 
   const orientation = hook('orient.mjs', {}, repo, { CLAUDE_KIT_RULES_APART: '1' }).out;
-  ok('the orientation prints the same wording for all three checks', Object.values(HABITS).every((h) => orientation.includes(h)));
+  ok('the orientation prints the same wording for every check',Object.values(HABITS).every((h) => orientation.includes(h)));
 
   // The launcher records the refusing agent, so a subagent's habit never reaches the main thread's prompt.
   const sid = `launch-${RUN}`;
@@ -50,6 +50,28 @@ try {
   });
   const recorded = readEvents().find((e) => e.session === sid);
   ok('a launcher refusal is recorded with its check and agent', recorded?.check === 'store-grep' && recorded?.agent === 'a1b2c3d4e5f6a7b8c');
+
+  // source-discovery is a habit too: the main thread is reminded of it.
+  const searcher = `tree-${RUN}`;
+  refuse('source-discovery', { session: searcher });
+  refuse('source-discovery', { session: searcher });
+  ok('two source-discovery refusals draw its line', told(prompt(searcher)) === `Refused 2 times this session by source-discovery. ${HABITS['source-discovery']}.`);
+
+  // A subagent gets no prompt: its second refusal by a check leads with the habit, through the launcher.
+  const run = `agent-${RUN}`;
+  const grepTool = (agent) => spawnSync(process.execPath, [join(HOOKS, 'compat-run.mjs'), 'query-gate.mjs'], {
+    cwd: repo, encoding: 'utf8', env: { ...ENV, CLAUDE_HOME: home, CLAUDE_KIT_LIVE: '1', CLAUDE_PLUGIN_ROOT: ROOT },
+    input: JSON.stringify({ cwd: repo, session_id: run, ...(agent ? { agent_id: agent } : {}), hook_event_name: 'PreToolUse', tool_name: 'Grep', tool_input: { pattern: 'fn physics', path: join(repo, 'src') } }),
+  });
+  const habit = `${HABITS['source-discovery']}.`;
+  const first = grepTool('a1b2c3d4e5f6a7b8c');
+  const second = grepTool('a1b2c3d4e5f6a7b8c');
+  ok('the first refusal of a subagent carries no lead', first.status === 2 && !first.stderr.startsWith(habit));
+  ok('its second by the same check leads with the habit', second.status === 2 && second.stderr.startsWith(`${habit}\n`));
+  ok('another subagent\'s first refusal carries none', !grepTool('b1b2c3d4e5f6a7b8c').stderr.startsWith(habit));
+  grepTool('');
+  ok('the main thread\'s repeat refusal carries none: it has the prompt line', !grepTool('').stderr.startsWith(habit));
+
   ok('wiring: rides the prompt hook every open session already runs', ridersFor('UserPromptSubmit', 'capture-prompt.mjs').some((r) => r.script === GATE));
 } finally {
   cleanup();

@@ -36,7 +36,7 @@ export function header({ out, root }) {
   out.push('  q open | trail <id> | governing <path> | doc-trail <id> | show <id>   (full surface: q --help)');
   out.push(GATES_LINE);
   out.push(...READ_WRITE_LINES);
-  out.push('--- SEARCH WITH q, NOT grep/rg (code, docs, configs, tickets — this repo + its framework submodule; ranked, exact) ---');
+  out.push(`--- SEARCH WITH q, NOT grep/rg: ${HABITS['source-discovery']} ---`);
   out.push('  q code <text> [--lang rust] [--path crates/x] [--regex -i -w] [--multiline] [-C 2] [--kind code|doc|config|ticket] [-l] [--limit 0]');
   out.push('  q sym <name> [--type fn,struct,impl,use,mod]   definitions, impls, uses, mod tree');
   out.push('  q file <glob>                                   find files by path');
