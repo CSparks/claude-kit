@@ -6,9 +6,8 @@
 //   toolWriteEntries(root, rel)           -> the newest TOOL_WRITE_ENTRIES_MAX entries of `rel`, oldest first; the cap counts
 //                                            that path's entries only, so a busy checkout never evicts another path's owner
 //   toolWriteHashes(root)                 -> Map of path -> Set of every hash recorded for it, uncapped, from one read
-//   toolWriteEntriesWhere(root, keep)     -> every entry of any path that `keep` accepts, oldest first
 
-import { appendTurnRecord, readTurnRecords, readTurnState } from './turn-state.mjs';
+import{ appendTurnRecord, readTurnRecords, readTurnState } from './turn-state.mjs';
 
 const SLOT = 'toolwrites';
 export const TOOL_WRITE_ENTRIES_MAX = 300;
@@ -25,8 +24,6 @@ const allEntries = (root) => {
 export function toolWriteEntries(root, rel) {
   return allEntries(root).filter((e) => e.p === rel).slice(-TOOL_WRITE_ENTRIES_MAX);
 }
-
-export const toolWriteEntriesWhere = (root, keep) => allEntries(root).filter(keep);
 
 export function toolWriteHashes(root) {
   const byPath = new Map();

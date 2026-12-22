@@ -9,7 +9,8 @@
 // prediction is unconfirmed, so it gets no timing slack, and it proves nothing unless the file lands with exactly that
 // content, so a write that was refused, or that a shell call changed afterwards, matches no entry. An entry names the
 // writer (session and agent) and never exempts that writer's own shell call. A script cannot know its caller, so
-// move-lines enters its files under MOVE_WRITER and the call's hook adds the caller's own entry (move-lines-writes.mjs).
+// move-lines enters its files under MOVE_WRITER and the call's hook adds the caller's own entry from the verb's records
+// (move-lines-writes.mjs).
 //
 // Machine-local turn state shared by every session of the checkout, an append-only ledger read capped
 // (tool-write-ledger.mjs); every path fails open (a lost entry costs a missing exemption, never a missed hand write).
@@ -22,9 +23,7 @@
 //   toolWriteProves(root, rel, sinceMs, currentHash, byWriter, { ownConfirmed }) -> true when another writer's tool (or, with ownConfirmed, `byWriter`'s confirmed one) left `currentHash` (one hash or a list) in `rel` since `sinceMs`
 //   toolWriteLeftByOther(root, rel, hashes, writer)                  -> true when a writer other than `writer` left one of `hashes` in `rel`; a move-lines entry
 //                                                                       no newer than `writer`'s own confirmed one is that writer's move, not another's
-//   recordMoveWrite(root, rel, { read, wrote, key, run })            -> move-lines' entry: the hash it left and the hash it read, the move and its run
-//   moveEntries(root, rel, sinceMs)                                  -> move-lines' entries for `rel` since `sinceMs`, oldest first
-//   movedAwayPaths(root, sinceMs)                                    -> the paths move-lines removed since `sinceMs`
+//   writersOf(root, rel, hashes)                                     -> the writers whose tool left one of `hashes` in `rel`
 //   holdsLastToolWrite(root, rel)                                  -> true when the file holds its latest confirmed tool write's content
 //   contentHashVariants(root, rel)                                   -> the file's hash as is, with LF and with CRLF endings (git rewrites endings on a stash pop)
 //   stagedRenames(root)                                              -> Map of destination -> source for the renames git stages
@@ -37,14 +36,11 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitTry } from './exec.mjs';
-import { appendToolWriteEntries, toolWriteEntries, toolWriteEntriesWhere } from './tool-write-ledger.mjs';
+import { appendToolWriteEntries, toolWriteEntries } from './tool-write-ledger.mjs';
 
 const HASH_MAX_BYTES = 1 << 20;
 const CONFIRMED_SLACK_MS = 5000;
 export const MOVE_WRITER = 'move-lines|';
-// What a move-lines entry names instead of a content hash: a file that was not there, and one the move removed.
-export const MOVE_ABSENT = 'absent';
-export const MOVE_REMOVED = 'removed';
 
 export const hashOf = (data) => createHash('sha1').update(data).digest('hex');
 const toLf = (s) => s.replace(/\r\n/g, '\n');
@@ -164,16 +160,9 @@ export function toolWriteLeftByOther(root, rel, hashes, writer) {
   return left.some((e) => !sameWriterId(e.w, writer) && !(e.w === MOVE_WRITER && (e.ts || 0) <= ownAt));
 }
 
-export function recordMoveWrite(root, rel, { read, wrote, key, run }, now = Date.now()) {
-  if (rel) appendToolWriteEntries(root, [{ p: rel, h: wrote, ts: now, w: MOVE_WRITER, c: true, from: read, key, run }]);
-}
-
-const movedSince = (sinceMs) => (e) => e.w === MOVE_WRITER && (e.ts || 0) >= sinceMs;
-
-export const moveEntries = (root, rel, sinceMs) => toolWriteEntries(root, rel).filter(movedSince(sinceMs));
-
-export const movedAwayPaths = (root, sinceMs) => toolWriteEntriesWhere(root, movedSince(sinceMs))
-  .filter((e) => e.h === MOVE_REMOVED).map((e) => e.p);
+/** The writers whose Edit or Write left one of `hashes` in `rel`; a move-lines entry names no writer. */
+export const writersOf = (root, rel, hashes) => [...new Set(toolWriteEntries(root, rel)
+  .filter((e) => e.w && e.w !== MOVE_WRITER && hashes.includes(e.h)).map((e) => e.w))];
 
 /**
  * True when `rel` holds exactly the content its latest CONFIRMED Edit or Write left (any writer; as is, LF or CRLF): bytes

@@ -16,7 +16,8 @@
 // the file and no overlapping call of another agent is credited (lib/shell-claims.mjs, KIT-T1721).
 // A file the call's own `>` / `>>` redirect names counts for its repo even when the call ran in another repo (KIT-T1479).
 // A file a lone published kit script call is known to write (lib/kit-script-writes.mjs) is the calling session's, in the registered kit checkout too, and no overlapping call of another session owns it (KIT-T2147, KIT-T2148).
-// What a move-lines call wrote is the calling session's in every repo it touched (lib/move-lines-writes.mjs, KIT-T2152).
+// A call that runs move-lines is credited from the records the verb kept, in every repo it touched, and from nothing else it
+// changed (lib/move-lines-writes.mjs, KIT-T2152).
 // A repo with no .ai/ keeps only the call's start stamp, so the files a call that adopts it writes are credited too (KIT-T1960).
 // A submodule pointer a call's checkout, switch, pull, merge, reset or submodule update moved counts for the session (KIT-T961).
 // Fails open on any error; never blocks.
@@ -37,7 +38,7 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 import { claimablePaths } from './lib/shell-claims.mjs';
 import { kitCheckout, loneKitScript, recordScriptAuthored, scriptWrites } from './lib/kit-script-writes.mjs';
-import { beforeMove, creditMoveWrites, settleMove, withheldRemovals } from './lib/move-lines-writes.mjs';
+import { creditMoveRecords, runsMoveLines } from './lib/move-lines-writes.mjs';
 
 const START_MAX_AGE_MS = 3600000;
 const STATUS_ENTRIES_MAX = 5000;
@@ -127,31 +128,27 @@ try {
     process.exit(0);
   }
 
-  const movesBefore = Object.fromEntries(Object.entries(state.moves || {}).filter(([k]) => k in starts));
-  const command = String((p.tool_input && p.tool_input.command) || '');
-  const caller = writerId(sid, subagentId(p));
-
   if (!isPost) {
     starts[key] = now;
     removedBefore[key] = changedByMoveOrRemoval(statusOf(root));
-    const move = beforeMove(command, { start: payloadStartDir(p), shell: shellOfTool(p.tool_name), writer: caller });
-    if (move) movesBefore[key] = move;
-    writeTurnState(root, { starts, removed: removedBefore, moves: movesBefore }, slot);
+    writeTurnState(root, { starts, removed: removedBefore }, slot);
     process.exit(0);
   }
 
   const startedAt = starts[key] ?? Math.min(now, ...Object.values(starts));
   const status = statusOf(root);
   const alreadyRemoved = new Set(removedBefore[key]);
-  const moved = settleMove(movesBefore[key]);
-  const withheld = withheldRemovals(root, startedAt, moved);
-  const ownRemovals = key in removedBefore ? changedByMoveOrRemoval(status).filter((rel) => !alreadyRemoved.has(rel) && !withheld(rel)) : [];
-  const ownMoves = key in removedBefore ? movedPairs(status).filter(({ dest }) => !alreadyRemoved.has(dest)) : [];
-  creditMoveWrites(moved, { session: sid, writer: caller });
+  const caller = writerId(sid, subagentId(p));
+  const command = String((p.tool_input && p.tool_input.command) || '');
+  // A call that runs move-lines is credited from the verb's own records alone: nothing is read off the tree for it.
+  const moving = runsMoveLines(command);
+  const judged = !moving && key in removedBefore;
+  const ownRemovals = judged ? changedByMoveOrRemoval(status).filter((rel) => !alreadyRemoved.has(rel)) : [];
+  const ownMoves = judged ? movedPairs(status).filter(({ dest }) => !alreadyRemoved.has(dest)) : [];
+  if (moving) creditMoveRecords({ session: sid, writer: caller, since: startedAt });
   delete starts[key];
   delete removedBefore[key];
-  delete movesBefore[key];
-  writeTurnState(root, { starts, removed: removedBefore, moves: movesBefore }, slot);
+  writeTurnState(root, { starts, removed: removedBefore }, slot);
   // A call's own removal is also claimed for the writer that made it (KIT-T1401): a `git rm` stays staged in the index every
   // writer shares, and the claim makes another writer's commit that would take it refuse (lib/commit-agent-claims.mjs). A path
   // another live writer holds, or a move of one, is never credited to this call (lib/shell-claims.mjs, KIT-T1721).
@@ -175,7 +172,7 @@ try {
       } catch { /* vanished or unreadable: not recorded */ }
     }
   };
-  creditDirty(root, status, false);
+  if (!moving) creditDirty(root, status, false);
   const kit = script ? kitCheckout() : '';
   if (kit && sameTree(kit, root) === false && adopted(kit)) creditDirty(kit, statusOf(kit), true);
   // A redirect names its file: one that landed in another repo than the call ran in is the session's own there (KIT-T1479).
