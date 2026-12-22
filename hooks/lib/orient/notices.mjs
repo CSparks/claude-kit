@@ -16,7 +16,12 @@ import { asBlock, clip } from './common.mjs';
 const REPEAT_ASKS_SHOWN = 8;
 const DIRECTIVES_SHOWN = 5;
 const PAYLOAD_WAIT_MS = 500;
-const GATES_LINE = '  q gates agent|plan|question|source   read first (KIT-D147)';
+const GATES_LINE = '  q gates agent|plan|question|source   read first (KIT-D147); dry-run a brief or questionnaire (q gates agent|question --draft <file.json>) until PASS';
+const READ_WRITE_LINES = [
+  '--- READ AND WRITE (one refused segment throws away the whole batched call) ---',
+  '  one file or a line range: the Read tool, never cat/sed/head/tail/grep, saved logs too (search one: q code <text> --dir <file>). A .ai/ item: q show <id> [<id> ...]',
+  '  a new file you author, drafts included: the Write tool, never a heredoc or redirect',
+];
 
 export function header({ out, root }) {
   out.push('=== PROJECT ORIENTATION (on-disk record — trust over any summary or your memory) ===');
@@ -29,6 +34,7 @@ export function header({ out, root }) {
   out.push('  q recent [Nd] [scope] what happened lately: decisions, fixed, moves, created (default 7d)');
   out.push('  q open | trail <id> | governing <path> | doc-trail <id> | show <id>   (full surface: q --help)');
   out.push(GATES_LINE);
+  out.push(...READ_WRITE_LINES);
   out.push('--- SEARCH WITH q, NOT grep/rg (code, docs, configs, tickets — this repo + its framework submodule; ranked, exact) ---');
   out.push('  q code <text> [--lang rust] [--path crates/x] [--regex -i -w] [--multiline] [-C 2] [--kind code|doc|config|ticket] [-l] [--limit 0]');
   out.push('  q sym <name> [--type fn,struct,impl,use,mod]   definitions, impls, uses, mod tree');

@@ -29,7 +29,7 @@ const MS_PER_MINUTE = 60 * 1000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 const STALE_DOING_HOURS = 4; // past the hook's 2 h threshold
 const FRESH_MINUTES = 10;
-const TOKEN_BUDGET = 1400; // ceiling for one orientation, bill-of-work block included
+const TOKEN_BUDGET = 1550; // ceiling for one orientation, bill-of-work and read/write blocks included
 const CHARS_PER_TOKEN = 3; // conservative char-per-token bound for the budget assertion
 const SESSION_LINES = 80; // well beyond the gist cap
 const ROADMAP_ITEMS = 56;
@@ -103,6 +103,10 @@ try {
     const ritual = o.indexOf('RETRIEVAL FIRST');
     ok('orient: RETRIEVAL FIRST block present', ritual >= 0 && o.includes('q recent') && o.includes('CHOICES.toml'));
     ok('orient: RETRIEVAL FIRST precedes all content sections', ritual >= 0 && ritual < o.indexOf('--- Recent commits'));
+    const head = o.slice(0, o.indexOf('--- Recent commits'));
+    const habits = [/the Read tool, never cat\/sed\/head\/tail/, /A \.ai\/ item: q show <id> \[<id> \.\.\.\]/, /the Write tool, never a heredoc or redirect/,
+      /one refused segment throws away the whole batched call/, /--draft <file\.json>\) until PASS/];
+    ok('orient KIT-T2157: how to read, write and dry-run stands before the first content section', habits.every((h) => h.test(head)));
   }
   ok('orient: non-adopted repo is silent', orient({}, repo()).out.trim() === '');
   {
@@ -201,7 +205,7 @@ try {
 
     // The Repo: line is the test's own temp path, whose length depends on where the suite runs.
     const content = r.out.replace(/^Repo: .*\n/m, '');
-    ok(`orient KIT-T071: output is within the token budget (≤1200 tokens): ${content.length} of ${BUDGET_CHARS} chars`, content.length <= BUDGET_CHARS);
+    ok(`orient KIT-T071: output is within the token budget (≤${TOKEN_BUDGET} tokens): ${content.length} of ${BUDGET_CHARS} chars`, content.length <= BUDGET_CHARS);
     ok('orient KIT-T071: ORIENTATION header is present', /ORIENTATION/.test(r.out));
     ok('orient KIT-D132: every session states it needs a bill of work, that a clear or resume forgets prior asks, and that OPEN lists are not orders', /BILL OF WORK REQUIRED/.test(r.out) && /dictates or signs off a bill of work/.test(r.out) && /After a clear or resume you remember no prior ask/.test(r.out) && /never orders to dispatch/.test(r.out) && !/pull and dispatch/.test(r.out));
     ok('orient KIT-T071: SESSION resume gist is present (first lines)', r.out.includes('## Step 1:'));

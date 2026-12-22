@@ -26,9 +26,10 @@ try {
   ok('the line names all four answers and their remedies', TRIAGE_ANSWERS.every((a) => TRIAGE_LINE.includes(a)) && TRIAGE_ANSWERS.length === 4 && /KIT-D145/.test(TRIAGE_LINE) && /open ticket id and the agent/.test(TRIAGE_LINE));
   ok('a process failure is filed in the kit store by default', /PROCESS FAILURE[^.]*claude-kit store by default/.test(TRIAGE_LINE) && /KIT-D191/.test(TRIAGE_LINE));
   ok('gate too strict: satisfy the block, record it with the command, loosening goes to the maintainer, never an exclusion', /GATE TOO STRICT[^]*satisfy it as written[^]*gate-strictness mark <check-id> stopped[^]*never add an exclusion[^]*maintainer first/.test(TRIAGE_LINE) && /gate-strictness mark/.test(TRIAGE_SHORT));
-  const STOPPED_BEFORE_RUN = /refusal that already stopped the act[^.]*is counted[^.]*files no ticket and orders no dispatch/;
-  ok('the full rule counts a refusal that stopped the act with no ticket and no dispatch, and still files a failure that reached him', STOPPED_BEFORE_RUN.test(TRIAGE_LINE) && /reached the maintainer still gets a ticket and a fix agent/.test(TRIAGE_LINE));
-  ok('the short line carries the same exemption', /already stopped the act/.test(TRIAGE_SHORT) && /no ticket/.test(TRIAGE_SHORT));
+  const NO_FOLLOW_UP = /no ticket|no (?:new )?dispatch(?! *\.)|counted only/i;
+  const refusalRule = (text) => text.slice(text.search(/refusal that already stopped/)).split(/KNOWN KIT BUG|KIT BUG \(/)[0];
+  ok('the full rule gives a stopped refusal a root cause, a prevention, a ticket and a dispatch this turn, through the coordinator for a subagent', /still your process failure[^]*root cause[^]*prevention for future agents this turn[^]*open ticket for the same shape, or file one, and dispatch[^]*subagent reports it to its coordinator/.test(refusalRule(TRIAGE_LINE)) && /reached the maintainer still gets a ticket and a fix agent/.test(refusalRule(TRIAGE_LINE)) && !NO_FOLLOW_UP.test(refusalRule(TRIAGE_LINE)));
+  ok('the short line carries the same rule and never "no ticket"', /already stopped an act that was your process failure[^]*prevention this turn[^]*ticket[^]*dispatch[^]*coordinator/.test(TRIAGE_SHORT) && !NO_FOLLOW_UP.test(refusalRule(TRIAGE_SHORT)));
   ok('every footer carries every answer', [triageFooter(), excludeFooter('store-grep')].every((f) => TRIAGE_ANSWERS.every((a) => f.includes(a))));
   ok('triageFooter carries the line', triageFooter().includes(TRIAGE_LINE));
   ok('excludeFooter carries the line for every check id', ['store-grep', 'file-length'].every((id) => excludeFooter(id).includes(TRIAGE_LINE)));
