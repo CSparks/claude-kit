@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { TMP_REG, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { TMP_REG, adopted, aliasDisplay, cleanup,hook, reporter, tmpDir } from './test-harness.mjs';
 import { liveAgents, liveAgentLines, terminalAgentIds } from './lib/live-agents.mjs';
 import { statusOnlyAgents, unlabelledAgents } from './lib/agent-format.mjs';
 
@@ -52,7 +52,7 @@ try {
 
   const lines = liveAgentLines(list);
   ok('the header counts live agents and flagged ones', /LIVE agents on this machine, all sessions \(7, 1 kit OFF, 4 flagged !!\)/.test(lines[0]));
-  ok('a row shows its model tag, job and table row', lines.some((l) => /^\s+\[Sonnet 5\.5\] general-purpose  aok00000.*job=fix \(table: sonnet\)/.test(l)));
+  ok('a row shows its model tag, job and table row', lines.some((l) => l.trimStart().startsWith(`[${aliasDisplay('sonnet')}] general-purpose  aok00000`) && l.includes('job=fix (table: sonnet)')));
   ok('flagged rows print first', /!!/.test(lines[1]));
   ok('an excluded-tree agent owes no job and says the kit is off', byId.aexcl00001.flags.length === 0 && lines.some((l) => /aexcl000.*kit OFF/.test(l)));
   ok('nothing live prints nothing', liveAgentLines([]).length === 0);

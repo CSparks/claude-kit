@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TMP_REG, cleanup, git, hook, identify, project, reporter, tmpDir } from './test-harness.mjs';
+import { TMP_REG, aliasDisplay, cleanup,git, hook, identify, project, reporter, tmpDir } from './test-harness.mjs';
 import { FRESH_KIT } from './dispatch-guard-harness.mjs';
 import { assessFields } from './lib/difficulty.mjs';
 import { runGates } from '../scripts/q-gates.mjs';
@@ -113,7 +113,7 @@ try {
 
   const agentDraft = (name, call) => { const f = join(dir, name); writeFileSync(f, JSON.stringify(call)); return f; };
   const scores = 'systems=2 root=area proof=numeric ref=yes coupling=own context=m';
-  const wrongTier = { description: '[Sonnet 5.5] Fix the gate', subagent_type: 'implementer', model: 'sonnet', prompt: `Fix the gate. [job: fix] [difficulty: automation; ${scores}] [read-only: fixture]` };
+  const wrongTier = { description: `[${aliasDisplay('sonnet')}] Fix the gate`, subagent_type: 'implementer', model: 'sonnet', prompt: `Fix the gate. [job: fix] [difficulty: automation; ${scores}] [read-only: fixture]` };
   const txAgent = transcript(dir, 'Fix the gate.', Date.now() - MINUTE_MS);
   const dryWrong = await capture(['agent', '--draft', agentDraft('wrong.json', wrongTier), '--transcript', txAgent], repo);
   ok('agent dry run: a tier-sum mismatch is refused by dispatch-guard', dryWrong.code === REFUSED && dryWrong.out.includes('== dispatch-guard ==') && /sum to 3/.test(dryWrong.out));

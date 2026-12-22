@@ -23,6 +23,14 @@ export const HOOKS = join(ROOT, 'hooks');
 export const SCRIPTS = join(ROOT, 'scripts');
 export const fixtures = [];
 
+// The display an alias must get: family and minor of the id the capability table maps it to (the table moves at each
+// model reassessment, KIT-T1364), read independently of model-tag.mjs's own parser.
+const ALIAS_ID = /^claude-([a-z]+)-(\d+)-(\d+)$/;
+export function aliasDisplay(alias) {
+  const [, family, major, minor] = ALIAS_ID.exec(readLadder().aliases[alias] || '') || [];
+  return family ? `${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}` : '(no table alias)';
+}
+
 export function tmpDir(prefix) {
   const d = mkdtempSync(join(tmpdir(), prefix));
   fixtures.push(d);

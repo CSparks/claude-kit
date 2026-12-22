@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { capabilityStatus, modelsLine, modelVersion } from './model-lineup.mjs';
 import { refresh, localDate } from './model-refresh.mjs';
 import { redateRows } from './job-capability.mjs';
-import { adopted, hook, cleanup, reporter, fixtureKit, isoDaysAgo, capabilityNote } from '../hooks/test-harness.mjs';
+import { adopted, aliasDisplay, hook, cleanup,reporter, fixtureKit, isoDaysAgo, capabilityNote } from '../hooks/test-harness.mjs';
 
 const { ok, done } = reporter('model-refresh');
 const NOW = new Date();
@@ -82,10 +82,11 @@ try {
   ok('a refresh that finds no models fails instead of clearing the gate', failed);
 
   const repo = adopted();
+  const newest = `newest known ${aliasDisplay('opus')}`;
   const staleOut = hook('orient.mjs', { hook_event_name: 'SessionStart' }, repo, { CLAUDE_KIT_LADDER_ROOT: fixtureKit(isoDaysAgo(30)) }).out;
-  ok('orient prints a !! models line when the table is stale', /!! models: oldest row evidence \d{4}-\d{2}-\d{2} \([\w-]+, 30 d\), newest known Opus 5\.5 — STALE/.test(staleOut) && /model-refresh\.mjs/.test(staleOut));
+  ok('orient prints a !! models line when the table is stale', /!! models: oldest row evidence \d{4}-\d{2}-\d{2} \([\w-]+, 30 d\), /.test(staleOut) && staleOut.includes(`${newest} — STALE`) &&/model-refresh\.mjs/.test(staleOut));
   const freshOut = hook('orient.mjs', { hook_event_name: 'SessionStart' }, repo, { CLAUDE_KIT_LADDER_ROOT: fixtureKit(isoDaysAgo(2)) }).out;
-  ok('orient prints the plain models line when fresh', /^models: oldest row evidence .* \([\w-]+, 2 d\), newest known Opus 5\.5$/m.test(freshOut) && !/!! models/.test(freshOut));
+  ok('orient prints the plain models line when fresh', freshOut.split(/\r?\n/).some((l) => /^models: oldest row evidence .* \([\w-]+, 2 d\), /.test(l) && l.endsWith(newest)) &&!/!! models/.test(freshOut));
   ok('modelsLine is stable for a fresh status', modelsLine(capabilityStatus(fixtureKit(isoDaysAgo(0)))).startsWith('models:'));
 } finally {
   cleanup();

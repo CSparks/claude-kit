@@ -20,15 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { formatAgentLine, agentRef } from './lib/agent-format.mjs';
 import { recordAgent, agentsPath, readAgents } from './lib.mjs';
 import { modelDisplay, resolveDispatchModel, tagDescription, stripModelTag, pinnedModel, latestAssistantModel } from './model-tag.mjs';
-import { readLadder } from '../scripts/dispatch-ladder.mjs';
+import { aliasDisplay } from './test-harness.mjs';
 
-// The display an alias must get: the family and minor of the id the capability table maps it to today (a dated lineup
-// fact that moves at each model reassessment, KIT-T1364), read independently of model-tag.mjs's own parser.
-const ALIAS_ID = /^claude-([a-z]+)-(\d+)-(\d+)$/;
-function aliasDisplayFromTable(alias) {
-  const [, family, major, minor] = ALIAS_ID.exec(readLadder().aliases[alias] || '') || [];
-  return family ? `${family[0].toUpperCase()}${family.slice(1)} ${major}.${minor}` : '(no table alias)';
-}
+const OPUS = aliasDisplay('opus');
+const SONNET = aliasDisplay('sonnet');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(HERE, 'dispatch-label.mjs');
@@ -95,10 +90,10 @@ const dispatch = (input, extra = {}) => ({
 try {
   // ===== 1. the display map (DATED lineup fact) ==============================
   {
-    ok('display: the opus alias shows the table\'s opus id', modelDisplay('opus') === aliasDisplayFromTable('opus'));
-    ok('display: the fable alias shows the table\'s fable id', modelDisplay('fable') === aliasDisplayFromTable('fable'));
-    ok('display: the sonnet alias shows the table\'s sonnet id', modelDisplay('sonnet') === aliasDisplayFromTable('sonnet'));
-    ok('display: the alias oracle reads a real table entry, and an older fable id keeps its own minor', ['opus', 'fable', 'sonnet'].every((a) => /^[A-Z][a-z]+ \d+\.\d+$/.test(aliasDisplayFromTable(a))) && modelDisplay('claude-fable-5-1') === 'Fable 5.1');
+    ok('display: the opus alias shows the table\'s opus id', modelDisplay('opus') === OPUS);
+    ok('display: the fable alias shows the table\'s fable id', modelDisplay('fable') === aliasDisplay('fable'));
+    ok('display: the sonnet alias shows the table\'s sonnet id', modelDisplay('sonnet') === SONNET);
+    ok('display: the alias oracle reads a real table entry, and an older fable id keeps its own minor', ['opus', 'fable', 'sonnet'].every((a) => /^[A-Z][a-z]+ \d+\.\d+$/.test(aliasDisplay(a))) && modelDisplay('claude-fable-5-1') === 'Fable 5.1');
     ok('display: the current opus and sonnet ids carry their minor', modelDisplay('claude-opus-5-5') === 'Opus 5.5' && modelDisplay('claude-sonnet-5-5') === 'Sonnet 5.5');
     ok('display: derived from the id, so a family the code never named still renders', modelDisplay('claude-nova-7-2') === 'Nova 7.2');
     ok('display: the haiku alias', modelDisplay('haiku') === 'Haiku 5.5');
@@ -108,8 +103,8 @@ try {
     ok('display: a full fable id', modelDisplay('claude-fable-5') === 'Fable 5');
     ok('display: a full haiku id', modelDisplay('claude-haiku-4-5-20251001') === 'Haiku 4.5');
     ok('display: a bedrock-prefixed id', modelDisplay('us.anthropic.claude-sonnet-5-v1:0') === 'Sonnet 5');
-    ok('display: case is not significant', modelDisplay('OPUS') === 'Opus 5.5');
-    ok('display: surrounding whitespace is trimmed', modelDisplay('  opus  ') === 'Opus 5.5');
+    ok('display: case is not significant', modelDisplay('OPUS') === OPUS);
+    ok('display: surrounding whitespace is trimmed', modelDisplay('  opus  ') === OPUS);
     ok('display: a PRIOR-generation opus shows its own generation', modelDisplay('claude-opus-4-1-20250805') === 'Opus 4.1');
     ok('display: an unknown model passes through verbatim', modelDisplay('gpt-5') === 'gpt-5');
     ok('display: an absent model yields no tag', modelDisplay('') === '' && modelDisplay(undefined) === '' && modelDisplay(null) === '');
@@ -183,17 +178,17 @@ try {
     const d = makeRepo();
     const res = hook(HOOK, dispatch({ description: 'Build CRX-T024 admin foundation', subagent_type: 'general-purpose', model: 'opus', prompt: 'the brief' }), d);
     ok('hook: an untagged description is blocked with the exact form to resend',
-      res.code === 2 && res.err.includes('resend description as "[Opus 5.5] Build CRX-T024 admin foundation"'));
+      res.code === 2 && res.err.includes(`resend description as "[${OPUS}] Build CRX-T024 admin foundation"`));
     ok('hook: nothing is written to stdout, so no updatedInput and no permissionDecision', res.out === '');
     ok('hook: an already-tagged description passes untouched',
-      hook(HOOK, dispatch({ description: '[Opus 5.5] Build CRX-T024', model: 'opus' }), d).code === 0);
+      hook(HOOK, dispatch({ description: `[${OPUS}] Build CRX-T024`, model: 'opus' }), d).code === 0);
 
     const pinned = makeRepo();
     agentDef(pinned, 'proj-splitter', '---\nname: proj-splitter\nmodel: haiku\n---\n');
     ok('hook: a definition-pinned agent is held to its frontmatter model',
       hook(HOOK, dispatch({ description: 'Split the KIT-T179 monolith', subagent_type: 'proj-splitter' }), pinned).err.includes('"[Haiku 5.5] Split the KIT-T179 monolith"'));
     ok('hook: a shipped kit agent dispatched on a family is held to the current model of that family',
-      hook(HOOK, dispatch({ description: 'Research the KIT-T179 surface', subagent_type: 'claude-kit:researcher', model: 'sonnet' }), pinned).err.includes('"[Sonnet 5.5] Research the KIT-T179 surface"'));
+      hook(HOOK, dispatch({ description: 'Research the KIT-T179 surface', subagent_type: 'claude-kit:researcher', model: 'sonnet' }), pinned).err.includes(`"[${SONNET}] Research the KIT-T179 surface"`));
 
     const sess = makeRepo();
     const tp = transcript(sess, 'claude-fable-5');
@@ -251,7 +246,7 @@ try {
     recordAgent(d, { id: 'amodel02', status: 'done', task: 'Plan KIT-T179', scope: 'researcher', model: 'claude-fable-5' });
     const out = hook(ORIENT, { hook_event_name: 'SessionStart' }, d).out;
     ok('orient: an in-flight agent shows its model beside its scope',
-      /\[Opus 5\.5\] general-purpose  amodel01  in-flight/.test(out));
+      out.includes(`[${OPUS}] general-purpose  amodel01  in-flight`));
     ok('orient: a finished agent shows its model too',
       /\[Fable 5\] researcher  amodel02  done/.test(out));
 
@@ -274,11 +269,11 @@ try {
   // ===== 6b. the one formatter =============================================
   {
     const line = formatAgentLine({ id: 'a1', scope: 'general-purpose', status: 'in-flight', task: 'do it', model: 'opus', ts: new Date().toISOString() });
-    ok('formatter: the model tag comes first on the line', /^ {2}\[Opus 5\.5\] general-purpose  a1  in-flight/.test(line));
+    ok('formatter: the model tag comes first on the line', line.startsWith(`  [${OPUS}] general-purpose  a1  in-flight`));
     ok('formatter: no model prints [model?], never blank', formatAgentLine({ id: 'a2', status: 'done', task: 't' }).trimStart().startsWith('[model?]'));
     ok('KIT-T1545: a done row with only the harness-reported model shows its tag', formatAgentLine({ id: 'a3', status: 'done', resolvedModel: 'claude-opus-5-5' }).trimStart().startsWith('[Opus 5.5]'));
     ok('KIT-T1545: a resumed row says so beside its status', /done \(resumed\)/.test(formatAgentLine({ id: 'a4', status: 'done', model: 'opus', resumed: true })));
-    ok('KIT-T1545: a notice names an agent with its tag', agentRef({ id: 'a5', model: 'sonnet' }) === 'a5 [Sonnet 5.5]');
+    ok('KIT-T1545: a notice names an agent with its tag', agentRef({ id: 'a5', model: 'sonnet' }) === `a5 [${SONNET}]`);
   }
 
   // ===== 7. wiring parity (both install paths) ==============================

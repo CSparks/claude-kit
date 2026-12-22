@@ -2,7 +2,7 @@
 id: KIT-T2154
 title: gate-protocol.test.mjs is red on committed main (48af8ce5): check 'a dispatch with no job, a worktree and an untagged description is…
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-22T15:30:05Z
-updated: 2026-12-22T15:30:05Z
+updated: 2026-12-22T16:45:54Z
 ---
 
 ## Description
@@ -29,3 +29,4 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 
 ## History
 - [2026-12-22 15:30] (created) bug — gate-protocol.test.mjs is red on committed main (48af8ce5): check 'a dispatch with no job, a worktree and an untagged description is…
+- [2026-12-22 16:45] (status) todo → review

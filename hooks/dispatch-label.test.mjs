@@ -8,9 +8,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ENV, HOOKS, ROOT, adopted, cleanup, hook, reporter, repo, tmpDir } from './test-harness.mjs';
+import { ENV, HOOKS, ROOT, adopted, aliasDisplay, cleanup, hook, reporter, repo, tmpDir } from './test-harness.mjs';
 
 const { ok, done } = reporter('dispatch-label');
+
+const OPUS = aliasDisplay('opus');
+const SONNET = aliasDisplay('sonnet');
 
 const dispatch = (input, extra = {}, toolName = 'Task') => ({
   hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: input, ...extra,
@@ -41,16 +44,16 @@ function projectAgent(dir, name, fm) {
 try {
   const d = adopted(false);
 
-  ok('explicit alias: sonnet', label(dispatch({ description: 'Fix it', model: 'sonnet' }), d) === '[Sonnet 5.5] Fix it');
-  ok('explicit alias: opus', label(dispatch({ description: 'Fix it', model: 'opus' }), d) === '[Opus 5.5] Fix it');
+  ok('explicit alias: sonnet', label(dispatch({ description: 'Fix it', model: 'sonnet' }), d) === `[${SONNET}] Fix it`);
+  ok('explicit alias: opus', label(dispatch({ description: 'Fix it', model: 'opus' }), d) === `[${OPUS}] Fix it`);
   ok('explicit full id: opus 5.5', label(dispatch({ description: 'Fix it', model: 'claude-opus-5-5' }), d) === '[Opus 5.5] Fix it');
   ok('explicit full id: sonnet 5.5', label(dispatch({ description: 'Fix it', model: 'claude-sonnet-5-5' }), d) === '[Sonnet 5.5] Fix it');
   ok('explicit full id: fable 5', label(dispatch({ description: 'Fix it', model: 'claude-fable-5' }), d) === '[Fable 5] Fix it');
 
-  ok('kit agent on a family: claude-kit:patch-worker + sonnet', label(dispatch({ description: 'Land it', subagent_type: 'claude-kit:patch-worker', model: 'sonnet' }), d) === '[Sonnet 5.5] Land it');
-  ok('kit agent on a family: claude-kit:refactorer + opus', label(dispatch({ description: 'Build it', subagent_type: 'claude-kit:refactorer', model: 'opus' }), d) === '[Opus 5.5] Build it');
+  ok('kit agent on a family: claude-kit:patch-worker + sonnet', label(dispatch({ description: 'Land it', subagent_type: 'claude-kit:patch-worker', model: 'sonnet' }), d) === `[${SONNET}] Land it`);
+  ok('kit agent on a family: claude-kit:refactorer + opus', label(dispatch({ description: 'Build it', subagent_type: 'claude-kit:refactorer', model: 'opus' }), d) === `[${OPUS}] Build it`);
   ok('a call with no model, no job and no transcript passes: nothing to guess', label(dispatch({ description: 'Build it', subagent_type: 'unjobbed-agent' }), d) === null);
-  ok('a job named in the brief with no model is told the table family and the matching label (kit agents carry no default job, KIT-D170)', label(dispatch({ description: 'Build it', subagent_type: 'claude-kit:refactorer', prompt: 'split the module [job: refactor]' }), d) === '[Sonnet 5.5] Build it');
+  ok('a job named in the brief with no model is told the table family and the matching label (kit agents carry no default job, KIT-D170)', label(dispatch({ description: 'Build it', subagent_type: 'claude-kit:refactorer', prompt: 'split the module [job: refactor]' }), d) === `[${SONNET}] Build it`);
   ok('local-qwen is a known family: a hand-written tag is replaced', label(dispatch({ description: '[local-qwen] Build it', model: 'haiku' }), d) === '[Haiku 5.5] Build it');
 
   projectAgent(d, 'proj-pinned', 'model: claude-opus-5-5');
@@ -62,21 +65,21 @@ try {
   ok('no model, no pin: the session model', label(dispatch({ description: 'Do it', subagent_type: 'general-purpose' }, { transcript_path: tp }), d) === '[Fable 5] Do it');
 
   const bg = dispatch({ description: 'Do it', model: 'sonnet', run_in_background: true, prompt: 'brief' }, {}, 'Agent');
-  ok('tool name Agent and Task give the same label', label(bg, d) === '[Sonnet 5.5] Do it');
+  ok('tool name Agent and Task give the same label', label(bg, d) === `[${SONNET}] Do it`);
   const launched = spawnSync(process.execPath, [join(HOOKS, 'dispatch-label.mjs')], { input: JSON.stringify(bg), cwd: d, encoding: 'utf8', env: ENV });
   ok('a block writes nothing to stdout: no updatedInput, no permissionDecision', launched.status === 2 && launched.stdout === '');
 
-  ok('unadopted repo is held to the form', label(dispatch({ description: 'Do it', model: 'sonnet' }), repo()) === '[Sonnet 5.5] Do it');
-  ok('a directory with no repo at all is held to the form', label(dispatch({ description: 'Do it', model: 'sonnet' }), tmpDir('kit-norepo-')) === '[Sonnet 5.5] Do it');
+  ok('unadopted repo is held to the form', label(dispatch({ description: 'Do it', model: 'sonnet' }), repo()) === `[${SONNET}] Do it`);
+  ok('a directory with no repo at all is held to the form', label(dispatch({ description: 'Do it', model: 'sonnet' }), tmpDir('kit-norepo-')) === `[${SONNET}] Do it`);
 
   for (const [typed, want] of [
-    ['[opus] Do it', '[Sonnet 5.5] Do it'],
-    ['[sonnet] Do it', '[Sonnet 5.5] Do it'],
-    ['[claude-opus-5-5] Do it', '[Sonnet 5.5] Do it'],
-    ['[sonnet55] Do it', '[Sonnet 5.5] Do it'],
-    ['[Opus 5] Do it', '[Sonnet 5.5] Do it'],
-    ['[Sonnet 5.5] Do it', null],
-    ['[KIT-T337] Do it', '[Sonnet 5.5] [KIT-T337] Do it'],
+    ['[opus] Do it', `[${SONNET}] Do it`],
+    ['[sonnet] Do it', `[${SONNET}] Do it`],
+    ['[claude-opus-5-5] Do it', `[${SONNET}] Do it`],
+    ['[sonnet55] Do it', `[${SONNET}] Do it`],
+    ['[Opus 5] Do it', `[${SONNET}] Do it`],
+    [`[${SONNET}] Do it`, null],
+    ['[KIT-T337] Do it', `[${SONNET}] [KIT-T337] Do it`],
   ]) {
     ok(`hand-written ${typed.split(']')[0]}] -> ${want === null ? 'passes untouched' : 'the one form'}`, label(dispatch({ description: typed, model: 'sonnet' }), d) === want);
   }
@@ -89,8 +92,8 @@ try {
 
   const bothWrong = hook('dispatch-label.mjs', dispatch({ description: '[opus] Fix it', prompt: 'x [job: fix]' }), d);
   ok('a job with no model and a wrong tag: one block lists the model AND the description', bothWrong.code === 2
-    && bothWrong.out.includes("- model: pass model:'sonnet'") && bothWrong.out.includes('- description: resend description as "[Sonnet 5.5] Fix it"'));
-  ok('an explicit model is never replaced by the table', label(dispatch({ description: 'Fix it', model: 'opus', prompt: 'x [job: fix]' }), d) === '[Opus 5.5] Fix it');
+    && bothWrong.out.includes("- model: pass model:'sonnet'") && bothWrong.out.includes(`- description: resend description as "[${SONNET}] Fix it"`));
+  ok('an explicit model is never replaced by the table', label(dispatch({ description: 'Fix it', model: 'opus', prompt: 'x [job: fix]' }), d) === `[${OPUS}] Fix it`);
   ok('the block points at q gates agent', bothWrong.out.includes('q gates agent'));
 
   const through = spawnSync(process.execPath, [join(HOOKS, 'compat-run.mjs'), 'dispatch-label.mjs'], {
