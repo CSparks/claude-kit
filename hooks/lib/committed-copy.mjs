@@ -23,14 +23,15 @@ function sharedPaths(repo, abs) {
   return parts.slice(1).map((_, i) => parts.slice(i + 1).join('/')).filter((tail) => existsSync(join(repo, tail)));
 }
 
-function holds(repo, paths, ids) {
-  let history;
+const git = (repo, args) => {
   try {
-    history = execFileSync('git', ['-C', repo, '--literal-pathspecs', 'log', '--all', '--format=', '--raw', '--no-abbrev', '--no-renames', '--', ...paths],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: GIT_LIMIT_MS });
-  } catch { return false; }
-  return ids.some((id) => history.includes(` ${id} `));
-}
+    return execFileSync('git', ['-C', repo, '--literal-pathspecs', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: GIT_LIMIT_MS });
+  } catch { return null; }
+};
+
+// The history walk runs only for content the repo has as an object, and stops at the newest commit holding it at a path.
+const holds = (repo, paths, ids) => ids.some((id) => git(repo, ['cat-file', '-e', id]) !== null
+  && Boolean(git(repo, ['log', '--all', '-n', '1', '--format=%H', `--find-object=${id}`, '--', ...paths])));
 
 export function isCommittedCopy(path, cwd = process.cwd()) {
   let abs;
