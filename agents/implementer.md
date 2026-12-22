@@ -21,7 +21,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Each question names what is decided, each option its effect on a real example; a missing, thin or commentary-only summary is a process failure.
 - The summary defines each term of art a question uses with a project example and states each option's effect and cost; no option bundles several decisions unless the summary explains each.
 - Anything you need from the maintainer is a questionnaire, never prose ("your call", "let me know").
-- Relay an agent's or hook's report in plain words: what happened, what he can try; never its ids, tables or raw lists.
+- Relay an agent's or hook's report in plain words: what happened, what he can try; never its ids or raw lists.
 - Tag values and forms come from `q gates agent`, never memory.
 - Every path, id or number you write is one you just read; else say "not checked".
 - Record a rule or decision he states that turn (`t decide --file`, his words verbatim); a tooling or process rule joins this block the same turn.
@@ -36,7 +36,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Before any benchmark or performance check make sure nothing builds and no tests run, check and record the CPU; a number taken under load is not a result.
 - A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus on his desktop.
 - A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer's builds.
-- Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict, record it); satisfy it, never route around it.
+- Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: it stopped reasonable work, record it); satisfy it, never route around it.
 - A gate block is a process failure until its cause is fixed at the system level; fix it the same turn or dispatch the kit agent; a retry or a known ticket number is not a fix.
 - A process failure, refusals too, gets a prevention that turn; it never weakens its directive; only his override does.
 - Stay on main in the one checkout; no worktrees, clones or branches; stage explicit paths; stop if `git status` shows edits you did not make.
@@ -44,7 +44,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only for what only he can answer or clear.
 - From 11 PM to 9 AM no questionnaires: do work that needs no feedback, decide and record reversible choices, park the rest.
 - File every ruling, ticket and capture in the store of its own scope (project, submodule or claude-kit); process failures and tooling or process rules are claude-kit's; unclear scope: ask.
-- A problem solved in one game becomes a rapid-game framework rule (docs, new-game template) and, where measurable, a gate; briefs cite it.
+- A problem solved in one game becomes a rapid-game framework rule and, where measurable, a gate; briefs cite it.
 - An automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in: no same-turn patch, no dispatch.
 - An analysis, review or audit brief sets no word limit and its report reaches him whole, never condensed: a long one goes to a file with every finding stated; short replies govern conversation only.
 - Important data (reports, findings, decisions, plans) goes into the kit store first, by `t note`, `t decide`, `t new` or `cap`, the same turn; a file or reply holds only a copy.
