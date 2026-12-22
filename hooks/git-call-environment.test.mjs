@@ -59,9 +59,11 @@ const SPELLINGS = [
   'true && declare A=1', 'true || typeset A', 'echo a | declare A', 'while true; do local x; done', 'nohup declare A', 'xargs typeset A', 'eval declare A',
 ];
 check(`the regression list holds at least forty change spellings (${SPELLINGS.length})`, SPELLINGS.length >= 40);
-wrong('every spelling is refused before a read-only verb', SPELLINGS.map((c) => `${c}; git status`), true);
-wrong('every spelling is refused before each other git verb', SPELLINGS.flatMap((c) => ['show', 'add', 'commit', 'checkout'].map((verb) => `${c}; git ${verb}`)), true);
-wrong('every spelling is refused when a git call comes first in a later segment', SPELLINGS.map((c) => `git --version; ${c}; git log -1`), true);
+// A spelling that holds a comment runs to its line end, so the git call that follows it starts a new line.
+const followedBy = (spelling, tail) => `${spelling}${/\s#/.test(spelling) ? '\n' : '; '}${tail}`;
+wrong('every spelling is refused before a read-only verb', SPELLINGS.map((c) => followedBy(c, 'git status')), true);
+wrong('every spelling is refused before each other git verb', SPELLINGS.flatMap((c) => ['show', 'add', 'commit', 'checkout'].map((verb) => followedBy(c, `git ${verb}`))), true);
+wrong('every spelling is refused when a git call comes first in a later segment', SPELLINGS.map((c) => `git --version; ${followedBy(c, 'git log -1')}`), true);
 
 const READS = [
   '$m = Get-Content "$env:TEMP\\msg.txt"; git status --short crates', 'Get-ChildItem Env:TEMP; git diff --stat', 'gci Env: | Out-Null; git status', 'Test-Path Env:\\TEMP; git log -1',
