@@ -123,10 +123,11 @@ const listed = (found) => [].concat(found || []);
 
 export { redirectTargets };
 
-// The hit of a script file an interpreter runs; none for one the caller leaves unjudged (a copy of a committed script).
+// The hit of a script file an interpreter runs. A guessed hit is dropped for a script the caller leaves unguessed (a copy
+// of a committed script); a write whose path is read stays.
 function scriptFileHit(path, code, { codeHit, unjudgedScript }) {
   const found = code && codeHit(code);
-  return found && !unjudgedScript?.(path) ? found : null;
+  return found && !(found.guessed && unjudgedScript?.(path)) ? found : null;
 }
 
 function judgeNodeModules(rest, text, ctx) {

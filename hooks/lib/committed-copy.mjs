@@ -1,39 +1,48 @@
-// committed-copy — a script outside every repo that is a byte copy of a committed file at its own path (a `git archive`
-// export of an old commit) is that repo's script, and a repo script is not judged for what it writes (KIT-T2172).
+// committed-copy — a script outside every repo that is a copy of a committed file at its own path (a `git archive` export
+// of an old commit) is that repo's script (KIT-T2172).
 //
 //   isCommittedCopy(path, cwd) -> boolean
-//       true when a commit of the repo at `cwd` or of a registered one holds the file's content at a path the file's own
-//       path ends with; false for an edited or hand-written script, and when git cannot answer.
+//       true when a commit of the repo at `cwd` or of a registered one holds the file's content (line endings aside) at a
+//       path the file's own path ends with, and that repo still has a file there; false for an edited or hand-written
+//       script, and when git cannot answer. Git runs only for a repo that has such a file, on that path's history alone.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { readRegistry } from './registry.mjs';
 
 const GIT_LIMIT_MS = 10_000;
 
-const git = (repo, args) => {
+const blobId = (body) => createHash('sha1').update(`blob ${body.length}\0`).update(body).digest('hex');
+const blobIds = (body) => [blobId(body), blobId(Buffer.from(body.toString('latin1').replace(/\r\n/g, '\n'), 'latin1'))];
+
+// The trailing paths of `abs` that name a file in `repo`.
+function sharedPaths(repo, abs) {
+  const parts = abs.replace(/\\/g, '/').split('/');
+  return parts.slice(1).map((_, i) => parts.slice(i + 1).join('/')).filter((tail) => existsSync(join(repo, tail)));
+}
+
+function holds(repo, paths, ids) {
+  let history;
   try {
-    return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: GIT_LIMIT_MS }).trim();
-  } catch { return null; }
-};
-
-const slashed = (path) => {
-  const out = path.replace(/\\/g, '/');
-  return process.platform === 'win32' ? out.toLowerCase() : out;
-};
-
-function holds(repo, abs) {
-  const hash = git(repo, ['hash-object', `--path=${basename(abs)}`, abs]);
-  if (!hash || git(repo, ['cat-file', '-e', hash]) === null) return false;
-  const paths = git(repo, ['log', '--all', '--format=', '--name-only', `--find-object=${hash}`]);
-  return Boolean(paths) && paths.split('\n').filter(Boolean).some((path) => slashed(abs).endsWith(`/${slashed(path)}`));
+    history = execFileSync('git', ['-C', repo, '--literal-pathspecs', 'log', '--all', '--format=', '--raw', '--no-abbrev', '--no-renames', '--', ...paths],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: GIT_LIMIT_MS });
+  } catch { return false; }
+  return ids.some((id) => history.includes(` ${id} `));
 }
 
 export function isCommittedCopy(path, cwd = process.cwd()) {
   let abs;
-  try { abs = realpathSync.native(resolve(cwd, path)); } catch { return false; }
+  let ids;
+  try {
+    abs = realpathSync.native(resolve(cwd, path));
+    ids = blobIds(readFileSync(abs));
+  } catch { return false; }
   const { projects, kitRepo } = readRegistry();
-  const repos = new Set([cwd, kitRepo, ...Object.values(projects)].filter((repo) => repo && existsSync(repo)));
-  return [...repos].some((repo) => holds(repo, abs));
+  const repos = new Set([cwd, kitRepo, ...Object.values(projects)].filter(Boolean));
+  return [...repos].some((repo) => {
+    const paths = sharedPaths(repo, abs);
+    return paths.length > 0 && holds(repo, paths, ids);
+  });
 }

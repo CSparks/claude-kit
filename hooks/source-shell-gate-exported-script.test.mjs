@@ -36,13 +36,16 @@ git('init', '-q');
 git('config', 'user.email', 't@t');
 git('config', 'user.name', 't');
 git('config', 'core.autocrlf', 'true');
+const WRITER = "import { writeFileSync } from 'node:fs';\nwriteFileSync('src/a.rs', '');\n";
 put(repo, 'scripts/queue.test.mjs', SCRIPT);
+put(repo, 'scripts/writer.mjs', WRITER);
 git('add', 'scripts');
 git('commit', '-qm', 'seed');
 
 const exported = put(out, 'scripts/queue.test.mjs', SCRIPT.replace(/\n/g, '\r\n'));
 const edited = put(out, 'edited/scripts/queue.test.mjs', `${SCRIPT}writeFileSync('src/a.rs', '');\n`);
 const written = put(out, 'scratch.mjs', SCRIPT);
+const writer = put(out, 'scripts/writer.mjs', WRITER);
 
 const gate = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
 const other = join(root, 'other');
@@ -57,6 +60,7 @@ const refused = (command) => { const r = run(command); return r.status === 2 && 
 
 check('the run of an exported committed script passes', passes(`node "${exported}" 2>&1 | head -20`));
 check('it passes from another repo too: the registry names the repo that holds it', run(`node "${exported}"`, other).status === 0);
+check('an exported committed script whose write names a source file is still refused', refused(`node "${writer}"`));
 check('the same run of an edited copy is refused', refused(`node "${edited}"`));
 check('a scratch script with that body at a path no commit holds is refused', refused(`node "${written}"`));
 check('a shell redirect into a source file is still refused beside the run', refused(`node "${exported}" > src/a.rs`));
