@@ -23,8 +23,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname } from 'node:path';
 import { fileLengthVerdict } from '../hooks/lib/limits.mjs';
 import { isMain } from './is-main.mjs';
-import { parseMoveLinesArgs } from './move-lines/args.mjs';
-import { creditMove, moveLinesProblem } from './move-lines/guard.mjs';
+import { moveKey, parseMoveLinesArgs } from './move-lines/args.mjs';
+import { canonicalMove, creditMove, moveLinesProblem, realTarget } from './move-lines/guard.mjs';
 import { joinLines, planMoves, sortedDiff, splitLines } from './move-lines/plan.mjs';
 
 const DIFF_SHOWN = 10;
@@ -76,6 +76,8 @@ export function moveLines(argv, { out = process.stdout, err = process.stderr, cw
   const summary = [`${source}: ${lines.length} -> ${carve.kept.length} lines`, ...plans.map((p) => `${p.dest}: ${p.before.length} -> ${splitLines(p.text).lines.length} lines (${p.created ? 'created' : 'appended'})`)];
   if (dryRun) { out.write(`move-lines (dry run, nothing written)\n  ${summary.join('\n  ')}\n`); return 0; }
 
+  const move = canonicalMove(args);
+  const written = [{ path: move.source, read: sourceRead }, ...plans.map((p) => ({ path: realTarget(p.dest) ?? p.dest, read: p.read }))];
   const originals = plans.map((p) => ({ dest: p.dest, existed: !p.created, text: p.created ? '' : readFileSync(p.dest, 'utf8') }));
   const restore = () => {
     for (const o of originals) { if (o.existed) writeFileSync(o.dest, o.text); else rmSync(o.dest, { force: true }); }
@@ -91,7 +93,7 @@ export function moveLines(argv, { out = process.stdout, err = process.stderr, cw
     if (removeEmpty) rmSync(source);
     summary.push(removeEmpty ? `${source}: removed (no line left); stage the removal with git add or git rm` : `${source}: left empty (--remove-empty removes it)`);
   }
-  creditMove({ files: [{ path: source, read: sourceRead }, ...plans.map((p) => ({ path: p.dest, read: p.read }))] });
+  creditMove({ files: written, key: moveKey(move) });
   out.write(`move-lines: moved ${movedAll.length} lines verbatim\n  ${summary.join('\n  ')}\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (${lines.length} lines)\n`);
   return 0;
 }

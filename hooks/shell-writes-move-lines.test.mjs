@@ -168,14 +168,42 @@ const byDest = raced('edited destination', { file: 'bus.js', args: '--append car
 expect('control: an edit landing in an appended destination credits it to no one', has(byDest.game, 'SA', 'bus.js'), 0);
 expect('control: ...and the caller may not discard it', gate('SA', byDest.game, 'git rm -f bus.js'), 2);
 
-// Two moves of one call: the second reads what the first wrote.
-const twice = project();
-const both = window('SA', twice.game, 'move-lines car.js 1=fw/car.js && move-lines car.js 1=fw/more.js');
-both.pre();
-for (const line of ['car.js 1=fw/car.js', 'car.js 1=fw/more.js']) spawnSync(process.execPath, [MOVE, ...line.split(' ')], { cwd: twice.game, encoding: 'utf8' });
-both.post();
-expect('two moves of one source in one call are both the caller\'s', has(twice.fw, 'SA', 'car.js') + has(twice.fw, 'SA', 'more.js'), 2);
-expect('...and the caller may discard the source they emptied', gate('SA', twice.game, 'git rm -f car.js'), 0);
+// One plainly parsed move, matched by one run: anything else in the window credits nothing.
+const runs = (command, ...lines) => {
+  const at = project();
+  const call = window('SA', at.game, command);
+  call.pre();
+  for (const line of lines) spawnSync(process.execPath, [MOVE, ...line.split(' ')], { cwd: at.game, encoding: 'utf8' });
+  call.post();
+  return at;
+};
+const nothing = (label, at, ...rels) => expect(label, rels.reduce((n, rel) => n + has(at.fw, 'SA', rel), has(at.game, 'SA', 'car.js')), 0);
+nothing('control: another session\'s different move in the window is not the caller\'s',
+  runs('move-lines car.js 1-2=fw/car.js', 'car.js 1=fw/car.js'), 'car.js');
+nothing('control: a second run on a file of the call credits nothing',
+  runs('move-lines car.js 1-2=fw/car.js', 'car.js 1-2=fw/car.js', '--append bus.js 1=fw/car.js'), 'car.js');
+nothing('control: two moves in one command are not credited',
+  runs('move-lines car.js 1=fw/car.js && move-lines car.js 1=fw/more.js', 'car.js 1=fw/car.js', 'car.js 1=fw/more.js'), 'car.js', 'more.js');
+
+// A source holding another writer's edit, removed by a move the hook cannot credit: the removal is nobody's to claim.
+const removal = (label, command, file = 'car.js') => {
+  const at = project();
+  const other = window('SB', at.game, 'node edit.js');
+  other.pre();
+  writeFileSync(join(at.game, 'car.js'), `${BODY}export const theirs = 8;\n`);
+  other.post();
+  if (!existsSync(join(at.game, file))) return;
+  const call = window('SA', at.game, command);
+  call.pre();
+  const moved = spawnSync(process.execPath, [MOVE, '--remove-empty', file, '1-3=fw/car.js'], { cwd: at.game, encoding: 'utf8' });
+  call.post();
+  expect(`${label}: the source was removed (${moved.stderr})`, existsSync(join(at.game, 'car.js')) ? 1 : 0, 0);
+  expect(`control: ${label}: its removal is not credited`, has(at.game, 'SA', 'car.js'), 0);
+};
+removal('plain', 'move-lines --remove-empty car.js 1-3=fw/car.js');
+removal('another spelling of the name', 'move-lines --remove-empty CAR.js 1-3=fw/car.js', 'CAR.js');
+removal('inside a wrapper', 'bash -c "move-lines --remove-empty car.js 1-3=fw/car.js"');
+removal('untrusted quoting', 'echo "unclosed && move-lines --remove-empty car.js 1-3=fw/car.js');
 
 // --remove-empty deletes the source it emptied.
 const gone = project();

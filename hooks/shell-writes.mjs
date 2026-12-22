@@ -37,7 +37,7 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 import { claimablePaths } from './lib/shell-claims.mjs';
 import { kitCheckout, loneKitScript, recordScriptAuthored, scriptWrites } from './lib/kit-script-writes.mjs';
-import { beforeMove, creditMoveWrites, settleMove, withheldRels } from './lib/move-lines-writes.mjs';
+import { beforeMove, creditMoveWrites, settleMove, withheldRemovals } from './lib/move-lines-writes.mjs';
 
 const START_MAX_AGE_MS = 3600000;
 const STATUS_ENTRIES_MAX = 5000;
@@ -144,8 +144,8 @@ try {
   const status = statusOf(root);
   const alreadyRemoved = new Set(removedBefore[key]);
   const moved = settleMove(movesBefore[key]);
-  const withheld = withheldRels(moved, root);
-  const ownRemovals = key in removedBefore ? changedByMoveOrRemoval(status).filter((rel) => !alreadyRemoved.has(rel) && !withheld.has(rel)) : [];
+  const withheld = withheldRemovals(root, startedAt, moved);
+  const ownRemovals = key in removedBefore ? changedByMoveOrRemoval(status).filter((rel) => !alreadyRemoved.has(rel) && !withheld(rel)) : [];
   const ownMoves = key in removedBefore ? movedPairs(status).filter(({ dest }) => !alreadyRemoved.has(dest)) : [];
   creditMoveWrites(moved, { session: sid, writer: caller });
   delete starts[key];

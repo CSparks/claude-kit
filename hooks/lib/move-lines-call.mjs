@@ -8,8 +8,9 @@
 //              that name anywhere else is a scratch copy and never the verb.
 //     paths    the source and every destination the call names, absolute ([] when the arguments could not be read)
 //   moveLinesArgs(command, { start, shell }) -> [{ source, specs, append, dryRun, removeEmpty }]
-//     the parsed move-lines calls of a command, in any segment, each resolved against its own directory; [] when the
-//     quoting cannot be trusted. The guard is not asked: a finished move may have removed its source.
+//     the plainly parsed move-lines calls of a command, in any segment, each resolved against its own directory; [] when
+//     the quoting cannot be trusted. No call found credits nothing (move-lines-writes.mjs), so a miss fails closed.
+//     The guard is not asked: a finished move may have removed its source.
 
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';

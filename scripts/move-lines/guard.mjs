@@ -1,6 +1,7 @@
 // guard.mjs — which files move-lines may read lines from and write lines into (KIT-T1159).
 //
-//   creditMove({ files })        record what a finished move read and left in each file, in that file's repo's accepted-writes ledger
+//   canonicalMove(move)          the parsed move with its paths as the file system spells them
+//   creditMove({ files, key })   record what one run of a finished move read and left in each file, in that file's repo's accepted-writes ledger
 //   moveLinesProblem({ source, dests, cwd }) -> string   '' when the move is allowed, else the first reason it is not
 //     source and every dest (absolute paths): inside the git root of `cwd` by real path, a hand-authored source path
 //     (isSourcePath, judged on the root-relative path), no symlink or junction on the way from the root to it, and
@@ -8,6 +9,7 @@
 //     source: a file git tracks, or one an Edit or Write tool left with exactly its current content (the accepted-writes
 //     ledger), so only lines that already passed a gate or a commit are moved.
 
+import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,19 +75,26 @@ function gitRootOf(cwd) {
   return top.ok ? realOrNull(top.out.trim()) : null;
 }
 
+/** A parsed move with its paths spelled as the file system holds them; taken while the source still exists. */
+export const canonicalMove = (move) => ({
+  ...move,
+  source: realTarget(move.source) ?? move.source,
+  specs: move.specs.map((s) => ({ ...s, dest: realTarget(s.dest) ?? s.dest })),
+});
+
 /**
  * Enter the files a finished move wrote in the accepted-writes ledger of the repo (or submodule) holding each, so the
- * shell-call attribution does not blame the call for them. `files` are { path, read }, `read` the bytes the move read
- * there (null for a file it created); a removed source is entered as removed.
+ * shell-call attribution does not blame the call for them. `files` are { path, read }: a canonical path and the bytes the
+ * move read there (null for a file it created); a removed source is entered as removed. Every entry names the move and
+ * this run of it.
  */
-export function creditMove({ files }) {
+export function creditMove({ files, key }) {
+  const run = randomUUID();
   for (const { path, read } of files) {
-    const real = realTarget(path);
-    if (real === null) continue;
-    const root = realOrNull(gitRootOfFile(real));
+    const root = realOrNull(gitRootOfFile(path));
     if (root === null) continue;
-    const wrote = existsSync(real) ? hashOf(readFileSync(real)) : MOVE_REMOVED;
-    recordMoveWrite(root, slashed(relative(root, real)), { read: read === null ? MOVE_ABSENT : hashOf(read), wrote });
+    const wrote = existsSync(path) ? hashOf(readFileSync(path)) : MOVE_REMOVED;
+    recordMoveWrite(root, slashed(relative(root, path)), { read: read === null ? MOVE_ABSENT : hashOf(read), wrote, key, run });
   }
 }
 
