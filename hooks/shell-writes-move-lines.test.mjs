@@ -12,7 +12,7 @@ import { expect, finish, makeRepo } from './dispatch-guard-harness.mjs';
 import { deleteRefusal } from './lib/owns-untracked-file.mjs';
 import { gitRoot } from './lib/paths.mjs';
 import { writerId } from './lib/tool-writes.mjs';
-import { sessionWrites } from './turn-writes.mjs';
+import { recordSessionPath, sessionWrites } from './turn-writes.mjs';
 
 const scratch = mkdtempSync(join(tmpdir(), 'sml-'));
 process.env.CLAUDE_KIT_TURN_STATE = join(scratch, 'state');
@@ -29,8 +29,9 @@ const hook = (name, cwd, input, env = process.env) => spawnSync(process.execPath
 const BODY = 'export const a = 1;\nexport const b = 2;\n';
 
 // A game repo with a source file, and a framework repo mounted in it as a submodule.
-function project() {
+function project({ libName = 'fw' } = {}) {
   const lib = makeRepo();
+  writeFileSync(join(lib, 'package.json'), JSON.stringify({ name: libName }));
   writeFileSync(join(lib, 'base.js'), 'export const base = 0;\n');
   mkdirSync(join(lib, '.ai'), { recursive: true });
   writeFileSync(join(lib, '.ai', 'config.yml'), 'key: LIB\n');
@@ -43,7 +44,10 @@ function project() {
   git(game, 'add', '-A');
   git(game, 'commit', '-qm', 'init');
   // The ledgers are keyed by the root as git spells it, which a temp path may not be.
-  return { game: gitRoot(game), fw: gitRoot(join(game, 'fw')) };
+  const trees = { game: gitRoot(game), fw: gitRoot(join(game, 'fw')) };
+  // commit-gate judges no path of a session that wrote nothing in the tree, so the session starts with one write.
+  for (const tree of Object.values(trees)) recordSessionPath(tree, 'seed.js', 'SA');
+  return trees;
 }
 
 let callId = 0;
@@ -66,7 +70,7 @@ const gate = (session, cwd, command) => hook('source-shell-gate.mjs', cwd, { ses
 const commit = (session, tree, ...rels) => {
   git(tree, 'reset', '-q');
   git(tree, 'add', '--', ...rels);
-  return hook('commit-gate.mjs', tree, { session_id: session, tool_input: { command: `git -C ${tree} commit -m "implements KIT-T2152"` } }).status;
+  return hook('commit-gate.mjs', tree, { session_id: session, tool_input: { command: `git -C "${tree}" commit -m "move [no-log: fixture]"` } }).status;
 };
 const has = (tree, session, rel) => (sessionWrites(tree, session).has(rel) ? 1 : 0);
 
@@ -98,6 +102,80 @@ move('SA', dirty.game, 'bus.js 1-3=fw/bus.js');
 expect('control: the caller may not discard a source another writer had edited', gate('SA', dirty.game, 'git rm -f bus.js'), 2);
 expect('control: ...nor own the file that took those lines', deleteRefusal(dirty.fw, 'bus.js', writerId('SA', '')) ? 1 : 0, 1);
 expect('the caller does own a file it made from a clean source', deleteRefusal(p.fw, 'car.js', writerId('SA', '')) ? 1 : 0, 0);
+
+expect('control: ...nor commit that source', commit('SA', dirty.game, 'bus.js'), 2);
+expect('control: ...nor commit the file that took the other writer\'s line', commit('SA', dirty.fw, 'bus.js'), 2);
+const dirtyGone = project();
+const theirs = window('SB', dirtyGone.game, 'node edit.js');
+theirs.pre();
+writeFileSync(join(dirtyGone.game, 'bus.js'), `${BODY}export const theirs = 4;\n`);
+theirs.post();
+move('SA', dirtyGone.game, '--remove-empty bus.js 1-3=fw/bus.js');
+expect('control: removing such a source credits the caller nothing', has(dirtyGone.game, 'SA', 'bus.js') + has(dirtyGone.fw, 'SA', 'bus.js'), 0);
+
+// Another session rewrites the moved file inside its own call, in a kit checkout, where its hold refuses the commit.
+const later = project({ libName: 'claude-kit' });
+move('SA', later.game, 'car.js 1-2=fw/car.js');
+expect('the caller commits it while no one else holds it', commit('SA', later.fw, 'car.js'), 0);
+git(later.fw, 'reset', '-q');
+hook('holder-beat.mjs', later.fw, { session_id: 'SB', tool_input: { file_path: join(later.fw, 'base.js'), old_string: 'base', new_string: 'base' } });
+const rewrite = window('SB', later.fw, 'node rewrite.js');
+rewrite.pre();
+writeFileSync(join(later.fw, 'car.js'), 'export const theirs = 6;\n');
+rewrite.post();
+expect('control: a file another session rewrote afterwards is refused at commit', commit('SA', later.fw, 'car.js'), 2);
+
+// The spellings calls really take: behind a cd from another repo, piped or redirected, and node on the script.
+const spelled = (label, command, args) => {
+  const at = project();
+  const away = makeRepo();
+  const call = window('SA', away, command.replace('TREE', `"${at.game.replace(/\\/g, '/')}"`));
+  call.pre();
+  spawnSync(process.execPath, [MOVE, ...args.split(' ')], { cwd: at.game, encoding: 'utf8' });
+  call.post();
+  expect(`${label}: the caller commits the new file`, commit('SA', at.fw, 'car.js'), 0);
+  expect(`${label}: the caller may discard the emptied source`, deleteRefusal(at.game, 'car.js', writerId('SA', '')) === 'tracked' ? gate('SA', at.game, 'git rm -f car.js') : 1, 0);
+};
+const ARGS = 'car.js 1-2=fw/car.js';
+spelled('behind a cd', `cd TREE && move-lines ${ARGS}`, ARGS);
+spelled('piped', `cd TREE && move-lines ${ARGS} 2>&1 | tail -5`, ARGS);
+spelled('redirected', `cd TREE && move-lines ${ARGS} > out.txt 2>&1`, ARGS);
+spelled('node on the script', `cd TREE && node ${MOVE} ${ARGS}`, ARGS);
+for (const command of [`move-lines ${ARGS} 2>&1 | tail -5`, `move-lines ${ARGS} > out.txt 2>&1`]) {
+  expect(`the shell gate lets \`${command}\` through`, gate('SA', project().game, command), 0);
+}
+
+// Another writer's edit lands between the check before the call and the move reading the file.
+const raced = (label, { file, flags = '', setup = () => {}, args }) => {
+  const at = project();
+  setup(at);
+  const call = window('SA', at.game, `move-lines ${flags}${args}`);
+  call.pre();
+  writeFileSync(join(at.game, file), `${readFileSync(join(at.game, file), 'utf8')}export const theirs = 7;\n`);
+  const moved = spawnSync(process.execPath, [MOVE, ...`${flags}${args}`.split(' ')], { cwd: at.game, encoding: 'utf8' });
+  call.post();
+  expect(`${label}: the move ran (${moved.stderr})`, moved.status, 0);
+  return at;
+};
+const bySource = raced('edited source', { file: 'car.js', args: 'car.js 1-3=fw/car.js' });
+expect('control: an edit landing in the source before the move credits no new file', has(bySource.fw, 'SA', 'car.js'), 0);
+expect('control: ...nor the source', has(bySource.game, 'SA', 'car.js'), 0);
+expect('control: ...the caller may not discard the source', gate('SA', bySource.game, 'git rm -f car.js'), 2);
+expect('control: ...nor commit the file holding their line', commit('SA', bySource.fw, 'car.js'), 2);
+const goneRaced = raced('edited source, removed', { file: 'car.js', flags: '--remove-empty ', args: 'car.js 1-3=fw/car.js' });
+expect('control: ...nor claim its removal', has(goneRaced.game, 'SA', 'car.js') + has(goneRaced.fw, 'SA', 'car.js'), 0);
+const byDest = raced('edited destination', { file: 'bus.js', args: '--append car.js 1-2=bus.js' });
+expect('control: an edit landing in an appended destination credits it to no one', has(byDest.game, 'SA', 'bus.js'), 0);
+expect('control: ...and the caller may not discard it', gate('SA', byDest.game, 'git rm -f bus.js'), 2);
+
+// Two moves of one call: the second reads what the first wrote.
+const twice = project();
+const both = window('SA', twice.game, 'move-lines car.js 1=fw/car.js && move-lines car.js 1=fw/more.js');
+both.pre();
+for (const line of ['car.js 1=fw/car.js', 'car.js 1=fw/more.js']) spawnSync(process.execPath, [MOVE, ...line.split(' ')], { cwd: twice.game, encoding: 'utf8' });
+both.post();
+expect('two moves of one source in one call are both the caller\'s', has(twice.fw, 'SA', 'car.js') + has(twice.fw, 'SA', 'more.js'), 2);
+expect('...and the caller may discard the source they emptied', gate('SA', twice.game, 'git rm -f car.js'), 0);
 
 // --remove-empty deletes the source it emptied.
 const gone = project();

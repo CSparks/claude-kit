@@ -30,10 +30,11 @@ import { joinLines, planMoves, sortedDiff, splitLines } from './move-lines/plan.
 const DIFF_SHOWN = 10;
 
 function destPlan(dest, movedLines, sourceEol, append) {
-  if (!existsSync(dest)) return { dest, before: [], text: joinLines(movedLines, sourceEol, true), created: true };
+  if (!existsSync(dest)) return { dest, before: [], read: null, text: joinLines(movedLines, sourceEol, true), created: true };
   if (!append) throw new Error(`${dest} exists: pass --append to add the lines at its end`);
-  const old = splitLines(readFileSync(dest, 'utf8'));
-  return { dest, before: old.lines, text: joinLines([...old.lines, ...movedLines], old.eol, true), created: false };
+  const read = readFileSync(dest);
+  const old = splitLines(read.toString('utf8'));
+  return { dest, before: old.lines, read, text: joinLines([...old.lines, ...movedLines], old.eol, true), created: false };
 }
 
 function lengthProblems(plans, source, sourceLines, keptCount) {
@@ -59,7 +60,8 @@ export function moveLines(argv, { out = process.stdout, err = process.stderr, cw
   const { source, specs, append, dryRun, removeEmpty } = args;
   const problem = moveLinesProblem({ source, dests: specs.map((s) => s.dest), cwd });
   if (problem) { err.write(`move-lines: refused, nothing written: ${problem}\n`); return 1; }
-  const sourceText = readFileSync(source, 'utf8');
+  const sourceRead = readFileSync(source);
+  const sourceText = sourceRead.toString('utf8');
   const { lines, eol } = splitLines(sourceText);
   let plans;
   let carve;
@@ -85,11 +87,11 @@ export function moveLines(argv, { out = process.stdout, err = process.stderr, cw
     const failure = verify(lines, source, plans, movedAll);
     if (failure) { restore(); err.write(`move-lines: verbatim proof failed, every file put back: ${failure}\n`); return 1; }
   } catch (e) { restore(); err.write(`move-lines: ${e.message}; every file put back\n`); return 1; }
-  creditMove({ files: [source, ...plans.map((p) => p.dest)] });
   if (!carve.kept.length) {
     if (removeEmpty) rmSync(source);
     summary.push(removeEmpty ? `${source}: removed (no line left); stage the removal with git add or git rm` : `${source}: left empty (--remove-empty removes it)`);
   }
+  creditMove({ files: [{ path: source, read: sourceRead }, ...plans.map((p) => ({ path: p.dest, read: p.read }))] });
   out.write(`move-lines: moved ${movedAll.length} lines verbatim\n  ${summary.join('\n  ')}\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (${lines.length} lines)\n`);
   return 0;
 }

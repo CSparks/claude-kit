@@ -1,6 +1,6 @@
 // guard.mjs — which files move-lines may read lines from and write lines into (KIT-T1159).
 //
-//   creditMove({ files })        record the content of each file a finished move wrote in its repo's accepted-writes ledger
+//   creditMove({ files })        record what a finished move read and left in each file, in that file's repo's accepted-writes ledger
 //   moveLinesProblem({ source, dests, cwd }) -> string   '' when the move is allowed, else the first reason it is not
 //     source and every dest (absolute paths): inside the git root of `cwd` by real path, a hand-authored source path
 //     (isSourcePath, judged on the root-relative path), no symlink or junction on the way from the root to it, and
@@ -15,7 +15,7 @@ import { gitTry } from '../../hooks/lib/exec.mjs';
 import { isKitCheckout } from '../../hooks/lib/kit-checkout.mjs';
 import { isSourcePath, slashed } from '../../hooks/lib/source-path.mjs';
 import { gitRootOfFile } from '../../hooks/lib/paths.mjs';
-import { MOVE_WRITER, hashOf, recordToolWrite, toolWriteProves } from '../../hooks/lib/tool-writes.mjs';
+import { MOVE_ABSENT, MOVE_REMOVED, hashOf, recordMoveWrite, toolWriteProves } from '../../hooks/lib/tool-writes.mjs';
 
 const PROTECTED_DIR = /^(?:\.claude|\.claude-plugin|\.githooks|\.husky|\.ai)\//i;
 const KIT_HOOKS_DIR = /^hooks\//;
@@ -73,13 +73,19 @@ function gitRootOf(cwd) {
   return top.ok ? realOrNull(top.out.trim()) : null;
 }
 
-/** Enter the files a finished move wrote in the accepted-writes ledger of the repo (or submodule) holding each, so the shell-call attribution does not blame the call for them. A removed source has no content to enter. */
+/**
+ * Enter the files a finished move wrote in the accepted-writes ledger of the repo (or submodule) holding each, so the
+ * shell-call attribution does not blame the call for them. `files` are { path, read }, `read` the bytes the move read
+ * there (null for a file it created); a removed source is entered as removed.
+ */
 export function creditMove({ files }) {
-  for (const file of files) {
-    const real = realOrNull(file);
+  for (const { path, read } of files) {
+    const real = realTarget(path);
     if (real === null) continue;
     const root = realOrNull(gitRootOfFile(real));
-    if (root !== null) recordToolWrite(root, slashed(relative(root, real)), hashOf(readFileSync(real)), Date.now(), MOVE_WRITER);
+    if (root === null) continue;
+    const wrote = existsSync(real) ? hashOf(readFileSync(real)) : MOVE_REMOVED;
+    recordMoveWrite(root, slashed(relative(root, real)), { read: read === null ? MOVE_ABSENT : hashOf(read), wrote });
   }
 }
 

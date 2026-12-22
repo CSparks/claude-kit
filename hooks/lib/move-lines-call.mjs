@@ -8,19 +8,21 @@
 //              that name anywhere else is a scratch copy and never the verb.
 //     paths    the source and every destination the call names, absolute ([] when the arguments could not be read)
 //   moveLinesArgs(command, { start, shell }) -> [{ source, specs, append, dryRun, removeEmpty }]
-//     the parsed calls of a command whose every segment is the kit verb or a `cd`, else []. The guard is not asked: it
-//     answers for the tree as it is, and a finished move may have removed its source.
+//     the parsed move-lines calls of a command, in any segment, each resolved against its own directory; [] when the
+//     quoting cannot be trusted. The guard is not asked: a finished move may have removed its source.
 
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseMoveLinesArgs } from '../../scripts/move-lines/args.mjs';
 import { moveLinesProblem } from '../../scripts/move-lines/guard.mjs';
-import { commandName, fromCommandWord } from './command-lead.mjs';
+import { fromCommandWord } from './command-lead.mjs';
 import { nodeScriptName } from './node-args.mjs';
 import { commandCwd } from './shell-cwd.mjs';
 import { segments, shellArgs, toPath } from './shell-segments.mjs';
 
-const CD = /^(?:cd|pushd|Set-Location)$/i;
+// A redirect word and, when it stands alone (`>`, `2>>`), the target word after it.
+const REDIRECT = /^(?:\d*|&)(?:>>?|<)(?:&\d+)?/;
+const withoutRedirects = (words) => words.filter((word, i) => !REDIRECT.test(word) && !(i && REDIRECT.exec(words[i - 1])?.[0] === words[i - 1] && !/&\d+$/.test(words[i - 1])));
 const VERB = /^move-lines(?:\.mjs)?$/i;
 const SCRIPT = 'move-lines.mjs';
 const PLAN_SIBLING = join('move-lines', 'plan.mjs');
@@ -57,12 +59,10 @@ export function moveLinesArgs(command, { start = process.cwd(), shell = '' } = {
   if (parts.ambiguous) return [];
   const calls = [];
   for (const [upto, part] of parts.entries()) {
-    const lead = fromCommandWord(part.text);
-    if (CD.test(commandName(shellArgs(lead)[0] || ''))) continue;
     const cwd = commandCwd(text, start, { upto, shell });
-    const call = segmentCall(lead, cwd);
-    if (!call || call.impostor) return [];
-    try { calls.push(parseMoveLinesArgs(call.args, cwd)); } catch { return []; }
+    const call = segmentCall(fromCommandWord(part.text), cwd);
+    if (!call || call.impostor) continue;
+    try { calls.push(parseMoveLinesArgs(withoutRedirects(call.args), cwd)); } catch { /* a line the verb refuses moved nothing */ }
   }
   return calls;
 }

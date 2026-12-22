@@ -22,7 +22,8 @@
 //   toolWriteProves(root, rel, sinceMs, currentHash, byWriter, { ownConfirmed }) -> true when another writer's tool (or, with ownConfirmed, `byWriter`'s confirmed one) left `currentHash` (one hash or a list) in `rel` since `sinceMs`
 //   toolWriteLeftByOther(root, rel, hashes, writer)                  -> true when a writer other than `writer` left one of `hashes` in `rel`; a move-lines entry
 //                                                                       no newer than `writer`'s own confirmed one is that writer's move, not another's
-//   moveWrote(root, rel, hash, sinceMs)                              -> true when move-lines left `hash` in `rel` since `sinceMs`
+//   recordMoveWrite(root, rel, { read, wrote })                      -> move-lines' entry: the hash it left and the hash of the content it read
+//   moveEntries(root, rel, sinceMs)                                  -> move-lines' entries for `rel` since `sinceMs`, oldest first
 //   holdsLastToolWrite(root, rel)                                  -> true when the file holds its latest confirmed tool write's content
 //   contentHashVariants(root, rel)                                   -> the file's hash as is, with LF and with CRLF endings (git rewrites endings on a stash pop)
 //   stagedRenames(root)                                              -> Map of destination -> source for the renames git stages
@@ -40,6 +41,9 @@ import { appendToolWriteEntries, toolWriteEntries } from './tool-write-ledger.mj
 const HASH_MAX_BYTES = 1 << 20;
 const CONFIRMED_SLACK_MS = 5000;
 export const MOVE_WRITER = 'move-lines|';
+// What a move-lines entry names instead of a content hash: a file that was not there, and one the move removed.
+export const MOVE_ABSENT = 'absent';
+export const MOVE_REMOVED = 'removed';
 
 export const hashOf = (data) => createHash('sha1').update(data).digest('hex');
 const toLf = (s) => s.replace(/\r\n/g, '\n');
@@ -159,8 +163,12 @@ export function toolWriteLeftByOther(root, rel, hashes, writer) {
   return left.some((e) => !sameWriterId(e.w, writer) && !(e.w === MOVE_WRITER && (e.ts || 0) <= ownAt));
 }
 
-export const moveWrote = (root, rel, hash, sinceMs) => toolWriteEntries(root, rel)
-  .some((e) => e.w === MOVE_WRITER && e.h === hash && (e.ts || 0) >= sinceMs - CONFIRMED_SLACK_MS);
+export function recordMoveWrite(root, rel, { read, wrote }, now = Date.now()) {
+  if (rel) appendToolWriteEntries(root, [{ p: rel, h: wrote, ts: now, w: MOVE_WRITER, c: true, from: read }]);
+}
+
+export const moveEntries = (root, rel, sinceMs) => toolWriteEntries(root, rel)
+  .filter((e) => e.w === MOVE_WRITER && (e.ts || 0) >= sinceMs);
 
 /**
  * True when `rel` holds exactly the content its latest CONFIRMED Edit or Write left (any writer; as is, LF or CRLF): bytes

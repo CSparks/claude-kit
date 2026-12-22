@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, git, identify, reporter, repo, script } from '../hooks/test-harness.mjs';
 import { emptiedParents, planRestore } from './restore-tree/plan.mjs';
+import { unrecoverableStaged } from './restore-tree/repo.mjs';
 import { restoreTree } from './restore-tree.mjs';
 
 const { ok, done } = reporter('restore-tree');
@@ -155,6 +156,8 @@ try {
   const onModule = mounted.run(['--back', 'vendor/fw']);
   ok('--back of the submodule path itself leaves the entry alone', onModule.code === 0 && !/fatal|refused/.test(onModule.err)
     && git(['diff', '--cached', '--name-only'], mounted.dir).trim() === 'crates/b/other.rs', onModule.err);
+
+  ok('a submodule entry is never counted as staged work', unrecoverableStaged(mounted.dir, ['vendor/fw']).length === 0);
 
   const odd = history();
   ok('refuses a directory outside the repository', odd.run([odd.old, join(odd.dir, '..')]).code === 1);
