@@ -42,6 +42,7 @@ const REQUIRED = [
   /From 11 PM to 9 AM no questionnaires.*decide and record reversible choices, park the rest/,
   /automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in.*no same-turn patch, no dispatch/,
   /Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned.*never set aside.*stash.*parked patch.*absent owner/,
+  /A commit-and-push sweep commits and pushes all orphaned work worth keeping without a build test; only non-work \(scratch, captures, lock drift\), no-remote repos and stashes stay out/,
   /A push never waits on a full suite or is refused for edits it lacks.*crate map's covering tests run.*new functionality ships with its covering test/,
 ];
 const RULE_MAX_CHARS = 200;
