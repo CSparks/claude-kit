@@ -1,0 +1,35 @@
+---
+id: KIT-T2152
+title: move-lines of a whole file leaves an empty tracked source that no tool may delete: git rm refuses (local modifications), git rm -f, git…
+type: bug
+status: review
+priority: high
+milestone:
+labels: [kit-bug]
+links: []
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-22T11:54:27Z
+updated: 2026-12-22T15:29:07Z
+---
+
+## Description
+move-lines of a whole file leaves an empty tracked source that no tool may delete: git rm refuses (local modifications), git rm -f, git restore and rm are refused by source-shell-write (the file is judged another writer's although move-lines wrote it for this session), and restore-tree --back refuses the emptied bytes. Root cause: move-lines does not record its writes in this caller's ledger and has no remove-when-empty option. Also restore-tree --back in a repo with a submodule runs git cat-file on the submodule commit in the parent and prints fatal: bad file, then lists the submodule as a staged change it would discard.
+
+kit-bug-shape: cap:bug:move-lines-of-a-whole-file-leaves-an-empty-track:0311b55e
+first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Fixed. Causes: (1) move-lines entered its files in the accepted-writes ledger as writer 'move-lines|', which shell-writes read as another writer's tool, so no file it wrote joined the session and every delete judgement answered other-writer; (2) it entered them under the cwd's git root, not the file's; (3) restore-tree's staged check ran git ls-files with an empty path list, which lists the whole index, gitlinks included. Fix: hooks/lib/move-lines-writes.mjs (caller credit per file repo; ownership only when the source was absent, at HEAD or the caller's own), move-lines --remove-empty (default keeps the empty file), restore-tree empty-list return and gitlink skip. Tests: shell-writes-move-lines 22, restore-tree 34, move-lines 63. A move in a compound command with anything but cd or other move-lines calls gets no credit.
+
+## History
+- [2026-12-22 11:54] (created) bug — move-lines of a whole file leaves an empty tracked source that no tool may delete: git rm refuses (local modifications), git rm -f, git…
+- [2026-12-22 15:29] (status) todo → review

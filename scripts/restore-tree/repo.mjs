@@ -25,6 +25,7 @@ const BUFFER_BYTES = 256 * 1024 * 1024;
 const FILE_MAX_BYTES = 256 * 1024 * 1024;
 const REGULAR_FILE_MODE = /^100(?:644|755)$/;
 const SHA = /^[0-9a-f]{40,64}$/;
+const GITLINK_MODE = '160000';
 
 const run = (root, args) => execFileSync('git', ['--literal-pathspecs', '-c', 'core.quotepath=false', ...args], {
   cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, maxBuffer: BUFFER_BYTES,
@@ -85,12 +86,13 @@ export function recoverablePaths(root, rels) {
 
 /** The paths of `paths` whose index entry holds a blob that neither HEAD nor a commit reachable from it holds at that path: staged work an index reset would discard. */
 export function unrecoverableStaged(root, paths) {
+  if (!paths.length) return []; // `ls-files --` with no path lists the whole index
   const head = headBlobs(root, paths);
   const staged = new Map();
   for (const entry of lines(run(root, ['ls-files', '-s', '-z', '--', ...paths]))) {
     const [meta, path] = entry.split('\t');
-    const [, id, stage] = meta.split(' ');
-    if (stage === '0' && id !== head.get(path)) staged.set(path, id);
+    const [mode, id, stage] = meta.split(' ');
+    if (mode !== GITLINK_MODE && stage === '0' && id !== head.get(path)) staged.set(path, id);
   }
   const indexBytes = (rel) => {
     try { return [execFileSync('git', ['cat-file', 'blob', staged.get(rel)], { cwd: root, maxBuffer: BUFFER_BYTES, windowsHide: true })]; } catch { return []; }

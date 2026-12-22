@@ -8,7 +8,8 @@
 // a session started before the recorder was wired never runs it, and the kit's writers are such sessions. A
 // prediction is unconfirmed, so it gets no timing slack, and it proves nothing unless the file lands with exactly that
 // content, so a write that was refused, or that a shell call changed afterwards, matches no entry. An entry names the
-// writer (session and agent) and never exempts that writer's own shell call.
+// writer (session and agent) and never exempts that writer's own shell call. A script cannot know its caller, so
+// move-lines enters its files under MOVE_WRITER and the call's hook adds the caller's own entry (move-lines-writes.mjs).
 //
 // Machine-local turn state shared by every session of the checkout, an append-only ledger read capped
 // (tool-write-ledger.mjs); every path fails open (a lost entry costs a missing exemption, never a missed hand write).
@@ -19,7 +20,10 @@
 //   recordToolWrite(root, rel, hash, now, writer)                    -> add a confirmed entry
 //   recordPredictedWrite(root, rel, file, toolInput, writer, now)    -> add the unconfirmed entries for the content `toolInput` leaves
 //   toolWriteProves(root, rel, sinceMs, currentHash, byWriter, { ownConfirmed }) -> true when another writer's tool (or, with ownConfirmed, `byWriter`'s confirmed one) left `currentHash` (one hash or a list) in `rel` since `sinceMs`
-//   holdsLastToolWrite(root, rel)                                    -> true when the file holds its latest confirmed tool write's content
+//   toolWriteLeftByOther(root, rel, hashes, writer)                  -> true when a writer other than `writer` left one of `hashes` in `rel`; a move-lines entry
+//                                                                       no newer than `writer`'s own confirmed one is that writer's move, not another's
+//   moveWrote(root, rel, hash, sinceMs)                              -> true when move-lines left `hash` in `rel` since `sinceMs`
+//   holdsLastToolWrite(root, rel)                                  -> true when the file holds its latest confirmed tool write's content
 //   contentHashVariants(root, rel)                                   -> the file's hash as is, with LF and with CRLF endings (git rewrites endings on a stash pop)
 //   stagedRenames(root)                                              -> Map of destination -> source for the renames git stages
 //   movedWrite(root, rel, session)                                   -> true when git stages `rel` as the rename of a path whose confirmed entry holds exactly the staged content
@@ -35,6 +39,7 @@ import { appendToolWriteEntries, toolWriteEntries } from './tool-write-ledger.mj
 
 const HASH_MAX_BYTES = 1 << 20;
 const CONFIRMED_SLACK_MS = 5000;
+export const MOVE_WRITER = 'move-lines|';
 
 export const hashOf = (data) => createHash('sha1').update(data).digest('hex');
 const toLf = (s) => s.replace(/\r\n/g, '\n');
@@ -146,6 +151,16 @@ export function toolWriteProves(root, rel, sinceMs, currentHash, byWriter = '', 
   return hashes.length > 0 && toolWriteEntries(root, rel).some((e) => hashes.includes(e.h) && !(byWriter && sameWriterId(e.w, byWriter) && !(ownConfirmed && e.c === true))
     && (e.ts || 0) >= sinceMs - (e.c ? CONFIRMED_SLACK_MS : 0));
 }
+
+export function toolWriteLeftByOther(root, rel, hashes, writer) {
+  const left = toolWriteEntries(root, rel).filter((e) => hashes.includes(e.h));
+  const own = left.filter((e) => e.c === true && sameWriterId(e.w, writer));
+  const ownAt = own.length ? Math.max(...own.map((e) => e.ts || 0)) : -Infinity;
+  return left.some((e) => !sameWriterId(e.w, writer) && !(e.w === MOVE_WRITER && (e.ts || 0) <= ownAt));
+}
+
+export const moveWrote = (root, rel, hash, sinceMs) => toolWriteEntries(root, rel)
+  .some((e) => e.w === MOVE_WRITER && e.h === hash && (e.ts || 0) >= sinceMs - CONFIRMED_SLACK_MS);
 
 /**
  * True when `rel` holds exactly the content its latest CONFIRMED Edit or Write left (any writer; as is, LF or CRLF): bytes

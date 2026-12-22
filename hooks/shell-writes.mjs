@@ -16,6 +16,7 @@
 // the file and no overlapping call of another agent is credited (lib/shell-claims.mjs, KIT-T1721).
 // A file the call's own `>` / `>>` redirect names counts for its repo even when the call ran in another repo (KIT-T1479).
 // A file a lone published kit script call is known to write (lib/kit-script-writes.mjs) is the calling session's, in the registered kit checkout too, and no overlapping call of another session owns it (KIT-T2147, KIT-T2148).
+// What a move-lines call wrote is the calling session's in every repo it touched (lib/move-lines-writes.mjs, KIT-T2152).
 // A repo with no .ai/ keeps only the call's start stamp, so the files a call that adopts it writes are credited too (KIT-T1960).
 // A submodule pointer a call's checkout, switch, pull, merge, reset or submodule update moved counts for the session (KIT-T961).
 // Fails open on any error; never blocks.
@@ -36,6 +37,7 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 import { claimablePaths } from './lib/shell-claims.mjs';
 import { kitCheckout, loneKitScript, recordScriptAuthored, scriptWrites } from './lib/kit-script-writes.mjs';
+import { beforeMove, creditMoveWrites } from './lib/move-lines-writes.mjs';
 
 const START_MAX_AGE_MS = 3600000;
 const STATUS_ENTRIES_MAX = 5000;
@@ -125,10 +127,16 @@ try {
     process.exit(0);
   }
 
+  const movesBefore = Object.fromEntries(Object.entries(state.moves || {}).filter(([k]) => k in starts));
+  const command = String((p.tool_input && p.tool_input.command) || '');
+  const caller = writerId(sid, subagentId(p));
+
   if (!isPost) {
     starts[key] = now;
     removedBefore[key] = changedByMoveOrRemoval(statusOf(root));
-    writeTurnState(root, { starts, removed: removedBefore }, slot);
+    const move = beforeMove(command, { start: payloadStartDir(p), shell: shellOfTool(p.tool_name), writer: caller });
+    if (move) movesBefore[key] = move;
+    writeTurnState(root, { starts, removed: removedBefore, moves: movesBefore }, slot);
     process.exit(0);
   }
 
@@ -137,9 +145,11 @@ try {
   const alreadyRemoved = new Set(removedBefore[key]);
   const ownRemovals = key in removedBefore ? changedByMoveOrRemoval(status).filter((rel) => !alreadyRemoved.has(rel)) : [];
   const ownMoves = key in removedBefore ? movedPairs(status).filter(({ dest }) => !alreadyRemoved.has(dest)) : [];
+  creditMoveWrites(movesBefore[key], { session: sid, writer: caller, since: startedAt });
   delete starts[key];
   delete removedBefore[key];
-  writeTurnState(root, { starts, removed: removedBefore }, slot);
+  delete movesBefore[key];
+  writeTurnState(root, { starts, removed: removedBefore, moves: movesBefore }, slot);
   // A call's own removal is also claimed for the writer that made it (KIT-T1401): a `git rm` stays staged in the index every
   // writer shares, and the claim makes another writer's commit that would take it refuse (lib/commit-agent-claims.mjs). A path
   // another live writer holds, or a move of one, is never credited to this call (lib/shell-claims.mjs, KIT-T1721).
@@ -148,8 +158,6 @@ try {
   for (const rel of claimablePaths({ tree: root, session: sid, agent: subagentId(p), paths: ownRemovals, moves: ownMoves })) {
     claimFile({ tree: root, session: sid, agent: subagentId(p), label: p.agent_type || '', rel, head });
   }
-  const caller = writerId(sid, subagentId(p));
-  const command = String((p.tool_input && p.tool_input.command) || '');
   // A published kit script writes the registered kit checkout, wherever the call ran: its files are the session's, and an
   // overlapping call of another session is not their author (lib/kit-script-writes.mjs, KIT-T2147).
   const script = loneKitScript(command, { start: payloadStartDir(p), shell: shellOfTool(p.tool_name) });

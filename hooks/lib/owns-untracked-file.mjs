@@ -13,7 +13,7 @@
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitTry } from './exec.mjs';
-import { contentHashVariants, toolWriteProves } from './tool-writes.mjs';
+import { contentHashVariants, toolWriteLeftByOther, toolWriteProves } from './tool-writes.mjs';
 
 const ANY_TIME_MS = 0;
 const GLOB_CHARS = /[*?[\]]/;
@@ -42,7 +42,7 @@ export function isTracked(root, rel) {
 export function ledgerRefusal(root, rel, writer) {
   const hash = contentHashVariants(root, rel);
   if (!toolWriteProves(root, rel, ANY_TIME_MS, hash)) return DELETE_REFUSALS.unrecorded;
-  return toolWriteProves(root, rel, ANY_TIME_MS, hash, writer) ? DELETE_REFUSALS.otherWriter : '';
+  return toolWriteLeftByOther(root, rel, hash, writer) ? DELETE_REFUSALS.otherWriter : '';
 }
 
 export function deleteRefusal(root, rel, writer) {

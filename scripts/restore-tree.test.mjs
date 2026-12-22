@@ -142,6 +142,20 @@ try {
   stagedAway.put('crates/a/sub/new.rs', 'fn changed() {}\n');
   ok('negative control: a changed tracked file no commit holds is refused for a delete too', stagedAway.run([stagedAway.old, 'crates/a']).code === 1 && stagedAway.read('crates/a/sub/new.rs') === 'fn changed() {}\n');
 
+  // A submodule entry is no change to discard: a run that resets no index entry must not read the whole index.
+  const mounted = history();
+  const pin = git(['rev-parse', 'HEAD'], history().dir).trim();
+  git(['update-index', '--add', '--cacheinfo', `160000,${pin},vendor/fw`], mounted.dir);
+  mkdirSync(mounted.at('vendor/fw'), { recursive: true });
+  git(['commit', '-q', '-m', 'mount'], mounted.dir);
+  mounted.put('crates/b/other.rs', 'fn staged_elsewhere() {}\n');
+  git(['add', 'crates/b/other.rs'], mounted.dir);
+  const noop = mounted.run(['--back', 'crates/a']);
+  ok('--back with nothing to write or remove ignores the submodule and a staged file elsewhere', noop.code === 0 && !/fatal|vendor\/fw/.test(noop.err + noop.out), noop.err);
+  const onModule = mounted.run(['--back', 'vendor/fw']);
+  ok('--back of the submodule path itself leaves the entry alone', onModule.code === 0 && !/fatal|refused/.test(onModule.err)
+    && git(['diff', '--cached', '--name-only'], mounted.dir).trim() === 'crates/b/other.rs', onModule.err);
+
   const odd = history();
   ok('refuses a directory outside the repository', odd.run([odd.old, join(odd.dir, '..')]).code === 1);
   ok('refuses the repository root', odd.run([odd.old, '.']).code === 1);

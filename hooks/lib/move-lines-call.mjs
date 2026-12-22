@@ -7,14 +7,20 @@
 //              `node <script>` where the script is a move-lines.mjs sitting beside move-lines/plan.mjs; a program or script of
 //              that name anywhere else is a scratch copy and never the verb.
 //     paths    the source and every destination the call names, absolute ([] when the arguments could not be read)
+//   moveLinesArgs(command, { start, shell }) -> [{ source, specs, append, dryRun, removeEmpty }]
+//     the parsed calls of a command whose every segment is the kit verb or a `cd`, else []. The guard is not asked: it
+//     answers for the tree as it is, and a finished move may have removed its source.
 
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseMoveLinesArgs } from '../../scripts/move-lines/args.mjs';
 import { moveLinesProblem } from '../../scripts/move-lines/guard.mjs';
+import { commandName, fromCommandWord } from './command-lead.mjs';
 import { nodeScriptName } from './node-args.mjs';
-import { shellArgs, toPath } from './shell-segments.mjs';
+import { commandCwd } from './shell-cwd.mjs';
+import { segments, shellArgs, toPath } from './shell-segments.mjs';
 
+const CD = /^(?:cd|pushd|Set-Location)$/i;
 const VERB = /^move-lines(?:\.mjs)?$/i;
 const SCRIPT = 'move-lines.mjs';
 const PLAN_SIBLING = join('move-lines', 'plan.mjs');
@@ -39,10 +45,30 @@ function readCall(words, cwd) {
   return at > 0 && isKitScript(words[at], cwd) ? { args: words.slice(at + 1) } : { impostor: true };
 }
 
-export function moveLinesCall(text, cwd = process.cwd()) {
+function segmentCall(text, cwd) {
   const words = shellArgs(text);
   while (words.length && ENV_ASSIGN.test(words[0])) words.shift();
-  const call = words.length ? readCall(words, cwd) : null;
+  return words.length ? readCall(words, cwd) : null;
+}
+
+export function moveLinesArgs(command, { start = process.cwd(), shell = '' } = {}) {
+  const text = String(command || '');
+  const parts = segments(text, { shell });
+  if (parts.ambiguous) return [];
+  const calls = [];
+  for (const [upto, part] of parts.entries()) {
+    const lead = fromCommandWord(part.text);
+    if (CD.test(commandName(shellArgs(lead)[0] || ''))) continue;
+    const cwd = commandCwd(text, start, { upto, shell });
+    const call = segmentCall(lead, cwd);
+    if (!call || call.impostor) return [];
+    try { calls.push(parseMoveLinesArgs(call.args, cwd)); } catch { return []; }
+  }
+  return calls;
+}
+
+export function moveLinesCall(text, cwd = process.cwd()) {
+  const call = segmentCall(text, cwd);
   if (!call) return null;
   if (call.impostor) return { problem: NOT_THE_VERB, paths: [] };
   try {
