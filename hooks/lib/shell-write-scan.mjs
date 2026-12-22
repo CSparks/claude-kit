@@ -123,13 +123,20 @@ const listed = (found) => [].concat(found || []);
 
 export { redirectTargets };
 
-function judgeNodeModules(rest, text, { codeHit, readScript }) {
+// The hit of a script file an interpreter runs; none for one the caller leaves unjudged (a copy of a committed script).
+function scriptFileHit(path, code, { codeHit, unjudgedScript }) {
+  const found = code && codeHit(code);
+  return found && !unjudgedScript?.(path) ? found : null;
+}
+
+function judgeNodeModules(rest, text, ctx) {
+  const { readScript } = ctx;
   const operands = rest.map((r) => r.w);
   const loaded = nodeLoadedModules(operands);
   const script = operands.find((a) => SCRIPT_FILE.test(a) && !a.startsWith('-') && !loaded.includes(a));
   for (const module of script ? [...loaded, script] : loaded) {
     const code = DATA_URL.test(module) ? text.slice(Math.max(0, text.indexOf(module))) : readScript(module);
-    const found = code && codeHit(code);
+    const found = scriptFileHit(module, code, ctx);
     if (found) return found;
   }
   return null;
@@ -170,7 +177,7 @@ function judgeTool(tool, rest, text, ctx, argText) {
   if (inline) return codeHit(text.slice(inline.at + inline.w.length));
   if (isNode) return judgeNodeModules(rest, text, ctx);
   const script = operands.find((a) => SCRIPT_FILE.test(a));
-  return script ? codeHit(readScript(script)) : null;
+  return script ? scriptFileHit(script, readScript(script), ctx) : null;
 }
 
 // A segment led by `touch` whose arguments are provably mtime-only: its file hits carry `mtimeOnly: { noCreate }`
@@ -286,7 +293,7 @@ const ambiguousWrite = (text, hit, cwd, removals, readPieces = null) => {
 };
 
 export function scanAllShellWrites(command, options) {
-  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false, scriptDepth = 0, ancestors = [], cwd: startDir = process.cwd() } = options;
+  const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false, scriptDepth = 0, ancestors = [], cwd: startDir = process.cwd(), unjudgedScript = null } = options;
   const parts = segments(String(command || ''), { shell });
   const text = parts.text;
   if (parts.ambiguous && ambiguous) {
@@ -296,7 +303,7 @@ export function scanAllShellWrites(command, options) {
   const blind = (found, dir, readPieces) => ambiguousWrite(found, hit, dir, removals, readPieces);
   const authored = codeFed ? [] : writtenScriptHits(String(command || ''), parts, options, scanAllShellWrites, startDir, blind);
   if (!codeFed && feedsCode(text, shell, String(command || ''))) return [...authored, ...codeFedHits(text, options, scanAllShellWrites, blind)];
-  const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, scriptDepth, ancestors, startDir, parts, raw: String(command || '') };
+  const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, scriptDepth, ancestors, startDir, parts, raw: String(command || ''), unjudgedScript };
   const variables = withOuter(assignedValues(parts, shell), outer?.vars, text, shell);
   const leaders = withOuter(leaderValues(parts, shell), outer?.leaders, text, shell);
   const all = [...parts];

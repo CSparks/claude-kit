@@ -18,6 +18,7 @@
 //   isGeneratedPath(path) -> boolean   a path under target, node_modules, dist, build or .git
 
 import { tmpdir } from 'node:os';
+import { isCommittedCopy } from './committed-copy.mjs';
 import { FS_WRITE, readTempScript, scanAllShellWrites } from './shell-write-scan.mjs';
 import { writeCallTargets } from './shell-write-target.mjs';
 import { SOURCE_EXT, isGeneratedPath, isSourcePath, slashed } from './source-path.mjs';
@@ -46,7 +47,7 @@ export function shellSourceWrites(command, { readScript = readTempScript, tempDi
     for (const m of code.replace(MODULE_SPECIFIER, ' ').matchAll(QUOTED_SOURCE)) { const h = hit(m[1]); if (h) return h; }
     return null;
   };
-  return scanAllShellWrites(command, { hit, codeHit, readScript, exemptByDestination: true, removals: REMOVALS, shell, ambiguous: (ambiguity) => ({ path: AMBIGUOUS_PATH, ambiguous: true, ambiguity }) });
+  return scanAllShellWrites(command, { hit, codeHit, readScript, unjudgedScript: isCommittedCopy, exemptByDestination: true, removals: REMOVALS, shell, ambiguous: (ambiguity) => ({ path: AMBIGUOUS_PATH, ambiguous: true, ambiguity }) });
 }
 
 /** The first hit no destination can lift, or null: what a scan alone proves. */
