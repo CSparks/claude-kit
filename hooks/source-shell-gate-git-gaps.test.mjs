@@ -176,6 +176,12 @@ try {
   check('negative: the writer export beside a second, plain export keeps the refusal', stops(`${WRITER}; export PAGER=less; git log -1 -- src/a.rs`));
   check('negative: a PowerShell prefix of another name keeps the refusal', blocked(spawnHook('source-shell-gate.mjs', { session_id: 'S1', tool_name: 'PowerShell', tool_input: { command: `$env:GIT_DIR = 'x'; ${PUSH_RUN}` } })));
   check('negative: the writer export does not lift a real discard', stops(`${WRITER}; git clean -fd`));
+  const powershell = (command) => blocked(spawnHook('source-shell-gate.mjs', { session_id: 'S1', tool_name: 'PowerShell', tool_input: { command } }));
+  check('the exact writer name passes in the bash export and the PowerShell prefix', passes_(`${WRITER}; git log -1 -- src/a.rs`) && !powershell(`$env:CLAUDE_KIT_BUILD_WRITER = 'S1|agent-7'; git log -1 -- src/a.rs`));
+  check('negative: a longer name (CLAUDE_KIT_BUILD_WRITERX) keeps the refusal in bash', stops(`export CLAUDE_KIT_BUILD_WRITERX='S1|agent-7'; ${PUSH_RUN}`));
+  check('negative: a name with a suffix (CLAUDE_KIT_BUILD_WRITER_ID) keeps the refusal in bash', stops(`export CLAUDE_KIT_BUILD_WRITER_ID='S1|agent-7'; git log -1 -- src/a.rs`));
+  check('negative: a longer name keeps the refusal in the PowerShell prefix', powershell(`$env:CLAUDE_KIT_BUILD_WRITERX = 'S1|agent-7'; ${PUSH_RUN}`) && powershell(`$env:CLAUDE_KIT_BUILD_WRITER_ID = 'S1|agent-7'; ${PUSH_RUN}`));
+  check('negative: the exact name set from a substitution keeps the refusal in the PowerShell prefix', powershell(`$env:CLAUDE_KIT_BUILD_WRITER = $(pwd); ${PUSH_RUN}`));
 } finally {
   rmSync(repo, { recursive: true, force: true });
   rmSync(state, { recursive: true, force: true });
