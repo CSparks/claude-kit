@@ -11,12 +11,16 @@
 //   linesRange(text)      -> the `q lines --range` value of the same read, the drop-in for a shell segment ('A-B' when unknown)
 //   GATE_GUIDE        lines handed to a subagent at start
 //   TEST_STATUS_FORM  the test call with its exit status that the hook-run gate can read (KIT-T2163)
+//   PROBE_ROUTE       where a probe that runs a kit hook goes (KIT-T2165)
+//   buildsRunLine(writer)  the `builds --run` line carrying one agent's writer name (KIT-T2165)
 //   DECISION_SEARCH_STEP  the command that lists the recorded decisions a question must cite; the main thread's orientation
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
 //   QUESTION_DRY_RUN  the subagent guide's line: that search before the draft, then the dry run of every questionnaire gate
 //   BASELINE_ROUTE    the ways to learn "does this fail without my change?" in a checkout other writers share
 //   editToolLine(path)           -> the Edit tool line that replaces a shell write of an existing `path`
 //   writeToolLine(path)          -> the Write tool line that replaces a shell write that creates `path`
+
+import { shimmedCommand } from './build-wrap.mjs';
 
 export const BASELINE_ROUTE = [
   'A baseline (does it fail without my change?) is never a stash of the shared tree:',
@@ -48,6 +52,15 @@ export const replacementTableText = () => [REPLACEMENT_TITLE, ...REPLACEMENT_TAB
 
 export const TEST_STATUS_FORM = 'set -o pipefail; node hooks/<name>.test.mjs 2>&1 | grep -E \'FAIL|failed\'; echo "exit=$?"';
 
+export const PROBE_ROUTE = 'A probe that runs a kit hook goes in a named test file (`hooks/<name>.test.mjs`, using `hook()` of test-harness.mjs; delete a temporary one after), never a scratch script: check hook-entry-run refuses that.';
+
+const RUN_FORM = 'builds --run "<command>" --out target/<file> --timeout 170 --tool-timeout 180';
+
+/** The `builds --run` line for one agent: the call with the writer-name prefix build-wrap accepts (`writer`: its id). */
+export const buildsRunLine = (writer) => (writer
+  ? `- A \`builds --run\` or \`--wait\` call carries your writer name in front, with no git command in the same call: \`${shimmedCommand(RUN_FORM, 'Bash', undefined, writer)}\` (check build-wrap).`
+  : '');
+
 export const GATE_GUIDE = [
   REPLACEMENT_TITLE,
   ...REPLACEMENT_TABLE,
@@ -61,6 +74,7 @@ export const GATE_GUIDE = [
   '- Never gated, because q has no index there: a grep run on a remote host (`ssh host \'grep -n x file\'`) and any path outside every registered codebase (temp dirs, scratchpads, home files).',
   '- Changing source: the Edit tool (old_string, new_string; replace_all for a rename) or the Write tool. Never sed -i, perl -i, a redirect, tee, a heredoc or `node -e` on a repo file.',
   '- An edit and the test or build run that measures it go in separate messages, edit first: a run sent beside a refused or late edit measures the old tree.',
+  `- ${PROBE_ROUTE}`,
   ...BASELINE_ROUTE.map((line, i) => (i === 0 ? `- ${line}` : line)),
   `- ${QUESTION_DRY_RUN}`,
   'On any hook block your next reply says whether it was a process failure, a kit bug, a known kit bug or a gate too strict (`gate-strictness mark <check-id> stopped "<what>"`); never retry or route around it.',

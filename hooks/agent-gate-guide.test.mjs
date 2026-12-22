@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adopted, cleanup, hook, identify, reporter, tmpDir } from './test-harness.mjs';
-import { TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
+import { PROBE_ROUTE, TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 
 const { ok, done } = reporter('agent-gate-guide');
@@ -34,6 +34,20 @@ try {
   const judged = (command) => hook('claims-release-gate.mjs', { agent_id: 'a1b2c3d4e5f6a7b8c', tool_name: 'Bash', tool_input: { command } }, repo);
   ok('KIT-T2163: the guide names the readable exit-status form and the one the gate cannot read', added.includes(TEST_STATUS_FORM) && added.includes('never `${PIPESTATUS[0]}`'));
   ok('KIT-T2163: the hook-run gate passes the form the guide gives and refuses PIPESTATUS', judged(statusForm).code === 0 && judged(statusForm.replace('exit=$?', 'exit=${PIPESTATUS[0]}')).code === 2);
+  // KIT-T2165: each stated form, fed to the live gate.
+  const agent = { session_id: 'sess-guide', agent_id: 'a1b2c3d4e5f6a7b8c' };
+  const own = JSON.parse(hook('subagent-gate-guide.mjs', { hook_event_name: 'SubagentStart', ...agent, cwd: repo }, repo).out).hookSpecificOutput.additionalContext;
+  const stated = /`(export CLAUDE_KIT_BUILD_WRITER=[^`]+)` \(check build-wrap\)/.exec(own)?.[1] || '';
+  const built = (command) => hook('build-wrap.mjs', { ...agent, tool_name: 'Bash', tool_input: { command } }, repo).code;
+  ok('KIT-T2165: the guide states builds --run with this agent\'s writer name', stated.includes(`'${agent.session_id}|${agent.agent_id}'; builds --run `));
+  ok('KIT-T2165: build-wrap passes the stated form and refuses the call without the prefix', built(stated) === 0 && built(stated.slice(stated.indexOf('builds '))) === 2);
+  const probe = "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['hooks/orient.mjs'], { input: '{}' });\n";
+  mkdirSync(join(repo, 'hooks'), { recursive: true });
+  writeFileSync(join(repo, 'hooks', 'zz-probe.test.mjs'), probe);
+  writeFileSync(join(repo, 'probe.mjs'), probe);
+  ok('KIT-T2165: the guide sends a hook probe to a named test file', added.includes(PROBE_ROUTE));
+  ok('KIT-T2165: the hook-run gate passes the probe as a test file and refuses it as a scratch script', judged('node hooks/zz-probe.test.mjs').code === 0 && judged('node probe.mjs').code === 2);
+
   const bare = tmpDir('agg-unadopted-');
   execFileSync('git', ['init', '-q'], { cwd: bare, stdio: 'ignore' });
   const quiet = hook('subagent-gate-guide.mjs', { hook_event_name: 'SubagentStart', cwd: bare }, bare);
