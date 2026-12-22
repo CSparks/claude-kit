@@ -48,3 +48,4 @@ CREDIT WITHDRAWN (coordinator ruling after the fourth automated security review)
 - [2026-12-22 16:31] (status) review → todo
 - [2026-12-22 16:31] (comment) remaining after 4 landed commit(s): An emptied file is awkward to remove: move-lines credits no ownership, so git rm -f and git restore of the emptied source are refused. No new design without Chris.
 - [2026-12-22 16:32] (landed) 1e3cac23 Withdraw move-lines ownership credit and --remove-empty: the verb cannot prove who called it (implements KIT-T2152)
+- [2026-12-22 16:32] (landed) 703eb690 ticket history: the move-lines credit withdrawal landed (implements KIT-T2152)

@@ -8,7 +8,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adopted, cleanup, reporter, tmpDir } from './test-harness.mjs';
 import { auditAsk, freshState } from './question-audit-harness.mjs';
-import { REAL_FIXED_BRIEF, SHORT_QUESTIONS } from './question-brief-real-fixtures.mjs';
+import { DECISION_FIXED_BRIEF, SHORT_QUESTIONS } from './question-brief-real-fixtures.mjs';
 
 const { ok, done } = reporter('question-brief-narration');
 const dir = tmpDir('question-brief-narration-');
@@ -38,12 +38,12 @@ const transcript = (...lines) => {
   return file;
 };
 const ask = (file) => auditAsk({ tool_name: 'AskUserQuestion', tool_use_id: CALL_ID, tool_input: { questions: SHORT_QUESTIONS }, transcript_path: file }, repoDir);
-const pieces = REAL_FIXED_BRIEF.split('\n\n');
+const pieces = DECISION_FIXED_BRIEF.split('\n\n');
 const HALVES = ['The gusset bolts test fails only with your twelve uncommitted mine script edits present, so the tree cannot be called green until you choose.', 'Restoring the gusset bolts piece keeps your work and is what I would do, while reverting to HEAD throws the edits and the loot scrap change away.'];
 const perReplyBrief = () => pieces.flatMap((piece, i) => [reply(narration(piece), bash(`toolu_${i}`)), result(`toolu_${i}`)]);
 
 try {
-  const all = ask(transcript(entry('user', SETTLED), reply(emptyThinking, text('Still blocked: the other session holds the tree.')), taskNotification, handBack, reply(narration('Checking the log.'), bash('toolu_z')), result('toolu_z'), reply(emptyThinking, text(REAL_FIXED_BRIEF), call)));
+  const all = ask(transcript(entry('user', SETTLED), reply(emptyThinking, text('Still blocked: the other session holds the tree.')), taskNotification, handBack, reply(narration('Checking the log.'), bash('toolu_z')), result('toolu_z'), reply(emptyThinking, text(DECISION_FIXED_BRIEF), call)));
   ok('a summary directly above the call passes after earlier tool calls, a task notification and a hand-back', all.code === 0);
 
   const spread = ask(transcript(entry('user', SETTLED), taskNotification, handBack, ...perReplyBrief(), reply(emptyThinking, call)));
@@ -52,17 +52,17 @@ try {
   const newest = ask(transcript(entry('user', SETTLED), reply(text('Still blocked: the other session holds the tree.')), result('toolu_x'), reply(narration('Checking the log.'), bash('toolu_y')), result('toolu_y'), reply(call)));
   ok('control: prose above earlier tool calls is neither counted nor listed in the blocks read', newest.code === 2 && !newest.out.includes('Still blocked') && !newest.out.includes('Checking the log'));
 
-  const sameReply = ask(transcript(entry('user', SETTLED), reply(narration(REAL_FIXED_BRIEF), call)));
+  const sameReply = ask(transcript(entry('user', SETTLED), reply(narration(DECISION_FIXED_BRIEF), call)));
   ok('KIT-D182: a full brief held only as commentary above the call fails and says why', sameReply.code === 2 && sameReply.out.includes('stored only as a narration copy') &&sameReply.out.includes('fails at any length (KIT-D182)'));
-  ok('control: the same brief as reply text passes', ask(transcript(entry('user', SETTLED), reply(text(REAL_FIXED_BRIEF), call))).code === 0);
+  ok('control: the same brief as reply text passes', ask(transcript(entry('user', SETTLED), reply(text(DECISION_FIXED_BRIEF), call))).code === 0);
 
-  const privateOnly = ask(transcript(entry('user', SETTLED), reply(privateThinking(REAL_FIXED_BRIEF), call)));
+  const privateOnly = ask(transcript(entry('user', SETTLED), reply(privateThinking(DECISION_FIXED_BRIEF), call)));
   ok('control: private thinking is never prose, even when its content is a full brief', privateOnly.code === 2);
 
-  const noMark = ask(transcript(entry('user', SETTLED), reply({ type: 'thinking', thinking: REAL_FIXED_BRIEF, signature: '' }, call)));
+  const noMark = ask(transcript(entry('user', SETTLED), reply({ type: 'thinking', thinking: DECISION_FIXED_BRIEF, signature: '' }, call)));
   ok('control: a thinking block with no signature is not narration', noMark.code === 2);
 
-  const priorTurn = ask(transcript(entry('user', 'Earlier ask.'), reply(narration(REAL_FIXED_BRIEF), bash('toolu_p')), result('toolu_p'), reply(text('Done.')), entry('user', SETTLED), reply(call)));
+  const priorTurn = ask(transcript(entry('user', 'Earlier ask.'), reply(narration(DECISION_FIXED_BRIEF), bash('toolu_p')), result('toolu_p'), reply(text('Done.')), entry('user', SETTLED), reply(call)));
   ok('control: prose from before the last real maintainer message is not counted', priorTurn.code === 2);
 
   const aloneHalf = ask(transcript(entry('user', SETTLED), reply(text(HALVES[0])), reply(call)));
@@ -114,7 +114,7 @@ try {
     && /PROCESS FAILURE/.test(readFileSync(join(store, '.ai', 'tickets', filed()[0]), 'utf8')) && firstFiling.out.includes('filed as a process failure'), firstFiling.out);
   const again = askFiled(transcript(entry('user', SETTLED), reply(text(words(12)), call)), 'pf-1');
   ok('KIT-D182: a second failure in the same session is counted on its open ticket, nothing new filed', again.code === 2 && filed().length === 1 && again.out.includes('counted on the session\'s open process-failure ticket'));
-  ok('KIT-D182: a sound reply-text summary files nothing', askFiled(transcript(entry('user', SETTLED), reply(text(REAL_FIXED_BRIEF), call)), 'pf-2').code === 0 && filed().length === 1);
+  ok('KIT-D182: a sound reply-text summary files nothing', askFiled(transcript(entry('user', SETTLED), reply(text(DECISION_FIXED_BRIEF), call)), 'pf-2').code === 0 && filed().length === 1);
   ok('KIT-T1749: a narration-only filing with no anchor ticket carries the recurrence key so later cases find it', /^kit-bug-recurrence: process-failure:question-brief:narration-only$/m.test(readFileSync(join(store, '.ai', 'tickets', filed()[0]), 'utf8')));
 
   const known = tmpDir('question-brief-known-');

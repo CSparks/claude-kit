@@ -86,7 +86,7 @@ try {
   const staleOut = hook('orient.mjs', { hook_event_name: 'SessionStart' }, repo, { CLAUDE_KIT_LADDER_ROOT: fixtureKit(isoDaysAgo(30)) }).out;
   ok('orient prints a !! models line when the table is stale', /!! models: oldest row evidence \d{4}-\d{2}-\d{2} \([\w-]+, 30 d\), /.test(staleOut) && staleOut.includes(`${newest} — STALE`) &&/model-refresh\.mjs/.test(staleOut));
   const freshOut = hook('orient.mjs', { hook_event_name: 'SessionStart' }, repo, { CLAUDE_KIT_LADDER_ROOT: fixtureKit(isoDaysAgo(2)) }).out;
-  ok('orient prints the plain models line when fresh', freshOut.split(/\r?\n/).some((l) => /^models: oldest row evidence .* \([\w-]+, 2 d\), /.test(l) && l.endsWith(newest)) &&!/!! models/.test(freshOut));
+  ok('orient prints the plain models line when fresh', freshOut.split(/\r?\n/).some((l) => /^--- models: oldest row evidence .* \([\w-]+, 2 d\), /.test(l) && l.endsWith(newest)) &&!/!! models/.test(freshOut));
   ok('modelsLine is stable for a fresh status', modelsLine(capabilityStatus(fixtureKit(isoDaysAgo(0)))).startsWith('models:'));
 } finally {
   cleanup();

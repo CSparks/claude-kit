@@ -1,6 +1,7 @@
 // A real groovegrid brief and questionnaire, verbatim, for the question-brief tests (KIT-T881, KIT-D153).
 //   REAL_BRIEF        a status report: a plain summary that uses none of the old labelled sections
 //   REAL_FIXED_BRIEF  the same report with Decision, Options and Recommendation sections added
+//   DECISION_BRIEF, DECISION_FIXED_BRIEF  the two without the lines that report on other work (KIT-D204)
 //   SHORT_QUESTIONS   a questionnaire whose question text is too short to carry a summary itself
 //   THIN_BRIEF        a summary far below the minimum length
 
@@ -70,3 +71,9 @@ export const REAL_FIXED_BRIEF = [
   '**Options.** Sign all, in order: one implementer works the whole bill and hands back at each testable landing, which costs fewer pauses for your tests. Sign slice 1 only: it dispatches the grid bug and DragNumberInput, then stops, which leaves everything after it waiting on you. Edit the bill first: nothing starts until you change scope. Leave them, pass the token: I dispatch with the foreign-edits token and the agent stages only its own paths, which means those edits stay uncommitted. You commit them first: the tree is clean, but dispatch waits on you.',
   '**Recommendation:** Sign all, in order, and leave them, pass the token, because you dictated the bill and the commit hooks guard each landing.',
 ].join('\n\n');
+
+const WORK_REPORTS = ['**Not on this bill:**', 'The fix is committed'];
+const decisionOnly = (brief) => brief.split('\n').filter((line) => !WORK_REPORTS.some((mark) => line.includes(mark))).join('\n');
+
+export const DECISION_BRIEF = decisionOnly(REAL_BRIEF);
+export const DECISION_FIXED_BRIEF = decisionOnly(REAL_FIXED_BRIEF);

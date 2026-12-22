@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adopted, cleanup, reporter, tmpDir } from './test-harness.mjs';
 import { auditAsk, auditStop } from './question-audit-harness.mjs';
-import { REAL_FIXED_BRIEF, SHORT_QUESTIONS, THIN_BRIEF } from './question-brief-real-fixtures.mjs';
+import { DECISION_FIXED_BRIEF, SHORT_QUESTIONS, THIN_BRIEF } from './question-brief-real-fixtures.mjs';
 
 const { ok, done } = reporter('question-brief-blocked');
 const dir = tmpDir('question-brief-blocked-');
@@ -49,12 +49,12 @@ try {
   const realShape = transcript(
     reply(narration(NARRATION_SUMMARY), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID),
     reply(text(ONE_LINE), bash('toolu_b1')), ran('toolu_b1'),
-    reply(text(REAL_FIXED_BRIEF), askBlock(REASK_ID)), answered(REASK_ID),
+    reply(text(DECISION_FIXED_BRIEF), askBlock(REASK_ID)), answered(REASK_ID),
   );
   ok('Stop: a hook-denied call is not judged, so the real shape (short narration summary, denied call, one line, answered re-ask) is silent', silent(stop(realShape)));
 
   const longThenBlocked = transcript(
-    reply(text(REAL_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID),
+    reply(text(DECISION_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID),
     reply(text(ONE_LINE), askBlock(REASK_ID)), answered(REASK_ID),
   );
   ok('a long reply, a denied call, then a one-line note above the resend blocks the stop (KIT-T1465)', stop(longThenBlocked).code === 2);
@@ -62,13 +62,13 @@ try {
   ok('the resend judged on PostToolUse counts only the one line above it, not the long reply before the denied call', onePoint.out.includes('the summary above it is missing, too short, or stored only as a narration copy') && /Counted \d+ words in 1 block/.test(onePoint.out) && onePoint.out.includes('resend after a block'));
 
   const resentWhole = transcript(
-    reply(text(REAL_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID),
-    reply(text(`${ONE_LINE}\n\n${REAL_FIXED_BRIEF}`), askBlock(REASK_ID)), answered(REASK_ID),
+    reply(text(DECISION_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID),
+    reply(text(DECISION_FIXED_BRIEF), askBlock(REASK_ID)), answered(REASK_ID),
   );
   ok('control: a resend that repeats the whole summary directly above it is silent on Stop and on PostToolUse', silent(stop(resentWhole)) && silent(reask(resentWhole)));
 
   const words = (count) => Array.from({ length: count }, (_, i) => `w${i}`).join(' ');
-  const resendOf = (summary) => transcript(reply(text(REAL_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID), reply(text(summary), askBlock(REASK_ID)), answered(REASK_ID));
+  const resendOf = (summary) => transcript(reply(text(DECISION_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID), reply(text(summary), askBlock(REASK_ID)), answered(REASK_ID));
   ok('boundary: a resend with 39 words above it is thin, with 40 words it passes', reask(resendOf(words(39))).code === 2 && silent(reask(resendOf(words(40)))));
 
   const thinThenBlocked = transcript(
@@ -87,10 +87,10 @@ try {
   const summed = transcript(reply(text(NARRATION_SUMMARY), askBlock(REASK_ID, LONG_QUESTIONS)), answered(REASK_ID));
   ok('the 30-word prose plus the 30-word question text stays thin (KIT-T1448): the question text is never added to the prose (RDG-D145)', reask(summed, LONG_QUESTIONS).code === 2 && stop(summed).code === 2);
 
-  const retried = transcript(reply(text(REAL_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID), reply(emptyAssistant(), askBlock(REASK_ID)), answered(REASK_ID));
+  const retried = transcript(reply(text(DECISION_FIXED_BRIEF), askBlock(BLOCKED_ID)), hookBlocked(BLOCKED_ID), reply(emptyAssistant(), askBlock(REASK_ID)), answered(REASK_ID));
   ok('a retry with no text of its own after a hook-denied call is thin: the denial separates, the earlier summary no longer counts (KIT-T1465)', reask(retried).code === 2 && stop(retried).code === 2);
 
-  const clarified = transcript(reply(text(REAL_FIXED_BRIEF), askBlock(BLOCKED_ID)), answered(BLOCKED_ID), reply(askBlock(REASK_ID)), answered(REASK_ID));
+  const clarified = transcript(reply(text(DECISION_FIXED_BRIEF), askBlock(BLOCKED_ID)), answered(BLOCKED_ID), reply(askBlock(REASK_ID)), answered(REASK_ID));
   ok('a re-ask after an answered questionnaire needs its own summary (KIT-T1448)', reask(clarified).code === 2);
 
   const shortBoth = transcript(reply(text(THIN_BRIEF), askBlock(REASK_ID)), answered(REASK_ID));

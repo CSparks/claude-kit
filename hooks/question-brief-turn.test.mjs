@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { auditAsk } from './question-audit-harness.mjs';
-import { REAL_BRIEF, REAL_FIXED_BRIEF, REAL_QUESTIONS, SHORT_QUESTIONS } from './question-brief-real-fixtures.mjs';
+import { DECISION_BRIEF, DECISION_FIXED_BRIEF, REAL_BRIEF, REAL_QUESTIONS, SHORT_QUESTIONS } from './question-brief-real-fixtures.mjs';
 import { gateText } from './lib/gate-protocol.mjs';
 
 const { ok, done } = reporter('question-brief-turn');
@@ -44,8 +44,11 @@ try {
   ok('a plain summary before the call passes', ask(sameReply(PLAIN_SUMMARY), SHORT_QUESTION).code === 0);
   ok('a summary with no label, no source and no "recommend" or "because" still passes',
     ask(sameReply(PLAIN_SUMMARY.replace(/recommend\w*|because/gi, 'say')), SHORT_QUESTION).code === 0);
-  ok('the real status report, which never used the old labels, passes', ask(sameReply(REAL_BRIEF)).code === 0);
-  ok('the labelled brief still passes', ask(sameReply(REAL_FIXED_BRIEF)).code === 0);
+  ok('the real status report, which never used the old labels, passes on its decision lines', ask(sameReply(DECISION_BRIEF)).code === 0);
+  ok('the labelled brief still passes on its decision lines', ask(sameReply(DECISION_FIXED_BRIEF)).code === 0);
+  const reporting = ask(sameReply(REAL_BRIEF));
+  ok('KIT-D204: the same report with its receipt and status lines is reported for reporting on the work',
+    reporting.code !== 0 && reporting.out.includes('KIT-D204') && !reporting.out.includes('- summary:'));
   ok('passes with the "(Recommended) " markers removed from the labels',
     ask(sameReply(PLAIN_SUMMARY), SHORT_QUESTION.map((q) => ({ ...q, options: q.options.map((o) => ({ ...o, label: o.label.replace(MARKER, '') })) }))).code === 0);
 

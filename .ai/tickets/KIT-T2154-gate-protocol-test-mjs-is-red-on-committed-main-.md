@@ -30,3 +30,4 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## History
 - [2026-12-22 15:30] (created) bug — gate-protocol.test.mjs is red on committed main (48af8ce5): check 'a dispatch with no job, a worktree and an untagged description is…
 - [2026-12-22 16:45] (status) todo → review
+- [2026-12-22 16:46] (landed) 992c7fee Tests read the model display version from the capability table (implements KIT-T2154)
