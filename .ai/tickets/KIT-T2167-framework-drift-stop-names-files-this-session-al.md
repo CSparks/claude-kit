@@ -33,3 +33,4 @@ Cause: lib/framework-drift/unfinished.mjs matched dirty files by path alone agai
 ## History
 - [2026-12-22 21:12] (created) bug — framework-drift-stop names files this session already committed and pushed as its own leftover work when another writer edits them…
 - [2026-12-22 21:17] (status) todo → review
+- [2026-12-22 21:17] (landed) eeb52604 A framework write already on origin/main is no longer the session's leftover (implements KIT-T2167)
