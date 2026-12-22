@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adopted, cleanup, hook, identify, reporter, tmpDir } from './test-harness.mjs';
+import { TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 
 const { ok, done } = reporter('agent-gate-guide');
@@ -29,6 +30,10 @@ try {
   ok('KIT-D181: the guide never names the Grep tool as a search route and states what stays ungated', !/search it with the Grep tool|the Grep tool \(pattern/.test(added) && /Never gated, because q has no index there: a grep run on a remote host/.test(added));
   ok('KIT-T1662: the guide puts an edit and the run that measures it in separate messages, edit first', /An edit and the test or build run that measures it go in separate messages, edit first/.test(added));
   ok('KIT-T1650: beside the one-file rule, the guide sends a folder of logs to q code --dir', /`q code <text> --dir <file>` searches it\.[^\n]*A folder of logs \(target\/\) is `q code <text> --dir <folder>`/.test(added));
+  const statusForm = TEST_STATUS_FORM.replace('<name>', 'agent-roster');
+  const judged = (command) => hook('claims-release-gate.mjs', { agent_id: 'a1b2c3d4e5f6a7b8c', tool_name: 'Bash', tool_input: { command } }, repo);
+  ok('KIT-T2163: the guide names the readable exit-status form and the one the gate cannot read', added.includes(TEST_STATUS_FORM) && added.includes('never `${PIPESTATUS[0]}`'));
+  ok('KIT-T2163: the hook-run gate passes the form the guide gives and refuses PIPESTATUS', judged(statusForm).code === 0 && judged(statusForm.replace('exit=$?', 'exit=${PIPESTATUS[0]}')).code === 2);
   const bare = tmpDir('agg-unadopted-');
   execFileSync('git', ['init', '-q'], { cwd: bare, stdio: 'ignore' });
   const quiet = hook('subagent-gate-guide.mjs', { hook_event_name: 'SubagentStart', cwd: bare }, bare);

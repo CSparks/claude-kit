@@ -10,6 +10,7 @@
 //   readRange(text, file) -> the Read offset and limit a head, tail, sed -n or awk line read asked for, or null
 //   linesRange(text)      -> the `q lines --range` value of the same read, the drop-in for a shell segment ('A-B' when unknown)
 //   GATE_GUIDE        lines handed to a subagent at start
+//   TEST_STATUS_FORM  the test call with its exit status that the hook-run gate can read (KIT-T2163)
 //   DECISION_SEARCH_STEP  the command that lists the recorded decisions a question must cite; the main thread's orientation
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
 //   QUESTION_DRY_RUN  the subagent guide's line: that search before the draft, then the dry run of every questionnaire gate
@@ -45,6 +46,8 @@ export const REPLACEMENT_TABLE = [
 
 export const replacementTableText = () => [REPLACEMENT_TITLE, ...REPLACEMENT_TABLE].join('\n');
 
+export const TEST_STATUS_FORM = 'set -o pipefail; node hooks/<name>.test.mjs 2>&1 | grep -E \'FAIL|failed\'; echo "exit=$?"';
+
 export const GATE_GUIDE = [
   REPLACEMENT_TITLE,
   ...REPLACEMENT_TABLE,
@@ -54,6 +57,7 @@ export const GATE_GUIDE = [
   '- A directory, tree or glob: `q code <text> [--path <dir>] [--lang <l>] [--regex -i -w -C 2]`, `q sym <name>`, `q file <glob>`.',
   '- A saved log or build output is one named file: Read it (offset, limit) or search it with `q code <text> --dir <file>`, in a call after the Bash call that wrote it; never grep, sed, awk or tail it in Bash.',
   '- Filtering a command\'s own output inline stays allowed, with no file in between: `cargo test 2>&1 | grep -E \'test result|FAILED\' | tail -20`.',
+  `- A test call's exit status: \`${TEST_STATUS_FORM}\`; never \`\${PIPESTATUS[0]}\`, another indexed or operator expansion, or a filler heredoc (check hook-entry-run refuses a command it cannot read).`,
   '- Never gated, because q has no index there: a grep run on a remote host (`ssh host \'grep -n x file\'`) and any path outside every registered codebase (temp dirs, scratchpads, home files).',
   '- Changing source: the Edit tool (old_string, new_string; replace_all for a rename) or the Write tool. Never sed -i, perl -i, a redirect, tee, a heredoc or `node -e` on a repo file.',
   '- An edit and the test or build run that measures it go in separate messages, edit first: a run sent beside a refused or late edit measures the old tree.',
