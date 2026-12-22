@@ -1,5 +1,6 @@
 // framework-drift/unfinished.mjs — framework work a session made and has not landed (KIT-D203): a framework file the session
-// wrote that is still uncommitted, or any local commit not on origin/main in a checkout the session wrote into.
+// wrote that is still uncommitted and whose latest write is not on origin/main (landed.mjs), or any local commit not on
+// origin/main in a checkout the session wrote into.
 //
 //   unfinishedFrameworkWork({ written, checkouts, read }) -> [{ framework, path, uncommitted: [relative path], unpushed: n }]
 //     written    the session's written paths (session-writes.mjs); checkouts: frameworkCheckouts(); read: readDrift
@@ -8,6 +9,7 @@
 
 import { join } from 'node:path';
 import { frameworkCheckouts } from './discover.mjs';
+import { writeLanded } from './landed.mjs';
 import { normalPath } from './session-writes.mjs';
 import { readDrift } from './state.mjs';
 
@@ -18,9 +20,13 @@ export function unfinishedFrameworkWork({ written, checkouts = frameworkCheckout
   for (const { framework, path, registered } of checkouts) {
     if (registered !== true) continue;
     const prefix = `${normalPath(path)}/`;
-    if (![...written].some((file) => file.startsWith(prefix))) continue;
+    if (![...written.keys()].some((file) => file.startsWith(prefix))) continue;
     const drift = read(path);
-    const uncommitted = [...drift.trackedEdits, ...drift.untracked].filter((rel) => written.has(normalPath(join(path, rel))));
+    const held = (rel) => {
+      const file = normalPath(join(path, rel));
+      return written.has(file) && !writeLanded(path, rel, written.get?.(file));
+    };
+    const uncommitted = [...drift.trackedEdits, ...drift.untracked].filter(held);
     if (uncommitted.length || drift.localCommits.length) out.push({ framework, path, uncommitted, unpushed: drift.localCommits.length });
   }
   return out;

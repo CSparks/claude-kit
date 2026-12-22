@@ -53,5 +53,33 @@ git(['push', '-q', 'origin', 'HEAD:main'], framework);
 ok('landed work lets the session end', stop('s6', wrote).code === 0);
 ok('a missing transcript fails open', stop('s7', join(base, 'gone.jsonl')).code === 0);
 
+// KIT-T2167: a write that reached origin/main is no longer the session's, whoever dirties the file afterwards.
+const MINUTE_MS = 60_000;
+const file = join(framework, 'src', 'a.rs');
+const timed = (name, offsetMs, input) => JSON.stringify({ type: 'assistant', timestamp: new Date(Date.now() + offsetMs).toISOString(), message: { content: [{ type: 'tool_use', name, input }] } });
+const commit = (text) => { writeFileSync(file, text); git(['commit', '-q', '-am', 'work'], framework); };
+const push = () => git(['push', '-q', 'origin', 'HEAD:main'], framework);
+const holds = (result) => result.code === 2 && result.out.includes('src/a.rs');
+
+const edited = transcript('edited', timed('Edit', -MINUTE_MS, { file_path: file, new_string: 'fn a() { 3 }' }));
+const created = transcript('created', timed('Write', -MINUTE_MS, { file_path: file, content: 'fn a() { 3 }\r\n' }));
+commit('fn a() { 3 }\n');
+push();
+writeFileSync(file, 'fn a() { 4 }\n');
+ok('a write committed and on origin/main is not held when another writer edits the file', stop('s8', edited).code === 0);
+ok('a whole-file write is judged the same, line endings aside', stop('s9', created).code === 0);
+ok('a write with no recorded time stays held', holds(stop('s10', wrote)));
+ok('a write with no recorded text stays held', holds(stop('s11', transcript('bare', timed('Edit', -MINUTE_MS, { file_path: file })))));
+
+const again = transcript('again', timed('Edit', -MINUTE_MS, { file_path: file, new_string: 'fn a() { 3 }' }), timed('Edit', MINUTE_MS, { file_path: file, new_string: 'fn a() { 4 }' }));
+ok('an edit made after the commit and left uncommitted is held', holds(stop('s12', again)));
+const never = transcript('never', timed('Edit', -MINUTE_MS, { file_path: file, new_string: 'fn a() { 4 }' }));
+ok('an uncommitted write that no commit holds is held, though the file has a later commit', holds(stop('s13', never)));
+
+commit('fn a() { 5 }\n');
+writeFileSync(file, 'fn a() { 6 }\n');
+const unlanded = stop('s14', transcript('unlanded', timed('Edit', -MINUTE_MS, { file_path: file, new_string: 'fn a() { 5 }' })));
+ok('a commit not on origin/main leaves its write held', holds(unlanded) && /1 local commit not on origin\/main/.test(unlanded.out));
+
 cleanup();
 done();
