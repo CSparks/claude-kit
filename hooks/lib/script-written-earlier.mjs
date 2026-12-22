@@ -23,6 +23,7 @@ import { aliasOf, scriptIdentity } from './script-alias.mjs';
 
 const OPEN_PATH = /[$`*?[]/;
 const PATH_SEPARATOR = /[\\/]/;
+const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 
 const slashed = (path) => String(path).replace(/\\/g, '/');
 const fileName = (path) => slashed(path).replace(/.*\//, '');
@@ -43,7 +44,14 @@ function wordsOf(text, vars, shell) {
   const { tokens } = lex(expandVariables(text, vars, shell), { shell });
   const words = tokens.filter(isWord);
   const outputs = words.filter((token) => tokens[tokens.indexOf(token) - 1]?.kind === 'redirect' && tokens[tokens.indexOf(token) - 1].op.includes('>'));
-  return { words, outputs };
+  return { words, outputs, assignsOnly: assignsOnly(tokens) };
+}
+
+/** True when the segment only sets variables (`S=path`, `export S=path`): no command runs and no file opens, so it writes nothing. */
+function assignsOnly(tokens) {
+  const [first, ...rest] = tokens[0]?.kind === 'word' && tokens[0].value === 'export' ? tokens.slice(1) : tokens;
+  const all = first ? [first, ...rest] : [];
+  return all.length > 0 && all.every((token) => isWord(token) && ASSIGNMENT.test(token.value));
 }
 
 /** True when every command of every substitution in the segment touches nothing. */
@@ -59,7 +67,8 @@ function touched(segment, world) {
   const { text, vars, cwd } = segment;
   const { script, identity, ctx } = world;
   if (RUNS_TEXT.test(text) && !substitutionsInert(segment, world)) return true;
-  const { words, outputs } = wordsOf(text, vars, ctx.shell);
+  const { words, outputs, assignsOnly: sets } = wordsOf(text, vars, ctx.shell);
+  if (sets) return false;
   return (segment.running ? outputs : words).some((token) => touches(token.value, script, identity, cwd));
 }
 

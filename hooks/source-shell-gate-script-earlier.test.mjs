@@ -134,5 +134,17 @@ if (hardLink) check('refused: a redirect into a hard link of the script', hits(`
 check('passes: a copy somewhere that links nowhere near the script', hits(`cp /tmp/t/w.sh ${at('elsewhere.txt')} && bash ${okPath}`).length === 0);
 check('passes: a copy into a hard-link-free neighbour', hits(`cp /tmp/t/w.sh ${at('hard2.txt')} && bash ${lonePath}`).length === 0);
 
+// KIT-T2146: a command that only sets the variable holding the script path writes nothing; the script body is still judged.
+check('passes: the script path set in a variable on the same line, then run', hits('S=/tmp/t/quiet.sh; bash "$S"').length === 0);
+check('passes: the variable set on its own line, run unquoted', hits('S=/tmp/t/quiet.sh\nbash $S').length === 0);
+check('passes: an exported variable, a quoted value, a listing before the run', hits('export S="/tmp/t/quiet.sh"; ls research; bash "$S"').length === 0);
+check('passes: two assignments in one segment', hits('A=1 S=/tmp/t/quiet.sh; bash "$S"').length === 0);
+check('refused: the variable names a script whose body writes a source file', hits('S=/tmp/t/w.sh; bash "$S"').length > 0);
+check('refused: a copy over the script between the assignment and the run', hits('S=/tmp/t/quiet.sh; cp /tmp/t/w.sh "$S"; bash "$S"').length > 0);
+check('refused: a redirect over the script after the assignment', hits('S=/tmp/t/quiet.sh; echo x > "$S"; bash "$S"').length > 0);
+check('refused: an assignment whose value is a substitution that writes the script', hits('S=$(cp /tmp/t/w.sh /tmp/t/quiet.sh; echo /tmp/t/quiet.sh); bash "$S"').length > 0);
+check('refused: an assignment carrying a redirect', hits('S=/tmp/t/quiet.sh > /tmp/t/quiet.sh; bash "$S"').length > 0);
+check('refused: a variable no part of the command sets', hits('bash "$S"').length > 0);
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);
