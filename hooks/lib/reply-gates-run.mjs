@@ -12,7 +12,7 @@ import { currentTranscript, sessionOf } from './session-transcript.mjs';
 
 export const REPLY_GATES = [
   'prose-ask-gate.mjs', 'land-alert.mjs', 'flush.mjs', 'request-gate.mjs', 'open-fault-dispatch.mjs',
-  'bare-id-gate.mjs', 'red-test-dispatch.mjs', 'process-failure-dispatch.mjs',
+  'bare-id-gate.mjs', 'red-test-dispatch.mjs', 'process-failure-dispatch.mjs', 'closing-reply-gate.mjs',
 ];
 
 export const TURN_GATES = ['land-alert', 'flush', 'request-gate', 'open-fault-dispatch'];

@@ -3,13 +3,15 @@
 // expand passes.
 // Run: node hooks/closing-reply-gate.test.mjs
 
-import { writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { adopted, cleanup, HOOKS, hook, reporter, tmpDir } from './test-harness.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { closingProblems, concisionNudge, expandAsked, lengthOverages, shortening } from './lib/closing-reply.mjs';
+import { REPLY_GATES } from './lib/reply-gates-run.mjs';
 import { CLOSING_DEFAULTS, closingLimits } from './lib/stop-rules-config.mjs';
 import { ridersFor } from './lib/riders.mjs';
+import { runGates } from '../scripts/q-gates.mjs';
 
 const { ok, done } = reporter('closing-reply-gate');
 const GATE = 'closing-reply-gate.mjs';
@@ -114,6 +116,26 @@ try {
   ok('gate: last_assistant_message is the reply judged', stop(transcript(SHORT), { last_assistant_message: HEADED }).code === 2);
   ok('gate: fails open on a missing transcript', stop('/no/such/file.jsonl').code === 0);
   ok('wiring: rides after flush.mjs on Stop', ridersFor('Stop', 'flush.mjs').some((r) => r.script === GATE));
+
+  // The dry run and the live check give one verdict on the same text (KIT-T2159).
+  const labelled = ['**Landed:**', '- the kerb gap', '- the bridge seam', '', '**Next:**', '- the critique round'].join('\n');
+  const dryRun = async (text) => {
+    const draft = join(dir, `draft${n++}.txt`);
+    writeFileSync(draft, text);
+    let out = '';
+    const sink = { write: (chunk) => { out += chunk; } };
+    const code = await runGates(['reply', '--draft', draft, '--transcript', transcript(text)], { cwd: d, out: sink, err: sink });
+    return { code, out };
+  };
+  const dryLabelled = await dryRun(labelled);
+  ok('one verdict: two bold labels over bullet lists are held live', stop(transcript(labelled)).code === 2);
+  ok('one verdict: the dry run refuses the same text and names the check', dryLabelled.code === 2 && dryLabelled.out.includes('== closing-reply-gate ==') && dryLabelled.out.includes('sectioned with headings'));
+  const dryLong = await dryRun(words(L.words + 1));
+  ok('one verdict: the dry run prints the soft length nudge the live check gives', dryLong.out.includes(NUDGE) && dryLong.out.includes(`${L.words + 1} words`), dryLong.out);
+  const replyJudges = readdirSync(HOOKS).filter((f) => f.endsWith('.mjs') && !/\.test\.mjs$|fixture/.test(f))
+    .filter((f) => readFileSync(join(HOOKS, f), 'utf8').includes('last_assistant_message'));
+  const unrun = replyJudges.filter((f) => !REPLY_GATES.includes(f));
+  ok(`one verdict: the dry run runs every hook that judges the reply text${unrun.length ? ` (missing: ${unrun.join(', ')})` : ''}`, replyJudges.includes(GATE) && !unrun.length);
 } finally {
   cleanup();
 }
