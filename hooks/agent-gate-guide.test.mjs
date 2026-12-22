@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adopted, cleanup, hook, identify, reporter, tmpDir } from './test-harness.mjs';
-import { PROBE_ROUTE, TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
+import { BUILD_AND_MEASURE_FORM, BUILD_ROUTES, PROBE_ROUTE, TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 
 const { ok, done } = reporter('agent-gate-guide');
@@ -47,6 +47,10 @@ try {
   writeFileSync(join(repo, 'probe.mjs'), probe);
   ok('KIT-T2165: the guide sends a hook probe to a named test file', added.includes(PROBE_ROUTE));
   ok('KIT-T2165: the hook-run gate passes the probe as a test file and refuses it as a scratch script', judged('node hooks/zz-probe.test.mjs').code === 0 && judged('node probe.mjs').code === 2);
+
+  // KIT-T2170. The gates these lines describe are pinned where they live: git-call-environment.test.mjs (the lone git call)
+  // and scripts/broker/build-run.test.mjs (the target folder).
+  ok('KIT-T2170: the guide carries the build-then-measure chain, the lone git call and the target folder lines', BUILD_ROUTES.every((l) => added.includes(l)) && added.includes(`\`${BUILD_AND_MEASURE_FORM}\``));
 
   const bare = tmpDir('agg-unadopted-');
   execFileSync('git', ['init', '-q'], { cwd: bare, stdio: 'ignore' });

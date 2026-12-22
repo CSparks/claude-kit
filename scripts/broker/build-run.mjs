@@ -44,7 +44,7 @@ import { shimConfigWarnings } from './manifest-config.mjs';
 import { START_WAIT_MS, START_WAIT_S } from './write-window.mjs';
 import { watchTestOutput } from './test-run-phase.mjs';
 import { COPY_RUNNER_SUBS, withCopyRunner } from './test-exe-copy.mjs';
-import { EXIT_QUEUED, clearWaiting, markWaiting, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
+import { EXIT_QUEUED, clearWaiting, markWaiting, notBuiltLine, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
 import { MAX_DEPTH, deeper, findReal as findRealTool, shimDepth } from './shim-path.mjs';
 
 const EXIT_NOT_FOUND = 127;
@@ -125,7 +125,7 @@ async function runGated(real, tool, args, verdict, cwd) {
   await flagLongHolds(liveHolds());
   if (slot.cancelled) {
     const state = snapshot();
-    process.stderr.write(`${queuedGiveUpLine(maxWaitMs / 1000)}\n${holderLine(state)}${formatSnapshot(state)}\n`);
+    process.stderr.write(`${holderLine(state)}${formatSnapshot(state)}\n${queuedGiveUpLine(maxWaitMs / 1000)}\n`);
     noteGiveUp();
     return EXIT_QUEUED;
   }
@@ -167,7 +167,7 @@ async function main([tool, ...args]) {
   if (verdict.gated) {
     const targetDir = targetDirOf(args, process.env, '', cwd);
     const foreign = foreignTarget(targetDir, cwd);
-    if (foreign) { process.stderr.write(`${foreignTargetText({ targetDir, ...foreign })}\n`); return EXIT_REFUSED; }
+    if (foreign) { process.stderr.write(`${foreignTargetText({ targetDir, ...foreign })}\n${notBuiltLine('the target folder was refused (above)')}\n`); return EXIT_REFUSED; }
     for (const line of shimConfigWarnings(args, cwd)) process.stderr.write(`${line}\n`);
     return runGated(real, tool, args, verdict, cwd);
   }

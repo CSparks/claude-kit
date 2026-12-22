@@ -55,6 +55,7 @@ import { PATH_RESTORE_CHECK, pathRestoreBlock } from './dispatch-path-restore.mj
 import { TESTS_CHECK, testsBlock } from './dispatch-tests.mjs';
 import { READONLY_ORDERS_CHECK, readOnlyOrdersBlock } from './dispatch-readonly-orders.mjs';
 import { UNATTENDED_CHECK, unattendedWarning } from './dispatch-unattended.mjs';
+import { stopConditionWarning } from './lib/stop-condition.mjs';
 import { COMPILE_STATE_CHECK, compileStateWarning } from './dispatch-compile-state.mjs';
 import { HOLDER_CHECK, holderBlock, registerWriter } from './dispatch-holder.mjs';
 import { LESSONS_CHECK, lessonsBlock } from './dispatch-lessons.mjs';
@@ -120,6 +121,8 @@ try {
   if (unattended) console.error(unattended);
   const compileState = compileStateNote(root, input, prompt);
   if (compileState) console.error(compileState);
+  const unbounded = stopConditionWarning(prompt);
+  if (unbounded) console.error(unbounded);
   if (!blocks.length) {
     registerWriterDispatch(root, input, prompt, p);
     const warning = agentRegistryWarning(root, input, p);
@@ -130,7 +133,7 @@ try {
     if (advice) console.error(advice);
     const waste = pathExcluded(root, WASTE_CHECK, root) ? null : wasteWarning(root);
     if (waste) console.error(waste);
-    passBriefNotes([unattended, compileState].filter(Boolean));
+    passBriefNotes([unattended, compileState, unbounded].filter(Boolean));
     process.exit(0);
   }
   const queued = blocks.length === 1 ? queueBehindOverlap(root, input, prompt, p) : null;

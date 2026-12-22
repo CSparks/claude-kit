@@ -175,6 +175,35 @@ test('KIT-T1031: the exit-75 message names who holds the cores, the root and for
   assert.match(r.stderr, new RegExp(`held by pid ${process.pid} on ${BUDGET} cores for (9\\d)s, root \\S+.*, job other build`));
 });
 
+const lastLine = (text) => text.trim().split('\n').at(-1);
+
+test('KIT-T2170: a build that did not run says so on the last line, as an error, and exits non-zero', () => {
+  const queued = run(['build'], { CLAUDE_KIT_BUILD_MAX_WAIT_S: QUEUE_WAIT_S }, { held: BUDGET });
+  assert.equal(queued.status, 75);
+  assert.match(lastLine(queued.stderr), /^error: \[build-budget\] NOT BUILT: still queued after \d+s, not started.*the OLD one/);
+});
+
+test('KIT-T2170: a target folder in an enclosing tree is refused with the same last line; one inside the workspace builds', () => {
+  const tree = mkdtempSync(join(tmpdir(), 'build-tree-'));
+  const workspace = join(tree, 'rust');
+  mkdirSync(join(tree, '.git'));
+  mkdirSync(workspace);
+  writeFileSync(join(workspace, 'Cargo.lock'), '');
+  fakeCargo(tree);
+  const env = {
+    ...process.env, PATH: `${tree}${delimiter}${process.env.PATH}`, CLAUDE_KIT_BUG_STORE: join(tree, 'no-kit-store'), CLAUDE_KIT_GAME_RUNNING: '0',
+    CLAUDE_KIT_BUILD_SLOT_DIR: join(tree, 'slots'), CLAUDE_KIT_BUILD_BUDGET_FILE: join(tree, 'budget.json'), CLAUDE_KIT_PHYSICAL_CORES: String(PHYSICAL), CLAUDE_KIT_COMMIT_FREE_BYTES: String(PLENTY_OF_MEMORY),
+  };
+  delete env[HELD_ENV];
+  const build = (target) => spawnSync(process.execPath, [RUNNER, 'cargo', 'build', '--target-dir', target], { env, cwd: workspace, encoding: 'utf8' });
+  try {
+    const outside = build(join(tree, 'target'));
+    assert.equal(outside.status, 64, outside.stderr);
+    assert.match(lastLine(outside.stderr), /^error: \[build-budget\] NOT BUILT: the target folder was refused/);
+    assert.equal(build(join(workspace, 'target')).status, 0);
+  } finally { rmSync(tree, { recursive: true, force: true }); }
+});
+
 test('KIT-T1031: a build starts on a small slice beside a hold past the 5-minute ceiling', () => {
   const r = run(['test', '-p', 'x'], {}, { held: BUDGET, heldForMs: LONG_HOLD_MS + 1000 });
   assert.equal(r.status, 0, r.stderr);

@@ -13,6 +13,7 @@
 //   TEST_STATUS_FORM  the test call with its exit status that the hook-run gate can read (KIT-T2163)
 //   PROBE_ROUTE       where a probe that runs a kit hook goes (KIT-T2165)
 //   buildsRunLine(writer)  the `builds --run` line carrying one agent's writer name (KIT-T2165)
+//   BUILD_ROUTES      build-then-measure, git beside an environment change, where a cargo target folder lies (KIT-T2170)
 //   DECISION_SEARCH_STEP  the command that lists the recorded decisions a question must cite; the main thread's orientation
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
 //   QUESTION_DRY_RUN  the subagent guide's line: that search before the draft, then the dry run of every questionnaire gate
@@ -61,6 +62,13 @@ export const buildsRunLine = (writer) => (writer
   ? `- A \`builds --run\` or \`--wait\` call carries your writer name in front, with no git command in the same call: \`${shimmedCommand(RUN_FORM, 'Bash', undefined, writer)}\` (check build-wrap).`
   : '');
 
+export const BUILD_AND_MEASURE_FORM = 'cargo build --release && <measure command>';
+export const BUILD_ROUTES = [
+  `- Build then measure is one chain, \`${BUILD_AND_MEASURE_FORM}\`: no \`;\` and no pipe or filter on the build, so a build that did not run stops the chain before the old binary is measured.`,
+  '- A git call goes in a call of its own, never after `export` or another environment assignment (check source-shell-write).',
+  '- A cargo target folder lies inside the Rust workspace the build runs in (or outside every source tree): one elsewhere in an enclosing repo is refused.',
+];
+
 export const GATE_GUIDE = [
   REPLACEMENT_TITLE,
   ...REPLACEMENT_TABLE,
@@ -75,6 +83,7 @@ export const GATE_GUIDE = [
   '- Changing source: the Edit tool (old_string, new_string; replace_all for a rename) or the Write tool. Never sed -i, perl -i, a redirect, tee, a heredoc or `node -e` on a repo file.',
   '- An edit and the test or build run that measures it go in separate messages, edit first: a run sent beside a refused or late edit measures the old tree.',
   `- ${PROBE_ROUTE}`,
+  ...BUILD_ROUTES,
   ...BASELINE_ROUTE.map((line, i) => (i === 0 ? `- ${line}` : line)),
   `- ${QUESTION_DRY_RUN}`,
   'On any hook block your next reply says whether it was a process failure, a kit bug, a known kit bug or a gate too strict (`gate-strictness mark <check-id> stopped "<what>"`); never retry or route around it.',
