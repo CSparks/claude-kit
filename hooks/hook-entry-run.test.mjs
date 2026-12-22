@@ -73,6 +73,9 @@ check('a subagent is refused: a PowerShell pipe', ps.status === 2 && /hook-entry
 const PASSED = [
   'node hooks/agent-roster.test.mjs',
   'node hooks/task-stop-roster.test.mjs',
+  'node hooks/agent-roster.test.mjs > out.txt 2>&1',
+  'node hooks/agent-roster.test.mjs > out.txt 2>&1; echo "exit=$?"',
+  "cd D:/dev/kit && timeout 170 node hooks/agent-roster.test.mjs 2>&1 | grep -E 'FAIL|passed|not ok'",
   'git add -- hooks/agent-roster.mjs hooks/flush.mjs',
   'git diff -- hooks/dispatch-guard.mjs',
   'q code "node hooks/agent-roster.mjs"',

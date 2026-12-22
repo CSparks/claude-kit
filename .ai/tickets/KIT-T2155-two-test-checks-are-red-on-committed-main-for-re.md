@@ -27,5 +27,8 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+model-refresh.test.mjs now takes the expected "newest known" version from the opus alias; the line really reports the newest id in the lineup, and the two only coincide in the fixture kit.
+
 ## History
 - [2026-12-22 16:45] (created) bug — two test checks are red on committed main for reasons other than the model alias move: scripts/model-refresh.test.mjs 'orient prints the…
