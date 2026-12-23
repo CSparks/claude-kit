@@ -14,10 +14,11 @@ import { fileURLToPath } from 'node:url';
 import { brokerCalls, toolCalls, usesTool } from './broker-calls.mjs';
 import { gitCalls } from './git-calls.mjs';
 import { segments } from './shell-segments.mjs';
+import { WRITER_ENV } from './writer-env.mjs';
 
 const BUILD_TOOL = /^cargo(?:-nextest|-ndk)?(?:\.exe)?$/i;
 const SHIM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'build-shims');
-export const WRITER_ENV = 'CLAUDE_KIT_BUILD_WRITER';
+export { WRITER_ENV };
 const posixPath = (p) => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
 const safeWriter = (w) => String(w || '').replace(/[^\w.|-]/g, '_');
 

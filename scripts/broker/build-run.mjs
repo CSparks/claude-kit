@@ -26,6 +26,7 @@ import { availableParallelism, constants, setPriority } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
+import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { classify } from './build-classify.mjs';
 import { alignSources } from './content-align.mjs';
@@ -113,7 +114,7 @@ async function runGated(real, tool, args, verdict, cwd) {
     }
     return Date.now() > deadline;
   };
-  const writer = process.env.CLAUDE_KIT_BUILD_WRITER || '';
+  const writer = process.env[WRITER_ENV] || '';
   const targets = targetSelection(args);
   const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, ...(targets ? { targets } : {}) };
   const onParked = (w) => {

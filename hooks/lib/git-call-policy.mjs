@@ -22,6 +22,7 @@
 import { gitRunCommands } from './git-run-commands.mjs';
 import { nestedSegments } from './lead-command-walk.mjs';
 import { dataBlanked, withoutDataSegmentArguments } from './command-leads.mjs';
+import { WRITER_ENV } from './writer-env.mjs';
 
 const BUILTIN = new Set(['add', 'am', 'annotate', 'apply', 'archive', 'bisect', 'blame', 'branch', 'bugreport', 'bundle', 'cat-file', 'check-attr', 'check-ignore',
   'check-mailmap', 'check-ref-format', 'checkout', 'checkout-index', 'cherry', 'cherry-pick', 'clean', 'clone', 'column', 'commit', 'commit-graph', 'commit-tree', 'config',
@@ -42,7 +43,7 @@ export const ALLOWED_ASSIGNED_NAMES = [];
 export const ALLOWED_ENV_PREFIXES = ['CARGO_', 'BEVY_', 'RUST_', 'WGPU_'];
 // CLAUDE_KIT_BUILD_WRITER is the writer id build-wrap puts in front of a builds --run (KIT-T2095). Exact name only: a longer name is no
 // writer id and keeps the refusal.
-export const ALLOWED_ENV_NAMES = ['CLAUDE_KIT_BUILD_WRITER'];
+export const ALLOWED_ENV_NAMES = [WRITER_ENV];
 const allowedName = (name) => ALLOWED_ASSIGNED_NAMES.includes(name) || ALLOWED_ENV_NAMES.includes(name) || ALLOWED_ENV_PREFIXES.some((p) => name.startsWith(p));
 const ALLOWED_NAME = String.raw`(?:(?:${ALLOWED_ENV_PREFIXES.join('|')})\w*|${ALLOWED_ENV_NAMES.join('|')})`;
 const LITERAL_VALUE = String.raw`(?:"[^"$\x60\\]*"|'[^']*'|[^\s;&|$\x60"'\\()<>]*)`;
