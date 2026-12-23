@@ -55,6 +55,10 @@ try {
   const inGame = join(game, 'assets', 'mesh-lib', 'crate.rhai');
   const written = run(game, inGame, { content: ROLL });
   check('a write in a game is allowed and warned', written.status === 0 && /seed-choice/.test(context(written)) && /3: let kind = r\.below\(3\)/.test(context(written)), written.stderr);
+  const launched = spawnSync(process.execPath, [join(HOOK, '..', 'compat-run.mjs'), 'pre-write.mjs'], {
+    cwd: game, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: inGame, content: ROLL } }),
+  });
+  check('the warning reaches the agent through the launcher', launched.status === 0 && /seed-choice/.test(context(launched)), launched.stderr);
   check('the warning asks for a dial', /Declare each choice as a dial/.test(context(written)));
   check('fine scatter is silent', run(game, inGame, { content: DIAL }).stdout === '');
   check('a framework checkout is covered', /seed-choice/.test(context(run(framework, join(framework, 'rust', 'world', 'recipes', 'birch.rhai'), { content: ROLL }))));
