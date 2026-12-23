@@ -55,3 +55,5 @@ Second pass done (supersedes the handoff above): precheck checks only the touche
 - [2026-12-23 19:47] (comment) criterion added: The standing-rules line on commits names the affected items in the chain, added once the session now editing hooks/lib/rule-block.mjs has committed
 - [2026-12-23 21:21] (landed) 901f19bd A landing compiles only the crates it touches and runs only mapped or named tests; long waits file no bug (implements KI
 - [2026-12-23 21:31] (landed) eab3517f Broker doc: what turns the implicit test runs on (implements KIT-T2209)
+- [2026-12-23 23:17] (landed) 9c8d4eee The precheck, default gate and pins compile only the crates a change reaches (implements KIT-T2209, KIT-D211)
+- [2026-12-23 23:26] (landed) 4ed62cc3 Retired pin test setting reads and does nothing; broker doc states the feature rule (implements KIT-T2209)
