@@ -31,7 +31,7 @@
 // classification key in the resolved project's config.yml; otherwise the whole line is
 // captured untyped.
 
-import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve, basename } from 'node:path';
 import {
   readRegistry, writeItemFile, resolveStoreRoot, noStoreMessage, readIdentity, identityBlock,
@@ -102,7 +102,27 @@ function takeDoneFlag(argv) {
   return { done, rest: out };
 }
 
-const USAGE = `usage: cap [--project <name>] [--done] [--not-dup <id,...>] [type] <text>   (or "<name>: <text>")
+// `--file <path>`: the text is the file's content, as in `t notes`.
+function takeFileFlag(argv) {
+  const out = [];
+  let file = null;
+  for (let i = 0; i < argv.length; i++) {
+    const eq = /^--file=(.+)$/.exec(argv[i]);
+    if (eq) { file = eq[1]; continue; }
+    if (argv[i] === '--file') { file = argv[i + 1] ?? ''; i++; continue; }
+    out.push(argv[i]);
+  }
+  return { file, rest: out };
+}
+
+function fileText(path) {
+  let text = '';
+  try { text = readFileSync(path, 'utf8').trim(); } catch (e) { refuse(`--file "${path}" cannot be read (${e.code || e.message})`); }
+  if (!text) refuse(`--file "${path}" holds no text`);
+  return text;
+}
+
+const USAGE = `usage: cap [--project <name>] [--done] [--not-dup <id,...>] [type] <text> | --file <path>   (or "<name>: <text>")
   cap bug login redirect loops after SSO      type = a classification key in the target's config.yml
   cap "form double-submits on slow network"   untyped — classified at triage
   cap --project hod feature graded roads      explicit target, wins over cwd
@@ -129,7 +149,9 @@ if (argv[0] === 'topic' && argv.length <= 2) process.exit(runTopic(argv, findAiD
 
 const { notDup, rest: argvAfterNotDup } = takeNotDupFlag(argv);
 const { done: isDone, rest: argvAfterDone } = takeDoneFlag(argvAfterNotDup);
-const { project: flagProject, rest } = takeProjectFlag(argvAfterDone);
+const { project: flagProject, rest: argvAfterProject } = takeProjectFlag(argvAfterDone);
+const { file, rest: positional } = takeFileFlag(argvAfterProject);
+const rest = file === null ? positional : [...positional, fileText(file)];
 if (rest.length === 0) refuse('nothing to capture');
 
 // A leading `name:` token (e.g. `hod: roads are graded`, whether `hod:` is its own arg or fused
@@ -200,6 +222,7 @@ if (keys.includes(words[0]) && words.length > 1) {
   type = words[0];
   words = words.slice(1);
 }
+if (file !== null && words.length > 1) refuse('give the text as words or with --file, not both');
 
 // The ambiguity warning goes out BEFORE the write, and the receipt itself carries the marker
 // (KIT-T186). Emitted after the receipt it read as an afterthought to a line that already said

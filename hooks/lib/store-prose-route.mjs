@@ -8,6 +8,6 @@
 const STORE_CALL = /(?:^|[;&|\n]\s*)(?:(?:t|cap)|node\s+[^\s;&|]*\b(?:t|cap)\.mjs["']?)\s+\S/;
 
 export const STORE_PROSE_ROUTE = 'For a kit store call: type the bare verb (t, cap), not a script path, as a call of its own with the text in single quotes. '
-  + 'Or write the text to a scratch file with the Write tool and pass it: t notes <id> --file <path> (also t comment <id> --file <path>). cap takes no --file.';
+  + 'Or write the text to a scratch file with the Write tool and pass it: t notes <id> --file <path> (also t comment <id> --file <path>, cap <type> --file <path>).';
 
 export const storeProseRoute = (command) => (STORE_CALL.test(String(command)) ? STORE_PROSE_ROUTE : '');
