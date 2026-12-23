@@ -15,7 +15,7 @@ try {
   const p = await payload();
   const root = gitRoot(p && p.cwd ? p.cwd : undefined);
   if (adopted(root)) {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: [...ruleBlockLines(), ...GATE_GUIDE, ...[buildsRunLine(writerId(p.session_id, subagentId(p)))].filter(Boolean), BLOCKS_HIT_RULE].join('\n') } }));
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: [...ruleBlockLines(), BLOCKS_HIT_RULE, ...[buildsRunLine(writerId(p.session_id, subagentId(p)))].filter(Boolean), ...GATE_GUIDE].join('\n') } }));
   }
 } catch { /* fail-open: the agent starts without the guide */ }
 process.exit(0);

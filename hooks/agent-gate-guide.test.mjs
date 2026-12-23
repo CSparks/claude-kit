@@ -23,13 +23,13 @@ try {
   const parsed = JSON.parse(guide.out);
   const added = parsed.hookSpecificOutput.additionalContext;
   ok('SubagentStart: an adopted repo gets additionalContext under the SubagentStart event', guide.code === 0 && parsed.hookSpecificOutput.hookEventName === 'SubagentStart');
-  ok('the guide names Read, q code --dir on one file, q for a tree, Edit for a write and the baseline route', /Read \(file_path, offset, limit\)/.test(added) && /`q code <text> --dir <file>` searches it/.test(added) && /q code <text>/.test(added) && /Edit tool/.test(added) && /never a stash of the shared tree/.test(added));
+  ok('the guide names Read, q code --dir on one file, q for a tree, Edit for a write and the baseline route', /the Read tool, file_path, offset and limit/.test(added) && /A pattern in ONE named file: `q code <text> --dir <file>`/.test(added) && /q code <text>/.test(added) && /Edit tool/.test(added) && /never a stash of the shared tree/.test(added));
   ok('KIT-T1616: the guide sends a saved log to Read or q code --dir in a call of its own, and own output to an inline filter',
-    /saved log or build output is one named file: Read it \(offset, limit\) or search it with `q code <text> --dir <file>`, in a call after the Bash call that wrote it/.test(added)
+    /saved log is one named file: search it in a call after the one that wrote it/.test(added)
     && /own output inline stays allowed, with no file in between/.test(added));
   ok('KIT-D181: the guide never names the Grep tool as a search route and states what stays ungated', !/search it with the Grep tool|the Grep tool \(pattern/.test(added) && /Never gated, because q has no index there: a grep run on a remote host/.test(added));
   ok('KIT-T1662: the guide puts an edit and the run that measures it in separate messages, edit first', /An edit and the test or build run that measures it go in separate messages, edit first/.test(added));
-  ok('KIT-T1650: beside the one-file rule, the guide sends a folder of logs to q code --dir', /`q code <text> --dir <file>` searches it\.[^\n]*A folder of logs \(target\/\) is `q code <text> --dir <folder>`/.test(added));
+  ok('KIT-T1650: beside the saved-log rule, the guide sends a folder of logs to q code --dir', /A saved log is one named file[^\n]*a folder of logs \(target\/\) is `q code <text> --dir <folder>`/.test(added));
   const statusForm = TEST_STATUS_FORM.replace('<name>', 'agent-roster');
   const judged = (command) => hook('claims-release-gate.mjs', { agent_id: 'a1b2c3d4e5f6a7b8c', tool_name: 'Bash', tool_input: { command } }, repo);
   ok('KIT-T2163: the guide names the readable exit-status form and the one the gate cannot read', added.includes(TEST_STATUS_FORM) && added.includes('never `${PIPESTATUS[0]}`'));
