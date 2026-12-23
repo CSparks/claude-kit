@@ -12,7 +12,9 @@ import { FS_WRITE } from './shell-write-scan.mjs';
 import { writeCallTargets } from './shell-write-target.mjs';
 
 const PRINTER = /^(?:echo|printf|write-output|write)$/i;
-const INTERPRETER = /^(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py|perl)(?:\.exe)?$/i;
+export const INTERPRETER = /^(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py|perl)(?:\.exe)?$/i;
+// A call by a method name the code puts together as it runs.
+const JOINED_NAME = /\[\s*(?:['"`][\w$]*['"`]\s*\+|[A-Za-z_$][\w$]*\s*\+\s*['"`])[^\]]*\]\s*\(|getattr\s*\([^)]*\+/;
 const SHELL = /^(?:bash|sh|zsh|dash)(?:\.exe)?$/i;
 // Words that stand before a command word and run it.
 const WRAPPER = /^(?:env|command|exec|nohup|nice|sudo|time|timeout|then|do|else|[{}(!]|\d+(?:\.\d+)?[smhd]?|-.*|[A-Za-z_]\w*=.*)$/;
@@ -41,11 +43,13 @@ const COPY_OR_RENAME = /\b(?:cp|cpSync|copyFile|copyFileSync|rename|renameSync|s
 const EXTENSION = /\.[A-Za-z0-9]+$/;
 const MAX_SHELL_DEPTH = 3;
 
+export const interpreterName = (token) => nameOf(token);
+export const ownProgram = (name) => OWN_PROGRAM.find(([kind]) => kind.test(name))[1];
 const nameOf = (token) => token.value.replace(/.*[\\/]/, '').replace(/^\(+|\)+$/g, '');
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
 
 /** The segment's words from the first one that is no wrapper of the command after it. */
-function fromRunner(segment) {
+export function fromRunner(segment) {
   const words = commandWords(segment);
   const at = words.findIndex((token) => !WRAPPER.test(token.value));
   return at < 0 ? [] : words.slice(at);
@@ -53,13 +57,13 @@ function fromRunner(segment) {
 
 // True when the segment runs an interpreter that takes its program from stdin: no flag brings a program and no script
 // is named. After `-` or `/dev/stdin` every further word is an argument of the piped program.
-function readsProgram([lead, ...args]) {
+export function readsProgram([lead, ...args]) {
   if (!lead || !INTERPRETER.test(nameOf(lead))) return false;
-  const ownProgram = OWN_PROGRAM.find(([name]) => name.test(nameOf(lead)))[1];
+  const brings = ownProgram(nameOf(lead));
   for (let i = 0; i < args.length; i++) {
     const { value } = args[i];
     if (value === '-' || STDIN_NAME.test(value)) return true;
-    if (ownProgram.test(value)) return false;
+    if (brings.test(value)) return false;
     if (VALUE_FLAG.test(value)) i++;
     else if (value !== '}' && !value.startsWith('-')) return false;
   }
@@ -90,10 +94,10 @@ function upstream(segments, index) {
 }
 
 // True when the shell may put a value into the word: a `$` or backtick that single quotes and escapes do not hold.
-const filledIn = (raw) => EXPANDS.test(raw.replace(QUOTED_PARTS, (_, double) => double ?? '').replace(ESCAPED, ''));
+export const filledIn =(raw) => EXPANDS.test(raw.replace(QUOTED_PARTS, (_, double) => double ?? '').replace(ESCAPED, ''));
 
 // Why `code`, fed to the interpreter named `interpreter`, may write source; `isSource` judges one path.
-function judged(code, interpreter, isSource) {
+export function judged(code, interpreter, isSource) {
   if (/perl/i.test(interpreter)) {
     const unread = count(code, PERL_OPEN) > count(code, PERL_READ_OPEN);
     return unread || PERL_WRITE.test(code.replace(PERL_PRAGMA, ' ')) ? 'fed perl code may write, run a program or load code' : '';
@@ -121,7 +125,9 @@ export function fedWriteTrigger(command, { shell = '', isSource } = {}, depth = 
     const printed = upstream(segments, index).flatMap((source) => printedBy(source, shell));
     if (!printed.length) continue;
     if (printed.some((arg) => filledIn(arg.raw ?? ''))) return 'fed code holds a value the shell fills in';
-    const why = judged(printed.map((arg) => arg.value).join(' '), nameOf(words[0]), isSource);
+    const code = printed.map((arg) => arg.value).join(' ');
+    if (JOINED_NAME.test(code)) return 'fed code calls a method whose name it joins as it runs';
+    const why = judged(code, nameOf(words[0]), isSource);
     if (why) return why;
   }
   return '';

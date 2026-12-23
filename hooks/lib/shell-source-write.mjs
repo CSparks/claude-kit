@@ -19,6 +19,7 @@
 
 import { tmpdir } from 'node:os';
 import { fedWriteTrigger } from './fed-code-writes.mjs';
+import { givenWriteTrigger } from './given-code-writes.mjs';
 import { FS_WRITE, readTempScript, scanAllShellWrites } from './shell-write-scan.mjs';
 import { writeCallTargets } from './shell-write-target.mjs';
 import { SOURCE_EXT, isGeneratedPath, isSourcePath, slashed } from './source-path.mjs';
@@ -50,8 +51,10 @@ export function shellSourceWrites(command, { readScript = readTempScript, tempDi
   };
   const ambiguous = (ambiguity) => ({ path: AMBIGUOUS_PATH, ambiguous: true, ambiguity });
   const hits = scanAllShellWrites(command, { hit, codeHit, readScript, exemptByDestination: true, removals: REMOVALS, shell, ambiguous });
-  const fed = hits.length ? '' : fedWriteTrigger(command, { shell, isSource: (path) => Boolean(hit(path)) });
-  return fed ? [ambiguous({ reason: fed, at: 0, span: String(command).slice(0, SPAN_LENGTH), trigger: 'the code fed to the interpreter' })] : hits;
+  if (hits.length) return hits;
+  const options = { shell, isSource: (path) => Boolean(hit(path)) };
+  const reason = fedWriteTrigger(command, options) || givenWriteTrigger(command, options);
+  return reason ? [ambiguous({ reason, at: 0, span: String(command).slice(0, SPAN_LENGTH), trigger: 'the code the interpreter is handed' })] : hits;
 }
 
 /** The first hit no destination can lift, or null: what a scan alone proves. */
