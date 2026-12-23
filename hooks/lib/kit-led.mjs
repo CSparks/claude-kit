@@ -13,6 +13,7 @@ import { commandName, fromCommandWord } from './command-lead.mjs';
 import { moveLinesCall } from './move-lines-call.mjs';
 import { isKitRuntimeScript } from './kit-runtime-script.mjs';
 import { nodeScriptPath } from './node-args.mjs';
+import { ownQCall } from './own-q-call.mjs';
 import { shellArgs } from './shell-segments.mjs';
 
 export const KIT_TOOL = /^(?:t|cap|rem|q|asked|code-graph|gate-strictness)$/i;
@@ -32,6 +33,6 @@ export function kitLed(segment, cwd = process.cwd()) {
   if (!args.length) return false;
   const leader = commandName(args[0]);
   const script = NODE.test(leader) ? nodeScriptPath(args.slice(1)) : '';
-  if (script) return SCRIPT_VARIABLE.test(script) || isKitRuntimeScript(script, cwd);
+  if (script) return SCRIPT_VARIABLE.test(script) || isKitRuntimeScript(script, cwd) || ownQCall(text, script, cwd);
   return !PATH_SEPARATOR.test(args[0]) && KIT_TOOL.test(leader);
 }
