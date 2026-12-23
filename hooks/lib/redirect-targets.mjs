@@ -7,6 +7,7 @@
 //     outsideQuotes  a `>` inside a quoted span is skipped
 //     shell          'bash' | 'powershell' | 'cmd' | '': the lexer's rules; under 'bash' a backslash outside single quotes escapes
 
+import { SHELL_CAPABLE } from './shell-capable-code.mjs';
 import { lex } from './shell-lexer.mjs';
 
 // A quoted span read whole, else a run up to whitespace (a backslash before whitespace escapes it).
@@ -17,6 +18,7 @@ const RAW_RUN = /^[^\s|;&<>)`]+/;
 const QUOTE_CHARACTERS = /["'`]/g;
 const SUBSTITUTION = /\$\(|`/;
 const TARGET_WINDOW = 512;
+const INLINE_PROGRAM = /^\s*(?:node\s+(?:-e|-p|--eval|--print)|python[\d.]*\s+-c)\s+'(?<code>[^']*)'/;
 
 const quotedPositions = (text, bashEscapes) => {
   const quoted = new Array(text.length).fill(false);
@@ -47,9 +49,17 @@ function targetsAt(rest, shell) {
   return [firstSpan(rest), RAW_RUN.exec(rest)?.[0].replace(QUOTE_CHARACTERS, '')];
 }
 
+// The span of the single-quoted program that leads `text` as `node -e '<code>'` or `python -c '<code>'` and cannot reach a shell:
+// bash redirects nothing from inside it, whatever the caller asks about quotes.
+function inlineProgramSpan(text, shell) {
+  const found = shell === 'bash' ? INLINE_PROGRAM.exec(text) : null;
+  return found && !SHELL_CAPABLE.test(found.groups.code) ? [found[0].length - found.groups.code.length - 1, found[0].length] : [0, 0];
+}
+
 export function redirectTargets(text, outsideQuotes, shell = '') {
   const quoted = outsideQuotes ? quotedPositions(text, shell === 'bash') : [];
-  return [...text.matchAll(OPERATOR)].filter((m) => !quoted[m.index]).flatMap((m) => {
+  const [from, to] = inlineProgramSpan(text, shell);
+  return [...text.matchAll(OPERATOR)].filter((m) => !quoted[m.index] && !(m.index >= from && m.index < to)).flatMap((m) => {
     const rest = text.slice(m.index + m[0].length);
     return !rest || NO_TARGET.test(rest) ? [] : [...new Set(targetsAt(rest, shell).filter((target) => typeof target === 'string' && target))];
   });

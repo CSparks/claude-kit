@@ -47,6 +47,7 @@ const PIPE = /^\|&?$/;
 const SEGMENT_END = new Set(['op', 'open', 'close']);
 const POWERSHELL = 'powershell';
 const SUBSTITUTION = /\$\(|`|<\(|>\(/;
+const SINGLE_QUOTED = /^'[^']*'$/;
 
 const nameOf = (token) => token.value.replace(/.*[\\/]/, '');
 const plainWord = (token) => token.kind === 'word' && !token.redirect;
@@ -117,14 +118,17 @@ function scriptRun(words) {
 
 const kitProse = (words) => words.slice(1).filter((token) => QUOTE.test(token.raw ?? '') && !runsShell(token));
 
-function inlineProgram(segment, words) {
+// Bash expands nothing in a word that is one single-quoted span, so `<(` or a backtick there is the program's own text.
+const runsAsShell = (token, shell) => runsShell(token) && !(shell === 'bash' && SINGLE_QUOTED.test(token.raw ?? ''));
+
+function inlineProgram(segment, words, shell) {
   const [lead] = words;
   const fed = isPipe(segment.before) || segment.tokens.some((token) => token.kind === 'heredoc' || (token.kind === 'redirect' && token.op.includes('<')));
   if (fed || runsShell(lead) || !INTERPRETER.test(nameOf(lead))) return [];
   const node = NODE_LEAD.test(nameOf(lead));
   const flag = words.findIndex((token, i) => i > 0 && (INLINE_FLAG.test(token.value) || (node && isNodeInlineFlag(token.value))));
   const code = flag > 0 ? words[flag + 1] : null;
-  if (!code || runsShell(code) || SHELL_CAPABLE.test(code.value)) return [];
+  if (!code || runsAsShell(code, shell) || SHELL_CAPABLE.test(code.value)) return [];
   return [lead, code];
 }
 
@@ -164,7 +168,7 @@ const kitLed = (words) => KIT_TOOL.test(words[0].raw ?? '');
 
 export const inertSpans = (text, { shell = '' } = {}) => lineSpans(text, shell, (segment, words, unfed) => (kitLed(words)
   ? kitProse(words)
-  : [...inlineProgram(segment, words), ...(unfed ? scriptRun(words) : [])]));
+  : [...inlineProgram(segment, words, shell), ...(unfed ? scriptRun(words) : [])]));
 
 /** Only the first form: the quoted arguments of a kit verb, text the verb stores and never runs. */
 export const kitProseSpans = (text, { shell = '' } = {}) => lineSpans(text, shell, (segment, words) => (kitLed(words) ? kitProse(words) : []));

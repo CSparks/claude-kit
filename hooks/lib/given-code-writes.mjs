@@ -9,6 +9,7 @@ import { splitHeredocs } from './heredoc-split.mjs';
 import { segmentsOf } from './inert-spans.mjs';
 import { lex } from './shell-lexer.mjs';
 import { FS_WRITE } from './shell-write-scan.mjs';
+import { tempArgvProven } from './temp-argv-writes.mjs';
 
 const HERE_STRING = '<<<';
 const EXPANDS = /\$[\w{(]|`/;
@@ -22,7 +23,7 @@ function handedTo(segment, command, heredocs) {
   const flag = args.findIndex((arg) => ownProgram(name).test(arg.value));
   if (flag >= 0) {
     const code = args[flag + 1];
-    return code ? [{ name, code: code.value, filled: filledIn(code.raw ?? '') }] : [];
+    return code ? [{ name, code: code.value, filled: filledIn(code.raw ?? ''), token: code }] : [];
   }
   if (!readsProgram(words)) return [];
   const here = segment.tokens.findIndex((token) => token.op === HERE_STRING);
@@ -39,8 +40,9 @@ export function givenWriteTrigger(command, { shell = '', isSource } = {}) {
   const text = String(command);
   const heredocs = splitHeredocs(text, { shell })?.heredocs ?? [];
   for (const segment of segmentsOf(lex(text, { shell }).tokens)) {
-    for (const { name, code, filled } of handedTo(segment, text, heredocs)) {
-      const why = judged(code, name, isSource) || (filled && FS_WRITE.test(code) ? 'code that writes holds a value the shell fills in' : '');
+    for (const { name, code, filled, token } of handedTo(segment, text, heredocs)) {
+      const proven = token && shell === 'bash' ? tempArgvProven(text, token) : null;
+      const why = judged(proven ?? code, name, isSource) ||(filled && FS_WRITE.test(code) ? 'code that writes holds a value the shell fills in' : '');
       if (why) return why.replace(/^fed /, 'given ');
     }
   }
