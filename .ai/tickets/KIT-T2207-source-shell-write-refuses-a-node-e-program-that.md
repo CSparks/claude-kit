@@ -45,3 +45,4 @@ Tests: source-shell-gate-inline-fetch 44 passed; given-writes 15; shell-writes 1
 - [2026-12-23 20:49] (comment) criterion added: The fetched-page text conversion in a mktemp folder passes; the same program writing a repo source path or an unresolved variable, or calling execSync, stays refused (source-shell-gate-inline-fetch test, 44 passed)
 - [2026-12-23 20:50] (comment) ticked: The fetched-page text conversion in a mktemp folder passes; the same program writing a repo source path or an unresolved variable, or calling execSync, stays refused (source-shell-gate-inline-fetch test, 44 passed)
 - [2026-12-23 20:50] (status) todo → review
+- [2026-12-23 20:52] (landed) c38c9a57 source-shell-write passes a page-to-text node -e program that writes only inside its own mktemp folder (implements KIT-T
