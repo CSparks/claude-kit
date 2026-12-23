@@ -194,8 +194,8 @@ is listed too because Rust builds are slow.
 | train bisection after a red | the members' own commands again | on | `batch: 1` (no trains) |
 
 The default config after KIT-T1115 (no `broker:` setting for any of these): `verify_default` empty, `land_gate: check`,
-`patch_check: touched`, `attribute_failures: false`, `recheck_deferred: false`, the full suite approval-only. A project gets the old
-behaviour with `land_gate: affected` (or `full`), `verify_default: ["cargo test --no-fail-fast"]`, `attribute_failures: true` and
+`patch_check: touched`, `attribute_failures: false`, `recheck_deferred: false`, the full suite approval-only. A project turns the
+implicit test runs on with `land_gate: affected` (or `full`), `verify_default: ["cargo test --no-fail-fast"]`, `attribute_failures: true` and
 `recheck_deferred: true`. The cargo-free test fixtures set `BROKER_LEGACY_DEFAULTS=1`, which restores the pre-KIT-T1115 defaults for them only.
 
 ## Coexistence with a hand-driven writer
