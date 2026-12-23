@@ -18,7 +18,8 @@ import { leaderValues } from './variable-leader.mjs';
 import { withOuter } from './outer-values.mjs';
 import { provenInert } from './inert-code-body.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
-import { blankSpans, inertSpans } from './inert-spans.mjs';
+import { blankSpans, inertSpans, pipesOnlyIntoReaders } from './inert-spans.mjs';
+import { maskFileNames } from './file-name-words.mjs';
 
 const FEEDS_STDIN = /[<|]/;
 const SPAN_LENGTH = 80;
@@ -56,7 +57,10 @@ export function codeFedHits(text, options, scan, blind) {
     const nested = { ...options, cwd: opened, codeFed: false, outer: { vars: variables.get(parts[at]), leaders: leaders.get(parts[at]) } };
     return heredocSubstitutions(body).flatMap((run) => scan(run, nested).map((found) => ({ ...found, from: whereFrom(run, opened, found) })));
   });
-  const trigger = split.pipedCode && (!provenInert(text) || SHELL_CAPABLE.test(text)) ? blind(text, base, parts.ambiguous ? null : parts) : '';
+  const readersOnly = pipesOnlyIntoReaders(text, { shell });
+  const searched = readersOnly ? maskFileNames(text) : text;
+  const pieces = parts.ambiguous ? null : (readersOnly ? segments(searched, { shell }) : parts);
+  const trigger = split.pipedCode && (!provenInert(text) || SHELL_CAPABLE.test(text)) ? blind(searched, base, pieces) : '';
   const ambiguity = { reason: 'code piped into an interpreter that may reach a shell', at: 0, span: text.slice(0, SPAN_LENGTH), trigger };
   const piped = trigger ? [unreadHit(ambiguous, ambiguity)] : [];
   return [...code, ...around, ...inBodies, ...piped];

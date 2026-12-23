@@ -46,6 +46,7 @@ const QUOTE = /["']/;
 const PIPE = /^\|&?$/;
 const SEGMENT_END = new Set(['op', 'open', 'close']);
 const POWERSHELL = 'powershell';
+const SUBSTITUTION = /\$\(|`|<\(|>\(/;
 
 const nameOf = (token) => token.value.replace(/.*[\\/]/, '');
 const plainWord = (token) => token.kind === 'word' && !token.redirect;
@@ -86,6 +87,17 @@ function outputRead(segments, index) {
 /** True when nothing in the line is fed: every pipe ends in a reader; no heredoc, `<` redirect, group or substitution stands in it. */
 const feedsNothing = (tokens, segments) => !tokens.some((token) => FEED_KINDS.has(token.kind) || (token.kind === 'redirect' && token.op.includes('<')))
   && segments.every((segment) => !isPipe(segment.before) || readsOnly(commandWords(segment)[0]));
+
+/**
+ * True when a bash line is read exactly and nothing in it is fed but readers: no heredoc, `<` redirect or substitution,
+ * and every pipe leads to a READER program or `cut`. A subshell group may stand in it.
+ */
+export function pipesOnlyIntoReaders(text, { shell = '' } = {}) {
+  if (shell !== 'bash' || SUBSTITUTION.test(text)) return false;
+  const { tokens, marks } = lex(String(text), { shell });
+  if (marks.length || tokens.some((token) => token.kind === 'heredoc' || (token.kind === 'redirect' && token.op.includes('<')))) return false;
+  return segmentsOf(tokens).every((segment) => !isPipe(segment.before) || readsOnly(commandWords(segment)[0]));
+}
 
 /**
  * The interpreter word and the script file of a segment that runs one: after a loop's `do`, alone or behind `timeout <duration>`,
