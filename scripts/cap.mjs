@@ -110,8 +110,8 @@ const USAGE = `usage: cap [--project <name>] [--done] [--not-dup <id,...>] [type
   cap --done bug "fixed login crash"          resolved event -> .ai/resolved/, skips the triage queue
   cap topic [<slug>]                          show / set this session's topic (stamped on later captures)
   cap bug --not-dup KIT-T271 "…"              ids already checked: left out of the duplicate hints
-A capture is never refused for a duplicate: possible duplicates are listed, then the LAST line says
-"filed <id>" or "captured …". A refusal's last line reads "cap: refused, nothing was written: <why>".
+A capture is never refused for a duplicate. "filed <id>" or "captured …" prints as soon as the item is written;
+possible duplicates follow it, and then that line again, so it is the LAST line.A refusal's last line reads "cap: refused, nothing was written: <why>".
 Routing precedence: --project, then a leading "<name>:", then the nearest .ai/ above the cwd,
 then the unbounded catch-all store (a cwd with no .ai above it).
 `;
@@ -245,11 +245,12 @@ if (isDone) {
   await writeItemFile(join(resolvedDir, name), content);
   console.log(`resolved${type ? ` (${type})` : ''} -> ${projectName}/${RESOLVED_DIR}/${name}${ambiguity ? ` [${ambiguity}]` : ''}`);
 } else {
-  const dupLines = [...await reopenedLines(aiDir, text, notDup), ...await dedupHints(aiDir, text, { skip: notDup })];
+  // The item is written and its receipt printed before these scans, which read the whole store (KIT-T2171).
+  const related = (own) => async () => [...await reopenedLines(aiDir, text, notDup), ...await dedupHints(aiDir, text, { skip: [...notDup, ...own] })];
   // A bug or feature captured into the KIT's own store is a ticket at once, not an inbox note (KIT-T286).
   const kitBug = type === 'bug' || type === 'feature' ? await asKitBug(aiDir, text, slug, type, notDup) : null;
   if (kitBug) {
-    emitReceipt(dupLines, `filed ${kitBug.id} (kit-${type}${kitBug.created ? '' : ', already open — recorded again'}) -> ${projectName}/tickets${ambiguity ? ` [${ambiguity}]` : ''}`);
+    await emitReceipt(related([kitBug.id]), `filed ${kitBug.id} (kit-${type}${kitBug.created ? '' : ', already open — recorded again'}) -> ${projectName}/tickets${ambiguity ? ` [${ambiguity}]` : ''}`);
     process.exit(0);
   }
   const inboxDir = join(aiDir, 'inbox');
@@ -257,5 +258,5 @@ if (isDone) {
   const body = `${type ? `(${type}) ` : ''}${text}`;
   await writeItemFile(join(inboxDir, name), `${body}\n${identity}`);
   const demand = isRuling(body) ? [rulingDemand(name.replace(/\.md$/, ''))] : [];
-  emitReceipt(dupLines, `captured${type ? ` (${type})` : ''} -> ${projectName}/inbox/${name}${ambiguity ? ` [${ambiguity}]` : ''}`, demand);
+  await emitReceipt(related([]), `captured${type ? ` (${type})` : ''} -> ${projectName}/inbox/${name}${ambiguity ? ` [${ambiguity}]` : ''}`, demand);
 }

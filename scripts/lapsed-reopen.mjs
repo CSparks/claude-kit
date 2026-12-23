@@ -78,7 +78,8 @@ export async function reopenOnCollision(root, text, { author = resolveUser(), sk
     }
     await refresh(root);
     return lines;
-  } catch {
+  } catch (e) {
+    process.stderr.write(`reopen-on-collision failed, no lapsed ticket was confirmed reopened: ${e && e.message ? e.message : e}\n`);
     return [];
   }
 }

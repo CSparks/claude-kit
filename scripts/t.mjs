@@ -306,7 +306,10 @@ const REFRESH_TIMEOUT_MS = Number(process.env.CLAUDE_KIT_REFRESH_TIMEOUT_MS) || 
 export async function refresh(root) {
   try {
     execFileSync('node', [process.env.CLAUDE_KIT_INDEXER || join(SCRIPT_DIR, 'index-tickets.mjs'), root], { stdio: 'ignore', windowsHide: true, timeout: REFRESH_TIMEOUT_MS });
-  } catch { /* board regen is best-effort (a hung or slow indexer is killed at the timeout); the markdown is already the truth */ }
+  } catch (e) {
+    // Best-effort (a hung or slow indexer is killed at the timeout): the markdown is already the truth.
+    process.stderr.write(`t: the item is written; the board index failed: ${String(e && e.message ? e.message : e).split('\n')[0]}\n`);
+  }
   try {
     const { hydrate, defaultDbPath } = await import('./hydrate-db.mjs');
     await hydrate({ root, dbPath: defaultDbPath() });
@@ -402,8 +405,9 @@ async function main() {
     }
     const { id, path } = scaffoldNew(root, type, title, flags);
     if (regression) applyRegressionLinks(root, id, regression);
-    await refresh(root);
+    // The id prints before the index rebuild, which can take long on a loaded machine (KIT-T2171).
     process.stdout.write(`new: ${id} -> ${path.replace(resolve(root) + '/', '').replace(resolve(root) + '\\', '')}\n`);
+    await refresh(root);
     return;
   }
   if (cmd === 'status') {

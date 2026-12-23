@@ -3,13 +3,21 @@
 //   filed <id> … | captured … | resolved …   — the write happened (emitReceipt)
 //   cap: refused, nothing was written: <why> — a refusal, exit 1 (refuse)
 //   cap: failed, nothing confirmed written: <why> — an unexpected error, exit 1 (installCrashReceipt)
-// Hints (possible duplicates) print BEFORE the receipt. A ruling demand prints AFTER it as the final line, so a
-// caller that tails the output still sees `RULING CAPTURED` with the receipt directly above it (KIT-T1236).
+// The receipt prints as soon as the item is written, before the store is scanned for related tickets, so a slow or
+// killed scan cannot hide it (KIT-T2171). When the scan adds lines the receipt repeats after them. A ruling demand
+// prints as the final line, the receipt directly above it (KIT-T1236).
 
-/** Print the hint lines, the receipt, then the closing lines (the ruling demand) as the final lines of stdout. */
-export function emitReceipt(hintLines, receipt, closingLines = []) {
-  for (const line of hintLines) console.log(line);
+/** Print the receipt, run `scan` for the hint lines, then the closing lines (the ruling demand); a failed scan is reported. */
+export async function emitReceipt(scan, receipt, closingLines = []) {
   console.log(receipt);
+  let hints = [];
+  try {
+    hints = await scan();
+  } catch (e) {
+    console.error(`cap: the item is written; the scan for related tickets failed: ${e && e.message ? e.message : e}`);
+  }
+  for (const line of hints) console.log(line);
+  if (hints.length) console.log(receipt);
   for (const line of closingLines) console.log(line);
 }
 

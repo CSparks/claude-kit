@@ -37,10 +37,11 @@ export async function dedupHints(aiDir, text, { skip = [] } = {}) {
     const rows = found.rows.filter((r) => !skip.includes(r.id));
     if (!rows.length) return [];
     return [
-      `  possible duplicate${rows.length > 1 ? 's' : ''} (the capture below is filed, not refused; link or supersede if one is the same work):`,
+      `  possible duplicate${rows.length > 1 ? 's' : ''} (the capture is filed, not refused; link or supersede if one is the same work):`,
       ...rows.slice(0, MAX_HINTS).map((r) => `    ${r.id} [${r.status}] ${r.title}`),
     ];
-  } catch {
+  } catch (e) {
+    console.error(`cap: the duplicate search failed: ${e && e.message ? e.message : e}`);
     return [];
   }
 }
@@ -51,7 +52,8 @@ export async function reopenedLines(aiDir, text, skip = []) {
     if (basename(aiDir) !== '.ai') return [];
     const { reopenOnCollision } = await import('./lapsed-reopen.mjs');
     return await reopenOnCollision(dirname(aiDir), text, { skip });
-  } catch {
+  } catch (e) {
+    console.error(`cap: the lapsed-ticket scan failed: ${e && e.message ? e.message : e}`);
     return [];
   }
 }
