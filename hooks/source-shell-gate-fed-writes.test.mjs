@@ -85,7 +85,34 @@ const SHAPES = [
   ['perl object write', `echo "path('src/a.rs')->spew('x')" | perl; ls`],
   ['perl do', `echo "do 'x.pl'" | perl; ls`],
 ];
+SHAPES.push(
+  ['an argument after node -', `echo "${W}" | node - src/a.rs; ls`],
+  ['an argument after python -', `echo "open(p, 'w').write('x')" | python3 - x; ls`],
+  ['an argument after perl -', `echo "unlink 'src/a.rs'" | perl - x; ls`],
+  ['node with a preloaded module', `echo "${W}" | node -r ./x.cjs; ls`],
+  ['an argument after /dev/stdin', `echo "${W}" | node /dev/stdin src/a.rs; ls`],
+);
+SHAPES.push(
+  ['python -E, which still reads stdin', `echo "open(p, 'w').write('x')" | python -E; ls`],
+  ['python -E with an argument', `echo "open(p, 'w').write('x')" | python3 -E - x; ls`],
+  ['perl -n, which still reads its program from stdin', `echo "END{unlink 'src/a.rs'}" | perl -n; ls`],
+);
+const py = (code) => `echo "${code}" | python; ls`;
+SHAPES.push(
+  ['unlinkSync', node("require('fs').unlinkSync('src/a.rs')")],
+  ['writeFile with a callback', node("require('fs').writeFile('src/a.rs', '', f)")],
+  ['fs/promises writeFile', node("require('fs/promises').writeFile('src/a.rs', '')")],
+  ['linkSync', node("require('fs').linkSync('a', 'src/a.rs')")],
+  ['a renamed binding', node("const { writeFileSync: w } = require('fs'); w('src/a.rs', '')")],
+  ['os.remove', py("os.remove('src/a.py')")],
+  ['shutil.move', py("shutil.move('a', 'src/a.py')")],
+  ['Path.open for writing', py("Path('src/a.py').open('w')")],
+  ['Path.unlink', py("Path('src/a.py').unlink()")],
+  ['a renamed module', py("import shutil as s; s.copy('a', 'src/a.py')")],
+);
 for (const [name, command] of SHAPES) check(`${name} is refused`, hits(command).length > 0);
+check('data piped into perl -lne is no write', hits(`echo "a->b" | perl -lne 'print'; ls`).length === 0);
+check('data piped into python -m is no write', hits(`echo "open(p, 'w')" | python -m json.tool; ls`).length === 0);
 for (const shell of ['', 'powershell']) {
   check(`shell ${shell || 'unknown'}: an echoed write is refused`, shellSourceWrites(`echo "${W}" | node; ls`, { shell }).length > 0);
 }

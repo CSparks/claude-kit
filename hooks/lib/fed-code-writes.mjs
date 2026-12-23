@@ -16,9 +16,15 @@ const INTERPRETER = /^(?:node(?:js)?|python[\d.]*|pypy[\d.]*|py|perl)(?:\.exe)?$
 const SHELL = /^(?:bash|sh|zsh|dash)(?:\.exe)?$/i;
 // Words that stand before a command word and run it.
 const WRAPPER = /^(?:env|command|exec|nohup|nice|sudo|time|timeout|then|do|else|[{}(!]|\d+(?:\.\d+)?[smhd]?|-.*|[A-Za-z_]\w*=.*)$/;
-// A flag that brings its own program: what is piped in is then data.
-const OWN_PROGRAM = /^-(?:e|c|m|p|E|n|ne|pe|-eval|-print)$/;
+// Per interpreter, the flags that bring its own program: what is piped in is then data. Any other flag is a plain one.
+const OWN_PROGRAM = [
+  [/^node/i, /^(?:-e|-p|-pe|--eval|--print)$/],
+  [/^(?:py|pypy)/i, /^-[BIuOEsSqb]*[cm]$/],
+  [/^perl/i, /^-[lnpaswW0-9]*[eE]$/],
+];
 const STDIN_NAME = /^\/dev\/stdin$/;
+// Flags whose next word is their value, not a script.
+const VALUE_FLAG = /^-(?:r|W|X|-require|-import|-loader)$/;
 const QUOTED_START = /^["']/;
 const EXPANDS = /\$|`/;
 const ESCAPED = /\\./g;
@@ -45,10 +51,19 @@ function fromRunner(segment) {
   return at < 0 ? [] : words.slice(at);
 }
 
-// True when the segment runs an interpreter that takes its program from stdin.
+// True when the segment runs an interpreter that takes its program from stdin: no flag brings a program and no script
+// is named. After `-` or `/dev/stdin` every further word is an argument of the piped program.
 function readsProgram([lead, ...args]) {
-  return Boolean(lead) && INTERPRETER.test(nameOf(lead))
-    && args.every((arg) => STDIN_NAME.test(arg.value) || arg.value === '}' || (arg.value.startsWith('-') && !OWN_PROGRAM.test(arg.value)));
+  if (!lead || !INTERPRETER.test(nameOf(lead))) return false;
+  const ownProgram = OWN_PROGRAM.find(([name]) => name.test(nameOf(lead)))[1];
+  for (let i = 0; i < args.length; i++) {
+    const { value } = args[i];
+    if (value === '-' || STDIN_NAME.test(value)) return true;
+    if (ownProgram.test(value)) return false;
+    if (VALUE_FLAG.test(value)) i++;
+    else if (value !== '}' && !value.startsWith('-')) return false;
+  }
+  return true;
 }
 
 // The words one segment prints: an echo's or printf's arguments, or PowerShell's bare string before a pipe.
