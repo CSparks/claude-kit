@@ -22,6 +22,7 @@ import { isKitCheckout } from './lib/kit-checkout.mjs';
 import { overlapLines } from './lib/session-overlap.mjs';
 import { overlappingHolders } from './lib/live-claims.mjs';
 import { claimSubmodulePin, foreignClaimMessage, foreignClaims, unclaimedStaged, unclaimedStagedMessage } from './lib/commit-agent-claims.mjs';
+import { STAGED_PATCH_ROUTE, stagedPatchVerdict } from './lib/commit-staged-patch.mjs';
 import { gitlinkPaths } from './lib/gitlinks.mjs';
 import { pinCiteMessage, pinCiteProblems } from './lib/pin-cite.mjs';
 import { pinRestoreMessage, pinRestoreProblems } from './lib/pin-restore.mjs';
@@ -218,10 +219,18 @@ try {
   /* the hand-write check is best-effort — never wedge a commit on a scan error */
 }
 
+// KIT-T1912: `[staged-patch: <patch>]` names the hunks a bare commit takes; an index that differs from the patch refuses.
+const stagedPatch = stagedPatchVerdict({ root, cited, command, shell, cwd: targetDir, mode: spec.mode });
+if (stagedPatch && !stagedPatch.ok) {
+  process.stderr.write(['', `BLOCKED: [staged-patch] refused, ${stagedPatch.why} (KIT-T1912).`, '', ...STAGED_PATCH_ROUTE, ''].join('\n') + excludeFooter('commit-foreign'));
+  process.exit(2);
+}
+const foreignIntended = COMMIT_FOREIGN_ESCAPE.test(cited) || Boolean(stagedPatch);
+
 // KIT-T407: block a commit carrying source this SESSION never wrote — a directory-wide `git add`
 // sweeping another session's WIP (596d1fc). Judged only when the session has a writes ledger
 // (hooks/turn-writes.mjs); `[commit-foreign: <reason>]` or the commit-foreign ignore key lifts it.
-if (!COMMIT_FOREIGN_ESCAPE.test(cited)) {
+if (!foreignIntended) {
   try {
     const judged = spec.mode === 'tree' ? uniq(lines(git(['-C', root, 'diff', '--cached', '--name-only']))) : changed;
     const kit = isKitCheckout(root);
@@ -242,6 +251,7 @@ if (!COMMIT_FOREIGN_ESCAPE.test(cited)) {
           'Stage and commit only your own files by explicit path:',
           '  git add -- <your files>   &&   git commit -m "<msg>" -- <your files>',
           'Foreign paths intended (e.g. a resumed session finishing earlier work): add [commit-foreign: <reason>] to the message.',
+          ...STAGED_PATCH_ROUTE,
           '',
         ].join('\n') + excludeFooter('commit-foreign'),
       );
@@ -254,7 +264,7 @@ if (!COMMIT_FOREIGN_ESCAPE.test(cited)) {
 
 // KIT-T1256: the agents of one session share a session id and one index; a path another live writer holds uncommitted work in
 // stays out of this commit (lib/commit-agent-claims.mjs). `[commit-foreign: <reason>]` or the commit-foreign ignore key lifts it.
-if (p.session_id && !COMMIT_FOREIGN_ESCAPE.test(cited)) {
+if (p.session_id && !foreignIntended) {
   try {
     const found = foreignClaims({ tree: root, session: p.session_id, agent: subagentId(p), paths: changed }).filter((f) => !pathExcluded(root, 'commit-foreign', f.rel));
     if (found.length) {
@@ -269,7 +279,7 @@ if (p.session_id && !COMMIT_FOREIGN_ESCAPE.test(cited)) {
 // KIT-T1717: a commit that takes the whole index (bare, -a, unread) carries every staged path, a `git rm` deletion another
 // writer staged included (no write claim): with another writer live, a staged path this writer neither claims nor adds in
 // this command stays out. Same escape and ignore key as above.
-if (p.session_id && spec.mode !== 'paths' && !COMMIT_FOREIGN_ESCAPE.test(cited)) {
+if (p.session_id && spec.mode !== 'paths' && !foreignIntended) {
   try {
     const staged = uniq(lines(git(['-C', root, 'diff', '--cached', '--name-only']))).filter((f) => !overlaps(adds, [f]) && !pathExcluded(root, 'commit-foreign', f) && !isGeneratedPath(f));
     const found = unclaimedStaged({ tree: root, session: p.session_id, agent: subagentId(p), paths: staged });

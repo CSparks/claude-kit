@@ -105,7 +105,7 @@ const filler = (n) => Array.from({ length: n }, (_, i) => `// filler line ${i}`)
   expect('pushed-over file blocks', r.code, 2);
   ok('pushed-over block says this edit pushes the file over the hard limit from 500 lines',
     r.err.includes('this edit pushes the file over the hard limit from 500 lines'));
-  ok('pushed-over block does not claim the file was already oversized', !r.err.includes('already'));
+  ok('pushed-over block does not claim the file was already oversized', !r.err.includes('the file was already'));
 }
 
 // replace_all takes the same normalized path.

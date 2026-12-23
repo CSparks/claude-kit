@@ -22,6 +22,7 @@ import { adopted } from '../lib.mjs';
 import { repoRelative, sessionWrites } from '../turn-writes.mjs';
 import { gitlinkPaths, stagedPin, treePin, worktreePin } from './gitlinks.mjs';
 import { pinPublished } from './push-pins.mjs';
+import { STAGED_PATCH_ROUTE } from './commit-staged-patch.mjs';
 
 const STORE_DIR = '.ai/';
 const MAX_SHOWN = 10;
@@ -88,6 +89,7 @@ export function unclaimedStagedMessage({ found, staged, messageArg, footer }) {
     `  git commit ${messageArg} -- ${own.length ? own.slice(0, MAX_SHOWN).join(' ') : '<your own paths>'}${own.length > MAX_SHOWN ? ' ...' : ''}`,
     'Do not `git restore --staged` their paths: that unstages their work.',
     'Their paths intended (you are finishing that writer\'s work): add [commit-foreign: <reason>] to the message.',
+    ...STAGED_PATCH_ROUTE,
     '',
     footer,
   ].join('\n');
@@ -124,6 +126,7 @@ export function foreignClaimMessage({ found, paths, messageArg, footer }) {
     `  git commit ${messageArg} -- ${own.length ? own.slice(0, MAX_SHOWN).join(' ') : '<your own paths>'}${own.length > MAX_SHOWN ? ' ...' : ''}`,
     'Do not `git restore --staged` their paths: that unstages their work.',
     'Their paths intended (you are finishing that writer\'s work): add [commit-foreign: <reason>] to the message.',
+    ...STAGED_PATCH_ROUTE,
     '',
     footer,
   ].join('\n');
