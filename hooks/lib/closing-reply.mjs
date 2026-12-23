@@ -12,6 +12,8 @@
 //                                of every Stop check to run on the draft (KIT-T2020)
 //   The caller passes as `question` his latest message (lib/latest-message.mjs) only while no closing reply has answered it.
 
+import { isAnswersLine } from './asked-notice.mjs';
+
 const FENCE = /```[\s\S]*?(?:```|$)/g;
 const HEADING = /^\s*#{1,6}\s+\S|^\s*\*\*[^*\n]{2,80}\*\*:?\s*$/m;
 const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+/;
@@ -31,9 +33,13 @@ export const expandAsked = (lastUser) => EXPAND.test(String(lastUser || '')) || 
 const asked = (lastUser) => /\?/.test(String(lastUser || ''));
 const plainLine = (line) => line.replace(/^[\s#>*_\-•]+|[*_`]/g, '').trim();
 
+// The asked hook orders its answers line first, so the answer to the question in hand is the line under that one.
 function answersFirst(reply, lastUser) {
-  const first = plainLine(own(reply).split('\n').find((l) => plainLine(l)) || '');
-  if (!first || ANSWER_LEAD.test(first)) return true;
+  const lines = own(reply).split('\n').filter((l) => plainLine(l));
+  const announced = lines.length > 0 && isAnswersLine(lines[0]);
+  const first = plainLine(lines[announced ? 1 : 0] || '');
+  if (!first) return !announced;
+  if (ANSWER_LEAD.test(first)) return true;
   const question = stems(String(lastUser));
   return [...stems(first)].some((s) => question.has(s));
 }

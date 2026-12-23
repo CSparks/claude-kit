@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { adopted, cleanup, HOOKS, hook, reporter, tmpDir } from './test-harness.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { closingProblems, concisionNudge, expandAsked, lengthOverages, shortening } from './lib/closing-reply.mjs';
+import { answersLine } from './lib/asked-notice.mjs';
 import { REPLY_GATES } from './lib/reply-gates-run.mjs';
 import { CLOSING_DEFAULTS, closingLimits } from './lib/stop-rules-config.mjs';
 import { ridersFor } from './lib/riders.mjs';
@@ -50,6 +51,17 @@ try {
   ok('first line: an overlap with his question passes', closingProblems('The warnings cleared at the restart.', 'Have the API warnings cleared?').length === 0);
   ok('first line: a status rollup in place of the answer is refused', closingProblems('Two agents are running on the terrace pass.', 'Have the API warnings cleared?').includes('the first line does not answer his question'));
   ok('first line: no question asked, nothing judged', closingProblems('Two agents are running on the terrace pass.', 'Carry on with the roads.').length === 0);
+  // The line the asked hook orders a reply to begin with, built by the hook's own function.
+  const announced = answersLine([{ words: 'Have the API warnings cleared?', project: 'kit', answers: [{ text: 'They cleared at the restart.' }] }], 'http://127.0.0.1:4319/questions');
+  const QUESTION = 'Is the second lane wired?';
+  const refused = (reply, question = QUESTION) => closingProblems(reply, question).includes('the first line does not answer his question');
+  ok('answers line: it is skipped and the real answer under it passes', !refused(`${announced}\n\nYes, the second lane is wired.`));
+  ok('answers line: a rollup under it is still refused', refused(`${announced}\n\nTwo agents are running on the terrace pass.`));
+  ok('answers line: its own words never count as overlap', refused(`${announced}\nTwo agents are running.`, 'Have the API warnings cleared?'));
+  ok('answers line: with nothing under it the question is unanswered', refused(announced));
+  ok('answers line: a second copy is judged like any other line', refused(`${announced}\n${announced}\nYes.`));
+  ok('answers line: below the first line it is not skipped and the first line is judged', refused(`Two agents are running.\n${announced}`));
+  ok('answers line: a first line that only opens the same way is judged', refused('Answers since your last message: two agents are running.\nYes, it is wired.'));
   const refusal = shortening('Have the API warnings cleared?').join('\n');
   ok('refusal text: quotes his question, demands no length', refusal.includes('Have the API warnings cleared?') && !/\d+ words|lines in all|at most|ceiling/.test(refusal));
   const nudge = concisionNudge(['150 words, over the soft ceiling of 120'], L).join('\n');

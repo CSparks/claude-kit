@@ -7,6 +7,7 @@
 //   addressNotice(url)        -> context asking the session to tell Chris, once, where the Questions section lives
 //   pendingNotice(records)    -> the Stop block text for questions still unanswered
 //   answersNotice(records, page) -> context asking the session to open its reply with one line of answers Chris has not seen
+//   isAnswersLine(line)       -> whether a reply line is that line
 
 const SHOWN = 3;
 const WORDS_SHOWN = 200;
@@ -31,7 +32,13 @@ export const recordedNotice = (records) => [
 
 const answerEntry = (r) => `"${clip(r.words, QUESTION_SHOWN)}" (${r.project}): ${clip(r.answers.at(-1).text, ANSWER_SHOWN)}`;
 
-export const answersLine = (records, page) => `Answers since your last message: ${records.slice(0, SHOWN).map(answerEntry).join(' | ')}${records.length > SHOWN ? ` | +${records.length - SHOWN} more` : ''}. All answers: ${page}`;
+const ANSWERS_OPENING = 'Answers since your last message: ';
+const ANSWERS_CLOSING = /\. All answers: \S+$/;
+
+export const answersLine = (records, page) => `${ANSWERS_OPENING}${records.slice(0, SHOWN).map(answerEntry).join(' | ')}${records.length > SHOWN ? ` | +${records.length - SHOWN} more` : ''}. All answers: ${page}`;
+
+/** Whether `line` is one answersLine built: the reply check judges the line under it. */
+export const isAnswersLine = (line) => line.trim().startsWith(ANSWERS_OPENING) && ANSWERS_CLOSING.test(line.trim());
 
 export const answersNotice = (records, page) => [
   `[asked] ${records.length === 1 ? 'An answer' : 'Answers'} to Chris's earlier questions came in that he has not seen. Begin your reply with this line, unchanged, on a line of its own, then carry on with his message:`,
