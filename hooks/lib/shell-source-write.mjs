@@ -18,17 +18,14 @@
 //   isGeneratedPath(path) -> boolean   a path under target, node_modules, dist, build or .git
 
 import { tmpdir } from 'node:os';
-import { isCommittedCopy } from './committed-copy.mjs';
-import { FS_WRITE, WRITE_NAMES, readTempScript, scanAllShellWrites } from './shell-write-scan.mjs';
+import { FS_WRITE, readTempScript, scanAllShellWrites } from './shell-write-scan.mjs';
 import { writeCallTargets } from './shell-write-target.mjs';
 import { SOURCE_EXT, isGeneratedPath, isSourcePath, slashed } from './source-path.mjs';
 
 export { isGeneratedPath, isSourcePath };
 
 const QUOTED_SOURCE = new RegExp(`['"\`]([^'"\`\\s]+\\.(?:${SOURCE_EXT}))['"\`]`, 'gi');
-// A write call whose first argument is itself a source path: read, never a guess.
-const LITERAL_TARGET = new RegExp(`(?:${WRITE_NAMES})\\s*\\(\\s*['"\`]([^'"\`\\s$]+\\.(?:${SOURCE_EXT}))['"\`]`, 'gi');
-const MODULE_SPECIFIER =/\b(?:from|import|require)\s*\(?\s*(['"`])[^'"`\n]*\1/g;
+const MODULE_SPECIFIER = /\b(?:from|import|require)\s*\(?\s*(['"`])[^'"`\n]*\1/g;
 
 export const AMBIGUOUS_PATH = '(ambiguous quoting)';
 
@@ -46,12 +43,10 @@ export function shellSourceWrites(command, { readScript = readTempScript, tempDi
     if (!FS_WRITE.test(code)) return null;
     const targets = writeCallTargets(code);
     if (targets) return targets.map(hit).find(Boolean) || null;
-    for (const m of code.matchAll(LITERAL_TARGET)) { const h = hit(m[1]); if (h) return h; }
-    // A write call's path cannot be resolved: any quoted source path is taken for its target, and marked as that guess.
-    for (const m of code.replace(MODULE_SPECIFIER, ' ').matchAll(QUOTED_SOURCE)) { const h = hit(m[1]); if (h) return { ...h, guessed: true }; }
+    for (const m of code.replace(MODULE_SPECIFIER, ' ').matchAll(QUOTED_SOURCE)) { const h = hit(m[1]); if (h) return h; }
     return null;
   };
-  return scanAllShellWrites(command, { hit, codeHit, readScript, unjudgedScript: isCommittedCopy, exemptByDestination: true, removals: REMOVALS, shell, ambiguous: (ambiguity) => ({ path: AMBIGUOUS_PATH, ambiguous: true, ambiguity }) });
+  return scanAllShellWrites(command, { hit, codeHit, readScript, exemptByDestination: true, removals: REMOVALS, shell, ambiguous: (ambiguity) => ({ path: AMBIGUOUS_PATH, ambiguous: true, ambiguity }) });
 }
 
 /** The first hit no destination can lift, or null: what a scan alone proves. */
