@@ -26,6 +26,8 @@ for (const [name, command] of [
   ['a redirect beside the pattern', `node ${KIT}/scripts/q.mjs code ${P} > out.txt`],
   ['a substitution in the pattern', `node ${KIT}/scripts/q.mjs code "$(cp a src/a.rs)"`],
   ['a write after the call', `node ${KIT}/scripts/q.mjs code x && cp a src/a.rs`],
+  ['a redirect behind mixed quotes', `node ${KIT}/scripts/q.mjs code "it's" > src/a.rs 'x'`],
+  ['a substitution behind mixed quotes', `node ${KIT}/scripts/q.mjs code "it's $(cp a src/a.rs)" 'x'`],
   ['a preloaded module', `node -r ./x.cjs ${KIT}/scripts/q.mjs code ${P}`],
 ]) check(`${name} stays refused`, refused(command));
 

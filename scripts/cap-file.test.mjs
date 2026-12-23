@@ -37,6 +37,15 @@ try {
   const bare = run('bug', '--file');
   ok('--file with no path writes nothing', bare.status === 1);
   ok('the refusals added no capture', readdirSync(inbox).length === 1);
+  mkdirSync(join(repo, '.ai', 'tickets'), { recursive: true });
+  const filed = spawnSync(process.execPath, [CAP, 'bug', '--file', textFile], {
+    cwd: repo, encoding: 'utf8', env: { ...process.env, CLAUDE_KIT_REGISTRY: join(repo, 'none.json'), CLAUDE_KIT_BUG_STORE: repo },
+  });
+  const names = readdirSync(join(repo, '.ai', 'tickets'));
+  const ticket = names.length ? readFileSync(join(repo, '.ai', 'tickets', names[0]), 'utf8') : '';
+  const title = /^title: (.*)$/m.exec(ticket)?.[1] ?? '';
+  ok('a kit ticket from a file has a one-line title and both lines in its body',
+    filed.status === 0 && title.includes('heredoc') && !title.includes('second line') && ticket.includes(PROSE) && ticket.includes('second line'));
 } finally {
   cleanup(repo);
 }
