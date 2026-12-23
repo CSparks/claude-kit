@@ -20,9 +20,8 @@ import { compilingHolds, describeHold, holdStarter } from '../../hooks/lib/build
 import { waitWindow } from './wait-limits.mjs';
 import { BATCH_CEILING_S, BATCH_IDLE_S, FREE_WINDOW_S, KIND, REFUSED_WINDOW_S, openWindow } from './write-window.mjs';
 import { closeBatchRefusals } from './batch-refusal.mjs';
-
-// The writer a `builds --wait` without --writer belongs to: the hook wraps the command with it (hooks/lib/build-wrap.mjs, KIT-T1281).
-const WRITER_ENV = 'CLAUDE_KIT_BUILD_WRITER';
+// Names the writer a `builds --wait` without --writer belongs to (KIT-T1281).
+import { WRITER_ENV } from '../../hooks/lib/build-wrap.mjs';
 
 const EXIT = { FREE: 0, HELD: 2 };
 const HOLD_PROMISE = `For ${FREE_WINDOW_S}s no other writer's build of this crate, or of a crate that depends on it, starts; once the batch's first edit passes, the hold lasts until the batch has landed, while it spends at most ${BATCH_IDLE_S}s idle between edits (time in the hooks does not count) and never past ${BATCH_CEILING_S}s from that edit (KIT-T1408, KIT-T1425).`;

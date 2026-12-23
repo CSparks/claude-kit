@@ -42,6 +42,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WRITER_ENV } from '../../hooks/lib/build-wrap.mjs';
 import { LAUNCHER_EXAMPLE, LAUNCHER_NOTES, LAUNCHER_USAGE, RUN_LIMIT_S } from '../../hooks/lib/builds-run-usage.mjs';
 import { limitProblem } from '../../hooks/lib/builds-run-args.mjs';
 import { parseFlags } from './cli.mjs';
@@ -61,7 +62,6 @@ import { windowEnv } from './run-window.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const SHIM_DIR = resolve(dirname(SELF), '..', '..', 'bin', 'build-shims');
-const WRITER_ENV = 'CLAUDE_KIT_BUILD_WRITER';
 const MAX_WAIT_ENV = 'CLAUDE_KIT_BUILD_MAX_WAIT_S';
 const LIMIT_TICK_MS = 250;
 const DEFAULT_LIMIT_S = RUN_LIMIT_S.DEFAULT;
