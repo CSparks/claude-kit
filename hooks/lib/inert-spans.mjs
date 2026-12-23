@@ -51,10 +51,10 @@ const SUBSTITUTION = /\$\(|`|<\(|>\(/;
 const nameOf = (token) => token.value.replace(/.*[\\/]/, '');
 const plainWord = (token) => token.kind === 'word' && !token.redirect;
 const runsShell = (token) => RUNS_TEXT.test(token.raw ?? '');
-const isPipe = (token) => Boolean(token) && token.kind === 'op' && PIPE.test(token.op ?? '');
+export const isPipe = (token) => Boolean(token) && token.kind === 'op' && PIPE.test(token.op ?? '');
 
 /** The line's segments: the tokens between operators, each with the operator before and after it. */
-function segmentsOf(tokens) {
+export function segmentsOf(tokens) {
   const out = [];
   let current = { before: null, tokens: [] };
   for (const token of tokens) {
@@ -68,7 +68,7 @@ function segmentsOf(tokens) {
 }
 
 /** The segment's words from its command word on, env assignments before it dropped. */
-function commandWords(segment) {
+export function commandWords(segment) {
   const words = segment.tokens.filter(plainWord);
   const at = words.findIndex((token) => !ASSIGNMENT.test(token.raw ?? ''));
   return at < 0 ? [] : words.slice(at);
