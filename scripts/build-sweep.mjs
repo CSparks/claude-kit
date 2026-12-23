@@ -3,7 +3,7 @@
 //
 //   node scripts/build-sweep.mjs [root] [--dry-run] [--json] [--daily-suite]
 //   node scripts/build-sweep.mjs --install | --uninstall      register / remove the 03:30 nightly job
-// `--daily-suite` (what the nightly job passes) follows the sweep with the once-a-day full-suite run.
+// `--daily-suite` (what the nightly job passes) runs no suite while KIT-D209 stands; daily-suite.mjs keeps the runner.
 //
 // root defaults to the parent directory most registered projects share (the dev root).
 
@@ -14,7 +14,6 @@ import { isMain } from './is-main.mjs';
 import { appendReceipt, formatReceipt } from './build-sweep/receipt.mjs';
 import { installSchedule, uninstallSchedule } from './build-sweep/schedule.mjs';
 import { sweep } from './build-sweep/sweep.mjs';
-import { dailySuite } from './daily-suite.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -46,7 +45,7 @@ function main(argv) {
   const receipt = sweep(resolve(root), { dryRun: flag('--dry-run') });
   if (!receipt.dryRun) appendReceipt(receipt);
   console.log(flag('--json') ? JSON.stringify(receipt) : formatReceipt(receipt).join('\n'));
-  if (flag('--daily-suite') && !receipt.dryRun) console.log(dailySuite().line);
+  if (flag('--daily-suite')) console.log('daily suite: off, full suites run only in a dire situation (KIT-D209)');
   return 0;
 }
 
