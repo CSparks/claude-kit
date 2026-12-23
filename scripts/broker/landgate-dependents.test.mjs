@@ -87,6 +87,12 @@ test('a config that still sets `affected.dependents` reads, and the key does not
   assert.ok(!('dependents' in read.affected));
 });
 
+test('a config that still sets `pin_test_args` reads, and the key does nothing', () => {
+  const read = pipelineConfig({ land_gate: 'affected', pin_test_args: ['-P', 'pin'] }, ['x'], {});
+  assert.equal(read.landGate, 'affected');
+  assert.ok(!('pinTestArgs' in read));
+});
+
 test('the default gate compiles and runs only the named tests; the others are explicit opt-ins', () => {
   assert.equal(pipelineConfig({}, ['x'], {}).landGate, 'check', '(KIT-T1115)');
   assert.equal(pipelineConfig({ land_gate: 'affected' }, ['x'], {}).landGate, 'affected');
