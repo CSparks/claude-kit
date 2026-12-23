@@ -17,7 +17,7 @@ import { segments } from './shell-segments.mjs';
 
 const BUILD_TOOL = /^cargo(?:-nextest|-ndk)?(?:\.exe)?$/i;
 const SHIM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'build-shims');
-const WRITER_ENV = 'CLAUDE_KIT_BUILD_WRITER';
+export const WRITER_ENV = 'CLAUDE_KIT_BUILD_WRITER';
 const posixPath = (p) => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
 const safeWriter = (w) => String(w || '').replace(/[^\w.|-]/g, '_');
 

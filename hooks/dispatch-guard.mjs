@@ -17,6 +17,7 @@
 //   seeds-for-critique   (KIT-T1784) — a procedural asset sent for critique or review with fewer than 12 seeds named
 //   tests-not-implicit   (KIT-T1186, KIT-D162) — a Cargo-workspace brief that orders routine test runs, no [tests:] reason
 //   readonly-orders      (KIT-T1488) — a brief that orders cargo, builds --run, restore-tree or a test run for an agent type that cannot run them
+//   dispatch-writer-env  (KIT-T2180) — WARNS when a brief names a build-writer variable build-wrap does not read
 //   dispatch-unattended  (KIT-T1492) — WARNS when a rapid-game brief orders a game run and never names RG_UNATTENDED
 //   dispatch-compile-state (KIT-T1510) — WARNS when a Cargo writer brief with another live writer names no compile state to leave
 //   brief-grounded       (KIT-T703) — a feature/request brief with no quoted maintainer words, or a variant with no reuses token
@@ -56,6 +57,7 @@ import { TESTS_CHECK, testsBlock } from './dispatch-tests.mjs';
 import { READONLY_ORDERS_CHECK, readOnlyOrdersBlock } from './dispatch-readonly-orders.mjs';
 import { UNATTENDED_CHECK, unattendedWarning } from './dispatch-unattended.mjs';
 import { stopConditionWarning } from './lib/stop-condition.mjs';
+import { WRITER_ENV_CHECK, writerEnvWarning } from './dispatch-writer-env.mjs';
 import { COMPILE_STATE_CHECK, compileStateWarning } from './dispatch-compile-state.mjs';
 import { HOLDER_CHECK, holderBlock, registerWriter } from './dispatch-holder.mjs';
 import { LESSONS_CHECK, lessonsBlock } from './dispatch-lessons.mjs';
@@ -123,6 +125,8 @@ try {
   if (compileState) console.error(compileState);
   const unbounded = stopConditionWarning(prompt);
   if (unbounded) console.error(unbounded);
+  const writerEnv = pathExcluded(root, WRITER_ENV_CHECK, root) ? '' : writerEnvWarning(prompt);
+  if (writerEnv) console.error(writerEnv);
   if (!blocks.length) {
     registerWriterDispatch(root, input, prompt, p);
     const warning = agentRegistryWarning(root, input, p);
@@ -133,7 +137,7 @@ try {
     if (advice) console.error(advice);
     const waste = pathExcluded(root, WASTE_CHECK, root) ? null : wasteWarning(root);
     if (waste) console.error(waste);
-    passBriefNotes([unattended, compileState, unbounded].filter(Boolean));
+    passBriefNotes([unattended, compileState, unbounded, writerEnv].filter(Boolean));
     process.exit(0);
   }
   const queued = blocks.length === 1 ? queueBehindOverlap(root, input, prompt, p) : null;
