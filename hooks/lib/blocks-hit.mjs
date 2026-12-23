@@ -17,7 +17,7 @@
 import { readFileSync } from 'node:fs';
 import { shellCommands } from '../orphan-shells.mjs';
 
-export const BLOCKS_HIT_RULE = 'Your report ends with a `Blocks hit:` line naming each kit hook block this run hit: its check id, its kind (process failure, kit bug, known kit bug, gate too strict: the block stopped reasonable work) and what you did instead; `Blocks hit: none` when there were none. A read-only agent never runs cap: the coordinator tickets what that line names.';
+export const BLOCKS_HIT_RULE = 'Your report\'s last line is exactly `Blocks hit: none`, or `Blocks hit: <check id> (<process failure | kit bug | known kit bug | gate too strict>): <what you did instead>`, one item per kit hook block, `;` between. A read-only agent never runs cap: the coordinator tickets it.';
 
 const HANDBACK_TOOL = 'SubagentHandback';
 const HOOK_REFUSAL = /\bhook error\b/;
