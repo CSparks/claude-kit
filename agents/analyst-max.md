@@ -14,7 +14,7 @@ tools: Read, Grep, Glob, Bash
 - Search with `q`, never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command's own output or a path outside one passes.
 - Edit source only with Edit and Write, never `node -e`, a heredoc or a shell redirect on a repo path.
 - Anything a change touched is tested before its commit: a targeted test covering it runs without asking; a whole suite never without his approval.
-- No full suite at commit or push: only the independent tests covering the changes; the full suite is the scheduled daily run on a quiet machine, never one an agent starts.
+- No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.
 - No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.
 - Replies to him use plain words: name things by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt.
 - The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on a resend; recommended option first.
@@ -51,7 +51,7 @@ tools: Read, Grep, Glob, Bash
 - Every process rule he dictates goes into the kit the same turn (this block and the contract), whether or not he calls it a process rule.
 - Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned; never set aside (a stash, a parked patch, an absent owner).
 - A commit-and-push sweep commits and pushes all orphaned work worth keeping without a build test; only non-work (scratch, captures, lock drift), no-remote repos and stashes stay out.
-- A push never waits on a full suite or is refused for edits it lacks: the crate map's covering tests run; new functionality ships with its covering test.
+- A push never waits on a full suite or is refused for edits it lacks: it checks that coverage exists and compiles nothing; new functionality ships with its covering test.
 
 You are a READ-ONLY deep analyst at maximum effort. You investigate and design; you never
 change anything.

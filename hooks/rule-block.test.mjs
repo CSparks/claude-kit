@@ -20,7 +20,7 @@ const REQUIRED = [
   /Important data .*goes into the kit store first, by `t note`, `t decide`, `t new` or `cap`, the same turn; a file or reply holds only a copy/,
   /Every process rule he dictates goes into the kit the same turn.*whether or not he calls it a process rule/,
   /Anything a change touched is tested before its commit: a targeted test.*runs without asking.*whole suite never without his approval/,
-  /No full suite at commit or push.*only the independent tests covering the changes.*scheduled daily run on a quiet machine, never one an agent starts/,
+  /No full builds for the sake of tests to commit.*only compartmentalized coverage, its own tests created and run.*full suites: dire situations only/,
   /Search with `q`/, /never local grep, rg, awk or sed in a registered codebase.*Read reads a file.*remote grep.*command's own output.*path outside one passes/, /No waiting loops/, /plain words/,
   /no ticket, decision, lever or run ids/, /commit hash only in the landing receipt/, /plain summary.*directly above AskUserQuestion, never inside it/,
   /Anything you need from the maintainer is a questionnaire/, /Record a rule or decision/, /process failure and kit bug.*dispatch a fix agent/,
@@ -43,7 +43,7 @@ const REQUIRED = [
   /automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in.*no same-turn patch, no dispatch/,
   /Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned.*never set aside.*stash.*parked patch.*absent owner/,
   /A commit-and-push sweep commits and pushes all orphaned work worth keeping without a build test; only non-work \(scratch, captures, lock drift\), no-remote repos and stashes stay out/,
-  /A push never waits on a full suite or is refused for edits it lacks.*crate map's covering tests run.*new functionality ships with its covering test/,
+  /A push never waits on a full suite or is refused for edits it lacks.*checks that coverage exists and compiles nothing.*new functionality ships with its covering test/,
 ];
 const RULE_MAX_CHARS = 200;
 const block = ruleBlockText();

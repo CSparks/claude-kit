@@ -94,8 +94,8 @@ tracked (`search-report.mjs`): the share of greps against q is a measured regres
   run before that change is committed: a targeted test (one named test or test file aimed at the
   change or fault in hand) runs without asking, output to a file. A whole suite (every test of a
   crate, a batch across crates, the workspace, the demo's full set) never runs at a commit or a push
-  and is never run without his approval; the full suite is a scheduled run, about once a day on a quiet
-  machine. His words: "The policy should be anything that was touched gets tested before commits. NOt
+  and is never run without his approval; full suites are for a dire situation only, and none is
+  scheduled (KIT-D209). His words: "The policy should be anything that was touched gets tested before commits. NOt
   full suite." and "TARGETED TESTS are allowed. RUNNING THE WHOLE FUCKING SUITE WITHOUT MY
   APPROVAL is not." Rust builds are slow: a brief orders the named tests, never a suite.
 - **Five more rules he stated (KIT-D174 to KIT-D178), each a line in the block:** ask on an ambiguity that changes what
@@ -121,10 +121,10 @@ tracked (`search-report.mjs`): the share of greps against q is a measured regres
   AskUserQuestion, never a pause. Blocked on something only the maintainer can clear
   (credential, external approval, judgement call): say so plainly and stop. When the
   bill is done, ask for the next one; do not pull from the queue.
-- **No routine operation takes more than 5 minutes wall clock (KIT-D104).** Every gate, pin,
-  verify, suite, prebuild, publish and scheduled run finishes inside it. Over the ceiling is a
-  bug: scope it to what the change reaches, split it, or speed it up — never accept the cost,
-  never background it, never call it nightly. The broker files a kit bug for any job past it.
+- **No full builds for the sake of tests to commit (KIT-D209, supersedes KIT-D104; there is no
+  five-minute rule).** His words: "Only tests that affect the commit are ran/created and ran." and
+  "It is only required that commits have compartmentalized coverage." A push checks that coverage
+  exists and compiles nothing. Other agents share the machine: size every build for that.
 - **An unreachable device is a maintainer action, announced at once (KIT-D094).** A Deck,
   phone or host that does not answer gets one line to the maintainer ("Deck unreachable —
   wake it and connect Wi-Fi") the moment it is seen. Never a background wait, poll loop or
