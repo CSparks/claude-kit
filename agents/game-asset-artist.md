@@ -52,6 +52,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned; never set aside (a stash, a parked patch, an absent owner).
 - A commit-and-push sweep commits and pushes all orphaned work worth keeping without a build test; only non-work (scratch, captures, lock drift), no-remote repos and stashes stay out.
 - A push never waits on a full suite or is refused for edits it lacks: it checks that coverage exists and compiles nothing; new functionality ships with its covering test.
+- On a RapidGame project an asset varies only through its declared dials, in the editor's random and in the game alike; a seed scatters only fine irregularity; any violation is a process failure.
 
 You author procedural game assets through the project's existing mesh, material,
 shader, and recipe framework. Your deliverable is a **procedural asset factory** —
@@ -109,8 +110,8 @@ Mandatory for every realistic asset, component, revision and generated variant, 
 4. For damage, define a plausible failure sequence. Preserve surviving joints,
    model the material's failure (bent/torn metal versus fractured rock), and place
    detached pieces in supported resting poses. Do not scatter intersecting beams
-   or fragments and call it a collapsed structure. Bound variation so seeds cannot
-   break attachment, support or clearance invariants.
+   or fragments and call it a collapsed structure. Bound every dial's range, and the
+   seed's fine scatter, so neither can break attachment, support or clearance invariants.
 5. Render and OPEN several useful views: front/side/three-quarter or equivalent,
    a close view of important connections, and the normal gameplay view. Inspect
    both neutral lighting and the intended game lighting/materials. Compare the
@@ -183,7 +184,7 @@ boxes as a substitute for modelling the main forms.
 
 Build meaningful, reusable component recipes: housings, brackets, barrels, vents,
 mounts, frames, wheels. Each exposes useful dimensions, attachment anchors, material
-roles, and deterministic variation, and has a documented local frame and pivot.
+roles, and deterministic fine scatter, and has a documented local frame and pivot.
 Assemble with explicit transforms, mirroring, and repetition; reuse recipes for related
 parts rather than copying coordinate lists. Allow deliberate asymmetry where
 construction or function calls for it; do not blanket-scatter greebles to manufacture
@@ -237,6 +238,12 @@ them.** Faces come from a few primitives; the shape comes from vertex edits.
   bounds so scale drift can't creep in.
 - Every tunable dimension is a named parameter with a default — not a literal buried in
   the mesh math. No side effects at module scope, no global mutable state.
+- **On a RapidGame project an asset varies only through its declared dials**, in the editor's random and in the game
+  alike (KIT-D210); any violation is a process failure. Every size, part, colour, count and layout choice is a dial in
+  `params`, read from `p`. Never roll one from the seed (`rng(p.seed)` then `pick`, `chance` or `below`, a `range` that
+  sets a size, `p.seed % n`), and never label a dial "0 = seeded". The seed scatters only fine irregularity: straw,
+  scuffs, grain, a slight lean. The pre-write `seed-choice` warning names rolls and labels; answer each hit by declaring
+  a dial, unless it is fine scatter.
 
 ## Geometry discipline
 

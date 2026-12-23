@@ -13,7 +13,7 @@ import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const BLOCK_MAX_CHARS = 6000;
+const BLOCK_MAX_CHARS = 6200;
 const REQUIRED = [
   /A problem solved in one game becomes a rapid-game framework rule.*where measurable, a gate/,
   /analysis, review or audit brief sets no word limit.*whole, never condensed.*goes to a file with every finding stated.*short replies govern conversation only/,
@@ -44,6 +44,7 @@ const REQUIRED = [
   /Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned.*never set aside.*stash.*parked patch.*absent owner/,
   /A commit-and-push sweep commits and pushes all orphaned work worth keeping without a build test; only non-work \(scratch, captures, lock drift\), no-remote repos and stashes stay out/,
   /A push never waits on a full suite or is refused for edits it lacks.*checks that coverage exists and compiles nothing.*new functionality ships with its covering test/,
+  /On a RapidGame project an asset varies only through its declared dials.*editor's random and in the game alike.*seed scatters only fine irregularity.*any violation is a process failure/,
 ];
 const RULE_MAX_CHARS = 200;
 const block = ruleBlockText();

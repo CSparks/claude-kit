@@ -25,6 +25,7 @@ import { scratchOnlyViolation } from './lib/scratch-only.mjs';
 import { uiPixelViolation } from './lib/ui-pixel-gate.mjs';
 import { cutNamedLiterals, firstMagicLiteral, isDeclaration, MAGIC_NUMBER_RULE } from './lib/pre-write-numbers.mjs';
 import { blankJsxText } from './lib/jsx-text.mjs';
+import { seedChoiceWarning } from './lib/seed-choice-gate.mjs';
 
 // Fail-open guard (KIT-T055): an unexpected throw anywhere below must never wedge a
 // write. The HOOK CONTRACT requires EXPLICIT fail-open; before this, an uncaught throw
@@ -570,6 +571,15 @@ if (!excludedFile('file-length')) {
   const verdict = fileLengthVerdict(before, len);
   if (verdict === 'block') viols.push({ id: 'file-length', msg: fileLengthBlockMessage(before, len) });
   else if (verdict === 'warn') warns.push({ id: 'file-length', msg: `File length ${len} exceeds soft limit ${FILE_SOFT} — consider splitting.` });
+}
+
+// 8. seed-choice (KIT-D210). Sent as additionalContext: the stderr of an allowed PreToolUse call never reaches the agent.
+if (ext === 'rhai' && !excludedFile('seed-choice')) {
+  const seeded = seedChoiceWarning({ file, root: ROOT, ...postEdit(), fragment: content, skip: (n) => excludedAt('seed-choice', n) });
+  if (seeded) {
+    const additionalContext = seeded + excludeFooter('seed-choice');
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext } }));
+  }
 }
 
 finish(viols, warns);
