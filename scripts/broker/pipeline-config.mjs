@@ -5,17 +5,16 @@
 // attribute_failures (baseline re-runs), recheck_deferred (idle re-runs of foreign tests); the full suite runs only on
 // `approve-suite`.
 //
-//   land_gate: check             # check (default, KIT-T1115): the compile check of `patch_check` + the worker's own commands, no tests of its own; affected (KIT-D110): check of every target + the tests the changed paths map to, their dependents included; full: the job's commands as given
+//   land_gate: check             # check (default, KIT-T1115): the compile check of `patch_check` + the worker's own commands, no tests of its own; affected (KIT-D211): check of the touched crates + the tests the changed paths map to; full: the job's commands as given
 //   patch_check: touched         # touched (default): `cargo check` of the packages the patch touches; workspace: the whole `affected.check`; off: none. Compile only, never a test
 //   attribute_failures: false    # true: a failed named test is re-run on the pre-patch tree to tell foreign failures from the patch's (attribute.mjs, known-red.mjs, baseline.mjs)
 //   recheck_deferred: false      # true: while idle, re-run deferred foreign tests when HEAD moves (deferred.mjs)
 //   affected:
-//     check: cargo check --workspace --all-targets   # compile every target of the workspace; the gate runs it with the features `test` uses, and a check feature the tests lack runs with the suite (gate-check.mjs)
+//     check: cargo check --workspace --all-targets   # compile check; a landing narrows it to the touched crates, with the features `test` uses (a check feature the tests lack runs with the suite, gate-check.mjs)
 //     test: cargo test                               # prefix for the mapped `-p <crate> --test …` run
 //     match: word                                    # word (default) | module: how a src module finds the tests naming it (affected-match.mjs)
-//     dependents: true                               # false: skip the tests of the touched crates' reverse dependencies (Cargo.lock) in the landing gate
 //     mandatory: false                               # true: the affected set runs even when the job gave its own --test commands
-//     conformance: cargo t -p game --test conformance   # the framework conformance test (rg-testkit); joins every landing that touches .rs or .toml (landgate.mjs)
+//     conformance: cargo t -p game --test conformance   # the framework conformance test (rg-testkit); joins a landing whose change maps to that test target (landgate.mjs)
 //   pin_test_args: ["-P", "pin"]   # appended to an auto-pin's test run (pin-scope.mjs): e.g. a nextest profile without the GPU group
 //   suite: [ "cargo test", … ]   # the full suite, run only after `approve-suite`; default verify_default, else `cargo test --no-fail-fast`
 //   suite_every: 10              # opt out of the nightly slot: run the suite every N landings (once due it runs when the queue is idle)
@@ -32,7 +31,7 @@
 //   batch_window_s: 0            # >0: a lone trainable job waits up to this long for a peer while 2+ sessions are active (batch-window.mjs); 0 (default) off
 //   incremental_keep_hours: 24   # after a suite run, drop incremental caches unused this long (incremental.mjs); off disables
 //
-// `pipelineConfig(broker, verifyDefault, env)` → { landGate, patchCheck, attributeFailures, recheckDeferred, affected: { check, test, match, mandatory, dependents, conformance }, suiteSchedule, nightlyAt, nightly, suite, suiteEvery, suitePartitions, runner, batch, batchWindowMs, precheck, precheckTimeoutMs }.
+// `pipelineConfig(broker, verifyDefault, env)` → { landGate, patchCheck, attributeFailures, recheckDeferred, affected: { check, test, match, mandatory, conformance }, suiteSchedule, nightlyAt, nightly, suite, suiteEvery, suitePartitions, runner, batch, batchWindowMs, precheck, precheckTimeoutMs }.
 
 import { aliasOf } from './alias.mjs';
 import { gateChecks } from './gate-check.mjs';
@@ -74,7 +73,7 @@ export function pipelineConfig(broker, verifyDefault, env = process.env, root = 
     patchCheck: PATCH_CHECKS.includes(broker.patch_check) ? broker.patch_check : 'touched',
     attributeFailures: broker.attribute_failures == null ? legacyDefaults(env) : broker.attribute_failures === true,
     recheckDeferred: broker.recheck_deferred == null ? legacyDefaults(env) : broker.recheck_deferred === true,
-    affected: { check: gate, fullCheck: String(a.check || DEFAULT_CHECK), test, match: a.match === 'module' ? 'module' : 'word', mandatory: a.mandatory === true, dependents: a.dependents !== false, conformance: a.conformance ? String(a.conformance) : null },
+    affected: { check: gate, fullCheck: String(a.check || DEFAULT_CHECK), test, match: a.match === 'module' ? 'module' : 'word', mandatory: a.mandatory === true, conformance: a.conformance ? String(a.conformance) : null },
     suiteSchedule: (broker.suite_every != null && broker.suite_every !== '') || legacyDefaults(env) ? 'cadence' : 'nightly',
     scheduledChecks: scheduled,
     nightlyAt: nightlyAt(broker.nightly_at),

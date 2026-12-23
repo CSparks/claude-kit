@@ -37,6 +37,7 @@ const layout = () => {
 
 const cfg = (affected = {}) => ({ landGate: 'affected', suite: ['cargo test'], affected: { check: 'CHECK', test: 'cargo test', match: 'word', mandatory: false, ...affected } });
 const files = (...paths) => new Map(paths.map((p) => [p, { text: 'x' }]));
+const CHECK = 'cd rust && CHECK -p phys';
 
 test('a crate in a nested workspace is tested from that workspace; a root crate stays at the root', () => {
   const dir = layout();
@@ -45,7 +46,7 @@ test('a crate in a nested workspace is tested from that workspace; a root crate 
     assert.equal(sel.workspaces.get('phys'), 'sub/rust');
     assert.equal(sel.workspaces.get('app'), '');
     const gate = landGate(cfg(), dir, { commands: [] }, files('sub/rust/engine/phys/src/world.rs', 'crates/app/src/ui/hud.rs'));
-    assert.deepEqual(gate.commands, ['CHECK', 'cd sub/rust && cargo test -p phys --lib --test wheels', 'cargo test -p app --lib --test hud_layout --test loose']);
+    assert.deepEqual(gate.commands, ['cd sub/rust && CHECK -p phys', 'CHECK -p app', 'cd sub/rust && cargo test -p phys --lib --test wheels', 'cargo test -p app --lib --test hud_layout --test loose']);
   } finally { cleanup(dir); }
 });
 
@@ -54,18 +55,18 @@ test('a lane whose checkout holds the workspace one level down enters it', () =>
   const lane = join(dir, 'sub');
   try {
     const gate = landGate(cfg(), lane, { commands: [] }, files('rust/engine/phys/src/world.rs'));
-    assert.deepEqual(gate.commands, ['CHECK', 'cd rust && cargo test -p phys --lib --test wheels']);
+    assert.deepEqual(gate.commands, [CHECK, 'cd rust && cargo test -p phys --lib --test wheels']);
   } finally { cleanup(dir); }
 });
 
-test('a job that carries its own --test commands runs those after the all-targets check', () => {
+test('a job that carries its own --test commands runs those after the check of the touched crate', () => {
   const dir = layout();
   try {
     const own = ['cd rust && cargo test -p phys --test wheels'];
     const gate = landGate(cfg(), join(dir, 'sub'), { commands: own }, files('rust/engine/phys/src/world.rs'));
-    assert.deepEqual(gate.commands, ['CHECK', ...own], 'the check compiles every target the commands do not build');
+    assert.deepEqual(gate.commands, [CHECK, ...own], 'the check compiles every target of the crate the commands do not build');
     assert.equal(gate.selection.explicit, true);
-    assert.deepEqual(landGate(cfg(), join(dir, 'sub'), { commands: ['CHECK', ...own] }, files('rust/engine/phys/src/world.rs')).commands, ['CHECK', ...own], 'a command equal to the check is not run twice');
+    assert.deepEqual(landGate(cfg(), join(dir, 'sub'), { commands: [CHECK, ...own] }, files('rust/engine/phys/src/world.rs')).commands, [CHECK, ...own],'a command equal to the check is not run twice');
   } finally { cleanup(dir); }
 });
 
@@ -75,9 +76,9 @@ test('mandatory affected still adds the mapped set; a suite-shaped command still
     const own = ['cd rust && cargo test -p phys --test wheels'];
     const lane = join(dir, 'sub');
     const mandatory = landGate(cfg({ mandatory: true }), lane, { commands: own }, files('rust/engine/phys/src/world.rs'));
-    assert.deepEqual(mandatory.commands, ['CHECK', 'cd rust && cargo test -p phys --lib --test wheels', ...own]);
+    assert.deepEqual(mandatory.commands, [CHECK, 'cd rust && cargo test -p phys --lib --test wheels', ...own]);
     const suite = landGate(cfg(), lane, { commands: ['cargo test'] }, files('rust/engine/phys/src/world.rs'));
-    assert.deepEqual(suite.commands, ['CHECK', 'cd rust && cargo test -p phys --lib --test wheels']);
+    assert.deepEqual(suite.commands, [CHECK,'cd rust && cargo test -p phys --lib --test wheels']);
     assert.deepEqual(suite.selection.dropped, ['cargo test']);
   } finally { cleanup(dir); }
 });
@@ -94,7 +95,7 @@ test('module matching picks the tests that reach the module by path, not by a wo
 });
 
 test('the affected keys parse: match module and mandatory true, defaults word and false', () => {
-  assert.deepEqual(pipelineConfig({ land_gate: 'affected', affected: { match: 'module', mandatory: true } }, []).affected, { check: 'cargo check --workspace --all-targets', fullCheck: 'cargo check --workspace --all-targets', test: 'cargo test', match: 'module', mandatory: true, dependents: true, conformance: null });
+  assert.deepEqual(pipelineConfig({ land_gate: 'affected', affected: { match: 'module', mandatory: true } }, []).affected, { check: 'cargo check --workspace --all-targets', fullCheck: 'cargo check --workspace --all-targets', test: 'cargo test', match: 'module', mandatory: true, conformance: null });
   const dflt = pipelineConfig({ land_gate: 'affected' }, []).affected;
   assert.equal(dflt.match, 'word');
   assert.equal(dflt.mandatory, false);

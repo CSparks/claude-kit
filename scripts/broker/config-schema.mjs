@@ -34,7 +34,6 @@ const KEY_TYPES = {
   'affected.test': STRING,
   'affected.match': ['word', 'module'],
   'affected.mandatory': BOOL,
-  'affected.dependents': BOOL,
   'affected.conformance': STRING,
   pin_test_args: LIST,
   suite: LIST,

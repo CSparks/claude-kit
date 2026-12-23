@@ -1,6 +1,7 @@
 // framework-profile.mjs — orient flags for a game that skips the framework's build defaults (KIT-T690):
 //   FRAMEWORK DEV PROFILE        the root Cargo.toml has no dev fast tier for framework crates the game builds
-//   FRAMEWORK CONFORMANCE        the broker never runs the framework conformance test the framework names
+//   FRAMEWORK CONFORMANCE        the broker config does not name the conformance test the framework names, so a landing with
+//                                its own test list skips it even when the change maps to it
 // The profile check is the framework's own: `<framework>/scripts/dev-profile.mjs` exports
 // `missingFastTier(gameRoot, frameworkRustDir)`; the kit holds no second copy of the crate scan.
 // Fails open: no script, no Cargo.toml, a throwing script, or no broker config means no lines.
@@ -20,7 +21,7 @@ import { frameworkRoots } from './q-framework.mjs';
 
 const SHOWN = 6;
 const PROFILE_HEADER = '--- FRAMEWORK DEV PROFILE: the root Cargo.toml lacks the dev fast tier for framework crates (each builds at opt-level 3 on every pin) ---';
-const CONFORMANCE_HEADER = '--- FRAMEWORK CONFORMANCE NOT WIRED: broker.affected.conformance is unset, so no landing runs the framework defaults test ---';
+const CONFORMANCE_HEADER = '--- FRAMEWORK CONFORMANCE NOT WIRED: broker.affected.conformance is unset, so a landing with its own test list skips the framework defaults test even when its change maps to it ---';
 
 async function defaultMissing(root, dir) {
   const script = join(dir, 'scripts', 'dev-profile.mjs');
@@ -43,7 +44,7 @@ export async function fastTierMissing(root, { frameworks = frameworkRoots, missi
 const brokerConfigured = (text) => /^broker:/m.test(text);
 const conformanceSet = (text) => /^\s+conformance:\s*\S/m.test(text);
 
-/** Frameworks that name a conformance test while the game's broker config does not run one. */
+/** Frameworks that name a conformance test while the game's broker config names none. */
 export function conformanceUnwired(root, { named = frameworksFor } = {}) {
   const file = join(root, '.ai', 'config.yml');
   if (!existsSync(file)) return [];

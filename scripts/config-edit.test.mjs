@@ -81,11 +81,11 @@ try {
 
   ok('creates the missing parent blocks, typed bools and numbers unquoted', () => {
     const root = project('ids:\n  key: "X"\n');
-    setConfigKey(root, 'broker.affected.dependents', ['false']);
+    setConfigKey(root, 'broker.affected.mandatory', ['true']);
     setConfigKey(root, 'broker.batch', ['4']);
-    assert.equal(read(root), 'ids:\n  key: "X"\nbroker:\n  affected:\n    dependents: false\n  batch: 4\n');
+    assert.equal(read(root), 'ids:\n  key: "X"\nbroker:\n  affected:\n    mandatory: true\n  batch: 4\n');
     const cfg = readBrokerConfig(root);
-    assert.deepEqual([cfg.affected.dependents, cfg.batch], [false, 4]);
+    assert.deepEqual([cfg.affected.mandatory, cfg.batch], [true, 4]);
   });
 
   ok('a non-broker key is written untyped-checked and read back by get', () => {

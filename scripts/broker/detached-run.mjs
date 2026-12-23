@@ -9,8 +9,8 @@
 //   builds --run "<command>" [--out <file>] [--limit <s> --why "<reason>"] [--timeout <s> --tool-timeout <s>]
 //       the run is stopped after RUN_LIMIT_S.DEFAULT s of running; the time its builds wait in the build queue is counted apart,
 //       only while every live build of the run waits (run-waiting.mjs, KIT-T2110)
-//       (run-limit-clock.mjs) and a build of the run waits there up to that same limit (KIT-T1804); a wait summed past the 5-minute
-//       ceiling is filed once as a kit bug and a queued run says so in `builds --result` (run-queue-wait.mjs, KIT-T2065); a run known to be longer raises it up to RUN_LIMIT_S.MAX with a reason,
+//       (run-limit-clock.mjs) and a build of the run waits there up to that same limit (KIT-T1804); a queued run says so in
+//       `builds --result` (run-queue-wait.mjs, KIT-T2065); a run known to be longer raises it up to RUN_LIMIT_S.MAX with a reason,
 //       which the record, describeRun and its finished.log line carry (KIT-T1377)
 //       the command runs in the directory the call starts in (the project root); the source-shell gate accepts only this
 //       surface: --out under target/ or the scratchpad, numbers for the three time flags, no other flag (a --cwd is refused:
@@ -56,7 +56,7 @@ import { withPushGate } from './push-gate.mjs';
 import { waitWindow } from './wait-limits.mjs';
 import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, WAITING_ENV, neverStarted } from './queue-timeout.mjs';
 import { limitClock } from './run-limit-clock.mjs';
-import { queueWaitWatch, queuedText } from './run-queue-wait.mjs';
+import { queuedText } from './run-queue-wait.mjs';
 import { readWaiting } from './run-waiting.mjs';
 import { windowEnv } from './run-window.mjs';
 
@@ -215,7 +215,6 @@ async function work(path) {
   let timedOut = false;
   let recovered = '';
   const clock = limitClock({ limitMs: record.limitS * MS_PER_SECOND, waiting: () => readWaiting(waitingMarker).waiting });
-  const queueCheck = queueWaitWatch(record);
   let shownWaitedS = 0;
   const timer = setInterval(() => {
     if (clock.tick()) {
@@ -223,7 +222,6 @@ async function work(path) {
       killTree(child.pid);
       appendFileSync(record.out, releasedLine(releaseKilledGitLocks({ cwd: record.cwd, sinceMs: Date.parse(record.startedAt) })));
     }
-    queueCheck(clock.waitedMs());
     if (!timedOut && clock.waitedS() !== shownWaitedS) {
       shownWaitedS = clock.waitedS();
       writeRecord(path, { ...record, waitedS: shownWaitedS });

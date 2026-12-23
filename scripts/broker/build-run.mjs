@@ -9,8 +9,7 @@
 // it starts, and on Windows it gets the priority the build was called with.
 // Anything that does not compile, and a tool started by a build that already holds cores (CLAUDE_KIT_BUILD_HELD),
 // runs untouched. A build queued past MAX_WAIT_S exits EXIT_QUEUED with one line naming who holds the cores, from which
-// root and for how long, then the readout; never waits in silence. A hold past the 5-minute ceiling is filed once as a
-// kit bug (build-long-hold.mjs). A held build that reaches its test run phase has its hold shrunk to what the tests use
+// root and for how long, then the readout; never waits in silence. A held build that reaches its test run phase has its hold shrunk to what the tests use
 // (build-phase.mjs), so the cores it no longer compiles on go to the next build; a `cargo test` also switches the phase at
 // cargo's own `Running <binary>` and `Doc-tests` lines (test-run-phase.mjs, KIT-T1673), and on Windows a `cargo test` or `cargo run`
 // starts each binary as a copy so another writer's relink of it is never locked out (test-exe-copy.mjs, KIT-T1677, KIT-T1709). The hold records the paths the build
@@ -32,9 +31,8 @@ import { acquireBuildSlot } from './build-slot.mjs';
 import { classify } from './build-classify.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
-import { freeCores, limits, liveHolds, snapshot } from './build-slot-store.mjs';
+import { freeCores, limits, snapshot } from './build-slot-store.mjs';
 import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
-import { flagLongHolds } from './build-long-hold.mjs';
 import { PHASE_POLL_MS, phaseWatch } from './build-phase.mjs';
 import { HELD_ENV, heldEnv } from './build-env.mjs';
 import { cargoConfigJobs } from './cargo-config-jobs.mjs';
@@ -132,7 +130,6 @@ async function runGated(real, tool, args, verdict, cwd) {
   };
   const slot = acquireBuildSlot(`${tool} ${verdict.sub}`, { jobs: requested, elastic: true, force: true, label, cwd, shouldCancel, meta, onParked });
   clearWaiting();
-  await flagLongHolds(liveHolds());
   if (slot.cancelled) {
     const state = snapshot();
     process.stderr.write(`${holderLine(state)}${formatSnapshot(state)}\n${queuedGiveUpLine(maxWaitMs / 1000)}\n`);

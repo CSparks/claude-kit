@@ -75,9 +75,7 @@ function runCommands(cfg, job, cwd, hooks) {
 // A landing that reuses a check-only run still compiles under the check and affected gates (KIT-T677, KIT-T1115): the
 // check-only run's own commands may build only the targets they name. Compile checks only, never a test.
 function compileCheckMissing(cfg, job, cwd, reused, files) {
-  if (cfg.landGate === 'full') return [];
-  const wanted = cfg.landGate === 'check' ? landChecks(cfg, cwd, files) : [cfg.affected.check];
-  const missing = wanted.filter((cmd) => !reused.commands.some((c) => c.cmd === cmd));
+  const missing = landChecks(cfg, cwd, files).filter((cmd) => !reused.commands.some((c) => c.cmd === cmd));
   return missing.length ? runCommands(cfg, { ...job, commands: missing }, cwd, { baseline: () => null }) : [];
 }
 
@@ -141,7 +139,7 @@ export function processPatch(cfg, job, repo, opts = {}) {
     const gated = wantsGate && !reused ? landGate(cfg, cwd, job, plan.files) : null;
     const prebuild = gateRun && !reused ? prebuildCommand(repo, cwd, plan.files) : null;
     const scoped = job.autoPin && !gated && !reused ? scopePin(cfg, cwd, jobCommands(cfg, job), pins.filter((p) => !p.implicit)) : null;
-    const runJob = gated || scoped || prebuild ? { ...job, commands: withPrebuild(gated ? gated.commands : scoped ? scoped.commands : jobCommands(cfg, job), prebuild) } : job;
+    const runJob = gated || scoped || prebuild ? { ...job, ...(gated ? { exactCommands: true } : {}), commands: withPrebuild(gated ? gated.commands : scoped ? scoped.commands : jobCommands(cfg, job), prebuild) } : job;
     const note = scoped ? scoped.note : null;
     const selection = gated ? gated.selection : null;
     ph.enter('run');

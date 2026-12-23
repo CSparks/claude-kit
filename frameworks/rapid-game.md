@@ -56,4 +56,5 @@ bump is one rapid-game ticket that moves the set together.
 them: a CHOICES.toml row's `bypass = [...]` patterns make orient print FRAMEWORK DEFAULT BYPASSED for a game that skips the
 default-on builder; the front matter key `conformance: <test target>` makes every rendering/perf/asset/streaming brief name
 that rg-testkit conformance test (dispatch check `conformance-named`); and `broker.affected.conformance` in the game's
-`.ai/config.yml` runs it in every landing that touches Rust source or a manifest. Add the front matter key when the test exists.
+`.ai/config.yml` adds it to a landing whose change maps to that test (never to every landing, KIT-D211). Add the front matter
+key when the test exists.

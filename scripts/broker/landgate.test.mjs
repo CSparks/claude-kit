@@ -62,7 +62,7 @@ test('an affected landing runs the check and the mapped tests, drops the suite, 
   try {
     const r = t.land(CAMERA, [t.suiteCmd]);
     assert.equal(r.status, 'landed', JSON.stringify(r));
-    assert.deepEqual(t.ran(), ['CHECK', 'TEST -p app --lib --test alpha'], 'the gate; the suite waits for the maintainer\'s approval (KIT-D160)');
+    assert.deepEqual(t.ran(), ['CHECK -p app', 'TEST -p app --lib --test alpha'],'the gate; the suite waits for the maintainer\'s approval (KIT-D160)');
     assert.deepEqual(r.selection.dropped, [t.suiteCmd]);
     assert.deepEqual(r.selection.reasons, [{ path: 'crates/app/src/camera.rs', crate: 'app', picks: ['--lib', '--test alpha'] }]);
     const body = g(['log', '-1', '--pretty=%B'], t.s.root);
@@ -85,12 +85,21 @@ test('negative: land_gate full runs the job commands as given, and an unmapped .
   } finally { stray.done(); }
 });
 
+test('a landing whose gate chooses no command runs none, not verify_default', () => {
+  const t = crateFixture('affected');
+  try {
+    const r = t.land('*** write notes.md\nx\n', []);
+    assert.equal(r.status, 'landed', JSON.stringify(r));
+    assert.deepEqual(t.ran(), []);
+  } finally { t.done(); }
+});
+
 test('a landing that deletes a bin and a test runs no target for them (KIT-T475)', () => {
   const t = crateFixture('affected');
   try {
     const r = t.land('*** delete crates/app/src/bin/probe.rs\n*** delete crates/app/tests/beta.rs\n', [t.suiteCmd]);
     assert.equal(r.status, 'landed', JSON.stringify(r));
-    assert.deepEqual(t.ran(), ['CHECK'], 'no --bin probe, no --test beta');
+    assert.deepEqual(t.ran(), ['CHECK -p app'], 'no --bin probe, no --test beta');
     assert.deepEqual(r.selection.reasons.map((x) => x.picks), [[], []]);
   } finally { t.done(); }
 });

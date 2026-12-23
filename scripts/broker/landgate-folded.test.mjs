@@ -37,39 +37,40 @@ function layout() {
   return dir;
 }
 
-const cfg = () => ({ landGate: 'affected', suite: ['cargo test'], affected: { check: 'CHECK', test: 'cargo test', match: 'word', mandatory: false, dependents: false } });
+const cfg = () => ({ landGate: 'affected', suite: ['cargo test'], affected: { check: 'CHECK', test: 'cargo test', match: 'word', mandatory: false } });
+const CHECK = 'CHECK -p app';
 const files = (...paths) => new Map(paths.map((p) => [`crates/app/${p}`, { text: 'x' }]));
 const gate = (dir, ...paths) => landGate(cfg(), dir, { commands: [] }, files(...paths)).commands;
 
 test('a changed module file runs its own module, and the modules that name it, in one filtered command', () => {
   const dir = layout();
   try {
-    assert.deepEqual(gate(dir, 'tests/race/step_flow.rs'), ['CHECK', 'cargo test -p app --test race -- step_flow:: grid::']);
+    assert.deepEqual(gate(dir, 'tests/race/step_flow.rs'), [CHECK,'cargo test -p app --test race -- step_flow:: grid::']);
   } finally { cleanup(dir); }
 });
 
 test('a changed src module picks the flat target whole and only the folded modules that name it', () => {
   const dir = layout();
   try {
-    assert.deepEqual(gate(dir, 'src/race/step.rs'), ['CHECK', 'cargo test -p app --lib --test flat', 'cargo test -p app --test race -- step_flow::']);
+    assert.deepEqual(gate(dir, 'src/race/step.rs'), [CHECK,'cargo test -p app --lib --test flat', 'cargo test -p app --test race -- step_flow::']);
   } finally { cleanup(dir); }
 });
 
 test('the binary root, a non-module file of the area and a path-included shared dir run the whole binary', () => {
   const dir = layout();
   try {
-    assert.deepEqual(gate(dir, 'tests/race/main.rs'), ['CHECK', 'cargo test -p app --test race']);
-    assert.deepEqual(gate(dir, 'tests/race/notes.json'), ['CHECK', 'cargo test -p app --test race']);
-    assert.deepEqual(gate(dir, 'tests/common/mod.rs'), ['CHECK', 'cargo test -p app --test other']);
+    assert.deepEqual(gate(dir, 'tests/race/main.rs'), [CHECK, 'cargo test -p app --test race']);
+    assert.deepEqual(gate(dir, 'tests/race/notes.json'), [CHECK, 'cargo test -p app --test race']);
+    assert.deepEqual(gate(dir, 'tests/common/mod.rs'), [CHECK, 'cargo test -p app --test other']);
   } finally { cleanup(dir); }
 });
 
 test('negative controls: the whole binary absorbs its own filters; a module no test names runs nothing extra', () => {
   const dir = layout();
   try {
-    assert.deepEqual(gate(dir, 'tests/race/main.rs', 'tests/race/step_flow.rs'), ['CHECK', 'cargo test -p app --test race']);
-    assert.deepEqual(gate(dir, 'src/ui/hud.rs'), ['CHECK', 'cargo test -p app --lib', 'cargo test -p app --test ui -- hud_layout::']);
-    assert.deepEqual(gate(dir, 'src/misc/orphan.rs'), ['CHECK', 'cargo test -p app --lib'], 'no test names it: the lib alone');
+    assert.deepEqual(gate(dir, 'tests/race/main.rs', 'tests/race/step_flow.rs'), [CHECK, 'cargo test -p app --test race']);
+    assert.deepEqual(gate(dir, 'src/ui/hud.rs'), [CHECK, 'cargo test -p app --lib', 'cargo test -p app --test ui -- hud_layout::']);
+    assert.deepEqual(gate(dir, 'src/misc/orphan.rs'), [CHECK, 'cargo test -p app --lib'],'no test names it: the lib alone');
     assert.deepEqual(splitSpecs(new Set(['--lib', '--test race', '--test race -- grid::', '--test ui -- hud_layout::'])), { plain: ['--lib', '--test race'], areas: new Map([['ui', ['hud_layout::']]]) });
   } finally { cleanup(dir); }
 });

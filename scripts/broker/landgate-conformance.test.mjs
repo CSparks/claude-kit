@@ -1,52 +1,66 @@
-// landgate-conformance.test.mjs — `affected.conformance` is the framework conformance test: it joins every landing that touches
-// Rust source or a manifest (mapped or not), and nothing else (KIT-T690).
+// landgate-conformance.test.mjs — `affected.conformance`, the framework conformance test, joins a landing only when the
+// change maps to the test target it names, and runs once (KIT-T690, KIT-D211).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { normalizeBroker } from './config.mjs';
+import { dirname, join } from 'node:path';
 import { landGate } from './landgate.mjs';
-import { fixture, g } from './patchkit.mjs';
+import { cleanup, tempDir } from './testkit.mjs';
 
 const CONFORMANCE = 'cargo t -p app --test conformance';
-const FILES = { 'crates/app/Cargo.toml': '[package]\nname = "app"\n', 'crates/app/src/camera.rs': 'x\n', 'crates/app/src/lib.rs': 'pub mod camera;\n', 'crates/app/tests/alpha.rs': 'use app::camera;\n' };
+const LAYOUT = {
+  'Cargo.toml': '[workspace]\nmembers = ["crates/app"]\n',
+  'crates/app/Cargo.toml': '[package]\nname = "app"\n',
+  'crates/app/src/lib.rs': '',
+  'crates/app/src/camera.rs': '',
+  'crates/app/src/sound.rs': '',
+  'crates/app/tests/conformance.rs': 'use app::camera;\n',
+};
 
-function gated(conformance) {
-  const s = fixture();
-  for (const [p, t] of Object.entries(FILES)) { mkdirSync(join(s.root, p, '..'), { recursive: true }); writeFileSync(join(s.root, p), t); }
-  g(['add', '-A', 'crates'], s.root);
-  g(['commit', '-m', 'crate'], s.root);
-  const affected = { check: 'cargo check --workspace --all-targets', test: 'cargo t', ...(conformance ? { conformance } : {}) };
-  const cfg = normalizeBroker(s.root, { repos: [{ name: 'app', path: '.', main: 'main', remote: 'origin' }], verify_default: ['cargo t'], land_gate: 'affected', affected });
-  const run = (paths) => landGate(cfg, s.root, { commands: [] }, new Map(paths.map((p) => [p, { text: 'changed\n' }])));
-  return { s, run };
+function layout() {
+  const dir = tempDir('landgate-conf-');
+  for (const [p, text] of Object.entries(LAYOUT)) {
+    mkdirSync(dirname(join(dir, p)), { recursive: true });
+    writeFileSync(join(dir, p), text);
+  }
+  return dir;
 }
 
-test('a landing that touches a mapped Rust file runs the conformance test last, once', () => {
-  const t = gated(CONFORMANCE);
+function run(landMode, path, commands = [], conformance = CONFORMANCE) {
+  const dir = layout();
+  const cfg = { landGate: landMode, patchCheck: 'touched', suite: ['cargo test'], verifyDefault: [], affected: { check: 'CHECK', test: 'cargo test', match: 'word', mandatory: false, conformance } };
   try {
-    const { commands } = t.run(['crates/app/src/camera.rs']);
-    assert.equal(commands.at(-1), CONFORMANCE);
-    assert.equal(commands.filter((c) => c === CONFORMANCE).length, 1);
-  } finally { t.s.done(); }
+    return (landGate(cfg, dir, { commands }, new Map([[path, { text: 'x' }]])) || { commands }).commands;
+  } finally { cleanup(dir); }
+}
+
+const count = (commands) => commands.filter((c) => c === CONFORMANCE).length;
+const OWN = 'cargo test -p app --test unit';
+
+test('a change that maps to the conformance target runs it once', () => {
+  assert.deepEqual(run('affected', 'crates/app/src/camera.rs'), ['CHECK -p app', 'cargo test -p app --lib --test conformance'], 'the mapped run is the conformance run');
+  assert.equal(count(run('affected', 'crates/app/src/camera.rs', [OWN])), 1, 'a job with its own list');
+  assert.equal(count(run('check', 'crates/app/src/camera.rs')), 1, 'the check gate');
 });
 
-test('an unmapped Rust path still runs the job commands plus the conformance test', () => {
-  const t = gated(CONFORMANCE);
-  try {
-    const out = t.run(['elsewhere/new_module.rs']);
-    assert.deepEqual(out.commands, ['cargo t', CONFORMANCE]);
-  } finally { t.s.done(); }
+test('a change that does not map to it runs none', () => {
+  for (const mode of ['affected', 'check']) {
+    assert.equal(count(run(mode, 'crates/app/src/sound.rs', [OWN])), 0, mode);
+    assert.equal(count(run(mode, 'elsewhere/new_module.rs', [OWN])), 0, `${mode}: a path the map cannot place`);
+  }
+  assert.ok(!run('affected', 'crates/app/src/sound.rs').some((c) => c.includes('conformance')));
 });
 
-test('negative controls: no conformance configured, or a change with no Rust source or manifest, adds nothing', () => {
-  const off = gated(null);
-  const on = gated(CONFORMANCE);
-  try {
-    assert.ok(!off.run(['crates/app/src/camera.rs']).commands.includes(CONFORMANCE), 'unset');
-    assert.equal(off.run(['elsewhere/new_module.rs']), null, 'unset: an unmapped path falls back to the job commands as before');
-    const docs = on.run(['crates/app/README.md']);
-    assert.ok(!docs || !docs.commands.includes(CONFORMANCE), 'a docs change');
-  } finally { off.s.done(); on.s.done(); }
+test('a job that names it runs it once', () => {
+  for (const mode of ['affected', 'check']) {
+    assert.equal(count(run(mode, 'crates/app/src/sound.rs', [CONFORMANCE])), 1, mode);
+    assert.equal(count(run(mode, 'crates/app/src/camera.rs', [CONFORMANCE])), 1, `${mode}, mapped too`);
+  }
+  const spelled = 'cargo test -p app --test conformance';
+  assert.deepEqual(run('affected', 'crates/app/src/camera.rs', [spelled]), ['CHECK -p app', spelled], 'another spelling of the same target');
+});
+
+test('control: no conformance configured adds nothing', () => {
+  assert.equal(count(run('affected', 'crates/app/src/camera.rs', [OWN], null)), 0);
 });

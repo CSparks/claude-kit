@@ -1,7 +1,5 @@
-// landgate-linked.test.mjs — a landing in a superproject that touches a submodule's crates runs the job's own tests, the
-// check and the conformance test, not the whole test run of every crate depending on them in the submodule's own workspace
-// (KIT-T860): that command unifies features apart from the job's own command and recompiles the framework cold.
-// The superproject's dependents and a framework-own landing keep the KIT-D110 dependents run.
+// landgate-linked.test.mjs — a landing that touches a submodule's crates checks them in the submodule's own workspace and
+// runs the job's own tests; no crate depending on them is compiled or tested (KIT-D211).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,44 +36,43 @@ const cfg = {
   landGate: 'affected',
   suite: ['cargo test'],
   repos: [{ name: 'game', path: '.', submodule: false }, { name: 'fw', path: 'fw', submodule: true }],
-  affected: { check: 'CHECK', test: 'cargo test', match: 'word', mandatory: false, dependents: true, conformance: 'CONFORMANCE' },
+  affected: { check: 'CHECK', test: 'cargo test', match: 'word', mandatory: false },
 };
 const files = (...paths) => new Map(paths.map((p) => [p, { text: 'x' }]));
 const FRAMEWORK_TEST = 'cd fw/rust && cargo test -p fw-base --test unit';
 const GAME_TEST = 'cargo test -p game --test bike';
 
-test('a landing that touches only the submodule runs the check, the job tests and the conformance test', () => {
+const FW_CHECK = 'cd fw/rust && CHECK -p fw-base';
+
+test('a landing that touches only the submodule checks its crate there and runs the job tests', () => {
   const dir = tree();
   try {
     const gate = landGate(cfg, dir, { commands: [FRAMEWORK_TEST] }, files('fw/rust/base/src/lib.rs'));
-    assert.deepEqual(gate.commands, ['CHECK', FRAMEWORK_TEST, 'CONFORMANCE']);
-    assert.deepEqual(gate.selection.deferredDependents.sort(), ['fw-editor', 'fw-tool']);
+    assert.deepEqual(gate.commands, [FW_CHECK, FRAMEWORK_TEST]);
   } finally { cleanup(dir); }
 });
 
-test('a linked landing keeps the superproject dependents of its own crate and defers the submodule ones', () => {
+test('a linked landing checks each touched crate in its workspace and runs no dependent', () => {
   const dir = tree();
   try {
     const gate = landGate(cfg, dir, { commands: [GAME_TEST, FRAMEWORK_TEST] }, files('game/src/lib.rs', 'fw/rust/base/src/lib.rs'));
-    assert.deepEqual(gate.commands, ['CHECK', GAME_TEST, FRAMEWORK_TEST, 'cargo test -p racer', 'CONFORMANCE']);
-    assert.deepEqual(gate.selection.deferredDependents.sort(), ['fw-editor', 'fw-tool']);
+    assert.deepEqual(gate.commands, ['CHECK -p game', FW_CHECK, GAME_TEST, FRAMEWORK_TEST]);
   } finally { cleanup(dir); }
 });
 
-test('a landing with no job tests maps the submodule paths and still defers the submodule dependents', () => {
+test('a landing with no job tests maps the submodule paths and runs no dependent', () => {
   const dir = tree();
   try {
     const gate = landGate(cfg, dir, { commands: [] }, files('fw/rust/base/src/lib.rs'));
-    assert.ok(!gate.commands.some((c) => c.includes('fw-editor')), gate.commands.join(' | '));
-    assert.deepEqual(gate.selection.deferredDependents.sort(), ['fw-editor', 'fw-tool']);
+    assert.deepEqual(gate.commands, [FW_CHECK, 'cd fw/rust && cargo test -p fw-base --lib']);
   } finally { cleanup(dir); }
 });
 
-test('control: a framework-own landing (cwd inside the submodule) keeps its dependents run', () => {
+test('a framework-own landing (cwd inside the submodule) runs no dependent either', () => {
   const dir = tree();
   try {
     const own = ['cd rust && cargo test -p fw-base --test unit'];
     const gate = landGate(cfg, join(dir, 'fw'), { commands: own }, files('rust/base/src/lib.rs'));
-    assert.deepEqual(gate.commands, ['CHECK', ...own, 'cd rust && cargo test -p fw-editor -p fw-tool', 'CONFORMANCE']);
+    assert.deepEqual(gate.commands, ['cd rust && CHECK -p fw-base', ...own]);
   } finally { cleanup(dir); }
 });
