@@ -4,7 +4,8 @@
 // Cargo calls this with the built binary and its arguments, in the binary's own working directory and environment; it runs a copy beside the
 // binary (same folder: the same DLLs and exe-relative paths) under a per-run name, so the built file is free at once, and
 // exits with the copy's exit code. The copy is deleted when it ends; copies a killed run left behind are deleted on the next
-// run, a copy still running is skipped.
+// run, a copy still running is skipped. A `cargo run` names in PROGRAM_PRIORITY_ENV the CPU priority its program gets in
+// place of the build's lowered one (KIT-T2214).
 // The same command runs a CMake test program by hand: test-exe-in-place-gate.mjs refuses the in-place start and prints it (KIT-T1802).
 //
 //   node test-exe-copy.mjs <test binary> [args...]
@@ -19,12 +20,14 @@
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { setPriority } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
 
 /** The cargo subcommands that start a built binary: the runner applies to each. */
 export const COPY_RUNNER_SUBS = new Set(['test', 'run']);
+export const PROGRAM_PRIORITY_ENV = 'CLAUDE_KIT_RUN_PRIORITY';
 const COPY_MARK = '.kitrun-';
 const EXIT_NOT_STARTED = 126;
 const EXIT_SIGNALLED = 101;
@@ -72,7 +75,16 @@ function sweepStaleCopies(dir) {
   }
 }
 
+// Takes this process to the handed-down priority before the program starts, so the program is born at it.
+function takeProgramPriority(env = process.env) {
+  const handed = env[PROGRAM_PRIORITY_ENV];
+  delete env[PROGRAM_PRIORITY_ENV];
+  if (handed === undefined) return;
+  try { setPriority(0, Number(handed)); } catch { /* priority is a courtesy */ }
+}
+
 function runCopy(exe, args) {
+  takeProgramPriority();
   sweepStaleCopies(dirname(exe));
   const copy = copyName(exe, `${process.pid}-${Date.now().toString(36)}`);
   try {

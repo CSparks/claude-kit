@@ -4,8 +4,9 @@
 //
 // A compiling invocation takes cores from the one budget every project shares (build-slot.mjs), starting on what
 // is free once a few cores are, or queues in arrival order. The tool then runs with every parallelism setting
-// (-j, CARGO_BUILD_JOBS, RUST_TEST_THREADS, NEXTEST_TEST_THREADS) cut to the cores it holds, at lowered CPU priority
-// (lower still while a game runs). A program `cargo run` starts is not a build: the hold ends when it starts.
+// (-j, CARGO_BUILD_JOBS, RUST_TEST_THREADS, NEXTEST_TEST_THREADS) cut to the cores it holds, its whole process tree at
+// lowered CPU priority (lower still while a game runs). A program `cargo run` starts is not a build: the hold ends when
+// it starts, and on Windows it gets the priority the build was called with.
 // Anything that does not compile, and a tool started by a build that already holds cores (CLAUDE_KIT_BUILD_HELD),
 // runs untouched. A build queued past MAX_WAIT_S exits EXIT_QUEUED with one line naming who holds the cores, from which
 // root and for how long, then the readout; never waits in silence. A hold past the 5-minute ceiling is filed once as a
@@ -22,7 +23,7 @@
 // cargo never links a binary built from other source: cargo frees a crate by mtime alone.
 
 import { spawn } from 'node:child_process';
-import { availableParallelism, constants, setPriority } from 'node:os';
+import { availableParallelism, constants, getPriority, setPriority } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
@@ -31,7 +32,7 @@ import { acquireBuildSlot } from './build-slot.mjs';
 import { classify } from './build-classify.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
-import { freeCores, liveHolds, snapshot } from './build-slot-store.mjs';
+import { freeCores, limits, liveHolds, snapshot } from './build-slot-store.mjs';
 import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
 import { flagLongHolds } from './build-long-hold.mjs';
 import { PHASE_POLL_MS, phaseWatch } from './build-phase.mjs';
@@ -44,7 +45,7 @@ import { foreignTarget, foreignTargetText } from './target-owner.mjs';
 import { shimConfigWarnings } from './manifest-config.mjs';
 import { START_WAIT_MS, START_WAIT_S } from './write-window.mjs';
 import { watchTestOutput } from './test-run-phase.mjs';
-import { COPY_RUNNER_SUBS, withCopyRunner } from './test-exe-copy.mjs';
+import { COPY_RUNNER_SUBS, PROGRAM_PRIORITY_ENV, withCopyRunner } from './test-exe-copy.mjs';
 import { EXIT_QUEUED, clearWaiting, markWaiting, notBuiltLine, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
 import { MAX_DEPTH, deeper, findReal as findRealTool, shimDepth } from './shim-path.mjs';
 
@@ -80,8 +81,16 @@ function start(real, args, env, stdio) {
   }
 }
 
-function lowerPriority(child, game) {
-  try { setPriority(child.pid, game ? constants.priority.PRIORITY_LOW : constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* priority is a courtesy */ }
+function reprioritise(pid, value) {
+  try { setPriority(pid, value); } catch { /* priority is a courtesy */ }
+}
+
+// The tool is born lowered: a process takes a lowered priority only from a parent already at it, and the rustup proxy
+// starts the real cargo at once (KIT-T2214). Windows lets this process go back to its own level after the start.
+function startAt(level, real, args, env, stdio) {
+  const own = getPriority();
+  reprioritise(0, Math.max(own, level));
+  try { return start(real, args, env, stdio); } finally { reprioritise(0, own); }
 }
 
 function forwardUntilProgram(child, release) {
@@ -135,10 +144,18 @@ async function runGated(real, tool, args, verdict, cwd) {
   if (requested > cores) process.stderr.write(`[build-budget] ${tool} asked for ${requested} cores, running on ${cores}\n`);
   const env = deeper({ ...process.env, ...heldEnv(process.env, cores) });
   // A cargo test or cargo run on Windows starts the built binary as a copy, so its file is free for another writer's relink (KIT-T1677, KIT-T1709).
-  const runArgs = tool === 'cargo' && COPY_RUNNER_SUBS.has(verdict.sub) ? withCopyRunner(clampJobs(args, cores), { cwd, env }) : clampJobs(args, cores);
-  const child = start(real, runArgs, env, ['inherit', 'inherit', verdict.runs || verdict.tests ? 'pipe' : 'inherit']);
+  const clamped = clampJobs(args, cores);
+  const runArgs = tool === 'cargo' && COPY_RUNNER_SUBS.has(verdict.sub) ? withCopyRunner(clamped, { cwd, env }) : clamped;
+  const level = limits().game ? constants.priority.PRIORITY_LOW : constants.priority.PRIORITY_BELOW_NORMAL;
+  // On Windows the copy runner puts the program of a `cargo run` back at this priority. A run without it (the project has
+  // its own runner) could not be put back, so only the started process is lowered, once it is running.
+  const restores = verdict.runs && runArgs !== clamped;
+  const lateOnly = verdict.runs && !restores && process.platform === 'win32';
+  if (restores) env[PROGRAM_PRIORITY_ENV] = String(getPriority());
+  const stdio = ['inherit', 'inherit', verdict.runs || verdict.tests ? 'pipe' : 'inherit'];
+  const child = lateOnly ? start(real, runArgs, env, stdio) : startAt(level, real, runArgs, env, stdio);
   if (!child) { slot.release(); return EXIT_NOT_STARTED; }
-  lowerPriority(child, snapshot().game);
+  if (lateOnly) reprioritise(child.pid, level);
   if (verdict.runs) forwardUntilProgram(child, () => slot.release());
   else if (verdict.tests) {
     watchTestOutput(child.stderr, {
