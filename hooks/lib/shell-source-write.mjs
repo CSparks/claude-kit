@@ -54,7 +54,7 @@ export function shellSourceWrites(command, { readScript = readTempScript, tempDi
   if (hits.length) return hits;
   const options = { shell, isSource: (path) => Boolean(hit(path)) };
   const reason = fedWriteTrigger(command, options) || givenWriteTrigger(command, options);
-  return reason ? [ambiguous({ reason, at: 0, span: String(command).slice(0, SPAN_LENGTH), trigger: 'the code the interpreter is handed' })] : hits;
+  return reason ? [ambiguous({ reason, code: true, at: 0, span: String(command).slice(0, SPAN_LENGTH), trigger: 'the code the interpreter is handed' })] : hits;
 }
 
 /** The first hit no destination can lift, or null: what a scan alone proves. */

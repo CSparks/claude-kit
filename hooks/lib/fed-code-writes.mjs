@@ -36,6 +36,9 @@ const QUOTED_PARTS = /("(?:[^"\\]|\\.)*")|'[^']*'/g;
 const PERL_WRITE = /\b(?:rename|unlink|copy|move|cp|mv|truncate|symlink|link|mkdir|rmdir|system|exec|qx|eval|do|require|use|rmtree|remove_tree|syswrite|sysopen)\b|::|->|`/;
 const PERL_PRAGMA = /\buse\s+(?:strict|warnings|utf8)\s*;/g;
 const GROUP_END = /^(?:\}|\)|done|fi|esac)$/;
+// A whole perl program that only matches and prints: a pattern with no interpolation and no brace, so no code runs in
+// it, under `print if`, `unless` or `&& print`. Arrows and colons inside such a pattern are text.
+const PERL_MATCH_ONLY = /^\s*(?:(?:print|next|last)\s+)?(?:(?:if|unless)\s+)?!?\/(?:[^\/\\$@{\n]|\\.|\$(?=\/))*\/[imsxg]*\s*(?:(?:&&|and)\s*print\s*)?;?\s*$/;
 const PERL_OPEN = /\bopen\b/g;
 const PERL_READ_OPEN = /\bopen\s*\(?\s*(?:my\s+)?\$?\w+\s*,\s*(['"])<(?![+])[^'"|]*\1/g;
 const PYTHON_OPEN = /\bopen\s*\(\s*(['"])([^'"\\]*)\1\s*,\s*(['"])[rbtU]*[wax+][bt+]*\3/g;
@@ -99,6 +102,7 @@ export const filledIn =(raw) => EXPANDS.test(raw.replace(QUOTED_PARTS, (_, doubl
 // Why `code`, fed to the interpreter named `interpreter`, may write source; `isSource` judges one path.
 export function judged(code, interpreter, isSource) {
   if (/perl/i.test(interpreter)) {
+    if (PERL_MATCH_ONLY.test(code)) return '';
     const unread = count(code, PERL_OPEN) > count(code, PERL_READ_OPEN);
     return unread || PERL_WRITE.test(code.replace(PERL_PRAGMA, ' ')) ? 'fed perl code may write, run a program or load code' : '';
   }
