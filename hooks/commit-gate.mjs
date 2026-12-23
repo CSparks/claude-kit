@@ -28,6 +28,7 @@ import { pinCiteMessage, pinCiteProblems } from './lib/pin-cite.mjs';
 import { pinRestoreMessage, pinRestoreProblems } from './lib/pin-restore.mjs';
 import { overlaps } from './lib/path-overlap.mjs';
 import { isGeneratedPath } from './lib/source-path.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CODE = new Set(
   'ts tsx js jsx mjs cjs rs py go java rb php cs swift kt c cc cpp cxx h hpp css scss sass less vue svelte sql'.split(' '),
@@ -42,6 +43,7 @@ const HOLD_NOTES = {
 };
 const COMMIT_FOREIGN_ESCAPE = /\[commit-foreign:\s*[^\]\s][^\]]*\]/i;
 const ADD_SUBCOMMANDS = ['add', 'stage'];
+const fault = (check, error) => checkFault('commit-gate', check, error);
 
 const p = await payload();
 const command = (p.tool_input && p.tool_input.command) || '';
@@ -168,8 +170,8 @@ try {
     const paths = unread ? lines(git(['-C', root, 'diff', '--cached', '--name-only'])) : changed;
     logStagedProvenance({ root, paths, fromWorktree: unread ? () => false : fromWorktree, session: p.session_id });
   });
-} catch {
-  /* a report that cannot load is dropped */
+} catch (e) {
+  await fault('staged-provenance', e);
 }
 
 // KIT-T1363: a commit that moves a submodule pointer names the sha it records; the pin-sha ignore key lifts it.
@@ -189,8 +191,8 @@ try {
     process.stderr.write(pinRestoreMessage(restored, excludeFooter('pin-restore')));
     process.exit(2);
   }
-} catch {
-  /* the pin checks are best-effort — never wedge a commit on a git error */
+} catch (e) {
+  await fault('submodule-pin', e);
 }
 
 // KIT-T706: a source file a shell call wrote by hand (hooks/hand-write-detect.mjs) stays out of a commit
@@ -215,8 +217,8 @@ try {
     );
     process.exit(2);
   }
-} catch {
-  /* the hand-write check is best-effort — never wedge a commit on a scan error */
+} catch (e) {
+  await fault('hand-write', e);
 }
 
 // KIT-T1912: `[staged-patch: <patch>]` names the hunks a bare commit takes; an index that differs from the patch refuses.
@@ -257,8 +259,8 @@ if (!foreignIntended) {
       );
       process.exit(2);
     }
-  } catch {
-    /* the foreign-path check is best-effort — never wedge a commit on a scan error */
+  } catch (e) {
+    await fault('foreign-path', e);
   }
 }
 
@@ -271,8 +273,8 @@ if (p.session_id && !foreignIntended) {
       process.stderr.write(foreignClaimMessage({ found, paths: changed, messageArg: messageFile ? `-F "${messageFile}"` : '-m "<message>"', footer: excludeFooter('commit-foreign') }));
       process.exit(2);
     }
-  } catch {
-    /* the claim check is best-effort — never wedge a commit on a scan error */
+  } catch (e) {
+    await fault('other-writer-claim', e);
   }
 }
 
@@ -287,8 +289,8 @@ if (p.session_id && spec.mode !== 'paths' && !foreignIntended) {
       process.stderr.write(unclaimedStagedMessage({ found, staged, messageArg: messageFile ? `-F "${messageFile}"` : '-m "<message>"', footer: excludeFooter('commit-foreign') }));
       process.exit(2);
     }
-  } catch {
-    /* the staged-claim check is best-effort — never wedge a commit on a scan error */
+  } catch (e) {
+    await fault('unclaimed-staged', e);
   }
 }
 
@@ -328,8 +330,8 @@ try {
     process.stderr.write(`\nBLOCKED: ${violation}\n` + excludeFooter('doc-tree'));
     process.exit(2);
   }
-} catch {
-  /* the doc-tree check is best-effort — never wedge a commit on a scan error */
+} catch (e) {
+  await fault('doc-tree', e);
 }
 
 // KIT-T2025: new public Rust functionality in a crate that keeps a test map needs a covering test in that map;
@@ -341,8 +343,8 @@ try {
     process.stderr.write(`\nBLOCKED: ${uncovered}\n` + excludeFooter('crate-test-coverage'));
     process.exit(2);
   }
-} catch {
-  /* the coverage check is best-effort — never wedge a commit on a scan error */
+} catch (e) {
+  await fault('crate-test-coverage', e);
 }
 
 // ID integrity: if this commit touches the markdown stores, refuse it when the
@@ -367,8 +369,8 @@ if (changed.some((f) => /(^|\/)(?:\.ai\/)?(?:tickets|decisions|notes|questions)\
       process.stderr.write(lines.join('\n'));
       process.exit(2);
     }
-  } catch {
-    /* integrity scan is best-effort — never wedge a commit on a scan error */
+  } catch (e) {
+    await fault('id-integrity', e);
   }
 }
 
@@ -387,8 +389,8 @@ try {
     process.stderr.write(lines.join('\n') + excludeFooter('directive-enforced'));
     process.exit(2);
   }
-} catch {
-  /* the directive scan is best-effort — never wedge a commit on a read/parse error */
+} catch (e) {
+  await fault('directive-enforced', e);
 }
 
 // EVIDENCE FLOOR (KIT-T061): a ticket reaching its CLOSING transition must cite test evidence
@@ -437,8 +439,8 @@ if (ticketChanges.length) {
       process.stderr.write(lines.join('\n'));
       process.exit(2);
     }
-  } catch {
-    /* evidence scan is best-effort — never wedge a commit on a read/parse error */
+  } catch (e) {
+    await fault('evidence-floor', e);
   }
 }
 
