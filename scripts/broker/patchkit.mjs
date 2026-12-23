@@ -25,6 +25,23 @@ export function fixture() {
   return { root, cfg, bare, done: () => { cleanup(root); cleanup(bareDir); } };
 }
 
+export const CRATE_SOURCE = 'crates/app/src/lib.rs';
+
+/** `envelope` over a file that lies in a crate. */
+export const crateEnvelope = (...blocks) => envelope(...blocks).replace('src.txt', CRATE_SOURCE);
+
+/** `fixture` plus the crate `app`: for a gate or precheck that acts only on a patch touching a crate. */
+export function crateFixture() {
+  const s = fixture();
+  mkdirSync(join(s.root, 'crates', 'app', 'src'), { recursive: true });
+  writeFileSync(join(s.root, 'crates', 'app', 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n');
+  writeFileSync(join(s.root, CRATE_SOURCE), 'alpha\nbeta\ngamma\n');
+  g(['add', 'crates'], s.root);
+  g(['commit', '-m', 'add crate'], s.root);
+  g(['push', 'origin', 'main'], s.root);
+  return s;
+}
+
 export const snapshot = (root) => ({
   status: g(['status', '--porcelain', '-uall'], root),
   src: readFileSync(join(root, 'src.txt'), 'utf8'),

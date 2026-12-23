@@ -1,19 +1,24 @@
-// pin-scope.mjs — the gate of an auto-pin job (KIT-T618, KIT-D104). A pin moves the consumer's gitlink and
-// used to run the consumer's whole verify. The pin delta (the files between the old and new gitlink) maps to
-// crates; the consumer's Cargo.lock says which of them it builds and which of its own crates depend on them.
-// The job runs the consumer's build check, plus the tests of those dependent crates, and the landing commit
-// says so. A pin outside the lock, or a workspace-level file, runs the build check alone.
+// pin-scope.mjs — what a submodule pin compiles in the consumer (KIT-T618, KIT-D211). The pin delta (the files between
+// the old and new gitlink) maps to the submodule's crates; the consumer's Cargo.lock says which of its own crates use
+// them. Those consumer crates are compiled, and no dependent's tests run. A delta file no crate owns (a workspace
+// manifest or lock) reaches every consumer crate that uses any crate of the submodule.
 //
-//   scopePin(cfg, cwd, commands, pins) -> { commands, note } | null     (pins: explicit pin sessions of the job)
+//   pinnedConsumers(cwd, pins) -> { crates: [name], note } | null   (pins: explicit pin sessions of the job; null: no
+//       Cargo.lock or a delta that cannot be read, so nothing narrower than the configured check is safe)
+//   scopePin(cfg, cwd, commands, pins) -> { commands, note } | null   the auto-pin gate under `land_gate: full`: the build
+//       form of the verify commands over the consumer crates reached
 //   changedCrates(subCwd, refs, files) -> { crates: Set, unmapped: [path] }
 //   buildOnly(commands) -> the build-check form of the verify commands, [] when none builds
 
 import { join } from 'node:path';
 import { dependentsOf, readLock } from './cargo-lock.mjs';
 import { git, showFiles } from './git.mjs';
+import { narrowed } from './narrow-check.mjs';
 
 const TEST_SUBS = new Set(['test', 't']);
 const BUILD_SUBS = new Set(['build', 'b', 'check', 'clippy']);
+const SCOPE_VALUE_FLAGS = new Set(['-p', '--package', '--test', '--bin', '--example', '--bench', '--exclude']);
+const SCOPE_FLAGS = new Set(['--lib', '--bins', '--tests', '--examples', '--benches', '--doc']);
 const IGNORED_DIR = /^(?:\.ai|\.claude|\.github|docs)\//;
 const DOCS = /\.(?:md|txt)$/i;
 const MANIFEST = /(?:^|\/)Cargo\.toml$/;
@@ -78,7 +83,8 @@ export function buildOnly(commands) {
 
 function deltaOf(cwd, pin) {
   const old = git(['rev-parse', `HEAD:${pin.path}`], cwd).out;
-  if (!old || old === pin.sha) return null;
+  if (!old) return null;
+  if (old === pin.sha) return { old, files: [] };
   const diff = git(['diff', '--name-only', '-z', old, pin.sha], pin.cwd);
   return diff.code === 0 ? { old, files: diff.out.split(String.fromCharCode(0)).filter(Boolean) } : null;
 }
@@ -88,40 +94,44 @@ export function submoduleCrates(subCwd, ref) {
   return new Set(packagesAt(subCwd, ref).values());
 }
 
-const testCommand = (commands) => commands.find((c) => /cargo\s+(?:test|t)(?:\s|$)/.test(c) && !/--no-run/.test(c));
-
-/**
- * The gate of an auto-pin job (KIT-D104, KIT-T618): the consumer's build check, plus the tests of the
- * consumer's own crates that depend on a changed crate in its Cargo.lock. Never the full verify.
- *   cfg.pinTestArgs (`pin_test_args`) is appended to the test run (a nextest profile without the GPU group).
- * A file no crate owns (a workspace manifest or lock) leaves the build check alone.
- */
-export function scopePin(cfg, cwd, commands, pins) {
+export function pinnedConsumers(cwd, pins) {
   const lock = readLock(join(cwd, 'Cargo.lock'));
-  const build = buildOnly(commands);
-  const base = testCommand(commands);
-  if (!pins.length || !build.length) return null;
+  if (!lock) return null;
   const moved = new Set();
+  const sub = new Set();
   let wide = false;
-  let sub = new Set();
   for (const pin of pins) {
     const delta = deltaOf(cwd, pin);
     if (!delta) return null;
     const { crates, unmapped } = changedCrates(pin.cwd, [pin.sha, delta.old], delta.files);
     wide = wide || unmapped.length > 0;
     for (const c of crates) moved.add(c);
-    sub = new Set([...sub, ...submoduleCrates(pin.cwd, pin.sha)]);
+    for (const c of submoduleCrates(pin.cwd, pin.sha)) sub.add(c);
   }
+  const reach = [...(wide ? new Set([...sub, ...moved]) : moved)].filter((c) => lock.has(c));
+  const crates = [...dependentsOf(lock, reach)].filter((n) => lock.get(n)?.local && !sub.has(n)).sort();
   const names = [...moved].sort();
-  const touched = names.length ? `pin delta touches ${names.join(', ')}` : 'pin delta touches no crate';
-  const inLock = lock ? names.filter((c) => lock.has(c)) : [];
-  const members = lock && base ? [...dependentsOf(lock, inLock)].filter((n) => lock.get(n)?.local && !sub.has(n)).sort() : [];
-  if (wide || !lock || !members.length) {
-    const why = wide ? 'a workspace-level file changed' : !lock ? 'no Cargo.lock to read'
-      : inLock.length ? `no consumer crate depends on ${inLock.join(', ')} (${touched})` : `no crate in this consumer's closure changed (${touched})`;
-    return { commands: build, note: `${why}; build check only` };
-  }
-  const args = (cfg.pinTestArgs || []).join(' ');
-  const test = `${base.replace(/\s+--no-fail-fast/, '')} ${members.map((m) => `-p ${m}`).join(' ')}${args ? ` ${args}` : ''}`;
-  return { commands: [...build, test], note: `${touched}; build check plus tests of ${members.join(', ')}` };
+  const delta = wide ? 'pin delta changes a workspace-level file' : names.length ? `pin delta touches ${names.join(', ')}` : 'pin delta touches no crate';
+  return { crates, note: `${delta}; ${crates.length ? `compile check of ${crates.join(', ')}` : 'no consumer crate uses it'}` };
+}
+
+// A build command with its own package, target and test-binary choice replaced by the named packages.
+function overCrates(command, names, lock) {
+  const toks = command.split(/\s+/);
+  const end = toks.indexOf('--');
+  const head = end === -1 ? toks : toks.slice(0, end);
+  const bare = head.filter((t, i) => !SCOPE_FLAGS.has(t) && !SCOPE_VALUE_FLAGS.has(t) && !SCOPE_VALUE_FLAGS.has(head[i - 1]));
+  return narrowed(bare.join(' '), names, { lock });
+}
+
+export function scopePin(cfg, cwd, commands, pins) {
+  const build = buildOnly(commands);
+  if (!pins.length || !build.length) return null;
+  const reached = pinnedConsumers(cwd, pins);
+  if (!reached) return { commands: build, note: 'no Cargo.lock or pin delta to read; whole build check' };
+  if (!reached.crates.length) return { commands: [], note: reached.note };
+  // A `cd <dir> &&` build runs in another workspace than the consumer crates belong to.
+  const own = build.filter((c) => !c.startsWith('cd '));
+  const lock = readLock(join(cwd, 'Cargo.lock'));
+  return { commands: [...new Set((own.length ? own : [cfg.affected.check]).map((c) => overCrates(c, reached.crates, lock)))], note: reached.note };
 }

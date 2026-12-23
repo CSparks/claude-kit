@@ -35,7 +35,6 @@ const KEY_TYPES = {
   'affected.match': ['word', 'module'],
   'affected.mandatory': BOOL,
   'affected.conformance': STRING,
-  pin_test_args: LIST,
   suite: LIST,
   suite_every: POSITIVE,
   nightly_at: 'clock',

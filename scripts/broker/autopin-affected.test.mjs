@@ -1,6 +1,5 @@
-// autopin-affected.test.mjs — a consumer on land_gate: affected refuses a pin-only job with no --test, so
-// the auto-pin must carry the consumer's own check; without it the pin was refused in a detached submit
-// nobody read, and the superproject never moved to the landed framework commit.
+// autopin-affected.test.mjs — an auto-pin names no command: its landing gate chooses what the pin compiles
+// (KIT-D211). Submit accepts that from an auto-pin alone; any other pin-only job must still name its check.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,28 +25,22 @@ function consumer(gate) {
 }
 const argsFor = (c) => pinSubmitArgs(c.t.root, { name: 'rapid-game' }, c.sha, { ticket: 'RG-T1', origin: 'j-origin' });
 
-test('an auto-pin to an affected-gate consumer carries that consumer\'s check and is accepted', () => {
+test('an auto-pin names no command and is accepted by an affected-gate consumer', () => {
   const c = consumer(true);
   try {
     const args = argsFor(c);
-    assert.deepEqual(args.slice(args.indexOf('--test'), args.indexOf('--test') + 2), ['--test', CHECK]);
+    assert.equal(args.includes('--test'), false);
     const out = buildPatchJob(c.cfg, parseFlags(args), '');
     assert.ok(out.job, JSON.stringify(out.error || out.result));
-    assert.deepEqual([out.job.commands, out.job.land, out.job.autoPin, out.job.pins.map((p) => p.sha)], [[CHECK], true, 'j-origin', [c.sha]]);
+    assert.deepEqual([out.job.commands, out.job.land, out.job.autoPin, out.job.pins.map((p) => p.sha)], [[], true, 'j-origin', [c.sha]]);
   } finally { c.t.done(); }
 });
 
-test('negative control: the same pin without a check is refused under the affected gate', () => {
+test('negative control: a pin that is not an auto-pin and names no check is refused under the affected gate', () => {
   const c = consumer(true);
   try {
-    const bare = argsFor(c).filter((a, i, all) => a !== '--test' && all[i - 1] !== '--test');
-    assert.equal(buildPatchJob(c.cfg, parseFlags(bare), '').error, SUITE_REFUSAL);
-  } finally { c.t.done(); }
-});
-
-test('a consumer on the full gate gets no --test: its verify_default is the check', () => {
-  const c = consumer(false);
-  try {
-    assert.equal(argsFor(c).includes('--test'), false);
+    const args = argsFor(c);
+    const manual = args.filter((a, i) => a !== '--auto-pin' && args[i - 1] !== '--auto-pin');
+    assert.equal(buildPatchJob(c.cfg, parseFlags(manual), '').error, SUITE_REFUSAL);
   } finally { c.t.done(); }
 });

@@ -6,11 +6,14 @@
 // A job that carries its own targeted commands (--test) runs those in place of the mapped tests (the affected set only
 // fills in for a job with none, or a suite-shaped one, unless `affected.mandatory` is set); the compile check of the
 // touched crates runs first either way (KIT-T677). A path the map cannot place (a root manifest or lockfile) adds no
-// compile check or test of its own: a change holding nothing else runs the job's commands less the suite runs.
+// compile check or test of its own: a change holding nothing else runs the job's commands less the suite runs. A job
+// that pins a submodule also compiles the consumer crates the pin reaches (pin-scope.mjs), with no tests of theirs.
 // A crate in a nested workspace (a submodule's `rust/`) is checked and tested with `cd <workspace> &&` in front.
 //
-// `landGate(cfg, cwd, job, files)` (the plan's Map path → { text }, text null = deleted) → null (run the job's commands as given) or
-//   { commands, selection: { reasons, dropped, unmapped? } }; `commands` is the whole list, an empty one runs nothing.
+// `landGate(cfg, cwd, job, files, pins?)` (the plan's Map path → { text }, text null = deleted; the job's explicit pin
+//   sessions) → null (`full`: run the job's commands as given) or
+//   { commands, selection: { reasons, dropped, unmapped?, pin?, notCompiled? } }; `commands` is the whole list, an empty
+//   one runs nothing; `notCompiled` says no crate was placed, so the landing compiled nothing of the gate's own.
 // `affected.conformance` (a command: the framework conformance test) joins a landing only when the change maps to the test
 //   target it names and no other command already runs that target.
 // `isSuiteShaped(cmd, suite)` → true for a suite command (modulo -j / --no-fail-fast) or an
@@ -18,6 +21,8 @@
 
 import { selectAffected, splitSpecs } from './affected.mjs';
 import { jobCommands } from './job-commands.mjs';
+import { checksOf, inWorkspace } from './narrow-check.mjs';
+import { pinnedConsumers } from './pin-scope.mjs';
 
 const SELECTORS = new Set(['--test', '--tests', '--lib', '--bin', '--bins', '--example', '--examples', '--doc', '--bench']);
 const TAKES_VALUE = new Set(['-p', '--package', '--features', '-F', '--profile', '-j', '--jobs', '--target', '--manifest-path', '--config', '-Z', '--exclude']);
@@ -75,8 +80,6 @@ function withConformance(cfg, commands, sel) {
   return mapped.some((target) => !runs(target)) ? [...commands, conformance] : commands;
 }
 
-const inWorkspace = (dir) => (dir ? `cd ${dir} && ` : '');
-
 // One crate's mapped tests: the plain targets in one command, and each folded binary's module filters in a command of
 // its own, because a filter applies to every binary a command runs.
 function crateTests(cfg, workspace, name, specs) {
@@ -85,92 +88,93 @@ function crateTests(cfg, workspace, name, specs) {
   return [...(plain.length ? [`${prefix} ${plain.join(' ')}`] : []), ...[...areas].map(([area, filters]) => `${prefix} --test ${area} -- ${[...new Set(filters)].join(' ')}`)];
 }
 
-const WORKSPACE_FLAGS = new Set(['--workspace', '--all']);
-const FEATURE_FLAGS = new Set(['--features', '-F']);
-const withoutFeatures = (tokens) => tokens.filter((t, i) => !FEATURE_FLAGS.has(t) && !FEATURE_FLAGS.has(tokens[i - 1]));
-
-// cargo refuses a `package/feature` whose package the command does not select, so only the selected packages' stay.
-function selectedFeatures(tokens, names) {
-  const out = [];
-  for (let i = 0; i < tokens.length; i++) {
-    if (!FEATURE_FLAGS.has(tokens[i])) { out.push(tokens[i]); continue; }
-    const kept = String(tokens[i + 1]).split(',').filter((f) => !f.includes('/') || names.includes(f.split('/')[0]));
-    if (kept.length) out.push(tokens[i], kept.join(','));
-    i++;
-  }
-  return out;
-}
-
-// `affected.check` narrowed to `names`: --workspace becomes one -p per package; a command with none gets them at the end.
-function narrowed(check, names, nested) {
-  const tokens = String(check).trim().split(/\s+/);
-  const scope = names.flatMap((n) => ['-p', n]);
-  const at = tokens.findIndex((t) => WORKSPACE_FLAGS.has(t));
-  const out = at === -1 ? [...tokens, ...scope] : [...tokens.slice(0, at), ...scope, ...tokens.slice(at + 1).filter((t) => !WORKSPACE_FLAGS.has(t))];
-  return (nested ? withoutFeatures(out) : selectedFeatures(out, names)).join(' ');
-}
-
-// `affected.check` over the crates the selection placed, one command per workspace.
-function touchedChecks(cfg, sel) {
-  const byWorkspace = new Map();
-  for (const name of sel.crates.keys()) {
-    const ws = sel.workspaces.get(name) || '';
-    byWorkspace.set(ws, [...(byWorkspace.get(ws) || []), name]);
-  }
-  return [...byWorkspace].map(([ws, names]) => `${inWorkspace(ws)}${narrowed(cfg.affected.check, names, !!ws)}`);
-}
+// `affected.check` over the crates the selection holds; the whole of it when a pin's consumers cannot be read.
+const touchedChecks = (cfg, sel) => (sel.unread ? [cfg.affected.check] : checksOf(cfg.affected.check, sel));
 
 /**
  * The compile checks a landing runs under `land_gate: check` (KIT-T1115): `patch_check` touched = `affected.check` over the
- * packages the patch touches, one command per workspace (a nested workspace drops the superproject's --features); workspace, or a
- * path the map cannot place = the whole `affected.check`; off = none. Never a test.
+ * packages the patch touches (narrow-check.mjs), none for a path the map cannot place; workspace = the whole
+ * `affected.check`; off = none. Never a test.
  */
 export function compileChecks(cfg, sel) {
   if (cfg.patchCheck === 'off') return [];
-  if (cfg.patchCheck === 'workspace' || sel.unmapped.length) return [cfg.affected.check];
+  if (cfg.patchCheck === 'workspace') return [cfg.affected.check];
   return touchedChecks(cfg, sel);
 }
 
-const selectionOf = (cwd, files, cfg) => selectAffected(cwd, [...files.keys()], { deleted: [...files].filter(([, f]) => f.text === null).map(([p]) => p), match: cfg.affected.match });
-
-/** The compile checks a landing of `files` needs (patch.mjs: a landing that reuses a green check-only run); none under `full`. */
-export function landChecks(cfg, cwd, files) {
-  if (cfg.landGate === 'affected') return touchedChecks(cfg, selectionOf(cwd, files, cfg));
-  return cfg.landGate === 'check' ? compileChecks(cfg, selectionOf(cwd, files, cfg)) : [];
+// The crates of the changed files, plus the consumer crates a pin of a submodule reaches (no tests mapped for those).
+function selectionOf(cwd, files, cfg, pins = []) {
+  const deleted = [...files].filter(([, f]) => f.text === null).map(([p]) => p);
+  const sel = { ...selectAffected(cwd, [...files.keys()], { deleted, match: cfg.affected.match }), cwd };
+  if (!pins.length) return sel;
+  const reached = pinnedConsumers(cwd, pins);
+  if (!reached) return { ...sel, unread: true };
+  for (const name of reached.crates.filter((n) => !sel.crates.has(n))) {
+    sel.crates.set(name, new Set());
+    sel.workspaces.set(name, '');
+  }
+  return { ...sel, pin: reached.note };
 }
 
-// land_gate: check — the compile check, then only the commands the job names (or verify_default when the project set one).
+/** `check` over the crates the changed files lie in, one command per workspace; [] when no file is in a crate. */
+export const placedChecks = (cwd, files, check, match) => checksOf(check, selectionOf(cwd, files, { affected: { match } }));
+
+// What a result says about the selection: the paths nothing placed, a pin's reach, and that nothing was compiled.
+function facts(sel, checks) {
+  const why = sel.crates.size ? 'patch_check is off' : sel.pin ? 'no consumer crate uses the pin' : 'no changed path is in a crate';
+  return {
+    ...(sel.unmapped.length ? { unmapped: sel.unmapped } : {}),
+    ...(sel.pin ? { pin: sel.pin } : {}),
+    ...(checks.length ? {} : { notCompiled: `no compile check: ${why}` }),
+  };
+}
+
+/** For a landing that reuses a green check-only run (patch.mjs): the compile checks it needs and what its result says. */
+export function landCompile(cfg, cwd, files, pins = []) {
+  if (cfg.landGate !== 'affected' && cfg.landGate !== 'check') return { checks: [], selection: {} };
+  const sel = selectionOf(cwd, files, cfg, pins);
+  const checks = cfg.landGate === 'affected' ? touchedChecks(cfg, sel) : compileChecks(cfg, sel);
+  return { checks, selection: facts(sel, checks) };
+}
+
+// The job's own commands. An auto-pin's narrowed check stands in for the whole one a job may name.
+function namedBy(cfg, job) {
+  const given = Array.isArray(job.commands) ? job.commands : [];
+  return job.autoPin ? given.filter((c) => c !== cfg.affected.check && c !== cfg.affected.fullCheck) : given;
+}
+
+// land_gate: check — the compile check, then only the commands the job names (or verify_default when the project set one;
+// an auto-pin takes no verify_default).
 function checkGate(cfg, job, sel) {
-  const given = Array.isArray(job.commands) && job.commands.length ? job.commands : [];
+  const given = namedBy(cfg, job);
   const dropped = given.filter((c) => isSuiteShaped(c, cfg.suite));
-  const own = jobCommands(cfg, job).filter((c) => !dropped.includes(c));
-  const commands = withConformance(cfg, [...new Set([...compileChecks(cfg, sel), ...own])], sel);
-  return { commands, selection: { reasons: sel.reasons, dropped, explicit: given.length > 0, check: cfg.patchCheck } };
+  const own = (job.autoPin ? given : jobCommands(cfg, job)).filter((c) => !dropped.includes(c));
+  const checks = compileChecks(cfg, sel);
+  const commands = withConformance(cfg, [...new Set([...checks, ...own])], sel);
+  return { commands, selection: { reasons: sel.reasons, dropped, explicit: given.length > 0, check: cfg.patchCheck, ...facts(sel, checks) } };
 }
 
-// A change the map places nowhere: the job's commands (or verify_default) less the suite runs; null when none leaves.
+// A change the map places nowhere: the job's commands (or verify_default) less the suite runs.
 function unplacedGate(cfg, job, sel) {
   const own = jobCommands(cfg, job) || [];
   const dropped = own.filter((c) => isSuiteShaped(c, cfg.suite));
-  if (!dropped.length) return null;
-  return { commands: own.filter((c) => !dropped.includes(c)), selection: { reasons: [], dropped, unmapped: sel.unmapped } };
+  return { commands: own.filter((c) => !dropped.includes(c)), selection: { reasons: [], dropped, ...facts(sel, []) } };
 }
 
 function affectedGate(cfg, job, sel) {
   if (sel.unmapped.length && !sel.crates.size) return unplacedGate(cfg, job, sel);
-  const given = Array.isArray(job.commands) && job.commands.length ? job.commands : [];
+  const given = namedBy(cfg, job);
   const dropped = given.filter((c) => isSuiteShaped(c, cfg.suite));
   const kept = given.filter((c) => !dropped.includes(c));
-  const unplaced = sel.unmapped.length ? { unmapped: sel.unmapped } : {};
-  const gate = (commands, selection) => ({ commands: withConformance(cfg, [...new Set(commands)], sel), selection: { ...selection, dropped, ...unplaced } });
   const checks = touchedChecks(cfg, sel);
+  const gate = (commands, selection) => ({ commands: withConformance(cfg, [...new Set(commands)], sel), selection: { ...selection, dropped, ...facts(sel, checks) } });
   if (kept.length && !cfg.affected.mandatory) return gate([...checks, ...kept], { reasons: [], explicit: true });
   const tests = [...sel.crates].filter(([, specs]) => specs.size).flatMap(([name, specs]) => crateTests(cfg, sel.workspaces.get(name), name, specs));
   return gate([...checks, ...tests, ...kept], { reasons: sel.reasons });
 }
 
-export function landGate(cfg, cwd, job, files) {
+export function landGate(cfg, cwd, job, files, pins = []) {
   if (cfg.landGate !== 'affected' && cfg.landGate !== 'check') return null;
-  const sel = selectionOf(cwd, files, cfg);
+  const sel = selectionOf(cwd, files, cfg, pins);
   return cfg.landGate === 'check' ? checkGate(cfg, job, sel) : affectedGate(cfg, job, sel);
 }

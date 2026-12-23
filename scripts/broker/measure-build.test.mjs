@@ -7,11 +7,11 @@ import { precheckJob } from './precheck.mjs';
 import { runMeasurements } from './measure.mjs';
 import { STATUS, readResult, writeJob } from './result.mjs';
 import { buildPatchJob } from './submit-lib.mjs';
-import { envelope, fixture } from './patchkit.mjs';
+import { crateEnvelope, crateFixture, envelope, fixture } from './patchkit.mjs';
 
 const DOES_NOT_COMPILE = String.raw`node -e "console.error('error[E0433]: cannot find module bevy_ecs'); console.error(' --> crates/x/tests/app.rs:27:10'); console.error(''); console.error('error: could not compile x (test app) due to 1 previous error'); process.exit(101)"`;
 const RED_TEST_RUN = String.raw`node -e "console.log('test t ... FAILED'); console.log('frame_ms=16.4'); process.exit(101)"`;
-const RUSTC_ERROR_CHECK = String.raw`node -e "console.error('error[E0308]: mismatched types'); console.error(' --> crates/x/src/lib.rs:3:5'); process.exit(101)"`;
+const RUSTC_ERROR_CHECK = String.raw`node -e "console.error('error[E0308]: mismatched types'); console.error(' --> crates/x/src/lib.rs:3:5'); process.exit(101)" --`;
 
 function measureJob(s, test) {
   const job = buildPatchJob(s.cfg, { measure: true, ticket: 'KIT-T7', test }, envelope(['gamma', 'GAMMA'])).job;
@@ -43,17 +43,17 @@ test('control: a measurement whose test ran and went red stays measured', () => 
 });
 
 test('the submit precheck rejects a --measure job whose patch has a rustc error; control: a clean check lets it queue', () => {
-  const bad = fixture();
-  const good = fixture();
+  const bad = crateFixture();
+  const good = crateFixture();
   try {
     const run = (s, check) => {
       const cfg = { ...s.cfg, precheck: true, precheckTimeoutMs: 30000, affected: { ...s.cfg.affected, check, fullCheck: check } };
-      const { job } = buildPatchJob(cfg, { measure: true, ticket: 'KIT-T7' }, envelope(['gamma', 'GAMMA']));
+      const { job } = buildPatchJob(cfg, { measure: true, ticket: 'KIT-T7' }, crateEnvelope(['gamma', 'GAMMA']));
       return precheckJob(cfg, job, cfg.repos[0]);
     };
     const rejected = run(bad, RUSTC_ERROR_CHECK);
     assert.equal(rejected.status, 'failed');
     assert.equal(rejected.phase, 'precheck');
-    assert.equal(run(good, String.raw`node -e "process.exit(0)"`), null);
+    assert.equal(run(good, String.raw`node -e "process.exit(0)" --`), null);
   } finally { bad.done(); good.done(); }
 });

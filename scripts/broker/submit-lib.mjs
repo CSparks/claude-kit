@@ -58,7 +58,8 @@ export function buildPatchJob(cfg, flags, text) {
   // the suite's length (a 1,426 s check-only run blocked dirt-empire's queue for 24 min).
   const tests = asList(flags.test).map(String);
   if (cfg.landGate !== 'full' && tests.some((c) => isSuiteShaped(c, cfg.suite))) return { error: SUITE_REFUSAL };
-  if (cfg.landGate !== 'full' && flags['no-patch'] && !tests.length) return { error: SUITE_REFUSAL };
+  // An auto-pin names no command: its gate chooses what the pin compiles, so verify_default never runs.
+  if (cfg.landGate !== 'full' && flags['no-patch'] && !tests.length && !(pinOnly && flags['auto-pin'])) return { error: SUITE_REFUSAL };
 
   if (flags.measure && flags.land) return { error: '--measure cannot --land: a measurement job prints numbers and never lands' };
   const red = flags.measure ? null : redRunRefusal(cfg, flags.ticket ? String(flags.ticket) : null, flags.diagnosed);

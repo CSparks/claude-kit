@@ -7,9 +7,10 @@ import { writeFileSync } from 'node:fs';
 import { precheckJob } from './precheck.mjs';
 import { narrowChecks } from './precheck-scope.mjs';
 import { buildPatchJob } from './submit-lib.mjs';
-import { envelope, fixture } from './patchkit.mjs';
+import { crateEnvelope, crateFixture } from './patchkit.mjs';
 
 const CHECK = 'cargo check --offline --workspace --all-targets --features dirt-empire/tools';
+const TOUCHED = 'cargo check --offline -p app --all-targets';
 const SUBMODULE_TEST = 'cd rapid-game/rust && cargo t -p rg-scatter --lib --test scatter --test legacy';
 const OWN_WORKSPACE_CHECK = 'cd rapid-game/rust && cargo check --offline -p rg-scatter --lib --test scatter --test legacy';
 const SUBMODULE = { name: 'rapid-game', path: 'rapid-game', main: 'main', remote: 'origin', submodule: true };
@@ -39,12 +40,12 @@ test('on the submodule repo a cd written from the superproject root is read from
 });
 
 function prechecked(commands, runFor) {
-  const s = fixture();
+  const s = crateFixture();
   const ran = [];
   try {
     const base = { ...s.cfg, precheck: true, precheckTimeoutMs: 30000, affected: { ...s.cfg.affected, check: CHECK, fullCheck: CHECK } };
     const cfg = { ...base, repos: [...base.repos, SUBMODULE] };
-    const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, envelope(['beta', 'BETA']));
+    const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, crateEnvelope(['beta', 'BETA']));
     const run = (cmd, opts) => { ran.push(cmd); return runFor(cmd, opts); };
     return { result: precheckJob(cfg, { ...job, commands }, cfg.repos[0], { run }), ran };
   } finally { s.done(); }
@@ -52,10 +53,10 @@ function prechecked(commands, runFor) {
 
 const green = (cmd) => ({ exit: 0, durationMs: 1, logTail: [], cmd });
 
-test('a linked job on the superproject checks the submodule command in the submodule workspace, then the superproject whole', () => {
+test('a linked job on the superproject checks the submodule command in the submodule workspace, then the touched crate', () => {
   const { result, ran } = prechecked([SUBMODULE_TEST], green);
   assert.equal(result, null);
-  assert.deepEqual(ran, [OWN_WORKSPACE_CHECK, CHECK]);
+  assert.deepEqual(ran, [OWN_WORKSPACE_CHECK, TOUCHED]);
 });
 
 test('negative control: a rustc error from the submodule workspace check (a dev-dependency missing there too) still rejects the job', () => {
@@ -66,5 +67,5 @@ test('negative control: a rustc error from the submodule workspace check (a dev-
   const { result, ran } = prechecked([SUBMODULE_TEST], missing);
   assert.equal(result.status, 'failed');
   assert.match(result.message, /compile error in the patch \(cd rapid-game\/rust && cargo check/);
-  assert.deepEqual(ran, [OWN_WORKSPACE_CHECK], 'the job never reaches the whole-workspace stage');
+  assert.deepEqual(ran, [OWN_WORKSPACE_CHECK], 'the job never reaches the touched-crate stage');
 });

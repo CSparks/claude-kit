@@ -81,7 +81,9 @@ test('negative: land_gate full runs the job commands as given, and an unmapped .
     const r = stray.land('*** write tools/stray.rs\nfn main() {}\n', [stray.rec('JOB')]);
     assert.equal(r.status, 'landed');
     assert.deepEqual(stray.ran(), ['JOB'], 'the job commands as given');
-    assert.equal(r.selection, null);
+    assert.deepEqual(r.selection.unmapped, ['tools/stray.rs']);
+    assert.match(r.selection.notCompiled, /no compile check: no changed path is in a crate/);
+    assert.match(g(['log', '-1', '--pretty=%B'], stray.s.root), /Broker-Gate: .*no compile check: no changed path is in a crate/);
   } finally { stray.done(); }
 });
 

@@ -44,7 +44,8 @@ remember.
      `rg_testkit::conformance::assert_framework_conformance`): the dev fast tier today; backend pinned, pools sized,
      pooled uploads active, streamed meshes under the upload cap and stream follows velocity join as the framework ships them.
    - broker wiring: when the project uses the broker, add `broker.affected.conformance: cargo t -p <game> --test framework_conformance`
-     to `.ai/config.yml`, so every landing that touches Rust source or a manifest runs it. Orient prints
+     to `.ai/config.yml`, so a landing whose change maps to that test runs it even when the job names its own tests.
+     It does not run on every landing; name it with `--test` when a change can move a framework default. Orient prints
      FRAMEWORK CONFORMANCE NOT WIRED until it is set.
 6. **Remote:** create the GitHub repo under **CSparks** (the account of record) and
    push main. Never point anything at depixeled-chris.

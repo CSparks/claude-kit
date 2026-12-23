@@ -15,7 +15,6 @@
 //     match: word                                    # word (default) | module: how a src module finds the tests naming it (affected-match.mjs)
 //     mandatory: false                               # true: the affected set runs even when the job gave its own --test commands
 //     conformance: cargo t -p game --test conformance   # the framework conformance test (rg-testkit); joins a landing whose change maps to that test target (landgate.mjs)
-//   pin_test_args: ["-P", "pin"]   # appended to an auto-pin's test run (pin-scope.mjs): e.g. a nextest profile without the GPU group
 //   suite: [ "cargo test", … ]   # the full suite, run only after `approve-suite`; default verify_default, else `cargo test --no-fail-fast`
 //   suite_every: 10              # opt out of the nightly slot: run the suite every N landings (once due it runs when the queue is idle)
 //   nightly_at: "02:00"          # default schedule (KIT-D110): the suite runs once a day after this local time, when the queue is idle
@@ -78,7 +77,6 @@ export function pipelineConfig(broker, verifyDefault, env = process.env, root = 
     scheduledChecks: scheduled,
     nightlyAt: nightlyAt(broker.nightly_at),
     nightly: [].concat(broker.nightly == null ? [] : broker.nightly).map(String).filter(Boolean),
-    pinTestArgs: [].concat(broker.pin_test_args == null ? [] : broker.pin_test_args).map(String).filter(Boolean),
     suite: Array.isArray(broker.suite) && broker.suite.length ? broker.suite.map(String) : verifyDefault.length ? verifyDefault.slice() : DEFAULT_SUITE.slice(),
     suiteEvery: Number.isFinite(every) && every >= 1 ? Math.floor(every) : 1,
     suiteMaxLandings: Math.floor(positive(broker.suite_max_landings, 10)),

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { jobCommands } from './job-commands.mjs';
-import { landChecks, landGate } from './landgate.mjs';
+import { landCompile, landGate } from './landgate.mjs';
 import { pipelineConfig } from './pipeline-config.mjs';
 import { cleanup, tempDir } from './testkit.mjs';
 
@@ -52,9 +52,11 @@ test('a touched crate others depend on is compiled and tested alone, with only i
 test('a landing that reuses a green run adds the check of the touched crates, never the whole one', () => {
   const dir = layout();
   try {
-    assert.deepEqual(landChecks(cfg(), dir, files('crates/base/src/lib.rs', 'Cargo.lock')), [BASE_CHECK]);
-    assert.deepEqual(landChecks(cfg({ patchCheck: 'workspace' }), dir, files('crates/base/src/lib.rs')), [BASE_CHECK]);
-    assert.deepEqual(landChecks(cfg({ landGate: 'full' }), dir, files('crates/base/src/lib.rs')), []);
+    const checks = (more, ...paths) => landCompile(cfg(more), dir, files(...paths)).checks;
+    assert.deepEqual(checks({}, 'crates/base/src/lib.rs', 'Cargo.lock'), [BASE_CHECK]);
+    assert.deepEqual(checks({ patchCheck: 'workspace' }, 'crates/base/src/lib.rs'), [BASE_CHECK]);
+    assert.deepEqual(checks({ landGate: 'full' }, 'crates/base/src/lib.rs'), []);
+    assert.match(landCompile(cfg(), dir, files('Cargo.toml')).selection.notCompiled, /no changed path is in a crate/);
   } finally { cleanup(dir); }
 });
 
@@ -67,7 +69,10 @@ test('a path the map cannot place adds no workspace check and no suite run', () 
     const alone = landGate(cfg(), dir, { commands: [] }, files('Cargo.toml'));
     assert.deepEqual([alone.commands, alone.selection.dropped], [[], [WHOLE]], 'verify_default runs a whole crate, so it leaves');
     const named = 'cargo test -p base --test unit';
-    assert.equal(landGate(cfg(), dir, { commands: [named] }, files('Cargo.toml')), null, 'a targeted command runs as given');
+    const targeted = landGate(cfg(), dir, { commands: [named] }, files('Cargo.toml'));
+    assert.deepEqual(targeted.commands, [named], 'a targeted command runs as given');
+    assert.match(targeted.selection.notCompiled, /no changed path is in a crate/);
+    assert.equal(mixed.selection.notCompiled, undefined, 'a placed crate was compiled');
   } finally { cleanup(dir); }
 });
 

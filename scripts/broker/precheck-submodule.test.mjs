@@ -8,7 +8,7 @@ import { narrowChecks } from './precheck-scope.mjs';
 
 const narrowCheck = (...args) => narrowChecks(...args)[0] ?? null;
 import { buildPatchJob } from './submit-lib.mjs';
-import { envelope, fixture } from './patchkit.mjs';
+import { crateEnvelope, crateFixture } from './patchkit.mjs';
 
 const CHECK = 'cargo check --offline --workspace --all-targets --features dirt-empire/tools';
 const COMMANDS = ['cd rust && cargo t -p rg-graphics --test player_app', 'cd rust && cargo t -p rg-screens --lib pad_'];
@@ -24,15 +24,15 @@ test('control: without the submodule option the check is unchanged (the cd is dr
 });
 
 function setup(repoFields) {
-  const s = fixture();
+  const s = crateFixture();
   const cfg = { ...s.cfg, precheck: true, precheckTimeoutMs: 30000, affected: { ...s.cfg.affected, check: CHECK, fullCheck: CHECK } };
-  const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, envelope(['beta', 'BETA']));
+  const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, crateEnvelope(['beta', 'BETA']));
   const ran = [];
   const run = (cmd) => { ran.push(cmd); return { exit: 0, durationMs: 1, logTail: [], cmd }; };
   return { s, cfg, job: { ...job, commands: COMMANDS }, repo: { ...cfg.repos[0], ...repoFields }, ran, run };
 }
 
-test('a submodule repo is prechecked by its narrow check alone, never the superproject whole-workspace command', () => {
+test('a submodule repo is prechecked by its narrow check alone, never the superproject command', () => {
   const { s, cfg, job, repo, ran, run } = setup({ submodule: true });
   try {
     assert.equal(precheckJob(cfg, job, repo, { run }), null);
@@ -40,11 +40,11 @@ test('a submodule repo is prechecked by its narrow check alone, never the superp
   } finally { s.done(); }
 });
 
-test('control: a plain repo still runs the narrow check and then the whole-workspace check', () => {
+test('control: a plain repo still runs the narrow check and then the touched-crate check', () => {
   const { s, cfg, job, repo, ran, run } = setup({});
   try {
     assert.equal(precheckJob(cfg, job, repo, { run }), null);
     assert.equal(ran.length, 2);
-    assert.equal(ran[1], CHECK);
+    assert.equal(ran[1], 'cargo check --offline -p app --all-targets');
   } finally { s.done(); }
 });

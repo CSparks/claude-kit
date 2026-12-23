@@ -18,7 +18,7 @@ import { addDeferred, forgetPassed } from './deferred.mjs';
 import { findGreen, greenKey, recordGreen } from './green.mjs';
 import { hashKey, treeState } from './cache.mjs';
 import { makeBaseline } from './baseline.mjs';
-import { landChecks, landGate } from './landgate.mjs';
+import { landCompile, landGate } from './landgate.mjs';
 import { coalesce } from './coalesce.mjs';
 import { testRecord } from './test-record.mjs';
 import { phaseTracker } from './phase.mjs';
@@ -74,8 +74,8 @@ function runCommands(cfg, job, cwd, hooks) {
 
 // A landing that reuses a check-only run still compiles under the check and affected gates (KIT-T677, KIT-T1115): the
 // check-only run's own commands may build only the targets they name. Compile checks only, never a test.
-function compileCheckMissing(cfg, job, cwd, reused, files) {
-  const missing = landChecks(cfg, cwd, files).filter((cmd) => !reused.commands.some((c) => c.cmd === cmd));
+function compileCheckMissing(cfg, job, cwd, reused, checks) {
+  const missing = checks.filter((cmd) => !reused.commands.some((c) => c.cmd === cmd));
   return missing.length ? runCommands(cfg, { ...job, commands: missing }, cwd, { baseline: () => null }) : [];
 }
 
@@ -136,12 +136,13 @@ export function processPatch(cfg, job, repo, opts = {}) {
     });
     // A patch job with no commands takes the affected gate too, never the full verify_default.
     const wantsGate = gateRun || ((job.ops || []).length && !(job.commands || []).length);
-    const gated = wantsGate && !reused ? landGate(cfg, cwd, job, plan.files) : null;
+    const gated = wantsGate && !reused ? landGate(cfg, cwd, job, plan.files, explicit()) : null;
+    const compile = reused ? landCompile(cfg, cwd, plan.files, explicit()) : null;
     const prebuild = gateRun && !reused ? prebuildCommand(repo, cwd, plan.files) : null;
-    const scoped = job.autoPin && !gated && !reused ? scopePin(cfg, cwd, jobCommands(cfg, job), pins.filter((p) => !p.implicit)) : null;
-    const runJob = gated || scoped || prebuild ? { ...job, ...(gated ? { exactCommands: true } : {}), commands: withPrebuild(gated ? gated.commands : scoped ? scoped.commands : jobCommands(cfg, job), prebuild) } : job;
-    const note = scoped ? scoped.note : null;
-    const selection = gated ? gated.selection : null;
+    const scoped = job.autoPin && !gated && !reused ? scopePin(cfg, cwd, jobCommands(cfg, job), explicit()) : null;
+    const runJob = gated || scoped || prebuild ? { ...job, ...(gated || scoped ? { exactCommands: true } : {}), commands: withPrebuild(gated ? gated.commands : scoped ? scoped.commands : jobCommands(cfg, job), prebuild) } : job;
+    const selection = gated ? gated.selection : compile?.selection.notCompiled ? { notCompiled: compile.selection.notCompiled } : null;
+    const note = scoped ? scoped.note : selection?.pin || null;
     ph.enter('run');
     const knownRed = (entry, n) => foreignBuild({
       cfg, cwd, entry, touched: [...plan.files.keys()], tree: pre.tree, head: pre.head,
@@ -150,7 +151,7 @@ export function processPatch(cfg, job, repo, opts = {}) {
     });
     record = reused ? null : testRecord(cfg, job, hashKey([key, ...jobCommands(cfg, runJob)]));
     const replayedFrom = reused && reused.job !== job.id ? reused.job : null;
-    const commands = reused ? [...reused.commands.map((c) => ({ ...c, ...(replayedFrom ? { reusedFrom: replayedFrom } : {}) })), ...compileCheckMissing(cfg, job, cwd, reused, plan.files)] : runCommands(cfg, runJob, cwd, { baseline, knownRed, record });
+    const commands = reused ? [...reused.commands.map((c) => ({ ...c, ...(replayedFrom ? { reusedFrom: replayedFrom } : {}) })), ...compileCheckMissing(cfg, job, cwd, reused, compile.checks)] : runCommands(cfg, runJob, cwd, { baseline, knownRed, record });
     const green = isGreen(commands);
     const foreign = foreignOf(commands);
     if (green && !job.land && (job.ops || []).length) recordGreen(cfg, key, { job: job.id, commands, foreign });

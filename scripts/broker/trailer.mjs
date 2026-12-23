@@ -10,8 +10,11 @@ export function gateTrailer(job, commands, { reused = null, selection = null, tr
   const ran = `${commands.filter(PASSED).length}/${commands.length} commands green`;
   const from = reused ? `, reused check ${reused.job}` : '';
   const built = train ? `, one build with ${train.size - 1} other patch(es) in ${train.id}` : '';
-  const checked = selection && selection.check ? `compile check (${selection.check})${selection.explicit ? " and the job's own commands" : ', no tests'}, full suite only on approval` : null;
-  const scope = selection ? `; ${checked || `${selection.explicit ? "the job's own commands" : 'affected gate'}, full suite on the cadence`}` : '';
+  const none = selection?.notCompiled;
+  const checked = selection?.check ? `${none || `compile check (${selection.check})`}${selection.explicit ? " and the job's own commands" : ', no tests'}, full suite only on approval` : null;
+  const affected = selection?.reasons ? `${selection.explicit ? "the job's own commands" : 'affected gate'}, full suite on the cadence${none ? `; ${none}` : ''}` : null;
+  const said = checked || affected || none;
+  const scope = said ? `; ${said}` : '';
   const why = note ? `; ${note}` : '';
   return `Broker-Gate: ${job.id} ${ran}${from}${built}${scope}${why} (target/broker/results/${job.id}.json)`;
 }

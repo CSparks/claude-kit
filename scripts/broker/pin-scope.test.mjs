@@ -1,7 +1,7 @@
-// pin-scope.test.mjs — an auto-pin's gate follows its delta (KIT-T618, KIT-D104): a pin whose changed crates
-// are absent from the consumer's Cargo.lock runs the build check only and says so in the landing commit; a
-// changed crate in the lock adds the tests of the consumer crates that depend on it, never the full verify;
-// a workspace-level file runs the build check; a queued auto-pin that a newer one covers is dropped.
+// pin-scope.test.mjs — an auto-pin compiles what its delta reaches (KIT-T618, KIT-D211): the consumer crates that use
+// a changed framework crate, and no dependent's tests; a delta no consumer crate uses compiles nothing and the landing
+// commit says so; a workspace-level file reaches every consumer crate that uses the submodule; a queued auto-pin that
+// a newer one covers is dropped.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -102,7 +102,7 @@ function queuePin(w, sha) {
   return job;
 }
 
-test('a pin whose delta is outside the consumer lock runs the build check only and says so in the commit', () => {
+test('a pin whose delta is outside the consumer lock compiles nothing and says so in the commit', () => {
   const w = world();
   try {
     const sha = land(w, 'rust/rg-other/src/lib.rs', 'pub fn g() {}\n');
@@ -110,14 +110,14 @@ test('a pin whose delta is outside the consumer lock runs the build check only a
     processOnce(w.cfg);
     const r = readResult(w.cfg, job.id);
     assert.equal(r.status, 'landed', JSON.stringify(r));
-    assert.deepEqual(w.shim.seen(), ['t --no-run -j N']);
-    assert.match(r.pinScope, /no crate in this consumer's closure changed \(pin delta touches rg-other\)/);
-    assert.match(g(['log', '-1', '--format=%B'], w.root), /Broker-Gate: .*no crate in this consumer's closure changed/);
+    assert.deepEqual(w.shim.seen(), []);
+    assert.match(r.pinScope, /pin delta touches rg-other; no consumer crate uses it/);
+    assert.match(g(['log', '-1', '--format=%B'], w.root), /Broker-Gate: .*no consumer crate uses it/);
     assert.equal(g(['rev-parse', 'HEAD:rapid-game'], w.root), sha);
   } finally { w.done(); }
 });
 
-test('a delta in a crate the consumer lock names runs the build check and the tests of the crates that depend on it, not the full verify', () => {
+test('a delta in a crate the consumer lock names compiles the crates that depend on it and runs no test', () => {
   const w = world();
   try {
     const sha = land(w, 'rust/rg-used/src/lib.rs', 'pub fn g() {}\n');
@@ -125,35 +125,46 @@ test('a delta in a crate the consumer lock names runs the build check and the te
     processOnce(w.cfg);
     const r = readResult(w.cfg, job.id);
     assert.equal(r.status, 'landed', JSON.stringify(r));
-    assert.deepEqual(w.shim.seen(), ['t --no-run -j N', 't -p app --no-fail-fast -j N']);
-    assert.match(r.pinScope, /pin delta touches rg-used; build check plus tests of app/);
+    assert.deepEqual(w.shim.seen(), ['t --no-run -p app -j N']);
+    assert.match(r.pinScope, /pin delta touches rg-used; compile check of app/);
   } finally { w.done(); }
 });
 
-test('a workspace-level file or a docs-only delta runs the build check alone', () => {
+test('a workspace-level file compiles the consumer crates that use the submodule; a docs-only delta compiles nothing', () => {
   const w = world();
   try {
     const sha = land(w, 'rust/Cargo.lock', 'version = 3\n');
     const wide = queuePin(w, sha);
     processOnce(w.cfg);
-    assert.deepEqual(w.shim.seen(), ['t --no-run -j N']);
-    assert.match(readResult(w.cfg, wide.id).pinScope, /a workspace-level file changed; build check only/);
+    assert.deepEqual(w.shim.seen(), ['t --no-run -p app -j N']);
+    assert.match(readResult(w.cfg, wide.id).pinScope, /changes a workspace-level file; compile check of app/);
     const docs = land(w, 'docs/notes.md', 'notes\n');
     const job = queuePin(w, docs);
     processOnce(w.cfg);
-    assert.match(readResult(w.cfg, job.id).pinScope, /pin delta touches no crate/);
-    assert.deepEqual(w.shim.seen().slice(1), ['t --no-run -j N']);
+    assert.match(readResult(w.cfg, job.id).pinScope, /pin delta touches no crate; no consumer crate uses it/);
+    assert.equal(w.shim.seen().length, 1);
   } finally { w.done(); }
 });
 
-test('pin_test_args from the config is appended to the dependents test run', () => {
-  const w = world(['  pin_test_args: ["-P", "pin"]']);
-  try {
-    const sha = land(w, 'rust/rg-used/src/lib.rs', 'pub fn g() {}\n');
-    queuePin(w, sha);
-    processOnce(w.cfg);
-    assert.deepEqual(w.shim.seen(), ['t --no-run -j N', 't -p app -P pin --no-fail-fast -j N']);
-  } finally { w.done(); }
+test('under land_gate check and affected a pin compiles the consumer crates it reaches, never the workspace', () => {
+  for (const gate of ['check', 'affected']) {
+    const w = world([`  land_gate: ${gate}`, '  affected: { check: cargo check --workspace --all-targets }']);
+    try {
+      const used = queuePin(w, land(w, 'rust/rg-used/src/lib.rs', 'pub fn g() {}\n'));
+      processOnce(w.cfg);
+      const r = readResult(w.cfg, used.id);
+      assert.equal(r.status, 'landed', JSON.stringify(r));
+      assert.deepEqual(w.shim.seen(), ['check -p app --all-targets -j N'], gate);
+      assert.match(r.pinScope, /compile check of app/);
+      const other = queuePin(w, land(w, 'rust/rg-other/src/lib.rs', 'pub fn g() {}\n'));
+      processOnce(w.cfg);
+      const none = readResult(w.cfg, other.id);
+      assert.equal(none.status, 'landed', JSON.stringify(none));
+      assert.equal(w.shim.seen().length, 1, 'nothing more ran');
+      assert.match(none.selection.notCompiled, /no consumer crate uses the pin/);
+      assert.match(g(['log', '-1', '--format=%B'], w.root), /Broker-Gate: .*no compile check: no consumer crate uses the pin/);
+    } finally { w.done(); }
+  }
 });
 
 test('readLock and dependentsOf: local packages are those without a source, dependents come through the graph', () => {

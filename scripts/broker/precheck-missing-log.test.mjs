@@ -9,15 +9,15 @@ import { join } from 'node:path';
 import { precheckJob } from './precheck.mjs';
 import { runCancellable } from './run-cancellable.mjs';
 import { buildPatchJob } from './submit-lib.mjs';
-import { envelope, fixture } from './patchkit.mjs';
+import { crateEnvelope, crateFixture } from './patchkit.mjs';
 
 const CANCELLED = { cmd: 'cargo check', exit: 1, durationMs: 0, logTail: [], cancelled: true };
 const RUSTC_LOG = 'error[E0308]: mismatched types\n --> crates/x/src/lib.rs:3:5\n';
 
 function setup() {
-  const s = fixture();
+  const s = crateFixture();
   const cfg = { ...s.cfg, precheck: true, precheckTimeoutMs: 30000, affected: { ...s.cfg.affected, check: 'cargo check --workspace --all-targets' } };
-  const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, envelope(['beta', 'BETA']));
+  const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, crateEnvelope(['beta', 'BETA']));
   return { s, cfg, job, repo: cfg.repos[0] };
 }
 

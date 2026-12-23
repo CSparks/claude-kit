@@ -10,17 +10,17 @@ import { parseEnvelope } from './envelope.mjs';
 import { processOnce } from './queue.mjs';
 import { readResult, writeJob } from './result.mjs';
 import { buildPatchJob } from './submit-lib.mjs';
-import { envelope, fixture, snapshot } from './patchkit.mjs';
+import { crateEnvelope, crateFixture, envelope, fixture, snapshot } from './patchkit.mjs';
 
-const RUSTC_ERROR = String.raw`node -e "console.error('error[E0308]: mismatched types'); console.error(' --> crates/x/src/lib.rs:3:5'); process.exit(101)"`;
-const OTHER_FAILURE = String.raw`node -e "console.error('error: could not find Cargo.toml'); process.exit(101)"`;
-const PASSES = String.raw`node -e "process.exit(0)"`;
-const SLOW = String.raw`node -e "setTimeout(() => {}, 20000)"`;
+const RUSTC_ERROR = String.raw`node -e "console.error('error[E0308]: mismatched types'); console.error(' --> crates/x/src/lib.rs:3:5'); process.exit(101)" --`;
+const OTHER_FAILURE = String.raw`node -e "console.error('error: could not find Cargo.toml'); process.exit(101)" --`;
+const PASSES = String.raw`node -e "process.exit(0)" --`;
+const SLOW = String.raw`node -e "setTimeout(() => {}, 20000)" --`;
 
 function setup(check, extra = {}) {
-  const s = fixture();
+  const s = crateFixture();
   const cfg = { ...s.cfg, precheck: true, precheckTimeoutMs: 30000, affected: { ...s.cfg.affected, check, fullCheck: check }, ...extra };
-  const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, envelope(['beta', 'BETA']));
+  const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, crateEnvelope(['beta', 'BETA']));
   return { s, cfg, job, repo: cfg.repos[0] };
 }
 
@@ -87,7 +87,7 @@ test('a precheck that finds the tree held waits for the holder and then checks i
 test('a patch that no longer applies at the precheck tree HEAD fails open to the queue', () => {
   const { s, cfg, job, repo } = setup(RUSTC_ERROR);
   try {
-    const stale = { ...job, ops: parseEnvelope(envelope(['text that is not there', 'x'])) };
+    const stale = { ...job, ops: parseEnvelope(crateEnvelope(['text that is not there', 'x'])) };
     assert.equal(precheckJob(cfg, stale, repo), null);
   } finally { s.done(); }
 });

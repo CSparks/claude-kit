@@ -9,7 +9,7 @@ import { LOG_KEEP_DAYS, sweepLogs } from './log-sweep.mjs';
 import { ensureDirs } from './result.mjs';
 import { precheckJob } from './precheck.mjs';
 import { buildPatchJob } from './submit-lib.mjs';
-import { envelope, fixture } from './patchkit.mjs';
+import { crateEnvelope, crateFixture, fixture } from './patchkit.mjs';
 import { cleanup, tempDir } from './testkit.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -72,11 +72,11 @@ test('ensureDirs sweeps, so any broker command keeps the logs bounded', () => {
 });
 
 test('a precheck writes its log under logs/, not in the broker home', () => {
-  const s = fixture();
+  const s = crateFixture();
   try {
-    const rustc = String.raw`node -e "console.error('error[E0308]: mismatched types'); console.error(' --> crates/x/src/lib.rs:3:5'); process.exit(101)"`;
+    const rustc = String.raw`node -e "console.error('error[E0308]: mismatched types'); console.error(' --> crates/x/src/lib.rs:3:5'); process.exit(101)" --`;
     const cfg = { ...s.cfg, precheck: true, precheckTimeoutMs: 30000, affected: { ...s.cfg.affected, check: rustc, fullCheck: rustc } };
-    const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, envelope(['beta', 'BETA']));
+    const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1' }, crateEnvelope(['beta', 'BETA']));
     const rejected = precheckJob(cfg, job, cfg.repos[0]);
     assert.equal(rejected.commands[0].log, join(ensureDirs(cfg).logs, `precheck-${job.id}.log`));
     assert.equal(existsSync(rejected.commands[0].log), true);

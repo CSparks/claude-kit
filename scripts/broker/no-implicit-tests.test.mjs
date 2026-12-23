@@ -11,6 +11,7 @@ import { processOnce } from './queue.mjs';
 import { readResult, writeJob } from './result.mjs';
 import { buildPatchJob } from './submit-lib.mjs';
 import { envelope, fixture } from './patchkit.mjs';
+import { gateTrailer } from './trailer.mjs';
 import { cleanup, tempDir } from './testkit.mjs';
 
 const TESTS = /\b(test|t|nextest)\b/;
@@ -60,8 +61,31 @@ test('a patch that names no test: the landing gate runs one compile check of the
     assert.deepEqual(gate.commands, ['cargo check -p a --all-targets']);
     assert.ok(!gate.commands.some((c) => TESTS.test(c.replace(/^cargo check/, ''))), 'no test command');
     assert.deepEqual(landGate(cfg, dir, { commands: [] }, files('crates/a/src/lib.rs', 'crates/b/src/lib.rs')).commands, ['cargo check -p a -p b --all-targets']);
-    assert.deepEqual(landGate(cfg, dir, { commands: [] }, files('docs/readme.md')).commands, [], 'a doc starts nothing');
-    assert.deepEqual(landGate(cfg, dir, { commands: [] }, files('Cargo.toml')).commands, ['cargo check --workspace --all-targets'], 'a path the map cannot place falls back to the whole check, still no test');
+    for (const [path, unmapped] of [['docs/readme.md', undefined], ['Cargo.toml', ['Cargo.toml']]]) {
+      const none = landGate(cfg, dir, { commands: [] }, files(path));
+      assert.deepEqual(none.commands, [], `${path} never widens to the workspace`);
+      assert.match(none.selection.notCompiled, /no compile check: no changed path is in a crate/);
+      assert.deepEqual(none.selection.unmapped, unmapped);
+      assert.match(gateTrailer({ id: 'j-1' }, [], { selection: none.selection }), /no compile check: no changed path is in a crate/);
+    }
+    const mixed = landGate(cfg, dir, { commands: [] }, files('Cargo.toml', 'crates/a/src/lib.rs'));
+    assert.deepEqual(mixed.commands, ['cargo check -p a --all-targets']);
+    assert.equal(mixed.selection.notCompiled, undefined);
+  } finally { cleanup(dir); }
+});
+
+test('a check narrowed to -p keeps a package/feature only when a named package is it or depends on it, as cargo accepts', () => {
+  const dir = layout();
+  const cfg = realDefaults();
+  cfg.affected = { ...cfg.affected, check: 'cargo check --workspace --features a/tools,c/extra' };
+  const lock = (deps) => writeFileSync(join(dir, 'Cargo.lock'), `[[package]]\nname = "a"\n\n[[package]]\nname = "b"\n${deps}`);
+  const check = (path) => landGate(cfg, dir, { commands: [] }, files(path)).commands;
+  try {
+    lock('');
+    assert.deepEqual(check('crates/a/src/lib.rs'), ['cargo check -p a --features a/tools']);
+    assert.deepEqual(check('crates/b/src/lib.rs'), ['cargo check -p b']);
+    lock('dependencies = [\n "a",\n]\n');
+    assert.deepEqual(check('crates/b/src/lib.rs'), ['cargo check -p b --features a/tools']);
   } finally { cleanup(dir); }
 });
 

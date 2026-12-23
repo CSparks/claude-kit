@@ -38,17 +38,9 @@ export function consumersOf(repo, { projects = readRegistry().projects, from = n
   return found;
 }
 
-// Under every land_gate but full a pin-only job must name its check (a compile check, never a test): submit refuses a --no-patch job with no --test.
-function checkArgs(root) {
-  try {
-    const cfg = readBrokerConfig(root);
-    return cfg.landGate !== 'full' && cfg.affected && cfg.affected.check ? ['--test', cfg.affected.check] : [];
-  } catch { return []; }
-}
-
-/** The submit.mjs argv that queues the pin job in the consumer at `root`. */
+/** The submit.mjs argv that queues the pin job in the consumer at `root`; it names no command, the gate chooses. */
 export function pinSubmitArgs(root, repo, sha, { ticket, origin }) {
-  return ['--root', root, '--ticket', ticket, '--title', `pin ${repo.name} ${sha.slice(0, 10)}`, '--pin', `${repo.name}=${sha}`, '--no-patch', ...checkArgs(root), '--land', '--auto-pin', origin || 'landing'];
+  return ['--root', root, '--ticket', ticket, '--title', `pin ${repo.name} ${sha.slice(0, 10)}`, '--pin', `${repo.name}=${sha}`, '--no-patch', '--land', '--auto-pin', origin || 'landing'];
 }
 
 // The submit's output goes to the consumer's auto-pin log: a refused pin is read there, not lost.

@@ -7,14 +7,15 @@ import { join } from 'node:path';
 import { precheckJob } from './precheck.mjs';
 import { scriptSyntaxFailures } from './syntax-check.mjs';
 import { buildPatchJob } from './submit-lib.mjs';
-import { fixture } from './patchkit.mjs';
+import { crateFixture } from './patchkit.mjs';
 
-const PASSES = String.raw`node -e "process.exit(0)"`;
+const PASSES = String.raw`node -e "process.exit(0)" --`;
+const CRATE_NOTES = 'crates/app/src/notes.rs';
 const GOOD_SCRIPT = 'export const answer = () => 1 + 1;\n';
 const BROKEN_SCRIPT = 'export const answer = () => { return (1 + ;\n';
 
 function setup(files, extra = {}) {
-  const s = fixture();
+  const s = crateFixture();
   const cfg = { ...s.cfg, precheck: true, precheckTimeoutMs: 30000, affected: { ...s.cfg.affected, check: PASSES, fullCheck: PASSES }, ...extra };
   const body = Object.entries(files).map(([path, text]) => `*** write ${path}\n${text}`).join('');
   const { job } = buildPatchJob(cfg, { ticket: 'KIT-T1', measure: false }, body);
@@ -64,7 +65,7 @@ test('the syntax check needs no cargo: with no compile check configured a broken
 });
 
 test('a cold precheck target does not build while a lane is busy; the job queues unchecked', () => {
-  const { s, cfg, job, repo } = setup({ 'notes.txt': 'x\n' });
+  const { s, cfg, job, repo } = setup({ [CRATE_NOTES]: 'x\n' });
   const { calls, run } = spy();
   try {
     assert.equal(precheckJob(cfg, job, repo, { run, busy: () => 'lane root is running j-1' }), null);
@@ -73,7 +74,7 @@ test('a cold precheck target does not build while a lane is busy; the job queues
 });
 
 test('control: a cold target builds while every lane is idle; once a run finishes it also runs beside a running job', () => {
-  const { s, cfg, job, repo } = setup({ 'notes.txt': 'x\n' });
+  const { s, cfg, job, repo } = setup({ [CRATE_NOTES]: 'x\n' });
   const { calls, run } = spy();
   try {
     assert.equal(precheckJob(cfg, job, repo, { run, busy: () => null }), null);
@@ -85,7 +86,7 @@ test('control: a cold target builds while every lane is idle; once a run finishe
 });
 
 test('a target dir that already exists is warm: the precheck runs beside a running job', () => {
-  const { s, cfg, job, repo } = setup({ 'notes.txt': 'x\n' });
+  const { s, cfg, job, repo } = setup({ [CRATE_NOTES]: 'x\n' });
   try {
     mkdirSync(join(cfg.targetDir, 'broker', 'precheck-target', 'app'), { recursive: true });
     const { calls, run } = spy();
@@ -97,9 +98,10 @@ test('a target dir that already exists is warm: the precheck runs beside a runni
 const CHECK = 'cargo check --offline --workspace --all-targets --features game/tools';
 const TEST_RUN = ['cargo test --offline -p game --test near_ring --no-fail-fast -- --nocapture'];
 const RUSTC_ERROR = 'error[E0599]: no method named `x`\n --> crates/game/tests/near_ring.rs:92:9\n';
+const TOUCHED = 'cargo check --offline -p app --all-targets';
 
 function scoped(extra = {}) {
-  const t = setup({ 'notes.txt': 'x\n' }, { affected: { check: CHECK, fullCheck: CHECK }, ...extra });
+  const t = setup({ [CRATE_NOTES]: 'x\n' }, { affected: { check: CHECK, fullCheck: CHECK }, ...extra });
   return { ...t, job: { ...t.job, commands: TEST_RUN } };
 }
 
@@ -108,11 +110,11 @@ test('the job\'s own targets are checked first: the library and the named test b
   const { calls, run } = spy();
   try {
     assert.equal(precheckJob(cfg, job, repo, { run, busy: () => null }), null);
-    assert.deepEqual(calls, ['cargo check --offline -p game --lib --test near_ring --features game/tools', CHECK]);
+    assert.deepEqual(calls, ['cargo check --offline -p game --lib --test near_ring --features game/tools', TOUCHED], 'never the whole workspace');
   } finally { s.done(); }
 });
 
-test('a compile error in a test binary the job runs rejects it from the first stage; the whole-workspace check never starts', () => {
+test('a compile error in a test binary the job runs rejects it from the first stage; the touched-crate check never starts', () => {
   const { s, cfg, job, repo } = scoped();
   const { calls, run } = spy({ exit: 101 }, RUSTC_ERROR);
   try {
@@ -131,7 +133,7 @@ test('a run cut off at the deadline still rejects the job when its log already h
   } finally { s.done(); }
 });
 
-test('control: the first stage passes and the whole-workspace stage times out with no error: the job queues', () => {
+test('control: the first stage passes and the touched-crate stage times out with no error: the job queues', () => {
   const { s, cfg, job, repo } = scoped();
   let n = 0;
   const run = (cmd, opts) => {
@@ -147,7 +149,7 @@ test('control: the first stage passes and the whole-workspace stage times out wi
 
 test('a patch that touches only markdown never starts a cargo check; control: one source file alongside it does', () => {
   const docs = setup({ 'docs/NOTES.md': '# notes\n' });
-  const mixed = setup({ 'docs/NOTES.md': '# notes\n', 'notes.txt': 'x\n' });
+  const mixed = setup({ 'docs/NOTES.md': '# notes\n', [CRATE_NOTES]: 'x\n' });
   try {
     const only = spy();
     assert.equal(precheckJob(docs.cfg, docs.job, docs.repo, { run: only.run, busy: () => null }), null);
@@ -158,8 +160,21 @@ test('a patch that touches only markdown never starts a cargo check; control: on
   } finally { docs.s.done(); mixed.s.done(); }
 });
 
+test('a patch that touches no crate skips the precheck and says so; the job queues', () => {
+  const { s, cfg, job, repo } = setup({ 'config/world.ron': '()\n' });
+  const { calls, run } = spy();
+  const errors = [];
+  const original = console.error;
+  console.error = (line) => errors.push(String(line));
+  try {
+    assert.equal(precheckJob(cfg, job, repo, { run, busy: () => null }), null);
+  } finally { console.error = original; s.done(); }
+  assert.deepEqual(calls, []);
+  assert.ok(errors.some((e) => /precheck skipped \(no changed path is in a crate\)/.test(e)), errors.join('\n'));
+});
+
 test('control: a run that timed out leaves the target cold', () => {
-  const { s, cfg, job, repo } = setup({ 'notes.txt': 'x\n' });
+  const { s, cfg, job, repo } = setup({ [CRATE_NOTES]: 'x\n' });
   try {
     const { run } = spy({ exit: 1, timedOut: true });
     assert.equal(precheckJob(cfg, job, repo, { run, busy: () => null }), null);
