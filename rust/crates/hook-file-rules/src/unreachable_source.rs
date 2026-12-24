@@ -84,7 +84,7 @@ fn module_name(file: &str) -> String {
 
 /// The `mod name;` declarations of a source text, and whether any sits inside an inline block.
 fn declarations(source: &str) -> (Vec<String>, bool) {
-    let literals = lazy_around!(r##"/\*[\s\S]*?\*/|//[^\n]*|(?-u:\b)r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^']+|[^\\'])'"##);
+    let literals = lazy_around!(r##"/\*[\s\S]*?\*/|//[^\n]*|(?<![A-Za-z0-9_])r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^']+|[^\\'])'"##);
     let text = literals.replace_all(source, " ");
     let declaration = lazy!(r"(?-u:\b)mod{S}+([A-Za-z_][A-Za-z0-9_]*){S}*(;|\{)");
     let (mut names, mut nested, mut depth, mut at) = (Vec::new(), false, 0i64, 0);

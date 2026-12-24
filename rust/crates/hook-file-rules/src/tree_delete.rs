@@ -35,6 +35,8 @@ fn is_delete(word: &str) -> bool {
 
 /// The words a delete command takes: after the leading word, else after the command a wrapper runs.
 fn operands(tok: &[Token]) -> Option<&[Token]> {
+    let grouped = tok.iter().take_while(|t| matches!(t.value.as_str(), "{" | "!")).count();
+    let tok = &tok[grouped..];
     let first = tok.first()?;
     if is_delete(&first.value) {
         return Some(&tok[1..]);

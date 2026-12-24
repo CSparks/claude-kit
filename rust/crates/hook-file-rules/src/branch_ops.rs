@@ -96,6 +96,19 @@ fn checkout_creates(word: &str) -> bool {
 fn checkout(rest: &[String], lookups: &Lookups) -> Verdict {
     let dashes = rest.iter().position(|t| t == "--");
     let options = &rest[..dashes.unwrap_or(rest.len())];
+    let operand = options.iter().find(|t| !t.starts_with('-') && !t.is_empty());
+    let leaves_main = |known: &dyn Fn(&str) -> bool| {
+        operand.filter(|name| known(name) && !(lookups.is_default)(name)).map(|name| Verdict::Flip(format!("git checkout {name}")))
+    };
+    // What the JavaScript refuses is said as it says it; the stricter rules answer only what it lets through.
+    if dashes.is_none() {
+        if rest.iter().any(|t| matches!(t.as_str(), "-b" | "-B" | "--orphan")) {
+            return show("checkout", rest);
+        }
+        if let Some(flip) = leaves_main(lookups.is_branch) {
+            return flip;
+        }
+    }
     if options.iter().any(|t| checkout_creates(t)) {
         return show("checkout", rest);
     }
@@ -103,12 +116,7 @@ fn checkout(rest: &[String], lookups: &Lookups) -> Verdict {
     if dashes.is_some_and(|at| at + 1 < rest.len()) {
         return Verdict::Allowed;
     }
-    let Some(operand) = options.iter().find(|t| !t.starts_with('-')) else { return Verdict::Allowed };
-    let moves = (lookups.is_branch)(operand) || (lookups.is_remote_only)(operand);
-    if !operand.is_empty() && moves && !(lookups.is_default)(operand) {
-        return Verdict::Flip(format!("git checkout {operand}"));
-    }
-    Verdict::Allowed
+    leaves_main(&|name| (lookups.is_branch)(name) || (lookups.is_remote_only)(name)).unwrap_or(Verdict::Allowed)
 }
 
 fn branch(rest: &[String]) -> Verdict {
