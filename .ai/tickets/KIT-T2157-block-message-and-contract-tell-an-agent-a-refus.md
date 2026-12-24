@@ -58,3 +58,4 @@ One more agent case on 2026-12-24: a git read in the same command as set -o pipe
 - [2026-12-24 07:50] (landed) 1b156994 Ticket notes: the held replacement lines are restored above the landing state (implements KIT-T2157)
 - [2026-12-24 07:53] (landed) 88a4d0be Ticket history: the landing lines of the seven fixes (implements KIT-T2157, KIT-T2230, KIT-T2231, KIT-T2237, KIT-T2241,
 - [2026-12-24 07:54] (landed) 0cc172e4 Ticket notes: the exact old and new sentence for the held files (implements KIT-T2157)
+- [2026-12-24 08:35] (landed) 933a8d13 The lone-git-call guide line names set beside export (implements KIT-T2157)
