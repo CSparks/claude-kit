@@ -52,3 +52,4 @@ Next, when it ends with exit 0: commit the KIT-T2233 paths citing KIT-T2233 (git
 - [2026-12-24 06:35] (comment) criterion added: A git discard in a group, nested group or subexpression is refused in both shells as the bare call is, and a grouped git status passes (source-shell-gate-grouped-discard 133 passed; discard, patch and wrapped tests passed)
 - [2026-12-24 06:35] (comment) ticked: A git discard in a group, nested group or subexpression is refused in both shells as the bare call is, and a grouped git status passes (source-shell-gate-grouped-discard 133 passed; discard, patch and wrapped tests passed)
 - [2026-12-24 06:35] (status) todo → review
+- [2026-12-24 06:37] (landed) 8025e2d9 A git discard inside parentheses is judged as the same call without them (implements KIT-T2233)

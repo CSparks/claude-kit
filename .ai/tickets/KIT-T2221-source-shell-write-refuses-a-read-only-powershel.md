@@ -45,3 +45,4 @@ Handoff (not committed, not pushed, not published):
 - [2026-12-24 05:14] (comment) criterion added: A status line labelled git status: that counts stash entries passes in both shells; stash push and the discards counted beside it stay refused (source-shell-gate-status-label 52 passed; discard 44, discard-live 75, discard-sweeps 75, discard-sweeps-live 80 passed)
 - [2026-12-24 05:14] (comment) ticked: A status line labelled git status: that counts stash entries passes in both shells; stash push and the discards counted beside it stay refused (source-shell-gate-status-label 52 passed; discard 44, discard-live 75, discard-sweeps 75, discard-sweeps-live 80 passed)
 - [2026-12-24 05:14] (status) todo → review
+- [2026-12-24 05:16] (landed) 5cff44a2 A status line labelled "git status:" counting stashes is read as the reads it runs (implements KIT-T2221)

@@ -39,3 +39,4 @@ Tests: source-shell-gate-test-pattern 22 passed.
 - [2026-12-24 06:35] (comment) criterion added: A tool word inside a quoted node test-name pattern passes; a real copy or redirect onto a source file stays refused (source-shell-gate-test-pattern 22 passed)
 - [2026-12-24 06:36] (comment) ticked: A tool word inside a quoted node test-name pattern passes; a real copy or redirect onto a source file stays refused (source-shell-gate-test-pattern 22 passed)
 - [2026-12-24 06:36] (status) todo → review
+- [2026-12-24 06:42] (landed) 2e3fd282 A tool word in a node test-name pattern is no command (implements KIT-T2234)
