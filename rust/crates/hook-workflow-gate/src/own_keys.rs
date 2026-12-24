@@ -1,0 +1,49 @@
+//! `model` and `label` as direct keys of the call's own options object: an object literal given as a later argument. A key
+//! of a nested call, object or template belongs to something else. The JavaScript searches the whole argument text.
+
+use kit_base::jstext;
+
+/// Whether the arguments hold a `model` key and a tagged `label` key. `args` is masked code starting at byte `args_start`
+/// of `script`.
+pub fn own_keys(script: &str, args: &str, args_start: usize) -> (bool, bool) {
+    let original = script.as_bytes();
+    let (mut model, mut label) = (false, false);
+    let mut depth = 0usize;
+    let mut later_argument = false;
+    let mut argument_from = 0;
+    let mut in_options = false;
+    for (at, byte) in args.bytes().enumerate() {
+        match byte {
+            b'(' | b'[' | b'{' => {
+                if depth == 0 && byte == b'{' && later_argument && jstext::trim(&args[argument_from..at]).is_empty() {
+                    in_options = true;
+                }
+                depth += 1;
+            }
+            b')' | b']' | b'}' => {
+                depth = depth.saturating_sub(1);
+                in_options &= depth > 0;
+            }
+            b',' if depth == 0 => {
+                later_argument = true;
+                argument_from = at + 1;
+            }
+            _ => {}
+        }
+        // A property starts after the object's `{` or a `,` between its properties.
+        if in_options && depth == 1 && (byte == b'{' || byte == b',') {
+            model |= value_of(&args[at + 1..], "model").is_some();
+            if let Some(value) = value_of(&args[at + 1..], "label") {
+                let value = args_start + args.len() - value.len();
+                label |= matches!(original.get(value), Some(b'"' | b'\'' | b'`')) && original.get(value + 1) == Some(&b'[');
+            }
+        }
+    }
+    (model, label)
+}
+
+/// What follows `key:` when `text` opens with that property.
+fn value_of<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let rest = text.trim_start_matches(jstext::is_space).strip_prefix(key)?;
+    Some(rest.trim_start_matches(jstext::is_space).strip_prefix(':')?.trim_start_matches(jstext::is_space))
+}

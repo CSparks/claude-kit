@@ -7,7 +7,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::code_mask::{code_mask, MAX_NESTING};
+use crate::code_mask;
+pub use crate::code_mask::MAX_NESTING;
+use crate::own_keys::own_keys;
 
 fn pattern(text: &str) -> Regex {
     // `<s>` is JavaScript's `\s`; `<lead>` is that class with `{` and `,` added.
@@ -24,6 +26,7 @@ static LABEL_KEY: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|<lead>)label
 const LABEL_NEEDED: &str = "label starting with a bracketed model tag, e.g. label: '[Sonnet 5.5] ...'";
 const SPREAD_NOTE: &str = "(options are spread: write model and label literally in the call)";
 const TOO_DEEP: &str = "template literals nest too deep to read, so no agent() call in them can be checked";
+const UNCLOSED: &str = "a string, template or comment opened here never closes, so the agent() calls after it cannot be checked";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
@@ -36,36 +39,52 @@ pub fn has_escape(script: &str) -> bool {
     ESCAPE.is_match(script)
 }
 
-/// Every call either reading of the script finds wanting, in script order: the JavaScript twin's, then the one of
-/// [`code_mask`], which adds calls the first one loses.
+/// Everything either reading of the script finds wanting, in script order. The first is the JavaScript twin's; the second,
+/// [`code_mask::read`], sees calls the first loses, asks for the keys in the call's own options and reports what it cannot
+/// read to the end.
 pub fn lint_workflow_script(script: &str) -> Vec<Problem> {
-    let masked = mask(script);
-    let mut found: BTreeMap<usize, Problem> =
-        CALL.find_iter(&masked).filter_map(|call| check_call(script, &masked, call.end() - 1)).collect();
-    let Some(code) = code_mask(script) else {
-        found.entry(0).or_insert_with(|| Problem { line: 1, problem: TOO_DEEP.to_string() });
-        return found.into_values().collect();
-    };
+    let mut too_deep = false;
+    let masked = mask(script, &mut too_deep);
+    let mut found: BTreeMap<usize, Problem> = CALL
+        .find_iter(&masked)
+        .filter_map(|call| check_call(script, &masked, call.end() - 1, searched_keys))
+        .collect();
+    let reading = code_mask::read(script);
+    let code = &reading.code;
     // No character before `agent` is consumed, so `agent(agent(` is two calls.
-    let opens = NAME.find_iter(&code).filter(|call| !code[..call.start()].ends_with(|c: char| c.is_ascii_alphanumeric() || "_.$".contains(c)));
-    for (open, problem) in opens.filter_map(|call| check_call(script, &code, call.end() - 1)) {
+    let opens = NAME.find_iter(code).filter(|call| !code[..call.start()].ends_with(|c: char| c.is_ascii_alphanumeric() || "_.$".contains(c)));
+    for (open, problem) in opens.filter_map(|call| check_call(script, code, call.end() - 1, own_keys)) {
         found.entry(open).or_insert(problem);
     }
-    found.into_values().collect()
+    if let Some(at) = reading.unclosed {
+        found.entry(at).or_insert_with(|| Problem { line: line_of(script, at), problem: UNCLOSED.to_string() });
+    }
+    let cap = (too_deep || reading.too_deep).then(|| Problem { line: 1, problem: TOO_DEEP.to_string() });
+    cap.into_iter().chain(found.into_values()).collect()
+}
+
+fn line_of(script: &str, at: usize) -> usize {
+    script.as_bytes()[..at].iter().filter(|&&byte| byte == b'\n').count() + 1
+}
+
+/// The JavaScript's search: a `model` key and a tagged label anywhere in the argument text.
+fn searched_keys(script: &str, args: &str, args_start: usize) -> (bool, bool) {
+    (MODEL_KEY.is_match(args), label_starts_with_tag(script, args, args_start))
 }
 
 /// What the call whose `(` is at byte `open` lacks, with that position.
-fn check_call(script: &str, masked: &str, open: usize) -> Option<(usize, Problem)> {
-    let line = script.as_bytes()[..open].iter().filter(|&&byte| byte == b'\n').count() + 1;
+fn check_call(script: &str, masked: &str, open: usize, keys: fn(&str, &str, usize) -> (bool, bool)) -> Option<(usize, Problem)> {
+    let line = line_of(script, open);
     let Some(close) = close_paren(masked, open) else {
         return Some((open, Problem { line, problem: "unbalanced agent( call".to_string() }));
     };
     let args = &masked[open + 1..close];
+    let (model, label) = keys(script, args, open + 1);
     let mut missing = Vec::new();
-    if !MODEL_KEY.is_match(args) {
+    if !model {
         missing.push("model");
     }
-    if !label_starts_with_tag(script, args, open + 1) {
+    if !label {
         missing.push(LABEL_NEEDED);
     }
     if args.contains("...") && !missing.is_empty() {
@@ -100,7 +119,7 @@ fn label_starts_with_tag(script: &str, args: &str, args_start: usize) -> bool {
 }
 
 /// The script with comment text and string and template bodies replaced by `x`, byte for byte, line ends kept.
-fn mask(script: &str) -> String {
+fn mask(script: &str, too_deep: &mut bool) -> String {
     let src = script.as_bytes();
     let mut out = src.to_vec();
     let mut fill = |from: usize, to: usize| {
@@ -129,14 +148,14 @@ fn mask(script: &str) -> String {
                 i = end + 1;
             }
             (b'`', _) => {
-                let end = template(script, i, 0);
+                let end = template(script, i, 0, too_deep);
                 fill(i + 1, end);
                 i = end + 1;
             }
             _ => i += 1,
         }
     }
-    String::from_utf8(out).expect("whole characters are replaced")
+    String::from_utf8(out).unwrap_or_else(|_| script.to_string())
 }
 
 /// Where the string opened at `start` ends: its quote, the line end or past the text.
@@ -150,9 +169,10 @@ fn quoted(src: &[u8], start: usize) -> usize {
 }
 
 /// The closing backtick of the template opened at `start`; the last character when none closes it.
-fn template(script: &str, start: usize, nesting: usize) -> usize {
+fn template(script: &str, start: usize, nesting: usize, too_deep: &mut bool) -> usize {
     let src = script.as_bytes();
     if nesting > MAX_NESTING {
+        *too_deep = true;
         return src.len();
     }
     let mut i = start + 1;
@@ -162,7 +182,7 @@ fn template(script: &str, start: usize, nesting: usize) -> usize {
         } else if src[i] == b'`' {
             return i;
         } else if src[i] == b'$' && src.get(i + 1) == Some(&b'{') {
-            i = expression(script, i + 2, nesting) + 1;
+            i = expression(script, i + 2, nesting, too_deep) + 1;
         } else {
             i += 1;
         }
@@ -171,7 +191,7 @@ fn template(script: &str, start: usize, nesting: usize) -> usize {
 }
 
 /// The `}` closing the interpolation whose code starts at `start`.
-fn expression(script: &str, start: usize, nesting: usize) -> usize {
+fn expression(script: &str, start: usize, nesting: usize, too_deep: &mut bool) -> usize {
     let src = script.as_bytes();
     let mut depth = 1usize;
     let mut i = start;
@@ -179,7 +199,7 @@ fn expression(script: &str, start: usize, nesting: usize) -> usize {
         match src[i] {
             b'{' => depth += 1,
             b'}' => depth -= 1,
-            b'`' => i = template(script, i, nesting + 1),
+            b'`' => i = template(script, i, nesting + 1, too_deep),
             b'"' | b'\'' => i = quoted(src, i),
             _ => {}
         }

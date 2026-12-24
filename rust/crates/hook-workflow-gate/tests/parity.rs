@@ -42,6 +42,17 @@ fn a_script_file() {
     workflow(json!({ "scriptPath": "gone.js" }), 0);
 }
 
+/// A deliberate difference: the file is linted too.
+#[test]
+fn a_script_file_beside_an_inline_script() {
+    let seed = |s: &Side| {
+        adopted(s);
+        s.write("repo/wf.js", BAD);
+    };
+    let report = compare(CHECK, seed, |s| payload(s, "Workflow", json!({ "script": GOOD, "scriptPath": "wf.js" })));
+    assert_eq!((report.javascript.status, report.rust.status), (0, 2), "{report:#?}");
+}
+
 #[test]
 fn no_script_and_another_tool() {
     assert!(workflow(json!({ "name": "saved" }), 0).javascript.stderr.contains("not linted"));

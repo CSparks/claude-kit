@@ -2,7 +2,8 @@
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::Answer;
-use hook_workflow_gate::workflow_lint::{has_escape, lint_workflow_script};
+use hook_workflow_gate::script_path::is_network_or_device;
+use hook_workflow_gate::workflow_lint::{has_escape, lint_workflow_script, MAX_NESTING};
 use hook_workflow_gate::CHECK;
 use serde_json::{json, Value};
 
@@ -71,8 +72,89 @@ fn a_script_file_is_linted_and_an_unreadable_one_passes() {
 
 #[test]
 fn templates_nested_past_reading_are_refused_and_break_nothing() {
-    let deep = "`${".repeat(100_000);
-    assert!(!lint_workflow_script(&deep).is_empty());
+    let endless = "`${".repeat(100_000);
+    assert!(!lint_workflow_script(&endless).is_empty());
+    let closed = format!("{}1{}", "`${".repeat(MAX_NESTING + 1), "}`".repeat(MAX_NESTING + 1));
+    let problems = lint_workflow_script(&closed);
+    assert!(problems.len() == 1 && problems[0].problem.starts_with("template literals nest too deep"), "{problems:?}");
+    let within = format!("{}1{}", "`${".repeat(MAX_NESTING), "}`".repeat(MAX_NESTING));
+    assert_eq!(lint_workflow_script(&within), []);
+}
+
+const TAGGED: &str = "{ model: 'm', label: '[x]' }";
+
+#[test]
+fn a_file_is_linted_beside_an_inline_script() {
+    let dir = TempDir::new("workflow-both");
+    dir.write("bad.js", BAD);
+    dir.write("good.js", GOOD);
+    let cwd = dir.path("");
+    let refused = run(json!({ "script": GOOD, "scriptPath": "bad.js" }), &cwd).refusal.expect("the file is read");
+    assert!(refused.contains("  line 2: "), "{refused}");
+    assert!(run(json!({ "script": BAD, "scriptPath": "good.js" }), &cwd).is_refusal());
+    let escaped = format!("// [allow-unlabelled-workflow: probe]\n{GOOD}");
+    assert!(run(json!({ "script": escaped, "scriptPath": "bad.js" }), &cwd).is_refusal());
+    assert_eq!(run(json!({ "script": GOOD, "scriptPath": "good.js" }), &cwd), Answer::pass());
+}
+
+#[test]
+fn a_key_of_a_nested_call_object_or_template_is_not_the_calls_own() {
+    for script in [
+        format!("agent(build(agent(a, {TAGGED})))"),
+        "agent(a, { schema: { model: 'm', label: '[x]' } })".to_string(),
+        "agent({ model: 'm', label: '[x]' })".to_string(),
+        "agent(a, { note: x ? model : y, label: '[x]' })".to_string(),
+        format!("agent(`${{ f({TAGGED}) }}`)"),
+    ] {
+        assert!(!lint_workflow_script(&script).is_empty(), "{script}");
+    }
+    for script in [
+        "agent(a, { schema: { type: 'object' }, model: 'm', label: `[x] ${i}` })",
+        "agent(build({ a, b }), {\n  // the family\n  model: 'm',\n  /* row */ label: '[x]',\n})",
+    ] {
+        assert_eq!(lint_workflow_script(script), [], "{script}");
+    }
+}
+
+#[test]
+fn a_comment_does_not_hide_a_call() {
+    assert_eq!(lint_workflow_script("await agent/* x */(a)").len(), 1);
+    assert_eq!(lint_workflow_script("await /* x */agent(a)").len(), 1);
+    assert_eq!(lint_workflow_script(&format!("/* agent(a) */\n// agent(b)\nagent/* x */(c, {TAGGED})")), []);
+}
+
+#[test]
+fn what_never_closes_is_reported_and_what_closes_is_not() {
+    for script in ["const a = `open", "const a = 'open\n", "/* open", "`${ x }` + `"] {
+        assert_eq!(lint_workflow_script(script).len(), 1, "{script:?}");
+    }
+    assert_eq!(lint_workflow_script("const a = 'one\\\r\ntwo' + `\nthree` + \"it's\" // don't"), []);
+}
+
+#[test]
+fn a_regex_after_a_statement_head_opens_no_string() {
+    for head in ["if (x)", "while (f(x))", "for (const a of b)", "for await (const a of b)", "with (x)"] {
+        assert_eq!(lint_workflow_script(&format!("{head} /'/.test(s)\nagent(a, {TAGGED})")), [], "{head}");
+    }
+    assert_eq!(lint_workflow_script(&format!("const n = (a + b) / 2 / c\nagent(a, {TAGGED})")), []);
+    // The JavaScript reads the backtick as a template that swallows the call.
+    assert_eq!(lint_workflow_script("if (x) /`/.test(s)\nagent(a)").len(), 1);
+}
+
+#[test]
+fn a_network_or_device_path_is_refused_and_a_local_one_is_not() {
+    for path in ["//server/share/wf.js", "//./pipe/x"] {
+        assert!(is_network_or_device(path, true) && is_network_or_device(path, false), "{path}");
+    }
+    for path in [r"\\server\share\wf.js", r"\\?\C:\wf.js", r"D:\a\NUL", "con", "COM1:"] {
+        assert!(is_network_or_device(path, true), "{path}");
+    }
+    assert!(is_network_or_device("/dev/zero", false) && !is_network_or_device("/dev/claude-kit/wf.js", true));
+    for path in ["wf.js", r"D:\dev\wf.js", "/home/a/wf.js", "scripts/console.js", "nul/wf.js"] {
+        assert!(!is_network_or_device(path, true) && !is_network_or_device(path, false), "{path}");
+    }
+    let refused = run(json!({ "scriptPath": "//server/share/wf.js" }), "/repo").refusal.expect("a refusal");
+    assert!(refused.starts_with("BLOCKED: Workflow scriptPath is a network or device path"), "{refused}");
 }
 
 #[test]

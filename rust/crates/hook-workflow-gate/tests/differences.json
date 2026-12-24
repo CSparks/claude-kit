@@ -3,5 +3,16 @@
   { "script": "await agent(`Judge this: ${await agent('find')}`, { model: 'opus', label: '[x]' })", "why": "the JavaScript masks the code inside ${} with the template's text" },
   { "script": "`${`${agent(1)}`}` agent(2)", "why": "the same, in nested templates" },
   { "script": "`open ${ agent(1)", "why": "the same, in an unterminated template" },
-  { "script": "agent(agent(a), {model:'m', label:'[x]'})", "why": "the JavaScript's call pattern consumes the `(` the inner call needs before it" }
+  { "script": "agent(agent(a), {model:'m', label:'[x]'})", "why": "the JavaScript's call pattern consumes the `(` the inner call needs before it" },
+  { "script": "agent(build(agent(a, {model:'m', label:'[x]'})))", "why": "keys of a nested call satisfy the JavaScript for the outer one" },
+  { "script": "agent(a, { schema: { model: 'm', label: '[x]' } })", "why": "keys of a nested object satisfy the JavaScript" },
+  { "script": "agent/* x */(a)", "why": "the JavaScript fills comments with x, which hides the call" },
+  { "script": "/* x */agent(a)", "why": "the same, before the name" },
+  { "script": "const a = `open", "why": "a template that never closes passes the JavaScript" },
+  { "script": "const a = 'open\nagent(b, {model:'m', label:'[x]'})", "why": "the same for a string" },
+  { "script": "/* open", "why": "the same for a block comment" },
+  { "script": "if (x) /`/.test(s)\nagent(a)", "why": "a regex literal after a statement head hides every later call from the JavaScript" },
+  { "hook": "a_script_file_beside_an_inline_script", "why": "the tool runs scriptPath when both are given; the JavaScript reads only the inline script" },
+  { "hook": "a_network_or_device_path_is_refused_and_a_local_one_is_not", "why": "refused before any file call; the JavaScript opens it" },
+  { "hook": "templates_nested_past_reading_are_refused_and_break_nothing", "why": "past 200 levels the Rust refuses; the JavaScript reads on until its stack ends (where that is was not measured)" }
 ]

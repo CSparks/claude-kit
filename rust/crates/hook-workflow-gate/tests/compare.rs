@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use hook_workflow_gate::workflow_lint::{has_escape, lint_workflow_script};
+use hook_workflow_gate::workflow_lint::{has_escape, lint_workflow_script, MAX_NESTING};
 use serde_json::{json, Value};
 
 const SCRIPTS: &[&str] = &[
@@ -20,12 +20,12 @@ const SCRIPTS: &[&str] = &[
     "agent(a, {model\u{85}:'m', label\u{85}:'[x]'})",
     "agent(a, {\r\n  model: 'm',\r\n  label: '[x]'\r\n})\r\nagent(b)\r\n",
     "agent(a",
-    "agent(`x)",
-    "agent(\"abc\\",
-    "agent('a\nagent(b)",
-    "// it's fine\nagent(a)\n/* \"quoted\" ` */ agent(b)\n/* open agent(c)",
+    "const a = await agent('find it')\nconst b = await agent('judge it', { model: 'opus' })\n",
+    "const a = await agent('say agent(x) in a prompt', { model: 'sonnet', label: '[Sonnet 5.5] find' })\n// agent('commented out')\n",
+    "agent(p, { ...opts })",
+    "agent(p, { model: 'opus', label: `[Opus 5.5] ${i}` })",
+    "// it's fine\nagent(a)\n/* \"quoted\" ` */ agent(b)",
     "`a ${ {b: '}'} } agent(x)` agent(3)",
-    "`open é",
     "agent(a, {...o})",
     "agent(...args)",
     "agent(a, {model:'m', label:'[x]', ...o})",
@@ -68,7 +68,9 @@ fn the_lint_answers_as_the_javascript_does() {
 #[test]
 fn a_deliberate_difference_only_adds_problems() {
     let listed: Vec<Value> = serde_json::from_str(include_str!("differences.json")).expect("the list");
-    let scripts: Vec<&str> = listed.iter().map(|entry| entry["script"].as_str().expect("a script")).collect();
+    let mut scripts: Vec<&str> = listed.iter().filter_map(|entry| entry["script"].as_str()).collect();
+    let deep = format!("{}1{}", "`${".repeat(MAX_NESTING + 1), "}`".repeat(MAX_NESTING + 1));
+    scripts.push(&deep);
     for (script, javascript) in scripts.iter().zip(javascript(&scripts)) {
         let ours = rust(script);
         let ours = ours["problems"].as_array().expect("problems");
