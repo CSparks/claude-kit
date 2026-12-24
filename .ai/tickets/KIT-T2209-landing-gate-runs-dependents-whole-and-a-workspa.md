@@ -69,3 +69,5 @@ Train window test fix (supersedes the handoff above): train-window.test.mjs now 
 - [2026-12-23 23:29] (comment) @claude: Second pass pushed 9c8d4eee, 4ed62cc3, 7f0097df. Agent evidence supports the four Acceptance lines (63/63 gate and pin,  (full comment #1 in ## Notes)
 - [2026-12-24 00:00] (comment) @claude: Nine remaining broker test files: 33 of 34 passed (run-20261223233043-9m6g). train-window.test.mjs:63 failed, 2 trains i (full comment #2 in ## Notes)
 - [2026-12-24 01:34] (landed) 54832add The train window test runs on a clock it owns, so machine speed decides nothing (implements KIT-T2209)
+- [2026-12-24 01:36] (landed) 1fb65b2c Ticket note: the train window failure's timing cause is inferred (implements KIT-T2209)
+- [2026-12-24 05:50] (comment) @claude: Humanoid Generator is out of the remaining work (KIT-D212). Left: the standing-rules wording, blocked by another session's uncommitted edits to rule-block.mjs.
