@@ -25,7 +25,7 @@ fn read_reconciled(root: &str, clock: Clock, env: &Env, kit_root: &str) -> Vec<R
     let registry = read_registry(&registry_path(env));
     let mut reconcile = |rows: &[Row]| -> Vec<Row> {
         let values: Vec<Value> = rows.iter().cloned().map(Value::Object).collect();
-        let mut update = |root: &str, id: &str, patch: &Map<String, Value>| update_agent(root, &Value::from(id), patch, clock.now_ms, ladder.as_ref());
+        let mut update = |root: &str, id: &str, patch: &Map<String, Value>| update_agent(root, &Value::from(id), patch, clock.now_ms, ladder.as_ref(), env);
         let verdicts = reconcile_agents(
             &values,
             &mut Reconcile {

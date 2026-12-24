@@ -48,12 +48,13 @@ fn a_dispatch_runs_on_the_call_model_then_the_pin_then_the_session() {
 fn a_finished_row_stays_finished_and_old_live_rows_are_stale() {
     let repo = Fixture::new("roster");
     let root = repo.text();
-    record_agent(&root, &row(json!({"id": "a1", "status": "in-flight"})), 0, None);
-    record_agent(&root, &row(json!({"id": "a2", "status": "in-flight", "model": "opus"})), 1000, None);
+    let env = &Env::empty(cfg!(windows));
+    record_agent(&root, &row(json!({"id": "a1", "status": "in-flight"})), 0, None, env);
+    record_agent(&root, &row(json!({"id": "a2", "status": "in-flight", "model": "opus"})), 1000, None, env);
     repo.write(".ai/agents.jsonl", &format!("{}not json\n", fs::read_to_string(repo.path.join(".ai/agents.jsonl")).unwrap()));
-    assert!(end_agent(&root, &json!("a2"), &row(json!({"status": "done"})), 2000, None));
-    assert!(!end_agent(&root, &json!("a2"), &row(json!({"status": "done"})), 3000, None));
-    assert!(!end_agent(&root, &json!("zz"), &row(json!({"status": "done"})), 3000, None));
+    assert!(end_agent(&root, &json!("a2"), &row(json!({"status": "done"})), 2000, None, env));
+    assert!(!end_agent(&root, &json!("a2"), &row(json!({"status": "done"})), 3000, None, env));
+    assert!(!end_agent(&root, &json!("zz"), &row(json!({"status": "done"})), 3000, None, env));
     let mut reconcile = |rows: &[Row]| {
         let mut verdict = rows[0].clone();
         verdict.insert("status".into(), json!("killed"));

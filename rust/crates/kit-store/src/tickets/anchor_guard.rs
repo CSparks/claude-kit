@@ -15,7 +15,7 @@ pub fn lexists(path: &str) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-fn is_link(path: &str) -> bool {
+pub(crate) fn is_link(path: &str) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 

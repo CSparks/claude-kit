@@ -125,8 +125,8 @@ fn narration_is_prose_and_plain_thinking_is_not() {
 #[test]
 fn a_finding_blocks_once_and_a_dry_run_records_nothing() {
     let temp = scratch("once");
-    let env = Env::from_pairs([("TEMP", temp.as_str()), ("TMPDIR", temp.as_str())]);
-    let dry = Env::from_pairs([("TEMP", temp.as_str()), ("TMPDIR", temp.as_str()), ("CLAUDE_KIT_GATE_DRY_RUN", "1")]);
+    let env = Env::from_pairs([("HOME", temp.as_str()), ("USERPROFILE", temp.as_str())]);
+    let dry = Env::from_pairs([("HOME", temp.as_str()), ("USERPROFILE", temp.as_str()), ("CLAUDE_KIT_GATE_DRY_RUN", "1")]);
     assert!(first_sighting("s", "a", &dry));
     assert!(first_sighting("s", "a", &env));
     assert!(!first_sighting("s", "a", &env));

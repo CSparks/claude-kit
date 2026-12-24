@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
+use kit_base::jspath::Style;
 use kit_base::jstext;
+use kit_base::local_path::is_local;
 
 use crate::js::{self, pattern, DOT};
 
@@ -93,7 +95,9 @@ pub(crate) fn unquote(text: &str) -> &str {
 /// refused: the list is repo content, and reading it would reach another machine.
 pub fn watch_repos(root: &str) -> Vec<String> {
     let text = read_ai(root, "config.yml").unwrap_or_default();
-    let local = |s: &String| !s.is_empty() && !s.replace('\\', "/").starts_with("//") && !s.contains("://");
+    let local = |s: &String| {
+        !s.is_empty() && !s.contains("://") && (!s.starts_with(['/', '\\']) || is_local(s, Style::native()))
+    };
     pattern!(r"watch_repos:[ \t]*\[([^\]]*)\]").captures(&text).map_or_else(Vec::new, |found| {
         found[1].split(',').map(|s| unquote(jstext::trim(s)).to_string()).filter(local).collect()
     })

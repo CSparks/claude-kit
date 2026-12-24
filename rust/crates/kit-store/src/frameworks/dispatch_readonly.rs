@@ -26,7 +26,9 @@ pub fn read_only_type(definitions: &Definitions, root: &str, kind: &str) -> bool
         return true;
     }
     let tools = definitions.definition_tools(root, kind);
-    tools.is_some_and(|tools| !tools.iter().any(|tool| WRITE_TOOLS.iter().any(|w| tool.eq_ignore_ascii_case(w))))
+    // A scoped grant such as `Write(docs/**)` is still a writer.
+    let writes = |tool: &String| WRITE_TOOLS.iter().any(|w| jstext::trim(tool.split('(').next().unwrap_or("")).eq_ignore_ascii_case(w));
+    tools.is_some_and(|tools| !tools.iter().any(writes))
 }
 
 pub fn read_only_dispatch(definitions: &Definitions, root: &str, kind: &str, prompt: &str) -> bool {

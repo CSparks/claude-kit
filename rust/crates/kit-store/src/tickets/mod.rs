@@ -14,6 +14,7 @@ pub mod lapse_rule;
 pub mod md_body;
 pub mod model_refresh_paths;
 pub mod model_tag;
+pub mod tool_list;
 pub mod tool_text;
 pub mod tool_write_ledger;
 

@@ -47,8 +47,39 @@ fn a_slash_ends_the_user_part_of_an_address() {
     let same = Some("https://github.com/owner/engine".to_string());
     assert_ne!(web_url("https://evil.example/x@github.com/owner/engine"), same);
     assert_ne!(web_url("ssh://evil.example/x@github.com/owner/engine"), same);
+    for refused in [
+        "https://evil.example?@github.com/owner/engine",
+        "https://evil.example#@github.com/owner/engine",
+        r"https://evil.example\@github.com/owner/engine",
+        "ssh://evil.example?@github.com/owner/engine",
+        "ssh://evil.example#@github.com/owner/engine",
+        "https://github.com/owner/engine?ref=x",
+        "https://github.com/owner/engine#x",
+    ] {
+        assert_eq!(web_url(refused), None, "{refused}");
+    }
+    assert_eq!(web_url("git@github.com:owner/engine.git"), same);
+    assert_eq!(web_url("ssh://git@host.example:2222/owner/engine"), Some("https://host.example:2222/owner/engine".into()));
     assert_eq!(web_url("https://token@github.com/owner/engine.git"), same);
     assert_eq!(web_url("ssh://git@github.com/owner/engine"), same);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_transcript_named_in_short_form_is_still_read() {
+    use std::os::windows::process::CommandExt;
+    let dir = Fixture::new("short form of a long name");
+    let env = Env::from_pairs([("CLAUDE_HOME", dir.path("home").as_str())]);
+    let dirs = subagent_transcript::claude_home(&env);
+    let long = dir.put("home/projects/a long project name/agent transcript.jsonl", "x");
+    let asked = std::process::Command::new("cmd").raw_arg(format!("/d /c for %I in (\"{long}\") do @echo %~sI")).output().unwrap();
+    let short = String::from_utf8_lossy(&asked.stdout).trim().to_string();
+    assert_eq!(subagent_transcript::checked_output(&long, &dirs), Some(long.as_str()));
+    if short == long {
+        eprintln!("NOT EXERCISED: this volume keeps no short names");
+        return;
+    }
+    assert_eq!(subagent_transcript::checked_output(&short, &dirs), Some(short.as_str()), "{short}");
 }
 
 #[test]
@@ -61,7 +92,7 @@ fn a_payload_transcript_is_read_only_where_agent_output_lives() {
         assert_eq!(subagent_transcript::checked_output(&path, &dirs), Some(path.as_str()), "{inside}");
     }
     let outside = dir.put("elsewhere/a.jsonl", "x");
-    for refused in [outside.as_str(), r"\\host\share\a.jsonl", "//host/share/a.jsonl", "a.jsonl", ""] {
+    for refused in [outside.as_str(), r"\\host\share\a.jsonl", "//host/share/a.jsonl", r"\??\UNC\host\share\a.jsonl", r"\\?\C:\a.jsonl", "a.jsonl", ""] {
         assert_eq!(subagent_transcript::checked_output(refused, &dirs), None, "{refused}");
     }
     let payload = json!({ "agent_transcript_path": r"\\host\share\a.jsonl" });

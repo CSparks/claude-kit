@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, stat_cache, Env};
 
-use crate::js::{pattern, DOT};
+use crate::js::pattern;
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(4);
 const FETCH_MIN_AGE_MS: f64 = 5.0 * 60.0 * 1000.0;
@@ -93,10 +93,15 @@ pub fn wip_summary(repo: &str, env: &Env) -> Wip {
 
 /// The HTTPS web base of a remote URL in its common forms.
 pub fn web_url(remote: &str) -> Option<String> {
+    // One class for each part of an address: nothing that ends an authority belongs in a user or host, and an address
+    // with a query or a fragment is no repository.
+    const USER: &str = r"(?:[^@/?#\\\s]+@)?";
+    const HOST: &str = r"([^@:/?#\\\s]+(?::[0-9]+)?)";
+    const PATH: &str = r"([^?#\s]+?)(?:\.git)?$";
     let forms = [
-        pattern!(&format!(r"^git@([^:]+):({DOT}+?)(?:\.git)?$")),
-        pattern!(&format!(r"^ssh://(?:[^@/]+@)?([^/]+)/({DOT}+?)(?:\.git)?$")),
-        pattern!(&format!(r"^https?://(?:[^@/]+@)?([^/]+)/({DOT}+?)(?:\.git)?$")),
+        pattern!(&format!(r"^git@{HOST}:{PATH}")),
+        pattern!(&format!(r"^ssh://{USER}{HOST}/{PATH}")),
+        pattern!(&format!(r"^https?://{USER}{HOST}/{PATH}")),
     ];
     forms.iter().find_map(|re| re.captures(remote).map(|m| format!("https://{}/{}", &m[1], &m[2])))
 }

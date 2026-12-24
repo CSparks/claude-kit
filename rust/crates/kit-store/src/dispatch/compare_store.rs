@@ -56,6 +56,7 @@ fn the_fixture_answers_match_the_javascript() {
     let root = format!("{state}/repo");
     let mut env = Env::from_process();
     env.set("CLAUDE_KIT_TURN_STATE", &state);
+    env.set("CLAUDE_HOME", &state);
     let kit_root = kit_base::jspath::normalize(kit_base::jspath::Style::native(), concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     let definitions = Definitions { env: &env, kit_root: &kit_root };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_millis() as i64;

@@ -6,10 +6,14 @@ use std::fs;
 use std::io::Write;
 
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
+use kit_base::{jstext, Env};
 use serde_json::{Map, Value};
 
+use super::anchor_guard::{assert_safe_anchor, is_link};
 use super::dispatch_ladder::Ladder;
+use crate::registry::{project_ai_dir, read_registry, registry_path};
+use crate::store_link::checkout_of_store_root;
+use crate::unbounded::unbounded_ai_dir;
 use super::js_text::{date_parse, iso_string, locale_compare};
 use super::model_tag::model_display;
 
@@ -43,9 +47,29 @@ pub fn is_terminal(row: &Row) -> bool {
     AGENT_TERMINAL.contains(&text(row, "status"))
 }
 
-/// Appends one row, stamping `ts` and `modelLabel`. Best-effort.
-pub fn record_agent(root: &str, record: &Row, now_ms: i64, ladder: Option<&Ladder>) {
-    if root.is_empty() {
+/// Is the roster safe to append to: the file is no link, and `.ai` is none or leads to this project's configured store.
+fn roster_writable(root: &str, env: &Env) -> bool {
+    let store = jspath::join(Style::native(), &[root, ".ai"]);
+    if is_link(&agents_path(root)) {
+        return false;
+    }
+    if !is_link(&store) {
+        return true;
+    }
+    let registry_file = registry_path(env);
+    let registry = read_registry(&registry_file);
+    if assert_safe_anchor(root, &registry, Some(&unbounded_ai_dir(env, root))).is_ok() {
+        return true;
+    }
+    // A store root beside the registry holds only the link to its project's store.
+    let configured = || project_ai_dir(jspath::basename(Style::native(), root), &registry);
+    checkout_of_store_root(root, &registry, &registry_file) != root
+        && jspath::realpath(&store).is_some_and(|real| jspath::realpath(&configured()) == Some(real))
+}
+
+/// Appends one row, stamping `ts` and `modelLabel`. Best-effort, and never through a link (`roster_writable`).
+pub fn record_agent(root: &str, record: &Row, now_ms: i64, ladder: Option<&Ladder>, env: &Env) {
+    if root.is_empty() || !roster_writable(root, env) {
         return;
     }
     let label = if truthy(record.get("modelLabel")) {
@@ -71,14 +95,14 @@ pub fn record_agent(root: &str, record: &Row, now_ms: i64, ladder: Option<&Ladde
 }
 
 /// Appends a new row for `id` carrying `patch`.
-pub fn update_agent(root: &str, id: &Value, patch: &Row, now_ms: i64, ladder: Option<&Ladder>) {
+pub fn update_agent(root: &str, id: &Value, patch: &Row, now_ms: i64, ladder: Option<&Ladder>, env: &Env) {
     if !truthy(Some(id)) {
         return;
     }
     let mut record = Row::new();
     record.insert("id".into(), id.clone());
     record.extend(patch.clone());
-    record_agent(root, &record, now_ms, ladder);
+    record_agent(root, &record, now_ms, ladder, env);
 }
 
 fn merge(previous: Option<&Row>, row: Row, first_seen: &Value) -> Row {
@@ -156,7 +180,7 @@ pub fn read_agents(root: &str, tail: usize, reconcile: Option<Reconcile>) -> Vec
 }
 
 /// Ends a live row with `patch`; false when there is none or it already ended.
-pub fn end_agent(root: &str, id: &Value, patch: &Row, now_ms: i64, ladder: Option<&Ladder>) -> bool {
+pub fn end_agent(root: &str, id: &Value, patch: &Row, now_ms: i64, ladder: Option<&Ladder>, env: &Env) -> bool {
     if !truthy(Some(id)) {
         return false;
     }
@@ -169,7 +193,7 @@ pub fn end_agent(root: &str, id: &Value, patch: &Row, now_ms: i64, ladder: Optio
         full.insert("model".into(), model.clone());
     }
     full.extend(patch.clone());
-    update_agent(root, id, &full, now_ms, ladder);
+    update_agent(root, id, &full, now_ms, ladder, env);
     true
 }
 

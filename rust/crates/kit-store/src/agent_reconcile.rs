@@ -2,6 +2,7 @@
 //! through the caller's `update`; a dead agent's claims and holds in this project are released with its verdict.
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use kit_base::{stat_cache, Env};
 use serde_json::{Map, Value};
 
@@ -79,8 +80,7 @@ fn resolved(path: &str) -> String {
 /// The resolved path of `target` when it is this root, a checkout this machine registers (a project, the data repo, the
 /// kit) or a submodule checkout inside one. Callers use the answer, never `target`.
 fn known_checkout(target: &str, root: &str, registry: &Registry) -> Option<String> {
-    let network = |path: &str| jspath::slashed(path).starts_with("//");
-    if network(target) || !jspath::is_absolute(Style::native(), target) {
+    if !is_local(target, Style::native()) {
         return None;
     }
     let found = resolved(target);
@@ -99,7 +99,7 @@ fn known_checkout(target: &str, root: &str, registry: &Registry) -> Option<Strin
     let own = key(&found);
     let inside = |owner: &String| own.starts_with(&format!("{owner}/"));
     let known = owners.contains(&own) || (is_submodule_checkout(&found) && owners.iter().any(inside));
-    (known && !network(&found)).then_some(found)
+    (known && is_local(&found, Style::native())).then_some(found)
 }
 
 /// `rows` is the collapsed roster; returns each reconciled row with its verdict.

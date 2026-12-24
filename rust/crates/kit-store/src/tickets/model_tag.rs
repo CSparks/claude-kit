@@ -11,6 +11,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::js_text::JS_SPACE;
+use super::tool_list::listed_tools;
 
 pub use super::dispatch_ladder::Ladder;
 
@@ -33,8 +34,6 @@ static MODEL_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(&format!(r"(?m)^model:{JS_SPACE}*({space_or_hash}+)")).ok()
 });
 static JOB_LINE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(&format!(r"(?m)^job:{JS_SPACE}*([A-Za-z0-9_-]+)")).ok());
-static TOOLS_LINE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(&format!(r"(?m)^tools:{JS_SPACE}*([^\n\r\u{{2028}}\u{{2029}}]+)")).ok());
 
 fn id_display(id: &str) -> Option<String> {
     let found = FAMILY_ID.as_ref()?.captures(id).ok()??;
@@ -204,9 +203,7 @@ impl Definitions<'_> {
 
     /// The `tools:` list; `None` when unknown or everything, so the type may write.
     pub fn definition_tools(&self, root: &str, subagent_type: &str) -> Option<Vec<String>> {
-        let line = self.line(&TOOLS_LINE, root, subagent_type)?;
-        let tools: Vec<String> = line.split(',').map(jstext::trim).filter(|t| !t.is_empty()).map(str::to_string).collect();
-        (!tools.is_empty() && !tools.iter().any(|t| t == "*")).then_some(tools)
+        listed_tools(&self.frontmatter(root, subagent_type))
     }
 
     /// The call's `model`, else the definition's pin, else the session's latest model; "" when indeterminate.

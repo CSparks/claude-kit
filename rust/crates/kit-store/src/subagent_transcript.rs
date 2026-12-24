@@ -6,6 +6,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use kit_base::{jstext, stat_cache, Env};
 use serde_json::Value;
 
@@ -61,10 +62,14 @@ fn canonical(path: &str) -> String {
 
 /// Is a roster's `outputFile` a local file where agent output lives. A network or device path is never touched.
 fn is_agent_output(path: &str, dirs: &ClaudeDirs) -> bool {
-    if jspath::slashed(path).starts_with("//") || !jspath::is_absolute(Style::native(), path) {
+    // The given text first, so nothing remote is opened; then the resolved path, since a local link can lead away.
+    if !is_local(path, Style::native()) {
         return false;
     }
     let target = canonical(path);
+    if !is_local(&target, Style::native()) {
+        return false;
+    }
     let under = |dir: &str| target.strip_prefix(canonical(dir).trim_end_matches('/')).and_then(|rest| rest.strip_prefix('/'));
     under(&dirs.home).is_some()
         || dirs.config.as_deref().is_some_and(|config| under(config).is_some())

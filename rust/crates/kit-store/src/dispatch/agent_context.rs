@@ -14,6 +14,7 @@ use super::{js_string, slice16, string_or_empty, truthy, Row, JS_SPACE};
 use crate::frameworks::agent_outcome::last_context_tokens;
 use crate::frameworks::cap_routing::Project;
 use crate::frameworks::dispatch_readonly::read_only_row;
+use crate::subagent_transcript::{checked_output, claude_home};
 use crate::tickets::model_tag::Definitions;
 
 const NAMED_LINES: usize = 3;
@@ -28,21 +29,23 @@ static LABELS: LazyLock<[Regex; 4]> = LazyLock::new(|| {
     HANDOFF_LABELS.map(|label| Regex::new(&format!(r"(?i)(?:^|[{JS_SPACE}*.;]){label}\**[ \t]*:")).expect("fixed pattern"))
 });
 
-fn transcript_of(row: &Row) -> String {
-    let transcript = string_or_empty(row.get("transcript"));
-    if transcript.is_empty() {
-        string_or_empty(row.get("outputFile"))
-    } else {
-        transcript
-    }
+/// The path the row names under `key`, when agent output may be read there; "" otherwise.
+fn row_path(row: &Row, key: &str, env: &Env) -> String {
+    let named = string_or_empty(row.get(key));
+    checked_output(&named, &claude_home(env)).unwrap_or("").to_string()
+}
+
+fn transcript_of(row: &Row, env: &Env) -> String {
+    let key = if string_or_empty(row.get("transcript")).is_empty() { "outputFile" } else { "transcript" };
+    row_path(row, key, env)
 }
 
 /// The context size the roster row or its live output names.
-pub fn context_tokens(row: &Row) -> Option<f64> {
+pub fn context_tokens(row: &Row, env: &Env) -> Option<f64> {
     if let Some(tokens) = row.get("tokens").and_then(Value::as_f64) {
         return Some(tokens);
     }
-    let output = string_or_empty(row.get("outputFile"));
+    let output = row_path(row, "outputFile", env);
     let live = row.get("status").and_then(Value::as_str) == Some("in-flight") && !output.is_empty();
     if live {
         last_context_tokens(&output)
@@ -52,7 +55,7 @@ pub fn context_tokens(row: &Row) -> Option<f64> {
 }
 
 pub fn waste_report(row: &Row, env: &Env, collapse: Collapse) -> Option<Breakdown> {
-    waste_of(&transcript_of(row), env, collapse)
+    waste_of(&transcript_of(row, env), env, collapse)
 }
 
 fn flagged(waste: &Breakdown) -> bool {
@@ -84,7 +87,7 @@ pub fn waste_flag(row: &Row, env: &Env, collapse: Collapse) -> String {
     };
     let named: Vec<String> = waste.avoidable.iter().take(NAMED_LINES).map(|r| format!("{} {}", r.label, thousands(r.tokens as f64))).collect();
     let id = id_of(row);
-    let made = breakdown_line(&transcript_of(row), context_tokens(row), &id, env, collapse);
+    let made = breakdown_line(&transcript_of(row, env), context_tokens(row, env), &id, env, collapse);
     let composition = if made.is_empty() { String::new() } else { format!(" Composition: {made}") };
     format!(
         " !! WASTE {}% of context ({}) is avoidable (KIT-D149): the session coordinator retires or redirects this agent. Avoidable: {}. Fix: {}. Request the handoff first: SendMessage {id} \"{}\"{composition}",

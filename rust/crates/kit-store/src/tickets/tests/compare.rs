@@ -164,12 +164,13 @@ fn row(value: Value) -> Row {
 fn roster_case(repo: &Fixture, ladder: &Ladder) -> (Value, Value) {
     let root = repo.text();
     let ladder = Some(ladder);
-    record_agent(&root, &row(json!({"id": "a1", "status": "in-flight", "task": "fix", "model": "opus"})), NOW, ladder);
-    record_agent(&root, &row(json!({"id": "a2", "status": "done", "model": "claude-fable-5"})), NOW - 5000, ladder);
-    update_agent(&root, &json!("a1"), &row(json!({"status": "done", "summary": "green"})), NOW + 1000, ladder);
-    record_agent(&root, &row(json!({"id": "a1", "status": "in-flight", "note": "late"})), NOW + 2000, ladder);
-    record_agent(&root, &row(json!({"id": "a1", "resumed": true})), NOW + 3000, ladder);
-    record_agent(&root, &row(json!({"id": "a3", "ts": "2026-10-01T00:00:00.000Z"})), NOW, ladder);
+    let env = &Env::empty(cfg!(windows));
+    record_agent(&root, &row(json!({"id": "a1", "status": "in-flight", "task": "fix", "model": "opus"})), NOW, ladder, env);
+    record_agent(&root, &row(json!({"id": "a2", "status": "done", "model": "claude-fable-5"})), NOW - 5000, ladder, env);
+    update_agent(&root, &json!("a1"), &row(json!({"status": "done", "summary": "green"})), NOW + 1000, ladder, env);
+    record_agent(&root, &row(json!({"id": "a1", "status": "in-flight", "note": "late"})), NOW + 2000, ladder, env);
+    record_agent(&root, &row(json!({"id": "a1", "resumed": true})), NOW + 3000, ladder, env);
+    record_agent(&root, &row(json!({"id": "a3", "ts": "2026-10-01T00:00:00.000Z"})), NOW, ladder, env);
     (json!(["roster", root]), json!(read_agents(&root, 400, None)))
 }
 
