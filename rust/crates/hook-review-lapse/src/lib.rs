@@ -2,8 +2,11 @@
 //! lapsed is judged here from the ticket files; only when one did is scripts/review-lapse.mjs started, which closes them
 //! and rebuilds the views. Any failure says nothing.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::PathBuf;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_base::identity::resolve_user;
@@ -17,6 +20,7 @@ use serde_json::Value;
 pub const CHECK: &dyn Check = &ReviewLapse;
 
 const SKIPPED: [&str; 2] = ["_TEMPLATE.md", "INDEX.md"];
+const IN_REVIEW: &str = "review";
 
 pub struct ReviewLapse;
 
@@ -34,9 +38,11 @@ impl Check for ReviewLapse {
         if !paths::adopted(&root) || !any_lapsed(call, &root) || call.time_is_up() {
             return Ok(Answer::pass());
         }
-        Ok(match sweep(call, &root) {
-            0 => Answer::pass(),
-            count => Answer::pass().print(&format!("lapsed {count} review tickets (KIT-D107)\n")),
+        let (count, warned) = sweep(call, &root);
+        let answer = Answer::pass().note(&warned);
+        Ok(match count {
+            0 => answer,
+            _ => answer.print(&format!("lapsed {count} review tickets (KIT-D107)\n")),
         })
     }
 }
@@ -59,14 +65,31 @@ fn any_lapsed(call: &Call, root: &str) -> bool {
         if !name.ends_with(".md") || SKIPPED.contains(&name.as_str()) {
             continue;
         }
-        let Ok(bytes) = fs::read(entry.path()) else { return false };
-        lapsed |= lapse_verdict(&String::from_utf8_lossy(&bytes), call.clock.now_ms, &humans).eligible;
+        let path = entry.path();
+        // The listing already holds the stamp, so an unchanged ticket outside review is not opened again.
+        let stamp = entry.metadata().ok().and_then(|meta| Some((meta.modified().ok()?, meta.len())));
+        if stamp.is_some_and(|stamp| not_in_review().get(&path) == Some(&stamp)) {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&path) else { return false };
+        let verdict = lapse_verdict(&String::from_utf8_lossy(&bytes), call.clock.now_ms, &humans);
+        match stamp {
+            Some(stamp) if verdict.status != IN_REVIEW => not_in_review().insert(path, stamp),
+            _ => not_in_review().remove(&path),
+        };
+        lapsed |= verdict.eligible;
     }
     lapsed
 }
 
-/// Runs the sweep and gives how many tickets it closed.
-fn sweep(call: &Call, root: &str) -> usize {
+/// The ticket files read as outside review, each with the time and size it had. No clock can lapse one of these.
+fn not_in_review() -> MutexGuard<'static, HashMap<PathBuf, (SystemTime, u64)>> {
+    static SEEN: LazyLock<Mutex<HashMap<PathBuf, (SystemTime, u64)>>> = LazyLock::new(Mutex::default);
+    SEEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Runs the sweep and gives how many tickets it closed, with what it warned of.
+fn sweep(call: &Call, root: &str) -> (usize, String) {
     let script = jspath::join(Style::native(), &[&call.kit_root, "scripts", "review-lapse.mjs"]);
     let ran = run_program(&Program {
         program: "node",
@@ -77,8 +100,9 @@ fn sweep(call: &Call, root: &str) -> usize {
         limit_ms: Some(u64::try_from(call.time_left().as_millis()).unwrap_or(u64::MAX)),
     });
     if !ran.succeeded() {
-        return 0;
+        return (0, String::new());
     }
     let result: Option<Value> = serde_json::from_slice(&ran.stdout).ok();
-    result.as_ref().and_then(|value| value.get("lapsed")?.as_array()).map_or(0, Vec::len)
+    let count = result.as_ref().and_then(|value| value.get("lapsed")?.as_array()).map_or(0, Vec::len);
+    (count, String::from_utf8_lossy(&ran.stderr).into_owned())
 }
