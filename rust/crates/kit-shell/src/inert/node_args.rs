@@ -1,0 +1,151 @@
+//! What `node [options] <script|-e code> ...` runs, read from node's option grammar.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::js;
+
+const HARMLESS_VALUE_OPTIONS: [&str; 5] = ["-C", "--conditions", "--input-type", "--title", "--stack-trace-limit"];
+const CHECK_SHORT: &str = "-c";
+const STDIN: &str = "-";
+const END_OF_OPTIONS: &str = "--";
+
+fn pattern(source: &str) -> Regex {
+    Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
+}
+
+static CODE_LOADING_LONG: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"^--(?:require|import|loader|experimental-loader|env-file|env-file-if-exists)(?:=|$)"));
+static CODE_LOADING_SHORT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[A-Za-z]*r"));
+static INLINE_LONG: LazyLock<Regex> = LazyLock::new(|| pattern(r"^--(?:eval|print)(?:=|$)"));
+static COMBINED_SHORT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[A-Za-z]+$"));
+static BOOLEAN_LONG: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"^--(?:no-|enable-|trace-)[A-Za-z0-9_-]+$|^--(?:check|harmony|expose-gc|preserve-symlinks|abort-on-uncaught-exception)$")
+});
+static SELF_CONTAINED_LONG: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"^--(?:conditions|input-type|title|stack-trace-limit|max-old-space-size|max-http-header-size)=")
+});
+static TEST_OPTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"^--test(?:=|$)"));
+static PLAIN_OPTION: LazyLock<Regex> =
+    LazyLock::new(|| pattern(&format!(r"^--[A-Za-z0-9_-]+(?:=[^{}]*)?$", js::SPACE_CLASS)));
+static TEST_SCRIPT: LazyLock<Regex> = LazyLock::new(|| pattern(r"\.[tT][eE][sS][tT]\.(?:[mM]?[jJ][sS]|[cC][jJ][sS])$"));
+static ANY_EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\.[A-Za-z0-9]+$"));
+
+fn base_name(word: &str) -> String {
+    let name = js::drop_path(word);
+    let cut = name.len().checked_sub(4).filter(|&at| {
+        name.as_bytes()[at..].eq_ignore_ascii_case(b".exe")
+    });
+    cut.map_or_else(|| name.to_string(), |at| name[..at].to_string())
+}
+
+/// True when the argument carries inline code: `-e`, `-p`, `--eval[=]`, `--print[=]`, or combined short flags with `e`
+/// or `p`.
+pub fn is_node_inline_flag(arg: &str) -> bool {
+    INLINE_LONG.is_match(arg) || (COMBINED_SHORT.is_match(arg) && arg.contains(['e', 'p']))
+}
+
+/// Node reads an underscore in a long option's name as a dash.
+fn loads_code(arg: &str) -> bool {
+    if !arg.starts_with("--") {
+        return CODE_LOADING_SHORT.is_match(arg);
+    }
+    let name_end = arg.find('=').unwrap_or(arg.len());
+    CODE_LOADING_LONG.is_match(&format!("{}{}", arg[..name_end].replace('_', "-"), &arg[name_end..]))
+}
+
+fn attached_value(arg: &str) -> &str {
+    if !arg.starts_with("--") {
+        return arg.find('r').map_or(arg, |at| &arg[at + 1..]);
+    }
+    arg.find('=').map_or("", |at| &arg[at + 1..])
+}
+
+/// The module or env file each code-loading option before the script names, in call order.
+pub fn node_loaded_modules<S: AsRef<str>>(args: &[S]) -> Vec<String> {
+    let mut loaded = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_ref();
+        if a == END_OF_OPTIONS || a == STDIN || !a.starts_with('-') {
+            break;
+        }
+        if HARMLESS_VALUE_OPTIONS.contains(&a) {
+            i += 1;
+        } else if loads_code(a) {
+            let mut value = attached_value(a);
+            if value.is_empty() {
+                i += 1;
+                value = args.get(i).map_or("", AsRef::as_ref);
+            }
+            if !value.is_empty() {
+                loaded.push(value.to_string());
+            }
+        }
+        i += 1;
+    }
+    loaded
+}
+
+/// The script word as written, empty when the call runs inline code or stdin, loads code before the script, or uses an
+/// option this cannot place.
+pub fn node_script_path<S: AsRef<str>>(args: &[S]) -> String {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_ref();
+        if a == END_OF_OPTIONS {
+            return args.get(i + 1).map_or_else(String::new, |s| s.as_ref().to_string());
+        }
+        if !a.starts_with('-') {
+            return a.to_string();
+        }
+        if a == STDIN || is_node_inline_flag(a) || loads_code(a) {
+            return String::new();
+        }
+        if HARMLESS_VALUE_OPTIONS.contains(&a) {
+            i += 1;
+        } else if !(a == CHECK_SHORT || SELF_CONTAINED_LONG.is_match(a) || BOOLEAN_LONG.is_match(a)) {
+            return String::new();
+        }
+        i += 1;
+    }
+    String::new()
+}
+
+/// The script's file name, under the conditions of [`node_script_path`].
+pub fn node_script_name<S: AsRef<str>>(args: &[S]) -> String {
+    base_name(&node_script_path(args))
+}
+
+/// The test files a `node --test` or `node x.test.mjs` call runs; `None` for any other call.
+pub fn node_test_files<S: AsRef<str>>(args: &[S]) -> Option<Vec<String>> {
+    let mut runner = false;
+    let mut at = 0;
+    while at < args.len() {
+        let a = args[at].as_ref();
+        if a == END_OF_OPTIONS {
+            at += 1;
+            break;
+        }
+        if !a.starts_with('-') {
+            break;
+        }
+        if TEST_OPTION.is_match(a) {
+            runner = true;
+        } else if a == STDIN || is_node_inline_flag(a) || loads_code(a) || !PLAIN_OPTION.is_match(a) {
+            return None;
+        }
+        at += 1;
+    }
+    if !node_loaded_modules(args).is_empty() {
+        return None;
+    }
+    let rest = args.get(at..).unwrap_or_default().iter().map(|a| a.as_ref().to_string());
+    let files: Vec<String> = if runner { rest.filter(|a| !a.starts_with('-')).collect() } else { rest.take(1).collect() };
+    if !runner && files.len() != 1 {
+        return None;
+    }
+    let is_test_path = |f: &String| TEST_SCRIPT.is_match(f) || (runner && !ANY_EXTENSION.is_match(f));
+    files.iter().all(is_test_path).then_some(files)
+}
