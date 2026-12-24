@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jspath::{self, Style};
 use kit_base::{exec, jstext, Env};
-use kit_store::git_state::wip_summary;
 
 use crate::js::{pattern, regex};
 
@@ -51,6 +50,14 @@ fn git(root: &str, args: &[&str], env: &Env) -> String {
     let mut all = vec!["-C", root];
     all.extend_from_slice(args);
     exec::git(&all, root, env)
+}
+
+/// True only when git answered and listed nothing: a read that fails or runs out of time proves no commit pushed.
+fn lists_none(root: &str, args: &[&str], env: &Env) -> bool {
+    let mut all = vec!["-C", root];
+    all.extend_from_slice(args);
+    let read = exec::git_try(&all, root, env);
+    read.ok && jstext::trim(&read.out).is_empty()
 }
 
 fn cited(subject: &str) -> Vec<String> {
@@ -144,7 +151,7 @@ fn has_remote(root: &str, env: &Env) -> bool {
 
 /// True when the repo has a remote and nothing is unpushed anywhere.
 pub fn is_pushed(root: &str, env: &Env) -> bool {
-    has_remote(root, env) && wip_summary(root, env).unpushed.is_empty()
+    has_remote(root, env) && lists_none(root, &["log", "--branches", "--not", "--remotes", "--oneline"], env)
 }
 
 /// `PUSHED`, `NOT_PUSHED` or `LOCAL_ONLY` for one commit.
@@ -153,8 +160,7 @@ pub fn commit_state(root: &str, sha: &str, env: &Env) -> &'static str {
         return LOCAL_ONLY;
     }
     // Prints the sha only when no remote-tracking ref reaches it.
-    let unreached = git(root, &["rev-list", "-n", "1", sha, "--not", "--remotes"], env);
-    if jstext::trim(&unreached).is_empty() {
+    if lists_none(root, &["rev-list", "-n", "1", sha, "--not", "--remotes"], env) {
         PUSHED
     } else {
         NOT_PUSHED

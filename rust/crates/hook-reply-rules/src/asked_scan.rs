@@ -5,11 +5,11 @@
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 
+use kit_base::iso_time::{date_parse, iso_string};
 use kit_base::jspath::{self, Style};
 use kit_base::{jsjson, jstext};
 use kit_store::dispatch::harness_frames::{from_elsewhere, own_words};
 use kit_store::dispatch::turn_text::harness_text;
-use kit_store::tickets::js_text::{date_parse, iso_string};
 use serde_json::{json, Value};
 
 use crate::asked_detect::questions_in;
@@ -101,7 +101,8 @@ pub fn capture_messages<R>(
 ) -> Vec<R> {
     let mut made = Vec::new();
     for message in messages {
-        let at = message.at.as_deref().and_then(date_parse).map(iso_string);
+        // The harness writes its times with a zone.
+        let at = message.at.as_deref().and_then(|at| date_parse(at, 0)).map(iso_string);
         for words in questions_in(&message.text) {
             let question = NewQuestion { project, session, words: &words, message: &message.text, at: at.clone(), source };
             made.extend(add(&question));
@@ -163,7 +164,7 @@ pub fn scan_transcript<R>(scan: &Scan, now_ms: i64, add: &mut dyn FnMut(&NewQues
     }
     let mut messages = human_messages(&entries);
     if first {
-        messages.retain(|m| m.at.as_deref().and_then(date_parse).is_some_and(|at| now_ms - at <= FIRST_WINDOW_MS));
+        messages.retain(|m| m.at.as_deref().and_then(|at| date_parse(at, 0)).is_some_and(|at| now_ms - at <= FIRST_WINDOW_MS));
     }
     capture_messages(scan.project, scan.session, &messages, TRANSCRIPT_SOURCE, add)
 }

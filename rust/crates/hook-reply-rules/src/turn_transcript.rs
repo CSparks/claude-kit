@@ -1,10 +1,10 @@
 //! Where the current turn starts and what the assistant last said, read from the session transcript
 //! (hooks/lib/turn-transcript.mjs). A turn starts at the newest user entry that is typed text.
 
+use kit_base::iso_time::date_parse;
 use kit_base::jsjson;
 use kit_base::jstext;
 use kit_store::frameworks::assistant_text::assistant_text_of;
-use kit_store::tickets::js_text::date_parse;
 use serde_json::Value;
 
 use crate::js::pattern;
@@ -79,7 +79,9 @@ pub fn parse_transcript(file: &str) -> Turn {
         if turn.turn_start_ms == 0 && role == Some("user") && entry.get("isMeta") != Some(&Value::Bool(true)) && !is_tool_result(content) {
             let typed = typed_text(content);
             if !jstext::trim(&typed).is_empty() && !is_system_notice(&typed) {
-                turn.turn_start_ms = entry.get("timestamp").and_then(Value::as_str).and_then(date_parse).unwrap_or(0);
+                // The harness writes its times with a zone.
+                let at = entry.get("timestamp").and_then(Value::as_str);
+                turn.turn_start_ms = at.and_then(|at| date_parse(at, 0)).unwrap_or(0);
             }
         }
         if turn.turn_start_ms != 0 && turn.last_assistant.as_deref().is_some_and(|said| !said.is_empty()) {

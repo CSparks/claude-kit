@@ -1,0 +1,4 @@
+[
+  { "function": "commitState", "input": "a commit git cannot read", "why": "not pushed: a failed or timed-out read proves nothing pushed; the JavaScript says pushed" },
+  { "function": "isPushed", "input": "a repository with a remote whose unpushed commits git cannot list", "why": "not pushed: a failed or timed-out read proves nothing pushed; the JavaScript says pushed" }
+]

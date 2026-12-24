@@ -1,9 +1,9 @@
 //! The `.ai/config.yml` knobs of the closing-reply, idle-stop and quiet-hours gates (hooks/lib/stop-rules-config.mjs).
 //! Flat keys, read fail-open.
 
+use kit_base::iso_time::date_parse;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Clock, Env};
-use kit_store::tickets::js_text::date_parse;
 
 use crate::js::pattern;
 
@@ -126,9 +126,7 @@ pub fn now_date(env: &Env, clock: Clock) -> Clock {
     let parsed = if raw.bytes().all(|b| b.is_ascii_digit()) {
         raw.parse::<i64>().ok()
     } else {
-        // A date with a time and no zone is local time; a date alone is UTC.
-        let zoned = raw.ends_with('Z') || raw.get(10..).is_some_and(|rest| rest.is_empty() || rest.contains(['+', '-']));
-        date_parse(raw).map(|at| if zoned { at } else { at - i64::from(clock.utc_offset_secs) * 1000 })
+        date_parse(raw, clock.utc_offset_secs)
     };
     Clock { now_ms: parsed.unwrap_or(clock.now_ms), ..clock }
 }

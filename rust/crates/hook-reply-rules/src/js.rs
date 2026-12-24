@@ -1,9 +1,6 @@
 //! JavaScript pattern and string behaviour: ASCII `\w` `\d` `\b`, its own `\s`, and its line terminators.
 
-use kit_base::jstext;
-
-/// The members of JavaScript's `\s`, to stand inside a bracket expression.
-const SPACE: &str = r"\t\n\x0B\x0C\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}";
+use kit_base::jstext::{self, SPACE_CLASS};
 
 const WORD: &str = "0-9A-Za-z_";
 /// `\b` for the engine that cannot switch Unicode off.
@@ -17,9 +14,9 @@ fn translate(source: &str, boundary: &str) -> String {
     while let Some(c) = chars.next() {
         match c {
             '\\' => match chars.next() {
-                Some('s') if in_class => out.push_str(SPACE),
-                Some('s') => out.push_str(&format!("[{SPACE}]")),
-                Some('S') => out.push_str(&format!("[^{SPACE}]")),
+                Some('s') if in_class => out.push_str(SPACE_CLASS),
+                Some('s') => out.push_str(&format!("[{SPACE_CLASS}]")),
+                Some('S') => out.push_str(&format!("[^{SPACE_CLASS}]")),
                 Some('w') if in_class => out.push_str(WORD),
                 Some('w') => out.push_str(&format!("[{WORD}]")),
                 Some('d') if in_class => out.push_str("0-9"),

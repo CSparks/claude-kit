@@ -85,3 +85,26 @@ fn commits_are_listed_and_placed_as_the_javascript_does() {
     assert_eq!(announced_landings::unannounced_in(&transcript, turn.clone()).len(), 2);
     assert_eq!(announced_landings::unannounced_in(&temp.path("none"), turn).len(), 3);
 }
+
+#[test]
+fn a_git_read_that_fails_claims_nothing_pushed() {
+    let temp = Temp::new();
+    let env = Env::from_process();
+    let root = repository(&env, &temp);
+    git(&env, &root, &["push", "-q", "origin", "main"]);
+    let head = exec::git(&["-C", &root, "rev-parse", "HEAD"], &root, &env).trim().to_string();
+    assert_eq!(landed::commit_state(&root, &head, &env), landed::PUSHED);
+    assert!(landed::is_pushed(&root, &env));
+
+    // A branch naming a commit the repository does not hold makes the listing of unpushed commits fail.
+    let ghost = "0123456789012345678901234567890123456789";
+    temp.write("work/.git/refs/heads/broken", &format!("{ghost}\n"));
+    let theirs = common::oracle("git-faults.mjs", &[&root, ghost], &[]);
+    assert_eq!(theirs, json!({ "commitState": landed::PUSHED, "isPushed": true }), "the JavaScript fault is still there");
+    assert_eq!(landed::commit_state(&root, ghost, &env), landed::NOT_PUSHED);
+    assert!(!landed::is_pushed(&root, &env));
+
+    let listed: Value = serde_json::from_str(include_str!("differences.json")).expect("a JSON list");
+    let functions: Vec<&str> = listed.as_array().expect("a list").iter().filter_map(|d| d["function"].as_str()).collect();
+    assert_eq!(functions, ["commitState", "isPushed"]);
+}
