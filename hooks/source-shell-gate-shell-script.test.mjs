@@ -200,6 +200,42 @@ try {
   check('a quoted script path with a space is one operand: its merge-file is refused', realHits(`bash "${spaced}/merge.sh"`).some((h) => h.path === 'src/a.cpp'));
   check('a quoted script path with a space that only prints passes', realHits(`bash "${spaced}/quiet.sh" one two`).length === 0);
   rmSync(spaced, { recursive: true, force: true });
+  // KIT-T2260: a `cd` into the folder that holds the script only moves the shell, so it may not count as a write of the script.
+  const home = mkdtempSync(join(tmpdir(), 'kit-shellscript-h-'));
+  const at = repo.replace(/\\/g, '/');
+  // The call starts in another adopted repo, as a session whose project is not the script's does.
+  execFileSync('git', ['init', '-q'], { cwd: home });
+  mkdirSync(join(home, '.ai'));
+  const from = (command) => spawnSync(process.execPath, [gate], { cwd: home, input: JSON.stringify({ session_id: 'S1', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' });
+  writeFileSync(inRepo('target/quiet.sh'), 'echo hello\n');
+  writeFileSync(inRepo('target/outer.sh'), 'bash target/quiet.sh\n');
+  const MOVED = [
+    ['a relative script path', `cd ${at} && bash target/quiet.sh`],
+    ['an absolute script path', `cd ${at} && bash ${at}/target/quiet.sh`],
+    ['a quoted cd target and a semicolon', `cd "${at}"; bash target/quiet.sh`],
+    ['two cds in a row', `cd ${at} && cd target && bash quiet.sh`],
+    ['a script that runs another script', `cd ${at} && bash target/outer.sh`],
+  ];
+  for (const [name, command] of MOVED) {
+    const result = from(command);
+    check(`after a cd, a script that writes nothing passes: ${name}`, result.status === 0, result.stderr.slice(0, 200));
+  }
+  const written = from(`cd ${at} && bash target/merge_built.sh`);
+  check('after a cd, a script that writes a source file is refused for that write', written.status === 2 && /src\/a\.cpp/.test(written.stderr), written.stderr.slice(0, 200));
+  const STILL = [
+    ['a cd to a missing folder, quiet script', `cd ${at}/gone && bash target/quiet.sh`],
+    ['a cd to a missing folder, writing script', `cd ${at}/gone; bash ${at}/target/merge_built.sh`],
+    ['a cd that redirects over the script', `cd ${at} > ${at}/target/quiet.sh && bash ${at}/target/quiet.sh`],
+    ['a cd target a variable supplies', `cd $X && bash ${at}/target/quiet.sh`],
+    ['a copy over the script after the cd', `cd ${at} && cp src/a.cpp target/quiet.sh && bash target/quiet.sh`],
+    ['a cd in a subshell', `(cd ${at}/target); bash ${at}/target/quiet.sh`],
+    ['a cd that an earlier command may skip', `false && cd ${at}; bash ${at}/target/quiet.sh`],
+    ['a cd in a pipe', `cd ${at} | cat; bash ${at}/target/quiet.sh`],
+    ['a cd in a branch', `if false; then\ncd ${at}\nfi\nbash ${at}/target/quiet.sh`],
+    ['a cd a failure skips', `cd ${at} || bash ${at}/target/quiet.sh`],
+  ];
+  for (const [name, command] of STILL) check(`still refused: ${name}`, from(command).status === 2, command);
+  rmSync(home, { recursive: true, force: true });
   rmSync(elsewhere, { recursive: true, force: true });
   rmSync(scratch, { recursive: true, force: true });
 } finally {
