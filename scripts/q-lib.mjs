@@ -121,7 +121,8 @@ export async function dbOpen(root, dbPath, { assumeFresh = false } = {}) {
   // trails) skips the store walk, which statistics every .md under every registered project.
   const haveCache = existsSync(dbPath);
   const wasStale = !haveCache || (!assumeFresh && statSync(dbPath).mtimeMs < await newestAcross(hydrationSources(root)));
-  const servedSnapshot = wasStale && await refreshOrServeSnapshot(() => hydrate({ root, dbPath }), haveCache);
+  // lockWaitMs 0: the retry around this call owns the wait, so a read never blocks on a writer.
+  const servedSnapshot = wasStale && await refreshOrServeSnapshot(() => hydrate({ root, dbPath, lockWaitMs: 0 }), haveCache);
   const handle = await withLockRetry(() => open(dbPath, { readOnly: true, busyTimeoutMs: lockTimeoutMs() }));
   return { handle, wasStale, servedSnapshot };
 }

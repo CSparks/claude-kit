@@ -36,9 +36,10 @@ import { mkdirSync, statSync, existsSync, rmSync, readdirSync, realpathSync } fr
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { rowFromScan } from './db-parse.mjs';
-import { statStoreFiles, readIdConfig } from './id-utils.mjs';
+import { readIdConfig } from './id-utils.mjs';
 import { resolveEngine } from './db-engine.mjs';
+import { planSync, hasWork, applyPlan } from './hydrate-sync.mjs';
+import { isLockError, lockTimeoutMs } from './q-lock.mjs';
 import { projectAiDirs } from '../hooks/lib.mjs';
 import { isMain } from './is-main.mjs';
 import { isSealedRuntime } from './runtime-path.mjs';
@@ -231,71 +232,21 @@ export function isRegisteredStore(root) {
   return known.has(canonPath(join(root, '.ai'))) || known.has(canonPath(root));
 }
 
-// Insert one parsed item's rows across every table. The inverse of deleteItemRows — together
-// they make a per-file re-parse a delete-then-insert of EXACTLY that item's rows, leaving
-// every other item untouched (the KIT-T026 efficiency invariant).
-function insertItem(db, it) {
-  db.run(
-    `INSERT INTO items (id, scope, store, type, status, priority, title, summary, body_len, parent, milestone, num, archived, file)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [it.id, it.scope, it.store, it.type, it.status, it.priority, it.title,
-      it.summary || null, (it.body || '').length,
-      it.parent || null, it.milestone || null, it.num, it.archived, it.file],
-  );
-  db.run('INSERT INTO items_fts (id, title, body) VALUES (?,?,?)', [it.id, it.title || '', it.body || '']);
-  db.run('UPDATE items SET fts_rowid = last_insert_rowid() WHERE id = ?', [it.id]);
-
-  for (const a of it.aka) db.run('INSERT INTO aka (item_id, alias) VALUES (?,?)', [it.id, a]);
-
-  const edge = (rel, to) => { if (to) db.run('INSERT INTO links (from_id, rel, to_id) VALUES (?,?,?)', [it.id, rel, to]); };
-  for (const to of it.links) edge('link', to);
-  if (it.parent) edge('parent', it.parent);
-  edge('regressed_from', it.regressedFrom);
-  edge('introduced_by', it.introducedBy);
-  // commit↔ticket foreign keys (KIT-T026): ticket→commit-sha edges, so a commit→ticket
-  // lookup is an indexed idx_links_to scan (the agent-retrieval cross-ref, KIT-T004).
-  edge('caused_by', it.causingCommit);
-  edge('fixed_by', it.fixedCommit);
-  // supersede edges (KIT-T024) — newer→older (supersedes) + older→newer (superseded_by),
-  // so a backlinks/chain walk resolves a supersede chain like the regression chains do.
-  edge('supersedes', it.supersedes);
-  edge('superseded_by', it.supersededBy);
-
-  if (it.producedBy || it.informs.length) {
-    // a work item that produces a doc shows up as an artifact edge; informs is many
-    for (const inf of it.informs.length ? it.informs : [null]) {
-      db.run('INSERT INTO artifacts (path, produced_by, informs) VALUES (?,?,?)', [it.file, it.producedBy || it.id, inf]);
-    }
-  }
-
-  for (const h of it.history) {
-    db.run('INSERT INTO history (item_id, ts, event, detail) VALUES (?,?,?,?)', [it.id, h.ts, h.event, h.detail]);
-  }
-}
-
-// Drop every row a single item id owns — the inverse of insertItem. artifacts has no item_id
-// column, so it is keyed by the file path the artifact edge was inserted with (it.file).
-function deleteItemRows(db, id, file) {
-  db.run('DELETE FROM items_fts WHERE rowid = (SELECT fts_rowid FROM items WHERE id = ?)', [id]);
-  db.run('DELETE FROM items WHERE id = ?', [id]);
-  db.run('DELETE FROM aka WHERE item_id = ?', [id]);
-  db.run('DELETE FROM links WHERE from_id = ?', [id]);
-  db.run('DELETE FROM history WHERE item_id = ?', [id]);
-  if (file) db.run('DELETE FROM artifacts WHERE path = ? AND produced_by = ?', [file, id]);
-}
-
 // Open the DB for a sync, recreating it from scratch when it is absent OR stamped with an
 // older schema. A fresh DB is the natural full-populate path (rm db + sync reproduces the
 // same set, KIT-T004) — the sync below sees an empty manifest and treats every file as new.
-function openForSync(open, dbPath) {
+function openForSync(open, dbPath, lockWaitMs) {
   mkdirSync(dirname(dbPath), { recursive: true });
-  let db = existsSync(dbPath) ? open(dbPath) : null;
+  const writer = () => open(dbPath, { busyTimeoutMs: lockWaitMs });
+  let db = existsSync(dbPath) ? writer() : null;
   let fresh = !db;
   if (db) {
     let version = '';
     try {
       version = (db.all("SELECT value FROM meta WHERE key='schema_version'")[0] || {}).value || '';
-    } catch {
+    } catch (e) {
+      // A locked cache is unread, not outdated: it must not be discarded.
+      if (isLockError(e)) { db.close(); throw e; }
       version = ''; // pre-source_files schema (no/old meta) → must rebuild
     }
     if (version !== SCHEMA_VERSION) {
@@ -308,7 +259,7 @@ function openForSync(open, dbPath) {
     }
   }
   if (!db) {
-    db = open(dbPath);
+    db = writer();
     db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     db.exec(SCHEMA);
     db.run('INSERT INTO meta (key, value) VALUES (?,?)', ['schema_version', SCHEMA_VERSION]);
@@ -324,7 +275,10 @@ function openForSync(open, dbPath) {
 // have their rows removed, unchanged files are skipped entirely (never read, never written).
 // A full populate happens only as the natural result of syncing into a fresh/empty DB, so
 // `rm db + sync` still reproduces the cache exactly.
-export async function hydrate({ root, dbPath = defaultDbPath(), ifStale = false, allowUnregistered = false } = {}) {
+//
+// `lockWaitMs` is how long a write waits on another process's lock (KIT-T2251); a caller that
+// runs its own retry passes 0. A sync with nothing to write takes no write lock.
+export async function hydrate({ root, dbPath = defaultDbPath(), ifStale = false, allowUnregistered = false, lockWaitMs = lockTimeoutMs() } = {}) {
   // KIT-T164 — the shared cache is only writable by ADOPTED stores. A single-root hydrate
   // replaces every row for the scope that root's config declares, so an unregistered store
   // claiming a live key would delete that scope's real rows as "missing". Gated on the SHARED
@@ -354,70 +308,22 @@ export async function hydrate({ root, dbPath = defaultDbPath(), ifStale = false,
     }
   }
 
-  const { db, fresh } = openForSync(open, dbPath);
+  const { db, fresh } = openForSync(open, dbPath, lockWaitMs);
+  const countItems = () => (db.all('SELECT COUNT(*) n FROM items')[0] || {}).n || 0;
+  const done = (counts, items) => ({ ok: true, dbPath, engine: db.name, items, scopes: sources.length, ...counts, fresh });
+  let writing = false;
   try {
-    db.exec('BEGIN');
+    const plan = planSync(db, sources);
+    // A true no-op writes literally nothing — the efficiency invariant (KIT-T026).
+    if (!fresh && !hasWork(plan)) return done({ reparsed: 0, deleted: 0 }, countItems());
 
-    let reparsed = 0;
-    let deleted = 0;
-    // Per (scope, relpath): an item id may move scopes only by changing its id prefix, which
-    // also changes the file, so (scope, relpath) is a stable manifest key. The diff is per
-    // SOURCE, since each source carries one scope's stores.
-    for (const s of sources) {
-      const { key } = readIdConfig(s.root, s.aiDir);
-      const scope = key || '';
-      // (a) STAT every store file — no content reads. This is the global "temperature".
-      const onDisk = statStoreFiles(s.aiDir);
-      const byRel = new Map(onDisk.map((e) => [e.relpath, e]));
-
-      // (b) the stored manifest for THIS source's scope only — a source maps to exactly one
-      // scope (its ids.key), so other scopes' manifest rows must not enter this diff (else a
-      // cross-scope hydrate would delete another scope's files as "missing"). A fresh DB has
-      // none, so every file is "new" → full populate.
-      const stored = new Map(
-        db.all('SELECT relpath, scope, mtime, size FROM source_files WHERE scope = ?', [scope])
-          .map((r) => [r.relpath, r]),
-      );
-
-      // (c) diff + apply. DIRTY (new or mtime/size differ) → re-parse only that file; DELETED
-      // (in manifest, gone on disk) → drop its rows. UNCHANGED → skip (no read, no write).
-      for (const e of onDisk) {
-        const prev = stored.get(e.relpath);
-        const dirty = !prev || prev.mtime !== e.mtimeMs || prev.size !== e.size;
-        if (!dirty) continue;
-        const it = rowFromScan(s.aiDir, e, key);
-        // Replace this file's existing rows (if any) before inserting the fresh parse, so an
-        // edit that renames the item's id still leaves no orphan rows for this file.
-        if (prev) {
-          for (const r of db.all('SELECT id, file FROM items WHERE file = ? AND scope = ?', [e.relpath, scope])) {
-            deleteItemRows(db, r.id, r.file);
-          }
-        }
-        deleteItemRows(db, it.id, it.file);
-        insertItem(db, it);
-        db.run(
-          `INSERT INTO source_files (relpath, scope, mtime, size) VALUES (?,?,?,?)
-           ON CONFLICT(relpath, scope) DO UPDATE SET mtime=excluded.mtime, size=excluded.size`,
-          [e.relpath, scope, e.mtimeMs, e.size],
-        );
-        reparsed++;
-      }
-
-      // (d) files in the manifest but no longer on disk → delete their rows + manifest entry.
-      for (const relpath of stored.keys()) {
-        if (byRel.has(relpath)) continue;
-        for (const r of db.all('SELECT id, file FROM items WHERE file = ? AND scope = ?', [relpath, scope])) {
-          deleteItemRows(db, r.id, r.file);
-        }
-        db.run('DELETE FROM source_files WHERE relpath = ? AND scope = ?', [relpath, scope]);
-        deleted++;
-      }
-    }
-
-    const itemCount = (db.all('SELECT COUNT(*) n FROM items')[0] || {}).n || 0;
-    // Refresh the meta heartbeat ONLY when the sync actually changed something (or just built a
-    // fresh DB). A true no-op writes literally nothing — the efficiency invariant (KIT-T026).
-    if (fresh || reparsed || deleted) {
+    // IMMEDIATE takes the write lock up front: the busy wait applies to it, never to a
+    // transaction that reads first and then asks to write.
+    db.exec('BEGIN IMMEDIATE');
+    writing = true;
+    const counts = applyPlan(db, plan);
+    const itemCount = countItems();
+    if (fresh || counts.reparsed || counts.deleted) {
       const setMeta = (k, v) => db.run(
         'INSERT INTO meta (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [k, String(v)]);
       setMeta('hydrated_at', new Date().toISOString());
@@ -425,9 +331,9 @@ export async function hydrate({ root, dbPath = defaultDbPath(), ifStale = false,
       setMeta('item_count', itemCount);
     }
     db.exec('COMMIT');
-    return { ok: true, dbPath, engine: db.name, items: itemCount, scopes: sources.length, reparsed, deleted, fresh };
+    return done(counts, itemCount);
   } catch (e) {
-    try { db.exec('ROLLBACK'); } catch { /* already closed/failed */ }
+    if (writing) try { db.exec('ROLLBACK'); } catch { /* already closed/failed */ }
     throw e;
   } finally {
     db.close();

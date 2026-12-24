@@ -6,7 +6,8 @@
 // stale-cache rehydrate is the one wait a read does not sit out: see refreshOrServeSnapshot.
 
 const DEFAULT_TIMEOUT_MS = 10000;
-const REFRESH_WAIT_MS = 750;
+/** How long work that can leave the cache to a later sync waits for the write lock. */
+export const REFRESH_WAIT_MS = 750;
 const FIRST_DELAY_MS = 25;
 const MAX_DELAY_MS = 400;
 const LOCKED = /database is locked|SQLITE_BUSY|SQLITE_LOCKED/i;

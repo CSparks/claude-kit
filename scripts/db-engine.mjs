@@ -8,8 +8,8 @@
 //
 // Both engines are wrapped to ONE tiny interface so hydrate/query code never branches on
 // which one it got:  exec(sql) · run(sql, params) · all(sql, params) · close().
-// open(path, { readOnly, busyTimeoutMs }): a read handle opens read-only and waits up to
-// busyTimeoutMs on a held lock (KIT-T487); with no options the handle is the plain writer.
+// open(path, { readOnly, busyTimeoutMs }): a read handle opens read-only; either kind waits up
+// to busyTimeoutMs on a held lock (KIT-T487, KIT-T2251), and with none fails at once.
 // This is the cache's only hard dependency surface — keep it this narrow.
 
 let cached;

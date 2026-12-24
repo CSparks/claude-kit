@@ -15,7 +15,9 @@ export async function writeItemFile(absFile, content) {
   if (!root) return; // not under a managed .ai/ store — nothing to hydrate
   try {
     const { hydrate } = await import('../../scripts/hydrate-db.mjs');
-    await hydrate({ root }); // incremental manifest-diff; NOT ifStale
+    const { REFRESH_WAIT_MS, lockTimeoutMs } = await import('../../scripts/q-lock.mjs');
+    // incremental manifest-diff; NOT ifStale. The item is on disk, so the caller waits only briefly.
+    await hydrate({ root, lockWaitMs: Math.min(REFRESH_WAIT_MS, lockTimeoutMs()) });
   } catch (e) {
     process.stderr.write(
       `writeItemFile: hydrate failed for ${absFile} — cache may be stale (${e && e.message ? e.message : e})\n`,
