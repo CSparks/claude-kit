@@ -30,7 +30,8 @@ const LONG_HOOKS = new Set([
   'sync-data.mjs',
 ]);
 
-// A hook ended at its limit lets the call through, unless it is named here: then the launcher refuses (KIT-T1945).
+// A hook ended at its limit lets the call through, unless it is named here: then the launcher refuses (KIT-T1945). The write
+// an ended pre-write let through is judged at commit (lib/unchecked-writes.mjs).
 const FAIL_CLOSED_HOOKS = new Set(['hand-write-detect.mjs']);
 
 export const failsClosed = (script) => FAIL_CLOSED_HOOKS.has(script);

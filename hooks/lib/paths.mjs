@@ -14,6 +14,19 @@ export function gitRoot(cwd = shellCwd || process.cwd()) {
   return git(['rev-parse', '--show-toplevel'], cwd).trim();
 }
 
+function insideARepo(dir) {
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, '.git'))) return true;
+    if (dirname(at) === at) return false;
+  }
+}
+
+// The superproject of the repo at `root`, '' when none. A superproject holds its submodule in its own work tree, so with
+// no `.git` above `root` git is not asked.
+export function superprojectOf(root) {
+  return insideARepo(dirname(root)) ? git(['rev-parse', '--show-superproject-working-tree'], root).trim() : '';
+}
+
 const isDirectory = (path) => {
   try { return statSync(path).isDirectory(); } catch { return false; }
 };

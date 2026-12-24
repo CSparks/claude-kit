@@ -30,12 +30,9 @@ function windowMin() {
 }
 
 // One warning per foreign repo per turn — a multi-file edit run must not spam.
-function alreadyWarned(sessionRoot, id) {
+function warnedRepos(sessionRoot) {
   const prev = readTurnState(sessionRoot, CHECK) || {};
-  const seen = Array.isArray(prev.repos) ? prev.repos : [];
-  if (seen.includes(id)) return true;
-  writeTurnState(sessionRoot, { ts: Date.now(), repos: [...seen, id] }, CHECK);
-  return false;
+  return Array.isArray(prev.repos) ? prev.repos : [];
 }
 
 try {
@@ -45,17 +42,20 @@ try {
 
   const sessionRoot = gitRoot(process.cwd());
   const targetRoot = gitRootOfFile(file);
-  if (!sessionRoot || !targetRoot) process.exit(0);
-  if (repoId(process.cwd()) === repoId(targetRoot)) process.exit(0);
+  if (!sessionRoot || !targetRoot || norm(sessionRoot) === norm(targetRoot)) process.exit(0);
+  const id = repoId(targetRoot);
+  if (repoId(process.cwd()) === id) process.exit(0);
   if (!adopted(sessionRoot) && !adopted(targetRoot)) process.exit(0);
   if (pathExcluded(sessionRoot, CHECK, file) || pathExcluded(targetRoot, CHECK, file)) process.exit(0);
 
   const prompt = (readTurnState(sessionRoot, 'request-capture') || {}).prompt || '';
   if (/\[allow-live-tree\b/i.test(prompt) || /^(1|true|yes)$/i.test(process.env.CLAUDE_KIT_ALLOW_LIVE_TREE || '')) process.exit(0);
 
+  const warned = warnedRepos(sessionRoot);
+  if (warned.includes(id)) process.exit(0);
   const { commit, dirty } = liveness(targetRoot, windowMin());
   if (!commit && !dirty.length) process.exit(0);
-  if (alreadyWarned(sessionRoot, repoId(targetRoot))) process.exit(0);
+  writeTurnState(sessionRoot, { ts: Date.now(), repos: [...warned, id] }, CHECK);
 
   const lines = [
     '',

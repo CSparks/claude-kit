@@ -12,6 +12,7 @@ import { git, readTurnState, writeTurnState } from './lib.mjs';
 import { appendTurnRecord, readTurnRecords, turnSlotNames } from './lib/turn-state.mjs';
 import { clearHandWrite } from './lib/hand-writes.mjs';
 import { movedWrite } from './lib/tool-writes.mjs';
+import { superprojectOf } from './lib/paths.mjs';
 
 export const TURN_WRITES_SLOT = 'writes';
 const TURN_WRITES_MAX = 300;
@@ -40,14 +41,16 @@ export function repoRelative(root, file) {
 const SESSION_RECORDS_MAX = 20000;
 const sessionSlot = (sid) => `swrites-${String(sid).replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
+// Returns the repo-relative path it recorded, '' when the file is in no repo.
 export function recordTurnWrite(root, file, sessionId = '') {
   const rel = repoRelative(root, file);
-  if (!rel) return;
+  if (!rel) return '';
   if (sessionId) { recordSessionWrite(root, rel, sessionId); clearHandWrite(root, sessionId, rel); }
   const prev = readTurnState(root, TURN_WRITES_SLOT) || {};
   const files = Array.isArray(prev.files) ? prev.files : [];
   files.push({ p: rel, ts: Date.now() });
   writeTurnState(root, { files: files.slice(-TURN_WRITES_MAX) }, TURN_WRITES_SLOT);
+  return rel;
 }
 
 // Paths written at/after `sinceMs` (0 = every recorded path), as a Set of repo-relative paths.
@@ -91,7 +94,7 @@ function sessionLedger(root, slot) {
 // No-op when `subRoot` is not a submodule; fails open on any error.
 export function recordSubmoduleActivity(subRoot, sessionId) {
   if (!sessionId || !subRoot) return;
-  const superRoot = git(['rev-parse', '--show-superproject-working-tree'], subRoot).trim();
+  const superRoot = superprojectOf(subRoot);
   if (!superRoot) return;
   const rel = repoRelative(superRoot, subRoot);
   if (rel) recordSessionWrite(superRoot, rel, sessionId);

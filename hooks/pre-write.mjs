@@ -11,7 +11,7 @@ import {
 } from './lib.mjs';
 import { underLegacy } from './lib/legacy-paths.mjs';
 import { isTempPath } from './lib/source-path.mjs';
-import { recordTurnWrite, recordSubmoduleActivity, repoRelative } from './turn-writes.mjs';
+import { recordTurnWrite, recordSubmoduleActivity } from './turn-writes.mjs';
 import { recordPredictedWrite, writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { handEditWarning } from './lib/broker-hand-edit.mjs';
@@ -31,10 +31,11 @@ import { checkFault } from './lib/check-fault.mjs';
 // Fail-open guard (KIT-T055): an unexpected throw anywhere below must never wedge a
 // write. The HOOK CONTRACT requires EXPLICIT fail-open; before this, an uncaught throw
 // exited 1 and was non-blocking only by exit-code accident.
+let replaying = false;
 const failOpen = (e) => {
   checkFault('pre-write', 'quality', e);
   allowedWrite = null;
-  process.exit(0);
+  process.exit(replaying ? 1 : 0);
 };
 // The content this write leaves is recorded for shell-call attribution only when every check passed: exit code 0, not a fail-open.
 let allowedWrite = null;
@@ -154,6 +155,9 @@ const p = await payload();
 const file = (p.tool_input && p.tool_input.file_path) || '';
 const content = (p.tool_input && (p.tool_input.content ?? p.tool_input.new_string)) || '';
 if (!file) process.exit(0);
+// A replay judges a landed file at commit (lib/unchecked-writes.mjs): the added lines only, against HEAD's length.
+replaying = Boolean(p.replay);
+const added = p.replay && p.replay.lines ? new Set(p.replay.lines) : null;
 
 const scratchOnly = scratchOnlyViolation(p.agent_type, file);
 if (scratchOnly) {
@@ -207,11 +211,11 @@ const ROOT = _gitRoot || projectRoot(dirname(file));
 // KIT-T106: record the path in the turn's writes ledger BEFORE any quality check can exit, so
 // the commit gate knows what this turn authored even when a later gate blocks this write.
 // The broker gate is not a turn write. A write inside a submodule also marks its gitlink as this session's.
-if (_gitRoot && !process.env.CLAUDE_KIT_BROKER_GATE) {
-  recordTurnWrite(_gitRoot, file, p.session_id);
+if (_gitRoot && !process.env.CLAUDE_KIT_BROKER_GATE && !replaying) {
+  const rel = recordTurnWrite(_gitRoot, file, p.session_id);
   recordSubmoduleActivity(_gitRoot, p.session_id);
-  allowedWrite = [_gitRoot, repoRelative(_gitRoot, file), file, p.tool_input, writerId(p.session_id, subagentId(p))];
-  const handEdit = handEditWarning(file, p.session_id);
+  allowedWrite = [_gitRoot, rel, file, p.tool_input, writerId(p.session_id, subagentId(p))];
+  const handEdit = handEditWarning(file, p.session_id, _gitRoot);
   if (handEdit) process.stderr.write(handEdit);
 }
 
@@ -300,7 +304,7 @@ const excludedFile = (id) =>
   markersIn(content, id).wholeFile ||
   markersIn(postEdit().text, id).wholeFile;
 const excludedAt = (id, lineNo) => {
-  if (excludedFile(id)) return true;
+  if (excludedFile(id) || (added && !added.has(lineNo))) return true;
   if (markersIn(content, id).lines.has(lineNo)) return true;
   const { text, offset } = postEdit();
   return offset !== null && markersIn(text, id).lines.has(offset + lineNo);
@@ -333,7 +337,8 @@ ${exact}  ${v.exact ? 'Every verb' : 'Use'}: ${v.command}
 
 // Game UI is sized by the framework's proportional frame, never by a pixel literal.
 if (!excludedFile('ui-pixel-literal')) {
-  const px = uiPixelViolation(file, content, ROOT);
+  // It reports one line only, so a replay shows it the added lines alone.
+  const px = uiPixelViolation(file, added ? content.split('\n').map((l, i) => (added.has(i + 1) ? l : '')).join('\n') : content, ROOT);
   if (px && !excludedAt('ui-pixel-literal', px.line)) {
     process.stderr.write(`
 BLOCKED: pixel UI size in game code (line ${px.line}: ${px.text}).
@@ -546,6 +551,7 @@ if (sqlStr.length) warns.push({ id: 'sql-injection', msg: 'POSSIBLE string-built
 // An edit to a file already over the hard limit passes when it adds at most
 // OVERSIZED_NET_GROWTH_ALLOWED net lines (KIT-T857); `preEditLength` is the on-disk size.
 function preEditLength() {
+  if (p.replay) return p.replay.baseLines;
   try {
     return readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n').length;
   } catch {

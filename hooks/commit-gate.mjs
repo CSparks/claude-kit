@@ -12,6 +12,7 @@ import { pathspecFiles, pathspecStatus, sameCommandAdds } from './lib/commit-fil
 import { commitSpec } from './lib/commit-spec.mjs';
 import { commitCall, firstGitCall } from './lib/git-calls.mjs';
 import { foreignCiteProblem } from './lib/commit-cite-keys.mjs';
+import { uncheckedRefusal } from './lib/unchecked-writes.mjs';
 import { commitMessagePath, commitMessageText, unreadableMessageFile } from './lib/commit-message.mjs';
 import { messageFileProblem } from './lib/message-file-owner.mjs';
 import { writerId } from './lib/tool-writes.mjs';
@@ -219,6 +220,17 @@ try {
   }
 } catch (e) {
   await fault('hand-write', e);
+}
+
+// KIT-T2247: a file whose pre-write was ended at its time limit is judged now, on the lines this commit adds to it.
+try {
+  const unchecked = uncheckedRefusal({ root, paths: changed, fromWorktree });
+  if (unchecked) {
+    process.stderr.write(unchecked);
+    process.exit(2);
+  }
+} catch (e) {
+  await fault('unchecked-write', e);
 }
 
 // KIT-T1912: `[staged-patch: <patch>]` names the hunks a bare commit takes; an index that differs from the patch refuses.

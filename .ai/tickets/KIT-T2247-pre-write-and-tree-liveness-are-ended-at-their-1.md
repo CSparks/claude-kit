@@ -7,7 +7,7 @@ priority: high
 milestone:
 labels: [kit-bug]
 links: [KIT-T2238, KIT-T1945]
-files: []
+files: [hooks/lib/unchecked-writes.mjs, hooks/pre-write-unchecked.test.mjs, hooks/compat-core.mjs, hooks/commit-gate.mjs, hooks/pre-write.mjs, hooks/tree-liveness.mjs, hooks/turn-writes.mjs, hooks/lib/paths.mjs, hooks/lib/broker-hand-edit.mjs, hooks/lib/hook-limits.mjs, hooks/commit-foreign-credit.test.mjs]
 supersedes:
 superseded_by:
 created: 2026-12-24T08:06:52Z
@@ -27,6 +27,10 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Measured 2026-12-24. Transcripts, last 12 h: 7582 hook runs; every gate is ended at its limit, not two (pre-write 630, shell-writes 358, legacy-freeze 294, ... tree-liveness 105), launcher CPU median 0.2-0.5 s, wall median 22-40 s, max 110 s; the stall is machine-wide and trimming two hooks cannot end it. Probe under load (builds running; no at-rest figure): the time is process starts, mostly git, 50-150 ms each with spikes past 1 s. Interleaved old/new medians of 5: pre-write Edit 1706 to 954 ms (git starts 10 to 6), pre-write Write 1204 to 725 (8 to 4), tree-liveness other repo 1801 to 658 (7 to 4), same repo 1190 to 474 (4 to 2); an ended pre-write now costs 683 to 1100 ms after a 300 ms limit (the record and its prediction). Change: lib/unchecked-writes.mjs records the file when compat-run ends pre-write; commit-gate judges the lines the commit adds (length against HEAD) and only a pass clears the record; no later Edit, Write or confirmation does. tree-liveness only warns: an ended run stores nothing, so the next write evaluates again. Not covered: every other gate still fails open when ended; a launcher that is itself cancelled or never receives its payload records nothing; a replay that crashes holds that file's commit until the check runs. KIT-T2238 leftovers: the launcher also records the prediction a finished pre-write leaves (Edit and Write), so both are covered.
+
 ## History
 - [2026-12-24 08:06] (created) bug — pre-write and tree-liveness are ended at their 15000 ms limit under load and the write lands unchecked (compat-run prints 'passed its…
 - [2026-12-24 08:12] (landed) ce47bfc5 Ticket: the landing line, the residuals and the links (implements KIT-T2238, KIT-T2247)
+- [2026-12-24 08:51] (files) set 11 paths, list now 11

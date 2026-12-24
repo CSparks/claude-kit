@@ -14,6 +14,7 @@ process.env.CLAUDE_KIT_TURN_STATE = mkdtempSync(join(tmpdir(), 'cfc-state-'));
 process.env.CLAUDE_KIT_HOLDERS_DIR = mkdtempSync(join(tmpdir(), 'cfc-holders-'));
 const { beatHolder } = await import('./lib/checkout-holder.mjs');
 const { sessionWrites } = await import('./turn-writes.mjs');
+const { recordUnchecked } = await import('./lib/unchecked-writes.mjs');
 
 const git = (tree, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: tree, stdio: 'ignore' });
 const hook = (name, tree, input) => spawnSync(process.execPath, [fileURLToPath(new URL(`./${name}`, import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ cwd: tree, ...input }) });
@@ -106,6 +107,26 @@ const REFUSED = 'foreign';
   land(tree, 'old.js', text(3));
   hook('tool-write-record.mjs', tree, { ...edit, hook_event_name: 'PostToolUse', tool_response: {} });
   expect('a file both changed (an Edit on top of the other session\'s change) is refused', commitBySb(tree, 'old.js'), REFUSED);
+}
+
+// The launcher's record of an ended pre-write, made before the file changes, leaves the prediction a finished one would (KIT-T2247).
+const editOf = (tree, from, to) => ({ session_id: 'SB', tool_name: 'Edit', tool_input: { file_path: join(tree, 'old.js'), old_string: from, new_string: to } });
+{
+  const tree = kitRepo();
+  shellCall(tree, () => { recordUnchecked(editOf(tree, 'x = 1', 'x = 2')); land(tree, 'old.js', text(2)); });
+  expect('an Edit of committed text whose pre-write was ended is not held for the overlapping session', commitBySb(tree, 'old.js'), 'passed');
+}
+{
+  const tree = kitRepo();
+  shellCall(tree, () => { recordUnchecked(writeInput(tree, 'old.js', text(2))); land(tree, 'old.js', text(2)); });
+  expect('nor is a Write over an existing file', commitBySb(tree, 'old.js'), 'passed');
+}
+{
+  const tree = kitRepo();
+  shellCall(tree, () => land(tree, 'old.js', text(2)));
+  recordUnchecked(editOf(tree, 'x = 2', 'x = 3'));
+  land(tree, 'old.js', text(3));
+  expect('an ended Edit on top of the other session\'s change is still refused', commitBySb(tree, 'old.js'), REFUSED);
 }
 
 finish();

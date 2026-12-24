@@ -3,12 +3,12 @@
 // until the tree is clean again, so the editor hears it once per session and lane, with the
 // numbers: which daemon, how many jobs wait, how to step aside.
 //
-//   handEditWarning(file, sessionId) -> warning text the first time this session edits a lane's build input, else null
-//   Fails open: any error is "no warning".
+//   handEditWarning(file, sessionId, repo) -> warning text the first time this session edits a lane's build input, else null
+//   `repo` is the git root of `file`. Fails open: any error is "no warning".
 
 import { dirname, join, relative } from 'node:path';
 import { liveLaneOfFile } from '../dispatch-broker.mjs';
-import { git } from '../lib.mjs';
+import { gitRoot, superprojectOf } from './paths.mjs';
 import { brokerPaths, readBrokerConfig, withLane } from '../../scripts/broker/config.mjs';
 import { listQueue } from '../../scripts/broker/result.mjs';
 import { readTurnState, writeTurnState } from './turn-state.mjs';
@@ -16,15 +16,11 @@ import { readTurnState, writeTurnState } from './turn-state.mjs';
 const WARNED_SLOT = 'broker-hand-edit';
 
 // The checkout whose .ai/config.yml declares the broker: the superproject when `file` sits in a submodule.
-function brokerRoot(file) {
-  const repo = git(['rev-parse', '--show-toplevel'], dirname(file)).trim();
-  if (!repo) return null;
-  return git(['rev-parse', '--show-superproject-working-tree'], repo).trim() || repo;
-}
+const brokerRoot = (repo) => (repo ? superprojectOf(repo) || repo : null);
 
-export function handEditWarning(file, sessionId = '') {
+export function handEditWarning(file, sessionId = '', repo = gitRoot(dirname(file))) {
   try {
-    const root = brokerRoot(file);
+    const root = brokerRoot(repo);
     if (!root) return null;
     const live = liveLaneOfFile(root, relative(root, file));
     if (!live) return null;

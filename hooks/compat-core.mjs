@@ -58,6 +58,19 @@ function failOpen(scriptName, limitMs) {
 
 const timedOut = (result) => result.error?.code === 'ETIMEDOUT';
 
+// An ended pre-write let its write through unjudged: the file is recorded for commit-gate to judge (KIT-T2247).
+async function noteUnchecked(scriptName, payloads, results) {
+  if (scriptName !== 'pre-write.mjs') return;
+  for (const item of payloads.filter((_, i) => timedOut(results[i]))) {
+    try {
+      const rel = (await import('./lib/unchecked-writes.mjs')).recordUnchecked(item);
+      if (rel) process.stderr.write(`compat-run: ${rel} is recorded unchecked; its added lines are judged when it is committed\n`);
+    } catch (e) {
+      process.stderr.write(`compat-run: the unchecked write could not be recorded: ${e.message}\n`);
+    }
+  }
+}
+
 // A hook that fails closed refuses at its limit when what it left unjudged could have mattered; every other one fails open.
 async function endAtLimit(scriptName, payload, limitMs) {
   if (failsClosed(scriptName)) {
@@ -285,6 +298,7 @@ export async function main() {
   const isCodex = Boolean(process.env.PLUGIN_ROOT);
   const payloads = isCodex ? codexFilePayloads(payload, scriptName) : [payload];
   const carried = payloads.map((item) => runHook(scriptPath, item, Math.max(1, limitMs - (Date.now() - started))));
+  await noteUnchecked(scriptName, payloads, carried);
   await reportHookCrash(scriptName, carried);
   const riders = isCodex ? [] : runRiders(payload, scriptName);
   for (const rider of riders) await reportHookCrash(rider.script, [rider.result]);
