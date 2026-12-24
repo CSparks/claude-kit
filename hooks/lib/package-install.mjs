@@ -9,6 +9,8 @@
 //   blankArgumentInstall(piece) -> string
 //     one blind segment (quote pairing untrusted) with every `install` word blanked when an owner holds each of them; the
 //     piece is cut at every substitution, group and brace opener first, so each starts its own command.
+//   blankSegmentInstalls(text, shell) -> string
+//     the same for an exactly read segment: cut on every operator once leadsNoInstall holds for the whole of it.
 
 import { commandName } from './command-lead.mjs';
 import { installWordCount, ownerLeadIndex, unownedInstalls } from './install-owner.mjs';
@@ -81,3 +83,9 @@ export function blankArgumentInstall(piece) {
   const text = String(piece);
   return countBlindUnowned(text) === 0 ? text.replace(INSTALL_WORD, ' ') : text;
 }
+
+// A segment whose quoting was read exactly may carry a shell's whole command string (`sh -c "a && npm install x"`): when
+// the exact reading owns every `install`, each operator-cut part of it is judged on its own, else the segment whole.
+export const blankSegmentInstalls = (text, shell) => (leadsNoInstall(text, shell)
+  ? blindSegments(text).map((part) => blankArgumentInstall(part.text)).join(' ; ')
+  : blankArgumentInstall(text));

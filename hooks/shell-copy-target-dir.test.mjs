@@ -31,6 +31,7 @@ try {
   const allows = (name, command) => ok(`allows ${name}`, gate(command) === PASS);
   const blocks = (name, command) => ok(`blocks ${name}`, gate(command) === BLOCK);
   const into = (command) => `S="${scratch}"; ${command}`;
+  writeFileSync(join(scratch, 'run.sh'), 'true\n');
 
   allows('several sources into an existing directory', `cp x.cpp dir/c.cpp ${scratch}`);
   allows('several sources into a directory named with a slash', `cp x.cpp dir/c.cpp src/a.cpp ${scratch}/new/`);
@@ -43,7 +44,9 @@ try {
   allows('a safe cluster', `cp -rfv src ${scratch}/export`);
   allows('a recursive copy through a variable', into('cp -r src "$S/export"'));
   allows('several sources through a variable', into('cp x.cpp dir/c.cpp "$S/"'));
-  allows('the ticket line: rm, recursive copy, three sources, a child in a subshell', into('rm -rf $S/after && cp -r $S/base $S/after && cp x.cpp dir/c.cpp src/a.cpp $S/after/lib/ && (bash $S/after/run.sh)'));
+  allows('the ticket line: rm, recursive copy, three sources, a child in a subshell', into('rm -rf $S/after && cp -r $S/base $S/after && cp x.cpp dir/c.cpp src/a.cpp $S/after/lib/ && (bash $S/run.sh)'));
+  // A script the chain has just copied into place was never read by the scan (KIT-T2130).
+  blocks('the same chain running a script it just copied into place', into('rm -rf $S/after && cp -r $S/base $S/after && (bash $S/after/run.sh)'));
 
   allows('KIT-T1127: a recursive copy of a repo directory into a generated target/ folder named with a slash', 'cp -r dir target/backup/');
   allows('KIT-T1127: the same copy followed by a read-only command', 'cp -r dir target/backup/ && ls target/backup');

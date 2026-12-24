@@ -37,6 +37,11 @@ const CHAIN = '&&';
 // path-qualified or variable-named command is not here.
 const SAFE_COMMANDS = new Set(['cp', 'copy', 'copy-item', 'mv', 'move-item', 'rm', 'rmdir', 'remove-item', 'install', 'touch', 'mkdir', 'md', 'echo', 'cd', 'set-location', 'ls', 'dir', 'get-childitem', 'pwd', 'true', '[', 'test', 'bash', 'sh', 'node', 'cargo','git', 'rg', 'grep', 'head', 'tail', 'cat', 'wc']);
 const WHOLE_SUBSHELL = /^\s*\(([^()]*)\)\s*$/;
+// `test -v name[...]` evaluates the subscript, which can assign, so `test` and `[` are safe only with literal operands
+// that cannot turn into `-v` or a subscript: no expansion, glob, brace or escape (KIT-T1082, KIT-T1562).
+const TEST_COMMANDS = new Set(['[', 'test']);
+const LITERAL_TEST_OPERAND = /^(?:\]|!|[\w@%+=!:,./~-]+|'[^']*'|"[^"$`\\]*")$/;
+const EVALUATING_TEST_FLAG = '-v';
 // Text that evaluates code or assigns while it expands: command, process and arithmetic substitution and
 // `${NAME:=x}` in bash; in PowerShell a parenthesis, brace, backtick escape or splat.
 const BASH_EVALUATING = /\$\(|`|[<>]\(|\$\[|\$\{[^}]*=/;
@@ -113,7 +118,9 @@ function leavesVariablesAlone(text, shell) {
   const command = dequoted(tokens[at]);
   if (!SAFE_COMMANDS.has(power ? command.toLowerCase() : command)) return false;
   if (power) return !tokens.some((t) => bindsVariable(t) || namesProviderPath(t));
-  return !controlsCommands(tokens.slice(0, at).map((t) => BASH_ASSIGN.exec(t).slice(1)));
+  const literal = (t) => LITERAL_TEST_OPERAND.test(t) && dequoted(t) !== EVALUATING_TEST_FLAG;
+  if (TEST_COMMANDS.has(command) && !tokens.slice(at + 1).every(literal)) return false;
+  return!controlsCommands(tokens.slice(0, at).map((t) => BASH_ASSIGN.exec(t).slice(1)));
 }
 
 // How often the command writes to `name`: a bash assignment or declaration, a PowerShell assignment.

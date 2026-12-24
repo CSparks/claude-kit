@@ -141,6 +141,9 @@ export const commandRuns = (text, shell) => [
   ...substitutions(text, shell).map((inner) => ({ text: inner, shell })),
 ];
 
+// Bash runs nothing from `\$(...)`: it is a syntax error, so the `(` at `at` opens no command.
+const deadGroup = (text, at, shellName) => shellName !== 'powershell' && text.startsWith(ESCAPED_DOLLAR, at - ESCAPED_DOLLAR.length);
+
 /**
  * The text inside every unquoted parenthesis pair of a segment, at any depth: `(git x).Count` runs `git x`. A `)` whose
  * opener stands in an earlier segment closes the text before it (the first such `)`: the segment read whole covers the
@@ -151,8 +154,7 @@ export function groupBodies(text, shellName) {
   const bodies = [];
   let stray = false;
   for (const token of lex(text, { shell: shellName, flat: true }).tokens) {
-    // Bash runs nothing from `\$(...)`: it is a syntax error, not a group.
-    if (token.kind === 'open' && token.op.endsWith('(')) opened.push(shellName !== 'powershell' && text.startsWith(ESCAPED_DOLLAR, token.start - ESCAPED_DOLLAR.length) ? text.length : token.end);
+    if (token.kind === 'open' && token.op.endsWith('(')) opened.push(deadGroup(text, token.start, shellName) ? text.length : token.end);
     else if (token.kind === 'close' && token.op === ')') {
       const from = opened.pop();
       if (from !== undefined || !stray) bodies.push(text.slice(from ?? 0, token.start));
@@ -227,9 +229,9 @@ function blockTails(text, { marks, ends }) {
 }
 
 // The text between each mark and the next: a command start that no closer or block end hides. The pieces never overlap.
-function markPieces(text, { marks }) {
+function markPieces(text, { marks }, shell) {
   let next = 0;
-  return marks.filter((found) => !gluedOn(text, found)).map((found) => {
+  return marks.filter((found) => !gluedOn(text, found) && !(found.mark === '(' && deadGroup(text, found.at, shell))).map((found) => {
     const from = pastPrefix(text, found.after);
     while (next < marks.length && marks[next].at < from) next++;
     return trimEnd(text.slice(from, marks[next]?.at ?? text.length), TAIL_END);
@@ -243,7 +245,7 @@ function markPieces(text, { marks }) {
  */
 function innerParts(text, shell) {
   const marks = blockMarks(text, shell);
-  const found = [...new Set([...groupBodies(text, shell), ...blockTails(text, marks), ...markPieces(text, marks)]
+  const found = [...new Set([...groupBodies(text, shell), ...blockTails(text, marks), ...markPieces(text, marks, shell)]
     .map((part) => trimEnd(trimStart(part, PART_OPEN), PART_CLOSE)).filter(Boolean))];
   const cut = found.reduce((total, part) => total + part.length, 0) > PARTS_BUDGET;
   const limit = Math.ceil(PARTS_BUDGET / Math.max(found.length, 1));

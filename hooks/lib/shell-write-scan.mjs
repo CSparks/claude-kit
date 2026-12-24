@@ -63,7 +63,7 @@ import { leaderValues, resolveLeader } from './variable-leader.mjs';
 import { gitInnerHits } from './git-inner-hits.mjs';
 import { cleaned, commandTokens } from './lead-command-walk.mjs';
 import { runnerTexts } from './runner-texts.mjs';
-import { blankArgumentInstall, leadsNoInstall } from './package-install.mjs';
+import { blankSegmentInstalls, leadsNoInstall } from './package-install.mjs';
 import { maskSshRemote } from './ssh-remote-mask.mjs';
 import { maskTestPattern } from './test-pattern-mask.mjs';
 import { maskPrintedStrings } from './printed-strings.mjs';
@@ -266,6 +266,8 @@ const WRITE_WORD = new RegExp(`\\b(?:${wordsOf(WRITING_CMD, COPY_CMD, IN_PLACE_T
 const WRITE_TOKEN = new RegExp(`${WRITE_WORD.source}|>`, 'i');
 // Redirections that write no file: fd duplication (`2>&1`, `>&2`) and output sent to the null device.
 export const HARMLESS_REDIRECT = /\d*>&(?:\d+|-)|\d*&?>>?\s*\/dev\/null\b/g;
+// The whole word `--rm` (docker, podman: drop the container afterwards) names no program, so it is no `rm` (KIT-T1446).
+const REMOVE_CONTAINER_FLAG = /(?<=\s)--rm(?=\s|$)/g;
 
 // With ambiguous quoting no segment can be trusted: a write-tool word, a `>` or a filesystem write call
 // anywhere in the command is a hit, and `ambiguous({ reason, at, span, trigger })` builds the gate's result for it. Pieces cut on every
@@ -274,16 +276,17 @@ export const HARMLESS_REDIRECT = /\d*>&(?:\d+|-)|\d*&?>>?\s*\/dev\/null\b/g;
 // piece and still tested.
 // Returns the write word that made it a hit ('' for none), so a block can name it.
 // `readPieces`: the segments of a text whose quoting resolved exactly; an operator inside a quoted kit argument then splits nothing.
-const ambiguousWrite = (text, hit, cwd, removals, readPieces = null) => {
+const ambiguousWrite = (text, hit, cwd, removals, shell, readPieces = null) => {
   const pieces = readPieces || blindSegments(text);
   const kitPieces = pieces.filter((s) => kitLed(s.text, cwd) && !RUNS_TEXT.test(s.text));
   const kitRedirect = kitPieces.flatMap((s) => redirectTargets(s.text, false)).find((target) => hit(target));
   if (kitRedirect) return `> ${kitRedirect}`;
   const rest = pieces
     .filter((s) => !kitPieces.includes(s))
-    .map((s) => blankArgumentInstall(s.text))
+    .map((s) => blankSegmentInstalls(s.text, shell))
     .join(' ; ')
-    .replace(HARMLESS_REDIRECT, ' ');
+    .replace(HARMLESS_REDIRECT, ' ')
+    .replace(REMOVE_CONTAINER_FLAG, ' ');
   return WRITE_TOKEN.exec(rest)?.[0] || (awkInPlaceText(rest) ? 'awk inplace' : '') || (appliesPatch(rest) ? 'a patch apply' : '') || (removals && discardsBlind(rest) ? 'a git discard' : '') || FS_WRITE.exec(rest)?.[0] || '';
 };
 
@@ -293,10 +296,10 @@ export function scanAllShellWrites(command, options) {
   const parts = segments(line, { shell });
   const text = parts.text;
   if (parts.ambiguous && ambiguous) {
-    const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), startDir, { shell }), removals);
+    const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), startDir, { shell }), removals, shell);
     return trigger ? [ambiguous({ ...parts.ambiguity, trigger })] : [];
   }
-  const blind = (found, dir, readPieces) => ambiguousWrite(found, hit, dir, removals, readPieces);
+  const blind = (found, dir, readPieces) => ambiguousWrite(found, hit, dir, removals, shell, readPieces);
   const authored = codeFed ? [] : writtenScriptHits(String(command || ''), parts, options, scanAllShellWrites, startDir, blind);
   if (!codeFed && feedsCode(text, shell, String(command || ''))) return [...authored, ...codeFedHits(text, options, scanAllShellWrites, blind)];
   const ctx = { hit, codeHit, readScript, ambiguous, judgeMoveSources, exemptByDestination, removals, shell, scriptDepth, ancestors, startDir, parts, raw: String(command || '') };

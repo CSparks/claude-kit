@@ -44,7 +44,9 @@ try {
     ['su with no -c', `${printed(SRC_DIFF)}; su root`],
   ];
   for (const [name, command] of runnerPasses) ok(`source gate passes ${name}`, src(command) === PASS);
-  const ambiguousRunnerPasses = ['find . -name patch', 'ssh host ls', "trap 'echo x' EXIT", 'echo $(grep -n patch f)', 'echo $(command -v git)'];
+  ok('source gate blocks a substitution behind an escaped backslash', src(`${printed(SRC_DIFF)}; echo \\\\$(git apply)`) === BLOCK);
+  ok('source gate blocks a group after an escaped substitution', src(`${printed(SRC_DIFF)}; echo "\\$(x)"; (git apply)`) === BLOCK);
+  const ambiguousRunnerPasses =['find . -name patch', 'ssh host ls', "trap 'echo x' EXIT", 'echo $(grep -n patch f)', 'echo $(command -v git)'];
   for (const command of ambiguousRunnerPasses) ok(`ambiguous quoting: source gate passes ${command}`, src(AMBIGUOUS + command) === PASS);
 
   const patchRunners = ['find . -exec patch -p1 -i x \\;', 'ssh host patch -p1 < x', "ssh host 'patch -p1'", "trap 'patch -p1' EXIT", 'echo $(patch -p1)', "su -c 'patch -p1'", 'sudo find . -exec patch -p1 \\;'];
