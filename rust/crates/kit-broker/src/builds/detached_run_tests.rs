@@ -10,6 +10,28 @@ use super::*;
 use crate::scratch::Scratch;
 
 #[test]
+fn a_submodule_path_that_leaves_the_checkout_is_not_searched() {
+    let scratch = Scratch::new("runs-out");
+    scratch.write("outside/target/broker/runs/run-x.json", r#"{"id":"run-x"}"#);
+    let outside = jspath::slashed(&scratch.path("outside"));
+    scratch.write("repo/fw/target/broker/runs/run-b.json", r#"{"id":"run-b"}"#);
+    let root = jspath::realpath(&scratch.path("repo")).expect("real root");
+    let done = Command::new("git").args(["init", "-q"]).current_dir(&root).output().expect("git");
+    assert!(done.status.success());
+    let listed: String = ["../outside", &outside, "//server/share", "/abs", "fw"]
+        .iter()
+        .enumerate()
+        .map(|(i, path)| format!("[submodule \"s{i}\"]\n\tpath = {path}\n\turl = x\n"))
+        .collect();
+    scratch.write("repo/.gitmodules", &listed);
+    let env = Env::from_process();
+    let (record, roots) = locate_run(&root, "run-x", &env);
+    assert_eq!(record, None);
+    assert_eq!(roots.len(), 2, "{roots:?}");
+    assert!(locate_run(&root, "run-b", &env).0.is_some());
+}
+
+#[test]
 fn a_run_is_found_in_the_checkout_and_in_its_submodules_as_the_javascript_finds_it() {
     let scratch = Scratch::new("runs");
     let root = jspath::realpath(&scratch.root()).expect("real root");

@@ -37,6 +37,39 @@ fn a_marker_holds_its_writers_scope_until_it_lapses() {
 }
 
 #[test]
+fn a_half_written_marker_is_kept_while_it_is_fresh() {
+    let listed: Value = serde_json::from_str(include_str!("differences.json")).expect("differences");
+    assert!(listed.as_array().expect("list").iter().any(|entry| entry["function"] == "refusedEarlierInBatch"));
+    let scratch = Scratch::new("batch-half");
+    let env = slot_env(&scratch.path("slots"));
+    let marker = scratch.write("slots/batch-refusals/half.json", "{\"file\":\"x");
+    let inside = scratch.path("crates/a/src/lib.rs");
+    let now = kit_base::clock::Clock::system().now_ms;
+    assert_eq!(refused_earlier_in_batch(&inside, WRITER, now, &env), Ok(None));
+    assert!(Path::new(&marker).exists(), "a fresh record stays for its writer to finish");
+    assert_eq!(refused_earlier_in_batch(&inside, WRITER, now + 60_000, &env), Ok(None));
+    assert!(!Path::new(&marker).exists(), "a stale one is removed");
+}
+
+#[test]
+fn a_marker_replaces_what_stands_at_its_name_and_leaves_a_linked_file_alone() {
+    let scratch = Scratch::new("batch-link");
+    let env = slot_env(&scratch.path("slots"));
+    let scope = vec![scratch.path("crates/a")];
+    let inside = scratch.path("crates/a/src/lib.rs");
+    note_batch_refusal(&inside, WRITER, &scope, NOW, &env).expect("noted");
+    let folder = scratch.path("slots/batch-refusals");
+    let held: Vec<_> = std::fs::read_dir(&folder).expect("folder").flatten().map(|e| e.path()).collect();
+    assert_eq!(held.len(), 1, "no temporary file stays");
+    let victim = scratch.write("victim.txt", "keep me");
+    std::fs::remove_file(&held[0]).expect("marker");
+    std::fs::hard_link(&victim, &held[0]).expect("link");
+    note_batch_refusal(&inside, WRITER, &scope, NOW, &env).expect("noted");
+    assert_eq!(std::fs::read_to_string(&victim).expect("victim"), "keep me");
+    assert!(refused_earlier_in_batch(&inside, WRITER, NOW, &env).expect("read").is_some());
+}
+
+#[test]
 fn each_side_reads_the_others_marker_under_the_same_name() {
     let scratch = Scratch::new("batch-js");
     let slots = scratch.path("slots");

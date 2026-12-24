@@ -2,9 +2,8 @@
 
 use std::sync::LazyLock;
 
+use kit_store::tool_writes::hash_of;
 use regex::Regex;
-
-use super::sha1_hex::sha1_hex;
 
 const DIGEST_CHARS: usize = 12;
 
@@ -34,7 +33,7 @@ pub fn job_id<'a>(words: &[&'a str]) -> &'a str {
 
 /// A short hash identifying a submit command.
 pub fn digest(text: &str) -> String {
-    sha1_hex(text.as_bytes())[..DIGEST_CHARS].to_string()
+    hash_of(text.as_bytes())[..DIGEST_CHARS].to_string()
 }
 
 /// Whether a failed command's output shows the script never ran.

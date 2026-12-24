@@ -8,12 +8,12 @@ use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
 use kit_shell::shell_segments::to_path;
 use kit_store::hook_limits::LONG_LIMIT_MS;
+use kit_store::tool_writes::hash_of;
 use serde_json::{Map, Value};
 
 use super::build_slot_dir::slot_dir;
 use super::build_slot_store::{names_in, read_rec, still_being_written};
 use super::iso_time::iso_string;
-use super::sha1_hex::sha1_hex;
 use crate::js_value;
 
 pub const REFUSED_WINDOW_S: u64 = 10;
@@ -53,7 +53,7 @@ fn file_key(file: &str, at: Place) -> String {
 }
 
 fn path_of(file: &str, writer: &str, at: Place) -> String {
-    let hash = sha1_hex(format!("{}|{writer}", file_key(file, at)).as_bytes());
+    let hash = hash_of(format!("{}|{writer}", file_key(file, at)).as_bytes());
     jspath::join(Style::native(), &[&windows_dir(at), &format!("{}.json", &hash[..HASH_CHARS])])
 }
 

@@ -58,11 +58,19 @@ fn lane_no_daemon(cfg: &BrokerConfig, root: &str, kit_root: &str, now_ms: i64) -
     let oldest = age_minutes(oldest_queued_ms(cfg, now_ms).unwrap_or(0.0));
     let script = jspath::slashed(&jspath::join(Style::native(), &[kit_root, "scripts", "broker", "broker.mjs"]));
     let lane = cfg.lane.as_deref().filter(|l| !l.is_empty());
-    let in_queue = lane.map_or_else(String::new, |l| format!(" in the {l} queue"));
+    let shown = lane.map(|l| if plain_name(l) { l } else { "oddly named" });
+    let in_queue = shown.map_or_else(String::new, |l| format!(" in the {l} queue"));
     let flag = lane.map_or_else(String::new, |l| format!(" --lane {l}"));
+    let root = jspath::slashed(root);
+    // Text from the config or the path never reaches a shell line unchecked (`differences.json`).
+    let start = if lane.is_none_or(plain_name) && quotable(&script) && quotable(&root) {
+        format!("  tell the maintainer; if he signs it, start one: node \"{script}\" --root \"{root}\"{flag} --log auto   (any submit or wait also starts one)")
+    } else {
+        "  tell the maintainer; no start command is shown, because a name or path here is not safe to paste".to_string()
+    };
     vec![
         format!("--- OPEN, {AWAITING_BILL}: {queued} broker job(s) queued{in_queue}, no daemon running (oldest waiting {oldest} min) ---"),
-        format!("  tell the maintainer; if he signs it, start one: node {script} --root {}{flag} --log auto   (any submit or wait also starts one)", jspath::slashed(root)),
+        start,
         String::new(),
     ]
 }
@@ -101,7 +109,38 @@ fn landed_since(results: &str, since: f64) -> Vec<Value> {
 
 fn stamp(seen: &str, now_ms: i64) {
     let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(u64::try_from(now_ms).unwrap_or(0));
-    let _ = fs::File::create(seen).and_then(|file| file.set_modified(at));
+    let mut options = fs::OpenOptions::new();
+    options.write(true);
+    // Only the time of a regular file changes: nothing is emptied and no link is followed (`differences.json`).
+    match fs::symlink_metadata(seen) {
+        Ok(meta) if meta.is_file() => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            options.create_new(true);
+        }
+        _ => return,
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(OPEN_REPARSE_POINT);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let _ = options.open(seen).and_then(|file| file.set_modified(at));
+}
+
+/// A lane name that can stand in a command line as it is.
+fn plain_name(name: &str) -> bool {
+    name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// A path that means itself between double quotes.
+fn quotable(path: &str) -> bool {
+    !path.contains(['"', '$', '`', '\n', '\r'])
 }
 
 /// The banner lines of a checkout that has run a broker, and the stamp of this look. `Err` where the JavaScript throws.

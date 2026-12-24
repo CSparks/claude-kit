@@ -20,8 +20,6 @@ pub mod subtree;
 pub mod wait_limits;
 pub mod write_window;
 
-mod sha1_hex;
-mod spawn;
 
 #[cfg(test)]
 mod tests_files;

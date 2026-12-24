@@ -1,12 +1,8 @@
 //! The git reads of scripts/broker/git.mjs that a hook reaches. Its commit, push and pre-image calls belong to the
 //! daemon, which stays JavaScript.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
-
+use kit_base::runner::{run_program, Ending, Program};
 use kit_base::{jstext, Env};
-
-use super::spawn::spawn;
 
 /// `spawnSync`'s default buffer: a longer stream fails the call.
 const MAX_STREAM: usize = 1 << 20;
@@ -22,11 +18,14 @@ pub struct Git {
 
 /// Runs a git subcommand in `cwd`; a failure to start is exit 1.
 pub fn git(args: &[&str], cwd: &str, env: &Env) -> Git {
-    let ran = spawn("git", args, cwd, env, None);
+    let ran = run_program(&Program { program: "git", args, cwd, env, stdin: None, limit_ms: None });
     let out = String::from_utf8_lossy(&ran.stdout);
     let overflow = ran.stdout.len() > MAX_STREAM || ran.stderr.len() > MAX_STREAM;
     let err = format!("{out}{}", String::from_utf8_lossy(&ran.stderr));
-    let code = if overflow { 1 } else { ran.status.unwrap_or(1) };
+    let code = match ran.ending {
+        Ending::Exited(Some(code)) if !overflow => code,
+        _ => 1,
+    };
     Git { code, out: jstext::trim(&out).to_string(), err }
 }
 
@@ -50,21 +49,9 @@ pub fn show_files(cwd: &str, reference: &str, paths: &[&str], env: &Env) -> Vec<
 }
 
 fn batch(cwd: &str, input: String, env: &Env) -> Option<Vec<u8>> {
-    let mut command = Command::new("git");
-    command.args(["cat-file", "--batch"]).current_dir(cwd).env_clear().envs(env.iter());
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let mut child = command.spawn().ok()?;
-    let mut stdin = child.stdin.take()?;
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let done = child.wait_with_output().ok()?;
-    let _ = writer.join();
-    done.status.success().then_some(done.stdout)
+    let args = ["cat-file", "--batch"];
+    let ran = run_program(&Program { program: "git", args: &args, cwd, env, stdin: Some(input.as_bytes()), limit_ms: None });
+    ran.succeeded().then_some(ran.stdout)
 }
 
 fn parse_batch(out: &[u8], paths: &[&str]) -> Vec<(String, String)> {

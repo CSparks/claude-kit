@@ -187,6 +187,14 @@ Share kit-broker-3, follow-up. Ported into rust/crates/kit-broker/src/builds: di
 8  
 9  Ticket lines (shapes no agent is expected to write, not closed): `git symbolic-ref HEAD refs/heads/x`, `git update-ref refs/heads/x`, `git checkout -`, `git --config-env x=y switch z`; `find . -delete`, `xargs rm`, `pushd`/`Set-Location` not followed by tree-delete.
 
+Handoff a63be21dd3af0ee35 (kit-store share 4). Jobs: run-20261224213755-b9o8 (lib tests of the share, output target/kit-store-share4-test.txt). State: all 22 files ported and committed at 3e3239c3; a second round is edited, not yet tested or committed (dispatch/gate_jobs reuses tickets::dispatch_ladder::read_ladder, shared thousands/PERCENT, unlistable inbox counts, failing-case tests for holder registry and capability table). Next: builds --result run-20261224213755-b9o8, then commit the share's paths. Files: rust/crates/kit-store/src/dispatch.
+
+hook-file-rules update: the earlier Handoff is done (d54cd450, 0cc1a489, 9305c27d; 37 unit + 2 comparisons passed). Added tests (git fixture, left-broken note, culprits, unsplittable delete line; comparison reads DIFFERENCES.md and templated command strings) are uncommitted until run run-20261224214801-p8c1 (builds --result; CARGO_TARGET_DIR rust/target/lane-file-rules) is seen green.
+
+kit-broker builds, review fixes after 7daa9abb (all six verified in the code): a record's log is read only under the target folder and capped; .gitmodules paths that leave the checkout are skipped; the last-seen stamp empties nothing and follows no link; an odd lane name suggests no command and the paths are quoted; batch markers are written by rename and a fresh unreadable one is kept; health text is one capped line per field and ten entries. Entries in builds/differences.json. Copies replaced: kit_base runner and iso_time, kit_store hash_of (sha1 crate); slots/sha1_hex.rs and spawn.rs removed; slots/iso_time.rs is a re-export because hook-session-rules imports it. kit-broker's own sha1 dependency in Cargo.toml is now unused. Left for a ticket: summary.rs and deferred.rs still print other file fields (inflight id, landed ticket, live-patch fields, test names) unfiltered.
+
+Helpers in kit-base for owners to switch to: exec::git/git_try now end at GIT_LIMIT_MS (15 s), git_try_within(args,cwd,env,limit_ms); jstext::SPACE_CLASS is JavaScript's \s; jspath::relative(style,from,to) is path.relative. Hand-spelled space classes: kit-shell/src/js.rs:9, kit-store/src/js.rs:8, kit-store/src/tickets/js_text.rs:10, kit-store/src/dispatch/mod.rs:35, hook-dispatch-rules/src/js.rs:7, hook-reply-rules/src/js.rs:6, hook-session-rules/src/lib.rs:28, hook-license-guard/src/packages.rs:9, hook-workflow-gate/src/workflow_lint.rs:16, kit-broker/src/builds/metrics.rs:28, hook-file-rules/src/doc_tree.rs:242-243 (a subset). Local copies of path.relative: kit-broker/src/path_relative.rs, kit-shell/src/inert/guard.rs:19. Each hook crate builds in its own folder: CARGO_TARGET_DIR=rust/target/lane-<crate>.
+
 ## History
 - [2026-12-24 17:39] (created) feature — Persistent hook service: Claude Code starts no process for a hook event, one resident local service answers it
 - [2026-12-24 17:58] (landed) ec782314 Rust workspace for the hook system: four library crates and the port rules (implements KIT-T2283)
@@ -235,3 +243,16 @@ Share kit-broker-3, follow-up. Ported into rust/crates/kit-broker/src/builds: di
 - [2026-12-24 21:34] (landed) ff94e47a kit-shell targets: the functions that name what a command writes or discards, in Rust (implements KIT-T2283)
 - [2026-12-24 21:34] (landed) 637ac835 Workflow label gate: lint the script file too, ask for the call's own keys, see past comments and report what never clos
 - [2026-12-24 21:35] (landed) 89e8c189 Close the holes found in kit-store share 1 and stop the false usage-limit kill (implements KIT-T2283, KIT-T2298)
+- [2026-12-24 21:36] (landed) 7daa9abb kit-broker builds: the broker's hook-reached reads in Rust (implements KIT-T2283)
+- [2026-12-24 21:36] (landed) f207a0ab Publish guard sibling-folder fix goes to review (implements KIT-T2299, KIT-T2283)
+- [2026-12-24 21:37] (landed) 8365ed8f Add hook-dispatch-rules: the dispatch, question and gate-protocol rules in Rust (implements KIT-T2283)
+- [2026-12-24 21:39] (landed) 9305c27d hook-file-rules: compare the reading functions and written files with the JavaScript (implements KIT-T2283)
+- [2026-12-24 21:40] (landed) 74191e47 Parity tool: a list of deliberate differences, the shell hooks' ready cases and cases from transcripts (implements KIT-T
+- [2026-12-24 21:43] (landed) 019f691d kit-base: git calls end at a time limit, one home for JavaScript's space class and path.relative (implements KIT-T2283;
+- [2026-12-24 21:44] (landed) c8d29607 Close the review findings on the share 1 fixes (implements KIT-T2283, KIT-D217)
+- [2026-12-24 21:46] (landed) 397ece8f Name a kept questionnaire summary by its SHA-256, so a hook reads it back (implements KIT-T2283)
+- [2026-12-24 21:49] (landed) b07f87a5 Close the last failed-read holes in the dispatch share (implements KIT-T2283)
+- [2026-12-24 21:59] (landed) fae2c24b Parity tool: keep only transcript calls proved to stay in the fixture, and compare a port's own cases in one call (imple
+- [2026-12-24 22:01] (landed) 39c7826d hook-service and its in-process module answer SubagentStart and Workflow end to end (implements KIT-T2283, KIT-D217)
+- [2026-12-24 22:02] (landed) f6d592aa Give "no claim registry yet means no claims" its home in the holder registry (implements KIT-T2283)
+- [2026-12-24 22:12] (landed) 7a017d25 kit-shell share 1: close six review findings in the shell-line readers (implements KIT-T2283, KIT-T1528, KIT-D217)

@@ -32,6 +32,40 @@ fn javascript(function: &str, root: &str, now: i64) -> Vec<String> {
 }
 
 #[test]
+fn a_lane_name_that_is_not_a_plain_word_reaches_no_command() {
+    let scratch = Scratch::new("lane-name");
+    let root = jspath::realpath(&scratch.root()).expect("real root");
+    let env = Env::from_process();
+    scratch.write(".ai/config.yml", "broker:\n  repos:\n    - name: app\n      path: .\n    - name: \"x;calc\"\n      path: a\n      submodule: true\n    - name: fw-2.a_b\n      path: b\n      submodule: true\n");
+    for lane in ["x;calc", "fw-2.a_b"] {
+        scratch.write(&format!("target/broker/lanes/{lane}/queue/j-1-a.json"), r#"{"id":"j-1-a"}"#);
+    }
+    let block = no_daemon_block(&root, &root, 100, &env).expect("block").join("\n");
+    assert!(!block.contains("x;calc"), "{block}");
+    assert!(block.contains("not safe to paste"), "{block}");
+    assert!(block.contains(" --lane fw-2.a_b --log auto"), "{block}");
+    assert!(quotable("C:/Users/A B/kit") && !quotable("/tmp/$(x)") && !quotable("a\"b"));
+}
+
+#[test]
+fn a_look_changes_no_file_but_its_own_stamp() {
+    let scratch = Scratch::new("stamp");
+    let victim = scratch.write("victim.txt", "keep me");
+    let seen = scratch.path("seen");
+    std::fs::hard_link(&victim, &seen).expect("link");
+    stamp(&seen, 1_700_000_000_000);
+    assert_eq!(std::fs::read_to_string(&victim).expect("victim"), "keep me");
+    let fresh = scratch.path("fresh");
+    stamp(&fresh, 1_700_000_000_000);
+    assert_eq!(modified_ms(&fresh), Some(1_700_000_000_000.0));
+    let folder = scratch.path("folder");
+    std::fs::create_dir(&folder).expect("folder");
+    let before = modified_ms(&folder);
+    stamp(&folder, 1_700_000_000_000);
+    assert_eq!(modified_ms(&folder), before);
+}
+
+#[test]
 fn both_blocks_read_as_the_javascripts() {
     let scratch = Scratch::new("summary");
     let root = jspath::realpath(&scratch.root()).expect("real root");
@@ -41,11 +75,14 @@ fn both_blocks_read_as_the_javascripts() {
     let id = |ago: i64, name: &str| format!("j-{}-{name}", base36(now - ago));
     let done = |ago: i64, name: &str, status: &str, commands: Value| {
         let job = id(ago, name);
-        let record = json!({ "id": job, "status": status, "startedAt": iso_string(now - ago + 4_000), "finishedAt": iso_string(now + 60_000),
+        // Each job waits 20 s: the green one meets its target only if its compile time is taken for its own run time.
+        let record = json!({ "id": job, "status": status, "startedAt": iso_string(now - ago + 20_000),"finishedAt": iso_string(now + 60_000),
             "ticket": "X-T1", "landed": { "sha": "0123456789abcdef" }, "commands": commands, "timings": [{ "phase": "commit", "ms": 900 }] });
         scratch.write(&format!("target/broker/results/{job}.json"), &record.to_string());
     };
-    let log = scratch.write("log.txt", "Finished `dev` profile in 1m 2.5s\n");
+    scratch.write("target/broker/logs/log.txt", "Finished `dev` profile in 1m 2.5s\n");
+    // Spelled from the real root, as the broker writes it.
+    let log = jspath::join(Style::native(), &[&root, "target", "broker", "logs", "log.txt"]);
     done(90_000, "a", "landed", json!([{ "cmd": "cargo test", "durationMs": 70_000, "log": log }]));
     done(20_000, "b", "failed", json!([{ "cmd": "cargo check", "durationMs": 3_000 }]));
     scratch.write(&format!("target/broker/queue/{}.json", id(600_000, "q")), &json!({ "id": id(600_000, "q") }).to_string());
@@ -57,7 +94,10 @@ fn both_blocks_read_as_the_javascripts() {
 
     let ours_block = no_daemon_block(&root, &jspath::join(Style::native(), &[env!("CARGO_MANIFEST_DIR"), "..", "..", ".."]), now, &env).expect("block");
     assert_eq!(ours_block.len(), 3);
-    assert_eq!(ours_block, javascript("noDaemonBlock", &root, now));
+    // The JavaScript's line with the two paths unquoted.
+    let unquoted: Vec<String> = ours_block.iter().map(|l| l.replace('"', "")).collect();
+    assert_eq!(unquoted, javascript("noDaemonBlock", &root, now));
+    assert!(ours_block[1].contains("node \"") && ours_block[1].contains("--root \""), "{ours_block:?}");
 
     // Each side stamps its look, so the stamp is removed between the two.
     let theirs = javascript("brokerLines", &root, now);
@@ -65,7 +105,7 @@ fn both_blocks_read_as_the_javascripts() {
     let ours = broker_lines(&root, now, &env).expect("lines");
     assert_eq!(ours, theirs);
     assert!(ours.iter().any(|l| l.starts_with("  landed 01234567 X-T1")), "{ours:?}");
-    assert!(ours.iter().any(|l| l.starts_with("  broker 24h: 2 jobs (1 green)")), "{ours:?}");
+    assert!(ours.iter().any(|l| l.starts_with("  broker 24h: 2 jobs (1 green)") && l.contains("ST-T904 0% of greens")), "{ours:?}");
     // A look stamped after the results were written and finished leaves nothing new for the next one.
     broker_lines(&root, now + 120_000, &env).expect("later look");
     assert!(!broker_lines(&root, now + 130_000, &env).expect("again").iter().any(|l| l.starts_with("  landed")));

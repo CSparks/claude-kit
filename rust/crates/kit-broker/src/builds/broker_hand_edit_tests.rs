@@ -78,7 +78,7 @@ fn a_doc_and_a_tree_with_no_live_lane_say_nothing_and_mark_nothing() {
 #[test]
 fn a_config_that_cannot_be_read_does_not_use_up_the_warning() {
     let listed: Value = serde_json::from_str(include_str!("differences.json")).expect("differences");
-    assert_eq!(listed[0]["check"], "broker-hand-edit");
+    assert_eq!(listed[0]["function"], "handEditWarning");
     let f = fixture();
     let live = LiveLane { lane: None, held: json!({ "pid": 1 }), home: f.scratch.path("target/broker") };
     f.scratch.write(".ai/config.yml", REFUSED);

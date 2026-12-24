@@ -28,8 +28,9 @@ pub fn list_deferred(cfg: &BrokerConfig) -> Result<Vec<Value>, String> {
     Ok(list.iter().enumerate().filter(|(i, e)| !list[i + 1..].iter().any(|later| same(e, later))).map(|(_, e)| e.clone()).collect())
 }
 
-fn one_line(text: &str) -> String {
-    let flat = text.split(jstext::is_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+/// File text as one capped line, control characters taken as space.
+pub(super) fn one_line(text: &str) -> String {
+    let flat = text.split(|c: char| jstext::is_space(c) || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
     if flat.encode_utf16().count() <= REASON_MAX {
         return flat;
     }

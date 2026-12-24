@@ -1,8 +1,10 @@
 [
-  {
-    "check": "broker-hand-edit",
-    "input": "a build-input edit in a live lane while the broker config is refused",
-    "javascript": "the session is marked warned before the config is read, so the warning is lost for good",
-    "rust": "the session is marked only when the warning is built, so the next edit still warns"
-  }
+  { "function": "handEditWarning", "input": "a build-input edit in a live lane while the broker config is refused", "why": "the session is marked only when the warning is built; the JavaScript marks it first and loses the warning" },
+  { "function": "refusedEarlierInBatch", "input": "a marker file that cannot be read and is under 10 s old", "why": "kept; the JavaScript deletes a marker its writer may still be writing" },
+  { "function": "noteBatchRefusal", "input": "a marker read while it is written, or a link standing at its name", "why": "written to a temporary file and renamed over the name; the JavaScript writes in place, through the link" },
+  { "function": "rollupLine", "input": "a result record whose log is a network or device path, a file outside the target folder, or over 8 MiB", "why": "only the end of a regular file under the target folder is read; the JavaScript reads the whole file named" },
+  { "function": "locateRun", "input": "a .gitmodules path that is absolute, names a drive or a share, or climbs with ..", "why": "skipped; the JavaScript searches it" },
+  { "function": "brokerLines", "input": "a last-seen stamp that is a link or not a regular file", "why": "nothing is emptied and no link is followed; the JavaScript empties the file it leads to" },
+  { "function": "noDaemonBlock", "input": "a lane name outside [A-Za-z0-9._-], or a path with a quote, $ or a backtick", "why": "no command is suggested, and a safe root and script are quoted; the JavaScript puts them in unquoted" },
+  { "function": "healthWarnings", "input": "health.json fields with line breaks, control characters or great length, or more than ten entries", "why": "one line of at most 80 characters a field and ten entries; the JavaScript prints all of it, and the deferred-test reason here drops control characters too" }
 ]

@@ -1,18 +1,17 @@
 //! The `cargo metadata` document of the workspace a cargo command line builds (scripts/broker/cargo-metadata-read.mjs).
 
+use std::io::ErrorKind;
 use std::sync::LazyLock;
-use std::time::Duration;
 
 use kit_base::jspath::{self, Style};
+use kit_base::runner::{run_program, Ending, Program, Ran};
 use kit_base::{jsjson, jstext, Env};
 use kit_shell::js::SPACE_CLASS;
 use regex::Regex;
 use serde_json::Value;
 
-use super::spawn::spawn;
-
-const METADATA_TIMEOUT: Duration = Duration::from_millis(20_000);
-const RUSTC_TIMEOUT: Duration = Duration::from_millis(10_000);
+const METADATA_TIMEOUT_MS: u64 = 20_000;
+const RUSTC_TIMEOUT_MS: u64 = 10_000;
 
 static HOST_LINE: LazyLock<Regex> = LazyLock::new(|| {
     let s = SPACE_CLASS;
@@ -52,9 +51,20 @@ pub fn workspace_args(args: &[String], cwd: &str) -> Workspace {
     Workspace { cwd: base, manifest }
 }
 
+/// What Node's `error` reads for a program that did not run to an exit.
+fn spawn_error(program: &str, ran: &Ran) -> Option<String> {
+    let code = match ran.ending {
+        Ending::Exited(_) => return None,
+        Ending::TimedOut => "ETIMEDOUT",
+        Ending::NotStarted(ErrorKind::NotFound) => "ENOENT",
+        Ending::NotStarted(_) => "UNKNOWN",
+    };
+    Some(format!("Error: spawnSync {program} {code}"))
+}
+
 fn host_triple(cwd: &str, env: &Env) -> String {
-    let ran = spawn("rustc", &["-vV"], cwd, env, Some(RUSTC_TIMEOUT));
-    if ran.status != Some(0) {
+    let ran = run_program(&Program { program: "rustc", args: &["-vV"], cwd, env, stdin: None, limit_ms: Some(RUSTC_TIMEOUT_MS) });
+    if !ran.succeeded() {
         return String::new();
     }
     HOST_LINE.captures(&String::from_utf8_lossy(&ran.stdout)).map_or_else(String::new, |c| c[1].to_string())
@@ -63,10 +73,10 @@ fn host_triple(cwd: &str, env: &Env) -> String {
 fn run(cargo: &str, cwd: &str, extra: &[&str], env: &Env) -> Result<Value, String> {
     let mut args = vec!["metadata", "--offline", "--format-version", "1"];
     args.extend_from_slice(extra);
-    let ran = spawn(cargo, &args, cwd, env, Some(METADATA_TIMEOUT));
-    if ran.status != Some(0) {
+    let ran = run_program(&Program { program: cargo, args: &args, cwd, env, stdin: None, limit_ms: Some(METADATA_TIMEOUT_MS) });
+    if !ran.succeeded() {
         let stderr = String::from_utf8_lossy(&ran.stderr).into_owned();
-        let said = if stderr.is_empty() { ran.error.unwrap_or_else(|| "no output".to_string()) } else { stderr };
+        let said = if stderr.is_empty() { spawn_error(cargo, &ran).unwrap_or_else(|| "no output".to_string()) } else { stderr };
         let line = said.split('\n').find(|l| !jstext::trim(l).is_empty()).unwrap_or("no output");
         return Err(line.to_string());
     }

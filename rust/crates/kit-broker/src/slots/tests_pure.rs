@@ -8,7 +8,6 @@ use super::cargo_build_kinds::{built_kinds, ALL_KINDS};
 use super::cargo_scope_dirs::{in_scope, scope_of, scope_via, selection};
 use super::collapse_repeats::{collapse_repeats, normalize_key, MIN_RUN};
 use super::iso_time::{date_parse, iso_string};
-use super::sha1_hex::sha1_hex;
 use super::tests_support::{node, strings};
 
 #[test]
@@ -83,7 +82,6 @@ fn wait_state_answers_as_the_javascript_answers() {
         let mine = json!([wait_slot(text), job_id(&words), digest(text), never_started(text), has_job_id(text)]);
         assert_eq!(mine, theirs[i], "{text:?}");
     }
-    assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
 }
 
 #[test]

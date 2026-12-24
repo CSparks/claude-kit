@@ -5,11 +5,13 @@
 use std::fs;
 
 use kit_base::jspath::{self, Style};
+use kit_base::private_dir::write_replacing;
 use kit_base::{jstext, Env};
 use kit_store::tool_writes::hash_of;
 use serde_json::{json, Value};
 
 use crate::slots::build_slot_dir::slot_dir;
+use crate::slots::build_slot_store::still_being_written;
 use crate::slots::cargo_scope_dirs::in_scope;
 use crate::slots::iso_time::iso_string;
 
@@ -31,7 +33,8 @@ fn scope_of(record: &Value) -> Vec<&str> {
     record["scope"].as_array().map_or_else(Vec::new, |list| list.iter().filter_map(Value::as_str).collect())
 }
 
-/// The markers still standing at `now_ms`, in name order; lapsed and unreadable ones are removed.
+/// The markers still standing at `now_ms`, in name order. Lapsed ones are removed, and unreadable ones once they are too
+/// old to be in their writer's hands (`differences.json`).
 fn live(env: &Env, now_ms: i64) -> Result<Vec<Value>, String> {
     let dir = made_dir(env)?;
     let entries = fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?;
@@ -43,6 +46,7 @@ fn live(env: &Env, now_ms: i64) -> Result<Vec<Value>, String> {
         let record = fs::read(&path).ok().and_then(|bytes| serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).ok());
         match record {
             Some(record) if record["until"].as_f64().is_some_and(|until| until > now_ms as f64) => records.push(record),
+            None if still_being_written(&path, now_ms) => {}
             _ => match fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{path}: {e}")),
                 _ => {}
@@ -68,8 +72,10 @@ pub fn note_batch_refusal(file: &str, writer: &str, scope: &[String], now_ms: i6
     let held: Vec<&str> = scope.iter().map(String::as_str).collect();
     let digest = hash_of(format!("{writer}|{}", held.join("|")).as_bytes());
     let name = format!("{}.json", &digest[..HASH_CHARS]);
-    let path = jspath::join(Style::native(), &[&dir, &name]);
-    fs::write(&path, jstext::to_json(&record)).map_err(|e| format!("{path}: {e}"))?;
+    // A temporary file renamed over the marker: a reader never sees half of one, and a link at the name is replaced.
+    if !write_replacing(&dir, &name, &jstext::to_json(&record)) {
+        return Err(format!("{}: not written", jspath::join(Style::native(), &[&dir, &name])));
+    }
     Ok(Some(record))
 }
 

@@ -27,6 +27,14 @@ fn said(cwd: &str, args: &[&str], env: &Env) -> Option<String> {
     (ran.code == 0).then_some(ran.out)
 }
 
+/// The folder of a `.gitmodules` path, None for one that is not a plain path under `root`: absolute, a drive, a network
+/// path or one that climbs (`differences.json`).
+fn submodule_dir(cwd: &str, root: &str, sub: &str) -> Option<String> {
+    let rooted = sub.starts_with(['/', '\\']) || sub.as_bytes().get(1) == Some(&b':');
+    let climbs = sub.split(['/', '\\']).any(|part| part == "..");
+    (!rooted && !climbs).then(|| jspath::resolve(Style::native(), cwd, &[root, sub]))
+}
+
 /// The checkouts a run started from `cwd`'s tree may have recorded in: its own root, the superprojects above it and the
 /// submodules of each.
 fn run_roots(cwd: &str, env: &Env) -> Vec<String> {
@@ -42,8 +50,8 @@ fn run_roots(cwd: &str, env: &Env) -> Vec<String> {
         let Some(space) = SPACE.as_ref() else { break };
         for line in listed.split('\n') {
             let Some(sub) = space.split(line.trim()).nth(1).filter(|sub| !sub.is_empty()) else { continue };
-            let resolved = jspath::resolve(Style::native(), cwd, &[&root, sub]);
-            if Path::new(&jspath::join(Style::native(), &[&root, sub])).exists() && !roots.contains(&resolved) {
+            let Some(resolved) = submodule_dir(cwd, &root, sub) else { continue };
+            if Path::new(&resolved).exists() && !roots.contains(&resolved) {
                 roots.push(resolved);
             }
         }
