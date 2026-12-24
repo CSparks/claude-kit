@@ -2,11 +2,18 @@
 //! folders are derived from it the way `os.homedir()` and `os.tmpdir()` derive them.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
+use crate::event_facts::EventFacts;
+
+/// A clone counts its program starts together with the original, so a check's helper threads count for the check.
 #[derive(Clone, Debug)]
 pub struct Env {
     windows: bool,
     vars: BTreeMap<String, (String, String)>,
+    starts: Arc<AtomicU32>,
+    facts: Option<Arc<EventFacts>>,
 }
 
 impl Default for Env {
@@ -18,7 +25,7 @@ impl Default for Env {
 impl Env {
     /// An environment with no variables; `windows` picks the name and folder rules.
     pub fn empty(windows: bool) -> Env {
-        Env { windows, vars: BTreeMap::new() }
+        Env { windows, vars: BTreeMap::new(), starts: Arc::default(), facts: None }
     }
 
     /// The environment of this process, for an entry point. Names or values that are not Unicode are read lossily.
@@ -36,6 +43,39 @@ impl Env {
             env.set(name, value);
         }
         env
+    }
+
+    /// The environment of one event: its checks share what [`Env::once`] learned.
+    pub fn for_event(&self) -> Env {
+        Env { starts: Arc::default(), facts: Some(Arc::default()), ..self.clone() }
+    }
+
+    /// The same environment with a program count of its own, for one check.
+    pub fn counted_apart(&self) -> Env {
+        self.charged_to(&Arc::default())
+    }
+
+    pub(crate) fn charged_to(&self, starts: &Arc<AtomicU32>) -> Env {
+        Env { starts: Arc::clone(starts), ..self.clone() }
+    }
+
+    pub(crate) fn facts(&self) -> Option<&EventFacts> {
+        self.facts.as_deref()
+    }
+
+    /// Programs started with this environment or a clone of it.
+    pub fn starts(&self) -> u32 {
+        self.starts.load(Ordering::SeqCst)
+    }
+
+    /// Programs started for facts the event's checks share.
+    pub fn shared_starts(&self) -> u32 {
+        self.facts().map_or(0, |facts| facts.starts.load(Ordering::SeqCst))
+    }
+
+    /// Counts one program. The runner does it; only code that starts one without the runner calls this.
+    pub fn count_start(&self) {
+        self.starts.fetch_add(1, Ordering::SeqCst);
     }
 
     fn key(&self, name: &str) -> String {

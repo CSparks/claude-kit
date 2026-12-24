@@ -11,9 +11,11 @@ pub mod jsjson;
 pub mod jspath;
 pub mod jstext;
 
+pub mod event_facts;
 pub mod exec;
 pub mod excluded_trees;
 pub mod exit_signal;
+pub mod file_memo;
 pub mod gate_dry_flag;
 pub mod hook_transcript;
 pub mod identity;
@@ -34,6 +36,7 @@ pub mod stat_cache;
 pub mod stdin;
 pub mod subagent_id;
 pub mod time;
+pub mod tree_state;
 pub mod tree_walk;
 
 pub use clock::Clock;

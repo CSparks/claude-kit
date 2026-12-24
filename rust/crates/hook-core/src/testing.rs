@@ -20,11 +20,13 @@ use std::time::{Duration, Instant};
 use kit_base::{Clock, Env};
 use serde_json::Value;
 
+use crate::budget::Budget;
 use crate::call::Call;
 use crate::check::{Check, Verdict};
 use crate::payload::Payload;
 
 const TEST_TIME: Duration = Duration::from_secs(60);
+const TIMED_RUNS: usize = 5;
 /// 2026-01-02T03:04:05.678Z
 pub const TEST_NOW_MS: i64 = 1_767_323_045_678;
 
@@ -72,6 +74,42 @@ impl TestCall {
 
     pub fn run(self, check: &dyn Check) -> Verdict {
         check.run(&self.build())
+    }
+
+    /// Runs the check on its ordinary path and panics when it starts more programs or takes longer than `budget`. Every
+    /// program counts, one for a shared fact of [`Call`] too. The best time of a few runs counts, so a busy machine
+    /// fails nothing; the starts of every run do.
+    ///
+    /// ```
+    /// # use hook_core::{testing::TestCall, Answer, Call, Check, Verdict};
+    /// # use serde_json::json;
+    /// # struct Quiet;
+    /// # impl Check for Quiet {
+    /// #     fn name(&self) -> &'static str { "quiet" }
+    /// #     fn check_id(&self) -> &'static str { "quiet" }
+    /// #     fn run(&self, _: &Call) -> Verdict { Ok(Answer::pass()) }
+    /// # }
+    /// let ls = json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "ls" } });
+    /// TestCall::new(ls).assert_within(&Quiet, Quiet.budget());
+    /// ```
+    pub fn assert_within(self, check: &dyn Check, budget: Budget) -> Verdict {
+        let mut best = f64::INFINITY;
+        let mut last = None;
+        for _ in 0..TIMED_RUNS {
+            let mut call = self.0.clone();
+            call.env = call.env.for_event();
+            let started = Instant::now();
+            let verdict = check.run(&call);
+            best = best.min(started.elapsed().as_secs_f64() * 1e3);
+            let starts = call.env.starts() + call.env.shared_starts();
+            assert!(starts <= budget.starts, "{} started {starts} programs, its budget is {}", check.name(), budget.starts);
+            last = Some(verdict);
+            if !budget.is_slow(best) {
+                break;
+            }
+        }
+        assert!(!budget.is_slow(best), "{} took {best:.1} ms at best, its budget is {} ms", check.name(), budget.ms);
+        last.expect("it ran")
     }
 }
 

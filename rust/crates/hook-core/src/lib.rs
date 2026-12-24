@@ -6,6 +6,7 @@
 
 pub mod answer;
 pub mod bounded;
+pub mod budget;
 pub mod call;
 pub mod check;
 pub mod heartbeat;
@@ -14,13 +15,16 @@ pub mod outcome;
 pub mod payload;
 pub mod riders;
 pub mod run;
+pub mod runs;
 pub mod strictness;
 pub mod testing;
 pub mod wiring;
 
 pub use answer::{Answer, Fault};
+pub use budget::Budget;
 pub use call::Call;
 pub use check::{Check, CheckError, Verdict};
 pub use outcome::Outcome;
 pub use payload::{Event, Payload, PayloadError};
 pub use run::Runner;
+pub use runs::Run;

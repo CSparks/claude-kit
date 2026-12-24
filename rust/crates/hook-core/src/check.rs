@@ -3,6 +3,7 @@
 use kit_store::hook_limits::fails_closed;
 
 use crate::answer::Answer;
+use crate::budget::Budget;
 use crate::call::Call;
 
 /// Any error. `?` turns one into it, and `"text".into()` makes one from words.
@@ -24,6 +25,12 @@ pub trait Check: Send + Sync {
     fn check_id(&self) -> &'static str;
 
     fn run(&self, call: &Call) -> Verdict;
+
+    /// What `run` may cost when it finds nothing to say. A hook that must start a program there says so here, with the
+    /// reason beside it. `hook-service` proves the budget of every hook on its list.
+    fn budget(&self) -> Budget {
+        Budget::ORDINARY
+    }
 
     /// What stands for the answer when [`Check::run`] passed its limit, `run` may still be going then, or panicked in a
     /// check that fails closed. A check that fails

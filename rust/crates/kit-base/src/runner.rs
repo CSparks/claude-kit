@@ -164,7 +164,9 @@ fn exit_by(child: &mut Child, deadline: Option<Instant>) -> Option<ExitStatus> {
     }
 }
 
+/// The start counts for `run.env`, one that failed too.
 pub fn run_program(run: &Program) -> Ran {
+    run.env.count_start();
     let deadline = run.limit_ms.and_then(|ms| Instant::now().checked_add(Duration::from_millis(ms)));
     let not_started = |error: io::Error| Ran { ending: Ending::NotStarted(error.kind()), stdout: Vec::new(), stderr: Vec::new() };
     let mut child = match command(run).spawn() {

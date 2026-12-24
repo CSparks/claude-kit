@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use kit_base::excluded_trees;
+use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 use kit_store::hook_limits::{fails_closed, hook_limit_ms};
@@ -15,12 +16,14 @@ use serde_json::{json, Value};
 
 use crate::bounded::{Bounded, Unanswered};
 use crate::call::Call;
-use crate::check::{script_of, unsettled, Check};
+use crate::budget::Budget;
+use crate::check::{script_of, unsettled, Check, Verdict};
 use crate::heartbeat;
 use crate::merge::{merge, Row};
 use crate::outcome::{outcome_of, Filer, Outcome, CRASHED, REFUSED};
 use crate::payload::Event;
 use crate::riders;
+use crate::runs::{Did, Run, SHARED_FACTS, WHOLE_EVENT};
 use crate::strictness::{self, Refusal};
 use crate::wiring;
 
@@ -55,6 +58,7 @@ struct Lane {
 
 struct Ran {
     row: Row,
+    run: Run,
     /// Why the check gave no answer of its own.
     failure: Option<String>,
 }
@@ -64,13 +68,18 @@ fn subject_of(call: &Call) -> &str {
     if call.event() == Event::SessionStart { call.payload.source() } else { call.payload.tool_name() }
 }
 
+fn ms_since(started: Instant) -> f64 {
+    started.elapsed().as_secs_f64() * 1e3
+}
+
 fn limit_of(check: &dyn Check, call: &Call) -> Duration {
     Duration::from_millis(hook_limit_ms(&script_of(check.name()), &call.env).min(LONGEST_LIMIT_MS) as u64)
 }
 
 fn in_excluded_tree(call: &Call) -> bool {
-    let known = registry::read_registry(&registry::registry_path(&call.env));
-    let roots = excluded_trees::excluded_roots(&json!({ "excluded": known.excluded }));
+    static ROOTS: FileMemo<Vec<String>> = FileMemo::new();
+    let file = registry::registry_path(&call.env);
+    let roots = ROOTS.get(&file, || excluded_trees::excluded_roots(&json!({ "excluded": registry::read_registry(&file).excluded })));
     let paths = [Some(call.payload.cwd()), Some(call.cwd.as_str()), Some(call.payload.file_path())];
     excluded_trees::excluded_among(&paths, &roots, &call.cwd).is_some()
 }
@@ -112,14 +121,21 @@ impl Runner {
     /// The event's answer. With an error nothing judged the event: the caller has the JavaScript hooks answer it. `file`
     /// files kit tickets.
     pub fn answer(&self, call: &Call, file: Filer) -> Result<Outcome, NotAnswered> {
+        self.answer_timed(call, file).map(|(outcome, _)| outcome)
+    }
+
+    /// The answer with what each hook of the event cost, the whole event after them. No runs where nothing ran.
+    pub fn answer_timed(&self, call: &Call, file: Filer) -> Result<(Outcome, Vec<Run>), NotAnswered> {
+        let started = Instant::now();
         let unported = self.unported(call.event(), subject_of(call));
         if !unported.is_empty() {
             return Err(NotAnswered::Unported(unported));
         }
         if in_excluded_tree(call) {
-            return Ok(Outcome::default());
+            return Ok((Outcome::default(), Vec::new()));
         }
         let mut call = call.clone();
+        call.env = call.env.for_event();
         // A git ended with the session holds no index lock.
         call.env.set("GIT_OPTIONAL_LOCKS", "0");
         let lanes = self.lanes(&call);
@@ -139,26 +155,47 @@ impl Runner {
                 let _ = self.bounded.run(check.name(), SETTLE_TIME, move || check.call_refused(&call));
             }
         }
-        let rows: Vec<Row> = ran.into_iter().map(|one| one.row).collect();
-        Ok(merge(call.event(), &rows, call.payload.tool_input()))
+        let (rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
+        let outcome = merge(call.event(), &rows, call.payload.tool_input());
+        if !runs.is_empty() {
+            let of_event = |hook, ms, starts| Run { hook, ms, starts, budget: Budget::ORDINARY, did: Did::Nothing };
+            if call.env.shared_starts() > 0 {
+                runs.push(of_event(SHARED_FACTS, 0.0, call.env.shared_starts()));
+            }
+            let starts = runs.iter().map(|run| run.starts).sum();
+            runs.push(of_event(WHOLE_EVENT, ms_since(started), starts));
+        }
+        Ok((outcome, runs))
     }
 
     fn run_lane(&self, lane: &Lane, call: &Call, file: Filer) -> Vec<Ran> {
         let run = |(i, check): (usize, &&'static dyn Check)| {
-            let (outcome, failure) = self.run_check(*check, lane.rules_apart, call, file);
-            Ran { row: Row { hook: check.name().to_string(), rider: i > 0, outcome }, failure }
+            let (outcome, run, failure) = self.run_check(*check, lane.rules_apart, call, file);
+            Ran { row: Row { hook: check.name().to_string(), rider: i > 0, outcome }, run, failure }
         };
         lane.checks.iter().enumerate().map(run).collect()
     }
 
-    fn run_check(&self, check: &'static dyn Check, rules_apart: bool, call: &Call, file: Filer) -> (Outcome, Option<String>) {
+    fn run_check(&self, check: &'static dyn Check, rules_apart: bool, call: &Call, file: Filer) -> (Outcome, Run, Option<String>) {
         let limit = limit_of(check, call);
         let mut own = call.clone();
-        own.deadline = Instant::now() + limit;
+        own.env = own.env.counted_apart();
+        let counted = own.env.clone();
+        let started = Instant::now();
+        own.deadline = started + limit;
         if rules_apart {
             own.env.set(RULES_APART_ENV, "1");
         }
-        match self.bounded.run(check.name(), limit, move || check.run(&own)) {
+        let ended = self.bounded.run(check.name(), limit, move || check.run(&own));
+        let (ms, starts) = (ms_since(started), counted.starts());
+        let did = ended.as_ref().ok().map(Did::of);
+        let (outcome, failure) = self.settle(check, ended, limit, call, file);
+        let did = did.unwrap_or(if outcome.status == REFUSED { Did::Refused } else { Did::Warned });
+        (outcome, Run { hook: check.name(), ms, starts, budget: check.budget(), did }, failure)
+    }
+
+    fn settle(&self, check: &'static dyn Check, ended: Result<Verdict, Unanswered>, limit: Duration, call: &Call, file: Filer) -> (Outcome, Option<String>) {
+        match ended {
             Ok(verdict) => (outcome_of(check, verdict, call, file), None),
             Err(Unanswered::Crashed(why)) if fails_closed(&script_of(check.name())) => {
                 (self.at_limit(check, &format!("{} crashed: {why}", script_of(check.name())), call, file), Some(why))

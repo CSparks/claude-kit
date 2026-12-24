@@ -1,0 +1,39 @@
+//! What was learned for one hook event, kept for its other checks. It travels in the event's [`Env`], so a helper that
+//! takes the environment shares its answer without knowing of the event.
+
+use std::any::Any;
+use std::collections::HashMap;
+use std::sync::atomic::AtomicU32;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
+use crate::env::Env;
+
+type Slot = Arc<dyn Any + Send + Sync>;
+
+#[derive(Debug, Default)]
+pub(crate) struct EventFacts {
+    kept: Mutex<HashMap<(&'static str, String), Slot>>,
+    /// The programs started for facts, which are no single check's cost.
+    pub(crate) starts: Arc<AtomicU32>,
+}
+
+impl EventFacts {
+    fn slot<T: Send + Sync + 'static>(&self, kind: &'static str, key: &str) -> Option<Arc<OnceLock<T>>> {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let slot = kept.entry((kind, key.to_string())).or_insert_with(|| Arc::new(OnceLock::<T>::new()));
+        Arc::clone(slot).downcast().ok()
+    }
+}
+
+impl Env {
+    /// `make`'s answer, worked out once per event for each `kind` and `key`; a check that asks meanwhile waits for it.
+    /// Outside an event nothing is kept. `make` gets the environment that charges its program starts to the event.
+    pub fn once<T: Clone + Send + Sync + 'static>(&self, kind: &'static str, key: &str, make: impl FnOnce(&Env) -> T) -> T {
+        let Some(facts) = self.facts() else { return make(self) };
+        let shared = self.charged_to(&facts.starts);
+        match facts.slot::<T>(kind, key) {
+            Some(slot) => slot.get_or_init(|| make(&shared)).clone(),
+            None => make(&shared),
+        }
+    }
+}

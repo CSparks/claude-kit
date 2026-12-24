@@ -7,7 +7,7 @@ use crate::env::Env;
 use crate::exec::{git, git_try};
 use crate::jspath::{self, Style};
 use crate::jstext;
-use crate::repo_fs::repo_top;
+use crate::repo_fs::{repo_top, GIT_ENV};
 
 const ROOT_MARKERS: &[&str] = &["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "CMakeLists.txt", ".git"];
 const VENDORED_DIRS: &[&str] = &["node_modules", "vendor", ".venv", "venv", "dist", "build", "target", ".git"];
@@ -40,7 +40,9 @@ fn ancestors(dir: &str) -> impl Iterator<Item = String> {
 
 /// The work tree holding `cwd`, "" when none. Git is asked only where the folders cannot say.
 pub fn git_root(cwd: &str, env: &Env) -> String {
-    repo_top(cwd, env).unwrap_or_else(|| jstext::trim(&git(&["rev-parse", "--show-toplevel"], cwd, env)).to_string())
+    let find = |env: &Env| repo_top(cwd, env).unwrap_or_else(|| jstext::trim(&git(&["rev-parse", "--show-toplevel"], cwd, env)).to_string());
+    // A caller that points git elsewhere asks another question than the event's.
+    if GIT_ENV.iter().any(|name| env.non_empty(name).is_some()) { find(env) } else { env.once("git_root", cwd, find) }
 }
 
 /// The superproject of the repo at `root`, "" when none.
@@ -67,6 +69,9 @@ pub fn git_root_of_file(file: &str, env: &Env) -> String {
 /// `git_root_of_file` telling "no repository here" (`Ok("")`) from a git call that failed (`Err`).
 pub fn git_root_of_file_checked(file: &str, env: &Env) -> Result<String, String> {
     let dir = nearest_directory(file);
+    if let Some(top) = repo_top(&dir, env) {
+        return Ok(top);
+    }
     let found = git_try(&["rev-parse", "--show-toplevel"], &dir, env);
     if found.ok {
         return Ok(jstext::trim(&found.out).to_string());
@@ -114,9 +119,8 @@ pub fn project_name(root: &str) -> String {
 pub fn central_data_root(project_root: &str, env: &Env) -> Option<String> {
     let ai = join(&[project_root, ".ai"]);
     let target = jspath::realpath(&ai)?;
-    let out = git(&["-C", &target, "rev-parse", "--show-toplevel"], project_root, env);
-    let top = jstext::trim(&out);
-    (!top.is_empty() && jspath::realpath(top)? != jspath::realpath(project_root)?).then(|| top.to_string())
+    let top = git_root(&target, env);
+    (!top.is_empty() && jspath::realpath(&top)? != jspath::realpath(project_root)?).then_some(top)
 }
 
 /// The nearest ancestor holding `.ai/config.yml`: the project whose store a file belongs to.

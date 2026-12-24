@@ -1,0 +1,58 @@
+//! What one run of a hook cost and gave.
+
+use crate::answer::Answer;
+use crate::budget::Budget;
+use crate::check::Verdict;
+
+/// The row of the whole event: every hook, and what the core does around them.
+pub const WHOLE_EVENT: &str = "(whole event)";
+/// The row of the programs started for facts the event's checks share.
+pub const SHARED_FACTS: &str = "(shared git facts)";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Did {
+    Nothing,
+    /// It gave a text: context, a message, a note or a fault.
+    Warned,
+    /// It changed the arguments of the call.
+    Changed,
+    /// It refused the call, or crashed or ran out of time in a check that then refuses.
+    Refused,
+}
+
+impl Did {
+    pub(crate) fn of(verdict: &Verdict) -> Did {
+        match verdict {
+            Err(_) => Did::Warned,
+            Ok(answer) if answer.is_refusal() => Did::Refused,
+            Ok(answer) if answer.changed_input.is_some() => Did::Changed,
+            Ok(answer) if *answer == Answer::default() => Did::Nothing,
+            Ok(_) => Did::Warned,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Did::Nothing => "",
+            Did::Warned => "warned",
+            Did::Changed => "changed",
+            Did::Refused => "refused",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub hook: &'static str,
+    /// What the event waited for it.
+    pub ms: f64,
+    pub starts: u32,
+    pub budget: Budget,
+    pub did: Did,
+}
+
+impl Run {
+    pub fn is_over(&self) -> bool {
+        self.budget.is_passed_by(self.ms, self.starts)
+    }
+}

@@ -7,7 +7,8 @@ use crate::env::Env;
 use crate::jspath::{self, Style};
 use crate::jstext;
 
-const GIT_ENV: &[&str] = &["GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES", "GIT_COMMON_DIR"];
+/// What sends git elsewhere than the folders say.
+pub(crate) const GIT_ENV: &[&str] = &["GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES", "GIT_COMMON_DIR"];
 
 fn read(file: &str) -> String {
     fs::read(file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
@@ -121,4 +122,11 @@ fn head_text(top: &str) -> String {
 pub fn head_commit(top: &str) -> String {
     let sha = head_text(top);
     if is_sha(&sha) { sha } else { String::new() }
+}
+
+/// The branch HEAD is on, as `git branch --show-current` prints it: "" when detached or unreadable.
+pub fn branch(top: &str) -> String {
+    let Some(git_dir) = git_dir_of(top) else { return String::new() };
+    let head = read(&join(&[&git_dir, "HEAD"]));
+    jstext::trim(&head).strip_prefix("ref: refs/heads/").unwrap_or("").to_string()
 }
