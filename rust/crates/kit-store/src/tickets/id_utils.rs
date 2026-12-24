@@ -1,0 +1,214 @@
+//! Ids of the `.ai` markdown stores (scripts/id-utils.mjs): `<KEY>-<TYPE><NUM>`, scanned from the files. `ai_dir` is
+//! the resolved store directory.
+
+use std::cmp::Ordering;
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use kit_base::stat_cache::mtime_ms;
+use regex::Regex;
+
+use super::frontmatter::{field, frontmatter_block};
+use super::js_text::locale_compare;
+
+pub use super::id_checks::{
+    check_ids, find_collisions, find_mismatches, find_regression_gaps, regression_remedy, Collision, Gap, IdCheck, Mismatch,
+};
+
+/// Store folder to the type letter of its ids.
+pub const STORE_TYPE: &[(&str, &str)] =
+    &[("tickets", "T"), ("decisions", "D"), ("notes", "N"), ("questions", "Q"), ("requests", "R"), ("epics", "E")];
+
+const SKIP: &[&str] = &["_TEMPLATE.md", "README.md", "INDEX.md", "REGRESSIONS.md", "ROADMAP.md"];
+const KNOWN_STORE_ORDER: &[&str] = &["tickets", "decisions", "notes", "questions", "inbox", "requests", "epics"];
+const NON_STORE_DIRS: &[&str] = &["archive", "resolved", "reminders", "red-by-design"];
+const DEFAULT_PAD: usize = 3;
+
+pub fn store_letter(store: &str) -> &str {
+    STORE_TYPE.iter().find(|(name, _)| *name == store).map_or(store, |(_, letter)| letter)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdConfig {
+    pub key: String,
+    pub pad: usize,
+}
+
+static KEY: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"(?m)^[ \t]*key:[ \t]*["']?([A-Za-z][A-Za-z0-9]*)["']?"#).ok());
+static PAD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?m)^[ \t]*pad:[ \t]*([0-9]+)").ok());
+static FILE_ID: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^([A-Za-z][A-Za-z0-9]*?-[A-Za-z]?[0-9]+|[A-Za-z]+[0-9]+)").ok());
+static TRAILING: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^([^\n\r]*?)([0-9]+)$").ok());
+static CLAIM: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(?:[^\n\r]*-)?([A-Za-z])?([0-9]+)$").ok());
+
+pub(super) fn read_text(file: &Path) -> io::Result<String> {
+    Ok(String::from_utf8_lossy(&fs::read(file)?).into_owned())
+}
+
+/// The key and display width of `<ai_dir>/config.yml`; defaults when unreadable.
+pub fn read_id_config(ai_dir: &Path) -> IdConfig {
+    let text = read_text(&ai_dir.join("config.yml")).unwrap_or_default();
+    let first = |pattern: &Option<Regex>| pattern.as_ref().and_then(|p| p.captures(&text)).map(|c| c[1].to_string());
+    IdConfig {
+        key: first(&KEY).unwrap_or_default(),
+        pad: first(&PAD).and_then(|pad| pad.parse().ok()).unwrap_or(DEFAULT_PAD),
+    }
+}
+
+/// The names in a folder in the order `readdirSync` returns them, each with whether it is a folder.
+pub(super) fn names(dir: &Path) -> io::Result<Vec<(String, bool)>> {
+    let mut out: Vec<(String, bool)> = fs::read_dir(dir)?
+        .flatten()
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.file_type().is_ok_and(|t| t.is_dir())))
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
+fn store_dirs(ai_dir: &Path) -> Vec<String> {
+    let mut have: Vec<String> = names(ai_dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(name, is_dir)| *is_dir && !name.starts_with('.') && !NON_STORE_DIRS.contains(&name.as_str()))
+        .map(|(name, _)| name)
+        .collect();
+    have.sort_by_key(|name| KNOWN_STORE_ORDER.iter().position(|known| known == name).unwrap_or(KNOWN_STORE_ORDER.len()));
+    have
+}
+
+pub(super) fn item_file(name: &str) -> bool {
+    name.len() > ".md".len() && name.ends_with(".md") && !SKIP.contains(&name)
+}
+
+pub(super) fn subdirs(store: &str) -> Vec<String> {
+    let mut out = vec![store.to_string()];
+    if store == "tickets" {
+        out.push(format!("{store}/archive"));
+    }
+    out
+}
+
+/// The id token a file name starts with, "" when none.
+pub fn id_from_filename(name: &str) -> &str {
+    FILE_ID.as_ref().and_then(|p| p.find(name)).map_or("", |m| m.as_str())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub id: String,
+    pub store: String,
+    /// Forward slashes on every system.
+    pub sub: String,
+    pub file: String,
+    pub fm_id: String,
+    pub file_id: String,
+}
+
+impl Item {
+    pub fn rel_path(&self) -> String {
+        format!("{}/{}", self.sub, self.file)
+    }
+}
+
+/// Every item of every store; the id prefers the frontmatter's over the file name's.
+pub fn scan_stores(ai_dir: &Path) -> io::Result<Vec<Item>> {
+    let mut items = Vec::new();
+    for store in store_dirs(ai_dir) {
+        for sub in subdirs(&store) {
+            let dir = ai_dir.join(&sub);
+            if !dir.exists() {
+                continue;
+            }
+            for (file, _) in names(&dir)? {
+                if !item_file(&file) {
+                    continue;
+                }
+                let fm_id = field(frontmatter_block(&read_text(&dir.join(&file))?), "id");
+                let file_id = id_from_filename(&file).to_string();
+                let id = if fm_id.is_empty() { file_id.clone() } else { fm_id.clone() };
+                items.push(Item { id, store: store.clone(), sub: sub.clone(), file, fm_id, file_id });
+            }
+        }
+    }
+    Ok(items)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoreFile {
+    pub store: String,
+    pub sub: String,
+    pub file: String,
+    pub rel_path: String,
+    pub mtime_ms: f64,
+    pub size: u64,
+}
+
+/// Every indexed markdown file with its time and size, no body read.
+pub fn stat_store_files(ai_dir: &Path) -> Vec<StoreFile> {
+    let mut out = Vec::new();
+    for store in store_dirs(ai_dir) {
+        for sub in subdirs(&store) {
+            let dir = ai_dir.join(&sub);
+            for (file, _) in names(&dir).unwrap_or_default() {
+                if !item_file(&file) {
+                    continue;
+                }
+                let Ok(meta) = fs::metadata(dir.join(&file)) else { continue };
+                let rel_path = format!("{sub}/{file}");
+                out.push(StoreFile { store: store.clone(), sub: sub.clone(), file, rel_path, mtime_ms: mtime_ms(&meta), size: meta.len() });
+            }
+        }
+    }
+    out
+}
+
+fn split_number(id: &str) -> Option<(String, u64)> {
+    let found = TRAILING.as_ref()?.captures(id)?;
+    Some((found[1].to_string(), found[2].parse().unwrap_or(u64::MAX)))
+}
+
+/// Ids in order: the prefix by locale, then the trailing number by value.
+pub fn compare_ids(a: &str, b: &str) -> Ordering {
+    match (split_number(a), split_number(b)) {
+        (Some((pa, na)), Some((pb, nb))) => locale_compare(&pa, &pb).then(na.cmp(&nb)),
+        _ => locale_compare(a, b),
+    }
+}
+
+/// The highest number any file claims for the store's type letter.
+pub fn max_store_num(ai_dir: &Path, store: &str) -> io::Result<u64> {
+    let letter = store_letter(store);
+    let mut max = 0;
+    for item in scan_stores(ai_dir)? {
+        for claim in [&item.id, &item.file_id] {
+            let Some(found) = CLAIM.as_ref().and_then(|p| p.captures(claim)) else { continue };
+            let counts = match found.get(1) {
+                Some(typed) => typed.as_str().to_ascii_uppercase() == letter,
+                None => item.store == store,
+            };
+            if counts {
+                max = max.max(found[2].parse().unwrap_or(u64::MAX));
+            }
+        }
+    }
+    Ok(max)
+}
+
+pub fn format_item_id(key: &str, store: &str, num: u64, pad: usize) -> String {
+    format!("{key}-{}{num:0pad$}", store_letter(store))
+}
+
+fn holder(ai_dir: &Path, id: &str) -> io::Result<Option<Item>> {
+    Ok(scan_stores(ai_dir)?.into_iter().find(|i| i.id == id || i.file_id == id))
+}
+
+pub fn id_exists(ai_dir: &Path, id: &str) -> io::Result<bool> {
+    Ok(holder(ai_dir, id)?.is_some())
+}
+
+/// The store-relative path of the file holding `id`, "" when none.
+pub fn file_for_id(ai_dir: &Path, id: &str) -> io::Result<String> {
+    Ok(holder(ai_dir, id)?.map_or_else(String::new, |i| i.rel_path()))
+}

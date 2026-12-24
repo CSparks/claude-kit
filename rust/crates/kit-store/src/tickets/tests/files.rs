@@ -1,0 +1,127 @@
+//! Cases of the JavaScript tests that need files: agent definitions, transcripts, the roster and linked anchors.
+
+use std::fs;
+use std::process::Command;
+
+use kit_base::Env;
+use serde_json::{json, Value};
+
+use super::{kit_root, Fixture};
+use crate::registry::read_registry;
+use crate::tickets::agent_roster::{end_agent, partition_agents, read_agents, record_agent, Row, AGENT_STALE_MS};
+use crate::tickets::anchor_guard::{assert_safe_anchor, assert_safe_backup_folder};
+use crate::tickets::model_tag::{latest_assistant_model, Definitions};
+use crate::tickets::tool_write_ledger::{append_tool_write_entries, tool_write_entries, tool_write_hashes, TOOL_WRITE_ENTRIES_MAX};
+use crate::turn_state::TurnStore;
+
+fn row(value: Value) -> Row {
+    value.as_object().cloned().unwrap()
+}
+
+#[test]
+fn a_dispatch_runs_on_the_call_model_then_the_pin_then_the_session() {
+    let repo = Fixture::new("definitions");
+    repo.write(".claude/agents/proj-splitter.md", "---\nname: proj-splitter\nmodel: haiku\njob: Fix\ntools: Read, Grep\n---\nbody\n");
+    repo.write(".claude/agents/proj-unpinned.md", "---\nname: proj-unpinned\ntools: '*', *\n---\n");
+    let transcript = repo.write("t.jsonl", "{\"type\":\"user\"}\n{\"type\":\"assistant\",\"message\":{\"model\":\"claude-fable-5\"}}\n")
+        .to_string_lossy()
+        .into_owned();
+    let mut env = Env::from_process();
+    env.remove("CLAUDE_PLUGIN_ROOT");
+    let kit = kit_root();
+    let definitions = Definitions { env: &env, kit_root: &kit };
+    let root = repo.text();
+    let resolve = |input: Value| definitions.resolve_dispatch_model(&root, &input, &json!({"transcript_path": transcript}));
+    assert_eq!(resolve(json!({"model": "sonnet", "subagent_type": "proj-splitter"})), "sonnet");
+    assert_eq!(resolve(json!({"subagent_type": "proj-splitter", "model": "  "})), "haiku");
+    assert_eq!(resolve(json!({"subagent_type": "claude-kit:proj-unpinned"})), "claude-fable-5");
+    assert_eq!(definitions.pinned_model(&kit, "researcher"), "");
+    assert_eq!(definitions.definition_job(&root, "proj-splitter"), "fix");
+    assert_eq!(definitions.definition_tools(&root, "proj-splitter"), Some(vec!["Read".to_string(), "Grep".to_string()]));
+    assert_eq!(definitions.definition_tools(&root, "proj-unpinned"), None);
+    assert_eq!(definitions.row_model(&root, &json!({"prompt": "[allow-fable: judge]"}), &json!({})), "fable");
+    assert_eq!(definitions.row_model(&root, &json!({}), &json!({})), "");
+    assert_eq!(latest_assistant_model(&repo.path.join("none").to_string_lossy()), "");
+}
+
+#[test]
+fn a_finished_row_stays_finished_and_old_live_rows_are_stale() {
+    let repo = Fixture::new("roster");
+    let root = repo.text();
+    record_agent(&root, &row(json!({"id": "a1", "status": "in-flight"})), 0, None);
+    record_agent(&root, &row(json!({"id": "a2", "status": "in-flight", "model": "opus"})), 1000, None);
+    repo.write(".ai/agents.jsonl", &format!("{}not json\n", fs::read_to_string(repo.path.join(".ai/agents.jsonl")).unwrap()));
+    assert!(end_agent(&root, &json!("a2"), &row(json!({"status": "done"})), 2000, None));
+    assert!(!end_agent(&root, &json!("a2"), &row(json!({"status": "done"})), 3000, None));
+    assert!(!end_agent(&root, &json!("zz"), &row(json!({"status": "done"})), 3000, None));
+    let mut reconcile = |rows: &[Row]| {
+        let mut verdict = rows[0].clone();
+        verdict.insert("status".into(), json!("killed"));
+        vec![verdict]
+    };
+    assert_eq!(read_agents(&root, 400, Some(&mut reconcile))[0]["status"], "killed");
+    let parts = partition_agents(read_agents(&root, 400, None), AGENT_STALE_MS);
+    assert_eq!((parts.in_flight.len(), parts.finished.len(), parts.stale.len()), (1, 1, 1));
+    assert_eq!(read_agents(&root, 1, None)[0]["model"], "opus");
+}
+
+#[test]
+fn the_ledger_caps_one_path_and_keeps_the_others() {
+    let fixture = Fixture::new("ledger");
+    let turns = TurnStore { dir: fixture.path.join("turns").to_string_lossy().into_owned(), uid: None, dry_run: false };
+    let root = fixture.text();
+    append_tool_write_entries(&turns, &root, &[json!({"p": "other", "h": "o"})]);
+    let many: Vec<Value> = (0..=TOOL_WRITE_ENTRIES_MAX).map(|i| json!({"p": "busy", "h": i.to_string()})).collect();
+    append_tool_write_entries(&turns, &root, &many);
+    let busy = tool_write_entries(&turns, &root, "busy");
+    assert_eq!((busy.len(), busy[0]["h"].as_str()), (TOOL_WRITE_ENTRIES_MAX, Some("1")));
+    assert_eq!(tool_write_entries(&turns, &root, "other").len(), 1);
+    assert_eq!(tool_write_hashes(&turns, &root)["busy"].len(), TOOL_WRITE_ENTRIES_MAX + 1);
+}
+
+fn link(target: &str, at: &str) {
+    #[cfg(windows)]
+    let made = Command::new("cmd").args(["/c", "mklink", "/J", at, target]).output().unwrap().status.success();
+    #[cfg(not(windows))]
+    let made = std::os::unix::fs::symlink(target, at).is_ok();
+    assert!(made, "could not link {at} to {target}");
+}
+
+#[test]
+fn only_the_configured_store_mount_is_written_through() {
+    let base = Fixture::new("anchor");
+    let dir = |rel: &str| {
+        let path = base.path.join(rel);
+        fs::create_dir_all(&path).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    let at = |repo: &str| std::path::Path::new(repo).join(".ai").to_string_lossy().into_owned();
+    let data = dir("data");
+    let proj = dir("data/projects/proj");
+    let other = dir("data/projects/other");
+    let unbounded = dir("data/unbounded/.ai");
+    let (repo, stray, plain) = (dir("repo"), dir("stray"), dir("plain"));
+    link(&proj, &at(&repo));
+    link(&other, &at(&stray));
+    let write = |value: Value| {
+        let file = base.write("registry.json", &value.to_string());
+        read_registry(&file.to_string_lossy())
+    };
+    let registry = write(json!({"dataRoot": data, "projects": {"proj": repo, "other": plain, "stray": stray}}));
+    assert_eq!(assert_safe_anchor(&repo, &registry, None), Ok(()));
+    assert!(assert_safe_anchor(&stray, &registry, None).unwrap_err().contains("does not lead to this project's configured store"));
+    assert!(assert_safe_anchor(&repo, &write(json!({"dataRoot": data, "projects": {}})), None).is_err());
+    let sneaky = dir("sneaky");
+    link(&data, &at(&sneaky));
+    assert!(assert_safe_anchor(&sneaky, &write(json!({"dataRoot": data, "projects": {"a..b": sneaky}})), None).is_err());
+    let own = std::path::Path::new(&unbounded).parent().unwrap().to_string_lossy().into_owned();
+    assert_eq!(assert_safe_anchor(&own, &registry, Some(&unbounded)), Ok(()));
+
+    let ai = dir("plain/.ai");
+    assert_eq!(assert_safe_anchor(&plain, &registry, None), Ok(()));
+    let backups = std::path::Path::new(&ai).join(".session-backups").to_string_lossy().into_owned();
+    assert_eq!(assert_safe_backup_folder(&ai, &backups), Ok(()));
+    link(&dir("behind"), &backups);
+    assert!(assert_safe_backup_folder(&ai, &backups).unwrap_err().contains("is a link; backups are not written through it"));
+    assert!(assert_safe_backup_folder(&ai, &proj).unwrap_err().contains("resolves outside"));
+}
