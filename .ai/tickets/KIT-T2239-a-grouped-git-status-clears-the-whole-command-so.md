@@ -2,7 +2,7 @@
 id: KIT-T2239
 title: A grouped git status clears the whole command, so a hard reset after or beside it passes the discard gate (main only, not live)
 type: regression
-status: todo
+status: review
 priority: critical
 milestone:
 labels: []
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-24T06:46:27Z
-updated: 2026-12-24T06:46:27Z
+updated: 2026-12-24T07:42:56Z
 regressed_from: KIT-T2233
 causing_commit: 8025e2d9
 ---
@@ -54,3 +54,6 @@ Fix: a grouped status is cleared only when the call is that read and nothing els
 - [2026-12-24 06:47] (comment) @claude: CORRECTION 2026-12-24: runtime 2e3fd282 was published by another session while this ticket was being filed, so the regre (full comment #1 in ## Notes)
 - [2026-12-24 07:33] (comment) criterion added: The five shapes and their neighbours are refused in both shells and by the quote-blind search, (git status).Count alone passes, and no line runtime 5cff44a2 refused passes except one refused only for its grouped status (grouped-discard 202 passed)
 - [2026-12-24 07:39] (comment) ticked: The five shapes and their neighbours are refused in both shells and by the quote-blind search, (git status).Count alone passes, and no line runtime 5cff44a2 refused passes except one refused only for its grouped status (grouped-discard 202 passed)
+- [2026-12-24 07:41] (landed) d3a6f331 A grouped git status clears only itself, never what follows it (implements KIT-T2239)
+- [2026-12-24 07:42] (comment) @claude: (fixed) d3a6f331, published as runtime d3a6f331; the probe against the live runtime refuses the five shapes and passes (git status).Count
+- [2026-12-24 07:42] (status) todo → review
