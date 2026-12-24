@@ -66,10 +66,10 @@ function pendingQueue(cfg) {
 // repo is kept), jobs for clean repos run. A job that needs a submodule's tree while the other lane holds it
 // (subtree.mjs) waits the same way and is reported in `waiting`. Returns a summary the daemon (or a test) can log;
 // `paused` is true while any repo is held. `onResult` is an optional per-job callback.
-export function processOnce(cfg, { onResult, fileBug, coalesceMs = 0, batchWindowMs = 0 } = {}) {
+export function processOnce(cfg, { onResult, fileBug, coalesceMs = 0, batchWindowMs = 0, now = Date.now } = {}) {
   const processed = [];
   if (isPaused(cfg)) return { processed, paused: true, reason: 'manual' };
-  const coalesce = coalesceWait(listQueue(cfg), coalesceMs);
+  const coalesce = coalesceWait(listQueue(cfg), coalesceMs, now());
   if (coalesce) return { processed, paused: false, coalescing: coalesce };
   const hold = batchHold(cfg, listQueue(cfg), batchWindowMs);
   if (hold) return { processed, paused: false, coalescing: hold.waitMs, holding: 'a lone job waits for a train peer' };
@@ -137,7 +137,7 @@ export function processOnce(cfg, { onResult, fileBug, coalesceMs = 0, batchWindo
   if (suite && !suite.cancelled && !suite.deferred && suite.status !== 'partial') suite.pruned = pruneAfterSuite(cfg);
   // Another lane's queued job also cancels idle work, but only this lane's own queue can be drained here.
   if ((deferred.cancelled || (suite && suite.cancelled)) && listQueue(cfg).length) {
-    const next = processOnce(cfg, { onResult, fileBug, coalesceMs, batchWindowMs });
+    const next = processOnce(cfg, { onResult, fileBug, coalesceMs, batchWindowMs, now });
     return { ...next, processed: [...processed, ...next.processed] };
   }
   return { processed, paused: false, deferred, suite: suite || null, measured: measured.ran };

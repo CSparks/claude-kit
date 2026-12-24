@@ -1,25 +1,20 @@
 // train-window.test.mjs — a drain waits for the queue to go quiet before it forms trains (KIT-T548):
 // jobs submitted a second apart reach one train instead of the first running alone behind a long
-// gate. Controls: with no window the first job runs alone; a queue quiet long enough, and one whose
-// oldest job has waited the cap, start at once.
+// gate. Controls: submits further apart than the window split; with no window the first job runs alone;
+// a queue quiet long enough, and one whose oldest job has waited the cap, start at once.
+// Submits and drains are stamped on a clock the test owns, so machine speed decides nothing.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { normalizeBroker } from './config.mjs';
 import { coalesceWait, processOnce } from './queue.mjs';
-import { listQueue, readResult } from './result.mjs';
+import { readResult, writeJob } from './result.mjs';
 import { buildPatchJob } from './submit-lib.mjs';
 import { fixture } from './patchkit.mjs';
-import { tempDir } from './testkit.mjs';
 
-const DRIVE = join(import.meta.dirname, 'window-drive.mjs');
 const PASS = 'node -e "0"';
 const WINDOW_MS = 2000;
 const GAP_MS = 1000;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const at = (agoMs, now) => ({ submittedAt: new Date(now - agoMs).toISOString() });
 
@@ -39,37 +34,61 @@ test('the window is a config key with a default; 0 turns it off', () => {
   assert.equal(normalizeBroker('/x', { coalesce_ms: 0 }).coalesceMs, 0);
 });
 
-// Three disjoint jobs written by a second process a second apart, drained the way the daemon ticks.
-async function submitAndDrain(coalesceMs) {
+// Three disjoint jobs, with `submit(i, ms)` queuing one at that time and `drain(ms)` ticking the daemon once at it.
+function onClock(run, coalesceMs = WINDOW_MS) {
   const s = fixture();
   try {
     const jobs = ['a', 'b', 'c'].map((n) => ({ ...buildPatchJob(s.cfg, { ticket: 'T-1', title: n }, `*** write ${n}.txt\n${n}\n`).job, commands: [PASS] }));
-    const jobsFile = join(tempDir('window-'), 'jobs.json');
-    writeFileSync(jobsFile, JSON.stringify(jobs));
-    const writer = spawn(process.execPath, [DRIVE, s.root, jobsFile, String(GAP_MS)], { stdio: 'ignore', windowsHide: true });
-    const end = Date.now() + 240_000;
-    let done = false;
-    while (Date.now() < end && !done) {
-      processOnce(s.cfg, { coalesceMs });
-      done = jobs.every((j) => readResult(s.cfg, j.id));
-      if (!done) await sleep(200);
-    }
-    writer.kill();
-    assert.ok(done, `all three finished (queue left ${listQueue(s.cfg).length})`);
-    return jobs.map((j) => readResult(s.cfg, j.id));
+    const start = Date.now();
+    run({
+      submit: (i, ms) => writeJob(s.cfg, { ...jobs[i], submittedAt: new Date(start + ms).toISOString() }),
+      drain: (ms) => processOnce(s.cfg, { coalesceMs, now: () => start + ms }),
+      results: () => jobs.map((j) => readResult(s.cfg, j.id)),
+    });
   } finally { s.done(); }
 }
 
-test('three submits a second apart form ONE train under the window', async () => {
-  const results = await submitAndDrain(WINDOW_MS);
-  assert.deepEqual(results.map((r) => r.status), ['passed', 'passed', 'passed']);
-  assert.equal(new Set(results.map((r) => r.train && r.train.id)).size, 1, 'one train');
-  assert.equal(results[0].train.size, 3);
-  assert.equal(results[0].train.builds, 1, 'one build for the three');
+const waits = (summary) => [summary.processed.length, summary.coalescing];
+const trains = (results) => new Set(results.map((r) => r.train && r.train.id)).size;
+
+test('three submits a second apart form ONE train under the window', () => {
+  onClock(({ submit, drain, results }) => {
+    for (const i of [0, 1, 2]) {
+      submit(i, i * GAP_MS);
+      assert.deepEqual(waits(drain((i + 1) * GAP_MS)), [0, WINDOW_MS - GAP_MS], `still collecting after submit ${i + 1}`);
+    }
+    drain(2 * GAP_MS + WINDOW_MS);
+    const done = results();
+    assert.deepEqual(done.map((r) => r.status), ['passed', 'passed', 'passed']);
+    assert.equal(trains(done), 1, 'one train');
+    assert.equal(done[0].train.size, 3);
+    assert.equal(done[0].train.builds, 1, 'one build for the three');
+  });
 });
 
-test('control: with no window the first job runs alone and the rest follow separately', async () => {
-  const results = await submitAndDrain(0);
-  assert.equal(results[0].train, undefined, 'the first job was taken alone');
-  assert.ok(results.every((r) => r.status === 'passed'));
+test('control: a submit that arrives after the window has passed is not in the train', () => {
+  onClock(({ submit, drain, results }) => {
+    submit(0, 0);
+    submit(1, GAP_MS);
+    drain(GAP_MS + WINDOW_MS);
+    submit(2, GAP_MS + WINDOW_MS);
+    drain(GAP_MS + 2 * WINDOW_MS);
+    const done = results();
+    assert.deepEqual(done.map((r) => r.status), ['passed', 'passed', 'passed']);
+    assert.equal(done[0].train.size, 2);
+    assert.equal(trains(done), 2);
+  });
+});
+
+test('control: with no window the first job runs alone and the rest follow separately', () => {
+  onClock(({ submit, drain, results }) => {
+    submit(0, 0);
+    drain(0);
+    submit(1, GAP_MS);
+    submit(2, 2 * GAP_MS);
+    drain(2 * GAP_MS);
+    const done = results();
+    assert.equal(done[0].train, undefined, 'the first job was taken alone');
+    assert.ok(done.every((r) => r.status === 'passed'));
+  }, 0);
 });
