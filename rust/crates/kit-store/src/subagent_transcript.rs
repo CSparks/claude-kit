@@ -1,0 +1,153 @@
+//! Where a delegated agent shows it is alive (hooks/lib/subagent-transcript.mjs): its subagent transcripts under the
+//! Claude home, and a non-empty `outputFile`. A `row` is one roster row.
+
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+
+use kit_base::jspath::{self, Style};
+use kit_base::{jstext, stat_cache, Env};
+use serde_json::Value;
+
+pub const LIVE_WINDOW_MS: f64 = 30.0 * 60.0 * 1000.0;
+const TAIL_BYTES: u64 = 16 * 1024;
+const INTERRUPTED: &str = "[Request interrupted by user";
+
+/// `CLAUDE_HOME`, else `<home>/.claude`.
+pub fn claude_home(env: &Env) -> String {
+    match env.non_empty("CLAUDE_HOME") {
+        Some(dir) => dir.to_string(),
+        None => jspath::join(Style::native(), &[&env.home_dir(), ".claude"]),
+    }
+}
+
+fn join(parts: &[&str]) -> String {
+    jspath::join(Style::native(), parts)
+}
+
+fn dirs_in(dir: &str) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names.iter().map(|name| join(&[dir, name])).collect()
+}
+
+fn text<'a>(row: &'a Value, key: &str) -> &'a str {
+    row.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn transcript_name(id: &str) -> String {
+    format!("agent-{id}.jsonl")
+}
+
+fn subagent_files(id: &str, home: &str) -> Vec<String> {
+    dirs_in(&join(&[home, "projects"]))
+        .iter()
+        .flat_map(|project| dirs_in(project))
+        .map(|session| join(&[&session, "subagents", &transcript_name(id)]))
+        .filter(|file| Path::new(file).exists())
+        .collect()
+}
+
+fn mtime(path: &str) -> Option<f64> {
+    fs::metadata(path).ok().map(|m| stat_cache::mtime_ms(&m))
+}
+
+/// Is the agent's transcript in that session's own subagent folder, where a message resumes it from.
+pub fn in_session(row: &Value, session_id: &str, home: &str) -> bool {
+    let id = text(row, "id");
+    !id.is_empty()
+        && !session_id.is_empty()
+        && dirs_in(&join(&[home, "projects"]))
+            .iter()
+            .any(|project| Path::new(&join(&[project, session_id, "subagents", &transcript_name(id)])).exists())
+}
+
+/// Every written transcript of the agent.
+pub fn transcript_paths(row: &Value, home: &str) -> Vec<String> {
+    let id = text(row, "id");
+    let mut paths = if id.is_empty() { Vec::new() } else { subagent_files(id, home) };
+    let output = text(row, "outputFile");
+    if !output.is_empty() && fs::metadata(output).is_ok_and(|m| m.len() > 0) {
+        paths.push(output.to_string());
+    }
+    paths
+}
+
+/// The newest modification time among the transcripts.
+pub fn last_activity_ms(row: &Value, home: &str) -> Option<f64> {
+    transcript_paths(row, home).iter().map(|p| mtime(p).unwrap_or(0.0)).reduce(f64::max)
+}
+
+pub fn is_live(row: &Value, now_ms: i64, home: &str) -> bool {
+    last_activity_ms(row, home).is_some_and(|last| now_ms as f64 - last <= LIVE_WINDOW_MS)
+}
+
+/// The non-blank lines of the file's last 16 KiB.
+fn tail_lines(path: &str) -> std::io::Result<Vec<String>> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let length = size.min(TAIL_BYTES);
+    file.seek(SeekFrom::Start(size - length))?;
+    let mut bytes = Vec::new();
+    file.take(length).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).split('\n').map(jstext::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
+}
+
+pub fn last_entry(path: &str) -> std::io::Result<String> {
+    Ok(tail_lines(path)?.pop().unwrap_or_default())
+}
+
+fn interruption(entry: &Value) -> bool {
+    if text(entry, "type") != "user" {
+        return false;
+    }
+    match entry.get("message").and_then(|m| m.get("content")) {
+        Some(Value::String(content)) => content.starts_with(INTERRUPTED),
+        Some(Value::Array(blocks)) => blocks.iter().any(|b| text(b, "type") == "text" && text(b, "text").starts_with(INTERRUPTED)),
+        _ => false,
+    }
+}
+
+fn has_message(entry: &Value) -> bool {
+    match entry.get("message") {
+        None | Some(Value::Null | Value::Bool(false)) => false,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Number(n)) => n.as_f64() != Some(0.0),
+        Some(_) => true,
+    }
+}
+
+/// True when the freshest subagent transcript ends on the harness's interruption turn. The last entry carrying a
+/// message decides; a torn or oversized last line reads as not stopped.
+pub fn stopped_by_harness(row: &Value, home: &str) -> bool {
+    let id = text(row, "id");
+    let files = if id.is_empty() { Vec::new() } else { subagent_files(id, home) };
+    let mut freshest: Option<(f64, &String)> = None;
+    for file in &files {
+        let Some(at) = mtime(file) else {
+            return false;
+        };
+        if freshest.is_none_or(|(best, _)| at > best) {
+            freshest = Some((at, file));
+        }
+    }
+    let Some(lines) = freshest.and_then(|(_, file)| tail_lines(file).ok()) else {
+        return false;
+    };
+    for line in lines.iter().rev() {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            return false;
+        };
+        if has_message(&entry) {
+            return interruption(&entry);
+        }
+    }
+    false
+}

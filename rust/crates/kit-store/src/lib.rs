@@ -5,6 +5,27 @@ pub mod frameworks;
 pub mod questions;
 pub mod tickets;
 
+mod js;
+
+pub mod agent_reconcile;
+pub mod block_triage;
+pub mod closure_scans;
+pub mod config;
+pub mod difficulty;
+pub mod exclusions;
+pub mod framework_store;
+pub mod git_state;
+pub mod kit_data;
+pub mod maintenance_log;
+pub mod reminders;
+pub mod session;
+pub mod session_identity;
+pub mod store_link;
+pub mod store_write;
+pub mod subagent_transcript;
+pub mod unbounded;
+pub mod write_policy;
+
 pub mod agent_claims;
 pub mod agent_gate_guide;
 pub mod checkout_holder;

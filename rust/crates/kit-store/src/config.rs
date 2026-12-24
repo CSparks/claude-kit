@@ -1,0 +1,134 @@
+//! Readers for a project's `.ai/` configuration (hooks/lib/config.mjs): a tolerant line scan of the YAML subset, where
+//! a missing or malformed file gives the documented default.
+
+use std::path::Path;
+
+use kit_base::jstext;
+
+use crate::js::{self, pattern, DOT};
+
+/// The repo's `.ai/<name>` as Node reads it, or None.
+pub(crate) fn read_ai(root: &str, name: &str) -> Option<String> {
+    let bytes = std::fs::read(Path::new(root).join(".ai").join(name)).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// A list of regex sources compiled case-insensitively; a bad pattern is skipped.
+pub fn compile_signals(patterns: &[String]) -> Vec<fancy_regex::Regex> {
+    // fancy-regex cannot turn Unicode off for one group, so the ASCII word boundary is spelled out as lookarounds.
+    const BOUNDARY: &str = "(?:(?<![0-9A-Za-z_])(?=[0-9A-Za-z_])|(?<=[0-9A-Za-z_])(?![0-9A-Za-z_]))";
+    let compile = |p: &String| fancy_regex::Regex::new(&format!("(?i){}", js::translate(p).replace(r"(?-u:\b)", BOUNDARY))).ok();
+    patterns.iter().filter_map(compile).collect()
+}
+
+#[derive(Debug)]
+pub struct CaptureConfig {
+    pub enabled: bool,
+    pub mode: String,
+    pub signals: Vec<fancy_regex::Regex>,
+}
+
+/// The `capture:` block of `.ai/config.yml`.
+pub fn load_capture_config(root: &str, default_signals: &[String]) -> CaptureConfig {
+    let mut out = CaptureConfig { enabled: true, mode: "block-once".into(), signals: compile_signals(default_signals) };
+    let Some(text) = read_ai(root, "config.yml") else {
+        return out;
+    };
+    let block = pattern!(r"(?m)^capture:[ \t]*\n((?:[ \t]+[^\n\r\x{2028}\x{2029}]*\n?)*)");
+    let Some(body) = block.captures(&text).and_then(|c| c.get(1)) else {
+        return out;
+    };
+    let body = body.as_str();
+    if pattern!(r"(?m)^\s*enabled:\s*false\b").is_match(body) {
+        out.enabled = false;
+    }
+    if let Some(mode) = pattern!(r#"(?m)^\s*mode:\s*["']?([a-z-]+)"#).captures(body) {
+        out.mode = mode[1].to_string();
+    }
+    let signals = pattern!(r"(?m)^\s*signals:[ \t]*\n((?:\s*-\s*[^\n\r\x{2028}\x{2029}]*\n?)+)");
+    if let Some(found) = signals.captures(body) {
+        let item = pattern!(r#"(?mR)^\s*-\s*["']?([^\r\n]+?)["']?\s*$"#);
+        let list: Vec<String> = item.captures_iter(&found[1]).map(|c| c[1].to_string()).collect();
+        if !list.is_empty() {
+            out.signals = compile_signals(&list);
+        }
+    }
+    out
+}
+
+/// The repo-relative folder of retired code the legacy-freeze gate protects; empty when absent, absolute or outside.
+pub fn legacy_dir(root: &str) -> String {
+    let re = pattern!(r#"(?m)^legacy_dir:[ \t]*["']?([^"'#\r\n]*?)["']?[ \t]*(?:#[^\n\r\x{2028}\x{2029}]*)?\r?$"#);
+    let Some(text) = read_ai(root, "config.yml") else {
+        return String::new();
+    };
+    let Some(found) = re.captures(&text) else {
+        return String::new();
+    };
+    let slashed = jstext::trim(&found[1]).replace('\\', "/");
+    let dir = slashed.strip_prefix("./").unwrap_or(&slashed).trim_end_matches('/');
+    let absolute = pattern!(r"^(?:[A-Za-z]:|/)").is_match(dir);
+    if absolute || dir.split('/').any(|part| part == "..") {
+        String::new()
+    } else {
+        dir.to_string()
+    }
+}
+
+/// `replace(/^["']|["']$/g, '')`: at most one quote from each end.
+pub(crate) fn unquote(text: &str) -> &str {
+    let text = text.strip_prefix(['"', '\'']).unwrap_or(text);
+    text.strip_suffix(['"', '\'']).unwrap_or(text)
+}
+
+/// Extra repos, relative to the repo root, whose working-tree state a resume also shows.
+pub fn watch_repos(root: &str) -> Vec<String> {
+    let text = read_ai(root, "config.yml").unwrap_or_default();
+    pattern!(r"watch_repos:[ \t]*\[([^\]]*)\]").captures(&text).map_or_else(Vec::new, |found| {
+        found[1].split(',').map(|s| unquote(jstext::trim(s)).to_string()).filter(|s| !s.is_empty()).collect()
+    })
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lineage {
+    pub name: String,
+    pub role: String,
+    pub note: String,
+    pub url: String,
+    pub path: String,
+}
+
+/// How this project relates to others, from `.ai/lineage.yml`.
+pub fn read_lineage(root: &str) -> Vec<Lineage> {
+    let Some(text) = read_ai(root, "lineage.yml") else {
+        return Vec::new();
+    };
+    let start = pattern!(&format!(r#"^[ \t]*-[ \t]+name:[ \t]*["']?({DOT}+?)["']?[ \t]*$"#));
+    let pair = pattern!(&format!(r#"^[ \t]+([a-z]+):[ \t]*["']?({DOT}*?)["']?[ \t]*$"#));
+    let mut items: Vec<Lineage> = Vec::new();
+    for line in text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)) {
+        if let Some(found) = start.captures(line) {
+            items.push(Lineage { name: jstext::trim(&found[1]).to_string(), ..Lineage::default() });
+            continue;
+        }
+        let (Some(current), Some(kv)) = (items.last_mut(), pair.captures(line)) else {
+            continue;
+        };
+        let field = match &kv[1] {
+            "name" => &mut current.name,
+            "role" => &mut current.role,
+            "note" => &mut current.note,
+            "url" => &mut current.url,
+            "path" => &mut current.path,
+            _ => continue,
+        };
+        *field = jstext::trim(&kv[2]).to_string();
+    }
+    items
+}
+
+/// The project's UAT resolution: `required` or `none`; `required` on any miss.
+pub fn uat_default(root: &str) -> String {
+    let re = pattern!(r"(?m)^uat:[ \t]*\n(?:[ \t]+[^\n\r\x{2028}\x{2029}]*\n)*?[ \t]+default:[ \t]*(\w+)");
+    read_ai(root, "config.yml").and_then(|text| re.captures(&text).map(|c| c[1].to_string())).unwrap_or_else(|| "required".into())
+}
