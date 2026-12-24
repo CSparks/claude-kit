@@ -139,7 +139,7 @@ export const publicSurface = (text) => declarations(text, [PUB_ITEM, PUB_USE, PU
 /** The public functions, structs, enums, traits and unions plus every impl header of Rust source, one per line. */
 export const publicFunctionality = (text) => declarations(text, [FUNCTIONAL_ITEM, IMPL_HEADER]);
 
-function crateOf(root, rel) {
+export function crateOf(root, rel) {
   let dir = dirname(rel);
   for (;;) {
     const here = dir === '.' ? '' : dir;
