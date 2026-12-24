@@ -23,7 +23,7 @@ const QUIET = {
   'branch-guard.mjs': { count: 1, reason: PROBE },
   'code-graph.mjs': { count: 1, reason: 'a file that vanishes during the walk is skipped' },
   'commit-gate.mjs': { count: 1, reason: RECORD },
-  'compat-core.mjs': { count: 5, reason: 'the launcher: unparsable text, and its own reporting, which has nowhere further to report' },
+  'compat-core.mjs': { count: 2, reason: PARSE },
   'compat-run.mjs': { count: 1, reason: 'the launcher falls back to the core beside it' },
   'context7-ledger.mjs': { count: 2, reason: RECORD },
   'data-repo.mjs': { count: 2, reason: PROBE },

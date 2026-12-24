@@ -66,9 +66,7 @@ try {
 
   // --- KIT-T052: PowerShell wiring + pathspec/staged judging ------------------------
   {
-    const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-    const matcher = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes('commit-gate'))).matcher;
-    ok('wired for PowerShell as well as Bash', /\bBash\b/.test(matcher) && /\bPowerShell\b/.test(matcher));
+    ok('wired for PowerShell as well as Bash', harness.wiredFor('PreToolUse', 'commit-gate.mjs', 'Bash', 'PowerShell'));
 
     const mixed = harness.adopted(true); // staged foo.ts + an untracked doc
     writeFileSync(join(mixed, 'README.md'), '# readme\n');

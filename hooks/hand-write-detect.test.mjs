@@ -8,15 +8,13 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { ENV, HOOKS, cleanup, git, reporter, repo } from './test-harness.mjs';
+import { ENV, HOOKS, cleanup, git, reporter, repo, wiredFor } from './test-harness.mjs';
 import { handWriteHarness } from './hand-write-harness.mjs';
 
 const { ok, done } = reporter('hand-write-detect');
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const wired = (event) => wiring.hooks[event].some((e) => /Bash/.test(e.matcher) && e.hooks.some((h) => h.command.includes('hand-write-detect')));
-  ok('wired for PreToolUse and PostToolUse on Bash|PowerShell', wired('PreToolUse') && wired('PostToolUse'));
+  ok('wired for PreToolUse and PostToolUse on Bash|PowerShell', ['PreToolUse', 'PostToolUse'].every((event) => wiredFor(event, 'hand-write-detect.mjs', 'Bash', 'PowerShell')));
 
   const { state, scratch, spawnHook, node, call, commit, fresh, rewrite } = handWriteHarness();
 

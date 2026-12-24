@@ -12,6 +12,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const CORE = 'compat-core.mjs';
+// The line that stands for every shell check: a runtime published before it exists would answer it with silence, so the hooks
+// beside this file answer instead.
+const SHELL_GROUP = 'shell-checks.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 if (process.argv[2] === '--live') {
@@ -23,7 +26,8 @@ function sealedHooksDir() {
   if (process.env.CLAUDE_KIT_LIVE === '1') return HERE;
   const home = process.env.CLAUDE_HOME || join(homedir(), '.claude');
   const dir = join(process.env.CLAUDE_KIT_RUNTIME || join(home, 'claude-kit-runtime'), 'current', 'hooks');
-  return existsSync(join(dir, CORE)) ? dir : HERE;
+  const needed = process.argv[2] === SHELL_GROUP ? [CORE, SHELL_GROUP] : [CORE];
+  return needed.every((file) => existsSync(join(dir, file))) ? dir : HERE;
 }
 
 const load = (dir) => import(pathToFileURL(join(dir, CORE)).href);

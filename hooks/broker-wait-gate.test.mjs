@@ -6,16 +6,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { hiddenBehindQuotes } from './hidden-command-cases.mjs';
-import { ENV, HOOKS, adopted, cleanup, hook, reporter, repo, tmpDir } from './test-harness.mjs';
+import { ENV, HOOKS, adopted, cleanup, hook, reporter, repo, tmpDir, wiredFor } from './test-harness.mjs';
 
 const { ok, done } = reporter('broker-wait-gate');
 const BROKER = 'D:/kit/scripts/broker';
 const turnState = tmpDir('kit-turn-');
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const wired = (name) => wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes(name)));
-  ok('both hooks are wired for Bash and PowerShell', ['broker-wait-gate', 'broker-agent-tag'].every((n) => wired(n) && /Bash/.test(wired(n).matcher) && /PowerShell/.test(wired(n).matcher)));
+  ok('both hooks are wired for Bash and PowerShell', ['broker-wait-gate.mjs', 'broker-agent-tag.mjs'].every((name) => wiredFor('PreToolUse', name, 'Bash', 'PowerShell')));
 
   const d = adopted(false);
   const env = { CLAUDE_KIT_TURN_STATE: turnState };

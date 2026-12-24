@@ -1,10 +1,9 @@
 // broker-wait-release (KIT-T739): a wait whose script never started does not spend the subagent's one wait.
 // Run: node hooks/broker-wait-release.test.mjs
 
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ENV, HOOKS, adopted, cleanup, hook, reporter, repo, tmpDir } from './test-harness.mjs';
+import { ENV, HOOKS, adopted, cleanup, hook, reporter, repo, tmpDir, wiredFor } from './test-harness.mjs';
 
 const { ok, done } = reporter('broker-wait-release');
 const BROKER = 'D:/kit/scripts/broker';
@@ -12,9 +11,7 @@ const AGENT = 'a1b2c3d4e5f6a7b8c';
 const turnState = tmpDir('kit-turn-');
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const wired = wiring.hooks.PostToolUseFailure?.find((e) => e.hooks.some((h) => h.command.includes('broker-wait-release')));
-  ok('the release is wired on PostToolUseFailure for Bash and PowerShell', wired && /Bash/.test(wired.matcher) && /PowerShell/.test(wired.matcher));
+  ok('the release is wired on PostToolUseFailure for Bash and PowerShell', wiredFor('PostToolUseFailure', 'broker-wait-release.mjs', 'Bash', 'PowerShell'));
 
   const d = adopted(false);
   const env = { CLAUDE_KIT_TURN_STATE: turnState };

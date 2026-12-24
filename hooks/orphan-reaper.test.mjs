@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { HOOKS, ENV, cleanup, reporter, tmpDir } from './test-harness.mjs';
+import { HOOKS, ENV, cleanup, reporter, tmpDir, wiredTools } from './test-harness.mjs';
 import { homedir, tmpdir } from 'node:os';
 import { orphansOf, reapOrphans } from './lib/process-reaper.mjs';
 import { lastReapMs, reapStampPath } from './lib/reap-state.mjs';
@@ -99,9 +99,7 @@ try {
   ok('a PostToolUse 2 minutes after a run is still throttled (5 minute floor)', event('PostToolUse').status === 0 && stampValue() === staleBefore);
   ok('a SubagentStop after the floor starts a run and re-stamps', (() => { setStamp(6 * 60000); const old = stampValue(); event('SubagentStop'); return stampValue() !== old; })());
 
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const wired = (event) => (wiring.hooks[event] || []).some((e) => e.hooks.some((h) => h.command.includes('orphan-reaper.mjs')));
-  ok('wired into SessionStart, Stop, SubagentStop and PostToolUse', ['SessionStart', 'Stop', 'SubagentStop', 'PostToolUse'].every(wired));
+  ok('wired into SessionStart, Stop, SubagentStop and PostToolUse', ['SessionStart', 'Stop', 'SubagentStop', 'PostToolUse'].every((event) => wiredTools(event, 'orphan-reaper.mjs').length));
 } finally {
   cleanup();
 }

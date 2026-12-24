@@ -5,9 +5,9 @@
 // Run: node hooks/test-exe-in-place-gate.test.mjs
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOOKS, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { HOOKS, adopted, cleanup, hook, reporter, tmpDir, wiredFor } from './test-harness.mjs';
 
 const { ok, done } = reporter('test-exe-in-place-gate');
 const GATE = 'test-exe-in-place-gate.mjs';
@@ -16,9 +16,7 @@ const BROKER = join(HOOKS, '..', 'scripts', 'broker').replace(/\\/g, '/');
 const touch = (file, text = '') => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, text); };
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const wired = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes(GATE)));
-  ok('the gate is wired for Bash and PowerShell', Boolean(wired) && /Bash/.test(wired.matcher) && /PowerShell/.test(wired.matcher));
+  ok('the gate is wired for Bash and PowerShell', wiredFor('PreToolUse', GATE, 'Bash', 'PowerShell'));
 
   const lay = (d) => {
     // A Visual Studio layout: the target folder holds <target>.dir and the CTest registration, the exe sits in a config folder.

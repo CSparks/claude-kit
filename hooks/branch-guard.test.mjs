@@ -4,19 +4,16 @@
 // [maintainer-asked-branch: …] token escapes. Wiring is asserted from hooks.json.
 // Run: node hooks/branch-guard.test.mjs
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { HOOKS, cleanup, git, hook, identify, reporter, repo, tmpDir } from './test-harness.mjs';
+import { cleanup, git, hook, identify, reporter, repo, tmpDir, wiredFor } from './test-harness.mjs';
 import { hiddenBehindQuotes } from './hidden-command-cases.mjs';
 
 const { ok, done } = reporter('branch-guard');
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const bgEntry = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes('branch-guard')));
-  ok('wired into hooks.json for Bash AND PowerShell (KIT-T082)',
-    !!bgEntry && /\bBash\b/.test(bgEntry.matcher) && /\bPowerShell\b/.test(bgEntry.matcher));
+  ok('wired into hooks.json for Bash AND PowerShell (KIT-T082)', wiredFor('PreToolUse', 'branch-guard.mjs', 'Bash', 'PowerShell'));
 
   const parent = tmpDir('kit-bg-parent-');
   const bg = join(parent, 'proj');

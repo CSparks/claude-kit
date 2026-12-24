@@ -13,24 +13,25 @@
 
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { basename, dirname, isAbsolute, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { excludedAmong } from './lib/excluded-trees.mjs';
-import { failsClosed, hookLimitMs } from './lib/hook-limits.mjs';
-import { checkIdOf } from './lib/blocks-hit.mjs';
+import { hookLimitMs } from './lib/hook-limits.mjs';
 import { recordHeartbeat } from './lib/gate-heartbeat.mjs';
-import { readEvents, recordBlock } from './lib/gate-strictness.mjs';
-import { subagentLead } from './lib/refused-habits.mjs';
-import { subagentId } from './lib/subagent-id.mjs';
+import { BLOCK_STATUS, noteRefused, recordBlocks, reportHookCrash } from './lib/hook-records.mjs';
+import { limitAnswer, timedOut } from './lib/limit-end.mjs';
 import { blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/riders.mjs';
 import { RULES_APART_ENV, RULES_APART_FLAG } from './lib/rule-block.mjs';
+import { SHELL_GROUP, checksFor } from './lib/shared-run/shell-checks-list.mjs';
+
+export { reportHookCrash };
 
 // Every hook and every git it starts inherits this: a hook ended at its time limit holds no index lock (KIT-T2232).
 process.env.GIT_OPTIONAL_LOCKS = '0';
 
-const MICROS_PER_MS = 1000;
 const MS_PER_SECOND = 1000;
 const HERE = dirname(fileURLToPath(import.meta.url));
+const CLOSED_SHELL_CHECK = 'hand-write-detect.mjs';
 const FILE_PAYLOAD_HOOKS = new Set([
   'pre-write.mjs',
   'lint.mjs',
@@ -54,18 +55,8 @@ function readStdin(limitMs) {
   });
 }
 
-// Where an ended run's time went, ms: node and imports before main, the payload read, the hook itself; what is left
-// after the kill is printed as `after` (KIT-T2254). The transcript keeps the line.
+// Where a run's time went, ms; an ended run prints it (lib/limit-end.mjs).
 const clock = { boot: 0, payload: 0, hook: 0, hookEnded: 0 };
-
-function failOpen(scriptName, limitMs) {
-  const cpuMs = Math.round((process.cpuUsage().user + process.cpuUsage().system) / MICROS_PER_MS);
-  const after = clock.hookEnded ? Date.now() - clock.hookEnded : 0;
-  process.stderr.write(`compat-run: ${scriptName} passed its ${limitMs} ms limit and was ended; failing open (launcher cpu ${cpuMs} ms; boot ${clock.boot}, payload ${clock.payload}, hook ${clock.hook}, after ${after} ms)\n`);
-  process.exit(0);
-}
-
-const timedOut = (result) => result.error?.code === 'ETIMEDOUT';
 
 // An ended pre-write let its write through unjudged: the file is recorded for commit-gate to judge (KIT-T2247).
 async function noteUnchecked(scriptName, payloads, results) {
@@ -80,17 +71,11 @@ async function noteUnchecked(scriptName, payloads, results) {
   }
 }
 
-// A hook that fails closed refuses at its limit when what it left unjudged could have mattered; every other one fails open.
 async function endAtLimit(scriptName, payload, limitMs) {
-  if (failsClosed(scriptName)) {
-    const { timeoutRefusal } = await import('./lib/hand-write-timeout.mjs');
-    const refusal = timeoutRefusal(payload);
-    if (refusal) {
-      process.stderr.write(refusal);
-      process.exit(2);
-    }
-  }
-  failOpen(scriptName, limitMs);
+  const after = clock.hookEnded ? Date.now() - clock.hookEnded : 0;
+  const { status, stderr } = await limitAnswer(scriptName, payload, limitMs, { ...clock, after });
+  process.stderr.write(stderr);
+  process.exit(status);
 }
 
 function safeJson(raw) {
@@ -223,48 +208,6 @@ function runHook(scriptPath, payload, timeout) {
   });
 }
 
-// A hook that crashed (exit other than 0 allow / 2 block) or announced it failed open is a kit
-// bug: file it as a deduped ticket (KIT-T286). Best-effort — never changes the hook's outcome.
-export async function reportHookCrash(scriptName, results) {
-  try {
-    const bad = results.find((r) => r.error || ![0, 2].includes(r.status ?? 1) || /failing open/.test(r.stderr || ''));
-    if (!bad) return;
-    const { fileKitBug } = await import('../scripts/kit-bug.mjs');
-    const detail = (bad.error && bad.error.message) || String(bad.stderr || '').trim().split('\n').slice(0, 3).join(' | ');
-    fileKitBug({ shape: `hook-error:${scriptName}`, title: `hook ${scriptName} crashed or failed open`, detail, project: basename(process.cwd()) });
-  } catch {
-    /* reporting is best-effort */
-  }
-}
-
-// Records each hook block (exit 2) with the check id its message names, falling back to the script name (KIT-D190), and
-// leads a subagent's repeat refusal with the habit's replacement (KIT-T1720). Best-effort — never changes the hook's outcome.
-function recordBlocks(payload, ran) {
-  try {
-    for (const { script, result } of ran) {
-      if (result.status !== 2) continue;
-      const stderr = String(result.stderr || '');
-      const line = stderr.split('\n').find((l) => /\bBLOCKED\b/.test(l)) || stderr.trim().split('\n')[0] || '';
-      const refusal = { session: payload.session_id, agent: subagentId(payload), check: checkIdOf(stderr, script.replace(/\.mjs$/, '')) };
-      const lead = refusal.agent ? subagentLead(readEvents(), refusal) : '';
-      recordBlock({ ...refusal, project: basename(payload.cwd || process.cwd()), line });
-      if (lead) result.stderr = `${lead}\n${stderr}`;
-    }
-  } catch {
-    /* recording is best-effort */
-  }
-}
-
-// A blocked PreToolUse shell call never runs: the hand-write ledger forgets its snapshot (lib/refused-call.mjs, KIT-T1961). Best-effort.
-const BLOCK_STATUS = 2;
-async function noteRefused(payload) {
-  try {
-    (await import('./lib/refused-call.mjs')).noteRefusedCall(payload);
-  } catch {
-    /* noting is best-effort */
-  }
-}
-
 // Runs the riders that follow `carrier` (lib/riders.mjs) with the carrier's payload; each result is tagged with its script.
 function runRiders(payload, carrier) {
   return ridersFor(payload.hook_event_name, carrier)
@@ -274,6 +217,21 @@ function runRiders(payload, carrier) {
       recordHeartbeat(payload, script);
       return { script, result: runHook(resolve(HERE, script), payload, hookLimitMs(script)) };
     });
+}
+
+// The hooks.json line of the shell checks: the checks of a shell call share one process (lib/shared-run/run-shared.mjs). For a tool
+// that is no shell the line stands for the check that judges every tool, which runs as a line of its own would run it.
+async function runGroup(payload, started) {
+  const checks = checksFor(payload.hook_event_name, payload.tool_name);
+  if (!checks.length) process.exit(0);
+  if (checks.length === 1) return runHookLine(checks[0], payload, started);
+  const codex = Boolean(process.env.PLUGIN_ROOT);
+  const { runShared } = await import('./lib/shared-run/run-shared.mjs');
+  const { status, stdout, stderr } = await runShared({ checks, payload, started, spent: clock, codex, hooksDir: HERE });
+  const shown = codex && status === 0 ? { stdout: formatCodexSuccess(String(payload.hook_event_name || ''), [stdout], [stderr]), stderr: '' } : { stdout, stderr };
+  process.stdout.write(shown.stdout);
+  process.stderr.write(shown.stderr);
+  process.exit(status);
 }
 
 export async function main() {
@@ -297,13 +255,21 @@ export async function main() {
 
   const started = Date.now();
   clock.boot = Math.round(process.uptime() * MS_PER_SECOND);
-  const limitMs = hookLimitMs(scriptName);
-  const { raw, complete } = await readStdin(limitMs);
-  if (!complete) await endAtLimit(scriptName, null, limitMs);
+  // With no payload the group answers as its one check that fails closed.
+  const answering = scriptName === SHELL_GROUP ? CLOSED_SHELL_CHECK : scriptName;
+  const waitMs = hookLimitMs(answering);
+  const { raw, complete } = await readStdin(waitMs);
+  if (!complete) await endAtLimit(answering, null, waitMs);
   const payload = safeJson(raw);
   // An excluded tree (KIT-T447) never runs a hook: the session's cwd, the launcher's cwd and
   // the file a tool is about to touch are all checked, and a hit exits silently.
   if (excludedAmong(payload.cwd, process.cwd(), payload?.tool_input?.file_path)) process.exit(0);
+  await (scriptName === SHELL_GROUP ? runGroup(payload, started) : runHookLine(scriptName, payload, started));
+}
+
+async function runHookLine(scriptName, payload, started) {
+  const scriptPath = resolve(HERE, scriptName);
+  const limitMs = hookLimitMs(scriptName);
   recordHeartbeat(payload, scriptName);
   const isCodex = Boolean(process.env.PLUGIN_ROOT);
   const payloads = isCodex ? codexFilePayloads(payload, scriptName) : [payload];

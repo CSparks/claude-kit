@@ -2,20 +2,18 @@
 // commit-gate (KIT-T407) passes it without [commit-foreign]; a file changed outside any session
 // call, or inside another session's call, still blocks. Run: node hooks/shell-writes.test.mjs
 
-import { readFileSync, writeFileSync, readdirSync, unlinkSync } from 'node:fs';
+import { writeFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { ENV, HOOKS, adopted, cleanup, git, identify, reporter, repo, tmpDir } from './test-harness.mjs';
+import { ENV, HOOKS, adopted, cleanup, git, identify, reporter, repo, tmpDir, wiredFor } from './test-harness.mjs';
 
 const { ok, done } = reporter('shell-writes');
 const CLOCK_GAP_MS = 300;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const wired = (event) => wiring.hooks[event].some((e) => /Bash/.test(e.matcher) && e.hooks.some((h) => h.command.includes('shell-writes')));
-  ok('wired for PreToolUse and PostToolUse on Bash|PowerShell', wired('PreToolUse') && wired('PostToolUse'));
+  ok('wired for PreToolUse and PostToolUse on Bash|PowerShell', ['PreToolUse', 'PostToolUse'].every((event) => wiredFor(event, 'shell-writes.mjs', 'Bash', 'PowerShell')));
 
   const state = tmpDir('sw-state-');
   const spawnHook = (name, input, cwd) => spawnSync(process.execPath, [join(HOOKS, name)], {

@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readLadder } from '../scripts/dispatch-ladder.mjs';
+import { wiredHooks } from './lib/shared-run/shell-checks-list.mjs';
 
 const SECONDS_PER_DAY = 86400;
 
@@ -43,6 +44,12 @@ export const HARNESS_NOW = '2026-06-15T12:00:00';
 process.env.CLAUDE_KIT_NOW = HARNESS_NOW;
 
 export const ENV = { ...process.env, CLAUDE_KIT_REGISTRY: TMP_REG, CLAUDE_HOME: tmpDir('kit-claude-home-'), CLAUDE_KIT_LIVE: '1' };
+
+// The tools hooks.json runs `script` for on `event`, the shell checks its group line stands for included; EVERY_TOOL for a hook with no matcher.
+export const EVERY_TOOL = '*';
+export const wiredTools = (event, script) => wiredHooks(join(HOOKS, 'hooks.json'))
+  .filter((w) => w.event === event && w.script === script).flatMap(({ matcher }) => (matcher ? matcher.split('|') : [EVERY_TOOL]));
+export const wiredFor = (event, script, ...tools) => tools.every((tool) => wiredTools(event, script).includes(tool));
 
 export function hook(name, payload, cwd, extraEnv) {
   const r = spawnSync(process.execPath, [join(HOOKS, name)], {

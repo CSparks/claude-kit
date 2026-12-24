@@ -8,7 +8,7 @@
 // Run: node hooks/worktree-guard.test.mjs
 
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -107,11 +107,8 @@ ok('worktree-cwd: a sibling worktree (not under .claude/worktrees) does not warn
 ok('worktree-cwd: unadopted repo no-ops', run(unadoptedWt, 'git commit -m x').err.includes('KIT-T115') === false);
 
 // --- wiring ---------------------------------------------------------------------------
-ok('wiring: registered in hooks.json for Bash AND PowerShell', (() => {
-  const wiring = JSON.parse(readFileSync(fileURLToPath(new URL('./hooks.json', import.meta.url)), 'utf8'));
-  const e = wiring.hooks.PreToolUse.find((x) => x.hooks.some((h) => h.command.includes('worktree-guard')));
-  return !!e && /\bBash\b/.test(e.matcher) && /\bPowerShell\b/.test(e.matcher);
-})());
+const { wiredFor } = await import('./test-harness.mjs');
+ok('wiring: registered in hooks.json for Bash AND PowerShell', wiredFor('PreToolUse', 'worktree-guard.mjs', 'Bash', 'PowerShell'));
 
 // --- fail-open -----------------------------------------------------------------------
 ok('fail-open: malformed payload exits 0', (() => {

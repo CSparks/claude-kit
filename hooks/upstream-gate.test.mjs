@@ -3,11 +3,11 @@
 // ai-allowed: no also rejects Claude trailers in the pending commits. Wiring asserted from hooks.json.
 // Run: node hooks/upstream-gate.test.mjs
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { ENV, HOOKS, cleanup, git, hook, identify, reporter, repo, tmpDir } from './test-harness.mjs';
+import { ENV, HOOKS, cleanup, git, hook, identify, reporter, repo, tmpDir, wiredFor } from './test-harness.mjs';
 import { hiddenBehindQuotes } from './hidden-command-cases.mjs';
 
 const { ok, done } = reporter('upstream-gate');
@@ -15,9 +15,7 @@ const TOKEN_YES = '[upstream-policy-read: https://bevy.org/learn/contribute/poli
 const TOKEN_NO = '[upstream-policy-read: https://bevy.org/learn/contribute/policies/ai/; ai-allowed: no]';
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const entry = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes('upstream-gate')));
-  ok('wired into hooks.json for Bash AND PowerShell', !!entry && /\bBash\b/.test(entry.matcher) && /\bPowerShell\b/.test(entry.matcher));
+  ok('wired into hooks.json for Bash AND PowerShell', wiredFor('PreToolUse', 'upstream-gate.mjs', 'Bash', 'PowerShell'));
 
   const fork = identify(repo());
   writeFileSync(join(fork, 'f.txt'), 'x\n');

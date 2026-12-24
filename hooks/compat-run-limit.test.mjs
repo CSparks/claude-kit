@@ -9,6 +9,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 
 import { HOOKS, cleanup, reporter, tmpDir } from './test-harness.mjs';
 import { DEFAULT_LIMIT_MS, LONG_LIMIT_MS, hookLimitMs } from './lib/hook-limits.mjs';
+import { GROUP_LIMIT_MS } from './lib/shared-run/run-shared.mjs';
+import { wiredHooks } from './lib/shared-run/shell-checks-list.mjs';
 
 const { ok, done } = reporter('compat-run-limit');
 
@@ -93,10 +95,9 @@ try {
 
   ok('a gate hook gets the short default limit', hookLimitMs('pre-write.mjs', {}) === DEFAULT_LIMIT_MS);
   ok('the hand-write check scans the whole tree and gets the long limit: one stalled scan under build load is no refusal (KIT-T1948)', hookLimitMs('hand-write-detect.mjs', {}) === LONG_LIMIT_MS);
-  const wired = JSON.stringify(JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks);
-  const entries = wired.match(/hand-write-detect\.mjs[^}]*}/g) || [];
+  const entries = wiredHooks(join(HOOKS, 'hooks.json')).filter(({ script }) => script === 'hand-write-detect.mjs');
   ok('the harness waits longer than the launcher for every wiring of it, so the launcher\'s refusal comes first, never the harness\'s cancel', entries.length === 3
-    && entries.every((e) => Number((/"timeout":(\d+)/.exec(e) || [])[1]) * 1000 > LONG_LIMIT_MS), entries.join(' | '));
+    && entries.every(({ timeout }) => timeout * 1000 > Math.max(LONG_LIMIT_MS, GROUP_LIMIT_MS)), JSON.stringify(entries));
   ok('a hook that fetches, pushes, lints or indexes declares the long limit', ['sync-data.mjs', 'framework-pin.mjs', 'lint.mjs', 'orient.mjs'].every((h) => hookLimitMs(h, {}) === LONG_LIMIT_MS));
   ok('the long limit stays under the 5-minute ceiling', LONG_LIMIT_MS < 300000);
   ok('the env override replaces both limits', hookLimitMs('lint.mjs', { CLAUDE_KIT_HOOK_LIMIT_MS: '250' }) === 250);

@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isExitSignal } from './exit-signal.mjs';
 import { lastPayload } from './stdin.mjs';
 
 export const CONTEXT_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'SessionStart', 'SubagentStart']);
@@ -82,10 +83,15 @@ function announce(write, writtenBefore) {
     if (open) process.stdout.write(withContext(held, event, text));
     else if (held) process.stdout.write(held);
     if (!open && code !== BLOCK_STATUS) hold(p.session_id, text);
+    // The next check of a shared process starts with no fault of this one.
+    faults.length = 0;
+    held = '';
   };
 }
 
 export function checkFault(gate, check, error) {
+  // An exit inside a check's own try is no fault: it ends the check (lib/exit-signal.mjs).
+  if (isExitSignal(error)) throw error;
   if (!faults.length) {
     const write = process.stdout.write;
     const writtenBefore = process.stdout.bytesWritten > 0;

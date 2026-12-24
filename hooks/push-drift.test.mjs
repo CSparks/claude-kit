@@ -2,9 +2,9 @@
 // the order: submodule push (exact sha), pin commit, then this push. Main thread and subagents alike.
 // Run: node hooks/push-drift.test.mjs
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { adopted, cleanup, git, hook, identify, reporter, repo, tmpDir } from './test-harness.mjs';
+import { adopted, cleanup, git, hook, identify, reporter, repo, tmpDir, wiredFor } from './test-harness.mjs';
 
 const { ok, done } = reporter('push-drift');
 
@@ -82,11 +82,7 @@ try {
   git(['commit', '-q', '-m', 'a'], plain);
   ok('control: a repo without a submodule pushes unaffected', gate('git push', plain).code === 0);
   ok('malformed stdin fails open', hook('upstream-gate.mjs', 'not an object', parent, env).code === 0);
-  ok('the gate is still wired for Bash and PowerShell', (() => {
-    const wiring = JSON.parse(readFileSync(join(import.meta.dirname, 'hooks.json'), 'utf8'));
-    const entry = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes('upstream-gate')));
-    return !!entry && /\bBash\b/.test(entry.matcher) && /\bPowerShell\b/.test(entry.matcher);
-  })());
+  ok('the gate is still wired for Bash and PowerShell', wiredFor('PreToolUse', 'upstream-gate.mjs', 'Bash', 'PowerShell'));
 } finally {
   cleanup();
   done();

@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ROOT, adopted, aliasDisplay, cleanup,hook, reporter, tmpDir } from './test-harness.mjs';
+import { ROOT, adopted, aliasDisplay, cleanup, hook, reporter, tmpDir, wiredTools } from './test-harness.mjs';
 import { lintWorkflowScript } from './lib/workflow-lint.mjs';
 
 const { ok, done } = reporter('panel-rows');
@@ -81,8 +81,8 @@ try {
   // registrations
   const registered = (file, name) => readFileSync(join(ROOT, file), 'utf8').includes(name);
   for (const [name, matcher] of [['row-tag', 'Bash|PowerShell|Monitor'], ['workflow-gate', 'Workflow'], ['resume-check', 'SendMessage']]) {
-    ok(`${name} is registered in hooks.json and settings.recommended.json`, registered('hooks/hooks.json', `${name}.mjs`) && registered('user-config/settings.recommended.json', `${name}.mjs`));
-    ok(`${name} is registered on ${matcher}`, registered('hooks/hooks.json', `"matcher": "${matcher}"`));
+    ok(`${name} is registered in hooks.json and settings.recommended.json`, wiredTools('PreToolUse', `${name}.mjs`).length && registered('user-config/settings.recommended.json', `${name}.mjs`));
+    ok(`${name} is registered on ${matcher}`, wiredTools('PreToolUse', `${name}.mjs`).sort().join() === matcher.split('|').sort().join());
   }
 } finally {
   cleanup();

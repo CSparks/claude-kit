@@ -2,8 +2,8 @@
 // A hook trusts its stdin as the harness's payload, so an agent that pipes a made-up payload into one (a TaskStop into
 // agent-roster.mjs releases another agent's claims) acts with the harness's authority. Only the harness runs hooks.
 //
-//   SCRIPT_IN_COMMAND                      -> the hook script a hooks.json command launches through compat-run.mjs
-//   hookEntryNames(hooksJsonPath?)         -> Set of file names: every script hooks.json launches, plus the launchers
+//   hookEntryNames(hooksJsonPath?)         -> Set of file names: every script hooks.json launches, the shell checks its group line
+//        stands for included, plus the launchers
 //   runsHookEntry(command, toolName, names?) -> true when a segment runs one: node/bun/deno whose script (first non-flag
 //        argument), `-e` code or `--import` module names an entry (a pipe into it too), an entry run as the command, or
 //        a quoted body (`bash -c`, `eval`, `builds --run`) that does either. A test file (`agent-roster.test.mjs`), a node
@@ -27,9 +27,9 @@ import { substitutions } from './shell-substitutions.mjs';
 import { splitHeredocs } from './heredoc-split.mjs';
 import { provenInert } from './inert-code-body.mjs';
 import { SHELL_CAPABLE } from './shell-capable-code.mjs';
+import { SHELL_GROUP, wiredHooks } from './shared-run/shell-checks-list.mjs';
 
-export const SCRIPT_IN_COMMAND = /compat-run\.mjs"?\s+([a-z0-9-]+\.mjs)/;
-const LAUNCHERS = ['compat-run.mjs', 'compat-core.mjs'];
+const LAUNCHERS = ['compat-run.mjs', 'compat-core.mjs', SHELL_GROUP];
 const HOOKS_JSON = fileURLToPath(new URL('../hooks.json', import.meta.url));
 const RUNTIMES = new Set(['node', 'bun', 'deno']);
 const HOOKS_PATH = /(?:^|\/)hooks\/([a-z0-9-]+\.mjs)/g;
@@ -50,18 +50,11 @@ const SCRIPT_READ_MAX_BYTES = 1 << 20;
 const SUBSTITUTED = 'output';
 
 export function hookEntryNames(hooksJsonPath = HOOKS_JSON) {
-  const names = new Set(LAUNCHERS);
-  let wiring = {};
-  try { wiring = JSON.parse(readFileSync(hooksJsonPath, 'utf8')).hooks || {}; } catch { return names; }
-  for (const groups of Object.values(wiring)) {
-    for (const group of groups || []) {
-      for (const hook of group.hooks || []) {
-        const script = SCRIPT_IN_COMMAND.exec(hook.command || '')?.[1];
-        if (script) names.add(script);
-      }
-    }
+  try {
+    return new Set([...LAUNCHERS, ...wiredHooks(hooksJsonPath).map(({ script }) => script)]);
+  } catch {
+    return new Set(LAUNCHERS);
   }
-  return names;
 }
 
 // Both readings of a backslash: a Windows path separator, and a shell escape that vanishes (`agent-r\oster.mjs`).

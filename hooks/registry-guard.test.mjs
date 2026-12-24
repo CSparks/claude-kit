@@ -3,13 +3,11 @@
 // claude-kit-projects.json is refused and a read passes. Run: node hooks/registry-guard.test.mjs
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isRegistryPath, registryShellWrites, registryToolWrite } from './lib/registry-write.mjs';
-import { reporter } from './test-harness.mjs';
+import { reporter, wiredFor } from './test-harness.mjs';
 
 const HOOK = fileURLToPath(new URL('./registry-guard.mjs', import.meta.url));
-const WIRING = JSON.parse(readFileSync(fileURLToPath(new URL('./hooks.json', import.meta.url)), 'utf8'));
 const { ok, done } = reporter('registry-guard');
 
 const REGISTRY = 'C:\\Users\\someone\\.claude\\claude-kit-projects.json';
@@ -46,6 +44,5 @@ const READS = ['cat ~/.claude/claude-kit-projects.json', 'q code backupRoots --p
 for (const command of READS) ok(`a read or an unrelated command passes: ${command.slice(0, 50)}`, shell(command).status === 0, shell(command).stderr.slice(0, 120));
 ok('a command that never names the file is not scanned', registryShellWrites('echo x > a.txt').length === 0);
 
-const entry = WIRING.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes('registry-guard.mjs')));
-ok('hooks.json wires it for Write, Edit, Bash and PowerShell', Boolean(entry) && ['Write', 'Edit', 'Bash', 'PowerShell'].every((t) => entry.matcher.split('|').includes(t)));
+ok('hooks.json wires it for Write, Edit, Bash and PowerShell', wiredFor('PreToolUse', 'registry-guard.mjs', 'Write', 'Edit', 'Bash', 'PowerShell'));
 done();

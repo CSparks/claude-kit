@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { countStop, heartbeatRan, markWarned, toolsSeen, warnedKeys } from './gate-heartbeat.mjs';
 import { isGateDryRun } from './gate-dry-flag.mjs';
-import { SCRIPT_IN_COMMAND } from './hook-entries.mjs';
+import { wiredHooks } from './shared-run/shell-checks-list.mjs';
 
 const WATCHED_EVENTS = ['Stop', 'PreToolUse'];
 const MIN_STOPS = 3;
@@ -23,22 +23,14 @@ const STOP_SUMMARY = /"subtype":"stop_hook_summary"/g;
 
 /** The {event, script, matcher} entries of the watched events whose script exists in `hooksDir`. */
 export function expectedGates(hooksJsonPath, hooksDir) {
-  let wiring;
+  let wired;
   try {
-    wiring = JSON.parse(readFileSync(hooksJsonPath, 'utf8')).hooks || {};
+    wired = wiredHooks(hooksJsonPath);
   } catch {
     return [];
   }
-  const gates = [];
-  for (const event of WATCHED_EVENTS) {
-    for (const group of wiring[event] || []) {
-      for (const hook of group.hooks || []) {
-        const script = SCRIPT_IN_COMMAND.exec(hook.command || '')?.[1];
-        if (script && existsSync(join(hooksDir, script))) gates.push({ event, script, matcher: group.matcher });
-      }
-    }
-  }
-  return gates;
+  return wired.filter(({ event, script }) => WATCHED_EVENTS.includes(event) && existsSync(join(hooksDir, script)))
+    .map(({ event, script, matcher }) => ({ event, script, matcher }));
 }
 
 function toolCovered(matcher, seen) {

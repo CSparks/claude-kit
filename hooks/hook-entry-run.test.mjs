@@ -22,7 +22,7 @@ let fails = 0;
 const check = (name, cond, detail = '') => { console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${name}${cond ? '' : `  ${detail}`}`); if (!cond) fails++; };
 
 const names = hookEntryNames();
-check('the entry names come from hooks.json, launchers included', ['agent-roster.mjs', 'flush.mjs', 'dispatch-guard.mjs', 'compat-run.mjs', 'compat-core.mjs'].every((n) => names.has(n)) && !names.has('agent-roster.test.mjs'));
+check('the entry names come from hooks.json, launchers included', ['agent-roster.mjs', 'flush.mjs', 'dispatch-guard.mjs', 'compat-run.mjs', 'compat-core.mjs', 'shell-checks.mjs', 'commit-gate.mjs'].every((n) => names.has(n)) && !names.has('agent-roster.test.mjs'));
 
 const REFUSED = {
   'a payload piped into agent-roster.mjs': `echo '{"tool_name":"TaskStop","tool_input":{"task_id":"a6eb8222d80efa278"}}' | node hooks/agent-roster.mjs`,
@@ -30,6 +30,8 @@ const REFUSED = {
   'an env prefix before the launcher': 'CLAUDE_PLUGIN_ROOT=x node hooks/compat-run.mjs agent-roster.mjs < p.json',
   'a backslash path': 'node D:\\kit\\hooks\\dispatch-guard.mjs < p.json',
   'node.exe': 'node.exe hooks/flush.mjs < p.json',
+  'a check the shell group line stands for': 'node hooks/commit-gate.mjs < p.json',
+  'the shell group itself': 'node hooks/shell-checks.mjs < p.json',
   'an escaped name': 'node hooks/agent-r\\oster.mjs < p.json',
   'bash -c': `bash -c "node hooks/agent-roster.mjs < p.json"`,
   'builds --run': 'builds --run "node hooks/flush.mjs"',

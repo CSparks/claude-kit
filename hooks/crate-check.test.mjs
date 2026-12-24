@@ -4,7 +4,7 @@
 // blocked once. Run: node hooks/crate-check.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -207,8 +207,7 @@ expect('KIT-T1924 control: a green run that began before the break neither credi
 queued('run-20261130000001-r2', 'S1|agentFixer', { startedAt: iso(1000) });
 expect('KIT-T1924: a green run begun after the break credits the crate and clears its broken marker', stop('agentFixer').status === 0 && !markerOf(crate) ? 1 : 0, 1);
 
-const wiring = JSON.parse(readFileSync(fileURLToPath(new URL('./hooks.json', import.meta.url)), 'utf8'));
-const wiredIn = (event, matcher) => (wiring.hooks[event] || []).filter((e) => e.matcher === matcher).some((e) => e.hooks.some((h) => h.command.includes('crate-check.mjs')));
-expect('crate-check is wired on PostToolUse for Bash and PowerShell and on SubagentStop', wiredIn('PostToolUse', 'Bash|PowerShell') && wiredIn('SubagentStop', undefined) ? 1 : 0, 1);
+const { EVERY_TOOL, wiredFor } = await import('./test-harness.mjs');
+expect('crate-check is wired on PostToolUse for Bash and PowerShell and on SubagentStop', wiredFor('PostToolUse', 'crate-check.mjs', 'Bash', 'PowerShell') && wiredFor('SubagentStop', 'crate-check.mjs', EVERY_TOOL) ? 1 : 0, 1);
 
 finish();

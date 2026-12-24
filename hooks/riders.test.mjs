@@ -3,21 +3,20 @@
 // runtime. Run: node hooks/riders.test.mjs
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ENV, HOOKS, adopted, cleanup, reporter, tmpDir } from './test-harness.mjs';
 import { RIDERS, blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/riders.mjs';
 import { askedDir, readState } from './lib/asked-store.mjs';
+import { wiredHooks } from './lib/shared-run/shell-checks-list.mjs';
 
 const { ok, done } = reporter('riders');
 const RUN = `${process.pid}-${Date.now()}`;
 const store = askedDir(ENV.CLAUDE_HOME);
 const STUB_CARRIERS = ['capture-prompt.mjs', 'broken-crate-notice.mjs', 'flush.mjs', 'orient.mjs'];
 
-const wiredCommands = () => Object.entries(JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks).flatMap(([event, groups]) => groups.flatMap((g) => (g.hooks || []).map((h) => ({ event, matcher: g.matcher, script: /compat-run\.mjs"?\s+(\S+\.mjs)/.exec(h.command || '')?.[1] }))));
-
 try {
-  const wired = wiredCommands();
+  const wired = wiredHooks(join(HOOKS, 'hooks.json'));
   ok('wiring: every carrier is wired exactly once for its event, with no matcher', RIDERS.every((r) => wired.filter((w) => w.event === r.event && w.script === r.carrier && !w.matcher).length === 1));
   ok('wiring: no rider is wired on its own, so none can run twice', RIDERS.every((r) => !wired.some((w) => w.script === r.script)));
   ok('riders: a carrier names its riders in order, a rider is known as one', ridersFor('UserPromptSubmit', 'capture-prompt.mjs').map((r) => r.script).join() === 'web-ui-ensure.mjs,asked-capture.mjs,uat-due-notice.mjs,capability-stale-notice.mjs,reply-shape-notice.mjs,habit-reminder-notice.mjs,check-fault-notice.mjs' && isRider('asked-gate.mjs') && !isRider('flush.mjs'));

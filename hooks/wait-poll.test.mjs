@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 
-import { ENV, HOOKS, ROOT, adopted, cleanup, hook, reporter, repo, tmpDir } from './test-harness.mjs';
+import { ENV, HOOKS, ROOT, adopted, cleanup, hook, reporter, repo, tmpDir, wiredFor } from './test-harness.mjs';
 import { hiddenBehindQuotes } from './hidden-command-cases.mjs';
 
 const { ok, done } = reporter('wait-poll');
@@ -15,9 +15,7 @@ const OUT = "C:/Users/x/AppData/Local/Temp/claude/proj/sess/tasks/bk1.output";
 const BACKSLASHED = OUT.replaceAll('/', String.fromCharCode(92));
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const entry = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes('wait-poll')));
-  ok('wired into hooks.json for Read, Bash and PowerShell', !!entry && ['Read', 'Bash', 'PowerShell'].every((t) => entry.matcher.includes(t)));
+  ok('wired into hooks.json for Read, Bash and PowerShell', wiredFor('PreToolUse', 'wait-poll.mjs', 'Read', 'Bash', 'PowerShell'));
 
   const state = tmpDir('wp-state-');
   const mk = (tool, input, sid) => ({ tool_name: tool, session_id: sid, tool_input: input });

@@ -42,6 +42,10 @@ try {
   ok('CLAUDE_KIT_LIVE=1 selects the working tree', run(['pre-write.mjs'], { CLAUDE_KIT_LIVE: '1' }).out === 'live:pre-write.mjs');
   ok('with no published runtime the working tree runs', run(['pre-write.mjs'], { CLAUDE_KIT_RUNTIME: join(runtime, 'absent') }).out === 'live:pre-write.mjs');
 
+  ok('a published core without the shell checks leaves their line to the working tree, never to silence (KIT-T2257)', run(['shell-checks.mjs']).out === 'live:shell-checks.mjs');
+  writeFileSync(join(sealedHooks, 'shell-checks.mjs'), '');
+  ok('a published core that has them answers their line', run(['shell-checks.mjs']).out === 'sealed:shell-checks.mjs');
+
   writeFileSync(join(sealedHooks, 'compat-core.mjs'), BROKEN);
   ok('an unloadable published core falls back to the working tree', run().out === 'live:pre-write.mjs');
   writeFileSync(join(sealedHooks, 'compat-core.mjs'), core('sealed'));

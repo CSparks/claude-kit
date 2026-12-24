@@ -166,13 +166,8 @@ expect('chained command: build then install — only install is checked (fail-op
 
 // ---- wiring check ----
 // The hook must be registered in hooks.json for Bash AND PowerShell.
-import { readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-const hooksJson = JSON.parse(readFileSync(join(dirname(HOOK), 'hooks.json'), 'utf8'));
-const lgEntry = hooksJson.hooks.PreToolUse.find(
-  (e) => e.hooks && e.hooks.some((h) => h.command.includes('license-guard')),
-);
-const lgWired = !!lgEntry && /\bBash\b/.test(lgEntry.matcher) && /\bPowerShell\b/.test(lgEntry.matcher);
+const { wiredFor } = await import('./test-harness.mjs');
+const lgWired = wiredFor('PreToolUse', 'license-guard.mjs', 'Bash', 'PowerShell');
 console.log(`${lgWired ? 'PASS' : 'FAIL'}  license-guard wired in hooks.json for Bash AND PowerShell`);
 if (!lgWired) failures++;
 

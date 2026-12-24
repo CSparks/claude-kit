@@ -2,19 +2,17 @@
 // broker's daemon logs is blocked and pointed at wait.mjs / watch.mjs; one named job log may be read once.
 // Run: node hooks/broker-log-gate.test.mjs
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ENV, HOOKS, adopted, cleanup, hook, reporter, repo } from './test-harness.mjs';
+import { ENV, HOOKS, adopted, cleanup, hook, reporter, repo, wiredFor } from './test-harness.mjs';
 import { hiddenBehindQuotes } from './hidden-command-cases.mjs';
 
 const { ok, done } = reporter('broker-log-gate');
 const LOGS = '/d/dev/dirt-empire/target/broker/logs';
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const entry = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes('broker-log-gate')));
-  ok('wired into hooks.json for Bash, PowerShell and Monitor', !!entry && ['Bash', 'PowerShell', 'Monitor'].every((t) => entry.matcher.includes(t)));
+  ok('wired into hooks.json for Bash, PowerShell and Monitor', wiredFor('PreToolUse', 'broker-log-gate.mjs', 'Bash', 'PowerShell', 'Monitor'));
 
   const d = adopted(false);
   const run = (tool, command, dir = d) => hook('broker-log-gate.mjs', { tool_name: tool, tool_input: { command } }, dir);

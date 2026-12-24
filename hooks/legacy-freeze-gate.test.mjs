@@ -3,20 +3,18 @@
 // reference added to it is blocked with file and line, and reads, `git mv` INTO it and unrelated writes pass.
 // Run: node hooks/legacy-freeze-gate.test.mjs
 
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
-import { HOOKS, adopted, cleanup, git, hook, identify, reporter } from './test-harness.mjs';
+import { HOOKS, adopted, cleanup, git, hook, identify, reporter, wiredFor } from './test-harness.mjs';
 import { legacyDir } from './lib/config.mjs';
 
 const { ok, done } = reporter('legacy-freeze-gate');
 const GATE = 'legacy-freeze-gate.mjs';
 
 try {
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const entry = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes(GATE)));
-  ok('wired for Write, Edit, NotebookEdit, Bash and PowerShell', !!entry && ['Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell'].every((t) => entry.matcher.includes(t)));
+  ok('wired for Write, Edit, NotebookEdit, Bash and PowerShell', wiredFor('PreToolUse', GATE, 'Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell'));
 
   const repoWith = (config) => {
     const d = realpathSync.native(adopted(false));
