@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { namedInReply } from './lib/announced-landings.mjs';
+import { UAT_LINE } from './lib/open-bug-handover.mjs';
 
 const HOOK = fileURLToPath(new URL('./landed-notice.mjs', import.meta.url));
 let fails = 0;
@@ -44,6 +45,9 @@ const a = commit(root, 'b.rs', 'implements RDG-T1 the town streets');
 const f = commit(sub, 'c.rs', 'framework: gully stage');
 const first = hook({ hook_event_name: 'UserPromptSubmit', prompt: '<task-notification><status>completed</status></task-notification>' });
 check('a task notification lists the project commit and the submodule commit not yet pushed', first.startsWith('LANDED SINCE LAST REPLY') && first.includes(`${a.slice(0, 8)} implements RDG-T1 the town streets`) && first.includes(f.slice(0, 8)) && /framework [0-9a-f]{8} framework: gully stage/.test(first), first);
+const testLine = ['"To fly:"', '"To try:"', '"To look at:"', '"UAT:"', '[no-test: <reason>]'];
+check('a listed landing names every test line the landing alert accepts', testLine.every((form) => first.split('\n')[0].includes(form)), first);
+check('the accepted lead, written as the notice gives it, passes the alert rule', UAT_LINE.test('To try: play tour.wav') && !UAT_LINE.test('Start with `tour.wav`.'));
 check('a second notice lists nothing already listed', hook({ hook_event_name: 'UserPromptSubmit', prompt: 'next' }) === '');
 
 const b = commit(root, 'd.rs', 'implements RDG-T2 the next landing');

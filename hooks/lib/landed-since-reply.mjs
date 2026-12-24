@@ -12,12 +12,14 @@ import { basename } from 'node:path';
 import { git } from './exec.mjs';
 import { landedThisTurn, submodulesOf } from './landed-commits.mjs';
 import { unannouncedIn } from './announced-landings.mjs';
+import { UAT_LEADS } from './open-bug-handover.mjs';
 
 export const MAX_LISTED = 8;
 const SUBJECT_CHARS = 80;
 const SHORT_SHA = 8;
 const UNPUSHED_DEPTH = 20;
 const FIELD_SEP = '\x1f';
+const TEST_LINE = `a line led by ${UAT_LEADS.map((lead) => `"${lead}:"`).join(', ')} with the step after it, or [no-test: <reason>]`;
 
 function unpushed(repo) {
   if (!git(['-C', repo, 'remote']).trim()) return [];
@@ -43,5 +45,5 @@ export function noticeLines(pending, alreadyListed = []) {
   if (!fresh.length) return [];
   const shown = fresh.slice(0, MAX_LISTED).map((c) => `  ${c.repo} ${c.shortSha} ${c.subject}`);
   const more = fresh.length > MAX_LISTED ? [`  +${fresh.length - MAX_LISTED} more (t receipt lists them)`] : [];
-  return ['LANDED SINCE LAST REPLY: name each sha in your reply (the Stop landing alert asks for them; 7 hex characters suffice):', ...shown, ...more];
+  return [`LANDED SINCE LAST REPLY: name each sha in your reply (the Stop landing alert asks for them; 7 hex characters suffice) and give ${TEST_LINE}:`, ...shown, ...more];
 }
