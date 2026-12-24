@@ -2,6 +2,7 @@
 //! The registration cases there belong to the wiring table of hook-core.
 
 use hook_core::testing::{TempDir, TestCall};
+use hook_core::Check;
 use hook_parity::{check_cases, kit_root, Side};
 use hook_rules_start::CHECK;
 use hook_session_rules::rule_block::read_rule_block;
@@ -25,6 +26,12 @@ fn every_start_prints_the_whole_block_once() {
     for source in SOURCES {
         assert_eq!(printed(&kit_root(), source), format!("{block}\n"), "{source}");
     }
+}
+
+#[test]
+fn a_start_starts_no_program_and_stays_in_its_time() {
+    let call = TestCall::new(start("startup")).kit_root(&kit_root());
+    call.assert_within(CHECK, CHECK.budget()).expect("never a fault");
 }
 
 #[test]
