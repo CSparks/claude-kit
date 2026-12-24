@@ -11,6 +11,7 @@ use kit_shell::shell_cwd::command_cwd;
 use kit_shell::shell_segments::shell_of_tool;
 use serde_json::{json, Map, Value};
 
+use crate::meter::Meter;
 use crate::session_env::session_env;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,11 +30,12 @@ impl Reply {
     }
 }
 
-/// What the service holds for every session: the ports, its own environment and the kit's folder.
+/// What the service holds for every session: the ports, its own environment, the kit's folder and what the hooks cost.
 pub struct Host {
     pub runner: Runner,
     pub machine: Env,
     pub kit_root: String,
+    pub meter: Meter,
 }
 
 /// The directory a shell command acts in, "" for any other call (`useCommandDirectory` of hooks/lib/stdin.mjs).
@@ -81,8 +83,8 @@ pub fn answer(host: &Host, event_name: &str, body: &str) -> Reply {
         Ok(call) => call,
         Err(why) => return Reply::of(unread(event, &why)),
     };
-    match host.runner.answer(&call, &|tickets| file_tickets(&call, tickets)) {
-        Ok(outcome) => Reply::of(outcome),
+    match host.runner.answer_timed(&call, &|tickets| file_tickets(&call, tickets)) {
+        Ok((outcome, runs)) => Reply::of(host.meter.note(&call, outcome, &runs)),
         Err(NotAnswered::Unported(hooks)) => Reply::new(409, json!({ "unported": hooks })),
         Err(NotAnswered::Broken) => Reply::new(500, json!({ "error": "the hook core failed" })),
     }

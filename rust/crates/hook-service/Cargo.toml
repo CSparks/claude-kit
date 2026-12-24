@@ -8,6 +8,7 @@ publish.workspace = true
 hook-core = { path = "../hook-core" }
 kit-base.workspace = true
 kit-shell.workspace = true
+kit-store.workspace = true
 getrandom = "0.3"
 hmac = "0.12"
 httparse = "1"
@@ -15,7 +16,10 @@ serde_json.workspace = true
 sha2 = "0.10"
 
 # The ported hooks, one line each; `src/hooks.rs` lists them.
+hook-broken-crate-notice = { path = "../hook-broken-crate-notice" }
 hook-context7-ledger = { path = "../hook-context7-ledger" }
+hook-license-guard = { path = "../hook-license-guard" }
+hook-query-gate = { path = "../hook-query-gate" }
 hook-subagent-gate-guide = { path = "../hook-subagent-gate-guide" }
 hook-workflow-gate = { path = "../hook-workflow-gate" }
 

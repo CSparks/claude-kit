@@ -4,6 +4,7 @@
 //! ```text
 //! hook-service --root <kit folder>            run until no session needs it
 //! hook-service --root <kit folder> --start    start one in the background unless one answers, and wait for it
+//! hook-service --times                        print what every hook cost and how often it ran
 //! ```
 //!
 //! `POST /event/<name>` takes `{ payload, env, cwd }` and gives `{ status, stdout, stderr }`, what the event's hook lines
@@ -11,12 +12,15 @@
 //! JavaScript hooks do it. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
 
 pub mod event;
+pub mod excess;
 pub mod hooks;
 pub mod http;
 pub mod lease;
 pub mod lifetime;
+pub mod meter;
 pub mod proof;
 pub mod resident;
 pub mod server;
 pub mod session_env;
 pub mod start;
+pub mod times;

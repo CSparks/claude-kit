@@ -217,6 +217,12 @@ fn two_sessions_at_once_keep_their_own_records() {
             });
         }
     });
+    let table = machine.wait_for(|_| {
+        let printed = machine.command(&kit_root()).arg("--times").stdout(Stdio::piped()).output().unwrap();
+        Some(String::from_utf8(printed.stdout).unwrap()).filter(|table| table.starts_with("10 events"))
+    });
+    let gate: Vec<&str> = table.lines().find(|line| line.starts_with("workflow-gate")).unwrap().split_whitespace().collect();
+    assert_eq!((gate[1], gate[4], gate[8]), ("10", "100.0%", "0"), "runs, share that acted, programs: {table}");
     for session in ["left", "right"] {
         let records = fs::read_to_string(machine.dir.path(&format!("{session}/reap/gate-strictness.jsonl"))).unwrap();
         assert_eq!(records.lines().count(), 5);

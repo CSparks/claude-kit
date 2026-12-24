@@ -13,6 +13,7 @@ use crate::event::Host;
 use crate::hooks::ported;
 use crate::lease::{Lease, Place};
 use crate::lifetime::{claude_runs, newer_runtime, program_in, Facts, Step, Timing, Watch};
+use crate::meter::Meter;
 use crate::proof;
 use crate::server::Server;
 use crate::start::spawn_detached;
@@ -43,7 +44,7 @@ pub fn run(root: &str, env: &Env) -> io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
     let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root: root.clone() };
-    let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone() };
+    let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter: Meter::new(place.times()) };
     let server = Server::new(host, lease.token.clone(), port);
     let accepting = Arc::clone(&server);
     thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(listener))?;
@@ -54,6 +55,7 @@ pub fn run(root: &str, env: &Env) -> io::Result<()> {
     let mut watch = Watch::default();
     loop {
         thread::sleep(timing.check);
+        server.host.meter.times.flush();
         let facts = Facts {
             // A lease that names another service means that one took over.
             off: place.is_off() || place.read().is_some_and(|now| now != lease),
@@ -77,6 +79,7 @@ pub fn run(root: &str, env: &Env) -> io::Result<()> {
             }
         }
         drain(&server);
+        server.host.meter.times.flush();
         return Ok(());
     }
 }

@@ -60,6 +60,11 @@ impl Place {
         fs::exists(self.file(OFF)).unwrap_or(false)
     }
 
+    /// The file of the hooks' times ([`crate::times`]).
+    pub fn times(&self) -> String {
+        self.file("times.jsonl")
+    }
+
     pub fn read(&self) -> Option<Lease> {
         let value: Value = serde_json::from_slice(&fs::read(self.file(LEASE)).ok()?).ok()?;
         let text = |key: &str| value.get(key)?.as_str().map(str::to_string);
