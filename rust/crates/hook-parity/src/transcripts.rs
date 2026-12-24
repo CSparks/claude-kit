@@ -15,38 +15,13 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::shell::{seeded_pair, ShellCase};
+use crate::stays::stays_inside;
 
 /// How long one run compares cases before it stops and says how far it came.
 const BUDGET: Duration = Duration::from_secs(120);
 const SHELL_TOOLS: &[&str] = &["Bash", "PowerShell"];
-/// What ends a word: blanks, quotes and the shell's punctuation, so a path behind any of them is read from its start.
+/// What may stand on either side of the recorded folder where it is a whole path.
 const BREAKS: &str = "\"'`;&|()<>{}[]=,@^";
-/// The one rooted word a case may hold.
-const NOWHERE: &str = "/dev/null";
-const WEB: &[&str] = &["http://", "https://"];
-
-/// True when a word is proved to name nothing outside the folder it is read in: a web address, or a relative word with
-/// no variable, home sign, drive, scheme, host or step up, and no path glued to a flag.
-fn word_stays(word: &str) -> bool {
-    let lower = word.to_ascii_lowercase();
-    if word == NOWHERE || WEB.iter().any(|scheme| lower.starts_with(scheme)) {
-        return true;
-    }
-    let bytes = word.as_bytes();
-    let drive = bytes.len() > 1 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
-    let glued = word.starts_with('-') && word.contains(['/', '\\']);
-    !(word.starts_with(['/', '\\'])
-        || drive
-        || glued
-        || word.contains(['$', '%', '~'])
-        || word.contains(":/")
-        || word.contains(":\\")
-        || word.split(['/', '\\']).any(|part| part == ".."))
-}
-
-fn stays_inside(command: &str) -> bool {
-    command.split(|c: char| c.is_whitespace() || BREAKS.contains(c)).all(word_stays)
-}
 
 /// A package install or add: `license-guard` looks each such package up at its registry, and a transcript's package
 /// names are not sent anywhere.
@@ -98,8 +73,8 @@ fn renamed(command: &str, folder: &str) -> String {
     out + rest
 }
 
-/// The command with the recorded folder renamed to `.`, `None` unless every word of it is proved to stay in the
-/// fixture and it installs no package a hook would look up.
+/// The command with the recorded folder renamed to `.`, `None` unless [`stays_inside`] proves it and it installs no
+/// package a hook would look up.
 fn inside(command: &str, cwd: &str, looked_up: &Regex) -> Option<String> {
     let command = spellings(cwd).iter().fold(command.to_string(), |text, folder| renamed(&text, folder));
     (stays_inside(&command) && !looked_up.is_match(&command)).then_some(command)

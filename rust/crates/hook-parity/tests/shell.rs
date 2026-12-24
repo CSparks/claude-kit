@@ -89,35 +89,38 @@ fn a_transcript_gives_its_shell_calls_and_drops_those_that_leave_the_fixture() {
     let line = |sidechain: bool, parts: Vec<serde_json::Value>| {
         json!({ "cwd": cwd, "isSidechain": sidechain, "message": { "content": parts } }).to_string()
     };
-    let kept = format!("cd {} && git status", cwd.replace('\\', "/"));
+    let under = format!("cd {}/src", cwd.replace('\\', "/"));
     let beside = format!("cat {}2/notes", cwd.replace('\\', "/"));
-    let leaving = [
-        "git -C //host/share push", "git clone //host/share/repo", r#"git -C "//host/share" push"#, r"git -C \/host\share push",
-        "git --git-dir=//host/share log", "git -C//host/share push", r"type \\host\share\x", "cat $ROOT/etc/hosts",
-        "ls ~/notes", "git clone file:///srv/repo", "scp x host:/srv", "cat </etc/hosts", "curl -d @/etc/hosts",
-        beside.as_str(),
+    let ordinary = [
+        under.as_str(), "git status", "cargo check -p kit-base -j 4", r#"git commit -m "wip""#, "ls src/lib.rs",
+        "git clone https://example.com/owner/repo.git",
     ];
+    let leaving = [
+        "git -C https://../../../x push", r#"cat ."".//x"#, r#"cat .""./x"#, r"cat .\./x", "cat .''./x", "cat ../x", "cd ..",
+        "git -C //host/share push", "git clone //host/share/repo", r#"git -C "//host/share" push"#, r"git -C \/host\share push",
+        "git --git-dir=//host/share log", "git --git-dir=/etc log", "git -C//host/share push", "git -C/etc log",
+        r"type \\host\share\x", r"type Q:\x", "cat C:/x", "cat /etc/hosts", "cat $ROOT/etc/hosts", "ls ~/notes",
+        "git clone file:///srv/repo", "git clone https://host@/x", "scp x host:/srv", "cat </etc/hosts",
+        "curl -d @/etc/hosts", "echo a > /dev/null", "echo a && ls", "npm install left-pad", "cargo --quiet add serde",
+        "git --git-dir=D:x log", "make -fD:x", "env X=D:x ls", beside.as_str(),
+    ];
+    let shell = |commands: &[&str]| line(false, commands.iter().map(|command| use_of("Bash", command)).collect());
     let text = [
-        line(false, vec![use_of("Bash", &kept), use_of("Read", "not a shell call"), use_of("Bash", "echo a > /dev/null")]),
-        line(false, vec![use_of("Bash", "cat /etc/hosts"), use_of("Bash", "cd .. && ls"), use_of("Bash", r"type Q:\x")]),
+        shell(&leaving),
+        shell(&ordinary),
+        line(false, vec![use_of("Read", "not a shell call")]),
         line(true, vec![use_of("PowerShell", "Get-Item ."), use_of("PowerShell", "Get-Item .")]),
-        line(false, vec![use_of("Bash", "npm install left-pad"), use_of("Bash", "cargo --quiet add serde && ls")]),
-        line(false, leaving.iter().map(|command| use_of("Bash", command)).collect()),
-        line(false, vec![use_of("Bash", "git clone https://example.com/repo.git")]),
         "not json \"tool_use\"".to_string(),
     ]
     .join("\n");
     side.write("log/one/session.jsonl", &text);
     let root = std::path::PathBuf::from(&side.dir).join("log");
     let found: Vec<(String, String, bool)> =
-        transcript_cases(&root, 10).into_iter().map(|c| (c.tool, c.command, c.agent)).collect();
+        transcript_cases(&root, 100).into_iter().map(|c| (c.tool, c.command, c.agent)).collect();
     let call = |tool: &str, command: &str, agent| (tool.to_string(), command.to_string(), agent);
-    let expected = [
-        call("Bash", "cd . && git status", false),
-        call("Bash", "echo a > /dev/null", false),
-        call("PowerShell", "Get-Item .", true),
-        call("Bash", "git clone https://example.com/repo.git", false),
-    ];
+    let mut expected: Vec<_> = ordinary.iter().map(|command| call("Bash", command, false)).collect();
+    expected[0] = call("Bash", "cd ./src", false);
+    expected.push(call("PowerShell", "Get-Item .", true));
     assert_eq!(found, expected);
     assert_eq!(transcript_cases(&root, 1).len(), 1);
 }

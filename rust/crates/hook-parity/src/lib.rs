@@ -64,6 +64,7 @@ mod node;
 mod rust_side;
 mod shell;
 mod side;
+mod stays;
 mod transcripts;
 
 pub use cases::{check_cases, tool_call};
