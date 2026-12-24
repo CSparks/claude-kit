@@ -5,13 +5,15 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { git, gitTry } from './exec.mjs';
+import { repoTop } from './repo-fs.mjs';
 
 // A Bash/PowerShell hook sets the directory its command acts in (stdin.mjs), so the repo is the one the command touches.
 let shellCwd = null;
 export const setShellCwd = (dir) => { shellCwd = dir; };
 
+// Every hook asks this, so it is read from the folders; git is asked only where they cannot say (KIT-T2254).
 export function gitRoot(cwd = shellCwd || process.cwd()) {
-  return git(['rev-parse', '--show-toplevel'], cwd).trim();
+  return repoTop(cwd) ?? git(['rev-parse', '--show-toplevel'], cwd).trim();
 }
 
 function insideARepo(dir) {
