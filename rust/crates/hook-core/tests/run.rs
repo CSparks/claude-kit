@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use hook_core::run::NotAnswered;
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::{Answer, Call, Check, Outcome, Runner, Verdict};
+use hook_core::{Answer, Call, Check, Event, Outcome, Runner, Verdict};
 use serde_json::{json, Value};
 
 /// A check of any name that does what its function says.
@@ -145,6 +145,36 @@ fn a_panic_costs_only_the_check_that_panicked() {
     assert_eq!((outcome.status, outcome.stderr.as_str()), (2, "the label is missing"));
     assert_eq!(home.shapes(), ["hook-error:dispatch-guard.mjs"]);
     assert_eq!(home.filed.lock().unwrap()[0]["detail"], "lost Agent");
+}
+
+/// A runner in which `one` does its work and every other hook and rider of the event passes.
+fn runner_of_all(event: Event, tool: &str, one: &'static dyn Check) -> Runner {
+    let mut checks = vec![one];
+    for hook in Runner::new(checks.clone()).unported(event, tool) {
+        if !checks.iter().any(|check| check.name() == hook) {
+            checks.push(Box::leak(Box::new(fake(hook, |_| Ok(Answer::pass())))));
+        }
+    }
+    Runner::new(checks)
+}
+
+#[test]
+fn a_check_that_must_fail_closed_refuses_when_it_panics_or_passes_its_limit() {
+    static PANICS: Fake = fake("hand-write-detect", |_| panic!("no snapshot"));
+    static STUCK: Fake = fake("hand-write-detect", |call| {
+        std::thread::sleep(call.time_left() + Duration::from_millis(100));
+        Ok(Answer::pass())
+    });
+    for (check, detail) in [(&PANICS, "no snapshot"), (&STUCK, "hand-write-detect.mjs passed its 200 ms limit")] {
+        let home = Home::new();
+        let shell = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Bash", "tool_input": { "command": "ls" } });
+        let runner = runner_of_all(Event::PreToolUse, "Bash", check);
+        let outcome = home.answer(&runner, home.call(shell).env("CLAUDE_KIT_HOOK_LIMIT_MS", "200")).unwrap();
+        assert_eq!(outcome.status, 2, "{outcome:?}");
+        assert!(outcome.stderr.contains("BLOCKED") && !outcome.stderr.contains("failing open"), "{outcome:?}");
+        assert_eq!(home.shapes(), ["hook-error:hand-write-detect.mjs"]);
+        assert_eq!(home.filed.lock().unwrap()[0]["detail"], detail);
+    }
 }
 
 #[test]

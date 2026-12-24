@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 use kit_base::excluded_trees;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
-use kit_store::hook_limits::hook_limit_ms;
+use kit_store::hook_limits::{fails_closed, hook_limit_ms};
 use kit_store::registry;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -160,6 +160,9 @@ impl Runner {
         }
         match self.bounded.run(check.name(), limit, move || check.run(&own)) {
             Ok(verdict) => (outcome_of(check, verdict, call, file), None),
+            Err(Unanswered::Crashed(why)) if fails_closed(&script_of(check.name())) => {
+                (self.at_limit(check, &format!("{} crashed: {why}", script_of(check.name())), call, file), Some(why))
+            }
             Err(Unanswered::Crashed(why)) => {
                 let outcome = Outcome { status: CRASHED, stdout: String::new(), stderr: format!("{}: {why}\n", script_of(check.name())) };
                 (outcome, Some(why))

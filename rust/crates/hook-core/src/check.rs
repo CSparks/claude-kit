@@ -25,7 +25,8 @@ pub trait Check: Send + Sync {
 
     fn run(&self, call: &Call) -> Verdict;
 
-    /// What stands for the answer when [`Check::run`] passed its limit; `run` may still be going. A check that fails
+    /// What stands for the answer when [`Check::run`] passed its limit, `run` may still be going then, or panicked in a
+    /// check that fails closed. A check that fails
     /// closed (hooks/lib/hook-limits.mjs) refuses here unless the unjudged call could have done no harm, and refuses when
     /// this gives no answer either. Any other lets the call pass and records what it left unjudged.
     fn at_limit(&self, _call: &Call) -> Answer {
@@ -42,7 +43,7 @@ pub(crate) fn unsettled(name: &str, check_id: &str) -> Answer {
         return Answer::pass();
     }
     Answer::refuse(format!(
-        "\nBLOCKED: this call could not be checked (check-id {check_id}): the check passed its time limit. Run it again when the machine is less loaded.\n"
+        "\nBLOCKED: this call could not be checked (check-id {check_id}): the check passed its time limit or crashed. Run it again when the machine is less loaded; if it repeats, report it to the coordinator.\n"
     ))
 }
 
