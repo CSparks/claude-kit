@@ -31,8 +31,8 @@ pub fn read_rec(path: &str) -> Option<Value> {
 }
 
 /// How long an unreadable record may still be in its writer's hands. A writer puts the whole record down in one write of a
-/// few kilobytes, which takes milliseconds, and the longest stall measured on a loaded machine is 1.7 s (KIT-T2283). Ten
-/// seconds is well past both, and bounds what a writer that died mid-write can hold up.
+/// few kilobytes, which takes milliseconds; ten seconds leaves room for a writer stalled on a loaded machine between
+/// creating the file and filling it, and bounds what a writer that died mid-write can hold up.
 pub const HALF_WRITTEN_MS: f64 = 10_000.0;
 
 /// Marks a hold whose record is there, fresh, and cannot be read.
