@@ -1,0 +1,136 @@
+//! An agent that retires with a Handoff block leaves its ticket's work to a successor (hooks/lib/successor.mjs). The
+//! handoff is the record that work is open; a dispatch citing the ticket after the retirement is the successor. An `Err`
+//! is where the JavaScript throws.
+
+use std::sync::LazyLock;
+
+use kit_base::jspath::{self, Style};
+use kit_base::jstext;
+use kit_broker::red_run::ticket_notes;
+use kit_broker::slots::iso_time::date_parse;
+use kit_store::dispatch::dispatch_context::tickets_cited;
+use kit_store::dispatch::Row;
+use kit_store::frameworks::dispatch_readonly::owns_work;
+use kit_store::tickets::model_tag::Definitions;
+use regex::Regex;
+use serde_json::Value;
+
+use crate::{Host, JS_SPACE};
+
+pub const NO_SUCCESSOR_MARKER: &str = "no successor owed";
+
+const WINDOW_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const ID_PREFIX_UNITS: usize = 8;
+const HANDOFF_LABEL_COUNT: usize = 4;
+
+fn pattern(text: &str) -> Regex {
+    Regex::new(text).expect("a fixed pattern")
+}
+
+static STATUS_LINE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(&format!(r"(?:^|[\n\r\x{{2028}}\x{{2029}}])status:[ \t]*([^{JS_SPACE}]+)")));
+static HANDOFF_LABEL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i-u)^[ \t]*[-*]?[ \t]*\**(Jobs|State|Next|Files)\**[ \t]*:"));
+static NEXT_LABEL: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"^[-*{JS_SPACE}]*\**(?i-u:Next)\**[ \t]*:[ \t]*")));
+static NOTHING_OWED: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"(?i-u)^(?:none(?-u:\b)|nothing(?-u:\b)|no (?:successor|further|more)(?-u:\b)|n/a(?-u:\b)|stop(?:ped)?[ \t]*(?:[.;,:()-]|$))")
+});
+
+/// The status closes the ticket.
+pub fn is_closed(status: &str) -> bool {
+    status == "review" || status == "done"
+}
+
+/// The live ticket file's text, `None` when there is no live file.
+pub fn ticket_text(root: &str, id: &str) -> Result<Option<String>, String> {
+    let dir = jspath::join(Style::native(), &[root, ".ai", "tickets"]);
+    if !std::path::Path::new(&dir).exists() {
+        return Ok(None);
+    }
+    let entries = std::fs::read_dir(&dir).map_err(|error| format!("{dir}: {error}"))?;
+    let start = format!("{id}-");
+    let first = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(&start) && name.ends_with(".md"))
+        .min_by(|a, b| jstext::cmp_utf16(a, b));
+    let Some(name) = first else { return Ok(None) };
+    let file = jspath::join(Style::native(), &[&dir, &name]);
+    std::fs::read(&file).map(|bytes| Some(String::from_utf8_lossy(&bytes).into_owned())).map_err(|error| format!("{file}: {error}"))
+}
+
+/// The live ticket's status, `None` when archived or unknown.
+pub fn open_ticket_status(root: &str, id: &str) -> Result<Option<String>, String> {
+    let text = ticket_text(root, id)?.unwrap_or_default();
+    Ok(STATUS_LINE.captures(&text).map(|found| found[1].to_string()))
+}
+
+pub(crate) fn field<'a>(row: &'a Row, key: &str) -> &'a str {
+    row.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn either(row: &Row, first: &str, second: &str) -> String {
+    let value = field(row, first);
+    if value.is_empty() { field(row, second).to_string() } else { value.to_string() }
+}
+
+pub fn retired_at(row: &Row) -> String {
+    either(row, "ts", "firstSeen")
+}
+
+pub(crate) fn first_seen(row: &Row) -> String {
+    either(row, "firstSeen", "ts")
+}
+
+pub(crate) fn cites(row: &Row, ticket: &str) -> bool {
+    row.get("tickets").and_then(Value::as_array).is_some_and(|all| all.iter().any(|t| t == ticket))
+}
+
+pub fn recent(row: &Row, now_ms: i64) -> bool {
+    date_parse(&retired_at(row)).is_some_and(|at| now_ms - at <= WINDOW_MS)
+}
+
+/// The row's agent carries ticket work that can be left open.
+pub(crate) fn owning(root: &str, row: &Row, host: Host) -> bool {
+    owns_work(&Definitions { env: host.env, kit_root: host.kit_root }, root, &Value::Object(row.clone()))
+}
+
+/// A later work-owning row cites the ticket.
+pub fn succeeded(root: &str, rows: &[Row], row: &Row, ticket: &str, since: &str, host: Host) -> bool {
+    rows.iter().any(|other| {
+        other.get("id") != row.get("id") && cites(other, ticket) && !jstext::cmp_utf16(&first_seen(other), since).is_lt() && owning(root, other, host)
+    })
+}
+
+fn id_prefix(agent_id: &str) -> String {
+    let units: Vec<u16> = agent_id.encode_utf16().take(ID_PREFIX_UNITS).collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// The `Jobs:`, `State:`, `Next:`, `Files:` lines of that agent's Handoff block.
+pub fn handoff_lines(root: &str, ticket: &str, agent_id: &str) -> Result<Vec<String>, String> {
+    let notes = ticket_notes(root, ticket)?.unwrap_or_default();
+    let head = pattern(&format!(
+        r"(?m)(?:^|[\r\x{{2028}}\x{{2029}}])[ \t]*(?:#{{1,6}}[ \t]*|\*\*)?(?i-u:Handoff)[^\n]*(?i-u:{})[^\n]*$",
+        regex::escape(&id_prefix(agent_id))
+    ));
+    let Some(found) = head.find(&notes) else { return Ok(Vec::new()) };
+    Ok(notes[found.end()..].split('\n').filter(|line| HANDOFF_LABEL.is_match(line)).take(HANDOFF_LABEL_COUNT).map(|line| jstext::trim(line).to_string()).collect())
+}
+
+/// The tickets the row was dispatched for: those its task label names, else all it cites.
+pub fn dispatched_tickets(row: &Row) -> Vec<String> {
+    let all: Vec<String> = row.get("tickets").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    let named: Vec<String> = tickets_cited(field(row, "task")).into_iter().filter(|t| all.contains(t)).collect();
+    if named.is_empty() { all } else { named }
+}
+
+/// The handoff owes nothing: its Next says so, or the ticket records `no successor owed [agent <id>]`.
+pub fn handoff_closed(root: &str, ticket: &str, agent_id: &str) -> Result<bool, String> {
+    let prefix = id_prefix(agent_id);
+    let text = ticket_text(root, ticket)?.unwrap_or_default();
+    if text.split('\n').any(|line| line.contains(NO_SUCCESSOR_MARKER) && line.contains(&prefix)) {
+        return Ok(true);
+    }
+    let lines = handoff_lines(root, ticket, agent_id)?;
+    Ok(lines.iter().find(|line| NEXT_LABEL.is_match(line)).is_some_and(|next| NOTHING_OWED.is_match(&NEXT_LABEL.replace(next, ""))))
+}
