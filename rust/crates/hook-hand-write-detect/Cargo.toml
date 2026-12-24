@@ -6,15 +6,10 @@ publish.workspace = true
 
 [dependencies]
 hook-core = { path = "../hook-core" }
-kit-base.workspace = true
-kit-store.workspace = true
+tree-changes = { path = "../tree-changes" }
 kit-shell.workspace = true
-kit-broker.workspace = true
-regex.workspace = true
-serde_json.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
+kit-store.workspace = true
 
 [dev-dependencies]
-hook-parity = { path = "../hook-parity" }
+kit-base.workspace = true
+serde_json.workspace = true

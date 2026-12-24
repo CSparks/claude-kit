@@ -1,0 +1,270 @@
+//! What a shell line can do to a repo, told from the first word of each of its commands. A word on none of these lists is
+//! [`Kind::Unlisted`]: the call is compared, and blamed only for a source file that did change.
+
+use std::path::Path;
+
+use kit_base::jspath::{self, Style};
+
+use crate::segments::{segments, Segment};
+
+/// The kind of a line is the highest one of its commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Kind {
+    /// Leaves the tree alone.
+    Reader,
+    /// Writes its own output: a build, a test run, a kit verb.
+    Builder,
+    /// A tool whose job is to rewrite source: git, a formatter, a generator, a script runner of the project.
+    Rewriter,
+    Unlisted,
+}
+
+const READERS: &[&str] = &[
+    "[", "[[", "awk", "basename", "break", "case", "cat", "cd", "cmp", "column", "comm", "continue", "cut", "cygpath", "date", "declare", "df",
+    "diff", "dir", "dirname", "done", "du", "echo", "egrep", "esac", "exit", "export", "false", "fgrep", "fi", "file", "for", "free",
+    "grep", "head", "hostname", "id", "jq", "less", "local", "ls", "lsof", "md5sum", "mkdir", "mktemp", "netstat", "nproc", "nvidia-smi", "od", "ping", "popd",
+    "printenv", "printf", "ps", "pushd", "pwd", "q", "read", "readlink", "realpath", "return", "rg", "seq", "set", "sha1sum",
+    "sha256sum", "shift", "shopt", "sleep", "sort", "stat", "strings", "tac", "tail", "tasklist", "test", "tr", "trap", "tree", "true",
+    "type", "uname", "uniq", "unset", "wait", "wc", "where", "which", "whoami", "xxd",
+    // PowerShell
+    "%", "?", "compare-object", "convertfrom-json", "convertto-json", "foreach", "foreach-object", "join-path", "out-null",
+    "out-string", "resolve-path", "set-location", "split-path", "start-sleep", "test-path", "write-host", "write-output",
+];
+const READER_PREFIXES: &[&str] = &["format-", "get-", "measure-", "select-", "sort-", "where-"];
+const BUILDERS: &[&str] = &[
+    "adb", "cl", "cmake", "ctest", "docker", "docker-compose", "dumpbin", "gcc", "g++", "clang", "clang++", "gh", "ipconfig", "jest",
+    "javac", "kill", "make", "msbuild", "mvn", "mypy", "ninja", "pip", "pkill", "playwright", "pytest", "rustc", "rustup", "ssh",
+    "start-process", "stop-process", "taskkill", "tsc", "vite", "vitest", "wrangler",
+];
+const REWRITERS: &[&str] = &[
+    "biome", "black", "bun", "bunx", "clang-format", "dart", "dotnet", "dprint", "eslint", "go", "gofmt", "gradle", "gradlew", "isort",
+    "npm", "npx", "pnpm", "prettier", "ruff", "rustfmt", "shfmt", "stylua", "taplo", "wasm-bindgen", "yarn",
+];
+/// Kit commands that put source in place; every other one writes the work store or its own output.
+const KIT_REWRITERS: &[&str] = &["init-project", "land-patch", "move-lines", "restore-tree", "runtime-publish"];
+/// Words before the command they run.
+const WRAPPERS: &[&str] = &["!", "{", "command", "do", "elif", "else", "env", "if", "nohup", "sudo", "then", "time", "timeout", "until", "while", "xargs"];
+const GIT_READERS: &[&str] = &[
+    "blame", "cat-file", "check-ignore", "config", "count-objects", "describe", "diff", "diff-tree", "fetch", "for-each-ref", "grep",
+    "log", "ls-files", "ls-remote", "ls-tree", "merge-base", "name-rev", "push", "reflog", "remote", "rev-list", "rev-parse",
+    "shortlog", "show", "show-ref", "status", "tag", "var", "version",
+];
+const GIT_BUILDERS: &[&str] = &["add", "branch", "commit", "gc", "notes"];
+/// These put in text a check has not read.
+const GIT_PATCHERS: &[&str] = &["am", "apply"];
+const GIT_VALUE_FLAGS: &[&str] = &["-C", "-c", "--git-dir", "--work-tree"];
+const CARGO_REWRITERS: &[&str] = &["add", "fix", "fmt", "init", "new", "remove"];
+const FIND_ACTIONS: &[&str] = &["-delete", "-exec", "-execdir", "-fprint", "-ok"];
+const SHELLS: &[&str] = &["bash", "sh", "zsh", "pwsh", "powershell"];
+/// Endings of the files a run's own output goes to.
+const LOG_ENDINGS: &[&str] = &[".err", ".log", ".out", ".txt"];
+
+/// Where the line runs, for the paths it names.
+#[derive(Clone, Copy, Debug)]
+pub struct Place<'a> {
+    pub dir: &'a str,
+    pub kit_root: &'a str,
+}
+
+/// The kind of `command`, and the first word that made it so.
+pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) {
+    let mut top = (Kind::Reader, String::new());
+    for segment in segments(command, powershell) {
+        let (kind, lead) = segment_kind(&segment, powershell, place);
+        if kind > top.0 {
+            top = (kind, lead);
+        }
+    }
+    top
+}
+
+fn segment_kind(segment: &Segment, powershell: bool, place: Place) -> (Kind, String) {
+    let written = segment.targets.iter().map(|target| target_kind(target)).max().unwrap_or(Kind::Reader);
+    let Some((lead, args)) = lead_of(&segment.words) else { return (written, ">".to_string()) };
+    let run = word_kind(&lead, args, powershell, place);
+    if written > run { (written, format!("{lead} >")) } else { (run, lead) }
+}
+
+/// The command word without its folder and ending, past assignments and wrappers, and what follows it.
+fn lead_of(words: &[String]) -> Option<(String, &[String])> {
+    let mut wrapped = false;
+    for (at, word) in words.iter().enumerate() {
+        let assigns = word.split_once('=').is_some_and(|(name, _)| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+        let of_wrapper = wrapped && (word.starts_with('-') || word.starts_with(|c: char| c.is_ascii_digit()));
+        if assigns || of_wrapper {
+            continue;
+        }
+        let name = word.rsplit(['/', '\\']).next().unwrap_or(word).to_lowercase();
+        let name = [".exe", ".cmd", ".bat"].iter().find_map(|ending| name.strip_suffix(ending)).unwrap_or(&name).to_string();
+        if WRAPPERS.contains(&name.as_str()) {
+            wrapped = true;
+            continue;
+        }
+        // A program the project built.
+        let built = word.replace('\\', "/").split('/').any(|part| matches!(part, "target" | "build"));
+        return Some((if built { "make".to_string() } else { name }, &words[at + 1..]));
+    }
+    None
+}
+
+fn target_kind(target: &str) -> Kind {
+    let target = target.to_lowercase();
+    if target.starts_with('&') || matches!(target.as_str(), "/dev/null" | "$null" | "nul" | "/dev/stderr" | "/dev/stdout") {
+        Kind::Reader
+    } else if LOG_ENDINGS.iter().any(|ending| target.ends_with(ending)) && !target.contains(".ai") {
+        Kind::Builder
+    } else {
+        Kind::Unlisted
+    }
+}
+
+fn word_kind(lead: &str, args: &[String], powershell: bool, place: Place) -> Kind {
+    let has = |wanted: &[&str]| args.iter().any(|arg| wanted.contains(&arg.as_str()));
+    let line_after = |flags: &[&str]| args.iter().position(|arg| flags.contains(&arg.to_lowercase().as_str())).and_then(|at| args.get(at + 1));
+    match lead {
+        "git" => git_kind(args),
+        "cargo" => match args.iter().find(|arg| !arg.starts_with(['-', '+'])) {
+            Some(sub) if CARGO_REWRITERS.contains(&sub.as_str()) || has(&["--fix"]) => Kind::Rewriter,
+            _ => Kind::Builder,
+        },
+        "sed" | "perl" => {
+            let in_place = |arg: &String| arg.starts_with("--in-place") || (arg.starts_with('-') && !arg.starts_with("--") && arg.contains('i'));
+            if args.iter().any(in_place) || lead == "perl" { Kind::Unlisted } else { Kind::Reader }
+        }
+        "find" => if has(FIND_ACTIONS) { Kind::Unlisted } else { Kind::Reader },
+        "tee" => args.iter().filter(|arg| !arg.starts_with('-')).map(|arg| target_kind(arg)).max().unwrap_or(Kind::Reader),
+        "curl" | "wget" => if lead == "wget" || has(&["-o", "-O", "--output"]) { Kind::Unlisted } else { Kind::Reader },
+        "node" => node_kind(args, place),
+        "python" | "python3" | "py" => match args.first().map(String::as_str) {
+            Some("--version" | "-V") => Kind::Reader,
+            Some("-m") if args.get(1).is_some_and(|module| matches!(module.as_str(), "pytest" | "pip" | "mypy" | "venv" | "http.server")) => Kind::Builder,
+            _ => Kind::Unlisted,
+        },
+        "builds" => line_after(&["--run"]).map_or(Kind::Builder, |inner| kind_of(inner, false, place).0.max(Kind::Builder)),
+        shell if SHELLS.contains(&shell) => {
+            let inner = line_after(&["-c", "-lc", "-command"]);
+            inner.map_or(Kind::Unlisted, |inner| kind_of(inner, shell.starts_with('p'), place).0)
+        }
+        _ if READERS.contains(&lead) || READER_PREFIXES.iter().any(|prefix| lead.starts_with(prefix)) => Kind::Reader,
+        _ if BUILDERS.contains(&lead) => Kind::Builder,
+        _ if REWRITERS.contains(&lead) => Kind::Rewriter,
+        // Reading a variable or a value, as `$x` or `$x.Count` alone on a PowerShell line does.
+        _ if powershell && lead.starts_with('$') && args.is_empty() => Kind::Reader,
+        _ if !place.kit_root.is_empty() && Path::new(place.kit_root).join("bin").join(lead).is_file() => kit_kind(lead),
+        _ => Kind::Unlisted,
+    }
+}
+
+fn git_kind(args: &[String]) -> Kind {
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if GIT_VALUE_FLAGS.contains(&arg.as_str()) {
+            rest.next();
+        } else if !arg.starts_with('-') {
+            return match arg.as_str() {
+                sub if GIT_READERS.contains(&sub) => Kind::Reader,
+                sub if GIT_BUILDERS.contains(&sub) => Kind::Builder,
+                sub if GIT_PATCHERS.contains(&sub) => Kind::Unlisted,
+                _ => Kind::Rewriter,
+            };
+        }
+    }
+    Kind::Reader
+}
+
+fn kit_kind(name: &str) -> Kind {
+    if KIT_REWRITERS.contains(&name) { Kind::Rewriter } else { Kind::Builder }
+}
+
+/// A test run, or a script of the kit by the folder it lies in; any other script is unlisted.
+fn node_kind(args: &[String], place: Place) -> Kind {
+    let code = args.iter().any(|arg| matches!(arg.as_str(), "-e" | "--eval" | "-p" | "--print" | "-"));
+    let Some(script) = args.iter().find(|arg| !arg.starts_with('-')).filter(|_| !code) else {
+        return if args.iter().any(|arg| matches!(arg.as_str(), "--test" | "--version" | "-v")) { Kind::Builder } else { Kind::Unlisted };
+    };
+    let path = jspath::slashed(&jspath::resolve(Style::native(), place.dir, &[script])).to_lowercase();
+    let name = path.rsplit('/').next().unwrap_or("");
+    let kit = jspath::slashed(place.kit_root).to_lowercase();
+    let in_kit = |folder: &str| !kit.is_empty() && path.starts_with(&format!("{kit}/{folder}/"));
+    let of_kit = in_kit("scripts") || in_kit("hooks") || path.contains("/claude-kit-runtime/");
+    if name.contains(".test.") || args.iter().any(|arg| arg == "--test") {
+        Kind::Builder
+    } else if of_kit {
+        kit_kind(name.rsplit_once('.').map_or(name, |(stem, _)| stem))
+    } else {
+        Kind::Unlisted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KIT: &str = if cfg!(windows) { "D:/kit" } else { "/kit" };
+
+    fn kind(command: &str) -> Kind {
+        kind_of(command, false, Place { dir: KIT, kit_root: KIT }).0
+    }
+
+    #[track_caller]
+    fn all(kind_wanted: Kind, commands: &[&str]) {
+        for command in commands {
+            assert_eq!(kind(command), kind_wanted, "{command}");
+        }
+    }
+
+    #[test]
+    fn lines_that_only_read_cost_nothing() {
+        all(Kind::Reader, &[
+            "git status --short | head -5",
+            "cat src/b.mjs | grep export 2>/dev/null",
+            "git -C /x -c a=b log -1 --format=\"a <b@c.d>\" | head -1",
+            "for f in a b; do sed -n 1,5p $f; done",
+            "cd /x && find . -name '*.rs' | xargs grep -n foo",
+            "echo \"$(git rev-parse HEAD)\"",
+            "FOO=1 ls",
+        ]);
+        assert_eq!(kind_of("Get-Content a.rs | Select-Object -First 3", true, Place { dir: KIT, kit_root: KIT }).0, Kind::Reader);
+    }
+
+    #[test]
+    fn builds_tests_and_kit_scripts_write_their_own_output() {
+        all(Kind::Builder, &[
+            "cd src && mkdir -p ../target/logs && timeout 165 cargo test -p x -- --nocapture > ../target/logs/t.log 2>&1; echo exit=$?",
+            "cd src && time (timeout 168 cargo +nightly test -p x > ../target/t.txt 2>&1; echo exit=$?)",
+            "node scripts/t.mjs status KIT-T1 done",
+            "node --no-warnings \"/c/U s/claude-kit-runtime/current/scripts/broker/wait.mjs\" j-1 | tail -3",
+            "node hooks/x.test.mjs",
+            "git add a && git commit -F /tmp/m.txt",
+            "./target/debug/game.exe --probe | tee /tmp/x.log",
+            "builds --run \"cargo test -p x\"",
+        ]);
+    }
+
+    #[test]
+    fn formatters_and_git_may_rewrite_source() {
+        all(Kind::Rewriter, &["cargo fmt", "git checkout -- src/a.mjs", "git mv a b && sed -n 1p b", "npm run build", "cargo clippy --fix", "git stash pop", "npx prettier -w ."]);
+    }
+
+    #[test]
+    fn anything_else_is_compared() {
+        all(Kind::Unlisted, &[
+            "sed -i s/a/b/ src/a.mjs",
+            "sed -ni 1p src/a.mjs",
+            "(sed --in-place s/a/b/ src/a.mjs)",
+            "cat src/b.mjs 2>/dev/null | head -1 > src/a.mjs",
+            "{ echo x > src/a.mjs; }",
+            "node scratch.js",
+            "node -e \"require('fs').writeFileSync('scripts/t.mjs','x')\"",
+            "python - <<'EOF'\nopen('a.rs','w')\nEOF",
+            "builds --run \"sed -i s/a/b/ src/a.mjs\"",
+            "git apply x.patch",
+            "echo x >> .ai/SESSION.txt",
+            "cargo test && echo \"$(python fix.py)\"",
+            "cp a.rs b.rs",
+            "bash -c 'mv a.rs b.rs'",
+            "xargs -n 1 rm",
+            "find . -name '*.rs' -exec sed -i s/a/b/ {} +",
+        ]);
+    }
+}
