@@ -40,6 +40,7 @@ const TAIL_END = ' \t\r\n)}';
 const PART_OPEN = ' \t\r\n(';
 const PART_CLOSE = ' \t\r\n)';
 const PARTS_BUDGET = 1_000_000;
+const WORD_GOES_ON = /[\\/.,:=+@%_-]/;
 const REDIRECTION_OR_QUOTED =/("[^"]*"|'[^']*')|\d*[<>]{1,2}&?\s*(?:"[^"]*"|'[^']*'|[^\s|;&]+)/g;
 
 export const withoutRedirects = (text) => String(text).replace(REDIRECTION_OR_QUOTED, (_, quoted) => quoted ?? ' ');
@@ -181,52 +182,72 @@ function bareBraces(word, escape) {
   return found;
 }
 
-// Where a block's command can start (past a `)` or a `{`) and where one ends (a `}` standing apart), as the lexer reads it.
+// Every unquoted `(`, `)`, `{` and `}` of a segment as the lexer reads it, and where a `}` standing apart ends a block.
 function blockMarks(text, shellName) {
-  const starts = [];
+  const marks = [];
   const ends = [];
   const escape = shellName === 'powershell' ? '`' : '\\';
   for (const token of lex(text, { shell: shellName, flat: true }).tokens) {
-    if (token.kind === 'close' && token.op === ')') starts.push(token.end);
-    else if (token.kind === 'word') {
+    if ((token.kind === 'open' && token.op.endsWith('(')) || (token.kind === 'close' && token.op === ')')) {
+      marks.push({ mark: token.op.slice(-1), at: token.start, after: token.end });
+    } else if (token.kind === 'word') {
       for (const at of bareBraces(token.raw, escape).map((i) => token.start + i)) {
-        if (text[at] === '{') starts.push(at + 1);
-        else if (BLANK.test(text[at - 1] ?? '')) ends.push(at);
+        marks.push({ mark: text[at], at, after: at + 1 });
+        if (text[at] === '}' && BLANK.test(text[at - 1] ?? '')) ends.push(at);
       }
     }
   }
-  return { starts, ends };
+  return { marks, ends };
 }
 
+// `${ROOT}/git` and `$(pwd)/git` go on with the same word past the closer: no command starts there.
+const gluedOn = (text, { mark, after }) => (mark === ')' || mark === '}') && WORD_GOES_ON.test(text[after] ?? '');
+
+const pastPrefix = (text, from) => {
+  TAIL_PREFIX.lastIndex = from;
+  return from + TAIL_PREFIX.exec(text)[0].length;
+};
+
 /**
- * The text after every unquoted `)` and `{` of a segment, past what closes or opens around it (`.Count`, `then`, `do`), up
- * to a closing brace that stands apart: the command a compound statement runs after its condition or inside its block.
+ * The command after every `)`, `{` and `}` of a segment, past what closes or opens around it (`.Count`, `then`, `do`), up
+ * to a closing brace that stands apart: what a compound statement runs after its condition, inside its block or behind it.
  */
-function blockTails(text, shellName) {
-  const { starts, ends } = blockMarks(text, shellName);
+function blockTails(text, { marks, ends }) {
   const tails = [];
   let covered = 0;
   let next = 0;
-  for (const start of starts) {
-    // A start inside the prefix already skipped leads to the same tail.
-    if (start < covered) continue;
-    TAIL_PREFIX.lastIndex = start;
-    covered = start + TAIL_PREFIX.exec(text)[0].length;
+  for (const found of marks) {
+    // A mark inside the prefix already skipped leads to the same tail.
+    if (found.mark === '(' || found.after < covered || (found.mark === '}' && gluedOn(text, found))) continue;
+    covered = pastPrefix(text, found.after);
     while (next < ends.length && ends[next] < covered) next++;
     tails.push(trimEnd(text.slice(covered, ends[next] ?? text.length), TAIL_END));
   }
   return tails;
 }
 
+// The text between each mark and the next: a command start that no closer or block end hides. The pieces never overlap.
+function markPieces(text, { marks }) {
+  let next = 0;
+  return marks.filter((found) => !gluedOn(text, found)).map((found) => {
+    const from = pastPrefix(text, found.after);
+    while (next < marks.length && marks[next].at < from) next++;
+    return trimEnd(text.slice(from, marks[next]?.at ?? text.length), TAIL_END);
+  });
+}
+
 /**
- * The command texts the group bodies and block tails of a segment hold, the parentheses around each cut, none twice. They
- * share one reading budget: every part of a segment with thousands of them is read from its start only, so the hook still
- * answers inside its time limit.
+ * The command texts of a segment's group bodies, block tails and pieces between marks, the parentheses around each cut,
+ * none twice. `cut` is true when together they outrun the reading budget: each is then only its start, which no caller may
+ * take for the whole command.
  */
 function innerParts(text, shell) {
-  const found = [...groupBodies(text, shell), ...blockTails(text, shell)].map((part) => trimStart(part, PART_OPEN)).filter(Boolean);
+  const marks = blockMarks(text, shell);
+  const found = [...new Set([...groupBodies(text, shell), ...blockTails(text, marks), ...markPieces(text, marks)]
+    .map((part) => trimEnd(trimStart(part, PART_OPEN), PART_CLOSE)).filter(Boolean))];
+  const cut = found.reduce((total, part) => total + part.length, 0) > PARTS_BUDGET;
   const limit = Math.ceil(PARTS_BUDGET / Math.max(found.length, 1));
-  return [...new Set(found.map((part) => trimEnd(part.slice(0, limit), PART_CLOSE)).filter(Boolean))];
+  return { parts: cut ? found.map((part) => part.slice(0, limit)) : found, cut };
 }
 
 /** `hits` without repeats: a command read both whole and in a part is one judgement. */
@@ -238,12 +259,14 @@ function distinct(hits) {
 /**
  * The hits of one segment's lead command, found past wrappers and grouping words, of every such command in a
  * parenthesised group or a block, and in a command any of these runs from its operands or a substitution, to MAX_NESTING
- * levels. A group or block only ever adds a judgement.
+ * levels. A group or block only ever adds a judgement. A segment with too much in its groups to read also gets the hits
+ * of `lead.tooMany(ctx)`.
  */
 export function leadCommandHits(text, ctx, lead, depth = 0) {
   const whole = callHits(text, ctx, lead);
-  const parts = innerParts(text, ctx.shell).map((part) => ({ part, ...callHits(part, ctx, lead) }));
-  const own = [...whole.hits, ...parts.flatMap((p) => p.hits)];
+  const inner = innerParts(text, ctx.shell);
+  const parts = inner.parts.map((part) => ({ part, ...callHits(part, ctx, lead) }));
+  const own = [...whole.hits, ...parts.flatMap((p) => p.hits), ...(inner.cut && lead.tooMany ? lead.tooMany(ctx) : [])];
   if (depth >= MAX_NESTING) return distinct(own);
   const runs = [
     ...[{ part: text, at: whole.at }, ...parts].flatMap((p) => (p.at >= 0 ? [] : runnerCommands(cleaned(commandTokens(p.part)), ctx.shell))),

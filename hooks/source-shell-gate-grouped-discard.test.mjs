@@ -123,5 +123,61 @@ for (const shape of Object.keys(HOSTILE)) {
   }
 }
 
+// Generated shapes (KIT-T2248): every opener and closer, joined or not to what follows, with quotes and escapes around
+// them, and a discard at each position. The whole gate refuses each.
+const BLOCKS = [
+  (body) => `( ${body} )`, (body) => `(${body})`, (body) => `((${body}))`, (body) => `$(${body})`, (body) => `@(${body})`,
+  (body) => `{ ${body}; }`, (body) => `{${body}}`, (body) => `& { ${body} }`, (body) => `if (echo a) { ${body} }`,
+  (body) => `if ($x) { echo a } else { ${body} }`, (body) => `while ($x) { ${body} }`, (body) => `x() { ${body}; }`,
+  (body) => `if (echo a); then ${body}; fi`, (body) => `foreach ($i in 1) {${body}}`,
+];
+const NOISE = ['echo b', 'echo "}"', "echo '{'", 'echo \\}', 'echo `}', 'echo "C:\\dir\\"', 'echo \\"', 'echo `"', "echo \\'", 'test ")"', 'echo ${x}', 'echo "$(echo c)"'];
+const JOINS = ['', ' ', '; ', ' && ', ' | ', ' & ', '\n'];
+const POSITIONS = {
+  'after the block': (block, noise, join, call) => `${block(noise)}${join}${call}`,
+  'inside the block': (block, noise, join, call) => block(`${noise}; ${call}`),
+  'ahead of the block': (block, noise, join, call) => `${call}${join || ' '}${block(noise)}`,
+  'between two blocks': (block, noise, join, call) => `${block(noise)}${join}${call}${join || ' '}${block(noise)}`,
+  'as the condition': (block, noise, join, call) => `if (${call}) ${block(noise)}`,
+};
+const shapes = new Set();
+for (const block of BLOCKS) {
+  for (const noise of NOISE) {
+    for (const join of JOINS) {
+      for (const [at, place] of Object.entries(POSITIONS)) {
+        // A position that takes no join is one shape whatever the join.
+        if (join !== ' ' && (at === 'inside the block' || at === 'as the condition')) continue;
+        for (const call of ['git reset --hard', 'git restore src/a.rs']) shapes.add(place(block, noise, join, call));
+      }
+    }
+  }
+}
+// Bash reads `\"` inside double quotes as a quote character, so between two such blocks the call is text in one string.
+const textInBash = (command) => (command.split('echo "C:\\dir\\"').length - 1) === 2 && !command.startsWith('git ') && !command.startsWith('if (git ');
+// `fi git ...` with nothing between is a syntax error in both shells: neither runs any of that line.
+const unrunnable = (command) => /\bfi ?git\b/.test(command);
+const passing = [];
+for (const command of shapes) {
+  for (const shell of SHELLS) {
+    if (unrunnable(command) || (shell === 'bash' && textInBash(command))) continue;
+    if (hits(command, shell).length === 0) passing.push(`${shell} ${JSON.stringify(command)}`);
+  }
+}
+check(`${shapes.size} generated shapes are refused in both shells`, passing.length === 0, `${passing.length} pass:\n    ${passing.slice(0, 60).join('\n    ')}`);
+
+// A read behind a closer stays a read, and a word glued to a closer is the rest of its word, never a command.
+const READS = [
+  'echo ${ROOT}/git', 'ls "$(pwd)"/git', 'ls $(pwd)/git', 'ls a{,.bak} ${HOME}/git','echo {a,b} git', 'git log HEAD@{1} --oneline',
+  'if ($x) { echo a } git status', '(echo a) | git log --oneline', 'for f in ${DIR}/git/*; do echo $f; done',
+];
+for (const shell of SHELLS) for (const command of READS) check(`${shell} passes: ${command}`, hits(command, shell).length === 0, JSON.stringify(hits(command, shell)));
+
+// A segment whose groups outrun the reading budget is refused, never judged on the start of each (KIT-T2248).
+const OVER_BUDGET = `${'('.repeat(1000)}echo a${')'.repeat(1000)} { git reset ${' '.repeat(5000)} --hard }`;
+check('powershell walker refuses a segment with more groups than it can read', walked(OVER_BUDGET, 'powershell').length > 0);
+check('powershell gate refuses it', hits(OVER_BUDGET, 'powershell').length > 0);
+check('walker refuses the discard behind a closed block', walked('if (echo a) { echo b } git reset --hard', 'powershell').length > 0);
+check('untrusted quoting: refuses the discard behind a closed block', discardsBlind('if (echo a) { echo b } git reset --hard'));
+
 console.log(`\nsource-shell-gate-grouped-discard:${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

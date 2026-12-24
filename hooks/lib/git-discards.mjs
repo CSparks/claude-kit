@@ -47,7 +47,8 @@ const OUTSIDE_ALLOW_LIST = 'a git call outside the allow-list';
 // `status).Count`: a `status` with the closers of its groups and their property reads stuck to it, and nothing else.
 // Each character matches one way only: a pattern that can split a run of closers many ways takes exponential time to fail.
 const CLOSED_STATUS = /^status\)+(?:\.\w+\)+)*(?:\.\w+)?$/;
-const BLOCK_EDGE = /[){]/;
+const BLOCK_EDGE = /[){]|\}(?![\\/.,:=+@%_-])/;
+const TOO_MANY_GROUPS = 'a command with too many groups to read';
 
 const flagNames = (token) => (token.startsWith('--') ? [token.slice(2).split('=')[0]] : [...token.slice(1)]);
 
@@ -230,7 +231,10 @@ function hitsOfCall(words, ctx) {
   return [...outside, ...files, ...(wide ? [sweep(found.verb, wide, found.always)] : [])];
 }
 
-export const discardHits = (text, ctx) => leadCommandHits(expandVariables(text, ctx.vars, ctx.shell), ctx, { isLead: (name) => /^git$/i.test(name), hitsOf: hitsOfCall });
+// A command that cannot be read whole is refused whether or not another writer is live.
+const tooMany = (ctx) => [ctx.removals.sweep({ verb: TOO_MANY_GROUPS, path: './*', what: 'it cannot be read whole, so no discard in it can be ruled out', always: true })];
+
+export const discardHits = (text, ctx) => leadCommandHits(expandVariables(text, ctx.vars, ctx.shell), ctx, { isLead: (name) => /^git$/i.test(name), hitsOf: hitsOfCall, tooMany });
 
 // A discard by sub name and flags, for a line whose structure is unknown: any `restore` except index-only, a hard reset, a
 // checkout that forces or names paths after `--`.
@@ -254,7 +258,7 @@ export function discardsBlind(text) {
   const wordsOf = (piece) => cleaned(piece.split(WORD_SEPARATOR));
   const pieces = all.filter((piece) => !printsOnly(piece)).map(wordsOf);
   const allReads = pieces.every((words) => words.every((word, at) => !isGit(word) || onlyReads(gitCommand(words.slice(at + 1)))));
-  // Each piece is judged as it stands, and every piece again cut at each `)` and `{` before the printers are set aside:
+  // Each piece is judged as it stands, and every piece again cut at each `)`, `{` and `}` before the printers are set aside:
   // behind a quote read wrong, a block can follow an `echo` in one piece.
   const cut = all.flatMap((piece) => piece.split(BLOCK_EDGE)).filter((part) => !printsOnly(part)).map(wordsOf);
   return [...pieces, ...cut].some((words) => {
