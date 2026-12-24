@@ -8,6 +8,7 @@ import { adopted, gitRoot, payload, pathExcluded } from './lib.mjs';
 import { UAT_CHECK, dueLine, lastHandoff } from './lib/uat-day.mjs';
 import { readTurnState, writeTurnState } from './lib/turn-state.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const SLOT = 'uat-due-told';
 
@@ -23,7 +24,7 @@ try {
   if (before && before.session === told.session && before.handoffAt === told.handoffAt && before.over === told.over) process.exit(0);
   writeTurnState(root, told, SLOT);
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: p.hook_event_name || 'UserPromptSubmit', additionalContext: line } })}\n`);
-} catch {
-  /* advisory: never blocks a prompt */
+} catch (e) {
+  checkFault('uat-due-notice', UAT_CHECK, e);
 }
 process.exit(0);

@@ -36,6 +36,7 @@ import { unpromotedRulings } from './lib/inbox-rulings.mjs';
 import { staleWarning } from './lib/ruling-messages.mjs';
 import { isNoted, noteLandings } from './lib/anchor-landings.mjs';
 import { TURN_SKEW_MS, touchesProjectFiles } from './lib/landed-commits.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 // Cap the dead-citation list so a badly-drifted SESSION.md can't swamp the flush output.
 const CITATION_LIST_MAX = 8;
@@ -46,7 +47,10 @@ const MS_PER_SEC = 1000; // git %ct is epoch SECONDS; compare in ms
 // inbox are EXCLUDED: status flips and captures are bookkeeping the anchor need not track.
 const WORK_STORES = ['decisions', 'notes', 'questions'];
 
-main().catch(() => process.exit(0)); // any failure → allow (fail-open)
+main().catch((e) => {
+  checkFault('flush', 'anchor', e);
+  process.exit(0);
+});
 
 async function main() {
   const p = await payload();
@@ -102,8 +106,8 @@ async function brokerHealthWarning(root) {
   try {
     const { healthWarnings } = await import('../scripts/broker/health-read.mjs');
     for (const w of healthWarnings(root)) process.stderr.write(`⚠ ${w}\n`);
-  } catch {
-    /* best-effort */
+  } catch (e) {
+    checkFault('flush', 'broker-health', e);
   }
 }
 
@@ -117,8 +121,8 @@ function unresolvedQuestionWarning(root, session) {
       `⚠ This session asked ${open.length} question(s) that are still open:\n` +
       open.map((q) => `    ${q.id} — answered? write the Resolution: t resolve ${q.id} "<answer>"\n`).join(''),
     );
-  } catch {
-    /* advisory only */
+  } catch (e) {
+    checkFault('flush', 'open-questions', e);
   }
 }
 
@@ -130,8 +134,8 @@ function orphanShellWarning(root, session) {
     const project = projectSlug(root);
     const list = verifyOrphans(orphanShells({ project, session, minAgeMin: ORPHAN_AGE_MIN, skip: excludedIds(root) }), { project });
     if (list.length) process.stderr.write(nagText(list));
-  } catch {
-    /* advisory only */
+  } catch (e) {
+    checkFault('flush', 'orphan-shells', e);
   }
 }
 
@@ -207,7 +211,8 @@ function uatStop(root, p) {
     const sent = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : '';
     const reply = sent.trim() ? sent : (p.transcript_path && existsSync(p.transcript_path) ? parseTranscript(p.transcript_path).lastAssistant : '') || '';
     return stopCheck(root, { reply, stopActive: !!p.stop_hook_active, footer: excludeFooter(UAT_CHECK) });
-  } catch {
+  } catch (e) {
+    checkFault('flush', UAT_CHECK, e);
     return '';
   }
 }
@@ -216,7 +221,8 @@ function uatStop(root, p) {
 function gateWiringLine(p) {
   try {
     return wiringWarning(p, { hooksJson: join(HOOKS_DIR, 'hooks.json'), hooksDir: HOOKS_DIR });
-  } catch {
+  } catch (e) {
+    checkFault('flush', 'gate-wiring', e);
     return '';
   }
 }

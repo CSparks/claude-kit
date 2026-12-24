@@ -8,7 +8,8 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { adopted, gitRoot, projectName } from './lib.mjs';
+import { adopted, gitRoot, payload, projectName } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { fitOrientation } from './lib/orient-budget.mjs';
 import { ruleBlockText, rulesApart } from './lib/rule-block.mjs';
 import { orientLine } from './lib/uat-day.mjs';
@@ -54,13 +55,26 @@ const roadmap = firstExisting(join(root, '.ai', 'ROADMAP.md'), join(root, 'ROADM
 const decisionsFile = firstExisting(join(root, '.ai', 'DECISIONS.md'), join(root, 'DECISIONS.md'));
 const views = decisionViews(root);
 
+let input;
+const fault = async (check, error) => {
+  await (input ??= payload());
+  checkFault('orient', check, error);
+};
+
 try {
   const outOfDate = (await import('../scripts/composed-claude.mjs')).orientWarning();
   if (outOfDate) out.push(outOfDate);
-} catch { /* the warning is best-effort */ }
+} catch (e) {
+  await fault('composed-claude', e);
+}
 if (!rulesApart()) out.push(ruleBlockText());
 header(ctx);
-try { const uat = orientLine(root); if (uat) out.push(asBlock(uat)); } catch { /* the UAT line is best-effort */ }
+try {
+  const uat = orientLine(root);
+  if (uat) out.push(asBlock(uat));
+} catch (e) {
+  await fault('uat-line', e);
+}
 await notices(ctx);
 rulingsSection(ctx);
 ruledNotBuiltSection(ctx);
@@ -107,7 +121,7 @@ let text = budgeted(out.join('\n'));
 try {
   const { contextLine, estimateTokens } = await import('../scripts/context-budget.mjs');
   text += `\n${contextLine({ orientTokens: estimateTokens(text), root })}`;
-} catch {
-  /* the cost line is best-effort */
+} catch (e) {
+  await fault('context-cost-line', e);
 }
 console.log(text);
