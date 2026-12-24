@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+kit-base = { path = "crates/kit-base" }
+kit-store = { path = "crates/kit-store" }
+kit-shell = { path = "crates/kit-shell" }
+kit-broker = { path = "crates/kit-broker" }
+fancy-regex = "0.14"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.dev]
+debug = "line-tables-only"
