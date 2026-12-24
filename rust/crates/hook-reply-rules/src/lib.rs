@@ -1,0 +1,25 @@
+//! What the Stop hooks read in a closing reply and in the commits a turn landed. One module per JavaScript file of
+//! `hooks/lib/`, under the same name.
+
+mod js;
+
+pub mod announced_landings;
+pub mod asked_detect;
+pub mod asked_notice;
+pub mod asked_scan;
+pub mod closing_reply;
+pub mod gate_strictness;
+pub mod landed_commits;
+pub mod latest_message;
+pub mod open_bug_handover;
+pub mod open_work;
+pub mod option_question;
+pub mod project_name;
+pub mod prose_ask;
+pub mod question_audits;
+pub mod quiet_advice;
+pub mod receipt_lines;
+pub mod red_by_design_match;
+pub mod red_test_report;
+pub mod stop_rules_config;
+pub mod turn_transcript;
