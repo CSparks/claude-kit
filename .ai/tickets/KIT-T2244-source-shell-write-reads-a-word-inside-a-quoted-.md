@@ -43,3 +43,4 @@ Handoff if not landed: uncommitted hooks/lib/printed-strings.mjs, hooks/source-s
 - [2026-12-24 08:10] (comment) criterion added: A printed PowerShell string opening with a tool word passes; the same string run, piped to an interpreter or holding a copying substitution stays refused (source-shell-gate-printed-strings 47 passed; discard, patch, git-gaps and wrapped tests passed)
 - [2026-12-24 08:10] (comment) ticked: A printed PowerShell string opening with a tool word passes; the same string run, piped to an interpreter or holding a copying substitution stays refused (source-shell-gate-printed-strings 47 passed; discard, patch, git-gaps and wrapped tests passed)
 - [2026-12-24 08:10] (status) todo → review
+- [2026-12-24 08:11] (landed) 569a50e9 A string a PowerShell line only prints names no command (implements KIT-T2244)
