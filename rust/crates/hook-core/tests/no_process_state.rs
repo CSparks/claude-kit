@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const FORBIDDEN: [&str; 9] = [
+/// `Command::new` starts a program its budget does not count: a hook uses `kit_base::exec` or `kit_base::runner`.
+const FORBIDDEN: &[&str] = &[
+    "Command::new",
     "env::var",
     "env::vars",
     "env::current_dir",
@@ -31,7 +33,7 @@ fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
 fn uses(text: &str) -> Vec<&'static str> {
     let code = text.split("#[cfg(test)]").next().unwrap_or("");
     let code: String = code.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-    FORBIDDEN.into_iter().filter(|word| code.contains(word)).collect()
+    FORBIDDEN.iter().copied().filter(|word| code.contains(word)).collect()
 }
 
 #[test]
@@ -49,7 +51,7 @@ fn a_hook_crate_never_reads_or_changes_the_process() {
         .iter()
         .flat_map(|file| uses(&fs::read_to_string(file).unwrap_or_default()).into_iter().map(move |word| format!("{}: {word}", file.display())))
         .collect();
-    assert!(bad.is_empty(), "take these from the call:\n{}", bad.join("\n"));
+    assert!(bad.is_empty(), "take these from the call, and start programs with kit-base:\n{}", bad.join("\n"));
 }
 
 #[test]
