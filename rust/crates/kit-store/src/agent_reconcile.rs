@@ -5,6 +5,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::{stat_cache, Env};
 use serde_json::{Map, Value};
 
+use crate::exclusions::FOLDS_CASE;
 use crate::framework_store::is_submodule_checkout;
 use crate::js;
 use crate::registry::Registry;
@@ -69,22 +70,36 @@ fn text<'a>(row: &'a Value, key: &str) -> &'a str {
 
 const NOT_LOOKED_AT: &str = "not checked: the row's targetRoot is no checkout on this machine";
 
-fn same_dir(a: &str, b: &str) -> bool {
-    a == b || jspath::realpath(a).is_some_and(|x| jspath::realpath(b).is_some_and(|y| x.eq_ignore_ascii_case(&y)))
+/// The path with `.`, `..` and links resolved.
+fn resolved(path: &str) -> String {
+    let collapsed = jspath::resolve(Style::native(), path, &[]);
+    jspath::realpath(&collapsed).unwrap_or(collapsed)
 }
 
-/// Is `target` this root, a registered checkout, or a submodule checkout inside one of those.
-fn known_checkout(target: &str, root: &str, registry: &Registry) -> bool {
-    if jspath::slashed(target).starts_with("//") || !jspath::is_absolute(Style::native(), target) {
-        return false;
+/// The resolved path of `target` when it is this root, a checkout this machine registers (a project, the data repo, the
+/// kit) or a submodule checkout inside one. Callers use the answer, never `target`.
+fn known_checkout(target: &str, root: &str, registry: &Registry) -> Option<String> {
+    let network = |path: &str| jspath::slashed(path).starts_with("//");
+    if network(target) || !jspath::is_absolute(Style::native(), target) {
+        return None;
     }
-    let owners = || std::iter::once(root).chain(registry.projects.values().filter_map(Value::as_str));
-    let collapsed = jspath::resolve(Style::native(), target, &[]);
-    let inside = |owner: &str| {
-        let owner = jspath::slashed(&jspath::resolve(Style::native(), owner, &[])).to_lowercase();
-        jspath::slashed(&collapsed).to_lowercase().starts_with(&format!("{}/", owner.trim_end_matches('/')))
+    let found = resolved(target);
+    let key = |path: &str| {
+        let slashed = jspath::slashed(path);
+        let trimmed = slashed.trim_end_matches('/');
+        if FOLDS_CASE { trimmed.to_lowercase() } else { trimmed.to_string() }
     };
-    owners().any(|owner| same_dir(&collapsed, owner)) || (is_submodule_checkout(&collapsed) && owners().any(inside))
+    let owners: Vec<String> = std::iter::once(root)
+        .chain(registry.projects.values().filter_map(Value::as_str))
+        .chain(registry.data_root())
+        .chain(registry.kit_repo.as_str())
+        .filter(|owner| !owner.is_empty())
+        .map(|owner| key(&resolved(owner)))
+        .collect();
+    let own = key(&found);
+    let inside = |owner: &String| own.starts_with(&format!("{owner}/"));
+    let known = owners.contains(&own) || (is_submodule_checkout(&found) && owners.iter().any(inside));
+    (known && !network(&found)).then_some(found)
 }
 
 /// `rows` is the collapsed roster; returns each reconciled row with its verdict.
@@ -105,7 +120,7 @@ pub fn reconcile_agents(rows: &[Value], run: &mut Reconcile) -> Vec<Value> {
         let target = Some(text(row, "targetRoot")).filter(|s| !s.is_empty()).unwrap_or(run.root);
         let known = known_checkout(target, run.root, run.registry);
         // No list reads as a clean tree, so a tree that was not looked at says so.
-        let mut wip = if known { (run.wip_of)(target, run.env) } else { vec![NOT_LOOKED_AT.to_string()] };
+        let mut wip = known.as_deref().map_or_else(|| vec![NOT_LOOKED_AT.to_string()], |tree| (run.wip_of)(tree, run.env));
         wip.truncate(WIP_MAX);
 
         let mut patch = Map::new();
@@ -125,9 +140,7 @@ pub fn reconcile_agents(rows: &[Value], run: &mut Reconcile) -> Vec<Value> {
         let id = text(row, "id");
         (run.update)(run.root, id, &written);
         let mut trees = vec![run.root.to_string()];
-        if known && target != run.root {
-            trees.push(target.to_string());
-        }
+        trees.extend(known.filter(|tree| tree != run.root));
         (run.release)(id, &trees);
 
         let mut out = row.as_object().cloned().unwrap_or_default();

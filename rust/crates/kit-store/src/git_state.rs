@@ -95,8 +95,8 @@ pub fn wip_summary(repo: &str, env: &Env) -> Wip {
 pub fn web_url(remote: &str) -> Option<String> {
     let forms = [
         pattern!(&format!(r"^git@([^:]+):({DOT}+?)(?:\.git)?$")),
-        pattern!(&format!(r"^ssh://(?:[^@]+@)?([^/]+)/({DOT}+?)(?:\.git)?$")),
-        pattern!(&format!(r"^https?://(?:[^@]+@)?([^/]+)/({DOT}+?)(?:\.git)?$")),
+        pattern!(&format!(r"^ssh://(?:[^@/]+@)?([^/]+)/({DOT}+?)(?:\.git)?$")),
+        pattern!(&format!(r"^https?://(?:[^@/]+@)?([^/]+)/({DOT}+?)(?:\.git)?$")),
     ];
     forms.iter().find_map(|re| re.captures(remote).map(|m| format!("https://{}/{}", &m[1], &m[2])))
 }

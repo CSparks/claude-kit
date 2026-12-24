@@ -18,6 +18,8 @@ const INTERRUPTED: &str = "[Request interrupted by user";
 pub struct ClaudeDirs {
     /// `CLAUDE_HOME`, else `<home>/.claude`.
     pub home: String,
+    /// `CLAUDE_CONFIG_DIR`, where the harness writes transcripts when it is set.
+    config: Option<String>,
     temps: Vec<String>,
 }
 
@@ -31,7 +33,13 @@ pub fn claude_home(env: &Env) -> ClaudeDirs {
     if !env.is_windows() {
         temps.push("/tmp".into());
     }
-    ClaudeDirs { home, temps }
+    ClaudeDirs { home, config: env.non_empty("CLAUDE_CONFIG_DIR").map(str::to_string), temps }
+}
+
+/// The output file or transcript a roster row or a hook payload names, when it is a local file where agent output
+/// lives. Every reader of such a path takes it from here.
+pub fn checked_output<'a>(path: &'a str, dirs: &ClaudeDirs) -> Option<&'a str> {
+    (!path.is_empty() && is_agent_output(path, dirs)).then_some(path)
 }
 
 /// An agent or session id names a file: no separator and no `..`.
@@ -59,7 +67,8 @@ fn is_agent_output(path: &str, dirs: &ClaudeDirs) -> bool {
     let target = canonical(path);
     let under = |dir: &str| target.strip_prefix(canonical(dir).trim_end_matches('/')).and_then(|rest| rest.strip_prefix('/'));
     under(&dirs.home).is_some()
-        || dirs.temps.iter().any(|temp| under(temp).is_some_and(|rest| rest.split('/').next().is_some_and(|first| first.starts_with("claude"))))
+        || dirs.config.as_deref().is_some_and(|config| under(config).is_some())
+        ||dirs.temps.iter().any(|temp| under(temp).is_some_and(|rest| rest.split('/').next().is_some_and(|first| first.starts_with("claude"))))
 }
 
 fn join(parts: &[&str]) -> String {
@@ -114,8 +123,7 @@ pub fn in_session(row: &Value, session_id: &str, dirs: &ClaudeDirs) -> bool {
 /// Every written transcript of the agent.
 pub fn transcript_paths(row: &Value, dirs: &ClaudeDirs) -> Vec<String> {
     let mut paths = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, &dirs.home));
-    let output = text(row, "outputFile");
-    if !output.is_empty() && is_agent_output(output, dirs) && fs::metadata(output).is_ok_and(|m| m.len() > 0) {
+    if let Some(output) = checked_output(text(row, "outputFile"), dirs).filter(|out| fs::metadata(out).is_ok_and(|m| m.len() > 0)) {
         paths.push(output.to_string());
     }
     paths

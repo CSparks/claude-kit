@@ -5,6 +5,8 @@
   { "function": "loadWritePolicy", "input": "a config.yml that is there and cannot be read", "why": "forbids everything; the JavaScript forbids nothing" },
   { "function": "checkoutHolder", "input": "an entry file caught half-written by a writer", "why": "read again before it is replaced, so held files are not dropped" },
   { "function": "transcriptVerdict", "input": "a last entry that only quotes a usage-limit notice", "why": "KIT-T2298: dead by usage limit only when the last entry is the harness's own API error notice" },
+  { "function": "webUrl", "input": "https://evil.example/x@github.com/owner/engine", "why": "a slash ends the authority: this is not github.com/owner/engine" },
+  { "function": "subagentOrphans", "input": "agent_transcript_path on a network share or outside the Claude folders", "why": "a path from a payload, used unchecked" },
   { "function": "pathExcluded", "input": "docs/../src/a.rs", "why": "an exclusion covers every name of a path or none" },
   { "function": "frameworkStoreRoot", "input": "a submodule with a registered project's name and another origin", "why": "identity by folder name" },
   { "function": "reconcileAgents", "input": "targetRoot outside the machine's checkouts", "why": "no git runs there; holds are released in this project's checkouts only" },
