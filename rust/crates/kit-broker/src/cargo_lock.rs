@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+use kit_shell::js::SPACE_CLASS;
 use regex::Regex;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,20 +34,16 @@ impl Lock {
     }
 }
 
-const SPACE: &str = r"[\t\n\x0B\x0C\r \u{A0}\u{1680}\u{2000}-\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}]";
-
+/// `SPACE` in a source stands for JavaScript's `\s`, inside a bracket expression.
 fn pattern(source: &str) -> Regex {
-    Regex::new(&source.replace("SPACE", SPACE)).expect("fixed pattern")
+    Regex::new(&source.replace("SPACE", SPACE_CLASS)).expect("fixed pattern")
 }
 
-static BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?mR)^\[\[package\]\]SPACE*$"));
+static BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?mR)^\[\[package\]\][SPACE]*$"));
 static NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?mR)^name = "([^"]+)""#));
 static DEPENDENCIES: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?mR)^dependencies = \[([^\]]*)\]"));
 static SOURCE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?mR)^source = "));
-static DEP: LazyLock<Regex> = LazyLock::new(|| {
-    let not_space = SPACE.replacen('[', r#"[^""#, 1);
-    pattern(&format!(r#""({not_space}+)(?:SPACE[^"]*)?""#))
-});
+static DEP: LazyLock<Regex> = LazyLock::new(|| pattern(r#""([^"SPACE]+)(?:[SPACE][^"]*)?""#));
 
 fn parse(text: &str) -> Lock {
     let mut lock = Lock::default();

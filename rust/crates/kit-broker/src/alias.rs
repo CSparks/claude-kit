@@ -6,13 +6,18 @@ use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
+use kit_shell::js::SPACE_CLASS;
 use regex::Regex;
 
-static SECTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[([^\]]+)\]").expect("fixed pattern"));
+fn pattern(source: &str) -> Regex {
+    Regex::new(&source.replace("SPACE", SPACE_CLASS)).expect("fixed pattern")
+}
+
+static SECTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[SPACE]*\[([^\]]+)\]"));
 static KEY_VALUE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\s*([A-Za-z0-9_-]+)\s*=\s*([^\r\u{2028}\u{2029}]+?)\s*$").expect("fixed pattern"));
-static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""((?:[^"\\]|\\[^\n\r\u{2028}\u{2029}])*)""#).expect("fixed pattern"));
-static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*"|[^\s\u{FEFF}]+"#).expect("fixed pattern"));
+    LazyLock::new(|| pattern(r"^[SPACE]*([A-Za-z0-9_-]+)[SPACE]*=[SPACE]*([^\r\u{2028}\u{2029}]+?)[SPACE]*$"));
+static QUOTED: LazyLock<Regex> = LazyLock::new(|| pattern(r#""((?:[^"\\]|\\[^\n\r\u{2028}\u{2029}])*)""#));
+static WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r#""[^"]*"|[^SPACE]+"#));
 
 pub type Aliases = Vec<(String, Vec<String>)>;
 

@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_shell::js::SPACE_CLASS;
 use regex::Regex;
 
 pub const FINISHED_LOG: &str = "finished.log";
@@ -10,7 +11,7 @@ const FINISHED_TAIL: usize = 3000;
 const NONE: &str = "-";
 
 static LINE: LazyLock<Regex> = LazyLock::new(|| {
-    let word = r"[^\s\x{FEFF}]+";
+    let word = format!("[^{SPACE_CLASS}]+");
     let source = format!(
         r"^({word}) ({word}) ({word}) agent=({word}) ticket=({word})(?: landed=({word}))?(?: limit=([0-9]+) why=([^\n\r\x{{2028}}\x{{2029}}]*))?$"
     );

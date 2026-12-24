@@ -46,8 +46,7 @@ mod tests {
         dir.write("target/broker/queue/j-3.json", r#"{"id":"j-3","measure":true}"#);
         dir.write("target/broker/queue/j-4.json", r#"{"id":"#);
         dir.write("target/broker/queue/note.txt", "x");
-        let ids: Vec<&str> = list_queue(&cfg).iter().filter_map(|j| j["id"].as_str()).map(|s| if s == "j-1" { "j-1" } else { "j-2" }).collect();
+        let ids: Vec<String> = list_queue(&cfg).iter().filter_map(|j| j["id"].as_str().map(str::to_string)).collect();
         assert_eq!(ids, ["j-1", "j-2"]);
-        assert_eq!(list_queue(&cfg).len(), 2);
     }
 }
