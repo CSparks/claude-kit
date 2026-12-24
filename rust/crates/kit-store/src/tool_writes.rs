@@ -3,10 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::process::{Command, Stdio};
 
-use kit_base::exec::git_try;
+use kit_base::exec::{git_try, GIT_LIMIT_MS};
 use kit_base::jspath::{self, Style};
+use kit_base::runner::{run_program, Program};
 use kit_base::stat_cache::mtime_ms;
 use kit_base::Env;
 use serde_json::{Map, Value};
@@ -160,17 +160,10 @@ pub fn staged_renames(root: &str, env: &Env) -> HashMap<String, String> {
 
 /// The staged bytes of `rel`, `None` when git fails or they exceed the hashable size.
 fn staged_blob(root: &str, rel: &str, env: &Env) -> Option<Vec<u8>> {
-    let mut command = Command::new("git");
-    command.args(["-C", root, "cat-file", "blob", &format!(":{rel}")]).env_clear().envs(env.iter());
-    command.stdin(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let output = command.output().ok()?;
-    (output.status.success() && output.stdout.len() as u64 <= HASH_MAX_BYTES).then_some(output.stdout)
+    let spec = format!(":{rel}");
+    let args = ["-C", root, "cat-file", "blob", &spec];
+    let ran = run_program(&Program { program: "git", args: &args, cwd: root, env, stdin: None, limit_ms: Some(GIT_LIMIT_MS) });
+    (ran.succeeded() && ran.stdout.len() as u64 <= HASH_MAX_BYTES).then_some(ran.stdout)
 }
 
 /// True when git stages `rel` as the rename of a path whose confirmed entry of `session` holds the staged content.

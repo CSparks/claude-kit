@@ -2,69 +2,43 @@
 //! repo degrades to None or empty.
 
 use std::fs::{self, File, FileTimes};
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use kit_base::jspath::{self, Style};
+use kit_base::runner::{run_program, Program, Ran};
 use kit_base::{jstext, stat_cache, Env};
 
 use crate::js::pattern;
 
-const FETCH_TIMEOUT: Duration = Duration::from_secs(4);
+const FETCH_LIMIT_MS: u64 = 4_000;
 const FETCH_MIN_AGE_MS: f64 = 5.0 * 60.0 * 1000.0;
-/// How often a running fetch is looked at until it ends or its time is up.
-const FETCH_STEP: Duration = Duration::from_millis(20);
 pub const WIP_FILES: usize = 12;
 pub const WIP_COMMITS: usize = 10;
 const UNPUSHED_LINE_MAX: usize = 140;
 
-const CALL_LIMIT: Duration = Duration::from_secs(30);
+const CALL_LIMIT_MS: u64 = 30_000;
 
-/// A git command that asks nobody for anything, takes no index lock and works on the repository `-C` names: an inherited
+/// Runs a git that asks nobody for anything, takes no index lock and works on the repository `-C` names: an inherited
 /// `GIT_DIR` would outrank it, and a bare repository is not discovered.
-fn command(repo: &str, args: &[&str], env: &Env) -> Command {
-    let mut command = Command::new("git");
-    command.args(["-c", "safe.bareRepository=explicit", "-C", repo]).args(args).env_clear().envs(env.iter()).current_dir(repo);
+fn run_git(repo: &str, args: &[&str], env: &Env, limit_ms: u64) -> Ran {
+    let mut quiet = env.clone();
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"] {
-        command.env_remove(name);
+        quiet.remove(name);
     }
-    command.env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0").env("GCM_INTERACTIVE", "never");
-    command.stdin(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+    for (name, value) in [("GIT_TERMINAL_PROMPT", "0"), ("GIT_OPTIONAL_LOCKS", "0"), ("GCM_INTERACTIVE", "never")] {
+        quiet.set(name, value);
     }
-    command
+    let all: Vec<&str> = ["-c", "safe.bareRepository=explicit", "-C", repo].into_iter().chain(args.iter().copied()).collect();
+    run_program(&Program { program: "git", args: &all, cwd: repo, env: &quiet, stdin: None, limit_ms: Some(limit_ms) })
 }
 
 /// The trimmed output, or empty when git failed, could not start or passed its time limit.
 pub(crate) fn git(repo: &str, args: &[&str], env: &Env) -> String {
-    let Ok(mut child) = command(repo, args, env).stdout(Stdio::piped()).spawn() else {
-        return String::new();
-    };
-    let Some(mut pipe) = child.stdout.take() else {
-        return String::new();
-    };
-    let (send, receive) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let read = pipe.read_to_end(&mut bytes).is_ok();
-        // The receiver is gone when the limit passed first.
-        let _ = send.send(read.then_some(bytes));
-    });
-    let answer = receive.recv_timeout(CALL_LIMIT);
-    if answer.is_err() {
-        // The child this function started, and no other.
-        let _ = child.kill();
-    }
-    let ok = child.wait().is_ok_and(|status| status.success());
-    match answer {
-        Ok(Some(bytes)) if ok => jstext::trim(&String::from_utf8_lossy(&bytes)).to_string(),
-        _ => String::new(),
+    let ran = run_git(repo, args, env, CALL_LIMIT_MS);
+    if ran.succeeded() {
+        jstext::trim(&String::from_utf8_lossy(&ran.stdout)).to_string()
+    } else {
+        String::new()
     }
 }
 
@@ -141,19 +115,7 @@ pub fn stamp_fetch(repo: &str, now_ms: i64, env: &Env, kit_root: &str) {
 
 /// `git fetch --quiet`, ended at its time limit; offline, slow and remote-less all pass quietly.
 fn fetch(repo: &str, env: &Env) {
-    let Ok(mut child) = command(repo, &["fetch", "--quiet"], env).stdout(Stdio::null()).spawn() else {
-        return;
-    };
-    let started = Instant::now();
-    while let Ok(None) = child.try_wait() {
-        if started.elapsed() >= FETCH_TIMEOUT {
-            // The child this function started, and no other.
-            let _ = child.kill();
-            let _ = child.wait();
-            return;
-        }
-        std::thread::sleep(FETCH_STEP);
-    }
+    run_git(repo, &["fetch", "--quiet"], env, FETCH_LIMIT_MS);
 }
 
 /// Fetches every due repo at once and returns when all have ended.

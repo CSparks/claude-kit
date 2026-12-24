@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
+use kit_base::exec::TOOL_LIMIT_MS;
 use kit_base::runner::{run_program, Ending, Program};
 use kit_base::{jstext, Env};
 use regex::Regex;
@@ -78,13 +79,13 @@ pub(crate) fn parse_posix(out: &str, now_ms: i64) -> Vec<Proc> {
         .collect()
 }
 
-/// The standard output of a program that exits 0, inside `limit_ms` when one is given, else why there is none.
-pub(crate) fn output_of(program: &str, args: &[&str], cwd: &str, env: &Env, limit_ms: Option<u64>) -> Result<String, String> {
-    let ran = run_program(&Program { program, args, cwd, env, stdin: None, limit_ms });
+/// The standard output of a program that exits 0 inside `limit_ms`, else why there is none.
+pub(crate) fn output_of(program: &str, args: &[&str], cwd: &str, env: &Env, limit_ms: u64) -> Result<String, String> {
+    let ran = run_program(&Program { program, args, cwd, env, stdin: None, limit_ms: Some(limit_ms) });
     match ran.ending {
         Ending::Exited(Some(0)) => Ok(String::from_utf8_lossy(&ran.stdout).into_owned()),
         Ending::Exited(code) => Err(format!("{program} failed with exit {}", code.map_or("by signal".to_string(), |c| c.to_string()))),
-        Ending::TimedOut => Err(format!("{program} was ended: it ran past its limit")),
+        Ending::TimedOut => Err(format!("{program} was ended: it ran past {limit_ms} ms")),
         Ending::NotStarted(kind) => Err(format!("{program} did not start: {}", std::io::Error::from(kind))),
     }
 }
@@ -92,9 +93,9 @@ pub(crate) fn output_of(program: &str, args: &[&str], cwd: &str, env: &Env, limi
 /// Starts one program. An `Err` is where the JavaScript throws.
 pub fn process_table(now_ms: i64, cwd: &str, env: &Env) -> Result<Vec<Proc>, String> {
     let out = if env.is_windows() {
-        output_of("powershell", &["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], cwd, env, Some(QUERY_LIMIT_MS))
+        output_of("powershell", &["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], cwd, env, QUERY_LIMIT_MS)
     } else {
-        output_of("ps", &["-eo", "pid=,ppid=,etime=,time=,comm=,args="], cwd, env, Some(QUERY_LIMIT_MS))
+        output_of("ps", &["-eo", "pid=,ppid=,etime=,time=,comm=,args="], cwd, env, QUERY_LIMIT_MS)
     }?;
     Ok(if env.is_windows() { parse_windows(&out) } else { parse_posix(&out, now_ms) })
 }
@@ -172,10 +173,11 @@ pub fn system_kill(pid: u32, cwd: &str, env: &Env) -> Result<(), String> {
         return Err(format!("refusing to end pid {pid}"));
     }
     let id = pid.to_string();
+    // The JavaScript waits as long as it takes and its hook's own limit ends it; nothing ends a resident check, so this does.
     let ran = if env.is_windows() {
-        output_of("taskkill", &["/T", "/F", "/PID", &id], cwd, env, None)
+        output_of("taskkill", &["/T", "/F", "/PID", &id], cwd, env, TOOL_LIMIT_MS)
     } else {
-        output_of("kill", &["-9", &id], cwd, env, None)
+        output_of("kill", &["-9", &id], cwd, env, TOOL_LIMIT_MS)
     };
     ran.map(|_| ()).map_err(|why| format!("pid {pid} was not ended: {why}"))
 }

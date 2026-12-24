@@ -93,9 +93,9 @@ fn posix_processes(out: &str) -> Vec<OsProcess> {
 /// The machine's processes, `None` when they cannot be read. Starts one program.
 pub fn os_processes(cwd: &str, env: &Env) -> Option<Vec<OsProcess>> {
     let ran = if env.is_windows() {
-        output_of("powershell", &["-NoProfile", "-Command", PS_LIST], cwd, env, Some(LIST_LIMIT_MS))
+        output_of("powershell", &["-NoProfile", "-Command", PS_LIST], cwd, env, LIST_LIMIT_MS)
     } else {
-        output_of("ps", &["-eo", "pid=,ppid=,args="], cwd, env, Some(LIST_LIMIT_MS))
+        output_of("ps", &["-eo", "pid=,ppid=,args="], cwd, env, LIST_LIMIT_MS)
     };
     let out = ran.ok()?;
     if env.is_windows() { windows_processes(&out) } else { Some(posix_processes(&out)) }

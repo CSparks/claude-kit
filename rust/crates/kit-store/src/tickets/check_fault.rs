@@ -4,11 +4,10 @@
 
 use std::fs;
 use std::io::Write;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
+use kit_base::runner::{self, run_program, Program};
 use kit_base::Env;
 use serde_json::{Map, Value};
 
@@ -16,7 +15,7 @@ use serde_json::{Map, Value};
 pub const CONTEXT_EVENTS: &[&str] =
     &["PreToolUse", "PostToolUse", "PostToolUseFailure", "UserPromptSubmit", "SessionStart", "SubagentStart"];
 
-const FILE_LIMIT: Duration = Duration::from_millis(5000);
+const FILE_LIMIT_MS: u64 = 5000;
 const BLOCK_STATUS: i32 = 2;
 const STACK_LINES: usize = 4;
 
@@ -174,29 +173,19 @@ pub fn take_pending_faults(env: &Env, session: &str) -> Vec<String> {
 /// Runs the JavaScript filer once for all tickets: one id per ticket, "" where none was filed.
 pub fn file_tickets(env: &Env, kit_root: &str, cwd: &str, tickets: &[Value]) -> Vec<String> {
     let filer = jspath::join(Style::native(), &[kit_root, "hooks", "lib", "check-fault-file.mjs"]);
-    let mut command = Command::new("node");
-    command.arg(filer).current_dir(cwd).env_clear().envs(env.iter());
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+    let input = jstext::to_json(&Value::Array(tickets.to_vec()));
+    let ran = run_program(&Program {
+        program: "node",
+        args: &[&filer],
+        cwd,
+        env,
+        stdin: Some(input.as_bytes()),
+        limit_ms: Some(FILE_LIMIT_MS),
+    });
+    if matches!(ran.ending, runner::Ending::NotStarted(_)) {
+        return Vec::new();
     }
-    let Ok(mut child) = command.spawn() else { return Vec::new() };
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(jstext::to_json(&Value::Array(tickets.to_vec())).as_bytes());
-    }
-    let started = Instant::now();
-    while matches!(child.try_wait(), Ok(None)) {
-        if started.elapsed() > FILE_LIMIT {
-            let _ = child.kill();
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let output = child.wait_with_output().map(|o| o.stdout).unwrap_or_default();
-    String::from_utf8_lossy(&output).split('\n').map(str::to_string).collect()
+    String::from_utf8_lossy(&ran.stdout).split('\n').map(str::to_string).collect()
 }
 
 #[derive(Clone, Debug, Default)]
