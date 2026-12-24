@@ -1,6 +1,7 @@
 //! Code a line hands node, python or perl by -e or -c, a heredoc or a here-string, refused when it may write through a
 //! path the check cannot read (hooks/lib/given-code-writes.mjs). Script files are not judged here. A filled-in value
-//! refuses only in code that holds a write call.
+//! refuses only in code that holds a write call. Stricter than the JavaScript (KIT-D217): a method name joined as the
+//! code runs refuses, and code glued to its flag is judged.
 
 use std::sync::LazyLock;
 
@@ -12,7 +13,8 @@ use crate::inert::inert_spans::{segments_of, LineSegment};
 use crate::shell_lexer::{lex, LexOptions, Token, TokenKind};
 
 use super::fed_code_writes::{
-    filled_in, from_runner, interpreter_name, is_interpreter_word, judged, own_program, reads_program, IsSource,
+    attached_code, filled_in, from_runner, interpreter_name, is_interpreter_word, joins_a_name, judged, own_program,
+    reads_program, IsSource,
 };
 use super::pattern;
 use super::temp_argv_writes::temp_argv_proven;
@@ -37,13 +39,21 @@ fn handed_to<'a>(segment: &LineSegment<'a>, heredocs: &[HeredocBody]) -> Vec<Han
     if !is_interpreter_word(&name) {
         return Vec::new();
     }
+    let mut handed: Vec<Handed> = args
+        .iter()
+        .filter_map(|arg| {
+            let code = attached_code(&name, &arg.value)?.to_string();
+            Some(Handed { name: name.clone(), code, filled: filled_in(&arg.raw), token: None })
+        })
+        .collect();
     if let Some(flag) = args.iter().position(|arg| own_program(&name).is_match(&arg.value)) {
-        return args.get(flag + 1).map_or_else(Vec::new, |code| {
-            vec![Handed { name, code: code.value.clone(), filled: filled_in(&code.raw), token: Some(code) }]
-        });
+        handed.extend(args.get(flag + 1).map(|code| {
+            Handed { name, code: code.value.clone(), filled: filled_in(&code.raw), token: Some(code) }
+        }));
+        return handed;
     }
     if !reads_program(&words) {
-        return Vec::new();
+        return handed;
     }
     let here = segment.tokens.iter().position(|t| t.op == HERE_STRING);
     let word = here.and_then(|at| segment.tokens.get(at + 1)).filter(|t| t.kind == TokenKind::Word);
@@ -56,7 +66,8 @@ fn handed_to<'a>(segment: &LineSegment<'a>, heredocs: &[HeredocBody]) -> Vec<Han
         filled: !doc.quoted && EXPANDS.is_match(&doc.body),
         token: None,
     });
-    strung.into_iter().chain(bodies).collect()
+    handed.extend(strung.into_iter().chain(bodies));
+    handed
 }
 
 /// Empty, or why the code may write source.
@@ -66,7 +77,11 @@ pub fn given_write_trigger(command: &str, shell: &str, is_source: IsSource) -> S
     for segment in segments_of(&lexed.tokens) {
         for handed in handed_to(&segment, &heredocs) {
             let proven = handed.token.filter(|_| shell == "bash").and_then(|token| temp_argv_proven(command, token));
-            let mut why = judged(proven.as_deref().unwrap_or(&handed.code), &handed.name, is_source);
+            let mut why = if joins_a_name(&handed.code) {
+                "fed code calls a method whose name it joins as it runs"
+            } else {
+                judged(proven.as_deref().unwrap_or(&handed.code), &handed.name, is_source)
+            };
             if why.is_empty() && handed.filled && fs_write(&handed.code).is_some() {
                 why = "code that writes holds a value the shell fills in";
             }

@@ -10,7 +10,7 @@ use kit_store::checkout_holder::{Entry, Holders};
 use kit_store::dispatch::live_claims::overlapping_holders;
 use kit_store::session_overlap::{committed_since, AuthoredByOther, OverlapQuery};
 use kit_store::tickets::tool_write_ledger::tool_write_entries;
-use kit_store::tool_writes::{same_writer_id, writer_agent, writer_id, writer_session};
+use kit_store::tool_writes::{content_hash_variants, same_writer_id, writer_agent, writer_id, writer_session};
 use kit_store::turn_state::TurnStore;
 use serde_json::Value;
 
@@ -52,12 +52,13 @@ fn unique(names: impl IntoIterator<Item = String>) -> Vec<String> {
 impl Registry<'_> {
     /// Writers whose tool left the bytes `rel` holds now and that are live.
     fn ledger_writers(&self, root: &str, rel: &str, caller: &str, claimants: &[Entry], holders: &[Entry]) -> Vec<String> {
-        let hash = content_hash_of(root, rel);
+        // A record of the same text under either line ending is that writer's (KIT-D217).
+        let hashes = content_hash_variants(root, rel);
         let entries = tool_write_entries(self.turns, root, rel);
         let writers = unique(
             entries
                 .iter()
-                .filter(|e| !hash.is_empty() && e.get("h").and_then(Value::as_str) == Some(hash.as_str()))
+                .filter(|e| e.get("h").and_then(Value::as_str).is_some_and(|held| hashes.iter().any(|h| h == held)))
                 .filter_map(|e| e.get("w").and_then(Value::as_str))
                 .filter(|w| !w.is_empty() && !same_writer_id(w, caller))
                 .map(str::to_string),

@@ -16,12 +16,15 @@ pub mod inert_command;
 pub mod kit_script_writes;
 pub mod live_writers;
 pub mod owns_untracked_file;
+mod reader_options;
+mod reader_writes;
 pub mod redirect_operands;
 pub mod redirect_writes;
 pub mod search_log;
 pub mod search_outside;
 pub mod search_shape;
 pub mod search_targets;
+mod sed_script;
 pub mod shell_claims;
 pub mod shell_snapshot;
 pub mod shell_source_write;
@@ -29,6 +32,8 @@ pub mod store_search;
 pub mod temp_argv_writes;
 mod under;
 
+#[cfg(test)]
+mod stricter_tests;
 #[cfg(test)]
 mod tests;
 

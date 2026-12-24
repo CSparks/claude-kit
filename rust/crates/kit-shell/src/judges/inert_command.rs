@@ -3,7 +3,8 @@
 //!
 //! Inert: every command the line runs is a generator, a reader, a kit verb, a build or test runner, a shell keyword or an
 //! assignment, and no redirect aims at a source file inside the repo. A published runtime script that writes only the kit
-//! store is a kit verb by its resolved path. Anything else stays attributable.
+//! store is a kit verb by its resolved path. Anything else stays attributable, as does a reader whose arguments write or
+//! run, and what a `case` arm or `function` body runs is judged (reader_writes).
 
 use std::sync::LazyLock;
 
@@ -24,6 +25,7 @@ use crate::targets::redirect_targets::redirect_targets;
 
 use super::copy_landing::{copies_no_source, Landing};
 use super::pattern;
+use super::reader_writes::{case_arm, function_body, in_arm, writes_or_runs};
 
 const BUILDS_RUN: &str = "--run";
 
@@ -67,7 +69,7 @@ static BROKER_CLIENT: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^(?:submi
 // The build budget's readout only reads; `--run "<command>"` starts that command, which is judged as itself.
 static BUILDS: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^builds$"));
 static ENV_ASSIGN: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_][A-Za-z0-9_]*="));
-static KEYWORD_ONLY: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:for|select|case|in|esac|done|fi|function|\}|\))$"));
+static KEYWORD_ONLY: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:for|select|esac|done|fi|\}|\))$"));
 static KEYWORD_THEN_COMMAND: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^(?:do|then|else|elif|if|while|until|time|!)$"));
 static SHELL_QUOTING: LazyLock<Regex> = LazyLock::new(|| pattern(r#"["'`\\]"#));
@@ -242,6 +244,15 @@ fn inert_segment(text: &str, ctx: &Context) -> bool {
     if KEYWORD_ONLY.is_match(first) {
         return true;
     }
+    let held = match first.as_str() {
+        "case" => Some(case_arm(&words)),
+        "in" => Some(in_arm(&words)),
+        "function" => Some(function_body(&words)),
+        _ => None,
+    };
+    if let Some(held) = held {
+        return held.is_some_and(|commands| is_inert(&commands, ctx));
+    }
     let kit = KitCall { cwd: &ctx.cwd, kit_root: ctx.call.kit_root, env: ctx.call.env, turns: ctx.call.turns };
     if let Some(moved) = move_lines_call(&outer, &kit) {
         return moved.problem.is_empty();
@@ -260,11 +271,12 @@ fn inert_segment(text: &str, ctx: &Context) -> bool {
         let landing = Landing { root: ctx.call.root, line: ctx.line, cwd: ctx.call.hook_cwd, env: ctx.call.env };
         return !ctx.into_source && copies_no_source(&outer, &landing);
     }
-    let reads_only = READERS.is_match(&leader)
+    let reads_only = (READERS.is_match(&leader)
         || PURE_READERS.is_match(&leader)
         || DIRECTORY_MAKERS.is_match(&leader)
         || (SED.is_match(&leader) && !SED_IN_PLACE.is_match(&outer))
-        || (AWK.is_match(&leader) && !AWK_WRITES.is_match(&outer));
+        || (AWK.is_match(&leader) && !AWK_WRITES.is_match(&outer)))
+        && !writes_or_runs(&leader, &words[1..], text);
     let ps_reads = PS_READERS.is_match(&leader) && !PS_WRITES.is_match(&outer);
     if reads_only || ps_reads || BUILT_EXE.is_match(first) {
         return !ctx.into_source;

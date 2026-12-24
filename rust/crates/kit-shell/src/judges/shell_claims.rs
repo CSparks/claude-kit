@@ -24,9 +24,10 @@ pub struct Claimable<'a> {
     pub env: &'a Env,
 }
 
-/// The paths of the call the caller may claim.
+/// The paths of the call the caller may claim: none when the registry cannot be read whole, since an unseen claim may
+/// hold any of them (KIT-D217).
 pub fn claimable_paths(call: &Claimable) -> Vec<String> {
-    let claimants = call.holders.live_claimants(call.tree, call.now_ms, false).unwrap_or_default();
+    let Ok(claimants) = call.holders.live_claimants(call.tree, call.now_ms, true) else { return Vec::new() };
     let others: Vec<_> = claimants.iter().filter(|c| !same_writer(c, call.session, call.agent)).collect();
     let held_elsewhere = |rel: &str| {
         others.iter().any(|c| {

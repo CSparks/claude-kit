@@ -30,7 +30,11 @@ static JOINED_NAME: LazyLock<Regex> = LazyLock::new(|| {
         s = js::SPACE_CLASS
     ))
 });
-static SHELL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^(?:bash|sh|zsh|dash)(?:\.exe)?$"));
+// The flags with their code glued on: `-c'...'`, `--eval=...`.
+static NODE_ATTACHED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^--(?:eval|print)=((?s).+)$"));
+static PYTHON_ATTACHED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[BIuOEsSqb]*[cm]((?s).+)$"));
+static PERL_ATTACHED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[lnpaswW0-9]*[eE]((?s).+)$"));
+static SHELL: LazyLock<Regex> =LazyLock::new(|| pattern(r"(?i)^(?:bash|sh|zsh|dash)(?:\.exe)?$"));
 // Words that stand before a command word and run it.
 static WRAPPER: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
@@ -98,14 +102,30 @@ pub fn is_interpreter_word(name: &str) -> bool {
 
 /// The flags that bring the interpreter's own program; `name` is an interpreter.
 pub fn own_program(name: &str) -> &'static Regex {
+    by_interpreter(name, [&NODE_PROGRAM, &PYTHON_PROGRAM, &PERL_PROGRAM])
+}
+
+/// The one of `[node, python, perl]` that goes with the interpreter `name`.
+fn by_interpreter(name: &str, [node, python, perl]: [&'static Regex; 3]) -> &'static Regex {
     let starts = |head: &str| name.get(..head.len()).is_some_and(|h| h.eq_ignore_ascii_case(head));
     if starts("node") {
-        &NODE_PROGRAM
+        node
     } else if starts("py") {
-        &PYTHON_PROGRAM
+        python
     } else {
-        &PERL_PROGRAM
+        perl
     }
+}
+
+/// The code a flag of the interpreter `name` carries in its own word.
+pub fn attached_code<'a>(name: &str, word: &'a str) -> Option<&'a str> {
+    let found = by_interpreter(name, [&NODE_ATTACHED, &PYTHON_ATTACHED, &PERL_ATTACHED]);
+    found.captures(word).and_then(|c| c.get(1)).map(|code| code.as_str())
+}
+
+/// True when the code calls a method by a name it joins as it runs.
+pub fn joins_a_name(code: &str) -> bool {
+    JOINED_NAME.is_match(code)
 }
 
 /// The segment's words from the first one that is no wrapper of the command after it.
@@ -246,7 +266,7 @@ fn trigger(command: &str, shell: &str, is_source: IsSource, depth: usize) -> &'s
             return "fed code holds a value the shell fills in";
         }
         let code = printed.iter().map(|arg| arg.value.as_str()).collect::<Vec<_>>().join(" ");
-        if JOINED_NAME.is_match(&code) {
+        if joins_a_name(&code) {
             return "fed code calls a method whose name it joins as it runs";
         }
         let why = judged(&code, &interpreter_name(words[0]), is_source);
