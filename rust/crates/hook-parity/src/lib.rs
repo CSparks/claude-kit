@@ -7,9 +7,11 @@
 //! returns is the first line that differs.
 
 mod compare;
+mod rust_side;
 mod side;
 
 pub use compare::{compare, Report};
+pub use rust_side::run_rust;
 pub use side::{kit_root, Side};
 
 /// What a hook run ended with.

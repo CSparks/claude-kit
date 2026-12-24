@@ -4,8 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+use hook_core::Check;
 use serde_json::{json, Value};
 
+use crate::rust_side::run_rust;
 use crate::side::{kit_root, Side};
 use crate::Outcome;
 
@@ -88,18 +90,14 @@ fn first_difference(sides: [&Side; 2], outcomes: [&Outcome; 2], files: [&Files; 
     found.into_iter().next()
 }
 
-/// `seed` prepares each fixture alike, `payload` names its paths, `rust` is the check run inside the fixture.
-pub fn compare(
-    script: &str,
-    seed: impl Fn(&Side),
-    payload: impl Fn(&Side) -> Value,
-    rust: impl Fn(&Value, &Side) -> Outcome,
-) -> Report {
+/// Compares `hooks/<check name>.mjs` with `check`. `seed` prepares each fixture alike; `payload` names its paths.
+pub fn compare(check: &dyn Check, seed: impl Fn(&Side), payload: impl Fn(&Side) -> Value) -> Report {
+    let script = format!("{}.mjs", check.name());
     let sides = [Side::new("js"), Side::new("rs")];
     sides.iter().for_each(&seed);
     let before = [sides[0].files(), sides[1].files()];
-    let javascript = sides[0].run_js(script, &payload(&sides[0]));
-    let ours = rust(&payload(&sides[1]), &sides[1]);
+    let javascript = sides[0].run_js(&script, &payload(&sides[0]));
+    let ours = run_rust(check, &payload(&sides[1]), &sides[1]);
     let mut js_files = written(&before[0], &sides[0].files());
     let rust_files = written(&before[1], &sides[1].files());
     let launcher_only: Vec<String> = js_files
