@@ -154,6 +154,20 @@ try {
     const passed = commit(tree, 'gone.js');
     ok('deleting a held file ends its record', passed === 'passed', passed);
   }
+  // commit-gate itself ended: the file is committed with no judgement, and the next commit judges it.
+  for (const [rel, from] of [['slipped.js', ''], ['a.js', 'second = 1;']]) {
+    const tree = fixture();
+    const call = from ? editCall(tree, rel, from, `${from}\n${MARKED}`) : writeCall(tree, rel, `${MARKED}\n`);
+    toolCall(tree, call, { ended: true });
+    git(tree, 'add', rel);
+    git(tree, 'commit', '-qm', 'unjudged');
+    toolCall(tree, writeCall(tree, 'other.js', 'export const other = 1;\n'));
+    git(tree, 'add', 'other.js');
+    const next = run(join(HOOKS, 'commit-gate.mjs'), tree, { tool_name: 'Bash', tool_input: { command: `git -C ${tree} commit -m "implements KIT-T2254"` } });
+    ok(`a ${from ? 'held line' : 'held new file'} already committed holds the next commit of another file`, next.status === 2 && next.stderr.includes(rel), `${next.status} ${next.stderr}`);
+    toolCall(tree, writeCall(tree, rel, 'export const mended = 1;\n'));
+    const after = commit(tree, 'other.js');
+    ok('and lets it through once the file is fixed', after === 'passed', after);  }
   {
     const tree = fixture();
     toolCall(tree, writeCall(tree, 'clean.js', 'export const clean = 1;\n'), { ended: true });
