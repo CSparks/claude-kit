@@ -293,6 +293,8 @@ kept: 0.0 GB in 3 file(s) of D:/dev/marblequest/target/shot-tools that no cargo 
 kept: 16.1 GB in 280 file(s) of D:/dev/road-generator/target that no cargo record claims (programs copied there by hand look the same as cargo's)
 kept: 0.6 GB in 8 file(s) of D:/dev/stiletto-2349/target that no cargo record claims (programs copied there by hand look the same as cargo's)
 kept: 1.6 GB in 15 file(s) of D:/dev/marblequest/target that no cargo record claims (programs copied there by hand look the same as cargo's)
+### comment #1 [2026-12-24 18:36] @claude
+STOPPED 2026-12-24 at the maintainer request relayed by the Rust hook session. The switch stays OFF; until it is on, nothing clears build output (the old nightly pruning is gone). Before switching on: (1) give D: a larger cap in the limits file, since held and unverified folders alone (342 GB) exceed 250 GB while D: has 7.3 TB free; (2) decide whether the 14-day idle rule, which is beyond the brief, stays; (3) rerun shim-gate.test.mjs after 1cd7a884; (4) time one after-build run on D:; (5) publish; (6) the orchestrator reviews the dry-run list (target/build-sweep-dry-2.txt, not yet reviewed); then set the mode and install, and give the maintainer the Mac install command.
 
 ## History
 - [2026-12-24 16:16] (created) feature — Cap build artifact storage per drive and keep a free-space floor, on Windows and macOS, by extending the build sweep
@@ -315,3 +317,4 @@ kept: 1.6 GB in 15 file(s) of D:/dev/marblequest/target that no cargo record cla
 - [2026-12-24 18:31] (comment) ticked: With the switch off (the default) nothing is deleted by the shim or the scheduled job
 - [2026-12-24 18:31] (comment) ticked: A status command shows cap, floor, free space, output by project and last clearing per drive; the session-start line appears only near a limit or when enforcement is not running
 - [2026-12-24 18:33] (edit) Notes replaced
+- [2026-12-24 18:36] (comment) @claude: STOPPED 2026-12-24 at the maintainer request relayed by the Rust hook session. The switch stays OFF; until it is on, not (full comment #1 in ## Notes)
