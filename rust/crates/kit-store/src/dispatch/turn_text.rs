@@ -8,7 +8,10 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use super::harness_frames::harness_frame;
-use super::JS_SPACE;
+use super::{string_or_empty, JS_SPACE};
+use crate::frameworks::assistant_text::{assistant_blocks_of, Kind};
+
+const STOP_SUMMARY: &str = "stop_hook_summary";
 
 static COMPACT: LazyLock<Regex> = LazyLock::new(|| {
     let pattern = format!(r"^[{JS_SPACE}]*This session is being continued from a previous conversation that ran out of context(?-u:\b)");
@@ -113,14 +116,64 @@ fn lines_before_call(mut lines: Vec<String>, id: &str, adjacent: bool) -> Option
 /// The turn as read from `file`; with `before_tool_use_id` only what precedes that call, and with `adjacent` only the
 /// prose directly above it. None when the file is unreadable or the call is not in it.
 pub fn turn_text(file: &str, before_tool_use_id: Option<&str>, adjacent: bool) -> Option<TurnText> {
-    todo!()
+    let mut lines = read_lines(file)?;
+    if let Some(id) = before_tool_use_id.filter(|id| !id.is_empty()) {
+        lines = lines_before_call(lines, id, adjacent)?;
+    }
+    // Entries are read newest first, so each entry's blocks are collected as a group and turned round at the end.
+    let mut groups: Vec<Vec<Block>> = Vec::new();
+    let mut last_user = String::new();
+    let (mut stop_seen, mut cut) = (false, false);
+    for entry in lines.iter().rev().filter_map(|l| parsed(l)) {
+        stop_seen |= entry.get("subtype").and_then(Value::as_str) == Some(STOP_SUMMARY);
+        let role = string_or_empty(entry.get("type"));
+        let role = if role.is_empty() { string_or_empty(entry.get("message").and_then(|m| m.get("role"))) } else { role };
+        if role == "assistant" {
+            let separates = adjacent && tool_uses(&entry).next().is_some();
+            if !(adjacent && cut) {
+                let content = content(&entry).map(|c| if separates { after_last_tool_use(c) } else { c.clone() });
+                let blocks = content.map(|c| assistant_blocks_of(&c)).unwrap_or_default();
+                let group = blocks.into_iter().filter_map(|b| {
+                    let text = jstext::trim(&b.text).to_string();
+                    let kind = match b.kind {
+                        Kind::Text => "text",
+                        Kind::Narration => "narration",
+                    };
+                    (!text.is_empty()).then(|| Block { kind: kind.to_string(), text, after_stop: !stop_seen })
+                });
+                groups.push(group.collect());
+            }
+            cut |= separates;
+        } else if role == "user" {
+            let text = text_of(content(&entry));
+            let text = jstext::trim(&text);
+            if is_tool_result(content(&entry)) {
+                cut = true;
+            } else if !text.is_empty() && !is_harness(&entry, text) {
+                last_user = text.to_string();
+                break;
+            }
+        }
+    }
+    let blocks: Vec<Block> = groups.into_iter().rev().flatten().collect();
+    let prose = blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n\n");
+    let newest_prose = blocks.last().map(|b| b.text.clone()).unwrap_or_default();
+    Some(TurnText { last_user, prose, newest_prose, blocks })
 }
 
-/// The calls of the tools named, made in the current turn, oldest first.
-pub fn turn_calls(file: &str, tool_names: &HashSet<&str>) -> Vec<TurnCall> {
-    let Some(lines) = read_lines(file) else {
-        return Vec::new();
+/// The blocks of an assistant entry that come after its last tool call.
+fn after_last_tool_use(content: &Value) -> Value {
+    let Some(blocks) = content.as_array() else {
+        return content.clone();
     };
+    let start = blocks.iter().rposition(|b| is_type(b, "tool_use")).map_or(0, |last| last + 1);
+    Value::Array(blocks[start..].to_vec())
+}
+
+/// The calls of the tools named, made in the current turn, oldest first. None when the file cannot be read, which is
+/// not the same as a turn with no such call.
+pub fn turn_calls(file: &str, tool_names: &HashSet<&str>) -> Option<Vec<TurnCall>> {
+    let lines = read_lines(file)?;
     let entries: Vec<Option<Value>> = lines.iter().map(|l| parsed(l)).collect();
     let denied: HashSet<String> = entries
         .iter()
@@ -146,5 +199,60 @@ pub fn turn_calls(file: &str, tool_names: &HashSet<&str>) -> Vec<TurnCall> {
         });
         turn.push(calls.collect());
     }
-    turn.into_iter().rev().flatten().collect()
+    Some(turn.into_iter().rev().flatten().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn transcript(name: &str, rows: &[Value]) -> String {
+        let path = std::env::temp_dir().join(format!("kit-turn-{name}-{}.jsonl", std::process::id()));
+        let body: Vec<String> = rows.iter().map(jstext::to_json).collect();
+        std::fs::write(&path, body.join("\n")).expect("fixture file");
+        path.to_string_lossy().into_owned()
+    }
+
+    fn assistant(content: Value) -> Value {
+        json!({ "type": "assistant", "message": { "content": content } })
+    }
+
+    fn user(content: Value) -> Value {
+        json!({ "type": "user", "message": { "content": content } })
+    }
+
+    #[test]
+    fn the_turn_starts_at_the_newest_typed_message() {
+        let file = transcript(
+            "basic",
+            &[
+                user(json!("earlier")),
+                assistant(json!("old prose")),
+                user(json!("do it")),
+                assistant(json!([{ "type": "text", "text": "first" }])),
+                json!({ "subtype": "stop_hook_summary" }),
+                user(json!("<system-reminder>x</system-reminder>")),
+                assistant(json!([{ "type": "text", "text": "above" }, { "type": "tool_use", "id": "t1", "name": "Ask", "input": {} }])),
+                user(json!([{ "type": "tool_result", "tool_use_id": "t1", "content": "PreToolUse:Ask hook error: no" }])),
+                assistant(json!("after")),
+            ],
+        );
+        let turn = turn_text(&file, None, false).expect("readable");
+        assert_eq!(turn.last_user, "do it");
+        assert_eq!(turn.prose, "first\n\nabove\n\nafter");
+        assert_eq!(turn.newest_prose, "after");
+        assert_eq!(turn.blocks.iter().map(|b| b.after_stop).collect::<Vec<_>>(), [false, true, true]);
+        let adjacent = turn_text(&file, Some("t1"), true).expect("call found");
+        assert_eq!(adjacent.prose, "first\n\nabove");
+        assert_eq!(turn_text(&file, Some("none"), false), None);
+        let calls = turn_calls(&file, &HashSet::from(["Ask"])).expect("readable");
+        assert_eq!(calls.iter().map(|c| (c.name.as_str(), c.denied)).collect::<Vec<_>>(), [("Ask", true)]);
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn an_unreadable_transcript_is_not_an_empty_turn() {
+        assert_eq!(turn_calls("/no/such/transcript", &HashSet::new()), None);
+        assert_eq!(turn_text("/no/such/transcript", None, false), None);
+    }
 }

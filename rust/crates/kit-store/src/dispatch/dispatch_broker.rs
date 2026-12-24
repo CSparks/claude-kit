@@ -2,12 +2,26 @@
 //! reads the broker's configuration and locks, which live above this crate.
 
 use kit_base::jspath::{self, Style};
+use kit_base::jstext;
+
+use crate::tickets::gate_tokens::PATHS;
 
 pub const BROKER_OWNED_CHECK: &str = "broker-owned-tree";
 
 /// The repo-relative paths a brief declares with `[paths: a, b]`, or None when it declares none.
 pub fn declared_paths(prompt: &str, tree: &str) -> Option<Vec<String>> {
-    todo!()
+    let found = PATHS.regex()?.captures(prompt)?;
+    let slashed = jspath::slashed(tree);
+    let root = format!("{}/", slashed.strip_suffix('/').unwrap_or(&slashed));
+    let paths: Vec<String> = found
+        .get(1)?
+        .as_str()
+        .split(|c: char| c == ',' || jstext::is_space(c))
+        .filter(|p| !p.is_empty())
+        .map(jspath::slashed)
+        .map(|p| p.strip_prefix(&root).map(str::to_string).unwrap_or(p))
+        .collect();
+    Some(paths).filter(|p| !p.is_empty())
 }
 
 /// The daemon holding a lane's lock, and where that lane lives.
@@ -46,4 +60,24 @@ pub fn broker_owned_message(owned: &OwnedTree) -> String {
         footer.to_string(),
     ]
     .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declared_paths_are_made_repo_relative() {
+        assert_eq!(declared_paths("x [paths: C:\\t\\a.rs, docs/b.md] y", "C:\\t\\"), Some(vec!["a.rs".to_string(), "docs/b.md".to_string()]));
+        assert_eq!(declared_paths("no tag", "/t"), None);
+        assert_eq!(declared_paths("[paths: , ]", "/t"), None);
+    }
+
+    #[test]
+    fn the_refusal_names_the_lane_and_its_home() {
+        let owned = OwnedTree { agent: "w", tree: "/t", pid: 7, lane: "", home: "/h", footer: "foot" };
+        let message = broker_owned_message(&owned);
+        assert!(message.starts_with("BLOCKED: a broker daemon owns this working tree (pid 7, root lane, /h).\n  agent: w   tree: /t\n"));
+        assert!(message.ends_with("\n\nfoot"));
+    }
 }

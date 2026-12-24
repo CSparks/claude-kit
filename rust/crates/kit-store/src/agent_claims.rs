@@ -1,5 +1,7 @@
 //! One file, one writer, across every live agent of a checkout (hooks/lib/agent-claims.mjs).
 
+use std::path::Path;
+
 use kit_base::Env;
 use serde_json::Value;
 
@@ -35,14 +37,18 @@ pub fn own_standing_claim(holders: &Holders, tree: &str, agent: &str, rel: &str,
     claimants.iter().filter(|c| text(c, "agent") == agent).any(|c| claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env)))
 }
 
-/// Other live writers whose standing claim covers `rel`.
-pub fn claim_conflicts(holders: &Holders, tree: &str, session: &str, agent: &str, rel: &str, now_ms: i64, env: &Env) -> Vec<Entry> {
-    let claimants = holders.live_claimants(tree, now_ms, false).unwrap_or_default();
+/// Other live writers whose standing claim covers `rel`. An unreadable claim registry is an error, never "no claim".
+pub fn claim_conflicts(holders: &Holders, tree: &str, session: &str, agent: &str, rel: &str, now_ms: i64, env: &Env) -> std::io::Result<Vec<Entry>> {
+    // No registry yet holds no claim.
+    if matches!(Path::new(&holders.dir).try_exists(), Ok(false)) {
+        return Ok(Vec::new());
+    }
+    let claimants = holders.live_claimants(tree, now_ms, true)?;
     let others: Vec<Entry> = claimants.into_iter().filter(|c| !same_writer(c, session, agent) && claim_head(c, rel).is_some()).collect();
     if others.is_empty() || !still_dirty(tree, &[rel.to_string()], env).contains(rel) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    others.into_iter().filter(|c| claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env))).collect()
+    Ok(others.into_iter().filter(|c| claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env))).collect())
 }
 
 /// "agent <id> (<label>) of session <s>" or "the main thread of session <s>".
@@ -99,5 +105,31 @@ mod tests {
         let message = claim_message("a.rs", "/t", &[sub, main], "foot", false);
         assert!(message.starts_with("BLOCKED: agent a1 (build) of session s1 and the main thread of session s1 changed a.rs"));
         assert!(message.ends_with("always pass.\n\nfoot"));
+    }
+
+    #[test]
+    fn an_unreadable_claim_registry_is_an_error_and_an_absent_one_is_empty() {
+        let dir = std::env::temp_dir().join(format!("kit-claims-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let env = Env::from_process();
+        let holders = Holders { dir: dir.to_string_lossy().into_owned() };
+        assert_eq!(claim_conflicts(&holders, "/t", "s", "", "a.rs", 0, &env).expect("no registry yet").len(), 0);
+        std::fs::create_dir_all(&dir).expect("fixture folder");
+        // A claim entry that is no JSON cannot be read as "no claim".
+        holders.claim_file(&crate::checkout_holder::Claim { tree: "/t", session: "other", rel: "a.rs", now_ms: 0, ..Default::default() });
+        let entries = std::fs::read_dir(&dir).expect("registry").flatten().map(|e| e.path()).collect::<Vec<_>>();
+        let mut broken = 0;
+        let mut left = entries;
+        while let Some(path) = left.pop() {
+            if path.is_dir() {
+                left.extend(std::fs::read_dir(&path).expect("registry folder").flatten().map(|e| e.path()));
+            } else if path.to_string_lossy().ends_with(".json") {
+                std::fs::write(&path, "{half").expect("fixture file");
+                broken += 1;
+            }
+        }
+        assert!(broken > 0);
+        assert!(claim_conflicts(&holders, "/t", "s", "", "a.rs", 0, &env).is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

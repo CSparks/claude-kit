@@ -18,6 +18,12 @@ pub mod ruling_messages;
 pub mod superseded_decisions;
 pub mod ticket_store;
 pub mod turn_text;
+pub mod waste_cache;
+
+#[cfg(test)]
+mod compare;
+#[cfg(test)]
+mod compare_store;
 
 use kit_base::jstext;
 use serde_json::{Map, Value};

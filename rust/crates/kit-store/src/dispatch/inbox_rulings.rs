@@ -5,11 +5,20 @@ use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
+use kit_base::stat_cache::mtime_ms;
+use kit_base::time::{utc_day, MS_PER_DAY};
 use regex::Regex;
 
 use super::{len16, slice16, JS_SPACE};
+use crate::frameworks::q_inbox::age_days;
+use crate::tickets::js_text::locale_compare;
 
 pub const PROMOTE_COMMAND: &str = "t decide --file <draft.md> --from <inbox id>";
+
+const HOURS_PER_DAY: f64 = 24.0;
+const MS_PER_MIN: f64 = 60_000.0;
+
+static STAMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})-([0-9]{2})([0-9]{2})").expect("fixed pattern"));
 
 const SPEECH_REACH: usize = 80;
 const DATE_REACH: usize = 12;
@@ -143,9 +152,60 @@ pub fn pending_notes(root: &str) -> Vec<String> {
     names
 }
 
+fn age_label(days: Option<f64>) -> String {
+    match days {
+        None => "?".to_string(),
+        Some(d) if d < 1.0 => format!("{}h", jstext::number_text((d * HOURS_PER_DAY).floor())),
+        Some(d) => format!("{}d", jstext::number_text(d.floor())),
+    }
+}
+
+/// The capture time a `YYYY-MM-DD-HHMM` file name carries, NaN when it carries none.
+fn capture_stamp(file: &str) -> f64 {
+    let Some(m) = STAMP.captures(file) else {
+        return f64::NAN;
+    };
+    let clock = |i: usize| m[i].parse::<f64>().unwrap_or(0.0);
+    utc_day(&m[1]).map_or(f64::NAN, |day| day as f64 * MS_PER_DAY as f64 + (clock(2) * 60.0 + clock(3)) * MS_PER_MIN)
+}
+
+const UNREADABLE: &str = "(unreadable note: open it, then promote or skip it)";
+
+/// The ruling a note stands for, if any. A note that cannot be read counts: it may quote him.
+fn ruling_of(file: &str, text: std::io::Result<String>, written_ms: f64, now_ms: i64, user: &str) -> Option<Ruling> {
+    let text = match text {
+        Ok(text) if is_ruling(&text, user) => text,
+        Ok(_) => return None,
+        Err(_) => UNREADABLE.to_string(),
+    };
+    let first = text.split('\n').map(jstext::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let days = age_days(file, Some(written_ms), now_ms);
+    Some(Ruling {
+        id: file.strip_suffix(".md").unwrap_or(file).to_string(),
+        file: file.to_string(),
+        days,
+        age: age_label(days),
+        title: PATTERNS.type_tag.replace(first, "").into_owned(),
+        captured_ms: capture_stamp(file),
+        written_ms,
+    })
+}
+
 /// The top-level inbox notes quoting the maintainer, oldest first.
 pub fn unpromoted_rulings(root: &str, now_ms: i64, user: &str) -> Vec<Ruling> {
-    todo!()
+    let dir = inbox_dir(root);
+    let mut out: Vec<Ruling> = pending_notes(root)
+        .iter()
+        .filter_map(|file| {
+            let path = jspath::join(Style::native(), &[&dir, file]);
+            // A note moved away since the listing, or a folder, is no note.
+            let meta = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
+            let text = fs::read(&path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            ruling_of(file, text, mtime_ms(&meta), now_ms, user)
+        })
+        .collect();
+    out.sort_by(|a, b| locale_compare(&a.file, &b.file));
+    out
 }
 
 /// File names for ids, stems or unique prefixes; an unknown or ambiguous ref is an error.
@@ -193,6 +253,30 @@ mod tests {
         assert!(is_ruling("(bug) verbatim: \"fix it\"", "Chris"));
         assert!(is_ruling("(task) x\n**Maintainer:** do it", "Chris"));
         assert!(!is_ruling("plain note", "user"));
+    }
+
+    #[test]
+    fn an_unreadable_note_waits_like_a_ruling() {
+        let lost = ruling_of("2026-01-02-0300-x.md", Err(std::io::ErrorKind::PermissionDenied.into()), 0.0, 0, "Chris").expect("listed");
+        assert_eq!(lost.title, UNREADABLE);
+        assert_eq!(ruling_of("x.md", Ok("plain note".to_string()), 0.0, 0, "Chris"), None);
+    }
+
+    #[test]
+    fn unpromoted_rulings_are_read_oldest_first() {
+        let dir = std::env::temp_dir().join(format!("kit-rulings-{}", std::process::id()));
+        let inbox = dir.join(".ai").join("inbox");
+        std::fs::create_dir_all(&inbox).expect("fixture folder");
+        let write = |name: &str, body: &str| std::fs::write(inbox.join(name), body).expect("fixture file");
+        write("2026-01-02-0000-b.md", "(idea) a ruling: no worktrees\nmore");
+        write("2026-01-01-0000-a.md", "\nanother directive");
+        write("2026-01-03-0000-c.md", "plain");
+        write("README.md", "a ruling");
+        let now = utc_day("2026-01-03").expect("date") * MS_PER_DAY;
+        let found = unpromoted_rulings(&dir.to_string_lossy(), now, "Chris");
+        let shown: Vec<(&str, &str, &str)> = found.iter().map(|r| (r.id.as_str(), r.age.as_str(), r.title.as_str())).collect();
+        assert_eq!(shown, [("2026-01-01-0000-a", "2d", "another directive"), ("2026-01-02-0000-b", "1d", "a ruling: no worktrees")]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

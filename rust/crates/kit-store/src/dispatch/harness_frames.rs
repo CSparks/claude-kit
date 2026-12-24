@@ -34,10 +34,10 @@ static PEER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"(?i)(?:^|\n)[ \t]*<(?:{peers})(?-u:\b)[^>]*>")).expect("fixed pattern")
 });
 static HAND_BACK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[Subagent hand-back\]").expect("fixed pattern"));
-static WRAPPED: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
-    let wrappers = WRAPPERS.join("|");
-    let pattern = format!(r"(?i)(^|\n)[ \t]*<({wrappers})(?![0-9A-Za-z_])[^>\n]*>[\s\S]*?(?:</\2>|$)");
-    fancy_regex::Regex::new(&pattern).expect("fixed pattern")
+/// One branch per wrapper: the closing tag matches its opening name in any case.
+static WRAPPED: LazyLock<Regex> = LazyLock::new(|| {
+    let branches: Vec<String> = WRAPPERS.iter().map(|name| format!(r"<{name}(?-u:\b)[^>\n]*>[\s\S]*?(?:</{name}>|$)")).collect();
+    Regex::new(&format!(r"(?i)(^|\n)[ \t]*(?:{})", branches.join("|"))).expect("fixed pattern")
 });
 
 pub fn harness_frame(text: &str) -> bool {
@@ -46,9 +46,7 @@ pub fn harness_frame(text: &str) -> bool {
 
 /// The text with every wrapped block cut: what the maintainer wrote beside the frames.
 pub fn own_words(text: &str) -> String {
-    // A match the engine gives up on leaves the text whole.
-    let cut = WRAPPED.try_replacen(text, 0, "${1}").map(|c| c.into_owned()).unwrap_or_else(|_| text.to_string());
-    jstext::trim(&cut).to_string()
+    jstext::trim(&WRAPPED.replace_all(text, "${1}")).to_string()
 }
 
 /// True for an entry whose origin names a writer other than the maintainer.

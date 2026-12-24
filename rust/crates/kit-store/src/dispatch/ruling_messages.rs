@@ -1,6 +1,7 @@
 //! The text each consumer of the inbox rulings prints (hooks/lib/ruling-messages.mjs).
 
 use super::inbox_rulings::{ruling_lines, Ruling, LINE_MAX, PROMOTE_COMMAND};
+use crate::tickets::gate_tokens::RULINGS_CHECKED;
 
 const ORIENT_SHOWN: usize = 8;
 const DRAFT_SHAPE: &str = "a draft with a **Maintainer:** paragraph quoting him verbatim, a **Decision:** and a **Why:**";
@@ -53,7 +54,23 @@ pub fn orient_block(rulings: &[Ruling]) -> Vec<String> {
 
 /// The dispatch block for a planner that cites no inbox search; the caller appends the footer.
 pub fn plan_block(rulings: &[Ruling], agent: &str, pending: usize) -> String {
-    todo!()
+    let agent = if agent.is_empty() { "(default)" } else { agent };
+    let mut lines = vec![
+        format!("BLOCKED: a design or plan brief goes out with {pending} un-triaged inbox note(s), {} of them quoting the maintainer, and cites no search of them (KIT-T938).", rulings.len()),
+        format!("  agent: {agent}"),
+    ];
+    lines.extend(ruling_lines(rulings, ORIENT_SHOWN, LINE_MAX));
+    if pending > rulings.len() {
+        lines.push(format!("  +{} other un-triaged note(s): q inbox", pending - rulings.len()));
+    }
+    lines.extend([
+        String::new(),
+        "A ruling captured as a note and never promoted was designed against the opposite once, and the maintainer had to repeat it in capitals.".to_string(),
+        format!("Read the notes (q inbox, q show <id>), build the plan on them, and promote each with {PROMOTE_COMMAND}."),
+        String::new(),
+        format!("Fix: add {}, or [rulings-checked: none apply: <why>] to the prompt.", RULINGS_CHECKED.form),
+    ]);
+    lines.join("\n")
 }
 
 #[cfg(test)]

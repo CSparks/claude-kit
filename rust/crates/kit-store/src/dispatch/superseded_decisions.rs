@@ -9,6 +9,7 @@ use kit_base::jstext;
 use regex::Regex;
 
 use super::JS_SPACE;
+use crate::tickets::frontmatter::{field, frontmatter_block};
 
 const RETIRED: [&str; 5] = ["superseded", "rejected", "retired", "reversed", "withdrawn"];
 const SCOPE: &str = r"(?:[0-9]|clause|part|half|line|item|criterion)";
@@ -81,7 +82,16 @@ fn whole_phrase_ids(text: &str) -> Vec<String> {
 
 /// The decision ids some decision of `texts` (whole decision files) supersedes whole.
 pub fn superseded_ids(texts: &[String]) -> HashSet<String> {
-    todo!()
+    let mut out = HashSet::new();
+    for text in texts {
+        let text = text.replace("\r\n", "\n");
+        let meta = frontmatter_block(&text);
+        out.extend(whole_superseded_ids(&field(meta, "supersedes")));
+        for key in ["title", "summary"] {
+            out.extend(whole_phrase_ids(&field(meta, key)));
+        }
+    }
+    out
 }
 
 /// `(id, clause numbers)` of every clause the decisions of `texts` name as replaced, in first-named order.
@@ -108,8 +118,23 @@ fn add_clause_refs(found: &mut Clauses, text: &str) {
     }
 }
 
+/// What the replacing lines say about clauses: `supersedes:`, `amends:`, and a title or summary from its "supersedes" on.
 pub fn replaced_clauses(texts: &[String]) -> Clauses {
-    todo!()
+    let mut found = Clauses::new();
+    for text in texts {
+        let text = text.replace("\r\n", "\n");
+        let meta = frontmatter_block(&text);
+        for key in ["supersedes", "amends"] {
+            add_clause_refs(&mut found, &field(meta, key));
+        }
+        for key in ["title", "summary"] {
+            let value = field(meta, key);
+            if let Some(from) = PATTERNS.supersed.find(&value) {
+                add_clause_refs(&mut found, &value[from.start()..]);
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -135,6 +160,13 @@ mod tests {
         let mut found = Clauses::new();
         add_clause_refs(&mut found, "GG-D109#2, GG-D109 (3) (4), KIT-D001 (clause 5), KIT-D002");
         assert_eq!(found, [("GG-D109".to_string(), vec![2, 3, 4]), ("KIT-D001".to_string(), vec![5])]);
+    }
+
+    #[test]
+    fn whole_files_name_what_they_replace() {
+        let texts = ["---\r\ntitle: New rule (supersedes KIT-D001)\r\nsupersedes: KIT-D002, KIT-D003 (2)\r\namends: KIT-D004#1\r\n---\r\nbody".to_string()];
+        assert_eq!(superseded_ids(&texts), HashSet::from(["KIT-D001".to_string(), "KIT-D002".to_string()]));
+        assert_eq!(replaced_clauses(&texts), [("KIT-D003".to_string(), vec![2]), ("KIT-D004".to_string(), vec![1])]);
     }
 
     #[test]
