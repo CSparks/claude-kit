@@ -41,3 +41,4 @@ Second pass: the checks keyed on a new file (crate folder, store item creation, 
 - [2026-12-24 09:06] (landed) bb6a7005 A write whose pre-write was ended is judged at commit, and both write hooks start fewer processes (implements KIT-T2247)
 - [2026-12-24 09:07] (comment) @claude: Landed bb6a7005, runtime bb6a7005. Tests on the staged tree: pre-write-unchecked 10, shell-attribution 73, commit-foreig (full comment #1 in ## Notes)
 - [2026-12-24 09:08] (status) todo → review
+- [2026-12-24 09:27] (landed) 54f99037 The commit-time judgement also runs the checks of a new file, and a deleted held file ends its record (implements KIT-T2
