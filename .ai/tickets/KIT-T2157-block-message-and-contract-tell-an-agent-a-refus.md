@@ -46,9 +46,12 @@ Correction to the held text: the replacement sentence ends "...(a subagent repor
 
 The held files were still uncommitted on 2026-12-24; the pair to apply, checked against them that day: user-config/CLAUDE.global.md lines 365-367 and one line in each of the 20 agents/*.md (agents/implementer.md line 141), old and new sentences as quoted above with the corrected ending. Then recompose ~/.claude/CLAUDE.md with the kit's bootstrap.
 
+Exact pair for the held files. Old: 'A refusal that already stopped the act (a shell read or tree search refused before it ran) is counted in the reply and files no ticket and orders no dispatch; a failure that reached Chris still gets a ticket and a fix agent (KIT-T1894).' New: 'A refusal that already stopped the act (a shell read or tree search refused before it ran) is still a process failure: find its root cause and build a prevention for future agents that turn (KIT-D194): join the open ticket for the same shape, or file one, and dispatch (a subagent reports it to its coordinator); a failure that reached Chris still gets a ticket and a fix agent (KIT-T1894).'
+
 ## History
 - [2026-12-22 20:04] (created) bug — Block message and contract tell an agent a refused act needs no prevention; shell reads and heredoc drafts keep recurring
 - [2026-12-24 07:25] (edit) Notes replaced
 - [2026-12-24 07:28] (landed) 42fc296e Session start gives the read forms for the ledger, the machine registry and ticket changes (implements KIT-T2157)
 - [2026-12-24 07:40] (edit) Notes replaced
 - [2026-12-24 07:50] (landed) 1b156994 Ticket notes: the held replacement lines are restored above the landing state (implements KIT-T2157)
+- [2026-12-24 07:53] (landed) 88a4d0be Ticket history: the landing lines of the seven fixes (implements KIT-T2157, KIT-T2230, KIT-T2231, KIT-T2237, KIT-T2241, 
