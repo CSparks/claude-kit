@@ -13,9 +13,13 @@
 // cargo made before it wrote tags carries none). Only a verified build dir may be pruned or deleted,
 // because a marker file can be planted in source; the unverified ones are still listed for read-only nags.
 // `primary` is <crate-root>/target outside a worktree: pruned, never deleted whole.
+//
+// The one link followed is a primary target's debug or release folder (moved to another drive), and only
+// to a folder with profile markers outside any source tree (KIT-T2223). The profile keeps the link's path.
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
+import { outsideSource } from './safety.mjs';
 
 export const CACHE_TAG_SIGNATURE = 'Signature: 8a477f597d28d172789f06886806bc55';
 const PRUNED = new Set(['node_modules', '.git', '.venv']);
@@ -46,21 +50,34 @@ function hasCargoSignature(dir) {
   }
 }
 
+const isPrimary = (dir) =>
+  basename(dir) === 'target' && existsSync(join(dirname(dir), 'Cargo.toml')) && !dir.split(sep).includes('worktrees');
+
+/** The real folder behind a followable profile link, or null: not a link, not followable, dangling or looping. */
+export function linkedProfile(path) {
+  if (!PROFILE_NAMES.has(basename(path)) || !isPrimary(dirname(path))) return null;
+  try {
+    if (!lstatSync(path).isSymbolicLink()) return null;
+    const real = realpathSync(path);
+    return isProfileDir(real) && outsideSource(real) ? real : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Profile dirs directly under a build dir: debug/release and <triple>/<profile>. */
 export function profileDirsOf(buildDir) {
   const found = [];
-  for (const e of subdirs(buildDir)) {
+  for (const e of readEntries(buildDir)) {
     const path = join(buildDir, e.name);
-    if (PROFILE_NAMES.has(e.name) && isProfileDir(path)) found.push(path);
-    else if (isTriple(e.name)) {
+    if (PROFILE_NAMES.has(e.name)) {
+      if (e.isSymbolicLink() ? linkedProfile(path) : e.isDirectory() && isProfileDir(path)) found.push(path);
+    } else if (e.isDirectory() && isTriple(e.name)) {
       for (const p of subdirs(path)) if (isProfileDir(join(path, p.name))) found.push(join(path, p.name));
     }
   }
   return found;
 }
-
-const isPrimary = (dir) =>
-  basename(dir) === 'target' && existsSync(join(dirname(dir), 'Cargo.toml')) && !dir.split(sep).includes('worktrees');
 
 function describe(dir, primary, depth) {
   const profiles = profileDirsOf(dir);

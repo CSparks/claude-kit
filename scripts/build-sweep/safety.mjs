@@ -14,6 +14,18 @@ import { basename, dirname, join, resolve } from 'node:path';
 const TARGET_NAME = /^(target|target-.+|.+-target)$/;
 const SOURCE_MARKERS = ['Cargo.toml', '.git', 'src'];
 
+const CHECKOUT_MARKERS = ['.git', 'Cargo.toml'];
+
+/** May a folder reached through a link be pruned? Not when it holds source, or lies inside a git checkout or a crate. */
+export function outsideSource(real) {
+  if (SOURCE_MARKERS.some((m) => existsSync(join(real, m)))) return false;
+  for (let dir = real; dirname(dir) !== dir;) {
+    dir = dirname(dir);
+    if (CHECKOUT_MARKERS.some((m) => existsSync(join(dir, m)))) return false;
+  }
+  return true;
+}
+
 function trackedReason(dir) {
   try {
     const out = execFileSync('git', ['ls-files', '--', '.'], { cwd: dir, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] });

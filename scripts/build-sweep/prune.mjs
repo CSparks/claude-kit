@@ -3,12 +3,14 @@
 //   planProfile(profileDir) -> [{ path, bytes }]  older generations in deps/, .fingerprint/, build/, incremental/; a deps/ or
 //                              .fingerprint/ entry is a generation of its cargo unit (package and target, read off .fingerprint/
 //                              by hash), so two packages' same-named test targets, or one package's lib and tests, never stand
-//                              in for each other (KIT-T1689)
+//                              in for each other (KIT-T1689). In a linked profile dir a folder that is itself a link is skipped.
+//   treeSize(path)           -> bytes under path, links unfollowed except a followable profile link directly under it (KIT-T2223)
 //   touchedSince(path, ms)  -> true when anything anywhere under path was modified at or after ms
 //   removeAll(items, dryRun) -> { count, bytes, failed }   fs.rm recursive; a locked path is counted, not fatal
 
 import { lstatSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { linkedProfile } from './discover.mjs';
 import { ARTIFACT_HASH, INCREMENTAL_HASH, parseName, staleItems, staleUnits } from './generations.mjs';
 
 const RM_RETRIES = 2;
@@ -57,11 +59,18 @@ export function touchedSince(path, cutoffMs) {
   return st.isDirectory() && entryNames(path).some((name) => touchedSince(join(path, name), cutoffMs));
 }
 
-export function treeSize(path) {
+function walkSize(path) {
   const st = stat(path);
-  if (!st) return 0;
+  if (!st || st.isSymbolicLink()) return 0;
   if (!st.isDirectory()) return st.size;
-  return entryNames(path).reduce((sum, name) => sum + treeSize(join(path, name)), 0);
+  return entryNames(path).reduce((sum, name) => sum + walkSize(join(path, name)), 0);
+}
+
+export function treeSize(path) {
+  return entryNames(path).reduce((sum, name) => {
+    const real = linkedProfile(join(path, name));
+    return real ? sum + walkSize(real) : sum;
+  }, walkSize(path));
 }
 
 // The cargo unit of each artifact hash, `<package>::<unit>`, read off `.fingerprint/<package>-<hash>/`, whose fingerprint file
@@ -98,7 +107,9 @@ function listGenerations(dir, hashPattern, units = null) {
 export function planProfile(profile) {
   const plan = [];
   const units = unitsByHash(profile);
+  const linked = stat(profile)?.isSymbolicLink();
   for (const { name, hash } of SUBDIRS) {
+    if (linked && stat(join(profile, name))?.isSymbolicLink()) continue;
     const byUnit = UNIT_KEYED.has(name);
     const items = listGenerations(join(profile, name), hash, byUnit ? units : null);
     for (const it of byUnit ? staleUnits(items) : staleItems(items)) {
