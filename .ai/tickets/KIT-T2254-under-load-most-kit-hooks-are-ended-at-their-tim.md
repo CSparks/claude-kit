@@ -53,11 +53,10 @@ first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ti
 - How many of the 33 hooks of a Bash call could be skipped without running: not counted (all 33 exit 0 silently on a plain `echo`).
 
 ### Handoff
-- **Repo-wide hold, to be confirmed:** a failing held file that is already committed refuses every commit in that repo, by any writer, until it is fixed. The record names no session. It also cannot tell an unjudged commit from a judged or pulled one, so lines pulled into that file since the record are judged too. No open record existed in any repo when checked.
+- A held file committed past an ended `commit-gate` is judged at every later commit until it passes: a commit that includes it is refused, any other passes with one warning line (the coordinator ruled out a repo-wide hold). Lines pulled or written by others into that file since the record's base are judged under the same rule. A push alone does not judge it; that belongs in `commit-gate.mjs` or a pre-push hook.
 - **Maintainer's choice, not built:** the gates that judge a command before an act that cannot be undone (delete, branch switch, public post or push, registry write) can only be made to hold by refusing when ended. A refusal limited to commands that name such an act would be far rarer than the share of calls with any ending; its rate is not measured.
-- A held file committed past an ended `commit-gate` is judged at the next commit that reaches the unchecked step; a push alone does not judge it. Adding it to push belongs in `commit-gate.mjs` or a pre-push hook; `commit-gate.mjs` was held by another agent (KIT-T2252) and was not touched.
 - Next step for the stall: read the `boot, payload, hook, after` numbers of new endings (search the transcripts for `limit and was ended`).
-- `hand-write-detect.test.mjs` on an export of HEAD did not finish in 165 s: 75 lines of results, no failure, not a completed run.
+- `hand-write-detect.test.mjs` is **unverified**: on an export of HEAD it did not finish in 168 s (second attempt, at 16753d2a).
 
 ## History
 - [2026-12-24 09:29] (created) bug — Under load most kit hooks are ended at their time limit and the call passes unchecked, not only pre-write (KIT-T2247 fixed that one).
@@ -66,3 +65,5 @@ first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ti
 - [2026-12-24 10:11] (status) todo → doing
 - [2026-12-24 10:19] (landed) 71213715 An unreadable HEAD records no base, and a commit asks git once per base for slipped files (implements KIT-T2254)
 - [2026-12-24 10:22] (edit) Notes replaced
+- [2026-12-24 10:30] (landed) 16753d2a A held file committed unchecked refuses only a commit that includes it; other commits get one warning line (implements K
+- [2026-12-24 10:34] (edit) Notes replaced
