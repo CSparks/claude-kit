@@ -89,7 +89,7 @@ fn a_live_hold_is_read_and_refused_as_the_javascript_refuses_it() {
     let at = HoldContext { cwd: &cwd, env: &env, kit_root: &root, now_ms: NOW, unreachable: &never };
     let holds = compiling_holds(&file, None, at).expect("holds");
     assert_eq!(holds.len(), 1);
-    assert_eq!(live_holds(&slots.root()).expect("holds").len(), 1);
+    assert_eq!(live_holds(&slots.root(), NOW).expect("holds").len(), 1);
     assert!(!Path::new(&slots.path("slot-2")).exists() && !Path::new(&slots.path("slot-3")).exists());
     let theirs = node(
         "process.env.CLAUDE_KIT_BUILD_SLOT_DIR = input.slots; Date.now = () => input.now;\n\

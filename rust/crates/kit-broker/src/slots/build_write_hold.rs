@@ -11,7 +11,7 @@ use kit_store::tool_writes::writer_session;
 use serde_json::Value;
 
 use super::build_slot_dir::slot_dir;
-use super::build_slot_store::live_holds;
+use super::build_slot_store::{live_holds, UNREADABLE};
 use super::cargo_scope_dirs::{in_scope, scope_via};
 use super::cargo_targets::test_file_unread;
 use super::iso_time::date_parse;
@@ -65,7 +65,15 @@ pub fn is_held_kind(file: &str, at: HoldContext) -> bool {
     is_build_input(&path) && !(at.unreachable)(&path)
 }
 
+/// A hold still being written: nothing is known of it, so it holds every build input.
+fn is_unreadable(hold: &Value) -> bool {
+    hold.get(UNREADABLE).and_then(Value::as_bool) == Some(true)
+}
+
 fn compiles(hold: &Value, path: &str) -> bool {
+    if is_unreadable(hold) {
+        return true;
+    }
     if hold.get("phase").and_then(Value::as_str) == Some(TESTING_PHASE) {
         return false;
     }
@@ -82,7 +90,7 @@ pub fn compiling_holds(file: &str, holds: Option<&[Value]>, at: HoldContext) -> 
     let path = at.resolved(file);
     let live = match holds {
         Some(holds) => holds.to_vec(),
-        None => live_holds(&slot_dir(at.env))?,
+        None => live_holds(&slot_dir(at.env), at.now_ms)?,
     };
     Ok(live.into_iter().filter(|h| compiles(h, &path)).collect())
 }
@@ -95,7 +103,7 @@ fn same_session_agentless(hold_writer: &str, writer: &str) -> bool {
 
 fn is_other_writer(hold: &Value, writer: &str) -> bool {
     let holder = truthy_text(hold.get("writer")).unwrap_or_default();
-    holder != writer && !same_session_agentless(&holder, writer)
+    is_unreadable(hold) || (holder != writer && !same_session_agentless(&holder, writer))
 }
 
 /// The hold of another writer that compiles `file`.
@@ -111,6 +119,9 @@ pub fn hold_starter(hold: &Value) -> String {
 }
 
 pub fn describe_hold(hold: &Value, now_ms: i64) -> String {
+    if is_unreadable(hold) {
+        return format!("a hold record still being written ({})", shown(hold.get("name")));
+    }
     let age = stamp(hold.get("ts")).map_or_else(
         || "NaN".to_string(),
         |ts| ((now_ms - ts) as f64 / MS_PER_SECOND as f64 + 0.5).floor().max(0.0).to_string(),
@@ -121,15 +132,31 @@ pub fn describe_hold(hold: &Value, now_ms: i64) -> String {
     format!("pid {pid}, {age}s, root {cwd}, {command}")
 }
 
-fn plain_wait_command(file: &str, writer: &str, at: HoldContext) -> String {
-    let path = at.resolved(file).replace('\\', "/");
-    let who = if writer.is_empty() { String::new() } else { format!(" --writer \"{writer}\"") };
-    format!("builds --wait \"{path}\"{who} --timeout {MAX_FOREGROUND_WAIT_S} --tool-timeout {HARNESS_FOREGROUND_S}")
+/// What stands where the command would when a name in it is one a shell would read. It repeats neither name.
+const NO_COMMAND: &str = "No command is printed: the file name or writer id holds a character a shell would read. \
+Wait for the file named above with the builds wait verb, quoting its name by hand.";
+
+/// Whether double quotes hold `path` as written.
+fn quotable_path(path: &str) -> bool {
+    path.chars().all(|c| c.is_ascii_alphanumeric() || " /:._-()~".contains(c) || (!c.is_ascii() && c.is_alphabetic()))
 }
 
-/// The one-call wait for `file`, with the writer export the build-wrap gate wants, so a wait run verbatim passes it.
+/// Whether the writer filter of `shimmed_command` leaves `writer` as it is, read from the export it puts before a wait.
+fn quotable_writer(writer: &str, at: HoldContext) -> bool {
+    writer.is_empty()
+        || shimmed_command("builds --wait x", "Bash", "", writer, at.cwd, at.env)
+            .is_some_and(|command| command.contains(&format!("='{writer}';")))
+}
+
+/// The one-call wait for `file`, with the writer export the build-wrap gate wants, so a wait run verbatim passes it. A
+/// name a shell would read gets words instead of a command.
 pub fn build_wait_command(file: &str, writer: &str, at: HoldContext) -> String {
-    let plain = plain_wait_command(file, writer, at);
+    let path = at.resolved(file).replace('\\', "/");
+    if !quotable_path(&path) || !quotable_writer(writer, at) {
+        return NO_COMMAND.to_string();
+    }
+    let who = if writer.is_empty() { String::new() } else { format!(" --writer \"{writer}\"") };
+    let plain = format!("builds --wait \"{path}\"{who} --timeout {MAX_FOREGROUND_WAIT_S} --tool-timeout {HARNESS_FOREGROUND_S}");
     shimmed_command(&plain, "Bash", &shim_dir(at.kit_root), writer, at.cwd, at.env).filter(|c| !c.is_empty()).unwrap_or(plain)
 }
 

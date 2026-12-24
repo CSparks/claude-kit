@@ -4,6 +4,7 @@
 use std::io;
 
 use kit_base::jspath::{self, Style};
+use kit_base::stat_cache::mtime_ms;
 use kit_base::{jsjson, jstext};
 use serde_json::{Map, Value};
 
@@ -29,6 +30,19 @@ pub fn read_rec(path: &str) -> Option<Value> {
     jsjson::parse(&String::from_utf8_lossy(&std::fs::read(path).ok()?)).ok()
 }
 
+/// How long an unreadable record may still be in its writer's hands. A writer puts the whole record down in one write of a
+/// few kilobytes, which takes milliseconds, and the longest stall measured on a loaded machine is 1.7 s (KIT-T2283). Ten
+/// seconds is well past both, and bounds what a writer that died mid-write can hold up.
+pub const HALF_WRITTEN_MS: f64 = 10_000.0;
+
+/// Marks a hold whose record is there, fresh, and cannot be read.
+pub const UNREADABLE: &str = "unreadable";
+
+/// Whether an unreadable record file is young enough to be left alone.
+pub(crate) fn still_being_written(path: &str, now_ms: i64) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| (now_ms as f64 - mtime_ms(&meta)).abs() < HALF_WRITTEN_MS)
+}
+
 /// The names of a directory, in order.
 pub(crate) fn names_in(dir: &str) -> io::Result<Vec<String>> {
     let mut names = Vec::new();
@@ -39,8 +53,9 @@ pub(crate) fn names_in(dir: &str) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// The `slot-<ticket>` holds whose process is alive, oldest first, each `{ name, ...record }`; the others are deleted.
-pub fn live_holds(dir: &str) -> io::Result<Vec<Value>> {
+/// The `slot-<ticket>` holds whose process is alive, oldest first, each `{ name, ...record }`; the others are deleted. A
+/// record that cannot be read yet stays on disk and is returned as `{ name, unreadable: true }`.
+pub fn live_holds(dir: &str, now_ms: i64) -> io::Result<Vec<Value>> {
     std::fs::create_dir_all(dir)?;
     let mut holds: Vec<(String, Value)> = Vec::new();
     for name in names_in(dir)?.into_iter().filter(|n| n.starts_with(SLOT_PREFIX)) {
@@ -54,6 +69,12 @@ pub fn live_holds(dir: &str) -> io::Result<Vec<Value>> {
                 }
                 let ts = hold.get("ts").map_or_else(|| "undefined".to_string(), js_value::string);
                 holds.push((ts, Value::Object(hold)));
+            }
+            None if still_being_written(&path, now_ms) => {
+                let mut hold = Map::new();
+                hold.insert("name".to_string(), Value::from(name));
+                hold.insert(UNREADABLE.to_string(), Value::from(true));
+                holds.push(("undefined".to_string(), Value::Object(hold)));
             }
             _ => {
                 let _ = std::fs::remove_file(&path);

@@ -26,6 +26,8 @@ mod spawn;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
+mod tests_holes;
+#[cfg(test)]
 mod tests_pure;
 #[cfg(test)]
 mod tests_support;

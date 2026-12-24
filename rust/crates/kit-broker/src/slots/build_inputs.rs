@@ -30,7 +30,7 @@ pub fn include_targets(cwd: &str, env: &Env) -> Vec<String> {
 
 pub(crate) fn targets_of(grep_out: &str) -> Vec<String> {
     let mut targets: Vec<String> = Vec::new();
-    for line in grep_out.split('\n') {
+    for line in grep_out.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)) {
         let Some(at) = GREP_LINE.captures(line) else { continue };
         for found in INCLUDE.captures_iter(&at[2]) {
             let dir = jspath::dirname(Style::Posix, &at[1]);

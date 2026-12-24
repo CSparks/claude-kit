@@ -19,7 +19,6 @@ fn command_lines_read_as_the_javascript_reads_them() {
         vec!["test", "--lib", "--test=x", "--", "--all-targets"],
         vec!["+nightly", "check", "--all-targets"],
         vec!["run", "--bin", "z", "--package=q@1.0", "-p=r", "--workspace"],
-        vec!["test", "constructor"],
         vec!["bench"],
         vec!["clippy", "-p"],
         vec![],
@@ -100,7 +99,7 @@ fn stamps_read_and_print_as_the_javascript_does() {
 #[test]
 fn include_targets_resolve_beside_the_file_that_names_them() {
     let out = "src/a/lib.rs:3:include!(\"../gen/x.in\");\nsrc/b.rs:1:  include! ( \"y.inc\" ) include!(\"y.inc\")\nsrc/c.rs:9:include_str!(\"d.txt\")\nsrc/d.rs:2:include!(\"e.rs\");\r\nnot a hit";
-    assert_eq!(targets_of(out), ["src/gen/x.in", "src/y.inc"]);
+    assert_eq!(targets_of(out), ["src/gen/x.in", "src/y.inc", "src/e.rs"]);
 }
 
 fn metadata(root: &str) -> Value {

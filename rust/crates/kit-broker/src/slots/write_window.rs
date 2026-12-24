@@ -11,7 +11,7 @@ use kit_store::hook_limits::LONG_LIMIT_MS;
 use serde_json::{Map, Value};
 
 use super::build_slot_dir::slot_dir;
-use super::build_slot_store::{names_in, read_rec};
+use super::build_slot_store::{names_in, read_rec, still_being_written};
 use super::iso_time::iso_string;
 use super::sha1_hex::sha1_hex;
 use crate::js_value;
@@ -65,7 +65,7 @@ fn number(window: &Value, key: &str) -> f64 {
     js_value::number(window.get(key))
 }
 
-/// The windows still open at `now_ms`; the rest, half written ones included, are deleted.
+/// The windows still open at `now_ms`; the rest are deleted, except a record still being written.
 fn live_windows(now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
     let dir = windows_dir(at);
     std::fs::create_dir_all(&dir)?;
@@ -74,6 +74,7 @@ fn live_windows(now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
         let path = jspath::join(Style::native(), &[&dir, &name]);
         match read_rec(&path) {
             Some(rec) if number(&rec, "until") > now_ms as f64 => live.push(rec),
+            None if still_being_written(&path, now_ms) => {}
             _ => {
                 let _ = std::fs::remove_file(&path);
             }
