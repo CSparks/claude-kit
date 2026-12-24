@@ -1,0 +1,231 @@
+//! The gate's walk over the segments of one call (the `main` of hooks/query-gate.mjs).
+
+use std::sync::LazyLock;
+
+use hook_core::{Answer, Call, Verdict};
+use kit_base::jspath::{self, Style};
+use kit_base::paths::{adopted, git_root};
+use kit_shell::command_lead::from_command_word;
+use kit_shell::command_leads::command_leads;
+use kit_shell::git_subcommand::git_command;
+use kit_shell::js;
+use kit_shell::judges::redirect_operands::without_redirects;
+use kit_shell::judges::search_log::log_search;
+use kit_shell::judges::search_outside::resolved_segments;
+use kit_shell::judges::search_shape::classify_calls;
+use kit_shell::judges::store_search::{file_operands, is_item_path};
+use kit_shell::shell_cwd::command_cwd;
+use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, AMBIGUOUS_MESSAGE};
+use kit_store::exclusions::{exclude_footer, path_excluded};
+use regex::Regex;
+use serde_json::{json, Map, Value};
+
+use crate::awk_program::awk_tool;
+use crate::grep_tool_command::grep_tool_command;
+use crate::index_answerable::Place;
+use crate::judge::{is_store, Block, SEARCH};
+use crate::loop_search::loop_file_variable;
+use crate::one_file_search::fed_file;
+use crate::pipe_tree_search::{piped_tree_msg, piped_tree_search};
+use crate::text::{base_name, pattern, slashed, unquote};
+
+/// The id an error of the whole hook is filed under.
+pub const FAULT_CHECK: &str = "search-shape";
+const DISCOVERY: &str = "source-discovery";
+
+static CD_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)(?:^|[{S};&|(])(?:cd|pushd|set-location|sl)(?-u:\b)"));
+static READ_TOOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:cat|head|tail|type|get-content|gc)$"));
+
+/// What one call of the hook judges.
+pub struct Gate<'a> {
+    pub call: &'a Call,
+    pub root: String,
+    pub q: String,
+    pub graph: String,
+    /// Every segment of the call: a block names the segment that wrote the file it searches.
+    pub command: String,
+    /// The Grep tool's own fields, its pattern read from here and not back out of the rendered `rg` line.
+    pub grep_input: Option<&'a Map<String, Value>>,
+    /// Where the judged segment runs: the session's directory, or the one an earlier `cd` of the command chose.
+    pub segment_cwd: String,
+}
+
+fn command_of(call: &Call) -> Result<String, &'static str> {
+    let input = call.payload.tool_input();
+    if call.payload.tool_name() == "Grep" {
+        return Ok(grep_tool_command(input));
+    }
+    match input.get("command") {
+        None | Some(Value::Null | Value::Bool(false)) => Ok(String::new()),
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(Value::Number(n)) if n.as_f64() == Some(0.0) => Ok(String::new()),
+        Some(_) => Err("the command of the call is not text"),
+    }
+}
+
+fn leads_search(command: &str) -> bool {
+    command_leads(command)
+        .iter()
+        .any(|lead| SEARCH.is_match(&lead.tool) || (lead.tool == "git" && git_command(&lead.args).sub == "grep"))
+}
+
+/// The item file a segment names, "" when none: only a named item FILE feeds a piped search.
+fn reads_item_file(segment: &str) -> String {
+    let words = shell_tokens(segment);
+    let tool = base_name(words.first().map_or("", String::as_str));
+    if !READ_TOOL.is_match(&tool) && tool != "sed" {
+        return String::new();
+    }
+    file_operands(&tool, words.get(1..).unwrap_or_default())
+        .into_iter()
+        .find(|a| is_store(a) && is_item_path(a))
+        .unwrap_or_default()
+}
+
+/// A segment's tool and words with its redirections out.
+pub fn command_words(segment: &str) -> (String, Vec<String>) {
+    let mut words = without_redirects(&shell_tokens(segment));
+    let tool = if words.is_empty() { String::new() } else { awk_tool(base_name(&words.remove(0))) };
+    (tool, words)
+}
+
+impl Gate<'_> {
+    pub fn process_cwd(&self) -> &str {
+        &self.call.cwd
+    }
+
+    pub fn place(&self) -> Place<'_> {
+        Place { q: &self.q, root: &self.root, cwd: &self.segment_cwd, process_cwd: self.process_cwd() }
+    }
+
+    /// The classified search of one segment, or of the Grep tool's input.
+    pub fn call_of(&self, segment: &str) -> Option<Map<String, Value>> {
+        let rows = match self.grep_input {
+            Some(input) => classify_calls("Grep", &Value::Object(input.clone())),
+            None => classify_calls("Bash", &json!({ "command": segment })),
+        };
+        rows.into_iter().next().and_then(|row| match row {
+            Value::Object(map) => Some(map),
+            _ => None,
+        })
+    }
+
+    /// The pattern of the classified search, None when it has none.
+    pub fn pattern_of(&self, segment: &str) -> Option<String> {
+        self.call_of(segment)?.get("pattern")?.as_str().filter(|p| !p.is_empty()).map(str::to_string)
+    }
+
+    fn refuse(&self, rule: &str, searched: &str, text: &str) -> Answer {
+        let mut row = Map::new();
+        row.insert("event".into(), "blocked".into());
+        row.insert("rule".into(), rule.into());
+        row.extend(self.call_of(searched).unwrap_or_default());
+        log_search(&self.root, &row, &self.call.env, self.call.clock);
+        Answer::refuse(format!("{text}{}", exclude_footer(rule, &self.call.transcript())))
+    }
+
+    /// True when a path-like word of the segment is excluded from `id` by a config glob.
+    fn excluded(&self, id: &str, segment: &str) -> bool {
+        js::split_space(segment)
+            .filter(|t| !t.starts_with('-') && t.contains(['\\', '/', '.']))
+            .any(|t| path_excluded(&self.root, id, unquote(t)))
+    }
+
+    /// The directory segment `at` runs in.
+    fn cwd_before(&self, at: usize, shell: &str) -> String {
+        if !CD_WORD.is_match(&self.command) {
+            return self.process_cwd().to_string();
+        }
+        command_cwd(&self.command, self.process_cwd(), Some(at), shell, &self.call.env)
+    }
+
+    /// The repo-relative `.ai/...` directory a `cd` earlier in the command put segment `at` in, "" otherwise.
+    fn store_base(&self, at: usize, shell: &str) -> String {
+        if !CD_WORD.is_match(&self.command) {
+            return String::new();
+        }
+        let cwd = command_cwd(&self.command, self.process_cwd(), Some(at), shell, &self.call.env);
+        let Some((root, cwd)) = jspath::realpath(&self.root).zip(jspath::realpath(&cwd)) else { return String::new() };
+        let rel = slashed(&kit_shell::inert::guard::relative(&root, &cwd));
+        if rel == ".ai" || rel.starts_with(".ai/") { rel } else { String::new() }
+    }
+
+    fn walk(&mut self) -> Verdict {
+        let shell = shell_of_tool(self.call.payload.tool_name());
+        let parts = segments(&self.command, shell);
+        if let Some(found) = parts.ambiguity.as_ref().filter(|_| leads_search(&parts.text)) {
+            return Ok(Answer::refuse(format!(
+                "\nBLOCKED: a search command cannot be judged (retrieval gate). {AMBIGUOUS_MESSAGE}\n  Ambiguous span: {} at character {}, near \"{}\".\n  A single-quoted pattern is never ambiguous in either shell: grep -E 'test result|\"quoted\"|FAILED'.\n{}",
+                found.reason,
+                found.at,
+                found.span,
+                exclude_footer(DISCOVERY, &self.call.transcript())
+            )));
+        }
+        let ambiguous = parts.ambiguous();
+        let laundered = if ambiguous { None } else { piped_tree_search(&parts.parts) };
+        if let Some(piped) = laundered.filter(|p| !self.excluded(DISCOVERY, &p.search)) {
+            let exact = self.code_line(&piped.search, &[])?;
+            return Ok(self.refuse(DISCOVERY, &piped.search, &piped_tree_msg(&piped, &exact, &self.q)));
+        }
+        let resolved = if ambiguous { Vec::new() } else { resolved_segments(&parts, shell) };
+        // The item file and the source file the previous segment read, so a piped search filters it.
+        let (mut from_item, mut from_file) = (String::new(), String::new());
+        let mut loops = Vec::new();
+        let mut previous = String::new();
+        for (at, segment) in parts.parts.iter().enumerate() {
+            let text = resolved.get(at).unwrap_or(&segment.text);
+            // A loop or conditional body (`do tail -n 1 f`) is judged from its command word.
+            let c = js::trim(from_command_word(js::trim(text))).to_string();
+            if c.is_empty() {
+                continue;
+            }
+            let base = self.store_base(at, shell);
+            self.segment_cwd = self.cwd_before(at, shell);
+            let piped = segment.after == "|";
+            let opened = loop_file_variable(&c, if piped { &previous } else { "" });
+            previous.clone_from(&c);
+            if let Some(opened) = opened {
+                loops.push(opened);
+            } else if c == "done" {
+                loops.pop();
+            }
+            let fed = if piped && !from_item.is_empty() && leads_search(&c) {
+                Some(Block { id: "store-grep", msg: self.store_msg(&c, Some(&from_item)) })
+            } else if piped && !from_file.is_empty() {
+                self.fed_verdict(&c, &from_file)
+            } else {
+                None
+            };
+            let verdict = match fed {
+                Some(block) => Some(block),
+                None => self.judge(&c, piped, &base, &loops)?,
+            };
+            from_item = reads_item_file(&c);
+            let (tool, args) = command_words(&c);
+            from_file = fed_file(&tool, &args, self.process_cwd()).filter(|f| !is_store(f)).unwrap_or_default();
+            if let Some(block) = verdict {
+                if !self.excluded(block.id, &c) {
+                    return Ok(self.refuse(block.id, &c, &block.msg));
+                }
+            }
+        }
+        Ok(Answer::pass())
+    }
+}
+
+/// Judges one call.
+pub fn run(call: &Call) -> Verdict {
+    let command = js::trim(&command_of(call)?).to_string();
+    if command.is_empty() {
+        return Ok(Answer::pass());
+    }
+    let root = git_root(call.work_dir(), &call.env);
+    if !adopted(&root) {
+        return Ok(Answer::pass());
+    }
+    let script = |name: &str| jspath::join(Style::native(), &[&call.kit_root, "scripts", name]);
+    let grep_input = (call.payload.tool_name() == "Grep").then(|| call.payload.tool_input());
+    let (q, graph, segment_cwd) = (script("q.mjs"), script("code-graph.mjs"), call.cwd.clone());
+    Gate { call, root, q, graph, command, grep_input, segment_cwd }.walk()
+}

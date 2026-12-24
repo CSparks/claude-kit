@@ -1,0 +1,23 @@
+[
+  {
+    "tool": "PowerShell",
+    "command": "Select-String foo src/a.cpp",
+    "javascript": 0,
+    "rust": 2,
+    "why": "hooks/lib/one-file-search.mjs flagValue returns the first word when the flag is absent, so a file named by position is never seen"
+  },
+  {
+    "tool": "PowerShell",
+    "command": "Select-String -Pattern foo src/a.cpp",
+    "javascript": 0,
+    "rust": 2,
+    "why": "the same: -Path is absent, so the first word is read as the file"
+  },
+  {
+    "tool": "PowerShell",
+    "command": "sls 'fn main' src/lib.rs",
+    "javascript": 0,
+    "rust": 2,
+    "why": "the same through the alias"
+  }
+]
