@@ -5,7 +5,7 @@ use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 
-use crate::registry::Registry;
+use crate::registry::{is_plain_name, Registry};
 
 pub const STORE_ROOTS_DIR: &str = "claude-kit-store-roots";
 
@@ -62,6 +62,9 @@ pub fn store_root_of(name: &str, ai_dir: &str, registry_file: &str) -> String {
     }
     if basename(ai_dir) == ".ai" {
         return dirname(ai_dir);
+    }
+    if !is_plain_name(name) {
+        return String::new();
     }
     let root = join(&[&dirname(registry_file), STORE_ROOTS_DIR, name]);
     let link = join(&[&root, ".ai"]);

@@ -13,12 +13,53 @@ pub const LIVE_WINDOW_MS: f64 = 30.0 * 60.0 * 1000.0;
 const TAIL_BYTES: u64 = 16 * 1024;
 const INTERRUPTED: &str = "[Request interrupted by user";
 
-/// `CLAUDE_HOME`, else `<home>/.claude`.
-pub fn claude_home(env: &Env) -> String {
-    match env.non_empty("CLAUDE_HOME") {
+/// Where agent output lives: the Claude home, and the `claude` folders of the temp folders the harness writes in.
+#[derive(Clone, Debug)]
+pub struct ClaudeDirs {
+    /// `CLAUDE_HOME`, else `<home>/.claude`.
+    pub home: String,
+    temps: Vec<String>,
+}
+
+pub fn claude_home(env: &Env) -> ClaudeDirs {
+    let home = match env.non_empty("CLAUDE_HOME") {
         Some(dir) => dir.to_string(),
         None => jspath::join(Style::native(), &[&env.home_dir(), ".claude"]),
+    };
+    let mut temps = vec![env.temp_dir()];
+    temps.extend(env.non_empty("CLAUDE_CODE_TMPDIR").map(str::to_string));
+    if !env.is_windows() {
+        temps.push("/tmp".into());
     }
+    ClaudeDirs { home, temps }
+}
+
+/// An agent or session id names a file: no separator and no `..`.
+pub fn is_id(id: &str) -> bool {
+    !id.is_empty() && !id.contains("..") && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.@-".contains(&b))
+}
+
+fn agent_id(row: &Value) -> Option<&str> {
+    Some(text(row, "id")).filter(|id| is_id(id))
+}
+
+/// The path with `.` and `..` collapsed and links followed, in the form paths are compared in.
+fn canonical(path: &str) -> String {
+    let collapsed = jspath::resolve(Style::native(), path, &[]);
+    let real = jspath::realpath(&collapsed).unwrap_or(collapsed);
+    let slashed = jspath::slashed(&real);
+    if cfg!(windows) { slashed.to_lowercase() } else { slashed }
+}
+
+/// Is a roster's `outputFile` a local file where agent output lives. A network or device path is never touched.
+fn is_agent_output(path: &str, dirs: &ClaudeDirs) -> bool {
+    if jspath::slashed(path).starts_with("//") || !jspath::is_absolute(Style::native(), path) {
+        return false;
+    }
+    let target = canonical(path);
+    let under = |dir: &str| target.strip_prefix(canonical(dir).trim_end_matches('/')).and_then(|rest| rest.strip_prefix('/'));
+    under(&dirs.home).is_some()
+        || dirs.temps.iter().any(|temp| under(temp).is_some_and(|rest| rest.split('/').next().is_some_and(|first| first.starts_with("claude"))))
 }
 
 fn join(parts: &[&str]) -> String {
@@ -60,33 +101,33 @@ fn mtime(path: &str) -> Option<f64> {
 }
 
 /// Is the agent's transcript in that session's own subagent folder, where a message resumes it from.
-pub fn in_session(row: &Value, session_id: &str, home: &str) -> bool {
-    let id = text(row, "id");
-    !id.is_empty()
-        && !session_id.is_empty()
-        && dirs_in(&join(&[home, "projects"]))
+pub fn in_session(row: &Value, session_id: &str, dirs: &ClaudeDirs) -> bool {
+    let Some(id) = agent_id(row) else {
+        return false;
+    };
+    is_id(session_id)
+        && dirs_in(&join(&[&dirs.home, "projects"]))
             .iter()
             .any(|project| Path::new(&join(&[project, session_id, "subagents", &transcript_name(id)])).exists())
 }
 
 /// Every written transcript of the agent.
-pub fn transcript_paths(row: &Value, home: &str) -> Vec<String> {
-    let id = text(row, "id");
-    let mut paths = if id.is_empty() { Vec::new() } else { subagent_files(id, home) };
+pub fn transcript_paths(row: &Value, dirs: &ClaudeDirs) -> Vec<String> {
+    let mut paths = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, &dirs.home));
     let output = text(row, "outputFile");
-    if !output.is_empty() && fs::metadata(output).is_ok_and(|m| m.len() > 0) {
+    if !output.is_empty() && is_agent_output(output, dirs) && fs::metadata(output).is_ok_and(|m| m.len() > 0) {
         paths.push(output.to_string());
     }
     paths
 }
 
 /// The newest modification time among the transcripts.
-pub fn last_activity_ms(row: &Value, home: &str) -> Option<f64> {
-    transcript_paths(row, home).iter().map(|p| mtime(p).unwrap_or(0.0)).reduce(f64::max)
+pub fn last_activity_ms(row: &Value, dirs: &ClaudeDirs) -> Option<f64> {
+    transcript_paths(row, dirs).iter().map(|p| mtime(p).unwrap_or(0.0)).reduce(f64::max)
 }
 
-pub fn is_live(row: &Value, now_ms: i64, home: &str) -> bool {
-    last_activity_ms(row, home).is_some_and(|last| now_ms as f64 - last <= LIVE_WINDOW_MS)
+pub fn is_live(row: &Value, now_ms: i64, dirs: &ClaudeDirs) -> bool {
+    last_activity_ms(row, dirs).is_some_and(|last| now_ms as f64 - last <= LIVE_WINDOW_MS)
 }
 
 /// The non-blank lines of the file's last 16 KiB.
@@ -126,9 +167,8 @@ fn has_message(entry: &Value) -> bool {
 
 /// True when the freshest subagent transcript ends on the harness's interruption turn. The last entry carrying a
 /// message decides; a torn or oversized last line reads as not stopped.
-pub fn stopped_by_harness(row: &Value, home: &str) -> bool {
-    let id = text(row, "id");
-    let files = if id.is_empty() { Vec::new() } else { subagent_files(id, home) };
+pub fn stopped_by_harness(row: &Value, dirs: &ClaudeDirs) -> bool {
+    let files = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, &dirs.home));
     let mut freshest: Option<(f64, &String)> = None;
     for file in &files {
         let Some(at) = mtime(file) else {

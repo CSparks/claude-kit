@@ -43,7 +43,7 @@ fn files(dir: &str) -> BTreeMap<String, String> {
 }
 
 fn fixture_store(root: &str) {
-    let config = "capture:\n  mode: \"warn\"\n  signals:\n    - 'fix\\b'\n    - \"add \\w+\"\nlegacy_dir: ./old/ # retired\nwatch_repos: [ '../a', \"b\" ,]\nuat:\n  note: x\n  default: none\nwrite_policy:\n  forbidden:\n    - glob: \"**/*.ts\"\n      reason: 'RG-D022: no'\n    - glob: a?.js\n";
+    let config = "capture:\n  mode: \"warn\"\n  signals:\n    - 'fix\\b'\n    - \"add \\w+\"\nlegacy_dir: ./old/ # retired\nwatch_repos: [ '../a', \"b\" , //host/share ,]\nuat:\n  note: x\n  default: none\nwrite_policy:\n  forbidden:\n    - glob: \"**/*.ts\"\n      reason: 'RG-D022: no'\n    - glob: a?.js\n";
     put(&join(&[root, ".ai", "config.yml"]), config);
     put(&join(&[root, ".ai", "lineage.yml"]), "- name: 'engine'\r\n  role: base\r\n  url: \"http://x\"\r\n  other: y\r\n- name: b\r\n");
     put(&join(&[root, ".claude-kit-ignore.yaml"]), "# c\nmagic:\n  - 'src/**' # why\n\t- a.rs\n\"*\":\n  - b/**\n");
@@ -138,7 +138,12 @@ fn share_one_agrees_with_the_javascript() {
     let hits: Vec<Vec<bool>> = probes.iter().map(|p| capture.signals.iter().map(|s| s.is_match(p).unwrap()).collect()).collect();
     same("capture", json!([capture.enabled, capture.mode, hits]));
     same("legacy", json!(config::legacy_dir(&rust.root)));
-    same("watch", json!(config::watch_repos(&rust.root)));
+    // The JavaScript's answer without the entries listed as deliberate differences.
+    let differences: Vec<Value> = serde_json::from_str(include_str!("differences.json")).unwrap();
+    let refused = |name: &Value| differences.iter().any(|d| d["function"] == "watchRepos" && &d["input"] == name);
+    let watched: Vec<&Value> = expected["watch"].as_array().unwrap().iter().filter(|name| !refused(name)).collect();
+    assert!(watched.len() < expected["watch"].as_array().unwrap().len(), "the listed difference is exercised");
+    assert_eq!(json!(config::watch_repos(&rust.root)), json!(watched), "watch");
     same("lineage", config::read_lineage(&rust.root).iter().map(|l| json!({ "name": l.name, "role": l.role, "note": l.note, "url": l.url, "path": l.path })).collect());
     same("uat", json!(config::uat_default(&rust.root)));
     same("policy", write_policy::load_write_policy(&rust.root).iter().map(|e| json!({ "glob": e.glob, "reason": e.reason })).collect());

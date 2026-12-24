@@ -120,11 +120,27 @@ pub fn write_registry(path: &str, reg: &Registry) -> std::io::Result<()> {
     written
 }
 
+/// Can a project name be one folder under the data root: no separator, not `.` or `..`.
+pub fn is_plain_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\\', ':'])
+}
+
+/// A refusal naming the command that does the change on purpose; the command is left out when a name or path in it could
+/// be read by a shell as more than text.
+fn with_command(line: String, set_command: &str, arguments: &str, values: &[&str]) -> String {
+    let safe = values.iter().all(|v| !v.contains(['"', '$', '`', '&', '|', ';', '<', '>', '%', '!', '\n', '\r']));
+    if safe {
+        format!("{line} on purpose: node \"{set_command}\" {arguments}")
+    } else {
+        format!("{line} on purpose, run registry-set.mjs with the values typed by hand")
+    }
+}
+
 /// One project's `.ai` store directory, or an empty string when it has none. The one holding a config.yml wins,
 /// preferring the repo's.
 pub fn project_ai_dir(name: &str, reg: &Registry) -> String {
     let repo_ai = reg.project(name).map(|repo| join(&[repo, ".ai"]));
-    let central_ai = reg.data_root().map(|root| join(&[root, "projects", name]));
+    let central_ai = reg.data_root().filter(|_| is_plain_name(name)).map(|root| join(&[root, "projects", name]));
     let has_config = |dir: &&String| Path::new(&join(&[dir, "config.yml"])).exists();
     if let Some(dir) = repo_ai.as_ref().filter(has_config) {
         return dir.clone();
@@ -198,16 +214,16 @@ fn conflict_with(reg: &Registry, record: &Record) -> Option<String> {
     let Record { name, repo_root, set_command, .. } = record;
     if let (Some(given), Some(known)) = (record.data_root.filter(|d| !d.is_empty()), reg.data_root()) {
         if !same_dir(given, known) {
-            return Some(format!(
-                "registry: this repo's .ai leads to data repo {given} but the registry names {known}; nothing recorded. To change it on purpose: node \"{set_command}\" data-root \"{given}\""
-            ));
+            let line = format!("registry: this repo's .ai leads to data repo {given} but the registry names {known}; nothing recorded. To change it");
+            return Some(with_command(line, set_command, &format!("data-root \"{given}\""), &[given]));
         }
     }
     let known = reg.project(name)?;
     (!same_dir(known, repo_root) && jspath::realpath(known).is_some()).then(|| {
-        format!(
-            "registry: project {name} is recorded at {known} and this repo is {repo_root}; nothing recorded. To move it on purpose: node \"{set_command}\" project {name} \"{repo_root}\""
-        )
+        let line = format!("registry: project {name} is recorded at {known} and this repo is {repo_root}; nothing recorded. To move it");
+        let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+        let values: &[&str] = if plain { &[repo_root] } else { &["\""] };
+        with_command(line, set_command, &format!("project {name} \"{repo_root}\""), values)
     })
 }
 
@@ -219,6 +235,9 @@ pub fn record_project(record: &Record, env: &Env) -> Option<String> {
     }
     if env.non_empty(REGISTRY_ENV).is_none() && is_temp_checkout(repo_root, &env.temp_dir()) {
         return None;
+    }
+    if !is_plain_name(name) {
+        return Some(format!("registry: project name {name} is not one folder name; nothing recorded"));
     }
     let mut reg = read_registry(registry);
     if reg.unreadable {

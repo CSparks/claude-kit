@@ -1,8 +1,10 @@
 //! A project's declaration of files an agent must never write (hooks/lib/write-policy.mjs):
 //! `write_policy: forbidden: - glob: ... reason: ...` in `.ai/config.yml`.
 
-use crate::config::read_ai;
-use crate::exclusions::glob_to_regexp;
+use regex::RegexBuilder;
+
+use crate::config::read_ai_checked;
+use crate::exclusions::{glob_to_regexp, true_forms, FOLDS_CASE};
 use crate::js::{pattern, DOT};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -11,10 +13,14 @@ pub struct Forbidden {
     pub reason: String,
 }
 
-/// The forbidden entries; empty for an unreadable or malformed block.
+const UNREADABLE: &str = "the write policy in .ai/config.yml cannot be read, so every write is refused until it can";
+
+/// The forbidden entries; empty for no config or a malformed block. A config that cannot be read forbids everything.
 pub fn load_write_policy(root: &str) -> Vec<Forbidden> {
-    let Some(text) = read_ai(root, "config.yml") else {
-        return Vec::new();
+    let text = match read_ai_checked(root, "config.yml") {
+        Ok(Some(text)) => text,
+        Ok(None) => return Vec::new(),
+        Err(_) => return vec![Forbidden { glob: "**".into(), reason: UNREADABLE.into() }],
     };
     let block = pattern!(r"(?m)^write_policy:[ \t]*\r?\n((?:[ \t]+[^\n\r\x{2028}\x{2029}]*\r?\n?)*)");
     let Some(block) = block.captures(&text).and_then(|c| c.get(1)) else {
@@ -37,7 +43,14 @@ pub fn load_write_policy(root: &str) -> Vec<Forbidden> {
     entries
 }
 
-/// The first entry whose glob matches the repo-relative path.
-pub fn forbidden_by<'a>(entries: &'a [Forbidden], rel: &str) -> Option<&'a Forbidden> {
-    entries.iter().find(|e| glob_to_regexp(&e.glob).is_some_and(|re| re.is_match(rel)))
+/// The first entry whose glob matches the repo-relative path under any of its names: as given, with `..` collapsed, by
+/// real path, and in any letter case where the filesystem ignores it.
+pub fn forbidden_by<'a>(entries: &'a [Forbidden], root: &str, rel: &str) -> Option<&'a Forbidden> {
+    let mut names = vec![rel.to_string()];
+    names.extend(true_forms(root, rel));
+    entries.iter().find(|e| {
+        glob_to_regexp(&e.glob)
+            .and_then(|re| RegexBuilder::new(re.as_str()).case_insensitive(FOLDS_CASE).build().ok())
+            .is_some_and(|re| names.iter().any(|name| re.is_match(name)))
+    })
 }

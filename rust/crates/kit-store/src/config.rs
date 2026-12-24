@@ -9,8 +9,16 @@ use crate::js::{self, pattern, DOT};
 
 /// The repo's `.ai/<name>` as Node reads it, or None.
 pub(crate) fn read_ai(root: &str, name: &str) -> Option<String> {
-    let bytes = std::fs::read(Path::new(root).join(".ai").join(name)).ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    read_ai_checked(root, name).ok().flatten()
+}
+
+/// `read_ai` for a gate: `Ok(None)` only when there is no such file, an error when one is there and cannot be read.
+pub(crate) fn read_ai_checked(root: &str, name: &str) -> std::io::Result<Option<String>> {
+    match std::fs::read(Path::new(root).join(".ai").join(name)) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// A list of regex sources compiled case-insensitively; a bad pattern is skipped.
@@ -81,11 +89,13 @@ pub(crate) fn unquote(text: &str) -> &str {
     text.strip_suffix(['"', '\'']).unwrap_or(text)
 }
 
-/// Extra repos, relative to the repo root, whose working-tree state a resume also shows.
+/// Extra repos, relative to the repo root, whose working-tree state a resume also shows. A network or device path is
+/// refused: the list is repo content, and reading it would reach another machine.
 pub fn watch_repos(root: &str) -> Vec<String> {
     let text = read_ai(root, "config.yml").unwrap_or_default();
+    let local = |s: &String| !s.is_empty() && !s.replace('\\', "/").starts_with("//") && !s.contains("://");
     pattern!(r"watch_repos:[ \t]*\[([^\]]*)\]").captures(&text).map_or_else(Vec::new, |found| {
-        found[1].split(',').map(|s| unquote(jstext::trim(s)).to_string()).filter(|s| !s.is_empty()).collect()
+        found[1].split(',').map(|s| unquote(jstext::trim(s)).to_string()).filter(local).collect()
     })
 }
 

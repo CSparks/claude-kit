@@ -2,11 +2,13 @@
 //! repo degrades to None or empty.
 
 use std::fs::{self, File, FileTimes};
+use std::io::Read;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kit_base::jspath::{self, Style};
-use kit_base::{exec, jstext, stat_cache, Env};
+use kit_base::{jstext, stat_cache, Env};
 
 use crate::js::{pattern, DOT};
 
@@ -18,10 +20,52 @@ pub const WIP_FILES: usize = 12;
 pub const WIP_COMMITS: usize = 10;
 const UNPUSHED_LINE_MAX: usize = 140;
 
-fn git(repo: &str, args: &[&str], env: &Env) -> String {
-    let mut all = vec!["-C", repo];
-    all.extend_from_slice(args);
-    jstext::trim(&exec::git(&all, repo, env)).to_string()
+const CALL_LIMIT: Duration = Duration::from_secs(30);
+
+/// A git command that asks nobody for anything, takes no index lock and works on the repository `-C` names: an inherited
+/// `GIT_DIR` would outrank it, and a bare repository is not discovered.
+fn command(repo: &str, args: &[&str], env: &Env) -> Command {
+    let mut command = Command::new("git");
+    command.args(["-c", "safe.bareRepository=explicit", "-C", repo]).args(args).env_clear().envs(env.iter()).current_dir(repo);
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"] {
+        command.env_remove(name);
+    }
+    command.env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0").env("GCM_INTERACTIVE", "never");
+    command.stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+/// The trimmed output, or empty when git failed, could not start or passed its time limit.
+pub(crate) fn git(repo: &str, args: &[&str], env: &Env) -> String {
+    let Ok(mut child) = command(repo, args, env).stdout(Stdio::piped()).spawn() else {
+        return String::new();
+    };
+    let Some(mut pipe) = child.stdout.take() else {
+        return String::new();
+    };
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = pipe.read_to_end(&mut bytes).is_ok();
+        // The receiver is gone when the limit passed first.
+        let _ = send.send(read.then_some(bytes));
+    });
+    let answer = receive.recv_timeout(CALL_LIMIT);
+    if answer.is_err() {
+        // The child this function started, and no other.
+        let _ = child.kill();
+    }
+    let ok = child.wait().is_ok_and(|status| status.success());
+    match answer {
+        Ok(Some(bytes)) if ok => jstext::trim(&String::from_utf8_lossy(&bytes)).to_string(),
+        _ => String::new(),
+    }
 }
 
 fn lines(text: &str) -> Vec<String> {
@@ -92,16 +136,7 @@ pub fn stamp_fetch(repo: &str, now_ms: i64, env: &Env, kit_root: &str) {
 
 /// `git fetch --quiet`, ended at its time limit; offline, slow and remote-less all pass quietly.
 fn fetch(repo: &str, env: &Env) {
-    let mut command = Command::new("git");
-    command.args(["-C", repo, "fetch", "--quiet"]).env_clear().envs(env.iter()).current_dir(repo);
-    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    let Ok(mut child) = command.spawn() else {
+    let Ok(mut child) = command(repo, &["fetch", "--quiet"], env).stdout(Stdio::null()).spawn() else {
         return;
     };
     let started = Instant::now();

@@ -4,8 +4,9 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use kit_base::jspath::{self, Style};
 use kit_base::jstext;
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 
 use crate::block_triage::triage_text;
 use crate::config::unquote;
@@ -85,14 +86,59 @@ pub fn rel_for_glob(root: &str, file_path: &str) -> String {
     rel.strip_prefix("./").or_else(|| rel.strip_prefix('/')).unwrap_or(rel).to_string()
 }
 
-/// Does the path match a glob under `check_id` or the catch-all `*` / `all`?
+/// Do the filesystem's names ignore letter case.
+pub(crate) const FOLDS_CASE: bool = cfg!(any(windows, target_os = "macos"));
+
+/// The real path of the nearest existing ancestor of `full`, with the rest of `full` after it.
+fn real_path(full: &str) -> Option<String> {
+    let mut dir = full.to_string();
+    loop {
+        if let Some(real) = jspath::realpath(&dir) {
+            return Some(format!("{}{}", jspath::slashed(&real).trim_end_matches('/'), &jspath::slashed(full)[dir.len()..]));
+        }
+        let parent = jspath::dirname(Style::native(), &dir);
+        if parent == dir || !full.starts_with(&parent) {
+            return None;
+        }
+        dir = parent;
+    }
+}
+
+/// The other names a path has under `root`: with `.` and `..` collapsed, and by real path when that stays inside the
+/// root. A root or path that is not absolute has only the first.
+pub(crate) fn true_forms(root: &str, file_path: &str) -> Vec<String> {
+    if !jspath::is_absolute(Style::native(), root) {
+        return Vec::new();
+    }
+    let full = jspath::resolve(Style::native(), root, &[file_path]);
+    let mut forms = vec![rel_for_glob(root, &full)];
+    let real = real_path(&full).zip(jspath::realpath(root));
+    if let Some((target, base)) = real {
+        let rel = rel_for_glob(&base, &target);
+        if rel != jspath::slashed(&target) {
+            forms.push(rel);
+        }
+    }
+    forms
+}
+
+/// Does the path match a glob under `check_id` or the catch-all `*` / `all`? An exclusion exempts, so every name the
+/// path has must be covered: `docs/../src/a.rs` is not under `docs/`.
 pub fn path_excluded(root: &str, check_id: &str, file_path: &str) -> bool {
     let config = load_ignore_config(root);
-    let rel = rel_for_glob(root, file_path);
-    [check_id, "*", "all"]
+    let globs: Vec<Regex> = [check_id, "*", "all"]
         .iter()
         .flat_map(|id| config.iter().filter(move |(k, _)| k == id).flat_map(|(_, globs)| globs))
-        .any(|glob| glob_to_regexp(glob).is_some_and(|re| re.is_match(&rel)))
+        .filter_map(|glob| glob_to_regexp(glob))
+        .collect();
+    let given = rel_for_glob(root, file_path);
+    // A real path carries the letter case on disk, so where the filesystem ignores case the other names ignore it too.
+    let folded: Vec<Regex> = globs
+        .iter()
+        .filter_map(|re| RegexBuilder::new(re.as_str()).case_insensitive(FOLDS_CASE).build().ok())
+        .collect();
+    globs.iter().any(|re| re.is_match(&given))
+        && true_forms(root, file_path).iter().all(|rel| folded.iter().any(|re| re.is_match(rel)))
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

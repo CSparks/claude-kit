@@ -71,6 +71,21 @@ fn read_entry(file: &str) -> Option<Entry> {
     read_entry_checked(file, false).ok().flatten()
 }
 
+const REREADS: u32 = 3;
+const REREAD_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// The entry a write is about to replace. A file caught half-written is read again, so the writer does not drop what it
+/// holds; one that stays unreadable is replaced, which heals it.
+fn previous_entry(file: &str) -> Option<Entry> {
+    for _ in 0..REREADS {
+        match read_entry_checked(file, true) {
+            Ok(entry) => return entry,
+            Err(_) => std::thread::sleep(REREAD_PAUSE),
+        }
+    }
+    read_entry(file)
+}
+
 fn list(dir: &str) -> std::io::Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -200,7 +215,7 @@ impl Holders {
             return;
         }
         let file = self.entry_file(beat.tree, beat.session);
-        let prev = read_entry(&file);
+        let prev = previous_entry(&file);
         let prev = prev.as_ref();
         let refused: Vec<Value> =
             prev.map(|p| strings(p, "refused")).unwrap_or_default().into_iter().filter(|f| f.as_str() != Some(beat.edited)).collect();
@@ -225,7 +240,7 @@ impl Holders {
             return;
         }
         let file = self.entry_file(tree, session);
-        let mut entry = read_entry(&file).unwrap_or_else(|| {
+        let mut entry = previous_entry(&file).unwrap_or_else(|| {
             let mut fresh = Map::new();
             fresh.insert("tree".into(), tree.into());
             fresh.insert("session".into(), session.into());
@@ -321,6 +336,20 @@ impl Holders {
         let _: Result<(), Error> = release();
     }
 
+    /// `release_agent` confined to the named checkouts.
+    pub fn release_agent_in(&self, agent: &str, trees: &[String]) {
+        if agent.is_empty() {
+            return;
+        }
+        for dir in trees.iter().flat_map(|tree| [self.tree_dir(tree), self.claim_tree_dir(tree)]) {
+            // A folder that is not there holds nothing.
+            let _ = each_file(&dir, |file| match read_entry(file) {
+                Some(e) if text(&e, "agent") == agent => remove(file),
+                _ => Ok(()),
+            });
+        }
+    }
+
     /// Every hold and claim of the agent named by `id`: the full id, or a prefix of at least eight characters.
     pub fn agent_entries(&self, id: &str) -> Vec<AgentEntry> {
         let mut found = Vec::new();
@@ -360,7 +389,7 @@ impl Holders {
         }
         let name = file_name(&format!("{}.{}", claim.session, claim.agent));
         let file = join(&[&self.claim_tree_dir(claim.tree), &name]);
-        let prev = read_entry(&file).unwrap_or_default();
+        let prev = previous_entry(&file).unwrap_or_default();
         let mut claims = object(&prev, "claims");
         claims.shift_remove(claim.rel);
         claims.insert(claim.rel.into(), claim.head.into());

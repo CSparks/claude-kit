@@ -1,0 +1,15 @@
+[
+  { "function": "watchRepos", "input": "//host/share", "why": "a network path in repo content is refused, not read" },
+  { "function": "watchRepos", "input": "\\\\host\\share", "why": "a network path in repo content is refused, not read" },
+  { "function": "forbiddenBy", "input": "docs/../src/a.ts", "why": "judged as src/a.ts; also by real path and, on Windows and macOS, in any letter case" },
+  { "function": "loadWritePolicy", "input": "a config.yml that is there and cannot be read", "why": "forbids everything; the JavaScript forbids nothing" },
+  { "function": "checkoutHolder", "input": "an entry file caught half-written by a writer", "why": "read again before it is replaced, so held files are not dropped" },
+  { "function": "transcriptVerdict", "input": "a last entry that only quotes a usage-limit notice", "why": "KIT-T2298: dead by usage limit only when the last entry is the harness's own API error notice" },
+  { "function": "pathExcluded", "input": "docs/../src/a.rs", "why": "an exclusion covers every name of a path or none" },
+  { "function": "frameworkStoreRoot", "input": "a submodule with a registered project's name and another origin", "why": "identity by folder name" },
+  { "function": "reconcileAgents", "input": "targetRoot outside the machine's checkouts", "why": "no git runs there; holds are released in this project's checkouts only" },
+  { "function": "transcriptPaths", "input": "outputFile outside the Claude home and the temp claude folders, or an id with a separator", "why": "a path from a file, used unchecked" },
+  { "function": "projectAiDir", "input": "../x", "why": "a project name is one folder" },
+  { "function": "recordProject", "input": "an unreadable registry, or a name a shell could run", "why": "the JavaScript writes over the registry, and prints a runnable command unescaped" },
+  { "function": "gitState", "input": "a repository that prompts or hangs", "why": "git asks nobody, ignores an inherited GIT_DIR and ends after 30 s" }
+]
