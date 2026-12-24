@@ -3,6 +3,8 @@
 //! fails in the crate; this delivers it to the writer named in it on that writer's next tool call, once per marker.
 //! It starts no program and runs no build.
 
+mod untold;
+
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_file_rules::broken_crates::{culprit_text, Markers};
 use kit_base::paths;
@@ -32,7 +34,7 @@ impl Check for BrokenCrateNotice {
         let writer = writer_id(session, &call.agent());
         let markers = Markers::of(&call.env);
         // The markers are read first: with none for this writer, the repo is not looked for.
-        let told = markers.broken_for(&writer, call.clock.now_ms);
+        let told = untold::broken_for(&markers, &writer, call.clock.now_ms);
         if told.is_empty() {
             return Ok(Answer::pass());
         }
