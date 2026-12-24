@@ -95,11 +95,16 @@ fn pointer_name(text: &str) -> Option<&str> {
     })
 }
 
-/// The `.claude-project` pointer's name, else the folder's name.
+/// True for a name that is one folder below wherever it is joined: no separator, drive, control character, `.` or `..`.
+fn is_plain_component(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.chars().any(|c| matches!(c, '/' | '\\' | ':') || c.is_control())
+}
+
+/// The `.claude-project` pointer's name when it is one plain path component, else the folder's name.
 pub fn project_name(root: &str) -> String {
     if let Ok(bytes) = std::fs::read(join(&[root, ".claude-project"])) {
-        if let Some(name) = pointer_name(&String::from_utf8_lossy(&bytes)) {
-            return jstext::trim(name).to_string();
+        if let Some(name) = pointer_name(&String::from_utf8_lossy(&bytes)).map(jstext::trim).filter(|n| is_plain_component(n)) {
+            return name.to_string();
         }
     }
     jspath::basename(Style::native(), root).to_string()

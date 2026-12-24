@@ -167,22 +167,53 @@ fn markdown_files_come_in_the_order_node_lists_them() {
     assert_eq!(common::node(script, &json!(dir)), json!(ours));
 }
 
-/// Two faults of the JavaScript, kept: a `.git` holding only `HEAD` counts as a repo, and a pointer name is used as is.
+/// KIT-T2292: a `.git` git does not accept is no repo of its own.
 #[test]
-fn the_kept_faults_are_the_javascripts_own() {
+fn a_git_folder_git_refuses_is_not_a_repo() {
     let scratch = Scratch::new();
-    scratch.write("bare/.git/HEAD", "ref: refs/heads/main\n");
-    scratch.write("named/.claude-project", "project: ../x\n");
-    let script = r#"
-      const { repoTop } = await import('./hooks/lib/repo-fs.mjs');
-      const { projectName } = await import('./hooks/lib/paths.mjs');
-      console.log(JSON.stringify([repoTop(input.bare), projectName(input.named)]));
-    "#;
-    let (bare, named) = (scratch.at("bare"), scratch.at("named"));
-    let ours = json!([repo_top(&bare, &Env::from_process()), paths::project_name(&named)]);
-    assert_eq!(common::node(script, &json!({ "bare": bare, "named": named })), ours);
-    assert_eq!(ours, json!([slashed(&bare), "../x"]));
-    assert_eq!(git(&bare, &["rev-parse", "--show-toplevel"]), "");
+    let env = Env::from_process();
+    let outer = scratch.folder("outer");
+    init_repo(&outer);
+    scratch.write("outer/bare/.git/HEAD", "ref: refs/heads/main\n");
+    scratch.write("outer/junk/.git/HEAD", "nothing");
+    scratch.folder("outer/junk/.git/objects");
+    scratch.folder("outer/junk/.git/refs");
+    for name in ["outer/bare", "outer/junk"] {
+        let dir = scratch.at(name);
+        assert_eq!(repo_top(&dir, &env), None, "{name}");
+        assert_eq!(paths::git_root(&dir, &env), git(&dir, &["rev-parse", "--show-toplevel"]), "{name}");
+        assert_eq!(paths::git_root(&dir, &env), slashed(&outer), "{name}");
+    }
+}
+
+/// KIT-T2292, the harmless shape: a `.git` folder or file git does accept, a linked work tree's among them.
+#[test]
+fn a_git_folder_git_accepts_is_still_a_repo() {
+    let scratch = Scratch::new();
+    let env = Env::from_process();
+    let main = scratch.folder("main");
+    init_repo(&main);
+    assert_eq!(repo_top(&main, &env), Some(slashed(&main)), "a repo with no commit");
+    commit(&main, "one.txt");
+    let linked = scratch.at("linked");
+    git(&main, &["worktree", "add", "-q", "--detach", &linked]);
+    assert_eq!(repo_top(&linked, &env), Some(git(&linked, &["rev-parse", "--show-toplevel"])));
+    assert_eq!(head_commit(&linked), git(&linked, &["rev-parse", "HEAD"]));
+}
+
+/// KIT-T2293: a pointer name that is not one plain component gives the folder's name.
+#[test]
+fn a_pointer_that_leaves_its_folder_is_not_used() {
+    let scratch = Scratch::new();
+    let root = scratch.folder("named");
+    for bad in ["../x", "..", ".", "a/b", r"a\b", "C:x", "/abs", "a\tb"] {
+        scratch.write("named/.claude-project", &format!("project: {bad}\n"));
+        assert_eq!(paths::project_name(&root), "named", "{bad:?}");
+    }
+    for good in ["x", "my.project", "..hidden", "two words"] {
+        scratch.write("named/.claude-project", &format!("project: {good}\n"));
+        assert_eq!(paths::project_name(&root), good);
+    }
 }
 
 #[test]

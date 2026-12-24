@@ -37,14 +37,35 @@ fn gitdir_target(text: &str) -> Option<&str> {
     None
 }
 
+/// The folder holding the objects and refs of `git_dir`: the one its `commondir` names (a linked work tree), else itself.
+fn common_dir_of(git_dir: &str) -> String {
+    let shared = jstext::trim(&read(&join(&[git_dir, "commondir"]))).to_string();
+    if shared.is_empty() { git_dir.to_string() } else { resolve(git_dir, &shared) }
+}
+
+/// True for a `HEAD` git accepts: a link or `ref:` into `refs/`, or an object name.
+fn is_head(file: &str) -> bool {
+    if let Ok(target) = fs::read_link(file) {
+        return jspath::slashed(&target.to_string_lossy()).starts_with("refs/");
+    }
+    let text = read(file);
+    match text.strip_prefix("ref:") {
+        Some(reference) => reference.trim_start().starts_with("refs/"),
+        None => text.len() >= 40 && text.bytes().take(40).all(|b| b.is_ascii_hexdigit()),
+    }
+}
+
+/// What git asks of a git directory: a valid `HEAD`, and `objects` and `refs` folders.
+fn is_git_dir(dir: &str) -> bool {
+    let common = common_dir_of(dir);
+    is_head(&join(&[dir, "HEAD"])) && ["objects", "refs"].iter().all(|name| Path::new(&join(&[&common, name])).is_dir())
+}
+
 /// The git directory of the work tree `top`: its `.git` folder, or the folder a `.git` file points at.
 fn git_dir_of(top: &str) -> Option<String> {
     let marker = join(&[top, ".git"]);
-    if fs::metadata(&marker).ok()?.is_dir() {
-        return Path::new(&join(&[&marker, "HEAD"])).exists().then_some(marker);
-    }
-    let dir = resolve(top, gitdir_target(&read(&marker))?);
-    Path::new(&join(&[&dir, "HEAD"])).exists().then_some(dir)
+    let dir = if fs::metadata(&marker).ok()?.is_dir() { marker } else { resolve(top, gitdir_target(&read(&marker))?) };
+    is_git_dir(&dir).then_some(dir)
 }
 
 fn inside_git_dir(path: &str) -> bool {
@@ -83,8 +104,7 @@ fn head_text(top: &str) -> String {
     let Some(git_dir) = git_dir_of(top) else { return String::new() };
     let head = jstext::trim(&read(&join(&[&git_dir, "HEAD"]))).to_string();
     let Some(reference) = head.strip_prefix("ref: ") else { return head };
-    let shared = jstext::trim(&read(&join(&[&git_dir, "commondir"]))).to_string();
-    let refs_dir = if shared.is_empty() { git_dir } else { resolve(&git_dir, &shared) };
+    let refs_dir = common_dir_of(&git_dir);
     let loose = jstext::trim(&read(&join(&[&refs_dir, reference]))).to_string();
     if !loose.is_empty() {
         return loose;
