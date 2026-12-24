@@ -64,11 +64,27 @@ fn hands_on(line: &[u16]) -> bool {
     quote != 0
 }
 
+/// True when what stands after a here-string's closer can take it: the rest of its logical line hands text on, or the
+/// next line opens with a pipe.
+fn takes_on(cmd: &[u16], end: usize) -> bool {
+    let continued = |newline: usize| {
+        let before = js::slice(cmd, end, newline);
+        let before = before.strip_suffix(&[u(b'\r')]).unwrap_or(before);
+        before.last() == Some(&u(b'`'))
+    };
+    let mut stop = end;
+    while stop < cmd.len() && !(js::is(cmd, stop, b'\n') && !continued(stop)) {
+        stop += 1;
+    }
+    let next = js::string(js::slice(cmd, stop, cmd.len()));
+    hands_on(js::slice(cmd, end, stop)) || next.trim_start().starts_with('|')
+}
+
 /// True when the text ends inside a group, a substitution or a compound command.
-fn in_open_construct(head: &[u16]) -> bool {
+fn in_open_construct(head: &[u16], shell: &str) -> bool {
     let (mut brackets, mut braces, mut compounds) = (0i64, 0i64, 0i64);
     let mut command_start = true;
-    for token in lex(&js::string(head), LexOptions::shell("bash")).tokens {
+    for token in lex(&js::string(head), LexOptions::shell(shell)).tokens {
         match token.kind {
             TokenKind::Open => brackets += 1,
             TokenKind::Close => brackets -= 1,
@@ -207,7 +223,10 @@ fn cut(cmd: &[u16], powershell: bool) -> Option<Vec<u16>> {
         }
         if powershell && c == u(b'@') && prev.is_none_or(js::is_space_unit) {
             if let Some(end) = here_string_end(cmd, i) {
-                if reads_as_data(js::slice(&out, line_start, out.len())) {
+                if reads_as_data(js::slice(&out, line_start, out.len()))
+                    && !takes_on(cmd, end)
+                    && !in_open_construct(&out, "powershell")
+                {
                     out.extend([u(b'\''), u(b'\'')]);
                     i = end;
                     continue;
@@ -221,7 +240,7 @@ fn cut(cmd: &[u16], powershell: bool) -> Option<Vec<u16>> {
                 if !piped
                     && reads_as_data(js::slice(&out, line_start, out.len()))
                     && !hands_on(logical_line(cmd, i))
-                    && !in_open_construct(&out)
+                    && !in_open_construct(&out, "bash")
                 {
                     out.extend_from_slice(js::slice(cmd, i, i + found.length));
                     i += found.length;

@@ -36,8 +36,10 @@ pub fn git_command<S: AsRef<str>>(words: &[S]) -> GitCommand {
     while i < words.len() {
         let word = words[i].as_ref();
         if !word.starts_with('-') {
-            // No subcommand holds a quote or an escape, so `ch\eckout` and `che"ck"out` read as the shell reads them.
-            out.sub = word.replace(['"', '\'', '\\', '`'], "").to_lowercase();
+            // `ch\eckout` and `che"ck"out` read as the shell reads them; other text is left as written.
+            let plain = word.replace(['"', '\'', '\\', '`'], "");
+            let named = !plain.is_empty() && plain.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+            out.sub = if named { plain.to_lowercase() } else { unquote(word).to_lowercase() };
             out.args = words[i + 1..].iter().map(|w| w.as_ref().to_string()).collect();
             return out;
         }

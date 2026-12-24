@@ -1,7 +1,7 @@
 //! The command strings a command runs from its own operands: a shell's `-c` string, `eval`, `su -c`, every clause of a
 //! `find -exec`, the remote command of `ssh`, the string of a `trap`, `builds --run`.
 
-use crate::shell_options::{is_c_cluster, powershell_command, shell_command};
+use crate::shell_options::{is_c_cluster, option_word, powershell_command, shell_command};
 use crate::shell_segments::dequoted;
 
 /// A command string and the shell it is written for.
@@ -131,10 +131,11 @@ fn other_runs<'a, S: AsRef<str>>(name: &str, rest: &[S], shell: &'a str, blind: 
         };
     }
     if one_of(name, &["su", "runuser"]) {
-        if let Some(glued) = rest.iter().find_map(|w| w.as_ref().strip_prefix("--command=")) {
+        let flags: Vec<String> = rest.iter().map(|w| option_word(w.as_ref())).collect();
+        if let Some(glued) = flags.iter().find_map(|w| w.strip_prefix("--command=")) {
             return bash(dequoted(glued));
         }
-        let flag = rest.iter().position(|w| w.as_ref() == "--command" || is_c_cluster(w.as_ref()));
+        let flag = flags.iter().position(|w| w == "--command" || is_c_cluster(w));
         return match flag.filter(|at| at + 1 < rest.len()) {
             Some(at) => bash(whole(&rest[at + 1..if blind { rest.len() } else { at + 2 }])),
             None => Vec::new(),

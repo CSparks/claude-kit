@@ -7,7 +7,7 @@ use kit_base::Env;
 use serde_json::Value;
 
 use crate::js;
-use crate::shell_segments::{cd_target, segments, shell_args, to_path};
+use crate::shell_segments::{cd_target, segments, shell_args, to_path, Segment};
 use crate::temp_variables::expand_temp_variable;
 
 pub fn is_directory(path: &str) -> bool {
@@ -68,8 +68,38 @@ fn add(folders: &mut Vec<String>, more: Vec<String>) {
     }
 }
 
+/// The `(` a segment opens, less those it closes, quoted ones aside.
+fn groups_opened(text: &str) -> i32 {
+    let (mut quote, mut escaped, mut opened) = (None, false, 0);
+    for c in text.chars() {
+        if escaped {
+            escaped = false;
+        } else if let Some(open) = quote {
+            if c == open {
+                quote = None;
+            }
+        } else {
+            match c {
+                '\\' => escaped = true,
+                '"' | '\'' => quote = Some(c),
+                '(' => opened += 1,
+                ')' => opened -= 1,
+                _ => {}
+            }
+        }
+    }
+    opened
+}
+
+/// True when the `&&`/`||`/`|` list holding segment `i` is put in the background and segment `upto` stands past it.
+fn left_behind(parts: &[Segment], i: usize, upto: usize) -> bool {
+    let end = (i + 1..parts.len()).find(|&j| !matches!(parts[j].after, "&&" | "||" | "|"));
+    end.is_some_and(|end| parts[end].after == "&" && upto >= end)
+}
+
 /// Every folder the shell may be in at segment `upto`, and the one a reading that runs each `cd` in turn gives. A `cd`
-/// in a pipeline or in the background moves no shell; one after `&&` or `||` may not have run.
+/// in a pipeline or a background list moves no shell, one inside `( )` none past it, and one after `&&` or `||` or
+/// inside a compound command may not have run.
 fn folders(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &Env) -> (Vec<String>, String) {
     let parts = segments(command, shell).parts;
     let upto = upto.unwrap_or(parts.len()).min(parts.len());
@@ -78,13 +108,45 @@ fn folders(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &E
     let mut stopped: Vec<String> = Vec::new();
     let mut moved = start.to_string();
     let mut made = HashSet::new();
+    // What each open `( )` group started with, restored when it closes.
+    let mut groups: Vec<(Vec<String>, String)> = Vec::new();
+    let mut compounds = 0i32;
     for (i, part) in parts.iter().enumerate().take(upto) {
         if part.after != "&&" {
             add(&mut here, std::mem::take(&mut stopped));
         }
         let text = js::trim(&part.text);
+        match text.split_whitespace().next().unwrap_or("") {
+            "if" | "for" | "while" | "until" | "case" | "select" => compounds += 1,
+            "fi" | "done" | "esac" => compounds -= 1,
+            _ => {}
+        }
+        let opened = groups_opened(text);
+        for _ in 0..opened.max(0) {
+            groups.push((here.clone(), moved.clone()));
+        }
         made.extend(made_directories(text, &moved, env));
         let target = cd_directory(text, command, shell, env);
+        // A `cd` leading a group is one the shell may run there: a folder to judge, never the only one.
+        let grouped = text.trim_start_matches(['(', '{', ' ']);
+        if target.is_empty() && grouped.len() < text.len() {
+            let inner = cd_directory(grouped, command, shell, env);
+            let entered: Vec<String> =
+                here.iter().map(|from| resolve(Style::native(), from, &[&inner])).filter(|p| is_directory(p)).collect();
+            if !inner.is_empty() {
+                add(&mut here, entered);
+            }
+        }
+        // A `)` with no group open is a `case` pattern's.
+        if opened < 0 && !groups.is_empty() {
+            // The group's own last command ran inside it; past here the shell is back where it was.
+            for _ in 0..-opened {
+                if let Some((outer, was)) = groups.pop() {
+                    (here, moved) = (outer, was);
+                }
+            }
+            continue;
+        }
         if target.is_empty() {
             continue;
         }
@@ -93,13 +155,12 @@ fn folders(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &E
             if is_directory(&next) || made.contains(&next) { next } else { from.to_string() }
         };
         moved = enter(&moved);
-        let next_after = parts.get(i + 1).map_or("", |p| p.after);
-        let piped = part.after == "|" || next_after == "|";
-        if shell != "powershell" && (piped || next_after == "&") {
+        let piped = part.after == "|" || parts.get(i + 1).is_some_and(|p| p.after == "|");
+        if shell != "powershell" && (piped || left_behind(&parts, i, upto)) {
             continue;
         }
         let entered: Vec<String> = here.iter().map(|from| enter(from)).collect();
-        if part.after == "||" || piped {
+        if part.after == "||" || piped || compounds > 0 {
             add(&mut here, entered);
         } else {
             if part.after == "&&" {

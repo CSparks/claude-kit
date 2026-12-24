@@ -3,9 +3,10 @@
 
 use std::borrow::Cow;
 
+use crate::continued_lines::join_continued;
 use crate::data_command::{is_data_command, is_env_assignment, is_inline_code};
 use crate::js;
-use crate::shell_options::{join_continued, unescaped};
+use crate::shell_options::unescaped;
 use crate::shell_segments::{blind_segments, segments, Segment};
 
 const CONTROL_WORDS: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "!", "{", "("];
@@ -28,6 +29,14 @@ fn name(word: &str) -> String {
     let word = word.strip_prefix(['"', '\'']).unwrap_or(word);
     let word = word.strip_suffix(['"', '\'']).unwrap_or(word);
     word.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase()
+}
+
+/// The command a word names with its quotes and escapes resolved: a plain name only, from quotes that pair up.
+fn second_reading(word: &str) -> Option<String> {
+    let paired = ['"', '\''].iter().all(|&quote| word.matches(quote).count() % 2 == 0);
+    let plain = name(&unescaped(word)?);
+    let named = !plain.is_empty() && plain.chars().all(|c| c.is_alphanumeric() || "._-".contains(c));
+    (paired && named).then_some(plain)
 }
 
 /// Each quoted span emptied, a double-quoted one with a substitution kept.
@@ -103,7 +112,7 @@ pub fn command_leads(cmd: &str) -> Vec<CommandLead> {
     let mut leads = written_leads(cmd);
     // The shell is unnamed, so continued lines are read both ways and only add leads.
     for shell in ["bash", "powershell"] {
-        if let Cow::Owned(joined) = join_continued(cmd, shell) {
+        if let Cow::Owned(joined) = join_continued(cmd, shell).text {
             let more: Vec<_> = written_leads(&joined).into_iter().filter(|lead| !leads.contains(lead)).collect();
             leads.extend(more);
         }
@@ -128,7 +137,7 @@ fn written_leads(cmd: &str) -> Vec<CommandLead> {
             leads.extend((at + 1..words.len()).map(|k| lead(k, name(words[k]))));
         } else {
             // `r\m` may be `rm`: both readings lead.
-            let escaped = unescaped(words[at]).map(|plain| name(&plain)).filter(|plain| *plain != tool);
+            let escaped = second_reading(words[at]).filter(|plain| *plain != tool);
             leads.push(lead(at, tool));
             leads.extend(escaped.map(|plain| lead(at, plain)));
         }

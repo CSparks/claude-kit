@@ -1,52 +1,31 @@
 //! The one reader of a command's escapes and options. A form it does not model reads as unread, so a caller refuses.
 
-use std::borrow::Cow;
-
 use crate::shell_segments::dequoted;
 
-/// True when the newline after `line` continues it. In doubt the answer is no: a line that may be a comment does not
-/// continue, and joining it to the next would hide that one.
-fn continues(line: &str, powershell: bool) -> bool {
-    let commented = line.starts_with('#') || [" #", "\t#", ";#", "&#", "|#", "(#"].iter().any(|c| line.contains(c));
-    if commented {
-        return false;
-    }
-    if powershell {
-        // Only a backtick standing alone continues; one glued to a word escapes into it.
-        line.strip_suffix('`').is_some_and(|before| before.ends_with([' ', '\t']))
-    } else {
-        line.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
-    }
-}
+const ESCAPES: [char; 2] = ['\\', '`'];
+const QUOTES_AND_ESCAPES: [char; 4] = ['\\', '`', '"', '\''];
 
-/// The text with its continued lines joined: a backslash (a backtick under PowerShell) before a newline. Text holding a
-/// heredoc is left as written, since a joined body line could take its terminator.
-pub fn join_continued<'a>(text: &'a str, shell: &str) -> Cow<'a, str> {
-    let powershell = shell == "powershell";
-    let mark = if powershell { "`\n" } else { "\\\n" };
-    if !text.contains(mark) || text.contains("<<") {
-        return Cow::Borrowed(text);
-    }
-    let mut joined = String::with_capacity(text.len());
-    let mut logical = 0;
-    for line in text.split_inclusive('\n') {
-        match line.strip_suffix('\n') {
-            Some(body) if continues(&format!("{}{body}", &joined[logical..]), powershell) => {
-                joined.push_str(&body[..body.len() - 1]);
-            }
-            _ => {
-                joined.push_str(line);
-                logical = joined.len();
-            }
-        }
-    }
-    Cow::Owned(joined)
-}
-
-/// The second reading of a command word, its escapes resolved (`r\m`, `` r`m ``); `None` when it holds none. A Windows
-/// path reads differently this way, so a caller matches either reading.
+/// The second reading of a command word, its quotes and escapes resolved (`r\m`, `` r`m ``, `"rm"`); `None` when it
+/// holds none. A Windows path reads differently this way, so a caller matches either reading.
 pub fn unescaped(word: &str) -> Option<String> {
-    word.contains(['\\', '`']).then(|| word.replace(['\\', '`'], ""))
+    word.contains(QUOTES_AND_ESCAPES).then(|| word.replace(QUOTES_AND_ESCAPES, ""))
+}
+
+/// A word as the program receives it where it may be an option: `"-c"` and `\-c` are `-c`.
+pub fn option_word(word: &str) -> String {
+    let plain = dequoted(word);
+    let bare = plain.replace(ESCAPES, "");
+    if bare.starts_with(['-', '+', '/']) { bare } else { plain }
+}
+
+/// True when the word at `at` is an expansion that could stand for an option. `$dir/x.sh` names a file, and a quoted
+/// expansion with no word after it has no command to give a `-c`.
+fn expands<S: AsRef<str>>(words: &[S], at: usize) -> bool {
+    let raw = words[at].as_ref();
+    let script = at + 1 == words.len() && raw.starts_with('"') && !raw.contains('@');
+    let word = dequoted(raw);
+    let path = word.contains('/') || word.get(1..).is_some_and(|rest| rest.contains('\\'));
+    word.starts_with(['$', '`']) && !path && !script
 }
 
 /// What a shell or interpreter runs from its operands.
@@ -81,7 +60,13 @@ fn rest_of_line<S: AsRef<str>>(words: &[S], from: usize, blind: bool) -> String 
 /// and `-O`, then, when a `c` was seen, the first word that is no option.
 pub fn shell_command<S: AsRef<str>>(words: &[S], blind: bool) -> Operand {
     let (mut i, mut saw_c, mut unread) = (0, false, false);
-    while let Some(word) = words.get(i).map(AsRef::as_ref) {
+    while let Some(raw) = words.get(i).map(AsRef::as_ref) {
+        if expands(words, i) {
+            unread = true;
+            i += 1;
+            continue;
+        }
+        let word = option_word(raw);
         if word == "--" || word == "-" {
             i += 1;
             break;
@@ -89,17 +74,26 @@ pub fn shell_command<S: AsRef<str>>(words: &[S], blind: bool) -> Operand {
         let Some(letters) = word.strip_prefix(['-', '+']).filter(|l| !l.is_empty()) else { break };
         i += 1;
         if word.starts_with("--") {
-            if LONG_WITH_VALUE.contains(&word) {
+            if LONG_WITH_VALUE.contains(&word.as_str()) {
                 i += 1;
-            } else if !LONG_SWITCHES.contains(&word) {
+            } else if !LONG_SWITCHES.contains(&word.as_str()) {
                 unread = true;
             }
             continue;
         }
-        for letter in letters.chars() {
+        for (at, letter) in letters.char_indices() {
             match letter {
                 'c' => saw_c = true,
-                'o' | 'O' => i += 1,
+                'o' | 'O' => {
+                    // `-oc name` is bash; `-oerrexit` is how zsh and ksh glue the option's name on.
+                    let glued = &letters[at + 1..];
+                    if glued.is_empty() || glued == "c" {
+                        i += 1;
+                    } else {
+                        unread = true;
+                        break;
+                    }
+                }
                 l if l.is_ascii_alphabetic() => {}
                 _ => unread = true,
             }
@@ -107,7 +101,7 @@ pub fn shell_command<S: AsRef<str>>(words: &[S], blind: bool) -> Operand {
     }
     if !saw_c && unread {
         // An option not modelled may have taken a word that hid the `-c`.
-        if let Some(at) = words.iter().position(|w| is_c_cluster(w.as_ref())) {
+        if let Some(at) = words.iter().position(|w| is_c_cluster(&option_word(w.as_ref()))) {
             saw_c = true;
             i = at + 1;
         }
@@ -215,8 +209,14 @@ pub fn powershell_command<S: AsRef<str>>(words: &[S], blind: bool) -> Operand {
     let run = |text: String, unread: bool| Operand { text: Some(text), unread };
     let mut i = 0;
     let mut unread = false;
-    while let Some(word) = words.get(i).map(AsRef::as_ref) {
-        let Some((kind, glued)) = parameter(word) else {
+    while let Some(raw) = words.get(i).map(AsRef::as_ref) {
+        if expands(words, i) {
+            unread = true;
+            i += 1;
+            continue;
+        }
+        let word = option_word(raw);
+        let Some((kind, glued)) = parameter(&word) else {
             return run(rest_of_line(words, i, blind), unread);
         };
         match kind {
@@ -238,7 +238,8 @@ pub fn powershell_command<S: AsRef<str>>(words: &[S], blind: bool) -> Operand {
             // A script runs; a later `-Command` is still read, as its own argument could be one.
             Some(Parameter::File) => {
                 let later = words.iter().skip(i + 1).position(|w| {
-                    w.as_ref().eq_ignore_ascii_case("-c") || w.as_ref().eq_ignore_ascii_case("-command")
+                    let w = option_word(w.as_ref());
+                    w.eq_ignore_ascii_case("-c") || w.eq_ignore_ascii_case("-command")
                 });
                 return match later {
                     Some(at) => run(rest_of_line(words, i + at + 2, blind), unread),
@@ -260,6 +261,12 @@ pub fn powershell_command<S: AsRef<str>>(words: &[S], blind: bool) -> Operand {
 const SCRIPT_SWITCHES: [&str; 10] =
     ["-I", "-u", "-B", "-O", "-E", "-S", "-q", "--test", "--check", "--enable-source-maps"];
 
+/// The `--trace-` flags that only print; others take a value or write a file.
+const TRACE_SWITCHES: [&str; 8] = [
+    "--trace-warnings", "--trace-deprecation", "--trace-uncaught", "--trace-exit", "--trace-sigint",
+    "--trace-sync-io", "--trace-atomics-wait", "--trace-tls",
+];
+
 /// The script file an interpreter runs, `None` when an option before it may make it run something else (`-`, `-c`,
 /// `-e`, `-m`, `-r`, any flag not modelled).
 pub fn script_operand<S: AsRef<str>>(words: &[S]) -> Option<&str> {
@@ -267,7 +274,7 @@ pub fn script_operand<S: AsRef<str>>(words: &[S]) -> Option<&str> {
         if !word.starts_with('-') {
             return Some(word);
         }
-        if !SCRIPT_SWITCHES.contains(&word) && !word.starts_with("--no-") && !word.starts_with("--trace-") {
+        if !SCRIPT_SWITCHES.contains(&word) && !TRACE_SWITCHES.contains(&word) && !word.starts_with("--no-") {
             return None;
         }
     }

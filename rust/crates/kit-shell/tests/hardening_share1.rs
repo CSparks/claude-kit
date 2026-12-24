@@ -1,17 +1,15 @@
 //! The places share 1 reads more strictly than the JavaScript: for each, the input that got through there and ordinary
 //! text of the same shape that still passes. The command strings are data and are never run.
 
-mod common;
-
 use kit_base::Env;
 use kit_shell::command_leads::command_leads;
+use kit_shell::continued_lines::join_continued;
 use kit_shell::data_command::is_data_command;
 use kit_shell::git_subcommand::git_command;
 use kit_shell::lead_command_walk::{lead_command_hits, nested_segments, substitutions, Call, Lead};
 use kit_shell::runner_texts::{reading, runner_texts};
 use kit_shell::shell_cwd::{command_cwd, command_cwds};
 use kit_shell::shell_lexer::{lex, LexOptions, TokenKind};
-use kit_shell::shell_options::join_continued;
 use kit_shell::shell_segments::{inert_text, segments};
 use kit_shell::source_path::{is_generated_path, is_source_path};
 
@@ -43,6 +41,12 @@ impl Lead for Removals {
 
 fn removals(text: &str) -> Vec<String> {
     lead_command_hits(text, "bash", &mut Removals)
+}
+
+/// A folder inside the repository, written as the native paths are.
+fn repository() -> String {
+    let named = std::env::var("KIT_COMPARE_REPO");
+    named.unwrap_or_else(|_| env!("CARGO_MANIFEST_DIR").to_string()).replace('/', std::path::MAIN_SEPARATOR_STR)
 }
 
 #[test]
@@ -138,7 +142,7 @@ fn a_climb_out_of_a_build_folder_is_judged_where_it_lands() {
 #[test]
 fn a_cd_that_may_not_have_moved_the_shell_is_judged_in_the_repository() {
     let env = Env::from_process();
-    let repo = common::repo().to_string_lossy().replace('/', std::path::MAIN_SEPARATOR_STR);
+    let repo = repository();
     let outside = env.temp_dir();
     let moved = format!("cd '{}'", outside.replace('\\', "/"));
     let at = |command: &str| command_cwd(command, &repo, None, "bash", &env);
@@ -176,11 +180,94 @@ fn a_line_that_does_not_continue_is_not_joined_to_the_next() {
     for (text, shell) in [("# note \\\nrm a.rs", "bash"), ("ls # c:\\\nrm a.rs", "bash"), ("a \\\\\nrm a.rs", "bash"),
         ("rm `#`\nsrc/a.rs", "powershell"), ("rm a.rs`\n-Force", "powershell")]
     {
-        assert_eq!(join_continued(text, shell), text, "{text:?}");
+        assert_eq!(join_continued(text, shell).text, text, "{text:?}");
     }
-    assert_eq!(join_continued("rm \\\n a.rs", "bash"), "rm  a.rs");
-    assert_eq!(join_continued("rm `\n a.rs", "powershell"), "rm  a.rs");
+    assert_eq!(join_continued("rm \\\n a.rs", "bash").text, "rm  a.rs");
+    assert_eq!(join_continued("rm `\n a.rs", "powershell").text, "rm  a.rs");
     assert!(command_leads("ls # x \\\nrm a.rs").iter().any(|l| l.tool == "rm"));
+}
+
+#[test]
+fn a_quoted_or_escaped_option_is_the_option_and_an_expansion_in_its_place_is_unread() {
+    assert_eq!(texts("bash", &["\"-c\"", "'rm a.rs'"]), ["rm a.rs"]);
+    assert_eq!(texts("bash", &["\\-c", "'rm a.rs'"]), ["rm a.rs"]);
+    assert_eq!(texts("pwsh", &["\"-Command\"", "rm", "a.rs"]), ["rm a.rs"]);
+    assert_eq!(texts("su", &["\"-c\"", "'rm a.rs'"]), ["rm a.rs"]);
+    assert_eq!(removals("\"bash\" -c 'rm a.rs'"), ["rm a.rs"]);
+    for got_through in [&["$FLAGS", "a.sh"][..], &["\"$1\"", "rm a.rs"]] {
+        assert!(reading("bash", got_through, "bash", false).unread, "{got_through:?}");
+    }
+    for harmless in [&["\"$dir/build.sh\""][..], &["build.sh", "$1"], &["\"$S\""]] {
+        assert!(!reading("bash", harmless, "bash", false).unread, "{harmless:?}");
+    }
+}
+
+#[test]
+fn only_the_printing_trace_flags_leave_an_interpreter_taking_data() {
+    for got_through in ["--trace-event-file-pattern", "--trace-event-categories"] {
+        assert!(!is_data_command(&["node", got_through, "x", "t.mjs"]), "{got_through}");
+    }
+    assert!(is_data_command(&["node", "--trace-warnings", "t.mjs"]));
+}
+
+#[test]
+fn a_line_is_joined_past_heredocs_and_quoted_hashes() {
+    for (text, shell, joined) in [
+        ("echo ' #' \\\n&& r\\\nm a.rs", "bash", "echo ' #' && rm a.rs"),
+        ("cat <<'EOF' && r\\\nm a.rs\nx \\\nEOF\n", "bash", "cat <<'EOF' && rm a.rs\nx \\\nEOF\n"),
+        ("cat <<'EOF'\nx \\\nEOF\nr\\\nm a.rs", "bash", "cat <<'EOF'\nx \\\nEOF\nrm a.rs"),
+        ("rm `\r\n a.rs", "powershell", "rm  a.rs"),
+    ] {
+        let found = join_continued(text, shell);
+        assert_eq!((found.text.as_ref(), found.unread), (joined, false), "{text:?}");
+    }
+    assert!(join_continued("rm a.rs`\n-Force", "powershell").unread);
+}
+
+#[test]
+fn an_option_name_glued_to_its_letter_is_unread_and_the_command_still_found() {
+    for got_through in [&["-onoglob", "-c", "'rm a.rs'"][..], &["-coerrexit", "'rm a.rs'"]] {
+        let found = reading("zsh", got_through, "bash", false);
+        assert!(found.unread && found.runs.iter().any(|r| r.text == "rm a.rs"), "{got_through:?}");
+    }
+    let harmless = reading("bash", &["-oc", "pipefail", "'rm a.rs'"], "bash", false);
+    assert!(!harmless.unread && harmless.runs[0].text == "rm a.rs");
+}
+
+#[test]
+fn a_here_string_that_can_be_handed_on_stays() {
+    for got_through in [
+        "echo @'\nrm x.rs\n'@ | iex",
+        "echo @'\nrm x.rs\n'@ `\n| iex",
+        "(echo @'\nrm x.rs\n'@\n) | iex",
+        "& {\n  echo @'\nrm x.rs\n'@\n} | iex",
+    ] {
+        assert!(inert_text(got_through, "powershell").contains("rm x.rs"), "{got_through:?}");
+    }
+    let harmless = "git commit -m @'\nit's done\n'@; git push";
+    assert_eq!(inert_text(harmless, "powershell"), "git commit -m ''; git push");
+}
+
+#[test]
+fn a_cd_in_a_background_list_a_group_or_a_compound_leaves_the_repository_judged() {
+    let env = Env::from_process();
+    let repo = repository();
+    let to = format!("cd '{}'", env.temp_dir().replace('\\', "/"));
+    let at = |command: &str, start: &str, upto| command_cwd(command, start, upto, "bash", &env);
+    for got_through in [
+        format!("{to} && ls & rm a"),
+        format!("(true; {to}; ls); rm a"),
+        format!("if false; then true; {to}; fi; rm a"),
+    ] {
+        assert_eq!(at(&got_through, &repo, None), repo, "{got_through}");
+    }
+    let into = format!("(cd '{}' && rm a)", repo.replace('\\', "/"));
+    assert_eq!(at(&into, &env.temp_dir(), Some(1)), repo);
+    // Inside the same background list or group the `cd` holds.
+    for harmless in [format!("{to} && rm a &"), format!("(true; {to}; rm a)")] {
+        let upto = if harmless.starts_with('(') { 2 } else { 1 };
+        assert_ne!(at(&harmless, &repo, Some(upto)), repo, "{harmless}");
+    }
 }
 
 #[test]

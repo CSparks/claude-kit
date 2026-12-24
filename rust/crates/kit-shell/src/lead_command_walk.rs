@@ -11,7 +11,7 @@ use crate::backtick_span::backtick_span;
 use crate::command_lead::{command_name, escaped_name, lead_index, WalkOptions};
 use crate::js::{self, u, SPACE_CLASS};
 use crate::runner_texts::{reading, Reading, RunText};
-use crate::shell_options::join_continued;
+use crate::continued_lines::join_continued;
 use crate::shell_segments::{segments, shell_args, shell_tokens};
 use crate::substitution_unread::unread_span;
 
@@ -164,9 +164,10 @@ pub struct NestedSegment<'a> {
 }
 
 fn command_reading<'a>(text: &str, shell: &'a str) -> Reading<'a> {
-    let text = join_continued(text, shell);
-    let mut found = runner_commands(&cleaned(&command_tokens(&text)), shell);
-    found.runs.extend(substitutions(&text, shell).into_iter().map(|text| RunText { text, shell }));
+    let joined = join_continued(text, shell);
+    let mut found = runner_commands(&cleaned(&command_tokens(&joined.text)), shell);
+    found.unread |= joined.unread;
+    found.runs.extend(substitutions(&joined.text, shell).into_iter().map(|text| RunText { text, shell }));
     found
 }
 
@@ -219,7 +220,7 @@ pub trait Lead {
 
 /// The word index of the command in `text`, and its hits.
 fn call_hits<L: Lead>(text: &str, shell: &str, lead: &mut L) -> (Option<usize>, Vec<L::Hit>) {
-    let mut words = cleaned(&shell_args(&without_redirects(&join_continued(text, shell))));
+    let mut words = cleaned(&shell_args(&without_redirects(&join_continued(text, shell).text)));
     let at = lead_index(&words, |name, rest| lead.is_lead(name, rest), &WalkOptions::default());
     // A command found by its escaped reading is handed over by that name.
     if let Some(at) = at {
@@ -264,8 +265,9 @@ fn walk<L: Lead>(text: &str, shell: &str, lead: &mut L, depth: usize) -> Vec<L::
     let mut runs: Vec<RunText> = Vec::new();
     let mut unread = inner.cut;
     for part in unled {
-        let found = runner_commands(&cleaned(&command_tokens(&join_continued(part, shell))), shell);
-        unread |= found.unread;
+        let joined = join_continued(part, shell);
+        let found = runner_commands(&cleaned(&command_tokens(&joined.text)), shell);
+        unread |= found.unread || joined.unread;
         runs.extend(found.runs);
     }
     runs.extend(substitutions(text, shell).into_iter().map(|text| RunText { text, shell }));

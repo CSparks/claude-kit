@@ -16,6 +16,7 @@ pub mod move_lines_args;
 pub mod move_lines_plan;
 pub mod redirection_operator;
 pub mod runner_texts;
+pub mod continued_lines;
 pub mod shell_cwd;
 pub mod shell_lexer;
 pub mod shell_lexer_rules;
