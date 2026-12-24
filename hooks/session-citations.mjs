@@ -4,14 +4,16 @@
 // path and reports the ones absent from disk.
 //
 //   citedPaths(text)            -> the repo-checkable path tokens (separator + extension; host/home paths excluded)
-//   missingCitations(root, text)-> those that don't resolve on disk, relative paths anchored at root;
+//   missingCitations(root, text)-> those that don't resolve on disk, relative paths anchored at root, a tracked
+//                                  package folder or its src;
 //                                  absolute paths outside root (another project's tree) are skipped; a path
 //                                  some line calls stale/renamed/no longer existing is cleared wherever cited
 //                                  (a bare file name clears the path ending with it); dated entries past the
 //                                  newest ten are history and not checked
 
 import { existsSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { git } from './lib/exec.mjs';
 
 // A citation is a token carrying at least one path separator and a trailing file extension:
 // `docs/research/x.md`, `D:\dev\p\notes.md`, `../out/report.json`. Bare `SESSION.md` (no
@@ -115,9 +117,20 @@ function liveText(lines) {
 
 const isDeclared = (p, declared) => declared.some((d) => p === d || p.endsWith(`/${d}`));
 
+const MANIFESTS = [':(glob)**/Cargo.toml', ':(glob)**/package.json'];
+
+// The folders a relative citation is written from: the root, each tracked package folder and its `src`.
+function citationBases(root) {
+  const packages = git(['ls-files', '--', ...MANIFESTS], root).split('\n').filter(Boolean).map((file) => dirname(resolve(root, file)));
+  return [resolve(root), ...packages, ...packages.map((dir) => join(dir, 'src'))];
+}
+
 export function missingCitations(root, text) {
   const lines = String(text || '').split('\n');
   const declared = declaredStale(lines);
-  return citedPaths(liveText(lines))
+  const absent = citedPaths(liveText(lines))
     .filter((p) => !isDeclared(p, declared) && !outsideRoot(root, p) && !existsSync(isAbsolute(p) ? p : resolve(root, p)));
+  if (!absent.length) return absent;
+  const bases = citationBases(root);
+  return absent.filter((p) => isAbsolute(p) || !bases.some((base) => existsSync(resolve(base, p))));
 }

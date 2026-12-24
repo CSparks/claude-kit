@@ -5,9 +5,9 @@
 // Run: node hooks/session-citations.test.mjs
 
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
-import { cleanup, reporter, tmpDir } from './test-harness.mjs';
+import { cleanup, git, reporter, tmpDir } from './test-harness.mjs';
 import { citedPaths, missingCitations } from './session-citations.mjs';
 
 const { ok, done } = reporter('session-citations');
@@ -67,6 +67,17 @@ try {
   ok('control: a repo path in the next sentence is still a citation', citedPaths(`${WSL} See docs/missing.md`).join() === 'docs/missing.md');
   ok('control: a repo path after a host directory in another clause is still a citation', citedPaths('built at /root/dev/mesa; wrote docs/missing.md').join() === 'docs/missing.md');
   ok('control: a repo path far from the host directory is still a citation', citedPaths('built at /root/dev/mesa and then after many words later wrote docs/missing.md').join() === 'docs/missing.md');
+
+  // A path written from a package folder or its src is on disk (KIT-T2243).
+  const workspace = tmpDir('citations-ws-');
+  git(['init', '-q'], workspace);
+  for (const file of ['crates/game/Cargo.toml', 'crates/game/examples/review.rs', 'crates/game/src/hud/mod.rs']) {
+    mkdirSync(dirname(join(workspace, file)), { recursive: true });
+    writeFileSync(join(workspace, file), '');
+  }
+  git(['add', 'crates/game/Cargo.toml'], workspace);
+  ok('a path relative to a package folder or its src resolves', missingCitations(workspace, anchor('see examples/review.rs and hud/mod.rs')).length === 0);
+  ok('control: a path no package holds is still reported', missingCitations(workspace, anchor('see hud/lost.rs')).join() === 'hud/lost.rs');
 } finally {
   cleanup();
 }
