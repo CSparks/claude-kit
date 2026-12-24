@@ -1,11 +1,13 @@
 //! Paths, files, processes, time and session identity shared by every hook.
 //!
-//! One module per JavaScript file under `hooks/lib` and `scripts`, plus `env`, `clock`, `jspath` and `jstext`, which
-//! carry what Node gave the JavaScript for free. Nothing here reads the process working directory or keeps state for a
-//! session: the directory, environment and clock arrive as arguments, and every path argument is absolute.
+//! One module per JavaScript file under `hooks/lib` and `scripts`, plus `env`, `clock`, `jsjson`, `jspath` and
+//! `jstext`, which carry what Node gave the JavaScript for free. Nothing here reads the process working directory or
+//! keeps state for a session: the directory, environment and clock arrive as arguments, and every path argument is
+//! absolute.
 
 pub mod clock;
 pub mod env;
+pub mod jsjson;
 pub mod jspath;
 pub mod jstext;
 

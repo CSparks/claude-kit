@@ -1,13 +1,42 @@
-//! A hook's payload. Reading the pipe belongs to the entry point; the command directory needs the shell reader, so the
-//! caller resolves `shell_command` with it.
+//! A hook's payload. Reading the pipe belongs to the entry point (bytes that are not UTF-8 are read lossily, as Node
+//! does); the command directory needs the shell reader, so the caller resolves `shell_command` with it.
+//!
+//! The JavaScript turns unreadable input into `{}` and its gates pass. Here the two cases are told apart, so a gate can
+//! refuse a call whose payload it could not read.
 
-use serde_json::{Map, Value};
+use std::fmt;
+
+use serde_json::Value;
+
+use crate::jsjson;
+use crate::jstext;
 
 pub const SHELL_TOOLS: &[&str] = &["Bash", "PowerShell"];
 
-/// The payload, `{}` when the text is not JSON.
-pub fn parse_payload(raw: &str) -> Value {
-    serde_json::from_str(raw).unwrap_or_else(|_| Value::Object(Map::new()))
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PayloadError {
+    /// Nothing was sent; a hook runs with `{}`.
+    NoInput,
+    /// Something was sent and could not be read; a gate refuses.
+    Unparsable(String),
+}
+
+impl fmt::Display for PayloadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PayloadError::NoInput => write!(f, "the hook got no input"),
+            PayloadError::Unparsable(why) => write!(f, "the hook input could not be read: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for PayloadError {}
+
+pub fn parse_payload(raw: &str) -> Result<Value, PayloadError> {
+    if jstext::trim(raw).is_empty() {
+        return Err(PayloadError::NoInput);
+    }
+    jsjson::parse(raw).map_err(PayloadError::Unparsable)
 }
 
 /// The command of a Bash or PowerShell payload.
