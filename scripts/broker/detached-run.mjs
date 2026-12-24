@@ -74,7 +74,7 @@ export const RUN_STATUS = { RUNNING: 'running', ENDED: 'ended', TIMEOUT: 'timeou
 const STATUS = RUN_STATUS;
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-const runsDir = (root) => join(root, 'target', 'broker', 'runs');
+export const runsDir = (root) => join(root, 'target', 'broker', 'runs');
 const recordPath = (root, id) => join(runsDir(root), `${id}.json`);
 const WAITING_SUFFIX = '.waiting';
 // The folder where a run's builds say whether they wait for cores (run-waiting.mjs).

@@ -133,6 +133,19 @@ test('a writer in a submodule of the checkout refuses the clean of the workspace
   refused(m.cargo(['clean']), /session-other/);
 });
 
+test('a running builds --run of another writer refuses it; an ended one and one past twice its limit do not', (t) => {
+  const m = machine(t);
+  const runs = join(m.checkout, 'target', 'broker', 'runs');
+  mkdirSync(runs, { recursive: true });
+  const limitS = 600;
+  const run = (id, status, ageS) => writeFileSync(join(runs, `${id}.json`), JSON.stringify({ id, status, writer: 'session-other|', command: 'probe.exe', limitS, startedAt: new Date(Date.now() - ageS * 1000).toISOString() }));
+  run('run-ended', 'ended', 1);
+  run('run-stale', 'running', 2 * limitS + 1);
+  passed(m.cargo(['clean']));
+  run('run-live', 'running', 1);
+  refused(m.cargo(['clean']), /session-other, with run run-live in progress: probe\.exe/);
+});
+
 test('records that cannot be read refuse the clean and say so', (t) => {
   refused(machine(t, { registry: false }).cargo(['clean']), /Cannot tell whether another session is using this folder/);
 });
