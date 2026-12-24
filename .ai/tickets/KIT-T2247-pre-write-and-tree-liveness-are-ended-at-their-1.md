@@ -29,3 +29,4 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 
 ## History
 - [2026-12-24 08:06] (created) bug — pre-write and tree-liveness are ended at their 15000 ms limit under load and the write lands unchecked (compat-run prints 'passed its…
+- [2026-12-24 08:12] (landed) ce47bfc5 Ticket: the landing line, the residuals and the links (implements KIT-T2238, KIT-T2247)

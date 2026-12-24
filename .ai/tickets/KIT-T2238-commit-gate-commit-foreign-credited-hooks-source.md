@@ -39,3 +39,4 @@ Second residual: a Write over an EXISTING file whose pre-write was ended records
 - [2026-12-24 08:07] (comment) @claude: Test: node hooks/commit-foreign-credit.test.mjs 9 passed (1 failed before the fix); commit-foreign-*, claim-release*, commit-agent-claims and commit-gate test files all pass.
 - [2026-12-24 08:07] (status) todo → review
 - [2026-12-24 08:08] (landed) 8914f3a0 A file a Write created is not held for a session whose shell call only overlapped it (implements KIT-T2238)
+- [2026-12-24 08:12] (landed) ce47bfc5 Ticket: the landing line, the residuals and the links (implements KIT-T2238, KIT-T2247)
