@@ -64,7 +64,14 @@ ticket. No upward dependency and no copy of a function in two crates.
    | `new Date().toISOString()`, `Date.now()` | `call.iso_now()`, `call.clock.now_ms` |
    | `subagentId(p)`, `hookTranscript()` | `call.agent()`, `call.transcript()` |
    | a path from `import.meta.url` | `call.kit_root` |
+   | `gitRoot()`, `adopted()` | `call.root()`, `call.adopted()` |
+   | `git rev-parse HEAD`, `git branch --show-current` | `call.head()`, `call.branch()` |
+   | `git status --porcelain` | `call.tree_state()` |
+   | a read of `.ai/config.yml`, of a file other hooks read too | `call.config()`, `call.file_text(path)` |
+   | `pathExcluded(…)` | `call.excluded(check_id, file)` |
 
+   The last five rows are facts of the event: worked out on the first ask and shared by all its checks. Only `tree_state` normally
+   starts a program, one `git status` for them all. Its `Err` means git could not say, never a clean tree.
    Several sessions run the same check at once. Keep nothing between calls but constants and compiled patterns. The service's
    own environment and working directory belong to no session: a test in `hook-core` refuses `std::env::var`, `set_current_dir`
    and `process::exit` in a hook crate.
@@ -73,10 +80,22 @@ ticket. No upward dependency and no copy of a function in two crates.
 6. **Two more methods, for the few hooks the launcher treats apart.** `at_limit` says what stands for the answer when the time ran out
    (`hand-write-detect` refuses what it could not judge, `pre-write` records the file as unchecked). `call_refused` runs when any check
    refused the call, so a check forgets what it kept for after it.
-7. **Test with `hook_core::testing`:** `TestCall` starts with an empty environment and a clock that stands still, `TempDir` cleans up
-   after itself. Port the cases of `hooks/<name>.test.mjs`, then `cargo test -p hook-<name> -j 2`.
+7. **State what it costs.** `budget()` is the time and the programs of one run on the ordinary path, `Budget::ORDINARY` unless you
+   write it: 50 ms and no program. A hook that cannot do without a program says so there, with the reason. Programs start only through
+   `kit_base::exec` or `kit_base::runner`, which count them: `Command::new` in a hook crate fails a test. A value worked out from one
+   file is kept across events with `kit_base::file_memo::FileMemo`.
+8. **Test with `hook_core::testing`:** `TestCall` starts with an empty environment and a clock that stands still, `TempDir` cleans up
+   after itself. `TestCall::assert_within(CHECK, CHECK.budget())` fails when an ordinary event costs more. Port the cases of
+   `hooks/<name>.test.mjs`, then `cargo test -p hook-<name> -j 2`.
 
-A library file that several hooks share goes to one crate of its own, never into two hooks.
+A library file that several hooks share goes to one crate of its own, never into two hooks. A hook that joins the service's list
+(`hook-service/src/hooks.rs`) gives its ordinary event in the tests there, on which its budget is proved.
+
+## What the hooks cost
+
+`hook-service --times` prints a row per hook: runs, runs an hour, the peak minute and who drove it, median, p90 and longest time,
+programs started and runs over the budget. A hook that is often over its budget, runs too often, or gets the same call again and again
+has one kit ticket filed, and the main thread is told to have the cause reviewed. The limits are in `hook-core/src/budget.rs`.
 
 ## Tests
 

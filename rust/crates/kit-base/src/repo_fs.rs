@@ -124,6 +124,11 @@ pub fn head_commit(top: &str) -> String {
     if is_sha(&sha) { sha } else { String::new() }
 }
 
+/// The index file of the work tree `top`; it is not there before the first `git add`.
+pub fn index_file(top: &str) -> Option<String> {
+    git_dir_of(top).map(|git_dir| join(&[&git_dir, "index"]))
+}
+
 /// The branch HEAD is on, as `git branch --show-current` prints it: "" when detached or unreadable.
 pub fn branch(top: &str) -> String {
     let Some(git_dir) = git_dir_of(top) else { return String::new() };

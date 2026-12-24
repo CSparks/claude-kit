@@ -17,6 +17,7 @@ pub mod excluded_trees;
 pub mod exit_signal;
 pub mod file_memo;
 pub mod gate_dry_flag;
+pub mod git_index;
 pub mod hook_transcript;
 pub mod identity;
 pub mod ids;

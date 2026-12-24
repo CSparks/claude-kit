@@ -87,6 +87,40 @@ fn a_repo_that_has_not_adopted_the_kit_is_told_nothing() {
     assert_eq!(report.rust.stdout, "");
 }
 
+/// The added context on a repo that `prepare` made, given at the cost the check states.
+fn context_within_budget(prepare: impl FnOnce(&Side)) -> String {
+    let side = Side::new("own");
+    prepare(&side);
+    let mut call = TestCall::new(start(&side)).cwd(&side.repo).kit_root(&hook_parity::kit_root());
+    for (name, value) in side.env.iter() {
+        call = call.env(name, value);
+    }
+    format!("{:?}", call.assert_within(CHECK, CHECK.budget()).expect("an answer"))
+}
+
+#[test]
+fn the_cargo_prefix_follows_the_index_with_no_program() {
+    assert!(context_within_budget(tracked_manifest).contains("build-shims"));
+    assert!(!context_within_budget(manifest).contains("build-shims"), "it is not tracked");
+    assert!(!context_within_budget(|side| {
+        side.write("repo/my-Cargo.toml", "");
+        side.git(&["add", "my-Cargo.toml"]);
+    })
+    .contains("build-shims"));
+}
+
+#[test]
+fn an_index_only_git_can_read_is_asked_of_git() {
+    let side = Side::new("version-4");
+    tracked_manifest(&side);
+    side.git(&["update-index", "--index-version", "4"]);
+    let mut call = TestCall::new(start(&side)).cwd(&side.repo).kit_root(&hook_parity::kit_root());
+    for (name, value) in side.env.iter() {
+        call = call.env(name, value);
+    }
+    assert!(format!("{:?}", call.run(CHECK).expect("an answer")).contains("build-shims"));
+}
+
 #[test]
 fn rules_that_cannot_be_read_fail_the_check() {
     let side = Side::new("no-rules");

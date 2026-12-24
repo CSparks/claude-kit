@@ -19,7 +19,7 @@ mod tests {
     use super::*;
     use hook_core::riders::RIDERS;
     use hook_core::testing::{TempDir, TestCall};
-    use hook_core::{wiring, Budget};
+    use hook_core::wiring;
     use kit_base::Env;
     use serde_json::{json, Value};
 
@@ -35,15 +35,6 @@ mod tests {
             "workflow-gate" => event("PreToolUse", "Workflow", json!({ "script": "return 1;" })),
             _ => None,
         }
-    }
-
-    /// Hooks that cost more than they state, and the programs they start: a fault to fix in the hook, never a place for a
-    /// new one. The guide lists the tracked Cargo manifests with git at each subagent start.
-    const KNOWN_OVER: [(&str, u32); 1] = [("subagent-gate-guide", 1)];
-
-    fn allowed(check: &dyn Check) -> Budget {
-        let known = KNOWN_OVER.iter().find(|(hook, _)| *hook == check.name());
-        known.map_or(check.budget(), |(_, starts)| Budget { ms: 1_000, starts: *starts })
     }
 
     #[test]
@@ -63,7 +54,7 @@ mod tests {
                 .env("CLAUDE_KIT_BUILD_SLOT_DIR", &home.path("slots"))
                 .env("CLAUDE_KIT_REGISTRY", &home.path("registry.json"))
                 .env("CLAUDE_KIT_CONTEXT7_LEDGER", &home.path("ledger.jsonl"));
-            let answer = call.assert_within(check, allowed(check)).unwrap_or_else(|error| panic!("{}: {error}", check.name()));
+            let answer = call.assert_within(check, check.budget()).unwrap_or_else(|error| panic!("{}: {error}", check.name()));
             assert!(!answer.is_refusal(), "{} refused its ordinary event: {answer:?}", check.name());
         }
     }
