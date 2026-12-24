@@ -2,15 +2,16 @@
 //! console window opens on Windows.
 
 use std::io;
-use std::process::{Command, Stdio};
 
 use crate::env::Env;
 use crate::jspath::{self, Style};
 use crate::jstext;
-use crate::runner::{run_program, Ending, Program};
+use crate::runner::{run_program, Ending, Program, Ran};
 
 /// How long `git` and `git_try` wait: a short hook's own limit.
 pub const GIT_LIMIT_MS: u64 = 15_000;
+/// How long `run`, `run_status` and `have` wait: the same.
+pub const TOOL_LIMIT_MS: u64 = 15_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitOutcome {
@@ -25,17 +26,8 @@ pub struct RunStatus {
     pub out: String,
 }
 
-fn command(program: &str, args: &[&str], cwd: &str, env: &Env) -> Command {
-    let mut command = Command::new(program);
-    command.args(args).env_clear().envs(env.iter()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    command.current_dir(cwd);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
+fn limited(program: &str, args: &[&str], cwd: &str, env: &Env, limit_ms: u64) -> Ran {
+    run_program(&Program { program, args, cwd, env, stdin: None, limit_ms: Some(limit_ms) })
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -59,7 +51,7 @@ pub fn git_try(args: &[&str], cwd: &str, env: &Env) -> GitOutcome {
 pub fn git_try_within(args: &[&str], cwd: &str, env: &Env, limit_ms: u64) -> GitOutcome {
     let mut env = env.clone();
     env.set("GIT_OPTIONAL_LOCKS", "0");
-    let ran = run_program(&Program { program: "git", args, cwd, env: &env, stdin: None, limit_ms: Some(limit_ms) });
+    let ran = limited("git", args, cwd, &env, limit_ms);
     let failed = |out: String| GitOutcome { ok: false, out };
     match ran.ending {
         Ending::Exited(Some(0)) => GitOutcome { ok: true, out: text(&ran.stdout) },
@@ -82,17 +74,24 @@ fn on_posix_path(tool: &str, env: &Env) -> Option<String> {
 /// True when a command line tool is on PATH.
 pub fn have(tool: &str, cwd: &str, env: &Env) -> bool {
     if env.is_windows() {
-        return command("where", &[tool], cwd, env).output().is_ok_and(|output| output.status.success());
+        return limited("where", &[tool], cwd, env, TOOL_LIMIT_MS).succeeded();
     }
     on_posix_path(tool, env).is_some()
 }
 
-/// Exit code and output; a non-zero exit is data. A command that cannot start or is killed has code 1.
+/// Exit code and output; a non-zero exit is data. A command that cannot start, is killed or runs past `TOOL_LIMIT_MS`
+/// has code 1, and the last no output: half a listing is no listing.
 pub fn run_status(cmd: &str, args: &[&str], cwd: &str, env: &Env) -> RunStatus {
-    match command(cmd, args, cwd, env).output() {
-        Ok(output) if output.status.success() => RunStatus { code: 0, out: text(&output.stdout) },
-        Ok(output) => RunStatus { code: output.status.code().unwrap_or(1), out: text(&output.stdout) + &text(&output.stderr) },
-        Err(_) => RunStatus { code: 1, out: String::new() },
+    run_status_within(cmd, args, cwd, env, TOOL_LIMIT_MS)
+}
+
+/// `run_status` with its own limit.
+pub fn run_status_within(cmd: &str, args: &[&str], cwd: &str, env: &Env, limit_ms: u64) -> RunStatus {
+    let ran = limited(cmd, args, cwd, env, limit_ms);
+    match ran.ending {
+        Ending::Exited(Some(0)) => RunStatus { code: 0, out: text(&ran.stdout) },
+        Ending::Exited(code) => RunStatus { code: code.unwrap_or(1), out: text(&ran.stdout) + &text(&ran.stderr) },
+        Ending::TimedOut | Ending::NotStarted(_) => RunStatus { code: 1, out: String::new() },
     }
 }
 

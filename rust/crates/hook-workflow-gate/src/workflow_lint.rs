@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use kit_base::jstext::SPACE_CLASS;
 use regex::Regex;
 
 use crate::code_mask;
@@ -13,7 +14,7 @@ use crate::own_keys::own_keys;
 
 fn pattern(text: &str) -> Regex {
     // `<s>` is JavaScript's `\s`; `<lead>` is that class with `{` and `,` added.
-    let text = text.replace("<s>", r"[[\s\x{feff}]--\x{85}]").replace("<lead>", r"[[\s\x{feff}\{,]--\x{85}]");
+    let text = text.replace("<s>", &format!("[{SPACE_CLASS}]")).replace("<lead>", &format!(r"[{SPACE_CLASS}\{{,]"));
     Regex::new(&text).expect("a fixed pattern")
 }
 

@@ -51,13 +51,20 @@ fn the_time_limit_stops_the_whole_tree() {
         assert_eq!(ran.ending, Ending::TimedOut, "{stays:?}");
         assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
         let pid: u32 = String::from_utf8_lossy(&ran.stdout).trim().parse().expect("the child's pid");
-        // A child whose parent had already ended is out of `taskkill`'s reach on Windows.
-        if cfg!(windows) && stays.is_empty() {
-            continue;
-        }
         std::thread::sleep(Duration::from_millis(500));
         assert!(process_info(pid, ".", &Env::from_process()).is_none(), "the child of {stays:?} still runs");
     }
+}
+
+/// A program that ends in time keeps what it left running.
+#[test]
+fn a_child_left_behind_in_time_is_not_stopped() {
+    let script = "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], \
+        { stdio: 'ignore', detached: true }); c.unref(); console.log(c.pid);";
+    let ran = node(script, None, 30_000);
+    assert!(ran.succeeded(), "{ran:?}");
+    let pid: u32 = String::from_utf8_lossy(&ran.stdout).trim().parse().expect("the child's pid");
+    assert!(process_info(pid, ".", &Env::from_process()).is_some(), "the child was stopped");
 }
 
 #[test]

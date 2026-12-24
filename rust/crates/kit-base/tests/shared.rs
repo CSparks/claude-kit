@@ -5,7 +5,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{init_repo, Scratch};
-use kit_base::exec::{git, git_try, git_try_within};
+use kit_base::exec::{git, git_try, git_try_within, run_status_within};
 use kit_base::jspath::{relative, Style};
 use kit_base::jstext::{is_space, SPACE_CLASS};
 use kit_base::Env;
@@ -24,6 +24,16 @@ fn a_git_past_its_limit_is_ended_and_told_as_a_failure() {
     assert!(!done.ok && done.out.ends_with("was ended: it ran past 3000 ms"), "{done:?}");
     assert!(git_try(&["rev-parse", "--is-inside-work-tree"], &repo, &env).ok);
     assert_eq!(git(&["rev-parse", "--verify", "-q", "nothing"], &repo, &env), "");
+}
+
+#[test]
+fn a_tool_past_its_limit_is_a_failure_with_no_output() {
+    let env = Env::from_process();
+    let hangs = ["-e", "console.log('partial'); setTimeout(() => {}, 20000)"];
+    let started = Instant::now();
+    let done = run_status_within("node", &hangs, ".", &env, 3_000);
+    assert!(started.elapsed() < Duration::from_secs(15), "{:?}", started.elapsed());
+    assert_eq!((done.code, done.out.as_str()), (1, ""));
 }
 
 #[test]

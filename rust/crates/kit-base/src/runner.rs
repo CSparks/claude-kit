@@ -1,7 +1,10 @@
 //! Runs one program to its end or to a time limit, and on the limit stops it and its children. Arguments go through as
 //! a list, `env` is the child's whole environment and no console window opens on Windows.
 
-use std::io::{ErrorKind, Read, Write};
+#[cfg(windows)]
+mod job;
+
+use std::io::{self, ErrorKind, Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -11,6 +14,8 @@ use std::time::{Duration, Instant};
 use crate::env::Env;
 
 const POLL: Duration = Duration::from_millis(5);
+/// How long the output of an ended tree is collected for.
+const LAST_OUTPUT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Program<'a> {
@@ -99,7 +104,10 @@ fn command(run: &Program) -> Command {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+        const CREATE_SUSPENDED: u32 = 0x0000_0004;
+        // Suspended until it is in its job.
+        let held = if run.limit_ms.is_some() { CREATE_SUSPENDED } else { 0 };
+        command.creation_flags(CREATE_NO_WINDOW | held);
     }
     // A group of its own, so the limit can stop everything it starts.
     #[cfg(unix)]
@@ -110,23 +118,33 @@ fn command(run: &Program) -> Command {
     command
 }
 
+/// What the limit ends a program's tree by.
 #[cfg(windows)]
-fn stop_tree(child: &mut Child, env: &Env) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // `taskkill` walks the tree from a living parent, so it goes before the child is ended.
-    if matches!(child.try_wait(), Ok(None)) {
-        let taskkill = env.non_empty("SystemRoot").map_or_else(|| "taskkill".to_string(), |root| format!(r"{root}\System32\taskkill.exe"));
-        let mut stop = Command::new(taskkill);
-        stop.args(["/T", "/F", "/PID", &child.id().to_string()]).creation_flags(CREATE_NO_WINDOW);
-        let _ = stop.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+type Tree = Option<job::Job>;
+#[cfg(not(windows))]
+type Tree = ();
+
+#[cfg(windows)]
+fn adopt(child: &Child, limited: bool) -> io::Result<Tree> {
+    if limited { job::Job::adopt(child) } else { Ok(None) }
+}
+
+#[cfg(not(windows))]
+fn adopt(_child: &Child, _limited: bool) -> io::Result<Tree> {
+    Ok(())
+}
+
+#[cfg(windows)]
+fn stop_tree(child: &mut Child, tree: &Tree) {
+    if let Some(job) = tree {
+        job.terminate();
     }
     let _ = child.kill();
     let _ = child.wait();
 }
 
 #[cfg(unix)]
-fn stop_tree(child: &mut Child, _env: &Env) {
+fn stop_tree(child: &mut Child, _tree: &Tree) {
     if let Ok(group) = libc::pid_t::try_from(child.id()) {
         // SAFETY: `kill` takes plain numbers; a negative pid names the group `command` made for this child.
         unsafe { libc::kill(-group, libc::SIGKILL) };
@@ -148,9 +166,18 @@ fn exit_by(child: &mut Child, deadline: Option<Instant>) -> Option<ExitStatus> {
 
 pub fn run_program(run: &Program) -> Ran {
     let deadline = run.limit_ms.and_then(|ms| Instant::now().checked_add(Duration::from_millis(ms)));
+    let not_started = |error: io::Error| Ran { ending: Ending::NotStarted(error.kind()), stdout: Vec::new(), stderr: Vec::new() };
     let mut child = match command(run).spawn() {
         Ok(child) => child,
-        Err(error) => return Ran { ending: Ending::NotStarted(error.kind()), stdout: Vec::new(), stderr: Vec::new() },
+        Err(error) => return not_started(error),
+    };
+    let tree = match adopt(&child, run.limit_ms.is_some()) {
+        Ok(tree) => tree,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return not_started(error);
+        }
     };
     if let (Some(mut pipe), Some(input)) = (child.stdin.take(), run.stdin) {
         let input = input.to_vec();
@@ -163,7 +190,11 @@ pub fn run_program(run: &Program) -> Ran {
     let ending = match exit_by(&mut child, deadline) {
         Some(status) if drained => Ending::Exited(status.code()),
         _ => {
-            stop_tree(&mut child, run.env);
+            stop_tree(&mut child, &tree);
+            // With the tree gone the streams end, and their reading threads with them.
+            let last = Some(Instant::now() + LAST_OUTPUT);
+            stdout.ends_by(last);
+            stderr.ends_by(last);
             Ending::TimedOut
         }
     };
