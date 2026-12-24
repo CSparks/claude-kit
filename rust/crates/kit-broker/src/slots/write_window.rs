@@ -1,0 +1,203 @@
+//! A short window in which one writer's refused or released edit goes ahead of the next build start
+//! (scripts/broker/write-window.mjs). The wait a build start does on it belongs to the build runner, which stays
+//! JavaScript. Windows live as `<hash>.json` under the build-slot directory's `windows/`.
+
+use std::io;
+
+use kit_base::jspath::{self, Style};
+use kit_base::{jstext, Env};
+use kit_shell::shell_segments::to_path;
+use kit_store::hook_limits::LONG_LIMIT_MS;
+use serde_json::{Map, Value};
+
+use super::build_slot_dir::slot_dir;
+use super::build_slot_store::{names_in, read_rec};
+use super::iso_time::iso_string;
+use super::sha1_hex::sha1_hex;
+use crate::js_value;
+
+pub const REFUSED_WINDOW_S: u64 = 10;
+pub const FREE_WINDOW_S: u64 = 90;
+pub const EDIT_GAP_S: u64 = 30;
+/// One edit's hooks run up to the PreToolUse limit, then the PostToolUse limit, before it lands.
+pub const IN_FLIGHT_S: u64 = (2.0 * LONG_LIMIT_MS) as u64 / 1000;
+pub const BATCH_IDLE_S: u64 = 120;
+pub const BATCH_CEILING_S: u64 = 600;
+pub const START_WAIT_S: u64 = BATCH_CEILING_S + EDIT_GAP_S;
+const MS_PER_SECOND: f64 = 1000.0;
+const HASH_CHARS: usize = 16;
+
+pub mod kind {
+    pub const REFUSED: &str = "refused";
+    pub const FREE: &str = "free";
+    pub const SETTLE: &str = "settle";
+}
+
+/// Who asks: the working directory relative paths resolve against, and the environment.
+#[derive(Clone, Copy)]
+pub struct Place<'a> {
+    pub cwd: &'a str,
+    pub env: &'a Env,
+}
+
+fn windows_dir(at: Place) -> String {
+    jspath::join(Style::native(), &[&slot_dir(at.env), "windows"])
+}
+
+fn normalized(file: &str, at: Place) -> String {
+    jspath::resolve(Style::native(), at.cwd, &[&to_path(file, at.env)]).replace('\\', "/")
+}
+
+fn file_key(file: &str, at: Place) -> String {
+    normalized(file, at).to_lowercase()
+}
+
+fn path_of(file: &str, writer: &str, at: Place) -> String {
+    let hash = sha1_hex(format!("{}|{writer}", file_key(file, at)).as_bytes());
+    jspath::join(Style::native(), &[&windows_dir(at), &format!("{}.json", &hash[..HASH_CHARS])])
+}
+
+fn text<'a>(window: &'a Value, key: &str) -> &'a str {
+    window.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn number(window: &Value, key: &str) -> f64 {
+    js_value::number(window.get(key))
+}
+
+/// The windows still open at `now_ms`; the rest, half written ones included, are deleted.
+fn live_windows(now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
+    let dir = windows_dir(at);
+    std::fs::create_dir_all(&dir)?;
+    let mut live = Vec::new();
+    for name in names_in(&dir)? {
+        let path = jspath::join(Style::native(), &[&dir, &name]);
+        match read_rec(&path) {
+            Some(rec) if number(&rec, "until") > now_ms as f64 => live.push(rec),
+            _ => {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    Ok(live)
+}
+
+fn mine(writer: &str, now_ms: i64, at: Place) -> io::Result<Vec<Map<String, Value>>> {
+    let live = live_windows(now_ms, at)?;
+    Ok(live
+        .into_iter()
+        .filter(|w| w.get("writer").and_then(Value::as_str) == Some(writer))
+        .filter_map(|w| match w {
+            Value::Object(map) if map.get("file").is_some_and(Value::is_string) => Some(map),
+            _ => None,
+        })
+        .collect())
+}
+
+fn save(rec: &Map<String, Value>, writer: &str, at: Place) -> io::Result<()> {
+    let file = rec.get("file").and_then(Value::as_str).unwrap_or("");
+    std::fs::write(path_of(file, writer, at), jstext::to_json(&Value::Object(rec.clone())))
+}
+
+/// A window on `file` for `writer`, `seconds` long; the record as written.
+pub fn open_window(file: &str, writer: &str, seconds: u64, kind: &str, now_ms: i64, at: Place) -> io::Result<Map<String, Value>> {
+    std::fs::create_dir_all(windows_dir(at))?;
+    let mut rec = Map::new();
+    rec.insert("file".to_string(), Value::from(normalized(file, at)));
+    rec.insert("writer".to_string(), Value::from(writer));
+    rec.insert("kind".to_string(), Value::from(kind));
+    rec.insert("ts".to_string(), Value::from(iso_string(now_ms)));
+    rec.insert("until".to_string(), Value::from(now_ms + (seconds * 1000) as i64));
+    std::fs::write(path_of(file, writer, at), jstext::to_json(&Value::Object(rec.clone())))?;
+    Ok(rec)
+}
+
+/// `w.batchStart ?? now`, as the number arithmetic reads it.
+fn batch_start(w: &Map<String, Value>, now: f64) -> f64 {
+    match w.get("batchStart") {
+        None | Some(Value::Null) => now,
+        other => js_value::number(other),
+    }
+}
+
+fn or_zero(value: Option<&Value>) -> f64 {
+    match value {
+        None | Some(Value::Null) => 0.0,
+        other => js_value::number(other),
+    }
+}
+
+fn finite(value: Option<&Value>) -> Option<f64> {
+    value.filter(|v| v.is_number()).and_then(Value::as_f64).filter(|n| n.is_finite())
+}
+
+/// `Math.max` and `Math.min`, which answer NaN for a NaN operand.
+fn js_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
+}
+
+fn js_min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
+}
+
+/// An edit of the writer passed the guard: its live windows end no sooner than `seconds` from now, until the batch has
+/// spent its idle budget, never past its ceiling.
+pub fn hold_windows_in_flight(writer: &str, seconds: u64, now_ms: i64, at: Place) -> io::Result<()> {
+    let now = now_ms as f64;
+    for mut w in mine(writer, now_ms, at)? {
+        let start = batch_start(&w, now);
+        let since = finite(w.get("idleSince")).map_or(0.0, |since| (now - since).max(0.0));
+        let idle = or_zero(w.get("idleMs")) + since;
+        let mut until = js_value::number(w.get("until"));
+        if !(idle >= BATCH_IDLE_S as f64 * MS_PER_SECOND) {
+            let ceiling = start + BATCH_CEILING_S as f64 * MS_PER_SECOND;
+            until = js_max(until, js_min(now + seconds as f64 * MS_PER_SECOND, ceiling));
+        }
+        w.insert("batchStart".to_string(), Value::from(start));
+        w.insert("idleMs".to_string(), Value::from(idle));
+        w.insert("idleSince".to_string(), Value::Null);
+        w.insert("until".to_string(), Value::from(until));
+        save(&w, writer, at)?;
+    }
+    Ok(())
+}
+
+fn settled(mut w: Map<String, Value>, seconds: u64, now: f64) -> Map<String, Value> {
+    let ceiling = batch_start(&w, now) + BATCH_CEILING_S as f64 * MS_PER_SECOND;
+    w.insert("idleSince".to_string(), Value::from(now));
+    w.insert("until".to_string(), Value::from(js_min(now + seconds as f64 * MS_PER_SECOND, ceiling)));
+    w
+}
+
+/// The writer's edit of `file` landed: every live window of the writer now ends `seconds` later, and `file` gains one.
+pub fn settle_windows(file: &str, writer: &str, seconds: u64, now_ms: i64, at: Place) -> io::Result<()> {
+    let windows = mine(writer, now_ms, at)?;
+    if windows.is_empty() {
+        return Ok(());
+    }
+    let now = now_ms as f64;
+    for w in &windows {
+        save(&settled(w.clone(), seconds, now), writer, at)?;
+    }
+    let key = file_key(file, at);
+    if windows.iter().any(|w| w.get("file").and_then(Value::as_str).is_some_and(|f| file_key(f, at) == key)) {
+        return Ok(());
+    }
+    let starts = windows.iter().filter_map(|w| finite(w.get("batchStart")));
+    let start = starts.fold(None, |min: Option<f64>, s| Some(min.map_or(s, |m| m.min(s))));
+    let mut rec = open_window(file, writer, seconds, kind::SETTLE, now_ms, at)?;
+    if let Some(start) = start {
+        let idle = windows.iter().map(|w| or_zero(w.get("idleMs"))).fold(f64::NEG_INFINITY, js_max);
+        rec.insert("batchStart".to_string(), Value::from(start));
+        rec.insert("idleMs".to_string(), Value::from(idle));
+    }
+    std::fs::write(path_of(file, writer, at), jstext::to_json(&Value::Object(settled(rec, seconds, now))))
+}
+
+/// The newest live window on `file`.
+pub fn window_for(file: &str, now_ms: i64, at: Place) -> io::Result<Option<Value>> {
+    let key = file_key(file, at);
+    let mut found: Vec<Value> = live_windows(now_ms, at)?.into_iter().filter(|w| file_key(text(w, "file"), at) == key).collect();
+    found.sort_by(|a, b| jstext::cmp_utf16(text(b, "ts"), text(a, "ts")));
+    Ok(found.into_iter().next())
+}

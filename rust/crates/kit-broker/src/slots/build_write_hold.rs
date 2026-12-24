@@ -1,0 +1,246 @@
+//! No write lands in the files a running build is compiling (hooks/lib/build-write-hold.mjs, KIT-T1114).
+//!
+//! `unreachable` is `isUnreachableSource` (hooks/lib/unreachable-source.mjs), a layer above this crate: the hook passes it.
+
+use std::io;
+
+use kit_base::jspath::{self, Style};
+use kit_base::Env;
+use kit_shell::shell_segments::to_path;
+use kit_store::tool_writes::writer_session;
+use serde_json::Value;
+
+use super::build_slot_dir::slot_dir;
+use super::build_slot_store::live_holds;
+use super::cargo_scope_dirs::{in_scope, scope_via};
+use super::cargo_targets::test_file_unread;
+use super::iso_time::date_parse;
+use super::wait_limits::{HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S};
+use super::write_window::{self as window, kind, Place};
+use crate::build_globs::is_build_input;
+use crate::build_wrap::shimmed_command;
+use crate::builds::build_run::shim_dir;
+use crate::js_value;
+
+const TESTING_PHASE: &str = "running";
+const MS_PER_SECOND: u64 = 1000;
+
+/// One hook call: where it runs, its clock, and the check this crate cannot make itself.
+#[derive(Clone, Copy)]
+pub struct HoldContext<'a> {
+    pub cwd: &'a str,
+    pub env: &'a Env,
+    pub kit_root: &'a str,
+    pub now_ms: i64,
+    pub unreachable: &'a dyn Fn(&str) -> bool,
+}
+
+impl<'a> HoldContext<'a> {
+    fn place(&self) -> Place<'a> {
+        Place { cwd: self.cwd, env: self.env }
+    }
+
+    fn resolved(&self, file: &str) -> String {
+        jspath::resolve(Style::native(), self.cwd, &[&to_path(file, self.env)])
+    }
+}
+
+/// `${value}`.
+fn shown(value: Option<&Value>) -> String {
+    value.map_or_else(|| "undefined".to_string(), js_value::string)
+}
+
+/// The text of `value` when it is truthy.
+fn truthy_text(value: Option<&Value>) -> Option<String> {
+    value.filter(|v| js_value::truthy(Some(v))).map(js_value::string)
+}
+
+fn stamp(value: Option<&Value>) -> Option<i64> {
+    value.and_then(Value::as_str).and_then(date_parse)
+}
+
+/// Whether a write to `file` could be one a running build reads: a build input some module chain reaches.
+pub fn is_held_kind(file: &str, at: HoldContext) -> bool {
+    let path = at.resolved(file);
+    is_build_input(&path) && !(at.unreachable)(&path)
+}
+
+fn compiles(hold: &Value, path: &str) -> bool {
+    if hold.get("phase").and_then(Value::as_str) == Some(TESTING_PHASE) {
+        return false;
+    }
+    let Some(scope) = hold.get("scope").and_then(Value::as_array) else { return false };
+    let scope: Vec<&str> = scope.iter().filter_map(Value::as_str).collect();
+    in_scope(path, &scope) && !test_file_unread(path, hold.get("targets"))
+}
+
+/// Every live hold whose build is compiling `file`, whoever started it. `holds` stands in for the slot folder's.
+pub fn compiling_holds(file: &str, holds: Option<&[Value]>, at: HoldContext) -> io::Result<Vec<Value>> {
+    if !is_held_kind(file, at) {
+        return Ok(Vec::new());
+    }
+    let path = at.resolved(file);
+    let live = match holds {
+        Some(holds) => holds.to_vec(),
+        None => live_holds(&slot_dir(at.env))?,
+    };
+    Ok(live.into_iter().filter(|h| compiles(h, &path)).collect())
+}
+
+/// A writer that names a session but no agent is that session's own build and never refuses an agent of the session.
+fn same_session_agentless(hold_writer: &str, writer: &str) -> bool {
+    let agentless = hold_writer.strip_suffix('|').is_some_and(|session| !session.is_empty() && !session.contains('|'));
+    agentless && writer_session(hold_writer) == writer_session(writer)
+}
+
+fn is_other_writer(hold: &Value, writer: &str) -> bool {
+    let holder = truthy_text(hold.get("writer")).unwrap_or_default();
+    holder != writer && !same_session_agentless(&holder, writer)
+}
+
+/// The hold of another writer that compiles `file`.
+pub fn build_hold_conflict(file: &str, writer: &str, holds: Option<&[Value]>, at: HoldContext) -> io::Result<Option<Value>> {
+    Ok(compiling_holds(file, holds, at)?.into_iter().find(|h| is_other_writer(h, writer)))
+}
+
+pub fn hold_starter(hold: &Value) -> String {
+    match truthy_text(hold.get("writer")) {
+        Some(writer) => format!("writer {writer}"),
+        None => truthy_text(hold.get("by")).unwrap_or_else(|| "unknown".to_string()),
+    }
+}
+
+pub fn describe_hold(hold: &Value, now_ms: i64) -> String {
+    let age = stamp(hold.get("ts")).map_or_else(
+        || "NaN".to_string(),
+        |ts| ((now_ms - ts) as f64 / MS_PER_SECOND as f64 + 0.5).floor().max(0.0).to_string(),
+    );
+    let (pid, cwd, label) = (shown(hold.get("pid")), shown(hold.get("cwd")), shown(hold.get("label")));
+    let skip = cwd.encode_utf16().count() + 2;
+    let command = String::from_utf16_lossy(&label.encode_utf16().skip(skip).collect::<Vec<_>>());
+    format!("pid {pid}, {age}s, root {cwd}, {command}")
+}
+
+fn plain_wait_command(file: &str, writer: &str, at: HoldContext) -> String {
+    let path = at.resolved(file).replace('\\', "/");
+    let who = if writer.is_empty() { String::new() } else { format!(" --writer \"{writer}\"") };
+    format!("builds --wait \"{path}\"{who} --timeout {MAX_FOREGROUND_WAIT_S} --tool-timeout {HARNESS_FOREGROUND_S}")
+}
+
+/// The one-call wait for `file`, with the writer export the build-wrap gate wants, so a wait run verbatim passes it.
+pub fn build_wait_command(file: &str, writer: &str, at: HoldContext) -> String {
+    let plain = plain_wait_command(file, writer, at);
+    shimmed_command(&plain, "Bash", &shim_dir(at.kit_root), writer, at.cwd, at.env).filter(|c| !c.is_empty()).unwrap_or(plain)
+}
+
+fn clock(iso: &str) -> String {
+    String::from_utf16_lossy(&iso.encode_utf16().skip(11).take(8).collect::<Vec<_>>())
+}
+
+fn last_window(file: &str, at: HoldContext) -> Option<Value> {
+    window::window_for(file, at.now_ms, at.place()).ok().flatten()
+}
+
+/// What happened since `builds --wait` last returned free for the file: a new build, or the same one compiling again.
+pub fn after_wait_lines(window: Option<&Value>, hold: &Value) -> Vec<String> {
+    let Some(window) = window.filter(|w| w.get("kind").and_then(Value::as_str) == Some(kind::FREE)) else { return Vec::new() };
+    let freed = clock(&shown(window.get("ts")));
+    let is_new = matches!((stamp(hold.get("ts")), stamp(window.get("ts"))), (Some(h), Some(w)) if h > w);
+    vec![if is_new {
+        format!("  note: this build is NEW: it started at {}Z, after builds --wait returned free at {freed}Z", clock(&shown(hold.get("ts"))))
+    } else {
+        format!("  note: this build was already running when builds --wait returned free at {freed}Z; it began compiling again (the next target) since")
+    }]
+}
+
+/// The refusal of an edit whose batch already had an edit of this crate refused while no build holds it any more.
+/// `earlier` is that refusal's record, `{ file, ts }`.
+pub fn batch_refusal_message(file: &str, earlier: &Value, footer: &str, writer: &str, at: HoldContext) -> String {
+    let earlier_file = shown(earlier.get("file"));
+    [
+        format!(
+            "BLOCKED: an earlier edit of this batch to this crate ({earlier_file}) was refused at {}Z because another writer's cargo build was compiling it (KIT-T1281); {file} is refused too.",
+            clock(&shown(earlier.get("ts")))
+        ),
+        "A batch of edits lands whole or not at all: letting the rest through would leave the crate half edited (a method refused, its users written)".to_string(),
+        "for every other writer. Wait once, then send the whole batch again; the refusal also lapses on its own after the marker time:".to_string(),
+        format!("  {}", build_wait_command(&earlier_file, writer, at)),
+        String::new(),
+        footer.to_string(),
+    ]
+    .join("\n")
+}
+
+/// Records the refused edit as a pending-edit window; the refusal stands without it.
+pub fn note_refused_edit(file: &str, writer: &str, at: HoldContext) {
+    let _ = window::open_window(file, writer, window::REFUSED_WINDOW_S, kind::REFUSED, at.now_ms, at.place());
+}
+
+/// The writer's edit of `file` passed: its windows shrink to the gap before the next edit of the batch.
+pub fn note_edit_landed(file: &str, writer: &str, at: HoldContext) -> io::Result<()> {
+    window::settle_windows(file, writer, window::EDIT_GAP_S, at.now_ms, at.place())
+}
+
+/// The writer's edit passed the guard and is on its way to landing: its windows stay open meanwhile.
+pub fn note_edit_in_flight(writer: &str, at: HoldContext) -> io::Result<()> {
+    window::hold_windows_in_flight(writer, window::IN_FLIGHT_S, at.now_ms, at.place())
+}
+
+pub fn hold_scope_lines(abs_file: &str, hold: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    let chain = scope_via(abs_file, hold.get("scopeVia"));
+    if !chain.is_empty() {
+        lines.push(format!("  why this file: it is reached through {chain}"));
+    }
+    if let Some(reason) = truthy_text(hold.get("scopeReason")) {
+        lines.push(format!("  scope: wider than the build's dependency closure because {reason}"));
+    }
+    lines
+}
+
+/// What the block message names.
+pub struct Refusal<'a> {
+    pub file: &'a str,
+    /// Empty stands for `file`.
+    pub abs_file: &'a str,
+    pub hold: &'a Value,
+    pub footer: &'a str,
+    pub writer: &'a str,
+    /// Lines that follow the hold, for a crate the refused edit leaves half edited.
+    pub extra: &'a [String],
+}
+
+pub fn build_hold_message(refusal: &Refusal, at: HoldContext) -> String {
+    let Refusal { file, abs_file, hold, footer, writer, extra } = *refusal;
+    let abs_file = if abs_file.is_empty() { file } else { abs_file };
+    let mut lines = vec![
+        format!("BLOCKED: a cargo build is compiling {file}'s crate and another writer started it (KIT-T1114)."),
+        format!("  build: {}", describe_hold(hold, at.now_ms)),
+        format!("  started by: {}", hold_starter(hold)),
+    ];
+    lines.extend(hold_scope_lines(abs_file, hold));
+    lines.extend(after_wait_lines(last_window(abs_file, at).as_ref(), hold));
+    lines.extend_from_slice(extra);
+    lines.extend([
+        String::new(),
+        "A test or build run sent in the same message as this edit measured the old tree: its result is stale, never a finding.".to_string(),
+        "Rerun it in a message of its own after the edit lands (KIT-T1662).".to_string(),
+        "Edits of this batch that already landed stand: this refused edit may be the one that completes them, so retry it first.".to_string(),
+        "A write now lands in the sources that build reads; this edit is refused, not queued. Edits outside what the build".to_string(),
+        "compiles, and your own builds, are never held. Wait once, in ONE foreground call, then retry the edit:".to_string(),
+        format!("  {}", build_wait_command(abs_file, writer, at)),
+        format!(
+            "(Bash timeout {}. It returns the moment no build compiles the file, or after {MAX_FOREGROUND_WAIT_S} s with exit 2,",
+            HARNESS_FOREGROUND_S * MS_PER_SECOND
+        ),
+        format!(
+            "naming the holder and how long it held. After it returns free, no other writer's build starts on the file for {} s, and each edit you land keeps it closed {} s more: retry the edit at once.",
+            window::FREE_WINDOW_S,
+            window::EDIT_GAP_S
+        ),
+        "Past the cap, write your handoff or do work that touches no file of that crate.)".to_string(),
+        String::new(),
+        footer.to_string(),
+    ]);
+    lines.join("\n")
+}
