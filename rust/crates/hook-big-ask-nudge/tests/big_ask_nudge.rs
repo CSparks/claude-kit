@@ -3,6 +3,7 @@
 
 use hook_big_ask_nudge::CHECK;
 use hook_core::testing::{TempDir, TestCall};
+use hook_core::Check;
 use hook_parity::{check_cases, Side};
 use serde_json::{json, Value};
 
@@ -18,6 +19,8 @@ fn prompt(text: &str) -> Value {
 fn nudged(adopted: bool, text: &str) -> bool {
     let repo = TempDir::new("big-ask");
     repo.write(".git/HEAD", "ref: refs/heads/main\n");
+    repo.write(".git/objects/info/packs", "");
+    repo.write(".git/refs/heads/.keep", "");
     if adopted {
         repo.write(".ai/config.yml", "key: KIT\n");
     }
@@ -36,6 +39,18 @@ fn a_long_prompt_with_a_scope_signal_is_nudged() {
     for text in [BIG, FROM_SCRATCH, OVERHAUL] {
         assert!(nudged(true, text), "{text}");
         assert!(!nudged(false, text), "{text}");
+    }
+}
+
+#[test]
+fn a_prompt_starts_no_program_and_stays_in_its_time() {
+    let repo = TempDir::new("big-ask-cost");
+    repo.write(".git/HEAD", "ref: refs/heads/main\n");
+    repo.write(".git/objects/info/packs", "");
+    repo.write(".git/refs/heads/.keep", "");
+    repo.write(".ai/config.yml", "");
+    for text in [BIG, ROUTINE_LONG] {
+        TestCall::new(prompt(text)).cwd(&repo.path("")).assert_within(CHECK, CHECK.budget()).expect("never a fault");
     }
 }
 
