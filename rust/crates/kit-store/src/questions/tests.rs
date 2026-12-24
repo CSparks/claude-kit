@@ -264,6 +264,27 @@ fn an_agent_line_shows_the_model_first() {
 }
 
 #[test]
+fn a_summary_javascript_keeps_is_found_under_its_name() {
+    let dir = fixture("drafts");
+    let root = path(&dir);
+    let env = Env::from_pairs([("CLAUDE_KIT_TURN_STATE", root.as_str())]);
+    let asked = [
+        json!([{ "question": "  Which ROOF\u{a0}shape, Été?\n", "options": [{ "label": "Gable" }, { "label": "Hip | flat" }] }]),
+        json!([{ "question": "ΟΔΟΣ İstanbul ß 🏠", "options": [{}, null] }, { "question": 5 }]),
+        json!([]),
+    ];
+    let kept = |i: usize| format!("summary {i}");
+    let cases: Vec<Value> = asked.iter().enumerate().map(|(i, q)| json!(["recordSummary", [q, kept(i), NOW]])).collect();
+    assert_eq!(javascript(&cases, &[("CLAUDE_KIT_TURN_STATE", &root)]), vec![json!(true); asked.len()]);
+    for (i, questions) in asked.iter().enumerate() {
+        assert_eq!(summary_drafts::draft_summary(questions, NOW + 1, &env), kept(i), "{questions}");
+    }
+    assert_eq!(summary_drafts::draft_summary(&asked[0], NOW + summary_drafts::SUMMARY_TTL_MS, &env), "");
+    assert_eq!(summary_drafts::draft_summary(&json!([{ "question": "never asked" }]), NOW, &env), "");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn written_records_read_back_in_javascript() {
     let dir = fixture("records");
     let root = path(&dir);

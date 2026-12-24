@@ -11,7 +11,7 @@ import { GENERIC_STEMS } from '../../../../../hooks/lib/generic-stems.mjs';
 import { askedEntries, resolutionText, questionText, isOpenQuestion, questionMatches, stampAsk } from '../../../../../scripts/question-asks.mjs';
 import { retiredFrom, staleCitations } from '../../../../../scripts/contract-rules/superseded-citations.mjs';
 import { openingOk, uatStatus, orientLine, dueLine, stopCheck } from '../../../../../hooks/lib/uat-day.mjs';
-import { questionsKey, summaryShownAsText, shownNote } from '../../../../../hooks/lib/summary-drafts.mjs';
+import { questionsKey, summaryShownAsText, shownNote, recordSummary } from '../../../../../hooks/lib/summary-drafts.mjs';
 import { orphanLines, projectSlug } from '../../../../../hooks/orphan-shells.mjs';
 import { sameTree, rowSharesTree } from '../../../../../hooks/dispatch-target.mjs';
 import { readQueued } from '../../../../../hooks/lib/queued-dispatch.mjs';
@@ -43,6 +43,7 @@ const cases = {
     return [s && [s.last, s.workMs, s.over], orientLine(root, now), dueLine(root, now), stopCheck(root, { reply: 'done', nowMs: now, footer: 'foot' })];
   },
   drafts: (questions, summary, blocks) => [questionsKey(questions), summaryShownAsText(summary, blocks), shownNote(summary)],
+    recordSummary: (questions, summary, now) => recordSummary(questions, summary, now),
   orphanLines: (rows) => orphanLines(rows),
   slug: (root) => projectSlug(root),
   tree: (a, b, row) => [sameTree(a, b), rowSharesTree(row, b)],

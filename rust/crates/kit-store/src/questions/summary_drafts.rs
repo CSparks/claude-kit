@@ -5,6 +5,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::private_dir::{private_dir, read_private};
 use kit_base::{jstext, Env};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::js;
 
@@ -39,7 +40,9 @@ pub fn questions_key(questions: &Value) -> String {
 
 /// `<sha256 of the key>.json`, the name the JavaScript writer gives the entry.
 fn entry_name(questions: &Value) -> String {
-    todo!("needs a SHA-256 dependency in kit-store for {}", questions_key(questions))
+    let digest = Sha256::digest(questions_key(questions).as_bytes());
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{hex}.json")
 }
 
 /// The kept summary for this questionnaire within the TTL, "" when none.
