@@ -30,7 +30,6 @@ import { isMain } from '../is-main.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { classify } from './build-classify.mjs';
-import { cleanRefusal } from './clean-guard.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
 import { freeCores, limits, snapshot } from './build-slot-store.mjs';
@@ -180,9 +179,14 @@ async function main([tool, ...args]) {
   const real = findReal(tool);
   if (!real) { process.stderr.write(`${notBuiltLine(`${tool}: not found on PATH`)}\n`); return EXIT_NOT_FOUND; }
   const cwd = process.cwd();
-  const unclean = cleanRefusal({ tool, args, cwd, cargo: real });
-  if (unclean) { process.stderr.write(`${unclean}\n`); return EXIT_REFUSED; }
-  const verdict = process.env[HELD_ENV] ? { gated: false } : classify(tool, args, cwd);
+  const judged = classify(tool, args, cwd);
+  if (judged.sub === 'clean') {
+    // Loaded for a clean alone, so no other cargo call pays for it or fails with it.
+    const { cleanRefusal } = await import('./clean-guard.mjs');
+    const unclean = cleanRefusal({ args, cwd, cargo: real });
+    if (unclean) { process.stderr.write(`${unclean}\n`); return EXIT_REFUSED; }
+  }
+  const verdict = process.env[HELD_ENV] ? { gated: false } : judged;
   if (verdict.gated) {
     const targetDir = targetDirOf(args, process.env, '', cwd);
     const foreign = foreignTarget(targetDir, cwd);

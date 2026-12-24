@@ -26,7 +26,12 @@ function machine(t, { registry = true } = {}) {
   spawnSync('git', ['init', '-q', checkout]);
   writeFileSync(join(checkout, 'Cargo.toml'), '[workspace]\n');
   const probe = join(bin, 'probe.mjs');
-  writeFileSync(probe, `if (process.argv[2] === 'metadata') process.exit(1); console.log('${REACHED}');`);
+  // `metadata` answers with the folder FAKE_TARGET names, as a workspace's cargo config would, and fails without it.
+  writeFileSync(probe, `
+if (process.argv[2] !== 'metadata') console.log('${REACHED}');
+else if (!process.env.FAKE_TARGET) process.exit(1);
+else console.log(JSON.stringify({ packages: [], workspace_members: [], workspace_root: process.cwd(), target_directory: process.env.FAKE_TARGET }));
+`);
   const win = process.platform === 'win32';
   const cargo = join(bin, win ? 'cargo.cmd' : 'cargo');
   writeFileSync(cargo, win ? `@"${process.execPath}" "${probe}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${probe}" "$@"\n`);
@@ -99,6 +104,23 @@ test('a target folder outside the checkout is cleaned unless a running build rec
   passed(m.cargo(['clean'], { CARGO_TARGET_DIR: m.outside }));
   m.build({ writer: 'session-other|', cwd: m.base, targetDir: m.outside });
   refused(m.cargo(['clean'], { CARGO_TARGET_DIR: m.outside }), /session-other, running pid/);
+});
+
+test('a known target folder inside the checkout: a build elsewhere with its own folder is no user of it', (t) => {
+  const m = machine(t);
+  m.build({ writer: 'session-other|', cwd: m.base, targetDir: m.outside });
+  m.build({ writer: 'session-other|', cwd: m.base });
+  passed(m.cargo(['clean'], { FAKE_TARGET: join(m.checkout, 'target') }));
+});
+
+test('a target folder cargo config puts outside the checkout is guarded by the checkout\'s writers and by builds on it', (t) => {
+  const m = machine(t);
+  const configured = { FAKE_TARGET: m.outside };
+  m.holder('session-other');
+  refused(m.cargo(['clean'], configured), /session-other, writing in/);
+  const alone = machine(t);
+  alone.build({ writer: 'session-other|', cwd: alone.base, targetDir: alone.outside });
+  refused(alone.cargo(['clean'], { FAKE_TARGET: alone.outside }), /session-other, running pid/);
 });
 
 test('a writer in a submodule of the checkout refuses the clean of the workspace', (t) => {

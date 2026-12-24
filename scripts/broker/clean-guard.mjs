@@ -1,6 +1,6 @@
 // clean-guard.mjs — `cargo clean` is refused while another live session or writer uses the folder it would delete (KIT-T2222).
 //
-//   cleanRefusal({ tool, args, cwd, cargo, env }) -> '' when the command may run, else the text of the refusal
+//   cleanRefusal({ args, cwd, cargo, env }) -> '' when this `cargo clean` may run, else the text of the refusal
 //     cargo   the real cargo, asked for the workspace's target folder
 // Users of a folder are read from the kit's own records: checkout holders and file claims (checkout-holder.mjs) of the
 // checkout, its superproject and its submodules, and the running builds and test runs that hold build cores
@@ -17,7 +17,6 @@ import { gitTry } from '../../hooks/lib/exec.mjs';
 import { gitRootOfFileChecked } from '../../hooks/lib/paths.mjs';
 import { sameWriterId, writerAgent, writerId, writerSession } from '../../hooks/lib/tool-writes.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
-import { classify } from './build-classify.mjs';
 import { liveHolds } from './build-slot-store.mjs';
 import { targetDirOf } from './build-width.mjs';
 import { compiledScope } from './cargo-scope-dirs.mjs';
@@ -73,7 +72,8 @@ function users({ target, trees }, caller) {
   }
   for (const hold of liveHolds()) {
     if (hold.writer && session && sameWriterId(hold.writer, caller)) continue;
-    const onTarget = target ? !hold.targetDir || overlaps(hold.targetDir, target) : false;
+    // A broker or pre-push hold records no target folder: it is matched by its working folder alone.
+    const onTarget = Boolean(target && hold.targetDir) && overlaps(hold.targetDir, target);
     if (!onTarget && !trees.some((tree) => within(hold.cwd, tree))) continue;
     const who = hold.writer ? describeWriter({ session: writerSession(hold.writer), agent: writerAgent(hold.writer) }) : 'an unnamed writer';
     names.push(`${who}, running pid ${hold.pid} "${hold.label}"`);
@@ -89,9 +89,8 @@ const refusal = (lines) => [
   'error: [clean-guard] NOT CLEANED: nothing was deleted.',
 ].join('\n');
 
-export function cleanRefusal({ tool, args, cwd, cargo, env = process.env }) {
-  if (tool !== 'cargo' || args.some((a) => DRY_RUN.has(a))) return '';
-  if (classify(tool, args, cwd).sub !== 'clean') return '';
+export function cleanRefusal({ args, cwd, cargo, env = process.env }) {
+  if (args.some((a) => DRY_RUN.has(a))) return '';
   const [session, agent] = [writerSession(env[WRITER_ENV]) || env.CLAUDE_CODE_SESSION_ID || '', writerAgent(env[WRITER_ENV])];
   try {
     const found = users(reach(args, cwd, env, cargo), writerId(session, agent));
