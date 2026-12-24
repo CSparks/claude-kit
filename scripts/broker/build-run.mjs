@@ -7,7 +7,8 @@
 // (-j, CARGO_BUILD_JOBS, RUST_TEST_THREADS, NEXTEST_TEST_THREADS) cut to the cores it holds, its whole process tree at
 // lowered CPU priority (lower still while a game runs). A program `cargo run` starts is not a build: the hold ends when
 // it starts, and on Windows it gets the priority the build was called with.
-// Anything that does not compile, and a tool started by a build that already holds cores (CLAUDE_KIT_BUILD_HELD),
+// A `cargo clean` of a folder another live writer uses is refused (clean-guard.mjs, KIT-T2222).
+// Anything else that does not compile, and a tool started by a build that already holds cores (CLAUDE_KIT_BUILD_HELD),
 // runs untouched. A build queued past MAX_WAIT_S exits EXIT_QUEUED with one line naming who holds the cores, from which
 // root and for how long, then the readout; never waits in silence. A held build that reaches its test run phase has its hold shrunk to what the tests use
 // (build-phase.mjs), so the cores it no longer compiles on go to the next build; a `cargo test` also switches the phase at
@@ -29,6 +30,7 @@ import { isMain } from '../is-main.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { classify } from './build-classify.mjs';
+import { cleanRefusal } from './clean-guard.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
 import { freeCores, limits, snapshot } from './build-slot-store.mjs';
@@ -178,6 +180,8 @@ async function main([tool, ...args]) {
   const real = findReal(tool);
   if (!real) { process.stderr.write(`${notBuiltLine(`${tool}: not found on PATH`)}\n`); return EXIT_NOT_FOUND; }
   const cwd = process.cwd();
+  const unclean = cleanRefusal({ tool, args, cwd, cargo: real });
+  if (unclean) { process.stderr.write(`${unclean}\n`); return EXIT_REFUSED; }
   const verdict = process.env[HELD_ENV] ? { gated: false } : classify(tool, args, cwd);
   if (verdict.gated) {
     const targetDir = targetDirOf(args, process.env, '', cwd);
