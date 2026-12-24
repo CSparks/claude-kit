@@ -181,7 +181,7 @@ try {
   const pins = changed.filter((f) => links.has(f) && !pathExcluded(root, 'pin-sha', f));
   const unnamed = pins.length ? pinCiteProblems({ root, paths: pins, message: cited, fromWorktree }) : [];
   if (unnamed.length) {
-    process.stderr.write(pinCiteMessage(unnamed, excludeFooter('pin-sha')));
+    process.stderr.write(pinCiteMessage(unnamed, excludeFooter('pin-sha'), { wholeTreeAdd: adds.includes('.') }));
     process.exit(2);
   }
   // KIT-T1979: an upgrade does not restore an input binding a game decision names; the pin-restore ignore key lifts it.

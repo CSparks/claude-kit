@@ -85,12 +85,25 @@ ok('a comment alone is a swallow', quietCatches('try { a(); } catch {\n  /* best
 ok('a reported fault is not', quietCatches("main().catch((e) => {\n  checkFault('a', 'b', e);\n});").length === 0);
 ok('a refusal is not', quietCatches('try { a(); } catch { process.exit(2); }').length === 0);
 
+// A name a catch passes to checkFault is one the file declares at its top level or imports: any other throws exactly
+// when a check faults.
+function unresolvedNames(source) {
+  const declared = (name) => new RegExp(`^(?:export )?(?:const|let|var|async function|function) ${name}\\b|^import [^;]*?\\b${name}\\b[^;]*? from `, 'ms').test(source);
+  const used = [...source.matchAll(/\bcheckFault\(([^)]*)\)/g)].flatMap((m) => m[1].split(',').slice(0, 2))
+    .map((arg) => arg.trim()).filter((arg) => /^[A-Z][A-Z0-9_]*$/.test(arg));
+  if (/\bpayload\(\)/.test(source)) used.push('payload');
+  return [...new Set(used)].filter((name) => !declared(name));
+}
+ok('a check constant declared inside the try is caught', unresolvedNames("try { const CHECK = 'x'; } catch (e) { checkFault('a', CHECK, e); }").join() === 'CHECK');
+
 const files = readdirSync(HOOKS).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs') && !/harness|fixture/.test(n));
 for (const name of files) {
   const source = readFileSync(join(HOOKS, name), 'utf8');
   if (/\bcheckFault\(/.test(source) && !/^import \{[^}]*\bcheckFault\b[^}]*\} from '\.\/lib\/check-fault\.mjs';/m.test(source)) {
     ok(`${name}: calls checkFault and does not import it`, false);
   }
+  const missing = unresolvedNames(source);
+  if (missing.length) ok(`${name}: a catch or payload read names what the file neither declares nor imports: ${missing.join(', ')}`, false);
   const parsed = spawnSync(process.execPath, ['--check', join(HOOKS, name)], { encoding: 'utf8' });
   if (parsed.status !== 0) ok(`${name}: does not parse: ${parsed.stderr.split('\n').slice(0, 5).join(' | ')}`, false);
   const lines = quietCatches(source);

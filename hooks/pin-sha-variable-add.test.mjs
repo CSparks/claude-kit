@@ -52,10 +52,19 @@ try {
   const named = commit(`cd "${parent}" && P=crates/p && git add -- $P/a.rs $P/b.rs 2>/dev/null && git diff --cached --stat | tail -1 && git commit -q -m "${MSG}" && git log --oneline -1`);
   ok('an add of named files through an assigned variable does not count as moving the unstaged pointer', named.code === 0 && !/submodule pointer/.test(named.out), named.out);
 
+  edit();
+  const guarded = commit(`F=crates/p; [ ! -s .git/index.lock ] && rm -f .git/index.lock; git add $F/a.rs $F/b.rs 2>/dev/null; git commit -q -m "${MSG}"`);
+  ok('a test command before the add leaves its variable readable', guarded.code === 0 && !/submodule pointer/.test(guarded.out), guarded.out);
+  const refused = 'F=crates/p; [ ! -s .git/index.lock ] && rm -f .git/index.lock; git add $F/a.rs $F/b.rs docs/n.md 2>/dev/null; git diff --cached --stat | tail -16; git commit -q -F target/m.txt; git log -1 --format=\'%h %s\'';
+  ok('the refused command as it was run reads as its named paths', !sameCommandAdds(refused).includes('.') && sameCommandAdds(refused).includes('crates/p/a.rs'));
+  ok('control: a double-bracket test, which can assign, still leaves the variable unread', sameCommandAdds('F=crates/p; [[ a -eq b ]] && true; git add $F/a.rs').includes('.'));
+
   const viaVar = commit(`P=sub && git add -- $P && git commit -q -m "${MSG}"`);
   ok('a variable that names the pointer still blocks', viaVar.code === 2 && /id: pin-sha/.test(viaVar.out));
+  ok('control: an add that was read by its paths carries no whole-tree hint', !/read as the whole tree/.test(viaVar.out));
   const unproven = commit(`git add -- $UNSET/a.rs && git commit -q -m "${MSG}"`);
   ok('a variable the gate cannot prove still blocks as a whole-tree add', unproven.code === 2 && /id: pin-sha/.test(unproven.out));
+  ok('and the refusal says the add was read as the whole tree, with the way out', /read as the whole tree/.test(unproven.out) && /separate calls/.test(unproven.out));
 
   git(['add', '--', 'sub'], parent);
   edit();
