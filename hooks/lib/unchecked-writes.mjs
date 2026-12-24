@@ -1,8 +1,9 @@
 // unchecked-writes.mjs — an Edit or Write whose pre-write was ended at its time limit lands unjudged (KIT-T2247). The
 // launcher records the file here; commit-gate runs pre-write over the lines added to it since the commit HEAD was at
 // then. Only a passing judgement of the file as it stands on disk clears the record: no later Edit, Write or
-// confirmation does. A held file that got committed anyway (commit-gate itself ended) is judged at every later commit
-// until it passes: a commit that includes it is refused, any other goes through with a warning line (KIT-T2254).
+// confirmation does. A held file that got committed anyway (commit-gate itself ended) is judged at every later commit:
+// one that includes it is refused while it fails, any other goes through with a warning line, and only a commit that
+// includes it can end its record (KIT-T2254).
 //
 //   recordUnchecked(payload)                         -> the recorded file's path, '' when it lies in no repo
 //   uncheckedRefusal({ root, paths, fromWorktree })  -> the text refusing a commit of `paths` (repo-relative), '' when none;
@@ -115,26 +116,21 @@ function failedChecks(stderr) {
   return [...ids].join(', ') || String(stderr).trim().split('\n')[0];
 }
 
-// Judges one held file: null when it passes (its record then ends if that content is on disk), else what is wrong
-// as { short, full }.
+// Judges one held file: { passed } with the content judged, else the refusal text as `full`, with `failed` naming the
+// checks when a check refused it (absent when the judgement did not happen).
 function verdict(root, rel, record, fromWorktree, deadline) {
   let added;
   try {
     added = addition(root, rel, fromWorktree, record.h);
   } catch (e) {
-    const short = `the file could not be read to check it (${e.message})`;
-    return { short, full: [`  ${rel}: ${short}.`] };
+    return { full: [`  ${rel}: the file could not be read to check it (${e.message}).`] };
   }
-  if (!added) return null;
+  if (!added) return { passed: null };
   const addsNothing = added.lines && !added.lines.length;
   const run = addsNothing ? { status: 0 } : judge(root, rel, record, added, deadline - Date.now());
-  if (run.status === 0) {
-    if (onDisk(root, rel, added.content)) cover(root, record);
-    return null;
-  }
-  if (run.status === REFUSED) return { short: `it fails ${failedChecks(run.stderr)}`, full: [`  ${rel}`, String(run.stderr).trimEnd()] };
-  const short = `the check did not finish this time (${run.error ? run.error.code : `exit ${run.status}`})`;
-  return { short, full: [`  ${rel}: ${short}; commit again.`] };
+  if (run.status === 0) return { passed: added.content };
+  if (run.status === REFUSED) return { failed: failedChecks(run.stderr), full: [`  ${rel}`, String(run.stderr).trimEnd()] };
+  return { full: [`  ${rel}: the check did not finish this time (${run.error ? run.error.code : `exit ${run.status}`}); commit again.`] };
 }
 
 // A file this commit leaves out never stops it: one line per file, on the context a passing PreToolUse hook hands the agent.
@@ -146,17 +142,22 @@ function warn(lines) {
 export function uncheckedRefusal({ root, paths, fromWorktree }) {
   const open = pending(root);
   const deadline = Date.now() + JUDGE_MS;
-  // A file deleted since has nothing left to judge.
-  for (const [rel, record] of open) if (!paths.includes(rel) && !existsSync(join(root, rel))) cover(root, record);
   const slipped = committedSince(root, open);
-  // The commit's own files are judged first: they alone can refuse it, so they get the time first.
-  const refused = paths.filter((rel) => open.has(rel)).flatMap((rel) => verdict(root, rel, open.get(rel), fromWorktree(rel), deadline)?.full ?? []);
-  warn([...open.keys()]
-    .filter((rel) => !paths.includes(rel) && slipped.has(rel) && existsSync(join(root, rel)))
-    .flatMap((rel) => {
-      const wrong = verdict(root, rel, open.get(rel), true, deadline);
-      return wrong ? [`WARN unchecked write: ${rel} was committed unchecked and ${wrong.short}. Fix those lines with Edit and commit that file (KIT-T2254).`] : [];
-    }));
+  const others = [...open.keys()].filter((rel) => !paths.includes(rel));
+  // A file deleted since has nothing left to judge, unless a commit still holds what went in unchecked.
+  for (const rel of others) {
+    if (!existsSync(join(root, rel)) && !(slipped.has(rel) && gitTry(['cat-file', '-e', `HEAD:${rel}`], root).ok)) cover(root, open.get(rel));
+  }
+  // The commit's own files are judged first: they alone can refuse it, and they alone end a record.
+  const refused = paths.filter((rel) => open.has(rel)).flatMap((rel) => {
+    const { passed, full = [] } = verdict(root, rel, open.get(rel), fromWorktree(rel), deadline);
+    if (passed != null && onDisk(root, rel, passed)) cover(root, open.get(rel));
+    return full;
+  });
+  warn(others.filter((rel) => slipped.has(rel) && existsSync(join(root, rel))).flatMap((rel) => {
+    const { failed } = verdict(root, rel, open.get(rel), true, deadline);
+    return failed ? [`WARN unchecked write: ${rel} was committed unchecked and fails ${failed}. Fix those lines with Edit and commit that file (KIT-T2254).`] : [];
+  }));
   if (!refused.length) return '';
   return ['', 'BLOCKED: written while pre-write was ended at its time limit, so judged now and not passed (KIT-T2247).', '', ...refused,
     '', 'Fix each file with Edit or Write, then commit again.', ''].join('\n');

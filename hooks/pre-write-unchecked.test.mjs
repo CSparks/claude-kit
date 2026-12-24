@@ -157,7 +157,7 @@ try {
   // commit-gate itself ended: the file is committed with no judgement, and the next commit judges it.
   for (const [rel, from] of [['slipped.js', ''], ['a.js', 'second = 1;']]) {
     const tree = fixture();
-    const call = from ? editCall(tree, rel, from, `${from}\n${MARKED}`) : writeCall(tree, rel, `${MARKED}\n`);
+    const call = from ? editCall(tree, rel, from, `${from}\n${MARKED}`) : writeCall(tree, rel, `${MARKED}\nexport const first = 1;\n`);
     toolCall(tree, call, { ended: true });
     git(tree, 'add', rel);
     git(tree, 'commit', '-qm', 'unjudged');
@@ -172,13 +172,23 @@ try {
       ok(`a ${kind} already committed lets the ${time} commit of another file through, with one line naming file, check and fix`,
         next.status === 0 && lines.length === 1 && told.includes(rel) && /fails .*todo-markers/.test(told) && /with Edit/.test(told), `${next.status} ${next.stdout} ${next.stderr}`);
     }
-    toolCall(tree, editCall(tree, rel, MARKED, `${MARKED}\nexport const more = 1;`), { ended: true });
+    toolCall(tree, editCall(tree, rel, 'first = 1', 'first = 3'));
     const own = commit(tree, rel);
-    ok(`but a commit of that ${kind} is refused`, own === 'held', own);
-    toolCall(tree, writeCall(tree, rel, 'export const mended = 1;\n'));
+    ok(`but a commit of that ${kind} is refused, a clean Edit elsewhere included`, own === 'held', own);
+    const said = () => {
+      const next = unrelated();
+      return `${next.status} ${next.stdout.includes(rel) ? 'warned' : 'silent'}`;
+    };
     git(tree, 'reset', '-q', '--', rel);
-    const after = unrelated();
-    ok('and once the file is fixed nothing is said', after.status === 0 && !after.stdout.includes(rel), `${after.status} ${after.stdout} ${after.stderr}`);  }
+    toolCall(tree, writeCall(tree, rel, 'export const mended = 1;\n'));
+    ok('a fix not yet committed quiets the other commits', said() === '0 silent', said());
+    git(tree, 'checkout', '-q', '--', rel);
+    ok('and undoing the fix brings the warning back: the record stayed open', said() === '0 warned', said());
+    toolCall(tree, writeCall(tree, rel, 'export const mended = 1;\n'));
+    const fixed = commit(tree, rel);
+    ok('the commit of the fixed file passes', fixed === 'passed', fixed);
+    git(tree, 'commit', '-qm', 'fixed');
+    ok('and nothing is said afterwards', said() === '0 silent', said());  }
   {
     const tree = fixture();
     writeFileSync(join(tree, 'old.js'), `${MARKED}\nexport const one = 1;\n`);
