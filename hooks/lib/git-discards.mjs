@@ -114,7 +114,9 @@ function removeOf(args, ctx) {
 // of any kind moves every named (or, bare, every) tracked change out of the shared work tree; only the actions that read or
 // restore a stash entry are not judged.
 // Git reads an action only as the FIRST token after `stash`; with an option first the call is a push whatever follows.
-const readsOrRestoresStash = (args) => STASH_ACTIONS.has(args[0] || '');
+// A `)` glued to `list` or `show` (`(git stash list).Count`) closes a group; git refuses any such word as an action.
+const CLOSED_READ = /^(?:list|show)\)/;
+const readsOrRestoresStash = (args) => STASH_ACTIONS.has(args[0] || '') || CLOSED_READ.test(args[0] || '');
 function stashOf(args, ctx) {
   const parsed = parse(args, { shortValues: 'm', longValues: ['--message'] });
   const { flags, operands, dashed } = parsed;
@@ -230,13 +232,22 @@ function discardsBlindly({ sub, args }) {
     || (sub === 'checkout' && (forced(flags) || separated));
 }
 
+// A quoted label ("changed in git status: 3") reads here as a call of `status:`, which git can only reject or correct to status.
+// It is read as status only on a line whose every git word leads status or a stash list or show.
+const LABEL = 'status:';
+const READ_STASH = /^(?:list|show)(?:\)|$)/;
+const isGit = (word) => /^git$/i.test(commandName(word));
+const onlyReads = ({ sub, args }) => sub === 'status' || sub === LABEL || (sub === 'stash' && READ_STASH.test(args[0] || ''));
+
 export function discardsBlind(text) {
-  return blindSegments(text).flatMap((piece) => piece.text.split(SUBSTITUTION_START)).some((piece) => {
-    if (printsOnly(piece)) return false;
-    const words = cleaned(piece.split(WORD_SEPARATOR));
-    const at = words.findIndex((w) => /^git$/i.test(commandName(w)));
+  const pieces = blindSegments(text).flatMap((piece) => piece.text.split(SUBSTITUTION_START))
+    .filter((piece) => !printsOnly(piece)).map((piece) => cleaned(piece.split(WORD_SEPARATOR)));
+  const allReads = pieces.every((words) => words.every((word, at) => !isGit(word) || onlyReads(gitCommand(words.slice(at + 1)))));
+  return pieces.some((words) => {
+    const at = words.findIndex(isGit);
     if (at < 0) return false;
-    const git = gitCommand(words.slice(at + 1));
+    const found = gitCommand(words.slice(at + 1));
+    const git = allReads && found.sub === LABEL ? { ...found, sub: 'status' } : found;
     const lead = words.slice(0, at).filter((w) => ENV_ASSIGN.test(w) || w.startsWith('-') || /^env$/i.test(commandName(w)));
     return Boolean(gitCallProblem(git, { lead, raw: text, blind: true })) || discardsBlindly(git);
   });
