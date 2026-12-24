@@ -34,7 +34,7 @@ pub struct Block {
 
 fn rows(transcript: &str) -> Vec<Value> {
     let Ok(bytes) = std::fs::read(transcript) else { return Vec::new() };
-    String::from_utf8_lossy(&bytes).split('\n').filter_map(|line| serde_json::from_str(line).ok()).collect()
+    String::from_utf8_lossy(&bytes).split('\n').filter_map(|line| kit_base::jsjson::parse(line).ok()).collect()
 }
 
 fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {

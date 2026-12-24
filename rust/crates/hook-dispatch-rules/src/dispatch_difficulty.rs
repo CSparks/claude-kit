@@ -1,7 +1,7 @@
 //! The `dispatch-difficulty` check of the dispatch gate (hooks/dispatch-difficulty.mjs).
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{self, Read};
 
 use kit_base::jstext;
 use kit_base::Env;
@@ -32,11 +32,11 @@ fn session_start_ms(transcript: &str) -> Option<i64> {
     date_parse(&stamp[1])
 }
 
-fn fallback_line(call: &Dispatch) -> String {
+fn fallback_line(call: &Dispatch) -> io::Result<String> {
     let job = call.job();
-    let ladder = call.ladder();
-    let family = ladder.as_ref().and_then(|l| l.jobs.get(&job)).map(|row| row.get("family").and_then(Value::as_str).unwrap_or("undefined"));
-    family.map_or_else(String::new, |f| format!("  Without an assessment the agent definition's default would have given job {job} -> {f}: a fallback suggestion only (KIT-D170)."))
+    let ladder = call.ladder()?;
+    let family = ladder.jobs.get(&job).map(|row| row.get("family").and_then(Value::as_str).unwrap_or("undefined"));
+    Ok(family.map_or_else(String::new, |f| format!("  Without an assessment the agent definition's default would have given job {job} -> {f}: a fallback suggestion only (KIT-D170).")))
 }
 
 fn problem_of(call: &Dispatch) -> (String, Option<Difficulty>) {
@@ -66,10 +66,11 @@ pub struct DifficultyVerdict {
     pub warn: String,
 }
 
-pub fn difficulty_check(call: &Dispatch, transcript: &str, footer: &str, now_ms: i64) -> DifficultyVerdict {
+/// An error means the capability table cannot be read; the dispatch is then refused.
+pub fn difficulty_check(call: &Dispatch, transcript: &str, footer: &str, now_ms: i64) -> io::Result<DifficultyVerdict> {
     let (why, assessment) = problem_of(call);
     if why.is_empty() {
-        return DifficultyVerdict::default();
+        return Ok(DifficultyVerdict::default());
     }
     let tier_line = assessment
         .filter(|a| !a.implied_tier.is_empty())
@@ -78,7 +79,7 @@ pub fn difficulty_check(call: &Dispatch, transcript: &str, footer: &str, now_ms:
     let mut lines = vec![
         format!("{why} (KIT-T1414, KIT-D170): the family of a dispatch follows the assessed difficulty of the job, never the agent definition."),
         tier_line,
-        fallback_line(call),
+        fallback_line(call)?,
         String::new(),
     ];
     lines.extend(RUBRIC_LINES.iter().map(|l| l.to_string()));
@@ -91,9 +92,9 @@ pub fn difficulty_check(call: &Dispatch, transcript: &str, footer: &str, now_ms:
     let text = lines.join("\n");
     let started = (!transcript.is_empty()).then(|| session_start_ms(transcript)).flatten();
     let enforced = enforced_since(call.env).is_some_and(|since| started.is_some_and(|at| at >= since) && now_ms >= since);
-    if enforced {
+    Ok(if enforced {
         DifficultyVerdict { block: format!("BLOCKED: {text}\n\n{footer}"), warn: String::new() }
     } else {
         DifficultyVerdict { block: String::new(), warn: format!("NOTE (not enforced in this session; it starts refusing after a restart): {text}") }
-    }
+    })
 }

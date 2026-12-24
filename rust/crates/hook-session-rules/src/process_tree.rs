@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use kit_base::exec::run_status;
+use kit_base::runner::{run_program, Ending, Program};
 use kit_base::{jstext, Env};
 use regex::Regex;
 
@@ -13,6 +13,8 @@ const FILETIME_EPOCH_MS: f64 = 11_644_473_600_000.0;
 const SECONDS_PER_UNIT: [f64; 3] = [1.0, 60.0, 3600.0];
 const SECONDS_PER_DAY: f64 = 86_400.0;
 const MS_PER_S: f64 = 1000.0;
+const QUERY_LIMIT_MS: u64 = 40_000;
+const KILL_LIMIT_MS: u64 = 15_000;
 const WIN_SCRIPT: &str = "foreach ($x in Get-CimInstance Win32_Process) { \"$($x.ProcessId)`t$($x.ParentProcessId)`t$($x.Name)`t$($x.CreationDate.ToFileTimeUtc())`t$($x.UserModeTime + $x.KernelModeTime)`t$($x.CommandLine)\" }";
 
 static SHELL_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u)^(?:bash|sh|zsh)(?:\.exe)?$").expect("a fixed pattern"));
@@ -77,17 +79,25 @@ pub(crate) fn parse_posix(out: &str, now_ms: i64) -> Vec<Proc> {
         .collect()
 }
 
+/// The standard output of a program that exits 0 inside `limit_ms`, else why there is none.
+pub(crate) fn output_of(program: &str, args: &[&str], cwd: &str, env: &Env, limit_ms: u64) -> Result<String, String> {
+    let ran = run_program(&Program { program, args, cwd, env, stdin: None, limit_ms: Some(limit_ms) });
+    match ran.ending {
+        Ending::Exited(Some(0)) => Ok(String::from_utf8_lossy(&ran.stdout).into_owned()),
+        Ending::Exited(code) => Err(format!("{program} failed with exit {}", code.map_or("by signal".to_string(), |c| c.to_string()))),
+        Ending::TimedOut => Err(format!("{program} was ended: it ran past {limit_ms} ms")),
+        Ending::NotStarted(kind) => Err(format!("{program} did not start: {}", std::io::Error::from(kind))),
+    }
+}
+
 /// Starts one program. An `Err` is where the JavaScript throws.
 pub fn process_table(now_ms: i64, cwd: &str, env: &Env) -> Result<Vec<Proc>, String> {
-    let ran = if env.is_windows() {
-        run_status("powershell", &["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], cwd, env)
+    let out = if env.is_windows() {
+        output_of("powershell", &["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], cwd, env, QUERY_LIMIT_MS)
     } else {
-        run_status("ps", &["-eo", "pid=,ppid=,etime=,time=,comm=,args="], cwd, env)
-    };
-    if ran.code != 0 {
-        return Err(format!("the process list failed with exit {}", ran.code));
-    }
-    Ok(if env.is_windows() { parse_windows(&ran.out) } else { parse_posix(&ran.out, now_ms) })
+        output_of("ps", &["-eo", "pid=,ppid=,etime=,time=,comm=,args="], cwd, env, QUERY_LIMIT_MS)
+    }?;
+    Ok(if env.is_windows() { parse_windows(&out) } else { parse_posix(&out, now_ms) })
 }
 
 pub fn is_claude(process: &Proc) -> bool {
@@ -164,11 +174,11 @@ pub fn system_kill(pid: u32, cwd: &str, env: &Env) -> Result<(), String> {
     }
     let id = pid.to_string();
     let ran = if env.is_windows() {
-        run_status("taskkill", &["/T", "/F", "/PID", &id], cwd, env)
+        output_of("taskkill", &["/T", "/F", "/PID", &id], cwd, env, KILL_LIMIT_MS)
     } else {
-        run_status("kill", &["-9", &id], cwd, env)
+        output_of("kill", &["-9", &id], cwd, env, KILL_LIMIT_MS)
     };
-    if ran.code == 0 { Ok(()) } else { Err(format!("pid {pid} was not ended (exit {})", ran.code)) }
+    ran.map(|_| ()).map_err(|why| format!("pid {pid} was not ended: {why}"))
 }
 
 #[cfg(test)]

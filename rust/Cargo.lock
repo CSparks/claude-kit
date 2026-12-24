@@ -367,6 +367,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-hydrate-cache"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-license-guard"
 version = "0.1.0"
 dependencies = [
@@ -411,6 +422,18 @@ dependencies = [
  "kit-base",
  "kit-store",
  "regex",
+ "serde_json",
+ "sha1",
+]
+
+[[package]]
+name = "hook-review-lapse"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
  "serde_json",
 ]
 

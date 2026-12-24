@@ -24,14 +24,17 @@ const PROBES = [
   ...hiddenBehindQuotes('rm -rf src/a.rs'), ...hiddenBehindQuotes('git branch new'),
 ];
 
-const LITERAL = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\$]|\$(?!\{))*`/g;
+const LITERAL = /'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
+// A test's interpolated path or branch name stands as one plain word; nothing inside a template is evaluated.
+const INTERPOLATION = /\$\{[^}]*\}/g;
 const WANTED = /\b(?:git|rm|rmdir|del|erase|unlink|remove-item|ri|python|python3|py)\b/i;
 
 function literals(name) {
   const source = readFileSync(join(kit, 'hooks', `${name}.test.mjs`), 'utf8');
   return (source.match(LITERAL) || []).flatMap((text) => {
     try {
-      const value = new Function(`return ${text};`)();
+      const plain = text.startsWith('`') ? text.replace(INTERPOLATION, 'main') : text;
+      const value = new Function(`return ${plain};`)();
       return WANTED.test(value) ? [value] : [];
     } catch {
       return [];

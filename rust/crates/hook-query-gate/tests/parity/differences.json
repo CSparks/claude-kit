@@ -19,5 +19,53 @@
     "javascript": 0,
     "rust": 2,
     "why": "the same through the alias"
+  },
+  {
+    "tool": "Bash",
+    "command": "grep -rn PhysicsSim --include=*.ts \"my dir\"",
+    "javascript": 2,
+    "rust": 2,
+    "rust_says": "--path 'my dir'",
+    "why": "a path with a space is quoted in the suggested command, or the command reads two paths"
+  },
+  {
+    "tool": "Bash",
+    "command": "grep -rn PhysicsSim --include=*.ts \"a;b\"",
+    "javascript": 2,
+    "rust": 2,
+    "rust_says": "--path 'a;b'",
+    "why": "a path with a semicolon is quoted, or the suggested line runs a second command"
+  },
+  {
+    "tool": "Bash",
+    "command": "grep -rn PhysicsSim \"my dir\"",
+    "javascript": 2,
+    "rust": 2,
+    "rust_says": "--path 'my dir'",
+    "why": "the same for the scope of the discovery refusal"
+  },
+  {
+    "tool": "Bash",
+    "command": "grep -rn PhysicsSim \"a;b\"",
+    "javascript": 2,
+    "rust": 2,
+    "rust_says": "--path 'a;b'",
+    "why": "the same for the scope of the discovery refusal"
+  },
+  {
+    "tool": "Bash",
+    "command": "rg foo \"vendor/x;y\"",
+    "javascript": 2,
+    "rust": 2,
+    "rust_says": "--registry <crate-version>",
+    "why": "a crate folder name outside the characters of one prints the placeholder"
+  },
+  {
+    "tool": "Bash",
+    "command": "cargo test > \"my log.txt\" 2>&1; grep FAIL \"my log.txt\"",
+    "javascript": 2,
+    "rust": 2,
+    "rust_says": "> 'my log.txt' 2>&1",
+    "why": "the redirect of the suggested rewrite quotes a log name with a space"
   }
 ]

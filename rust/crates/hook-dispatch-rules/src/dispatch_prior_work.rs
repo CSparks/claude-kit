@@ -11,8 +11,9 @@ use crate::js::first;
 pub const PRIOR_WORK_CHECK: &str = "prior-work-checked";
 const WRITING_JOBS: [&str; 6] = ["build", "fix", "refactor", "targeted-change", "wiring", "greenfield"];
 
-/// `priorWorkLines(priorWork(tree, { paths }))` of hooks/lib/prior-work.mjs, which is not this crate's: the printable
-/// lines of the untracked source files and stashes under `paths` (`None`: every path), empty when there are none.
+/// `priorWorkLines(priorWork(tree, { paths }))` of hooks/lib/prior-work.mjs, which is not this crate's (its twin is
+/// `hook_session_rules::prior_work`): the printable lines of the untracked source files and stashes under `paths`
+/// (`None`: every path), empty when there are none. The hook passes them in.
 pub type PriorWorkLines<'a> = &'a dyn Fn(&str, Option<&[String]>) -> Vec<String>;
 
 pub fn prior_work_block(call: &Dispatch, prior_work: PriorWorkLines, footer: &str) -> Option<String> {

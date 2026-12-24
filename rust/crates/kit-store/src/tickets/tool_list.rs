@@ -36,5 +36,14 @@ pub fn listed_tools(frontmatter: &str) -> Option<Vec<String>> {
         _ => return None,
     };
     let names: Vec<String> = names.into_iter().map(jstext::trim).filter(|n| !n.is_empty()).map(str::to_string).collect();
-    (!names.is_empty() && !names.iter().any(|n| n == "*")).then_some(names)
+    (!names.is_empty() && names.iter().all(|n| n != "*" && is_tool(n))).then_some(names)
+}
+
+/// A bare name with an optional `(...)` scope; two names run together are neither.
+fn is_tool(entry: &str) -> bool {
+    let (name, scoped) = match entry.split_once('(') {
+        Some((name, scope)) => (name, scope.ends_with(')')),
+        None => (entry, true),
+    };
+    scoped && !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.:*".contains(c))
 }

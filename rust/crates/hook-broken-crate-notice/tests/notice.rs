@@ -1,0 +1,135 @@
+//! The hook's cases of hooks/broken-crates.test.mjs, its guards, and the same payloads through the JavaScript.
+
+use std::fs;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use hook_broken_crate_notice::CHECK;
+use hook_core::testing::{TempDir, TestCall, TEST_NOW_MS};
+use hook_core::{Answer, Call, Check};
+use hook_parity::Pair;
+use kit_base::iso_time::iso_string;
+use serde_json::{json, Value};
+use sha1::{Digest, Sha1};
+
+const BREAKER: &str = "S1|agentBreaker";
+
+/// A marker for `crate_dir` in the slot folder `slots`, under the file name the marker store gives it.
+fn mark(slots: &str, crate_dir: &str, writer: &str, at_ms: i64) -> String {
+    let digest = Sha1::digest(crate_dir.replace('\\', "/").to_lowercase().as_bytes());
+    let name: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let file = format!("{slots}/broken-crates/{name}.json");
+    let marker = json!({ "crate": crate_dir, "tree": crate_dir, "error": "error[E0425]: cannot find value `x`", "writer": writer,
+        "label": "cargo check -p a", "since": iso_string(at_ms), "checkedAt": iso_string(at_ms), "checker": "S1|agentVictim", "told": [] });
+    fs::create_dir_all(format!("{slots}/broken-crates")).unwrap();
+    fs::write(&file, format!("{marker}\n")).unwrap();
+    file
+}
+
+struct Tree {
+    dir: TempDir,
+    marker: String,
+}
+
+fn tree(adopted: bool) -> Tree {
+    let dir = TempDir::new("notice");
+    dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+    for folder in ["repo/.git/objects", "repo/.git/refs", "repo/crates/a/src", "slots"] {
+        fs::create_dir_all(dir.path(folder)).unwrap();
+    }
+    if adopted {
+        fs::create_dir_all(dir.path("repo/.ai")).unwrap();
+    }
+    let marker = mark(&dir.path("slots"), &dir.path("repo/crates/a"), BREAKER, TEST_NOW_MS - 60_000);
+    Tree { dir, marker }
+}
+
+impl Tree {
+    fn call(&self, session: &str, agent: &str) -> Call {
+        TestCall::new(json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "session_id": session, "agent_id": agent }))
+            .cwd(&self.dir.path("repo"))
+            .env("CLAUDE_KIT_BUILD_SLOT_DIR", &self.dir.path("slots"))
+            .build()
+    }
+
+    fn run(&self, session: &str, agent: &str) -> Answer {
+        CHECK.run(&self.call(session, agent)).unwrap()
+    }
+
+    fn told(&self) -> Value {
+        serde_json::from_str::<Value>(&fs::read_to_string(&self.marker).unwrap()).unwrap()["told"].clone()
+    }
+}
+
+#[test]
+fn the_breaking_writer_is_told_once() {
+    let tree = tree(true);
+    assert!(!tree.run("S1", "agentVictim").is_refusal(), "another writer is not told");
+    assert!(!tree.run("", "agentBreaker").is_refusal(), "a call with no session is nobody's");
+    let said = tree.run("S1", "agentBreaker").refusal.expect("told");
+    for part in ["crates/a", "E0425", "Fix it before any other work", "To exclude from this check (id: crate-check)"] {
+        assert!(said.contains(part), "{part} in {said}");
+    }
+    assert!(said.starts_with('\n'), "{said}");
+    assert_eq!(tree.told(), json!([BREAKER]));
+    assert!(!tree.run("S1", "agentBreaker").is_refusal(), "once per marker");
+}
+
+#[test]
+fn an_unadopted_or_excluded_repo_keeps_the_notice() {
+    let plain = tree(false);
+    assert!(!plain.run("S1", "agentBreaker").is_refusal());
+    assert_eq!(plain.told(), json!([]));
+
+    let excluded = tree(true);
+    excluded.dir.write("repo/.claude-kit-ignore.yaml", "crate-check:\n  - \"**\"\n");
+    assert!(!excluded.run("S1", "agentBreaker").is_refusal(), "`**` covers the root itself");
+    assert_eq!(excluded.told(), json!([]));
+}
+
+#[test]
+fn a_call_past_its_limit_leaves_the_marker_untold() {
+    let tree = tree(true);
+    let mut late = tree.call("S1", "agentBreaker");
+    late.deadline = Instant::now();
+    assert!(!CHECK.run(&late).unwrap().is_refusal());
+    assert_eq!(tree.told(), json!([]));
+}
+
+#[test]
+fn the_port_answers_as_the_hook_does() {
+    let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap();
+    let cases = [
+        ("agentBreaker", true, 2),
+        ("agentVictim", true, 0),
+        ("agentBreaker", false, 0),
+    ];
+    for (agent, adopted, status) in cases {
+        let slots = [TempDir::new("slots-js"), TempDir::new("slots-rs")];
+        let mut pair = Pair::new(|side| {
+            side.write("repo/crates/a/src/lib.rs", "pub fn f() {}\n");
+            if !adopted {
+                fs::remove_dir_all(format!("{}/.ai", side.repo)).unwrap();
+            }
+        });
+        let markers: Vec<String> = pair
+            .sides
+            .iter_mut()
+            .zip(&slots)
+            .map(|(side, slot)| {
+                side.env.set("CLAUDE_KIT_BUILD_SLOT_DIR", &slot.path(""));
+                mark(&slot.path(""), &format!("{}/crates/a", side.repo), "parity|agentBreaker", now - 90_000)
+            })
+            .collect();
+        for round in [status, 0] {
+            // The launcher runs the web page rider after this hook; a fresh stamp holds it off, so no server starts.
+            pair.sides.iter().for_each(|side| side.write("state/rider-web-ui-ensure.mjs.stamp", ""));
+            let report = pair.compare(CHECK, |side| {
+                json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "session_id": "parity", "cwd": side.repo, "agent_id": agent })
+            });
+            report.assert_passes();
+            assert_eq!(report.javascript.status, round, "{agent} {adopted}: {}", report.javascript.stderr);
+        }
+        let told: Vec<Value> = markers.iter().map(|file| serde_json::from_str::<Value>(&fs::read_to_string(file).unwrap()).unwrap()["told"].clone()).collect();
+        assert_eq!(told[0], told[1]);
+    }
+}

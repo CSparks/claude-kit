@@ -1,14 +1,17 @@
 //! The capability table's freshness (scripts/model-lineup.mjs).
 
+use std::io;
+
 use kit_base::jspath::{self, Style};
 use kit_base::time::MS_PER_DAY;
 use kit_base::Env;
+use kit_store::dispatch::gate_jobs::read_ladder;
 use kit_store::kit_data::kit_data_text;
 use kit_store::tickets::dispatch_ladder::{capability_freshness, ladder_root};
 use kit_store::tickets::js_text::date_parse;
+use kit_store::tickets::model_tag::Definitions;
 use serde_json::Value;
 
-use crate::context::read_ladder;
 use crate::js::re;
 
 pub const LINEUP_REL: [&str; 2] = [".ai", "model-lineup.json"];
@@ -63,9 +66,9 @@ pub struct Status {
     pub has_lineup: bool,
 }
 
-/// `None` when the capability table cannot be read.
-pub fn capability_status(env: &Env, kit_root: &str, now_ms: i64) -> Option<Status> {
-    let ladder = read_ladder(env, kit_root)?;
+/// An error means the capability table cannot be read.
+pub fn capability_status(env: &Env, kit_root: &str, now_ms: i64) -> io::Result<Status> {
+    let ladder = read_ladder(&Definitions { env, kit_root })?;
     let evidence = capability_freshness(&ladder, now_ms);
     let lineup = read_lineup(env, kit_root);
     let refreshed = lineup.as_ref().and_then(|l| l.get("refreshed")).and_then(Value::as_str).unwrap_or("").to_string();
@@ -109,7 +112,7 @@ pub fn capability_status(env: &Env, kit_root: &str, now_ms: i64) -> Option<Statu
         let alias = ladder.aliases.get(&family).and_then(Value::as_str).unwrap_or("");
         reasons.push(format!("{id} is newer than the {family} alias ({alias})"));
     }
-    Some(Status {
+    Ok(Status {
         stale: !reasons.is_empty(),
         reasons,
         age_days,

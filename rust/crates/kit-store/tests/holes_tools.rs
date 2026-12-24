@@ -26,7 +26,7 @@ fn every_yaml_form_of_the_list_gives_its_names() {
 
 #[test]
 fn what_does_not_read_as_a_list_of_names_gives_none() {
-    for form in ["", "name: x", "tools:", "tools: '*'", "tools: *", "tools: Read, *", "tools: {a: b}", "tools: [Read, [Edit]]", "tools: [Read", "tools: Read\ntools: Edit"] {
+    for form in ["", "name: x", "tools:", "tools: '*'", "tools: *", "tools: Read, *", "tools: {a: b}", "tools: [Read, [Edit]]", "tools: [Read", "tools: Read\ntools: Edit", "tools: Read Edit", "tools: Read\n  Edit", "tools: [Read Edit]", "tools: Bash(git add, git commit)"] {
         assert_eq!(listed_tools(form), None, "{form:?}");
     }
 }

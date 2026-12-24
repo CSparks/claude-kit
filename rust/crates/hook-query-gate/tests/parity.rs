@@ -171,8 +171,13 @@ fn every_payload_of_the_javascript_tests_ends_the_same() {
         if let Some(entry) = entry_of(&listed, row) {
             used += 1;
             let ends = (Some(js_code), found.as_ref().ok().map(|f| f.0));
-            if ends != (entry["javascript"].as_i64(), entry["rust"].as_i64()) {
-                apart.push(format!("{}\n  listed as different, ended {ends:?}", row["payload"]));
+            // With `rust_says` both refuse, and only the Rust text holds it.
+            let text_apart = entry["rust_says"].as_str().is_none_or(|says| {
+                !js_text.contains(says) && found.as_ref().is_ok_and(|f| f.1.contains(says))
+            });
+            if ends != (entry["javascript"].as_i64(), entry["rust"].as_i64()) || !text_apart {
+                let said = found.as_ref().map(|f| f.1.as_str()).unwrap_or_default();
+                apart.push(format!("{}\n  listed as different, ended {ends:?}\n{}", row["payload"], first_line_apart(js_text, said)));
             }
             continue;
         }
@@ -201,5 +206,6 @@ fn every_payload_of_the_javascript_tests_ends_the_same() {
         let at = rust.iter().position(|r| r == row).unwrap_or_else(|| panic!("the Rust log lacks {row}"));
         rust.remove(at);
     }
-    assert_eq!(rust.len(), listed.len(), "rows only the Rust wrote: {rust:#?}");
+    let refused_by_rust_alone = listed.iter().filter(|d| d["javascript"] != d["rust"]).count();
+    assert_eq!(rust.len(), refused_by_rust_alone, "rows only the Rust wrote: {rust:#?}");
 }

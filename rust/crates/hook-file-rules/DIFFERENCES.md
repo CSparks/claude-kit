@@ -11,3 +11,18 @@ Each makes a gate stricter. The JavaScript is unchanged.
 | `branch_ops` | `git stash branch x` | passes | refused: creates a branch and moves to it |
 | `tree_delete` | `sudo rm …`, `timeout 5 rm …`, `then rm …`, `{ rm …; }` | no target | the paths are targets |
 | `crate_folder_gate` | a crate with no target after a write (KIT-T2295) | one advisory for every write | `crate_batch` tells the manifest write (target is the next write) from any other (left broken); both are reported |
+
+## Read by the comparison
+
+`tests/compare.rs` allows the Rust to be stricter only on a command holding one of these texts.
+
+- git: `checkout -t origin/x`
+- git: `checkout --track origin/x`
+- git: `checkout -bnew`
+- git: `checkout --orphan=x`
+- git: `checkout -b x --`
+- git: `checkout feature --`
+- git: `stash branch x`
+- delete: `sudo rm`
+- delete: `timeout 5 rm`
+- delete: `then rm`

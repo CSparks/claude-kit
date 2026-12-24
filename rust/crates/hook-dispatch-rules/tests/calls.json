@@ -1,0 +1,22 @@
+[
+  "[job: build] implements KIT-T9001: add the second track.",
+  "[job: build] implements KIT-T9001 [maintainer-words: \"add jumps\"] add the second track.",
+  "[job: fix] fix KIT-T9002, the lap counter.",
+  "[job: greenfield] fix KIT-T9002, the lap counter.",
+  "[job: greenfield] [escalate: the bug spans five crates] fix KIT-T9002.",
+  "[job: plan] design the storage model for replays.",
+  "[job: plan] [rulings-checked: q inbox] design the storage model for replays.",
+  "[job: build] add a rock generator and critique the meshes.",
+  "[job: build] add a rock generator and show 14 seeds of it for critique.",
+  "[job: build] add a settings panel with sliders to the game menu.",
+  "[job: build] improve the streaming of terrain chunks and the render pass in rg-meshkit.",
+  "[job: build] [conformance: not affected: docs only] improve the render pass.",
+  "[job: build] run the whole workspace test suite before the commit.",
+  "[job: build] [tests: troubleshoot the lap counter] run cargo test --workspace.",
+  "[job: build] [difficulty: medium; systems=2 root=area proof=numeric ref=yes coupling=own context=m] fix the lap counter.",
+  "[job: build] [difficulty: extreme; systems=1 root=known proof=numeric ref=yes coupling=own context=s] fix the lap counter.",
+  "[job: build] [difficulty: medium; systems=9 root=unknown proof=visual ref=no coupling=shared context=l] rework everything.",
+  "[job: build] [tree: /no/such/checkout] fix the lap counter.",
+  "[job: fix] change the pre-write gate so that it warns at 300 lines.",
+  "fix the lap counter."
+]

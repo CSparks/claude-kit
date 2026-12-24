@@ -106,12 +106,19 @@ fn id_prefix(agent_id: &str) -> String {
     String::from_utf16_lossy(&units)
 }
 
+/// The text as a pattern that takes either case of an ASCII letter. A case-blind group refuses other characters.
+fn either_case(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_ascii_alphabetic() { format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase()) } else { regex::escape(c.encode_utf8(&mut [0; 4])) })
+        .collect()
+}
+
 /// The `Jobs:`, `State:`, `Next:`, `Files:` lines of that agent's Handoff block.
 pub fn handoff_lines(root: &str, ticket: &str, agent_id: &str) -> Result<Vec<String>, String> {
     let notes = ticket_notes(root, ticket)?.unwrap_or_default();
     let head = pattern(&format!(
-        r"(?m)(?:^|[\r\x{{2028}}\x{{2029}}])[ \t]*(?:#{{1,6}}[ \t]*|\*\*)?(?i-u:Handoff)[^\n]*(?i-u:{})[^\n]*$",
-        regex::escape(&id_prefix(agent_id))
+        r"(?m)(?:^|[\r\x{{2028}}\x{{2029}}])[ \t]*(?:#{{1,6}}[ \t]*|\*\*)?(?i-u:Handoff)[^\n]*{}[^\n]*$",
+        either_case(&id_prefix(agent_id))
     ));
     let Some(found) = head.find(&notes) else { return Ok(Vec::new()) };
     Ok(notes[found.end()..].split('\n').filter(|line| HANDOFF_LABEL.is_match(line)).take(HANDOFF_LABEL_COUNT).map(|line| jstext::trim(line).to_string()).collect())

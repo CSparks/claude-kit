@@ -6,7 +6,7 @@ use kit_shell::shell_segments::{cd_target, segments};
 use kit_store::agent_gate_guide::{read_range, use_read, use_run_result, use_search};
 
 use crate::chain_producer::producer_lines;
-use crate::index_answerable::{index_equivalent, quote, Place};
+use crate::index_answerable::{index_equivalent, path_arg, quote, Place};
 use crate::one_file_search::{Found, FINISHED_LOG_FILE, LOG_FILE};
 use crate::registry_target::{registry_file_target, registry_line};
 use crate::text::{json, trunc};
@@ -75,7 +75,7 @@ fn finished_log_lines(file: &str) -> Vec<String> {
     vec![
         format!("{file} is the build runner's end-of-run log, one line per run. FIRST:"),
         "  One run: builds --result <run id>  (its exit, its time and the tail of its output).".to_string(),
-        format!("  Its last lines: Read tool, file_path {}, offset = its line count (wc -l {file}) minus the lines wanted;", json(file)),
+        format!("  Its last lines: Read tool, file_path {}, offset = its line count (wc -l {}) minus the lines wanted;", json(file), path_arg(file)),
         "  the whole file is past the Read tool's size limit, so always give an offset.".to_string(),
         String::new(),
     ]

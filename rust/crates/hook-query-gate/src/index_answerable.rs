@@ -15,6 +15,7 @@ use crate::js_regex;
 use crate::text::{base_name, pattern, slashed};
 
 static QUOTE_FREE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[0-9A-Za-z_./:=-]+$"));
+static PLAIN_PATH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[\p{L}\p{N}_./\\:=+%~-][\p{L}\p{N}_./\\:=+%~@-]*$"));
 static WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?:"(?:[^"\\]|\\{DOT})*"|'[^']*'|[^{S}"'])+"#));
 static GREP_TOOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:grep|egrep|fgrep|rg)$"));
 static IGNORED_FLAG: LazyLock<Regex> = LazyLock::new(|| {
@@ -39,6 +40,15 @@ pub fn quote(text: &str) -> String {
         text.to_string()
     } else {
         format!("'{}'", text.replace('\'', r"'\''"))
+    }
+}
+
+/// A path as an operand of a suggested command: quoted only when a shell would read it as other than itself.
+pub fn path_arg(path: &str) -> String {
+    if PLAIN_PATH.is_match(path) {
+        path.to_string()
+    } else {
+        quote(path)
     }
 }
 
@@ -233,7 +243,7 @@ pub fn index_equivalent(command: &str, place: Place, file: bool) -> Option<Equiv
     } else {
         args.extend(["--lang".to_string(), f.lang.clone()]);
         if let Some(rel) = under.first().filter(|r| !r.is_empty()) {
-            args.extend(["--path".to_string(), rel.clone()]);
+            args.extend(["--path".to_string(), path_arg(rel)]);
         }
     }
     args.append(&mut f.context);

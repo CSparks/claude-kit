@@ -226,14 +226,28 @@ fn a_scan_records_each_question_once_and_reads_only_new_bytes() {
     let new = line("How does the gate work? Push it.", "2026-12-24T11:59:00Z");
     let file = temp.write("t.jsonl", &format!("{old}{new}{{\"half"));
     let scan = asked_scan::Scan { dir: &temp.0, file: &file, session: "s/1", project: "Road Game" };
-    let mut add = |q: &asked_scan::NewQuestion| Some(format!("{}|{}|{}", q.words, q.at.as_deref().unwrap_or(""), q.source));
+    let mut add = |q: &asked_scan::NewQuestion| Ok(Some(format!("{}|{}|{}", q.words, q.at.as_deref().unwrap_or(""), q.source)));
+    let offset = temp.path("scan-state/s_1.json");
+
+    // A record that fails leaves the offset, so the message is read again.
+    let mut full = |_: &asked_scan::NewQuestion| Err::<Option<String>, _>(std::io::Error::other("disk full"));
+    let failed = asked_scan::scan_transcript(&scan, NOW, &mut full);
+    assert!(failed.made.is_empty() && failed.error.is_some());
+    assert!(std::fs::metadata(&offset).is_err());
+
     let made = asked_scan::scan_transcript(&scan, NOW, &mut add);
-    assert_eq!(made, ["How does the gate work?|2026-12-24T11:59:00.000Z|transcript"]);
-    assert_eq!(std::fs::read_to_string(temp.path("scan-state/s_1.json")).unwrap(), format!("{{\"offset\":{}}}", old.len() + new.len()));
-    assert!(asked_scan::scan_transcript(&scan, NOW, &mut add).is_empty());
+    assert_eq!(made.made, ["How does the gate work?|2026-12-24T11:59:00.000Z|transcript"]);
+    assert_eq!(std::fs::read_to_string(&offset).unwrap(), format!("{{\"offset\":{}}}", old.len() + new.len()));
+
+    // Nothing new: the offset file is not written again.
+    let written = |path: &str| std::fs::metadata(path).unwrap().modified().unwrap();
+    let before = written(&offset);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    assert!(asked_scan::scan_transcript(&scan, NOW, &mut add).made.is_empty());
+    assert_eq!(written(&offset), before);
 
     let unseen = asked_scan::Scan { session: "s2", ..scan };
-    assert!(asked_scan::scan_or_skip(&unseen, NOW, &mut add).is_empty());
+    assert!(asked_scan::scan_or_skip(&unseen, NOW, &mut add).made.is_empty());
     let size = std::fs::metadata(&file).unwrap().len();
     assert_eq!(std::fs::read_to_string(temp.path("scan-state/s2.json")).unwrap(), format!("{{\"offset\":{size}}}"));
 }

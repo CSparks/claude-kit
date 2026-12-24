@@ -13,18 +13,16 @@ use kit_shell::shell_segments::segments;
 use regex::Regex;
 use serde_json::Value;
 
-/// The git arguments of the lines the Rust refuses and the JavaScript passed.
-const STRICTER_GIT: &[&str] = &[
-    "checkout -t origin/x",
-    "checkout --track origin/x",
-    "checkout -bnew",
-    "checkout --orphan=x",
-    "checkout -b x --",
-    "checkout feature --",
-    "stash branch x",
-];
-/// The command words behind which a delete is found by the Rust only.
-const STRICTER_DELETE: &[&str] = &["sudo rm", "timeout 5 rm", "then rm"];
+const DIFFERENCES: &str = include_str!("../DIFFERENCES.md");
+
+/// The texts DIFFERENCES.md lists for one kind of allowed difference.
+fn listed_texts(kind: &str) -> Vec<&'static str> {
+    let prefix = format!("- {kind}: `");
+    let texts: Vec<&str> =
+        DIFFERENCES.lines().filter_map(|line| line.trim_end().strip_prefix(&prefix)?.strip_suffix('`')).collect();
+    assert!(!texts.is_empty(), "DIFFERENCES.md lists no {kind} text");
+    texts
+}
 
 fn verdicts(command: &str, shell: &str, is_branch: bool) -> Vec<String> {
     let git = Regex::new(r"(?s)^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*git(?:\.exe)?\s+(.+)").unwrap();
@@ -64,6 +62,7 @@ fn the_rust_answers_as_the_javascript_does_or_stricter() {
     assert!(cases.len() > 80, "only {} command strings were read", cases.len());
 
     let env = Env::from_process();
+    let (stricter_git, stricter_delete) = (listed_texts("git"), listed_texts("delete"));
     let mut wrong = Vec::new();
     for case in &cases {
         let command = case["command"].as_str().unwrap();
@@ -72,13 +71,13 @@ fn the_rust_answers_as_the_javascript_does_or_stricter() {
             for (mode, is_branch) in [("none", false), ("branch", true)] {
                 let (js, ours) = (strings(&row[mode]), verdicts(command, shell, is_branch));
                 let stricter = js.len() == ours.len()
-                    && js.iter().zip(&ours).all(|(a, b)| a == b || (a.is_empty() && STRICTER_GIT.iter().any(|s| command.contains(s))));
+                    && js.iter().zip(&ours).all(|(a, b)| a == b || (a.is_empty() && stricter_git.iter().any(|s| command.contains(s))));
                 if !stricter {
                     wrong.push(format!("branch {mode} {shell:?} {command:?}: js {js:?} rust {ours:?}"));
                 }
             }
             let (js, ours) = (strings(&row["deletes"]), tree_delete_targets(command, &fixture, &fixture, shell, &env));
-            let listed = STRICTER_DELETE.iter().any(|s| command.contains(s));
+            let listed = stricter_delete.iter().any(|s| command.contains(s));
             if js != ours && !(listed && js.iter().all(|path| ours.contains(path))) {
                 wrong.push(format!("delete {shell:?} {command:?}: js {js:?} rust {ours:?}"));
             }

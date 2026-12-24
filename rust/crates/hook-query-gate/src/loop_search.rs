@@ -8,7 +8,7 @@ use kit_shell::judges::store_search::file_operands;
 use kit_store::agent_gate_guide::use_tree;
 use regex::Regex;
 
-use crate::index_answerable::quote;
+use crate::index_answerable::{path_arg, quote};
 use crate::text::{base_name, json, pattern, trunc, unquote};
 
 static FOR_HEAD: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?s)^for[{S}]+([A-Za-z_][0-9A-Za-z_]*)[{S}]+in[{S}]+(.+)$"));
@@ -75,7 +75,7 @@ pub fn loop_search_msg(command: &str, found: &Loop, searched: Option<&str>, q: &
     let (dir, glob) = scope_of(&found.list);
     let searched = searched.filter(|s| !s.is_empty());
     let text = searched.map_or_else(|| "<text>".to_string(), quote);
-    let exact = format!("node \"{q}\" code {text} --path {dir}");
+    let exact = format!("node \"{q}\" code {text} --path {}", path_arg(&dir));
     [
         String::new(),
         format!(

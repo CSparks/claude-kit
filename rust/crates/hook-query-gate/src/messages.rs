@@ -12,7 +12,7 @@ use regex::Regex;
 
 use crate::gate::Gate;
 use crate::grep_tool_note::{grep_tool_lines, targeted_look_lines};
-use crate::index_answerable::quote;
+use crate::index_answerable::{path_arg, quote};
 use crate::registry_target::registry_line;
 use crate::text::{pattern, slashed, trunc};
 
@@ -60,7 +60,7 @@ impl Gate<'_> {
             .map(|p| slashed(&relative(&root, &resolve(style, &cwd, &[p]))))
             .filter(|r| !r.is_empty() && !r.starts_with("..") && !is_absolute(style, r))
             .take(MAX_SCOPE_PATHS)
-            .map(|r| format!(" --path {r}"))
+            .map(|r| format!(" --path {}", path_arg(&r)))
             .collect())
     }
 

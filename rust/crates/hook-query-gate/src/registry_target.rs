@@ -13,6 +13,9 @@ static FILE_TAIL: LazyLock<Regex> = LazyLock::new(|| pattern(r"\.[A-Za-z0-9]{1,6
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| pattern(r#""[^"]*"|'[^']*'|[^{S}]+"#));
 static SPEC_QUOTE_FREE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[0-9A-Za-z_.-]+$"));
 
+/// A crate folder name; `+` carries the build part of a version. Anything else is not printed into a command.
+static CRATE_SPEC: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[0-9A-Za-z_.+-]+$"));
+
 const PLACEHOLDER: &str = "<crate-version>";
 
 /// A dependency tree a search names; `spec` is None when the crate is not named.
@@ -30,7 +33,7 @@ fn dependency_target(command: &str, want_file: bool) -> Option<Dependency> {
             let found = REGISTRY.captures(&t).or_else(|| VENDOR.captures(&t))?;
             let is_file = found.get(2).is_some_and(|tail| FILE_TAIL.is_match(tail.as_str()));
             (is_file == want_file).then(|| Dependency {
-                spec: found.get(1).map(|c| c.as_str()).filter(|c| !c.contains(['*', '?'])).map(str::to_string),
+                spec: found.get(1).map(|c| c.as_str()).filter(|c| CRATE_SPEC.is_match(c)).map(str::to_string),
             })
         })
 }

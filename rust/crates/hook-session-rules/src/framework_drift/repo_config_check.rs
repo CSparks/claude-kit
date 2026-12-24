@@ -44,8 +44,13 @@ fn entry_allowed(line: &str, keys: &[&str]) -> bool {
 /// True when every key of a git config file is on the allowlist and none is an include.
 pub fn inert_config(text: &str) -> bool {
     let mut keys: Option<&[&str]> = None;
-    for line in text.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
+    let mut lines = text.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        // A `\r` ends a line only before a `\n`.
+        let line = match lines.peek() {
+            Some(_) => line.strip_suffix('\r').unwrap_or(line),
+            None => line,
+        };
         if CONTINUATION.is_match(line) {
             return false;
         }

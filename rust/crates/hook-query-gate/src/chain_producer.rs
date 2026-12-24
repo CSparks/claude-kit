@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use kit_shell::js;
 use regex::Regex;
 
+use crate::index_answerable::path_arg;
 use crate::text::{pattern, slashed};
 
 static SEGMENT_SPLIT: LazyLock<Regex> = LazyLock::new(|| pattern(r"[{S}]*(?:&&|\|\||;|\n)[{S}]*"));
@@ -38,7 +39,7 @@ pub fn producer_lines(command: &str, files: &[String], filter: &str, then: &str)
     vec![
         format!("Nothing ran: the gate refuses the whole command, so the segment that writes {file} did not run either."),
         format!("  One call, the producer's own output filtered:  {producer} 2>&1 | {filter}"),
-        format!("  Or keep the log: run  {producer} > {file} 2>&1; echo exit=$?  then {then}."),
+        format!("  Or keep the log: run  {producer} > {} 2>&1; echo exit=$?  then {then}.", path_arg(file)),
         String::new(),
     ]
 }

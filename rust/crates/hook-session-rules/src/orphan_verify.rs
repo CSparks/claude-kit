@@ -4,18 +4,19 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use kit_base::exec::run_status;
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, Env};
+use kit_base::{jsjson, jstext, Env};
 use kit_broker::slots::iso_time::date_parse;
 use kit_store::questions::orphan_shells::{shell_commands, transcript_base, Orphan};
 use regex::Regex;
 use serde_json::Value;
 
+use crate::process_tree::output_of;
 use crate::JS_SPACE;
 
 const UNKNOWN_COMMAND: &str = "(command unknown)";
 const UNVERIFIED_SILENT_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
+const LIST_LIMIT_MS: u64 = 15_000;
 const SIGNATURE_TOKENS: usize = 3;
 const MIN_TOKEN_UNITS: usize = 8;
 const CALL_SLACK_MS: f64 = 60_000.0;
@@ -92,14 +93,12 @@ fn posix_processes(out: &str) -> Vec<OsProcess> {
 /// The machine's processes, `None` when they cannot be read. Starts one program.
 pub fn os_processes(cwd: &str, env: &Env) -> Option<Vec<OsProcess>> {
     let ran = if env.is_windows() {
-        run_status("powershell", &["-NoProfile", "-Command", PS_LIST], cwd, env)
+        output_of("powershell", &["-NoProfile", "-Command", PS_LIST], cwd, env, LIST_LIMIT_MS)
     } else {
-        run_status("ps", &["-eo", "pid=,ppid=,args="], cwd, env)
+        output_of("ps", &["-eo", "pid=,ppid=,args="], cwd, env, LIST_LIMIT_MS)
     };
-    if ran.code != 0 {
-        return None;
-    }
-    if env.is_windows() { windows_processes(&ran.out) } else { Some(posix_processes(&ran.out)) }
+    let out = ran.ok()?;
+    if env.is_windows() { windows_processes(&out) } else { Some(posix_processes(&out)) }
 }
 
 /// The longest few tokens of a command: quoting differs between the call and the process command line, words do not.
@@ -145,7 +144,7 @@ pub fn foreground_returns(transcript_path: &str) -> Vec<Returned> {
     let mut returned = Vec::new();
     let content = read(transcript_path).unwrap_or_default();
     for line in content.split('\n').filter(|line| line.contains("\"tool_use")) {
-        let Ok(entry) = serde_json::from_str::<Value>(line) else { continue };
+        let Ok(entry) = jsjson::parse(line) else { continue };
         let text = |block: &Value, key: &str| block.get(key).and_then(Value::as_str).unwrap_or("").to_string();
         for block in entry.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
             let background = block.pointer("/input/run_in_background").and_then(Value::as_bool).unwrap_or(false);

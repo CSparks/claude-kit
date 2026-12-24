@@ -2,10 +2,12 @@
 //! `display_name` of its config, else its folder name made readable, else the README title that spells the same.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
-use kit_store::registry::Registry;
+use kit_base::{jstext, Env};
+use kit_store::registry::{read_registry, registry_path, Registry};
 
 use crate::js::{pattern, squash, units_len};
 
@@ -21,6 +23,31 @@ pub struct Project<'a> {
     pub name: &'a str,
     pub root: &'a str,
     pub ai_dir: &'a str,
+}
+
+/// Which file was read and in what state: its path, time of change and length.
+type Identity = (String, SystemTime, u64);
+
+static REGISTRY: Mutex<Option<(Identity, Arc<Registry>)>> = Mutex::new(None);
+
+fn identity(path: &str) -> Option<Identity> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((path.to_string(), meta.modified().ok()?, meta.len()))
+}
+
+/// The machine's registry, read again only when its file changed. An unreadable or absent one is never held.
+pub fn cached_registry(env: &Env) -> Arc<Registry> {
+    let path = registry_path(env);
+    let now = identity(&path);
+    let mut held = REGISTRY.lock().unwrap_or_else(PoisonError::into_inner);
+    if let (Some(now), Some((then, registry))) = (&now, held.as_ref()) {
+        if now == then {
+            return Arc::clone(registry);
+        }
+    }
+    let registry = Arc::new(read_registry(&path));
+    *held = now.filter(|_| !registry.fallback).map(|now| (now, Arc::clone(&registry)));
+    registry
 }
 
 /// A short word with no vowel is an abbreviation ("llm").

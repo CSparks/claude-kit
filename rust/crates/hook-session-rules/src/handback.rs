@@ -202,7 +202,7 @@ impl Pass<'_> {
     fn job_item(&self, row: &Row, job: &Job, jobs: &[Value]) -> Result<Option<Item>, String> {
         let since = match &job.finished {
             Some(finished) => finished.ts.clone(),
-            None => job.submitted_at.clone().unwrap_or_default(),
+            None => job.submitted_at.clone().unwrap_or_else(|| retired_at(row)),
         };
         if self.acks.contains(&job.id) {
             return Ok(None);

@@ -1,6 +1,7 @@
 //! The `dispatch-escalation` check of the dispatch gate (hooks/dispatch-escalation.mjs): a job no dearer than the
 //! default of the ticket type the brief names, unless tagged.
 
+use std::io;
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
@@ -104,19 +105,20 @@ pub fn expected_job(ladder: &Ladder, types: &[String], read_only: bool) -> Optio
     best
 }
 
-pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> Option<String> {
+/// An error means the capability table cannot be read; the dispatch is then refused.
+pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> io::Result<Option<String>> {
     let job = call.job();
     let ladder = call.ladder()?;
-    let row = ladder.jobs.get(&job)?;
+    let Some(row) = ladder.jobs.get(&job) else { return Ok(None) };
     // A well-formed assessment justifies its family; dispatch-difficulty judges the model.
     if row.get("self_escalating") == Some(&Value::Bool(true)) || !escalate_reason(call.prompt).is_empty() || !assessed_family(call.prompt).is_empty() {
-        return None;
+        return Ok(None);
     }
     let brief = format!("{}\n{}", call.prompt, call.description());
     let target = call.target_root();
     let roots = if target == call.root { vec![call.root.to_string()] } else { vec![target, call.root.to_string()] };
     let types = ticket_types(&roots, &brief);
-    let expected = expected_job(&ladder, &types, read_only)?;
+    let Some(expected) = expected_job(&ladder, &types, read_only) else { return Ok(None) };
 
     let model = jstext::trim(text(call.input, "model"));
     let model_family = if model.is_empty() { String::new() } else { family_of(model) };
@@ -124,7 +126,7 @@ pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> Optio
     let outranks = family_rank(job_family(&ladder, &job)).max(family_rank(&model_family)) > limit;
     let needs_regression = job == REGRESSION_ONLY_JOB && !types.iter().any(|t| t == "regression");
     if !outranks && !needs_regression {
-        return None;
+        return Ok(None);
     }
     let cheaper = job_family(&ladder, &expected.job);
     let spent = if model.is_empty() { job_family(&ladder, &job) } else { &model_family };
@@ -133,7 +135,7 @@ pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> Optio
     } else {
         format!("job \"{job}\" ({spent}) outranks \"{}\" ({cheaper}), the default for {}", expected.job, expected.why)
     };
-    Some(
+    Ok(Some(
         [
             format!("BLOCKED: dispatch escalates past the default job (KIT-T432). {reason}."),
             format!("  agent: {}   table: .ai/config.yml dispatch.default_job", call.agent_label()),
@@ -146,5 +148,5 @@ pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> Optio
             footer.to_string(),
         ]
         .join("\n"),
-    )
+    ))
 }

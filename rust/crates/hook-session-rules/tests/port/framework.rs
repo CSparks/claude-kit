@@ -16,7 +16,9 @@ fn framework() -> Framework {
     Framework { name: Some("rapid-game".to_string()), submodule: Some("rapid-game".to_string()), ..Framework::default() }
 }
 
-const CONFIGS: [&str; 22] = [
+const CONFIGS: [&str; 24] = [
+    "[core]\n\tbare = false\r",
+    "[core]\n# c\r",
     "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = x\n",
     "[core]\r\n\tbare = false\r\n",
     "[CORE] bare = true ; trailing\n",
@@ -55,7 +57,7 @@ fn the_config_and_pointer_readers_answer_as_the_javascript_does() {
         assert_eq!(ours[0][i], theirs[0][i], "{config:?}");
     }
     assert_eq!(ours[1], theirs[1]);
-    assert_eq!(CONFIGS.map(inert_config)[..4], [true, true, true, false]);
+    assert_eq!(CONFIGS.map(inert_config)[..6], [false, true, true, true, true, false]);
 }
 
 #[test]

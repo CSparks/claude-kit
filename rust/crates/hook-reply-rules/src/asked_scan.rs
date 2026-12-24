@@ -1,9 +1,9 @@
 //! What the maintainer wrote in a session's transcript, and the recording of its questions (hooks/lib/asked-scan.mjs):
 //! the transcript is read for new bytes, so a message typed while a turn runs is found too. The record itself is the
-//! question store's (hooks/lib/asked-store.mjs): the caller passes its add as `add`.
+//! question store's (`asked_store`): the caller passes its add as `add`.
 
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 
 use kit_base::iso_time::{date_parse, iso_string};
 use kit_base::jspath::{self, Style};
@@ -49,6 +49,9 @@ pub struct Scan<'a> {
     pub project: &'a str,
 }
 
+/// Records one question: the record it made, `None` for one already held (`asked_store::add_question`).
+pub type Add<'a, R> = dyn FnMut(&NewQuestion) -> io::Result<Option<R>> + 'a;
+
 fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
@@ -91,24 +94,43 @@ pub fn human_messages(entries: &[Value]) -> Vec<HumanMessage> {
     entries.iter().filter_map(human_message).collect()
 }
 
-/// Calls `add` once per question sentence and gives the records it newly made.
+/// What a capture newly recorded, and the failure that ended it early.
+#[derive(Debug)]
+pub struct Captured<R> {
+    pub made: Vec<R>,
+    pub error: Option<io::Error>,
+}
+
+impl<R> Default for Captured<R> {
+    fn default() -> Self {
+        Captured { made: Vec::new(), error: None }
+    }
+}
+
+/// Calls `add` once per question sentence, up to the first that fails.
 pub fn capture_messages<R>(
     project: &str,
     session: &str,
     messages: &[HumanMessage],
     source: &str,
-    add: &mut dyn FnMut(&NewQuestion) -> Option<R>,
-) -> Vec<R> {
-    let mut made = Vec::new();
+    add: &mut Add<R>,
+) -> Captured<R> {
+    let mut captured = Captured::default();
     for message in messages {
         // The harness writes its times with a zone.
         let at = message.at.as_deref().and_then(|at| date_parse(at, 0)).map(iso_string);
         for words in questions_in(&message.text) {
             let question = NewQuestion { project, session, words: &words, message: &message.text, at: at.clone(), source };
-            made.extend(add(&question));
+            match add(&question) {
+                Ok(record) => captured.made.extend(record),
+                Err(error) => {
+                    captured.error = Some(error);
+                    return captured;
+                }
+            }
         }
     }
-    made
+    captured
 }
 
 fn state_path(dir: &str, session: &str) -> String {
@@ -144,36 +166,38 @@ fn read_from(file: &str, start: u64) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// The records made from the bytes written since the last scan.
-pub fn scan_transcript<R>(scan: &Scan, now_ms: i64, add: &mut dyn FnMut(&NewQuestion) -> Option<R>) -> Vec<R> {
+/// Records from the bytes written since the last scan. The offset moves only when every question was recorded and
+/// only when it changes, so a failed `add` reads its message again.
+pub fn scan_transcript<R>(scan: &Scan, now_ms: i64, add: &mut Add<R>) -> Captured<R> {
     let Ok(size) = fs::metadata(scan.file).map(|meta| meta.len()) else {
-        return Vec::new();
+        return Captured::default();
     };
     let saved = read_offset(scan.dir, scan.session);
-    let first = saved.is_none();
     let start = saved.unwrap_or_else(|| size.saturating_sub(FIRST_WINDOW_BYTES));
     let start = if start > size { 0 } else { start };
     let Ok(bytes) = read_from(scan.file, start) else {
-        return Vec::new();
+        return Captured::default();
     };
     let end = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
     let entries: Vec<Value> =
         String::from_utf8_lossy(&bytes[..end]).split('\n').filter_map(|line| jsjson::parse(line).ok()).collect();
-    if write_offset(scan.dir, scan.session, start + end as u64).is_err() {
-        return Vec::new();
-    }
     let mut messages = human_messages(&entries);
-    if first {
+    if saved.is_none() {
         messages.retain(|m| m.at.as_deref().and_then(|at| date_parse(at, 0)).is_some_and(|at| now_ms - at <= FIRST_WINDOW_MS));
     }
-    capture_messages(scan.project, scan.session, &messages, TRANSCRIPT_SOURCE, add)
+    let mut captured = capture_messages(scan.project, scan.session, &messages, TRANSCRIPT_SOURCE, add);
+    let next = start + end as u64;
+    if captured.error.is_none() && saved != Some(next) {
+        captured.error = write_offset(scan.dir, scan.session, next).err();
+    }
+    captured
 }
 
 /// `scan_transcript`, except that a session never scanned skips to the end: its history is not recorded.
-pub fn scan_or_skip<R>(scan: &Scan, now_ms: i64, add: &mut dyn FnMut(&NewQuestion) -> Option<R>) -> Vec<R> {
+pub fn scan_or_skip<R>(scan: &Scan, now_ms: i64, add: &mut Add<R>) -> Captured<R> {
     if read_offset(scan.dir, scan.session).is_none() {
         skip_to_end(scan.dir, scan.session, scan.file);
-        return Vec::new();
+        return Captured::default();
     }
     scan_transcript(scan, now_ms, add)
 }

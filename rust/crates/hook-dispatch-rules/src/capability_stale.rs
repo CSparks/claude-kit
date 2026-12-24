@@ -1,5 +1,7 @@
-//! The `capability-table-stale` check of the dispatch gate (hooks/lib/capability-stale.mjs). Every error is "no block,
-//! no warning".
+//! The `capability-table-stale` check of the dispatch gate (hooks/lib/capability-stale.mjs). An unreadable capability
+//! table is an error the gate refuses on; it gives no reminder.
+
+use std::io;
 
 use kit_base::clock::Clock;
 use kit_base::jspath::{self, Style};
@@ -76,10 +78,11 @@ pub fn stale_notice(state: &str, status: &Status, clock: Clock, env: &Env, kit_r
     (for_chris, lines.join("\n"))
 }
 
-pub fn stale_block(call: &Dispatch, footer: &str, clock: Clock) -> Option<String> {
+/// An error means the capability table cannot be read; the dispatch is then refused.
+pub fn stale_block(call: &Dispatch, footer: &str, clock: Clock) -> io::Result<Option<String>> {
     let status = capability_status(call.env, call.kit_root, clock.now_ms)?;
     if !status.stale || refresh_dispatch(call) {
-        return None;
+        return Ok(None);
     }
     let mut lines = vec!["BLOCKED: the model capability table is stale (KIT-T339).".to_string()];
     lines.extend(status.reasons.iter().map(|r| format!("  - {r}")));
@@ -88,12 +91,13 @@ pub fn stale_block(call: &Dispatch, footer: &str, clock: Clock) -> Option<String
     lines.extend(refresh_steps(&local_date(clock), call.env, call.kit_root));
     lines.push(String::new());
     lines.push(footer.to_string());
-    Some(lines.join("\n"))
+    Ok(Some(lines.join("\n")))
 }
 
 /// The reminder, the first time this session sees a near-stale table.
 pub fn stale_warning(turns: &TurnStore, session: &str, root: &str, clock: Clock, env: &Env, kit_root: &str) -> Option<String> {
-    let status = capability_status(env, kit_root, clock.now_ms)?;
+    // A reminder, not a refusal: an unreadable table is `stale_block`'s to refuse.
+    let status = capability_status(env, kit_root, clock.now_ms).ok()?;
     if stale_state(&status) != Some("near") {
         return None;
     }

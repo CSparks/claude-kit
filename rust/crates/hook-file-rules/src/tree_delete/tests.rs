@@ -41,6 +41,13 @@ fn a_delete_inside_the_checkout_is_found() {
 }
 
 #[test]
+fn a_line_that_cannot_be_split_targets_the_checkout_when_it_names_a_delete() {
+    let f = fixture();
+    assert_eq!(f.hits("rm 'src/a.rs", "bash"), [f.root.clone()]);
+    assert!(f.hits("echo 'term", "bash").is_empty());
+}
+
+#[test]
 fn a_delete_behind_a_wrapper_or_grouping_word_is_found() {
     let f = fixture();
     for command in [

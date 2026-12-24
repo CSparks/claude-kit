@@ -1,12 +1,14 @@
 //! What one dispatch check reads: the call, the checkout it was made in and the kit it runs from.
 
+use std::io;
+
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
 use kit_store::dispatch::dispatch_job::dispatch_job;
+use kit_store::dispatch::gate_jobs;
 use kit_store::frameworks::frameworks::{frameworks_for, Framework};
-use kit_store::kit_data::kit_data_text;
 use kit_store::questions::dispatch_target::{declared_tree_root, dispatch_target_root};
-use kit_store::tickets::dispatch_ladder::{ladder_root, parse_ladder, Ladder};
+use kit_store::tickets::dispatch_ladder::Ladder;
 use kit_store::tickets::model_tag::Definitions;
 use serde_json::Value;
 
@@ -30,9 +32,10 @@ pub fn frameworks_dir(kit_root: &str) -> String {
     jspath::join(Style::native(), &[kit_root, "frameworks"])
 }
 
-/// The capability table of the ladder root, `None` when its config cannot be read.
-pub fn read_ladder(env: &Env, kit_root: &str) -> Option<Ladder> {
-    kit_data_text(kit_root, ladder_root(env, kit_root), &[".ai", "config.yml"], env).ok().map(|text| parse_ladder(&text))
+/// The capability table for a reader that only names a model from it and judges nothing; a check reads
+/// [`Dispatch::ladder`], whose error refuses.
+pub(crate) fn read_ladder(env: &Env, kit_root: &str) -> Option<Ladder> {
+    gate_jobs::read_ladder(&Definitions { env, kit_root }).ok()
 }
 
 impl<'a> Dispatch<'a> {
@@ -45,8 +48,9 @@ impl<'a> Dispatch<'a> {
         dispatch_job(&self.definitions(), self.root, self.input)
     }
 
-    pub fn ladder(&self) -> Option<Ladder> {
-        read_ladder(self.env, self.kit_root)
+    /// The capability table. An error means it cannot be read: a check that needs it refuses.
+    pub fn ladder(&self) -> io::Result<Ladder> {
+        gate_jobs::read_ladder(&self.definitions())
     }
 
     pub fn frameworks(&self, root: &str) -> Vec<Framework> {

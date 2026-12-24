@@ -41,7 +41,7 @@ pub fn record_reopen(root: &str, agent: &str, tickets: &[String], handoffs: &[(S
 /// Every row, or none when any line cannot be read.
 fn read_reopens(root: &str) -> Vec<Value> {
     let Ok(bytes) = std::fs::read(file_of(root)) else { return Vec::new() };
-    let rows: Result<Vec<Value>, _> = String::from_utf8_lossy(&bytes).split('\n').filter(|l| !l.is_empty()).map(serde_json::from_str).collect();
+    let rows: Result<Vec<Value>, _> = String::from_utf8_lossy(&bytes).split('\n').filter(|l| !l.is_empty()).map(kit_base::jsjson::parse).collect();
     rows.unwrap_or_default()
 }
 

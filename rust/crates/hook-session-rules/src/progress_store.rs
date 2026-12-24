@@ -133,7 +133,7 @@ pub fn read_progress(root: &str, now_ms: i64) -> Vec<Line> {
     let lines: Vec<&str> = content.split('\n').filter(|line| !line.is_empty()).collect();
     let mut merged: Vec<(String, Line)> = Vec::new();
     for line in &lines[lines.len().saturating_sub(PROGRESS_TAIL)..] {
-        let Ok(Value::Object(row)) = serde_json::from_str::<Value>(line) else { continue };
+        let Ok(Value::Object(row)) = kit_base::jsjson::parse(line) else { continue };
         if !truthy(row.get("key")) || !truthy(row.get("cmd")) {
             continue;
         }
