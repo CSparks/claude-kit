@@ -79,7 +79,7 @@ export const GATE_GUIDE = [
   REPLACEMENT_TITLE,
   ...REPLACEMENT_TABLE,
   '- Changing source: the Edit tool (replace_all for a rename) or Write; never sed -i, perl -i, a redirect, tee, a heredoc or `node -e` on a repo file.',
-  '- A git call goes in a call of its own, never after `export` or another environment assignment (check source-shell-write).',
+  '- A git call goes in a call of its own, never after `export`, `set` or another environment assignment (check source-shell-write).',
   '- A saved log is one named file: search it in a call after the one that wrote it; a folder of logs (target/) is `q code <text> --dir <folder>`.',
   '- Filtering a command\'s own output inline stays allowed, with no file in between: `cargo test 2>&1 | grep -E \'FAILED\'`.',
   '- Never gated, because q has no index there: a grep run on a remote host and any path outside every registered codebase.',

@@ -47,6 +47,7 @@ try {
   writeFileSync(join(repo, 'probe.mjs'), probe);
   ok('KIT-T2165: the guide sends a hook probe to a named test file', added.includes(PROBE_ROUTE));
   ok('KIT-T2165: the hook-run gate passes the probe as a test file and refuses it as a scratch script', judged('node hooks/zz-probe.test.mjs').code === 0 && judged('node probe.mjs').code === 2);
+  ok('KIT-T2157: the lone-git-call line names set beside export, the form the exit-status line invites', /A git call goes in a call of its own, never after `export`, `set` or/.test(added));
 
   // KIT-T2170. The gates these lines describe are pinned where they live: git-call-environment.test.mjs (the lone git call)
   // and scripts/broker/build-run.test.mjs (the target folder).
