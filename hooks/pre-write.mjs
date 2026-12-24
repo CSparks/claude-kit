@@ -18,6 +18,7 @@ import { handEditWarning } from './lib/broker-hand-edit.mjs';
 import { newUnitMissingHeader } from './lib/doc-tree-gates.mjs';
 import { FILE_HARD, FILE_SOFT, OVERSIZED_NET_GROWTH_ALLOWED, fileLengthVerdict } from './lib/limits.mjs';
 import { commentFindings } from './lib/comment-gate.mjs';
+import { codeOnly, stringsBlanked } from './lib/code-only.mjs';
 import { storeWriteViolation } from './lib/store-write-gate.mjs';
 import { isDeadCodeTrace } from './lib/dead-code-trace.mjs';
 import { crateFolderViolation } from './lib/crate-folder-gate.mjs';
@@ -81,75 +82,6 @@ const AT_KEYWORDS = new Set([
   'keyframes', 'charset', 'namespace', 'font-face', 'page', 'warn', 'error',
   'debug', 'at-root', 'apply', 'layer', 'container', 'property',
 ]);
-
-// Blank every NON-CODE span — string/template/char literals and line/block comments —
-// to spaces, preserving newlines so line numbers are unchanged. A single forward scan
-// (not per-line regex) is what lets it span multi-line template literals/heredocs and
-// /* */ blocks, the case that leaked prose numerals into the magic-number scan. Covers
-// JS/TS/C-family ("…", '…', `…` w/ \ escapes; // and /* */), shell/python/ruby (# line),
-// SQL/Lua/Ada (-- line). Deliberately conservative and self-contained; any throw is
-// caught by the caller's fail-open guard so a hook never wedges a write.
-function codeOnly(src) {
-  const out = Array.from(src);
-  const blank = (i) => { if (out[i] !== '\n') out[i] = ' '; };
-  // Keywords a regex literal may directly follow (`return /x/`) — after any OTHER
-  // identifier, `/` is division.
-  const REGEX_AFTER = new Set(['return', 'case', 'typeof', 'in', 'of', 'delete', 'void', 'do', 'else']);
-  let i = 0;
-  let prev = '('; // last structural char — drives the regex-vs-division call (KIT-T077)
-  let word = ''; // trailing identifier, for the keyword check
-  const n = src.length;
-  while (i < n) {
-    const c = src[i];
-    const d = src[i + 1];
-    if (c === '"' || c === "'" || c === '`') {
-      const quote = c;
-      i++;
-      while (i < n && src[i] !== quote) {
-        if (src[i] === '\\') { blank(i); if (i + 1 < n) blank(i + 1); i += 2; continue; }
-        blank(i); i++;
-      }
-      i++; // closing quote (or EOF)
-      prev = quote; // a `/` right after a string is division, not a regex
-      continue;
-    }
-    if (c === '/' && d === '/') { while (i < n && src[i] !== '\n') { blank(i); i++; } continue; }
-    // Regex literal (KIT-T077): `/` is a regex START only after an operator/opener —
-    // after an identifier/number it's division, which must stay visible to the scan.
-    // A newline before the closing `/` means we misjudged: bail, blank nothing.
-    if (c === '/' && d !== '*' && (/[=(,[{;:!&|?+\-*%<>^~]/.test(prev) || REGEX_AFTER.has(word))) {
-      let j = i + 1;
-      let inClass = false;
-      while (j < n && src[j] !== '\n') {
-        const ch = src[j];
-        if (ch === '\\') { j += 2; continue; }
-        if (ch === '[') inClass = true;
-        else if (ch === ']') inClass = false;
-        else if (ch === '/' && !inClass) break;
-        j++;
-      }
-      if (j < n && src[j] === '/') {
-        while (i <= j) { blank(i); i++; }
-        while (i < n && /[a-z]/.test(src[i])) { blank(i); i++; } // flags
-        prev = ')'; // a regex VALUE ends like a closing expression
-        continue;
-      }
-    }
-    if (c === '#') { while (i < n && src[i] !== '\n') { blank(i); i++; } continue; }
-    if (c === '-' && d === '-') { while (i < n && src[i] !== '\n') { blank(i); i++; } continue; }
-    if (c === '/' && d === '*') {
-      blank(i); blank(i + 1); i += 2;
-      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) { blank(i); i++; }
-      if (i < n) { blank(i); blank(i + 1); i += 2; }
-      continue;
-    }
-    if (!/\s/.test(c)) prev = c;
-    if (/[A-Za-z_$]/.test(c)) word += c;
-    else if (!/\s/.test(c)) word = ''; // whitespace keeps the word (`return /x/`)
-    i++;
-  }
-  return out.join('');
-}
 
 const p = await payload();
 const file = (p.tool_input && p.tool_input.file_path) || '';
@@ -257,12 +189,13 @@ if (underLegacy(ROOT, legacyDir(ROOT), file)) process.exit(0);
 // is normalized to LF so an autocrlf checkout still matches the LF payload. `offset` is
 // the 0-based line index the fragment starts at in `text`, or null when the fragment
 // cannot be located unambiguously (multi-site replace_all, stale match) — callers must
-// not map fragment line numbers into `text` then.
+// not map fragment line numbers into `text` then. `charAt` is null as well when an Edit's
+// file cannot be read.
 let _postEdit = null;
 function postEdit() {
   if (_postEdit) return _postEdit;
-  _postEdit = { text: content, offset: 0, charAt: 0 };
   const ti = p.tool_input || {};
+  _postEdit = { text: content, offset: 0, charAt: typeof ti.content === 'string' ? 0 : null };
   if (typeof ti.content === 'string' || typeof ti.old_string !== 'string') return _postEdit;
   try {
     const lf = (s) => s.replace(/\r\n/g, '\n');
@@ -281,16 +214,25 @@ function postEdit() {
     return _postEdit; // unreadable/new file — the fragment is the best available proxy
   }
 }
-// The code-only lines of the fragment, blanked against the whole post-edit file so a fragment that starts inside a
-// block comment or string is judged in that state (KIT-T966); the fragment alone when its place is unknown.
+// A view of the fragment cut from the view of the whole post-edit file, so a fragment that starts inside a block
+// comment or string is judged in that state (KIT-T966); callers handle an unknown place (`charAt` null).
+function fragmentView(fragment, view) {
+  const { text, charAt } = postEdit();
+  if (text === fragment) return view(fragment);
+  const whole = view(text);
+  return whole === null ? null : whole.slice(charAt, charAt + fragment.replace(/\r\n/g, '\n').length);
+}
 const JSX_EXT = new Set(['jsx', 'tsx']);
 // The rendered text of JSX is copy: blanked with the strings and comments (KIT-T1694).
 const codeOfSource = (source) => codeOnly(JSX_EXT.has(ext) ? blankJsxText(source) : source);
-function fragmentCodeLines(fragment) {
-  const { text, charAt } = postEdit();
-  if (charAt === null || text === fragment) return codeOfSource(fragment).split('\n');
-  const span = fragment.replace(/\r\n/g, '\n').length;
-  return codeOfSource(text).slice(charAt, charAt + span).split('\n');
+const fragmentCodeLines = (fragment) =>
+  (postEdit().charAt === null ? codeOfSource(fragment) : fragmentView(fragment, codeOfSource)).split('\n');
+// What the comment checks read: string contents blanked, so comment-shaped string data is no comment (KIT-T2253).
+// The raw fragment where the place is unknown, or the language is one the scanner does not hold.
+const STRING_AWARE_EXT = new Set(['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx']);
+function commentSource() {
+  if (!STRING_AWARE_EXT.has(ext) || postEdit().charAt === null) return content;
+  return fragmentView(content, stringsBlanked) ?? content;
 }
 const markersIn = (() => {
   const cache = new Map();
@@ -534,7 +476,7 @@ if (sqlStr.length) warns.push({ id: 'sql-injection', msg: 'POSSIBLE string-built
 
 // 6. comment prose: oversized blocks and history/conversation narration (KIT-T283, KIT-T207).
 {
-  const cf = commentFindings(content, ext, {
+  const cf = commentFindings(commentSource(), ext, {
     skip: (id, line) => (line ? excludedAt(id, line) : excludedFile(id)),
     wholeFile: typeof (p.tool_input || {}).content === 'string',
   });
