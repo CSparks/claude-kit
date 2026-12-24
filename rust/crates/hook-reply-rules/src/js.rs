@@ -4,8 +4,6 @@ use kit_base::jstext;
 
 /// The members of JavaScript's `\s`, to stand inside a bracket expression.
 const SPACE: &str = r"\t\n\x0B\x0C\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}";
-/// `^` of a multiline JavaScript pattern: the start of the text or of a line. Needs the `lookaround` engine.
-pub(crate) const LINE_START: &str = r"(?<![^\n\r\x{2028}\x{2029}])";
 
 const WORD: &str = "0-9A-Za-z_";
 /// `\b` for the engine that cannot switch Unicode off.
@@ -77,6 +75,25 @@ pub(crate) use lookaround;
 /// `text.replace(/\s+/g, ' ').trim()`.
 pub(crate) fn squash(text: &str) -> String {
     text.split(jstext::is_space).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// `text.slice(0, max)`, in the UTF-16 units JavaScript counts.
+pub(crate) fn first_units(text: &str, max: usize) -> String {
+    let units: Vec<u16> = text.encode_utf16().take(max).collect();
+    String::from_utf16_lossy(&units)
+}
+
+pub(crate) fn units_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// A text longer than `max` units cut to `max - 1` and marked with an ellipsis.
+pub(crate) fn clip(text: &str, max: usize) -> String {
+    if units_len(text) <= max {
+        text.to_string()
+    } else {
+        format!("{}…", first_units(text, max - 1))
+    }
 }
 
 /// `text.split(/(?<=[.!?])\s+|\n+/)`, empty parts included.

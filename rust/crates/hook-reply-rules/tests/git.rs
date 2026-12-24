@@ -1,0 +1,87 @@
+//! The commit readers over a throwaway repository with a remote, compared with the JavaScript.
+
+mod common;
+
+use common::Temp;
+use hook_reply_rules::landed_commits::{self as landed, Commit, Window};
+use hook_reply_rules::{announced_landings, receipt_lines};
+use kit_base::{exec, Env};
+use serde_json::{json, Value};
+
+fn git(env: &Env, dir: &str, args: &[&str]) {
+    let done = exec::git_try(args, dir, env);
+    assert!(done.ok, "git {args:?}: {}", done.out);
+}
+
+fn commit(env: &Env, temp: &Temp, file: &str, message: &str) {
+    let root = temp.path("work");
+    temp.write(&format!("work/{file}"), message);
+    git(env, &root, &["add", "-A"]);
+    git(env, &root, &["commit", "-q", "-m", message]);
+}
+
+fn repository(env: &Env, temp: &Temp) -> String {
+    let (root, remote) = (temp.path("work"), temp.path("remote.git"));
+    git(env, &temp.0, &["init", "-q", "--bare", &remote]);
+    git(env, &temp.0, &["init", "-q", "-b", "main", &root]);
+    git(env, &root, &["config", "user.email", "dev@example.com"]);
+    git(env, &root, &["config", "user.name", "Dev"]);
+    git(env, &root, &["remote", "add", "origin", &remote]);
+    commit(env, temp, "src/a.rs", "first piece of code");
+    commit(env, temp, "notes.md", "docs only, no ticket");
+    commit(env, temp, ".ai/SESSION.md", "session note (KIT-T1, KIT-D2, KIT-T1)");
+    git(env, &root, &["push", "-q", "origin", "main"]);
+    commit(env, temp, "tool.mjs", &format!("unpushed {}", "very long subject ".repeat(8)));
+    // Two submodule entries, one of them checked out.
+    temp.write("work/lib/kit/.git", "gitdir: elsewhere\n");
+    temp.write("work/.gitmodules", "[submodule \"kit\"]\n\tpath = lib/kit\n[submodule \"gone\"]\n\tpath = lib/gone\n");
+    root
+}
+
+fn record(c: &Commit) -> Value {
+    json!({ "sha": c.sha, "shortSha": c.short_sha, "subject": c.subject, "authorEmail": c.author_email, "committedMs": c.committed_ms, "ids": c.ids })
+}
+
+#[test]
+fn commits_are_listed_and_placed_as_the_javascript_does() {
+    let temp = Temp::new();
+    let env = Env::from_process();
+    let since = kit_base::Clock::system().now_ms - 60_000;
+    let root = repository(&env, &temp);
+    let theirs = common::oracle("git.mjs", &[&root, &since.to_string()], &[]);
+
+    let window = Window { since_ms: since, skew_ms: landed::TURN_SKEW_MS, ..Window::default() };
+    let listed = landed::commits_since(&root, &window, &env);
+    let shas = |list: &[Commit]| list.iter().map(|c| c.sha.clone()).collect::<Vec<_>>();
+    let mut made: Vec<String> = landed::made_locally(&root, since, landed::TURN_SKEW_MS, &env).into_iter().collect();
+    made.sort();
+    let turn = landed::landed_this_turn(&root, since, &env);
+    let authored = Window { since_ms: since, author: "other@example.com", ..Window::default() };
+    let later = Window { since_ms: since + 3_600_000, ..Window::default() };
+    let mine = json!({
+        "commits": listed.iter().map(record).collect::<Vec<_>>(),
+        "authored": shas(&landed::commits_since(&root, &authored, &env)),
+        "none": landed::commits_since(&root, &later, &env).iter().map(record).collect::<Vec<_>>(),
+        "made": made,
+        "turn": shas(&turn),
+        "touches": listed.iter().map(|c| landed::touches_project_files(&root, &c.sha, &env)).collect::<Vec<_>>(),
+        "lines": listed.iter().map(|c| receipt_lines::commit_line(&root, c, &env)).collect::<Vec<_>>(),
+        "pushed": landed::is_pushed(&root, &env),
+        "submodules": landed::submodules_of(&root, &env),
+    });
+    common::same(&mine, &theirs);
+    assert_eq!(listed.len(), 4);
+    assert_eq!(turn.len(), 3, "the uncited docs commit is no landing");
+
+    let named = format!("Landed {} earlier.", listed[0].short_sha);
+    assert_eq!(announced_landings::named_in_reply(turn.clone(), &named).len(), 1);
+    let transcript = temp.write(
+        "t.jsonl",
+        &[&named, "the reply being judged"]
+            .iter()
+            .map(|text| format!("{}\n", json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": text }] } })))
+            .collect::<String>(),
+    );
+    assert_eq!(announced_landings::unannounced_in(&transcript, turn.clone()).len(), 2);
+    assert_eq!(announced_landings::unannounced_in(&temp.path("none"), turn).len(), 3);
+}
