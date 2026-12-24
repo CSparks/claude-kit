@@ -49,6 +49,14 @@ Landed: land_gate affected compiles the touched crates only, runs mapped or job-
 Handoff (second pass, agent a54e6b952f8b90965, HEAD eab3517f): edits made and NOT committed. New scripts/broker/narrow-check.mjs; changed landgate.mjs, pin-scope.mjs, patch.mjs, precheck.mjs, trailer.mjs, submit-lib.mjs, autopin.mjs, pipeline-config.mjs, config-schema.mjs, patchkit.mjs, docs/BROKER.md, skills/new-poc/SKILL.md, and tests precheck*, log-sweep, measure-build, landgate, landgate-dependents, no-implicit-tests, pin-scope, autopin-affected. Two test runs are live: run-20261223223009-bs53 (gate and pin tests, target/t2209-gate2.txt) and run-20261223223549-9v1h (precheck and pin-submit tests, target/t2209-pre2.txt). Next: builds --result for each, fix failures, commit those paths citing KIT-T2209, push, no publish. Baseline before edits: 59 pass 0 fail over 11 precheck/pin files (target/t2209-base2.txt).
 
 Second pass done (supersedes the handoff above): precheck checks only the touched crates and is skipped for a patch touching none; default mode never widens to the workspace and says when nothing compiled; a pin compiles only the consumer crates using a changed framework crate and runs no dependent tests; a package/feature is kept when a named crate depends on it (checked with cargo tree on a scratch workspace); new-poc skill and BROKER.md corrected. Tests by name: 63 gate and pin tests pass (target/t2209-gate2.txt), 62 precheck and pin-submit tests pass (target/t2209-pre2.txt). Limit: a framework update that compiles but changes a game's behaviour is not caught by the pin.
+### comment #1 [2026-12-23 23:29] @claude
+Second pass pushed 9c8d4eee, 4ed62cc3, 7f0097df. Agent evidence supports the four Acceptance lines (63/63 gate and pin, 62/62 precheck and pin-submit). patch, suite-refusal and train tests not rerun after the last edits: run next.
+### comment #2 [2026-12-24 00:00] @claude
+Nine remaining broker test files: 33 of 34 passed (run-20261223233043-9m6g). train-window.test.mjs:63 failed, 2 trains instead of 1; cause not yet known, agent resumed. Standing-rules wording still blocked: rule-block.mjs holds another session's uncommitted edit.
+
+Handoff (agent a54e6b952f8b90965, HEAD 7f0097df): the train window test failure was not caused by the change (queue, train forming, result writing, the test and its driver unchanged 901f19bd^..7f0097df; the test never calls submit.mjs or the precheck; the job-commands and submit-lib edits are unreachable from it). Uncommitted: scripts/broker/queue.mjs (processOnce takes a clock), scripts/broker/train-window.test.mjs (clock owned by the test), scripts/broker/window-drive.mjs deleted (unstaged). Running: run-20261224000811-sy6n, output target/t2209-window.txt. Next: builds --result it, then commit those three paths citing KIT-T2209 and push.
+
+Train window test fix (supersedes the handoff above): train-window.test.mjs now passes 5 of 5 on a clock the test owns, through a new now option on processOnce; window-drive.mjs removed. The failure is not caused by the change (the paths it runs are unchanged or unreachable). That the cause was timing (a submit gap longer than the window under load) is INFERRED, not proven: the failed run kept no log or arrival times.
 
 ## History
 - [2026-12-23 19:47] (created) bug — Landing gate runs dependents whole and a workspace check, and five-minute bugs are still filed, against the commit-gate ruling
@@ -57,3 +65,7 @@ Second pass done (supersedes the handoff above): precheck checks only the touche
 - [2026-12-23 21:31] (landed) eab3517f Broker doc: what turns the implicit test runs on (implements KIT-T2209)
 - [2026-12-23 23:17] (landed) 9c8d4eee The precheck, default gate and pins compile only the crates a change reaches (implements KIT-T2209, KIT-D211)
 - [2026-12-23 23:26] (landed) 4ed62cc3 Retired pin test setting reads and does nothing; broker doc states the feature rule (implements KIT-T2209)
+- [2026-12-23 23:27] (landed) 7f0097df Record the landing on the ticket (implements KIT-T2209)
+- [2026-12-23 23:29] (comment) @claude: Second pass pushed 9c8d4eee, 4ed62cc3, 7f0097df. Agent evidence supports the four Acceptance lines (63/63 gate and pin,  (full comment #1 in ## Notes)
+- [2026-12-24 00:00] (comment) @claude: Nine remaining broker test files: 33 of 34 passed (run-20261223233043-9m6g). train-window.test.mjs:63 failed, 2 trains i (full comment #2 in ## Notes)
+- [2026-12-24 01:34] (landed) 54832add The train window test runs on a clock it owns, so machine speed decides nothing (implements KIT-T2209)
