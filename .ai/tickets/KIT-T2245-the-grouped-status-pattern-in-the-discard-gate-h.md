@@ -2,7 +2,7 @@
 id: KIT-T2245
 title: The grouped status pattern in the discard gate hangs on a run of closing parentheses, plus two narrower gaps in its block search
 type: regression
-status: todo
+status: review
 priority: critical
 milestone:
 labels: []
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-24T07:46:22Z
-updated: 2026-12-24T07:46:22Z
+updated: 2026-12-24T08:10:16Z
 regressed_from: KIT-T2239
 causing_commit: d3a6f331
 ---
@@ -39,3 +39,6 @@ Before, whole gate (shellSourceWrites) for the finding 2 and 3 lines, 5cff44a2 /
 - [2026-12-24 07:46] (created) regression — The grouped status pattern in the discard gate hangs on a run of closing parentheses, plus two narrower gaps in its block search
 - [2026-12-24 08:08] (comment) criterion added: Hostile runs of closers and blocks ahead of a hard reset are refused within the time limit; the escaped-quote and echo lines are refused by the walker, the whole gate and the quote-blind search; nothing runtime 5cff44a2 refused passes beyond the lone grouped status (grouped-discard 232 passed)
 - [2026-12-24 08:08] (comment) ticked: Hostile runs of closers and blocks ahead of a hard reset are refused within the time limit; the escaped-quote and echo lines are refused by the walker, the whole gate and the quote-blind search; nothing runtime 5cff44a2 refused passes beyond the lone grouped status (grouped-discard 232 passed)
+- [2026-12-24 08:09] (landed) a1390a20 The discard gate reads long runs of closers in bounded time (implements KIT-T2245)
+- [2026-12-24 08:10] (comment) @claude: (fixed) a1390a20, published as runtime a1390a20; probe-group, probe-group2 and the whole-gate probe against the live runtime refuse every line
+- [2026-12-24 08:10] (status) todo → review
