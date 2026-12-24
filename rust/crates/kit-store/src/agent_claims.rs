@@ -1,27 +1,103 @@
 //! One file, one writer, across every live agent of a checkout (hooks/lib/agent-claims.mjs).
 
 use kit_base::Env;
+use serde_json::Value;
 
 use crate::checkout_holder::{Entry, Holders};
+use crate::session_overlap::{committed_since, still_dirty};
+
+const MAIN_THREAD: &str = "the main thread";
+
+fn text<'a>(entry: &'a Entry, key: &str) -> &'a str {
+    entry.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+/// The HEAD recorded with the claimant's claim on `rel`, None when it has no such claim.
+fn claim_head<'a>(claimant: &'a Entry, rel: &str) -> Option<&'a str> {
+    claimant.get("claims")?.as_object()?.get(rel).map(|head| head.as_str().unwrap_or(""))
+}
 
 /// Is the claimant this writer: by agent id for a subagent, by session for the main thread.
 pub fn same_writer(claimant: &Entry, session: &str, agent: &str) -> bool {
-    todo!()
+    if agent.is_empty() {
+        text(claimant, "agent").is_empty() && text(claimant, "session") == session
+    } else {
+        text(claimant, "agent") == agent
+    }
 }
 
+/// Does this subagent itself hold an uncommitted claim on `rel`, under any session id.
 pub fn own_standing_claim(holders: &Holders, tree: &str, agent: &str, rel: &str, now_ms: i64, env: &Env) -> bool {
-    todo!()
+    if agent.is_empty() {
+        return false;
+    }
+    let claimants = holders.live_claimants(tree, now_ms, false).unwrap_or_default();
+    claimants.iter().filter(|c| text(c, "agent") == agent).any(|c| claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env)))
 }
 
 /// Other live writers whose standing claim covers `rel`.
 pub fn claim_conflicts(holders: &Holders, tree: &str, session: &str, agent: &str, rel: &str, now_ms: i64, env: &Env) -> Vec<Entry> {
-    todo!()
+    let claimants = holders.live_claimants(tree, now_ms, false).unwrap_or_default();
+    let others: Vec<Entry> = claimants.into_iter().filter(|c| !same_writer(c, session, agent) && claim_head(c, rel).is_some()).collect();
+    if others.is_empty() || !still_dirty(tree, &[rel.to_string()], env).contains(rel) {
+        return Vec::new();
+    }
+    others.into_iter().filter(|c| claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env))).collect()
 }
 
+/// "agent <id> (<label>) of session <s>" or "the main thread of session <s>".
 pub fn describe_writer(claimant: &Entry) -> String {
-    todo!()
+    let (agent, label) = (text(claimant, "agent"), text(claimant, "label"));
+    let who = if agent.is_empty() {
+        MAIN_THREAD.to_string()
+    } else if label.is_empty() {
+        format!("agent {agent}")
+    } else {
+        format!("agent {agent} ({label})")
+    };
+    format!("{who} of session {}", text(claimant, "session"))
 }
 
+/// The block message, naming each other writer.
 pub fn claim_message(rel: &str, tree: &str, claimants: &[Entry], footer: &str, main_thread: bool) -> String {
-    todo!()
+    let writers: Vec<String> = claimants.iter().map(describe_writer).collect();
+    let mut lines = vec![
+        format!("BLOCKED: {} changed {rel} and has not committed it (KIT-T1114).", writers.join(" and ")),
+        format!("  tree: {tree}"),
+        String::new(),
+        "Two writers on one file lose work. Edit another file, or wait until that writer commits this one or stops; a writer".to_string(),
+        "on other files is never in your way. Your own files always pass.".to_string(),
+    ];
+    if main_thread {
+        lines.push("If that writer is dead (killed by an API error: no stop event), release its claims with `claims --release <agent id> --reason \"<why>\"`".to_string());
+        lines.push("(refused for an agent that wrote in the last 5 minutes).".to_string());
+    }
+    lines.push(String::new());
+    lines.push(footer.to_string());
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn entry(value: Value) -> Entry {
+        value.as_object().cloned().expect("object")
+    }
+
+    #[test]
+    fn a_subagent_is_its_id_and_the_main_thread_its_session() {
+        let sub = entry(json!({ "session": "s1", "agent": "a1", "label": "build" }));
+        let main = entry(json!({ "session": "s1" }));
+        assert!(same_writer(&sub, "other", "a1"));
+        assert!(!same_writer(&sub, "s1", ""));
+        assert!(same_writer(&main, "s1", ""));
+        assert!(!same_writer(&main, "s1", "a1"));
+        assert_eq!(describe_writer(&sub), "agent a1 (build) of session s1");
+        assert_eq!(describe_writer(&main), "the main thread of session s1");
+        let message = claim_message("a.rs", "/t", &[sub, main], "foot", false);
+        assert!(message.starts_with("BLOCKED: agent a1 (build) of session s1 and the main thread of session s1 changed a.rs"));
+        assert!(message.ends_with("always pass.\n\nfoot"));
+    }
 }
