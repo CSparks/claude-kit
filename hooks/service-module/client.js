@@ -4,12 +4,14 @@
 //
 // It throws only when neither answered; a gate refuses then.
 
+import { opened } from './proof.js'
 import { sessionEnv } from './session-env.js'
 
 const DIR_NAME = 'claude-kit-hook-service'
 const HTTP_OK = 200
 /** Above the longest limit of a hook: the service ends its own checks before this. */
 const SERVICE_WAIT_MS = 300_000
+const HEALTH_WAIT_MS = 2_000
 const FALLBACK_WAIT_MS = 300_000
 const START_AGAIN_MS = 60_000
 
@@ -23,16 +25,24 @@ export async function serviceDir($) {
   return `${home}/${DIR_NAME}`
 }
 
+/** One proved answer of the service the lease names. */
+async function request($, lease, path, { headers = {}, ...options }) {
+  const nonce = crypto.randomUUID()
+  const { status, text } = await $.http.fetch(`http://127.0.0.1:${lease.port}${path}`, { ...options, headers: { ...headers, 'x-kit-nonce': nonce } })
+  if (status !== HTTP_OK) throw new Error(`the hook service answered ${status}`)
+  return opened(lease.token, nonce, text)
+}
+
 async function askService($, dir, payload) {
   const lease = JSON.parse(await $.fs.read(`${dir}/service.json`))
-  const { status, text } = await $.http.fetch(`http://127.0.0.1:${lease.port}/event/${payload.hook_event_name}`, {
+  // The port may be another program's by now: the token and the event go out once it has proved itself.
+  await request($, lease, '/health', { method: 'GET', timeoutMs: HEALTH_WAIT_MS })
+  const answer = await request($, lease, `/event/${payload.hook_event_name}`, {
     method: 'POST',
     headers: { 'x-kit-token': lease.token, 'content-type': 'application/json' },
     body: JSON.stringify({ payload, env: await sessionEnv($), cwd: payload.cwd }),
     timeoutMs: SERVICE_WAIT_MS,
   })
-  if (status !== HTTP_OK) throw new Error(`the hook service answered ${status}`)
-  const answer = JSON.parse(text)
   if (!Number.isInteger(answer.status)) throw new Error('the hook service gave no status')
   return answer
 }

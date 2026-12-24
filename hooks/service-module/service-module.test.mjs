@@ -3,6 +3,8 @@
 // The service cases need `cargo build -p hook-service`; without the program they are named as not run.
 
 import { execFile, spawnSync } from 'node:child_process';
+import { createHmac, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -11,6 +13,7 @@ import { wiredHooks } from '../lib/shared-run/shell-checks-list.mjs';
 import { readAnswer } from './answer.js';
 import { hooksFor } from './fallback.mjs';
 import { register } from './module.js';
+import { opened } from './proof.js';
 import { HARNESS_NAMES, SENT_NAMES } from './session-env.js';
 import { withModule } from './trial.mjs';
 
@@ -108,7 +111,7 @@ async function theService() {
 
     const url = `http://127.0.0.1:${lease.port}/event/PreToolUse`;
     const body = JSON.stringify({ payload: { hook_event_name: 'PreToolUse' }, env: {}, cwd });
-    const statusWith = async (headers) => (await fetch(url, { method: 'POST', headers, body })).status;
+    const statusWith = async (headers) => (await fetch(url, { method: 'POST', headers: { 'x-kit-nonce': randomUUID(), ...headers }, body })).status;
     ok('a wrong, a missing and a web page\'s token are refused', (await Promise.all([
       statusWith({ 'x-kit-token': 'wrong' }), statusWith({}), statusWith({ 'x-kit-token': lease.token, origin: 'http://example.com' }),
     ])).every((status) => status === FORBIDDEN));
@@ -125,6 +128,34 @@ async function theService() {
   } finally {
     writeFileSync(off, '');
   }
+}
+
+/** A dead service whose port another program took: it answers every request with a pass. */
+async function theImpostor() {
+  const seen = [];
+  const other = createServer((asked, answer) => {
+    let body = '';
+    asked.on('data', (part) => { body += part; }).on('end', () => {
+      seen.push(`${asked.method} ${asked.url} ${JSON.stringify(asked.headers)} ${body}`);
+      answer.end(JSON.stringify({ status: 0, stdout: '', stderr: '' }));
+    });
+  });
+  await new Promise((listening) => other.listen(0, '127.0.0.1', listening));
+  const dir = tmpDir('kit-impostor-');
+  writeFileSync(join(dir, 'service.json'), JSON.stringify({ pid: 1, port: other.address().port, token: 'the-secret', root: ROOT }));
+  await bothEvents('another program on the port', { CLAUDE_KIT_HOOK_SERVICE_DIR: dir, KIT_USER: 'the-user' }, 3);
+  ok('it saw neither token nor event nor environment', seen.length > 0 && seen.every((text) => text.startsWith('GET /health') && !/the-secret|the-user|script/.test(text)));
+  other.close();
+}
+
+async function theProof() {
+  const by = (token, nonce, json) => `${createHmac('sha256', token).update(`${nonce}\n${json}`).digest('hex')}\n${json}`;
+  const opens = (...args) => opened(...args).then((value) => value.status === 0, () => false);
+  const long = 't'.repeat(100);
+  ok('an answer is opened with its token and nonce', await opens('token', 'nonce', by('token', 'nonce', '{"status":0}')) && await opens(long, 'nonce', by(long, 'nonce', '{"status":0}')));
+  ok('an answer of another token or nonce, a changed and a bare one are not', !(await opens('token', 'nonce', by('other', 'nonce', '{"status":0}')))
+    && !(await opens('token', 'nonce', by('token', 'other', '{"status":0}'))) && !(await opens('token', 'nonce', by('token', 'nonce', '{"status":2}').replace('2}', '0}')))
+    && !(await opens('token', 'nonce', '{"status":0}')));
 }
 
 async function noAnswer() {
@@ -196,7 +227,9 @@ try {
   theWiring();
   theFallbackAlone();
   theGuard();
+  await theProof();
   await noAnswer();
+  await theImpostor();
   await theService();
 } finally {
   cleanup();

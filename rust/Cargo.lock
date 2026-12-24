@@ -21,6 +21,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arraydeque"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -124,6 +130,7 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
+ "subtle",
 ]
 
 [[package]]
@@ -237,6 +244,63 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+dependencies = [
+ "foldhash",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown",
+]
+
+[[package]]
+name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest",
+]
+
+[[package]]
+name = "hook-big-ask-nudge"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-broken-crate-notice"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+ "sha1",
+]
+
+[[package]]
+name = "hook-capture-prompt"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
+ "libc",
+ "serde_json",
+]
 
 [[package]]
 name = "hook-context7-ledger"
@@ -264,7 +328,6 @@ name = "hook-dispatch-rules"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.2.17",
- "hook-session-rules",
  "kit-base",
  "kit-broker",
  "kit-shell",
@@ -352,10 +415,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-rules-start"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-session-rules",
+ "kit-base",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-service"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
+ "hmac",
  "hook-context7-ledger",
  "hook-core",
  "hook-subagent-gate-guide",
@@ -364,6 +439,7 @@ dependencies = [
  "kit-base",
  "kit-shell",
  "serde_json",
+ "sha2",
  "windows-sys 0.61.2",
 ]
 
@@ -484,6 +560,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -528,6 +605,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
+ "yaml-rust2",
 ]
 
 [[package]]
@@ -725,6 +803,12 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+
+[[package]]
+name = "subtle"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "syn"
@@ -971,6 +1055,16 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "yaml-rust2"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a8af4469040402b7fe43c26575bab9a3069f0717c4a2931ecf4fb8728ee4cec"
+dependencies = [
+ "arraydeque",
+ "hashlink",
+]
 
 [[package]]
 name = "zmij"

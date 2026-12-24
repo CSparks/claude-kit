@@ -7,13 +7,15 @@
 //! ```
 //!
 //! `POST /event/<name>` takes `{ payload, env, cwd }` and gives `{ status, stdout, stderr }`, what the event's hook lines
-//! would have ended with. Any other answer means nothing judged the event and the client has the JavaScript hooks do it.
+//! would have ended with, in the form of [`proof`]. Any other answer means nothing judged the event and the client has the
+//! JavaScript hooks do it. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
 
 pub mod event;
 pub mod hooks;
 pub mod http;
 pub mod lease;
 pub mod lifetime;
+pub mod proof;
 pub mod resident;
 pub mod server;
 pub mod session_env;

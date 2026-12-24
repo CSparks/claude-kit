@@ -10,6 +10,7 @@ use kit_base::{jstext, Env};
 use serde_json::{json, Value};
 
 use crate::http;
+use crate::proof::{self, NONCE_HEADER};
 
 const DIR_ENV: &str = "CLAUDE_KIT_HOOK_SERVICE_DIR";
 const DIR_NAME: &str = "claude-kit-hook-service";
@@ -19,7 +20,6 @@ const OFF: &str = "off";
 /// A start that takes longer has died, and its lock is taken over.
 const START_TIME: Duration = Duration::from_secs(20);
 const HEALTH_WAIT: Duration = Duration::from_secs(2);
-const TOKEN_BYTES: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lease {
@@ -89,11 +89,14 @@ impl Place {
         }
     }
 
-    /// The lease of a service that answers.
+    /// The lease of a service that answers and proves itself. The port may be another program's by now: it gets no token.
     pub fn live(&self) -> Option<Lease> {
-        self.read().filter(|lease| {
-            http::send(lease.port, "GET", "/health", &lease.token, "", HEALTH_WAIT).is_ok_and(|(status, body)| status == 200 && body["pid"] == lease.pid)
-        })
+        let nonce = proof::random().ok()?;
+        let answers = |lease: &Lease| {
+            let (_, text) = http::send(lease.port, "GET", "/health", &[(NONCE_HEADER, &nonce)], "", HEALTH_WAIT).ok()?;
+            Some(proof::open(&lease.token, &nonce, &text)?["pid"] == lease.pid)
+        };
+        self.read().filter(|lease| answers(lease) == Some(true))
     }
 
     /// Takes the right to start; one caller at a time holds it until the value is dropped.
@@ -118,10 +121,4 @@ impl Drop for Starting {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
-}
-
-pub fn new_token() -> io::Result<String> {
-    let mut bytes = [0; TOKEN_BYTES];
-    getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }

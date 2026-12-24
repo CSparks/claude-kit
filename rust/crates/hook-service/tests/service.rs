@@ -1,19 +1,23 @@
 //! The built service as a process of its own, asked over its port.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use hook_core::testing::TempDir;
-use hook_service::http;
+use hook_service::http::{self, TOKEN_HEADER};
 use hook_service::lease::{Lease, Place};
+use hook_service::proof::{self, NONCE_HEADER};
+use hook_service::server::MOST_UNPROVED;
 use kit_base::Env;
 use serde_json::{json, Value};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_hook-service");
 const WAIT: Duration = Duration::from_secs(20);
+const REFUSED: u16 = 403;
 
 fn kit_root() -> String {
     kit_base::jspath::realpath(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")).expect("the kit's folder")
@@ -100,7 +104,7 @@ impl Drop for Machine {
         if let Some(lease) = self.place().read() {
             let _ = fs::write(self.dir.path("lease/off"), "");
             let started = Instant::now();
-            while http::send(lease.port, "GET", "/health", &lease.token, "", WAIT).is_ok() && started.elapsed() < WAIT {
+            while TcpStream::connect(("127.0.0.1", lease.port)).is_ok() && started.elapsed() < WAIT {
                 thread::sleep(Duration::from_millis(20));
             }
         }
@@ -108,7 +112,12 @@ impl Drop for Machine {
 }
 
 fn ask(lease: &Lease, event: &str, body: &str) -> io::Result<(u16, Value)> {
-    http::send(lease.port, "POST", &format!("/event/{event}"), &lease.token, body, WAIT)
+    let nonce = proof::random()?;
+    let headers = [(NONCE_HEADER, nonce.as_str()), (TOKEN_HEADER, lease.token.as_str())];
+    let (status, text) = http::send(lease.port, "POST", &format!("/event/{event}"), &headers, body, WAIT)?;
+    let answer = proof::open(&lease.token, &nonce, &text);
+    assert_eq!(answer.is_none(), status == REFUSED, "every answer but a refusal is proved");
+    Ok((status, answer.unwrap_or_default()))
 }
 
 const UNLABELLED: &str = "await agent('look', { effort: 1 });";
@@ -127,6 +136,44 @@ fn a_gate_answers_and_only_the_holder_of_the_token_may_ask() {
     let stranger = Lease { token: "0".repeat(lease.token.len()), ..lease.clone() };
     assert_eq!(ask(&stranger, "PreToolUse", &body).unwrap().0, 403);
     assert_eq!(ask(&Lease { token: String::new(), ..lease.clone() }, "PreToolUse", &body).unwrap().0, 403);
+}
+
+#[test]
+fn a_program_that_took_the_port_of_a_dead_service_gets_no_token_and_is_not_believed() {
+    let machine = Machine::new();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let lease = Lease { pid: 1, port: listener.local_addr().unwrap().port(), token: proof::random().unwrap(), root: kit_root() };
+    machine.place().create().unwrap();
+    machine.place().write(&lease).unwrap();
+    let other = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut seen = [0; 4096];
+        let count = stream.read(&mut seen).unwrap();
+        stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\n{\"pid\":1}").unwrap();
+        String::from_utf8_lossy(&seen[..count]).into_owned()
+    });
+    assert_eq!(machine.place().live(), None);
+    let seen = other.join().unwrap();
+    assert!(seen.starts_with("GET /health") && !seen.contains(&lease.token), "{seen}");
+    fs::remove_file(machine.dir.path("lease/service.json")).unwrap();
+}
+
+#[test]
+fn a_request_is_refused_on_its_head_and_idle_connections_are_capped() {
+    let mut machine = Machine::new();
+    let lease = machine.start(&kit_root());
+    let mut stream = TcpStream::connect(("127.0.0.1", lease.port)).unwrap();
+    let started = Instant::now();
+    write!(stream, "POST /event/PreToolUse HTTP/1.1\r\nhost: 127.0.0.1:{}\r\n{TOKEN_HEADER}: no\r\ncontent-length: 1000\r\n\r\n", lease.port).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    assert!(started.elapsed() < Duration::from_secs(5), "it did not wait for the body");
+
+    let idle: Vec<_> = (0..MOST_UNPROVED).map(|_| TcpStream::connect(("127.0.0.1", lease.port)).unwrap()).collect();
+    assert!(machine.wait_for(|place| Some(place.live().is_none())), "one more is turned away");
+    drop(idle);
+    assert_eq!(machine.wait_for(|place| place.live()), lease);
 }
 
 #[test]

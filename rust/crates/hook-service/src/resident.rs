@@ -11,8 +11,9 @@ use kit_base::{jspath, Env};
 
 use crate::event::Host;
 use crate::hooks::ported;
-use crate::lease::{new_token, Lease, Place};
+use crate::lease::{Lease, Place};
 use crate::lifetime::{claude_runs, newer_runtime, program_in, Facts, Step, Timing, Watch};
+use crate::proof;
 use crate::server::Server;
 use crate::start::spawn_detached;
 
@@ -41,7 +42,7 @@ pub fn run(root: &str, env: &Env) -> io::Result<()> {
     let root = jspath::realpath(root).ok_or_else(|| io::Error::other("the kit folder does not exist"))?;
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
-    let lease = Lease { pid: std::process::id(), port, token: new_token()?, root: root.clone() };
+    let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root: root.clone() };
     let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone() };
     let server = Server::new(host, lease.token.clone(), port);
     let accepting = Arc::clone(&server);

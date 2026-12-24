@@ -9,8 +9,10 @@ hook-core = { path = "../hook-core" }
 kit-base.workspace = true
 kit-shell.workspace = true
 getrandom = "0.3"
+hmac = "0.12"
 httparse = "1"
 serde_json.workspace = true
+sha2 = "0.10"
 
 # The ported hooks, one line each; `src/hooks.rs` lists them.
 hook-context7-ledger = { path = "../hook-context7-ledger" }
