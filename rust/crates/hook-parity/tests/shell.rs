@@ -3,7 +3,10 @@
 use std::panic::AssertUnwindSafe;
 
 use hook_core::{Answer, Call, Check, Verdict};
-use hook_parity::{check_shell_hook, check_transcripts, ready_cases, seeded_pair, transcript_cases, transcripts_root, Side};
+use hook_parity::{
+    check_cases, check_shell_hook, check_transcripts, ready_cases, seeded_pair, tool_call, transcript_cases, transcripts_root,
+    Side,
+};
 use kit_base::Env;
 use serde_json::json;
 
@@ -50,6 +53,17 @@ fn a_port_that_answers_wrong_fails_exactly_its_cases() {
 }
 
 #[test]
+fn a_ports_own_cases_are_each_compared() {
+    let shell = |command: &str| tool_call("Bash", json!({ "command": command }));
+    let reports = check_cases(&PassesAll, |_| {}, &[shell("git status"), json!({ "hook_event_name": "PreToolUse" })]);
+    assert_eq!(reports.len(), 2);
+    let told = panic_of(|| {
+        check_cases(&PassesAll, |_| {}, &[shell("git status"), shell("python -")]);
+    });
+    assert!(told.starts_with("1 failing case(s):\n") && told.contains("python -"), "{told}");
+}
+
+#[test]
 fn transcript_calls_are_compared_until_one_differs() {
     let side = Side::new("tc");
     let root = std::path::PathBuf::from(&side.dir).join("log");
@@ -76,11 +90,20 @@ fn a_transcript_gives_its_shell_calls_and_drops_those_that_leave_the_fixture() {
         json!({ "cwd": cwd, "isSidechain": sidechain, "message": { "content": parts } }).to_string()
     };
     let kept = format!("cd {} && git status", cwd.replace('\\', "/"));
+    let beside = format!("cat {}2/notes", cwd.replace('\\', "/"));
+    let leaving = [
+        "git -C //host/share push", "git clone //host/share/repo", r#"git -C "//host/share" push"#, r"git -C \/host\share push",
+        "git --git-dir=//host/share log", "git -C//host/share push", r"type \\host\share\x", "cat $ROOT/etc/hosts",
+        "ls ~/notes", "git clone file:///srv/repo", "scp x host:/srv", "cat </etc/hosts", "curl -d @/etc/hosts",
+        beside.as_str(),
+    ];
     let text = [
         line(false, vec![use_of("Bash", &kept), use_of("Read", "not a shell call"), use_of("Bash", "echo a > /dev/null")]),
         line(false, vec![use_of("Bash", "cat /etc/hosts"), use_of("Bash", "cd .. && ls"), use_of("Bash", r"type Q:\x")]),
         line(true, vec![use_of("PowerShell", "Get-Item ."), use_of("PowerShell", "Get-Item .")]),
         line(false, vec![use_of("Bash", "npm install left-pad"), use_of("Bash", "cargo --quiet add serde && ls")]),
+        line(false, leaving.iter().map(|command| use_of("Bash", command)).collect()),
+        line(false, vec![use_of("Bash", "git clone https://example.com/repo.git")]),
         "not json \"tool_use\"".to_string(),
     ]
     .join("\n");
@@ -89,7 +112,13 @@ fn a_transcript_gives_its_shell_calls_and_drops_those_that_leave_the_fixture() {
     let found: Vec<(String, String, bool)> =
         transcript_cases(&root, 10).into_iter().map(|c| (c.tool, c.command, c.agent)).collect();
     let call = |tool: &str, command: &str, agent| (tool.to_string(), command.to_string(), agent);
-    assert_eq!(found, [call("Bash", "cd . && git status", false), call("Bash", "echo a > /dev/null", false), call("PowerShell", "Get-Item .", true)]);
+    let expected = [
+        call("Bash", "cd . && git status", false),
+        call("Bash", "echo a > /dev/null", false),
+        call("PowerShell", "Get-Item .", true),
+        call("Bash", "git clone https://example.com/repo.git", false),
+    ];
+    assert_eq!(found, expected);
     assert_eq!(transcript_cases(&root, 1).len(), 1);
 }
 

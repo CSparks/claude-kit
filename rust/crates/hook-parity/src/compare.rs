@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use hook_core::Check;
 use serde_json::{json, Value};
 
+use crate::cases::payload_of;
 use crate::differences::{judge, listed};
 use crate::node::node;
 use crate::rust_side::run_rust;
@@ -135,14 +136,6 @@ pub fn compare_listed(check: &dyn Check, seed: impl Fn(&Side)) -> Vec<Report> {
     listed()
         .into_iter()
         .filter(|d| d.check == check.name())
-        .map(|d| {
-            compare(check, &seed, |side| {
-                let mut payload = json!({ "session_id": "parity", "cwd": side.repo });
-                if let (Some(payload), Some(input)) = (payload.as_object_mut(), d.input.as_object()) {
-                    payload.extend(input.clone());
-                }
-                payload
-            })
-        })
+        .map(|d| compare(check, &seed, |side| payload_of(side, &d.input)))
         .collect()
 }

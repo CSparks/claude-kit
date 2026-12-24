@@ -1,6 +1,6 @@
 //! Cases from the shell calls of this machine's session transcripts. A command is data: it goes into a payload and is
-//! never run. Only the before-event is compared, in a fixture, and only calls naming no folder outside it and installing
-//! no package are used.
+//! never run. Only the before-event is compared, in a fixture, and only calls whose every word is proved to stay inside
+//! it, and that install no package, are used.
 //! Nothing read is kept or printed but the one case that differs.
 
 use std::collections::BTreeSet;
@@ -19,8 +19,34 @@ use crate::shell::{seeded_pair, ShellCase};
 /// How long one run compares cases before it stops and says how far it came.
 const BUDGET: Duration = Duration::from_secs(120);
 const SHELL_TOOLS: &[&str] = &["Bash", "PowerShell"];
-/// A drive path, a `/c/` or other rooted path, a network path or a step up: what could leave the fixture.
-const OUTSIDE: &str = r#"(?:^|[^A-Za-z])[A-Za-z]:[\\/]|(?:^|[\s"'=(<>|;&`])/[^\s/;&|)"']|\\\\|\.\.(?:[\\/]|\s|$)"#;
+/// What ends a word: blanks, quotes and the shell's punctuation, so a path behind any of them is read from its start.
+const BREAKS: &str = "\"'`;&|()<>{}[]=,@^";
+/// The one rooted word a case may hold.
+const NOWHERE: &str = "/dev/null";
+const WEB: &[&str] = &["http://", "https://"];
+
+/// True when a word is proved to name nothing outside the folder it is read in: a web address, or a relative word with
+/// no variable, home sign, drive, scheme, host or step up, and no path glued to a flag.
+fn word_stays(word: &str) -> bool {
+    let lower = word.to_ascii_lowercase();
+    if word == NOWHERE || WEB.iter().any(|scheme| lower.starts_with(scheme)) {
+        return true;
+    }
+    let bytes = word.as_bytes();
+    let drive = bytes.len() > 1 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let glued = word.starts_with('-') && word.contains(['/', '\\']);
+    !(word.starts_with(['/', '\\'])
+        || drive
+        || glued
+        || word.contains(['$', '%', '~'])
+        || word.contains(":/")
+        || word.contains(":\\")
+        || word.split(['/', '\\']).any(|part| part == ".."))
+}
+
+fn stays_inside(command: &str) -> bool {
+    command.split(|c: char| c.is_whitespace() || BREAKS.contains(c)).all(word_stays)
+}
 
 /// A package install or add: `license-guard` looks each such package up at its registry, and a transcript's package
 /// names are not sent anywhere.
@@ -56,31 +82,37 @@ fn spellings(cwd: &str) -> Vec<String> {
     found
 }
 
-/// Which commands are left out of the cases.
-struct Bounds {
-    outside: Regex,
-    looked_up: Regex,
-}
-
-/// The command with the recorded folder renamed to `.`, `None` when it names a place outside the fixture or a package
-/// a hook would look up.
-fn inside(command: &str, cwd: &str, bounds: &Bounds) -> Option<String> {
-    let mut command = command.to_string();
-    for spelling in spellings(cwd) {
-        command = command.replace(&spelling, ".");
+/// `command` with each whole path at or under `folder` renamed to start at `.`.
+fn renamed(command: &str, folder: &str) -> String {
+    let boundary = |c: Option<char>| c.is_none_or(|c| c.is_whitespace() || BREAKS.contains(c));
+    let mut out = String::new();
+    let mut rest = command;
+    while let Some(at) = rest.find(folder) {
+        let (before, after) = (&rest[..at], &rest[at + folder.len()..]);
+        out.push_str(before);
+        let starts = boundary(out.chars().last());
+        let ends = after.starts_with(['/', '\\']) || boundary(after.chars().next());
+        out.push_str(if starts && ends { "." } else { folder });
+        rest = after;
     }
-    let harmless = command.replace("/dev/null", "");
-    (!bounds.outside.is_match(&harmless) && !bounds.looked_up.is_match(&harmless)).then_some(command)
+    out + rest
 }
 
-fn calls_of(line: &Value, bounds: &Bounds) -> Vec<ShellCase> {
+/// The command with the recorded folder renamed to `.`, `None` unless every word of it is proved to stay in the
+/// fixture and it installs no package a hook would look up.
+fn inside(command: &str, cwd: &str, looked_up: &Regex) -> Option<String> {
+    let command = spellings(cwd).iter().fold(command.to_string(), |text, folder| renamed(&text, folder));
+    (stays_inside(&command) && !looked_up.is_match(&command)).then_some(command)
+}
+
+fn calls_of(line: &Value, looked_up: &Regex) -> Vec<ShellCase> {
     let cwd = line["cwd"].as_str().unwrap_or_default();
     let Some(content) = line["message"]["content"].as_array() else { return Vec::new() };
     content
         .iter()
         .filter_map(|part| {
             let tool = part["name"].as_str().filter(|t| part["type"] == "tool_use" && SHELL_TOOLS.contains(t))?;
-            let command = inside(part["input"]["command"].as_str()?, cwd, bounds)?;
+            let command = inside(part["input"]["command"].as_str()?, cwd, looked_up)?;
             Some(ShellCase {
                 name: "a transcript call".to_string(),
                 command,
@@ -95,8 +127,7 @@ fn calls_of(line: &Value, bounds: &Bounds) -> Vec<ShellCase> {
 
 /// Up to `limit` different shell calls under `root`, the newest transcripts first.
 pub fn transcript_cases(root: &Path, limit: usize) -> Vec<ShellCase> {
-    let pattern = |source| Regex::new(source).expect("pattern");
-    let bounds = Bounds { outside: pattern(OUTSIDE), looked_up: pattern(LOOKED_UP) };
+    let looked_up = Regex::new(LOOKED_UP).expect("pattern");
     let mut files = Vec::new();
     files_under(root, &mut files);
     files.sort_by(|a, b| b.0.cmp(&a.0));
@@ -109,7 +140,7 @@ pub fn transcript_cases(root: &Path, limit: usize) -> Vec<ShellCase> {
                 continue;
             }
             let Ok(line) = serde_json::from_str::<Value>(&text) else { continue };
-            for case in calls_of(&line, &bounds) {
+            for case in calls_of(&line, &looked_up) {
                 if cases.len() == limit {
                     return cases;
                 }

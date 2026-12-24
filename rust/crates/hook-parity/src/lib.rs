@@ -6,6 +6,39 @@
 //! `hooks/shell-checks-harness.mjs`, which blanks fixture paths, times and pids; one row per line, so the first row it
 //! returns is the first line that differs.
 //!
+//! # Comparing one hook
+//!
+//! Add `hook-parity = { path = "../hook-parity" }` under `[dev-dependencies]` of the port's crate, then in
+//! `tests/parity.rs` (here for a crate `hook_query_gate` exporting `CHECK`):
+//!
+//! ```text
+//! use hook_parity::{check_cases, tool_call};
+//! use hook_query_gate::CHECK;
+//! use serde_json::json;
+//!
+//! #[test]
+//! fn the_port_answers_as_the_hook_does() {
+//!     let reports = check_cases(CHECK, |_side| {}, &[
+//!         tool_call("Bash", json!({ "command": "grep -rn PhysicsSim src/" })),
+//!         tool_call("Bash", json!({ "command": "git status" })),
+//!         json!({ "hook_event_name": "PreToolUse" }),
+//!     ]);
+//!     assert_eq!(reports[0].javascript.status, 2, "the case meant to refuse does");
+//! }
+//! ```
+//!
+//! The closure prepares each fixture (`side.write("repo/a.rs", "...")`, `side.git(&[...])`); `session_id` and `cwd`
+//! are filled in. A case holds any event's fields. State carried from one event to the next needs one [`Pair`].
+//!
+//! Run it from `rust/`, in a build folder named after the crate, so it waits for no other writer's build. In a session
+//! of the kit, the build-writer and build-shim exports come first, and no git call shares the command:
+//!
+//! ```sh
+//! cd rust
+//! export CARGO_TARGET_DIR="$PWD/target/lane-query-gate"   # hook-query-gate's lane; use your crate's name
+//! cargo test -p hook-query-gate --test parity -j 4
+//! ```
+//!
 //! # Deliberate differences
 //!
 //! Where the Rust is meant to answer otherwise (a hole closed, stricter only), `differences.json` says so, one entry
@@ -24,6 +57,7 @@
 //! `root` from [`transcripts_root`], compares the before-event of real calls from session transcripts: mark that test
 //! `#[ignore]`, as it reads this machine. It prints nothing of a transcript but the one call that differs.
 
+mod cases;
 mod compare;
 pub mod differences;
 mod node;
@@ -32,6 +66,7 @@ mod shell;
 mod side;
 mod transcripts;
 
+pub use cases::{check_cases, tool_call};
 pub use compare::{compare, compare_listed, Pair, Report};
 pub use node::node;
 pub use rust_side::run_rust;
