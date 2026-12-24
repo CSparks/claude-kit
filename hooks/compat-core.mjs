@@ -26,6 +26,7 @@ import { blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/r
 import { RULES_APART_ENV, RULES_APART_FLAG } from './lib/rule-block.mjs';
 
 const MICROS_PER_MS = 1000;
+const MS_PER_SECOND = 1000;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FILE_PAYLOAD_HOOKS = new Set([
   'pre-write.mjs',
@@ -50,9 +51,14 @@ function readStdin(limitMs) {
   });
 }
 
+// Where an ended run's time went, ms: node and imports before main, the payload read, the hook itself; what is left
+// after the kill is printed as `after` (KIT-T2254). The transcript keeps the line.
+const clock = { boot: 0, payload: 0, hook: 0, hookEnded: 0 };
+
 function failOpen(scriptName, limitMs) {
   const cpuMs = Math.round((process.cpuUsage().user + process.cpuUsage().system) / MICROS_PER_MS);
-  process.stderr.write(`compat-run: ${scriptName} passed its ${limitMs} ms limit and was ended; failing open (launcher cpu ${cpuMs} ms)\n`);
+  const after = clock.hookEnded ? Date.now() - clock.hookEnded : 0;
+  process.stderr.write(`compat-run: ${scriptName} passed its ${limitMs} ms limit and was ended; failing open (launcher cpu ${cpuMs} ms; boot ${clock.boot}, payload ${clock.payload}, hook ${clock.hook}, after ${after} ms)\n`);
   process.exit(0);
 }
 
@@ -287,6 +293,7 @@ export async function main() {
   if (process.argv.includes(RULES_APART_FLAG)) process.env[RULES_APART_ENV] = '1';
 
   const started = Date.now();
+  clock.boot = Math.round(process.uptime() * MS_PER_SECOND);
   const limitMs = hookLimitMs(scriptName);
   const { raw, complete } = await readStdin(limitMs);
   if (!complete) await endAtLimit(scriptName, null, limitMs);
@@ -298,6 +305,8 @@ export async function main() {
   const isCodex = Boolean(process.env.PLUGIN_ROOT);
   const payloads = isCodex ? codexFilePayloads(payload, scriptName) : [payload];
   const carried = payloads.map((item) => runHook(scriptPath, item, Math.max(1, limitMs - (Date.now() - started))));
+  clock.hookEnded = Date.now();
+  clock.hook = clock.hookEnded - started - clock.payload;
   await noteUnchecked(scriptName, payloads, carried);
   await reportHookCrash(scriptName, carried);
   const riders = isCodex ? [] : runRiders(payload, scriptName);

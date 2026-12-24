@@ -81,6 +81,7 @@ try {
   const hung = await launch(dir, 'hang.mjs', (child) => child.stdin.end('{}'));
   ok('a spinning hook is ended at the limit', hung.ms >= LIMIT_MS - 200 && hung.ms < LIMIT_MS + FAST_EXIT_MS, `${hung.ms} ms`);
   ok('a hook that hangs fails open (exit 0) and says so', hung.code === 0 && /failing open/.test(hung.stderr), `${hung.code} ${hung.stderr}`);
+  ok('an ended run says where its time went', /boot \d+, payload \d+, hook \d+, after \d+ ms\)/.test(hung.stderr), hung.stderr);
   const hungPid = Number(readFileSync(pidFile, 'utf8'));
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   ok('the hung hook process is gone, not orphaned', existsSync(pidFile) && !alive(hungPid), `pid ${hungPid}`);
