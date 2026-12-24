@@ -48,7 +48,7 @@ static COMMENT_LINE: LazyLock<Regex> = LazyLock::new(|| {
 static WORD: LazyLock<Regex> =
     LazyLock::new(|| pattern(&format!(r#"(?:"[^"]*"|'[^']*'|[^{SPACE_CLASS}"'])+|[^{SPACE_CLASS}]+"#)));
 static SKIPPED: LazyLock<Regex> = LazyLock::new(|| {
-    word_pattern(r"[a-z_](?-u:\w)*=[^\n\r\x{2028}\x{2029}]*|do|then|else|elif|while|until|if|!|\{|&|time|exec|env|call|command")
+    pattern(r"^(?:[A-Za-z_](?-u:\w)*=[^\n\r\x{2028}\x{2029}]*|(?i-u:do|then|else|elif|while|until|if|!|\{|&|time|exec|env|call|command))$")
 });
 /// A wrapper whose own flags and numbers stand before the command it runs.
 static WRAPPERS_WITH_OPERANDS: LazyLock<Regex> = LazyLock::new(|| word_pattern("nice|timeout|stdbuf|nohup"));
