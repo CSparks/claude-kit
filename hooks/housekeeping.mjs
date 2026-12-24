@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { sweepScratch } from '../scripts/runtime-publish-guard.mjs';
 import { installedPluginRoot, isDevLinked, checkInstalledDrift } from '../scripts/agent-pins.mjs';
 import { docReviewAge, repoHasSource } from './lib/doc-review.mjs';
-import { buildTreeLine, sweepStatusLines } from './lib/build-tree.mjs';
+import { buildStorageLines } from './lib/build-tree.mjs';
 import { autoReviewDirective } from './lib/auto-review.mjs';
 import { processTable } from './lib/process-tree.mjs';
 import { stuckHooksLine } from './lib/stuck-hooks.mjs';
@@ -262,13 +262,9 @@ try {
   checkFault('housekeeping', 'asked-questions', e);
 }
 
-// A runaway build dir costs the disk whether or not the repo adopted the workflow. The repo walk
-// needs a repo; an unbounded session still gets the sweep status.
+// A full drive stops every project, so this speaks up in a repo that has not adopted the workflow too.
 try {
-  const repo = gitRoot();
-  const tree = repo ? buildTreeLine(repo) : null;
-  if (tree) reminders.push(tree);
-  reminders.push(...sweepStatusLines());
+  reminders.push(...buildStorageLines());
 } catch (e) {
   checkFault('housekeeping', 'build-tree', e);
 }

@@ -20,7 +20,9 @@
 // config's width (an explicit -j is honoured as written), and builds of one target folder take turns uncharged (build-width.mjs, build-wait-reason.mjs, KIT-T1789;
 // CLAUDE_KIT_BUILD_WIDTH=full restores the old behaviour). Once it holds its cores and before cargo starts, a gated build gives
 // every source file whose content differs from the target folder's last build a fresh mtime (content-align.mjs, KIT-T2134), so
-// cargo never links a binary built from other source: cargo frees a crate by mtime alone.
+// cargo never links a binary built from other source: cargo frees a crate by mtime alone. A build whose drive is under its
+// free-space floor is not started, one that would fill the drive is stopped, and each build's output is measured after it
+// (build-sweep/shim-gate.mjs, KIT-T2267).
 
 import { spawn } from 'node:child_process';
 import { availableParallelism, constants, getPriority, setPriority } from 'node:os';
@@ -30,6 +32,7 @@ import { isMain } from '../is-main.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { classify } from './build-classify.mjs';
+import { killTree } from './children.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
 import { freeCores, limits, snapshot } from './build-slot-store.mjs';
@@ -103,12 +106,23 @@ function forwardUntilProgram(child, release) {
 
 const holderLine = (state) => (state.holds.length ? `${describeHolder(state.holds[0], state.budget)}\n` : '');
 
+// The drive-space checks of build-sweep/shim-gate.mjs. A build runs without them rather than not at all when they do not load.
+const NO_STORAGE_GATE = { beforeBuild: () => null, whileBuilding: () => ({ poll: () => null }), afterBuild() {} };
+const storageGate = () => import('../build-sweep/shim-gate.mjs').catch((e) => {
+  process.stderr.write(`[build-storage] the drive-space checks did not load, the build goes on: ${e.message}\n`);
+  return NO_STORAGE_GATE;
+});
+
 async function runGated(real, tool, args, verdict, cwd) {
   const asked = requestedJobs(args) ?? (Number(process.env.CARGO_BUILD_JOBS) || cargoConfigJobs(cwd) || availableParallelism());
   const maxWaitMs = (Number(process.env.CLAUDE_KIT_BUILD_MAX_WAIT_S) || DEFAULT_MAX_WAIT_S) * 1000;
   const label = `${cwd}: ${tool} ${args.join(' ')}`.slice(0, LABEL_CHARS);
   const { scope, via, reason, crates, targetDir: metaTarget } = compiledScope(args, cwd, findReal('cargo') || 'cargo');
   const targetDir = targetDirOf(args, process.env, metaTarget, cwd);
+  const storage = await storageGate();
+  const output = { args, targetDir, cwd };
+  const noRoom = await storage.beforeBuild(output);
+  if (noRoom) { process.stderr.write(`${notBuiltLine(noRoom)}\n`); return EXIT_REFUSED; }
   const requested = widthFor({ requested: asked, crates, cold: targetIsCold(targetDir), mode: widthMode(), explicit: requestedJobs(args) != null });
   if (requested < asked) process.stderr.write(`[build-budget] ${tool} asked for ${asked} cores; sized to ${requested} for ${crates} crates in a warm target folder\n`);
   let deadline = Date.now() + maxWaitMs;
@@ -154,7 +168,8 @@ async function runGated(real, tool, args, verdict, cwd) {
   const child = lateOnly ? start(real, runArgs, env, stdio) : startAt(level, real, runArgs, env, stdio);
   if (!child) { slot.release(); return EXIT_NOT_STARTED; }
   if (lateOnly) reprioritise(child.pid, level);
-  if (verdict.runs) forwardUntilProgram(child, () => slot.release());
+  let building = true;
+  if (verdict.runs) forwardUntilProgram(child, () => { building = false; slot.release(); });
   else if (verdict.tests) {
     watchTestOutput(child.stderr, {
       write: (chunk) => process.stderr.write(chunk),
@@ -164,9 +179,14 @@ async function runGated(real, tool, args, verdict, cwd) {
   }
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
   const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: freeCores });
-  const watching = setInterval(() => phase.poll(), PHASE_POLL_MS);
+  const space = storage.whileBuilding(output);
+  const watching = setInterval(() => {
+    phase.poll();
+    const full = building && space.poll();
+    if (full) { process.stderr.write(`${notBuiltLine(full)}\n`); building = false; killTree(child.pid); }
+  }, PHASE_POLL_MS);
   return new Promise((done) => {
-    child.on('exit', (code, signal) => { clearInterval(watching); slot.release(); done(code ?? (signal ? 1 : 0)); });
+    child.on('exit', (code, signal) => { clearInterval(watching); slot.release(); storage.afterBuild(output); done(code ?? (signal ? 1 : 0)); });
     child.on('error', () => { clearInterval(watching); slot.release(); done(EXIT_NOT_STARTED); });
   });
 }

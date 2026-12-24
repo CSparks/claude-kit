@@ -1,6 +1,6 @@
 // discover.mjs — find cargo build dirs at ANY depth under a root (KIT-T636).
 //
-//   findBuildDirs(root) -> [BuildDir]
+//   findBuildDirs(root, skip?) -> [BuildDir]   `skip(dir)` true leaves a folder and all beneath it unread
 //   BuildDir = { dir, primary, cargo, profiles: [profileDir], lanes: [BuildDir] }
 //
 // The walk is unbounded: it prunes node_modules/.git/.venv and never descends into a build dir it
@@ -94,9 +94,10 @@ function describe(dir, primary, depth) {
   return { dir, primary, cargo, profiles, lanes };
 }
 
-export function findBuildDirs(root) {
+export function findBuildDirs(root, skip = () => false) {
   const found = [];
   const walk = (dir) => {
+    if (skip(dir)) return;
     const here = describe(dir, isPrimary(dir), 0);
     if (here) {
       found.push(here);

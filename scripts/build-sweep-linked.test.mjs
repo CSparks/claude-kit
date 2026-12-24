@@ -7,8 +7,10 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { findBuildDirs } from './build-sweep/discover.mjs';
+import { QUIET, limits } from './build-sweep/fixture.mjs';
 import { sweep } from './build-sweep/sweep.mjs';
 
+const ROOMY_CAP = 2 ** 40;
 const DAY = 86400000;
 const NOW = Date.now();
 const OLD = 'aaaaaaaaaaaaaaaa';
@@ -48,10 +50,11 @@ const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true, recursive: t
   .filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/')).sort();
 const isLink = (path) => lstatSync(path).isSymbolicLink();
 const found = (root) => findBuildDirs(root).flatMap((b) => b.profiles.map((p) => relative(root, p).split(sep).join('/'))).sort();
-const quiet = { now: NOW, snapshot: { commands: [] }, holds: [], buildHolds: () => [] };
 
 const temp = realpathSync.native(mkdtempSync(join(tmpdir(), 'sweep-linked-')));
+process.env.CLAUDE_KIT_SWEEP_HOME = join(temp, 'home');
 const root = join(temp, 'dev');
+const quiet = { roots: [root], walk: true, cfg: limits(ROOMY_CAP), holds: [], system: QUIET };
 const away = join(temp, 'other-drive');
 const R = (...p) => join(root, ...p);
 const A = (...p) => join(away, ...p);
@@ -67,23 +70,27 @@ link(moved, R('app', 'target', 'debug'));
 // 1. discovery follows it
 same('a primary target whose debug folder is a link has that profile', found(root), ['app/target/debug']);
 
-// 2 + 3. prune through the link; a running build defers; sizes are the linked folder's
+// 2 + 3. clear through the link; a running build defers; sizes are the linked folder's
 const before = filesUnder(moved);
-const busy = sweep(root, { ...quiet, snapshot: { commands: [`cargo build --manifest-path ${R('app', 'Cargo.toml').split(sep).join('/').toLowerCase()}`] } });
-ok('a build running in the repo defers it', busy.removed === 0 && busy.skipped.some((s) => s.repo === 'app' && /running/.test(s.reason)));
+const running = (name, cmd) => ({ system: { ...QUIET, processes: () => [{ pid: 7, name, exe: '', cmd }] } });
+const defers = (receipt, why) => receipt.removed === 0 && receipt.skipped.some((s) => s.dir.endsWith('app/target') && why.test(s.reason));
+const busy = await sweep({ ...quiet, ...running('cargo.exe', `cargo build --manifest-path ${R('app', 'Cargo.toml').split(sep).join('/').toLowerCase()}`) });
+ok('a build running in the repo defers it', defers(busy, /cargo is running/));
 same('the deferred linked folder is untouched', filesUnder(moved), before);
-const byRealPath = sweep(root, { ...quiet, snapshot: { commands: [`rustc --out-dir ${join(moved, 'deps').split(sep).join('/').toLowerCase()}`] } });
-ok('a rustc naming only the linked folder\'s real path defers it', byRealPath.removed === 0 && byRealPath.skipped.some((s) => s.repo === 'app' && /unknown owner/.test(s.reason)));
+const byRealPath = await sweep({ ...quiet, ...running('rustc.exe', `rustc --out-dir ${join(moved, 'deps').split(sep).join('/').toLowerCase()}`) });
+ok('a rustc naming only the linked folder\'s real path defers it', defers(byRealPath, /rustc is running/));
 
-const held = sweep(root, { ...quiet, holds: [{ dir: R('app', 'target'), reason: 'kept', date: '2026-12-23' }] });
-same('a held target is reported with the size of the linked folder', held.held.map((h) => h.bytes), [before.length * BODY.length]);
+// Fingerprint records are part of no size.
+const sized = before.filter((f) => !f.startsWith('.fingerprint/')).length * BODY.length;
+const held = await sweep({ ...quiet, holds: [{ dir: R('app', 'target'), reason: 'kept', date: '2026-12-23' }] });
+same('a held target is reported with the size of the linked folder', held.held.map((h) => h.bytes), [sized]);
 
-const dry = sweep(root, { ...quiet, dryRun: true });
+const dry = await sweep({ ...quiet, dryRun: true });
 same('a dry run touches nothing', filesUnder(moved), before);
-const real = sweep(root, quiet);
-const gone = [`.fingerprint/serde-${OLD}/lib-serde`, `build/serde-${OLD}/output`, `deps/libserde-${OLD}.rlib`];
-same('only the older generation goes, only from the swept folders', before.filter((f) => !filesUnder(moved).includes(f)), gone);
-same('the receipt counts the bytes removed from the linked folder', [real.bytes, dry.bytes], [gone.length * BODY.length, gone.length * BODY.length]);
+const real = await sweep(quiet);
+const gone = [`.fingerprint/serde-${OLD}/lib-serde`, `build/serde-${OLD}/output`, `deps/libserde-${OLD}.rlib`, `examples/demo-${OLD}.exe`];
+same('only the unit nobody used for weeks goes', before.filter((f) => !filesUnder(moved).includes(f)), gone);
+same('the receipt counts the bytes removed from the linked folder', [real.bytes, dry.bytes], [(gone.length - 1) * BODY.length, (gone.length - 1) * BODY.length]);
 ok('the link is still the same link', isLink(R('app', 'target', 'debug')) && realpathSync.native(R('app', 'target', 'debug')) === moved);
 
 // 3. every other link stays unfollowed; each repo also has a real release folder that must still be pruned
@@ -135,7 +142,7 @@ same('only real folders and the followable link are profiles', found(root), [
   'app/target/debug', 'dangling/target/release', 'into-checkout/target/release', 'into-source/target/release',
   'inner/target/debug', 'inner/target/release', 'loop/target/release', 'other/target-lanes/one/release', 'other/target/debug',
 ].sort());
-const all = sweep(root, quiet);
+const all = await sweep(quiet);
 ok('the sweep finishes with no failure and no skipped repo', all.failed === 0 && all.skipped.length === 0);
 ok('the real release folders beside the refused links are pruned', releases.every((r) => !existsSync(oldOf(r)) && existsSync(newOf(r))));
 ok('nothing behind a refused link is pruned', kept.every((k) => existsSync(oldOf(k))));

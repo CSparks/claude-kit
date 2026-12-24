@@ -1,29 +1,28 @@
-// receipt.mjs — the sweep's printed receipt and the one-line-per-run log the SessionStart nag reads (KIT-T636).
+// receipt.mjs — a sweep's printed receipt and the one-line-per-run log the session-start line reads (KIT-T636, KIT-T2267).
 //
-//   sweepHome()          -> directory holding build-sweep.log (default ~/.claude)
-//   appendReceipt(r)     -> writes r as one JSON line (best-effort)
+//   sweepHome()          -> directory of the log, the hold list, the limits and the ledger (default ~/.claude, CLAUDE_KIT_SWEEP_HOME moves it)
+//   appendReceipt(r)     -> writes r as one JSON line without its per-path list (best-effort)
 //   lastReceipt()        -> the newest logged receipt, or null
-//   formatReceipt(r, top)-> printable lines
-//   describeReceipt(r)   -> one human line (used by the hook)
-//   unverifiedAlerts(r)  -> alert lines for the unverified build dirs of r over UNVERIFIED_ALERT_BYTES (KIT-T911)
+//   formatReceipt(r)     -> printable lines, by drive and project with sizes and reasons
+//   unverifiedAlerts(r)  -> alert lines for the unverified build folders of r over UNVERIFIED_ALERT_BYTES (KIT-T911)
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const GIB = 1024 ** 3;
-const TOP_REPOS = 8;
 export const UNVERIFIED_ALERT_BYTES = 10 * GIB;
 
 export const sweepHome = () => process.env.CLAUDE_KIT_SWEEP_HOME || join(homedir(), '.claude');
 export const logPath = () => join(sweepHome(), 'build-sweep.log');
 
-export const gb = (bytes) => (bytes / GIB).toFixed(2);
+export const gb = (bytes) => (bytes / GIB).toFixed(1);
 
 export function appendReceipt(receipt) {
   try {
     mkdirSync(sweepHome(), { recursive: true });
-    appendFileSync(logPath(), `${JSON.stringify(receipt)}\n`);
+    const drives = receipt.drives.map(({ items, ...d }) => d);
+    appendFileSync(logPath(), `${JSON.stringify({ ...receipt, drives })}\n`);
   } catch {
     /* the log is best-effort */
   }
@@ -39,29 +38,46 @@ export function lastReceipt() {
   }
 }
 
-// One loud line per unverified build dir at or over UNVERIFIED_ALERT_BYTES: the sweep never prunes it, so its size is the
-// maintainer's to see.
 export function unverifiedAlerts(r) {
   return (r?.unverifiedDirs || [])
     .filter((u) => u.bytes >= UNVERIFIED_ALERT_BYTES)
-    .map((u) => `BUILD DIR NEVER SWEPT: ${u.dir} holds ${gb(u.bytes)} GB and has no cargo signature (CACHEDIR.TAG), so the nightly sweep leaves it alone. Check it, then clear or tag it by hand.`);
+    .map((u) => `BUILD DIR NEVER SWEPT: ${u.dir} holds ${gb(u.bytes)} GB and has no cargo signature (CACHEDIR.TAG), so the sweep leaves it alone. Check it, then clear or tag it by hand.`);
 }
 
-export function describeReceipt(r) {
-  const skipped = r.skipped.length ? `; skipped ${r.skipped.length} repo(s)` : '';
-  return `${r.at.slice(0, 10)}: scanned ${r.buildDirs} build dir(s), removed ${r.removed} item(s), freed ${gb(r.bytes)} GB${skipped}`;
+const KIND_NAME = { incremental: 'incremental sessions', test: 'test programs', unit: 'compiled units', folder: 'whole idle folder' };
+const REASON_NAME = { idle: 'unused past the idle limit', limit: 'least recently used, to get the drive back within its limits' };
+
+function used(row) {
+  const from = Math.floor(row.newestDays);
+  const to = Math.floor(row.oldestDays);
+  return from === to ? `last used ${to}d ago` : `last used ${from}-${to}d ago`;
 }
 
-export function formatReceipt(r, top = TOP_REPOS) {
+function driveLines(d, dryRun) {
+  const state = d.need > 0 ? `needs ${gb(d.need)} GB cleared` : 'within its limits';
   const lines = [
-    `build-sweep ${r.dryRun ? '(dry run) ' : ''}${r.root}: scanned ${r.buildDirs} build dir(s) / ${r.profiles} profile dir(s)`,
-    `  ${r.dryRun ? 'would remove' : 'removed'} ${r.removed} item(s) (${r.wholeDirs} whole idle dir(s)), ${r.dryRun ? 'would free' : 'freed'} ${gb(r.bytes)} GB${r.failed ? `, ${r.failed} failed` : ''}`,
+    `${d.id} ${gb(d.free)} GB free of ${gb(d.total)} (floor ${gb(d.floor)}); build output ${gb(d.output)} GB (cap ${gb(d.cap)}); ${state}`,
+    `  ${dryRun ? 'would clear' : 'cleared'} ${gb(d.cleared)} GB of ${gb(d.clearable)} GB clearable${d.waiting ? '; nothing more could be cleared a moment ago, not tried again yet' : ''}`,
   ];
-  const repos = Object.entries(r.repos).sort((a, b) => b[1].bytes - a[1].bytes).slice(0, top);
-  for (const [name, s] of repos) lines.push(`  ${name}: ${s.removed} item(s), ${gb(s.bytes)} GB`);
-  if (r.unverified) lines.push(`  ${r.unverified} build dir(s) left alone: no cargo signature plus .fingerprint`);
-  for (const u of r.unverifiedDirs || []) lines.push(`  unverified: ${u.dir} (${gb(u.bytes)} GB)`);
-  for (const h of r.held || []) lines.push(`  held: ${h.dir} ${gb(h.bytes)} GB${h.reason ? ` (${h.reason}${h.date ? `, ${h.date}` : ''})` : ''}`);
-  for (const s of r.skipped) lines.push(`  skipped ${s.repo}: ${s.reason}`);
+  for (const [project, bytes] of Object.entries(d.projects).sort((a, b) => b[1] - a[1])) {
+    lines.push(`  ${project}: ${gb(bytes)} GB`);
+    for (const r of d.rows.filter((x) => x.project === project)) {
+      lines.push(`    ${dryRun ? 'would remove' : 'removed'} ${gb(r.bytes)} GB, ${r.count} ${KIND_NAME[r.kind]}, ${used(r)}: ${REASON_NAME[r.reason]} (${r.folder})`);
+    }
+  }
+  return lines;
+}
+
+export function formatReceipt(r) {
+  if (r.busy) return ['build-sweep: another sweep is running, nothing done'];
+  const lines = [
+    `build-sweep ${r.dryRun ? '(nothing deleted) ' : ''}${r.root}: ${r.buildDirs} build folder(s), ${r.profiles} profile folder(s)`,
+    `${r.dryRun ? 'would remove' : 'removed'} ${r.removed} item(s), ${gb(r.bytes)} GB${r.wholeDirs ? `, ${r.wholeDirs} of them whole idle folders` : ''}${r.failed ? `, ${r.failed} failed` : ''}`,
+    ...r.drives.flatMap((d) => driveLines(d, r.dryRun)),
+  ];
+  for (const h of r.held) lines.push(`on hold, never touched: ${h.dir} ${gb(h.bytes)} GB${h.reason ? ` (${h.reason}${h.date ? `, ${h.date}` : ''})` : ''}`);
+  for (const u of r.unverifiedDirs) lines.push(`unverified, never touched: ${u.dir} ${gb(u.bytes)} GB, no cargo signature`);
+  for (const k of r.kept) lines.push(`kept: ${gb(k.bytes)} GB in ${k.count} file(s) of ${k.dir} that no cargo record claims (programs copied there by hand look the same as cargo's)`);
+  for (const s of r.skipped) lines.push(`skipped ${s.repo}: ${s.reason}`);
   return lines;
 }

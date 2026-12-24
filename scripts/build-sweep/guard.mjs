@@ -1,60 +1,106 @@
-// guard.mjs — decide whether a repo's build dirs are in use right now (KIT-T636).
+// guard.mjs — is a build folder in use right now, and by what (KIT-T636, KIT-T2267).
 //
-//   processSnapshot(list?) -> { commands: [lowercased cargo/rustc command lines] }
-//   skipReason(repoDir, builds, snapshot, root, holds?) -> string | null
+//   processSnapshot(run?, platform?) -> [{ pid, name, exe, cmd }] | null   null when the list failed, came back empty or timed out
+//   budgetHolds(dir?)                -> the live build-budget holds, or null when one cannot be read
+//   inUse(folder, { processes, holds }) -> string | null
+//     folder = { dir, repo, paths: [every path the build folder and its profiles are known by, real ones included] }
+//   programsIn(folder, processes)    -> [exe path]   programs running out of the folder
 //
-// A cargo/rustc process whose command line names no path under the scan root has an unknown
-// owner, so it defers every repo. A live target/broker/broker.lock (pid alive on this host)
-// defers the repo that owns it, and so does a build-budget hold (`holds`, the live build slots) started
-// inside it. The caller asks again right before each repo it sweeps (KIT-T1689).
+// Only the folder in use is named: by the target folder of a budget hold, a compiler's --out-dir, or a path on a cargo command line.
+// A hold that records no target folder covers every build folder of the project it was started in. A cargo nothing here can place
+// spares no folder by itself: clearing takes cargo's own lock on each folder first (profile-lock.mjs). Without the process list or
+// the holds nothing can be ruled out, so every folder counts as in use.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
+import { SLOT_PREFIX, alive, readRec, slotDir } from '../broker/build-slot-store.mjs';
 import { pidAlive } from '../broker/lock.mjs';
 
-const CARGO_PROCESS = /^(cargo|rustc|rustdoc|clippy-driver)(\.exe)?$/i;
+const CARGO = /^(cargo|cargo-nextest)(\.exe)?$/i;
+const COMPILER = /^(cargo|cargo-nextest|rustc|rustdoc|clippy-driver)(\.exe)?$/i;
+const SCAN_TIMEOUT_MS = 20000;
+const SCAN_BUFFER_BYTES = 1 << 26;
+const FIELD = '\t';
 const WINDOWS_LIST = [
-  '-NoProfile', '-Command',
-  "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(cargo|rustc|rustdoc|clippy-driver)\.exe$' } | ForEach-Object { $_.CommandLine }",
+  '-NoProfile', '-NonInteractive', '-Command',
+  '$ErrorActionPreference = "Stop"; foreach ($p in Get-CimInstance Win32_Process) { "$($p.ProcessId)`t$($p.Name)`t$($p.ExecutablePath)`t$($p.CommandLine)" }',
 ];
-const norm = (p) => String(p).split(sep).join('/').toLowerCase();
+const POSIX_NAMES = ['-axo', 'pid=,comm='];
+const POSIX_ARGS = ['-axo', 'pid=,args='];
 
-function systemCommands() {
+export const comparable = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+export const within = (path, dir) => comparable(path) === comparable(dir) || comparable(path).startsWith(`${comparable(dir)}/`);
+
+const runTool = (cmd, args) => execFileSync(cmd, args, {
+  encoding: 'utf8', timeout: SCAN_TIMEOUT_MS, maxBuffer: SCAN_BUFFER_BYTES, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+});
+
+function windowsProcesses(run) {
+  return run('powershell', WINDOWS_LIST).split(/\r?\n/).filter(Boolean).map((line) => {
+    const [pid, name = '', exe = '', ...cmd] = line.split(FIELD);
+    return { pid: Number(pid), name, exe, cmd: cmd.join(FIELD) };
+  });
+}
+
+// `comm` may hold spaces (a macOS app path), so names and arguments are two listings matched by pid.
+function posixProcesses(run) {
+  const rows = (args) => run('ps', args).split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean);
+  const commands = new Map(rows(POSIX_ARGS).map(([, pid, cmd]) => [pid, cmd]));
+  return rows(POSIX_NAMES).map(([, pid, comm]) => ({ pid: Number(pid), name: comm.trim().split('/').pop(), exe: comm.trim(), cmd: commands.get(pid) || '' }));
+}
+
+export function processSnapshot(run = runTool, platform = process.platform) {
   try {
-    if (process.platform === 'win32') {
-      return execFileSync('powershell', WINDOWS_LIST, { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
-    }
-    const ps = execFileSync('ps', ['-axo', 'comm=,args='], { encoding: 'utf8' });
-    return ps.split('\n').filter((l) => CARGO_PROCESS.test(l.trim().split(/\s+/)[0].split('/').pop()));
+    const list = platform === 'win32' ? windowsProcesses(run) : posixProcesses(run);
+    return list.length ? list : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-export function processSnapshot(list = systemCommands) {
-  return { commands: list().map(norm) };
+// Read without liveHolds(), which deletes a record it cannot parse: a build writing its hold at this moment would lose it.
+export function budgetHolds(dir = slotDir()) {
+  try {
+    if (!existsSync(dir)) return [];
+    const holds = [];
+    for (const name of readdirSync(dir).filter((n) => n.startsWith(SLOT_PREFIX))) {
+      const record = readRec(join(dir, name));
+      if (!record && existsSync(join(dir, name))) return null;
+      if (alive(record)) holds.push(record);
+    }
+    return holds;
+  } catch {
+    return null;
+  }
 }
 
-function lockLive(buildDir) {
-  const lock = join(buildDir, 'broker', 'broker.lock');
+function brokerLocked(dir) {
+  const lock = join(dir, 'broker', 'broker.lock');
   if (!existsSync(lock)) return false;
   try {
     const held = JSON.parse(readFileSync(lock, 'utf8'));
     return held.host !== hostname() || pidAlive(held.pid);
   } catch {
-    return false;
+    return true;
   }
 }
 
-export function skipReason(repoDir, builds, snapshot, root, holds = []) {
-  const rootKey = norm(root);
-  const repoKey = norm(repoDir);
-  if (snapshot.commands.some((c) => !c.includes(rootKey))) return 'cargo/rustc running with an unknown owner';
-  if (snapshot.commands.some((c) => c.includes(repoKey))) return 'cargo/rustc running against it';
-  if (holds.some((h) => h.cwd && `${norm(h.cwd)}/`.startsWith(`${repoKey}/`))) return 'a build holds cores in it';
-  const dirs = builds.flatMap(function flat(b) { return [b.dir, ...b.lanes.flatMap(flat)]; });
-  if (dirs.some(lockLive)) return 'live broker lock';
-  return null;
+const spaced = (text) => `/${comparable(text).replace(/["'\s=]/g, '/')}/`;
+const names = (process, dir) => spaced(process.cmd).includes(spaced(dir));
+
+export function inUse(folder, { processes, holds }) {
+  if (!processes) return 'the process list could not be read';
+  if (!holds) return 'the build budget could not be read';
+  const mine = (path) => folder.paths.some((dir) => within(path, dir));
+  const hold = holds.find((h) => (h.targetDir ? mine(h.targetDir) : h.cwd && within(h.cwd, folder.repo)));
+  if (hold) return `a build is using it (pid ${hold.pid})`;
+  const build = processes.find((p) => (COMPILER.test(p.name) && folder.paths.some((dir) => names(p, dir))) || (CARGO.test(p.name) && names(p, folder.repo)));
+  if (build) return `${build.name.replace(/\.exe$/i, '')} is running against it (pid ${build.pid})`;
+  return brokerLocked(folder.dir) ? 'a build broker holds it' : null;
+}
+
+export function programsIn(folder, processes) {
+  return (processes || []).map((p) => p.exe).filter((exe) => exe && folder.paths.some((dir) => within(exe, dir)));
 }

@@ -1,29 +1,29 @@
-// prune.mjs — plan and apply the removal of dead cargo generations (KIT-T636).
+// prune.mjs — which items of a drive go, and their removal (KIT-T2267).
 //
-//   planProfile(profileDir) -> [{ path, bytes }]  older generations in deps/, .fingerprint/, build/, incremental/; a deps/ or
-//                              .fingerprint/ entry is a generation of its cargo unit (package and target, read off .fingerprint/
-//                              by hash), so two packages' same-named test targets, or one package's lib and tests, never stand
-//                              in for each other (KIT-T1689). In a linked profile dir a folder that is itself a link is skipped.
-//   treeSize(path)           -> bytes under path, links unfollowed except a followable profile link directly under it (KIT-T2223)
+//   chooseItems(items, { need, now, idleMs }) -> [{ ...item, reason }]   in the order they go
+//     Items unused for `idleMs` go whatever the drive holds (reason 'idle'; Infinity turns that off). Then, until `need` bytes are
+//     chosen, the least recently used (reason 'limit'). Within one day of use the cheapest to rebuild go first: incremental
+//     sessions, test programs, other units, whole folders. Nothing used in the last RECENT_MS goes.
+//   treeSize(path)          -> bytes under path, links unfollowed except a followable profile link directly under it (KIT-T2223)
 //   touchedSince(path, ms)  -> true when anything anywhere under path was modified at or after ms
-//   removeAll(items, dryRun) -> { count, bytes, failed }   fs.rm recursive; a locked path is counted, not fatal
+//   removeItem(item)        -> true when all of it is gone. Except for a whole folder, whose caller has asked safety.mjs, an item may
+//                              only name hash-named entries of its profile's cargo subfolders, reached through no link; anything
+//                              else throws before it deletes.
 
 import { lstatSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { linkedProfile } from './discover.mjs';
-import { ARTIFACT_HASH, INCREMENTAL_HASH, parseName, staleItems, staleUnits } from './generations.mjs';
+import { ARTIFACT_HASH, INCREMENTAL_HASH, parseName } from './generations.mjs';
+import { KIND } from './inventory.mjs';
 
 const RM_RETRIES = 2;
-const DEPS = 'deps';
-const FINGERPRINT = '.fingerprint';
-// The folders whose generations are judged per cargo unit; build/ and incremental/ keep the by-name judgement.
-const UNIT_KEYED = new Set([DEPS, FINGERPRINT]);
-const SUBDIRS = [
-  { name: DEPS, hash: ARTIFACT_HASH },
-  { name: FINGERPRINT, hash: ARTIFACT_HASH },
-  { name: 'build', hash: ARTIFACT_HASH },
-  { name: 'incremental', hash: INCREMENTAL_HASH },
-];
+const MS_PER_HOUR = 60 * 60 * 1000;
+const HOURS_PER_DAY = 24;
+export const RECENT_MS = 2 * MS_PER_HOUR;
+const REBUILD_ORDER = [KIND.incremental, KIND.test, KIND.unit, KIND.folder];
+const CLEARABLE = new Map([
+  ['deps', ARTIFACT_HASH], ['examples', ARTIFACT_HASH], ['build', ARTIFACT_HASH], ['.fingerprint', ARTIFACT_HASH], ['incremental', INCREMENTAL_HASH],
+]);
 
 const stat = (path) => {
   try {
@@ -40,18 +40,6 @@ const entryNames = (dir) => {
   }
 };
 
-/** Newest mtime of `path` and what lies `depth` levels below it. */
-function newestWithin(path, depth) {
-  const st = stat(path);
-  if (!st) return 0;
-  let newest = st.mtimeMs;
-  if (depth > 0 && st.isDirectory()) {
-    for (const name of entryNames(path)) newest = Math.max(newest, newestWithin(join(path, name), depth - 1));
-  }
-  return newest;
-}
-
-/** True when `path` or anything beneath it (the whole tree, symlinks unfollowed) has an mtime at or after `cutoffMs`. */
 export function touchedSince(path, cutoffMs) {
   const st = stat(path);
   if (!st) return false;
@@ -73,65 +61,37 @@ export function treeSize(path) {
   }, walkSize(path));
 }
 
-// The cargo unit of each artifact hash, `<package>::<unit>`, read off `.fingerprint/<package>-<hash>/`, whose fingerprint file
-// names the unit (`lib-x`, `test-lib-x`, `test-integration-test-frame`, `build-script-build`) (KIT-T1689). Two packages' test
-// targets may share a name (`frame`, `road_ends`), and one package has several units; only the unit tells generations apart.
-const NOT_UNIT = /^dep-|\.json$|^invoked\.timestamp$|^output/;
-function unitsByHash(profile) {
-  const byHash = new Map();
-  const dir = join(profile, '.fingerprint');
-  for (const name of entryNames(dir)) {
-    const parsed = parseName(name, ARTIFACT_HASH);
-    const unit = parsed && entryNames(join(dir, name)).find((f) => !NOT_UNIT.test(f));
-    if (unit) byHash.set(parsed.hash, `${parsed.crate}::${unit}`);
+export function chooseItems(items, { need = 0, now = Date.now(), idleMs = Infinity } = {}) {
+  const age = (it) => now - it.lastUse;
+  const days = (it) => Math.floor(age(it) / (HOURS_PER_DAY * MS_PER_HOUR));
+  const order = [...items].filter((it) => age(it) >= RECENT_MS).sort((a, b) =>
+    days(b) - days(a) || REBUILD_ORDER.indexOf(a.kind) - REBUILD_ORDER.indexOf(b.kind) || a.lastUse - b.lastUse || a.name.localeCompare(b.name));
+  const chosen = order.filter((it) => age(it) >= idleMs).map((it) => ({ ...it, reason: 'idle' }));
+  let left = need - chosen.reduce((sum, it) => sum + it.bytes, 0);
+  for (const it of order) {
+    if (left <= 0) break;
+    if (age(it) >= idleMs || it.bytes <= 0) continue;
+    chosen.push({ ...it, reason: 'limit' });
+    left -= it.bytes;
   }
-  return byHash;
+  return chosen;
 }
 
-function listGenerations(dir, hashPattern, units = null) {
-  const items = [];
-  for (const name of entryNames(dir)) {
-    const named = parseName(name, hashPattern);
-    if (!named) continue;
-    const unit = units && units.get(named.hash);
-    const parsed = { ...named, crate: unit || named.crate, bare: named.crate, mapped: Boolean(unit) };
-    const path = join(dir, name);
-    const st = stat(path);
-    if (!st) continue;
-    const mtimeMs = st.isDirectory() ? newestWithin(path, 1) : st.mtimeMs;
-    items.push({ ...parsed, path, mtimeMs, size: st.isDirectory() ? null : st.size });
-  }
-  return items;
+function assertClearable(profile, path) {
+  const [folder, name, ...deeper] = relative(profile, path).split(sep);
+  const pattern = CLEARABLE.get(folder);
+  const linked = stat(path)?.isSymbolicLink() || stat(join(profile, folder))?.isSymbolicLink();
+  if (!pattern || !name || deeper.length || !parseName(name, pattern) || linked) throw new Error(`build-sweep: refused to delete ${path}: not a cargo artifact of ${profile}`);
 }
 
-export function planProfile(profile) {
-  const plan = [];
-  const units = unitsByHash(profile);
-  const linked = stat(profile)?.isSymbolicLink();
-  for (const { name, hash } of SUBDIRS) {
-    if (linked && stat(join(profile, name))?.isSymbolicLink()) continue;
-    const byUnit = UNIT_KEYED.has(name);
-    const items = listGenerations(join(profile, name), hash, byUnit ? units : null);
-    for (const it of byUnit ? staleUnits(items) : staleItems(items)) {
-      plan.push({ path: it.path, bytes: it.size ?? treeSize(it.path) });
+export function removeItem(item) {
+  if (item.kind !== KIND.folder) for (const path of item.paths) assertClearable(item.profile, path);
+  for (const path of item.paths) {
+    try {
+      rmSync(path, { recursive: true, force: true, maxRetries: RM_RETRIES });
+    } catch {
+      return false;
     }
   }
-  return plan;
-}
-
-export function removeAll(items, dryRun) {
-  const result = { count: 0, bytes: 0, failed: 0 };
-  for (const { path, bytes } of items) {
-    if (!dryRun) {
-      try {
-        rmSync(path, { recursive: true, force: true, maxRetries: RM_RETRIES });
-      } catch {
-        result.failed += 1;
-        continue;
-      }
-    }
-    result.count += 1;
-    result.bytes += bytes;
-  }
-  return result;
+  return true;
 }
