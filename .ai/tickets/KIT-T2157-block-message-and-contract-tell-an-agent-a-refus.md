@@ -51,3 +51,4 @@ The held files were still uncommitted on 2026-12-24; the pair to apply, checked 
 - [2026-12-24 07:25] (edit) Notes replaced
 - [2026-12-24 07:28] (landed) 42fc296e Session start gives the read forms for the ledger, the machine registry and ticket changes (implements KIT-T2157)
 - [2026-12-24 07:40] (edit) Notes replaced
+- [2026-12-24 07:50] (landed) 1b156994 Ticket notes: the held replacement lines are restored above the landing state (implements KIT-T2157)

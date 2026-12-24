@@ -32,3 +32,4 @@ Why KIT-T1300 did not cover it: its description asked to set or refuse, and only
 
 ## History
 - [2026-12-24 04:56] (created) bug — Submodule checkouts are left unwired for the framework pre-push check: D:/dev/marblequest/rapid-game had no core.hooksPath, so a writer's…
+- [2026-12-24 07:28] (landed) 12491376 The session-start pin step wires a new framework submodule's pre-push gate (implements KIT-T2230)

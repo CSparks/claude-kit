@@ -32,3 +32,4 @@ Root cause: the SubagentStart guide carried only the builds --run line with the 
 
 ## History
 - [2026-12-24 07:25] (created) bug — build-wrap: the build rule injected into a subagent names only the writer name, not the PATH shim the full prefix needs, so the agent's…
+- [2026-12-24 07:35] (landed) 37508734 The subagent start guide of a Cargo repo prints the whole paste-ready build prefix (implements KIT-T2241)

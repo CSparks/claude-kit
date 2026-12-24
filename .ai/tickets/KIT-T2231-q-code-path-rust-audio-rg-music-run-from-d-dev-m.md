@@ -32,3 +32,4 @@ Root cause: a framework submodule takes the registered framework's store (KIT-T7
 
 ## History
 - [2026-12-24 04:56] (created) bug — q code --path rust/audio/rg-music run from D:/dev/marblequest/rapid-game answered for D:/dev/road-generator/rapid-game (another checkout…
+- [2026-12-24 07:28] (landed) 8b2539ef q searches the checkout it is run in when the store's checkout is another one (implements KIT-T2231)

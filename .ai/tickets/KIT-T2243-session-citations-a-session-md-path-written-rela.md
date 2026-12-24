@@ -32,3 +32,4 @@ No earlier open ticket covered it (KIT-T265, KIT-T379, KIT-T727, KIT-T926 are ot
 
 ## History
 - [2026-12-24 07:33] (created) bug — session-citations: a SESSION.md path written relative to a package folder (crates/x or crates/x/src) is reported missing though the file…
+- [2026-12-24 07:35] (landed) 0a8ee257 A SESSION.md path written from a package folder or its src is not reported missing (implements KIT-T2243)

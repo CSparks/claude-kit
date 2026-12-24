@@ -32,3 +32,4 @@ Fixed with KIT-T2237 in one change. The reminder printed before every reply now 
 
 ## History
 - [2026-12-24 07:26] (created) bug — closing reply with bold section labels sent by a coordinator that did not run q gates reply --draft first (marblequest, 2026-12-24);…
+- [2026-12-24 07:30] (landed) c269729a The pre-reply reminder names the two refused shapes: an invitation to correct an assumption, and a bold section label (i

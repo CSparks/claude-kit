@@ -34,3 +34,4 @@ Same family as KIT-T1887 (open: a sentence that addresses the maintainer in a st
 
 ## History
 - [2026-12-24 06:43] (created) bug — PROCESS FAILURE (marblequest main thread): a reply said work waits on the maintainer ("If you meant a different repo, say") with no…
+- [2026-12-24 07:30] (landed) c269729a The pre-reply reminder names the two refused shapes: an invitation to correct an assumption, and a bold section label (i
