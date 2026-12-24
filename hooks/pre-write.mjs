@@ -158,6 +158,7 @@ if (!file) process.exit(0);
 // A replay judges a landed file at commit (lib/unchecked-writes.mjs): the added lines only, against HEAD's length.
 replaying = Boolean(p.replay);
 const added = p.replay && p.replay.lines ? new Set(p.replay.lines) : null;
+const exists = p.replay ? p.replay.existed : undefined; // a replayed file is on disk whether or not the write created it
 
 const scratchOnly = scratchOnlyViolation(p.agent_type, file);
 if (scratchOnly) {
@@ -312,7 +313,7 @@ const excludedAt = (id, lineNo) => {
 
 // A member folder of a Cargo workspace with no manifest stops every cargo command in it (KIT-T1275).
 if (!excludedFile('crate-folder')) {
-  const folder = crateFolderViolation(file);
+  const folder = crateFolderViolation(file, { exists });
   if (folder) {
     process.stderr.write(`
   BLOCKED: ${file} would be the first file of ${folder.rel}, a folder the Cargo workspace ${folder.workspace} takes as a member (members = "${folder.member}") with no Cargo.toml: every cargo command in the workspace would fail to load it, for every writer, until the folder is removed.
@@ -324,7 +325,7 @@ ${excludeFooter('crate-folder')}`);
 
 // Convention (KIT-T509): store writes go through the t/cap/rem commands, not a hand Write/Edit.
 if (!excludedFile('store-write')) {
-  const v = storeWriteViolation(file, { toolInput: p.tool_input });
+  const v = storeWriteViolation(file, { toolInput: p.tool_input, exists });
   if (v) {
     const exact = v.exact ? `  This edit changes ${v.exact.part}; run instead: ${v.exact.command}\n` : '';
     process.stderr.write(`
@@ -351,7 +352,7 @@ BLOCKED: pixel UI size in game code (line ${px.line}: ${px.text}).
 
 // A new crate/concern folder must carry its header doc (repos that adopted the doc tree, KIT-T284).
 if (!excludedFile('doc-tree')) {
-  const missing = newUnitMissingHeader(file, (root, abs) => pathExcluded(root, 'doc-tree', abs));
+  const missing = newUnitMissingHeader(file, (root, abs) => pathExcluded(root, 'doc-tree', abs), { exists });
   if (missing) {
     process.stderr.write(`\nBLOCKED: ${missing}\n` + excludeFooter('doc-tree'));
     process.exit(2);

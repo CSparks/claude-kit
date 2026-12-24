@@ -4,7 +4,7 @@
 // Run: node hooks/pre-write-unchecked.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { ENV, HOOKS, cleanup, reporter, tmpDir } from './test-harness.mjs';
 
@@ -51,7 +51,9 @@ function fixture() {
 }
 
 const MARKED = `// ${'TO'}${'DO'} later`;
-const writeCall = (tree, rel, content) => ({ tool_name: 'Write', tool_input: { file_path: join(tree, rel), content } });
+// Built from parts so this file holds no narrating comment of its own.
+const narrating = (count) => ['// We used', `to hold ${count}.`].join(' ');
+const writeCall =(tree, rel, content) => ({ tool_name: 'Write', tool_input: { file_path: join(tree, rel), content } });
 const editCall = (tree, rel, from, to) => ({ tool_name: 'Edit', tool_input: { file_path: join(tree, rel), old_string: from, new_string: to } });
 
 // The tool's own order: PreToolUse, the write lands, PostToolUse records it.
@@ -110,6 +112,47 @@ try {
     toolCall(tree, writeCall(tree, 'long.js', long), { ended: true });
     const held = commit(tree, 'long.js');
     ok('the file length is judged against what HEAD holds', held === 'held', held);
+  }
+  // The checks keyed on a file being new still judge it, though it is on disk by the commit.
+  {
+    const tree = fixture();
+    writeFileSync(join(tree, 'Cargo.toml'), '[workspace]\nmembers = ["world/*"]\n');
+    mkdirSync(join(tree, 'world', 'hills', 'src'), { recursive: true });
+    toolCall(tree, writeCall(tree, 'world/hills/src/lib.rs', 'pub struct Hill;\n'), { ended: true });
+    toolCall(tree, editCall(tree, 'world/hills/src/lib.rs', 'Hill', 'Ridge'), { ended: true });
+    const held = commit(tree, 'world/hills/src/lib.rs');
+    ok('a first file in a member folder with no manifest is held, also after a later ended Edit', held === 'held', held);
+  }
+  {
+    const tree = fixture();
+    mkdirSync(join(tree, '.ai', 'inbox'));
+    writeFileSync(join(tree, '.ai', 'config.yml'), 'ids:\n  key: "K"\n');
+    toolCall(tree, writeCall(tree, '.ai/inbox/by-hand.md', 'a note\n'), { ended: true });
+    const held = commit(tree, '.ai/inbox/by-hand.md');
+    ok('a hand-created store item is held', held === 'held', held);
+  }
+  {
+    const tree = fixture();
+    writeFileSync(join(tree, 'told.js'), `${narrating('two')}\nexport const one = 1;\n${'export const pad = 1;\n'.repeat(20)}export const last = 1;\n`);
+    git(tree, 'add', 'told.js');
+    git(tree, 'commit', '-qm', 'told');
+    toolCall(tree, editCall(tree, 'told.js', 'last = 1', 'last = 2'), { ended: true });
+    const passed = commit(tree, 'told.js');
+    ok('an old narrating comment far from the ended Edit does not hold the file', passed === 'passed', passed);
+    toolCall(tree, editCall(tree, 'told.js', 'export const last', `${narrating('three')}\nexport const last`), { ended: true });
+    const held = commit(tree, 'told.js');
+    ok('a narrating comment the ended Edit adds does', held === 'held', held);
+  }
+  {
+    const tree = fixture();
+    toolCall(tree, writeCall(tree, 'gone.js', `${MARKED}\n`), { ended: true });
+    rmSync(join(tree, 'gone.js'));
+    toolCall(tree, editCall(tree, 'a.js', 'second = 1', 'second = 2'));
+    commit(tree, 'a.js');
+    toolCall(tree, writeCall(tree, 'gone.js', 'export const back = 1;\n'));
+    writeFileSync(join(tree, 'gone.js'), `${MARKED}\n`);
+    const passed = commit(tree, 'gone.js');
+    ok('deleting a held file ends its record', passed === 'passed', passed);
   }
   {
     const tree = fixture();

@@ -31,8 +31,9 @@ function canonical(p) {
 /**
  * Block message when writing `file` creates a new crate/concern folder with no header doc.
  * `isExcluded(root, absFile)` applies the project's `doc-tree` path exclusions.
+ * `exists` says whether the file was there before the write (default: it is on disk now).
  */
-export function newUnitMissingHeader(file, isExcluded = () => false) {
+export function newUnitMissingHeader(file, isExcluded = () => false, { exists } = {}) {
   const abs = canonical(file);
   let existing = dirname(abs);
   while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
@@ -41,12 +42,16 @@ export function newUnitMissingHeader(file, isExcluded = () => false) {
   const root = canonical(top);
   if (!adoptedDocTree(root) || isExcluded(root, abs)) return null;
   const rel = norm(relative(root, abs));
-  if (rel.startsWith('..') || existsSync(abs)) return null;
+  const present = existsSync(abs);
+  if (rel.startsWith('..') || (exists ?? present)) return null;
   const name = basename(rel);
   if (!MANIFESTS.has(name) && !isSource(name)) return null;
   const dir = norm(dirname(rel)) === '.' ? '' : norm(dirname(rel));
   if (dir.split('/').some((s) => s.startsWith('.') || SKIP_DIRS.has(s))) return null;
   const tree = walkTree(root);
+  // A new file already on disk is judged as if the folder did not hold it yet.
+  const landed = present ? tree.get(dir) : null;
+  if (landed) landed.files = landed.files.filter((f) => f !== name);
   if (unitKind(tree, dir)) return null; // already a unit — an existing gap, not a new folder
   const parts = dir ? dir.split('/') : [];
   for (let i = 0; i <= parts.length; i++) {

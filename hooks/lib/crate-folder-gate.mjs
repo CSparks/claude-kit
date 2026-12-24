@@ -3,7 +3,8 @@
 // no manifest makes every cargo command in the workspace fail ("failed to load manifest for workspace member") for every writer
 // until the folder is removed. Fail-open: a workspace or glob this cannot read judges nothing.
 //
-//   crateFolderViolation(file) -> null | { dir, rel, member, workspace }
+//   crateFolderViolation(file, { exists }) -> null | { dir, rel, member, workspace }
+//     `exists` says whether the file was there before the Write (default: it is on disk now)
 //     `file` is the absolute path a Write is about to create; `dir` is the member folder without a Cargo.toml (an ancestor of
 //     `file` or its own folder), `member` the workspace pattern that matches it, `workspace` the workspace manifest
 
@@ -32,10 +33,10 @@ export function matching(patterns, rel) {
   return patterns.find((pattern) => { const re = patternToRegExp(pattern); return re ? re.test(rel) : false; });
 }
 
-export function crateFolderViolation(file) {
+export function crateFolderViolation(file, { exists = existsSync(resolve(file)) } = {}) {
   try {
     const target = resolve(file);
-    if (existsSync(target)) return null;
+    if (exists) return null;
     const bare = [];
     for (let dir = dirname(target); ; dir = dirname(dir)) {
       const manifest = join(dir, MANIFEST);

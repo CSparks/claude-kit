@@ -45,27 +45,34 @@ export function recordUnchecked(payload) {
   const place = file ? placeOf(file) : null;
   if (!place) return '';
   const { root, rel } = place;
-  appendTurnRecord(root, SLOT, { p: rel, t: Date.now(), a: payload.agent_type || '' });
+  // `e`: the file existed before this write; the checks of a new file read it at commit, when it always exists.
+  appendTurnRecord(root, SLOT, { p: rel, t: Date.now(), a: payload.agent_type || '', e: existsSync(file) });
   // The file is still as it was before the write, so the prediction a finished pre-write leaves can be made here; the record
   // above holds the file whatever this releases.
   recordPredictedWrite(root, rel, file, toolInput, writerId(payload.session_id, subagentId(payload)));
   return rel;
 }
 
-// The records of each path no judgement has covered: Map of path -> the newest one.
+// The records of each path no judgement has covered: Map of path -> the newest one, new when any of them was.
 function pending(root) {
   const open = new Map();
   for (const r of readTurnRecords(root, SLOT)) {
-    if (r.upTo === undefined) open.set(r.p, r);
+    if (r.upTo === undefined) open.set(r.p, { ...r, e: r.e && open.get(r.p)?.e !== false });
     else if (open.has(r.p) && open.get(r.p).t <= r.upTo) open.delete(r.p);
   }
   return open;
 }
 
+const cover = (root, record) => appendTurnRecord(root, SLOT, { p: record.p, upTo: record.t });
+
 // What the commit adds to `rel`: its content, the line count HEAD holds and the added line numbers (null: every line).
+// null when the commit holds no such file; throws when it holds one that cannot be read.
 function addition(root, rel, fromWorktree) {
   const staged = fromWorktree ? null : gitTry(['show', `:${rel}`], root);
-  if (staged && !staged.ok) return null;
+  if (staged && !staged.ok) {
+    if (gitTry(['ls-files', '--error-unmatch', '--', rel], root).ok) throw new Error(staged.out.trim() || 'git show failed');
+    return null;
+  }
   if (!staged && !existsSync(join(root, rel))) return null;
   const content = toLf(staged ? staged.out : readFileSync(join(root, rel), 'utf8'));
   const base = gitTry(['show', `HEAD:${rel}`], root);
@@ -82,7 +89,7 @@ function judge(root, rel, record, { content, baseLines, lines }, timeout) {
     cwd: root,
     encoding: 'utf8',
     timeout: Math.max(1, timeout),
-    input: JSON.stringify({ tool_name: 'Write', cwd: root, agent_type: record.a, tool_input: { file_path: join(root, rel), content }, replay: { baseLines, lines } }),
+    input: JSON.stringify({ tool_name: 'Write', cwd: root, agent_type: record.a, tool_input: { file_path: join(root, rel), content }, replay: { baseLines, lines, existed: record.e } }),
   });
 }
 
@@ -92,12 +99,21 @@ export function uncheckedRefusal({ root, paths, fromWorktree }) {
   const open = pending(root);
   const deadline = Date.now() + JUDGE_MS;
   const refused = [];
+  // A file deleted since has nothing left to judge.
+  for (const [rel, record] of open) if (!paths.includes(rel) && !existsSync(join(root, rel))) cover(root, record);
   for (const rel of paths.filter((p) => open.has(p))) {
-    const added = addition(root, rel, fromWorktree(rel));
+    let added;
+    try {
+      added = addition(root, rel, fromWorktree(rel));
+    } catch (e) {
+      refused.push(`  ${rel}: the file could not be read to check it (${e.message}).`);
+      continue;
+    }
     if (!added) continue;
-    const run = added.lines && !added.lines.length ? { status: 0 } : judge(root, rel, open.get(rel), added, deadline - Date.now());
+    const addsNothing = added.lines && !added.lines.length;
+    const run = addsNothing ? { status: 0 } : judge(root, rel, open.get(rel), added, deadline - Date.now());
     if (run.status === 0) {
-      if (onDisk(root, rel, added.content)) appendTurnRecord(root, SLOT, { p: rel, upTo: open.get(rel).t });
+      if (onDisk(root, rel, added.content)) cover(root, open.get(rel));
     } else if (run.status === REFUSED) {
       refused.push(`  ${rel}`, String(run.stderr).trimEnd());
     } else {
