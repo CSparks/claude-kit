@@ -2,107 +2,122 @@
 //! none of the write checks saw it. A write gate judges the files such a call names the way it judges a redirect.
 //!
 //! The targets come from the diff's own headers, read from the command itself and from every patch file it names
-//! (operand, `< file`, or, when the applier reads a pipe, any path in the command); a file that cannot be read names
-//! nothing. A call that only checks or reports writes nothing.
+//! (operand, `< file`, or, when the applier reads a pipe, any path in the command). A named patch file that cannot be
+//! read, an option the reader does not know and an unreadable header are each a hit. A call that only checks or reports
+//! writes nothing.
 
 mod blind;
+mod headers;
+mod options;
 
 use std::path::Path;
 use std::sync::LazyLock;
 
 use fancy_regex::Regex as FancyRegex;
-use kit_base::jspath::{resolve, Style};
+use kit_base::jspath::{is_absolute, resolve, Style};
 use regex::Regex;
 
+use self::headers::{read_headers, HEADER_TEXT_LIMIT};
+use self::options::{parse, Line, GIT, PATCH};
+use super::code_fed_hits::{span_of, unread_hit};
 use super::{fancy, js_number, pattern};
 use crate::command_lead::command_name;
 use crate::git_subcommand::git_command;
-use crate::hits::scan_types::{Hit, ScanContext};
-use crate::hits::shell_write_scan::read_temp_script;
-use crate::js::{self, SPACE_CLASS};
+use crate::hits::scan_types::{Ambiguous, Hit, ScanContext};
+use crate::inert::shell_variables::expand_variables;
+use crate::js::SPACE_CLASS;
 use crate::lead_command_walk::{lead_command_hits, Call, Lead};
+use crate::shell_segments::{to_path, unquote_spans};
+use crate::temp_variables::expand_temp_variable;
 
 pub use blind::applies_patch;
 
 const PATH_WORD_LIMIT: usize = 32;
-const DEV_NULL: &str = "/dev/null";
+const STDIN_NAME: &str = "-";
 const GIT_APPLY_STRIP: f64 = 1.0;
 const PATCH_STRIP: f64 = 0.0;
-const GIT_REPORT_ONLY: [&str; 5] = ["--check", "--stat", "--numstat", "--summary", "--cached"];
-const GIT_WRITES: [&str; 2] = ["--apply", "--index"];
-const AM_PASSIVE: [&str; 4] = ["--show-current-patch", "--abort", "--quit", "--skip"];
-const PATCH_REPORT_ONLY: [&str; 3] = ["--dry-run", "--check", "-C"];
-const HEADER_TEXT_LIMIT: usize = 1 << 22;
+const GIT_REPORT_ONLY: [&str; 5] = ["check", "stat", "numstat", "summary", "cached"];
+const GIT_WRITES: [&str; 2] = ["apply", "index"];
+const AM_PASSIVE: [&str; 4] = ["show-current-patch", "abort", "quit", "skip"];
+const PATCH_REPORT_ONLY: [&str; 2] = ["dry-run", "check"];
+const UNKNOWN_OPTION: &str = "a patch call with an option that cannot be read";
+const UNREAD_FILE: &str = "a patch file that cannot be read";
+const UNREAD_HEADER: &str = "a patch whose headers cannot be read";
 
 static WORD: LazyLock<Regex> =
     LazyLock::new(|| pattern(&format!(r#""([^"]*)"|'([^']*)'|([^{SPACE_CLASS}"'|;&<>()]+)"#)));
 static PATH_LIKE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[\\/]|\.[A-Za-z0-9]{1,6}$"));
-static DIFF_GIT: LazyLock<Regex> = LazyLock::new(|| {
-    let s = SPACE_CLASS;
-    pattern(&format!(r#"diff --git ([^{s}\\'"]+) ([^{s}\\'"]+)"#))
-});
-static FILE_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| pattern(&format!(r#"(?:\+\+\+|---) ([^{SPACE_CLASS}\\'"]+)"#)));
 static STDIN_REDIRECT: LazyLock<FancyRegex> = LazyLock::new(|| {
     let s = SPACE_CLASS;
     fancy(&format!(r#"(?<!<)<(?![<(])[{s}]*(?:"([^"]*)"|'([^']*)'|([^{s}"'|;&<>)]+))"#))
 });
-static PATCH_VALUE_SHORT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[BdDFgioprVYz]$"));
-static PATCH_VALUE_LONG: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"^--(?:directory|input|output|reject-file|prefix|suffix|basename-prefix|version-control|fuzz|strip)$")
-});
-static PATCH_STRIP_FLAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:-p|--strip=)([0-9]+)$"));
-static GIT_STRIP_FLAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-p([0-9]+)$"));
-
-fn unquote(text: &str) -> &str {
-    let text = text.strip_prefix(['"', '\'']).unwrap_or(text);
-    text.strip_suffix(['"', '\'']).unwrap_or(text)
-}
-
-fn stripped_path(token: &str, strip: f64) -> String {
-    if token == DEV_NULL {
-        return String::new();
-    }
-    let parts: Vec<&str> = unquote(token).split('/').collect();
-    let last = (parts.len() - 1) as f64;
-    // `Array.slice`: NaN starts at zero, a negative start counts from the end.
-    let start = if strip.is_nan() { 0.0 } else { strip.min(last).trunc() };
-    let start = if start < 0.0 { (parts.len() as f64 + start).max(0.0) } else { start };
-    parts[start as usize..].join("/")
-}
 
 /// The file paths the diff headers in `text` name, `strip` leading components removed.
 pub fn patch_targets(text: &str, strip: f64) -> Vec<String> {
-    let cut;
-    let body = if text.len() <= HEADER_TEXT_LIMIT {
-        text
-    } else {
-        cut = js::string(js::slice(&js::units(text), 0, HEADER_TEXT_LIMIT));
-        &cut
-    };
-    let mut tokens: Vec<&str> = Vec::new();
-    for found in DIFF_GIT.captures_iter(body) {
-        tokens.extend([1, 2].into_iter().filter_map(|i| found.get(i)).map(|m| m.as_str()));
-    }
-    tokens.extend(FILE_HEADER.captures_iter(body).filter_map(|c| c.get(1)).map(|m| m.as_str()));
-    let mut seen = std::collections::HashSet::new();
-    let paths = tokens.into_iter().map(|t| stripped_path(t, strip));
-    paths.filter(|p| !p.is_empty() && seen.insert(p.clone())).collect()
+    read_headers(text, strip).targets
 }
 
-/// The text of a patch file: a temp script through the caller's reader, any other regular file straight from disk.
-fn file_text(path: &str, ctx: &ScanContext) -> String {
-    let name = unquote(path);
-    let policy = ctx.options.policy;
-    let temp = policy.read_script(name).unwrap_or_else(|| read_temp_script(name, &ctx.start_dir, ctx.options.env));
-    if !temp.is_empty() {
-        return temp;
+/// What one applier call writes: the paths it names, and why any of it could not be read.
+#[derive(Default)]
+struct Writes {
+    targets: Vec<String>,
+    refused: Vec<(&'static str, String)>,
+}
+
+/// The patch files of one call: `dir` is where the tool moves to before it opens the files it is given.
+struct Source<'a, 'b> {
+    ctx: &'a ScanContext<'b>,
+    dir: String,
+}
+
+impl Source<'_, '_> {
+    fn resolved(&self, dir: &str, name: &str) -> String {
+        let (shell, env) = (self.ctx.options.shell.as_str(), self.ctx.options.env);
+        let name = expand_variables(&unquote_spans(name), Some(&self.ctx.vars), shell);
+        let name = expand_temp_variable(&name, self.ctx.raw, shell, env);
+        resolve(Style::native(), &self.ctx.options.cwd, &[&to_path(dir, env), &to_path(&name, env)])
     }
-    let absolute = resolve(Style::native(), &ctx.start_dir, &[name]);
-    let file = Path::new(&absolute);
-    let fits = std::fs::metadata(file).is_ok_and(|m| m.is_file() && m.len() <= HEADER_TEXT_LIMIT as u64);
-    let bytes = if fits { std::fs::read(file).ok() } else { None };
-    bytes.map_or_else(String::new, |b| String::from_utf8_lossy(&b).into_owned())
+
+    /// The text of the patch file at `path`; `None` when it is missing, unreadable or over the size limit.
+    fn text(&self, path: &str) -> Option<String> {
+        if let Some(text) = self.ctx.options.policy.read_script(path).filter(|t| !t.is_empty()) {
+            return Some(text);
+        }
+        let file = Path::new(path);
+        let fits = std::fs::metadata(file).is_ok_and(|m| m.is_file() && m.len() <= HEADER_TEXT_LIMIT as u64);
+        let bytes = fits.then(|| std::fs::read(file).ok()).flatten()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// The targets the command's own headers and every patch file it reads name.
+    fn headers(&self, named: &[String], text: &str, stdin: bool, strip: f64, writes: &mut Writes) {
+        let mut texts = vec![self.ctx.raw.to_string()];
+        let redirect = redirect_source(text);
+        let given = named.iter().filter(|n| *n != STDIN_NAME).map(|n| (n.as_str(), self.dir.as_str()));
+        // The shell opens a redirect before the tool moves anywhere.
+        for (name, dir) in given.chain((!redirect.is_empty()).then_some((redirect, ""))) {
+            match self.text(&self.resolved(dir, name)) {
+                Some(found) => texts.push(found),
+                None => writes.refused.push((UNREAD_FILE, name.to_string())),
+            }
+        }
+        if redirect.is_empty() && stdin {
+            for word in path_words(self.ctx.raw) {
+                let path = self.resolved(&self.dir, word);
+                match self.text(&path) {
+                    Some(found) => texts.push(found),
+                    None if Path::new(&path).is_file() => writes.refused.push((UNREAD_FILE, word.to_string())),
+                    None => {}
+                }
+            }
+        }
+        for found in texts.iter().map(|t| read_headers(t, strip)) {
+            if found.unreadable {
+                writes.refused.push((UNREAD_HEADER, String::new()));
+            }
+            writes.targets.extend(found.targets.into_iter().filter(|t| !writes.targets.contains(t)).collect::<Vec<_>>());
+        }
+    }
 }
 
 /// The path-like words of the whole command, quoted spans kept whole: the files a piped producer may read.
@@ -120,66 +135,52 @@ fn redirect_source(text: &str) -> &str {
     found.and_then(|c| c.get(1).or_else(|| c.get(2)).or_else(|| c.get(3))).map_or("", |m| m.as_str())
 }
 
-/// The command's text plus the text of every patch file it names.
-fn patch_texts(operands: &[&str], text: &str, ctx: &ScanContext, reads_stdin: bool) -> String {
-    let redirect = redirect_source(text);
-    let mut files: Vec<&str> = operands.to_vec();
-    if !redirect.is_empty() {
-        files.push(redirect);
-    } else if reads_stdin {
-        files.extend(path_words(ctx.raw));
-    }
-    let texts: Vec<String> = files.iter().map(|p| file_text(p, ctx)).collect();
-    format!("{}\n{}", ctx.raw, texts.join("\n"))
+fn under(dir: &str, path: String) -> String {
+    if dir.is_empty() || is_absolute(Style::native(), &path) { path } else { format!("{dir}/{path}") }
 }
 
-fn git_apply_targets(sub: &str, args: &[String], text: &str, ctx: &ScanContext) -> Vec<String> {
-    let flags: Vec<&str> = args.iter().map(String::as_str).filter(|a| a.starts_with('-')).collect();
-    let given = |set: &[&str]| flags.iter().any(|f| set.contains(f));
-    if sub == "apply" && given(&GIT_REPORT_ONLY) && !given(&GIT_WRITES) {
-        return Vec::new();
-    }
-    if sub == "am" && given(&AM_PASSIVE) {
-        return Vec::new();
-    }
-    let strip = flags.iter().find_map(|f| GIT_STRIP_FLAG.captures(f)).and_then(|c| c.get(1));
-    let strip = strip.map_or(GIT_APPLY_STRIP, |m| js_number(m.as_str()));
-    let operands: Vec<&str> = args.iter().map(String::as_str).filter(|a| !a.starts_with('-')).collect();
-    patch_targets(&patch_texts(&operands, text, ctx, operands.is_empty()), strip)
+fn strip_of(line: &Line, default: f64) -> f64 {
+    line.last("strip").map_or(default, js_number)
 }
 
-fn patch_command_targets(args: &[String], text: &str, ctx: &ScanContext) -> Vec<String> {
-    let mut positionals: Vec<&str> = Vec::new();
-    let mut strip = PATCH_STRIP;
-    let mut input = "";
-    let mut output = "";
-    let mut rest = args.iter().map(String::as_str);
-    while let Some(a) = rest.next() {
-        if PATCH_REPORT_ONLY.contains(&a) {
-            return Vec::new();
-        }
-        if let Some(found) = PATCH_STRIP_FLAG.captures(a) {
-            strip = js_number(&found[1]);
-        } else if a == "-p" || a == "--strip" {
-            strip = rest.next().map_or(f64::NAN, js_number);
-        } else if a == "-i" || a == "--input" {
-            input = rest.next().unwrap_or("");
-        } else if a == "-o" || a == "--output" {
-            output = rest.next().unwrap_or("");
-        } else if PATCH_VALUE_SHORT.is_match(a) || PATCH_VALUE_LONG.is_match(a) {
-            rest.next();
-        } else if !a.starts_with('-') {
-            positionals.push(a);
-        }
+fn git_writes(sub: &str, args: &[String], git_dir: &str, text: &str, ctx: &ScanContext) -> Writes {
+    let line = parse(args, &GIT);
+    let given = |set: &[&str]| set.iter().any(|f| line.has_exact(f));
+    let writing = GIT_WRITES.iter().any(|f| line.has(f));
+    let mut writes = Writes::default();
+    if let Some(unknown) = line.unknown.as_ref().filter(|_| sub == "apply") {
+        writes.refused.push((UNKNOWN_OPTION, unknown.clone()));
+    } else if (sub == "apply" && given(&GIT_REPORT_ONLY) && !writing) || (sub == "am" && given(&AM_PASSIVE)) {
+        return writes;
     }
-    if !output.is_empty() {
-        return vec![unquote(output).to_string()];
+    let stdin = line.operands.iter().all(|o| o == STDIN_NAME);
+    let source = Source { ctx, dir: git_dir.to_string() };
+    source.headers(&line.operands, text, stdin, strip_of(&line, GIT_APPLY_STRIP), &mut writes);
+    let directory = line.last("directory").unwrap_or("");
+    writes.targets = writes.targets.into_iter().map(|p| under(git_dir, under(directory, p))).collect();
+    writes
+}
+
+fn patch_writes(args: &[String], text: &str, ctx: &ScanContext) -> Writes {
+    let line = parse(args, &PATCH);
+    let mut writes = Writes::default();
+    if let Some(unknown) = &line.unknown {
+        writes.refused.push((UNKNOWN_OPTION, unknown.clone()));
+    } else if PATCH_REPORT_ONLY.iter().any(|f| line.has_exact(f)) {
+        return writes;
     }
-    if let Some(first) = positionals.first() {
-        return vec![unquote(first).to_string()];
+    let dir = line.all("directory").fold(String::new(), |dir, next| under(&dir, unquote_spans(next)));
+    let output = line.last("output").filter(|o| !o.is_empty());
+    if let Some(target) = output.or_else(|| line.operands.first().map(String::as_str)) {
+        writes.targets.push(unquote_spans(target));
+    } else {
+        let input: Vec<String> = line.all("input").map(str::to_string).collect();
+        let stdin = input.iter().all(|i| i == STDIN_NAME);
+        let source = Source { ctx, dir: dir.clone() };
+        source.headers(&input, text, stdin, strip_of(&line, PATCH_STRIP), &mut writes);
     }
-    let named: Vec<&str> = [input].into_iter().filter(|i| !i.is_empty()).collect();
-    patch_targets(&patch_texts(&named, text, ctx, input.is_empty()), strip)
+    writes.targets = writes.targets.into_iter().map(|p| under(&dir, p)).collect();
+    writes
 }
 
 fn is_applier(name: &str, rest: &[String]) -> bool {
@@ -198,16 +199,20 @@ impl Lead for Applier<'_, '_> {
 
     fn hits_of(&mut self, words: &[String], call: &Call) -> Vec<Hit> {
         let Some((applier, rest)) = words.split_first() else { return Vec::new() };
-        let mut dir = String::new();
-        let targets = if command_name(applier).eq_ignore_ascii_case("patch") {
-            patch_command_targets(rest, call.text, self.0)
+        let writes = if command_name(applier).eq_ignore_ascii_case("patch") {
+            patch_writes(rest, call.text, self.0)
         } else {
             let git = git_command(rest);
-            dir = git.dir;
-            git_apply_targets(&git.sub, &git.args, call.text, self.0)
+            git_writes(&git.sub, &git.args, &git.dir, call.text, self.0)
         };
-        let placed = targets.into_iter().map(|p| if dir.is_empty() { p } else { format!("{dir}/{p}") });
-        placed.filter_map(|p| self.0.options.policy.hit(&p)).collect()
+        let policy = self.0.options.policy;
+        let mut hits: Vec<Hit> = writes.targets.iter().filter_map(|p| policy.hit(p)).collect();
+        hits.extend(writes.refused.into_iter().map(|(reason, trigger)| {
+            let unread = Ambiguous { reason: reason.to_string(), at: 0, span: span_of(call.text), trigger };
+            unread_hit(policy, &unread)
+        }));
+        hits.retain(|hit| !hit.is_null());
+        hits
     }
 }
 

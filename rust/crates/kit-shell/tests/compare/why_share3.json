@@ -1,0 +1,12 @@
+{
+    "leaders": "share 1 segments (differences_share1.json): text that can reach a shell stays, a here-string is cut only for PowerShell, and a hash after a substitution or a non-ASCII blank starts no comment (KIT-T2283)",
+    "touchPlaceKnown": "share 1 (differences_share1.json): segments keep a heredoc body that can be handed on, and a cd that may not have moved the shell is judged in the repository (KIT-T1528)",
+    "copyVariable": "copy-variable.mjs throws a TypeError when the assigning segment is the last one, and share 1 segments keep a heredoc body that can be handed on (KIT-T2283)",
+    "discardHits": "stricter (KIT-D217): git restore naming the work tree is judged with --staged, a glued option value is no flag, a forced checkout is a sweep; share 1 walk judges an unread runner option (KIT-T1528); share 2 refuses a bundled difftool command option",
+    "discardsBlind": "stricter (KIT-D217): git restore naming the work tree is judged with --staged, and share 2's git call policy refuses a call that names a program or changes PATH or HOME",
+    "feedsCode": "share 1 (differences_share1.json): segments and spans keep text that can reach a shell (KIT-T2283)",
+    "redirectTargets": "stricter (KIT-D217): >| and >&file name their file, and a bare -> or => is a redirect",
+    "substitutionBodies": "stricter (KIT-D217): a $'...' string's escaped quote does not hide a substitution",
+    "patchTargets": "stricter (KIT-D217): space-holding and quoted header names are read",
+    "patchApplyHits": "stricter (KIT-D217): glued and shortened options are read, and a missing patch file, unknown option or unreadable header is a hit"
+}

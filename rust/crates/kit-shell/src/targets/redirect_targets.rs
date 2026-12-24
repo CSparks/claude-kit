@@ -4,10 +4,9 @@
 
 use std::sync::LazyLock;
 
-use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 
-use super::{fancy, pattern};
+use super::pattern;
 use crate::inert::shell_capable_code::is_shell_capable;
 use crate::js::{self, u, SPACE_CLASS};
 use crate::shell_lexer::{lex, LexOptions, TokenKind};
@@ -19,7 +18,12 @@ static SPAN_OR_RUN: LazyLock<Regex> = LazyLock::new(|| {
     let s = SPACE_CLASS;
     pattern(&format!(r#"^(?:"([^"]*)"|'([^']*)'|["']?((?:\\[{s}]|[^{s}"'|;&<>)`])+))"#))
 });
-static OPERATOR: LazyLock<FancyRegex> = LazyLock::new(|| fancy(&format!(r"(?<![-=])>>?[{SPACE_CLASS}]*")));
+static OPERATOR: LazyLock<Regex> = LazyLock::new(|| pattern(r">>?"));
+// `>&2`, `2>&1`, `>&-`, `>&3-`: a descriptor is duplicated, moved or closed, and no file is named.
+static DESCRIPTOR: LazyLock<Regex> = LazyLock::new(|| {
+    let s = SPACE_CLASS;
+    pattern(&format!(r#"^&[ \t]*(?:[0-9]+-?|-)(?:$|[{s}|;&<>)`"'])"#))
+});
 static NO_TARGET: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[|;&<>)`]"));
 static RAW_RUN: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"^[^{SPACE_CLASS}|;&<>)`]+")));
 static SUBSTITUTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\(|`"));
@@ -97,17 +101,33 @@ fn inline_program_span(text: &str, shell: &str) -> (usize, usize) {
     }
 }
 
-/// One target per redirect, a fallback adding more. With `outside_quotes` a `>` inside a quoted span is skipped.
+/// The text behind an operator that names the file: past the `|` of `>|` and the `&` of `>&file`. `None` when the
+/// operator names no file.
+fn target_text(behind: &str) -> Option<&str> {
+    let rest = if let Some(rest) = behind.strip_prefix('|') {
+        rest
+    } else if DESCRIPTOR.is_match(behind) {
+        return None;
+    } else {
+        behind.strip_prefix('&').unwrap_or(behind)
+    };
+    Some(rest.trim_start_matches(js::is_space))
+}
+
+/// One target per redirect, a fallback adding more. With `outside_quotes` a `>` inside a quoted span is skipped. A `>`
+/// after `-` or `=` is an arrow only inside quotes or an inline program; bare, the shell redirects there.
 pub fn redirect_targets(text: &str, outside_quotes: bool, shell: &str) -> Vec<String> {
-    let quoted = if outside_quotes { quoted_positions(&js::units(text), shell == "bash") } else { Vec::new() };
+    let quoted = quoted_positions(&js::units(text), shell == "bash");
     let (from, to) = inline_program_span(text, shell);
     let mut out = Vec::new();
-    for found in OPERATOR.find_iter(text).map_while(Result::ok) {
+    for found in OPERATOR.find_iter(text) {
         let at = js::unit_index(text, found.start());
-        if quoted.get(at) == Some(&true) || (at >= from && at < to) {
+        let inside = quoted.get(at) == Some(&true);
+        let arrow = text[..found.start()].ends_with(['-', '=']) && found.len() == 1;
+        if (inside && (outside_quotes || arrow)) || (at >= from && at < to) {
             continue;
         }
-        let rest = &text[found.end()..];
+        let Some(rest) = target_text(&text[found.end()..]) else { continue };
         if rest.is_empty() || NO_TARGET.is_match(rest) {
             continue;
         }

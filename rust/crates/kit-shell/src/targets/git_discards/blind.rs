@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use kit_base::Env;
 use regex::Regex;
 
-use super::judge::{forced, forcing_of, parse, plain_config_read, reads_or_restores_stash};
+use super::judge::{forced, forcing_of, index_only, parse, plain_config_read, reads_or_restores_stash};
 use super::lone_closed_status;
 use crate::command_lead::command_name;
 use crate::git_subcommand::{git_command, GitCommand};
@@ -36,7 +36,7 @@ fn discards_blindly(git: &GitCommand) -> bool {
         "stash" => !reads_or_restores_stash(args),
         "config" => !plain_config_read(args),
         "reset" => parsed.has("hard"),
-        "restore" => !parsed.has("staged") && !parsed.has("S"),
+        "restore" => !index_only(&parse(args, "s", &["--source"])),
         "checkout" => forced(&parsed) || parsed.separated,
         sub => forcing_of(sub, &parsed).is_some_and(|(_, forces)| forces),
     }

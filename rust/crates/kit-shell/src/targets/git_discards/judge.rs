@@ -60,7 +60,8 @@ impl Parsed {
     }
 }
 
-// A flag that takes a value swallows the next token; a short one only as the last letter of its bundle.
+// A flag that takes a value swallows the next token. A short one ends its bundle's letters: what follows it is its
+// value, and it swallows the next token only when nothing does.
 pub(super) fn parse(args: &[String], short_values: &str, long_values: &[&str]) -> Parsed {
     let mut out = Parsed::default();
     let mut i = 0;
@@ -71,10 +72,17 @@ pub(super) fn parse(args: &[String], short_values: &str, long_values: &[&str]) -
         } else if token == "--" {
             out.separated = true;
         } else if token.starts_with('-') && token.len() > 1 {
+            let mut value_follows = false;
             if let Some(long) = token.strip_prefix("--") {
                 out.flags.insert(long.split('=').next().unwrap_or("").to_string());
             } else {
-                out.flags.extend(token.chars().skip(1).map(String::from));
+                for (at, letter) in token.char_indices().skip(1) {
+                    out.flags.insert(letter.to_string());
+                    if short_values.contains(letter) {
+                        value_follows = at + letter.len_utf8() == token.len();
+                        break;
+                    }
+                }
             }
             if token.starts_with(PATHSPEC_FROM_FILE) {
                 out.pathspec_file = match token.split_once('=') {
@@ -85,7 +93,7 @@ pub(super) fn parse(args: &[String], short_values: &str, long_values: &[&str]) -
             let takes = if token.starts_with("--") {
                 token == PATHSPEC_FROM_FILE || long_values.contains(&token)
             } else {
-                short_values.chars().any(|c| token.ends_with(c))
+                value_follows
             };
             if takes {
                 i += 1;
@@ -218,11 +226,11 @@ pub(super) fn plain_config_read(args: &[String]) -> bool {
 // `git checkout [<rev>] -- <path>...`, or `git checkout <path>` when the operand exists on disk; -f overwrites all.
 fn checkout_of(args: &[String], place: &Place) -> Option<Discard> {
     let parsed = parse(args, "bB", &["--orphan", "--conflict", "--track"]);
-    if ["b", "B", "orphan", "p", "patch"].iter().any(|f| parsed.has(f)) {
-        return None;
-    }
     if forced(&parsed) {
         return Some(swept("git checkout -f", LOCAL_CHANGES, false));
+    }
+    if ["b", "B", "orphan", "p", "patch"].iter().any(|f| parsed.has(f)) {
+        return None;
     }
     let paths: Vec<String> = if parsed.separated {
         parsed.dashed.clone()
@@ -235,13 +243,18 @@ fn checkout_of(args: &[String], place: &Place) -> Option<Discard> {
     Some(judged("git checkout", &parsed, paths, place))
 }
 
-// `git restore [--source=<rev>] [--staged] [--worktree] <path>...`: the work tree is written unless only `--staged`.
+/// True when a `git restore` writes the index alone: `--staged` without `--worktree` (or a shortened spelling) or `-W`.
+pub(super) fn index_only(parsed: &Parsed) -> bool {
+    let work_tree = parsed.has("W") || parsed.flags.iter().any(|f| f.len() > 1 && "worktree".starts_with(f.as_str()));
+    (parsed.has("staged") || parsed.has("S")) && !work_tree
+}
+
+// `git restore [--source=<rev>] [--staged] [--worktree] <path>...`: the work tree is written unless only the index is.
 fn restore_of(args: &[String], place: &Place) -> Option<Discard> {
     let parsed = parse(args, "s", &["--source"]);
-    let index_only = (parsed.has("staged") || parsed.has("S")) && !parsed.has("worktree") && !parsed.has("W");
     let named = parsed.named();
     let unnamed = named.is_empty() && !parsed.has("pathspec-from-file");
-    if index_only || parsed.has("p") || parsed.has("patch") || unnamed {
+    if index_only(&parsed) || parsed.has("p") || parsed.has("patch") || unnamed {
         return None;
     }
     // Only the bare form `git restore -- <path>...` carries the verb a main thread may lift; any option is another verb.
