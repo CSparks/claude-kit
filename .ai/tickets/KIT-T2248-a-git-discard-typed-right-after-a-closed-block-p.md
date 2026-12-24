@@ -2,7 +2,7 @@
 id: KIT-T2248
 title: A git discard typed right after a closed block passes the discard gate, and the walker judges a cut-off part as a whole command
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: []
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-24T08:12:23Z
-updated: 2026-12-24T08:12:23Z
+updated: 2026-12-24T08:40:36Z
 ---
 
 ## Description
@@ -34,3 +34,6 @@ Before, whole gate (both shells): all four probe-group3 lines passed on 5cff44a2
 - [2026-12-24 08:25] (landed) 568c4cf1 Tickets: the hook wiring check is live, the closed-block gap is filed (implements KIT-T2246, KIT-T2248)
 - [2026-12-24 08:38] (comment) criterion added: A discard behind a closing brace is refused by the whole gate, the walker and the blind search; a segment past the reading budget is refused; 7392 generated shapes are refused in both shells; real transcript commands change no verdict (grouped-discard 255 passed)
 - [2026-12-24 08:39] (comment) ticked: A discard behind a closing brace is refused by the whole gate, the walker and the blind search; a segment past the reading budget is refused; 7392 generated shapes are refused in both shells; real transcript commands change no verdict (grouped-discard 255 passed)
+- [2026-12-24 08:39] (landed) 8a165311 A discard behind a closed block is refused, and so is a segment too long to read (implements KIT-T2248)
+- [2026-12-24 08:40] (comment) @claude: (fixed) 8a165311, published as runtime 8a165311; probe-group, probe-group2, probe-group3 and the whole-gate probe against the live runtime refuse every discard line
+- [2026-12-24 08:40] (status) todo → review
