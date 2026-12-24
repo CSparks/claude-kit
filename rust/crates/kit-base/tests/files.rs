@@ -153,12 +153,67 @@ fn the_tree_walk_agrees_with_the_javascript() {
 }
 
 #[test]
+fn markdown_files_come_in_the_order_node_lists_them() {
+    let scratch = Scratch::new();
+    for name in ["b.md", "A.md", "a-2.md", "_c.md", "Z.md", "é.md", "10.md", "9.md"] {
+        scratch.write(&format!("store/{name}"), "x");
+    }
+    let dir = scratch.at("store");
+    let script = r#"
+      const { statMarkdownFiles } = await import('./hooks/lib/stat-cache.mjs');
+      console.log(JSON.stringify(statMarkdownFiles(input).map((f) => f.name)));
+    "#;
+    let ours: Vec<String> = stat_markdown_files(&dir, |_| false).into_iter().map(|f| f.name).collect();
+    assert_eq!(common::node(script, &json!(dir)), json!(ours));
+}
+
+/// Two faults of the JavaScript, kept: a `.git` holding only `HEAD` counts as a repo, and a pointer name is used as is.
+#[test]
+fn the_kept_faults_are_the_javascripts_own() {
+    let scratch = Scratch::new();
+    scratch.write("bare/.git/HEAD", "ref: refs/heads/main\n");
+    scratch.write("named/.claude-project", "project: ../x\n");
+    let script = r#"
+      const { repoTop } = await import('./hooks/lib/repo-fs.mjs');
+      const { projectName } = await import('./hooks/lib/paths.mjs');
+      console.log(JSON.stringify([repoTop(input.bare), projectName(input.named)]));
+    "#;
+    let (bare, named) = (scratch.at("bare"), scratch.at("named"));
+    let ours = json!([repo_top(&bare, &Env::from_process()), paths::project_name(&named)]);
+    assert_eq!(common::node(script, &json!({ "bare": bare, "named": named })), ours);
+    assert_eq!(ours, json!([slashed(&bare), "../x"]));
+    assert_eq!(git(&bare, &["rev-parse", "--show-toplevel"]), "");
+}
+
+#[test]
+fn a_script_is_itself_through_a_link_and_a_large_output_is_read_whole() {
+    let scratch = Scratch::new();
+    let script = scratch.write("real/probe.mjs", "");
+    let other = scratch.write("real/other.mjs", "");
+    let link = scratch.at("link");
+    link_folder(&link, &scratch.at("real"));
+    assert!(kit_base::is_main::is_main(&script, &format!("{link}/probe.mjs")));
+    assert!(!kit_base::is_main::is_main(&script, &other) && !kit_base::is_main::is_main(&script, ""));
+
+    let env = Env::from_process();
+    let repo = scratch.folder("big");
+    init_repo(&repo);
+    let size = 3 * 1024 * 1024;
+    scratch.write("big/big.txt", &"x".repeat(size));
+    let blob = git(&repo, &["hash-object", "-w", "big.txt"]);
+    assert_eq!(kit_base::exec::git(&["cat-file", "blob", &blob], &repo, &env).len(), size);
+    assert!(!kit_base::exec::git_try(&["cat-file", "blob", "deadbeef"], &repo, &env).ok);
+}
+
+#[test]
 fn private_files_are_written_once_and_replaced() {
     let scratch = Scratch::new();
     let mut env = Env::from_process();
     env.set("CLAUDE_KIT_TURN_STATE", &scratch.folder("state"));
     let dir = private_dir::private_dir("drafts", &env);
-    assert!(!dir.is_empty());
+    assert!(dir.starts_with(&scratch.at("state")), "{dir}");
+    link_folder(&scratch.at("state/linked"), &scratch.folder("elsewhere"));
+    assert_eq!(private_dir::private_dir("linked", &env), "");
     let file = format!("{dir}/a");
     assert!(private_dir::write_exclusive(&file, "one"));
     assert!(!private_dir::write_exclusive(&file, "two"));

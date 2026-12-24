@@ -36,7 +36,11 @@ pub fn parse_payload(raw: &str) -> Result<Value, PayloadError> {
     if jstext::trim(raw).is_empty() {
         return Err(PayloadError::NoInput);
     }
-    jsjson::parse(raw).map_err(PayloadError::Unparsable)
+    match jsjson::parse(raw) {
+        Ok(payload) if payload.is_object() => Ok(payload),
+        Ok(_) => Err(PayloadError::Unparsable("it is not a JSON object".to_string())),
+        Err(why) => Err(PayloadError::Unparsable(why)),
+    }
 }
 
 /// The command of a Bash or PowerShell payload.

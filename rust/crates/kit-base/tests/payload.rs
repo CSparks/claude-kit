@@ -41,7 +41,9 @@ fn no_input_and_unreadable_input_are_told_apart() {
     for text in ["{", "{} x", "{'a':1}", "[1,]", "01", "\"a\u{1}\"", "\u{feff}{}", endless.as_str()] {
         assert!(matches!(parse_payload(text), Err(PayloadError::Unparsable(_))), "{text:.20}");
     }
-    assert_eq!(parse_payload("null"), Ok(Value::Null));
+    for text in ["null", "[]", "7", "\"x\""] {
+        assert!(matches!(parse_payload(text), Err(PayloadError::Unparsable(_))), "{text}");
+    }
 }
 
 #[test]

@@ -99,7 +99,10 @@ pub fn stat_cached(dir: &str, name: &str, files: &[FileStat], mut compute: impl 
 pub fn stat_markdown_files(dir: &str, skip: impl Fn(&str) -> bool) -> Vec<FileStat> {
     let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
     let mut names: Vec<String> = entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    names.sort_by(|a, b| jstext::cmp_utf16(a, b));
+    // `readdirSync` gives the file system's order on Windows and byte order elsewhere.
+    if !cfg!(windows) {
+        names.sort();
+    }
     names
         .into_iter()
         .filter(|name| name.ends_with(".md") && !skip(name))
