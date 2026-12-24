@@ -6,7 +6,8 @@
 //     by this call; the lock is released when fn returns or throws
 //   stopProcessesUnder(dir | dirs)   -> one process scan stops every process whose command line names a directory (a q-server a
 //     test run left in an export), so the export can be deleted
-//   gitOrThrow(dir, args)            -> runs git in `dir`; a failure throws with git's own stderr
+//   stopPatterns(dirs, platform?)    -> the patterns that scan matches command lines with: a whole folder, never a name's start
+//   gitOrThrow(dir, args)           -> runs git in `dir`; a failure throws with git's own stderr
 //   CHILD_OPTIONS                    -> spawn options every publish child takes: windowsHide gives the child a console of its
 //     own, so it survives the harness detaching the parent's console (exit 3221225794, 0xC0000142)
 //   sweepScratch(parent, { isAlive }) -> removes the `.kit-verify-<sha>-<pid>` copies in `parent` whose publish is dead;
@@ -103,13 +104,29 @@ export function withPublishLock(runtimeRoot, fn) {
   }
 }
 
-const psQuoted = (dir) => `'${String(dir).replace(/'/g, "''")}'`;
-const WIN_STOP = (dirs) => `$ds = @(${dirs.map(psQuoted).join(', ')}); Get-CimInstance Win32_Process | Where-Object { $c = $_.CommandLine; $_.ProcessId -ne ${process.pid} -and $_.ProcessId -ne $PID -and $c -and ($ds | Where-Object { $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+// What may follow a folder on a command line that names it: a separator, a quote, white space or the end. The curly quotes
+// count because PowerShell reads them as quotes.
+const WIN_END = '(?=$|[\\\\/\\s\\x22\\x27\\u2018-\\u201f])';
+const POSIX_END = '([/\\[:space:]"\']|‘|’|‚|‛|“|”|„|‟|$)';
+const REGEX_SPECIAL = /[\\^$.|?*+(){[]/g;
+
+// One pattern per folder, matching whole path parts only: .NET syntax on Windows, POSIX extended (pkill) elsewhere. A folder
+// that is empty once its trailing separators are gone matches nothing, never everything.
+export const stopPatterns = (dirs, platform = process.platform) => dirs
+  .map((dir) => String(dir).replace(/[\\/]+$/, ''))
+  .filter(Boolean)
+  .map((dir) => dir.replace(REGEX_SPECIAL, '\\$&') + (platform === 'win32' ? WIN_END : POSIX_END));
+
+// Constant text: the patterns and the caller's pid reach it through the environment.
+const WIN_STOP = "$ps = @($env:KIT_STOP_PATTERNS -split '\\n' | Where-Object { $_ }); $me = [int]$env:KIT_STOP_SELF; Get-CimInstance Win32_Process | Where-Object { $c = $_.CommandLine; $_.ProcessId -ne $me -and $_.ProcessId -ne $PID -and $c -and ($ps | Where-Object { [regex]::IsMatch($c, $_, 'IgnoreCase, CultureInvariant') }) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
 
 export function stopProcessesUnder(dirOrDirs) {
-  const dirs = [dirOrDirs].flat();
-  if (process.platform === 'win32') spawnSync('powershell', ['-NoProfile', '-Command', WIN_STOP(dirs)], { stdio: 'ignore', ...CHILD_OPTIONS });
-  else for (const dir of dirs) spawnSync('pkill', ['-f', dir], { stdio: 'ignore' });
+  const patterns = stopPatterns([dirOrDirs].flat());
+  if (!patterns.length) return;
+  if (process.platform === 'win32') {
+    const env = { ...process.env, KIT_STOP_PATTERNS: patterns.join('\n'), KIT_STOP_SELF: String(process.pid) };
+    spawnSync('powershell', ['-NoProfile', '-Command', WIN_STOP], { stdio: 'ignore', env, ...CHILD_OPTIONS });
+  } else for (const pattern of patterns) spawnSync('pkill', ['-f', '--', pattern], { stdio: 'ignore' });
 }
 
 export function gitOrThrow(dir, args) {
