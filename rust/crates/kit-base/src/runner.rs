@@ -1,0 +1,169 @@
+//! Runs one program to its end or to a time limit, and on the limit stops it and its children. Arguments go through as
+//! a list, `env` is the child's whole environment and no console window opens on Windows.
+
+use std::io::{ErrorKind, Read, Write};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::env::Env;
+
+const POLL: Duration = Duration::from_millis(5);
+
+#[derive(Clone, Copy, Debug)]
+pub struct Program<'a> {
+    pub program: &'a str,
+    pub args: &'a [&'a str],
+    pub cwd: &'a str,
+    pub env: &'a Env,
+    /// What the program reads; `None` gives it no input.
+    pub stdin: Option<&'a [u8]>,
+    /// How long it and its output may take; `None` waits for as long as it runs.
+    pub limit_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// The exit code, `None` when a signal ended it.
+    Exited(Option<i32>),
+    TimedOut,
+    /// `ErrorKind::NotFound` for a program, or a folder, that is not there.
+    NotStarted(ErrorKind),
+}
+
+#[derive(Clone, Debug)]
+pub struct Ran {
+    pub ending: Ending,
+    /// What it wrote, up to the limit when it ran out of time.
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+impl Ran {
+    /// True for exit code 0.
+    pub fn succeeded(&self) -> bool {
+        self.ending == Ending::Exited(Some(0))
+    }
+}
+
+/// One stream read on its own thread, readable before the stream ends.
+struct Drain {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    ended: Receiver<()>,
+}
+
+impl Drain {
+    fn of(stream: Option<impl Read + Send + 'static>) -> Drain {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let (send, ended) = mpsc::channel();
+        let into = Arc::clone(&bytes);
+        thread::spawn(move || {
+            if let Some(mut stream) = stream {
+                let mut part = [0; 8192];
+                loop {
+                    match stream.read(&mut part) {
+                        Ok(0) => break,
+                        Ok(n) => into.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(&part[..n]),
+                        Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+            // The receiver is gone when the limit passed first.
+            let _ = send.send(());
+        });
+        Drain { bytes, ended }
+    }
+
+    /// False when the stream is still open at `deadline`: something the program started holds it.
+    fn ends_by(&self, deadline: Option<Instant>) -> bool {
+        match deadline {
+            None => self.ended.recv().is_ok(),
+            Some(deadline) => self.ended.recv_timeout(deadline.saturating_duration_since(Instant::now())).is_ok(),
+        }
+    }
+
+    fn take(self) -> Vec<u8> {
+        std::mem::take(&mut *self.bytes.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+fn command(run: &Program) -> Command {
+    let mut command = Command::new(run.program);
+    command.args(run.args).current_dir(run.cwd).env_clear().envs(run.env.iter());
+    command.stdin(if run.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    // A group of its own, so the limit can stop everything it starts.
+    #[cfg(unix)]
+    if run.limit_ms.is_some() {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
+}
+
+#[cfg(windows)]
+fn stop_tree(child: &mut Child, env: &Env) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // `taskkill` walks the tree from a living parent, so it goes before the child is ended.
+    if matches!(child.try_wait(), Ok(None)) {
+        let taskkill = env.non_empty("SystemRoot").map_or_else(|| "taskkill".to_string(), |root| format!(r"{root}\System32\taskkill.exe"));
+        let mut stop = Command::new(taskkill);
+        stop.args(["/T", "/F", "/PID", &child.id().to_string()]).creation_flags(CREATE_NO_WINDOW);
+        let _ = stop.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(unix)]
+fn stop_tree(child: &mut Child, _env: &Env) {
+    if let Ok(group) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: `kill` takes plain numbers; a negative pid names the group `command` made for this child.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn exit_by(child: &mut Child, deadline: Option<Instant>) -> Option<ExitStatus> {
+    let Some(deadline) = deadline else { return child.wait().ok() };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() < deadline => thread::sleep(POLL),
+            _ => return None,
+        }
+    }
+}
+
+pub fn run_program(run: &Program) -> Ran {
+    let deadline = run.limit_ms.and_then(|ms| Instant::now().checked_add(Duration::from_millis(ms)));
+    let mut child = match command(run).spawn() {
+        Ok(child) => child,
+        Err(error) => return Ran { ending: Ending::NotStarted(error.kind()), stdout: Vec::new(), stderr: Vec::new() },
+    };
+    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), run.stdin) {
+        let input = input.to_vec();
+        // A program may end without reading its input.
+        thread::spawn(move || pipe.write_all(&input));
+    }
+    let (stdout, stderr) = (Drain::of(child.stdout.take()), Drain::of(child.stderr.take()));
+    let ending = match exit_by(&mut child, deadline) {
+        Some(status) if stdout.ends_by(deadline) && stderr.ends_by(deadline) => Ending::Exited(status.code()),
+        _ => {
+            stop_tree(&mut child, run.env);
+            Ending::TimedOut
+        }
+    };
+    Ran { ending, stdout: stdout.take(), stderr: stderr.take() }
+}

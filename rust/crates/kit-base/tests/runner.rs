@@ -1,0 +1,82 @@
+//! The program runner and the ISO time helpers.
+
+mod common;
+
+use std::io::ErrorKind;
+use std::time::{Duration, Instant};
+
+use common::Scratch;
+use kit_base::iso_time::{date_parse, iso_string};
+use kit_base::process_info::process_info;
+use kit_base::runner::{run_program, Ending, Program, Ran};
+use kit_base::Env;
+use serde_json::json;
+
+/// Starts a child of its own that keeps the output open, prints its pid and then does what `input` says.
+const TREE: &str = "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], \
+    { stdio: 'inherit', detached: process.platform === 'win32' }); c.unref(); console.log(c.pid);";
+
+fn node(script: &str, stdin: Option<&[u8]>, limit_ms: u64) -> Ran {
+    let scratch = Scratch::new();
+    let env = Env::from_process();
+    run_program(&Program { program: "node", args: &["-e", script], cwd: &scratch.path(), env: &env, stdin, limit_ms: Some(limit_ms) })
+}
+
+#[test]
+fn status_and_both_outputs_come_back() {
+    let script = "process.stdin.on('data', (d) => process.stdout.write(d)); \
+        process.stdin.on('end', () => { process.stderr.write('e'); process.exitCode = 3; });";
+    let ran = node(script, Some(b"in and out"), 30_000);
+    assert_eq!(ran.ending, Ending::Exited(Some(3)));
+    assert_eq!((ran.stdout.as_slice(), ran.stderr.as_slice()), (&b"in and out"[..], &b"e"[..]));
+    assert!(!ran.succeeded());
+    assert!(node("", None, 30_000).succeeded());
+    let big = vec![b'x'; 1 << 20];
+    assert_eq!(node("", Some(&big), 30_000).ending, Ending::Exited(Some(0)), "input it never reads");
+}
+
+#[test]
+fn a_program_that_is_not_there_is_not_started() {
+    let env = Env::from_process();
+    let ran = run_program(&Program { program: "no-such-program-kit", args: &[], cwd: ".", env: &env, stdin: None, limit_ms: None });
+    assert_eq!(ran.ending, Ending::NotStarted(ErrorKind::NotFound));
+}
+
+/// The limit stops the program and what it started, whether the program itself still runs or only its child does.
+#[test]
+fn the_time_limit_stops_the_whole_tree() {
+    for stays in ["setTimeout(() => {}, 60000);", ""] {
+        let started = Instant::now();
+        let ran = node(&format!("{TREE}{stays}"), None, 4_000);
+        assert_eq!(ran.ending, Ending::TimedOut, "{stays:?}");
+        assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
+        let pid: u32 = String::from_utf8_lossy(&ran.stdout).trim().parse().expect("the child's pid");
+        // A child whose parent had already ended is out of `taskkill`'s reach on Windows.
+        if cfg!(windows) && stays.is_empty() {
+            continue;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(process_info(pid, ".", &Env::from_process()).is_none(), "the child of {stays:?} still runs");
+    }
+}
+
+#[test]
+fn iso_time_is_nodes_own_both_ways() {
+    let stamps = [
+        "2026-12-24", "2026-02-31", "2026-12-24T17:39:31Z", "2026-12-24T17:39:31.5Z", "2026-12-24T17:39:31.123456Z",
+        "2026-12-24T17:39", "2026-12-24 17:39:31", "2026-12-24T17:39:31+02:00", "2026-12-24T17:39-05:30",
+        "2026-12-24T24:00:00Z", "2026-12-24T24:01:00Z", "2026-12-24T17:60Z", "2026-13-01", "2026-12-24T", "soon", "",
+    ];
+    let instants: [i64; 6] = [0, -1, 1_798_133_971_007, -62_198_755_200_000, 253_402_300_800_000, -62_167_219_200_001];
+    let script = "process.env.TZ = 'UTC'; console.log(JSON.stringify([input.stamps.map((s) => { const ms = Date.parse(s); \
+        return Number.isNaN(ms) ? null : ms; }), input.instants.map((ms) => new Date(ms).toISOString())]));";
+    let theirs = common::node(script, &json!({ "stamps": stamps, "instants": instants }));
+    for (i, stamp) in stamps.iter().enumerate() {
+        assert_eq!(json!(date_parse(stamp, 0)), theirs[0][i], "{stamp:?}");
+    }
+    for (i, ms) in instants.iter().enumerate() {
+        assert_eq!(json!(iso_string(*ms)), theirs[1][i], "{ms}");
+    }
+    assert_eq!(date_parse("2026-12-24T17:39", 3600), date_parse("2026-12-24T16:39Z", 0));
+    assert_eq!(iso_string(i64::MAX), "");
+}
