@@ -2,6 +2,7 @@
 //! (hooks/lib/registry.mjs). A read answers an empty registry on any error; a write is best-effort.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
@@ -21,6 +22,9 @@ pub struct Registry {
     pub trusted_scripts: Vec<Value>,
     /// The file could not be read: the JavaScript fallback object has no `unbounded` key, so one set later is written last.
     pub fallback: bool,
+    /// The file is there but could not be read or parsed. Nothing records over it: the JavaScript does, and loses every
+    /// project's entry.
+    pub unreadable: bool,
 }
 
 fn text(value: &Value) -> Option<&str> {
@@ -71,12 +75,12 @@ pub fn registry_path(env: &Env) -> String {
 }
 
 pub fn read_registry(path: &str) -> Registry {
-    let parsed = std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).ok())
-        .filter(|v| !v.is_null());
+    let (parsed, missing) = match std::fs::read(path) {
+        Ok(bytes) => (serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).ok().filter(|v| !v.is_null()), false),
+        Err(e) => (None, e.kind() == std::io::ErrorKind::NotFound),
+    };
     let Some(r) = parsed else {
-        return Registry { fallback: true, ..Registry::default() };
+        return Registry { fallback: true, unreadable: !missing, ..Registry::default() };
     };
     let truthy = |key: &str| match r.get(key) {
         Some(Value::Bool(false)) | None => Value::Null,
@@ -94,15 +98,26 @@ pub fn read_registry(path: &str) -> Registry {
         excluded: list("excluded"),
         trusted_scripts: list("trustedScripts"),
         fallback: false,
+        unreadable: false,
     }
 }
 
+/// Writes through a temporary file and a rename, so no reader sees a half-written registry.
 pub fn write_registry(path: &str, reg: &Registry) -> std::io::Result<()> {
-    if let Some(parent) = Path::new(path).parent() {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    // A linked registry stays linked: the file it leads to is the one replaced.
+    let target = jspath::realpath(path).unwrap_or_else(|| path.to_string());
+    if let Some(parent) = Path::new(&target).parent() {
         std::fs::create_dir_all(parent)?;
     }
     let body = serde_json::to_string_pretty(&reg.to_value())?;
-    std::fs::write(path, format!("{body}\n"))
+    let temp = format!("{target}.{}.{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed));
+    let written = std::fs::write(&temp, format!("{body}\n")).and_then(|()| std::fs::rename(&temp, &target));
+    if written.is_err() {
+        // Only the temporary file this call made; the failure to report is the write's.
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
 }
 
 /// One project's `.ai` store directory, or an empty string when it has none. The one holding a config.yml wins,
@@ -206,6 +221,9 @@ pub fn record_project(record: &Record, env: &Env) -> Option<String> {
         return None;
     }
     let mut reg = read_registry(registry);
+    if reg.unreadable {
+        return Some(format!("registry: {registry} cannot be read or parsed; nothing recorded over it"));
+    }
     if let Some(refusal) = conflict_with(&reg, record) {
         return Some(refusal);
     }
@@ -233,9 +251,79 @@ pub fn record_unbounded(registry: &str, ai_dir: &str) {
         return;
     }
     let mut reg = read_registry(registry);
-    if reg.unbounded.as_ref().and_then(Value::as_str) == Some(ai_dir) {
+    if reg.unreadable || reg.unbounded.as_ref().and_then(Value::as_str) == Some(ai_dir) {
         return;
     }
     reg.unbounded = Some(ai_dir.into());
     let _ = write_registry(registry, &reg);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixture(String);
+
+    impl Fixture {
+        fn new(name: &str) -> Fixture {
+            let temp = std::env::temp_dir().to_string_lossy().into_owned();
+            let dir = join(&[&temp, &format!("kit-store-registry-{name}-{}", std::process::id())]);
+            std::fs::create_dir_all(&dir).unwrap();
+            Fixture(dir)
+        }
+
+        fn path(&self, name: &str) -> String {
+            join(&[&self.0, name])
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn record<'a>(registry: &'a str, name: &'a str, repo_root: &'a str) -> Record<'a> {
+        Record { registry, name, repo_root, data_root: None, set_command: "set.mjs" }
+    }
+
+    #[test]
+    fn a_half_written_registry_is_never_written_over() {
+        let dir = Fixture::new("broken");
+        let file = dir.path("registry.json");
+        let broken = "{\"projects\": {\"kept\": \"/a\"";
+        std::fs::write(&file, broken).unwrap();
+        let env = Env::from_pairs([(REGISTRY_ENV, file.as_str())]);
+        assert!(read_registry(&file).unreadable);
+        assert!(record_project(&record(&file, "new", &dir.0), &env).is_some());
+        record_unbounded(&file, "/u/.ai");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
+    }
+
+    #[test]
+    fn a_missing_registry_is_created_whole_and_leaves_no_temporary_file() {
+        let dir = Fixture::new("fresh");
+        let file = dir.path("registry.json");
+        let env = Env::from_pairs([(REGISTRY_ENV, file.as_str())]);
+        assert!(!read_registry(&file).unreadable);
+        assert_eq!(record_project(&record(&file, "new", &dir.0), &env), None);
+        record_unbounded(&file, "/u/.ai");
+        let reg = read_registry(&file);
+        assert_eq!(reg.project("new"), Some(dir.0.as_str()));
+        assert_eq!(reg.unbounded(), Some("/u/.ai"));
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_recorded_project_never_moves_while_its_path_exists() {
+        let dir = Fixture::new("conflict");
+        let (file, first, second) = (dir.path("registry.json"), dir.path("first"), dir.path("second"));
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        let env = Env::from_pairs([(REGISTRY_ENV, file.as_str())]);
+        assert_eq!(record_project(&record(&file, "p", &first), &env), None);
+        let refusal = record_project(&record(&file, "p", &second), &env).unwrap();
+        assert!(refusal.starts_with("registry: project p is recorded at "));
+        assert_eq!(read_registry(&file).project("p"), Some(first.as_str()));
+    }
 }
