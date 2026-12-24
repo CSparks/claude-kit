@@ -1,0 +1,16 @@
+[
+  {
+    "check": "lib:repo_top",
+    "input": { "files": { "bare/.git/HEAD": "ref: refs/heads/main\n" }, "of": "bare" },
+    "javascript": { "says": "bare" },
+    "rust": { "says": "git is asked" },
+    "ticket": "KIT-T2292"
+  },
+  {
+    "check": "lib:project_name",
+    "input": { "files": { "named/.claude-project": "project: ../x\n" }, "of": "named" },
+    "javascript": { "says": "../x" },
+    "rust": { "says": "named" },
+    "ticket": "KIT-T2293"
+  }
+]

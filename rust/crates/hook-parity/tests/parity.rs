@@ -8,10 +8,8 @@ use hook_parity::{compare, Outcome, Report, Side};
 use serde_json::{json, Value};
 
 fn agrees(report: &Report) {
-    if let Some(difference) = &report.first_difference {
-        println!("first difference: {difference}");
-    }
     assert_eq!(report.first_difference, None, "{report:#?}");
+    report.assert_passes();
 }
 
 fn adopted(side: &Side) {
