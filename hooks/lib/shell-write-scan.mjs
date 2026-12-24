@@ -66,6 +66,7 @@ import { runnerTexts } from './runner-texts.mjs';
 import { blankArgumentInstall, leadsNoInstall } from './package-install.mjs';
 import { maskSshRemote } from './ssh-remote-mask.mjs';
 import { maskTestPattern } from './test-pattern-mask.mjs';
+import { maskPrintedStrings } from './printed-strings.mjs';
 import { deleteHits } from './delete-hits.mjs';
 import { words } from './shell-lexer.mjs';
 import { pathOperands } from './quoted-operands.mjs';
@@ -288,7 +289,8 @@ const ambiguousWrite = (text, hit, cwd, removals, readPieces = null) => {
 
 export function scanAllShellWrites(command, options) {
   const { hit, codeHit, readScript = readTempScript, ambiguous, judgeMoveSources = false, exemptByDestination = false, removals = null, shell = '', outer = null, codeFed = false, scriptDepth = 0, ancestors = [], cwd: startDir = process.cwd() } = options;
-  const parts = segments(String(command || ''), { shell });
+  const line = maskPrintedStrings(command || '', shell);
+  const parts = segments(line, { shell });
   const text = parts.text;
   if (parts.ambiguous && ambiguous) {
     const trigger = ambiguousWrite(text, hit, commandCwd(String(command || ''), startDir, { shell }), removals);
