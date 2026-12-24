@@ -65,6 +65,7 @@ import { cleaned, commandTokens } from './lead-command-walk.mjs';
 import { runnerTexts } from './runner-texts.mjs';
 import { blankArgumentInstall, leadsNoInstall } from './package-install.mjs';
 import { maskSshRemote } from './ssh-remote-mask.mjs';
+import { maskTestPattern } from './test-pattern-mask.mjs';
 import { deleteHits } from './delete-hits.mjs';
 import { words } from './shell-lexer.mjs';
 import { pathOperands } from './quoted-operands.mjs';
@@ -192,7 +193,7 @@ function inlineCodeOnly(leader, words, text) {
 
 function judgeSegment(segmentText, ctx) {
   const whole = resolveLeader(segmentText, ctx.leaders);
-  const text = maskKitProse(maskSshRemote(whole), ctx.cwd, ctx.shell, WRITE_WORD);
+  const text = maskTestPattern(maskKitProse(maskSshRemote(whole), ctx.cwd, ctx.shell, WRITE_WORD), ctx.shell);
   const words = wordsIn(text);
   if (!words.length) return [];
   const leader = nameOf(words[0].w);
