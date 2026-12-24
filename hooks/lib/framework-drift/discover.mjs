@@ -40,7 +40,7 @@ function projectGitDir(project) {
 }
 
 /** Whether `<project>/<name>` is a real submodule of the project: its `.gitmodules` lists the path and the folder's `.git` file points into the project's modules folder for it. */
-function isSubmoduleOf(project, name) {
+export function isSubmoduleOf(project, name) {
   try {
     const listed = [...readFileSync(join(project, '.gitmodules'), 'utf8').matchAll(GITMODULES_PATH)].some((m) => m[1].replace(/\\/g, '/').replace(/^\.\//, '') === name);
     const gitDir = projectGitDir(project);

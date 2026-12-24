@@ -7,6 +7,9 @@
 //     status 'wired'    a `pre-push` hook exists where git looks for it (core.hooksPath, else the git dir's hooks)
 //     status 'unwired'  `.githooks/pre-push` is tracked at the repo root and git looks elsewhere
 //   wireCommand(top, hookDir) -> the one command that wires it, `top` and `hookDir` shell-quoted
+//   wirePushHook(dir) -> true when it set the repo's own core.hooksPath and git now runs the tracked gate. Only for an 'unwired'
+//     repo with no core.hooksPath at any scope and no hook of its own in the git dir, so no configured or installed hook stops
+//     running. The caller vouches that the repo's tracked hooks are trusted to run.
 //   Throws when a git call fails (not "not a repository") or when a tracked top-level `<dir>/pre-push` has a directory name
 //   that is no plain path: the caller refuses what it could not check and suggests no command.
 //
@@ -15,7 +18,7 @@
 // directory in a printed command is always one of HOOK_DIRS, and `safeHookDir` holds any other name to a plain relative path.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 
 const HOOK = 'pre-push';
@@ -68,4 +71,18 @@ export function pushHookStatus(dir) {
   const hooksDir = hooksPath ? (isAbsolute(hooksPath) ? hooksPath : resolve(top, hooksPath)) : resolve(top, must(['rev-parse', '--git-path', 'hooks'], top).trim());
   if (existsSync(resolve(hooksDir, HOOK))) return { status: 'wired', top };
   return { status: 'unwired', top, hookDir };
+}
+
+// Whether the git dir holds a hook git would stop running once core.hooksPath points elsewhere.
+function hasOwnHooks(top) {
+  const dir = resolve(top, must(['rev-parse', '--git-path', 'hooks'], top).trim());
+  return existsSync(dir) && readdirSync(dir).some((name) => !name.endsWith('.sample'));
+}
+
+export function wirePushHook(dir) {
+  const found = pushHookStatus(dir);
+  if (found.status !== 'unwired') return false;
+  if (runGit(['config', '--get', 'core.hooksPath'], found.top).status !== UNSET || hasOwnHooks(found.top)) return false;
+  must(['config', '--local', 'core.hooksPath', found.hookDir], found.top);
+  return pushHookStatus(found.top).status === 'wired';
 }
