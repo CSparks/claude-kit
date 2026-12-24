@@ -13,6 +13,7 @@
 //   TEST_STATUS_FORM  the test call with its exit status that the hook-run gate can read (KIT-T2163)
 //   PROBE_ROUTE       where a probe that runs a kit hook goes (KIT-T2165)
 //   buildsRunLine(writer)  the `builds --run` line carrying one agent's writer name (KIT-T2165)
+//   buildPrefixLine(writer)  in a Cargo repo, the writer name and the PATH shim to paste before a build (KIT-T2241)
 //   BUILD_ROUTES      build-then-measure and where a cargo target folder lies (KIT-T2170)
 //   DECISION_SEARCH_STEP  the command that lists the recorded decisions a question must cite; the main thread's orientation
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
@@ -53,6 +54,11 @@ const RUN_FORM = 'builds --run "<command>" --out target/<file> --timeout 170 --t
 /** The `builds --run` line for one agent: the call with the writer-name prefix build-wrap accepts (`writer`: its id). */
 export const buildsRunLine = (writer) => (writer
   ? `- A \`builds --run\` or \`--wait\` call carries your writer name in front, with no git command in the same call: \`${shimmedCommand(RUN_FORM, 'Bash', undefined, writer)}\` (check build-wrap).`
+  : '');
+
+/** A Cargo repo's one build line for a subagent: the whole prefix build-wrap accepts, for cargo and builds calls alike. */
+export const buildPrefixLine = (writer) => (writer
+  ? `- Paste before any cargo or \`builds --run\`/\`--wait\` command, no git in that call: \`${shimmedCommand('cargo build', 'Bash', undefined, writer).replace(/\s*cargo build$/, '')}\` (check build-wrap).`
   : '');
 
 export const CONFLICT_AND_SIZE_LINE = `- A conflict: Edit the markers, \`git add\`; never checkout \`--theirs\`/\`--ours\`. Past ${FILE_HARD} lines: a new module.`;
