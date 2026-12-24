@@ -1,0 +1,20 @@
+//! The resident program that answers Claude Code's hook events. One runs per machine, on 127.0.0.1; its lease file names the
+//! port and the token every request must carry. The in-process module `hooks/service-module` is its one client.
+//!
+//! ```text
+//! hook-service --root <kit folder>            run until no session needs it
+//! hook-service --root <kit folder> --start    start one in the background unless one answers, and wait for it
+//! ```
+//!
+//! `POST /event/<name>` takes `{ payload, env, cwd }` and gives `{ status, stdout, stderr }`, what the event's hook lines
+//! would have ended with. Any other answer means nothing judged the event and the client has the JavaScript hooks do it.
+
+pub mod event;
+pub mod hooks;
+pub mod http;
+pub mod lease;
+pub mod lifetime;
+pub mod resident;
+pub mod server;
+pub mod session_env;
+pub mod start;
