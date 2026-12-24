@@ -79,11 +79,22 @@ fn runner_module_builtins(arg: &str) -> Option<&'static [&'static str]> {
 pub fn node_loaded_modules<S: AsRef<str>>(args: &[S]) -> Vec<String> {
     let mut loaded = Vec::new();
     let mut i = 0;
+    // True after an option this cannot place: the next plain word may be its value, not the script.
+    let mut may_take_value = false;
     while i < args.len() {
         let a = args[i].as_ref();
-        if a == END_OF_OPTIONS || a == STDIN || !a.starts_with('-') {
+        if a == END_OF_OPTIONS || a == STDIN {
             break;
         }
+        if !a.starts_with('-') {
+            if !may_take_value {
+                break;
+            }
+            may_take_value = false;
+            i += 1;
+            continue;
+        }
+        may_take_value = false;
         if HARMLESS_VALUE_OPTIONS.contains(&a) {
             i += 1;
         } else {
@@ -97,6 +108,10 @@ pub fn node_loaded_modules<S: AsRef<str>>(args: &[S]) -> Vec<String> {
                 if !value.is_empty() && !builtins.is_some_and(|names| names.contains(&value)) {
                     loaded.push(value.to_string());
                 }
+            } else {
+                // Of node's short options only `-C`, `-r`, `-e` and `-p` take a value, each read elsewhere.
+                may_take_value = a.starts_with("--")
+                    && !(a.contains('=') || BOOLEAN_LONG.is_match(a) || TEST_OPTION.is_match(a));
             }
         }
         i += 1;
@@ -134,6 +149,16 @@ pub fn node_script_name<S: AsRef<str>>(args: &[S]) -> String {
     base_name(&node_script_path(args))
 }
 
+/// True when a test report goes to a file, which may be any file, a source file included.
+fn writes_report_file<S: AsRef<str>>(args: &[S]) -> bool {
+    args.iter().enumerate().any(|(i, arg)| {
+        let arg = arg.as_ref();
+        let (name, value) = arg.split_once('=').map_or((arg, None), |(n, v)| (n, Some(v)));
+        name.replace('_', "-") == "--test-reporter-destination"
+            && !matches!(value.or_else(|| args.get(i + 1).map(AsRef::as_ref)), Some("stdout" | "stderr"))
+    })
+}
+
 /// The test files a `node --test` or `node x.test.mjs` call runs; `None` for any other call.
 pub fn node_test_files<S: AsRef<str>>(args: &[S]) -> Option<Vec<String>> {
     let mut runner = false;
@@ -154,7 +179,7 @@ pub fn node_test_files<S: AsRef<str>>(args: &[S]) -> Option<Vec<String>> {
         }
         at += 1;
     }
-    if !node_loaded_modules(args).is_empty() {
+    if !node_loaded_modules(args).is_empty() || writes_report_file(args) {
         return None;
     }
     let rest = args.get(at..).unwrap_or_default().iter().map(|a| a.as_ref().to_string());

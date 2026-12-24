@@ -103,12 +103,103 @@ fn tool_flag(arg: &str) -> bool {
         || long_value(arg, "extcmd", 1).is_some()
 }
 
+/// An option whose value is a program: its long name, the shortest prefix git takes for it, and its short letter.
+struct ProgramOption {
+    long: &'static str,
+    least: usize,
+    short: Option<char>,
+}
+
+const fn option(long: &'static str, least: usize) -> ProgramOption {
+    ProgramOption { long, least, short: None }
+}
+
+/// The subcommands that talk to another repository, where an `ext::` address is a command git runs.
+const TRANSPORTS: &[&str] = &[
+    "archive", "clone", "config", "fetch", "fetch-pack", "ls-remote", "pull", "push", "remote", "send-pack",
+    "submodule",
+];
+const EXT_TRANSPORT: &str = "ext::";
+/// Letters of `git grep` that take the rest of their bundle as a value, so a later `O` is text.
+const GREP_VALUE_LETTERS: [char; 6] = ['e', 'f', 'A', 'B', 'C', 'm'];
+
+const SEND_EMAIL: [ProgramOption; 4] =
+    [option("to-cmd", 4), option("cc-cmd", 4), option("header-cmd", 8), option("sendmail-cmd", 10)];
+
+fn program_options(sub: &str) -> &'static [ProgramOption] {
+    const UPLOAD: ProgramOption = option("upload-pack", 3);
+    const RECEIVE: ProgramOption = option("receive-pack", 4);
+    const EXEC: ProgramOption = option("exec", 2);
+    match sub {
+        "grep" => &[ProgramOption { long: "open-files-in-pager", least: 3, short: Some('O') }],
+        "clone" => &[ProgramOption { long: "upload-pack", least: 3, short: Some('u') }],
+        "fetch" | "pull" => &[UPLOAD],
+        "fetch-pack" | "ls-remote" => &[UPLOAD, EXEC],
+        "push" | "send-pack" => &[RECEIVE, EXEC],
+        "archive" => &[EXEC],
+        "send-email" => &SEND_EMAIL,
+        _ => &[],
+    }
+}
+
+/// The program each such option of the call names; empty for one that names none.
+fn program_values(sub: &str, args: &[String]) -> Vec<String> {
+    let options = program_options(sub);
+    let mut found = Vec::new();
+    let mut rest = args.iter();
+    while let Some(token) = rest.next() {
+        if token == "--" {
+            break;
+        }
+        for option in options {
+            if let Some(value) = long_value(token, option.long, option.least) {
+                found.push(value.map_or_else(|| rest.clone().next().cloned().unwrap_or_default(), str::to_string));
+                break;
+            }
+            let Some(letter) = option.short else { continue };
+            let Some(value) = short_value(token, &[letter]) else { continue };
+            let before = &token[1..token.len() - value.len() - 1];
+            if sub == "grep" && before.contains(GREP_VALUE_LETTERS) {
+                continue;
+            }
+            // grep takes the pager only attached; clone takes the next word.
+            let separate = value.is_empty() && sub != "grep";
+            found.push(if separate { rest.clone().next().cloned().unwrap_or_default() } else { value.to_string() });
+        }
+    }
+    found
+}
+
+/// The commands the `ext::` addresses of the call hold.
+fn ext_commands(sub: &str, args: &[String]) -> Vec<String> {
+    if !TRANSPORTS.contains(&sub) {
+        return Vec::new();
+    }
+    args.iter()
+        .filter_map(|arg| {
+            let address = arg.split_once('=').filter(|_| arg.starts_with('-')).map_or(arg.as_str(), |(_, v)| v);
+            address.strip_prefix(EXT_TRANSPORT).map(str::to_string)
+        })
+        .collect()
+}
+
+/// A call whose option or address names a program; it is judged as a command and refused by the allow-list.
+fn runs_program(sub: &str, args: &[String]) -> Option<RunCommands> {
+    let mut texts = program_values(sub, args);
+    texts.extend(ext_commands(sub, args));
+    if texts.is_empty() {
+        return None;
+    }
+    texts.retain(|t| !t.is_empty());
+    Some(RunCommands { texts, problem: format!("git {sub} with an option or address that names a program to run") })
+}
+
 /// With `blind` (the quoting is not trusted) any call that runs a command is refused.
 pub fn git_run_commands(git: &GitCommand, blind: bool) -> RunCommands {
     let sub = git.sub.as_str();
     let args = &git.args;
     let first = args.iter().find(|a| !a.starts_with('-')).map_or("", String::as_str);
-    let found = match sub {
+    let found = runs_program(sub, args).unwrap_or_else(|| match sub {
         "submodule" if first == "foreach" => {
             RunCommands::refused("git submodule foreach, which runs its command inside each submodule directory")
         }
@@ -131,7 +222,7 @@ pub fn git_run_commands(git: &GitCommand, blind: bool) -> RunCommands {
             RunCommands { texts: vec![text], problem }
         }
         _ => RunCommands::default(),
-    };
+    });
     if blind && (!found.texts.is_empty() || !found.problem.is_empty()) {
         let problem = if found.problem.is_empty() {
             format!("git {sub} runs a command and the quoting of this line cannot be trusted")

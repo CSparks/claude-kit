@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::inert_code_body::proven_inert;
 use super::kit_led::is_kit_tool;
 use super::node_args::is_node_inline_flag;
 use super::prose_segments::runs_text;
@@ -198,7 +199,15 @@ fn inline_program<'a>(segment: &LineSegment<'a>, words: &[&'a Token], shell: &st
         .iter()
         .enumerate()
         .position(|(i, t)| i > 0 && (INLINE_FLAG.is_match(&t.value) || (node && is_node_inline_flag(&t.value))));
-    let runs = |code: &Token| runs_as_shell(code, shell) || is_shell_capable(&code.value);
+    let kind = if node { "node" } else { "python" };
+    // Code is inert only when the exact grammar proves it, the flag's name before attached code aside.
+    let runs = |code: &Token| {
+        let program = match code.value.split_once('=') {
+            Some((flag, attached)) if INLINE_FLAG.is_match(flag) || is_node_inline_flag(flag) => attached,
+            _ => code.value.as_str(),
+        };
+        runs_as_shell(code, shell) || is_shell_capable(&code.value) || !proven_inert(program, kind)
+    };
     if node && node_code_runs(words, &runs) {
         return Vec::new();
     }

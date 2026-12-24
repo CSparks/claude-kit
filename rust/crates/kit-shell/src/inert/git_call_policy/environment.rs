@@ -11,6 +11,7 @@ use super::{allowed_name, GitLine, ALLOWED_ENV_NAMES, ALLOWED_ENV_PREFIXES};
 use crate::command_leads::{data_blanked, without_data_segment_arguments};
 use crate::js::{self, SPACE_CLASS};
 use crate::lead_command_walk::NestedSegment;
+use crate::shell_segments::shell_args;
 
 const BACKTRACK_LIMIT: usize = 100_000_000;
 /// `[\w-]`
@@ -148,18 +149,61 @@ fn environment_token_before_git(text: &str) -> Option<String> {
         .or_else(|| token_before_git(&paths.replace(['\'', '"', '`'], ""), &ENVIRONMENT_WORD))
 }
 
+/// The name `NAME=value` or `NAME+=value` assigns.
 fn assigned_name(word: &str) -> Option<&str> {
     let (name, _) = word.split_once('=')?;
+    let name = name.strip_suffix('+').unwrap_or(name);
     let starts = name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_');
     (starts && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).then_some(name)
 }
 
-/// Names a bare assignment segment of the command sets: `A=1 B=2` as a command of its own.
-fn bare_assignments<'a>(parts: &'a [NestedSegment]) -> impl Iterator<Item = &'a str> {
-    parts.iter().flat_map(|part| {
-        let names: Option<Vec<&str>> = js::split_space(&part.text).map(assigned_name).collect();
-        names.unwrap_or_default()
-    })
+/// Words a command may stand behind.
+const BEFORE_COMMAND: &[&str] = &["then", "do", "else", "elif", "if", "while", "until", "!", "{", "(", "time", "builtin", "command"];
+/// The options of `read`, `mapfile` and `readarray` whose next word is no variable name.
+const READ_VALUE_OPTIONS: &[&str] = &["-d", "-i", "-n", "-N", "-p", "-t", "-u", "-O", "-C", "-c"];
+
+fn read_names(args: &[String]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if word.starts_with(['<', '>']) {
+            break;
+        }
+        if READ_VALUE_OPTIONS.contains(&word.as_str()) {
+            words.next();
+        } else if !word.starts_with('-') {
+            names.push(word.clone());
+        }
+    }
+    names
+}
+
+/// The variables one command of its own sets or removes: a bare assignment, `read`, `unset`, `printf -v`, a loop.
+fn changed_names(text: &str) -> Vec<String> {
+    let words = shell_args(text);
+    let start = words.iter().position(|w| !BEFORE_COMMAND.contains(&w.as_str())).unwrap_or(words.len());
+    let words = &words[start..];
+    let prefix = words.iter().take_while(|w| assigned_name(w).is_some()).count();
+    let Some((verb, args)) = words[prefix..].split_first() else {
+        return words.iter().filter_map(|w| assigned_name(w)).map(str::to_string).collect();
+    };
+    match verb.as_str() {
+        "read" | "mapfile" | "readarray" => read_names(args),
+        "unset" => args.iter().filter(|a| !a.starts_with('-')).cloned().collect(),
+        "printf" => match args.first().and_then(|a| a.strip_prefix("-v")) {
+            Some("") => args.get(1).cloned().into_iter().collect(),
+            Some(name) => vec![name.to_string()],
+            None => Vec::new(),
+        },
+        "for" | "select" => args.first().cloned().into_iter().collect(),
+        "getopts" => args.get(1).cloned().into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A changed name git could read: one already in the environment, or one the text does not spell.
+fn reaches_environment(name: &str, line: &GitLine) -> bool {
+    name.contains(['$', '`']) || (!allowed_name(name) && in_environment(name, line))
 }
 
 fn in_environment(name: &str, line: &GitLine) -> bool {
@@ -169,7 +213,8 @@ fn in_environment(name: &str, line: &GitLine) -> bool {
 
 /// `parts` are every segment of the command and of each command text it runs.
 pub(super) fn environment_problem(line: &GitLine, parts: &[NestedSegment]) -> String {
-    if let Some(name) = line.lead.iter().filter_map(|w| assigned_name(w)).find(|n| !allowed_name(n)) {
+    let lead: Vec<String> = line.lead.iter().map(|w| w.replace(['"', '\''], "")).collect();
+    if let Some(name) = lead.iter().filter_map(|w| assigned_name(w)).find(|n| !allowed_name(n)) {
         return format!("environment assignment {name}= in front of git");
     }
     let wrapper = line.lead.iter().position(|w| ENV_WRAPPER.is_match(&w.to_ascii_lowercase()).unwrap_or(true));
@@ -183,7 +228,9 @@ pub(super) fn environment_problem(line: &GitLine, parts: &[NestedSegment]) -> St
         let prefixes = ALLOWED_ENV_PREFIXES.iter().map(|p| format!("{p}*")).collect::<Vec<_>>().join(", ");
         return format!("the environment is named in the same command (`{token}`): run the git call as its own command, with no environment variable read or set in the same command (only {prefixes} set to literal values may share it)");
     }
-    bare_assignments(parts)
-        .find(|n| !allowed_name(n) && in_environment(n, line))
+    parts
+        .iter()
+        .flat_map(|part| changed_names(&part.text))
+        .find(|name| reaches_environment(name, line))
         .map_or_else(String::new, |name| format!("{name}= assigned in the same command, a name already in the environment"))
 }

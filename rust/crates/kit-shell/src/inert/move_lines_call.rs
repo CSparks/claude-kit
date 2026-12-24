@@ -1,14 +1,14 @@
 //! A shell segment that runs the kit's move-lines verb, judged by the files it names. The kit verb is the bare command
-//! `move-lines` (or `move-lines.mjs`), or `node <script>` where the script is a move-lines.mjs sitting beside
-//! move-lines/plan.mjs; anything else of that name is a scratch copy and never the verb.
+//! `move-lines` (or `move-lines.mjs`), or `node <script>` where the script is the kit's own or a published copy's
+//! scripts/move-lines.mjs; anything else of that name is never the verb.
 
-use std::path::Path;
+use kit_base::jspath::{basename, join, realpath, resolve, Style};
+use kit_base::runtime_path::{is_sealed_copy_name, runtime_root};
 
-use kit_base::jspath::{basename, dirname, join, realpath, resolve, Style};
-
-use super::guard::move_lines_problem;
+use super::guard::{move_lines_problem, relative};
 use super::kit_led::KitCall;
 use super::node_args::node_script_name;
+use crate::lands_outside_repo::real_path;
 use crate::move_lines_args::parse_move_lines_args;
 use crate::shell_segments::{shell_args, to_path};
 
@@ -36,11 +36,24 @@ fn name_of(word: &str) -> &str {
     cut.map_or(name, |at| &name[..at])
 }
 
+/// The script of the kit the hooks run from, or of a published copy of it; links are followed.
 fn is_kit_script(path: &str, call: &KitCall) -> bool {
     let style = Style::native();
     let Some(real) = realpath(&resolve(style, call.cwd, &[&to_path(path, call.env)])) else { return false };
-    let sibling = join(style, &[&dirname(style, &real), "move-lines", "plan.mjs"]);
-    basename(style, &real) == SCRIPT && Path::new(&sibling).exists()
+    let own = join(style, &[call.kit_root, "scripts", SCRIPT]);
+    if realpath(&own).is_some_and(|own| own.to_lowercase() == real.to_lowercase()) {
+        return true;
+    }
+    let runtime = real_path(call.cwd, &runtime_root(call.env));
+    let rel = relative(&runtime, &real);
+    let parts: Vec<&str> = rel.split(style.sep()).collect();
+    matches!(parts[..], [copy, "scripts", SCRIPT] if is_sealed_copy_name(copy))
+}
+
+/// An assignment that changes which program the verb or `node` starts, or what it loads.
+fn redirects_the_verb(word: &str) -> bool {
+    let name = word.split_once('=').map_or("", |(name, _)| name).trim_end_matches('+').to_ascii_uppercase();
+    name == "PATH" || name == "BASH_ENV" || name.starts_with("NODE_") || name.starts_with("LD_")
 }
 
 /// The kit verb's arguments, something named like it, or `None` for any other command.
@@ -74,8 +87,10 @@ pub fn move_lines_call(text: &str, call: &KitCall) -> Option<MoveCall> {
     if words.is_empty() {
         return None;
     }
-    let args = match read_call(words, call)? {
-        Read::Impostor => return Some(MoveCall { problem: NOT_THE_VERB.to_string(), paths: Vec::new() }),
+    let read = read_call(words, call)?;
+    let read = if all[..skip].iter().any(|w| redirects_the_verb(w)) { Read::Impostor } else { read };
+    let args = match read {
+        Read::Impostor =>return Some(MoveCall { problem: NOT_THE_VERB.to_string(), paths: Vec::new() }),
         Read::Verb(args) => args,
     };
     Some(match parse_move_lines_args(args, call.cwd, call.env) {

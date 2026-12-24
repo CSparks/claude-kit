@@ -29,9 +29,6 @@ static KIT_TOOL: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"^(?:t|cap|rem|q|asked|code-graph|gate-strictness)$")
         .unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
 });
-static SCRIPT_VARIABLE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"^\$\{?[A-Za-z0-9_]+\}?$").unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
-});
 /// `r=$(t q x)`: the first word opens a substitution whose command is not the segment's command word.
 static OPEN_SUBSTITUTION_ASSIGNMENT: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
     let source = r#"^[{S}]*[A-Za-z_][A-Za-z0-9_]*=(?:[^{S}"'`$]|\$(?!\())*(?:\$\([^{S})]*|`[^{S}`]*)(?=[{S}]|$)"#
@@ -60,9 +57,8 @@ pub fn kit_led(segment: &str, call: &KitCall) -> bool {
     let leader = command_name(first);
     let script = if leader.eq_ignore_ascii_case("node") { node_script_path(&args[1..]) } else { String::new() };
     if !script.is_empty() {
-        return SCRIPT_VARIABLE.is_match(&script)
-            || is_kit_runtime_script(&script, call.cwd, call.env)
-            || own_q_call(text, &script, call);
+        // A path held in a variable nothing resolved names no script, so the segment stays judged.
+        return is_kit_runtime_script(&script, call.cwd, call.env) || own_q_call(text, &script, call);
     }
     !first.contains(['\\', '/']) && is_kit_tool(&leader)
 }
