@@ -30,21 +30,35 @@ const QUOTE_START = /^["']/;
 const QUOTE_CHAR = /["']/;
 const REDIRECT_TOKEN = /^\d*[<>]{1,2}&?(.*)$/;
 const GROUP_START = /^(?:\$\(|[({`])+/;
-const GROUP_END = /[)}`]+$/;
-const GROUP_END_KEEPING_BRACE = /[)`]+$/;
+const GROUP_END = ')}`';
+const GROUP_END_KEEPING_BRACE = ')`';
 const PARAMETER_OPEN = '${';
 const ESCAPED_DOLLAR = '\\$';
-const QUOTED_SPAN = /"(?:[^"\\]|\\[\s\S])*"|'[^']*'/g;
-const BLOCK_START = /[){]/g;
-const TAIL_PREFIX = /^(?:\.\w+|[\s){}]|(?:then|do|else)(?=\s))*/;
-const BLOCK_END = /\s\}/;
-const TRAILING_CLOSERS = /[\s)}]+$/;
+const TAIL_PREFIX = /(?:\.\w+|[\s){}]|(?:then|do|else)(?=\s))*/y;
+const BLANK = /\s/;
+const TAIL_END = ' \t\r\n)}';
+const PART_OPEN = ' \t\r\n(';
+const PART_CLOSE = ' \t\r\n)';
+const PARTS_BUDGET = 1_000_000;
 const REDIRECTION_OR_QUOTED =/("[^"]*"|'[^']*')|\d*[<>]{1,2}&?\s*(?:"[^"]*"|'[^']*'|[^\s|;&]+)/g;
 
 export const withoutRedirects = (text) => String(text).replace(REDIRECTION_OR_QUOTED, (_, quoted) => quoted ?? ' ');
 
+// The cuts walk the string once: an end-anchored pattern retries a long run of closers from every position of it.
+function trimEnd(text, drop) {
+  let end = text.length;
+  while (end && drop.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
+function trimStart(text, drop) {
+  let start = 0;
+  while (start < text.length && drop.includes(text[start])) start++;
+  return text.slice(start);
+}
+
 // A variable (`$S`, `${S}`) keeps its `$`: only a grouping `$(`, `(`, `{` or backtick and the closers after a word are cut.
-const groupEnd = (word) => word.replace(word.includes(PARAMETER_OPEN) ? GROUP_END_KEEPING_BRACE : GROUP_END, '');
+const groupEnd = (word) => trimEnd(word, word.includes(PARAMETER_OPEN) ? GROUP_END_KEEPING_BRACE : GROUP_END);
 const cleanWord = (word) => (QUOTE_START.test(word) ? word : groupEnd(word.replace(GROUP_START, '')));
 export const cleaned = (words) => words.map(cleanWord).filter(Boolean);
 
@@ -128,15 +142,21 @@ export const commandRuns = (text, shell) => [
 
 /**
  * The text inside every unquoted parenthesis pair of a segment, at any depth: `(git x).Count` runs `git x`. A `)` whose
- * opener stands in an earlier segment closes the text before it; a `(` closed in a later segment opens the text after it.
+ * opener stands in an earlier segment closes the text before it (the first such `)`: the segment read whole covers the
+ * rest); a `(` closed in a later segment opens the text after it.
  */
 export function groupBodies(text, shellName) {
   const opened = [];
   const bodies = [];
+  let stray = false;
   for (const token of lex(text, { shell: shellName, flat: true }).tokens) {
     // Bash runs nothing from `\$(...)`: it is a syntax error, not a group.
     if (token.kind === 'open' && token.op.endsWith('(')) opened.push(shellName !== 'powershell' && text.startsWith(ESCAPED_DOLLAR, token.start - ESCAPED_DOLLAR.length) ? text.length : token.end);
-    else if (token.kind === 'close' && token.op === ')') bodies.push(text.slice(opened.pop() ?? 0, token.start));
+    else if (token.kind === 'close' && token.op === ')') {
+      const from = opened.pop();
+      if (from !== undefined || !stray) bodies.push(text.slice(from ?? 0, token.start));
+      stray ||= from === undefined;
+    }
   }
   return [...bodies, ...opened.map((from) => text.slice(from))];
 }
@@ -147,23 +167,67 @@ const callHits = (text, ctx, lead) => {
   return { at, hits: at >= 0 ? lead.hitsOf(words.slice(at), { ...ctx, text, lead: words.slice(0, at) }) : [] };
 };
 
+// The positions of the `{` and `}` of one word that stand outside its quotes and behind no escape.
+function bareBraces(word, escape) {
+  const found = [];
+  let quote = '';
+  for (let i = 0; i < word.length; i++) {
+    const ch = word[i];
+    if (ch === escape && quote !== "'") i++;
+    else if (quote) quote = ch === quote ? '' : quote;
+    else if (QUOTE_CHAR.test(ch)) quote = ch;
+    else if (ch === '{' || ch === '}') found.push(i);
+  }
+  return found;
+}
+
+// Where a block's command can start (past a `)` or a `{`) and where one ends (a `}` standing apart), as the lexer reads it.
+function blockMarks(text, shellName) {
+  const starts = [];
+  const ends = [];
+  const escape = shellName === 'powershell' ? '`' : '\\';
+  for (const token of lex(text, { shell: shellName, flat: true }).tokens) {
+    if (token.kind === 'close' && token.op === ')') starts.push(token.end);
+    else if (token.kind === 'word') {
+      for (const at of bareBraces(token.raw, escape).map((i) => token.start + i)) {
+        if (text[at] === '{') starts.push(at + 1);
+        else if (BLANK.test(text[at - 1] ?? '')) ends.push(at);
+      }
+    }
+  }
+  return { starts, ends };
+}
+
 /**
  * The text after every unquoted `)` and `{` of a segment, past what closes or opens around it (`.Count`, `then`, `do`), up
  * to a closing brace that stands apart: the command a compound statement runs after its condition or inside its block.
  */
-function blockTails(text) {
-  const bare = text.replace(QUOTED_SPAN, (span) => '_'.repeat(span.length));
-  return [...bare.matchAll(BLOCK_START)].map((start) => {
-    const from = start.index + 1;
-    const prefix = TAIL_PREFIX.exec(bare.slice(from))[0].length;
-    const rest = bare.slice(from + prefix);
-    const end = rest.search(BLOCK_END);
-    return text.slice(from + prefix, end < 0 ? text.length : from + prefix + end).replace(TRAILING_CLOSERS, '');
-  }).filter(Boolean);
+function blockTails(text, shellName) {
+  const { starts, ends } = blockMarks(text, shellName);
+  const tails = [];
+  let covered = 0;
+  let next = 0;
+  for (const start of starts) {
+    // A start inside the prefix already skipped leads to the same tail.
+    if (start < covered) continue;
+    TAIL_PREFIX.lastIndex = start;
+    covered = start + TAIL_PREFIX.exec(text)[0].length;
+    while (next < ends.length && ends[next] < covered) next++;
+    tails.push(trimEnd(text.slice(covered, ends[next] ?? text.length), TAIL_END));
+  }
+  return tails;
 }
 
-/** The command texts the group bodies and block tails of a segment hold. */
-const innerParts = (text, shell) => [...groupBodies(text, shell), ...blockTails(text)];
+/**
+ * The command texts the group bodies and block tails of a segment hold, the parentheses around each cut, none twice. They
+ * share one reading budget: every part of a segment with thousands of them is read from its start only, so the hook still
+ * answers inside its time limit.
+ */
+function innerParts(text, shell) {
+  const found = [...groupBodies(text, shell), ...blockTails(text, shell)].map((part) => trimStart(part, PART_OPEN)).filter(Boolean);
+  const limit = Math.ceil(PARTS_BUDGET / Math.max(found.length, 1));
+  return [...new Set(found.map((part) => trimEnd(part.slice(0, limit), PART_CLOSE)).filter(Boolean))];
+}
 
 /** `hits` without repeats: a command read both whole and in a part is one judgement. */
 function distinct(hits) {
