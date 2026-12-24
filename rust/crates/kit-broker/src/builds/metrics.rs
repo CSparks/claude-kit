@@ -6,14 +6,15 @@ use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
+use kit_base::local_path::is_local;
 use regex::Regex;
 use serde_json::Value;
 
 use crate::config::{broker_paths, lane_configs, with_lane, BrokerConfig};
 use crate::js_value;
-use crate::path_relative::relative;
 use crate::slots::iso_time::date_parse;
 
+use super::inside::inside;
 use super::stats::{load_results, submitted_at};
 
 const TARGET_X: f64 = 1.5;
@@ -51,13 +52,6 @@ fn rows<'a>(result: &'a Value, field: &str) -> &'a [Value] {
     result.get(field).and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
-/// Whether `path` is under `dir`, by spelling alone.
-fn inside(dir: &str, path: &str) -> bool {
-    let style = Style::native();
-    let rel = relative(style, dir, path);
-    !rel.is_empty() && !jspath::is_absolute(style, &rel) && rel.split(['/', '\\']).next() != Some("..")
-}
-
 /// A name Windows opens as a device wherever it stands.
 fn is_device_name(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
@@ -65,20 +59,19 @@ fn is_device_name(part: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT")
 }
 
-/// The end of a log a record names, only for a regular file under the checkout's target folder. A network or device
-/// path is refused before any file call (`differences.json`).
+/// The end of a log a record names, only for a regular file under the checkout's target folder. Before any file call the
+/// path must be on a local drive and spelled under that folder (`differences.json`).
 fn read_log(log: &str, target_dir: &str) -> Option<Vec<u8>> {
     let style = Style::native();
-    let network = log.starts_with("\\\\") || log.starts_with("//");
     let device = cfg!(windows) && log.split(['/', '\\']).any(is_device_name);
-    if network || device || !jspath::is_absolute(style, log) {
+    if device || !is_local(log, style) {
         return None;
     }
     let path = jspath::normalize(style, log);
-    if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+    if !inside(target_dir, &path) || !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
         return None;
     }
-    // Compared as real paths: one folder has several spellings, and a linked folder on the way must not lead out.
+    // A linked folder on the way must not lead out.
     if !inside(&jspath::realpath(target_dir)?, &jspath::realpath(&path)?) {
         return None;
     }

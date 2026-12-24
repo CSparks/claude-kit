@@ -44,7 +44,20 @@ fn a_lane_name_that_is_not_a_plain_word_reaches_no_command() {
     assert!(!block.contains("x;calc"), "{block}");
     assert!(block.contains("not safe to paste"), "{block}");
     assert!(block.contains(" --lane fw-2.a_b --log auto"), "{block}");
-    assert!(quotable("C:/Users/A B/kit") && !quotable("/tmp/$(x)") && !quotable("a\"b"));
+}
+
+#[test]
+fn only_a_path_of_plain_characters_is_put_into_a_command() {
+    for path in ["C:/Users/Chris Sparks/dev/claude-kit", r"D:\a (x86)\b_c-d.e", "/home/josé/kit"] {
+        assert!(quotable(path), "{path}");
+        assert!(start_line(path, path, None).contains(&format!("--root \"{path}\"")), "{path}");
+    }
+    for path in ["/tmp/$(x)", "a\"b", "a`b", "a'b", "a&b", "a;b", "a|b", "%TEMP%", "a!b", "a\u{201c}b", "a\nb", "C:/PROGRA~1"] {
+        assert!(!quotable(path), "{path}");
+        let said = start_line("C:/kit/broker.mjs", path, None);
+        assert!(!said.contains("node ") && !said.contains(path) && said.contains("the path of this checkout"), "{said}");
+        assert!(start_line(path, "C:/r", None).contains("the kit's broker script"), "{path}");
+    }
 }
 
 #[test]

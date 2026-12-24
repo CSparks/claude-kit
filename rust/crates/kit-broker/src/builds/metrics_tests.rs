@@ -10,14 +10,18 @@ fn a_log_under_the_target_folder_is_read_and_nothing_else() {
     let log = scratch.write("target/broker/logs/a.log", "Finished dev in 1s\n");
     let outside = scratch.write("secret.txt", "secret");
     assert_eq!(read_log(&log, &target).as_deref(), Some(b"Finished dev in 1s\n".as_slice()));
-    let real = jspath::realpath(&target).expect("real target");
-    assert!(read_log(&log, &real).is_some(), "another spelling of the folder");
+    let spaced = scratch.write("Chris Sparks (x86)/target/a b.log", "ok\n");
+    assert!(read_log(&spaced, &scratch.path("Chris Sparks (x86)/target")).is_some(), "{spaced}");
     let climbing = jspath::join(Style::native(), &[&target, "x"]) + "/../../secret.txt";
     let refused = [
         outside.as_str(),
         climbing.as_str(),
         "\\\\server\\share\\a.log",
         "//server/share/a.log",
+        "\\/server/share/a.log",
+        "/\\server\\share\\a.log",
+        "\\??\\UNC\\server\\share\\a.log",
+        "\\\\?\\C:\\a.log",
         "\\\\.\\pipe\\x",
         "broker/logs/a.log",
         &scratch.path("target/broker/logs"),

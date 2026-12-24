@@ -31,6 +31,33 @@ fn a_submodule_path_that_leaves_the_checkout_is_not_searched() {
     assert!(locate_run(&root, "run-b", &env).0.is_some());
 }
 
+/// A folder link: a junction on Windows, which needs no privilege.
+fn link(target: &str, at: &str) {
+    #[cfg(windows)]
+    {
+        let done = Command::new("cmd").args(["/c", "mklink", "/J", at, target]).output().expect("mklink");
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, at).expect("link");
+}
+
+#[test]
+fn a_link_in_a_submodule_path_does_not_lead_out_of_the_checkout() {
+    let scratch = Scratch::new("runs link Chris Sparks");
+    scratch.write("outside/fw/target/broker/runs/run-x.json", r#"{"id":"run-x"}"#);
+    scratch.write("repo/real/fw/target/broker/runs/run-b.json", r#"{"id":"run-b"}"#);
+    let root = jspath::realpath(&scratch.path("repo")).expect("real root");
+    let done = Command::new("git").args(["init", "-q"]).current_dir(&root).output().expect("git");
+    assert!(done.status.success());
+    link(&scratch.path("outside"), &scratch.path("repo/out"));
+    link(&scratch.path("repo/real"), &scratch.path("repo/in"));
+    scratch.write("repo/.gitmodules", "[submodule \"a\"]\n\tpath = out/fw\n\turl = x\n[submodule \"b\"]\n\tpath = in/fw\n\turl = y\n");
+    let env = Env::from_process();
+    assert_eq!(locate_run(&root, "run-x", &env).0, None);
+    assert!(locate_run(&root, "run-b", &env).0.is_some(), "a link that stays inside is followed");
+}
+
 #[test]
 fn a_run_is_found_in_the_checkout_and_in_its_submodules_as_the_javascript_finds_it() {
     let scratch = Scratch::new("runs");

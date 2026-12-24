@@ -11,6 +11,7 @@ pub mod diagnose;
 pub mod dispatch_broker;
 pub mod drives;
 pub mod health_read;
+mod inside;
 pub mod ledger;
 pub mod live_patch;
 pub mod metrics;

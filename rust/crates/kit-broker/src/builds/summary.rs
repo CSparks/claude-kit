@@ -60,17 +60,9 @@ fn lane_no_daemon(cfg: &BrokerConfig, root: &str, kit_root: &str, now_ms: i64) -
     let lane = cfg.lane.as_deref().filter(|l| !l.is_empty());
     let shown = lane.map(|l| if plain_name(l) { l } else { "oddly named" });
     let in_queue = shown.map_or_else(String::new, |l| format!(" in the {l} queue"));
-    let flag = lane.map_or_else(String::new, |l| format!(" --lane {l}"));
-    let root = jspath::slashed(root);
-    // Text from the config or the path never reaches a shell line unchecked (`differences.json`).
-    let start = if lane.is_none_or(plain_name) && quotable(&script) && quotable(&root) {
-        format!("  tell the maintainer; if he signs it, start one: node \"{script}\" --root \"{root}\"{flag} --log auto   (any submit or wait also starts one)")
-    } else {
-        "  tell the maintainer; no start command is shown, because a name or path here is not safe to paste".to_string()
-    };
     vec![
         format!("--- OPEN, {AWAITING_BILL}: {queued} broker job(s) queued{in_queue}, no daemon running (oldest waiting {oldest} min) ---"),
-        start,
+        start_line(&script, &jspath::slashed(root), lane),
         String::new(),
     ]
 }
@@ -138,9 +130,25 @@ fn plain_name(name: &str) -> bool {
     name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// A path that means itself between double quotes.
+/// A path that means itself between double quotes in every shell: letters, digits, space and `/ \ : . _ - ( )`.
 fn quotable(path: &str) -> bool {
-    !path.contains(['"', '$', '`', '\n', '\r'])
+    path.chars().all(|c| c.is_alphanumeric() || " /\\:._-()".contains(c))
+}
+
+/// The line that starts a lane's daemon, or why none is shown. Text from the config or a path never reaches a shell line
+/// unchecked (`differences.json`).
+fn start_line(script: &str, root: &str, lane: Option<&str>) -> String {
+    let unsafe_part = if lane.is_some_and(|l| !plain_name(l)) {
+        "the lane's name"
+    } else if !quotable(root) {
+        "the path of this checkout"
+    } else if !quotable(script) {
+        "the path of the kit's broker script"
+    } else {
+        let flag = lane.map_or_else(String::new, |l| format!(" --lane {l}"));
+        return format!("  tell the maintainer; if he signs it, start one: node \"{script}\" --root \"{root}\"{flag} --log auto   (any submit or wait also starts one)");
+    };
+    format!("  tell the maintainer; no start command is shown, because {unsafe_part} holds characters that are not safe to paste")
 }
 
 /// The banner lines of a checkout that has run a broker, and the stamp of this look. `Err` where the JavaScript throws.

@@ -195,6 +195,24 @@ kit-broker builds, review fixes after 7daa9abb (all six verified in the code): a
 
 Helpers in kit-base for owners to switch to: exec::git/git_try now end at GIT_LIMIT_MS (15 s), git_try_within(args,cwd,env,limit_ms); jstext::SPACE_CLASS is JavaScript's \s; jspath::relative(style,from,to) is path.relative. Hand-spelled space classes: kit-shell/src/js.rs:9, kit-store/src/js.rs:8, kit-store/src/tickets/js_text.rs:10, kit-store/src/dispatch/mod.rs:35, hook-dispatch-rules/src/js.rs:7, hook-reply-rules/src/js.rs:6, hook-session-rules/src/lib.rs:28, hook-license-guard/src/packages.rs:9, hook-workflow-gate/src/workflow_lint.rs:16, kit-broker/src/builds/metrics.rs:28, hook-file-rules/src/doc_tree.rs:242-243 (a subset). Local copies of path.relative: kit-broker/src/path_relative.rs, kit-shell/src/inert/guard.rs:19. Each hook crate builds in its own folder: CARGO_TARGET_DIR=rust/target/lane-<crate>.
 
+Files the hooks load by await import() that no port list names (kit-broker porter, 2026-12-24): scripts/ publish-followup, coordination-model, dispatch-report, devices, concern-check, index-tickets, composed-claude, context-budget; hooks/lib/ directive, staged-provenance, crate-coverage, shared-run/run-shared, refused-call, hand-write-timeout; hooks/orient-unbounded.mjs. The hook that loads one owns its twin. Open: summary.rs and deferred.rs in kit-broker print other file text unfiltered (in-flight job id, landed ticket, live-patch fields, test names).
+
+kit-shell targets, shapes left open after the review fixes (none an agent is likely to write): a shortened --force on git checkout, rm, switch passes; an apostrophe in a bash comment that survives segmenting makes a later bare arrow read as quoted; a glob patch operand (git am patches/*.patch) is refused as unreadable; code_fed_hits, written_script_hits and git_inner_hits have no direct comparison with their JavaScript; git-discards.mjs looks JUDGES up on a plain object, so 'git constructor' throws; copy-variable.mjs throws when the assigning segment is last.
+
+hook-reply-rules e0759135 (cargo test -p hook-reply-rules: 7 passed): git failures and timeouts in isPushed and commitState read as not pushed. JavaScript fault, not changed: hooks/lib/landed-commits.mjs isPushed and commitState read a failed git call as pushed. The two entries are in rust/crates/hook-reply-rules/tests/differences.json; hook-parity does not read that file, so the land-alert and receipt-note ports list them in hook-parity/differences.json. The crate now takes the space class and the time readers from kit-base; its pattern translation is still its own copy.
+
+hooks/lib/asked-store.mjs, asked-page.mjs, web-ui.mjs and vite-dev.mjs have no Rust twin and sit in no group (port-hooks.txt books them to housekeeping.mjs alone, riders uncounted). web-ui-ensure imports web-ui and vite-dev; asked-capture imports asked-store, asked-page and web-ui (asked-page imports vite-dev); asked-gate imports asked-store and asked-page; housekeeping imports asked-store and asked-page. They need one shared helper crate with a named owner before hook-web-ui-ensure and hook-asked-capture can be written.
+
+Handoff aef930e5a4f783629 (hook-dispatch-rules)
+- State: source committed in 8365ed8f (cargo check clean then). Uncommitted and NOT yet compiled: context.rs, capability_stale.rs, model_lineup.rs, dispatch_difficulty.rs, dispatch_escalation.rs, dispatch_label.rs, dispatch_prior_work.rs (comment only), DIFFERENCES.md, tests/ (never run). Blocked by other writers: kit-shell left mid-split (agents a33a15db448da34bc and a274da5971ccb8b66).
+- live_roster.rs holds an uncommitted line of agent acf073adcac9543f8 (update_agent takes env); it belongs with their kit-store commit. Do not stage it with these files.
+- Signature changes the hooks must follow: stale_block, escalation_block, difficulty_check, label_problems return io::Result and an Err must refuse; capability_status returns io::Result.
+- Next, from rust/ with CARGO_TARGET_DIR=D:/dev/claude-kit/rust/target/lane-dispatch-rules, one call each: cargo check -p hook-dispatch-rules -j 3; cargo test -p hook-dispatch-rules --tests -j 3 --no-run; then --test store, --test blocks, --test parity. Fix causes, commit by file name.
+
+Handoff, kit-broker builds: the three follow-ups on c314dc30 are written and tested (30 passed) but NOT committed: they import kit_base::local_path, still uncommitted (writer acf073adcac9543f8). Once it is committed: git add rust/crates/kit-broker/src/builds, then git commit -F <session scratchpad>/commit-KIT-T2283-t2m6vq.txt -- rust/crates/kit-broker/src/builds and this ticket file.
+
+kit-broker builds: the Handoff above is closed; local_path landed (7fcec125), the shared tree compiles and builds:: passes 30.
+
 ## History
 - [2026-12-24 17:39] (created) feature — Persistent hook service: Claude Code starts no process for a hook event, one resident local service answers it
 - [2026-12-24 17:58] (landed) ec782314 Rust workspace for the hook system: four library crates and the port rules (implements KIT-T2283)
@@ -256,3 +274,11 @@ Helpers in kit-base for owners to switch to: exec::git/git_try now end at GIT_LI
 - [2026-12-24 22:01] (landed) 39c7826d hook-service and its in-process module answer SubagentStart and Workflow end to end (implements KIT-T2283, KIT-D217)
 - [2026-12-24 22:02] (landed) f6d592aa Give "no claim registry yet means no claims" its home in the holder registry (implements KIT-T2283)
 - [2026-12-24 22:12] (landed) 7a017d25 kit-shell share 1: close six review findings in the shell-line readers (implements KIT-T2283, KIT-T1528, KIT-D217)
+- [2026-12-24 22:18] (landed) c314dc30 kit-broker: close six review findings and drop the crate's own copies (implements KIT-T2283, KIT-D217)
+- [2026-12-24 22:26] (landed) 084cc278 kit-shell judges: stricter than the JavaScript where review found holes (implements KIT-T2283, KIT-D217)
+- [2026-12-24 22:29] (landed) e0759135 hook-reply-rules: a failed git read claims nothing pushed; use kit-base's time and space readers (implements KIT-T2283,
+- [2026-12-24 22:39] (landed) d6353439 kit-base: every started program has a time limit that ends its whole tree; workflow gate uses the shared space class (im
+- [2026-12-24 22:41] (landed) 37f422e4 kit-shell targets: close ten review findings, stricter than the JavaScript (implements KIT-T2283, KIT-D217)
+- [2026-12-24 22:44] (landed) 22dac244 Port the query gate to Rust (implements KIT-T2283; 572 payloads, 0 apart from the JavaScript) [tested: hook-query-gate]
+- [2026-12-24 22:49] (landed) d1326d12 kit-shell share 2: close the review findings in the readers of harmless command text (implements KIT-T2283, KIT-D217)
+- [2026-12-24 23:00] (landed) 6d6065cd Parity tool: a transcript command is kept only when every word has one plain shape (implements KIT-T2283; cargo test -p 

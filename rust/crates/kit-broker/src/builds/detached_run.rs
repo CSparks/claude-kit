@@ -1,8 +1,6 @@
 //! Finding a detached run's record (`locateRun` of scripts/broker/detached-run.mjs, all a hook reaches). Starting,
 //! waiting for and describing a run is the `builds` command and stays JavaScript.
 
-use std::path::Path;
-
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use regex::Regex;
@@ -10,6 +8,8 @@ use serde_json::Value;
 use std::sync::LazyLock;
 
 use crate::slots::git::git;
+
+use super::inside::inside;
 
 static SPACE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\s+").ok());
 
@@ -51,7 +51,9 @@ fn run_roots(cwd: &str, env: &Env) -> Vec<String> {
         for line in listed.split('\n') {
             let Some(sub) = space.split(line.trim()).nth(1).filter(|sub| !sub.is_empty()) else { continue };
             let Some(resolved) = submodule_dir(cwd, &root, sub) else { continue };
-            if Path::new(&resolved).exists() && !roots.contains(&resolved) {
+            // A link inside the path must not lead out of the checkout (`differences.json`).
+            let held = jspath::realpath(&root).zip(jspath::realpath(&resolved)).is_some_and(|(base, real)| inside(&base, &real));
+            if held && !roots.contains(&resolved) {
                 roots.push(resolved);
             }
         }
