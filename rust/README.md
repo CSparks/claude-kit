@@ -13,6 +13,9 @@ Each crate may use only the crates above it.
 | `kit-store` | the work store, registry, configuration, session and turn state |
 | `kit-shell` | reading of Bash and PowerShell commands |
 | `kit-broker` | the build broker's state as the hooks read it |
+| `hook-core` | the event, the call, the answer and the `Check` trait; runs the checks of an event and merges their answers |
+| `hook-<script name>` | one ported hook each |
+| `hook-service` | the resident program that answers Claude Code |
 
 A JavaScript file that needs a crate below its own moves down to that crate, or is split; its owner records the move in the
 ticket. No upward dependency and no copy of a function in two crates.
@@ -30,6 +33,39 @@ ticket. No upward dependency and no copy of a function in two crates.
 - **Files on disk keep their exact format and locks.** The JavaScript tools go on reading and writing the same files.
 - **Start no process** where a file read gives the same answer.
 - **Windows, macOS and Linux** all build.
+
+## How to port a hook
+
+`crates/hook-context7-ledger` is a whole one: copy its shape.
+
+1. **One crate per hook**, `crates/hook-<script name without .mjs>`. Write `Cargo.toml` and `src/lib.rs` in the same message, manifest
+   first: a member folder without both stops every cargo command in the workspace. `hook-core` is a path dependency,
+   `hook-core = { path = "../hook-core" }`; take the library crates you need from the workspace. No other file is yours: the service's
+   owner adds the hook to its list, and the events, tools, order and time limit come from the JavaScript wiring. Leave
+   `rust/Cargo.lock` out of your commit: it holds every writer's dependencies at once.
+2. **Export `pub const CHECK: &dyn Check`** for a type with no fields. `name` is the script's name, `check_id` is what the script passes
+   to `checkFault` for an error of the whole hook, `run` reads one `Call` and gives one `Answer`.
+3. **Return where the JavaScript exits.** The table at the top of `hook-core/src/answer.rs` gives the twin of each exit, print and fault.
+   `?` on any error is the outer `catch` with `checkFault`; `Answer::fault` is a `checkFault` after which the hook goes on.
+4. **Take everything from the call:**
+
+   | JavaScript | Rust |
+   |---|---|
+   | `await payload()` | `call.payload`, already read; one that cannot be read reaches no check |
+   | `process.cwd()` | `call.cwd` |
+   | `gitRoot()` with no argument | the root of `call.work_dir()` |
+   | `process.env.X \|\| other` | `call.env.non_empty("X")` |
+   | `new Date().toISOString()`, `Date.now()` | `call.iso_now()`, `call.clock.now_ms` |
+   | `subagentId(p)`, `hookTranscript()` | `call.agent()`, `call.transcript()` |
+   | a path from `import.meta.url` | `call.kit_root` |
+
+   Several sessions run the same check at once. Keep nothing between calls but constants and compiled patterns.
+5. **Nothing can stop a running check.** Past its limit the core answers without it and it runs on. Between slow steps, and before a
+   lasting write that follows slow work, ask `call.time_is_up()`.
+6. **Test with `hook_core::testing`:** `TestCall` starts with an empty environment and a clock that stands still, `TempDir` cleans up
+   after itself. Port the cases of `hooks/<name>.test.mjs`, then `cargo test -p hook-<name> -j 2`.
+
+A library file that several hooks share goes to one crate of its own, never into two hooks.
 
 ## Tests
 
