@@ -47,3 +47,4 @@ Tightened after review of 5dc659f6: wiring now needs (1) the registered framewor
 - [2026-12-24 08:06] (landed) 5dc659f6 Session start wires a submodule's pre-push gate only for the framework's own origin (implements KIT-T2246)
 - [2026-12-24 08:08] (landed) 33b25e75 Ticket: the landing line of the origin check (implements KIT-T2246)
 - [2026-12-24 08:08] (comment) @claude: Review of 5dc659f6 found the trust anchor too weak: registry.projects is written from repo content (coordinator's brief  (full comment #2 in ## Notes)
+- [2026-12-24 08:23] (landed) ebee5318 A submodule's hooks are switched on only when verified as the listed framework's (implements KIT-T2246)
