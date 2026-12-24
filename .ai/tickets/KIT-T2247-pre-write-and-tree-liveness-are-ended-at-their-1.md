@@ -6,7 +6,7 @@ status: todo
 priority: high
 milestone:
 labels: [kit-bug]
-links: []
+links: [KIT-T2238, KIT-T1945]
 files: []
 supersedes:
 superseded_by:
