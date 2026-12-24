@@ -1,0 +1,7 @@
+[
+  { "script": "s.replace(/`/g, '')\nagent(a)", "why": "a backtick in a regex literal hides every later call from the JavaScript" },
+  { "script": "await agent(`Judge this: ${await agent('find')}`, { model: 'opus', label: '[x]' })", "why": "the JavaScript masks the code inside ${} with the template's text" },
+  { "script": "`${`${agent(1)}`}` agent(2)", "why": "the same, in nested templates" },
+  { "script": "`open ${ agent(1)", "why": "the same, in an unterminated template" },
+  { "script": "agent(agent(a), {model:'m', label:'[x]'})", "why": "the JavaScript's call pattern consumes the `(` the inner call needs before it" }
+]
