@@ -1,6 +1,0 @@
-[
-  { "hook": "only_listed_options_give_a_read_only_verdict", "why": "at the limit, only exactly listed xargs options and find predicates read as read-only; the JavaScript skips the command after xargs -i, -l or -e and lets any unlisted find predicate or path-named find through" },
-  { "hook": "a_snapshot_that_cannot_be_read_refuses", "why": "a snapshot that exists and cannot be parsed refuses; the JavaScript passes" },
-  { "hook": "a check ended during its waits", "why": "the snapshot is cleared after the judging, so the limit answer still finds it and refuses; the JavaScript has already cleared it and passes" },
-  { "hook": "git or a folder that cannot be asked", "why": "a failed git read in the Codex comparison accounts for nothing, a root git cannot name under a .ai folder refuses, and a network or device path is not opened" }
-]

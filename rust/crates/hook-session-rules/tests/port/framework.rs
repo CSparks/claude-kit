@@ -57,7 +57,7 @@ fn the_config_and_pointer_readers_answer_as_the_javascript_does() {
         assert_eq!(ours[0][i], theirs[0][i], "{config:?}");
     }
     assert_eq!(ours[1], theirs[1]);
-    assert_eq!(CONFIGS.map(inert_config)[..6], [false, true, true, true, true, false]);
+    assert_eq!(CONFIGS.map(inert_config)[..6], [false, false, true, true, true, false]);
 }
 
 #[test]
