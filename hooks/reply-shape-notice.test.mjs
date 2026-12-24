@@ -27,6 +27,8 @@ try {
   ok(`and the length as a soft ceiling of ${CLOSING_DEFAULTS.lines} lines`, line.includes(`about ${CLOSING_DEFAULTS.lines} lines`) && /longer (?:only )?when/.test(line), line);
   ok('it is one line', line.length > 0 && !line.includes('\n'), line);
   ok('it names the dry run of every Stop check before the reply goes out', /q gates reply --draft/.test(line) && /name who acts/i.test(line), line);
+  const [told, reported] = /not "([^"]+)" but "([^"]+)"/.exec(line)?.slice(1) || [];
+  ok('it shows the "tell me" sentence about a session that the gate blocks, and its accepted form (KIT-T2250)', /tell me/.test(told || '') && proseAsks(told).length > 0 && !!reported && proseAsks(reported).length === 0, line);
   // The shape a gate refuses and the form it passes are both shown before the reply is written (KIT-T2237).
   const [refused, accepted] = [/never "([^"]+)"/.exec(line)?.[1], /write "([^"]+)"/.exec(line)?.[1]];
   ok('it names an assumption that invites correction, with the refused example the gate blocks', /assum/i.test(line) && /correct/i.test(line) && !!refused && proseAsks(refused).length > 0, line);
