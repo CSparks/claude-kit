@@ -37,17 +37,17 @@ Wanted: the guidance reaches future agents before their first call, and the cont
 ## Notes
 Checked as possible duplicates and judged different work (--not-dup): KIT-T1720, KIT-T1875, KIT-T1077
 
+HELD (another writer has uncommitted edits in these files on 2026-12-22): user-config/CLAUDE.global.md, HOOK CONTRACT bullet Triage every block. Replace the sentence that starts "A refusal that already stopped the act" through "(KIT-T1894)." with: "A refusal that already stopped the act (a shell read or tree search refused before it ran) is still a process failure: find its root cause and build a prevention for future agents that turn (KIT-D194): join the open ticket for the same shape, or file one, and dispatch (a subagent reports it to its coordinator)."
+Same hold, the 20 agents/*.md files, section Hook blocks - triage first. Replace the sentence "A refusal that already stopped the act (...) is counted in the reply and files no ticket and orders no dispatch; a failure that reached Chris still gets a ticket and a fix agent (KIT-T1894)." with the same sentence as above. No generator for that section was found under scripts/ by q, so it is a hand edit per file. After both, add a test beside block-triage.test.mjs line 54 that neither text says "files no ticket".
+
+Correction to the held text: the replacement sentence ends "...(a subagent reports it to its coordinator); a failure that reached Chris still gets a ticket and a fix agent (KIT-T1894)." Checked scripts/sync-rule-block-agents.mjs: it rewrites only the replacement table and the standing-rules block of agents/*.md, not the triage section, so that section is a hand edit in each file.
+
 2026-12-24, state. The block message half is landed (7ca8e6c5: block-triage.mjs and its test; orientation names the habits and the lost batch). Two new coordinator cases from 2026-12-23 (a range read of docs/CHOICES.toml; a heredoc script in a command naming the machine registry) get their read forms at session start: the ledger line in hooks/lib/orient/notices.mjs and a registry-guard entry in hooks/lib/refused-habits.mjs. Agent cases on 2026-12-24: the indexed PIPESTATUS form, refused by hook-entry-run (the SubagentStart guide already names it); hand edits of ticket Notes, refused by store-write, now a store-write entry in refused-habits.mjs (main-thread start-up text, and the lead of a subagent's repeat refusal). hooks/habit-reminder.test.mjs: 3 new cases failed before, 19 passed after.
 
-Lines to apply once the other writer commits, checked against the files on 2026-12-24.
-
-user-config/CLAUDE.global.md, lines 365-367. Old (wrapped across three lines): "A refusal that already stopped the act (a shell read or tree search refused before it ran) is counted in the reply and files no ticket and orders no dispatch; a failure that reached Chris still gets a ticket and a fix agent (KIT-T1894)."
-New: "A refusal that already stopped the act (a shell read or tree search refused before it ran) is still a process failure: find its root cause and build a prevention for future agents that turn (KIT-D194): join the open ticket for the same shape, or file one, and dispatch (a subagent reports it to its coordinator); a failure that reached Chris still gets a ticket and a fix agent (KIT-T1894)."
-
-The 20 agents/*.md files, one line each under "Hook blocks — triage first (KIT-D154)" (agents/implementer.md line 141). The old and new sentences are exactly the pair above; one Edit per file, since scripts/sync-rule-block-agents.mjs rewrites only the replacement table and the standing-rules block.
-
-After both: in hooks/block-triage.test.mjs, beside the base-contract and agent-definition checks, assert that neither user-config/CLAUDE.global.md nor any agents/*.md matches /files no ticket/; then recompose ~/.claude/CLAUDE.md with the kit's bootstrap.
+The held files were still uncommitted on 2026-12-24; the pair to apply, checked against them that day: user-config/CLAUDE.global.md lines 365-367 and one line in each of the 20 agents/*.md (agents/implementer.md line 141), old and new sentences as quoted above with the corrected ending. Then recompose ~/.claude/CLAUDE.md with the kit's bootstrap.
 
 ## History
 - [2026-12-22 20:04] (created) bug — Block message and contract tell an agent a refused act needs no prevention; shell reads and heredoc drafts keep recurring
 - [2026-12-24 07:25] (edit) Notes replaced
+- [2026-12-24 07:28] (landed) 42fc296e Session start gives the read forms for the ledger, the machine registry and ticket changes (implements KIT-T2157)
+- [2026-12-24 07:40] (edit) Notes replaced
