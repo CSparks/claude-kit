@@ -8,8 +8,10 @@
 //       A unit's paths are every `-<hash>` file of deps/ and examples/ and the `-<hash>` folder of build/, its `.fingerprint` folder
 //       last: cargo rebuilds a unit whose files are missing, and a unit whose files could not all go keeps the record that names it.
 //     total  bytes of the whole profile folder, a file with several links counted once
-//     kept   [{ name, bytes }]   what is never cleared: files directly in the folder (programs copied there by hand look the same as
-//            cargo's) and files of deps/ or examples/ whose name holds no hash a `.fingerprint` folder claims
+//     kept   [{ name, bytes, cargo }]   what is never cleared as an item: everything directly in the folder (programs copied there by
+//            hand look the same as cargo's) and every entry of cargo's own folders whose name holds no hash a `.fingerprint` folder
+//            claims. `cargo` = proven cargo's own: a lock file, a dep-info file, or another link to a claimed unit's file. A build
+//            folder that keeps anything else may not go whole.
 //     sizes  folder sizes to pass to the next call, so an unchanged folder is not walked again
 //   profileState(profile) -> a text that changes when anything was built into or removed from the profile
 //
@@ -23,6 +25,8 @@ import { dependencyUse } from './last-use.mjs';
 
 export const KIND = { incremental: 'incremental', test: 'test', unit: 'unit', folder: 'folder' };
 const FOLDERS = { deps: 'deps', fingerprint: '.fingerprint', build: 'build', incremental: 'incremental', examples: 'examples' };
+const OWN_FOLDERS = new Set(Object.values(FOLDERS));
+const CARGO_FILE = /^\.cargo.*lock$|\.d$/;
 const PROGRAM_UNIT = /^(test|bench|example)-/;
 const NOT_UNIT = /^dep-|\.json$|^invoked\.timestamp$|^output/;
 
@@ -114,17 +118,21 @@ function artifactFiles(profile, folder, claim) {
   }
 }
 
-function incrementalItems(profile, ctx, count) {
+function incrementalItems(profile, ctx, { count, kept }) {
   const root = join(profile, FOLDERS.incremental);
   if (!isFolder(root)) return [];
   const items = [];
   for (const e of entries(root)) {
-    if (!e.isDirectory()) continue;
     const path = join(root, e.name);
+    if (!e.isDirectory()) {
+      kept.push({ name: `${FOLDERS.incremental}/${e.name}`, bytes: stat(path)?.size ?? 0 });
+      continue;
+    }
     const lastUse = newestOf(path);
     const size = folderSize(path, lastUse, ctx);
     count(size);
     if (parseName(e.name, INCREMENTAL_HASH)) items.push({ kind: KIND.incremental, name: e.name, paths: [path], bytes: size.freed, lastUse });
+    else kept.push({ name: `${FOLDERS.incremental}/${e.name}`, bytes: size.own });
   }
   return items;
 }
@@ -151,16 +159,24 @@ export function inventory(profile, { accessTimes, sizes = {} } = {}) {
     }
     count(weigh([file]));
     if (unit) unit.files.push(file);
-    else kept.push({ name: file.name, bytes: file.st.size });
+    else kept.push({ name: file.name, bytes: file.st.size, link: file.st.nlink > 1 && linkId(file.path) });
   };
   for (const folder of [FOLDERS.deps, FOLDERS.examples, FOLDERS.build]) artifactFiles(profile, folder, claim);
   for (const e of entries(profile)) {
-    const st = e.isFile() && stat(join(profile, e.name));
-    if (!st) continue;
-    count(weigh([{ path: join(profile, e.name), st }]));
-    kept.push({ name: e.name, bytes: st.size });
+    const path = join(profile, e.name);
+    const st = stat(path);
+    if (!st || (st.isDirectory() && OWN_FOLDERS.has(e.name))) continue;
+    if (st.isDirectory()) {
+      const size = folderSize(path, newestOf(path), ctx);
+      count(size);
+      kept.push({ name: e.name, bytes: size.own });
+      continue;
+    }
+    count(weigh([{ path, st }]));
+    kept.push({ name: e.name, bytes: st.size, link: st.nlink > 1 && linkId(path), cargo: CARGO_FILE.test(e.name) });
   }
-  const items = incrementalItems(profile, ctx, count);
+  const items = incrementalItems(profile, ctx, { count, kept });
+  const claimed = new Set([...units.values()].flatMap((u) => u.files.filter((f) => f.st.nlink > 1).map((f) => linkId(f.path))));
   for (const u of units.values()) {
     const written = Math.max(0, ...u.files.map((f) => f.st.mtimeMs));
     items.push({
@@ -172,7 +188,7 @@ export function inventory(profile, { accessTimes, sizes = {} } = {}) {
     });
   }
   for (const size of linked.values()) total += size;
-  return { items, total, kept, sizes: ctx.sizes };
+  return { items, total, kept: kept.map(({ name, bytes, link, cargo }) => ({ name, bytes, cargo: Boolean(cargo || (link && claimed.has(link))) })), sizes: ctx.sizes };
 }
 
 export const profileState = (profile) => Object.values(FOLDERS).map((f) => Math.round(stat(join(profile, f))?.mtimeMs ?? 0)).join(' ');

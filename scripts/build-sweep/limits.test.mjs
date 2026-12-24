@@ -82,6 +82,7 @@ same('taking the inventory moves no access time', statSync(record).atimeMs, befo
 aged(debug, 30);
 accessTimesWork(debug);
 same('asking whether the drive notes reads leaves the folder as old as it was', [Math.round((Date.now() - statSync(debug).mtimeMs) / DAY), readdirSync(debug).some((n) => n.startsWith('.claude-kit'))], [30, false]);
+same('a probe that could not be tried is no answer', accessTimesWork(s.at('nowhere')), null);
 const hex = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(n); return b.toString('hex'); };
 const records = [['app', 1n, [2n], 1], ['lib', 2n, [3n], 30], ['base', 3n, [], 40], ['old', 4n, [], 40]].map(([name, print, deps, age]) => {
   const dir = s.at('records', name);

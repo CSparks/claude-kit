@@ -8,7 +8,8 @@
 //     left    [{ why: 'held'|'unverified'|'busy'|'kept', dir, drive, bytes, reason?, date?, count? }]   what stays, and why
 //     tally   { removed, wholeDirs, bytes, failed }
 
-import { sep } from 'node:path';
+import { readdirSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { clearItems, itemKey } from './clear.mjs';
 import { driveOf } from './drives.mjs';
 import { inUse } from './guard.mjs';
@@ -38,7 +39,7 @@ export function limitState(drive, output, cfg) {
 // One item for a folder nobody used for weeks, with its lanes; null when it must stay or was used since.
 function wholeFolder(folder, all, idleSince) {
   const inside = all.filter((f) => f === folder || f.dir.startsWith(folder.dir + sep));
-  if (inside.some((f) => f.hold || !f.verified || f.busy || f.items.some((it) => it.lastUse >= idleSince))) return null;
+  if (inside.some((f) => f.hold || !f.verified || f.busy || f.kept.some((k) => !k.cargo) || f.items.some((it) => it.lastUse >= idleSince))) return null;
   if (folder.wholeBlocker() || touchedSince(folder.dir, idleSince)) return null;
   const lastUse = Math.max(0, ...inside.flatMap((f) => f.items.map((it) => it.lastUse)));
   return { kind: KIND.folder, name: folder.dir, paths: [folder.dir], bytes: treeSize(folder.dir), lastUse, folder, idleSince };
@@ -68,7 +69,10 @@ function rowsOf(chosen, now) {
   }).sort((a, b) => b.bytes - a.bytes);
 }
 
-const usedNow = (profile) => new Map(measure(profile, { fresh: true }).items.map((it) => [itemKey(it), it.lastUse]));
+// A whole folder is listed with what lies in it, so a reader of the preview sees more than its name.
+const listed = (it) => (it.kind === KIND.folder ? [it.name, ...readdirSync(it.name).map((n) => join(it.name, n))] : it.paths).map(slashed);
+
+const usedNow =(profile) => new Map(measure(profile, { fresh: true }).items.map((it) => [itemKey(it), it.lastUse]));
 
 // A folder that turns out to be in use leaves the pool and the next round makes up for it from the others.
 async function clearDrive(list, need, { live, os, now, deadline, idleSince, idleMs }) {
@@ -106,7 +110,8 @@ function leftAlone(list, drive) {
     if (f.hold) return [{ why: 'held', ...at, reason: f.hold.reason, date: f.hold.date }];
     if (!f.verified) return [{ why: 'unverified', ...at }];
     if (f.busy) return [{ why: 'busy', ...at, reason: f.busy }];
-    return f.kept.length ? [{ why: 'kept', ...at, bytes: sum(f.kept, (k) => k.bytes), count: f.kept.length }] : [];
+    const kept = f.kept.filter((k) => !k.cargo);
+    return kept.length ? [{ why: 'kept', ...at, bytes: sum(kept, (k) => k.bytes), count: kept.length }] : [];
   });
 }
 
@@ -139,7 +144,7 @@ export async function passDrive(profiles, ctx) {
   if (!enforcing) {
     const chosen = chooseItems(pool, { need: limits.need, now, idleMs });
     settle(chosen, sum(chosen, (it) => it.bytes), 0);
-    report.items = chosen.map((it) => ({ reason: it.reason, kind: it.kind, days: Math.round((now - it.lastUse) / MS_PER_DAY), bytes: it.bytes, paths: it.paths.map(slashed) }));
+    report.items = chosen.map((it) => ({ reason: it.reason, kind: it.kind, days: Math.round((now - it.lastUse) / MS_PER_DAY), bytes: it.bytes, paths: listed(it) }));
     return { report, left, tally };
   }
   const done = await clearDrive(list, limits.need, { ...ctx, idleMs });

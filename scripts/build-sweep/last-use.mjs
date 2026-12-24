@@ -3,7 +3,7 @@
 // Every build, a no-op one included, reads `.fingerprint/<package>-<hash>/<unit>` of each unit it uses and of no other (measured,
 // cargo 1.97), so that file's access time is the last use. On a drive without access times a unit was used when a dependent was built.
 //
-//   accessTimesWork(dir)  -> true when reading a file on `dir`'s drive moves its access time (writes and removes a scratch file;
+//   accessTimesWork(dir)  -> null when it could not be tried, true when reading a file on `dir`'s drive moves its access time (writes and removes a scratch file;
 //                            `dir` keeps its own modification time, which says when it was last built into)
 //   dependencyUse(units)  -> Map hash -> ms, the newest build of anything that depends on the unit, itself included; it reads the
 //                            files, so it is only for drives whose access times are no evidence. units = [{ hash, dir, unitFile, builtMs }]
@@ -34,7 +34,7 @@ export function accessTimesWork(dir) {
     readFileSync(file);
     return statSync(file).atimeMs > now - MS_PER_MINUTE;
   } catch {
-    return false;
+    return null;
   } finally {
     if (scratch) {
       rmSync(scratch, { recursive: true, force: true });

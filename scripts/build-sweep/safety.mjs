@@ -1,6 +1,8 @@
 // safety.mjs — may a build dir be deleted whole? (KIT-T636)
 //
 //   wholeDirBlocker(buildDir, root, parent) -> a reason string, or null when deletion is allowed
+//   foreignEntry(buildDir) -> the first entry beside the profile folders that cargo did not make (screenshots, notes, an old copy), or
+//                             null; what lies inside a profile folder is inventory.mjs's `kept`
 //
 // The sweep runs unattended with recursive rm, and every marker it recognises can be planted in
 // source. So a whole-dir delete needs all of: a verified cargo build dir, not the scan root, not a
@@ -8,9 +10,10 @@
 // inside, and not one path tracked by git. If git cannot answer, the dir is kept.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, readdirSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
+const CARGO_ENTRIES = new Set(['CACHEDIR.TAG', '.rustc_info.json', '.rustdoc_fingerprint.json', '.future-incompat-report.json', 'doc']);
 const TARGET_NAME = /^(target|target-.+|.+-target)$/;
 const SOURCE_MARKERS = ['Cargo.toml', '.git', 'src'];
 
@@ -35,6 +38,20 @@ function trackedReason(dir) {
   }
 }
 
+export function foreignEntry(b) {
+  const mine = [...b.profiles, ...b.lanes.map((l) => l.dir)];
+  const search = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (mine.includes(path) || CARGO_ENTRIES.has(name)) continue;
+      const inside = mine.some((p) => p.startsWith(path + sep)) ? search(path) : path;
+      if (inside) return inside;
+    }
+    return null;
+  };
+  return search(b.dir) || b.lanes.map(foreignEntry).find(Boolean) || null;
+}
+
 export function wholeDirBlocker(b, root, parent) {
   if (!b.cargo) return 'not a verified cargo build dir';
   if (resolve(b.dir) === resolve(root)) return 'it is the scan root';
@@ -43,5 +60,7 @@ export function wholeDirBlocker(b, root, parent) {
   if (!targetShaped) return 'its name is not a target dir';
   const marker = SOURCE_MARKERS.find((m) => existsSync(join(b.dir, m)));
   if (marker) return `it contains ${marker}`;
+  const foreign = foreignEntry(b);
+  if (foreign) return `cargo did not make ${foreign}`;
   return trackedReason(b.dir);
 }

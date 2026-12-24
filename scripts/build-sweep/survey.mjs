@@ -76,13 +76,13 @@ export function folders({ roots, holds, excluded = [], only = null }) {
   return found;
 }
 
-// Probed once a week per drive, in a folder the sweep may write to.
+// Probed once a week per drive, in a folder the sweep may write to. null = it could not be tried, so no last use is known.
 function accessTimesOn(profile, now) {
   const known = readDrive(profile.drive.id);
   if (known.accessTimes !== undefined && now - known.probedAt < PROBE_FRESH_MS) return known.accessTimes;
   if (profile.folder.hold || !profile.folder.verified) return known.accessTimes ?? true;
   const accessTimes = accessTimesWork(profile.path);
-  patchDrive(profile.drive.id, { accessTimes, probedAt: now });
+  if (accessTimes !== null) patchDrive(profile.drive.id, { accessTimes, probedAt: now });
   return accessTimes;
 }
 
@@ -90,7 +90,9 @@ export function measure(profile, { fresh = false, now = Date.now() } = {}) {
   const state = profileState(profile.path);
   const known = readMeasure(profile.path);
   if (!fresh && known && (known.state === state || now - known.at < MEASURE_AGAIN_MS)) return { total: known.total };
-  const { items, total, kept, sizes } = inventory(profile.path, { accessTimes: accessTimesOn(profile, now), sizes: known?.sizes });
+  const accessTimes = accessTimesOn(profile, now);
+  const { items: all, total, kept, sizes } = inventory(profile.path, { accessTimes: accessTimes !== false, sizes: known?.sizes });
+  const items = accessTimes === null ? [] : all;
   const { folder, drive } = profile;
   writeMeasure(profile.path, { folder: folder.dir, project: folder.project, drive: drive.id, total, state, at: now, held: Boolean(folder.hold), sizes });
   return { total, kept, items: items.map((it) => ({ ...it, profile: profile.path, owner: profile })) };

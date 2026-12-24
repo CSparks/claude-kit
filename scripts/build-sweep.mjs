@@ -95,6 +95,7 @@ async function main(argv) {
   if (!flags.has('--dry-run') && !receipt.busy && (mode.idle || receipt.removed)) appendReceipt(receipt);
   if (flags.has('--list')) writeFileSync(flags.get('--list'), `${receipt.drives.flatMap((d) => (d.items || []).map((it) => [d.id, it.reason, it.kind, `${it.days}d`, it.bytes, ...it.paths].join('\t'))).join('\n')}\n`);
   console.log(flags.has('--json') ? JSON.stringify(receipt) : formatReceipt(receipt).join('\n'));
+  if (flags.has('--daily-suite') && !flags.has('--json')) console.log('daily suite: off, full suites run only in a dire situation (KIT-D209)');
   return 0;
 }
 

@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, linkSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -196,11 +196,29 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   aged(join(read, 'debug', '.fingerprint', `x-${H.a}`, 'lib-x'), 30, 1);
   execFileSync('git', ['init', '-q'], { cwd: s.at('repo') });
   execFileSync('git', ['add', '-f', 'target-tracked/CACHEDIR.TAG'], { cwd: s.at('repo') });
+  const byHand = [
+    ['shots', 'a.png'], ['tmp', 'notes.txt'], ['old-copy.exe'], ['debug', 'close-probe-1.exe'], ['debug', 'my-shots', 'a.png'], ['debug', 'deps', 'editor.exe'], ['debug', 'incremental', 'notes', 'a.txt'],
+    ['debug', 'examples', `hand-${H.d}.exe`], ['wasm32-unknown-unknown', 'notes.txt'],
+  ].map((parts, i) => {
+    const dir = folder(`target-hand${i}`);
+    if (parts[0].startsWith('wasm32')) unit(join(dir, parts[0], 'debug'), { pkg: 'x', unit: 'lib-x', hash: H.a, ageDays: 30 });
+    put(join(dir, ...parts), 30);
+    return join(dir, ...parts);
+  });
+  linkSync(join(idle, 'debug', 'deps', `libx-${H.a}.rlib`), join(idle, 'debug', 'libx.rlib'));
+  put(join(idle, 'debug', 'libx.d'), 30);
   const settle = (dir) => {
-    for (const e of findBuildDirs(dir)) for (const f of ['.', 'debug', 'doc', 'debug/deps', 'debug/.fingerprint', `debug/.fingerprint/x-${H.a}`, 'CACHEDIR.TAG', 'debug/.cargo-lock']) if (existsSync(join(e.dir, f))) aged(join(e.dir, f), 30);
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory()) settle(join(dir, e.name));
+      if (!['lib-x', 'new.html'].includes(e.name)) aged(join(dir, e.name), 30);
+    }
+    aged(dir, 30);
   };
-  settle(s.at('repo'));
+  findBuildDirs(s.at('repo')).forEach((b) => settle(b.dir));
+  const planned = await sweep({ roots: [s.root], cfg: ROOMY, holds: [], dryRun: true, system: QUIET });
+  ok('the preview of a whole folder lists what lies in it', planned.drives[0].items.some((it) => it.kind === 'folder' && it.paths.some((p) => p.endsWith('target-old/doc'))));
   const receipt = await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: QUIET });
+  same('an idle folder holding anything cargo did not provably make never goes whole', byHand.filter((p) => !existsSync(p)), []);
   ok('the idle folder and the idle lane go whole', receipt.wholeDirs === 2 && !existsSync(idle) && !existsSync(lane));
   ok('a primary target stays, only its idle units go', existsSync(join(primary, 'doc', 'index.html')) && !existsSync(join(primary, 'debug', 'deps', `libx-${H.a}.rlib`)));
   ok('a tracked folder, one holding a manifest and one with a fresh file deep inside stay', [tracked, manifest, fresh].every((d) => existsSync(join(d, 'doc', 'index.html'))));
