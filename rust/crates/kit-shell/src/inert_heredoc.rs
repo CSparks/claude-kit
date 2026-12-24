@@ -64,6 +64,36 @@ fn hands_on(line: &[u16]) -> bool {
     quote != 0
 }
 
+/// True when PowerShell text ends with a brace, parenthesis or bracket unclosed, glued to a word or not, or inside a
+/// quote. Quoted and commented characters open nothing.
+fn powershell_open(head: &[u16]) -> bool {
+    let (mut depth, mut quote, mut i) = (0i64, 0u16, 0);
+    while i < head.len() {
+        let c = head[i];
+        if quote != 0 {
+            if c == quote {
+                quote = 0;
+            } else if quote == u(b'"') && c == u(b'`') {
+                i += 1;
+            }
+        } else if c == u(b'`') {
+            i += 1;
+        } else if js::starts_with(head, i, "<#") {
+            i = (i + 2..head.len()).find(|&j| js::starts_with(head, j, "#>")).map_or(head.len(), |j| j + 1);
+        } else if c == u(b'#') && (i == 0 || js::in_set(head[i - 1], " \t\n;|&({")) {
+            i = js::find(head, b'\n', i).unwrap_or(head.len()).saturating_sub(1);
+        } else if js::in_set(c, "\"'") {
+            quote = c;
+        } else if js::in_set(c, "({[") {
+            depth += 1;
+        } else if js::in_set(c, ")}]") {
+            depth -= 1;
+        }
+        i += 1;
+    }
+    depth > 0 || quote != 0
+}
+
 /// True when what stands after a here-string's closer can take it: the rest of its logical line hands text on, or the
 /// next line opens with a pipe.
 fn takes_on(cmd: &[u16], end: usize) -> bool {
@@ -81,10 +111,10 @@ fn takes_on(cmd: &[u16], end: usize) -> bool {
 }
 
 /// True when the text ends inside a group, a substitution or a compound command.
-fn in_open_construct(head: &[u16], shell: &str) -> bool {
+fn in_open_construct(head: &[u16]) -> bool {
     let (mut brackets, mut braces, mut compounds) = (0i64, 0i64, 0i64);
     let mut command_start = true;
-    for token in lex(&js::string(head), LexOptions::shell(shell)).tokens {
+    for token in lex(&js::string(head), LexOptions::shell("bash")).tokens {
         match token.kind {
             TokenKind::Open => brackets += 1,
             TokenKind::Close => brackets -= 1,
@@ -225,7 +255,7 @@ fn cut(cmd: &[u16], powershell: bool) -> Option<Vec<u16>> {
             if let Some(end) = here_string_end(cmd, i) {
                 if reads_as_data(js::slice(&out, line_start, out.len()))
                     && !takes_on(cmd, end)
-                    && !in_open_construct(&out, "powershell")
+                    && !powershell_open(&out)
                 {
                     out.extend([u(b'\''), u(b'\'')]);
                     i = end;
@@ -240,7 +270,7 @@ fn cut(cmd: &[u16], powershell: bool) -> Option<Vec<u16>> {
                 if !piped
                     && reads_as_data(js::slice(&out, line_start, out.len()))
                     && !hands_on(logical_line(cmd, i))
-                    && !in_open_construct(&out, "bash")
+                    && !in_open_construct(&out)
                 {
                     out.extend_from_slice(js::slice(cmd, i, i + found.length));
                     i += found.length;

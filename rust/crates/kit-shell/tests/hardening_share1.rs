@@ -263,11 +263,52 @@ fn a_cd_in_a_background_list_a_group_or_a_compound_leaves_the_repository_judged(
     }
     let into = format!("(cd '{}' && rm a)", repo.replace('\\', "/"));
     assert_eq!(at(&into, &env.temp_dir(), Some(1)), repo);
-    // Inside the same background list or group the `cd` holds.
-    for harmless in [format!("{to} && rm a &"), format!("(true; {to}; rm a)")] {
-        let upto = if harmless.starts_with('(') { 2 } else { 1 };
-        assert_ne!(at(&harmless, &repo, Some(upto)), repo, "{harmless}");
+    // Past a group, a compound or a PowerShell group the folder left behind is still judged.
+    for got_through in [
+        format!("{to} | cat; rm a"),
+        format!("while true; do {to}; done; rm a"),
+        format!("x=\"a\\\"b\"; ({to}); rm a"),
+        format!("! while false; do {to}; done; rm a"),
+    ] {
+        assert_eq!(at(&got_through, &repo, None), repo, "{got_through}");
     }
+    assert_eq!(command_cwd(&format!("({to}); rm a"), &repo, None, "powershell", &env), repo);
+    // The ordinary lines read as before.
+    for harmless in [
+        format!("{to} && cargo test"),
+        format!("{to}; git status"),
+        format!("{to} && git commit -m \"$(date)\" 2>&1"),
+        format!("{to} && cat > a.md <<'EOF'\n| a | (b) | if\nEOF"),
+    ] {
+        assert_ne!(at(&harmless, &repo, None), repo, "{harmless}");
+    }
+}
+
+#[test]
+fn a_word_with_an_expansion_in_option_position_is_unread_unless_it_names_a_file() {
+    for got_through in ["bash ${X:--c} 'rm a.rs'", "bash $(echo -c) 'rm a.rs'", "bash `echo -c` 'rm a.rs'",
+        "bash \"$S\"$F 'rm a.rs'", "bash -c$X 'rm a.rs'", "pwsh \"$F\" 'rm a.rs'"]
+    {
+        assert!(removals(got_through).contains(&"cut".to_string()), "{got_through}");
+    }
+    for harmless in ["bash \"$S\"", "bash $S/build.sh", "bash \"${DIR}/x.sh\" a", "pwsh $env:TEMP\\x.ps1",
+        "bash -c 'echo $?; ls'", "bash -c \"echo $HOME\"", "bash x.sh $1"]
+    {
+        assert!(removals(harmless).is_empty(), "{harmless}");
+    }
+}
+
+#[test]
+fn a_powershell_here_string_inside_any_open_bracket_stays() {
+    for got_through in [
+        "&{echo @'\nrm x.rs\n'@\n}|iex",
+        "iex(echo @'\nrm x.rs\n'@\n)",
+        "$a[0]=@(echo @'\nrm x.rs\n'@\n)",
+    ] {
+        assert!(inert_text(got_through, "powershell").contains("rm x.rs"), "{got_through:?}");
+    }
+    let harmless = "if ($a) { git status }; # (open\ngit commit -m @'\nit's (done\n'@";
+    assert!(!inert_text(harmless, "powershell").contains("it's"));
 }
 
 #[test]

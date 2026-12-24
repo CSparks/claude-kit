@@ -1,6 +1,6 @@
 //! The one reader of a command's escapes and options. A form it does not model reads as unread, so a caller refuses.
 
-use crate::shell_segments::dequoted;
+use crate::shell_segments::{dequoted, is_wholly_quoted};
 
 const ESCAPES: [char; 2] = ['\\', '`'];
 const QUOTES_AND_ESCAPES: [char; 4] = ['\\', '`', '"', '\''];
@@ -18,14 +18,34 @@ pub fn option_word(word: &str) -> String {
     if bare.starts_with(['-', '+', '/']) { bare } else { plain }
 }
 
-/// True when the word at `at` is an expansion that could stand for an option. `$dir/x.sh` names a file, and a quoted
-/// expansion with no word after it has no command to give a `-c`.
+/// The text after `$NAME`, `${NAME}` or `$env:NAME`; `None` when the word opens with no plain variable.
+fn after_variable(word: &str) -> Option<&str> {
+    let named = |text: &str| text.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+    let rest = word.strip_prefix('$')?;
+    if let Some(braced) = rest.strip_prefix('{') {
+        let length = named(braced);
+        return (length > 0).then(|| braced[length..].strip_prefix('}')).flatten();
+    }
+    let rest = rest.strip_prefix("env:").unwrap_or(rest);
+    let length = named(rest);
+    (length > 0).then(|| &rest[length..])
+}
+
+/// True when the word at `at` may expand into an option. A word holding `$` or a backtick is proved harmless only as a
+/// plain variable followed by a path with neither, or as one quoted variable with no word after it, which has no command
+/// to give a `-c`.
 fn expands<S: AsRef<str>>(words: &[S], at: usize) -> bool {
     let raw = words[at].as_ref();
-    let script = at + 1 == words.len() && raw.starts_with('"') && !raw.contains('@');
     let word = dequoted(raw);
-    let path = word.contains('/') || word.get(1..).is_some_and(|rest| rest.contains('\\'));
-    word.starts_with(['$', '`']) && !path && !script
+    // A single-quoted word holds no expansion, and one opening with any other character is no option.
+    let literal = raw.starts_with('\'') && is_wholly_quoted(raw);
+    if literal || !word.starts_with(['$', '`', '-', '+']) || !word.contains(['$', '`']) {
+        return false;
+    }
+    let Some(rest) = after_variable(&word) else { return true };
+    let path = rest.starts_with(['/', '\\']) && !rest.contains(['$', '`']);
+    let script = rest.is_empty() && at + 1 == words.len() && is_wholly_quoted(raw);
+    !path && !script
 }
 
 /// What a shell or interpreter runs from its operands.

@@ -17,7 +17,7 @@ const { commandTokens } = await lib('lead-command-walk');
 const { copyTargets, expandBraces, tokenize } = await lib('shell-copy-target');
 const { touchTargets } = await lib('touch-target');
 const { touchPlaceKnown } = await lib('touch-place');
-const { patchTargets, appliesPatch, patchApplyHits } = await lib('patch-apply');
+const { appliesPatch, patchApplyHits } = await lib('patch-apply');
 const { discardsBlind, discardHits } = await lib('git-discards');
 const { redirectTargets } = await lib('redirect-targets');
 const { copyVariable, copyVariableAdvice } = await lib('copy-variable');
@@ -70,7 +70,6 @@ export default {
     const parts = [...segments(s, { shell: 'bash' })];
     return parts.map((_, i) => touchPlaceKnown(parts, i, s, root));
   },
-  patchTargets: (s) => [patchTargets(s, 0), patchTargets(s, 1), patchTargets(s, -1), patchTargets(s, NaN)],
   appliesPatch: (s) => appliesPatch(s),
   patchApplyHits: perShell((s) => (shell) => patchApplyHits(s, context(s, shell)).map((h) => h.path)),
   discardsBlind: (s) => discardsBlind(s),

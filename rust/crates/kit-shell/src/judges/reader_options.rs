@@ -66,7 +66,8 @@ pub(super) const TREE: Options = Options {
     words: &[],
 };
 
-/// The operands of a call that uses only the listed options; `None` when it uses another.
+/// The operands of a call that uses only the listed options; `None` when it uses another, or gives one a value that
+/// starts with `-`.
 pub(super) fn operands<'a>(args: &'a [String], options: &Options) -> Option<Vec<&'a str>> {
     let mut operands = Vec::new();
     let mut words = args.iter().map(String::as_str);
@@ -76,8 +77,8 @@ pub(super) fn operands<'a>(args: &'a [String], options: &Options) -> Option<Vec<
         } else if let Some(long) = word.strip_prefix("--") {
             let (name, value) = long.split_once('=').map_or((long, None), |(n, v)| (n, Some(v)));
             if options.long_valued.contains(&name) {
-                if value.is_none() {
-                    words.next();
+                if value.or_else(|| words.next()).is_some_and(|v| v.starts_with('-')) {
+                    return None;
                 }
             } else if !options.long.contains(&name) {
                 return None;
@@ -89,8 +90,10 @@ pub(super) fn operands<'a>(args: &'a [String], options: &Options) -> Option<Vec<
             }
             for (at, flag) in cluster.char_indices() {
                 if options.short_valued.contains(flag) {
-                    if cluster.len() == at + flag.len_utf8() {
-                        words.next();
+                    let attached = &cluster[at + flag.len_utf8()..];
+                    let value = if attached.is_empty() { words.next() } else { Some(attached) };
+                    if value.is_some_and(|v| v.starts_with('-')) {
+                        return None;
                     }
                     break;
                 }

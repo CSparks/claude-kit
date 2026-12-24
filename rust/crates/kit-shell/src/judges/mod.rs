@@ -16,6 +16,8 @@ pub mod inert_command;
 pub mod kit_script_writes;
 pub mod live_writers;
 pub mod owns_untracked_file;
+mod interpreter_flags;
+mod plain_words;
 mod reader_options;
 mod reader_writes;
 pub mod redirect_operands;

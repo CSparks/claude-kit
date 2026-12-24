@@ -7,6 +7,7 @@ use kit_store::checkout_holder::{Claim, Holders};
 use kit_store::tool_writes::{hash_of, record_tool_write, writer_id};
 use kit_store::turn_state::TurnStore;
 
+use super::fed_code_writes::fed_write_trigger;
 use super::given_code_writes::given_write_trigger;
 use super::inert_command::{is_inert_command, InertCall};
 use super::live_writers::Registry;
@@ -81,7 +82,7 @@ fn a_value_the_shell_fills_in_may_be_any_option_or_script() {
         "sed -n $(printf 'w x') in.txt",
         "x='w src/a.rs'; sed -n \"$x\" in.txt",
     ]);
-    assert_inert(true, &["sed -n '$p' in.txt", "rg 'foo$' src", "rg \"foo$\" src", "sort 'a$b.txt'"]);
+    assert_inert(true, &["sed -n '$p' in.txt", "rg 'foo$' src", "sort 'a$b.txt'"]);
 }
 
 #[test]
@@ -119,7 +120,7 @@ fn everyday_sort_uniq_rg_and_tree_calls_stay_harmless() {
         "uniq -5 in.txt",
         "rg -n -i 'fn main' src",
         "rg -c -w foo",
-        "rg -A3 -B 3 --glob '!target' --type rust -e -x src",
+        "rg -A3 -B 3 --glob '!target' --type rust -e x src",
         "rg --files --hidden --no-ignore .",
         "rg -l -F --sort=path --max-count 1 --color never foo",
         "rg --json -U --pcre2 'a\\nb' src",
@@ -146,25 +147,83 @@ fn readers_that_only_read_stay_harmless() {
 }
 
 #[test]
-fn a_case_arm_and_a_function_body_are_judged() {
+fn a_case_or_function_line_is_never_harmless() {
     assert_inert(false, &[
         "case $x in a) rm src/a.rs;; esac",
-        "case $x in a) echo;; b) rm src/a.rs;; esac",
-        "case $x in\n  a) rm src/a.rs ;;\nesac",
+        "case $x in a) echo hi;; esac",
         "case $x\nin a) rm src/a.rs;; esac",
-        "case $x in \")ls )\" rm src/a.rs;; esac",
         "function f { rm src/a.rs; }",
-        "function f() { rm src/a.rs; }",
-        "function f {\n rm src/a.rs\n}",
+        "function f {\n echo hi\n}",
+    ]);
+    assert_inert(true, &["for f\nin a b; do echo hi; done", "for f in a b; do cat x.txt; done"]);
+}
+
+#[test]
+fn a_reader_word_that_is_not_plain_gets_no_verdict() {
+    assert_inert(false, &[
+        "sort \\-o src/a.rs in.txt",
+        "sort -\\o src/a.rs in.txt",
+        "sort '-'o src/a.rs in.txt",
+        "sort \"\"-o src/a.rs in.txt",
+        "uniq '' src/a.rs",
+        "sort {-o,src/a.rs} in.txt",
+        "sort *.txt",
+        "sort $f",
+        "rg foo src/$f",
+        "cat \"$f\"",
+        "uniq \"a b\"c src/a.rs",
+        "sed -n -- \"$x\" in.txt",
+        "sed \"src/$x\" in.txt",
+        "awk \"$prog\" in.txt",
+        "sort -k -o in.txt",
+        "rg -e -x src",
+        "sed -e -n p in.txt",
     ]);
     assert_inert(true, &[
-        "case $x in a) echo hi;; esac",
-        "case $x in\nesac",
-        "case $x\nin a) echo hi;; esac",
-        "for f\nin a b; do echo hi; done",
-        "function f { echo hi; }",
-        "function f() {\n ls\n}",
+        "rg foo src/*.rs",
+        "rg 'a\\.b' src",
+        "sort -- $f",
+        "sort \"src/$f\"",
+        "cat src/*.rs",
+        "sed -n 1p src/*.rs",
+        "grep -c \"fn main\" src/a.rs",
+        "awk '{print $1}' in.txt",
+        "[ -f src/a.rs ]",
+        "ls -la 2>&1",
+        "cat <<'EOF'\n$x *\nEOF",
     ]);
+}
+
+#[test]
+fn an_interpreter_option_the_check_does_not_know_refuses() {
+    let is_source = |path: &str| path.ends_with(".rs");
+    let why = |command: &str| fed_write_trigger(command, "bash", &is_source);
+    for command in ["python -Z x.py", "echo 'x' | node --mystery", "node -pe1 x", "perl -Zpe 1 f", "bash -c 'python -zc 1'"] {
+        assert_eq!(why(command), "fed code goes to an interpreter option the check does not know", "{command}");
+    }
+    for command in [
+        "python -u -B -E -s script.py",
+        "python -uBEs script.py",
+        "python3 -x -q -c 'print(1)' -Z",
+        "py -3 script.py",
+        "python -W ignore -m pytest -x",
+        "perl -w -n -l -e 'print' f",
+        "perl -wnle 'print' f",
+        "perl -pi.bak -I lib script.pl",
+        "node --max-old-space-size=4096 --test tests/a.mjs",
+        "node -r ./x.js -e 1 --no-warnings",
+        "node --check a.js",
+    ] {
+        assert_eq!(why(command), "", "{command}");
+    }
+    assert_eq!(why("perl -v"), "");
+    let given = |command: &str| given_write_trigger(command, "bash", &is_source);
+    for flags in ["-lne", "-le", "-0777ne", "-l012e", "-0x1FFne"] {
+        let command = format!("perl {flags} 'unlink \"src/a.rs\"'");
+        assert!(!given(&command).is_empty(), "{command}");
+    }
+    assert!(!given("python -x -c 'open(\"src/a.rs\",\"w\")'").is_empty());
+    assert!(!given("python -xc'open(\"src/a.rs\",\"w\")'").is_empty());
 }
 
 #[test]

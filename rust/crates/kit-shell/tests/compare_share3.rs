@@ -119,7 +119,6 @@ fn answer(name: &str, s: &str, env: &Env, root: &str) -> Value {
             let parts = segments(s, "bash").parts;
             json!((0..parts.len()).map(|i| touch_place::touch_place_known(&parts, i, s, root, env)).collect::<Vec<_>>())
         }
-        "patchTargets" => json!([0.0, 1.0, -1.0, f64::NAN].map(|strip| patch_apply::patch_targets(s, strip))),
         "appliesPatch" => json!(patch_apply::applies_patch(s)),
         "patchApplyHits" => json!(SHELLS.map(|shell| {
             let hits = with_context(s, shell, env, root, |ctx| patch_apply::patch_apply_hits(s, ctx));

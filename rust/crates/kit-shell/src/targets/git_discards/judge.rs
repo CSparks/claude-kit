@@ -44,6 +44,8 @@ pub struct Discard {
 #[derive(Default)]
 pub(super) struct Parsed {
     pub flags: HashSet<String>,
+    /// The `--long` names alone, as written.
+    pub long: HashSet<String>,
     pub operands: Vec<String>,
     pub dashed: Vec<String>,
     pub pathspec_file: String,
@@ -74,7 +76,9 @@ pub(super) fn parse(args: &[String], short_values: &str, long_values: &[&str]) -
         } else if token.starts_with('-') && token.len() > 1 {
             let mut value_follows = false;
             if let Some(long) = token.strip_prefix("--") {
-                out.flags.insert(long.split('=').next().unwrap_or("").to_string());
+                let name = long.split('=').next().unwrap_or("").to_string();
+                out.long.insert(name.clone());
+                out.flags.insert(name);
             } else {
                 for (at, letter) in token.char_indices().skip(1) {
                     out.flags.insert(letter.to_string());
@@ -245,7 +249,7 @@ fn checkout_of(args: &[String], place: &Place) -> Option<Discard> {
 
 /// True when a `git restore` writes the index alone: `--staged` without `--worktree` (or a shortened spelling) or `-W`.
 pub(super) fn index_only(parsed: &Parsed) -> bool {
-    let work_tree = parsed.has("W") || parsed.flags.iter().any(|f| f.len() > 1 && "worktree".starts_with(f.as_str()));
+    let work_tree = parsed.has("W") || parsed.long.iter().any(|f| !f.is_empty() && "worktree".starts_with(f.as_str()));
     (parsed.has("staged") || parsed.has("S")) && !work_tree
 }
 

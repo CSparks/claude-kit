@@ -34,7 +34,21 @@ fn folder(name: &str) -> String {
     write("sub/inner.diff", diff("src/inner.rs"));
     write("notes.diff", diff("notes.md"));
     write("spaced.diff", "--- a/my file.rs\t2020-01-01\n+++ b/my file.rs\t2020-01-01\n@@ -1 +1 @@\n".into());
-    write("quoted.diff", "diff --git \"a/q\\tb.rs\" \"b/q\\tb.rs\"\n".into());
+    write("quoted.diff", "diff --git \"a/q\\tb.rs\" \"b/q\\tb.rs\"\nold mode 100644\nnew mode 100755\n".into());
+    write(
+        "git.patch",
+        "diff --git a/src/lib.rs b/src/lib.rs\nindex 1111111..2222222 100644\n--- a/src/lib.rs\n+++ b/src/lib.rs\n\
+         @@ -1,2 +1,2 @@ fn main() {\n context\n-a\n+b\n\\ No newline at end of file\n"
+            .into(),
+    );
+    write(
+        "moved.patch",
+        "diff --git a/notes.md b/notes.md\nsimilarity index 100%\nrename from notes.md\nrename to src/new.rs\n".into(),
+    );
+    write("index.patch", format!("Index: src/lib.rs\n{}", diff("notes.md")));
+    write("context.patch", format!("{}*** src/lib.rs\n--- src/lib.rs\n", diff("notes.md")));
+    write("ed.patch", format!("{}1,2c3\n", diff("notes.md")));
+    write("short.patch", "--- a/notes.md\n+++ b/notes.md\n@@ -1,5 +1,5 @@\n x\n".into());
     write("nameless.diff", "@@ -1 +1 @@\n-a\n+b\n".into());
     write("badquote.diff", "+++ \"b/x.rs\n".into());
     dir.to_string_lossy().into_owned()
@@ -76,6 +90,16 @@ fn a_clobber_or_both_streams_redirect_names_its_file() {
 }
 
 #[test]
+fn the_word_behind_a_duplication_is_read_whole() {
+    assert_eq!(redirects("echo x >&2\"x.rs\""), ["2x.rs"]);
+    assert!(redirects(r"echo $'it\'s' >x.rs").contains(&"x.rs".to_string()));
+    assert!(redirect_targets(r"echo $'it\'s' >x.rs", true, "bash").contains(&"x.rs".to_string()));
+    for harmless in ["echo x >&\"2\"", "bash -c \"make 2>&1\"", "(make 2>&1); ls"] {
+        assert!(redirects(harmless).is_empty(), "{harmless}");
+    }
+}
+
+#[test]
 fn a_bare_arrow_redirects_and_a_quoted_one_does_not() {
     assert_eq!(redirects("echo a=>x.rs"), ["x.rs"]);
     assert_eq!(redirects("echo a ->x.rs"), ["x.rs"]);
@@ -85,24 +109,31 @@ fn a_bare_arrow_redirects_and_a_quoted_one_does_not() {
 }
 
 #[test]
-fn glued_and_shortened_patch_options_are_read() {
+fn only_the_accepted_patch_options_are_read() {
     let dir = folder("patch-options");
-    for command in [
-        "patch -p1 -icode.diff",
-        "patch -p1 --input=code.diff",
-        "patch --inp code.diff --strip=1",
-        "patch -Np1 -i code.diff",
-    ] {
+    for command in ["patch -p1 -icode.diff", "patch -p1 --input=code.diff", "patch -Np1 -i code.diff"] {
         assert_eq!(patched(command, &dir), ["src/lib.rs"], "{command}");
     }
     assert_eq!(patched("patch -oout.rs notes.txt fix.diff", &dir), ["out.rs"]);
-    assert_eq!(patched("patch --outp=out.rs notes.txt", &dir), ["out.rs"]);
-    assert_eq!(patched("patch --frobnicate -p1 -i notes.diff", &dir), [UNREAD_PATH]);
-    assert_eq!(patched("git apply --frobnicate notes.diff", &dir), [UNREAD_PATH]);
-    assert_eq!(patched("git apply --stat --app code.diff", &dir), ["src/lib.rs"]);
-    assert_eq!(patched("git apply --che code.diff", &dir), ["src/lib.rs"]);
-    assert_eq!(patched("patch -p1 --dry -i code.diff", &dir), ["src/lib.rs"]);
-    for harmless in ["patch -p1 -inotes.diff","git apply --whitespace=nowarn -v notes.diff", "git apply --stat x.diff"] {
+    for command in [
+        "patch --inp code.diff -p1",
+        "patch --frobnicate -p1 -i notes.diff",
+        "git apply --frobnicate notes.diff",
+        "git apply --stat --app notes.diff",
+        "git apply --che notes.diff",
+        "git apply --check --no-apply notes.diff",
+        "patch -p1 --dry -i notes.diff",
+    ] {
+        assert_eq!(patched(command, &dir), [UNREAD_PATH], "{command}");
+    }
+    for harmless in [
+        "patch -p1 -inotes.diff",
+        "git apply --whitespace=nowarn -v notes.diff",
+        "git apply --stat x.diff",
+        "patch -p1 --dry-run -i x.diff",
+        "git apply git.patch --check",
+        "git am --continue",
+    ] {
         assert!(patched(harmless, &dir).is_empty(), "{harmless}");
     }
 }
@@ -123,11 +154,10 @@ fn a_patch_file_is_read_where_the_tool_opens_it() {
 #[test]
 fn spaced_and_quoted_header_names_are_read() {
     let dir = folder("patch-headers");
-    assert_eq!(patched("git apply spaced.diff", &dir), ["my file.rs"]);
+    assert!(patched("git apply spaced.diff", &dir).contains(&"my file.rs".to_string()));
     assert_eq!(patched("git apply quoted.diff", &dir), ["q\tb.rs"]);
     assert_eq!(patched("git apply nameless.diff", &dir), [UNREAD_PATH]);
     assert_eq!(patched("git apply badquote.diff", &dir), [UNREAD_PATH]);
-    assert!(patch_apply::patch_targets("+++ b/read me.md\n", 1.0).contains(&"read me.md".to_string()));
 }
 
 fn judged(command: &str) -> Option<String> {
@@ -154,7 +184,12 @@ fn a_forced_checkout_is_a_sweep_whatever_branch_it_makes() {
 #[test]
 fn a_restore_of_the_work_tree_is_judged_with_the_index_named_too() {
     let env = Env::from_process();
-    for command in ["git restore --staged --worktree x", "git restore -SW x", "git restore --staged --work x"] {
+    for command in [
+        "git restore --staged --worktree x",
+        "git restore -SW x",
+        "git restore --staged --work x",
+        "git restore --staged --w x",
+    ] {
         assert!(discards_blind(command, &env), "{command}");
         assert!(judged(command).is_some(), "{command}");
     }

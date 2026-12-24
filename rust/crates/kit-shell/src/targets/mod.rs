@@ -14,6 +14,7 @@ pub mod patch_apply;
 pub mod powershell_parameter;
 pub mod powershell_runs_code;
 pub mod printer_substitutions;
+mod quoting;
 pub mod redirect_targets;
 pub mod shell_copy_target;
 pub mod touch_place;

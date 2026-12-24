@@ -2,6 +2,7 @@
 
 pub mod git_call_policy;
 pub mod git_run_commands;
+pub mod git_safe_options;
 pub mod guard;
 pub mod heredoc_split;
 pub mod inert_code_body;

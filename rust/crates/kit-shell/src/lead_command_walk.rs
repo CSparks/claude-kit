@@ -71,17 +71,25 @@ pub fn command_tokens(text: &str) -> Vec<String> {
     kept
 }
 
-/// The command strings the lead command of a word list runs from its operands.
-fn runner_commands<'a>(tokens: &[String], shell: &'a str) -> Reading<'a> {
+/// The command strings the lead command of a word list runs from its operands. The words are read cleaned of grouping
+/// characters for their text, and as written for what an expansion hides.
+fn runner_commands<'a>(written: &[String], shell: &'a str) -> Reading<'a> {
+    let kept: Vec<&String> = written.iter().filter(|w| !cleaned(std::slice::from_ref(*w)).is_empty()).collect();
+    let tokens = cleaned(written);
+    let read = |name: &str, rest: &[String]| {
+        let mut found = reading(name, rest, shell, false);
+        found.unread |= reading(name, &kept[kept.len() - rest.len()..], shell, false).unread;
+        found
+    };
     let runs = |name: &str, rest: &[String]| {
-        let found = reading(name, rest, shell, false);
+        let found = read(name, rest);
         found.unread || !found.runs.is_empty()
     };
-    let Some(at) = lead_index(tokens, runs, &WalkOptions::default()) else { return Reading::default() };
+    let Some(at) = lead_index(&tokens, runs, &WalkOptions::default()) else { return Reading::default() };
     let rest = &tokens[at + 1..];
-    let found = reading(&command_name(&tokens[at]), rest, shell, false);
+    let found = read(&command_name(&tokens[at]), rest);
     match escaped_name(&tokens[at]) {
-        Some(name) if found.runs.is_empty() && !found.unread => reading(&name, rest, shell, false),
+        Some(name) if found.runs.is_empty() && !found.unread => read(&name, rest),
         _ => found,
     }
 }
@@ -165,7 +173,7 @@ pub struct NestedSegment<'a> {
 
 fn command_reading<'a>(text: &str, shell: &'a str) -> Reading<'a> {
     let joined = join_continued(text, shell);
-    let mut found = runner_commands(&cleaned(&command_tokens(&joined.text)), shell);
+    let mut found = runner_commands(&command_tokens(&joined.text), shell);
     found.unread |= joined.unread;
     found.runs.extend(substitutions(&joined.text, shell).into_iter().map(|text| RunText { text, shell }));
     found
@@ -266,7 +274,7 @@ fn walk<L: Lead>(text: &str, shell: &str, lead: &mut L, depth: usize) -> Vec<L::
     let mut unread = inner.cut;
     for part in unled {
         let joined = join_continued(part, shell);
-        let found = runner_commands(&cleaned(&command_tokens(&joined.text)), shell);
+        let found = runner_commands(&command_tokens(&joined.text), shell);
         unread |= found.unread || joined.unread;
         runs.extend(found.runs);
     }

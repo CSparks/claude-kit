@@ -7,8 +7,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::pattern;
+use super::quoting::quoted_positions;
 use crate::inert::shell_capable_code::is_shell_capable;
-use crate::js::{self, u, SPACE_CLASS};
+use crate::js::{self, SPACE_CLASS};
 use crate::shell_lexer::{lex, LexOptions, TokenKind};
 
 const TARGET_WINDOW: usize = 512;
@@ -19,11 +20,8 @@ static SPAN_OR_RUN: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(r#"^(?:"([^"]*)"|'([^']*)'|["']?((?:\\[{s}]|[^{s}"'|;&<>)`])+))"#))
 });
 static OPERATOR: LazyLock<Regex> = LazyLock::new(|| pattern(r">>?"));
-// `>&2`, `2>&1`, `>&-`, `>&3-`: a descriptor is duplicated, moved or closed, and no file is named.
-static DESCRIPTOR: LazyLock<Regex> = LazyLock::new(|| {
-    let s = SPACE_CLASS;
-    pattern(&format!(r#"^&[ \t]*(?:[0-9]+-?|-)(?:$|[{s}|;&<>)`"'])"#))
-});
+// `>&2`, `>&-`, `>&3-`: a descriptor is duplicated, closed or moved, and no file is named.
+static DESCRIPTOR: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:[0-9]+-?|-)$"));
 static NO_TARGET: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[|;&<>)`]"));
 static RAW_RUN: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"^[^{SPACE_CLASS}|;&<>)`]+")));
 static SUBSTITUTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\(|`"));
@@ -32,30 +30,30 @@ static INLINE_PROGRAM: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(r"^[{s}]*(?:node[{s}]+(?:-e|-p|--eval|--print)|python[0-9.]*[{s}]+-c)[{s}]+'([^']*)'"))
 });
 
-/// Which units of `text` stand inside quotes.
-fn quoted_positions(text: &[u16], bash_escapes: bool) -> Vec<bool> {
-    let mut quoted = vec![false; text.len() + 1];
-    let mut open = 0;
-    let mut i = 0;
-    while i < text.len() {
-        let c = text[i];
-        let quote = c == u(b'"') || c == u(b'\'');
-        quoted[i] = open != 0 || quote;
-        if bash_escapes && c == u(b'\\') && open != u(b'\'') {
-            quoted[i + 1] = true;
-            i += 2;
-            continue;
-        }
-        if open != 0 {
-            if c == open {
-                open = 0;
+/// The quote each unit stands in, zero outside: a unit is quoted only when it is so with `$'...'` read both as bash
+/// does and as a plain string.
+fn enclosing_quotes(text: &[u16], shell: &str) -> Vec<u16> {
+    let bash = shell == "bash";
+    let mut quoted = quoted_positions(text, bash, false);
+    if shell != "powershell" {
+        for (plain, escaped) in quoted.iter_mut().zip(quoted_positions(text, true, true)) {
+            if escaped == 0 {
+                *plain = 0;
             }
-        } else if quote {
-            open = c;
         }
-        i += 1;
     }
     quoted
+}
+
+/// True when the word behind `>&` is a descriptor. `quote` is the quote the operator stands in, which ends the word.
+/// A line the lexer cannot settle names a file.
+fn names_descriptor(behind: &str, quote: u16, shell: &str) -> bool {
+    let behind = behind.trim_start_matches([' ', '\t']);
+    let end = char::from_u32(quote.into()).filter(|c| *c != '\0').and_then(|c| behind.find(c));
+    let behind = &behind[..end.unwrap_or(behind.len())];
+    let lexed = lex(behind, LexOptions::shell(shell));
+    let word = lexed.tokens.iter().find(|t| t.kind == TokenKind::Word);
+    lexed.ambiguity.is_none() && word.is_some_and(|w| w.start == 0 && DESCRIPTOR.is_match(&w.value))
 }
 
 fn first_span(rest: &str) -> Option<String> {
@@ -103,13 +101,16 @@ fn inline_program_span(text: &str, shell: &str) -> (usize, usize) {
 
 /// The text behind an operator that names the file: past the `|` of `>|` and the `&` of `>&file`. `None` when the
 /// operator names no file.
-fn target_text(behind: &str) -> Option<&str> {
+fn target_text<'a>(behind: &'a str, quote: u16, shell: &str) -> Option<&'a str> {
     let rest = if let Some(rest) = behind.strip_prefix('|') {
         rest
-    } else if DESCRIPTOR.is_match(behind) {
-        return None;
+    } else if let Some(rest) = behind.strip_prefix('&') {
+        if names_descriptor(rest, quote, shell) {
+            return None;
+        }
+        rest
     } else {
-        behind.strip_prefix('&').unwrap_or(behind)
+        behind
     };
     Some(rest.trim_start_matches(js::is_space))
 }
@@ -117,17 +118,18 @@ fn target_text(behind: &str) -> Option<&str> {
 /// One target per redirect, a fallback adding more. With `outside_quotes` a `>` inside a quoted span is skipped. A `>`
 /// after `-` or `=` is an arrow only inside quotes or an inline program; bare, the shell redirects there.
 pub fn redirect_targets(text: &str, outside_quotes: bool, shell: &str) -> Vec<String> {
-    let quoted = quoted_positions(&js::units(text), shell == "bash");
+    let quoted = enclosing_quotes(&js::units(text), shell);
     let (from, to) = inline_program_span(text, shell);
     let mut out = Vec::new();
     for found in OPERATOR.find_iter(text) {
         let at = js::unit_index(text, found.start());
-        let inside = quoted.get(at) == Some(&true);
+        let quote = quoted.get(at).copied().unwrap_or_default();
+        let inside = quote != 0;
         let arrow = text[..found.start()].ends_with(['-', '=']) && found.len() == 1;
         if (inside && (outside_quotes || arrow)) || (at >= from && at < to) {
             continue;
         }
-        let Some(rest) = target_text(&text[found.end()..]) else { continue };
+        let Some(rest) = target_text(&text[found.end()..], quote, shell) else { continue };
         if rest.is_empty() || NO_TARGET.is_match(rest) {
             continue;
         }

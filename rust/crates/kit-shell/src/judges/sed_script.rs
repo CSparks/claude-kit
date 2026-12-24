@@ -30,11 +30,13 @@ pub(super) fn sed_writes(args: &[String]) -> bool {
             if "file".starts_with(name) {
                 return true;
             }
-            if "expression".starts_with(name) {
-                scripts.extend(value.or_else(|| words.next()));
-            } else if "line-length".starts_with(name) {
-                if value.is_none() {
-                    words.next();
+            if "expression".starts_with(name) || "line-length".starts_with(name) {
+                let held = value.or_else(|| words.next());
+                if held.is_some_and(|v| v.starts_with('-')) {
+                    return true;
+                }
+                if "expression".starts_with(name) {
+                    scripts.extend(held);
                 }
             } else if !LONG.iter().any(|known| known.starts_with(name)) {
                 return true;
@@ -42,12 +44,16 @@ pub(super) fn sed_writes(args: &[String]) -> bool {
         } else if let Some(cluster) = word.strip_prefix('-').filter(|c| !c.is_empty()) {
             for (at, flag) in cluster.char_indices() {
                 let attached = &cluster[at + flag.len_utf8()..];
-                let mut value = || if attached.is_empty() { words.next() } else { Some(attached) };
                 match flag {
                     'f' => return true,
-                    'e' => scripts.extend(value()),
-                    'l' => {
-                        value();
+                    'e' | 'l' => {
+                        let value = if attached.is_empty() { words.next() } else { Some(attached) };
+                        if value.is_some_and(|v| v.starts_with('-')) {
+                            return true;
+                        }
+                        if flag == 'e' {
+                            scripts.extend(value);
+                        }
                     }
                     c if SHORT.contains(c) => continue,
                     _ => return true,

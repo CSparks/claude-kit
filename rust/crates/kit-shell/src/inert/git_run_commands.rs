@@ -1,6 +1,7 @@
 //! The git subcommands that run a command the caller names. A gate that judges the file writes of a shell command must
 //! judge the command such a call runs as it would judge it typed alone.
 
+use super::git_safe_options::unlisted_option;
 use crate::command_lead::command_name;
 use crate::git_subcommand::{git_command, GitCommand};
 use crate::js;
@@ -123,9 +124,6 @@ const EXT_TRANSPORT: &str = "ext::";
 /// Letters of `git grep` that take the rest of their bundle as a value, so a later `O` is text.
 const GREP_VALUE_LETTERS: [char; 6] = ['e', 'f', 'A', 'B', 'C', 'm'];
 
-const SEND_EMAIL: [ProgramOption; 4] =
-    [option("to-cmd", 4), option("cc-cmd", 4), option("header-cmd", 8), option("sendmail-cmd", 10)];
-
 fn program_options(sub: &str) -> &'static [ProgramOption] {
     const UPLOAD: ProgramOption = option("upload-pack", 3);
     const RECEIVE: ProgramOption = option("receive-pack", 4);
@@ -137,7 +135,6 @@ fn program_options(sub: &str) -> &'static [ProgramOption] {
         "fetch-pack" | "ls-remote" => &[UPLOAD, EXEC],
         "push" | "send-pack" => &[RECEIVE, EXEC],
         "archive" => &[EXEC],
-        "send-email" => &SEND_EMAIL,
         _ => &[],
     }
 }
@@ -207,6 +204,8 @@ pub fn git_run_commands(git: &GitCommand, blind: bool) -> RunCommands {
             RunCommands::refused("git for-each-repo, which runs git in every repository a configuration key lists")
         }
         "filter-branch" => RunCommands::refused("git filter-branch, which runs shell filters over every commit"),
+        "send-email" => RunCommands::refused("git send-email, which runs the programs its options and configuration name"),
+        "hook" => RunCommands::refused("git hook, which runs a hook program"),
         "difftool" | "mergetool" if args.iter().any(|a| tool_flag(a)) => RunCommands::refused(format!(
             "git {sub} with a tool or command option, which runs a program git is not shown here"
         )),
@@ -223,6 +222,10 @@ pub fn git_run_commands(git: &GitCommand, blind: bool) -> RunCommands {
         }
         _ => RunCommands::default(),
     });
+    let mut found = found;
+    if let Some(option) = unlisted_option(sub, args).filter(|_| found.problem.is_empty()) {
+        found.problem = format!("git {sub} with the option {option}, not one known to run no program");
+    }
     if blind && (!found.texts.is_empty() || !found.problem.is_empty()) {
         let problem = if found.problem.is_empty() {
             format!("git {sub} runs a command and the quoting of this line cannot be trusted")

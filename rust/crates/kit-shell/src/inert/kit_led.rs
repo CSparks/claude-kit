@@ -7,7 +7,7 @@ use kit_base::Env;
 use kit_store::turn_state::TurnStore;
 
 use super::kit_runtime_script::is_kit_runtime_script;
-use super::move_lines_call::move_lines_call;
+use super::move_lines_call::{is_env_assignment, move_lines_call};
 use super::node_args::node_script_path;
 use super::own_q_call::own_q_call;
 use crate::command_lead::{command_name, from_command_word};
@@ -49,6 +49,13 @@ pub fn kit_led(segment: &str, call: &KitCall) -> bool {
         return false;
     }
     let text = from_command_word(segment);
+    // An assignment in front of a kit verb can change which program starts, or what it loads.
+    if shell_args(&segment[..segment.len() - text.len()]).iter().any(|w| is_env_assignment(w)) {
+        return false;
+    }
+    if shell_args(text).first().is_some_and(|w| is_env_assignment(w)) {
+        return false;
+    }
     if let Some(moved) = move_lines_call(text, call) {
         return moved.problem.is_empty();
     }

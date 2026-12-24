@@ -50,12 +50,6 @@ fn is_kit_script(path: &str, call: &KitCall) -> bool {
     matches!(parts[..], [copy, "scripts", SCRIPT] if is_sealed_copy_name(copy))
 }
 
-/// An assignment that changes which program the verb or `node` starts, or what it loads.
-fn redirects_the_verb(word: &str) -> bool {
-    let name = word.split_once('=').map_or("", |(name, _)| name).trim_end_matches('+').to_ascii_uppercase();
-    name == "PATH" || name == "BASH_ENV" || name.starts_with("NODE_") || name.starts_with("LD_")
-}
-
 /// The kit verb's arguments, something named like it, or `None` for any other command.
 fn read_call<'a>(words: &'a [String], call: &KitCall) -> Option<Read<'a>> {
     let name = name_of(&words[0]);
@@ -73,8 +67,10 @@ fn read_call<'a>(words: &'a [String], call: &KitCall) -> Option<Read<'a>> {
     })
 }
 
-fn is_env_assignment(word: &str) -> bool {
+/// `NAME=value` or `NAME+=value`.
+pub(super) fn is_env_assignment(word: &str) -> bool {
     let name = word.split_once('=').map_or("", |(name, _)| name);
+    let name = name.strip_suffix('+').unwrap_or(name);
     name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -88,7 +84,8 @@ pub fn move_lines_call(text: &str, call: &KitCall) -> Option<MoveCall> {
         return None;
     }
     let read = read_call(words, call)?;
-    let read = if all[..skip].iter().any(|w| redirects_the_verb(w)) { Read::Impostor } else { read };
+    // An assignment in front can change which program starts, or what it loads.
+    let read = if skip > 0 { Read::Impostor } else { read };
     let args = match read {
         Read::Impostor =>return Some(MoveCall { problem: NOT_THE_VERB.to_string(), paths: Vec::new() }),
         Read::Verb(args) => args,

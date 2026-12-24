@@ -7,6 +7,5 @@
     "feedsCode": "share 1 (differences_share1.json): segments and spans keep text that can reach a shell (KIT-T2283)",
     "redirectTargets": "stricter (KIT-D217): >| and >&file name their file, and a bare -> or => is a redirect",
     "substitutionBodies": "stricter (KIT-D217): a $'...' string's escaped quote does not hide a substitution",
-    "patchTargets": "stricter (KIT-D217): space-holding and quoted header names are read",
-    "patchApplyHits": "stricter (KIT-D217): glued and shortened options are read, and a missing patch file, unknown option or unreadable header is a hit"
+    "patchApplyHits": "stricter (KIT-D217): only accepted options and a git unified diff from a file, redirect or heredoc are read; anything else is an unread hit"
 }

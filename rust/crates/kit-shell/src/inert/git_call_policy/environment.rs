@@ -11,7 +11,7 @@ use super::{allowed_name, GitLine, ALLOWED_ENV_NAMES, ALLOWED_ENV_PREFIXES};
 use crate::command_leads::{data_blanked, without_data_segment_arguments};
 use crate::js::{self, SPACE_CLASS};
 use crate::lead_command_walk::NestedSegment;
-use crate::shell_segments::shell_args;
+use crate::shell_segments::shell_tokens;
 
 const BACKTRACK_LIMIT: usize = 100_000_000;
 /// `[\w-]`
@@ -159,28 +159,66 @@ fn assigned_name(word: &str) -> Option<&str> {
 
 /// Words a command may stand behind.
 const BEFORE_COMMAND: &[&str] = &["then", "do", "else", "elif", "if", "while", "until", "!", "{", "(", "time", "builtin", "command"];
-/// The options of `read`, `mapfile` and `readarray` whose next word is no variable name.
-const READ_VALUE_OPTIONS: &[&str] = &["-d", "-i", "-n", "-N", "-p", "-t", "-u", "-O", "-C", "-c"];
+/// The option letters of a builtin that reads into variables.
+struct ReadOptions {
+    flags: &'static str,
+    /// Letters that take a value which is no variable name.
+    values: &'static str,
+}
 
-fn read_names(args: &[String]) -> Vec<String> {
+/// `read -a` is left out of both: the word after it names an array, which is read as any other name.
+const READ: ReadOptions = ReadOptions { flags: "ersa", values: "dinNptu" };
+const MAPFILE: ReadOptions = ReadOptions { flags: "t", values: "dnOsuCc" };
+
+/// Every word of the call that could be a name, when its options cannot be read.
+fn possible_names(args: &[String]) -> Vec<String> {
+    args.iter().filter(|a| !a.starts_with('-')).cloned().collect()
+}
+
+fn read_names(args: &[String], options: &ReadOptions) -> Vec<String> {
     let mut names = Vec::new();
     let mut words = args.iter();
     while let Some(word) = words.next() {
-        if word.starts_with(['<', '>']) {
-            break;
-        }
-        if READ_VALUE_OPTIONS.contains(&word.as_str()) {
-            words.next();
-        } else if !word.starts_with('-') {
+        let Some(bundle) = word.strip_prefix('-').filter(|b| !b.is_empty() && *b != "-") else {
             names.push(word.clone());
+            continue;
+        };
+        for (at, letter) in bundle.char_indices() {
+            if options.values.contains(letter) {
+                if at + letter.len_utf8() == bundle.len() {
+                    words.next();
+                }
+                break;
+            }
+            if !options.flags.contains(letter) {
+                return possible_names(args);
+            }
         }
     }
     names
 }
 
+/// The words without each redirect and its target.
+fn without_redirects(tokens: Vec<String>) -> Vec<String> {
+    let mut words = Vec::with_capacity(tokens.len());
+    let mut target_next = false;
+    for token in tokens {
+        let operator = token.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
+        if operator.starts_with(['<', '>']) {
+            target_next = operator.trim_start_matches(['<', '>', '&', '|', '-']).is_empty();
+        } else if target_next {
+            target_next = false;
+        } else {
+            // A quoted word may be empty, and still takes its place.
+            words.push(token.replace(['"', '\''], ""));
+        }
+    }
+    words
+}
+
 /// The variables one command of its own sets or removes: a bare assignment, `read`, `unset`, `printf -v`, a loop.
 fn changed_names(text: &str) -> Vec<String> {
-    let words = shell_args(text);
+    let words = without_redirects(shell_tokens(text));
     let start = words.iter().position(|w| !BEFORE_COMMAND.contains(&w.as_str())).unwrap_or(words.len());
     let words = &words[start..];
     let prefix = words.iter().take_while(|w| assigned_name(w).is_some()).count();
@@ -188,7 +226,8 @@ fn changed_names(text: &str) -> Vec<String> {
         return words.iter().filter_map(|w| assigned_name(w)).map(str::to_string).collect();
     };
     match verb.as_str() {
-        "read" | "mapfile" | "readarray" => read_names(args),
+        "read" => read_names(args, &READ),
+        "mapfile" | "readarray" => read_names(args, &MAPFILE),
         "unset" => args.iter().filter(|a| !a.starts_with('-')).cloned().collect(),
         "printf" => match args.first().and_then(|a| a.strip_prefix("-v")) {
             Some("") => args.get(1).cloned().into_iter().collect(),

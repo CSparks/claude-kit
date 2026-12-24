@@ -132,7 +132,7 @@
 {"input":"cat <<'EOF' >(bash)\nrm x.rs\nEOF","functions":["blanked","inertText","nested","segments"],"why":"arguments stay where the command may not take them as data (KIT-T1528); every command string a shell runs is followed (KIT-T1528); text that may be handed on is kept: here-strings, heredocs in open constructs (KIT-T1528)"},
 {"input":"cat <<'EOF' \\\n| bash\nrm x.rs\nEOF","functions":["blanked","commandLeads","inertText","nested","segments"],"why":"a command word is read with its escapes resolved too (KIT-T1528); arguments stay where the command may not take them as data (KIT-T1528); every command string a shell runs is followed (KIT-T1528); text that may be handed on is kept: here-strings, heredocs in open constructs (KIT-T1528)"},
 {"input":"cat `cp a.txt src/b.rs`","functions":["git"],"why":"a subcommand is read past its quotes and escapes (KIT-T1528)"},
-{"input":"cd hooks | touch a","functions":["commandCwd"],"why":"a cd that may not have moved the shell is judged in the repository (KIT-T1528)"},
+{"input":"cd legacy/old && sed -i 's/1/2/' a.ts && cd ../..","functions":["commandCwd"],"why":"a cd that may not have moved the shell is judged in the repository (KIT-T1528)"},
 {"input":"cla\"\"ims --release a55dead0 --reason x","functions":["commandLeads"],"why":"a command word is read with its escapes resolved too (KIT-T1528)"},
 {"input":"cp 'src\\eval' \"$SP/x.bak\"","functions":["git"],"why":"a subcommand is read past its quotes and escapes (KIT-T1528)"},
 {"input":"cp `cat x`/y.rs out.rs","functions":["git"],"why":"a subcommand is read past its quotes and escapes (KIT-T1528)"},

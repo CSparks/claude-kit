@@ -9,6 +9,7 @@ use crate::js;
 const HARMLESS_VALUE_OPTIONS: [&str; 5] = ["-C", "--conditions", "--input-type", "--title", "--stack-trace-limit"];
 const BUILTIN_REPORTERS: [&str; 5] = ["dot", "junit", "lcov", "spec", "tap"];
 const CHECK_SHORT: &str = "-c";
+const TEST_FLAG: &str = "--test";
 const STDIN: &str = "-";
 const END_OF_OPTIONS: &str = "--";
 
@@ -21,15 +22,19 @@ static CODE_LOADING_LONG: LazyLock<Regex> =
 static CODE_LOADING_SHORT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[A-Za-z]*r"));
 static INLINE_LONG: LazyLock<Regex> = LazyLock::new(|| pattern(r"^--(?:eval|print)(?:=|$)"));
 static COMBINED_SHORT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[A-Za-z]+$"));
-static BOOLEAN_LONG: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"^--(?:no-|enable-|trace-)[A-Za-z0-9_-]+$|^--(?:check|harmony|expose-gc|preserve-symlinks|abort-on-uncaught-exception)$")
-});
+/// The flags that take no value and load no code, in exactly these spellings.
+const HARMLESS_FLAGS: [&str; 18] = [
+    "--check", "--no-warnings", "--no-deprecation", "--trace-warnings", "--trace-deprecation", "--trace-uncaught",
+    "--enable-source-maps", "--harmony", "--expose-gc", "--preserve-symlinks", "--abort-on-uncaught-exception",
+    "--pending-deprecation", "--no-experimental-fetch", "--test-only", "--test-force-exit",
+    "--experimental-strip-types", "--experimental-vm-modules", "--experimental-test-coverage",
+];
+/// The test-runner options whose value is data, taken attached or from the next word.
+const TEST_VALUE_OPTIONS: [&str; 5] =
+    ["--test-name-pattern", "--test-skip-pattern", "--test-concurrency", "--test-timeout", "--test-shard"];
 static SELF_CONTAINED_LONG: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"^--(?:conditions|input-type|title|stack-trace-limit|max-old-space-size|max-http-header-size)=")
 });
-static TEST_OPTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"^--test(?:=|$)"));
-static PLAIN_OPTION: LazyLock<Regex> =
-    LazyLock::new(|| pattern(&format!(r"^--[A-Za-z0-9_-]+(?:=[^{}]*)?$", js::SPACE_CLASS)));
 static TEST_SCRIPT: LazyLock<Regex> = LazyLock::new(|| pattern(r"\.[tT][eE][sS][tT]\.(?:[mM]?[jJ][sS]|[cC][jJ][sS])$"));
 static ANY_EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\.[A-Za-z0-9]+$"));
 
@@ -110,8 +115,8 @@ pub fn node_loaded_modules<S: AsRef<str>>(args: &[S]) -> Vec<String> {
                 }
             } else {
                 // Of node's short options only `-C`, `-r`, `-e` and `-p` take a value, each read elsewhere.
-                may_take_value = a.starts_with("--")
-                    && !(a.contains('=') || BOOLEAN_LONG.is_match(a) || TEST_OPTION.is_match(a));
+                may_take_value =
+                    a.starts_with("--") && !(a.contains('=') || HARMLESS_FLAGS.contains(&a) || a == TEST_FLAG);
             }
         }
         i += 1;
@@ -129,14 +134,14 @@ pub fn node_script_path<S: AsRef<str>>(args: &[S]) -> String {
             return args.get(i + 1).map_or_else(String::new, |s| s.as_ref().to_string());
         }
         if !a.starts_with('-') {
-            return a.to_string();
+            return if loads_later(&args[i + 1..]) { String::new() } else { a.to_string() };
         }
         if a == STDIN || is_node_inline_flag(a) || loads_code(a) {
             return String::new();
         }
         if HARMLESS_VALUE_OPTIONS.contains(&a) {
             i += 1;
-        } else if !(a == CHECK_SHORT || SELF_CONTAINED_LONG.is_match(a) || BOOLEAN_LONG.is_match(a)) {
+        } else if !(a == CHECK_SHORT || SELF_CONTAINED_LONG.is_match(a) || HARMLESS_FLAGS.contains(&a)) {
             return String::new();
         }
         i += 1;
@@ -159,6 +164,26 @@ fn writes_report_file<S: AsRef<str>>(args: &[S]) -> bool {
     })
 }
 
+/// How many further words a test run's option takes; `None` for an option not known to load no code.
+fn harmless_test_option(arg: &str) -> Option<usize> {
+    let (name, value) = arg.split_once('=').map_or((arg, None), |(n, v)| (n, Some(v)));
+    if (value.is_none() && HARMLESS_FLAGS.contains(&name)) || SELF_CONTAINED_LONG.is_match(arg) {
+        return Some(0);
+    }
+    // A reporter's name and destination are judged over the whole call.
+    let takes_value = TEST_VALUE_OPTIONS.contains(&name) || name.starts_with("--test-reporter");
+    takes_value.then(|| usize::from(value.is_none()))
+}
+
+/// True when any word of the call, before `--`, names code to load.
+fn loads_later<S: AsRef<str>>(args: &[S]) -> bool {
+    args.iter().map(AsRef::as_ref).enumerate().take_while(|&(_, a)| a != END_OF_OPTIONS).any(|(i, a)| {
+        let next = args.get(i + 1).map_or("", AsRef::as_ref);
+        let named = a.split_once('=').map_or(next, |(_, value)| value);
+        loads_code(a) || runner_module_builtins(a).is_some_and(|builtins| !builtins.contains(&named))
+    })
+}
+
 /// The test files a `node --test` or `node x.test.mjs` call runs; `None` for any other call.
 pub fn node_test_files<S: AsRef<str>>(args: &[S]) -> Option<Vec<String>> {
     let mut runner = false;
@@ -172,14 +197,14 @@ pub fn node_test_files<S: AsRef<str>>(args: &[S]) -> Option<Vec<String>> {
         if !a.starts_with('-') {
             break;
         }
-        if TEST_OPTION.is_match(a) {
+        if a == TEST_FLAG {
             runner = true;
-        } else if a == STDIN || is_node_inline_flag(a) || loads_code(a) || !PLAIN_OPTION.is_match(a) {
-            return None;
+        } else {
+            at += harmless_test_option(a)?;
         }
         at += 1;
     }
-    if !node_loaded_modules(args).is_empty() || writes_report_file(args) {
+    if loads_later(args) || writes_report_file(args) {
         return None;
     }
     let rest = args.get(at..).unwrap_or_default().iter().map(|a| a.as_ref().to_string());

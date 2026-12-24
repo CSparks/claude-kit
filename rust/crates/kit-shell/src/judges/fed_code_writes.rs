@@ -12,6 +12,7 @@ use crate::inert::inert_spans::{command_words, is_pipe, segments_of, LineSegment
 use crate::js;
 use crate::shell_lexer::{lex, LexOptions, Token};
 
+use super::interpreter_flags::{form_of, has_unknown_flag, Form};
 use super::{around, pattern};
 
 /// Whether one path is a source file.
@@ -30,10 +31,6 @@ static JOINED_NAME: LazyLock<Regex> = LazyLock::new(|| {
         s = js::SPACE_CLASS
     ))
 });
-// The flags with their code glued on: `-c'...'`, `--eval=...`.
-static NODE_ATTACHED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^--(?:eval|print)=((?s).+)$"));
-static PYTHON_ATTACHED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[BIuOEsSqb]*[cm]((?s).+)$"));
-static PERL_ATTACHED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[lnpaswW0-9]*[eE]((?s).+)$"));
 static SHELL: LazyLock<Regex> =LazyLock::new(|| pattern(r"(?i)^(?:bash|sh|zsh|dash)(?:\.exe)?$"));
 // Words that stand before a command word and run it.
 static WRAPPER: LazyLock<Regex> = LazyLock::new(|| {
@@ -41,12 +38,6 @@ static WRAPPER: LazyLock<Regex> = LazyLock::new(|| {
         r"^(?:env|command|exec|nohup|nice|sudo|time|timeout|then|do|else|[{{}}(!]|[0-9]+(?:\.[0-9]+)?[smhd]?|-{LINE}*|[A-Za-z_][A-Za-z0-9_]*={LINE}*)$"
     ))
 });
-// Per interpreter, the flags that bring its own program: what is piped in is then data.
-static NODE_PROGRAM: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:-e|-p|-pe|--eval|--print)$"));
-static PYTHON_PROGRAM: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[BIuOEsSqb]*[cm]$"));
-static PERL_PROGRAM: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[lnpaswW0-9]*[eE]$"));
-// Flags whose next word is their value, not a script.
-static VALUE_FLAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-(?:r|W|X|-require|-import|-loader)$"));
 static DASH_C: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-[A-Za-z0-9_]*c$"));
 static ESCAPED: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"\\{LINE}")));
 static QUOTED_PARTS: LazyLock<Regex> =
@@ -100,29 +91,6 @@ pub fn is_interpreter_word(name: &str) -> bool {
     INTERPRETER.is_match(name)
 }
 
-/// The flags that bring the interpreter's own program; `name` is an interpreter.
-pub fn own_program(name: &str) -> &'static Regex {
-    by_interpreter(name, [&NODE_PROGRAM, &PYTHON_PROGRAM, &PERL_PROGRAM])
-}
-
-/// The one of `[node, python, perl]` that goes with the interpreter `name`.
-fn by_interpreter(name: &str, [node, python, perl]: [&'static Regex; 3]) -> &'static Regex {
-    let starts = |head: &str| name.get(..head.len()).is_some_and(|h| h.eq_ignore_ascii_case(head));
-    if starts("node") {
-        node
-    } else if starts("py") {
-        python
-    } else {
-        perl
-    }
-}
-
-/// The code a flag of the interpreter `name` carries in its own word.
-pub fn attached_code<'a>(name: &str, word: &'a str) -> Option<&'a str> {
-    let found = by_interpreter(name, [&NODE_ATTACHED, &PYTHON_ATTACHED, &PERL_ATTACHED]);
-    found.captures(word).and_then(|c| c.get(1)).map(|code| code.as_str())
-}
-
 /// True when the code calls a method by a name it joins as it runs.
 pub fn joins_a_name(code: &str) -> bool {
     JOINED_NAME.is_match(code)
@@ -145,19 +113,19 @@ pub fn reads_program(words: &[&Token]) -> bool {
     if !INTERPRETER.is_match(&name) {
         return false;
     }
-    let brings = own_program(&name);
     let mut i = 0;
     while i < args.len() {
         let value = args[i].value.as_str();
         if value == "-" || value == "/dev/stdin" {
             return true;
         }
-        if brings.is_match(value) {
-            return false;
-        }
-        if VALUE_FLAG.is_match(value) {
-            i += 1;
-        } else if value != "}" && !value.starts_with('-') {
+        if value.starts_with('-') {
+            match form_of(&name, value) {
+                Form::Code { attached: None } => return false,
+                Form::Valued { attached: false } => i += 1,
+                _ => {}
+            }
+        } else if value != "}" {
             return false;
         }
         i += 1;
@@ -254,6 +222,13 @@ fn trigger(command: &str, shell: &str, is_source: IsSource, depth: usize) -> &'s
     }
     for (index, segment) in segments.iter().enumerate() {
         let words = from_runner(segment);
+        if let Some((lead, args)) = words.split_first() {
+            let name = interpreter_name(lead);
+            let values: Vec<&str> = args.iter().map(|arg| arg.value.as_str()).collect();
+            if INTERPRETER.is_match(&name) && has_unknown_flag(&name, &values) {
+                return "fed code goes to an interpreter option the check does not know";
+            }
+        }
         if !reads_program(&words) {
             continue;
         }

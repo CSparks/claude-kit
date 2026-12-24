@@ -13,9 +13,9 @@ use crate::inert::inert_spans::{segments_of, LineSegment};
 use crate::shell_lexer::{lex, LexOptions, Token, TokenKind};
 
 use super::fed_code_writes::{
-    attached_code, filled_in, from_runner, interpreter_name, is_interpreter_word, joins_a_name, judged, own_program,
-    reads_program, IsSource,
+    filled_in, from_runner, interpreter_name, is_interpreter_word, joins_a_name, judged, reads_program, IsSource,
 };
+use super::interpreter_flags::{form_of, Form};
 use super::pattern;
 use super::temp_argv_writes::temp_argv_proven;
 
@@ -39,14 +39,18 @@ fn handed_to<'a>(segment: &LineSegment<'a>, heredocs: &[HeredocBody]) -> Vec<Han
     if !is_interpreter_word(&name) {
         return Vec::new();
     }
+    let form = |arg: &Token| match arg.value.starts_with('-') {
+        true => form_of(&name, &arg.value).into_code(),
+        false => None,
+    };
     let mut handed: Vec<Handed> = args
         .iter()
         .filter_map(|arg| {
-            let code = attached_code(&name, &arg.value)?.to_string();
+            let code = form(arg)??;
             Some(Handed { name: name.clone(), code, filled: filled_in(&arg.raw), token: None })
         })
         .collect();
-    if let Some(flag) = args.iter().position(|arg| own_program(&name).is_match(&arg.value)) {
+    if let Some(flag) = args.iter().position(|arg| form(arg) == Some(None)) {
         handed.extend(args.get(flag + 1).map(|code| {
             Handed { name, code: code.value.clone(), filled: filled_in(&code.raw), token: Some(code) }
         }));
