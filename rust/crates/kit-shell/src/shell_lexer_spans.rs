@@ -1,7 +1,7 @@
 //! Where the multi-line spans the lexer reads end: heredoc bodies, PowerShell here-strings, and the substitutions inside
 //! a double-quoted string whose inner quotes a plain quote pairing would misread.
 
-use crate::js::{at, find, in_set, is, is_space_unit, slice, starts_with, u};
+use crate::js::{at, find, in_set, is, slice, starts_with, u};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Heredoc {
@@ -142,7 +142,7 @@ pub fn substitution_holds_quote(text: &[u16], at_index: usize, escape: u8) -> bo
             }
             continue;
         }
-        let comment_lead = at(text, j as isize - 1).is_some_and(|p| is_space_unit(p) || in_set(p, ";&|("));
+        let comment_lead = at(text, j as isize - 1).is_some_and(|p| in_set(p, " \t\n;&|("));
         if c == u(b'#') && comment_lead {
             match find(text, b'\n', j) {
                 Some(end) => j = end,

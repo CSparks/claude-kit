@@ -1,8 +1,11 @@
 //! The commands a shell line may run, read from the start of each piece, and the line with data arguments emptied.
 //! The line is cut on every operator whatever the quoting, so a command hidden behind an escaped quote leads its piece.
 
+use std::borrow::Cow;
+
 use crate::data_command::{is_data_command, is_env_assignment, is_inline_code};
 use crate::js;
+use crate::shell_options::{join_continued, unescaped};
 use crate::shell_segments::{blind_segments, segments, Segment};
 
 const CONTROL_WORDS: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "!", "{", "("];
@@ -97,6 +100,18 @@ pub fn without_inline_code(cmd: &str) -> String {
 
 /// Every command a line may run. `xargs` lists every later word as a lead, since its option values are not parsed.
 pub fn command_leads(cmd: &str) -> Vec<CommandLead> {
+    let mut leads = written_leads(cmd);
+    // The shell is unnamed, so continued lines are read both ways and only add leads.
+    for shell in ["bash", "powershell"] {
+        if let Cow::Owned(joined) = join_continued(cmd, shell) {
+            let more: Vec<_> = written_leads(&joined).into_iter().filter(|lead| !leads.contains(lead)).collect();
+            leads.extend(more);
+        }
+    }
+    leads
+}
+
+fn written_leads(cmd: &str) -> Vec<CommandLead> {
     let mut leads = Vec::new();
     for segment in blind_segments(cmd) {
         let words = words(&segment.text);
@@ -112,7 +127,10 @@ pub fn command_leads(cmd: &str) -> Vec<CommandLead> {
         if tool == "xargs" {
             leads.extend((at + 1..words.len()).map(|k| lead(k, name(words[k]))));
         } else {
+            // `r\m` may be `rm`: both readings lead.
+            let escaped = unescaped(words[at]).map(|plain| name(&plain)).filter(|plain| *plain != tool);
             leads.push(lead(at, tool));
+            leads.extend(escaped.map(|plain| lead(at, plain)));
         }
     }
     leads

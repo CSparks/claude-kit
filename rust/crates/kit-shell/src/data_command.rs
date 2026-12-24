@@ -1,6 +1,8 @@
 //! Whether a shell command is one whose quoted arguments and stdin are data, never code. Words are one command's words,
 //! env assignments allowed up front.
 
+use crate::shell_options::script_operand;
+
 const DATA_TOOLS: &[&str] =
     &["git", "gh", "cat", "tee", "t", "cap", "rem", "q", "wc", "sort", "jq", "echo", "printf", "cd", "head", "tail"];
 const SCRIPT_RUNNERS: [&str; 4] = ["node", "python", "python3", "py"];
@@ -54,7 +56,7 @@ pub fn is_data_command<S: AsRef<str>>(words: &[S]) -> bool {
     if !runner(&tool, &SCRIPT_RUNNERS) {
         return false;
     }
-    words[at + 1..].iter().map(AsRef::as_ref).find(|w| !w.starts_with('-')).is_some_and(|script| {
+    script_operand(&words[at + 1..]).is_some_and(|script| {
         let name = base_name(script).to_ascii_lowercase();
         SCRIPT_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
     })

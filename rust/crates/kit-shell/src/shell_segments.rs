@@ -77,7 +77,7 @@ fn without_comments(mut text: Vec<u16>, tokens: &[Token]) -> Vec<u16> {
 }
 
 pub fn segments(cmd: &str, shell: &str) -> Segments {
-    let text = inert_text(cmd);
+    let text = inert_text(cmd, shell);
     let lexed = lex(&text, LexOptions::shell(shell));
     let mut units = js::units(&text);
     if lexed.ambiguity.is_none() {

@@ -20,6 +20,7 @@ pub mod shell_cwd;
 pub mod shell_lexer;
 pub mod shell_lexer_rules;
 pub mod shell_lexer_spans;
+pub mod shell_options;
 pub mod shell_segments;
 pub mod source_path;
 pub mod substitution_unread;

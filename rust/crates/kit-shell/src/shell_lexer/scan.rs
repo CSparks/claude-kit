@@ -50,6 +50,8 @@ pub(super) struct State<'a> {
     word: Option<Word>,
     target: bool,
     escaped_to: Option<usize>,
+    /// The index after the closer of the last substitution: what stands there goes on with its word.
+    glued_at: Option<usize>,
     inert: Inert,
     pending: Vec<Heredoc>,
     line_start: usize,
@@ -65,8 +67,8 @@ impl<'a> State<'a> {
     pub(super) fn new(src: &'a [u16], rules: &'static Rules, blind: bool, spans: bool) -> Self {
         State {
             src, rules, blind, spans, tokens: Vec::new(), marks: Vec::new(), stack: Vec::new(), backtick: None,
-            quote: Quote::None, quote_at: 0, word: None, target: false, escaped_to: None, inert: Inert::None,
-            pending: Vec::new(), line_start: 0,
+            quote: Quote::None, quote_at: 0, word: None, target: false, escaped_to: None, glued_at: None,
+            inert: Inert::None, pending: Vec::new(), line_start: 0,
         }
     }
 

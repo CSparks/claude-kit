@@ -23,9 +23,14 @@ fn in_generated_dir(path: &str) -> bool {
     parts.any(|part| GENERATED_DIRS.contains(&part))
 }
 
+/// The path with forward slashes and its `.` and `..` resolved, so a climb out of a folder is not read as inside it.
+fn climbed(path: &str) -> String {
+    if path.is_empty() { String::new() } else { normalize(Style::Posix, &slashed(path)) }
+}
+
 /// A path under a build-output or vendored directory: nothing hand-authored lives there.
 pub fn is_generated_path(path: &str, env: &Env) -> bool {
-    in_generated_dir(&slashed(&to_path(path, env)))
+    in_generated_dir(&climbed(&to_path(path, env)))
 }
 
 /// A path under the temp directory or /tmp, in either spelling of a Windows path; a `..` climb is resolved first.
@@ -37,7 +42,7 @@ pub fn is_temp_path(path: &str, env: &Env) -> bool {
 
 /// A hand-authored source path: not temp, build output or a vendored tree.
 pub fn is_source_path(path: &str, env: &Env) -> bool {
-    let p = expand_short_names(&slashed(&to_path(path, env)));
+    let p = climbed(&expand_short_names(&slashed(&to_path(path, env))));
     let source = p.rsplit_once('.').is_some_and(|(_, ext)| SOURCE_EXT.split('|').any(|e| ext.eq_ignore_ascii_case(e)));
     source && !in_generated_dir(&p) && !p.starts_with("/dev/") && !is_temp_path(&p, env)
 }

@@ -58,9 +58,12 @@ impl State<'_> {
             self.pending.extend(heredoc_delimiter(src, i));
         }
         let block = rules.block_comments && prev == Some(u(b'<'));
-        let word_start = prev.is_none_or(|p| js::is_space_unit(p) || js::in_set(p, ";&|()"))
-            || (rules.backtick && prev == Some(u(b'`')))
-            || block;
+        // Only PowerShell ends a word at a blank outside ASCII.
+        let powershell = rules.doubled;
+        let blank = |p: u16| js::in_set(p, " \t\n") || (powershell && js::is_space_unit(p));
+        let new_word = prev.is_none_or(|p| blank(p) || js::in_set(p, ";&|()"))
+            || (rules.backtick && prev == Some(u(b'`')));
+        let word_start = (new_word && self.glued_at != Some(i)) || block;
         if src[i] != u(b'#') || !word_start || escaped_at(src, i as isize - 1, rules.escape) {
             return;
         }
@@ -92,7 +95,9 @@ impl State<'_> {
 
     pub(super) fn close(&mut self, i: usize) -> usize {
         let spanned = self.in_span();
-        self.stack.pop();
+        if self.stack.pop().is_some_and(|opened| opened.op != "(") {
+            self.glued_at = Some(i + 1);
+        }
         if spanned {
             self.add(i, i + 1, &[u(b')')]);
         } else {
@@ -109,6 +114,9 @@ impl State<'_> {
             self.add(i, i + 1, &[u(b'`')]);
         }
         self.backtick = opening.then_some(i);
+        if !opening {
+            self.glued_at = Some(i + 1);
+        }
         if opening && self.spans {
             self.add(i, i + 1, &[u(b'`')]);
         } else if !spanned || !self.spans {

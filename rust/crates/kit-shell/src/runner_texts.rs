@@ -1,6 +1,7 @@
 //! The command strings a command runs from its own operands: a shell's `-c` string, `eval`, `su -c`, every clause of a
 //! `find -exec`, the remote command of `ssh`, the string of a `trap`, `builds --run`.
 
+use crate::shell_options::{is_c_cluster, powershell_command, shell_command};
 use crate::shell_segments::dequoted;
 
 /// A command string and the shell it is written for.
@@ -17,36 +18,12 @@ fn one_of(word: &str, names: &[&str]) -> bool {
     names.iter().any(|name| word.eq_ignore_ascii_case(name))
 }
 
-/// `-` then letters, one of them `c`.
-fn is_c_cluster(word: &str) -> bool {
-    word.strip_prefix('-').is_some_and(|l| l.contains('c') && l.bytes().all(|b| b.is_ascii_alphabetic()))
-}
-
-fn is_ps_name(name: &str) -> bool {
-    one_of(name, &["pwsh", "powershell"])
-}
-
-/// Where the command text a shell runs begins in `rest`: after `-c`, `-Command` or `eval`.
-fn inner_start<S: AsRef<str>>(name: &str, rest: &[S]) -> Option<usize> {
-    if name.eq_ignore_ascii_case("eval") {
-        return Some(0);
-    }
-    if one_of(name, &["bash", "sh", "zsh", "dash", "ksh", "ash"]) {
-        let mut i = 0;
-        while i < rest.len() && rest[i].as_ref().starts_with('-') {
-            let word = rest[i].as_ref();
-            if is_c_cluster(word) {
-                return (i + 1 < rest.len()).then_some(i + 1);
-            }
-            if word == "-o" || word == "-O" {
-                i += 1;
-            }
-            i += 1;
-        }
-        return None;
-    }
-    let flag = rest.iter().position(|w| one_of(w.as_ref(), &["-c", "-command"]));
-    flag.filter(|at| is_ps_name(name) && at + 1 < rest.len()).map(|at| at + 1)
+/// The strings a command runs, and whether an option or operand stood in a form not modelled.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reading<'a> {
+    pub runs: Vec<RunText<'a>>,
+    /// A caller refuses the command.
+    pub unread: bool,
 }
 
 fn join<S: AsRef<str>>(words: &[S]) -> String {
@@ -104,6 +81,24 @@ pub fn ssh_host_index<S: AsRef<str>>(rest: &[S]) -> Option<usize> {
 /// The strings `name` runs from its operands `rest`. With `blind` (words cut on whitespace and quotes) a string operand
 /// arrives as several words, so every word after the lead is taken.
 pub fn runner_texts<'a, S: AsRef<str>>(name: &str, rest: &[S], shell: &'a str, blind: bool) -> Vec<RunText<'a>> {
+    reading(name, rest, shell, blind).runs
+}
+
+/// [`runner_texts`] with whether the command line was read whole.
+pub fn reading<'a, S: AsRef<str>>(name: &str, rest: &[S], shell: &'a str, blind: bool) -> Reading<'a> {
+    let (operand, runs_in) = if one_of(name, &["bash", "sh", "zsh", "dash", "ksh", "ash"]) {
+        (shell_command(rest, blind), "bash")
+    } else if one_of(name, &["pwsh", "powershell"]) {
+        (powershell_command(rest, blind), "powershell")
+    } else {
+        return Reading { runs: other_runs(name, rest, shell, blind), unread: false };
+    };
+    // An unread command still hands its operands over, so their text is judged.
+    let text = operand.text.or_else(|| operand.unread.then(|| join(rest)));
+    Reading { runs: text.map(|text| RunText { text, shell: runs_in }).into_iter().collect(), unread: operand.unread }
+}
+
+fn other_runs<'a, S: AsRef<str>>(name: &str, rest: &[S], shell: &'a str, blind: bool) -> Vec<RunText<'a>> {
     let whole = |words: &[S]| match words {
         [one] if !blind => dequoted(one.as_ref()),
         _ => join(words),
@@ -136,28 +131,19 @@ pub fn runner_texts<'a, S: AsRef<str>>(name: &str, rest: &[S], shell: &'a str, b
         };
     }
     if one_of(name, &["su", "runuser"]) {
+        if let Some(glued) = rest.iter().find_map(|w| w.as_ref().strip_prefix("--command=")) {
+            return bash(dequoted(glued));
+        }
         let flag = rest.iter().position(|w| w.as_ref() == "--command" || is_c_cluster(w.as_ref()));
         return match flag.filter(|at| at + 1 < rest.len()) {
             Some(at) => bash(whole(&rest[at + 1..if blind { rest.len() } else { at + 2 }])),
             None => Vec::new(),
         };
     }
-    let Some(start) = inner_start(name, rest) else { return Vec::new() };
-    let operands = &rest[start..];
-    let is_eval = name.eq_ignore_ascii_case("eval");
-    let text = if blind {
-        join(operands)
-    } else if is_eval {
-        operands.iter().map(|w| dequoted(w.as_ref())).collect::<Vec<_>>().join(" ")
-    } else {
-        operands.first().map_or_else(String::new, |w| dequoted(w.as_ref()))
-    };
-    let shell = if is_ps_name(name) {
-        "powershell"
-    } else if is_eval {
-        shell
-    } else {
-        "bash"
-    };
+    if !name.eq_ignore_ascii_case("eval") {
+        return Vec::new();
+    }
+    let text =
+        if blind { join(rest) } else { rest.iter().map(|w| dequoted(w.as_ref())).collect::<Vec<_>>().join(" ") };
     vec![RunText { text, shell }]
 }

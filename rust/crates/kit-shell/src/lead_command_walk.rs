@@ -8,9 +8,10 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use crate::backtick_span::backtick_span;
-use crate::command_lead::{command_name, lead_index, WalkOptions};
+use crate::command_lead::{command_name, escaped_name, lead_index, WalkOptions};
 use crate::js::{self, u, SPACE_CLASS};
-use crate::runner_texts::{runner_texts, RunText};
+use crate::runner_texts::{reading, Reading, RunText};
+use crate::shell_options::join_continued;
 use crate::shell_segments::{segments, shell_args, shell_tokens};
 use crate::substitution_unread::unread_span;
 
@@ -71,11 +72,17 @@ pub fn command_tokens(text: &str) -> Vec<String> {
 }
 
 /// The command strings the lead command of a word list runs from its operands.
-fn runner_commands<'a>(tokens: &[String], shell: &'a str) -> Vec<RunText<'a>> {
-    let runs = |name: &str, rest: &[String]| !runner_texts(name, rest, shell, false).is_empty();
-    match lead_index(tokens, runs, &WalkOptions::default()) {
-        Some(at) => runner_texts(&command_name(&tokens[at]), &tokens[at + 1..], shell, false),
-        None => Vec::new(),
+fn runner_commands<'a>(tokens: &[String], shell: &'a str) -> Reading<'a> {
+    let runs = |name: &str, rest: &[String]| {
+        let found = reading(name, rest, shell, false);
+        found.unread || !found.runs.is_empty()
+    };
+    let Some(at) = lead_index(tokens, runs, &WalkOptions::default()) else { return Reading::default() };
+    let rest = &tokens[at + 1..];
+    let found = reading(&command_name(&tokens[at]), rest, shell, false);
+    match escaped_name(&tokens[at]) {
+        Some(name) if found.runs.is_empty() && !found.unread => reading(&name, rest, shell, false),
+        _ => found,
     }
 }
 
@@ -115,20 +122,24 @@ pub fn substitutions(text: &str, shell: &str) -> Vec<String> {
     let escape = if bash { u(b'\\') } else { u(b'`') };
     let mut found = Vec::new();
     let mut quote = 0u16;
+    // A `$'...'` string reads its backslashes, so `\'` does not close it.
+    let mut ansi = false;
     let mut i = 0;
     while i < text.len() {
         let c = text[i];
         let opens = text.get(i + 1) == Some(&u(b'('));
-        if c == escape && quote != u(b'\'') {
+        if c == escape && (quote != u(b'\'') || ansi) {
             i += 1;
         } else if quote == u(b'\'') {
             if c == quote {
                 quote = 0;
+                ansi = false;
             }
         } else if quote != 0 && c == quote {
             quote = 0;
         } else if quote == 0 && (c == u(b'"') || c == u(b'\'')) {
             quote = c;
+            ansi = bash && c == u(b'\'') && js::at(&text, i as isize - 1) == Some(u(b'$'));
         } else if opens && (c == u(b'$') || (bash && quote == 0 && (c == u(b'<') || c == u(b'>')))) {
             let end = closing_paren(&text, i + 2, bash);
             found.push(js::string(js::slice(&text, i + 2, end)));
@@ -148,20 +159,29 @@ pub struct NestedSegment<'a> {
     pub text: String,
     pub after: &'static str,
     pub shell: &'a str,
+    /// What it runs was not all read: past the nesting limit, or a form not modelled. A caller refuses.
+    pub cut: bool,
+}
+
+fn command_reading<'a>(text: &str, shell: &'a str) -> Reading<'a> {
+    let text = join_continued(text, shell);
+    let mut found = runner_commands(&cleaned(&command_tokens(&text)), shell);
+    found.runs.extend(substitutions(&text, shell).into_iter().map(|text| RunText { text, shell }));
+    found
 }
 
 /// The command texts one segment runs: its lead command's operand strings and every substitution, each with its shell.
 pub fn command_runs<'a>(text: &str, shell: &'a str) -> Vec<RunText<'a>> {
-    let mut runs = runner_commands(&cleaned(&command_tokens(text)), shell);
-    runs.extend(substitutions(text, shell).into_iter().map(|text| RunText { text, shell }));
-    runs
+    command_reading(text, shell).runs
 }
 
 fn nest<'a>(text: &str, shell: &'a str, depth: usize, out: &mut Vec<NestedSegment<'a>>) {
     for segment in segments(text, shell).parts {
-        let runs = if depth >= MAX_NESTING { Vec::new() } else { command_runs(&segment.text, shell) };
-        out.push(NestedSegment { text: segment.text, after: segment.after, shell });
-        for run in runs {
+        let found = command_reading(&segment.text, shell);
+        let too_deep = depth >= MAX_NESTING;
+        let cut = found.unread || (too_deep && !found.runs.is_empty());
+        out.push(NestedSegment { text: segment.text, after: segment.after, shell, cut });
+        for run in found.runs.into_iter().filter(|_| !too_deep) {
             nest(&run.text, run.shell, depth + 1, out);
         }
     }
@@ -190,7 +210,8 @@ pub trait Lead {
     fn is_lead(&self, name: &str, rest: &[String]) -> bool;
     /// The hits of the command found; `words` start at the command word.
     fn hits_of(&mut self, words: &[String], call: &Call) -> Vec<Self::Hit>;
-    /// The hits of a segment with too much in its groups to read.
+    /// The hits of a segment not read whole: too much in its groups, commands nested past [`MAX_NESTING`], or an option
+    /// not modelled. A caller that refuses on doubt answers one.
     fn too_many(&mut self, _call: &Call) -> Vec<Self::Hit> {
         Vec::new()
     }
@@ -198,8 +219,16 @@ pub trait Lead {
 
 /// The word index of the command in `text`, and its hits.
 fn call_hits<L: Lead>(text: &str, shell: &str, lead: &mut L) -> (Option<usize>, Vec<L::Hit>) {
-    let words = cleaned(&shell_args(&without_redirects(text)));
+    let mut words = cleaned(&shell_args(&without_redirects(&join_continued(text, shell))));
     let at = lead_index(&words, |name, rest| lead.is_lead(name, rest), &WalkOptions::default());
+    // A command found by its escaped reading is handed over by that name.
+    if let Some(at) = at {
+        if !lead.is_lead(&command_name(&words[at]), &words[at + 1..]) {
+            if let Some(name) = escaped_name(&words[at]) {
+                words[at] = name;
+            }
+        }
+    }
     let hits = match at {
         Some(at) => lead.hits_of(&words[at..], &Call { text, lead: &words[..at], shell }),
         None => Vec::new(),
@@ -232,16 +261,21 @@ fn walk<L: Lead>(text: &str, shell: &str, lead: &mut L, depth: usize) -> Vec<L::
             unled.push(part);
         }
     }
-    if inner.cut {
+    let mut runs: Vec<RunText> = Vec::new();
+    let mut unread = inner.cut;
+    for part in unled {
+        let found = runner_commands(&cleaned(&command_tokens(&join_continued(part, shell))), shell);
+        unread |= found.unread;
+        runs.extend(found.runs);
+    }
+    runs.extend(substitutions(text, shell).into_iter().map(|text| RunText { text, shell }));
+    if unread || (depth >= MAX_NESTING && !runs.is_empty()) {
         let more = lead.too_many(&Call { text: "", lead: &[], shell });
         add_distinct(&mut own, more);
     }
     if depth >= MAX_NESTING {
         return own;
     }
-    let mut runs: Vec<RunText> =
-        unled.iter().flat_map(|part| runner_commands(&cleaned(&command_tokens(part)), shell)).collect();
-    runs.extend(substitutions(text, shell).into_iter().map(|text| RunText { text, shell }));
     for run in runs {
         for segment in segments(&run.text, run.shell).parts {
             let hits = walk(&segment.text, run.shell, lead, depth + 1);

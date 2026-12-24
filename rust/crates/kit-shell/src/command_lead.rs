@@ -1,6 +1,7 @@
 //! Which word leads a shell command once wrappers and grouping words are skipped.
 
 use crate::js;
+use crate::shell_options::unescaped;
 
 const WRAPPERS: &[&str] = &[
     "sudo", "doas", "env", "command", "exec", "nohup", "time", "nice", "ionice", "timeout", "stdbuf", "xargs",
@@ -94,6 +95,11 @@ fn is_number(word: &str) -> bool {
     }
 }
 
+/// The command name a word reads as with its escapes resolved, when that differs from [`command_name`].
+pub fn escaped_name(word: &str) -> Option<String> {
+    unescaped(word).map(|plain| command_name(&plain))
+}
+
 fn is_wrapper(name: &str) -> bool {
     WRAPPERS.iter().any(|w| name.eq_ignore_ascii_case(w))
 }
@@ -110,9 +116,18 @@ fn walk<S: AsRef<str>>(
     let mut owed_unless_flag = false;
     for (i, word) in words.iter().enumerate() {
         let word = word.as_ref();
-        let name = command_name(word);
+        let mut name = command_name(word);
         if matches(&name, &words[i + 1..]) {
             return Some(i);
+        }
+        // Either reading may be the command: the path reading, or the one with its escapes resolved.
+        if let Some(plain) = escaped_name(word) {
+            if matches(&plain, &words[i + 1..]) {
+                return Some(i);
+            }
+            if is_wrapper(&plain) {
+                name = plain;
+            }
         }
         if RESERVED.contains(&word) {
             continue;

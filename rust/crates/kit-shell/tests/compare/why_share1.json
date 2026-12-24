@@ -1,0 +1,19 @@
+{
+  "lex": "no comment opens straight after a substitution (KIT-T1528)",
+  "lexFlat": "no comment opens straight after a substitution (KIT-T1528)",
+  "groupBodies": "no comment opens straight after a substitution (KIT-T1528)",
+  "segments": "text that may be handed on is kept: here-strings, heredocs in open constructs (KIT-T1528)",
+  "inertText": "text that may be handed on is kept: here-strings, heredocs in open constructs (KIT-T1528)",
+  "blanked": "arguments stay where the command may not take them as data (KIT-T1528)",
+  "dataCommand": "an interpreter option not modelled makes the command not data (KIT-T1528)",
+  "runnerTexts": "shell and PowerShell options are read as those shells read them (KIT-T1528)",
+  "nested": "every command string a shell runs is followed (KIT-T1528)",
+  "leadHits": "continued lines, escapes and command strings are read (KIT-T1528)",
+  "leadIndex": "a command word is read with its escapes resolved too (KIT-T1528)",
+  "commandLeads": "a command word is read with its escapes resolved too (KIT-T1528)",
+  "commandCwd": "a cd that may not have moved the shell is judged in the repository (KIT-T1528)",
+  "sourcePath": "`..` is resolved before the build-folder check (KIT-T1528)",
+  "git": "a subcommand is read past its quotes and escapes (KIT-T1528)",
+  "substitutions": "an escaped quote does not close a `$'...'` string (KIT-T1528)",
+  "lands": "a path ending in a dot is the existing folder to Windows, so it is judged inside (KIT-T2283)"
+}
