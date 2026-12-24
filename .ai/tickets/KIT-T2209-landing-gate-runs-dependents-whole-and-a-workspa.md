@@ -71,3 +71,5 @@ Train window test fix (supersedes the handoff above): train-window.test.mjs now 
 - [2026-12-24 01:34] (landed) 54832add The train window test runs on a clock it owns, so machine speed decides nothing (implements KIT-T2209)
 - [2026-12-24 01:36] (landed) 1fb65b2c Ticket note: the train window failure's timing cause is inferred (implements KIT-T2209)
 - [2026-12-24 05:50] (comment) @claude: Humanoid Generator is out of the remaining work (KIT-D212). Left: the standing-rules wording, blocked by another session's uncommitted edits to rule-block.mjs.
+- [2026-12-24 05:51] (landed) 7767f6c2 Record that Humanoid Generator is being dropped (KIT-D212, implements KIT-T2209)
+- [2026-12-24 06:36] (comment) @claude: Live: runtime 5cff44a2 contains 1fb65b2c, so both parts of the commit gate are published. Only the standing-rules wording is left.

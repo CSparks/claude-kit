@@ -29,8 +29,11 @@ first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a
 
 ## Notes
 Built as a rider on the prompt carrier every open session runs: hooks/reply-shape-notice.mjs puts one line in context on every main-thread prompt, task notifications included: first line answers the last question, no headings, about the project line ceiling (8 by default) as a soft one, commit lists to the ticket or a file. Silent for a subagent, an asked-to-expand or slash-command prompt, a closing-reply exclusion and a folder without a store. The gate is unchanged. Commit 0658489d, published. Tests: reply-shape-notice 12 (5 failed before), closing-reply-gate 47, riders 17 passed. A mid-turn interim message written long after the prompt gets the line only through that prompt.
+### comment #1 [2026-12-24 06:34] @claude
+Same shape again 2026-12-23, claude-kit main thread: a closing reply with bold section headings, sent without the q gates reply --draft dry run. The closing-reply Stop check refused it and it was rewritten.
 
 ## History
 - [2026-12-15 03:27] (created) bug — Process failure: coordinator sent a sectioned interim reply with headings whose first line did not answer the maintainer's question…
 - [2026-12-15 04:38] (landed) 0658489d reply-shape-notice: every prompt states the closing-reply shape before the reply is written (implements KIT-T1944)
 - [2026-12-15 04:38] (status) todo → review
+- [2026-12-24 06:34] (comment) @claude: Same shape again 2026-12-23, claude-kit main thread: a closing reply with bold section headings, sent without the q gate (full comment #1 in ## Notes)
