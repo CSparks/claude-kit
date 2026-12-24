@@ -48,11 +48,28 @@ fn base_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or("")
 }
 
+fn name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+/// True when the line holds `needle` as a whole name, so run `j-1-a` is not read out of `j-1-ab`. A JSON `\n`, `\r` or `\t`
+/// before it ends the word ahead.
+fn names(line: &str, needle: &str) -> bool {
+    line.match_indices(needle).any(|(at, _)| {
+        let ahead = &line[..at];
+        let starts = match ahead.chars().next_back() {
+            Some('n' | 'r' | 't') => ahead[..ahead.len() - 1].ends_with('\\'),
+            last => !last.is_some_and(name_char),
+        };
+        starts && !line[at + needle.len()..].chars().next().is_some_and(name_char)
+    })
+}
+
 fn transcript_mentions(row: &Value, needles: &[&str], since: &str, env: &Env) -> bool {
     transcript_paths(row, &claude_home(env)).iter().any(|path| {
         let Ok(bytes) = fs::read(path) else { return false };
         String::from_utf8_lossy(&bytes).split('\n').any(|line| {
-            needles.iter().any(|needle| line.contains(needle))
+            needles.iter().any(|needle| names(line, needle))
                 && serde_json::from_str::<Value>(line).is_ok_and(|entry| after(&text_or_empty(entry.get("timestamp")), since))
         })
     })

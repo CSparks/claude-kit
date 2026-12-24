@@ -5,6 +5,8 @@ pub mod bill_of_work;
 pub mod dispatch_target;
 pub mod generic_stems;
 pub mod handback_seen;
+#[cfg(test)]
+mod holes;
 mod js;
 pub mod orphan_shells;
 pub mod process_failure_filings;

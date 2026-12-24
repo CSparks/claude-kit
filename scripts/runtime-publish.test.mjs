@@ -201,15 +201,17 @@ ok('keep prunes older sha directories once nothing pins them', shaDirs().length 
   bystander.kill();
 
   // KIT-T2299: a folder is matched as whole path parts, never as the start of a longer name.
-  const lines = ['node /r/abc/t.mjs', 'node "/r/abc" x', "node '/r/abc'", 'node /r/abc', 'node /r/abc\\t.mjs', 'node /r/abc’ x'];
+  const lines = ['node /r/abc/t.mjs', 'node "/r/abc" x', "node '/r/abc'", 'node /r/abc', 'node /r/abc\\t.mjs', 'node /r/abc’ x', 'node /r/abc --watch', 'node /r/abc\tx'];
+  // JavaScript has no POSIX bracket class: the literal backslash stays and the class becomes its white space.
+  const compiled = (pattern) => new RegExp(pattern.replace('\\[:space:]', '\\\\\\s'), 'i');
   const others = ['node /r/abc1/t.mjs', 'node /r/abc-old', 'node /r/abc.bak/t.mjs', 'node /r/ab', 'node /r/axc'];
   for (const platform of ['win32', 'linux']) {
     const [pattern] = stopPatterns(['/r/abc/'], platform);
-    const names = (line) => new RegExp(pattern.replace('[:space:]', '\\s'), 'i').test(line);
+    const names = (line) => compiled(pattern).test(line);
     ok(`${platform}: every command line naming the folder matches`, lines.every(names));
     ok(`${platform}: a folder whose name begins like it never matches`, !others.some(names));
     const [dotted] = stopPatterns(['/r/a.c (1)'], platform);
-    ok(`${platform}: pattern characters in a folder name are literal`, new RegExp(dotted.replace('[:space:]', '\\s')).test('x /r/a.c (1)/f') && !new RegExp(dotted.replace('[:space:]', '\\s')).test('x /r/abc 1/f'));
+    ok(`${platform}: pattern characters in a folder name are literal`, compiled(dotted).test('x /r/a.c (1)/f') && !compiled(dotted).test('x /r/abc 1/f'));
     ok(`${platform}: an empty folder or a bare separator matches nothing`, stopPatterns(['', '/', '\\'], platform).length === 0);
   }
   const sleeper = (dir) => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', dir], { stdio: 'ignore', windowsHide: true });

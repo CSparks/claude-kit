@@ -15,6 +15,7 @@ import { questionsKey, summaryShownAsText, shownNote } from '../../../../../hook
 import { orphanLines, projectSlug } from '../../../../../hooks/orphan-shells.mjs';
 import { sameTree, rowSharesTree } from '../../../../../hooks/dispatch-target.mjs';
 import { readQueued } from '../../../../../hooks/lib/queued-dispatch.mjs';
+import { stopPatterns } from '../../../../../scripts/runtime-publish-guard.mjs';
 import { pendingFilings } from '../../../../../hooks/lib/process-failure-filings.mjs';
 
 const cases = {
@@ -45,6 +46,7 @@ const cases = {
   orphanLines: (rows) => orphanLines(rows),
   slug: (root) => projectSlug(root),
   tree: (a, b, row) => [sameTree(a, b), rowSharesTree(row, b)],
+  stopPatterns: (dirs, platform) => stopPatterns(dirs, platform),
   queued: (root) => readQueued(root),
   filings: (session) => pendingFilings(session),
 };

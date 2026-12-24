@@ -13,22 +13,43 @@ use crate::js::pattern;
 const SCRATCH_RM_RETRIES: u64 = 10;
 const SCRATCH_RM_DELAY_MS: u64 = 300;
 
-fn ps_quoted(dir: &str) -> String {
-    format!("'{}'", dir.replace('\'', "''"))
-}
+/// What may follow a folder on a command line that names it: a separator, a quote, white space or the end. The curly quotes
+/// count because PowerShell reads them as quotes.
+const WIN_END: &str = r"(?=$|[\\/\s\x22\x27\u2018-\u201f])";
+const POSIX_END: &str = r#"([/\[:space:]"']|‘|’|‚|‛|“|”|„|‟|$)"#;
+const REGEX_SPECIAL: &str = r"\^$.|?*+(){[";
 
-fn win_stop(dirs: &[String], own_pid: u32) -> String {
-    let list = dirs.iter().map(|d| ps_quoted(d)).collect::<Vec<_>>().join(", ");
-    format!("$ds = @({list}); Get-CimInstance Win32_Process | Where-Object {{ $c = $_.CommandLine; $_.ProcessId -ne {own_pid} -and $_.ProcessId -ne $PID -and $c -and ($ds | Where-Object {{ $c.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }}) }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}")
+/// Constant text: the patterns and the caller's pid reach it through the environment.
+const WIN_STOP: &str = r"$ps = @($env:KIT_STOP_PATTERNS -split '\n' | Where-Object { $_ }); $me = [int]$env:KIT_STOP_SELF; Get-CimInstance Win32_Process | Where-Object { $c = $_.CommandLine; $_.ProcessId -ne $me -and $_.ProcessId -ne $PID -and $c -and ($ps | Where-Object { [regex]::IsMatch($c, $_, 'IgnoreCase, CultureInvariant') }) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+
+/// One pattern per folder, matching whole path parts: .NET syntax on Windows, POSIX extended (pkill) elsewhere. A folder
+/// that is empty once its trailing separators are gone matches nothing.
+pub fn stop_patterns(dirs: &[String], windows: bool) -> Vec<String> {
+    let end = if windows { WIN_END } else { POSIX_END };
+    dirs.iter()
+        .map(|dir| dir.trim_end_matches(['\\', '/']))
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| {
+            let literal: String = dir.chars().flat_map(|c| REGEX_SPECIAL.contains(c).then_some('\\').into_iter().chain([c])).collect();
+            literal + end
+        })
+        .collect()
 }
 
 /// One process scan stops every process whose command line names one of the directories.
 pub fn stop_processes_under(dirs: &[String], cwd: &str, env: &Env) {
+    let patterns = stop_patterns(dirs, env.is_windows());
+    if patterns.is_empty() {
+        return;
+    }
     if env.is_windows() {
-        exec::run("powershell", &["-NoProfile", "-Command", &win_stop(dirs, std::process::id())], cwd, env);
+        let mut child = env.clone();
+        child.set("KIT_STOP_PATTERNS", &patterns.join("\n"));
+        child.set("KIT_STOP_SELF", &std::process::id().to_string());
+        exec::run("powershell", &["-NoProfile", "-Command", WIN_STOP], cwd, &child);
     } else {
-        for dir in dirs {
-            exec::run("pkill", &["-f", dir], cwd, env);
+        for pattern in &patterns {
+            exec::run("pkill", &["-f", "--", pattern], cwd, env);
         }
     }
 }

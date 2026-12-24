@@ -18,13 +18,18 @@ pub fn is_worktree_isolation(value: &str) -> bool {
     jstext::trim(value).eq_ignore_ascii_case("worktree")
 }
 
-/// The absolute path the brief's tree tag names, "" otherwise.
-fn tree_token(input: &Value) -> String {
+/// Two leading separators name a network share or a device: touching one can reach another machine.
+fn is_network_or_device(path: &str) -> bool {
+    path.chars().take(2).filter(|c| matches!(c, '\\' | '/')).count() == 2
+}
+
+/// The local absolute path the brief's tree tag names, "" otherwise.
+pub(super) fn tree_token(input: &Value) -> String {
     let given = |key: &str| input.get(key).filter(|v| !v.is_null());
     let prompt = given("prompt").or_else(|| given("message")).and_then(Value::as_str).unwrap_or("");
     let Some(found) = TREE.regex().and_then(|tree| tree.captures(prompt)) else { return String::new() };
     let path = pattern!(r#"^["'`]|["'`]$"#).replace_all(jstext::trim(&found[1]), "").into_owned();
-    if pattern!(r"^(?:[A-Za-z]:[\\/]|/|\\\\)").is_match(&path) {
+    if pattern!(r"^(?:[A-Za-z]:[\\/]|/|\\\\)").is_match(&path) && !is_network_or_device(&path) {
         path
     } else {
         String::new()

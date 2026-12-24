@@ -166,24 +166,30 @@ fn records(out: &mut Vec<(Value, Value)>) {
     out.push((json!(["stampAsk", [open, "sess", stamp]]), json!(question_asks::stamp_ask(open, "sess", NOW))));
     let entry = |id: &str, supersedes: &str, status: &str| superseded_citations::DecisionEntry { id: id.into(), supersedes: supersedes.into(), status: status.into() };
     let entries = vec![
-        entry("K-D5", "K-D1, K-D2 (the ui row)", ""),
-        entry("K-D6", "K-D1 and K-D3", "accepted"),
-        entry("K-D7", "K-D4", " rejected "),
+        entry("KIT-D5", "KIT-D1, KIT-D2 (the ui row)", ""),
+        entry("KIT-D6", "KIT-D1 and KIT-D3", "accepted"),
+        entry("KIT-D7", "KIT-D4", " rejected "),
     ];
-    let text = "Follow K-D1.\nK-D5 supersedes K-D1 — é.\nK-D2, K-D4 stand.\nsee\n K-D3";
+    let text = "Follow KIT-D1.\nKIT-D5 supersedes KIT-D1 — é.\nKIT-D2, KIT-D4 stand.\nsee\n KIT-D3";
     let retired = superseded_citations::retired_from(&entries);
-    let found: Vec<Value> = superseded_citations::stale_citations(text, &retired, &["K-D3"])
+    assert_eq!(retired.len(), 2);
+    let found: Vec<Value> = superseded_citations::stale_citations(text, &retired, &["KIT-D3"])
         .into_iter()
         .map(|c| json!({ "id": c.id, "by": c.by, "line": c.line }))
         .collect();
     let sent: Vec<Value> = entries.iter().map(|e| json!({ "id": e.id, "supersedes": e.supersedes, "status": e.status })).collect();
-    out.push((json!(["stale", [sent, text, ["K-D3"]]]), json!([retired, found])));
+    assert!(!found.is_empty(), "the comparison has citations to compare");
+    out.push((json!(["stale", [sent, text, ["KIT-D3"]]]), json!([retired, found])));
     for reply in ["UAT handoff overdue: 30 h of work, blocked by the build.", "Handoff two days late because of X", "UAT is 3d old", "done"] {
         out.push((json!(["opening", [reply]]), json!(uat_day::opening_ok(reply))));
     }
 }
 
 fn agents(out: &mut Vec<(Value, Value)>) {
+    let dirs = vec!["/r/abc/".to_string(), "D:\\a (1)\\x.y".to_string(), "/".to_string()];
+    for (platform, windows) in [("win32", true), ("linux", false)] {
+        out.push((json!(["stopPatterns", [dirs, platform]]), json!(runtime_publish_guard::stop_patterns(&dirs, windows))));
+    }
     let row = orphan_shells::Orphan { id: "babc123".into(), age_min: 42, command: "  cargo   run \n --release".into(), session: "s".into(), file: "f".into(), ..Default::default() };
     let rows = vec![
         row.clone(),
@@ -371,8 +377,8 @@ fn store_files_runs_and_tree_tags_on_a_fixture() {
 
     let decisions = dir.join(".ai").join("decisions");
     fs::create_dir_all(&decisions).expect("decisions");
-    fs::write(decisions.join("K-D2-x.md"), "---\nid: K-D2\nsupersedes: K-D1\n---\n").expect("a decision");
-    assert_eq!(superseded_citations::retired_decisions(&root).expect("readable"), vec![("K-D1".to_string(), vec!["K-D2".to_string()])]);
+    fs::write(decisions.join("KIT-D2-x.md"), "---\nid: KIT-D2\nsupersedes: KIT-D1\n---\n").expect("a decision");
+    assert_eq!(superseded_citations::retired_decisions(&root).expect("readable"), vec![("KIT-D1".to_string(), vec!["KIT-D2".to_string()])]);
 
     let env = Env::from_pairs([("HOME", root.as_str()), ("USERPROFILE", root.as_str())]);
     fs::create_dir_all(dir.join(".git")).expect("a repo");
