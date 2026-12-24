@@ -25,6 +25,9 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { blockedContext, dueNow, isRider, mergeStdout, ridersFor } from './lib/riders.mjs';
 import { RULES_APART_ENV, RULES_APART_FLAG } from './lib/rule-block.mjs';
 
+// Every hook and every git it starts inherits this: a hook ended at its time limit holds no index lock (KIT-T2232).
+process.env.GIT_OPTIONAL_LOCKS = '0';
+
 const MICROS_PER_MS = 1000;
 const MS_PER_SECOND = 1000;
 const HERE = dirname(fileURLToPath(import.meta.url));

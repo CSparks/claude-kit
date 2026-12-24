@@ -14,9 +14,13 @@ import { createRequire } from 'node:module';
 // call with ENOBUFS, and a check that cannot read the tree refuses (KIT-T1271).
 export const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 
+// A read that would refresh the index takes no lock for it: a process ended mid-refresh leaves .git/index.lock behind,
+// and a command that writes still takes the locks it needs (KIT-T2232).
+const gitEnv = () => ({ ...process.env, GIT_OPTIONAL_LOCKS: '0' });
+
 export function git(args, cwd) {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, maxBuffer: GIT_MAX_BUFFER });
+    return execFileSync('git', args, { cwd, env: gitEnv(),encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, maxBuffer: GIT_MAX_BUFFER });
   } catch {
     return '';
   }
@@ -27,7 +31,7 @@ export function git(args, cwd) {
 // push verification — git() swallowing a rejected push produced false receipts).
 export function gitTry(args, cwd) {
   try {
-    return { ok: true, out: execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, maxBuffer: GIT_MAX_BUFFER }) };
+    return { ok: true, out: execFileSync('git', args, { cwd, env: gitEnv(),encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, maxBuffer: GIT_MAX_BUFFER }) };
   } catch (e) {
     const err = (e && e.stderr && e.stderr.toString()) || (e && e.message) || 'git failed';
     return { ok: false, out: err };
