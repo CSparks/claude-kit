@@ -37,6 +37,8 @@ Still judged as before: a string inside ( ) or a { } block (for example if ($x) 
 Tests: source-shell-gate-printed-strings 47 passed; 21 quick gate test files by name passed.
 
 Handoff if not landed: uncommitted hooks/lib/printed-strings.mjs, hooks/source-shell-gate-printed-strings.test.mjs, hooks/lib/shell-write-scan.mjs, this ticket file. Slow tests: run-20261224074815-9hft (target/t2244-slow.txt). On exit 0 commit those paths citing KIT-T2244, push, publish, status review.
+### comment #1 [2026-12-24 08:27] @claude
+Security review of 569a50e9, probed as text 2026-12-24 (file not edited by this session). Two PowerShell shapes that runtime 5cff44a2 refused now pass the whole gate: (1) an assignment whose string sits on the next line, then iex of the variable: a newline is read as a statement end although the = leaves it open; (2) Set-Item alias:echo iex, then echo of the string: the alias drive is not in UNREAD. Small added exposure: the one-line form of (1) passes on 5cff44a2 as well. Suggested: return the line unchanged when it holds iex, invoke-expression or alias:, or when a line ends on an open operator. Probe: C:/Users/Chris Sparks/AppData/Local/Temp/kit-audit/probe-printed.mjs (argument: the kit root).
 
 ## History
 - [2026-12-24 07:42] (created) bug — source-shell-write reads a word inside a quoted PowerShell output string as a command: a line that ran robocopy between two build output…
@@ -44,3 +46,5 @@ Handoff if not landed: uncommitted hooks/lib/printed-strings.mjs, hooks/source-s
 - [2026-12-24 08:10] (comment) ticked: A printed PowerShell string opening with a tool word passes; the same string run, piped to an interpreter or holding a copying substitution stays refused (source-shell-gate-printed-strings 47 passed; discard, patch, git-gaps and wrapped tests passed)
 - [2026-12-24 08:10] (status) todo → review
 - [2026-12-24 08:11] (landed) 569a50e9 A string a PowerShell line only prints names no command (implements KIT-T2244)
+- [2026-12-24 08:12] (landed) aab7e421 Record the landing on the ticket (implements KIT-T2244)
+- [2026-12-24 08:27] (comment) @claude: Security review of 569a50e9, probed as text 2026-12-24 (file not edited by this session). Two PowerShell shapes that run (full comment #1 in ## Notes)
