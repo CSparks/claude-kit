@@ -53,7 +53,7 @@ first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ti
 - How many of the 33 hooks of a Bash call could be skipped without running: not counted (all 33 exit 0 silently on a plain `echo`).
 
 ### Handoff
-- A held file committed past an ended `commit-gate` is judged at every later commit until it passes: a commit that includes it is refused, any other passes with one warning line (the coordinator ruled out a repo-wide hold). Lines pulled or written by others into that file since the record's base are judged under the same rule. A push alone does not judge it; that belongs in `commit-gate.mjs` or a pre-push hook.
+- A held file committed past an ended `commit-gate` is judged at every later commit until it passes: a commit that includes it is refused, any other passes with one warning line (the coordinator ruled out a repo-wide hold). Lines pulled or written by others into that file since the record's base are judged under the same rule. Only a commit that includes the file ends its record (d91c2b3b); a warning is printed only for a real check refusal. A record with no base is never recognised as committed past. Each commit starts one judging process per such file. The live launcher's record path has not been exercised: no `pre-write` has been ended since it was published. A push alone does not judge a held file; that belongs in `commit-gate.mjs` or a pre-push hook.
 - **Maintainer's choice, not built:** the gates that judge a command before an act that cannot be undone (delete, branch switch, public post or push, registry write) can only be made to hold by refusing when ended. A refusal limited to commands that name such an act would be far rarer than the share of calls with any ending; its rate is not measured.
 - Next step for the stall: read the `boot, payload, hook, after` numbers of new endings (search the transcripts for `limit and was ended`).
 - `hand-write-detect.test.mjs` is **unverified**: on an export of HEAD it did not finish in 168 s (second attempt, at 16753d2a).
@@ -67,3 +67,5 @@ first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ti
 - [2026-12-24 10:22] (edit) Notes replaced
 - [2026-12-24 10:30] (landed) 16753d2a A held file committed unchecked refuses only a commit that includes it; other commits get one warning line (implements K
 - [2026-12-24 10:34] (edit) Notes replaced
+- [2026-12-24 10:42] (landed) d91c2b3b Only a commit that includes a held file ends its record; other commits warn on a real refusal only (implements KIT-T2254
+- [2026-12-24 10:43] (edit) Notes replaced
