@@ -43,5 +43,37 @@ for (const call of ['git reset --hard', 'git restore src/a.rs', 'git checkout --
 }
 check('untrusted quoting: a grouped status is a read', !discardsBlind('(git status).Count'));
 
+// A grouped status clears only itself (KIT-T2239): what follows its closer, and every other group, is still judged.
+const BESIDE_STATUS = [
+  'if (git status) { git reset --hard }',
+  'if (git status) { git restore src/a.rs }',
+  'if (git status) then git reset --hard; fi',
+  '(git status).Count -gt (bash -c "git reset --hard").Count',
+  '(git status).Count -gt (pwsh -Command "git reset --hard").Count',
+  '(git status --short).Count -gt (bash -c "git reset --hard").Count',
+  'if (git status --short) { git reset --hard }',
+  'if (git status -s) then git reset --hard; fi',
+  'if ((git status)) { git reset --hard }',
+  'if ($x) { 1 } elseif (git status) { git reset --hard }',
+  'while (git status) { git reset --hard }',
+  'while (git status -s) do git reset --hard; done',
+  'if (git status) { & { git reset --hard } }',
+  'if (git status --short) { . { git reset --hard } }',
+  'if (git status) { bash -c "git reset --hard" }',
+  'if (git status --short) { Write-Host a } else { git reset --hard }',
+  'if (git status --short){git reset --hard}',
+  '(bash -c "git reset --hard").Count',
+  '((bash -c "git reset --hard")).Count',
+  '& { git reset --hard }',
+  '. { git reset --hard }',
+];
+for (const shell of SHELLS) {
+  for (const command of BESIDE_STATUS) check(`${shell} refused: ${command}`, hits(command, shell).length > 0);
+  for (const command of ['if ($x) { git status }', 'if ($x) { git stash list }', 'if ($x) { git log --oneline }']) {
+    check(`${shell} passes: ${command}`, hits(command, shell).length === 0, JSON.stringify(hits(command, shell)));
+  }
+}
+for (const command of BESIDE_STATUS) check(`untrusted quoting: refused: ${command}`, discardsBlind(command));
+
 console.log(`\nsource-shell-gate-grouped-discard: ${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

@@ -34,7 +34,12 @@ const GROUP_END = /[)}`]+$/;
 const GROUP_END_KEEPING_BRACE = /[)`]+$/;
 const PARAMETER_OPEN = '${';
 const ESCAPED_DOLLAR = '\\$';
-const REDIRECTION_OR_QUOTED = /("[^"]*"|'[^']*')|\d*[<>]{1,2}&?\s*(?:"[^"]*"|'[^']*'|[^\s|;&]+)/g;
+const QUOTED_SPAN = /"(?:[^"\\]|\\[\s\S])*"|'[^']*'/g;
+const BLOCK_START = /[){]/g;
+const TAIL_PREFIX = /^(?:\.\w+|[\s){}]|(?:then|do|else)(?=\s))*/;
+const BLOCK_END = /\s\}/;
+const TRAILING_CLOSERS = /[\s)}]+$/;
+const REDIRECTION_OR_QUOTED =/("[^"]*"|'[^']*')|\d*[<>]{1,2}&?\s*(?:"[^"]*"|'[^']*'|[^\s|;&]+)/g;
 
 export const withoutRedirects = (text) => String(text).replace(REDIRECTION_OR_QUOTED, (_, quoted) => quoted ?? ' ');
 
@@ -142,24 +147,44 @@ const callHits = (text, ctx, lead) => {
   return { at, hits: at >= 0 ? lead.hitsOf(words.slice(at), { ...ctx, text, lead: words.slice(0, at) }) : [] };
 };
 
-/** `own` with each hit of the parenthesised bodies it does not already hold: a group only ever adds a judgement. */
-function withGroupHits(own, text, ctx, lead) {
-  const seen = new Set(own.map((hit) => JSON.stringify(hit)));
-  const grouped = groupBodies(text, ctx.shell).flatMap((body) => callHits(body, ctx, lead).hits);
-  return [...own, ...grouped.filter((hit) => !seen.has(JSON.stringify(hit)) && seen.add(JSON.stringify(hit)))];
+/**
+ * The text after every unquoted `)` and `{` of a segment, past what closes or opens around it (`.Count`, `then`, `do`), up
+ * to a closing brace that stands apart: the command a compound statement runs after its condition or inside its block.
+ */
+function blockTails(text) {
+  const bare = text.replace(QUOTED_SPAN, (span) => '_'.repeat(span.length));
+  return [...bare.matchAll(BLOCK_START)].map((start) => {
+    const from = start.index + 1;
+    const prefix = TAIL_PREFIX.exec(bare.slice(from))[0].length;
+    const rest = bare.slice(from + prefix);
+    const end = rest.search(BLOCK_END);
+    return text.slice(from + prefix, end < 0 ? text.length : from + prefix + end).replace(TRAILING_CLOSERS, '');
+  }).filter(Boolean);
+}
+
+/** The command texts the group bodies and block tails of a segment hold. */
+const innerParts = (text, shell) => [...groupBodies(text, shell), ...blockTails(text)];
+
+/** `hits` without repeats: a command read both whole and in a part is one judgement. */
+function distinct(hits) {
+  const seen = new Set();
+  return hits.filter((hit) => !seen.has(JSON.stringify(hit)) && seen.add(JSON.stringify(hit)));
 }
 
 /**
  * The hits of one segment's lead command, found past wrappers and grouping words, of every such command in a
- * parenthesised group, and in a command the segment runs from its operands or a substitution, to MAX_NESTING levels.
+ * parenthesised group or a block, and in a command any of these runs from its operands or a substitution, to MAX_NESTING
+ * levels. A group or block only ever adds a judgement.
  */
 export function leadCommandHits(text, ctx, lead, depth = 0) {
-  const { at, hits } = callHits(text, ctx, lead);
-  const own = withGroupHits(hits, text, ctx, lead);
-  if (depth >= MAX_NESTING) return own;
+  const whole = callHits(text, ctx, lead);
+  const parts = innerParts(text, ctx.shell).map((part) => ({ part, ...callHits(part, ctx, lead) }));
+  const own = [...whole.hits, ...parts.flatMap((p) => p.hits)];
+  if (depth >= MAX_NESTING) return distinct(own);
   const runs = [
-    ...(at >= 0 ? [] : runnerCommands(cleaned(commandTokens(text)), ctx.shell)),
+    ...[{ part: text, at: whole.at }, ...parts].flatMap((p) => (p.at >= 0 ? [] : runnerCommands(cleaned(commandTokens(p.part)), ctx.shell))),
     ...substitutions(text, ctx.shell).map((inner) => ({ text: inner, shell: ctx.shell })),
   ];
-  return [...own, ...runs.flatMap((run) => [...segments(run.text, { shell: run.shell })].flatMap((seg) => leadCommandHits(seg.text, { ...ctx, shell: run.shell }, lead, depth + 1)))];
+  const run = runs.flatMap((r) => [...segments(r.text, { shell: r.shell })].flatMap((seg) => leadCommandHits(seg.text, { ...ctx, shell: r.shell }, lead, depth + 1)));
+  return distinct([...own, ...run]);
 }
