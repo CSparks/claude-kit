@@ -1,0 +1,160 @@
+//! The machine-wide Rust build budget (scripts/broker/build-budget.mjs). The core count comes from the OS and is
+//! cached beside the config.
+
+use std::path::Path;
+
+use kit_base::jspath::{self, Style};
+use kit_base::Env;
+use serde_json::{json, Value};
+
+use crate::build_probes::{probe_output, PROBE_TIMEOUT_MS};
+use crate::js_value;
+use crate::lock::hostname;
+
+pub const MIN_RESERVE_CORES: f64 = 2.0;
+const DEFAULT_GAME_CORES: f64 = 6.0;
+const DEFAULT_GAME_PROCESSES: [&str; 3] = ["^stiletto(-editor)?$", "^dirt-empire$", "^gridiron-blitz$"];
+const POWERSHELL_CORES: &str = "(Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BudgetConfig {
+    pub reserve_cores: f64,
+    pub game_cores: f64,
+    pub game_processes: Vec<String>,
+    /// `"scope"` or `"full"`.
+    pub width: &'static str,
+}
+
+pub fn budget_config_path(env: &Env) -> String {
+    match env.non_empty("CLAUDE_KIT_BUILD_BUDGET_FILE") {
+        Some(file) => file.to_string(),
+        None => jspath::join(Style::native(), &[&env.home_dir(), ".claude", "claude-kit-build-budget.json"]),
+    }
+}
+
+fn machine_cache_path(env: &Env) -> String {
+    let style = Style::native();
+    jspath::join(style, &[&jspath::dirname(style, &budget_config_path(env)), "claude-kit-machine.json"])
+}
+
+fn read_json(path: &str) -> Option<Value> {
+    serde_json::from_str(&String::from_utf8_lossy(&std::fs::read(path).ok()?)).ok()
+}
+
+fn count(value: Option<&Value>, fallback: f64) -> f64 {
+    match value.and_then(Value::as_f64) {
+        Some(x) if js_value::is_integer(x) && x >= 0.0 => x,
+        _ => fallback,
+    }
+}
+
+pub fn read_budget_config(file: &str) -> BudgetConfig {
+    let raw = read_json(file).unwrap_or_else(|| json!({}));
+    BudgetConfig {
+        reserve_cores: count(raw.get("reserveCores"), MIN_RESERVE_CORES),
+        game_cores: count(raw.get("gameCores"), DEFAULT_GAME_CORES),
+        game_processes: match raw.get("gameProcesses").and_then(Value::as_array) {
+            Some(names) => names.iter().map(js_value::string).collect(),
+            None => DEFAULT_GAME_PROCESSES.iter().map(|name| name.to_string()).collect(),
+        },
+        width: if raw.get("width").and_then(Value::as_str) == Some("full") { "full" } else { "scope" },
+    }
+}
+
+/// `parseInt(text, 10)`: the leading digits after white space and a sign.
+fn parse_int(text: &str) -> Option<f64> {
+    let text = text.trim_start_matches(kit_base::jstext::is_space);
+    let (sign, rest) = match text.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    rest[..end].parse::<f64>().ok().map(|n| sign * n)
+}
+
+fn detect_physical_cores(env: &Env) -> Option<f64> {
+    if cfg!(windows) {
+        let out = probe_output("powershell", &["-NoProfile", "-Command", POWERSHELL_CORES], PROBE_TIMEOUT_MS, env)?;
+        return parse_int(&out);
+    }
+    if cfg!(target_os = "macos") {
+        return parse_int(&probe_output("sysctl", &["-n", "hw.physicalcpu"], PROBE_TIMEOUT_MS, env)?);
+    }
+    let out = probe_output("lscpu", &["-p=CORE,SOCKET"], PROBE_TIMEOUT_MS, env)?;
+    let cores: std::collections::HashSet<&str> = out.split('\n').filter(|line| !line.is_empty() && !line.starts_with('#')).collect();
+    Some(cores.len() as f64)
+}
+
+/// The OS physical core count; `CLAUDE_KIT_PHYSICAL_CORES` overrides. A probe result is written to the cache file.
+pub fn physical_cores(env: &Env) -> f64 {
+    let forced = env.get("CLAUDE_KIT_PHYSICAL_CORES").map_or(f64::NAN, js_value::text_number);
+    if js_value::is_integer(forced) && forced > 0.0 {
+        return forced;
+    }
+    let cache = machine_cache_path(env);
+    let host = hostname();
+    if let Some(record) = read_json(&cache) {
+        if record.get("host").and_then(Value::as_str) == Some(host.as_str()) {
+            let cached = record.get("physicalCores").and_then(Value::as_f64);
+            if let Some(cores) = cached.filter(|&c| js_value::is_integer(c) && c > 0.0) {
+                return cores;
+            }
+        }
+    }
+    let Some(found) = detect_physical_cores(env).filter(|&c| c > 0.0) else {
+        return std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64);
+    };
+    if let Some(parent) = Path::new(&cache).parent() {
+        let record = json!({ "host": host, "physicalCores": found as i64 });
+        // An unwritable cache only costs a re-detect.
+        let _ = std::fs::create_dir_all(parent).and_then(|()| std::fs::write(&cache, record.to_string()));
+    }
+    found
+}
+
+pub fn reserve_cores(cfg: &BudgetConfig) -> f64 {
+    MIN_RESERVE_CORES.max(cfg.reserve_cores)
+}
+
+/// The budget in cores, at least 1.
+pub fn build_cores(physical: f64, cfg: &BudgetConfig) -> f64 {
+    (physical - reserve_cores(cfg)).max(1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scratch::Scratch;
+
+    #[test]
+    fn a_missing_config_is_the_defaults_and_bad_values_fall_back() {
+        let dir = Scratch::new("budget");
+        let missing = read_budget_config(&dir.path("none.json"));
+        assert_eq!((missing.reserve_cores, missing.game_cores, missing.width), (2.0, 6.0, "scope"));
+        assert_eq!(missing.game_processes.len(), DEFAULT_GAME_PROCESSES.len());
+        let file = dir.write("b.json", r#"{"reserveCores":1.5,"gameCores":-1,"gameProcesses":["a",2],"width":"full"}"#);
+        let cfg = read_budget_config(&file);
+        assert_eq!((cfg.reserve_cores, cfg.game_cores, cfg.width), (2.0, 6.0, "full"));
+        assert_eq!(cfg.game_processes, ["a", "2"]);
+    }
+
+    #[test]
+    fn the_reserve_is_never_below_the_minimum() {
+        let dir = Scratch::new("reserve");
+        let cfg = read_budget_config(&dir.write("b.json", r#"{"reserveCores":0}"#));
+        assert_eq!(reserve_cores(&cfg), 2.0);
+        assert_eq!(build_cores(16.0, &cfg), 14.0);
+        assert_eq!(build_cores(2.0, &cfg), 1.0);
+    }
+
+    #[test]
+    fn cores_come_from_the_override_then_the_cache() {
+        let dir = Scratch::new("cores");
+        let file = dir.path("b.json");
+        let mut env = Env::from_pairs([("CLAUDE_KIT_BUILD_BUDGET_FILE", file.as_str()), ("CLAUDE_KIT_PHYSICAL_CORES", "24")]);
+        assert_eq!(physical_cores(&env), 24.0);
+        env.remove("CLAUDE_KIT_PHYSICAL_CORES");
+        dir.write("claude-kit-machine.json", &json!({ "host": hostname(), "physicalCores": 7 }).to_string());
+        assert_eq!(physical_cores(&env), 7.0);
+    }
+}
