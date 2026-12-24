@@ -40,3 +40,4 @@ Fix: hooks/lib/framework-pin/trusted-origin.mjs; wiring runs only when the submo
 ## History
 - [2026-12-24 07:46] (created) bug — Session start switches on a submodule's own git hooks without checking the submodule is the real framework
 - [2026-12-24 07:56] (comment) @claude: Exposure checked 2026-12-24 01:55: every rapid-game submodule under D:/dev points at Chris's own CSparks/rapid-game, so  (full comment #1 in ## Notes)
+- [2026-12-24 08:06] (landed) 5dc659f6 Session start wires a submodule's pre-push gate only for the framework's own origin (implements KIT-T2246)
