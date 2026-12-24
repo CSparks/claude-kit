@@ -1,0 +1,226 @@
+//! The turn's writes ledger and the session ledger (hooks/turn-writes.mjs): which repo-relative paths the Write and
+//! Edit calls touched. Machine-local state; every path fails open.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use kit_base::exec::git;
+use kit_base::jspath::{self, Style};
+use kit_base::paths::superproject_of;
+use kit_base::{jstext, Env};
+use serde_json::{json, Value};
+
+use super::hand_writes::{clear_hand_write, safe_name};
+use crate::tool_writes::moved_write;
+use crate::turn_state::TurnStore;
+
+pub const TURN_WRITES_SLOT: &str = "writes";
+const TURN_WRITES_MAX: usize = 300;
+const SESSION_RECORDS_MAX: usize = 20_000;
+const SESSION_SLOT_PREFIX: &str = "swrites-";
+
+fn git_line(args: &[&str], cwd: &str, env: &Env) -> String {
+    jstext::trim(&git(args, cwd, env)).to_string()
+}
+
+/// Repo-relative with `/`, the shape `git diff --cached --name-only` prints; empty when the file is in no repo. Git is
+/// asked in the file's nearest existing folder, so two spellings of one folder give one answer.
+pub fn repo_relative(file: &str, env: &Env) -> String {
+    if file.is_empty() {
+        return String::new();
+    }
+    let style = Style::native();
+    let mut dir = jspath::dirname(style, file);
+    let mut unborn = vec![jspath::basename(style, file).to_string()];
+    while !Path::new(&dir).exists() {
+        let up = jspath::dirname(style, &dir);
+        if up == dir {
+            break;
+        }
+        unborn.insert(0, jspath::basename(style, &dir).to_string());
+        dir = up;
+    }
+    let prefix = git_line(&["rev-parse", "--show-prefix"], &dir, env);
+    if prefix.is_empty() && git_line(&["rev-parse", "--is-inside-work-tree"], &dir, env).is_empty() {
+        return String::new();
+    }
+    format!("{prefix}{}", unborn.join("/"))
+}
+
+fn session_slot(session: &str) -> String {
+    format!("{SESSION_SLOT_PREFIX}{}", safe_name(session))
+}
+
+fn number_of(value: Option<&Value>) -> f64 {
+    value.and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+fn text_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+fn files_of(state: Option<&Value>) -> Vec<Value> {
+    state.and_then(|s| s.get("files")).and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// Records a tool write in the turn and session ledgers; the repo-relative path, empty when the file is in no repo.
+pub fn record_turn_write(turns: &TurnStore, root: &str, file: &str, session: &str, now_ms: i64, env: &Env) -> String {
+    let rel = repo_relative(file, env);
+    if rel.is_empty() {
+        return rel;
+    }
+    if !session.is_empty() {
+        record_session_write(turns, root, &rel, session, env);
+        clear_hand_write(turns, root, session, &rel);
+    }
+    let mut files = files_of(turns.read(root, TURN_WRITES_SLOT).as_ref());
+    files.push(json!({ "p": rel, "ts": now_ms }));
+    let kept = files.split_off(files.len().saturating_sub(TURN_WRITES_MAX));
+    turns.write(root, &json!({ "files": kept }), TURN_WRITES_SLOT);
+    rel
+}
+
+fn push_new(list: &mut Vec<String>, item: &str) {
+    if !list.iter().any(|p| p == item) {
+        list.push(item.to_string());
+    }
+}
+
+/// Paths written at or after `since_ms` (0 = every recorded path), each once, in the order first written.
+pub fn turn_writes(turns: &TurnStore, root: &str, since_ms: f64) -> Vec<String> {
+    let mut out = Vec::new();
+    for file in files_of(turns.read(root, TURN_WRITES_SLOT).as_ref()) {
+        if let Some(path) = text_of(&file, "p").filter(|_| number_of(file.get("ts")) >= since_ms) {
+            push_new(&mut out, path);
+        }
+    }
+    out
+}
+
+/// When the current turn started, by the request-capture snapshot; 0 when unavailable.
+pub fn turn_start_ms(turns: &TurnStore, root: &str) -> f64 {
+    let snapshot = turns.read(root, "request-capture");
+    match snapshot.as_ref().and_then(|s| s.get("ts")) {
+        Some(Value::String(text)) => Some(crate::js::number(text)).filter(|n| !n.is_nan()).unwrap_or(0.0),
+        value => number_of(value),
+    }
+}
+
+/// One appended record per write, so the writers of a session never drop each other's paths.
+fn record_session_write(turns: &TurnStore, root: &str, rel: &str, session: &str, env: &Env) {
+    let head = git_line(&["rev-parse", "HEAD"], root, env);
+    let record = if head.is_empty() { json!({ "p": rel }) } else { json!({ "p": rel, "h": head }) };
+    turns.append_record(root, &session_slot(session), &record);
+}
+
+/// The paths of a session slot and the HEAD each was last written at.
+fn session_ledger(turns: &TurnStore, root: &str, slot: &str) -> (Vec<String>, HashMap<String, String>) {
+    let legacy = turns.read(root, slot);
+    let mut files = Vec::new();
+    for path in files_of(legacy.as_ref()).iter().filter_map(Value::as_str) {
+        push_new(&mut files, path);
+    }
+    let mut heads: HashMap<String, String> = legacy
+        .as_ref()
+        .and_then(|s| s.get("heads"))
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(path, head)| Some((path.clone(), head.as_str()?.to_string())))
+        .collect();
+    let records = turns.read_records(root, slot);
+    for record in records.iter().skip(records.len().saturating_sub(SESSION_RECORDS_MAX)) {
+        let Some(path) = text_of(record, "p") else { continue };
+        push_new(&mut files, path);
+        if let Some(head) = text_of(record, "h") {
+            heads.insert(path.to_string(), head.to_string());
+        }
+    }
+    (files, heads)
+}
+
+/// Activity inside a submodule counts as this session authoring its gitlink in the superproject.
+pub fn record_submodule_activity(turns: &TurnStore, sub_root: &str, session: &str, env: &Env) {
+    if session.is_empty() || sub_root.is_empty() {
+        return;
+    }
+    let super_root = superproject_of(sub_root, env);
+    if super_root.is_empty() {
+        return;
+    }
+    // Git answers in the folder above the submodule, which is the superproject's.
+    let rel = repo_relative(sub_root, env);
+    if !rel.is_empty() {
+        record_session_write(turns, &super_root, &rel, session, env);
+    }
+}
+
+/// The HEAD commit at this session's latest write of each path.
+pub fn session_write_heads(turns: &TurnStore, root: &str, session: &str) -> HashMap<String, String> {
+    if session.is_empty() {
+        return HashMap::new();
+    }
+    session_ledger(turns, root, &session_slot(session)).1
+}
+
+pub fn session_writes(turns: &TurnStore, root: &str, session: &str) -> Vec<String> {
+    if session.is_empty() {
+        return Vec::new();
+    }
+    session_ledger(turns, root, &session_slot(session)).0
+}
+
+// Workflow-store paths are written by cap/t through the shell, so no Write hook sees them.
+fn is_store(path: &str) -> bool {
+    path.starts_with(".ai/") || path.contains("/.ai/")
+}
+
+/// Paths of `paths` this session never wrote; empty when the session has no ledger.
+pub fn foreign_paths(turns: &TurnStore, root: &str, paths: &[String], session: &str, env: &Env) -> Vec<String> {
+    let mine = session_writes(turns, root, session);
+    if mine.is_empty() {
+        return Vec::new();
+    }
+    paths
+        .iter()
+        .filter(|p| !is_store(p) && !mine.contains(p) && !moved_write(turns, root, p, session, env) && !lock_of_own_crate(p, &mine))
+        .cloned()
+        .collect()
+}
+
+const LOCK_FILE: &str = "Cargo.lock";
+const MANIFEST_FILE: &str = "Cargo.toml";
+
+/// A lock cargo regenerated for a crate this session wrote (a manifest beside it or beneath its folder).
+fn lock_of_own_crate(path: &str, mine: &[String]) -> bool {
+    let Some(dir) = path.strip_suffix(LOCK_FILE).filter(|d| d.is_empty() || d.ends_with('/')) else { return false };
+    mine.iter().any(|p| p.starts_with(dir) && (p.strip_prefix(dir) == Some(MANIFEST_FILE) || p.ends_with(&format!("/{MANIFEST_FILE}"))))
+}
+
+/// Records a path a tool other than Write changed as this session's own.
+pub fn record_session_path(turns: &TurnStore, root: &str, rel: &str, session: &str, env: &Env) {
+    if !session.is_empty() && !rel.is_empty() {
+        record_session_write(turns, root, rel, session, env);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionCount {
+    pub session: String,
+    pub count: usize,
+}
+
+/// Sessions whose ledger holds any of `paths`, most paths first.
+pub fn sessions_writing(turns: &TurnStore, root: &str, paths: &[String]) -> Vec<SessionCount> {
+    let mut found: Vec<SessionCount> = turns
+        .slot_names(root, SESSION_SLOT_PREFIX)
+        .iter()
+        .filter_map(|slot| {
+            let count = session_ledger(turns, root, slot).0.iter().filter(|f| paths.contains(f)).count();
+            let session = slot.strip_prefix(SESSION_SLOT_PREFIX).unwrap_or(slot).to_string();
+            (count > 0).then_some(SessionCount { session, count })
+        })
+        .collect();
+    found.sort_by(|a, b| b.count.cmp(&a.count));
+    found
+}
