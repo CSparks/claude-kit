@@ -27,8 +27,10 @@ import { aliasOf, scriptIdentity } from './script-alias.mjs';
 const OPEN_PATH = /[$`*?[]/;
 const PATH_SEPARATOR = /[\\/]/;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
-// `cd <literal dir>` and the `&&`, `;` or newline after it, matched where the last one ended.
-const OPENING_CD = /\s*cd[ \t]+(?:'([^'$`*?[]+)'|"([^"$`*?[\\]+)"|([^\s'"$`*?[<>|&;(){}\\-][^\s'"$`*?[<>|&;(){}\\]*))[ \t]*(?:&&|;(?!;)|\r?\n)/y;
+// `cd <literal dir>`: a whole segment's text, and with the `&&`, `;` or newline after it the next opening cd of a command.
+const LITERAL_CD = String.raw`cd[ \t]+(?:'([^'$\x60*?[]+)'|"([^"$\x60*?[\\]+)"|([^\s'"$\x60*?[<>|&;(){}\\-][^\s'"$\x60*?[<>|&;(){}\\]*))`;
+const OPENING_CD = new RegExp(String.raw`\s*${LITERAL_CD}[ \t]*(?:&&|;(?!;)|\r?\n)`, 'y');
+const CD_ALONE = new RegExp(String.raw`^\s*${LITERAL_CD}\s*$`);
 
 const slashed = (path) => String(path).replace(/\\/g, '/');
 const fileName = (path) => slashed(path).replace(/.*\//, '');
@@ -99,7 +101,7 @@ function allSegments(ctx) {
   const parts = ctx.parts || [];
   const at = ctx.at ?? 0;
   const moving = Math.min(at, openingMoves(String(ctx.raw || ''), ctx.startDir ?? ctx.cwd));
-  const segment = (part, i) => ({ text: part.text, vars: ctx.vars, cwd: commandCwd(ctx.raw, ctx.startDir ?? ctx.cwd, { upto: i, shell: ctx.shell }), running: i === at, moves: i < moving });
+  const segment = (part, i) => ({ text: part.text, vars: ctx.vars, cwd: commandCwd(ctx.raw, ctx.startDir ?? ctx.cwd, { upto: i, shell: ctx.shell }), running: i === at, moves: i < moving && CD_ALONE.test(part.text) });
   const outer = (ctx.ancestors || []).map((found) => ({ ...found, running: false }));
   return [...outer, ...parts.map(segment)];
 }

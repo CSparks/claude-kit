@@ -235,6 +235,12 @@ try {
     ['a cd a failure skips', `cd ${at} || bash ${at}/target/quiet.sh`],
   ];
   for (const [name, command] of STILL) check(`still refused: ${name}`, from(command).status === 2, command);
+  // A shell that does not split at `&&` keeps the cd and the copy in one segment: only a segment that is the cd alone is exempt.
+  for (const shell of ['bash', 'powershell', '']) {
+    const joined = `cd ${at} && cp src/a.cpp target/quiet.sh; bash target/quiet.sh`;
+    const found = shellSourceWrites(joined, { shell }).filter((h) => !h.outsideTo);
+    check(`still refused: a copy joined to the opening cd (shell '${shell}')`, found.length > 0, joined);
+  }
   rmSync(home, { recursive: true, force: true });
   rmSync(elsewhere, { recursive: true, force: true });
   rmSync(scratch, { recursive: true, force: true });
