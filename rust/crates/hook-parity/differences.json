@@ -1,5 +1,40 @@
 [
   {
+    "check": "license-guard",
+    "input": { "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "pnpm i gpl-pkg" } },
+    "javascript": { "status": 0, "says": "" },
+    "rust": { "status": 2, "says": "gpl-pkg  —  copyleft license" },
+    "ticket": "KIT-T2283"
+  },
+  {
+    "check": "license-guard",
+    "input": { "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "pnpm install gpl-pkg" } },
+    "javascript": { "status": 0, "says": "" },
+    "rust": { "status": 2, "says": "gpl-pkg  —  copyleft license" },
+    "ticket": "KIT-T2283"
+  },
+  {
+    "check": "license-guard",
+    "input": { "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "npm install closed-pkg" } },
+    "javascript": { "status": 0, "says": "license OK" },
+    "rust": { "status": 2, "says": "no license declared (unlicensed)" },
+    "ticket": "KIT-T2283"
+  },
+  {
+    "check": "license-guard",
+    "input": { "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "npm install both-pkg" } },
+    "javascript": { "status": 0, "says": "license OK" },
+    "rust": { "status": 2, "says": "MIT AND GPL-3.0" },
+    "ticket": "KIT-T2283"
+  },
+  {
+    "check": "license-guard",
+    "input": { "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "cargo add \"x'*process.stdout.write('GPL')*process.exit()*'\"" } },
+    "javascript": { "status": 2, "says": "(license: \"GPL\")" },
+    "rust": { "status": 0, "says": "license OK" },
+    "ticket": "KIT-T2283"
+  },
+  {
     "check": "lib:repo_top",
     "input": { "files": { "bare/.git/HEAD": "ref: refs/heads/main\n" }, "of": "bare" },
     "javascript": { "says": "bare" },
