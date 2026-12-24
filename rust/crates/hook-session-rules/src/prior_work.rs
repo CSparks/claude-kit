@@ -1,13 +1,18 @@
 //! Earlier uncommitted work left in a checkout: untracked source files and stashes (hooks/lib/prior-work.mjs). Every
-//! reader fails open. Starts several git processes; no file read answers these.
+//! reader fails open, and names what it could not read. A submodule folder is read only when its git paths and config
+//! pass. Starts several git processes; no file read answers these.
 
 use std::path::Path;
 
-use kit_base::exec::git_try;
+use kit_base::exec::GIT_LIMIT_MS;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
 use kit_shell::source_path::is_source_path;
 use kit_store::frameworks::path_overlap::overlaps;
+
+use crate::framework_drift::git_dir_check::GitPaths;
+use crate::framework_drift::safe_git::{in_checkout, submodule_checkout};
+use crate::git_answer::{ask, Answer};
 
 const MINUTE_MS: f64 = 60_000.0;
 const HOUR_MS: f64 = 60.0 * MINUTE_MS;
@@ -32,6 +37,8 @@ pub struct StashEntry {
 pub struct Found {
     pub untracked: Vec<Untracked>,
     pub stashes: Vec<StashEntry>,
+    /// Folders left unread, each with the reason.
+    pub unread: Vec<String>,
 }
 
 pub struct Query<'a> {
@@ -58,27 +65,60 @@ pub fn format_age(ms: f64) -> String {
     }
 }
 
+const NOT_VERIFIED: &str = "its path leaves the tree or its git config is not verified";
+const NO_ANSWER: &str = "git did not answer in time";
+
 struct Repo {
     dir: String,
     prefix: String,
+    /// The judged paths of a submodule; `None` for the checkout itself.
+    checked: Option<GitPaths>,
+}
+
+impl Repo {
+    fn label(&self) -> &str {
+        self.prefix.strip_suffix('/').unwrap_or(".")
+    }
+
+    /// The output of one git here, `None` when it has none; a git that did not answer is noted in `unread`.
+    fn read(&self, args: &[&str], env: &Env, unread: &mut Vec<String>) -> Option<String> {
+        let answer = match &self.checked {
+            Some(paths) => in_checkout(paths, args, env),
+            None => ask(args, &self.dir, env, GIT_LIMIT_MS),
+        };
+        match answer {
+            Answer::Read(out) => Some(out),
+            Answer::Failed => None,
+            Answer::Unread => {
+                let line = format!("{}: {NO_ANSWER}", self.label());
+                if !unread.contains(&line) {
+                    unread.push(line);
+                }
+                None
+            }
+        }
+    }
 }
 
 fn join(parts: &[&str]) -> String {
     jspath::join(Style::native(), parts)
 }
 
-/// The checkout and each submodule folder that exists.
-fn repositories(tree: &str, env: &Env) -> Vec<Repo> {
-    let listed = git_try(&["config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"], tree, env);
-    let mut repos = vec![Repo { dir: tree.to_string(), prefix: String::new() }];
-    if !listed.ok {
-        return repos;
-    }
-    for line in listed.out.split('\n') {
+/// The checkout and each submodule folder that holds a repository git may be run in.
+fn repositories(tree: &str, env: &Env, unread: &mut Vec<String>) -> Vec<Repo> {
+    let top = Repo { dir: tree.to_string(), prefix: String::new(), checked: None };
+    let listed = top.read(&["config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"], env, unread);
+    let mut repos = vec![top];
+    for line in listed.as_deref().unwrap_or("").split('\n') {
         let Some(sub) = jstext::trim(line).split(jstext::is_space).filter(|w| !w.is_empty()).nth(1) else { continue };
         let dir = join(&[tree, sub]);
-        if Path::new(&dir).exists() {
-            repos.push(Repo { dir, prefix: format!("{}/", jspath::slashed(sub)) });
+        if !Path::new(&join(&[&dir, ".git"])).exists() {
+            continue;
+        }
+        let prefix = format!("{}/", jspath::slashed(sub));
+        match submodule_checkout(tree, sub) {
+            Some(paths) => repos.push(Repo { dir, prefix, checked: Some(paths) }),
+            None => unread.push(format!("{}: {NOT_VERIFIED}", jspath::slashed(sub))),
         }
     }
     repos
@@ -88,13 +128,9 @@ fn mtime_ms(path: &str) -> Option<f64> {
     std::fs::metadata(path).ok().map(|m| kit_base::stat_cache::mtime_ms(&m))
 }
 
-fn untracked_sources(repo: &Repo, query: &Query, env: &Env) -> Vec<Untracked> {
-    let listed = git_try(&["ls-files", "--others", "--exclude-standard", "-z"], &repo.dir, env);
-    if !listed.ok {
-        return Vec::new();
-    }
+fn untracked_sources(repo: &Repo, query: &Query, env: &Env, unread: &mut Vec<String>) -> Vec<Untracked> {
+    let Some(listed) = repo.read(&["ls-files", "--others", "--exclude-standard", "-z"], env, unread) else { return Vec::new() };
     listed
-        .out
         .split('\0')
         .filter(|rel| !rel.is_empty())
         .map(jspath::slashed)
@@ -111,25 +147,21 @@ fn untracked_sources(repo: &Repo, query: &Query, env: &Env) -> Vec<Untracked> {
 }
 
 /// Tracked changes, then the untracked files the stash saved (its third parent).
-fn stash_files(dir: &str, reference: &str, env: &Env) -> Vec<String> {
-    let tracked = git_try(&["stash", "show", "--name-only", reference], dir, env);
-    let untracked = git_try(&["ls-tree", "-r", "--name-only", &format!("{reference}^3")], dir, env);
+fn stash_files(repo: &Repo, reference: &str, env: &Env, unread: &mut Vec<String>) -> Vec<String> {
+    let tracked = repo.read(&["stash", "show", "--name-only", reference], env, unread);
+    let untracked = repo.read(&["ls-tree", "-r", "--name-only", &format!("{reference}^3")], env, unread);
     [tracked, untracked]
         .iter()
-        .filter(|listed| listed.ok)
-        .flat_map(|listed| listed.out.split('\n'))
+        .flatten()
+        .flat_map(|listed| listed.split('\n'))
         .map(|file| jspath::slashed(jstext::trim(file)))
         .filter(|file| !file.is_empty())
         .collect()
 }
 
-fn stashes_in(repo: &Repo, query: &Query, env: &Env) -> Vec<StashEntry> {
-    let listed = git_try(&["stash", "list", "--format=%gd%x09%ct%x09%gs"], &repo.dir, env);
-    if !listed.ok {
-        return Vec::new();
-    }
+fn stashes_in(repo: &Repo, query: &Query, env: &Env, unread: &mut Vec<String>) -> Vec<StashEntry> {
+    let Some(listed) = repo.read(&["stash", "list", "--format=%gd%x09%ct%x09%gs"], env, unread) else { return Vec::new() };
     listed
-        .out
         .split('\n')
         .filter(|line| !line.is_empty())
         .filter_map(|line| {
@@ -141,7 +173,7 @@ fn stashes_in(repo: &Repo, query: &Query, env: &Env) -> Vec<StashEntry> {
             if age_ms.is_nan() || age_ms < query.min_age_ms {
                 return None;
             }
-            let files: Vec<String> = stash_files(&repo.dir, reference, env).into_iter().map(|f| format!("{}{f}", repo.prefix)).collect();
+            let files: Vec<String> = stash_files(repo, reference, env, unread).into_iter().map(|f| format!("{}{f}", repo.prefix)).collect();
             if !query.touches(&files) {
                 return None;
             }
@@ -155,11 +187,15 @@ fn stashes_in(repo: &Repo, query: &Query, env: &Env) -> Vec<StashEntry> {
 }
 
 pub fn prior_work(tree: &str, query: &Query, env: &Env) -> Found {
-    let repos = repositories(tree, env);
-    Found {
-        untracked: repos.iter().flat_map(|repo| untracked_sources(repo, query, env)).collect(),
-        stashes: repos.iter().flat_map(|repo| stashes_in(repo, query, env)).collect(),
+    let mut unread = Vec::new();
+    let repos = repositories(tree, env, &mut unread);
+    let mut found = Found::default();
+    for repo in &repos {
+        found.untracked.extend(untracked_sources(repo, query, env, &mut unread));
+        found.stashes.extend(stashes_in(repo, query, env, &mut unread));
     }
+    found.unread = unread;
+    found
 }
 
 /// The printable lines, at most `max` of each kind (the JavaScript default is 8).
@@ -175,5 +211,6 @@ pub fn prior_work_lines(found: &Found, max: usize) -> Vec<String> {
         .chain(more(found.stashes.len()))
         .chain(files.iter().take(max).map(|f| format!("  untracked {} ({} old)", f.path, format_age(f.age_ms))))
         .chain(more(found.untracked.len()))
+        .chain(found.unread.iter().map(|folder| format!("  not read: {folder}")))
         .collect()
 }

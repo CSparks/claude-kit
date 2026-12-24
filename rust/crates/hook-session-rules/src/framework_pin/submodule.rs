@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use kit_base::exec::git;
+use kit_base::exec::GIT_LIMIT_MS;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
 use kit_broker::slots::subtree::live_tree_holder;
@@ -11,6 +11,8 @@ use kit_store::frameworks::frameworks::Framework;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::framework_drift::safe_git::contained;
+use crate::git_answer::{ask, Answer};
 use crate::JS_SPACE;
 
 fn pattern(text: String) -> Regex {
@@ -46,13 +48,16 @@ pub fn submodule_path(root: &str, framework: &Framework) -> Option<String> {
     let name = framework.submodule.as_deref().filter(|n| !n.is_empty())?;
     let mut candidates = declared_paths(root, name);
     candidates.push(name.to_string());
-    candidates.into_iter().find(|p| Path::new(&jspath::join(Style::native(), &[root, p, ".git"])).exists()).map(|p| p.replace('\\', "/"))
+    let checkout = |p: &String| contained(root, p).is_some_and(|dir| Path::new(&jspath::join(Style::native(), &[&dir, ".git"])).exists());
+    candidates.into_iter().find(checkout).map(|p| p.replace('\\', "/"))
 }
 
-/// The sha the superproject's HEAD records for the submodule, "" when none. Starts one git.
-pub fn gitlink_of(root: &str, path: &str, env: &Env) -> String {
-    let listed = git(&["--no-optional-locks", "ls-tree", "HEAD", "--", path], root, env);
-    GITLINK.captures(&listed).map_or(String::new(), |found| found[1].to_string())
+/// The sha the superproject's HEAD records for the submodule, read as "" when none. Starts one git.
+pub fn gitlink_of(root: &str, path: &str, env: &Env) -> Answer {
+    match ask(&["--no-optional-locks", "ls-tree", "HEAD", "--", path], root, env, GIT_LIMIT_MS) {
+        Answer::Read(listed) => Answer::Read(GITLINK.captures(&listed).map_or(String::new(), |found| found[1].to_string())),
+        silent => silent,
+    }
 }
 
 /// The live broker lock record on the submodule's tree (default target folder only).

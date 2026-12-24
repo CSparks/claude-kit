@@ -182,6 +182,6 @@ fn a_fresh_commit_and_an_unledgered_edit_show_a_live_session() {
     let seen = liveness(&root, 30.0, now(), &turns, &env);
     assert_eq!(seen.commit.map(|c| (c.subject, c.author, c.minutes)), Some(("f".to_string(), "t".to_string(), 0)));
     assert_eq!(seen.dirty, ["f.rs", "g.rs"]);
-    assert!(recent_commits(&root, 30.0, now() + HOUR_MS, &env).is_empty(), "outside the window");
-    assert!(recent_commits(&dir.path("absent"), 30.0, now(), &env).is_empty());
+    assert!(recent_commits(&root, 30.0, now() + HOUR_MS, &env).is_some_and(|c| c.is_empty()), "outside the window");
+    assert!(recent_commits(&dir.path("absent"), 30.0, now(), &env).is_some_and(|c| c.is_empty()));
 }

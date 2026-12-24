@@ -6,6 +6,7 @@ use kit_base::jstext;
 
 use super::safe_git::{safe_git, verified_git_dir};
 use crate::framework_pin::state::working_tree;
+use crate::git_answer::Answer;
 use crate::Host;
 
 const AGE_SAMPLE_FILES: usize = 60;
@@ -30,6 +31,8 @@ pub struct Drift {
     pub drifted: bool,
     /// The checkout failed the safety check and git was not run.
     pub unverified: bool,
+    /// A git call ran past its limit: an empty list does not mean none.
+    pub unread: bool,
 }
 
 fn lines(text: &str) -> impl Iterator<Item = &str> {
@@ -40,9 +43,8 @@ fn ms(seconds: &str) -> f64 {
     seconds.parse::<f64>().map_or(f64::NAN, |s| s * MS_PER_SECOND)
 }
 
-fn stashes(path: &str, host: Host) -> Vec<Stash> {
-    let out = safe_git(&["--no-optional-locks", "-C", path, "stash", "list", "--format=%gd%x09%ct%x09%gs"], host);
-    lines(&out)
+fn stashes(out: &str) -> Vec<Stash> {
+    lines(out)
         .map(|row| {
             let mut fields = row.split('\t');
             let reference = fields.next().unwrap_or("").to_string();
@@ -57,7 +59,7 @@ fn commit_times(path: &str, count: usize, host: Host) -> Vec<f64> {
         return Vec::new();
     }
     let out = safe_git(&["--no-optional-locks", "-C", path, "log", "--format=%ct", "HEAD", "--branches", "--not", "origin/main"], host);
-    lines(&out).map(ms).collect()
+    lines(out.text()).map(ms).collect()
 }
 
 /// `path` is absolute.
@@ -65,8 +67,10 @@ pub fn read_drift(path: &str, host: Host) -> Drift {
     if !verified_git_dir(path) {
         return Drift { path: path.to_string(), unverified: true, ..Drift::default() };
     }
-    let tree = working_tree(path, &|args| safe_git(args, host));
-    let stashes = stashes(path, host);
+    let tree = working_tree(path, "all", &|args| safe_git(args, host));
+    let listed = safe_git(&["--no-optional-locks", "-C", path, "stash", "list", "--format=%gd%x09%ct%x09%gs"], host);
+    let unread = tree.unread || listed == Answer::Unread;
+    let stashes = stashes(listed.text());
     let file_times = tree.tracked_edits.iter().chain(&tree.untracked).take(AGE_SAMPLE_FILES).filter_map(|rel| {
         std::fs::metadata(jspath::join(Style::native(), &[path, rel])).ok().map(|m| kit_base::stat_cache::mtime_ms(&m))
     });
@@ -76,5 +80,5 @@ pub fn read_drift(path: &str, host: Host) -> Drift {
         .filter(|t| t.is_finite())
         .reduce(f64::min);
     let drifted = !(tree.tracked_edits.is_empty() && tree.untracked.is_empty() && tree.local_commits.is_empty() && stashes.is_empty());
-    Drift { path: path.to_string(), tracked_edits: tree.tracked_edits, untracked: tree.untracked, local_commits: tree.local_commits, stashes, since_ms, drifted, unverified: false }
+    Drift { path: path.to_string(), tracked_edits: tree.tracked_edits, untracked: tree.untracked, local_commits: tree.local_commits, stashes, since_ms, drifted, unverified: false, unread }
 }

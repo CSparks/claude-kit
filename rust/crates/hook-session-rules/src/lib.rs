@@ -4,6 +4,7 @@
 pub mod blocks_hit;
 pub mod framework_drift;
 pub mod framework_pin;
+pub mod git_answer;
 pub mod handback;
 pub mod handback_landed;
 pub mod handback_queued;

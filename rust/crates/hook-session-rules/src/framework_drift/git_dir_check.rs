@@ -32,7 +32,8 @@ pub fn read_git_pointer(text: &str, prefix: &str) -> Option<String> {
     (!target.is_empty() && !target.contains(['\r', '\n']) && !edged).then(|| target.to_string())
 }
 
-fn git_dir_of(path: &str) -> Option<String> {
+/// A `.git` pointer file is followed only to a target inside `bound`.
+fn git_dir_of(path: &str, bound: &str) -> Option<String> {
     let dot_git = join(&[path, ".git"]);
     let kind = fs::symlink_metadata(&dot_git).ok()?;
     if kind.file_type().is_symlink() {
@@ -45,8 +46,8 @@ fn git_dir_of(path: &str) -> Option<String> {
     let target = read_git_pointer(&text, GITDIR_PREFIX)?;
     let style = Style::native();
     let git_dir = real(&if jspath::is_absolute(style, &target) { target } else { jspath::resolve(style, path, &[&target]) });
-    let parent = format!("{}{}", real(&jspath::dirname(style, path)), style.sep());
-    git_dir.starts_with(&parent).then_some(git_dir)
+    let bound = format!("{}{}", real(bound), style.sep());
+    git_dir.starts_with(&bound).then_some(git_dir)
 }
 
 fn common_dir_of(git_dir: &str) -> Option<String> {
@@ -60,7 +61,13 @@ fn common_dir_of(git_dir: &str) -> Option<String> {
 
 /// `None` when the checkout cannot be verified. `path` is absolute.
 pub fn git_paths(path: &str) -> Option<GitPaths> {
-    let git_dir = git_dir_of(path)?;
+    git_paths_within(path, &jspath::dirname(Style::native(), path))
+}
+
+/// `git_paths` for a folder whose git directory may sit anywhere inside `bound`: a nested submodule keeps it under
+/// the superproject.
+pub fn git_paths_within(path: &str, bound: &str) -> Option<GitPaths> {
+    let git_dir = git_dir_of(path, bound)?;
     let common_dir = common_dir_of(&git_dir)?;
     let whole = Path::new(&join(&[&git_dir, "HEAD"])).is_file()
         && Path::new(&join(&[&common_dir, "objects"])).is_dir()
