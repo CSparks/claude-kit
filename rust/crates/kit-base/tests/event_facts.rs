@@ -40,7 +40,6 @@ fn the_common_git_facts_start_no_program() {
     let env = Env::from_process();
     let file = scratch.at("repo/new/x.rs");
     assert_eq!(paths::git_root_of_file_checked(&file, &env), Ok(git(&repo, &["rev-parse", "--show-toplevel"])));
-    assert_eq!(paths::git_root_of_file_checked(&scratch.at("x.rs"), &env), Ok(String::new()));
     let root = paths::git_root(&repo, &env);
     assert!(paths::adopted(&root) && paths::central_data_root(&repo, &env).is_none());
     for name in ["main", "topic/one"] {
@@ -52,6 +51,12 @@ fn the_common_git_facts_start_no_program() {
     git(&repo, &["checkout", "-q", "--detach"]);
     assert_eq!(branch(&root), "");
     assert_eq!(env.starts(), 0);
+
+    let bare = scratch.folder("bare");
+    git(&bare, &["init", "-q", "--bare"]);
+    assert_eq!(paths::git_root_of_file_checked(&scratch.at("x.rs"), &env), Ok(String::new()));
+    assert!(paths::git_root_of_file_checked(&format!("{bare}/x.rs"), &env).is_err(), "a bare repo is not no repo");
+    assert_eq!(env.starts(), 2);
 }
 
 #[test]

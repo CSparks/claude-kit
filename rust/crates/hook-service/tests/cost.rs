@@ -61,6 +61,7 @@ impl Service {
     fn start(file: FileTickets) -> Service {
         let dir = TempDir::new("cost");
         dir.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+        dir.write("repo/src/lib.rs", "");
         dir.write("registry.json", "{}\n");
         assert!(kit_base::exec::git_try(&["init", "-q"], &dir.path("repo"), &Env::from_process()).ok);
         let kit_root = kit_base::jspath::realpath(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")).expect("the kit's folder");
@@ -119,7 +120,8 @@ fn a_looping_subagent_leads_to_one_ticket_and_one_order_to_the_main_thread() {
     assert_eq!((FILED.load(Ordering::SeqCst), STARTS.load(Ordering::SeqCst)), (1, 1));
 }
 
-/// Prints; the numbers of a loaded machine are no result.
+/// Prints the ported hooks and the whole event; a hook with no port is a stand-in, whose time is the core's alone. The
+/// numbers of a loaded machine are no result.
 #[test]
 #[ignore = "a measurement: run alone, by name, with --release"]
 fn what_a_bash_call_costs() {
@@ -138,5 +140,9 @@ fn what_a_bash_call_costs() {
         println!("{event} Bash, request to answer: median {:.2} ms, p90 {:.2} ms, max {:.2} ms", waited[24], waited[44], waited[49]);
     }
     service.server.host.meter.times.flush();
-    println!("{}", times::printed(&service.dir.path("times.jsonl")));
+    let table = times::printed(&service.dir.path("times.jsonl"));
+    let real = |line: &&str| ported().iter().any(|check| line.starts_with(check.name())) || line.starts_with(['h', '(']) && !line.starts_with("hand-");
+    table.lines().filter(real).for_each(|line| println!("{line}"));
+    let refused = service.ask("PreToolUse", "", "cd src && grep -rn needle .");
+    assert_eq!(refused["status"], 2, "the gates judged here: {refused}");
 }

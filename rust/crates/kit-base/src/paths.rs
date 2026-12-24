@@ -69,7 +69,8 @@ pub fn git_root_of_file(file: &str, env: &Env) -> String {
 /// `git_root_of_file` telling "no repository here" (`Ok("")`) from a git call that failed (`Err`).
 pub fn git_root_of_file_checked(file: &str, env: &Env) -> Result<String, String> {
     let dir = nearest_directory(file);
-    if let Some(top) = repo_top(&dir, env) {
+    // No repo in the folders can also be a bare one: only git tells that from none.
+    if let Some(top) = repo_top(&dir, env).filter(|top| !top.is_empty()) {
         return Ok(top);
     }
     let found = git_try(&["rev-parse", "--show-toplevel"], &dir, env);
