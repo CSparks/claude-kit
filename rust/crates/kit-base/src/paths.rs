@@ -1,0 +1,151 @@
+//! The thing a path belongs to (git root, project, `.ai` store, central data repo) and the path classes every quality
+//! gate shares. Paths are absolute; `git_root` takes the directory the hook or its command acts in.
+
+use std::path::Path;
+
+use crate::env::Env;
+use crate::exec::{git, git_try};
+use crate::jspath::{self, Style};
+use crate::jstext;
+use crate::repo_fs::repo_top;
+
+const ROOT_MARKERS: &[&str] = &["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "CMakeLists.txt", ".git"];
+const VENDORED_DIRS: &[&str] = &["node_modules", "vendor", ".venv", "venv", "dist", "build", "target", ".git"];
+const LOCK_ENDINGS: &[&str] = &[".lock", ".sum", "package-lock.json", "pnpm-lock.yaml"];
+const ERROR_UNITS: usize = 200;
+
+fn join(parts: &[&str]) -> String {
+    jspath::join(Style::native(), parts)
+}
+
+fn dirname(path: &str) -> String {
+    jspath::dirname(Style::native(), path)
+}
+
+fn exists(path: &str) -> bool {
+    Path::new(path).exists()
+}
+
+fn is_directory(path: &str) -> bool {
+    Path::new(path).is_dir()
+}
+
+/// `dir` and each folder above it, nearest first.
+fn ancestors(dir: &str) -> impl Iterator<Item = String> {
+    std::iter::successors(Some(dir.to_string()), |at| {
+        let parent = dirname(at);
+        (parent != *at).then_some(parent)
+    })
+}
+
+/// The work tree holding `cwd`, "" when none. Git is asked only where the folders cannot say.
+pub fn git_root(cwd: &str, env: &Env) -> String {
+    repo_top(cwd, env).unwrap_or_else(|| jstext::trim(&git(&["rev-parse", "--show-toplevel"], cwd, env)).to_string())
+}
+
+/// The superproject of the repo at `root`, "" when none.
+pub fn superproject_of(root: &str, env: &Env) -> String {
+    if !ancestors(&dirname(root)).any(|at| exists(&join(&[&at, ".git"]))) {
+        return String::new();
+    }
+    jstext::trim(&git(&["rev-parse", "--show-superproject-working-tree"], root, env)).to_string()
+}
+
+/// The nearest ancestor of `file` that is an existing directory.
+fn nearest_directory(file: &str) -> String {
+    let mut dir = dirname(file);
+    while !is_directory(&dir) && dirname(&dir) != dir {
+        dir = dirname(&dir);
+    }
+    dir
+}
+
+pub fn git_root_of_file(file: &str, env: &Env) -> String {
+    git_root(&nearest_directory(file), env)
+}
+
+/// `git_root_of_file` telling "no repository here" (`Ok("")`) from a git call that failed (`Err`).
+pub fn git_root_of_file_checked(file: &str, env: &Env) -> Result<String, String> {
+    let dir = nearest_directory(file);
+    let found = git_try(&["rev-parse", "--show-toplevel"], &dir, env);
+    if found.ok {
+        return Ok(jstext::trim(&found.out).to_string());
+    }
+    if found.out.to_ascii_lowercase().contains("not a git repository") {
+        return Ok(String::new());
+    }
+    let said: Vec<u16> = jstext::trim(&found.out).encode_utf16().take(ERROR_UNITS).collect();
+    Err(format!("git could not be run in {dir}: {}", String::from_utf16_lossy(&said)))
+}
+
+/// True when the repo has adopted the workflow: `.ai/` or a root `ROADMAP.md`.
+pub fn adopted(root: &str) -> bool {
+    !root.is_empty() && (exists(&join(&[root, ".ai"])) || exists(&join(&[root, "ROADMAP.md"])))
+}
+
+fn pointer_name(text: &str) -> Option<&str> {
+    text.split(['\n', '\r', '\u{2028}', '\u{2029}']).find_map(|line| {
+        let value = line.strip_prefix("project:")?;
+        let trimmed = value.trim_start_matches([' ', '\t']);
+        if !trimmed.is_empty() {
+            Some(trimmed)
+        } else {
+            (!value.is_empty()).then_some(value)
+        }
+    })
+}
+
+/// The `.claude-project` pointer's name, else the folder's name.
+pub fn project_name(root: &str) -> String {
+    if let Ok(bytes) = std::fs::read(join(&[root, ".claude-project"])) {
+        if let Some(name) = pointer_name(&String::from_utf8_lossy(&bytes)) {
+            return jstext::trim(name).to_string();
+        }
+    }
+    jspath::basename(Style::native(), root).to_string()
+}
+
+/// The central data repo holding this project's `.ai` (the junction target), `None` when `.ai` is in the repo or absent.
+pub fn central_data_root(project_root: &str, env: &Env) -> Option<String> {
+    let ai = join(&[project_root, ".ai"]);
+    let target = jspath::realpath(&ai)?;
+    let out = git(&["-C", &target, "rev-parse", "--show-toplevel"], project_root, env);
+    let top = jstext::trim(&out);
+    (!top.is_empty() && jspath::realpath(top)? != jspath::realpath(project_root)?).then(|| top.to_string())
+}
+
+/// The nearest ancestor holding `.ai/config.yml`: the project whose store a file belongs to.
+pub fn store_root(start: &str) -> Option<String> {
+    ancestors(start).find(|dir| exists(&join(&[dir, ".ai", "config.yml"])))
+}
+
+/// The nearest ancestor holding a project marker, else `start`.
+pub fn project_root(start: &str) -> String {
+    ancestors(start)
+        .find(|dir| ROOT_MARKERS.iter().any(|marker| exists(&join(&[dir, marker]))))
+        .unwrap_or_else(|| start.to_string())
+}
+
+/// True inside a generated or dependency tree (a slashed folder name in the middle of the path).
+pub fn is_vendored(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    parts.len() > 2 && parts[1..parts.len() - 1].iter().any(|part| VENDORED_DIRS.contains(part))
+}
+
+/// True for a lockfile or dependency manifest no content check should read.
+pub fn is_lockfile(path: &str) -> bool {
+    LOCK_ENDINGS.iter().any(|ending| path.ends_with(ending))
+}
+
+/// True for a path inside a project's `.ai` store.
+pub fn is_store_path(path: &str) -> bool {
+    let path = jspath::slashed(path);
+    path.starts_with(".ai/") || path.contains("/.ai/")
+}
+
+/// The lowercased extension of the path's last part, "" when none.
+pub fn file_ext(path: &str) -> String {
+    let slashed = jspath::slashed(path);
+    let base = jspath::basename(Style::native(), &slashed);
+    base.rsplit_once('.').map(|(_, ext)| ext.to_lowercase()).unwrap_or_default()
+}

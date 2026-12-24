@@ -1,1 +1,35 @@
-//! Paths, files, processes, time and session identity: what every other hook crate stands on.
+//! Paths, files, processes, time and session identity shared by every hook.
+//!
+//! One module per JavaScript file under `hooks/lib` and `scripts`, plus `env`, `clock`, `jspath` and `jstext`, which
+//! carry what Node gave the JavaScript for free. Nothing here reads the process working directory or keeps state for a
+//! session: the directory, environment and clock arrive as arguments, and every path argument is absolute.
+
+pub mod clock;
+pub mod env;
+pub mod jspath;
+pub mod jstext;
+
+pub mod exec;
+pub mod excluded_trees;
+pub mod exit_signal;
+pub mod gate_dry_flag;
+pub mod hook_transcript;
+pub mod identity;
+pub mod ids;
+pub mod is_main;
+pub mod local_date;
+pub mod msys_path;
+pub mod paths;
+pub mod private_dir;
+pub mod process_info;
+pub mod repo_fs;
+pub mod runtime_path;
+pub mod short_names;
+pub mod stat_cache;
+pub mod stdin;
+pub mod subagent_id;
+pub mod time;
+pub mod tree_walk;
+
+pub use clock::Clock;
+pub use env::Env;
