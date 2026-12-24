@@ -11,3 +11,8 @@ Rows with an entry in `../hook-parity/differences.json` are measured by `tests/p
 | a license `UNLICENSED` | passes: the permissive word `Unlicense` matches its start | refused as unlicensed; a permissive word ends where its letters do | entry, `unlicensed_is_not_taken_for_unlicense` |
 | `curl` or `npm` cannot be started | silent pass | pass, with a fault the agent reads | `a_missing_program_and_a_command_that_is_no_text_are_faults` |
 | a command folder on no local drive, or one git cannot answer for | probed; git failing passes | the packages are judged | `a_folder_on_a_share_is_judged_unprobed`, `a_folder_git_cannot_answer_for_is_judged` |
+| 14 | a crates.io record | the license is read from `crate`, which holds none | read from the version entry asked for | `a_crate_is_judged_by_the_license_of_its_version_entry` |
+| 15 | `AND` and `OR` expressions | judged by the first word | every `AND` part permissive, one `OR` part enough; `GPL-3.0 OR MIT` passes | `every_and_part_must_be_permissive_and_one_or_part_is_enough` |
+| 16 | `<alias>@npm:<target>` | the alias is looked up | the target is | `an_alias_is_judged_by_its_target` |
+| 17 | `<pkg>@<version>` | the version is dropped | looked up as asked | `the_version_asked_for_is_looked_up` |
+| 18 | a package no lookup answered for | listed as license OK | listed as not checked; the command still passes | `a_package_that_could_not_be_checked_is_not_listed_as_ok` |

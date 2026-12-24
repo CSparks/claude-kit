@@ -17,10 +17,13 @@ const NPM: [(&str, &str); 8] = [
     ("two-pkg", "[\"EUPL\",null]"),
     ("both-pkg", "\"MIT AND GPL-3.0\""),
 ];
-const CRATES: [(&str, &str); 3] = [
-    ("serde", "{\"crate\":{\"license\":\"MIT OR Apache-2.0\"}}"),
-    ("copyleft", "{\"crate\":{\"license\":\" AGPL-3.0 \"}}"),
-    ("unnamed", "{\"crate\":{\"license\":null}}"),
+const CRATES: [(&str, &str); 4] = [
+    // A name that is code to the JavaScript: here it is only a name, and the registry calls it permissive.
+    ("x'*process.stdout.write('GPL')*process.exit()*'", "{\"versions\":[{\"num\":\"1.0.0\",\"license\":\"MIT\"}]}"),
+    // The license stands where each side reads it: the JavaScript on the crate, the port on the version.
+    ("serde", "{\"crate\":{\"license\":\"MIT OR Apache-2.0\"},\"versions\":[{\"num\":\"1.0.0\",\"license\":\"MIT OR Apache-2.0\"}]}"),
+    ("copyleft", "{\"crate\":{\"license\":\" AGPL-3.0 \"},\"versions\":[{\"num\":\"1.0.0\",\"license\":\" AGPL-3.0 \"}]}"),
+    ("unnamed", "{\"crate\":{\"license\":null},\"versions\":[{\"num\":\"1.0.0\",\"license\":null}]}"),
 ];
 const LISTED: usize = 5;
 
@@ -106,7 +109,6 @@ fn crate_refusals_and_passes_are_the_same() {
         ("cargo add copyleft", 2),
         ("cargo add serde copyleft unnamed gone@1.0 --features x", 2),
         ("cargo add serde", 0),
-        ("cargo add __totally_nonexistent_crate_xyz123__", 0),
     ] {
         agrees(true, &bash(command), &[], status);
     }
@@ -126,7 +128,6 @@ fn commands_that_add_nothing_are_the_same() {
         "npm install some-gpl-package [allow-license: devtools only, never ships]",
         "npm install --save-dev",
         "npm install ./my-local-pkg",
-        "npm run build && npm install __nonexistent_pkg_xyz__",
     ] {
         agrees(true, &bash(command), &[], 0);
     }

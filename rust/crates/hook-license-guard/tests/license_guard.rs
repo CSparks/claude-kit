@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::{Answer, Call};
-use hook_license_guard::{cargo_packages, judge, npm_packages, Live, Registry, Reply};
+use hook_license_guard::{cargo_packages, judge, npm_packages, Live, Registry, Reply, CHECK};
 use kit_base::{exec, Env};
 use serde_json::{json, Value};
 
@@ -17,8 +17,8 @@ struct Stub {
 impl Registry for Stub {
     fn npm_view(&self, _: &Call, pkg: &str) -> Reply {
         self.asked.borrow_mut().push(format!("npm {pkg}"));
-        match pkg {
-            "lodash" => Reply::Text("\"MIT\"\n".into()),
+        match pkg.split("@3").next().unwrap_or("") {
+            "lodash" =>Reply::Text("\"MIT\"\n".into()),
             "gpl-pkg" => Reply::Text("\"GPL-3.0\"\n".into()),
             "bare-pkg" => Reply::Text(String::new()),
             "see-pkg" => Reply::Text("\"SEE LICENSE IN x\"".into()),
@@ -35,9 +35,16 @@ impl Registry for Stub {
 
     fn crate_record(&self, _: &Call, pkg: &str) -> Reply {
         self.asked.borrow_mut().push(format!("crate {pkg}"));
-        match pkg {
-            "copyleft" => Reply::Text("{\"crate\":{\"license\":\"MPL-2.0\"}}".into()),
-            "unnamed" => Reply::Text("{\"crate\":{\"license\":null}}".into()),
+        match pkg.split('@').next().unwrap_or("") {
+            "copyleft" => Reply::Text("{\"versions\":[{\"num\":\"1.0.0\",\"license\":\"MPL-2.0\"}]}".into()),
+            "unnamed" => Reply::Text("{\"versions\":[{\"num\":\"1.0.0\",\"license\":null}]}".into()),
+            "relicensed" => Reply::Text(
+                json!({ "crate": { "max_stable_version": "2.0.0" }, "versions": [
+                    { "num": "2.0.0", "license": "MIT OR Apache-2.0" },
+                    { "num": "1.4.0", "license": "GPL-3.0" },
+                ] })
+                .to_string(),
+            ),
             _ => Reply::Text("{\"errors\":[]}".into()),
         }
     }
@@ -105,22 +112,23 @@ fn an_unadopted_repo_and_the_environment_escape_pass() {
 
 #[test]
 fn package_names_are_read_as_the_javascript_reads_them() {
-    assert_eq!(npm_packages("npm install @types/node@20 chalk@5.0.0 -D 'quoted-one'"), ["@types/node", "chalk", "quoted-one"]);
+    assert_eq!(npm_packages("npm install @types/node@20 chalk@5.0.0 -D 'quoted-one'"), ["@types/node@20", "chalk@5.0.0", "quoted-one"]);
     assert_eq!(npm_packages("yarn add a; pnpm add b && npm i c"), ["a", "b", "c"]);
     assert_eq!(npm_packages("npm run build && npm install d"), ["d"]);
     assert_eq!(npm_packages("npm add @scope"), Vec::<String>::new());
     assert_eq!(npm_packages("pnpm i e && pnpm install --filter web f"), ["e", "f"]);
     assert_eq!(npm_packages("npm\u{a0}install g"), ["g"]);
     assert_eq!(npm_packages("xnpm install h"), Vec::<String>::new());
-    assert_eq!(cargo_packages("cargo add serde@1 --features derive; cargo build"), ["serde", "derive"]);
+    assert_eq!(cargo_packages("cargo add serde@1 --features derive; cargo build"), ["serde@1", "derive"]);
 }
 
 #[test]
 fn a_permissive_or_unfound_package_passes_with_the_ledger_note() {
     let repo = Repo::new(true);
     let (answer, asked) = repo.judged("npm install lodash missing either-pkg && cargo add unnamed gone");
-    let note = "\nINFO (license-guard): lodash, missing, either-pkg, unnamed, gone — license OK.\n  Remember to add an entry to THIRD_PARTY_LICENSES if this is a new dep.\n\n";
-    assert_eq!(answer, Answer::pass().note(note));
+    let ok = "\nINFO (license-guard): lodash, either-pkg — license OK.\n  Remember to add an entry to THIRD_PARTY_LICENSES if this is a new dep.\n\n";
+    let not = "\nWARNING (license-guard): missing, unnamed, gone — license NOT checked: no answer named one. Check it by hand.\n\n";
+    assert_eq!(answer, Answer::pass().note(ok).note(not));
     assert_eq!(asked, ["npm lodash", "npm missing", "npm either-pkg", "crate unnamed", "crate gone"]);
 }
 
@@ -223,6 +231,55 @@ fn a_folder_git_cannot_answer_for_is_judged() {
     assert!(call().is_refusal(), "git cannot read the repository");
 }
 
+#[test]
+fn a_crate_is_judged_by_the_license_of_its_version_entry() {
+    let repo = Repo::new(true);
+    assert!(!repo.judged("cargo add relicensed").0.is_refusal(), "the newest stable version");
+    assert!(repo.judged("cargo add relicensed@1.4.0").0.is_refusal());
+}
+
+#[test]
+fn every_and_part_must_be_permissive_and_one_or_part_is_enough() {
+    let repo = Repo::new(true);
+    let refused = |license: &str| {
+        struct One(String);
+        impl Registry for One {
+            fn npm_view(&self, _: &Call, _: &str) -> Reply {
+                Reply::Text(json!(self.0).to_string())
+            }
+            fn crate_record(&self, _: &Call, _: &str) -> Reply {
+                Reply::Failed
+            }
+        }
+        judge(&repo.call(json!("npm install x")).build(), &One(license.into())).unwrap().is_refusal()
+    };
+    for license in ["MIT OR GPL-3.0", "GPL-3.0 OR MIT", "(GPL-2.0 AND MIT) OR Apache-2.0", "MIT/Apache-2.0", "Apache-2.0 WITH LLVM-exception", "MIT License"] {
+        assert!(!refused(license), "{license}");
+    }
+    for license in ["MIT AND GPL-3.0", "(MIT OR Apache-2.0) AND GPL-3.0", "MIT AND (GPL-3.0 OR LGPL-3.0)", "MIT AND", "(MIT", "SEE LICENSE IN a/mit"] {
+        assert!(refused(license), "{license}");
+    }
+}
+
+#[test]
+fn an_alias_is_judged_by_its_target() {
+    let (answer, asked) = Repo::new(true).judged("npm install lodash@npm:gpl-pkg");
+    assert_eq!(asked, ["npm gpl-pkg"]);
+    assert!(answer.is_refusal());
+}
+
+#[test]
+fn the_version_asked_for_is_looked_up() {
+    let (_, asked) = Repo::new(true).judged("npm install lodash@3.0.0 @scope/pkg@^1 && cargo add copyleft@0.9");
+    assert_eq!(asked, ["npm lodash@3.0.0", "npm @scope/pkg@^1", "crate copyleft@0.9"]);
+}
+
+#[test]
+fn a_package_that_could_not_be_checked_is_not_listed_as_ok() {
+    let (answer, _) = Repo::new(true).judged("npm install missing");
+    assert!(!answer.notes.contains("license OK") && answer.notes.contains("missing — license NOT checked"), "{answer:?}");
+}
+
 /// Reads this machine, reaches nothing: `cargo test -p hook-license-guard -- --ignored`.
 #[cfg(windows)]
 #[test]
@@ -234,15 +291,8 @@ fn this_machines_npm_script_is_found() {
 }
 
 #[test]
-fn an_ordinary_call_touches_nothing() {
-    let call = TestCall::new(json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "git status && npm run build" } }))
-        .cwd("/no/such/folder")
-        .build();
-    let stub = Stub::default();
-    assert_eq!(judge(&call, &stub).unwrap(), Answer::pass());
-    let started = std::time::Instant::now();
-    for _ in 0..1000 {
-        judge(&call, &stub).unwrap();
-    }
-    println!("one ordinary call: {:?}", started.elapsed() / 1000);
+fn an_ordinary_command_starts_no_program_and_stays_in_its_time() {
+    let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": "git status && npm run build" } });
+    let answer = TestCall::new(payload).cwd("/no/such/folder").assert_within(CHECK, CHECK.budget());
+    assert_eq!(answer.expect("no fault"), Answer::pass());
 }

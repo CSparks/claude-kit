@@ -23,7 +23,8 @@ fn segments(command: &str) -> impl Iterator<Item = &str> {
     command.split("&&").flat_map(|part| part.split(';')).map(jstext::trim).filter(|part| !part.is_empty())
 }
 
-/// What `npm install`, `npm i`, `npm add`, `yarn add`, `pnpm add`, `pnpm install` and `pnpm i` name, versions removed.
+/// What `npm install`, `npm i`, `npm add`, `yarn add`, `pnpm add`, `pnpm install` and `pnpm i` name, each with the
+/// version asked for. An alias is named by its target.
 pub fn npm_packages(command: &str) -> Vec<String> {
     let mut found = Vec::new();
     for segment in segments(command) {
@@ -38,19 +39,20 @@ pub fn npm_packages(command: &str) -> Vec<String> {
             if word.starts_with('-') || word.starts_with('.') || word.starts_with('/') || word.contains("://") {
                 continue;
             }
-            found.extend(strip_version(&word));
+            // `<alias>@npm:<target>` installs the target, whatever it is called.
+            found.extend(spec(word.rsplit("npm:").next().unwrap_or(&word)));
         }
     }
     found
 }
 
-/// What `cargo add` names, versions removed.
+/// What `cargo add` names, each with the version asked for.
 pub fn cargo_packages(command: &str) -> Vec<String> {
     let mut found = Vec::new();
     for segment in segments(command) {
         let Some(verb) = CARGO_ADD.find(segment) else { continue };
         let words = tokenize(&segment[verb.end()..]);
-        found.extend(words.iter().filter(|word| !word.starts_with('-')).filter_map(|word| strip_version(word)));
+        found.extend(words.iter().filter(|word| !word.starts_with('-')).filter_map(|word| spec(word)));
     }
     found
 }
@@ -79,12 +81,19 @@ fn tokenize(text: &str) -> Vec<String> {
     words
 }
 
-/// `foo@1.2.3` is `foo`, `@scope/pkg@1` is `@scope/pkg`.
-fn strip_version(word: &str) -> Option<String> {
-    let name = if word.starts_with('@') {
-        SCOPED.find(word).map_or("", |found| found.as_str())
+/// `foo@1.2.3` or `@scope/pkg`; `None` for a word that names no package.
+fn spec(word: &str) -> Option<String> {
+    let (name, _) = split_spec(word);
+    (!name.is_empty()).then(|| word.to_string())
+}
+
+/// A spec as its name and the version asked for, empty when none is.
+pub(crate) fn split_spec(spec: &str) -> (&str, &str) {
+    let name = if spec.starts_with('@') {
+        SCOPED.find(spec).map_or("", |found| found.as_str())
     } else {
-        word.split('@').next().unwrap_or("")
+        spec.split('@').next().unwrap_or("")
     };
-    (!name.is_empty()).then(|| name.to_string())
+    let rest = &spec[name.len()..];
+    (name, rest.strip_prefix('@').unwrap_or(""))
 }

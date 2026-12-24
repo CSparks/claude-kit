@@ -59,30 +59,37 @@ pub fn judge(call: &Call, registry: &dyn Registry) -> Verdict {
     }
 
     let mut blocked: Vec<(&str, Finding)> = Vec::new();
+    let mut cleared: Vec<&str> = Vec::new();
+    let mut unchecked: Vec<&str> = Vec::new();
     let mut missing: Option<&'static str> = None;
     let asked = npm.iter().map(|pkg| (pkg, false)).chain(cargo.iter().map(|pkg| (pkg, true)));
     for (pkg, is_crate) in asked {
-        if call.time_is_up() {
-            break;
-        }
-        let reply = if is_crate { registry.crate_record(call, pkg) } else { registry.npm_view(call, pkg) };
-        let finding = match reply {
-            Reply::Text(text) if is_crate => license::of_crate(&text),
-            Reply::Text(text) => license::of_npm(&text),
+        let (name, version) = packages::split_spec(pkg);
+        let reply = if call.time_is_up() {
+            Reply::Failed
+        } else if is_crate {
+            registry.crate_record(call, pkg)
+        } else {
+            registry.npm_view(call, pkg)
+        };
+        let judged = match reply {
+            Reply::Text(text) if is_crate => license::of_crate(&text, version),
+            Reply::Text(text) => Some(license::of_npm(&text)),
             Reply::Failed => None,
             Reply::NoTool(tool) => {
                 missing = Some(tool);
                 None
             }
         };
-        if let Some(finding) = finding {
-            blocked.push((pkg, finding));
+        match judged {
+            Some(Some(finding)) => blocked.push((name, finding)),
+            Some(None) => cleared.push(name),
+            None => unchecked.push(name),
         }
     }
 
     let answer = if blocked.is_empty() {
-        let all: Vec<&str> = npm.iter().chain(&cargo).map(String::as_str).collect();
-        Answer::pass().note(&ledger_note(&all))
+        Answer::pass().note(&ledger_note(&cleared)).note(&unchecked_note(&unchecked))
     } else {
         Answer::refuse(refusal_text(&blocked) + &exclude_footer(HOOK, &call.transcript()))
     };
@@ -122,11 +129,21 @@ fn escaped(call: &Call, command: &str) -> bool {
     ESCAPE_TOKEN.is_match(command) || ESCAPE_VALUES.iter().any(|value| set.eq_ignore_ascii_case(value))
 }
 
-fn ledger_note(all: &[&str]) -> String {
+fn ledger_note(cleared: &[&str]) -> String {
+    if cleared.is_empty() {
+        return String::new();
+    }
     format!(
         "\nINFO (license-guard): {} — license OK.\n  Remember to add an entry to THIRD_PARTY_LICENSES if this is a new dep.\n\n",
-        all.join(", ")
+        cleared.join(", ")
     )
+}
+
+fn unchecked_note(unchecked: &[&str]) -> String {
+    if unchecked.is_empty() {
+        return String::new();
+    }
+    format!("\nWARNING (license-guard): {} — license NOT checked: no answer named one. Check it by hand.\n\n", unchecked.join(", "))
 }
 
 fn refusal_text(blocked: &[(&str, Finding)]) -> String {
