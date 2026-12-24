@@ -44,6 +44,9 @@ const WHOLE_TREE = 'every file under the directory';
 const LOCAL_CHANGES = 'every tracked file with local changes';
 const PATHSPEC_FROM_FILE = '--pathspec-from-file';
 const OUTSIDE_ALLOW_LIST = 'a git call outside the allow-list';
+// `status).Count`: a `status` with the closer of its group stuck to it; git reads nothing else from such a word.
+const CLOSED_STATUS = /^status\)/;
+const GROUP_CLOSE = ')';
 
 const flagNames = (token) => (token.startsWith('--') ? [token.slice(2).split('=')[0]] : [...token.slice(1)]);
 
@@ -206,11 +209,14 @@ export function gitDiscard({ sub, args }, ctx) {
 
 function hitsOfCall(words, ctx) {
   const git = gitCommand(words.slice(1));
+  const written = rawGitCall(ctx.text) || git;
+  // `(git status).Count` read whole: the walker judges the group's own `git status`.
+  if (CLOSED_STATUS.test(written.sub)) return [];
   // The walker strips a leading `$` from a word, so a variable no segment assigned shows only in the call's own text.
   const open = UNRESOLVED.test(ctx.text);
   const base = git.dir && !open ? git.dir : '.';
   const sweep = (verb, what, always = false) => ctx.removals.sweep({ verb, path: `${base}/*`, what, always });
-  const problem = gitCallProblem(rawGitCall(ctx.text) || git, { lead: ctx.lead, raw: ctx.raw, shell: ctx.shell });
+  const problem = gitCallProblem(written,{ lead: ctx.lead, raw: ctx.raw, shell: ctx.shell });
   const outside = problem ? [sweep(OUTSIDE_ALLOW_LIST, problem)] : [];
   const found = gitDiscard(git, { dir: git.dir, cwd: ctx.cwd });
   if (!found) return outside;
@@ -237,17 +243,20 @@ function discardsBlindly({ sub, args }) {
 const LABEL = 'status:';
 const READ_STASH = /^(?:list|show)(?:\)|$)/;
 const isGit = (word) => /^git$/i.test(commandName(word));
-const onlyReads = ({ sub, args }) => sub === 'status' || sub === LABEL || (sub === 'stash' && READ_STASH.test(args[0] || ''));
+const isStatus = (sub) => sub === 'status' || CLOSED_STATUS.test(sub);
+const onlyReads = ({ sub, args }) => isStatus(sub) || sub === LABEL || (sub === 'stash' && READ_STASH.test(args[0] || ''));
 
 export function discardsBlind(text) {
   const pieces = blindSegments(text).flatMap((piece) => piece.text.split(SUBSTITUTION_START))
     .filter((piece) => !printsOnly(piece)).map((piece) => cleaned(piece.split(WORD_SEPARATOR)));
   const allReads = pieces.every((words) => words.every((word, at) => !isGit(word) || onlyReads(gitCommand(words.slice(at + 1)))));
-  return pieces.some((words) => {
+  // Each piece is judged as it stands and again cut at every `)`, so a group's closer hides no flag or operand.
+  const cut = pieces.flatMap((words) => words.join(' ').split(GROUP_CLOSE).map((part) => cleaned(part.split(WORD_SEPARATOR))));
+  return [...pieces, ...cut].some((words) => {
     const at = words.findIndex(isGit);
     if (at < 0) return false;
     const found = gitCommand(words.slice(at + 1));
-    const git = allReads && found.sub === LABEL ? { ...found, sub: 'status' } : found;
+    const git = CLOSED_STATUS.test(found.sub) || (allReads && found.sub === LABEL) ? { ...found, sub: 'status' } : found;
     const lead = words.slice(0, at).filter((w) => ENV_ASSIGN.test(w) || w.startsWith('-') || /^env$/i.test(commandName(w)));
     return Boolean(gitCallProblem(git, { lead, raw: text, blind: true })) || discardsBlindly(git);
   });

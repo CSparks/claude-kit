@@ -12,6 +12,7 @@
 //   commandRuns(text, shell) -> [{ text, shell }]   the command texts one segment runs from its operands and substitutions
 //   cleaned(words) -> string[]                 the words without grouping characters, empty ones dropped; a variable keeps its `$`
 //   commandTokens(text) -> string[]            the quote-aware tokens (quotes kept) without redirections; a `>` inside a quoted string stays
+//   groupBodies(text, shell) -> string[]       the text inside every unquoted parenthesis pair of a segment
 //
 // A command another command runs is split into segments and judged by the same rules: the string a shell takes
 // (`bash -c "..."`, `sh -lc`, `pwsh -Command`, `eval`, `su -c`), the clauses of `find -exec|-execdir|-ok|-okdir`, the remote
@@ -21,6 +22,7 @@ import { commandName, leadIndex } from './command-lead.mjs';
 import { runnerTexts } from './runner-texts.mjs';
 import { segments, shellArgs, shellTokens } from './shell-segments.mjs';
 import { backtickSpan } from './backtick-span.mjs';
+import { lex } from './shell-lexer.mjs';
 import { unreadSpan } from './substitution-unread.mjs';
 
 export const MAX_NESTING = 4;
@@ -31,6 +33,7 @@ const GROUP_START = /^(?:\$\(|[({`])+/;
 const GROUP_END = /[)}`]+$/;
 const GROUP_END_KEEPING_BRACE = /[)`]+$/;
 const PARAMETER_OPEN = '${';
+const ESCAPED_DOLLAR = '\\$';
 const REDIRECTION_OR_QUOTED = /("[^"]*"|'[^']*')|\d*[<>]{1,2}&?\s*(?:"[^"]*"|'[^']*'|[^\s|;&]+)/g;
 
 export const withoutRedirects = (text) => String(text).replace(REDIRECTION_OR_QUOTED, (_, quoted) => quoted ?? ' ');
@@ -119,13 +122,40 @@ export const commandRuns = (text, shell) => [
 ];
 
 /**
- * The hits of one segment's lead command, found past wrappers and grouping words, and of every such command in a
- * command the segment runs from its operands or a substitution, judged by the same rules to MAX_NESTING levels.
+ * The text inside every unquoted parenthesis pair of a segment, at any depth: `(git x).Count` runs `git x`. A `)` whose
+ * opener stands in an earlier segment closes the text before it; a `(` closed in a later segment opens the text after it.
  */
-export function leadCommandHits(text, ctx, lead, depth = 0) {
+export function groupBodies(text, shellName) {
+  const opened = [];
+  const bodies = [];
+  for (const token of lex(text, { shell: shellName, flat: true }).tokens) {
+    // Bash runs nothing from `\$(...)`: it is a syntax error, not a group.
+    if (token.kind === 'open' && token.op.endsWith('(')) opened.push(shellName !== 'powershell' && text.startsWith(ESCAPED_DOLLAR, token.start - ESCAPED_DOLLAR.length) ? text.length : token.end);
+    else if (token.kind === 'close' && token.op === ')') bodies.push(text.slice(opened.pop() ?? 0, token.start));
+  }
+  return [...bodies, ...opened.map((from) => text.slice(from))];
+}
+
+const callHits = (text, ctx, lead) => {
   const words = cleaned(shellArgs(withoutRedirects(text)));
   const at = leadIndex(words, lead.isLead);
-  const own = at >= 0 ? lead.hitsOf(words.slice(at), { ...ctx, text, lead: words.slice(0, at) }) : [];
+  return { at, hits: at >= 0 ? lead.hitsOf(words.slice(at), { ...ctx, text, lead: words.slice(0, at) }) : [] };
+};
+
+/** `own` with each hit of the parenthesised bodies it does not already hold: a group only ever adds a judgement. */
+function withGroupHits(own, text, ctx, lead) {
+  const seen = new Set(own.map((hit) => JSON.stringify(hit)));
+  const grouped = groupBodies(text, ctx.shell).flatMap((body) => callHits(body, ctx, lead).hits);
+  return [...own, ...grouped.filter((hit) => !seen.has(JSON.stringify(hit)) && seen.add(JSON.stringify(hit)))];
+}
+
+/**
+ * The hits of one segment's lead command, found past wrappers and grouping words, of every such command in a
+ * parenthesised group, and in a command the segment runs from its operands or a substitution, to MAX_NESTING levels.
+ */
+export function leadCommandHits(text, ctx, lead, depth = 0) {
+  const { at, hits } = callHits(text, ctx, lead);
+  const own = withGroupHits(hits, text, ctx, lead);
   if (depth >= MAX_NESTING) return own;
   const runs = [
     ...(at >= 0 ? [] : runnerCommands(cleaned(commandTokens(text)), ctx.shell)),
