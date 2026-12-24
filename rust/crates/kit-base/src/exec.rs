@@ -1,11 +1,16 @@
 //! Shell-free process execution: arguments go through as a list, the caller's environment is the child's, and no
 //! console window opens on Windows.
 
-use std::process::{Command, Output, Stdio};
+use std::io;
+use std::process::{Command, Stdio};
 
 use crate::env::Env;
 use crate::jspath::{self, Style};
 use crate::jstext;
+use crate::runner::{run_program, Ending, Program};
+
+/// How long `git` and `git_try` wait: a short hook's own limit.
+pub const GIT_LIMIT_MS: u64 = 15_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitOutcome {
@@ -37,29 +42,31 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// A git read that takes no lock to refresh the index, so an ended process leaves no `index.lock`.
-fn git_output(args: &[&str], cwd: &str, env: &Env) -> std::io::Result<Output> {
-    command("git", args, cwd, env).env("GIT_OPTIONAL_LOCKS", "0").output()
-}
-
-/// Standard output, "" when git failed or could not start.
+/// Standard output, "" when git failed, could not start or ran past `GIT_LIMIT_MS`. A caller to whom "" means
+/// "nothing there" and who must not be wrong about it asks `git_try`.
 pub fn git(args: &[&str], cwd: &str, env: &Env) -> String {
-    match git_output(args, cwd, env) {
-        Ok(output) if output.status.success() => text(&output.stdout),
-        _ => String::new(),
-    }
+    let done = git_try(args, cwd, env);
+    if done.ok { done.out } else { String::new() }
 }
 
 /// `git`, telling failure from empty output.
 pub fn git_try(args: &[&str], cwd: &str, env: &Env) -> GitOutcome {
-    match git_output(args, cwd, env) {
-        Ok(output) if output.status.success() => GitOutcome { ok: true, out: text(&output.stdout) },
-        Ok(output) => {
-            let said = text(&output.stderr);
-            let out = if said.is_empty() { format!("Command failed: git {}", args.join(" ")) } else { said };
-            GitOutcome { ok: false, out }
-        }
-        Err(error) => GitOutcome { ok: false, out: error.to_string() },
+    git_try_within(args, cwd, env, GIT_LIMIT_MS)
+}
+
+/// `git_try` with its own limit; past it git and what it started are ended. It takes no lock to refresh the index, so
+/// an ended call leaves no `index.lock`.
+pub fn git_try_within(args: &[&str], cwd: &str, env: &Env, limit_ms: u64) -> GitOutcome {
+    let mut env = env.clone();
+    env.set("GIT_OPTIONAL_LOCKS", "0");
+    let ran = run_program(&Program { program: "git", args, cwd, env: &env, stdin: None, limit_ms: Some(limit_ms) });
+    let failed = |out: String| GitOutcome { ok: false, out };
+    match ran.ending {
+        Ending::Exited(Some(0)) => GitOutcome { ok: true, out: text(&ran.stdout) },
+        Ending::Exited(_) if !ran.stderr.is_empty() => failed(text(&ran.stderr)),
+        Ending::Exited(_) => failed(format!("Command failed: git {}", args.join(" "))),
+        Ending::TimedOut => failed(format!("git {} was ended: it ran past {limit_ms} ms", args.join(" "))),
+        Ending::NotStarted(kind) => failed(io::Error::from(kind).to_string()),
     }
 }
 

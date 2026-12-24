@@ -153,6 +153,23 @@ pub fn basename(style: Style, path: &str) -> &str {
     }
 }
 
+/// `path.relative` for two absolute, normalised paths. Windows compares names without case, and a target on another
+/// drive is returned whole.
+pub fn relative(style: Style, from: &str, to: &str) -> String {
+    let parts = |path: &str| -> Vec<String> { path.split(|c| style.is_sep(c)).filter(|p| !p.is_empty()).map(str::to_string).collect() };
+    let same = |(a, b): &(&String, &String)| match style {
+        Style::Win32 => a.to_lowercase() == b.to_lowercase(),
+        Style::Posix => a == b,
+    };
+    let (a, b) = (parts(from), parts(to));
+    let common = a.iter().zip(&b).take_while(same).count();
+    if style == Style::Win32 && common == 0 {
+        return to.to_string();
+    }
+    let ups = std::iter::repeat_n("..", a.len() - common);
+    ups.chain(b[common..].iter().map(String::as_str)).collect::<Vec<_>>().join(&style.sep().to_string())
+}
+
 pub fn slashed(path: &str) -> String {
     path.replace('\\', "/")
 }

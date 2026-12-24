@@ -4,6 +4,10 @@ use std::cmp::Ordering;
 
 use serde_json::Value;
 
+/// What `\s` matches in a JavaScript pattern, as the inside of a class for the `regex` and `fancy-regex` crates:
+/// `[{SPACE_CLASS}]` is `\s`, `[^{SPACE_CLASS}]` is `\S`.
+pub const SPACE_CLASS: &str = r"\t-\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}";
+
 /// True for a character `\s` matches and `String.prototype.trim` removes.
 pub fn is_space(c: char) -> bool {
     c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')

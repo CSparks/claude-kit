@@ -210,6 +210,13 @@ fn a_pointer_that_leaves_its_folder_is_not_used() {
         scratch.write("named/.claude-project", &format!("project: {bad}\n"));
         assert_eq!(paths::project_name(&root), "named", "{bad:?}");
     }
+}
+
+/// KIT-T2293, the harmless shape: a plain name is used.
+#[test]
+fn a_plain_pointer_name_is_used() {
+    let scratch = Scratch::new();
+    let root = scratch.folder("named");
     for good in ["x", "my.project", "..hidden", "two words"] {
         scratch.write("named/.claude-project", &format!("project: {good}\n"));
         assert_eq!(paths::project_name(&root), good);

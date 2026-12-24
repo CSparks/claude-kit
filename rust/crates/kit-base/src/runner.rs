@@ -158,8 +158,10 @@ pub fn run_program(run: &Program) -> Ran {
         thread::spawn(move || pipe.write_all(&input));
     }
     let (stdout, stderr) = (Drain::of(child.stdout.take()), Drain::of(child.stderr.take()));
+    // The streams end when the program does, so waiting on them first leaves the exit little to be polled for.
+    let drained = stdout.ends_by(deadline) && stderr.ends_by(deadline);
     let ending = match exit_by(&mut child, deadline) {
-        Some(status) if stdout.ends_by(deadline) && stderr.ends_by(deadline) => Ending::Exited(status.code()),
+        Some(status) if drained => Ending::Exited(status.code()),
         _ => {
             stop_tree(&mut child, run.env);
             Ending::TimedOut
