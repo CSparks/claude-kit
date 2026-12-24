@@ -11,7 +11,7 @@ use super::compare::Cases;
 use super::context_breakdown::waste_of;
 use super::dispatch_context::{handoff_block, waste_warning, HandoffQuery};
 use super::inbox_rulings::unpromoted_rulings;
-use super::{live_claims, ticket_store, Row};
+use super::{dispatch_job, gate_jobs, live_claims, ticket_store, Row};
 use crate::checkout_holder::{Beat, Claim, Holders};
 use crate::frameworks::turn_writes::record_turn_write;
 use crate::session_overlap::OverlapQuery;
@@ -124,6 +124,23 @@ fn the_fixture_answers_match_the_javascript() {
     }
 
     cases.check(&state);
+
+    // A holder entry or a capability table that cannot be read is an error, never "nobody" or "no jobs".
+    let mut folders = vec![base.join("holders")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("registry").flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else {
+                std::fs::write(entry.path(), "{half").expect("fixture file");
+            }
+        }
+    }
+    assert!(live_claims::overlapping_holders(&query, "", &|_, _| String::new()).is_err());
+    let no_kit = Definitions { env: &env, kit_root: &state };
+    assert!(gate_jobs::jobs_section(&no_kit, None).is_err());
+    let input = json!({});
+    assert!(dispatch_job::job_block(&dispatch_job::JobQuery { definitions: &no_kit, root: &root, input: &input, prompt: "", footer: "f" }).is_err());
 
     // A cache that says nothing, or half of something, is measured again and leaves no temporary file.
     let measured = waste_of(&transcript, &env, &keep).expect("measured");

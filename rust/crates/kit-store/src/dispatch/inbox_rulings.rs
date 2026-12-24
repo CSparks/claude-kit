@@ -1,6 +1,7 @@
 //! Maintainer rulings resting in the inbox (hooks/lib/inbox-rulings.mjs). A note is promoted once it leaves `.ai/inbox/`.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
@@ -144,8 +145,11 @@ fn is_note(name: &str) -> bool {
 
 /// Every un-triaged note file name in the inbox.
 pub fn pending_notes(root: &str) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(inbox_dir(root)) else {
-        return Vec::new();
+    let entries = match fs::read_dir(inbox_dir(root)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Vec::new(),
+        // Its notes may quote him, so the inbox itself waits as one.
+        Err(_) => return vec![UNLISTABLE.to_string()],
     };
     let mut names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| is_note(n)).collect();
     names.sort();
@@ -170,6 +174,8 @@ fn capture_stamp(file: &str) -> f64 {
 }
 
 const UNREADABLE: &str = "(unreadable note: open it, then promote or skip it)";
+/// The name standing for the notes of an inbox that exists and cannot be listed.
+const UNLISTABLE: &str = "(inbox cannot be listed).md";
 
 /// The ruling a note stands for, if any. A note that cannot be read counts: it may quote him.
 fn ruling_of(file: &str, text: std::io::Result<String>, written_ms: f64, now_ms: i64, user: &str) -> Option<Ruling> {
@@ -197,6 +203,9 @@ pub fn unpromoted_rulings(root: &str, now_ms: i64, user: &str) -> Vec<Ruling> {
     let mut out: Vec<Ruling> = pending_notes(root)
         .iter()
         .filter_map(|file| {
+            if file == UNLISTABLE {
+                return ruling_of(file, Err(ErrorKind::Other.into()), 0.0, now_ms, user);
+            }
             let path = jspath::join(Style::native(), &[&dir, file]);
             // A note moved away since the listing, or a folder, is no note.
             let meta = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
@@ -260,6 +269,19 @@ mod tests {
         let lost = ruling_of("2026-01-02-0300-x.md", Err(std::io::ErrorKind::PermissionDenied.into()), 0.0, 0, "Chris").expect("listed");
         assert_eq!(lost.title, UNREADABLE);
         assert_eq!(ruling_of("x.md", Ok("plain note".to_string()), 0.0, 0, "Chris"), None);
+    }
+
+    #[test]
+    fn an_inbox_that_cannot_be_listed_is_not_an_empty_one() {
+        let dir = std::env::temp_dir().join(format!("kit-inbox-file-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".ai")).expect("fixture folder");
+        let root = dir.to_string_lossy().into_owned();
+        assert!(pending_notes(&root).is_empty());
+        // A file where the folder belongs cannot be listed.
+        std::fs::write(dir.join(".ai").join("inbox"), "x").expect("fixture file");
+        assert_eq!(pending_notes(&root), [UNLISTABLE]);
+        assert_eq!(unpromoted_rulings(&root, 0, "Chris").len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

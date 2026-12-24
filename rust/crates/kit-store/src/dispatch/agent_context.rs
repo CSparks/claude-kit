@@ -9,14 +9,13 @@ use serde_json::Value;
 
 use super::context_breakdown::{breakdown_line, waste_of, Breakdown, Collapse};
 use super::ticket_store::{owned_tickets, ticket_meta, ticket_store, TicketNotes};
+use super::waste_cache::{thousands, PERCENT};
 use super::{js_string, slice16, string_or_empty, truthy, Row, JS_SPACE};
 use crate::frameworks::agent_outcome::last_context_tokens;
 use crate::frameworks::cap_routing::Project;
 use crate::frameworks::dispatch_readonly::read_only_row;
 use crate::tickets::model_tag::Definitions;
 
-const PERCENT: f64 = 100.0;
-const TOKENS_PER_K: f64 = 1000.0;
 const NAMED_LINES: usize = 3;
 pub const WASTE_RETIRE_SHARE: f64 = 0.5;
 pub const WASTE_MIN_TOKENS: u64 = 5000;
@@ -76,10 +75,6 @@ pub fn handoff_request(row: &Row) -> String {
         _ => "your ticket".to_string(),
     };
     format!("[write-handoff] Write a \"Handoff {}\" block in the Notes of {tickets} with the labelled lines Jobs:, State:, Next:, Files: (job ids, state, next steps, file pointers), then stop.", id_of(row))
-}
-
-fn thousands(n: f64) -> String {
-    format!("{}k", jstext::number_text((n / TOKENS_PER_K + 0.5).floor()))
 }
 
 /// Empty for an agent with no flagged waste, else the one-line flag orient and the guards print.

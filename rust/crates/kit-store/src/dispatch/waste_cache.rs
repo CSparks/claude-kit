@@ -13,7 +13,7 @@ use crate::tool_writes::hash_of;
 
 const SHOWN_SOURCES: usize = 3;
 const GARBAGE_MAJORITY: f64 = 0.5;
-const PERCENT: f64 = 100.0;
+pub(super) const PERCENT: f64 = 100.0;
 const TOKENS_PER_K: f64 = 1000.0;
 
 fn object<const N: usize>(pairs: [(&str, Value); N]) -> Value {
@@ -106,7 +106,7 @@ fn replace(file: &str, body: &str) -> std::io::Result<()> {
     written
 }
 
-fn thousands(n: f64) -> String {
+pub(super) fn thousands(n: f64) -> String {
     format!("{}k", jstext::number_text((n / TOKENS_PER_K + 0.5).floor()))
 }
 

@@ -9,8 +9,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::{len16, slice16, string_or_empty, truthy, JS_SPACE};
-use crate::kit_data::kit_data_text;
-use crate::tickets::dispatch_ladder::{ladder_root, parse_ladder, Ladder};
+use crate::tickets::dispatch_ladder::{self, ladder_root, Ladder};
 use crate::tickets::js_text::locale_compare;
 use crate::tickets::model_tag::Definitions;
 
@@ -27,8 +26,7 @@ static USE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?:;|\.
 /// The kit's capability table (`readLadder`).
 pub fn read_ladder(definitions: &Definitions) -> io::Result<Ladder> {
     let Definitions { env, kit_root } = *definitions;
-    let text = kit_data_text(kit_root, ladder_root(env, kit_root), &[".ai", "config.yml"], env)?;
-    Ok(parse_ladder(&text))
+    dispatch_ladder::read_ladder(kit_root, ladder_root(env, kit_root), env)
 }
 
 /// The capability table's job ids, in table order.
