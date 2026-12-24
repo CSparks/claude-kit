@@ -14,6 +14,8 @@ export const HABITS = {
   'store-grep': 'A .ai/ item: q show <id> [<id> ...]',
   'source-discovery': 'a folder or tree is q code <text> --path <dir>, never the Grep tool',
   'source-shell-write':'a new file you author, drafts included: the Write tool, never a heredoc or redirect; edits: the Edit tool',
+  'store-write': 'changing a .ai item: t notes <id> "<prose>" appends, t edit <id> --section <name> --file <draft> replaces, never Edit or Write',
+  'registry-guard': 'a command naming the machine registry runs no script: read it with the Read tool, no heredoc beside its path (a script is a Write tool file)',
 };
 
 const REPEATS_TOLD_FROM = 2;

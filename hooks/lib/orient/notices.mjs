@@ -28,6 +28,8 @@ const READ_WRITE_LINES = [
   '--- READ AND WRITE (one refused segment throws away the whole batched call) ---',
   `  ${HABITS['one-file-search']}. ${HABITS['store-grep']}`,
   `  ${HABITS['source-shell-write']}`,
+  `  ${HABITS['store-write']}`,
+  `  ${HABITS['registry-guard']}`,
 ];
 
 export function header({ out, root }) {
@@ -47,7 +49,7 @@ export function header({ out, root }) {
   out.push('  q sym <name> [--type fn,struct,impl,use,mod]   definitions, impls, uses, mod tree');
   out.push('  q file <glob>                                   find files by path');
   out.push('  q cannot do it? cap feature "q: <gap>" --project claude-kit (never grep silently)');
-  out.push('  Adoption ledger: <framework>/docs/CHOICES.toml — cite the row before naming any crate alternative.');
+  out.push('  Adoption ledger: <framework>/docs/CHOICES.toml — cite the row before naming any crate alternative: q code <crate> --dir <that file> -C 3, never sed -n or cat.');
   out.push('  An empty/failed query is "NOT CHECKED", never "does not exist".');
   out.push('');
 }

@@ -1,0 +1,53 @@
+---
+id: KIT-T2157
+title: Block message and contract tell an agent a refused act needs no prevention; shell reads and heredoc drafts keep recurring
+type: bug
+status: todo
+priority: high
+milestone:
+labels: []
+links: []
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-22T20:04:48Z
+updated: 2026-12-22T20:04:48Z
+---
+
+## Description
+Three refusals in one session (pits-compression main thread, 2026-12-22), all the agent's own process failures:
+1. store-grep: a batched Bash call read a ticket file with a shell text tool instead of `q show`.
+2. one-file-search: a batched Bash call read a line range of a named file with a shell text tool instead of Read.
+3. source-shell-write: a Bash call wrote Markdown drafts with heredocs instead of the Write tool.
+Each refusal also threw away every other segment of its batch.
+
+Root cause A: the standing-rules lines state the rule in general terms ("Read reads a file", "Edit source only with Edit and Write") and do not name the shell habits that break it when an agent batches reads or writes drafts. The agent learns the detail only from the refusal.
+
+Root cause B: hooks/lib/block-triage.mjs (TRIAGE_SHORT and the full text) and the global contract's triage bullet say a stopped refusal is counted only, with no ticket and no dispatch. The standing rule says "A process failure, refusals too, gets a prevention that turn". The agent followed the weaker text and dismissed its own failure. Chris: "If they're you're own, you're just as much responsible for preventing future agents from making them."
+
+Wanted: the guidance reaches future agents before their first call, and the contradiction is gone. No gate is loosened.
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Checked as possible duplicates and judged different work (--not-dup): KIT-T1720, KIT-T1875, KIT-T1077
+
+2026-12-24, state. The block message half is landed (7ca8e6c5: block-triage.mjs and its test; orientation names the habits and the lost batch). Two new coordinator cases from 2026-12-23 (a range read of docs/CHOICES.toml; a heredoc script in a command naming the machine registry) get their read forms at session start: the ledger line in hooks/lib/orient/notices.mjs and a registry-guard entry in hooks/lib/refused-habits.mjs. Agent cases on 2026-12-24: the indexed PIPESTATUS form, refused by hook-entry-run (the SubagentStart guide already names it); hand edits of ticket Notes, refused by store-write, now a store-write entry in refused-habits.mjs (main-thread start-up text, and the lead of a subagent's repeat refusal). hooks/habit-reminder.test.mjs: 3 new cases failed before, 19 passed after.
+
+Lines to apply once the other writer commits, checked against the files on 2026-12-24.
+
+user-config/CLAUDE.global.md, lines 365-367. Old (wrapped across three lines): "A refusal that already stopped the act (a shell read or tree search refused before it ran) is counted in the reply and files no ticket and orders no dispatch; a failure that reached Chris still gets a ticket and a fix agent (KIT-T1894)."
+New: "A refusal that already stopped the act (a shell read or tree search refused before it ran) is still a process failure: find its root cause and build a prevention for future agents that turn (KIT-D194): join the open ticket for the same shape, or file one, and dispatch (a subagent reports it to its coordinator); a failure that reached Chris still gets a ticket and a fix agent (KIT-T1894)."
+
+The 20 agents/*.md files, one line each under "Hook blocks — triage first (KIT-D154)" (agents/implementer.md line 141). The old and new sentences are exactly the pair above; one Edit per file, since scripts/sync-rule-block-agents.mjs rewrites only the replacement table and the standing-rules block.
+
+After both: in hooks/block-triage.test.mjs, beside the base-contract and agent-definition checks, assert that neither user-config/CLAUDE.global.md nor any agents/*.md matches /files no ticket/; then recompose ~/.claude/CLAUDE.md with the kit's bootstrap.
+
+## History
+- [2026-12-22 20:04] (created) bug — Block message and contract tell an agent a refused act needs no prevention; shell reads and heredoc drafts keep recurring
+- [2026-12-24 07:25] (edit) Notes replaced

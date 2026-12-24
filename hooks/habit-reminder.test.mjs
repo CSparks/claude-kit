@@ -42,6 +42,15 @@ try {
   const orientation = hook('orient.mjs', {}, repo, { CLAUDE_KIT_RULES_APART: '1' }).out;
   ok('the orientation prints the same wording for every check',Object.values(HABITS).every((h) => orientation.includes(h)));
 
+  // The machine registry and the adoption ledger have their read forms before the first call (KIT-T2157).
+  ok('the orientation says a command naming the machine registry carries no script', /machine registry[^\n]*Read tool[^\n]*no heredoc/.test(orientation));
+  ok('the orientation gives the ledger row a read form', /CHOICES\.toml[^\n]*q code <crate> --dir[^\n]*never sed -n/.test(orientation));
+  ok('the orientation says a work-store item changes by its command', /t notes[^\n]*t edit[^\n]*never Edit or Write/.test(orientation));
+  const registry = `reg-${RUN}`;
+  refuse('registry-guard', { session: registry });
+  refuse('registry-guard', { session: registry });
+  ok('two registry-guard refusals draw its line', told(prompt(registry)).startsWith('Refused 2 times this session by registry-guard.'));
+
   // The launcher records the refusing agent, so a subagent's habit never reaches the main thread's prompt.
   const sid = `launch-${RUN}`;
   spawnSync(process.execPath, [join(HOOKS, 'compat-run.mjs'), 'query-gate.mjs'], {
