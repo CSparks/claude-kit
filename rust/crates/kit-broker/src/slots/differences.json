@@ -1,0 +1,7 @@
+[
+  { "function": "buildWaitCommand", "input": "a path or writer holding a shell metacharacter", "why": "no command is printed; the JavaScript puts the name in double quotes, where a shell reads it" },
+  { "function": "liveHolds", "input": "a hold record that cannot be read and is under 10 s old", "why": "kept and treated as held; the JavaScript deletes a record its writer may still be writing" },
+  { "function": "liveWindows", "input": "a window record that cannot be read and is under 10 s old", "why": "kept; the JavaScript deletes a record its writer may still be writing" },
+  { "function": "builtKinds", "input": ["test", "constructor"], "why": "a word Object.prototype answers for is no flag; the JavaScript drops the test kind for it" },
+  { "function": "includeTargets", "input": "a source file with CRLF line ends", "why": "its include!() targets are build inputs; the JavaScript misses them" }
+]
