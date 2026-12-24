@@ -170,6 +170,20 @@ try {
     ok('and lets it through once the file is fixed', after === 'passed', after);  }
   {
     const tree = fixture();
+    writeFileSync(join(tree, 'old.js'), `${MARKED}\nexport const one = 1;\n`);
+    git(tree, 'add', 'old.js');
+    git(tree, 'commit', '-qm', 'old');
+    const branch = git(tree, 'symbolic-ref', 'HEAD').trim();
+    const ref = join(tree, '.git', branch);
+    const sha = readFileSync(ref, 'utf8');
+    writeFileSync(ref, 'half a');
+    toolCall(tree, editCall(tree, 'old.js', 'one = 1', 'one = 2'), { ended: true });
+    writeFileSync(ref, sha);
+    const passed = commit(tree, 'old.js');
+    ok('HEAD unreadable at the record: still judged on the added lines only', passed === 'passed', passed);
+  }
+  {
+    const tree = fixture();
     toolCall(tree, writeCall(tree, 'clean.js', 'export const clean = 1;\n'), { ended: true });
     const passed = commit(tree, 'clean.js');
     ok('a clean unchecked file commits', passed === 'passed', passed);

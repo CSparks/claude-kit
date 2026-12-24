@@ -43,7 +43,14 @@ export function repoTop(dir) {
   }
 }
 
+const SHA = /^[0-9a-f]{40,}$/;
+
 export function headCommit(top) {
+  const sha = headText(top);
+  return SHA.test(sha) ? sha : '';
+}
+
+function headText(top) {
   const gitDir = gitDirOf(top);
   if (!gitDir) return '';
   const head = read(join(gitDir, 'HEAD')).trim();

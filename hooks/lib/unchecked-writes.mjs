@@ -49,8 +49,8 @@ export function recordUnchecked(payload) {
   if (!place) return '';
   const { root, rel } = place;
   // `e`: the file existed before this write; the checks of a new file read it at commit, when it always exists.
-  // `h`: where HEAD was, the base its added lines are counted from.
-  appendTurnRecord(root, SLOT, { p: rel, t: Date.now(), a: payload.agent_type || '', e: existsSync(file), h: headCommit(root) });
+  // `h`: where HEAD was, the base its added lines are counted from; left out when unreadable, and the base is then HEAD.
+  appendTurnRecord(root, SLOT, { p: rel, t: Date.now(), a: payload.agent_type || '', e: existsSync(file), h: headCommit(root) || undefined });
   // The file is still as it was before the write, so the prediction a finished pre-write leaves can be made here; the record
   // above holds the file whatever this releases.
   recordPredictedWrite(root, rel, file, toolInput, writerId(payload.session_id, subagentId(payload)));
@@ -69,11 +69,12 @@ function pending(root) {
 
 const cover = (root, record) => appendTurnRecord(root, SLOT, { p: record.p, upTo: record.t });
 
-// Whether a commit made since the record changed `rel`: it went in unjudged.
-function committedSince(root, rel, from) {
-  if (from === '') return gitTry(['cat-file', '-e', `HEAD:${rel}`], root).ok;
-  const changed = gitTry(['diff', '--name-only', from ?? 'HEAD', 'HEAD', '--', rel], root);
-  return changed.ok && !!changed.out.trim();
+// The paths a commit made since their record changed: they went in unjudged. git is asked once per base HEAD has left.
+function committedSince(root, records) {
+  const head = headCommit(root);
+  const bases = new Set([...records.values()].map((r) => r.h).filter((h) => h && h !== head));
+  const changed = new Map([...bases].map((h) => [h, new Set(gitTry(['diff', '--name-only', '--no-renames', h, 'HEAD'], root).out.split('\n'))]));
+  return new Set([...records].filter(([rel, r]) => changed.get(r.h)?.has(rel)).map(([rel]) => rel));
 }
 
 // What has been added to `rel` since `from`: its content, the line count `from` holds and the added line numbers
@@ -86,7 +87,7 @@ function addition(root, rel, fromWorktree, from = 'HEAD') {
   }
   if (!staged && !existsSync(join(root, rel))) return null;
   const content = toLf(staged ? staged.out : readFileSync(join(root, rel), 'utf8'));
-  const base = from ? gitTry(['show', `${from}:${rel}`], root) : { ok: false };
+  const base = gitTry(['show', `${from}:${rel}`], root);
   if (!base.ok) return { content, baseLines: 0, lines: null };
   const diff = gitTry(['diff', '--no-ext-diff', '-U0', ...(fromWorktree ? [] : ['--cached']), from, '--', rel], root);
   const lines = diff.ok
@@ -112,8 +113,8 @@ export function uncheckedRefusal({ root, paths, fromWorktree }) {
   const refused = [];
   // A file deleted since has nothing left to judge.
   for (const [rel, record] of open) if (!paths.includes(rel) && !existsSync(join(root, rel))) cover(root, record);
-  const held = [...open.keys()].filter((rel) => paths.includes(rel)
-    || (existsSync(join(root, rel)) && committedSince(root, rel, open.get(rel).h)));
+  const slipped = committedSince(root, open);
+  const held = [...open.keys()].filter((rel) => paths.includes(rel) || (slipped.has(rel) && existsSync(join(root, rel))));
   for (const rel of held) {
     let added;
     try {
