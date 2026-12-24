@@ -39,7 +39,7 @@ async function main() {
   const display = modelDisplay(ownerModel(p));
   const tag = display ? `[${display}]` : MODEL_UNKNOWN;
   const label = `${tag} ${stripModelTag(description)}`;
-  const wrapped = p.tool_name === 'Monitor' ? null : shimmedCommand(input.command, p.tool_name, undefined, writerId(p.session_id, subagentId(p)));
+  const wrapped = p.tool_name === 'Monitor' ? null : shimmedCommand(input.command, p.tool_name, undefined, writerId(p.session_id, subagentId(p)), p.cwd);
   if (label === input.description && !wrapped) process.exit(0);
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...input, description: label, ...(wrapped ? { command: wrapped } : {}) } },

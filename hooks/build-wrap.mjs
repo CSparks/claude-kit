@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse (Bash|PowerShell) — every Rust build runs under the machine build budget (KIT-D135). A foreground command that
-// runs cargo, cargo-nextest or cargo-ndk needs bin/build-shims first on PATH, and a `builds --run` / `builds --wait` needs the
+// runs cargo, cargo-nextest or cargo-ndk, itself or from a script it names (KIT-T2236), needs bin/build-shims first on PATH,
+// and a `builds --run` / `builds --wait` needs the
 // writer id exported, so the build's hold and the run record name the writer. A call lacking them is BLOCKED once with the exact
 // command to resend; a resend that carries the prefix passes untouched. The hook never rewrites a call's input: auto mode's
 // classifier gives no verdict on a call a hook changed after review (KIT-T1924, as for Agent calls in KIT-T897).
@@ -45,10 +46,10 @@ const unsplitBlockText = [
   '',
 ].join('\n');
 
-function blockFor(command, tool, writer) {
+function blockFor(command, tool, writer, cwd) {
   const split = splitGitCalls(command, shellOfTool(tool));
-  if (!split) return blockText(shimmedCommand(command, tool, undefined, writer));
-  const build = split.build && shimmedCommand(split.build, tool, undefined, writer);
+  if (!split) return blockText(shimmedCommand(command, tool, undefined, writer, cwd));
+  const build = split.build && shimmedCommand(split.build, tool, undefined, writer, cwd);
   return build && split.git ? splitBlockText({ build, git: split.git }) : unsplitBlockText;
 }
 
@@ -57,8 +58,8 @@ try {
   const input = p.tool_input || {};
   const background = input.run_in_background === true || input.run_in_background === 'true';
   const writer = writerId(p.session_id, subagentId(p));
-  if (!background && shimmedCommand(input.command, p.tool_name, undefined, writer)) {
-    process.stderr.write(`${blockFor(input.command, p.tool_name, writer)}${triageFooter()}`);
+  if (!background && shimmedCommand(input.command, p.tool_name, undefined, writer, p.cwd)) {
+    process.stderr.write(`${blockFor(input.command, p.tool_name, writer, p.cwd)}${triageFooter()}`);
     process.exit(2);
   }
 } catch (e) {
