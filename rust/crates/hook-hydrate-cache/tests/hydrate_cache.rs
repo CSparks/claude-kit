@@ -5,7 +5,7 @@ use std::fs::{File, FileTimes};
 use std::time::{Duration, SystemTime};
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::Verdict;
+use hook_core::{Check, Verdict};
 use hook_hydrate_cache::CHECK;
 use hook_parity::{check_cases, Pair, Side};
 use serde_json::{json, Value};
@@ -30,6 +30,8 @@ impl World {
     fn new() -> World {
         let folder = TempDir::new("hydrate");
         folder.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+        folder.write("repo/.git/objects/info/packs", "");
+        folder.write("repo/.git/refs/heads/.keep", "");
         folder.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
         aged(&folder.write("repo/.ai/tickets/KIT-T001-a.md", "x\n"), HOUR);
         folder.write("kit/README.md", "no scripts\n");
@@ -39,14 +41,17 @@ impl World {
         World { folder }
     }
 
-    fn run(&self) -> Verdict {
+    fn call(&self) -> TestCall {
         TestCall::new(stop())
             .cwd(&self.folder.path("repo"))
             .kit_root(&self.folder.path("kit"))
             .env("PATH", &std::env::var("PATH").expect("PATH"))
             .env("CLAUDE_KIT_REGISTRY", &self.folder.path("registry.json"))
             .env("CLAUDE_KIT_DB", &self.folder.path("cache.db"))
-            .run(CHECK)
+    }
+
+    fn run(&self) -> Verdict {
+        self.call().run(CHECK)
     }
 
     fn starts_nothing(&self) -> bool {
@@ -57,6 +62,15 @@ impl World {
 #[test]
 fn a_current_cache_starts_nothing() {
     assert!(World::new().starts_nothing());
+}
+
+#[test]
+fn a_current_cache_of_two_hundred_tickets_starts_no_program_and_stays_in_its_time() {
+    let world = World::new();
+    for at in 2..200 {
+        aged(&world.folder.write(&format!("repo/.ai/tickets/KIT-T{at:03}-a.md"), "x\n"), HOUR);
+    }
+    world.call().assert_within(CHECK, CHECK.budget()).expect("never a fault");
 }
 
 #[test]

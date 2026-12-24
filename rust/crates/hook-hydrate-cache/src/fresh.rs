@@ -61,7 +61,9 @@ fn has_newer(call: &Call, dir: &Path, built: SystemTime) -> bool {
         let newer = if kind.is_dir() {
             has_newer(call, &entry.path(), built)
         } else if entry.file_name().to_string_lossy().ends_with(".md") {
-            fs::metadata(entry.path()).and_then(|meta| meta.modified()).map_or(true, |at| at > built)
+            // The listing already holds a plain file's time; only a link is opened, for the time of what it names.
+            let meta = if kind.is_symlink() { fs::metadata(entry.path()) } else { entry.metadata() };
+            meta.and_then(|meta| meta.modified()).map_or(true, |at| at > built)
         } else {
             false
         };
