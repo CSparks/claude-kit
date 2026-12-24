@@ -172,6 +172,9 @@
   "git difftool -yx vim",
   "git difftool --extc=vim",
   "node --env_file .env a.mjs",
+  "node --test --test-reporter=./x.mjs a.test.mjs",
+  "node --test --test-global-setup=x.mjs a.test.mjs",
+  "node --test --test-reporter=spec a.test.mjs",
   "node --eval=\"require('child_process')\" \"a\"",
   "node -e \"1\" -e \"require('child_process')\""
 ]

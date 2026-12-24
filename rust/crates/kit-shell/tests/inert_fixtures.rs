@@ -84,6 +84,8 @@ fn move_lines_is_a_kit_verb_only_inside_its_guard() {
         assert!(found.contains(reason), "{command}: {found}");
         assert!(!kit_led(command, &call), "{command}");
     }
+    let untracked = problem("move-lines src/untracked.rs 1=src/b.rs");
+    assert!(untracked.contains("neither tracked by git"), "{untracked}");
     assert!(move_lines_call("q code move", &call).is_none());
     assert!(move_lines_call("git status", &call).is_none());
 }

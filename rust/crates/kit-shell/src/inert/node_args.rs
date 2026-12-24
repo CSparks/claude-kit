@@ -7,6 +7,7 @@ use regex::Regex;
 use crate::js;
 
 const HARMLESS_VALUE_OPTIONS: [&str; 5] = ["-C", "--conditions", "--input-type", "--title", "--stack-trace-limit"];
+const BUILTIN_REPORTERS: [&str; 5] = ["dot", "junit", "lcov", "spec", "tap"];
 const CHECK_SHORT: &str = "-c";
 const STDIN: &str = "-";
 const END_OF_OPTIONS: &str = "--";
@@ -62,6 +63,18 @@ fn attached_value(arg: &str) -> &str {
     arg.find('=').map_or("", |at| &arg[at + 1..])
 }
 
+/// For a test-runner option that names a module: the values that load none.
+fn runner_module_builtins(arg: &str) -> Option<&'static [&'static str]> {
+    if !arg.starts_with("--") {
+        return None;
+    }
+    match arg.split('=').next().unwrap_or(arg).replace('_', "-").as_str() {
+        "--test-reporter" => Some(&BUILTIN_REPORTERS),
+        "--test-global-setup" => Some(&[]),
+        _ => None,
+    }
+}
+
 /// The module or env file each code-loading option before the script names, in call order.
 pub fn node_loaded_modules<S: AsRef<str>>(args: &[S]) -> Vec<String> {
     let mut loaded = Vec::new();
@@ -73,14 +86,17 @@ pub fn node_loaded_modules<S: AsRef<str>>(args: &[S]) -> Vec<String> {
         }
         if HARMLESS_VALUE_OPTIONS.contains(&a) {
             i += 1;
-        } else if loads_code(a) {
-            let mut value = attached_value(a);
-            if value.is_empty() {
-                i += 1;
-                value = args.get(i).map_or("", AsRef::as_ref);
-            }
-            if !value.is_empty() {
-                loaded.push(value.to_string());
+        } else {
+            let builtins = runner_module_builtins(a);
+            if builtins.is_some() || loads_code(a) {
+                let mut value = attached_value(a);
+                if value.is_empty() {
+                    i += 1;
+                    value = args.get(i).map_or("", AsRef::as_ref);
+                }
+                if !value.is_empty() && !builtins.is_some_and(|names| names.contains(&value)) {
+                    loaded.push(value.to_string());
+                }
             }
         }
         i += 1;

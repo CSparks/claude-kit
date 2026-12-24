@@ -57,6 +57,22 @@ fn an_underscored_loading_option_is_read() {
 }
 
 #[test]
+fn a_test_runner_module_option_is_a_loaded_module() {
+    for args in [
+        ["--test", "--test-reporter=./x.mjs", "a.test.mjs"],
+        ["--test", "--test_reporter=./x.mjs", "a.test.mjs"],
+        ["--test", "--test-global-setup=x.mjs", "a.test.mjs"],
+    ] {
+        assert_eq!(node_loaded_modules(&args).len(), 1, "{args:?}");
+        assert_eq!(node_test_files(&args), None, "{args:?}");
+    }
+    for args in [["--test", "--test-reporter=spec", "a.test.mjs"], ["--test", "--test-reporter=tap", "a.test.mjs"]] {
+        assert!(node_loaded_modules(&args).is_empty(), "{args:?}");
+        assert!(node_test_files(&args).is_some(), "{args:?}");
+    }
+}
+
+#[test]
 fn attached_and_repeated_node_code_that_reaches_a_shell_is_not_inert() {
     for cmd in [
         r#"node --eval="require('child_process')" "a""#,
