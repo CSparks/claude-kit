@@ -1,7 +1,8 @@
-// build-scripts.mjs — does a shell command start a Rust build from a script it names (KIT-T2236)?
+// build-scripts.mjs — does a shell command start a Rust build past a wrapper or from a script it names (KIT-T2236)?
 //
-//   scriptStartsBuild(command, cwd) -> true when a script the command runs, by path, through a shell, node, python or an
-//     npm/pnpm/yarn script, holds a cargo, cargo-nextest or cargo-ndk call, followed MAX_DEPTH scripts deep
+//   scriptStartsBuild(command, cwd) -> true when the command runs a cargo, cargo-nextest or cargo-ndk call behind a wrapper
+//     (time, env, nice, timeout), or a script it runs, by path, through a shell, node, python or an npm/pnpm/yarn script,
+//     holds such a call, followed MAX_DEPTH scripts deep
 // Only a call the shims on PATH can catch counts: a tool named by its full path reaches that file whatever PATH says, and on
 // Windows a program started without a shell resolves cargo.exe alone, which no shim folder holds.
 
@@ -21,7 +22,10 @@ const SPAWN_CALL = new RegExp(`\\b(?:spawn|spawnSync|execFile|execFileSync|run|c
 const WITH_SHELL = /\bshell\s*[:=]\s*(?:true|True)\b/;
 const COMMENT_LINE = /^\s*(?:#|::|rem\s|\/\/).*$/gim;
 
-const SKIPPED = /^(?:[A-Za-z_]\w*=.*|do|then|else|elif|while|until|if|!|\{|&|time|nice|exec|env|call|command)$/i;
+const SKIPPED = /^(?:[A-Za-z_]\w*=.*|do|then|else|elif|while|until|if|!|\{|&|time|exec|env|call|command)$/i;
+// A wrapper whose own flags and numbers stand before the command it runs: `nice -n 5`, `timeout 600`.
+const WRAPPERS_WITH_OPERANDS = /^(?:nice|timeout|stdbuf|nohup)$/i;
+const WRAPPER_OPERAND = /^(?:-.*|\d+[smhd]?)$/;
 const SHELLS = /^(?:bash|sh|zsh|dash)$/i;
 const POWERSHELLS = /^(?:pwsh|powershell)$/i;
 const INTERPRETERS = /^(?:node|python3?|py)$/i;
@@ -32,7 +36,19 @@ const CODE_FILE = /\.(?:[cm]?js|ts|py)$/i;
 const SHEBANG = /^#!.*\b(?:bash|sh|zsh|dash)\b/;
 
 const unquote = (w) => w.replace(/^(["'])([\s\S]*)\1$/, '$2');
-const words = (text) => (text.trim().match(/"[^"]*"|'[^']*'|\S+/g) || []).map(unquote);
+// A quoted part stays with the word it is written in: `RUSTFLAGS="-C x"` is one word.
+const words = (text) => (text.trim().match(/(?:"[^"]*"|'[^']*'|[^\s"'])+|\S+/g) || []).map(unquote);
+
+// The call a segment makes, past keywords, assignments and wrapper commands.
+function commandOf(all) {
+  let i = 0;
+  while (i < all.length) {
+    if (SKIPPED.test(all[i])) i += 1;
+    else if (WRAPPERS_WITH_OPERANDS.test(all[i])) for (i += 1; i < all.length && WRAPPER_OPERAND.test(all[i]); i += 1);
+    else break;
+  }
+  return all.slice(i);
+}
 const nameOf = (w) => w.replace(/\\/g, '/').split('/').pop().replace(/\.(?:exe|cmd)$/i, '');
 const at = (dir, path) => resolve(dir, toPath(path.replace(/\\/g, '/')));
 const operand = (args) => args.find((a) => !a.startsWith('-')) || '';
@@ -106,10 +122,9 @@ function scan(command, ctx) {
   if (ctx.depth > MAX_DEPTH) return false;
   let { cwd } = ctx;
   for (const { text } of segments(String(command || ''))) {
-    const all = words(text);
-    const start = all.findIndex((w) => !SKIPPED.test(w));
-    if (start < 0) continue;
-    const call = all.slice(start);
+    const call = commandOf(words(text));
+    if (!call.length) continue;
+    if (BUILD_TOOL.test(call[0])) return true;
     if (CHANGE_DIR.test(call[0])) cwd = at(cwd, operand(call.slice(1)) || '.');
     else if (callStartsBuild(call, { ...ctx, cwd })) return true;
   }

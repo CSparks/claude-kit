@@ -44,6 +44,20 @@ test('a script that builds is wrapped, however it is started', () => {
   }
 });
 
+test('a build typed behind a wrapper or a quoted assignment is wrapped', () => {
+  for (const command of ['time cargo build', 'env FOO=1 cargo build', 'nice -n 5 cargo build', 'timeout 600 cargo test', 'RUSTFLAGS="-C target-cpu=native" cargo build']) {
+    assert.match(wrapped(command) ?? '', /build-shims/, command);
+  }
+  for (const command of ['time ls', 'timeout 5 /c/x/cargo.exe build', 'echo "timeout 5 cargo build"']) assert.equal(wrapped(command), null, command);
+});
+
+test('on Windows the resent PowerShell command reaches the shim from inside a script', { skip: !WIN }, () => {
+  const { env } = stubMachine();
+  const run = (command) => spawnSync('powershell.exe', ['-NoProfile', '-Command', command], { cwd: root, env, encoding: 'utf8' });
+  const through = run(shimmedCommand('.\\b.cmd', 'PowerShell', undefined, '', root));
+  assert.match(through.stdout, /stub cargo build held=true/, through.stderr);
+});
+
 test('PowerShell scripts and batch files are wrapped in PowerShell syntax', () => {
   for (const command of ['.\\b.ps1', '& .\\b.ps1', 'pwsh -File b.ps1', 'powershell -ExecutionPolicy Bypass -File .\\b.ps1', 'cmd /c b.cmd', '.\\b.cmd', 'npm run native', 'bash build.sh']) {
     assert.match(wrapped(command, 'PowerShell') ?? '', /^\$env:PATH = '.*build-shims;'/, command);
@@ -67,7 +81,8 @@ test('the hook blocks a script build once, reading the script from the call\'s o
   assert.equal(call('bash plain.sh').status, 0);
 });
 
-test('the resent command reaches the shim from inside the script, the shim finds the real cargo, and a full path still runs it', () => {
+// A stub cargo ahead of the real one, and a build budget of its own: what the shim reaches when it looks for cargo.
+function stubMachine() {
   const bin = join(root, 'stub-bin');
   const probe = file('stub-bin/probe.mjs', "if (process.argv[2] !== 'metadata') console.log(`stub cargo ${process.argv[2]} held=${Boolean(process.env.CLAUDE_KIT_BUILD_HELD)}`);");
   const node = process.execPath.replace(/\\/g, '/');
@@ -79,6 +94,11 @@ test('the resent command reaches the shim from inside the script, the shim finds
     CLAUDE_KIT_BUG_STORE: join(root, 'no-store'), CLAUDE_KIT_GAME_RUNNING: '0', CLAUDE_KIT_BUILD_MAX_WAIT_S: '5', CLAUDE_KIT_PHYSICAL_CORES: '16', CLAUDE_KIT_COMMIT_FREE_BYTES: String(2 ** 40),
   };
   delete env.CLAUDE_KIT_BUILD_HELD;
+  return { env, stub };
+}
+
+test('the resent command reaches the shim from inside the script, the shim finds the real cargo, and a full path still runs it', () => {
+  const { env, stub } = stubMachine();
   const bash = WIN ? resolveGitBash() : 'bash';
   const run = (command) => spawnSync(bash, ['-c', command], { cwd: root, env, encoding: 'utf8' });
   const through = run(wrapped('bash build.sh'));
