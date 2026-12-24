@@ -6,6 +6,7 @@
 //
 // The path is a string literal, relative to the embedding file, or concat!(env!("CARGO_MANIFEST_DIR"), "...") from its
 // crate. Any other argument names no file. An include! of a .rs file inside its own crate is ordinary source, not reported.
+// A file embedded as documentation (doc = include_str!) counts only when it holds a Rust doctest, run with --doc.
 
 import { readFileSync } from 'node:fs';
 import { basename, join, posix } from 'node:path';
@@ -14,7 +15,9 @@ import { crateOf } from './doc-tree-gates.mjs';
 const MACRO = 'include(_str|_bytes)?!';
 const LITERAL = '"([^"\\\\]+)"';
 const FROM_MANIFEST = `concat!\\s*\\(\\s*env!\\s*\\(\\s*"CARGO_MANIFEST_DIR"\\s*\\)\\s*,\\s*${LITERAL}\\s*,?\\s*\\)`;
-const EMBED = new RegExp(`\\b${MACRO}\\s*[([{]\\s*(?:${LITERAL}|${FROM_MANIFEST})\\s*,?\\s*[)\\]}]`, 'g');
+const EMBED = new RegExp(`(\\bdoc\\s*=\\s*)?\\b${MACRO}\\s*[([{]\\s*(?:${LITERAL}|${FROM_MANIFEST})\\s*,?\\s*[)\\]}]`, 'g');
+const FENCE = /^\s*```\s*([\w,-]*)/;
+const RUST_FENCE = /^$|^(rust|no_run|should_panic|compile_fail|edition\d+)\b/;
 const PACKAGE_NAME = /^\s*\[package\][^[]*?^\s*name\s*=\s*"([^"]+)"/m;
 const ROOT_STEMS = new Set(['lib', 'main', 'mod']);
 
@@ -28,8 +31,21 @@ function read(root, rel) {
 
 function embeddedPaths(text, embedder, crate) {
   const code = text.replace(/^\s*\/\/.*$/gm, '');
-  return [...code.matchAll(EMBED)].map(([, , relative, fromManifest]) =>
-    relative ? posix.join(posix.dirname(embedder), relative) : posix.join(crate, `.${fromManifest}`));
+  return [...code.matchAll(EMBED)].map(([, doc, , relative, fromManifest]) => ({
+    doc: Boolean(doc),
+    file: relative ? posix.join(posix.dirname(embedder), relative) : posix.join(crate, `.${fromManifest}`),
+  }));
+}
+
+function hasDoctest(text) {
+  let open = false;
+  for (const line of text.split('\n')) {
+    const fence = FENCE.exec(line);
+    if (!fence) continue;
+    if (!open && RUST_FENCE.test(fence[1])) return true;
+    open = !open;
+  }
+  return false;
 }
 
 export function embeddedChanges({ root, files, git }) {
@@ -40,10 +56,12 @@ export function embeddedChanges({ root, files, git }) {
   for (const embedder of embedders) {
     const crate = crateOf(root, embedder);
     if (crate === null) continue;
-    for (const file of new Set(embeddedPaths(read(root, embedder), embedder, crate))) {
+    for (const { file, doc } of embeddedPaths(read(root, embedder), embedder, crate)) {
       if (!wanted.has(file) || (file.endsWith('.rs') && crateOf(root, file) === crate)) continue;
-      const name = PACKAGE_NAME.exec(read(root, posix.join(crate, 'Cargo.toml')))?.[1];
-      if (name) found.push({ file, crate, name, embedder });
+      if (doc && !hasDoctest(read(root, file))) continue;
+      if (found.some((e) => e.file === file && e.embedder === embedder)) continue;
+      const name = PACKAGE_NAME.exec(read(root, posix.join(crate, 'Cargo.toml')))?.[1] ?? basename(join(root, crate));
+      found.push({ file, crate, name, embedder, doc });
     }
   }
   return found;

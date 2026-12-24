@@ -2,7 +2,7 @@
 id: KIT-T2259
 title: Orchestrator committed and pushed new surface finishes after running only the room tests; the finish loader test in the same crate as the…
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-24T13:20:05Z
-updated: 2026-12-24T13:20:05Z
+updated: 2026-12-24T13:32:24Z
 ---
 
 ## Description
@@ -32,3 +32,5 @@ first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a
 - [2026-12-24 13:27] (comment) @claude: Commit gate now maps a file embedded by include_str!, include_bytes! or include! to the embedding crate (hooks/lib/crate (full comment #1 in ## Notes)
 ### comment #1 [2026-12-24 13:27] @claude
 Commit gate now maps a file embedded by include_str!, include_bytes! or include! to the embedding crate (hooks/lib/crate-embeds.mjs, composed by crate-coverage.mjs): refused until the message says [tested: <crate>] or [no-test: reason]. Tests: node hooks/crate-embeds.test.mjs 13 passed; node hooks/crate-coverage.test.mjs 19 passed. Not covered: rapid-game scripts/gate/compartments.mjs still calls such a data change 'compiled, no test is known to read it' on the push side.
+- [2026-12-24 13:28] (landed) 1e193728 A committed file that Rust source embeds counts the embedding crate as touched and names its test (implements KIT-T2259)
+- [2026-12-24 13:32] (status) todo → review

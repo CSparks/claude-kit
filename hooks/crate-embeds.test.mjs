@@ -26,6 +26,11 @@ try {
   put('crates/game/Cargo.toml', manifest('demo-game'));
   put('crates/game/src/cache.rs', 'const OWN: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/own.ron"));\ninclude!("part.rs");\n');
   put('crates/game/src/part.rs', 'fn part() {}\n');
+  put('crates/content/tests/icon.rs', 'const ICON: &[u8] = include_bytes!("../../game/assets/icon.svg");\n');
+  put('crates/game/assets/icon.svg', '<svg/>\n');
+  put('crates/content/src/lib.rs', '#![doc = include_str!("../README.md")]\n#![doc = include_str!("../GUIDE.md")]\n');
+  put('crates/content/README.md', 'Prose.\n```text\nnot code\n```\n');
+  put('crates/content/GUIDE.md', '```\nassert!(true);\n```\n');
   put(FINISHES, '{}\n');
   put(PLAIN, '{}\n');
   put(OWN, '()\n');
@@ -38,6 +43,9 @@ try {
   ok('an embedded data file maps to the embedding crate, across a multi-line macro', /finishes\.json {2}is embedded by crates\/content\/src\/materials\.rs \(crate demo-content\)/.test(embedded));
   ok('the refusal names a targeted test and the tag', embedded.includes('cargo test -p demo-content --lib -- materials') && embedded.includes('[tested: demo-content]'));
   ok('a plain asset, named only in a comment, does not', judge([PLAIN]) === null);
+  ok('include_bytes! from a test file counts, naming that test', (judge(['crates/game/assets/icon.svg']) ?? '').includes('cargo test -p demo-content --test icon'));
+  ok('a documentation embed with no doctest does not', judge(['crates/content/README.md']) === null);
+  ok('a documentation embed with a doctest names the doc run', (judge(['crates/content/GUIDE.md']) ?? '').includes('cargo test -p demo-content --doc'));
   ok('a concat! of the manifest directory resolves', /own\.ron.*demo-game/.test(judge([OWN]) ?? ''));
   ok('an include! of a source file inside its own crate is not reported', judge(['crates/game/src/part.rs']) === null);
   ok('[tested: crate] naming every embedding crate passes', judge([FINISHES, OWN], { message: 'x [tested: demo-content, demo-game]' }) === null);

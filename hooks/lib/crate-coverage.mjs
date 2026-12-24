@@ -45,7 +45,8 @@ const coveringTests = (map, rel) => [...(map.covers?.[rel] ?? []), ...(map.extra
 const testedCrates = (message) => new Set([...message.matchAll(TESTED_TAG)].flatMap((m) => m[1].split(/[\s,]+/)));
 
 // The targeted runs for an embedding file: its map's existing covering tests, else its own module's.
-function embedderRuns(root, { crate, name, embedder }) {
+function embedderRuns(root, { crate, name, embedder, doc }) {
+  if (doc) return [`cargo test -p ${name} --doc`];
   const rel = crate ? embedder.slice(crate.length + 1) : embedder;
   const map = readMap(root, crate);
   const listed = map ? coveringTests(map, rel).filter((test) => existsSync(join(root, crate, test))) : [];
