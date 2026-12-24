@@ -20,6 +20,8 @@
 //   recordPredictedWrite(root, rel, file, toolInput, writer, now)    -> add the unconfirmed entries for the content `toolInput` leaves
 //   toolWriteProves(root, rel, sinceMs, currentHash, byWriter, { ownConfirmed }) -> true when another writer's tool (or, with ownConfirmed, `byWriter`'s confirmed one) left `currentHash` (one hash or a list) in `rel` since `sinceMs`
 //   holdsLastToolWrite(root, rel)                                    -> true when the file holds its latest confirmed tool write's content
+//   lastSaveWasToolWrite(root, rel)                                  -> true when it holds that content and was not saved since the record
+//   holdsInput(file, toolInput)                                      -> true when the file's text holds what the tool was told to write
 //   contentHashVariants(root, rel)                                   -> the file's hash as is, with LF and with CRLF endings (git rewrites endings on a stash pop)
 //   stagedRenames(root)                                              -> Map of destination -> source for the renames git stages
 //   movedWrite(root, rel, session)                                   -> true when git stages `rel` as the rename of a path whose confirmed entry holds exactly the staged content
@@ -35,6 +37,8 @@ import { appendToolWriteEntries, toolWriteEntries } from './tool-write-ledger.mj
 
 const HASH_MAX_BYTES = 1 << 20;
 const CONFIRMED_SLACK_MS = 5000;
+// How far a file's time may lead the record of its own save: the two clocks tick apart by a few milliseconds.
+const SAVE_CLOCK_SLACK_MS = 100;
 
 export const hashOf = (data) => createHash('sha1').update(data).digest('hex');
 const toLf = (s) => s.replace(/\r\n/g, '\n');
@@ -50,8 +54,20 @@ const addEntries = (root, hashes, rel, now, writer, confirmed, clean = false) =>
   appendToolWriteEntries(root, hashes.map((h) => ({ p: rel, h, ts: now, w: writer, c: confirmed, ...(clean ? { k: true } : {}) })));
 };
 
-export function recordToolWrite(root, rel, hash, now = Date.now(), writer = '') {
-  if (rel && hash) addEntries(root, [hash], rel, now, writer, true);
+// `foreign` marks a record of a file that no longer held what its tool was told to write when it was recorded.
+export function recordToolWrite(root, rel, hash, now = Date.now(), writer = '', { foreign = false } = {}) {
+  if (rel && hash) appendToolWriteEntries(root, [{ p: rel, h: hash, ts: now, w: writer, c: true, ...(foreign ? { f: true } : {}) }]);
+}
+
+/** True when the text of `file` still holds what the tool was told to write: a Write's content, or an Edit's new_string. */
+export function holdsInput(file, toolInput) {
+  const ti = toolInput || {};
+  try {
+    const text = toLf(readFileSync(file, 'utf8'));
+    return typeof ti.content === 'string' ? text === toLf(ti.content) : text.includes(toLf(ti.new_string ?? ''));
+  } catch {
+    return false;
+  }
 }
 
 // The text an Edit leaves, by index surgery so a `$&` in the replacement stays literal; null when old_string is absent.
@@ -143,8 +159,12 @@ export function movedWrite(root, rel, session) {
  */
 export function toolWriteProves(root, rel, sinceMs, currentHash, byWriter = '', { ownConfirmed = false } = {}) {
   const hashes = [currentHash].flat().filter(Boolean);
-  return hashes.length > 0 && toolWriteEntries(root, rel).some((e) => hashes.includes(e.h) && !(byWriter && sameWriterId(e.w, byWriter) && !(ownConfirmed && e.c === true))
-    && (e.ts || 0) >= sinceMs - (e.c ? CONFIRMED_SLACK_MS : 0));
+  if (!hashes.length) return false;
+  const entries = toolWriteEntries(root, rel);
+  // A record both its tool's input and its writer's prediction disagree with is of something else's write (KIT-T2252).
+  const disproven = (e) => e.f === true && contradictsPrediction(entries, e);
+  return entries.some((e) => hashes.includes(e.h) && !(byWriter && sameWriterId(e.w, byWriter) && !(ownConfirmed && e.c === true))
+    && (e.ts || 0) >= sinceMs - (e.c ? CONFIRMED_SLACK_MS : 0) && !disproven(e));
 }
 
 /**
@@ -158,6 +178,32 @@ export function holdsLastToolWrite(root, rel) {
   const lastTs = Math.max(...confirmed.map((e) => e.ts || 0));
   const last = new Set(confirmed.filter((e) => (e.ts || 0) === lastTs).map((e) => e.h));
   return contentHashVariants(root, rel).some((h) => last.has(h));
+}
+
+// The recorder hashes the file as it finds it. When the recording writer's pre-write predicted other content for this
+// save (the predictions since its previous record), something else wrote the file and the record is not of its save.
+function contradictsPrediction(entries, record) {
+  const own = entries.filter((e) => sameWriterId(e.w, record.w) && (e.ts || 0) <= record.ts);
+  const previous = Math.max(0, ...own.filter((e) => e.c === true && e.ts < record.ts).map((e) => e.ts));
+  const predicted = own.filter((e) => e.c !== true && e.ts > previous);
+  return predicted.length > 0 && !predicted.some((e) => e.h === record.h);
+}
+
+/**
+ * True when the last save of `rel` is a recorded Edit or Write of any writer: it holds the latest confirmed tool write's
+ * content, that content is what the writer's pre-write predicted (when it predicted), and it has not been saved since the
+ * record was made. No shell call is charged for such a file (KIT-T2212).
+ */
+export function lastSaveWasToolWrite(root, rel) {
+  if (!holdsLastToolWrite(root, rel)) return false;
+  try {
+    const entries = toolWriteEntries(root, rel);
+    const record = entries.filter((e) => e.c === true).reduce((last, e) => ((e.ts || 0) >= (last.ts || 0) ? e : last));
+    if (record.f || contradictsPrediction(entries, record)) return false;
+    return statSync(join(root, rel)).mtimeMs <= (record.ts || 0) + SAVE_CLOCK_SLACK_MS;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -9,7 +9,7 @@
 import { payload, gitRootOfFile, adopted } from './lib.mjs';
 import { repoRelative } from './turn-writes.mjs';
 import { contentHashOf } from './lib/shell-snapshot.mjs';
-import { recordPredictedWrite, recordToolWrite, writerId } from './lib/tool-writes.mjs';
+import { holdsInput, recordPredictedWrite, recordToolWrite, writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { recordFileWrite } from './lib/message-file-owner.mjs';
 import { noteEditLanded } from './lib/build-write-hold.mjs';
@@ -30,7 +30,7 @@ try {
     // limit records none, and without it an overlapping shell call's claim on the file never releases (KIT-T2238).
     const created = p.tool_name === 'Write' && (p.tool_response || {}).type === 'create';
     if (rel && created) recordPredictedWrite(root, rel, file, p.tool_input, writer);
-    if (rel) recordToolWrite(root, rel, contentHashOf(root, rel), Date.now(), writer);
+    if (rel) recordToolWrite(root, rel, contentHashOf(root, rel), Date.now(), writer, { foreign: !holdsInput(file, p.tool_input) });
     if (p.session_id) noteEditLanded({ file, writer });
   } else if (file) {
     recordFileWrite(file, contentHashOf('', file), writer);

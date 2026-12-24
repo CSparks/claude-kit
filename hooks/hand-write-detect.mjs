@@ -5,8 +5,9 @@
 // Edit or Write re-saves it (pre-write judges length, comments and literals there). The call's command is
 // never parsed to find the write, only to rule it out: a command that cannot write source (a generator, a build or
 // test runner, a kit verb, a reader, no redirect into a source file; lib/inert-command.mjs, KIT-T1001) owns no changed
-// file, and so is a file whose content an Edit or Write of any session left during the call (the accepted-writes
-// ledger, tool-write-record.mjs): another writer's concurrent edit, judged by pre-write, never the call's (KIT-T888).
+// file, and so is a file whose content an Edit or Write of any session left during the call, or whose last save is any
+// recorded Edit or Write (the accepted-writes ledger, tool-write-record.mjs): another writer's edit, judged by
+// pre-write, never the call's (KIT-T888, KIT-T2212).
 // A file holding another writer's predicted content whose confirmation has not landed yet waits for it (lib/settle-writes.mjs, KIT-T1010).
 // A Codex session writes outside these hooks: a change its logged patches wholly account for is not reported, and a patch it is
 // still applying is waited for (lib/codex-writes.mjs, KIT-T735). That record only silences the block: the file stays ledgered,
@@ -26,7 +27,7 @@ import { snapshotDirty, handWrittenSources, headOf, contentHashOf } from './lib/
 import { ignoreSnapshot } from './lib/ignore-state.mjs';
 import { addHandWrites, holdRemedy, isPostEvent, noteCodexAccounted, snapshotSlot, withdrawHandWrites } from './lib/hand-writes.mjs';
 import { hookLimitMs } from './lib/hook-limits.mjs';
-import { toolWriteProves, writerId } from './lib/tool-writes.mjs';
+import { lastSaveWasToolWrite, toolWriteProves, writerId } from './lib/tool-writes.mjs';
 import { restoredSources, restoresLastToolWrite } from './lib/restored-content.mjs';
 import { hasPendingPrediction, settleOwned, settleMsFromEnv } from './lib/settle-writes.mjs';
 import { CODEX_POLL_MS, CODEX_SETTLE_MAX_MS, codexAccounts, codexBusy } from './lib/codex-writes.mjs';
@@ -38,6 +39,8 @@ import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'source-shell-write';
 const SHOWN_MAX = 10;
+// The longest a blame waits for the record of the save it is about.
+const LATE_RECORD_MS = 6000;
 // One deadline for every wait of the hook: its launcher ends it at its time limit and fails open (hook-limits.mjs). What is
 // left after the waits pays for the checks and the report.
 const REPORT_RESERVE_MS = 4000;
@@ -103,14 +106,20 @@ try {
   clearTurnState(root, slot);
   const unowned = await settleOwned(candidates, { pending: awaitsConfirmation, proven: toolWrote, maxMs: left(settleMsFromEnv()) });
   const restored = restoredSources(root, unowned, command, { session: sid });
-  const hand = unmovedHandWrites(root, unowned.filter((rel) => !restored.has(rel) && !restoresLastToolWrite(root, rel)));
+  const hand = unmovedHandWrites(root, unowned.filter((rel) => !restored.has(rel) && !restoresLastToolWrite(root, rel) && !lastSaveWasToolWrite(root, rel)));
   withdrawHandWrites(root, sid, candidates.filter((rel) => !hand.includes(rel)), owner);
   // A Codex record lies where this call could have written it, so it silences the block and leaves the file ledgered.
   const codexWrote = (rel) => codexAccounts(root, rel, { sinceMs: since, signature: (before.files || {})[rel], head: before.head || '' });
-  const written = await settleOwned(hand, {
+  const unaccounted = await settleOwned(hand, {
     pending: () => codexBusy(root, since), proven: codexWrote, pollMs: CODEX_POLL_MS, maxMs: left(Math.min(settleMsFromEnv(), CODEX_SETTLE_MAX_MS)),
   });
-  noteCodexAccounted(root, sid, hand.filter((rel) => !written.includes(rel)), owner);
+  noteCodexAccounted(root, sid, hand.filter((rel) => !unaccounted.includes(rel)), owner);
+  // A writer's recorder can land seconds after the file, with no prediction to say it is coming (KIT-T2212). A file
+  // with a prediction has had its wait.
+  const written = await settleOwned(unaccounted, {
+    pending: (rel) => !awaitsConfirmation(rel),proven: (rel) => lastSaveWasToolWrite(root, rel), maxMs: left(Math.min(settleMsFromEnv(), LATE_RECORD_MS)),
+  });
+  withdrawHandWrites(root, sid, unaccounted.filter((rel) => !written.includes(rel)), owner);
   if (written.length) {
     // Flagged again at the report, so a confirmation that arrived during the waits lapses nothing.
     addHandWrites(root, sid, written, Date.now(), owner);

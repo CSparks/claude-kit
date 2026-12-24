@@ -1,6 +1,7 @@
 // The session's HAND-WRITE ledger (KIT-T706): source files a shell call changed, which the pre-write gate never judged.
 // commit-gate refuses them. A flag belongs to the call that raised it, which alone may withdraw it; a re-save through Edit
-// or Write clears every flag on a file, and so does a tool write confirmed after the flag (KIT-T1257).
+// or Write clears every flag on a file, and so does a tool write confirmed after the flag (KIT-T1257). A file whose last
+// save is a recorded Edit or Write is never held (KIT-T2212).
 // An UNJUDGED call is a call that can write whose tree comparison never ran: the launcher noted it, or its snapshot was left
 // with no Post (a failed, denied or ended call). At commit it is compared once and its changes become ordinary flags, unless a
 // tool write left the same content; a snapshot younger than any call can run is compared and held without being settled
@@ -24,6 +25,7 @@ import { captureIgnore } from './ignore-state.mjs';
 import { contentHashOf, handWrittenSources, snapshotDirty } from './shell-snapshot.mjs';
 import { isSourcePath } from './shell-source-write.mjs';
 import { toolWriteEntries } from './tool-write-ledger.mjs';
+import { lastSaveWasToolWrite } from './tool-writes.mjs';
 import { appendTurnRecord, clearTurnState, readTurnRecords, readTurnSlots, readTurnState } from './turn-state.mjs';
 
 // The longest a foreground shell call runs (ten minutes) and a minute more: a snapshot younger than that may belong to a call still running.
@@ -152,7 +154,8 @@ export function pendingHandWrites(root, sid, paths) {
   const present = paths.filter((p) => existsSync(join(root, p)));
   const running = new Set([...unsettled, ...young.flatMap((call) => changedDuring(root, call, present, now()).paths)]);
   const flaggedAt = (p) => Math.max(...[...flags.get(p).values()].map((flag) => flag.ts));
-  return unmovedHandWrites(root, present.filter((p) => running.has(p) || (flags.has(p) && !confirmedSince(root, p, flaggedAt(p)))));
+  const held = (p) => running.has(p) || (flags.has(p) && !confirmedSince(root, p, flaggedAt(p)));
+  return unmovedHandWrites(root, present.filter((p) => held(p) && !lastSaveWasToolWrite(root, p)));
 }
 
 export function holdKinds(root, sid, held) {
