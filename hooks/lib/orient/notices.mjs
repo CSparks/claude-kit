@@ -6,7 +6,13 @@
 //   notices(ctx)           pushes the warnings and OPEN lists
 //   identity(ctx, views)   pushes foundational decisions, framework contracts, promotions and the doc tree; returns the foundational list
 
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathExcluded, payload, projectName } from '../../lib.mjs';
+import { CONFLICT_AND_SIZE_LINE, cargoCallLine } from '../agent-gate-guide.mjs';
+import { checkFault } from '../check-fault.mjs';
+import { writerId } from '../tool-writes.mjs';
+import { screenshotFeedbackLines } from './screenshot-feedback.mjs';
 import { frameworkSection } from '../frameworks.mjs';
 import { promotionLines } from '../../../scripts/decision-promotion.mjs';
 import { adoptedDocTree, trunkMap } from '../../../scripts/doc-tree.mjs';
@@ -46,7 +52,20 @@ export function header({ out, root }) {
   out.push('');
 }
 
+// The forms a gate accepts, told before the first refusal (KIT-T2215); shell reads are in READ AND WRITE above.
+function acceptedForms(root, session) {
+  const cargo = existsSync(join(root, 'Cargo.toml')) ? cargoCallLine(writerId(session)) : '';
+  return ['--- ACCEPTED FORMS (what a gate asks for) ---', CONFLICT_AND_SIZE_LINE, ...(cargo ? [cargo] : []), ''];
+}
+
 export async function notices({ out, root }) {
+  const hookInput = await Promise.race([payload(), new Promise((r) => setTimeout(() => r({}), PAYLOAD_WAIT_MS))]);
+  try {
+    out.push(...acceptedForms(root, hookInput.session_id));
+    out.push(...screenshotFeedbackLines(root));
+  } catch (e) {
+    checkFault('orient', 'accepted-forms-and-screenshots', e);
+  }
   try {
     const { healthWarnings } = await import('../../../scripts/broker/health-read.mjs');
     for (const w of healthWarnings(root)) out.push(`!! ${w}`);
@@ -77,7 +96,6 @@ export async function notices({ out, root }) {
     out.push(asBlock(modelsLine(capabilityStatus())));
     if (!pathExcluded(root, 'coordination-model', root)) {
       const { mainThreadNotice } = await import('../../../scripts/coordination-model.mjs');
-      const hookInput = await Promise.race([payload(), new Promise((r) => setTimeout(() => r({}), PAYLOAD_WAIT_MS))]);
       const notice = mainThreadNotice(hookInput.model);
       if (notice) out.push(notice);
     }

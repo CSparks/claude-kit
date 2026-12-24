@@ -21,6 +21,7 @@
 //   writeToolLine(path)          -> the Write tool line that replaces a shell write that creates `path`
 
 import { shimmedCommand } from './build-wrap.mjs';
+import { FILE_HARD } from './limits.mjs';
 
 export const BASELINE_ROUTE = [
   'A baseline (does it fail without my change?) is never a stash of the shared tree:',
@@ -54,6 +55,13 @@ export const buildsRunLine = (writer) => (writer
   ? `- A \`builds --run\` or \`--wait\` call carries your writer name in front, with no git command in the same call: \`${shimmedCommand(RUN_FORM, 'Bash', undefined, writer)}\` (check build-wrap).`
   : '');
 
+export const CONFLICT_AND_SIZE_LINE = `- A conflict: Edit the markers, \`git add\`; never checkout \`--theirs\`/\`--ours\`. Past ${FILE_HARD} lines: a new module.`;
+
+/** The accepted form of a cargo call for one writer (`writer`: session|agent), as build-wrap prints it on refusal. */
+export const cargoCallLine = (writer) => (writer
+  ? `- A foreground cargo call carries this prefix: \`${shimmedCommand('cargo build', 'Bash', undefined, writer)}\` (check build-wrap).`
+  : '');
+
 export const BUILD_AND_MEASURE_FORM = 'cargo build --release && <measure command>';
 export const BUILD_ROUTES = [
   `- Build then measure is one chain, \`${BUILD_AND_MEASURE_FORM}\`: no \`;\`, pipe or filter on the build.`,
@@ -71,6 +79,7 @@ export const GATE_GUIDE = [
   '- Never gated, because q has no index there: a grep run on a remote host and any path outside every registered codebase.',
   '- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy (check store-grep).',
   ...BUILD_ROUTES,
+  CONFLICT_AND_SIZE_LINE,
   `- A test call's exit status: \`${TEST_STATUS_FORM}\`; never \`\${PIPESTATUS[0]}\` or a filler heredoc (check hook-entry-run).`,
   '- An edit and the test or build run that measures it go in separate messages, edit first.',
   `- ${PROBE_ROUTE}`,
