@@ -2,7 +2,6 @@
 //! fails keeps a claim; it never reads as "nothing changed".
 
 use std::collections::HashSet;
-use std::path::Path;
 
 use kit_base::exec::git_try;
 use kit_base::{jstext, Env};
@@ -70,8 +69,7 @@ pub struct OverlapQuery<'a> {
 pub fn overlapping_holders(query: &OverlapQuery) -> std::io::Result<Vec<Overlap>> {
     let OverlapQuery { holders, turns, tree, session, paths, now_ms, env, authored_by_other } = *query;
     let wanted: Vec<&str> = paths.iter().map(String::as_str).filter(|p| !p.is_empty() && *p != "*" && !p.starts_with(STORE_DIR)).collect();
-    // No registry yet holds no holder.
-    if wanted.is_empty() || matches!(Path::new(&holders.dir).try_exists(), Ok(false)) {
+    if wanted.is_empty() || holders.never_written() {
         return Ok(Vec::new());
     }
     let mut found = Vec::new();

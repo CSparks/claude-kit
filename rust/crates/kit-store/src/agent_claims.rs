@@ -1,7 +1,5 @@
 //! One file, one writer, across every live agent of a checkout (hooks/lib/agent-claims.mjs).
 
-use std::path::Path;
-
 use kit_base::Env;
 use serde_json::Value;
 
@@ -39,8 +37,7 @@ pub fn own_standing_claim(holders: &Holders, tree: &str, agent: &str, rel: &str,
 
 /// Other live writers whose standing claim covers `rel`. An unreadable claim registry is an error, never "no claim".
 pub fn claim_conflicts(holders: &Holders, tree: &str, session: &str, agent: &str, rel: &str, now_ms: i64, env: &Env) -> std::io::Result<Vec<Entry>> {
-    // No registry yet holds no claim.
-    if matches!(Path::new(&holders.dir).try_exists(), Ok(false)) {
+    if holders.never_written() {
         return Ok(Vec::new());
     }
     let claimants = holders.live_claimants(tree, now_ms, true)?;

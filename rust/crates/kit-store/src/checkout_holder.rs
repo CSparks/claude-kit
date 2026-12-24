@@ -200,6 +200,12 @@ impl Holders {
         join(&[&self.claims_root(), &tree_hash(tree)])
     }
 
+    /// True before anything was recorded, when there is no claim to read. A registry that cannot be looked at is not
+    /// absent. The claim checks ask this first; a strict read by itself refuses a missing registry.
+    pub fn never_written(&self) -> bool {
+        matches!(Path::new(&self.dir).try_exists(), Ok(false))
+    }
+
     /// The entry files of one checkout's folder. With `strict`, only a folder absent from an existing registry is empty.
     fn entry_paths(&self, dir: &str, strict: bool) -> std::io::Result<Vec<String>> {
         match list(dir) {
