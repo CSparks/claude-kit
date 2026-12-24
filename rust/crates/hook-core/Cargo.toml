@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 kit-base.workspace = true
+kit-store.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 regex.workspace = true
 serde_json.workspace = true

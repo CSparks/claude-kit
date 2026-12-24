@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use kit_base::stdin;
 use serde_json::{Map, Value};
 
 /// The hook events the kit answers.
@@ -54,6 +55,11 @@ impl Event {
         matches!(self, Event::PreToolUse | Event::Stop | Event::SubagentStop)
     }
 
+    /// True when plain text on standard output reaches the agent, as `additionalContext` does.
+    pub fn plain_text_is_context(self) -> bool {
+        matches!(self, Event::SessionStart | Event::UserPromptSubmit)
+    }
+
     /// True when `additionalContext` of this event reaches the agent.
     pub fn carries_context(self) -> bool {
         !matches!(self, Event::Stop | Event::SubagentStop | Event::PreCompact)
@@ -69,17 +75,16 @@ impl fmt::Display for Event {
 /// Why a payload could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PayloadError {
-    NotJson(String),
-    NotAnObject,
+    /// Nothing was sent, or it was no JSON object.
+    Unread(stdin::PayloadError),
     UnknownEvent(String),
 }
 
 impl fmt::Display for PayloadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PayloadError::NotJson(reason) => write!(f, "the hook payload is not JSON: {reason}"),
-            PayloadError::NotAnObject => f.write_str("the hook payload is not a JSON object"),
-            PayloadError::UnknownEvent(name) => write!(f, "the hook payload names no event the kit answers: \"{name}\""),
+            PayloadError::Unread(why) => why.fmt(f),
+            PayloadError::UnknownEvent(name) => write!(f, "the hook input names no event the kit answers: \"{name}\""),
         }
     }
 }
@@ -95,15 +100,15 @@ pub struct Payload {
 }
 
 impl Payload {
+    /// Reads what `JSON.parse` reads, a lone surrogate included.
     pub fn parse(raw: &str) -> Result<Payload, PayloadError> {
-        Payload::from_value(serde_json::from_str(raw).map_err(|error| PayloadError::NotJson(error.to_string()))?)
+        Payload::from_value(stdin::parse_payload(raw).map_err(PayloadError::Unread)?)
     }
 
     pub fn from_value(value: Value) -> Result<Payload, PayloadError> {
-        let fields = value.as_object().ok_or(PayloadError::NotAnObject)?;
-        let name = fields.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
+        let name = value.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
         let event = Event::parse(name).ok_or_else(|| PayloadError::UnknownEvent(name.to_string()))?;
-        let tool_input = fields.get("tool_input").and_then(Value::as_object).cloned().unwrap_or_default();
+        let tool_input = value.get("tool_input").and_then(Value::as_object).cloned().unwrap_or_default();
         Ok(Payload { event, value, tool_input })
     }
 
@@ -217,11 +222,17 @@ mod tests {
 
     #[test]
     fn a_payload_that_cannot_be_read_is_an_error_and_never_an_empty_event() {
-        assert!(matches!(Payload::parse("not json at all"), Err(PayloadError::NotJson(_))));
-        assert!(matches!(Payload::parse(""), Err(PayloadError::NotJson(_))));
-        assert_eq!(Payload::parse("[1]"), Err(PayloadError::NotAnObject));
+        assert!(matches!(Payload::parse("not json at all"), Err(PayloadError::Unread(stdin::PayloadError::Unparsable(_)))));
+        assert!(matches!(Payload::parse("[1]"), Err(PayloadError::Unread(stdin::PayloadError::Unparsable(_)))));
+        assert_eq!(Payload::parse(""), Err(PayloadError::Unread(stdin::PayloadError::NoInput)));
         assert_eq!(Payload::parse("{}"), Err(PayloadError::UnknownEvent(String::new())));
         assert_eq!(Payload::parse(r#"{"hook_event_name":"Setup"}"#), Err(PayloadError::UnknownEvent("Setup".into())));
+    }
+
+    #[test]
+    fn a_command_with_a_lone_surrogate_is_read_as_node_reads_it() {
+        let raw = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo \ud83d done"}}"#;
+        assert_eq!(Payload::parse(raw).unwrap().command(), "echo \u{fffd} done");
     }
 
     #[test]

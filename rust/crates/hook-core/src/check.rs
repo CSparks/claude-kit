@@ -1,5 +1,7 @@
 //! The trait a ported hook has.
 
+use kit_store::hook_limits::fails_closed;
+
 use crate::answer::Answer;
 use crate::call::Call;
 
@@ -22,4 +24,29 @@ pub trait Check: Send + Sync {
     fn check_id(&self) -> &'static str;
 
     fn run(&self, call: &Call) -> Verdict;
+
+    /// What stands for the answer when [`Check::run`] passed its limit; `run` may still be going. A check that fails
+    /// closed (hooks/lib/hook-limits.mjs) refuses here unless the unjudged call could have done no harm, and refuses when
+    /// this gives no answer either. Any other lets the call pass and records what it left unjudged.
+    fn at_limit(&self, _call: &Call) -> Answer {
+        unsettled(self.name(), self.check_id())
+    }
+
+    /// Some check of this event refused the call, so it never ran: forget what `run` kept for after it.
+    fn call_refused(&self, _call: &Call) {}
+}
+
+/// The answer of a check that did not settle a call it left unfinished.
+pub(crate) fn unsettled(name: &str, check_id: &str) -> Answer {
+    if !fails_closed(&script_of(name)) {
+        return Answer::pass();
+    }
+    Answer::refuse(format!(
+        "\nBLOCKED: this call could not be checked (check-id {check_id}): the check passed its time limit. Run it again when the machine is less loaded.\n"
+    ))
+}
+
+/// The script a check is the port of.
+pub fn script_of(name: &str) -> String {
+    format!("{name}.mjs")
 }

@@ -1,0 +1,231 @@
+//! One event through the runner, with stand-in checks under the names of wired hooks.
+
+use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use hook_core::run::NotAnswered;
+use hook_core::testing::{TempDir, TestCall};
+use hook_core::{Answer, Call, Check, Outcome, Runner, Verdict};
+use serde_json::{json, Value};
+
+/// A check of any name that does what its function says.
+struct Fake {
+    name: &'static str,
+    run: fn(&Call) -> Verdict,
+    refused: fn(),
+}
+
+impl Check for Fake {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn check_id(&self) -> &'static str {
+        "whole-hook"
+    }
+
+    fn run(&self, call: &Call) -> Verdict {
+        (self.run)(call)
+    }
+
+    fn call_refused(&self, _call: &Call) {
+        (self.refused)()
+    }
+}
+
+const fn fake(name: &'static str, run: fn(&Call) -> Verdict) -> Fake {
+    Fake { name, run, refused: || {} }
+}
+
+fn runner(checks: &[&'static dyn Check]) -> Runner {
+    Runner::new(checks.to_vec())
+}
+
+struct Home {
+    dir: TempDir,
+    filed: Mutex<Vec<Value>>,
+}
+
+impl Home {
+    fn new() -> Home {
+        Home { dir: TempDir::new("run"), filed: Mutex::default() }
+    }
+
+    fn call(&self, payload: Value) -> TestCall {
+        TestCall::new(payload)
+            .cwd(&self.dir.path("repo"))
+            .env("CLAUDE_KIT_TURN_STATE", &self.dir.path("state"))
+            .env("CLAUDE_KIT_REAP_STAMP_DIR", &self.dir.path("reap"))
+            .env("CLAUDE_HOME", &self.dir.path("home"))
+            .env("CLAUDE_KIT_REGISTRY", &self.dir.path("registry.json"))
+    }
+
+    fn answer(&self, runner: &Runner, call: TestCall) -> Result<Outcome, NotAnswered> {
+        let file = |tickets: &[Value]| {
+            self.filed.lock().unwrap().extend_from_slice(tickets);
+            tickets.iter().map(|_| "KIT-T900".to_string()).collect()
+        };
+        runner.answer(&call.build(), &file)
+    }
+
+    fn shapes(&self) -> Vec<String> {
+        self.filed.lock().unwrap().iter().map(|ticket| ticket["shape"].as_str().unwrap().to_string()).collect()
+    }
+}
+
+fn workflow() -> Value {
+    json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Workflow", "tool_input": { "script": "x" } })
+}
+
+fn agent_start() -> Value {
+    json!({ "hook_event_name": "SubagentStart", "session_id": "s1", "agent_id": "a1" })
+}
+
+#[test]
+fn an_event_with_a_hook_or_a_rider_that_has_no_port_is_not_answered() {
+    static CREW: Fake = fake("broken-crate-notice", |_| panic!("nothing of the event may run"));
+    let home = Home::new();
+    let read = json!({ "hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Read" });
+    assert_eq!(home.answer(&runner(&[&CREW]), home.call(read)), Err(NotAnswered::Unported(vec!["web-ui-ensure", "asked-capture"])));
+    assert_eq!(home.answer(&runner(&[]), home.call(workflow())), Err(NotAnswered::Unported(vec!["workflow-gate"])));
+    assert!(!fs::exists(home.dir.path("state")).unwrap(), "no marker and no throttle stamp");
+}
+
+#[test]
+fn an_event_no_hook_is_wired_to_passes() {
+    let home = Home::new();
+    let read = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "WebFetch" });
+    assert_eq!(home.answer(&runner(&[]), home.call(read)), Ok(Outcome::default()));
+}
+
+#[test]
+fn a_refusal_is_recorded_and_the_event_is_marked_as_run() {
+    static FORGOT: AtomicUsize = AtomicUsize::new(0);
+    static GATE: Fake = Fake {
+        name: "workflow-gate",
+        run: |_| Ok(Answer::refuse("\nBLOCKED: no label.\n(id: workflow-labels)\n")),
+        refused: || {
+            FORGOT.fetch_add(1, Ordering::SeqCst);
+        },
+    };
+    let home = Home::new();
+    let outcome = home.answer(&runner(&[&GATE]), home.call(workflow())).unwrap();
+    assert_eq!((outcome.status, outcome.stderr.as_str()), (2, "\nBLOCKED: no label.\n(id: workflow-labels)\n"));
+    let record: Value = serde_json::from_str(&fs::read_to_string(home.dir.path("reap/gate-strictness.jsonl")).unwrap()).unwrap();
+    assert_eq!((&record["check"], &record["line"], &record["project"]), (&json!("workflow-labels"), &json!("BLOCKED: no label."), &json!("repo")));
+    assert!(fs::exists(home.dir.path("state/gate-heartbeats/s1/run.PreToolUse.workflow-gate.mjs")).unwrap());
+    assert_eq!(FORGOT.load(Ordering::SeqCst), 1);
+    assert!(home.shapes().is_empty());
+}
+
+#[test]
+fn a_check_that_fails_is_skipped_filed_and_told() {
+    static GATE: Fake = fake("workflow-gate", |_| Err("no such table".into()));
+    let home = Home::new();
+    let outcome = home.answer(&runner(&[&GATE]), home.call(workflow())).unwrap();
+    assert_eq!(outcome.status, 0);
+    let told: Value = serde_json::from_str(&outcome.stdout).unwrap();
+    assert_eq!(
+        told["hookSpecificOutput"]["additionalContext"],
+        "KIT FAULT (workflow-gate): the whole-hook check threw and was SKIPPED, so this call was not judged by it: Error: no such table. \
+         Filed in the kit store as KIT-T900; report it to the coordinator."
+    );
+    assert_eq!(home.shapes(), ["gate-check-error:workflow-gate:whole-hook"]);
+}
+
+#[test]
+fn a_panic_costs_only_the_check_that_panicked() {
+    static LOST: Fake = fake("dispatch-guard", |call| panic!("lost {}", call.payload.tool_name()));
+    static KEPT: Fake = fake("dispatch-label", |_| Ok(Answer::refuse("the label is missing")));
+    let home = Home::new();
+    let agent = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Agent" });
+    let outcome = home.answer(&runner(&[&LOST, &KEPT]), home.call(agent)).unwrap();
+    assert_eq!((outcome.status, outcome.stderr.as_str()), (2, "the label is missing"));
+    assert_eq!(home.shapes(), ["hook-error:dispatch-guard.mjs"]);
+    assert_eq!(home.filed.lock().unwrap()[0]["detail"], "lost Agent");
+}
+
+#[test]
+fn a_stuck_check_is_left_behind_and_the_others_still_answer() {
+    static STUCK: Fake = fake("dispatch-guard", |call| {
+        while !call.time_is_up() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        Ok(Answer::refuse("too late to count"))
+    });
+    static KEPT: Fake = fake("dispatch-label", |_| Ok(Answer::pass().context("row label added")));
+    let home = Home::new();
+    let agent = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Agent" });
+    let runner = runner(&[&STUCK, &KEPT]);
+    let started = Instant::now();
+    let outcome = home.answer(&runner, home.call(agent).env("CLAUDE_KIT_HOOK_LIMIT_MS", "200")).unwrap();
+    assert_eq!(outcome.status, 0);
+    assert!(outcome.stdout.contains("row label added"));
+    assert!(outcome.stderr.contains("dispatch-guard.mjs passed its 200 ms limit") && outcome.stderr.contains("failing open"), "{outcome:?}");
+    assert_eq!((runner.abandoned(), home.shapes()), (1, vec!["hook-error:dispatch-guard.mjs".to_string()]));
+    while runner.abandoned() > 0 {
+        assert!(started.elapsed() < Duration::from_secs(20), "the stuck check never ended");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_subagents_second_refusal_of_a_habit_opens_with_what_to_do_instead() {
+    static GATE: Fake = fake("workflow-gate", |_| Ok(Answer::refuse("BLOCKED (id: store-grep)")));
+    let home = Home::new();
+    let mut payload = workflow();
+    payload["agent_id"] = json!("a1");
+    let gate = runner(&[&GATE]);
+    let first = home.answer(&gate, home.call(payload.clone())).unwrap();
+    let second = home.answer(&gate, home.call(payload)).unwrap();
+    assert_eq!(first.stderr, "BLOCKED (id: store-grep)");
+    assert_eq!(second.stderr, "A .ai/ item: q show <id> [<id> ...].\nBLOCKED (id: store-grep)");
+}
+
+#[test]
+fn nothing_runs_in_an_excluded_tree() {
+    static GATE: Fake = fake("workflow-gate", |_| Ok(Answer::refuse("no")));
+    let home = Home::new();
+    home.dir.write("registry.json", &json!({ "excluded": [home.dir.path("repo")] }).to_string());
+    assert_eq!(home.answer(&runner(&[&GATE]), home.call(workflow())), Ok(Outcome::default()));
+}
+
+#[test]
+fn a_rider_runs_after_its_carrier_and_a_throttled_one_waits() {
+    static ORDER: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    static CARRIER: Fake = fake("broken-crate-notice", |_| {
+        std::thread::sleep(Duration::from_millis(30));
+        ORDER.lock().unwrap().push("carrier");
+        Ok(Answer::pass())
+    });
+    static WEB: Fake = fake("web-ui-ensure", |_| {
+        ORDER.lock().unwrap().push("web");
+        Ok(Answer::pass())
+    });
+    static ASKED: Fake = fake("asked-capture", |_| {
+        ORDER.lock().unwrap().push("asked");
+        Ok(Answer::pass().context("a question was recorded"))
+    });
+    let home = Home::new();
+    let read = json!({ "hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Read" });
+    let all = runner(&[&CARRIER, &WEB, &ASKED]);
+    for _ in 0..2 {
+        assert!(home.answer(&all, home.call(read.clone())).unwrap().stdout.contains("a question was recorded"));
+    }
+    assert_eq!(*ORDER.lock().unwrap(), ["carrier", "web", "asked", "carrier", "asked"]);
+}
+
+#[test]
+fn a_check_sees_no_lock_taking_git_and_its_own_limit() {
+    static GUIDE: Fake = fake("subagent-gate-guide", |call| {
+        assert_eq!(call.env.get("GIT_OPTIONAL_LOCKS"), Some("0"));
+        assert!(call.time_left() <= Duration::from_millis(9000) && !call.time_is_up());
+        Ok(Answer::pass().context(call.agent()))
+    });
+    let home = Home::new();
+    let outcome = home.answer(&runner(&[&GUIDE]), home.call(agent_start()).env("CLAUDE_KIT_HOOK_LIMIT_MS", "9000")).unwrap();
+    assert_eq!(outcome.stdout, r#"{"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"a1"}}"#);
+}

@@ -13,16 +13,22 @@ Each crate may use only the crates above it.
 | `kit-store` | the work store, registry, configuration, session and turn state |
 | `kit-shell` | reading of Bash and PowerShell commands |
 | `kit-broker` | the build broker's state as the hooks read it |
-| `hook-core` | the event, the call, the answer and the `Check` trait; runs the checks of an event and merges their answers |
-| `hook-<script name>` | one ported hook each |
-| `hook-service` | the resident program that answers Claude Code |
+| `hook-core` | the event, the call, the answer and the `Check` trait; the wiring table and the riders; runs the checks of an event, records them and merges their answers |
+| `hook-<topic>-rules` | what several hooks share |
+| `hook-<script name>` | one ported hook or rider each |
+| `hook-service` | the resident program that answers Claude Code; its list of ported hooks |
+| `hook-parity` | tests only: a JavaScript hook and its port on the same input |
 
 A JavaScript file that needs a crate below its own moves down to that crate, or is split; its owner records the move in the
 ticket. No upward dependency and no copy of a function in two crates.
 
 ## Port rules
 
-- **Same answers.** The JavaScript is the specification, faults included. A fault found is reported, never fixed in passing.
+- **Same answers.** The JavaScript is the specification. The JavaScript is not touched.
+- **A hole in a gate is closed here (KIT-D217).** When ordinary agent use can get a call past a gate that should stop it, the Rust
+  refuses it: only stricter, never looser. It takes two tests, one for the input that got through and one for harmless text of the
+  same shape, and an entry in the list of deliberate differences that `hook-parity` reads. Each file gets one round of review
+  fixes. Any other fault is kept as it is and reported.
 - **One Rust module per JavaScript file**, same name with underscores, so a reader finds the twin. Split a file over 300 lines.
 - **A process that lives for days.** No `process::exit`, no `set_current_dir`, no `set_var`, no global state that belongs to one
   session. The working directory, environment and clock arrive as arguments. A cache checks that its file is unchanged.
@@ -59,10 +65,15 @@ ticket. No upward dependency and no copy of a function in two crates.
    | `subagentId(p)`, `hookTranscript()` | `call.agent()`, `call.transcript()` |
    | a path from `import.meta.url` | `call.kit_root` |
 
-   Several sessions run the same check at once. Keep nothing between calls but constants and compiled patterns.
+   Several sessions run the same check at once. Keep nothing between calls but constants and compiled patterns. The service's
+   own environment and working directory belong to no session: a test in `hook-core` refuses `std::env::var`, `set_current_dir`
+   and `process::exit` in a hook crate.
 5. **Nothing can stop a running check.** Past its limit the core answers without it and it runs on. Between slow steps, and before a
-   lasting write that follows slow work, ask `call.time_is_up()`.
-6. **Test with `hook_core::testing`:** `TestCall` starts with an empty environment and a clock that stands still, `TempDir` cleans up
+   lasting write that follows slow work, ask `call.time_is_up()`. State no event, tool or time limit: they are the core's.
+6. **Two more methods, for the few hooks the launcher treats apart.** `at_limit` says what stands for the answer when the time ran out
+   (`hand-write-detect` refuses what it could not judge, `pre-write` records the file as unchecked). `call_refused` runs when any check
+   refused the call, so a check forgets what it kept for after it.
+7. **Test with `hook_core::testing`:** `TestCall` starts with an empty environment and a clock that stands still, `TempDir` cleans up
    after itself. Port the cases of `hooks/<name>.test.mjs`, then `cargo test -p hook-<name> -j 2`.
 
 A library file that several hooks share goes to one crate of its own, never into two hooks.
