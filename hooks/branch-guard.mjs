@@ -16,6 +16,7 @@ import { payload, git, gitRoot, adopted } from './lib.mjs';
 import { classifyGitSegment, tokenize } from './lib/branch-ops.mjs';
 import { gitCommand } from './lib/git-subcommand.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { AMBIGUOUS_MESSAGE, cdTarget, segments, shellOfTool, toPath } from './lib/shell-segments.mjs';
 
 const ESCAPE = /\[maintainer-asked-branch:\s*[^\]\s][^\]]*\]/i;
@@ -123,6 +124,7 @@ try {
     if (op) { process.stderr.write(blockMessage(op)); process.exit(2); }
   }
   process.exit(0);
-} catch {
+} catch (e) {
+  checkFault('branch-guard', 'second-checkout', e);
   process.exit(0);
 }

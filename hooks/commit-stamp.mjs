@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { payload, git, gitRoot, adopted } from './lib.mjs';
 import { commitCall } from './lib/git-calls.mjs';
 import { shellOfTool } from './lib/shell-segments.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const FIELD_SEP = '\u0001';
 
@@ -30,7 +31,7 @@ try {
     writeFileSync(file, next);
     process.stderr.write(`[commit-stamp] ${id}: landed ${sha}\n`);
   }
-} catch {
-  /* fail-open — a stamp error must never block the tool call */
+} catch (e) {
+  checkFault('commit-stamp', 'landed-stamp', e);
 }
 process.exit(0);

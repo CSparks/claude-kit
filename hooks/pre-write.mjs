@@ -26,12 +26,13 @@ import { uiPixelViolation } from './lib/ui-pixel-gate.mjs';
 import { cutNamedLiterals, firstMagicLiteral, isDeclaration, MAGIC_NUMBER_RULE } from './lib/pre-write-numbers.mjs';
 import { blankJsxText } from './lib/jsx-text.mjs';
 import { seedChoiceWarning } from './lib/seed-choice-gate.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 // Fail-open guard (KIT-T055): an unexpected throw anywhere below must never wedge a
 // write. The HOOK CONTRACT requires EXPLICIT fail-open; before this, an uncaught throw
 // exited 1 and was non-blocking only by exit-code accident.
 const failOpen = (e) => {
-  process.stderr.write(`[pre-write] internal error — failing open: ${(e && e.message) || e}\n`);
+  checkFault('pre-write', 'quality', e);
   allowedWrite = null;
   process.exit(0);
 };

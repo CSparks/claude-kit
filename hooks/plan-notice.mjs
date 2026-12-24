@@ -9,6 +9,7 @@ import { relative, resolve, isAbsolute } from 'node:path';
 import { payload, gitRoot, adopted, pathExcluded, readTurnState, writeTurnState } from './lib.mjs';
 import { FRAMEWORK_CHECK, crateIndexedFrameworks } from './dispatch-framework.mjs';
 import { gateText } from './lib/gate-protocol.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const PLANS_DIR = resolve(homedir(), '.claude', 'plans');
 const SESSION_SLOT = (id) => `plan-notice-${String(id || 'nosession').replace(/[^\w-]/g, '_')}`;
@@ -34,7 +35,7 @@ try {
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text } }));
     }
   }
-} catch {
-  /* a notice never wedges a tool call */
+} catch (e) {
+  checkFault('plan-notice', FRAMEWORK_CHECK, e);
 }
 process.exit(0);

@@ -15,6 +15,7 @@ import { relativeTo, underLegacy } from './lib/legacy-paths.mjs';
 import { legacyReferences } from './lib/legacy-refs.mjs';
 import { legacyShellViolation } from './lib/legacy-shell.mjs';
 import { shellOfTool } from './lib/shell-segments.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'legacy-freeze';
 
@@ -77,7 +78,7 @@ try {
     process.stderr.write(verdict);
     process.exit(2);
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('legacy-freeze-gate', CHECK, e);
 }
 process.exit(0);

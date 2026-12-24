@@ -13,6 +13,7 @@ import { adopted, excludeFooter, gitRoot, pathExcluded, payload } from './lib.mj
 import { pendingFilings, settleFilings } from './lib/process-failure-filings.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'process-failure-dispatch';
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
@@ -60,7 +61,7 @@ try {
   const filings = pendingFilings(p.session_id);
   const newest = filings[filings.length - 1];
   if (newest && firstSighting(`process-failure-filed-${session}`, `${newest.at}:${newest.gate}:${newest.id}`)) blockWith(filingMessage(filings));
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('process-failure-dispatch', CHECK_ID, e);
 }
 process.exit(0);

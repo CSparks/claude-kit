@@ -12,6 +12,7 @@ import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mj
 import { optionWaitOffers, hasWaitChecked } from './lib/wait-offer.mjs';
 import { RECOMMENDED_MARKER, WAIT_CHECK as CHECK_ID, WAIT_MAX_SECONDS } from './lib/question-checks.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
 const MAX_QUOTED = 200;
@@ -51,7 +52,7 @@ try {
     process.stderr.write(blockMessage(offers));
     process.exit(2);
   }
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('question-wait-gate', CHECK_ID, e);
 }
 process.exit(0);

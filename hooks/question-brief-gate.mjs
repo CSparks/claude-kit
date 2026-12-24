@@ -15,6 +15,7 @@ import { turnText } from './lib/turn-text.mjs';
 import { readinessProblems } from './lib/question-ready.mjs';
 import { hasHardAsk } from './lib/prose-ask.mjs';
 import { READY_CHECK } from './lib/question-checks.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
 // Assistant prose after his message counts as having answered it: this many words, or any sentence saying work waits
@@ -53,7 +54,7 @@ try {
     process.stderr.write(blockMessage(ready));
     process.exit(2);
   }
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('question-brief-gate', READY_CHECK, e);
 }
 process.exit(0);

@@ -4,6 +4,7 @@
 // its host-neutral fallback instead of parsing a Codex rollout file.
 
 import { adopted, gitRoot, payload, writeTurnState } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const p = await payload();
@@ -12,6 +13,6 @@ try {
   if (adopted(root) && prompt.trim()) {
     writeTurnState(root, { prompt, ts: Date.now() }, 'request-capture');
   }
-} catch {
-  // A capture snapshot is advisory; never block the user's prompt.
+} catch (e) {
+  checkFault('capture-prompt', 'request-capture', e);
 }

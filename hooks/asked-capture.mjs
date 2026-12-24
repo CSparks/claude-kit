@@ -14,6 +14,7 @@ import { addressTold, liveLease, markAddressTold, webDir } from './lib/web-ui.mj
 import { captureMessages, humanMessages, scanOrSkip, scanTranscript } from './lib/asked-scan.mjs';
 import { projectNameFor } from './lib/project-name.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'asked-capture';
 
@@ -52,7 +53,7 @@ try {
     if (made.length) parts.push(recordedNotice(made));
     process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: parts.join('\n\n') } })}\n`);
   }
-} catch {
-  /* recording is advisory; it never blocks a prompt or a tool call */
+} catch (e) {
+  checkFault('asked-capture', CHECK_ID, e);
 }
 process.exit(0);

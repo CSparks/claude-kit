@@ -13,7 +13,8 @@
 // the current repo being adopted (the Stop hook only fires inside a tracked project), but the
 // rebuild itself unions every scope so a query from any cwd sees them all.
 
-import { gitRoot, adopted } from './lib.mjs';
+import { gitRoot, adopted, payload } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   if (!adopted(gitRoot())) process.exit(0);
@@ -23,6 +24,8 @@ try {
   if (r && r.ok && !r.skipped) {
     process.stderr.write(`[hydrate-cache] refreshed ${r.items} items across ${r.scopes} scope(s) -> ${r.dbPath}\n`);
   }
-} catch {
-  process.exit(0); // fail-open — the cache is never a hard dependency
+} catch (e) {
+  await payload();
+  checkFault('hydrate-cache', 'cache-refresh', e);
+  process.exit(0);
 }

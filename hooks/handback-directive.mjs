@@ -8,6 +8,7 @@ import { firstSighting } from './block-once.mjs';
 import { adopted, gitRoot, pathExcluded, payload, readAgents } from './lib.mjs';
 import { reconcileHandbacks } from './lib/handback.mjs';
 import { openNotice } from './lib/bill-of-work.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'successor';
 
@@ -19,7 +20,7 @@ try {
   if (!items.length) process.exit(0);
   if (!firstSighting(`handback-prompt-${p.session_id || 'nosession'}`, items.map((i) => `${i.key}:${i.step}`).join(','))) process.exit(0);
   process.stdout.write(`${openNotice(items.map((i) => `  ${i.text}`), `${items.length} ended worker(s) left work open (KIT-D132).`)}\n`);
-} catch {
-  /* the reconciler never wedges a prompt */
+} catch (e) {
+  checkFault('handback-directive', CHECK_ID, e);
 }
 process.exit(0);

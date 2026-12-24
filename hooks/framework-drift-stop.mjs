@@ -11,6 +11,7 @@ import { adopted, excludeFooter, gitRoot, pathExcluded, payload } from './lib.mj
 import { sessionWrittenPaths } from './lib/framework-drift/session-writes.mjs';
 import { unfinishedFrameworkWork, unfinishedLines } from './lib/framework-drift/unfinished.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'framework-drift-stop';
 
@@ -36,7 +37,7 @@ try {
   if (!firstSighting(`framework-drift-stop-${p.session_id || 'nosession'}`, lines)) process.exit(0);
   process.stderr.write(`${message(list)}\n${excludeFooter(CHECK_ID)}`);
   process.exit(2);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('framework-drift-stop', CHECK_ID, e);
 }
 process.exit(0);

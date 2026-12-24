@@ -11,6 +11,7 @@ import { openLoops, toldToStop } from './lib/open-work.mjs';
 import { askOrQuiet } from './lib/quiet-advice.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls, turnText } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'idle-stop';
 const WAKEUP_TOOLS = new Set(['ScheduleWakeup', 'CronCreate']);
@@ -34,7 +35,7 @@ try {
     excludeFooter(CHECK_ID),
   ].join('\n'));
   process.exit(2);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('idle-stop-gate', CHECK_ID, e);
 }
 process.exit(0);

@@ -27,6 +27,7 @@ import { writerId } from './lib/tool-writes.mjs';
 import { continuesLandedBatch } from './lib/batch-continue.mjs';
 import { leftBrokenNote, repairsOwnBrokenCrate } from './lib/broken-crates.mjs';
 import { repoRelative } from './turn-writes.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 // pre-write records the edit it lets through as a predicted write at about this moment; earlier edits are the writer's own history.
 const PREDICTED_WRITE_SLACK_MS = 1000;
@@ -83,7 +84,7 @@ try {
     beatHolder({ tree, session: p.session_id, agent, origin: gitRoot(), edited: rel, label });
     claimFile({ tree, session: p.session_id, agent, label, rel, head: git(['rev-parse', 'HEAD'], tree).trim() });
   }
-} catch {
-  /* a guard never wedges an edit */
+} catch (e) {
+  checkFault('holder-beat', HOLDER_CHECK, e);
 }
 process.exit(0);

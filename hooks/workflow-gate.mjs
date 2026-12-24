@@ -9,10 +9,14 @@ import { readFileSync } from 'node:fs';
 import { payload } from './lib.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
 import { lintWorkflowScript, WORKFLOW_ESCAPE } from './lib/workflow-lint.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const SHOWN = 8;
 
-main().catch(() => process.exit(0));
+main().catch((e) => {
+  checkFault('workflow-gate', 'workflow-labels', e);
+  process.exit(0);
+});
 
 async function main() {
   const p = await payload();

@@ -27,6 +27,7 @@ import { foreignSubmissions, leadsSubmission, policyToken, pushedRepos, slugOf, 
 import { pushHookStatus, wireCommand } from './lib/push-hooks.mjs';
 import { unpushedPinMessage, unpushedPins } from './lib/push-pins.mjs';
 import { driftMessage, submoduleDrift } from './lib/push-drift.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'upstream-policy';
 const WIRING_CHECK_ID = 'pre-push-wired';
@@ -144,7 +145,12 @@ function checkPushHooks(command) {
 // the submodule push to do first (KIT-T1363). A repo with no submodule is untouched; a git error never blocks.
 function checkPushPins(command) {
   let repos = [];
-  try { repos = pushedRepos(command, process.cwd(), ctx); } catch { return; }
+  try {
+    repos = pushedRepos(command, process.cwd(), ctx);
+  } catch (e) {
+    checkFault('upstream-gate', PIN_CHECK_ID, e);
+    return;
+  }
   for (const { dir } of repos) {
     const top = gitRoot(dir);
     const pins = top ? unpushedPins(top).filter((pin) => !pathExcluded(top, PIN_CHECK_ID, pin.path)) : [];
@@ -167,7 +173,9 @@ function checkPushDrift(command) {
       process.stderr.write(driftMessage(top, drifts, excludeFooter(DRIFT_CHECK_ID)));
       process.exit(2);
     }
-  } catch { /* fail open */ }
+  } catch (e) {
+    checkFault('upstream-gate', DRIFT_CHECK_ID, e);
+  }
 }
 
 try {
@@ -196,6 +204,7 @@ try {
   checkPushPins(command);
   checkPushDrift(command);
   process.exit(0);
-} catch {
+} catch (e) {
+  checkFault('upstream-gate', CHECK_ID, e);
   process.exit(0);
 }

@@ -13,6 +13,7 @@ import { landedThisTurn } from './lib/landed-commits.mjs';
 import { FILL_LINE, commitLine } from './lib/receipt-lines.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { parseTranscript } from './lib/turn-transcript.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const RECEIPT_NOTE_SLOT = 'receipt-note';
 const MAX_LISTED = 12;
@@ -44,7 +45,7 @@ try {
   if (!fresh.length) process.exit(0);
   writeTurnState(root, { turnStartMs, shown: [...shown, ...fresh.map((c) => c.sha)] }, RECEIPT_NOTE_SLOT);
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: noteText(root, fresh) } }));
-} catch {
-  /* fail open: a note never blocks a tool call */
+} catch (e) {
+  checkFault('receipt-note', RECEIPT_NOTE_SLOT, e);
 }
 process.exit(0);

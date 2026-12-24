@@ -30,6 +30,7 @@ import { assistantTextOf } from './lib/assistant-text.mjs';
 import { fromElsewhere, harnessFrame } from './lib/harness-frames.mjs';
 import { routedByCommand, routedByDispatch } from './lib/request-routing.mjs';
 import { requestSignal } from './lib/request-signal.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { resolve } from 'node:path';
 
 // Built-in defaults — overridable/extendable via `capture.signals` in .ai/config.yml.
@@ -72,7 +73,10 @@ const NON_CAPTURE = /^(README|_TEMPLATE|INDEX|REGRESSIONS)\b/i;
 const ROUTED_SLOT = 'request-gate-routed'; // the prompts a Stop already found routed
 const ROUTED_KEYS_MAX = 50;
 
-main().catch(() => process.exit(0)); // any failure → allow the stop (fail-open)
+main().catch((e) => {
+  checkFault('request-gate', 'request-capture', e);
+  process.exit(0);
+});
 
 async function main() {
   const p = await payload();
@@ -265,6 +269,8 @@ function routedElsewhere(root, ms, commands) {
         }
       }
     }
-  } catch { /* fail open: an unreadable store never blocks */ }
+  } catch (e) {
+    checkFault('request-gate', 'routed-store', e);
+  }
   return false;
 }

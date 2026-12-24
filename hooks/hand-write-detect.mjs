@@ -34,6 +34,7 @@ import { unmovedHandWrites } from './lib/identical-renames.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { isInertCommand } from './lib/inert-command.mjs';
 import { shellOfTool } from './lib/shell-segments.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'source-shell-write';
 const SHOWN_MAX = 10;
@@ -124,7 +125,7 @@ ${holdRemedy({ codex }).map((line) => `  ${line}`).join('\n')}
 ${excludeFooter(CHECK)}`);
     process.exit(2);
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('hand-write-detect', CHECK, e);
 }
 process.exit(0);

@@ -10,7 +10,8 @@
 import { existsSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { gitRoot, adopted } from './lib.mjs';
+import { gitRoot, adopted, payload } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { buildGraph, listSourceFiles } from '../scripts/code-graph.mjs';
 
 try {
@@ -42,6 +43,8 @@ try {
   const graph = await buildGraph(root);
   writeFileSync(cacheFile, JSON.stringify(graph));
   process.stderr.write(`[code-graph] refreshed ${graph.files.length} files -> ${cacheFile}\n`);
-} catch {
-  process.exit(0); // fail-open — never block a stop on a graph refresh
+} catch (e) {
+  await payload();
+  checkFault('code-graph', 'graph-refresh', e);
+  process.exit(0);
 }

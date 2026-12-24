@@ -15,6 +15,7 @@ import { dirname } from 'node:path';
 import { payload, git, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mjs';
 import { gitCalls } from './lib/git-calls.mjs';
 import { shellOfTool } from './lib/shell-segments.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const MUTATING = new Set(['commit', 'merge', 'push', 'rebase', 'reset', 'checkout', 'switch', 'cherry-pick', 'am', 'revert']);
 const WORKTREE_DIR = /(^|[\\/])\.claude[\\/]worktrees[\\/]/i;
@@ -101,6 +102,7 @@ try {
     }
   }
   process.exit(0);
-} catch {
-  process.exit(0); // fail-open per HOOK CONTRACT
+} catch (e) {
+  checkFault('worktree-guard', 'worktree-safety', e);
+  process.exit(0);
 }

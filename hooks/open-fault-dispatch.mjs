@@ -23,6 +23,7 @@ import { unlistedReports } from './lib/red-by-design-match.mjs';
 import { redTestReports } from './lib/red-test-report.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls, turnText } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'open-fault-dispatch';
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
@@ -71,7 +72,7 @@ try {
   if (!firstSighting(`open-fault-dispatch-${p.session_id || 'nosession'}`, report.sentence)) process.exit(0);
   process.stderr.write(`${message(report, root)}\n${excludeFooter(CHECK_ID)}`);
   process.exit(2);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('open-fault-dispatch', CHECK_ID, e);
 }
 process.exit(0);

@@ -15,6 +15,7 @@ import { latestMessage } from './lib/latest-message.mjs';
 import { closingLimits } from './lib/stop-rules-config.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls, turnText } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'closing-reply';
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
@@ -51,7 +52,7 @@ try {
     excludeFooter(CHECK_ID),
   ].join('\n'));
   process.exit(2);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('closing-reply-gate', CHECK_ID, e);
 }
 process.exit(0);

@@ -10,6 +10,8 @@ import { clearSighting, firstSighting } from './block-once.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
 import { aheadCount } from './lib/data-sync.mjs';
 import { pushAndReport } from './lib/data-sync-report.mjs';
+import { payload } from './lib/stdin.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const proj = gitRoot();
 if (!proj) process.exit(0);
@@ -66,8 +68,9 @@ try {
     process.exit(0);
   }
   clearSighting(proj);
-} catch {
-  /* integrity scan is best-effort — never wedge a stop on a scan error */
+} catch (e) {
+  await payload();
+  checkFault('sync-data', 'id-integrity', e);
 }
 
 // KIT-T053: every step is VERIFIED — a receipt is only emitted for what actually

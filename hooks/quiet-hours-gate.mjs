@@ -6,6 +6,7 @@
 
 import { adopted, excludeFooter, gitRoot, pathExcluded, readStdin } from './lib.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { QUIET_REASON, inQuietHours, nowDate, quietHours } from './lib/stop-rules-config.mjs';
 
 const CHECK_ID = 'quiet-hours';
@@ -26,7 +27,7 @@ try {
     excludeFooter(CHECK_ID),
   ].join('\n'));
   process.exit(2);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('quiet-hours-gate', CHECK_ID, e);
 }
 process.exit(0);

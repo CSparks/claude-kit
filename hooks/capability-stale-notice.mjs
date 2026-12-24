@@ -11,6 +11,7 @@ import { STALE_TABLE_CHECK, staleNotice, staleState } from './lib/capability-sta
 import { capabilityStatus } from '../scripts/model-lineup.mjs';
 import { readTurnState, writeTurnState } from './lib/turn-state.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const SLOT = 'capability-stale-told';
 
@@ -28,7 +29,7 @@ try {
   writeTurnState(root, told, SLOT);
   const { forChris, forSession } = staleNotice(state, status);
   process.stdout.write(`${JSON.stringify({ systemMessage: forChris, hookSpecificOutput: { hookEventName: p.hook_event_name || 'UserPromptSubmit', additionalContext: forSession } })}\n`);
-} catch {
-  /* advisory: never blocks a prompt */
+} catch (e) {
+  checkFault('capability-stale-notice', STALE_TABLE_CHECK, e);
 }
 process.exit(0);

@@ -20,6 +20,7 @@ import { checkTrees } from './lib/check-roots.mjs';
 import { cargoCompiles, crateDirOf, wasKilled, wasLinkLocked, culprits, errorFiles, nudgeText, outcomeOf, readChecks, recordCheck, unverifiedCrates } from './lib/crate-checks.mjs';
 import { runCredit, scopeOf, writerLiveRuns, writerRunCredits } from './lib/run-credits.mjs';
 import { claimLandings, LAND_VERB } from './lib/landing-record.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'crate-check';
 
@@ -117,7 +118,7 @@ try {
       afterCheck(p, root, writer);
     }
   }
-} catch {
-  /* a watch never wedges a tool call */
+} catch (e) {
+  checkFault('crate-check', CHECK, e);
 }
 process.exit(0);

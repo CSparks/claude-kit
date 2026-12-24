@@ -15,6 +15,7 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { namesRelease, releaseTarget } from './lib/claims-release-match.mjs';
 import { issueStamp, stampedCommand } from './lib/claims-stamp.mjs';
 import { hookEntryNames, runsHookEntry, spawnsHookEntry, unreadablePart } from './lib/hook-entries.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 // The entry file the command names, for its test file's name in the block; null when it is spelled past a plain match.
 const hookEntryName = (command) => [...hookEntryNames()].find((n) => new RegExp(`(?:^|[\\\\/\\s"'])${n.replace('.', '\\.')}(?![\\w.-])`).test(command)) || null;
@@ -54,7 +55,7 @@ try {
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: updated } }));
     }
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('claims-release-gate', CHECK, e);
 }
 process.exit(0);

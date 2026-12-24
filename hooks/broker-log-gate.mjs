@@ -14,6 +14,7 @@
 
 import { AMBIGUOUS_MESSAGE, segments } from './lib/shell-segments.mjs';
 import { BROKER_DIR } from './lib/broker-dir.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { payload, gitRoot, adopted, pathExcluded, markerExcludedLines, excludeFooter } from './lib.mjs';
 
 const CHECK_ID = 'broker-log';
@@ -72,6 +73,7 @@ try {
     process.exit(2);
   }
   process.exit(0);
-} catch {
+} catch (e) {
+  checkFault('broker-log-gate', CHECK_ID, e);
   process.exit(0);
 }

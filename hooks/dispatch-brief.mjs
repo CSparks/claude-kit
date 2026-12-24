@@ -8,6 +8,7 @@ import { readOnlyDispatch } from './dispatch-readonly.mjs';
 import { TICKET_ID, ticketsCited } from './dispatch-context.mjs';
 import { ticketMeta } from './lib/ticket-store.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 export const BRIEF_CHECK = 'brief-grounded';
 const CHECKED_TYPES = new Set(['feature', 'request']);
@@ -63,7 +64,8 @@ export function briefBlock({ root, input, prompt, footer, table }) {
       '',
       footer,
     ].join('\n');
-  } catch {
+  } catch (e) {
+    checkFault('dispatch-guard', BRIEF_CHECK, e);
     return null;
   }
 }

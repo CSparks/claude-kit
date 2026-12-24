@@ -14,6 +14,7 @@ import { adopted, excludeFooter, gitRoot, markerExcludedLines, pathExcluded, pay
 import { bareIdReport } from './lib/bare-ids.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnText } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'bare-ids';
 const IDS_SHOWN = 8;
@@ -48,7 +49,7 @@ try {
   const report = bareIdReport(unmarked(closingText(p, turn)));
   if (!report.flagged) process.exit(0);
   process.stderr.write(`${warning(report)}\n${excludeFooter(CHECK_ID)}`);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('bare-id-gate', CHECK_ID, e);
 }
 process.exit(0);

@@ -16,6 +16,7 @@ import { governingDecisions, readDecisions, restatedDecisions } from '../scripts
 import { assertedGoverning, stripOptionsChecked } from './lib/options-checked.mjs';
 import { storeDocs } from './lib/store-docs.mjs';
 import { ID_CITE_SRC } from './lib/ids.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
 const CHECK_ID = 'decision-gate';
@@ -63,7 +64,7 @@ try {
   }
   const related = governingDecisions(questions.flatMap((q) => [askedText(q), ...optionText(q)]).join(' '), decisions);
   if (related.length) process.stdout.write(JSON.stringify(advisory(related)));
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('decision-gate', CHECK_ID, e);
 }
 process.exit(0);

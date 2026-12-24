@@ -2,7 +2,8 @@
 // SessionStart — sweep the current store for review tickets that lapsed (KIT-D107) and print the
 // one receipt line. Fail-open: any error prints nothing and exits 0.
 
-import { gitRoot, adopted } from './lib.mjs';
+import { gitRoot, adopted, payload } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const root = gitRoot();
@@ -11,7 +12,8 @@ try {
     const receipt = await lapseReceipt(root);
     if (receipt) process.stdout.write(`${receipt}\n`);
   }
-} catch {
-  /* the sweep is best-effort — never break orientation */
+} catch (e) {
+  await payload();
+  checkFault('review-lapse', 'lapse-sweep', e);
 }
 process.exit(0);

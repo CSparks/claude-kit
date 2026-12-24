@@ -16,10 +16,14 @@
 
 import { payload, gitRoot, adopted } from './lib.mjs';
 import { matchLongRunning, progressKey, startProgress, endProgress, sweepProgress } from './progress-store.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const SWEEP_EVENTS = new Set(['SubagentStop', 'Stop']);
 
-main().catch(() => process.exit(0));
+main().catch((e) => {
+  checkFault('progress', 'progress-record', e);
+  process.exit(0);
+});
 
 async function main() {
   try {
@@ -40,8 +44,8 @@ async function main() {
 
     if (event === 'PostToolUse') endProgress(root, { key, command, label });
     else startProgress(root, { key, command, label, repo: root });
-  } catch {
-    /* fail-open — visibility is a nice-to-have; blocking a build never is */
+  } catch (e) {
+    checkFault('progress', 'progress-record', e);
   }
   process.exit(0);
 }

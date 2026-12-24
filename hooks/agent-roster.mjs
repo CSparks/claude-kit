@@ -30,11 +30,15 @@ import { ticketsCited } from './dispatch-context.mjs';
 import { wasteFlag } from './lib/agent-context.mjs';
 import { releaseAgent, releaseTree } from './lib/checkout-holder.mjs';
 import { parseDifficulty } from './lib/difficulty.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const TASK_LABEL_MAX = 140; // clip a pasted brief to a scannable one-liner in the roster
 const ID_CITE_RE = new RegExp(ID_CITE_SRC); // at least one ticket/decision id anywhere in the brief
 
-main().catch(() => process.exit(0));
+main().catch((e) => {
+  checkFault('agent-roster', 'roster', e);
+  process.exit(0);
+});
 
 async function main() {
   const p = await payload();
@@ -104,8 +108,8 @@ ${triageFooter()}`);
       process.stderr.write('delegation cites no ticket — ground it in one if this is real work\n');
     }
     return true;
-  } catch {
-    /* fail-open — a roster miss is reconciled by the orchestrator, never a wedged tool call */
+  } catch (e) {
+    checkFault('agent-roster', 'dispatch-row', e);
     return true;
   }
 }
@@ -128,8 +132,8 @@ function recordStop(root, p) {
     if (flag) process.stderr.write(`RETIRE ${agentRef({ ...rosterRow, id, ...outcome })}:${flag}
 `);
     appendOutcome(root, outcomeRow({ id, rosterRow, stop: p, outcome }));
-  } catch {
-    /* fail-open */
+  } catch (e) {
+    checkFault('agent-roster', 'stop-row', e);
   }
 }
 
@@ -144,8 +148,8 @@ function recordKill(root, p) {
     if (!id) return;
     releaseAgent(id);
     endAgent(root, id, { status: 'killed', reason: 'taskstop', source: 'taskstop' });
-  } catch {
-    /* fail-open */
+  } catch (e) {
+    checkFault('agent-roster', 'kill-row', e);
   }
 }
 

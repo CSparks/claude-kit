@@ -10,6 +10,7 @@ import { payload, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mj
 import { treeDeleteTargets } from './lib/tree-delete.mjs';
 import { AMBIGUOUS_MESSAGE, segments, shellOfTool } from './lib/shell-segments.mjs';
 import { blockingLane } from './dispatch-broker.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'tree-delete';
 try {
@@ -32,7 +33,7 @@ ${excludeFooter(CHECK)}`);
       process.exit(2);
     }
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('tree-delete-gate', CHECK, e);
 }
 process.exit(0);

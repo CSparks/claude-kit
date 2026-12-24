@@ -19,12 +19,16 @@ import { MODEL_UNKNOWN } from './lib/agent-format.mjs';
 import { shimmedCommand } from './lib/build-wrap.mjs';
 import { writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const ROW_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor']);
 const LABEL_MAX = 60;
 const SIDECHAIN = /^agent-(.+)\.jsonl$/i;
 
-main().catch(() => process.exit(0));
+main().catch((e) => {
+  checkFault('row-tag', 'row-label', e);
+  process.exit(0);
+});
 
 async function main() {
   const p = await payload();

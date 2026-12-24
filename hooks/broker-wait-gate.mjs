@@ -25,6 +25,7 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { waitSlot, jobId, digest } from './lib/broker-wait-state.mjs';
 import { longWaits } from './lib/long-waits.mjs';
 import { BROKER_DIR } from './lib/broker-dir.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S } from '../scripts/broker/wait-limits.mjs';
 
 const CHECK_ID = 'broker-wait';
@@ -115,6 +116,7 @@ try {
   }
   writeTurnState(root, state, slot);
   process.exit(0);
-} catch {
+} catch (e) {
+  checkFault('broker-wait-gate', CHECK_ID, e);
   process.exit(0);
 }

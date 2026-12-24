@@ -9,6 +9,7 @@ import { firstSighting } from './block-once.mjs';
 import { adopted, excludeFooter, gitRoot, pathExcluded, payload, readAgents } from './lib.mjs';
 import { reconcileHandbacks } from './lib/handback.mjs';
 import { openNotice } from './lib/bill-of-work.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'successor';
 
@@ -22,7 +23,7 @@ try {
   if (!firstSighting(`successor-${p.session_id || 'nosession'}`, items.map((i) => `${i.key}:${i.step}`).join(','))) process.exit(0);
   const facts = items.map((i) => `  ${i.text}`);
   process.stderr.write(`\n${openNotice(facts, `${items.length} ended worker(s) left work open (KIT-D132).`)}\n${excludeFooter(CHECK_ID)}`);
-} catch {
-  /* a notice never wedges a stop on its own error */
+} catch (e) {
+  checkFault('successor-gate', CHECK_ID, e);
 }
 process.exit(0);

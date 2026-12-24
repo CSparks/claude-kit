@@ -36,6 +36,7 @@ import { subagentId } from './lib/subagent-id.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 import { claimablePaths } from './lib/shell-claims.mjs';
 import { kitCheckout, loneKitScript, recordScriptAuthored, scriptWrites } from './lib/kit-script-writes.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const START_MAX_AGE_MS = 3600000;
 const STATUS_ENTRIES_MAX = 5000;
@@ -97,7 +98,9 @@ function creditSubmodulePins(p, sid, key, isPost) {
     const call = { command: String((p.tool_input && p.tool_input.command) || ''), shell: shellOfTool(p.tool_name), cwd: payloadStartDir(p), session: sid, key };
     if (isPost) movedSubmodulePins(call).forEach((subRoot) => recordSubmoduleActivity(subRoot, sid));
     else snapshotSubmodulePins(call);
-  } catch { /* the ledger is best-effort */ }
+  } catch (e) {
+    checkFault('shell-writes', 'submodule-pins', e);
+  }
 }
 
 try {
@@ -177,7 +180,7 @@ try {
       if (touched && !toolWriteProves(fileRoot, rel, startedAt, contentHashOf(fileRoot, rel), caller, { ownConfirmed: true })) recordSessionPath(fileRoot, rel, sid);
     } catch { /* vanished or unreadable: not recorded */ }
   }
-} catch {
-  /* the ledger is best-effort */
+} catch (e) {
+  checkFault('shell-writes', 'session-writes', e);
 }
 process.exit(0);

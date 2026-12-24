@@ -12,6 +12,7 @@
 import { readAgents } from './lib.mjs';
 import { handoffRequest, missingHandoffs, overWaste, wasteFlag } from './lib/agent-context.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 export const WASTE_CHECK = 'agent-waste';
 export const HANDOFF_CHECK = 'handoff-before-replace';
@@ -25,7 +26,8 @@ export function wasteWarning(root) {
     const over = overWaste(readAgents(root));
     if (!over.length) return null;
     return ['WARNING: agents whose context is mostly avoidable output (KIT-D149): the session coordinator retires or redirects them.', ...over.map((r) => `  ${r.row.id} (${r.row.scope || '?'})${wasteFlag(r.row)}`)].join('\n');
-  } catch {
+  } catch (e) {
+    checkFault('dispatch-guard', WASTE_CHECK, e);
     return null;
   }
 }
@@ -47,7 +49,8 @@ export function handoffBlock({ root, prompt, footer }) {
       '',
       footer,
     ].join('\n');
-  } catch {
+  } catch (e) {
+    checkFault('dispatch-guard', HANDOFF_CHECK, e);
     return null;
   }
 }

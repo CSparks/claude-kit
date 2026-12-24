@@ -20,6 +20,7 @@ import { unlistedReports } from './lib/red-by-design-match.mjs';
 import { explainsFix, redTestReports } from './lib/red-test-report.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls, turnText } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'red-test-dispatch';
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
@@ -68,7 +69,7 @@ try {
   if (!firstSighting(`red-test-dispatch-${p.session_id || 'nosession'}`, report.sentence)) process.exit(0);
   process.stderr.write(`${message(report)}\n${excludeFooter(CHECK_ID)}`);
   process.exit(2);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('red-test-dispatch', CHECK_ID, e);
 }
 process.exit(0);

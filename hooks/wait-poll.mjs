@@ -19,6 +19,7 @@ import { withoutDataSegmentArguments } from './lib/command-leads.mjs';
 import { segments, toPath } from './lib/shell-segments.mjs';
 import { exited } from './orphan-shells.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S } from '../scripts/broker/wait-limits.mjs';
 
 const CHECK_ID = 'wait-poll';
@@ -128,6 +129,7 @@ try {
   }
   writeTurnState(root, state, slot);
   process.exit(blocked ? 2 : 0);
-} catch {
+} catch (e) {
+  checkFault('wait-poll', CHECK_ID, e);
   process.exit(0);
 }

@@ -23,9 +23,15 @@ export function useCommandDirectory(p) {
   if (SHELL_TOOLS.has(p?.tool_name) && typeof p.tool_input?.command === 'string') setShellCwd(commandCwd(p.tool_input.command));
 }
 
+let received = {};
+
+/** The payload this invocation read, {} before the read (lib/check-fault.mjs tells the event from it). */
+export const lastPayload = () => received;
+
 export async function payload() {
   try {
     const p = JSON.parse(await readStdin());
+    received = p || {};
     useCommandDirectory(p);
     noteTranscript(p);
     return p;

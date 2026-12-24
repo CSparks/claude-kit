@@ -12,6 +12,7 @@ import { pendingNotice } from './lib/asked-notice.mjs';
 import { scanTranscript } from './lib/asked-scan.mjs';
 import { askedDir, openFor } from './lib/asked-store.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'asked-answer';
 
@@ -27,7 +28,7 @@ try {
   if (!open.length || !firstSighting(`asked-${session}`, open.map((r) => r.id).join(','))) process.exit(0);
   process.stderr.write(`\n${pendingNotice(open)}\n${excludeFooter(CHECK_ID)}`);
   process.exit(2);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('asked-gate', CHECK_ID, e);
 }
 process.exit(0);

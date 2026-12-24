@@ -9,6 +9,7 @@
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mjs';
 import { SPEAKER_RULE_ID, speakerHits, speakerRuleHeld } from './lib/speaker-names.mjs';
 import { SPEAKER_CHECK as CHECK_ID } from './lib/question-checks.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
 const HITS_SHOWN = 8;
@@ -52,7 +53,7 @@ try {
     process.stderr.write(blockMessage(hits));
     process.exit(2);
   }
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('speaker-names-gate', CHECK_ID, e);
 }
 process.exit(0);

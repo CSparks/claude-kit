@@ -9,6 +9,7 @@ import { payload } from './lib.mjs';
 import { readEvents } from './lib/gate-strictness.mjs';
 import { reminderLine, repeated } from './lib/refused-habits.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const p = await payload();
@@ -18,7 +19,7 @@ try {
       .map(reminderLine);
     if (lines.length) process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: lines.join('\n') } })}\n`);
   }
-} catch {
-  /* advisory: never blocks a prompt */
+} catch (e) {
+  checkFault('habit-reminder-notice', 'habit-reminder', e);
 }
 process.exit(0);

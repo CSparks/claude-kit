@@ -12,6 +12,7 @@ import { gitRootOfFileChecked } from './lib/paths.mjs';
 import { inPlaceTestRuns } from './lib/in-place-test-runs.mjs';
 import { shellOfTool } from './lib/shell-segments.mjs';
 import { BROKER_DIR } from './lib/broker-dir.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S } from '../scripts/broker/wait-limits.mjs';
 
 const CHECK = 'test-exe-in-place';
@@ -40,7 +41,7 @@ try {
     process.stderr.write(message(run));
     process.exit(2);
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('test-exe-in-place-gate', CHECK, e);
 }
 process.exit(0);

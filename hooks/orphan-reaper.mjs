@@ -19,6 +19,7 @@ import { reapOrphans } from './lib/process-reaper.mjs';
 import { CHECK_ID, reapRunaways } from './lib/runaway.mjs';
 import { lastReapMs, reapStampPath, takeReport, writeReport } from './lib/reap-state.mjs';
 import { gitRoot, pathExcluded, payload } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const MS_PER_MIN = 60000;
@@ -53,5 +54,7 @@ try {
       spawn(process.execPath, [SELF, '--run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     }
   }
-} catch { /* fail-open */ }
+} catch (e) {
+  checkFault('orphan-reaper', CHECK_ID, e);
+}
 process.exit(0);

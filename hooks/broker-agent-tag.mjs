@@ -9,6 +9,7 @@
 import { payload } from './lib.mjs';
 import { brokerCalls } from './lib/broker-calls.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S, TOOL_MARGIN_S } from '../scripts/broker/wait-limits.mjs';
 
 const DEFAULT_WAIT_S = MAX_FOREGROUND_WAIT_S;
@@ -36,5 +37,7 @@ try {
   const timeout = waits ? { timeout: toolMs } : {};
   if (tagged === command && !waits) process.exit(0);
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...input, command: tagged, ...timeout } } }));
-} catch { /* fail-open: an untagged call still runs */ }
+} catch (e) {
+  checkFault('broker-agent-tag', 'agent-tag', e);
+}
 process.exit(0);

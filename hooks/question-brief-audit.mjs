@@ -22,6 +22,7 @@ import { fileProcessFailure } from '../scripts/kit-bug.mjs';
 import { auditQuestionnaire, auditMessage, narrationOnly } from './lib/question-audit.mjs';
 import { auditedCalls, recordAudit } from './lib/question-audits.mjs';
 import { turnCalls } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { BRIEF_CHECK, BRIEF_NARRATION_RECURRENCE, BUNDLE_CHECK, SUMMARY_ONLY_CHECK, WAIT_CHECK } from './lib/question-checks.mjs';
 import { offTopicLines, summaryOnlyAuditMessage } from './lib/question-summary-only.mjs';
 import { summaryWaitOffers, waitAuditMessage } from './lib/question-wait-audit.mjs';
@@ -104,7 +105,7 @@ try {
     const thin = audited(p, root, [{ id: p.tool_use_id, input: p.tool_input }]);
     if (thin.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: reportOf(p, root, thin) } }));
   }
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('question-brief-audit', BRIEF_CHECK, e);
 }
 process.exit(0);

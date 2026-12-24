@@ -17,6 +17,7 @@ import { join, dirname, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { payload } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CONTEXT7_TOOL = /^mcp__.*context7/i;
 // Input keys the context7 tools actually carry (`resolve-library-id`: libraryName + query;
@@ -111,7 +112,7 @@ try {
       /* no KB index / unreadable — the ledger row is the part that matters */
     }
   }
-} catch {
-  /* fail-open — a metered call is already paid for; nothing here may block its result */
+} catch (e) {
+  checkFault('context7-ledger', 'ledger', e);
 }
 process.exit(0);

@@ -13,6 +13,7 @@ import { firstSighting } from './block-once.mjs';
 import { gitRoot, pathExcluded, payload, excludeFooter } from './lib.mjs';
 import { openKitBugPage, CLAIM_TTL_MS } from '../scripts/kit-bug.mjs';
 import { kitTicketNotice } from './lib/bill-of-work.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'kit-bug-dispatch';
 const URGENT = new Set(['critical', 'high']);
@@ -61,7 +62,7 @@ try {
   if (!firstSighting(`kit-bug-dispatch-${p.session_id || 'nosession'}`, open.map((b) => b.id).join(','))) process.exit(0);
   const facts = open.map((b) => `  ${b.id} [${b.priority}] ${b.title.slice(0, 100)}`);
   process.stderr.write(`\n${kitTicketNotice(facts, `${open.length} high/critical kit ticket(s) seen this session have no fix agent.`)}\n${excludeFooter(CHECK_ID)}`);
-} catch {
-  /* a notice never wedges a stop on its own error */
+} catch (e) {
+  checkFault('kit-bug-dispatch-gate', CHECK_ID, e);
 }
 process.exit(0);

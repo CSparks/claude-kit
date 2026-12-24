@@ -12,6 +12,7 @@ import { readRegistry } from './lib/registry.mjs';
 import { storeRoot } from './lib/paths.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
 import { readIdConfig } from '../scripts/id-utils.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 export const TREE_PROJECT_CHECK = 'tree-project-dispatch';
 
@@ -46,7 +47,8 @@ export function treeProjectBlock({ root, input, prompt, readOnly = false, footer
       '',
       footer,
     ].join('\n');
-  } catch {
+  } catch (e) {
+    checkFault('dispatch-guard', TREE_PROJECT_CHECK, e);
     return null;
   }
 }

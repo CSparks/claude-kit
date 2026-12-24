@@ -4,6 +4,8 @@
 // CLAUDE_KIT_PIN_FETCH=0 skips the fetch. Fail-open: any error prints nothing and exits 0.
 
 import { gitRoot } from './lib/paths.mjs';
+import { payload } from './lib/stdin.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const root = gitRoot();
@@ -12,7 +14,8 @@ try {
     const report = await frameworkPinReport(root, { fetch: process.env.CLAUDE_KIT_PIN_FETCH !== '0' });
     if (report) process.stdout.write(`${report}\n`);
   }
-} catch {
-  /* the report is best-effort — never break orientation */
+} catch (e) {
+  await payload();
+  checkFault('framework-pin', 'pin-report', e);
 }
 process.exit(0);

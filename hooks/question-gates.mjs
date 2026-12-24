@@ -22,6 +22,7 @@ import { keptSummaryProblem } from './lib/question-summary-kept.mjs';
 import { draftLine, saveRefusedDraft } from './lib/refused-draft.mjs';
 import { draftSummary, shownNote, summaryMessage, summaryShownAsText } from './lib/summary-drafts.mjs';
 import { turnText } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const SUMMARY_SLOT = '<the whole plain summary Claude writes above the call: what is decided, what each option does and costs, the recommendation>';
 
@@ -55,7 +56,7 @@ try {
     ...(notes.length ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: notes.join('\n\n') } } : {}),
   };
   if (Object.keys(out).length) process.stdout.write(JSON.stringify(out));
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('question-gates', 'orchestrate', e);
 }
 process.exit(0);

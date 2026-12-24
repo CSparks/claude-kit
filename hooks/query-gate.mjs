@@ -51,6 +51,7 @@ import { withoutRedirects } from './lib/redirect-operands.mjs';
 import { resolvedSegments, targetsOutsideRepos, unresolvedTargetNote } from './lib/search-outside.mjs';
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mjs';
 import { FAMILIES } from '../scripts/code-graph-families.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const KIT = dirname(dirname(fileURLToPath(import.meta.url)));
 const Q = join(KIT, 'scripts', 'q.mjs');
@@ -125,7 +126,10 @@ let segmentCwd = process.cwd(); // where the judged segment runs: the hook's cwd
 let wholeCommand = ''; // every segment of the call: a block names the segment that wrote the file it searches (KIT-T1439)
 let grepInput = null; // the Grep tool's own fields: its pattern is read from here, never parsed back out of the rendered `rg` line
 const callOf = (c) => (grepInput ? classifyCalls('Grep', grepInput) : classifyCalls('Bash', { command: c }))[0];
-main().catch(() => process.exit(0)); // fail-open — never wedge a tool call on a parse slip
+main().catch((e) => {
+  checkFault('query-gate', 'search-shape', e);
+  process.exit(0);
+});
 
 async function main() {
   const p = await payload();

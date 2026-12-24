@@ -8,6 +8,7 @@ import { expandAsked, shapeHint } from './lib/closing-reply.mjs';
 import { closingLimits } from './lib/stop-rules-config.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { isSystemNotice } from './lib/turn-transcript.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'closing-reply';
 
@@ -19,7 +20,7 @@ try {
   const prompt = String(p.prompt || '');
   if (!isSystemNotice(prompt) && expandAsked(prompt)) process.exit(0);
   process.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: shapeHint(closingLimits(root)) } })}\n`);
-} catch {
-  /* advisory: never blocks a prompt */
+} catch (e) {
+  checkFault('reply-shape-notice', CHECK_ID, e);
 }
 process.exit(0);

@@ -78,6 +78,7 @@ import { LADDER_CHECK, COLD_BUILD_CHECK, SHARED_TREE_CHECK } from './lib/gate-pr
 import { labelBlockText, labelProblems } from './lib/dispatch-label.mjs';
 import { draftLine, saveRefusedDraft } from './lib/refused-draft.mjs';
 import { isGateDryRun } from './lib/gate-dry-flag.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 // The only escapes are the maintainer's own words, quoted (KIT-D074). An agent cannot grant itself
 // a worktree or a second writer; an empty token does not count.
@@ -149,7 +150,8 @@ try {
   const draft = saveRefusedDraft('agent', { description: input.description, prompt, model: input.model, subagent_type: input.subagent_type }, p.tool_use_id);
   console.error([...blocks, ...(label ? [label] : []), ...(queued ? [queued] : []), `${draftLine('agent', draft)} It lists every failing check and a SKELETON of the tags each needs; every requirement and tag form: q gates agent`].join('\n'));
   process.exit(2);
-} catch {
+} catch (e) {
+  checkFault('dispatch-guard', 'brief', e);
   process.exit(0);
 }
 

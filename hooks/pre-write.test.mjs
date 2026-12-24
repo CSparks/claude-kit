@@ -121,8 +121,8 @@ try {
   const clean = adopted(false);
   const pw = (payload, cwd = clean) => hook('pre-write.mjs', { tool_input: payload }, cwd);
 
-  ok('pre-write: throw-inducing payload fails OPEN (exit 0, not 1)',
-    (() => { const r = pw({ file_path: '/x/a.ts', content: 12345 }); return r.code === 0 && r.out.includes('failing open'); })());
+  ok('pre-write: throw-inducing payload fails OPEN (exit 0, not 1) and names the skipped check',
+    (() => { const r = pw({ file_path: '/x/a.ts', content: 12345 }); return r.code === 0 && r.out.includes('KIT FAULT (pre-write)') && r.out.includes('additionalContext'); })());
 
   ok('pre-write: bare magic number blocks (non-declaration line)',
     pw({ file_path: '/x/a.ts', content: 'function f(x) {\n  return x * 1337;\n}\n' }).code === 2);

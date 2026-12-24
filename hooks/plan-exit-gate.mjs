@@ -6,6 +6,7 @@
 
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mjs';
 import { FRAMEWORK_CHECK, frameworkFirstBlock } from './dispatch-framework.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const p = await payload();
@@ -16,6 +17,7 @@ try {
   if (!block) process.exit(0);
   console.error([block, '', 'Every requirement and tag form of a plan exit, before you resend: q gates plan'].join('\n'));
   process.exit(2);
-} catch {
+} catch (e) {
+  checkFault('plan-exit-gate', FRAMEWORK_CHECK, e);
   process.exit(0);
 }

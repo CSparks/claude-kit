@@ -10,6 +10,7 @@
 import { payload, gitRoot } from './lib.mjs';
 import { labelBlockText, labelProblems } from './lib/dispatch-label.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const p = await payload();
@@ -20,7 +21,7 @@ try {
       process.exit(2);
     }
   }
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('dispatch-label', 'label', e);
 }
 process.exit(0);

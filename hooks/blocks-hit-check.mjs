@@ -10,6 +10,7 @@
 import { excludeFooter, gitRoot, pathExcluded, payload } from './lib.mjs';
 import { BLOCKS_HIT_RULE, agentReport, agentReports, kitBlocks, namesBlocks, strictChecks, waitingTurn } from './lib/blocks-hit.mjs';
 import { recordVerdict } from './lib/gate-strictness.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'blocks-hit';
 
@@ -36,7 +37,7 @@ try {
     excludeFooter(CHECK_ID),
   ].join('\n'));
   process.exit(2);
-} catch {
-  /* fail open: never wedge a subagent stop */
+} catch (e) {
+  checkFault('blocks-hit-check', CHECK_ID, e);
 }
 process.exit(0);

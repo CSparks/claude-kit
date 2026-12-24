@@ -8,6 +8,7 @@ import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mj
 import { brokenFor, culpritText, markTold } from './lib/broken-crates.mjs';
 import { writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'crate-check';
 
@@ -23,7 +24,7 @@ try {
       process.exit(2);
     }
   }
-} catch {
-  /* a notice never wedges a tool call */
+} catch (e) {
+  checkFault('broken-crate-notice', CHECK, e);
 }
 process.exit(0);

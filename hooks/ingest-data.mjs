@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { payload, storeRoot, readTurnState, writeTurnState } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 // Refractory window for the same-turn index regen (KIT-T063). A hand-edit to a ticket file
 // regenerates INDEX.md / SUPERSEDED.md / REGRESSIONS.md right away, but a BURST of ticket writes
@@ -50,7 +51,9 @@ try {
         process.stderr.write(`[ingest-data] evidence floor: ${norm} → ${floor.closing} cites no test artifact — add a test path / "npm test" / sha, or [no-test: reason] (the commit-gate will block otherwise; KIT-T061).\n`);
       }
     }
-  } catch { /* advisories never wedge the ingest */ }
+  } catch (e) {
+    checkFault('ingest-data', 'store-advisories', e);
+  }
 
   const { hydrate, defaultDbPath } = await import('../scripts/hydrate-db.mjs');
   const r = await hydrate({ root, dbPath: defaultDbPath() });
@@ -72,10 +75,10 @@ try {
         writeTurnState(root, { ...(readTurnState(root) || {}), indexRegenAt: Date.now() });
       }
     } catch (e) {
-      process.stderr.write(`[ingest-data] index regen skipped (fail-open): ${e && e.message ? e.message : e}\n`);
+      checkFault('ingest-data', 'index-regen', e);
     }
   }
-} catch {
-  /* fail-open — the cache is never a hard dependency, and the Stop refresh repairs drift */
+} catch (e) {
+  checkFault('ingest-data', 'ingest', e);
 }
 process.exit(0);

@@ -48,6 +48,7 @@ import { liveWriterNames } from './lib/live-writers.mjs';
 import { isMainThread, writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { repoRelative } from './turn-writes.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'source-shell-write';
 const SINGLE_QUOTE_WORKAROUND = 'Workaround: put the whole command text inside single quotes, with no backticks or escaped quotes in it.';
@@ -105,7 +106,7 @@ ${found.ambiguity?.code ? '' : codeRouteNote(command)}${couldNot}${copyVariableA
 ${excludeFooter(CHECK)}`);
     process.exit(2);
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('source-shell-gate', CHECK, e);
 }
 process.exit(0);

@@ -7,6 +7,7 @@
 
 import { payload, excludeFooter } from './lib.mjs';
 import { pythonStdinCommand } from './lib/python-stdin.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'python-stdin';
 const WHY = {
@@ -26,7 +27,7 @@ BLOCKED: \`${found.name}\` would hang this shell: ${WHY[found.reason]}.
 ${excludeFooter(CHECK)}`);
     process.exit(2);
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('python-stdin-gate', CHECK, e);
 }
 process.exit(0);

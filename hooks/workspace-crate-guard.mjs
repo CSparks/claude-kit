@@ -7,6 +7,7 @@
 import { dirname } from 'node:path';
 import { payload, gitRootOfFile, projectRoot, pathExcluded, excludeFooter } from './lib.mjs';
 import { crateMissingTarget } from './lib/crate-target-guard.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const p = await payload();
@@ -20,7 +21,7 @@ try {
     ].join('\n');
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text } }));
   }
-} catch {
-  /* an advisory never wedges a tool call */
+} catch (e) {
+  checkFault('workspace-crate-guard', 'crate-target', e);
 }
 process.exit(0);

@@ -11,6 +11,7 @@ import { payload, gitRoot, adopted, readTurnState, writeTurnState } from './lib.
 import { brokerCalls } from './lib/broker-calls.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { waitSlot, jobId, digest, hasJobId, neverStarted } from './lib/broker-wait-state.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const forgetOne = (list, value) => {
   const at = list.lastIndexOf(value);
@@ -35,5 +36,7 @@ try {
     if (c.script === 'submit' && unqueued) forgetOne(state.submits || [], digest(command));
   }
   writeTurnState(root, state, slot);
-} catch { /* fail-open */ }
+} catch (e) {
+  checkFault('broker-wait-release', 'release', e);
+}
 process.exit(0);

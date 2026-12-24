@@ -13,6 +13,7 @@ import { recordToolWrite, writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { recordFileWrite } from './lib/message-file-owner.mjs';
 import { noteEditLanded } from './lib/build-write-hold.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const FAILED = 'PostToolUseFailure';
 
@@ -30,7 +31,7 @@ try {
   } else if (file) {
     recordFileWrite(file, contentHashOf('', file), writer);
   }
-} catch {
-  /* a ledger never wedges a tool call */
+} catch (e) {
+  checkFault('tool-write-record', 'write-ledger', e);
 }
 process.exit(0);

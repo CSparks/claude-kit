@@ -20,6 +20,7 @@ import { stuckHooksLine } from './lib/stuck-hooks.mjs';
 import { activeInboxNotes } from './lib/active-inbox.mjs';
 import { askedDir } from './lib/asked-store.mjs';
 import { questionsLine } from './lib/asked-page.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { payload, MAINT_LOG, git, gitRoot, adopted, wipSummary, scanInbox, scanReviewQueue, scanStaleDoingTickets, scanReminders, readTurnState, writeTurnState } from './lib.mjs';
 
 const REVIEW_DAYS = 7;
@@ -171,8 +172,8 @@ if (isStop) {
         msgs.push(`ZOMBIE DOING: ${staleDoingLine(sd)} — flip to \`todo\` (if bailed) or \`review\` (if done): node <kit>/scripts/t.mjs status <id> todo`);
       }
     }
-  } catch {
-    /* fail-open — a git hiccup never blocks a stop */
+  } catch (e) {
+    checkFault('housekeeping', 'stop-closure', e);
   }
   if (msgs.length) {
     process.stdout.write('[housekeeping] pending before end-of-session:\n' + msgs.map((m) => '  - ' + m).join('\n') + '\n');
@@ -228,8 +229,8 @@ try {
     }) + ' Exceptions: a proposed family change on a row; a model or alias you cannot resolve.'
       + ` ${refusalLine(readLadder().refreshDays - age)}`);
   }
-} catch {
-  /* best-effort — never break orientation */
+} catch (e) {
+  checkFault('housekeeping', 'model-reassessment', e);
 }
 
 // KIT-T420, KIT-D089: the weekly session-start context review runs as an agent too.
@@ -247,8 +248,8 @@ try {
       receipt: 'context budget <date>: N projects, largest X tokens, M exceptions',
     }) + ' Exception: an injection that cannot get under 25k.');
   }
-} catch {
-  /* best-effort — never break orientation */
+} catch (e) {
+  checkFault('housekeeping', 'context-budget', e);
 }
 
 const subagentModel = subagentModelLine();
@@ -257,8 +258,8 @@ if (subagentModel) reminders.push(subagentModel);
 try {
   const asked = questionsLine(askedDir());
   if (asked) reminders.push(asked);
-} catch {
-  /* best-effort — never break orientation */
+} catch (e) {
+  checkFault('housekeeping', 'asked-questions', e);
 }
 
 // A runaway build dir costs the disk whether or not the repo adopted the workflow. The repo walk
@@ -268,15 +269,15 @@ try {
   const tree = repo ? buildTreeLine(repo) : null;
   if (tree) reminders.push(tree);
   reminders.push(...sweepStatusLines());
-} catch {
-  /* best-effort — never break orientation */
+} catch (e) {
+  checkFault('housekeeping', 'build-tree', e);
 }
 
 try {
   const stuck = stuckHooksLine(processTable());
   if (stuck) reminders.push(stuck);
-} catch {
-  /* best-effort — never break orientation */
+} catch (e) {
+  checkFault('housekeeping', 'stuck-hooks', e);
 }
 
 const cwd = process.cwd();
@@ -286,8 +287,8 @@ if (existsSync(MAINT_LOG)) {
     if (hits.length) {
       reminders.push(`Current project has ${hits.length} pending gap(s) in maintenance-gaps.log. Mention early if relevant.`);
     }
-  } catch {
-    /* best-effort */
+  } catch (e) {
+    checkFault('housekeeping', 'maintenance-gaps', e);
   }
 }
 
@@ -348,8 +349,8 @@ try {
       reminders.push(`(+${rem.due.length - REMINDER_LIST_MAX} more reminder(s) due — rem list)`);
     }
   }
-} catch {
-  /* closure nags are best-effort — never break orientation */
+} catch (e) {
+  checkFault('housekeeping', 'closure-nags', e);
 }
 
 if (reminders.length) {

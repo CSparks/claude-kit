@@ -10,6 +10,7 @@
 
 import { payload, git, gitRoot, gitRootOfFile, adopted, excludeFooter, pathExcluded, readTurnState, writeTurnState } from './lib.mjs';
 import { liveness, LIVE_WINDOW_MIN } from './live-sessions.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'tree-liveness';
 const MAX_SHOWN = 5;
@@ -81,6 +82,7 @@ try {
   );
   process.stderr.write(lines.join('\n') + excludeFooter(CHECK));
   process.exit(0);
-} catch {
-  process.exit(0); // fail-open per HOOK CONTRACT
+} catch (e) {
+  checkFault('tree-liveness', CHECK, e);
+  process.exit(0);
 }

@@ -10,6 +10,7 @@ import { classifyCalls } from './lib/search-shape.mjs';
 import { logSearch } from './lib/search-log.mjs';
 import { noteSearch } from './lib/q-miss.mjs';
 import { basename } from 'node:path';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const p = await payload();
@@ -20,7 +21,7 @@ try {
       await noteSearch(root, row, p.tool_response, basename(root));
     }
   }
-} catch {
-  /* never cost a tool call */
+} catch (e) {
+  checkFault('search-telemetry', 'search-log', e);
 }
 process.exit(0);

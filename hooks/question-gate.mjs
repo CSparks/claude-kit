@@ -29,6 +29,7 @@
 import { payload } from './lib.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
 import { RECOMMENDED_MARKER } from './lib/question-checks.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
 const MARKER = RECOMMENDED_MARKER;
@@ -85,8 +86,9 @@ try {
     process.exit(2);
   }
   process.exit(0); // every question compliant
-} catch {
-  process.exit(0); // fail-open per HOOK CONTRACT
+} catch (e) {
+  checkFault('question-gate', 'recommended-placement', e);
+  process.exit(0);
 }
 
 function markerInDescriptionMsg(name) {

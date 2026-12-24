@@ -13,6 +13,7 @@ import { unboundedRoot } from './lib/unbounded.mjs';
 import { readIdentity, writeIdentity } from './lib/session-identity.mjs';
 import { BILL_HEADER, billOfWorkLines } from './lib/bill-of-work.mjs';
 import { ruleBlockLines, rulesApart } from './lib/rule-block.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const TOPICS_SHOWN = 5;
 const SESSION_SHORT = 8;
@@ -30,8 +31,9 @@ async function staleLine() {
   try {
     const warning = (await import('../scripts/composed-claude.mjs')).orientWarning();
     return warning ? [warning] : [];
-  } catch {
-    return []; // the warning is best-effort
+  } catch (e) {
+    checkFault('orient-unbounded', 'composed-claude', e);
+    return [];
   }
 }
 
@@ -42,8 +44,9 @@ async function topicLine(root) {
     const rows = topicIndex(collectItems(root));
     if (!rows.length) return '';
     return `topics: ${rows.slice(0, TOPICS_SHOWN).map((r) => `${r.topic} (${r.items}, ${r.last})`).join(' · ')}   [q topics]`;
-  } catch {
-    return ''; // a broken scripts/ tree degrades this one line, never orientation
+  } catch (e) {
+    checkFault('orient-unbounded', 'topics-line', e);
+    return '';
   }
 }
 

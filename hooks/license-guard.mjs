@@ -28,6 +28,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { payload, gitRoot, adopted, excludeFooter } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 // Spdx-id patterns that are definitively copyleft.
 const COPYLEFT_RE = /GPL|AGPL|LGPL|EUPL|CDDL|OSL|MPL|SSPL|copyleft|CeCILL/i;
@@ -107,8 +108,9 @@ try {
   }
 
   process.exit(0);
-} catch {
-  process.exit(0); // fail-open per HOOK CONTRACT
+} catch (e) {
+  checkFault('license-guard', 'license', e);
+  process.exit(0);
 }
 
 // ---------------------------------------------------------------------------

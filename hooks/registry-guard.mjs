@@ -9,6 +9,7 @@ import { payload } from './lib.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
 import { registryShellWrites, registryToolWrite } from './lib/registry-write.mjs';
 import { AMBIGUOUS_MESSAGE, describeAmbiguity, shellOfTool } from './lib/shell-segments.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const p = await payload();
@@ -23,7 +24,7 @@ BLOCKED: ${found.ambiguous ? `a shell command may write the machine registry. ${
 ${triageFooter()}`);
     process.exit(2);
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('registry-guard', 'registry-write', e);
 }
 process.exit(0);

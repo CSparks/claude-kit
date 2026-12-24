@@ -22,6 +22,7 @@ import { storeDocs } from './lib/store-docs.mjs';
 import { turnText } from './lib/turn-text.mjs';
 import { GROUNDED_CHECK, GROUNDED_CLAUSE_SHOWN } from './lib/question-checks.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { assertedGoverning, stripOptionsChecked } from './lib/options-checked.mjs';
 
 const TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
@@ -96,7 +97,7 @@ try {
   }
   const closest = closestDecisions(docs, judged, questions.map(questionText).join('\n'));
   if (closest.length) process.stdout.write(JSON.stringify(advisory(closest)));
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('question-grounded-gate', GROUNDED_CHECK, e);
 }
 process.exit(0);

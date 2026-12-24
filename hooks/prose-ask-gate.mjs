@@ -30,6 +30,7 @@ import { askOrQuiet } from './lib/quiet-advice.mjs';
 import { CONCRETE_LEAD, rewordingFor, rewriteSentence } from './lib/prose-ask-rewording.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { turnCalls, turnText } from './lib/turn-text.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK_ID = 'prose-ask';
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
@@ -117,7 +118,7 @@ try {
   const filed = filing(root, sessionId, match);
   process.stderr.write(`${message(match, root)}\n${filed.note}\n${excludeFooter(CHECK_ID)}`);
   process.exit(2);
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('prose-ask-gate', CHECK_ID, e);
 }
 process.exit(0);

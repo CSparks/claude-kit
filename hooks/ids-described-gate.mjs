@@ -12,6 +12,7 @@ import { itemTitle } from './lib/item-title.mjs';
 import { stems, stemWords } from './lib/stems.mjs';
 import { IDS_CHECK as CHECK_ID, IDS_MIN_HITS as MIN_HITS } from './lib/question-checks.mjs';
 import { stripOptionsChecked } from './lib/options-checked.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
 const ID = /\b[A-Z][A-Z0-9]+-[TDQ]\d{1,4}\b/g;
@@ -66,7 +67,7 @@ try {
     process.stderr.write(blockMessage(found));
     process.exit(2);
   }
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('ids-described-gate', CHECK_ID, e);
 }
 process.exit(0);

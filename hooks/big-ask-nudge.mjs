@@ -6,6 +6,7 @@
 // AC4 (routine asks unaffected) is the design invariant; when in doubt, stay silent.
 
 import { gitRoot, adopted, payload } from './lib.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 // Minimum chars before a prompt can qualify — short prompts cannot be big asks.
 const MIN_LENGTH = 150;
@@ -43,4 +44,7 @@ async function main() {
   );
 }
 
-main().catch(() => process.exit(0));
+main().catch((e) => {
+  checkFault('big-ask-nudge', 'big-ask', e);
+  process.exit(0);
+});

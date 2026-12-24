@@ -17,8 +17,12 @@ import { ackAgent } from '../scripts/broker/finished-ack.mjs';
 import { ticketsCited, WASTE_CHECK } from './dispatch-context.mjs';
 import { recordReopen } from './lib/reopened.mjs';
 import { dispatchedTickets } from './lib/successor.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
-main().catch(() => process.exit(0));
+main().catch((e) => {
+  checkFault('resume-check', 'resume', e);
+  process.exit(0);
+});
 
 async function main() {
   try {
@@ -42,8 +46,8 @@ async function main() {
     const tickets = named.length || !row ? named : dispatchedTickets(row);
     const agent = row?.id || target.trim();
     recordReopen(root, { agent, tickets, handoffs: Object.fromEntries(tickets.map((t) => [t, handoffCount(ticketNotes(root, t), agent)])) });
-  } catch {
-    /* fail-open */
+  } catch (e) {
+    checkFault('resume-check', 'resume', e);
   }
   process.exit(0);
 }

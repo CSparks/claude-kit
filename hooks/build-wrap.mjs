@@ -12,6 +12,7 @@ import { shellOfTool } from './lib/shell-segments.mjs';
 import { writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const blockText = (resend) => [
   'build-wrap: a cargo build, or a builds --run / --wait, runs under the machine build budget with its writer named (KIT-D135, KIT-T1924).',
@@ -60,5 +61,7 @@ try {
     process.stderr.write(`${blockFor(input.command, p.tool_name, writer)}${triageFooter()}`);
     process.exit(2);
   }
-} catch { /* fail-open: an unwrapped build still runs */ }
+} catch (e) {
+  checkFault('build-wrap', 'wrap', e);
+}
 process.exit(0);

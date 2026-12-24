@@ -30,6 +30,7 @@ import { LAND_SLOT, isPushed, landedThisTurn } from './lib/landed-commits.mjs';
 import { FILL_LINE, commitLine } from './lib/receipt-lines.mjs';
 import { openBugsReaching, waivedIn, waiverForm } from './lib/open-bugs-reaching.mjs';
 import { UAT_LEADS, UAT_LINE, stillBlocking } from './lib/open-bug-handover.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import {
   gitRoot, adopted, payload, git, remoteCommitUrl, readTurnState, writeTurnState,
 } from './lib.mjs';
@@ -70,7 +71,10 @@ const TEST_RECEIPT = new RegExp(
   'i',
 );
 
-main().catch(() => process.exit(0)); // any failure → allow the stop (fail-open)
+main().catch((e) => {
+  checkFault('land-alert', 'landing-alert', e);
+  process.exit(0);
+});
 
 async function main() {
   const p = await payload();
@@ -117,7 +121,8 @@ function unwaivedBugs(root, landed, reply) {
       .filter((b) => !waivedIn(reply, b.id))
       .map((b) => ({ ...b, why: stillBlocking(reply, b, landed.map((c) => c.subject).join(' ')) }))
       .filter((b) => b.why);
-  } catch {
+  } catch (e) {
+    checkFault('land-alert', 'open-bugs-reaching', e);
     return [];
   }
 }

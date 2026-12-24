@@ -13,6 +13,7 @@ import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from './lib.mj
 import { readQuestions } from '../scripts/question-store.mjs';
 import { askedEntries, isOpenQuestion, resolutionText, questionMatches, citesId, stampAsk } from '../scripts/question-asks.mjs';
 import { TOKENS } from './lib/gate-tokens.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 import { REASK_CHECK as CHECK_ID, REASK_WINDOW_DAYS as ASK_WINDOW_DAYS } from './lib/question-checks.mjs';
 
 const TOOLS = new Set(['AskUserQuestion', 'request_user_input']);
@@ -59,7 +60,7 @@ try {
     const last = askedEntries(f.text).pop();
     if (session && !(last && last.session === session && last.date === today)) writeFileSync(f.file, stampAsk(f.text, session));
   }
-} catch {
-  /* fail open */
+} catch (e) {
+  checkFault('reask-gate', CHECK_ID, e);
 }
 process.exit(0);

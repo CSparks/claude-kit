@@ -10,6 +10,7 @@ import { writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { ruleBlockLines } from './lib/rule-block.mjs';
 import { BLOCKS_HIT_RULE } from './lib/blocks-hit.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 try {
   const p = await payload();
@@ -17,5 +18,7 @@ try {
   if (adopted(root)) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: [...ruleBlockLines(), BLOCKS_HIT_RULE, ...[buildsRunLine(writerId(p.session_id, subagentId(p)))].filter(Boolean), ...GATE_GUIDE].join('\n') } }));
   }
-} catch { /* fail-open: the agent starts without the guide */ }
+} catch (e) {
+  checkFault('subagent-gate-guide', 'gate-guide', e);
+}
 process.exit(0);

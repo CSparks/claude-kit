@@ -10,6 +10,7 @@ import { payload, gitRoot, adopted, excludeFooter, pathExcluded } from './lib.mj
 import { shellStoreWrites } from './lib/store-shell-write.mjs';
 import { storeHitStands } from './lib/real-store.mjs';
 import { AMBIGUOUS_MESSAGE, describeAmbiguity, shellOfTool } from './lib/shell-segments.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const CHECK = 'store-shell-write';
 
@@ -31,7 +32,7 @@ ${excludeFooter(CHECK)}`);
       process.exit(2);
     }
   }
-} catch {
-  /* a gate never wedges a tool call on its own error */
+} catch (e) {
+  checkFault('store-shell-gate', CHECK, e);
 }
 process.exit(0);

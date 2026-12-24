@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { adopted, gitRoot, payload, readTurnState, writeTurnState } from './lib.mjs';
 import { isSystemNotice, parseTranscript } from './lib/turn-transcript.mjs';
 import { noticeLines, pendingLandings } from './lib/landed-since-reply.mjs';
+import { checkFault } from './lib/check-fault.mjs';
 
 const MAX_REMEMBERED = 200;
 
@@ -29,7 +30,7 @@ try {
     const text = lines.join('\n');
     process.stdout.write(event === 'UserPromptSubmit' ? `${text}\n` : JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }));
   }
-} catch {
-  /* a notice never wedges a prompt or a tool call */
+} catch (e) {
+  checkFault('landed-notice', 'landed-since-reply', e);
 }
 process.exit(0);
