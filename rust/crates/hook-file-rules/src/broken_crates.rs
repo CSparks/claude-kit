@@ -1,0 +1,225 @@
+//! The per-crate "does not compile" marker of a shared checkout (hooks/lib/broken-crates.mjs). A finished cargo check
+//! that failed in a crate's file marks that crate; a later check that passes over it clears it. The marker names the
+//! first error, the writer whose Edit or Write last touched the crate and since when. Machine-local state beside the
+//! build slots; every path fails open. The `builds` listing stays JavaScript: no hook prints it.
+
+mod attribute;
+mod messages;
+
+use std::fs;
+use std::path::Path;
+
+use kit_base::jspath::{join, resolve, Style};
+use kit_base::{jstext, Env};
+use kit_broker::slots::build_slot_dir::slot_dir;
+use kit_broker::slots::cargo_scope_dirs::in_scope;
+use kit_store::checkout_holder::Holders;
+use kit_store::tickets::js_text::date_parse;
+use kit_store::turn_state::TurnStore;
+use serde_json::{Map, Value};
+use sha1::{Digest, Sha1};
+
+use crate::pattern::{lazy, lazy_around, slashed};
+
+pub use attribute::{mark_broken, Failure};
+pub use messages::{blocked_text, culprit_text, left_broken_note, repairs_own_broken_crate, LeftBroken};
+
+const DIR_NAME: &str = "broken-crates";
+const EXPIRES_MS: i64 = 2 * 60 * 60 * 1000;
+const NAME_HEX: usize = 16;
+const SITE_LINES: usize = 3;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Marker {
+    pub crate_dir: String,
+    pub tree: String,
+    pub error: String,
+    pub writer: String,
+    pub label: String,
+    pub since: String,
+    pub checked_at: String,
+    pub checker: Option<String>,
+    pub told: Vec<String>,
+}
+
+impl Marker {
+    fn from_value(value: &Value) -> Option<Marker> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        value.is_object().then(|| Marker {
+            crate_dir: text("crate"),
+            tree: text("tree"),
+            error: text("error"),
+            writer: text("writer"),
+            label: text("label"),
+            since: text("since"),
+            checked_at: text("checkedAt"),
+            checker: value.get("checker").and_then(Value::as_str).map(str::to_string),
+            told: value.get("told").and_then(Value::as_array).map_or_else(Vec::new, |list| {
+                list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()
+            }),
+        })
+    }
+
+    fn to_value(&self) -> Value {
+        let mut map = Map::new();
+        for (key, text) in [
+            ("crate", &self.crate_dir),
+            ("tree", &self.tree),
+            ("error", &self.error),
+            ("writer", &self.writer),
+            ("label", &self.label),
+            ("since", &self.since),
+            ("checkedAt", &self.checked_at),
+        ] {
+            map.insert(key.into(), text.clone().into());
+        }
+        if let Some(checker) = &self.checker {
+            map.insert("checker".into(), checker.clone().into());
+        }
+        map.insert("told".into(), self.told.clone().into());
+        Value::Object(map)
+    }
+
+    fn lib_in(&self, scope: &[String]) -> bool {
+        let lib = join(Style::native(), &[&self.crate_dir, "src", "lib.rs"]);
+        in_scope(&lib, &scope.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+}
+
+/// The marker folder.
+#[derive(Clone, Debug)]
+pub struct Markers {
+    pub dir: String,
+}
+
+/// The stores a marker's writer is read from.
+pub struct Writers<'a> {
+    pub turns: &'a TurnStore,
+    pub holders: &'a Holders,
+    pub env: &'a Env,
+}
+
+impl Markers {
+    pub fn of(env: &Env) -> Markers {
+        Markers { dir: join(Style::native(), &[&slot_dir(env), DIR_NAME]) }
+    }
+
+    fn file_of(&self, crate_dir: &str) -> String {
+        let digest = Sha1::digest(slashed(crate_dir).to_lowercase().as_bytes());
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        join(Style::native(), &[&self.dir, &format!("{}.json", &hex[..NAME_HEX])])
+    }
+
+    fn read_marker(path: &str) -> Option<Marker> {
+        let value: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        Marker::from_value(&value)
+    }
+
+    fn write_marker(&self, marker: &Marker) {
+        // A marker is a courtesy: a failed write breaks nothing.
+        let _ = fs::create_dir_all(&self.dir)
+            .and_then(|()| fs::write(self.file_of(&marker.crate_dir), format!("{}\n", jstext::to_json(&marker.to_value()))));
+    }
+
+    fn remove(&self, crate_dir: &str) {
+        let _ = fs::remove_file(self.file_of(crate_dir));
+    }
+
+    /// The live markers, oldest first. A marker no check refreshed in two hours, or whose crate is gone, is removed.
+    pub fn read(&self, now_ms: i64) -> Vec<Marker> {
+        let Ok(entries) = fs::read_dir(&self.dir) else { return Vec::new() };
+        let mut names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        let mut live = Vec::new();
+        for name in names.iter().filter(|n| n.ends_with(".json")) {
+            let path = join(Style::native(), &[&self.dir, name]);
+            let marker = Self::read_marker(&path).filter(|m| {
+                date_parse(&m.checked_at).is_some_and(|at| now_ms - at < EXPIRES_MS) && Path::new(&m.crate_dir).exists()
+            });
+            match marker {
+                Some(marker) => live.push(marker),
+                None => {
+                    let _ = fs::remove_file(path);
+                }
+            }
+        }
+        live.sort_by(|a, b| a.since.cmp(&b.since));
+        live
+    }
+
+    /// Removes the markers a passing check over `scope` covers; with `checked_before`, only those whose last failing
+    /// check was no later.
+    pub fn clear_covered(&self, scope: &[String], checked_before: Option<i64>, now_ms: i64) -> Vec<Marker> {
+        if scope.is_empty() {
+            return Vec::new();
+        }
+        let in_time = |m: &Marker| {
+            let at = if m.checked_at.is_empty() { &m.since } else { &m.checked_at };
+            checked_before.is_none_or(|limit| date_parse(at).unwrap_or(0) <= limit)
+        };
+        let covered: Vec<Marker> = self.read(now_ms).into_iter().filter(|m| m.lib_in(scope) && in_time(m)).collect();
+        covered.iter().for_each(|m| self.remove(&m.crate_dir));
+        covered
+    }
+
+    /// The live markers whose crate a check over `scope` compiles.
+    pub fn broken_in(&self, scope: &[String], now_ms: i64) -> Vec<Marker> {
+        self.read(now_ms).into_iter().filter(|m| m.lib_in(scope)).collect()
+    }
+
+    /// The markers naming `writer` as last writer that it was not yet told of.
+    pub fn broken_for(&self, writer: &str, now_ms: i64) -> Vec<Marker> {
+        if writer.is_empty() {
+            return Vec::new();
+        }
+        self.read(now_ms).into_iter().filter(|m| m.writer == writer && !m.told.iter().any(|t| t == writer)).collect()
+    }
+
+    pub fn mark_told(&self, marker: &Marker, writer: &str) {
+        if let Some(mut current) = Self::read_marker(&self.file_of(&marker.crate_dir)) {
+            if !current.told.iter().any(|t| t == writer) {
+                current.told.push(writer.to_string());
+            }
+            self.write_marker(&current);
+        }
+    }
+}
+
+/// The first error line of cargo's output with the site under it, empty when none.
+pub fn first_error(output: &str) -> String {
+    let lines: Vec<&str> = lazy!(r"\r?\n").split(output).collect();
+    let error = lazy_around!(r"^{S}*(?:{NS}+?:[0-9]+:[0-9]+:{S}+)?error(?:\[E[0-9]+\])?:{S}*(?!aborting|could not compile)([^\r\x{2028}\x{2029}]+)$");
+    let Some(at) = lines.iter().position(|line| error.is_match(line).unwrap_or(false)) else { return String::new() };
+    let arrow = lazy!(r"^{S}*-->{S}+({NS}+?:[0-9]+:[0-9]+)");
+    let site = lines[at + 1..].iter().take(SITE_LINES).find_map(|l| arrow.captures(l));
+    let site = site.map_or_else(String::new, |found| format!(" ({})", &found[1]));
+    format!("{}{site}", jstext::trim(lines[at]))
+}
+
+/// The crate folders of the packages a check's `could not compile ... due to N previous errors` lines name, found among
+/// the manifests of its `scope`. A bare `could not compile` (a compiler that died) names none.
+pub fn package_crates(output: &str, scope: &[String], cwd: &str) -> Vec<String> {
+    let failed = lazy!(r"could not compile `([^`]+)`[^\n]*(?-u:\b)due to (?:[0-9]+ )?previous errors?");
+    let names: Vec<String> = failed.captures_iter(output).map(|c| c[1].to_string()).collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let style = Style::native();
+    let mut found: Vec<String> = Vec::new();
+    for entry in scope.iter().filter(|s| !s.starts_with('!')) {
+        let manifest = if entry.to_lowercase().ends_with("cargo.toml") { entry.clone() } else { join(style, &[entry, "Cargo.toml"]) };
+        let Ok(bytes) = fs::read(&manifest) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
+        let name = lazy!(r#"(?m)^{S}*name{S}*={S}*"([^"]+)""#).captures(&text);
+        if name.is_some_and(|n| names.iter().any(|x| *x == n[1])) {
+            let dir = resolve(style, cwd, &[&manifest, ".."]);
+            if !found.contains(&dir) {
+                found.push(dir);
+            }
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,68 @@
+use super::*;
+use hook_core::testing::TempDir;
+use kit_base::Env;
+use kit_store::turn_state::TurnStore;
+use serde_json::json;
+
+fn args(command: &str) -> Vec<String> {
+    crate_check_args(command).unwrap_or_default()
+}
+
+#[test]
+fn a_cargo_line_gives_its_compiles() {
+    assert_eq!(args("cargo check -p x 2>&1"), ["check", "-p", "x"]);
+    assert_eq!(args("timeout 165 cargo +nightly clippy -p y"), ["clippy", "-p", "y"]);
+    assert_eq!(args("A=1 cargo test -p z --no-run -- name"), ["check", "-p", "z"]);
+    assert_eq!(args("cargo fmt"), Vec::<String>::new());
+    assert_eq!(args("echo cargo check"), Vec::<String>::new());
+    let both = cargo_compiles("cd a && cargo check && cargo test -p b");
+    assert_eq!(both.iter().map(|c| (c.at, c.compile_only)).collect::<Vec<_>>(), [(1, false), (2, true)]);
+}
+
+#[test]
+fn only_and_joins_keep_the_exit_status() {
+    assert!(exit_covers_every_compile("cargo check && cargo build", false));
+    assert!(!exit_covers_every_compile("cargo check | tail", false));
+    assert!(exit_covers_every_compile("cargo check | tail", true));
+    assert!(!exit_covers_every_compile("cargo check; echo done", true));
+}
+
+#[test]
+fn output_is_read_for_failure_sites_and_kills() {
+    let temp = TempDir::new("crate-checks");
+    temp.write("src/lib.rs", "");
+    temp.write("src/warned.rs", "");
+    let output = "warning: unused\n --> src/warned.rs:1:1\nerror[E0425]: no `x`\n --> src/lib.rs:1:15\n";
+    let found = error_files(output, &temp.path(""));
+    assert_eq!(found.len(), 1);
+    assert!(found[0].replace('\\', "/").ends_with("src/lib.rs"));
+    assert!(outcome_failed(output, true));
+    assert!(!outcome_failed("test result: FAILED. error: test failed", true));
+    assert!(outcome_failed("error: test failed", false));
+    assert!(was_killed("exit=124") && !was_killed("exit=1"));
+    assert!(was_link_locked("LINK : fatal error LNK1104") && !was_link_locked("error[E0001]"));
+}
+
+#[test]
+fn an_edited_crate_is_unverified_until_a_later_check_covers_it() {
+    let temp = TempDir::new("crate-unverified");
+    temp.write("a/Cargo.toml", "[package]\nname = \"a\"\n");
+    temp.write("a/src/lib.rs", "");
+    let turns = TurnStore { dir: temp.path("turns"), uid: None, dry_run: false };
+    let tree = temp.path("");
+    let env = Env::from_process();
+    turns.append_record(&tree, "toolwrites", &json!({ "w": "s|a", "p": "a/src/lib.rs", "ts": 10 }));
+    let trees = [tree.clone()];
+    let ask = |checks: &[CheckRecord]| {
+        let query = UnverifiedQuery { trees: &trees, writer: "s|a", checks, not_after: i64::MAX, since: 0 };
+        unverified_crates(&turns, &query, &env)
+    };
+    assert_eq!(ask(&[]).len(), 1);
+    let scope = vec![crate_dir_of(&temp.path("a/src/lib.rs"))];
+    let check = |ts, ok, failed: Option<Vec<String>>| CheckRecord { writer: "s|a".into(), ts, ok, scope: scope.clone(), failed, unfinished: false };
+    assert!(ask(&[check(20, true, None)]).is_empty());
+    assert!(ask(&[check(20, false, None)])[0].failed);
+    assert!(!ask(&[check(20, false, Some(vec!["other".into()]))])[0].failed);
+    assert_eq!(ask(&[check(5, true, None)]).len(), 1);
+    assert!(nudge_text(&ask(&[])).contains("no cargo check after your last edit of it"));
+}
