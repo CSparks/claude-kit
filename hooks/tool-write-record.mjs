@@ -9,7 +9,7 @@
 import { payload, gitRootOfFile, adopted } from './lib.mjs';
 import { repoRelative } from './turn-writes.mjs';
 import { contentHashOf } from './lib/shell-snapshot.mjs';
-import { recordToolWrite, writerId } from './lib/tool-writes.mjs';
+import { recordPredictedWrite, recordToolWrite, writerId } from './lib/tool-writes.mjs';
 import { subagentId } from './lib/subagent-id.mjs';
 import { recordFileWrite } from './lib/message-file-owner.mjs';
 import { noteEditLanded } from './lib/build-write-hold.mjs';
@@ -26,6 +26,10 @@ try {
     if (root && adopted(root) && p.session_id) noteEditLanded({ file, writer });
   } else if (root && adopted(root)) {
     const rel = repoRelative(root, file);
+    // A created file holds the Write's content alone. Its prediction is recorded here too, since a pre-write ended at its time
+    // limit records none, and without it an overlapping shell call's claim on the file never releases (KIT-T2238).
+    const created = p.tool_name === 'Write' && (p.tool_response || {}).type === 'create';
+    if (rel && created) recordPredictedWrite(root, rel, file, p.tool_input, writer);
     if (rel) recordToolWrite(root, rel, contentHashOf(root, rel), Date.now(), writer);
     if (p.session_id) noteEditLanded({ file, writer });
   } else if (file) {
