@@ -1,0 +1,43 @@
+//! What the machine's build folders held when last measured (`allMeasures` of scripts/build-sweep/ledger.mjs, all the
+//! session start reaches). Measuring and clearing are the sweep's own.
+
+use kit_base::jspath::{self, Style};
+use kit_base::stat_cache::path_key;
+use kit_base::{jstext, Env};
+use serde_json::Value;
+
+use super::receipt::sweep_home;
+
+pub fn ledger_dir(env: &Env) -> String {
+    jspath::join(Style::native(), &[&sweep_home(env), "claude-kit-build-storage"])
+}
+
+/// Every profile folder's record; the record of a profile folder that is gone is removed.
+pub fn all_measures(env: &Env) -> Vec<Value> {
+    let dir = ledger_dir(env);
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("measure-") && n.ends_with(".json"))
+        .collect();
+    names.sort_by(|a, b| jstext::cmp_utf16(a, b));
+    names
+        .iter()
+        .filter_map(|name| {
+            let bytes = std::fs::read(jspath::join(Style::native(), &[&dir, name])).ok()?;
+            serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).ok()
+        })
+        .filter(|record| {
+            let profile = record.get("profile").and_then(Value::as_str).filter(|p| !p.is_empty());
+            let (Some(profile), true) = (profile, record.get("total").is_some_and(Value::is_number)) else { return false };
+            if std::path::Path::new(profile).exists() {
+                return true;
+            }
+            for kind in ["measure", "sizes"] {
+                let _ = std::fs::remove_file(jspath::join(Style::native(), &[&dir, &format!("{kind}-{}.json", path_key(profile))]));
+            }
+            false
+        })
+        .collect()
+}

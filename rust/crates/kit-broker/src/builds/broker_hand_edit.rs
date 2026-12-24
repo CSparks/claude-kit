@@ -1,5 +1,6 @@
 //! The warning a hand edit gets when it lands in a build input of a lane whose broker daemon is live
-//! (hooks/lib/broker-hand-edit.mjs). Said once per session and lane; any error means no warning.
+//! (hooks/lib/broker-hand-edit.mjs). Said once per session and lane; any error means no warning. A session counts as
+//! warned only once the warning is built (`differences.json`).
 
 use kit_base::jspath::{self, Style};
 use kit_base::paths::{git_root, superproject_of};
@@ -12,16 +13,9 @@ use crate::js_value;
 use crate::path_relative::relative;
 use crate::result::list_queue;
 
-const WARNED_SLOT: &str = "broker-hand-edit";
+use super::dispatch_broker::{live_lane_of_file, LiveLane};
 
-/// What `liveLaneOfFile` (hooks/dispatch-broker.mjs) says of an edited path. `lane` is None for the root lane, `held`
-/// the daemon's lock record.
-#[derive(Clone, Debug)]
-pub struct LiveLane {
-    pub lane: Option<String>,
-    pub held: Value,
-    pub home: String,
-}
+const WARNED_SLOT: &str = "broker-hand-edit";
 
 pub struct HandEdit<'a> {
     pub file: &'a str,
@@ -33,8 +27,6 @@ pub struct HandEdit<'a> {
     pub now_ms: i64,
     pub env: &'a Env,
     pub turns: &'a TurnStore,
-    /// `liveLaneOfFile(root, rel)`, handed in because it sits with the dispatch checks, which read this crate.
-    pub live_lane: &'a dyn Fn(&str, &str) -> Option<LiveLane>,
 }
 
 /// The warning the first time this session edits a lane's build input, else None.
@@ -51,9 +43,13 @@ pub fn hand_edit_warning(edit: &HandEdit) -> Option<String> {
     let above = superproject_of(&repo, edit.env);
     let root = if above.is_empty() { repo } else { above };
     let rel = relative(style, &jspath::resolve(style, edit.cwd, &[&root]), &jspath::resolve(style, edit.cwd, &[edit.file]));
-    let live = (edit.live_lane)(&root, &rel)?;
+    let live = live_lane_of_file(&root, &rel, edit.env)?;
+    warn_once(&root, &live, edit)
+}
+
+fn warn_once(root: &str, live: &LiveLane, edit: &HandEdit) -> Option<String> {
     let lane_name = live.lane.as_deref().filter(|lane| !lane.is_empty()).unwrap_or("root");
-    let mut warned = match edit.turns.read(&root, WARNED_SLOT) {
+    let mut warned = match edit.turns.read(root, WARNED_SLOT) {
         Some(Value::Object(map)) => map,
         _ => Map::new(),
     };
@@ -62,21 +58,20 @@ pub fn hand_edit_warning(edit: &HandEdit) -> Option<String> {
     if js_value::truthy(warned.get(&key)) {
         return None;
     }
-    warned.insert(key, Value::from(edit.now_ms));
-    edit.turns.write(&root, &Value::Object(warned), WARNED_SLOT);
-    let cfg = with_lane(&read_broker_config(&root, None, edit.env).ok()?, live.lane.as_deref());
+    let cfg = with_lane(&read_broker_config(root, None, edit.env).ok()?, live.lane.as_deref());
     let pid = live.held.get("pid").map_or_else(|| "undefined".to_string(), js_value::string);
-    let broker = jspath::join(style, &[edit.kit_root, "scripts", "broker", "broker.mjs"]);
-    Some(
-        [
-            format!("broker: WARNING: a broker daemon (pid {pid}, {lane_name} lane, {}) is live, and this edit to a build input pauses its queue.", live.home),
-            format!("  {} job(s) wait in that queue; none runs until the tree is committed, reverted or stashed.", list_queue(&cfg).len()),
-            format!("  Prefer a patch through the broker (claude-kit:patch-worker). To hand-edit anyway, tell the orchestrator and run: node {broker} pause --root {root} (resume when done)"),
-            "  `broker.mjs status` and wait name this session as the holder; orient raises it after 5 min.".to_string(),
-            String::new(),
-        ]
-        .join("\n"),
-    )
+    let broker = jspath::join(Style::native(), &[edit.kit_root, "scripts", "broker", "broker.mjs"]);
+    let text = [
+        format!("broker: WARNING: a broker daemon (pid {pid}, {lane_name} lane, {}) is live, and this edit to a build input pauses its queue.", live.home),
+        format!("  {} job(s) wait in that queue; none runs until the tree is committed, reverted or stashed.", list_queue(&cfg).len()),
+        format!("  Prefer a patch through the broker (claude-kit:patch-worker). To hand-edit anyway, tell the orchestrator and run: node {broker} pause --root {root} (resume when done)"),
+        "  `broker.mjs status` and wait name this session as the holder; orient raises it after 5 min.".to_string(),
+        String::new(),
+    ]
+    .join("\n");
+    warned.insert(key, Value::from(edit.now_ms));
+    edit.turns.write(root, &Value::Object(warned), WARNED_SLOT);
+    Some(text)
 }
 
 #[cfg(test)]

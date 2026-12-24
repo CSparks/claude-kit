@@ -8,6 +8,7 @@ pub mod build_output;
 pub mod build_probes;
 pub mod build_scripts;
 pub mod build_wrap;
+pub mod builds;
 pub mod cargo_lock;
 pub mod config;
 pub mod config_yaml;
@@ -22,5 +23,6 @@ pub mod path_relative;
 pub mod pipeline_config;
 pub mod red_run;
 pub mod result;
+pub mod slots;
 #[cfg(test)]
 mod scratch;

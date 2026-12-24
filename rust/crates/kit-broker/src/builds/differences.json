@@ -1,0 +1,8 @@
+[
+  {
+    "check": "broker-hand-edit",
+    "input": "a build-input edit in a live lane while the broker config is refused",
+    "javascript": "the session is marked warned before the config is read, so the warning is lost for good",
+    "rust": "the session is marked only when the warning is built, so the next edit still warns"
+  }
+]

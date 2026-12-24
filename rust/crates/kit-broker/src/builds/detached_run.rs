@@ -1,0 +1,63 @@
+//! Finding a detached run's record (`locateRun` of scripts/broker/detached-run.mjs, all a hook reaches). Starting,
+//! waiting for and describing a run is the `builds` command and stays JavaScript.
+
+use std::path::Path;
+
+use kit_base::jspath::{self, Style};
+use kit_base::Env;
+use regex::Regex;
+use serde_json::Value;
+use std::sync::LazyLock;
+
+use crate::slots::git::git;
+
+static SPACE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\s+").ok());
+
+pub fn runs_dir(root: &str) -> String {
+    jspath::join(Style::native(), &[root, "target", "broker", "runs"])
+}
+
+pub fn read_run(root: &str, id: &str) -> Option<Value> {
+    let path = jspath::join(Style::native(), &[&runs_dir(root), &format!("{id}.json")]);
+    serde_json::from_str::<Value>(&String::from_utf8_lossy(&std::fs::read(path).ok()?)).ok().filter(|v| !v.is_null())
+}
+
+fn said(cwd: &str, args: &[&str], env: &Env) -> Option<String> {
+    let ran = git(args, cwd, env);
+    (ran.code == 0).then_some(ran.out)
+}
+
+/// The checkouts a run started from `cwd`'s tree may have recorded in: its own root, the superprojects above it and the
+/// submodules of each.
+fn run_roots(cwd: &str, env: &Env) -> Vec<String> {
+    let own = said(cwd, &["rev-parse", "--show-toplevel"], env).unwrap_or_else(|| cwd.to_string());
+    let mut roots = vec![own.clone()];
+    let mut up = said(&own, &["rev-parse", "--show-superproject-working-tree"], env).unwrap_or_default();
+    while !up.is_empty() && !roots.contains(&up) {
+        roots.push(up.clone());
+        up = said(&up, &["rev-parse", "--show-superproject-working-tree"], env).unwrap_or_default();
+    }
+    for root in roots.clone() {
+        let listed = said(&root, &["config", "-f", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$"], env).unwrap_or_default();
+        let Some(space) = SPACE.as_ref() else { break };
+        for line in listed.split('\n') {
+            let Some(sub) = space.split(line.trim()).nth(1).filter(|sub| !sub.is_empty()) else { continue };
+            let resolved = jspath::resolve(Style::native(), cwd, &[&root, sub]);
+            if Path::new(&jspath::join(Style::native(), &[&root, sub])).exists() && !roots.contains(&resolved) {
+                roots.push(resolved);
+            }
+        }
+    }
+    roots
+}
+
+/// The record of run `id` and the roots searched: the caller's checkout first.
+pub fn locate_run(cwd: &str, id: &str, env: &Env) -> (Option<Value>, Vec<String>) {
+    let roots = run_roots(cwd, env);
+    let record = roots.iter().find_map(|root| read_run(root, id));
+    (record, roots)
+}
+
+#[cfg(test)]
+#[path = "detached_run_tests.rs"]
+mod tests;
