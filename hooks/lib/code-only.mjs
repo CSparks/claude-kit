@@ -6,7 +6,16 @@
 // Keywords a regex literal may directly follow (`return /x/`); after any other identifier `/` is division.
 const REGEX_AFTER = new Set(['return', 'case', 'typeof', 'in', 'of', 'delete', 'void', 'do', 'else']);
 
-// `lost` is true when a string never closed, or a quoted one crossed a line: the scanner misread a quote somewhere.
+// A template interpolation that closes on its own line and holds no nested template, brace or comment, so the
+// template reads as flat text up to its next backtick.
+const FLAT_INTERPOLATION = /\$\{(?:[^`{}'"\n/]|'(?:\\.|[^'\\\n`{}])*'|"(?:\\.|[^"\\\n`{}])*"|\/(?![/*]))*\}/y;
+function flatInterpolationAt(src, at) {
+  FLAT_INTERPOLATION.lastIndex = at;
+  return FLAT_INTERPOLATION.test(src);
+}
+
+// `lost` is true when a string never closed, a quoted one crossed a line, or a template holds an interpolation the
+// flat reading cannot vouch for: the scanner cannot tell every string from the code and comments around it.
 function scan(src, { keepComments, hashAndDashComments }) {
   const out = Array.from(src);
   const blank = (i) => { if (out[i] !== '\n') out[i] = ' '; };
@@ -26,6 +35,7 @@ function scan(src, { keepComments, hashAndDashComments }) {
       while (i < n && src[i] !== quote) {
         if (src[i] === '\\') { blank(i); if (i + 1 < n) blank(i + 1); i += 2; continue; }
         if (src[i] === '\n' && quote !== '`') lost = true;
+        if (quote === '`' && src.startsWith('${', i) && !flatInterpolationAt(src, i)) lost = true;
         blank(i); i++;
       }
       if (i >= n) lost = true;

@@ -64,6 +64,15 @@ try {
   const fields = onDisk('fields.mjs', lines('class A { m() { this.#q = `', 'a', '`; } }', 'const b = 1;', 'const t = `', 'b', '`;', 'class B { m() { this.#r = `', 'c', '`; } }'));
   ok('control: private fields opening templates hide no comment', narrates(edit(fields, 'const b = 1;', `${SHAPED}\nconst b = 1;`)));
 
+  const inside = lines('export const s = (v) => `head ${', SHAPED, '  v', '} tail`;');
+  ok('control: a Write with a comment inside a multi-line interpolation is refused', narrates(write('interp.mjs', inside)));
+  const interp = onDisk('interp-edit.mjs', lines('export const s = (v) => `head ${', '  v', '} tail`;'));
+  ok('control: an Edit adding a comment inside a multi-line interpolation is refused', narrates(edit(interp, '  v\n', `${SHAPED}\n  v\n`)));
+  const nested = lines('export const s = (x) => `a ${ x.map((i) => `b`).filter(() => {', SHAPED, '  return true; }) } c`;');
+  ok('control: a comment below a nested template in an open interpolation is refused', narrates(write('nest.mjs', nested)));
+  const inline = lines('export const t = `n ${v.join(\', \')} of ${max}`;', `export const a = '${SHAPED}';`);
+  ok('an interpolation closed on its line leaves string data readable', edit(onDisk('inline.mjs', inline), SHAPED, `${SHAPED} on start`).code === 0);
+
   ok('control: a narrating block comment is refused', narrates(write('block.mjs', lines('/*', ` * ${STORY}`, ' */', 'export const a = 1;'))));
 } finally {
   cleanup();
