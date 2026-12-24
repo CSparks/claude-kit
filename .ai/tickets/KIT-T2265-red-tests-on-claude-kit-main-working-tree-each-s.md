@@ -27,5 +27,8 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Correction: wrapped-runners-pass, package-install and copy-target-dir were seen failing with script-written-earlier.mjs stashed, but the wrapped-runners-pass run may have still been going when the stash was popped, so treat that one as not baselined. None of its failing cases runs a shell script, so the KIT-T2260 code is not reached.
+
 ## History
 - [2026-12-24 15:53] (created) bug — Red tests on claude-kit main working tree, each seen without the KIT-T2260 change too except shell-variables-allowlist (not baselined):…
