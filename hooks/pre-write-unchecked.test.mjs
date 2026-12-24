@@ -163,11 +163,22 @@ try {
     git(tree, 'commit', '-qm', 'unjudged');
     toolCall(tree, writeCall(tree, 'other.js', 'export const other = 1;\n'));
     git(tree, 'add', 'other.js');
-    const next = run(join(HOOKS, 'commit-gate.mjs'), tree, { tool_name: 'Bash', tool_input: { command: `git -C ${tree} commit -m "implements KIT-T2254"` } });
-    ok(`a ${from ? 'held line' : 'held new file'} already committed holds the next commit of another file`, next.status === 2 && next.stderr.includes(rel), `${next.status} ${next.stderr}`);
+    const unrelated = () => run(join(HOOKS, 'commit-gate.mjs'), tree, { tool_name: 'Bash', tool_input: { command: `git -C ${tree} commit -m "implements KIT-T2254"` } });
+    const kind = from ? 'held line' : 'held new file';
+    for (const time of ['first', 'second']) {
+      const next = unrelated();
+      const told = next.stdout ? JSON.parse(next.stdout).hookSpecificOutput.additionalContext : '';
+      const lines = told.split('\n');
+      ok(`a ${kind} already committed lets the ${time} commit of another file through, with one line naming file, check and fix`,
+        next.status === 0 && lines.length === 1 && told.includes(rel) && /fails .*todo-markers/.test(told) && /with Edit/.test(told), `${next.status} ${next.stdout} ${next.stderr}`);
+    }
+    toolCall(tree, editCall(tree, rel, MARKED, `${MARKED}\nexport const more = 1;`), { ended: true });
+    const own = commit(tree, rel);
+    ok(`but a commit of that ${kind} is refused`, own === 'held', own);
     toolCall(tree, writeCall(tree, rel, 'export const mended = 1;\n'));
-    const after = commit(tree, 'other.js');
-    ok('and lets it through once the file is fixed', after === 'passed', after);  }
+    git(tree, 'reset', '-q', '--', rel);
+    const after = unrelated();
+    ok('and once the file is fixed nothing is said', after.status === 0 && !after.stdout.includes(rel), `${after.status} ${after.stdout} ${after.stderr}`);  }
   {
     const tree = fixture();
     writeFileSync(join(tree, 'old.js'), `${MARKED}\nexport const one = 1;\n`);

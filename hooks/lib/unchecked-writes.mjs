@@ -1,11 +1,12 @@
 // unchecked-writes.mjs — an Edit or Write whose pre-write was ended at its time limit lands unjudged (KIT-T2247). The
 // launcher records the file here; commit-gate runs pre-write over the lines added to it since the commit HEAD was at
 // then. Only a passing judgement of the file as it stands on disk clears the record: no later Edit, Write or
-// confirmation does. A held file that got committed anyway (commit-gate itself ended) is judged at the next commit,
-// whatever that commit holds (KIT-T2254).
+// confirmation does. A held file that got committed anyway (commit-gate itself ended) is judged at every later commit
+// until it passes: a commit that includes it is refused, any other goes through with a warning line (KIT-T2254).
 //
 //   recordUnchecked(payload)                         -> the recorded file's path, '' when it lies in no repo
-//   uncheckedRefusal({ root, paths, fromWorktree })  -> the text refusing a commit of `paths` (repo-relative), '' when none
+//   uncheckedRefusal({ root, paths, fromWorktree })  -> the text refusing a commit of `paths` (repo-relative), '' when none;
+//                                                       writes the warnings for files outside `paths` to stdout
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -22,6 +23,7 @@ const PRE_WRITE = fileURLToPath(new URL('../pre-write.mjs', import.meta.url));
 // One deadline for all the judging of one commit, well inside commit-gate's own limit.
 const JUDGE_MS = 60000;
 const REFUSED = 2;
+const CHECK_ID = /\(id: ([a-z0-9-]+)\)/g;
 const HUNK = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm;
 const toLf = (s) => s.replace(/\r\n/g, '\n');
 
@@ -107,33 +109,54 @@ function judge(root, rel, record, { content, baseLines, lines }, timeout) {
 
 const onDisk = (root, rel, content) => existsSync(join(root, rel)) && toLf(readFileSync(join(root, rel), 'utf8')) === content;
 
+// The checks a refusal names by their ids; its first line when it names none.
+function failedChecks(stderr) {
+  const ids = new Set([...String(stderr).matchAll(CHECK_ID)].map(([, id]) => id));
+  return [...ids].join(', ') || String(stderr).trim().split('\n')[0];
+}
+
+// Judges one held file: null when it passes (its record then ends if that content is on disk), else what is wrong
+// as { short, full }.
+function verdict(root, rel, record, fromWorktree, deadline) {
+  let added;
+  try {
+    added = addition(root, rel, fromWorktree, record.h);
+  } catch (e) {
+    const short = `the file could not be read to check it (${e.message})`;
+    return { short, full: [`  ${rel}: ${short}.`] };
+  }
+  if (!added) return null;
+  const addsNothing = added.lines && !added.lines.length;
+  const run = addsNothing ? { status: 0 } : judge(root, rel, record, added, deadline - Date.now());
+  if (run.status === 0) {
+    if (onDisk(root, rel, added.content)) cover(root, record);
+    return null;
+  }
+  if (run.status === REFUSED) return { short: `it fails ${failedChecks(run.stderr)}`, full: [`  ${rel}`, String(run.stderr).trimEnd()] };
+  const short = `the check did not finish this time (${run.error ? run.error.code : `exit ${run.status}`})`;
+  return { short, full: [`  ${rel}: ${short}; commit again.`] };
+}
+
+// A file this commit leaves out never stops it: one line per file, on the context a passing PreToolUse hook hands the agent.
+function warn(lines) {
+  if (!lines.length) return;
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: lines.join('\n') } }));
+}
+
 export function uncheckedRefusal({ root, paths, fromWorktree }) {
   const open = pending(root);
   const deadline = Date.now() + JUDGE_MS;
-  const refused = [];
   // A file deleted since has nothing left to judge.
   for (const [rel, record] of open) if (!paths.includes(rel) && !existsSync(join(root, rel))) cover(root, record);
   const slipped = committedSince(root, open);
-  const held = [...open.keys()].filter((rel) => paths.includes(rel) || (slipped.has(rel) && existsSync(join(root, rel))));
-  for (const rel of held) {
-    let added;
-    try {
-      added = addition(root, rel, !paths.includes(rel) || fromWorktree(rel), open.get(rel).h);
-    } catch (e) {
-      refused.push(`  ${rel}: the file could not be read to check it (${e.message}).`);
-      continue;
-    }
-    if (!added) continue;
-    const addsNothing = added.lines && !added.lines.length;
-    const run = addsNothing ? { status: 0 } : judge(root, rel, open.get(rel), added, deadline - Date.now());
-    if (run.status === 0) {
-      if (onDisk(root, rel, added.content)) cover(root, open.get(rel));
-    } else if (run.status === REFUSED) {
-      refused.push(`  ${rel}`, String(run.stderr).trimEnd());
-    } else {
-      refused.push(`  ${rel}: the check did not finish this time (${run.error ? run.error.code : `exit ${run.status}`}); commit again.`);
-    }
-  }
+  // The commit's own files are judged first: they alone can refuse it, so they get the time first.
+  const refused = paths.filter((rel) => open.has(rel)).flatMap((rel) => verdict(root, rel, open.get(rel), fromWorktree(rel), deadline)?.full ?? []);
+  warn([...open.keys()]
+    .filter((rel) => !paths.includes(rel) && slipped.has(rel) && existsSync(join(root, rel)))
+    .flatMap((rel) => {
+      const wrong = verdict(root, rel, open.get(rel), true, deadline);
+      return wrong ? [`WARN unchecked write: ${rel} was committed unchecked and ${wrong.short}. Fix those lines with Edit and commit that file (KIT-T2254).`] : [];
+    }));
   if (!refused.length) return '';
   return ['', 'BLOCKED: written while pre-write was ended at its time limit, so judged now and not passed (KIT-T2247).', '', ...refused,
     '', 'Fix each file with Edit or Write, then commit again.', ''].join('\n');
