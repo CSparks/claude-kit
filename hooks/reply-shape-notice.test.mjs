@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import { cleanup, hook, project, reporter, tmpDir } from './test-harness.mjs';
 import { isRider, ridersFor } from './lib/riders.mjs';
 import { CLOSING_DEFAULTS } from './lib/stop-rules-config.mjs';
+import { proseAsks } from './lib/prose-ask.mjs';
+import { closingProblems } from './lib/closing-reply.mjs';
 
 const { ok, done } = reporter('reply-shape-notice');
 const SCRIPT = 'reply-shape-notice.mjs';
@@ -25,6 +27,12 @@ try {
   ok(`and the length as a soft ceiling of ${CLOSING_DEFAULTS.lines} lines`, line.includes(`about ${CLOSING_DEFAULTS.lines} lines`) && /longer (?:only )?when/.test(line), line);
   ok('it is one line', line.length > 0 && !line.includes('\n'), line);
   ok('it names the dry run of every Stop check before the reply goes out', /q gates reply --draft/.test(line) && /name who acts/i.test(line), line);
+  // The shape a gate refuses and the form it passes are both shown before the reply is written (KIT-T2237).
+  const [refused, accepted] = [/never "([^"]+)"/.exec(line)?.[1], /write "([^"]+)"/.exec(line)?.[1]];
+  ok('it names an assumption that invites correction, with the refused example the gate blocks', /assum/i.test(line) && /correct/i.test(line) && !!refused && proseAsks(refused).length > 0, line);
+  ok('and the accepted form, which the gate passes', !!accepted && proseAsks(accepted).length === 0, accepted);
+  const label = /a bold label on its own line, "([^"]+)", is one/.exec(line)?.[1];
+  ok('it names a bold section label as a heading, with an example the reply gate refuses (KIT-T2242)', !!label && closingProblems(`Done.\n${label}\nText.`, '').length > 0, line);
   ok('the next prompt of the session carries it again', context(prompt(repo, 'and now?')) === line);
   ok('a task notification carries it too, whatever words it holds: the reply after it is judged the same', context(prompt(repo, '<task-notification>report on the run in detail</task-notification>')) === line);
   ok('a reply he asked to expand is exempt', context(prompt(repo, 'walk me through it')) === '');
