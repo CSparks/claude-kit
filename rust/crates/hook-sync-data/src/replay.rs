@@ -11,6 +11,7 @@ use kit_base::Env;
 
 use crate::git::{as_sha, failed, Failure, Repo};
 use crate::kept::{self, Histories};
+use crate::unfinished::none_open;
 
 const MAX_REPLAYS: usize = 3;
 const SHORT_SHA: usize = 8;
@@ -139,6 +140,7 @@ pub fn rebase_onto(repo: &Repo, tip: &str) -> Result<String, Failure> {
         let base = repo.sha(&["merge-base", &head, tip])?;
         let result = replay(repo, &base, tip, &head)?;
         kept::check(repo, &Histories { base: &base, local: &head, remote: tip, result: &result })?;
+        none_open(repo)?;
         if repo.head()? != head {
             continue;
         }

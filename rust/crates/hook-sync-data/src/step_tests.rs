@@ -75,7 +75,7 @@ const FILES: [&str; 6] = ["a.md", "kept.md", "local.md", "log.jsonl", "projects/
 const LINES: [&str; 3] = ["{\"n\":0}", "{\"n\":\"local\"}", "{\"n\":\"remote\"}"];
 
 /// `data` and `remote.git`, each with a commit the other lacks, both of which end the same log file differently.
-fn diverged(dir: &str, env: &Env) {
+pub fn diverged(dir: &str, env: &Env) {
     let at = |name: &str| format!("{dir}/{name}");
     for name in ["remote.git", "data"] {
         fs::create_dir_all(at(name)).expect("folder");
@@ -106,7 +106,7 @@ fn copy(from: &Path, to: &Path) {
 }
 
 /// True when the commit holds every file and line of both sides.
-fn complete(dir: &str, env: &Env, commit: &str) -> bool {
+pub fn complete(dir: &str, env: &Env, commit: &str) -> bool {
     let files = git(dir, env, &["ls-tree", "-r", "--name-only", commit]);
     let show = |name: &str| git(dir, env, &["show", &format!("{commit}:{name}")]);
     let log = show("log.jsonl");

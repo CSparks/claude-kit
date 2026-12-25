@@ -14,6 +14,7 @@ use crate::alert::{self, PUSH_FAILED};
 use crate::git::{Failure, Repo};
 use crate::power_cut::{clear_dead_locks, damaged};
 use crate::state::{Refs, State};
+use crate::unfinished::none_open;
 
 /// What the next Stop says; `refuse` holds that Stop.
 struct Said {
@@ -25,6 +26,7 @@ fn advice(kind: &str) -> &'static str {
     match kind {
         "conflict" => "resolve the named files by hand: git fetch, git rebase origin/main in the data repo, then push",
         "blocked" => "commit or stash the named uncommitted edits, then the next Stop pushes",
+        "unfinished" => "finish or abort that work, then the next Stop pushes",
         "fetch" => "check the network and the remote, then the next Stop pushes",
         "push" => "check the remote and credentials: git push in the data repo shows the refusal",
         "merge-commit" => "rebase the local history by hand in the data repo, then push",
@@ -103,6 +105,8 @@ fn sync(project: &str, data: &str, env: &Env) -> Result<String, Said> {
         let scoped: &[&str] = if scope.is_empty() { &[] } else { &["--", &scope] };
         repo.need(&[args, scoped].concat()).map_err(|failure| unsynced(&failure.error))
     };
+    let settled = || none_open(&repo).map_err(|failure| unsynced(&failure.error));
+    settled()?;
     clear_dead_locks(data);
     let has_remote = !repo.need(&["remote"]).map_err(|failure| unsynced(&failure.error))?.trim().is_empty();
     let changed = step(&["status", "--porcelain", "-z", "--untracked-files=all"])?;
@@ -125,6 +129,8 @@ fn sync(project: &str, data: &str, env: &Env) -> Result<String, Said> {
     }
     clear_sighting(project, env);
     let subject = if scope.is_empty() { "sync: workflow data".to_string() } else { format!("sync: workflow data ({scope})") };
+    // The reading above took its time.
+    settled()?;
     step(if scope.is_empty() { &["add", "-A"] } else { &["add"] })?;
     step(&["commit", "-m", &subject])?;
     if !has_remote {

@@ -10,7 +10,10 @@ mod replay;
 mod signature;
 mod state;
 #[cfg(test)]
+mod move_tests;
+#[cfg(test)]
 mod step_tests;
+mod unfinished;
 pub mod worker;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
