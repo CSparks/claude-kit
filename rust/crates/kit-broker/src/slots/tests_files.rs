@@ -1,6 +1,7 @@
 //! The record files, read and written by both sides on fixture folders.
 
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use kit_base::Env;
 use serde_json::{json, Value};
@@ -36,6 +37,55 @@ fn windows_of(slots: &str) -> Vec<(String, String)> {
         .collect();
     found.sort();
     found
+}
+
+fn age(path: &str, by: Duration) {
+    let file = std::fs::File::options().write(true).open(path).expect("record");
+    file.set_modified(SystemTime::now() - by).expect("mtime");
+}
+
+/// A fresh and an old unreadable record of each kind.
+fn torn_records(slots: &Scratch) -> [String; 4] {
+    let records = [
+        slots.write("slot-1", "{\"pid\":"),
+        slots.write("slot-2", "{\"pid\":"),
+        slots.write("windows/fresh.json", ""),
+        slots.write("windows/old.json", ""),
+    ];
+    for old in [&records[1], &records[3]] {
+        age(old, Duration::from_secs(60));
+    }
+    records
+}
+
+#[test]
+fn a_fresh_unreadable_record_is_kept_and_held() {
+    let (mine, theirs) = (Scratch::new("torn-rs"), Scratch::new("torn-js"));
+    let tree = Scratch::new("torn-tree");
+    let file = tree.write("src/lib.rs", "");
+    let (records, their_records) = (torn_records(&mine), torn_records(&theirs));
+    let (env, cwd, root) = (env_with(&mine.root()), tree.root(), kit_root());
+    let never = |_: &str| false;
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_millis() as i64;
+    let at = HoldContext { cwd: &cwd, env: &env, kit_root: &root, now_ms: now, unreachable: &never };
+
+    let holds = live_holds(&mine.root(), now).expect("holds");
+    let held = build_hold_conflict(&file, "S|a", None, at).expect("holds").is_some();
+    let window = window_for(&file, now, Place { cwd: &cwd, env: &env }).expect("windows");
+    let answered = node(
+        "process.env.CLAUDE_KIT_BUILD_SLOT_DIR = input.slots;\n\
+         const s = await import('./scripts/broker/build-slot-store.mjs');\n\
+         const h = await import('./hooks/lib/build-write-hold.mjs');\n\
+         const w = await import('./scripts/broker/write-window.mjs');\n\
+         console.log(JSON.stringify([s.liveHolds(), !!h.buildHoldConflict({ file: input.file, writer: 'S|a' }), w.windowFor({ file: input.file })]));",
+        &json!({ "slots": theirs.root(), "file": file }),
+    );
+
+    assert_eq!(json!([holds, held, window]), answered);
+    assert_eq!(answered, json!([[{ "name": "slot-1", "unreadable": true }], true, null]));
+    let kept = |paths: &[String; 4]| paths.each_ref().map(|p| Path::new(p).exists());
+    assert_eq!(kept(&records), [true, false, true, false]);
+    assert_eq!(kept(&their_records), kept(&records));
 }
 
 #[test]

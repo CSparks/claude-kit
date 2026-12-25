@@ -1,19 +1,16 @@
 //! Where the Rust is stricter than the JavaScript (`differences.json`): each entry measured both ways, beside the harmless
 //! input of the same shape that still answers alike.
 
-use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use kit_base::Env;
 use serde_json::{json, Value};
 
 use super::build_inputs::include_targets;
-use super::build_slot_store::live_holds;
-use super::build_write_hold::{build_hold_conflict, build_wait_command, HoldContext};
+use super::build_write_hold::{build_wait_command, HoldContext};
 use super::cargo_build_kinds::{built_kinds, ALL_KINDS};
 use super::git::git;
 use super::tests_support::{kit_root, node, strings};
-use super::write_window::{window_for, Place};
 use crate::scratch::Scratch;
 
 const LISTED: &str = include_str!("differences.json");
@@ -28,11 +25,6 @@ fn listed(function: &str) -> Vec<Value> {
 
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_millis() as i64
-}
-
-fn age(path: &str, by: Duration) {
-    let file = std::fs::File::options().write(true).open(path).expect("record");
-    file.set_modified(SystemTime::now() - by).expect("mtime");
 }
 
 #[test]
@@ -58,45 +50,6 @@ fn a_name_a_shell_would_read_gets_no_command() {
         let said = build_wait_command(&plain, writer, at);
         assert!(!said.contains("builds --wait") && !said.contains(writer), "{said}");
     }
-}
-
-#[test]
-fn a_fresh_unreadable_record_is_kept_and_held() {
-    listed("liveHolds");
-    listed("liveWindows");
-    let slots = Scratch::new("torn");
-    let tree = Scratch::new("torn-tree");
-    let file = tree.write("src/lib.rs", "");
-    let fresh = slots.write("slot-1", "{\"pid\":");
-    let old = slots.write("slot-2", "{\"pid\":");
-    age(&old, Duration::from_secs(60));
-    let mut env = Env::from_process();
-    env.set("CLAUDE_KIT_BUILD_SLOT_DIR", &slots.root());
-    let (cwd, root) = (tree.root(), kit_root());
-    let never = |_: &str| false;
-    let at = HoldContext { cwd: &cwd, env: &env, kit_root: &root, now_ms: now_ms(), unreachable: &never };
-    assert!(build_hold_conflict(&file, "S|a", None, at).expect("holds").is_some());
-    assert!(build_hold_conflict(&file, "", None, at).expect("holds").is_some());
-    assert!(Path::new(&fresh).exists() && !Path::new(&old).exists());
-    assert!(build_hold_conflict(&tree.path("notes.md"), "S|a", None, at).expect("holds").is_none());
-    age(&fresh, Duration::from_secs(60));
-    assert!(live_holds(&slots.root(), now_ms()).expect("holds").is_empty() && !Path::new(&fresh).exists());
-
-    let window = slots.write("windows/w.json", "");
-    let place = Place { cwd: &cwd, env: &env };
-    assert!(window_for(&file, now_ms(), place).expect("windows").is_none());
-    assert!(Path::new(&window).exists());
-    age(&window, Duration::from_secs(60));
-    window_for(&file, now_ms(), place).expect("windows");
-    assert!(!Path::new(&window).exists());
-
-    let theirs = Scratch::new("torn-js");
-    theirs.write("slot-1", "{\"pid\":");
-    node(
-        "process.env.CLAUDE_KIT_BUILD_SLOT_DIR = input; const s = await import('./scripts/broker/build-slot-store.mjs'); console.log(JSON.stringify(s.liveHolds()));",
-        &json!(theirs.root()),
-    );
-    assert!(!Path::new(&theirs.path("slot-1")).exists(), "the JavaScript no longer differs");
 }
 
 #[test]
