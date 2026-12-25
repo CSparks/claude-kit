@@ -18,7 +18,9 @@ async function toolPayload($, e) {
   return agentId ? { ...payload, agent_id: agentId } : payload
 }
 
-const note = ($, texts) => Promise.all(texts.map(text => $.ui.log(text))).catch(() => undefined)
+async function note($, texts) {
+  await Promise.all(texts.map(text => $.ui.log(text))).catch(() => undefined)
+}
 
 async function judgeTool($, e, next) {
   const answer = readAnswer(await ask($, await toolPayload($, e)))
@@ -28,7 +30,9 @@ async function judgeTool($, e, next) {
   return answer.context.length ? { ...ran, context: [...(ran.context ?? []), ...answer.context] } : ran
 }
 
-const refuseTool = async ($, e, next) => (next.called ? next(e) : { deny: unanswered(next.error) })
+async function refuseTool($, e, next) {
+  return next.called ? next(e) : { deny: unanswered(next.error) }
+}
 
 async function addContext($, e, next) {
   const answer = readAnswer(await ask($, e))

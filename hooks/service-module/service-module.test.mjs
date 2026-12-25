@@ -5,7 +5,7 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync,mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ENV, HOOKS, ROOT, cleanup, hook, project, reporter, tmpDir } from '../test-harness.mjs';
@@ -14,7 +14,7 @@ import { readAnswer } from './answer.js';
 import { hooksFor } from './fallback.mjs';
 import { register } from './module.js';
 import { opened } from './proof.js';
-import { HARNESS_NAMES, SENT_NAMES } from './session-env.js';
+import { sessionEnv } from './session-env.js';
 import { withModule } from './trial.mjs';
 
 const { ok, done } = reporter('service-module');
@@ -50,7 +50,7 @@ function session(env, root = ROOT) {
       write: async (path, text) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text); },
     },
     http: { fetch: async (url, { method, headers, body }) => { const r = await fetch(url, { method, headers, body }); return { ok: r.ok, status: r.status, text: await r.text() }; } },
-    process: { run, hookEnv: async () => ({ CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PLUGIN_ROOT: root }) },
+    process: { run, hookEnv: async () => ({ CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PLUGIN_ROOT: root, CLAUDE_PROJECT_DIR: cwd }) },
     plugin: { root },
     session: { id: async () => SESSION, cwd: async () => cwd, info: async () => ({ transcriptPath: join(cwd, 'none.jsonl') }) },
     ui: { log: async (text) => { log.push(text); } },
@@ -66,16 +66,21 @@ register((event, ...rest) => {
   return { catch: (rescue) => { row.rescue = rescue; } };
 });
 
-/** One event through the module; `ran` counts how often the rest of the chain was reached. */
-async function send(event, $, e) {
+/**
+ * One event through the module; `ran` counts how often the rest of the chain ran. As in Claude Code, the `next` of a rescue
+ * gives what the handler's own call of it came to, and runs nothing again.
+ */
+async function send(event, $, e, below = async () => ({ output: 'done' })) {
   const { handle, rescue } = handlers[event];
   let ran = 0;
-  const next = async () => { ran += 1; next.called = true; return { output: 'done' }; };
+  let settled;
+  const run = (given) => { ran += 1; settled = below(given); return settled; };
+  const next = async (given) => { next.called = true; return run(given); };
   try {
     return { answer: await handle($, e, next), ran };
   } catch (error) {
-    next.error = error;
-    return { answer: rescue ? await rescue($, e, next) : undefined, ran };
+    const again = Object.assign(async (given) => settled ?? run(given), { called: Boolean(next.called), error });
+    return { answer: rescue ? await rescue($, e, again).catch((thrown) => ({ thrown })) : undefined, ran };
   }
 }
 
@@ -106,6 +111,7 @@ async function theService() {
     ok('the module starts the service at session start', existsSync(join(dir, 'lease', 'service.json')));
     const lease = JSON.parse(read(join(dir, 'lease', 'service.json')));
     const byRust = await bothEvents('service', env, 0);
+    await aFailingTool(env);
     const byJavaScript = await bothEvents('JavaScript', { ...env, CLAUDE_KIT_HOOK_SERVICE_DIR: join(dir, 'none') }, 3);
     ok('both give a new agent the same text', byRust.guide === byJavaScript.guide);
 
@@ -148,6 +154,13 @@ async function theImpostor() {
   other.close();
 }
 
+/** A tool that throws, below a module whose service passed the call. */
+async function aFailingTool(env) {
+  const failure = new Error('the tool failed');
+  const sent = await send('tool.call', session(env).$, workflow('return 1;'), async () => { throw failure; });
+  ok('a Workflow that fails is run once, and its own failure is what comes back', sent.ran === 1 && sent.answer.thrown === failure);
+}
+
 async function theProof() {
   const by = (token, nonce, json) => `${createHmac('sha256', token).update(`${nonce}\n${json}`).digest('hex')}\n${json}`;
   const opens = (...args) => opened(...args).then((value) => value.status === 0, () => false);
@@ -184,7 +197,19 @@ function theAnswer() {
     === JSON.stringify({ context: ['c'], notes: ['m', 's'], input: { a: 1 } }));
 }
 
-function theLists() {
+/** Claude Code's own reading of the module: what it refuses here never loads. */
+function theValidator() {
+  const plugin = tmpDir('kit-module-plugin-');
+  mkdirSync(join(plugin, '.claude-plugin'));
+  writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit-service-module', version: '0.0.1', description: 'the module alone' }));
+  cpSync(join(HOOKS, 'service-module'), join(plugin, 'hooks', 'service-module'), { recursive: true });
+  writeFileSync(join(plugin, 'hooks', 'hooks.json'), JSON.stringify(withModule({ hooks: {} }, served)));
+  const ran = spawnSync('claude', ['plugin', 'validate', plugin], { encoding: 'utf8', shell: process.platform === 'win32' });
+  if (ran.error || !/Validating|Validation/.test(ran.stdout)) return console.log('  not run: Claude Code\'s validator is not here');
+  ok(`Claude Code accepts the module${ran.status ? `: ${ran.stdout}${ran.stderr}` : ''}`, ran.status === 0);
+}
+
+async function theLists() {
   const lines = wiredHooks(join(HOOKS, 'hooks.json'));
   const isWired = ({ event, matcher, script }) => lines.some((line) => line.event === event && (line.matcher || '') === matcher && line.script === script);
   const inProcess = Boolean(JSON.parse(read(join(HOOKS, 'hooks.json'))).modules);
@@ -193,13 +218,16 @@ function theLists() {
     .map(([event, { matcher }]) => `${event === 'tool.call' ? 'PreToolUse' : event.replace('classic.', '')} ${matcher}`);
   ok('the module handles the served events and no other', handled.sort().join() === [...new Set(served.map((row) => `${row.event} ${row.matcher}`))].sort().join());
 
-  // Not a session's: the service's own settings, and names the Rust code only sets or matches.
-  const notSent = /^(KIT_HOOKS_|KIT_T\d|KIT_STOP_|KIT_COMPARE_|CLAUDE_KIT_HOOK_SERVICE_DIR$|GIT_OPTIONAL_LOCKS$|GIT_TERMINAL_PROMPT$)|_$/;
+  // Not a session's: the service's own settings, a name the compiler reads, and names the Rust code only sets or matches.
+  const notSent = /^(KIT_HOOKS_|KIT_T\d|KIT_STOP_|KIT_COMPARE_|(CLAUDE_KIT_HOOK_SERVICE_DIR|GIT_OPTIONAL_LOCKS|GIT_TERMINAL_PROMPT|CARGO_MANIFEST_DIR)$)|_$/;
   const crates = join(ROOT, 'rust', 'crates');
-  const sources = readdirSync(crates, { recursive: true }).map((name) => name.replaceAll('\\', '/')).filter((name) => /^[^/]+\/src\/.*\.rs$/.test(name) && !/^hook-parity\/|tests?\.rs$/.test(name));
-  const names = sources.flatMap((name) => read(join(crates, name)).split('#[cfg(test)]')[0].match(/"(?:CLAUDE|KIT|GIT|CODEX)_[A-Z0-9_]+"/g) ?? []).map((name) => name.slice(1, -1));
-  const missing = [...new Set(names)].filter((name) => !notSent.test(name) && !SENT_NAMES.includes(name) && !HARNESS_NAMES.includes(name));
-  ok(`the module sends each environment name the Rust hooks read${missing.length ? ` (missing: ${missing.join(', ')})` : ''}`, !missing.length);
+  const sources = readdirSync(crates, { recursive: true }).map((name) => name.replaceAll('\\', '/')).filter((name) => /^[^/]+\/src\/.*\.rs$/.test(name) && !/^hook-parity\/|(tests?|testing|tests\/.*)\.rs$/.test(name));
+  const environmentName = /"((?:ANTHROPIC|BROKER|CARGO|CLAUDE|CODEX|GH|GIT|GITHUB|KIT|NODE|PLUGIN|RG|RUSTUP|XDG)_[A-Z0-9_]+)"|env\.(?:get|non_empty)\(\s*"(\w+)"/g;
+  const names = sources.flatMap((name) => [...read(join(crates, name)).split('#[cfg(test)]')[0].matchAll(environmentName)].map((found) => found[1] ?? found[2]));
+  const machine = read(join(crates, 'hook-service', 'src', 'session_env.rs')).match(/const MACHINE[^;]*;/)[0];
+  const sent = await sessionEnv(session({}).$);
+  const missing = [...new Set(names)].filter((name) => !notSent.test(name) && !(name in sent) && !machine.includes(`"${name.toUpperCase()}"`));
+  ok(`the module sends each environment name the Rust hooks read, but those of the machine${missing.length ? ` (missing: ${missing.join(', ')})` : ''}`, names.length > 50 && !missing.length);
 }
 
 function theWiring() {
@@ -223,7 +251,8 @@ function theGuard() {
 
 try {
   theAnswer();
-  theLists();
+  await theLists();
+  theValidator();
   theWiring();
   theFallbackAlone();
   theGuard();

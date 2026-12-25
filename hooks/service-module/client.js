@@ -47,12 +47,12 @@ async function askService($, dir, payload) {
   return answer
 }
 
-const script = ($, name) => ['node', `${$.plugin.root}/hooks/service-module/${name}`]
+const script = (root, name) => ['node', `${root}/hooks/service-module/${name}`]
 
 /** Starts the service, unless one answers. */
 export async function startService($) {
   startedAt = Date.now()
-  await $.process.run(script($, 'start.mjs'), { env: await $.process.hookEnv() }).catch(() => undefined)
+  await $.process.run(script($.plugin.root, 'start.mjs'), { env: await $.process.hookEnv() }).catch(() => undefined)
 }
 
 /** Starts it again when it stopped answering, at most once in a while; a later event reaches it. */
@@ -61,7 +61,7 @@ async function startAgain($) {
 }
 
 async function askFallback($, payload) {
-  const ran = await $.process.run(script($, 'fallback.mjs'), {
+  const ran = await $.process.run(script($.plugin.root, 'fallback.mjs'), {
     stdin: JSON.stringify(payload),
     env: await $.process.hookEnv(),
     timeoutMs: FALLBACK_WAIT_MS,
