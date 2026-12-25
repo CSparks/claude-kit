@@ -6,15 +6,18 @@
 //   npm run publish:runtime        # exports HEAD and moves `current`, runs no tests (KIT-D162): the ONLY way `current` moves.
 //                                  # The working tree is never published (KIT-T510). Refuses, `current` unmoved, while agent/skill/
 //                                  # command text differs from the plugin cache under an unchanged version (KIT-T1071).
+//   npm run publish:back           # one step back: `current` returns to the copy it left; run again to come forward.
 //   node scripts/runtime-publish.mjs [--runtime <dir>] [--keep N]   # refuses outside that npm script
 //   npm run publish:followup       # a test run of an export of HEAD the maintainer starts by hand (publish-followup.mjs).
 //
-// Layout: <runtime>/<sha>/ (immutable `git archive HEAD`), <runtime>/current -> <sha> (junction),
-// <runtime>/cache (the shared query cache, linked in as <sha>/.cache), node_modules linked from the
-// repo when present. `current` moves only after the export is complete.
+// Layout: <runtime>/<sha>/ (immutable `git archive HEAD`, plus the release programs of publish-programs.mjs in bin/),
+// <runtime>/current -> <sha> (junction), <runtime>/previous (the sha it left), <runtime>/cache (the shared query cache,
+// linked in as <sha>/.cache), <runtime>/cargo-target (the programs' reused build folder), node_modules linked from the
+// repo when present. `current` moves only after the export is complete and holds every program.
+// A running hook service of another copy hands over within its check interval (rust/crates/hook-service/src/lifetime.rs).
 
-import { mkdirSync, existsSync, readdirSync, rmSync, renameSync, symlinkSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, renameSync, symlinkSync, realpathSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { runtimeRoot as defaultRuntimeRoot } from './runtime-path.mjs';
@@ -26,8 +29,12 @@ import { referencedRuntimes } from './runtime-refs.mjs';
 import { CHILD_OPTIONS, gitOrThrow, stopProcessesUnder, sweepScratch, withPublishLock } from './runtime-publish-guard.mjs';
 import { claimFollowup, finishFollowup, followupFiles, readFollowup } from './publish-followup.mjs';
 import { followupSuite } from './publish-suite.mjs';
+import { buildPrograms, missingPrograms } from './publish-programs.mjs';
 
 const PUBLISH_SCRIPT = 'publish:runtime';
+const BACK_SCRIPT = 'publish:back';
+const PREVIOUS = 'previous';
+const BUILD_TARGET = 'cargo-target';
 const DEFAULT_KEEP = 3;
 const DEFAULT_GRACE_HOURS = 72;
 const MS_PER_S = 1000;
@@ -48,30 +55,39 @@ export function currentRuntime(runtimeRoot) {
 function exportHead(repo, dest, ref = 'HEAD') {
   const tar = execFileSync('git', ['-C', repo, 'archive', '--format=tar', ref], { maxBuffer: ARCHIVE_MAX_BYTES, ...CHILD_OPTIONS });
   mkdirSync(dest, { recursive: true });
-  const r = spawnSync('tar', ['-x'], { cwd: dest, input: tar, ...CHILD_OPTIONS });
+  // -m: files take the time of extraction, so cargo never takes an older commit's source for already built.
+  const r = spawnSync('tar', ['-x', '-m'], { cwd: dest, input: tar, ...CHILD_OPTIONS });
   if (r.status !== 0) throw new Error(`tar extract failed: ${r.stderr}`);
 }
 
+/** The sha `current` left at its last move, or '' when none is recorded. */
+export function previousRuntime(runtimeRoot) {
+  try { return readFileSync(join(runtimeRoot, PREVIOUS), 'utf8').trim(); } catch { return ''; }
+}
+
 function repointCurrent(runtimeRoot, sha) {
+  const left = basename(currentRuntime(runtimeRoot));
   const tmpLink = join(runtimeRoot, `current.${process.pid}`);
   const current = join(runtimeRoot, 'current');
   rmSync(tmpLink, { recursive: true, force: true });
   link(join(runtimeRoot, sha), tmpLink);
   rmSync(current, { recursive: true, force: true }); // removes the link only, never its target
   renameSync(tmpLink, current);
+  if (left && left !== sha) writeFileSync(join(runtimeRoot, PREVIOUS), `${left}\n`);
 }
 
-// A copy survives when it is current, one of the newest `keep`, younger than `graceHours` (a session
-// started inside it keeps calling its scripts by path), pinned or lock-held by a daemon (KIT-T486),
-// or named on a live process's command line.
+// A copy survives when it is current, the one `current` left (unless `keep` is 1), one of the newest `keep`, younger than
+// `graceHours` (a session started inside it keeps calling its scripts by path), pinned or lock-held by a daemon
+// (KIT-T486), or named on a live process's command line.
 function prune(runtimeRoot, { keep, currentSha, projects, graceHours, lines }) {
   const held = heldRuntimes(runtimeRoot, projects ? { projects } : {});
   const named = referencedRuntimes(runtimeRoot, lines);
   const dirs = readdirSync(runtimeRoot).filter((n) => SHA_DIR.test(n))
     .map((n) => ({ n, t: statSync(join(runtimeRoot, n)).mtimeMs })).sort((a, b) => b.t - a.t);
   const graceStart = Date.now() - graceHours * MS_PER_HOUR;
+  const back = keep > 1 ? previousRuntime(runtimeRoot) : '';
   for (const { n, t } of dirs.slice(keep)) {
-    if (n === currentSha || t > graceStart || held.has(n) || named.has(n) || liveUsers(join(runtimeRoot, n)).length) continue;
+    if (n === currentSha || n === back || t > graceStart || held.has(n) || named.has(n) || liveUsers(join(runtimeRoot, n)).length) continue;
     rmSync(join(runtimeRoot, n), { recursive: true, force: true });
   }
 }
@@ -122,27 +138,47 @@ export function publishRuntime({ runtimeRoot = defaultRuntimeRoot(), ...options 
   return withPublishLock(runtimeRoot, () => publishLocked({ runtimeRoot, ...options }));
 }
 
-function publishLocked({ repo, runtimeRoot, keep = DEFAULT_KEEP, graceHours = DEFAULT_GRACE_HOURS, projects, verify, lines }) {
+// Builds in a fresh export and puts the whole copy at `dir`, or only the programs an existing `dir` lacks.
+function sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir }) {
+  const staging = join(runtimeRoot, `.staging-${sha}-${process.pid}`);
+  try {
+    exportHead(repo, staging);
+    build(staging, { targetDir });
+    const missing = missingPrograms(staging);
+    if (missing.length) throw new Error(`not published, \`current\` is unchanged: the build left out ${missing.join(', ')}`);
+    if (existsSync(dir)) {
+      mkdirSync(join(dir, 'bin'), { recursive: true });
+      for (const file of missingPrograms(dir)) copyFileSync(join(staging, 'bin', file), join(dir, 'bin', file));
+      return;
+    }
+    mkdirSync(join(runtimeRoot, 'cache'), { recursive: true });
+    link(join(runtimeRoot, 'cache'), join(staging, '.cache'));
+    linkModules(repo, staging);
+    renameSync(staging, dir);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function publishLocked({ repo, runtimeRoot, keep = DEFAULT_KEEP, graceHours = DEFAULT_GRACE_HOURS, projects, verify, lines, build = buildPrograms, targetDir = join(runtimeRoot, BUILD_TARGET) }) {
   const sha = execFileSync('git', ['-C', repo, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', ...CHILD_OPTIONS }).trim();
   mkdirSync(runtimeRoot, { recursive: true });
   const dir = join(runtimeRoot, sha);
   if (verify) verifyHead(repo, runtimeRoot, sha, verify);
-  if (!existsSync(dir)) {
-    const staging = join(runtimeRoot, `.staging-${sha}-${process.pid}`);
-    try {
-      exportHead(repo, staging);
-      mkdirSync(join(runtimeRoot, 'cache'), { recursive: true });
-      link(join(runtimeRoot, 'cache'), join(staging, '.cache'));
-      linkModules(repo, staging);
-      renameSync(staging, dir);
-    } catch (e) {
-      rmSync(staging, { recursive: true, force: true });
-      throw e;
-    }
-  }
+  if (!existsSync(dir) || missingPrograms(dir).length) sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir });
   repointCurrent(runtimeRoot, sha);
   prune(runtimeRoot, { keep, currentSha: sha, projects, graceHours, lines });
   return { sha, dir, current: join(runtimeRoot, 'current') };
+}
+
+/** Repoints `current` at the copy it left last; a second call returns. Throws, `current` unmoved, when there is none. */
+export function goBack(runtimeRoot = defaultRuntimeRoot()) {
+  return withPublishLock(runtimeRoot, () => {
+    const sha = previousRuntime(runtimeRoot);
+    if (!sha || !existsSync(join(runtimeRoot, sha))) throw new Error(`no earlier published copy to go back to (${sha || 'none recorded'}); \`current\` is unchanged`);
+    repointCurrent(runtimeRoot, sha);
+    return { sha, current: join(runtimeRoot, 'current') };
+  });
 }
 
 const SELF = fileURLToPath(import.meta.url);
@@ -180,12 +216,17 @@ if (isMain(import.meta.url)) {
   const repo = resolve(dirname(SELF), '..');
   const runtimeRoot = arg('--runtime') || defaultRuntimeRoot();
   const followup = process.argv.includes('--followup');
-  if (!followup && process.env.npm_lifecycle_event !== PUBLISH_SCRIPT) {
-    process.stderr.write('runtime-publish: refusing - run `npm run ' + PUBLISH_SCRIPT + '`, which exports the committed HEAD and moves `current`.\n');
+  const back = process.argv.includes('--back');
+  const script = back ? BACK_SCRIPT : PUBLISH_SCRIPT;
+  if (!followup && process.env.npm_lifecycle_event !== script) {
+    process.stderr.write(`runtime-publish: refusing - run \`npm run ${script}\`, the only way this moves \`current\`.\n`);
     process.exit(1);
   }
   try {
-    if (followup) followupMain(repo, runtimeRoot, arg('--followup')?.startsWith('--') ? undefined : arg('--followup'));
+    if (back) {
+      const r = goBack(runtimeRoot);
+      process.stdout.write(`runtime: back to ${r.sha} -> ${r.current}\n`);
+    } else if (followup) followupMain(repo, runtimeRoot, arg('--followup')?.startsWith('--') ? undefined : arg('--followup'));
     else publishMain(repo, runtimeRoot, Number(arg('--keep')) || DEFAULT_KEEP);
   } catch (e) {
     process.stderr.write(`runtime-publish: ${e.message}\n`);

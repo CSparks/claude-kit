@@ -94,6 +94,15 @@ A library file that several hooks share goes to one crate of its own, never into
 A hook the JavaScript does not have gets a line in `RUST_ONLY` of `hook-core/src/wiring.rs`. A JavaScript hook that gets no port because
 others do its work gets one in `REPLACED`, with the tools it leaves to them; it may keep a port of its own for its other tools.
 
+## Publishing and going back
+
+`npm run publish:runtime` builds `hook-service` and `kit-sync-data` in release from the export of HEAD and puts them in the
+copy's `bin/`; with either missing, `current` does not move. A running service sees at its next check (60 s) that `current`
+names another copy, drops its lease, starts that copy's program and ends; until the new one answers, each event goes to the
+JavaScript hooks. `npm run publish:back` returns `current` to the copy it left (again: forward), and the service follows. A
+copy from before the service holds no program: the service ends and the JavaScript hooks answer. The file `off` in
+`~/.claude/claude-kit-hook-service` stops the service without moving `current`.
+
 ## What the hooks cost
 
 `hook-service --times` prints a row per hook: runs, runs an hour, the peak minute and who drove it, median, p90 and longest time,
