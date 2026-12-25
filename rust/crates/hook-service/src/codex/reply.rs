@@ -75,9 +75,14 @@ impl Said {
             Some(0) => stderr.lines().filter(|line| line.starts_with(OF_THE_SERVICE)).for_each(|line| keep(&mut self.notes, line)),
             Some(REFUSED) if stderr.starts_with(UNREAD) => return self.unanswered(event, stderr),
             Some(REFUSED) => return keep(&mut self.refusals, if stderr.is_empty() { "BLOCKED: a check refused this and gave no reason." } else { stderr }),
-            _ => keep(&mut self.notes, stderr),
+            Some(_) => keep(&mut self.notes, stderr),
+            None => return self.unanswered(event, "the hook run gave no status"),
         }
-        let document: Value = if stdout.starts_with('{') { serde_json::from_str(stdout).unwrap_or_default() } else { Value::Null };
+        let document = if stdout.starts_with('{') { serde_json::from_str(stdout) } else { Ok(Value::Null) };
+        let document = match document {
+            Ok(document) => document,
+            Err(error) => return self.unanswered(event, &format!("the answer of the hooks cannot be read: {error}")),
+        };
         let output = &document["hookSpecificOutput"];
         if document["decision"] == "block" || output["permissionDecision"] == "deny" || output["permissionDecision"] == "ask" {
             keep(&mut self.refusals, first([&output["permissionDecisionReason"], &document["reason"]], "BLOCKED: a check refused this."));
@@ -178,6 +183,19 @@ mod tests {
         let printed = replied(Event::UserPromptSubmit, 0, "\u{201c}q\u{201d} \u{1f980}", "");
         assert!(printed.is_ascii());
         assert_eq!(serde_json::from_str::<Value>(&printed).unwrap()["hookSpecificOutput"]["additionalContext"], "\u{201c}q\u{201d} \u{1f980}");
+    }
+
+    /// As `answer.js` does for Claude Code.
+    #[test]
+    fn a_call_whose_answer_is_broken_is_refused() {
+        for answer in [json!({}), json!({ "status": "0" }), json!({ "status": 0, "stdout": "{\"hookSpecificOutput\":" })] {
+            let mut said = Said::default();
+            said.hear(Event::PreToolUse, &answer);
+            assert!(said.reply(Event::PreToolUse, None).contains("\"deny\""), "{answer}");
+            let mut said = Said::default();
+            said.hear(Event::Stop, &answer);
+            assert!(said.reply(Event::Stop, None).starts_with("{\"systemMessage\":"), "{answer}: a turn still ends");
+        }
     }
 
     #[test]

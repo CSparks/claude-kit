@@ -110,11 +110,14 @@ codex plugin add claude-kit@claude-kit
 ```
 
 Start a new Codex session after installation, then open `/hooks` and trust the bundled
-hook definition. Codex loads `.codex-plugin/plugin.json`, discovers `hooks/hooks.json`,
-and exposes the workflows as skills: `$cap`, `$prime`, `$standup`, `$triage`, `$work`,
-`$drain`, `$decide`, `$flush`, and `$done`. The committed compatibility launcher keeps
-the Claude hook payloads unchanged while adapting Codex `apply_patch`, agent, question,
-compaction, and stop events.
+hook definition. Codex loads `.codex-plugin/plugin.json`, reads the hook lines of
+`hooks/codex/hooks.json`, and exposes the workflows as skills: `$cap`, `$prime`, `$standup`,
+`$triage`, `$work`, `$drain`, `$decide`, `$flush`, and `$done`.
+
+The plugin holds no program, so the checks need a kit published on the same machine: run
+`npm run publish:runtime` in the checkout. Without one nothing is checked, and each session
+start says so. The hook lines are written for Codex 0.179.0; an older version may read them
+otherwise.
 
 ### 2. Claude-only global contract + private overlay — run bootstrap for Claude Code
 

@@ -103,3 +103,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_SystemServices",
     "Win32_System_Threading",
 ] }
+
+# Its program is also the one that never ends.
+[[test]]
+name = "slow_program"
+harness = false

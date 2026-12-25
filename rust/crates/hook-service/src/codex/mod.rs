@@ -7,6 +7,8 @@
 mod patch;
 mod reply;
 
+use std::time::{Duration, Instant};
+
 use hook_core::{wiring, Event};
 use kit_base::{stdin, Env};
 use serde_json::{json, Value};
@@ -16,6 +18,10 @@ use crate::lease::Place;
 use reply::Said;
 
 pub const PATCH: &str = "apply_patch";
+/// For all the calls of one event together. Codex ends a hook after ten minutes; this program is to have refused by then.
+const LIMIT: Duration = Duration::from_secs(9 * 60);
+/// Sets it in ms, for a test.
+const LIMIT_ENV: &str = "CLAUDE_KIT_CODEX_LIMIT_MS";
 
 /// The calls one event stands for. Codex gives a patch sent through the shell in the simplest form as an `apply_patch` too; in
 /// any other form it shows the shell call alone, so that one stands for the edits as well.
@@ -59,6 +65,7 @@ fn has_hooks(event: Event, call: &Value) -> bool {
 
 /// Judges the event `raw` holds and gives what to print. `event` is the one the wiring names, for a payload that cannot be read.
 pub fn answer(event: Event, raw: &str, in_powershell: bool, env: &Env) -> String {
+    let until = Instant::now() + env.get(LIMIT_ENV).and_then(|ms| ms.parse().ok()).map_or(LIMIT, Duration::from_millis);
     let mut said = Said::default();
     let payload = match stdin::parse_payload(raw) {
         Ok(payload) => payload,
@@ -74,7 +81,7 @@ pub fn answer(event: Event, raw: &str, in_powershell: bool, env: &Env) -> String
     let judged = calls(event, &payload, in_powershell, &env).and_then(|calls| {
         let calls: Vec<Value> = calls.into_iter().filter(|call| has_hooks(event, call)).collect();
         let root = own_root().ok_or("the kit folder of the program is gone")?;
-        let asked = Asked { place: Place::of(&env), root: &root, env: &env };
+        let asked = Asked { place: Place::of(&env), root: &root, env: &env, until };
         for call in calls {
             said.hear(event, &ask(&asked, event.name(), &call, payload["cwd"].as_str().unwrap_or("")).map_err(|error| error.to_string())?);
         }

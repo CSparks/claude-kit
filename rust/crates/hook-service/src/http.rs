@@ -120,6 +120,7 @@ impl Connection {
 /// One request to a port of this machine, `wait` for all of it: the status and the text of the answer.
 pub fn send(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str, wait: Duration) -> io::Result<(u16, String)> {
     let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), wait)?;
+    stream.set_write_timeout(Some(wait))?;
     let headers: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
     stream.write_all(format!("{method} {path} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\n{headers}content-length: {}\r\n\r\n", body.len()).as_bytes())?;
     stream.write_all(body.as_bytes())?;
@@ -145,6 +146,24 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn a_service_that_takes_nothing_in_is_given_up_in_the_time_of_the_request() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let (port, time) = (listener.local_addr().unwrap().port(), Duration::from_millis(300));
+        let (over, ended) = std::sync::mpsc::channel();
+        let sender = thread::spawn(move || {
+            let started = Instant::now();
+            let sent = send(port, "POST", "/", &[], &"x".repeat(MAX_BODY / 2), time);
+            over.send((sent.map_err(|error| error.kind()), started.elapsed())).unwrap();
+        });
+        let held = listener.accept().unwrap();
+        let outcome = ended.recv_timeout(time * 20);
+        drop(held);
+        sender.join().unwrap();
+        let (sent, took) = outcome.expect("it still writes");
+        assert!(sent.is_err_and(|kind| [io::ErrorKind::TimedOut, io::ErrorKind::WouldBlock].contains(&kind)) && took < time * 10, "{took:?}");
+    }
 
     #[test]
     fn a_client_that_trickles_its_request_is_cut_off_at_the_one_deadline() {
