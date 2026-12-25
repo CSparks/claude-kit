@@ -84,12 +84,6 @@ pub fn remote_web_url(root: &str, env: &Env) -> Option<String> {
     web_url(&git(root, &["remote", "get-url", "origin"], env))
 }
 
-/// A web permalink to one commit on origin.
-pub fn remote_commit_url(root: &str, sha: &str, env: &Env) -> Option<String> {
-    let base = remote_web_url(root, env)?;
-    (!sha.is_empty()).then(|| format!("{base}/commit/{sha}"))
-}
-
 fn fetch_stamp(repo: &str, env: &Env, kit_root: &str) -> String {
     let name = format!("fetched-{}", stat_cache::path_key(repo));
     jspath::join(Style::native(), &[&stat_cache::cache_dir(env, kit_root), &name])

@@ -1,6 +1,8 @@
 //! Refs and linked work trees read from a repo's files, so a hook that asks about a name starts no git.
 
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
@@ -20,6 +22,19 @@ fn read(path: &str) -> String {
 
 fn join(parts: &[&str]) -> String {
     jspath::join(Style::native(), parts)
+}
+
+fn hash_files(folder: &Path, into: &mut DefaultHasher) {
+    let mut entries: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+    entries.sort();
+    for path in entries {
+        path.hash(into);
+        if path.is_dir() {
+            hash_files(&path, into);
+        } else {
+            fs::read(&path).unwrap_or_default().hash(into);
+        }
+    }
 }
 
 pub fn git_dirs(root: &str) -> Option<GitDirs> {
@@ -79,6 +94,24 @@ impl GitDirs {
                 matches!(jstext::trim(key), "url" | "pushurl").then(|| jstext::trim(value).trim_matches('"').to_string())
             })
             .collect()
+    }
+
+    /// The repo's own config has a remote. One in another config file does not show here.
+    pub fn names_a_remote(&self) -> bool {
+        read(&join(&[&self.common, "config"])).contains("[remote ")
+    }
+
+    /// The same number while HEAD, the branches, the remote refs and the config stay as they are.
+    pub fn state(&self) -> u64 {
+        let mut all = DefaultHasher::new();
+        read(&join(&[&self.own, "HEAD"])).hash(&mut all);
+        for folder in ["refs/heads", "refs/remotes"] {
+            hash_files(Path::new(&join(&[&self.common, folder])), &mut all);
+        }
+        for file in ["packed-refs", "config"] {
+            read(&join(&[&self.common, file])).hash(&mut all);
+        }
+        all.finish()
     }
 
     /// True where the refs are not files (`reftable`), so only git can answer.

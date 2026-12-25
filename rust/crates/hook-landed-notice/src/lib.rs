@@ -45,14 +45,7 @@ impl Check for LandedNotice {
         let turn_start_ms = continues.then(read).flatten().map_or(0, |d| turn_start_of(&d).turn_start_ms);
         let named = |shas: Vec<String>| {
             let Some(transcript) = read() else { return shas };
-            let commits = shas.into_iter().map(|sha| Commit {
-                short_sha: sha.clone(),
-                sha,
-                subject: String::new(),
-                ids: Vec::new(),
-                author_email: String::new(),
-                committed_ms: 0,
-            });
+            let commits = shas.into_iter().map(|sha| Commit { sha, ..Commit::default() });
             unannounced(commits.collect(), transcript.shas_named_before()).into_iter().map(|c| c.sha).collect()
         };
         let turns = turns_of(call);

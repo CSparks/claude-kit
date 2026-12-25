@@ -18,7 +18,7 @@ use hook_reply_rules::turn_transcript::turn_start_of;
 use kit_base::jstext;
 use kit_store::block_triage::triage_footer;
 use kit_store::cache::{say_once, Unavailable};
-use kit_store::git_state::remote_commit_url;
+use kit_store::git_state::remote_web_url;
 use regex::Regex;
 use serde_json::json;
 
@@ -72,9 +72,8 @@ fn waived_in(reply: &str, id: &str) -> bool {
 
 /// The open bugs the reply neither waives nor handles, each with why it still stands.
 fn unwaived(call: &Call, root: &str, landed: &[Commit], reply: &str) -> Result<Vec<(OpenBug, Blocking)>, Unavailable> {
-    let shas: Vec<&str> = landed.iter().map(|c| c.sha.as_str()).collect();
     let subjects = landed.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>().join(" ");
-    let found = open_bugs(call, root, &shas)?.into_iter().filter(|bug| !waived_in(reply, &bug.id));
+    let found = open_bugs(call, root, landed)?.into_iter().filter(|bug| !waived_in(reply, &bug.id));
     Ok(found
         .filter_map(|bug| {
             let why = still_blocking(reply, &Bug { id: &bug.id, title: &bug.title, matched: &bug.matched }, &subjects)?;
@@ -105,9 +104,10 @@ fn render(call: &Call, alert: &Alert) -> String {
         String::new(),
         "Receipt skeleton (the lines `t receipt` prints; complete the reply from them):".to_string(),
     ];
+    let web = alert.pushed.then(|| remote_web_url(alert.root, &call.env)).flatten();
     for commit in alert.landed.iter().take(MAX_LISTED) {
         lines.push(commit_line(alert.root, commit, &call.env));
-        lines.extend(alert.pushed.then(|| remote_commit_url(alert.root, &commit.sha, &call.env)).flatten().map(|url| format!("      {url}")));
+        lines.extend(web.as_ref().map(|base| format!("      {base}/commit/{}", commit.sha)));
     }
     if alert.landed.len() > MAX_LISTED {
         lines.push(format!("  …+{} more (t receipt lists them)", alert.landed.len() - MAX_LISTED));

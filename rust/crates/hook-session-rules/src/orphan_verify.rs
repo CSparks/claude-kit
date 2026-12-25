@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{File, Metadata};
 use std::hash::{Hash, Hasher};
 use std::io::{self, Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use kit_base::jspath::{self, Style};
@@ -243,10 +244,13 @@ fn returned_in_foreground(file: &str, transcripts: &[Calls]) -> bool {
         })
 }
 
+fn is_silent(row: &Orphan, now_ms: i64) -> bool {
+    std::fs::metadata(&row.file).is_ok_and(|meta| now_ms as f64 - mtime_ms(&meta) >= UNVERIFIED_SILENT_MS)
+}
+
 /// A row nothing can check stays listed while its output is recent.
 fn keep_unverified(kept: &mut Vec<Orphan>, row: Orphan, command: String, now_ms: i64) {
-    let silent = std::fs::metadata(&row.file).ok().map_or(0.0, |m| now_ms as f64 - mtime_ms(&m));
-    if silent < UNVERIFIED_SILENT_MS {
+    if !is_silent(&row, now_ms) {
         kept.push(Orphan { command, unverified: true, ..row });
     }
 }
@@ -260,6 +264,8 @@ enum Known {
     Ended(Stamp),
     /// Ran as this process, at this time.
     Live { process: OsProcess, command: String, at_ms: i64 },
+    /// Its command is unknown or too short to look for.
+    Unchecked { command: String },
 }
 
 /// What outlives an event belongs to a file, never to a session.
@@ -291,28 +297,60 @@ fn remember_ended(file: &str) {
     }
 }
 
-/// The rows no earlier look settles; those it shows alive go to `kept`.
-fn unsettled(list: Vec<Orphan>, now_ms: i64, kept: &mut Vec<Orphan>) -> Vec<Orphan> {
-    let mut open = Vec::new();
+/// The rows an earlier look showed to be still there, and those a new look has to settle: `unverified` ones the last look
+/// could not check. Reads no transcript and no process list.
+pub fn settled(list: Vec<Orphan>, now_ms: i64) -> (Vec<Orphan>, Vec<Orphan>) {
+    let (mut kept, mut open) = (Vec::new(), Vec::new());
     for row in list {
         let known = memory().shells.get(&row.file).cloned();
         match known {
+            Some(Known::Unchecked { command }) if !is_silent(&row, now_ms) => open.push(Orphan { command, unverified: true, ..row }),
             Some(Known::Ended(then)) if std::fs::metadata(&row.file).is_ok_and(|meta| stamp(&meta) == then) => {}
             Some(Known::Live { process, command, at_ms }) if now_ms - at_ms < RECHECK_MS && pid_alive(i64::from(process.pid)) => kept.push(alive(row, command, &process)),
             _ => open.push(row),
         }
     }
-    open
+    (kept, open)
+}
+
+static LOOKING: AtomicBool = AtomicBool::new(false);
+
+struct Look;
+
+impl Drop for Look {
+    fn drop(&mut self) {
+        LOOKING.store(false, Ordering::Release);
+    }
+}
+
+/// Settles `open` on a thread of its own, one look at a time; [`settled`] has the outcome afterwards.
+pub fn look_later(open: Vec<Orphan>, project: &str, now_ms: i64, env: &Env) {
+    if open.is_empty() || LOOKING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let look = Look;
+    let (project, env) = (project.to_string(), env.counted_apart());
+    // A thread that cannot start drops `look`, so the next stop tries again.
+    let _ = std::thread::Builder::new().name("orphan-look".into()).spawn(move || {
+        let _look = look;
+        let processes = || os_processes("", &env);
+        verify_orphans(open, &Verify { project: &project, processes: &processes, now_ms, self_pid: std::process::id(), env: &env });
+    });
+}
+
+/// True while a look is under way.
+pub fn looking() -> bool {
+    LOOKING.load(Ordering::Acquire)
 }
 
 fn alive(row: Orphan, command: String, process: &OsProcess) -> Orphan {
-    Orphan { command, pid: Some(process.pid), ppid: Some(process.ppid), cmdline: process.cmd.clone(), ..row }
+    Orphan { command, pid: Some(process.pid), ppid: Some(process.ppid), cmdline: process.cmd.clone(), unverified: false, ..row }
 }
 
 pub fn verify_orphans(list: Vec<Orphan>, verify: &Verify) -> Vec<Orphan> {
-    let mut kept = Vec::new();
+    let (mut kept, open) = settled(list, verify.now_ms);
     let mut by_session: Vec<(String, Vec<Orphan>)> = Vec::new();
-    for row in unsettled(list, verify.now_ms, &mut kept) {
+    for row in open {
         match by_session.iter_mut().find(|(session, _)| *session == row.session) {
             Some((_, rows)) => rows.push(row),
             None => by_session.push((row.session.clone(), vec![row])),
@@ -339,6 +377,7 @@ pub fn verify_orphans(list: Vec<Orphan>, verify: &Verify) -> Vec<Orphan> {
             };
             let tokens = if command == UNKNOWN_COMMAND { Vec::new() } else { signature(&command) };
             if tokens.is_empty() {
+                put(&mut memory().shells, &row.file, Known::Unchecked { command: command.clone() });
                 keep_unverified(&mut kept, row, command, verify.now_ms);
                 continue;
             }

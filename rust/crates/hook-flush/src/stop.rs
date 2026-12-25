@@ -6,10 +6,10 @@ use hook_core::{Answer, Call};
 use hook_reply_rules::landed_commits::TURN_SKEW_MS;
 use hook_reply_rules::stop::{digest, field, or_empty, set, turn_store};
 use hook_reply_rules::turn_transcript::{turn_start_of, Turn};
-use hook_session_rules::orphan_verify::{os_processes, verify_orphans, Verify};
+use hook_session_rules::orphan_verify::{look_later, settled};
 use kit_base::jstext;
 use kit_store::block_triage::triage_footer;
-use kit_store::cache::{project_documents, say_once, Unavailable};
+use kit_store::cache::{project_documents, project_items, say_once, Query, Unavailable};
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::questions::orphan_shells::{nag_text, orphan_shells, project_slug, OrphanQuery, ORPHAN_AGE_MIN};
 use kit_store::questions::question_asks::asked_entries;
@@ -19,27 +19,35 @@ use kit_store::session::session_mtime_ms;
 use crate::{landings, rulings, wiring, Store};
 
 const ORPHAN_CHECK: &str = "orphan-shells";
+/// The statuses of a question still to be answered.
+const OPEN: &[&str] = &["open", "todo", "doing"];
 
 /// The questions this session asked today that are still open.
 fn open_asks(call: &Call, root: &str, session: &str) -> Result<String, Unavailable> {
+    // Most stops find no open question, and then no text is read.
+    let query = Query { stores: &["questions"], statuses: OPEN, ..Query::default() };
+    if session.is_empty() || or_empty(&call.env, root, project_items(&call.env, root, query))?.is_empty() {
+        return Ok(String::new());
+    }
     let documents = or_empty(&call.env, root, project_documents(&call.env, root, &["questions"], &[]))?;
     let now = call.iso_now();
     let today = now.get(..10).unwrap_or("");
     let open: Vec<&str> = documents
         .iter()
         .filter(|d| d.file.strip_prefix("questions/").is_some_and(|name| !name.contains('/') && !name.starts_with('_')))
-        .filter(|d| matches!(d.status.as_str(), "open" | "todo" | "doing"))
+        .filter(|d| OPEN.contains(&d.status.as_str()))
         .filter(|d| asked_entries(&d.body).iter().any(|ask| ask.session == session && ask.date == today))
         .map(|d| d.id.as_str())
         .collect();
-    if open.is_empty() || session.is_empty() {
+    if open.is_empty() {
         return Ok(String::new());
     }
     let lines: String = open.iter().map(|id| format!("    {id} — answered? write the Resolution: t resolve {id} \"<answer>\"\n")).collect();
     Ok(format!("⚠ This session asked {} question(s) that are still open:\n{lines}", open.len()))
 }
 
-/// Background shells this session started and never closed.
+/// Background shells this session started and never closed. One seen for the first time is looked into beside the stop and
+/// named at the next.
 fn orphans(call: &Call, root: &str, session: &str) -> String {
     if session.is_empty() {
         return String::new();
@@ -48,13 +56,9 @@ fn orphans(call: &Call, root: &str, session: &str) -> String {
     let commands = HashMap::new();
     let skip = |id: &str| path_excluded(root, ORPHAN_CHECK, &format!("{id}.output"));
     let query = OrphanQuery { project: &project, session: Some(session), ids: None, min_age_min: ORPHAN_AGE_MIN, commands: &commands, now_ms: call.clock.now_ms, skip: &skip };
-    let found = orphan_shells(&query, &call.env);
-    if found.is_empty() {
-        return String::new();
-    }
-    let processes = || os_processes(&call.cwd, &call.env);
-    let verify = Verify { project: &project, processes: &processes, now_ms: call.clock.now_ms, self_pid: std::process::id(), env: &call.env };
-    let list = verify_orphans(found, &verify);
+    let (mut list, open) = settled(orphan_shells(&query, &call.env), call.clock.now_ms);
+    list.extend(open.iter().filter(|row| row.unverified).cloned());
+    look_later(open, &project, call.clock.now_ms, &call.env);
     if list.is_empty() {
         String::new()
     } else {

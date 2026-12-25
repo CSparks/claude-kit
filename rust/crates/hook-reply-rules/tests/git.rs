@@ -4,7 +4,7 @@ mod common;
 
 use common::Temp;
 use hook_reply_rules::landed_commits::{self as landed, Commit, Window};
-use hook_reply_rules::{announced_landings, receipt_lines};
+use hook_reply_rules::{announced_landings, receipt_lines, reflog};
 use kit_base::{exec, Env};
 use serde_json::{json, Value};
 
@@ -53,7 +53,7 @@ fn commits_are_listed_and_placed_as_the_javascript_does() {
     let window = Window { since_ms: since, skew_ms: landed::TURN_SKEW_MS, ..Window::default() };
     let listed = landed::commits_since(&root, &window, &env);
     let shas = |list: &[Commit]| list.iter().map(|c| c.sha.clone()).collect::<Vec<_>>();
-    let mut made: Vec<String> = landed::made_locally(&root, since, landed::TURN_SKEW_MS, &env).into_iter().collect();
+    let mut made: Vec<String> = reflog::made_since(&root, since - landed::TURN_SKEW_MS).expect("a reflog").into_keys().collect();
     made.sort();
     let turn = landed::landed_this_turn(&root, since, &env);
     let authored = Window { since_ms: since, author: "other@example.com", ..Window::default() };
@@ -64,10 +64,10 @@ fn commits_are_listed_and_placed_as_the_javascript_does() {
         "none": landed::commits_since(&root, &later, &env).iter().map(record).collect::<Vec<_>>(),
         "made": made,
         "turn": shas(&turn),
-        "touches": listed.iter().map(|c| landed::touches_project_files(&root, &c.sha, &env)).collect::<Vec<_>>(),
+        "touches": listed.iter().map(Commit::touches_project_files).collect::<Vec<_>>(),
         "lines": listed.iter().map(|c| receipt_lines::commit_line(&root, c, &env)).collect::<Vec<_>>(),
         "pushed": landed::is_pushed(&root, &env),
-        "submodules": landed::submodules_of(&root, &env),
+        "submodules": landed::submodules_of(&root),
     });
     common::same(&mine, &theirs);
     assert_eq!(listed.len(), 4);
@@ -84,6 +84,26 @@ fn commits_are_listed_and_placed_as_the_javascript_does() {
     );
     assert_eq!(announced_landings::unannounced_in(&transcript, turn.clone()).len(), 2);
     assert_eq!(announced_landings::unannounced_in(&temp.path("none"), turn).len(), 3);
+}
+
+/// Every hook that asks of the landed commits shares two git calls, and none is started again before a ref moves.
+#[test]
+fn a_commit_is_asked_about_once() {
+    let temp = Temp::new();
+    let process = Env::from_process();
+    let since = kit_base::Clock::system().now_ms - 60_000;
+    let root = repository(&process, &temp);
+    let event = || {
+        let env = process.for_event();
+        let landed = landed::landed_this_turn(&root, since, &env);
+        let told: Vec<String> = landed.iter().map(|c| receipt_lines::commit_line(&root, c, &env)).collect();
+        assert!(landed::newest(&root, &env).is_some_and(|all| all[0].sha == landed[0].sha && all[0].message.starts_with("unpushed very")));
+        let waiting = landed::newest_unpushed(&root, &env).expect("git answers").len();
+        ((landed.len(), waiting, landed::is_pushed(&root, &env), told[0].ends_with("| pushed")), env.starts() + env.shared_starts())
+    };
+    assert_eq!([event(), event()], [((3, 1, false, false), 2), ((3, 1, false, false), 0)]);
+    git(&process, &root, &["push", "-q", "origin", "main"]);
+    assert_eq!([event(), event()], [((3, 0, true, true), 2), ((3, 0, true, true), 0)]);
 }
 
 #[test]

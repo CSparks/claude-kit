@@ -1,14 +1,12 @@
 //! One dated line per landed commit in the `SESSION.md` anchor (hooks/lib/anchor-landings.mjs), and what else a turn
 //! landed that the anchor should name. A turn whose reflogs hold no commit starts no git here.
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use hook_core::Call;
-use hook_reply_rules::landed_commits::{commit_state, commits_since, made_locally, submodules_of, touches_project_files, Commit, Window, TURN_SKEW_MS};
-use hook_reply_rules::reflog::may_have_committed;
+use hook_reply_rules::landed_commits::{commit_state, commits_since, newest, submodules_of, Commit, Window, TURN_SKEW_MS};
+use hook_reply_rules::reflog::{made_since, may_have_committed};
 use hook_reply_rules::stop::or_empty;
-use kit_base::exec::git;
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
@@ -19,11 +17,9 @@ use regex::Regex;
 const SHA_CHARS: usize = 7;
 const SUBJECT_MAX: usize = 100;
 const LABEL_MAX: usize = 60;
-const NESTED_MAX: usize = 4;
 /// Stores whose writes are work the anchor should name; tickets and inbox are bookkeeping.
 const WORK_STORES: [&str; 3] = ["decisions", "notes", "questions"];
 const NOT_WORK: [&str; 5] = ["README", "_TEMPLATE", "INDEX", "REGRESSIONS", "SUPERSEDED"];
-const MS_PER_SEC: i64 = 1000;
 
 fn short(sha: &str) -> &str {
     sha.get(..SHA_CHARS).unwrap_or(sha)
@@ -70,24 +66,6 @@ fn label_of(store: &str, root: &str) -> Option<String> {
     (plain && !inside.starts_with("..") && !jspath::is_absolute(style, &inside)).then(|| format!("{relative}@"))
 }
 
-/// The submodule folders `.gitmodules` names, read from the file, so a turn without a commit asks git nothing.
-fn named_submodules(call: &Call, root: &str, depth: usize) -> Vec<String> {
-    let Some(text) = call.file_text(&jspath::join(Style::native(), &[root, ".gitmodules"])) else { return Vec::new() };
-    let mut found = Vec::new();
-    for line in text.lines() {
-        let Some((key, path)) = line.split_once('=') else { continue };
-        if key.trim() != "path" || depth >= NESTED_MAX {
-            continue;
-        }
-        let folder = jspath::resolve(Style::native(), root, &[path.trim()]);
-        if label_of(root, &folder).is_some() && Path::new(&folder).join(".git").exists() {
-            found.extend(named_submodules(call, &folder, depth + 1));
-            found.push(folder);
-        }
-    }
-    found
-}
-
 /// False only when no reflog of the repo or a submodule holds a commit made since the turn started.
 pub fn may_have_landed(call: &Call, store: &str, turn_start_ms: i64) -> bool {
     let since = turn_start_ms - TURN_SKEW_MS;
@@ -95,7 +73,7 @@ pub fn may_have_landed(call: &Call, store: &str, turn_start_ms: i64) -> bool {
     if call.head().is_empty() {
         return false;
     }
-    may_have_committed(store, since) || named_submodules(call, store, 0).iter().any(|root| may_have_committed(root, since))
+    may_have_committed(store, since) || submodules_of(store).iter().any(|root| may_have_committed(root, since))
 }
 
 /// The commits this clone made itself this turn that touch project files and are not noted yet, each with its line.
@@ -103,15 +81,15 @@ fn unnoted(call: &Call, store: &str, turn_start_ms: i64) -> Vec<(String, String)
     let window = Window { since_ms: turn_start_ms, skew_ms: TURN_SKEW_MS, author: "", own_only: false };
     let mut pending = Vec::new();
     let mut roots = vec![store.to_string()];
-    roots.extend(submodules_of(store, &call.env));
+    roots.extend(submodules_of(store));
     for root in roots {
         let label = if root == store { String::new() } else { match label_of(store, &root) { Some(label) => label, None => continue } };
-        let made: HashSet<String> = made_locally(&root, window.since_ms, window.skew_ms, &call.env);
-        let email = git(&["-C", &root, "config", "user.email"], &call.cwd, &call.env).trim().to_string();
-        let own = |c: &Commit| made.contains(&c.sha) && c.committed_ms <= call.clock.now_ms + TURN_SKEW_MS && (email.is_empty() || c.author_email == email);
+        let Some(made) = made_since(&root, turn_start_ms - TURN_SKEW_MS).filter(|made| !made.is_empty()) else { continue };
+        // A commit someone else wrote and this clone picked is not its own work.
+        let own = |c: &Commit| made.get(&c.sha).is_some_and(|email| *email == c.author_email) && c.committed_ms <= call.clock.now_ms + TURN_SKEW_MS;
         let fresh: Vec<Commit> = commits_since(&root, &window, &call.env)
             .into_iter()
-            .filter(|c| own(c) && touches_project_files(&root, &c.sha, &call.env) && !is_noted(store, &c.sha))
+            .filter(|c| own(c) && c.touches_project_files() && !is_noted(store, &c.sha))
             .collect();
         pending.extend(fresh.iter().rev().map(|c| (note_line(call, &root, &label, c), c.sha.clone())));
     }
@@ -161,13 +139,10 @@ fn store_edit(call: &Call, store: &str, oldest_ms: f64) -> Result<Option<&'stati
 pub fn work_since(call: &Call, store: &str, turn_start_ms: i64, noted: &[String]) -> Result<Option<String>, Unavailable> {
     let oldest = turn_start_ms - TURN_SKEW_MS;
     if !call.head().is_empty() && may_have_committed(store, oldest) {
-        let ask = |args: &[&str]| git(&[&["-C", store][..], args].concat(), &call.cwd, &call.env).trim().to_string();
-        let made_at = ask(&["log", "-1", "--format=%ct"]).parse::<i64>().ok();
-        if made_at.is_some_and(|at| at * MS_PER_SEC >= oldest) {
-            let head = ask(&["rev-parse", "HEAD"]);
-            if touches_project_files(store, "HEAD", &call.env) && !noted.contains(&head) && !is_noted(store, &head) {
-                return Ok(Some("a commit".to_string()));
-            }
+        let commits = newest(store, &call.env);
+        let head = commits.as_ref().and_then(|commits| commits.first()).filter(|head| head.committed_ms >= oldest);
+        if head.is_some_and(|head| head.touches_project_files() && !noted.contains(&head.sha) && !is_noted(store, &head.sha)) {
+            return Ok(Some("a commit".to_string()));
         }
     }
     Ok(store_edit(call, store, oldest as f64)?.map(|folder| format!("a {folder} edit")))

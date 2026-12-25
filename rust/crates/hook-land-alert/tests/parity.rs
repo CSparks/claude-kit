@@ -110,6 +110,32 @@ fn an_open_bug_on_the_landed_file_is_named_as_the_javascript_names_it() {
     assert!(report.rust.stderr.contains("OPEN BUG on this landing: KIT-T7"), "{:?}", report.rust);
 }
 
+/// Every commit, file and ticket more was a git call or a read file more: a landing asks git five times at most.
+#[test]
+fn a_landing_beside_many_open_bugs_costs_little() {
+    const COMMITS: usize = 10;
+    const BUGS: usize = 300;
+    let side = Side::new("many");
+    side.write("t.jsonl", &jsonl(&[user("go"), assistant("Landed. UAT: run the counter and read it.")]));
+    for n in 0..BUGS {
+        // One in fifty speaks of a landed file.
+        let named = if n % 50 == 0 { "src/a.rs" } else { "src/elsewhere.rs" };
+        let text = format!("---\nid: KIT-T{}\ntitle: Counter crashes {n}\ntype: bug\nstatus: todo\npriority: high\n---\nSee {named}.\n", n + 100);
+        side.write(&format!("repo/.ai/tickets/KIT-T{}-x.md", n + 100), &text);
+    }
+    for n in 0..COMMITS {
+        side.write(&format!("repo/src/b{n}.rs"), "fn b() {}\n");
+        committed(&side, "2026-06-15T09:00:05Z");
+    }
+    stop_fixture::hydrate(&side, &side.repo);
+    let mut stop = call(&side).build();
+    stop.env = stop.env.for_event();
+    let refusal = CHECK.run(&stop).expect("a verdict").refusal.unwrap_or_default();
+    assert_eq!(refusal.matches("OPEN BUG on this landing").count(), BUGS / 50, "{refusal}");
+    let starts = stop.env.starts() + stop.env.shared_starts();
+    assert!(starts <= 5, "{starts} programs");
+}
+
 #[test]
 fn a_bug_that_could_not_be_looked_up_is_named_at_the_next_stop() {
     let side = Side::new("no-db");

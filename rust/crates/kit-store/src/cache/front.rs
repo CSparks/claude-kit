@@ -107,6 +107,31 @@ fn front_of(row: &Row) -> rusqlite::Result<Front> {
 }
 
 /// One item of any project, with its text after the frontmatter.
+/// An item's id and file, when the file was written, and the values asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stamped<const N: usize> {
+    pub id: String,
+    pub file: String,
+    pub mtime_ms: f64,
+    /// "" for a key the block lacks; `None` when the database has not read the block yet.
+    pub values: Option<[String; N]>,
+}
+
+/// The items of `store` in `status` with these frontmatter keys, ordered by file.
+pub fn stamped<const N: usize>(env: &Env, scope: &str, store: &str, status: &str, keys: [&str; N]) -> Result<Vec<Stamped<N>>, Unavailable> {
+    ready(env, scope)?;
+    let sql = format!("SELECT i.id, i.file, s.mtime, f.fields FROM items i {HELD} WHERE i.scope = ?1 AND i.store = ?2 AND i.status = ?3 ORDER BY i.file");
+    with(env, |db| {
+        let mut statement = db.prepare_cached(&sql)?;
+        let rows = statement.query_map([scope, store, status], |row| {
+            let fields = row.get::<_, Option<String>>(3)?.and_then(|json| serde_json::from_str::<HashMap<String, String>>(&json).ok());
+            let values = fields.map(|mut fields| keys.map(|key| fields.remove(key).unwrap_or_default()));
+            Ok(Stamped { id: row.get(0)?, file: row.get(1)?, mtime_ms: row.get(2)?, values })
+        })?;
+        rows.collect()
+    })
+}
+
 pub fn item_text(env: &Env, id: &str) -> Result<Option<(Front, String)>, Unavailable> {
     let sql = format!(
         "SELECT i.id, i.store, i.status, i.title, i.summary, i.file, f.fields, t.body FROM items i {HELD} \
@@ -117,6 +142,21 @@ pub fn item_text(env: &Env, id: &str) -> Result<Option<(Front, String)>, Unavail
 
 /// The id and text of each ticket of the project that has a comment and holds `word`, whatever its letter case, by file.
 pub fn commented_tickets(env: &Env, scope: &str, word: &str) -> Result<Vec<(String, String)>, Unavailable> {
+/// The tickets of one type that are in none of the `closed` statuses, each with its text after the frontmatter, by file.
+pub fn tickets_of_type(env: &Env, scope: &str, kind: &str, closed: &[&str]) -> Result<Vec<(Front, String)>, Unavailable> {
+    ready(env, scope)?;
+    let sql = format!(
+        "SELECT i.id, i.store, i.status, i.title, i.summary, i.file, f.fields, t.body FROM items i {HELD} JOIN items_fts t ON t.rowid = i.fts_rowid \
+         WHERE i.scope = ? AND i.store = 'tickets' AND i.type = ? AND i.status NOT IN ({}) ORDER BY i.file",
+        placeholders(closed.len())
+    );
+    with(env, |db| {
+        let mut statement = db.prepare_cached(&sql)?;
+        let rows = statement.query_map(params_from_iter([scope, kind].iter().chain(closed)), |row| Ok((front_of(row)?, row.get(7)?)))?;
+        rows.collect()
+    })
+}
+
     ready(env, scope)?;
     with(env, |db| {
         let mut statement = db.prepare_cached(

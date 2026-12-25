@@ -10,6 +10,7 @@ hook-dispatch-rules = { path = "../hook-dispatch-rules" }
 hook-file-rules = { path = "../hook-file-rules" }
 hook-reply-rules = { path = "../hook-reply-rules" }
 hook-session-rules = { path = "../hook-session-rules" }
+kit-background-facts = { path = "../kit-background-facts" }
 kit-base.workspace = true
 kit-broker.workspace = true
 kit-store.workspace = true

@@ -4,10 +4,13 @@
 #[path = "../../hook-reply-rules/tests/stop_fixture/mod.rs"]
 mod stop_fixture;
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use hook_core::testing::TestCall;
-use hook_core::Budget;
-use hook_housekeeping::CHECK;
+use hook_core::{Budget, Check};
+use hook_housekeeping::{Housekeeping, CHECK};
 use hook_parity::{compare, Side};
+use kit_background_facts::Facts;
 use serde_json::{json, Value};
 
 fn seed(side: &Side) {
@@ -70,40 +73,59 @@ fn a_session_start_with_fresh_stamps_lists_what_the_javascript_lists() {
     }
 }
 
+/// Every ticket in review is one more to look at, and a kit repo holds more than a hundred.
 #[test]
-fn an_ordinary_stop_starts_one_program() {
+fn a_stop_beside_a_long_review_queue_costs_little_and_starts_nothing() {
+    const IN_REVIEW: usize = 150;
+    static UNSTARTED: Facts = Facts::starting_with(|_| {});
     let side = Side::new("cost");
+    for n in 0..IN_REVIEW {
+        let body = "A paragraph of the ticket's text.\n".repeat(200);
+        side.write(&format!("repo/.ai/tickets/KIT-T{}-x.md", n + 10), &format!("---\nid: KIT-T{}\ntype: bug\nstatus: review\ntitle: Loader\nuat: required\n---\n{body}", n + 10));
+    }
     seed(&side);
     let call = side.env.iter().fold(TestCall::new(payload("Stop", &side)).cwd(&side.repo), |call, (name, value)| call.env(name, value));
-    // The count of unpushed commits is one `git log`.
-    call.assert_within(CHECK, Budget { ms: 500, starts: 1 }).expect("a stop");
+    call.assert_within(&Housekeeping { facts: &UNSTARTED }, Budget::ORDINARY).expect("a stop");
 }
 
 /// Starts at most 30 programs, each of which ends by itself.
 #[test]
-fn a_stop_asks_git_again_only_after_a_ref_moved() {
+fn git_counts_the_unpushed_commits_once_after_a_ref_moved() {
+    static RUNS: AtomicU32 = AtomicU32::new(0);
+    static COUNTED: Facts = Facts::starting_with(|job| {
+        RUNS.fetch_add(1, Ordering::Relaxed);
+        job.run();
+    });
     let side = Side::new("unpushed");
     seed(&side);
     let git = |args: &[&str]| side.git(&[&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"], args].concat());
-    let stop = || {
-        let mut call = side.env.iter().fold(TestCall::new(payload("Stop", &side)).cwd(&side.repo), |call, (name, value)| call.env(name, value)).build();
-        call.env = call.env.for_event();
-        let answer = CHECK.run(&call).expect("a stop");
-        (call.env.starts(), answer.printed.contains("3 unpushed commit(s)"))
+    let now = std::cell::Cell::new(kit_base::Clock::system().now_ms);
+    // The first stop after a change learns nothing; the next has the count, and no later one asks again.
+    let three_stops = || {
+        let (runs, told) = (RUNS.load(Ordering::Relaxed), [(); 3].map(|()| {
+            now.set(now.get() + 10_000);
+            let call = side.env.iter().fold(TestCall::new(payload("Stop", &side)).cwd(&side.repo), |call, (name, value)| call.env(name, value));
+            let mut call = call.now_ms(now.get()).build();
+            call.env = call.env.for_event();
+            let answer = Housekeeping { facts: &COUNTED }.run(&call).expect("a stop");
+            assert_eq!(call.env.starts(), 0);
+            answer.printed.contains("3 unpushed commit(s)")
+        }));
+        (RUNS.load(Ordering::Relaxed) - runs, told)
     };
     let remote = format!("{}/remote.git", side.dir);
     git(&["init", "-q", "--bare", &remote]);
     git(&["remote", "add", "origin", &remote]);
-    assert_eq!([stop(), stop()], [(1, false), (0, false)]);
+    assert_eq!(three_stops(), (1, [false, false, false]));
     git(&["commit", "-q", "--allow-empty", "-m", "two"]);
     git(&["commit", "-q", "--allow-empty", "-m", "three"]);
-    assert_eq!([stop(), stop()], [(2, true), (0, true)], "after a commit");
+    assert_eq!(three_stops(), (1, [false, true, true]), "after a commit");
     git(&["pack-refs", "--all"]);
-    assert_eq!([stop(), stop()], [(2, true), (0, true)], "with packed refs");
+    assert_eq!(three_stops(), (1, [false, true, true]), "with packed refs");
     git(&["push", "-q", "origin", "HEAD:refs/heads/main"]);
-    assert_eq!([stop(), stop()], [(1, false), (0, false)], "after a push");
+    assert_eq!(three_stops(), (1, [false, false, false]), "after a push");
     git(&["update-ref", "-d", "refs/remotes/origin/main"]);
-    assert_eq!(stop(), (2, true), "with the remote's branch forgotten");
+    assert_eq!(three_stops(), (1, [false, true, true]), "with the remote's branch forgotten");
     git(&["fetch", "-q", "origin"]);
-    assert_eq!([stop(), stop()], [(1, false), (0, false)], "after a fetch");
+    assert_eq!(three_stops(), (1, [false, false, false]), "after a fetch");
 }

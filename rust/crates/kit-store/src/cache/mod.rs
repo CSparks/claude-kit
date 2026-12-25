@@ -7,8 +7,8 @@ mod reader;
 pub mod testing;
 
 pub use front::{
-    amendments, commented_tickets, decision_texts, front_held, fronts, fronts_behind, held_files, item_text, landed_and_open, open_counts, Front,
-    Landed, Wanted,
+    amendments, commented_tickets, decision_texts, front_held, fronts, fronts_behind, held_files, item_text, landed_and_open, open_counts, stamped,
+    tickets_of_type, Front, Landed, Stamped, Wanted,
 };
 pub use reader::{documents, is_indexed, items, refreshing, unchanged, warm, Document, Item, Query, Refresh, RELEASE_AFTER_MS};
 

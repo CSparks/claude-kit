@@ -7,11 +7,12 @@ mod unpushed;
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_reply_rules::stop::{or_empty, turn_store};
+use kit_background_facts::{Facts, SHARED};
 use kit_store::cache::Unavailable;
 use kit_store::closure_scans::{scan_review_queue, scan_stale_doing_tickets, StaleDoing};
 use serde_json::json;
 
-pub const CHECK: &dyn Check = &Housekeeping;
+pub const CHECK: &dyn Check = &Housekeeping { facts: &SHARED };
 
 const REVIEW_DAYS: i64 = 7;
 const UNPUSHED_NAG: usize = 3;
@@ -20,11 +21,11 @@ const DOING_LIST_MAX: usize = 4;
 const MS_PER_HOUR: f64 = 3_600_000.0;
 /// The process scan and the sweep of dead publish copies.
 const AT_START: Budget = Budget { ms: 5_000, starts: 3 };
-/// After a branch or remote ref moved, the unpushed commits and, when there are several, whether the repo has a remote: a
-/// git each. Any other stop starts nothing.
-const AT_STOP: Budget = Budget { ms: 400, starts: 2 };
 
-pub struct Housekeeping;
+pub struct Housekeeping {
+    /// Where the count of unpushed commits is worked out.
+    pub facts: &'static Facts,
+}
 
 /// `/name`, or `$name` under Codex.
 pub(crate) fn command(call: &Call, name: &str) -> String {
@@ -50,8 +51,8 @@ pub(crate) fn doing(call: &Call, root: &str) -> Result<Option<String>, String> {
     Ok((found.count > 0).then(|| stale_doing(&found)))
 }
 
-fn closing(call: &Call, root: &str, messages: &mut Vec<String>) -> Result<(), String> {
-    let unpushed = unpushed::count(call, root, UNPUSHED_NAG);
+fn closing(call: &Call, root: &str, facts: &Facts, messages: &mut Vec<String>) -> Result<(), String> {
+    let unpushed = unpushed::count(call, root, UNPUSHED_NAG, facts);
     if unpushed >= UNPUSHED_NAG {
         messages.push(format!("{unpushed} unpushed commit(s) on this repo — push at the task boundary (cross-machine rewind point)."));
     }
@@ -79,7 +80,7 @@ impl Check for Housekeeping {
     }
 
     fn budget_for(&self, call: &Call) -> Budget {
-        if call.event() == Event::Stop { AT_STOP } else { AT_START }
+        if call.event() == Event::Stop { Budget::ORDINARY } else { AT_START }
     }
 
     fn run(&self, call: &Call) -> Verdict {
@@ -97,7 +98,7 @@ impl Check for Housekeeping {
         let mut answer = Answer::pass();
         let root = call.root();
         if call.adopted() {
-            if let Err(error) = closing(call, &root, &mut messages) {
+            if let Err(error) = closing(call, &root, self.facts, &mut messages) {
                 answer = answer.fault("stop-closure", error);
             }
         }

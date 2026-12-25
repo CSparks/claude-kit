@@ -1,12 +1,15 @@
 //! The scans behind the closure nags (hooks/lib/closure-scans.mjs): untriaged inbox, review queue, stale `doing`
-//! tickets. The items come from the database; a ticket in `review` or `doing` is opened for the field it lacks.
+//! tickets. All of it comes from the database; a ticket whose frontmatter it has not read yet is opened.
 
-use kit_base::jstext;
+use std::path::Path;
+
 use kit_base::{time, Env};
 
-use crate::cache::{project_items, Item, Query, Unavailable};
-use crate::config::{uat_default, unquote};
-use crate::js::{self, pattern, DOT};
+use crate::cache::{project_items, stamped, Item, Query, Stamped, Unavailable};
+use crate::config::uat_default;
+use crate::js;
+use crate::tickets::frontmatter::{field, frontmatter_block};
+use crate::tickets::id_utils::read_id_config;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct InboxScan {
@@ -17,11 +20,15 @@ pub struct InboxScan {
 
 /// True for a file directly in its store folder, so an archived item is not counted.
 pub fn is_live(item: &Item) -> bool {
-    item.file.matches('/').count() == 1
+    directly_in_store(&item.file)
 }
 
-fn age_days(item: &Item, now_ms: i64) -> i64 {
-    ((now_ms as f64 - item.mtime_ms) / time::MS_PER_DAY as f64).floor() as i64
+fn directly_in_store(file: &str) -> bool {
+    file.matches('/').count() == 1
+}
+
+fn age_days(mtime_ms: f64, now_ms: i64) -> i64 {
+    ((now_ms as f64 - mtime_ms) / time::MS_PER_DAY as f64).floor() as i64
 }
 
 /// The inbox notes; `stale` counts those at least `threshold_days` old.
@@ -29,7 +36,7 @@ pub fn scan_inbox(env: &Env, root: &str, threshold_days: i64, now_ms: i64) -> Re
     let mut out = InboxScan::default();
     let found = project_items(env, root, Query { stores: &["inbox"], ..Query::default() })?;
     for (item, _) in found.iter().filter(|(item, _)| is_live(item) && !item.file.ends_with("/README.md")) {
-        let age = age_days(item, now_ms);
+        let age = age_days(item.mtime_ms, now_ms);
         out.total += 1;
         out.oldest_days = out.oldest_days.max(age);
         if age >= threshold_days {
@@ -40,19 +47,18 @@ pub fn scan_inbox(env: &Env, root: &str, threshold_days: i64, now_ms: i64) -> Re
 }
 
 /// The live tickets of one status, each with its frontmatter's `uat` and `updated`.
-fn tickets_in(env: &Env, root: &str, status: &str) -> Result<Vec<(Item, String, String)>, Unavailable> {
-    let found = project_items(env, root, Query { stores: &["tickets"], statuses: &[status], ..Query::default() })?;
-    let live = found.into_iter().filter(|(item, _)| is_live(item));
+fn tickets_in(env: &Env, root: &str, status: &str) -> Result<Vec<(Stamped<2>, String, String)>, Unavailable> {
+    let keys = ["uat", "updated"];
+    let ai = Path::new(root).join(".ai");
+    let found = stamped(env, &read_id_config(&ai).key, "tickets", status, keys)?;
+    let live = found.into_iter().filter(|ticket| directly_in_store(&ticket.file));
     Ok(live
-        .map(|(item, path)| {
-            let text = std::fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
-            let fm = pattern!(r"^---\r?\n([\s\S]*?)\r?\n---").captures(&text).map_or("", |c| c.get(1).map_or("", |m| m.as_str()));
-            let pick = |key: &str| {
-                let re = js::regex(&format!(r"(?m)^{key}:[ \t]*({DOT}*)"));
-                re.captures(fm).map_or(String::new(), |c| unquote(jstext::trim(&c[1])).to_string())
-            };
-            let (uat, updated) = (pick("uat"), pick("updated"));
-            (item, uat, updated)
+        .map(|mut ticket| {
+            let [uat, updated] = ticket.values.take().unwrap_or_else(|| {
+                let text = std::fs::read(ai.join(&ticket.file)).unwrap_or_default();
+                keys.map(|key| field(frontmatter_block(&String::from_utf8_lossy(&text)), key))
+            });
+            (ticket, uat, updated)
         })
         .collect())
 }
@@ -74,7 +80,7 @@ pub fn scan_review_queue(env: &Env, root: &str, now_ms: i64) -> Result<ReviewQue
             continue;
         }
         out.count += 1;
-        out.oldest_days = out.oldest_days.max(age_days(&item, now_ms));
+        out.oldest_days = out.oldest_days.max(age_days(item.mtime_ms, now_ms));
         out.ids.push(item.id);
     }
     Ok(out)

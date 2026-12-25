@@ -151,5 +151,18 @@ fn an_ordinary_stop_starts_no_program() {
     let later = || call().env("CLAUDE_KIT_TRANSCRIPTS_BASE", &base("transcripts")).env("CLAUDE_KIT_TASKS_BASE", &base("tasks")).now_ms(hour_on);
     let first = later().run(CHECK).expect("a stop");
     assert!(first.notes.contains("docs/gone/report.md") && !first.notes.contains("bshell1"), "{first:?}");
+    let looked = || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while hook_session_rules::orphan_verify::looking() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    looked();
+    // One the transcript does not tell of is looked into beside the stop and named at the next.
+    side.write(&format!("tasks/{project}/cost/tasks/bshell2.output"), "running");
+    later().assert_within(CHECK, CHECK.budget()).expect("a stop that sees a shell for the first time");
+    looked();
+    let next = later().run(CHECK).expect("a stop");
+    assert!(next.notes.contains("bshell2") && !next.notes.contains("bshell1"), "{next:?}");
     later().assert_within(CHECK, CHECK.budget()).expect("a stop with an old shell and a dead citation");
 }
