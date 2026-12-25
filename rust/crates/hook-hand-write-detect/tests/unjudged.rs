@@ -48,7 +48,8 @@ fn a_call_that_outlived_its_service_is_held_at_the_commit() {
     let after = |command| CHECK.run(&repo.event("PostToolUse", "S1", command, command)).unwrap().context.unwrap_or_default();
     assert_eq!(after("cat src/a.mjs"), "", "it only read");
     assert!(!holds(&repo));
-    assert!(after(COMMAND).contains("the hook service started while it ran"));
+    let told = after(COMMAND);
+    assert!(told.contains("changed is not known") && told.contains("no service answers"), "{told}");
     assert!(holds(&repo));
     assert!(hook_shell_writes_credits_nothing(&repo));
 }

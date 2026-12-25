@@ -23,7 +23,7 @@ const STORE: &str = "store-shell-write";
 const REGISTRY: &str = "registry-write";
 const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
 const SHOWN_MAX: usize = 10;
-const LOST: &str = "The files this shell call changed cannot be told: the hook service started while it ran (check-id source-shell-write).";
+const LOST: &str = "What this shell call changed is not known: no record of its start is held, since the hook service started while it ran or no service answers (check-id source-shell-write).";
 const HELD: &str = "a commit is refused that holds a source file changed since the call began and not saved by an Edit or Write.";
 
 pub struct HandWriteDetect;
