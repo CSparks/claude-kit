@@ -5,7 +5,7 @@
 
 import { copyFileSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, HOOKS, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { EVERY_TOOL, ROOT, adopted, cleanup, hook, reporter, tmpDir, wiredFor } from './test-harness.mjs';
 
 const RUN = `${process.pid}-${Date.now()}`;
 const { ok, done } = reporter('kit-bug-dispatch-gate');
@@ -87,7 +87,7 @@ try {
   writeFileSync(join(d, '.claude-kit-ignore.yaml'), 'kit-bug-dispatch:\n  - "KIT-T801"\n');
   ok('.claude-kit-ignore.yaml glob over the ticket id excludes it', quiet(stop(transcript(say('KIT-T801')))));
   ok('fail-open on a missing transcript', quiet(stop('/no/such/file.jsonl')));
-  ok('wired into the Stop list', JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks.Stop.some((e) => e.hooks.some((h) => h.command.includes('kit-bug-dispatch-gate.mjs'))));
+  ok('wired into the Stop list', wiredFor('Stop', 'kit-bug-dispatch-gate.mjs', EVERY_TOOL));
 } finally {
   cleanup();
 }

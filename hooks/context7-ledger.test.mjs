@@ -10,6 +10,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
+import { WIRING_TABLE } from './wiring-table.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -143,13 +144,10 @@ for (const [label, raw] of [['garbage', 'not json at all'], ['empty', ''], ['no 
 
 // 8. Wiring parity — both install paths register the hook on the context7 matcher (KIT-T069).
 {
-  const registers = (file) => {
-    const wiring = JSON.parse(readFileSync(join(ROOT, file), 'utf8'));
-    const entry = wiring.hooks.PostToolUse.find((e) => e.hooks.some((h) => h.command.includes('context7-ledger')));
-    return !!entry && new RegExp(entry.matcher).test('mcp__plugin_context7_context7__query-docs');
-  };
-  ok('wiring: the plugin registers context7-ledger on a matcher that hits context7 tools', registers('hooks/hooks.json'));
-  ok('wiring: the bootstrap settings register it too (KIT-T069 parity)', registers('user-config/settings.recommended.json'));
+  const hits = (entry) => !!entry && new RegExp(entry.matcher).test('mcp__plugin_context7_context7__query-docs');
+  const settings = JSON.parse(readFileSync(join(ROOT, 'user-config/settings.recommended.json'), 'utf8'));
+  ok('wiring: context7-ledger runs on a matcher that hits context7 tools', hits(WIRING_TABLE.find((w) => w.event === 'PostToolUse' && w.script === 'context7-ledger.mjs')));
+  ok('wiring: the bootstrap settings register it too (KIT-T069 parity)', hits(settings.hooks.PostToolUse.find((e) => e.hooks.some((h) => h.command.includes('context7-ledger')))));
 }
 
 for (const f of fixtures) { try { rmSync(f, { recursive: true, force: true }); } catch { /* best effort */ } }

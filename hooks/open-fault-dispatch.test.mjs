@@ -2,9 +2,9 @@
 // on the roster, no SendMessage resume and no questionnaire in the turn, blocks the stop once.
 // Run: node hooks/open-fault-dispatch.test.mjs
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOOKS, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { EVERY_TOOL, adopted, cleanup, hook, reporter, tmpDir, wiredFor } from './test-harness.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { LIVE_ROW_WINDOW_MS } from './lib/live-roster.mjs';
 import { openFaultReports } from './lib/open-fault-report.mjs';
@@ -110,7 +110,7 @@ try {
   const bareDir = tmpDir('open-fault-unadopted-');
   mkdirSync(join(bareDir, 'x'), { recursive: true });
   ok('negative control: an unadopted folder passes', stop(transcript(REPLY), bareDir).code === 0);
-  ok('wired into the Stop list', JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks.Stop.some((e) => e.hooks.some((h) => h.command.includes(GATE))));
+  ok('wired into the Stop list', wiredFor('Stop', GATE, EVERY_TOOL));
 } finally {
   cleanup();
 }

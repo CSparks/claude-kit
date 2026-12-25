@@ -162,6 +162,11 @@ fn rust_only() -> impl Iterator<Item = Wired> {
     RUST_ONLY.iter().map(|&(event, matcher, hook)| Wired { event, matcher, hook, rules_apart: false })
 }
 
+/// The lines of the table with those only Rust has, replaced and retired hooks included.
+pub fn every_line() -> impl Iterator<Item = Wired> {
+    wired().chain(rust_only())
+}
+
 /// Its work is done elsewhere or by nobody.
 fn has_left(hook: &str, subject: &str) -> bool {
     RETIRED.contains(&hook) || REPLACED.iter().any(|one| one.hook == hook && matches(one.tools, subject))
@@ -169,14 +174,13 @@ fn has_left(hook: &str, subject: &str) -> bool {
 
 /// The hooks that run on an event, in order. `subject` is the tool of a tool event and the source of a SessionStart.
 pub fn hooks_for(event: Event, subject: &str) -> Vec<Wired> {
-    let lines = wired().chain(rust_only());
-    lines.filter(|w| w.event == event && matches(w.matcher, subject) && !has_left(w.hook, subject)).collect()
+    every_line().filter(|w| w.event == event && matches(w.matcher, subject) && !has_left(w.hook, subject)).collect()
 }
 
 /// True for a hook that some event runs, under its own line.
 pub fn runs_somewhere(hook: &str) -> bool {
     let everywhere = |w: &Wired| w.matcher.split('|').all(|tool| has_left(w.hook, tool));
-    wired().chain(rust_only()).any(|w| w.hook == hook && !everywhere(&w))
+    every_line().any(|w| w.hook == hook && !everywhere(&w))
 }
 
 #[cfg(test)]

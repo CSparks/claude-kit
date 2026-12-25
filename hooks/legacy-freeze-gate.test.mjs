@@ -14,7 +14,7 @@ const { ok, done } = reporter('legacy-freeze-gate');
 const GATE = 'legacy-freeze-gate.mjs';
 
 try {
-  ok('wired for Write, Edit, NotebookEdit, Bash and PowerShell', wiredFor('PreToolUse', GATE, 'Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell'));
+  ok('wired for Write, Edit and NotebookEdit; the hand-write check judges the shell', wiredFor('PreToolUse', GATE, 'Write', 'Edit', 'NotebookEdit') && wiredFor('PreToolUse', 'hand-write-detect.mjs', 'Bash', 'PowerShell'));
 
   const repoWith = (config) => {
     const d = realpathSync.native(adopted(false));

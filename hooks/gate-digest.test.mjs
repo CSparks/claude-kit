@@ -2,10 +2,9 @@
 // gate definitions; a startup, resume or clear start prints nothing.
 // Run: node hooks/gate-digest.test.mjs
 
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ENV, HOOKS, cleanup, hook, reporter, repo } from './test-harness.mjs';
+import { ENV, HOOKS, cleanup, hook, reporter, repo, wiredTools } from './test-harness.mjs';
 import { GATES, gateDigest } from './lib/gate-protocol.mjs';
 import { RULE_BLOCK_TITLE, ruleBlockText } from './lib/rule-block.mjs';
 
@@ -47,9 +46,7 @@ try {
   ok('an entry two gates share is listed once, under the first', dedup.length === 2 && dedup[1].startsWith('one: shared-check:'));
   ok('control: a gate with no tagged check adds no line', gateDigest({ plain: { checks: [{ check: 'c', wants: ['x'], tokens: [] }] } }).length === 1);
 
-  const wiring = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8'));
-  const wired = wiring.hooks.SessionStart.find((e) => e.hooks.some((h) => h.command.includes('gate-digest.mjs')));
-  ok('it is wired on SessionStart with the compact matcher only', wired && wired.matcher === 'compact');
+  ok('it is wired on SessionStart with the compact matcher only', wiredTools('SessionStart', 'gate-digest.mjs').join() === 'compact');
 } finally {
   cleanup();
 }

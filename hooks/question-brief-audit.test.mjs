@@ -3,9 +3,9 @@
 // every call is audited once and recorded; misses are counted per session and project; real questionnaires from
 // groovegrid replay without a report. Run: node hooks/question-brief-audit.test.mjs
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOOKS, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { EVERY_TOOL, adopted, cleanup, hook, reporter, tmpDir, wiredFor } from './test-harness.mjs';
 import { auditStop } from './question-audit-harness.mjs';
 import { projectName } from './lib.mjs';
 import { auditedCalls, missesSince } from './lib/question-audits.mjs';
@@ -43,9 +43,7 @@ const record = (env, fn) => {
 };
 
 try {
-  const wired = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks;
-  const runs = (event, matcher) => (wired[event] || []).some((e) => (!matcher || e.matcher?.includes(matcher)) && e.hooks.some((h) => h.command.includes(AUDIT)));
-  ok('wired for PostToolUse on AskUserQuestion and as a Stop hook', runs('PostToolUse', 'AskUserQuestion') && runs('Stop'));
+  ok('wired for PostToolUse on AskUserQuestion and as a Stop hook', wiredFor('PostToolUse', AUDIT, 'AskUserQuestion') && wiredFor('Stop', AUDIT, EVERY_TOOL));
 
   ok('replay: the real Shift+click questionnaire (summary and call in one reply) is not reported', silent(post(asked('toolu_shift', SHIFT_BRIEF, SHIFT_QUESTIONS), 'toolu_shift', SHIFT_QUESTIONS)));
   ok('replay: the real gate-fix questionnaire is not reported', silent(post(asked('toolu_gate', GATE_BRIEF, GATE_QUESTIONS), 'toolu_gate', GATE_QUESTIONS)));

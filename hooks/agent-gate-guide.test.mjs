@@ -6,11 +6,11 @@
 // Run: node hooks/agent-gate-guide.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { adopted, cleanup, hook, identify, reporter, tmpDir } from './test-harness.mjs';
+import { EVERY_TOOL, adopted, cleanup, hook, identify, reporter, tmpDir, wiredFor } from './test-harness.mjs';
 import { BUILD_AND_MEASURE_FORM, BUILD_ROUTES, PROBE_ROUTE, TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 
@@ -57,7 +57,7 @@ try {
   execFileSync('git', ['init', '-q'], { cwd: bare, stdio: 'ignore' });
   const quiet = hook('subagent-gate-guide.mjs', { hook_event_name: 'SubagentStart', cwd: bare }, bare);
   ok('SubagentStart: an unadopted repo prints nothing', quiet.code === 0 && quiet.out.trim() === '');
-  ok('SubagentStart: hooks.json registers the hook', /"SubagentStart"[\s\S]*?subagent-gate-guide\.mjs/.test(readFileSync(script('hooks.json'), 'utf8')));
+  ok('SubagentStart: the hook is wired', wiredFor('SubagentStart', 'subagent-gate-guide.mjs', EVERY_TOOL));
 
   const grepBlock = hook('query-gate.mjs', { tool_name: 'Bash', tool_input: { command: 'cargo test 2>&1 | tail -3 && grep -n usePhysics crates/x/src/lib.rs' } }, repo).out;
   const qAt = grepBlock.indexOf('code usePhysics --dir crates/x/src/lib.rs');

@@ -7,22 +7,19 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ENV, HOOKS, adopted, cleanup, reporter, tmpDir } from './test-harness.mjs';
+import { WIRING_TABLE } from './wiring-table.mjs';
 import { ORIENT_BUDGET_BYTES } from './lib/orient-budget.mjs';
 import { RULE_BLOCK_TITLE, ruleBlockText } from './lib/rule-block.mjs';
 
 const { ok, done } = reporter('rules-start');
 const SOURCES = ['startup', 'resume', 'clear', 'compact'];
-const SCRIPT_AND_ARGS = /compat-run\.mjs"?\s+([a-z0-9-]+\.mjs)((?:\s+--[a-z-]+)*)/;
 const block = ruleBlockText();
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
 const copies = (text) => text.split(RULE_BLOCK_TITLE).length - 1;
 
-// Each SessionStart command the registration runs for `source`: [script, ...flags].
-const registered = (source) => JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks.SessionStart
-  .filter((group) => !group.matcher || new RegExp(`^(?:${group.matcher})$`).test(source))
-  .flatMap((group) => group.hooks.map((h) => SCRIPT_AND_ARGS.exec(h.command)))
-  .filter(Boolean)
-  .map((m) => [m[1], ...m[2].trim().split(/\s+/).filter(Boolean)]);
+const START = WIRING_TABLE.filter((w) => w.event === 'SessionStart');
+// Each hook the wiring runs for `source`: [script, ...flags].
+const registered = (source) => START.filter((w) => !w.matcher || w.matcher === source).map((w) => [w.script, ...w.args]);
 
 const launch = (args, source, cwd, env = {}) => {
   const r = spawnSync(process.execPath, [join(HOOKS, 'compat-run.mjs'), ...args], {
@@ -52,16 +49,16 @@ try {
   ok('an older registration (no --rules-apart) still gets the block whole from the orientation', old.includes(`${block}\n`));
   ok('an older registration still gets the block after a compaction from the digest', launch(['gate-digest.mjs'], 'compact', repo).trim().endsWith(block));
 
-  // KIT-T2166: a non-plugin install wires the start hooks as the plugin registration does.
-  const startFlags = (file, pattern) => new Map(JSON.parse(readFileSync(join(HOOKS, '..', file), 'utf8')).hooks.SessionStart
+  // KIT-T2166: a non-plugin install wires the start hooks as the wiring table does.
+  const settings = JSON.parse(readFileSync(join(HOOKS, '..', 'user-config/settings.recommended.json'), 'utf8'));
+  const recommended = new Map(settings.hooks.SessionStart
     .filter((group) => !group.matcher)
-    .flatMap((group) => group.hooks.map((h) => pattern.exec(h.command)))
+    .flatMap((group) => group.hooks.map((h) => /\/hooks\/([a-z0-9-]+\.mjs)"?((?:\s+--[a-z-]+)*)/.exec(h.command)))
     .filter(Boolean)
     .map((m) => [m[1], m[2].trim()]));
-  const plugin = startFlags('hooks/hooks.json', SCRIPT_AND_ARGS);
-  const recommended = startFlags('user-config/settings.recommended.json', /\/hooks\/([a-z0-9-]+\.mjs)"?((?:\s+--[a-z-]+)*)/);
-  const differing = [...recommended].filter(([script, flags]) => plugin.get(script) !== flags).map(([script]) => script);
-  ok(`the recommended settings pass each start hook the plugin's flags${differing.length ? ` (differing: ${differing.join(', ')})` : ''}`, differing.length === 0);
+  const wired = new Map(START.filter((w) => !w.matcher).map((w) => [w.script, w.args.join(' ')]));
+  const differing = [...recommended].filter(([script, flags]) => wired.get(script) !== flags).map(([script]) => script);
+  ok(`the recommended settings pass each start hook the wiring's flags${differing.length ? ` (differing: ${differing.join(', ')})` : ''}`, differing.length === 0);
   ok('the recommended settings wire the orientation and the rules message it leaves the block to', recommended.get('orient.mjs') === '--rules-apart' && recommended.has('rules-start.mjs'));
 
   const unbounded = tmpDir('rules-start-unbounded-');

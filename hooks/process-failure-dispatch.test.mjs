@@ -1,9 +1,9 @@
 // process-failure-dispatch (KIT-D168): a process-failure capture, or a process failure a gate filed itself (KIT-T1742),
 // with no Agent, Task or SendMessage call in the turn blocks the stop once. Run: node hooks/process-failure-dispatch.test.mjs
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOOKS, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { EVERY_TOOL, adopted, cleanup, hook, reporter, tmpDir, wiredFor } from './test-harness.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { recordFiling } from './lib/process-failure-filings.mjs';
 import { auditAsk } from './question-audit-harness.mjs';
@@ -50,7 +50,7 @@ try {
   ok('negative control: a subagent is exempt', stop(transcript(bash(CAPTURE, 'toolu_K')), { agent_id: 'a1b2c3d4e5f6a7b8c' }).code === 0);
   ok('negative control: stop_hook_active allows', stop(transcript(bash(CAPTURE, 'toolu_L')), { stop_hook_active: true }).code === 0);
   ok('fail-open on a missing transcript', stop('/no/such/file.jsonl').code === 0);
-  ok('wired into the Stop list', JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks.Stop.some((e) => e.hooks.some((h) => h.command.includes(GATE))));
+  ok('wired into the Stop list', wiredFor('Stop', GATE, EVERY_TOOL));
 
   const state = tmpDir('pfd-state-');
   process.env.CLAUDE_KIT_REAP_STAMP_DIR = state;

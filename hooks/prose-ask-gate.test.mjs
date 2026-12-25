@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ENV, HOOKS, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { ENV, EVERY_TOOL, HOOKS, adopted, cleanup, hook, reporter, tmpDir, wiredFor } from './test-harness.mjs';
 import { hasHardAsk, proseAskMatches, proseAsks } from './lib/prose-ask.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { activeSkill, brainstormingActive } from './lib/active-skill.mjs';
@@ -368,11 +368,7 @@ try {
   ok('fail-open on a payload whose last_assistant_message is not text', passed(stop(turn('Done.'), { last_assistant_message: { x: 1 } })));
   ok('fail-open on malformed stdin', spawnSync(process.execPath, [join(HOOKS, GATE)], { input: '{not json', cwd: d, encoding: 'utf8', env: ENV }).status === 0);
   ok('lib: proseAsks lists the matched sentences only', proseAsks('Fine. Should I go? Done.').length === 1 && proseAsks('').length === 0);
-  ok('wired into the Stop list, not SubagentStop', (() => {
-    const hooks = JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks;
-    const has = (event) => hooks[event].some((e) => e.hooks.some((h) => h.command.includes(GATE)));
-    return has('Stop') && !has('SubagentStop');
-  })());
+  ok('wired into the Stop list, not SubagentStop', wiredFor('Stop', GATE, EVERY_TOOL) && !wiredFor('SubagentStop', GATE, EVERY_TOOL));
 } finally {
   cleanup();
 }

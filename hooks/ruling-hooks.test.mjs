@@ -2,11 +2,12 @@
 // that rests in the inbox. Real groovegrid note texts, the real hooks, a throwaway adopted repo.
 // Run: node hooks/ruling-hooks.test.mjs
 
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { RULINGS_HEADER } from './lib/ruling-messages.mjs';
-import { ROOT, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { WIRING_TABLE } from './wiring-table.mjs';
+import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { REAL_RULINGS, seedInbox } from './inbox-rulings-fixtures.mjs';
 
 const { ok, done } = reporter('ruling-hooks');
@@ -53,8 +54,8 @@ try {
   ok('orient lists the un-promoted rulings under their own header with id and age', orient.out.includes(RULINGS_HEADER) && REAL_RULINGS.every((r) => orient.out.includes(r.file.replace(/\.md$/, ''))) && /\s\d+[hd]\s+note Song mode rulings/.test(orient.out));
   ok('negative control: an inbox with no ruling prints no rulings header', !hook('orient.mjs', { hook_event_name: 'SessionStart' }, adopted(false), ENV).out.includes(RULINGS_HEADER));
 
-  const hooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks.SessionStart.flatMap((g) => g.hooks.map((h) => h.command));
-  const at = (name) => hooks.findIndex((c) => c.includes(name));
+  const hooks = WIRING_TABLE.filter(({ event }) => event === 'SessionStart').map(({ script }) => script);
+  const at = (name) => hooks.indexOf(name);
   ok('orient runs before housekeeping, so the rulings precede the generic inbox count', at('orient.mjs') !== -1 && at('orient.mjs') < at('housekeeping.mjs'));
 } finally { cleanup(); }
 done();

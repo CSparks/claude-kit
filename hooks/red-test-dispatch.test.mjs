@@ -1,9 +1,9 @@
 // red-test-dispatch (KIT-T1484): a closing reply or a cap / t new capture that reports failing tests, with no Agent, Task or
 // SendMessage call in the turn, blocks the stop once. Run: node hooks/red-test-dispatch.test.mjs
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOOKS, adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
+import { EVERY_TOOL, adopted, cleanup, hook, reporter, tmpDir, wiredFor } from './test-harness.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { writeEntry } from './lib/red-by-design.mjs';
 import { explainsFix, redTestReports } from './lib/red-test-report.mjs';
@@ -125,7 +125,7 @@ try {
   mkdirSync(join(broken, '.ai', 'red-by-design'), { recursive: true });
   writeFileSync(join(broken, '.ai', 'red-by-design', 'junk.md'), 'not frontmatter at all\n');
   ok('control: an unreadable list exempts nothing', hook(GATE, { hook_event_name: 'Stop', session_id: `s${RUN}-${s++}`, transcript_path: transcript('The frontage census test is red by design.') }, broken).code === 2);
-  ok('wired into the Stop list', JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks.Stop.some((e) => e.hooks.some((h) => h.command.includes(GATE))));
+  ok('wired into the Stop list', wiredFor('Stop', GATE, EVERY_TOOL));
 } finally {
   cleanup();
 }

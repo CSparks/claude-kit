@@ -4,9 +4,9 @@
 // stop_hook_active print nothing.
 // Run: node hooks/successor-gate.test.mjs
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOOKS, adopted, cleanup, hook, reporter } from './test-harness.mjs';
+import { EVERY_TOOL, adopted, cleanup, hook, reporter, wiredFor } from './test-harness.mjs';
 
 const RUN = `${process.pid}-${Date.now()}`;
 const { ok, done } = reporter('successor-gate');
@@ -78,7 +78,7 @@ try {
   roster(retired());
   writeFileSync(join(d, '.claude-kit-ignore.yaml'), `successor:\n  - "${TICKET}"\n`);
   ok('.claude-kit-ignore.yaml glob over the ticket id excludes it', silent(stop()));
-  ok('wired into the Stop list', JSON.parse(readFileSync(join(HOOKS, 'hooks.json'), 'utf8')).hooks.Stop.some((e) => e.hooks.some((h) => h.command.includes('successor-gate.mjs'))));
+  ok('wired into the Stop list', wiredFor('Stop', 'successor-gate.mjs', EVERY_TOOL));
 } finally {
   cleanup();
 }

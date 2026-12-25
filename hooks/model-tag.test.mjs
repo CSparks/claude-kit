@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { formatAgentLine, agentRef } from './lib/agent-format.mjs';
 import { recordAgent, agentsPath, readAgents } from './lib.mjs';
 import { modelDisplay, resolveDispatchModel, tagDescription, stripModelTag, pinnedModel, latestAssistantModel } from './model-tag.mjs';
-import { aliasDisplay } from './test-harness.mjs';
+import { aliasDisplay, wiredFor } from './test-harness.mjs';
 
 const OPUS = aliasDisplay('opus');
 const SONNET = aliasDisplay('sonnet');
@@ -283,7 +283,7 @@ try {
       const entry = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes(needle)));
       return !!entry && /\bTask\b/.test(entry.matcher) && /\bAgent\b/.test(entry.matcher);
     };
-    ok('wiring: the plugin registers dispatch-label on Task|Agent', registers('hooks/hooks.json', 'dispatch-label'));
+    ok('wiring: dispatch-label runs on Task|Agent', wiredFor('PreToolUse', 'dispatch-label.mjs', 'Task', 'Agent'));
     ok('wiring: the bootstrap settings register it too (KIT-T069 parity)',
       registers('user-config/settings.recommended.json', 'dispatch-label'));
   }
