@@ -2,8 +2,7 @@
 
 use kit_base::clock::Clock;
 use kit_base::{jstext, Env};
-use kit_shell::inert::git_call_policy::git_allow_rule;
-use kit_shell::judges::delete_guidance::{DELETE_RULE, RESTORE_TREE_FORM};
+use kit_shell::judges::delete_guidance::RESTORE_TREE_FORM;
 use kit_store::agent_gate_guide::BASELINE_ROUTE;
 use kit_store::difficulty::{accepted_value_lines, tier_bands};
 use kit_store::dispatch::dispatch_broker::BROKER_OWNED_CHECK;
@@ -68,6 +67,9 @@ pub struct Gate {
 }
 
 const PROSE_ASK_WANTS: &str = "no closing reply says or implies that work waits on the maintainer (\"waiting on you\", \"your call\", \"up to you\", \"open for Chris\", \"which one is it\", \"want me to\", \"let me know\" ...) or closes on a question that offers named options (A/B/C, numbered, a stated pick) or opens \"Which ...?\", or carries a rollup heading with list items under it (\"Waiting on you:\", \"Needs your decision:\", \"Decisions for you:\"; each item is a decision for the questionnaire), unless a questionnaire reached him the same turn (Stop gate prose-ask, GG-D088): the block names the phrase and files a process-failure ticket; quoted words, code and past-tense descriptions pass";
+
+/// `BASELINE_ROUTE`'s heading and its two read-only ways; the rest is about who may stash.
+const BASELINE_READS: usize = 3;
 
 fn check(check: &'static str, wants: &[&str], tokens: &[&'static Token]) -> GateCheck {
     GateCheck { check, wants: wants.iter().map(|w| w.to_string()).collect(), tokens: tokens.to_vec(), digest_tokens: None, digest_form: None, digest_note: None }
@@ -187,20 +189,20 @@ fn question_gate() -> Gate {
 
 fn source_gate() -> Gate {
     let wants = vec![
-        "source changes through Edit and Write, which run the pre-write checks; a redirect, tee, sed -i, `node -e` or scratch script that writes a source file is refused".to_string(),
+        "source changes through Edit and Write, which run the pre-write checks; a shell command is not read to find what it writes (KIT-D219)".to_string(),
+        "before the call (check-id destructive-command) only these are refused, and only when running one would lose something or git cannot say what: git reset --hard; git clean -f; git checkout or git restore over uncommitted files; git stash drop or clear; a forced push; a recursive delete of files git cannot bring back (build output, temp and scratch folders pass). The block names what would be lost and the safe way".to_string(),
+        "after the call (check-id source-shell-write) the files that changed are compared: a hand-authored source file the command created, changed or deleted is reported however it was written, and commit-gate refuses a commit holding it until Edit or Write saves it again; git, cargo and other build tools, formatters and kit verbs pass".to_string(),
         "moving EXISTING lines between files (a file split) is the kit verb move-lines, not a script: move-lines <source> <ranges>=<dest> [<ranges>=<dest> ...] [--append] [--dry-run]; it moves the lines verbatim, refuses a result over the hard file-length limit and proves the move with an empty sorted line diff".to_string(),
         format!("looking at an older revision of a directory (a bisect) is the kit verb restore-tree, never `git checkout <rev> -- <dir>` (it leaves strays no shell delete may remove): {RESTORE_TREE_FORM}; it writes and removes only files git knows, refuses when an uncommitted change would be lost, and the hand-write check reads it as git restoring committed content"),
         "landing a BACKED-UP patch and its untracked files onto main (a framework reconciliation) is the kit verb land-patch, never `git apply` or `cp`: land-patch <patch> --include <pattern> [<pattern> ...] [--untracked-from <dir>] [--dry-run]; it checks the sha256 of every file against the backup manifest.txt, applies `git apply --3way` for the included paths only, copies the matching untracked files without overwriting, prints every conflict, and leaves a landing record so the hand-write check blames nothing".to_string(),
         "add the includes or imports of a new file afterwards with Edit, which judges it".to_string(),
-        DELETE_RULE.to_string(),
-        git_allow_rule(),
-        BASELINE_ROUTE.map(jstext::trim).join(" "),
+        BASELINE_ROUTE[..BASELINE_READS].iter().map(|line| jstext::trim(line)).collect::<Vec<_>>().join(" "),
         VENDOR_ROUTE.join(" "),
     ];
     Gate {
         name: "source",
         title: "Bash / PowerShell call that changes source",
-        hooks: strings(&["source-shell-gate (before the call)", "hand-write-detect (after the call)"]),
+        hooks: strings(&["destructive-gate (before the call)", "hand-write-detect (after the call)"]),
         reminder: None,
         checks: vec![GateCheck { wants, ..check(SOURCE_SHELL_CHECK, &[], &[]) }],
     }

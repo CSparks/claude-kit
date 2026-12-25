@@ -37,10 +37,9 @@ import { KEPT_SUMMARY_FIX } from './question-summary-kept.mjs';
 import { SUMMARY_KEPT_CHECK, SUMMARY_ONLY_CHECK } from './question-checks.mjs';
 import { SUMMARY_ONLY_RULE } from './question-summary-only.mjs';
 import { STANDALONE_RULE } from './question-standalone.mjs';
-import { DELETE_RULE, RESTORE_TREE_FORM } from './delete-guidance.mjs';
+import { RESTORE_TREE_FORM } from './delete-guidance.mjs';
 import { PATH_RESTORE_CHECK } from '../dispatch-path-restore.mjs';
 import { READONLY_ORDERS_CHECK } from '../dispatch-readonly-orders.mjs';
-import { GIT_ALLOW_RULE } from './git-call-policy.mjs';
 import { BASELINE_ROUTE } from './agent-gate-guide.mjs';
 import { VENDOR_ROUTE } from './vendor-route.mjs';
 import { READINESS_STANDARD } from './question-ready.mjs';
@@ -53,6 +52,8 @@ export const PROSE_ASK_CHECK = 'prose-ask';
 export const SOURCE_SHELL_CHECK = 'source-shell-write';
 
 const CHECK_COLUMN = 30;
+/** BASELINE_ROUTE's heading and its two read-only ways; the rest is about who may stash. */
+const BASELINE_READS = 3;
 const TAG_COLUMN = 60;
 const T = TOKENS;
 export const REPLY_DRY_RUN = 'q gates reply --draft <reply.txt> [--transcript <file>]';
@@ -124,17 +125,17 @@ export const GATES = {
   },
   source: {
     title: 'Bash / PowerShell call that changes source',
-    hooks: ['source-shell-gate (before the call)', 'hand-write-detect (after the call)'],
+    hooks: ['destructive-gate (before the call)', 'hand-write-detect (after the call)'],
     checks: [
       { check: SOURCE_SHELL_CHECK, wants: [
-        'source changes through Edit and Write, which run the pre-write checks; a redirect, tee, sed -i, `node -e` or scratch script that writes a source file is refused',
+        'source changes through Edit and Write, which run the pre-write checks; a shell command is not read to find what it writes (KIT-D219)',
+        'before the call (check-id destructive-command) only these are refused, and only when running one would lose something or git cannot say what: git reset --hard; git clean -f; git checkout or git restore over uncommitted files; git stash drop or clear; a forced push; a recursive delete of files git cannot bring back (build output, temp and scratch folders pass). The block names what would be lost and the safe way',
+        'after the call (check-id source-shell-write) the files that changed are compared: a hand-authored source file the command created, changed or deleted is reported however it was written, and commit-gate refuses a commit holding it until Edit or Write saves it again; git, cargo and other build tools, formatters and kit verbs pass',
         'moving EXISTING lines between files (a file split) is the kit verb move-lines, not a script: move-lines <source> <ranges>=<dest> [<ranges>=<dest> ...] [--append] [--dry-run]; it moves the lines verbatim, refuses a result over the hard file-length limit and proves the move with an empty sorted line diff',
         `looking at an older revision of a directory (a bisect) is the kit verb restore-tree, never \`git checkout <rev> -- <dir>\` (it leaves strays no shell delete may remove): ${RESTORE_TREE_FORM}; it writes and removes only files git knows, refuses when an uncommitted change would be lost, and the hand-write check reads it as git restoring committed content`,
         'landing a BACKED-UP patch and its untracked files onto main (a framework reconciliation) is the kit verb land-patch, never `git apply` or `cp`: land-patch <patch> --include <pattern> [<pattern> ...] [--untracked-from <dir>] [--dry-run]; it checks the sha256 of every file against the backup manifest.txt, applies `git apply --3way` for the included paths only, copies the matching untracked files without overwriting, prints every conflict, and leaves a landing record so the hand-write check blames nothing',
         'add the includes or imports of a new file afterwards with Edit, which judges it',
-        DELETE_RULE,
-        GIT_ALLOW_RULE,
-        BASELINE_ROUTE.map((line) => line.trim()).join(' '),
+        BASELINE_ROUTE.slice(0, BASELINE_READS).map((line) => line.trim()).join(' '),
         VENDOR_ROUTE.join(' '),
       ], tokens: [] },
     ],
