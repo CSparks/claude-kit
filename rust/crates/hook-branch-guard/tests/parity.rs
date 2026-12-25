@@ -1,0 +1,87 @@
+//! The port against hooks/branch-guard.mjs, and what its ordinary path costs.
+
+use hook_branch_guard::CHECK;
+use hook_core::testing::{TempDir, TestCall};
+use hook_core::{Answer, Budget};
+use hook_parity::{ready_cases, seeded_pair, Pair, Side};
+use serde_json::json;
+
+const WHO: [&str; 6] = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
+
+/// An adopted repo with a second local branch, a branch only its remote has and a remote URL.
+fn seed(side: &Side) {
+    side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+    side.write("repo/a.txt", "a\n");
+    side.git(&["add", "-A"]);
+    side.git(&[&WHO[..], &["commit", "-q", "-m", "start"]].concat());
+    side.git(&["branch", "side-line"]);
+    side.git(&["remote", "add", "origin", "https://example.test/owner/kit.git"]);
+    side.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    side.git(&["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+}
+
+#[test]
+fn the_shell_cases_answer_as_the_hook_does() {
+    let mut pair = seeded_pair();
+    // The launcher's refused marker is filed under each side's own repo path, so both states stay outside the fixtures.
+    let states = [TempDir::new("state-js"), TempDir::new("state-rs")];
+    for (side, state) in pair.sides.iter_mut().zip(&states) {
+        side.env.set("CLAUDE_KIT_TURN_STATE", &state.path(""));
+    }
+    let mut refused = 0;
+    for (number, case) in ready_cases().iter().enumerate() {
+        let report = pair.compare(CHECK, |side| case.payload(number + 1, "PreToolUse", side));
+        report.assert_passes();
+        refused += usize::from(report.javascript.status == 2);
+    }
+    assert!(refused > 0, "the hook refuses some ready case");
+}
+
+#[test]
+fn a_move_off_main_is_refused_as_the_hook_refuses_it() {
+    let cases = [
+        ("git switch side-line", 2),
+        ("git checkout side-line", 2),
+        ("git checkout -b new", 2),
+        ("git branch new", 2),
+        ("git worktree add ../w", 2),
+        ("git checkout main", 0),
+        ("git checkout -- a.txt", 0),
+        ("git branch -d side-line", 0),
+        ("echo git branch new", 0),
+        ("git branch new # [maintainer-asked-branch: make one]", 0),
+        ("git clone https://example.test/owner/kit.git ../again", 2),
+        ("git clone https://example.test/other/thing.git ../thing", 0),
+        ("git clone . ../copy", 2),
+    ];
+    let pair = Pair::new(seed);
+    for (command, status) in cases {
+        let report = pair.compare(CHECK, |side| {
+            json!({
+                "hook_event_name": "PreToolUse", "session_id": "S1", "cwd": side.repo, "tool_name": "Bash",
+                "tool_input": { "command": command },
+            })
+        });
+        assert_eq!(report.javascript.status, status, "{command}: {}", report.javascript.stderr);
+        report.assert_passes();
+    }
+}
+
+#[test]
+fn a_branch_only_a_remote_has_is_refused_without_starting_git() {
+    let dir = TempDir::new("branch-guard");
+    dir.write(".ai/config.yml", "");
+    dir.write(".git/HEAD", "ref: refs/heads/main\n");
+    dir.write(".git/config", "[core]\n\tbare = false\n");
+    dir.write(".git/objects/info/none", "");
+    dir.write(".git/refs/remotes/origin/theirs", "0000000000000000000000000000000000000000\n");
+    let run = |command: &str| {
+        let call = TestCall::new(json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": command } }))
+            .cwd(&dir.path(""));
+        call.assert_within(CHECK, Budget::ORDINARY).expect("runs")
+    };
+    assert!(run("git checkout theirs").refusal.is_some());
+    for command in ["ls -la", "git status", "cargo build", "git log --oneline"] {
+        assert_eq!(run(command), Answer::pass(), "{command}");
+    }
+}
