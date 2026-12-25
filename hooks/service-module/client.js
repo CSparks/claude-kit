@@ -1,10 +1,10 @@
 // Asks the hook service, or has its program answer the one event when no service can.
 //
-//   ask($, payload) -> { answer: { status, stdout, stderr }, notices }    what the event's hook lines would have ended with
+//   ask($, payload, signal) -> { answer: { status, stdout, stderr }, notices }    what the event's hook lines would have ended with
 //
 // A slow service is waited for. A dead one is started again by one event of the whole machine; the others wait for it. An event
 // that still reaches none starts one program, never more, which counts itself (rust/crates/hook-service/src/once.rs). `ask`
-// throws only when that program gave no answer either; a gate refuses then.
+// throws only when that program gave no answer either, a gate refuses then, and at once when `signal` aborts.
 
 import { opened } from './proof.js'
 import { sessionEnv } from './session-env.js'
@@ -15,6 +15,8 @@ const HTTP_OK = 200
 const LEAVING = 503
 /** Above the longest limit of a hook: the service ends its own checks before this. */
 const SERVICE_WAIT_MS = 300_000
+/** For all the services one event asks. With the program after them it stays below the 20 minutes Claude Code gives a hook. */
+const MOST_WAIT_MS = 600_000
 /** A dead service is known at once, as its port takes no connection; this one is for a machine under load. */
 const HEALTH_WAIT_MS = 30_000
 /** A sleep counts against the 10 s a hook has, a request does not. */
@@ -83,28 +85,30 @@ async function leaseOf($, { dir }) {
   return JSON.parse(await $.fs.read(`${dir}/service.json`).catch(() => 'null'))
 }
 
-/** One proved answer of the service the lease names. */
-async function request($, lease, path, { headers = {}, ...options }) {
+/** One proved answer of the service the lease names, waited for until `until` at the longest. */
+async function request($, lease, path, { headers = {}, timeoutMs, ...options }, until = Infinity) {
   const nonce = crypto.randomUUID()
-  const asked = $.http.fetch(`http://127.0.0.1:${lease.port}${path}`, { ...options, headers: { ...headers, 'x-kit-nonce': nonce } })
+  const left = until - (await $.clock.now())
+  if (left <= 0) throw new Unanswered('the hook service took too long', false)
+  const asked = $.http.fetch(`http://127.0.0.1:${lease.port}${path}`, { ...options, timeoutMs: Math.min(timeoutMs, left), headers: { ...headers, 'x-kit-nonce': nonce } })
   const { status, text } = await asked.catch(error => { throw new Unanswered(`no answer: ${error?.message ?? error}`, true) })
   if (status !== HTTP_OK) throw new Unanswered(`the hook service answered ${status}`, status === LEAVING)
   return opened(lease.token, nonce, text).catch(error => { throw new Unanswered(error.message, true) })
 }
 
-async function isWell($, lease) {
-  return request($, lease, '/health', { method: 'GET', timeoutMs: HEALTH_WAIT_MS })
+async function isWell($, lease, until) {
+  return request($, lease, '/health', { method: 'GET', timeoutMs: HEALTH_WAIT_MS }, until)
 }
 
-async function askService($, lease, event, body) {
+async function askService($, lease, event, body, until) {
   // The port may be another program's by now: the token and the event go out once it has proved itself.
-  await isWell($, lease)
+  await isWell($, lease, until)
   const answer = await request($, lease, `/event/${event}`, {
     method: 'POST',
     headers: { 'x-kit-token': lease.token, 'content-type': 'application/json' },
     body: JSON.stringify(body),
     timeoutMs: SERVICE_WAIT_MS,
-  })
+  }, until)
   if (!Number.isInteger(answer.status)) throw new Unanswered('the hook service gave no status', false)
   return answer
 }
@@ -122,7 +126,7 @@ async function claimStart($, { dir }) {
 }
 
 /** Another lease than the one of `failed`, as soon as there is one; or `{ start: true }` when this event is to start it. */
-async function successor($, place, failed, waited) {
+async function successor($, place, failed, waited, signal) {
   const other = async () => {
     const lease = await leaseOf($, place)
     return lease && lease.token !== failed?.token ? { lease } : undefined
@@ -134,13 +138,13 @@ async function successor($, place, failed, waited) {
     if (claim.isMine) {
       // A service that came up between the look and the claim had removed the claim before.
       const late = await other()
-      if (late) await $.fs.remove(`${place.dir}/start.claim`).catch(() => undefined)
+      if (late || signal?.aborted) await $.fs.remove(`${place.dir}/start.claim`).catch(() => undefined)
       return late ?? { start: true }
     }
     const now = await $.clock.now()
     waited.until ??= now + START_WAIT_MS
     if (claim.age > START_WAIT_MS || now >= waited.until) return {}
-    await $.clock.sleep(LOOK_EVERY_MS)
+    await $.clock.sleep(LOOK_EVERY_MS, { signal })
   }
 }
 
@@ -183,7 +187,26 @@ function keepStart({ hook_event_name, tool_use_id }, lease) {
   startedWith.set(tool_use_id, lease)
 }
 
-export async function ask($, payload) {
+const stopped = () => new Error('the turn was stopped')
+
+function goesOn(signal) {
+  if (signal?.aborted) throw stopped()
+}
+
+/** `work`, or a rejection as soon as `signal` aborts: a request cannot be taken back, but nobody waits for it. */
+function unlessStopped(signal, work) {
+  return new Promise((settle, fail) => {
+    signal?.addEventListener('abort', () => fail(stopped()), { once: true })
+    work.then(settle, fail)
+  })
+}
+
+export async function ask($, payload, signal) {
+  goesOn(signal)
+  return unlessStopped(signal, answerTo($, payload, signal))
+}
+
+async function answerTo($, payload, signal) {
   const place = await placeOf($)
   const body = { payload, env: await sessionEnv($), cwd: payload.cwd }
   let next = {}
@@ -192,12 +215,13 @@ export async function ask($, payload) {
   if (!isOff) {
     why = 'there is no service'
     const waited = {}
+    const until = (await $.clock.now()) + MOST_WAIT_MS
     next = { lease: await firstLease($, place, payload) }
     for (let asked = 0; asked < MOST_SERVICES; asked += 1) {
       const { lease } = next
       try {
         if (lease) {
-          const answer = await askService($, lease, payload.hook_event_name, body)
+          const answer = await askService($, lease, payload.hook_event_name, body, until)
           keepStart(payload, lease)
           return { answer, notices: untold(payload.session_id, [lease.notice]) }
         }
@@ -205,10 +229,12 @@ export async function ask($, payload) {
         why = String(error?.message ?? error)
         if (!error?.isGone) break
       }
-      next = await successor($, place, lease, waited)
+      goesOn(signal)
+      next = await successor($, place, lease, waited, signal)
       if (!next.lease) break
     }
   }
+  goesOn(signal)
   const answer = await askProgram($, place, body, why, Boolean(next.start))
   return { answer, notices: untold(payload.session_id, [isOff ? SWITCHED_OFF : withoutService(place), answer.notice]) }
 }

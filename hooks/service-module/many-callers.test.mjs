@@ -5,14 +5,13 @@
 //
 // It starts one program a caller at most at any time, and ends every service it started.
 
-import { createHmac, randomUUID } from 'node:crypto';
-import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ROOT, cleanup, project, reporter, tmpDir } from '../test-harness.mjs';
 import { ask } from './client.js';
-import { ENDS_ALONE, UNLABELLED, built, later, send, session, switchOff, workflow } from './test-session.mjs';
+import { ENDS_ALONE, UNLABELLED, built, callTool, later, send, session, standIn, switchOff, workflow } from './test-session.mjs';
 
 const { ok, done } = reporter('many-callers');
 const CALLERS = Number(process.argv[2]) || 4;
@@ -31,19 +30,6 @@ const SETTLE_MS = 5_000;
 const PROGRAM = built('hook-service');
 const cwd = project('required');
 const REFUSED = { status: 2, stdout: '', stderr: 'BLOCKED: Workflow script' };
-
-/** A service of this process: `on` answers `(request, response, reply)` or leaves it. */
-async function standIn(on) {
-  const token = randomUUID();
-  const server = createServer((asked, response) => {
-    asked.resume().on('end', () => on(asked, response, (value) => {
-      const json = JSON.stringify(value);
-      response.setHeader('connection', 'close').end(`${createHmac('sha256', token).update(`${asked.headers['x-kit-nonce']}\n${json}`).digest('hex')}\n${json}`);
-    }));
-  });
-  await new Promise((listening) => server.listen(0, '127.0.0.1', listening));
-  return { lease: { pid: process.pid, port: server.address().port, token, root: 'stand-in' }, close: () => { server.close(); server.closeAllConnections(); } };
-}
 
 function machine(lease) {
   const dir = tmpDir('kit-many-');
@@ -69,7 +55,7 @@ async function aSwap() {
   let [isOver, made, unjudged] = [false, 0, 0];
   const calling = sessions.map(async ({ $ }) => {
     while (!isOver) {
-      const { answer, ran } = await send('tool.call', $, workflow(UNLABELLED));
+      const { answer, ran } = await callTool($, workflow(UNLABELLED));
       made += 1;
       if (ran || !/BLOCKED: Workflow script/.test(answer.deny ?? '')) unjudged += 1;
     }
@@ -92,7 +78,7 @@ async function aSwap() {
 async function fortyAtOnce({ env }) {
   const sessions = Array.from({ length: CALLERS }, () => session({ env, id: randomUUID(), cwd }));
   const started = performance.now();
-  const answers = await Promise.all(sessions.map(({ $ }) => send('tool.call', $, workflow(UNLABELLED))));
+  const answers = await Promise.all(sessions.map(({ $ }) => callTool($, workflow(UNLABELLED))));
   return {
     ms: Math.round(performance.now() - started),
     judged: answers.filter(({ answer, ran }) => ran === 0 && /BLOCKED: Workflow script/.test(answer.deny ?? '')).length,
@@ -151,7 +137,7 @@ async function noServiceCanStart() {
   ok('cannot start: each session is told', first.told === CALLERS);
   const { $, log } = first.sessions[0];
   const lines = log.length;
-  await send('tool.call', $, workflow(UNLABELLED));
+  await callTool($, workflow(UNLABELLED));
   ok('cannot start: a session is told once', log.length === lines);
   const kept = readFileSync(join(place.place, 'fallbacks.jsonl'), 'utf8').trim().split('\n');
   ok('cannot start: each program is counted', kept.length === CALLERS + 1);
@@ -188,9 +174,9 @@ async function aNotice() {
   const one = await standIn((_, __, reply) => reply({ status: 0, stdout: '', stderr: '' }));
   const place = machine({ ...one.lease, notice: 'hook service: the kit copy abc did not take over' });
   const { $, log } = session({ env: place.env, id: 'noticed', cwd });
-  const first = await send('tool.call', $, workflow('return 1;'));
-  const second = await send('tool.call', $, workflow('return 1;'));
-  ok('a notice of the lease reaches the agent and the transcript once', /did not take over/.test(first.answer.context?.join('') ?? '') && !second.answer.context && log.length === 1);
+  const first = await callTool($, workflow('return 1;'));
+  const second = await callTool($, workflow('return 1;'));
+  ok('a notice of the lease reaches the agent and the transcript once', /did not take over/.test(first.classic.additionalContext?.join('') ?? '') && !second.classic.additionalContext && log.length === 1);
   one.close();
 }
 
@@ -202,7 +188,7 @@ async function anOldClaim() {
   const before = Date.now() / 1000 - 120;
   utimesSync(claim, before, before);
   const { $, runs } = session({ env: place.env, id: 'claims', cwd });
-  await send('tool.call', $, workflow(UNLABELLED));
+  await callTool($, workflow(UNLABELLED));
   for (let waited = 0; waited < OWN_TIME_MS && !existsSync(join(place.place, 'service.json')); waited += 50) await later(50);
   ok('a start given up long ago is taken in hand again', runs.join() === '--answer' && existsSync(join(place.place, 'service.json')) && !existsSync(claim));
   await switchOff(place.place);

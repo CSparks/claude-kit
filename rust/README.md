@@ -118,6 +118,12 @@ An event that reaches no service is answered by one run of `hook-service --answe
 in `~/.claude/claude-kit-hook-service` stops the service without moving `current`: each event then starts that one program.
 
 A session loads `hooks.json` and `hooks/service-module` once, so a change there needs a new session; a change of any hook does not.
+The exception is a tool that had no hook before: `hooks/service-module/wiring.js` lists the tools whose events are sent at all, and
+`hook-service/tests/module_events.rs` fails until it has the new one.
+
+`hooks/service-module/module.js` sends every event to the service. A tool call without an answer is refused; any other event goes on
+without its hooks and the transcript says so. When the person stops the turn, no hook is waited for. Where the module does not load, no
+kit hook runs at all: `loaded.mjs`, the one command in `hooks.json`, says that at the start of the session.
 
 ## What the hooks cost
 

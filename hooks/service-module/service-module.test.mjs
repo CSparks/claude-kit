@@ -12,8 +12,9 @@ import { HOOKS, ROOT, cleanup, hook, project, reporter, tmpDir } from '../test-h
 import { readAnswer } from './answer.js';
 import { opened } from './proof.js';
 import { sessionEnv } from './session-env.js';
-import { ENDS_ALONE, UNLABELLED, built, handlers, later, send, session as sessionOf, switchOff, workflow } from './test-session.mjs';
-import { ANSWERED, withModule } from './trial.mjs';
+import { ENDS_ALONE, UNLABELLED, built, callTool, handlers, later, send, session as sessionOf, switchOff, workflow } from './test-session.mjs';
+import { WIRING } from './trial.mjs';
+import { WIRED_TOOLS } from './wiring.js';
 
 const { ok, done } = reporter('service-module');
 const BUILT = built('hook-service');
@@ -30,9 +31,9 @@ const agentStart = { hook_event_name: 'SubagentStart', session_id: SESSION, agen
 /** `programs`: how many of the three events a program of its own may answer. */
 async function bothEvents(name, env, programs) {
   const { $, runs, log } = session(env);
-  const refused = await send('tool.call', $, workflow(UNLABELLED));
+  const refused = await callTool($, workflow(UNLABELLED));
   ok(`${name}: an unlabelled workflow is refused and does not run`, refused.ran === 0 && /BLOCKED: Workflow script/.test(refused.answer.deny ?? ''));
-  const passed = await send('tool.call', $, workflow('return 1;'));
+  const passed = await callTool($, workflow('return 1;'));
   ok(`${name}: a workflow without agents runs once`, passed.ran === 1 && passed.answer.output === 'done');
   const guide = await send('classic.SubagentStart', $, agentStart);
   ok(`${name}: a new agent gets the gate guide`, guide.ran === 1 && /STANDING RULES/.test(guide.answer.additionalContext?.join('') ?? ''));
@@ -79,7 +80,7 @@ async function theService() {
     ])).every((status) => status === FORBIDDEN));
 
     const live = session({ ...env, CLAUDE_KIT_LIVE: '1' });
-    await send('tool.call', live.$, workflow('return 1;'));
+    await callTool(live.$, workflow('return 1;'));
     const own = join(place, readdirSync(place).find((name) => name.startsWith('checkout-')) ?? 'none');
     for (let waited = 0; waited < START_WAIT_MS && !existsSync(join(own, 'service.json')); waited += 50) await later(50);
     ok('a working checkout has a service of its own and leaves the shared one alone', live.runs.join() === '--answer'
@@ -120,7 +121,7 @@ async function theImpostor() {
 /** A tool that throws, below a module whose service passed the call. */
 async function aFailingTool(env) {
   const failure = new Error('the tool failed');
-  const sent = await send('tool.call', session(env).$, workflow('return 1;'), async () => { throw failure; });
+  const sent = await callTool(session(env).$, workflow('return 1;'), { tool: async () => { throw failure; } });
   ok('a Workflow that fails is run once, and its own failure is what comes back', sent.ran === 1 && sent.answer.thrown === failure);
 }
 
@@ -138,10 +139,10 @@ async function noAnswer() {
   const dir = tmpDir('kit-no-service-');
   const env = { CLAUDE_KIT_HOOK_SERVICE_DIR: join(dir, 'lease'), CLAUDE_KIT_RUNTIME: join(dir, 'none') };
   const { $, log } = session(env, tmpDir('kit-no-plugin-'));
-  const call = await send('tool.call', $, workflow('return 1;'));
+  const call = await callTool($, workflow('return 1;'));
   ok('neither answers: the Workflow call is refused', call.ran === 0 && /check-id hook-service/.test(call.answer.deny ?? ''));
   const start = await send('classic.SubagentStart', $, agentStart);
-  ok('neither answers: a new agent starts, and the transcript says no hook ran', start.ran === 1 && log.some((line) => /no hook of SubagentStart ran/.test(line)));
+  ok('neither answers: a new agent starts, and the transcript says no hook ran', start.ran === 1 && log.some((line) => /no hook of this SubagentStart event ran/.test(line)));
 }
 
 function theAnswer() {
@@ -151,7 +152,7 @@ function theAnswer() {
   const throws = (answer) => { try { readAnswer(answer); return false; } catch { return true; } };
   ok('an answer that cannot be read throws', throws({}) && throws(null) && throws({ status: 0, stdout: '{ half' }));
   ok('changed input, context and notes are kept', JSON.stringify(readAnswer({ ...json({ systemMessage: 'm', hookSpecificOutput: { updatedInput: { a: 1 }, additionalContext: 'c' } }), stderr: 's' }))
-    === JSON.stringify({ context: ['c'], notes: ['m', 's'], input: { a: 1 } }));
+    === JSON.stringify({ context: ['c'], notes: ['m'], unseen: ['s'], input: { a: 1 } }));
 }
 
 /** Claude Code's own reading of the module: what it refuses here never loads. */
@@ -160,16 +161,18 @@ function theValidator() {
   mkdirSync(join(plugin, '.claude-plugin'));
   writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit-service-module', version: '0.0.1', description: 'the module alone' }));
   cpSync(join(HOOKS, 'service-module'), join(plugin, 'hooks', 'service-module'), { recursive: true });
-  writeFileSync(join(plugin, 'hooks', 'hooks.json'), JSON.stringify(withModule({ hooks: {} })));
+  writeFileSync(join(plugin, 'hooks', 'hooks.json'), JSON.stringify(WIRING));
   const ran = spawnSync('claude', ['plugin', 'validate', plugin], { encoding: 'utf8', shell: process.platform === 'win32' });
   if (ran.error || !/Validating|Validation/.test(ran.stdout)) return console.log('  not run: Claude Code\'s validator is not here');
   ok(`Claude Code accepts the module${ran.status ? `: ${ran.stdout}${ran.stderr}` : ''}`, ran.status === 0);
 }
 
 async function theLists() {
-  const handled = Object.entries(handlers).filter(([event]) => !/session\.?start/i.test(event))
-    .map(([event, { matcher }]) => `${event === 'tool.call' ? 'PreToolUse' : event.replace('classic.', '')} ${matcher}`);
-  ok('the module handles the events hooks.json leaves to it and no other', handled.sort().join() === ANSWERED.map((row) => `${row.event} ${row.matcher}`).sort().join());
+  const events = [...read(join(ROOT, 'rust/crates/hook-core/src/payload.rs')).matchAll(/Event::\w+ => "(\w+)"/g)].map((found) => found[1]);
+  const handled = Object.keys(handlers).filter((name) => name.startsWith('classic.')).map((name) => name.replace('classic.', ''));
+  ok('the module handles every event that hooks are wired to, and no other', events.length === 9 && handled.sort().join() === events.sort().join());
+  ok('it hears the tools hooks are wired to, and no other', Object.entries(WIRED_TOOLS).every(([event, tools]) => handlers[`classic.${event}`].tools?.join() === tools?.join())
+    && handlers['tool.call'].tools.join() === WIRED_TOOLS.PreToolUse.join());
 
   // Not a session's: the service's own settings, a name the compiler reads, and names the Rust code only sets or matches.
   const notSent = /^(KIT_HOOKS_|KIT_T\d|KIT_STOP_|KIT_COMPARE_|(CLAUDE_KIT_HOOK_SERVICE_DIR|GIT_OPTIONAL_LOCKS|GIT_TERMINAL_PROMPT|CARGO_MANIFEST_DIR)$)|_$/;
@@ -184,22 +187,16 @@ async function theLists() {
 }
 
 function theWiring() {
-  const launch = (script) => `node "\${CLAUDE_PLUGIN_ROOT}/hooks/compat-run.mjs" ${script}`;
-  const group = (command, matcher) => ({ ...(matcher && { matcher }), hooks: [{ type: 'command', command }] });
-  const wiring = { hooks: {
-    PreToolUse: [group(launch('build-wrap.mjs'), 'Bash|PowerShell'), group(launch('workflow-gate.mjs'), 'Workflow')],
-    SubagentStart: [group(launch('subagent-gate-guide.mjs')), group('node other.mjs')], SubagentStop: [group(launch('agent-roster.mjs'))],
-  } };
-  const { modules, hooks } = withModule(wiring);
-  const commands = Object.values(hooks).flat().flatMap((one) => one.hooks.map((line) => line.command.split(/[/ ]/).at(-1)));
-  ok('the module takes the place of the lines it answers for and no other', modules.length === 1 && commands.join() === 'build-wrap.mjs,other.mjs,agent-roster.mjs,loaded.mjs"');
+  const commands = Object.values(WIRING.hooks).flat().flatMap(({ hooks }) => hooks.map(({ command }) => command));
+  ok('hooks.json with the service names the module and the command that watches over it, no other', WIRING.modules.join() === './service-module/module.js'
+    && commands.join() === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/service-module/loaded.mjs"' && Object.keys(WIRING.hooks).join() === 'SessionStart' && !WIRING.hooks.SessionStart[0].matcher);
 }
 
 function theGuard() {
   const dir = tmpDir('kit-loaded-');
   const env = { CLAUDE_KIT_HOOK_SERVICE_DIR: dir };
   const silent = hook('service-module/loaded.mjs', { hook_event_name: 'SessionStart', session_id: 'gone' }, cwd, env);
-  ok('a session whose module did not load is told its gates are off', /KIT GATES OFF/.test(silent.out) && /Workflow call/.test(silent.out));
+  ok('a session whose module did not load is told its gates are off', /KIT GATES OFF/.test(JSON.parse(silent.out).systemMessage) && /no kit hook runs/.test(JSON.parse(silent.out).hookSpecificOutput.additionalContext));
   writeFileSync(join(dir, 'loaded', 'here'), '');
   ok('a session whose module loaded is told nothing', hook('service-module/loaded.mjs', { hook_event_name: 'SessionStart', session_id: 'here' }, cwd, env).out === '');
   ok('a later start of that session needs a sign of its own', !existsSync(join(dir, 'loaded', 'here')));

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// SessionStart command: says loudly when the hooks module did not load, for then its events reach no hook. The module leaves
+// SessionStart command: says loudly when the hooks module did not load, for then no kit hook runs at all. The module leaves
 // `<service folder>/loaded/<session id>` at every start of a session; the file is removed here, so each start needs its own. A
-// module that stops working later is not seen here.
+// module that stops working later is not seen here, and nothing is said where Claude Code runs no hooks of any kind.
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -36,7 +36,7 @@ mkdirSync(dir, { recursive: true });
 if (await appears(join(dir, session_id))) {
   rmSync(join(dir, session_id), { force: true });
 } else {
-  const text = "KIT GATES OFF: the kit's in-process hooks module did not load in this session, so no kit hook judges a Workflow call or briefs a new agent. Start a new session; if it repeats, report it as a kit bug.";
+  const text = "KIT GATES OFF: the kit's in-process hooks module did not load in this session, so no kit hook runs: no tool call, commit or questionnaire is checked, no agent is briefed, and the end of a turn passes no gate. Start a new session; if it repeats, report it as a kit bug.";
   process.stdout.write(JSON.stringify({ systemMessage: text, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${text} Tell the maintainer before any other work.` } }));
 }
 for (const name of readdirSync(dir)) {

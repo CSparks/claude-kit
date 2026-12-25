@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeF
 import { basename, join } from 'node:path';
 
 import { ENV, ROOT, cleanup, project, reporter, tmpDir } from '../hooks/test-harness.mjs';
-import { ENDS_ALONE, UNLABELLED, later, send, session, switchOff, workflow } from '../hooks/service-module/test-session.mjs';
+import { ENDS_ALONE, UNLABELLED, callTool, later, send, session, switchOff, workflow } from '../hooks/service-module/test-session.mjs';
 import { alive } from './runtime-publish-guard.mjs';
 import { currentRuntime, publishRuntime } from './runtime-publish.mjs';
 import { PROGRAM_PACKAGES, requiredPrograms } from './publish-programs.mjs';
@@ -36,7 +36,7 @@ const { $, runs, log } = session({ env, id: 'handover', cwd });
 const calls = { made: 0, unjudged: 0 };
 /** One Workflow call a gate has to refuse. */
 async function call() {
-  const { answer, ran } = await send('tool.call', $, workflow(UNLABELLED));
+  const { answer, ran } = await callTool($, workflow(UNLABELLED));
   calls.made += 1;
   if (ran || !/BLOCKED: Workflow script/.test(answer.deny ?? '')) calls.unjudged += 1;
 }

@@ -1,24 +1,43 @@
-// What a hook run printed, `{ status, stdout, stderr }`, as the answer of a hooks module. The service and the fallback print
-// the same form a command hook does. Anything of another form throws, so the caller's failure path answers.
+// What a hook run printed, `{ status, stdout, stderr }`, as the answer of a hooks module. The service and its program print the
+// form a command hook does, and each part reaches whom it reaches there. An answer of another form, and one that says the event
+// could not be read, throws: nothing judged the event then.
+
+import { NO_CONTEXT, PLAIN_IS_CONTEXT } from './wiring.js'
 
 const REFUSED = 2
+const UNREAD = '(check-id hook-input)'
+/** What the service says of its own running, as opposed to a warning of a check. */
+const OF_THE_SERVICE = /^hook service: .*/gm
 
-function documentOf(stdout) {
-  const text = String(stdout ?? '').trim()
-  if (!text.startsWith('{')) return {}
-  return JSON.parse(text)
-}
+const isDocument = text => text.startsWith('{')
 
-/** `{ refusal?, context, notes, input? }`: why the call is refused, texts for the agent, texts for the transcript, changed input. */
-export function readAnswer(answer) {
+/**
+ * `{ refusal?, stop?, context, notes, unseen, input? }`: why the event is refused; why the session is to stop; texts for the
+ * agent, for the person, for the debug log; changed input.
+ */
+export function readAnswer(answer, event) {
   if (!Number.isInteger(answer?.status)) throw new Error('the hook run gave no status')
-  const { status, stdout, stderr = '' } = answer
-  if (status === REFUSED) return { refusal: stderr || 'BLOCKED: a check refused this and gave no reason.', context: [], notes: [] }
-  const said = documentOf(stdout)
+  const { status, stderr = '' } = answer
+  const stdout = String(answer.stdout ?? '').trim()
+  if (status === REFUSED) {
+    if (stderr.includes(UNREAD)) throw new Error(stderr.trim())
+    return { refusal: stderr || 'BLOCKED: a check refused this and gave no reason.', context: [], notes: [], unseen: [stdout].filter(Boolean) }
+  }
+
+  const said = isDocument(stdout) ? JSON.parse(stdout) : {}
   const output = said.hookSpecificOutput ?? {}
-  const notes = [said.systemMessage, stderr].filter(Boolean)
-  const context = output.additionalContext ? [output.additionalContext] : []
-  const stops = output.permissionDecision === 'deny' || output.permissionDecision === 'ask' || said.decision === 'block' || said.continue === false
-  const refusal = stops ? output.permissionDecisionReason || said.reason || said.stopReason || 'BLOCKED: a check refused this.' : undefined
-  return { refusal, context, notes, input: output.updatedInput }
+  const plain = isDocument(stdout) ? '' : stdout
+  const context = [PLAIN_IS_CONTEXT.includes(event) && plain, output.additionalContext].filter(Boolean)
+  const isHeard = !NO_CONTEXT.includes(event)
+  // A crash is told to the person whole. A warning of a run that passed reaches nobody, as with a command hook.
+  const told = status ? [stderr.trim()] : (stderr.match(OF_THE_SERVICE) ?? [])
+  const refuses = output.permissionDecision === 'deny' || output.permissionDecision === 'ask' || said.decision === 'block'
+  return {
+    refusal: refuses ? output.permissionDecisionReason || said.reason || 'BLOCKED: a check refused this.' : undefined,
+    stop: said.continue === false ? said.stopReason || 'a check stopped the session' : undefined,
+    context: isHeard ? context : [],
+    notes: [said.systemMessage, ...told].filter(Boolean),
+    unseen: [!PLAIN_IS_CONTEXT.includes(event) && plain, !status && stderr.trim(), ...(isHeard ? [] : context)].filter(Boolean),
+    input: output.updatedInput,
+  }
 }
