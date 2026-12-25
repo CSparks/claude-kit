@@ -13,6 +13,22 @@ use serde_json::json;
 
 const TAGS: &str = "[difficulty: medium; systems=2 root=area proof=numeric ref=yes coupling=own context=m] [prior-work-checked: none]";
 
+/// A checkout with a broker section and no daemon: the broker's reader asks git which files are tracked.
+#[test]
+fn a_brokered_checkout_is_counted() {
+    let sides = world::pair(&|side| side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\nbroker:\n  repos:\n    - name: root\n      path: .\n"));
+    let side = &sides[1];
+    let prompt = format!("[job: build] {TAGS} [paths: src/laps.rs] fix KIT-T9002. Leave it compiling.");
+    let input = json!({ "subagent_type": "claude-kit:implementer", "description": "[Sonnet 5.6] laps", "model": "sonnet", "prompt": prompt });
+    let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": "budget", "cwd": side.repo, "tool_input": input });
+    let call = || side.env.iter().fold(TestCall::new(payload.clone()).cwd(&side.repo).kit_root(&kit_root()).now_ms(world::now_ms()), |call, (name, value)| call.env(name, value));
+    for turn in ["first", "second"] {
+        let asked = call().build();
+        let _ = Check::run(CHECK, &asked);
+        println!("brokered, {turn} launch: {} programs", asked.env.starts() + asked.env.shared_starts());
+    }
+}
+
 #[test]
 fn an_ordinary_launch_starts_no_program() {
     let sides = world::pair(&|_| {});

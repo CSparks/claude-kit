@@ -32,8 +32,11 @@ fn the_difficulty_check() {
     };
     check(vec![
         stamped("no assessment", "[job: build] fix the lap counter.", &["dispatch-difficulty"], &[]),
-        stamped("assessed", "[job: build] [difficulty: extreme; systems=9 root=unknown proof=visual ref=no coupling=shared context=l] rework.", &[], &[]),
     ]);
+    let sonnet = with(with(call(CLEAN), "model", json!("sonnet")), "description", json!("[Sonnet 5.6] do it"));
+    check(vec![case("assessed", sonnet, &[], &["dispatch-difficulty", "dispatch-job"])
+        .on(|side| side.write("late.jsonl", "{\"timestamp\":\"2999-01-01T00:00:00Z\"}\n"))
+        .payload(json!({ "transcript_path": "%DIR%/late.jsonl" }))]);
 }
 
 #[test]

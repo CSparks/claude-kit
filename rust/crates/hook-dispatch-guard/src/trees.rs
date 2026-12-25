@@ -60,7 +60,7 @@ pub(crate) fn register_writer_dispatch(facts: &Facts) {
 /// is left unread.
 fn brokered(tree: &str) -> bool {
     let file = jspath::join(Style::native(), &[tree, ".ai", "config.yml"]);
-    std::fs::read_to_string(file).is_ok_and(|text| text.lines().any(|line| line.starts_with("broker:")))
+    std::fs::read_to_string(file).is_ok_and(|text| text.lines().any(|line| line.trim_start_matches(['"', '\'', '{']).starts_with("broker")))
 }
 
 pub(crate) fn broker_owned_check(facts: &Facts) -> Option<String> {
