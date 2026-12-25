@@ -11,6 +11,7 @@ pub mod agents;
 pub mod budget;
 mod built;
 pub mod comments;
+pub mod concerns;
 pub mod cost;
 pub mod decision_facts;
 pub mod decisions;
@@ -37,10 +38,6 @@ pub mod worktree;
 pub const CHECK: &dyn Check = &Orient { facts: &kit_background_facts::SHARED };
 
 const NAME: &str = "orient";
-/// What has no Rust reader yet.
-pub const NOT_CHECKED: &str = "!! NOT CHECKED by this orientation: the concern list (a search of the code). \
-Never read an absent section as empty.";
-
 /// Every file a start reads, the database among them, and no program.
 pub const BUDGET: Budget = Budget { ms: 500, starts: 0 };
 
@@ -156,7 +153,6 @@ pub fn sections(ctx: &mut Ctx) {
     ruled::section(ctx);
     signed::section(ctx);
     notices::red_by_design(ctx);
-    ctx.out.push(NOT_CHECKED.to_string());
     settled::identity(ctx);
     decisions::identity(ctx);
     worktree::section(ctx);

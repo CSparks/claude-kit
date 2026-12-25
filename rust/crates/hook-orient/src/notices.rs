@@ -10,12 +10,12 @@ use kit_store::dispatch::inbox_rulings::unpromoted_rulings;
 use kit_store::dispatch::ruling_messages::orient_block;
 use kit_store::questions::bill_of_work::bill_of_work_lines;
 use kit_store::questions::red_by_design::{age_days, read_entries, STALE_DAYS};
-use kit_store::questions::uat_day::orient_line;
+use kit_store::questions::uat_day::{orient_line, uat_root};
 use kit_store::registry::{read_registry, registry_path};
 
 use crate::budget::starts_block;
 use crate::facts::broker;
-use crate::{clip, comments, store_lists, Ctx};
+use crate::{clip, comments, concerns, store_lists, Ctx};
 
 pub mod alerts;
 pub mod composed;
@@ -73,7 +73,8 @@ pub fn header(ctx: &mut Ctx) {
 }
 
 pub fn uat(ctx: &mut Ctx) {
-    let line = orient_line(&tree_changes::turns_of(ctx.call), &ctx.root, ctx.call.clock.now_ms);
+    let root = uat_root(&ctx.root, &ctx.call.env);
+    let line = orient_line(&tree_changes::turns_of(ctx.call), &root, ctx.call.clock.now_ms);
     if !line.is_empty() {
         ctx.out.push(if starts_block(&line) { line } else { format!("--- {line}") });
     }
@@ -110,6 +111,7 @@ pub fn warnings(ctx: &mut Ctx) {
     store_lists::kit_bugs(ctx);
     ctx.out.extend(broker.into_iter().flat_map(|(found, _)| found.no_daemon));
     comments::asked_again(ctx);
+    concerns::section(ctx);
     store_lists::directives(ctx);
 }
 

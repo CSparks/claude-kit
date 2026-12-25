@@ -3,7 +3,7 @@
 mod common;
 
 use common::Fixture;
-use hook_orient::{cost, notices};
+use hook_orient::{concerns, cost, notices};
 use hook_parity::node;
 use serde_json::json;
 
@@ -84,6 +84,26 @@ fn the_cost_line_counts_the_files_the_harness_inlines() {
         &json!({ "orient": orient, "root": fixture.dir.path("repo"), "home": fixture.dir.path("home"), "kit": fixture.dir.path("kit") }),
     );
     assert_eq!(json!(line), javascript);
+}
+
+/// Two programs, one after the other.
+#[test]
+fn what_a_game_does_beside_its_framework_is_listed_once_it_is_known() {
+    let fixture = Fixture::new("lines-concerns");
+    fixture.git(&["init", "-q"]);
+    fixture.dir.write("kit/frameworks/fw.md", "---\nname: fw\ntitle: fw\ndetect:\n  submodule: fw\n  paths:\n    - fw/rust\n---\nbody\n");
+    let script = "export const concernBlock = async (root) => ['--- FRAMEWORK OWNS THIS: moved ---', `  noise in ${root.split(/[\\\\/]/).pop()}`];\n";
+    fixture.dir.write("kit/scripts/concern-check.mjs", script);
+    let section = |facts| {
+        let call = fixture.call().kit_root(&fixture.dir.path("kit")).build();
+        let mut ctx = hook_orient::Ctx::new(&call, facts);
+        concerns::section(&mut ctx);
+        ctx.out
+    };
+    assert_eq!(section(&common::NEVER), Vec::<String>::new(), "a project with no framework");
+    fixture.dir.write("repo/fw/rust/.keep", "");
+    assert!(section(&common::NOW)[0].starts_with("--- FRAMEWORK OWNS THIS: not checked yet"));
+    assert_eq!(section(&common::NOW), ["--- FRAMEWORK OWNS THIS: moved (checked under a minute ago) ---", "  noise in repo", ""]);
 }
 
 #[test]

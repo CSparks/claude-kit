@@ -2,7 +2,7 @@ use std::process::Command;
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::Check;
-use hook_orient::{budget, decisions, records, work, Ctx, Orient, CHECK, NOT_CHECKED};
+use hook_orient::{budget, decisions, records, work, Ctx, Orient, CHECK};
 use hook_parity::node;
 use kit_background_facts::{Facts, Job};
 use kit_store::cache;
@@ -71,7 +71,6 @@ fn a_start_prints_the_record_and_starts_no_program() {
     ] {
         assert!(text.contains(wanted), "no {wanted:?} in {text}");
     }
-    assert!(NOT_CHECKED.starts_with("!! "), "it is a block the fitter never cuts");
     assert_eq!(CHECK.name(), "orient");
 }
 
