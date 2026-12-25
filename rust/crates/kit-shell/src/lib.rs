@@ -5,6 +5,7 @@ pub mod backtick_span;
 pub mod command_lead;
 pub mod command_leads;
 pub mod data_command;
+pub mod folder_moves;
 pub mod git_subcommand;
 pub mod hits;
 pub mod inert;
