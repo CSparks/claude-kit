@@ -9,6 +9,7 @@ use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::message_file_owner::record_file_write;
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use kit_base::paths;
 use kit_broker::slots::build_write_hold::{note_edit_landed, HoldContext};
 use kit_shell::judges::shell_snapshot::content_hash_of;
@@ -46,6 +47,9 @@ impl Check for ToolWriteRecord {
 
 fn record(call: &Call, file: &str) {
     let abs = jspath::resolve(Style::native(), &call.cwd, &[file]);
+    if !is_local(&abs, Style::native()) {
+        return;
+    }
     let root = paths::git_root_of_file(&abs, &call.env);
     let session = call.payload.session_id();
     let writer = writer_id(session, &call.agent());

@@ -11,6 +11,7 @@ use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_file_rules::broken_crates::{left_broken_note, repairs_own_broken_crate, LeftBroken, Markers};
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use kit_base::repo_fs::head_commit;
 use kit_base::paths;
 use kit_broker::builds::batch_refusal::{note_batch_refusal, refused_earlier_in_batch};
@@ -79,7 +80,7 @@ impl Check for HolderBeat {
             return Ok(Answer::pass());
         }
         let file = jspath::resolve(Style::native(), &call.cwd, &[file]);
-        if paths::is_store_path(&file) {
+        if !is_local(&file, Style::native()) || paths::is_store_path(&file) {
             return Ok(Answer::pass());
         }
         let tree = paths::git_root_of_file(&file, &call.env);

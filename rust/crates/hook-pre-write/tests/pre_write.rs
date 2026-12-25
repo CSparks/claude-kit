@@ -130,6 +130,25 @@ fn only_source_code_is_judged_for_magic_numbers() {
     assert!(answer.is_refusal());
 }
 
+/// The exclusions of a file are worked out once, not once a line.
+#[test]
+fn a_long_stylesheet_is_judged_within_the_budget_and_its_markers_hold() {
+    let temp = TempDir::new("pre-write-long");
+    let repo = repo(&temp);
+    let mut text = ".a { color: red; }\n".repeat(6000);
+    text.push_str("// claude-kit-ignore-start magic-numbers\na { top: 9001px; }\nb { top: 9001px; }\nc { top: 9001px; }\n// claude-kit-ignore-end\n");
+    let file = temp.path("repo/long.scss");
+    let write = |text: &str| call(&temp, &repo, "Write", &file, json!({ "content": text }));
+    let started = std::time::Instant::now();
+    let answer = write(&text).run(CHECK).unwrap();
+    let took = started.elapsed();
+    assert!(!answer.is_refusal(), "{:?}", answer.refusal);
+    assert!(took.as_millis() < CHECK.budget().ms.into(), "{took:?}");
+    text.push_str("d { top: 9002px; }\ne { top: 9002px; }\nf { top: 9002px; }\n");
+    let refused = write(&text).run(CHECK).unwrap().refusal.expect("refused");
+    assert!(refused.contains("9002px used 3") && !refused.contains("9001px"), "{refused}");
+}
+
 /// A deliberate difference from the JavaScript: the path is classified as the file it leads to.
 #[test]
 fn a_climb_out_of_a_vendored_folder_is_judged() {

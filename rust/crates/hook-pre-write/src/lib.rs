@@ -15,9 +15,10 @@ mod seed_choice;
 mod style;
 mod unchecked;
 
-use std::cell::OnceCell;
-use std::collections::HashSet;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
@@ -31,7 +32,7 @@ use kit_broker::builds::broker_hand_edit::{hand_edit_warning, HandEdit};
 use kit_shell::source_path::is_temp_path;
 use kit_store::config::legacy_dir;
 use kit_store::dispatch::limits::{file_length_verdict, FILE_HARD, FILE_SOFT, OVERSIZED_NET_GROWTH_ALLOWED};
-use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded, rel_for_glob};
+use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded, rel_for_glob, Excluded};
 use kit_store::frameworks::turn_writes::{record_submodule_activity, record_turn_write};
 use kit_store::registry::{read_registry, registry_path};
 use kit_store::tool_writes::{record_predicted_write, writer_id};
@@ -114,6 +115,7 @@ impl Check for PreWrite {
             root: String::new(),
             git_root: String::new(),
             post: OnceCell::new(),
+            exclusions: RefCell::default(),
             said: String::new(),
             context: None,
         };
@@ -141,6 +143,7 @@ struct Gate<'a> {
     root: String,
     git_root: String,
     post: OnceCell<PostEdit>,
+    exclusions: RefCell<HashMap<String, Rc<Excluded>>>,
     /// What the hook has written to standard error.
     said: String,
     context: Option<String>,
@@ -151,21 +154,40 @@ impl Gate<'_> {
         self.post.get_or_init(|| post_edit(&self.abs, &self.input, &self.content, self.readable))
     }
 
+    /// What the ignore file and the markers exclude from a check, worked out once.
+    fn excluded(&self, id: &str) -> Rc<Excluded> {
+        if let Some(known) = self.exclusions.borrow().get(id) {
+            return known.clone();
+        }
+        let found = Rc::new(self.read_exclusions(id));
+        self.exclusions.borrow_mut().insert(id.to_string(), found.clone());
+        found
+    }
+
+    fn read_exclusions(&self, id: &str) -> Excluded {
+        let whole = Excluded { whole_file: true, ..Excluded::default() };
+        if path_excluded(&self.root, id, self.file) {
+            return whole;
+        }
+        let mut found = marker_excluded_lines(&self.content, id);
+        if found.whole_file {
+            return whole;
+        }
+        let post = self.post();
+        let after = marker_excluded_lines(&post.text, id);
+        if let Some(offset) = post.offset {
+            found.lines.extend(after.lines.iter().filter_map(|line| line.checked_sub(offset)));
+        }
+        Excluded { whole_file: after.whole_file, ..found }
+    }
+
     fn excluded_file(&self, id: &str) -> bool {
-        path_excluded(&self.root, id, self.file)
-            || marker_excluded_lines(&self.content, id).whole_file
-            || marker_excluded_lines(&self.post().text, id).whole_file
+        self.excluded(id).whole_file
     }
 
     fn excluded_at(&self, id: &str, line: usize) -> bool {
-        if self.excluded_file(id) || self.added.as_ref().is_some_and(|added| !added.contains(&line)) {
-            return true;
-        }
-        if marker_excluded_lines(&self.content, id).lines.contains(&line) {
-            return true;
-        }
-        let post = self.post();
-        post.offset.is_some_and(|offset| marker_excluded_lines(&post.text, id).lines.contains(&(offset + line)))
+        let excluded = self.excluded(id);
+        excluded.whole_file || self.added.as_ref().is_some_and(|added| !added.contains(&line)) || excluded.lines.contains(&line)
     }
 
     fn footer(&self, id: &str) -> String {

@@ -1,12 +1,19 @@
 //! The rendered text of JSX is copy, not code (hooks/lib/jsx-text.mjs): every text child is blanked, newlines and
 //! length kept. An element that never closes, or a `<` that opens none, is left whole.
 
+use std::collections::HashSet;
+
 const BEFORE_ELEMENT: &str = "(,=:?&|{[;>";
 const WORD_BEFORE_ELEMENT: [&str; 4] = ["return", "default", "yield", "else"];
+/// Elements and template strings inside one another; a deeper element is left whole.
+const MAX_DEPTH: usize = 200;
 
 struct Walk {
     src: Vec<char>,
     ranges: Vec<(usize, usize)>,
+    /// Where a `<` was read as an element and none closed: each is read once.
+    unclosed: HashSet<usize>,
+    depth: usize,
 }
 
 impl Walk {
@@ -28,8 +35,10 @@ impl Walk {
         while j < self.src.len() && self.at(j) != quote {
             if self.at(j) == '\\' {
                 j += 2;
-            } else if quote == '`' && self.at(j) == '$' && self.at(j + 1) == '{' {
+            } else if quote == '`' && self.at(j) == '$' && self.at(j + 1) == '{' && self.depth < MAX_DEPTH {
+                self.depth += 1;
                 j = self.code(j + 2, true);
+                self.depth -= 1;
             } else {
                 j += 1;
             }
@@ -96,6 +105,19 @@ impl Walk {
 
     /// The index just past the element opening at `i`, `None` when it never closes; its text ranges are noted.
     fn element(&mut self, i: usize) -> Option<usize> {
+        if self.depth >= MAX_DEPTH || self.unclosed.contains(&i) {
+            return None;
+        }
+        self.depth += 1;
+        let end = self.read_element(i);
+        self.depth -= 1;
+        if end.is_none() {
+            self.unclosed.insert(i);
+        }
+        end
+    }
+
+    fn read_element(&mut self, i: usize) -> Option<usize> {
         let n = self.src.len();
         let mut j = i + 1;
         while j < n && self.at(j) != '>' {
@@ -135,9 +157,9 @@ impl Walk {
 }
 
 pub fn blank_jsx_text(source: &str) -> String {
-    let mut walk = Walk { src: source.chars().collect(), ranges: Vec::new() };
+    let mut walk = Walk { src: source.chars().collect(), ranges: Vec::new(), unclosed: HashSet::new(), depth: 0 };
     walk.code(0, false);
-    let Walk { mut src, ranges } = walk;
+    let Walk { mut src, ranges, .. } = walk;
     for (from, to) in ranges {
         let to = to.min(src.len());
         for c in src.iter_mut().take(to).skip(from).filter(|c| !matches!(c, '\n' | '\r')) {
@@ -145,4 +167,30 @@ pub fn blank_jsx_text(source: &str) -> String {
         }
     }
     src.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blank_jsx_text;
+    use std::time::{Duration, Instant};
+
+    /// Longer than any file takes, short of the gate's limit.
+    const AT_ONCE: Duration = Duration::from_secs(2);
+
+    #[test]
+    fn a_file_of_generic_arrows_is_read_at_once() {
+        let source = "function f() { const g = <T,>(v: T) => v; return g({}); }\n".repeat(400);
+        let started = Instant::now();
+        assert_eq!(blank_jsx_text(&source), source);
+        assert!(started.elapsed() < AT_ONCE, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_deep_nesting_ends_and_an_ordinary_one_is_blanked() {
+        for deep in ["<a>".repeat(2_000), "`${".repeat(2_000), "<a b={".repeat(2_000)] {
+            assert_eq!(blank_jsx_text(&deep), deep);
+        }
+        let nested = format!("x = {}text{};", "<a>".repeat(60), "</a>".repeat(60));
+        assert_eq!(blank_jsx_text(&nested), nested.replace("text", "    "));
+    }
 }

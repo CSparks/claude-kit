@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_edit_rules::legacy::under_legacy;
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use kit_base::paths::{adopted, git_root_of_file};
 use kit_store::config::legacy_dir;
 use kit_store::exclusions::{exclude_footer, path_excluded};
@@ -110,6 +111,9 @@ impl Check for LegacyFreeze {
         let Some(file) = ["file_path", "notebook_path", "path"].iter().find_map(|key| text(key).filter(|v| !v.is_empty())) else {
             return Ok(Answer::pass());
         };
+        if !is_local(&jspath::resolve(Style::native(), &call.cwd, &[file]), Style::native()) {
+            return Ok(Answer::pass());
+        }
         let env = &call.env;
         let root = git_root_of_file(file, env);
         let dir = if adopted(&root) { legacy_dir(&root) } else { String::new() };
