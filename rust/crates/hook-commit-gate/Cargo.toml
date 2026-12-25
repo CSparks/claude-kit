@@ -1,0 +1,23 @@
+[package]
+name = "hook-commit-gate"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hook-core = { path = "../hook-core" }
+hook-dispatch-rules = { path = "../hook-dispatch-rules" }
+hook-file-rules = { path = "../hook-file-rules" }
+hook-pre-write = { path = "../hook-pre-write" }
+tree-changes = { path = "../tree-changes" }
+kit-base.workspace = true
+kit-shell.workspace = true
+kit-store.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+hook-hand-write-detect = { path = "../hook-hand-write-detect" }
+hook-parity = { path = "../hook-parity" }
+hook-shell-writes = { path = "../hook-shell-writes" }
+hook-tool-write-record = { path = "../hook-tool-write-record" }

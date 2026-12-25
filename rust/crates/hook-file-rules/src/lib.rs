@@ -12,6 +12,7 @@ pub mod crate_checks;
 pub mod crate_folder_gate;
 pub mod data_repo;
 pub mod doc_tree;
+pub mod git_refs;
 pub mod gitlinks;
 pub mod message_file_owner;
 pub mod push_pins;
