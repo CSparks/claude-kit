@@ -1,5 +1,5 @@
 //! A commit of a file that Rust source embeds, judged from what each source was last seen to embed. Each test starts
-//! at most 60 git calls, all of them waited for.
+//! at most 150 git calls, all of them waited for.
 
 use hook_commit_gate::{EmbedList, CHECK};
 use hook_core::testing::TEST_NOW_MS;
@@ -48,8 +48,26 @@ fn a_commit_before_the_list_is_ready_is_judged_as_strictly() {
     repo.write("data.txt", "y\n");
     repo.git(&["add", "--", "data.txt"]);
     assert!(refused(&repo), "a committed source");
-    repo.git(&["config", "submodule.recurse", "true"]);
-    assert!(refused(&repo), "whatever the repo sets for git grep");
+    for (name, value) in [("submodule.recurse", "true"), ("color.ui", "always"), ("grep.fullName", "true"), ("core.quotePath", "false")] {
+        repo.git(&["config", name, value]);
+        assert!(refused(&repo), "{name} set in the repo");
+    }
+    repo.write("src/lib.rs", "fn f() {}\n");
+    repo.commit();
+    repo.write("data.txt", "z\n");
+    repo.git(&["add", "--", "data.txt"]);
+    assert!(!refused(&repo));
+    for hidden in ["--assume-unchanged", "--skip-worktree"] {
+        repo.git(&["update-index", hidden, "src/lib.rs"]);
+        repo.write("src/lib.rs", EMBED);
+        assert!(refused(&repo), "a source with {hidden} is read from the work tree");
+        repo.write("src/lib.rs", "fn f() {}\n");
+    }
+    repo.write("src/lib.rs", EMBED);
+    for rule in ["src/lib.rs", "src/"] {
+        repo.write(".gitignore", &format!("target/\n{rule}\n"));
+        assert!(refused(&repo), "a tracked source counts though {rule} is ignored");
+    }
     assert!(!std::path::Path::new(&repo.dir.path("cache")).exists(), "nothing was listed by a commit");
 }
 

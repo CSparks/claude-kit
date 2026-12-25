@@ -116,13 +116,15 @@ fn naming(repo: &Repo, files: &[String], mut sources: Vec<FileStat>) -> Vec<File
     if names.len() > NAMES_ASKED {
         return sources;
     }
-    let mut args = vec!["grep", "-l", "-F", "--untracked", "--no-recurse-submodules"];
+    let mut args = vec!["grep", "-l", "-F", "--untracked", "--no-recurse-submodules", "--no-color"];
     args.extend(names.iter().flat_map(|name| ["-e", name]));
     args.extend(["--", "*.rs"]);
     let ran = run_program(&Program { program: "git", args: &args, cwd: repo.root, env: repo.env, stdin: None, limit_ms: Some(GREP_LIMIT_MS) });
-    if matches!(ran.ending, Ending::Exited(Some(0 | NONE_FOUND))) {
+    // The search passes over a tracked source that an ignore rule names, so each of those is read.
+    let ignored = repo.lines(&["ls-files", "--cached", "--ignored", "--exclude-standard", "--", "*.rs"]);
+    if let (Ending::Exited(Some(0 | NONE_FOUND)), Ok(ignored)) = (ran.ending, ignored) {
         let out = String::from_utf8_lossy(&ran.stdout);
-        let found: HashSet<&str> = out.lines().collect();
+        let found: HashSet<&str> = out.lines().chain(ignored.iter().map(String::as_str)).collect();
         sources.retain(|source| found.contains(source.path.as_str()));
     }
     sources
