@@ -1,8 +1,8 @@
 //! The checkouts one writer's crate edits and cargo checks can sit in (hooks/lib/check-roots.mjs).
 
-use kit_base::exec::git_try;
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, Env};
+use kit_base::paths::superproject_of;
+use kit_base::Env;
 
 use crate::js::pattern;
 
@@ -17,12 +17,11 @@ fn same_dir(a: &str, b: &str) -> bool {
 pub fn outermost_root(root: &str, env: &Env) -> String {
     let mut top = root.to_string();
     for _ in 0..MAX_DEPTH {
-        let up = git_try(&["rev-parse", "--show-superproject-working-tree"], &top, env);
-        let above = if up.ok { jstext::trim(&up.out) } else { "" };
-        if above.is_empty() || same_dir(above, &top) {
+        let above = superproject_of(&top, env);
+        if above.is_empty() || same_dir(&above, &top) {
             break;
         }
-        top = above.to_string();
+        top = above;
     }
     top
 }

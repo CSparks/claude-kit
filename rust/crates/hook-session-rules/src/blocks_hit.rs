@@ -32,9 +32,15 @@ pub struct Block {
     pub line: String,
 }
 
-fn rows(transcript: &str) -> Vec<Value> {
+/// The rows whose line holds `word`, every row for "".
+fn rows_with(word: &str, transcript: &str) -> Vec<Value> {
     let Ok(bytes) = std::fs::read(transcript) else { return Vec::new() };
-    String::from_utf8_lossy(&bytes).split('\n').filter_map(|line| kit_base::jsjson::parse(line).ok()).collect()
+    let text = String::from_utf8_lossy(&bytes);
+    text.split('\n').filter(|line| line.contains(word)).filter_map(|line| kit_base::jsjson::parse(line).ok()).collect()
+}
+
+fn rows(transcript: &str) -> Vec<Value> {
+    rows_with("", transcript)
 }
 
 fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -72,7 +78,7 @@ fn spoken(block: &Value) -> Option<&str> {
 
 /// Each kit hook refusal in the agent's transcript, oldest first.
 pub fn kit_blocks(transcript: &str) -> Vec<Block> {
-    rows(transcript)
+    rows_with("hook error", transcript)
         .iter()
         .flat_map(content_of)
         .filter(|block| text_of(block, "type") == "tool_result")

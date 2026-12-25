@@ -91,13 +91,15 @@ fn concurrent_writers_keep_every_path_in_the_session_ledger() {
 #[test]
 fn a_submodule_and_its_superproject_are_both_check_trees() {
     let env = Env::from_process();
-    let sub = repo(&env, "roots-sub");
-    put(&sub, "README.md", "f\n");
-    git(&env, &sub, &["add", "-A"]);
-    git(&env, &sub, &["commit", "-qm", "init"]);
     let parent = repo(&env, "roots-parent");
-    git(&env, &parent, &["submodule", "add", "-q", &sub, "rapid-game"]);
     let inner = format!("{parent}/rapid-game");
+    fs::create_dir_all(&inner).unwrap();
+    git(&env, &inner, &["init", "-q"]);
+    git(&env, &inner, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    let head = git_try(&["rev-parse", "HEAD"], &inner, &env).out;
+    // What `git submodule add` leaves in the parent; that command alone can take half a minute.
+    git(&env, &parent, &["update-index", "--add", "--cacheinfo", &format!("160000,{},rapid-game", head.trim())]);
+    put(&parent, ".gitmodules", "[submodule \"rapid-game\"]\n\tpath = rapid-game\n");
     assert_eq!(slashed(&outermost_root(&inner, &env)), slashed(&parent));
     assert_eq!(slashed(&outermost_root(&parent, &env)), slashed(&parent));
     assert_eq!(check_trees(&inner, &env).len(), 2);
