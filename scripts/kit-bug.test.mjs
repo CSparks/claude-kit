@@ -122,17 +122,19 @@ await test('q on an unknown query files a gap and says so', () => {
   const r = script('q.mjs', ['frobnicate', 'KIT-T1'], store, env);
   assert.equal(r.code, 1);
   assert.match(r.err, /unknown query 'frobnicate'.*Filed as KIT-T\d+ \(kit-bug\)/);
-  assert.ok(tickets().some((n) => /verb:frobnicate/.test(read(n))));
+  assert.ok(tickets().some((n) => /^kit-bug-shape: q-gap:verb$/m.test(read(n))));
+  assert.ok(!tickets().some((n) => /frobnicate/.test(n + read(n))), 'the ticket is public: it holds nothing that was typed');
   const n = tickets().length;
   script('q.mjs', ['frobnicate', 'again'], store, env);
   assert.equal(tickets().length, n, 'a repeat dedups');
 });
 
 await test('q on an unsupported flag files a gap and exits 1', () => {
-  const r = script('q.mjs', ['open', '--bogus-flag'], store, env);
+  const r = script('q.mjs', ['open', 'zzsecret', '--bogus-flag'], store, env);
   assert.equal(r.code, 1);
   assert.match(r.err, /does not take --bogus-flag.*Filed as KIT-T\d+/);
-  assert.ok(tickets().some((n) => /flag:open:--bogus-flag/.test(read(n))));
+  assert.ok(tickets().some((n) => /^kit-bug-shape: q-gap:flag:open$/m.test(read(n))));
+  assert.ok(!tickets().some((n) => /bogus-flag|zzsecret/.test(n + read(n))));
 });
 
 await test('q code answers a wrongly written flag with the right one and files nothing (KIT-T2309)', () => {
@@ -181,14 +183,15 @@ await test('q with supported flags files nothing', () => {
 
 const repo = tmpDir('game-');
 const post = (tool, input, response) => hook('search-telemetry.mjs', { tool_name: tool, tool_input: input, tool_response: response, session_id: 's' }, repo, env);
-await test('a grep right after an empty q on overlapping terms files a gap with both commands', async () => {
+await test('a grep right after an empty q on overlapping terms files a gap that names the verb and no term', async () => {
   const { execFileSync } = await import('node:child_process');
   execFileSync('git', ['init', '-q'], { cwd: repo });
   const n = tickets().length;
   post('Bash', { command: 'node q.mjs fts sleepwake rings' }, { stdout: '(no results)\n' });
   post('Bash', { command: 'rg -t rust sleepwake crates' }, { stdout: 'x' });
   assert.equal(tickets().length, n + 1);
-  assert.ok(tickets().some((n2) => /grep-after-empty-q:fts/.test(read(n2)) && /sleepwake/.test(read(n2))));
+  assert.ok(tickets().some((n2) => /grep-after-empty-q:fts/.test(read(n2))));
+  assert.ok(!tickets().some((n2) => /sleepwake/.test(n2 + read(n2))));
 });
 await test('a q code miss that prints only the not-indexed hint still counts as empty for the grep that follows (KIT-T749)', () => {
   const n = tickets().length;

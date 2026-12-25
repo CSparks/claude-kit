@@ -461,7 +461,7 @@ async function unknownFlagRows(cmd, args, unknown, root) {
   const { reportGap, flagHint, valueFormHint } = await import('./q-gap.mjs');
   const hint = flagHint(cmd, unknown[0]) || valueFormHint(unknown[0], flagForm);
   if (hint) return [{ loc: '', text: `q ${cmd} does not take ${unknown[0]}. ${hint}` }];
-  const gap = reportGap({ shape: `flag:${cmd}:${unknown[0]}`, title: `'${cmd}' has no ${unknown[0]} flag`, detail: `q ${cmd} ${args.join(' ')}`, project: basename(root) });
+  const gap = reportGap({ verb: cmd, project: basename(root) });
   return [{ loc: '', text: `q ${cmd} does not take ${unknown.join(' ')}.${gap ? ` Filed as ${gap.id} (kit-bug) — do not fall back to grep.` : ''} To search for text that starts with a dash: q code -- <text>.` }];
 }
 

@@ -48,7 +48,17 @@ export function unsupportedFlags(cmd, args) {
   return args.filter((a) => /^--[a-z][a-z-]*$/.test(String(a)) && !GLOBAL_FLAGS.has(a) && !known.includes(a));
 }
 
-/** File (or recur) the gap; returns { id } or null. */
-export function reportGap({ shape, title, detail, project }) {
-  return fileKitBug({ shape: `q-gap:${shape}`, title: `q gap: ${title}`, detail, project });
+const INDEX_VERBS = ['code', 'sym', 'file'];
+
+/** `word` when it is a verb of q, else ''. Another first word may be a search term. */
+export const knownVerb = (word) => (INDEX_VERBS.includes(word) || Object.hasOwn(VERB_FLAGS, word) ? word : '');
+
+/** What every gap ticket says of the query: kit tickets are public. */
+export const UNSAID = "What was typed is not in this public ticket: see the project's search log on that machine.";
+
+/** Files (or recurs) a flag `verb` does not take, or with no verb a verb q does not have; returns { id } or null. */
+export function reportGap({ verb = '', project }) {
+  const known = knownVerb(verb);
+  const [shape, title] = known ? [`flag:${known}`, `'${known}' was given a flag it does not take`] : ['verb', 'a query verb q does not have'];
+  return fileKitBug({ shape: `q-gap:${shape}`, title: `q gap: ${title}`, detail: UNSAID, project });
 }

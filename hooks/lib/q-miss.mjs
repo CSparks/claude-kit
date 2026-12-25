@@ -54,11 +54,12 @@ export async function noteSearch(root, row, response, project) {
   if (!sameTerms(state.terms, `${row.pattern} ${row.queryText || ''}`)) { writeTurnState(root, { ...state, calls }, SLOT); return null; }
   writeTurnState(root, {}, SLOT);
   const { fileKitBug } = await import('../../scripts/kit-bug.mjs');
-  const verb = state.cmd.split(' ')[1] || 'query';
+  const { knownVerb, UNSAID } = await import('../../scripts/q-gap.mjs');
+  const verb = knownVerb(state.cmd.split(' ')[1]) || 'query';
   return fileKitBug({
     shape: `q-gap:grep-after-empty-q:${verb}`,
     title: `q gap: a grep followed an empty q ${verb} for the same terms`,
-    detail: `q: ${state.cmd}  then  ${row.kind}: ${row.pattern}`,
+    detail: UNSAID,
     project,
   });
 }

@@ -476,7 +476,7 @@ async function main() {
       process.stderr.write(`q: '${cmd}' does not take ${badFlags[0]}. ${hint}\n`);
       process.exit(1);
     }
-    const gap = reportGap({ shape: `flag:${cmd}:${badFlags[0]}`, title: `'${cmd}' has no ${badFlags[0]} flag`, detail: `q ${cmd} ${args.join(' ')}`, project: basename(cwdRoot) });
+    const gap = reportGap({ verb: cmd, project: basename(cwdRoot) });
     process.stderr.write(`q: '${cmd}' does not take ${badFlags.join(' ')}.${gap ? ` Filed as ${gap.id} (kit-bug) for the kit team — do not fall back to grep.` : ''}
 `);
     process.exit(1);
@@ -552,8 +552,7 @@ async function main() {
 export function runCli() {
   return main().catch((e) => {
     const msg = e && e.message ? e.message : String(e);
-    const unknown = /^unknown query '([^']*)'/.exec(msg);
-    const gap = unknown ? reportGap({ shape: `verb:${unknown[1]}`, title: `unknown query '${unknown[1]}'`, detail: `q ${process.argv.slice(2).join(' ')}`, project: basename(process.cwd()) }) : null;
+    const gap = /^unknown query '/.test(msg) ? reportGap({ project: basename(process.cwd()) }) : null;
     process.stderr.write('q: ' + msg + (gap ? ` Filed as ${gap.id} (kit-bug) for the kit team — do not fall back to grep.` : '') + '\n');
     process.exit(1);
   });
