@@ -1,0 +1,21 @@
+[package]
+name = "hook-pre-write"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hook-core = { path = "../hook-core" }
+hook-edit-rules = { path = "../hook-edit-rules" }
+hook-file-rules = { path = "../hook-file-rules" }
+tree-changes = { path = "../tree-changes" }
+kit-base.workspace = true
+kit-broker.workspace = true
+kit-shell.workspace = true
+kit-store.workspace = true
+fancy-regex.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+hook-parity = { path = "../hook-parity" }
