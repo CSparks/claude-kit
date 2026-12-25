@@ -11,6 +11,8 @@ import { join } from 'node:path';
 const BACKSLASH = String.fromCharCode(92);
 const TEST_FILE = /\.test\.mjs$/;
 const SKIPPED_DIRS = new Set(['node_modules', '.git', 'target', '.cache', 'frameworks']);
+// Tests of the retired JavaScript hooks: kept for reference, run by name only.
+const RETIRED = 'hooks/legacy/';
 
 function tracked(root) {
   const out = execFileSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 });
@@ -28,5 +30,5 @@ function walk(root, dir = '') {
 
 export function discoverTests(root) {
   const files = existsSync(join(root, '.git')) ? tracked(root) : walk(root);
-  return [...new Set(files.map((f) => f.split(BACKSLASH).join('/')))].sort();
+  return [...new Set(files.map((f) => f.split(BACKSLASH).join('/')))].filter((f) => !f.startsWith(RETIRED)).sort();
 }

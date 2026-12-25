@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readLadder } from '../scripts/dispatch-ladder.mjs';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { WIRING_TABLE } from './wiring-table.mjs';
 
 const SECONDS_PER_DAY = 86400;
@@ -22,6 +23,7 @@ const SECONDS_PER_DAY = 86400;
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const HOOKS = join(ROOT, 'hooks');
 export const SCRIPTS = join(ROOT, 'scripts');
+export { hookFile } from './legacy/lib/hook-file.mjs';
 export const fixtures = [];
 
 // The display an alias must get: family and minor of the id the capability table maps it to (the table moves at each
@@ -52,7 +54,7 @@ export const wiredTools = (event, script) => WIRING_TABLE
 export const wiredFor = (event, script, ...tools) => tools.every((tool) => wiredTools(event, script).includes(tool));
 
 export function hook(name, payload, cwd, extraEnv) {
-  const r = spawnSync(process.execPath, [join(HOOKS, name)], {
+  const r = spawnSync(process.execPath, [hookFile(name)], {
     input: JSON.stringify(payload), cwd, encoding: 'utf8', env: { ...ENV, ...extraEnv },
   });
   return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };

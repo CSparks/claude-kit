@@ -35,15 +35,15 @@ const runner = (root, args = [], env = {}) => spawnSync(process.execPath, [RUNNE
 test('every git-tracked *.test.mjs is in the manifest, including files the old chain never ran', () => {
   const tracked = execFileSync('git', ['ls-files', '*.test.mjs'], { cwd: KIT, encoding: 'utf8' }).split('\n').filter(Boolean).sort();
   const manifest = discoverTests(KIT);
-  assert.deepEqual(tracked.filter((f) => !manifest.includes(f)), []);
-  for (const orphan of ['hooks/agent-reconcile.test.mjs', 'hooks/lib/frameworks.test.mjs', 'hooks/license-guard.test.mjs', 'scripts/capability-research.test.mjs', 'scripts/t-refresh.test.mjs']) {
+  assert.deepEqual(tracked.filter((f) => !manifest.includes(f) && !f.startsWith('hooks/legacy/')), []);
+  for (const orphan of ['hooks/agent-reconcile.test.mjs', 'hooks/lib/frameworks.test.mjs', 'scripts/capability-research.test.mjs', 'scripts/t-refresh.test.mjs']) {
     assert.ok(manifest.includes(orphan), `${orphan} is run`);
   }
   assert.equal(new Set(manifest).size, manifest.length, 'no file twice');
 });
 
-test('an exported tree (no .git) is walked: tests found, node_modules and frameworks skipped', () => {
-  const root = fixtureRoot({ 'a/one.test.mjs': '', 'b.test.mjs': '', 'node_modules/x/dep.test.mjs': '', 'frameworks/f/other.test.mjs': '', 'notes.md': '' });
+test('an exported tree (no .git) is walked: tests found, node_modules, frameworks and the retired hooks skipped', () => {
+  const root = fixtureRoot({ 'a/one.test.mjs': '', 'hooks/legacy/old.test.mjs': '', 'b.test.mjs': '', 'node_modules/x/dep.test.mjs': '', 'frameworks/f/other.test.mjs': '', 'notes.md': '' });
   assert.deepEqual(discoverTests(root), ['a/one.test.mjs', 'b.test.mjs']);
 });
 
