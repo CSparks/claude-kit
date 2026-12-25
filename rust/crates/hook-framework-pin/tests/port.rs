@@ -133,7 +133,7 @@ impl World {
 
     /// The JavaScript's report of the same repo, with no fetch.
     fn javascript(&self, root: &str) -> String {
-        let hook = format!("{}/hooks/framework-pin.mjs", kit_root().replace('\\', "/"));
+        let hook = format!("{}/hooks/legacy/framework-pin.mjs", kit_root().replace('\\', "/"));
         let done = Command::new("node")
             .arg(hook)
             .current_dir(root)

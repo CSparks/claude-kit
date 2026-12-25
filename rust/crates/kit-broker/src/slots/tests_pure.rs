@@ -73,7 +73,7 @@ fn wait_state_answers_as_the_javascript_answers() {
         "0123456789012345678901234567890123456789012345678901234567890123456789",
     ];
     let theirs = node(
-        "const m = await import('./hooks/lib/broker-wait-state.mjs');\n\
+        "const m = await import('./hooks/legacy/lib/broker-wait-state.mjs');\n\
          console.log(JSON.stringify(input.map((t) => [m.waitSlot(t), m.jobId({ words: t.split(' ') }), m.digest(t), m.neverStarted(t), m.hasJobId(t)])));",
         &json!(texts),
     );

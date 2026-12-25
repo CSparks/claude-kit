@@ -5,7 +5,6 @@ use std::process::{Command, Stdio};
 
 use hook_core::merge::{merge, Row};
 use hook_core::riders::RIDERS;
-use hook_core::testing::TempDir;
 use hook_core::{strictness, wiring, Event, Outcome};
 use serde_json::{json, Map, Value};
 

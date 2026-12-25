@@ -1,7 +1,7 @@
 # The hook system in Rust
 
-One resident service answers the Claude Code hook events; the hooks are ported from `hooks/*.mjs` (KIT-D216, KIT-T2283).
-The JavaScript hooks stay in force until the Rust ones give the same answers.
+One resident service answers the Claude Code hook events; the hooks are ported from JavaScript (KIT-D216, KIT-T2283).
+The old scripts lie in `hooks/legacy/` for reference and for the parity tests; those a kit script still loads are in `hooks/`.
 
 ## Crates
 
@@ -88,7 +88,7 @@ ticket. No upward dependency and no copy of a function in two crates.
    file is kept across events with `kit_base::file_memo::FileMemo`.
 8. **Test with `hook_core::testing`:** `TestCall` starts with an empty environment and a clock that stands still, `TempDir` cleans up
    after itself. `TestCall::assert_within(CHECK, CHECK.budget())` fails when an ordinary event costs more. Port the cases of
-   `hooks/<name>.test.mjs`, then `cargo test -p hook-<name> -j 2`.
+   `hooks/legacy/<name>.test.mjs` (or `hooks/`), then `cargo test -p hook-<name> -j 2`.
 
 A library file that several hooks share goes to one crate of its own, never into two hooks. A hook that joins the service's list
 (`hook-service/src/hooks.rs`) is run on the ordinary events of `hook-service/tests/whole_events.rs`, on which its budget is proved: add

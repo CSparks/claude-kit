@@ -1,11 +1,11 @@
-// Runs hooks/query-gate.mjs on every case, one hook process each, and writes what it ended with.
+// Runs hooks/legacy/query-gate.mjs on every case, one hook process each, and writes what it ended with.
 //   node run.mjs <setup.json> <out.json>
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import cases from './cases.mjs';
 
-const HOOK = fileURLToPath(new URL('../../../../../hooks/query-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('../../../../../hooks/legacy/query-gate.mjs', import.meta.url));
 const AT_ONCE = 4;
 const [, , setupFile, outFile] = process.argv;
 const { folders, env } = JSON.parse(readFileSync(setupFile, 'utf8'));

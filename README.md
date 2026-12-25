@@ -56,7 +56,7 @@ claude-kit/                     # public plugin + marketplace (MIT)
 ├── commands/                   # /cap /decide /done /drain /flush /prime /standup /triage /work
 ├── agents/                     # researcher, code-reviewer, refactorer, test-author
 ├── skills/                     # claude-kit, release-checklist, doc-audit
-├── hooks/                      # Node enforcement hooks + hooks.json (plugin wiring) + lib.mjs
+├── hooks/                      # hooks.json + service-module (send every event to rust/), codex/, gates the scripts use; legacy/ = the old hooks
 ├── scripts/                    # .mjs scripts: cap, check-ids, code-graph, db-cache, db-engine,
 │                               #   db-parse, dev-link, duplicates (copied code in a folder), hydrate-db, id-utils, index-tickets,
 │                               #   init-project, land-patch, move-lines, next-id, q, reconcile-supersede, rekey-ids, rem,
@@ -134,8 +134,8 @@ required). On a POSIX shell `./bootstrap.sh` still works (it's a thin wrapper th
 `node bootstrap.mjs`). Then add the printed `cap` shortcut to your shell profile. (No
 `settings.json` hook wiring needed — the plugin wires the hooks.)
 
-**Not using the plugin?** Do the legacy full symlink install instead, and wire the hooks
-yourself:
+**Not using the plugin?** Do the legacy full symlink install instead. It has no hooks: they run
+with the plugin only.
 ```bash
 LINK_TOOLING=1 node bootstrap.mjs                    # also symlinks commands/hooks/skills/agents
 # then merge user-config/settings.recommended.json into ~/.claude/settings.json
@@ -206,8 +206,8 @@ excluded tree, so a tree that runs its own workflow (e.g. a CDX fleet root) stay
 Matching lives in `hooks/lib/excluded-trees.mjs` (case-insensitive on Windows, boundary-safe,
 fail-open). Two chokepoints:
 
-- `hooks/compat-run.mjs` — every hook launch checks the payload `cwd`, `process.cwd()` and
-  `tool_input.file_path`; a hit exits 0 before any hook script runs.
+- the hook service (`rust/crates/hook-core/src/run.rs`) checks the event's `cwd` and
+  `tool_input.file_path`; a hit passes before any hook runs.
 - `resolveStoreRoot` (`hooks/lib/unbounded.mjs`) returns null, and `cap` / `t` / `q` call
   `refuseIfExcluded` and exit 2: `claude-kit is off under <root> (registry `excluded`, KIT-T447) — this tree runs its own workflow`.
 
@@ -235,10 +235,9 @@ above — running it on the Windows box does **not** configure the Mac's clone. 
 is idempotent and **guards**: it warns and skips if a repo already sets `core.hooksPath` or
 has its own `.git/hooks` (it won't clobber husky etc.).
 
-The `PostToolUse(Bash)` complement (`git-pull-hydrate.mjs`) ships with the **plugin**, so it
-needs no install and covers **agent-run** pulls on every machine; the native hooks above add
-the **manual terminal** pulls. (`git reset --hard` fires no git hook — that residual falls to
-the read-time self-heal audit.)
+While the plugin's hook service runs, its `kit-cache-watch` keeps the cache level with the files; the
+native hooks above cover pulls made without it. (`git reset --hard` fires no git hook — that
+residual falls to the read-time self-heal audit.)
 
 ## What syncs where
 
@@ -291,11 +290,10 @@ The runtime reads an installed *copy*, not this repo — so there are two distin
 Don't run the publish loop on every edit.
 
 **Inner loop — fast, no install, no session impact:**
-- `npm test` → the per-hook `hooks/<hook>.test.mjs` suites (shared fixtures in
-  `hooks/test-harness.mjs`) run every hook against mock payloads in throwaway git
-  fixtures and assert exit codes. Run before every push.
-- `npm run test:compat` verifies the dual manifests, skill layout, hook launcher,
-  and Codex payload/output adapters.
+- `npm test` → the `*.test.mjs` suites of `hooks/`, `scripts/` and `server/` (shared fixtures in
+  `hooks/test-harness.mjs`); `hooks/legacy/`, the old JavaScript hooks, is left out. The hooks that run
+  are tested with cargo (`rust/README.md`).
+- `npm run test:compat` verifies the dual manifests, the skill layout and the Codex hook lines.
 - `claude plugin validate .` checks the plugin + marketplace manifests.
 
 **Sealed runtime — what sessions run (KIT-T450, KIT-D092):** while a writer has the repo
@@ -306,7 +304,7 @@ only way `current` moves. `node bootstrap.mjs` then points the plugin install (h
 skills, the `q`/`t`/`cap` shims), the statusline and every `<kit>` path in the composed `~/.claude/CLAUDE.md`
 at `current`. Run bootstrap once after the first publish, and again after any change to `user-config/CLAUDE.global.md`
 or the private overlay: a publish never recomposes `~/.claude/CLAUDE.md`, so sessions keep the contract text of the last bootstrap run.
-**Hooks** run the sealed copy whatever the plugin root is: `hooks/compat-run.mjs` is a tiny stable launcher that loads `compat-core.mjs` and the hook scripts from `current/hooks` when a published copy exists (`--live` as the first argument or `CLAUDE_KIT_LIVE=1` selects the working tree; a published core that fails to load falls back to the working tree). A hook CODE change therefore reaches every session at its next event after `publish:runtime`, with no restart; only a NEW `hooks.json` entry needs a plugin reload, because registrations are read at session start. The last 3 shas stay
+**Hooks** run the sealed copy whatever the plugin root is: `hooks/service-module/module.js` sends every event to the resident hook service, the program in `current/bin`. A hook change therefore reaches every session at its next event after `publish:runtime`, with no restart; only a change of `hooks.json` or `hooks/service-module` needs a new session (`rust/README.md`). The last 3 shas stay
 for sessions still inside them; the query cache is shared across shas.
 **Bare commands** (`q`, `t`, `cap`, `code-graph`, `builds` and the other `bin/` shims, sh and `.cmd`) likewise run their script from `current/scripts` when it is published, even when `PATH` names a checkout's `bin` (KIT-T1633); `CLAUDE_KIT_LIVE=1` or `node scripts/<name>.mjs` runs the working tree.
 

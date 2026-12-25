@@ -225,7 +225,7 @@ if (process.platform === 'win32') {
 console.log('');
 if (LINK_TOOLING) {
   console.log(`Non-plugin install: merge user-config/settings.recommended.json into ${join(CLAUDE, 'settings.json')}`);
-  console.log('(it enables the statusline + WIRES the hooks + pre-allows the cap/init scripts).');
+  console.log('(it enables the statusline + pre-allows the cap/init scripts; the hooks run with the plugin only).');
 } else {
   console.log('Plugin install: hooks/commands come from the plugin (no settings.json hook wiring needed).');
   console.log(`For the statusline only, enable it in ${join(CLAUDE, 'settings.json')} (see user-config/settings.recommended.json).`);
