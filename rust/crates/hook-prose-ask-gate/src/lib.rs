@@ -4,7 +4,7 @@
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_reply_rules::filing::{file_process_failure, filing};
 use hook_reply_rules::prose_ask::{prose_ask_matches, ProseAsk};
-use hook_reply_rules::prose_ask_rewording::{rewording_for, rewrite_sentence, CONCRETE_LEAD};
+use hook_reply_rules::prose_ask_rewording::rewording_for;
 use hook_reply_rules::quiet_advice::ask_or_quiet;
 use hook_reply_rules::stop::{closing_text, digest, field, reached, session, set, turn, unmarked};
 use kit_base::jspath::{self, Style};
@@ -32,6 +32,7 @@ const DAY_LINES: [&str; 10] = [
     "(one question per decision, summary first, recommended option first) and keep the rollup to what happened (KIT-T1312).",
 ];
 const FIX_LINE: &str = "The fix: make the call and report it, or send AskUserQuestion.";
+const NEEDED_LINE: &str = "If something is truly needed from him, no rewording will do: it is an AskUserQuestion (in quiet hours it is parked).";
 
 pub struct ProseAskGate;
 
@@ -56,18 +57,14 @@ fn first_ask(call: &Call) -> Option<ProseAsk> {
     })
 }
 
-/// What passes when nothing waits on him: the wording that names who acts instead of addressing him.
+/// What passes when nothing waits on him, and what to do when something does.
 fn describing_lines(ask: &ProseAsk) -> Vec<String> {
     let rewording = rewording_for(&ask.phrase);
-    let mut lines = vec![
-        format!("If nothing waits on him and the sentence only describes {}, name who acts and say it without addressing him, for example:", rewording.kind),
+    vec![
+        format!("If nothing waits on him and the sentence only describes {}, name who acts and ask nothing of him, for example:", rewording.kind),
         format!("  \"{}\"", rewording.example),
-    ];
-    if let Some(swapped) = rewrite_sentence(&ask.sentence, &ask.phrase) {
-        lines.push(CONCRETE_LEAD.to_string());
-        lines.push(format!("  \"{}\"", shown(&swapped)));
-    }
-    lines
+        NEEDED_LINE.to_string(),
+    ]
 }
 
 fn message(call: &Call, ask: &ProseAsk, root: &str) -> String {

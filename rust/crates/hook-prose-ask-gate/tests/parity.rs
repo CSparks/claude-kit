@@ -7,11 +7,14 @@ mod stop_fixture;
 use hook_parity::Side;
 use hook_prose_ask_gate::CHECK;
 use serde_json::{json, Value};
-use stop_fixture::{agree_in, assistant, costs_little, tool, user};
+use stop_fixture::{assistant, both, costs_little, tool, user};
 
-/// The status the JavaScript gave; the filed ticket is compared with the rest.
+/// The status both gave. The refusal's text differs on purpose: the port suggests no rewording of the reply's own
+/// sentence and points to a questionnaire (KIT-T2310).
 fn status(rows: &[Value]) -> i32 {
-    agree_in(CHECK, rows, json!({}), |side: &Side| side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n")).javascript.status
+    let report = both(CHECK, rows, json!({}), |side: &Side| side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n"));
+    assert_eq!(report.javascript.status, report.rust.status, "{:?}", report.first_difference);
+    report.javascript.status
 }
 
 #[test]

@@ -40,16 +40,21 @@ fn stop(side: &Side, extra: &Value) -> Value {
     payload
 }
 
-/// Runs both hooks on a `Stop` with this transcript in a fixture `seed` prepared, and fails on any difference.
-pub fn agree_in(check: &dyn Check, rows: &[Value], extra: Value, seed: impl Fn(&Side)) -> Report {
-    let report = compare(
+/// Runs both hooks on a `Stop` with this transcript in a fixture `seed` prepared, and judges nothing.
+pub fn both(check: &dyn Check, rows: &[Value], extra: Value, seed: impl Fn(&Side)) -> Report {
+    compare(
         check,
         |side| {
             side.write("t.jsonl", &jsonl(rows));
             seed(side);
         },
         |side| stop(side, &extra),
-    );
+    )
+}
+
+/// Runs both hooks on a `Stop` with this transcript in a fixture `seed` prepared, and fails on any difference.
+pub fn agree_in(check: &dyn Check, rows: &[Value], extra: Value, seed: impl Fn(&Side)) -> Report {
+    let report = both(check, rows, extra, seed);
     // Two listed differences, both in what is kept on disk: the JavaScript writes the once-only record of a block in the
     // temp folder (`kit_store::frameworks::block_once` uses the private state folder) and caches the kit ticket rows
     // (the port opens only the tickets the session names). Outputs are compared before files, so a first difference in

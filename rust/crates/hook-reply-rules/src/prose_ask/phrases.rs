@@ -17,6 +17,8 @@ enum Kind {
     Need,
     /// "tell me" in a conditional report-back asks nothing.
     TellMe,
+    /// The first group is the phrase; what stands before it only shows the sentence addresses him.
+    Addressed,
 }
 
 type Phrase = (Regex, Kind);
@@ -61,6 +63,18 @@ fn conditional_offers() -> Vec<Phrase> {
     .collect()
 }
 
+/// "When it is done, report here to resume": an order to him to come back. The same verbs after a subject describe.
+fn report_backs() -> Phrase {
+    // The head of the sentence or of a clause that follows a condition, or words said to him.
+    let lead = r"(?:^[\s#>*_\-•\d.)]*|[.;:—–]\s*|^(?:when|once|after|as soon as|if|to)\b[^,]*,\s*|^(?:wait|run|try|open|test)\b[^.;]*\band\s+|\bplease\s+|\byou (?:can |could |may |should )?)";
+    let softener = r"(?:(?:then|just|please|simply)\s+)*";
+    let verb = r"(?:report|reply|respond|ping|message|write|come)";
+    let target = r"(?:back(?: here| to me)?|here|me(?: here)?|to me)";
+    // A label such as "Report here: <path>" names a file.
+    let tail = r"(?:\s*$|[.!?,]|\s+(?:to|when|once|and|if|after)\b)";
+    phrase(&format!(r"{lead}{softener}({verb} {target}|check back(?: here)?){tail}"), Kind::Addressed)
+}
+
 static SOFT: LazyLock<Vec<Phrase>> = LazyLock::new(|| {
     let mut list = vec![
         phrase(r"\bneeds? (?:your|chris'?s?) (?:say|call|go|go-ahead|approval|decision|input|answer|ok|sign-?off)\b", Kind::Need),
@@ -74,6 +88,7 @@ static SOFT: LazyLock<Vec<Phrase>> = LazyLock::new(|| {
         phrase(r"\bsay so if you (?:want|prefer|would like)\b", Kind::Plain),
     ];
     list.extend(conditional_offers());
+    list.push(report_backs());
     list
 });
 
@@ -91,7 +106,10 @@ fn conditional_report(sentence: &str) -> bool {
 
 /// The match of a phrase that asks him, `None` when the sentence only describes or negates it.
 fn live<'a>((re, kind): &Phrase, sentence: &'a str) -> Option<Match<'a>> {
-    let found = re.find(sentence)?;
+    let found = match kind {
+        Kind::Addressed => re.captures(sentence)?.get(1)?,
+        _ => re.find(sentence)?,
+    };
     if *kind == Kind::Need && in_relative_clause(sentence, found.start()) {
         return None;
     }
