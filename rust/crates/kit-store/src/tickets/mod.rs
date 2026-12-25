@@ -10,6 +10,7 @@ pub mod gate_tokens;
 pub mod id_checks;
 pub mod id_utils;
 pub mod js_text;
+pub mod kit_bugs;
 pub mod lapse_rule;
 pub mod md_body;
 pub mod model_refresh_paths;

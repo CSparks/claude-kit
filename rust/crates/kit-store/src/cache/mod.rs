@@ -11,11 +11,26 @@ use std::fmt;
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
 
+use crate::frameworks::block_once::first_sighting;
 use crate::registry::registry_path;
+use crate::tickets::id_utils::read_id_config;
 
 const DB_ENV: &str = "CLAUDE_KIT_DB";
 pub const CACHE_DIR: &str = "claude-kit-cache";
 pub const DB_NAME: &str = "workflow.db";
+
+/// The items of the project at `root` that `query` names (its scope is filled in here), each with its file's path.
+pub fn project_items(env: &Env, root: &str, query: Query) -> Result<Vec<(Item, String)>, Unavailable> {
+    let ai = jspath::join(Style::native(), &[root, ".ai"]);
+    let scope = read_id_config(std::path::Path::new(&ai)).key;
+    let found = items(env, &Query { scope: &scope, ..query })?;
+    Ok(found.into_iter().map(|item| (jspath::join(Style::native(), &[&ai, &item.file]), item)).map(|(path, item)| (item, path)).collect())
+}
+
+/// What a hook says when the database could not answer: once a session, None after that.
+pub fn say_once(env: &Env, session: &str, why: &Unavailable) -> Option<String> {
+    first_sighting(&format!("cache-unavailable-{session}"), "said", env).then(|| format!("{why}\n"))
+}
 
 /// `defaultDbPath()`: one database per machine, beside the registry, whatever folder the kit runs from.
 pub fn db_path(env: &Env) -> String {

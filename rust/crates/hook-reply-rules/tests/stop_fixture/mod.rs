@@ -24,6 +24,14 @@ pub fn jsonl(rows: &[Value]) -> String {
     rows.iter().map(|row| format!("{row}\n")).collect()
 }
 
+/// Builds the fixture's database (`CLAUDE_KIT_DB` of a side) from one store, with the JavaScript hydrate.
+pub fn hydrate(side: &Side, root: &str) {
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/hydrate-db.mjs");
+    let db = format!("{}/kit.sqlite", side.dir);
+    let ran = std::process::Command::new("node").arg(script).args(["--root", root, "--db", &db]).output().expect("node");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+}
+
 fn stop(side: &Side, extra: &Value) -> Value {
     let mut payload = json!({ "hook_event_name": "Stop", "session_id": "parity", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir) });
     if let (Some(payload), Some(extra)) = (payload.as_object_mut(), extra.as_object()) {
@@ -42,11 +50,12 @@ pub fn agree_in(check: &dyn Check, rows: &[Value], extra: Value, seed: impl Fn(&
         },
         |side| stop(side, &extra),
     );
-    // Where the once-only record of a block is kept is the one listed difference: the JavaScript writes it in the temp
-    // folder, `kit_store::frameworks::block_once` in the private state folder. Outputs are compared before files, so a
-    // first difference there means the outputs agree.
+    // Two listed differences, both in what is kept on disk: the JavaScript writes the once-only record of a block in the
+    // temp folder (`kit_store::frameworks::block_once` uses the private state folder) and caches the kit ticket rows
+    // (the port opens only the tickets the session names). Outputs are compared before files, so a first difference in
+    // either means the outputs agree.
     if let Err(why) = &report.verdict {
-        assert!(why.contains("differs: state/block-once/"), "{why}");
+        assert!(why.contains("differs: state/block-once/") || why.contains("differs: cache/kit-bugs-"), "{why}");
     }
     report
 }
