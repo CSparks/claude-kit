@@ -1,0 +1,186 @@
+//! The slow sections, worked out off the start's path: earlier uncommitted work (lib/orient/prior-work.mjs), framework
+//! checkouts with work of their own (lib/orient/framework-drift.mjs, lib/framework-drift/census.mjs), and what ended
+//! agents and shells left behind (lib/orient/agents.mjs). Each prints its last answer with that answer's age.
+
+use hook_session_rules::framework_drift::discover::framework_checkouts;
+use hook_session_rules::framework_drift::state::{read_drift, Drift};
+use hook_session_rules::prior_work::{prior_work as find_prior_work, prior_work_lines, Query};
+use hook_session_rules::Host;
+use kit_background_facts::{Kind, Run};
+use kit_broker::builds::health_read::health_warnings;
+use kit_broker::builds::summary::{broker_lines, no_daemon_block};
+use kit_store::frameworks::frameworks::load_frameworks;
+use kit_store::registry::{read_registry, registry_path};
+use serde::{Deserialize, Serialize};
+
+use crate::Ctx;
+
+const PRIOR: Kind = Kind { name: "orient-prior-work", stale_after_ms: 10 * 60_000, limit_ms: 60_000 };
+const DRIFT: Kind = Kind { name: "orient-framework-drift", stale_after_ms: 5 * 60_000, limit_ms: 90_000 };
+const BROKER: Kind = Kind { name: "orient-broker", stale_after_ms: 60_000, limit_ms: 30_000 };
+const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
+const SHOWN_CHECKOUTS: usize = 8;
+const PRIOR_SHOWN: usize = 12;
+
+/// The lines of a fact and when they were taken; `None` while the first run is going.
+pub fn lines_of(ctx: &Ctx, kind: &Kind, repo: &str, work: impl FnOnce(&Run) -> Option<Vec<String>> + Send + 'static) -> Option<(Vec<String>, String)> {
+    let now = ctx.call.clock.now_ms;
+    let known = ctx.facts.ask(kind, repo, &ctx.call.env, now, move |run| serde_json::to_string(&work(run)?).ok())?;
+    Some((serde_json::from_str(&known.value).ok()?, known.checked(now)))
+}
+
+pub fn pending(what: &str) -> String {
+    format!("--- {what}: not checked yet (a check is running; a later start prints it) ---")
+}
+
+pub fn prior_work(ctx: &mut Ctx) {
+    let now = ctx.call.clock.now_ms;
+    let found = lines_of(ctx, &PRIOR, &ctx.root, move |run| {
+        let found = find_prior_work(&run.repo, &Query { paths: &[], min_age_ms: DAY_MS, now_ms: now }, &run.env);
+        if found.untracked.is_empty() && found.stashes.is_empty() {
+            return Some(Vec::new());
+        }
+        Some(prior_work_lines(&found, PRIOR_SHOWN))
+    });
+    match found {
+        None => ctx.out.push(pending("EARLIER UNCOMMITTED WORK")),
+        Some((lines, checked)) if !lines.is_empty() => {
+            ctx.block(&format!("--- EARLIER UNCOMMITTED WORK (older than a day; {checked}) ---"), lines);
+            ctx.out.push("  Read each before building beside it: use it, merge it, or report it. Never build the same rule again.".into());
+        }
+        Some(_) => {}
+    }
+}
+
+/// The broker's side: finding its home asks git.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Broker {
+    pub health: Vec<String>,
+    pub no_daemon: Vec<String>,
+    pub status: Vec<String>,
+}
+
+pub fn broker(ctx: &Ctx) -> Option<(Broker, String)> {
+    let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
+    let known = ctx.facts.ask(&BROKER, &ctx.root, &ctx.call.env, now, move |run| {
+        let found = Broker {
+            health: health_warnings(&run.repo, &run.env),
+            no_daemon: no_daemon_block(&run.repo, &kit_root, now, &run.env).unwrap_or_default(),
+            status: broker_lines(&run.repo, now, &run.env).unwrap_or_default(),
+        };
+        serde_json::to_string(&found).ok()
+    })?;
+    Some((serde_json::from_str(&known.value).ok()?, known.checked(now)))
+}
+
+fn plural(count: usize, word: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { word } else { many })
+}
+
+fn holdings(drift: &Drift) -> String {
+    [
+        (drift.tracked_edits.len(), "tracked edit", "tracked edits", ""),
+        (drift.untracked.len(), "untracked file", "untracked files", ""),
+        (drift.local_commits.len(), "local commit", "local commits", " not on origin/main"),
+        (drift.stashes.len(), "stash", "stashes", ""),
+    ]
+    .iter()
+    .filter(|(count, ..)| *count > 0)
+    .map(|(count, one, many, after)| format!("{}{after}", plural(*count, one, many)))
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+fn age_text(ms: f64) -> String {
+    let minutes = (ms / 60_000.0).round().max(0.0) as usize;
+    let text = |count: usize, unit: &str| format!("{} ago", plural(count, unit, &format!("{unit}s")));
+    if minutes < 60 {
+        return text(minutes, "minute");
+    }
+    let hours = (minutes as f64 / 60.0).round() as usize;
+    if hours < 24 {
+        text(hours, "hour")
+    } else {
+        text((hours as f64 / 24.0).round() as usize, "day")
+    }
+}
+
+/// What one census found.
+#[derive(Default)]
+pub struct Census {
+    pub drifted: Vec<(Drift, String)>,
+    pub unread: usize,
+    pub unverified: Vec<String>,
+    pub unregistered: Vec<String>,
+}
+
+pub fn drift_lines(census: &Census, now: i64) -> Vec<String> {
+    let slashed = |path: &str| path.replace('\\', "/");
+    let named = |paths: &[String]| paths.iter().take(SHOWN_CHECKOUTS).map(|p| slashed(p)).collect::<Vec<_>>().join(", ");
+    let mut lines = Vec::new();
+    let found = census.drifted.len();
+    if found > 0 {
+        lines.push(format!(
+            "{} on this machine hold work origin/main lacks; reconcile each onto the framework's main, never set it aside:",
+            plural(found, "framework checkout", "framework checkouts")
+        ));
+        lines.extend(census.drifted.iter().take(SHOWN_CHECKOUTS).map(|(d, framework)| {
+            let oldest = d.since_ms.map_or_else(String::new, |since| format!("; oldest {}", age_text(now as f64 - since)));
+            format!("  {} ({framework}): {}{oldest}", slashed(&d.path), holdings(d))
+        }));
+        if found > SHOWN_CHECKOUTS {
+            lines.push(format!("  +{} more", found - SHOWN_CHECKOUTS));
+        }
+    }
+    if census.unread > 0 {
+        lines.push(format!("  {} not read (time budget or a git failure)", plural(census.unread, "checkout", "checkouts")));
+    }
+    if !census.unregistered.is_empty() {
+        lines.push(format!(
+            "  {} named like the framework not read (not a registered project's own folder or real submodule; register the project to read it): {}",
+            plural(census.unregistered.len(), "folder", "folders"),
+            named(&census.unregistered)
+        ));
+    }
+    if !census.unverified.is_empty() {
+        lines.push(format!(
+            "  {} unverified, not read (its git config holds a key git could run a program from, or its .git is not a directory or a pointer inside its parent): {}",
+            plural(census.unverified.len(), "registered checkout", "registered checkouts"),
+            named(&census.unverified)
+        ));
+    }
+    lines
+}
+
+fn census(run: &Run, kit_root: &str) -> Census {
+    let frameworks = load_frameworks(&format!("{kit_root}/frameworks"));
+    let registry = read_registry(&registry_path(&run.env));
+    let mut census = Census::default();
+    for checkout in framework_checkouts(&frameworks, &registry, &run.env) {
+        if !checkout.registered {
+            census.unregistered.push(checkout.path);
+        } else if run.left_ms() == 0 {
+            census.unread += 1;
+        } else {
+            let drift = read_drift(&checkout.path, Host { env: &run.env, kit_root });
+            if drift.unverified {
+                census.unverified.push(checkout.path);
+            } else if drift.drifted {
+                census.drifted.push((drift, checkout.framework));
+            } else if drift.unread {
+                census.unread += 1;
+            }
+        }
+    }
+    census
+}
+
+pub fn framework_drift(ctx: &mut Ctx) {
+    let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
+    let found = lines_of(ctx, &DRIFT, "", move |run| Some(drift_lines(&census(run, &kit_root), now)));
+    match found {
+        None => ctx.out.push(pending("FRAMEWORK DRIFT")),
+        Some((lines, checked)) if !lines.is_empty() => ctx.block(&format!("--- FRAMEWORK DRIFT ({checked}) ---"), lines),
+        Some(_) => {}
+    }
+}

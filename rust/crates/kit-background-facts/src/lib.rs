@@ -147,7 +147,8 @@ pub struct Facts {
     start: fn(Job),
 }
 
-static SHARED: Facts = Facts::starting_with(on_a_thread);
+/// The facts of this process.
+pub static SHARED: Facts = Facts::starting_with(on_a_thread);
 
 /// [`Facts::ask`] on the facts of this process.
 pub fn ask(kind: &Kind, repo: &str, env: &Env, now_ms: i64, work: impl FnOnce(&Run) -> Option<String> + Send + 'static) -> Option<Known> {
