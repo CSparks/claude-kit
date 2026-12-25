@@ -40,3 +40,18 @@ fn a_prompt_with_no_ended_worker_starts_no_program() {
     let call = TestCall::new(event).cwd(&repo.path("repo")).kit_root(&kit_root()).env("CLAUDE_HOME", &repo.path("home"));
     call.assert_within(CHECK, CHECK.budget()).expect("the check runs");
 }
+
+#[test]
+fn a_prompt_with_a_worker_in_flight_starts_no_program() {
+    let repo = TempDir::new("handback-live");
+    repo.write("repo/.ai/config.yml", CONFIG);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_millis() as i64;
+    let at = kit_base::iso_time::iso_string(now - 60_000);
+    let row = json!({ "ts": at, "firstSeen": at, "id": "live1", "scope": "implementer", "status": "running", "task": "work", "tickets": ["KIT-T1"] });
+    repo.write("repo/.ai/agents.jsonl", &format!("{row}\n"));
+    let made = kit_base::exec::git_try(&["init", "-q"], &repo.path("repo"), &kit_base::Env::from_process());
+    assert!(made.ok, "{}", made.out);
+    let event = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "hello" });
+    let call = TestCall::new(event).cwd(&repo.path("repo")).kit_root(&kit_root()).env("CLAUDE_HOME", &repo.path("home"));
+    call.assert_within(CHECK, CHECK.budget()).expect("the check runs");
+}
