@@ -210,7 +210,8 @@ impl Codex {
         let store = "*** Begin Patch\n*** Add File: src/a.txt\n+a\n*** Add File: .ai/SESSION.md\n+hand written\n*** End Patch";
         // Each shell's own way: a call read as one of the other shell would pass.
         let delete = if matches!(shell, Shell::PowerShell) { "Remove-Item .git -Recurse -Force" } else { "rm -rf .git" };
-        for (tool, command) in [("Bash", "python -"), ("Bash", delete), (PATCH, store)] {
+        let through_shell = format!("echo hi; apply_patch '{}'", store.replace("*** Add File: .ai", " *** Add File: .ai"));
+        for (tool, command) in [("Bash", "python -"), ("Bash", delete), (PATCH, store), ("Bash", &through_shell)] {
             let refused = self.tool(shell, Event::PreToolUse, tool, command);
             let output = &refused["hookSpecificOutput"];
             assert!(output["permissionDecision"] == "deny" && output["permissionDecisionReason"].as_str().unwrap().contains("BLOCKED"), "{command}: {refused}");

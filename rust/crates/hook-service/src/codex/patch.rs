@@ -4,9 +4,17 @@
 use std::collections::HashSet;
 
 use kit_base::jspath::{self, Style};
+use kit_base::Env;
+use kit_shell::shell_cwd::command_cwd;
 use serde_json::{json, Value};
 
-const ADD: &str = "*** Add File: ";
+const PROGRAMS: [&str; 3] = ["apply_patch", "applypatch", "--codex-run-as-apply-patch"];
+const PROGRAM_ENDINGS: [&str; 2] = [".exe", ".bat"];
+/// What a shell may put something else for, or take out.
+const SHELL_SIGNS: [char; 4] = ['$', '`', '"', '\''];
+const BEGIN: &str = "*** Begin Patch";
+const END: &str = "*** End Patch";
+const ADD:&str = "*** Add File: ";
 const DELETE: &str = "*** Delete File: ";
 const UPDATE: &str = "*** Update File: ";
 const MOVE: &str = "*** Move to: ";
@@ -34,17 +42,33 @@ pub struct Edit {
     pub input: Value,
 }
 
-fn changes(patch: &str) -> Vec<Change<'_>> {
+/// The changes of the first patch in `text`, and how much of the text it takes. Codex allows blanks before a header but not in
+/// the hunks of a file, where such a line is one of the file's.
+fn changes(text: &str) -> (Vec<Change<'_>>, usize) {
     let mut changes: Vec<Change> = Vec::new();
-    for line in patch.lines() {
-        if let Some((mark, path)) = [ADD, DELETE, UPDATE].iter().find_map(|mark| Some((*mark, line.strip_prefix(mark)?))) {
-            changes.push(Change { mark, path: path.trim(), moved_to: None, hunks: Vec::new() });
+    let (mut begun, mut length) = (false, 0);
+    for whole in text.split_inclusive('\n') {
+        length += whole.len();
+        let line = whole.trim_end_matches(['\r', '\n']);
+        if !begun {
+            begun = line.trim() == BEGIN;
+            continue;
+        }
+        let in_hunks = changes.last().is_some_and(|change| change.mark == UPDATE);
+        let header = if in_hunks { line.trim_end() } else { line.trim() };
+        // In a shell's text a quote may follow, and more commands.
+        if header.starts_with(END) {
+            length -= whole.trim_start().len() - END.len();
+            break;
+        }
+        if let Some((mark, path)) = [ADD, DELETE, UPDATE].iter().find_map(|mark| Some((*mark, header.strip_prefix(mark)?))) {
+            changes.push(Change { mark, path, moved_to: None, hunks: Vec::new() });
             continue;
         }
         let Some(change) = changes.last_mut() else { continue };
-        if let Some(path) = line.strip_prefix(MOVE) {
-            change.moved_to = Some(path.trim());
-        } else if line.starts_with(HUNK) {
+        if let Some(path) = header.strip_prefix(MOVE).filter(|_| change.hunks.is_empty() && change.moved_to.is_none()) {
+            change.moved_to = Some(path);
+        } else if header.starts_with(HUNK) {
             change.hunks.push(Hunk::default());
         } else if !line.starts_with(MARK) {
             if change.hunks.is_empty() {
@@ -68,18 +92,26 @@ fn changes(patch: &str) -> Vec<Change<'_>> {
             }
         }
     }
-    changes
+    (changes, length)
 }
 
 /// The edits of `patch`, their paths absolute. A file it deletes or moves away is one that is left empty.
-pub fn edits(patch: &str, cwd: &str) -> Vec<Edit> {
+pub fn edits(patch: &str, cwd: &str) -> Result<Vec<Edit>, String> {
+    edits_of(changes(patch).0, cwd)
+}
+
+fn edits_of(changes: Vec<Change>, cwd: &str) -> Result<Vec<Edit>, String> {
+    // Codex leaves a tab or a line break out of a path, and so writes to another one.
+    if let Some(path) = changes.iter().flat_map(|change| [Some(change.path), change.moved_to]).flatten().find(|path| path.contains(char::is_control)) {
+        return Err(format!("the patch names a file by a path with a control character: {path:?}"));
+    }
     let absolute = |path: &str| jspath::resolve(Style::native(), cwd, &[path]);
     let write = |path: &str, text: String| {
         let path = absolute(path);
         Edit { tool: "Write", input: json!({ "file_path": path, "content": text }), path }
     };
     let mut edits = Vec::new();
-    for change in changes(patch) {
+    for change in changes {
         let added = || change.hunks.iter().flat_map(|hunk| &hunk.added).map(|line| format!("{line}\n")).collect::<String>();
         match (change.mark, change.moved_to) {
             (UPDATE, None) => edits.extend(change.hunks.iter().map(|hunk| {
@@ -90,7 +122,41 @@ pub fn edits(patch: &str, cwd: &str) -> Vec<Edit> {
             _ => edits.push(write(change.path, added())),
         }
     }
-    edits
+    if edits.is_empty() { Err("the patch names no file".to_string()) } else { Ok(edits) }
+}
+
+/// Whether `command` names Codex's patch program as a word, not as a part of a file's name.
+fn names_program(command: &str) -> bool {
+    let is_edge = |at: Option<char>| at.is_none_or(|at| !at.is_alphanumeric() && !"_-.".contains(at));
+    PROGRAMS.iter().any(|program| {
+        command.match_indices(program).any(|(at, _)| {
+            let after = &command[at + program.len()..];
+            let after = PROGRAM_ENDINGS.iter().find_map(|ending| after.strip_prefix(ending)).unwrap_or(after);
+            is_edge(command[..at].chars().next_back()) && is_edge(after.chars().next())
+        })
+    })
+}
+
+/// The edits of every patch written out in a `command` for Codex's patch program; none when it names no such program. An error
+/// is a patch whose files cannot be told from the text.
+pub fn in_shell(command: &str, start: &str, shell: &str, env: &Env) -> Result<Vec<Edit>, String> {
+    let mut edits = Vec::new();
+    let mut from = 0;
+    if !names_program(command) {
+        return Ok(edits);
+    }
+    while let Some(at) = command[from..].find(BEGIN).map(|at| from + at) {
+        let (changes, length) = changes(&command[at..]);
+        let is_open = |change: &Change| [Some(change.path), change.moved_to].into_iter().flatten().any(|path| path.contains(SHELL_SIGNS));
+        if changes.iter().any(is_open) {
+            return Err("the shell makes a path of the patch".to_string());
+        }
+        // The text up to the quote that opens the patch.
+        let before = command[..at].trim_end_matches(|sign: char| sign.is_whitespace() || "'\"@".contains(sign));
+        edits.extend(edits_of(changes, &command_cwd(before, start, None, shell, env))?);
+        from = at + length;
+    }
+    Ok(edits)
 }
 
 /// One edit of each file: after the patch the hooks read the file itself.
@@ -109,7 +175,7 @@ mod tests {
     fn each_file_and_hunk_of_a_patch_is_the_write_or_edit_it_amounts_to() {
         let cwd = if cfg!(windows) { "C:\\repo" } else { "/repo" };
         let at = |path: &str| jspath::resolve(Style::native(), cwd, &[path]);
-        let found: Vec<(&str, Value)> = edits(PATCH, cwd).into_iter().map(|edit| (edit.tool, edit.input)).collect();
+        let found: Vec<(&str, Value)> = edits(PATCH, cwd).unwrap().into_iter().map(|edit| (edit.tool, edit.input)).collect();
         assert_eq!(
             found,
             [
@@ -121,7 +187,53 @@ mod tests {
                 ("Write", json!({ "file_path": at("gone.rs"), "content": "" })),
             ]
         );
-        assert_eq!(files(edits(PATCH, cwd)).len(), 5);
-        assert!(edits("no patch at all", cwd).is_empty());
+        assert_eq!(files(edits(PATCH, cwd).unwrap()).len(), 5);
+        assert!(edits("no patch at all", cwd).is_err());
+    }
+
+    fn at(path: &str) -> String {
+        jspath::resolve(Style::native(), if cfg!(windows) { "C:\\repo" } else { "/repo" }, &[path])
+    }
+
+    fn paths(found: Result<Vec<Edit>, String>) -> Vec<String> {
+        found.unwrap().into_iter().map(|edit| edit.path).collect()
+    }
+
+    /// As codex-rs/apply-patch/src/streaming_parser.rs reads them, at rust-v0.179.0.
+    #[test]
+    fn a_header_counts_with_the_blanks_codex_allows_and_only_where_it_does() {
+        let patch = " *** Begin Patch\r\n\t*** Add File: a\n+1\n  *** Delete File: b \n *** Update File: c\n@@\n *** Delete File: text\n-x\n+y\n*** Move to: text\n*** Add File: d\n+*** Add File: text\n *** End Patch\n*** Add File: after";
+        assert_eq!(paths(edits(patch, &at(""))), ["a", "b", "c", "d"].map(at));
+        for path in ["src\t/a", "a\u{7}"] {
+            assert!(edits(&format!("*** Begin Patch\n*** Add File: {path}\n+1\n*** End Patch"), &at("")).is_err(), "{path:?}: Codex writes to another path");
+        }
+    }
+
+    #[test]
+    fn a_patch_sent_through_a_shell_is_judged_in_the_folder_the_shell_is_in() {
+        let temp = hook_core::testing::TempDir::new("codex-shell-patch");
+        std::fs::create_dir_all(temp.path("sub")).unwrap();
+        let (cwd, env) = (temp.path(""), Env::from_process());
+        let body = "*** Begin Patch\n*** Add File: a\n+1\n*** End Patch";
+        let found = |command: &str, shell: &str| in_shell(command, &cwd, shell, &env);
+        let seen = |command: &str, shell: &str| paths(found(command, shell)).iter().map(|path| path.replace('\\', "/")).collect::<Vec<_>>();
+        let named = |path: &str| temp.path(path).replace('\\', "/");
+        for (command, shell) in [
+            (format!("echo hi; apply_patch <<'EOF'\n{body}\nEOF"), "bash"),
+            (format!("apply_patch \"{body}\""), "bash"),
+            (format!("cat <<'EOF' | applypatch\n{body}\nEOF"), "bash"),
+            (format!("@'\n{body}\n'@ | apply_patch"), "powershell"),
+            (format!("& 'C:\\x\\apply_patch.bat' @'\n{body}\n'@"), "powershell"),
+        ] {
+            assert_eq!(seen(&command, shell), [named("a")], "{command}");
+        }
+        assert_eq!(seen(&format!("cd sub && apply_patch <<'EOF' && echo done\n{body}\nEOF"), "bash"), [named("sub/a")]);
+        assert_eq!(seen(&format!("apply_patch '{body}'; cd sub; apply_patch '{body}'"), "bash"), [named("a"), named("sub/a")]);
+        for unread in ["apply_patch $'*** Begin Patch\\n*** Add File: a\\n+1\\n*** End Patch'", "apply_patch \"*** Begin Patch\n*** Add File: $name\n+1\n*** End Patch\""] {
+            assert!(found(unread, "bash").is_err(), "{unread}");
+        }
+        for other in ["grep -n '*** Begin Patch' src/apply_patch.rs", "echo '*** Begin Patch'", "apply_patch < fix.patch", "ls"] {
+            assert!(seen(other, "bash").is_empty(), "{other}");
+        }
     }
 }

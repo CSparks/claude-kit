@@ -17,20 +17,27 @@ use reply::Said;
 
 pub const PATCH: &str = "apply_patch";
 
-/// The calls one event stands for.
-fn calls(event: Event, payload: &Value, in_powershell: bool) -> Result<Vec<Value>, String> {
-    if in_powershell && payload["tool_name"] == "Bash" {
+/// The calls one event stands for. Codex gives a patch sent through the shell in the simplest form as an `apply_patch` too; in
+/// any other form it shows the shell call alone, so that one stands for the edits as well.
+fn calls(event: Event, payload: &Value, in_powershell: bool, env: &Env) -> Result<Vec<Value>, String> {
+    let text = payload["tool_input"]["command"].as_str().unwrap_or("");
+    let cwd = payload["cwd"].as_str().unwrap_or("");
+    let mut calls = Vec::new();
+    let edits = if payload["tool_name"] == PATCH {
+        patch::edits(text, cwd)?
+    } else {
         let mut call = payload.clone();
-        call["tool_name"] = "PowerShell".into();
-        return Ok(vec![call]);
-    }
-    if payload["tool_name"] != PATCH {
-        return Ok(vec![payload.clone()]);
-    }
-    let edits = patch::edits(payload["tool_input"]["command"].as_str().unwrap_or(""), payload["cwd"].as_str().unwrap_or(""));
-    if edits.is_empty() {
-        return Err("the patch names no file".to_string());
-    }
+        let is_shell = payload["tool_name"] == "Bash";
+        if is_shell && in_powershell {
+            call["tool_name"] = "PowerShell".into();
+        }
+        calls.push(call);
+        let shell = if in_powershell { "powershell" } else { "bash" };
+        match if is_shell { patch::in_shell(text, cwd, shell, env) } else { Ok(Vec::new()) } {
+            Err(why) if event == Event::PreToolUse => return Err(format!("{why}; send the patch with the apply_patch tool, not through the shell")),
+            found => found.unwrap_or_default(),
+        }
+    };
     let edits = if event == Event::PreToolUse { edits } else { patch::files(edits) };
     let call = |edit: patch::Edit| {
         let mut call = payload.clone();
@@ -41,7 +48,8 @@ fn calls(event: Event, payload: &Value, in_powershell: bool) -> Result<Vec<Value
         }
         call
     };
-    Ok(edits.into_iter().map(call).collect())
+    calls.extend(edits.into_iter().map(call));
+    Ok(calls)
 }
 
 fn has_hooks(event: Event, call: &Value) -> bool {
@@ -63,7 +71,7 @@ pub fn answer(event: Event, raw: &str, in_powershell: bool, env: &Env) -> String
     // caches in the folder this names, and in the kit folder when it names none.
     let mut env = env.clone();
     env.remove("CLAUDE_PLUGIN_ROOT");
-    let judged = calls(event, &payload, in_powershell).and_then(|calls| {
+    let judged = calls(event, &payload, in_powershell, &env).and_then(|calls| {
         let calls: Vec<Value> = calls.into_iter().filter(|call| has_hooks(event, call)).collect();
         let root = own_root().ok_or("the kit folder of the program is gone")?;
         let asked = Asked { place: Place::of(&env), root: &root, env: &env };
@@ -86,17 +94,33 @@ mod tests {
     fn a_patch_is_judged_by_file_and_hunk_before_and_by_file_after() {
         let patch = "*** Begin Patch\n*** Add File: a\n+1\n*** Update File: b\n@@\n-1\n+2\n@@\n-3\n+4\n*** End Patch";
         let payload = json!({ "tool_name": PATCH, "tool_use_id": "t1", "cwd": "/repo", "tool_input": { "command": patch }, "tool_response": "Done!" });
-        let named = |event| calls(event, &payload, true).unwrap().iter().map(|call| call["tool_name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let env = Env::from_process();
+        let named = |event| calls(event, &payload, true, &env).unwrap().iter().map(|call| call["tool_name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         assert_eq!(named(Event::PreToolUse), ["Write", "Edit", "Edit"]);
         assert_eq!(named(Event::PostToolUse), ["Write", "Edit"]);
         let empty = json!({ "tool_name": PATCH, "cwd": "/repo", "tool_input": { "command": "nothing" } });
-        assert!(calls(Event::PreToolUse, &empty, true).is_err());
+        assert!(calls(Event::PreToolUse, &empty, true, &env).is_err());
+    }
+
+    #[test]
+    fn a_shell_call_that_holds_a_patch_is_judged_as_both() {
+        let env = Env::from_process();
+        let named = |event, command: &str| {
+            let payload = json!({ "tool_name": "Bash", "cwd": if cfg!(windows) { "C:\\repo" } else { "/repo" }, "tool_input": { "command": command } });
+            calls(event, &payload, true, &env).map(|calls| calls.iter().map(|call| call["tool_name"].as_str().unwrap().to_string()).collect::<Vec<_>>())
+        };
+        let patch = "@'\n*** Begin Patch\n*** Add File: a\n+1\n*** End Patch\n'@ | apply_patch";
+        assert_eq!(named(Event::PreToolUse, patch).unwrap(), ["PowerShell", "Write"]);
+        let unread = "apply_patch \"*** Begin Patch`n*** Add File: a`n+1`n*** End Patch\"";
+        assert!(named(Event::PreToolUse, unread).unwrap_err().contains("with the apply_patch tool"));
+        assert_eq!(named(Event::PostToolUse, unread).unwrap(), ["PowerShell"], "it is over");
     }
 
     #[test]
     fn a_shell_call_is_judged_as_one_of_the_shell_it_runs_in() {
         let payload = json!({ "tool_name": "Bash", "tool_input": { "command": "ls" } });
-        let tool = |in_powershell| calls(Event::PreToolUse, &payload, in_powershell).unwrap()[0]["tool_name"].clone();
+        let env = Env::from_process();
+        let tool = |in_powershell| calls(Event::PreToolUse, &payload, in_powershell, &env).unwrap()[0]["tool_name"].clone();
         assert_eq!((tool(true), tool(false)), ("PowerShell".into(), "Bash".into()));
     }
 
