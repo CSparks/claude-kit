@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 
-import { ENV, HOOKS, git, identify, repo, tmpDir } from './test-harness.mjs';
+import { ENV, git, identify, repo, tmpDir, hookFile } from './test-harness.mjs';
 
 export const SETTLE_MS = 1500;
 
@@ -17,11 +17,11 @@ export function handWriteHarness() {
   const scratch = tmpDir('hw-scratch-');
   const codexHome = tmpDir('hw-codex-');
   const hookEnv = { ...ENV, CLAUDE_KIT_TURN_STATE: state, CLAUDE_KIT_WRITE_SETTLE_MS: String(SETTLE_MS), CODEX_HOME: codexHome };
-  const spawnHook = (name, input, cwd) => spawnSync(process.execPath, [join(HOOKS, name)], {
+  const spawnHook = (name, input, cwd) => spawnSync(process.execPath, [hookFile(name)], {
     input: JSON.stringify(input), cwd, encoding: 'utf8', env: hookEnv,
   });
   const spawnHookAsync = (name, input, cwd) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(HOOKS, name)], { cwd, env: hookEnv });
+    const child = spawn(process.execPath, [hookFile(name)], { cwd, env: hookEnv });
     let stderr = '';
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     child.on('close', (status) => resolve({ status, stderr }));

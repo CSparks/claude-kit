@@ -3,7 +3,7 @@
 // substitution that cannot be read exactly makes the line refused.
 // Run: node hooks/shell-substitutions-quoted.test.mjs
 
-import { runsHookEntry } from './lib/hook-entries.mjs';
+import { runsHookEntry } from './legacy/lib/hook-entries.mjs';
 import { substitutionBodies, substitutionEnd, substitutions } from './lib/shell-substitutions.mjs';
 
 let fails = 0;

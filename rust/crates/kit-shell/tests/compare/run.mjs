@@ -5,6 +5,7 @@
 import { closeSync, openSync, readdirSync, readFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { LEGACY_HOOKS, hookFile } from '../../../../../hooks/legacy/lib/hook-file.mjs';
 import { literals } from './strings.mjs';
 
 const here = import.meta.dirname;
@@ -26,12 +27,12 @@ const add = (text) => {
   if (!text.isWellFormed()) lone++;
   else cases.add(text);
 };
-for (const name of readdirSync(path.join(repo, 'hooks')).filter((n) => n.endsWith('.test.mjs')).sort()) {
+for (const name of [path.join(repo, 'hooks'), LEGACY_HOOKS].flatMap((dir) => readdirSync(dir)).filter((n) => n.endsWith('.test.mjs')).sort()) {
   if (!process.env.KIT_COMPARE_ALL && !SHELL_TEST.test(name)) continue;
   // `KIT_COMPARE_HALF` (0 or 1) takes every other file, for a corpus too large for one run.
   const half = process.env.KIT_COMPARE_HALF;
   if (half !== undefined && files++ % 2 !== Number(half)) continue;
-  const { found, skipped } = literals(readFileSync(path.join(repo, 'hooks', name), 'utf8'));
+  const { found, skipped } = literals(readFileSync(hookFile(name), 'utf8'));
   templates += skipped;
   found.forEach(add);
 }

@@ -18,7 +18,7 @@ const LAUNCHER_FILES: &[&str] = &["reap/gate-strictness.jsonl", "state/gate-hear
 const ABSENT: &str = "<absent>";
 
 const DIFFERENCES: &str = r#"
-  const { differences } = await import('./hooks/shell-checks-harness.mjs');
+  const { differences } = await import('./hooks/legacy/shell-checks-harness.mjs');
   const { cleanup } = await import('./hooks/test-harness.mjs');
   print(differences(input.a, input.b, input.sides));
   cleanup();

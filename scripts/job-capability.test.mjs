@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { jobCapabilityTable, redateRows } from './job-capability.mjs';
 import { readLadder } from './dispatch-ladder.mjs';
 import { refresh, localDate } from './model-refresh.mjs';
-import { autoReviewDirective } from '../hooks/lib/auto-review.mjs';
+import { autoReviewDirective } from '../hooks/legacy/lib/auto-review.mjs';
 import { hook, cleanup, reporter, fixtureKit, isoDaysAgo, quietHome, homeEnv, capabilityNote } from '../hooks/test-harness.mjs';
 
 const { ok, done } = reporter('job-capability');

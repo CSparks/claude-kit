@@ -8,11 +8,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hookFile } from '../../hooks/legacy/lib/hook-file.mjs';
 import { appliesPipefail, describeRun, locateRun, missingRunText, readRun, shellFor, startRun, waitRun } from './detached-run.mjs';
 import { readFinished } from './finished-log.mjs';
 import { launcherProblem, limitProblem } from '../../hooks/lib/builds-run-args.mjs';
 
-const HOOKS = fileURLToPath(new URL('../../hooks/', import.meta.url));
 const STATUS_CLI = fileURLToPath(new URL('./build-status.mjs', import.meta.url));
 const LONG_S = 60;
 
@@ -191,14 +191,14 @@ test('a builds --run with no command prints the form, a worked example and the u
 
 test('the refusals of a sleep and of a poll name the verb that waits for a long run', () => {
   const root = checkout();
-  const gate = (name, payload) => spawnSync(process.execPath, [join(HOOKS, name)], { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_KIT_TURN_STATE: mkdtempSync(join(tmpdir(), 'dr-state-')) }, input: JSON.stringify(payload) });
+  const gate = (name, payload) => spawnSync(process.execPath, [hookFile(name)], { cwd: root, encoding: 'utf8', env: { ...process.env, CLAUDE_KIT_TURN_STATE: mkdtempSync(join(tmpdir(), 'dr-state-')) }, input: JSON.stringify(payload) });
   const sleeping = gate('broker-wait-gate.mjs', { tool_name: 'Bash', session_id: 'S1', agent_id: 'a1b2c3d4e5f6a7b8c', tool_input: { command: 'sleep 45; cat target/broker/finished.log' } });
   assert.equal(sleeping.status, 2);
   assert.match(sleeping.stderr, /builds --run "<command>" --out <file>/);
   assert.match(sleeping.stderr, /builds --result <id>/);
   const control = gate('broker-wait-gate.mjs', { tool_name: 'Bash', session_id: 'S1', agent_id: 'a1b2c3d4e5f6a7b8c', tool_input: { command: 'builds --run "./target/debug/probe.exe --frames 3" --out target/probe.txt' } });
   assert.equal(control.status, 0, 'the verb itself is not refused');
-  assert.ok(existsSync(join(HOOKS, 'wait-poll.mjs')));
+  assert.ok(existsSync(hookFile('wait-poll.mjs')));
   const chained = gate('broker-wait-gate.mjs', { tool_name: 'Bash', session_id: 'S1', agent_id: 'a1b2c3d4e5f6a7b8c', tool_input: { command: 'builds --run "cargo test" --out target/t.txt; tail -F target/broker/finished.log', timeout: 350000 } });
   assert.equal(chained.status, 2);
   assert.match(chained.stderr, /ONE `builds --run/, 'the block names the one call (KIT-T1365)');

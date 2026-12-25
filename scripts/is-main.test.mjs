@@ -32,7 +32,7 @@ ok('imported by another script: not main', run(join(real, 'importer.mjs')).stdou
 
 const viaLink = (rel, args) => run(join(tmp, 'kit-link', rel), args);
 ok('t.mjs through a link prints its usage', /usage: t /.test(viaLink('scripts/t.mjs').stderr + viaLink('scripts/t.mjs').stdout));
-ok('compat-run.mjs through a link runs its hook', /BLOCKED|usage|\{/.test(spawnSync(process.execPath, [join(tmp, 'kit-link', 'hooks', 'compat-run.mjs'), 'workflow-gate.mjs'], {
+ok('compat-run.mjs through a link runs its hook', /BLOCKED|usage|\{/.test(spawnSync(process.execPath, [join(tmp, 'kit-link', 'hooks', 'legacy', 'compat-run.mjs'), 'workflow-gate.mjs'], {
   input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Workflow', tool_input: { script: "await agent('p')" } }), encoding: 'utf8',
 }).stderr));
 

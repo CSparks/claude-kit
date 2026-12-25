@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { ruleBlockText } from './lib/rule-block.mjs';
 
 const cache = mkdtempSync(join(tmpdir(), 'statcache-'));
@@ -12,7 +13,7 @@ process.env.CLAUDE_KIT_CACHE_DIR = cache;
 
 const { statCached, statMarkdownFiles } = await import('./lib/stat-cache.mjs');
 const { scanReviewQueue, scanStaleDoingTickets } = await import('./lib/closure-scans.mjs');
-const { fitOrientation } = await import('./lib/orient-budget.mjs');
+const { fitOrientation } = await import('./legacy/lib/orient-budget.mjs');
 const { collectItems } = await import('../scripts/db-parse.mjs');
 const { collectItemsCached } = await import('../scripts/items-cache.mjs');
 
@@ -117,7 +118,7 @@ test('orient stays inside the budget on a store with a large review queue and lo
   writeFileSync(join(d, '.ai', 'SESSION.md'), `${'a very long anchor line '.repeat(60)}\n`.repeat(8));
   for (let i = 0; i < 8; i++) { writeFileSync(join(d, `f${i}.txt`), 'x'); git('add', '.'); git('commit', '-q', '-m', `commit ${'subject words '.repeat(80)}`, '--no-verify'); }
   writeFileSync(reg, JSON.stringify({ projects: { bud: d } }));
-  const r = spawnSync(process.execPath, [join(import.meta.dirname, 'orient.mjs')], {
+  const r = spawnSync(process.execPath, [hookFile('orient.mjs')], {
     input: JSON.stringify({ hook_event_name: 'SessionStart' }), cwd: d, encoding: 'utf8',
     env: { ...process.env, CLAUDE_PLUGIN_ROOT: pluginRoot, CLAUDE_KIT_REGISTRY: reg, CLAUDE_KIT_CACHE_DIR: cache, CLAUDE_HOME: pluginRoot },
   });

@@ -6,7 +6,7 @@
 
 import { mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { hitPathResolver } from './lib/hit-path-variables.mjs';
+import { hitPathResolver } from './legacy/lib/hit-path-variables.mjs';
 import { expandTempVariable } from './lib/temp-variables.mjs';
 import { touchHarness } from './source-shell-gate-touch-harness.mjs';
 

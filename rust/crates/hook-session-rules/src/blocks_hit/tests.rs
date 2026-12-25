@@ -110,7 +110,7 @@ fn every_reader_answers_as_the_javascript_does() {
         .collect();
 
     let input = dir.write("in.json", &json!({ "files": files, "reports": REPORTS, "checks": checks }).to_string());
-    let module = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../hooks/lib/blocks-hit.mjs");
+    let module = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../hooks/legacy/lib/blocks-hit.mjs");
     let script = "import { readFileSync } from 'node:fs'; import { pathToFileURL } from 'node:url'; \
                   const m = await import(pathToFileURL(process.argv[1])); const i = JSON.parse(readFileSync(process.argv[2], 'utf8')); \
                   process.stdout.write(JSON.stringify([...i.files.map((f) => [m.kitBlocks(f), m.agentReport(f), m.agentReports(f), m.waitingTurn(f)]), \

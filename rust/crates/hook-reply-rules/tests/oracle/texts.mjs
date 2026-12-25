@@ -2,16 +2,17 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { proseAskMatches, ownVoice } from '../../../../../hooks/lib/prose-ask.mjs';
-import { questionsIn } from '../../../../../hooks/lib/asked-detect.mjs';
+import { questionsIn } from '../../../../../hooks/legacy/lib/asked-detect.mjs';
 import { redTestReports, explainsFix } from '../../../../../hooks/lib/red-test-report.mjs';
 import { unlistedReports } from '../../../../../hooks/lib/red-by-design-match.mjs';
 import * as bug from '../../../../../hooks/lib/open-bug-handover.mjs';
 import * as closing from '../../../../../hooks/lib/closing-reply.mjs';
 import { isAnswersLine } from '../../../../../hooks/lib/asked-notice.mjs';
-import { toldToStop } from '../../../../../hooks/lib/open-work.mjs';
+import { toldToStop } from '../../../../../hooks/legacy/lib/open-work.mjs';
 import { isSystemNotice } from '../../../../../hooks/lib/turn-transcript.mjs';
 import { shasIn } from '../../../../../hooks/lib/announced-landings.mjs';
 import { CLOSING_DEFAULTS } from '../../../../../hooks/lib/stop-rules-config.mjs';
+import { LEGACY_HOOKS, hookFile } from '../../../../../hooks/legacy/lib/hook-file.mjs';
 
 const HOOKS = fileURLToPath(new URL('../../../../../hooks/', import.meta.url));
 const NAMES = /^(?:prose-ask|red-|open-fault|land|receipt|closing-reply|reply-shape|asked|quiet|idle-stop|bare-id|flush|blocks-hit|question-brief|riders|capture)/;
@@ -83,8 +84,8 @@ const EXTRA = [
   'The kit asked me to wait for your sign-off. I had the same writer continue.',
   'Nothing to try, nothing else to fly, NO to look at here. Not to try. Much to try.',
 ];
-const sources = readdirSync(HOOKS).filter((f) => f.endsWith('.test.mjs') && NAMES.test(f)).sort();
-const all = sources.flatMap((f) => literals(readFileSync(`${HOOKS}${f}`, 'utf8'))).filter((t) => t.length >= MIN_CHARS && t.length <= MAX_CHARS);
+const sources = [HOOKS, LEGACY_HOOKS].flatMap((dir) => readdirSync(dir)).filter((f) => f.endsWith('.test.mjs') && NAMES.test(f)).sort();
+const all = sources.flatMap((f) => literals(readFileSync(hookFile(f), 'utf8'))).filter((t) => t.length >= MIN_CHARS && t.length <= MAX_CHARS);
 const unique = [...new Set([...EXTRA, ...all])];
 const joined = unique.slice(1).flatMap((t, i) => (i % 7 === 0 && unique[i].length + t.length <= MAX_CHARS ? [`${unique[i]}\n\n${t}`] : []));
 

@@ -4,8 +4,8 @@
 
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LEGACY_HOOKS, hookFile } from './legacy/lib/hook-file.mjs';
 import { reporter } from './test-harness.mjs';
 
 const { ok, done } = reporter('check-fault-swallow');
@@ -96,15 +96,15 @@ function unresolvedNames(source) {
 }
 ok('a check constant declared inside the try is caught', unresolvedNames("try { const CHECK = 'x'; } catch (e) { checkFault('a', CHECK, e); }").join() === 'CHECK');
 
-const files = readdirSync(HOOKS).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs') && !/harness|fixture/.test(n));
+const files = [HOOKS, LEGACY_HOOKS].flatMap((dir) => readdirSync(dir)).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs') && !/harness|fixture/.test(n));
 for (const name of files) {
-  const source = readFileSync(join(HOOKS, name), 'utf8');
-  if (/\bcheckFault\(/.test(source) && !/^import \{[^}]*\bcheckFault\b[^}]*\} from '\.\/lib\/check-fault\.mjs';/m.test(source)) {
+  const source = readFileSync(hookFile(name), 'utf8');
+  if (/\bcheckFault\(/.test(source) && !/^import \{[^}]*\bcheckFault\b[^}]*\} from '\.{1,2}\/lib\/check-fault\.mjs';/m.test(source)) {
     ok(`${name}: calls checkFault and does not import it`, false);
   }
   const missing = unresolvedNames(source);
   if (missing.length) ok(`${name}: a catch or payload read names what the file neither declares nor imports: ${missing.join(', ')}`, false);
-  const parsed = spawnSync(process.execPath, ['--check', join(HOOKS, name)], { encoding: 'utf8' });
+  const parsed = spawnSync(process.execPath, ['--check', hookFile(name)], { encoding: 'utf8' });
   if (parsed.status !== 0) ok(`${name}: does not parse: ${parsed.stderr.split('\n').slice(0, 5).join(' | ')}`, false);
   const lines = quietCatches(source);
   const allowed = QUIET[name]?.count ?? 0;

@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { adopted, cleanup, git, hook, reporter } from './test-harness.mjs';
 import { DECISION_SEARCH_STEP } from './lib/agent-gate-guide.mjs';
-import { fitOrientation } from './lib/orient-budget.mjs';
+import { fitOrientation } from './legacy/lib/orient-budget.mjs';
 import { runGates } from '../scripts/q-gates.mjs';
 
 const { ok, done } = reporter('question-dry-run-nudge');

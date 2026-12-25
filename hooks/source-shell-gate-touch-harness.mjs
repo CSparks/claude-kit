@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnHookChecked } from './spawn-hook-checked.mjs';
 
-const HOOK = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 const REASON_CHARS = 120;
 
 export function touchHarness() {

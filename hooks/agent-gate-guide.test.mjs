@@ -9,13 +9,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { EVERY_TOOL, adopted, cleanup, hook, identify, reporter, tmpDir, wiredFor } from './test-harness.mjs';
+import { EVERY_TOOL, adopted, cleanup, hook, identify, reporter, tmpDir, wiredFor, hookFile } from './test-harness.mjs';
 import { BUILD_AND_MEASURE_FORM, BUILD_ROUTES, PROBE_ROUTE, TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 
 const { ok, done } = reporter('agent-gate-guide');
-const script = (name) => fileURLToPath(new URL(`./${name}`, import.meta.url));
+const script = (name) => hookFile(name);
 
 try {
   const repo = adopted(false);

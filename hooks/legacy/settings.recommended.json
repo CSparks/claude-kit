@@ -1,0 +1,156 @@
+{
+  "$comment": "MERGE these keys into your existing ~/.claude/settings.json. Do NOT replace the file — you already have config there. bootstrap.sh links the referenced scripts into ~/.claude/{hooks,skills,agents,commands}; apply this by hand or with jq.",
+
+  "env": {
+    "PYTHON_BASIC_REPL": "1"
+  },
+
+  "statusLine": {
+    "type": "command",
+    "command": "~/.claude/statusline.sh"
+  },
+
+  "permissions": {
+    "allow": [
+      "Bash(node *cap.mjs*)",
+      "Bash(node *init-project.mjs*)"
+    ]
+  },
+
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/pre-write.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/commit-gate.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/branch-guard.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/worktree-guard.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell|Grep",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/query-gate.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/license-guard.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/upstream-gate.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/progress.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/shell-writes.mjs\"" }]
+      },
+      {
+        "matcher": "Read|Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/wait-poll.mjs\"" }]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/question-gate.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/reask-gate.mjs\"" }
+        ]
+      },
+      {
+        "matcher": "Task|Agent",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/dispatch-guard.mjs\"" }]
+      },
+      {
+        "matcher": "Task|Agent",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/dispatch-label.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell|Monitor",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/row-tag.mjs\"" }]
+      },
+      {
+        "matcher": "Workflow",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/workflow-gate.mjs\"" }]
+      },
+      {
+        "matcher": "SendMessage",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/resume-check.mjs\"" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/lint.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/jscpd.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/ingest-data.mjs\"" }
+        ]
+      },
+      {
+        "matcher": "Task",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/agent-roster.mjs\"" }]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/git-pull-hydrate.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/shell-writes.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/progress.mjs\"" }
+        ]
+      },
+      {
+        "matcher": "mcp__.*context7",
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/context7-ledger.mjs\"" }]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/big-ask-nudge.mjs\"" }]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/rules-start.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/orient.mjs\" --rules-apart" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/housekeeping.mjs\"" }
+        ]
+      }
+    ],
+    "PreCompact": [
+      { "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/flush.mjs\"" }] }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/agent-roster.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/progress.mjs\"" }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/housekeeping.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/flush.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/sync-data.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/request-gate.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/code-graph.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/hydrate-cache.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/land-alert.mjs\"" },
+          { "type": "command", "command": "node \"$HOME/.claude/hooks/progress.mjs\"" }
+        ]
+      }
+    ]
+  }
+}

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 import { cleanup, git, reporter, ROOT } from './test-harness.mjs';
 import { handWriteHarness } from './hand-write-harness.mjs';
-import { restoreTreeCall } from './lib/restore-tree-call.mjs';
+import { restoreTreeCall } from './legacy/lib/restore-tree-call.mjs';
 import { restoreTree } from '../scripts/restore-tree.mjs';
 
 const { ok, done } = reporter('restore-tree-gates');

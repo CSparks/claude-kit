@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { namedInReply } from './lib/announced-landings.mjs';
 import { UAT_LINE } from './lib/open-bug-handover.mjs';
 
-const HOOK = fileURLToPath(new URL('./landed-notice.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/landed-notice.mjs', import.meta.url));
 let fails = 0;
 const check = (name, cond, detail = '') => { console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${name}${cond ? '' : `  ${detail}`}`); if (!cond) fails++; };
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

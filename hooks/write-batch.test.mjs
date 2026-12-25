@@ -53,7 +53,7 @@ const crateA = join(tree, 'crates', 'a');
 writeFileSync(join(crateA, 'src', 'lib.rs'), 'pub mod one;\npub mod two;\npub mod three;\n');
 for (const name of ['one', 'two', 'three']) writeFileSync(join(crateA, 'src', `${name}.rs`), 'pub fn f() {}\n');
 const hold = () => writeFileSync(join(slots, 'slot-1'), JSON.stringify({ pid: process.pid, host: hostname(), label: `${tree}: cargo test -p a`, cwd: tree, jobs: 4, ts: new Date().toISOString(), scope: [crateA], writer: 'S9|agentBuilder', phase: 'compiling' }));
-const edit = (agent, ...segments) => spawnSync(process.execPath, [fileURLToPath(new URL('./holder-beat.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', env: process.env, input: JSON.stringify({ session_id: 'S1', agent_id: agent, tool_input: { file_path: join(tree, ...segments) } }) });
+const edit = (agent, ...segments) => spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/holder-beat.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', env: process.env, input: JSON.stringify({ session_id: 'S1', agent_id: agent, tool_input: { file_path: join(tree, ...segments) } }) });
 const one = ['crates', 'a', 'src', 'one.rs'];
 const two = ['crates', 'a', 'src', 'two.rs'];
 

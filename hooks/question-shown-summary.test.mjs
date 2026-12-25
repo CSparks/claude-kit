@@ -8,8 +8,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup, hook, project, reporter, tmpDir } from './test-harness.mjs';
 import { LONG_SUMMARY, question } from './question-gates-fixture.mjs';
-import { auditQuestionnaire } from './lib/question-audit.mjs';
-import { hookShownSummary } from './lib/shown-summary.mjs';
+import { auditQuestionnaire } from './legacy/lib/question-audit.mjs';
+import { hookShownSummary } from './legacy/lib/shown-summary.mjs';
 import { summaryMessage } from './lib/summary-drafts.mjs';
 import { runGates } from '../scripts/q-gates.mjs';
 

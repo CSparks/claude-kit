@@ -4,7 +4,7 @@
 // not silence it. Run: node hooks/capability-stale-notice.test.mjs
 
 import { cleanup, fixtureKit, hook, isoDaysAgo, project, reporter, tmpDir } from './test-harness.mjs';
-import { isRider, ridersFor, mergeStdout } from './lib/riders.mjs';
+import { isRider, ridersFor, mergeStdout } from './legacy/lib/riders.mjs';
 import { STALE_WARN_LEAD_DAYS, staleWarning } from './lib/capability-stale.mjs';
 import { localDate } from '../scripts/local-date.mjs';
 import { gitRoot } from './lib.mjs';

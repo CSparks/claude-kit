@@ -141,7 +141,7 @@ try {
   const scratch = mkdtempSync(join(tmpdir(), 'kit-shellscript-s-'));
   const script = join(scratch, 'merge_in_place.sh').replace(/\\/g, '/');
   writeFileSync(script, 'git merge-file src/a.cpp base.cpp other.cpp\n');
-  const gate = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+  const gate = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
   const run = (command) => spawnSync(process.execPath, [gate], { cwd: repo, input: JSON.stringify({ session_id: 'S1', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' });
   const blocked = run(`bash ${script}`);
   check('the gate refuses a scratch script that merge-files a tracked source file', blocked.status === 2 && /source-shell-write/.test(blocked.stderr), blocked.stderr.slice(0, 200));

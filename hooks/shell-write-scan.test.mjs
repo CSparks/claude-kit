@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { shellSourceWrite } from './lib/shell-source-write.mjs';
-import { shellStoreWrite } from './lib/store-shell-write.mjs';
+import { shellStoreWrite } from './legacy/lib/store-shell-write.mjs';
 import { nodeLoadedModules } from './lib/node-args.mjs';
 
 let fails = 0;

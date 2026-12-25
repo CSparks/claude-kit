@@ -8,7 +8,7 @@ import { driveOf } from '../scripts/build-sweep/drives.mjs';
 import { buildFolder, scratch } from '../scripts/build-sweep/fixture.mjs';
 import { writeMeasure } from '../scripts/build-sweep/ledger.mjs';
 import { GIB, storageConfigPath } from '../scripts/build-sweep/storage-config.mjs';
-import { buildStorageLines } from './lib/build-tree.mjs';
+import { buildStorageLines } from './legacy/lib/build-tree.mjs';
 
 const MS_PER_DAY = 86400000;
 const BIG = 215 * GIB;

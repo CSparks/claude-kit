@@ -9,14 +9,14 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { recordProject, recordUnbounded, readRegistry } from './lib/registry.mjs';
 import { ensureVite, kitUiDir, pageUrl, portAnswers, stopVite, unsetNotice } from './lib/vite-dev.mjs';
 import { setKitRepo } from '../scripts/registry-set.mjs';
 import { liveLease, pidAlive, readLease } from './lib/web-ui.mjs';
 
-const ENSURE = join(dirname(fileURLToPath(import.meta.url)), 'web-ui-ensure.mjs');
+const ENSURE = hookFile('web-ui-ensure.mjs');
 const POLL_MS = 100;
 const WAIT_MS = 20 * 1000;
 delete process.env.CLAUDE_KIT_REPO;

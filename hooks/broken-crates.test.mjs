@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { expect, finish, gitTop } from './dispatch-guard-harness.mjs';
 
 const slots = mkdtempSync(join(tmpdir(), 'bc-slots-'));
@@ -19,7 +20,7 @@ const { firstError, readBroken, brokenLines, blockedText } = await import('./lib
 const { recordToolWrite } = await import('./lib/tool-writes.mjs');
 const { recordCheck } = await import('./lib/crate-checks.mjs');
 
-const here = (name) => fileURLToPath(new URL(name, import.meta.url));
+const here = (name) => hookFile(name);
 const makeTree = ({ adopt }) => {
   const dir = mkdtempSync(join(tmpdir(), 'bc-tree-'));
   execFileSync('git', ['init', '-q'], { cwd: dir });

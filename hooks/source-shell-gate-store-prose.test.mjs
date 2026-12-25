@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { shellSourceWrites } from './lib/shell-source-write.mjs';
-import { storeProseRoute } from './lib/store-prose-route.mjs';
+import { storeProseRoute } from './legacy/lib/store-prose-route.mjs';
 
 let fails = 0;
 let passes = 0;
@@ -41,7 +41,7 @@ check('and is told the route', storeProseRoute(SCRIPTED).includes('--file'));
 check('a bare verb is told it too', storeProseRoute(`t notes KIT-T1 "x"`) !== '');
 check('a line with no store verb is not', storeProseRoute('cat tools/cap.txt > src/a.rs') === '' && storeProseRoute('cargo test') === '');
 
-const HOOK = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 const KIT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const block = spawnSync(process.execPath, [HOOK], { cwd: KIT_ROOT, input: JSON.stringify({ session_id: 'S1', tool_name: 'Bash', tool_input: { command: SCRIPTED } }), encoding: 'utf8' });
 check('the hook blocks it and prints the route', block.status === 2 && block.stderr.includes('t notes <id> --file <path>'));

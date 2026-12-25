@@ -153,8 +153,7 @@ fn decisions_and_tickets_come_from_the_database() {
     }
 }
 
-/// The committed JavaScript and the port on one fixture, printed for reading side by side. It needs the export of the
-/// committed files in `rust/target/head-js`.
+/// The retired JavaScript and the port on one fixture, printed for reading side by side.
 #[test]
 #[ignore = "prints both orientations"]
 fn side_by_side_with_the_committed_javascript() {
@@ -170,7 +169,7 @@ fn side_by_side_with_the_committed_javascript() {
     println!("===== RUST =====\n{}", port.printed);
 
     let mut node = Command::new("node");
-    node.arg(format!("{KIT}/rust/target/head-js/hooks/orient.mjs")).arg("--rules-apart").current_dir(fixture.dir.path("repo"));
+    node.arg(format!("{KIT}/hooks/legacy/orient.mjs")).arg("--rules-apart").current_dir(fixture.dir.path("repo"));
     for (name, below) in [("HOME", "home"), ("USERPROFILE", "home"), ("CLAUDE_KIT_TURN_STATE", "state"), ("CLAUDE_KIT_CACHE_DIR", "jscache")] {
         node.env(name, fixture.dir.path(below));
     }
@@ -212,7 +211,7 @@ fn the_fitter_cuts_what_the_javascript_cuts() {
     .join("\n");
     for limit in [20_000, 6_000, 3_500, 900] {
         let javascript = node(
-            "const { fitOrientation } = await import('./hooks/lib/orient-budget.mjs'); print(fitOrientation(input.text, { budget: input.budget, pointer: ' — full: f' }).text);",
+            "const { fitOrientation } = await import('./hooks/legacy/lib/orient-budget.mjs'); print(fitOrientation(input.text, { budget: input.budget, pointer: ' — full: f' }).text);",
             &json!({ "text": text, "budget": limit }),
         );
         assert_eq!(json!(budget::fit(&text, limit, " — full: f").0), javascript, "budget {limit}");
@@ -225,7 +224,7 @@ fn the_session_gist_is_the_javascripts() {
     let long = "é".repeat(400);
     for text in ["# Session\n\n## Next\n- ship it\n", &format!("# Session\n{long}\n{long}\na\nb\nc\nd\ne\nf\ng\n"), "a\nb\nc\nd\ne\nf\ng", ""] {
         let javascript = node(
-            "const { sessionGist } = await import('./hooks/lib/orient/record.mjs'); print(sessionGist(input.text, input.template));",
+            "const { sessionGist } = await import('./hooks/legacy/lib/orient/record.mjs'); print(sessionGist(input.text, input.template));",
             &json!({ "text": text, "template": template }),
         );
         assert_eq!(json!(records::session_gist(text, template)), javascript, "{text:?}");

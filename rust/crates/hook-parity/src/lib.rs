@@ -1,9 +1,9 @@
-//! Runs one JavaScript hook through `hooks/compat-run.mjs` and its Rust check on the same payload, each in its own
+//! Runs one JavaScript hook through `hooks/legacy/compat-run.mjs` and its Rust check on the same payload, each in its own
 //! throwaway fixture, and reports where they differ in exit status, texts or files written.
 //!
 //! A fixture holds its own home, `CLAUDE_HOME`, state folders, registry, store and git repo, and its environment names
 //! nothing of the machine's but what starting a program needs. Texts are compared by `differences` of
-//! `hooks/shell-checks-harness.mjs`, which blanks fixture paths, times and pids; one row per line, so the first row it
+//! `hooks/legacy/shell-checks-harness.mjs`, which blanks fixture paths, times and pids; one row per line, so the first row it
 //! returns is the first line that differs.
 //!
 //! # Comparing one hook
@@ -45,7 +45,7 @@
 //! # A shell hook's ready cases
 //!
 //! A port's test is one line, run by name in the port's own crate (`hook-parity` as a dev-dependency):
-//! `hook_parity::check_shell_hook(&TheCheck)` runs the calls of `hooks/shell-checks-parity*.test.mjs` at every event the
+//! `hook_parity::check_shell_hook(&TheCheck)` runs the calls of `hooks/legacy/shell-checks-parity*.test.mjs` at every event the
 //! hook is wired to, and its listed differences. `hook_parity::check_transcripts(&TheCheck, &root, limit)`, with
 //! `root` from [`transcripts_root`], compares the before-event of real calls from session transcripts: mark that test
 //! `#[ignore]`, as it reads this machine. It prints nothing of a transcript but the one call that differs.
@@ -65,7 +65,7 @@ pub use compare::{compare, compare_listed, Pair, Report};
 pub use node::node;
 pub use rust_side::run_rust;
 pub use shell::{check_shell_hook, ready_cases, seed_repos, seeded_pair, shell_reports, ShellCase};
-pub use side::{kit_root, Side};
+pub use side::{js_hook, kit_root, Side};
 pub use transcripts::{check_transcripts, transcript_cases, transcripts_root};
 
 /// What a hook run ended with.

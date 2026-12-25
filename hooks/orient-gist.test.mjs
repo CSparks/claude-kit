@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishFollowup, recordFollowup } from '../scripts/publish-followup.mjs';
-import { SESSION_GIST_LINES } from './lib/orient/common.mjs';
+import { SESSION_GIST_LINES } from './legacy/lib/orient/common.mjs';
 
 import { MS_PER_HOUR, orient } from './orient-harness.mjs';
 import { adopted, ageFile, cleanup, fixtureKit, git, identify, isoDaysAgo, project, reporter, tmpDir } from './test-harness.mjs';

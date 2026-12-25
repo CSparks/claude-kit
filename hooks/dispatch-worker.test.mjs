@@ -83,7 +83,7 @@ try {
   const gated = brokeredRepo([retired, liveRow('w1', ['*'])]); repos.push(gated);
   mkdirSync(join(gated, '.ai', 'tickets'), { recursive: true });
   writeFileSync(join(gated, '.ai', 'tickets', 'DE-T254-mesh.md'), `---\nid: DE-T254\nstatus: todo\n---\n\n${handoffNotes}`);
-  const GATE = fileURLToPath(new URL('./successor-gate.mjs', import.meta.url));
+  const GATE = fileURLToPath(new URL('./legacy/successor-gate.mjs', import.meta.url));
   let stops = 0;
   const stop = () => spawnSync(process.execPath, [GATE], { cwd: gated, input: JSON.stringify({ hook_event_name: 'Stop', session_id: `t828-${process.pid}-${Date.now()}-${stops++}` }), encoding: 'utf8' });
   const control = stop();
@@ -92,7 +92,7 @@ try {
   check('guard: a brief refused only for overlap exits 2 and says it is QUEUED behind the blocker', refused.code === 2 && /QUEUED q-w1-DE-T254 behind in-flight worker w1/.test(refused.err), refused.err.slice(0, 300));
   const held = stop();
   check('gate: while the blocker is in flight the Stop notes the held brief as QUEUED and exits 0', held.status === 0 && /QUEUED: DE-T254 waits behind in-flight worker w1/.test(held.stderr) && !/RETIRED WITH HANDOFF/.test(held.stderr), held.stderr.slice(0, 200));
-  const DIRECTIVE = fileURLToPath(new URL('./handback-directive.mjs', import.meta.url));
+  const DIRECTIVE = fileURLToPath(new URL('./legacy/handback-directive.mjs', import.meta.url));
   const prompt = (sid) => spawnSync(process.execPath, [DIRECTIVE], { cwd: gated, input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid }), encoding: 'utf8' }).stdout;
   const sid = `t855-${process.pid}-${Date.now()}`;
   check('prompt: a set held behind a running worker prints once per session, as a notice', /QUEUED/.test(prompt(sid)) && prompt(sid) === '');

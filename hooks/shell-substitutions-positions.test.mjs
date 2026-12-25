@@ -3,7 +3,7 @@
 // it exists, then the hash rule (shell-lexer's: a `#` not after a word character starts a comment), then plain lines that pass.
 // Run: node hooks/shell-substitutions-positions.test.mjs
 
-import { runsHookEntry } from './lib/hook-entries.mjs';
+import { runsHookEntry } from './legacy/lib/hook-entries.mjs';
 import { substitutions } from './lib/shell-substitutions.mjs';
 
 let fails = 0;

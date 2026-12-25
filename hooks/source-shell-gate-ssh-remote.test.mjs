@@ -14,7 +14,7 @@ import { gitRootOfFile, gitRootOfFileChecked } from './lib/paths.mjs';
 import { isPlainRemoteHost } from './lib/ssh-local-host.mjs';
 import { maskSshRemote } from './lib/ssh-remote-mask.mjs';
 
-const HOOK = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 let fails = 0;
 let passes = 0;
 const check = (name, cond, detail = '') => {

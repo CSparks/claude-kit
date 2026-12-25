@@ -29,7 +29,7 @@ const send = (home, sid, input = {}, paths = 'f.js') => runRaw(home, JSON.string
 const editBy = (sid, file, agent) => {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, 'x\n');
-  spawnSync(process.execPath, [fileURLToPath(new URL('./holder-beat.mjs', import.meta.url))], { cwd: homeA, encoding: 'utf8', input: JSON.stringify({ session_id: sid, ...(agent ? { agent_id: agent, agent_type: 'claude-kit:agent' } : {}), tool_input: { file_path: file } }) });
+  spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/holder-beat.mjs', import.meta.url))], { cwd: homeA, encoding: 'utf8', input: JSON.stringify({ session_id: sid, ...(agent ? { agent_id: agent, agent_type: 'claude-kit:agent' } : {}), tool_input: { file_path: file } }) });
 };
 const holdBy = (session, files, { agent = '', now = Date.now() } = {}) => {
   beatHolder({ tree: gitTop(target), session, agent, label: 'claude-kit:agent', now });
@@ -59,7 +59,7 @@ fresh();
 editBy('SA', join(target, 'f.js'), 'agent-kit-1');
 recordTurnWrite(gitTop(target), join(target, 'f.js'), 'SA');
 expect('an edit in the checkout by the holder\'s agent renews the hold', send(homeB, 'SB').code, 2);
-spawnSync(process.execPath, [fileURLToPath(new URL('./agent-roster.mjs', import.meta.url))], { cwd: homeA, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SubagentStop', session_id: 'SA', agent_id: 'agent-kit-1' }) });
+spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/agent-roster.mjs', import.meta.url))], { cwd: homeA, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SubagentStop', session_id: 'SA', agent_id: 'agent-kit-1' }) });
 expect('the holder\'s agent stopping releases the checkout', send(homeB, 'SB').code, 0);
 
 // A session's store (.ai/) writes into a checkout are not a writer there (KIT-T882).

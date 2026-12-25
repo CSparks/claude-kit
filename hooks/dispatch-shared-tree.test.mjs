@@ -118,7 +118,7 @@ expect('blocks in a non-Rust repo too (the rule is per checkout)', run(roster(ma
   expect('an empty [read-only:] does not count', run(dir, { subagent_type: 'sonnet55', prompt: 'survey [read-only: ]' }).code, 2);
   const declared = roster(makeRepo({ cargo: true }), [inFlightRow(0, { scope: 'sonnet55', readOnly: 'research only' })]);
   expect('a row carrying readOnly never counts', run(declared, one).code, 0);
-  spawnSync(process.execPath, [fileURLToPath(new URL('./agent-roster.mjs', import.meta.url))], {
+  spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/agent-roster.mjs', import.meta.url))], {
     cwd: declared, encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_ROOT: '' },
     input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_input: { subagent_type: 'sonnet55', model: 'opus', description: 'survey', prompt: 'survey [read-only: research only]' }, tool_response: { agent_id: 'agent-ro' } }),
   });

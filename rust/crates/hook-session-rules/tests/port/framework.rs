@@ -49,7 +49,7 @@ const POINTERS: [&str; 10] =
 #[test]
 fn the_config_and_pointer_readers_answer_as_the_javascript_does() {
     let dir = TempDir::new("configs");
-    let body = "const c = await lib('hooks/lib/framework-drift/repo-config-check.mjs'); const g = await lib('hooks/lib/framework-drift/git-dir-check.mjs'); \
+    let body = "const c = await lib('hooks/legacy/lib/framework-drift/repo-config-check.mjs'); const g = await lib('hooks/legacy/lib/framework-drift/git-dir-check.mjs'); \
                 return [input.configs.map(c.inertConfig), input.pointers.map((p) => g.readGitPointer(p, 'gitdir: '))];";
     let theirs = node(&dir, &env_in(&dir), body, &json!({ "configs": CONFIGS, "pointers": POINTERS }));
     let ours = json!([CONFIGS.map(inert_config), POINTERS.map(|p| read_git_pointer(p, "gitdir: "))]);
@@ -131,7 +131,7 @@ fn only_a_project_and_its_real_submodules_are_registered_and_the_pin_reads_alike
     assert_eq!(broker_holds(&consumer, "rapid-game"), None);
 
     let pin = read_pin_state(&consumer, "rapid-game", false, &env);
-    let body = "const s = await lib('hooks/lib/framework-pin/state.mjs'); const d = await lib('hooks/lib/framework-drift/discover.mjs'); \
+    let body = "const s = await lib('hooks/legacy/lib/framework-pin/state.mjs'); const d = await lib('hooks/legacy/lib/framework-drift/discover.mjs'); \
                 return [s.readPinState(input.root, 'rapid-game', {}), s.readPinState(input.root, 'rapid-game', { held: true }), d.isSubmoduleOf(input.root, 'rapid-game')];";
     let theirs = node(&dir, &env, body, &json!({ "root": consumer }));
     let held = read_pin_state(&consumer, "rapid-game", true, &env);

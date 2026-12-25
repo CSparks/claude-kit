@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use hook_core::budget::Budget;
 use hook_core::testing::TestCall;
 use hook_core::Check;
-use hook_parity::{kit_root, Side};
+use hook_parity::{js_hook, kit_root, Side};
 use hook_riders::CHECKS;
 use kit_base::Clock;
 use serde_json::{json, Value};
@@ -37,7 +37,7 @@ fn plain(text: &str) -> String {
 
 fn javascript(name: &str, side: &Side, payload: &Value) -> Said {
     let mut child = Command::new("node")
-        .arg(format!("{}/hooks/{name}.mjs", kit_root()))
+        .arg(js_hook(name))
         .current_dir(&side.repo)
         .env_clear()
         .envs(side.env.iter())

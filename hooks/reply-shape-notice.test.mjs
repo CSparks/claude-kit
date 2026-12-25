@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { cleanup, hook, project, reporter, tmpDir } from './test-harness.mjs';
-import { isRider, ridersFor } from './lib/riders.mjs';
+import { isRider, ridersFor } from './legacy/lib/riders.mjs';
 import { CLOSING_DEFAULTS } from './lib/stop-rules-config.mjs';
 import { proseAsks } from './lib/prose-ask.mjs';
 import { closingProblems } from './lib/closing-reply.mjs';

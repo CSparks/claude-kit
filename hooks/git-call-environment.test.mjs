@@ -92,7 +92,7 @@ git('config', 'user.email', 't@t');
 git('config', 'user.name', 't');
 git('commit', '-q', '--allow-empty', '-m', 'seed');
 claimFile({ tree: git('rev-parse', '--show-toplevel'), session: 'S9', agent: '', label: 'other', rel: 'x.rs', head: 'h' });
-const gate = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const gate = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 const run = (command, tool = 'PowerShell') => spawnSync(process.execPath, [gate], { cwd: repo, env: process.env, encoding: 'utf8', input: JSON.stringify({ session_id: 'S1', tool_name: tool, tool_input: { command } }) });
 const blocked = (r) => r.status === 2 && /source-shell-write/.test(r.stderr);
 

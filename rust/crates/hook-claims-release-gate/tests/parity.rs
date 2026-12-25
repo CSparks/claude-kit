@@ -1,19 +1,14 @@
 //! The cases of hooks/claims-release-verb.test.mjs and hook-entry-run.test.mjs, run through the JavaScript and the port
-//! in one throwaway repo. `hooks.json` is emptied in this checkout and the hook reads it, so the JavaScript is the
-//! clean export in `rust/target/head-js`. No command here is run.
+//! in one throwaway repo. The JavaScript reads the wiring of its day in `hooks/legacy/hooks.json`. No command here is run.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 use hook_claims_release_gate::CHECK;
-use hook_parity::{kit_root, run_rust, Outcome, Side};
+use hook_parity::{js_hook, kit_root, run_rust, Outcome, Side};
 use serde_json::{json, Value};
 
 const SUB: &str = "subAgent1";
-
-fn export(file: &str) -> String {
-    format!("{}/rust/target/head-js/{file}", kit_root().replace('\\', "/"))
-}
 
 fn node(side: &Side, args: &[&str], input: &str) -> Outcome {
     let mut child = Command::new("node")
@@ -46,8 +41,7 @@ fn payload(side: &Side, agent: &str, tool: &str, command: &str) -> Value {
 
 fn both(side: &Side, agent: &str, tool: &str, command: &str) -> [Outcome; 2] {
     let payload = payload(side, agent, tool, command);
-    assert!(std::fs::metadata(export("hooks/claims-release-gate.mjs")).is_ok(), "export HEAD to rust/target/head-js first");
-    [node(side, &[&export("hooks/claims-release-gate.mjs")], &payload.to_string()), run_rust(CHECK, &payload, side)]
+    [node(side, &[&js_hook("claims-release-gate")], &payload.to_string()), run_rust(CHECK, &payload, side)]
 }
 
 /// Both give `status` and the same words.
@@ -146,7 +140,7 @@ fn the_main_thread_is_stamped_as_the_hook_stamps_it() {
         // The stamp the port wrote is the one scripts/claims.mjs consumes, once.
         let consume = format!(
             "import('file:///{}').then((m) => console.log(m.consumeStamp('{second}', 'a55dead0'), m.consumeStamp('{second}', 'a55dead0')))",
-            export("hooks/lib/claims-stamp.mjs").trim_start_matches('/')
+            format!("{}/hooks/lib/claims-stamp.mjs", kit_root().replace('\\', "/")).trim_start_matches('/')
         );
         let read = node(&side, &["--input-type=module", "-e", &consume], "");
         assert_eq!(read.stdout.trim(), "true false", "{}", read.stderr);

@@ -14,7 +14,7 @@ use crate::scratch::Scratch;
 use crate::slots::iso_time::iso_string;
 
 fn javascript(env: &[(&str, &str)]) -> Vec<String> {
-    let module = jspath::slashed(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../hooks/lib/build-tree.mjs").to_string_lossy());
+    let module = jspath::slashed(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../hooks/legacy/lib/build-tree.mjs").to_string_lossy());
     let script = "const [, url] = process.argv.slice(1); const { pathToFileURL } = await import('node:url'); \
         const { buildStorageLines } = await import(pathToFileURL(url)); console.log(JSON.stringify(buildStorageLines()));";
     let done = Command::new("node").args(["--input-type=module", "-e", script, "list", &module]).envs(env.iter().copied()).output().expect("node");

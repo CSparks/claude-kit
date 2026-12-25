@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { reviseDecision } from './t-revise.mjs';
 import { showRows } from './q-show.mjs';
 import { retiredDecisions } from './contract-rules/superseded-citations.mjs';
-import { decisionViews } from '../hooks/lib/orient/decisions.mjs';
+import { decisionViews } from '../hooks/legacy/lib/orient/decisions.mjs';
 import { supersededCitationWarning } from '../hooks/dispatch-superseded.mjs';
 
 const decision = (id, title, extra = '') => `---\nid: ${id}\ntitle: ${title}\nsummary: s\ndate: 2026-11-14\nsupersedes: \nsource: chris\n${extra}---\n\n**Decision:** ${title}.\n\n**Why:** because.\n`;

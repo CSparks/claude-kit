@@ -18,7 +18,7 @@ const docs = await load('scripts/doc-tree.mjs');
 const { listOf, crateFolderViolation } = await load('hooks/lib/crate-folder-gate.mjs');
 const { storeWriteViolation } = await load('hooks/lib/store-write-gate.mjs');
 const { isUnreachableSource } = await load('hooks/lib/unreachable-source.mjs');
-const { messageFileProblem } = await load('hooks/lib/message-file-owner.mjs');
+const { messageFileProblem } = await load('hooks/legacy/lib/message-file-owner.mjs');
 
 const slash = (p) => String(p).replace(/\\/g, '/');
 const first = (line) => (re) => line.match(re)?.[1];

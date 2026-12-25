@@ -10,12 +10,13 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hookFile } from '../hooks/legacy/lib/hook-file.mjs';
 import { liveLease, pidAlive, readLease } from '../hooks/lib/web-ui.mjs';
 import { keepAlive, newerRuntime } from './resident.mjs';
 import { claudeRunning } from './lib/claude-running.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const ENSURE = join(ROOT, 'hooks', 'web-ui-ensure.mjs');
+const ENSURE = hookFile('web-ui-ensure.mjs');
 const SERVER = join(ROOT, 'server', 'index.mjs');
 const LINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
 const POLL_MS = 100;

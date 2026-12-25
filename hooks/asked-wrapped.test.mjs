@@ -3,7 +3,7 @@
 // question; the words he typed around such a block still are. Run: node hooks/asked-wrapped.test.mjs
 
 import { ENV, adopted, cleanup, hook, reporter } from './test-harness.mjs';
-import { humanMessages } from './lib/asked-scan.mjs';
+import { humanMessages } from './legacy/lib/asked-scan.mjs';
 import { askedDir, readState } from './lib/asked-store.mjs';
 
 const { ok, done } = reporter('asked-wrapped');

@@ -18,10 +18,10 @@ import { fileURLToPath } from 'node:url';
 
 import { recordAgent, updateAgent, readAgents, partitionAgents, agentsPath, AGENT_STALE_MS } from './lib.mjs';
 import { sameTree } from './dispatch-target.mjs';
-import { aliasDisplay } from './test-harness.mjs';
+import { aliasDisplay, hookFile } from './test-harness.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROSTER_HOOK = join(HERE, 'agent-roster.mjs');
+const ROSTER_HOOK = hookFile('agent-roster.mjs');
 const FLUSH_HOOK = join(HERE, 'flush.mjs');
 const SEC = 1000;
 const NL = String.fromCharCode(10);
@@ -296,7 +296,7 @@ try {
     ok('drill: the roster persisted on disk across the (simulated) clear', existsSync(agentsPath(d)));
 
     // The cold resume: orient runs at SessionStart with an empty context.
-    const resume = hook(join(HERE, 'orient.mjs'), { hook_event_name: 'SessionStart' }, d);
+    const resume = hook(hookFile('orient.mjs'), { hook_event_name: 'SessionStart' }, d);
     ok('drill: orient emits the In-flight agents section', resume.out.includes('In-flight agents'));
     ok('drill: the orientation is over its byte budget, so the search guide is a pointer (KIT-D199)', /--- SEARCH WITH q[^\n]*\n  … \(\+\d+ lines\)/.test(resume.out));
     ok('drill: the still-running delegation is surfaced (ZERO loss)', /live01  in-flight .*fix 3 sim regressions/.test(resume.out));
@@ -309,13 +309,13 @@ try {
     const rec = JSON.parse(readFileSync(agentsPath(d2), 'utf8').trim());
     rec.ts = new Date(Date.now() - AGENT_STALE_MS - 5 * 60 * SEC).toISOString();
     writeFileSync(agentsPath(d2), JSON.stringify(rec) + '\n');
-    const resume2 = hook(join(HERE, 'orient.mjs'), { hook_event_name: 'SessionStart' }, d2);
+    const resume2 = hook(hookFile('orient.mjs'), { hook_event_name: 'SessionStart' }, d2);
     ok('drill: an uncollected/stale in-flight agent is flagged UNCOLLECTED on resume',
       /stuck  in-flight .*!! UNCOLLECTED/.test(resume2.out));
 
     // No roster -> orient stays silent about agents (no empty section noise).
     const d3 = makeRepo({ commit: true });
-    const resume3 = hook(join(HERE, 'orient.mjs'), { hook_event_name: 'SessionStart' }, d3);
+    const resume3 = hook(hookFile('orient.mjs'), { hook_event_name: 'SessionStart' }, d3);
     ok('drill: a repo with no delegations shows no In-flight agents section', !resume3.out.includes('In-flight agents'));
   }
 

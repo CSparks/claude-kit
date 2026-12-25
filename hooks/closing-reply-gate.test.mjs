@@ -11,7 +11,7 @@ import { closingProblems, concisionNudge, expandAsked, lengthOverages, shortenin
 import { answersLine } from './lib/asked-notice.mjs';
 import { REPLY_GATES } from './lib/reply-gates-run.mjs';
 import { CLOSING_DEFAULTS, closingLimits } from './lib/stop-rules-config.mjs';
-import { ridersFor } from './lib/riders.mjs';
+import { ridersFor } from './legacy/lib/riders.mjs';
 import { runGates } from '../scripts/q-gates.mjs';
 
 const { ok, done } = reporter('closing-reply-gate');

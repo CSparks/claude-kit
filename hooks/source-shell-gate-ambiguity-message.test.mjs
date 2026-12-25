@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { REASON } from './lib/shell-lexer.mjs';
 import { AMBIGUOUS_PATH, shellSourceWrite } from './lib/shell-source-write.mjs';
 
-const HOOK = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 const KIT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 let fails = 0;
 let passes = 0;

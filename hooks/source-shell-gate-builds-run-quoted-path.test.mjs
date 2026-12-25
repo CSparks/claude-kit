@@ -15,7 +15,7 @@ import { dequoted, shellTokens } from './lib/shell-segments.mjs';
 const root = mkdtempSync(join(tmpdir(), 'sgbrq-'));
 execFileSync('git', ['init', '-q'], { cwd: root });
 mkdirSync(join(root, '.ai'));
-const gate = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const gate = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 let fails = 0;
 const check = (name, cond) => { console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${name}`); if (!cond) fails++; };
 const verdict = (command) => {

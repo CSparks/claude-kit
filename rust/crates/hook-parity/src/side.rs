@@ -45,6 +45,13 @@ pub fn kit_root() -> String {
     jspath::normalize(Style::native(), &format!("{}/../../..", env!("CARGO_MANIFEST_DIR")))
 }
 
+/// The file of the JavaScript hook `name`: in `hooks/legacy`, or in `hooks` for one a kit script still runs.
+pub fn js_hook(name: &str) -> String {
+    let at = |folder: &str| jspath::normalize(Style::native(), &format!("{}/{folder}/{name}.mjs", kit_root()));
+    let retired = at("hooks/legacy");
+    if Path::new(&retired).exists() { retired } else { at("hooks") }
+}
+
 pub struct Side {
     pub dir: String,
     pub repo: String,
@@ -97,9 +104,9 @@ impl Side {
         fs::write(file, text).expect("write");
     }
 
-    /// The hook as `hooks.json` runs it, from the working tree, in the fixture repo.
+    /// The hook as `hooks/legacy/hooks.json` ran it, from the working tree, in the fixture repo.
     pub fn run_js(&self, script: &str, payload: &Value) -> Outcome {
-        let launcher = jspath::join(Style::native(), &[&kit_root(), "hooks", "compat-run.mjs"]);
+        let launcher = js_hook("compat-run");
         let mut child = Command::new("node")
             .args([&launcher, script])
             .current_dir(&self.repo)

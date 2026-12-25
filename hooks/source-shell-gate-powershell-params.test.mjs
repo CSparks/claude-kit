@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { isPathParameter, parameterOf } from './lib/powershell-parameter.mjs';
 import { copyTargets } from './lib/shell-copy-target.mjs';
 
-const HOOK = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 let fails = 0;
 let passes = 0;
 const check = (name, cond, detail = '') => {

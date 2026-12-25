@@ -7,11 +7,8 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawnHookChecked } from './spawn-hook-checked.mjs';
-import { cleanup, reporter, tmpDir } from './test-harness.mjs';
-
-const HOOKS = fileURLToPath(new URL('.', import.meta.url));
+import { cleanup, reporter, tmpDir, hookFile } from './test-harness.mjs';
 
 export const BLOCK = 2;
 export const PASS = 0;
@@ -29,7 +26,7 @@ export function wrappedHarness(name) {
   mkdirSync(join(repo, '.ai'), { recursive: true });
   const scratch = tmpDir('kit scratch ').replace(/\\/g, '/');
   const inRepo = repo.replace(/\\/g, '/');
-  const gate = (script, tool, command) => spawnHookChecked(join(HOOKS, script), { cwd: repo, input: JSON.stringify({ tool_name: tool, tool_input: { command } }), encoding: 'utf8' }).status;
+  const gate = (script, tool, command) => spawnHookChecked(hookFile(script), { cwd: repo, input: JSON.stringify({ tool_name: tool, tool_input: { command } }), encoding: 'utf8' }).status;
   return {
     ok,
     scratch,

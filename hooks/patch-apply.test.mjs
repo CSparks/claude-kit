@@ -6,13 +6,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { withoutRedirects } from './lib/lead-command-walk.mjs';
 import { patchTargets } from './lib/patch-apply.mjs';
-import { cleanup, reporter, tmpDir } from './test-harness.mjs';
+import { cleanup, reporter, tmpDir, hookFile } from './test-harness.mjs';
 
 const { ok, done } = reporter('patch-apply');
-const HOOKS = fileURLToPath(new URL('.', import.meta.url));
 const BLOCK = 2;
 const PASS = 0;
 
@@ -38,7 +36,7 @@ try {
 
   const elsewhere = tmpDir('kit-patch-temp-');
   const offTemp = { ...process.env, TEMP: elsewhere, TMP: elsewhere, TMPDIR: elsewhere };
-  const gate = (name, command, env = process.env) => spawnSync(process.execPath, [join(HOOKS, name)], { cwd: repo, env, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' });
+  const gate = (name, command, env = process.env) => spawnSync(process.execPath, [hookFile(name)], { cwd: repo, env, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' });
   const src = (command) => gate('source-shell-gate.mjs', command).status;
   const srcOffTemp = (command) => gate('source-shell-gate.mjs', command, offTemp).status;
   const store = (command) => gate('store-shell-gate.mjs', command).status;

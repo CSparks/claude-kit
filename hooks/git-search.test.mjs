@@ -2,9 +2,9 @@
 // a one-file search only when EVERY path operand is a concrete file (KIT-T1069, KIT-T1342). Run: node hooks/git-search.test.mjs
 
 import { gitCommand } from './lib/git-subcommand.mjs';
-import { searchPaths, targetsOnlyFiles } from './lib/search-targets.mjs';
+import { searchPaths, targetsOnlyFiles } from './legacy/lib/search-targets.mjs';
 import { classifyCalls } from './lib/search-shape.mjs';
-import { indexEquivalent } from './lib/index-answerable.mjs';
+import { indexEquivalent } from './legacy/lib/index-answerable.mjs';
 import { adopted, cleanup, hook, reporter } from './test-harness.mjs';
 
 const { ok, done } = reporter('git-search');

@@ -14,7 +14,7 @@ import { setStatus } from '../scripts/t.mjs';
 import { showRows } from '../scripts/q-show.mjs';
 import { builtButUnticked, implementedIds } from '../scripts/landed.mjs';
 
-const HOOK = fileURLToPath(new URL('./commit-stamp.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/commit-stamp.mjs', import.meta.url));
 let pass = 0;
 let fail = 0;
 async function test(name, fn) {

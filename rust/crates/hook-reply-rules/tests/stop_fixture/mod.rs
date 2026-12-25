@@ -5,7 +5,7 @@
 
 use hook_core::testing::TestCall;
 use hook_core::Check;
-use hook_parity::{compare, Report, Side};
+use hook_parity::{compare, js_hook, Report, Side};
 use serde_json::{json, Value};
 
 pub fn user(text: &str) -> Value {
@@ -88,9 +88,8 @@ pub fn rider(check: &dyn Check, rows: &[Value], extra: Value, seed: impl Fn(&Sid
         out
     };
     let theirs = fixture("js");
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../hooks/{}.mjs", check.name()));
     let mut child = std::process::Command::new("node")
-        .arg(script)
+        .arg(js_hook(check.name()))
         .current_dir(&theirs.repo)
         .env_clear()
         .envs(theirs.env.iter())

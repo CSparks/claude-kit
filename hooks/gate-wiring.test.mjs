@@ -102,7 +102,7 @@ ok('a PreToolUse gate is named once a tool its matcher covers ran', bashLine.inc
 const repo = mkdtempSync(join(tmpdir(), 'gate-wiring-repo-'));
 mkdirSync(join(repo, '.ai'), { recursive: true });
 execFileSync('git', ['init', '-q'], { cwd: repo });
-const runner = fileURLToPath(new URL('./compat-run.mjs', import.meta.url));
+const runner = fileURLToPath(new URL('./legacy/compat-run.mjs', import.meta.url));
 const realHooks = fileURLToPath(new URL('./', import.meta.url));
 const realStop = expectedGates(join(realHooks, 'hooks.json'), realHooks).filter((g) => g.event === 'Stop').map((g) => g.script);
 const absent = ['prose-ask-gate.mjs', 'process-failure-dispatch.mjs'];

@@ -8,9 +8,10 @@ import { pathToFileURL } from 'node:url';
 
 const [kit, fixture] = process.argv.slice(2);
 const load = (rel) => import(pathToFileURL(join(kit, rel)).href);
-const { classifyGitSegment, tokenize } = await load('hooks/lib/branch-ops.mjs');
-const { treeDeleteTargets } = await load('hooks/lib/tree-delete.mjs');
-const { pythonStdinCommand } = await load('hooks/lib/python-stdin.mjs');
+const { classifyGitSegment, tokenize } = await load('hooks/legacy/lib/branch-ops.mjs');
+const { treeDeleteTargets } = await load('hooks/legacy/lib/tree-delete.mjs');
+const { pythonStdinCommand } = await load('hooks/legacy/lib/python-stdin.mjs');
+const { hookFile } = await load('hooks/legacy/lib/hook-file.mjs');
 const { segments } = await load('hooks/lib/shell-segments.mjs');
 const { hiddenBehindQuotes } = await load('hooks/hidden-command-cases.mjs');
 
@@ -30,7 +31,7 @@ const INTERPOLATION = /\$\{[^}]*\}/g;
 const WANTED = /\b(?:git|rm|rmdir|del|erase|unlink|remove-item|ri|python|python3|py)\b/i;
 
 function literals(name) {
-  const source = readFileSync(join(kit, 'hooks', `${name}.test.mjs`), 'utf8');
+  const source = readFileSync(hookFile(`${name}.test.mjs`), 'utf8');
   return (source.match(LITERAL) || []).flatMap((text) => {
     try {
       const plain = text.startsWith('`') ? text.replace(INTERPOLATION, 'main') : text;

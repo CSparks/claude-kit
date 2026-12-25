@@ -13,7 +13,7 @@ import { copyTargets } from './lib/shell-copy-target.mjs';
 import { cleanup, reporter, tmpDir } from './test-harness.mjs';
 
 const { ok, done } = reporter('shell-copy-target-glob');
-const HOOK = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 const BLOCK = 2;
 const PASS = 0;
 

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { cleanup, reporter, tmpDir } from './test-harness.mjs';
 import { supersededIds, wholeSupersededIds, replacedClauses } from './lib/superseded-decisions.mjs';
 import { retiredFrom } from '../scripts/contract-rules/superseded-citations.mjs';
-import { decisionViews } from './lib/orient/decisions.mjs';
+import { decisionViews } from './legacy/lib/orient/decisions.mjs';
 import { storeDocs } from './lib/store-docs.mjs';
 import { indexClauses, clauseMatches } from './lib/question-clause-grounding.mjs';
 

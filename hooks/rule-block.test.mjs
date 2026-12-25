@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
-import { fitOrientation } from './lib/orient-budget.mjs';
+import { fitOrientation } from './legacy/lib/orient-budget.mjs';
 import { RULES, RULES_APART_ENV, RULE_BLOCK_TITLE, ruleBlockText, ruleRecordStep } from './lib/rule-block.mjs';
 import { replacementTableText } from './lib/agent-gate-guide.mjs';
 

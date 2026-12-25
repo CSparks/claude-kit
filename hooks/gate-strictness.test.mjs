@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reporter } from './test-harness.mjs';
-import { checkIdOf, strictChecks } from './lib/blocks-hit.mjs';
+import { checkIdOf, strictChecks } from './legacy/lib/blocks-hit.mjs';
 
 const { ok, done } = reporter('gate-strictness');
 const home = mkdtempSync(join(tmpdir(), 'gate-strictness-home-'));
@@ -54,7 +54,7 @@ mkdirSync(join(repo, '.ai'), { recursive: true });
 mkdirSync(join(repo, 'src'), { recursive: true });
 execFileSync('git', ['init', '-q'], { cwd: repo });
 writeFileSync(join(repo, '.ai', 'config.yml'), 'key: GS\n');
-const runner = fileURLToPath(new URL('./compat-run.mjs', import.meta.url));
+const runner = fileURLToPath(new URL('./legacy/compat-run.mjs', import.meta.url));
 const before = readEvents().length;
 const blocked = spawnSync(process.execPath, [runner, 'pre-write.mjs'], {
   cwd: repo,

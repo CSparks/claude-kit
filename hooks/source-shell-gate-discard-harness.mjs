@@ -9,11 +9,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { spawnHookChecked } from './spawn-hook-checked.mjs';
 import { ALIASES } from './source-shell-gate-discard-sweeps.mjs';
 
-const hook = (name) => fileURLToPath(new URL(`./${name}`, import.meta.url));
+const hook = (name) => hookFile(name);
 
 export function discardHarness() {
   let fails = 0;

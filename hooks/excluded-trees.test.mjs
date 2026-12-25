@@ -49,7 +49,7 @@ ok('resolveStoreRoot yields NO store under an excluded tree', resolveStoreRoot(n
 ok('noStoreMessage names the exclusion', /claude-kit is off under/.test(noStoreMessage(nested)));
 
 // --- 3. every hook exits 0 through compat-run ------------------------------------
-const runner = fileURLToPath(new URL('./compat-run.mjs', import.meta.url));
+const runner = fileURLToPath(new URL('./legacy/compat-run.mjs', import.meta.url));
 const pluginRoot = fileURLToPath(new URL('..', import.meta.url));
 const OFFENDING = 'export function f(x) {\n  return x * 1337;\n}\n';
 function preWrite(cwd, filePath) {

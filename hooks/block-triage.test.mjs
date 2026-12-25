@@ -7,6 +7,7 @@ import { readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+import { LEGACY_HOOKS, hookFile } from './legacy/lib/hook-file.mjs';
 import { ENV, HOOKS, cleanup, git, identify, reporter, repo } from './test-harness.mjs';
 import { TRIAGE_ANSWERS, TRIAGE_LINE, TRIAGE_SHORT, stripTriage, triageFooter, triageText } from './lib/block-triage.mjs';
 import { excludeFooter } from './lib/exclusions.mjs';
@@ -34,11 +35,11 @@ try {
   ok('triageFooter carries the line', triageFooter().includes(TRIAGE_LINE));
   ok('excludeFooter carries the line for every check id', ['store-grep', 'file-length'].every((id) => excludeFooter(id).includes(TRIAGE_LINE)));
 
-  const sources = [...readdirSync(HOOKS).map((f) => f), ...readdirSync(join(HOOKS, 'lib')).map((f) => `lib/${f}`)]
+  const sources = [HOOKS, LEGACY_HOOKS].flatMap((dir) => [...readdirSync(dir), ...readdirSync(join(dir, 'lib')).map((f) => `lib/${f}`)])
     .filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs'));
-  const blockers = sources.filter((f) => /process\.exit\(2\)/.test(readFileSync(join(HOOKS, f), 'utf8')));
+  const blockers = sources.filter((f) => /process\.exit\(2\)/.test(readFileSync(hookFile(f), 'utf8')));
   ok('the scan finds the gates (more than a dozen sources exit 2)', blockers.length > 12);
-  const textOf = (f) => { try { return readFileSync(join(HOOKS, f), 'utf8'); } catch { return ''; } };
+  const textOf = (f) => { try { return readFileSync(hookFile(f), 'utf8'); } catch { return ''; } };
   const reaches = (f) => REACHES_FOOTER.test(textOf(f)) || (MESSAGE_MODULE.has(f) && REACHES_FOOTER.test(textOf(MESSAGE_MODULE.get(f))));
   const missing = blockers.filter((f) => !NOT_A_GATE.has(f) && !reaches(f));
   ok(`every hook that can exit 2 reaches a triage footer${missing.length ? ` (missing: ${missing.join(', ')})` : ''}`, missing.length === 0);
@@ -57,7 +58,7 @@ try {
   ok('every agent definition carries the triage section with all three answers', agentDefs.length >= 10 && agentDefs.every((f) => threeAnswers(read(`agents/${f}`), /## Hook blocks — triage first \(KIT-D154\)/)));
   ok('the dispatching commands put the triage line, with all three answers, in every brief', ['commands/work.md', 'commands/drain.md'].every((f) => threeAnswers(read(f), /On ANY hook block, say in your next reply/)));
 
-  const live = (name, dir, input) => spawnSync(process.execPath, [join(HOOKS, name)], { input: JSON.stringify(input), cwd: dir, encoding: 'utf8', env: ENV });
+  const live = (name, dir, input) => spawnSync(process.execPath, [hookFile(name)], { input: JSON.stringify(input), cwd: dir, encoding: 'utf8', env: ENV });
   const d = identify(repo());
   mkdirSync(join(d, '.ai'));
   git(['commit', '--allow-empty', '-q', '-m', 'seed'], d);

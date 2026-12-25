@@ -40,10 +40,10 @@ const create = (agent, ...segments) => {
 };
 // Each case judges the build hold alone: the batch refusal a case's earlier refusal left (write-batch.test.mjs, KIT-T1281) is cleared first.
 // The edit landed: the PostToolUse hook that shortens the writer's windows to the edit gap (KIT-T1404).
-const land = (session, agent, ...segments) => spawnSync(process.execPath, [fileURLToPath(new URL('./tool-write-record.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', env: process.env, input: JSON.stringify({ session_id: session, agent_id: agent, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: join(tree, ...segments) }, tool_response: {} }) });
+const land = (session, agent, ...segments) => spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/tool-write-record.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', env: process.env, input: JSON.stringify({ session_id: session, agent_id: agent, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: join(tree, ...segments) }, tool_response: {} }) });
 const guard = (session, agent, file) => {
   closeBatchRefusals({ writer: `${session}|${agent || ''}` });
-  return spawnSync(process.execPath, [fileURLToPath(new URL('./holder-beat.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ session_id: session, ...(agent ? { agent_id: agent } : {}), tool_input: { file_path: file } }) });
+  return spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/holder-beat.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ session_id: session, ...(agent ? { agent_id: agent } : {}), tool_input: { file_path: file } }) });
 };
 
 hold({ scope: [crate], writer: OWNER, phase: 'compiling' });
@@ -55,7 +55,7 @@ expect('KIT-T1662: the refusal says a run sent beside the edit measured the old 
 const abs = join(crate, 'src', 'lib.rs').replace(/\\/g, '/');
 const named = refused.stderr.split('\n').find((l) => /^(export .*; )?builds --wait/.test(l.trim())) || '';
 expect('KIT-T1142: the refusal names the one-call wait for the refused file, its cap and its Bash timeout', named.trim() === buildWaitCommand(join(crate, 'src', 'lib.rs'), 'S1|agentOther') && named.includes(`"${abs}"`) && /--timeout 170 --tool-timeout 180/.test(named) && /Bash timeout 180000/.test(refused.stderr) ? 1 : 0, 1);
-const subagentGate = (command) => spawnSync(process.execPath, [fileURLToPath(new URL('./broker-wait-gate.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', session_id: 'S1', agent_id: 'a1b2c3d4e5f6a7b8c', tool_input: { command, timeout: 180000 } }) });
+const subagentGate = (command) => spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/broker-wait-gate.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', session_id: 'S1', agent_id: 'a1b2c3d4e5f6a7b8c', tool_input: { command, timeout: 180000 } }) });
 expect('KIT-T1142: the wait the refusal names passes the subagent broker-wait gate', subagentGate(named.trim()).status, 0);
 expect('KIT-T1142 control: the same gate refuses a sleep wait, so the pass above is not vacuous', subagentGate('sleep 60').status, 2);
 expect('KIT-T1142: the wait script the shim runs is where the hook looks for it', existsSync(join(kitRoot, 'scripts', 'broker', 'build-status.mjs')) && readFileSync(join(kitRoot, 'bin', 'builds'), 'utf8').includes('scripts/broker/build-status.mjs') ? 1 : 0, 1);
@@ -192,7 +192,7 @@ expect('KIT-T1219 control: an edit by a writer with no window opens none', edit(
 expect('KIT-T1175 control: a refusal with no free wait before it carries no wait note', /builds --wait returned free/.test(guardAfterNoWindow()) ? 1 : 0, 0);
 
 const failFile = join(crate, 'src', 'fail.rs');
-const failed = (session, agent, ...segments) => spawnSync(process.execPath, [fileURLToPath(new URL('./tool-write-record.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', env: process.env, input: JSON.stringify({ session_id: session, agent_id: agent, hook_event_name: 'PostToolUseFailure', tool_name: 'Edit', tool_input: { file_path: join(tree, ...segments) }, error: 'String to replace not found in file.' }) });
+const failed = (session, agent, ...segments) => spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/tool-write-record.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', env: process.env, input: JSON.stringify({ session_id: session, agent_id: agent, hook_event_name: 'PostToolUseFailure', tool_name: 'Edit', tool_input: { file_path: join(tree, ...segments) }, error: 'String to replace not found in file.' }) });
 hold({ scope: [crate], writer: OWNER, phase: 'running' });
 openWindow({ file: failFile, writer: RACER, seconds: FREE_WINDOW_S, kind: KIND.FREE });
 edit('S1', 'agentRacer', 'crates', 'a', 'src', 'fail.rs');

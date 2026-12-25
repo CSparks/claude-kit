@@ -8,6 +8,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { expect, finish, makeRepo } from './dispatch-guard-harness.mjs';
 
 process.env.CLAUDE_KIT_TURN_STATE = mkdtempSync(join(tmpdir(), 'ac-state-'));
@@ -22,7 +23,7 @@ git('commit', '-qm', 'init');
 
 const SESSION = 'S1';
 let n = 1;
-const hook = (script, input) => spawnSync(process.execPath, [fileURLToPath(new URL(script, import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify(input) });
+const hook = (script, input) => spawnSync(process.execPath, [hookFile(script)], { cwd: tree, encoding: 'utf8', input: JSON.stringify(input) });
 const edit = (agent, file) => {
   writeFileSync(join(tree, file), `export const x = ${(n += 1)};\n`);
   return hook('./holder-beat.mjs', { session_id: SESSION, ...(agent ? { agent_id: agent, agent_type: 'claude-kit:agent' } : {}), tool_input: { file_path: join(tree, file) } });
@@ -63,7 +64,7 @@ const other = editAs('S2', '', 'a.js');
 expect('another session\'s main thread editing a file an agent of S1 holds after 20 quiet minutes is refused', other.status, 2);
 expect('the refusal names that agent and its session', /agent agentX/.test(other.stderr) && /session S1/.test(other.stderr) ? 1 : 0, 1);
 expect('negative control: another file passes', editAs('S2', '', 'b.js').status, 0);
-spawnSync(process.execPath, [fileURLToPath(new URL('./agent-roster.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SubagentStop', session_id: 'S1', agent_id: 'agentX' }) });
+spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/agent-roster.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'SubagentStop', session_id: 'S1', agent_id: 'agentX' }) });
 expect('negative control: once that agent stops, S2 edits the file', editAs('S2', '', 'a.js').status, 0);
 git('commit', '-qam', 'S2');
 claimFile({ tree: execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: tree, encoding: 'utf8' }).trim(), session: 'S1', agent: '', label: 'main thread', rel: 'a.js', head, now: Date.now() - LONG_RUN_MIN * MS_PER_MIN });

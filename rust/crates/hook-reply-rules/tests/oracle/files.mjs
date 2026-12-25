@@ -7,12 +7,12 @@ import { shasNamedBefore } from '../../../../../hooks/lib/announced-landings.mjs
 import { closingLimits, quietHours, loopRulings } from '../../../../../hooks/lib/stop-rules-config.mjs';
 import { quietNow, quietLine } from '../../../../../hooks/lib/quiet-advice.mjs';
 import { shapeHint, concisionNudge } from '../../../../../hooks/lib/closing-reply.mjs';
-import { openLoops } from '../../../../../hooks/lib/open-work.mjs';
+import { openLoops } from '../../../../../hooks/legacy/lib/open-work.mjs';
 import { meaningfulFolder, projectNameFor, properNames, readableName } from '../../../../../hooks/lib/project-name.mjs';
 import * as notice from '../../../../../hooks/lib/asked-notice.mjs';
-import { humanMessages } from '../../../../../hooks/lib/asked-scan.mjs';
-import { questionsIn } from '../../../../../hooks/lib/asked-detect.mjs';
-import { auditedCalls, missesSince, recordAudit } from '../../../../../hooks/lib/question-audits.mjs';
+import { humanMessages } from '../../../../../hooks/legacy/lib/asked-scan.mjs';
+import { questionsIn } from '../../../../../hooks/legacy/lib/asked-detect.mjs';
+import { auditedCalls, missesSince, recordAudit } from '../../../../../hooks/legacy/lib/question-audits.mjs';
 import { readEvents, recordBlock, recordVerdict, reportLines, strictnessReport } from '../../../../../hooks/lib/gate-strictness.mjs';
 
 const dir = process.argv[2];

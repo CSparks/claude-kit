@@ -20,15 +20,15 @@ import { fileURLToPath } from 'node:url';
 import { formatAgentLine, agentRef } from './lib/agent-format.mjs';
 import { recordAgent, agentsPath, readAgents } from './lib.mjs';
 import { modelDisplay, resolveDispatchModel, tagDescription, stripModelTag, pinnedModel, latestAssistantModel } from './model-tag.mjs';
-import { aliasDisplay, wiredFor } from './test-harness.mjs';
+import { aliasDisplay, wiredFor, hookFile } from './test-harness.mjs';
 
 const OPUS = aliasDisplay('opus');
 const SONNET = aliasDisplay('sonnet');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(HERE, 'dispatch-label.mjs');
-const ROSTER = join(HERE, 'agent-roster.mjs');
-const ORIENT = join(HERE, 'orient.mjs');
+const ROSTER = hookFile('agent-roster.mjs');
+const ORIENT = hookFile('orient.mjs');
 const ROOT = join(HERE, '..');
 const fixtures = [];
 let pass = 0;

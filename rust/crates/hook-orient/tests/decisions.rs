@@ -53,7 +53,7 @@ fn javascript(call: &Call, kit: &str, cache: &str, touched: &Touched) -> Value {
     node(
         "process.env.CLAUDE_KIT_CACHE_DIR = input.cache;
         const { root, now, changed } = input;
-        const orient = (name) => import(`./hooks/lib/orient/${name}.mjs`);
+        const orient = (name) => import(`./hooks/legacy/lib/orient/${name}.mjs`);
         const { ruledNotBuilt, ruledNotBuiltLines } = await orient('ruled-not-built');
         const { signedNotBuilt, signedNotBuiltLines } = await orient('signed-not-built');
         const { decisionViews, recentSection, standingSection } = await orient('decisions');
@@ -273,7 +273,7 @@ fn standing_decisions_are_not_called_out_of_scope_before_git_is_read() {
 fn the_scope_line_and_the_patterns_are_the_javascripts() {
     let counts = [("KIT", 837), ("RDG", 12), ("AA", 12), ("GG", 7), ("B", 3), ("C", 2), ("D", 1), ("E", 1)];
     let said = node(
-        "const { scopeSummary } = await import('./hooks/lib/orient/scope-summary.mjs'); print(input.map((n) => scopeSummary(new Map(n))));",
+        "const { scopeSummary } = await import('./hooks/legacy/lib/orient/scope-summary.mjs'); print(input.map((n) => scopeSummary(new Map(n))));",
         &json!([counts[..], counts[..2]]),
     );
     let mine = |counts: &[(&str, usize)]| scopes::summary(counts.iter().map(|(scope, count)| (scope.to_string(), *count)).collect());

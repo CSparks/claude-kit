@@ -7,8 +7,6 @@ use hook_core::merge::{merge, Row};
 use hook_core::riders::RIDERS;
 use hook_core::testing::TempDir;
 use hook_core::{strictness, wiring, Event, Outcome};
-use kit_base::exec::git_try;
-use kit_base::Env;
 use serde_json::{json, Map, Value};
 
 /// Runs a module of the kit's repo that reads `input` from standard input and writes JSON.
@@ -29,16 +27,13 @@ fn node(code: &str, input: &Value) -> Value {
 
 #[test]
 fn the_wiring_table_is_the_wiring_file() {
-    // The committed file: the one in the checkout holds no line while the hooks are switched off.
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
-    let committed = git_try(&["show", "HEAD:hooks/hooks.json"], root, &Env::from_process());
-    assert!(committed.ok, "{}", committed.out);
-    let dir = TempDir::new("wiring");
+    // The wiring the JavaScript hooks last ran by.
+    let retired = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../hooks/legacy/hooks.json");
     let code = "import { wiredHooks } from './hooks/lib/shared-run/shell-checks-list.mjs'; import { readFileSync } from 'node:fs';
         const file = JSON.parse(readFileSync(0, 'utf8'));
         process.stdout.write(JSON.stringify(wiredHooks(file).map((w) => [w.event, w.matcher || '', w.script, w.args.join(' ')])));";
     // The files' order of events and of same-matcher groups is no part of the table; the order within an event is.
-    let theirs = node(code, &json!(dir.write("hooks.json", &committed.out)));
+    let theirs = node(code, &json!(retired));
     for event in Event::ALL {
         let theirs: Vec<Value> = theirs.as_array().unwrap().iter().filter(|w| w[0] == event.name()).cloned().collect();
         let ours: Vec<Value> = wiring::wired()
@@ -51,7 +46,7 @@ fn the_wiring_table_is_the_wiring_file() {
 
 #[test]
 fn the_riders_and_habits_are_the_javascripts() {
-    let code = "import { RIDERS } from './hooks/lib/riders.mjs'; import { HABITS } from './hooks/lib/refused-habits.mjs';
+    let code = "import { RIDERS } from './hooks/legacy/lib/riders.mjs'; import { HABITS } from './hooks/legacy/lib/refused-habits.mjs';
         process.stdout.write(JSON.stringify([RIDERS.map((r) => [r.event, r.carrier, r.script, r.everyMs ?? null]), Object.entries(HABITS)]));";
     let theirs = node(code, &Value::Null);
     let riders: Vec<Value> = RIDERS
@@ -102,7 +97,7 @@ fn outcomes_merge_as_the_shell_checks_merge() {
             rows.iter().map(one).collect()
         })
         .collect();
-    let code = "import { mergeResults } from './hooks/lib/shared-run/merge.mjs'; import { readFileSync } from 'node:fs';
+    let code = "import { mergeResults } from './hooks/legacy/lib/shared-run/merge.mjs'; import { readFileSync } from 'node:fs';
         const { cases, input } = JSON.parse(readFileSync(0, 'utf8'));
         process.stdout.write(JSON.stringify(cases.map((rows) => mergeResults(rows, input))));";
     let theirs = node(code, &json!({ "cases": sent, "input": input }));
@@ -117,7 +112,7 @@ fn plain_text_of_a_prompt_event_joins_the_context_as_riders_join_theirs() {
     let told = json!({ "systemMessage": "for Chris", "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": "third" } }).to_string();
     let rows = [row("a", false, 0, "plain line\n", ""), row("b", true, 0, &told, "")];
     let sent: Vec<&str> = rows.iter().map(|r| r.outcome.stdout.as_str()).collect();
-    let code = "import { mergeStdout } from './hooks/lib/riders.mjs'; import { readFileSync } from 'node:fs';
+    let code = "import { mergeStdout } from './hooks/legacy/lib/riders.mjs'; import { readFileSync } from 'node:fs';
         process.stdout.write(mergeStdout(JSON.parse(readFileSync(0, 'utf8'))));";
     let ours = merge(Event::UserPromptSubmit, &rows, &Map::new());
     assert_eq!(serde_json::from_str::<Value>(&ours.stdout).unwrap(), node(code, &json!(sent)));

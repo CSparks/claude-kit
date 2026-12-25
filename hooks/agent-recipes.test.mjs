@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 let fails = 0;
@@ -31,7 +32,7 @@ execFileSync('git', ['init', '-q'], { cwd: repo });
 mkdirSync(join(repo, '.ai'));
 mkdirSync(join(repo, 'src'));
 writeFileSync(join(repo, 'src', 'world.rs'), 'pub fn world() -> u32 { 1 }\n');
-const gate = spawnSync(process.execPath, [join(ROOT, 'hooks', 'source-shell-gate.mjs')], {
+const gate = spawnSync(process.execPath, [hookFile('source-shell-gate.mjs')], {
   cwd: repo, encoding: 'utf8',
   env: { ...process.env, CLAUDE_KIT_TURN_STATE: mkdtempSync(join(tmpdir(), 'recipes-state-')), CLAUDE_KIT_HOLDERS_DIR: mkdtempSync(join(tmpdir(), 'recipes-holders-')) },
   input: JSON.stringify({ session_id: 'S1', agent_id: 'aSweep', tool_name: 'Bash', tool_input: { command: "sed -i 's/1/2/' src/world.rs" } }),
@@ -44,7 +45,7 @@ mkdirSync(join(repo, 'assets', 'world'), { recursive: true });
 writeFileSync(join(repo, 'assets', 'world', 'world.ron'), '(octaves: 5)\n');
 mkdirSync(join(repo, 'target', 'sweep', 'assets'), { recursive: true });
 writeFileSync(join(repo, 'target', 'sweep', 'assets', 'stage.rs'), 'pub fn stage() {}\n');
-const shellGate = (command) => spawnSync(process.execPath, [join(ROOT, 'hooks', 'source-shell-gate.mjs')], {
+const shellGate = (command) => spawnSync(process.execPath, [hookFile('source-shell-gate.mjs')], {
   cwd: repo, encoding: 'utf8',
   env: { ...process.env, CLAUDE_KIT_TURN_STATE: mkdtempSync(join(tmpdir(), 'recipes-state-')), CLAUDE_KIT_HOLDERS_DIR: mkdtempSync(join(tmpdir(), 'recipes-holders-')) },
   input: JSON.stringify({ session_id: 'S1', agent_id: 'aSweep', tool_name: 'Bash', tool_input: { command } }),

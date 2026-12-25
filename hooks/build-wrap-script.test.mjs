@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { shimmedCommand } from './lib/build-wrap.mjs';
 import { resolveGitBash } from '../scripts/broker/git-bash.mjs';
 
-const HOOK = fileURLToPath(new URL('./build-wrap.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/build-wrap.mjs', import.meta.url));
 const WIN = process.platform === 'win32';
 const root = mkdtempSync(join(tmpdir(), 'build-wrap-script-'));
 after(() => rmSync(root, { recursive: true, force: true }));

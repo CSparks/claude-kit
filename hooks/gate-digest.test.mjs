@@ -2,9 +2,8 @@
 // gate definitions; a startup, resume or clear start prints nothing.
 // Run: node hooks/gate-digest.test.mjs
 
-import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ENV, HOOKS, cleanup, hook, reporter, repo, wiredTools } from './test-harness.mjs';
+import { ENV, cleanup, hook, reporter, repo, wiredTools, hookFile } from './test-harness.mjs';
 import { GATES, gateDigest } from './lib/gate-protocol.mjs';
 import { RULE_BLOCK_TITLE, ruleBlockText } from './lib/rule-block.mjs';
 
@@ -32,7 +31,7 @@ try {
 
   ok('control: a startup, resume and clear start print nothing', ['startup', 'resume', 'clear'].every((s) => start(s).code === 0 && start(s).out.trim() === ''));
   ok('control: an empty payload prints nothing and malformed stdin fails open', hook('gate-digest.mjs', {}, d).out.trim() === ''
-    && spawnSync(process.execPath, [join(HOOKS, 'gate-digest.mjs')], { input: '{not json', cwd: d, encoding: 'utf8', env: ENV }).status === 0);
+    && spawnSync(process.execPath, [hookFile('gate-digest.mjs')], { input: '{not json', cwd: d, encoding: 'utf8', env: ENV }).status === 0);
 
   const changed = structuredClone(GATES);
   changed.agent.checks.find((c) => c.check === 'patch-worker-discipline').tokens = [{ form: '[roots: <dirs>]', meaning: 'x' }];

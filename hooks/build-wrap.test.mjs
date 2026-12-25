@@ -6,8 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { shimmedCommand } from './lib/build-wrap.mjs';
 import { buildWaitCommand } from './lib/build-write-hold.mjs';
 
-const HOOK = new URL('./build-wrap.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const ROW_TAG = new URL('./row-tag.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const HOOK = new URL('./legacy/build-wrap.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const ROW_TAG = new URL('./legacy/row-tag.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const SHIMS = 'build-shims';
 
 const hook = (script, tool_name, tool_input) => {

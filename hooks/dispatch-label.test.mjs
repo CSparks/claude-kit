@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ENV, HOOKS, ROOT, adopted, aliasDisplay, cleanup, hook, reporter, repo, tmpDir } from './test-harness.mjs';
+import { ENV, HOOKS, ROOT, adopted, aliasDisplay, cleanup, hook, reporter, repo, tmpDir, hookFile } from './test-harness.mjs';
 
 const { ok, done } = reporter('dispatch-label');
 
@@ -96,7 +96,7 @@ try {
   ok('an explicit model is never replaced by the table', label(dispatch({ description: 'Fix it', model: 'opus', prompt: 'x [job: fix]' }), d) === `[${OPUS}] Fix it`);
   ok('the block points at q gates agent', bothWrong.out.includes('q gates agent'));
 
-  const through = spawnSync(process.execPath, [join(HOOKS, 'compat-run.mjs'), 'dispatch-label.mjs'], {
+  const through = spawnSync(process.execPath, [hookFile('compat-run.mjs'), 'dispatch-label.mjs'], {
     input: JSON.stringify(dispatch({ description: 'Do it', model: 'claude-opus-5-5' })),
     cwd: d, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_ROOT: ROOT, PLUGIN_ROOT: '' },
   });

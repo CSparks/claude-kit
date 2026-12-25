@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 
 const holders = mkdtempSync(join(tmpdir(), 'cr-holders-'));
 process.env.CLAUDE_KIT_HOLDERS_DIR = holders;
@@ -43,7 +43,7 @@ claimFile({ tree: top, session: 'S2', agent: BUSY, label: 'busy agent', rel: 'sr
 
 let fails = 0;
 const check = (name, cond) => { console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${name}`); if (!cond) fails++; };
-const here = (name) => fileURLToPath(new URL(name, import.meta.url));
+const here = (name) => hookFile(name);
 const sourceGate = (command, agent = '') => spawnSync(process.execPath, [here('source-shell-gate.mjs')], { cwd: repo, env: process.env, encoding: 'utf8', input: JSON.stringify({ session_id: 'S1', ...(agent ? { agent_id: agent } : {}), tool_name: 'Bash', tool_input: { command } }) });
 const releaseGate = (command, agent = '') => spawnSync(process.execPath, [here('claims-release-gate.mjs')], { cwd: repo, env: process.env, encoding: 'utf8', input: JSON.stringify({ session_id: 'S1', ...(agent ? { agent_id: agent } : {}), tool_name: 'Bash', tool_input: { command } }) });
 const { issueStamp, STAMP_ENV, STAMP_TTL_MS } = await import('./lib/claims-stamp.mjs');

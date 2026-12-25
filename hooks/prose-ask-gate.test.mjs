@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ENV, EVERY_TOOL, HOOKS, adopted, cleanup, hook, reporter, tmpDir, wiredFor } from './test-harness.mjs';
+import { ENV, EVERY_TOOL, adopted, cleanup, hook, reporter, tmpDir, wiredFor, hookFile } from './test-harness.mjs';
 import { hasHardAsk, proseAskMatches, proseAsks } from './lib/prose-ask.mjs';
 import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { activeSkill, brainstormingActive } from './lib/active-skill.mjs';
@@ -366,7 +366,7 @@ try {
   ok('fail-open on a missing transcript', passed(stop('/no/such/file.jsonl')));
   ok('fail-open on a transcript of garbage', passed(stop(transcript(['{{{ not json', '\u0000\u0001', '[]', 'null']))));
   ok('fail-open on a payload whose last_assistant_message is not text', passed(stop(turn('Done.'), { last_assistant_message: { x: 1 } })));
-  ok('fail-open on malformed stdin', spawnSync(process.execPath, [join(HOOKS, GATE)], { input: '{not json', cwd: d, encoding: 'utf8', env: ENV }).status === 0);
+  ok('fail-open on malformed stdin', spawnSync(process.execPath, [hookFile(GATE)], { input: '{not json', cwd: d, encoding: 'utf8', env: ENV }).status === 0);
   ok('lib: proseAsks lists the matched sentences only', proseAsks('Fine. Should I go? Done.').length === 1 && proseAsks('').length === 0);
   ok('wired into the Stop list, not SubagentStop', wiredFor('Stop', GATE, EVERY_TOOL) && !wiredFor('SubagentStop', GATE, EVERY_TOOL));
 } finally {

@@ -8,11 +8,9 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawnHookChecked } from './spawn-hook-checked.mjs';
-import { cleanup, reporter, tmpDir } from './test-harness.mjs';
+import { cleanup, reporter, tmpDir, hookFile } from './test-harness.mjs';
 
-const HOOKS = fileURLToPath(new URL('.', import.meta.url));
 const BLOCK = 2;
 const PASS = 0;
 
@@ -25,7 +23,7 @@ export function allowlistHarness(name) {
   mkdirSync(join(scratch, 'after'));
   for (const script of ['run.sh', 'after/run.sh']) writeFileSync(join(scratch, script), 'true\n');
   mkdirSync(join(scratch, 'base'));
-  const gate = (command, tool) => spawnHookChecked(join(HOOKS, 'source-shell-gate.mjs'), { cwd: repo, input: JSON.stringify({ tool_name: tool, tool_input: { command } }), encoding: 'utf8' }).status;
+  const gate = (command, tool) => spawnHookChecked(hookFile('source-shell-gate.mjs'), { cwd: repo, input: JSON.stringify({ tool_name: tool, tool_input: { command } }), encoding: 'utf8' }).status;
   const bashCopy = (middle) => gate(`SP="${scratch}"; ${middle}; cp src/a.cpp "$SP/b.cpp"`, 'Bash');
   const powershellCopy = (middle) => gate(`$sp = "${scratch}"; ${middle}; Copy-Item src/a.cpp "$sp\\b.cpp"`, 'PowerShell');
   const copy = (shell) => (shell === 'bash' ? bashCopy : powershellCopy);

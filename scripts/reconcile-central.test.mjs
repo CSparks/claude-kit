@@ -8,14 +8,15 @@
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, dirname } from 'node:path';
+import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { hookFile } from '../hooks/legacy/lib/hook-file.mjs';
 import { centralDataRoot } from '../hooks/lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, 'reconcile-central.mjs');
-const ORIENT = resolve(HERE, '..', 'hooks', 'orient.mjs');
+const ORIENT = hookFile('orient.mjs');
 
 let pass = 0;
 let fail = 0;

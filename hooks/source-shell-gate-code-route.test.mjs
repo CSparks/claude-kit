@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { shellSourceWrites } from './lib/shell-source-write.mjs';
-import { CODE_ROUTE } from './lib/code-route.mjs';
+import { CODE_ROUTE } from './legacy/lib/code-route.mjs';
 
 let fails = 0;
 let passes = 0;
@@ -30,7 +30,7 @@ for (const [name, command] of [
   ['the output redirected onto source', `perl -ne 'print if /a->b/' src/a.rs > src/b.rs`],
 ]) check(`${name} stays refused`, refused(command));
 
-const HOOK = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 const KIT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const block = (command) => spawnSync(process.execPath, [HOOK], { cwd: KIT_ROOT, input: JSON.stringify({ session_id: 'S1', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' });
 

@@ -80,7 +80,7 @@ check('PowerShell: a plain subexpression under target/ passes', !shellSourceWrit
 const root = mkdtempSync(join(tmpdir(), 'sct-sub-'));
 execFileSync('git', ['init', '-q'], { cwd: root });
 mkdirSync(join(root, '.ai'));
-const gate = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+const gate = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
 const gateStops = (command) => {
   const r = spawnSync(process.execPath, [gate], { cwd: root, encoding: 'utf8', input: JSON.stringify({ session_id: 'S1', tool_name: 'Bash', tool_input: { command } }) });
   return r.status === 2 && /source-shell-write/.test(r.stderr);

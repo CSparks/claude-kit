@@ -10,7 +10,7 @@ import { TRIAGE_LINE } from './lib/block-triage.mjs';
 import { frameworkSection } from './lib/frameworks.mjs';
 import { gateText } from './lib/gate-protocol.mjs';
 
-const PLAN_HOOK = fileURLToPath(new URL('./plan-exit-gate.mjs', import.meta.url));
+const PLAN_HOOK = fileURLToPath(new URL('./legacy/plan-exit-gate.mjs', import.meta.url));
 const INDEX = ['# Crates', '', '| Crate | What it is |', '| --- | --- |', '| `rg-chunk-stream` | Stage ladder and per-stage rings. |', '| `rg-landform` | Far, mid and near rings. |', ''].join('\n');
 
 function game({ index = true } = {}) {

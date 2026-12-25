@@ -1,4 +1,4 @@
-//! The shell calls of `hooks/shell-checks-parity*.test.mjs` as cases for one Rust check. The calls, the repo they run
+//! The shell calls of `hooks/legacy/shell-checks-parity*.test.mjs` as cases for one Rust check. The calls, the repo they run
 //! in and the events a hook is wired to are all read from the JavaScript files.
 
 use hook_core::Check;
@@ -10,7 +10,7 @@ use crate::side::Side;
 
 const CASES: &str = r#"
   const calls = ['shell-checks-parity.test.mjs', 'shell-checks-parity-refused.test.mjs'].flatMap((file) => {
-    const found = /compareCalls\((\{[\s\S]*?\}),\s*ok\)/.exec(readFileSync(`hooks/${file}`, 'utf8'));
+    const found = /compareCalls\((\{[\s\S]*?\}),\s*ok\)/.exec(readFileSync(`hooks/legacy/${file}`, 'utf8'));
     return Object.entries(new Function(`return (${found[1]})`)()).map(([name, call]) => ({ name, ...call }));
   });
   print(calls);
@@ -20,7 +20,7 @@ const SEED: &str = r#"
   const { cpSync, mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { project, git, cleanup } = await import('./hooks/test-harness.mjs');
-  const found = /^function seedRepo\(\) \{\r?\n([\s\S]*?)^\}/m.exec(readFileSync('hooks/shell-checks-harness.mjs', 'utf8'));
+  const found = /^function seedRepo\(\) \{\r?\n([\s\S]*?)^\}/m.exec(readFileSync('hooks/legacy/shell-checks-harness.mjs', 'utf8'));
   const seed = new Function('project', 'mkdirSync', 'writeFileSync', 'join', 'git', found[1])(project, mkdirSync, writeFileSync, join, git);
   for (const to of input) cpSync(seed, to, { recursive: true, force: true });
   cleanup();

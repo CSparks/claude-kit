@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 
-import { ENV, HOOKS, ROOT, adopted, cleanup, hook, reporter, repo, tmpDir, wiredFor } from './test-harness.mjs';
+import { ENV, ROOT, adopted, cleanup, hook, reporter, repo, tmpDir, wiredFor, hookFile } from './test-harness.mjs';
 import { hiddenBehindQuotes } from './hidden-command-cases.mjs';
 
 const { ok, done } = reporter('wait-poll');
@@ -98,7 +98,7 @@ try {
   ok('in-source marker excludes a sleep loop', bash(adopted(false), 'ex2', 'sleep 5; tail build.log  # claude-kit-ignore wait-poll').out === '');
 
   ok('unadopted repo is never touched', [1, 2, 3, 4, 5].every(() => read(repo(), 'un1').code === 0));
-  const bad = spawnSync(process.execPath, [join(HOOKS, 'wait-poll.mjs')], { input: '{not json', cwd: d, encoding: 'utf8', env: ENV });
+  const bad = spawnSync(process.execPath, [hookFile('wait-poll.mjs')], { input: '{not json', cwd: d, encoding: 'utf8', env: ENV });
   ok('malformed stdin fails open', bad.status === 0);
 
   const rule = readFileSync(join(ROOT, 'docs', 'wait-rule.md'), 'utf8');

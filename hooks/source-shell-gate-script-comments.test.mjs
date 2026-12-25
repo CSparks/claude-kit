@@ -65,7 +65,7 @@ try {
   mkdirSync(join(repo, '.ai'));
   mkdirSync(join(repo, 'src'));
   const script = join(outside, 'merge_probe.sh').replace(/\\/g, '/');
-  const gate = fileURLToPath(new URL('./source-shell-gate.mjs', import.meta.url));
+  const gate = fileURLToPath(new URL('./legacy/source-shell-gate.mjs', import.meta.url));
   const moved = (command) => spawnSync(process.execPath, [gate], { cwd: repo, env: { ...process.env, TEMP: elsewhere, TMP: elsewhere, TMPDIR: elsewhere }, input: JSON.stringify({ session_id: 'S1', tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' });
   writeFileSync(script, PROBE);
   const probe = moved(`sh ${script} ${repo.replace(/\\/g, '/')} HEAD src/a.cpp`);

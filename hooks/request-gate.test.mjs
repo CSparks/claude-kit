@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const HOOK = fileURLToPath(new URL('./request-gate.mjs', import.meta.url));
-const CAPTURE_HOOK = fileURLToPath(new URL('./capture-prompt.mjs', import.meta.url));
+const CAPTURE_HOOK = fileURLToPath(new URL('./legacy/capture-prompt.mjs', import.meta.url));
 const STORES = ['inbox', 'tickets', 'decisions', 'questions', 'notes'];
 let failures = 0;
 

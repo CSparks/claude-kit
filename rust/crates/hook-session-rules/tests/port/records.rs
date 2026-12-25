@@ -38,7 +38,7 @@ fn a_build_line_starts_ends_is_swept_and_goes_stale() {
     assert!(progress_for(&rows, "a1").is_some() && progress_for(&rows, "a2").is_none() && progress_for(&rows, "").is_none());
 
     let env = env_in(&dir);
-    let body = "const m = await lib('hooks/progress-store.mjs'); const rows = m.readProgress(input.root, input.now); \
+    let body = "const m = await lib('hooks/legacy/progress-store.mjs'); const rows = m.readProgress(input.root, input.now); \
                 return [rows, rows.map((r) => m.formatProgress(r, input.now)), input.commands.map(m.matchLongRunning), input.payloads.map(m.progressKey)];";
     let commands = ["cargo test", "  cargo   +1.80 check --all", "cd x && cargo test", "cargo testing", "cargo\u{a0}build", "npm test", ""];
     let payloads = [

@@ -19,12 +19,13 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { gitRoot } from './lib.mjs';
 import { repoMemoryDir, harnessMemoryDir, memoryUnification, unifyMemory, memoryLinkCommand } from './memory-link.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
-const ORIENT = join(HERE, 'orient.mjs');
+const ORIENT = hookFile('orient.mjs');
 const BOOTSTRAP = join(ROOT, 'bootstrap.mjs');
 const fixtures = [];
 let pass = 0;

@@ -10,7 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { expect, finish, gitTop, makeRepo } from './dispatch-guard-harness.mjs';
 
 process.env.CLAUDE_KIT_TURN_STATE = mkdtempSync(join(tmpdir(), 'cr-state-'));
@@ -22,7 +22,7 @@ const { writeTurnState } = await import('./lib/turn-state.mjs');
 
 const MIN = 60 * 1000;
 const git = (tree, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: tree, stdio: 'ignore' });
-const hook = (name, tree, input) => spawnSync(process.execPath, [fileURLToPath(new URL(`./${name}`, import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify(input) });
+const hook = (name, tree, input) => spawnSync(process.execPath, [hookFile(name)], { cwd: tree, encoding: 'utf8', input: JSON.stringify(input) });
 
 function kitRepo() {
   const tree = makeRepo();

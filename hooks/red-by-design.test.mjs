@@ -4,11 +4,11 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ENV, HOOKS, adopted, cleanup, reporter, script } from './test-harness.mjs';
+import { ENV, adopted, cleanup, reporter, script, hookFile } from './test-harness.mjs';
 import { STALE_DAYS, readEntries, removeEntry, writeEntry } from './lib/red-by-design.mjs';
 import { namesListedTest } from './lib/red-by-design-match.mjs';
-import { fitOrientation } from './lib/orient-budget.mjs';
-import { STALE_HEADER, staleEntries, staleLines } from './lib/orient/red-by-design.mjs';
+import { fitOrientation } from './legacy/lib/orient-budget.mjs';
+import { STALE_HEADER, staleEntries, staleLines } from './legacy/lib/orient/red-by-design.mjs';
 
 const { ok, done } = reporter('red-by-design');
 const MS_PER_DAY = 86_400_000;
@@ -62,7 +62,7 @@ try {
   writeFileSync(join(repoDir, '.ai', 'decisions', 'OR-D001-x.md'), '---\nid: OR-D001\ntitle: ruled\n---\n');
   writeEntry(repoDir, { test: 'ancient_test', decidedBy: ['OR-D001'], reason: 'r' }, { now: Date.parse('2026-01-01T00:00:00Z') });
   writeEntry(repoDir, { test: 'fresh_test', decidedBy: ['OR-D001'], reason: 'r' });
-  const orient = spawnSync(process.execPath, [join(HOOKS, 'orient.mjs')], { cwd: repoDir, encoding: 'utf8', env: { ...ENV, CLAUDE_KIT_CACHE_DIR: join(repoDir, 'cache') } });
+  const orient = spawnSync(process.execPath, [hookFile('orient.mjs')], { cwd: repoDir, encoding: 'utf8', env: { ...ENV, CLAUDE_KIT_CACHE_DIR: join(repoDir, 'cache') } });
   ok('orient prints the stale block and never a fresh entry', /^--- RED BY DESIGN, OVER 14 DAYS/m.test(orient.stdout) && !orient.stdout.includes('fresh_test'));
   ok('the stale block yields to the orient budget by its own rule, keeping the command that lists it', fitOrientation(`--- Recent commits ---\n  a\n${staleLines([{ ...old, ageDays: 22 }, { ...old, test: 'two', ageDays: 21 }, { ...old, test: 'three', ageDays: 20 }, { ...old, test: 'four', ageDays: 19 }]).join('\n')}\n--- Other ---\n${'x'.repeat(200)}`, { budget: 500 }).text.includes('t red-by-design list'));
 

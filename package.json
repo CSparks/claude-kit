@@ -14,7 +14,7 @@
     "api": "node server/index.mjs",
     "ui": "npm run dev --prefix ui",
     "ui:build": "node scripts/ui-build.mjs",
-    "test:compat": "node scripts/plugin-compat.test.mjs && node hooks/compat-run.test.mjs && node hooks/compat-launcher.test.mjs",
+    "test:compat": "node scripts/plugin-compat.test.mjs",
     "test": "node scripts/run-tests.mjs",
     "test:full": "node scripts/run-tests.mjs --full"
   },

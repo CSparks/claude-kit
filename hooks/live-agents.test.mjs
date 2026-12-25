@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { TMP_REG, adopted, aliasDisplay, cleanup,hook, reporter, tmpDir } from './test-harness.mjs';
-import { liveAgents, liveAgentLines, terminalAgentIds } from './lib/live-agents.mjs';
+import { liveAgents, liveAgentLines, terminalAgentIds } from './legacy/lib/live-agents.mjs';
 import { statusOnlyAgents, unlabelledAgents } from './lib/agent-format.mjs';
 
 const { ok, done } = reporter('live-agents');

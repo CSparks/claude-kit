@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { expect, finish, makeRepo } from './dispatch-guard-harness.mjs';
 import { kitCheckout } from './lib/kit-script-writes.mjs';
 import { sessionWrites } from './turn-writes.mjs';
@@ -28,7 +28,7 @@ const SCRIPT = join(process.env.CLAUDE_KIT_RUNTIME, 'current', 'scripts', 'model
 const NOT_PUBLISHED = join(scratch, 'model-refresh.mjs').replace(/\\/g, '/');
 
 const git = (tree, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: tree, stdio: 'ignore' });
-const hook = (name, cwd, input) => spawnSync(process.execPath, [fileURLToPath(new URL(`./${name}`, import.meta.url))], { cwd, encoding: 'utf8', input: JSON.stringify(input) });
+const hook = (name, cwd, input) => spawnSync(process.execPath, [hookFile(name)], { cwd, encoding: 'utf8', input: JSON.stringify(input) });
 
 const kit = makeRepo();
 writeFileSync(join(kit, 'package.json'), JSON.stringify({ name: 'claude-kit' }));

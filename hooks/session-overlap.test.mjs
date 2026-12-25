@@ -33,8 +33,8 @@ const kit = repoWith('claude-kit');
 const other = repoWith('some-game');
 const writer = (tree, paths) => ({ subagent_type: 'general-purpose', model: 'sonnet', prompt: `x [tree: ${tree}] [job: fix]${paths ? ` [paths: ${paths}]` : ''}` });
 const dispatch = (home, sid, tree, paths) => runRaw(home, JSON.stringify({ tool_name: 'Agent', session_id: sid, tool_input: writer(tree, paths) }));
-const edit = (sid, tree, file) => spawnSync(process.execPath, [fileURLToPath(new URL('./holder-beat.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ session_id: sid, tool_input: { file_path: join(tree, file) } }) });
-const commitGate = (tree, sid) => spawnSync(process.execPath, [fileURLToPath(new URL('./commit-gate.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ session_id: sid, tool_input: { command: `git -C ${tree} commit -m "implements KIT-T407"` } }) });
+const edit = (sid, tree, file) => spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/holder-beat.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ session_id: sid, tool_input: { file_path: join(tree, file) } }) });
+const commitGate = (tree, sid) => spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/commit-gate.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', input: JSON.stringify({ session_id: sid, tool_input: { command: `git -C ${tree} commit -m "implements KIT-T407"` } }) });
 const stage = (tree, ...files) => { git(tree, 'reset', '-q'); git(tree, 'add', ...files); };
 const holdBy = (tree, session, ledgerFiles, now = Date.now()) => {
   beatHolder({ tree: gitTop(tree), session, label: 'claude-kit:agent', now });

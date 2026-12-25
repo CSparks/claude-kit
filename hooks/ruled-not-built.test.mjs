@@ -13,7 +13,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'kit-ruled-'));
 process.env.CLAUDE_KIT_CACHE_DIR = join(tmp, 'cache');
 // The harness redirects the registry and the Claude home to temp paths, so orient never reads this machine's state.
 const { cleanup, hook } = await import('./test-harness.mjs');
-const { RULED_HEADER, ruledNotBuilt, ruledNotBuiltLines } = await import('./lib/orient/ruled-not-built.mjs');
+const { RULED_HEADER, ruledNotBuilt, ruledNotBuiltLines } = await import('./legacy/lib/orient/ruled-not-built.mjs');
 const { reviseDecision } = await import('../scripts/t-revise.mjs');
 
 let passed = 0;
