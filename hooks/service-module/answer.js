@@ -6,6 +6,8 @@ import { NO_CONTEXT, PLAIN_IS_CONTEXT } from './wiring.js'
 
 const REFUSED = 2
 const UNREAD = '(check-id hook-input)'
+/** The event whose text has no way to the agent and is meant to be seen before it is too late. */
+const SHOWN = 'PreCompact'
 /** What the service says of its own running, as opposed to a warning of a check. */
 const OF_THE_SERVICE = /^hook service: .*/gm
 
@@ -29,6 +31,8 @@ export function readAnswer(answer, event) {
   const plain = isDocument(stdout) ? '' : stdout
   const context = [PLAIN_IS_CONTEXT.includes(event) && plain, output.additionalContext].filter(Boolean)
   const isHeard = !NO_CONTEXT.includes(event)
+  const rest = [!PLAIN_IS_CONTEXT.includes(event) && plain, ...(isHeard ? [] : context)]
+  const isShown = event === SHOWN
   // A crash is told to the person whole. A warning of a run that passed reaches nobody, as with a command hook.
   const told = status ? [stderr.trim()] : (stderr.match(OF_THE_SERVICE) ?? [])
   const refuses = output.permissionDecision === 'deny' || output.permissionDecision === 'ask' || said.decision === 'block'
@@ -36,8 +40,8 @@ export function readAnswer(answer, event) {
     refusal: refuses ? output.permissionDecisionReason || said.reason || 'BLOCKED: a check refused this.' : undefined,
     stop: said.continue === false ? said.stopReason || 'a check stopped the session' : undefined,
     context: isHeard ? context : [],
-    notes: [said.systemMessage, ...told].filter(Boolean),
-    unseen: [!PLAIN_IS_CONTEXT.includes(event) && plain, !status && stderr.trim(), ...(isHeard ? [] : context)].filter(Boolean),
+    notes: [said.systemMessage, ...told, ...(isShown ? rest : [])].filter(Boolean),
+    unseen: [!status && stderr.trim(), ...(isShown ? [] : rest)].filter(Boolean),
     input: output.updatedInput,
   }
 }

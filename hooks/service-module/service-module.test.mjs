@@ -20,6 +20,7 @@ const { ok, done } = reporter('service-module');
 const BUILT = built('hook-service');
 const FORBIDDEN = 403;
 const START_WAIT_MS = 20_000;
+const ENGINE_TEST_MS = 60_000;
 const SESSION = 'module-test';
 const cwd = project('required');
 
@@ -165,6 +166,9 @@ function theValidator() {
   const ran = spawnSync('claude', ['plugin', 'validate', plugin], { encoding: 'utf8', shell: process.platform === 'win32' });
   if (ran.error || !/Validating|Validation/.test(ran.stdout)) return console.log('  not run: Claude Code\'s validator is not here');
   ok(`Claude Code accepts the module${ran.status ? `: ${ran.stdout}${ran.stderr}` : ''}`, ran.status === 0);
+  const tested = spawnSync('claude', ['plugin', 'test', plugin], { encoding: 'utf8', shell: process.platform === 'win32', timeout: ENGINE_TEST_MS });
+  const [, passed = '0'] = /(\d+) pass/.exec(`${tested.stdout}${tested.stderr}`) ?? [];
+  ok(`its engine raises and reads the events as the module takes them (${passed} cases)${tested.status ? `: ${tested.stdout}${tested.stderr}` : ''}`, tested.status === 0 && Number(passed) > 0);
 }
 
 async function theLists() {

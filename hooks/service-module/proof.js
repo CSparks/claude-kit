@@ -26,11 +26,15 @@ async function hmac(key, message) {
 
 const hex = bytes => Array.from(bytes, byte => byte.toString(HEX).padStart(2, '0')).join('')
 
+export async function proofOf(token, nonce, json) {
+  return hex(await hmac(bytesOf(token), bytesOf(`${nonce}\n${json}`)))
+}
+
 /** The answer `text` holds; throws when the holder of `token` did not write it for this `nonce`. */
 export async function opened(token, nonce, text) {
   const end = text.indexOf('\n')
   const json = text.slice(end + 1)
-  if (end < 0 || text.slice(0, end) !== hex(await hmac(bytesOf(token), bytesOf(`${nonce}\n${json}`)))) {
+  if (end < 0 || text.slice(0, end) !== (await proofOf(token, nonce, json))) {
     throw new Error('what answers on the port is not the hook service')
   }
   return JSON.parse(json)

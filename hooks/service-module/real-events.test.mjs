@@ -68,6 +68,9 @@ async function eachEvent({ $, runs, log }) {
   await timed('PreToolUse', (i) => callTool($, bash(`t${i}`, 'ls')));
   const refused = await callTool($, bash('refused', 'git checkout -b other'));
   const passed = await callTool($, bash('passed', 'git status'));
+  const lines = log.length;
+  const unread = await send('classic.Stop', $, event('Stop', { cwd: 'nowhere' }));
+  ok('a Stop the service cannot read ends the turn and is told', unread.ran === 1 && !unread.answer.block && log.slice(lines).some((line) => /no hook of this Stop event ran.*names no working directory/s.test(line)));
   ok('PreToolUse is judged by the service', refused.ran === 0 && /BLOCKED/.test(refused.answer.deny) && passed.ran === 1 && runs.length === 0);
 }
 

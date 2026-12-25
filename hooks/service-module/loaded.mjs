@@ -9,8 +9,8 @@ import { join } from 'node:path';
 
 const WAIT_MS = 5000;
 const LOOK_EVERY_MS = 50;
-/** An older one is of an earlier start. */
-const FRESH_MS = 2 * 60 * 1000;
+/** An older one is of an earlier start. The module may wait for the service in between, 15 minutes at most (client.js). */
+const FRESH_MS = 16 * 60 * 1000;
 
 function serviceDir(env = process.env) {
   return env.CLAUDE_KIT_HOOK_SERVICE_DIR || join(env.CLAUDE_HOME || join(homedir(), '.claude'), 'claude-kit-hook-service');

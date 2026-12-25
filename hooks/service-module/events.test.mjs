@@ -50,7 +50,9 @@ async function theAnswerOfEachEvent() {
   for (const name of ['PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'SessionStart', 'SubagentStart']) {
     ok(`${name}: a text for the agent joins that of the other hooks`, same(await ask(name, said, { additionalContext: ['theirs'] }), { additionalContext: ['theirs', 'c'] }));
   }
-  for (const name of ['PreCompact', 'SubagentStop', 'Stop']) {
+  log.length = 0;
+  ok('PreCompact: a text has no way to the agent and is shown to the person', same(await ask('PreCompact', { ...PASS, stdout: 'save it\n' }), {}) && log.join() === 'save it');
+  for (const name of ['SubagentStop', 'Stop']) {
     debug.length = 0;
     ok(`${name}: a text for the agent has no way there and is kept in the debug log`, same(await ask(name, said), {}) && debug.join() === 'c');
   }
