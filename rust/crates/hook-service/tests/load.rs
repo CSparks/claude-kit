@@ -130,6 +130,8 @@ fn service() -> Service {
 fn what_many_callers_at_once_cost() {
     let service = service();
     service.repo("other");
+    let own = "a line\n".repeat(80);
+    (0..CALLERS.into_iter().max().unwrap()).for_each(|caller| ["repo", "other"].iter().for_each(|repo| drop(service.dir.write(&format!("{repo}/src/own-{caller}.rs"), &own))));
     let ask = |row: &str, caller: usize, turn: usize| {
         service.send(["repo", "other"][caller % 2], &payload(row, caller, turn, "")).is_ok_and(|answer| answer["status"] == 0)
     };
