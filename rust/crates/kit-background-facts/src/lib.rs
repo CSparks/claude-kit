@@ -83,6 +83,7 @@ pub struct Job {
     work: Box<dyn FnOnce() + Send>,
     /// The folder of the facts.
     dir: String,
+    limit: Duration,
 }
 
 impl Job {
@@ -203,7 +204,7 @@ impl Facts {
             let state = states.entry(key).or_default();
             state.known = newer(state.known.take(), Some(answer));
         };
-        (self.start)(Job { work: Box::new(work), dir: folder });
+        (self.start)(Job { work: Box::new(work), dir: folder, limit });
         known
     }
 }
