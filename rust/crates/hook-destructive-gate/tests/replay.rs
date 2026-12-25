@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use hook_destructive_gate::list::{listed, Found, Risk};
 use hook_parity::{transcript_cases, transcripts_root};
 use kit_base::Env;
+use kit_shell::command_lead::from_command_word;
+use kit_shell::shell_segments::{blind_segments, segments, shell_of_tool};
 use serde_json::Value;
 
 fn files_under(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -65,6 +67,51 @@ fn passes_by_path(found: &Found, cwd: &str, env: &Env) -> bool {
     })
 }
 
+/// The calls the splitter cannot read, which the gate lets pass, and among them those where the list matches a piece of
+/// the line cut without regard to quoting. A piece may be quoted text: each is read by hand.
+fn unread(calls: &BTreeSet<(String, String, String)>, env: &Env, mentions: &mut BTreeSet<String>) -> (usize, Vec<String>) {
+    let mut ambiguous = 0;
+    let mut held = Vec::new();
+    for (tool, command, cwd) in calls {
+        if !segments(command, shell_of_tool(tool)).ambiguous() {
+            continue;
+        }
+        ambiguous += 1;
+        // Every piece that names a listed command anywhere, for the reading by hand.
+        for piece in blind_segments(command) {
+            let text = piece.text.trim();
+            let named = [
+                "git reset", "git clean", "git checkout", "git restore", "stash drop", "stash clear", "git push", "git -C", "rm -r",
+                "rm -f", "-Recurse", "rmdir",
+            ];
+            if named.iter().any(|word| text.contains(word)) {
+                let lead: String = from_command_word(text).chars().take(150).collect();
+                let shown: String = command.replace('\n', "\\n").chars().take(120).collect();
+                mentions.insert(format!("{lead}\t{tool}\t{shown}"));
+            }
+        }
+        for piece in blind_segments(command) {
+            let text = piece.text.trim();
+            let found = listed(text, tool, cwd, env);
+            // A piece a stray quote leaves unreadable is read from its command word instead.
+            let lead = from_command_word(text);
+            let hinted = found.is_empty()
+                && segments(text, shell_of_tool(tool)).ambiguous()
+                && ["git ", "rm ", "Remove-Item ", "rmdir "].iter().any(|word| lead.starts_with(word))
+                && ["reset --hard", "clean -", "checkout", "restore", "stash drop", "stash clear", "push", "rm -r", "rm -f", "-Recurse", "/s"]
+                    .iter()
+                    .any(|hint| lead.contains(hint));
+            for name in found.iter().filter(|f| !switches_branch(f, cwd) && !passes_by_path(f, cwd, env)).map(|f| f.entry.name).chain(hinted.then_some("unreadable piece")) {
+                let shown: String = command.replace('\n', "\\n").chars().take(200).collect();
+                let part: String = text.chars().take(120).collect();
+                held.push(format!("{name}\t{part}\t{tool}\t{shown}"));
+            }
+        }
+    }
+    held.sort();
+    (ambiguous, held)
+}
+
 #[test]
 #[ignore = "reads this machine's session transcripts"]
 fn replay() {
@@ -104,6 +151,12 @@ fn replay() {
     println!("{} calls through hook-parity's filter, {filtered_matches} on the list", filtered.len());
     println!("{} different calls in all, {} matches: {counts:?}", calls.len(), lines.len());
     fs::write(out.with_file_name("unmatched.txt"), unmatched.join("\n")).expect("the build folder is writable");
+    let mut mentions = BTreeSet::new();
+    let (ambiguous, held) = unread(&calls, &env, &mut mentions);
+    let mentions: Vec<String> = mentions.into_iter().collect();
+    fs::write(out.with_file_name("ambiguous-mentions.tsv"), mentions.join("\n")).expect("the build folder is writable");
+    fs::write(out.with_file_name("ambiguous.tsv"), held.join("\n")).expect("the build folder is writable");
+    println!("{ambiguous} different calls are ambiguous to the splitter; {} of them may hold a listed command", held.len());
     println!("{switches} branch switches; {} calls hold a listed command's words and matched nothing", unmatched.len());
     println!("{}", out.display());
 }
