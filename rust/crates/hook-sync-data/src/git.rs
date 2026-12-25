@@ -7,10 +7,11 @@ use kit_base::Env;
 use crate::replay::{forget_old_states, rebase_onto};
 
 const MAX_PUSH_ATTEMPTS: usize = 3;
-const LIMIT_MS: u64 = 60_000;
+/// How long a call that waits for the remote may take.
+const REMOTE_LIMIT_MS: u64 = 60_000;
 /// Objects, index and branches are on the disk before git goes on, so after a power cut no branch names a commit that is
-/// not there.
-const SAFE_WRITES: [&str; 4] = ["-c", "core.fsync=all", "-c", "core.fsyncMethod=batch"];
+/// not there. No call tidies the repo up: that can take minutes and holds up the ones behind it.
+const SETTINGS: [&str; 8] = ["-c", "core.fsync=all", "-c", "core.fsyncMethod=batch", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
 /// git's exit code for a question about a ref that is not there: the upstream of a branch that has none.
 const FATAL: i32 = 128;
 
@@ -44,6 +45,12 @@ impl Done {
     }
 }
 
+/// A local step runs to its end: one ended in its middle leaves its lock, and nothing gets past that before the machine
+/// starts again.
+fn limit_of(args: &[&str]) -> Option<u64> {
+    matches!(args.first(), Some(&("fetch" | "push"))).then_some(REMOTE_LIMIT_MS)
+}
+
 /// The object name a git answered with.
 pub fn as_sha(text: &str) -> Result<String, Failure> {
     let sha = text.trim();
@@ -68,8 +75,9 @@ impl Repo<'_> {
     }
 
     fn start(&self, args: &[&str], env: &Env, stdin: Option<&[u8]>) -> Done {
-        let args = &[&SAFE_WRITES, args].concat();
-        let Ran { ending, stdout, stderr } = run_program(&Program { program: "git", args, cwd: self.root, env, stdin, limit_ms: Some(LIMIT_MS) });
+        let limit_ms = limit_of(args);
+        let args = &[&SETTINGS, args].concat();
+        let Ran { ending, stdout, stderr } = run_program(&Program { program: "git", args, cwd: self.root, env, stdin, limit_ms });
         let code = match ending {
             Ending::Exited(Some(code)) => code,
             _ => -1,
@@ -166,5 +174,28 @@ impl Repo<'_> {
             refusal = pushed.err;
         }
         Err(failed("push", refusal))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::step_tests::{git, machine_env};
+    use hook_core::testing::TempDir;
+
+    /// Starts four gits.
+    #[test]
+    fn a_local_step_runs_to_its_end_and_none_tidies_up() {
+        for local in ["add", "commit", "status", "reset", "merge-tree"] {
+            assert_eq!(limit_of(&[local, "fetch"]), None, "{local}");
+        }
+        assert!(limit_of(&["fetch", "origin"]).is_some() && limit_of(&["push", "origin"]).is_some());
+        let temp = TempDir::new("sync-settings");
+        let (root, env) = (temp.path(""), machine_env(&temp.path("")));
+        git(&root, &env, &["init", "-q"]);
+        git(&root, &env, &["config", "gc.auto", "1"]);
+        let repo = Repo { root: &root, env: &env };
+        let set = ["gc.auto", "maintenance.auto"].map(|name| repo.run(&["config", "--get", name]).text());
+        assert_eq!(set, ["0\n", "false\n"]);
     }
 }
