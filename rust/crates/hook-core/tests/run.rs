@@ -103,8 +103,14 @@ fn the_main_thread_hears_once_what_was_found_since_its_start() {
     static GATE: Fake = fake("workflow-gate", |_| Ok(Answer::pass()));
     static STARTED: Fake = fake("agent-roster", |_| Ok(Answer::pass()));
     let home = Home::new();
+    // Tests beside this one ask for the news of session s1.
+    let workflow = || {
+        let mut call = workflow();
+        call["session_id"] = json!("s-news");
+        call
+    };
     let env = home.call(workflow()).build().env;
-    SHARED.follow(["s1", "/repo"], &FACT, &env, 0, None, |known| vec![format!("repo: {}", known.value)]);
+    SHARED.follow(["s-news", "/repo"], &FACT, &env, 0, None, |known| vec![format!("repo: {}", known.value)]);
     let ask = |payload: Value| home.answer(&runner(&[&GATE, &STARTED]), home.call(payload).now_ms(0)).unwrap();
     assert_eq!(ask(workflow()), Outcome::default(), "nothing is known yet, and nothing waits");
     SHARED.ask(&FACT, "/repo", &env, 0, |_| Some("two new commits".into()));
