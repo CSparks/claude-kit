@@ -6,6 +6,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::Path;
 
 use crate::git::{failed, Failure, Repo};
+use crate::unfinished::none_open;
 
 /// The paths two commits differ in, each with git's letter for how.
 fn changes(repo: &Repo, from: &str, to: &str) -> Result<Vec<(String, String)>, Failure> {
@@ -71,6 +72,7 @@ pub fn move_branch(repo: &Repo, from: &str, to: &str) -> Result<(), Failure> {
     }
     let logs = changes.into_iter().filter(|(_, path)| path.ends_with(".jsonl")).filter_map(|(_, path)| hold(format!("{}/{path}", repo.root)).transpose());
     let logs = logs.collect::<Result<Vec<Log>, _>>().map_err(|error| failed("blocked", format!("a log cannot be read: {error}")))?;
+    none_open(repo)?;
     let moved = repo.run(&["reset", "--keep", to]);
     // Each log is seen to, also after one that failed.
     let put_back: Vec<_> = logs.into_iter().map(Log::put_back).collect();

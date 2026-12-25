@@ -20,7 +20,7 @@ pub mod worker;
 use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_reply_rules::stop::session;
 use kit_base::detached::spawn_detached;
-use kit_base::paths::central_data_root;
+use kit_base::paths::{central_data_root, git_root};
 use kit_store::block_triage::triage_footer;
 use kit_store::cache::say_once;
 use kit_store::frameworks::block_once::{clear_sighting, first_sighting};
@@ -64,7 +64,7 @@ impl Check for SyncData {
     }
 
     fn run(&self, call: &Call) -> Verdict {
-        let root = call.root();
+        let root = git_root(call.work_dir(), &call.env.git_by_folder());
         let Some(data) = (!root.is_empty()).then(|| central_data_root(&root, &call.env)).flatten() else {
             return Ok(Answer::pass());
         };

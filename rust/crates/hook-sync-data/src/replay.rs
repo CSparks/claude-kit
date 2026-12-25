@@ -12,7 +12,6 @@ use kit_base::Env;
 use crate::git::{as_sha, failed, Failure, Repo};
 use crate::kept::{self, Histories};
 use crate::moving::move_branch;
-use crate::unfinished::none_open;
 
 const MAX_REPLAYS: usize = 3;
 const SHORT_SHA: usize = 8;
@@ -142,7 +141,6 @@ pub fn rebase_onto(repo: &Repo, tip: &str) -> Result<String, Failure> {
         let base = repo.sha(&["merge-base", &head, tip])?;
         let result = replay(repo, &base, tip, &head)?;
         kept::check(repo, &Histories { base: &base, local: &head, remote: tip, result: &result })?;
-        none_open(repo)?;
         if repo.head()? != head {
             continue;
         }
@@ -152,22 +150,25 @@ pub fn rebase_onto(repo: &Repo, tip: &str) -> Result<String, Failure> {
         if left.as_ref().is_ok_and(|left| *left == head) {
             return Ok(result);
         }
-        if repo.head()? != result {
-            return Err(left_out(repo, &left?));
+        let back = match repo.head()? == result {
+            true => move_branch(repo, &result, left.as_deref().unwrap_or(&head)),
+            false => Err(failed("left-out", "another commit is on top of the move")),
+        };
+        let left = left?;
+        if let Err(why) = back {
+            return Err(left_out(repo, &left, &why.error));
         }
-        move_branch(repo, &result, left.as_deref().unwrap_or(&head))?;
-        left?;
     }
     Err(failed("blocked", "the local branch kept moving during the replay (another session is committing)"))
 }
 
-/// Names the commit another session made just before the move, when one more on top of the move keeps the branch from
-/// going back.
-fn left_out(repo: &Repo, commit: &str) -> Failure {
-    match repo.need(&["update-ref", &format!("{LEFT_OUT}{commit}"), commit]) {
-        Ok(_) => failed("lost", format!("commit {commit} of another session is no longer on the branch; `git cherry-pick {commit}` in the data repo puts it back, and {LEFT_OUT}{commit} keeps it until then")),
-        Err(failure) => Failure { error: format!("commit {commit} of another session is no longer on the branch and could not be named: {}", failure.error), ..failure },
-    }
+/// Names the commit another session made just before the move, when the branch cannot go back to it.
+fn left_out(repo: &Repo, commit: &str, why: &str) -> Failure {
+    let kept = match repo.need(&["update-ref", &format!("{LEFT_OUT}{commit}"), commit]) {
+        Ok(_) => format!("{LEFT_OUT}{commit} keeps it until then"),
+        Err(failure) => format!("it could not be named: {}", failure.error),
+    };
+    failed("left-out", format!("commit {commit} of another session is no longer on the branch ({why}); `git cherry-pick {commit}` in the data repo puts it back, and {kept}"))
 }
 
 /// Unnames the oldest states before a replay. Best effort: one that stays named costs nothing.

@@ -27,6 +27,7 @@ fn advice(kind: &str) -> &'static str {
         "conflict" => "resolve the named files by hand: git fetch, git rebase origin/main in the data repo, then push",
         "blocked" => "commit or stash the named uncommitted edits, then the next Stop pushes",
         "in-the-way" => "move the named files out of the data repo or delete them, then the next Stop pushes",
+        "left-out" => "put the commit back with the command above; the next Stop pushes it",
         "unfinished" => "finish or abort that work, then the next Stop pushes",
         "fetch" => "check the network and the remote, then the next Stop pushes",
         "push" => "check the remote and credentials: git push in the data repo shows the refusal",

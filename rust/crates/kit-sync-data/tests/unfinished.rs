@@ -5,10 +5,13 @@ mod common;
 
 use std::fs;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use common::{alert, fixture, git, link, NOW_MS};
-use hook_sync_data::worker;
+use hook_core::testing::TestCall;
+use hook_sync_data::{worker, CHECK, WORKER_ENV};
 use kit_base::paths::central_data_root;
+use serde_json::json;
 
 const DISPUTED: &str = "projects/one/c.md";
 
@@ -131,6 +134,18 @@ fn a_session_that_points_git_at_another_repository_syncs_the_store_and_leaves_th
         pointed.set(name, &format!("{other}{place}"));
     }
     assert_eq!(central_data_root(&project, &pointed), central_data_root(&project, &env));
+    // The Stop itself, which starts the worker with the session's environment.
+    let mut call = TestCall::new(json!({ "hook_event_name": "Stop", "session_id": "pointed", "cwd": project })).cwd(&project);
+    for (name, value) in pointed.iter() {
+        call = call.env(name, value);
+    }
+    call.env(WORKER_ENV, env!("CARGO_BIN_EXE_kit-sync-data")).run(CHECK).expect("a verdict");
+    let until = Instant::now() + Duration::from_secs(60);
+    while !git(&remote, &["log", "-1", "--format=%s"]).starts_with("sync:") {
+        assert!(Instant::now() < until, "nothing was pushed: {}", alert(&side));
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    // Waits for the end of that run and finds nothing left.
     worker::run(&project, &pointed, NOW_MS);
     assert_eq!(alert(&side), "");
     assert_eq!(git(&remote, &["show", "--name-only", "--format=", "main"]), "projects/one/SESSION.md");

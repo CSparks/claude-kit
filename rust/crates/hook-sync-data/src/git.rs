@@ -22,7 +22,7 @@ pub struct Repo<'a> {
 
 #[derive(Debug)]
 pub struct Failure {
-    /// git, fetch, conflict, blocked, in-the-way, unfinished, push, merge-commit, unsupported or lost.
+    /// git, fetch, conflict, blocked, in-the-way, unfinished, push, merge-commit, unsupported, left-out or lost.
     pub kind: &'static str,
     pub files: Vec<String>,
     pub error: String,

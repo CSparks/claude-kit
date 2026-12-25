@@ -70,7 +70,7 @@ fn a_commit_made_after_the_move_is_not_moved_away_with_it() {
     let Diverged { env, data, .. } = &made;
     on_ref_change(data, &format!("[ -e .git/armed ] || exit 0\ncase \"$changes\" in *' HEAD'*|*refs/heads/main*) rm .git/armed; {commit_on_top} second);; esac"));
     let answer = Repo { root: data, env }.sync_push();
-    assert!(answer.as_ref().is_err_and(|failure| failure.kind == "lost"), "{answer:?}");
+    assert!(answer.as_ref().is_err_and(|failure| failure.kind == "left-out"), "{answer:?}");
     assert_eq!(git(data, env, &["log", "-1", "--format=%s"]), "second");
     let named = git(data, env, &["log", "--format=%s", "--glob=refs/kit-sync/*"]);
     assert!(named.lines().any(|subject| subject == "first"), "{named}");
