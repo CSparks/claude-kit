@@ -161,3 +161,71 @@ pub fn framework_checkouts(frameworks: &[Framework], registry: &Registry, env: &
     }
     census.found
 }
+
+/// The registered checkouts that hold one of `written` (absolute paths, `/`, lower case), found without a look at any
+/// project the session wrote nothing in.
+pub fn registered_checkouts_of<'a>(frameworks: &[Framework], registry: &Registry, written: impl Iterator<Item = &'a String> + Clone) -> Vec<Checkout> {
+    let holds = |dir: &str| {
+        let prefix = format!("{}/", normal(dir));
+        written.clone().any(|file| file.starts_with(&prefix))
+    };
+    let mut projects: Vec<String> = strings(&mut registry.projects.values()).iter().map(|p| jspath::normalize(Style::native(), p)).collect();
+    projects.retain(|project| holds(project));
+    let excluded: Vec<String> = strings(&mut registry.excluded.iter()).iter().map(|p| normal(p)).collect();
+    let mut census = Census { excluded: &excluded, seen: HashSet::new(), trusted: projects.iter().map(|project| real_key(project)).collect(), found: Vec::new() };
+    for framework in frameworks {
+        let Some(name) = framework.submodule.as_deref().filter(|n| !n.is_empty()) else { continue };
+        for project in &projects {
+            if named_like(project, name) {
+                census.add(framework, project);
+            }
+            let sub = join(&[project, name]);
+            if holds(&sub) && is_submodule_of(project, name) {
+                census.trusted.insert(real_key(&sub));
+                census.add(framework, &sub);
+            }
+        }
+    }
+    census.found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two games with the framework as a submodule, a registered copy of it, an unregistered one and a plain project.
+    #[test]
+    fn the_checkouts_written_in_are_those_the_whole_census_finds() {
+        let top = std::env::temp_dir().join(format!("kit-discover-{}", std::process::id()));
+        let at = |rel: &str| top.join(rel).to_string_lossy().into_owned();
+        let write = |rel: &str, text: &str| {
+            std::fs::create_dir_all(top.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(top.join(rel), text).unwrap();
+        };
+        for game in ["one", "two"] {
+            write(&format!("{game}/.gitmodules"), "[submodule \"rapid-game\"]\n\tpath = rapid-game\n");
+            write(&format!("{game}/.git/modules/rapid-game/HEAD"), "ref: refs/heads/main\n");
+            write(&format!("{game}/rapid-game/.git"), "gitdir: ../.git/modules/rapid-game\n");
+        }
+        for copy in ["rapid-game-old", "rapid-game-stray", "plain"] {
+            write(&format!("{copy}/.git/HEAD"), "ref: refs/heads/main\n");
+        }
+        let mut registry = Registry::default();
+        for name in ["one", "two", "rapid-game-old", "plain"] {
+            registry.projects.insert(name.to_string(), Value::String(at(name)));
+        }
+        let framework = Framework { name: Some("rapid-game".into()), submodule: Some("rapid-game".into()), ..Framework::default() };
+        let all = framework_checkouts(&[framework.clone()], &registry, &Env::from_process());
+        let found = |files: &[&str]| {
+            let written: Vec<String> = files.iter().map(|rel| normal(&at(rel))).collect();
+            let inside = |checkout: &&Checkout| written.iter().any(|file| file.starts_with(&format!("{}/", normal(&checkout.path))));
+            let expected: Vec<Checkout> = all.iter().filter(|c| c.registered).filter(inside).cloned().collect();
+            assert_eq!(registered_checkouts_of(&[framework.clone()], &registry, written.iter()), expected, "{files:?}");
+            expected.len()
+        };
+        assert_eq!(found(&["one/rapid-game/src/a.rs"]), 1);
+        assert_eq!(found(&["one/rapid-game/src/a.rs", "two/rapid-game/b.rs", "rapid-game-old/c.rs"]), 3);
+        assert_eq!(found(&["one/src/a.rs", "plain/a.rs", "rapid-game-stray/a.rs", "elsewhere/a.rs"]), 0);
+        let _ = std::fs::remove_dir_all(&top);
+    }
+}

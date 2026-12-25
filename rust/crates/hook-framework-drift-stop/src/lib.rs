@@ -5,7 +5,7 @@ mod writes;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_reply_rules::stop::{field, main_thread_stop, session};
-use hook_session_rules::framework_drift::discover::framework_checkouts;
+use hook_session_rules::framework_drift::discover::registered_checkouts_of;
 use hook_session_rules::framework_drift::safe_git::safe_git;
 use hook_session_rules::framework_drift::state::read_drift;
 use hook_session_rules::Host;
@@ -56,10 +56,9 @@ fn unfinished(call: &Call, written: &Writes) -> Vec<Unfinished> {
     let registry = read_registry(&registry_path(&call.env));
     let host = Host { env: &call.env, kit_root: &call.kit_root };
     let mut out = Vec::new();
-    for checkout in framework_checkouts(&frameworks, &registry, &call.env).into_iter().filter(|c| c.registered) {
-        let prefix = format!("{}/", normal_path(&checkout.path));
-        if !written.keys().any(|file| file.starts_with(&prefix)) || call.time_is_up() {
-            continue;
+    for checkout in registered_checkouts_of(&frameworks, &registry, written.keys()) {
+        if call.time_is_up() {
+            break;
         }
         let drift = read_drift(&checkout.path, host);
         let held = |relative: &&String| {
