@@ -22,5 +22,6 @@ pub mod quiet_advice;
 pub mod receipt_lines;
 pub mod red_by_design_match;
 pub mod red_test_report;
+pub mod stop;
 pub mod stop_rules_config;
 pub mod turn_transcript;

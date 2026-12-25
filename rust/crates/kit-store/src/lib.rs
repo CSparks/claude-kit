@@ -4,6 +4,7 @@ pub mod dispatch;
 pub mod frameworks;
 pub mod questions;
 pub mod tickets;
+pub mod transcript;
 
 mod js;
 

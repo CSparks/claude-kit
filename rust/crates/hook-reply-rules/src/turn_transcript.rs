@@ -1,13 +1,10 @@
-//! Where the current turn starts and what the assistant last said, read from the session transcript
-//! (hooks/lib/turn-transcript.mjs). A turn starts at the newest user entry that is typed text.
+//! Where the current turn starts and what the assistant last said (hooks/lib/turn-transcript.mjs). A turn starts at the
+//! newest user entry that is typed text.
 
-use kit_base::iso_time::date_parse;
-use kit_base::jsjson;
 use kit_base::jstext;
-use kit_store::frameworks::assistant_text::assistant_text_of;
+pub use kit_store::dispatch::turn_text::is_system_notice;
+use kit_store::transcript::{said, Digest, Entry};
 use serde_json::Value;
-
-use crate::js::pattern;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Turn {
@@ -54,39 +51,33 @@ pub(crate) fn read_text(file: &str) -> Option<String> {
     std::fs::read(file).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// True for a user entry the harness wrote rather than the maintainer.
-pub fn is_system_notice(text: &str) -> bool {
-    pattern!(r"(?i)^\s*(?:<task-notification\b|<system-reminder\b|\[SYSTEM NOTIFICATION\b|Stop hook feedback:)").is_match(text)
-}
-
-/// An unreadable file gives the default.
-pub fn parse_transcript(file: &str) -> Turn {
-    let Some(text) = read_text(file) else {
-        return Turn::default();
-    };
+pub fn turn_start_of(digest: &Digest) -> Turn {
     let mut turn = Turn::default();
-    for line in text.split('\n').rev().filter(|line| !line.is_empty()) {
-        let Ok(entry) = jsjson::parse(line) else {
-            continue;
-        };
-        let role = role_of(&entry);
-        let content = content_of(&entry);
+    for entry in digest.entries.iter().rev() {
         let unsaid = turn.last_assistant.as_deref().is_none_or(str::is_empty);
-        if unsaid && role == Some("assistant") {
-            turn.last_assistant = Some(assistant_text_of(content.unwrap_or(&Value::Null)));
-            continue;
-        }
-        if turn.turn_start_ms == 0 && role == Some("user") && entry.get("isMeta") != Some(&Value::Bool(true)) && !is_tool_result(content) {
-            let typed = typed_text(content);
-            if !jstext::trim(&typed).is_empty() && !is_system_notice(&typed) {
-                // The harness writes its times with a zone.
-                let at = entry.get("timestamp").and_then(Value::as_str);
-                turn.turn_start_ms = at.and_then(|at| date_parse(at, 0)).unwrap_or(0);
+        match entry {
+            Entry::Assistant { items, .. } if unsaid => {
+                turn.last_assistant = Some(said(items));
+                continue;
             }
+            Entry::User(user) if turn.turn_start_ms == 0 && !user.meta && !user.tool_result => {
+                if !jstext::trim(&user.text).is_empty() && !is_system_notice(&user.text) {
+                    turn.turn_start_ms = user.at_ms.unwrap_or(0);
+                }
+            }
+            _ => {}
         }
         if turn.turn_start_ms != 0 && turn.last_assistant.as_deref().is_some_and(|said| !said.is_empty()) {
             break;
         }
     }
+    if turn.last_assistant.as_deref().is_none_or(str::is_empty) {
+        turn.last_assistant = digest.earlier_reply.clone().or(turn.last_assistant);
+    }
     turn
+}
+
+/// An unreadable file gives the default.
+pub fn parse_transcript(file: &str) -> Turn {
+    read_text(file).map(|text| turn_start_of(&Digest::whole(&text))).unwrap_or_default()
 }
