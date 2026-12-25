@@ -56,7 +56,7 @@ const STRUCTURE_WORDS: [&str; 20] = [
 ];
 
 /// True for the one shape in which a `cd` surely moves the shell for what follows: top-level commands joined by `&&`,
-/// `;` or newlines, with no group, compound, function, pipe or background anywhere in the line.
+/// `;`, newlines or pipes no `cd` stands in, with no group, compound, function or background anywhere in the line.
 fn plain_line(command: &str, shell: &str) -> bool {
     // Read as `segments` reads it: the data a heredoc feeds is no part of the line's shape.
     let text = inert_text(command, shell);
@@ -67,12 +67,20 @@ fn plain_line(command: &str, shell: &str) -> bool {
     let comments: Vec<_> =
         lexed.tokens.iter().filter(|t| t.kind == TokenKind::Comment).map(|t| t.start..t.end).collect();
     let (mut depth, mut starting) = (0i32, true);
+    // Whether the command being read follows a pipe, and whether it is a `cd`: a `cd` in a pipeline moves only a subshell.
+    let (mut piped, mut moves) = (false, false);
     for token in &lexed.tokens {
         if token.kind == TokenKind::Comment || comments.iter().any(|c| c.contains(&token.start)) {
             continue;
         }
         match token.kind {
-            TokenKind::Op if !matches!(token.op, "&&" | ";") => return false,
+            TokenKind::Op if !matches!(token.op, "&&" | ";" | "|") => return false,
+            TokenKind::Op if depth == 0 => {
+                if token.op == "|" && moves {
+                    return false;
+                }
+                (piped, moves) = (token.op == "|", false);
+            }
             TokenKind::Open if token.op == "(" => return false,
             TokenKind::Open => depth += 1,
             TokenKind::Close => depth -= 1,
@@ -80,9 +88,11 @@ fn plain_line(command: &str, shell: &str) -> bool {
                 let word = token.raw.as_str();
                 let braced = word.starts_with('{') || (word.ends_with('}') && !word.contains("${"));
                 let structure = starting && STRUCTURE_WORDS.contains(&word.to_ascii_lowercase().as_str());
-                if braced || structure || (depth > 0 && word.eq_ignore_ascii_case("cd")) {
+                let cd = word.eq_ignore_ascii_case("cd");
+                if braced || structure || (cd && (depth > 0 || (starting && piped))) {
                     return false;
                 }
+                moves |= starting && cd;
             }
             _ => {}
         }
@@ -90,6 +100,11 @@ fn plain_line(command: &str, shell: &str) -> bool {
             || (starting && token.kind == TokenKind::Word && is_env_assignment(&token.raw));
     }
     true
+}
+
+/// Whether the segment after this operator starts outside the `&&` chain and the pipelines in it.
+fn ends_chain(operator: &str) -> bool {
+    !matches!(operator, "&&" | "|")
 }
 
 /// The state of one reading of a command line, segment by segment. A `cd` takes folders out of the set only in a
@@ -123,7 +138,7 @@ impl<'a> Walk<'a> {
     }
 
     fn step(&mut self, part: &Segment) {
-        if part.after != "&&" {
+        if ends_chain(part.after) {
             add(&mut self.here, std::mem::take(&mut self.stopped));
         }
         let mut text = js::trim(&part.text);
@@ -155,7 +170,7 @@ impl<'a> Walk<'a> {
     /// The set before `next`: past the last segment there is nothing a stopped chain would still run.
     fn folders_before(&self, next: Option<&Segment>) -> Vec<String> {
         let mut here = self.here.clone();
-        if next.is_some_and(|p| p.after != "&&") {
+        if next.is_some_and(|p| ends_chain(p.after)) {
             add(&mut here, self.stopped.clone());
         }
         here

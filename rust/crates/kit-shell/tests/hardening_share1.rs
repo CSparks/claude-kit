@@ -6,6 +6,7 @@ use kit_shell::command_leads::command_leads;
 use kit_shell::continued_lines::join_continued;
 use kit_shell::data_command::is_data_command;
 use kit_shell::git_subcommand::git_command;
+use kit_shell::judges::search_outside::resolved_segments;
 use kit_shell::lead_command_walk::{lead_command_hits, nested_segments, substitutions, Call, Lead};
 use kit_shell::runner_texts::{reading, runner_texts};
 use kit_shell::shell_cwd::{command_cwd, command_cwd_each};
@@ -152,6 +153,38 @@ fn a_cd_that_may_not_have_moved_the_shell_is_judged_in_the_repository() {
     assert_eq!(at(&format!("ls || {moved}")), repo);
     for harmless in [format!("{moved} && rm a"), format!("{moved}; rm a"), format!("mkdir x && {moved} && rm a")] {
         assert_ne!(at(&harmless), repo, "{harmless}");
+    }
+}
+
+#[test]
+fn a_pipe_away_from_the_cd_leaves_the_folder_it_chose() {
+    let env = Env::from_process();
+    let repo = repository();
+    let moved = format!("cd '{}'", env.temp_dir().replace('\\', "/"));
+    let each = |command: &str| command_cwd_each(command, &segments(command, "bash").parts, &repo, "bash", &env);
+    for harmless in [
+        format!("{moved}; grep -oE x n.md | sort -u | head -60; ls ../y"),
+        format!("{moved} && grep x n.md | head"),
+        format!("ls | head; {moved}; grep x n.md"),
+    ] {
+        let grep = segments(&harmless, "bash").parts.iter().position(|p| p.text.contains("grep")).expect("a grep");
+        assert_ne!(each(&harmless)[grep], repo, "{harmless}");
+    }
+    for got_through in [format!("ls | {moved}; rm a"), format!("false && {moved} && ls | cat; rm a")] {
+        assert_eq!(command_cwd(&got_through, &repo, None, "bash", &env), repo, "{got_through}");
+    }
+}
+
+#[test]
+fn a_literal_assignment_names_the_file_read_later_whatever_stands_between() {
+    for command in [
+        "S=/t/scratch\nhead -5 \"$S/x.log\"",
+        "S=/t/scratch\nfor f in a b; do echo $f; done\nhead -5 \"$S/x.log\"",
+        "S=/t/scratch\nsource ./env.sh\nhead -5 \"$S/x.log\"",
+        "S=/t/scratch\nls | while read -r line; do echo $line; done\nhead -5 \"$S/x.log\"",
+    ] {
+        let read = resolved_segments(&segments(command, "bash"), "bash");
+        assert!(read.last().expect("a segment").contains("/t/scratch/x.log"), "{command}: {read:?}");
     }
 }
 
