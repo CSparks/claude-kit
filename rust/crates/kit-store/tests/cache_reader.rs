@@ -136,7 +136,7 @@ fn an_idle_connection_lets_the_database_be_rebuilt() {
     hydrate(&dir);
     let env = env_of(&dir);
     assert_eq!(ids(&env, &[]), ["ZZ-T1"]);
-    std::thread::sleep(Duration::from_millis(RELEASE_AFTER_MS * 3));
+    std::thread::sleep(Duration::from_millis(RELEASE_AFTER_MS * 2 + 500));
     for suffix in ["", "-wal", "-shm"] {
         let file = dir.join(format!("db.sqlite{suffix}"));
         if file.exists() {

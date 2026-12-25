@@ -107,6 +107,33 @@ fn moved_items_and_a_store_reached_through_a_link_are_followed() {
     machine.becomes("MY", &["MY-T1 todo", "MY-T2 todo"]);
 }
 
+/// As a checkout that is deleted and cloned again, and one that is moved aside for another.
+#[test]
+fn a_store_folder_that_is_replaced_is_followed() {
+    let machine = Machine::new("replaced");
+    machine.write("zz", "config.yml", "ids:\n  key: ZR\n");
+    machine.ticket("zz", "ZR-T1", "todo");
+    machine.register(&["zz"]);
+    let _watch = start(&machine.env, &machine.kit_root);
+    machine.becomes("ZR", &["ZR-T1 todo"]);
+    let store = machine.home.join("zz/.ai");
+
+    fs::remove_dir_all(&store).expect("removed");
+    std::thread::sleep(SETTLE);
+    machine.write("zz", "config.yml", "ids:\n  key: ZR\n");
+    machine.ticket("zz", "ZR-T2", "todo");
+    machine.becomes("ZR", &["ZR-T2 todo"]);
+    machine.ticket("zz", "ZR-T2", "review");
+    machine.becomes("ZR", &["ZR-T2 review"]);
+
+    fs::rename(&store, machine.home.join("aside")).expect("moved");
+    machine.write("zz", "config.yml", "ids:\n  key: ZR\n");
+    machine.ticket("zz", "ZR-T3", "todo");
+    machine.becomes("ZR", &["ZR-T3 todo"]);
+    machine.ticket("zz", "ZR-T3", "review");
+    machine.becomes("ZR", &["ZR-T3 review"]);
+}
+
 #[test]
 fn the_database_follows_the_files() {
     let machine = Machine::new("files");

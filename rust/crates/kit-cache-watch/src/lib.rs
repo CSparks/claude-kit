@@ -2,7 +2,7 @@
 //!
 //! The operating system's notices name the changed files; a burst is gathered and the JavaScript hydrate reads those
 //! files only. The one full comparison (the hydrate with no file list) runs off the request path when the watcher
-//! starts, when notices were lost, when a project is registered or moved and when the database file appears anew.
+//! starts, when notices were lost, when a store folder is new or another one and when the database file appears anew.
 
 mod os;
 mod sources;
@@ -19,28 +19,40 @@ use kit_base::runner::{run_program, Program};
 use kit_base::Env;
 use kit_store::cache::{self, pending};
 
-use sources::{Seen, Sources};
+use sources::{Folders, Seen, Sources};
 
 /// A burst is over when nothing has arrived for this long, and is read after `BURST_LIMIT_MS` regardless.
 const QUIET_MS: u64 = 150;
 const BURST_LIMIT_MS: u64 = 1_000;
-/// A refresh that failed (a lock held past the wait) is tried once more after this, then with the next change.
+/// A refresh that failed (a lock held past the wait) is tried again after this, then after twice as long each time.
 const RETRY_MS: u64 = 5_000;
+const LONGEST_RETRY_MS: u64 = 60_000;
+/// How often the folders are held against the registry and the disk, and how soon again when one could not be watched.
+const LOOK_MS: u64 = 10_000;
+const LOOK_AGAIN_MS: u64 = 2_000;
 const HYDRATE_LIMIT_MS: u64 = 120_000;
 const FAILED_MARK: &str = "refresh-failed";
 
 enum Job {
     File(String),
     All,
+    /// The registry changed or a watched folder is gone.
+    Look,
 }
 
 /// A running watcher.
 #[derive(Clone)]
 pub struct Watch {
     runs: Arc<AtomicUsize>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl Watch {
+    /// Refreshes nothing from here on: another service does it.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
+
     /// How many times node has been started to refresh the database.
     pub fn runs(&self) -> usize {
         self.runs.load(Ordering::SeqCst)
@@ -50,123 +62,150 @@ impl Watch {
 /// Watches the store folders of the registered projects, the registry and the database folder, warms the reader and
 /// compares everything once. Returns at once.
 pub fn start(env: &Env, kit_root: &str) -> Watch {
-    let watch = Watch { runs: Arc::default() };
+    let watch = Watch { runs: Arc::default(), stopped: Arc::default() };
     let (send, receive) = mpsc::channel();
-    let intake = Arc::new(Intake { refreshing: AtomicBool::new(false), env: env.clone(), kit_root: kit_root.to_string(), sources: Mutex::default(), jobs: send });
+    let intake = Arc::new(Intake { refreshing: AtomicBool::new(false), env: env.clone(), sources: Mutex::default(), jobs: send });
     intake.queue(Job::All);
     let _ = cache::warm(env);
-    let (env, kit_root, runs) = (env.clone(), kit_root.to_string(), watch.runs.clone());
-    let _ = std::thread::Builder::new().name("cache-refresh".into()).spawn(move || {
-        intake.watch_all();
-        work(&env, &kit_root, &receive, &runs, &intake.refreshing);
-    });
+    let worker = Worker { env: env.clone(), kit_root: kit_root.to_string(), watch: watch.clone(), intake, folders: Folders::default(), files: BTreeSet::new(), all: false };
+    let _ = std::thread::Builder::new().name("cache-refresh".into()).spawn(move || worker.run(&receive));
     watch
 }
 
+/// What the watching threads do with a notice.
 struct Intake {
     /// A refresh is running, so a failure mark that appears is its own.
     refreshing: AtomicBool,
     env: Env,
-    kit_root: String,
-    sources: Mutex<Sources>,
+    /// As the last look found them. Held only to copy the pointer.
+    sources: Mutex<Arc<Sources>>,
     jobs: Sender<Job>,
 }
 
 impl Intake {
     fn queue(&self, job: Job) {
-        pending::noticed(1);
+        let changes = usize::from(!matches!(job, Job::Look));
+        pending::noticed(changes);
         if self.jobs.send(job).is_err() {
-            pending::done(1);
+            pending::done(changes);
         }
     }
 
-    /// Adds a watch on every folder not yet watched; true when a project's store appeared.
-    fn watch_all(self: &Arc<Self>) -> bool {
-        let db = cache::db_path(&self.env);
-        let db_dir = jspath::dirname(Style::native(), &db);
-        let _ = std::fs::create_dir_all(&db_dir);
-        let registry = kit_store::registry::registry_path(&self.env);
-        let mut sources = self.sources.lock().unwrap_or_else(PoisonError::into_inner);
-        let added = sources.load(&self.env, &self.kit_root);
-        let mut flat = vec![jspath::dirname(Style::native(), &registry), db_dir];
-        flat.dedup();
-        for (dir, recursive) in flat.into_iter().map(|d| (d, false)).chain(added.iter().map(|d| (d.clone(), true))) {
-            if !sources.watched.insert((dir.clone(), recursive)) {
-                continue;
-            }
-            let intake = self.clone();
-            os::watch(Path::new(&dir), recursive, Arc::new(move |notice| intake.take(notice)));
-        }
-        !added.is_empty()
+    fn sources(&self) -> Arc<Sources> {
+        Arc::clone(&self.sources.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    fn take(self: &Arc<Self>, notice: os::Notice) {
-        let os::Notice::Changed { path, appeared } = notice else { return self.queue(Job::All) };
-        let path = path.to_string_lossy().into_owned();
-        let seen = self.sources.lock().unwrap_or_else(PoisonError::into_inner).classify(&self.env, &path, appeared);
-        match seen {
+    fn take(&self, notice: os::Notice) {
+        let (path, appeared) = match notice {
+            os::Notice::Changed { path, appeared } => (path.to_string_lossy().into_owned(), appeared),
+            os::Notice::Lost => return self.queue(Job::All),
+            os::Notice::Gone => return self.queue(Job::Look),
+        };
+        match self.sources().classify(&self.env, &path, appeared) {
             Seen::Item(file) => self.queue(Job::File(file)),
             Seen::Failed if self.refreshing.load(Ordering::SeqCst) => {}
             Seen::Failed | Seen::Everything => self.queue(Job::All),
-            Seen::Registry => {
-                if self.watch_all() {
-                    self.queue(Job::All);
-                }
-            }
+            Seen::Registry => self.queue(Job::Look),
             Seen::Nothing => {}
         }
     }
 }
 
-/// One refresh per burst, for as long as the process lives.
-fn work(env: &Env, kit_root: &str, jobs: &Receiver<Job>, runs: &AtomicUsize, refreshing: &AtomicBool) {
-    let mut files = BTreeSet::new();
-    let (mut all, mut retried) = (false, false);
-    loop {
-        let waiting = all || !files.is_empty();
-        let first = match waiting && !retried {
-            true => jobs.recv_timeout(Duration::from_millis(RETRY_MS)),
-            false => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
-        };
-        let mut taken = 0;
-        let mut add = |job: Job, files: &mut BTreeSet<String>, all: &mut bool| {
-            taken += 1;
-            match job {
-                Job::File(file) => {
-                    files.insert(file);
-                }
-                Job::All => *all = true,
+/// The one thread that looks at the folders and refreshes the database.
+struct Worker {
+    env: Env,
+    kit_root: String,
+    watch: Watch,
+    intake: Arc<Intake>,
+    folders: Folders,
+    /// What the database does not hold yet.
+    files: BTreeSet<String>,
+    all: bool,
+}
+
+impl Worker {
+    /// One refresh per burst, for as long as the process lives or until the watch is stopped.
+    fn run(mut self, jobs: &Receiver<Job>) {
+        let (mut next_look, mut retry_at) = (Instant::now(), None);
+        let mut wait_ms = RETRY_MS;
+        loop {
+            let mut is_new = false;
+            if Instant::now() >= next_look {
+                is_new = self.look();
+                next_look = Instant::now() + Duration::from_millis(if self.folders.is_complete() { LOOK_MS } else { LOOK_AGAIN_MS });
             }
-        };
-        match first {
-            Ok(job) => {
-                retried = false;
-                add(job, &mut files, &mut all);
-                let until = Instant::now() + Duration::from_millis(BURST_LIMIT_MS);
-                while Instant::now() < until {
+            let until = retry_at.map_or(next_look, |at: Instant| at.min(next_look));
+            let first = if is_new { Ok(Job::All) } else { jobs.recv_timeout(until.saturating_duration_since(Instant::now())) };
+            if self.watch.stopped.load(Ordering::SeqCst) || matches!(first, Err(RecvTimeoutError::Disconnected)) {
+                return;
+            }
+            let mut taken = usize::from(!is_new && matches!(first, Ok(Job::File(_) | Job::All)));
+            let came = first.is_ok();
+            if let Ok(job) = first {
+                next_look = self.add(job).then(Instant::now).unwrap_or(next_look);
+                let limit = Instant::now() + Duration::from_millis(BURST_LIMIT_MS);
+                while Instant::now() < limit {
                     let Ok(job) = jobs.recv_timeout(Duration::from_millis(QUIET_MS)) else { break };
-                    add(job, &mut files, &mut all);
+                    taken += usize::from(!matches!(job, Job::Look));
+                    next_look = self.add(job).then(Instant::now).unwrap_or(next_look);
                 }
             }
-            Err(RecvTimeoutError::Timeout) => retried = true,
-            Err(RecvTimeoutError::Disconnected) => return,
+            let is_due = came || retry_at.is_some_and(|at| Instant::now() >= at);
+            if is_due && (self.all || !self.files.is_empty()) {
+                let failed = self.refresh();
+                retry_at = failed.is_some().then(|| Instant::now() + Duration::from_millis(wait_ms));
+                wait_ms = if failed.is_some() { (wait_ms * 2).min(LONGEST_RETRY_MS) } else { RETRY_MS };
+                pending::failed(failed);
+            }
+            pending::done(taken);
         }
-        runs.fetch_add(1, Ordering::SeqCst);
-        let closed = cache::refreshing(env);
-        refreshing.store(true, Ordering::SeqCst);
-        let read = hydrate(env, kit_root, (!all).then_some(&files));
-        refreshing.store(false, Ordering::SeqCst);
+    }
+
+    /// Takes a job in; true when it asks for a look at the folders.
+    fn add(&mut self, job: Job) -> bool {
+        match job {
+            Job::File(file) => drop(self.files.insert(file)),
+            Job::All => self.all = true,
+            Job::Look => return true,
+        }
+        false
+    }
+
+    /// Watches every folder that is new, another one than before, or could not be watched last time. True when a store is
+    /// among them, whose files no notice named.
+    fn look(&mut self) -> bool {
+        let db_dir = jspath::dirname(Style::native(), &cache::db_path(&self.env));
+        let _ = std::fs::create_dir_all(&db_dir);
+        let sources = Sources::load(&self.env, &self.kit_root, &self.intake.sources());
+        let mut wanted = vec![(jspath::dirname(Style::native(), &kit_store::registry::registry_path(&self.env)), false), (db_dir, false)];
+        wanted.dedup();
+        wanted.extend(sources.folders().map(|folder| (folder, true)));
+        *self.intake.sources.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(sources);
+        self.folders.renew(wanted, |folder, recursive| {
+            let intake = Arc::clone(&self.intake);
+            os::watch(Path::new(folder), recursive, Arc::new(move |notice| intake.take(notice)))
+        })
+    }
+
+    /// Reads what is due into the database; what stays due when it fails, and why it did.
+    fn refresh(&mut self) -> Option<String> {
+        self.watch.runs.fetch_add(1, Ordering::SeqCst);
+        let closed = cache::refreshing(&self.env);
+        self.intake.refreshing.store(true, Ordering::SeqCst);
+        let failed = hydrate(&self.env, &self.kit_root, (!self.all).then_some(&self.files));
+        self.intake.refreshing.store(false, Ordering::SeqCst);
         drop(closed);
-        if read {
-            files.clear();
-            all = false;
+        if failed.is_none() {
+            self.files.clear();
+            self.all = false;
         }
-        pending::done(taken);
+        failed
     }
 }
 
-/// `node scripts/hydrate-db.mjs`, with `--files` and the list on standard input when the changed files are known.
-fn hydrate(env: &Env, kit_root: &str, files: Option<&BTreeSet<String>>) -> bool {
+/// `node scripts/hydrate-db.mjs`, with `--files` and the list on standard input when the changed files are known. Gives why
+/// it failed.
+fn hydrate(env: &Env, kit_root: &str, files: Option<&BTreeSet<String>>) -> Option<String> {
     let script = jspath::join(Style::native(), &[kit_root, "scripts", "hydrate-db.mjs"]);
     let db = cache::db_path(env);
     let list = files.map(|files| files.iter().map(String::as_str).collect::<Vec<_>>().join("\n"));
@@ -182,7 +221,12 @@ fn hydrate(env: &Env, kit_root: &str, files: Option<&BTreeSet<String>>) -> bool 
         stdin: list.as_deref().map(str::as_bytes),
         limit_ms: Some(HYDRATE_LIMIT_MS),
     });
-    // The mark of a failure is this refresh's own, or one this refresh has just answered.
-    let _ = std::fs::remove_file(jspath::join(Style::native(), &[&jspath::dirname(Style::native(), &db), FAILED_MARK]));
-    ran.succeeded()
+    if ran.succeeded() {
+        // The mark is one this refresh has just answered.
+        let _ = std::fs::remove_file(jspath::join(Style::native(), &[&jspath::dirname(Style::native(), &db), FAILED_MARK]));
+        return None;
+    }
+    let said = String::from_utf8_lossy(&ran.stderr);
+    let last = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it gave no reason");
+    Some(format!("its refresh failed: {}", last.trim()))
 }

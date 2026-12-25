@@ -2,6 +2,7 @@
 //! file, never to a session.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::fs;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -27,16 +28,25 @@ impl<T> FileMemo<T> {
         FileMemo { kept: LazyLock::new(Mutex::default) }
     }
 
-    /// The value of `file`, by `make` when the file is new, changed or not there.
+    /// The value of `file`, by `make` when the file is new, changed or not there. Whatever `make` gives is kept: where the
+    /// file may be there and yet not be read, as in the moment another program writes it, use [`FileMemo::try_get`].
     pub fn get(&self, file: &str, make: impl FnOnce() -> T) -> Arc<T> {
+        match self.try_get(file, || Ok::<T, Infallible>(make())) {
+            Ok(value) => value,
+            Err(never) => match never {},
+        }
+    }
+
+    /// The same for a `make` that can fail. A failure is not kept: the next event tries again.
+    pub fn try_get<E>(&self, file: &str, make: impl FnOnce() -> Result<T, E>) -> Result<Arc<T>, E> {
         let kept = || self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         let before = stamp_of(file);
         if let Some((stamp, value)) = kept().get(file) {
             if Some(*stamp) == before {
-                return Arc::clone(value);
+                return Ok(Arc::clone(value));
             }
         }
-        let value = Arc::new(make());
+        let value = Arc::new(make()?);
         let settled = |stamp: &Stamp| SystemTime::now().duration_since(stamp.0).is_ok_and(|age| age >= SETTLED);
         if let Some(stamp) = before.filter(|stamp| settled(stamp) && stamp_of(file).as_ref() == Some(stamp)) {
             let mut kept = kept();
@@ -45,13 +55,32 @@ impl<T> FileMemo<T> {
             }
             kept.insert(file.to_string(), (stamp, Arc::clone(&value)));
         }
-        value
+        Ok(value)
     }
 }
 
 /// The text of a file, `None` when it cannot be read. Read once per event, and again only after it changed.
 pub fn shared_text(file: &str, env: &crate::Env) -> Option<Arc<str>> {
-    static TEXTS: FileMemo<Option<Arc<str>>> = FileMemo::new();
-    let read = || fs::read(file).ok().map(|bytes| Arc::from(String::from_utf8_lossy(&bytes).as_ref()));
-    env.once("file_text", file, |_| TEXTS.get(file, read).as_ref().clone())
+    static TEXTS: FileMemo<Arc<str>> = FileMemo::new();
+    let read = || fs::read(file).map(|bytes| Arc::from(String::from_utf8_lossy(&bytes).as_ref()));
+    env.once("file_text", file, |_| TEXTS.try_get(file, read).ok().map(|text| text.as_ref().clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_is_not_kept_and_a_value_is() {
+        let file = std::env::temp_dir().join(format!("kit-file-memo-{}", std::process::id()));
+        fs::write(&file, "x").unwrap();
+        fs::File::options().write(true).open(&file).unwrap().set_modified(SystemTime::now() - SETTLED * 2).unwrap();
+        let file = file.to_string_lossy();
+        let memo: FileMemo<u32> = FileMemo::new();
+        assert_eq!(memo.try_get(&file, || Err("locked")), Err("locked"));
+        assert_eq!(memo.try_get(&file, || Ok::<u32, &str>(7)).as_deref(), Ok(&7), "asked again though the file is the same");
+        assert_eq!(memo.try_get(&file, || Err("locked")).as_deref(), Ok(&7));
+        assert_eq!(*memo.get(&file, || 8), 7);
+        fs::remove_file(file.as_ref()).unwrap();
+    }
 }

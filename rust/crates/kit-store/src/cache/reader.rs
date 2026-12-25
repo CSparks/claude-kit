@@ -11,8 +11,8 @@ use rusqlite::{params_from_iter, Connection, OpenFlags};
 
 use super::{db_path, pending, Unavailable};
 
-/// An idle connection is closed after this long.
-pub const RELEASE_AFTER_MS: u64 = 1_000;
+/// An idle connection is closed after this long. Agents at work ask again sooner.
+pub const RELEASE_AFTER_MS: u64 = 5_000;
 const BUSY_TIMEOUT_MS: u64 = 100;
 /// Connections of one database that wait for the next query.
 const MOST_IDLE: usize = 4;
@@ -166,7 +166,7 @@ impl Drop for Refresh {
 
 /// `Unavailable` unless the database holds this project. Every query for items asks this first.
 pub(super) fn ready(env: &Env, scope: &str) -> Result<(), Unavailable> {
-    env.once("cache-wait", "", |_| pending::wait());
+    env.once("cache-wait", "", |_| pending::wait()).map_err(Unavailable)?;
     match is_indexed(env, scope)? {
         true => Ok(()),
         false => Err(Unavailable(format!("it holds nothing of project {scope}"))),

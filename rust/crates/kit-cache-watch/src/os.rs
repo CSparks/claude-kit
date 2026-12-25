@@ -10,11 +10,24 @@ pub enum Notice {
     Changed { path: PathBuf, appeared: bool },
     /// Notices were lost.
     Lost,
+    /// The folder can no longer be read, and its watch is over.
+    Gone,
 }
 
 pub type Sink = Arc<dyn Fn(Notice) + Send + Sync>;
 
-/// Watches `root` for the life of the process. False when it cannot be watched.
+/// The disk and the number on it, the same for one folder whatever its name; `None` for no folder.
+pub fn folder_id(path: &Path) -> Option<(u64, u64)> {
+    #[cfg(windows)]
+    return windows::folder_id(path);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()))
+    }
+}
+
+/// Watches `root` until it is gone. False when it cannot be watched.
 #[cfg(windows)]
 pub fn watch(root: &Path, recursive: bool, sink: Sink) -> bool {
     windows::watch(root, recursive, sink)
@@ -29,7 +42,7 @@ mod windows {
 
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, ReadDirectoryChangesW, FILE_ACTION_ADDED, FILE_ACTION_RENAMED_NEW_NAME, FILE_FLAG_BACKUP_SEMANTICS,
+        CreateFileW, GetFileInformationByHandle, ReadDirectoryChangesW, BY_HANDLE_FILE_INFORMATION, FILE_ACTION_ADDED, FILE_ACTION_RENAMED_NEW_NAME, FILE_FLAG_BACKUP_SEMANTICS,
         FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
         FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
@@ -52,16 +65,27 @@ mod windows {
         }
     }
 
-    pub fn watch(root: &Path, recursive: bool, sink: Sink) -> bool {
-        let wide: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
+    fn open(folder: &Path) -> Option<Folder> {
+        let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
         // SAFETY: `wide` ends with a zero and outlives the call.
         let handle = unsafe {
             CreateFileW(wide.as_ptr(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, ptr::null_mut())
         };
-        if handle == INVALID_HANDLE_VALUE {
-            return false;
+        (handle != INVALID_HANDLE_VALUE).then_some(Folder(handle))
+    }
+
+    pub fn folder_id(path: &Path) -> Option<(u64, u64)> {
+        let folder = open(path)?;
+        // SAFETY: the structure is plain numbers, filled by the call for an open handle.
+        unsafe {
+            let mut found: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+            let read = GetFileInformationByHandle(folder.0, &mut found);
+            (read != 0).then(|| (found.dwVolumeSerialNumber.into(), (u64::from(found.nFileIndexHigh) << 32) | u64::from(found.nFileIndexLow)))
         }
-        let folder = Folder(handle);
+    }
+
+    pub fn watch(root: &Path, recursive: bool, sink: Sink) -> bool {
+        let Some(folder) = open(root) else { return false };
         let root = root.to_path_buf();
         std::thread::Builder::new()
             .name("cache-watch".into())
@@ -75,10 +99,8 @@ mod windows {
                     let read = unsafe {
                         ReadDirectoryChangesW(folder.0, buffer.as_mut_ptr().cast(), (BUFFER_WORDS * 4) as u32, i32::from(recursive), filter, &mut length, ptr::null_mut(), None)
                     };
-                    // The folder is gone or can no longer be read.
                     if read == 0 {
-                        sink(Notice::Lost);
-                        return;
+                        return sink(Notice::Gone);
                     }
                     if length == 0 {
                         sink(Notice::Lost);

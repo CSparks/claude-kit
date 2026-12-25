@@ -1,6 +1,6 @@
 //! The store folders being watched, and what a changed path under them means.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -11,12 +11,16 @@ use kit_store::cache;
 use kit_store::registry::{project_ai_dirs, read_registry, registry_path};
 use kit_store::tickets::id_utils::{is_item_path, read_id_config};
 
+use super::os::folder_id;
 use super::FAILED_MARK;
 
+#[derive(Clone)]
 struct Source {
     /// As the registry names it, which is what the hydrate takes.
     dir: String,
-    /// Where it really is (a repo's `.ai` is often a junction into the data repo), with `/`, folded on Windows.
+    /// Where it really is: a repo's `.ai` is often a junction into the data repo.
+    folder: String,
+    /// `folder` with `/`, folded on Windows.
     real: String,
     scope: String,
 }
@@ -24,7 +28,42 @@ struct Source {
 #[derive(Default)]
 pub struct Sources {
     list: Vec<Source>,
-    pub watched: HashSet<(String, bool)>,
+}
+
+/// The folders being watched, each with what it was when its watch began.
+#[derive(Default)]
+pub struct Folders {
+    watched: HashMap<(String, bool), Option<(u64, u64)>>,
+    missed: bool,
+}
+
+impl Folders {
+    /// Has `watch` begin on each of `wanted` that is not the folder watched under that name. True when a recursive one, a
+    /// store, is among them.
+    pub fn renew(&mut self, wanted: Vec<(String, bool)>, watch: impl Fn(&str, bool) -> bool) -> bool {
+        let mut is_new = false;
+        self.missed = false;
+        for (folder, recursive) in wanted {
+            let id = folder_id(Path::new(&folder));
+            let key = (folder, recursive);
+            if id.is_some() && self.watched.get(&key) == Some(&id) {
+                continue;
+            }
+            if id.is_some() && watch(&key.0, recursive) {
+                is_new |= recursive;
+                self.watched.insert(key, id);
+            } else {
+                self.missed = true;
+                self.watched.remove(&key);
+            }
+        }
+        is_new
+    }
+
+    /// False when a folder could not be watched.
+    pub fn is_complete(&self) -> bool {
+        !self.missed
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -53,27 +92,33 @@ fn stat(path: &str) -> Option<(f64, u64)> {
 }
 
 impl Sources {
-    /// Reads the registry again and returns the real folders of the stores.
-    pub fn load(&mut self, env: &Env, kit_root: &str) -> Vec<String> {
-        let kit = (!is_sealed_runtime(kit_root, kit_root, env)).then(|| jspath::join(Style::native(), &[kit_root, ".ai"]));
+    /// The stores the registry names now, or those of `last` while it cannot be read. A store whose folder is away for a
+    /// moment stays on the list.
+    pub fn load(env: &Env, kit_root: &str, last: &Sources) -> Sources {
         let registry = read_registry(&registry_path(env));
-        let dirs = kit.into_iter().chain(project_ai_dirs(&registry).into_iter().map(|(_, dir)| dir));
-        let known: HashSet<String> = self.list.iter().map(|s| s.real.clone()).collect();
-        let (mut list, mut added) = (Vec::new(), Vec::new());
-        for dir in dirs {
-            let Some(real) = jspath::realpath(&dir) else { continue };
-            let key = comparable(&real);
-            if list.iter().any(|s: &Source| s.real == key) {
-                continue;
-            }
-            if !known.contains(&key) {
-                added.push(real);
-            }
-            let scope = read_id_config(Path::new(&dir)).key;
-            list.push(Source { dir, real: key, scope });
+        if registry.unreadable && !last.list.is_empty() {
+            return Sources { list: last.list.clone() };
         }
-        self.list = list;
-        added
+        let kit = (!is_sealed_runtime(kit_root, kit_root, env)).then(|| jspath::join(Style::native(), &[kit_root, ".ai"]));
+        let mut list: Vec<Source> = Vec::new();
+        for dir in kit.into_iter().chain(project_ai_dirs(&registry).into_iter().map(|(_, dir)| dir)) {
+            let source = match jspath::realpath(&dir) {
+                Some(real) => Source { real: comparable(&real), scope: read_id_config(Path::new(&dir)).key, folder: real, dir },
+                None => match last.list.iter().find(|known| known.dir == dir) {
+                    Some(known) => known.clone(),
+                    None => continue,
+                },
+            };
+            if list.iter().all(|known| known.real != source.real) {
+                list.push(source);
+            }
+        }
+        Sources { list }
+    }
+
+    /// The real folders of the stores.
+    pub fn folders(&self) -> impl Iterator<Item = String> + '_ {
+        self.list.iter().map(|source| source.folder.clone())
     }
 
     pub fn classify(&self, env: &Env, path: &str, appeared: bool) -> Seen {
