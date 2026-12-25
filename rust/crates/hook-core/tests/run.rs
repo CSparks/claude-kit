@@ -266,6 +266,24 @@ fn nothing_runs_in_an_excluded_tree() {
     assert_eq!(home.answer(&runner(&[&GATE]), home.call(workflow())), Ok(Outcome::default()));
 }
 
+/// The file keeps its time and size, so only what was kept of it could answer the second event.
+#[test]
+fn a_registry_that_could_not_be_read_is_read_again_at_the_next_event() {
+    static GATE: Fake = fake("workflow-gate", |_| Ok(Answer::refuse("no")));
+    let home = Home::new();
+    let gate = runner(&[&GATE]);
+    let whole = json!({ "excluded": [home.dir.path("repo")] }).to_string();
+    let an_hour_ago = std::time::SystemTime::now() - Duration::from_secs(60 * 60);
+    let put = |text: &str| {
+        home.dir.write("registry.json", text);
+        fs::File::options().write(true).open(home.dir.path("registry.json")).unwrap().set_modified(an_hour_ago).unwrap();
+    };
+    put(&"{".repeat(whole.len()));
+    assert!(home.answer(&gate, home.call(workflow())).unwrap().stderr.contains("no"), "the checks run meanwhile");
+    put(&whole);
+    assert_eq!(home.answer(&gate, home.call(workflow())), Ok(Outcome::default()));
+}
+
 #[test]
 fn a_rider_runs_after_its_carrier_and_a_throttled_one_waits() {
     static ORDER: Mutex<Vec<&str>> = Mutex::new(Vec::new());

@@ -86,7 +86,12 @@ fn subject_of(call: &Call) -> &str {
 fn in_excluded_tree(call: &Call) -> bool {
     static ROOTS: FileMemo<Vec<String>> = FileMemo::new();
     let file = registry::registry_path(&call.env);
-    let roots = ROOTS.get(&file, || excluded_trees::excluded_roots(&json!({ "excluded": registry::read_registry(&file).excluded })));
+    let roots = ROOTS.try_get(&file, || {
+        let read = registry::read_registry(&file);
+        if read.unreadable { Err(()) } else { Ok(excluded_trees::excluded_roots(&json!({ "excluded": read.excluded }))) }
+    });
+    // The checks run while the registry cannot be read, as in the moment another program writes it.
+    let Ok(roots) = roots else { return false };
     let paths = [Some(call.payload.cwd()), Some(call.cwd.as_str()), Some(call.payload.file_path())];
     excluded_trees::excluded_among(&paths, &roots, &call.cwd).is_some()
 }
