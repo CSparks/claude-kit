@@ -205,6 +205,32 @@ impl Place {
         fs::remove_file(&file).ok()?;
         take().ok().map(|_| Starting(file.clone()))
     }
+
+    /// What the running service has to say of itself.
+    pub fn notice(&self) -> Option<String> {
+        read_object(&self.file(LEASE))?["notice"].as_str().map(str::to_string)
+    }
+
+    /// Takes the start of the service in hand for the whole machine; the service removes the claim once it serves. The error is
+    /// how long another one has held it; a claim that can be neither made nor removed is held for ever.
+    pub fn claim_start(&self) -> Result<(), Duration> {
+        let _ = self.create();
+        let file = self.file(CLAIM);
+        let take = || OpenOptions::new().write(true).create_new(true).open(&file).map(drop);
+        let Err(error) = take() else { return Ok(()) };
+        let Some(made) = fs::metadata(&file).and_then(|meta| meta.modified()).ok() else {
+            return Err(if error.kind() == io::ErrorKind::AlreadyExists { Duration::ZERO } else { Duration::MAX });
+        };
+        let age = SystemTime::now().duration_since(made).unwrap_or_else(|ahead| ahead.duration());
+        if age < START_TIME {
+            return Err(age);
+        }
+        fs::remove_file(&file).and_then(|()| take()).map_err(|_| Duration::MAX)
+    }
+
+    pub fn leave_start(&self) {
+        let _ = fs::remove_file(self.file(CLAIM));
+    }
 }
 
 /// What tells a program from one built later under the same name.

@@ -1,5 +1,5 @@
 // publish-programs.mjs — the Rust programs a published copy holds in its bin/ (KIT-T2283): the hook service and, beside it,
-// the worker it starts to sync the store.
+// the worker it starts to sync the store and the program of the Codex hook lines (hooks/codex).
 //
 //   requiredPrograms(tree)                 -> the program files `tree`/bin has to hold; none when the tree has no Rust workspace
 //   missingPrograms(tree)                  -> those of them it does not hold
@@ -10,13 +10,14 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { CHILD_OPTIONS } from './runtime-publish-guard.mjs';
 
-/** Cargo package names; each builds one program of the same name. */
-export const PROGRAM_PACKAGES = ['hook-service', 'kit-sync-data'];
+/** The programs by the Cargo package that builds them. */
+const PROGRAMS = { 'hook-service': ['hook-service', 'kit-hook'], 'kit-sync-data': ['kit-sync-data'] };
+const PROGRAM_PACKAGES = Object.keys(PROGRAMS);
 const EXE = process.platform === 'win32' ? '.exe' : '';
 
 const workspace = (tree) => join(tree, 'rust', 'Cargo.toml');
 
-export const requiredPrograms = (tree) => (existsSync(workspace(tree)) ? PROGRAM_PACKAGES.map((name) => `${name}${EXE}`) : []);
+export const requiredPrograms = (tree) => (existsSync(workspace(tree)) ? Object.values(PROGRAMS).flat().map((name) => `${name}${EXE}`) : []);
 
 export const missingPrograms = (tree) => requiredPrograms(tree).filter((file) => !existsSync(join(tree, 'bin', file)));
 

@@ -48,12 +48,13 @@ mkdirSync(join(repo, 'rust'), { recursive: true });
 writeFileSync(join(repo, 'rust', 'Cargo.toml'), '[workspace]\n');
 const first = commit('rust');
 publish();
-ok('the copy holds the service and, beside it, the sync worker', current() === first && requiredPrograms(join(runtimeRoot, first)).length === 2
+ok('the copy holds the service and, beside it, the sync worker and the program of Codex', current() === first
+  && ['hook-service', 'kit-sync-data', 'kit-hook'].every((name) => requiredPrograms(join(runtimeRoot, first)).some((file) => file.startsWith(name)))
   && missingPrograms(join(runtimeRoot, first)).length === 0);
 ok('the copy left is recorded', previousRuntime(runtimeRoot) === plain);
 
 const second = commit('two');
-for (const left of ['hook-service', 'kit-sync-data']) {
+for (const left of ['hook-service', 'kit-sync-data', 'kit-hook']) {
   const why = thrown(() => publish(build([left])));
   ok(`a build without ${left} publishes nothing`, why.includes(left) && current() === first && !existsSync(join(runtimeRoot, second)));
 }
@@ -66,7 +67,7 @@ const count = builds.length;
 publish();
 ok('a republish of a whole copy builds nothing', current() === second && builds.length === count);
 
-rmSync(join(runtimeRoot, second, 'bin', requiredPrograms(join(runtimeRoot, second))[1]));
+rmSync(join(runtimeRoot, second, 'bin', requiredPrograms(join(runtimeRoot, second)).find((file) => file.startsWith('kit-sync-data'))));
 goBack(runtimeRoot);
 const why = thrown(() => publish(build(['kit-sync-data'])));
 ok('an existing copy that lost a program is not made current without it', why.includes('kit-sync-data') && current() === first);

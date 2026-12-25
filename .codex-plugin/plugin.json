@@ -21,6 +21,7 @@
     "compaction"
   ],
   "skills": "./skills/",
+  "hooks": "./hooks/codex/hooks.json",
   "interface": {
     "displayName": "claude-kit",
     "shortDescription": "Durable capture-to-completion coding workflow",

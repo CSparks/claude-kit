@@ -1,5 +1,6 @@
 //! The resident program that answers Claude Code's hook events. One runs per machine, on 127.0.0.1; its lease file names the
-//! port and the token every request must carry. The in-process module `hooks/service-module` is its one client.
+//! port and the token every request must carry. Its clients are the in-process module `hooks/service-module` in Claude Code and
+//! the program `kit-hook` in Codex.
 //!
 //! ```text
 //! hook-service --root <kit folder>            run until no session needs it
@@ -13,6 +14,8 @@
 //! would have ended with, in the form of [`proof`]. Any other answer means nothing judged the event and the client starts
 //! one program with `--answer`. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
 
+pub mod client;
+pub mod codex;
 pub mod event;
 pub mod excess;
 pub mod failures;

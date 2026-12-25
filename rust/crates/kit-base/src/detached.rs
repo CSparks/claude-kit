@@ -5,6 +5,26 @@ use std::process::{Child, Command, Stdio};
 
 use crate::Env;
 
+#[cfg(unix)]
+pub fn pass_on_nothing() {}
+
+/// No program started after this inherits a handle this process was given. A shell between this process and its caller leaves
+/// it more than its three pipes; a program that outlives it would hold them open, and the caller would wait for that one.
+/// For a program at its start, while no other thread opens anything.
+#[cfg(windows)]
+pub fn pass_on_nothing() {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    /// Handles are multiples of four and small: a shell opens a few hundred.
+    const LAST: usize = 1 << 16;
+    const STEP: usize = 4;
+    for handle in (STEP..LAST).step_by(STEP) {
+        // SAFETY: the call takes any value; one that is no handle makes it fail and changes nothing.
+        unsafe {
+            SetHandleInformation(handle as _, HANDLE_FLAG_INHERIT, 0);
+        }
+    }
+}
+
 /// The program would inherit the starter's pipes and hold them open, and whoever reads them would wait for it.
 #[cfg(windows)]
 fn keep_own_pipes() {

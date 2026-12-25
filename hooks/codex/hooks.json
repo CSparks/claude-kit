@@ -1,0 +1,97 @@
+{
+  "description": "The hook lines of Codex, one an event: kit-hook has the hook service judge it. Made from rust/crates/hook-core; cargo test -p hook-service --test codex prints it when the two differ.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|NotebookEdit|Bash|PowerShell|Grep|Read|Monitor|AskUserQuestion|request_user_input|ExitPlanMode|Task|Agent|Workflow|SendMessage|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/hooks/codex/kit-hook.sh\" PreToolUse",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks\\codex\\kit-hook.cmd\" PreToolUse $PSEdition",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/hooks/codex/kit-hook.sh\" PostToolUse",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks\\codex\\kit-hook.cmd\" PostToolUse $PSEdition"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/hooks/codex/kit-hook.sh\" UserPromptSubmit",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks\\codex\\kit-hook.cmd\" UserPromptSubmit"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/hooks/codex/kit-hook.sh\" SessionStart",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks\\codex\\kit-hook.cmd\" SessionStart",
+            "additionalContextLimit": 0
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/hooks/codex/kit-hook.sh\" PreCompact",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks\\codex\\kit-hook.cmd\" PreCompact"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/hooks/codex/kit-hook.sh\" SubagentStart",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks\\codex\\kit-hook.cmd\" SubagentStart",
+            "additionalContextLimit": 0
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/hooks/codex/kit-hook.sh\" SubagentStop",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks\\codex\\kit-hook.cmd\" SubagentStop"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${PLUGIN_ROOT}/hooks/codex/kit-hook.sh\" Stop",
+            "commandWindows": "cmd /d /c \"${PLUGIN_ROOT}\\hooks\\codex\\kit-hook.cmd\" Stop"
+          }
+        ]
+      }
+    ]
+  }
+}

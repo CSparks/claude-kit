@@ -17,17 +17,9 @@ const EXE: &str = if cfg!(windows) { "hook-service.exe" } else { "hook-service" 
 /// Longer than any test: only the command swaps.
 const NEVER: &str = "600000";
 
-/// A published copy of the kit: the program and the scripts it needs, by a link to this checkout's.
 fn publish(machine: &Machine, name: &str, program: Option<&[u8]>) -> String {
-    let root = machine.dir.path(&format!("runtime/{name}"));
-    fs::create_dir_all(format!("{root}/bin")).unwrap();
-    for folder in ["scripts", "hooks"] {
-        link(&format!("{}/{folder}", machine::kit_root()), &format!("{root}/{folder}"));
-    }
-    if let Some(bytes) = program {
-        fs::write(format!("{root}/bin/{EXE}"), bytes).unwrap();
-    }
-    root
+    let programs: Vec<(&str, &[u8])> = program.map(|bytes| (EXE, bytes)).into_iter().collect();
+    machine.publish(&format!("runtime/{name}"), &programs)
 }
 
 fn built() -> Vec<u8> {

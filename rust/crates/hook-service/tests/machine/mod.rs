@@ -57,6 +57,19 @@ impl Machine {
         env
     }
 
+    /// A published copy of the kit in the folder `below`: these programs, and what they need by a link to this checkout's.
+    pub fn publish(&self, below: &str, programs: &[(&str, &[u8])]) -> String {
+        let root = self.dir.path(below);
+        fs::create_dir_all(format!("{root}/bin")).unwrap();
+        for folder in ["scripts", "hooks"] {
+            link(&format!("{}/{folder}", kit_root()), &format!("{root}/{folder}"));
+        }
+        for (name, bytes) in programs {
+            fs::write(format!("{root}/bin/{name}"), bytes).unwrap();
+        }
+        root
+    }
+
     pub fn place(&self) -> Place {
         Place::of(&self.env())
     }
@@ -79,9 +92,16 @@ impl Machine {
             if let Some(found) = look(&place) {
                 return found;
             }
-            assert!(started.elapsed() < WAIT, "nothing in time");
+            assert!(started.elapsed() < WAIT, "nothing in time: {}", self.told());
             thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// What the service's folder holds, and why no service answered.
+    fn told(&self) -> String {
+        let names: Vec<String> = fs::read_dir(self.dir.path("lease")).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        let read = |name: &str| fs::read_to_string(self.dir.path(&format!("lease/{name}"))).unwrap_or_default();
+        format!("{names:?} {} {}", read("fallbacks.jsonl"), read("refused.json"))
     }
 
     /// The environment one session sends, its state folders its own.

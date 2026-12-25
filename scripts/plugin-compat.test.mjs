@@ -28,7 +28,9 @@ function ok(name, condition) {
 ok('Claude and Codex manifests share the plugin name', claude.name === codex.name);
 ok('Claude and Codex manifests share the release version', claude.version === codex.version);
 ok('Codex manifest exposes the root skills directory', codex.skills === './skills/');
-ok('Codex default bundled hook path exists', existsSync(join(ROOT, 'hooks', 'hooks.json')));
+// Codex loads no hook of a file with another key at the top; it takes the default hooks/hooks.json when the manifest names none.
+const codexWiring = readJson(codex.hooks);
+ok('Codex has a hook file of its own with the two keys Codex takes', codex.hooks !== './hooks/hooks.json' && Object.keys(codexWiring).sort().join() === 'description,hooks');
 ok('Codex repo marketplace names the plugin', marketplace.plugins?.[0]?.name === codex.name);
 ok('Codex repo marketplace points at this plugin root', marketplace.plugins?.[0]?.source?.path === './');
 ok('Codex repo marketplace includes install policy', marketplace.plugins?.[0]?.policy?.installation === 'AVAILABLE');
@@ -43,22 +45,14 @@ for (const entry of skillDirs) {
 const claudeSkills = Array.isArray(claude.skills) ? claude.skills : [claude.skills];
 ok('Claude manifest does not sweep in Codex adapter skills', !claudeSkills.includes('./skills/'));
 
-const commands = [];
-for (const groups of Object.values(wiring.hooks || {})) {
-  for (const group of groups || []) {
-    for (const hook of group.hooks || []) {
-      if (hook.type === 'command') commands.push(hook.command);
-    }
-  }
-}
-ok(
-  'every bundled hook uses the dual-host launcher',
-  commands.length > 0 && commands.every((command) => command.includes('/hooks/compat-run.mjs')),
-);
-for (const command of commands) {
-  const script = command.match(/compat-run\.mjs\"?\s+([a-z0-9-]+\.mjs)/)?.[1];
-  ok(`hook target ${script || '(unparsed)'} exists`, Boolean(script) && existsSync(join(ROOT, 'hooks', script)));
-}
+const lines = (file) => Object.values(file.hooks || {}).flat().flatMap((group) => group.hooks || []);
+const named = [
+  ...(wiring.modules || []).map((path) => join('hooks', path)),
+  ...lines(wiring).flatMap(({ command }) => [...command.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"'\s]+)/g)].map((found) => found[1])),
+  ...lines(wiring).flatMap(({ command }) => (command.match(/compat-run\.mjs"?\s+([a-z0-9-]+\.mjs)/) || []).slice(1).map((script) => join('hooks', script))),
+  ...lines(codexWiring).flatMap(({ command, commandWindows }) => [command, commandWindows].flatMap((line) => line.match(/hooks[\\/]codex[\\/][^"]+/g) || ['(no script)'])),
+];
+for (const path of new Set(named.map((name) => name.replace(/\\/g, '/')))) ok(`a hook line names ${path}, which exists`, existsSync(join(ROOT, path)));
 
 // Every committed agent definition must be registered in the Claude manifest, and every
 // registered path must exist: an unlisted agent is never offered to a session.

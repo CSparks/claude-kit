@@ -13,13 +13,12 @@ import { ENV, ROOT, cleanup, project, reporter, tmpDir } from '../hooks/test-har
 import { ENDS_ALONE, UNLABELLED, callTool, later, send, session, switchOff, workflow } from '../hooks/service-module/test-session.mjs';
 import { alive } from './runtime-publish-guard.mjs';
 import { currentRuntime, publishRuntime } from './runtime-publish.mjs';
-import { PROGRAM_PACKAGES, requiredPrograms } from './publish-programs.mjs';
+import { requiredPrograms } from './publish-programs.mjs';
 import { tellService } from './publish-service.mjs';
 
 const { ok, done } = reporter('publish-handover');
-const EXE = process.platform === 'win32' ? '.exe' : '';
 const TARGET = process.env.CARGO_TARGET_DIR || join(ROOT, 'rust', 'target');
-const BUILT = ['release', 'debug'].map((profile) => join(TARGET, profile)).find((dir) => PROGRAM_PACKAGES.every((name) => existsSync(join(dir, `${name}${EXE}`))));
+const BUILT = ['release', 'debug'].map((profile) => join(TARGET, profile)).find((dir) => requiredPrograms(ROOT).every((file) => existsSync(join(dir, file))));
 const WAIT_MS = 60_000;
 const LOOK_EVERY_MS = 25;
 const home = tmpDir('kit-handover-home-');
