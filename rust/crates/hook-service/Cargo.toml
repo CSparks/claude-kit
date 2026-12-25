@@ -24,7 +24,6 @@ hook-context7-ledger = { path = "../hook-context7-ledger" }
 hook-destructive-gate = { path = "../hook-destructive-gate" }
 hook-hand-write-detect = { path = "../hook-hand-write-detect" }
 hook-ingest-data = { path = "../hook-ingest-data" }
-hook-jscpd = { path = "../hook-jscpd" }
 hook-license-guard = { path = "../hook-license-guard" }
 hook-plan-notice = { path = "../hook-plan-notice" }
 hook-query-gate = { path = "../hook-query-gate" }

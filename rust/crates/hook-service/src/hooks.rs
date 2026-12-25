@@ -12,7 +12,6 @@ pub fn ported() -> Vec<&'static dyn Check> {
         hook_destructive_gate::CHECK,
         hook_hand_write_detect::CHECK,
         hook_ingest_data::CHECK,
-        hook_jscpd::CHECK,
         hook_license_guard::CHECK,
         hook_plan_notice::CHECK,
         hook_query_gate::CHECK,
@@ -48,7 +47,7 @@ mod tests {
             "destructive-gate" | "hand-write-detect" | "license-guard" | "query-gate" | "shell-writes" => {
                 event("PreToolUse", "Bash", json!({ "command": "cd src && cargo check 2>&1 | tail -5" }))
             }
-            "ingest-data" | "jscpd" | "plan-notice" | "workspace-crate-guard" => event("PostToolUse", "Edit", edit()),
+            "ingest-data" |"plan-notice" | "workspace-crate-guard" => event("PostToolUse", "Edit", edit()),
             "tree-liveness" => event("PreToolUse", "Edit", edit()),
             "rules-start" => Some(json!({ "hook_event_name": "SessionStart", "session_id": "s1", "source": "startup" })),
             "subagent-gate-guide" =>Some(json!({ "hook_event_name": "SubagentStart", "session_id": "s1", "agent_id": "a1" })),

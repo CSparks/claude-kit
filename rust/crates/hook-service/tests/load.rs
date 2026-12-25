@@ -118,11 +118,9 @@ fn stuck_checks_of_one_session_hold_up_no_other() {
     until(|| abandoned() == 0, "what was left behind ended");
 }
 
-/// Every ported hook but jscpd: where that program is installed it runs on each edit, and its time would be all one sees.
 fn service() -> Service {
     let events: Vec<(Event, &str)> = TOOLS.into_iter().flat_map(|tool| [(Event::PreToolUse, tool), (Event::PostToolUse, tool)]).collect();
-    let checks = ported().into_iter().filter(|check| check.name() != "jscpd").collect();
-    Service::with(with_stand_ins(checks, &events), |_, tickets| tickets.iter().map(|_| String::new()).collect())
+    Service::with(with_stand_ins(ported(), &events), |_, tickets| tickets.iter().map(|_| String::new()).collect())
 }
 
 /// The processor time holds the callers' own, which the health rows show; the threads are those above the count

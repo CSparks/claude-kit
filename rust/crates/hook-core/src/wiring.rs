@@ -1,6 +1,6 @@
 //! Which checks answer an event, in the order their texts are read. [`WIRING`] is `hooks/hooks.json` with its shell line
 //! expanded (hooks/lib/shared-run/shell-checks-list.mjs); `tests/javascript.rs` compares the two. Where the Rust hooks are
-//! cut another way, [`RUST_ONLY`] and [`REPLACED`] say so, and [`hooks_for`] gives what runs.
+//! cut another way, [`RUST_ONLY`], [`REPLACED`] and [`RETIRED`] say so, and [`hooks_for`] gives what runs.
 
 use std::sync::LazyLock;
 
@@ -114,6 +114,11 @@ pub const REPLACED: &[Replaced] = &[
     Replaced { hook: "legacy-freeze-gate", tools: SHELL, by: &["hand-write-detect"] },
 ];
 
+/// JavaScript hooks that run no more in Rust, and need no port: `lint` and `jscpd` (KIT-D223, KIT-D224), whose findings
+/// no agent saw, `code-graph` (KIT-D225), whose map nobody read, and the two that refreshed the database, which
+/// `kit-cache-watch` keeps level with the files (KIT-D222).
+pub const RETIRED: &[&str] = &["lint", "jscpd", "code-graph", "hydrate-cache", "git-pull-hydrate"];
+
 /// One hook on one event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wired {
@@ -157,25 +162,27 @@ fn rust_only() -> impl Iterator<Item = Wired> {
     RUST_ONLY.iter().map(|&(event, matcher, hook)| Wired { event, matcher, hook, rules_apart: false })
 }
 
-fn is_replaced(hook: &str, subject: &str) -> bool {
-    REPLACED.iter().any(|one| one.hook == hook && matches(one.tools, subject))
+/// Its work is done elsewhere or by nobody.
+fn has_left(hook: &str, subject: &str) -> bool {
+    RETIRED.contains(&hook) || REPLACED.iter().any(|one| one.hook == hook && matches(one.tools, subject))
 }
 
 /// The hooks that run on an event, in order. `subject` is the tool of a tool event and the source of a SessionStart.
 pub fn hooks_for(event: Event, subject: &str) -> Vec<Wired> {
     let lines = wired().chain(rust_only());
-    lines.filter(|w| w.event == event && matches(w.matcher, subject) && !is_replaced(w.hook, subject)).collect()
+    lines.filter(|w| w.event == event && matches(w.matcher, subject) && !has_left(w.hook, subject)).collect()
 }
 
 /// True for a hook that some event runs, under its own line.
 pub fn runs_somewhere(hook: &str) -> bool {
-    let everywhere = |w: &Wired| w.matcher.split('|').all(|tool| is_replaced(w.hook, tool));
+    let everywhere = |w: &Wired| w.matcher.split('|').all(|tool| has_left(w.hook, tool));
     wired().chain(rust_only()).any(|w| w.hook == hook && !everywhere(&w))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::riders::RIDERS;
 
     fn names(event: Event, subject: &str) -> Vec<&'static str> {
         hooks_for(event, subject).into_iter().map(|w| w.hook).collect()
@@ -200,6 +207,15 @@ mod tests {
         }
         assert!(names(Event::PreToolUse, "Edit").contains(&"legacy-freeze-gate") && runs_somewhere("legacy-freeze-gate"));
         assert!(runs_somewhere("destructive-gate") && !runs_somewhere("tree-delete-gate"));
+    }
+
+    #[test]
+    fn a_retired_hook_runs_nowhere_and_is_missed_by_no_event() {
+        for hook in RETIRED {
+            assert!(!runs_somewhere(hook) && !RIDERS.iter().any(|rider| rider.carrier == *hook), "{hook}");
+        }
+        assert_eq!(names(Event::PostToolUse, "Edit")[..2], ["tool-write-record", "ingest-data"]);
+        assert!(!names(Event::Stop, "").contains(&"code-graph"));
     }
 
     #[test]
