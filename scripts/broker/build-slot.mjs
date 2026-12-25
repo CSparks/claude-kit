@@ -16,7 +16,8 @@
 //   `jobs` is the cores the build asks for (clamped to the budget). `elastic` builds start on whatever is free once
 //   MIN_ELASTIC_GRANT cores are, `granted` says how many they got; a fixed build (the broker's composed `-j`) waits for
 //   all of `jobs`. `cmd` that is not cargo build-shaped (and not `force`) gets a no-op slot at once. While queued the
-//   call beats the daemon's heartbeat (pulse) and polls `shouldCancel()`; `holder` names the hold it first waited on.
+//   call beats the daemon's heartbeat (pulse) and polls `shouldCancel(parkedMs)`, the time spent parked so far; `holder`
+//   names the hold it first waited on.
 //   `probes` = { physicalCores, commitFreeBytes, gameRunning } replaces the OS readings (tests).
 //   `meta` = extra fields for the record: `scope` (absolute paths the build compiles), `scopeVia` (path -> dependency chain),
 //   `scopeReason` (why a scope is wide), `writer` (the agent that started it) and `targets` (the target selection, cargo-targets.mjs);
@@ -66,6 +67,8 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
   const gate = startGate({ scope: meta.scope, writer: meta.writer });
   let holder = null;
   let told = false;
+  let parkedMs = 0;
+  let parkedAt = 0;
   for (;;) {
     const now = slotPriority();
     if (now && now.priority !== !!ticket.priority) writeFileSync(ticketPath, JSON.stringify(Object.assign(ticket, now)));
@@ -79,6 +82,9 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const inLine = waiting.filter((t) => !parked.has(t.name));
     const idle = (t) => parked.has(t.name) || lockHolder(t, holds, mode) || behindSameFolder(inLine, t, mode);
     const window = gate.window();
+    const polledAt = Date.now();
+    if (parkedAt) parkedMs += polledAt - parkedAt;
+    parkedAt = window ? polledAt : 0;
     if (window && !told) { told = true; onParked(window); }
     const blocker = lockHolder(ticket, holds, mode);
     if (blocker) reportLongHold(dir, blocker, waiting);
@@ -88,7 +94,7 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
       const granted = grantTo({ jobs, elastic });
       if (granted) return hold(dir, name, ticketPath, { ...record, jobs: granted }, started, holder);
     }
-    if (shouldCancel()) { rmSync(ticketPath, { force: true }); return { ...NO_SLOT, cancelled: true, waitedMs: Date.now() - started }; }
+    if (shouldCancel(parkedMs)) { rmSync(ticketPath, { force: true }); return { ...NO_SLOT, cancelled: true, waitedMs: Date.now() - started }; }
     holder ??= (lock || holds[0])?.label ?? null;
     pulse();
     sleep(pollMs);

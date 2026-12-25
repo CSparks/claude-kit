@@ -47,7 +47,7 @@ import { targetSelection } from './cargo-targets.mjs';
 import { foreignTarget, foreignTargetText } from './target-owner.mjs';
 import { workspaceArgs } from './cargo-metadata-read.mjs';
 import { shimConfigWarnings } from './manifest-config.mjs';
-import { START_WAIT_MS, START_WAIT_S } from './write-window.mjs';
+import { START_WAIT_S } from './write-window.mjs';
 import { watchTestOutput } from './test-run-phase.mjs';
 import { COPY_RUNNER_SUBS, PROGRAM_PRIORITY_ENV, withCopyRunner } from './test-exe-copy.mjs';
 import { EXIT_QUEUED, clearWaiting, markWaiting, notBuiltLine, noteGiveUp, queuedGiveUpLine } from './queue-timeout.mjs';
@@ -127,22 +127,22 @@ async function runGated(real, tool, args, verdict, cwd) {
   if (noRoom) { process.stderr.write(`${notBuiltLine(noRoom)}\n`); return EXIT_REFUSED; }
   const requested = widthFor({ requested: asked, crates, cold: targetIsCold(targetDir), mode: widthMode(), explicit: requestedJobs(args) != null });
   if (requested < asked) process.stderr.write(`[build-budget] ${tool} asked for ${asked} cores; sized to ${requested} for ${crates} crates in a warm target folder\n`);
-  let deadline = Date.now() + maxWaitMs;
+  const deadline = Date.now() + maxWaitMs;
   let told = false;
-  const shouldCancel = () => {
+  // Time parked for another writer's edit is no queue wait: it lengthens the wait by what it lasted.
+  const shouldCancel = (parkedMs) => {
     if (!told) {
       told = true;
       markWaiting();
       const state = snapshot();
       process.stderr.write(`[build-budget] queued for ${Math.min(requested, state.budget)} cores (budget ${state.budget}); waits up to ${maxWaitMs / 1000} s for them, then exits not started\n${holderLine(state)}${formatSnapshot(state)}\n`);
     }
-    return Date.now() > deadline;
+    return Date.now() - parkedMs > deadline;
   };
   const writer = process.env[WRITER_ENV] || '';
   const targets = targetSelection(args);
   const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, kind: kindOf(verdict), ...(targets ? { targets } : {}) };
   const onParked = (w) => {
-    deadline += START_WAIT_MS;
     process.stderr.write(`[build-budget] holding the start up to ${START_WAIT_S}s: ${w.writer || 'another writer'} has an edit to ${w.file} to land first; the queue goes on without this build meanwhile\n`);
   };
   const slot = acquireBuildSlot(`${tool} ${verdict.sub}`, { jobs: requested, elastic: true, force: true, label, cwd, shouldCancel, meta, onParked });

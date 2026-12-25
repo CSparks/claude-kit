@@ -81,7 +81,30 @@ test('a parked build starts once the window closes, says so once, and keeps poll
   slot.release();
 }));
 
-test('a parked build can be cancelled while it waits', () => withDir((dir) => {
+test('a queue wait is lengthened by the time the build was parked, not by the longest a park may last', () => withDir((dir) => {
+  const { file, scope } = windowOver(dir);
+  const parked = [];
+  let closed = 0;
+  const started = Date.now();
+  const slot = acquire('/t/a', {
+    label: 'parked, then locked', meta: { targetDir: '/t/a', scope, writer: WRITER },
+    shouldCancel: (parkedMs) => {
+      parked.push(parkedMs);
+      if (parked.length === 3) {
+        closeWindow({ file, writer: OTHER });
+        closed = Date.now() - started;
+        ticket(dir, olderName('ahead'), { label: 'ahead', jobs: BUDGET, elastic: false, targetDir: '/t/a' });
+        writeFileSync(join(dir, `${SLOT_PREFIX}000-holder`), JSON.stringify({ pid: process.pid, host: hostname(), label: 'holder', jobs: 1, targetDir: '/t/a', ts: new Date().toISOString() }));
+      }
+      return parked.length > 8;
+    },
+  });
+  assert.equal(slot.cancelled, true);
+  assert.ok(parked[2] > 0 && parked.at(-1) <= closed + POLL * 5, `parked ${parked.join(', ')} of ${closed} ms`);
+  assert.ok(parked.at(-1) - parked[4] === 0, 'it grows no more once the window is closed');
+}));
+
+test('a parked build can be cancelled while it waits',() => withDir((dir) => {
   const { scope } = windowOver(dir);
   const slot = acquire('/t/a', { label: 'parked', meta: { targetDir: '/t/a', scope, writer: WRITER }, shouldCancel: polls(3) });
   assert.equal(slot.cancelled, true);
