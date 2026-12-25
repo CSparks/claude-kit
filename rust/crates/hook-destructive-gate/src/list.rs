@@ -1,10 +1,17 @@
 //! The list: every command this gate refuses, and no other. An entry belongs only if neither git nor a later check can
-//! undo the loss. Reading it touches no file.
+//! undo the loss.
 
+use std::path::Path;
+
+use kit_base::jspath::Style;
+use kit_base::local_path::is_local;
 use kit_base::Env;
 use kit_shell::git_subcommand::{git_command, GitCommand};
 
 use crate::command::{commands, expands, path_in, Command};
+
+/// `cmd /c` inside `cmd /c` read this deep.
+const CMD_NESTING: usize = 3;
 
 /// What a listed command puts at risk; `loss` measures it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,8 +87,22 @@ pub struct Found {
     pub dir: Option<String>,
 }
 
+/// The commands of the list that a line holds, read from its text: no file is touched and every `cd` is taken to succeed.
+pub fn listed_by_text(command: &str, tool: &str, cwd: &str, env: &Env) -> Vec<Found> {
+    found_in(commands(command, tool, cwd, env, &|_| true), env)
+}
+
+/// The same, once for each folder the shell may be in. The disk is asked about a `cd` only in a line that holds one.
 pub fn listed(command: &str, tool: &str, cwd: &str, env: &Env) -> Vec<Found> {
-    commands(command, tool, cwd, env)
+    let found = listed_by_text(command, tool, cwd, env);
+    if found.is_empty() {
+        return found;
+    }
+    found_in(commands(command, tool, cwd, env, &|dir| !is_local(dir, Style::native()) || Path::new(dir).is_dir()), env)
+}
+
+fn found_in(commands: Vec<Command>, env: &Env) -> Vec<Found> {
+    commands
         .into_iter()
         .filter_map(|mut command| {
             if command.name == "git" {
@@ -129,33 +150,50 @@ fn reset_hard(command: &Command, _: &Env) -> Option<Risk> {
 
 fn clean(command: &Command, _: &Env) -> Option<Risk> {
     let git = git(command)?;
-    let asks = has(&git.args, "--dry-run", Some('n')) || has(&git.args, "--interactive", Some('i'));
-    if git.sub != "clean" || asks || !has(&git.args, "--force", Some('f')) || git.args.iter().any(|a| expands(a)) {
+    if git.sub != "clean" || git.args.iter().any(|a| expands(a)) {
         return None;
     }
     let mut dry = vec!["-n".to_string()];
     let mut paths = vec!["--".to_string()];
     let mut args = git.args.iter();
-    let mut literal = false;
+    let (mut literal, mut force) = (false, false);
+    let exclude = |pattern: &str| format!("--exclude={pattern}");
     while let Some(arg) = args.next() {
         if literal || !arg.starts_with('-') {
             paths.push(arg.clone());
-        } else if arg == "--" {
-            literal = true;
-        } else if arg.starts_with("--exclude=") {
-            dry.push(arg.clone());
-        } else if !arg.starts_with("--") {
-            let flags: String = arg.chars().filter(|c| "dxX".contains(*c)).collect();
-            if !flags.is_empty() {
-                dry.push(format!("-{flags}"));
+            continue;
+        }
+        match arg.as_str() {
+            "--" => literal = true,
+            "--dry-run" | "--interactive" => return None,
+            // A second force takes nested checkouts too, so the dry run gets each one.
+            "--force" => {
+                force = true;
+                dry.push("-f".to_string());
             }
-            if arg.ends_with('e') {
-                dry.extend(args.next().map(|pattern| format!("--exclude={pattern}")));
+            "--exclude" => dry.extend(args.next().map(|pattern| exclude(pattern))),
+            long if long.starts_with("--exclude=") => dry.push(arg.clone()),
+            long if long.starts_with("--") => {}
+            // What follows an `e` in the cluster is its pattern, else the next word is.
+            cluster => {
+                let (flags, pattern) = cluster.split_once('e').map_or((cluster, None), |(flags, pattern)| (flags, Some(pattern)));
+                if flags.contains(['n', 'i']) {
+                    return None;
+                }
+                force |= flags.contains('f');
+                let kept: String = flags.chars().filter(|c| "fdxX".contains(*c)).collect();
+                if !kept.is_empty() {
+                    dry.push(format!("-{kept}"));
+                }
+                dry.extend(match pattern {
+                    Some("") => args.next().map(|pattern| exclude(pattern)),
+                    joined => joined.map(exclude),
+                });
             }
         }
     }
     dry.extend(paths);
-    Some(Risk::Untracked(dry))
+    force.then_some(Risk::Untracked(dry))
 }
 
 fn checkout(command: &Command, _: &Env) -> Option<Risk> {
@@ -253,9 +291,15 @@ fn inside_cmd(command: &Command) -> Option<Command> {
 }
 
 fn recursive_delete(command: &Command, env: &Env) -> Option<Risk> {
-    if command.name == "cmd" {
-        return recursive_delete(&inside_cmd(command)?, env);
+    let mut inner = None;
+    for _ in 0..CMD_NESTING {
+        let outer = inner.as_ref().unwrap_or(command);
+        if outer.name != "cmd" {
+            break;
+        }
+        inner = Some(inside_cmd(outer)?);
     }
+    let command = inner.as_ref().unwrap_or(command);
     if !matches!(command.name.as_str(), "rm" | "rmdir" | "rd" | "del" | "erase" | "remove-item" | "ri") || !recursive(command) {
         return None;
     }
@@ -269,8 +313,9 @@ fn recursive_delete(command: &Command, env: &Env) -> Option<Risk> {
         let parts: Vec<&str> =
             if command.powershell { arg.literal.split(',').filter(|p| !p.is_empty()).collect() } else { vec![&arg.literal] };
         for part in parts {
+            // PowerShell's `*` matches dot names, and with `-Force` hidden ones, so there it stands for the folder itself.
             let (path, contents) = match part.strip_suffix('*') {
-                Some(head) if head.is_empty() || head.ends_with(['/', '\\']) => (if head.is_empty() { "." } else { head }, true),
+                Some(head) if head.is_empty() || head.ends_with(['/', '\\']) => (if head.is_empty() { "." } else { head }, !command.powershell),
                 _ => (part, false),
             };
             folders.extend(path_in(command.dir.as_deref(), path, env).map(|path| Folder { path, contents }));

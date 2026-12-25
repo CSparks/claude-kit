@@ -164,6 +164,116 @@ fn a_recursive_delete_is_refused_when_the_folder_holds_what_git_cannot_bring_bac
 }
 
 #[test]
+fn a_listed_command_that_was_not_judged_in_time_is_refused() {
+    let project = Project::new();
+    let left = |command: &str| CHECK.at_limit(&project.call("Bash", command).build()).refusal;
+    let text = left("cd src && git reset --hard").expect("refused at the limit");
+    assert!(text.contains("git reset --hard could not be checked") && text.contains("Safe way:"), "{text}");
+    for command in ["rm -rf src", "git clean -fd", "(cd lib && rm -rf x)"] {
+        assert!(left(command).is_some(), "passed: {command}");
+    }
+    for command in ["cargo build", "git status", "rm -rf target", "echo git reset --hard"] {
+        assert_eq!(left(command), None, "{command}");
+    }
+    let temp = format!("rm -rf \"{}/x\"", project.temp.path("tmp").replace('\\', "/"));
+    assert_eq!(left(&temp), None);
+}
+
+#[test]
+fn a_git_that_cannot_answer_refuses_the_listed_command_and_says_why() {
+    let project = Project::new();
+    // What a slow git leaves: too little of the check's time to ask it.
+    let mut late = project.call("Bash", "git reset --hard").build();
+    late.deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    let text = CHECK.run(&late).expect("a verdict").refusal.expect("refused");
+    assert!(text.contains("git could not say") && text.contains("no time left"), "{text}");
+
+    project.temp.write("repo/.git/index", "damaged");
+    for command in ["git reset --hard", "git clean -fd", "git checkout -- .", "rm -rf src"] {
+        let text = project.refusal("Bash", command);
+        assert!(text.is_some_and(|t| t.contains("git could not say")), "{command}");
+    }
+    project.passed(&["git status"]);
+}
+
+#[test]
+fn a_star_in_powershell_takes_the_hidden_names_too() {
+    let project = Project::new();
+    for command in ["Remove-Item * -Recurse -Force", "Remove-Item .\\* -Recurse -Force", "ri -r -fo *"] {
+        let text = project.refusal("PowerShell", command).unwrap_or_else(|| panic!("passed: {command}"));
+        assert!(text.contains("the git history"), "{text}");
+    }
+    project.temp.write("repo/lib/.env", "k\n");
+    assert!(project.refusal("PowerShell", "Remove-Item lib\\* -Recurse").is_some_and(|t| t.contains("lib/.env")));
+    for command in ["Remove-Item target\\* -Recurse -Force", "Remove-Item src\\* -Recurse -Force"] {
+        assert_eq!(project.refusal("PowerShell", command), None, "{command}");
+    }
+    project.passed(&["rm -rf lib/*"]);
+}
+
+#[test]
+fn a_dot_pattern_takes_the_dot_folders() {
+    let project = Project::new();
+    project.refused(&["rm -rf ./* ./.*", "rm -rf .g*"]);
+    project.passed(&["rm -rf ./*", "rm -rf .x*", "rm -rf g*"]);
+}
+
+#[test]
+fn a_folder_change_counts_only_where_the_shell_keeps_it() {
+    let project = Project::new();
+    project.temp.write("other/x", "");
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.temp.write("repo/src/new.rs", "new\n");
+    project.refused(&[
+        "(cd ../other && make); rm -rf src",
+        "(cd ../other && make); git reset --hard",
+        "(cd ../other; (cd /tmp; ls); ls) && git reset --hard",
+        "pushd ../other; ls; popd; rm -rf src",
+        "pushd ../other && pushd /tmp && popd && popd && rm -rf src",
+        "cd missing; git reset --hard",
+        "cd missing\ngit reset --hard",
+        "cd missing && ls; git reset --hard",
+        "(cd src && git reset --hard)",
+        "D=$(cd ../other && pwd); rm -rf src",
+    ]);
+    project.passed(&[
+        "cd ../other; git reset --hard",
+        "cd ../other && ls; git reset --hard",
+        "(cd ../other && git reset --hard); ls",
+        "pushd ../other; git reset --hard; popd",
+        "cd missing && git reset --hard",
+        "(cd src && ls); rm -rf lib",
+    ]);
+    let stays = "(Set-Location ..\\other); Remove-Item src -Recurse";
+    assert_eq!(project.refusal("PowerShell", stays), None, "a group is no subshell in PowerShell");
+}
+
+#[test]
+fn clean_is_asked_with_the_options_that_change_what_it_deletes() {
+    let project = Project::new();
+    project.temp.write("repo/nested/a.txt", "a\n");
+    let nested = Command::new("git").args(["init", "-q"]).current_dir(project.temp.path("repo/nested")).status();
+    assert!(nested.expect("git").success());
+    project.refused(&["git clean -ffd", "git clean -f -f -d", "git clean -ffdx", "git clean -ffdq"]);
+    project.passed(&["git clean -fd", "git clean -ffd -e nested"]);
+
+    project.temp.write("repo/login.txt", "l\n");
+    project.temp.write("repo/node_modules/x.js", "x\n");
+    project.refused(&["git clean -fd --exclude node_modules", "git clean -fd -enode", "git clean -fd -e node", "git clean -fdq"]);
+    project.passed(&["git clean -fd -elogin.txt", "git clean -fd --exclude login.txt", "git clean -fdn -elogin.txt", "git clean -fdi"]);
+}
+
+#[test]
+fn a_pattern_of_many_stars_and_a_long_nesting_end_at_once() {
+    let project = Project::new();
+    project.temp.write(&format!("repo/{}/x", "a".repeat(120)), "x\n");
+    let started = std::time::Instant::now();
+    project.passed(&[&format!("rm -rf {}b", "a*".repeat(40)), &format!("{}rmdir /s /q src", "cmd /c ".repeat(20_000))]);
+    project.refused(&[&format!("rm -rf {}", "a*".repeat(40)), "rm -rf a*?a"]);
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}
+
+#[test]
 fn text_that_names_a_listed_command_passes_and_so_does_a_line_that_cannot_be_read() {
     let project = Project::new();
     project.temp.write("repo/src/a.rs", "changed\n");

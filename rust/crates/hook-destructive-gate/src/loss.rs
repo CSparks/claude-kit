@@ -3,20 +3,23 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use hook_core::Call;
+use kit_base::exec::git_try_within;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 use kit_base::local_path::is_local;
 use kit_base::paths::{adopted, git_root};
-use kit_base::tree_state::tree_state;
-use kit_base::exec::git_try;
 use kit_store::exclusions::path_excluded;
 
 use crate::list::{Folder, Found, Risk};
 use crate::CHECK_ID;
 
 const SHOWN: usize = 5;
+const GIT_LIMIT_MS: u64 = 10_000;
+/// Kept back from the check's time to end a slow git and answer.
+const ANSWER_TIME: Duration = Duration::from_secs(3);
 /// Folders a tool fills again, or that are meant to be thrown away.
 const THROWAWAY: &[&str] = &[
     "target", "node_modules", "dist", "build", "__pycache__", ".pytest_cache", ".cache", ".next", ".vite", ".turbo",
@@ -57,8 +60,13 @@ fn named(what: &str, root: &str, paths: &[String]) -> Option<String> {
     Some(format!("{} {what} in {root}: {shown}{tail}", paths.len()))
 }
 
+/// Git's output within what is left of the check's time, so its silence is answered here and not by the time limit.
 fn run(args: &[&str], dir: &str, call: &Call) -> Result<String, String> {
-    let done = git_try(args, dir, &call.env);
+    let left = u64::try_from(call.time_left().saturating_sub(ANSWER_TIME).as_millis()).unwrap_or(GIT_LIMIT_MS);
+    if left == 0 {
+        return Err("no time left to ask git".to_string());
+    }
+    let done = git_try_within(args, dir, &call.env, left.min(GIT_LIMIT_MS));
     if done.ok {
         return Ok(done.out);
     }
@@ -74,12 +82,8 @@ fn status(dir: &str, extra: &[&str], paths: &[&str], call: &Call) -> Result<Vec<
     Ok(parsed(&run(&args, dir, call)?))
 }
 
-fn all_changes(root: &str, call: &Call) -> Result<Vec<String>, String> {
-    let changed = tree_state(root, &call.env)?;
-    Ok(changed.iter().filter(|c| c.index != '?').map(|c| c.path.clone()).collect())
-}
-
-/// Changes to tracked files under `paths`: all of them with `staged`, else those the index does not hold.
+/// Changes to tracked files under `paths`, or anywhere when there are none: all of them with `staged`, else those the
+/// index does not hold.
 fn changes(dir: &str, paths: &[String], staged: bool, call: &Call) -> Result<Vec<String>, String> {
     let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
     let mut args = vec!["-c", "core.quotePath=false", "status", "--porcelain=v1", "--untracked-files=no", "--"];
@@ -107,11 +111,24 @@ fn checkout_paths(dir: &str, args: &[String], paths: Option<&[String]>) -> Optio
 
 /// `name` against a pattern of `*` and `?`, as a shell matches one path part.
 fn glob_matches(pattern: &[u8], name: &[u8]) -> bool {
-    match pattern.split_first() {
-        None => name.is_empty(),
-        Some((b'*', rest)) => (0..=name.len()).any(|at| glob_matches(rest, &name[at..])),
-        Some((&c, rest)) => name.split_first().is_some_and(|(&n, tail)| (c == b'?' || c.eq_ignore_ascii_case(&n)) && glob_matches(rest, tail)),
+    let (mut p, mut n) = (0, 0);
+    // The last `*`, and where in the name what follows it is tried: only that star ever has to take one more.
+    let mut star = None;
+    while n < name.len() {
+        match pattern.get(p) {
+            Some(b'*') => {
+                star = Some((p, n));
+                p += 1;
+            }
+            Some(&c) if c == b'?' || c.eq_ignore_ascii_case(&name[n]) => (p, n) = (p + 1, n + 1),
+            _ => {
+                let Some((at, from)) = star else { return false };
+                star = Some((at, from + 1));
+                (p, n) = (at + 1, from + 1);
+            }
+        }
     }
+    pattern[p..].iter().all(|&c| c == b'*')
 }
 
 /// The folders on disk a delete operand names.
@@ -130,7 +147,7 @@ fn on_disk(folder: &Folder) -> Vec<String> {
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| !name.starts_with('.') && glob_matches(pattern.as_bytes(), name.as_bytes()))
+        .filter(|name| (!name.starts_with('.') || pattern.starts_with('.')) && glob_matches(pattern.as_bytes(), name.as_bytes()))
         .map(|name| jspath::join(style, &[&parent, &name]))
         .collect()
 }
@@ -200,7 +217,7 @@ fn measured(found: &Found, call: &Call) -> Result<Option<String>, String> {
     let Some(root) = Some(git_root(dir, &call.env)).filter(|root| adopted(root)) else { return Ok(None) };
     let uncommitted = "uncommitted file(s)";
     Ok(match &found.risk {
-        Risk::AllChanges => named(uncommitted, &root, &all_changes(&root, call)?),
+        Risk::AllChanges => named(uncommitted, &root, &changes(&root, &[], true, call)?),
         Risk::Checkout { args, paths } => match checkout_paths(dir, args, paths.as_deref()) {
             Some((paths, staged)) => named(uncommitted, &root, &changes(dir, &paths, staged, call)?),
             None => None,
@@ -224,6 +241,18 @@ fn measured(found: &Found, call: &Call) -> Result<Option<String>, String> {
         }
         Risk::Remote => Some(format!("commits on the remote that {root} does not hold")),
         Risk::Folders(_) => None,
+    })
+}
+
+/// True for a delete of nothing but temp folders and, below the session's folder, throwaway ones, judged by the paths alone.
+pub fn none_by_text(found: &Found, call: &Call) -> bool {
+    let Risk::Folders(folders) = &found.risk else { return false };
+    let slashed = |path: &str| jspath::slashed(&jspath::resolve(Style::native(), path, &[])).to_ascii_lowercase();
+    let (temp, here) = (slashed(&call.env.temp_dir()), slashed(&call.cwd));
+    folders.iter().all(|folder| {
+        let path = slashed(&folder.path);
+        let under = |base: &str| path.strip_prefix(base).filter(|rest| rest.starts_with('/')).map(str::to_string);
+        under(&temp).is_some() || under(&here).is_some_and(|rel| throwaway(&rel))
     })
 }
 
