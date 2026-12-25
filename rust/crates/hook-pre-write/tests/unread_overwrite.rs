@@ -106,6 +106,19 @@ fn a_subagent_is_judged_by_its_own_transcript() {
     assert_eq!(refusal(&temp, "src/held.js", Some("a1")), None);
 }
 
+/// A transcript found clear of boundaries is walked only past that length, so a later boundary still counts.
+#[test]
+fn a_boundary_appended_after_a_clear_walk_is_seen() {
+    let temp = TempDir::new("pre-write-append");
+    repo(&temp);
+    let mut held = lines(&[tool("Bash", "x")]);
+    temp.write("s.jsonl", &held);
+    assert_eq!(refusal(&temp, "src/held.js", None), None);
+    held.push_str(&lines(&[boundary()]));
+    temp.write("s.jsonl", &held);
+    assert!(refusal(&temp, "src/held.js", None).is_some());
+}
+
 /// Lines longer than one read of the file, and a message that quotes the boundary.
 #[test]
 fn a_long_transcript_is_walked_back_to_the_boundary() {
