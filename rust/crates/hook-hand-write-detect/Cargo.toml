@@ -6,11 +6,12 @@ publish.workspace = true
 
 [dependencies]
 hook-core = { path = "../hook-core" }
+hook-legacy-freeze-gate = { path = "../hook-legacy-freeze-gate" }
 tree-changes = { path = "../tree-changes" }
+kit-base.workspace = true
 kit-shell.workspace = true
 kit-store.workspace = true
 
 [dev-dependencies]
 hook-commit-gate = { path = "../hook-commit-gate" }
-kit-base.workspace = true
 serde_json.workspace = true

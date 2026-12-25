@@ -63,6 +63,20 @@ fn a_file_put_in_by_a_move_is_named_and_one_moved_inside_the_repo_is_not() {
 }
 
 #[test]
+fn a_manifest_that_a_call_points_at_the_legacy_folder_is_named_and_held() {
+    let repo = Repo::new();
+    let manifest = |more: &str| format!("[dependencies]\nold = {{ path = \"legacy/old\" }}\n{more}");
+    repo.write("Cargo.toml", &manifest(""));
+    repo.commit();
+    assert_eq!(told(&repo, "cargo add serde", || repo.write("Cargo.toml", &manifest("serde = \"1\"\n"))), "", "the entry was there");
+    let text = told(&repo, "cargo add --path legacy/x", || repo.write("Cargo.toml", &manifest("x = { path = \"legacy/x\" }\n")));
+    assert!(text.contains("points into the frozen legacy folder") && text.contains("Cargo.toml"), "{text}");
+    let new = told(&repo, "npm init -y", || repo.write("web/package.json", "{ \"dependencies\": { \"x\": \"file:../legacy/x\" } }\n"));
+    assert!(new.contains("web/package.json"), "{new}");
+    assert_eq!(held(&repo), ["Cargo.toml", "web/package.json"]);
+}
+
+#[test]
 fn a_file_an_edit_accounts_for_is_not_named() {
     let repo = Repo::new();
     let text = told(&repo, "node scratch.js", || {

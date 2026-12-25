@@ -704,6 +704,7 @@ version = "0.1.0"
 dependencies = [
  "hook-commit-gate",
  "hook-core",
+ "hook-legacy-freeze-gate",
  "kit-base",
  "kit-shell",
  "kit-store",

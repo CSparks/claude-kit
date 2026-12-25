@@ -9,6 +9,7 @@ use hook_edit_rules::legacy::under_legacy;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::paths::{adopted, git_root_of_file};
+use kit_base::Env;
 use kit_store::config::legacy_dir;
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use regex::{Captures, Regex};
@@ -76,6 +77,21 @@ fn references(name: &str, lines: &[&str], hit: &dyn Fn(&str) -> bool) -> Vec<(us
     }
 }
 
+/// The lines of `text`, a part or the whole of `file`, that point into the legacy folder `dir` and are not among `kept`:
+/// (index, line, what it is).
+pub fn new_references(root: &str, dir: &str, file: &str, text: &str, kept: &str, env: &Env) -> Vec<(usize, String, &'static str)> {
+    let style = Style::native();
+    let here = jspath::dirname(style, file);
+    let hit = |path: &str| {
+        under_legacy(root, dir, &jspath::resolve(style, &here, &[path]), env)
+            || (!path.starts_with('.') && path.contains('/') && under_legacy(root, dir, path, env))
+    };
+    let lines: Vec<&str> = text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)).collect();
+    let kept: Vec<&str> = kept.split('\n').map(str::trim).collect();
+    let found = references(jspath::basename(style, file), &lines, &hit).into_iter().map(|(at, what)| (at, lines[at].trim(), what));
+    found.filter(|(_, line, _)| !kept.contains(line)).map(|(at, line, what)| (at, line.to_string(), what)).collect()
+}
+
 /// The 1-based line an Edit's replacement starts at in the file as it stands; 1 for a whole-file write.
 fn first_line(file: &str, old: Option<&str>) -> usize {
     let Some(old) = old else { return 1 };
@@ -124,25 +140,13 @@ impl Check for LegacyFreeze {
             let lines = [format!("{dir}/ is the legacy_dir of this repo"), file.to_string()];
             return Ok(Answer::refuse(refusal("legacy/ is frozen: this file must not be written", &lines, &call.transcript())));
         }
-        let style = Style::native();
-        let here = jspath::dirname(style, file);
-        let hit = |path: &str| {
-            under_legacy(&root, &dir, &jspath::resolve(style, &here, &[path]), env)
-                || (!path.starts_with('.') && path.contains('/') && under_legacy(&root, &dir, path, env))
-        };
         let written = text("content").or_else(|| text("new_string")).or_else(|| text("new_source")).unwrap_or("");
-        let lines: Vec<&str> = written.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
-        let kept: Vec<&str> = text("old_string").unwrap_or("").split('\n').map(str::trim).collect();
+        let found = new_references(&root, &dir, file, written, text("old_string").unwrap_or(""), env);
+        if found.is_empty() {
+            return Ok(Answer::pass());
+        }
         let start = first_line(file, text("old_string"));
-        let found: Vec<String> = references(jspath::basename(style, file), &lines, &hit)
-            .into_iter()
-            .filter(|(i, _)| !kept.contains(&lines[*i].trim()))
-            .map(|(i, what)| format!("{file}:{}  {}  ({what})", start + i, lines[i].trim()))
-            .collect();
-        Ok(if found.is_empty() {
-            Answer::pass()
-        } else {
-            Answer::refuse(refusal("this write references legacy code", &found, &call.transcript()))
-        })
+        let lines: Vec<String> = found.into_iter().map(|(at, line, what)| format!("{file}:{}  {line}  ({what})", start + at)).collect();
+        Ok(Answer::refuse(refusal("this write references legacy code", &lines, &call.transcript())))
     }
 }

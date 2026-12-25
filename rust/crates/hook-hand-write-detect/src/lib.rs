@@ -6,6 +6,8 @@
 //! done it; for such a file nobody is blamed.
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
+use hook_legacy_freeze_gate::new_references;
+use kit_base::exec::git_try;
 use kit_shell::source_path::is_source_path;
 use kit_store::block_triage::triage_footer;
 use kit_store::config::legacy_dir;
@@ -19,6 +21,7 @@ const SOURCE: &str = "source-shell-write";
 const LEGACY: &str = "legacy-freeze";
 const STORE: &str = "store-shell-write";
 const REGISTRY: &str = "registry-write";
+const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
 const SHOWN_MAX: usize = 10;
 const LOST: &str = "The files this shell call changed cannot be told: the hook service started while it ran (check-id source-shell-write).";
 const HELD: &str = "a commit is refused that holds a source file changed since the call began and not saved by an Edit or Write.";
@@ -46,6 +49,17 @@ impl Finding {
 
 fn below(rel: &str, dir: &str) -> bool {
     !dir.is_empty() && rel.to_lowercase().starts_with(&format!("{}/", dir.to_lowercase()))
+}
+
+/// The changed manifest points into the legacy folder where the committed one does not. Git is asked only for one that does.
+fn joins_legacy(root: &str, legacy: &str, rel: &str, call: &Call) -> bool {
+    if legacy.is_empty() || !MANIFESTS.contains(&rel.rsplit('/').next().unwrap_or("")) {
+        return false;
+    }
+    let file = format!("{root}/{rel}");
+    let Ok(text) = std::fs::read_to_string(&file) else { return false };
+    let adds = |kept: &str| !new_references(root, legacy, &file, &text, kept, &call.env).is_empty();
+    adds("") && adds(&git_try(&["show", &format!("HEAD:{rel}")], root, &call.env).out)
 }
 
 fn findings(changes: &Changes, call: &Call) -> Vec<Finding> {
@@ -77,6 +91,13 @@ fn findings(changes: &Changes, call: &Call) -> Vec<Finding> {
         "frozen legacy code",
         own().chain(gone).filter(|rel| below(rel, &legacy)).cloned().collect(),
         "Retired code stays for reference: undo your change. A commit that holds it is refused. A change to behaviour is written outside that folder.".to_string(),
+    );
+    add(
+        LEGACY,
+        "a manifest that now points into the frozen legacy folder",
+        // The tool that rewrites a manifest is the writer here: `cargo add`, `npm install`.
+        written().filter(|file| changes.kind != Kind::Builder && !file.shared && file.from.is_none() && !below(&file.rel, &legacy)).map(|file| &file.rel).filter(|rel| joins_legacy(root, &legacy, rel, call)).cloned().collect(),
+        "Retired code stays for reference and nothing uses it. Take the entry out with Edit: until then a commit that holds the file is refused.".to_string(),
     );
     add(
         STORE,
