@@ -1,6 +1,6 @@
 //! The kit's model capability table (scripts/dispatch-ladder.mjs): `.ai/config.yml` of the ladder root.
 
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
@@ -124,9 +124,17 @@ pub fn parse_ladder(config: &str) -> Ladder {
     }
 }
 
-/// The table of the kit at `kit_root`, read as kit data by the code at `code_root`.
+/// The table of the kit at `kit_root`, read as kit data by the code at `code_root`. Parsed again only when its text changed.
 pub fn read_ladder(code_root: &str, kit_root: &str, env: &Env) -> std::io::Result<Ladder> {
-    Ok(parse_ladder(&kit_data_text(code_root, kit_root, &[".ai", "config.yml"], env)?))
+    static PARSED: Mutex<Option<(String, Ladder)>> = Mutex::new(None);
+    let text = kit_data_text(code_root, kit_root, &[".ai", "config.yml"], env)?;
+    let mut parsed = PARSED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, ladder)) = parsed.as_ref().filter(|(of, _)| *of == text) {
+        return Ok(ladder.clone());
+    }
+    let ladder = parse_ladder(&text);
+    *parsed = Some((text, ladder.clone()));
+    Ok(ladder)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
