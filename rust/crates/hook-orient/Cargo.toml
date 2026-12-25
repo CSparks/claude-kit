@@ -20,3 +20,4 @@ tree-changes = { path = "../tree-changes" }
 
 [dev-dependencies]
 hook-parity = { path = "../hook-parity" }
+kit-store.workspace = true

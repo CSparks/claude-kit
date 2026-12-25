@@ -15,7 +15,7 @@ use kit_store::questions::agent_format::{format_agent_line, status_only_agents, 
 use kit_store::questions::orphan_shells::{excluded_id, orphan_lines, orphan_shells, project_slug, OrphanQuery, ORPHAN_AGE_MIN};
 use kit_store::tickets::agent_roster::{partition_agents, read_agents, Row, AGENT_ROSTER_TAIL, AGENT_STALE_MS};
 
-use crate::facts::{broker, lines_of, pending};
+use crate::facts::{barred, broker, lines_of, pending};
 use crate::{clip, Ctx};
 
 const ENDED: Kind = Kind { name: "orient-ended-work", stale_after_ms: 5 * 60_000, limit_ms: 60_000 };
@@ -80,6 +80,9 @@ fn roster(ctx: &mut Ctx, rows: &[Row]) {
 }
 
 fn ended_work(run: &Run, kit_root: &str, session: &str, now: i64) -> Option<Vec<String>> {
+    if !barred(run, kit_root).is_empty() {
+        return Some(Vec::new());
+    }
     let rows = read_agents(&run.repo, AGENT_ROSTER_TAIL, None);
     let collapse = |parts: &[&str]| collapse_repeats(parts, MIN_RUN);
     let options = Options { host: Host { env: &run.env, kit_root }, now_ms: now, session_id: session, auto_ack: true, collapse: &collapse, ladder: None };

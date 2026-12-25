@@ -4,7 +4,7 @@
 use hook_dispatch_rules::model_lineup::{capability_status, models_line};
 use hook_reply_rules::question_audits::misses_since;
 use kit_base::identity::resolve_user;
-use kit_base::paths::{project_name, store_root};
+use kit_base::paths::project_name;
 use kit_store::agent_gate_guide::{cargo_call_line, conflict_and_size_line};
 use kit_store::dispatch::framework_scope::consumes_framework;
 use kit_store::dispatch::inbox_rulings::unpromoted_rulings;
@@ -71,30 +71,9 @@ pub fn header(ctx: &mut Ctx) {
 }
 
 pub fn uat(ctx: &mut Ctx) {
-    let root = handoff_root(ctx);
-    let line = orient_line(&tree_changes::turns_of(ctx.call), &root, ctx.call.clock.now_ms);
+    let line = orient_line(&tree_changes::turns_of(ctx.call), &ctx.root, ctx.call.clock.now_ms);
     if !line.is_empty() {
         ctx.out.push(if starts_block(&line) { line } else { format!("--- {line}") });
-    }
-}
-
-/// `uatRoot()` read from folders: the project the session started in, else the outermost superproject.
-fn handoff_root(ctx: &Ctx) -> String {
-    let started = ctx.call.env.non_empty("CLAUDE_PROJECT_DIR").and_then(|dir| store_root(dir));
-    if let Some(root) = started {
-        return root;
-    }
-    let mut top = ctx.root.clone();
-    // A submodule's `.git` is a file that names a folder under the superproject's `modules`.
-    while std::fs::read_to_string(format!("{top}/.git")).is_ok_and(|link| link.replace('\\', "/").contains("/modules/")) {
-        let above = std::path::Path::new(&top).ancestors().skip(1).find(|dir| dir.join(".git").exists());
-        let Some(above) = above else { break };
-        top = above.to_string_lossy().into_owned();
-    }
-    if store_root(&top).as_deref() == Some(top.as_str()) {
-        top
-    } else {
-        ctx.root.clone()
     }
 }
 

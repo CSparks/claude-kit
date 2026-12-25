@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use hook_session_rules::live_sessions::recent_commits;
+use hook_session_rules::live_sessions::{recent_commits, ORIENT_WINDOW_MIN};
 use kit_background_facts::{Kind, Run};
 use kit_base::jspath::{self, Style};
 use kit_base::paths::{central_data_root, project_name};
@@ -14,7 +14,7 @@ use kit_store::kit_checkout::is_kit_checkout;
 use kit_store::registry::{read_registry, record_project, registry_path, Record};
 use serde::{Deserialize, Serialize};
 
-use crate::facts::pending;
+use crate::facts::{barred, pending};
 use crate::{clip, Ctx};
 
 const REPO: Kind = Kind { name: "orient-repo", stale_after_ms: 60_000, limit_ms: 60_000 };
@@ -23,7 +23,6 @@ const LINE_MAX: usize = 120;
 const FRESH_SUBJECT_MAX: usize = 80;
 const WIP_FILES_SHOWN: usize = 8;
 const WIP_COMMITS_SHOWN: usize = 5;
-const WINDOW_MIN: i64 = 30;
 const MS_PER_MIN: i64 = 60_000;
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -44,13 +43,20 @@ pub struct State {
     /// Ahead and behind, when there is an upstream.
     pub distance: Option<(u64, u64)>,
     pub last_commit_s: Option<i64>,
+    /// Why no git ran here; every other field is then empty.
+    #[serde(default)]
+    pub barred: Vec<String>,
 }
 
 fn read_state(run: &Run, kit_root: &str, now: i64) -> Option<State> {
     let (repo, env) = (run.repo.as_str(), &run.env);
+    let barred = barred(run, kit_root);
+    if !barred.is_empty() {
+        return Some(State { barred, ..State::default() });
+    }
     fetch_repos(std::slice::from_ref(&run.repo), now, env, kit_root);
     let wip = wip_summary(repo, env);
-    let fresh = recent_commits(repo, WINDOW_MIN as f64, now, env).unwrap_or_default();
+    let fresh = recent_commits(repo, ORIENT_WINDOW_MIN, now, env).unwrap_or_default();
     Some(State {
         recent: git(&["-C", repo, "log", "--oneline", COMMITS], repo, env),
         fresh: fresh.into_iter().map(|c| Fresh { sha: c.sha, at_ms: now - c.minutes * MS_PER_MIN, author: c.author, subject: c.subject }).collect(),
@@ -58,6 +64,7 @@ fn read_state(run: &Run, kit_root: &str, now: i64) -> Option<State> {
         unpushed: wip.unpushed,
         distance: ahead_behind(repo, None, env, kit_root).map(|d| (d.ahead, d.behind)),
         last_commit_s: git(&["-C", repo, "log", "-1", "--format=%ct"], repo, env).trim().parse().ok(),
+        barred: Vec::new(),
     })
 }
 
@@ -73,10 +80,15 @@ fn recent(ctx: &mut Ctx, found: &Option<(State, String)>) {
         return;
     };
     ctx.out.push(format!("--- Recent commits ({checked}) ---"));
+    if !state.barred.is_empty() {
+        ctx.out.push("  not read; see Working tree".into());
+        return;
+    }
     ctx.out.push(state.recent.trim().split('\n').map(|l| clip(l, LINE_MAX)).collect::<Vec<_>>().join("\n"));
     // Several live sessions in the claude-kit checkout are normal (KIT-D155).
     let now = ctx.call.clock.now_ms;
-    let fresh: Vec<&Fresh> = state.fresh.iter().filter(|c| now - c.at_ms <= WINDOW_MIN * MS_PER_MIN).collect();
+    let window_ms = ORIENT_WINDOW_MIN as i64 * MS_PER_MIN;
+    let fresh: Vec<&Fresh> = state.fresh.iter().filter(|c| now - c.at_ms <= window_ms).collect();
     if fresh.is_empty() || is_kit_checkout(Path::new(&ctx.root)) {
         return;
     }
@@ -85,7 +97,7 @@ fn recent(ctx: &mut Ctx, found: &Option<(State, String)>) {
         .map(|c| format!("  {} {}m ago ({}) {}", c.sha, (now - c.at_ms) / MS_PER_MIN, c.author, clip(&c.subject, FRESH_SUBJECT_MAX)))
         .collect();
     lines.push("  If you did not make these, coordinate before editing shared files (one checkout, on main — KIT-D039).".into());
-    ctx.block(&format!("!! FRESH COMMITS (last {WINDOW_MIN} min) — MAY BE ANOTHER LIVE SESSION in this repo:"), lines);
+    ctx.block(&format!("!! FRESH COMMITS (last {ORIENT_WINDOW_MIN} min) — MAY BE ANOTHER LIVE SESSION in this repo:"), lines);
 }
 
 /// Records the project, and says when its notebook lies in the repo though a central store is registered.
@@ -131,6 +143,11 @@ pub fn section(ctx: &mut Ctx) {
             ctx.out.push(format!("{label}: not checked yet"));
             continue;
         };
+        if !state.barred.is_empty() {
+            ctx.out.push(format!("{label} [{checked}]:"));
+            ctx.out.extend(state.barred);
+            continue;
+        }
         let wip = Wip { clean: state.dirty.is_empty() && state.unpushed.is_empty(), dirty: state.dirty, unpushed: state.unpushed };
         ctx.out.push(format_wip(&format!("{label} [{checked}]"), WIP_FILES_SHOWN, WIP_COMMITS_SHOWN, &wip));
         if let Some((ahead, behind)) = state.distance.filter(|(_, behind)| *behind > 0) {

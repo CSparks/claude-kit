@@ -2,7 +2,11 @@
 //! checkouts with work of their own (lib/orient/framework-drift.mjs, lib/framework-drift/census.mjs), and what ended
 //! agents and shells left behind (lib/orient/agents.mjs). Each prints its last answer with that answer's age.
 
+use std::collections::HashSet;
+
 use hook_session_rules::framework_drift::discover::framework_checkouts;
+use hook_session_rules::framework_drift::safe_git::verified_git_dir;
+use kit_base::jspath::{self, Style};
 use hook_session_rules::framework_drift::state::{read_drift, Drift};
 use hook_session_rules::prior_work::{prior_work as find_prior_work, prior_work_lines, Query};
 use hook_session_rules::Host;
@@ -34,8 +38,12 @@ pub fn pending(what: &str) -> String {
 }
 
 pub fn prior_work(ctx: &mut Ctx) {
-    let now = ctx.call.clock.now_ms;
+    let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
     let found = lines_of(ctx, &PRIOR, &ctx.root, move |run| {
+        // The working-tree section names what is not read.
+        if !barred(run, &kit_root).is_empty() {
+            return Some(Vec::new());
+        }
         let found = find_prior_work(&run.repo, &Query { paths: &[], min_age_ms: DAY_MS, now_ms: now }, &run.env);
         if found.untracked.is_empty() && found.stashes.is_empty() {
             return Some(Vec::new());
@@ -63,6 +71,9 @@ pub struct Broker {
 pub fn broker(ctx: &Ctx) -> Option<(Broker, String)> {
     let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
     let known = ctx.facts.ask(&BROKER, &ctx.root, &ctx.call.env, now, move |run| {
+        if !barred(run, &kit_root).is_empty() {
+            return serde_json::to_string(&Broker::default()).ok();
+        }
         let found = Broker {
             health: health_warnings(&run.repo, &run.env),
             no_daemon: no_daemon_block(&run.repo, &kit_root, now, &run.env).unwrap_or_default(),
@@ -150,6 +161,41 @@ pub fn drift_lines(census: &Census, now: i64) -> Vec<String> {
         ));
     }
     lines
+}
+
+fn checkout_key(path: &str) -> String {
+    jspath::realpath(path).unwrap_or_else(|| path.to_string()).replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// Every background run asks this before any git in `repo`: the framework checkouts at or inside it that are not read,
+/// as the lines the census prints for them. Empty when git may run.
+pub fn barred(run: &Run, kit_root: &str) -> Vec<String> {
+    let frameworks = load_frameworks(&format!("{kit_root}/frameworks"));
+    let registry = read_registry(&registry_path(&run.env));
+    let known = framework_checkouts(&frameworks, &registry, &run.env);
+    let repo = checkout_key(&run.repo);
+    let mut found: Vec<String> = frameworks
+        .iter()
+        .filter_map(|f| f.submodule.as_deref().filter(|name| !name.is_empty()))
+        .flat_map(|name| {
+            let itself = jspath::basename(Style::native(), &run.repo) == name;
+            [itself.then(|| run.repo.clone()), Some(jspath::join(Style::native(), &[&run.repo, name]))]
+        })
+        .flatten()
+        .filter(|path| std::path::Path::new(path).join(".git").exists())
+        .collect();
+    let inside = |path: &str| checkout_key(path) == repo || checkout_key(path).starts_with(&format!("{repo}/"));
+    found.extend(known.iter().filter(|c| inside(&c.path)).map(|c| c.path.clone()));
+    let mut seen = HashSet::new();
+    let mut census = Census::default();
+    for path in found.into_iter().filter(|path| seen.insert(checkout_key(path))) {
+        if !verified_git_dir(&path) {
+            census.unverified.push(path);
+        } else if known.iter().any(|c| !c.registered && checkout_key(&c.path) == checkout_key(&path)) {
+            census.unregistered.push(path);
+        }
+    }
+    drift_lines(&census, 0)
 }
 
 fn census(run: &Run, kit_root: &str) -> Census {

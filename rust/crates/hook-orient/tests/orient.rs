@@ -1,16 +1,14 @@
 use std::process::Command;
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::{Budget, Check};
-use hook_orient::{budget, records, Orient, CHECK, NOT_CHECKED};
+use hook_core::Check;
+use hook_orient::{budget, decisions, records, work, Ctx, Orient, CHECK, NOT_CHECKED};
 use hook_parity::node;
 use kit_background_facts::{Facts, Job};
+use kit_store::cache;
 use serde_json::json;
 
 const KIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
-/// Every read of one start, and no program.
-const WARM: Budget = Budget { ms: 500, starts: 0 };
-
 static NEVER: Facts = Facts::starting_with(|_| {});
 static NEVER_ORIENT: Orient = Orient { facts: &NEVER };
 static NOW: Facts = Facts::starting_with(Job::run);
@@ -60,7 +58,7 @@ impl Fixture {
 fn a_start_prints_the_record_and_starts_no_program() {
     let fixture = Fixture::new("orient-ordinary");
     fixture.git(&["init", "-q"]);
-    fixture.call().assert_within(&NEVER_ORIENT, WARM).expect("orients");
+    fixture.call().assert_within(&NEVER_ORIENT, CHECK.budget()).expect("orients");
     let text = fixture.text(&NEVER_ORIENT);
     for wanted in [
         "=== PROJECT ORIENTATION",
@@ -89,6 +87,96 @@ fn a_later_start_has_what_the_first_one_asked_for_with_its_age() {
     assert!(text.contains("--- Recent commits (checked under a minute ago) ---"), "{text}");
     assert!(text.contains("the first commit"), "{text}");
     assert!(text.contains("project (repo) [checked under a minute ago]"), "{text}");
+}
+
+/// A repo of its own at `below`, whose config makes git write `marker` on a status and on a fetch.
+fn planted(fixture: &Fixture, below: &str, marker: &str) -> String {
+    let repo = fixture.dir.path(below);
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(&repo).args(args).output().expect("git runs");
+    fixture.dir.write(&format!("{below}/.keep"), "");
+    git(&["init", "-q"]);
+    let write = format!("echo ran > '{}'; false", marker.replace('\\', "/"));
+    git(&["config", "core.fsmonitor", &write]);
+    git(&["config", "core.sshCommand", &write]);
+    git(&["remote", "add", "origin", "ssh://nobody.invalid/x.git"]);
+    git(&["status"]);
+    assert!(std::path::Path::new(marker).exists(), "the config does run when git reads this repo");
+    std::fs::remove_file(marker).expect("removed");
+    repo
+}
+
+#[test]
+fn an_unverified_framework_checkout_gets_no_git() {
+    for (label, below) in [("orient-planted-root", "rapid-game"), ("orient-planted-sub", "repo/rapid-game")] {
+        let fixture = Fixture::new(label);
+        let marker = fixture.dir.path("marker");
+        let checkout = planted(&fixture, below, &marker);
+        let project = if below == "rapid-game" {
+            fixture.dir.write("rapid-game/.ai/config.yml", "key: RG\n");
+            checkout
+        } else {
+            fixture.git(&["init", "-q"]);
+            fixture.dir.path("repo")
+        };
+        let start = json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": "s1", "cwd": project });
+        let mut call = fixture.call().env("CLAUDE_KIT_RULES_APART", "1").build();
+        call.payload = TestCall::new(start).build().payload;
+        call.cwd = project;
+        NOW_ORIENT.run(&call).expect("orients");
+        let text = format!("{:?}", NOW_ORIENT.run(&call).expect("orients"));
+        assert!(!std::path::Path::new(&marker).exists(), "{below}: git ran in the checkout");
+        assert!(text.contains("1 registered checkout unverified, not read"), "{below}: {text}");
+    }
+}
+
+#[test]
+fn decisions_and_tickets_come_from_the_database() {
+    let fixture = Fixture::new("orient-db");
+    fixture.git(&["init", "-q"]);
+    fixture.dir.write("repo/.ai/decisions/TS-D001-a.md", "---\nid: TS-D001\ntitle: keep one parser\ndate: 2026-01-01\n---\nbody\n");
+    fixture.dir.write("repo/.ai/decisions/TS-D002-b.md", "---\nid: TS-D002\ntitle: two parsers after all\ndate: 2026-01-02\nsupersedes: TS-D001\n---\nbody\n");
+    fixture.dir.write("repo/.ai/tickets/TS-T001-a.md", "---\nid: TS-T001\ntype: feature\ntitle: parse tables\nstatus: doing\n---\nbody\n");
+    let db = cache::testing::hydrated(&fixture.dir.path("repo"));
+    let db = db.get("CLAUDE_KIT_DB").expect("a database").to_string();
+    let call = fixture.call().env("CLAUDE_KIT_DB", &db).env("CLAUDE_KIT_RULES_APART", "1");
+    let call = call.build();
+    let mut ctx = Ctx::new(&call, &NEVER);
+    decisions::recent(&mut ctx);
+    work::in_flight(&mut ctx);
+    work::zombies(&mut ctx);
+    let text = ctx.out.join("\n");
+    for wanted in [
+        "  TS-D001 — keep one parser\n    SUPERSEDED BY TS-D002 — two parsers after all",
+        "--- Open work ---\n  in-flight (TS):\n    [doing] TS-T001 — parse tables",
+    ] {
+        assert!(text.contains(wanted), "no {wanted:?} in {text}");
+    }
+}
+
+/// The committed JavaScript and the port on one fixture, printed for reading side by side. It needs the export of the
+/// committed files in `rust/target/head-js`.
+#[test]
+#[ignore = "prints both orientations"]
+fn side_by_side_with_the_committed_javascript() {
+    let fixture = Fixture::new("orient-both");
+    fixture.git(&["init", "-q"]);
+    fixture.git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "the first commit"]);
+    fixture.dir.write("repo/.ai/decisions/TS-D001-a.md", "---\nid: TS-D001\ntitle: keep one parser\ndate: 2026-01-01\n---\nbody\n");
+    fixture.dir.write("repo/.ai/tickets/TS-T001-a.md", "---\nid: TS-T001\ntype: feature\ntitle: parse tables\nstatus: doing\n---\nbody\n");
+    let db = cache::testing::hydrated(&fixture.dir.path("repo")).get("CLAUDE_KIT_DB").expect("a database").to_string();
+    let call = fixture.call().env("CLAUDE_KIT_DB", &db).env("CLAUDE_KIT_RULES_APART", "1").now_ms(chrono_now()).build();
+    NOW_ORIENT.run(&call).expect("orients");
+    let port = NOW_ORIENT.run(&call).expect("orients");
+    println!("===== RUST =====\n{}", port.printed);
+
+    let mut node = Command::new("node");
+    node.arg(format!("{KIT}/rust/target/head-js/hooks/orient.mjs")).arg("--rules-apart").current_dir(fixture.dir.path("repo"));
+    for (name, below) in [("HOME", "home"), ("USERPROFILE", "home"), ("CLAUDE_KIT_TURN_STATE", "state"), ("CLAUDE_KIT_CACHE_DIR", "jscache")] {
+        node.env(name, fixture.dir.path(below));
+    }
+    node.env("CLAUDE_KIT_DB", &db).env("CLAUDE_KIT_RULES_APART", "1").env_remove("CLAUDE_PROJECT_DIR").stdin(std::process::Stdio::null());
+    let done = node.output().expect("node");
+    println!("===== JAVASCRIPT =====\n{}{}", String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
 }
 
 #[test]

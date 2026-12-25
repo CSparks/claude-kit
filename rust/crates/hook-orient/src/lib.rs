@@ -2,7 +2,7 @@
 //! No program starts on the way: git state, the framework checkouts and the work ended agents left are background
 //! facts, printed with the age of their last answer. Work items come from the database.
 
-use hook_core::{Answer, Call, Check, Verdict};
+use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_session_rules::rule_block::{read_rule_block, rules_apart};
 use kit_background_facts::Facts;
 use kit_store::agent_gate_guide::DECISION_SEARCH_STEP;
@@ -23,8 +23,13 @@ const NAME: &str = "orient";
 /// What the database holds no field for, and what has no Rust reader yet.
 pub const NOT_CHECKED: &str = "!! NOT CHECKED by this orientation: standing and foundational decisions, ruled-not-built and signed-not-built \
 (the work-item database holds no field for them); mentions, ticket trails, built-but-unticked, governing items, other projects' \
-open counts, live agents of other sessions, kit-bug, device, directive, concern, asked-again and kit-decision lists. \
+open counts, live agents of other sessions, kit-bug, device, directive, concern, asked-again, decision-promotion and \
+kit-decision lists; the composed CLAUDE.md, data-sync, publish follow-up, main-thread model and dispatch proposal lines; \
+memory links (none is healed) and stale git locks; the context cost line; unbounded-session topics. \
 Never read an absent section as empty.";
+
+/// Every file a start reads, the database among them, and no program.
+pub const BUDGET: Budget = Budget { ms: 500, starts: 0 };
 
 pub struct Orient {
     /// Where the slow facts are kept and started.
@@ -135,6 +140,10 @@ impl Check for Orient {
 
     fn check_id(&self) -> &'static str {
         NAME
+    }
+
+    fn budget(&self) -> Budget {
+        BUDGET
     }
 
     fn run(&self, call: &Call) -> Verdict {
