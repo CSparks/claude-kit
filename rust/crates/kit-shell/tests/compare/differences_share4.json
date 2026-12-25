@@ -1,0 +1,17 @@
+[
+  {
+    "input": "echo \"install a.sh src/b.rs\" | sh",
+    "functions": ["scan", "scanPlain"],
+    "why": "KIT-T2286: text a shell runs is judged; JavaScript passes it"
+  },
+  {
+    "input": "echo 'install a.sh src/b.rs' | sh",
+    "functions": ["scan", "scanPlain"],
+    "why": "KIT-T2286: text a shell runs is judged; JavaScript passes it"
+  },
+  {
+    "input": "echo \\\"install a.sh src/b.rs\\\" | sh",
+    "functions": ["scan", "scanPlain"],
+    "why": "KIT-T2286: text a shell runs is judged; JavaScript passes it"
+  }
+]

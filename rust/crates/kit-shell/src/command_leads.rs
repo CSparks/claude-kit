@@ -67,19 +67,6 @@ fn words(text: &str) -> Vec<&str> {
     js::split_space(text).collect()
 }
 
-/// The command text with its quoted arguments emptied when every command on the line takes text as data.
-pub fn without_data_arguments(cmd: &str) -> String {
-    let parts = segments(cmd, "");
-    if parts.ambiguous() {
-        return parts.text;
-    }
-    let all_data = parts.parts.iter().all(|p| {
-        let words = words(&p.text);
-        words.is_empty() || is_data_command(&words)
-    });
-    if all_data { blank_quotes(&parts.text) } else { parts.text }
-}
-
 /// One segment's text with its quoted arguments emptied when its command takes text as data.
 pub fn data_blanked(text: &str) -> String {
     let words = words(text);
