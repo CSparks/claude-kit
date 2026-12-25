@@ -58,7 +58,7 @@ claude-kit/                     # public plugin + marketplace (MIT)
 ├── skills/                     # claude-kit, release-checklist, doc-audit
 ├── hooks/                      # Node enforcement hooks + hooks.json (plugin wiring) + lib.mjs
 ├── scripts/                    # .mjs scripts: cap, check-ids, code-graph, db-cache, db-engine,
-│                               #   db-parse, dev-link, hydrate-db, id-utils, index-tickets,
+│                               #   db-parse, dev-link, duplicates (copied code in a folder), hydrate-db, id-utils, index-tickets,
 │                               #   init-project, land-patch, move-lines, next-id, q, reconcile-supersede, rekey-ids, rem,
 │                               #   survey, sync-tasks, t, treesitter, triage, …
 ├── user-config/                # statusline, settings.recommended.json, CLAUDE.global.md (base)
