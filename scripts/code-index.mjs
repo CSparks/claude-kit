@@ -1,11 +1,12 @@
 // code-index.mjs — the searchable index of a repo and its adopted framework (KIT-T101): file
 // content in a trigram FTS table (substring search without scanning the tree), symbols from
 // code-index-extract.mjs, kinds code | doc | config | ticket. Machine-local cache under
-// ~/.claude/cache/code-index/ (CLAUDE_KIT_CODE_INDEX_DIR overrides).
+// ~/.claude/cache/code-index/ (CLAUDE_KIT_CODE_INDEX_DIR overrides); code-index-sweep.mjs keeps it small.
 //
 // Refresh is incremental. With git available a warm call asks git what changed (one status per
 // root, KIT-T289) and re-reads only those files; otherwise it re-lists the tree and compares
-// mtime+size. A missing SQLite engine degrades to scanning the listed files (no index).
+// mtime+size. A missing SQLite engine, or a temporary folder (no index is written for one unless
+// CLAUDE_KIT_CODE_INDEX_DIR is set), degrades to scanning the listed files.
 
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -13,16 +14,19 @@ import { resolveEngine } from './db-engine.mjs';
 import { isLockError } from './q-lock.mjs';
 import { cacheDir } from './q-server-proto.mjs';
 import { CLASSIFY_STAMP, extractSymbols } from './code-index-extract.mjs';
-import { aiPaths, aiTopFiles, changedPaths, describe, gitStates, indexRoots, listIndexable } from './code-index-source.mjs';
+import { aiPaths, aiTopFiles, changedPaths, describe, gitStates, indexRoots, listIndexable, SOURCE_STAMP } from './code-index-source.mjs';
+import { indexKey, isTemporaryRoot, ROOT_KEY } from './code-index-roots.mjs';
 
 export { listIndexable };
 
 const BINARY_PROBE = 4096;
 const META_KEY = 'git';
 const STAMP_KEY = 'classify';
+const STAMP = `${CLASSIFY_STAMP};${SOURCE_STAMP}`;
 
 const SCHEMA = `
 PRAGMA busy_timeout = 5000;
+PRAGMA journal_size_limit = 4194304;
 CREATE TABLE IF NOT EXISTS files (
   id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, lang TEXT NOT NULL,
   mtime REAL NOT NULL, size INTEGER NOT NULL, lines INTEGER NOT NULL);
@@ -33,13 +37,7 @@ CREATE INDEX IF NOT EXISTS symbols_file ON symbols(file_id);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
-export function indexDbPath(root) {
-  let r = String(root);
-  try { r = realpathSync.native(r); } catch { /* keep */ }
-  if (process.platform === 'win32') r = r.toLowerCase();
-  const key = r.replace(/[:\\/ ]/g, '-').replace(/^-+/, '') || 'root';
-  return join(cacheDir(), `${key}.db`);
-}
+export const indexDbPath = (root) => join(cacheDir(), `${indexKey(root)}.db`);
 
 const looksBinary = (buf) => buf.subarray(0, BINARY_PROBE).includes(0);
 const differs = (known, rec) => !known || known.mtime !== rec.mtimeMs || known.size !== rec.size;
@@ -62,8 +60,10 @@ function dropPath(db, path) {
   for (const row of db.all('SELECT id FROM files WHERE path = ?', [path])) dropFile(db, row.id);
 }
 
+const realRoot = (root) => { try { return realpathSync.native(root); } catch { return String(root); } };
+
 // Apply `stale` [{ f, old }] and `gone` [row] in one transaction that holds the write lock throughout; returns the counts.
-function apply(db, stale, gone, state) {
+function apply(db, root, stale, gone, state) {
   let added = 0;
   let changed = 0;
   db.exec('BEGIN IMMEDIATE');
@@ -78,7 +78,8 @@ function apply(db, stale, gone, state) {
       insertFile(db, f, buf.toString('utf8'));
     }
     if (state) db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [META_KEY, JSON.stringify(state)]);
-    db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [STAMP_KEY, CLASSIFY_STAMP]);
+    db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [STAMP_KEY, STAMP]);
+    db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [ROOT_KEY, realRoot(root)]);
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');
@@ -89,9 +90,9 @@ function apply(db, stale, gone, state) {
 
 // Another q (the resident server, another session) holding the cache for writing past busy_timeout leaves it as it stands:
 // the answer comes from that index, marked `busy` so the caller says so (q-time-limit.mjs busyRow), never a failed call.
-function applyUnlessBusy(db, plan, cur) {
+function applyUnlessBusy(db, root, plan, cur) {
   try {
-    return apply(db, plan.stale, plan.gone, cur);
+    return apply(db, root, plan.stale, plan.gone, cur);
   } catch (e) {
     if (!isLockError(e)) throw e;
     return { added: 0, changed: 0, removed: 0, busy: true };
@@ -129,17 +130,21 @@ const filesFromDb = (db, root) => toFiles(db.all('SELECT path, kind, lang FROM f
 
 /** Open the cache once and set its schema: a handle the resident server keeps and passes as `db`. */
 export async function openIndex(root, dbPath = indexDbPath(root)) {
-  const open = process.env.CLAUDE_KIT_CODE_INDEX_FORCE_SCAN ? null : await resolveEngine();
+  const scanOnly = process.env.CLAUDE_KIT_CODE_INDEX_FORCE_SCAN || (!process.env.CLAUDE_KIT_CODE_INDEX_DIR && isTemporaryRoot(root));
+  const open = scanOnly ? null : await resolveEngine();
   if (!open) return null;
   mkdirSync(dirname(dbPath), { recursive: true });
   const db = open(dbPath);
   db.exec(SCHEMA);
+  // Readers never wait on a writer under a write-ahead log; an index held elsewhere switches on a later open.
+  // The index is rebuildable, so a commit need not wait for the disk.
+  try { db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL'); } catch (e) { if (!isLockError(e)) throw e; }
   return db;
 }
 
 /**
  * Bring the cache level with the tree: { handle, files, added, …, busy? }; handle is null without an
- * engine; `busy` is true when another writer held the cache, so the index was left as it stood. `tickets: false` skips re-checking the work-store items (a stat per ticket) for
+ * engine or for a temporary folder; `busy` is true when another writer held the cache, so the index was left as it stood. `tickets: false` skips re-checking the work-store items (a stat per ticket) for
  * queries that never read them. A caller-held `db` (openIndex) stays open: the returned handle's
  * close() is then a no-op.
  */
@@ -152,7 +157,7 @@ export async function refreshIndex(root, { files, dbPath = indexDbPath(root), ti
   }
   const roots = indexRoots(root);
   const cur = files ? null : await gitStates(roots);
-  const stamped = db.all('SELECT value FROM meta WHERE key = ?', [STAMP_KEY])[0]?.value === CLASSIFY_STAMP;
+  const stamped = db.all('SELECT value FROM meta WHERE key = ?', [STAMP_KEY])[0]?.value === STAMP;
   const prevRow = cur && stamped && db.all('SELECT value FROM meta WHERE key = ?', [META_KEY])[0];
   let plan = prevRow ? gitSync(db, root, roots, JSON.parse(prevRow.value), cur, tickets) : null;
   let listed = files;
@@ -161,7 +166,7 @@ export async function refreshIndex(root, { files, dbPath = indexDbPath(root), ti
     plan = fullSync(db, listed);
   }
   const same = prevRow && prevRow.value === JSON.stringify(cur);
-  const counts = !plan.stale.length && !plan.gone.length && same ? { added: 0, changed: 0, removed: 0 } : applyUnlessBusy(db, plan, cur);
+  const counts = !plan.stale.length && !plan.gone.length && same ? { added: 0, changed: 0, removed: 0 } : applyUnlessBusy(db, root, plan, cur);
   const unchanged = !counts.added && !counts.changed && !counts.removed && !counts.busy;
   const all = listed || (unchanged && plan.rows ? toFiles(plan.rows, root) : filesFromDb(db, root));
   const handle = held ? { ...db, close() {} } : db;

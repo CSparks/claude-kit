@@ -19,6 +19,15 @@ const V1_PATH_AT = 8; // `1 XY sub mH mI mW hH hI <path>`
 const UNMERGED_PATH_AT = 10; // `u XY sub m1 m2 m3 mW h1 h2 h3 <path>`
 const AI_ITEM = /(?:^|\/)\.ai\/[^/]+\/[^/]+\.md$/;
 
+// Build and cache folders git does not track are never indexed; a source folder under src/ sharing a name stays.
+const SCRATCH = /^(?:(?!src\/)[^/]+\/)*(?:target|node_modules|dist|build|out|coverage|__pycache__|\.cache)\//;
+const UNTRACKED = '? ';
+const TAG_LENGTH = UNTRACKED.length;
+const isScratch = (entry) => entry.startsWith(UNTRACKED) && SCRATCH.test(entry.slice(TAG_LENGTH));
+
+/** Names the rule above, so an index built without it is re-listed whole. */
+export const SOURCE_STAMP = SCRATCH.source;
+
 /** The repo root, then each adopted framework submodule whole (every crate, whatever its folder): [{ dir, prefix }]. */
 export function indexRoots(root) {
   const fw = frameworkRoots(root).map(({ dir }) => ({ dir, prefix: `${dir.slice(root.length + 1).replace(/\\/g, '/')}/` }));
@@ -36,7 +45,7 @@ function parseStatus(out) {
   for (const entry of out.split('\0')) {
     if (entry.startsWith(OID_HEADER)) head = entry.slice(OID_HEADER.length);
     else if (entry.startsWith('1 ')) dirty.push(entry.split(' ').slice(V1_PATH_AT).join(' '));
-    else if (entry.startsWith('? ')) dirty.push(entry.slice(2));
+    else if (entry.startsWith(UNTRACKED)) { if (!isScratch(entry)) dirty.push(entry.slice(TAG_LENGTH)); }
     else if (entry.startsWith('u ')) dirty.push(entry.split(' ').slice(UNMERGED_PATH_AT).join(' '));
   }
   return { head, dirty };
@@ -126,9 +135,10 @@ export function aiTopFiles(dir, prefix) {
   return entries.filter((e) => e.isFile() && (classify(e.name)?.kind === 'config' || e.name === 'SESSION.md')).map((e) => `${prefix}.ai/${e.name}`);
 }
 
+// `ls-files -t` entries are `<tag> <path>`, the tag `?` for an untracked file.
 function universeOf(r) {
-  const listed = git(r.dir, ['ls-files', '-co', '--exclude-standard', '-z']);
-  const code = listed === null ? [...walk(r.dir, '')] : listed.split('\0').filter(Boolean);
+  const listed = git(r.dir, ['ls-files', '-t', '-co', '--exclude-standard', '-z']);
+  const code = listed === null ? [...walk(r.dir, '')] : listed.split('\0').filter((e) => e && !isScratch(e)).map((e) => e.slice(TAG_LENGTH));
   return [...code.map((p) => r.prefix + p), ...aiPaths(r.dir, r.prefix), ...aiTopFiles(r.dir, r.prefix)];
 }
 

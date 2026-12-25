@@ -23,19 +23,33 @@ const put = (rel, text) => { mkdirSync(dirname(join(repo, rel)), { recursive: tr
 const paths = async () => { const idx = await refreshIndex(repo, { tickets: false }); const rel = idx.files.map((f) => f.rel); idx.handle?.close(); return rel; };
 
 put('src/lib.rs', 'pub fn camp() {}\n');
-put('target/probe/notes.txt', 'scratch copy of camp\n');
+put('scratch/probe/notes.txt', 'scratch copy of camp\n');
+put('target/probe/notes.txt', 'build output naming camp\n');
+put('src/target/aim.rs', 'pub fn aim() {}\n');
 execFileSync('git', ['init', '-q'], { cwd: repo });
 execFileSync('git', ['add', 'src/lib.rs'], { cwd: repo });
 execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'one'], { cwd: repo });
 
 try {
   await test('an untracked, unignored scratch file is indexed (control)', async () => {
-    assert.ok((await paths()).includes('target/probe/notes.txt'));
+    assert.ok((await paths()).includes('scratch/probe/notes.txt'));
+  });
+  await test('untracked build output is left out unignored, a source folder under src/ sharing the name is not', async () => {
+    const now = await paths();
+    assert.ok(!now.includes('target/probe/notes.txt'), `indexed: ${now.join(', ')}`);
+    assert.ok(now.includes('src/target/aim.rs'));
+    put('target/later.txt', 'written after the first refresh\n');
+    assert.ok(!(await paths()).includes('target/later.txt'), 'the warm refresh took it');
+  });
+  await test('a search naming the left-out folder still reads it from disk', async () => {
+    const { codeVerbRows } = await import('./code-index-query.mjs');
+    const rows = await codeVerbRows('code', ['build output naming', '--path', 'target'], repo);
+    assert.ok(rows.some((r) => r.loc.startsWith('target/probe/notes.txt')), JSON.stringify(rows));
   });
   await test('once .gitignore names the folder, the next refresh drops its files', async () => {
-    put('.gitignore', '/target/\n');
+    put('.gitignore', '/scratch/\n');
     const now = await paths();
-    assert.ok(!now.includes('target/probe/notes.txt'), `still indexed: ${now.join(', ')}`);
+    assert.ok(!now.includes('scratch/probe/notes.txt'), `still indexed: ${now.join(', ')}`);
     assert.ok(now.includes('src/lib.rs'));
   });
 } finally {
