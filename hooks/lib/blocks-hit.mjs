@@ -16,12 +16,11 @@
 
 import { readFileSync } from 'node:fs';
 import { shellCommands } from '../orphan-shells.mjs';
+import { isRefusal, namesBlock, resultText } from './refused-result.mjs';
 
 export const BLOCKS_HIT_RULE = 'Your report\'s last line is exactly `Blocks hit: none`, or `Blocks hit: <check id> (<process failure | kit bug | known kit bug | gate too strict>): <what you did instead>`, one item per kit hook block, `;` between. A read-only agent never runs cap: the coordinator tickets it.';
 
 const HANDBACK_TOOL = 'SubagentHandback';
-const HOOK_REFUSAL = /\bhook error\b/;
-const BLOCK_WORD = /\bBLOCK(?:ED| TRIAGE)\b/;
 const CHECK_ID = /\(id: ([\w-]+)\)|check-id:? ([\w-]+)/;
 const BLOCKS_LINE = /^[\s>*_\-•]*(?:\d+[.)]\s*)?[*_]*Blocks hit[*_]*\s*:/im;
 const LINE_SHOWN_CHARS = 160;
@@ -37,11 +36,9 @@ function rows(file) {
 }
 
 const contentOf = (row) => (Array.isArray(row?.message?.content) ? row.message.content : []);
-const resultText = (block) => (typeof block.content === 'string' ? block.content : Array.isArray(block.content) ? block.content.map((c) => c?.text || '').join('\n') : '');
 
 export function kitBlocks(file) {
-  return rows(file).flatMap(contentOf).filter((b) => b?.type === 'tool_result').map(resultText)
-    .filter((text) => HOOK_REFUSAL.test(text) && BLOCK_WORD.test(text))
+  return rows(file).flatMap((row) => contentOf(row).filter((b) => b?.type === 'tool_result' && isRefusal(row, b))).map(resultText).filter(namesBlock)
     .map((text) => {
       const line = text.split('\n').find((l) => /\bBLOCKED\b/.test(l)) || text.split('\n')[0];
       return { check: checkIdOf(text), line: line.trim().slice(0, LINE_SHOWN_CHARS) };

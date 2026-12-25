@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use kit_base::jstext;
 use kit_store::questions::orphan_shells::shell_commands;
+use kit_store::transcript::refusal::{is_refusal, names_block, result_text};
 use regex::Regex;
 use serde_json::Value;
 
@@ -15,8 +16,6 @@ const HANDBACK_TOOL: &str = "SubagentHandback";
 const FINISH_NOTICE: &str = "<task-notification>";
 const LINE_SHOWN_UNITS: usize = 160;
 
-static HOOK_REFUSAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)hook error(?-u:\b)").expect("a fixed pattern"));
-static BLOCK_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)BLOCK(?:ED| TRIAGE)(?-u:\b)").expect("a fixed pattern"));
 static BLOCKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)BLOCKED(?-u:\b)").expect("a fixed pattern"));
 static CHECK_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(id: ([A-Za-z0-9_-]+)\)|check-id:? ([A-Za-z0-9_-]+)").expect("a fixed pattern"));
 static TOO_STRICT: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i-u)too strict").expect("a fixed pattern"));
@@ -32,15 +31,15 @@ pub struct Block {
     pub line: String,
 }
 
-/// The rows whose line holds `word`, every row for "".
-fn rows_with(word: &str, transcript: &str) -> Vec<Value> {
+/// The rows whose line holds one of `words`.
+fn rows_with(words: &[&str], transcript: &str) -> Vec<Value> {
     let Ok(bytes) = std::fs::read(transcript) else { return Vec::new() };
     let text = String::from_utf8_lossy(&bytes);
-    text.split('\n').filter(|line| line.contains(word)).filter_map(|line| kit_base::jsjson::parse(line).ok()).collect()
+    text.split('\n').filter(|line| words.iter().any(|word| line.contains(word))).filter_map(|line| kit_base::jsjson::parse(line).ok()).collect()
 }
 
 fn rows(transcript: &str) -> Vec<Value> {
-    rows_with("", transcript)
+    rows_with(&[""], transcript)
 }
 
 fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -53,14 +52,6 @@ fn content_of(row: &Value) -> &[Value] {
 
 fn of_type<'a>(rows: &'a [Value], kind: &'a str) -> impl Iterator<Item = &'a Value> {
     rows.iter().filter(move |row| text_of(row, "type") == kind)
-}
-
-fn result_text(block: &Value) -> String {
-    match block.get("content") {
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Array(parts)) => parts.iter().map(|part| text_of(part, "text")).collect::<Vec<_>>().join("\n"),
-        _ => String::new(),
-    }
 }
 
 fn is_handback(block: &Value) -> bool {
@@ -78,12 +69,11 @@ fn spoken(block: &Value) -> Option<&str> {
 
 /// Each kit hook refusal in the agent's transcript, oldest first.
 pub fn kit_blocks(transcript: &str) -> Vec<Block> {
-    rows_with("hook error", transcript)
+    rows_with(&["hook error", "tool_use_error"], transcript)
         .iter()
-        .flat_map(content_of)
-        .filter(|block| text_of(block, "type") == "tool_result")
+        .flat_map(|row| content_of(row).iter().filter(move |block| text_of(block, "type") == "tool_result" && is_refusal(row, block)))
         .map(result_text)
-        .filter(|text| HOOK_REFUSAL.is_match(text) && BLOCK_WORD.is_match(text))
+        .filter(|text| names_block(text))
         .map(|text| {
             let line = text.split('\n').find(|line| BLOCKED.is_match(line)).or_else(|| text.split('\n').next()).unwrap_or("");
             let units: Vec<u16> = jstext::trim(line).encode_utf16().take(LINE_SHOWN_UNITS).collect();

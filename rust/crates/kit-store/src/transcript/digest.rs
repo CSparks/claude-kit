@@ -14,6 +14,7 @@ use crate::dispatch::harness_frames::from_elsewhere;
 use crate::dispatch::turn_text::{harness_text, is_system_notice};
 use crate::frameworks::assistant_text::{assistant_blocks_of, assistant_text_of, Block};
 use crate::questions::summary_drafts::SUMMARY_PREFIX;
+use crate::transcript::refusal::is_refusal;
 
 /// The most text the entries of one kept transcript hold; the oldest after the prompt go first.
 const WINDOW_BYTES: usize = 8 * 1024 * 1024;
@@ -41,7 +42,7 @@ pub struct UserEntry {
     pub elsewhere: bool,
     /// The timestamp, when it reads as a time.
     pub at_ms: Option<i64>,
-    /// The calls a PreToolUse hook refused, as `JSON.stringify` writes their ids.
+    /// The calls a hook refused, as `JSON.stringify` writes their ids.
     pub denied: Vec<String>,
 }
 
@@ -108,18 +109,13 @@ fn text_of(content: Option<&Value>) -> String {
     }
 }
 
-static HOOK_DENIAL: LazyLock<Regex> = LazyLock::new(|| {
-    let space = crate::dispatch::JS_SPACE;
-    Regex::new(&format!(r"^[{space}]*PreToolUse:[^{space}]+ hook error")).expect("fixed pattern")
-});
-
 fn user_entry(entry: &Value, typed: bool) -> UserEntry {
     let content = content(entry);
     let blocks = content.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let flag = |key: &str| entry.get(key) == Some(&Value::Bool(true));
     let denied = blocks
         .iter()
-        .filter(|b| typed && is_type(b, "tool_result") && HOOK_DENIAL.is_match(&text_of(b.get("content"))))
+        .filter(|b| typed && is_type(b, "tool_result") && is_refusal(entry, b))
         .filter_map(|b| b.get("tool_use_id").map(jstext::to_json))
         .collect();
     UserEntry {

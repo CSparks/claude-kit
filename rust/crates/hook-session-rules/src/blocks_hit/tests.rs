@@ -21,6 +21,16 @@ fn result(id: &str, content: &str) -> String {
     row("user", json!([{ "type": "tool_result", "tool_use_id": id, "content": content }]))
 }
 
+/// The row Claude Code saves for a call that did not run, with the kind of denial it names.
+fn through_the_module(said: &str, kind: Option<&str>) -> String {
+    let block = json!({ "type": "tool_result", "content": format!("<tool_use_error>{said}</tool_use_error>"), "is_error": true, "tool_use_id": "m1" });
+    let mut row = json!({ "type": "user", "message": { "role": "user", "content": [block] }, "toolUseResult": format!("Error: {said}") });
+    if let Some(kind) = kind {
+        row["toolDenialKind"] = json!(kind);
+    }
+    row.to_string()
+}
+
 fn blocked_run(finish: &[String]) -> Vec<String> {
     let mut rows = vec![row("user", json!("Plan the sign port.")), result("t1", REFUSAL), result("t2", "fn main() {}")];
     rows.extend_from_slice(finish);
@@ -47,10 +57,12 @@ fn transcripts(dir: &TempDir) -> Vec<String> {
         blocked_run(&[text("The plan.\n- **Blocks hit:** one-file-search, process failure.")]),
         blocked_run(&[text("   "), "not json".to_string()]),
         vec![result("x", "Exit code 1\nerror: pathspec")],
-        vec![result("x", "hook error: BLOCK TRIAGE only, check-id: store-write")],
+        vec![result("x", "PreToolUse:Write hook error: BLOCK TRIAGE only, check-id: store-write")],
         waiting,
         ended,
         handed,
+        vec![through_the_module("BLOCKED: no tag (id: dispatch-guard)", Some("permission-rule"))],
+        vec![through_the_module("String to replace not found in file.\nString: BLOCKED", None)],
     ];
     runs.iter().enumerate().map(|(i, rows)| dir.write(&format!("a{i}.jsonl"), &rows.join("\n"))).collect()
 }
@@ -76,7 +88,8 @@ fn the_cases_of_the_javascript_test_hold() {
     assert!(blocks[0].line.starts_with("BLOCKED: a line-range read"));
     assert_eq!(agent_report(&files[0]), "The plan: three landings.");
     assert_eq!(agent_reports(&files[1]).len(), 3);
-    assert!(kit_blocks(&files[4]).is_empty());
+    assert!(kit_blocks(&files[4]).is_empty() && kit_blocks(&files[10]).is_empty());
+    assert_eq!(kit_blocks(&files[9]).iter().map(|block| block.check.as_str()).collect::<Vec<_>>(), ["dispatch-guard"]);
     assert!(waiting_turn(&files[6]) && !waiting_turn(&files[7]) && !waiting_turn(&files[8]) && !waiting_turn(&files[0]));
     assert!(names_blocks(REPORTS[0]) && !names_blocks(REPORTS[1]));
     assert!(kit_blocks("no-such-file").is_empty() && agent_report("no-such-file").is_empty() && !waiting_turn("no-such-file"));

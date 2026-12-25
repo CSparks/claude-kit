@@ -23,11 +23,12 @@
 //   message directly above the resend (KIT-T1465).
 //
 //   turnCalls(file, toolNames) -> [{ id, name, input, denied }] the calls of those tools made in the current turn,
-//     oldest first; denied is true when a PreToolUse hook refused the call, so it never reached the maintainer.
+//     oldest first; denied is true when a hook refused the call, so it never reached the maintainer.
 
 import { readFileSync } from 'node:fs';
 import { assistantBlocksOf } from './assistant-text.mjs';
 import { harnessFrame } from './harness-frames.mjs';
+import { isRefusal } from './refused-result.mjs';
 
 const COMPACT = /^\s*This session is being continued from a previous conversation that ran out of context\b/;
 
@@ -41,9 +42,7 @@ export const harnessText = (text) => harnessFrame(text) || COMPACT.test(text);
 const isHarness = (entry, text) => entry.isMeta === true || entry.isCompactSummary === true || harnessText(text);
 
 const STOP_SUMMARY = 'stop_hook_summary';
-const HOOK_DENIAL = /^\s*PreToolUse:\S+ hook error/;
 const toolResults = (entry) => (entry?.type === 'user' && Array.isArray(entry.message?.content) ? entry.message.content.filter((b) => b?.type === 'tool_result') : []);
-const resultText = (b) => (typeof b.content === 'string' ? b.content : textOf(b.content));
 
 const toolUses = (entry) => (entry?.type === 'assistant' && Array.isArray(entry.message?.content) ? entry.message.content.filter((b) => b?.type === 'tool_use') : []);
 const parsed = (line) => { try { return JSON.parse(line); } catch { return null; } };
@@ -106,7 +105,7 @@ export function turnCalls(file, toolNames) {
   const lines = readLines(file);
   if (!lines) return [];
   const entries = lines.map(parsed);
-  const denied = new Set(entries.flatMap(toolResults).filter((b) => HOOK_DENIAL.test(resultText(b))).map((b) => b.tool_use_id));
+  const denied = new Set(entries.flatMap((entry) => toolResults(entry).filter((b) => isRefusal(entry, b))).map((b) => b.tool_use_id));
   const calls = [];
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i];
