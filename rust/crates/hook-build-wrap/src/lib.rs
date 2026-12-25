@@ -1,0 +1,95 @@
+//! PreToolUse (Bash|PowerShell): every Rust build runs under the machine build budget with its writer named
+//! (hooks/build-wrap.mjs, KIT-D135). A foreground call lacking the prefix is refused once with the command to resend; the
+//! call's input is never rewritten (KIT-T1924). Background calls are row-tag's.
+
+use hook_core::{Answer, Call, Check, Verdict};
+use kit_base::jspath::{self, Style};
+use kit_broker::build_wrap::{shimmed_command, split_git_calls};
+use kit_shell::hits::git_calls::git_calls;
+use kit_shell::shell_segments::shell_of_tool;
+use kit_store::block_triage::triage_footer;
+use kit_store::tool_writes::writer_id;
+
+pub const CHECK: &dyn Check = &BuildWrap;
+
+const HEAD: &str = "build-wrap: a cargo build, or a builds --run / --wait, runs under the machine build budget with its writer named";
+const GIT_BESIDE_ENV: &str = "The call also holds a git command, and the source-shell-write gate refuses a git call that sits beside an environment change. Send two calls:";
+
+pub struct BuildWrap;
+
+/// The folder of the shims that take cores from the budget before the real tool runs.
+pub fn shim_dir(kit_root: &str) -> String {
+    jspath::join(Style::native(), &[kit_root, "bin", "build-shims"])
+}
+
+fn block_text(resend: &str) -> String {
+    [format!("{HEAD} (KIT-D135, KIT-T1924)."), "Resend the call with this prefix already in place (nothing is rewritten for you):".into(), String::new(), resend.into(), String::new()].join("\n")
+}
+
+fn split_block_text(build: &str, git: &str) -> String {
+    [
+        format!("{HEAD} (KIT-D135, KIT-T1995)."),
+        GIT_BESIDE_ENV.into(),
+        String::new(),
+        "Call 1, the build by itself with this prefix already in place (nothing is rewritten for you):".into(),
+        String::new(),
+        build.into(),
+        String::new(),
+        "Call 2, the git command by itself, with no prefix:".into(),
+        String::new(),
+        git.into(),
+        String::new(),
+    ]
+    .join("\n")
+}
+
+fn unsplit_block_text() -> String {
+    [
+        format!("{HEAD} (KIT-D135, KIT-T1995)."),
+        GIT_BESIDE_ENV.into(),
+        "the build by itself with the prefix (export CLAUDE_KIT_BUILD_WRITER and export PATH in front of it), then the git command in its own call with no prefix.".into(),
+        String::new(),
+    ]
+    .join("\n")
+}
+
+/// The command with the build prefix, `None` when it needs none.
+fn shimmed(call: &Call, command: &str, writer: &str) -> Option<String> {
+    let tool = call.payload.tool_name();
+    shimmed_command(command, tool, &shim_dir(&call.kit_root), writer, call.payload.cwd(), &call.env)
+}
+
+fn block_for(call: &Call, command: &str, writer: &str, whole: &str) -> String {
+    let shell = shell_of_tool(call.payload.tool_name());
+    let count = |text: &str, shell: &str| git_calls(text, shell, &call.cwd, &call.env).len();
+    let Some(split) = split_git_calls(command, shell, count) else { return block_text(whole) };
+    let build = split.build.filter(|b| !b.is_empty()).and_then(|b| shimmed(call, &b, writer));
+    match (build, split.git.filter(|g| !g.is_empty())) {
+        (Some(build), Some(git)) => split_block_text(&build, &git),
+        _ => unsplit_block_text(),
+    }
+}
+
+impl Check for BuildWrap {
+    fn name(&self) -> &'static str {
+        "build-wrap"
+    }
+
+    fn check_id(&self) -> &'static str {
+        "wrap"
+    }
+
+    fn run(&self, call: &Call) -> Verdict {
+        let background = call.payload.tool_input().get("run_in_background");
+        if background.is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true")) {
+            return Ok(Answer::pass());
+        }
+        let command = call.payload.command();
+        if command.is_empty() {
+            return Ok(Answer::pass());
+        }
+        let writer = writer_id(call.payload.session_id(), &call.agent());
+        let Some(whole) = shimmed(call, command, &writer) else { return Ok(Answer::pass()) };
+        Ok(Answer::refuse(format!("{}{}", block_for(call, command, &writer, &whole), triage_footer(&call.transcript()))))
+    }
+}
