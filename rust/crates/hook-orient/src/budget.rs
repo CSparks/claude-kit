@@ -153,7 +153,7 @@ pub fn fit_and_keep(ctx: &mut Ctx) -> String {
     let dir = stat_cache::cache_dir(&ctx.call.env, &ctx.call.kit_root);
     let file = jspath::join(Style::native(), &[&dir, &format!("orient-{}.txt", project_name(&ctx.root))]);
     let (text, demoted) = fit(&full, ORIENT_BUDGET_BYTES - COST_LINE_RESERVE_BYTES, &format!(" — full: {file}"));
-    if demoted && !ctx.call.time_is_up() {
+    if demoted && std::path::Path::new(&dir).is_absolute() && !ctx.call.time_is_up() {
         // The pointer is then dead; the trimmed text still stands.
         let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, &full));
     }

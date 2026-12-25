@@ -1,0 +1,101 @@
+//! The one-line notices and the lines that need no database, each on a fixture where it speaks.
+
+mod common;
+
+use common::Fixture;
+use hook_orient::{cost, notices};
+use hook_parity::node;
+use serde_json::json;
+
+#[test]
+fn a_composed_file_built_from_older_sources_is_named_first() {
+    let fixture = Fixture::new("lines-composed");
+    fixture.dir.write("kit/user-config/CLAUDE.global.md", "rule one\n");
+    fixture.dir.write("home/.claude/private/CLAUDE.md", "mine\n");
+    fixture.dir.write("home/.claude/CLAUDE.md", "# composed, no stamp\n");
+    let call = fixture.call().kit_root(&fixture.dir.path("kit")).build();
+    let warning = notices::composed::warning(&call).expect("warns");
+    assert!(warning.starts_with("!! GLOBAL INSTRUCTIONS OUT OF DATE (unstamped): "), "{warning}");
+    let hash = node(
+        "const { sourceHash } = await import('./scripts/composed-claude.mjs'); print(sourceHash(input.base, input.overlay));",
+        &json!({ "base": "rule one\n", "overlay": "mine\n" }),
+    );
+    assert_eq!(json!(notices::composed::source_hash("rule one\n", "mine\n")), hash);
+    fixture.dir.write("home/.claude/CLAUDE.md", &format!("# composed\r\n<!-- source-hash: {} -->\r\n", hash.as_str().unwrap_or("")));
+    assert_eq!(notices::composed::warning(&call), None);
+}
+
+#[test]
+fn the_alerts_on_disk_are_shown() {
+    let fixture = Fixture::new("lines-alerts");
+    fixture.dir.write("home/.claude/data-sync/alert.txt", "2026-01-01T00:00:00Z push failed\n");
+    let record = r#"{"sha":"abc1234","files":["a.test.mjs","b.test.mjs"],"state":"failed","failed":["a.test.mjs"],"pid":1}"#;
+    fixture.dir.write("home/.claude/claude-kit-runtime/publish-followup.json", record);
+    let call = fixture.call().build();
+    assert_eq!(notices::alerts::data_sync(&call).as_deref(), Some("!! 2026-01-01T00:00:00Z push failed"));
+    let line = notices::alerts::publish_follow_up(&call).expect("a line");
+    let javascript = node(
+        "const { followupLine } = await import('./scripts/publish-followup.mjs'); print(followupLine(input.root));",
+        &json!({ "root": fixture.dir.path("home/.claude/claude-kit-runtime") }),
+    );
+    assert_eq!(json!(line), javascript);
+}
+
+#[test]
+fn the_main_thread_model_and_the_open_proposals_are_said() {
+    let fixture = Fixture::new("lines-models");
+    let table = "dispatch:\n  refresh_days: 9999\n  jobs:\n    coordination:\n      family: sonnet\n    plan:\n      family: opus\n      fallback: fable\n    implement:\n      family: opus\n";
+    fixture.dir.write("kit/.ai/config.yml", table);
+    let row = r#"{"ts":"2026-01-01T00:00:00Z","job":"implement","model":"sonnet","outcome":"completed"}"#;
+    fixture.dir.write("repo/.ai/dispatch-outcomes.jsonl", &format!("{row}\n{row}\n{row}\n"));
+    let start = json!({ "hook_event_name": "SessionStart", "session_id": "s1", "model": "claude-opus-5", "cwd": fixture.dir.path("repo") });
+    let call = fixture.call_of(start).kit_root(&fixture.dir.path("kit")).build();
+    let text = notices::models::lines(&call, &fixture.dir.path("repo")).join("\n");
+    assert!(text.contains("!! main thread runs opus (claude-opus-5); coordination runs on sonnet (KIT-D098)"), "{text}");
+    assert!(text.contains("(opus, fallback fable)"), "{text}");
+    assert!(text.contains("!! dispatch: 1 open proposal(s) — implement: opus->sonnet (3 landed clean) — node scripts/dispatch-report.mjs"), "{text}");
+}
+
+#[test]
+fn a_game_with_a_deck_block_is_told_its_device() {
+    let fixture = Fixture::new("lines-deck");
+    fixture.dir.write("repo/.ai/config.yml", "key: TS\ndeck:\n  name: A Game\n  bin: game\n  cargo: [-p, game]\n");
+    fixture.dir.write("home/.claude/steamdeck.json", r#"{"host":"deck.local"}"#);
+    fixture.dir.write("home/.claude/deck-deploy/alert.txt", "MAINTAINER ACTION: Deck unreachable\n");
+    let call = fixture.call().build();
+    let lines = notices::devices::lines(&call, &fixture.dir.path("repo"));
+    assert!(lines[1].starts_with("  Steam Deck deck@deck.local: node "), "{lines:?}");
+    assert!(lines[1].contains("ssh -i ~/.ssh/steamdeck deck@deck.local 'tail -n 50 ~/Games/repo/last-run.log'"), "{lines:?}");
+    assert_eq!(lines[2], "  MAINTAINER ACTION: Deck unreachable (tell the maintainer now; never wait on the device)");
+}
+
+#[test]
+fn the_cost_line_counts_the_files_the_harness_inlines() {
+    let fixture = Fixture::new("lines-cost");
+    fixture.dir.write("home/.claude/CLAUDE.md", &"g".repeat(400));
+    fixture.dir.write("repo/CLAUDE.md", &"p".repeat(41));
+    fixture.dir.write("kit/skills/one/SKILL.md", "---\ndescription: does a thing\n---\n");
+    fixture.dir.write("kit/agents/two.md", "---\ndescription: does another\n---\n");
+    let call = fixture.call().kit_root(&fixture.dir.path("kit")).build();
+    let orient = "o".repeat(80);
+    let line = cost::line(&call, &fixture.dir.path("repo"), &orient);
+    let javascript = node(
+        "const { contextLine, estimateTokens } = await import('./scripts/context-budget.mjs'); print(contextLine({ orientTokens: estimateTokens(input.orient), root: input.root, home: input.home, kit: input.kit }));",
+        &json!({ "orient": orient, "root": fixture.dir.path("repo"), "home": fixture.dir.path("home"), "kit": fixture.dir.path("kit") }),
+    );
+    assert_eq!(json!(line), javascript);
+}
+
+#[test]
+fn a_start_with_no_home_folder_writes_no_registry_and_says_so() {
+    let fixture = Fixture::new("lines-homeless");
+    fixture.git(&["init", "-q"]);
+    let call = fixture.call().env("HOME", "").env("USERPROFILE", "").build();
+    let mut ctx = hook_orient::Ctx::new(&call, &common::NEVER);
+    hook_orient::worktree::section(&mut ctx);
+    let text = ctx.out.join("\n");
+    assert!(text.contains("!! PROJECT NOT RECORDED: no home folder is set"), "{text}");
+    for base in [env!("CARGO_MANIFEST_DIR").to_string(), fixture.dir.path("repo")] {
+        assert!(!std::path::Path::new(&base).join(".claude/claude-kit-projects.json").exists(), "{base} got a registry");
+    }
+}

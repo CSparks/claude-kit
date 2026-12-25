@@ -24,6 +24,7 @@ pub fn orient(mut ctx: Ctx) -> Answer {
     }
     let id = write_identity(&ai, Patch { session: Some(&session), ..Patch::default() }, call.clock.now_ms);
 
+    ctx.out.extend(crate::notices::composed::warning(call));
     rules(&mut ctx);
     ctx.out.push("=== UNBOUNDED SESSION — no .ai above this cwd; the catch-all store is in use ===".into());
     let short: String = id.session.chars().take(SESSION_SHORT).collect();

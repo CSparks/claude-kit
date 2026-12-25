@@ -104,6 +104,10 @@ fn recent(ctx: &mut Ctx, found: &Option<(State, String)>) {
 fn centralization(ctx: &Ctx, data_root: Option<&str>) -> Option<String> {
     let env = &ctx.call.env;
     let registry = registry_path(env);
+    // With no home folder the registry's path is relative: writing it would leave a file wherever the service runs.
+    if !Path::new(&registry).is_absolute() {
+        return Some(format!("!! PROJECT NOT RECORDED: no home folder is set, so the machine registry ({registry}) has no place; nothing was written."));
+    }
     let name = project_name(&ctx.root);
     let set_command = jspath::join(Style::native(), &[&ctx.call.kit_root, "scripts", "registry-set.mjs"]);
     record_project(&Record { registry: &registry, name: &name, repo_root: &ctx.root, data_root, set_command: &set_command }, env);

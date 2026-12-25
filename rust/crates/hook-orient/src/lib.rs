@@ -9,6 +9,7 @@ use kit_store::agent_gate_guide::DECISION_SEARCH_STEP;
 
 pub mod agents;
 pub mod budget;
+pub mod cost;
 pub mod decisions;
 pub mod facts;
 pub mod notices;
@@ -73,6 +74,10 @@ pub fn clip(text: &str, max: usize) -> String {
     format!("{}…", String::from_utf16_lossy(&units))
 }
 
+fn composed(ctx: &mut Ctx) {
+    ctx.out.extend(notices::composed::warning(ctx.call));
+}
+
 fn rules(ctx: &mut Ctx) {
     if rules_apart(&ctx.call.env) {
         return;
@@ -111,6 +116,7 @@ Full rules: read {file} | q governing <hook-file> | code-graph --query surface
 
 /// Every section of an adopted project's orientation, in the order the JavaScript prints them.
 pub fn sections(ctx: &mut Ctx) {
+    composed(ctx);
     rules(ctx);
     notices::header(ctx);
     notices::uat(ctx);
@@ -153,7 +159,9 @@ impl Check for Orient {
         }
         sections(&mut ctx);
         let text = budget::fit_and_keep(&mut ctx);
-        let mut answer = Answer::pass().print(&format!("{text}\n"));
+        // Added after the fitting, so no cut takes it.
+        let cost = cost::line(call, &ctx.root, &text);
+        let mut answer = Answer::pass().print(&format!("{text}\n{cost}\n"));
         for (check, error) in ctx.faults {
             answer = answer.fault(check, error);
         }

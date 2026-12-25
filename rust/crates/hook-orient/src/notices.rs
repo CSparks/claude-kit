@@ -1,7 +1,6 @@
 //! The top of the orientation (lib/orient/notices.mjs, rulings, red-by-design, brief-misses, screenshot-feedback):
 //! the bill-of-work rule, the retrieval ritual and the machine-level warnings.
 
-use hook_dispatch_rules::model_lineup::{capability_status, models_line};
 use hook_reply_rules::question_audits::misses_since;
 use kit_base::identity::resolve_user;
 use kit_base::paths::project_name;
@@ -13,12 +12,15 @@ use kit_store::questions::bill_of_work::bill_of_work_lines;
 use kit_store::questions::red_by_design::{age_days, read_entries, STALE_DAYS};
 use kit_store::questions::uat_day::orient_line;
 use kit_store::registry::{read_registry, registry_path};
-use kit_store::tickets::dispatch_ladder::dispatch_drift;
 
 use crate::budget::starts_block;
 use crate::facts::broker;
 use crate::{clip, Ctx};
 
+pub mod alerts;
+pub mod composed;
+pub mod devices;
+pub mod models;
 mod screenshots;
 
 const RED_SHOWN: usize = 8;
@@ -93,7 +95,7 @@ fn accepted_forms(ctx: &mut Ctx) {
 
 pub fn warnings(ctx: &mut Ctx) {
     accepted_forms(ctx);
-    let (kit_root, root, now) = (&ctx.call.kit_root, ctx.root.clone(), ctx.call.clock.now_ms);
+    let (kit_root, root) = (&ctx.call.kit_root, ctx.root.clone());
     if consumes_framework(&root, kit_root) || screenshots::has_intake(&root) {
         ctx.out.extend(screenshots::lines(&root));
     }
@@ -101,14 +103,10 @@ pub fn warnings(ctx: &mut Ctx) {
     if let Some((found, checked)) = &broker {
         ctx.out.extend(found.health.iter().map(|w| format!("!! {w} ({checked})")));
     }
-    let (env, kit_root) = (&ctx.call.env, &ctx.call.kit_root);
-    if let Some(drift) = dispatch_drift(&root, kit_root, &ctx.call.cwd) {
-        ctx.out.push(format!("!! {drift}"));
-    }
-    if let Ok(status) = capability_status(env, kit_root, now) {
-        let line = models_line(&status, env, kit_root);
-        ctx.out.push(if starts_block(&line) { line } else { format!("--- {line}") });
-    }
+    ctx.out.extend(alerts::data_sync(ctx.call));
+    ctx.out.extend(alerts::publish_follow_up(ctx.call));
+    ctx.out.extend(models::lines(ctx.call, &root));
+    ctx.out.extend(devices::lines(ctx.call, &root));
     ctx.out.extend(broker.into_iter().flat_map(|(found, _)| found.no_daemon));
 }
 
