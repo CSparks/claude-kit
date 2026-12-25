@@ -36,5 +36,7 @@ Maintainer, on the clean-up of the search index: "Go ahead and write the clean u
 
 Cause: auto_vacuum off and no VACUUM ever; target/ scratch indexed before 2026-12-17 left 416k of 457k pages free in the claude-kit index (1.7 of 1.87 GB); the full-text index was also never merged. Fix: code-index-sweep.mjs (detached daily from the q server; --dry-run lists), code-index-roots.mjs (no index for temp folders; CLAUDE_KIT_CODE_INDEX_DIR still indexes), untracked build/cache folders left out. Dry run 2026-12-24: 604 indexes, 1391 MB; the real delete runs after publish. Baseline red on committed code, unchanged: concern-check.test, hooks/index-redirect.test (8), q-server-windowshide.test (scripts/broker/test-exe-copy.mjs spawn).
 
+Built in cd858bc9 and cdbb792d; published runtime does not have it yet. Shrink on copies, real past searches from transcripts, same copy before and after: client-rx-clinical 15.0 to 12.4 MB (12 searches, 0 differ), rapid-game-refactor 212.5 to 136.1 MB (22, 0), claude-kit 1785.7 to 88.2 MB (40, 0). Names-only dry run 2026-12-25: would remove 608 files, 1391.5 MB; keeps 65, 6314.2 MB (index-dry-run.txt beside build-brief-2.md). Real clean-up not run. A project-expiry rule is undecided: idle projects are listed only. A working-tree run wrote the real claude-kit index (write-ahead log, root row); nothing was deleted.
+
 ## History
 - [2026-12-25 04:14] (created) bug — The q search index keeps an index for every temporary folder and grows without limit: 7.5 GB
