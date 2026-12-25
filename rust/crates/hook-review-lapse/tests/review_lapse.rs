@@ -2,7 +2,6 @@
 //! file of its own; the rule and the sweep are tested beside their scripts.
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::Check;
 use hook_parity::{check_cases, Pair, Side};
 use hook_review_lapse::CHECK;
 use serde_json::{json, Value};
@@ -21,18 +20,37 @@ fn ticket(id: &str, status: &str, entered: &str, after: &str) -> String {
     )
 }
 
-/// True when a start says nothing in a repo holding `tickets`. The kit folder has no sweep script, so no line can come
-/// from one.
-fn silent(tickets: &[String]) -> bool {
-    let repo = TempDir::new("lapse");
+/// Reads the store at `root` into the database at `db`, with the JavaScript hydrate.
+fn hydrate(root: &str, db: &str) {
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/hydrate-db.mjs");
+    let ran = std::process::Command::new("node").arg(script).args(["--root", root, "--db", db]).output().expect("node");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+}
+
+fn adopted_repo(name: &str) -> TempDir {
+    let repo = TempDir::new(name);
     repo.write(".git/HEAD", "ref: refs/heads/main\n");
     repo.write(".git/objects/info/packs", "");
     repo.write(".git/refs/heads/.keep", "");
     repo.write(".ai/config.yml", "ids:\n  key: \"KIT\"\n");
+    repo
+}
+
+fn call_in(repo: &TempDir) -> TestCall {
+    TestCall::new(start()).cwd(&repo.path("")).env("CLAUDE_KIT_DB", &repo.path("db.sqlite"))
+}
+
+/// True when a start says nothing in a repo holding `tickets`. The kit folder has no sweep script, so no line can come
+/// from one.
+fn silent(tickets: &[String]) -> bool {
+    let repo = adopted_repo("lapse");
     for (at, text) in tickets.iter().enumerate() {
         repo.write(&format!(".ai/tickets/KIT-T00{at}-a.md"), text);
     }
-    let answer = TestCall::new(start()).cwd(&repo.path("")).kit_root(&repo.path("")).run(CHECK).expect("never a fault");
+    // A project with no item at all is not in the database, so one stands for it.
+    repo.write(".ai/notes/KIT-N001.md", "---\nid: KIT-N001\n---\n");
+    hydrate(&repo.path(""), &repo.path("db.sqlite"));
+    let answer = call_in(&repo).kit_root(&repo.path("")).run(CHECK).expect("never a fault");
     answer.printed.is_empty() && answer.notes.is_empty() && answer.faults.is_empty()
 }
 
@@ -45,14 +63,26 @@ fn a_repo_with_nothing_lapsed_says_nothing() {
 
 #[test]
 fn a_start_with_nothing_lapsed_starts_no_program_and_stays_in_its_time() {
-    let repo = TempDir::new("lapse-cost");
-    repo.write(".git/HEAD", "ref: refs/heads/main\n");
-    repo.write(".git/objects/info/packs", "");
-    repo.write(".git/refs/heads/.keep", "");
+    let repo = adopted_repo("lapse-cost");
     for at in 0..100 {
         repo.write(&format!(".ai/tickets/KIT-T{at:03}-a.md"), &ticket(&format!("KIT-T{at:03}"), "review", NOT_YET, ""));
     }
-    TestCall::new(start()).cwd(&repo.path("")).assert_within(CHECK, CHECK.budget()).expect("never a fault");
+    hydrate(&repo.path(""), &repo.path("db.sqlite"));
+    // Written behind the database: a hook that lists no folder does not find it, lapsed as it is.
+    repo.write(".ai/tickets/KIT-T900-a.md", &ticket("KIT-T900", "review", LONG_AGO, ""));
+    let answer = call_in(&repo).assert_within(CHECK, CHECK.budget()).expect("never a fault");
+    assert!(answer.printed.is_empty() && answer.notes.is_empty());
+}
+
+#[test]
+fn no_database_is_said_once_and_passes() {
+    let repo = adopted_repo("lapse-absent");
+    // A home of its own, where the record of what was said is kept.
+    repo.write("home/.claude/keep", "");
+    let call = || call_in(&repo).env("USERPROFILE", &repo.path("home")).env("HOME", &repo.path("home"));
+    let first = call().run(CHECK).expect("never a fault");
+    assert!(first.notes.contains("could not check"), "{first:?}");
+    assert!(call().run(CHECK).expect("never a fault").notes.is_empty());
 }
 
 #[test]
@@ -62,6 +92,7 @@ fn a_lapsed_ticket_is_closed_and_counted_as_the_javascript_does() {
         side.write("repo/.ai/tickets/KIT-T001-a.md", &ticket("KIT-T001", "review", LONG_AGO, ""));
         let answered = "- [2020-01-03 10:00] (comment) user: not yet\n";
         side.write("repo/.ai/tickets/KIT-T002-b.md", &ticket("KIT-T002", "review", LONG_AGO, answered));
+        hydrate(&side.repo, &format!("{}/kit.sqlite", side.dir));
     };
     // The sweep's item cache is named by a hash of the repo's path, which differs between the two sides, so what is
     // compared is the status, the line said and the status each ticket is left in.
@@ -85,8 +116,13 @@ fn it_answers_as_the_javascript_does_when_nothing_lapsed() {
         side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
         side.write("repo/.ai/tickets/KIT-T001-a.md", &ticket("KIT-T001", "todo", LONG_AGO, ""));
         side.write("repo/.ai/tickets/INDEX.md", "# Tickets\n");
+        hydrate(&side.repo, &format!("{}/kit.sqlite", side.dir));
     };
-    let reports = check_cases(CHECK, kept, &[start()]);
-    assert!(reports[0].javascript.stdout.is_empty());
+    let report = Pair::new(kept).compare(CHECK, |_| start());
+    assert!(report.javascript.stdout.is_empty() && report.rust.stdout.is_empty(), "{report:#?}");
+    // Reading the database leaves its own side files in the fixture.
+    if let Err(why) = &report.verdict {
+        assert!(why.contains("differs: kit.sqlite"), "{why}");
+    }
     check_cases(CHECK, |side| std::fs::remove_dir_all(format!("{}/.ai", side.repo)).expect("unadopted"), &[start()]);
 }
