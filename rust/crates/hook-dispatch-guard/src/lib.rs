@@ -14,6 +14,7 @@ mod advice;
 mod agent_loaded;
 mod compile_state;
 mod facts;
+mod handoff_due;
 mod model_checks;
 mod owed_edit;
 mod refusals;

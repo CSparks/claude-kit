@@ -10,6 +10,7 @@ use tree_changes::turns_of;
 use crate::agent_loaded::{unloaded_agent_warning, AGENT_LOADED_CHECK};
 use crate::compile_state::compile_state_warning;
 use crate::facts::{Facts, Report};
+use crate::handoff_due::handoff_due_line;
 use crate::owed_edit::{owed_edit_warning, OWED_EDIT_CHECK};
 use crate::stop_condition::stop_condition_warning;
 use crate::superseded::{superseded_warnings, SUPERSEDED_CHECK};
@@ -76,6 +77,9 @@ pub(crate) fn on_pass(facts: &Facts, report: &mut Report, notes: &[String]) {
             "{}\nThe agent starts without that line: send it to the agent now (SendMessage) and put it in the next brief.",
             notes.join("\n")
         ));
+    }
+    if let Some(line) = handoff_due_line(facts) {
+        report.context(line);
     }
     report.say_unavailable(facts, false);
 }
