@@ -49,6 +49,9 @@ mod tests {
             .cwd(&root)
             .env("CLAUDE_KIT_TURN_STATE", &temp.path("state"))
             .env("CLAUDE_PROJECT_DIR", &root)
+            // The checkout holder is written under the home folder.
+            .env("HOME", &temp.path("home"))
+            .env("USERPROFILE", &temp.path("home"))
             .now_ms(HANDOFF_MS + hours_worked * HOUR_MS)
             .build();
         for hour in (1..=hours_worked).step_by(1) {
