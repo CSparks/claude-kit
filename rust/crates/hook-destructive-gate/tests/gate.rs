@@ -242,6 +242,8 @@ fn a_folder_change_counts_only_where_the_shell_keeps_it() {
         "(cd ../other && git reset --hard); ls",
         "pushd ../other; git reset --hard; popd",
         "cd missing && git reset --hard",
+        "mkdir -p build && cd build && rm -rf *",
+        "cd \"$SCRATCH\"; git reset --hard",
         "(cd src && ls); rm -rf lib",
     ]);
     let stays = "(Set-Location ..\\other); Remove-Item src -Recurse";
