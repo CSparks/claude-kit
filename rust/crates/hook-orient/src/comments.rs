@@ -1,9 +1,9 @@
 //! What the project's tickets say back to a session: comments that mention it (scripts/comments.mjs) and tickets asked
-//! for again (scripts/asked-again.mjs). Both come from the ticket text the database holds, read once an event.
+//! for again (scripts/asked-again.mjs). Both come from the database.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
-use kit_store::cache::{fronts, project_documents, Document, Front, Wanted};
+use kit_store::cache::{commented_tickets, fronts, Front, Wanted};
 use kit_store::questions::bill_of_work::AWAITING_BILL;
 use regex::Regex;
 use serde_json::Value;
@@ -25,14 +25,6 @@ static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-*]\s*\[([^\]]
 static SPILL_HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^###\s+comment\s+#([0-9]+)(?-u:\b)").expect("fixed pattern"));
 static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#{2,3}\s").expect("fixed pattern"));
 static MENTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([A-Za-z0-9_-]+)").expect("fixed pattern"));
-
-type Tickets = Arc<Result<Vec<Document>, String>>;
-
-fn tickets(ctx: &Ctx) -> Tickets {
-    ctx.call.env.once("orient-tickets", &ctx.root, |env| {
-        Arc::new(project_documents(env, &ctx.root, &["tickets"], &[]).map_err(|why| why.to_string()))
-    })
-}
 
 #[derive(Debug, PartialEq)]
 pub struct Comment {
@@ -83,15 +75,13 @@ fn acked(ctx: &Ctx, agent: &str) -> Vec<String> {
 
 pub fn mentions(ctx: &mut Ctx) {
     let agent = agent(ctx);
-    let found = tickets(ctx);
     // The open-work block has already said why the database did not answer.
-    let Ok(found) = found.as_ref() else { return };
+    let Ok(found) = commented_tickets(&ctx.call.env, &scope(&ctx.root), &format!("@{agent}")) else { return };
     let acked = acked(ctx, &agent);
     let wanted = agent.to_lowercase();
     let unread: Vec<String> = found
         .iter()
-        .filter(|ticket| ticket.body.contains("(comment)"))
-        .flat_map(|ticket| parse_comments(&ticket.body).into_iter().map(move |c| (format!("{}#{}", ticket.id, c.ordinal), c)))
+        .flat_map(|(id, body)| parse_comments(body).into_iter().map(move |c| (format!("{id}#{}", c.ordinal), c)))
         .filter(|(named, c)| MENTION.captures_iter(&c.text).any(|m| m[1].to_lowercase() == wanted) && !acked.contains(named))
         .map(|(named, c)| {
             let text = c.text.split_whitespace().collect::<Vec<_>>().join(" ");

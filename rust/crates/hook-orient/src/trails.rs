@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use kit_store::cache::{documents, fronts, Document, Front, Wanted};
+use kit_store::cache::{item_text, Front};
 use kit_store::tickets::id_utils::compare_ids;
 use regex::Regex;
 
@@ -27,49 +27,27 @@ static ID_SHAPE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z][A-Za-
 static SHA_SHAPE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^[0-9a-f]{7,40}$").expect("fixed pattern"));
 static WIKILINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([A-Za-z]+-[A-Za-z]?[0-9]+)\]\]").expect("fixed pattern"));
 
-/// One project's items: their text and frontmatter by id.
-#[derive(Default)]
-struct Scope {
-    texts: HashMap<String, Document>,
-    fronts: HashMap<String, Front>,
-}
-
+/// The items met so far, by id; `None` for a commit or an item the database lacks.
 struct Graph<'a, 'c> {
     ctx: &'a Ctx<'c>,
-    scopes: HashMap<String, Scope>,
+    items: HashMap<String, Option<(Front, String)>>,
 }
 
 impl Graph<'_, '_> {
-    /// The items of the project an id names; a commit or a project the database lacks has none.
-    fn scope(&mut self, id: &str) -> &Scope {
-        let key = id.split_once('-').map_or("", |(key, _)| key).to_string();
+    fn item(&mut self, id: &str) -> Option<&(Front, String)> {
         let env = &self.ctx.call.env;
-        self.scopes.entry(key.clone()).or_insert_with(|| {
-            if key.is_empty() {
-                return Scope::default();
-            }
-            let texts = documents(env, &key, &[], &[]).unwrap_or_default();
-            let fronts = fronts(env, &key, &Wanted::default()).unwrap_or_default();
-            Scope {
-                texts: texts.into_iter().map(|d| (d.id.clone(), d)).collect(),
-                fronts: fronts.into_iter().map(|f| (f.id.clone(), f)).collect(),
-            }
-        })
+        self.items.entry(id.to_string()).or_insert_with(|| item_text(env, id).ok().flatten()).as_ref()
     }
 
     /// The outbound (edge, target) pairs of an item that lead to an ancestor, in the database's order.
     fn edges(&mut self, id: &str) -> Vec<(&'static str, String)> {
-        let scope = self.scope(id);
-        let mut links: Vec<String> = scope.fronts.get(id).map(|f| f.list("links")).unwrap_or_default();
-        if let Some(text) = scope.texts.get(id) {
-            links.extend(WIKILINK.captures_iter(&text.body).map(|c| c[1].to_string()));
-        }
+        let Some((front, body)) = self.item(id) else { return Vec::new() };
+        let mut links = front.list("links");
+        links.extend(WIKILINK.captures_iter(body).map(|c| c[1].to_string()));
         let mut seen = HashSet::new();
         links.retain(|to| seen.insert(to.clone()));
         let mut out: Vec<(&'static str, String)> = links.into_iter().map(|to| ("link", to)).collect();
-        if let Some(front) = scope.fronts.get(id) {
-            out.extend(ANCESTOR_KEYS.iter().map(|(key, rel)| (*rel, front.field(key).to_string())).filter(|(_, to)| !to.is_empty()));
-        }
+        out.extend(ANCESTOR_KEYS.iter().map(|(key, rel)| (*rel, front.field(key).to_string())).filter(|(_, to)| !to.is_empty()));
         out
     }
 }
@@ -102,10 +80,9 @@ fn rank(store: &str) -> usize {
 
 fn row(graph: &mut Graph, id: &str, rel: &'static str, depth: usize) -> Row {
     let commit = SHA_SHAPE.is_match(id);
-    let node = graph.scope(id).texts.get(id);
-    let (store, summary, more) = match node {
-        Some(node) if !node.summary.is_empty() => (node.store.clone(), gist(&node.summary), !node.body.is_empty()),
-        Some(node) => (node.store.clone(), gist(&node.title), !node.body.is_empty() || node.title.encode_utf16().count() > SUMMARY_CLIP),
+    let (store, summary, more) = match graph.item(id) {
+        Some((node, body)) if !node.summary.is_empty() => (node.store.clone(), gist(&node.summary), !body.is_empty()),
+        Some((node, body)) => (node.store.clone(), gist(&node.title), !body.is_empty() || node.title.encode_utf16().count() > SUMMARY_CLIP),
         None => (if commit { "commit" } else { "missing" }.to_string(), String::new(), false),
     };
     Row { id: id.to_string(), store, rel, depth, summary, more }
@@ -138,7 +115,7 @@ fn ancestry(graph: &mut Graph, start: &str) -> Vec<Row> {
 
 /// The trail lines under the in-flight list, for the first two `doing` tickets named.
 pub fn lines(ctx: &Ctx, doing: &[&str]) -> Vec<String> {
-    let mut graph = Graph { ctx, scopes: HashMap::new() };
+    let mut graph = Graph { ctx, items: HashMap::new() };
     let mut out = Vec::new();
     for id in doing.iter().take(TRAILS_SHOWN) {
         out.push(format!("    trail {id}:"));

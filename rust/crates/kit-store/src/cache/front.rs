@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use kit_base::{jstext, Env};
-use rusqlite::params_from_iter;
 use rusqlite::types::Value;
+use rusqlite::{params_from_iter, OptionalExtension, Row};
 
 use super::reader::{ready, with};
 use super::Unavailable;
@@ -88,18 +88,43 @@ pub fn fronts(env: &Env, scope: &str, wanted: &Wanted) -> Result<Vec<Front>, Una
     sql.push_str(" ORDER BY i.file");
     with(env, |db| {
         let mut statement = db.prepare_cached(&sql)?;
-        let rows = statement.query_map(params_from_iter(params), |row| {
-            let text = |at: usize| row.get::<_, Option<String>>(at).map(Option::unwrap_or_default);
-            Ok(Front {
-                id: text(0)?,
-                store: text(1)?,
-                status: text(2)?,
-                title: text(3)?,
-                summary: text(4)?,
-                file: text(5)?,
-                fields: row.get::<_, Option<String>>(6)?.and_then(|json| serde_json::from_str(&json).ok()),
-            })
-        })?;
+        let rows = statement.query_map(params_from_iter(params), front_of)?;
+        rows.collect()
+    })
+}
+
+fn front_of(row: &Row) -> rusqlite::Result<Front> {
+    let text = |at: usize| row.get::<_, Option<String>>(at).map(Option::unwrap_or_default);
+    Ok(Front {
+        id: text(0)?,
+        store: text(1)?,
+        status: text(2)?,
+        title: text(3)?,
+        summary: text(4)?,
+        file: text(5)?,
+        fields: row.get::<_, Option<String>>(6)?.and_then(|json| serde_json::from_str(&json).ok()),
+    })
+}
+
+/// One item of any project, with its text after the frontmatter.
+pub fn item_text(env: &Env, id: &str) -> Result<Option<(Front, String)>, Unavailable> {
+    let sql = format!(
+        "SELECT i.id, i.store, i.status, i.title, i.summary, i.file, f.fields, t.body FROM items i {HELD} \
+         JOIN items_fts t ON t.rowid = i.fts_rowid WHERE i.id = ?1"
+    );
+    with(env, |db| db.prepare_cached(&sql)?.query_row([id], |row| Ok((front_of(row)?, row.get(7)?))).optional())
+}
+
+/// The id and text of each ticket of the project that has a comment and holds `word`, whatever its letter case, by file.
+pub fn commented_tickets(env: &Env, scope: &str, word: &str) -> Result<Vec<(String, String)>, Unavailable> {
+    ready(env, scope)?;
+    with(env, |db| {
+        let mut statement = db.prepare_cached(
+            "SELECT i.id, t.body FROM items i JOIN items_fts t ON t.rowid = i.fts_rowid WHERE i.scope = ?1 AND i.store = 'tickets' \
+             AND EXISTS (SELECT 1 FROM history h WHERE h.item_id = i.id AND +h.event = 'comment') \
+             AND instr(lower(t.body), lower(?2)) > 0 ORDER BY i.file",
+        )?;
+        let rows = statement.query_map([scope, word], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect()
     })
 }

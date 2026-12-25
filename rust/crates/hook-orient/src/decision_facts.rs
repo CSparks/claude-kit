@@ -1,7 +1,7 @@
 //! The project's decisions with their frontmatter, read once for every section that lists some of them, and the line that
 //! says which could not be judged.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use kit_base::jspath::{self, Style};
@@ -34,10 +34,15 @@ pub fn is_set(decision: &Front, field: &str) -> bool {
     })
 }
 
-/// The decisions a later one, itself in force, replaces whole.
-pub fn replaced(decisions: &[Front]) -> HashSet<String> {
-    let replacing = decisions.iter().filter(|d| !d.id.is_empty() && !VOID.contains(&d.status.as_str()));
-    replacing.flat_map(|d| whole_superseded_ids(d.field("supersedes"))).collect()
+/// Each decision that a later one, itself in force, replaces whole, with those that do.
+pub fn replacements(decisions: &[Front]) -> HashMap<String, Vec<String>> {
+    let mut out: HashMap<String, Vec<String>> = HashMap::new();
+    for by in decisions.iter().filter(|d| !d.id.is_empty() && !VOID.contains(&d.status.as_str())) {
+        for id in whole_superseded_ids(by.field("supersedes")) {
+            out.entry(id).or_default().push(by.id.clone());
+        }
+    }
+    out
 }
 
 /// `n (ids)` of the items whose frontmatter the database has not read, "" for none.
@@ -52,7 +57,7 @@ pub fn unread(items: &[Front]) -> String {
 
 /// Said once, above the lists it is about.
 pub fn notice(ctx: &mut Ctx) {
-    let lists = "identity, standing, ruled-not-built and promotion lists";
+    let lists = "identity, standing, recent, ruled-not-built and promotion lists";
     let line = match decisions(&ctx.call.env, &ctx.root).as_ref() {
         Err(why) => format!("!! {lists}: {why}"),
         Ok(found) => match unread(found) {

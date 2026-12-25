@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use kit_store::cache::Front;
 use kit_store::exclusions::glob_to_regexp;
 
-use crate::decision_facts::{decisions, is_set, replaced};
+use crate::decision_facts::{decisions, is_set, replacements};
 use crate::{clip, Ctx};
 
 const TITLE_CLIP: usize = 120;
@@ -42,11 +42,11 @@ fn in_scope(decision: &Front, signals: &str, changed: &[String]) -> bool {
 pub fn standing(ctx: &mut Ctx) {
     let all = decisions(&ctx.call.env, &ctx.root);
     let Ok(all) = all.as_ref() else { return };
-    let gone = replaced(all);
+    let gone = replacements(all);
     let signals = format!("{} {}", ctx.changed.join(" "), ctx.recent_commits).to_lowercase();
     let (shown, deferred): (Vec<&Front>, Vec<&Front>) = all
         .iter()
-        .filter(|d| is_set(d, "standing") && !is_set(d, "foundational") && !gone.contains(&d.id))
+        .filter(|d| is_set(d, "standing") && !is_set(d, "foundational") && !gone.contains_key(&d.id))
         .partition(|d| in_scope(d, &signals, &ctx.changed));
     if shown.is_empty() && deferred.is_empty() {
         return;

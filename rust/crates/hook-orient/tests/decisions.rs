@@ -3,7 +3,7 @@
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::Call;
-use hook_orient::{decision_facts, governs, kit_decisions, promotion, ruled, scopes, settled, signed, work, Ctx};
+use hook_orient::{decision_facts, decisions, governs, kit_decisions, promotion, ruled, scopes, settled, signed, work, Ctx};
 use hook_parity::node;
 use kit_background_facts::Facts;
 use kit_base::runner::{run_program, Program};
@@ -42,6 +42,7 @@ fn port(call: &Call, touched: &Touched) -> Value {
         "identity": section(&mut ctx, settled::identity),
         "promotion": section(&mut ctx, promotion::section),
         "standing": section(&mut ctx, settled::standing),
+        "recent": section(&mut ctx, decisions::recent),
         "kit": section(&mut ctx, kit_decisions::section),
         "built": built.join("\n"),
         "governs": section(&mut ctx, governs::section),
@@ -55,7 +56,8 @@ fn javascript(call: &Call, kit: &str, cache: &str, touched: &Touched) -> Value {
         const orient = (name) => import(`./hooks/lib/orient/${name}.mjs`);
         const { ruledNotBuilt, ruledNotBuiltLines } = await orient('ruled-not-built');
         const { signedNotBuilt, signedNotBuiltLines } = await orient('signed-not-built');
-        const { decisionViews, standingSection } = await orient('decisions');
+        const { decisionViews, recentSection, standingSection } = await orient('decisions');
+        const recent = [];
         const { clip } = await orient('common');
         const { promotionLines } = await import('./scripts/decision-promotion.mjs');
         const { recentKitDecisions } = await import('./scripts/kit-decisions.mjs');
@@ -80,6 +82,7 @@ fn javascript(call: &Call, kit: &str, cache: &str, touched: &Touched) -> Value {
           identity: identity.join('\\n'),
           promotion: promotionLines(root, { kitRoot: input.kit, registry: input.registry }).join('\\n'),
           standing: out.join('\\n'),
+          recent: (recentSection({ out: recent }, views, ''), recent.join('\\n')),
           kit: recentKitDecisions(root, { now, kitRoot: input.kit }).join('\\n'),
           built: lines.join('\\n'),
           governs: fresh.length ? `\\n--- GOVERNS what you're touching: ${fresh.length} item(s) — q governing <path> to inspect ---` : '',
@@ -172,6 +175,7 @@ fn filled(label: &str) -> Fixture {
     for n in 20..32 {
         f.decision(&format!("ZZ-D0{n}"), &format!("title: waits {n}\nimplemented_by:\ndate: 2026-11-{n}"));
     }
+    f.decision("ZZ-D032", "title: the last\ndate: 2026-12-01\nsupersedes: ZZ-D030, ZZ-D029 (clause 1)");
     f.item("kit", "decisions", "KIT-D001", "title: old\ndate: 2026-01-01", "cites ZZ-D011, not ZZ-D0091");
     for n in 2..7 {
         f.item("kit", "decisions", &format!("KIT-D00{n}"), &format!("title: {long}\ndate: 2026-12-2{n}"), "body");
@@ -203,6 +207,7 @@ fn every_section_says_what_the_javascript_says() {
         let (port, javascript) = f.both(&touched(changed, commits));
         assert_eq!(port, javascript, "{changed:?}");
         assert_eq!(port["governs"] != "", governed, "{changed:?}: {port}");
+        assert!(port["recent"].as_str().expect("text").contains("SUPERSEDED BY ZZ-D032"), "{port}");
         for name in ["ruled", "signed", "identity", "promotion", "standing", "kit", "built"] {
             assert_ne!(port[name], "", "the fixture shows {name}");
         }
