@@ -10,6 +10,7 @@ use hook_dispatch_rules::commit_cite_keys::foreign_cite_problem;
 use hook_dispatch_rules::dispatch_difficulty::difficulty_check;
 use hook_dispatch_rules::dispatch_escalation::escalation_block;
 use hook_dispatch_rules::dispatch_label::label_problems;
+use hook_dispatch_rules::dispatch_rulings::rulings_block;
 use hook_dispatch_rules::model_lineup::capability_status;
 use hook_dispatch_rules::refused_draft::{draft_line, save_refused_draft};
 use hook_dispatch_rules::store_docs::store_docs;
@@ -80,6 +81,7 @@ fn the_file_rules_answer_as_the_javascript_does() {
     let docs = store_docs(&env, root).expect("a database");
     let ids: Vec<&str> = docs.iter().map(|d| d.doc.id.as_str()).collect();
     assert_eq!(ids, ["KIT-D002", "KIT-T9001", "KIT-T9002"], "the replaced decision and the closed ticket are left out");
+    assert!(docs[0].doc.text.contains("Ship daily."), "the text comes with the item: {}", docs[0].doc.text);
     assert_eq!(json!(docs.iter().map(|d| json!([d.doc.id, d.doc.kind, d.doc.title, d.replaced])).collect::<Vec<_>>()), js["docs"]);
 
     let cites: Vec<Value> = commits
@@ -157,4 +159,15 @@ fn a_refused_call_is_saved_once_per_refusal() {
     assert!(save_refused_draft("agent", &draft, "", 7, &env).contains("agent-7-"));
     assert!(draft_line("agent", &first).contains(&first));
     assert!(draft_line("agent", "").contains("<file.json>"));
+}
+
+#[test]
+fn a_rulings_check_with_no_database_says_so() {
+    let checkout = store("no-database");
+    let mut env = Env::from_process();
+    env.set("CLAUDE_KIT_DB", &format!("{}/no.sqlite", checkout.root));
+    let input = json!({ "prompt": "[job: plan] design the replay file" });
+    let call = Dispatch { root: &checkout.root, input: &input, prompt: input["prompt"].as_str().expect("a prompt"), env: &env, kit_root: &checkout.root };
+    let why = rulings_block(&call, "F", 0, "u").expect_err("there is no database");
+    assert!(why.to_string().starts_with("could not check: the work-item database did not answer"), "{why}");
 }

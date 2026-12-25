@@ -42,7 +42,7 @@ fn rust_answers(call: &Dispatch, transcript: &str, cites: bool, user: &str) -> V
         "decisions": dispatch_decisions::decisions_block(call, "F").expect("a database"),
         "framework": dispatch_framework::framework_block(call, "F"),
         // The JavaScript ages a note from the wall clock, so this side does too.
-        "rulings": dispatch_rulings::rulings_block(call, "F", Clock::system().now_ms, user),
+        "rulings": dispatch_rulings::rulings_block(call, "F", Clock::system().now_ms, user).expect("a database"),
         "brief": cites.then(|| dispatch_brief::brief_block(call, &[], "F")).flatten(),
         "warned": verdict(difficulty_check(call, "", "F", NOW_MS).expect("a readable table")),
         "enforced": verdict(difficulty_check(call, transcript, "F", NOW_MS).expect("a readable table")),

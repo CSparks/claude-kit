@@ -5,7 +5,7 @@ pub mod pending;
 mod reader;
 pub mod testing;
 
-pub use reader::{is_indexed, items, release, unchanged, warm, Item, Query, RELEASE_AFTER_MS};
+pub use reader::{documents, is_indexed, items, release, unchanged, warm, Document, Item, Query, RELEASE_AFTER_MS};
 
 use std::fmt;
 
@@ -26,6 +26,12 @@ pub fn project_items(env: &Env, root: &str, query: Query) -> Result<Vec<(Item, S
     let scope = read_id_config(std::path::Path::new(&ai)).key;
     let found = items(env, &Query { scope: &scope, ..query })?;
     Ok(found.into_iter().map(|item| (jspath::join(Style::native(), &[&ai, &item.file]), item)).map(|(path, item)| (item, path)).collect())
+}
+
+/// The text of the items of the project at `root` in `stores`, less those in a `closed` status.
+pub fn project_documents(env: &Env, root: &str, stores: &[&str], closed: &[&str]) -> Result<Vec<Document>, Unavailable> {
+    let ai = jspath::join(Style::native(), &[root, ".ai"]);
+    documents(env, &read_id_config(std::path::Path::new(&ai)).key, stores, closed)
 }
 
 /// What a hook says when the database could not answer: once a session, None after that.

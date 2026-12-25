@@ -135,6 +135,62 @@ pub fn items(env: &Env, query: &Query) -> Result<Vec<Item>, Unavailable> {
     })
 }
 
+/// An item with the text the database read from its file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Document {
+    pub id: String,
+    pub store: String,
+    pub status: String,
+    pub title: String,
+    pub summary: String,
+    /// Relative to the store's `.ai` folder, with `/`.
+    pub file: String,
+    /// The file after its frontmatter, trimmed.
+    pub body: String,
+    pub supersedes: String,
+    pub superseded_by: String,
+}
+
+/// The items of these stores, less those in a `closed` status (lower case), with their text, ordered by file.
+pub fn documents(env: &Env, scope: &str, stores: &[&str], closed: &[&str]) -> Result<Vec<Document>, Unavailable> {
+    env.once("cache-wait", "", |_| pending::wait());
+    if !is_indexed(env, scope)? {
+        return Err(Unavailable(format!("it holds nothing of project {scope}")));
+    }
+    let edge = |rel: &str| format!("(SELECT to_id FROM links l WHERE l.from_id = i.id AND l.rel = '{rel}' LIMIT 1)");
+    let mut sql = format!(
+        "SELECT i.id, i.store, i.status, i.title, i.summary, i.file, f.body, {}, {} FROM items i \
+         JOIN items_fts f ON f.rowid = i.fts_rowid WHERE i.scope = ?1",
+        edge("supersedes"),
+        edge("superseded_by")
+    );
+    let mut params = vec![Value::Text(scope.to_string())];
+    narrow(&mut sql, &mut params, "i.store", stores);
+    if !closed.is_empty() {
+        sql.push_str(&format!(" AND lower(COALESCE(i.status, '')) NOT IN ({})", vec!["?"; closed.len()].join(",")));
+        params.extend(closed.iter().map(|v| Value::Text((*v).to_string())));
+    }
+    sql.push_str(" ORDER BY i.file");
+    with(env, |db| {
+        let mut statement = db.prepare_cached(&sql)?;
+        let rows = statement.query_map(params_from_iter(params), |row| {
+            let text = |at: usize| row.get::<_, Option<String>>(at).map(Option::unwrap_or_default);
+            Ok(Document {
+                id: text(0)?,
+                store: text(1)?,
+                status: text(2)?,
+                title: text(3)?,
+                summary: text(4)?,
+                file: text(5)?,
+                body: text(6)?,
+                supersedes: text(7)?,
+                superseded_by: text(8)?,
+            })
+        })?;
+        rows.collect()
+    })
+}
+
 /// True when the database read the file at this time and size, or, for `None`, holds nothing of a file that is gone.
 pub fn unchanged(env: &Env, scope: &str, relpath: &str, stat: Option<(f64, u64)>) -> Result<bool, Unavailable> {
     with(env, |db| {

@@ -21,7 +21,7 @@ use regex::Regex;
 use crate::context::frameworks_dir;
 use crate::js::re;
 use crate::question_clause_grounding::decision_clauses;
-use crate::store_docs::store_docs;
+use crate::store_docs::decision_docs;
 
 fn has_decisions(root: &str) -> bool {
     Path::new(&jspath::join(Style::native(), &[root, ".ai", "decisions"])).exists()
@@ -82,9 +82,8 @@ struct Judged {
 }
 
 fn store_misses(source: &str, root: &str, env: &Env, text: &str, named: &HashSet<&str>) -> Result<Vec<DecisionMiss>, Unavailable> {
-    let docs: Vec<Judged> = store_docs(env, root)?
+    let docs: Vec<Judged> = decision_docs(env, root)?
         .into_iter()
-        .filter(|d| d.doc.kind == "decision")
         .map(|d| {
             let stems = option_stems(&format!("{} {}", d.doc.title, decision_clauses(&d.doc.text).join(" ")));
             let title_stems = option_stems(&d.doc.title);

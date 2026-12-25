@@ -1,17 +1,15 @@
-//! The decisions and open tickets of a project's `.ai` store as searchable documents (hooks/lib/store-docs.mjs). The
-//! database names the items; each one it names is opened for its text, which the reader does not give.
+//! The decisions and open tickets of a project's `.ai` store as searchable documents (hooks/lib/store-docs.mjs), their
+//! text included, all from the database. No store file is opened.
 
-use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
-use kit_store::cache::{project_items, Query, Unavailable};
+use kit_store::cache::{project_documents, Document, Unavailable};
 use kit_store::dispatch::superseded_decisions::{replaced_clauses, superseded_ids};
 use kit_store::questions::question_grounding::Doc;
-use kit_store::tickets::frontmatter::{field, frontmatter_block};
 use regex::Regex;
 
 const CLOSED: [&str; 8] = ["done", "lapsed", "superseded", "wontfix", "rejected", "retired", "reversed", "withdrawn"];
@@ -30,47 +28,45 @@ fn file_id(file: &str) -> Option<&str> {
     ID.as_ref()?.captures(file)?.get(1).map(|m| m.as_str())
 }
 
-fn open(path: &str, file: &str, id: &str, kind: &str) -> Result<Option<Doc>, Unavailable> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(Unavailable(format!("{path}: {e}"))),
+/// The body under the frontmatter lines that name what a document replaces; `amends:` is not in the database.
+fn doc(id: &str, kind: &str, name: &str, found: &Document) -> Doc {
+    let title = match found.title.as_str() {
+        "" => name.get(id.len() + 1..name.len() - ".md".len()).unwrap_or("").replace('-', " "),
+        title => title.to_string(),
     };
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    let meta = frontmatter_block(&text);
-    if CLOSED.contains(&field(meta, "status").to_lowercase().as_str()) || !field(meta, "superseded_by").is_empty() {
-        return Ok(None);
-    }
-    let title = match field(meta, "title") {
-        t if t.is_empty() => file.get(id.len() + 1..file.len() - ".md".len()).unwrap_or("").replace('-', " "),
-        t => t,
-    };
-    Ok(Some(Doc { id: id.to_string(), kind: kind.to_string(), title, text }))
+    let text = format!("---\ntitle: {}\nsummary: {}\nsupersedes: {}\n---\n{}\n", found.title, found.summary, found.supersedes, found.body);
+    Doc { id: id.to_string(), kind: kind.to_string(), title, text }
 }
 
 /// Every in-force decision and open ticket of the store at `root`; empty for a root that has neither folder.
 pub fn store_docs(env: &Env, root: &str) -> Result<Vec<StoreDoc>, Unavailable> {
+    read(env, root, &STORES)
+}
+
+/// The decisions of [`store_docs`] alone, with no ticket text read.
+pub fn decision_docs(env: &Env, root: &str) -> Result<Vec<StoreDoc>, Unavailable> {
+    read(env, root, &STORES[..1])
+}
+
+fn read(env: &Env, root: &str, wanted: &[(&str, &str)]) -> Result<Vec<StoreDoc>, Unavailable> {
     let folder = |store: &str| jspath::join(Style::native(), &[root, ".ai", store]);
     if !STORES.iter().any(|(store, _)| Path::new(&folder(store)).exists()) {
         return Ok(Vec::new());
     }
-    let stores = STORES.map(|(store, _)| store);
-    let items = project_items(env, root, Query { stores: &stores, ..Query::default() })?;
+    let stores: Vec<&str> = wanted.iter().map(|(store, _)| *store).collect();
+    let found = project_documents(env, root, &stores, &CLOSED)?;
     let mut decisions = Vec::new();
     let mut tickets = Vec::new();
-    for (store, kind) in STORES {
-        let mut files: Vec<(&str, &str)> = items
+    for &(store, kind) in wanted {
+        let mut files: Vec<(&str, &Document)> = found
             .iter()
-            .filter(|(item, _)| !CLOSED.contains(&item.status.to_lowercase().as_str()))
-            .filter_map(|(item, path)| Some((item.file.strip_prefix(store)?.strip_prefix('/')?, path.as_str())))
+            .filter(|d| d.superseded_by.is_empty())
+            .filter_map(|d| Some((d.file.strip_prefix(store)?.strip_prefix('/')?, d)))
             .filter(|(name, _)| !name.contains('/') && name.ends_with(".md"))
             .collect();
         files.sort_by(|a, b| jstext::cmp_utf16(a.0, b.0));
         let into = if kind == "decision" { &mut decisions } else { &mut tickets };
-        for (name, path) in files {
-            let Some(id) = file_id(name) else { continue };
-            into.extend(open(path, name, id, kind)?);
-        }
+        into.extend(files.into_iter().filter_map(|(name, d)| Some(doc(file_id(name)?, kind, name, d))));
     }
     let texts: Vec<String> = decisions.iter().map(|d: &Doc| d.text.clone()).collect();
     let whole = superseded_ids(&texts);
