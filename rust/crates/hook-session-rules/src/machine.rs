@@ -119,6 +119,12 @@ pub fn with_links(table: &[Proc], links: &[Link]) -> Vec<Proc> {
     table.iter().map(|p| Proc { ppid: parent(p), ..p.clone() }).collect()
 }
 
+/// When the process that has `pid` now started, 0 when the system hides it; `None` when there is none.
+pub fn started_of(pid: u32) -> Option<f64> {
+    let pid = Pid::from_u32(pid);
+    refreshed(ProcessesToUpdate::Some(&[pid]), ProcessRefreshKind::nothing()).process(pid).map(|p| p.start_time() as f64 * MS_PER_S)
+}
+
 /// Ends the one process `recorded` describes, not what is below it. Its start time and name are read again first, and
 /// the process is held open from that read to the end, so its pid cannot pass to another. False when it had gone.
 pub fn end(recorded: &Proc) -> Result<bool, String> {

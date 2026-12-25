@@ -94,7 +94,7 @@ fn act(sweep: &Sweep, machine: &mut Machine, lines: &mut Vec<String>) -> Result<
         let who = format!("{} {} ({})", stem(&found.process.name), found.process.pid, found.kind.words());
         let tree = match &found.tree {
             Err(why) => {
-                lines.push(format!("orphan-reaper: left {who} running: {why}"));
+                lines.push(format!("orphan-reaper: left {who} running: {why}.{}", reap_notes::running(&found.process)));
                 continue;
             }
             Ok(tree) => tree.iter().collect::<Vec<_>>(),
@@ -142,7 +142,8 @@ impl Check for OrphanReaper {
         let starting = call.event() == Event::SessionStart;
         let mut answer = Answer::pass();
         if starting {
-            for line in take_report(&call.env) {
+            let kept = take_report(&call.env);
+            for line in kept.iter().filter_map(|line| reap_notes::told(line, call.clock.now_ms, &machine::started_of)) {
                 answer = answer.print(&format!("{line}\n"));
             }
         }

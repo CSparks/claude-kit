@@ -1,11 +1,10 @@
 //! The port beside hooks/agent-roster.mjs, the record across a restart, and what an ordinary call costs.
 
-use hook_agent_roster::task_kill::{end_left_shells, end_shell_of};
+use hook_agent_roster::left_shells::line_for;
 use hook_agent_roster::CHECK;
 use hook_core::testing::{TempDir, TestCall};
 use hook_parity::{check_cases, kit_root, tool_call};
 use hook_session_rules::process_tree::Proc;
-use kit_store::questions::orphan_shells::Orphan;
 use kit_store::tickets::agent_roster::{partition_agents, read_agents, AGENT_ROSTER_TAIL};
 use serde_json::{json, Value};
 
@@ -111,69 +110,69 @@ fn two_builds() -> Vec<Proc> {
     ]
 }
 
-fn ended(table: &[Proc], holders: &[u32]) -> Result<Vec<u32>, String> {
-    let mut asked = Vec::new();
-    end_shell_of(table, holders, ME, &mut |p| {
-        asked.push(p.pid);
-        Ok(true)
-    })?;
-    Ok(asked)
+fn told(table: &[Proc], holders: &[u32]) -> Option<String> {
+    line_for(table, holders, "a1 (fix KIT-T1)", ("b1", "cargo test"), ME)
 }
 
 #[test]
-fn a_stopped_agents_build_is_ended_and_no_other_agents() {
+fn a_stopped_agents_build_is_named_and_nothing_is_ended() {
     // What reads the output file from outside holds it too, and is no part of the call.
-    assert_eq!(ended(&two_builds(), &[10, 20, 21, 22, 40]), Ok(vec![22, 21, 20]));
-}
-
-/// The build shim runs cargo under the build queue's own runner.
-#[test]
-fn a_build_that_went_through_the_build_queue_is_left_whole() {
-    let mut table = two_builds();
-    table[3] = process(22, 21, "node.exe", "node /d/kit/bin/build-shims/../../scripts/broker/build-run.mjs cargo test");
-    table.push(process(23, 22, "cargo.exe", "cargo test"));
-    let why = ended(&table, &[20, 21, 22, 23]).expect_err("left");
-    assert!(why.contains("a build queue process"), "{why}");
+    let line = told(&two_builds(), &[10, 20, 21, 22, 40]).expect("it runs");
+    let by_hand = if cfg!(windows) { "taskkill /PID 20 /T /F" } else { "kill 20" };
+    assert_eq!(line, format!("agent a1 (fix KIT-T1) stopped and left b1 running, shell 20: cargo test. End it with TaskStop b1 in its session, or with: {by_hand}. [pid 20 since 20000]"));
 }
 
 #[test]
-fn nothing_is_ended_unless_one_shell_of_a_claude_is_certain() {
+fn a_tree_with_a_claude_or_a_build_queue_in_it_is_not_offered_for_ending_by_pid() {
+    for (name, command) in [("claude.exe", "claude -p"), ("node.exe", "node /d/kit/scripts/broker/build-run.mjs cargo test")] {
+        let table = [two_builds(), vec![process(50, 22, name, command)]].concat();
+        let line = told(&table, &[20]).expect("it runs");
+        assert!(line.contains("TaskStop b1 in its session, not by its pid: its tree holds") && !line.contains("taskkill"), "{line}");
+    }
+}
+
+#[test]
+fn a_shell_is_named_only_when_one_of_a_claude_is_certain() {
     let table = two_builds();
-    assert_eq!(ended(&table, &[]), Ok(vec![]), "it had ended");
-    assert_eq!(ended(&table, &[10, 5555]), Ok(vec![]), "a claude and one that has gone");
-    assert!(ended(&table, &[20, 21, 30]).is_err(), "two shells hold it");
-    assert!(ended(&table, &[40]).is_err(), "only a reader is left");
-    assert!(ended(&table, &[21, 22]).is_err(), "no shell a Claude started itself");
-    let with = |more: Proc| [table.clone(), vec![more]].concat();
-    assert!(ended(&with(process(50, 22, "claude.exe", "claude -p")), &[20]).is_err(), "a claude below it");
-    assert!(ended(&with(process(51, 22, "node.exe", "node scripts/broker/broker.mjs")), &[20]).is_err(), "a build queue below it");
+    assert_eq!((told(&table, &[]), told(&table, &[10, 5555])), (None, None), "it had ended");
+    let uncertain = |table: &[Proc], holders: &[u32]| told(table, holders).is_some_and(|line| line.contains("Its shell is not certain") && !line.contains("End it"));
+    assert!(uncertain(&table, &[20, 21, 30]), "two shells hold it");
+    assert!(uncertain(&table, &[40]), "only a reader is left");
+    assert!(uncertain(&table, &[21, 22]), "no shell a Claude started itself");
     let mut hidden = table.clone();
     hidden[0].started_ms = 0.0;
-    assert!(ended(&hidden, &[20]).is_err(), "its Claude's start is not known");
+    assert!(uncertain(&hidden, &[20]), "its Claude's start is not known");
     // The claude's pid went to a later one.
     hidden[0].started_ms = 25_000.0;
-    assert!(ended(&hidden, &[20]).is_err());
+    assert!(uncertain(&hidden, &[20]));
 }
 
+/// An agent stops with a call whose output file a child of this test holds.
 #[cfg(windows)]
 #[test]
-fn the_process_that_holds_a_file_is_found_by_it_and_a_shell_of_no_claude_is_left() {
-    let dir = TempDir::new("held");
-    dir.write("b1.output", "");
-    dir.write("b2.output", "");
-    let file = std::fs::OpenOptions::new().append(true).open(dir.path("b1.output")).expect("the output file");
+fn an_agent_that_stops_leaves_its_command_running_and_told() {
+    let repo = adopted_repo("held");
+    let line = |value: Value| format!("{value}\n");
+    let transcript = line(json!({ "message": { "content": [{ "type": "tool_use", "id": "t1", "name": "Bash", "input": { "command": "ping  -n 30\n127.0.0.1", "run_in_background": true } }] } }))
+        + &line(json!({ "toolUseResult": { "backgroundTaskId": "bheld12" }, "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "running" }] } }));
+    repo.write("home/projects/p/s1/subagents/agent-a1.jsonl", &transcript);
+    // The folder of a session is a hash, not the project's name.
+    repo.write("tasks/4770acc3d7bcc157/s1/tasks/bheld12.output", "");
+    let file = std::fs::OpenOptions::new().append(true).open(repo.path("tasks/4770acc3d7bcc157/s1/tasks/bheld12.output")).expect("the output file");
     let mut child = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(file).spawn().expect("a child");
-    let orphan = |id: &str| Orphan { id: id.into(), file: dir.path(&format!("{id}.output")), slug_folder: true, ..Orphan::default() };
-    let env = kit_base::Env::from_process();
-    let done = end_left_shells(&[orphan("b1"), orphan("b2")], &dir.path(""), &env);
-    let elsewhere = end_left_shells(&[Orphan { slug_folder: false, ..orphan("b1") }], &dir.path(""), &env);
+    let event = json!({ "hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": "a1", "agent_transcript_path": repo.path("home/projects/p/s1/subagents/agent-a1.jsonl") });
+    let call = TestCall::new(event).now_ms(now_ms()).cwd(&repo.path("repo")).kit_root(&kit_root());
+    let call = [("CLAUDE_HOME", "home"), ("CLAUDE_KIT_HOLDERS_DIR", "holders"), ("CLAUDE_KIT_TASKS_BASE", "tasks"), ("CLAUDE_KIT_REAP_STAMP_DIR", "state")]
+        .iter()
+        .fold(call, |call, (name, folder)| call.env(name, &repo.path(folder)));
+    let answer = call.run(CHECK);
     let runs = child.try_wait().expect("asked").is_none();
     let pid = child.id();
     child.kill().expect("this test's own child");
     child.wait().expect("ended");
-    assert!(runs && done.ended.is_empty(), "{done:?}");
-    assert_eq!(done.lines, [format!("left its background command b1 running: process {pid} holds its output, and no shell of a Claude does")]);
-    assert_eq!((elsewhere.ended.len(), elsewhere.lines), (0, vec!["left its background command b1 running: its output is not in the folder named after this project".to_string()]));
+    let report = std::fs::read_to_string(repo.path("state/orphan-reaper.report")).unwrap_or_default();
+    assert!(runs, "nothing is ended: {answer:?}");
+    assert_eq!(report, format!("agent a1 stopped and may have left bheld12 running: ping -n 30 127.0.0.1. Its shell is not certain: process {pid} holds its output, and no shell of a Claude does.\n"));
 }
 
 #[test]
@@ -199,11 +198,12 @@ fn a_dry_look_at_the_shell_of_a_real_call() {
     let env = kit_base::Env::from_process();
     let cwd = env.temp_dir();
     let holders = hook_agent_roster::file_holders::holders_of(env.get("KIT_CALL_OUTPUT").expect("the file"), &cwd, &env).expect("the holders");
-    let links = hook_session_rules::machine::shell_links(&cwd, &env).expect("the shells");
-    let table = hook_session_rules::machine::with_links(&hook_session_rules::machine::table().expect("a table"), &links);
-    let shell = hook_agent_roster::task_kill::call_shell(&table, &holders).expect("certain").expect("running");
-    println!("DRY LOOK: {} holders, shell {} {} below claude {}", holders.len(), shell.pid, shell.name, shell.ppid);
-    let refused = end_shell_of(&table, &holders, std::process::id(), &mut |_| panic!("a dry look ends nothing"));
-    println!("DRY LOOK: {refused:?}");
-    assert!(refused.is_err(), "this test runs inside that call");
+    let table = hook_session_rules::machine::table().expect("a table");
+    let line = line_for(&table, &holders, "a1", ("b1", "this call"), std::process::id()).expect("it runs");
+    println!("DRY LOOK: {} holders; {:?}", holders.len(), hook_session_rules::reap_notes::told(&line, now_ms(), &hook_session_rules::machine::started_of));
+    assert!(line.contains("left b1 running, shell"), "{line}");
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("after 1970").as_millis() as i64
 }

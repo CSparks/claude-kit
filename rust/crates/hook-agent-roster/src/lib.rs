@@ -6,8 +6,8 @@
 //! What it writes on standard error after PostToolUse or SubagentStop reaches no agent.
 
 pub mod file_holders;
+pub mod left_shells;
 pub mod outcome;
-pub mod task_kill;
 
 use std::sync::LazyLock;
 
@@ -39,6 +39,7 @@ use serde_json::{json, Value};
 pub const CHECK: &dyn Check = &AgentRoster;
 
 const TASK_LABEL_MAX: usize = 140;
+const COMMAND_MAX: usize = 120;
 static ID_CITE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(ID_CITE_SRC).ok());
 
 pub struct AgentRoster;
@@ -266,8 +267,8 @@ impl Roster<'_> {
         answer
     }
 
-    /// The stopped agent's background shells that never exited: listed, kept on its row and ended where the kill finds
-    /// them. A stop that only waits for the agent's own running shell is no end.
+    /// The stopped agent's background shells that never exited: listed, kept on its row, and named at the next session
+    /// start where they still run. None is ended. A stop that only waits for the agent's own running shell is no end.
     fn report_orphans(&self, mut answer: Answer, id: &str, row: &Row, transcript: &str) -> Answer {
         let call = self.call;
         if waiting_turn(transcript) {
@@ -285,18 +286,13 @@ impl Roster<'_> {
         ));
         let ids: Vec<&str> = orphans.iter().map(|o| o.id.as_str()).collect();
         answer = unlisted(answer, self.update(id, record(vec![("orphan_shells", json!(ids))])));
-        let done = task_kill::end_left_shells(&orphans, self.root, &call.env);
-        if done.lines.is_empty() {
-            return answer;
-        }
-        if !done.ended.is_empty() {
-            answer = unlisted(answer, self.update(id, record(vec![("killed_shells", json!(done.ended))])));
-        }
-        let lines: Vec<String> = done.lines.iter().map(|line| format!("agent {id} stopped: {line}")).collect();
+        let task = row.get("task").and_then(Value::as_str).map_or(String::new(), |task| format!(" ({task})"));
+        let clip_command = |command: &str| clip(command, COMMAND_MAX);
+        let lines = left_shells::left_running(&orphans, &format!("{id}{task}"), &clip_command, self.root, &call.env);
         if let Err(error) = reap_notes::keep(&lines, &call.env) {
             answer = answer.fault("reap-notes", error);
         }
-        answer.note(&format!("{}\n", lines.join("\n")))
+        answer
     }
 
     /// A TaskStop kills a task and no SubagentStop follows: its holds go and its row closes here.
