@@ -97,7 +97,8 @@ others do its work gets one in `REPLACED`, with the tools it leaves to them; it 
 ## Publishing and going back
 
 `npm run publish:runtime` builds `hook-service` and `kit-sync-data` in release from the export of HEAD and puts them in the
-copy's `bin/`; with either missing, `current` does not move. A running service sees at its next check (60 s) that `current`
+copy's `bin/`; with either missing, `current` does not move. Nor does it when the export's `hooks/hooks.json` does not load
+the service's module in `modules`, or names a file the export does not hold (`scripts/publish-wiring.mjs`). A running service sees at its next check (60 s) that `current`
 names another copy, drops its lease, starts that copy's program and ends; until the new one answers, each event goes to the
 JavaScript hooks. `npm run publish:back` returns `current` to the copy it left (again: forward), and the service follows. A
 copy from before the service holds no program: the service ends and the JavaScript hooks answer. The file `off` in

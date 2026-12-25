@@ -93,6 +93,34 @@ const script = fileURLToPath(new URL('./runtime-publish.mjs', import.meta.url));
 const byHand = spawnSync(process.execPath, [script, '--back', '--runtime', runtimeRoot], { encoding: 'utf8', env: { ...process.env, npm_lifecycle_event: '' } });
 ok('going back is refused outside its npm script', byHand.status === 1 && /publish:back/.test(byHand.stderr) && currentRuntime(runtimeRoot) === realpathSync(gone));
 
+// An export whose hooks.json does not load the module, or names a file it does not hold, is not published.
+const put = (path, text) => {
+  mkdirSync(join(repo, path, '..'), { recursive: true });
+  writeFileSync(join(repo, path), text);
+};
+const RUN = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/compat-run.mjs" gate.mjs';
+const LOADED = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/service-module/loaded.mjs"';
+const wire = (modules) => put('hooks/hooks.json', JSON.stringify({ modules, hooks: { SessionStart: [{ hooks: [{ command: RUN }, { command: LOADED }] }] } }));
+for (const path of ['hooks/compat-run.mjs', 'hooks/gate.mjs', 'hooks/service-module/module.js', 'hooks/service-module/loaded.mjs']) put(path, '\n');
+const before = current();
+const refused = (text, ...named) => {
+  const sha = commit(text);
+  const count = builds.length;
+  const why = thrown(() => publish());
+  return current() === before && builds.length === count && !existsSync(join(runtimeRoot, sha)) && named.every((part) => why.includes(part));
+};
+wire(undefined);
+ok('an export whose wiring lacks the module entry is not published', refused('no entry', 'does not load'));
+wire(['./service-module/module.js']);
+rmSync(join(repo, 'hooks', 'gate.mjs'));
+rmSync(join(repo, 'hooks', 'service-module', 'loaded.mjs'));
+ok('an export missing a script its wiring names is not published', refused('scripts gone', 'hooks/gate.mjs', 'hooks/service-module/loaded.mjs'));
+put('hooks/gate.mjs', '\n');
+put('hooks/service-module/loaded.mjs', '\n');
+const wired = commit('wired');
+publish();
+ok('a wired export is published', current() === wired);
+
 const broken = join(tmp, 'broken');
 mkdirSync(join(broken, 'rust'), { recursive: true });
 writeFileSync(join(broken, 'rust', 'Cargo.toml'), '[workspace]\nmembers = []\n');

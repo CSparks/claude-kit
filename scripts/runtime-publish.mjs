@@ -13,7 +13,7 @@
 // Layout: <runtime>/<sha>/ (immutable `git archive HEAD`, plus the release programs of publish-programs.mjs in bin/),
 // <runtime>/current -> <sha> (junction), <runtime>/previous (the sha it left), <runtime>/cache (the shared query cache,
 // linked in as <sha>/.cache), <runtime>/cargo-target (the programs' reused build folder), node_modules linked from the
-// repo when present. `current` moves only after the export is complete and holds every program.
+// repo when present. `current` moves only after the export is complete, holds every program and passes publish-wiring.mjs.
 // A running hook service of another copy hands over within its check interval (rust/crates/hook-service/src/lifetime.rs).
 
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, renameSync, symlinkSync, realpathSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
@@ -30,6 +30,7 @@ import { CHILD_OPTIONS, gitOrThrow, stopProcessesUnder, sweepScratch, withPublis
 import { claimFollowup, finishFollowup, followupFiles, readFollowup } from './publish-followup.mjs';
 import { followupSuite } from './publish-suite.mjs';
 import { buildPrograms, missingPrograms } from './publish-programs.mjs';
+import { wiringFaults } from './publish-wiring.mjs';
 
 const PUBLISH_SCRIPT = 'publish:runtime';
 const BACK_SCRIPT = 'publish:back';
@@ -138,11 +139,17 @@ export function publishRuntime({ runtimeRoot = defaultRuntimeRoot(), ...options 
   return withPublishLock(runtimeRoot, () => publishLocked({ runtimeRoot, ...options }));
 }
 
+function refuseUnwired(tree) {
+  const faults = wiringFaults(tree);
+  if (faults.length) throw new Error(`not published, \`current\` is unchanged.\n  - ${faults.join('\n  - ')}`);
+}
+
 // Builds in a fresh export and puts the whole copy at `dir`, or only the programs an existing `dir` lacks.
 function sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir }) {
   const staging = join(runtimeRoot, `.staging-${sha}-${process.pid}`);
   try {
     exportHead(repo, staging);
+    refuseUnwired(staging);
     build(staging, { targetDir });
     const missing = missingPrograms(staging);
     if (missing.length) throw new Error(`not published, \`current\` is unchanged: the build left out ${missing.join(', ')}`);
@@ -166,6 +173,7 @@ function publishLocked({ repo, runtimeRoot, keep = DEFAULT_KEEP, graceHours = DE
   const dir = join(runtimeRoot, sha);
   if (verify) verifyHead(repo, runtimeRoot, sha, verify);
   if (!existsSync(dir) || missingPrograms(dir).length) sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir });
+  refuseUnwired(dir); // a copy sealed earlier is judged again
   repointCurrent(runtimeRoot, sha);
   prune(runtimeRoot, { keep, currentSha: sha, projects, graceHours, lines });
   return { sha, dir, current: join(runtimeRoot, 'current') };
