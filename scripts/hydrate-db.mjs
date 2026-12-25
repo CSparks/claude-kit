@@ -238,6 +238,13 @@ export function isRegisteredStore(root) {
   return known.has(canonPath(join(root, '.ai'))) || known.has(canonPath(root));
 }
 
+// The sidecar WAL/SHM files would otherwise carry stale pages into the new DB.
+function discard(dbPath) {
+  for (const ext of ['', '-wal', '-shm']) rmSync(dbPath + ext, { force: true });
+}
+
+const isDamaged = (e) => /SQLITE_CORRUPT|SQLITE_NOTADB|malformed|not a database/i.test(`${(e && e.code) || ''} ${(e && e.message) || e}`);
+
 // Open the DB for a sync, recreating it from scratch when it is absent OR stamped with an
 // older schema. A fresh DB is the natural full-populate path (rm db + sync reproduces the
 // same set, KIT-T004) — the sync below sees an empty manifest and treats every file as new.
@@ -257,9 +264,7 @@ function openForSync(open, dbPath, lockWaitMs) {
     }
     if (version !== SCHEMA_VERSION) {
       db.close();
-      rmSync(dbPath, { force: true });
-      // sidecar WAL/SHM files would otherwise carry stale pages into the new DB
-      for (const ext of ['-wal', '-shm']) rmSync(dbPath + ext, { force: true });
+      discard(dbPath);
       db = null;
       fresh = true;
     }
@@ -287,8 +292,16 @@ function openForSync(open, dbPath, lockWaitMs) {
 // `files` limits the comparison to those store files; a database that has to be built is built whole.
 export async function hydrate(options = {}) {
   const dbPath = options.dbPath || defaultDbPath();
+  const run = () => sync({ ...options, dbPath });
   try {
-    return await sync({ ...options, dbPath });
+    try {
+      return await run();
+    } catch (e) {
+      // Everything in it comes from the store files.
+      if (!isDamaged(e)) throw e;
+      discard(dbPath);
+      return await run();
+    }
   } catch (e) {
     markFailed(dbPath, e && e.message ? e.message : e);
     throw e;
@@ -361,13 +374,14 @@ async function main() {
   const args = process.argv.slice(2);
   let root; // undefined → cross-scope (all registered projects + kit); --root forces single
   let dbPath = defaultDbPath();
+  let named = false;
   let ifStale = false;
   let allowUnregistered = false;
   let files; // --files: the changed store files, one path a line on standard input
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--files') files = readFileSync(0, 'utf8').split('\n').map((s) => s.trim()).filter(Boolean);
     if (args[i] === '--root') root = args[++i];
-    if (args[i] === '--db') dbPath = args[++i];
+    if (args[i] === '--db') { dbPath = args[++i]; named = true; }
     else if (args[i] === '--if-stale') ifStale = true;
     else if (args[i] === '--allow-unregistered') allowUnregistered = true;
   }
@@ -382,7 +396,8 @@ async function main() {
       'hydrate-db: no SQLite engine (install better-sqlite3 or run on Node 22+ for node:sqlite).\n' +
       'Queries will fall back to a markdown scan; the cache is optional.\n',
     );
-    process.exit(0); // non-fatal: the cache is never a hard dependency
+    // The cache is never a hard dependency, but a caller that names what to bring level must hear that it was not.
+    process.exit(named || files ? 1 : 0);
   }
   if (r.skipped) {
     process.stdout.write(`hydrate-db: up to date (${dbPath}).\n`);

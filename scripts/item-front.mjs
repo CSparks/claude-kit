@@ -3,6 +3,7 @@
 //   frontFields(block)                 -> { key: value } of a frontmatter block; a key with no value is ''
 //   heldFronts(db, scope)              -> Map<relpath, { mtime, size }> what the table holds; empty while there is no table
 //   heldFront(db, scope, relpath)      -> the same for one file
+//   filesClaiming(db, scope, id)       -> the files whose block names the id
 //   writeFront(db, scope, relpath, stat, fields) / deleteFront(db, scope, relpath)   inside the sync's write transaction
 //
 // A kit version that does not know the table shares the database and refreshes items without it. Each row therefore
@@ -39,6 +40,10 @@ export function heldFronts(db, scope) {
 
 export const heldFront = (db, scope, relpath) =>
   (hasTable(db) ? db.all('SELECT mtime, size FROM item_front WHERE scope = ? AND relpath = ?', [scope, relpath])[0] : undefined);
+
+// The files whose frontmatter names this id. The caller has the table (createFronts).
+export const filesClaiming = (db, scope, id) =>
+  db.all("SELECT relpath FROM item_front WHERE scope = ? AND json_extract(fields, '$.id') = ? ORDER BY relpath", [scope, id]).map((r) => r.relpath);
 
 export function writeFront(db, scope, relpath, stat, fields) {
   db.run(

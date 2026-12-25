@@ -1,7 +1,8 @@
 // hydrate-files.test.mjs — the database's one place per machine, and the refresh of named store files only.
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -75,6 +76,41 @@ writeFileSync(decision, amending(''));
 await hydrate({ files: [decision] });
 assert.deepEqual(edges(), []);
 
+// A copy of a ticket takes its item; once the copy is deleted or has an id of its own, the ticket has it back.
+const copy = write('tickets/ZZ-T1-a - Copy.md', ticket('ZZ-T1', 'doing'));
+await hydrate({ files: [copy] });
+assert.deepEqual(statuses().filter((s) => s.startsWith('ZZ-T1 ')), ['ZZ-T1 doing tickets/ZZ-T1-a - Copy.md']);
+assert.equal((await hydrate()).reparsed, 0, 'two files of one id do not take turns');
+rmSync(copy);
+await hydrate({ files: [copy] });
+assert.deepEqual(statuses().filter((s) => s.startsWith('ZZ-T1 ')), ['ZZ-T1 review tickets/archive/ZZ-T1-a.md']);
+write('tickets/ZZ-T1-a - Copy.md', ticket('ZZ-T1', 'doing'));
+await hydrate({ files: [copy] });
+writeFileSync(copy, ticket('ZZ-T7', 'todo'));
+await hydrate({ files: [copy] });
+assert.deepEqual(statuses().filter((s) => /^ZZ-T[17] /.test(s)), ['ZZ-T1 review tickets/archive/ZZ-T1-a.md', 'ZZ-T7 todo tickets/ZZ-T1-a - Copy.md']);
+
+// A database with a damaged page is built anew from the files.
+const before = statuses();
+const db = open(defaultDbPath());
+db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+const [{ page_size: pageSize }] = db.all('PRAGMA page_size');
+const [{ rootpage }] = db.all("SELECT rootpage FROM sqlite_master WHERE name = 'items'");
+db.close();
+const raw = openSync(defaultDbPath(), 'r+');
+writeSync(raw, Buffer.alloc(pageSize, 0xff), 0, pageSize, (rootpage - 1) * pageSize);
+closeSync(raw);
+assert.throws(statuses, /malformed/);
+writeFileSync(copy, ticket('ZZ-T7', 'todo') + '\nmore\n');
+assert.ok((await hydrate({ files: [copy] })).ok);
+assert.deepEqual(statuses(), before);
+
+// Without an engine nothing is refreshed, and the one who asked for these files is told so by the exit code.
+const without = (args) => spawnSync(process.execPath, ['--no-experimental-sqlite', join(import.meta.dirname, 'hydrate-db.mjs'), ...args], { input: copy, encoding: 'utf8', timeout: 20_000 });
+if (/no SQLite engine/.test(without([]).stderr)) {
+  assert.deepEqual([[], ['--files'], ['--db', defaultDbPath()]].map((args) => without(args).status), [0, 1, 1]);
+}
+
 // A sync that fails leaves a mark beside the database.
 const held = open(defaultDbPath());
 held.exec('BEGIN IMMEDIATE');
@@ -85,4 +121,4 @@ held.close();
 assert.ok(existsSync(join(dirname(defaultDbPath()), FAILED_MARK)));
 
 rmSync(home, { recursive: true, force: true });
-console.log('hydrate-files: 10 checks passed');
+console.log('hydrate-files: all checks passed');

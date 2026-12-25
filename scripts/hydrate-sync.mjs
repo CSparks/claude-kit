@@ -11,7 +11,7 @@ import { statSync, existsSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { rowFromScan } from './db-parse.mjs';
 import { statStoreFiles, storeEntry, readIdConfig } from './id-utils.mjs';
-import { createFronts, deleteFront, heldFront, heldFronts, writeFront } from './item-front.mjs';
+import { createFronts, deleteFront, filesClaiming, heldFront, heldFronts, writeFront } from './item-front.mjs';
 
 // Insert one parsed item's rows across every table. The inverse of deleteItemRows — together
 // they make a per-file re-parse a delete-then-insert of EXACTLY that item's rows, leaving
@@ -78,9 +78,24 @@ function deleteItemRows(db, id, file) {
   if (file) db.run('DELETE FROM artifacts WHERE path = ? AND produced_by = ?', [file, id]);
 }
 
+// Gives the ids the file held.
 function deleteFileRows(db, relpath, scope) {
-  for (const r of db.all('SELECT id, file FROM items WHERE file = ? AND scope = ?', [relpath, scope])) {
-    deleteItemRows(db, r.id, r.file);
+  const rows = db.all('SELECT id, file FROM items WHERE file = ? AND scope = ?', [relpath, scope]);
+  for (const r of rows) deleteItemRows(db, r.id, r.file);
+  return rows.map((r) => r.id);
+}
+
+// Two files may claim one id, and the one read last holds it. Once that one is gone, the other gets its item back.
+function giveBack(db, s, ids) {
+  for (const id of ids) {
+    if (db.all('SELECT 1 FROM items WHERE id = ?', [id]).length) continue;
+    for (const relpath of filesClaiming(db, s.scope, id)) {
+      const now = statNow(s.aiDir, storeEntry(relpath));
+      const it = now && rowFromScan(s.aiDir, now, s.key);
+      if (!it || it.id !== id) continue;
+      insertItem(db, it);
+      break;
+    }
   }
 }
 
@@ -191,9 +206,10 @@ export function applyPlan(db, plan) {
       }
       // Replace this file's existing rows before inserting the fresh parse, so an edit that
       // renames the item's id still leaves no orphan rows for this file.
-      if (prev) deleteFileRows(db, entry.relpath, s.scope);
+      const held = prev ? deleteFileRows(db, entry.relpath, s.scope) : [];
       deleteItemRows(db, it.id, it.file);
       insertItem(db, it);
+      giveBack(db, s, held);
       db.run(
         `INSERT INTO source_files (relpath, scope, mtime, size) VALUES (?,?,?,?)
          ON CONFLICT(relpath, scope) DO UPDATE SET mtime=excluded.mtime, size=excluded.size`,
@@ -204,7 +220,7 @@ export function applyPlan(db, plan) {
       if (existsSync(join(s.aiDir, relpath))) continue;
       deleteFront(db, s.scope, relpath);
       if (!manifestRow(relpath, s.scope)) continue;
-      deleteFileRows(db, relpath, s.scope);
+      giveBack(db, s, deleteFileRows(db, relpath, s.scope));
       db.run('DELETE FROM source_files WHERE relpath = ? AND scope = ?', [relpath, s.scope]);
       deleted++;
     }
