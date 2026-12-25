@@ -73,12 +73,13 @@ struct SessionDir {
     session: String,
 }
 
-/// The project folders that hold a folder of the session. The base holds hundreds, so they are looked for every
-/// `FOLDERS_KEPT_MIN` minutes: a shell is reported only when it is older than that.
-fn holding(base: &str, session: &str, now_ms: i64) -> Vec<String> {
+/// The project folders that hold a folder of the session. The base holds hundreds, so a query for shells older than
+/// `FOLDERS_KEPT_MIN` minutes looks for them that often; one for younger shells looks each time.
+fn holding(base: &str, session: &str, query: &OrphanQuery) -> Vec<String> {
     type Kept = HashMap<(String, String), (i64, Vec<String>)>;
     static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
-    let fresh = |at: i64| (0..FOLDERS_KEPT_MIN * MS_PER_MIN as i64).contains(&(now_ms - at));
+    let now_ms = query.now_ms;
+    let fresh = |at: i64| (0..FOLDERS_KEPT_MIN.min(query.min_age_min) * MS_PER_MIN as i64).contains(&(now_ms - at));
     let key = (base.to_string(), session.to_string());
     let kept = || KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((_, folders)) = kept().get(&key).filter(|(at, _)| fresh(*at)) {
@@ -98,7 +99,7 @@ fn session_dirs(query: &OrphanQuery, session: Option<&str>, env: &Env) -> Vec<Se
     let (base, project) = (base_dir(env), query.project);
     let tasks = |folder: &str, s: String| SessionDir { dir: join(&[&base, folder, &s, "tasks"]), session: s };
     if let Some(session) = session {
-        let others = holding(&base, session, query.now_ms).into_iter().filter(|folder| folder != project);
+        let others = holding(&base, session, query).into_iter().filter(|folder| folder != project);
         return std::iter::once(project.to_string()).chain(others).map(|folder| tasks(&folder, session.to_string())).collect();
     }
     let ours = |s: &String| Path::new(&join(&[&transcript_base(env), project, &format!("{s}.jsonl")])).exists();

@@ -360,7 +360,7 @@ pub fn judge(call: &Call) -> Answer {
         (None, None) => return Answer::pass(),
     };
     let root = git_root(&dir, env);
-    let repo = Repo { root: &root, kit_root: &call.kit_root, env };
+    let repo = Repo { root: &root, env };
     // An add in another repo, as the submodule's before its pointer moves, stages nothing here.
     let adds = unique(typed.iter().filter(|add| git_root(&add.dir, env) == root).map(|add| from_root(&root, &add.dir, &add.path, env)));
     let tree_wide = adds.iter().any(|a| a == WHOLE_TREE);

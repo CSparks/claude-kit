@@ -165,4 +165,11 @@ fn an_ordinary_stop_starts_no_program() {
     let next = later().run(CHECK).expect("a stop");
     assert!(next.notes.contains("bshell2") && !next.notes.contains("bshell1"), "{next:?}");
     later().assert_within(CHECK, CHECK.budget()).expect("a stop with an old shell and a dead citation");
+
+    // A cited file that goes while the anchor stays is named at the next stop.
+    side.write("repo/docs/here.md", "x");
+    side.write("repo/.ai/SESSION.md", "see docs/here.md\n");
+    assert!(!later().run(CHECK).expect("a stop").notes.contains("docs/here.md"));
+    std::fs::remove_file(format!("{}/docs/here.md", side.repo)).expect("removed");
+    assert!(later().run(CHECK).expect("a stop").notes.contains("docs/here.md"));
 }

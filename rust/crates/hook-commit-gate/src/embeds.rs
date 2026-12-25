@@ -6,7 +6,8 @@ use std::fs;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
-use kit_base::stat_cache::{cache_dir, mtime_ms, path_key, stat_cached, FileStat};
+use kit_base::stat_cache::{mtime_ms, path_key, stat_cached, FileStat};
+use kit_base::Env;
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -78,6 +79,12 @@ fn named_in(text: &str) -> Value {
     EMBED.captures_iter(&code).map(|hit| json!([hit.get(1).is_some(), part(hit.get(2)), part(hit.get(3))])).collect()
 }
 
+/// Where the embeds are kept: outside the kit's own folder, which each publish replaces.
+fn kept_in(env: &Env) -> String {
+    let own = || jspath::join(Style::native(), &[&env.temp_dir(), "claude-kit-embeds"]);
+    env.non_empty("CLAUDE_KIT_CACHE_DIR").map_or_else(own, str::to_string)
+}
+
 /// The embeds of `files` in the repo's Rust sources, but for a crate's own `.rs` files.
 pub fn embedded(repo: &Repo, files: &[String]) -> Vec<Embed> {
     if files.is_empty() {
@@ -85,7 +92,7 @@ pub fn embedded(repo: &Repo, files: &[String]) -> Vec<Embed> {
     }
     let sources = sources(repo);
     let cache = format!("embeds-{}", path_key(repo.root));
-    let named = stat_cached(&cache_dir(repo.env, repo.kit_root), &cache, &sources, |source| named_in(&repo.read(source)));
+    let named = stat_cached(&kept_in(repo.env), &cache, &sources, |source| named_in(&repo.read(source)));
     let mut found: Vec<Embed> = Vec::new();
     for (source, named) in sources.iter().zip(&named) {
         let hits = named.as_array().map_or(&[][..], Vec::as_slice);

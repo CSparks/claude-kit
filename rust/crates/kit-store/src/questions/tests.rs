@@ -355,6 +355,12 @@ fn reaper_state_shells_and_scratch_copies_on_a_fixture() {
     fs::write(moved.join("bmoved1.output"), "running").expect("output");
     let count = |now_ms: i64| orphan_shells::orphan_shells(&orphan_shells::OrphanQuery { now_ms, ..query }, &env).len();
     assert_eq!((count(later + 1), count(later + 10 * 60_000)), (2, 3));
+    // A query for shells of any age looks each time.
+    fs::remove_dir_all(dir.join("y9")).expect("removed");
+    fs::create_dir_all(dir.join("z9").join("sess").join("tasks")).expect("tasks");
+    fs::write(dir.join("z9").join("sess").join("tasks").join("bnew1234.output"), "running").expect("output");
+    let any_age = orphan_shells::OrphanQuery { now_ms: later + 10 * 60_000 + 1, min_age_min: 0, ..query };
+    assert!(orphan_shells::orphan_shells(&any_age, &env).iter().any(|shell| shell.id == "bnew1234"));
 
     let transcript = dir.join("t.jsonl");
     let use_line = json!({ "message": { "content": [{ "type": "tool_use", "name": "Bash", "id": "u1", "input": { "command": "make" } }] } });

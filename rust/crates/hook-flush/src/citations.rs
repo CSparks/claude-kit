@@ -158,17 +158,20 @@ fn packages(call: &Call, root: &str) -> Arc<Vec<String>> {
     })
 }
 
-fn missing(call: &Call, root: &str, text: &str) -> Vec<String> {
+/// The paths in the repo a text cites and calls neither stale nor renamed.
+fn live_citations(root: &str, text: &str) -> Vec<String> {
     let Some(patterns) = PATTERNS.as_ref() else { return Vec::new() };
-    let style = Style::native();
     let lines: Vec<&str> = text.split('\n').collect();
     let declared = declared_stale(patterns, &lines);
+    let mut cited = cited_paths(patterns, &live_text(patterns, &lines));
+    cited.retain(|path| !declared.iter().any(|d| path == d || path.ends_with(&format!("/{d}"))) && !outside_root(root, path));
+    cited
+}
+
+fn missing(call: &Call, root: &str, cited: &[String]) -> Vec<String> {
+    let style = Style::native();
     let there = |base: &str, path: &str| Path::new(&jspath::resolve(style, base, &[path])).exists();
-    let mut absent: Vec<String> = cited_paths(patterns, &live_text(patterns, &lines));
-    absent.retain(|path| {
-        let declared = declared.iter().any(|d| path == d || path.ends_with(&format!("/{d}")));
-        !declared && !outside_root(root, path) && !there(root, path)
-    });
+    let mut absent: Vec<String> = cited.iter().filter(|path| !there(root, path)).cloned().collect();
     if absent.is_empty() {
         return absent;
     }
@@ -179,12 +182,12 @@ fn missing(call: &Call, root: &str, text: &str) -> Vec<String> {
     absent
 }
 
-/// The warning about the dead citations of the anchor `file`, empty when there are none. They are looked for once per
-/// version of the anchor; one that has appeared in the repo since is left out.
+/// The warning about the dead citations of the anchor `file`, empty when there are none. The text is read once per version
+/// of the anchor; the disk is asked each time, for a cited file can go while the anchor stays.
 pub fn warning(call: &Call, root: &Path, file: &str, anchor: &str) -> String {
     static KEPT: FileMemo<Vec<String>> = FileMemo::new();
-    let mut absent = KEPT.get(file, || missing(call, &root.to_string_lossy(), anchor)).to_vec();
-    absent.retain(|path| !root.join(path).exists());
+    let root = root.to_string_lossy();
+    let absent = missing(call, &root, &KEPT.get(file, || live_citations(&root, anchor)));
     if absent.is_empty() {
         return String::new();
     }

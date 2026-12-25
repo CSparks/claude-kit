@@ -11,6 +11,7 @@ use hook_core::outcome::file_tickets;
 use hook_core::runs::Did;
 use hook_core::{Budget, Call, Event, Payload, Run, Runner};
 use kit_background_facts::line;
+use kit_base::jspath::{basename, Style};
 use kit_base::{jstext, stdin, Clock, Env};
 use serde_json::{json, Value};
 
@@ -69,7 +70,7 @@ fn excess_in(file: &str, now_ms: i64) -> Option<Value> {
     let mut excesses = Excesses::default();
     let mut filings = late.into_iter().zip(0..).flat_map(|(one, call_key)| excesses.see(&Seen { at_ms: one.at_ms, event: one.event, caller: one.caller, call_key, runs: &[run()] }));
     let mut ticket = filings.next()?.ticket;
-    let detail = format!("The hook service does not answer: each of these events started a program of its own. Why it did not is in {file}, line by line.\n\n{}", ticket["detail"].as_str().unwrap_or(""));
+    let detail = format!("The hook service does not answer: each of these events started a program of its own. Why it did not is in the service's folder on that machine, in {}, line by line.\n\n{}", basename(Style::native(), file), ticket["detail"].as_str().unwrap_or(""));
     ticket["title"] = Value::from("the hook service does not answer: events start a program each");
     ticket["detail"] = Value::from(detail);
     Some(ticket)
