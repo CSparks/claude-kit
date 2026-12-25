@@ -101,7 +101,11 @@ fn finding(project: &str) -> Option<String> {
 fn sync(project: &str, env: &Env, now_ms: i64) -> Result<String, Said> {
     let Some(data) = central_data_root(project, env) else { return Ok(String::new()) };
     let mut warned = String::new();
-    let failure = |text: String| Said { text, refuse: true };
+    // Each distinct failure holds one Stop; a repeat is only said.
+    let failure = |text: String| {
+        let refuse = first_sighting(&format!("{project}#sync"), &text, env);
+        Said { text, refuse }
+    };
     let scope = data_project_pathspec(project, env).map_err(|e| failure(format!("[sync-data] commit FAILED — data repo NOT synced:\n{}\n", e.trim())))?;
     let pathspec: Vec<&str> = if scope.is_empty() {
         warned = format!("[sync-data] .ai does not resolve to {data}/projects/<name> — syncing the WHOLE data repo (may include other projects)\n");
@@ -148,9 +152,15 @@ fn sync(project: &str, env: &Env, now_ms: i64) -> Result<String, Said> {
 pub fn run(project: &str, env: &Env, now_ms: i64) {
     let Some(data) = central_data_root(project, env) else { return };
     let state = State::new(project, &data, env);
+    if !state.lock() {
+        return;
+    }
+    let covered = state.wanted();
+    let failures = format!("{project}#sync");
     let said = match sync(project, env, now_ms) {
         Ok(text) => {
-            state.synced();
+            clear_sighting(&failures, env);
+            state.synced(&covered);
             Said { text, refuse: false }
         }
         Err(said) => said,

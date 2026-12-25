@@ -1,4 +1,5 @@
-//! `kit-sync-data --root <project>`: one sync of that project's store, started by the Stop hook.
+//! `kit-sync-data --root <project>`: one sync of that project's store, started by the sync-data Stop hook. It ships
+//! beside the service program.
 
 use kit_base::clock::Clock;
 use kit_base::Env;

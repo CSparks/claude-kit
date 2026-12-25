@@ -13,6 +13,7 @@ use kit_base::detached::spawn_detached;
 use kit_base::paths::central_data_root;
 use kit_store::block_triage::triage_footer;
 use kit_store::cache::{project_items, Query};
+use kit_store::frameworks::block_once::first_sighting;
 use serde_json::Value;
 
 use crate::state::State;
@@ -77,18 +78,17 @@ impl Check for SyncData {
             None => Answer::pass(),
         };
         let now = signature(call, &root);
-        if now.as_deref().is_some_and(|now| state.covers(now)) || !state.lock() {
+        if now.as_deref().is_some_and(|now| state.covers(now)) || state.held() {
             return Ok(answer);
         }
-        let Some(worker) = worker_path(call) else {
-            state.unlock();
-            return Err(format!("{WORKER} is not beside the kit's program, so the store was not synced").into());
-        };
         state.starting(now.as_deref().unwrap_or(""));
-        if let Err(error) = spawn_detached(&worker, &root, &call.env) {
-            state.unlock();
-            return Err(format!("{WORKER} did not start, so the store was not synced: {error}").into());
+        let started = match worker_path(call) {
+            Some(worker) => spawn_detached(&worker, &root, &call.env).map_err(|error| format!("{WORKER} did not start: {error}")),
+            None => Err(format!("{WORKER} is not beside the kit's program")),
+        };
+        match started {
+            Err(why) if first_sighting(&format!("{root}#sync-start"), &why, &call.env) => Err(format!("{why}, so the store was not synced").into()),
+            _ => Ok(answer),
         }
-        Ok(answer)
     }
 }

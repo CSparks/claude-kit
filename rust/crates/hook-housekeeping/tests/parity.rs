@@ -43,6 +43,33 @@ fn a_stop_says_what_the_javascript_says() {
     agreed("Stop");
 }
 
+/// Every review stamped a moment ago, the doc review by the key the JavaScript gives the repo.
+#[test]
+fn a_session_start_with_fresh_stamps_lists_what_the_javascript_lists() {
+    let report = compare(
+        CHECK,
+        |side| {
+            seed(side);
+            let touch = "const [lib, repo] = process.argv.slice(1); const { touchDocReview } = await import(lib); touchDocReview(repo);";
+            let lib = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../hooks/lib/doc-review.mjs");
+            let lib = format!("file:///{}", lib.to_string_lossy().replace('\\', "/").trim_start_matches('/'));
+            let ran = std::process::Command::new("node")
+                .args(["--input-type=module", "-e", touch, &lib, &side.repo])
+                .env_clear()
+                .envs(side.env.iter())
+                .output()
+                .expect("node");
+            assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+            side.write("home/.claude/.maintenance-last-reviewed", "");
+            side.write("home/.claude/context-budget.json", "{\"reviewed\": \"2099-01-01\"}");
+        },
+        |side| payload("SessionStart", side),
+    );
+    if let Err(why) = &report.verdict {
+        assert!(why.contains("differs: kit.sqlite") || why.contains("differs: cache/ticket-heads-"), "{why}");
+    }
+}
+
 #[test]
 fn an_ordinary_stop_starts_one_program() {
     let side = Side::new("cost");

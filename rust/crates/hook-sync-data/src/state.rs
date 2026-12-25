@@ -31,13 +31,18 @@ impl State {
         format!("{}/{name}", self.dir)
     }
 
-    /// True when the caller now holds the repo's one run. A holder that is gone is replaced.
+    /// True while a worker runs for the repo.
+    pub fn held(&self) -> bool {
+        read_private(&self.file(&format!("{}.lock", self.repo))).trim().parse::<i64>().is_ok_and(pid_alive)
+    }
+
+    /// Takes the repo's one run for this process, which is the worker: a lock it leaves behind names a dead process
+    /// and is replaced.
     pub fn lock(&self) -> bool {
-        let path = self.file(&format!("{}.lock", self.repo));
-        let holder = read_private(&path).trim().parse::<i64>().ok();
-        if holder.is_some_and(pid_alive) {
+        if self.held() {
             return false;
         }
+        let path = self.file(&format!("{}.lock", self.repo));
         let _ = fs::remove_file(&path);
         let made = OpenOptions::new().write(true).create_new(true).open(&path);
         made.and_then(|mut file| write!(file, "{}", std::process::id())).is_ok()
@@ -52,8 +57,13 @@ impl State {
         write_replacing(&self.dir, &format!("{}.starting", self.project), signature);
     }
 
-    pub fn synced(&self) {
-        let _ = fs::rename(self.file(&format!("{}.starting", self.project)), self.file(&format!("{}.synced", self.project)));
+    /// The signature a run is to cover, read when it begins.
+    pub fn wanted(&self) -> String {
+        read_private(&self.file(&format!("{}.starting", self.project)))
+    }
+
+    pub fn synced(&self, signature: &str) {
+        write_replacing(&self.dir, &format!("{}.synced", self.project), signature);
     }
 
     /// True when the last run that ended well covered this signature.
@@ -74,5 +84,24 @@ impl State {
         }
         let _ = fs::remove_file(path);
         serde_json::from_str(&text).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hook_core::testing::TempDir;
+
+    #[test]
+    fn a_lock_a_dead_worker_left_is_replaced() {
+        let temp = TempDir::new("sync-lock");
+        let mut env = Env::default();
+        for name in ["HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "LOCALAPPDATA"] {
+            env.set(name, &temp.path(""));
+        }
+        let state = State::new("project", "data", &env);
+        std::fs::write(state.file("data.lock"), "999999999").expect("lock");
+        assert!(!state.held() && state.lock());
+        assert!(state.held() && !state.lock());
     }
 }

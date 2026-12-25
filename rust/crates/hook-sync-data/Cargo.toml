@@ -4,10 +4,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[[bin]]
-name = "kit-sync-data"
-path = "src/bin/kit-sync-data.rs"
-
 [dependencies]
 hook-core = { path = "../hook-core" }
 hook-file-rules = { path = "../hook-file-rules" }
@@ -15,6 +11,3 @@ kit-base.workspace = true
 kit-broker.workspace = true
 kit-store.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-hook-parity = { path = "../hook-parity" }

@@ -4,6 +4,7 @@
 #[path = "../../hook-reply-rules/tests/stop_fixture/mod.rs"]
 mod stop_fixture;
 
+use hook_parity::compare;
 use hook_question_brief_audit::CHECK;
 use serde_json::{json, Value};
 use stop_fixture::{assistant, costs_little, rider, tool, user};
@@ -36,6 +37,25 @@ fn a_summary_is_judged_as_the_javascript_judges_it() {
     let waits = format!("{SOUND} We can also accept a wait of 3 minutes at each start.");
     assert_eq!(agreed(&asked(&waits, remove, "The loader reads each file once, for example the map.")), 2);
     assert_eq!(agreed(&asked(SOUND, "(Recommended) Accept all three", "rename the saves; delete old logs; compress textures")), 2);
+}
+
+/// PostToolUse says its report as context on standard output.
+#[test]
+fn the_report_after_a_call_is_the_javascripts() {
+    let rows = asked(SOUND, "(Recommended) Accept all three", "rename the saves; delete old logs; compress textures");
+    let input = rows[2]["message"]["content"][0]["input"].clone();
+    let report = compare(
+        CHECK,
+        |side| {
+            side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+            side.write("t.jsonl", &rows.iter().map(|row| format!("{row}\n")).collect::<String>());
+        },
+        |side| {
+            json!({ "hook_event_name": "PostToolUse", "session_id": "parity", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir),
+                "tool_name": "AskUserQuestion", "tool_use_id": "toolu_1", "tool_input": input })
+        },
+    );
+    report.assert_passes();
 }
 
 #[test]

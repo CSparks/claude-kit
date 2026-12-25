@@ -11,10 +11,12 @@ use hook_reply_rules::question_text::{asked as asked_text, description, header, 
 use hook_reply_rules::stop::or_empty;
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::iso_time::date_parse;
+use kit_base::jspath::{self, Style};
 use kit_store::cache::{items, project_documents, project_items, Document, Query};
 use kit_store::dispatch::superseded_decisions::{retired_status, superseded_ids};
 use kit_store::questions::question_asks::{asked_entries, cites_id, question_matches, resolution_text, stamp_ask, words};
 use kit_store::questions::question_grounding::{folded_stems, grounding_misses, Doc};
+use kit_store::tickets::frontmatter::{field, split_frontmatter};
 use kit_store::tickets::gate_tokens::{OPTIONS_CHECKED, OPTIONS_CHECKED_IDS, RE_ASK};
 use serde_json::{json, Value};
 
@@ -53,7 +55,7 @@ fn searchable(asked: &Asked) -> Result<Vec<StoreDoc>, String> {
 }
 
 fn absolute(asked: &Asked, file: &str) -> String {
-    format!("{}/.ai/{file}", asked.root.trim_end_matches(['/', '\\']))
+    jspath::join(Style::native(), &[&asked.root, ".ai", file])
 }
 
 pub(crate) fn reask(asked: &Asked) -> Result<Said, String> {
@@ -118,11 +120,25 @@ fn governing(text: &str, live: &HashSet<&str>) -> usize {
     tags.flat_map(|tag| cited_ids(tag.as_str())).filter(|id| live.contains(id.as_str())).count()
 }
 
+/// A question's own title, else its `**Q:**` line.
+fn question_title(text: &str) -> Option<String> {
+    let front = split_frontmatter(text).map_or("", |split| split.fm);
+    let titled = Some(field(front, "title")).filter(|t| !t.is_empty());
+    titled.or_else(|| Some(pattern!(r"\*\*Q:\*\*\s*([^\n]+)").captures(text)?[1].to_string()))
+}
+
 /// An item's title by id: this project's store first, then the store whose key prefixes the id.
 fn item_title(asked: &Asked, id: &str) -> Result<Option<String>, String> {
     let env = &asked.call.env;
     let ids = [id];
     let here = or_empty(env, &asked.root, project_items(env, &asked.root, Query { ids: &ids, ..Query::default() })).map_err(|e| e.to_string())?;
+    if let Some((item, path)) = here.first() {
+        if item.store == "questions" {
+            if let Some(title) = std::fs::read_to_string(path).ok().and_then(|text| question_title(&text)) {
+                return Ok(Some(title));
+            }
+        }
+    }
     let mut found = here.into_iter().map(|(item, _)| item).next();
     if found.is_none() {
         let key = id.split('-').next().unwrap_or("");

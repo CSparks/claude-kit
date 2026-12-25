@@ -129,6 +129,20 @@ fn an_unchanged_store_starts_no_program() {
     stop(&side, &project).assert_within(CHECK, budget).expect("nothing changed");
 }
 
+#[test]
+fn a_commit_that_keeps_failing_holds_one_stop() {
+    let (project, side, data, _remote, env) = fixture("hooked");
+    std::fs::write(format!("{data}/.git/hooks/pre-commit"), "#!/bin/sh\necho refused by the repo\nexit 1\n").expect("hook");
+    #[cfg(unix)]
+    std::fs::set_permissions(format!("{data}/.git/hooks/pre-commit"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("mode");
+    worker::run(&project, &env, NOW_MS);
+    let first = stop(&side, &project).run(CHECK).expect("a verdict").refusal.unwrap_or_default();
+    assert!(first.contains("commit FAILED") && first.contains("refused by the repo"), "{first}");
+    worker::run(&project, &env, NOW_MS);
+    let second = stop(&side, &project).run(CHECK).expect("a verdict");
+    assert!(second.refusal.is_none() && second.notes.contains("commit FAILED"), "{second:?}");
+}
+
 fn hydrate(side: &Side, project: &str) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/hydrate-db.mjs");
     let db = format!("{}/kit.sqlite", side.dir);

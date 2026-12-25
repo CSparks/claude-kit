@@ -1,0 +1,14 @@
+[package]
+name = "kit-sync-data"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hook-sync-data = { path = "../hook-sync-data" }
+kit-base.workspace = true
+
+[dev-dependencies]
+hook-core = { path = "../hook-core" }
+hook-parity = { path = "../hook-parity" }
+serde_json.workspace = true

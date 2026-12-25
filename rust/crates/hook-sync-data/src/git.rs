@@ -96,7 +96,7 @@ impl Repo<'_> {
             return Err(stuck);
         }
         let all: Vec<String> = paths.iter().map(|(p, ..)| p.clone()).collect();
-        let index = format!("{}/kit-sync-index-{}", std::env::temp_dir().to_string_lossy(), std::process::id());
+        let index = format!("{}/kit-sync-index-{}", self.env.temp_dir(), std::process::id());
         let mut env = self.env.clone();
         env.set("GIT_INDEX_FILE", &index);
         self.call(&["read-tree", tree], &env, None);
