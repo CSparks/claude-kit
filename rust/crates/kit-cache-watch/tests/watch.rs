@@ -18,8 +18,8 @@ struct Machine {
 }
 
 impl Machine {
-    fn new() -> Machine {
-        let home = std::env::temp_dir().join(format!("kit-cache-watch-{}", std::process::id()));
+    fn new(name: &str) -> Machine {
+        let home = std::env::temp_dir().join(format!("kit-cache-watch-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(&home).expect("home");
         let text = |p: &Path| p.to_string_lossy().into_owned();
@@ -66,9 +66,50 @@ fn settled(watch: &Watch) -> usize {
     watch.runs()
 }
 
+/// A folder link as a project's `.ai` into the data repo is made: a junction on Windows.
+fn link(at: &Path, to: &Path) {
+    #[cfg(windows)]
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to).output().expect("mklink").status.success();
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(to, at).is_ok();
+    assert!(made, "a link at {}", at.display());
+}
+
+#[test]
+fn moved_items_and_a_store_reached_through_a_link_are_followed() {
+    let machine = Machine::new("links");
+    for (name, key) in [("zz", "MZ"), ("yy", "MY")] {
+        machine.write(name, "config.yml", &format!("ids:\n  key: {key}\n"));
+    }
+    // `jj` keeps its store in a data folder and reaches it through a link.
+    let data = machine.home.join("data").join("jj");
+    fs::create_dir_all(data.join("tickets")).expect("data");
+    fs::write(data.join("config.yml"), "ids:\n  key: MJ\n").expect("config");
+    fs::create_dir_all(machine.home.join("jj")).expect("project");
+    link(&machine.home.join("jj").join(".ai"), &data);
+    machine.ticket("zz", "MZ-T1", "todo");
+    machine.ticket("zz", "MZ-T2", "todo");
+    machine.ticket("yy", "MY-T1", "todo");
+    machine.ticket("jj", "MJ-T1", "todo");
+    machine.register(&["zz", "yy", "jj"]);
+    let _watch = start(&machine.env, &machine.kit_root);
+    machine.becomes("MZ", &["MZ-T1 todo", "MZ-T2 todo"]);
+    machine.becomes("MJ", &["MJ-T1 todo"]);
+
+    // Written by the data folder's own path, as a sync of the data repo writes.
+    fs::write(data.join("tickets/MJ-T1-a.md"), "---\nid: MJ-T1\nstatus: review\n---\n").expect("write");
+    machine.becomes("MJ", &["MJ-T1 review"]);
+
+    // Moved from one project to another, as `t move` does it: written under the new key, then gone from the old store.
+    machine.ticket("yy", "MY-T2", "todo");
+    fs::remove_file(machine.home.join("zz").join(".ai").join("tickets").join("MZ-T2-a.md")).expect("moved");
+    machine.becomes("MZ", &["MZ-T1 todo"]);
+    machine.becomes("MY", &["MY-T1 todo", "MY-T2 todo"]);
+}
+
 #[test]
 fn the_database_follows_the_files() {
-    let machine = Machine::new();
+    let machine = Machine::new("files");
     machine.write("zz", "config.yml", "ids:\n  key: ZZ\n");
     machine.register(&["zz"]);
     // Written while nothing watched: the comparison at start reads it.
