@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
-use hook_session_rules::process_tree::{kill_tree, Proc};
+use hook_session_rules::process_tree::{is_claude, kill_tree, Proc};
 use kit_base::runner::{run_program, Program};
 use kit_base::Env;
 use kit_store::exclusions::path_excluded;
@@ -52,14 +52,25 @@ fn msys_listing(sweep: &Sweep) -> String {
     String::from_utf8_lossy(&ran.stdout).into_owned()
 }
 
-/// Ends what `table` shows left over through `end`, files a kit bug per runaway and keeps the report lines.
+/// This process, its parent and every process above them.
+fn own_line(table: &[Proc], self_pid: u32) -> Vec<u32> {
+    let mut line = vec![self_pid];
+    while let Some(above) = table.iter().find(|p| p.pid == line[line.len() - 1]).map(|p| p.ppid).filter(|pid| !line.contains(pid)) {
+        line.push(above);
+    }
+    line
+}
+
+/// Ends what `table` shows left over through `end`, never a claude or a process of [`own_line`]. It files a kit bug per
+/// runaway and keeps the report lines.
 pub fn run_sweep(sweep: &Sweep, table: &[Proc], end: &mut dyn FnMut(&Proc) -> bool) {
     let self_pid = std::process::id();
     // A "now" before this process started is not on the table's clock, so no age can be read from it.
     if table.iter().any(|p| p.pid == self_pid && p.started_ms > sweep.now_ms as f64) {
         return;
     }
-    let found = |pid: u32| table.iter().find(|p| p.pid == pid);
+    let own = own_line(table, self_pid);
+    let found = |pid: u32| table.iter().find(|p| p.pid == pid && !own.contains(&pid) && !is_claude(p));
     let mut lines = Vec::new();
     // On Windows the MSYS listing is read only when a watcher is running at all.
     let windows = sweep.env.is_windows();

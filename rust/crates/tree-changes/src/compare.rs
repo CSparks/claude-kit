@@ -6,10 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use hook_core::Call;
 use kit_base::paths::adopted;
 use kit_base::tree_state::tree_state;
+use kit_store::frameworks::turn_writes::index_blobs;
 use kit_store::tickets::tool_write_ledger::tool_write_hashes;
-use kit_store::tool_writes::content_hash_variants;
+use kit_store::tool_writes::{content_hash_variants, is_blob};
 
 use crate::calls::{others_between, Baseline, Running};
+use crate::commits::committed_since;
 use crate::gitlinks::Gitlink;
 use crate::leads::Kind;
 use crate::tree::{self, Stamp, Tree};
@@ -44,6 +46,9 @@ pub struct Changes {
     /// Dirty for git now, and holding no text an Edit or Write left there.
     pub written: Vec<Written>,
     pub gone: Vec<Gone>,
+    /// The same for files the call also committed, so git shows them no more.
+    pub committed: Vec<Written>,
+    pub committed_gone: Vec<Gone>,
     /// Guarded files of the work store this call changed, created or removed; it names their file or folder.
     pub store: Vec<String>,
     pub gitlinks: Vec<Gitlink>,
@@ -59,6 +64,26 @@ fn millis(time: SystemTime) -> i64 {
 fn dirty(root: &str, call: &Call) -> Result<HashSet<String>, String> {
     let state = tree_state(root, &call.env)?;
     Ok(state.iter().flat_map(|changed| [Some(&changed.path), changed.from.as_ref()]).flatten().cloned().collect())
+}
+
+/// `.gitattributes` words by which a file's bytes are not the ones git stores.
+const REWRITTEN_FOR_GIT: &[&str] = &["filter", "ident", "working-tree-encoding"];
+
+/// True when the index alone shows that git has every one of these files as changed: a written one is not in it or
+/// differs from it, a gone one is in it. False leaves the question to git, for a file that equals the index can still be
+/// staged and one the index does not hold can be either.
+fn all_dirty(root: &str, written: &[String], gone: &[String], now: &Tree) -> bool {
+    let read = |rel: &str| std::fs::read(format!("{root}/{rel}"));
+    let attributes = now.keys().filter(|rel| rel.rsplit('/').next() == Some(".gitattributes"));
+    if attributes.filter_map(|rel| read(rel).ok()).any(|bytes| {
+        let text = String::from_utf8_lossy(&bytes);
+        REWRITTEN_FOR_GIT.iter().any(|word| text.contains(word))
+    }) {
+        return false;
+    }
+    let Some(blobs) = index_blobs(root, written.iter().chain(gone).map(String::as_str)) else { return false };
+    let differs = |rel: &String| blobs.get(rel.as_str()).is_none_or(|id| read(rel).is_ok_and(|bytes| !is_blob(&bytes, id)));
+    gone.iter().all(|rel| blobs.contains_key(rel.as_str())) && written.iter().all(differs)
 }
 
 /// True when the command names the file: its name, and the folder it lies in unless the call runs there.
@@ -137,9 +162,11 @@ impl Changes {
             start_ms: running.start_ms,
             written: Vec::new(),
             gone: Vec::new(),
+            committed: Vec::new(),
+            committed_gone: Vec::new(),
             store: before.store.as_ref().map(|store| compared.store(store)).unwrap_or_default(),
             gitlinks: before.links.iter().filter(|link| link.moved()).cloned().collect(),
-            registry: running.names_registry() && running.registry_now() != before.registry,
+            registry: before.registry.as_ref().is_some_and(|was| running.registry_now() != *was),
         };
         if !adopted(root) {
             return Ok(changes);
@@ -153,19 +180,29 @@ impl Changes {
         if written.is_empty() && gone.is_empty() {
             return Ok(changes);
         }
-        let dirty = dirty(root, call)?;
+        written.sort();
+        gone.sort();
+        let dirty = if all_dirty(root, &written, &gone, &now) { None } else { Some(dirty(root, call)?) };
+        let shown = |rel: &String| dirty.as_ref().is_none_or(|dirty| dirty.contains(rel));
         // A move keeps the file's size and time; an untracked file that moved leaves nothing git shows.
         let old = |rel: &String| before.files.as_ref().and_then(|files| files.get(rel)).filter(|(size, _)| *size > 0);
         let source_of = |rel: &String| gone.iter().find(|from| old(from).is_some() && old(from) == now.get(rel)).cloned();
-        written.retain(|rel| dirty.contains(rel));
-        written.sort();
-        let judged = running.kind == Kind::Unlisted && !(written.is_empty() && gone.is_empty());
+        let (written, settled): (Vec<String>, Vec<String>) = written.into_iter().partition(shown);
+        let (gone_shown, gone_settled): (Vec<String>, Vec<String>) = gone.iter().cloned().partition(shown);
+        let committed = match running.log_length.get() {
+            Some(&length) if !(settled.is_empty() && gone_settled.is_empty()) => committed_since(root, length, &call.env)?,
+            _ => HashSet::new(),
+        };
+        let of_call = |rels: Vec<String>| rels.into_iter().filter(|rel| committed.contains(rel)).collect::<Vec<_>>();
+        let (settled, gone_settled) = (of_call(settled), of_call(gone_settled));
+
+        let judged = running.kind == Kind::Unlisted && [&written, &gone_shown, &settled, &gone_settled].iter().any(|rels| !rels.is_empty());
         let codex = judged && codex::worked_in(root, running.start_ms, &call.env);
         let shared = |rel: &str| judged && (codex || compared.shared(rel, now.get(rel).copied()));
-        changes.written = written.iter().map(|rel| Written { rel: rel.clone(), from: source_of(rel), shared: shared(rel) }).collect();
-        gone.retain(|rel| dirty.contains(rel));
-        gone.sort();
-        changes.gone = gone.into_iter().map(|rel| Gone { shared: shared(&rel), rel }).collect();
+        let written_of = |rels: Vec<String>| rels.into_iter().map(|rel| Written { from: source_of(&rel), shared: shared(&rel), rel }).collect();
+        let gone_of = |rels: Vec<String>| rels.into_iter().map(|rel| Gone { shared: shared(&rel), rel }).collect();
+        (changes.written, changes.committed) = (written_of(written), written_of(settled));
+        (changes.gone, changes.committed_gone) = (gone_of(gone_shown), gone_of(gone_settled));
         Ok(changes)
     }
 }

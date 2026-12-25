@@ -63,7 +63,7 @@ fn a_file_put_in_by_a_move_is_named_and_one_moved_inside_the_repo_is_not() {
 }
 
 #[test]
-fn a_file_an_edit_or_a_commit_accounts_for_is_not_named() {
+fn a_file_an_edit_accounts_for_is_not_named() {
     let repo = Repo::new();
     let text = told(&repo, "node scratch.js", || {
         repo.write("src/b.mjs", "export const b = 9;\n");
@@ -79,15 +79,56 @@ fn a_file_an_edit_or_a_commit_accounts_for_is_not_named() {
         rewritten.write("src/a.mjs", NEW);
     });
     assert!(after_edit.contains("src/a.mjs"), "another text than the Edit's is not the Edit's");
+}
 
-    let landed = Repo::new();
+/// The commit gate judged the commit before the call wrote the file, so the commit accounts for nothing (KIT-D219).
+#[test]
+fn a_file_a_call_wrote_and_committed_is_named_and_held() {
+    let repo = Repo::new();
     let landing = || {
-        landed.write("src/a.mjs", NEW);
-        landed.commit();
+        repo.write("src/a.mjs", NEW);
+        repo.write("src/b.mjs", "export const b = 9;\n");
+        repo.record_edit("src/b.mjs");
+        repo.remove("legacy/old.mjs");
+        repo.commit();
     };
-    assert_eq!(told(&landed, "node scratch.js", landing), "");
-    let put_back = || landed.write("src/a.mjs", NEW);
-    assert_eq!(told(&landed, "node restore.js", put_back), "", "the text HEAD holds");
+    let text = told(&repo, "node scratch.js && git commit -am x", landing);
+    assert!(text.contains("src/a.mjs") && text.contains("legacy/old.mjs") && !text.contains("src/b.mjs"), "{text}");
+    assert_eq!(held(&repo), ["src/a.mjs", "legacy/old.mjs"]);
+    let put_back = || repo.write("src/a.mjs", NEW);
+    assert_eq!(told(&repo, "node restore.js", put_back), "", "the text HEAD holds");
+}
+
+#[test]
+fn what_a_moved_head_brought_in_from_others_is_not_named() {
+    let repo = Repo::new();
+    repo.git(&["checkout", "-q", "-b", "theirs"]);
+    repo.write("src/a.mjs", NEW);
+    repo.commit();
+    repo.git(&["checkout", "-q", "-"]);
+    repo.write("src/own.mjs", "export const own = 1;\n");
+    repo.commit();
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    let merged = || {
+        repo.git(&["merge", "-q", "--no-edit", "theirs"]);
+        repo.write("src/b.mjs", "export const b = 9;\n");
+        repo.commit();
+    };
+    let text = told(&repo, "node land.js", merged);
+    assert!(text.contains("src/b.mjs") && !text.contains("src/a.mjs"), "{text}");
+    assert_eq!(told(&repo, "node land.js", || repo.git(&["checkout", "-q", "theirs~1"])), "");
+    assert_eq!(told(&repo, "node land.js", || repo.git(&["cherry-pick", "theirs"])), "");
+}
+
+#[test]
+fn an_interrupted_call_ends_when_its_agent_starts_the_next_one() {
+    let repo = Repo::new();
+    repo.start(CHECK, "S2", "cargo fmt");
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    assert_eq!(told(&repo, "node scratch.js", || repo.write("src/a.mjs", NEW)), "", "the formatter may still run");
+    repo.start(CHECK, "S2", "cargo build");
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    assert!(told(&repo, "node scratch.js", || repo.write("src/b.mjs", NEW)).contains("src/b.mjs"));
 }
 
 #[test]
@@ -125,7 +166,7 @@ fn a_build_or_an_ended_call_beside_it_excuses_nothing() {
 fn a_codex_session_at_work_in_the_repo_leaves_the_writer_unknown() {
     let repo = Repo::new();
     let log = |cwd: &str| format!("{{\"timestamp\":\"2999-01-01T00:00:00.000Z\",\"payload\":{{\"cwd\":\"{cwd}\"}}}}\n");
-    repo.dir.write("codex/sessions/2026/12/24/a.jsonl", &log("/elsewhere"));
+    repo.dir.write("codex/sessions/2026/12/24/a.jsonl", &log(&format!("{}-2", repo.root())));
     assert!(!told(&repo, "node scratch.js", || repo.write("src/a.mjs", NEW)).is_empty());
     repo.dir.write("codex/sessions/2026/12/24/b.jsonl", &log(&repo.root().replace('/', "\\\\")));
     assert_eq!(told(&repo, "node scratch.js", || repo.write("src/b.mjs", NEW)), "");
@@ -192,7 +233,7 @@ fn a_call_nothing_was_noted_for_is_let_go() {
 }
 
 #[test]
-fn no_program_starts_unless_an_unexplained_file_changed_and_then_one() {
+fn no_program_starts_unless_the_index_leaves_it_open_and_then_one() {
     let repo = Repo::new();
     assert_eq!(repo.call(CHECK, "node scratch.js", || {}).1, 0);
     assert_eq!(repo.call(CHECK, "node scratch.js", || repo.write(".ai/notes.md", "x")).1, 0);
@@ -202,5 +243,19 @@ fn no_program_starts_unless_an_unexplained_file_changed_and_then_one() {
         repo.record_edit("src/b.mjs");
     };
     assert_eq!(repo.call(CHECK, "node scratch.js", edit).1, 0);
-    assert_eq!(repo.call(CHECK, "node scratch.js", || repo.write("src/a.mjs", NEW)).1, 1);
+    let changed = || {
+        repo.write("src/a.mjs", NEW);
+        repo.write("src/new.mjs", NEW);
+        repo.remove("legacy/old.mjs");
+    };
+    assert_eq!(repo.call(CHECK, "node scratch.js", changed).1, 0);
+    repo.git(&["add", "src/a.mjs"]);
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    let (answer, starts) = repo.call(CHECK, "node scratch.js", || repo.write("src/a.mjs", NEW));
+    assert!(answer.refusal.is_some_and(|text| text.contains("src/a.mjs")), "staged and not committed");
+    assert_eq!(starts, 1);
+    // A file git stores in another form than it lies in the tree.
+    let filtered = Repo::new();
+    filtered.write(".gitattributes", "*.mjs ident\n");
+    assert_eq!(filtered.call(CHECK, "node scratch.js", || filtered.write("src/a.mjs", NEW)).1, 1);
 }

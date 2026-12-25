@@ -32,9 +32,14 @@ pub trait Check: Send + Sync {
         Budget::ORDINARY
     }
 
-    /// What stands for the answer when [`Check::run`] passed its limit, `run` may still be going then, or panicked in a
-    /// check that fails closed. A check that fails
-    /// closed (hooks/lib/hook-limits.mjs) refuses here unless the unjudged call could have done no harm, and refuses when
+    /// What `run` may cost on this call. A hook that takes a dear path for few calls names them here and nowhere else,
+    /// so a run on any other call that costs too much still counts as an excess.
+    fn budget_for(&self, _call: &Call) -> Budget {
+        self.budget()
+    }
+
+    /// What stands for the answer when [`Check::run`] panicked or passed its limit; `run` may still be going then. A
+    /// check that fails closed (hooks/lib/hook-limits.mjs) refuses here unless the unjudged call could have done no harm, and refuses when
     /// this gives no answer either. Any other lets the call pass and records what it left unjudged.
     fn at_limit(&self, _call: &Call) -> Answer {
         unsettled(self.name(), self.check_id())

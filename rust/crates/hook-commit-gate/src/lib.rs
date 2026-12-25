@@ -40,8 +40,8 @@ impl Check for CommitGate {
     }
 
     /// A commit reads the index, the changed set and the pins from git; no other command starts a program.
-    fn budget(&self) -> Budget {
-        Budget { ms: 120_000, starts: 40 }
+    fn budget_for(&self, call: &Call) -> Budget {
+        if may_commit(call.payload.command()) { Budget { ms: 120_000, starts: 40 } } else { Budget::ORDINARY }
     }
 
     fn run(&self, call: &Call) -> Verdict {

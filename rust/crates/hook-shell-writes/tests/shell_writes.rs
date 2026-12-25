@@ -28,7 +28,7 @@ fn the_files_a_call_changed_are_its_sessions_and_no_others() {
         repo.write("src/b.mjs", "export const b = 9;\n");
         repo.record_edit("src/b.mjs");
     });
-    assert_eq!((answer, starts), (hook_core::Answer::pass(), 1));
+    assert_eq!((answer, starts), (hook_core::Answer::pass(), 0));
     assert_eq!(credited(&repo, "S1"), ["notes.md", "src/a.mjs"]);
     assert!(credited(&repo, "S2").is_empty());
     let turns = tree_changes::turns_of(&repo.event("PostToolUse", "S1", "x", ""));
@@ -118,5 +118,5 @@ fn both_hooks_of_an_event_share_one_comparison() {
         lanes.map(|lane| lane.join().unwrap())
     });
     assert!(!answers[0].is_refusal() && answers[1].is_refusal());
-    assert_eq!(call.env.starts() + call.env.shared_starts(), 1);
+    assert_eq!(call.env.starts() + call.env.shared_starts(), 0);
 }

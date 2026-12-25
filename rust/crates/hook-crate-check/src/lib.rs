@@ -222,6 +222,15 @@ impl Watch<'_> {
     }
 }
 
+/// A subagent's first stop, or a command that may compile, land or read a run.
+fn concerns(call: &Call) -> bool {
+    if call.event() == Event::SubagentStop {
+        return !call.payload.stop_hook_active() && !call.agent().is_empty();
+    }
+    let command = call.payload.command().to_ascii_lowercase();
+    ["cargo", "builds", "land-patch"].iter().any(|word| command.contains(word))
+}
+
 impl Check for CrateCheck {
     fn name(&self) -> &'static str {
         CHECK_ID
@@ -233,23 +242,16 @@ impl Check for CrateCheck {
 
     /// A finished compile asks cargo for the crates it covered and git for the checkouts; every other call starts
     /// nothing.
-    fn budget(&self) -> Budget {
-        Budget { ms: 5000, starts: 4 }
+    fn budget_for(&self, call: &Call) -> Budget {
+        if concerns(call) { Budget { ms: 5000, starts: 4 } } else { Budget::ORDINARY }
     }
 
     fn run(&self, call: &Call) -> Verdict {
+        if !concerns(call) {
+            return Ok(Answer::pass());
+        }
         let stopping = call.event() == Event::SubagentStop;
         let command = call.payload.command();
-        if stopping {
-            if call.payload.stop_hook_active() || call.agent().is_empty() {
-                return Ok(Answer::pass());
-            }
-        } else {
-            let lower = command.to_ascii_lowercase();
-            if !["cargo", "builds", "land-patch"].iter().any(|word| lower.contains(word)) {
-                return Ok(Answer::pass());
-            }
-        }
         let session = call.payload.session_id();
         if session.is_empty() || !call.adopted() {
             return Ok(Answer::pass());

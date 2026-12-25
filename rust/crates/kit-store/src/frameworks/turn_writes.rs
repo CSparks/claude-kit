@@ -29,16 +29,23 @@ pub(crate) fn head_of(root: &str, env: &Env) -> String {
 const ID_BEFORE_PATH: usize = 22;
 const ID_BYTES: usize = 20;
 
-/// The blob id the index of `root` records for `rel`, as hex; `Some(None)` when it lists no such path, `None` when only
-/// git can read that index. An entry with extended flags yields an id no file has.
-pub(crate) fn index_blob(root: &str, rel: &str) -> Option<Option<String>> {
+/// The blob ids the index of `root` records for those of `rels` it lists, as hex; `None` when only git can read that
+/// index. An entry with extended flags yields an id no file has.
+pub fn index_blobs<'a>(root: &str, rels: impl IntoIterator<Item = &'a str>) -> Option<HashMap<&'a str, String>> {
     let index = index_file(root)?;
-    let Ok(bytes) = std::fs::read(&index) else { return (!Path::new(&index).exists()).then_some(None) };
-    let paths = tracked_paths(&bytes)?;
-    Some(paths.iter().find(|path| **path == rel.as_bytes()).map(|path| {
+    let Ok(bytes) = std::fs::read(&index) else { return (!Path::new(&index).exists()).then(HashMap::new) };
+    let wanted: HashMap<&[u8], &str> = rels.into_iter().map(|rel| (rel.as_bytes(), rel)).collect();
+    let listed = tracked_paths(&bytes)?.into_iter().filter_map(|path| Some((path, *wanted.get(path)?)));
+    let id = |path: &[u8]| {
         let at = path.as_ptr() as usize - bytes.as_ptr() as usize - ID_BEFORE_PATH;
         bytes[at..at + ID_BYTES].iter().map(|byte| format!("{byte:02x}")).collect()
-    }))
+    };
+    Some(listed.map(|(path, rel)| (rel, id(path))).collect())
+}
+
+/// The blob id of one path; `Some(None)` when the index does not list it.
+pub(crate) fn index_blob(root: &str, rel: &str) -> Option<Option<String>> {
+    index_blobs(root, [rel]).map(|mut blobs| blobs.remove(rel))
 }
 
 /// Repo-relative with `/`, the shape `git diff --cached --name-only` prints; empty when the file is in no repo. The repo

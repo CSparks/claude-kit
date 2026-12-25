@@ -32,7 +32,13 @@ fn wrote_since(log: &Path, root: &str, since_ms: i64) -> bool {
     let size = file.metadata().map_or(0, |meta| meta.len());
     let tail = part(&mut file, SeekFrom::Start(size.saturating_sub(PART_BYTES)));
     let last = tail.rfind(STAMP).and_then(|at| tail[at + STAMP.len()..].split('"').next()).and_then(date_parse);
-    last.is_some_and(|at| at as i64 >= since_ms) && part(&mut file, SeekFrom::Start(0)).replace("\\\\", "/").to_lowercase().contains(&root.to_lowercase())
+    last.is_some_and(|at| at as i64 >= since_ms) && names(&part(&mut file, SeekFrom::Start(0)).replace("\\\\", "/").to_lowercase(), &root.to_lowercase())
+}
+
+/// True when `text` holds the folder `root` or a path in it, and not only another folder whose name starts the same.
+fn names(text: &str, root: &str) -> bool {
+    let ends = |rest: &str| !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    text.match_indices(root).any(|(at, _)| ends(&text[at + root.len()..]))
 }
 
 pub(crate) fn worked_in(root: &str, since_ms: i64, env: &Env) -> bool {

@@ -11,5 +11,6 @@ kit-shell.workspace = true
 kit-store.workspace = true
 
 [dev-dependencies]
+hook-commit-gate = { path = "../hook-commit-gate" }
 kit-base.workspace = true
 serde_json.workspace = true

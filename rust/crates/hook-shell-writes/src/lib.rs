@@ -62,7 +62,7 @@ impl Check for ShellWrites {
     }
 
     fn budget(&self) -> Budget {
-        // After a call that changed files, the event's one `git status`.
+        // After a call that left a file as the index holds it, the event's one `git status`.
         Budget { ms: 150, starts: 1 }
     }
 

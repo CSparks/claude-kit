@@ -59,6 +59,8 @@ const SHELLS: &[&str] = &["bash", "sh", "zsh", "pwsh", "powershell"];
 /// Endings of the files a run's own output goes to.
 const LOG_ENDINGS: &[&str] = &[".err", ".log", ".out", ".txt"];
 
+const SCRIPT_ENDINGS: &[&str] = &[".bat", ".cjs", ".cmd", ".js", ".mjs", ".pl", ".ps1", ".py", ".rb", ".sh", ".ts"];
+
 /// Where the line runs, for the paths it names.
 #[derive(Clone, Copy, Debug)]
 pub struct Place<'a> {
@@ -100,8 +102,9 @@ fn lead_of(words: &[String]) -> Option<(String, &[String])> {
             wrapped = true;
             continue;
         }
-        // A program the project built.
-        let built = word.replace('\\', "/").split('/').any(|part| matches!(part, "target" | "build"));
+        // A program the project built. A script there was written, not built, and can do anything.
+        let script = SCRIPT_ENDINGS.iter().any(|ending| word.to_lowercase().ends_with(ending));
+        let built = !script && word.replace('\\', "/").split('/').any(|part| matches!(part, "target" | "build"));
         return Some((if built { "make".to_string() } else { name }, &words[at + 1..]));
     }
     None
@@ -237,6 +240,7 @@ mod tests {
             "node hooks/x.test.mjs",
             "git add a && git commit -F /tmp/m.txt",
             "./target/debug/game.exe --probe | tee /tmp/x.log",
+            "./build/tests/unit-1.2 && ../target/release/tool",
             "builds --run \"cargo test -p x\"",
         ]);
     }
@@ -250,6 +254,8 @@ mod tests {
     fn anything_else_is_compared() {
         all(Kind::Unlisted, &[
             "sed -i s/a/b/ src/a.mjs",
+            "./build/gen.sh",
+            "target\\tools\\gen.PY --all",
             "sed -ni 1p src/a.mjs",
             "(sed --in-place s/a/b/ src/a.mjs)",
             "cat src/b.mjs 2>/dev/null | head -1 > src/a.mjs",

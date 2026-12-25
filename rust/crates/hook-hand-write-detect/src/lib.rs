@@ -10,7 +10,7 @@ use kit_shell::source_path::is_source_path;
 use kit_store::block_triage::triage_footer;
 use kit_store::config::legacy_dir;
 use kit_store::exclusions::{exclude_footer, path_excluded};
-use kit_store::frameworks::hand_writes::{add_hand_writes, hold_remedy, snapshot_slot};
+use kit_store::frameworks::hand_writes::{add_hand_writes, hold_remedy};
 use tree_changes::{Changes, Kind};
 
 pub const CHECK: &dyn Check = &HandWriteDetect;
@@ -56,9 +56,11 @@ fn findings(changes: &Changes, call: &Call) -> Vec<Finding> {
             found.push(Finding { check, title, files, remedy });
         }
     };
-    // A file that only moved holds text that was judged where it lay.
-    let own = || changes.written.iter().filter(|file| changes.kind == Kind::Unlisted && !file.shared && file.from.is_none()).map(|file| &file.rel);
-    let gone = changes.gone.iter().filter(|file| changes.kind == Kind::Unlisted && !file.shared).map(|file| &file.rel);
+    // A file that only moved holds text that was judged where it lay. One the call also committed is named like any other:
+    // the commit was judged before the call wrote it.
+    let written = || changes.written.iter().chain(&changes.committed);
+    let own = || written().filter(|file| changes.kind == Kind::Unlisted && !file.shared && file.from.is_none()).map(|file| &file.rel);
+    let gone = changes.gone.iter().chain(&changes.committed_gone).filter(|file| changes.kind == Kind::Unlisted && !file.shared).map(|file| &file.rel);
     add(
         SOURCE,
         "source by hand",
@@ -91,7 +93,7 @@ fn findings(changes: &Changes, call: &Call) -> Vec<Finding> {
 
 fn hold(call: &Call, changes: &Changes, found: &[Finding]) {
     let session = call.payload.session_id();
-    let owner = format!("{}:{}", snapshot_slot(session, call.payload.tool_use_id()), std::process::id());
+    let owner = format!("{}:{}", tree_changes::slot_of(call), std::process::id());
     for finding in found.iter().filter(|finding| matches!(finding.check, SOURCE | LEGACY)) {
         add_hand_writes(&tree_changes::turns_of(call), &changes.root, session, &finding.files, call.clock.now_ms, &owner);
     }
@@ -107,7 +109,7 @@ impl Check for HandWriteDetect {
     }
 
     fn budget(&self) -> Budget {
-        // After a call that left a changed file nothing accounts for, the event's one `git status`.
+        // After a call that left a file as the index holds it, the event's one `git status`.
         Budget { ms: 150, starts: 1 }
     }
 
@@ -116,20 +118,31 @@ impl Check for HandWriteDetect {
             tree_changes::before(call);
             return Ok(Answer::pass());
         }
-        let Some(changes) = tree_changes::after(call)? else { return Ok(Answer::pass()) };
+        let changes = tree_changes::after(call).inspect_err(|_| {
+            tree_changes::leave_unjudged(call);
+        })?;
+        let Some(changes) = changes else { return Ok(Answer::pass()) };
         let found = findings(&changes, call);
-        let Some(first) = found.first() else { return Ok(Answer::pass()) };
         hold(call, &changes, &found);
+        tree_changes::judged(call);
+        let Some(first) = found.first() else { return Ok(Answer::pass()) };
         let footer = if first.check == REGISTRY { triage_footer(&call.transcript()) } else { exclude_footer(first.check, &call.transcript()) };
         Ok(Answer::refuse(found.iter().map(Finding::text).collect::<String>() + &footer))
     }
 
-    /// The call is not stopped for a listing that took too long; after it, the agent is told nothing was compared.
+    /// The call is not stopped for a listing that took too long. After it the commit holds what the call may have
+    /// written, until the comparison that still runs is done.
     fn at_limit(&self, call: &Call) -> Answer {
         if call.event() == Event::PreToolUse {
+            tree_changes::before_is_late(call);
             return Answer::pass();
         }
-        Answer::pass().context(format!("The files this shell call changed were not compared: the check ran out of time (check-id {SOURCE})."))
+        let held = if tree_changes::leave_unjudged(call) {
+            " Until they are, a commit is refused that holds a source file no Edit or Write saved since."
+        } else {
+            ""
+        };
+        Answer::pass().context(format!("The files this shell call changed were not compared yet: the check ran out of time or crashed (check-id {SOURCE}).{held}"))
     }
 
     fn call_refused(&self, call: &Call) {

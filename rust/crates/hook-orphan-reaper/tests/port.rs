@@ -72,7 +72,7 @@ fn a_sweep_ends_the_trees_leaf_first_and_reports_them() {
     // No kit folder, so the bug filing finds no script to run.
     let sweep = Sweep { env, kit_root: dir.path("nokit"), cwd: dir.path(""), root: dir.path(""), now_ms: NOW };
     let mut ended = Vec::new();
-    // This process sits under a runaway and is spared; started after "now", it shows a clock the table is not on.
+    // This process sits under a runaway, and both are spared; started after "now", it shows a clock the table is not on.
     let with_me = |age_min: f64| {
         let mut rows = table();
         rows.push(process(std::process::id(), 20, "python.exe", age_min, 0.9, "python x"));
@@ -87,9 +87,43 @@ fn a_sweep_ends_the_trees_leaf_first_and_reports_them() {
         ended.push(p.pid);
         true
     });
-    assert_eq!(ended, [20, 22, 21, 30]);
+    assert_eq!(ended, [22, 21, 30]);
     let report = std::fs::read_to_string(dir.path("state/orphan-reaper.report")).expect("a report");
-    assert_eq!(report, "runaway-process: ended 3 runaway process tree(s) (python/node) left by Bash-tool shells\n");
+    assert_eq!(report, "runaway-process: ended 2 runaway process tree(s) (python/node) left by Bash-tool shells\n");
+}
+
+#[test]
+fn the_service_what_started_it_and_every_claude_are_spared_inside_a_tree_that_ends() {
+    let dir = TempDir::new("reap-own");
+    let mut env = Env::default();
+    env.set("CLAUDE_KIT_REAP_STAMP_DIR", &dir.path("state"));
+    let sweep = Sweep { env, kit_root: dir.path("nokit"), cwd: dir.path(""), root: dir.path(""), now_ms: NOW };
+    let me = std::process::id();
+    // A runaway holds a claude with a hot child, and a shell that started the service, which has a hot child of its own.
+    let mut rows = vec![
+        process(11, 10, "bash.exe", 60.0, 0.0, SHELL),
+        process(20, 11, "python.exe", 30.0, 0.9, "python run.py"),
+        process(21, 20, "claude.exe", 30.0, 0.9, "claude"),
+        process(22, 21, "python.exe", 30.0, 0.9, "python of-claude.py"),
+        process(23, 20, "bash.exe", 30.0, 0.9, "bash start.sh"),
+        process(me, 23, "hook-service.exe", 25.0, 0.9, "hook-service"),
+        process(24, me, "python.exe", 20.0, 0.9, "python below.py"),
+        process(25, 20, "sh.exe", 20.0, 0.9, "sh spin"),
+        process(40, 2, "tail.exe", 20.0, 0.0, "tail -f"),
+    ];
+    let sweep_of = |rows: &[Proc]| {
+        let mut ended = Vec::new();
+        run_sweep(&sweep, rows, &mut |p| {
+            ended.push(p.pid);
+            true
+        });
+        ended.retain(|pid| *pid != 40);
+        ended
+    };
+    assert_eq!(sweep_of(&rows), [25, 24], "20 and 23 are above the service");
+    // The shell that started the service has exited, so the runaway is no longer above it.
+    rows.retain(|p| p.pid != 23);
+    assert_eq!(sweep_of(&rows), [25, 20]);
 }
 
 #[test]

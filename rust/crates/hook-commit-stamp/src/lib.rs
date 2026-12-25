@@ -71,6 +71,10 @@ fn ticket_file(call: &Call, root: &str, id: &str) -> Result<Option<String>, cach
     Ok(files.into_iter().find(|file| Path::new(file).is_file()))
 }
 
+fn may_commit(command: &str) -> bool {
+    command.to_ascii_lowercase().contains("commit")
+}
+
 impl Check for CommitStamp {
     fn name(&self) -> &'static str {
         HOOK
@@ -80,14 +84,14 @@ impl Check for CommitStamp {
         "landed-stamp"
     }
 
-    fn budget(&self) -> Budget {
-        // A commit starts one `git log`; every other call starts nothing.
-        Budget { ms: 1000, starts: 1 }
+    /// A commit starts one `git log`; every other call starts nothing.
+    fn budget_for(&self, call: &Call) -> Budget {
+        if may_commit(call.payload.command()) { Budget { ms: 1000, starts: 1 } } else { Budget::ORDINARY }
     }
 
     fn run(&self, call: &Call) -> Verdict {
         let command = call.payload.command();
-        if !command.to_ascii_lowercase().contains("commit") {
+        if !may_commit(command) {
             return Ok(Answer::pass());
         }
         let shell = shell_of_tool(call.payload.tool_name());

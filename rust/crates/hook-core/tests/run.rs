@@ -155,6 +155,36 @@ fn a_panic_costs_only_the_check_that_panicked() {
     assert!(home.shapes().is_empty(), "its ticket is no part of the answer");
 }
 
+/// Panics, and settles its call as a check past its limit does.
+struct Settles;
+
+impl Check for Settles {
+    fn name(&self) -> &'static str {
+        "dispatch-guard"
+    }
+
+    fn check_id(&self) -> &'static str {
+        "settles"
+    }
+
+    fn run(&self, _call: &Call) -> Verdict {
+        panic!("lost")
+    }
+
+    fn at_limit(&self, call: &Call) -> Answer {
+        Answer::refuse(format!("{} was not judged", call.payload.tool_name()))
+    }
+}
+
+#[test]
+fn a_check_that_panicked_settles_its_call_as_one_past_its_limit_does() {
+    static KEPT: Fake = fake("dispatch-label", |_| Ok(Answer::pass()));
+    let home = Home::new();
+    let agent = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Agent" });
+    let outcome = home.answer(&runner(&[&Settles, &KEPT]), home.call(agent)).unwrap();
+    assert_eq!((outcome.status, outcome.stderr.as_str()), (2, "Agent was not judged"));
+}
+
 /// A runner in which `one` does its work and every other hook and rider of the event passes.
 fn runner_of_all(event: Event, tool: &str, one: &'static dyn Check) -> Runner {
     let mut checks = vec![one];

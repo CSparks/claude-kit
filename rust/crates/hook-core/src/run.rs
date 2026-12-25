@@ -10,7 +10,6 @@ use kit_base::excluded_trees;
 use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
-use kit_store::hook_limits::fails_closed;
 use kit_store::registry;
 use regex::Regex;
 use serde_json::json;
@@ -22,7 +21,7 @@ use crate::check::{script_of, unsettled, Check, Verdict};
 use crate::heartbeat;
 use crate::lanes::{self, ms_since, Ended, Lane, Lead};
 use crate::merge::{merge, Row};
-use crate::outcome::{outcome_of, Filer, Outcome, CRASHED, REFUSED};
+use crate::outcome::{outcome_of, Filer, Outcome, REFUSED};
 use crate::payload::Event;
 use crate::riders;
 use crate::runs::{Did, Failure, FailureCause, Run, SHARED_FACTS, WHOLE_EVENT};
@@ -192,24 +191,20 @@ impl Runner {
         let did = result.as_ref().ok().map(Did::of);
         let (outcome, failure) = self.settle(check, result, limit, call, file);
         let did = did.unwrap_or(if outcome.status == REFUSED { Did::Refused } else { Did::Warned });
-        let run = Run { hook: check.name(), ms, starts, budget: check.budget(), did };
+        let run = Run { hook: check.name(), ms, starts, budget: check.budget_for(call), did };
         Ran { row: Row { hook: check.name().to_string(), rider, outcome }, run, failure }
     }
 
     fn settle(&self, check: &'static dyn Check, ended: Result<Verdict, Unanswered>, limit: Duration, call: &Call, file: Filer) -> (Outcome, Option<(FailureCause, String)>) {
         match ended {
             Ok(verdict) => (outcome_of(check, verdict, call, file), None),
-            Err(Unanswered::Crashed(why)) if fails_closed(&script_of(check.name())) => {
-                let outcome = self.at_limit(check, &format!("{} crashed: {why}", script_of(check.name())), call, file);
-                (outcome, Some((FailureCause::Crash, why)))
-            }
             Err(Unanswered::Crashed(why)) => {
-                let outcome = Outcome { status: CRASHED, stdout: String::new(), stderr: format!("{}: {why}\n", script_of(check.name())) };
+                let outcome = self.at_limit(check, &format!("{} crashed: {why}", script_of(check.name())), call, file);
                 (outcome, Some((FailureCause::Crash, why)))
             }
             Err(Unanswered::TimedOut) => {
                 let what = format!("{} passed its {} ms limit", script_of(check.name()), limit.as_millis());
-                (self.at_limit(check, &what, call, file), Some((FailureCause::TimeLimit, what)))
+                (self.at_limit(check, &format!("{what} and was left behind"), call, file), Some((FailureCause::TimeLimit, what)))
             }
         }
     }
@@ -222,7 +217,7 @@ impl Runner {
         let closed = answer.is_refusal();
         let mut outcome = outcome_of(check, Ok(answer), call, file);
         if !closed {
-            outcome.stderr.push_str(&format!("hook service: {what} and was left behind; {FAILING_OPEN}\n"));
+            outcome.stderr.push_str(&format!("hook service: {what}; {FAILING_OPEN}\n"));
         }
         outcome
     }

@@ -100,15 +100,20 @@ fn blob_id(bytes: &[u8]) -> String {
     hash_of(&object)
 }
 
-/// Whether the file holds what is committed, read from files: its bytes, as they are or with LF endings, are the blob
-/// the index lists, in a repo with a commit. A change staged and not committed reads as committed, since HEAD's text is
+/// True when git stores `bytes`, as they are or with LF endings, as the blob `id`.
+pub fn is_blob(bytes: &[u8], id: &str) -> bool {
+    id == blob_id(bytes) || id == blob_id(to_lf(&String::from_utf8_lossy(bytes)).as_bytes())
+}
+
+/// Whether the file holds what is committed, read from files: its bytes are the blob the index lists, in a repo with a
+/// commit. A change staged and not committed reads as committed, since HEAD's text is
 /// in git's packed objects. Git is asked only about an index this cannot read.
 fn committed_and_clean(root: &str, rel: &str, bytes: &[u8], env: &Env) -> bool {
     if head_of(root, env).is_empty() {
         return false;
     }
     match index_blob(root, rel) {
-        Some(listed) => listed.is_some_and(|id| id == blob_id(bytes) || id == blob_id(to_lf(&String::from_utf8_lossy(bytes)).as_bytes())),
+        Some(listed) => listed.is_some_and(|id| is_blob(bytes, &id)),
         None => git_try(&["ls-files", "--error-unmatch", "--", rel], root, env).ok && git_try(&["diff", "--quiet", "HEAD", "--", rel], root, env).ok,
     }
 }

@@ -1,5 +1,6 @@
 //! The shell calls of every session that can write, from their start until no call they overlapped can still run.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use hook_core::Call;
@@ -9,6 +10,7 @@ use kit_base::paths::{adopted, git_root};
 use kit_base::Env;
 use kit_store::registry::registry_path;
 
+use crate::commits::log_length;
 use crate::compare::Changes;
 use crate::gitlinks::{gitlinks, Gitlink};
 use crate::leads::{kind_of, Kind, Place};
@@ -30,12 +32,15 @@ pub(crate) struct Baseline {
     /// Listed only for a call that names the store.
     pub store: Option<Arc<Tree>>,
     pub links: Vec<Gitlink>,
-    pub registry: Option<Vec<u8>>,
+    /// Read only for a call that names it; the inner `None` is a file that was not there.
+    pub registry: Option<Option<Vec<u8>>>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Running {
     session: String,
+    /// "" for the main thread.
+    agent: String,
     id: String,
     /// "" outside a repo.
     pub root: String,
@@ -47,8 +52,14 @@ pub(crate) struct Running {
     background: bool,
     end_ms: OnceLock<i64>,
     registry: String,
+    /// How long HEAD's log was before the call.
+    pub log_length: OnceLock<u64>,
     baseline: OnceLock<Mutex<Baseline>>,
+    /// The call began before its listing was done, so the listing can hold what the call wrote.
+    listed_late: AtomicBool,
     changes: OnceLock<Result<Arc<Changes>, String>>,
+    left_unjudged: AtomicBool,
+    judged: AtomicBool,
 }
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -75,9 +86,12 @@ impl Running {
     /// Lists what stands before the call; the second hook to ask waits for the first.
     pub fn list(&self, env: &Env) {
         self.baseline.get_or_init(|| {
+            if self.kind == Kind::Unlisted {
+                self.log_length.get_or_init(|| log_length(&self.root));
+            }
             let mut before = Baseline::default();
             if self.names_registry() {
-                before.registry = self.registry_now();
+                before.registry = Some(self.registry_now());
             }
             if self.kind > Kind::Builder && !self.root.is_empty() {
                 before.links = gitlinks(&self.root, env);
@@ -96,10 +110,32 @@ impl Running {
 
     pub fn changes(&self, call: &Call) -> Result<Arc<Changes>, String> {
         let compared = self.changes.get_or_init(|| {
-            let before = self.baseline.get().map(|held| std::mem::take(&mut *lock(held))).unwrap_or_default();
+            let held = self.baseline.get().filter(|_| !self.listed_late.load(Ordering::SeqCst));
+            let before = held.map(|held| std::mem::take(&mut *lock(held))).unwrap_or_default();
             Changes::of(self, &before, call).map(Arc::new)
         });
         compared.clone()
+    }
+
+    pub fn list_is_late(&self) {
+        self.listed_late.store(true, Ordering::SeqCst);
+    }
+
+    /// `leave` notes that nobody judged the call, `lift` takes the note back. They may run beside each other in any
+    /// order, and a judged call ends without the note: each side says what it did before it looks at the other.
+    pub fn leave_unjudged(&self, leave: impl FnOnce(), lift: impl FnOnce()) {
+        self.left_unjudged.store(true, Ordering::SeqCst);
+        leave();
+        if self.judged.load(Ordering::SeqCst) {
+            lift();
+        }
+    }
+
+    pub fn judge(&self, lift: impl FnOnce()) {
+        self.judged.store(true, Ordering::SeqCst);
+        if self.left_unjudged.load(Ordering::SeqCst) {
+            lift();
+        }
     }
 }
 
@@ -121,6 +157,7 @@ pub(crate) fn begin(call: &Call) -> Option<Arc<Running>> {
     let dir = if is_local(call.work_dir(), Style::native()) { call.work_dir() } else { "" };
     let new = Running {
         session: call.payload.session_id().to_string(),
+        agent: call.agent(),
         id: call.payload.tool_use_id().to_string(),
         root: if dir.is_empty() { String::new() } else { git_root(dir, &call.env) },
         dir: jspath::slashed(dir),
@@ -130,8 +167,12 @@ pub(crate) fn begin(call: &Call) -> Option<Arc<Running>> {
         background: call.payload.tool_input().get("run_in_background").is_some_and(|flag| flag == true),
         end_ms: OnceLock::new(),
         registry: registry_path(&call.env),
+        log_length: OnceLock::new(),
         baseline: OnceLock::new(),
+        listed_late: AtomicBool::new(false),
         changes: OnceLock::new(),
+        left_unjudged: AtomicBool::new(false),
+        judged: AtomicBool::new(false),
     };
     if new.root.is_empty() && !new.names_registry() {
         return None;
@@ -141,12 +182,20 @@ pub(crate) fn begin(call: &Call) -> Option<Arc<Running>> {
     if let Some(first) = calls.iter().find(|running| running.is(call)) {
         return Some(Arc::clone(first));
     }
+    // An agent has one foreground call that can write at a time, so an earlier one with no end was interrupted.
+    for earlier in calls.iter().filter(|running| !running.background && running.session == new.session && running.agent == new.agent) {
+        earlier.end_ms.get_or_init(|| new.start_ms);
+    }
     calls.push(Arc::new(new));
     calls.last().cloned()
 }
 
+pub(crate) fn known(call: &Call) -> Option<Arc<Running>> {
+    lock(&CALLS).iter().find(|running| running.is(call)).cloned()
+}
+
 pub(crate) fn end(call: &Call) -> Option<Arc<Running>> {
-    let found = lock(&CALLS).iter().find(|running| running.is(call)).cloned()?;
+    let found = known(call)?;
     found.end_ms.get_or_init(|| call.clock.now_ms);
     Some(found)
 }
