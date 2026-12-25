@@ -4,7 +4,7 @@
 // Run: node hooks/rules-start.test.mjs
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ENV, HOOKS, adopted, cleanup, reporter, tmpDir } from './test-harness.mjs';
 import { WIRING_TABLE } from './wiring-table.mjs';
@@ -17,7 +17,8 @@ const block = ruleBlockText();
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
 const copies = (text) => text.split(RULE_BLOCK_TITLE).length - 1;
 
-const START = WIRING_TABLE.filter((w) => w.event === 'SessionStart');
+// A hook that Rust alone has is no script.
+const START = WIRING_TABLE.filter((w) => w.event === 'SessionStart' && existsSync(join(HOOKS, w.script)));
 // Each hook the wiring runs for `source`: [script, ...flags].
 const registered = (source) => START.filter((w) => !w.matcher || w.matcher === source).map((w) => [w.script, ...w.args]);
 
