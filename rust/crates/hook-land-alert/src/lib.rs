@@ -2,6 +2,8 @@
 //! reply says what landed and what can be tried, and until each open bug on the changed code is fixed or waived.
 
 mod bugs;
+mod evidence;
+mod handoff;
 mod reflog;
 
 use std::sync::LazyLock;
@@ -16,6 +18,7 @@ use hook_reply_rules::turn_transcript::turn_start_of;
 use kit_base::jstext;
 use kit_store::block_triage::triage_footer;
 use kit_base::gate_dry_flag::is_gate_dry_run;
+use kit_store::cache::{say_once, Unavailable};
 use kit_store::git_state::remote_commit_url;
 use kit_store::turn_state::{state_dir, TurnStore};
 use regex::Regex;
@@ -70,16 +73,16 @@ fn waived_in(reply: &str, id: &str) -> bool {
 }
 
 /// The open bugs the reply neither waives nor handles, each with why it still stands.
-fn unwaived(call: &Call, root: &str, landed: &[Commit], reply: &str) -> Vec<(OpenBug, Blocking)> {
+fn unwaived(call: &Call, root: &str, landed: &[Commit], reply: &str) -> Result<Vec<(OpenBug, Blocking)>, Unavailable> {
     let shas: Vec<&str> = landed.iter().map(|c| c.sha.as_str()).collect();
     let subjects = landed.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>().join(" ");
-    let found = open_bugs(call, root, &shas).into_iter().filter(|bug| !waived_in(reply, &bug.id));
-    found
+    let found = open_bugs(call, root, &shas)?.into_iter().filter(|bug| !waived_in(reply, &bug.id));
+    Ok(found
         .filter_map(|bug| {
             let why = still_blocking(reply, &Bug { id: &bug.id, title: &bug.title, matched: &bug.matched }, &subjects)?;
             Some((bug, why))
         })
-        .collect()
+        .collect())
 }
 
 struct Alert<'a> {
@@ -173,7 +176,11 @@ impl Check for LandAlert {
         let reply = if jstext::trim(carried).is_empty() { turn.last_assistant.clone().unwrap_or_default() } else { carried.to_string() };
         let has_landing = says(&LANDED_RECEIPT, &reply) || !named_in_reply(landed.clone(), &reply).is_empty();
         let has_test = says(&TEST_RECEIPT, &reply) || has_uat_line(&reply);
-        let bugs = unwaived(call, &root, &landed, &reply);
+        // The alert still goes out when the bugs cannot be looked up, and says so once.
+        let (bugs, unchecked) = match unwaived(call, &root, &landed, &reply) {
+            Ok(bugs) => (bugs, None),
+            Err(why) => (Vec::new(), say_once(&call.env, field(call, "session_id"), &why)),
+        };
         let listed: Vec<&str> = landed.iter().map(|c| c.sha.as_str()).collect();
         let listing = json!({ "alerted": marker, "listed": listed, "turnStartMs": turn.turn_start_ms, "at": call.clock.now_ms });
         let satisfied = has_landing && has_test && bugs.is_empty();
@@ -184,11 +191,12 @@ impl Check for LandAlert {
         if satisfied || bugs.is_empty() || !has_landing || !has_test {
             turns.write(&root, &listing, LAND_SLOT);
         }
+        let said = unchecked.unwrap_or_default();
         if satisfied {
-            return Ok(Answer::pass());
+            return Ok(Answer::pass().note(&said));
         }
         let alert = Alert { root: &root, landed: &landed, pushed, has_landing, has_test, bugs: &bugs };
-        Ok(Answer::refuse(format!("{}{}", render(call, &alert), triage_footer(&call.transcript()))))
+        Ok(Answer::refuse(format!("{}{}", render(call, &alert), triage_footer(&call.transcript()))).note(&said))
     }
 }
 

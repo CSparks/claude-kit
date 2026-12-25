@@ -21,14 +21,16 @@ fn agreed(rows: &[serde_json::Value]) -> i32 {
         |side| json!({ "hook_event_name": "Stop", "session_id": "parity", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir) }),
     );
     if let Err(why) = &report.verdict {
-        assert!(why.contains("differs: state/"), "{why}");
+        assert!(why.contains("differs: state/") || why.contains("differs: kit.sqlite"), "{why}");
     }
+    assert_eq!(report.rust.status, report.javascript.status, "{:?}", report.rust);
     report.javascript.status
 }
 
 /// A commit dated after the fixture's prompt.
 fn landed(side: &Side) {
     committed(side, "2026-06-15T09:00:05Z");
+    stop_fixture::hydrate(side, &side.repo);
 }
 
 fn committed(side: &Side, date: &str) {
@@ -79,6 +81,33 @@ fn one_landing_is_alerted_once() {
     landed(&side);
     assert!(call(&side).run(CHECK).expect("a verdict").is_refusal());
     assert!(!call(&side).run(CHECK).expect("a verdict").is_refusal());
+}
+
+/// An open urgent bug whose `files:` list names the landed file, and the database holding it.
+fn with_bug(side: &Side) {
+    side.write(
+        "repo/.ai/tickets/KIT-T7-counter.md",
+        "---\nid: KIT-T7\ntitle: Counter crashes at zero\ntype: bug\nstatus: todo\npriority: high\nfiles: [src/a.rs]\n---\n",
+    );
+    landed(side);
+}
+
+#[test]
+fn an_open_bug_on_the_landed_file_is_named_as_the_javascript_names_it() {
+    let reply = "Landed. UAT: run the counter and read it.";
+    let report = hook_parity::compare(
+        CHECK,
+        |side| {
+            side.write("t.jsonl", &jsonl(&[user("go"), assistant(reply)]));
+            with_bug(side);
+        },
+        |side| json!({ "hook_event_name": "Stop", "session_id": "parity", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir) }),
+    );
+    if let Err(why) = &report.verdict {
+        assert!(why.contains("differs: state/") || why.contains("kit.sqlite"), "{why}");
+    }
+    assert_eq!((report.javascript.status, report.rust.status), (2, 2), "{:?}", report.rust);
+    assert!(report.rust.stderr.contains("OPEN BUG on this landing: KIT-T7"), "{:?}", report.rust);
 }
 
 #[test]
