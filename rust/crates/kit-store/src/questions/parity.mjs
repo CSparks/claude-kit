@@ -9,7 +9,6 @@ import { billOfWorkLines, openNotice, kitTicketNotice } from '../../../../../hoo
 import { optionStems, foldedStems, groundingMisses } from '../../../../../hooks/lib/question-grounding.mjs';
 import { GENERIC_STEMS } from '../../../../../hooks/lib/generic-stems.mjs';
 import { askedEntries, resolutionText, questionText, isOpenQuestion, questionMatches, stampAsk } from '../../../../../scripts/question-asks.mjs';
-import { retiredFrom, staleCitations } from '../../../../../scripts/contract-rules/superseded-citations.mjs';
 import { openingOk, uatStatus, orientLine, dueLine, stopCheck } from '../../../../../hooks/lib/uat-day.mjs';
 import { questionsKey, summaryShownAsText, shownNote, recordSummary } from '../../../../../hooks/lib/summary-drafts.mjs';
 import { orphanLines, projectSlug } from '../../../../../hooks/orphan-shells.mjs';
@@ -33,10 +32,6 @@ const cases = {
   grounding: (docs, questions, cited) => groundingMisses(docs, questions, cited),
   asks: (text, asked, id) => [askedEntries(text), resolutionText(text), questionText(text), isOpenQuestion(text), questionMatches(asked, text, id)],
   stampAsk: (text, session, now) => stampAsk(text, session, now),
-  stale: (entries, text, exempt) => {
-    const retired = retiredFrom(entries);
-    return [[...retired], staleCitations(text, retired, Object.fromEntries(exempt.map((id) => [id, 'kept'])))];
-  },
   opening: (reply) => openingOk(reply),
   uat: (root, now) => {
     const s = uatStatus(root, now);

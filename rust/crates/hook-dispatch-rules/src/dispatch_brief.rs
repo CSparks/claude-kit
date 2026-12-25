@@ -42,7 +42,7 @@ pub fn brief_block(call: &Dispatch, projects: &[Project], footer: &str) -> Optio
         if fixture_only(call.prompt, &id) {
             continue;
         }
-        let Some(meta) = ticket_meta(call.root, &id, projects) else { continue };
+        let Some(meta) = ticket_meta(call.env, call.root, &id, projects) else { continue };
         if !CHECKED_TYPES.contains(&meta.kind.as_str()) {
             continue;
         }

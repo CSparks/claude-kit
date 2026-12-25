@@ -188,7 +188,7 @@ impl Pass<'_> {
     }
 
     fn open_ticket(&self, ticket: &str) -> Result<bool, String> {
-        Ok(open_ticket_status(self.root, ticket)?.is_some_and(|status| !is_closed(&status)))
+        Ok(open_ticket_status(self.options.host.env, self.root, ticket)?.is_some_and(|status| !is_closed(&status)))
     }
 
     fn succeeded(&self, row: &Row, ticket: &str, since: &str) -> bool {
@@ -268,7 +268,7 @@ impl Pass<'_> {
         let prefix = String::from_utf16_lossy(&field(row, "id").encode_utf16().take(ID_PREFIX_UNITS).collect::<Vec<_>>());
         let mut touched = Vec::new();
         for ticket in &cited {
-            if ticket_text(self.root, ticket)?.unwrap_or_default().contains(&prefix) {
+            if ticket_text(self.options.host.env, self.root, ticket)?.unwrap_or_default().contains(&prefix) {
                 touched.push(ticket.clone());
             }
         }
@@ -283,7 +283,7 @@ impl Pass<'_> {
             if self.live_tickets.contains(&ticket)
                 || !self.open_ticket(&ticket)?
                 || self.succeeded(row, &ticket, &retired_at(row))
-                || handoff_closed(self.root, &ticket, id)?
+                || handoff_closed(self.options.host.env, self.root, &ticket, id)?
             {
                 continue;
             }

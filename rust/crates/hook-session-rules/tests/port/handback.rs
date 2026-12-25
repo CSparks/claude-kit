@@ -135,6 +135,8 @@ fn every_case() -> Fixture {
     f.row(18, "killed", json!({ "tickets": [ticket(18), ticket(3)], "task": "two things" }));
     f.write("target/broker/finished.log", &finished);
     f.write("target/broker/submissions.jsonl", &ledger);
+    let store = kit_store::cache::testing::hydrated(&f.root);
+    f.env.set("CLAUDE_KIT_DB", store.get("CLAUDE_KIT_DB").expect("the fixture database"));
     f
 }
 
@@ -185,7 +187,7 @@ fn every_kind_of_open_work_reads_as_the_javascript_reads_it() {
                 .expect("tickets")
                 .iter()
                 .filter_map(Value::as_str)
-                .map(|t| json!([handoff_lines(&f.root, t, id).expect("lines"), handoff_closed(&f.root, t, id).expect("closed")]))
+                .map(|t| json!([handoff_lines(&f.root, t, id).expect("lines"), handoff_closed(&f.env, &f.root, t, id).expect("closed")]))
                 .collect();
             json!([dispatched_tickets(r), per])
         })

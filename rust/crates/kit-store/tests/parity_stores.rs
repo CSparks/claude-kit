@@ -37,7 +37,7 @@ fn stores_scans_and_transcripts_agree_with_the_javascript() {
     put(&join(&[&game, ".ai", "inbox", "a.md"]), "x");
     put(&join(&[&game, ".ai", "inbox", "README.md"]), "x");
     put(&join(&[&game, ".ai", "tickets", "G-T1-a.md"]), "---\nid: G-T1\nstatus: review\n---\n");
-    put(&join(&[&game, ".ai", "tickets", "G-T2-b.md"]), "---\nstatus: \"doing\"\nupdated: 2020-01-01T00:00:00Z\n---\n");
+    put(&join(&[&game, ".ai", "tickets", "G-T2-b.md"]), "---\nid: G-T2\nstatus: \"doing\"\nupdated: 2020-01-01T00:00:00Z\n---\n");
     put(&join(&[&game, ".ai", "tickets", "INDEX.md"]), "---\nstatus: review\n---\n");
     put(&join(&[&game, ".ai", "SESSION.md"]), "# s\n");
     put(&join(&[&game, "src", "a.rs"]), "a\n");
@@ -96,11 +96,12 @@ fn stores_scans_and_transcripts_agree_with_the_javascript() {
     let read = registry::read_registry(&registry_file);
     same("checkout", json!([store_link::checkout_of_store_root(&via_link, &read, &registry_file), store_link::checkout_of_store_root(&game, &read, &registry_file)]));
 
-    let inbox = closure_scans::scan_inbox(&game, 0, clock.now_ms);
+    let store = kit_store::cache::testing::hydrated(&game);
+    let inbox = closure_scans::scan_inbox(&store, &game, 0, clock.now_ms).unwrap();
     same("inbox", json!({ "total": inbox.total, "stale": inbox.stale, "oldestDays": inbox.oldest_days }));
-    let review = closure_scans::scan_review_queue(&game, clock.now_ms, &env, &base);
+    let review = closure_scans::scan_review_queue(&store, &game, clock.now_ms).unwrap();
     same("review", json!({ "count": review.count, "oldestDays": review.oldest_days, "ids": review.ids }));
-    let stale = closure_scans::scan_stale_doing_tickets(&game, 1000.0, clock.now_ms, clock.utc_offset_secs, &env, &base);
+    let stale = closure_scans::scan_stale_doing_tickets(&store, &game, 1000.0, clock.now_ms, clock.utc_offset_secs).unwrap();
     same("stale", json!([stale.count, stale.ids]));
     let staleness = session::session_stale(&game, clock.now_ms, &env);
     same("session", json!({ "stale": staleness.stale, "sessionDays": staleness.session_days }));

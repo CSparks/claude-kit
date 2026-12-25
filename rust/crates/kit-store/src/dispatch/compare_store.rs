@@ -93,14 +93,16 @@ fn the_fixture_answers_match_the_javascript() {
     cases.add("claimants", json!([{ "tree": root, "session": "me", "rel": "a.rs", "now": now }]), claimed);
 
     write(&root, ".ai/tickets/AB-T1-fix.md", "---\nid: AB-T1\ntype: bug\nstatus: doing\ntitle: A fault\n---\n");
-    write(&root, ".ai/requests/AB-T2-ask.md", "---\nstatus: todo\ntitle: \"Quoted\"\n---\n");
+    write(&root, ".ai/requests/AB-T2-ask.md", "---\nid: AB-T2\nstatus: todo\ntitle: \"Quoted\"\n---\n");
+    write(&root, ".ai/inbox/2026-01-02-0300-x.md", "(idea) a standing order: no worktrees\n");
+    write(&root, ".ai/config.yml", "ids:\n  key: \"AB\"\n");
+    let store = crate::cache::testing::hydrated(&root);
     for ticket in ["AB-T1", "AB-T2", "AB-T3"] {
-        let meta = ticket_store::ticket_meta(&root, ticket, &[]).map(|m| json!({ "type": m.kind, "status": m.status, "title": m.title }));
+        let meta = ticket_store::ticket_meta(&store, &root, ticket, &[]).map(|m| json!({ "type": m.kind, "status": m.status, "title": m.title }));
         cases.add("ticketMeta", json!([root, ticket]), meta.unwrap_or(Value::Null));
     }
 
-    write(&root, ".ai/inbox/2026-01-02-0300-x.md", "(idea) a standing order: no worktrees\n");
-    let rulings: Vec<Value> = unpromoted_rulings(&root, now, "Chris").iter().map(|r| json!([r.id, r.age, r.title])).collect();
+    let rulings: Vec<Value> = unpromoted_rulings(&store, &root, now, "Chris").expect("the database answers").iter().map(|r| json!([r.id, r.age, r.title])).collect();
     assert_eq!(rulings.len(), 1);
     cases.add("unpromoted", json!([root, now]), rulings);
 

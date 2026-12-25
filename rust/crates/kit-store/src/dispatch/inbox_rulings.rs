@@ -1,16 +1,17 @@
 //! Maintainer rulings resting in the inbox (hooks/lib/inbox-rulings.mjs). A note is promoted once it leaves `.ai/inbox/`.
 
 use std::fs;
-use std::io::ErrorKind;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 use kit_base::stat_cache::mtime_ms;
 use kit_base::time::{utc_day, MS_PER_DAY};
+use kit_base::Env;
 use regex::Regex;
 
 use super::{len16, slice16, JS_SPACE};
+use crate::cache::{project_items, Query, Unavailable};
 use crate::frameworks::q_inbox::age_days;
 use crate::tickets::js_text::locale_compare;
 
@@ -143,17 +144,11 @@ fn is_note(name: &str) -> bool {
     name.ends_with(".md") && !name.get(..6).is_some_and(|head| head.eq_ignore_ascii_case("README"))
 }
 
-/// Every un-triaged note file name in the inbox.
-pub fn pending_notes(root: &str) -> Vec<String> {
-    let entries = match fs::read_dir(inbox_dir(root)) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Vec::new(),
-        // Its notes may quote him, so the inbox itself waits as one.
-        Err(_) => return vec![UNLISTABLE.to_string()],
-    };
-    let mut names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| is_note(n)).collect();
-    names.sort();
-    names
+/// Every un-triaged note file name in the inbox, as the database lists it.
+pub fn pending_notes(env: &Env, root: &str) -> Result<Vec<String>, Unavailable> {
+    let found = project_items(env, root, Query { stores: &["inbox"], ..Query::default() })?;
+    let live = found.iter().filter_map(|(item, _)| item.file.strip_prefix("inbox/"));
+    Ok(live.filter(|name| !name.contains('/') && is_note(name)).map(str::to_string).collect())
 }
 
 fn age_label(days: Option<f64>) -> String {
@@ -174,8 +169,6 @@ fn capture_stamp(file: &str) -> f64 {
 }
 
 const UNREADABLE: &str = "(unreadable note: open it, then promote or skip it)";
-/// The name standing for the notes of an inbox that exists and cannot be listed.
-const UNLISTABLE: &str = "(inbox cannot be listed).md";
 
 /// The ruling a note stands for, if any. A note that cannot be read counts: it may quote him.
 fn ruling_of(file: &str, text: std::io::Result<String>, written_ms: f64, now_ms: i64, user: &str) -> Option<Ruling> {
@@ -197,45 +190,21 @@ fn ruling_of(file: &str, text: std::io::Result<String>, written_ms: f64, now_ms:
     })
 }
 
-/// The top-level inbox notes quoting the maintainer, oldest first.
-pub fn unpromoted_rulings(root: &str, now_ms: i64, user: &str) -> Vec<Ruling> {
+/// The top-level inbox notes quoting the maintainer, oldest first. Each note the database names is opened for its text.
+pub fn unpromoted_rulings(env: &Env, root: &str, now_ms: i64, user: &str) -> Result<Vec<Ruling>, Unavailable> {
     let dir = inbox_dir(root);
-    let mut out: Vec<Ruling> = pending_notes(root)
+    let mut out: Vec<Ruling> = pending_notes(env, root)?
         .iter()
         .filter_map(|file| {
-            if file == UNLISTABLE {
-                return ruling_of(file, Err(ErrorKind::Other.into()), 0.0, now_ms, user);
-            }
             let path = jspath::join(Style::native(), &[&dir, file]);
-            // A note moved away since the listing, or a folder, is no note.
+            // A note moved away since the database read it is no note.
             let meta = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
             let text = fs::read(&path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
             ruling_of(file, text, mtime_ms(&meta), now_ms, user)
         })
         .collect();
     out.sort_by(|a, b| locale_compare(&a.file, &b.file));
-    out
-}
-
-/// File names for ids, stems or unique prefixes; an unknown or ambiguous ref is an error.
-pub fn resolve_inbox_notes(root: &str, refs: &[String]) -> Result<Vec<String>, String> {
-    let dir = inbox_dir(root);
-    let files = pending_notes(root);
-    let resolve = |reference: &String| {
-        let want = jstext::trim(reference);
-        let want = want.strip_suffix(".md").unwrap_or(want);
-        let exact = format!("{want}.md");
-        if files.contains(&exact) {
-            return Ok(exact);
-        }
-        let prefixed: Vec<&str> = files.iter().filter(|f| f.starts_with(want)).map(String::as_str).collect();
-        match prefixed.as_slice() {
-            [only] => Ok(only.to_string()),
-            [] => Err(format!("no inbox note '{want}' in {dir}")),
-            _ => Err(format!("inbox note '{want}' is ambiguous: {}", prefixed.join(", "))),
-        }
-    };
-    refs.iter().map(resolve).collect()
+    Ok(out)
 }
 
 /// One line per ruling up to `limit`, then `+N more`.
@@ -272,19 +241,6 @@ mod tests {
     }
 
     #[test]
-    fn an_inbox_that_cannot_be_listed_is_not_an_empty_one() {
-        let dir = std::env::temp_dir().join(format!("kit-inbox-file-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join(".ai")).expect("fixture folder");
-        let root = dir.to_string_lossy().into_owned();
-        assert!(pending_notes(&root).is_empty());
-        // A file where the folder belongs cannot be listed.
-        std::fs::write(dir.join(".ai").join("inbox"), "x").expect("fixture file");
-        assert_eq!(pending_notes(&root), [UNLISTABLE]);
-        assert_eq!(unpromoted_rulings(&root, 0, "Chris").len(), 1);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
     fn unpromoted_rulings_are_read_oldest_first() {
         let dir = std::env::temp_dir().join(format!("kit-rulings-{}", std::process::id()));
         let inbox = dir.join(".ai").join("inbox");
@@ -295,7 +251,8 @@ mod tests {
         write("2026-01-03-0000-c.md", "plain");
         write("README.md", "a ruling");
         let now = utc_day("2026-01-03").expect("date") * MS_PER_DAY;
-        let found = unpromoted_rulings(&dir.to_string_lossy(), now, "Chris");
+        let env = crate::cache::testing::hydrated(&dir.to_string_lossy());
+        let found = unpromoted_rulings(&env, &dir.to_string_lossy(), now, "Chris").expect("the database answers");
         let shown: Vec<(&str, &str, &str)> = found.iter().map(|r| (r.id.as_str(), r.age.as_str(), r.title.as_str())).collect();
         assert_eq!(shown, [("2026-01-01-0000-a", "2d", "another directive"), ("2026-01-02-0000-b", "1d", "a ruling: no worktrees")]);
         let _ = std::fs::remove_dir_all(dir);

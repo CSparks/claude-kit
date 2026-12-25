@@ -55,7 +55,8 @@ pub fn agree_in(check: &dyn Check, rows: &[Value], extra: Value, seed: impl Fn(&
     // (the port opens only the tickets the session names). Outputs are compared before files, so a first difference in
     // either means the outputs agree.
     if let Err(why) = &report.verdict {
-        assert!(why.contains("differs: state/block-once/") || why.contains("differs: cache/kit-bugs-"), "{why}");
+        // The database's own files hold what each way's reading left in them.
+        assert!(why.contains("differs: state/block-once/") || why.contains("differs: cache/kit-bugs-") || why.contains("differs: kit.sqlite"), "{why}");
     }
     report
 }

@@ -33,10 +33,12 @@ pub fn rulings_block(call: &Dispatch, footer: &str, now_ms: i64, user: &str) -> 
     if !is_design_dispatch(call) {
         return None;
     }
-    let pending = pending_notes(call.root).len();
+    // A database that cannot answer refuses nothing.
+    let pending = pending_notes(call.env, call.root).ok()?.len();
     if pending == 0 || RULINGS_CHECKED.is_in(call.prompt) {
         return None;
     }
     let agent = first(call.input, &["subagent_type", "agent_type"]);
-    Some([plan_block(&unpromoted_rulings(call.root, now_ms, user), agent, pending), String::new(), footer.to_string()].join("\n"))
+    let rulings = unpromoted_rulings(call.env, call.root, now_ms, user).ok()?;
+    Some([plan_block(&rulings, agent, pending), String::new(), footer.to_string()].join("\n"))
 }

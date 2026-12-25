@@ -21,7 +21,6 @@ pub mod red_by_design;
 pub mod runtime_publish_guard;
 pub mod stem_rarity;
 pub mod summary_drafts;
-pub mod superseded_citations;
 #[cfg(test)]
 mod tests;
 pub mod uat_day;

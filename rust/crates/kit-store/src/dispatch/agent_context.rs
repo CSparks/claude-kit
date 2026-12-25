@@ -136,7 +136,7 @@ pub struct HandoffSources<'a> {
 pub fn missing_handoffs<'a>(root: &str, rows: &'a [Row], tickets: &[String], sources: &HandoffSources) -> Vec<&'a Row> {
     let HandoffSources { table, definitions, collapse, notes } = *sources;
     let still_open = |ticket: &String| {
-        let status = ticket_meta(root, ticket, table).map(|m| m.status).unwrap_or_default();
+        let status = ticket_meta(definitions.env, root, ticket, table).map(|m| m.status).unwrap_or_default();
         matches!(status.as_str(), "todo" | "doing" | "")
     };
     let missing = |row: &Row| {

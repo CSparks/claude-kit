@@ -4,17 +4,16 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_base::Env;
 use regex::Regex;
 use serde_json::Value;
 
 use super::{string_or_empty, Row};
+use crate::cache::{project_items, Query};
 use crate::frameworks::cap_routing::Project;
-use crate::tickets::frontmatter::{field, frontmatter_block};
 
 /// `ticketNotes(root, ticket)` of scripts/broker/red-run.mjs, which lives above this crate.
 pub type TicketNotes<'a> = &'a dyn Fn(&str, &str) -> Option<String>;
-
-const META_DIRS: [&[&str]; 3] = [&["tickets"], &["tickets", "archive"], &["requests"]];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TicketMeta {
@@ -44,26 +43,24 @@ pub fn ticket_store(root: &str, ticket: &str, table: &[Project], notes: TicketNo
     project_repo(ticket, table).filter(|repo| notes(repo, ticket).is_some())
 }
 
-fn meta_in(repo: &str, ticket: &str) -> Option<TicketMeta> {
-    let prefix = format!("{ticket}-");
-    META_DIRS.iter().find_map(|parts| {
-        let mut all = vec![repo, ".ai"];
-        all.extend_from_slice(parts);
-        let dir = jspath::join(Style::native(), &all);
-        let mut names: Vec<String> = std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        names.sort();
-        let file = names.iter().find(|n| n.starts_with(&prefix) && n.ends_with(".md"))?;
-        let text = String::from_utf8_lossy(&std::fs::read(jspath::join(Style::native(), &[&dir, file])).ok()?).into_owned();
-        let meta = frontmatter_block(&text);
-        let kind = Some(field(meta, "type")).filter(|k| !k.is_empty());
-        let fallback = if parts[0] == "requests" { "request" } else { "" };
-        Some(TicketMeta { kind: kind.unwrap_or_else(|| fallback.to_string()), status: field(meta, "status"), title: field(meta, "title") })
-    })
+fn meta_in(env: &Env, repo: &str, ticket: &str) -> Option<TicketMeta> {
+    let query = Query { stores: &["tickets", "requests"], ids: &[ticket], ..Query::default() };
+    let found = project_items(env, repo, query).ok()?;
+    // A live ticket before an archived one before a request.
+    let rank = |file: &str| (file.starts_with("requests/"), file.matches('/').count());
+    let (item, _) = found.into_iter().min_by_key(|(item, _)| rank(&item.file))?;
+    // The hydrate writes the store's id letter for a file that names no type.
+    let kind = match (item.store.as_str(), item.kind.as_str()) {
+        ("requests", "" | "R") => "request".to_string(),
+        ("tickets", "T") => String::new(),
+        _ => item.kind,
+    };
+    Some(TicketMeta { kind, status: item.status, title: item.title })
 }
 
-/// Read from the ticket file (tickets, archive, requests); None when no store holds it.
-pub fn ticket_meta(root: &str, ticket: &str, table: &[Project]) -> Option<TicketMeta> {
-    meta_in(root, ticket).or_else(|| project_repo(ticket, table).and_then(|repo| meta_in(&repo, ticket)))
+/// What the database holds of a ticket or request; None when no store has it or the database does not answer.
+pub fn ticket_meta(env: &Env, root: &str, ticket: &str, table: &[Project]) -> Option<TicketMeta> {
+    meta_in(env, root, ticket).or_else(|| project_repo(ticket, table).and_then(|repo| meta_in(env, &repo, ticket)))
 }
 
 /// The tickets of `tickets` that the row cited and that live in the checkout it works in.

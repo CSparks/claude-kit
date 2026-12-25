@@ -6,8 +6,10 @@ use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
+use kit_base::Env;
 use kit_broker::red_run::ticket_notes;
 use kit_broker::slots::iso_time::date_parse;
+use kit_store::cache::{project_items, Item, Query};
 use kit_store::dispatch::dispatch_context::tickets_cited;
 use kit_store::dispatch::Row;
 use kit_store::frameworks::dispatch_readonly::owns_work;
@@ -27,8 +29,6 @@ fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("a fixed pattern")
 }
 
-static STATUS_LINE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(&format!(r"(?:^|[\n\r\x{{2028}}\x{{2029}}])status:[ \t]*([^{JS_SPACE}]+)")));
 static HANDOFF_LABEL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i-u)^[ \t]*[-*]?[ \t]*\**(Jobs|State|Next|Files)\**[ \t]*:"));
 static NEXT_LABEL: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"^[-*{JS_SPACE}]*\**(?i-u:Next)\**[ \t]*:[ \t]*")));
 static NOTHING_OWED: LazyLock<Regex> = LazyLock::new(|| {
@@ -40,28 +40,25 @@ pub fn is_closed(status: &str) -> bool {
     status == "review" || status == "done"
 }
 
-/// The live ticket file's text, `None` when there is no live file.
-pub fn ticket_text(root: &str, id: &str) -> Result<Option<String>, String> {
-    let dir = jspath::join(Style::native(), &[root, ".ai", "tickets"]);
-    if !std::path::Path::new(&dir).exists() {
+/// The live ticket as the database holds it, with its file's path. A store that does not exist holds none.
+fn live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, String)>, String> {
+    if !std::path::Path::new(&jspath::join(Style::native(), &[root, ".ai", "tickets"])).exists() {
         return Ok(None);
     }
-    let entries = std::fs::read_dir(&dir).map_err(|error| format!("{dir}: {error}"))?;
-    let start = format!("{id}-");
-    let first = entries
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with(&start) && name.ends_with(".md"))
-        .min_by(|a, b| jstext::cmp_utf16(a, b));
-    let Some(name) = first else { return Ok(None) };
-    let file = jspath::join(Style::native(), &[&dir, &name]);
+    let query = Query { stores: &["tickets"], ids: &[id], ..Query::default() };
+    let found = project_items(env, root, query).map_err(|why| why.to_string())?;
+    Ok(found.into_iter().find(|(item, _)| item.file.matches('/').count() == 1))
+}
+
+/// The live ticket file's text, `None` when there is no live file.
+pub fn ticket_text(env: &Env, root: &str, id: &str) -> Result<Option<String>, String> {
+    let Some((_, file)) = live_ticket(env, root, id)? else { return Ok(None) };
     std::fs::read(&file).map(|bytes| Some(String::from_utf8_lossy(&bytes).into_owned())).map_err(|error| format!("{file}: {error}"))
 }
 
 /// The live ticket's status, `None` when archived or unknown.
-pub fn open_ticket_status(root: &str, id: &str) -> Result<Option<String>, String> {
-    let text = ticket_text(root, id)?.unwrap_or_default();
-    Ok(STATUS_LINE.captures(&text).map(|found| found[1].to_string()))
+pub fn open_ticket_status(env: &Env, root: &str, id: &str) -> Result<Option<String>, String> {
+    Ok(live_ticket(env, root, id)?.map(|(item, _)| item.status).filter(|status| !status.is_empty()))
 }
 
 pub(crate) fn field<'a>(row: &'a Row, key: &str) -> &'a str {
@@ -132,9 +129,9 @@ pub fn dispatched_tickets(row: &Row) -> Vec<String> {
 }
 
 /// The handoff owes nothing: its Next says so, or the ticket records `no successor owed [agent <id>]`.
-pub fn handoff_closed(root: &str, ticket: &str, agent_id: &str) -> Result<bool, String> {
+pub fn handoff_closed(env: &Env, root: &str, ticket: &str, agent_id: &str) -> Result<bool, String> {
     let prefix = id_prefix(agent_id);
-    let text = ticket_text(root, ticket)?.unwrap_or_default();
+    let text = ticket_text(env, root, ticket)?.unwrap_or_default();
     if text.split('\n').any(|line| line.contains(NO_SUCCESSOR_MARKER) && line.contains(&prefix)) {
         return Ok(true);
     }

@@ -3,6 +3,7 @@
 
 pub mod pending;
 mod reader;
+pub mod testing;
 
 pub use reader::{is_indexed, items, release, unchanged, warm, Item, Query, RELEASE_AFTER_MS};
 

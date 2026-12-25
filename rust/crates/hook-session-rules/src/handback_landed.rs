@@ -28,5 +28,5 @@ pub fn landed_on_main(root: &str, ticket: &str, sha: &str, env: &Env) -> Result<
         return Ok(false);
     }
     let short: String = sha.chars().take(SHORT_SHA).collect();
-    Ok(ticket_text(root, ticket)?.unwrap_or_default().contains(&short))
+    Ok(ticket_text(env, root, ticket)?.unwrap_or_default().contains(&short))
 }
