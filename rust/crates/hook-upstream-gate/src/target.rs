@@ -11,7 +11,8 @@ use crate::policy::pattern;
 
 const GH_REMOTE_RANK: [&str; 3] = ["upstream", "github", "origin"];
 const PUSH_OPTS_WITH_VALUE: [&str; 6] = ["-o", "--push-option", "--receive-pack", "--exec", "--repo", "--signed"];
-pub const GIT_LIMIT_MS: u64 = 3000;
+/// One slow git fits in the gate's own 15 s with time to say so; past those the gate refuses at its limit.
+const GIT_LIMIT_MS: u64 = 10_000;
 const UNSET: i32 = 1;
 const NO_REPOSITORY: &str = "not a git repository";
 
@@ -25,19 +26,26 @@ static GH_RESOLVED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^remote\.(\S+)\
 /// Git in `dir`: what it printed, "" where there is nothing to say (no repository, an unset key, no such folder), and
 /// why not where it did not answer.
 pub fn read_git(args: &[&str], dir: &str, env: &Env) -> Result<String, String> {
+    read_git_within(args, dir, env, GIT_LIMIT_MS)
+}
+
+fn read_git_within(args: &[&str], dir: &str, env: &Env, limit_ms: u64) -> Result<String, String> {
     if !std::path::Path::new(dir).is_dir() {
         return Ok(String::new());
     }
     let mut env = env.clone();
     env.set("GIT_OPTIONAL_LOCKS", "0");
-    let ran = run_program(&Program { program: "git", args, cwd: dir, env: &env, stdin: None, limit_ms: Some(GIT_LIMIT_MS) });
+    let ran = run_program(&Program { program: "git", args, cwd: dir, env: &env, stdin: None, limit_ms: Some(limit_ms) });
     let said = String::from_utf8_lossy(&ran.stderr);
     match ran.ending {
         Ending::Exited(Some(0)) => Ok(String::from_utf8_lossy(&ran.stdout).into_owned()),
         Ending::Exited(Some(UNSET)) if args.first() == Some(&"config") => Ok(String::new()),
         Ending::Exited(_) if said.contains(NO_REPOSITORY) => Ok(String::new()),
         Ending::Exited(_) => Err(format!("git {} failed: {}", args.join(" "), said.trim().lines().next().unwrap_or(""))),
-        Ending::TimedOut => Err(format!("git {} ran past {GIT_LIMIT_MS} ms", args.join(" "))),
+        Ending::TimedOut => Err(format!(
+            "git was slow: `git {}` gave no answer in {limit_ms} ms, as on a loaded machine. Nothing is wrong with the command: run it again.",
+            args.join(" ")
+        )),
         Ending::NotStarted(kind) => Err(format!("git could not be started: {}", std::io::Error::from(kind))),
     }
 }
@@ -180,4 +188,16 @@ pub fn push_target(args: &[String], dir: &str, env: &Env) -> Target {
     }
     let default = repo.default_remote();
     repo.done(of_remote(remotes.iter().find(|r| r.name == default).or_else(|| remotes.iter().find(|r| r.name == "origin"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_git_past_its_time_is_said_to_be_slow_and_worth_another_try() {
+        let dir = std::env::temp_dir();
+        let why = read_git_within(&["--version"], &dir.to_string_lossy(), &Env::from_process(), 0).expect_err("no time at all");
+        assert!(why.contains("git was slow") && why.contains("run it again"), "{why}");
+    }
 }

@@ -16,3 +16,8 @@ regex.workspace = true
 [dev-dependencies]
 hook-parity = { path = "../hook-parity" }
 serde_json.workspace = true
+
+# Its program is also the slow git it tests with.
+[[test]]
+name = "slow_git"
+harness = false

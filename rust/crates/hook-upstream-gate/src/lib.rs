@@ -286,7 +286,7 @@ impl Check for UpstreamGate {
             return Answer::pass();
         }
         Answer::refuse(format!(
-            "\nBLOCKED: a gh or git submission could not be checked (check-id {CHECK_ID}): the check passed its time limit or crashed (KIT-T395). Run it again when the machine is less loaded.\n"
+            "\nBLOCKED: a gh or git submission could not be checked (check-id {CHECK_ID}): git was too slow for the check's time limit, as on a loaded machine, or the check crashed (KIT-T395). Nothing is known to be wrong with the command. Run it again.\n"
         ))
     }
 }

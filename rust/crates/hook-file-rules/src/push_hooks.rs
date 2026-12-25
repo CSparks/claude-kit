@@ -16,7 +16,7 @@ pub const HOOK_DIRS: [&str; 1] = [".githooks"];
 const UNSET: i32 = 1;
 const SHOWN_NAME_UNITS: usize = 40;
 const ERROR_UNITS: usize = 200;
-const GIT_LIMIT_MS: u64 = 3000;
+const GIT_LIMIT_MS: u64 = 10_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HookStatus {
@@ -39,7 +39,7 @@ fn run(args: &[&str], cwd: &str, env: &Env) -> Result<Exit, String> {
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     match ran.ending {
         Ending::Exited(code) => Ok(Exit { code: code.unwrap_or(-1), out: text(&ran.stdout), err: text(&ran.stderr) }),
-        Ending::TimedOut => Err(format!("git could not be run in {cwd}: it ran past {GIT_LIMIT_MS} ms")),
+        Ending::TimedOut => Err(format!("git was slow in {cwd}: no answer in {GIT_LIMIT_MS} ms, as on a loaded machine; run it again")),
         Ending::NotStarted(kind) => Err(format!("git could not be run in {cwd}: {}", std::io::Error::from(kind))),
     }
 }

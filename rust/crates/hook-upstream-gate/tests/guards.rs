@@ -1,6 +1,7 @@
 //! Where the port is stricter or louder than the JavaScript: a move into another repo, a git that fails, a check past
 //! its limit, and the reminder of a cleared submission. No command here is run.
 
+use hook_core::{Answer, Call, Check, Event, Runner, Verdict};
 use hook_parity::Side;
 use hook_upstream_gate::CHECK;
 use serde_json::json;
@@ -26,16 +27,9 @@ fn call(side: &Side, tool: &str, command: &str) -> hook_core::testing::TestCall 
     call
 }
 
-/// The refusal, "" for a pass. A loaded machine can put git past the gate's own limit, so such a run is made again.
+/// The refusal, "" for a pass.
 fn refusal(side: &Side, tool: &str, command: &str) -> String {
-    let mut text = String::new();
-    for _ in 0..5 {
-        text = call(side, tool, command).run(CHECK).expect("answered").refusal.unwrap_or_default();
-        if !text.contains(" ran past ") {
-            break;
-        }
-    }
-    text
+    call(side, tool, command).run(CHECK).expect("answered").refusal.unwrap_or_default()
 }
 
 #[test]
@@ -71,6 +65,47 @@ fn past_the_limit_a_submission_is_refused_and_nothing_else() {
     };
     assert!(at_limit("git push upstream main") && at_limit("cd x && gh pr create --title t"));
     assert!(!at_limit("ls -la") && !at_limit("git commit -m \"then push it\""));
+}
+
+/// A check under the name of a wired hook: the gate with a judgement that crashes, or another hook that passes.
+struct StandIn {
+    name: &'static str,
+    crashes: bool,
+}
+
+impl Check for StandIn {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn check_id(&self) -> &'static str {
+        self.name
+    }
+
+    fn run(&self, _call: &Call) -> Verdict {
+        assert!(!self.crashes, "the judgement crashes");
+        Ok(Answer::pass())
+    }
+
+    fn at_limit(&self, call: &Call) -> Answer {
+        if self.crashes { CHECK.at_limit(call) } else { Answer::pass() }
+    }
+}
+
+#[test]
+fn a_crash_of_the_check_refuses_a_submission_and_nothing_else() {
+    let side = beside();
+    let mut checks: Vec<&'static dyn Check> = Vec::new();
+    for name in Runner::new(Vec::new()).unported(Event::PreToolUse, "Bash") {
+        checks.push(Box::leak(Box::new(StandIn { name, crashes: name == CHECK.name() })));
+    }
+    assert!(checks.iter().any(|check| check.name() == CHECK.name()), "the gate is wired to the event");
+    let runner = Runner::new(checks);
+    let answer = |command: &str| runner.answer(&call(&side, "Bash", command).build()).expect("answered").outcome;
+    let refused = answer("git push origin main");
+    assert_eq!(refused.status, 2, "{}", refused.stderr);
+    assert!(refused.stderr.contains("could not be checked") && refused.stderr.contains("Run it again"), "{}", refused.stderr);
+    assert_eq!(answer("ls -la").status, 0);
 }
 
 #[test]
