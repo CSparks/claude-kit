@@ -60,7 +60,7 @@ export function processSnapshot(run = runTool, platform = process.platform) {
   }
 }
 
-// Read without liveHolds(), which deletes a record it cannot parse: a build writing its hold at this moment would lose it.
+// Read without liveHolds(), which deletes dead records: a sweep only reads.
 export function budgetHolds(dir = slotDir()) {
   try {
     if (!existsSync(dir)) return [];

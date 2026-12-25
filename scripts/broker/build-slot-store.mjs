@@ -6,7 +6,8 @@
 //   liveTickets(queue)       -> ticket names whose process is alive, oldest first, a priority ticket ahead of its own
 //                               checkout's earlier ones (slot-order.mjs); dead ones are deleted
 //   liveTicketRecords(queue) -> the same order as [{ name, jobs, elastic, targetDir }] (build-backfill.mjs reads what each ticket asks for)
-//   liveHolds(dir)           -> [{ name, ...record }] holds `slot-<ticket>` whose process is alive (dead ones are deleted)
+//   liveHolds(dir)           -> [{ name, ...record }] holds `slot-<ticket>` whose process is alive (dead ones are deleted); a
+//                               record still being written is kept, as { name, unreadable: true } (half-written.mjs)
 //   rewriteHold(path, rec)   -> replaces a live hold's record atomically (build-phase.mjs resizes holds with it)
 //   limits(probes?)        -> { physical, budget, game } the budget in force now; a running game takes gameCores off it
 //   freeCores(probes?)       -> the cores of the budget no hold is charged for (a compiling hold grows back into them)
@@ -22,6 +23,7 @@ import { orderTickets } from './slot-order.mjs';
 import { widthMode } from './build-width.mjs';
 import { waitReason } from './build-wait-reason.mjs';
 import { parkedOn } from './build-window-gate.mjs';
+import { stillBeingWritten, unreadableHold } from './half-written.mjs';
 
 export const SLOT_PREFIX = 'slot-';
 
@@ -48,8 +50,8 @@ export function liveTicketRecords(queue) {
 
 export const liveTickets = (queue) => liveTicketRecords(queue).map((t) => t.name);
 
-// Replaces a live hold's record whole. Written beside it and renamed over it, so a reader never sees a torn file (an
-// unreadable hold reads as dead and is deleted). A released hold is never recreated. -> true when the record landed.
+// Replaces a live hold's record whole. Written beside it and renamed over it, so a reader never sees a torn file.
+// A released hold is never recreated. -> true when the record landed.
 export function rewriteHold(path, rec) {
   const tmp = join(dirname(path), `tmp-${basename(path)}`);
   try {
@@ -64,9 +66,11 @@ export function liveHolds(dir = slotDir()) {
   mkdirSync(dir, { recursive: true });
   const holds = [];
   for (const name of readdirSync(dir).filter((n) => n.startsWith(SLOT_PREFIX))) {
-    const rec = readRec(join(dir, name));
+    const path = join(dir, name);
+    const rec = readRec(path);
     if (alive(rec)) holds.push({ name, ...rec });
-    else rmSync(join(dir, name), { force: true });
+    else if (!rec && stillBeingWritten(path)) holds.push(unreadableHold(name));
+    else rmSync(path, { force: true });
   }
   return holds.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 }

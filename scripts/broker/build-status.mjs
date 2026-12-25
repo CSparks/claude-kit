@@ -18,6 +18,7 @@ import { isMain } from '../is-main.mjs';
 import { snapshot } from './build-slot-store.mjs';
 import { auditProjects, formatAudit } from './build-audit.mjs';
 import { isLongHold } from './build-grant.mjs';
+import { describeUnreadable } from './half-written.mjs';
 
 const MS_PER_SECOND = 1000;
 const age = (ts) => `${Math.max(0, Math.round((Date.now() - Date.parse(ts)) / MS_PER_SECOND))}s`;
@@ -39,6 +40,7 @@ export function phaseText(hold) {
 
 /** One line a coordinator can relay: who holds cores, from which root, for how long. */
 export function describeHolder(hold, budget = 0) {
+  if (hold.unreadable) return `held by ${describeUnreadable(hold)}`;
   const job = String(hold.label).startsWith(`${hold.cwd}: `) ? String(hold.label).slice(String(hold.cwd).length + 2) : hold.label;
   const doing = phaseText(hold);
   return `held by pid ${hold.pid} on ${hold.jobs ?? budget} cores for ${age(hold.ts)}, root ${hold.cwd}, job ${job}${doing ? `, ${doing}` : ''}`;
@@ -53,7 +55,10 @@ export function formatSnapshot({ physical, reserve, full, budget, game, holds, w
   const held = holds.reduce((n, h) => n + (Number(h.jobs) || budget), 0);
   const lines = [`build budget: ${budget} of ${physical} cores (${reserve} always free)${game ? `; a game is running, builds yield ${full - budget} of ${full}` : ''}`];
   lines.push(holds.length ? `building ${held}/${budget} cores:` : 'building: nobody');
-  for (const h of holds) lines.push(`  ${cores(h.jobs ?? budget)}  pid ${h.pid}  ${age(h.ts)}  ${h.label}`, detailLine(h));
+  for (const h of holds) {
+    if (h.unreadable) lines.push(`  ${cores(budget)}  ${describeUnreadable(h)}`);
+    else lines.push(`  ${cores(h.jobs ?? budget)}  pid ${h.pid}  ${age(h.ts)}  ${h.label}`, detailLine(h));
+  }
   lines.push(waiting.length ? `waiting ${waiting.length}:` : 'waiting: nobody');
   for (const w of waiting) lines.push(`  want ${Math.min(Number(w.jobs) || budget, budget)}  pid ${w.pid}  ${age(w.ts)}  ${w.label}${w.reason ? `  -- waits for ${w.reason}` : ''}`);
   return lines.join('\n');

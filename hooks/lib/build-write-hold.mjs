@@ -28,6 +28,7 @@ import { liveHolds } from '../../scripts/broker/build-slot-store.mjs';
 import { isBuildInput } from '../../scripts/broker/build-globs.mjs';
 import { inScope, scopeVia } from '../../scripts/broker/cargo-scope-dirs.mjs';
 import { testFileUnread } from '../../scripts/broker/cargo-targets.mjs';
+import { describeUnreadable } from '../../scripts/broker/half-written.mjs';
 import { HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S } from '../../scripts/broker/wait-limits.mjs';
 import { EDIT_GAP_S, FREE_WINDOW_S, KIND, REFUSED_WINDOW_S, holdWindowsInFlight, openWindow, settleWindows, windowFor } from '../../scripts/broker/write-window.mjs';
 import { shimmedCommand } from './build-wrap.mjs';
@@ -47,20 +48,21 @@ export const isHeldKind = (file) => {
 export function compilingHolds({ file, holds }) {
   const path = resolve(toPath(file));
   if (!isBuildInput(path) || isUnreachableSource(path)) return [];
-  return (holds || liveHolds()).filter((h) => h.phase !== TESTING_PHASE && Array.isArray(h.scope) && inScope(path, h.scope) && !testFileUnread(path, h.targets));
+  return (holds || liveHolds()).filter((h) => h.unreadable || (h.phase !== TESTING_PHASE && Array.isArray(h.scope) && inScope(path, h.scope) && !testFileUnread(path, h.targets)));
 }
 
 // A hold whose writer names a session but no agent (`S|`) is that session's own build, started by its main thread or by an
 // agent whose id the harness did not hand the build: it never refuses an agent of the same session (KIT-T1210).
 const AGENTLESS = /^[^|]+\|$/;
 const sameSessionAgentless = (holdWriter, writer) => AGENTLESS.test(holdWriter) && writerSession(holdWriter) === writerSession(writer);
-const isOtherWriter = (hold, writer) => (hold.writer || '') !== writer && !sameSessionAgentless(hold.writer || '', writer);
+const isOtherWriter = (hold, writer) => hold.unreadable || ((hold.writer || '') !== writer && !sameSessionAgentless(hold.writer || '', writer));
 
 export const buildHoldConflict = ({ file, writer = '', holds }) => compilingHolds({ file, holds }).find((h) => isOtherWriter(h, writer)) || null;
 
 export const holdStarter = (hold) => (hold.writer ? `writer ${hold.writer}` : hold.by || 'unknown');
 
 export function describeHold(hold, now = Date.now()) {
+  if (hold.unreadable) return describeUnreadable(hold);
   const age = Math.max(0, Math.round((now - Date.parse(hold.ts)) / MS_PER_SECOND));
   return `pid ${hold.pid}, ${age}s, root ${hold.cwd}, ${String(hold.label).slice(String(hold.cwd).length + 2)}`;
 }

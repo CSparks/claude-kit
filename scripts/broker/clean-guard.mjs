@@ -18,6 +18,7 @@ import { gitRootOfFileChecked } from '../../hooks/lib/paths.mjs';
 import { sameWriterId, writerAgent, writerId, writerSession } from '../../hooks/lib/tool-writes.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
 import { liveHolds } from './build-slot-store.mjs';
+import { describeUnreadable } from './half-written.mjs';
 import { targetDirOf } from './build-width.mjs';
 import { compiledScope } from './cargo-scope-dirs.mjs';
 import { RUN_STATUS, runsDir } from './detached-run.mjs';
@@ -89,6 +90,8 @@ function users({ target, trees }, caller) {
     }
   }
   for (const hold of liveHolds()) {
+    // Nothing is known of a half-written hold, so its build may be using the folder.
+    if (hold.unreadable) { names.push(describeUnreadable(hold)); continue; }
     if (hold.writer && session && sameWriterId(hold.writer, caller)) continue;
     // A broker or pre-push hold records no target folder: it is matched by its working folder alone.
     const onTarget = Boolean(target && hold.targetDir) && overlaps(hold.targetDir, target);

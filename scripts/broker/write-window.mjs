@@ -28,6 +28,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { inScope } from './cargo-scope-dirs.mjs';
+import { stillBeingWritten } from './half-written.mjs';
 import { slotDir } from './build-slot-dir.mjs';
 import { toPath } from '../../hooks/lib/shell-segments.mjs';
 import { LONG_LIMIT_MS } from '../../hooks/lib/hook-limits.mjs';
@@ -65,7 +66,7 @@ function liveWindows(now) {
     const path = join(windowsDir(), name);
     const rec = read(path);
     if (rec && rec.until > now) return [rec];
-    rmSync(path, { force: true });
+    if (rec || !stillBeingWritten(path)) rmSync(path, { force: true });
     return [];
   });
 }

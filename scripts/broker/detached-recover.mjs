@@ -13,6 +13,7 @@
 
 import { resolve, sep } from 'node:path';
 import { liveHolds } from './build-slot-store.mjs';
+import { describeUnreadable } from './half-written.mjs';
 import { linkFailure, recoverLink, targetDirOf } from './link-recover.mjs';
 
 export const RECOVER_WAIT_MS = 60000;
@@ -25,8 +26,8 @@ const within = (inner, outer) => inner === outer || inner.startsWith(outer + sep
 export function busyHolds(targetDir, holds = liveHolds()) {
   const checkout = norm(resolve(targetDir, '..'));
   return holds
-    .filter((h) => h.cwd && (within(norm(h.cwd), checkout) || within(checkout, norm(h.cwd))))
-    .map((h) => `pid ${h.pid} ${h.label || 'a cargo build'}`);
+    .filter((h) => h.unreadable || (h.cwd && (within(norm(h.cwd), checkout) || within(checkout, norm(h.cwd)))))
+    .map((h) => (h.unreadable ? describeUnreadable(h) : `pid ${h.pid} ${h.label || 'a cargo build'}`));
 }
 
 export async function recoverStaleLink({ log, cwd, root = cwd, env = process.env, isAborted = () => false, probe, sleep = sleepAsync, waitMs = RECOVER_WAIT_MS, pollMs = POLL_MS }) {
