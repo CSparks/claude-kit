@@ -83,6 +83,33 @@ fn a_checkout_of_a_remote_only_branch_is_refused_where_the_hook_passes_it() {
     assert_eq!((report.javascript.status, report.rust.status), (0, 2));
 }
 
+/// From a folder that is no project, as `D:/dev` is. The hook judges these in the folder the session is in.
+#[test]
+fn a_command_is_judged_in_the_folder_it_runs_in() {
+    let pair = Pair::new(seed);
+    let side = &pair.sides[1];
+    let outside = TempDir::new("branch-guard-outside");
+    let judged = |tool: &str, cwd: &str, command: &str| {
+        let payload = json!({ "hook_event_name": "PreToolUse", "session_id": "S1", "tool_name": tool, "tool_input": { "command": command } });
+        let mut call = TestCall::new(payload).cwd(cwd).build();
+        call.env = side.env.for_event();
+        CHECK.run(&call).expect("runs").refusal
+    };
+    let (repo, away) = (side.repo.as_str(), outside.path(""));
+    for (tool, command) in [
+        ("Bash", format!("(cd '{repo}' && git checkout -b x)")),
+        ("Bash", format!("pushd '{repo}' && git switch -c x && popd")),
+        ("Bash", format!("cd '{away}'; cd '{repo}'; git worktree add ../w")),
+        ("PowerShell", format!("Set-Location '{repo}'; git checkout -b x")),
+    ] {
+        assert!(judged(tool, &away, &command).is_some(), "passed: {command}");
+    }
+    assert!(judged("Bash", repo, &format!("(cd '{away}' && ls) && git checkout -b x")).is_some());
+    for command in [format!("(cd '{away}' && git checkout -b x)"), format!("cd '{away}' && git clone //host/share/r.git //host/share/copy")] {
+        assert_eq!(judged("Bash", repo, &command), None, "{command}");
+    }
+}
+
 #[test]
 fn a_branch_only_a_remote_has_is_refused_without_starting_git() {
     let dir = TempDir::new("branch-guard");

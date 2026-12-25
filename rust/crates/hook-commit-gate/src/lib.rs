@@ -50,4 +50,8 @@ impl Check for CommitGate {
         }
         Ok(gate::judge(call))
     }
+
+    fn at_limit(&self, call: &Call) -> Answer {
+        if may_commit(call.payload.command()) { gate::unjudged(call) } else { Answer::pass() }
+    }
 }

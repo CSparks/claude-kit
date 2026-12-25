@@ -1,19 +1,25 @@
 //! What a command line commits: its adds, its pathspec and its message (hooks/lib/commit-files.mjs, commit-spec.mjs
 //! and commit-message.mjs).
 
+use std::io::Read;
 use std::sync::LazyLock;
 
-use kit_base::exec::git_try;
-use kit_base::jspath::{resolve, Style};
+use kit_base::exec::{git_try, GitOutcome};
+use kit_base::jspath::{is_absolute, realpath, relative, resolve, slashed, Style};
+use kit_base::local_path::is_local;
 use kit_base::msys_path::msys_to_native;
 use kit_base::Env;
+use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
 use kit_shell::hits::git_calls::{commit_call, GitCall};
 use kit_shell::inert::shell_variables::{assigned_values, expand_variables, preceding_values};
 use kit_shell::shell_segments::{blind_segments, segments, shell_args};
+use kit_store::frameworks::turn_writes::repo_relative;
 use regex::Regex;
 
-const MAX_MESSAGE_BYTES: usize = 1 << 20;
-const WHOLE_TREE: &str = ".";
+const MAX_MESSAGE_BYTES: u64 = 1 << 20;
+/// The whole tree as a path from the root, and as git writes it from any folder.
+pub const WHOLE_TREE: &str = ".";
+pub const EVERYTHING: &str = ":/";
 const GIT_VALUE_OPTIONS: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"];
 const GIT_FLAG_OPTIONS: &[&str] = &[
     "-p", "-P", "--paginate", "--no-pager", "--bare", "--no-replace-objects", "--literal-pathspecs", "--glob-pathspecs",
@@ -51,8 +57,36 @@ fn ungrouped(word: &str) -> String {
     word.trim_end_matches([')', '}']).to_string()
 }
 
+/// One path a `git add` or `git stage` names, and the folder it is read in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Add {
+    pub dir: String,
+    /// [`EVERYTHING`] for an add of the whole tree, wherever it runs.
+    pub path: String,
+}
+
+/// `path`, typed in `dir`, as `root` names it: "." for the root itself, and for a path that is not under it.
+pub fn from_root(root: &str, dir: &str, path: &str, env: &Env) -> String {
+    if path == EVERYTHING {
+        return WHOLE_TREE.to_string();
+    }
+    // git's own `:(magic)` forms.
+    if path.starts_with(':') {
+        return path.to_string();
+    }
+    let style = Style::native();
+    // The root is a real path, so the folder is compared as one too.
+    let real = realpath(dir).unwrap_or_else(|| dir.to_string());
+    let full = resolve(style, &real, &[&msys_to_native(path, env.is_windows(), &env.temp_dir())]);
+    let mut below = slashed(&relative(style, root, &full));
+    if below == ".." || below.starts_with("../") || is_absolute(style, &below) {
+        below = repo_relative(&full, env);
+    }
+    if below.is_empty() { WHOLE_TREE.to_string() } else { below }
+}
+
 fn add_pathspecs(args: &[String]) -> Vec<String> {
-    let whole = || vec![WHOLE_TREE.to_string()];
+    let whole = || vec![EVERYTHING.to_string()];
     if args.iter().any(|t| t == "--pathspec-from-file" || t.starts_with("--pathspec-from-file=")) {
         return whole();
     }
@@ -63,37 +97,45 @@ fn add_pathspecs(args: &[String]) -> Vec<String> {
     if paths.is_empty() {
         return whole();
     }
-    paths.into_iter().map(|t| if t.contains(['$', '`']) || t.contains("{}") { WHOLE_TREE.to_string() } else { t.clone() }).collect()
+    paths.into_iter().map(|t| if t.contains(['$', '`']) || t.contains("{}") { EVERYTHING.to_string() } else { t.clone() }).collect()
 }
 
-fn segment_adds(text: &str) -> Vec<String> {
+fn segment_adds(text: &str, dir: &str, env: &Env) -> Vec<Add> {
+    let mut dir = dir.to_string();
     let words: Vec<String> = shell_args(text).iter().map(|w| ungrouped(w)).filter(|w| !w.is_empty()).collect();
     let Some(git_at) = words.iter().position(|w| base_name(w) == "git") else {
-        return words.iter().filter(|w| SHELL_STRING.is_match(w) && GIT_WORD.is_match(w)).flat_map(|w| same_command_adds(w, "bash")).collect();
+        let nested = words.iter().filter(|w| SHELL_STRING.is_match(w) && GIT_WORD.is_match(w));
+        return nested.flat_map(|w| same_command_adds(w, "bash", &dir, env)).collect();
     };
     let mut at = git_at + 1;
+    let mut found = Vec::new();
     while at < words.len() && words[at].starts_with('-') {
         let word = words[at].as_str();
+        if word == "-C" {
+            dir = resolve(Style::native(), &dir, &[&msys_to_native(words.get(at + 1).map_or("", String::as_str), env.is_windows(), &env.temp_dir())]);
+        }
         if GIT_VALUE_OPTIONS.contains(&word) {
             at += 2;
         } else if GIT_FLAG_OPTIONS.contains(&word) || OPTION_WITH_VALUE.is_match(word) {
             at += 1;
         } else {
             // An option the walk cannot place: any add word after it counts as an add of the tree.
-            let adds = words[git_at + 1..].iter().any(|w| w == "add" || w == "stage");
-            return if adds { vec![WHOLE_TREE.to_string()] } else { Vec::new() };
+            if words[at + 1..].iter().any(|w| w == "add" || w == "stage") {
+                found.push(EVERYTHING.to_string());
+            }
+            at = words.len();
         }
     }
     match words.get(at).map(String::as_str) {
-        None => Vec::new(),
-        Some(sub) if sub.starts_with(['$', '`', '(']) => vec![WHOLE_TREE.to_string()],
-        Some("add" | "stage") => add_pathspecs(&words[at + 1..]),
-        Some(_) => Vec::new(),
+        Some(sub) if sub.starts_with(['$', '`', '(']) => found.push(EVERYTHING.to_string()),
+        Some("add" | "stage") => found.extend(add_pathspecs(&words[at + 1..])),
+        _ => {}
     }
+    found.into_iter().map(|path| Add { dir: dir.clone(), path }).collect()
 }
 
-fn unique(found: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+fn unique<T: PartialEq>(found: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut out: Vec<T> = Vec::new();
     for item in found {
         if !out.contains(&item) {
             out.push(item);
@@ -102,14 +144,24 @@ fn unique(found: impl IntoIterator<Item = String>) -> Vec<String> {
     out
 }
 
-/// The pathspecs of every `git add` or `git stage` in the command; "." for the whole tree.
-pub fn same_command_adds(command: &str, shell: &str) -> Vec<String> {
-    let parts = segments(command, shell);
-    if parts.ambiguous() {
-        return unique(blind_segments(command).iter().flat_map(|seg| segment_adds(&seg.text)));
+/// What every `git add` or `git stage` in a command started in `start` names, in each folder it may run in.
+pub fn same_command_adds(command: &str, shell: &str, start: &str, env: &Env) -> Vec<Add> {
+    if !["add", "stage", "$", "`"].iter().any(|word| command.contains(word)) {
+        return Vec::new();
     }
-    let values = assigned_values(&parts, shell);
-    unique(parts.parts.iter().enumerate().flat_map(|(at, seg)| segment_adds(&expand_variables(&seg.text, values.get(at), shell))))
+    let read = segments(command, shell);
+    let texts: Vec<String> = if read.ambiguous() {
+        Vec::new()
+    } else {
+        let values = assigned_values(&read, shell);
+        read.parts.iter().enumerate().map(|(at, seg)| expand_variables(&seg.text, values.get(at), shell)).collect()
+    };
+    let parts = if read.ambiguous() { blind_segments(command) } else { read.parts };
+    let folders = folders_per_segment(command, &parts, start, shell, env, &enters_directory);
+    unique(parts.iter().zip(folders).enumerate().flat_map(|(at, (seg, folders))| {
+        let text = texts.get(at).unwrap_or(&seg.text);
+        git_folders(folders).into_iter().flat_map(|dir| segment_adds(text, &dir, env)).collect::<Vec<_>>()
+    }))
 }
 
 /// What a `git commit` takes.
@@ -156,19 +208,26 @@ pub fn commit_spec(call: &GitCall) -> Spec {
     }
 }
 
-/// The files of `git status --porcelain -uall -- <paths>`: untracked directories file by file.
-pub fn pathspec_files(root: &str, paths: &[String], env: &Env) -> Vec<String> {
-    let mut args = vec!["-C", root, "status", "--porcelain", "-uall", "--"];
-    args.extend(paths.iter().map(String::as_str));
-    let listed = git_try(&args, root, env);
+/// The changed files under `paths`, untracked directories file by file, or folder by folder where git fails at that;
+/// else what git said. `ask` runs git at the repo's root.
+pub fn pathspec_files(paths: &[String], ask: &dyn Fn(&[&str]) -> GitOutcome) -> Result<Vec<String>, String> {
+    let status = |options: &[&str]| {
+        let mut args = [&["status", "--porcelain"], options, &["--"]].concat();
+        args.extend(paths.iter().map(String::as_str));
+        ask(&args)
+    };
+    let mut listed = status(&["-uall"]);
     if !listed.ok {
-        return Vec::new();
+        listed = status(&[]);
     }
-    unique(listed.out.lines().filter(|line| line.len() > 3).map(|line| {
+    if !listed.ok {
+        return Err(listed.out);
+    }
+    Ok(unique(listed.out.lines().filter(|line| line.len() > 3).map(|line| {
         let path = line.get(3..).unwrap_or("");
         let path = path.rsplit(" -> ").next().unwrap_or(path);
         path.trim_matches('"').to_string()
-    }))
+    })))
 }
 
 /// The words after `commit`, variables the command assigned before it replaced.
@@ -264,6 +323,14 @@ pub struct Message {
     pub unreadable: String,
 }
 
+/// The first [`MAX_MESSAGE_BYTES`] of a file on this machine.
+fn start_of(path: &str) -> Option<String> {
+    let mut bytes = Vec::new();
+    let file = is_local(path, Style::native()).then(|| std::fs::File::open(path).ok()).flatten()?;
+    file.take(MAX_MESSAGE_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 pub fn message(command: &str, shell: &str, dir: &str, env: &Env) -> Message {
     let words = commit_words(command, shell, env);
     let none = || Message { path: String::new(), text: String::new(), unreadable: String::new() };
@@ -271,12 +338,9 @@ pub fn message(command: &str, shell: &str, dir: &str, env: &Env) -> Message {
         Some(None) => none(),
         Some(Some(file)) => {
             let path = resolve(Style::native(), dir, &[&msys_to_native(&file, env.is_windows(), &env.temp_dir())]);
-            match std::fs::read(&path) {
-                Ok(bytes) => {
-                    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_MESSAGE_BYTES)]).into_owned();
-                    Message { path, text, unreadable: String::new() }
-                }
-                Err(_) => Message { path, text: String::new(), unreadable: file },
+            match start_of(&path) {
+                Some(text) => Message { path, text, unreadable: String::new() },
+                None => Message { path, text: String::new(), unreadable: file },
             }
         }
         None => {

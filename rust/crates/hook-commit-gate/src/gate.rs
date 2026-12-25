@@ -7,11 +7,12 @@ use hook_dispatch_rules::commit_cite_keys::foreign_cite_problem;
 use hook_file_rules::data_repo::{data_projects_spanned, is_data_repo};
 use hook_file_rules::gitlinks::gitlink_paths;
 use hook_file_rules::message_file_owner::message_file_problem;
-use kit_base::exec::git;
+use kit_base::exec::{git, git_try, GitOutcome};
 use kit_base::jspath::{self, Style};
 use kit_base::paths::{adopted, git_root};
+use kit_base::repo_fs::head_commit;
 use kit_base::Env;
-use kit_shell::hits::git_calls::{commit_call, first_git_call};
+use kit_shell::hits::git_calls::commit_call;
 use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_shell::shell_cwd::payload_start_dir;
 use kit_shell::shell_segments::shell_of_tool;
@@ -31,7 +32,7 @@ use kit_store::turn_state::TurnStore;
 use tree_changes::turns_of;
 
 use crate::claims::{claim_submodule_pin, foreign, foreign_message, unclaimed, unclaimed_message, Writer};
-use crate::parse::{commit_spec, message, pathspec_files, same_command_adds, Spec};
+use crate::parse::{commit_spec, from_root, message, pathspec_files, same_command_adds, Spec, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::staged_patch::{self, Staged, ROUTE};
 use crate::{coverage, docs, provenance, records, unchecked};
@@ -66,9 +67,27 @@ impl Repo<'_> {
         std::fs::read(self.path(rel)).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
     }
 
-    fn lines(&self, args: &[&str]) -> Vec<String> {
-        self.git(args).split('\n').map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
+    fn ask(&self, args: &[&str]) -> GitOutcome {
+        git_try(&[&["-C", self.root], args].concat(), self.root, self.env)
     }
+
+    /// The lines git answers with, or why it gave none.
+    fn lines(&self, args: &[&str]) -> Result<Vec<String>, String> {
+        let answer = self.ask(args);
+        if !answer.ok {
+            return Err(answer.out);
+        }
+        Ok(answer.out.split('\n').map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
+    }
+}
+
+const STAGED: [&str; 3] = ["diff", "--cached", "--name-only"];
+
+fn unanswered(why: &str) -> String {
+    format!(
+        "\nBLOCKED: git could not say what this commit holds, so nothing in it was checked.\n\n  {}\n\n`git status` shows whether git answers here; mend what it names, then commit again.\n",
+        why.trim().replace('\n', "\n  ")
+    )
 }
 
 fn unique(lists: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -117,20 +136,27 @@ impl Commit<'_> {
         if self.message_file.is_empty() { "-m \"<message>\"".to_string() } else { format!("-F \"{}\"", self.message_file) }
     }
 
-    fn change_set(&self) -> Vec<String> {
-        let added = if self.adds.is_empty() { Vec::new() } else { pathspec_files(self.repo.root, &self.adds, self.repo.env) };
-        let cached = ["diff", "--cached", "--name-only"];
-        let against_head = ["diff", "--name-only", "HEAD"];
-        match &self.spec {
-            Spec::Paths(paths) => pathspec_files(self.repo.root, paths, self.repo.env),
-            Spec::Staged => unique(self.repo.lines(&cached).into_iter().chain(added)),
-            Spec::All => unique(self.repo.lines(&against_head).into_iter().chain(self.repo.lines(&cached)).chain(added)),
-            Spec::Tree => unique(
-                self.repo.lines(&against_head).into_iter()
-                    .chain(self.repo.lines(&cached))
-                    .chain(self.repo.lines(&["ls-files", "--others", "--exclude-standard"])),
-            ),
+    /// The files the commit takes, or what git said when it could not list them.
+    fn change_set(&self) -> Result<Vec<String>, String> {
+        let repo = &self.repo;
+        let ask = |args: &[&str]| repo.ask(args);
+        if let Spec::Paths(paths) = &self.spec {
+            let paths: Vec<String> = paths.iter().map(|path| from_root(repo.root, &self.dir, path, repo.env)).collect();
+            return pathspec_files(&paths, &ask);
         }
+        let mut lists = Vec::new();
+        if matches!(self.spec, Spec::All | Spec::Tree) {
+            // Before the first commit there is no HEAD to compare with.
+            let head: &[&str] = if head_commit(repo.root).is_empty() { &[] } else { &["HEAD"] };
+            lists.push(repo.lines(&[&["diff", "--name-only"], head].concat())?);
+        }
+        lists.push(repo.lines(&STAGED)?);
+        if self.spec == Spec::Tree {
+            lists.push(repo.lines(&["ls-files", "--others", "--exclude-standard"])?);
+        } else if !self.adds.is_empty() {
+            lists.push(pathspec_files(&self.adds, &ask)?);
+        }
+        Ok(unique(lists.into_iter().flatten()))
     }
 
     fn pins(&mut self) -> Option<String> {
@@ -197,7 +223,10 @@ impl Commit<'_> {
     fn foreign_session(&mut self) -> Option<String> {
         let (root, session) = (self.repo.root, self.call.payload.session_id());
         let judged = if self.spec == Spec::Tree {
-            unique(self.repo.lines(&["diff", "--cached", "--name-only"]))
+            match self.repo.lines(&STAGED) {
+                Ok(staged) => staged,
+                Err(why) => return Some(unanswered(&why)),
+            }
         } else {
             self.changed.clone()
         };
@@ -276,7 +305,10 @@ impl Commit<'_> {
         if self.writer.session.is_empty() || matches!(self.spec, Spec::Paths(_)) {
             return None;
         }
-        let mut staged = unique(self.repo.lines(&["diff", "--cached", "--name-only"]));
+        let mut staged = match self.repo.lines(&STAGED) {
+            Ok(staged) => staged,
+            Err(why) => return Some(unanswered(&why)),
+        };
         staged.retain(|f| !overlaps(&self.adds, &[f]) && !self.excluded("commit-foreign", f) && !is_generated_path(f, self.repo.env));
         match unclaimed(&self.writer, &self.turns, &staged) {
             Ok(found) => (!found.is_empty()).then(|| unclaimed_message(&found, &staged, &self.message_arg(), &self.footer("commit-foreign"))),
@@ -419,7 +451,7 @@ impl Commit<'_> {
     /// An unread call takes whatever the index holds.
     fn log_provenance(&self) {
         let unread = self.spec == Spec::Tree;
-        let staged = if unread { unique(self.repo.lines(&["diff", "--cached", "--name-only"])) } else { Vec::new() };
+        let staged = if unread { self.repo.lines(&STAGED).unwrap_or_default() } else { Vec::new() };
         let paths = if unread { &staged } else { &self.changed };
         let from_worktree = |f: &str| !unread && self.from_worktree(f);
         provenance::log(&self.repo, &self.turns, paths, &from_worktree, self.call.payload.session_id(), self.call.clock.now_ms);
@@ -435,7 +467,10 @@ impl Commit<'_> {
         if !message_problem.is_empty() {
             return Answer::refuse(message_problem).note(&self.notes);
         }
-        self.changed = self.change_set();
+        self.changed = match self.change_set() {
+            Ok(changed) => changed,
+            Err(why) => return Answer::refuse(unanswered(&why)).note(&self.notes),
+        };
         if self.changed.is_empty() {
             return Answer::pass().note(&self.notes);
         }
@@ -484,23 +519,34 @@ fn lifts_foreign(cited: &str) -> bool {
     })
 }
 
+/// The answer when the judgement ran out of time or crashed: a commit of an adopted repo waits.
+pub fn unjudged(call: &Call) -> Answer {
+    let start = payload_start_dir(call.payload.value(), &call.cwd);
+    let commit = commit_call(call.payload.command(), shell_of_tool(call.payload.tool_name()), start, &call.env);
+    if !commit.is_some_and(|found| adopted(&git_root(&found.dir, &call.env))) {
+        return Answer::pass();
+    }
+    Answer::refuse("\nBLOCKED: this commit could not be checked: the commit gate did not finish. Run the commit again; if it is refused again, commit fewer files at once.\n")
+}
+
 pub fn judge(call: &Call) -> Answer {
     let env = &call.env;
     let command = call.payload.command();
     let shell = shell_of_tool(call.payload.tool_name());
     let start = payload_start_dir(call.payload.value(), &call.cwd);
     let commit = commit_call(command, shell, start, env);
-    let adds = same_command_adds(command, shell);
-    let tree_wide = adds.iter().any(|a| a == ".");
-    if commit.is_none() && !tree_wide {
-        return Answer::pass();
-    }
-    let dir = match &commit {
-        Some(found) => found.dir.clone(),
-        None => first_git_call(command, &["add", "stage"], shell, start, env).map_or_else(|| start.to_string(), |found| found.dir),
+    let typed = same_command_adds(command, shell, start, env);
+    let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
+    let dir = match (&commit, whole) {
+        (Some(found), _) => found.dir.clone(),
+        (None, Some(add)) => add.dir.clone(),
+        (None, None) => return Answer::pass(),
     };
     let root = git_root(&dir, env);
     let repo = Repo { root: &root, env };
+    // An add in another repo, as the submodule's before its pointer moves, stages nothing here.
+    let adds = unique(typed.iter().filter(|add| git_root(&add.dir, env) == root).map(|add| from_root(&root, &add.dir, &add.path, env)));
+    let tree_wide = adds.iter().any(|a| a == WHOLE_TREE);
     let data = is_data_repo(&root, env);
     let warning = if tree_wide && data { TREE_ADD_WARNING } else { "" };
     let Some(commit) = commit else { return Answer::pass().note(warning) };

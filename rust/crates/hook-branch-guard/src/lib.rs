@@ -11,9 +11,11 @@ use hook_file_rules::branch_ops::{classify_git_segment, tokenize, Lookups, Verdi
 use hook_file_rules::git_refs::{files_answer, git_dirs};
 use kit_base::exec::git;
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use kit_base::paths::{adopted, git_root};
+use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
 use kit_shell::git_subcommand::git_command;
-use kit_shell::shell_segments::{cd_target, segments, shell_of_tool, to_path, AMBIGUOUS_MESSAGE};
+use kit_shell::shell_segments::{segments, shell_of_tool, to_path, AMBIGUOUS_MESSAGE};
 use kit_store::block_triage::triage_footer;
 use regex::Regex;
 
@@ -71,13 +73,18 @@ fn parent(path: &str) -> String {
     jspath::dirname(Style::native(), path)
 }
 
+/// False for a network path, which is never opened.
+fn on_this_machine(path: &str) -> bool {
+    is_local(path, Style::native())
+}
+
 struct Judge<'a> {
     call: &'a Call,
 }
 
 impl Judge<'_> {
     fn adopted_root(&self, dir: &str) -> String {
-        if dir.is_empty() {
+        if !on_this_machine(dir) {
             return String::new();
         }
         let root = git_root(dir, &self.call.env);
@@ -86,6 +93,9 @@ impl Judge<'_> {
 
     /// The adopted sibling in `folder` that has `source` as a remote.
     fn sibling_copy_of(&self, folder: &str, source: &str) -> Option<String> {
+        if !on_this_machine(folder) {
+            return None;
+        }
         let key = remote_key(source);
         std::fs::read_dir(folder).ok()?.flatten().take(SIBLINGS_MAX).find_map(|entry| {
             let dir = jspath::join(Style::native(), &[folder, &entry.file_name().to_string_lossy()]);
@@ -107,14 +117,14 @@ impl Judge<'_> {
         };
         let target = resolve(cwd, &to_path(&named, env));
         let mut above = parent(&target);
-        while !Path::new(&above).exists() && parent(&above) != above {
+        while on_this_machine(&above) && !Path::new(&above).exists() && parent(&above) != above {
             above = parent(&above);
         }
         let inside = self.adopted_root(&above);
         if !inside.is_empty() {
             return Some(format!("clones into project {inside}"));
         }
-        if !local.is_empty() && Path::new(&local).exists() {
+        if on_this_machine(&local) && Path::new(&local).exists() {
             let of = self.adopted_root(&local);
             if !of.is_empty() {
                 return Some(format!("copies project {of}"));
@@ -154,30 +164,31 @@ impl Judge<'_> {
     /// The operation that would make a second branch or checkout.
     fn second_checkout(&self, command: &str, shell: &str) -> Option<String> {
         let env = &self.call.env;
-        let mut cwd = self.call.cwd.clone();
-        let parts = segments(command, shell);
-        for segment in parts.parts.iter().map(|s| s.text.trim()).filter(|s| !s.is_empty()) {
-            let target = cd_target(segment, env);
-            if !target.is_empty() {
-                cwd = resolve(&cwd, &target);
-                continue;
+        let parts = segments(command, shell).parts;
+        let folders = folders_per_segment(command, &parts, &self.call.cwd, shell, env, &enters_directory);
+        for (segment, folders) in parts.iter().zip(folders) {
+            let mut segment = segment.text.trim();
+            if !segment.contains('(') {
+                segment = segment.trim_end_matches(')').trim_end();
             }
             let Some(invocation) = INVOCATION.captures(segment) else { continue };
             let toks = tokenize(&invocation[1], shell);
-            let dir = git_command(&toks)
-                .options
-                .iter()
-                .filter(|option| option.flag == "-C")
-                .fold(cwd.clone(), |dir, option| resolve(&dir, &to_path(&option.value, env)));
-            let root = git_root(&dir, env);
-            match self.classify(&toks, &root) {
-                Git::Flip(op) if adopted(&root) => return Some(op),
-                Git::Clone { src, dest } => {
-                    if let Some(why) = self.clone_reason(&src, &dest, &dir) {
-                        return Some(format!("{segment}   ({why})"));
+            for cwd in git_folders(folders) {
+                let dir = git_command(&toks)
+                    .options
+                    .iter()
+                    .filter(|option| option.flag == "-C")
+                    .fold(cwd, |dir, option| resolve(&dir, &to_path(&option.value, env)));
+                let root = git_root(&dir, env);
+                match self.classify(&toks, &root) {
+                    Git::Flip(op) if adopted(&root) => return Some(op),
+                    Git::Clone { src, dest } => {
+                        if let Some(why) = self.clone_reason(&src, &dest, &dir) {
+                            return Some(format!("{segment}   ({why})"));
+                        }
                     }
+                    Git::Flip(_) | Git::Allowed => {}
                 }
-                Git::Flip(_) | Git::Allowed => {}
             }
         }
         None

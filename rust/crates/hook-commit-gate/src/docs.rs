@@ -2,6 +2,7 @@
 //! `docs/TREE.md`, a structural change moves a header doc and the index, a doc keeps a parent, and a crate's changed
 //! public surface moves its header doc.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -144,13 +145,13 @@ fn listed(rows: &[String]) -> Vec<String> {
     shown
 }
 
-fn tree_violation(repo: &Repo, changed: &[String], structural: &[String]) -> Option<String> {
+fn tree_violation(repo: &Repo, tree: &OnceCell<Tree>, changed: &[String], structural: &[String]) -> Option<String> {
     if structural.is_empty() {
         return None;
     }
     if changed.iter().any(|f| f.rsplit('/').next() == Some(HEADER) || f == INDEX_REL) {
         let index = std::fs::read(jspath::join(Style::native(), &[repo.root, INDEX_REL])).ok()?;
-        let stale = String::from_utf8_lossy(&index) != build_index(repo.root, &Tree::walk(repo.root));
+        let stale = String::from_utf8_lossy(&index) != build_index(repo.root, tree.get_or_init(|| Tree::walk(repo.root)));
         return stale.then(|| format!("{INDEX_REL} is stale for the current tree — regenerate and stage it:\n  node scripts/doc-tree.mjs index --write"));
     }
     let mut lines = vec![format!(
@@ -163,12 +164,12 @@ fn tree_violation(repo: &Repo, changed: &[String], structural: &[String]) -> Opt
     Some(lines.join("\n"))
 }
 
-fn orphan_violation(repo: &Repo, changed: &[String], excluded: &dyn Fn(&str) -> bool) -> Option<String> {
+fn orphan_violation(repo: &Repo, tree: &OnceCell<Tree>, changed: &[String], excluded: &dyn Fn(&str) -> bool) -> Option<String> {
     let docs: Vec<&String> = changed.iter().filter(|f| f.ends_with(".md")).collect();
     if docs.is_empty() {
         return None;
     }
-    let orphans: HashSet<String> = orphan_docs(repo.root, &Tree::walk(repo.root)).into_iter().collect();
+    let orphans: HashSet<String> = orphan_docs(repo.root, tree.get_or_init(|| Tree::walk(repo.root))).into_iter().collect();
     let mut found: Vec<(String, String)> =
         docs.iter().filter(|f| orphans.contains(**f)).map(|f| ((*f).clone(), "no parent doc links to it".to_string())).collect();
     for parent in &docs {
@@ -237,17 +238,18 @@ pub fn violation(repo: &Repo, changed: &[String], staged: bool, excluded: &dyn F
     if !adopted && !indexed {
         return None;
     }
+    let tree = OnceCell::new();
     if adopted {
         let mut structural = structural_paths(repo, staged);
         structural.retain(|f| !excluded(f));
-        if let Some(found) = tree_violation(repo, changed, &structural) {
+        if let Some(found) = tree_violation(repo, &tree, changed, &structural) {
             return Some(found);
         }
     }
     let files: Vec<String> = changed.iter().filter(|f| !excluded(f)).cloned().collect();
     let hits = changed_surfaces(repo, &files, staged, |before, after| surface(before) != surface(after));
     adopted
-        .then(|| orphan_violation(repo, &files, excluded).or_else(|| surface_violation(repo, changed, &hits)))
+        .then(|| orphan_violation(repo, &tree, &files, excluded).or_else(|| surface_violation(repo, changed, &hits)))
         .flatten()
         .or_else(|| indexed.then(|| index_violation(repo, changed, !hits.is_empty())).flatten())
 }

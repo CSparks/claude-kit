@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 
 use kit_base::exec::git;
 use kit_base::jspath::{resolve, Style};
+use kit_base::local_path::is_local;
+use kit_base::msys_path::msys_to_native;
 use kit_base::Env;
 use kit_shell::hits::git_calls::first_git_call;
 use regex::Regex;
@@ -70,7 +72,8 @@ pub fn verdict(staged: &Staged) -> Option<Result<(), String>> {
     if first_git_call(command, INDEX_WRITERS, shell, dir, env).is_some() {
         return refuse("the same command changes the index after this check: stage in an earlier call".into());
     }
-    let Ok(patch) = std::fs::read(resolve(Style::native(), dir, &[&marker[1]])) else {
+    let file = resolve(Style::native(), dir, &[&msys_to_native(&marker[1], env.is_windows(), &env.temp_dir())]);
+    let Some(patch) = is_local(&file, Style::native()).then(|| std::fs::read(&file).ok()).flatten() else {
         return refuse(format!("the patch {} cannot be read", &marker[1]));
     };
     let patch = changes_of(&String::from_utf8_lossy(&patch));
