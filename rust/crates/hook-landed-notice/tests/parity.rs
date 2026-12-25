@@ -16,6 +16,15 @@ fn commit(side: &Side, file: &str, subject: &str) {
     side.git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", subject]);
 }
 
+/// The two fixtures' commits differ only in their time, so in their shas.
+fn without_shas(out: &str) -> Vec<String> {
+    out.lines().map(|line| line.split(' ').filter(|word| !(word.len() == 8 && word.bytes().all(|b| b.is_ascii_hexdigit()))).collect::<Vec<_>>().join(" ")).collect()
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_millis() as i64
+}
+
 #[test]
 fn the_port_answers_as_the_hook_does() {
     let pair = Pair::new(|side| {
@@ -26,10 +35,6 @@ fn the_port_answers_as_the_hook_does() {
         commit(side, "b.rs", "second (implements KIT-T2)");
     });
     let report = pair.compare(CHECK, |side| json!({ "hook_event_name": "UserPromptSubmit", "session_id": "parity", "cwd": side.repo, "prompt": "what landed?" }));
-    // The two fixtures' commits differ only in their time, so in their shas.
-    let without_shas = |out: &str| {
-        out.lines().map(|line| line.split(' ').filter(|word| !(word.len() == 8 && word.bytes().all(|b| b.is_ascii_hexdigit()))).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>()
-    };
     assert!(report.javascript.stdout.contains("second (implements KIT-T2)"), "the case meant to speak does: {:?}", report.javascript);
     assert_eq!(without_shas(&report.rust.stdout), without_shas(&report.javascript.stdout));
     assert_eq!(report.rust.status, report.javascript.status);
@@ -54,4 +59,43 @@ fn a_prompt_in_a_pushed_repo_starts_no_program() {
     let event = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "hello" });
     let call = TestCall::new(event).cwd(&repo).kit_root(&kit_root()).env("CLAUDE_KIT_TURN_STATE", &dir.path("state"));
     call.assert_within(CHECK, Budget { starts: 0, ..CHECK.budget() }).expect("the check runs");
+}
+
+#[test]
+fn a_hand_back_is_told_this_turns_commits_as_the_hook_tells_them() {
+    let pair = Pair::new(|side| {
+        side.write("repo/.ai/config.yml", CONFIG);
+        let turn = kit_base::iso_time::iso_string(now_ms() - 3_600_000);
+        side.write("t.jsonl", &format!("{}\n", json!({ "type": "user", "timestamp": turn, "message": { "content": "go" } })));
+        commit(side, "a.rs", "first (implements KIT-T1)");
+    });
+    let report = pair.compare(CHECK, |side| {
+        json!({ "hook_event_name": "PostToolUse", "tool_name": "Agent", "session_id": "parity", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir) })
+    });
+    assert!(report.javascript.stdout.contains("first (implements KIT-T1)"), "the case meant to speak does: {:?}", report.javascript);
+    assert_eq!(without_shas(&report.rust.stdout), without_shas(&report.javascript.stdout));
+    assert_eq!(report.rust.status, report.javascript.status);
+}
+
+#[test]
+fn an_unpushed_repo_costs_two_git_starts_a_prompt() {
+    let dir = TempDir::new("unpushed");
+    dir.write("repo/.ai/config.yml", CONFIG);
+    dir.write("t.jsonl", "{\"type\":\"user\",\"timestamp\":\"2026-06-15T09:00:00.000Z\",\"message\":{\"content\":\"go\"}}\n");
+    let repo = dir.path("repo");
+    let machine = Env::from_process();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["add", "-A"],
+        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"],
+        &["remote", "add", "origin", "."],
+    ] {
+        let done = kit_base::exec::git_try(args, &repo, &machine);
+        assert!(done.ok, "{args:?}: {}", done.out);
+    }
+    let event = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "hello", "transcript_path": dir.path("t.jsonl") });
+    let call = TestCall::new(event).cwd(&repo).kit_root(&kit_root()).env("CLAUDE_KIT_TURN_STATE", &dir.path("state"));
+    let started = std::time::Instant::now();
+    call.assert_within(CHECK, Budget { starts: 2, ms: 5_000 }).expect("the check runs");
+    eprintln!("unpushed: {:?} over the timed runs", started.elapsed());
 }

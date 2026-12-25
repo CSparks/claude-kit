@@ -4,6 +4,8 @@
 
 pub mod pending;
 
+use std::cell::OnceCell;
+
 use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_reply_rules::announced_landings::unannounced;
 use hook_reply_rules::landed_commits::Commit;
@@ -34,11 +36,13 @@ impl Check for LandedNotice {
         }
         let root = call.root();
         let prompted = call.event() == Event::UserPromptSubmit;
-        let transcript = digest(call);
+        // Read only for a turn that continues, or once there is a commit to judge.
+        let transcript = OnceCell::new();
+        let read = || transcript.get_or_init(|| digest(call)).clone();
         let continues = !prompted || is_system_notice(field(call, "prompt"));
-        let turn_start_ms = transcript.as_ref().filter(|_| continues).map_or(0, |d| turn_start_of(d).turn_start_ms);
+        let turn_start_ms = continues.then(read).flatten().map_or(0, |d| turn_start_of(&d).turn_start_ms);
         let named = |shas: Vec<String>| {
-            let Some(transcript) = transcript.as_ref() else { return shas };
+            let Some(transcript) = read() else { return shas };
             let commits = shas.into_iter().map(|sha| Commit {
                 short_sha: sha.clone(),
                 sha,
