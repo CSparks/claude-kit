@@ -1,5 +1,6 @@
 //! The work store, project registry, configuration, session and turn state the hooks read and write.
 
+pub mod cache;
 pub mod dispatch;
 pub mod frameworks;
 pub mod questions;

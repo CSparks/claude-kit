@@ -90,6 +90,14 @@ pub(super) fn subdirs(store: &str) -> Vec<String> {
     out
 }
 
+/// `storeEntry`: true when this `.ai`-relative path, with `/`, names an item file.
+pub fn is_item_path(relpath: &str) -> bool {
+    let mut parts = relpath.split('/').collect::<Vec<_>>();
+    let file = parts.pop().unwrap_or("");
+    let Some((store, deeper)) = parts.split_first() else { return false };
+    !store.starts_with('.') && !NON_STORE_DIRS.contains(store) && item_file(file) && (deeper.is_empty() || (*store == "tickets" && deeper == ["archive"]))
+}
+
 /// The id token a file name starts with, "" when none.
 pub fn id_from_filename(name: &str) -> &str {
     FILE_ID.as_ref().and_then(|p| p.find(name)).map_or("", |m| m.as_str())
