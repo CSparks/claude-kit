@@ -22,10 +22,11 @@ export const UNLABELLED = "await agent('look', { effort: 1 });";
 export const workflow = (script, id = 't1') => ({ tool: 'Workflow', tool_use_id: id, script });
 export const later = (ms) => new Promise((settle) => setTimeout(settle, ms));
 
-/** The built program `name` under CARGO_TARGET_DIR, debug or release; undefined when there is none. */
+/** The built program `name` under CARGO_TARGET_DIR: that of KIT_TEST_PROFILE, or debug before release; undefined when there is none. */
 export function built(name) {
   const target = process.env.CARGO_TARGET_DIR || join(ROOT, 'rust', 'target');
-  return ['debug', 'release'].map((profile) => join(target, profile, `${name}${EXE}`)).find((file) => existsSync(file));
+  const { KIT_TEST_PROFILE: profile } = process.env;
+  return (profile ? [profile] : ['debug', 'release']).map((profile) => join(target, profile, `${name}${EXE}`)).find((file) => existsSync(file));
 }
 
 /** As `$.fs.write` with `{ ifVersion: 0 }`: one of all the sessions of the machine makes the file. */

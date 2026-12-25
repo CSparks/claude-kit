@@ -1,6 +1,6 @@
 // Every event through the hooks module and the built Rust service, with its time; and a shell call that a swap of the service
-// falls into. Needs `cargo build -p hook-service`. At most two services at a time, all ended with the test. The shell commands
-// are text: the test itself writes the file.
+// falls into. Needs `cargo build -p hook-service`; with KIT_TEST_PROFILE=release it runs, and times, the release build. At most
+// two services at a time, all ended with the test. The shell commands are text: the test itself writes the file.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -74,10 +74,21 @@ async function eachEvent({ $, runs, log }) {
   ok('PreToolUse is judged by the service', refused.ran === 0 && /BLOCKED/.test(refused.answer.deny) && passed.ran === 1 && runs.length === 0);
 }
 
-async function sessionStart({ $, log }) {
-  const { ran, answer } = await send('classic.SessionStart', $, event('SessionStart', { source: 'startup' }));
-  const isHeard = Boolean(answer.additionalContext?.length);
-  ok(`SessionStart goes on, ${isHeard ? 'with the hooks\' texts' : 'and says that no hook ran: one has no port yet'}`, ran === 1 && (isHeard || log.some((line) => /no hook of this SessionStart event ran/.test(line))));
+const STARTS = ['startup', 'resume', 'clear', 'compact'];
+const TOLD = [['the standing rules', /^=== STANDING RULES/m], ['the briefing', /^=== PROJECT ORIENTATION/m]];
+const DIGEST = /^GATE DIGEST/m;
+
+async function sessionStart({ $, runs, log }) {
+  for (const source of STARTS) {
+    runs.length = 0;
+    const lines = log.length;
+    const { ran, answer } = await send('classic.SessionStart', $, event('SessionStart', { source }));
+    const text = [answer.additionalContext ?? []].flat().join('\n');
+    for (const [what, words] of TOLD) ok(`SessionStart, ${source}: ${what} reach the agent`, words.test(text));
+    ok(`SessionStart, ${source}: the gate digest ${source === 'compact' ? 'reaches the agent' : 'is for a compaction only'}`, DIGEST.test(text) === (source === 'compact'));
+    ok(`SessionStart, ${source}: the session goes on, no program is started, no hook is missing`, ran === 1 && runs.length === 0 && !log.slice(lines).some((line) => /no hook of this/.test(line)));
+    await timed(`SessionStart, ${source}`, () => send('classic.SessionStart', $, event('SessionStart', { source })));
+  }
 }
 
 const HAND_WRITE = /HAND WRITE[^]*src\/a\.mjs/;
