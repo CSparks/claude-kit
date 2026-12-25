@@ -149,7 +149,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 // and it fires only on a genuine schema change, never on a routine sync. KIT-T026 added the
 // source_files manifest (v2) + the index set the incremental sync / next-id / integrity scans
 // need (v3): idx_items_file (per-file delete), idx_items_type, (scope,store,num), (item_id,ts).
-const SCHEMA_VERSION = '6'; // 6: items.fts_rowid points at the item's search row, so its body is read by rowid, not by a scan
+export const SCHEMA_VERSION = '6'; // 6: items.fts_rowid points at the item's search row, so its body is read by rowid, not by a scan
 
 // Newest mtime across every markdown file under an .ai store dir — the staleness signal
 // for --if-stale. Takes the .ai dir directly so central-data stores (no nested .ai) work.

@@ -30,6 +30,7 @@ function readBody(absPath) {
 // index-tickets read template fields identically. `scalar`/`list` are this module's
 // established local names for the shared field/listField.
 import { frontmatterBlock, stripComment, field as scalar, listField as list } from './frontmatter.mjs';
+import { frontFields } from './item-front.mjs';
 
 // A comma-separated scalar field (`paths: rust/*, src/world/*`) -> string[]. Unlike list(),
 // this expects bare commas (no `[...]` wrapper) — the form decisions write `paths` in, mirrored
@@ -154,6 +155,7 @@ export function parseItem(absPath, store) {
     topic: scalar(fm, 'topic') || bodyField(body, 'topic'),
     session: scalar(fm, 'session') || bodyField(body, 'session'),
     body: body.trim(),
+    front: frontFields(fm),
   };
 }
 
