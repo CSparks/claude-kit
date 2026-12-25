@@ -9,7 +9,7 @@ mod sources;
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -52,17 +52,20 @@ impl Watch {
 pub fn start(env: &Env, kit_root: &str) -> Watch {
     let watch = Watch { runs: Arc::default() };
     let (send, receive) = mpsc::channel();
-    let intake = Arc::new(Intake { env: env.clone(), kit_root: kit_root.to_string(), sources: Mutex::default(), jobs: send });
+    let intake = Arc::new(Intake { refreshing: AtomicBool::new(false), env: env.clone(), kit_root: kit_root.to_string(), sources: Mutex::default(), jobs: send });
     intake.queue(Job::All);
+    let _ = cache::warm(env);
     let (env, kit_root, runs) = (env.clone(), kit_root.to_string(), watch.runs.clone());
     let _ = std::thread::Builder::new().name("cache-refresh".into()).spawn(move || {
         intake.watch_all();
-        work(&env, &kit_root, &receive, &runs);
+        work(&env, &kit_root, &receive, &runs, &intake.refreshing);
     });
     watch
 }
 
 struct Intake {
+    /// A refresh is running, so a failure mark that appears is its own.
+    refreshing: AtomicBool,
     env: Env,
     kit_root: String,
     sources: Mutex<Sources>,
@@ -103,7 +106,8 @@ impl Intake {
         let seen = self.sources.lock().unwrap_or_else(PoisonError::into_inner).classify(&self.env, &path, appeared);
         match seen {
             Seen::Item(file) => self.queue(Job::File(file)),
-            Seen::Everything => self.queue(Job::All),
+            Seen::Failed if self.refreshing.load(Ordering::SeqCst) => {}
+            Seen::Failed | Seen::Everything => self.queue(Job::All),
             Seen::Registry => {
                 if self.watch_all() {
                     self.queue(Job::All);
@@ -115,7 +119,7 @@ impl Intake {
 }
 
 /// One refresh per burst, for as long as the process lives.
-fn work(env: &Env, kit_root: &str, jobs: &Receiver<Job>, runs: &AtomicUsize) {
+fn work(env: &Env, kit_root: &str, jobs: &Receiver<Job>, runs: &AtomicUsize, refreshing: &AtomicBool) {
     let mut files = BTreeSet::new();
     let (mut all, mut retried) = (false, false);
     loop {
@@ -148,14 +152,15 @@ fn work(env: &Env, kit_root: &str, jobs: &Receiver<Job>, runs: &AtomicUsize) {
             Err(RecvTimeoutError::Disconnected) => return,
         }
         runs.fetch_add(1, Ordering::SeqCst);
-        if hydrate(env, kit_root, (!all).then_some(&files)) {
+        cache::release(env);
+        refreshing.store(true, Ordering::SeqCst);
+        let read = hydrate(env, kit_root, (!all).then_some(&files));
+        refreshing.store(false, Ordering::SeqCst);
+        if read {
             files.clear();
             all = false;
         }
         pending::done(taken);
-        if !all {
-            let _ = cache::warm(env);
-        }
     }
 }
 

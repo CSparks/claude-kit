@@ -4,7 +4,7 @@
 pub mod pending;
 mod reader;
 
-pub use reader::{is_indexed, items, unchanged, warm, Item, Query, RELEASE_AFTER_MS};
+pub use reader::{is_indexed, items, release, unchanged, warm, Item, Query, RELEASE_AFTER_MS};
 
 use std::fmt;
 

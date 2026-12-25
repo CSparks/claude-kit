@@ -32,6 +32,8 @@ pub enum Seen {
     Item(String),
     Everything,
     Registry,
+    /// Some process's sync failed and left its mark.
+    Failed,
     Nothing,
 }
 
@@ -82,7 +84,7 @@ impl Sources {
             return if appeared { Seen::Everything } else { Seen::Nothing };
         }
         if folded.ends_with(&format!("/{FAILED_MARK}")) {
-            return if Path::new(path).exists() { Seen::Everything } else { Seen::Nothing };
+            return if Path::new(path).exists() { Seen::Failed } else { Seen::Nothing };
         }
         if folded.rsplit('/').next() == comparable(&registry_path(env)).rsplit('/').next() {
             return Seen::Registry;

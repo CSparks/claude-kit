@@ -6,7 +6,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use kit_base::Env;
-use kit_store::cache::{items, unchanged, warm, Query, RELEASE_AFTER_MS};
+use kit_store::cache::{items, release, unchanged, warm, Query, RELEASE_AFTER_MS};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("kit-cache-reader-{name}-{}", std::process::id()));
@@ -72,6 +72,17 @@ fn it_says_why_it_cannot_answer() {
     ticket(&dir, "ZZ-T1", "todo");
     hydrate(&dir);
     items(&env, &Query { scope: "QQ", ..Query::default() }).expect_err("a project never read is not an empty one");
+}
+
+#[test]
+fn a_released_connection_lets_the_database_be_removed_at_once() {
+    let dir = scratch("release");
+    ticket(&dir, "ZZ-T1", "todo");
+    hydrate(&dir);
+    let env = env_of(&dir);
+    assert_eq!(ids(&env, &[]), ["ZZ-T1"]);
+    release(&env);
+    fs::remove_file(dir.join("db.sqlite")).expect("the file is not held");
 }
 
 #[test]

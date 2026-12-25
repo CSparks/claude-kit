@@ -83,6 +83,11 @@ fn with<T>(env: &Env, ask: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> R
     Ok(answer)
 }
 
+/// Closes the connection to this database, so the process about to write it may also rebuild it.
+pub fn release(env: &Env) {
+    held().remove(&db_path(env));
+}
+
 /// `column IN (?, ?)` for the values given, added to the query and its parameters.
 fn narrow(sql: &mut String, params: &mut Vec<Value>, column: &str, values: &[&str]) {
     if values.is_empty() {
@@ -99,7 +104,7 @@ pub fn is_indexed(env: &Env, scope: &str) -> Result<bool, Unavailable> {
 
 /// The items a query names, ordered by file. A project the database has not read is `Unavailable`, not empty.
 pub fn items(env: &Env, query: &Query) -> Result<Vec<Item>, Unavailable> {
-    pending::wait();
+    env.once("cache-wait", "", |_| pending::wait());
     if !is_indexed(env, query.scope)? {
         return Err(Unavailable(format!("it holds nothing of project {}", query.scope)));
     }
