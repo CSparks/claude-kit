@@ -38,8 +38,16 @@ const FAILED_MARK: &str = "refresh-failed";
 enum Job {
     File(String),
     All,
-    /// The registry changed or a watched folder is gone.
+    /// The registry changed.
     Look,
+    /// The watch of this folder ended.
+    Ended(String),
+}
+
+impl Job {
+    fn is_change(&self) -> bool {
+        matches!(self, Job::File(_) | Job::All)
+    }
 }
 
 /// A running watcher.
@@ -87,7 +95,7 @@ struct Intake {
 
 impl Intake {
     fn queue(&self, job: Job) {
-        let changes = usize::from(!matches!(job, Job::Look));
+        let changes = usize::from(job.is_change());
         pending::noticed(changes);
         if self.jobs.send(job).is_err() {
             pending::done(changes);
@@ -102,7 +110,7 @@ impl Intake {
         let (path, appeared) = match notice {
             os::Notice::Changed { path, appeared } => (path.to_string_lossy().into_owned(), appeared),
             os::Notice::Lost => return self.queue(Job::All),
-            os::Notice::Gone => return self.queue(Job::Look),
+            os::Notice::Ended(folder) => return self.queue(Job::Ended(folder.to_string_lossy().into_owned())),
         };
         match self.sources().classify(&self.env, &path, appeared) {
             Seen::Item(file) => self.queue(Job::File(file)),
@@ -142,14 +150,14 @@ impl Worker {
             if self.watch.stopped.load(Ordering::SeqCst) || matches!(first, Err(RecvTimeoutError::Disconnected)) {
                 return;
             }
-            let mut taken = usize::from(!is_new && matches!(first, Ok(Job::File(_) | Job::All)));
+            let mut taken = usize::from(!is_new && first.as_ref().is_ok_and(Job::is_change));
             let came = first.is_ok();
             if let Ok(job) = first {
                 next_look = self.add(job).then(Instant::now).unwrap_or(next_look);
                 let limit = Instant::now() + Duration::from_millis(BURST_LIMIT_MS);
                 while Instant::now() < limit {
                     let Ok(job) = jobs.recv_timeout(Duration::from_millis(QUIET_MS)) else { break };
-                    taken += usize::from(!matches!(job, Job::Look));
+                    taken += usize::from(job.is_change());
                     next_look = self.add(job).then(Instant::now).unwrap_or(next_look);
                 }
             }
@@ -170,6 +178,10 @@ impl Worker {
             Job::File(file) => drop(self.files.insert(file)),
             Job::All => self.all = true,
             Job::Look => return true,
+            Job::Ended(folder) => {
+                self.folders.forget(&folder);
+                return true;
+            }
         }
         false
     }
@@ -196,6 +208,8 @@ impl Worker {
         // A database that does not answer is compared, or built, by the hydrate itself.
         let mut is_listed = true;
         if self.all {
+            // A changed config.yml may name another project.
+            self.look();
             match compare::behind(&self.env, &self.intake.sources()) {
                 Ok(behind) => self.files.extend(behind),
                 Err(_) => is_listed = false,
@@ -215,6 +229,33 @@ impl Worker {
             self.all = false;
         }
         failed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Starts no program.
+    #[test]
+    fn a_folder_whose_watch_ended_is_watched_again_though_it_is_the_same_one() {
+        let home = std::env::temp_dir().join(format!("kit-cache-ended-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("zz/.ai/tickets")).expect("a store");
+        std::fs::write(home.join("registry.json"), format!("{{\"projects\":{{\"zz\":{:?}}}}}", home.join("zz"))).expect("registry");
+        let text = |rel: &str| home.join(rel).to_string_lossy().into_owned();
+        let env = Env::from_pairs([("CLAUDE_KIT_REGISTRY", text("registry.json").as_str()), ("CLAUDE_KIT_DB", text("cache/db.sqlite").as_str())]);
+        let watch = Watch { runs: Arc::default(), stopped: Arc::default(), filling: Arc::default() };
+        let (send, jobs) = mpsc::channel();
+        let intake = Arc::new(Intake { refreshing: AtomicBool::new(false), env: env.clone(), sources: Mutex::default(), jobs: send });
+        let mut worker = Worker { env, kit_root: text("kit"), watch, intake: Arc::clone(&intake), folders: Folders::default(), files: BTreeSet::new(), all: false };
+        assert!(worker.look(), "a new store");
+        assert!(!worker.look(), "the same one, still watched");
+        let store = jspath::realpath(&text("zz/.ai")).expect("the store");
+        intake.take(os::Notice::Ended(store.into()));
+        let is_due = worker.add(jobs.recv().expect("a job"));
+        assert!(is_due && worker.look(), "watched again, and all of it compared");
+        assert!(!worker.look());
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
 

@@ -10,8 +10,8 @@ pub enum Notice {
     Changed { path: PathBuf, appeared: bool },
     /// Notices were lost.
     Lost,
-    /// The folder can no longer be read, and its watch is over.
-    Gone,
+    /// Reading this folder failed, and its watch is over.
+    Ended(PathBuf),
 }
 
 pub type Sink = Arc<dyn Fn(Notice) + Send + Sync>;
@@ -100,7 +100,7 @@ mod windows {
                         ReadDirectoryChangesW(folder.0, buffer.as_mut_ptr().cast(), (BUFFER_WORDS * 4) as u32, i32::from(recursive), filter, &mut length, ptr::null_mut(), None)
                     };
                     if read == 0 {
-                        return sink(Notice::Gone);
+                        return sink(Notice::Ended(root));
                     }
                     if length == 0 {
                         sink(Notice::Lost);

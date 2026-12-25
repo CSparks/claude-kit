@@ -60,6 +60,11 @@ impl Folders {
         is_new
     }
 
+    /// Its watch ended, so the next [`Folders::renew`] begins another, also on the very same folder.
+    pub fn forget(&mut self, folder: &str) {
+        self.watched.retain(|(watched, _), _| watched != folder);
+    }
+
     /// False when a folder could not be watched.
     pub fn is_complete(&self) -> bool {
         !self.missed
@@ -154,8 +159,9 @@ impl Sources {
             return Seen::Everything;
         }
         if !is_item_path(relpath) {
-            // A store folder that arrived or left whole brings or takes files no notice names.
-            let folder = !relpath.contains('.') && !relpath.contains('/') && (appeared || !Path::new(path).exists());
+            // A folder that arrived or left whole brings or takes files no notice names.
+            let holds_items = !relpath.contains('.') && (!relpath.contains('/') || relpath == "tickets/archive");
+            let folder = holds_items && (appeared || !Path::new(path).exists());
             return if folder { Seen::Everything } else { Seen::Nothing };
         }
         let file = jspath::join(Style::native(), &[&source.dir, relpath]);

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use kit_base::Env;
 use kit_cache_watch::{start, Watch};
-use kit_store::cache::{front_held, items, Query};
+use kit_store::cache::{front_held, is_indexed, items, Query};
 
 const SETTLE: Duration = Duration::from_millis(1_500);
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -130,6 +130,34 @@ fn what_changed_while_no_service_ran_is_read_at_the_next_start() {
     // The stopped watcher may still take the change a notice had queued, never a new one.
     let _watch = start(&machine.env, &machine.kit_root);
     machine.becomes("ZB", &["ZB-T3 review", "ZB-T4 todo", "ZB-T2 todo"]);
+}
+
+/// Five programs at most.
+#[test]
+fn a_moved_archive_and_a_changed_project_key_are_followed() {
+    let machine = Machine::new("whole");
+    machine.write("zz", "config.yml", "ids:\n  key: ZK\n");
+    machine.ticket("zz", "ZK-T1", "todo");
+    let aside = machine.home.join("aside");
+    fs::create_dir_all(&aside).expect("a folder");
+    fs::write(aside.join("ZK-T2-a.md"), "---\nid: ZK-T2\nstatus: done\n---\n").expect("write");
+    machine.register(&["zz"]);
+    let _watch = start(&machine.env, &machine.kit_root);
+    machine.becomes("ZK", &["ZK-T1 todo"]);
+
+    let archive = machine.home.join("zz/.ai/tickets/archive");
+    fs::rename(&aside, &archive).expect("moved in");
+    machine.becomes("ZK", &["ZK-T1 todo", "ZK-T2 done"]);
+    fs::rename(&archive, &aside).expect("moved out");
+    machine.becomes("ZK", &["ZK-T1 todo"]);
+
+    // An item keeps the project of its id; the files are held under the new key.
+    machine.write("zz", "config.yml", "ids:\n  key: ZL\n");
+    let until = Instant::now() + PATIENCE;
+    while is_indexed(&machine.env, "ZL") != Ok(true) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(is_indexed(&machine.env, "ZL"), Ok(true));
 }
 
 /// The kit's scripts of a version that keeps no frontmatter, with no store of their own.
