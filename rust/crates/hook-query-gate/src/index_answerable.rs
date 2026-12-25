@@ -16,7 +16,8 @@ use crate::text::{base_name, pattern, slashed};
 
 static QUOTE_FREE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[0-9A-Za-z_./:=-]+$"));
 static PLAIN_PATH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[\p{L}\p{N}_./\\:=+%~-][\p{L}\p{N}_./\\:=+%~@-]*$"));
-static WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?:"(?:[^"\\]|\\{DOT})*"|'[^']*'|[^{S}"'])+"#));
+static VARIABLE: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\{\w+\}|\$\w+"));
+static WORD: LazyLock<Regex>= LazyLock::new(|| pattern(r#"(?:"(?:[^"\\]|\\{DOT})*"|'[^']*'|[^{S}"'])+"#));
 static GREP_TOOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:grep|egrep|fgrep|rg)$"));
 static IGNORED_FLAG: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"^(?:-r|-R|-n|-H|-s|--recursive|--line-number|--no-heading|--with-filename|--no-messages|-I|--no-ignore-messages)$")
@@ -43,9 +44,10 @@ pub fn quote(text: &str) -> String {
     }
 }
 
-/// A path as an operand of a suggested command: quoted only when a shell would read it as other than itself.
+/// A path as an operand of a suggested command: quoted only when a shell would read it as other than itself. A
+/// variable the command names stays bare, so the shell expands it.
 pub fn path_arg(path: &str) -> String {
-    if PLAIN_PATH.is_match(path) {
+    if PLAIN_PATH.is_match(&VARIABLE.replace_all(path, "v")) {
         path.to_string()
     } else {
         quote(path)

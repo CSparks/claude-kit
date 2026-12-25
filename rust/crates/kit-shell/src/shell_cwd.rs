@@ -10,7 +10,7 @@ use crate::command_lead::from_command_word;
 use crate::data_command::is_env_assignment;
 use crate::js;
 use crate::shell_lexer::{lex, LexOptions, TokenKind};
-use crate::shell_segments::{cd_target, inert_text, segments, shell_args, to_path};
+use crate::shell_segments::{cd_target, inert_text, segments, shell_args, to_path, Segment};
 use crate::temp_variables::expand_temp_variable;
 
 pub fn is_directory(path: &str) -> bool {
@@ -92,50 +92,85 @@ fn plain_line(command: &str, shell: &str) -> bool {
     true
 }
 
-/// Every folder the shell may be in at segment `upto`, and the one a reading that runs each `cd` in turn gives. A `cd`
-/// takes folders out of the set only in a [`plain_line`]; in every other line it adds its target.
-fn folders(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &Env) -> (Vec<String>, String) {
-    let parts = segments(command, shell).parts;
-    let upto = upto.unwrap_or(parts.len()).min(parts.len());
-    let plain = plain_line(command, shell);
-    let mut here = vec![start.to_string()];
-    // Where the shell is when the `&&` chain so far stopped short.
-    let mut stopped: Vec<String> = Vec::new();
-    let mut moved = start.to_string();
-    let mut made = HashSet::new();
-    for part in parts.iter().take(upto) {
+/// The state of one reading of a command line, segment by segment. A `cd` takes folders out of the set only in a
+/// [`plain_line`]; in every other line it adds its target.
+struct Walk<'a> {
+    command: &'a str,
+    shell: &'a str,
+    env: &'a Env,
+    plain: bool,
+    /// Every folder the shell may be in.
+    here: Vec<String>,
+    /// Where the shell is when the `&&` chain so far stopped short.
+    stopped: Vec<String>,
+    /// The folder a reading that runs each `cd` in turn gives.
+    moved: String,
+    made: HashSet<String>,
+}
+
+impl<'a> Walk<'a> {
+    fn new(command: &'a str, start: &str, shell: &'a str, env: &'a Env) -> Walk<'a> {
+        Walk {
+            command,
+            shell,
+            env,
+            plain: plain_line(command, shell),
+            here: vec![start.to_string()],
+            stopped: Vec::new(),
+            moved: start.to_string(),
+            made: HashSet::new(),
+        }
+    }
+
+    fn step(&mut self, part: &Segment) {
         if part.after != "&&" {
-            add(&mut here, std::mem::take(&mut stopped));
+            add(&mut self.here, std::mem::take(&mut self.stopped));
         }
         let mut text = js::trim(&part.text);
-        made.extend(made_directories(text, &moved, env));
-        if !plain {
+        self.made.extend(made_directories(text, &self.moved, self.env));
+        if !self.plain {
             // Past the grouping and compound words, so a `cd` behind them still adds its folder.
             text = from_command_word(text.trim_start_matches(['{', '(', ' '])).trim_end_matches([')', '}', ' ']);
         }
-        let target = cd_directory(text, command, shell, env);
+        let target = cd_directory(text, self.command, self.shell, self.env);
         if target.is_empty() {
-            continue;
+            return;
         }
+        let made = &self.made;
         let enter = |from: &str| {
             let next = resolve(Style::native(), from, &[&target]);
             if is_directory(&next) || made.contains(&next) { next } else { from.to_string() }
         };
-        moved = enter(&moved);
-        let entered: Vec<String> = here.iter().map(|from| enter(from)).collect();
-        if plain {
-            let before = std::mem::take(&mut here);
+        self.moved = enter(&self.moved);
+        let entered: Vec<String> = self.here.iter().map(|from| enter(from)).collect();
+        if self.plain {
+            let before = std::mem::take(&mut self.here);
             if part.after == "&&" {
-                add(&mut stopped, before);
+                add(&mut self.stopped, before);
             }
         }
-        add(&mut here, entered);
+        add(&mut self.here, entered);
     }
-    // Past the last segment there is nothing a stopped chain would still run.
-    if parts.get(upto).is_some_and(|p| p.after != "&&") {
-        add(&mut here, stopped);
+
+    /// The set before `next`: past the last segment there is nothing a stopped chain would still run.
+    fn folders_before(&self, next: Option<&Segment>) -> Vec<String> {
+        let mut here = self.here.clone();
+        if next.is_some_and(|p| p.after != "&&") {
+            add(&mut here, self.stopped.clone());
+        }
+        here
     }
-    (here, moved)
+}
+
+/// Every folder the shell may be in at segment `upto`, and the one a reading that runs each `cd` in turn gives.
+fn folders(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &Env) -> (Vec<String>, String) {
+    let parts = segments(command, shell).parts;
+    let upto = upto.unwrap_or(parts.len()).min(parts.len());
+    let mut walk = Walk::new(command, start, shell, env);
+    for part in parts.iter().take(upto) {
+        walk.step(part);
+    }
+    (walk.folders_before(parts.get(upto)), walk.moved)
 }
 
 fn in_a_repo(folder: &str) -> bool {
@@ -152,6 +187,23 @@ pub fn command_cwds(command: &str, start: &str, upto: Option<usize>, shell: &str
 /// repository is answered, so the caller judges the command as inside it.
 pub fn command_cwd(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &Env) -> String {
     let (here, moved) = folders(command, start, upto, shell, env);
+    answered(here, moved)
+}
+
+/// [`command_cwd`] before each segment of `parts`, the segments of `command`, from one reading of the line.
+pub fn command_cwd_each(command: &str, parts: &[Segment], start: &str, shell: &str, env: &Env) -> Vec<String> {
+    let mut walk = Walk::new(command, start, shell, env);
+    parts
+        .iter()
+        .map(|part| {
+            let answer = answered(walk.folders_before(Some(part)), walk.moved.clone());
+            walk.step(part);
+            answer
+        })
+        .collect()
+}
+
+fn answered(here: Vec<String>, moved: String) -> String {
     let certain = here.len() == 1 && here[0] == moved;
     if certain || (here.contains(&moved) && in_a_repo(&moved)) {
         return moved;

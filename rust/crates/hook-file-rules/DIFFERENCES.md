@@ -11,6 +11,9 @@ Each makes a gate stricter. The JavaScript is unchanged.
 | `branch_ops` | `git stash branch x` | passes | refused: creates a branch and moves to it |
 | `crate_folder_gate` | a crate with no target after a write (KIT-T2295) | one advisory for every write | `crate_batch` tells the manifest write (target is the next write) from any other (left broken); both are reported |
 
+`git checkout <ref> --` is placeholder text in the tests' corpus: its `ref` is refused only where the repo has a
+branch of that name, as for `checkout feature --`.
+
 ## Read by the comparison
 
 `tests/compare.rs` allows the Rust to be stricter only on a command holding one of these texts.
@@ -22,3 +25,4 @@ Each makes a gate stricter. The JavaScript is unchanged.
 - git: `checkout -b x --`
 - git: `checkout feature --`
 - git: `stash branch x`
+- git: `checkout <ref> --`

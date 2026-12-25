@@ -8,7 +8,7 @@ use kit_shell::data_command::is_data_command;
 use kit_shell::git_subcommand::git_command;
 use kit_shell::lead_command_walk::{lead_command_hits, nested_segments, substitutions, Call, Lead};
 use kit_shell::runner_texts::{reading, runner_texts};
-use kit_shell::shell_cwd::{command_cwd, command_cwds};
+use kit_shell::shell_cwd::{command_cwd, command_cwd_each, command_cwds};
 use kit_shell::shell_lexer::{lex, LexOptions, TokenKind};
 use kit_shell::shell_segments::{inert_text, segments};
 use kit_shell::source_path::{is_generated_path, is_source_path};
@@ -246,6 +246,25 @@ fn a_here_string_that_can_be_handed_on_stays() {
     }
     let harmless = "git commit -m @'\nit's done\n'@; git push";
     assert_eq!(inert_text(harmless, "powershell"), "git commit -m ''; git push");
+}
+
+#[test]
+fn one_reading_answers_every_segment_as_one_reading_each_does() {
+    let env = Env::from_process();
+    let repo = repository();
+    let temp = env.temp_dir().replace('\\', "/");
+    for command in [
+        format!("cd '{temp}' && ls; rm a"),
+        format!("ls; cd '{temp}'; ls && cd .. && ls | cat; rm a"),
+        format!("(cd '{temp}' && ls); rm a"),
+        "mkdir -p made && cd made && ls; cd ..; ls".to_string(),
+        "ls | head".to_string(),
+    ] {
+        let parts = segments(&command, "bash").parts;
+        let each = command_cwd_each(&command, &parts, &repo, "bash", &env);
+        let one: Vec<String> = (0..parts.len()).map(|at| command_cwd(&command, &repo, Some(at), "bash", &env)).collect();
+        assert_eq!(each, one, "{command}");
+    }
 }
 
 #[test]

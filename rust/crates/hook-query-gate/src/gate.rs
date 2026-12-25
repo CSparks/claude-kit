@@ -14,7 +14,7 @@ use kit_shell::judges::search_log::log_search;
 use kit_shell::judges::search_outside::resolved_segments;
 use kit_shell::judges::search_shape::classify_calls;
 use kit_shell::judges::store_search::{file_operands, is_item_path};
-use kit_shell::shell_cwd::command_cwd;
+use kit_shell::shell_cwd::command_cwd_each;
 use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, AMBIGUOUS_MESSAGE};
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use regex::Regex;
@@ -131,21 +131,9 @@ impl Gate<'_> {
             .any(|t| path_excluded(&self.root, id, unquote(t)))
     }
 
-    /// The directory segment `at` runs in.
-    fn cwd_before(&self, at: usize, shell: &str) -> String {
-        if !CD_WORD.is_match(&self.command) {
-            return self.process_cwd().to_string();
-        }
-        command_cwd(&self.command, self.process_cwd(), Some(at), shell, &self.call.env)
-    }
-
-    /// The repo-relative `.ai/...` directory a `cd` earlier in the command put segment `at` in, "" otherwise.
-    fn store_base(&self, at: usize, shell: &str) -> String {
-        if !CD_WORD.is_match(&self.command) {
-            return String::new();
-        }
-        let cwd = command_cwd(&self.command, self.process_cwd(), Some(at), shell, &self.call.env);
-        let Some((root, cwd)) = jspath::realpath(&self.root).zip(jspath::realpath(&cwd)) else { return String::new() };
+    /// The repo-relative `.ai/...` directory `cwd` is, "" otherwise.
+    fn store_base(&self, cwd: &str) -> String {
+        let Some((root, cwd)) = jspath::realpath(&self.root).zip(jspath::realpath(cwd)) else { return String::new() };
         let rel = slashed(&kit_shell::inert::guard::relative(&root, &cwd));
         if rel == ".ai" || rel.starts_with(".ai/") { rel } else { String::new() }
     }
@@ -169,6 +157,13 @@ impl Gate<'_> {
             return Ok(self.refuse(DISCOVERY, &piped.search, &piped_tree_msg(&piped, &exact, &self.q)));
         }
         let resolved = if ambiguous { Vec::new() } else { resolved_segments(&parts, shell) };
+        // Where each segment runs, read from the line once; a line with no `cd` runs where the session is.
+        let folders = if CD_WORD.is_match(&self.command) {
+            command_cwd_each(&self.command, &parts.parts, self.process_cwd(), shell, &self.call.env)
+        } else {
+            Vec::new()
+        };
+        let (mut folder, mut base) = (self.call.cwd.clone(), String::new());
         // The item file and the source file the previous segment read, so a piped search filters it.
         let (mut from_item, mut from_file) = (String::new(), String::new());
         let mut loops = Vec::new();
@@ -180,8 +175,13 @@ impl Gate<'_> {
             if c.is_empty() {
                 continue;
             }
-            let base = self.store_base(at, shell);
-            self.segment_cwd = self.cwd_before(at, shell);
+            if let Some(here) = folders.get(at) {
+                if at == 0 || *here != folder {
+                    folder.clone_from(here);
+                    base = self.store_base(&folder);
+                }
+                self.segment_cwd.clone_from(&folder);
+            }
             let piped = segment.after == "|";
             let opened = loop_file_variable(&c, if piped { &previous } else { "" });
             previous.clone_from(&c);
