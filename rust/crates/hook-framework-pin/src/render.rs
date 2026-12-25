@@ -23,6 +23,26 @@ pub struct Block<'a> {
     pub others: &'a [(String, String)],
     pub hooks: &'a str,
     pub fetch_age_ms: Option<i64>,
+    /// The submodule's path in the project.
+    pub sub_path: &'a str,
+}
+
+const STALE_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// The fetch runs behind the start, so a session on refs older than a day, or never fetched, is told before it trusts
+/// them.
+fn stale_line(block: &Block) -> Option<String> {
+    if block.state.unverified || block.fetch_age_ms.is_some_and(|age| age <= STALE_AFTER_MS) {
+        return None;
+    }
+    let when = match block.fetch_age_ms {
+        Some(_) => format!("was last fetched {}", age_text(block.fetch_age_ms)),
+        None => "was never fetched here".to_string(),
+    };
+    Some(format!(
+        "!! origin/main of {} {when}: run `git -C {} fetch origin main` before trusting this",
+        block.name, block.sub_path
+    ))
 }
 
 fn short(sha: &str) -> &str {
@@ -195,6 +215,7 @@ pub fn render(block: &Block) -> String {
     }
     lines.extend(delta_lines(block));
     lines.extend(alerts(block));
+    lines.extend(stale_line(block));
     lines.extend(forecast_line(block));
     if !block.hooks.is_empty() {
         lines.push(block.hooks.to_string());

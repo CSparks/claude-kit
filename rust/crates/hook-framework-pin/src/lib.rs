@@ -69,6 +69,7 @@ impl FrameworkPin {
             others: &others,
             hooks: &hooks,
             fetch_age_ms: slow::ref_age_ms(&sub, call.clock.now_ms),
+            sub_path,
         })
     }
 }

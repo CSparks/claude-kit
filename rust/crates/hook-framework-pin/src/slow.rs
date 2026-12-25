@@ -90,16 +90,23 @@ fn fetch(sub: &str, env: &Env, limit_ms: u64) -> String {
     err.split('\n').map(str::trim).find(|l| !l.is_empty()).unwrap_or("git fetch failed").to_string()
 }
 
-fn paths(sub: &str, state: &PinState, env: &Env, filter: &[&str]) -> Vec<String> {
+/// What a forecast git may take: its own limit, or what is left of the run.
+fn forecast_limit(run: &Run) -> u64 {
+    run.left_ms().min(FORECAST_LIMIT_MS)
+}
+
+fn paths(run: &Run, state: &PinState, filter: &[&str]) -> Vec<String> {
+    let sub = run.repo.as_str();
     let mut args = vec!["--no-optional-locks", "-C", sub, "diff", "--name-only", "-z"];
     args.extend_from_slice(filter);
     args.extend([state.gitlink.as_str(), state.origin.as_str()]);
-    git(&args, sub, env, FORECAST_LIMIT_MS).1.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect()
+    git(&args, sub, &run.env, forecast_limit(run)).1.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect()
 }
 
-fn merge_verdict(sub: &str, origin: &str, env: &Env) -> (String, Vec<String>) {
+fn merge_verdict(run: &Run, origin: &str) -> (String, Vec<String>) {
+    let sub = run.repo.as_str();
     let args = ["--no-optional-locks", "-C", sub, "merge-tree", "--write-tree", "--name-only", origin, "HEAD"];
-    let (code, out, _) = git(&args, sub, env, FORECAST_LIMIT_MS);
+    let (code, out, _) = git(&args, sub, &run.env, forecast_limit(run));
     match code {
         Some(MERGE_CLEAN) => ("clean".to_string(), Vec::new()),
         Some(MERGE_CONFLICTS) => {
@@ -112,17 +119,17 @@ fn merge_verdict(sub: &str, origin: &str, env: &Env) -> (String, Vec<String>) {
 }
 
 /// Will bringing origin/main into the submodule collide with what is there? The tree is not touched.
-fn forecast(sub: &str, state: &PinState, env: &Env) -> Forecast {
+fn forecast(run: &Run, state: &PinState) -> Forecast {
     let mut out = Forecast { merge: "none".to_string(), ..Forecast::default() };
     if state.origin.is_empty() || !state.gitlink_known {
         return out;
     }
-    let changed = paths(sub, state, env, &[]);
-    let added = paths(sub, state, env, &["--diff-filter=A"]);
+    let changed = paths(run, state, &[]);
+    let added = paths(run, state, &["--diff-filter=A"]);
     out.overlaps = state.tree.tracked_edits.iter().filter(|p| changed.contains(p)).cloned().collect();
     out.collisions = state.tree.untracked.iter().filter(|p| added.contains(p)).cloned().collect();
     if !state.tree.local_commits.is_empty() {
-        (out.merge, out.merge_files) = merge_verdict(sub, &state.origin, env);
+        (out.merge, out.merge_files) = merge_verdict(run, &state.origin);
     }
     out
 }
@@ -143,7 +150,11 @@ fn work(run: &Run, root: &str, sub_path: &str, name: &str, skip: bool) -> Option
         // origin/main may have moved.
         state = judged(root, sub_path, held, &run.env)?;
     }
-    let made = if held { Forecast { merge: "none".to_string(), ..Forecast::default() } } else { forecast(sub, &state, &run.env) };
+    let made = if held { Forecast { merge: "none".to_string(), ..Forecast::default() } } else { forecast(run, &state) };
+    // A run out of time holds a part answer: the last one stands.
+    if run.left_ms() == 0 {
+        return None;
+    }
     Some(
         json!({ "fetch": failed, "gitlink": state.gitlink, "origin": state.origin, "overlaps": made.overlaps,
             "collisions": made.collisions, "merge": made.merge, "mergeFiles": made.merge_files })

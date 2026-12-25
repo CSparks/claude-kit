@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use hook_core::testing::{TempDir, TestCall};
+use hook_core::testing::{TempDir, TestCall, TEST_NOW_MS};
 use hook_core::Verdict;
 use hook_framework_pin::{FrameworkPin, CHECK};
 use hook_parity::kit_root;
@@ -130,11 +130,13 @@ impl World {
         String::from_utf8_lossy(&done.stdout).trim_end().to_string()
     }
 
-    /// Both say the same, the port's line on the age of the forecast aside. The second start has the forecast.
+    /// Both say the same, the port's lines on the age of the forecast and of the fetch aside. The second start has the
+    /// forecast.
     fn agree(&self, root: &str) -> String {
         let javascript = self.javascript(root);
         self.report(root, false);
-        let rust: Vec<String> = self.report(root, false).lines().filter(|l| !l.starts_with("conflict forecast")).map(str::to_string).collect();
+        let added = |line: &str| line.starts_with("conflict forecast") || line.starts_with("!! origin/main of ");
+        let rust: Vec<String> = self.report(root, false).lines().filter(|l| !added(l)).map(str::to_string).collect();
         assert_eq!(rust.join("\n"), javascript);
         javascript
     }
@@ -271,6 +273,26 @@ fn a_fetch_that_works_is_told_at_the_next_start() {
     let second = world.report(&root, true);
     assert!(second.contains("behind 1") && second.contains("| fetch checked ") && !second.contains("FETCH FAILED"), "{second}");
     assert!(second.contains("conflict forecast checked "), "{second}");
+}
+
+#[test]
+fn refs_that_were_never_fetched_or_are_old_are_said_so_at_the_start() {
+    let world = World::new("pin-stale");
+    let up = world.upstream("up");
+    let (root, sub) = world.consumer("game", &up);
+    let warned = |text: &str| text.lines().find(|l| l.starts_with("!! origin/main of rapid-game ")).map(str::to_string);
+    let never = warned(&world.report(&root, false)).expect("a line");
+    assert!(never.contains("never fetched") && never.contains("git -C rapid-game fetch origin main"), "{never}");
+
+    world.git(&sub, &["fetch", "-q", "origin", "main"]);
+    assert_eq!(warned(&world.report(&root, false)), None);
+
+    let fetch_head = std::path::Path::new(&sub).join(world.git(&sub, &["rev-parse", "--git-path", "FETCH_HEAD"]));
+    // Counted from the test call's clock, which stands still.
+    let two_days_ago = std::time::UNIX_EPOCH + std::time::Duration::from_millis(TEST_NOW_MS.unsigned_abs() - 2 * 24 * 60 * 60 * 1000);
+    std::fs::File::options().write(true).open(&fetch_head).and_then(|f| f.set_modified(two_days_ago)).expect("FETCH_HEAD");
+    let old = warned(&world.report(&root, false)).expect("a line");
+    assert!(old.contains("was last fetched 2 days ago"), "{old}");
 }
 
 #[test]
