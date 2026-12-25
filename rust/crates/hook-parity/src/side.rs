@@ -105,6 +105,7 @@ impl Side {
             .current_dir(&self.repo)
             .env_clear()
             .envs(self.env.iter())
+            .env("CLAUDE_KIT_PARITY_RUN", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
