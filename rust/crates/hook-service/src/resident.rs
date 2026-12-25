@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use hook_core::Runner;
+use kit_base::detached::spawn_detached;
 use kit_base::{jspath, Env};
 
 use crate::event::Host;
@@ -16,7 +17,6 @@ use crate::lifetime::{claude_runs, newer_runtime, program_in, Facts, Step, Timin
 use crate::meter::Meter;
 use crate::proof;
 use crate::server::Server;
-use crate::start::spawn_detached;
 
 /// How long open requests may take to end before the process does.
 const DRAIN_TIME: Duration = Duration::from_secs(150);

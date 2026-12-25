@@ -6,6 +6,7 @@
 //! absolute.
 
 pub mod clock;
+pub mod detached;
 pub mod env;
 pub mod jsjson;
 pub mod jspath;
