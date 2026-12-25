@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime};
 
@@ -18,6 +18,7 @@ pub const FIRST_READ_BUDGET_MS: u64 = 1_000;
 pub const IDLE_MS: u64 = 2 * 60 * 60 * 1000;
 pub const MOST_TRANSCRIPTS: usize = 48;
 const MARK_BYTES: usize = 64;
+const PART_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Default)]
 struct Position {
@@ -45,20 +46,15 @@ pub struct Reading {
     pub bytes_read: u64,
 }
 
-/// The bytes after `at`, or `None` when the file is no longer the one `at` was taken from.
-fn appended(file: &mut File, len: u64, at: &Position) -> io::Result<Option<Vec<u8>>> {
+/// True when the file still holds what `at` was taken from, and more or the same. It then stands at the offset.
+fn goes_on(file: &mut File, len: u64, at: &Position) -> io::Result<bool> {
     if len < at.offset {
-        return Ok(None);
+        return Ok(false);
     }
     file.seek(SeekFrom::Start(at.offset - at.mark.len() as u64))?;
     let mut mark = vec![0; at.mark.len()];
     file.read_exact(&mut mark)?;
-    if mark != at.mark {
-        return Ok(None);
-    }
-    let mut rest = Vec::new();
-    file.read_to_end(&mut rest)?;
-    Ok(Some(rest))
+    Ok(mark == at.mark)
 }
 
 /// What the file holds now. An unterminated last line that reads as JSON is in the answer and is read again next time,
@@ -71,40 +67,45 @@ pub fn read(path: &str) -> io::Result<Reading> {
         k.asked = Instant::now();
         (k.at.clone(), Arc::clone(&k.digest))
     });
-    let mut known = None;
-    if let Some((at, digest)) = before.filter(|(at, _)| at.created == created) {
-        if let Some(rest) = appended(&mut file, meta.len(), &at)? {
-            known = Some((at, digest, rest));
-        }
-    }
-    let (at, mut digest, rest) = match known {
-        Some(found) => found,
+    let known = match before.filter(|(at, _)| at.created == created) {
+        Some((at, digest)) => goes_on(&mut file, meta.len(), &at)?.then_some((at, digest)),
+        None => None,
+    };
+    let (at, mut digest) = match known {
+        Some(known) => known,
         None => {
-            let mut all = Vec::with_capacity(meta.len() as usize);
             file.seek(SeekFrom::Start(0))?;
-            file.read_to_end(&mut all)?;
-            (Position { created, offset: 0, mark: Vec::new() }, Arc::default(), all)
+            (Position { created, offset: 0, mark: Vec::new() }, Arc::default())
         }
     };
-    let whole = rest.iter().rposition(|&b| b == b'\n').map_or(0, |last| last + 1);
-    let (lines, tail) = rest.split_at(whole);
-    if !lines.is_empty() || at.offset == 0 {
-        // The kept copy is let go first, so the digest is changed in place unless a check still holds it.
-        let held = kept().remove(path);
-        drop(held);
-        let grown = Arc::make_mut(&mut digest);
-        for line in lines.split(|&b| b == b'\n') {
-            grown.push_line(line, true);
+    // One line in memory at a time: a transcript can be hundreds of megabytes.
+    let mut rest = BufReader::with_capacity(PART_BYTES, file);
+    let (mut line, mut whole, mut mark) = (Vec::new(), 0, at.mark);
+    let mut is_let_go = false;
+    let tail = loop {
+        line.clear();
+        let read = rest.read_until(b'\n', &mut line)?;
+        if line.last() != Some(&b'\n') {
+            break read;
         }
-        let mut mark = at.mark;
-        mark.extend_from_slice(&lines[lines.len().saturating_sub(MARK_BYTES)..]);
+        if !is_let_go {
+            // The kept copy is let go first, so the digest is changed in place unless a check still holds it.
+            let old = kept().remove(path);
+            drop(old);
+            is_let_go = true;
+        }
+        whole += read as u64;
+        mark.extend_from_slice(&line[line.len().saturating_sub(MARK_BYTES)..]);
         mark.drain(..mark.len().saturating_sub(MARK_BYTES));
-        keep(path, Position { created, offset: at.offset + lines.len() as u64, mark }, Arc::clone(&digest));
+        Arc::make_mut(&mut digest).push_line(&line[..line.len() - 1], true);
+    };
+    if whole > 0 || at.offset == 0 {
+        keep(path, Position { created, offset: at.offset + whole, mark }, Arc::clone(&digest));
     }
-    if !tail.is_empty() && jsjson::parse(&String::from_utf8_lossy(tail)).is_ok() {
-        Arc::make_mut(&mut digest).push_line(tail, true);
+    if tail > 0 && jsjson::parse(&String::from_utf8_lossy(&line)).is_ok() {
+        Arc::make_mut(&mut digest).push_line(&line, true);
     }
-    Ok(Reading { digest, bytes_read: rest.len() as u64 })
+    Ok(Reading { digest, bytes_read: whole + tail as u64 })
 }
 
 /// Another reader may have gone further meanwhile; the longer read stays.
