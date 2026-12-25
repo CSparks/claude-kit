@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_shell::command_lead::{command_word_index, WalkOptions};
+use kit_shell::git_subcommand::git_command;
 use kit_shell::shell_lexer::{words, LexOptions};
 use kit_shell::shell_segments::{blind_segments, segments, shell_of_tool};
 use kit_store::block_triage::triage_footer;
@@ -21,7 +22,12 @@ const FILE_TOOLS: &[&str] = &["Write", "Edit", "MultiEdit"];
 /// Commands that write no file they are given; a redirect is judged apart.
 const READERS: &[&str] = &[
     "cat", "head", "tail", "type", "get-content", "gc", "grep", "rg", "findstr", "select-string", "sls", "less", "more", "jq", "ls",
-    "dir", "stat", "wc", "diff", "cmp", "file", "test", "[", "get-item", "test-path", "resolve-path", "echo", "printf", "git", "q", "t", "cap", "builds",
+    "dir", "stat", "wc", "diff", "cmp", "file", "test", "[", "get-item", "test-path", "resolve-path", "echo", "printf", "q", "t", "cap",
+];
+/// The git subcommands that change no file they are given.
+const GIT_READERS: &[&str] = &[
+    "add", "blame", "branch", "cat-file", "check-ignore", "commit", "diff", "grep", "hash-object", "log", "ls-files", "ls-tree", "notes",
+    "push", "rev-parse", "show", "status", "tag",
 ];
 /// The kit's own commands, run through node, whose arguments are text.
 const KIT_SCRIPTS: &[&str] = &["q.mjs", "t.mjs", "cap.mjs"];
@@ -62,6 +68,30 @@ fn prints_json(args: &[String]) -> bool {
         && !rest.iter().filter(|w| !w.starts_with('-')).skip(1).any(|w| names_registry(w)))
 }
 
+fn git_reads(args: &[String]) -> bool {
+    let call = git_command(args);
+    GIT_READERS.contains(&call.sub.as_str()) && !call.args.iter().any(|w| w.starts_with("--output"))
+}
+
+/// The value of `flag`, written as the next word or behind `=`.
+fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.iter().enumerate().find_map(|(at, word)| match word.strip_prefix(flag)? {
+        "" => args.get(at + 1).map(String::as_str),
+        rest => rest.strip_prefix('='),
+    })
+}
+
+/// `builds --run` runs its text, so that is judged as a command of its own; `--out` is written.
+fn builds_reads(args: &[String]) -> bool {
+    !flag_value(args, "--run").is_some_and(|text| writes_registry(text, "bash"))
+        && !flag_value(args, "--out").is_some_and(names_registry)
+}
+
+/// `-i` alone or in a cluster (`-ni`, `-Ei`).
+fn edits_in_place(word: &str) -> bool {
+    word.starts_with("--in-place") || (word.starts_with('-') && !word.starts_with("--") && word.contains('i'))
+}
+
 fn is_plain_read(segment: &str, options: LexOptions) -> bool {
     if REDIRECTED_ONTO.is_match(segment) {
         return false;
@@ -76,7 +106,9 @@ fn is_plain_read(segment: &str, options: LexOptions) -> bool {
         return false;
     }
     match tool.as_str() {
-        "sed" => !args.iter().any(|w| w.starts_with("-i") || w.starts_with("--in-place")),
+        "sed" => !args.iter().any(|w| edits_in_place(w)),
+        "git" => git_reads(&args),
+        "builds" => builds_reads(&args),
         "node" => args.first().is_some_and(|script| KIT_SCRIPTS.contains(&base(script).as_str())),
         "cp" | "copy" | "cpi" | "copy-item" => copies_away(&args),
         "python" | "python3" | "py" => prints_json(&args),
