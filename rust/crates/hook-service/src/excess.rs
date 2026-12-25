@@ -47,6 +47,7 @@ pub enum Cause {
     Starts,
     Runs,
     Loop,
+    Start,
 }
 
 impl Cause {
@@ -56,6 +57,7 @@ impl Cause {
             Cause::Starts => "program-starts",
             Cause::Runs => "runs-per-minute",
             Cause::Loop => "repeated-call",
+            Cause::Start => "session-start-time",
         }
     }
 }
@@ -194,6 +196,18 @@ impl Excesses {
         self.reviews.retain(|review| review.opened_ms >= seen.at_ms - EXCESS.reviewed_ms);
         let found: Vec<Found> = self.over_limits(seen, &runs).into_iter().chain(self.repeated(seen, &runs)).collect();
         found.into_iter().filter_map(|found| self.review(found, seen)).collect()
+    }
+
+    /// The ticket for the `late`th slow session start of a day, under the hook that took most of this one. [`Excesses::see`]
+    /// has seen the event.
+    pub fn slow_start(&mut self, seen: &Seen, late: usize) -> Option<Filing> {
+        let hooks = seen.runs.iter().filter(|run| run.hook != WHOLE_EVENT && run.hook != SHARED_FACTS);
+        let slowest = hooks.max_by(|a, b| a.ms.total_cmp(&b.ms))?;
+        if late < EXCESS.slow_starts || seen.caller.session.is_empty() {
+            return None;
+        }
+        let what = format!("{late} session starts in a day took over {} s; {} took {:.1} s of this one", EXCESS.start_ms / 1e3, slowest.hook, slowest.ms / 1e3);
+        self.review(Found { cause: Cause::Start, hooks: vec![slowest.hook], what }, seen)
     }
 
     fn over_limits(&mut self, seen: &Seen, runs: &[&Run]) -> Vec<Found> {

@@ -33,6 +33,7 @@ pub mod resident;
 mod self_check;
 pub mod server;
 pub mod session_env;
+mod slow_starts;
 pub mod start;
 mod starts;
 pub mod times;

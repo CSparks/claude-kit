@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::excess::{Caller, Excesses, Filing, Seen};
 use crate::failures::{self, Failures};
+use crate::slow_starts;
 use crate::times::Times;
 
 /// Files kit tickets for a call and gives one id per ticket, "" where none was filed.
@@ -30,6 +31,7 @@ pub struct Meter {
     excesses: Arc<Mutex<Excesses>>,
     failures: Arc<Mutex<Failures>>,
     failure_log: String,
+    slow_starts: String,
     file: FileTickets,
 }
 
@@ -56,8 +58,9 @@ impl Meter {
 
     pub fn filing_with(times_file: String, file: FileTickets) -> Meter {
         let style = Style::native();
-        let failure_log = jspath::join(style, &[&jspath::dirname(style, &times_file), failures::LOG]);
-        Meter { times: Arc::new(Times::new(times_file)), excesses: Arc::default(), failures: Arc::default(), failure_log, file }
+        let beside = |name: &str| jspath::join(style, &[&jspath::dirname(style, &times_file), name]);
+        let (failure_log, slow_starts) = (beside(failures::LOG), beside(slow_starts::FILE));
+        Meter { times: Arc::new(Times::new(times_file)), excesses: Arc::default(), failures: Arc::default(), failure_log, slow_starts, file }
     }
 
     /// Records an answered event and gives the answer, with the orders its session is owed.
@@ -75,9 +78,12 @@ impl Meter {
         }
         let hears = caller.agent.is_empty() && (outcome.status == REFUSED || call.event().carries_context());
         let call_key = key_of(call);
+        let late_starts = slow_starts::late(&self.slow_starts, call.clock.now_ms, call.event(), runs);
         let mut excesses = locked(&self.excesses);
         let notices = if hears { excesses.take_notices(&caller.session) } else { Vec::new() };
-        let filings = excesses.see(&Seen { at_ms: call.clock.now_ms, event: call.event(), caller, call_key, runs });
+        let seen = Seen { at_ms: call.clock.now_ms, event: call.event(), caller, call_key, runs };
+        let mut filings = excesses.see(&seen);
+        filings.extend(excesses.slow_start(&seen, late_starts));
         drop(excesses);
         self.file_reviews(call, filings);
         told(call, outcome, &notices)

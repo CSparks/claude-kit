@@ -16,6 +16,10 @@ pub struct ExcessLimits {
     pub runs_per_agent: usize,
     /// The same call by one agent in a minute.
     pub same_call: usize,
+    /// So many session starts in `starts_ms` took longer than `start_ms`, all their hooks together.
+    pub slow_starts: usize,
+    pub start_ms: f64,
+    pub starts_ms: i64,
     /// Another hook past the same kind of limit this soon joins the open review for as long: one loaded machine is one
     /// cause. A filing that failed is tried again after it.
     pub joins_ms: i64,
@@ -31,6 +35,9 @@ pub const EXCESS: ExcessLimits = ExcessLimits {
     runs_per_minute: 45,
     runs_per_agent: 25,
     same_call: 10,
+    slow_starts: 2,
+    start_ms: 3_000.0,
+    starts_ms: 24 * 60 * 60_000,
     joins_ms: 10 * 60_000,
     recurs_ms: 60 * 60_000,
     reviewed_ms: 24 * 60 * 60_000,
