@@ -1,9 +1,11 @@
 //! Keeps the work-item database level with the store files, whoever writes them. The hook service calls [`start`] once.
 //!
 //! The operating system's notices name the changed files; a burst is gathered and the JavaScript hydrate reads those
-//! files only. The one full comparison (the hydrate with no file list) runs off the request path when the watcher
-//! starts, when notices were lost, when a store folder is new or another one and when the database file appears anew.
+//! files only. The one full comparison ([`compare`]) runs off the request path when the watcher starts, when notices were
+//! lost, when a store folder is new or another one and when the database file appears anew. Queries are kept out only
+//! while the hydrate runs.
 
+mod compare;
 mod os;
 mod sources;
 
@@ -191,13 +193,22 @@ impl Worker {
     /// Reads what is due into the database; what stays due when it fails, and why it did.
     fn refresh(&mut self) -> Option<String> {
         self.watch.runs.fetch_add(1, Ordering::SeqCst);
+        // A database that does not answer is compared, or built, by the hydrate itself.
+        let mut is_listed = true;
+        if self.all {
+            match compare::behind(&self.env, &self.intake.sources()) {
+                Ok(behind) => self.files.extend(behind),
+                Err(_) => is_listed = false,
+            }
+        }
+        // With nothing to read it still runs: a database of another version is rebuilt.
         let closed = cache::refreshing(&self.env);
         self.intake.refreshing.store(true, Ordering::SeqCst);
-        let failed = hydrate(&self.env, &self.kit_root, (!self.all).then_some(&self.files));
+        let failed = hydrate(&self.env, &self.kit_root, is_listed.then_some(&self.files));
         self.intake.refreshing.store(false, Ordering::SeqCst);
         drop(closed);
         if failed.is_none() {
-            if self.all {
+            if self.all && cache::fronts_behind(&self.env) != Ok(false) {
                 fill(&self.env, &self.kit_root, &self.watch.filling);
             }
             self.files.clear();

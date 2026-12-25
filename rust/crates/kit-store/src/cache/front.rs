@@ -111,6 +111,22 @@ pub fn front_held(env: &Env, scope: &str, relpath: &str) -> Result<bool, Unavail
     with(env, |db| db.prepare_cached(behind)?.query_row([scope, relpath], |row| row.get(0)))
 }
 
+/// True when some file was read without its frontmatter.
+pub fn fronts_behind(env: &Env) -> Result<bool, Unavailable> {
+    let any = "SELECT EXISTS (SELECT 1 FROM source_files s WHERE NOT EXISTS \
+               (SELECT 1 FROM item_front f WHERE f.scope = s.scope AND f.relpath = s.relpath AND f.mtime = s.mtime AND f.size = s.size))";
+    with(env, |db| db.query_row(any, [], |row| row.get(0)))
+}
+
+/// The time and size of every file the database has read of a project, by its path in the store.
+pub fn held_files(env: &Env, scope: &str) -> Result<HashMap<String, (f64, u64)>, Unavailable> {
+    with(env, |db| {
+        let mut statement = db.prepare_cached("SELECT relpath, mtime, size FROM source_files WHERE scope = ?1")?;
+        let rows = statement.query_map([scope], |row| Ok((row.get(0)?, (row.get(1)?, row.get::<_, i64>(2)?.unsigned_abs()))))?;
+        rows.collect()
+    })
+}
+
 /// The `amends:` line of each decision of the project that has one, by the decision's id.
 pub fn amendments(env: &Env, scope: &str) -> Result<HashMap<String, String>, Unavailable> {
     ready(env, scope)?;

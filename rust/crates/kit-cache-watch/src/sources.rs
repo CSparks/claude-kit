@@ -84,11 +84,17 @@ fn comparable(path: &str) -> String {
     }
 }
 
-/// `statSync`'s `mtimeMs` and size, None for no file.
-fn stat(path: &str) -> Option<(f64, u64)> {
-    let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
-    let nanos = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+/// `statSync`'s `mtimeMs` and size.
+pub type Stat = (f64, u64);
+
+/// `None` for anything but a file.
+pub fn time_and_size(meta: &std::fs::Metadata) -> Option<Stat> {
+    let nanos = meta.is_file().then(|| meta.modified().ok()).flatten()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
     Some(((nanos / 1_000_000_000) as f64 * 1e3 + (nanos % 1_000_000_000) as f64 / 1e6, meta.len()))
+}
+
+pub fn stat(path: &str) -> Option<Stat> {
+    time_and_size(&std::fs::metadata(path).ok()?)
 }
 
 impl Sources {
@@ -114,6 +120,11 @@ impl Sources {
             }
         }
         Sources { list }
+    }
+
+    /// Each store's folder, as the hydrate takes it, and its project.
+    pub fn stores(&self) -> impl Iterator<Item = (&str, &str)> + '_ {
+        self.list.iter().map(|source| (source.dir.as_str(), source.scope.as_str()))
     }
 
     /// The real folders of the stores.

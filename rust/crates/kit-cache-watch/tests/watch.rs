@@ -107,6 +107,31 @@ fn moved_items_and_a_store_reached_through_a_link_are_followed() {
     machine.becomes("MY", &["MY-T1 todo", "MY-T2 todo"]);
 }
 
+/// Three programs at most.
+#[test]
+fn what_changed_while_no_service_ran_is_read_at_the_next_start() {
+    let machine = Machine::new("between");
+    machine.write("zz", "config.yml", "ids:\n  key: ZB\n");
+    for id in ["ZB-T1", "ZB-T2", "ZB-T3"] {
+        machine.ticket("zz", id, "todo");
+    }
+    machine.register(&["zz"]);
+    let watch = start(&machine.env, &machine.kit_root);
+    machine.becomes("ZB", &["ZB-T1 todo", "ZB-T2 todo", "ZB-T3 todo"]);
+    settled(&watch);
+    watch.stop();
+
+    let tickets = machine.home.join("zz/.ai/tickets");
+    fs::remove_file(tickets.join("ZB-T1-a.md")).expect("removed");
+    fs::create_dir_all(tickets.join("archive")).expect("archive");
+    fs::rename(tickets.join("ZB-T2-a.md"), tickets.join("archive/ZB-T2-a.md")).expect("moved");
+    machine.ticket("zz", "ZB-T3", "review");
+    machine.ticket("zz", "ZB-T4", "todo");
+    // The stopped watcher may still take the change a notice had queued, never a new one.
+    let _watch = start(&machine.env, &machine.kit_root);
+    machine.becomes("ZB", &["ZB-T3 review", "ZB-T4 todo", "ZB-T2 todo"]);
+}
+
 /// The kit's scripts of a version that keeps no frontmatter, with no store of their own.
 fn older_kit(machine: &Machine) -> String {
     let older = machine.home.join("older");

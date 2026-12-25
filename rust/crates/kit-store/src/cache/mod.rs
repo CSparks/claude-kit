@@ -6,7 +6,9 @@ pub mod pending;
 mod reader;
 pub mod testing;
 
-pub use front::{amendments, decision_texts, front_held, fronts, landed_and_open, open_counts, Front, Landed, Wanted};
+pub use front::{
+    amendments, decision_texts, front_held, fronts, fronts_behind, held_files, landed_and_open, open_counts, Front, Landed, Wanted,
+};
 pub use reader::{documents, is_indexed, items, refreshing, unchanged, warm, Document, Item, Query, Refresh, RELEASE_AFTER_MS};
 
 use std::fmt;

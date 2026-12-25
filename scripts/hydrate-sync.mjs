@@ -121,19 +121,22 @@ export function planSync(db, sources) {
   });
 }
 
-// Plans of up to `size` files each, for every file whose frontmatter row does not match it: items an older kit version
-// read hold neither that row nor a link added since. A full read of the stores, so never on a caller's path.
+// Plans of up to `size` files each, for every file read without its frontmatter: items an older kit version read hold
+// neither that row nor a link added since. The first run reads every file, so never on a caller's path.
 export function* fillPlans(db, sources, size) {
   for (const s of sources) {
     const { key } = readIdConfig(s.root, s.aiDir);
     const scope = key || '';
     const fronts = heldFronts(db, scope);
-    const onDisk = statStoreFiles(s.aiDir);
-    const present = new Set(onDisk.map((e) => e.relpath));
+    const files = db.all('SELECT relpath, mtime AS mtimeMs, size FROM source_files WHERE scope = ?', [scope]);
+    const present = new Set(files.map((f) => f.relpath));
     let gone = [...fronts.keys()].filter((relpath) => !present.has(relpath));
-    const behind = onDisk.filter((e) => !sameStat(fronts.get(e.relpath), e));
+    const behind = files.filter((f) => !sameStat(fronts.get(f.relpath), f));
     for (let at = 0; at < behind.length || gone.length; at += size) {
-      const changed = behind.slice(at, at + size).map((e) => ({ entry: e, item: rowFromScan(s.aiDir, e, key) }));
+      const changed = behind.slice(at, at + size)
+        .map((f) => statNow(s.aiDir, storeEntry(f.relpath)))
+        .filter(Boolean) // gone since: the next comparison drops it
+        .map((e) => ({ entry: e, item: rowFromScan(s.aiDir, e, key) }));
       yield [{ aiDir: s.aiDir, key, scope, changed, gone }];
       gone = [];
     }
