@@ -98,6 +98,17 @@ fn a_discard_over_uncommitted_files_is_refused_and_names_them() {
     assert!(text.contains("src/a.rs") && text.contains("Safe way:") && text.contains("destructive-command"), "{text}");
 }
 
+/// A test run timed in a group with its output saved is no write; a discard or delete in such a group is (KIT-T2287).
+#[test]
+fn a_timed_group_is_judged_by_the_command_inside_it() {
+    let project = Project::new();
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.passed(&[
+        "cd . && time (timeout 160 node \"C:/kit/hooks/copy.test.mjs\" > target/out.txt 2>&1); echo \"exit=$?\"; q code 'FAIL|passed|failed' --regex --dir target/out.txt | cut -c1-200 | head",
+    ]);
+    project.refused(&["time (git reset --hard)", "time (timeout 160 git checkout -- . > target/out.txt 2>&1)", "time (rm -rf src)"]);
+}
+
 #[test]
 fn a_discard_with_nothing_uncommitted_in_its_scope_passes() {
     let project = Project::new();
