@@ -449,10 +449,17 @@ export async function ftsCodeDefs(queryText, root, refresh = refreshIndex) {
     .map((r) => ({ loc: `${r.path}:${r.line}`, type: r.type, name: r.name, scope: r.scope }));
 }
 
+// What the parser makes of a bare flag name: a switch leaves the word after it as search text, a value flag takes it.
+function flagForm(name) {
+  const { text, flags } = parseCodeArgs([name, 'x']);
+  if (flags.unknown.length) return '';
+  return text ? 'switch' : 'value';
+}
+
 // An option the verb does not take is a gap in q: file it (KIT-T286) instead of letting grep win.
 async function unknownFlagRows(cmd, args, unknown, root) {
-  const { reportGap, flagHint } = await import('./q-gap.mjs');
-  const hint = flagHint(cmd, unknown[0]);
+  const { reportGap, flagHint, valueFormHint } = await import('./q-gap.mjs');
+  const hint = flagHint(cmd, unknown[0]) || valueFormHint(unknown[0], flagForm);
   if (hint) return [{ loc: '', text: `q ${cmd} does not take ${unknown[0]}. ${hint}` }];
   const gap = reportGap({ shape: `flag:${cmd}:${unknown[0]}`, title: `'${cmd}' has no ${unknown[0]} flag`, detail: `q ${cmd} ${args.join(' ')}`, project: basename(root) });
   return [{ loc: '', text: `q ${cmd} does not take ${unknown.join(' ')}.${gap ? ` Filed as ${gap.id} (kit-bug) — do not fall back to grep.` : ''} To search for text that starts with a dash: q code -- <text>.` }];

@@ -135,6 +135,27 @@ await test('q on an unsupported flag files a gap and exits 1', () => {
   assert.ok(tickets().some((n) => /flag:open:--bogus-flag/.test(read(n))));
 });
 
+await test('q code answers a wrongly written flag with the right one and files nothing (KIT-T2309)', () => {
+  const n = tickets().length;
+  const inProcess = { ...env, CLAUDE_KIT_Q_SERVER: 'off' };
+  for (const [flag, answer] of [
+    ['-w=false', /-w is a switch and takes no value.*leave it out/],
+    ['--regex=true', /--regex is a switch and takes no value/],
+    ['-C=2', /write `-C 2`/],
+    ['--ignore-case', /use -i/],
+    ['--word-regexp', /use -w/],
+    ['--context=3', /use -C N/],
+  ]) {
+    const r = script('q.mjs', ['code', 'kit', flag], store, inProcess);
+    assert.match(r.out + r.err, answer, flag);
+    assert.doesNotMatch(r.out + r.err, /Filed as/, flag);
+  }
+  assert.equal(tickets().length, n);
+  const real = script('q.mjs', ['code', 'kit', '--bogus=1'], store, inProcess);
+  assert.match(real.out + real.err, /does not take --bogus=1.*Filed as KIT-T\d+/);
+  assert.equal(tickets().length, n + 1, 'a flag q has no form of is still a gap');
+});
+
 await test('q <verb> --help prints that verb\'s usage, exits 0 and files nothing (KIT-T338)', () => {
   const n = tickets().length;
   for (const [verb, first] of [['code', /^ {2}code <text> \[filters\]/], ['sym', /^ {2}sym \[<name>\]/], ['file', /^ {2}file <substring\|glob>/], ['open', /^ {2}open \[scope\]/]]) {
