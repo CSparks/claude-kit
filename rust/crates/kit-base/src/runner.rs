@@ -4,7 +4,7 @@
 #[cfg(windows)]
 mod job;
 
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -104,10 +104,7 @@ fn command(run: &Program) -> Command {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const CREATE_SUSPENDED: u32 = 0x0000_0004;
-        // Suspended until it is in its job.
-        let held = if run.limit_ms.is_some() { CREATE_SUSPENDED } else { 0 };
-        command.creation_flags(CREATE_NO_WINDOW | held);
+        command.creation_flags(CREATE_NO_WINDOW);
     }
     // A group of its own, so the limit can stop everything it starts.
     #[cfg(unix)]
@@ -125,19 +122,17 @@ type Tree = Option<job::Job>;
 type Tree = ();
 
 #[cfg(windows)]
-fn adopt(child: &Child, limited: bool) -> io::Result<Tree> {
-    if limited { job::Job::adopt(child) } else { Ok(None) }
+fn adopt(child: &Child, limited: bool) -> Tree {
+    limited.then(|| job::Job::adopt(child)).flatten()
 }
 
 #[cfg(not(windows))]
-fn adopt(_child: &Child, _limited: bool) -> io::Result<Tree> {
-    Ok(())
-}
+fn adopt(_child: &Child, _limited: bool) -> Tree {}
 
 #[cfg(windows)]
 fn stop_tree(child: &mut Child, tree: &Tree) {
     if let Some(job) = tree {
-        job.terminate();
+        job.end_with(child);
     }
     let _ = child.kill();
     let _ = child.wait();
@@ -168,19 +163,11 @@ fn exit_by(child: &mut Child, deadline: Option<Instant>) -> Option<ExitStatus> {
 pub fn run_program(run: &Program) -> Ran {
     run.env.count_start();
     let deadline = run.limit_ms.and_then(|ms| Instant::now().checked_add(Duration::from_millis(ms)));
-    let not_started = |error: io::Error| Ran { ending: Ending::NotStarted(error.kind()), stdout: Vec::new(), stderr: Vec::new() };
     let mut child = match command(run).spawn() {
         Ok(child) => child,
-        Err(error) => return not_started(error),
+        Err(error) => return Ran { ending: Ending::NotStarted(error.kind()), stdout: Vec::new(), stderr: Vec::new() },
     };
-    let tree = match adopt(&child, run.limit_ms.is_some()) {
-        Ok(tree) => tree,
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return not_started(error);
-        }
-    };
+    let tree = adopt(&child, run.limit_ms.is_some());
     if let (Some(mut pipe), Some(input)) = (child.stdin.take(), run.stdin) {
         let input = input.to_vec();
         // A program may end without reading its input.

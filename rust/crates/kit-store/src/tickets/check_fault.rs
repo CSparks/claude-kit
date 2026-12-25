@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::io::Write;
+use std::sync::{Mutex, PoisonError};
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
@@ -170,8 +171,11 @@ pub fn take_pending_faults(env: &Env, session: &str) -> Vec<String> {
     rows
 }
 
-/// Runs the JavaScript filer once for all tickets: one id per ticket, "" where none was filed.
+/// Runs the JavaScript filer once for all tickets: one id per ticket, "" where none was filed. One filer runs at a time,
+/// and the callers after it wait for their turn.
 pub fn file_tickets(env: &Env, kit_root: &str, cwd: &str, tickets: &[Value]) -> Vec<String> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let filer = jspath::join(Style::native(), &[kit_root, "hooks", "lib", "check-fault-file.mjs"]);
     let input = jstext::to_json(&Value::Array(tickets.to_vec()));
     let ran = run_program(&Program {

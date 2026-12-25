@@ -56,6 +56,44 @@ fn the_time_limit_stops_the_whole_tree() {
     }
 }
 
+const ENDS_AFTER_MS: &str = "KIT_TEST_ENDS_AFTER_MS";
+
+#[test]
+#[ignore = "a_starter_that_ends_leaves_no_program_waiting runs it as a process of its own"]
+fn starts_several_and_ends() {
+    let Some(ms) = std::env::var(ENDS_AFTER_MS).ok().and_then(|ms| ms.parse().ok()) else { return };
+    let starts: Vec<_> = (0..4).map(|_| std::thread::spawn(|| node("process.stdin.resume();", Some(b"[]"), 30_000))).collect();
+    std::thread::sleep(Duration::from_millis(ms));
+    drop(starts);
+    std::process::exit(0);
+}
+
+/// The starter ends while its programs are being started: each of them finds its input closed and ends as well. At most 8
+/// programs of 2 starters, and 6 looks at what is left; the last look ends whatever is.
+#[cfg(windows)]
+#[test]
+fn a_starter_that_ends_leaves_no_program_waiting() {
+    let starter = |ms: u64| {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        let mut child = command.args(["starts_several_and_ends", "--exact", "--ignored"]).env(ENDS_AFTER_MS, ms.to_string()).spawn().unwrap();
+        child.wait().unwrap();
+        format!("$_.ParentProcessId -eq {}", child.id())
+    };
+    let ours = [20, 80].map(starter).join(" -or ");
+    let left = |then: &str| {
+        let list = format!("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object {{ ({ours}) -and $_.CommandLine -like '*process.stdin.resume*' }} | ForEach-Object {{ $_.ProcessId; {then} }}");
+        let looked = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &list]).output().unwrap();
+        String::from_utf8_lossy(&looked.stdout).split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_secs(2));
+        if left("").is_empty() {
+            return;
+        }
+    }
+    panic!("still there, and ended by this test: {}", left("Stop-Process -Id $_.ProcessId -Force"));
+}
+
 /// A program that ends in time keeps what it left running.
 #[test]
 fn a_child_left_behind_in_time_is_not_stopped() {

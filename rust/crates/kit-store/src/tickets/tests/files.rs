@@ -9,10 +9,28 @@ use serde_json::{json, Value};
 use super::{kit_root, Fixture};
 use crate::registry::read_registry;
 use crate::tickets::agent_roster::{append_row, ending_row, partition_agents, read_agents, record_agent, Row, AGENT_STALE_MS};
+use crate::tickets::check_fault::file_tickets;
 use crate::tickets::anchor_guard::{assert_safe_anchor, assert_safe_backup_folder};
 use crate::tickets::model_tag::{latest_assistant_model, Definitions};
 use crate::tickets::tool_write_ledger::{append_tool_write_entries, tool_write_entries, tool_write_hashes, TOOL_WRITE_ENTRIES_MAX};
 use crate::turn_state::TurnStore;
+
+/// 4 programs, one after the other when it passes; each ends by itself.
+#[test]
+fn a_burst_of_faults_starts_one_filer_at_a_time() {
+    let kit = Fixture::new("filers");
+    let filer = "import { rmSync, writeFileSync } from 'node:fs';\nlet read = '';\nfor await (const part of process.stdin) read += part;\n\
+        writeFileSync('running', '', { flag: 'wx' });\nawait new Promise((done) => setTimeout(done, 100));\nrmSync('running');\nconsole.log(`filed ${JSON.parse(read)[0]}`);\n";
+    let file = kit.write("hooks/lib/check-fault-file.mjs", filer);
+    let root = file.ancestors().nth(3).unwrap().to_string_lossy().into_owned();
+    let env = Env::from_process();
+    std::thread::scope(|scope| {
+        for i in 0..4 {
+            let (env, root) = (&env, &root);
+            scope.spawn(move || assert_eq!(file_tickets(env, root, root, &[json!(i)])[0], format!("filed {i}"), "another filer ran beside it"));
+        }
+    });
+}
 
 fn row(value: Value) -> Row {
     value.as_object().cloned().unwrap()
