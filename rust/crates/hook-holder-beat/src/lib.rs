@@ -68,8 +68,9 @@ impl Check for HolderBeat {
         HOLDER_CHECK
     }
 
+    /// The holders, the claims and the builds that run are read from their files at every edit.
     fn budget(&self) -> Budget {
-        Budget { ms: 1500, starts: 0 }
+        Budget { ms: 100, starts: 0 }
     }
 
     fn run(&self, call: &Call) -> Verdict {

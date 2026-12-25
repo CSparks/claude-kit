@@ -34,7 +34,7 @@ impl FrameworkPin {
 
 const CHECK_ID: &str = "pin-report";
 /// Once a session, in a consumer: the pin, the delta, the pre-push gate and each other consumer's pin ask git.
-const REPORT_BUDGET: Budget = Budget { ms: 20_000, starts: 40 };
+const REPORT_BUDGET: Budget = Budget { ms: 8000, starts: 40 };
 
 fn frameworks_dir(kit_root: &str) -> String {
     jspath::join(Style::native(), &[kit_root, "frameworks"])

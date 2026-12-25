@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
+use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_file_rules::message_file_owner::record_file_write;
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::jspath::{self, Style};
@@ -29,10 +29,6 @@ impl Check for ToolWriteRecord {
 
     fn check_id(&self) -> &'static str {
         "write-ledger"
-    }
-
-    fn budget(&self) -> Budget {
-        Budget { ms: 1500, starts: 0 }
     }
 
     fn run(&self, call: &Call) -> Verdict {

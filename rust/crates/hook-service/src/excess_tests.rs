@@ -95,6 +95,22 @@ fn a_hook_slow_again_and_again_is_one_ticket_and_others_join_it() {
 }
 
 #[test]
+fn an_edit_hook_that_turns_ten_times_slower_is_an_excess_and_a_loaded_machine_is_none() {
+    // The median of each on an edit in a release build, in ms: by `what_each_hook_costs` and in the kit's own repo.
+    for (hook, ordinary) in [("holder-beat", 12.0), ("pre-write", 6.5)] {
+        let check = crate::hooks::ported().into_iter().find(|check| check.name() == hook).expect("a port");
+        let edit = hook_core::testing::TestCall::new(json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit" })).build();
+        let budget = check.budget_for(&edit);
+        let filed = |slower: f64| {
+            let mut excesses = Excesses::default();
+            let run = [Run { hook, ms: ordinary * slower, starts: 0, budget, did: Did::Nothing }];
+            (0..EXCESS.over_runs as i64).flat_map(|i| call(&mut excesses, i * 10 * SECOND, ("s1", ""), i as u64, &run)).count()
+        };
+        assert_eq!((filed(10.0), filed(5.0)), (1, 0), "{hook}: {budget:?}");
+    }
+}
+
+#[test]
 fn programs_started_run_after_run_are_an_excess_of_each_hook() {
     let mut excesses = Excesses::default();
     let both = [run("query-gate", 1.0, 2), run("license-guard", 1.0, 1)];

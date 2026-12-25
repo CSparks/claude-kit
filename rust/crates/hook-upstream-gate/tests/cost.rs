@@ -32,6 +32,8 @@ fn a_named_push_of_an_ordinary_repo_stays_inside_the_push_budget() {
     let env = Env::from_process();
     kit_base::exec::git(&["init", "-q", &repo], &dir.path(""), &env);
     kit_base::exec::git(&["remote", "add", "origin", "https://github.com/CSparks/mine.git"], &repo, &env);
-    let verdict = call("git push origin main", &repo).assert_within(CHECK, Budget { ms: CHECK.budget().ms, starts: 4 });
+    let push = || call("git push origin main", &repo);
+    let budget = CHECK.budget_for(&push().build());
+    let verdict = push().assert_within(CHECK, Budget { starts: 4, ..budget });
     assert!(!verdict.unwrap().is_refusal());
 }

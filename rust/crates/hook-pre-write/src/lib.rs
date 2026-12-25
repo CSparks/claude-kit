@@ -2,7 +2,8 @@
 //! broken-link check, data and licence files none. A write that passes leaves a predicted entry in the accepted-writes
 //! ledger; one in a repo is in the turn's writes ledger whether or not it passes.
 //!
-//! It starts nothing on its ordinary path: the ledgers read the repo from its files.
+//! It starts nothing on its ordinary path: the ledgers read the repo from its files. git starts only for an edit of a file
+//! another session's ledger holds.
 
 mod code_view;
 mod comments;
@@ -21,7 +22,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use hook_core::{Answer, Budget, Call, Check, Verdict};
+use hook_core::{Answer, Call, Check, Verdict};
 use hook_edit_rules::legacy::under_legacy;
 use hook_file_rules::crate_folder_gate::crate_folder_violation;
 use hook_file_rules::store_write_gate::store_write_violation;
@@ -52,8 +53,6 @@ const NOT_LOGIC: &str = "json jsonl yaml yml toml xml csv tsv tab psv log out in
 const PREPROCESSOR: &str = "scss sass less styl";
 const JSX: &str = "jsx tsx";
 const STRING_AWARE: &str = "js jsx mjs cjs ts tsx";
-/// A repo is read from its files; git starts only for an edit of a file another session's ledger holds.
-const BUDGET: Budget = Budget { ms: 3000, starts: 0 };
 
 fn rx(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a fixed pattern")
@@ -77,10 +76,6 @@ impl Check for PreWrite {
 
     fn check_id(&self) -> &'static str {
         "quality"
-    }
-
-    fn budget(&self) -> Budget {
-        BUDGET
     }
 
     fn run(&self, call: &Call) -> Verdict {

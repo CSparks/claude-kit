@@ -47,7 +47,7 @@ impl Check for Flush {
     /// A compaction asks git for the commit and the branch its reminder names. A stop reads the anchor, the reflog and the
     /// database, and starts nothing.
     fn budget_for(&self, call: &Call) -> Budget {
-        if call.event() == Event::PreCompact { Budget { ms: 1000, starts: 2 } } else { self.budget() }
+        if call.event() == Event::PreCompact { Budget { ms: 500, starts: 2 } } else { self.budget() }
     }
 
     fn run(&self, call: &Call) -> Verdict {

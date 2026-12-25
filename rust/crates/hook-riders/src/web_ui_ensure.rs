@@ -8,7 +8,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
+use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_reply_rules::asked_page::{kit_repo, vite_port, vite_ui, HOST};
 use kit_base::detached::spawn_in;
 use kit_base::gate_dry_flag::is_gate_dry_run;
@@ -90,11 +90,6 @@ impl Check for WebUiEnsure {
 
     fn check_id(&self) -> &'static str {
         "web-ui-ensure"
-    }
-
-    /// Room for the probe of a page that does not answer.
-    fn budget(&self) -> Budget {
-        Budget { ms: 200, starts: 0 }
     }
 
     fn run(&self, call: &Call) -> Verdict {

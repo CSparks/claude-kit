@@ -243,7 +243,7 @@ impl Check for CrateCheck {
     /// A finished compile asks cargo for the crates it covered and git for the checkouts; every other call starts
     /// nothing.
     fn budget_for(&self, call: &Call) -> Budget {
-        if concerns(call) { Budget { ms: 5000, starts: 4 } } else { Budget::ORDINARY }
+        if concerns(call) { Budget { ms: 4000, starts: 4 } } else { Budget::ORDINARY }
     }
 
     fn run(&self, call: &Call) -> Verdict {

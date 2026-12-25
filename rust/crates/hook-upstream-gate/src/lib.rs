@@ -34,7 +34,7 @@ const PIN_CHECK_ID: &str = "push-pin";
 const DRIFT_CHECK_ID: &str = "push-drift";
 const BEVY_POLICY: &str = "https://bevy.org/learn/contribute/policies/ai/";
 /// A push asks git for its remotes, its hooks and its submodules.
-const PUSH_BUDGET: Budget = Budget { ms: 10_000, starts: 16 };
+const PUSH_BUDGET: Budget = Budget { ms: 3000, starts: 16 };
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
@@ -267,8 +267,8 @@ impl Check for UpstreamGate {
         CHECK_ID
     }
 
-    fn budget(&self) -> Budget {
-        PUSH_BUDGET
+    fn budget_for(&self, call: &Call) -> Budget {
+        if may_submit(call.payload.command()) { PUSH_BUDGET } else { Budget::ORDINARY }
     }
 
     fn run(&self, call: &Call) -> Verdict {

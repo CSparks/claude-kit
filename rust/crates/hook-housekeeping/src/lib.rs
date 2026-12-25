@@ -20,7 +20,7 @@ const DOING_STALE_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
 const DOING_LIST_MAX: usize = 4;
 const MS_PER_HOUR: f64 = 3_600_000.0;
 /// The process scan and the sweep of dead publish copies.
-const AT_START: Budget = Budget { ms: 5_000, starts: 3 };
+const AT_START: Budget = Budget { ms: 1500, starts: 3 };
 
 pub struct Housekeeping {
     /// Where the count of unpushed commits is worked out.

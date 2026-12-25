@@ -183,6 +183,32 @@ fn every_port_stays_within_its_budget_on_each_of_its_ordinary_events() {
 }
 
 #[test]
+#[ignore = "a measurement: run alone, by name, with --release"]
+fn what_each_hook_costs() {
+    const RUNS: usize = 11;
+    let side = world();
+    println!("hook | event | median ms | longest ms | programs | budget");
+    for payload in events(&side) {
+        let hooks = wired(&payload);
+        for check in ported().into_iter().filter(|check| hooks.contains(&check.name())) {
+            let mut times = Vec::new();
+            let mut starts = 0;
+            for _ in 0..RUNS {
+                let mut call = call(&side, &payload);
+                call.env = call.env.for_event();
+                let started = std::time::Instant::now();
+                let _ = check.run(&call);
+                times.push(started.elapsed().as_secs_f64() * 1e3);
+                starts = call.env.starts() + call.env.shared_starts();
+            }
+            times.sort_by(f64::total_cmp);
+            let budget = check.budget_for(&call(&side, &payload));
+            println!("{} | {} | {:.1} | {:.1} | {starts} | {} ms, {}", check.name(), label(&payload), times[RUNS / 2], times[RUNS - 1], budget.ms, budget.starts);
+        }
+    }
+}
+
+#[test]
 fn an_ordinary_event_passes_every_hook_and_starts_no_program() {
     let side = world();
     let runner = runner_with(None);
