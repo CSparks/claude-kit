@@ -41,6 +41,23 @@ impl Did {
     }
 }
 
+/// Why a check gave no answer of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FailureCause {
+    TimeLimit,
+    Crash,
+    /// It said that it failed open.
+    FailedOpen,
+}
+
+/// A run that judged nothing. Whoever answers the event files it: the answer does not wait for that.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub hook: &'static str,
+    pub cause: FailureCause,
+    pub detail: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub hook: &'static str,

@@ -1,5 +1,6 @@
-//! Which checks answer an event, in the order their texts are read: `hooks/hooks.json` with its shell line expanded
-//! (hooks/lib/shared-run/shell-checks-list.mjs). `tests/wiring.rs` compares this table with the JavaScript's.
+//! Which checks answer an event, in the order their texts are read. [`WIRING`] is `hooks/hooks.json` with its shell line
+//! expanded (hooks/lib/shared-run/shell-checks-list.mjs); `tests/javascript.rs` compares the two. Where the Rust hooks are
+//! cut another way, [`RUST_ONLY`] and [`REPLACED`] say so, and [`hooks_for`] gives what runs.
 
 use std::sync::LazyLock;
 
@@ -96,6 +97,23 @@ const WIRING: &[(Event, &str, &[&str])] = &[
     ),
 ];
 
+/// Hooks with no line in the JavaScript wiring. They come after those that have one.
+const RUST_ONLY: &[(Event, &str, &str)] = &[(Event::PreToolUse, SHELL, "destructive-gate")];
+
+/// A JavaScript hook that gets no port for these tools, and the hooks that do its work there (KIT-D219).
+pub struct Replaced {
+    pub hook: &'static str,
+    pub tools: &'static str,
+    pub by: &'static [&'static str],
+}
+
+pub const REPLACED: &[Replaced] = &[
+    Replaced { hook: "source-shell-gate", tools: SHELL, by: &["destructive-gate", "hand-write-detect"] },
+    Replaced { hook: "tree-delete-gate", tools: SHELL, by: &["destructive-gate"] },
+    Replaced { hook: "store-shell-gate", tools: SHELL, by: &["hand-write-detect"] },
+    Replaced { hook: "legacy-freeze-gate", tools: SHELL, by: &["hand-write-detect"] },
+];
+
 /// One hook on one event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wired {
@@ -107,6 +125,7 @@ pub struct Wired {
     pub rules_apart: bool,
 }
 
+/// The JavaScript wiring.
 pub fn wired() -> impl Iterator<Item = Wired> {
     WIRING.iter().flat_map(|&(event, matcher, hooks)| {
         hooks.iter().map(move |&hook| Wired { event, matcher, hook, rules_apart: RULES_APART.contains(&(event, hook)) })
@@ -134,9 +153,24 @@ fn matches(matcher: &str, name: &str) -> bool {
     PATTERNS.iter().any(|(text, pattern)| *text == matcher && pattern.is_match(name))
 }
 
-/// The hooks of an event in order. `subject` is the tool of a tool event and the source of a SessionStart.
+fn rust_only() -> impl Iterator<Item = Wired> {
+    RUST_ONLY.iter().map(|&(event, matcher, hook)| Wired { event, matcher, hook, rules_apart: false })
+}
+
+fn is_replaced(hook: &str, subject: &str) -> bool {
+    REPLACED.iter().any(|one| one.hook == hook && matches(one.tools, subject))
+}
+
+/// The hooks that run on an event, in order. `subject` is the tool of a tool event and the source of a SessionStart.
 pub fn hooks_for(event: Event, subject: &str) -> Vec<Wired> {
-    wired().filter(|w| w.event == event && matches(w.matcher, subject)).collect()
+    let lines = wired().chain(rust_only());
+    lines.filter(|w| w.event == event && matches(w.matcher, subject) && !is_replaced(w.hook, subject)).collect()
+}
+
+/// True for a hook that some event runs, under its own line.
+pub fn runs_somewhere(hook: &str) -> bool {
+    let everywhere = |w: &Wired| w.matcher.split('|').all(|tool| is_replaced(w.hook, tool));
+    wired().chain(rust_only()).any(|w| w.hook == hook && !everywhere(&w))
 }
 
 #[cfg(test)]
@@ -153,6 +187,24 @@ mod tests {
         assert_eq!(names(Event::PreToolUse, "WorkflowX"), [""; 0]);
         assert_eq!(names(Event::PostToolUse, "mcp__plugin_context7__query-docs"), ["broken-crate-notice", "context7-ledger"]);
         assert_eq!(names(Event::SubagentStart, ""), ["subagent-gate-guide"]);
+    }
+
+    #[test]
+    fn a_replaced_hook_leaves_its_tools_to_hooks_that_run_there() {
+        for replaced in REPLACED {
+            assert!(wired().any(|w| w.hook == replaced.hook), "{} is no JavaScript hook", replaced.hook);
+            for tool in replaced.tools.split('|') {
+                let before = names(Event::PreToolUse, tool);
+                assert!(!before.contains(&replaced.hook) && replaced.by.iter().all(|hook| before.contains(hook)), "{} on {tool}", replaced.hook);
+            }
+        }
+        assert!(names(Event::PreToolUse, "Edit").contains(&"legacy-freeze-gate") && runs_somewhere("legacy-freeze-gate"));
+        assert!(runs_somewhere("destructive-gate") && !runs_somewhere("tree-delete-gate"));
+    }
+
+    #[test]
+    fn a_rust_only_hook_has_no_line_in_the_javascript_wiring() {
+        assert!(rust_only().all(|w| !wired().any(|theirs| theirs.hook == w.hook)));
     }
 
     #[test]

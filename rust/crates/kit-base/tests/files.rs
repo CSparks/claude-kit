@@ -262,6 +262,19 @@ fn private_files_are_written_once_and_replaced() {
 }
 
 #[test]
+fn a_node_tool_that_hides_its_package_file_is_found_without_starting_anything() {
+    let scratch = Scratch::new();
+    scratch.write(if cfg!(windows) { "bin/tool.cmd" } else { "bin/tool" }, "");
+    scratch.write("bin/node_modules/tool/package.json", r#"{"exports":{".":"./index.js"},"bin":{"tool":"run.js"}}"#);
+    let mut env = Env::default();
+    env.set("PATH", &[scratch.at("absent"), scratch.at("bin")].join(if cfg!(windows) { ";" } else { ":" }));
+    let found = kit_base::exec::node_cli("tool", &scratch.path(), &env).expect("it is on PATH");
+    assert!(if cfg!(windows) { found.ends_with("run.js") } else { found.ends_with("bin/tool") }, "{found}");
+    assert!(kit_base::exec::have("tool", &scratch.path(), &env) && !kit_base::exec::have("absent", &scratch.path(), &env));
+    assert_eq!(env.starts(), 0);
+}
+
+#[test]
 fn a_tool_is_run_with_the_given_environment() {
     let scratch = Scratch::new();
     let env = Env::from_process();

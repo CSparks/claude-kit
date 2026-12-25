@@ -5,7 +5,10 @@ use std::process::{Command, Stdio};
 
 use hook_core::merge::{merge, Row};
 use hook_core::riders::RIDERS;
+use hook_core::testing::TempDir;
 use hook_core::{strictness, wiring, Event, Outcome};
+use kit_base::exec::git_try;
+use kit_base::Env;
 use serde_json::{json, Map, Value};
 
 /// Runs a module of the kit's repo that reads `input` from standard input and writes JSON.
@@ -26,10 +29,16 @@ fn node(code: &str, input: &Value) -> Value {
 
 #[test]
 fn the_wiring_table_is_the_wiring_file() {
-    let code = "import { wiredHooks } from './hooks/lib/shared-run/shell-checks-list.mjs';
-        process.stdout.write(JSON.stringify(wiredHooks('hooks/hooks.json').map((w) => [w.event, w.matcher || '', w.script, w.args.join(' ')])));";
+    // The committed file: the one in the checkout holds no line while the hooks are switched off.
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+    let committed = git_try(&["show", "HEAD:hooks/hooks.json"], root, &Env::from_process());
+    assert!(committed.ok, "{}", committed.out);
+    let dir = TempDir::new("wiring");
+    let code = "import { wiredHooks } from './hooks/lib/shared-run/shell-checks-list.mjs'; import { readFileSync } from 'node:fs';
+        const file = JSON.parse(readFileSync(0, 'utf8'));
+        process.stdout.write(JSON.stringify(wiredHooks(file).map((w) => [w.event, w.matcher || '', w.script, w.args.join(' ')])));";
     // The files' order of events and of same-matcher groups is no part of the table; the order within an event is.
-    let theirs = node(code, &Value::Null);
+    let theirs = node(code, &json!(dir.write("hooks.json", &committed.out)));
     for event in Event::ALL {
         let theirs: Vec<Value> = theirs.as_array().unwrap().iter().filter(|w| w[0] == event.name()).cloned().collect();
         let ours: Vec<Value> = wiring::wired()

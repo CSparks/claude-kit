@@ -16,12 +16,23 @@ serde_json.workspace = true
 sha2 = "0.10"
 
 # The ported hooks, one line each; `src/hooks.rs` lists them.
+hook-big-ask-nudge = { path = "../hook-big-ask-nudge" }
 hook-broken-crate-notice = { path = "../hook-broken-crate-notice" }
+hook-capture-prompt = { path = "../hook-capture-prompt" }
 hook-context7-ledger = { path = "../hook-context7-ledger" }
+hook-destructive-gate = { path = "../hook-destructive-gate" }
+hook-hand-write-detect = { path = "../hook-hand-write-detect" }
+hook-ingest-data = { path = "../hook-ingest-data" }
+hook-jscpd = { path = "../hook-jscpd" }
 hook-license-guard = { path = "../hook-license-guard" }
+hook-plan-notice = { path = "../hook-plan-notice" }
 hook-query-gate = { path = "../hook-query-gate" }
+hook-rules-start = { path = "../hook-rules-start" }
+hook-shell-writes = { path = "../hook-shell-writes" }
 hook-subagent-gate-guide = { path = "../hook-subagent-gate-guide" }
+hook-tree-liveness = { path = "../hook-tree-liveness" }
 hook-workflow-gate = { path = "../hook-workflow-gate" }
+hook-workspace-crate-guard = { path = "../hook-workspace-crate-guard" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }

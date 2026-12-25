@@ -91,11 +91,15 @@ ticket. No upward dependency and no copy of a function in two crates.
 A library file that several hooks share goes to one crate of its own, never into two hooks. A hook that joins the service's list
 (`hook-service/src/hooks.rs`) gives its ordinary event in the tests there, on which its budget is proved.
 
+A hook the JavaScript does not have gets a line in `RUST_ONLY` of `hook-core/src/wiring.rs`. A JavaScript hook that gets no port because
+others do its work gets one in `REPLACED`, with the tools it leaves to them; it may keep a port of its own for its other tools.
+
 ## What the hooks cost
 
 `hook-service --times` prints a row per hook: runs, runs an hour, the peak minute and who drove it, median, p90 and longest time,
 programs started and runs over the budget. A hook that is often over its budget, runs too often, or gets the same call again and again
-has one kit ticket filed, and the main thread is told to have the cause reviewed. The limits are in `hook-core/src/budget.rs`.
+has one kit ticket filed, and the main thread is told to have the cause reviewed. A hook that passes its time limit, crashes or fails open
+has one ticket filed for each of these causes a day. No event waits for a filing of either sort. The limits are in `hook-core/src/budget.rs`.
 
 Many agents call at once, and two things then stand in one line for the whole machine: a file access (about 40 microseconds, a plain
 `exists` too) and the start of a thread. Ask the disk once per event and pass the answer on, list a folder instead of testing its

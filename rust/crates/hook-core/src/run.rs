@@ -13,7 +13,7 @@ use kit_base::jstext;
 use kit_store::hook_limits::fails_closed;
 use kit_store::registry;
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::bounded::{Bounded, Unanswered};
 use crate::budget::Budget;
@@ -25,7 +25,7 @@ use crate::merge::{merge, Row};
 use crate::outcome::{outcome_of, Filer, Outcome, CRASHED, REFUSED};
 use crate::payload::Event;
 use crate::riders;
-use crate::runs::{Did, Run, SHARED_FACTS, WHOLE_EVENT};
+use crate::runs::{Did, Failure, FailureCause, Run, SHARED_FACTS, WHOLE_EVENT};
 use crate::strictness::{self, Refusal};
 use crate::wiring;
 
@@ -50,11 +50,31 @@ pub enum NotAnswered {
     Broken,
 }
 
+/// The answer of an event, and what it took.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answered {
+    pub outcome: Outcome,
+    /// What each hook cost, the whole event after them. Empty where nothing ran.
+    pub runs: Vec<Run>,
+    pub failures: Vec<Failure>,
+}
+
 struct Ran {
     row: Row,
     run: Run,
-    /// Why the check gave no answer of its own.
-    failure: Option<String>,
+    failure: Option<(FailureCause, String)>,
+}
+
+impl Ran {
+    fn failure(&self) -> Option<Failure> {
+        let said = || {
+            let said = &self.row.outcome.stderr;
+            let detail = || jstext::trim(said).split('\n').take(DETAIL_LINES).collect::<Vec<_>>().join(" | ");
+            said.contains(FAILING_OPEN).then(|| (FailureCause::FailedOpen, detail()))
+        };
+        let (cause, detail) = self.failure.clone().or_else(said)?;
+        Some(Failure { hook: self.run.hook, cause, detail })
+    }
 }
 
 /// What a matcher is held against: the tool of a tool event, the source of a SessionStart.
@@ -110,20 +130,15 @@ impl Runner {
     }
 
     /// The event's answer. With an error nothing judged the event: the caller has the JavaScript hooks answer it. `file`
-    /// files kit tickets.
-    pub fn answer(&self, call: &Call, file: Filer) -> Result<Outcome, NotAnswered> {
-        self.answer_timed(call, file).map(|(outcome, _)| outcome)
-    }
-
-    /// The answer with what each hook of the event cost, the whole event after them. No runs where nothing ran.
-    pub fn answer_timed(&self, call: &Call, file: Filer) -> Result<(Outcome, Vec<Run>), NotAnswered> {
+    /// files the tickets whose ids an answer tells.
+    pub fn answer(&self, call: &Call, file: Filer) -> Result<Answered, NotAnswered> {
         let started = Instant::now();
         let unported = self.unported(call.event(), subject_of(call));
         if !unported.is_empty() {
             return Err(NotAnswered::Unported(unported));
         }
         if in_excluded_tree(call) {
-            return Ok((Outcome::default(), Vec::new()));
+            return Ok(Answered::default());
         }
         let mut call = call.clone();
         call.env = call.env.for_event();
@@ -135,7 +150,7 @@ impl Runner {
         let all = || lanes::run(&self.bounded, &lanes, &call);
         let ended = panic::catch_unwind(AssertUnwindSafe(all)).map_err(|_| NotAnswered::Broken)?;
         let mut ran = self.settle_all(ended, &call, file).ok_or(NotAnswered::Broken)?;
-        report_failures(&ran, &call, file);
+        let failures = ran.iter().filter_map(Ran::failure).collect();
         record_refusals(&mut ran, &call);
         if ran.iter().any(|one| one.row.outcome.status == REFUSED) {
             for check in lanes.iter().flat_map(|lane| lane.checks.iter().copied()) {
@@ -153,7 +168,7 @@ impl Runner {
             let starts = runs.iter().map(|run| run.starts).sum();
             runs.push(of_event(WHOLE_EVENT, ms_since(started), starts));
         }
-        Ok((outcome, runs))
+        Ok(Answered { outcome, runs, failures })
     }
 
     /// The outcomes in the order of the checks, `None` when settling one failed. What takes time, a check that left its
@@ -181,19 +196,20 @@ impl Runner {
         Ran { row: Row { hook: check.name().to_string(), rider, outcome }, run, failure }
     }
 
-    fn settle(&self, check: &'static dyn Check, ended: Result<Verdict, Unanswered>, limit: Duration, call: &Call, file: Filer) -> (Outcome, Option<String>) {
+    fn settle(&self, check: &'static dyn Check, ended: Result<Verdict, Unanswered>, limit: Duration, call: &Call, file: Filer) -> (Outcome, Option<(FailureCause, String)>) {
         match ended {
             Ok(verdict) => (outcome_of(check, verdict, call, file), None),
             Err(Unanswered::Crashed(why)) if fails_closed(&script_of(check.name())) => {
-                (self.at_limit(check, &format!("{} crashed: {why}", script_of(check.name())), call, file), Some(why))
+                let outcome = self.at_limit(check, &format!("{} crashed: {why}", script_of(check.name())), call, file);
+                (outcome, Some((FailureCause::Crash, why)))
             }
             Err(Unanswered::Crashed(why)) => {
                 let outcome = Outcome { status: CRASHED, stdout: String::new(), stderr: format!("{}: {why}\n", script_of(check.name())) };
-                (outcome, Some(why))
+                (outcome, Some((FailureCause::Crash, why)))
             }
             Err(Unanswered::TimedOut) => {
                 let what = format!("{} passed its {} ms limit", script_of(check.name()), limit.as_millis());
-                (self.at_limit(check, &what, call, file), Some(what))
+                (self.at_limit(check, &what, call, file), Some((FailureCause::TimeLimit, what)))
             }
         }
     }
@@ -209,28 +225,6 @@ impl Runner {
             outcome.stderr.push_str(&format!("hook service: {what} and was left behind; {FAILING_OPEN}\n"));
         }
         outcome
-    }
-}
-
-/// Files each check that crashed, ran out of time or said it failed open, as one ticket per hook.
-fn report_failures(ran: &[Ran], call: &Call, file: Filer) {
-    let project = jspath::basename(Style::native(), &call.cwd);
-    let tickets: Vec<Value> = ran
-        .iter()
-        .filter(|one| one.failure.is_some() || one.row.outcome.stderr.contains(FAILING_OPEN))
-        .map(|one| {
-            let script = script_of(&one.row.hook);
-            let said = || jstext::trim(&one.row.outcome.stderr).split('\n').take(DETAIL_LINES).collect::<Vec<_>>().join(" | ");
-            json!({
-                "shape": format!("hook-error:{script}"),
-                "title": format!("hook {script} crashed or failed open"),
-                "detail": one.failure.clone().unwrap_or_else(said),
-                "project": project,
-            })
-        })
-        .collect();
-    if !tickets.is_empty() {
-        file(&tickets);
     }
 }
 

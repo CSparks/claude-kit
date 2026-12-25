@@ -13,6 +13,7 @@
 
 pub mod event;
 pub mod excess;
+pub mod failures;
 pub mod hooks;
 pub mod http;
 pub mod lease;

@@ -5,12 +5,11 @@ use std::io;
 
 use crate::env::Env;
 use crate::jspath::{self, Style};
-use crate::jstext;
 use crate::runner::{run_program, Ending, Program, Ran};
 
 /// How long `git` and `git_try` wait: a short hook's own limit.
 pub const GIT_LIMIT_MS: u64 = 15_000;
-/// How long `run`, `run_status` and `have` wait: the same.
+/// How long `run` and `run_status` wait: the same.
 pub const TOOL_LIMIT_MS: u64 = 15_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,12 +70,25 @@ fn on_posix_path(tool: &str, env: &Env) -> Option<String> {
         .find(|path| std::path::Path::new(path).exists())
 }
 
+/// The first file `where <tool>` names: in `cwd`, then in the folders of PATH, bare or with an ending of PATHEXT.
+fn on_windows_path(tool: &str, cwd: &str, env: &Env) -> Option<String> {
+    let endings = env.non_empty("PATHEXT").unwrap_or(".COM;.EXE;.BAT;.CMD");
+    let folders = env.get("PATH").unwrap_or("").split(';').map(|dir| dir.trim_matches('"')).filter(|dir| !dir.is_empty());
+    std::iter::once(cwd).chain(folders).find_map(|dir| {
+        let bare = jspath::resolve(Style::Win32, cwd, &[dir, tool]);
+        let named = std::iter::once("").chain(endings.split(';')).map(|ending| format!("{bare}{ending}"));
+        named.into_iter().find(|file| std::path::Path::new(file).is_file())
+    })
+}
+
+/// The file of a command line tool, read from the folders of PATH.
+fn on_path(tool: &str, cwd: &str, env: &Env) -> Option<String> {
+    if env.is_windows() { on_windows_path(tool, cwd, env) } else { on_posix_path(tool, env) }
+}
+
 /// True when a command line tool is on PATH.
 pub fn have(tool: &str, cwd: &str, env: &Env) -> bool {
-    if env.is_windows() {
-        return limited("where", &[tool], cwd, env, TOOL_LIMIT_MS).succeeded();
-    }
-    on_posix_path(tool, env).is_some()
+    on_path(tool, cwd, env).is_some()
 }
 
 /// Exit code and output; a non-zero exit is data. A command that cannot start, is killed or runs past `TOOL_LIMIT_MS`
@@ -136,14 +148,10 @@ pub fn node_cli(tool: &str, cwd: &str, env: &Env) -> Option<String> {
     if let Some(local) = local_package(tool, cwd).and_then(|dir| bin_from_package(&dir, tool)) {
         return Some(local);
     }
-    if env.is_windows() {
-        let found = run("where", &[tool], cwd, env);
-        let shim = jstext::trim(found.split('\n').next().unwrap_or(""));
-        if shim.is_empty() {
-            return None;
-        }
-        let style = Style::native();
-        return bin_from_package(&jspath::join(style, &[&jspath::dirname(style, shim), "node_modules", tool]), tool);
+    let shim = on_path(tool, cwd, env)?;
+    if !env.is_windows() {
+        return Some(shim);
     }
-    on_posix_path(tool, env)
+    let style = Style::native();
+    bin_from_package(&jspath::join(style, &[&jspath::dirname(style, &shim), "node_modules", tool]), tool)
 }
