@@ -9,6 +9,8 @@ hook-core = { path = "../hook-core" }
 hook-dispatch-rules = { path = "../hook-dispatch-rules" }
 hook-file-rules = { path = "../hook-file-rules" }
 hook-pre-write = { path = "../hook-pre-write" }
+hook-session-rules = { path = "../hook-session-rules" }
+kit-background-facts = { path = "../kit-background-facts" }
 tree-changes = { path = "../tree-changes" }
 kit-base.workspace = true
 kit-shell.workspace = true

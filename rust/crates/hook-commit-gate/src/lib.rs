@@ -7,6 +7,7 @@
 mod claims;
 mod coverage;
 mod docs;
+mod embed_list;
 mod embeds;
 mod gate;
 mod ownership;
@@ -19,6 +20,8 @@ mod staged_patch;
 mod unchecked;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
+
+pub use embed_list::{EmbedList, EMBED_LIST};
 
 pub const CHECK: &dyn Check = &CommitGate;
 

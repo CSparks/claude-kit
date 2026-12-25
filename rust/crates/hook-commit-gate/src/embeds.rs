@@ -1,12 +1,13 @@
 //! The files a crate's Rust source embeds. What each source embeds is kept on disk per file version, so a commit reads
 //! only the sources that changed.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
-use kit_base::stat_cache::{mtime_ms, path_key, stat_cached, FileStat};
+use kit_base::runner::{run_program, Ending, Program};
+use kit_base::stat_cache::{mtime_ms, path_key, stat_cached_within, FileStat};
 use kit_base::Env;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -27,6 +28,14 @@ static EMBED: LazyLock<Regex> = LazyLock::new(|| {
 static FENCE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*```\s*([\w,-]*)"));
 static RUST_FENCE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^$|^(rust|no_run|should_panic|compile_fail|edition\d+)\b"));
 static PACKAGE_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?m)^\s*\[package\][^\[]*?^\s*name\s*=\s*"([^"]+)""#));
+
+/// With more sources to read, a commit asks git which of them name its files, and leaves the reading to [`fill`].
+const READ_BY_A_COMMIT: usize = 100;
+/// More names than this may not fit a command line.
+const NAMES_ASKED: usize = 200;
+const GREP_LIMIT_MS: u64 = 60_000;
+/// git grep's exit status when no file holds the text.
+const NONE_FOUND: i32 = 1;
 
 pub struct Embed {
     pub file: String,
@@ -85,14 +94,50 @@ fn kept_in(env: &Env) -> String {
     env.non_empty("CLAUDE_KIT_CACHE_DIR").map_or_else(own, str::to_string)
 }
 
+/// What each source embeds, `None` with nothing read when more than `most` sources are not kept as they are now.
+fn embeds_of(repo: &Repo, sources: &[FileStat], most: usize) -> Option<Vec<Value>> {
+    let cache = format!("embeds-{}", path_key(repo.root));
+    stat_cached_within(most, &kept_in(repo.env), &cache, sources, |source| named_in(&repo.read(source)))
+}
+
+/// Reads and keeps what every source of the repo embeds.
+pub fn fill(repo: &Repo) {
+    let sources = sources(repo);
+    // No source at all may be a git that did not answer: what is kept stays.
+    if !sources.is_empty() {
+        embeds_of(repo, &sources, usize::MAX);
+    }
+}
+
+/// The sources that hold the name of one of `files`, every one when git cannot say. An embed ends in the file's name as
+/// it is: its path holds no escape.
+fn naming(repo: &Repo, files: &[String], mut sources: Vec<FileStat>) -> Vec<FileStat> {
+    let names: BTreeSet<&str> = files.iter().map(|file| jspath::basename(Style::Posix, file)).collect();
+    if names.len() > NAMES_ASKED {
+        return sources;
+    }
+    let mut args = vec!["grep", "-l", "-F", "--untracked", "--no-recurse-submodules"];
+    args.extend(names.iter().flat_map(|name| ["-e", name]));
+    args.extend(["--", "*.rs"]);
+    let ran = run_program(&Program { program: "git", args: &args, cwd: repo.root, env: repo.env, stdin: None, limit_ms: Some(GREP_LIMIT_MS) });
+    if matches!(ran.ending, Ending::Exited(Some(0 | NONE_FOUND))) {
+        let out = String::from_utf8_lossy(&ran.stdout);
+        let found: HashSet<&str> = out.lines().collect();
+        sources.retain(|source| found.contains(source.path.as_str()));
+    }
+    sources
+}
+
 /// The embeds of `files` in the repo's Rust sources, but for a crate's own `.rs` files.
 pub fn embedded(repo: &Repo, files: &[String]) -> Vec<Embed> {
     if files.is_empty() {
         return Vec::new();
     }
-    let sources = sources(repo);
-    let cache = format!("embeds-{}", path_key(repo.root));
-    let named = stat_cached(&kept_in(repo.env), &cache, &sources, |source| named_in(&repo.read(source)));
+    let mut sources = sources(repo);
+    let named = embeds_of(repo, &sources, READ_BY_A_COMMIT).unwrap_or_else(|| {
+        sources = naming(repo, files, std::mem::take(&mut sources));
+        sources.iter().map(|source| named_in(&repo.read(&source.path))).collect()
+    });
     let mut found: Vec<Embed> = Vec::new();
     for (source, named) in sources.iter().zip(&named) {
         let hits = named.as_array().map_or(&[][..], Vec::as_slice);

@@ -62,18 +62,28 @@ fn write_cache(file: &str, data: Map<String, Value>) {
 }
 
 /// One value per file, in order; only changed files are computed.
-pub fn stat_cached(dir: &str, name: &str, files: &[FileStat], mut compute: impl FnMut(&str) -> Value) -> Vec<Value> {
+pub fn stat_cached(dir: &str, name: &str, files: &[FileStat], compute: impl FnMut(&str) -> Value) -> Vec<Value> {
+    stat_cached_within(usize::MAX, dir, name, files, compute).unwrap_or_default()
+}
+
+/// [`stat_cached`], or `None` with nothing computed when more than `most` files would have to be.
+pub fn stat_cached_within(most: usize, dir: &str, name: &str, files: &[FileStat], mut compute: impl FnMut(&str) -> Value) -> Option<Vec<Value>> {
     let file = jspath::join(Style::native(), &[dir, &format!("{name}.json")]);
     let cached = read_cache(&file);
+    let kept = |stat: &FileStat| {
+        cached.get(&stat.path).filter(|hit| {
+            hit.get("m").and_then(Value::as_f64) == Some(stat.mtime_ms) && hit.get("s").and_then(Value::as_u64) == Some(stat.size)
+        })
+    };
+    if files.iter().filter(|stat| kept(stat).is_none()).count() > most {
+        return None;
+    }
     let mut next = Map::new();
     let mut dirty = cached.len() != files.len();
     let values = files
         .iter()
         .map(|stat| {
-            let hit = cached.get(&stat.path).filter(|hit| {
-                hit.get("m").and_then(Value::as_f64) == Some(stat.mtime_ms) && hit.get("s").and_then(Value::as_u64) == Some(stat.size)
-            });
-            let entry = match hit {
+            let entry = match kept(stat) {
                 Some(hit) => hit.clone(),
                 None => {
                     dirty = true;
@@ -92,7 +102,7 @@ pub fn stat_cached(dir: &str, name: &str, files: &[FileStat], mut compute: impl 
     if dirty {
         write_cache(&file, next);
     }
-    values
+    Some(values)
 }
 
 /// Every `.md` directly under `dir` that `skip` does not name, without reading it. Empty when the folder is unreadable.

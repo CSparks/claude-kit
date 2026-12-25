@@ -98,7 +98,8 @@ const WIRING: &[(Event, &str, &[&str])] = &[
 ];
 
 /// Hooks with no line in the JavaScript wiring. They come after those that have one.
-const RUST_ONLY: &[(Event, &str, &str)] = &[(Event::PreToolUse, SHELL, "destructive-gate")];
+const RUST_ONLY: &[(Event, &str, &str)] =
+    &[(Event::PreToolUse, SHELL, "destructive-gate"), (Event::SessionStart, ANY, "embed-list"), (Event::PostToolUse, SHELL, "embed-list")];
 
 /// A JavaScript hook that gets no port for these tools, and the hooks that do its work there (KIT-D219).
 pub struct Replaced {
