@@ -1,0 +1,21 @@
+[package]
+name = "hook-dispatch-guard"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hook-core = { path = "../hook-core" }
+hook-dispatch-rules = { path = "../hook-dispatch-rules" }
+hook-session-rules = { path = "../hook-session-rules" }
+tree-changes = { path = "../tree-changes" }
+kit-base.workspace = true
+kit-store.workspace = true
+kit-shell.workspace = true
+kit-broker.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+hook-parity = { path = "../hook-parity" }
+kit-store = { workspace = true }

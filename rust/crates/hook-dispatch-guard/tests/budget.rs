@@ -1,0 +1,38 @@
+//! An ordinary launch is answered inside 50 ms and starts no program.
+
+#[allow(dead_code)]
+mod world;
+
+use std::time::Instant;
+
+use hook_core::testing::TestCall;
+use hook_core::{Budget, Check};
+use hook_dispatch_guard::CHECK;
+use hook_parity::kit_root;
+use serde_json::json;
+
+const TAGS: &str = "[difficulty: medium; systems=2 root=area proof=numeric ref=yes coupling=own context=m] [prior-work-checked: none]";
+
+#[test]
+fn an_ordinary_launch_starts_no_program() {
+    let sides = world::pair(&|_| {});
+    let side = &sides[1];
+    let writer = format!("[job: build] {TAGS} [paths: src/laps.rs] fix KIT-T9002, the lap counter. Leave it compiling.");
+    let reader = format!("[job: research] {TAGS} read why KIT-T9002 skips a lap.");
+    for (kind, prompt) in [("claude-kit:implementer", writer), ("claude-kit:researcher", reader)] {
+        let input = json!({ "subagent_type": kind, "description": "[Sonnet 5.6] laps", "model": "sonnet", "prompt": prompt });
+        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": "budget", "cwd": side.repo, "tool_input": input });
+        let call = || side.env.iter().fold(TestCall::new(payload.clone()).cwd(&side.repo).kit_root(&kit_root()).now_ms(world::now_ms()), |call, (name, value)| call.env(name, value));
+        let first = call().build();
+        let started = Instant::now();
+        let _ = Check::run(CHECK, &first);
+        println!("{kind}: {:.1} ms, {} programs", started.elapsed().as_secs_f64() * 1e3, first.env.starts() + first.env.shared_starts());
+        assert_eq!(first.env.starts() + first.env.shared_starts(), 0, "{kind}: the first launch starts a program");
+        let warm = call().build();
+        let started = Instant::now();
+        let _ = Check::run(CHECK, &warm);
+        println!("{kind}: {:.1} ms warm", started.elapsed().as_secs_f64() * 1e3);
+        let answer = call().assert_within(CHECK, Budget::ORDINARY).expect("no fault");
+        assert!(answer.refusal.is_none(), "{kind}: {:?}", answer.refusal);
+    }
+}
