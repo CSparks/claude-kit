@@ -34,6 +34,16 @@ pub fn enters_directory(path: &str) -> bool {
     std::path::Path::new(path).is_dir()
 }
 
+/// The folders of one segment to run git in: the known ones, and of those only the ones that are there when any is,
+/// since git can run in no other.
+pub fn git_folders(folders: Vec<Folder>) -> Vec<String> {
+    let mut known: Vec<String> = folders.into_iter().flatten().collect();
+    if known.iter().any(|folder| enters_directory(folder)) {
+        known.retain(|folder| enters_directory(folder));
+    }
+    known
+}
+
 /// True for the name of a command that changes folder.
 pub fn is_move(name: &str) -> bool {
     MOVES.iter().any(|word| name.eq_ignore_ascii_case(word))

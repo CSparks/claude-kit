@@ -40,16 +40,6 @@ impl Segments {
     }
 }
 
-/// The one line a block prints for an ambiguity, `trigger` the write word or operator the scan saw.
-pub fn describe_ambiguity(ambiguity: Option<&Ambiguity>, trigger: &str) -> String {
-    ambiguity.map_or_else(String::new, |a| {
-        format!(
-            "Ambiguous span: {} at character {}, near \"{}\"; the write word that made it a hit: \"{trigger}\".",
-            a.reason, a.at, a.span
-        )
-    })
-}
-
 /// The text between the operator tokens, each piece tagged with the operator before it.
 fn pieces(text: &[u16], tokens: &[Token]) -> Vec<Segment> {
     let mut out = Vec::new();

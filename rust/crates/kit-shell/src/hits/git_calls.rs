@@ -9,7 +9,7 @@ use regex::Regex;
 
 use crate::command_lead::{lead_index, WalkOptions};
 use crate::git_subcommand::{git_command, GitOption};
-use crate::folder_moves::{enters_directory, folders_per_segment, is_move};
+use crate::folder_moves::{enters_directory, folders_per_segment, git_folders, is_move};
 use crate::js;
 use crate::lead_command_walk::{cleaned, command_runs, command_tokens, MAX_NESTING};
 use crate::shell_segments::{blind_segments, dequoted, segments, to_path};
@@ -61,11 +61,7 @@ fn collect(text: &str, shell: &str, cwd: &str, depth: usize, env: &Env, found: &
     let mut moved = false;
     for (segment, folders) in parts.iter().zip(folders) {
         let words = words_of(&segment.text);
-        let mut dirs: Vec<String> = folders.into_iter().flatten().collect();
-        // Git can run in no folder that is not there, so such a one is judged only when no other is left.
-        if dirs.iter().any(|dir| enters_directory(dir)) {
-            dirs.retain(|dir| enters_directory(dir));
-        }
+        let dirs = git_folders(folders);
         if let Some(at) = lead_index(&words, is_git, &WalkOptions::default()) {
             let call = git_command(&words[at + 1..]);
             let named = call.options.iter().any(|o| o.flag == DIR_FLAG);

@@ -11,7 +11,7 @@ use kit_base::Env;
 use regex::Regex;
 
 use crate::runner_texts::runner_texts;
-use crate::shell_cwd::command_cwd;
+use crate::shell_cwd::command_cwd_each;
 use crate::shell_segments::{dequoted, segments, shell_tokens, to_path};
 
 use super::cmake_test_exe::cmake_test_exe;
@@ -36,10 +36,10 @@ pub struct Run {
 }
 
 fn collect(command: &str, cwd: &str, shell: &str, depth: usize, env: &Env, found: &mut Vec<Run>) {
-    for (at, part) in segments(command, shell).parts.iter().enumerate() {
+    let parts = segments(command, shell).parts;
+    for (part, here) in parts.iter().zip(command_cwd_each(command, &parts, cwd, shell, env)) {
         let words = shell_tokens(&part.text);
         let Some(lead) = words.iter().position(|w| !ENV_ASSIGN.is_match(w) && !PREFIX_WORD.is_match(w)) else { continue };
-        let here = command_cwd(command, cwd, Some(at), shell, env);
         let word = dequoted(&words[lead]);
         let slashed = word.replace('\\', "/");
         let name = slashed.rsplit('/').next().unwrap_or("");

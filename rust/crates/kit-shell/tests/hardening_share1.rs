@@ -8,7 +8,7 @@ use kit_shell::data_command::is_data_command;
 use kit_shell::git_subcommand::git_command;
 use kit_shell::lead_command_walk::{lead_command_hits, nested_segments, substitutions, Call, Lead};
 use kit_shell::runner_texts::{reading, runner_texts};
-use kit_shell::shell_cwd::{command_cwd, command_cwd_each, command_cwds};
+use kit_shell::shell_cwd::{command_cwd, command_cwd_each};
 use kit_shell::shell_lexer::{lex, LexOptions, TokenKind};
 use kit_shell::shell_segments::{inert_text, segments};
 use kit_shell::source_path::{is_generated_path, is_source_path};
@@ -153,7 +153,6 @@ fn a_cd_that_may_not_have_moved_the_shell_is_judged_in_the_repository() {
     for harmless in [format!("{moved} && rm a"), format!("{moved}; rm a"), format!("mkdir x && {moved} && rm a")] {
         assert_ne!(at(&harmless), repo, "{harmless}");
     }
-    assert_eq!(command_cwds(&format!("false && {moved}; rm a"), &repo, None, "bash", &env).len(), 2);
 }
 
 #[test]

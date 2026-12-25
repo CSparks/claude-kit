@@ -177,11 +177,6 @@ fn in_a_repo(folder: &str) -> bool {
     std::path::Path::new(folder).ancestors().any(|at| at.join(".git").exists())
 }
 
-/// Every folder the shell may be in at segment `upto`, for a caller that must judge each.
-pub fn command_cwds(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &Env) -> Vec<String> {
-    folders(command, start, upto, shell, env).0
-}
-
 /// The directory after every `cd <dir>` segment naming an existing directory; `start` when none. With `upto` (a segment
 /// index) only the segments before it count. Where it is not certain which folder the shell is in, a folder inside a
 /// repository is answered, so the caller judges the command as inside it.
