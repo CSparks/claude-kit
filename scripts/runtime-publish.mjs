@@ -225,9 +225,9 @@ if (isMain(import.meta.url)) {
   const runtimeRoot = arg('--runtime') || defaultRuntimeRoot();
   const followup = process.argv.includes('--followup');
   const back = process.argv.includes('--back');
-  const script = back ? BACK_SCRIPT : PUBLISH_SCRIPT;
+  const [script, does] = back ? [BACK_SCRIPT, 'returns `current` to the copy it left'] : [PUBLISH_SCRIPT, 'exports the committed HEAD and moves `current`'];
   if (!followup && process.env.npm_lifecycle_event !== script) {
-    process.stderr.write(`runtime-publish: refusing - run \`npm run ${script}\`, the only way this moves \`current\`.\n`);
+    process.stderr.write(`runtime-publish: refusing - run \`npm run ${script}\`, which ${does}.\n`);
     process.exit(1);
   }
   try {

@@ -3,10 +3,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { launchFollowup } from './publish-suite.mjs';
 import { claimFollowup, finishFollowup, followupBlocker, followupFiles, followupLine, readFollowup, recordFollowup } from './publish-followup.mjs';
 
@@ -82,7 +82,12 @@ test('KIT-D162: a failed follow-up record never blocks a publish, and a publish 
   const root = runtime();
   recordFollowup(root, { sha: 'abc1234', files: FILES, pid: 1 });
   finishFollowup(root, { failed: [FILES[2]] });
-  const r = spawnSync(process.execPath, [SCRIPT, '--runtime', root], { encoding: 'utf8', env: { ...process.env, npm_lifecycle_event: 'publish:runtime' } });
+  // The script publishes the repo it lies in: a small one holding the publish's own code, so nothing is compiled here.
+  const repo = runtime();
+  for (const folder of ['scripts', join('hooks', 'lib')]) cpSync(join(dirname(SCRIPT), '..', folder), join(repo, folder), { recursive: true });
+  for (const args of [['init', '-q'], ['add', '.'], ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'kit']]) execFileSync('git', args, { cwd: repo });
+  const script = join(repo, 'scripts', 'runtime-publish.mjs');
+  const r = spawnSync(process.execPath, [script, '--runtime', root], { encoding: 'utf8', env: { ...process.env, npm_lifecycle_event: 'publish:runtime' } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^runtime: [0-9a-f]{7,40} -> /);
   assert.doesNotMatch(r.stderr, /refusing to publish/);
