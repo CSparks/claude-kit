@@ -46,18 +46,21 @@ pub struct Window<'a> {
     pub own_only: bool,
 }
 
-fn git(root: &str, args: &[&str], env: &Env) -> String {
-    let mut all = vec!["-C", root];
-    all.extend_from_slice(args);
-    exec::git(&all, root, env)
-}
-
-/// True only when git answered and listed nothing: a read that fails or runs out of time proves no commit pushed.
-fn lists_none(root: &str, args: &[&str], env: &Env) -> bool {
+/// `None` when git failed or ran out of time.
+fn tried(root: &str, args: &[&str], env: &Env) -> Option<String> {
     let mut all = vec!["-C", root];
     all.extend_from_slice(args);
     let read = exec::git_try(&all, root, env);
-    read.ok && jstext::trim(&read.out).is_empty()
+    read.ok.then_some(read.out)
+}
+
+fn git(root: &str, args: &[&str], env: &Env) -> String {
+    tried(root, args, env).unwrap_or_default()
+}
+
+/// True only when git answered and listed nothing: a read that fails proves no commit pushed.
+fn lists_none(root: &str, args: &[&str], env: &Env) -> bool {
+    tried(root, args, env).is_some_and(|out| jstext::trim(&out).is_empty())
 }
 
 fn cited(subject: &str) -> Vec<String> {
@@ -71,28 +74,29 @@ fn cited(subject: &str) -> Vec<String> {
     ids
 }
 
-fn names_of(root: &str, sha: &str, format: &str, env: &Env) -> Vec<String> {
-    git(root, &["show", "--name-only", format, sha], env).split('\n').map(str::to_string).collect()
-}
-
-/// A commit is real work when it touches a code file or cites an id.
-fn is_real_work(root: &str, commit: &Commit, env: &Env) -> bool {
-    !commit.ids.is_empty()
-        || names_of(root, &commit.sha, "--pretty=format:", env)
-            .iter()
-            .any(|file| CODE.contains(&file.rsplit('.').next().unwrap_or("").to_lowercase().as_str()))
+/// A commit is real work when it touches a code file or cites an id. `None` when git failed.
+fn is_real_work(root: &str, commit: &Commit, env: &Env) -> Option<bool> {
+    if !commit.ids.is_empty() {
+        return Some(true);
+    }
+    let files = tried(root, &["show", "--name-only", "--pretty=format:", &commit.sha], env)?;
+    Some(files.split('\n').any(|file| CODE.contains(&file.rsplit('.').next().unwrap_or("").to_lowercase().as_str())))
 }
 
 /// False for a commit that changed only the `.ai` store. `sha` is usually "HEAD".
 pub fn touches_project_files(root: &str, sha: &str, env: &Env) -> bool {
-    names_of(root, sha, "--format=", env).iter().any(|name| !name.is_empty() && !name.starts_with(".ai/"))
+    git(root, &["show", "--name-only", "--format=", sha], env).split('\n').any(|name| !name.is_empty() && !name.starts_with(".ai/"))
 }
 
 /// Every commit committed at or after `since_ms - skew_ms`, newest first. The times are compared here, so the order of
 /// the commits' dates does not matter.
 pub fn commits_since(root: &str, window: &Window, env: &Env) -> Vec<Commit> {
+    try_commits_since(root, window, env).unwrap_or_default()
+}
+
+fn try_commits_since(root: &str, window: &Window, env: &Env) -> Option<Vec<Commit>> {
     let format = format!("--pretty=%H{FIELD_SEP}%h{FIELD_SEP}%ct{FIELD_SEP}%ae{FIELD_SEP}%s");
-    let raw = git(root, &["log", &format, "-n", LOG_DEPTH], env);
+    let raw = tried(root, &["log", &format, "-n", LOG_DEPTH], env)?;
     let tolerance = window.since_ms - window.skew_ms;
     let commit = |line: &str| {
         let mut fields = line.split(FIELD_SEP);
@@ -111,14 +115,18 @@ pub fn commits_since(root: &str, window: &Window, env: &Env) -> Vec<Commit> {
             committed_ms,
         })
     };
-    raw.split('\n').filter(|line| !jstext::trim(line).is_empty()).filter_map(commit).collect()
+    Some(raw.split('\n').filter(|line| !jstext::trim(line).is_empty()).filter_map(commit).collect())
 }
 
 /// The shas this clone committed, cherry-picked or rebased itself in the window: HEAD's reflog records a made commit
 /// apart from history that arrived by pull, fetch, checkout or merge.
 pub fn made_locally(root: &str, since_ms: i64, skew_ms: i64, env: &Env) -> HashSet<String> {
+    try_made_locally(root, since_ms, skew_ms, env).unwrap_or_default()
+}
+
+fn try_made_locally(root: &str, since_ms: i64, skew_ms: i64, env: &Env) -> Option<HashSet<String>> {
     let format = format!("--pretty=%H{FIELD_SEP}%gd{FIELD_SEP}%gs");
-    let raw = git(root, &["log", "-g", "--date=unix", &format, "-n", LOG_DEPTH, "HEAD"], env);
+    let raw = tried(root, &["log", "-g", "--date=unix", &format, "-n", LOG_DEPTH, "HEAD"], env)?;
     let made_here = pattern!(r"^(?:commit\b|cherry-pick\b|[^\n\r\x{2028}\x{2029}]*\((?:pick|reword|squash|fixup|edit|continue)\))");
     let made = |line: &str| {
         let mut fields = line.split(FIELD_SEP);
@@ -126,23 +134,53 @@ pub fn made_locally(root: &str, since_ms: i64, skew_ms: i64, env: &Env) -> HashS
         let at = pattern!(r"@\{(\d+)\}").captures(selector)?[1].parse::<i64>().ok()?.checked_mul(MS_PER_SEC)?;
         (!sha.is_empty() && made_here.is_match(message) && at >= since_ms - skew_ms).then(|| sha.to_string())
     };
-    raw.split('\n').filter_map(made).collect()
+    Some(raw.split('\n').filter_map(made).collect())
 }
 
 /// Without a reflog, "made here" cannot be told from "pulled in", and the filter stays off.
-fn has_reflog(root: &str, env: &Env) -> bool {
-    !jstext::trim(&git(root, &["reflog", "-n", "1", "HEAD"], env)).is_empty()
+fn has_reflog(root: &str, env: &Env) -> Option<bool> {
+    tried(root, &["reflog", "-n", "1", "HEAD"], env).map(|out| !jstext::trim(&out).is_empty())
+}
+
+/// The commits found, and whether every git call answered: with one that failed, commits may be missing.
+fn find_landed(root: &str, window: &Window, env: &Env) -> (Vec<Commit>, bool) {
+    let mut whole = true;
+    let mut answered = |found: bool| whole &= found;
+    let reflog = window.own_only.then(|| has_reflog(root, env));
+    answered(reflog != Some(None));
+    let own = (reflog == Some(Some(true))).then(|| try_made_locally(root, window.since_ms, window.skew_ms, env));
+    answered(own != Some(None));
+    let own = own.map(Option::unwrap_or_default);
+    let listed = try_commits_since(root, window, env);
+    answered(listed.is_some());
+    let mut landed = listed.unwrap_or_default();
+    landed.retain(|commit| {
+        own.as_ref().is_none_or(|own| own.contains(&commit.sha)) && {
+            let real = is_real_work(root, commit, env);
+            answered(real.is_some());
+            real == Some(true)
+        }
+    });
+    (landed, whole)
 }
 
 /// `commits_since` narrowed to real-work commits.
 pub fn landed_since(root: &str, window: &Window, env: &Env) -> Vec<Commit> {
-    let own = (window.own_only && has_reflog(root, env)).then(|| made_locally(root, window.since_ms, window.skew_ms, env));
-    let mine = |c: &Commit| own.as_ref().is_none_or(|own| own.contains(&c.sha));
-    commits_since(root, window, env).into_iter().filter(|c| mine(c) && is_real_work(root, c, env)).collect()
+    find_landed(root, window, env).0
+}
+
+fn this_turn(turn_start_ms: i64) -> Window<'static> {
+    Window { since_ms: turn_start_ms, skew_ms: TURN_SKEW_MS, author: "", own_only: true }
 }
 
 pub fn landed_this_turn(root: &str, turn_start_ms: i64, env: &Env) -> Vec<Commit> {
-    landed_since(root, &Window { since_ms: turn_start_ms, skew_ms: TURN_SKEW_MS, author: "", own_only: true }, env)
+    landed_since(root, &this_turn(turn_start_ms), env)
+}
+
+/// The same for a caller that keeps the answer: `None` when a git call failed.
+pub fn all_landed_this_turn(root: &str, turn_start_ms: i64, env: &Env) -> Option<Vec<Commit>> {
+    let (landed, whole) = find_landed(root, &this_turn(turn_start_ms), env);
+    whole.then_some(landed)
 }
 
 fn has_remote(root: &str, env: &Env) -> bool {

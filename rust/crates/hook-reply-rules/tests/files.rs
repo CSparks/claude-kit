@@ -246,6 +246,10 @@ fn a_scan_records_each_question_once_and_reads_only_new_bytes() {
     assert!(asked_scan::scan_transcript(&scan, NOW, &mut add).made.is_empty());
     assert_eq!(written(&offset), before);
 
+    // Written anew and longer: the offset no longer lies after a line, so the messages before it are read.
+    temp.write("t.jsonl", &(line("Is it done?", "2026-12-24T11:59:30Z") + &line(&"long ".repeat(200), "2026-12-24T11:59:40Z")));
+    assert_eq!(asked_scan::scan_transcript(&scan, NOW, &mut add).made, ["Is it done?|2026-12-24T11:59:30.000Z|transcript"]);
+
     let unseen = asked_scan::Scan { session: "s2", ..scan };
     assert!(asked_scan::scan_or_skip(&unseen, NOW, &mut add).made.is_empty());
     let size = std::fs::metadata(&file).unwrap().len();

@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::io::ErrorKind;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_base::identity::resolve_user;
@@ -67,7 +68,12 @@ fn any_lapsed(call: &Call, root: &str) -> Result<bool, Unavailable> {
         if item.file.starts_with("tickets/archive/") {
             continue;
         }
-        let Ok(bytes) = fs::read(&path) else { return Ok(false) };
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            // Moved to the archive since the database was filled.
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(_) => return Ok(false),
+        };
         lapsed |= lapse_verdict(&String::from_utf8_lossy(&bytes), call.clock.now_ms, &humans).eligible;
     }
     Ok(lapsed)

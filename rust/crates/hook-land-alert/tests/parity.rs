@@ -111,6 +111,18 @@ fn an_open_bug_on_the_landed_file_is_named_as_the_javascript_names_it() {
 }
 
 #[test]
+fn a_bug_that_could_not_be_looked_up_is_named_at_the_next_stop() {
+    let side = Side::new("no-db");
+    side.write("t.jsonl", &jsonl(&[user("go"), assistant("Landed. UAT: run the counter and read it.")]));
+    with_bug(&side);
+    let blind = || call(&side).env("CLAUDE_KIT_DB", &format!("{}/none.sqlite", side.dir)).run(CHECK).expect("a verdict");
+    assert!(blind().notes.contains("could not check"));
+    assert!(!blind().is_refusal());
+    let refusal = call(&side).run(CHECK).expect("a verdict").refusal.unwrap_or_default();
+    assert!(refusal.contains("OPEN BUG on this landing: KIT-T7"), "{refusal}");
+}
+
+#[test]
 fn an_ordinary_stop_costs_little() {
     costs_little(CHECK);
 }

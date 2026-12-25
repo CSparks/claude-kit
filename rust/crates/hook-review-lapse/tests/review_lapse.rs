@@ -75,6 +75,22 @@ fn a_start_with_nothing_lapsed_starts_no_program_and_stays_in_its_time() {
 }
 
 #[test]
+fn a_ticket_archived_behind_the_database_does_not_end_the_look() {
+    let repo = adopted_repo("lapse-moved");
+    for id in ["KIT-T001", "KIT-T002", "KIT-T003"] {
+        repo.write(&format!(".ai/tickets/{id}-a.md"), &ticket(id, "review", if id == "KIT-T002" { LONG_AGO } else { NOT_YET }, ""));
+    }
+    hydrate(&repo.path(""), &repo.path("db.sqlite"));
+    for id in ["KIT-T001", "KIT-T003"] {
+        std::fs::remove_file(repo.path(&format!(".ai/tickets/{id}-a.md"))).expect("moved");
+    }
+    let mut call = call_in(&repo).kit_root(&repo.path("")).build();
+    call.env = call.env.for_event();
+    CHECK.run(&call).expect("never a fault");
+    assert_eq!(call.env.starts(), 1, "the sweep is started for the lapsed one");
+}
+
+#[test]
 fn no_database_is_said_once_and_passes() {
     let repo = adopted_repo("lapse-absent");
     // A home of its own, where the record of what was said is kept.

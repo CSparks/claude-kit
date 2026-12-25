@@ -127,4 +127,15 @@ fn a_git_that_failed_is_asked_again_and_not_remembered_as_nothing() {
     assert!(hidden.is_empty() && memo[&repo]["unpushed"].is_null() && memo[&repo]["turn"].is_null(), "{memo}");
     assert_eq!(pending(&repo, turn, &machine, &mut memo, &all).len(), 1);
     assert!(!memo[&repo]["unpushed"].is_null() && !memo[&repo]["turn"].is_null(), "{memo}");
+
+    // With the commit's tree out of reach git still lists the commit, but not its files.
+    let tree = kit_base::exec::git(&["rev-parse", "HEAD^{tree}"], &repo, &machine).trim().to_string();
+    let (object, away) = (dir.path(&format!("repo/.git/objects/{}/{}", &tree[..2], &tree[2..])), dir.path("tree"));
+    std::fs::rename(&object, &away).expect("out of reach");
+    let mut memo = json!({});
+    pending(&repo, turn, &machine, &mut memo, &all);
+    assert!(memo[&repo]["turn"].is_null(), "{memo}");
+    std::fs::rename(&away, &object).expect("back");
+    pending(&repo, turn, &machine, &mut memo, &all);
+    assert_eq!(memo[&repo]["turn"]["commits"].as_array().map(Vec::len), Some(1), "{memo}");
 }

@@ -174,7 +174,9 @@ impl Check for LandAlert {
         let has_landing = says(&LANDED_RECEIPT, &reply) || !named_in_reply(landed.clone(), &reply).is_empty();
         let has_test = says(&TEST_RECEIPT, &reply) || has_uat_line(&reply);
         // The alert still goes out when the bugs cannot be looked up, and says so once.
-        let (bugs, unchecked) = match unwaived(call, &root, &landed, &reply) {
+        let found = unwaived(call, &root, &landed, &reply);
+        let looked = found.is_ok();
+        let (bugs, unchecked) = match found {
             Ok(bugs) => (bugs, None),
             Err(why) => (Vec::new(), say_once(&call.env, field(call, "session_id"), &why)),
         };
@@ -185,7 +187,9 @@ impl Check for LandAlert {
         if call.time_is_up() {
             return Ok(Answer::pass());
         }
-        if satisfied || bugs.is_empty() || !has_landing || !has_test {
+        // A good reply is not the end of it while the bugs were not looked up: the next stop on this landing looks again.
+        let settled = if satisfied { looked } else { bugs.is_empty() || !has_landing || !has_test };
+        if settled {
             turns.write(&root, &listing, LAND_SLOT);
         }
         let said = unchecked.unwrap_or_default();

@@ -166,13 +166,20 @@ fn read_from(file: &str, start: u64) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// An offset lies just after a line. Where it does not, the file was written anew since.
+fn after_a_line(file: &str, offset: u64) -> bool {
+    let mut before = [0];
+    let read = |mut handle: File| handle.seek(SeekFrom::Start(offset - 1)).and_then(|_| handle.read_exact(&mut before));
+    offset == 0 || (File::open(file).and_then(read).is_ok() && before == *b"\n")
+}
+
 /// Records from the bytes written since the last scan. The offset moves only when every question was recorded and
-/// only when it changes, so a failed `add` reads its message again.
+/// only when it changes, so a failed `add` reads its message again. A file written anew is read as a new session's.
 pub fn scan_transcript<R>(scan: &Scan, now_ms: i64, add: &mut Add<R>) -> Captured<R> {
     let Ok(size) = fs::metadata(scan.file).map(|meta| meta.len()) else {
         return Captured::default();
     };
-    let saved = read_offset(scan.dir, scan.session);
+    let saved = read_offset(scan.dir, scan.session).filter(|&offset| offset > size || after_a_line(scan.file, offset));
     let start = saved.unwrap_or_else(|| size.saturating_sub(FIRST_WINDOW_BYTES));
     let start = if start > size { 0 } else { start };
     let Ok(bytes) = read_from(scan.file, start) else {

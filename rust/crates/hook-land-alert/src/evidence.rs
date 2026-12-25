@@ -52,8 +52,11 @@ impl Hubs {
     }
 }
 
-/// The files changed by the commits that cite the bug's id; none when it has no landed work.
+/// The files changed by the commits that cite the bug's id; none when it has no id or no landed work.
 pub fn own_paths(call: &Call, root: &str, id: &str) -> BTreeSet<String> {
+    if id.is_empty() {
+        return BTreeSet::new();
+    }
     let grep = format!("--grep={id}");
     let format = format!("--format={COMMIT_START}%B{MESSAGE_END}");
     let log = run(call, root, &["log", "--fixed-strings", &grep, "--name-only", &format]);
@@ -120,4 +123,15 @@ pub fn version_bump_only(call: &Call, root: &str, shas: &[&str], path: &str) -> 
         touched = true;
     }
     touched
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_bug_without_an_id_searches_no_history() {
+        let mut call = hook_core::testing::TestCall::new(serde_json::json!({ "hook_event_name": "Stop" })).build();
+        call.env = call.env.for_event();
+        assert!(super::own_paths(&call, ".", "").is_empty());
+        assert_eq!(call.env.starts(), 0);
+    }
 }

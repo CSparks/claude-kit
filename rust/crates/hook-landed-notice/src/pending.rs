@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use hook_file_rules::git_refs::{files_answer, git_dirs, GitDirs};
-use hook_reply_rules::landed_commits::{landed_this_turn, TURN_SKEW_MS};
+use hook_reply_rules::landed_commits::{all_landed_this_turn, TURN_SKEW_MS};
 use hook_reply_rules::open_bug_handover::UAT_LEADS;
 use kit_base::jspath::{self, Style};
 use kit_base::{exec, jstext, repo_fs, Env};
@@ -116,9 +116,7 @@ fn git(repo: &str, args: &[&str], env: &Env) -> Option<String> {
 }
 
 fn landed(repo: &str, turn_start_ms: i64, env: &Env) -> Option<Vec<(String, String)>> {
-    let commits: Vec<_> = landed_this_turn(repo, turn_start_ms, env).into_iter().map(|c| (c.sha, c.subject)).collect();
-    // A failed git reads there as no commit, so none counts only when git answers right after.
-    (!commits.is_empty() || git(repo, &["log", "-n", "1", "--pretty=%H"], env).is_some()).then_some(commits)
+    Some(all_landed_this_turn(repo, turn_start_ms, env)?.into_iter().map(|c| (c.sha, c.subject)).collect())
 }
 
 fn unpushed(repo: &str, env: &Env) -> Option<Vec<(String, String)>> {
