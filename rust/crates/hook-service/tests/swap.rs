@@ -110,6 +110,30 @@ fn a_new_one_that_cannot_serve_leaves_the_old_one_in_place_and_every_session_can
     assert_eq!(notice(&machine), "");
 }
 
+/// As after a restart of the PC: no service runs, and the sessions start the copy that is published now. A folder in the place of
+/// the database has every self-check fail. At most four programs, one after the other.
+#[test]
+fn a_copy_that_cannot_prove_itself_serves_by_no_way_and_the_last_good_one_does() {
+    let mut machine = Machine::new().with("KIT_HOOKS_CHECK_MS", NEVER);
+    let folder = machine.dir.path("a-folder");
+    fs::create_dir_all(&folder).unwrap();
+    let [good, bad] = ["aaa1111", "ccc3333"].map(|name| publish(&machine, name, Some(&built())));
+    let start = |machine: &Machine, root: &str| {
+        let mut command = Command::new(format!("{root}/bin/{EXE}"));
+        command.args(["--root", root]).env_clear().envs(machine.env().iter()).env("CLAUDE_KIT_DB", &folder);
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap()
+    };
+    assert!(!start(&machine, &bad).success() && machine.place().read().is_none(), "no other copy is there: none serves");
+    fs::remove_file(machine.dir.path("lease/refused.json")).unwrap();
+    serve(&mut machine, &good);
+    machine.children[0].kill().unwrap();
+    machine.children[0].wait().unwrap();
+    assert!(start(&machine, &bad).success());
+    let now = machine.wait_for(|place| place.live());
+    assert!(now.root.ends_with("aaa1111") && judges(&machine, &now), "{now:?}");
+    assert!(notice(&machine).contains("ccc3333 did not take over") && notice(&machine).contains("database"), "{}", notice(&machine));
+}
+
 #[test]
 fn a_published_copy_that_failed_is_not_tried_again_in_a_loop() {
     let mut machine = Machine::new();

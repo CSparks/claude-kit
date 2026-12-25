@@ -32,13 +32,14 @@ async function appears(file) {
 
 const { session_id } = JSON.parse(readFileSync(0, 'utf8'));
 const dir = join(serviceDir(), 'loaded');
+if (statSync(dir, { throwIfNoEntry: false })?.isFile()) rmSync(dir);
 mkdirSync(dir, { recursive: true });
 if (await appears(join(dir, session_id))) {
-  rmSync(join(dir, session_id), { force: true });
+  rmSync(join(dir, session_id), { force: true, recursive: true });
 } else {
   const text = "KIT GATES OFF: the kit's in-process hooks module did not load in this session, so no kit hook runs: no tool call, commit or questionnaire is checked, no agent is briefed, and the end of a turn passes no gate. Start a new session; if it repeats, report it as a kit bug.";
   process.stdout.write(JSON.stringify({ systemMessage: text, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${text} Tell the maintainer before any other work.` } }));
 }
 for (const name of readdirSync(dir)) {
-  if (ageOf(join(dir, name)) > FRESH_MS) rmSync(join(dir, name), { force: true });
+  if (ageOf(join(dir, name)) > FRESH_MS) rmSync(join(dir, name), { force: true, recursive: true });
 }

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
-use std::io::{BufRead, BufReader, Write as _};
+use std::io::Write as _;
 use std::sync::{Mutex, PoisonError};
 
 use hook_core::runs::{Did, FILING, SHARED_FACTS, WHOLE_EVENT};
@@ -13,6 +13,7 @@ use kit_base::jstext;
 use serde_json::{json, Value};
 
 use crate::excess::Caller;
+use crate::files::lines_of;
 
 /// Lines held at most; the request that fills it writes them.
 const BATCH: usize = 500;
@@ -48,6 +49,11 @@ impl Times {
         if full {
             self.flush();
         }
+    }
+
+    /// Drops what is held: the events of a self-check are nobody's.
+    pub fn forget(&self) {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
     /// Appends what is held. Times that cannot be written are lost: no hook waits for them.
@@ -154,8 +160,7 @@ pub fn table<S: AsRef<str>>(lines: impl IntoIterator<Item = S>) -> String {
 
 /// The table of what is on disk; a running service adds its latest minute later.
 pub fn printed(file: &str) -> String {
-    let lines = [older(file), file.to_string()].into_iter().filter_map(|path| fs::File::open(path).ok()).flat_map(|open| BufReader::new(open).lines().map_while(Result::ok));
-    table(lines)
+    table(lines_of(&older(file)).chain(lines_of(file)))
 }
 
 #[cfg(test)]

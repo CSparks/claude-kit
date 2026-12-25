@@ -37,7 +37,8 @@ export function hear({ agent_id, agent_type }) {
 export async function typeOf($, agent_id, sessionTranscript) {
   if (!types.has(agent_id)) {
     const record = `${sessionTranscript.replace(/\.jsonl$/, '')}/subagents/agent-${agent_id}.meta.json`
-    const { agentType } = await $.fs.read(record).then(JSON.parse).catch(() => ({}))
+    const kept = await $.fs.read(record).then(JSON.parse).catch(() => undefined)
+    const agentType = kept?.agentType
     if (typeof agentType === 'string') hear({ agent_id, agent_type: agentType })
   }
   return types.get(agent_id)

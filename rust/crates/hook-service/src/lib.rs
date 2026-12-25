@@ -16,6 +16,7 @@
 pub mod event;
 pub mod excess;
 pub mod failures;
+pub mod files;
 pub mod hooks;
 pub mod http;
 pub mod lease;

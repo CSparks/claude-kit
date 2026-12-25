@@ -10,6 +10,7 @@ import { opened } from './proof.js'
 import { sessionEnv } from './session-env.js'
 
 const DIR_NAME = 'claude-kit-hook-service'
+const HEALTH = '/health'
 const HTTP_OK = 200
 /** The service is ending: another one has its lease or is about to. */
 const LEAVING = 503
@@ -81,8 +82,10 @@ async function run($, place, mode, options) {
   return $.process.run([...(await command($, place)), mode], { ...options, env, timeoutMs: SERVICE_WAIT_MS })
 }
 
+/** The lease, undefined when there is none or it is damaged: the service started next replaces it. */
 async function leaseOf($, { dir }) {
-  return JSON.parse(await $.fs.read(`${dir}/service.json`).catch(() => 'null'))
+  const lease = await $.fs.read(`${dir}/service.json`).then(JSON.parse).catch(() => undefined)
+  return Number.isInteger(lease?.port) && lease.token && typeof lease.token === 'string' ? lease : undefined
 }
 
 /** One proved answer of the service the lease names, waited for until `until` at the longest. */
@@ -91,13 +94,17 @@ async function request($, lease, path, { headers = {}, timeoutMs, ...options }, 
   const left = until - (await $.clock.now())
   if (left <= 0) throw new Unanswered('the hook service took too long', false)
   const asked = $.http.fetch(`http://127.0.0.1:${lease.port}${path}`, { ...options, timeoutMs: Math.min(timeoutMs, left), headers: { ...headers, 'x-kit-nonce': nonce } })
-  const { status, text } = await asked.catch(error => { throw new Unanswered(`no answer: ${error?.message ?? error}`, true) })
+  const { status, text } = await asked.catch(async error => {
+    // One that proved itself just now and is slow with an event is there still: no other is started beside it.
+    const isSlow = path !== HEALTH && (await $.clock.now()) >= until - left + Math.min(timeoutMs, left)
+    throw new Unanswered(`no answer: ${error?.message ?? error}`, !isSlow)
+  })
   if (status !== HTTP_OK) throw new Unanswered(`the hook service answered ${status}`, status === LEAVING)
   return opened(lease.token, nonce, text).catch(error => { throw new Unanswered(error.message, true) })
 }
 
 async function isWell($, lease, until) {
-  return request($, lease, '/health', { method: 'GET', timeoutMs: HEALTH_WAIT_MS }, until)
+  return request($, lease, HEALTH, { method: 'GET', timeoutMs: HEALTH_WAIT_MS }, until)
 }
 
 async function askService($, lease, event, body, until) {
@@ -113,16 +120,23 @@ async function askService($, lease, event, body, until) {
   return answer
 }
 
-/** Takes the start in hand, for the whole machine: `{ isMine, age }`. The service removes the claim once it serves. */
+/**
+ * Takes the start in hand, for the whole machine: `{ isMine, age }`. The service removes the claim once it serves. A claim that
+ * can be neither made nor removed has no end of its age: nobody waits for it, and the program judges.
+ */
 async function claimStart($, { dir }) {
   const file = `${dir}/start.claim`
-  const take = async () => (await $.fs.write(file, '', { ifVersion: 0 })).isSet
-  if (await take()) return { isMine: true }
+  const take = async () => (await $.fs.write(file, '', { ifVersion: 0 }).catch(() => ({ isBroken: true })))
+  const ageOf = held => (held ? $.clock.now().then(now => Math.abs(now - held.mtimeMs)) : 0)
+  const first = await take()
+  if (first.isSet) return { isMine: true }
   const held = await $.fs.stat(file).catch(() => undefined)
-  const age = held ? (await $.clock.now()) - held.mtimeMs : 0
-  if (age < CLAIM_MS) return { isMine: false, age }
+  const age = held || !first.isBroken ? await ageOf(held) : Infinity
+  if (!held || age < CLAIM_MS) return { isMine: false, age }
   await $.fs.remove(file, { ifVersion: held.version }).catch(() => undefined)
-  return { isMine: await take(), age: 0 }
+  if ((await take()).isSet) return { isMine: true }
+  const now = await $.fs.stat(file).catch(() => undefined)
+  return { isMine: false, age: now?.version === held.version ? Infinity : await ageOf(now) }
 }
 
 /** Another lease than the one of `failed`, as soon as there is one; or `{ start: true }` when this event is to start it. */
@@ -170,9 +184,10 @@ function untold(session, texts) {
   return news
 }
 
-const SWITCHED_OFF = 'hook service: switched off by its `off` file, so each event starts a program of its own. The checks still run.'
+const STILL = 'The checks still run, by the ticket database as it stands: without a service only `t`, `cap` and `q` refresh it.'
+const SWITCHED_OFF = `hook service: switched off by its \`off\` file, so each event starts a program of its own. ${STILL}`
 const withoutService = ({ dir }) =>
-  `hook service: none answers, so each event starts a program of its own until one does. The checks still run. Why is in ${dir}/fallbacks.jsonl; if this repeats, report it as a kit bug.`
+  `hook service: none answers, so each event starts a program of its own until one does. ${STILL} Why is in ${dir}/fallbacks.jsonl; if this repeats, report it as a kit bug.`
 
 /** The lease to ask first. The end of a call goes where its start went. */
 async function firstLease($, place, { hook_event_name, tool_use_id }) {
@@ -217,6 +232,7 @@ async function answerTo($, payload, signal) {
     const waited = {}
     const until = (await $.clock.now()) + MOST_WAIT_MS
     next = { lease: await firstLease($, place, payload) }
+    if (!next.lease && (await $.fs.exists(`${place.dir}/service.json`))) why = 'service.json is damaged'
     for (let asked = 0; asked < MOST_SERVICES; asked += 1) {
       const { lease } = next
       try {
@@ -230,7 +246,10 @@ async function answerTo($, payload, signal) {
         if (!error?.isGone) break
       }
       goesOn(signal)
-      next = await successor($, place, lease, waited, signal)
+      next = await successor($, place, lease, waited, signal).catch(error => {
+        why = `no service could be looked for: ${error?.message ?? error}`
+        return {}
+      })
       if (!next.lease) break
     }
   }

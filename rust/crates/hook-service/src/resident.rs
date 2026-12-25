@@ -19,6 +19,7 @@ use crate::proof;
 use crate::self_check;
 use crate::server::Server;
 use crate::start::swap;
+use crate::starts::begin;
 
 /// How long open requests may take to end before the process does.
 const DRAIN_TIME: Duration = Duration::from_secs(150);
@@ -132,8 +133,26 @@ fn my_turn(place: &Place, take_over: bool, limit: Duration) -> Option<Starting> 
     }
 }
 
+fn own_program() -> io::Result<String> {
+    Ok(std::env::current_exe()?.to_string_lossy().into_owned())
+}
+
+/// A copy serves only once it has proved itself, however it was started; a program that did so before is not asked again.
+fn prove(service: &Service, program: &str) -> Result<(), String> {
+    self_check::check(&service.lease, &service.place.check_dir(), service.env).inspect_err(|why| service.place.record_refusal(&service.root, why))?;
+    service.server.host.meter.times.forget();
+    service.place.record_proof(&service.root, program);
+    Ok(())
+}
+
+/// In the place of a copy that cannot serve, the one that proved itself last serves, when it is there.
+fn hand_over(place: &Place, root: &str, why: String, env: &Env) -> io::Result<()> {
+    let last = place.proved().filter(|(proved, _)| proved != root).ok_or_else(|| io::Error::other(why))?;
+    begin(place, &last.1, &last.0, &[], env).map(drop)
+}
+
 /// Serves `root`. Returns at once when another service answers or is starting, unless it is to `take_over` from that one:
-/// then it first proves itself, and fails when it cannot.
+/// then it proves itself anew, and fails when it cannot.
 pub fn run(root: &str, env: &Env, take_over: bool) -> io::Result<()> {
     let place = Place::of(env);
     if place.is_off() {
@@ -149,11 +168,17 @@ pub fn run(root: &str, env: &Env, take_over: bool) -> io::Result<()> {
     if is_done {
         return Ok(());
     }
+    let program = own_program()?;
+    if let Some(why) = place.refused(&root).filter(|_| !take_over) {
+        drop(starting);
+        return hand_over(&place, &root, why, env);
+    }
+    let is_proved = !take_over && place.proved().is_some_and(|proved| proved == (root.clone(), program.clone()));
     let service = Service::open(place, root, env)?;
-    if take_over {
-        if let Err(why) = self_check::check(&service.lease, &service.place.check_dir(), env) {
-            service.place.record_refusal(&service.root, &why);
-            return Err(io::Error::other(why));
+    if !is_proved {
+        if let Err(why) = prove(&service, &program) {
+            drop(starting);
+            return if take_over { Err(io::Error::other(why)) } else { hand_over(&service.place, &service.root, why, env) };
         }
     }
     service.place.write(&service.lease)?;

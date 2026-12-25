@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::time::{Duration, Instant, SystemTime};
 
 use hook_core::budget::EXCESS;
@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 use crate::event::{self, Host};
 use crate::excess::{Caller, Excesses, Seen};
+use crate::files::lines_of;
 use crate::hooks::ported;
 use crate::lease::Place;
 use crate::meter::Meter;
@@ -61,7 +62,7 @@ fn append(file: &str, line: &str) -> io::Result<()> {
 /// The ticket of an excess the late lines of `file` hold.
 fn excess_in(file: &str, now_ms: i64) -> Option<Value> {
     let mut late = VecDeque::new();
-    for line in BufReader::new(fs::File::open(file).ok()?).lines().map_while(Result::ok) {
+    for line in lines_of(file) {
         late.extend(Fallback::read(&line).filter(|one| one.at_ms >= now_ms - EXCESS.window_ms));
     }
     let mut excesses = Excesses::default();
@@ -118,9 +119,10 @@ pub fn answer(root: &str, env: &Env) -> io::Result<()> {
     let body = String::from_utf8_lossy(&body);
     let request = stdin::parse_payload(&body).map_err(|error| io::Error::other(error.to_string()))?;
     let place = Place::of(env);
-    place.create()?;
+    // Nothing the folder is needed for may keep the event from being judged.
+    let aside = place.create().unwrap_or_default();
     let started = if request["start"] == true && !place.is_off() {
-        begin(&place, &std::env::current_exe()?.to_string_lossy(), root, &[], env).map(drop)
+        std::env::current_exe().and_then(|program| begin(&place, &program.to_string_lossy(), root, &[], env)).map(drop)
     } else {
         Ok(())
     };
@@ -132,8 +134,11 @@ pub fn answer(root: &str, env: &Env) -> io::Result<()> {
     if reply.status != JUDGED {
         return Err(io::Error::other(format!("no hook judged the event: {}", reply.body)));
     }
-    if let Err(why) = started {
-        reply.body["notice"] = Value::from(format!("hook service: it did not start: {why}. Until one runs, a program of its own judges each event."));
+    let failed = started.err().map(|why| format!("hook service: it did not start: {why}. Until one runs, a program of its own judges each event."));
+    let moved = (!aside.is_empty()).then(|| format!("hook service: something else stood in the place of its files and was renamed: {}.", aside.join(", ")));
+    let notices: Vec<String> = [failed, moved].into_iter().flatten().collect();
+    if !notices.is_empty() {
+        reply.body["notice"] = Value::from(notices.join("\n"));
     }
     let mut out = io::stdout();
     out.write_all(jstext::to_json(&reply.body).as_bytes())?;

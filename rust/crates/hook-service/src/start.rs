@@ -25,11 +25,18 @@ pub fn start(root: &str, env: &Env) -> io::Result<()> {
     if place.live().is_some() {
         return Ok(());
     }
-    begin(&place, &std::env::current_exe()?.to_string_lossy(), root, &[], env)?;
+    place.create()?;
+    let mut child = begin(&place, &std::env::current_exe()?.to_string_lossy(), root, &[], env)?;
     let started = Instant::now();
     while started.elapsed() < START_WAIT {
+        let ended = child.try_wait()?;
         if place.live().is_some() {
             return Ok(());
+        }
+        // One that ends well leaves the lease to another, which may still be on its way.
+        if ended.is_some_and(|ended| !ended.success()) {
+            let why = jspath::realpath(root).and_then(|root| place.refused(&root));
+            return Err(io::Error::other(why.unwrap_or_else(|| "its program ended before it answered".to_string())));
         }
         thread::sleep(LOOK_EVERY);
     }

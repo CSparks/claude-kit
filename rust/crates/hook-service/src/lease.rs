@@ -1,25 +1,37 @@
 //! The file that names the running service: `{ pid, port, token, root, notice? }` in a folder private to the user. Who can read
-//! it can ask the service; a web page cannot. The client tells each session a `notice` once.
+//! it can ask the service; a web page cannot. The client tells each session a `notice` once. A damaged file in this folder
+//! counts as missing ([`crate::files`]).
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::time::{Duration, SystemTime};
 
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, Env};
+use kit_base::Env;
 use serde_json::{json, Value};
 
+use crate::files::{read_object, replace, set_aside, Kind};
 use crate::http;
 use crate::proof::{self, NONCE_HEADER};
 
 const DIR_ENV: &str = "CLAUDE_KIT_HOOK_SERVICE_DIR";
 const DIR_NAME: &str = "claude-kit-hook-service";
+/// The folder of a working checkout's service lies in the shared one and is named so (hooks/service-module/client.js).
+const CHECKOUT: &str = "checkout-";
 const LEASE: &str = "service.json";
 const STARTING: &str = "starting.lock";
 const OFF: &str = "off";
 const REFUSED: &str = "refused.json";
+/// The kit copy that passed its self-check last.
+const PROVED: &str = "proved.json";
 /// The file by which one event of the whole machine starts the service (hooks/service-module/client.js).
 const CLAIM: &str = "start.claim";
+const TIMES: &str = "times.jsonl";
+const FALLBACKS: &str = "fallbacks.jsonl";
+const STARTS: &str = "starts";
+const LOADED: &str = "loaded";
+const FILES: [&str; 7] = [LEASE, STARTING, CLAIM, REFUSED, PROVED, TIMES, FALLBACKS];
+const FOLDERS: [&str; 2] = [STARTS, LOADED];
 /// A start that takes longer has died, and its lock is taken over.
 const START_TIME: Duration = Duration::from_secs(60);
 /// A dead service is seen at once, as its port takes no connection. This long one waits for a slow one.
@@ -53,27 +65,33 @@ impl Place {
         jspath::join(Style::native(), &[&self.0, name])
     }
 
-    pub fn create(&self) -> io::Result<()> {
+    /// Makes the folder. Gives the new names of what stood in the place of its files and was moved out of the way.
+    pub fn create(&self) -> io::Result<Vec<String>> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(&self.0)
+        builder.create(&self.0)?;
+        let belongs = FILES.map(|name| (name, Kind::File)).into_iter().chain(FOLDERS.map(|name| (name, Kind::Folder)));
+        Ok(belongs.filter_map(|(name, kind)| set_aside(&self.file(name), kind)).collect())
     }
 
-    /// The switch: while this file stands no service runs and a program of its own answers each event ([`crate::once`]).
+    /// The switch: while this file stands no service runs and a program of its own answers each event ([`crate::once`]). The
+    /// one in the shared folder holds for a checkout's service too.
     pub fn is_off(&self) -> bool {
-        fs::exists(self.file(OFF)).unwrap_or(false)
+        let is_checkout = jspath::basename(Style::native(), &self.0).starts_with(CHECKOUT);
+        let shared = is_checkout.then(|| jspath::join(Style::native(), &[&self.0, "..", OFF]));
+        [Some(self.file(OFF)), shared].into_iter().flatten().any(|file| fs::exists(file).unwrap_or(false))
     }
 
     /// The events a program of its own answered, one line each.
     pub fn fallbacks(&self) -> String {
-        self.file("fallbacks.jsonl")
+        self.file(FALLBACKS)
     }
 
     /// The starts of the last minute and hour ([`crate::starts`]).
     pub fn starts(&self) -> String {
-        self.file("starts")
+        self.file(STARTS)
     }
 
     /// A folder of the process's own for [`crate::self_check`].
@@ -83,11 +101,11 @@ impl Place {
 
     /// The file of the hooks' times ([`crate::times`]).
     pub fn times(&self) -> String {
-        self.file("times.jsonl")
+        self.file(TIMES)
     }
 
     pub fn read(&self) -> Option<Lease> {
-        let value: Value = serde_json::from_slice(&fs::read(self.file(LEASE)).ok()?).ok()?;
+        let value = read_object(&self.file(LEASE))?;
         let text = |key: &str| value.get(key)?.as_str().map(str::to_string);
         Some(Lease {
             pid: u32::try_from(value.get("pid")?.as_u64()?).ok()?,
@@ -97,9 +115,10 @@ impl Place {
         })
     }
 
-    /// Replaces the lease in one step: no reader finds half of it.
+    /// Takes the lease. While another copy stands refused, the lease tells every session so.
     pub fn write(&self, lease: &Lease) -> io::Result<()> {
-        self.write_with(lease, "")?;
+        let notice = self.refusal().filter(|(root, _)| *root != lease.root).map(|(root, why)| notice_of(&root, &why, lease));
+        self.write_with(lease, &notice.unwrap_or_default())?;
         let _ = fs::remove_file(self.file(CLAIM));
         Ok(())
     }
@@ -109,13 +128,7 @@ impl Place {
         if !notice.is_empty() {
             value["notice"] = Value::from(notice);
         }
-        let temp = self.file(&format!("{LEASE}.{}.tmp", std::process::id()));
-        let mut options = OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options.open(&temp)?.write_all(jstext::to_json(&value).as_bytes())?;
-        fs::rename(&temp, self.file(LEASE))
+        replace(&self.file(LEASE), &value)
     }
 
     pub fn remove_own(&self, lease: &Lease) {
@@ -128,33 +141,44 @@ impl Place {
     pub fn refuse(&self, root: &str, why: &str) {
         self.record_refusal(root, why);
         if let Some(lease) = self.read() {
-            let name = |root: &str| jspath::basename(Style::native(), root).to_string();
-            let notice = format!(
-                "hook service: the kit copy {} did not take over: {why}. The service of {} goes on answering, and that copy is not tried again for an hour. After a fix: npm run service:restart in the kit's checkout.",
-                name(root),
-                name(&lease.root)
-            );
-            let _ = self.write_with(&lease, &notice);
+            let _ = self.write_with(&lease, &notice_of(root, why, &lease));
         }
     }
 
     pub fn record_refusal(&self, root: &str, why: &str) {
-        let _ = fs::write(self.file(REFUSED), jstext::to_json(&json!({ "root": root, "why": why })));
+        let _ = replace(&self.file(REFUSED), &json!({ "root": root, "why": why }));
     }
 
     pub fn forget_refusal(&self) {
         let _ = fs::remove_file(self.file(REFUSED));
     }
 
-    /// Why the service of `root` did not take over, while that is no reason to try it again.
-    pub fn refused(&self, root: &str) -> Option<String> {
+    /// The copy refused within the last hour, and why.
+    fn refusal(&self) -> Option<(String, String)> {
         let file = self.file(REFUSED);
         let since = fs::metadata(&file).and_then(|meta| meta.modified()).ok()?;
         if SystemTime::now().duration_since(since).is_ok_and(|age| age >= REFUSED_FOR) {
             return None;
         }
-        let value: Value = serde_json::from_slice(&fs::read(&file).ok()?).ok()?;
-        (value.get("root")?.as_str()? == root).then(|| value["why"].as_str().unwrap_or("").to_string())
+        let value = read_object(&file)?;
+        Some((value["root"].as_str()?.to_string(), value["why"].as_str().unwrap_or("").to_string()))
+    }
+
+    /// Why the service of `root` did not take over, while that is no reason to try it again.
+    pub fn refused(&self, root: &str) -> Option<String> {
+        self.refusal().filter(|(refused, _)| refused == root).map(|(_, why)| why)
+    }
+
+    /// Keeps that `program` of the kit folder `root` passed its self-check.
+    pub fn record_proof(&self, root: &str, program: &str) {
+        let _ = replace(&self.file(PROVED), &json!({ "root": root, "program": program, "build": build_of(program) }));
+    }
+
+    /// The kit folder and the program that passed the self-check last, while that program is still the same file.
+    pub fn proved(&self) -> Option<(String, String)> {
+        let value = read_object(&self.file(PROVED))?;
+        let (root, program, build) = (value["root"].as_str()?, value["program"].as_str()?, value["build"].as_str()?);
+        (build_of(program)? == build).then(|| (root.to_string(), program.to_string()))
     }
 
     /// The lease of a service that answers and proves itself. The port may be another program's by now: it gets no token.
@@ -181,6 +205,22 @@ impl Place {
         fs::remove_file(&file).ok()?;
         take().ok().map(|_| Starting(file.clone()))
     }
+}
+
+/// What tells a program from one built later under the same name.
+fn build_of(program: &str) -> Option<String> {
+    let meta = fs::metadata(program).ok()?;
+    let made = meta.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    Some(format!("{}-{}", meta.len(), made.as_millis()))
+}
+
+fn notice_of(refused: &str, why: &str, serving: &Lease) -> String {
+    let name = |root: &str| jspath::basename(Style::native(), root).to_string();
+    format!(
+        "hook service: the kit copy {} did not take over: {why}. The service of {} goes on answering, and that copy is not tried again for an hour. After a fix: npm run service:restart in the kit's checkout.",
+        name(refused),
+        name(&serving.root)
+    )
 }
 
 pub struct Starting(String);

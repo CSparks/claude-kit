@@ -5,7 +5,8 @@
 import { NO_CONTEXT, PLAIN_IS_CONTEXT } from './wiring.js'
 
 const REFUSED = 2
-const UNREAD = '(check-id hook-input)'
+/** How the service itself begins; a check may quote the same words further down. */
+const UNREAD = /^\s*BLOCKED: the hook service could not read this \w+ event/
 /** The event whose text has no way to the agent and is meant to be seen before it is too late. */
 const SHOWN = 'PreCompact'
 /** What the service says of its own running, as opposed to a warning of a check. */
@@ -22,7 +23,7 @@ export function readAnswer(answer, event) {
   const { status, stderr = '' } = answer
   const stdout = String(answer.stdout ?? '').trim()
   if (status === REFUSED) {
-    if (stderr.includes(UNREAD)) throw new Error(stderr.trim())
+    if (UNREAD.test(stderr)) throw new Error(stderr.trim())
     return { refusal: stderr || 'BLOCKED: a check refused this and gave no reason.', context: [], notes: [], unseen: [stdout].filter(Boolean) }
   }
 
