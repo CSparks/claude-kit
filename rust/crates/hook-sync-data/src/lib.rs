@@ -5,6 +5,7 @@
 mod alert;
 mod git;
 mod kept;
+mod moving;
 mod power_cut;
 mod replay;
 mod signature;

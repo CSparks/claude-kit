@@ -1,5 +1,5 @@
 //! Local commits replayed onto the fetched tip with `git merge-tree`. The tree and index stay untouched until the replay
-//! ended and `kept` found every side's work in it; then `git reset --keep` moves the branch and refuses on an overlap with an
+//! ended and `kept` found every side's work in it; then `moving` moves the branch and refuses on an overlap with an
 //! uncommitted edit. A conflict in an append-only `*.jsonl` is the union of both sides' lines; any other stops with file
 //! names. The state before stays under `refs/kit-sync/before/<commit>`.
 
@@ -11,12 +11,14 @@ use kit_base::Env;
 
 use crate::git::{as_sha, failed, Failure, Repo};
 use crate::kept::{self, Histories};
+use crate::moving::move_branch;
 use crate::unfinished::none_open;
 
 const MAX_REPLAYS: usize = 3;
 const SHORT_SHA: usize = 8;
 const MERGE_TREE_CONFLICT: i32 = 1;
 const BEFORE: &str = "refs/kit-sync/before/";
+const LEFT_OUT: &str = "refs/kit-sync/left-out/";
 /// So many states before a replay stay named, the newest.
 const STATES_KEPT: usize = 50;
 
@@ -144,19 +146,28 @@ pub fn rebase_onto(repo: &Repo, tip: &str) -> Result<String, Failure> {
         if repo.head()? != head {
             continue;
         }
-        let moved = repo.run(&["reset", "--keep", &result]);
-        if moved.code != 0 {
-            return Err(failed("blocked", format!("an incoming file overlaps an uncommitted edit: {}", moved.err)));
-        }
+        move_branch(repo, &head, &result)?;
         // What the move left behind is what was replayed, or it goes back.
         let left = repo.sha(&["rev-parse", "ORIG_HEAD"]);
         if left.as_ref().is_ok_and(|left| *left == head) {
             return Ok(result);
         }
-        repo.need(&["reset", "--keep", left.as_deref().unwrap_or(&head)])?;
+        if repo.head()? != result {
+            return Err(left_out(repo, &left?));
+        }
+        move_branch(repo, &result, left.as_deref().unwrap_or(&head))?;
         left?;
     }
     Err(failed("blocked", "the local branch kept moving during the replay (another session is committing)"))
+}
+
+/// Names the commit another session made just before the move, when one more on top of the move keeps the branch from
+/// going back.
+fn left_out(repo: &Repo, commit: &str) -> Failure {
+    match repo.need(&["update-ref", &format!("{LEFT_OUT}{commit}"), commit]) {
+        Ok(_) => failed("lost", format!("commit {commit} of another session is no longer on the branch; `git cherry-pick {commit}` in the data repo puts it back, and {LEFT_OUT}{commit} keeps it until then")),
+        Err(failure) => Failure { error: format!("commit {commit} of another session is no longer on the branch and could not be named: {}", failure.error), ..failure },
+    }
 }
 
 /// Unnames the oldest states before a replay. Best effort: one that stays named costs nothing.
