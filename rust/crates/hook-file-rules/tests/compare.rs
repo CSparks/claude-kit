@@ -6,9 +6,7 @@ use std::process::Command;
 use hook_core::testing::TempDir;
 use hook_file_rules::branch_ops::{classify_git_segment, tokenize, Lookups, Verdict};
 use hook_file_rules::python_stdin::python_stdin_command;
-use hook_file_rules::tree_delete::tree_delete_targets;
 use kit_base::jspath::{resolve, Style};
-use kit_base::Env;
 use kit_shell::shell_segments::segments;
 use regex::Regex;
 use serde_json::Value;
@@ -61,8 +59,7 @@ fn the_rust_answers_as_the_javascript_does_or_stricter() {
     let cases: Vec<Value> = serde_json::from_slice(&run.stdout).unwrap();
     assert!(cases.len() > 80, "only {} command strings were read", cases.len());
 
-    let env = Env::from_process();
-    let (stricter_git, stricter_delete) = (listed_texts("git"), listed_texts("delete"));
+    let stricter_git = listed_texts("git");
     let mut wrong = Vec::new();
     for case in &cases {
         let command = case["command"].as_str().unwrap();
@@ -75,11 +72,6 @@ fn the_rust_answers_as_the_javascript_does_or_stricter() {
                 if !stricter {
                     wrong.push(format!("branch {mode} {shell:?} {command:?}: js {js:?} rust {ours:?}"));
                 }
-            }
-            let (js, ours) = (strings(&row["deletes"]), tree_delete_targets(command, &fixture, &fixture, shell, &env));
-            let listed = stricter_delete.iter().any(|s| command.contains(s));
-            if js != ours && !(listed && js.iter().all(|path| ours.contains(path))) {
-                wrong.push(format!("delete {shell:?} {command:?}: js {js:?} rust {ours:?}"));
             }
         }
         let js = case["python"].as_str().unwrap();

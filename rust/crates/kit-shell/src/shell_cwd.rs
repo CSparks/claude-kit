@@ -41,28 +41,6 @@ pub fn payload_start_dir<'a>(payload: &'a Value, fallback: &'a str) -> &'a str {
     payload.get("cwd").and_then(Value::as_str).filter(|cwd| !cwd.is_empty() && is_directory(cwd)).unwrap_or(fallback)
 }
 
-/// The first `cd` target before segment `index` that names no directory (and no earlier `mkdir` makes), or empty. Only
-/// for a block message.
-pub fn missing_cd(command: &str, index: usize, start: &str, shell: &str, env: &Env) -> String {
-    let mut cwd = start.to_string();
-    let mut made = HashSet::new();
-    for part in segments(command, shell).parts.iter().take(index) {
-        let text = js::trim(&part.text);
-        made.extend(made_directories(text, &cwd, env));
-        let target = cd_directory(text, command, shell, env);
-        if target.is_empty() {
-            continue;
-        }
-        let next = resolve(Style::native(), &cwd, &[&target]);
-        if is_directory(&next) || made.contains(&next) {
-            cwd = next;
-        } else {
-            return next;
-        }
-    }
-    String::new()
-}
-
 fn add(folders: &mut Vec<String>, more: Vec<String>) {
     for folder in more {
         if !folders.contains(&folder) {

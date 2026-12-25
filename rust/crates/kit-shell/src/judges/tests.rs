@@ -1,13 +1,13 @@
 use kit_base::{Clock, Env};
-use kit_store::turn_state::TurnStore;
+use kit_store::checkout_holder::{Claim, Holders};
 use serde_json::{json, Map, Value};
 
-use super::delete_guidance::{delete_guidance, Refused};
-use super::delete_judge::{Judge, LiveWriters, Removal};
 use super::heredoc::heredoc_after;
-use super::owns_untracked_file::refusal as r;
 use super::redirect_operands::without_redirects;
 use super::search_log::{log_search, search_log_path};
+use super::shell_claims::{claimable_paths, Claimable};
+
+const NOW: i64 = 1_798_106_400_123;
 
 fn scratch(name: &str) -> String {
     let dir = std::env::temp_dir().join(format!("kit-judges-{}-{name}", std::process::id()));
@@ -35,41 +35,37 @@ fn a_search_row_is_one_line_with_the_stamp_first() {
     let row: Map<String, Value> = [("tool".to_string(), json!("Grep")), ("blocked".to_string(), json!(true))].into_iter().collect();
     let path = search_log_path("/some/repo", &env);
     let _ = std::fs::remove_file(&path);
-    log_search("/some/repo", &row, &env, Clock::fixed(1_798_106_400_123, 0));
+    log_search("/some/repo", &row, &env, Clock::fixed(NOW, 0));
     let text = std::fs::read_to_string(&path).expect("the log");
     assert_eq!(text, "{\"ts\":\"2026-12-24T10:00:00.123Z\",\"tool\":\"Grep\",\"blocked\":true}\n");
 }
 
-struct Registry(Option<Vec<String>>);
-
-impl LiveWriters for Registry {
-    fn file_holders(&self, _: &str, _: &str, _: &str) -> std::io::Result<Vec<String>> {
-        self.0.clone().ok_or_else(|| std::io::Error::other("unreadable"))
-    }
-    fn writers_for(&self, root: &str, rel: &str, caller: &str) -> std::io::Result<Vec<String>> {
-        self.file_holders(root, rel, caller)
-    }
-    fn other_writers(&self, root: &str, caller: &str) -> std::io::Result<Vec<String>> {
-        self.file_holders(root, "", caller)
-    }
+fn claim_folder(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        if path.is_dir() { claim_folder(&path) } else { Some(dir.to_path_buf()) }
+    })
 }
 
 #[test]
-fn a_sweep_passes_only_while_no_other_writer_is_live() {
+fn an_unreadable_claim_leaves_nothing_to_claim() {
+    let tree = scratch("claims-tree");
     let env = Env::from_process();
-    let turns = TurnStore { dir: scratch("turns"), uid: None, dry_run: true };
-    let judge = |registry: &Registry, found: Removal| {
-        Judge { turns: &turns, writers: registry, env: &env }.delete_judgement(&found, "", "", "s|")
+    let holders = Holders { dir: scratch("claims-holders") };
+    holders.claim_file(&Claim { tree: &tree, session: "other", rel: "held.rs", now_ms: NOW, ..Claim::default() });
+    let paths = ["free.rs".to_string(), "held.rs".to_string()];
+    let call = Claimable {
+        holders: &holders,
+        tree: &tree,
+        session: "me",
+        agent: "",
+        paths: &paths,
+        moves: &[],
+        now_ms: NOW,
+        env: &env,
     };
-    let sweep = Removal { sweep: true, ..Removal::default() };
-    assert_eq!(judge(&Registry(Some(Vec::new())), sweep).expect("read"), "");
-    assert_eq!(judge(&Registry(Some(vec!["w".into()])), sweep).expect("read"), r::SWEEP);
-    assert!(judge(&Registry(None), sweep).is_err());
-    let unresolved = Removal { unresolved: true, ..Removal::default() };
-    assert_eq!(judge(&Registry(None), unresolved).expect("read"), r::UNRESOLVED);
-}
-
-#[test]
-fn an_unknown_refusal_has_no_guidance() {
-    assert_eq!(delete_guidance("other", &Refused::default()), "");
+    assert_eq!(claimable_paths(&call), ["free.rs"]);
+    let folder = claim_folder(std::path::Path::new(&holders.dir)).expect("the claim's folder");
+    std::fs::write(folder.join("torn.json"), "{").expect("a torn entry");
+    assert!(claimable_paths(&call).is_empty());
 }
