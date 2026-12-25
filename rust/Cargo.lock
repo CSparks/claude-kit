@@ -1271,6 +1271,7 @@ dependencies = [
  "hook-workspace-crate-guard",
  "hook-worktree-guard",
  "httparse",
+ "kit-background-facts",
  "kit-base",
  "kit-cache-watch",
  "kit-shell",

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kit_background_facts::line::{turn_file, AT_ONCE};
+use kit_background_facts::line::{close, turn_file, AT_ONCE};
 use kit_background_facts::{ask, Kind};
 use kit_base::private_dir::{open_to_lock, private_dir};
 use kit_base::process_info::process_info;
@@ -99,5 +99,13 @@ fn ten_sessions_of_ten_projects_run_two_facts_at_a_time_and_each_once() {
     let pid: u32 = child().expect("known").value.parse().expect("the child's pid");
     std::thread::sleep(Duration::from_millis(500));
     assert!(process_info(pid, ".", &Env::from_process()).is_none(), "what the program started still runs");
+
+    // A process that ends with its answer starts none, and leaves the fact to the others.
+    close();
+    stand_in("git", "/one-more", &env);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(runs().len(), all);
+    let claim = std::fs::read_dir(&dir).expect("the facts").flatten().map(|file| file.path().to_string_lossy().into_owned()).filter(|file| file.ends_with(".claim"));
+    assert!(claim.map(|file| open_to_lock(&file).expect("a file")).all(|claim| claim.try_lock().is_ok()));
     let _ = std::fs::remove_dir_all(&state);
 }

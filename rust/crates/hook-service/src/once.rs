@@ -10,7 +10,9 @@ use hook_core::budget::EXCESS;
 use hook_core::outcome::file_tickets;
 use hook_core::runs::Did;
 use hook_core::{Budget, Call, Event, Payload, Run, Runner};
+use kit_background_facts::line;
 use kit_base::{jstext, stdin, Clock, Env};
+use kit_store::frameworks::block_once::first_sighting;
 use serde_json::{json, Value};
 
 use crate::event::{self, Host};
@@ -27,6 +29,7 @@ const ROW: &str = "(no hook service)";
 const BUDGET: Budget = Budget { ms: u32::MAX, starts: 0 };
 const MOST_BYTES: u64 = 1024 * 1024;
 const JUDGED: u16 = 200;
+const UNKEPT: &str = "none runs, so the work-item database is not brought level with files changed by hand or by git: checks judge by the tickets and decisions of its last refresh. `q`, `t` and `cap` refresh it.";
 
 fn run() -> Run {
     Run { hook: ROW, ms: 0.0, starts: 1, budget: BUDGET, did: Did::Nothing }
@@ -118,6 +121,7 @@ pub fn answer(root: &str, env: &Env) -> io::Result<()> {
     io::stdin().read_to_end(&mut body)?;
     let body = String::from_utf8_lossy(&body);
     let request = stdin::parse_payload(&body).map_err(|error| io::Error::other(error.to_string()))?;
+    line::close();
     let place = Place::of(env);
     // Nothing the folder is needed for may keep the event from being judged.
     let aside = place.create().unwrap_or_default();
@@ -136,7 +140,10 @@ pub fn answer(root: &str, env: &Env) -> io::Result<()> {
     }
     let failed = started.err().map(|why| format!("hook service: it did not start: {why}. Until one runs, a program of its own judges each event."));
     let moved = (!aside.is_empty()).then(|| format!("hook service: something else stood in the place of its files and was renamed: {}.", aside.join(", ")));
-    let notices: Vec<String> = [failed, moved].into_iter().flatten().collect();
+    // The database is kept level by the service alone; one that is starting will do it.
+    let behind = (place.is_off() || failed.is_some()) && first_sighting(&format!("no-service-{}", payload.session_id()), UNKEPT, env);
+    let behind = behind.then(|| format!("hook service: {UNKEPT}"));
+    let notices: Vec<String> = [failed, moved, behind].into_iter().flatten().collect();
     if !notices.is_empty() {
         reply.body["notice"] = Value::from(notices.join("\n"));
     }

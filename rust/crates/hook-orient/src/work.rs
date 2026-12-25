@@ -26,7 +26,7 @@ fn in_flight_lines(ctx: &Ctx) -> Result<Vec<String>, Unavailable> {
     let (env, root) = (&ctx.call.env, ctx.root.as_str());
     let Some(by_scope) = scopes::line(env)? else { return Ok(Vec::new()) };
     let mut lines = vec![by_scope];
-    let query = Query { stores: &["tickets"], statuses: &["doing", "review"], ..Query::default() };
+    let query = Query { statuses: &["doing", "review"], ..Query::default() };
     let mut rows: Vec<_> = project_items(env, root, query)?.into_iter().map(|(item, _)| item).collect();
     rows.sort_by(|a, b| {
         (a.status != "doing").cmp(&(b.status != "doing")).then_with(|| a.priority.cmp(&b.priority)).then_with(|| compare_ids(&a.id, &b.id))

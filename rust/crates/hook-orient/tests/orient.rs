@@ -135,6 +135,7 @@ fn decisions_and_tickets_come_from_the_database() {
     fixture.dir.write("repo/.ai/decisions/TS-D001-a.md", "---\nid: TS-D001\ntitle: keep one parser\ndate: 2026-01-01\n---\nbody\n");
     fixture.dir.write("repo/.ai/decisions/TS-D002-b.md", "---\nid: TS-D002\ntitle: two parsers after all\ndate: 2026-01-02\nsupersedes: TS-D001\n---\nbody\n");
     fixture.dir.write("repo/.ai/tickets/TS-T001-a.md", "---\nid: TS-T001\ntype: feature\ntitle: parse tables\nstatus: doing\n---\nbody\n");
+    fixture.dir.write("repo/.ai/epics/TS-E001-a.md", "---\nid: TS-E001\ntitle: the whole parser\nstatus: review\n---\nbody\n");
     let db = cache::testing::hydrated(&fixture.dir.path("repo"));
     let db = db.get("CLAUDE_KIT_DB").expect("a database").to_string();
     let call = fixture.call().env("CLAUDE_KIT_DB", &db).env("CLAUDE_KIT_RULES_APART", "1");
@@ -146,7 +147,7 @@ fn decisions_and_tickets_come_from_the_database() {
     let text = ctx.out.join("\n");
     for wanted in [
         "  TS-D001 — keep one parser\n    SUPERSEDED BY TS-D002 — two parsers after all",
-        "  in-flight (TS):\n    [doing] TS-T001 — parse tables\n    trail TS-T001:",
+        "  in-flight (TS):\n    [doing] TS-T001 — parse tables\n    [review] TS-E001 — the whole parser\n    trail TS-T001:",
     ] {
         assert!(text.contains(wanted), "no {wanted:?} in {text}");
     }

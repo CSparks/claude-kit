@@ -159,6 +159,27 @@ fn git_answers_for_the_named_repository_whatever_git_dir_says() {
     assert!(dirty.contains("mine.txt") && !dirty.contains("other.txt"), "{dirty}");
 }
 
+/// Six gits, one after the other.
+#[test]
+fn a_fetch_runs_no_hook_the_repository_names() {
+    let dir = Fixture::new("hooks-path");
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").args(args).current_dir(dir.path("mine")).status().unwrap().success(), "{args:?}");
+    std::fs::create_dir_all(dir.path("mine")).unwrap();
+    git(&["init", "-q"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&["clone", "-q", "--bare", ".", "../origin.git"]);
+    git(&["remote", "add", "origin", "../origin.git"]);
+    let marker = dir.path("marker");
+    let hook = dir.put("mine/hooks/reference-transaction", &format!("#!/bin/sh\necho ran > '{}'\n", marker.replace('\\', "/")));
+    #[cfg(unix)]
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let _ = hook;
+    git(&["config", "core.hooksPath", "hooks"]);
+    git_state::fetch_repos(&[dir.path("mine")], 1, &Env::from_process(), &dir.path("kit"));
+    assert!(std::path::Path::new(&dir.path("mine")).join(".git/refs/remotes/origin").exists(), "it fetched");
+    assert!(!std::path::Path::new(&marker).exists(), "the repository's hook ran");
+}
+
 /// The 8.3 spelling of a path, where the volume keeps one.
 #[cfg(windows)]
 fn short_name(path: &str) -> String {

@@ -32,6 +32,23 @@ fn a_gate_answers_and_only_the_holder_of_the_token_may_ask() {
     assert_eq!(ask(&Lease { token: String::new(), ..lease.clone() }, "PreToolUse", &body).unwrap().0, 403);
 }
 
+/// Three programs, one after the other.
+#[test]
+fn a_session_with_the_service_switched_off_hears_once_that_the_database_is_not_kept_level() {
+    let machine = Machine::new();
+    machine.place().create().unwrap();
+    machine.dir.write("lease/off", "");
+    let notice = |session: &str| {
+        machine.dir.write("request.json", &machine.body(session, "return 1;"));
+        let input = fs::File::open(machine.dir.path("request.json")).unwrap();
+        let done = machine.command(&kit_root()).env("CLAUDE_KIT_TURN_STATE", machine.dir.path("state")).arg("--answer").stdin(input).stdout(Stdio::piped()).output().unwrap();
+        serde_json::from_slice::<serde_json::Value>(&done.stdout).unwrap()["notice"].as_str().unwrap_or("").to_string()
+    };
+    assert!(notice("s1").contains("is not brought level"));
+    assert_eq!(notice("s1"), "");
+    assert!(notice("s2").contains("is not brought level"));
+}
+
 #[test]
 fn it_fills_the_work_item_database_when_it_starts() {
     let mut machine = Machine::new();

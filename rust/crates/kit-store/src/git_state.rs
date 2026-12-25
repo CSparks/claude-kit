@@ -19,7 +19,7 @@ const UNPUSHED_LINE_MAX: usize = 140;
 const CALL_LIMIT_MS: u64 = 30_000;
 
 /// Runs a git that asks nobody for anything, takes no index lock and works on the repository `-C` names: an inherited
-/// `GIT_DIR` would outrank it, and a bare repository is not discovered.
+/// `GIT_DIR` would outrank it, and a bare repository is not discovered. No hook of the repository runs.
 fn run_git(repo: &str, args: &[&str], env: &Env, limit_ms: u64) -> Ran {
     let mut quiet = env.clone();
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"] {
@@ -28,7 +28,7 @@ fn run_git(repo: &str, args: &[&str], env: &Env, limit_ms: u64) -> Ran {
     for (name, value) in [("GIT_TERMINAL_PROMPT", "0"), ("GIT_OPTIONAL_LOCKS", "0"), ("GCM_INTERACTIVE", "never")] {
         quiet.set(name, value);
     }
-    let all: Vec<&str> = ["-c", "safe.bareRepository=explicit", "-C", repo].into_iter().chain(args.iter().copied()).collect();
+    let all: Vec<&str> = ["-c", "safe.bareRepository=explicit", "-c", "core.hooksPath=/dev/null", "-C", repo].into_iter().chain(args.iter().copied()).collect();
     run_program(&Program { program: "git", args: &all, cwd: repo, env: &quiet, stdin: None, limit_ms: Some(limit_ms) })
 }
 
