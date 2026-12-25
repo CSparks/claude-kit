@@ -287,7 +287,7 @@ impl Pass<'_> {
             {
                 continue;
             }
-            let notes = ticket_notes(self.root, &ticket)?.unwrap_or_default();
+            let notes = ticket_notes(self.options.host.env, self.root, &ticket)?.unwrap_or_default();
             let handoff = has_handoff(&notes, id);
             let reopened = if handoff || abnormal { reopen_state(self.root, row, &ticket, self.options.now_ms, &retired_at(row)) } else { None };
             let (kind, step, key) = match reopened {

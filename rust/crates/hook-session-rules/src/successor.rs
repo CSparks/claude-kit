@@ -111,8 +111,8 @@ fn either_case(text: &str) -> String {
 }
 
 /// The `Jobs:`, `State:`, `Next:`, `Files:` lines of that agent's Handoff block.
-pub fn handoff_lines(root: &str, ticket: &str, agent_id: &str) -> Result<Vec<String>, String> {
-    let notes = ticket_notes(root, ticket)?.unwrap_or_default();
+pub fn handoff_lines(env: &Env, root: &str, ticket: &str, agent_id: &str) -> Result<Vec<String>, String> {
+    let notes = ticket_notes(env, root, ticket)?.unwrap_or_default();
     let head = pattern(&format!(
         r"(?m)(?:^|[\r\x{{2028}}\x{{2029}}])[ \t]*(?:#{{1,6}}[ \t]*|\*\*)?(?i-u:Handoff)[^\n]*{}[^\n]*$",
         either_case(&id_prefix(agent_id))
@@ -135,6 +135,6 @@ pub fn handoff_closed(env: &Env, root: &str, ticket: &str, agent_id: &str) -> Re
     if text.split('\n').any(|line| line.contains(NO_SUCCESSOR_MARKER) && line.contains(&prefix)) {
         return Ok(true);
     }
-    let lines = handoff_lines(root, ticket, agent_id)?;
+    let lines = handoff_lines(env, root, ticket, agent_id)?;
     Ok(lines.iter().find(|line| NEXT_LABEL.is_match(line)).is_some_and(|next| NOTHING_OWED.is_match(&NEXT_LABEL.replace(next, ""))))
 }

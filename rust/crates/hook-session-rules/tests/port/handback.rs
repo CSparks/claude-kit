@@ -187,7 +187,7 @@ fn every_kind_of_open_work_reads_as_the_javascript_reads_it() {
                 .expect("tickets")
                 .iter()
                 .filter_map(Value::as_str)
-                .map(|t| json!([handoff_lines(&f.root, t, id).expect("lines"), handoff_closed(&f.env, &f.root, t, id).expect("closed")]))
+                .map(|t| json!([handoff_lines(&f.env, &f.root, t, id).expect("lines"), handoff_closed(&f.env, &f.root, t, id).expect("closed")]))
                 .collect();
             json!([dispatched_tickets(r), per])
         })
