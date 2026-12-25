@@ -1,23 +1,25 @@
-//! The fetch of the submodule's origin main and the conflict forecast (framework-pin/fetch.mjs, forecast.mjs), as one
-//! background fact per submodule. The fetch writes git's own refs, objects and FETCH_HEAD; the forecast writes at most
-//! the objects of `git merge-tree`.
+//! The run that works out one submodule's report, with the fetch of its origin main and the conflict forecast
+//! (framework-pin/fetch.mjs, forecast.mjs). The fetch writes git's own refs, objects and FETCH_HEAD; the forecast writes
+//! at most the objects of `git merge-tree`.
 
 use std::time::UNIX_EPOCH;
 
-use hook_core::Call;
 use hook_file_rules::git_refs::git_dirs;
 use hook_session_rules::framework_pin::state::{read_pin_state, PinState};
 use hook_session_rules::framework_pin::submodule::broker_holds;
-use kit_background_facts::{Facts, Kind, Known, Run};
+use kit_background_facts::Run;
 use kit_base::jspath::{self, Style};
 use kit_base::runner::{run_program, Ending, Program};
 use kit_base::Env;
-use serde_json::{json, Value};
+use kit_store::frameworks::frameworks::{frameworks_for, Framework};
 
-const PIN: Kind = Kind { name: "framework-pin", stale_after_ms: 5 * 60 * 1000, limit_ms: 60_000 };
+use crate::consumers::other_consumer_pins;
+use crate::delta::{pin_delta, Delta};
+use crate::render::{render, Block};
+use crate::wiring::hook_wiring_line;
+
 const FETCH_LIMIT_MS: u64 = 30_000;
 const FORECAST_LIMIT_MS: u64 = 20_000;
-const MERGE_CLEAN: i32 = 0;
 const MERGE_CONFLICTS: i32 = 1;
 const HARDENED: [&str; 8] =
     ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "-c", "core.pager=cat"];
@@ -30,19 +32,8 @@ pub struct Forecast {
     pub overlaps: Vec<String>,
     /// Untracked paths that origin/main adds as tracked files.
     pub collisions: Vec<String>,
-    /// "clean", "conflicts", "unknown" or "none".
-    pub merge: String,
-    pub merge_files: Vec<String>,
-}
-
-pub struct Slow {
-    pub checked: String,
-    /// None when the fetch was skipped.
-    pub fetch_failed: Option<Option<String>>,
-    /// The pin and origin/main the forecast was made for.
-    pub gitlink: String,
-    pub origin: String,
-    pub forecast: Forecast,
+    /// The files a merge of the local commits would conflict in, None when it conflicts nowhere or git could not say.
+    pub conflicts: Option<Vec<String>>,
 }
 
 /// How long ago git last fetched in the checkout, None when it never did.
@@ -100,24 +91,17 @@ fn paths(run: &Run, state: &PinState, filter: &[&str]) -> Vec<String> {
     git(&args, sub, &run.env, forecast_limit(run)).1.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect()
 }
 
-fn merge_verdict(run: &Run, origin: &str) -> (String, Vec<String>) {
+fn merge_conflicts(run: &Run, origin: &str) -> Option<Vec<String>> {
     let sub = run.repo.as_str();
     let args = ["--no-optional-locks", "-C", sub, "merge-tree", "--write-tree", "--name-only", origin, "HEAD"];
     let (code, out, _) = git(&args, sub, &run.env, forecast_limit(run));
-    match code {
-        Some(MERGE_CLEAN) => ("clean".to_string(), Vec::new()),
-        Some(MERGE_CONFLICTS) => {
-            let first = out.split("\n\n").next().unwrap_or("");
-            let files = first.split('\n').skip(1).filter(|p| !p.is_empty()).map(str::to_string).collect();
-            ("conflicts".to_string(), files)
-        }
-        _ => ("unknown".to_string(), Vec::new()),
-    }
+    let first = out.split("\n\n").next().unwrap_or("");
+    (code == Some(MERGE_CONFLICTS)).then(|| first.split('\n').skip(1).filter(|p| !p.is_empty()).map(str::to_string).collect())
 }
 
 /// Will bringing origin/main into the submodule collide with what is there? The tree is not touched.
 fn forecast(run: &Run, state: &PinState) -> Forecast {
-    let mut out = Forecast { merge: "none".to_string(), ..Forecast::default() };
+    let mut out = Forecast::default();
     if state.origin.is_empty() || !state.gitlink_known {
         return out;
     }
@@ -126,57 +110,44 @@ fn forecast(run: &Run, state: &PinState) -> Forecast {
     out.overlaps = state.tree.tracked_edits.iter().filter(|p| changed.contains(p)).cloned().collect();
     out.collisions = state.tree.untracked.iter().filter(|p| added.contains(p)).cloned().collect();
     if !state.tree.local_commits.is_empty() {
-        (out.merge, out.merge_files) = merge_verdict(run, &state.origin);
+        out.conflicts = merge_conflicts(run, &state.origin);
     }
     out
 }
 
-/// The pin as it is now, None where git may not be run further: the checkout is not verified, or git did not answer.
-fn judged(root: &str, sub_path: &str, held: bool, env: &Env) -> Option<PinState> {
-    let state = read_pin_state(root, sub_path, held, env);
-    (!state.unverified && !state.unread).then_some(state)
-}
-
-/// One run: judge the checkout, fetch unless told not to, then forecast from what is there now.
-fn work(run: &Run, root: &str, sub_path: &str, name: &str, skip: bool) -> Option<String> {
-    let sub = &run.repo;
+/// One run in the submodule `run.repo` of `root`: judge the checkout, fetch unless told not to, judge it again, then compare
+/// and forecast from what is there now. A checkout that is not verified gets no git after its first judgement.
+pub fn report(run: &Run, root: &str, sub_path: &str, framework: &Framework, frameworks: &str) -> Option<Vec<String>> {
+    let (sub, env) = (&run.repo, &run.env);
+    let name = framework.submodule.as_deref().unwrap_or("");
     let held = broker_holds(root, name).is_some();
-    let mut state = judged(root, sub_path, held, &run.env)?;
-    let failed = (!skip).then(|| fetch(sub, &run.env, run.left_ms().min(FETCH_LIMIT_MS)));
-    if !skip {
+    let answers = |state: &PinState| !state.unverified && !state.unread;
+    let mut state = read_pin_state(root, sub_path, held, env);
+    let may_fetch = env.get("CLAUDE_KIT_PIN_FETCH") != Some("0") && answers(&state);
+    let fetched = may_fetch.then(|| fetch(sub, env, run.left_ms().min(FETCH_LIMIT_MS)));
+    if may_fetch {
         // origin/main may have moved.
-        state = judged(root, sub_path, held, &run.env)?;
+        state = read_pin_state(root, sub_path, held, env);
     }
-    let made = if held { Forecast { merge: "none".to_string(), ..Forecast::default() } } else { forecast(run, &state) };
+    let is_behind = state.gitlink_known && !state.origin.is_empty() && state.behind > 0;
+    let delta = if is_behind { pin_delta(root, sub, &state.gitlink, &state.origin, env) } else { Delta::default() };
+    let forecast = if held || !answers(&state) { Forecast::default() } else { forecast(run, &state) };
+    let others = other_consumer_pins(root, framework, &|path| frameworks_for(path, frameworks), env);
+    let hooks = if state.unverified { String::new() } else { hook_wiring_line(root, sub_path, frameworks, env) };
     // A run out of time holds a part answer: the last one stands.
     if run.left_ms() == 0 {
         return None;
     }
-    Some(
-        json!({ "fetch": failed, "gitlink": state.gitlink, "origin": state.origin, "overlaps": made.overlaps,
-            "collisions": made.collisions, "merge": made.merge, "mergeFiles": made.merge_files })
-        .to_string(),
-    )
-}
-
-fn read(known: &Known, now_ms: i64) -> Option<Slow> {
-    let value: Value = serde_json::from_str(&known.value).ok()?;
-    let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-    let list = |key: &str| -> Vec<String> {
-        value.get(key).and_then(Value::as_array).map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-    };
-    Some(Slow {
-        checked: known.checked(now_ms),
-        fetch_failed: value.get("fetch").and_then(Value::as_str).map(|reason| (!reason.is_empty()).then(|| reason.to_string())),
-        gitlink: text("gitlink"),
-        origin: text("origin"),
-        forecast: Forecast { overlaps: list("overlaps"), collisions: list("collisions"), merge: text("merge"), merge_files: list("mergeFiles") },
-    })
-}
-
-/// The last known fetch and forecast of this submodule; a run is started when it is old.
-pub fn ask(facts: &Facts, [root, sub_path, name]: [&str; 3], sub: &str, skip: bool, call: &Call) -> Option<Slow> {
-    let (root, sub_path, name) = (root.to_string(), sub_path.to_string(), name.to_string());
-    let known = facts.ask(&PIN, sub, &call.env, call.clock.now_ms, move |run| work(run, &root, &sub_path, &name, skip))?;
-    read(&known, call.clock.now_ms)
+    Some(render(&Block {
+        name,
+        state: &state,
+        delta: &delta,
+        fetched: fetched.as_deref(),
+        forecast: &forecast,
+        held,
+        others: &others,
+        hooks: &hooks,
+        fetch_age_ms: ref_age_ms(sub, run.now_ms),
+        sub_path,
+    }))
 }

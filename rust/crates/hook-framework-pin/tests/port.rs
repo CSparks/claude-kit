@@ -2,10 +2,11 @@
 //! consumers that carry it as the submodule `rapid-game`. The registry is a fixture; no real framework checkout is
 //! read or written.
 
+use std::cell::Cell;
 use std::process::Command;
 
 use hook_core::testing::{TempDir, TestCall, TEST_NOW_MS};
-use hook_core::Verdict;
+use hook_core::{Check, Verdict};
 use hook_framework_pin::{FrameworkPin, CHECK};
 use hook_parity::kit_root;
 use kit_background_facts::{Facts, Job};
@@ -21,13 +22,16 @@ const LOCK: &str = "version = 3\n\n[[package]]\nname = \"game\"\nversion = \"0.1
 static INLINE: Facts = Facts::starting_with(Job::run);
 static PIN: FrameworkPin = FrameworkPin::with(&INLINE);
 
+const MINUTE_MS: i64 = 60_000;
+
 struct World {
     dir: TempDir,
+    now_ms: Cell<i64>,
 }
 
 impl World {
     fn new(label: &str) -> World {
-        let world = World { dir: TempDir::new(label) };
+        let world = World { dir: TempDir::new(label), now_ms: Cell::new(TEST_NOW_MS) };
         world.dir.write("projects.json", "{\"projects\":{}}");
         world.dir.write("home/.gitconfig", "[user]\n\tname = t\n\temail = t@t\n[protocol \"file\"]\n\tallow = always\n[core]\n\tautocrlf = false\n");
         world
@@ -100,7 +104,8 @@ impl World {
     }
 
     fn call(&self, root: &str, fetch: bool) -> TestCall {
-        let mut call = TestCall::new(json!({ "hook_event_name": "SessionStart", "cwd": root })).cwd(root).kit_root(&kit_root());
+        let start = json!({ "hook_event_name": "SessionStart", "cwd": root, "session_id": self.dir.path("") });
+        let mut call = TestCall::new(start).cwd(root).kit_root(&kit_root()).now_ms(self.now_ms.get());
         for (name, value) in self.env() {
             call = call.env(&name, &value);
         }
@@ -110,9 +115,20 @@ impl World {
         call
     }
 
-    fn report(&self, root: &str, fetch: bool) -> String {
+    fn start(&self, root: &str, fetch: bool) -> String {
         let verdict: Verdict = self.call(root, fetch).run(&PIN);
         verdict.expect("the check ran").printed.trim_end().to_string()
+    }
+
+    /// What a start prints once a run has looked at the repo as it is now.
+    fn report(&self, root: &str, fetch: bool) -> String {
+        self.now_ms.set(self.now_ms.get() + 2 * MINUTE_MS);
+        self.start(root, fetch);
+        self.start(root, fetch)
+    }
+
+    fn news(&self) -> Vec<String> {
+        INLINE.news(&self.dir.path(""), self.now_ms.get())
     }
 
     /// The JavaScript's report of the same repo, with no fetch.
@@ -130,13 +146,11 @@ impl World {
         String::from_utf8_lossy(&done.stdout).trim_end().to_string()
     }
 
-    /// Both say the same, the port's lines on the age of the forecast and of the fetch aside. The second start has the
-    /// forecast.
+    /// Both say the same, the port's answer's age and its line on the age of the last fetch aside.
     fn agree(&self, root: &str) -> String {
         let javascript = self.javascript(root);
-        self.report(root, false);
-        let added = |line: &str| line.starts_with("conflict forecast") || line.starts_with("!! origin/main of ");
-        let rust: Vec<String> = self.report(root, false).lines().filter(|l| !added(l)).map(str::to_string).collect();
+        let text = self.report(root, false).replace(", checked under a minute ago ---", " ---");
+        let rust: Vec<&str> = text.lines().filter(|l| !l.starts_with("!! origin/main of ")).collect();
         assert_eq!(rust.join("\n"), javascript);
         javascript
     }
@@ -215,15 +229,13 @@ fn host() -> String {
 }
 
 #[test]
-fn the_fetch_runs_off_the_start_and_a_failed_one_is_told_at_the_next() {
+fn a_fetch_that_failed_is_told() {
     let world = World::new("pin-fetch");
     let up = world.upstream("up");
     let (root, sub) = world.consumer("game", &up);
     world.git(&sub, &["remote", "set-url", "origin", &world.dir.path("missing")]);
-    let first = world.report(&root, true);
-    assert!(first.contains("fetch under way") && !first.contains("FETCH FAILED"), "{first}");
-    let second = world.report(&root, true);
-    assert!(second.contains("!! FETCH FAILED (") && second.contains("| fetch checked "), "{second}");
+    let text = world.report(&root, true);
+    assert!(text.contains("!! FETCH FAILED (") && !text.contains("fetch skipped"), "{text}");
 }
 
 #[test]
@@ -234,10 +246,7 @@ fn a_config_that_names_a_program_gets_no_fetch_and_the_program_never_runs() {
     let marker = world.dir.path("ran").replace('\\', "/");
     let program = format!("sh -c 'echo ran > {marker}'");
     let ran = || std::path::Path::new(&marker).exists();
-    let start = || {
-        world.report(&root, true);
-        world.report(&root, true)
-    };
+    let start = || world.report(&root, true);
     let unjudged = |key: &str| {
         world.git(&sub, &["config", key, &program]);
         let text = start();
@@ -263,16 +272,22 @@ fn a_config_that_names_a_program_gets_no_fetch_and_the_program_never_runs() {
 }
 
 #[test]
-fn a_fetch_that_works_is_told_at_the_next_start() {
+fn a_start_says_what_it_does_not_know_and_the_next_event_tells_it() {
     let world = World::new("pin-fetched");
     let up = world.upstream("up");
     let (root, _) = world.consumer("game", &up);
+    let first = world.start(&root, true);
+    assert!(first.starts_with("--- FRAMEWORK PIN (KIT-D141): not checked ") && first.lines().count() == 1, "{first}");
+    let told = world.news().join("\n");
+    assert!(told.starts_with("FRAMEWORK PIN (KIT-D141): rapid-game: pin ") && told.contains("behind 0"), "{told}");
+    assert_eq!(world.news(), [""; 0], "it is told once");
+
     world.commit(&up, "core: more", &[("a.txt", "more\n")]);
-    let first = world.report(&root, true);
-    assert!(first.contains("behind 0") && first.contains("fetch under way"), "{first}");
-    let second = world.report(&root, true);
-    assert!(second.contains("behind 1") && second.contains("| fetch checked ") && !second.contains("FETCH FAILED"), "{second}");
-    assert!(second.contains("conflict forecast checked "), "{second}");
+    world.now_ms.set(world.now_ms.get() + 5 * MINUTE_MS);
+    let old = world.start(&root, true);
+    assert!(old.starts_with("--- FRAMEWORK PIN (KIT-D141), checked 5 minutes ago ---") && old.contains("behind 0"), "{old}");
+    let told = world.news().join("\n");
+    assert!(told.contains("behind 1") && !told.contains("FETCH FAILED") && !told.contains("pre-push gate"), "only what is new: {told}");
 }
 
 #[test]
@@ -288,7 +303,7 @@ fn refs_that_were_never_fetched_or_are_old_are_said_so_at_the_start() {
     assert_eq!(warned(&world.report(&root, false)), None);
 
     let fetch_head = std::path::Path::new(&sub).join(world.git(&sub, &["rev-parse", "--git-path", "FETCH_HEAD"]));
-    // Counted from the test call's clock, which stands still.
+    // Counted from the test call's clock, which stands a few minutes past its start.
     let two_days_ago = std::time::UNIX_EPOCH + std::time::Duration::from_millis(TEST_NOW_MS.unsigned_abs() - 2 * 24 * 60 * 60 * 1000);
     std::fs::File::options().write(true).open(&fetch_head).and_then(|f| f.set_modified(two_days_ago)).expect("FETCH_HEAD");
     let old = warned(&world.report(&root, false)).expect("a line");
@@ -296,17 +311,13 @@ fn refs_that_were_never_fetched_or_are_old_are_said_so_at_the_start() {
 }
 
 #[test]
-fn a_consumer_start_stays_inside_its_program_budget() {
+fn a_consumer_start_waits_for_no_program() {
     static UNSTARTED: Facts = Facts::starting_with(|_| {});
     static FOREGROUND: FrameworkPin = FrameworkPin::with(&UNSTARTED);
     let world = World::new("pin-cost");
     let up = world.upstream("up");
-    let (root, sub) = world.consumer("game", &up);
-    world.commit(&up, "core: more", &[("crates/core/src/lib.rs", "// more\n")]);
-    world.git(&sub, &["fetch", "-q", "origin", "main"]);
-    // Time is not judged: a loaded machine takes seconds to start git.
-    let budget = hook_core::Budget { ms: u32::MAX, starts: CHECK.budget().starts };
-    world.call(&root, true).assert_within(&FOREGROUND, budget).expect("the check ran");
+    let (root, _) = world.consumer("game", &up);
+    world.call(&root, true).assert_within(&FOREGROUND, FOREGROUND.budget()).expect("the check ran");
 }
 
 fn hook_line(text: &str) -> String {
@@ -359,7 +370,7 @@ fn only_a_verified_submodule_is_wired_and_a_set_hooks_path_is_kept() {
 
     set_origin("https://EXAMPLE.test/owner/framework/");
     let wired = hook_line(&world.report(&root, false));
-    assert_eq!(wired, "pre-push gate: wired (core.hooksPath set at this session start)");
+    assert_eq!(wired, "pre-push gate: wired (core.hooksPath set by this check)");
     assert_eq!(hooks_path(), ".githooks");
     assert_eq!(hook_line(&world.report(&root, false)), "pre-push gate: wired");
 

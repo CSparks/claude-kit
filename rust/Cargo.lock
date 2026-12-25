@@ -1569,6 +1569,7 @@ name = "kit-background-facts"
 version = "0.1.0"
 dependencies = [
  "kit-base",
+ "regex",
  "serde_json",
 ]
 

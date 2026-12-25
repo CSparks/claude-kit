@@ -1,11 +1,12 @@
 //! What a session was told from an old answer, or not at all, and hears once when a newer answer is there.
 
-use std::collections::HashMap;
-use std::sync::{MutexGuard, PoisonError};
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, MutexGuard, PoisonError};
 
 use kit_base::Env;
+use regex::Regex;
 
-use crate::{key_of, lock, Facts, Kind, Known, SHARED};
+use crate::{key_of, line, lock, Facts, Kind, Known, SHARED};
 
 /// An answer that takes longer is no news of the start any more.
 const FOLLOWED_MS: i64 = 60 * 60 * 1000;
@@ -22,6 +23,23 @@ pub(crate) struct Followed {
 }
 
 pub(crate) type BySession = HashMap<String, Vec<Followed>>;
+
+/// An age in a line changes with every run and is no news.
+static AGE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[0-9]+ ?(?:m|min|minutes?|h|hours?|d|days?)(?-u:\b)").unwrap_or_else(|error| unreachable!("fixed pattern: {error}")));
+
+/// The lines of an answer that were not in the one told before.
+pub fn unsaid(told: &[String], now: &[String]) -> Vec<String> {
+    let bare = |line: &String| AGE.replace_all(line, "").into_owned();
+    let told: HashSet<String> = told.iter().map(bare).collect();
+    now.iter().filter(|line| !line.trim().is_empty() && !told.contains(&bare(line))).cloned().collect()
+}
+
+/// What a start prints for a fact with no answer yet.
+pub fn pending(what: &str) -> String {
+    let why = if line::is_open() { "yet (a check is under way; a later event of this session says what it finds)" } else { "(no hook service runs, so nothing checks it)" };
+    format!("--- {what}: not checked {why} ---")
+}
 
 /// [`Facts::news`] of the facts of this process.
 pub fn news(session: &str, now_ms: i64) -> Vec<String> {

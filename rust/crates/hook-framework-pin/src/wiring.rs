@@ -1,6 +1,6 @@
 //! Wires a framework submodule's pre-push gate and says so in one line of the pin block (framework-pin/hook-wiring.mjs,
 //! KIT-T1300, KIT-T2230). `core.hooksPath` is set only in a submodule verified as the framework's, and never by two
-//! session starts at once.
+//! checks at once.
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
@@ -52,7 +52,7 @@ fn judged(root: &str, sub_path: &str, frameworks: &str, env: &Env) -> Result<Str
                 return Ok("pre-push gate: being wired by another session start".to_string());
             };
             if wire_push_hook(&dir, env)? {
-                return Ok("pre-push gate: wired (core.hooksPath set at this session start)".to_string());
+                return Ok("pre-push gate: wired (core.hooksPath set by this check)".to_string());
             }
             Ok(format!("{NOT_WIRED} {skipped} Wire it: {}", wire_command(&top, hook_dir)?))
         }

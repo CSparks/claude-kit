@@ -1,11 +1,9 @@
 //! What a session hears after its start: what a refreshed fact holds that the start did not print, a line for each fact.
 
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
 use hook_session_rules::live_sessions::ORIENT_WINDOW_MIN;
-use kit_background_facts::{Kind, Known};
-use regex::Regex;
+use kit_background_facts::{unsaid, Kind, Known};
 use serde::de::DeserializeOwned;
 
 use crate::live::Agent;
@@ -14,9 +12,6 @@ use crate::{clip, Ctx};
 
 const SHOWN: usize = 2;
 const LINE_MAX: usize = 120;
-
-/// An age in a line changes with every run and is no news.
-static AGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]+ ?(?:m|min|minutes?|h|hours?|d|days?)(?-u:\b)").expect("a fixed pattern"));
 
 /// Has the session hear what `news` makes of the answer it was told, if any, and the next one.
 pub fn follow<T: DeserializeOwned + Send + 'static>(
@@ -40,9 +35,8 @@ fn first_of(all: &[&str]) -> String {
 
 /// The lines of a list that were not in it before.
 pub fn new_lines(title: &str, told: Option<Vec<String>>, now: Vec<String>) -> Option<String> {
-    let bare = |line: &str| AGE.replace_all(line, "").into_owned();
-    let told: HashSet<String> = told.iter().flatten().map(|line| bare(line)).collect();
-    let new: Vec<&str> = now.iter().map(String::as_str).filter(|line| !line.trim().is_empty() && !told.contains(&bare(line))).collect();
+    let new = unsaid(&told.unwrap_or_default(), &now);
+    let new: Vec<&str> = new.iter().map(String::as_str).collect();
     (!new.is_empty()).then(|| format!("{title}: {}", first_of(&new)))
 }
 

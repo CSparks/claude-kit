@@ -10,7 +10,8 @@ use kit_base::jspath::{self, Style};
 use hook_session_rules::framework_drift::state::{read_drift, Drift};
 use hook_session_rules::prior_work::{prior_work as find_prior_work, prior_work_lines, Query};
 use hook_session_rules::Host;
-use kit_background_facts::{line, Kind, Run};
+pub use kit_background_facts::pending;
+use kit_background_facts::{Kind, Run};
 use kit_broker::builds::health_read::health_warnings;
 use kit_broker::builds::summary::{broker_lines, no_daemon_block};
 use kit_store::frameworks::frameworks::load_frameworks;
@@ -42,11 +43,6 @@ pub fn lines_of(
     later::follow(ctx, kind, repo, known.as_ref(), move |told, now| later::new_lines(title, told, now));
     let known = known?;
     Some((serde_json::from_str(&known.value).ok()?, known.checked(now)))
-}
-
-pub fn pending(what: &str) -> String {
-    let why = if line::is_open() { "yet (a check is under way; a later event of this session says what it finds)" } else { "(no hook service runs, so nothing checks it)" };
-    format!("--- {what}: not checked {why} ---")
 }
 
 pub fn prior_work(ctx: &mut Ctx) {

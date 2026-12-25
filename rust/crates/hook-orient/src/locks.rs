@@ -6,11 +6,11 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use hook_session_rules::process_tree::{process_table, stem, Proc};
-use kit_background_facts::Kind;
+use kit_background_facts::{pending, Kind};
 use kit_base::jspath::{self, Style};
 use kit_broker::lock::pid_alive;
 
-use crate::facts::{lines_of, pending};
+use crate::facts::lines_of;
 use crate::Ctx;
 
 const LOCKS: Kind = Kind { name: "orient-git-locks", stale_after_ms: 5 * MINUTE_MS, limit_ms: 30_000 };

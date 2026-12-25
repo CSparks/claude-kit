@@ -26,7 +26,7 @@ pub mod line;
 mod news;
 
 use news::BySession;
-pub use news::news;
+pub use news::{news, pending, unsaid};
 
 const FOLDER: &str = "facts";
 const MS_PER_MIN: i64 = 60_000;
