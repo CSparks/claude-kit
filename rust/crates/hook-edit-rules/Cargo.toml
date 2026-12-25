@@ -1,0 +1,12 @@
+[package]
+name = "hook-edit-rules"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kit-base.workspace = true
+kit-shell.workspace = true
+
+[dev-dependencies]
+hook-core = { path = "../hook-core" }

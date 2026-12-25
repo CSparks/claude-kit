@@ -1,4 +1,0 @@
-[
-{"functions":["claimable_paths"],"input":"(registry fixture) a claim entry that cannot be parsed","why":"KIT-D217, stricter: a claim registry that cannot be read whole leaves nothing to claim (judges/stricter_tests.rs)"},
-{"functions":["file_holders"],"input":"(registry fixture) a CRLF file recorded with LF endings","why":"KIT-D217, stricter: a tool-write record under either line ending names its live writer (judges/stricter_tests.rs)"}
-]
