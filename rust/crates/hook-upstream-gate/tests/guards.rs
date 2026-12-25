@@ -48,6 +48,33 @@ fn a_push_is_judged_in_the_repo_the_line_moves_to() {
 }
 
 #[test]
+fn a_push_is_judged_by_the_address_git_would_push_to() {
+    let side = beside();
+    let stranger = "https://github.com/stranger/fork.git";
+    side.git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    side.git(&["remote", "add", "upstream", "https://github.com/bevyengine/bevy.git"]);
+    side.git(&["remote", "add", "other", "https://github.com/CSparks/other.git"]);
+    side.git(&["remote", "set-url", "--push", "other", stranger]);
+    side.git(&["remote", "add", "mirror", "https://github.com/bevyengine/bevy.git"]);
+    side.git(&["remote", "set-url", "--push", "mirror", "https://github.com/CSparks/bevy.git"]);
+    let refused_for = |command: &str, slug: &str| {
+        let text = refusal(&side, "Bash", command);
+        assert!(text.contains(&format!("to {slug},")), "{command}: {text}");
+    };
+    refused_for("git push --signed upstream main", "bevyengine/bevy");
+    refused_for("git push --repo=https://github.com/stranger/fork.git", "stranger/fork");
+    refused_for("git push --repo https://github.com/stranger/fork.git", "stranger/fork");
+    refused_for("git push other main", "stranger/fork");
+    assert_eq!(refusal(&side, "Bash", "git push mirror main"), "");
+    assert_eq!(refusal(&side, "Bash", "git push --repo=upstream origin main"), "");
+    for key in ["branch.main.pushRemote", "branch.main.remote", "remote.pushDefault"] {
+        side.git(&["config", key, stranger]);
+        refused_for("git push", "stranger/fork");
+        side.git(&["config", "--unset", key]);
+    }
+}
+
+#[test]
 fn a_git_that_fails_refuses_the_submission() {
     let side = beside();
     side.write("repo/.git/config", "[remote\n");

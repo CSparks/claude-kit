@@ -7,10 +7,12 @@ use kit_base::runner::{run_program, Ending, Program};
 use kit_base::Env;
 use regex::Regex;
 
-use crate::policy::pattern;
+use crate::policy::{is_own_slug, pattern};
 
 const GH_REMOTE_RANK: [&str; 3] = ["upstream", "github", "origin"];
-const PUSH_OPTS_WITH_VALUE: [&str; 6] = ["-o", "--push-option", "--receive-pack", "--exec", "--repo", "--signed"];
+const PUSH_OPTS_WITH_VALUE: [&str; 4] = ["-o", "--push-option", "--receive-pack", "--exec"];
+/// Names the repository when no word of the line does.
+const REPO_OPT: &str = "--repo";
 /// One slow git fits in the gate's own 15 s with time to say so; past those the gate refuses at its limit.
 const GIT_LIMIT_MS: u64 = 10_000;
 const UNSET: i32 = 1;
@@ -60,7 +62,10 @@ pub struct Target {
 
 struct Remote {
     name: String,
+    /// The fetch address.
     url: String,
+    /// Where a push goes: the push addresses, which `pushurl` may set apart from the fetch address.
+    push: Vec<String>,
 }
 
 struct Repo<'a> {
@@ -80,11 +85,17 @@ impl Repo<'_> {
     fn remotes(&mut self) -> Vec<Remote> {
         let mut seen: Vec<Remote> = Vec::new();
         for line in self.git(&["remote", "-v"]).split('\n') {
-            let mut words = line.split_whitespace();
-            if let (Some(name), Some(url)) = (words.next(), words.next()) {
-                if !seen.iter().any(|r| r.name == name) {
-                    seen.push(Remote { name: name.to_string(), url: url.to_string() });
-                }
+            let Some((name, rest)) = line.split_once('\t') else { continue };
+            let Some((url, pushes)) = rest.rsplit_once(" (push)").map(|(url, _)| (url, true)).or_else(|| rest.rsplit_once(" (fetch)").map(|(url, _)| (url, false)))
+            else {
+                continue;
+            };
+            let at = seen.iter().position(|r| r.name == name).unwrap_or_else(|| {
+                seen.push(Remote { name: name.to_string(), url: url.to_string(), push: Vec::new() });
+                seen.len() - 1
+            });
+            if pushes {
+                seen[at].push.push(url.to_string());
             }
         }
         seen
@@ -132,9 +143,20 @@ fn of_remote(remote: Option<&Remote>) -> (String, String) {
     remote.map_or_else(Default::default, |r| (slug_of(&r.url), r.name.clone()))
 }
 
+/// What a push to the remote reaches: of its addresses the first that is someone else's, else the first.
+fn of_push(remote: Option<&Remote>, env: &Env) -> (String, String) {
+    remote.map_or_else(Default::default, |r| {
+        let slugs: Vec<String> = r.push.iter().map(|url| slug_of(url)).collect();
+        let foreign = slugs.iter().find(|slug| !slug.is_empty() && !is_own_slug(slug, env));
+        let slug = foreign.or_else(|| slugs.first()).cloned().unwrap_or_else(|| slug_of(&r.url));
+        (slug, r.name.clone())
+    })
+}
+
 fn matched(slug: String, remotes: &[Remote]) -> (String, String) {
     let lower = slug.to_lowercase();
-    let remote = remotes.iter().find(|r| slug_of(&r.url).to_lowercase() == lower).map_or_else(String::new, |r| r.name.clone());
+    let points_there = |r: &&Remote| std::iter::once(&r.url).chain(&r.push).any(|url| slug_of(url).to_lowercase() == lower);
+    let remote = remotes.iter().find(points_there).map_or_else(String::new, |r| r.name.clone());
     (slug, remote)
 }
 
@@ -167,27 +189,38 @@ pub fn gh_default(dir: &str, env: &Env) -> Target {
 pub fn push_target(args: &[String], dir: &str, env: &Env) -> Target {
     let mut rest = Vec::new();
     let mut words = args.iter();
+    let mut repo_option = None;
     while let Some(t) = words.next() {
-        if t.starts_with('-') {
+        if t == REPO_OPT {
+            repo_option = words.next().map(String::as_str);
+        } else if let Some(value) = t.strip_prefix(REPO_OPT).and_then(|rest| rest.strip_prefix('=')) {
+            repo_option = Some(value);
+        } else if t.starts_with('-') {
             if PUSH_OPTS_WITH_VALUE.contains(&t.as_str()) {
                 words.next();
             }
-            continue;
+        } else {
+            rest.push(t.as_str());
         }
-        rest.push(t.as_str());
     }
     let mut repo = Repo { dir, env, failed: None };
     let remotes = repo.remotes();
-    let first = rest.first().copied().unwrap_or("");
+    let first = rest.first().copied().or(repo_option).unwrap_or("");
     if let Some(named) = remotes.iter().find(|r| r.name == first) {
-        return repo.done(of_remote(Some(named)));
+        return repo.done(of_push(Some(named), env));
     }
     if PUSH_URL.is_match(first) {
         let found = matched(slug_of(first), &remotes);
         return repo.done(found);
     }
+    // The config may name an address in place of a remote, as `gh pr checkout` does for a contributor's fork.
     let default = repo.default_remote();
-    repo.done(of_remote(remotes.iter().find(|r| r.name == default).or_else(|| remotes.iter().find(|r| r.name == "origin"))))
+    if PUSH_URL.is_match(&default) {
+        let found = matched(slug_of(&default), &remotes);
+        return repo.done(found);
+    }
+    let found = of_push(remotes.iter().find(|r| r.name == default).or_else(|| remotes.iter().find(|r| r.name == "origin")), env);
+    repo.done(found)
 }
 
 #[cfg(test)]
