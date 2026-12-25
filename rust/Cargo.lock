@@ -185,6 +185,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
 name = "fancy-regex"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -315,6 +327,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-bare-id-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-big-ask-nudge"
 version = "0.1.0"
 dependencies = [
@@ -397,6 +420,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-edit-rules"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "kit-base",
+ "kit-shell",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-file-rules"
 version = "0.1.0"
 dependencies = [
@@ -424,12 +457,52 @@ dependencies = [
 ]
 
 [[package]]
-name = "hook-hydrate-cache"
+name = "hook-holder-beat"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-ingest-data"
 version = "0.1.0"
 dependencies = [
  "hook-core",
  "hook-parity",
  "kit-base",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-jscpd"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-edit-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-kit-bug-dispatch-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
  "kit-store",
  "serde_json",
 ]
@@ -447,11 +520,83 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-lint"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-edit-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-open-fault-dispatch"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-parity"
 version = "0.1.0"
 dependencies = [
  "hook-core",
  "kit-base",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-plan-notice"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-pre-write"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "hook-core",
+ "hook-edit-rules",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-process-failure-dispatch"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
  "regex",
  "serde_json",
 ]
@@ -472,10 +617,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-red-test-dispatch"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-reply-rules"
 version = "0.1.0"
 dependencies = [
  "fancy-regex",
+ "hook-core",
  "kit-base",
  "kit-store",
  "regex",
@@ -511,13 +669,24 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "hmac",
+ "hook-big-ask-nudge",
  "hook-broken-crate-notice",
+ "hook-capture-prompt",
  "hook-context7-ledger",
  "hook-core",
+ "hook-destructive-gate",
+ "hook-hand-write-detect",
+ "hook-ingest-data",
+ "hook-jscpd",
  "hook-license-guard",
+ "hook-plan-notice",
  "hook-query-gate",
+ "hook-rules-start",
+ "hook-shell-writes",
  "hook-subagent-gate-guide",
+ "hook-tree-liveness",
  "hook-workflow-gate",
+ "hook-workspace-crate-guard",
  "httparse",
  "kit-base",
  "kit-shell",
@@ -567,10 +736,68 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-successor-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "hook-session-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-tool-write-record"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-tree-liveness"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-session-rules",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
 name = "hook-workflow-gate"
 version = "0.1.0"
 dependencies = [
  "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-workspace-crate-guard"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
  "hook-parity",
  "kit-base",
  "kit-store",
@@ -635,6 +862,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "inotify"
+version = "0.11.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4cc00ea907cab49550b7da656f80ebb97be1b997d931fbcd28d39734e17ce592"
+dependencies = [
+ "bitflags",
+ "inotify-sys",
+ "libc",
+]
+
+[[package]]
+name = "inotify-sys"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c033f80b2c113cdf91ab7a33faa9cbc014726dcad99880c8609af2a370edf37d"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -694,6 +941,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-cache-watch"
+version = "0.1.0"
+dependencies = [
+ "kit-base",
+ "kit-store",
+ "notify",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "kit-shell"
 version = "0.1.0"
 dependencies = [
@@ -714,6 +971,7 @@ dependencies = [
  "junction",
  "kit-base",
  "regex",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha1",
@@ -722,10 +980,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "kqueue"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d763e5b24120b4ddf50de6c92308156765aabfbbccebf401da7cff2d70a41ea"
+dependencies = [
+ "kqueue-sys",
+ "libc",
+]
+
+[[package]]
+name = "kqueue-sys"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087"
+dependencies = [
+ "bitflags",
+ "libc",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "libsqlite3-sys"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
+]
 
 [[package]]
 name = "linux-raw-sys"
@@ -746,6 +1035,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "mio"
+version = "1.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2cdc282e00476816b4c0672d24e3cbf09caf9fef4916d8910fd9ffcefaebdc0b"
+dependencies = [
+ "libc",
+ "log",
+ "wasi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "notify"
+version = "8.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c41a04a5f59df9322cc657286dd2d79f90816119b22c5f847607c850110205ab"
+dependencies = [
+ "bitflags",
+ "inotify",
+ "kqueue",
+ "libc",
+ "log",
+ "mio",
+ "notify-types",
+ "objc2-core-foundation",
+ "objc2-core-services",
+ "walkdir",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "notify-types"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cbd044e85df3d939d8e32a1c35a3b737c7d0a4eeb7acd737bd207644e00f4e5f"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -755,10 +1084,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-foundation"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
+name = "objc2-core-services"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+
+[[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "proc-macro2"
@@ -812,6 +1166,30 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.43.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
+dependencies = [
+ "bitflags",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
+ "sqlite-wasm-rs",
+]
 
 [[package]]
 name = "rustix"
@@ -927,6 +1305,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
+name = "smallvec"
+version = "1.16.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -955,6 +1349,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "thiserror"
+version = "2.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+dependencies = [
+ "thiserror-impl",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "tree-changes"
 version = "0.1.0"
 dependencies = [
@@ -978,6 +1392,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"
