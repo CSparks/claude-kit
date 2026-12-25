@@ -297,7 +297,7 @@ fn refs_that_were_never_fetched_or_are_old_are_said_so_at_the_start() {
     let (root, sub) = world.consumer("game", &up);
     let warned = |text: &str| text.lines().find(|l| l.starts_with("!! origin/main of rapid-game ")).map(str::to_string);
     let never = warned(&world.report(&root, false)).expect("a line");
-    assert!(never.contains("never fetched") && never.contains("git -C rapid-game fetch origin main"), "{never}");
+    assert!(never.contains("no successful fetch on record") && never.contains("git -C rapid-game fetch origin main"), "{never}");
 
     world.git(&sub, &["fetch", "-q", "origin", "main"]);
     assert_eq!(warned(&world.report(&root, false)), None);
@@ -308,6 +308,12 @@ fn refs_that_were_never_fetched_or_are_old_are_said_so_at_the_start() {
     std::fs::File::options().write(true).open(&fetch_head).and_then(|f| f.set_modified(two_days_ago)).expect("FETCH_HEAD");
     let old = warned(&world.report(&root, false)).expect("a line");
     assert!(old.contains("was last fetched 2 days ago"), "{old}");
+
+    // A fetch that fails empties FETCH_HEAD and sets its time to now.
+    let failed = Command::new("git").args(["fetch", "-q", "origin", "no-such-branch"]).current_dir(&sub).output().expect("git");
+    assert!(!failed.status.success() && std::fs::read(&fetch_head).expect("FETCH_HEAD").is_empty(), "{failed:?}");
+    let after = warned(&world.report(&root, false)).expect("a line");
+    assert!(after.contains("no successful fetch on record"), "{after}");
 }
 
 #[test]

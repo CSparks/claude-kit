@@ -29,14 +29,14 @@ pub struct Block<'a> {
 
 const STALE_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
 
-/// A session on refs older than a day, or never fetched, is told before it trusts them.
+/// A session on refs older than a day, or with no successful fetch on record, is told before it trusts them.
 fn stale_line(block: &Block) -> Option<String> {
     if block.state.unverified || block.fetch_age_ms.is_some_and(|age| age <= STALE_AFTER_MS) {
         return None;
     }
     let when = match block.fetch_age_ms {
         Some(_) => format!("was last fetched {}", age_text(block.fetch_age_ms)),
-        None => "was never fetched here".to_string(),
+        None => "has no successful fetch on record here".to_string(),
     };
     Some(format!(
         "!! origin/main of {} {when}: run `git -C {} fetch origin main` before trusting this",
@@ -69,7 +69,7 @@ fn rounded(value: i64, unit: i64) -> i64 {
 }
 
 fn age_text(ms: Option<i64>) -> String {
-    let Some(ms) = ms else { return "a fetch that never ran here".to_string() };
+    let Some(ms) = ms else { return "no fetch on record".to_string() };
     let ago = |n: i64, word: &str| format!("{} ago", plural(n.unsigned_abs(), word));
     let minutes = rounded(ms.max(0), MS_PER_MIN);
     if minutes < MIN_PER_HOUR {

@@ -36,10 +36,12 @@ pub struct Forecast {
     pub conflicts: Option<Vec<String>>,
 }
 
-/// How long ago git last fetched in the checkout, None when it never did.
+/// How long ago a fetch in the checkout last succeeded, None when none is on record. A failed one empties FETCH_HEAD
+/// and sets its time, so an empty file says nothing.
 pub fn ref_age_ms(sub: &str, now_ms: i64) -> Option<i64> {
     let fetch_head = jspath::join(Style::native(), &[&git_dirs(sub)?.own, "FETCH_HEAD"]);
-    let at = std::fs::metadata(fetch_head).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    let meta = std::fs::metadata(fetch_head).ok().filter(|meta| meta.len() > 0)?;
+    let at = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     Some((now_ms - i64::try_from(at.as_millis()).ok()?).max(0))
 }
 
