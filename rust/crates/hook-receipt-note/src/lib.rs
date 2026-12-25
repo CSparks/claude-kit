@@ -4,7 +4,7 @@
 
 use std::sync::LazyLock;
 
-use hook_core::{Answer, Call, Check, Verdict};
+use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_reply_rules::announced_landings::unannounced;
 use hook_reply_rules::landed_commits::{landed_this_turn, Commit};
 use hook_reply_rules::receipt_lines::{commit_line, FILL_LINE};
@@ -49,6 +49,11 @@ impl Check for ReceiptNote {
 
     fn check_id(&self) -> &'static str {
         SLOT
+    }
+
+    /// A listing asks git for each checkout's commits and whether each is pushed; every other call starts nothing.
+    fn budget(&self) -> Budget {
+        Budget { ms: 3000, starts: 20 }
     }
 
     fn run(&self, call: &Call) -> Verdict {

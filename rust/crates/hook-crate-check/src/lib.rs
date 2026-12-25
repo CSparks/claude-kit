@@ -5,7 +5,7 @@
 
 use std::sync::LazyLock;
 
-use hook_core::{Answer, Call, Check, Event, Verdict};
+use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
     cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, outcome_failed, read_checks, record_check, unverified_crates, was_killed,
@@ -229,6 +229,12 @@ impl Check for CrateCheck {
 
     fn check_id(&self) -> &'static str {
         CHECK_ID
+    }
+
+    /// A finished compile asks cargo for the crates it covered and git for the checkouts; every other call starts
+    /// nothing.
+    fn budget(&self) -> Budget {
+        Budget { ms: 5000, starts: 4 }
     }
 
     fn run(&self, call: &Call) -> Verdict {

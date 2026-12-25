@@ -81,7 +81,8 @@ impl Check for CommitStamp {
     }
 
     fn budget(&self) -> Budget {
-        Budget::ORDINARY
+        // A commit starts one `git log`; every other call starts nothing.
+        Budget { ms: 1000, starts: 1 }
     }
 
     fn run(&self, call: &Call) -> Verdict {

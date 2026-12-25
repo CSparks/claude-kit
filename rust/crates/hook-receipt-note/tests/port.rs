@@ -40,5 +40,5 @@ fn an_ordinary_call_starts_nothing() {
     let repo = TempDir::new("receipt");
     repo.write(".ai/config.yml", "ids:\n  key: \"T\"\n");
     let call = json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Bash", "tool_input": { "command": "git status" } });
-    TestCall::new(call).cwd(&repo.path("")).assert_within(CHECK, CHECK.budget()).expect("judged");
+    TestCall::new(call).cwd(&repo.path("")).assert_within(CHECK, hook_core::Budget::ORDINARY).expect("judged");
 }

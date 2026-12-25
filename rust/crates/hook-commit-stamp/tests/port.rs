@@ -1,5 +1,6 @@
 use hook_commit_stamp::CHECK;
 use hook_core::testing::{TempDir, TestCall};
+use hook_core::Budget;
 use hook_parity::node;
 use kit_base::{exec, Env};
 use serde_json::json;
@@ -49,6 +50,6 @@ fn a_dry_run_and_any_other_command_start_nothing() {
     let repo = TempDir::new("stamp-none");
     repo.write(".ai/config.yml", "ids:\n  key: \"KIT\"\n");
     for command in ["cargo check", "git status", "git commit --dry-run", "echo commit"] {
-        call(&repo, command).assert_within(CHECK, CHECK.budget()).expect("judged");
+        call(&repo, command).assert_within(CHECK, Budget::ORDINARY).expect("judged");
     }
 }

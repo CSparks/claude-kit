@@ -87,6 +87,6 @@ fn a_call_that_compiles_nothing_and_a_stop_with_nothing_edited_start_nothing() {
         json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "a1" }),
     ] {
         let call = TestCall::new(event).cwd(&repo.path("")).env("CLAUDE_KIT_TURN_STATE", &repo.path("state")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &repo.path("slots"));
-        call.assert_within(CHECK, CHECK.budget()).expect("judged");
+        call.assert_within(CHECK, hook_core::Budget::ORDINARY).expect("judged");
     }
 }
