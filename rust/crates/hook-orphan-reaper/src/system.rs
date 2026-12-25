@@ -1,4 +1,5 @@
-//! The system's process table and the ending of one process, both through system calls: no program is started.
+//! The system's process table, read through system calls, and the ending of one process. On Windows `sysinfo` ends it
+//! by starting `taskkill /PID <pid> /F`, that one process and not its tree.
 
 use hook_session_rules::process_tree::Proc;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};

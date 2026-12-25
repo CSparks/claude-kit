@@ -55,6 +55,10 @@ fn msys_listing(sweep: &Sweep) -> String {
 /// Ends what `table` shows left over through `end`, files a kit bug per runaway and keeps the report lines.
 pub fn run_sweep(sweep: &Sweep, table: &[Proc], end: &mut dyn FnMut(&Proc) -> bool) {
     let self_pid = std::process::id();
+    // A "now" before this process started is not on the table's clock, so no age can be read from it.
+    if table.iter().any(|p| p.pid == self_pid && p.started_ms > sweep.now_ms as f64) {
+        return;
+    }
     let found = |pid: u32| table.iter().find(|p| p.pid == pid);
     let mut lines = Vec::new();
     // On Windows the MSYS listing is read only when a watcher is running at all.

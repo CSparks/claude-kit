@@ -72,7 +72,18 @@ fn a_sweep_ends_the_trees_leaf_first_and_reports_them() {
     // No kit folder, so the bug filing finds no script to run.
     let sweep = Sweep { env, kit_root: dir.path("nokit"), cwd: dir.path(""), root: dir.path(""), now_ms: NOW };
     let mut ended = Vec::new();
-    run_sweep(&sweep, &table(), &mut |p| {
+    // This process sits under a runaway and is spared; started after "now", it shows a clock the table is not on.
+    let with_me = |age_min: f64| {
+        let mut rows = table();
+        rows.push(process(std::process::id(), 20, "python.exe", age_min, 0.9, "python x"));
+        rows
+    };
+    run_sweep(&sweep, &with_me(-1.0), &mut |p| {
+        ended.push(p.pid);
+        true
+    });
+    assert!(ended.is_empty(), "{ended:?}");
+    run_sweep(&sweep, &with_me(30.0), &mut |p| {
         ended.push(p.pid);
         true
     });
@@ -136,4 +147,8 @@ fn a_session_start_prints_the_kept_report_as_the_hook_does() {
     let report = pair.compare(CHECK, |side| json!({ "hook_event_name": "SessionStart", "session_id": "parity", "cwd": side.repo, "source": "startup" }));
     assert!(report.javascript.stdout.contains("second"), "{}", report.javascript.stdout);
     assert_eq!(report.rust.stdout, report.javascript.stdout);
+    for side in &pair.sides {
+        let stamp = std::fs::read_to_string(format!("{}/../stamps/orphan-reaper.stamp", side.repo)).expect("the stamp");
+        assert_eq!(stamp, now, "no reap was started");
+    }
 }

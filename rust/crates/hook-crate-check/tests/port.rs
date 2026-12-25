@@ -52,22 +52,35 @@ fn a_check_a_failure_and_a_stop_answer_as_the_hook_does() {
     }
 }
 
-#[test]
-fn an_edited_crate_nobody_checked_holds_the_stop_until_a_check_covers_it() {
+/// A committed fixture whose `src/lib.rs` `writer` has since changed, with that edit on record.
+fn edited_by(writer: &str) -> Pair {
     let pair = Pair::new(seed);
     for side in &pair.sides {
         side.git(&["add", "-A"]);
         side.git(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "seed"]);
         side.write("repo/src/lib.rs", "pub fn b() {}\n");
-    }
-    let recorded = |side: &Side| {
         let state = std::path::Path::new(&side.repo).parent().expect("a fixture").join("state");
         std::fs::create_dir_all(&state).expect("a state folder");
         let key = side.repo.replace([':', '\\', '/', ' '], "-");
-        let line = json!({ "p": "src/lib.rs", "h": "x", "ts": 10, "w": "parity|a1" });
+        let line = json!({ "p": "src/lib.rs", "h": "x", "ts": 10, "w": writer });
         std::fs::write(state.join(format!("{}.toolwrites.jsonl", key.trim_start_matches('-'))), format!("{line}\n")).expect("a ledger");
-    };
-    pair.sides.iter().for_each(recorded);
+    }
+    pair
+}
+
+#[test]
+fn a_failure_in_another_writers_file_refuses_as_the_hook_does() {
+    let pair = edited_by("parity|b2");
+    let failed = "error[E0425]: cannot find value `x`\n --> src/lib.rs:1:15\nerror: could not compile `one` (lib) due to 1 previous error\n";
+    let report = pair.compare(CHECK, |side| payload(side, "PostToolUse", &ran("cargo check", failed)));
+    assert_same(&report);
+    assert_eq!((report.javascript.status, report.rust.status), (2, 2), "{}", report.javascript.stderr);
+    assert!(report.rust.stderr.contains("Crates this failure waits on"), "{}", report.rust.stderr);
+}
+
+#[test]
+fn an_edited_crate_nobody_checked_holds_the_stop_until_a_check_covers_it() {
+    let pair = edited_by("parity|a1");
     let stop = |side: &Side| payload(side, "SubagentStop", &json!({ "agent_id": "a1" }));
     let report = pair.compare(CHECK, stop);
     assert_same(&report);

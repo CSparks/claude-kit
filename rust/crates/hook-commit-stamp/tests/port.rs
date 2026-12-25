@@ -1,7 +1,7 @@
 use hook_commit_stamp::CHECK;
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::Budget;
-use hook_parity::node;
+use hook_parity::{node, Pair};
 use kit_base::{exec, Env};
 use serde_json::json;
 
@@ -16,11 +16,15 @@ fn repo() -> TempDir {
     git(&["init", "-q"]);
     git(&["add", "a.rs"]);
     git(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "one thing (implements KIT-T001, KIT-T009)"]);
+    hydrate(&repo.path(""), &repo.path("db.sqlite"));
+    repo
+}
+
+fn hydrate(root: &str, db: &str) {
     node(
         "const { execFileSync } = await import('node:child_process'); execFileSync('node', ['scripts/hydrate-db.mjs', '--root', input.root, '--db', input.db]); print(true);",
-        &json!({ "root": repo.path(""), "db": repo.path("db.sqlite") }),
+        &json!({ "root": root, "db": db }),
     );
-    repo
 }
 
 fn call(repo: &TempDir, command: &str) -> TestCall {
@@ -43,6 +47,35 @@ fn a_commit_stamps_each_ticket_it_implements_once() {
     assert!(stamped.contains("(landed) ") && stamped.contains("one thing (implements KIT-T001, KIT-T009)"), "{stamped}");
     call(&repo, "git commit -m x").run(CHECK).expect("again");
     assert_eq!(ticket(), stamped);
+}
+
+#[test]
+fn the_stamped_ticket_reads_as_the_hook_stamps_it() {
+    let mut pair = Pair::new(|side| {
+        side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+        side.write("repo/.ai/tickets/KIT-T001-a.md", TICKET);
+        side.write("repo/a.rs", "one\n");
+    });
+    for side in &mut pair.sides {
+        side.git(&["add", "a.rs"]);
+        side.git(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "one (implements KIT-T001)"]);
+        let db = format!("{}/../db.sqlite", side.repo);
+        hydrate(&side.repo, &db);
+        side.env.set("CLAUDE_KIT_DB", &db);
+    }
+    pair.compare(CHECK, |side| json!({ "hook_event_name": "PostToolUse", "session_id": "parity", "cwd": side.repo, "tool_name": "Bash", "tool_input": { "command": "git commit -m one" } }));
+    // Each fixture's commit has its own sha and minute.
+    let blanked = |repo: &str| {
+        let text = std::fs::read_to_string(format!("{repo}/.ai/tickets/KIT-T001-a.md")).expect("the ticket");
+        let lines = text.lines().map(|line| match line.split_once("] (landed) ") {
+            Some((_, rest)) => rest.split_once(' ').map_or("", |(_, subject)| subject).to_string(),
+            None => line.to_string(),
+        });
+        lines.collect::<Vec<_>>()
+    };
+    let [javascript, rust] = [&pair.sides[0], &pair.sides[1]].map(|side| blanked(&side.repo));
+    assert!(javascript.iter().any(|l| l == "one (implements KIT-T001)"), "{javascript:?}");
+    assert_eq!(rust, javascript);
 }
 
 #[test]
