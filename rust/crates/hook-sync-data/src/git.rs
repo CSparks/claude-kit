@@ -1,19 +1,18 @@
-//! Levels the data repo with its remote and pushes (hooks/lib/data-sync.mjs): two machines write one repo. Local
-//! commits are replayed onto the fetched tip with `git merge-tree`; the tree and index stay untouched until the replay
-//! ends, then `git reset --keep` moves the branch and refuses on an overlap with an uncommitted edit. A conflict in an
-//! append-only `*.jsonl` is the union of both sides' lines; any other conflict stops with file names.
+//! The data repo's git, and its push (hooks/lib/data-sync.mjs): two machines write one repo, so the remote's commits are
+//! taken in first (`replay`). Every step's exit code is checked; a step that failed ends the run.
 
-use std::collections::HashSet;
-use std::fs;
-
-use kit_base::runner::{run_program, Program, Ran};
+use kit_base::runner::{run_program, Ending, Program, Ran};
 use kit_base::Env;
 
+use crate::replay::{forget_old_states, rebase_onto};
+
 const MAX_PUSH_ATTEMPTS: usize = 3;
-const MAX_REPLAYS: usize = 3;
-const SHORT_SHA: usize = 8;
 const LIMIT_MS: u64 = 60_000;
-const MERGE_TREE_CONFLICT: i32 = 1;
+/// Objects, index and branches are on the disk before git goes on, so after a power cut no branch names a commit that is
+/// not there.
+const SAFE_WRITES: [&str; 4] = ["-c", "core.fsync=all", "-c", "core.fsyncMethod=batch"];
+/// git's exit code for a question about a ref that is not there: the upstream of a branch that has none.
+const FATAL: i32 = 128;
 
 pub struct Repo<'a> {
     pub root: &'a str,
@@ -22,183 +21,150 @@ pub struct Repo<'a> {
 
 #[derive(Debug)]
 pub struct Failure {
-    /// fetch, conflict, blocked, push, merge-commit or unsupported.
+    /// git, fetch, conflict, blocked, push, merge-commit, unsupported or lost.
     pub kind: &'static str,
     pub files: Vec<String>,
     pub error: String,
 }
 
-fn failed(kind: &'static str, error: impl Into<String>) -> Failure {
+pub fn failed(kind: &'static str, error: impl Into<String>) -> Failure {
     Failure { kind, files: Vec::new(), error: error.into() }
 }
 
-struct Done {
-    code: i32,
-    out: String,
-    err: String,
+pub struct Done {
+    /// -1 for a git that did not start or was ended at the limit.
+    pub code: i32,
+    pub out: Vec<u8>,
+    pub err: String,
+}
+
+impl Done {
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.out).into_owned()
+    }
+}
+
+/// The object name a git answered with.
+pub fn as_sha(text: &str) -> Result<String, Failure> {
+    let sha = text.trim();
+    let whole = sha.len() >= 40 && sha.bytes().all(|b| b.is_ascii_hexdigit());
+    if whole { Ok(sha.to_string()) } else { Err(failed("git", format!("git named no object: {text:?}"))) }
 }
 
 impl Repo<'_> {
-    fn call(&self, args: &[&str], env: &Env, stdin: Option<&[u8]>) -> Done {
-        let Ran { ending, stdout, stderr } = run_program(&Program { program: "git", args, cwd: self.root, env, stdin, limit_ms: Some(LIMIT_MS) });
-        let code = match ending {
-            kit_base::runner::Ending::Exited(Some(code)) => code,
-            _ => -1,
-        };
-        let err = String::from_utf8_lossy(&stderr).trim().to_string();
-        let err = if code == -1 && err.is_empty() { format!("git {} did not finish: {ending:?}", args.join(" ")) } else { err };
-        Done { code, out: String::from_utf8_lossy(&stdout).into_owned(), err }
+    pub fn call(&self, args: &[&str], env: &Env, stdin: Option<&[u8]>) -> Done {
+        #[cfg(test)]
+        if let Some(fault) = crate::step_tests::next_fault() {
+            let code = match fault {
+                crate::step_tests::Fault::Before(code) => code,
+                crate::step_tests::Fault::After => {
+                    self.start(args, env, stdin);
+                    -1
+                }
+            };
+            return Done { code, out: Vec::new(), err: "a planted fault".to_string() };
+        }
+        self.start(args, env, stdin)
     }
 
-    fn run(&self, args: &[&str]) -> Done {
+    fn start(&self, args: &[&str], env: &Env, stdin: Option<&[u8]>) -> Done {
+        let args = &[&SAFE_WRITES, args].concat();
+        let Ran { ending, stdout, stderr } = run_program(&Program { program: "git", args, cwd: self.root, env, stdin, limit_ms: Some(LIMIT_MS) });
+        let code = match ending {
+            Ending::Exited(Some(code)) => code,
+            _ => -1,
+        };
+        let said = [stderr.as_slice(), stdout.as_slice()].map(|bytes| String::from_utf8_lossy(bytes).trim().to_string());
+        let said = said.into_iter().find(|text| !text.is_empty() && code != 0).unwrap_or_default();
+        let err = if code == -1 { format!("git {} did not finish ({ending:?}) {said}", args.join(" ")) } else { said };
+        Done { code, out: stdout, err }
+    }
+
+    pub fn run(&self, args: &[&str]) -> Done {
         self.call(args, self.env, None)
     }
 
-    fn line(&self, args: &[&str]) -> String {
-        self.run(args).out.trim().to_string()
+    /// The output of a step that must succeed.
+    pub fn need_with(&self, args: &[&str], env: &Env, stdin: Option<&[u8]>) -> Result<Done, Failure> {
+        let done = self.call(args, env, stdin);
+        if done.code == 0 { Ok(done) } else { Err(failed("git", format!("git {} failed ({}): {}", args[0], done.code, done.err))) }
     }
 
-    fn upstream(&self) -> String {
+    pub fn need(&self, args: &[&str]) -> Result<String, Failure> {
+        self.need_with(args, self.env, None).map(|done| done.text())
+    }
+
+    pub fn sha(&self, args: &[&str]) -> Result<String, Failure> {
+        as_sha(&self.need(args)?)
+    }
+
+    pub fn head(&self) -> Result<String, Failure> {
+        self.sha(&["rev-parse", "HEAD"])
+    }
+
+    /// How many commits a range holds.
+    pub fn count(&self, args: &[&str]) -> Result<u64, Failure> {
+        let text = self.need(&[&["rev-list", "--count"], args].concat())?;
+        text.trim().parse().map_err(|_| failed("git", format!("git rev-list counted {text:?}")))
+    }
+
+    /// The remote and the branch HEAD is pushed to.
+    fn upstream(&self) -> Result<(String, String), Failure> {
         let named = self.run(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
-        if named.code == 0 && !named.out.trim().is_empty() {
-            return named.out.trim().to_string();
-        }
-        format!("origin/{}", self.line(&["rev-parse", "--abbrev-ref", "HEAD"]))
+        let name = match named.code {
+            0 => named.text(),
+            FATAL => format!("origin/{}", self.need(&["rev-parse", "--abbrev-ref", "HEAD"])?),
+            _ => return Err(failed("git", format!("git rev-parse failed: {}", named.err))),
+        };
+        let split = name.trim().split_once('/').map(|(remote, branch)| (remote.to_string(), branch.to_string()));
+        split.ok_or_else(|| failed("git", format!("the branch follows no remote: {name:?}")))
     }
 
-    pub fn ahead_count(&self) -> u64 {
-        let counted = self.run(&["rev-list", "--count", &format!("{}..HEAD", self.upstream())]);
-        if counted.code == 0 { counted.out.trim().parse().unwrap_or(0) } else { 0 }
+    /// The remote's commit as last fetched, `None` when it has no such branch yet. A failure read as that is caught by
+    /// the remote, which takes no push that drops a commit.
+    fn remote_tip(&self, remote: &str, branch: &str) -> Result<Option<String>, Failure> {
+        let found = self.run(&["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{remote}/{branch}")]);
+        match found.code {
+            0 => as_sha(&found.text()).map(Some),
+            1 => Ok(None),
+            _ => Err(failed("git", format!("git rev-parse failed: {}", found.err))),
+        }
     }
 
-    /// Both sides' lines of each conflicted append-only file, written into the merged tree; the stuck files otherwise.
-    fn resolve(&self, tree: &str, listed: &[&str]) -> Result<String, Vec<String>> {
-        // `<mode> <oid> <stage>\t<path>`, stage 2 ours and 3 theirs.
-        type Side = Option<(String, String)>;
-        let mut paths: Vec<(String, Side, Side)> = Vec::new();
-        for line in listed {
-            let Some((entry, path)) = line.split_once('\t') else { continue };
-            let mut parts = entry.split(' ');
-            let (Some(mode), Some(oid), Some(stage @ ("1" | "2" | "3"))) = (parts.next(), parts.next(), parts.next()) else { continue };
-            if !paths.iter().any(|(p, ..)| p == path) {
-                paths.push((path.to_string(), None, None));
-            }
-            let Some(found) = paths.iter_mut().find(|(p, ..)| p == path) else { continue };
-            let side = Some((mode.to_string(), oid.to_string()));
-            match stage {
-                "2" => found.1 = side,
-                "3" => found.2 = side,
-                _ => {}
-            }
+    /// How many local commits the remote lacked at the last fetch.
+    pub fn ahead(&self) -> Result<u64, Failure> {
+        let (remote, branch) = self.upstream()?;
+        match self.remote_tip(&remote, &branch)? {
+            Some(tip) => self.count(&[&format!("{tip}..HEAD")]),
+            None => self.count(&["HEAD"]),
         }
-        let stuck: Vec<String> = paths.iter().filter(|(p, ours, theirs)| !p.ends_with(".jsonl") || ours.is_none() || theirs.is_none()).map(|(p, ..)| p.clone()).collect();
-        if !stuck.is_empty() {
-            return Err(stuck);
-        }
-        let all: Vec<String> = paths.iter().map(|(p, ..)| p.clone()).collect();
-        let index = format!("{}/kit-sync-index-{}", self.env.temp_dir(), std::process::id());
-        let mut env = self.env.clone();
-        env.set("GIT_INDEX_FILE", &index);
-        self.call(&["read-tree", tree], &env, None);
-        for (path, ours, theirs) in &paths {
-            let (Some((mode, ours)), Some((_, theirs))) = (ours, theirs) else { continue };
-            let blob = |oid: &str| self.run(&["cat-file", "blob", oid]).out;
-            let merged = union_lines(&blob(ours), &blob(theirs));
-            let oid = self.call(&["hash-object", "-w", "--stdin"], self.env, Some(merged.as_bytes())).out.trim().to_string();
-            self.call(&["update-index", "--add", "--cacheinfo", &format!("{mode},{oid},{path}")], &env, None);
-        }
-        let written = self.call(&["write-tree"], &env, None);
-        let _ = fs::remove_file(&index);
-        if written.code == 0 { Ok(written.out.trim().to_string()) } else { Err(all) }
     }
 
-    fn replay(&self, upstream: &str, head: &str) -> Result<String, Failure> {
-        if self.line(&["rev-list", "--merges", "--count", &format!("{upstream}..{head}")]) != "0" {
-            return Err(failed("merge-commit", "the local history holds a merge commit; replaying it needs a person"));
-        }
-        let base = self.line(&["merge-base", head, upstream]);
-        let mut tip = self.line(&["rev-parse", upstream]);
-        let log = self.run(&["log", "--reverse", "--format=%H%x00%an%x00%ae%x00%aI%x00%B%x01", &format!("{base}..{head}")]).out;
-        for record in log.split('\u{1}').map(|r| r.strip_prefix('\n').unwrap_or(r)).filter(|r| !r.is_empty()) {
-            let mut fields = record.splitn(5, '\0');
-            let [Some(sha), Some(name), Some(email), Some(date), Some(message)] = std::array::from_fn(|_| fields.next()) else { continue };
-            let merged = self.run(&["merge-tree", "--write-tree", "--no-messages", &format!("--merge-base={sha}^"), &tip, sha]);
-            let mut lines = merged.out.split('\n');
-            let mut tree = lines.next().unwrap_or("").trim().to_string();
-            if merged.code == MERGE_TREE_CONFLICT {
-                tree = self.resolve(&tree, &lines.collect::<Vec<_>>()).map_err(|files| {
-                    let subject = message.split('\n').next().unwrap_or("");
-                    let short: String = sha.chars().take(SHORT_SHA).collect();
-                    Failure { kind: "conflict", files, error: format!("commit {short} ({subject}) conflicts with the remote") }
-                })?;
-            } else if merged.code != 0 {
-                return Err(failed("unsupported", format!("git merge-tree failed: {}", merged.err)));
-            }
-            if tree == self.line(&["rev-parse", &format!("{tip}^{{tree}}")]) {
-                continue;
-            }
-            let mut env = self.env.clone();
-            env.set("GIT_AUTHOR_NAME", name);
-            env.set("GIT_AUTHOR_EMAIL", email);
-            env.set("GIT_AUTHOR_DATE", date);
-            let made = self.call(&["commit-tree", &tree, "-p", &tip, "-F", "-"], &env, Some(message.as_bytes()));
-            if made.code != 0 {
-                return Err(failed("unsupported", format!("git commit-tree failed: {}", made.err)));
-            }
-            tip = made.out.trim().to_string();
-        }
-        Ok(tip)
-    }
-
-    /// A commit another session lands during the replay would be dropped by the reset, so the replay runs again from
-    /// the new head.
-    fn rebase_onto(&self, upstream: &str) -> Result<(), Failure> {
-        for _ in 0..MAX_REPLAYS {
-            let head = self.line(&["rev-parse", "HEAD"]);
-            let tip = self.replay(upstream, &head)?;
-            if self.line(&["rev-parse", "HEAD"]) != head {
-                continue;
-            }
-            let moved = self.run(&["reset", "--keep", &tip]);
-            if moved.code != 0 {
-                return Err(failed("blocked", format!("an incoming file overlaps an uncommitted edit: {}", moved.err)));
-            }
-            return Ok(());
-        }
-        Err(failed("blocked", "the local branch kept moving during the replay (another session is committing)"))
-    }
-
-    /// True when the remote's commits were taken in first.
+    /// True when the remote's commits were taken in first. What is pushed is the commit that was checked, not whatever
+    /// HEAD is by then.
     pub fn sync_push(&self) -> Result<bool, Failure> {
         let mut rebased = false;
-        let mut refusal = String::from("push did not complete");
+        let mut refusal = String::new();
         for _ in 0..MAX_PUSH_ATTEMPTS {
-            let upstream = self.upstream();
-            let (remote, branch) = upstream.split_once('/').unwrap_or((&upstream, ""));
-            let fetched = self.run(&["fetch", remote]);
+            let (remote, branch) = self.upstream()?;
+            let fetched = self.run(&["fetch", &remote]);
             if fetched.code != 0 {
                 return Err(failed("fetch", fetched.err));
             }
-            if self.line(&["rev-list", "--count", &format!("HEAD..{upstream}")]).parse::<u64>().unwrap_or(0) > 0 {
-                self.rebase_onto(&upstream)?;
-                rebased = true;
+            let mut head = self.head()?;
+            if let Some(tip) = self.remote_tip(&remote, &branch)? {
+                if self.count(&[&format!("{head}..{tip}")])? > 0 {
+                    head = rebase_onto(self, &tip)?;
+                    rebased = true;
+                }
             }
-            let pushed = self.run(&["push", remote, &format!("HEAD:{branch}")]);
+            let pushed = self.run(&["push", &remote, &format!("{head}:refs/heads/{branch}")]);
             if pushed.code == 0 {
+                forget_old_states(self);
                 return Ok(rebased);
             }
             refusal = pushed.err;
         }
         Err(failed("push", refusal))
     }
-}
-
-fn union_lines(ours: &str, theirs: &str) -> String {
-    let mut result: Vec<&str> = ours.split('\n').collect();
-    if result.last() == Some(&"") {
-        result.pop();
-    }
-    let mut seen: HashSet<&str> = result.iter().copied().collect();
-    result.extend(theirs.split('\n').filter(|line| !line.is_empty() && seen.insert(line)));
-    format!("{}\n", result.join("\n"))
 }

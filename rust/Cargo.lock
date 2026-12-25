@@ -1340,6 +1340,7 @@ dependencies = [
  "kit-base",
  "kit-store",
  "serde_json",
+ "sysinfo",
 ]
 
 [[package]]

@@ -1,20 +1,19 @@
 //! One sync of a project's store into the data repo (hooks/sync-data.mjs), run off the reply's path. What it says is
-//! left for the next Stop.
+//! left for the next Stop; what failed also stands in the alert orient shows until a sync lands.
 
-use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
 use hook_file_rules::data_repo::data_project_pathspec;
-use kit_base::exec::{git, git_try};
-use kit_base::iso_time::iso_string;
 use kit_base::paths::central_data_root;
 use kit_base::Env;
 use kit_store::frameworks::block_once::{clear_sighting, first_sighting};
 use kit_store::tickets::id_checks::{check_ids, regression_remedy};
-use serde_json::json;
 
+use crate::alert::{self, PUSH_FAILED};
 use crate::git::{Failure, Repo};
-use crate::state::State;
+use crate::power_cut::{clear_dead_locks, damaged};
+use crate::state::{Refs, State};
 
 /// What the next Stop says; `refuse` holds that Stop.
 struct Said {
@@ -29,22 +28,16 @@ fn advice(kind: &str) -> &'static str {
         "fetch" => "check the network and the remote, then the next Stop pushes",
         "push" => "check the remote and credentials: git push in the data repo shows the refusal",
         "merge-commit" => "rebase the local history by hand in the data repo, then push",
-        _ => "update git (merge-tree --write-tree needs 2.38 or newer) or rebase by hand",
+        "unsupported" => "update git (merge-tree --write-tree needs 2.38 or newer) or rebase by hand",
+        "lost" => "compare the named files of HEAD with those of origin/main and rebase by hand in the data repo; the commits are untouched",
+        _ => "nothing was pushed and the next Stop tries again; if it stays, run the named git command in the data repo",
     }
 }
 
-/// The alert orient shows each session until a push lands.
-fn alert_file(env: &Env) -> std::path::PathBuf {
-    let home = env.non_empty("CLAUDE_KIT_DATA_SYNC_HOME").map_or_else(|| Path::new(&env.home_dir()).join(".claude").join("data-sync"), Into::into);
-    home.join("alert.txt")
-}
-
-fn pushed(repo: &Repo, earlier: u64, now_ms: i64) -> Result<String, Said> {
+fn pushed(repo: &Repo, earlier: u64) -> Result<String, Said> {
     let scope = format!("{}#push", repo.root);
-    let alert = alert_file(repo.env);
     match repo.sync_push() {
         Ok(rebased) => {
-            let _ = fs::remove_file(alert);
             clear_sighting(&scope, repo.env);
             let how = if rebased { " (rebased onto the remote's new commits)" } else { "" };
             Ok(if earlier > 0 {
@@ -55,24 +48,18 @@ fn pushed(repo: &Repo, earlier: u64, now_ms: i64) -> Result<String, Said> {
         }
         Err(Failure { kind, files, error }) => {
             let named = if files.is_empty() { String::new() } else { format!(" Files: {}.", files.join(", ")) };
-            let line = format!(
-                "DATA SYNC FAILED ({kind}): {} commit(s) of {} are NOT on the remote, so other machines cannot see them. {error}{named} Fix: {}.",
-                repo.ahead_count(),
-                repo.root,
-                advice(kind)
-            );
+            let pending = repo.ahead().map_or_else(|_| "the unpushed".to_string(), |count| count.to_string());
+            let line = format!("{PUSH_FAILED} ({kind}): {pending} commit(s) of {} are NOT on the remote, so other machines cannot see them. {error}{named} Fix: {}.", repo.root, advice(kind));
             let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-            if let Some(folder) = alert.parent() {
-                let _ = fs::create_dir_all(folder);
-            }
-            let _ = fs::write(alert, format!("{} {line}\n", iso_string(now_ms)));
             let refuse = first_sighting(&scope, &format!("{kind}:{}", files.join(",")), repo.env);
             Err(Said { text: format!("[sync-data] {line}\n"), refuse })
         }
     }
 }
 
-/// The id integrity finding of a project's store; `None` when it is sound.
+/// The id integrity finding of a project's store; `None` when it is sound. It reads the files, off the reply's path: the
+/// database keys an item by its id, so the second file of a duplicate replaces the first there, and it holds neither
+/// `provenance` nor `labels`.
 fn finding(project: &str) -> Option<String> {
     // A scan that cannot run lets the sync go on.
     let found = check_ids(&Path::new(project).join(".ai")).ok()?;
@@ -96,77 +83,82 @@ fn finding(project: &str) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// Every step is limited to this project's `projects/<name>` subtree and verified: a receipt is given only for what
-/// happened.
-fn sync(project: &str, env: &Env, now_ms: i64) -> Result<String, Said> {
-    let Some(data) = central_data_root(project, env) else { return Ok(String::new()) };
+/// Each distinct failure of a project holds one Stop; a repeat is only said.
+fn failure(project: &str, env: &Env, text: String) -> Said {
+    let refuse = first_sighting(&format!("{project}#sync"), &text, env);
+    Said { text, refuse }
+}
+
+/// Every step is limited to this project's `projects/<name>` subtree and verified: `Ok` means that nothing is left to
+/// commit or push, and a receipt is given only for what happened.
+fn sync(project: &str, data: &str, env: &Env) -> Result<String, Said> {
+    let unsynced = |why: &str| failure(project, env, format!("[sync-data] commit FAILED — data repo NOT synced:\n{}\n", why.trim()));
+    let scope = data_project_pathspec(project, env).map_err(|why| unsynced(&why))?;
     let mut warned = String::new();
-    // Each distinct failure holds one Stop; a repeat is only said.
-    let failure = |text: String| {
-        let refuse = first_sighting(&format!("{project}#sync"), &text, env);
-        Said { text, refuse }
-    };
-    let scope = data_project_pathspec(project, env).map_err(|e| failure(format!("[sync-data] commit FAILED — data repo NOT synced:\n{}\n", e.trim())))?;
-    let pathspec: Vec<&str> = if scope.is_empty() {
+    if scope.is_empty() {
         warned = format!("[sync-data] .ai does not resolve to {data}/projects/<name> — syncing the WHOLE data repo (may include other projects)\n");
-        Vec::new()
-    } else {
-        vec!["--", &scope]
-    };
-    let repo = Repo { root: &data, env };
-    let with = |head: &[&str]| -> Vec<String> { head.iter().chain(&pathspec).map(|s| s.to_string()).collect() };
-    let run = |args: Vec<String>| {
-        let args: Vec<&str> = ["-C", &data].into_iter().chain(args.iter().map(String::as_str)).collect();
-        git_try(&args, &data, env)
-    };
-    let has_remote = !git(&["-C", &data, "remote"], &data, env).trim().is_empty();
-    let status = run(with(&["status", "--porcelain"]));
-    if !status.ok {
-        return Err(failure(format!("{warned}[sync-data] commit FAILED — data repo NOT synced:\n{}\n", status.out.trim())));
     }
-    if status.out.trim().is_empty() {
-        let unpushed = if has_remote { repo.ahead_count() } else { 0 };
-        return if unpushed > 0 { pushed(&repo, unpushed, now_ms).map(|text| warned + &text) } else { Ok(warned) };
+    let repo = Repo { root: data, env };
+    let step = |args: &[&str]| {
+        let scoped: &[&str] = if scope.is_empty() { &[] } else { &["--", &scope] };
+        repo.need(&[args, scoped].concat()).map_err(|failure| unsynced(&failure.error))
+    };
+    clear_dead_locks(data);
+    let has_remote = !repo.need(&["remote"]).map_err(|failure| unsynced(&failure.error))?.trim().is_empty();
+    let changed = step(&["status", "--porcelain", "-z", "--untracked-files=all"])?;
+    let damaged = damaged(data, &changed);
+    if !damaged.is_empty() {
+        return Err(unsynced(&format!(
+            "changed file(s) hold zero bytes, as a power cut leaves them, and would replace the good ones everywhere: {}. `git show HEAD:<file>` in the data repo gives the last synced text.",
+            damaged.join(", ")
+        )));
+    }
+    if changed.is_empty() {
+        let unpushed = if has_remote { repo.ahead().map_err(|failure| unsynced(&failure.error))? } else { 0 };
+        return if unpushed > 0 { pushed(&repo, unpushed).map(|text| warned + &text) } else { Ok(warned) };
     }
     if let Some(found) = finding(project) {
         if first_sighting(project, &found, env) {
-            return Err(failure(format!("{warned}{found}\n\nFix the flagged item(s) then retry.\n")));
+            return Err(failure(project, env, format!("{warned}{found}\n\nFix the flagged item(s) then retry.\n")));
         }
         return Err(Said { text: format!("{warned}[sync-data] WARNING: the same id integrity finding as the last block is still unresolved — NOT committing (no re-block until it changes).\n"), refuse: false });
     }
     clear_sighting(project, env);
-    let add: Vec<&str> = if scope.is_empty() { vec!["-C", &data, "add", "-A"] } else { vec!["-C", &data, "add", "--", &scope] };
-    git(&add, &data, env);
     let subject = if scope.is_empty() { "sync: workflow data".to_string() } else { format!("sync: workflow data ({scope})") };
-    let commit = run(with(&["commit", "-m", &subject]));
-    if !commit.ok {
-        return Err(failure(format!("{warned}[sync-data] commit FAILED — data repo NOT synced:\n{}\n", commit.out.trim())));
-    }
+    step(if scope.is_empty() { &["add", "-A"] } else { &["add"] })?;
+    step(&["commit", "-m", &subject])?;
     if !has_remote {
         return Ok(warned + "[sync-data] committed claude-kit-data (no remote configured — not pushed)\n");
     }
-    pushed(&repo, 0, now_ms).map(|text| warned + &text)
+    pushed(&repo, 0).map(|text| warned + &text)
 }
 
-/// Syncs, then leaves the words and the state the next Stop reads.
+/// Syncs when its turn comes, then leaves the words and the state the next Stop reads. A run that failed records no sync,
+/// so the next Stop starts another.
 pub fn run(project: &str, env: &Env, now_ms: i64) {
     let Some(data) = central_data_root(project, env) else { return };
     let state = State::new(project, &data, env);
-    if !state.lock() {
+    // Held until the words are left.
+    let turn = state.turn();
+    if matches!(turn, Ok(None)) {
         return;
     }
-    let covered = state.wanted();
-    let failures = format!("{project}#sync");
-    let said = match sync(project, env, now_ms) {
-        Ok(text) => {
-            clear_sighting(&failures, env);
-            state.synced(&covered);
-            Said { text, refuse: false }
-        }
-        Err(said) => said,
+    let (covered, refs) = (state.wanted(), Refs::of(&data));
+    let done = match &turn {
+        Ok(_) => catch_unwind(AssertUnwindSafe(|| sync(project, &data, env)))
+            .unwrap_or_else(|_| Err(failure(project, env, "[sync-data] the sync crashed: the data repo may NOT be synced\n".to_string()))),
+        Err(error) => Err(failure(project, env, format!("[sync-data] the data repo was NOT synced: its lock cannot be taken: {error}\n"))),
     };
-    if !said.text.is_empty() {
-        state.leave(&json!({ "text": said.text, "refuse": said.refuse }));
+    match done {
+        Ok(text) => {
+            clear_sighting(&format!("{project}#sync"), env);
+            alert::clear(project, env);
+            state.synced(&covered, &refs);
+            state.leave(&text, false, false);
+        }
+        Err(said) => {
+            alert::raise(project, &said.text, env, now_ms);
+            state.leave(&said.text, said.refuse, true);
+        }
     }
-    state.unlock();
 }

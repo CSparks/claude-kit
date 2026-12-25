@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use hook_core::testing::TestCall;
-use hook_core::Budget;
+use hook_core::{Answer, Budget};
 use hook_parity::Side;
 use hook_sync_data::{worker, CHECK, WORKER_ENV};
 use kit_base::Env;
@@ -141,6 +141,150 @@ fn a_commit_that_keeps_failing_holds_one_stop() {
     worker::run(&project, &env, NOW_MS);
     let second = stop(&side, &project).run(CHECK).expect("a verdict");
     assert!(second.refusal.is_none() && second.notes.contains("commit FAILED"), "{second:?}");
+}
+
+/// How many programs a Stop starts, and its answer. The worker it names is not there, so none runs.
+fn starts(side: &Side, project: &str) -> (u32, Answer) {
+    let mut call = stop(side, project).env(WORKER_ENV, &format!("{}/no-worker.exe", side.dir)).build();
+    call.env = call.env.for_event();
+    let answer = CHECK.run(&call).expect("a verdict");
+    (call.env.starts(), answer)
+}
+
+fn alert(side: &Side) -> String {
+    std::fs::read_to_string(format!("{}/.claude/data-sync/alert.txt", side.env.get("HOME").unwrap_or(""))).unwrap_or_default()
+}
+
+#[test]
+fn a_failed_sync_is_not_recorded_and_stands_in_the_alert_until_a_good_one() {
+    let (project, side, data, remote, env) = fixture("retried");
+    hydrate(&side, &project);
+    starts(&side, &project);
+    git(&data, &["remote", "set-url", "origin", &format!("{}/gone.git", side.dir)]);
+    worker::run(&project, &env, NOW_MS);
+    assert!(alert(&side).contains("DATA SYNC FAILED (fetch)"), "{}", alert(&side));
+    let (started, answer) = starts(&side, &project);
+    assert!(started == 1 && answer.refusal.is_some(), "with nothing changed since, the next Stop says it and tries again: {answer:?}");
+
+    git(&data, &["remote", "set-url", "origin", &remote]);
+    worker::run(&project, &env, NOW_MS);
+    assert!(git(&remote, &["log", "-1", "--format=%s"]).starts_with("sync:"));
+    assert_eq!((alert(&side).as_str(), starts(&side, &project).0), ("", 0));
+}
+
+#[test]
+fn a_failure_to_commit_stands_in_the_alert_and_another_projects_sync_leaves_it() {
+    let (project, side, data, _remote, env) = fixture("alert");
+    std::fs::write(format!("{data}/.git/index.lock"), "").expect("a lock");
+    worker::run(&project, &env, NOW_MS);
+    assert!(alert(&side).contains("commit FAILED") && alert(&side).contains(&format!("(project {})", project.replace('\\', "/"))), "{}", alert(&side));
+    std::fs::remove_file(format!("{data}/.git/index.lock")).expect("unlocked");
+
+    let other = format!("{}/other", side.dir);
+    std::fs::create_dir_all(&other).expect("other project");
+    git(&other, &["init", "-q", "-b", "main"]);
+    link(&format!("{data}/projects/two"), &format!("{other}/.ai"));
+    worker::run(&other, &env, NOW_MS);
+    assert!(alert(&side).contains("commit FAILED"), "{}", alert(&side));
+    worker::run(&project, &env, NOW_MS);
+    assert_eq!(alert(&side), "");
+}
+
+/// Sets a file's time to long before this machine started.
+fn before_the_start(file: &str) {
+    let file = std::fs::File::options().write(true).open(file).expect("the file");
+    file.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)).expect("a time");
+}
+
+#[test]
+fn a_power_cut_in_the_middle_of_taking_in_the_remote_loses_nothing_and_needs_no_person() {
+    let (project, side, data, remote, env) = fixture("cut");
+    let store = format!("{data}/projects/one");
+    std::fs::write(format!("{store}/log.jsonl"), "{\"n\":0}\n").expect("log");
+    std::fs::write(format!("{store}/a.md"), "one\n").expect("file");
+    worker::run(&project, &env, NOW_MS);
+    let other = format!("{}/other", side.dir);
+    git(&side.dir, &["clone", "-q", "-c", "core.autocrlf=false", &remote, &other]);
+    for (name, value) in [("user.name", "t"), ("user.email", "t@t")] {
+        git(&other, &["config", name, value]);
+    }
+    for (name, text) in [("log.jsonl", "{\"n\":0}\n{\"n\":\"remote\"}\n"), ("a.md", "two\n"), ("theirs.md", "t\n")] {
+        std::fs::write(format!("{other}/projects/one/{name}"), text).expect("file");
+    }
+    git(&other, &["add", "-A"]);
+    git(&other, &["commit", "-q", "-m", "theirs"]);
+    git(&other, &["push", "-q"]);
+
+    // A local commit is there; git had written some of the incoming files, and neither its index nor the branch.
+    std::fs::write(format!("{store}/log.jsonl"), "{\"n\":0}\n{\"n\":\"local\"}\n").expect("log");
+    git(&data, &["add", "projects/one"]);
+    git(&data, &["commit", "-q", "-m", "ours"]);
+    std::fs::write(format!("{store}/a.md"), "two\n").expect("an incoming file");
+    for lock in ["index.lock", "HEAD.lock", "refs/heads/main.lock"] {
+        std::fs::write(format!("{data}/.git/{lock}"), "").expect("a lock");
+        before_the_start(&format!("{data}/.git/{lock}"));
+    }
+    worker::run(&project, &env, NOW_MS);
+    assert_eq!(alert(&side), "");
+    let show = |name: &str| git(&remote, &["show", &format!("main:projects/one/{name}")]);
+    assert_eq!([show("a.md"), show("theirs.md")], ["two", "t"]);
+    assert!(["remote", "local"].iter().all(|from| show("log.jsonl").contains(from)), "{}", show("log.jsonl"));
+    assert_eq!(git(&data, &["rev-parse", "HEAD"]), git(&remote, &["rev-parse", "main"]));
+}
+
+#[test]
+fn a_file_a_power_cut_filled_with_zeros_is_never_synced() {
+    let (project, side, data, remote, env) = fixture("zeros");
+    worker::run(&project, &env, NOW_MS);
+    let before = git(&remote, &["rev-parse", "main"]);
+    std::fs::write(format!("{data}/projects/one/SESSION.md"), "sta\0\0\0").expect("a damaged file");
+    worker::run(&project, &env, NOW_MS);
+    assert!(alert(&side).contains("projects/one/SESSION.md"), "{}", alert(&side));
+    assert_eq!((git(&remote, &["rev-parse", "main"]), git(&data, &["rev-parse", "HEAD"])), (before.clone(), before));
+}
+
+#[test]
+fn a_worker_that_cannot_start_is_said_again_after_one_that_did_and_drops_no_refusal() {
+    let (project, side, data, _remote, env) = fixture("start");
+    git(&data, &["remote", "set-url", "origin", &format!("{}/gone.git", side.dir)]);
+    worker::run(&project, &env, NOW_MS);
+    let (_, first) = starts(&side, &project);
+    assert!(first.refusal.is_some() && first.faults.len() == 1, "{first:?}");
+    assert!(alert(&side).contains("did not start"), "{}", alert(&side));
+    assert!(starts(&side, &project).1.faults.is_empty(), "a repeat stands in the alert alone");
+    stop(&side, &project).run(CHECK).expect("a start that works");
+    assert_eq!(starts(&side, &project).1.faults.len(), 1);
+}
+
+#[test]
+fn a_file_the_database_does_not_hold_and_a_commit_left_unpushed_start_a_sync() {
+    let (project, side, data, _remote, env) = fixture("missed");
+    let store = format!("{data}/projects/one");
+    std::fs::create_dir_all(format!("{store}/red-by-design")).expect("folder");
+    std::fs::write(format!("{store}/red-by-design/a.md"), "one\n").expect("file");
+    hydrate(&side, &project);
+    let settle = || {
+        assert_eq!(starts(&side, &project).0, 1);
+        worker::run(&project, &env, NOW_MS);
+        starts(&side, &project).0
+    };
+    assert_eq!(settle(), 0, "a store that was just synced");
+    for file in ["reopened.jsonl", "red-by-design/a.md"] {
+        std::fs::write(format!("{store}/{file}"), "changed since\n").expect("file");
+        assert_eq!(settle(), 0, "{file}");
+    }
+    git(&data, &["add", "projects/two"]);
+    git(&data, &["commit", "-q", "-m", "of another session"]);
+    assert_eq!(settle(), 0, "a commit somebody left unpushed");
+}
+
+#[test]
+fn a_database_that_cannot_answer_is_said_once_and_the_worker_looks() {
+    let (project, side, _data, _remote, _env) = fixture("no-db");
+    let (started, first) = starts(&side, &project);
+    assert!(started == 1 && first.notes.contains("could not check"), "{first:?}");
+    let (started, second) = starts(&side, &project);
+    assert!(started == 1 && second.notes.is_empty(), "{second:?}");
 }
 
 fn hydrate(side: &Side, project: &str) {

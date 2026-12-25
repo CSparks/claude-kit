@@ -7,7 +7,8 @@ publish.workspace = true
 [dependencies]
 hook-core = { path = "../hook-core" }
 hook-file-rules = { path = "../hook-file-rules" }
+hook-reply-rules = { path = "../hook-reply-rules" }
 kit-base.workspace = true
-kit-broker.workspace = true
 kit-store.workspace = true
 serde_json.workspace = true
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
