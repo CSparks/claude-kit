@@ -1,13 +1,12 @@
-//! The line with its plain heredocs cut: one is plain when node or python reads it, or when cat or tee writes it to
-//! script files. Any other stays in and is reported as not read.
+//! The line with the heredocs cut that are not command lines: a body that is only data to its reader, and a script
+//! node or python reads or cat or tee writes to script files, which is judged on its own. Any other stays in.
 
 use std::sync::LazyLock;
 
+use kit_shell::data_command::is_data_command;
 use regex::Regex;
 
 use crate::entries::{body_runs_entry, pattern, ASSIGNMENT, SCRIPT_FILE, TEST_FILE};
-
-const PART_UNITS: usize = 40;
 
 static HEREDOC: LazyLock<Regex> = LazyLock::new(|| pattern(r#"<<-?[ \t]*(?:'([^']*)'|"([^"]*)"|([A-Za-z_]\w*))"#));
 static REDIRECT_TARGET: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|[^<])>>?[ \t]*([^\s<>;|&]+)"));
@@ -57,20 +56,24 @@ fn outside_quotes(line: &str, at: usize) -> bool {
     quote.is_none()
 }
 
+/// Whether the body is only data to its reader: a commit message or a note, with nothing piped on and no script file
+/// written from it.
+fn data_reader(line: &str, at: usize, quoted: bool, body: &str) -> bool {
+    if (!quoted && body.contains(['$', '`'])) || line[at..].contains('|') || line.contains(">(") {
+        return false;
+    }
+    let words = last_command(&line[..at]);
+    is_data_command(&words) && !line.split_whitespace().any(|w| SCRIPT_FILE.is_match(w.trim_matches(['"', '\'', '>'])))
+}
+
 pub struct Stripped {
     pub text: String,
     /// A heredoc body runs an entry.
     pub hooked: bool,
-    /// The first heredoc left in, as a block quotes it.
-    pub unread: Option<String>,
-}
-
-fn part_at(rest: &str) -> String {
-    format!("`{}`", rest.chars().take(PART_UNITS).collect::<String>())
 }
 
 pub fn without_plain_heredocs(command: &str, shell: &str) -> Stripped {
-    let mut out = Stripped { text: String::new(), hooked: false, unread: None };
+    let mut out = Stripped { text: String::new(), hooked: false };
     let lines: Vec<&str> = command.split('\n').collect();
     let mut kept: Vec<String> = Vec::new();
     let mut i = 0;
@@ -94,12 +97,15 @@ pub fn without_plain_heredocs(command: &str, shell: &str) -> Stripped {
             let end = stop.map_or(lines.len(), |n| i + n);
             let next = (end + 1).min(lines.len());
             let body = lines[i..end].join("\n");
-            out.hooked |= body_runs_entry(&body, shell);
-            if stop.is_some() && plain_reader(line, whole.start, quoted, &body) {
+            if stop.is_some() && data_reader(line, whole.start, quoted, &body) {
                 rewritten = rewritten.replacen(&line[whole], "", 1);
             } else {
-                out.unread.get_or_insert_with(|| part_at(&line[whole.start..]));
-                left_in.extend(lines[i..next].iter().map(|l| l.to_string()));
+                out.hooked |= body_runs_entry(&body, shell);
+                if stop.is_some() && plain_reader(line, whole.start, quoted, &body) {
+                    rewritten = rewritten.replacen(&line[whole], "", 1);
+                } else {
+                    left_in.extend(lines[i..next].iter().map(|l| l.to_string()));
+                }
             }
             i = next;
         }

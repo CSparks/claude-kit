@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use hook_core::wiring::wired;
 use kit_base::jspath::{self, Style};
-use kit_shell::lead_command_walk::{command_runs, nested_segments, MAX_NESTING};
+use kit_shell::lead_command_walk::{command_runs, MAX_NESTING};
 use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, unquote_spans, Segment};
 use regex::Regex;
 
@@ -25,7 +25,6 @@ const READERS: [&str; 18] = [
     "cmp", "cut",
 ];
 const SCRIPT_READ_MAX_BYTES: u64 = 1 << 20;
-const OPEN_ENDED: &str = "a quote left open or a parenthesis that does not balance";
 
 /// Every script the wiring launches, plus the launchers.
 static ENTRIES: LazyLock<Vec<String>> = LazyLock::new(|| {
@@ -181,24 +180,11 @@ pub fn body_runs_entry(body: &str, shell: &str) -> bool {
         || line_runs(body, shell, 0, false)
 }
 
-/// Why a subagent's command is refused.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Refused {
-    Runs,
-    /// The part that stopped the reader.
-    Unread(String),
-}
-
-pub fn hook_run(command: &str, tool: &str) -> Option<Refused> {
+/// Whether the command runs a hook entry. A part the reader cannot make out is not one.
+pub fn hook_run(command: &str, tool: &str) -> bool {
     let shell = shell_of_tool(tool);
     let stripped = without_plain_heredocs(command, shell);
-    if stripped.hooked || line_runs(&stripped.text, shell, 0, true) {
-        return Some(Refused::Runs);
-    }
-    if let Some(part) = stripped.unread {
-        return Some(Refused::Unread(part));
-    }
-    nested_segments(&stripped.text, shell).iter().any(|s| s.cut).then(|| Refused::Unread(OPEN_ENDED.to_string()))
+    stripped.hooked || line_runs(&stripped.text, shell, 0, true)
 }
 
 /// The script files a line hands a runtime, test files left out.

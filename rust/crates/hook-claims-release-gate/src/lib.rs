@@ -15,7 +15,7 @@ mod heredocs;
 mod release_match;
 mod stamp;
 
-use entries::{entry_named, hook_run, spawns_entry, Refused};
+use entries::{entry_named, hook_run, spawns_entry};
 use release_match::{names_release, release_target};
 use stamp::{issue_stamp, stamped_command};
 
@@ -42,20 +42,13 @@ fn release_block(transcript: &str) -> String {
     )
 }
 
-fn hook_block(refused: &Refused, command: &str, transcript: &str) -> String {
+fn hook_block(command: &str, transcript: &str) -> String {
     let footer = exclude_footer(HOOK_RUN_CHECK, transcript);
-    match refused {
-        Refused::Unread(part) => format!(
-            "\nBLOCKED: this command could not be read at {part}, so it is refused unjudged (KIT-T1357): a line that may hide a hook run must read whole.\nInstead, write that part plainly. For an exit status end with `echo \"exit=$?\"`; a plain `${{name}}` is read, an indexed or operator form is not.\n{footer}"
-        ),
-        Refused::Runs => {
-            let name = entry_named(command).unwrap_or("<name>.mjs");
-            let test = format!("hooks/{}.test.mjs", name.strip_suffix(".mjs").unwrap_or(name));
-            format!(
-                "\nBLOCKED: this command runs a kit hook entry point (KIT-T1357); only the harness runs hooks.\nInstead, run its test file by name: `node {test} > <scratchpad>/<name>.txt 2>&1`, then Read that file; the test spawns the hook against throwaway state (CLAUDE_KIT_HOLDERS_DIR, CLAUDE_KIT_TURN_STATE). To see a block's text, add an assertion to that test or import the hooks/lib function that builds it (KIT-T1650); to read a gate's verdict on a live call, raise it to the main thread.\nWhy: a hook takes its stdin as the harness's payload, so a subagent that feeds one acts with the harness's authority (a made-up TaskStop releases another agent's claims).\n{footer}"
-            )
-        }
-    }
+    let name = entry_named(command).unwrap_or("<name>.mjs");
+    let test = format!("hooks/{}.test.mjs", name.strip_suffix(".mjs").unwrap_or(name));
+    format!(
+        "\nBLOCKED: this command runs a kit hook entry point (KIT-T1357); only the harness runs hooks.\nInstead, run its test file by name: `node {test} > <scratchpad>/<name>.txt 2>&1`, then Read that file; the test spawns the hook against throwaway state (CLAUDE_KIT_HOLDERS_DIR, CLAUDE_KIT_TURN_STATE). To see a block's text, add an assertion to that test or import the hooks/lib function that builds it (KIT-T1650); to read a gate's verdict on a live call, raise it to the main thread.\nWhy: a hook takes its stdin as the harness's payload, so a subagent that feeds one acts with the harness's authority (a made-up TaskStop releases another agent's claims).\n{footer}"
+    )
 }
 
 fn spawn_block(script: &str, transcript: &str) -> String {
@@ -76,12 +69,8 @@ fn subagent(call: &Call, command: &str, seen: &str) -> Answer {
     if release && names_release(command, tool) && gated(call, CHECK_ID) {
         return Answer::refuse(release_block(&call.transcript()));
     }
-    if seen.contains("mjs") {
-        if let Some(refused) = hook_run(command, tool) {
-            if gated(call, HOOK_RUN_CHECK) {
-                return Answer::refuse(hook_block(&refused, command, &call.transcript()));
-            }
-        }
+    if seen.contains("mjs") && hook_run(command, tool) && gated(call, HOOK_RUN_CHECK) {
+        return Answer::refuse(hook_block(command, &call.transcript()));
     }
     if seen.contains("js") {
         let cwd = call.payload.cwd();

@@ -281,6 +281,33 @@ fn a_scratch_probe_is_judged_as_the_hook_judges_it() {
     check(failed);
 }
 
+#[test]
+fn a_commit_message_or_a_note_that_names_a_hook_passes_and_a_fed_script_does_not() {
+    let side = Side::new("claims-data");
+    let status = |command: &str| both(&side, "a1", "Bash", command)[1].status;
+    for command in [
+        "git commit -F - <<'EOF'\nflush.mjs: say why a flush was skipped\nhooks/flush.mjs exits 0 now\nEOF",
+        "cat > target/notes.md <<'EOF'\nchanged hooks/flush.mjs\nnode hooks/flush.mjs < p.json\nEOF",
+        "cat > target/notes.md <<EOF\nsee ${list[0]} and hooks/flush.mjs\nEOF",
+    ] {
+        assert_eq!(status(command), 0, "{command}");
+    }
+    for command in [
+        "bash <<'EOF'\nnode hooks/flush.mjs < p.json\nEOF",
+        "cat <<'EOF' | sh\nnode hooks/flush.mjs < p.json\nEOF",
+        "cat > probe.sh.mjs <<'EOF'\nimport './hooks/flush.mjs';\nEOF",
+    ] {
+        assert_eq!(status(command), 2, "{command}");
+    }
+}
+
+#[test]
+fn thousands_of_wrapper_words_do_not_grow_the_stack() {
+    let side = Side::new("claims-wrapped");
+    let command = format!("{}claims --release a2", "env time ".repeat(20_000));
+    assert_eq!(run_rust(CHECK, &payload(&side, "a1", "Bash", &command), &side).status, 2);
+}
+
 /// Where the port is meant to answer otherwise: lines the JavaScript refused because its reader could not read them,
 /// which the port reads, or which name no script at all.
 #[test]

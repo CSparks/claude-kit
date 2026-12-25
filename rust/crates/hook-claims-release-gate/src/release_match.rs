@@ -82,6 +82,15 @@ struct Scan<'a> {
 
 impl Scan<'_> {
     fn invocations_at(&mut self, tokens: &[String], start: usize, depth: usize) {
+        // A loop over wrapper words: a line of thousands of them must not grow the stack.
+        let mut start = Some(start);
+        while let Some(at) = start {
+            start = self.invocation_from(tokens, at, depth);
+        }
+    }
+
+    /// The invocation the command word at `start` makes; where that word only wraps another, the index of the other.
+    fn invocation_from(&mut self, tokens: &[String], start: usize, depth: usize) -> Option<usize> {
         let word = |k: usize| -> String {
             if k == start { OPENER.replace(&tokens[k], "").into_owned() } else { tokens[k].clone() }
         };
@@ -91,13 +100,13 @@ impl Scan<'_> {
             i += 1;
         }
         if i >= tokens.len() {
-            return;
+            return None;
         }
         let lead = word(i);
         if names_claims(&lead) {
             let tokens = (0..tokens.len()).map(word).collect();
             self.found.push(Invocation { tokens, at: Some(i) });
-            return;
+            return None;
         }
         let base = command_word(std::slice::from_ref(&lead));
         let rest = &tokens[i + 1..];
@@ -108,19 +117,17 @@ impl Scan<'_> {
                 for body in bodies {
                     self.scan(body, depth);
                 }
-            } else if let Some(next) = operand() {
-                self.invocations_at(tokens, i + 1 + next, depth);
+            } else {
+                return operand().map(|next| i + 1 + next);
             }
         } else if among(&base, [&WRAPPERS, &MORE_WRAPPERS]) {
-            if let Some(next) = operand() {
-                self.invocations_at(tokens, i + 1 + next, depth);
-            }
+            return operand().map(|next| i + 1 + next);
         } else if among(&base, [&RUNTIMES, &MORE_RUNTIMES]) {
             if let Some(code) = rest.iter().position(|t| CODE_FLAG.is_match(t)) {
                 if rest[code + 1..].iter().any(|t| names_claims(t)) {
                     self.found.push(Invocation { tokens: tokens.to_vec(), at: None });
                 }
-                return;
+                return None;
             }
             if let Some(script) = rest.iter().position(|t| !t.starts_with('-')) {
                 if names_claims(&rest[script]) {
@@ -128,6 +135,7 @@ impl Scan<'_> {
                 }
             }
         }
+        None
     }
 
     fn scan(&mut self, text: &str, depth: usize) {
