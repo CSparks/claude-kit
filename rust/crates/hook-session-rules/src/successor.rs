@@ -53,7 +53,12 @@ fn live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, String)>
 /// The live ticket file's text, `None` when there is no live file.
 pub fn ticket_text(env: &Env, root: &str, id: &str) -> Result<Option<String>, String> {
     let Some((_, file)) = live_ticket(env, root, id)? else { return Ok(None) };
-    std::fs::read(&file).map(|bytes| Some(String::from_utf8_lossy(&bytes).into_owned())).map_err(|error| format!("{file}: {error}"))
+    match std::fs::read(&file) {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        // Moved to the archive since the database was filled.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("{file}: {error}")),
+    }
 }
 
 /// The live ticket's status, `None` when archived or unknown.

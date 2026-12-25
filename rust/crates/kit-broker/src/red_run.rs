@@ -21,9 +21,15 @@ pub fn ticket_notes(env: &Env, root: &str, ticket: &str) -> Result<Option<String
     let mut found = project_items(env, root, query).map_err(|why| why.to_string())?;
     // `tickets/<name>` is live, `tickets/archive/<name>` is not.
     found.sort_by_key(|(item, _)| item.file.matches('/').count());
-    let Some((_, file)) = found.first() else { return Ok(None) };
-    let bytes = std::fs::read(file).map_err(|error| format!("{file}: {error}"))?;
-    Ok(Some(notes_of(&String::from_utf8_lossy(&bytes))))
+    for (_, file) in &found {
+        match std::fs::read(file) {
+            Ok(bytes) => return Ok(Some(notes_of(&String::from_utf8_lossy(&bytes)))),
+            // Moved since the database was filled.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("{file}: {error}")),
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

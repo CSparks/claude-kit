@@ -198,6 +198,20 @@ fn every_kind_of_open_work_reads_as_the_javascript_reads_it() {
 }
 
 #[test]
+fn a_ticket_archived_behind_the_database_leaves_the_others_judged() {
+    let f = every_case();
+    let folder = format!("{}/.ai/tickets", f.root);
+    for entry in std::fs::read_dir(&folder).expect("tickets").flatten() {
+        if entry.file_name().to_string_lossy().starts_with("KIT-T904") {
+            std::fs::remove_file(entry.path()).expect("moved");
+        }
+    }
+    let items = f.reconcile(false);
+    assert!(items.iter().any(|i| i.ticket.as_deref() == Some("KIT-T903")), "the other tickets are still read");
+    assert_eq!(handoff_closed(&f.env, &f.root, "KIT-T904", &id(4)), Ok(false));
+}
+
+#[test]
 fn an_ack_clears_an_item_and_a_missing_root_is_silent() {
     let f = every_case();
     f.write("target/broker/finished.ack", &format!("{} j-1 orchestrator\n", at(0)));
