@@ -1,0 +1,261 @@
+//! PreToolUse (Bash|PowerShell): what is sent to other people's repos (hooks/upstream-gate.mjs, KIT-T395), and what a
+//! push must not leave behind: an unwired pre-push gate (KIT-T1300), a submodule pointer its remote lacks (KIT-T1363)
+//! or one out of step with its checkout (KIT-T1447). Runs in any repo, adopted or not.
+//!
+//! A command that names no `gh` or `git` with `create`, `comment` or `push` leaves before any file access. Git is
+//! started for a submission alone: its remotes, config and history answer, global and system scope included.
+
+use std::sync::LazyLock;
+
+use hook_core::{Answer, Budget, Call, Check, Verdict};
+use hook_file_rules::gitlinks::gitlink_paths;
+use hook_file_rules::push_drift::{drift_message, submodule_drift};
+use hook_file_rules::push_hooks::{push_hook_status, wire_command, HookStatus};
+use hook_file_rules::push_pins::{unpushed_pin_message, unpushed_pins_in};
+use kit_base::exec::git;
+use kit_base::jspath::slashed;
+use kit_base::paths::git_root;
+use kit_shell::shell_segments::{segments, AMBIGUOUS_MESSAGE};
+use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded};
+use regex::Regex;
+
+mod policy;
+
+use policy::{is_own_slug, leads_submission, policy_token, submissions, without_token, Found, CLAUDE_TRAILER, PUSH};
+
+pub const CHECK: &dyn Check = &UpstreamGate;
+
+pub struct UpstreamGate;
+
+const CHECK_ID: &str = "upstream-policy";
+const WIRING_CHECK_ID: &str = "pre-push-wired";
+const PIN_CHECK_ID: &str = "push-pin";
+const DRIFT_CHECK_ID: &str = "push-drift";
+const BEVY_POLICY: &str = "https://bevy.org/learn/contribute/policies/ai/";
+/// A push asks git for its remotes, its hooks and its submodules.
+const PUSH_BUDGET: Budget = Budget { ms: 10_000, starts: 16 };
+
+fn pattern(source: &str) -> Regex {
+    Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
+}
+
+static TOOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)(?:gh|git)(?:\.exe)?(?-u:\b)"));
+static VERB: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)(?:create|comment|push)(?-u:\b)"));
+
+fn may_submit(command: &str) -> bool {
+    (command.contains("gh") || command.contains("git"))
+        && ["create", "comment", "push"].iter().any(|word| command.contains(word))
+        && TOOL.is_match(command)
+        && VERB.is_match(command)
+}
+
+fn policy_hint(slug: &str) -> String {
+    let owner = slug.split('/').next().unwrap_or("").to_lowercase();
+    let known = if owner == "bevyengine" { format!("\n  Known policy for {owner}: {BEVY_POLICY}") } else { String::new() };
+    [
+        format!("  Read the target's contribution rules and AI policy before anything is submitted to {slug}:"),
+        "    CONTRIBUTING.md, .github/CONTRIBUTING.md, docs/CONTRIBUTING.md, docs/AI*, docs/policies/,".to_string(),
+        format!("    CODE_OF_CONDUCT.md, the project site's contribute/policies pages.{known}"),
+    ]
+    .join("\n")
+}
+
+fn no_token(sub: &Found) -> String {
+    [
+        "",
+        &format!("BLOCKED: {} to {}, a repo outside the account of record (KIT-T395).", sub.kind, sub.slug),
+        "",
+        &policy_hint(&sub.slug),
+        "",
+        "Where the policy bans AI authorship or AI-written prose (Bevy does: bevyengine/bevy#26045",
+        "was closed on 2026-10-07 for a Claude Co-Authored-By trailer and AI-written PR text), the",
+        "submission is the maintainer's own: the commit authored by him with no Claude trailer, the",
+        "prose in his words. Claude explains the code to him; Claude does not write the submission.",
+        "",
+        "Then state it in the command (a trailing shell comment works):",
+        "  [upstream-policy-read: <url or path of the policy you read>; ai-allowed: yes|no]",
+        "",
+    ]
+    .join("\n")
+}
+
+fn ai_found(sub: &Found, hits: &[String]) -> String {
+    let mut lines = vec![String::new(), format!("BLOCKED: {} to {} declares ai-allowed: no, but AI attribution is present (KIT-T395).", sub.kind, sub.slug)];
+    lines.extend(hits.iter().map(|hit| format!("  {hit}")));
+    lines.extend([
+        String::new(),
+        "Hand the submission to the maintainer: the commits re-authored by him without the Claude".to_string(),
+        "trailer, the title and body in his own words.".to_string(),
+        String::new(),
+    ]);
+    lines.join("\n")
+}
+
+/// The heads of the commits a push or PR would publish that carry a Claude trailer: those on no branch of the target's
+/// remote.
+fn trailered_commits(sub: &Found, call: &Call) -> Vec<String> {
+    let remotes_arg;
+    let mut args = vec!["log", "--format=%h %s%x01%B%x02"];
+    if sub.remote.is_empty() {
+        args.push("@{u}..HEAD");
+    } else {
+        remotes_arg = format!("--remotes={}", sub.remote);
+        args.extend(["HEAD", "--not", &remotes_arg]);
+    }
+    git(&args, &sub.dir, &call.env)
+        .split('\u{2}')
+        .filter_map(|commit| {
+            let (head, body) = commit.trim().split_once('\u{1}')?;
+            CLAUDE_TRAILER.is_match(body).then(|| format!("commit {head}"))
+        })
+        .collect()
+}
+
+struct Gate<'a> {
+    call: &'a Call,
+    transcript: String,
+}
+
+impl Gate<'_> {
+    fn footer(&self, check: &str) -> String {
+        exclude_footer(check, &self.transcript)
+    }
+
+    /// The refusal of a submission to a repo of someone else's; `notes` gathers what a cleared one still has to hear.
+    fn policy(&self, command: &str, found: &[Found], notes: &mut String) -> Option<String> {
+        let env = &self.call.env;
+        let token = policy_token(command);
+        for sub in found.iter().filter(|s| !s.slug.is_empty() && !is_own_slug(&s.slug, env)) {
+            if path_excluded(&git_root(&sub.dir, env), CHECK_ID, &sub.slug) {
+                continue;
+            }
+            let Some(ai_allowed) = token else { return Some(no_token(sub) + &self.footer(CHECK_ID)) };
+            if ai_allowed {
+                continue;
+            }
+            let mut hits = trailered_commits(sub, self.call);
+            if CLAUDE_TRAILER.is_match(&without_token(command)) {
+                hits.push("the command text carries Claude attribution".to_string());
+            }
+            if !hits.is_empty() {
+                return Some(ai_found(sub, &hits) + &self.footer(CHECK_ID));
+            }
+            notes.push_str(&format!(
+                "upstream-policy: {} to {} is ai-allowed: no. The title, body and comments must be the maintainer's own words.\n",
+                sub.kind, sub.slug
+            ));
+        }
+        None
+    }
+
+    fn wiring_block(&self, lines: &[String]) -> String {
+        format!("\nBLOCKED: {}\n{}", lines.join("\n"), self.footer(WIRING_CHECK_ID))
+    }
+
+    /// A push of a repo whose tracked pre-push gate git is not set to run, or whose wiring cannot be checked.
+    fn wiring(&self, dirs: &[&str]) -> Option<String> {
+        let env = &self.call.env;
+        for dir in dirs {
+            let checked = push_hook_status(dir, env).and_then(|status| match status {
+                HookStatus::Unwired { top, hook_dir } => wire_command(&top, hook_dir).map(|wire| Some((top, hook_dir, wire))),
+                HookStatus::Nothing | HookStatus::Wired { .. } => Ok(None),
+            });
+            let unwired = match checked {
+                Ok(unwired) => unwired,
+                Err(error) => {
+                    return Some(self.wiring_block(&[format!(
+                        "the pre-push wiring of {dir} could not be checked, and a check that cannot complete refuses (KIT-T1300): {error}"
+                    )]));
+                }
+            };
+            let Some((top, hook_dir, wire)) = unwired else { continue };
+            if path_excluded(&top, WIRING_CHECK_ID, hook_dir) {
+                continue;
+            }
+            return Some(self.wiring_block(&[
+                format!("this git push would run no pre-push gate (KIT-T1300): {} tracks {hook_dir}/pre-push, but core.hooksPath does not point at it and", slashed(&top)),
+                "the git dir has no pre-push hook, so git skips the gate. Wire it once, then push:".to_string(),
+                format!("  {wire}"),
+            ]));
+        }
+        None
+    }
+
+    /// A push of a superproject whose submodule pointers name an unpushed commit, or not the one checked out.
+    fn submodules(&self, command: &str, dirs: &[&str]) -> Option<String> {
+        let env = &self.call.env;
+        let repos: Vec<(String, Vec<String>)> = dirs
+            .iter()
+            .map(|dir| git_root(dir, env))
+            .filter(|top| !top.is_empty())
+            .map(|top| {
+                let links = gitlink_paths(&top, env);
+                (top, links)
+            })
+            .filter(|(_, links)| !links.is_empty())
+            .collect();
+        for (top, links) in &repos {
+            let mut pins = unpushed_pins_in(top, links, env);
+            pins.retain(|pin| !path_excluded(top, PIN_CHECK_ID, &pin.path));
+            if !pins.is_empty() {
+                return Some(unpushed_pin_message(top, &pins, &self.footer(PIN_CHECK_ID)));
+            }
+        }
+        let marks = marker_excluded_lines(command, DRIFT_CHECK_ID);
+        if marks.whole_file || !marks.lines.is_empty() {
+            return None;
+        }
+        for (top, links) in &repos {
+            let mut drifts = submodule_drift(top, links, env);
+            drifts.retain(|d| !path_excluded(top, DRIFT_CHECK_ID, &d.path));
+            if !drifts.is_empty() {
+                return Some(drift_message(top, &drifts, &self.footer(DRIFT_CHECK_ID)));
+            }
+        }
+        None
+    }
+
+    fn judge(&self, command: &str) -> Answer {
+        let marks = marker_excluded_lines(command, CHECK_ID);
+        let marked = marks.whole_file || !marks.lines.is_empty();
+        if !marked && segments(command, "").ambiguous() && leads_submission(command) {
+            return Answer::refuse(format!(
+                "\nBLOCKED: a gh or git submission cannot be matched to its target repo (KIT-T395). {AMBIGUOUS_MESSAGE}\n{}",
+                self.footer(CHECK_ID)
+            ));
+        }
+        let found = submissions(command, &self.call.cwd, &self.call.env);
+        let mut notes = String::new();
+        let mut refusal = if marked { None } else { self.policy(command, &found, &mut notes) };
+        if refusal.is_none() {
+            let dirs: Vec<&str> = found.iter().filter(|s| s.kind == PUSH).map(|s| s.dir.as_str()).collect();
+            refusal = self.wiring(&dirs).or_else(|| self.submodules(command, &dirs));
+        }
+        match refusal {
+            Some(text) => Answer::refuse(notes + &text),
+            None => Answer::pass().note(&notes),
+        }
+    }
+}
+
+impl Check for UpstreamGate {
+    fn name(&self) -> &'static str {
+        "upstream-gate"
+    }
+
+    fn check_id(&self) -> &'static str {
+        CHECK_ID
+    }
+
+    fn budget(&self) -> Budget {
+        PUSH_BUDGET
+    }
+
+    fn run(&self, call: &Call) -> Verdict {
+        let command = call.payload.command();
+        if !may_submit(command) {
+            return Ok(Answer::pass());
+        }
+        Ok(Gate { call, transcript: call.transcript() }.judge(command))
+    }
+}

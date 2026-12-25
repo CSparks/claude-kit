@@ -25,8 +25,13 @@ pub fn pin_published(top: &str, path: &str, sha: &str, env: &Env) -> bool {
 /// The gitlinks of HEAD whose commit no remote-tracking branch of the submodule contains; a submodule that is not
 /// checked out, or has no remote, cannot be judged and is skipped.
 pub fn unpushed_pins(top: &str, env: &Env) -> Vec<Pin> {
+    unpushed_pins_in(top, &gitlink_paths(top, env), env)
+}
+
+/// [`unpushed_pins`] for a caller that has listed the gitlinks already.
+pub fn unpushed_pins_in(top: &str, paths: &[String], env: &Env) -> Vec<Pin> {
     let mut out = Vec::new();
-    for path in gitlink_paths(top, env) {
+    for path in paths.iter().cloned() {
         let sha = tree_pin(top, "HEAD", &path, env);
         if sha.is_empty() || worktree_pin(top, &path, env).is_empty() {
             continue;

@@ -15,6 +15,8 @@ pub mod doc_tree;
 pub mod git_refs;
 pub mod gitlinks;
 pub mod message_file_owner;
+pub mod push_drift;
+pub mod push_hooks;
 pub mod push_pins;
 pub mod python_stdin;
 pub mod store_write_gate;
