@@ -1,8 +1,8 @@
-//! One read-only connection per database, shared by every thread under a short lock. It is let go once idle: on Windows
-//! an open handle would stop a schema rebuild from deleting the file.
+//! Read-only connections to the database, each lent to one query at a time and used again by the next. They are closed once
+//! idle, and before a refresh: on Windows an open handle would stop a schema rebuild from deleting the file.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex, MutexGuard, Once, PoisonError};
+use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, Once, PoisonError};
 use std::time::{Duration, Instant};
 
 use kit_base::Env;
@@ -14,6 +14,10 @@ use super::{db_path, pending, Unavailable};
 /// An idle connection is closed after this long.
 pub const RELEASE_AFTER_MS: u64 = 1_000;
 const BUSY_TIMEOUT_MS: u64 = 100;
+/// Connections of one database that wait for the next query.
+const MOST_IDLE: usize = 4;
+/// How long a refresh waits for the queries under way.
+const LOAN_LIMIT_MS: u64 = 2_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
@@ -38,24 +42,39 @@ pub struct Query<'a> {
     pub ids: &'a [&'a str],
 }
 
-struct Held {
+struct Idle {
     connection: Connection,
-    used: Instant,
+    since: Instant,
 }
 
-fn held() -> MutexGuard<'static, HashMap<String, Held>> {
-    static HELD: LazyLock<Mutex<HashMap<String, Held>>> = LazyLock::new(Mutex::default);
-    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+/// The connections to one database.
+#[derive(Default)]
+struct Pool {
+    idle: Vec<Idle>,
+    /// Those a query is using now.
+    lent: usize,
+    /// Refreshes that keep every query out.
+    refreshes: usize,
 }
 
-fn release_when_idle() {
+static RETURNED: Condvar = Condvar::new();
+
+fn pools() -> MutexGuard<'static, HashMap<String, Pool>> {
+    static POOLS: LazyLock<Mutex<HashMap<String, Pool>>> = LazyLock::new(Mutex::default);
+    POOLS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn close_when_idle() {
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
-        let idle = Duration::from_millis(RELEASE_AFTER_MS);
+        let limit = Duration::from_millis(RELEASE_AFTER_MS);
         // Without the thread a connection stays open, which costs only the rebuild that another process retries.
         let _ = std::thread::Builder::new().name("cache-release".into()).spawn(move || loop {
-            std::thread::sleep(idle);
-            held().retain(|_, kept| kept.used.elapsed() < idle);
+            std::thread::sleep(limit);
+            let late = |one: &mut Idle| one.since.elapsed() >= limit;
+            let closing: Vec<Idle> = pools().values_mut().flat_map(|pool| pool.idle.extract_if(.., late).collect::<Vec<_>>()).collect();
+            // Closing is a file access, so the lock is gone by now.
+            drop(closing);
         });
     });
 }
@@ -66,26 +85,92 @@ fn open(path: &str) -> rusqlite::Result<Connection> {
     Ok(connection)
 }
 
-fn with<T>(env: &Env, ask: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, Unavailable> {
+/// The right of one query to have the database open. However the query ends, a waiting refresh learns of it.
+struct Loan<'a> {
+    path: &'a str,
+    connection: Option<Connection>,
+}
+
+impl<'a> Loan<'a> {
+    fn take(path: &'a str) -> Result<Loan<'a>, Unavailable> {
+        let mut pools = pools();
+        let pool = pools.entry(path.to_string()).or_default();
+        if pool.refreshes > 0 {
+            return Err(Unavailable("it is being refreshed".to_string()));
+        }
+        pool.lent += 1;
+        Ok(Loan { path, connection: pool.idle.pop().map(|one| one.connection) })
+    }
+}
+
+impl Drop for Loan<'_> {
+    fn drop(&mut self) {
+        let mut left = self.connection.take();
+        let mut pools = pools();
+        let Some(pool) = pools.get_mut(self.path) else { return };
+        if pool.refreshes == 0 && pool.idle.len() < MOST_IDLE {
+            pool.idle.extend(left.take().map(|connection| Idle { connection, since: Instant::now() }));
+        }
+        drop(pools);
+        drop(left);
+        // Counted as returned only once it is closed: a refresh may delete the file then.
+        if let Some(pool) = self::pools().get_mut(self.path) {
+            pool.lent -= 1;
+        }
+        RETURNED.notify_all();
+    }
+}
+
+/// Asks the database on a connection of the caller's own. No lock is held meanwhile, so queries run side by side.
+pub(super) fn with<T>(env: &Env, ask: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, Unavailable> {
     let path = db_path(env);
     let fail = |why: rusqlite::Error| Unavailable(format!("{path}: {why}"));
-    let mut connections = held();
-    let mut kept = match connections.remove(&path) {
-        Some(kept) => kept,
-        None => Held { connection: open(&path).map_err(fail)?, used: Instant::now() },
+    let mut loan = Loan::take(&path)?;
+    let connection = match loan.connection.take() {
+        Some(connection) => connection,
+        None => open(&path).map_err(fail)?,
     };
-    // A connection whose query failed is dropped, so the next one opens the file afresh.
-    let answer = ask(&kept.connection).map_err(fail)?;
-    kept.used = Instant::now();
-    connections.insert(path, kept);
-    drop(connections);
-    release_when_idle();
+    // A connection whose query failed is closed, so the next one opens the file afresh.
+    let answer = ask(&connection).map_err(fail)?;
+    loan.connection = Some(connection);
+    drop(loan);
+    close_when_idle();
     Ok(answer)
 }
 
-/// Closes the connection to this database, so the process about to write it may also rebuild it.
-pub fn release(env: &Env) {
-    held().remove(&db_path(env));
+/// While it lives this process has the database closed and opens it for no query, so the refresh may rebuild the file.
+pub struct Refresh(String);
+
+/// Closes every connection to the database and keeps it closed until the value is dropped. Waits for the queries under
+/// way, within a limit.
+pub fn refreshing(env: &Env) -> Refresh {
+    let path = db_path(env);
+    let mut held = pools();
+    let pool = held.entry(path.clone()).or_default();
+    pool.refreshes += 1;
+    let idle = std::mem::take(&mut pool.idle);
+    drop(held);
+    drop(idle);
+    let busy = |pools: &mut HashMap<String, Pool>| pools.get(&path).is_some_and(|pool| pool.lent > 0);
+    drop(RETURNED.wait_timeout_while(pools(), Duration::from_millis(LOAN_LIMIT_MS), busy));
+    Refresh(path)
+}
+
+impl Drop for Refresh {
+    fn drop(&mut self) {
+        if let Some(pool) = pools().get_mut(&self.0) {
+            pool.refreshes -= 1;
+        }
+    }
+}
+
+/// `Unavailable` unless the database holds this project. Every query for items asks this first.
+pub(super) fn ready(env: &Env, scope: &str) -> Result<(), Unavailable> {
+    env.once("cache-wait", "", |_| pending::wait());
+    match is_indexed(env, scope)? {
+        true => Ok(()),
+        false => Err(Unavailable(format!("it holds nothing of project {scope}"))),
+    }
 }
 
 /// `column IN (?, ?)` for the values given, added to the query and its parameters.
@@ -104,10 +189,7 @@ pub fn is_indexed(env: &Env, scope: &str) -> Result<bool, Unavailable> {
 
 /// The items a query names, ordered by file. A project the database has not read is `Unavailable`, not empty.
 pub fn items(env: &Env, query: &Query) -> Result<Vec<Item>, Unavailable> {
-    env.once("cache-wait", "", |_| pending::wait());
-    if !is_indexed(env, query.scope)? {
-        return Err(Unavailable(format!("it holds nothing of project {}", query.scope)));
-    }
+    ready(env, query.scope)?;
     let mut sql = "SELECT i.id, i.store, i.type, i.status, i.priority, i.title, i.file, s.mtime FROM items i \
                    JOIN source_files s ON s.relpath = i.file AND s.scope = ?1 WHERE i.scope = ?1"
         .to_string();
@@ -153,10 +235,7 @@ pub struct Document {
 
 /// The items of these stores, less those in a `closed` status (lower case), with their text, ordered by file.
 pub fn documents(env: &Env, scope: &str, stores: &[&str], closed: &[&str]) -> Result<Vec<Document>, Unavailable> {
-    env.once("cache-wait", "", |_| pending::wait());
-    if !is_indexed(env, scope)? {
-        return Err(Unavailable(format!("it holds nothing of project {scope}")));
-    }
+    ready(env, scope)?;
     let edge = |rel: &str| format!("(SELECT to_id FROM links l WHERE l.from_id = i.id AND l.rel = '{rel}' LIMIT 1)");
     let mut sql = format!(
         "SELECT i.id, i.store, i.status, i.title, i.summary, i.file, f.body, {}, {} FROM items i \

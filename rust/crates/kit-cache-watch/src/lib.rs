@@ -152,10 +152,11 @@ fn work(env: &Env, kit_root: &str, jobs: &Receiver<Job>, runs: &AtomicUsize, ref
             Err(RecvTimeoutError::Disconnected) => return,
         }
         runs.fetch_add(1, Ordering::SeqCst);
-        cache::release(env);
+        let closed = cache::refreshing(env);
         refreshing.store(true, Ordering::SeqCst);
         let read = hydrate(env, kit_root, (!all).then_some(&files));
         refreshing.store(false, Ordering::SeqCst);
+        drop(closed);
         if read {
             files.clear();
             all = false;

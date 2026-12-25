@@ -5,7 +5,7 @@ pub mod pending;
 mod reader;
 pub mod testing;
 
-pub use reader::{documents, is_indexed, items, release, unchanged, warm, Document, Item, Query, RELEASE_AFTER_MS};
+pub use reader::{documents, is_indexed, items, refreshing, unchanged, warm, Document, Item, Query, Refresh, RELEASE_AFTER_MS};
 
 use std::fmt;
 

@@ -3,10 +3,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use kit_base::Env;
-use kit_store::cache::{items, release, unchanged, warm, Query, RELEASE_AFTER_MS};
+use kit_store::cache::{is_indexed, items, refreshing, unchanged, warm, Query, RELEASE_AFTER_MS};
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("kit-cache-reader-{name}-{}", std::process::id()));
@@ -74,15 +75,58 @@ fn it_says_why_it_cannot_answer() {
     items(&env, &Query { scope: "QQ", ..Query::default() }).expect_err("a project never read is not an empty one");
 }
 
+/// Agents that ask without a pause, while the database is deleted and built anew as a new layout does it.
 #[test]
-fn a_released_connection_lets_the_database_be_removed_at_once() {
+fn a_refresh_may_rebuild_the_database_however_busy_the_queries_are() {
     let dir = scratch("release");
     ticket(&dir, "ZZ-T1", "todo");
     hydrate(&dir);
     let env = env_of(&dir);
-    assert_eq!(ids(&env, &[]), ["ZZ-T1"]);
-    release(&env);
-    fs::remove_file(dir.join("db.sqlite")).expect("the file is not held");
+    let (over, refused) = (AtomicBool::new(false), AtomicUsize::new(0));
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                while !over.load(Ordering::SeqCst) {
+                    if let Err(why) = items(&env, &Query { scope: "ZZ", ..Query::default() }) {
+                        assert!(why.0.contains("being refreshed"), "{why}");
+                        refused.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+            });
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let refresh = refreshing(&env);
+        let gone = ["", "-wal", "-shm"].map(|suffix| dir.join(format!("db.sqlite{suffix}"))).iter().all(|file| !file.exists() || fs::remove_file(file).is_ok());
+        ticket(&dir, "ZZ-T2", "todo");
+        hydrate(&dir);
+        drop(refresh);
+        over.store(true, Ordering::SeqCst);
+        assert!(gone, "some query held the file");
+    });
+    assert!(refused.into_inner() > 0, "queries came during the refresh");
+    assert_eq!(ids(&env, &[]), ["ZZ-T1", "ZZ-T2"]);
+}
+
+/// Another process holds the write lock of a database without WAL, so the query there waits for its busy limit.
+#[test]
+fn a_query_that_waits_holds_up_no_query_of_another_database() {
+    let (slow, quick) = (scratch("slow"), scratch("quick"));
+    ticket(&quick, "ZZ-T1", "todo");
+    hydrate(&quick);
+    let locked = rusqlite::Connection::open(slow.join("db.sqlite")).expect("open");
+    locked.execute_batch("CREATE TABLE source_files (scope TEXT); BEGIN EXCLUSIVE;").expect("the lock");
+    let (slow, quick) = (env_of(&slow), env_of(&quick));
+    warm(&quick).expect("warm");
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| is_indexed(&slow, "ZZ"));
+        let mut answered = 0;
+        while !waiting.is_finished() {
+            assert_eq!(is_indexed(&quick, "ZZ"), Ok(true));
+            answered += 1;
+        }
+        assert!(waiting.join().expect("it ends").is_err());
+        assert!(answered > 20, "{answered} answers while the other waited");
+    });
 }
 
 #[test]
