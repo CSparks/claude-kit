@@ -178,10 +178,8 @@ impl Worker {
             Job::File(file) => drop(self.files.insert(file)),
             Job::All => self.all = true,
             Job::Look => return true,
-            Job::Ended(folder) => {
-                self.folders.forget(&folder);
-                return true;
-            }
+            // The ordinary look begins another watch, and at that rate also where each one ends at once.
+            Job::Ended(folder) => self.folders.forget(&folder),
         }
         false
     }
@@ -252,8 +250,9 @@ mod tests {
         assert!(!worker.look(), "the same one, still watched");
         let store = jspath::realpath(&text("zz/.ai")).expect("the store");
         intake.take(os::Notice::Ended(store.into()));
-        let is_due = worker.add(jobs.recv().expect("a job"));
-        assert!(is_due && worker.look(), "watched again, and all of it compared");
+        // A look at once would go round without a pause when each new watch ends at once too.
+        assert!(!worker.add(jobs.recv().expect("a job")), "it waits for the ordinary look");
+        assert!(worker.look(), "watched again, and all of it compared");
         assert!(!worker.look());
         let _ = std::fs::remove_dir_all(&home);
     }
