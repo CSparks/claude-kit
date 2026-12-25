@@ -78,6 +78,14 @@ async function theService() {
       statusWith({ 'x-kit-token': 'wrong' }), statusWith({}), statusWith({ 'x-kit-token': lease.token, origin: 'http://example.com' }),
     ])).every((status) => status === FORBIDDEN));
 
+    const live = session({ ...env, CLAUDE_KIT_LIVE: '1' });
+    await send('tool.call', live.$, workflow('return 1;'));
+    const own = join(place, readdirSync(place).find((name) => name.startsWith('checkout-')) ?? 'none');
+    for (let waited = 0; waited < START_WAIT_MS && !existsSync(join(own, 'service.json')); waited += 50) await later(50);
+    ok('a working checkout has a service of its own and leaves the shared one alone', live.runs.join() === '--answer'
+      && JSON.parse(read(join(own, 'service.json'))).token !== lease.token && JSON.parse(read(file)).token === lease.token);
+    ok('the service of the checkout ends', await switchOff(own));
+
     const stale = machine({ ...lease, token: 'stale' });
     await bothEvents('stale lease', stale.env, FIRST);
     ok('the service started for it ends', await switchOff(stale.place));
