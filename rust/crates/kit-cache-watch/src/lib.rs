@@ -45,6 +45,7 @@ enum Job {
 pub struct Watch {
     runs: Arc<AtomicUsize>,
     stopped: Arc<AtomicBool>,
+    filling: Arc<AtomicBool>,
 }
 
 impl Watch {
@@ -62,7 +63,7 @@ impl Watch {
 /// Watches the store folders of the registered projects, the registry and the database folder, warms the reader and
 /// compares everything once. Returns at once.
 pub fn start(env: &Env, kit_root: &str) -> Watch {
-    let watch = Watch { runs: Arc::default(), stopped: Arc::default() };
+    let watch = Watch { runs: Arc::default(), stopped: Arc::default(), filling: Arc::default() };
     let (send, receive) = mpsc::channel();
     let intake = Arc::new(Intake { refreshing: AtomicBool::new(false), env: env.clone(), sources: Mutex::default(), jobs: send });
     intake.queue(Job::All);
@@ -196,10 +197,32 @@ impl Worker {
         self.intake.refreshing.store(false, Ordering::SeqCst);
         drop(closed);
         if failed.is_none() {
+            if self.all {
+                fill(&self.env, &self.kit_root, &self.watch.filling);
+            }
             self.files.clear();
             self.all = false;
         }
         failed
+    }
+}
+
+/// `node scripts/hydrate-fill.mjs`: reads what an older kit version sharing the database left out of the items it read. In
+/// the background: it rebuilds nothing, so queries run meanwhile. One at a time; the next full comparison starts another.
+fn fill(env: &Env, kit_root: &str, filling: &Arc<AtomicBool>) {
+    if filling.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (env, kit_root, over) = (env.clone(), kit_root.to_string(), Arc::clone(filling));
+    let started = std::thread::Builder::new().name("cache-fill".into()).spawn(move || {
+        let script = jspath::join(Style::native(), &[&kit_root, "scripts", "hydrate-fill.mjs"]);
+        let args = [script.as_str(), "--db", &cache::db_path(&env)];
+        // Items not read by the end stay marked as such for every reader.
+        run_program(&Program { program: "node", args: &args, cwd: &kit_root, env: &env, stdin: None, limit_ms: Some(HYDRATE_LIMIT_MS) });
+        over.store(false, Ordering::SeqCst);
+    });
+    if started.is_err() {
+        filling.store(false, Ordering::SeqCst);
     }
 }
 

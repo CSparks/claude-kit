@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use kit_base::Env;
 use kit_cache_watch::{start, Watch};
-use kit_store::cache::{items, Query};
+use kit_store::cache::{front_held, items, Query};
 
 const SETTLE: Duration = Duration::from_millis(1_500);
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -105,6 +105,38 @@ fn moved_items_and_a_store_reached_through_a_link_are_followed() {
     fs::remove_file(machine.home.join("zz").join(".ai").join("tickets").join("MZ-T2-a.md")).expect("moved");
     machine.becomes("MZ", &["MZ-T1 todo"]);
     machine.becomes("MY", &["MY-T1 todo", "MY-T2 todo"]);
+}
+
+/// The kit's scripts of a version that keeps no frontmatter, with no store of their own.
+fn older_kit(machine: &Machine) -> String {
+    let older = machine.home.join("older");
+    fs::create_dir_all(&older).expect("a folder");
+    let ran = |program: &str, args: &[&str]| std::process::Command::new(program).args(args).current_dir(&older).status().expect(program).success();
+    assert!(ran("git", &["-C", &machine.kit_root, "archive", "-o", &machine.home.join("older.tar").to_string_lossy(), "b6c74b07", "scripts", "hooks", "package.json"]));
+    assert!(ran("tar", &["-xf", "../older.tar"]));
+    older.to_string_lossy().into_owned()
+}
+
+#[test]
+fn what_an_older_kit_version_left_out_is_read_in_the_background() {
+    let machine = Machine::new("older");
+    let older = older_kit(&machine);
+    machine.write("zz", "config.yml", "ids:\n  key: ZO\n");
+    machine.ticket("zz", "ZO-T1", "todo");
+    machine.register(&["zz"]);
+    let watch = start(&machine.env, &older);
+    machine.becomes("ZO", &["ZO-T1 todo"]);
+    watch.stop();
+    let held = || front_held(&machine.env, "ZO", "tickets/ZO-T1-a.md") == Ok(true);
+    assert!(!held());
+
+    let _watch = start(&machine.env, &machine.kit_root);
+    let until = Instant::now() + 3 * PATIENCE;
+    while !held() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(held());
+    machine.becomes("ZO", &["ZO-T1 todo"]);
 }
 
 /// As a checkout that is deleted and cloned again, and one that is moved aside for another.

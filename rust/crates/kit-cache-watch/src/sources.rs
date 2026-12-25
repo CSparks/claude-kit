@@ -149,7 +149,8 @@ impl Sources {
         }
         let file = jspath::join(Style::native(), &[&source.dir, relpath]);
         match cache::unchanged(env, &source.scope, relpath, stat(&file)) {
-            Ok(true) => Seen::Nothing,
+            // An older kit version may have read the file, without its frontmatter.
+            Ok(true) if cache::front_held(env, &source.scope, relpath) == Ok(true) => Seen::Nothing,
             _ => Seen::Item(file),
         }
     }
