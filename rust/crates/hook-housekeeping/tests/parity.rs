@@ -76,7 +76,5 @@ fn an_ordinary_stop_starts_one_program() {
     seed(&side);
     let call = side.env.iter().fold(TestCall::new(payload("Stop", &side)).cwd(&side.repo), |call, (name, value)| call.env(name, value));
     // The count of unpushed commits is one `git log`.
-    let budget = Budget { ms: 500, starts: 1 };
-    assert!(budget.starts <= CHECK.budget().starts);
-    call.assert_within(CHECK, budget).expect("a stop");
+    call.assert_within(CHECK, Budget { ms: 500, starts: 1 }).expect("a stop");
 }

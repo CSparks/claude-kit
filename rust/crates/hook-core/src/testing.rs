@@ -32,6 +32,12 @@ pub const TEST_NOW_MS: i64 = 1_767_323_045_678;
 
 pub struct TestCall(Call);
 
+impl From<Call> for TestCall {
+    fn from(call: Call) -> TestCall {
+        TestCall(call)
+    }
+}
+
 impl TestCall {
     /// Panics on a payload with no `hook_event_name` the kit answers.
     pub fn new(payload: Value) -> TestCall {

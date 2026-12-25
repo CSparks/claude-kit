@@ -19,9 +19,10 @@ const DOING_STALE_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
 const DOING_LIST_MAX: usize = 4;
 const MS_PER_HOUR: f64 = 3_600_000.0;
 const GIT_LIMIT_MS: u64 = 5_000;
-/// The process scan and the sweep of dead publish copies at a session start.
-const STARTS: u32 = 3;
-const SLOW_MS: u32 = 5_000;
+/// The process scan and the sweep of dead publish copies.
+const AT_START: Budget = Budget { ms: 5_000, starts: 3 };
+/// The unpushed commits and, when there are several, whether the repo has a remote: a git each.
+const AT_STOP: Budget = Budget { ms: 400, starts: 2 };
 
 pub struct Housekeeping;
 
@@ -84,8 +85,8 @@ impl Check for Housekeeping {
         "housekeeping"
     }
 
-    fn budget(&self) -> Budget {
-        Budget { ms: SLOW_MS, starts: STARTS }
+    fn budget_for(&self, call: &Call) -> Budget {
+        if call.event() == Event::Stop { AT_STOP } else { AT_START }
     }
 
     fn run(&self, call: &Call) -> Verdict {

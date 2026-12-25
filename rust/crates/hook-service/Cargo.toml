@@ -17,22 +17,78 @@ serde_json.workspace = true
 sha2 = "0.10"
 
 # The ported hooks, one line each; `src/hooks.rs` lists them.
+hook-agent-roster = { path = "../hook-agent-roster" }
+hook-asked-gate = { path = "../hook-asked-gate" }
+hook-bare-id-gate = { path = "../hook-bare-id-gate" }
 hook-big-ask-nudge = { path = "../hook-big-ask-nudge" }
+hook-branch-guard = { path = "../hook-branch-guard" }
 hook-broken-crate-notice = { path = "../hook-broken-crate-notice" }
+hook-broker-agent-tag = { path = "../hook-broker-agent-tag" }
+hook-broker-log-gate = { path = "../hook-broker-log-gate" }
+hook-broker-wait-gate = { path = "../hook-broker-wait-gate" }
+hook-build-wrap = { path = "../hook-build-wrap" }
 hook-capture-prompt = { path = "../hook-capture-prompt" }
+hook-claims-release-gate = { path = "../hook-claims-release-gate" }
+hook-closing-reply-gate = { path = "../hook-closing-reply-gate" }
+hook-commit-gate = { path = "../hook-commit-gate" }
+hook-commit-stamp = { path = "../hook-commit-stamp" }
 hook-context7-ledger = { path = "../hook-context7-ledger" }
+hook-crate-check = { path = "../hook-crate-check" }
 hook-destructive-gate = { path = "../hook-destructive-gate" }
+hook-dispatch-guard = { path = "../hook-dispatch-guard" }
+hook-dispatch-label = { path = "../hook-dispatch-label" }
+hook-flush = { path = "../hook-flush" }
+hook-framework-drift-stop = { path = "../hook-framework-drift-stop" }
+hook-framework-pin = { path = "../hook-framework-pin" }
+hook-gate-digest = { path = "../hook-gate-digest" }
 hook-hand-write-detect = { path = "../hook-hand-write-detect" }
+hook-handback-directive = { path = "../hook-handback-directive" }
+hook-holder-beat = { path = "../hook-holder-beat" }
+hook-housekeeping = { path = "../hook-housekeeping" }
+hook-idle-stop-gate = { path = "../hook-idle-stop-gate" }
 hook-ingest-data = { path = "../hook-ingest-data" }
+hook-kit-bug-dispatch-gate = { path = "../hook-kit-bug-dispatch-gate" }
+hook-land-alert = { path = "../hook-land-alert" }
+hook-landed-notice = { path = "../hook-landed-notice" }
+hook-legacy-freeze-gate = { path = "../hook-legacy-freeze-gate" }
 hook-license-guard = { path = "../hook-license-guard" }
+hook-open-fault-dispatch = { path = "../hook-open-fault-dispatch" }
+hook-orphan-reaper = { path = "../hook-orphan-reaper" }
+hook-plan-exit-gate = { path = "../hook-plan-exit-gate" }
 hook-plan-notice = { path = "../hook-plan-notice" }
+hook-pre-write = { path = "../hook-pre-write" }
+hook-process-failure-dispatch = { path = "../hook-process-failure-dispatch" }
+hook-progress = { path = "../hook-progress" }
+hook-prose-ask-gate = { path = "../hook-prose-ask-gate" }
+hook-python-stdin-gate = { path = "../hook-python-stdin-gate" }
 hook-query-gate = { path = "../hook-query-gate" }
+hook-question-brief-audit = { path = "../hook-question-brief-audit" }
+hook-question-gates = { path = "../hook-question-gates" }
+hook-receipt-note = { path = "../hook-receipt-note" }
+hook-red-test-dispatch = { path = "../hook-red-test-dispatch" }
+hook-registry-guard = { path = "../hook-registry-guard" }
+hook-request-gate = { path = "../hook-request-gate" }
+hook-resume-check = { path = "../hook-resume-check" }
+hook-review-lapse = { path = "../hook-review-lapse" }
+hook-riders = { path = "../hook-riders" }
+hook-row-tag = { path = "../hook-row-tag" }
 hook-rules-start = { path = "../hook-rules-start" }
+hook-search-telemetry = { path = "../hook-search-telemetry" }
 hook-shell-writes = { path = "../hook-shell-writes" }
 hook-subagent-gate-guide = { path = "../hook-subagent-gate-guide" }
+hook-successor-gate = { path = "../hook-successor-gate" }
+hook-sync-data = { path = "../hook-sync-data" }
+hook-test-exe-in-place-gate = { path = "../hook-test-exe-in-place-gate" }
+hook-tool-write-record = { path = "../hook-tool-write-record" }
 hook-tree-liveness = { path = "../hook-tree-liveness" }
+hook-upstream-gate = { path = "../hook-upstream-gate" }
+hook-wait-poll = { path = "../hook-wait-poll" }
 hook-workflow-gate = { path = "../hook-workflow-gate" }
 hook-workspace-crate-guard = { path = "../hook-workspace-crate-guard" }
+hook-worktree-guard = { path = "../hook-worktree-guard" }
+
+[dev-dependencies]
+hook-parity = { path = "../hook-parity" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
