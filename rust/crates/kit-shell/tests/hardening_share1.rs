@@ -187,6 +187,11 @@ fn a_pipe_away_from_the_cd_leaves_the_folder_it_chose() {
 fn a_value_that_may_not_be_the_literal_is_left_unexpanded_for_a_read() {
     let last = |command: &str| resolved_segments(&segments(command, "bash"), "bash").pop().expect("a segment");
     assert!(last("S=/t/scratch\nhead -5 \"$S/x.log\"").contains("/t/scratch/x.log"));
+    // A program run after the read cannot change what the read was given (KIT-T2346); one run before it might.
+    let then_run = "S=\"/t/a b\"\nhead -c 600 \"$S/x.json\"; echo\ncat > \"$S/c.py\" <<'EOF'\nimport json\nEOF\npython -I \"$S/c.py\"";
+    let read = resolved_segments(&segments(then_run, "bash"), "bash");
+    assert!(read.iter().any(|s| s.contains("head -c 600 \"/t/a b/x.json\"")), "{read:?}");
+    assert!(!last("S=/t; python y.py; head $S/x").contains("/t/x"), "run before the read");
     for got_through in [
         "S=/t; for S in src; do true; done; head $S/x",
         "S=/t; select S in src; do break; done; head $S/x",
@@ -202,7 +207,14 @@ fn a_value_that_may_not_be_the_literal_is_left_unexpanded_for_a_read() {
         "(S=/t); head $S/x",
         "if false; then S=/t; fi; head $S/x",
         "{ S=/t; } & head $S/x",
+        // Text after the read that runs before the read runs again.
+        "S=/t; while true; do head $S/x; read S; done",
+        "S=/t; for i in 1 2; do head $S/x; unset S; done",
+        "S=/t; until head $S/x; do read S; done",
+        "f() { head $S/x; }; S=/t; f; unset S; f",
     ] {
+        let every = resolved_segments(&segments(got_through, "bash"), "bash");
+        assert!(!every.iter().any(|s| s.contains("/t/x")), "{got_through}: {every:?}");
         assert!(!last(got_through).contains("/t/x"), "{got_through}: {}", last(got_through));
     }
 }

@@ -147,10 +147,28 @@ fn trusted(parts: &Segments, shell: &str) -> bool {
 
 /// The variables each segment of `parts` can read, by segment index.
 pub fn assigned_values(parts: &Segments, shell: &str) -> Vec<Values> {
+    in_sequence(parts, shell, trusted(parts, shell))
+}
+
+/// Like [`assigned_values`], for judging what a segment reads, never what it may write: a value counts for a segment
+/// when it and every segment before it leave variables alone, whatever runs after it.
+pub fn values_at_use(parts: &Segments, shell: &str) -> Vec<Values> {
+    let mut safe = !parts.ambiguous();
+    in_sequence(parts, shell, safe)
+        .into_iter()
+        .zip(&parts.parts)
+        .map(|(values, seg)| {
+            safe &= leaves_variables_alone(&seg.text, shell);
+            if safe { values } else { Values::new() }
+        })
+        .collect()
+}
+
+/// The assignments that run before each segment, none of them recorded unless `trusted`.
+fn in_sequence(parts: &Segments, shell: &str, trusted: bool) -> Vec<Values> {
     let mut reads = Vec::new();
     let mut known = Values::new();
     let mut chained = Values::new();
-    let trusted = trusted(parts, shell);
     for (i, seg) in parts.parts.iter().enumerate() {
         if seg.after != CHAIN {
             chained.clear();

@@ -10,7 +10,7 @@ use kit_store::registry::{read_registry, registry_path};
 use regex::Regex;
 use serde_json::Value;
 
-use crate::inert::shell_variables::{assigned_values, expand_variables};
+use crate::inert::shell_variables::{expand_variables, values_at_use};
 use crate::lands_outside_repo::{lands_outside_repo, real_path};
 use crate::shell_cwd::is_directory;
 use crate::shell_segments::{to_path, Segments};
@@ -24,7 +24,7 @@ static AI_SEGMENT: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|[\\/])\.ai(
 /// Each segment's text, in order, with the variables expanded that a bare `NAME=value` fixes before it. An
 /// uncertain value stays unexpanded, so it never exempts a path as outside the repository.
 pub fn resolved_segments(parts: &Segments, shell: &str) -> Vec<String> {
-    let values = assigned_values(parts, shell);
+    let values = values_at_use(parts, shell);
     parts.parts.iter().enumerate().map(|(at, seg)| expand_variables(&seg.text, values.get(at), shell)).collect()
 }
 

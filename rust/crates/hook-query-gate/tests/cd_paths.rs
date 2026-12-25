@@ -33,6 +33,14 @@ fn a_file_outside_every_repo_is_read_through_a_cd_that_surely_ran() {
     };
     let reported = format!("{cd}; {grep} | sort -u | head -60; ls ../biz-photos-1");
     assert!(!refused(reported), "the reported command");
+    // KIT-T2346: a scratch file read through a first-line variable, a program run later in the line.
+    let set = format!("S=\"{}\"", temp.path("outside biz").replace('\\', "/"));
+    // The reported line, its heredoc and arguments as sent.
+    let script = "import sys,urllib.request,urllib.parse,urllib.error,json,time\nfor c in sys.argv[1:]:\n    p=dict(action='query',format='json',list='categorymembers',cmtitle='Category:'+c,cmlimit=60,cmtype='file|subcat')\n    r=urllib.request.Request('https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(p),headers={'User-Agent':'reference-image-client/1.0'})\n    try: j=json.loads(urllib.request.urlopen(r,timeout=25).read())\n    except urllib.error.HTTPError as e: print('##',c,'HTTP',e.code,e.headers.get('Retry-After')); time.sleep(8); continue\n    m=j['query']['categorymembers']; print('##',c,len(m))\n    for x in m[:45]: print('  ',x['title'].encode('ascii','replace').decode()[:120])\n    time.sleep(3)";
+    let whole = format!("{set}\nhead -c 600 \"$S/n50.md\"; echo\ncat > \"$S/c.py\" <<'EOF'\n{script}\nEOF\npython -I \"$S/c.py\" \"Gable dormers in the United States\" \"Steel doors\"");
+    assert!(!refused(whole), "the reported read");
+    assert!(refused(format!("{set}\nfor i in 1 2; do head -c 600 \"$S/n50.md\"; unset S; done")), "read again after a change");
+    assert!(refused(format!("{set}\npython -I c.py\nhead -c 600 \"$S/n50.md\"")), "run before the read");
     for got_through in [format!("ls |\n{cd}; {grep}"), format!("false &&\n{cd}; {grep}"), grep.to_string()] {
         assert!(refused(got_through.clone()), "{got_through:?}");
     }
