@@ -59,6 +59,29 @@ fn a_request_is_held_as_the_javascript_holds_it() {
     assert_eq!(status(&[asked, assistant("Sure."), peer, assistant("Noted.")], adopted), 2);
 }
 
+/// A project with a store and not one item: the database holds no row of it.
+fn empty(side: &Side) {
+    side.write("repo/.ai/config.yml", "ids:\n  key: \"NEW\"\n");
+    hydrate(side, &side.repo);
+}
+
+#[test]
+fn a_project_without_items_is_held_as_the_javascript_holds_it() {
+    assert_eq!(status(&[user("there needs to be a pause button"), assistant("Sure.")], empty), 2);
+}
+
+#[test]
+fn a_database_that_cannot_answer_passes_and_says_so() {
+    let side = Side::new("nodb");
+    side.write("t.jsonl", &jsonl(&[user("there needs to be a pause button"), assistant("Sure.")]));
+    empty(&side);
+    let call = TestCall::new(payload(&side)).cwd(&side.repo);
+    let call = side.env.iter().fold(call, |call, (name, value)| call.env(name, value));
+    let answer = call.env("CLAUDE_KIT_DB", &format!("{}/absent.sqlite", side.dir)).run(CHECK).expect("a verdict");
+    assert!(!answer.is_refusal());
+    assert!(answer.notes.contains("could not check"), "{answer:?}");
+}
+
 #[test]
 fn one_request_is_held_once() {
     let side = Side::new("once");
