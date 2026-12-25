@@ -44,6 +44,7 @@ import { clampJobs, requestedJobs } from './jobs-flags.mjs';
 import { compiledScope } from './cargo-scope-dirs.mjs';
 import { targetSelection } from './cargo-targets.mjs';
 import { foreignTarget, foreignTargetText } from './target-owner.mjs';
+import { workspaceArgs } from './cargo-metadata-read.mjs';
 import { shimConfigWarnings } from './manifest-config.mjs';
 import { START_WAIT_MS, START_WAIT_S } from './write-window.mjs';
 import { watchTestOutput } from './test-run-phase.mjs';
@@ -209,7 +210,9 @@ async function main([tool, ...args]) {
   const verdict = process.env[HELD_ENV] ? { gated: false } : judged;
   if (verdict.gated) {
     const targetDir = targetDirOf(args, process.env, '', cwd);
-    const foreign = foreignTarget(targetDir, cwd);
+    // The tree whose sources are built: the named manifest's, else the folder the command runs in.
+    const where = workspaceArgs(args, cwd);
+    const foreign = foreignTarget(targetDir, where.manifest ? dirname(where.manifest) : where.cwd);
     if (foreign) { process.stderr.write(`${foreignTargetText({ targetDir, ...foreign })}\n${notBuiltLine('the target folder was refused (above)')}\n`); return EXIT_REFUSED; }
     for (const line of shimConfigWarnings(args, cwd)) process.stderr.write(`${line}\n`);
     return runGated(real, tool, args, verdict, cwd);

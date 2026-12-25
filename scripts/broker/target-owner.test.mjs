@@ -114,6 +114,18 @@ test('KIT-T2107: the build shim refuses a build into another tree\'s target fold
   assert.equal(test.status, REFUSED_EXIT);
 });
 
+test('KIT-T2302: from the checkout root a --manifest-path build is judged by the workspace it names, so its lane folder builds', () => {
+  const root = join(base, 'repo');
+  mkdirSync(join(root, '.git'), { recursive: true });
+  const workspace = tree(root, 'rust');
+  const manifest = join('rust', 'Cargo.toml');
+  const own = shim(['check', '--manifest-path', manifest, '--target-dir', join(workspace, 'target', 'lane-a')], root, {});
+  assert.equal(own.status, 0, own.stderr);
+  assert.match(own.stdout, /cargo ran/);
+  const other = shim(['check', '--manifest-path', join(scratch, 'Cargo.toml'), '--target-dir', join(workspace, 'target')], workspace, {});
+  assert.equal(other.status, REFUSED_EXIT, 'a manifest of another tree does not build into this one\'s folder');
+});
+
 test('KIT-T2107: its own target folder, a baseline folder outside every tree, and no setting all build', () => {
   for (const [cwd, env] of [[live, { CARGO_TARGET_DIR: join(live, 'target') }], [scratch, { CARGO_TARGET_DIR: outside }], [scratch, {}]]) {
     const r = shim(['build'], cwd, env);
