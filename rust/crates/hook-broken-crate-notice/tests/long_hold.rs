@@ -19,6 +19,12 @@ fn told(slots: &TempDir, session: &str, agent: &str) -> String {
 fn the_main_thread_of_the_session_is_told_once() {
     let slots = TempDir::new("long-hold");
     assert!(!told(&slots, "S1", "").contains("held"), "no folder");
+    slots.write("long-hold-notices/S1--slot-9.notice", "a build long over has held its folder\n");
+    slots.write("long-hold-notices/S1--slot-8.notice", "a build now testing has held its folder\n");
+    slots.write("slot-8", r#"{"phase":"running"}"#);
+    assert!(!told(&slots, "S1", "").contains("held"), "its build is over, or holds the folder no longer");
+    assert!(!std::path::Path::new(&slots.path("long-hold-notices/S1--slot-9.notice")).exists(), "dropped");
+    slots.write("slot-1", r#"{"phase":"compiling"}"#);
     slots.write("long-hold-notices/S1--slot-1.notice", "a build has held its folder\n");
     assert!(!told(&slots, "S1", "agentA").contains("held"), "an agent is not told");
     assert!(!told(&slots, "S2", "").contains("held"), "another session is not told");

@@ -1,6 +1,7 @@
 // long-hold-notice.mjs — a build that has held its target folder past 5 minutes while others wait for it is told to its
 // session's coordinator, naming the waiters (KIT-T2339). The first waiter to see it writes one notice for the hold; the
-// hook broken-crate-notice delivers it on the coordinator's next tool call and renames it `.told`. Nothing is stopped.
+// hook broken-crate-notice delivers it on the coordinator's next tool call and renames it `.told`, or drops it when the
+// hold is over by then. Nothing is stopped.
 //
 //   reportLongHold(dir, hold, queue, now?) -> true when a notice was written
 //     hold: a live hold; queue: the queued tickets [{ writer, label, targetDir }]
@@ -39,7 +40,7 @@ export function reportLongHold(dir, hold, queue, now = Date.now()) {
   const text = [
     `A build has held its target folder for ${minutes} min, past 5, and other builds wait for it (KIT-T2339).`,
     `holder, ${agentOf(hold.writer)} (pid ${hold.pid}): ${hold.label}`,
-    'waiting:',
+    'waiting when this was written:',
     ...waiters,
     'Nothing was stopped, and no run is stopped automatically.',
   ].join('\n');

@@ -32,7 +32,10 @@ Cause seen live on 2026-12-25: two cargo check tickets queued behind four cargo 
 
 Second case (2026-12-25 21:33Z): the holder (cargo test -p rg-tool-asset-editor --lib gauntlet) was really compiling at 21:37Z (four rustc under it), so phase detection was right and the queue waits for that compile; checks now start next after it. Queue limit: it was enforced, but every park for another writer's edit added the whole 630 s to the wait, however short the park (road-generator target/cars-probe-build.log shows the park), so 1200 s became 1830 s. Now only the time actually parked is added. The limit is per build: a run chaining several cargo calls gets it for each, and builds already queued keep the old code. Test: build-parked.test.mjs.
 
+A notice delivered after its hold was over (or had moved to its test run) is now dropped instead of told, and its waiter list reads 'waiting when this was written'. Tests: hook-broken-crate-notice tests/long_hold.rs (red first), long-hold-notice.test.mjs 3 pass.
+
 ## History
 - [2026-12-25 21:11] (created) bug — crate-check at turn end asks for a cargo check that cannot run while another build holds the folder lock: the car writer on RDG-T228 ran…
 - [2026-12-25 21:34] (status) todo → review
 - [2026-12-25 21:34] (landed) 7ed4d817 A cargo check goes ahead of queued tests, and a long hold is reported (implements KIT-T2339)
+- [2026-12-25 21:38] (landed) 536b9596 A parked build's queue wait grows only by the time it was parked (implements KIT-T2339)
