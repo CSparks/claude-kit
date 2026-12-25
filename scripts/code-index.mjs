@@ -8,7 +8,7 @@
 // mtime+size. A missing SQLite engine, or a temporary folder (no index is written for one unless
 // CLAUDE_KIT_CODE_INDEX_DIR is set), degrades to scanning the listed files.
 
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { resolveEngine } from './db-engine.mjs';
 import { isLockError } from './q-lock.mjs';
@@ -128,6 +128,12 @@ function gitSync(db, root, roots, prev, cur, tickets) {
 const toFiles = (rows, root) => rows.map((r) => ({ rel: r.path, abs: join(root, r.path), kind: r.kind, lang: r.lang }));
 const filesFromDb = (db, root) => toFiles(db.all('SELECT path, kind, lang FROM files'), root);
 
+/** Record that the index was searched: the file's time is its last use (code-index-sweep.mjs lists it). */
+export function markUsed(dbPath) {
+  const now = new Date();
+  try { utimesSync(dbPath, now, now); } catch { /* no index file */ }
+}
+
 /** Open the cache once and set its schema: a handle the resident server keeps and passes as `db`. */
 export async function openIndex(root, dbPath = indexDbPath(root)) {
   const scanOnly = process.env.CLAUDE_KIT_CODE_INDEX_FORCE_SCAN || (!process.env.CLAUDE_KIT_CODE_INDEX_DIR && isTemporaryRoot(root));
@@ -155,6 +161,7 @@ export async function refreshIndex(root, { files, dbPath = indexDbPath(root), ti
     const listed = files || listIndexable(root);
     return { handle: null, files: listed, added: 0, changed: 0, removed: 0, total: listed.length, ms: Date.now() - t0 };
   }
+  markUsed(dbPath);
   const roots = indexRoots(root);
   const cur = files ? null : await gitStates(roots);
   const stamped = db.all('SELECT value FROM meta WHERE key = ?', [STAMP_KEY])[0]?.value === STAMP;

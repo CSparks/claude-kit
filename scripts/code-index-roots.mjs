@@ -52,30 +52,34 @@ export function pathStatus(path) {
   }
 }
 
-// A key loses which `-` was a separator, so walk the real folders that spell its start.
-function walkKey(dir, rest) {
-  let names;
-  try {
-    names = readdirSync(dir);
-  } catch (e) {
-    return { status: MISSING.has(e.code) ? 'gone' : 'unknown' };
+function namesOf(dir, listed) {
+  if (!listed.has(dir)) {
+    try { listed.set(dir, { names: readdirSync(dir) }); } catch (e) { listed.set(dir, { code: e.code }); }
   }
+  return listed.get(dir);
+}
+
+// A key loses which `-` was a separator, so walk the real folders that spell its start.
+function walkKey(dir, rest, listed) {
+  const { names, code } = namesOf(dir, listed);
+  if (!names) return { status: MISSING.has(code) ? 'gone' : 'unknown' };
   let answer = { status: 'gone' };
   for (const name of names) {
     const s = slug(WINDOWS ? name.toLowerCase() : name);
     if (rest !== s && !rest.startsWith(`${s}-`)) continue;
-    const found = rest === s ? { status: 'exists', path: join(dir, name) } : walkKey(join(dir, name), rest.slice(s.length + 1));
+    const found = rest === s ? { status: 'exists', path: join(dir, name) } : walkKey(join(dir, name), rest.slice(s.length + 1), listed);
     if (found.status === 'exists') return found;
     if (found.status === 'unknown') answer = found;
   }
   return answer;
 }
 
-export function resolveKey(key) {
-  if (!WINDOWS) return walkKey('/', key);
+/** pathStatus for a key; `listed` is a Map that lets many keys share one listing of each folder. */
+export function resolveKey(key, listed = new Map()) {
+  if (!WINDOWS) return walkKey('/', key, listed);
   const m = /^([a-z])--(.*)$/.exec(key);
   if (!m) return { status: 'unknown' };
   const drive = `${m[1]}:\\`;
   try { statSync(drive); } catch { return { status: 'unknown' }; }
-  return m[2] ? walkKey(drive, m[2]) : { status: 'exists', path: drive };
+  return m[2] ? walkKey(drive, m[2], listed) : { status: 'exists', path: drive };
 }

@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SERVED_VERBS = new Set(['code', 'sym', 'file']);
-const STAMPED = ['q-server.mjs', 'q-server-session.mjs', 'q-server-proto.mjs', 'q-lib.mjs', 'code-index.mjs', 'code-index-query.mjs', 'code-index-source.mjs', 'code-index-extract.mjs'];
+const STAMPED = ['q-server.mjs', 'q-server-session.mjs', 'q-server-proto.mjs', 'q-lib.mjs', 'code-index.mjs', 'code-index-query.mjs', 'code-index-source.mjs', 'code-index-extract.mjs', 'code-index-roots.mjs', 'code-index-sweep.mjs'];
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** The index cache directory (CLAUDE_KIT_CODE_INDEX_DIR overrides); one server serves one. */

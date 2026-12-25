@@ -9,6 +9,7 @@ import { chmodSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { answersElsewhere, codeVerbRows } from './code-index-query.mjs';
 import { codeRoot } from './code-root.mjs';
+import { maybeSweep } from './code-index-sweep.mjs';
 import { unsupportedFlags } from './q-gap.mjs';
 import { endpoint, kitEnv, SERVED_VERBS, stamp } from './q-server-proto.mjs';
 import { Session } from './q-server-session.mjs';
@@ -104,6 +105,7 @@ server.on('error', (e) => {
 });
 server.listen(PATH, () => {
   pinRuntime();
+  maybeSweep();
   if (process.platform !== 'win32') try { chmodSync(PATH, 0o600); } catch { /* best effort */ }
   retime();
 });

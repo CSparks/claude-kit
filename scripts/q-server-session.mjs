@@ -7,14 +7,25 @@
 // session dirty and the next index() runs the normal git-signalled refresh; a clean session
 // answers from memory with no git call. start() throws when the root cannot be watched that
 // way (not a git checkout, git dir outside the root, no recursive watch, no SQLite engine);
-// the caller then answers in-process.
+// the caller then answers in-process. A barrier file a dead server left behind goes at the next start.
 
-import { readFileSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
-import { openIndex, refreshIndex } from './code-index.mjs';
+import { indexDbPath, markUsed, openIndex, refreshIndex } from './code-index.mjs';
+import { alive } from './runtime-publish-guard.mjs';
 
 const BARRIER_MS = 1500;
 const GIT_SEGMENT = '.git';
+const BARRIER_FILE = /^ckq-barrier-(\d+)-\d+$/;
+
+/** Delete the barrier files in `gitDir` whose writing process is gone. */
+export function clearDeadBarriers(gitDir) {
+  for (const name of readdirSync(gitDir)) {
+    const m = BARRIER_FILE.exec(name);
+    if (!m || alive(Number(m[1]))) continue;
+    try { unlinkSync(join(gitDir, name)); } catch { /* already gone */ }
+  }
+}
 
 function gitDirOf(root) {
   const dot = join(root, GIT_SEGMENT);
@@ -38,6 +49,7 @@ export class Session {
 
   async start() {
     this.gitDir = gitDirOf(this.root);
+    clearDeadBarriers(this.gitDir);
     this.db = await openIndex(this.root);
     if (!this.db) throw new Error('no SQLite engine');
     this.watcher = watch(this.root, { recursive: true }, (_type, name) => this.#event(name));
@@ -74,7 +86,10 @@ export class Session {
   /** The refreshed index for a query; `tickets` queries always refresh (the work stores sit outside the watch). */
   async index({ tickets = true } = {}) {
     await this.#barrier();
-    if (this.last && !this.dirty && !tickets) return this.last;
+    if (this.last && !this.dirty && !tickets) {
+      markUsed(indexDbPath(this.root));
+      return this.last;
+    }
     this.dirty = false;
     this.last = await refreshIndex(this.root, { tickets, db: this.db });
     return this.last;
