@@ -51,13 +51,13 @@ function related(tree) {
 }
 
 // The `builds --run` records of a checkout still running. A run queues for at most its limit and then runs for at most
-// its limit, so an older record was left by a worker that died.
+// its limit, apart from its turn for a build folder (`waitedS`), so an older record was left by a worker that died.
 function liveRuns(tree) {
   const dir = runsDir(tree);
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((name) => name.endsWith('.json'))
     .map((name) => JSON.parse(readFileSync(join(dir, name), 'utf8')))
-    .filter((r) => r.status === RUN_STATUS.RUNNING && Date.now() - Date.parse(r.startedAt) < 2 * r.limitS * MS_PER_S);
+    .filter((r) => r.status === RUN_STATUS.RUNNING && Date.now() - Date.parse(r.startedAt) < (2 * r.limitS + (r.waitedS || 0)) * MS_PER_S);
 }
 
 // The folder the clean deletes, and the checkouts whose live writers may be using it.

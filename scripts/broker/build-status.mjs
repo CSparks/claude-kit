@@ -84,6 +84,8 @@ if (isMain(import.meta.url)) {
     process.exit(0);
   }
   const snap = snapshot();
-  console.log(`${formatSnapshot(snap)}\n${brokenLines(readBroken()).join('\n')}`);
+  const { folderHolders } = await import('./build-folder-queue.mjs');
+  const folders = folderHolders().map((h) => `build folder ${h.dir} held by run ${h.run} (pid ${h.pid}, ${age(h.ts)})`);
+  console.log([formatSnapshot(snap), ...folders, ...brokenLines(readBroken())].join('\n'));
   if (process.argv.includes('--audit')) console.log(`\n${formatAudit(auditProjects(snap.budget))}`);
 }

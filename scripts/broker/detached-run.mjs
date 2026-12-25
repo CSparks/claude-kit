@@ -39,7 +39,7 @@
 // never holds the remote connection open inside `git push`.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WRITER_ENV } from '../../hooks/lib/build-wrap.mjs';
@@ -57,7 +57,8 @@ import { waitWindow } from './wait-limits.mjs';
 import { EXIT_QUEUED, NEVER_STARTED_TEXT, QUEUED_ENV, QUEUED_STATUS, WAITING_ENV, neverStarted } from './queue-timeout.mjs';
 import { limitClock } from './run-limit-clock.mjs';
 import { queuedText } from './run-queue-wait.mjs';
-import { readWaiting } from './run-waiting.mjs';
+import { BUILD_STATE, readWaiting, recordBuild } from './run-waiting.mjs';
+import { buildFolders, queueFor } from './build-folder-queue.mjs';
 import { windowEnv } from './run-window.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -158,7 +159,7 @@ export function describeRun(record, tailLines = TAIL_LINES) {
     const queuedSince = readWaiting(waitingDirOf(record)).since;
     const sinceStart = seconds(record.startedAt, new Date().toISOString());
     return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${sinceStart} s, ran ${Math.max(0, sinceStart - (record.waitedS || 0))} s, ${limitText(record)})`,
-      ...(queuedSince ? [queuedText(record, Date.now() - queuedSince)] : []), `  output: ${record.out}`,
+      ...(record.waitingFor ? [`  waiting for ${record.waitingFor} (not counted in the limit)`] : queuedSince ? [queuedText(record, Date.now() - queuedSince)] : []), `  output: ${record.out}`,
       `  its end is one line in ${join(record.root, 'target', 'broker', 'finished.log')} (${record.id} exit<N>|timeout|queued-timeout); read it once with \`builds --result ${record.id}\`.`,
       '  Do not sleep or poll: write your handoff naming this id and the output file, and end; the orchestrator resumes you from that line.'].join('\n');
   }
@@ -196,6 +197,20 @@ function killTree(pid) {
   } catch { /* already gone */ }
 }
 
+// Holds the build folders the command writes (build-folder-queue.mjs), telling `onWait` each new thing it waits for.
+async function takeFolders(record, { onWait }) {
+  const wanted = buildFolders(record.command, record.cwd);
+  if (!wanted.length) return null;
+  const queue = queueFor(wanted, { run: record.id, command: record.command });
+  let told = '';
+  for (let blocked = queue.take(); blocked; blocked = queue.take()) {
+    const text = `build folder ${blocked.dir}, held by run ${blocked.holder.run || '(starting)'}: ${blocked.holder.command || ''}`;
+    if (text !== told) onWait(told = text);
+    await new Promise((done) => setTimeout(done, POLL_MS));
+  }
+  return queue;
+}
+
 // The worker: one command, its output to the record's file, its end written to the record and to finished.log.
 // A stale-incremental link failure (KIT-T500) is recovered once: the failing crate's units are cleared and the command runs again
 // inside the same time limit; the note goes to the output and the record (`recovered`).
@@ -211,7 +226,8 @@ async function work(path) {
     [QUEUED_ENV]: queuedMarker, [WAITING_ENV]: waitingMarker, [MAX_WAIT_ENV]: String(record.limitS), ...windowEnv(record.startedAt, record.windowS),
   };
   const launch = () => spawn(file, args, { cwd: record.cwd, stdio: ['ignore', fd, fd], env, windowsHide: true });
-  let child = launch();
+  let child = null;
+  let folders = null;
   let timedOut = false;
   let recovered = '';
   const clock = limitClock({ limitMs: record.limitS * MS_PER_SECOND, waiting: () => readWaiting(waitingMarker).waiting });
@@ -230,6 +246,7 @@ async function work(path) {
   const end = (commandExit) => {
     clearInterval(timer);
     closeSync(fd);
+    folders?.release();
     rmSync(waitingMarker, { recursive: true, force: true });
     const queued = !timedOut && neverStarted(record.out, queuedMarker);
     const exit = queued ? EXIT_QUEUED : commandExit;
@@ -258,6 +275,21 @@ async function work(path) {
     }
     return end(code);
   };
+  folders = await takeFolders(record, {
+    onWait: (waitingFor) => {
+      recordBuild(waitingMarker, BUILD_STATE.WAITING);
+      record.waitingFor = waitingFor;
+      writeSync(fd, `[builds] waiting for ${waitingFor}\n`);
+      writeRecord(path, record);
+    },
+  });
+  if (record.waitingFor) {
+    rmSync(join(waitingMarker, String(process.pid)), { force: true });
+    delete record.waitingFor;
+    writeSync(fd, `[builds] build folder free after ${clock.waitedS()} s, starting\n`);
+    writeRecord(path, { ...record, waitedS: clock.waitedS() });
+  }
+  child = launch();
   child.on('error', () => end(EXIT.USAGE));
   child.on('exit', (code) => settle(code ?? EXIT.USAGE));
 }
