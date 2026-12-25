@@ -1,0 +1,223 @@
+//! What a shell command says about `claims --release` (hooks/lib/claims-release-match.mjs, KIT-T1288, KIT-T1537). A
+//! command invokes claims when a segment's command word names it, when the script argument of a runtime does, when a
+//! quoted body of a shell launcher or a substitution invokes it, or when a code string or a pipe into a shell holds it.
+
+use std::sync::LazyLock;
+
+use kit_shell::shell_segments::{blind_segments, is_wholly_quoted, segments, shell_of_tool, shell_tokens, unquote_spans, Segment};
+use regex::Regex;
+
+const STAMP_WORDS: [&str; 4] = ["releaseDead", "releaseAgent", "CLAUDE_KIT_CLAIMS_STAMP", "claims-stamps"];
+const INERT_COMMANDS: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
+const WRAPPERS: [&str; 8] = ["env", "sudo", "time", "nohup", "exec", "command", "call", "start"];
+const MORE_WRAPPERS: [&str; 1] = ["xargs"];
+const INTERPRETERS: [&str; 11] =
+    ["bash", "sh", "zsh", "dash", "ksh", "powershell", "pwsh", "cmd", "eval", "builds", "iex"];
+const MORE_INTERPRETERS: [&str; 1] = ["invoke-expression"];
+const RUNTIMES: [&str; 8] = ["node", "nodejs", "bun", "deno", "python", "python3", "py", "perl"];
+const MORE_RUNTIMES: [&str; 1] = ["ruby"];
+const MAX_DEPTH: usize = 3;
+const QUOTE_MARKS: [char; 4] = ['"', '\'', '`', '^'];
+
+fn pattern(source: &str) -> Regex {
+    Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
+}
+
+static SEPARATORS: LazyLock<Regex> = LazyLock::new(|| pattern(r"[\s/.=:,;(){}$<>|&@!*?\[\]]+"));
+static SUBSTITUTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\(|`|[<>]\("));
+static COMMAND_EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\.(?:exe|cmd)$"));
+static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_]\w*="));
+static OPENER: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:\$\(|[(`{]|[<>]\()+"));
+static SUBSTITUTION_BODY: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\(([^)]*)\)|`([^`]*)`"));
+static SINGLE_QUOTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"'[^']*'"));
+static CODE_FLAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^(?:-e|--eval|-p|--print|-c)$"));
+
+fn pieces(token: &str) -> Vec<String> {
+    let word = unquote_spans(token).replace(QUOTE_MARKS, "");
+    [word.replace('\\', "/"), word.replace('\\', "")]
+        .iter()
+        .flat_map(|v| SEPARATORS.split(v).filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>())
+        .collect()
+}
+
+/// The command word of a segment's tokens: its base name, lower case.
+pub fn command_word(tokens: &[String]) -> String {
+    let word = unquote_spans(tokens.first().map_or("", String::as_str)).replace('\\', "/");
+    let base = word.rsplit('/').next().unwrap_or("");
+    COMMAND_EXTENSION.replace(base, "").to_lowercase()
+}
+
+fn names_claims(token: &str) -> bool {
+    pieces(token).iter().any(|w| w.eq_ignore_ascii_case("claims"))
+}
+
+fn is_release_flag(word: &str) -> bool {
+    word.eq_ignore_ascii_case("--release")
+}
+
+fn quoted_body(token: &str) -> Option<&str> {
+    (token.len() >= 2 && is_wholly_quoted(token) && token.contains(char::is_whitespace)).then(|| &token[1..token.len() - 1])
+}
+
+/// The parsed command is one echo/printf/q/t/cap/rem segment with no command substitution: it only prints.
+pub fn prints_only(parts: &[Segment]) -> bool {
+    let [only] = parts else { return false };
+    INERT_COMMANDS.contains(&command_word(&shell_tokens(&only.text)).as_str()) && !SUBSTITUTION.is_match(&only.text)
+}
+
+fn among(word: &str, lists: [&[&str]; 2]) -> bool {
+    lists.iter().any(|list| list.contains(&word))
+}
+
+struct Invocation {
+    tokens: Vec<String>,
+    /// The token that names claims; `None` for a code string or a pipe.
+    at: Option<usize>,
+}
+
+struct Scan<'a> {
+    shell: &'a str,
+    found: Vec<Invocation>,
+}
+
+impl Scan<'_> {
+    fn invocations_at(&mut self, tokens: &[String], start: usize, depth: usize) {
+        let word = |k: usize| -> String {
+            if k == start { OPENER.replace(&tokens[k], "").into_owned() } else { tokens[k].clone() }
+        };
+        let skipped = |token: &str| matches!(token, "" | "&") || ASSIGNMENT.is_match(token);
+        let mut i = start;
+        while i < tokens.len() && skipped(&unquote_spans(&word(i))) {
+            i += 1;
+        }
+        if i >= tokens.len() {
+            return;
+        }
+        let lead = word(i);
+        if names_claims(&lead) {
+            let tokens = (0..tokens.len()).map(word).collect();
+            self.found.push(Invocation { tokens, at: Some(i) });
+            return;
+        }
+        let base = command_word(std::slice::from_ref(&lead));
+        let rest = &tokens[i + 1..];
+        let operand = || rest.iter().position(|t| !t.starts_with('-') && !ASSIGNMENT.is_match(&unquote_spans(t)));
+        if among(&base, [&INTERPRETERS, &MORE_INTERPRETERS]) {
+            let bodies: Vec<&str> = rest.iter().filter_map(|t| quoted_body(t)).collect();
+            if !bodies.is_empty() {
+                for body in bodies {
+                    self.scan(body, depth);
+                }
+            } else if let Some(next) = operand() {
+                self.invocations_at(tokens, i + 1 + next, depth);
+            }
+        } else if among(&base, [&WRAPPERS, &MORE_WRAPPERS]) {
+            if let Some(next) = operand() {
+                self.invocations_at(tokens, i + 1 + next, depth);
+            }
+        } else if among(&base, [&RUNTIMES, &MORE_RUNTIMES]) {
+            if let Some(code) = rest.iter().position(|t| CODE_FLAG.is_match(t)) {
+                if rest[code + 1..].iter().any(|t| names_claims(t)) {
+                    self.found.push(Invocation { tokens: tokens.to_vec(), at: None });
+                }
+                return;
+            }
+            if let Some(script) = rest.iter().position(|t| !t.starts_with('-')) {
+                if names_claims(&rest[script]) {
+                    self.found.push(Invocation { tokens: tokens.to_vec(), at: Some(i + 1 + script) });
+                }
+            }
+        }
+    }
+
+    fn scan(&mut self, text: &str, depth: usize) {
+        if depth >= MAX_DEPTH {
+            return;
+        }
+        let depth = depth + 1;
+        let parsed = segments(text, self.shell);
+        let ambiguous = parsed.ambiguous();
+        let parts = if ambiguous { blind_segments(text) } else { parsed.parts };
+        for segment in &parts {
+            let tokens: Vec<String> = if ambiguous {
+                segment.text.split_whitespace().map(str::to_string).collect()
+            } else {
+                shell_tokens(&segment.text)
+            };
+            let openers = tokens.iter().enumerate().skip(1).filter(|(_, t)| OPENER.is_match(t)).map(|(k, _)| k);
+            for start in std::iter::once(0).chain(openers) {
+                self.invocations_at(&tokens, start, depth);
+            }
+            let unquoted = SINGLE_QUOTED.replace_all(&segment.text, "");
+            for body in SUBSTITUTION_BODY.captures_iter(&unquoted) {
+                self.scan(body.get(1).or_else(|| body.get(2)).map_or("", |m| m.as_str()), depth);
+            }
+            let fed = command_word(&tokens);
+            if segment.after == "|"
+                && among(&fed, [&INTERPRETERS, &MORE_INTERPRETERS]) | among(&fed, [&RUNTIMES, &MORE_RUNTIMES])
+                && text.split_whitespace().any(names_claims)
+            {
+                self.found.push(Invocation { tokens, at: None });
+            }
+        }
+    }
+}
+
+fn invocations(command: &str, shell: &str) -> Vec<Invocation> {
+    let mut scan = Scan { shell, found: Vec::new() };
+    scan.scan(command, 0);
+    scan.found
+}
+
+/// A variable assigned a path that names claims: `S=scripts/claims.mjs; node "$S" --release`.
+fn assigns_claims(tokens: &[String]) -> bool {
+    tokens.iter().any(|t| {
+        let plain = unquote_spans(t);
+        ASSIGNMENT.is_match(&plain) && names_claims(&ASSIGNMENT.replace(&plain, ""))
+    })
+}
+
+/// True when a subagent's command must be refused.
+pub fn names_release(command: &str, tool: &str) -> bool {
+    let shell = shell_of_tool(tool);
+    let parsed = segments(command, shell);
+    let ambiguous = parsed.ambiguous();
+    if !ambiguous && prints_only(&parsed.parts) {
+        return false;
+    }
+    let tokens: Vec<String> = if ambiguous {
+        command.split_whitespace().map(str::to_string).collect()
+    } else {
+        parsed.parts.iter().flat_map(|s| shell_tokens(&s.text)).collect()
+    };
+    let words: Vec<String> = tokens.iter().flat_map(|t| pieces(t)).collect();
+    if words.iter().any(|w| STAMP_WORDS.iter().any(|hard| w.eq_ignore_ascii_case(hard))) {
+        return true;
+    }
+    if !words.iter().any(|w| is_release_flag(w)) {
+        return false;
+    }
+    let found = invocations(command, shell);
+    // Blind segments split inside quotes, so an unpaired line needs the flag in the invocation's own segment.
+    if ambiguous {
+        return found.iter().any(|inv| inv.tokens.iter().flat_map(|t| pieces(t)).any(|w| is_release_flag(&w)));
+    }
+    assigns_claims(&tokens) || !found.is_empty()
+}
+
+/// The agent id the main thread's plain `claims --release <id>` names, or "".
+pub fn release_target(command: &str, tool: &str) -> String {
+    let shell = shell_of_tool(tool);
+    if segments(command, shell).ambiguous() {
+        return String::new();
+    }
+    for invocation in invocations(command, shell) {
+        let Some(at) = invocation.at else { continue };
+        let tokens: Vec<String> = invocation.tokens.iter().map(|t| unquote_spans(t)).collect();
+        let Some(flag) = (at + 1..tokens.len()).find(|&i| is_release_flag(&tokens[i])) else { continue };
+        if let Some(id) = tokens.get(flag + 1).filter(|id| !id.is_empty() && !id.starts_with("--")) {
+            return id.clone();
+        }
+    }
+    String::new()
+}

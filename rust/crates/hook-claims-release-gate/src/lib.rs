@@ -1,0 +1,129 @@
+//! PreToolUse (Bash|PowerShell): `claims --release` is the main thread's verb (hooks/claims-release-gate.mjs,
+//! KIT-T1287). A subagent's release is refused; the main thread's plain call is stamped. A subagent's command that runs
+//! a kit hook entry point is refused too (KIT-T1357).
+//!
+//! A command with no `claims`, `release` or script name in it leaves before any file access.
+
+use std::borrow::Cow;
+
+use hook_core::{Answer, Call, Check, Verdict};
+use kit_store::exclusions::exclude_footer;
+use serde_json::Value;
+
+mod entries;
+mod heredocs;
+mod release_match;
+mod stamp;
+
+use entries::{entry_named, hook_run, spawns_entry, Refused};
+use release_match::{names_release, release_target};
+use stamp::{issue_stamp, stamped_command};
+
+pub const CHECK: &dyn Check = &ClaimsReleaseGate;
+
+pub struct ClaimsReleaseGate;
+
+const CHECK_ID: &str = "claims-release";
+const HOOK_RUN_CHECK: &str = "hook-entry-run";
+
+/// The command lower-cased with the marks a shell drops inside a word taken out, for the first look.
+fn plain(command: &str) -> Cow<'_, str> {
+    let lower = command.to_ascii_lowercase();
+    if !lower.contains(['"', '\'', '`', '^', '\\']) {
+        return Cow::Owned(lower);
+    }
+    Cow::Owned(lower.replace(['"', '\'', '`', '^', '\\'], ""))
+}
+
+fn release_block(transcript: &str) -> String {
+    format!(
+        "\nBLOCKED: `claims --release` is the main thread's verb (KIT-T1287): a subagent cannot declare another agent dead.\nRaise it to the main thread, naming the agent id and why its claims should go.\n{}",
+        exclude_footer(CHECK_ID, transcript)
+    )
+}
+
+fn hook_block(refused: &Refused, command: &str, transcript: &str) -> String {
+    let footer = exclude_footer(HOOK_RUN_CHECK, transcript);
+    match refused {
+        Refused::Unread(part) => format!(
+            "\nBLOCKED: this command could not be read at {part}, so it is refused unjudged (KIT-T1357): a line that may hide a hook run must read whole.\nInstead, write that part plainly. For an exit status end with `echo \"exit=$?\"`; a plain `${{name}}` is read, an indexed or operator form is not.\n{footer}"
+        ),
+        Refused::Runs => {
+            let name = entry_named(command).unwrap_or("<name>.mjs");
+            let test = format!("hooks/{}.test.mjs", name.strip_suffix(".mjs").unwrap_or(name));
+            format!(
+                "\nBLOCKED: this command runs a kit hook entry point (KIT-T1357); only the harness runs hooks.\nInstead, run its test file by name: `node {test} > <scratchpad>/<name>.txt 2>&1`, then Read that file; the test spawns the hook against throwaway state (CLAUDE_KIT_HOLDERS_DIR, CLAUDE_KIT_TURN_STATE). To see a block's text, add an assertion to that test or import the hooks/lib function that builds it (KIT-T1650); to read a gate's verdict on a live call, raise it to the main thread.\nWhy: a hook takes its stdin as the harness's payload, so a subagent that feeds one acts with the harness's authority (a made-up TaskStop releases another agent's claims).\n{footer}"
+            )
+        }
+    }
+}
+
+fn spawn_block(script: &str, transcript: &str) -> String {
+    format!(
+        "\nBLOCKED: this command runs {script}, a script whose code spawns a kit hook entry point (KIT-T1357, KIT-T2018); only the harness and test files run hooks.\nInstead, put the run in the hook's test file (`node hooks/<name>.test.mjs > <scratchpad>/<name>.txt 2>&1`, then Read it), or import the hooks/lib function that builds what you want to measure.\nWhy: a hook takes its stdin as the harness's payload, so a script that feeds one acts with the harness's authority.\n{}",
+        exclude_footer(HOOK_RUN_CHECK, transcript)
+    )
+}
+
+/// Whether the repo takes `check`: adopted and not excluding its own root.
+fn gated(call: &Call, check: &str) -> bool {
+    call.adopted() && !call.excluded(check, &call.root())
+}
+
+fn subagent(call: &Call, command: &str, seen: &str) -> Answer {
+    let tool = call.payload.tool_name();
+    let release = seen.contains("release") || seen.contains("claims");
+    if release && names_release(command, tool) && gated(call, CHECK_ID) {
+        return Answer::refuse(release_block(&call.transcript()));
+    }
+    if seen.contains("mjs") {
+        if let Some(refused) = hook_run(command, tool) {
+            if gated(call, HOOK_RUN_CHECK) {
+                return Answer::refuse(hook_block(&refused, command, &call.transcript()));
+            }
+        }
+    }
+    if seen.contains("js") {
+        let cwd = call.payload.cwd();
+        let cwd = if cwd.is_empty() { &call.cwd } else { cwd };
+        if let Some(script) = spawns_entry(command, tool, cwd) {
+            if gated(call, HOOK_RUN_CHECK) {
+                return Answer::refuse(spawn_block(&script, &call.transcript()));
+            }
+        }
+    }
+    Answer::pass()
+}
+
+impl Check for ClaimsReleaseGate {
+    fn name(&self) -> &'static str {
+        "claims-release-gate"
+    }
+
+    fn check_id(&self) -> &'static str {
+        CHECK_ID
+    }
+
+    fn run(&self, call: &Call) -> Verdict {
+        let command = call.payload.command();
+        let seen = plain(command);
+        if !["release", "claims", "js"].iter().any(|word| seen.contains(word)) {
+            return Ok(Answer::pass());
+        }
+        if !call.agent().is_empty() {
+            return Ok(subagent(call, command, &seen));
+        }
+        if !(seen.contains("release") && seen.contains("claims")) {
+            return Ok(Answer::pass());
+        }
+        let tool = call.payload.tool_name();
+        let id = release_target(command, tool);
+        if id.is_empty() {
+            return Ok(Answer::pass());
+        }
+        let nonce = issue_stamp(&id, &call.env, call.clock.now_ms)?;
+        let mut input = call.payload.tool_input().clone();
+        input.insert("command".into(), Value::String(stamped_command(command, tool, &nonce)));
+        Ok(Answer::pass().change_input(input))
+    }
+}

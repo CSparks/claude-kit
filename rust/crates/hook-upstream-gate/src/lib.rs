@@ -20,6 +20,7 @@ use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded
 use regex::Regex;
 
 mod policy;
+mod target;
 
 use policy::{is_own_slug, leads_submission, policy_token, submissions, without_token, Found, CLAUDE_TRAILER, PUSH};
 

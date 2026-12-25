@@ -1,0 +1,298 @@
+//! The cases of hooks/claims-release-verb.test.mjs and hook-entry-run.test.mjs, run through the JavaScript and the port
+//! in one throwaway repo. `hooks.json` is emptied in this checkout and the hook reads it, so the JavaScript is the
+//! clean export in `rust/target/head-js`. No command here is run.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use hook_claims_release_gate::CHECK;
+use hook_parity::{kit_root, run_rust, Outcome, Side};
+use serde_json::{json, Value};
+
+const SUB: &str = "subAgent1";
+
+fn export(file: &str) -> String {
+    format!("{}/rust/target/head-js/{file}", kit_root().replace('\\', "/"))
+}
+
+fn node(side: &Side, args: &[&str], input: &str) -> Outcome {
+    let mut child = Command::new("node")
+        .args(args)
+        .current_dir(&side.repo)
+        .env_clear()
+        .envs(side.env.iter())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("node");
+    child.stdin.take().expect("stdin").write_all(input.as_bytes()).expect("payload");
+    let done = child.wait_with_output().expect("hook");
+    Outcome {
+        status: done.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&done.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&done.stderr).into_owned(),
+    }
+}
+
+fn payload(side: &Side, agent: &str, tool: &str, command: &str) -> Value {
+    let mut payload = json!({ "session_id": "parity", "cwd": side.repo, "hook_event_name": "PreToolUse",
+        "tool_name": tool, "tool_input": { "command": command } });
+    if !agent.is_empty() {
+        payload["agent_id"] = json!(agent);
+    }
+    payload
+}
+
+fn both(side: &Side, agent: &str, tool: &str, command: &str) -> [Outcome; 2] {
+    let payload = payload(side, agent, tool, command);
+    assert!(std::fs::metadata(export("hooks/claims-release-gate.mjs")).is_ok(), "export HEAD to rust/target/head-js first");
+    [node(side, &[&export("hooks/claims-release-gate.mjs")], &payload.to_string()), run_rust(CHECK, &payload, side)]
+}
+
+/// Both give `status` and the same words.
+fn agree(side: &Side, status: i32, cases: &[&str]) -> Vec<String> {
+    cases
+        .iter()
+        .filter_map(|command| {
+            let [js, rust] = both(side, SUB, "Bash", command);
+            (js.status != status || rust.status != status || js.stderr != rust.stderr || js.stdout != rust.stdout).then(|| {
+                format!("{command:?}: expected {status}, javascript {} / rust {}\n--- js\n{}\n--- rust\n{}", js.status, rust.status, js.stderr, rust.stderr)
+            })
+        })
+        .collect()
+}
+
+fn check(failed: Vec<String>) {
+    assert!(failed.is_empty(), "{} failing case(s):\n{}", failed.len(), failed.join("\n"));
+}
+
+#[test]
+fn a_release_is_judged_as_the_hook_judges_it() {
+    let side = Side::new("claims");
+    let script = format!("{}/scripts/claims.mjs", kit_root().replace('\\', "/"));
+    let quoted = format!("node \"{script}\" --release a55dead0 --reason x");
+    let backslashed = format!("node {} --release a55dead0 --reason x", script.replace('/', "\\"));
+    let imported = format!("node -e \"import('{script}').then((m) => m.releaseDead({{ id: 'a55dead0', reason: 'x' }}))\"");
+    let variable = format!("S={script}; node \"$S\" --release a55dead0 --reason x");
+    let mut failed = agree(
+        &side,
+        2,
+        &[
+            "claims --release a37b9acc2334bdbcb --reason \"x\"",
+            "node scripts/claims.mjs --release abc --reason x",
+            &quoted,
+            "'claims' '--release' a55dead0 --reason x",
+            "cla\"\"ims --release a55dead0 --reason x",
+            &backslashed,
+            "bash -c \"claims --release a55dead0 --reason x\"",
+            "sh -c 'cl\\aims --release a55dead0 --reason x'",
+            "eval \"claims --release a55dead0 --reason x\"",
+            "powershell -Command \"& claims --release a55dead0 --reason x\"",
+            &imported,
+            &variable,
+            "R=--release; claims $R a55dead0 --reason x",
+            "builds --run \"claims --release a55dead0 --reason x\"",
+            "echo $(claims --release a55dead0 --reason x)",
+            "echo \"claims --release a55dead0 --reason x\" | bash",
+            "node -e \"import('hooks/lib/checkout-holder.mjs').then((m) => m.releaseAgent('a55dead0'))\"",
+            "ls /tmp/claude-kit-turnstate/claims-stamps",
+            "claims --release a55dead0 --reason \"it's",
+            "sudo claims --release a55dead0 --reason x",
+            "env X=1 claims --release a55dead0 --reason x",
+            "echo \"$(claims --release a55dead0 --reason x)\" done",
+            "echo \"`claims --release a55dead0 --reason x`\"",
+        ],
+    );
+    failed.extend(agree(
+        &side,
+        0,
+        &[
+            "echo claims",
+            "git status",
+            "q code \"claims --release\"",
+            "t notes KIT-T1288 'claims --release is main thread only'",
+            "cat hooks/lib/agent-claims.mjs",
+            "node hooks/claims-release-verb.test.mjs",
+            "cargo build --release",
+            "node scripts/claims.mjs",
+            "cargo test -p rg-claims --test claims --release",
+            "cargo test --release claims",
+            "cargo test -p rg-claims --release -- claims",
+            "git commit -m \"claims --release is main-thread only\"",
+            "sudo git commit -m \"claims --release\"",
+            "t notes RDG-T1 \"`rg-claims` core: `cargo test --release` passes; claims table\"",
+            "cd rapid-game/rust/core/rg-claims && cargo test --release && t notes X \"claims done\"",
+        ],
+    ));
+    check(failed);
+}
+
+#[test]
+fn the_main_thread_is_stamped_as_the_hook_stamps_it() {
+    let side = Side::new("stamp");
+    let nonce = |text: &str| -> String {
+        let after = text.split("CLAUDE_KIT_CLAIMS_STAMP").nth(1).unwrap_or("");
+        after.chars().skip_while(|c| !c.is_ascii_hexdigit()).take_while(char::is_ascii_hexdigit).collect()
+    };
+    for tool in ["Bash", "PowerShell"] {
+        let ask = "claims --release a55dead0 --reason \"x\"";
+        let [js, rust] = both(&side, "", tool, ask);
+        let (first, second) = (nonce(&js.stdout), nonce(&rust.stdout));
+        assert_eq!((first.len(), second.len()), (32, 32), "{tool}: {} / {}", js.stdout, rust.stdout);
+        let masked = |text: &str, n: &str| serde_json::from_str::<Value>(&text.replace(n, "N")).expect("json");
+        assert_eq!(masked(&js.stdout, &first), masked(&rust.stdout, &second), "{tool}");
+
+        // The stamp the port wrote is the one scripts/claims.mjs consumes, once.
+        let consume = format!(
+            "import('file:///{}').then((m) => console.log(m.consumeStamp('{second}', 'a55dead0'), m.consumeStamp('{second}', 'a55dead0')))",
+            export("hooks/lib/claims-stamp.mjs").trim_start_matches('/')
+        );
+        let read = node(&side, &["--input-type=module", "-e", &consume], "");
+        assert_eq!(read.stdout.trim(), "true false", "{}", read.stderr);
+    }
+    for command in ["claims --list", "cargo test --release claims 123", "cargo test --test claims --release -p rg-claims", "echo claims", "git status"] {
+        let [js, rust] = both(&side, "", "Bash", command);
+        assert_eq!((js.status, js.stdout.as_str()), (0, ""), "{command}");
+        assert_eq!((rust.status, rust.stdout.as_str()), (0, ""), "{command}");
+    }
+}
+
+#[test]
+fn a_hook_run_is_judged_as_the_hook_judges_it() {
+    let side = Side::new("entry");
+    let mut failed = agree(
+        &side,
+        2,
+        &[
+            "echo '{\"tool_name\":\"TaskStop\"}' | node hooks/agent-roster.mjs",
+            "node \"C:/Users/x/.claude/claude-kit-runtime/current/hooks/compat-run.mjs\" agent-roster.mjs < p.json",
+            "CLAUDE_PLUGIN_ROOT=x node hooks/compat-run.mjs agent-roster.mjs < p.json",
+            "node D:\\kit\\hooks\\dispatch-guard.mjs < p.json",
+            "node.exe hooks/flush.mjs < p.json",
+            "node hooks/commit-gate.mjs < p.json",
+            "node hooks/shell-checks.mjs < p.json",
+            "node hooks/agent-r\\oster.mjs < p.json",
+            "bash -c \"node hooks/agent-roster.mjs < p.json\"",
+            "builds --run \"node hooks/flush.mjs\"",
+            "node -e \"import('./hooks/agent-roster.mjs')\"",
+            "node --import ./hooks/agent-roster.mjs x.mjs",
+            "./hooks/agent-roster.mjs < p.json",
+            "cd D:/dev/kit && node hooks/agent-roster.mjs < p.json",
+            "node hooks/code-graph.mjs < p.json",
+            "cd hooks && node agent-roster.mjs < p.json",
+            "node hooks/dispatch-guard.mjs",
+            "node --check hooks/dispatch-guard.mjs && node hooks/dispatch-guard.mjs",
+            "echo x | node --check hooks/dispatch-guard.mjs",
+            "node --check hooks/dispatch-guard.mjs < p.json",
+            "node --check hooks/dispatch-guard.mjs hooks/flush.mjs",
+            "CLAUDE_PLUGIN_ROOT=x node --check hooks/dispatch-guard.mjs",
+            "node --check --import ./hooks/agent-roster.mjs hooks/dispatch-guard.mjs",
+            "node --check -e \"import('./hooks/dispatch-guard.mjs')\"",
+            "node -c hooks/dispatch-guard.mjs",
+            "bash -c \"node --check hooks/dispatch-guard.mjs\"",
+            "t notes KIT-T1 \"a note\" | node hooks/agent-roster.mjs",
+            "t notes KIT-T1 \"orient.mjs runs; flush.mjs too\" | node hooks/agent-roster.mjs",
+            "t notes KIT-T1 \"$(node hooks/agent-roster.mjs < p.json)\"",
+            "cap bug \"seen: `node hooks/flush.mjs < p.json`\" --project claude-kit",
+            "echo $(node hooks/agent-roster.mjs < p.json)",
+            "cat <(node hooks/agent-roster.mjs < p.json)",
+            "tee >(node hooks/flush.mjs) < p.json",
+            "t notes KIT-T1 \"$(cat <(node hooks/orient.mjs < p.json))\"",
+            "node hooks/flush.mjs; echo ${X[0]}",
+            "node - <<'EOF'\nimport { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs'], { input: '{}' });\nEOF",
+            "cat > target/p.mjs <<'EOF'\nimport { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs']);\nEOF\nnode target/p.mjs",
+            "node <<'EOF'\nawait import('./hooks/agent-roster.mjs');\nEOF",
+            "node hooks/agent-roster.mjs <<'EOF'\n{}\nEOF",
+            "node - <<'EOF'\nconsole.log(1);\nEOF\nnode hooks/flush.mjs < p.json",
+            "cat > target/x.mjs <<'EOF'\nnode hooks/agent-roster.mjs < p.json\nEOF\nbash target/x.mjs",
+            "cat <<'EOF' | bash\nnode hooks/agent-roster.mjs < p.json\nEOF",
+            "bash <<'EOF'\nnode hooks/agent-roster.mjs < p.json\nEOF",
+        ],
+    );
+    // Both refuse; the JavaScript says it could not read the line, the port names the run it found.
+    for command in [
+        "node - <<EOF\nconsole.log('$(node hooks/orient.mjs < p.json)');\nEOF",
+        "t notes KIT-T1 \"count: $(wc -l <<< \"$(node hooks/orient.mjs < p.json)\")\"",
+    ] {
+        let [js, rust] = both(&side, SUB, "Bash", command);
+        assert_eq!((js.status, rust.status), (2, 2), "{command}");
+    }
+    let [js, rust] = both(&side, SUB, "PowerShell", "Get-Content p.json | node hooks\\agent-roster.mjs");
+    assert_eq!((js.status, &js.stderr), (rust.status, &rust.stderr));
+    assert_eq!(rust.status, 2);
+    failed.extend(agree(
+        &side,
+        0,
+        &[
+            "node hooks/agent-roster.test.mjs",
+            "node hooks/agent-roster.test.mjs > out.txt 2>&1",
+            "node hooks/agent-roster.test.mjs > out.txt 2>&1; echo \"exit=$?\"",
+            "cd D:/dev/kit && timeout 170 node hooks/agent-roster.test.mjs 2>&1 | grep -E 'FAIL|passed|not ok'",
+            "git add -- hooks/agent-roster.mjs hooks/flush.mjs",
+            "git diff -- hooks/dispatch-guard.mjs",
+            "q code \"node hooks/agent-roster.mjs\"",
+            "echo node hooks/agent-roster.mjs",
+            "node scripts/code-graph.mjs --query importers-of hooks/agent-roster.mjs",
+            "wc -l hooks/agent-roster.mjs",
+            "npm run publish:runtime",
+            "node --check hooks/dispatch-guard.mjs",
+            "node --check \"D:/dev/kit/hooks/agent-roster.mjs\"",
+            "node.exe --check hooks\\flush.mjs",
+            "t notes KIT-T2016 \"Registration: orient.mjs has no matcher; gate-digest.mjs has matcher compact.\" 2>&1 | tail -1",
+            "cap bug \"the gate refused: node hooks/agent-roster.mjs < p.json was only quoted text\" --project claude-kit",
+            "t notes KIT-T2022 'the gap: $(node hooks/agent-roster.mjs < p.json) inside a quoted note'",
+            "t notes KIT-T2022 \"the gap: \\$(node hooks/agent-roster.mjs < p.json) inside a quoted note\"",
+            "t notes KIT-T1 \"orient.mjs is $(wc -l < hooks/orient.mjs) lines; gate-digest.mjs runs on compact\"",
+            "t notes KIT-T1 \"tests: $(node hooks/orient.test.mjs 2>&1 | tail -1)\"",
+            "diff <(git show HEAD:hooks/orient.mjs) hooks/orient.mjs",
+            "tee >(wc -l) < hooks/flush.mjs",
+            "t notes KIT-T2029 'the gap: tee >(node hooks/flush.mjs) was not refused'",
+            "echo the form \\<\\(node hooks/agent-roster.mjs\\) is a process substitution",
+            "node - <<'EOF'\nconsole.log(1 + 2);\nEOF",
+            "node <<'EOF'\nconst hooks = ['orient.mjs', 'flush.mjs'];\nconsole.log(hooks.length);\nEOF",
+            "node <<'EOF'\nimport { readFileSync } from 'node:fs';\nconsole.log(readFileSync('hooks/orient.mjs', 'utf8').length);\nEOF",
+            "cat > target/count.mjs <<'EOF'\nconsole.log('plan');\nEOF\nnode target/count.mjs",
+            "python - <<'EOF'\nprint(1 + 2)\nEOF",
+            "node - <<EOF\nconsole.log(1);\nEOF",
+            "node - <<'EOF'\nconsole.log(1);\nEOF\ngit status --short",
+        ],
+    ));
+    check(failed);
+    // The main thread may run a hook by hand.
+    let [js, rust] = both(&side, "", "Bash", "node hooks/dispatch-guard.mjs < p.json");
+    assert_eq!((js.status, rust.status), (0, 0));
+}
+
+#[test]
+fn a_scratch_probe_is_judged_as_the_hook_judges_it() {
+    let side = Side::new("probe");
+    let probe = |name: &str, body: &str| {
+        side.write(&format!("repo/target/probe/{name}"), body);
+        format!("node target/probe/{name}")
+    };
+    let spawns = probe("spawns.mjs", "import { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs'], { input: '{}' });\n");
+    let apart = probe("apart.mjs", "import { spawnSync } from 'node:child_process';\nconst HOOKS = 'D:/kit/hooks';\nconst run = (n) => spawnSync('node', [`${HOOKS}/${n}`]);\nrun('gate-digest.mjs');\n");
+    let harness = probe("harness.mjs", "import { hook } from '../../hooks/test-harness.mjs';\nhook('orient.mjs', {}, '.');\n");
+    let runner = probe("runner.mjs", "import { spawnSync } from 'node:child_process';\nfor (const n of ['orient']) spawnSync('node', [`hooks/${n}.test.mjs`]);\n");
+    let measure = probe("measure.mjs", "import { fitOrientation } from '../../hooks/lib/orient-budget.mjs';\nfitOrientation('x');\n");
+    let mut failed = agree(&side, 2, &[&spawns, &apart, &harness]);
+    failed.extend(agree(&side, 0, &[&runner, &measure]));
+    check(failed);
+}
+
+/// Where the port is meant to answer otherwise: lines the JavaScript refused because its reader could not read them,
+/// which the port reads, or which name no script at all.
+#[test]
+fn an_unreadable_line_that_runs_no_hook_passes_here() {
+    let side = Side::new("unread");
+    for command in [
+        "node hooks/agent-roster.test.mjs; echo \"exit=${PIPESTATUS[0]}\"",
+        "echo \"abc",
+        "ls # list",
+        "cat > target/plan.txt <<EOF\nit's\nEOF\necho $(date)",
+    ] {
+        let [js, rust] = both(&side, SUB, "Bash", command);
+        assert_eq!((js.status, rust.status), (2, 0), "{command:?}\n{}\n{}", js.stderr, rust.stderr);
+    }
+}
