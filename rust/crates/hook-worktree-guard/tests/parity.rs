@@ -44,7 +44,15 @@ fn the_port_answers_as_the_hook_does() {
         });
         assert_eq!(report.javascript.status, status, "{folder} {command}: {}", report.javascript.stderr);
         warned += usize::from(report.javascript.stderr.contains("WARNING: mutating"));
-        report.assert_passes();
+        if status == 0 {
+            report.assert_passes();
+            continue;
+        }
+        // The refusal differs on purpose in what it advises: the JavaScript names a command the destructive gate refuses.
+        assert_eq!(report.rust.status, status, "{folder} {command}: {}", report.rust.stderr);
+        let said = &report.rust.stderr;
+        assert!(said.contains("KIT-T233") && said.contains("git commit -am \"wip: baseline [no-log: baseline]\""), "{said}");
+        assert!(!said.contains("git checkout"), "{said}");
     }
     assert!(warned > 0, "a drifted commit is warned of");
 }

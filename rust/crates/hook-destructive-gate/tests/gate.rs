@@ -288,6 +288,15 @@ fn text_that_names_a_listed_command_passes_and_so_does_a_line_that_cannot_be_rea
     ]);
 }
 
+/// The advice of the worktree guard's refusal of `git stash`, over uncommitted files.
+#[test]
+fn what_the_worktree_guard_advises_passes() {
+    let project = Project::new();
+    project.temp.write("repo/src/a.rs", "changed\n");
+    project.passed(&["git show HEAD:src/a.rs", "git commit -am \"wip: baseline [no-log: baseline]\"", "git reset --soft HEAD~1"]);
+    project.refused(&["git diff > /tmp/baseline.patch && git checkout -- ."]);
+}
+
 #[test]
 fn a_repo_without_the_work_store_is_left_alone() {
     let project = Project::new();

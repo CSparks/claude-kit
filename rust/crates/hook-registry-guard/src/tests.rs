@@ -41,6 +41,51 @@ fn a_plain_read_and_other_text_of_the_same_shape_pass() {
 }
 
 #[test]
+fn a_read_behind_a_word_of_the_shell_passes_and_a_write_there_does_not() {
+    let r = "~/.claude/claude-kit-projects.json";
+    for command in [
+        format!("if [ -f {r} ]; then cat {r}; fi"),
+        format!("while ! test -f {r}; do sleep 1; done"),
+        format!("time cat {r}"),
+        format!("(cat {r})"),
+        format!("KEY=1 cat {r}"),
+        format!("cp {r} /tmp/x"),
+        format!("cp -p {r} backup.json"),
+        format!("diff {r} other.json"),
+        format!("cmp {r} other.json"),
+        format!("file {r}"),
+        format!("python -m json.tool {r}"),
+    ] {
+        assert!(!writes_registry(&command, "bash"), "refused: {command}");
+    }
+    for command in [
+        format!("if [ -f {r} ]; then rm {r}; fi"),
+        format!("(rm {r})"),
+        format!("time cp x.json {r}"),
+        format!("cp a.json b.json {r}"),
+        format!("cp -t ~/.claude x/claude-kit-projects.json"),
+        format!("cp {r} {r}"),
+        format!("cp {r}"),
+        format!("python -m json.tool x.json {r}"),
+        format!("python -c \"open('claude-kit-projects.json','w')\""),
+        format!("F={r} rm x"),
+    ] {
+        assert!(writes_registry(&command, "bash"), "passed: {command}");
+    }
+    for (command, writes) in [
+        (format!("$r = Get-Content {r} | ConvertFrom-Json"), false),
+        (format!("$r=Get-Content {r}"), false),
+        (format!("Copy-Item {r} C:\\tmp\\x.json"), false),
+        (format!("$r = '{r}'; Set-Content $r '{{}}'"), true),
+        (format!("$r = Remove-Item {r}"), true),
+        (format!("Copy-Item x.json {r}"), true),
+        (format!("Copy-Item -Destination {r} x.json"), true),
+    ] {
+        assert_eq!(writes_registry(&command, "powershell"), writes, "{command}");
+    }
+}
+
+#[test]
 fn the_edit_tools_are_judged_by_the_file_name() {
     assert!(call("Write", json!({ "file_path": FILE, "content": "" })).run(CHECK).expect("verdict").is_refusal());
     assert!(!call("Write", json!({ "file_path": "a.json", "content": "claude-kit-projects.json" })).run(CHECK).expect("verdict").is_refusal());

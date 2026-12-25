@@ -1,84 +1,87 @@
-//! The package names an install command adds, read from its text.
+//! The package names an install command adds. The line is split as the shell splits it, so only the words of the install
+//! itself are read. A line whose quoting cannot be resolved adds none.
 
 use std::sync::LazyLock;
 
-use kit_base::jstext::{self, SPACE_CLASS};
+use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
+use kit_shell::shell_lexer::{words, LexOptions};
+use kit_shell::shell_segments::segments;
 use regex::Regex;
 
-/// pnpm options whose value is the next word, skipped after `pnpm install` and `pnpm i` so it is no package.
-const PNPM_VALUE_OPTIONS: [&str; 7] = ["--filter", "-F", "--dir", "-C", "--prefix", "--store-dir", "--reporter"];
-
-fn pattern(source: &str) -> Regex {
-    let source = source.replace(r"\s", &format!("[{SPACE_CLASS}]")).replace(r"\b", r"(?-u:\b)");
-    Regex::new(&source).expect("a fixed pattern")
+/// A package manager: the words that add a package, and the options whose value is the next word.
+struct Manager {
+    name: &'static str,
+    adds: &'static [&'static str],
+    takes_value: &'static [&'static str],
 }
 
-static NPM_ADD: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"\bnpm\s+(?:install|i|add)\b|\byarn\s+add\b|\bpnpm\s+(?:add|(?P<pnpm_install>install|i))\b"));
-static CARGO_ADD: LazyLock<Regex> = LazyLock::new(|| pattern(r"\bcargo\s+add\b"));
+const NPM: &[Manager] = &[
+    Manager {
+        name: "npm",
+        adds: &["install", "i", "add"],
+        takes_value: &["--prefix", "-C", "-w", "--workspace", "--registry", "--tag", "--omit", "--include", "--cache", "--loglevel"],
+    },
+    Manager { name: "yarn", adds: &["add"], takes_value: &["--registry", "--cwd", "--cache-folder", "--modules-folder"] },
+    Manager {
+        name: "pnpm",
+        adds: &["add", "install", "i"],
+        takes_value: &["--filter", "-F", "--dir", "-C", "--prefix", "--store-dir", "--reporter", "--registry"],
+    },
+];
+const CARGO: &[Manager] = &[Manager {
+    name: "cargo",
+    adds: &["add"],
+    takes_value: &[
+        "--features", "-F", "-p", "--package", "--manifest-path", "--rename", "--path", "--git", "--branch", "--tag", "--rev", "--registry",
+        "--target", "--config", "--color",
+    ],
+}];
+
 static SCOPED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(@[^/]+/[^@]+)").expect("a fixed pattern"));
 
-/// The parts of a command chain, split at `&&` and `;`.
-fn segments(command: &str) -> impl Iterator<Item = &str> {
-    command.split("&&").flat_map(|part| part.split(';')).map(jstext::trim).filter(|part| !part.is_empty())
+/// The words an add command of one of `managers` names, options and their values left out.
+fn added(command: &str, shell: &str, managers: &[Manager]) -> Vec<String> {
+    if !managers.iter().any(|manager| command.contains(manager.name)) {
+        return Vec::new();
+    }
+    let split = segments(command, shell);
+    if split.ambiguous() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for part in &split.parts {
+        let tokens = words(&part.text, LexOptions::shell(shell));
+        let values: Vec<&str> = tokens.iter().filter(|t| !t.redirect && t.raw != "{").map(|t| t.value.as_str()).collect();
+        let Some(at) = command_word_index(&values, &WalkOptions::default()) else { continue };
+        let name = command_name(values[at]);
+        let Some(manager) = managers.iter().find(|m| name.eq_ignore_ascii_case(m.name)) else { continue };
+        let mut args = values[at + 1..].iter();
+        let mut operands = Vec::new();
+        while let Some(word) = args.next() {
+            if manager.takes_value.contains(word) {
+                args.next();
+            } else if !word.starts_with(['-', '+']) {
+                operands.push(*word);
+            }
+        }
+        if operands.first().is_some_and(|verb| manager.adds.contains(verb)) {
+            let named = operands[1..].iter().filter(|word| !word.starts_with(['.', '/']) && !word.contains("://"));
+            found.extend(named.map(|word| word.to_string()));
+        }
+    }
+    found
 }
 
 /// What `npm install`, `npm i`, `npm add`, `yarn add`, `pnpm add`, `pnpm install` and `pnpm i` name, each with the
 /// version asked for. An alias is named by its target.
-pub fn npm_packages(command: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for segment in segments(command) {
-        let Some(verb) = NPM_ADD.captures(segment) else { continue };
-        let whole = verb.get(0).expect("a match has its whole");
-        let mut words = tokenize(&segment[whole.end()..]).into_iter();
-        while let Some(word) = words.next() {
-            if verb.name("pnpm_install").is_some() && PNPM_VALUE_OPTIONS.contains(&word.as_str()) {
-                words.next();
-                continue;
-            }
-            if word.starts_with('-') || word.starts_with('.') || word.starts_with('/') || word.contains("://") {
-                continue;
-            }
-            // `<alias>@npm:<target>` installs the target, whatever it is called.
-            found.extend(spec(word.rsplit("npm:").next().unwrap_or(&word)));
-        }
-    }
-    found
+pub fn npm_packages(command: &str, shell: &str) -> Vec<String> {
+    // `<alias>@npm:<target>` installs the target, whatever it is called.
+    added(command, shell, NPM).iter().filter_map(|word| spec(word.rsplit("npm:").next().unwrap_or(word))).collect()
 }
 
 /// What `cargo add` names, each with the version asked for.
-pub fn cargo_packages(command: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for segment in segments(command) {
-        let Some(verb) = CARGO_ADD.find(segment) else { continue };
-        let words = tokenize(&segment[verb.end()..]);
-        found.extend(words.iter().filter(|word| !word.starts_with('-')).filter_map(|word| spec(word)));
-    }
-    found
-}
-
-/// Words split at whitespace, a quoted span joining its word without the quotes.
-fn tokenize(text: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut word = String::new();
-    let mut quote = None;
-    for c in text.chars() {
-        match quote {
-            Some(open) if c == open => quote = None,
-            Some(_) => word.push(c),
-            None if c == '"' || c == '\'' => quote = Some(c),
-            None if jstext::is_space(c) => {
-                if !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
-            }
-            None => word.push(c),
-        }
-    }
-    if !word.is_empty() {
-        words.push(word);
-    }
-    words
+pub fn cargo_packages(command: &str, shell: &str) -> Vec<String> {
+    added(command, shell, CARGO).iter().filter_map(|word| spec(word)).collect()
 }
 
 /// `foo@1.2.3` or `@scope/pkg`; `None` for a word that names no package.

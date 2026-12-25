@@ -18,6 +18,8 @@ pub const CHECK: &dyn Check = &WorktreeGuard;
 
 pub struct WorktreeGuard;
 
+/// What the refusal advises. The destructive gate and the commit gate let it through; their tests hold this text.
+const WIP_COMMIT: &str = "git commit -am \"wip: baseline [no-log: baseline]\"";
 const MUTATING: [&str; 10] = ["commit", "merge", "push", "rebase", "reset", "checkout", "switch", "cherry-pick", "am", "revert"];
 
 fn pattern(source: &str) -> Regex {
@@ -45,8 +47,8 @@ fn stash_refusal(command: &str, transcript: &str) -> String {
         "refs/stash lives in the COMMON git dir, so every worktree shares ONE stash stack.",
         "A parallel agent's pop/drop can apply or destroy YOUR entry (and a long-lived stash",
         "on the main checkout can be popped into a worktree). Use a private baseline instead:",
-        "  git diff > /tmp/baseline.patch && git checkout -- .   # then `git apply` to restore",
-        "  git commit -am \"wip: baseline\"                        # a WIP commit on this branch",
+        "  git show HEAD:<path>                                      # the text before your change",
+        &format!("  {WIP_COMMIT}   # then `git reset --soft HEAD~1` takes it back up"),
         "",
         "Deliberate, logged escape: include [allow-stash: <reason>] in the command, or set",
         "CLAUDE_KIT_ALLOW_STASH=1.",

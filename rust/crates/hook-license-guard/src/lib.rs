@@ -9,6 +9,7 @@ use hook_core::{Answer, Call, Check, CheckError, Verdict};
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::{jstext, paths};
+use kit_shell::shell_segments::shell_of_tool;
 use kit_store::exclusions::exclude_footer;
 use regex::Regex;
 use serde_json::Value;
@@ -52,8 +53,9 @@ pub fn judge(call: &Call, registry: &dyn Registry) -> Verdict {
     if command.is_empty() || escaped(call, command) {
         return Ok(Answer::pass());
     }
-    let npm = npm_packages(command);
-    let cargo = cargo_packages(command);
+    let shell = shell_of_tool(call.payload.tool_name());
+    let npm = npm_packages(command, shell);
+    let cargo = cargo_packages(command, shell);
     if (npm.is_empty() && cargo.is_empty()) || !judged_here(call) {
         return Ok(Answer::pass());
     }

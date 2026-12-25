@@ -4,9 +4,17 @@ use std::cell::RefCell;
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::{Answer, Call};
-use hook_license_guard::{cargo_packages, judge, npm_packages, Live, Registry, Reply, CHECK};
+use hook_license_guard::{judge, Live, Registry, Reply, CHECK};
 use kit_base::{exec, Env};
 use serde_json::{json, Value};
+
+fn npm_packages(command: &str) -> Vec<String> {
+    hook_license_guard::npm_packages(command, "bash")
+}
+
+fn cargo_packages(command: &str) -> Vec<String> {
+    hook_license_guard::cargo_packages(command, "bash")
+}
 
 /// Answers by package name, and records who was asked.
 #[derive(Default)]
@@ -119,7 +127,40 @@ fn package_names_are_read_as_the_javascript_reads_them() {
     assert_eq!(npm_packages("pnpm i e && pnpm install --filter web f"), ["e", "f"]);
     assert_eq!(npm_packages("npm\u{a0}install g"), ["g"]);
     assert_eq!(npm_packages("xnpm install h"), Vec::<String>::new());
-    assert_eq!(cargo_packages("cargo add serde@1 --features derive; cargo build"), ["serde@1", "derive"]);
+    assert_eq!(cargo_packages("cargo add serde@1 --features derive; cargo build"), ["serde@1"]);
+}
+
+#[test]
+fn only_the_packages_of_an_install_command_are_read() {
+    let none = Vec::<String>::new();
+    for command in [
+        "npm install lodash 2>&1 | tail -20",
+        "npm install lodash > log.txt",
+        "npm install --prefix web lodash",
+        "npm i -w web --registry https://r.test lodash",
+        "npm install lodash\ncargo build",
+        "cd web && sudo npm install lodash || echo failed",
+        "(cd web && npm install lodash)",
+        "CI=1 npm.cmd install lodash # gate npm install of new packages",
+        "npm --prefix web install lodash",
+        "time npm install lodash",
+        "if true; then npm install lodash; fi",
+    ] {
+        assert_eq!(npm_packages(command), ["lodash"], "{command}");
+    }
+    for command in [
+        "git commit -m \"gate npm install of new packages\"",
+        "echo npm install x",
+        "grep -rn 'cargo add' docs",
+        "cat > notes.md <<'EOF'\nnpm install x\nEOF",
+        "npm run add x",
+    ] {
+        assert_eq!((npm_packages(command), cargo_packages(command)), (none.clone(), none.clone()), "{command}");
+    }
+    for command in ["cargo add serde --features derive -p my-crate", "cargo add -F derive --package=my-crate serde", "cargo +nightly add serde --rename s"] {
+        assert_eq!(cargo_packages(command), ["serde"], "{command}");
+    }
+    assert_eq!(cargo_packages("cargo add --path ../local"), none);
 }
 
 #[test]
