@@ -1,17 +1,16 @@
 //! Whether the turn routed the request (hooks/lib/request-routing.mjs and the stores): a command that writes the work
 //! store, a dispatch carrying his words, or an item of a capture store changed since he typed it.
 
-use std::path::Path;
 use std::sync::LazyLock;
 
 use hook_core::Call;
+use hook_reply_rules::stop::or_empty;
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jspath::{self, Style};
 use kit_shell::command_leads::command_leads;
-use kit_store::cache::{is_indexed, project_items, Query, Unavailable};
+use kit_store::cache::{project_items, Query, Unavailable};
 use kit_store::questions::q_framework::framework_stores;
 use kit_store::registry::{project_ai_dirs, read_registry, registry_path};
-use kit_store::tickets::id_utils::read_id_config;
 use regex::Regex;
 
 const ROUTING_VERBS: [&str; 10] = ["new", "request", "note", "notes", "epic", "question", "comment", "criterion", "decide", "triage"];
@@ -92,15 +91,7 @@ pub fn by_dispatch(prompts: &[String], asked: &str) -> bool {
 }
 
 fn changed_since(call: &Call, root: &str, stores: &[&str], since_ms: i64) -> Result<bool, Unavailable> {
-    let items = match project_items(&call.env, root, Query { stores, ..Query::default() }) {
-        Ok(items) => items,
-        // A database that answers and holds no file of the project says it has no items, which is no capture.
-        Err(why) => {
-            let ai = jspath::join(Style::native(), &[root, ".ai"]);
-            let scope = read_id_config(Path::new(&ai)).key;
-            return if is_indexed(&call.env, &scope) == Ok(false) { Ok(false) } else { Err(why) };
-        }
-    };
+    let items = or_empty(&call.env, root, project_items(&call.env, root, Query { stores, ..Query::default() }))?;
     let oldest = (since_ms - CLOCK_SKEW_MS) as f64;
     Ok(items.iter().any(|(item, _)| {
         // The files directly in a store: what moved into a folder below it was not written there as a capture.

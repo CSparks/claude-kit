@@ -3,13 +3,11 @@
 //! this starts git, on the rare stop that landed work.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
 
 use hook_core::Call;
 use hook_reply_rules::landed_commits::CODE;
-use kit_base::jspath::{self, Style};
-use kit_store::cache::{is_indexed, project_items, Query, Unavailable};
-use kit_store::tickets::id_utils::read_id_config;
+use hook_reply_rules::stop::or_empty;
+use kit_store::cache::{project_items, Query, Unavailable};
 use regex::Regex;
 
 use crate::evidence::{changes_member, cites, lines_of, own_paths, version_bump_only, Hubs};
@@ -34,14 +32,7 @@ fn urgent(priority: &str, title: &str) -> bool {
 
 /// The ticket files that can be an open, urgent bug, by what the database holds of them.
 fn candidates(call: &Call, root: &str) -> Result<Vec<String>, Unavailable> {
-    let items = match project_items(&call.env, root, Query { stores: &["tickets"], ..Query::default() }) {
-        Ok(items) => items,
-        // A database that answers and holds no file of the project says it has no items.
-        Err(why) => {
-            let scope = read_id_config(Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key;
-            return if is_indexed(&call.env, &scope) == Ok(false) { Ok(Vec::new()) } else { Err(why) };
-        }
-    };
+    let items = or_empty(&call.env, root, project_items(&call.env, root, Query { stores: &["tickets"], ..Query::default() }))?;
     Ok(items
         .into_iter()
         .filter(|(item, _)| {

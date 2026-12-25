@@ -5,13 +5,11 @@ mod routed;
 mod signal;
 
 use hook_core::{Answer, Call, Check, Verdict};
-use hook_reply_rules::stop::{digest, field, set};
-use kit_base::gate_dry_flag::is_gate_dry_run;
-use kit_base::{jstext, Env};
+use hook_reply_rules::stop::{digest, field, set, turn_store};
+use kit_base::jstext;
 use kit_store::cache::say_once;
 use kit_store::config::load_capture_config;
 use kit_store::exclusions::{exclude_footer, path_excluded};
-use kit_store::turn_state::{state_dir, TurnStore};
 use serde_json::{json, Value};
 
 pub const CHECK: &dyn Check = &RequestGate;
@@ -28,17 +26,6 @@ pub struct RequestGate;
 
 fn keys(state: &Value) -> Vec<String> {
     state["keys"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
-}
-
-/// The user's id as the JavaScript names the state folder after it; none on Windows.
-fn user_id(env: &Env) -> Option<u32> {
-    #[cfg(unix)]
-    return std::fs::metadata(env.home_dir()).ok().map(|home| std::os::unix::fs::MetadataExt::uid(&home));
-    #[cfg(not(unix))]
-    {
-        let _ = env;
-        None
-    }
 }
 
 fn units(text: &str, most: usize) -> String {
@@ -65,8 +52,7 @@ impl Check for RequestGate {
             return Ok(Answer::pass());
         }
         let turn = digest(call).map(|digest| asked::asked(&digest)).unwrap_or_default();
-        let uid = user_id(&call.env);
-        let turns = TurnStore { dir: state_dir(&call.env, uid), uid, dry_run: is_gate_dry_run(&call.env) };
+        let turns = turn_store(call);
         let snapshot = turns.read(&root, PROMPT_SLOT).unwrap_or_default();
         let kept_prompt = snapshot["prompt"].as_str().filter(|p| !asked::is_harness_prompt(p)).unwrap_or("");
         let prompt = if turn.prompt.is_empty() { kept_prompt.to_string() } else { turn.prompt.clone() };

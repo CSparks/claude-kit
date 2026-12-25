@@ -24,6 +24,7 @@ pub mod prose_ask_rewording;
 pub mod question_audits;
 pub mod quiet_advice;
 pub mod receipt_lines;
+pub mod reflog;
 pub mod red_by_design_match;
 pub mod red_test_report;
 pub mod stop;

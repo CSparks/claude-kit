@@ -4,7 +4,6 @@
 mod bugs;
 mod evidence;
 mod handoff;
-mod reflog;
 
 use std::sync::LazyLock;
 
@@ -13,14 +12,13 @@ use hook_reply_rules::announced_landings::{named_in_reply, unannounced};
 use hook_reply_rules::landed_commits::{is_pushed, landed_this_turn, Commit, LAND_SLOT, TURN_SKEW_MS};
 use hook_reply_rules::open_bug_handover::{has_uat_line, still_blocking, Blocking, Bug, UAT_LEADS};
 use hook_reply_rules::receipt_lines::{commit_line, FILL_LINE};
-use hook_reply_rules::stop::{digest, field, set};
+use hook_reply_rules::reflog;
+use hook_reply_rules::stop::{digest, field, set, turn_store};
 use hook_reply_rules::turn_transcript::turn_start_of;
 use kit_base::jstext;
 use kit_store::block_triage::triage_footer;
-use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_store::cache::{say_once, Unavailable};
 use kit_store::git_state::remote_commit_url;
-use kit_store::turn_state::{state_dir, TurnStore};
 use regex::Regex;
 use serde_json::json;
 
@@ -166,8 +164,7 @@ impl Check for LandAlert {
         }
         let head = call.head();
         let pushed = is_pushed(&root, &call.env);
-        let uid = user_id(&call.env);
-        let turns = TurnStore { dir: state_dir(&call.env, uid), uid, dry_run: is_gate_dry_run(&call.env) };
+        let turns = turn_store(call);
         let marker = format!("{head}:{}", if pushed { "pushed" } else { "local" });
         if turns.read(&root, LAND_SLOT).is_some_and(|state| state["alerted"] == marker.as_str()) {
             return Ok(Answer::pass());
@@ -197,16 +194,5 @@ impl Check for LandAlert {
         }
         let alert = Alert { root: &root, landed: &landed, pushed, has_landing, has_test, bugs: &bugs };
         Ok(Answer::refuse(format!("{}{}", render(call, &alert), triage_footer(&call.transcript()))).note(&said))
-    }
-}
-
-/// The user's id as the JavaScript names the state folder after it; none on Windows.
-fn user_id(env: &kit_base::Env) -> Option<u32> {
-    #[cfg(unix)]
-    return std::fs::metadata(env.home_dir()).ok().map(|home| std::os::unix::fs::MetadataExt::uid(&home));
-    #[cfg(not(unix))]
-    {
-        let _ = env;
-        None
     }
 }
