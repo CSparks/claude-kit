@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 kit-base.workspace = true
 kit-shell.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 hook-core = { path = "../hook-core" }

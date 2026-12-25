@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
-use kit_base::exec::node_cli;
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
+use serde_json::Value;
 
 static FOUND: LazyLock<Mutex<HashMap<(String, String), String>>> = LazyLock::new(Mutex::default);
 
@@ -35,33 +35,41 @@ pub fn find(name: &str, env: &Env) -> Option<String> {
     Some(file)
 }
 
-fn installed_under(tool: &str, dir: &str) -> bool {
+/// The `bin` script of `tool` as installed in the `node_modules` of `dir` or a folder above it. The manifest is read
+/// whatever its `exports` hide, since `node <script>` asks no resolver.
+fn installed_under(tool: &str, dir: &str) -> Option<String> {
     let style = Style::native();
     let mut at = dir.to_string();
     loop {
-        if Path::new(&jspath::join(style, &[&at, "node_modules", tool, "package.json"])).is_file() {
-            return true;
+        let package = jspath::join(style, &[&at, "node_modules", tool]);
+        if let Ok(bytes) = std::fs::read(jspath::join(style, &[&package, "package.json"])) {
+            let manifest: Value = serde_json::from_slice(&bytes).ok()?;
+            let bin = manifest.get("bin")?;
+            let bin = match bin.as_object() {
+                Some(map) => map.get(tool).or_else(|| map.values().next())?,
+                None => bin,
+            };
+            return Some(jspath::join(style, &[&package, bin.as_str()?]));
         }
         let parent = jspath::dirname(style, &at);
         if parent == at {
-            return false;
+            return None;
         }
         at = parent;
     }
 }
 
 /// A Node tool's script, for `node <script>`: the install of `dir` or a folder above it, else the global one beside
-/// the shim on PATH. kit-base resolves both from a folder holding it, so it starts nothing.
+/// the shim on PATH. Starts nothing.
 pub fn node_script(tool: &str, dir: &str, env: &Env) -> Option<String> {
-    if installed_under(tool, dir) {
-        return node_cli(tool, dir, env);
+    if let Some(local) = installed_under(tool, dir) {
+        return Some(local);
     }
     let shim = find(tool, env)?;
     if !env.is_windows() {
         return Some(shim);
     }
-    let beside = jspath::dirname(Style::native(), &shim);
-    installed_under(tool, &beside).then(|| node_cli(tool, &beside, env)).flatten()
+    installed_under(tool, &jspath::dirname(Style::native(), &shim))
 }
 
 #[cfg(test)]
@@ -73,7 +81,7 @@ mod tests {
     fn a_program_and_a_node_tool_are_found_without_starting_anything() {
         let temp = TempDir::new("tools");
         let shim = temp.write(if cfg!(windows) { "bin/jscpd.cmd" } else { "bin/jscpd" }, "");
-        temp.write("bin/node_modules/jscpd/package.json", r#"{"bin":{"jscpd":"run.js"}}"#);
+        temp.write("bin/node_modules/jscpd/package.json", r#"{"bin":{"jscpd":"run.js"},"exports":{".":"./run.js"}}"#);
         let mut env = Env::default();
         env.set("PATH", &temp.path("bin"));
         assert_eq!(find("jscpd", &env).map(|f| jspath::slashed(&f)), Some(jspath::slashed(&shim)));
