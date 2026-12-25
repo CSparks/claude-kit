@@ -8,7 +8,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::docs::{changed_surfaces, crate_of, functionality};
-use crate::gate::Repo;
+use crate::repo::Repo;
 
 const MAP_FILE: &str = "test-map.json";
 const SHOWN: usize = 6;

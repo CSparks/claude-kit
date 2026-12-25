@@ -8,10 +8,12 @@ mod claims;
 mod coverage;
 mod docs;
 mod gate;
+mod ownership;
 mod parse;
 mod pins;
 mod provenance;
 mod records;
+mod repo;
 mod staged_patch;
 mod unchecked;
 

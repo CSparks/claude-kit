@@ -1,130 +1,72 @@
 //! The commit's repo and file set, and each rule asked of it in the order hooks/commit-gate.mjs asks them.
 
-use std::path::Path;
-
 use hook_core::{Answer, Call};
 use hook_dispatch_rules::commit_cite_keys::foreign_cite_problem;
 use hook_file_rules::data_repo::{data_projects_spanned, is_data_repo};
 use hook_file_rules::gitlinks::gitlink_paths;
 use hook_file_rules::message_file_owner::message_file_problem;
-use kit_base::exec::{git, git_try, GitOutcome};
-use kit_base::jspath::{self, Style};
 use kit_base::paths::{adopted, git_root};
 use kit_base::repo_fs::head_commit;
-use kit_base::Env;
 use kit_shell::hits::git_calls::commit_call;
-use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_shell::shell_cwd::payload_start_dir;
 use kit_shell::shell_segments::shell_of_tool;
-use kit_shell::source_path::is_generated_path;
 use kit_store::cache::say_once;
 use kit_store::checkout_holder::{holders_dir, Holders};
-use kit_store::dispatch::live_claims::overlapping_holders;
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::hand_writes::pending::pending_hand_writes;
 use kit_store::frameworks::hand_writes::{hold_kinds, hold_remedy};
 use kit_store::frameworks::path_overlap::overlaps;
-use kit_store::frameworks::turn_writes::{foreign_paths, record_submodule_activity, turn_start_ms, turn_writes};
-use kit_store::kit_checkout::is_kit_checkout;
-use kit_store::session_overlap::{overlap_lines, OverlapQuery};
+use kit_store::frameworks::turn_writes::record_submodule_activity;
 use kit_store::tool_writes::writer_id;
 use kit_store::turn_state::TurnStore;
 use tree_changes::turns_of;
 
-use crate::claims::{claim_submodule_pin, foreign, foreign_message, unclaimed, unclaimed_message, Writer};
+use crate::claims::{claim_submodule_pin, Writer};
 use crate::parse::{commit_spec, from_root, message, pathspec_files, same_command_adds, Spec, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
+use crate::repo::{unanswered, Repo, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
 use crate::{coverage, docs, provenance, records, unchecked};
 
 const CODE: &str = "ts tsx js jsx mjs cjs rs py go java rb php cs swift kt c cc cpp cxx h hpp css scss sass less vue svelte sql";
 /// Paths listed before a list collapses to "+N more".
-const MAX_SHOWN: usize = 10;
-
-/// The repo a commit is judged in.
-pub struct Repo<'a> {
-    pub root: &'a str,
-    pub env: &'a Env,
-}
-
-impl Repo<'_> {
-    pub fn git(&self, args: &[&str]) -> String {
-        let mut all = vec!["-C", self.root];
-        all.extend_from_slice(args);
-        git(&all, self.root, self.env)
-    }
-
-    fn path(&self, rel: &str) -> String {
-        jspath::join(Style::native(), &[self.root, rel])
-    }
-
-    pub fn exists(&self, rel: &str) -> bool {
-        Path::new(&self.path(rel)).exists()
-    }
-
-    /// The file's text, "" when it cannot be read.
-    pub fn read(&self, rel: &str) -> String {
-        std::fs::read(self.path(rel)).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
-    }
-
-    fn ask(&self, args: &[&str]) -> GitOutcome {
-        git_try(&[&["-C", self.root], args].concat(), self.root, self.env)
-    }
-
-    /// The lines git answers with, or why it gave none.
-    fn lines(&self, args: &[&str]) -> Result<Vec<String>, String> {
-        let answer = self.ask(args);
-        if !answer.ok {
-            return Err(answer.out);
-        }
-        Ok(answer.out.split('\n').map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
-    }
-}
-
-const STAGED: [&str; 3] = ["diff", "--cached", "--name-only"];
-
-fn unanswered(why: &str) -> String {
-    format!(
-        "\nBLOCKED: git could not say what this commit holds, so nothing in it was checked.\n\n  {}\n\n`git status` shows whether git answers here; mend what it names, then commit again.\n",
-        why.trim().replace('\n', "\n  ")
-    )
-}
+pub const MAX_SHOWN: usize = 10;
 
 fn unique(lists: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     lists.into_iter().filter(|item| seen.insert(item.clone())).collect()
 }
 
-fn more(count: usize) -> Option<String> {
+pub fn more(count: usize) -> Option<String> {
     (count > MAX_SHOWN).then(|| format!("  +{} more", count - MAX_SHOWN))
 }
 
 const TREE_ADD_WARNING: &str = "\n⚠ tree-wide `git add` in the shared workflow-data repo (claude-kit-data).\n\n  -A / . stage the WHOLE repo regardless of cwd, so this sweeps every other\n  project's subtree — including a live session's half-written edits — into your commit.\n\n  Add by explicit pathspec instead:\n    git -C <data-repo> add -- projects/<name>\n";
 
-struct Commit<'a> {
-    call: &'a Call,
-    repo: Repo<'a>,
-    turns: TurnStore,
-    writer: Writer<'a>,
+pub struct Commit<'a> {
+    pub call: &'a Call,
+    pub repo: Repo<'a>,
+    pub turns: TurnStore,
+    pub writer: Writer<'a>,
     command: &'a str,
     shell: &'static str,
     dir: String,
-    spec: Spec,
-    adds: Vec<String>,
-    changed: Vec<String>,
+    pub spec: Spec,
+    pub adds: Vec<String>,
+    pub changed: Vec<String>,
     cited: String,
     message_file: String,
     unreadable: String,
-    notes: String,
-    faults: Vec<(&'static str, String)>,
+    pub notes: String,
+    pub faults: Vec<(&'static str, String)>,
 }
 
 impl Commit<'_> {
-    fn footer(&self, check: &str) -> String {
+    pub fn footer(&self, check: &str) -> String {
         exclude_footer(check, &self.call.transcript())
     }
 
-    fn excluded(&self, check: &str, file: &str) -> bool {
+    pub fn excluded(&self, check: &str, file: &str) -> bool {
         path_excluded(self.repo.root, check, file)
     }
 
@@ -132,7 +74,7 @@ impl Commit<'_> {
         self.spec != Spec::Staged || self.adds.iter().any(|a| a == ".") || overlaps(&self.adds, &[file])
     }
 
-    fn message_arg(&self) -> String {
+    pub fn message_arg(&self) -> String {
         if self.message_file.is_empty() { "-m \"<message>\"".to_string() } else { format!("-F \"{}\"", self.message_file) }
     }
 
@@ -217,131 +159,6 @@ impl Commit<'_> {
             self.notes.push('\n');
         }
         (!held.refusal.is_empty()).then_some(held.refusal)
-    }
-
-    /// Source another session wrote: in the kit's checkout by live claim, elsewhere by this session's write ledger.
-    fn foreign_session(&mut self) -> Option<String> {
-        let (root, session) = (self.repo.root, self.call.payload.session_id());
-        let judged = if self.spec == Spec::Tree {
-            match self.repo.lines(&STAGED) {
-                Ok(staged) => staged,
-                Err(why) => return Some(unanswered(&why)),
-            }
-        } else {
-            self.changed.clone()
-        };
-        let kit = is_kit_checkout(Path::new(root));
-        let now = self.call.clock.now_ms;
-        let holders = if kit {
-            // Which session's kit script wrote a file is not known here (kit-script-writes.mjs has no port): the claim stands.
-            let authored_by_other = |_: &str, _: &str, _: &str| false;
-            let query = OverlapQuery {
-                holders: &self.writer.holders,
-                turns: &self.turns,
-                tree: root,
-                session,
-                paths: &judged,
-                now_ms: now,
-                env: self.repo.env,
-                authored_by_other: &authored_by_other,
-            };
-            match overlapping_holders(&query, self.writer.agent, &content_hash_of) {
-                Ok(found) => found,
-                Err(error) => {
-                    self.faults.push(("foreign-path", error.to_string()));
-                    return None;
-                }
-            }
-        } else {
-            Vec::new()
-        };
-        let mut paths: Vec<String> = if kit {
-            holders.iter().flat_map(|h| h.files.iter().cloned()).collect()
-        } else {
-            foreign_paths(&self.turns, root, &judged, session, self.repo.env)
-        };
-        paths.retain(|f| !self.excluded("commit-foreign", f) && !is_generated_path(f, self.repo.env));
-        if paths.is_empty() {
-            return None;
-        }
-        let why = if kit { "have uncommitted changes from another live session (KIT-D155)" } else { "were not written by this session (KIT-T407)" };
-        let mut lines = vec![String::new(), format!("BLOCKED: {} path(s) in this commit {why}.", paths.len()), String::new()];
-        if kit {
-            lines.extend(overlap_lines(&holders, now));
-        } else {
-            lines.extend(paths.iter().take(MAX_SHOWN).map(|f| format!("  {f}")));
-            lines.extend(more(paths.len()));
-        }
-        lines.extend(
-            [
-                "",
-                "Another session's work is in this tree; a directory-wide add would publish it under your message.",
-                "Stage and commit only your own files by explicit path:",
-                "  git add -- <your files>   &&   git commit -m \"<msg>\" -- <your files>",
-                "Foreign paths intended (e.g. a resumed session finishing earlier work): add [commit-foreign: <reason>] to the message.",
-            ]
-            .map(str::to_string),
-        );
-        lines.extend(ROUTE.map(str::to_string));
-        lines.push(String::new());
-        Some(lines.join("\n") + &self.footer("commit-foreign"))
-    }
-
-    fn other_writers(&mut self) -> Option<String> {
-        if self.writer.session.is_empty() {
-            return None;
-        }
-        match foreign(&self.writer, &self.changed) {
-            Ok(mut found) => {
-                found.retain(|f| !self.excluded("commit-foreign", &f.rel));
-                return (!found.is_empty()).then(|| foreign_message(&found, &self.changed, &self.message_arg(), &self.footer("commit-foreign")));
-            }
-            Err(error) => self.faults.push(("other-writer-claim", error.to_string())),
-        }
-        None
-    }
-
-    fn unclaimed_staged(&mut self) -> Option<String> {
-        if self.writer.session.is_empty() || matches!(self.spec, Spec::Paths(_)) {
-            return None;
-        }
-        let mut staged = match self.repo.lines(&STAGED) {
-            Ok(staged) => staged,
-            Err(why) => return Some(unanswered(&why)),
-        };
-        staged.retain(|f| !overlaps(&self.adds, &[f]) && !self.excluded("commit-foreign", f) && !is_generated_path(f, self.repo.env));
-        match unclaimed(&self.writer, &self.turns, &staged) {
-            Ok(found) => (!found.is_empty()).then(|| unclaimed_message(&found, &staged, &self.message_arg(), &self.footer("commit-foreign"))),
-            Err(error) => {
-                self.faults.push(("unclaimed-staged", error.to_string()));
-                None
-            }
-        }
-    }
-
-    /// A bare commit takes the whole index: the staged paths this turn did not write are named.
-    fn warn_bare(&mut self) {
-        if self.spec != Spec::Staged {
-            return;
-        }
-        let authored = turn_writes(&self.turns, self.repo.root, turn_start_ms(&self.turns, self.repo.root));
-        let foreign: Vec<&String> = self.changed.iter().filter(|f| !authored.contains(f)).collect();
-        if foreign.is_empty() || authored.is_empty() {
-            return;
-        }
-        let mut lines = vec![String::new(), format!("⚠ bare `git commit` — {} staged path(s) this turn did NOT write:", foreign.len()), String::new()];
-        lines.extend(foreign.iter().take(MAX_SHOWN).map(|f| format!("  {f}")));
-        lines.extend(more(foreign.len()));
-        lines.extend(
-            [
-                "",
-                "They will ride along under this commit message. If that is not intended, commit a pathspec:",
-                "  git commit -m \"<msg>\" -- <the files this turn changed>",
-                "",
-            ]
-            .map(str::to_string),
-        );
-        self.notes.push_str(&lines.join("\n"));
     }
 
     fn repo_rules(&self) -> Option<String> {

@@ -17,7 +17,7 @@ use kit_store::tickets::id_utils::id_from_filename;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::gate::Repo;
+use crate::repo::Repo;
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))

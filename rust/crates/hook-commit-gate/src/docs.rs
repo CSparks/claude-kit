@@ -14,7 +14,7 @@ use kit_base::tree_walk::{is_source, MANIFESTS};
 use kit_store::registry::{is_trusted_script_root, read_registry, registry_path};
 use regex::Regex;
 
-use crate::gate::Repo;
+use crate::repo::Repo;
 
 const SHOWN: usize = 6;
 const CRATES_SCRIPT: &str = "scripts/crates-md.mjs";

@@ -12,7 +12,7 @@ use kit_store::tool_writes::staged_renames;
 use kit_store::turn_state::TurnStore;
 use serde_json::json;
 
-use crate::gate::Repo;
+use crate::repo::Repo;
 
 const SLOT: &str = "staged-provenance";
 const MAX_BYTES: usize = 1 << 20;
