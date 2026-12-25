@@ -199,14 +199,22 @@ pub fn agent_lines(list: &[&Agent], ladder: Option<&Ladder>) -> Vec<String> {
     out
 }
 
+/// The agents of a census that is `age_ms` old, each idle for that much longer, without the ones past the limit.
+pub fn still_live(mut agents: Vec<Agent>, age_ms: i64) -> Vec<Agent> {
+    agents.iter_mut().for_each(|a| a.idle_min += age_ms.max(0) / MS_PER_MIN);
+    agents.retain(|a| a.idle_min <= LIVE_IDLE_MIN);
+    agents
+}
+
 pub fn section(ctx: &mut Ctx) {
     let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
     let known = ctx.facts.ask(&LIVE, "", &ctx.call.env, now, move |run| serde_json::to_string(&census(run, &kit_root, now)).ok());
-    let found = known.and_then(|k| Some((serde_json::from_str::<Vec<Agent>>(&k.value).ok()?, k.checked(now))));
-    let Some((agents, checked)) = found else {
+    let found = known.and_then(|k| Some((serde_json::from_str::<Vec<Agent>>(&k.value).ok()?, now - k.at_ms, k.checked(now))));
+    let Some((agents, age_ms, checked)) = found else {
         ctx.out.push(pending("LIVE agents of other sessions"));
         return;
     };
+    let agents = still_live(agents, age_ms);
     let (env, kit_root) = (&ctx.call.env, &ctx.call.kit_root);
     let ladder = read_ladder(kit_root, ladder_root(env, kit_root), env).ok();
     let all: Vec<&Agent> = agents.iter().collect();
@@ -224,6 +232,6 @@ pub fn section(ctx: &mut Ctx) {
     let own: Vec<&Agent> = agents.iter().filter(|a| a.project == slug && !recorded.contains(&a.id)).collect();
     let lines = agent_lines(&own, ladder.as_ref());
     if let Some((_, rows)) = lines.split_first() {
-        ctx.block("--- In-flight agents: live in this project, no dispatch row ---", rows.to_vec());
+        ctx.block(&format!("--- In-flight agents: live in this project, no dispatch row ({checked}) ---"), rows.to_vec());
     }
 }

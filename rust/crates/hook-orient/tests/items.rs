@@ -4,7 +4,51 @@ mod common;
 
 use common::{Fixture, NOW};
 use hook_core::Check;
+use hook_orient::live::{still_live, Agent};
+use hook_orient::store_lists::kit_bugs;
 use hook_orient::Orient;
+
+/// The kit's own store in place of the machine's, read into a database of its own.
+#[test]
+fn a_kit_ticket_closed_since_the_last_start_is_not_listed_again() {
+    let fixture = Fixture::new("items-kit-bugs");
+    let ticket = |id: &str, status: &str, labels: &str, priority: &str| {
+        let text = format!("---\nid: {id}\ntype: bug\ntitle: \"the {id} fault\"\nstatus: {status}\npriority: {priority}\nlabels: [{labels}]\n---\nbody\n");
+        fixture.dir.write(&format!("repo/.ai/tickets/{id}-a.md"), &text);
+    };
+    ticket("TS-T001", "todo", "kit-bug", "high");
+    ticket("TS-T002", "todo", "kit-feature, kit-queue", "critical");
+    ticket("TS-T003", "todo", "docs", "critical");
+    ticket("TS-T004", "doing", "kit-bug", "critical");
+    let listed = || {
+        let call = fixture.call().env("CLAUDE_KIT_DB", &hydrated(&fixture, "repo")).env("CLAUDE_KIT_BUG_STORE", &fixture.dir.path("repo")).build();
+        let mut ctx = hook_orient::Ctx::new(&call, &NOW);
+        kit_bugs(&mut ctx);
+        assert_eq!(call.env.starts(), 0);
+        ctx.out.into_iter().filter(|line| line.contains(" fault")).collect::<Vec<_>>()
+    };
+    assert_eq!(listed(), ["  TS-T002 [critical] — the TS-T002 fault", "  TS-T001 [high] — the TS-T001 fault"]);
+    ticket("TS-T002", "done", "kit-feature", "critical");
+    assert_eq!(listed(), ["  TS-T001 [high] — the TS-T001 fault"]);
+}
+
+#[test]
+fn an_agent_of_an_old_census_is_live_only_within_the_limit() {
+    let agent = |id: &str, idle_min: i64| Agent {
+        id: id.into(),
+        project: "p".into(),
+        kind: "k".into(),
+        model: "opus".into(),
+        job: String::new(),
+        row: String::new(),
+        idle_min,
+        description: String::new(),
+        excluded: false,
+        flags: Vec::new(),
+    };
+    let left = still_live(vec![agent("a", 2), agent("b", 60)], 40 * 60_000);
+    assert_eq!(left.iter().map(|a| (a.id.as_str(), a.idle_min)).collect::<Vec<_>>(), [("a", 42)]);
+}
 
 fn item(fixture: &Fixture, file: &str, front: &str, body: &str) {
     fixture.dir.write(&format!("repo/.ai/{file}"), &format!("---\n{front}\n---\n\n{body}\n"));

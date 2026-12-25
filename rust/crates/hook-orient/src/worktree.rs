@@ -170,7 +170,7 @@ pub fn section(ctx: &mut Ctx) {
             let split = if ahead > 0 { " — DIVERGED" } else { "" };
             ctx.out.push(format!("  vs origin: ahead {ahead} / behind {behind}{split}"));
             if ahead > 0 {
-                diverged.push(label.clone());
+                diverged.push(format!("{label} ({checked})"));
             }
         }
     }

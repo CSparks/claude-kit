@@ -14,7 +14,7 @@ use kit_store::questions::uat_day::{orient_line, uat_root};
 use kit_store::registry::{read_registry, registry_path};
 
 use crate::budget::starts_block;
-use crate::facts::broker;
+use crate::facts::{broker, pending};
 use crate::{clip, comments, concerns, store_lists, Ctx};
 
 pub mod alerts;
@@ -109,7 +109,13 @@ pub fn warnings(ctx: &mut Ctx) {
     ctx.out.extend(models::lines(ctx.call, &root));
     ctx.out.extend(devices::lines(ctx.call, &root));
     store_lists::kit_bugs(ctx);
-    ctx.out.extend(broker.into_iter().flat_map(|(found, _)| found.no_daemon));
+    match broker {
+        Some((found, checked)) => ctx.out.extend(found.no_daemon.iter().map(|line| match line.strip_suffix(" ---") {
+            Some(header) => format!("{header} ({checked}) ---"),
+            None => line.clone(),
+        })),
+        None => ctx.out.push(pending("BUILD BROKER health")),
+    }
     comments::asked_again(ctx);
     concerns::section(ctx);
     store_lists::directives(ctx);

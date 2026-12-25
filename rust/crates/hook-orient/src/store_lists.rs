@@ -1,54 +1,45 @@
-//! Two lists out of the store: open kit tickets (scripts/kit-bug.mjs), read off the start's path because the shared
-//! lookup opens each ticket's file, and directive decisions with no test (hooks/lib/directive.mjs).
+//! Two lists out of the store: open kit tickets (scripts/kit-bug.mjs) and directive decisions with no test
+//! (hooks/lib/directive.mjs).
 
 use std::fs;
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
-use kit_background_facts::{Kind, Run};
-use kit_store::cache::{fronts, project_items, Front, Query, Wanted};
+use kit_store::cache::{fronts, Front, Wanted};
 use kit_store::tickets::frontmatter::frontmatter_block;
-use kit_store::tickets::kit_bugs::{kit_store_root, open_bugs_among};
+use kit_store::tickets::kit_bugs::{open_bugs, OpenBugs};
 
-use crate::facts::{lines_of, pending};
 use crate::decision_facts::scope;
 use crate::{clip, Ctx};
 
-const KIT_BUGS: Kind = Kind { name: "orient-kit-bugs", stale_after_ms: 60_000, limit_ms: 30_000 };
 const BUGS_SHOWN: usize = 8;
 const BUG_TITLE_MAX: usize = 120;
 const DIRECTIVES_SHOWN: usize = 5;
 const DIRECTIVE_TITLE_MAX: usize = 80;
-const CLOSED: [&str; 3] = ["review", "done", "superseded"];
 const STANDING_KIT_AGENT: &str = "Policy (KIT-D094, KIT-D145): ticket every kit misbehaviour at once and dispatch its fix the same turn, bill or no bill; ONE standing kit agent (writer in the claude-kit checkout, reused warm) takes them. No inline kit diagnosis by the orchestrator.";
 
-fn bug_block(run: &Run, now: i64) -> Option<Vec<String>> {
-    let Some(root) = kit_store_root(&run.env) else { return Some(Vec::new()) };
-    let found = project_items(&run.env, &root, Query { stores: &["tickets"], ..Query::default() }).ok()?;
-    let open: Vec<&str> = found.iter().filter(|(item, _)| !CLOSED.contains(&item.status.as_str())).map(|(item, _)| item.id.as_str()).collect();
-    let bugs = open_bugs_among(&run.env, now, &open).ok()?;
+pub fn kit_bugs(ctx: &mut Ctx) {
+    let OpenBugs { bugs, unread } = match open_bugs(&ctx.call.env, ctx.call.clock.now_ms) {
+        Ok(found) => found,
+        Err(why) => return ctx.out.push(format!("--- OPEN kit tickets: {why} ---")),
+    };
+    if unread > 0 {
+        ctx.out.push(format!("!! {unread} kit ticket(s) not judged: the database has not read their frontmatter yet"));
+    }
     if bugs.is_empty() {
-        return Some(Vec::new());
+        return;
     }
     let shown = bugs.len().min(BUGS_SHOWN);
-    let mut lines = vec![
-        format!("--- OPEN kit tickets, dispatch a fix agent for each now (KIT-D145): open kit-bug / kit-feature tickets, {} open, showing {shown} (never a workaround) ---", bugs.len()),
-        format!("  {STANDING_KIT_AGENT}"),
-    ];
-    lines.extend(bugs.iter().take(BUGS_SHOWN).map(|b| {
+    ctx.out.push(format!(
+        "--- OPEN kit tickets, dispatch a fix agent for each now (KIT-D145): open kit-bug / kit-feature tickets, {} open, showing {shown} (never a workaround) ---",
+        bugs.len()
+    ));
+    ctx.out.push(format!("  {STANDING_KIT_AGENT}"));
+    ctx.out.extend(bugs.iter().take(BUGS_SHOWN).map(|b| {
         let priority = if b.priority.is_empty() { String::new() } else { format!(" [{}]", b.priority) };
         format!("  {}{priority} — {}", b.id, clip(&b.title, BUG_TITLE_MAX))
     }));
-    lines.push(String::new());
-    Some(lines)
-}
-
-pub fn kit_bugs(ctx: &mut Ctx) {
-    let now = ctx.call.clock.now_ms;
-    match lines_of(ctx, &KIT_BUGS, "", move |run| bug_block(run, now)) {
-        None => ctx.out.push(pending("OPEN kit tickets")),
-        Some((lines, _)) => ctx.out.extend(lines),
-    }
+    ctx.out.push(String::new());
 }
 
 /// The test paths of a directive: the inline list the database holds, else the block list only its file has.
