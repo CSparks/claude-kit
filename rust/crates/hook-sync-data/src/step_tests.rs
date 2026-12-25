@@ -130,7 +130,7 @@ fn one_step(seed: &Seed, step: usize, fault: Fault) -> (bool, Vec<String>) {
     }
     // The index takes in the copies' times.
     git(&data, env, &["status", "--porcelain"]);
-    let repo = Repo { root: &data, env };
+    let repo = Repo::new(&data, env);
     CHOSEN.set(Some((step, fault)));
     let answer = repo.sync_push();
     let reached = CHOSEN.take().is_none();

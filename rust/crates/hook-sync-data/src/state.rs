@@ -69,6 +69,22 @@ impl State {
         Ok(Some(run))
     }
 
+    /// Keeps the step the repo's run waits for, or that it goes on.
+    pub fn note_waiting(&self, note: Option<&Value>) {
+        let name = format!("{}.waiting", self.repo);
+        match note {
+            Some(note) => drop(write_replacing(&self.dir, &name, &note.to_string())),
+            None => drop(fs::remove_file(self.file(&name))),
+        }
+    }
+
+    /// The step the repo's run waits for. A note whose run is gone, as after a power cut, counts for nothing.
+    pub fn waiting(&self) -> Option<Value> {
+        let note = serde_json::from_str(&read_private(&self.file(&format!("{}.waiting", self.repo)))).ok()?;
+        let run = self.lock_file(&format!("{}.run", self.repo)).ok()?;
+        matches!(run.try_lock(), Err(TryLockError::WouldBlock)).then_some(note)
+    }
+
     /// The signature of the store the run being started is to cover.
     pub fn starting(&self, signature: &str) {
         write_replacing(&self.dir, &format!("{}.starting", self.project), signature);
@@ -147,6 +163,18 @@ mod tests {
             begins.recv_timeout(Duration::from_secs(20)).expect("the second runs");
         });
         assert!(state(&temp, "one").turn().expect("the lock").is_some());
+    }
+
+    #[test]
+    fn a_note_of_a_step_counts_for_every_project_while_its_run_lives() {
+        let temp = TempDir::new("sync-waits");
+        let run = state(&temp, "one").turn().expect("the lock").expect("the run");
+        let note = json!({ "step": "git commit" });
+        state(&temp, "one").note_waiting(Some(&note));
+        assert_eq!(state(&temp, "two").waiting(), Some(note));
+        // The worker was killed: its lock went, its note stayed.
+        drop(run);
+        assert_eq!(state(&temp, "two").waiting(), None);
     }
 
     #[test]

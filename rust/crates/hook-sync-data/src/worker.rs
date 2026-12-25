@@ -11,10 +11,11 @@ use kit_store::frameworks::block_once::{clear_sighting, first_sighting};
 use kit_store::tickets::id_checks::{check_ids, regression_remedy};
 
 use crate::alert::{self, PUSH_FAILED};
-use crate::git::{Failure, Repo};
+use crate::git::{unattended, Failure, Repo};
 use crate::power_cut::{clear_dead_locks, damaged};
 use crate::state::{Refs, State};
 use crate::unfinished::none_open;
+use crate::waiting::{long, watched, Step};
 
 /// What the next Stop says; `refuse` holds that Stop.
 struct Said {
@@ -95,14 +96,14 @@ fn failure(project: &str, env: &Env, text: String) -> Said {
 
 /// Every step is limited to this project's `projects/<name>` subtree and verified: `Ok` means that nothing is left to
 /// commit or push, and a receipt is given only for what happened.
-fn sync(project: &str, data: &str, env: &Env) -> Result<String, Said> {
+fn sync(project: &str, data: &str, env: &Env, step: &Step) -> Result<String, Said> {
     let unsynced = |why: &str| failure(project, env, format!("[sync-data] commit FAILED — data repo NOT synced:\n{}\n", why.trim()));
     let scope = data_project_pathspec(project, env).map_err(|why| unsynced(&why))?;
     let mut warned = String::new();
     if scope.is_empty() {
         warned = format!("[sync-data] .ai does not resolve to {data}/projects/<name> — syncing the WHOLE data repo (may include other projects)\n");
     }
-    let repo = Repo { root: data, env };
+    let repo = Repo { step: step.clone(), ..Repo::new(data, env) };
     let step = |args: &[&str]| {
         let scoped: &[&str] = if scope.is_empty() { &[] } else { &["--", &scope] };
         repo.need(&[args, scoped].concat()).map_err(|failure| unsynced(&failure.error))
@@ -144,7 +145,7 @@ fn sync(project: &str, data: &str, env: &Env) -> Result<String, Said> {
 /// Syncs when its turn comes, then leaves the words and the state the next Stop reads. A run that failed records no sync,
 /// so the next Stop starts another.
 pub fn run(project: &str, env: &Env, now_ms: i64) {
-    let env = &env.git_by_folder();
+    let env = &unattended(&env.git_by_folder());
     let Some(data) = central_data_root(project, env) else { return };
     let state = State::new(project, &data, env);
     // Held until the words are left.
@@ -153,9 +154,13 @@ pub fn run(project: &str, env: &Env, now_ms: i64) {
         return;
     }
     let (covered, refs) = (state.wanted(), Refs::of(&data));
+    let step = Step::default();
+    let guarded = || {
+        catch_unwind(AssertUnwindSafe(|| sync(project, &data, env, &step)))
+            .unwrap_or_else(|_| Err(failure(project, env, "[sync-data] the sync crashed: the data repo may NOT be synced\n".to_string())))
+    };
     let done = match &turn {
-        Ok(_) => catch_unwind(AssertUnwindSafe(|| sync(project, &data, env)))
-            .unwrap_or_else(|_| Err(failure(project, env, "[sync-data] the sync crashed: the data repo may NOT be synced\n".to_string()))),
+        Ok(_) => watched(&state, &step, &data, long(env), |text| alert::raise(project, text, env, now_ms), guarded),
         Err(error) => Err(failure(project, env, format!("[sync-data] the data repo was NOT synced: its lock cannot be taken: {error}\n"))),
     };
     match done {

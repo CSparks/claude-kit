@@ -53,7 +53,7 @@ fn a_line_appended_to_a_log_while_the_files_are_written_stays_in_it() {
     let made = fixture("sync-late-line");
     while_files_are_written(&made, &[], "echo '{\"n\":\"late\"}' >> log.jsonl");
     let Diverged { env, data, remote, .. } = &made;
-    assert!(Repo { root: data, env }.sync_push().is_ok());
+    assert!(Repo::new(data, env).sync_push().is_ok());
     let log = fs::read_to_string(format!("{data}/log.jsonl")).expect("the log");
     let lines: Vec<&str> = log.lines().collect();
     assert_eq!(lines.len(), 4, "{log}");
@@ -69,7 +69,7 @@ fn a_commit_made_after_the_move_is_not_moved_away_with_it() {
     while_files_are_written(&made, &[], &format!("{commit_on_top} first)\n: > .git/armed"));
     let Diverged { env, data, .. } = &made;
     on_ref_change(data, &format!("[ -e .git/armed ] || exit 0\ncase \"$changes\" in *' HEAD'*|*refs/heads/main*) rm .git/armed; {commit_on_top} second);; esac"));
-    let answer = Repo { root: data, env }.sync_push();
+    let answer = Repo::new(data, env).sync_push();
     assert!(answer.as_ref().is_err_and(|failure| failure.kind == "left-out"), "{answer:?}");
     assert_eq!(git(data, env, &["log", "-1", "--format=%s"]), "second");
     let named = git(data, env, &["log", "--format=%s", "--glob=refs/kit-sync/*"]);
@@ -82,7 +82,7 @@ fn an_ignored_file_is_not_replaced_by_one_of_the_remote() {
     while_files_are_written(&made, &[("secret.md", "theirs\n"), ("notes/a.md", "theirs\n")], "");
     let Diverged { env, data, remote, old, .. } = &made;
     fs::write(format!("{data}/.git/info/exclude"), "secret.md\nnotes\n").expect("exclude");
-    let repo = Repo { root: data, env };
+    let repo = Repo::new(data, env);
     for mine in ["secret.md", "notes"] {
         fs::write(format!("{data}/{mine}"), "mine\n").expect("a file");
         let answer = repo.sync_push();
@@ -103,7 +103,7 @@ fn a_file_the_remote_renamed_by_its_letter_case_is_no_file_in_the_way() {
     git(&other, env, &["mv", "kept.md", "Kept.md"]);
     git(&other, env, &["commit", "-q", "-m", "a new case"]);
     git(&other, env, &["push", "-q", remote, "main"]);
-    let answer = Repo { root: data, env }.sync_push();
+    let answer = Repo::new(data, env).sync_push();
     assert!(answer.is_ok(), "{answer:?}");
     assert_eq!(fs::read_to_string(format!("{data}/Kept.md")).expect("the file"), "k\n");
 }
@@ -111,7 +111,7 @@ fn a_file_the_remote_renamed_by_its_letter_case_is_no_file_in_the_way() {
 #[test]
 fn work_begun_during_the_replay_stops_the_move() {
     let Diverged { env, data, remote, old, _temp } = &fixture("sync-begun");
-    let repo = Repo { root: data, env };
+    let repo = Repo::new(data, env);
     let theirs = git(remote, env, &["rev-parse", "main"]);
     for (begin, end) in [
         ("cp .git/refs/heads/main .git/MERGE_HEAD", &["merge", "--quit"][..]),

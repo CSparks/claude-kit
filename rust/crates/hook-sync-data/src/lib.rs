@@ -15,6 +15,7 @@ mod move_tests;
 #[cfg(test)]
 mod step_tests;
 mod unfinished;
+mod waiting;
 pub mod worker;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
@@ -32,6 +33,8 @@ pub const CHECK: &dyn Check = &SyncData;
 const WORKER: &str = "kit-sync-data";
 /// Names the worker's path when it does not lie beside the running program.
 pub const WORKER_ENV: &str = "CLAUDE_KIT_SYNC_WORKER";
+/// Sets after how many ms a step of git has taken long, for a test.
+pub const LONG_ENV: &str = "CLAUDE_KIT_SYNC_LONG_MS";
 
 fn worker_path(call: &Call) -> Option<String> {
     if let Some(named) = call.env.non_empty(WORKER_ENV) {
@@ -80,6 +83,12 @@ impl Check for SyncData {
             }
             None => Answer::pass(),
         };
+        if let Some(note) = state.waiting() {
+            let text = waiting::text(&note, &data, Some(call.clock.now_ms));
+            // One Stop of each project is held for it.
+            let is_new = first_sighting(&format!("{root}#sync-waits"), &format!("{} {}", note["pid"], note["since"]), &call.env);
+            answer = if is_new && answer.refusal.is_none() { Answer::refuse(format!("\n{text}\n{}", triage_footer(&call.transcript()))) } else { answer.note(&format!("{text}\n")) };
+        }
         let wanted = match signature::of(call, &root) {
             Ok(now) if state.covers(&now, &Refs::of(&data)) => return Ok(answer),
             Ok(now) => now,

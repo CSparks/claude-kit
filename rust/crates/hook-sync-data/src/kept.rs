@@ -163,7 +163,7 @@ mod tests {
         fn lost(&self, result: &str) -> Vec<String> {
             let root = self.root();
             let histories = Histories { base: "base", local: "local", remote: "remote", result };
-            match check(&Repo { root: &root, env: &self.env }, &histories) {
+            match check(&Repo::new(&root, &self.env), &histories) {
                 Ok(()) => Vec::new(),
                 Err(failure) if failure.kind == "lost" => failure.files,
                 Err(failure) => panic!("{failure:?}"),

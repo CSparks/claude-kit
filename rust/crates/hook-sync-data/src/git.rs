@@ -5,19 +5,46 @@ use kit_base::runner::{run_program, Ending, Program, Ran};
 use kit_base::Env;
 
 use crate::replay::{forget_old_states, rebase_onto};
+use crate::waiting::Step;
 
 const MAX_PUSH_ATTEMPTS: usize = 3;
 /// How long a call that waits for the remote may take.
 const REMOTE_LIMIT_MS: u64 = 60_000;
 /// Objects, index and branches are on the disk before git goes on, so after a power cut no branch names a commit that is
 /// not there. No call tidies the repo up: that can take minutes and holds up the ones behind it.
-const SETTINGS: [&str; 8] = ["-c", "core.fsync=all", "-c", "core.fsyncMethod=batch", "-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+///
+/// Nobody sits before it: a commit is not signed, for the key may ask for its passphrase (the commits a replay makes never
+/// were), and no program is asked for a login or left running to watch the files.
+const SETTINGS: [&str; 14] = [
+    "-c", "core.fsync=all", "-c", "core.fsyncMethod=batch", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+    "-c", "commit.gpgsign=false", "-c", "core.askPass=", "-c", "core.fsmonitor=false",
+];
+/// So that git, its login helper and ssh fail where they would ask or open an editor.
+const UNATTENDED: [(&str, &str); 5] =
+    [("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE", "never"), ("SSH_ASKPASS_REQUIRE", "never"), ("GIT_EDITOR", "true"), ("GIT_SEQUENCE_EDITOR", "true")];
 /// git's exit code for a question about a ref that is not there: the upstream of a branch that has none.
 const FATAL: i32 = 128;
+
+/// `env` for a git that can ask nobody.
+pub fn unattended(env: &Env) -> Env {
+    let mut env = env.clone();
+    env.remove("SSH_ASKPASS");
+    for (name, value) in UNATTENDED {
+        env.set(name, value);
+    }
+    env
+}
 
 pub struct Repo<'a> {
     pub root: &'a str,
     pub env: &'a Env,
+    pub step: Step,
+}
+
+impl<'a> Repo<'a> {
+    pub fn new(root: &'a str, env: &'a Env) -> Repo<'a> {
+        Repo { root, env, step: Step::default() }
+    }
 }
 
 #[derive(Debug)]
@@ -76,8 +103,9 @@ impl Repo<'_> {
 
     fn start(&self, args: &[&str], env: &Env, stdin: Option<&[u8]>) -> Done {
         let limit_ms = limit_of(args);
+        let name = format!("git {}", args.first().unwrap_or(&""));
         let args = &[&SETTINGS, args].concat();
-        let Ran { ending, stdout, stderr } = run_program(&Program { program: "git", args, cwd: self.root, env, stdin, limit_ms });
+        let Ran { ending, stdout, stderr } = self.step.during(&name, || run_program(&Program { program: "git", args, cwd: self.root, env, stdin, limit_ms }));
         let code = match ending {
             Ending::Exited(Some(code)) => code,
             _ => -1,
@@ -194,7 +222,7 @@ mod tests {
         let (root, env) = (temp.path(""), machine_env(&temp.path("")));
         git(&root, &env, &["init", "-q"]);
         git(&root, &env, &["config", "gc.auto", "1"]);
-        let repo = Repo { root: &root, env: &env };
+        let repo = Repo::new(&root, &env);
         let set = ["gc.auto", "maintenance.auto"].map(|name| repo.run(&["config", "--get", name]).text());
         assert_eq!(set, ["0\n", "false\n"]);
     }
