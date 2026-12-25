@@ -149,10 +149,10 @@ function sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir }) {
   const staging = join(runtimeRoot, `.staging-${sha}-${process.pid}`);
   try {
     exportHead(repo, staging);
-    refuseUnwired(staging);
     build(staging, { targetDir });
     const missing = missingPrograms(staging);
     if (missing.length) throw new Error(`not published, \`current\` is unchanged: the build left out ${missing.join(', ')}`);
+    refuseUnwired(staging);
     if (existsSync(dir)) {
       mkdirSync(join(dir, 'bin'), { recursive: true });
       for (const file of missingPrograms(dir)) copyFileSync(join(staging, 'bin', file), join(dir, 'bin', file));

@@ -100,14 +100,14 @@ const put = (path, text) => {
 };
 const RUN = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/compat-run.mjs" gate.mjs';
 const LOADED = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/service-module/loaded.mjs"';
-const wire = (modules) => put('hooks/hooks.json', JSON.stringify({ modules, hooks: { SessionStart: [{ hooks: [{ command: RUN }, { command: LOADED }] }] } }));
+const SERVE = '"${CLAUDE_PLUGIN_ROOT}/bin/hook-service" --start';
+const wire = (modules) => put('hooks/hooks.json', JSON.stringify({ modules, hooks: { SessionStart: [{ hooks: [{ command: RUN }, { command: LOADED }, { command: SERVE }] }] } }));
 for (const path of ['hooks/compat-run.mjs', 'hooks/gate.mjs', 'hooks/service-module/module.js', 'hooks/service-module/loaded.mjs']) put(path, '\n');
 const before = current();
 const refused = (text, ...named) => {
   const sha = commit(text);
-  const count = builds.length;
   const why = thrown(() => publish());
-  return current() === before && builds.length === count && !existsSync(join(runtimeRoot, sha)) && named.every((part) => why.includes(part));
+  return current() === before && !existsSync(join(runtimeRoot, sha)) && named.every((part) => why.includes(part));
 };
 wire(undefined);
 ok('an export whose wiring lacks the module entry is not published', refused('no entry', 'does not load'));
@@ -117,9 +117,13 @@ rmSync(join(repo, 'hooks', 'service-module', 'loaded.mjs'));
 ok('an export missing a script its wiring names is not published', refused('scripts gone', 'hooks/gate.mjs', 'hooks/service-module/loaded.mjs'));
 put('hooks/gate.mjs', '\n');
 put('hooks/service-module/loaded.mjs', '\n');
+rmSync(join(repo, 'hooks', 'service-module', 'module.js'));
+ok('an export whose wiring names a module it does not hold is not published', refused('module gone', 'hooks/service-module/module.js'));
+put('hooks/service-module/module.js', '\n');
+ok('a named program the build left out is not published', thrown(() => publish(build(['hook-service']))).includes('hook-service') && current() === before);
 const wired = commit('wired');
 publish();
-ok('a wired export is published', current() === wired);
+ok('a wired export that names a built program is published', current() === wired);
 
 const broken = join(tmp, 'broken');
 mkdirSync(join(broken, 'rust'), { recursive: true });
