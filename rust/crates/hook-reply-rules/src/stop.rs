@@ -6,7 +6,7 @@ use hook_core::Call;
 use kit_base::jspath::Style;
 use kit_base::jstext;
 use kit_base::local_path::is_local;
-use kit_store::dispatch::turn_text::TurnText;
+use kit_store::dispatch::turn_text::{calls_of, turn_of, TurnCall, TurnText};
 use kit_store::exclusions::marker_excluded_lines;
 use kit_store::transcript::{shared, Digest};
 use serde_json::Value;
@@ -38,14 +38,41 @@ pub fn digest(call: &Call) -> Option<Arc<Digest>> {
     (!path.is_empty() && is_local(path, Style::native())).then(|| shared(&call.env, path)).flatten()
 }
 
-/// The reply the payload carries, else the newest text block of the turn.
-pub fn closing_text(call: &Call, turn: Option<&TurnText>) -> String {
+/// The current turn's calls of the tools named; none when there is no transcript.
+pub fn calls(call: &Call, tools: &[&str]) -> Vec<TurnCall> {
+    digest(call).map(|digest| calls_of(&digest, tools)).unwrap_or_default()
+}
+
+/// True when the turn made a call of one of these tools that was not refused.
+pub fn reached(call: &Call, tools: &[&str]) -> bool {
+    calls(call, tools).iter().any(|c| !c.denied)
+}
+
+/// The command of each shell call of the turn.
+pub fn shell_commands(call: &Call) -> Vec<String> {
+    let commands = calls(call, &["Bash", "PowerShell"]).into_iter();
+    commands.filter_map(|c| c.input.get("command").and_then(Value::as_str).map(str::to_string)).collect()
+}
+
+/// The guard most Stop hooks open with: a repeated stop or an event with no transcript named, a subagent, a repo that
+/// has not adopted the kit or excludes this check.
+pub fn main_thread_stop(call: &Call, check_id: &str) -> bool {
+    !set(call, "stop_hook_active") && set(call, "transcript_path") && call.agent().is_empty() && call.adopted() && !call.excluded(check_id, ".")
+}
+
+/// The current turn of the payload's transcript.
+pub fn turn(call: &Call) -> Option<TurnText> {
+    digest(call).and_then(|digest| turn_of(&digest, None, false))
+}
+
+/// The reply the payload carries, else the newest text block of the turn: the transcript is read only without one.
+pub fn closing_text(call: &Call) -> String {
     let carried = field(call, "last_assistant_message");
     if !jstext::trim(carried).is_empty() {
         return carried.to_string();
     }
-    let newest = turn.and_then(|t| t.blocks.iter().rev().find(|b| b.kind == "text"));
-    newest.map(|b| b.text.clone()).unwrap_or_default()
+    let newest = turn(call).and_then(|turn| turn.blocks.into_iter().rev().find(|b| b.kind == "text"));
+    newest.map(|b| b.text).unwrap_or_default()
 }
 
 /// The text without the lines a `claude-kit-ignore` marker takes out of `check_id`; with `marker_lines` the marker
