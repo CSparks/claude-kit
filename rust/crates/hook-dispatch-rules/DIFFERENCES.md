@@ -1,5 +1,11 @@
 # Deliberate differences from the JavaScript
 
+## Items come from the database (KIT-D221)
+
+`store_docs` and `ticket_types` ask the work-item database which decisions and tickets there are; the JavaScript lists
+the folders. An item written and not yet read into the database is not seen. When the database cannot answer, the check
+passes and the hook says so. `store_docs` still opens each item the database names, for its text: the reader gives none.
+
 ## An unreadable capability table refuses the dispatch
 
 `stale_block`, `escalation_block`, `difficulty_check` and `label_problems` return an error when the capability table

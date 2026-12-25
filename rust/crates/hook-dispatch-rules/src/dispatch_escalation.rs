@@ -5,7 +5,8 @@ use std::io;
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
+use kit_base::{jstext, Env};
+use kit_store::cache::{project_items, Query, Unavailable};
 use kit_store::difficulty::assessed_family;
 use kit_store::dispatch::dispatch_outcomes::family_of;
 use kit_store::tickets::dispatch_ladder::Ladder;
@@ -24,24 +25,6 @@ pub fn escalate_reason(prompt: &str) -> String {
     found.map_or_else(String::new, |c| jstext::trim(&c[1]).to_string())
 }
 
-fn ticket_type(roots: &[String], id: &str) -> Option<String> {
-    for root in roots {
-        for dir in [jspath::join(Style::native(), &[root, ".ai", "tickets"]), jspath::join(Style::native(), &[root, ".ai", "tickets", "archive"])] {
-            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-            let prefix = format!("{id}-");
-            let whole = format!("{id}.md");
-            let mut files: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| f.starts_with(&prefix) || *f == whole).collect();
-            files.sort_by(|a, b| jstext::cmp_utf16(a, b));
-            let Some(file) = files.first() else { continue };
-            let bytes = std::fs::read(jspath::join(Style::native(), &[&dir, file])).unwrap_or_default();
-            let body = String::from_utf8_lossy(&bytes);
-            let head = re!(r"(?m)^---\s*$").split(&body).nth(1).unwrap_or("");
-            return Some(re!(r"(?m)^type:[ \t]*([\w-]+)").captures(head).map_or_else(|| "*".to_string(), |c| c[1].to_string()));
-        }
-    }
-    None
-}
-
 /// A checkout's own store plus each submodule's.
 fn store_roots(roots: &[String]) -> Vec<String> {
     let mut all = Vec::new();
@@ -56,21 +39,30 @@ fn store_roots(roots: &[String]) -> Vec<String> {
     all
 }
 
-/// The types of every ticket id the text names; an id found nowhere counts as `*` when others were typed.
-pub fn ticket_types(roots: &[String], text: &str) -> Vec<String> {
-    let stores = store_roots(roots);
-    let mut types = Vec::new();
-    let mut untyped = 0;
-    for id in unique(re!(r"\b[A-Z][A-Z0-9]*-T\d{1,4}\b").find_iter(text).map(|m| m.as_str().to_string())) {
-        match ticket_type(&stores, &id) {
-            Some(kind) => types.push(kind),
-            None => untyped += 1,
+/// The types of every ticket id the text names, as the database holds them; an id found nowhere counts as `*` when
+/// others were typed. The first store that holds an id answers for it.
+pub fn ticket_types(env: &Env, roots: &[String], text: &str) -> Result<Vec<String>, Unavailable> {
+    let ids = unique(re!(r"\b[A-Z][A-Z0-9]*-T\d{1,4}\b").find_iter(text).map(|m| m.as_str().to_string()));
+    let mut found: Vec<Option<String>> = vec![None; ids.len()];
+    for root in store_roots(roots) {
+        if found.iter().all(Option::is_some) || !Path::new(&root).join(".ai").join("tickets").exists() {
+            continue;
+        }
+        let wanted: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let items = project_items(env, &root, Query { stores: &["tickets"], ids: &wanted, ..Query::default() })?;
+        for (id, kind) in ids.iter().zip(found.iter_mut()) {
+            if kind.is_none() {
+                let item = items.iter().find(|(item, _)| item.id == *id);
+                *kind = item.map(|(item, _)| if item.kind.is_empty() { "*".to_string() } else { item.kind.clone() });
+            }
         }
     }
-    if !types.is_empty() && untyped > 0 {
+    let untyped = found.iter().any(Option::is_none);
+    let mut types: Vec<String> = found.into_iter().flatten().collect();
+    if !types.is_empty() && untyped {
         types.push("*".to_string());
     }
-    types
+    Ok(types)
 }
 
 fn family_rank(family: &str) -> i32 {
@@ -105,20 +97,24 @@ pub fn expected_job(ladder: &Ladder, types: &[String], read_only: bool) -> Optio
     best
 }
 
-/// An error means the capability table cannot be read; the dispatch is then refused.
-pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> io::Result<Option<String>> {
+/// An outer error means the capability table cannot be read; the dispatch is then refused. An inner one means the
+/// database could not name the ticket types; nothing was judged.
+pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> io::Result<Result<Option<String>, Unavailable>> {
     let job = call.job();
     let ladder = call.ladder()?;
-    let Some(row) = ladder.jobs.get(&job) else { return Ok(None) };
+    let Some(row) = ladder.jobs.get(&job) else { return Ok(Ok(None)) };
     // A well-formed assessment justifies its family; dispatch-difficulty judges the model.
     if row.get("self_escalating") == Some(&Value::Bool(true)) || !escalate_reason(call.prompt).is_empty() || !assessed_family(call.prompt).is_empty() {
-        return Ok(None);
+        return Ok(Ok(None));
     }
     let brief = format!("{}\n{}", call.prompt, call.description());
     let target = call.target_root();
     let roots = if target == call.root { vec![call.root.to_string()] } else { vec![target, call.root.to_string()] };
-    let types = ticket_types(&roots, &brief);
-    let Some(expected) = expected_job(&ladder, &types, read_only) else { return Ok(None) };
+    let types = match ticket_types(call.env, &roots, &brief) {
+        Ok(types) => types,
+        Err(why) => return Ok(Err(why)),
+    };
+    let Some(expected) = expected_job(&ladder, &types, read_only) else { return Ok(Ok(None)) };
 
     let model = jstext::trim(text(call.input, "model"));
     let model_family = if model.is_empty() { String::new() } else { family_of(model) };
@@ -126,7 +122,7 @@ pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> io::R
     let outranks = family_rank(job_family(&ladder, &job)).max(family_rank(&model_family)) > limit;
     let needs_regression = job == REGRESSION_ONLY_JOB && !types.iter().any(|t| t == "regression");
     if !outranks && !needs_regression {
-        return Ok(None);
+        return Ok(Ok(None));
     }
     let cheaper = job_family(&ladder, &expected.job);
     let spent = if model.is_empty() { job_family(&ladder, &job) } else { &model_family };
@@ -135,7 +131,7 @@ pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> io::R
     } else {
         format!("job \"{job}\" ({spent}) outranks \"{}\" ({cheaper}), the default for {}", expected.job, expected.why)
     };
-    Ok(Some(
+    Ok(Ok(Some(
         [
             format!("BLOCKED: dispatch escalates past the default job (KIT-T432). {reason}."),
             format!("  agent: {}   table: .ai/config.yml dispatch.default_job", call.agent_label()),
@@ -148,5 +144,5 @@ pub fn escalation_block(call: &Dispatch, read_only: bool, footer: &str) -> io::R
             footer.to_string(),
         ]
         .join("\n"),
-    ))
+    )))
 }

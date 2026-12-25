@@ -5,6 +5,7 @@
   "[job: greenfield] fix KIT-T9002, the lap counter.",
   "[job: greenfield] [escalate: the bug spans five crates] fix KIT-T9002.",
   "[job: plan] design the storage model for replays.",
+  "[job: plan] design the replay file: its storage model and the file of each replay.",
   "[job: plan] [rulings-checked: q inbox] design the storage model for replays.",
   "[job: build] add a rock generator and critique the meshes.",
   "[job: build] add a rock generator and show 14 seeds of it for critique.",

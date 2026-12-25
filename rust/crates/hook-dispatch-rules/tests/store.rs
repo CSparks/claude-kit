@@ -16,6 +16,7 @@ use hook_dispatch_rules::store_docs::store_docs;
 use hook_dispatch_rules::Dispatch;
 use kit_base::clock::Clock;
 use kit_base::Env;
+use kit_store::cache::testing::hydrated;
 use serde_json::{json, Value};
 
 fn now_ms() -> i64 {
@@ -69,14 +70,14 @@ fn the_file_rules_answer_as_the_javascript_does() {
     let js = node_with("store.mjs", &request.to_string(), &vars);
     assert_eq!(js["noTable"], "throws", "the JavaScript reader reads a missing table as an empty one");
 
-    let mut env = Env::from_process();
+    let mut env = hydrated(root);
     for (name, value) in vars {
         env.set(name, value);
     }
     let kit_root = kit_root();
     let clock = Clock::fixed(now, Clock::system().utc_offset_secs);
 
-    let docs = store_docs(root).expect("readable");
+    let docs = store_docs(&env, root).expect("a database");
     let ids: Vec<&str> = docs.iter().map(|d| d.doc.id.as_str()).collect();
     assert_eq!(ids, ["KIT-D002", "KIT-T9001", "KIT-T9002"], "the replaced decision and the closed ticket are left out");
     assert_eq!(json!(docs.iter().map(|d| json!([d.doc.id, d.doc.kind, d.doc.title, d.replaced])).collect::<Vec<_>>()), js["docs"]);

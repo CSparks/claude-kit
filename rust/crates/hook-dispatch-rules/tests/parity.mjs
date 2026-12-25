@@ -48,7 +48,7 @@ const prompts = request.prompts.map((prompt, i) => {
     run: shared.longestSharedRun(prompt, next),
     cites: cites.citedKeys(prompt),
     ready: ready.readinessProblems(prompt, [{ header: 'H', question: next }], { answered: false }).map((p) => [p.part, p.wanted]),
-    alone: alone.standaloneProblems([{ question: prompt, options: [{ label: 'L', description: next }] }]).map((p) => [p.header, p.place, p.why]),
+    alone: alone.standaloneProblems([{ question: prompt, options: [{ label: 'L', description: next }] }]).map((p) => [p.header, p.where, p.why]),
   };
 });
 

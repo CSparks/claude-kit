@@ -1,5 +1,6 @@
 //! The `brief-decisions` check of the dispatch gate (hooks/dispatch-decisions.mjs).
 
+use kit_store::cache::Unavailable;
 use kit_store::tickets::gate_tokens::RULINGS_CHECKED;
 
 use crate::brief_grounding::{brief_decision_misses, DecisionMiss};
@@ -26,12 +27,12 @@ fn line(m: &DecisionMiss) -> String {
     format!("  {} ({}) \"{}\" — {} words of its title are central to the brief ({})", m.id, m.source, head16(&m.title, MAX_TITLE_SHOWN), m.stems.len(), m.stems.join(", "))
 }
 
-pub fn decisions_block(call: &Dispatch, footer: &str) -> Option<String> {
+pub fn decisions_block(call: &Dispatch, footer: &str) -> Result<Option<String>, Unavailable> {
     if !is_grounded_dispatch(call) {
-        return None;
+        return Ok(None);
     }
-    let misses = brief_decision_misses(call.root, call.prompt, call.env, call.kit_root);
-    let first = misses.first()?;
+    let misses = brief_decision_misses(call.root, call.prompt, call.env, call.kit_root)?;
+    let Some(first) = misses.first() else { return Ok(None) };
     let mut lines = vec![
         format!("BLOCKED: this brief overlaps {} recorded decision(s) it never names (KIT-T1458).", misses.len()),
         format!("  agent: {}", call.agent_label()),
@@ -46,5 +47,5 @@ pub fn decisions_block(call: &Dispatch, footer: &str) -> Option<String> {
         String::new(),
         footer.to_string(),
     ]);
-    Some(lines.join("\n"))
+    Ok(Some(lines.join("\n")))
 }

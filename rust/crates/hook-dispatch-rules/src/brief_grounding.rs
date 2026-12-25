@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
+use kit_store::cache::Unavailable;
 use kit_store::dispatch::question_checks::*;
 use kit_store::framework_store::project_store_root;
 use kit_store::frameworks::frameworks::frameworks_for;
@@ -80,8 +81,8 @@ struct Judged {
     title_stems: Stems,
 }
 
-fn store_misses(source: &str, root: &str, text: &str, named: &HashSet<&str>) -> std::io::Result<Vec<DecisionMiss>> {
-    let docs: Vec<Judged> = store_docs(root)?
+fn store_misses(source: &str, root: &str, env: &Env, text: &str, named: &HashSet<&str>) -> Result<Vec<DecisionMiss>, Unavailable> {
+    let docs: Vec<Judged> = store_docs(env, root)?
         .into_iter()
         .filter(|d| d.doc.kind == "decision")
         .map(|d| {
@@ -106,18 +107,15 @@ fn store_misses(source: &str, root: &str, text: &str, named: &HashSet<&str>) -> 
         .collect())
 }
 
-/// The best misses first, at most the bound; empty on any store error.
-pub fn brief_decision_misses(root: &str, text: &str, env: &Env, kit_root: &str) -> Vec<DecisionMiss> {
+/// The best misses first, at most the bound. An error means a store could not be read, and nothing was judged.
+pub fn brief_decision_misses(root: &str, text: &str, env: &Env, kit_root: &str) -> Result<Vec<DecisionMiss>, Unavailable> {
     static CITE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(ID_CITE_SRC).ok());
     let named: HashSet<&str> = CITE.iter().flat_map(|c| c.find_iter(text)).map(|m| m.as_str()).collect();
     let mut misses = Vec::new();
     for (source, store) in decision_store_roots(root, env, kit_root) {
-        match store_misses(&source, &store, text, &named) {
-            Ok(found) => misses.extend(found),
-            Err(_) => return Vec::new(),
-        }
+        misses.extend(store_misses(&source, &store, env, text, &named)?);
     }
     misses.sort_by(|a, b| b.stems.len().cmp(&a.stems.len()).then_with(|| locale_compare(&a.id, &b.id)));
     misses.truncate(BRIEF_DECISIONS_TOP);
-    misses
+    Ok(misses)
 }
