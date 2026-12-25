@@ -43,7 +43,8 @@ fn the_first_ask_has_no_answer_and_a_later_one_has_it() {
     let env = state.env();
     assert_eq!(facts.ask(&KIND, "/repo", &env, NOW, |run| Some(format!("of {}", run.repo))), None);
     let known = facts.ask(&KIND, "/repo", &env, NOW + 500, |_| panic!("still fresh")).unwrap();
-    assert_eq!(known, Known { value: "of /repo".into(), at_ms: NOW });
+    assert_eq!(known.value, "of /repo");
+    assert!((NOW..NOW + 400).contains(&known.at_ms), "{known:?}");
     assert_eq!(known.checked(NOW + 12 * 60_000), "checked 12 minutes ago");
     assert_eq!(facts.ask(&KIND, "/other", &env, NOW, |_| None), None, "each repo has its own");
 }
@@ -78,19 +79,19 @@ fn held() -> usize {
 }
 
 #[test]
-fn one_run_at_a_time_for_the_machine_and_a_dead_one_expires() {
+fn one_run_at_a_time_for_the_machine_however_long_it_waits_in_line() {
     let state = State::new("claim");
     let env = state.env();
     let (one, two) = (Facts::starting_with(hold), Facts::starting_with(hold));
     assert_eq!(one.ask(&KIND, "/repo", &env, NOW, |_| Some("x".into())), None);
-    assert_eq!(two.ask(&KIND, "/repo", &env, NOW + 100, |_| Some("x".into())), None);
-    assert_eq!(one.ask(&KIND, "/repo", &env, NOW + 200, |_| Some("x".into())), None);
+    for (facts, later) in [(&two, 100), (&one, 200), (&two, 6_000), (&one, 600_000)] {
+        assert_eq!(facts.ask(&KIND, "/repo", &env, NOW + later, |_| panic!("the fact is held")), None);
+    }
     assert_eq!(held(), 1);
-    two.ask(&KIND, "/repo", &env, NOW + 6_000, |_| Some("late".into()));
-    assert_eq!(held(), 2, "past its limit the first run's claim frees the fact");
     HELD.lock().unwrap_or_else(PoisonError::into_inner).drain(..).for_each(Job::run);
-    assert_eq!(value(two.ask(&KIND, "/repo", &env, NOW + 6_100, |_| None)), Some("late".into()));
-    assert!(!std::fs::read_dir(state.0.join("facts")).unwrap().any(|f| f.unwrap().file_name().to_string_lossy().ends_with(".claim")));
+    assert_eq!(value(two.ask(&KIND, "/repo", &env, NOW + 500, |_| None)), Some("x".into()));
+    two.ask(&KIND, "/repo", &env, NOW + 700_000, |_| None);
+    assert_eq!(held(), 1, "the run that ended let go of the fact");
 }
 
 #[test]

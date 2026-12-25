@@ -87,6 +87,22 @@ pub fn write_exclusive(file: &str, text: &str) -> bool {
     meta.is_file() && owned_and_closed(&meta) && handle.write_all(text.as_bytes()).is_ok()
 }
 
+/// A file to lock, made when it is missing; `None` for a link or anything else that is no file. A lock ends with the
+/// handle, and with the process that holds it.
+pub fn open_to_lock(file: &str) -> Option<fs::File> {
+    if fs::symlink_metadata(file).is_ok_and(|meta| !meta.is_file()) {
+        return None;
+    }
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(file).ok()
+}
+
 /// Writes a fresh random file in `dir`, then renames it over `name`.
 pub fn write_replacing(dir: &str, name: &str, text: &str) -> bool {
     let mut random = [0u8; TEMP_RANDOM_BYTES];

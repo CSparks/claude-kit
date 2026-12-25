@@ -113,7 +113,7 @@ fn folders(dir: &str) -> Vec<String> {
 }
 
 /// The live agents: a transcript written in the last 90 minutes that no roster marks finished. Least idle first.
-fn census(run: &Run, kit_root: &str, now: i64) -> Vec<Agent> {
+fn census(run: &Run, kit_root: &str) -> Vec<Agent> {
     let env = &run.env;
     let claude = env.non_empty("CLAUDE_HOME").map_or_else(|| join(&[&env.home_dir(), ".claude"]), str::to_string);
     let ladder = read_ladder(kit_root, ladder_root(env, kit_root), env).unwrap_or_default();
@@ -135,7 +135,7 @@ fn census(run: &Run, kit_root: &str, now: i64) -> Vec<Agent> {
                 let transcript = join(&[&dir, &format!("agent-{id}.jsonl")]);
                 let written = fs::metadata(&transcript).and_then(|m| m.modified()).ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok());
                 let Some(written) = written else { continue };
-                let idle_min = (now - written.as_millis() as i64).div_euclid(MS_PER_MIN);
+                let idle_min = (run.now_ms - written.as_millis() as i64).div_euclid(MS_PER_MIN);
                 if idle_min > LIVE_IDLE_MIN {
                     continue;
                 }
@@ -208,7 +208,7 @@ pub fn still_live(mut agents: Vec<Agent>, age_ms: i64) -> Vec<Agent> {
 
 pub fn section(ctx: &mut Ctx) {
     let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
-    let known = ctx.facts.ask(&LIVE, "", &ctx.call.env, now, move |run| serde_json::to_string(&census(run, &kit_root, now)).ok());
+    let known = ctx.facts.ask(&LIVE, "", &ctx.call.env, now, move |run| serde_json::to_string(&census(run, &kit_root)).ok());
     let found = known.and_then(|k| Some((serde_json::from_str::<Vec<Agent>>(&k.value).ok()?, now - k.at_ms, k.checked(now))));
     let Some((agents, age_ms, checked)) = found else {
         ctx.out.push(pending("LIVE agents of other sessions"));

@@ -95,7 +95,7 @@ impl Drain {
     }
 }
 
-fn command(run: &Program) -> Command {
+fn command(run: &Program, limited: bool) -> Command {
     let mut command = Command::new(run.program);
     command.args(run.args).current_dir(run.cwd).env_clear().envs(run.env.iter());
     command.stdin(if run.stdin.is_some() { Stdio::piped() } else { Stdio::null() });
@@ -108,10 +108,12 @@ fn command(run: &Program) -> Command {
     }
     // A group of its own, so the limit can stop everything it starts.
     #[cfg(unix)]
-    if run.limit_ms.is_some() {
+    if limited {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    #[cfg(not(unix))]
+    let _ = limited;
     command
 }
 
@@ -159,15 +161,22 @@ fn exit_by(child: &mut Child, deadline: Option<Instant>) -> Option<ExitStatus> {
     }
 }
 
-/// The start counts for `run.env`, one that failed too.
+/// The start counts for `run.env`, one that failed too. The program ends at its own limit or at the end `run.env` sets
+/// ([`Env::ending_by`]), whichever is first.
 pub fn run_program(run: &Program) -> Ran {
+    let nothing = |ending| Ran { ending, stdout: Vec::new(), stderr: Vec::new() };
+    let now = Instant::now();
+    if run.env.until().is_some_and(|until| until <= now) {
+        return nothing(Ending::TimedOut);
+    }
     run.env.count_start();
-    let deadline = run.limit_ms.and_then(|ms| Instant::now().checked_add(Duration::from_millis(ms)));
-    let mut child = match command(run).spawn() {
+    let own = run.limit_ms.and_then(|ms| now.checked_add(Duration::from_millis(ms)));
+    let deadline = [own, run.env.until()].into_iter().flatten().min();
+    let mut child = match command(run, deadline.is_some()).spawn() {
         Ok(child) => child,
-        Err(error) => return Ran { ending: Ending::NotStarted(error.kind()), stdout: Vec::new(), stderr: Vec::new() },
+        Err(error) => return nothing(Ending::NotStarted(error.kind())),
     };
-    let tree = adopt(&child, run.limit_ms.is_some());
+    let tree = adopt(&child, deadline.is_some());
     if let (Some(mut pipe), Some(input)) = (child.stdin.take(), run.stdin) {
         let input = input.to_vec();
         // A program may end without reading its input.

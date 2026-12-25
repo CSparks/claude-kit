@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::event_facts::EventFacts;
 
@@ -15,6 +16,7 @@ pub struct Env {
     vars: Arc<BTreeMap<String, (String, String)>>,
     starts: Arc<AtomicU32>,
     facts: Option<Arc<EventFacts>>,
+    until: Option<Instant>,
 }
 
 impl Default for Env {
@@ -26,7 +28,7 @@ impl Default for Env {
 impl Env {
     /// An environment with no variables; `windows` picks the name and folder rules.
     pub fn empty(windows: bool) -> Env {
-        Env { windows, vars: Arc::default(), starts: Arc::default(), facts: None }
+        Env { windows, vars: Arc::default(), starts: Arc::default(), facts: None, until: None }
     }
 
     /// The environment of this process, for an entry point. Names or values that are not Unicode are read lossily.
@@ -54,6 +56,16 @@ impl Env {
     /// The same environment with a program count of its own, for one check.
     pub fn counted_apart(&self) -> Env {
         self.charged_to(&Arc::default())
+    }
+
+    /// The same environment, in which no program outlives `until`: the runner ends one, and all it started, there, and
+    /// starts none after it.
+    pub fn ending_by(&self, until: Instant) -> Env {
+        Env { until: Some(until), ..self.clone() }
+    }
+
+    pub(crate) fn until(&self) -> Option<Instant> {
+        self.until
     }
 
     pub(crate) fn charged_to(&self, starts: &Arc<AtomicU32>) -> Env {

@@ -48,8 +48,8 @@ pub struct State {
     pub barred: Vec<String>,
 }
 
-fn read_state(run: &Run, kit_root: &str, now: i64) -> Option<State> {
-    let (repo, env) = (run.repo.as_str(), &run.env);
+fn read_state(run: &Run, kit_root: &str) -> Option<State> {
+    let (repo, env, now) = (run.repo.as_str(), &run.env, run.now_ms);
     let barred = barred(run, kit_root);
     if !barred.is_empty() {
         return Some(State { barred, ..State::default() });
@@ -70,7 +70,7 @@ fn read_state(run: &Run, kit_root: &str, now: i64) -> Option<State> {
 
 fn state_of(ctx: &Ctx, repo: &str) -> Option<(State, String)> {
     let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
-    let known = ctx.facts.ask(&REPO, repo, &ctx.call.env, now, move |run| serde_json::to_string(&read_state(run, &kit_root, now)?).ok())?;
+    let known = ctx.facts.ask(&REPO, repo, &ctx.call.env, now, move |run| serde_json::to_string(&read_state(run, &kit_root)?).ok())?;
     Some((serde_json::from_str(&known.value).ok()?, known.checked(now)))
 }
 

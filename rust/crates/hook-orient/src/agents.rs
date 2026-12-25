@@ -83,14 +83,14 @@ fn roster(ctx: &mut Ctx, rows: &[Row]) {
     ctx.block("--- In-flight agents (delegated work; report its state to the maintainer, reattach only inside a signed bill) ---", lines);
 }
 
-fn ended_work(run: &Run, kit_root: &str, session: &str, now: i64) -> Option<Vec<String>> {
+fn ended_work(run: &Run, kit_root: &str, session: &str) -> Option<Vec<String>> {
     if !barred(run, kit_root).is_empty() {
         return Some(Vec::new());
     }
     let rows = read_agents(&run.repo, AGENT_ROSTER_TAIL, None);
     let collapse = |parts: &[&str]| collapse_repeats(parts, MIN_RUN);
     let ladder = read_ladder(kit_root, ladder_root(&run.env, kit_root), &run.env).ok();
-    let options = Options { host: Host { env: &run.env, kit_root }, now_ms: now, session_id: session, auto_ack: true, collapse: &collapse, ladder: ladder.as_ref() };
+    let options = Options { host: Host { env: &run.env, kit_root }, now_ms: run.now_ms, session_id: session, auto_ack: true, collapse: &collapse, ladder: ladder.as_ref() };
     let mut lines = Vec::new();
     for item in reconcile_handbacks(&run.repo, &rows, &options).ok()? {
         let ticket = item.ticket.as_deref().unwrap_or("");
@@ -104,7 +104,8 @@ fn ended_work(run: &Run, kit_root: &str, session: &str, now: i64) -> Option<Vec<
     Some(lines)
 }
 
-fn left_shells(run: &Run, now: i64) -> Option<Vec<String>> {
+fn left_shells(run: &Run) -> Option<Vec<String>> {
+    let now = run.now_ms;
     let project = project_slug(&run.repo);
     let none = Default::default();
     let skip = |id: &str| excluded_id(&run.repo, id);
@@ -118,8 +119,8 @@ fn left_shells(run: &Run, now: i64) -> Option<Vec<String>> {
 pub fn section(ctx: &mut Ctx) {
     let rows = read_agents(&ctx.root, AGENT_ROSTER_TAIL, None);
     roster(ctx, &rows);
-    let (kit_root, session, now) = (ctx.call.kit_root.clone(), ctx.call.payload.session_id().to_string(), ctx.call.clock.now_ms);
-    match lines_of(ctx, &ENDED, &ctx.root, move |run| ended_work(run, &kit_root, &session, now)) {
+    let (kit_root, session) = (ctx.call.kit_root.clone(), ctx.call.payload.session_id().to_string());
+    match lines_of(ctx, &ENDED, &ctx.root, move |run| ended_work(run, &kit_root, &session)) {
         None => ctx.out.push(pending("OPEN work left by ended workers")),
         Some((lines, checked)) if !lines.is_empty() => ctx.block(
             &format!("--- OPEN, awaiting a bill of work: ended workers left work open (notice only; relay it, dispatch and reopen nothing; KIT-D132; {checked}) ---"),
@@ -128,7 +129,7 @@ pub fn section(ctx: &mut Ctx) {
         Some(_) => {}
     }
     live::section(ctx);
-    match lines_of(ctx, &SHELLS, &ctx.root, move |run| left_shells(run, now)) {
+    match lines_of(ctx, &SHELLS, &ctx.root, left_shells) {
         None => ctx.out.push(pending("ORPHAN background shells")),
         Some((lines, checked)) if !lines.is_empty() => {
             ctx.block(&format!("--- In-flight agents: ORPHAN background shells (stop them with TaskStop; {checked}) ---"), lines)

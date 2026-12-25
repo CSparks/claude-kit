@@ -38,13 +38,13 @@ pub fn pending(what: &str) -> String {
 }
 
 pub fn prior_work(ctx: &mut Ctx) {
-    let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
+    let kit_root = ctx.call.kit_root.clone();
     let found = lines_of(ctx, &PRIOR, &ctx.root, move |run| {
         // The working-tree section names what is not read.
         if !barred(run, &kit_root).is_empty() {
             return Some(Vec::new());
         }
-        let found = find_prior_work(&run.repo, &Query { paths: &[], min_age_ms: DAY_MS, now_ms: now }, &run.env);
+        let found = find_prior_work(&run.repo, &Query { paths: &[], min_age_ms: DAY_MS, now_ms: run.now_ms }, &run.env);
         if found.untracked.is_empty() && found.stashes.is_empty() {
             return Some(Vec::new());
         }
@@ -76,8 +76,8 @@ pub fn broker(ctx: &Ctx) -> Option<(Broker, String)> {
         }
         let found = Broker {
             health: health_warnings(&run.repo, &run.env),
-            no_daemon: no_daemon_block(&run.repo, &kit_root, now, &run.env).unwrap_or_default(),
-            status: broker_lines(&run.repo, now, &run.env).unwrap_or_default(),
+            no_daemon: no_daemon_block(&run.repo, &kit_root, run.now_ms, &run.env).unwrap_or_default(),
+            status: broker_lines(&run.repo, run.now_ms, &run.env).unwrap_or_default(),
         };
         serde_json::to_string(&found).ok()
     })?;
@@ -222,8 +222,8 @@ fn census(run: &Run, kit_root: &str) -> Census {
 }
 
 pub fn framework_drift(ctx: &mut Ctx) {
-    let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
-    let found = lines_of(ctx, &DRIFT, "", move |run| Some(drift_lines(&census(run, &kit_root), now)));
+    let kit_root = ctx.call.kit_root.clone();
+    let found = lines_of(ctx, &DRIFT, "", move |run| Some(drift_lines(&census(run, &kit_root), run.now_ms)));
     match found {
         None => ctx.out.push(pending("FRAMEWORK DRIFT")),
         Some((lines, checked)) if !lines.is_empty() => ctx.block(&format!("--- FRAMEWORK DRIFT ({checked}) ---"), lines),

@@ -1,23 +1,26 @@
 //! Slow facts about a repo, worked out off every caller's path. `ask` gives the last answer at once, with the time it
-//! was taken, and never waits. An answer older than the fact's limit, or none, starts one run on a thread of its own:
-//! one at a time per fact for the whole machine. The answer is kept on disk, so a restarted service has it.
+//! was taken, and never waits. An answer older than the fact's limit, or none, puts one run in line (see [`line`]): one
+//! at a time per fact for the whole machine. The answer is kept on disk, so a restarted service has it.
 //!
 //! ```ignore
 //! const DRIFT: Kind = Kind { name: "framework-drift", stale_after_ms: 300_000, limit_ms: 60_000 };
-//! let known = kit_background_facts::ask(&DRIFT, repo, &call.env, call.clock.now_ms, |run| census(&run.repo, &run.env, run.left_ms()));
+//! let known = kit_background_facts::ask(&DRIFT, repo, &call.env, call.clock.now_ms, |run| census(&run.repo, &run.env, run.now_ms));
 //! ```
 //!
-//! The work gets a deadline it hands to the programs it starts (`Run::left_ms`): a run cannot be stopped from outside,
-//! and past its limit another may start. A run that gives `None` leaves the last answer standing.
+//! No program started with `Run::env` outlives the run's limit; work that does more than start programs looks at
+//! `Run::left_ms` itself. A run that gives `None` leaves the last answer standing.
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use kit_base::private_dir::{private_dir, read_private, write_exclusive, write_replacing};
+use kit_base::private_dir::{open_to_lock, private_dir, read_private, write_replacing};
 use kit_base::stat_cache::path_key;
 use kit_base::Env;
 use serde_json::{json, Value};
+
+pub mod line;
 
 const FOLDER: &str = "facts";
 const MS_PER_MIN: i64 = 60_000;
@@ -31,7 +34,7 @@ pub struct Kind {
     pub limit_ms: u64,
 }
 
-/// The last answer, and the caller's clock when its run began.
+/// The last answer, and when its run began.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Known {
     pub value: String,
@@ -55,8 +58,10 @@ impl Known {
 /// What the work of one run is given.
 pub struct Run {
     pub repo: String,
-    /// The asker's environment, with a program count of its own.
+    /// The asker's environment, with a program count of its own and the run's limit on every program.
     pub env: Env,
+    /// The asker's clock, moved on by the time the run waited in line.
+    pub now_ms: i64,
     deadline: Instant,
 }
 
@@ -68,18 +73,22 @@ impl Run {
 }
 
 /// A run that is due, holding the fact's claim until it is dropped.
-pub struct Job(Box<dyn FnOnce() + Send>);
+pub struct Job {
+    work: Box<dyn FnOnce() + Send>,
+    /// The folder of the facts.
+    dir: String,
+}
 
 impl Job {
     pub fn run(self) {
-        (self.0)()
+        (self.work)()
     }
 }
 
 #[derive(Default)]
 struct State {
     known: Option<Known>,
-    /// When a run was last started, so a failing one is not started again at once.
+    /// When a run was last put in line, so a failing one is not started again at once.
     tried_ms: Option<i64>,
 }
 
@@ -89,39 +98,10 @@ fn lock(states: &States) -> MutexGuard<'_, HashMap<String, State>> {
     states.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The claim file of one run; dropping it frees the fact.
-struct Claim {
-    file: String,
-    stamp: String,
-}
-
-impl Claim {
-    /// `None` when another run holds the fact. A claim older than the limit is a dead run's.
-    fn take(file: String, now_ms: i64, limit_ms: u64) -> Option<Claim> {
-        let stamp = format!("{now_ms} {}", std::process::id());
-        if !write_exclusive(&file, &stamp) {
-            let held_since = read_private(&file).split(' ').next().and_then(|at| at.parse::<i64>().ok());
-            let limit = i64::try_from(limit_ms).unwrap_or(i64::MAX);
-            if held_since.is_some_and(|at| now_ms.saturating_sub(at) <= limit) {
-                return None;
-            }
-            // A claim that cannot be read or parsed frees the fact too.
-            let _ = std::fs::remove_file(&file);
-            if !write_exclusive(&file, &stamp) {
-                return None;
-            }
-        }
-        Some(Claim { file, stamp })
-    }
-}
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        if read_private(&self.file) == self.stamp {
-            // A claim left behind expires by its age.
-            let _ = std::fs::remove_file(&self.file);
-        }
-    }
+/// The fact, held from the moment its run waits in line. `None` when another run holds it, in this process or another;
+/// the lock of a process that died is free.
+fn claim(file: &str) -> Option<File> {
+    open_to_lock(file).filter(|claim| claim.try_lock().is_ok())
 }
 
 fn read_answer(dir: &str, name: &str) -> Option<Known> {
@@ -136,11 +116,6 @@ fn newer(a: Option<Known>, b: Option<Known>) -> Option<Known> {
     }
 }
 
-fn on_a_thread(job: Job) {
-    // A thread that cannot start drops the job, which frees the claim.
-    let _ = std::thread::Builder::new().name("background-fact".into()).spawn(move || job.run());
-}
-
 /// The facts one process has seen. Hooks use [`ask`]; a test makes its own with the start it wants.
 pub struct Facts {
     states: LazyLock<States>,
@@ -148,7 +123,7 @@ pub struct Facts {
 }
 
 /// The facts of this process.
-pub static SHARED: Facts = Facts::starting_with(on_a_thread);
+pub static SHARED: Facts = Facts::starting_with(line::wait_in_line);
 
 /// [`Facts::ask`] on the facts of this process.
 pub fn ask(kind: &Kind, repo: &str, env: &Env, now_ms: i64, work: impl FnOnce(&Run) -> Option<String> + Send + 'static) -> Option<Known> {
@@ -161,7 +136,7 @@ impl Facts {
     }
 
     /// The last answer for `repo` ("" for a fact of the whole machine), `None` when there is none yet. Never waits for a
-    /// run. `now_ms` stamps the answer of a run started here.
+    /// run.
     pub fn ask(
         &self,
         kind: &Kind,
@@ -184,27 +159,34 @@ impl Facts {
             let mut states = lock(&self.states);
             let state = states.entry(key.clone()).or_default();
             state.known = newer(state.known.take(), known.clone());
-            let tried_lately = state.tried_ms.is_some_and(|at| now_ms - at <= kind.stale_after_ms);
+            let tried_lately = state.tried_ms.is_some_and(|at| (0..=kind.stale_after_ms).contains(&(now_ms - at)));
             if fresh(&state.known) || tried_lately {
                 return state.known.clone();
             }
         }
-        let Some(claim) = Claim::take(format!("{key}.claim"), now_ms, kind.limit_ms) else { return known };
+        let Some(claim) = claim(&format!("{key}.claim")) else { return known };
         lock(&self.states).entry(key.clone()).or_default().tried_ms = Some(now_ms);
         let states = Arc::clone(&self.states);
         let env = env.counted_apart();
         let repo = repo.to_string();
         let limit = Duration::from_millis(kind.limit_ms);
-        (self.start)(Job(Box::new(move || {
+        let asked = Instant::now();
+        let folder = dir.clone();
+        let work = move || {
             let _claim = claim;
-            let run = Run { repo, env, deadline: Instant::now() + limit };
+            let begun = Instant::now();
+            let waited = i64::try_from((begun - asked).as_millis()).unwrap_or(0);
+            let deadline = begun + limit;
+            let run = Run { repo, env: env.ending_by(deadline), now_ms: now_ms + waited, deadline };
             let Some(value) = work(&run) else { return };
+            let answer = Known { value, at_ms: run.now_ms };
             // An answer that cannot be written still serves this process.
-            let _ = write_replacing(&dir, &name, &json!({ "at": now_ms, "value": value }).to_string());
+            let _ = write_replacing(&dir, &name, &json!({ "at": answer.at_ms, "value": answer.value }).to_string());
             let mut states = lock(&states);
             let state = states.entry(key).or_default();
-            state.known = newer(state.known.take(), Some(Known { value, at_ms: now_ms }));
-        })));
+            state.known = newer(state.known.take(), Some(answer));
+        };
+        (self.start)(Job { work: Box::new(work), dir: folder });
         known
     }
 }
