@@ -5,6 +5,7 @@ use std::process::Command;
 use hook_core::testing::TempDir;
 use hook_file_rules::data_repo::{data_project_pathspec, is_data_repo};
 use hook_file_rules::gitlinks::{gitlink_paths, staged_pin, tree_pin, worktree_pin};
+use hook_file_rules::push_hooks::wire_push_hook;
 use hook_file_rules::push_pins::{pin_published, unpushed_pin_message, unpushed_pins_in, Pin};
 use kit_base::Env;
 
@@ -55,6 +56,29 @@ fn a_pointer_is_unpushed_until_the_submodule_remote_holds_it() {
     git(&sub, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
     assert!(pin_published(&top, "sub", &sha, &env));
     assert!(unpushed().is_empty());
+}
+
+/// Starts about 15 gits, one after the other.
+#[test]
+fn a_push_hook_is_wired_in_the_named_repo_wherever_the_session_points_git() {
+    let temp = TempDir::new("file-rules-wire");
+    temp.write("mine/.githooks/pre-push", "#!/bin/sh\n");
+    temp.write("other/x", "x");
+    temp.write("gitconfig", "");
+    let (mine, other) = (temp.path("mine"), temp.path("other"));
+    for repo in [&mine, &other] {
+        git(repo, &["init", "-q"]);
+        git(repo, &["add", "."]);
+        std::fs::remove_dir_all(format!("{repo}/.git/hooks")).expect("the sample hooks");
+    }
+    let mut env = Env::from_process();
+    for (name, value) in [("GIT_CONFIG_GLOBAL", temp.path("gitconfig")), ("GIT_CONFIG_NOSYSTEM", "1".to_string()), ("GIT_DIR", format!("{other}/.git"))] {
+        env.set(name, &value);
+    }
+    let config = |repo: &str| std::fs::read_to_string(format!("{repo}/.git/config")).expect("a config");
+    let before = config(&other);
+    assert_eq!(wire_push_hook(&mine, &env), Ok(true));
+    assert!(config(&mine).contains(".githooks") && config(&other) == before);
 }
 
 #[test]

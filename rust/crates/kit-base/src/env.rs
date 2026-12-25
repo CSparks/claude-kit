@@ -8,6 +8,19 @@ use std::time::Instant;
 
 use crate::event_facts::EventFacts;
 
+/// What gives git another repository, work tree, index or object store than its folder does.
+const GIT_PLACE: [&str; 9] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_CEILING_DIRECTORIES",
+];
+
 /// A clone counts its program starts together with the original, so a check's helper threads count for the check. It shares
 /// the variables until one of the two changes any.
 #[derive(Clone, Debug)]
@@ -74,6 +87,16 @@ impl Env {
 
     pub(crate) fn facts(&self) -> Option<&EventFacts> {
         self.facts.as_deref()
+    }
+
+    /// For a git that must work on the repository of the folder it runs in, whatever the session points git at. A name the
+    /// caller needs for its own call is set on the answer.
+    pub fn git_by_folder(&self) -> Env {
+        let mut env = self.clone();
+        for name in GIT_PLACE {
+            env.remove(name);
+        }
+        env
     }
 
     /// Programs started with this environment or a clone of it.

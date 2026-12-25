@@ -120,7 +120,7 @@ pub fn project_name(root: &str) -> String {
 pub fn central_data_root(project_root: &str, env: &Env) -> Option<String> {
     let ai = join(&[project_root, ".ai"]);
     let target = jspath::realpath(&ai)?;
-    let top = git_root(&target, env);
+    let top = git_root(&target, &env.git_by_folder());
     (!top.is_empty() && jspath::realpath(&top)? != jspath::realpath(project_root)?).then_some(top)
 }
 

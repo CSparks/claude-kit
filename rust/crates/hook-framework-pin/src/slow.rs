@@ -58,10 +58,7 @@ pub fn ref_age_ms(sub: &str, now_ms: i64) -> Option<i64> {
 /// hook-session-rules' `safe_git` is not used: it drops every `GIT_*` variable, the SSH command among them, and returns
 /// neither git's error text nor its exit status.
 fn git(args: &[&str], cwd: &str, env: &Env, limit_ms: u64) -> (Option<i32>, String, String) {
-    let mut env = env.clone();
-    for name in ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"] {
-        env.remove(name);
-    }
+    let env = env.git_by_folder();
     let args = [&HARDENED[..], args].concat();
     let ran = run_program(&Program { program: "git", args: &args, cwd, env: &env, stdin: None, limit_ms: Some(limit_ms) });
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();

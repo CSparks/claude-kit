@@ -142,6 +142,7 @@ fn sync(project: &str, data: &str, env: &Env) -> Result<String, Said> {
 /// Syncs when its turn comes, then leaves the words and the state the next Stop reads. A run that failed records no sync,
 /// so the next Stop starts another.
 pub fn run(project: &str, env: &Env, now_ms: i64) {
+    let env = &env.git_by_folder();
     let Some(data) = central_data_root(project, env) else { return };
     let state = State::new(project, &data, env);
     // Held until the words are left.

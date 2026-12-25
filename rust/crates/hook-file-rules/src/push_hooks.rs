@@ -35,7 +35,7 @@ struct Exit {
 }
 
 fn run(args: &[&str], cwd: &str, env: &Env) -> Result<Exit, String> {
-    let ran = run_program(&Program { program: "git", args, cwd, env, stdin: None, limit_ms: Some(GIT_LIMIT_MS) });
+    let ran = run_program(&Program { program: "git", args, cwd, env: &env.git_by_folder(), stdin: None, limit_ms: Some(GIT_LIMIT_MS) });
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     match ran.ending {
         Ending::Exited(code) => Ok(Exit { code: code.unwrap_or(-1), out: text(&ran.stdout), err: text(&ran.stderr) }),

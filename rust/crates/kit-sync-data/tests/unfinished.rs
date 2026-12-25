@@ -8,6 +8,7 @@ use std::process::Command;
 
 use common::{alert, fixture, git, link, NOW_MS};
 use hook_sync_data::worker;
+use kit_base::paths::central_data_root;
 
 const DISPUTED: &str = "projects/one/c.md";
 
@@ -115,6 +116,27 @@ fn a_commit_on_no_branch_is_not_pushed_when_nothing_else_changed() {
     git(&data, &["checkout", "-q", "-B", "main"]);
     worker::run(&project, &env, NOW_MS);
     assert_eq!((alert(&side).as_str(), git(&remote, &["log", "-1", "--format=%s"]).as_str()), ("", "of a person"));
+}
+
+#[test]
+fn a_session_that_points_git_at_another_repository_syncs_the_store_and_leaves_that_one_alone() {
+    let (project, side, data, remote, env) = fixture("pointed");
+    let other = format!("{}/other", side.dir);
+    git(&side.dir, &["clone", "-q", &remote, &other]);
+    fs::write(format!("{other}/mine.md"), "a person's\n").expect("file");
+    git(&other, &["add", "mine.md"]);
+    let before = state(&other, &remote);
+    let mut pointed = env.clone();
+    for (name, place) in [("GIT_DIR", "/.git"), ("GIT_WORK_TREE", ""), ("GIT_INDEX_FILE", "/.git/index"), ("GIT_OBJECT_DIRECTORY", "/.git/objects")] {
+        pointed.set(name, &format!("{other}{place}"));
+    }
+    assert_eq!(central_data_root(&project, &pointed), central_data_root(&project, &env));
+    worker::run(&project, &pointed, NOW_MS);
+    assert_eq!(alert(&side), "");
+    assert_eq!(git(&remote, &["show", "--name-only", "--format=", "main"]), "projects/one/SESSION.md");
+    assert_eq!(git(&data, &["rev-parse", "HEAD"]), git(&remote, &["rev-parse", "main"]));
+    let after = state(&other, &remote);
+    assert!((after.0, after.1) == (before.0, before.1), "the other repository changed");
 }
 
 #[test]
