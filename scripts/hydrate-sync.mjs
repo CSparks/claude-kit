@@ -7,9 +7,9 @@
 // applyPlan re-checks every planned file under the lock: another writer may have synced it since.
 
 import { statSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { rowFromScan } from './db-parse.mjs';
-import { statStoreFiles, readIdConfig } from './id-utils.mjs';
+import { statStoreFiles, storeEntry, readIdConfig } from './id-utils.mjs';
 
 // Insert one parsed item's rows across every table. The inverse of deleteItemRows — together
 // they make a per-file re-parse a delete-then-insert of EXACTLY that item's rows, leaving
@@ -107,7 +107,32 @@ export function planSync(db, sources) {
   });
 }
 
-export const hasWork = (plan) => plan.some((s) => s.changed.length || s.gone.length);
+// The same plan for named files only, so a watcher that knows what changed lists no store folder. A path outside every
+// source, or not an item file, is ignored.
+export function planFiles(db, sources, files) {
+  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  return sources.map((s) => {
+    const { key } = readIdConfig(s.root, s.aiDir);
+    const scope = key || '';
+    const base = resolve(s.aiDir) + sep;
+    const changed = [];
+    const gone = [];
+    for (const file of files) {
+      const full = resolve(file);
+      if (!fold(full).startsWith(fold(base))) continue;
+      const entry = storeEntry(full.slice(base.length).split(sep).join('/'));
+      if (!entry) continue;
+      const row = db.all('SELECT mtime, size FROM source_files WHERE relpath = ? AND scope = ?', [entry.relpath, scope])[0];
+      const now = statNow(s.aiDir, entry);
+      if (!now) {
+        if (row) gone.push(entry.relpath);
+      } else if (!sameStat(row, now)) changed.push({ entry: now, item: rowFromScan(s.aiDir, now, key) });
+    }
+    return { aiDir: s.aiDir, key, scope, changed, gone };
+  });
+}
+
+export const hasWork =(plan) => plan.some((s) => s.changed.length || s.gone.length);
 
 export function applyPlan(db, plan) {
   let reparsed = 0;

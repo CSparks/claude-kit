@@ -32,13 +32,14 @@
 //   * FTS5 replaces workflow's substring search — the agent-retrieval driver.
 // DROPPED from workflow: the ORM, write-back, and DB-as-source — all edits go to markdown.
 
-import { mkdirSync, statSync, existsSync, rmSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, statSync, existsSync, rmSync, readdirSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { readIdConfig } from './id-utils.mjs';
 import { resolveEngine } from './db-engine.mjs';
-import { planSync, hasWork, applyPlan } from './hydrate-sync.mjs';
+import { planSync, planFiles, hasWork, applyPlan } from './hydrate-sync.mjs';
+import { registryPath } from '../hooks/lib/registry.mjs';
 import { isLockError, lockTimeoutMs } from './q-lock.mjs';
 import { projectAiDirs } from '../hooks/lib.mjs';
 import { isMain } from './is-main.mjs';
@@ -46,12 +47,17 @@ import { isSealedRuntime } from './runtime-path.mjs';
 
 const KIT_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-// DB lives relative to the install (KIT-T004): <kit-root>/.cache/workflow.db. Honor
-// $CLAUDE_PLUGIN_ROOT when the plugin runs from a different install dir.
+// One database per machine, beside the project registry, whatever folder the kit runs from: a checkout's hooks and
+// the published runtime's commands read the same one (KIT-T2307). kit-store::cache::db_path is the Rust twin.
 export function defaultDbPath() {
   if (process.env.CLAUDE_KIT_DB) return process.env.CLAUDE_KIT_DB;
-  const base = process.env.CLAUDE_PLUGIN_ROOT || KIT_ROOT;
-  return join(base, '.cache', 'workflow.db');
+  return join(dirname(registryPath()), 'claude-kit-cache', 'workflow.db');
+}
+
+// Left beside the database when a sync fails; the service's watcher answers it with a full comparison.
+export const FAILED_MARK = 'refresh-failed';
+function markFailed(dbPath, why) {
+  try { writeFileSync(join(dirname(dbPath), FAILED_MARK), `${why}\n`); } catch { /* the cache folder is unwritable: nothing to leave */ }
 }
 
 const SCHEMA = `
@@ -278,7 +284,18 @@ function openForSync(open, dbPath, lockWaitMs) {
 //
 // `lockWaitMs` is how long a write waits on another process's lock (KIT-T2251); a caller that
 // runs its own retry passes 0. A sync with nothing to write takes no write lock.
-export async function hydrate({ root, dbPath = defaultDbPath(), ifStale = false, allowUnregistered = false, lockWaitMs = lockTimeoutMs() } = {}) {
+// `files` limits the comparison to those store files; a database that has to be built is built whole.
+export async function hydrate(options = {}) {
+  const dbPath = options.dbPath || defaultDbPath();
+  try {
+    return await sync({ ...options, dbPath });
+  } catch (e) {
+    markFailed(dbPath, e && e.message ? e.message : e);
+    throw e;
+  }
+}
+
+async function sync({ root, files, dbPath, ifStale = false, allowUnregistered = false, lockWaitMs = lockTimeoutMs() }) {
   // KIT-T164 — the shared cache is only writable by ADOPTED stores. A single-root hydrate
   // replaces every row for the scope that root's config declares, so an unregistered store
   // claiming a live key would delete that scope's real rows as "missing". Gated on the SHARED
@@ -313,7 +330,7 @@ export async function hydrate({ root, dbPath = defaultDbPath(), ifStale = false,
   const done = (counts, items) => ({ ok: true, dbPath, engine: db.name, items, scopes: sources.length, ...counts, fresh });
   let writing = false;
   try {
-    const plan = planSync(db, sources);
+    const plan = files && !fresh ? planFiles(db, sources, files) : planSync(db, sources);
     // A true no-op writes literally nothing — the efficiency invariant (KIT-T026).
     if (!fresh && !hasWork(plan)) return done({ reparsed: 0, deleted: 0 }, countItems());
 
@@ -346,13 +363,15 @@ async function main() {
   let dbPath = defaultDbPath();
   let ifStale = false;
   let allowUnregistered = false;
+  let files; // --files: the changed store files, one path a line on standard input
   for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--files') files = readFileSync(0, 'utf8').split('\n').map((s) => s.trim()).filter(Boolean);
     if (args[i] === '--root') root = args[++i];
-    else if (args[i] === '--db') dbPath = args[++i];
+    if (args[i] === '--db') dbPath = args[++i];
     else if (args[i] === '--if-stale') ifStale = true;
     else if (args[i] === '--allow-unregistered') allowUnregistered = true;
   }
-  const r = await hydrate({ root, dbPath, ifStale, allowUnregistered });
+  const r = await hydrate({ root, files, dbPath, ifStale, allowUnregistered });
   if (!r.ok && r.reason === 'unregistered-root') {
     process.stderr.write(
       'hydrate-db: pass --allow-unregistered to hydrate it anyway (it WILL replace that scope\'s rows).\n');

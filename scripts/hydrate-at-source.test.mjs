@@ -71,7 +71,7 @@ function makeRepo() {
 // The env a spawned CLI child runs under: its own plugin root (so defaultDbPath() is the
 // fixture's db) and its own registry (so no real project is visible, and this one is).
 function childEnv(root) {
-  return { ...process.env, CLAUDE_KIT_REGISTRY: join(root, 'projects.json'), CLAUDE_PLUGIN_ROOT: root };
+  return { ...process.env, CLAUDE_KIT_REGISTRY: join(root, 'projects.json'), CLAUDE_PLUGIN_ROOT: root, CLAUDE_KIT_DB: join(root, '.cache', 'workflow.db') };
 }
 
 // Isolated DB path under the throwaway repo (not the kit-root default).
@@ -238,6 +238,7 @@ const regPath = join(root, 'registry.json');
 writeFileSync(regPath, JSON.stringify({ projects: { test: root } }));
 process.env.CLAUDE_KIT_REGISTRY = regPath;
 process.env.CLAUDE_PLUGIN_ROOT = root;
+process.env.CLAUDE_KIT_DB = join(root, '.cache', 'workflow.db');
 writeFileSync(join(root, '.ai', 'inbox', '2026-01-01-0001-login-loops.md'), '(bug) login redirect loops after sso\\n');
 const db = join(root, '.cache', 'workflow.db');
 try {

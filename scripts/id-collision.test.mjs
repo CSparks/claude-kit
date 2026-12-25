@@ -62,7 +62,7 @@ function makeProject(label, ids) {
   return { root, regPath, db: join(root, '.cache', 'workflow.db') };
 }
 
-const env = (p) => ({ ...process.env, CLAUDE_KIT_REGISTRY: p.regPath, CLAUDE_PLUGIN_ROOT: p.root });
+const env = (p) => ({ ...process.env, CLAUDE_KIT_REGISTRY: p.regPath, CLAUDE_PLUGIN_ROOT: p.root, CLAUDE_KIT_DB: p.db });
 
 // Freeze the cache: hydrate what exists now, then date the db an hour into the future so the
 // mtime staleness check treats it as current no matter what lands on disk afterwards.

@@ -12,14 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { resolveEngine } from '../scripts/db-engine.mjs';
-import { defaultDbPath } from '../scripts/hydrate-db.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HOOK = join(HERE, 'ingest-data.mjs');
 
 // Isolate the hook's DB from the REAL cache (KIT-T035: no test ever writes the live
-// .cache/workflow.db). defaultDbPath() honors CLAUDE_PLUGIN_ROOT, so point the spawned hook
-// at a throwaway plugin root — its db lands in <tmp>/.cache/workflow.db, never the real one.
+// workflow.db). CLAUDE_KIT_DB points the spawned hook at a throwaway database, never the real one.
 const PLUGIN_ROOT = mkdtempSync(join(tmpdir(), 'kit-ingest-root-'));
 // …and from the real project REGISTRY (KIT-T164). The registry decides which stores may hydrate
 // into the shared cache AND which scopes a cross-scope hydrate pulls in, so a test that inherits
@@ -48,16 +46,12 @@ function fire(filePath, raw, extraEnv = {}) {
   return spawnSync(process.execPath, [HOOK], {
     input: raw !== undefined ? raw : JSON.stringify({ tool_input: { file_path: filePath } }),
     encoding: 'utf8',
-    env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_KIT_REGISTRY: REGISTRY, ...extraEnv },
+    env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, CLAUDE_KIT_DB: join(PLUGIN_ROOT, '.cache', 'workflow.db'), CLAUDE_KIT_REGISTRY: REGISTRY, ...extraEnv },
   });
 }
 
 const engine = await resolveEngine();
-const prevRoot = process.env.CLAUDE_PLUGIN_ROOT;
-process.env.CLAUDE_PLUGIN_ROOT = PLUGIN_ROOT;
-const dbPath = defaultDbPath(); // resolves under PLUGIN_ROOT now
-if (prevRoot === undefined) delete process.env.CLAUDE_PLUGIN_ROOT;
-else process.env.CLAUDE_PLUGIN_ROOT = prevRoot;
+const dbPath = join(PLUGIN_ROOT, '.cache', 'workflow.db');
 const rows = (sql, p = []) => { const d = engine(dbPath); const r = d.all(sql, p); d.close(); return r; };
 
 // ---- fail-open + no-op guards (always run, no engine needed) ---------------

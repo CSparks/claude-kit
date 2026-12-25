@@ -26,6 +26,7 @@ const fixtures = [];
 // throwaway temp root into the live cache under that scope — replacing it, not adding to it.
 const PLUGIN_ROOT = mkdtempSync(join(tmpdir(), 'kit-t-plugin-'));
 process.env.CLAUDE_PLUGIN_ROOT = PLUGIN_ROOT;
+process.env.CLAUDE_KIT_DB = join(PLUGIN_ROOT, '.cache', 'workflow.db');
 fixtures.push(PLUGIN_ROOT);
 // KIT-T164 pairs with that redirect: only a REGISTERED store may hydrate into a shared cache, so
 // a fixture must be named in a throwaway registry to reach even the sandboxed one — and the real

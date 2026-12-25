@@ -146,6 +146,16 @@ export function statStoreFiles(aiDir) {
   return out;
 }
 
+// The entry statStoreFiles would yield for this `.ai`-relative path, or null when the path is no item file.
+export function storeEntry(relpath) {
+  const parts = relpath.split('/');
+  const file = parts.pop();
+  const [store, ...deeper] = parts;
+  const indexed = store && !store.startsWith('.') && !NON_STORE_DIRS.has(store) && extname(file) === '.md' && !SKIP.has(file)
+    && (deeper.length === 0 || (store === 'tickets' && deeper.length === 1 && deeper[0] === 'archive'));
+  return indexed ? { store, sub: parts.join('/'), file, relpath } : null;
+}
+
 // A store-relative path for human-readable output — always POSIX-style, so the same
 // finding prints the same on Windows, macOS, and Linux.
 const relPath = (it) => `${it.sub}/${it.file}`;
