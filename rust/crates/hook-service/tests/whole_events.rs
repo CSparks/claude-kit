@@ -15,7 +15,7 @@ use kit_base::Clock;
 use serde_json::{json, Value};
 
 /// Wired hooks with no port on the list.
-const UNPORTED: [&str; 2] = ["orient", "web-ui-ensure"];
+const UNPORTED: [&str; 1] = ["orient"];
 const CONFIG: &str = "ids:\n  key: \"KIT\"\nquiet_hours: off\n";
 const TAGS: &str = "[job: build] [difficulty: medium; systems=2 root=area proof=numeric ref=yes coupling=own context=m] [prior-work-checked: none]";
 
@@ -27,6 +27,9 @@ fn now_ms() -> i64 {
 fn world() -> Side {
     let mut side = Side::new("whole");
     let day = &iso_string(now_ms())[..10];
+    // A web server that runs, so that none is started.
+    side.write("home/.claude/claude-kit-web/server.json", &json!({ "pid": std::process::id(), "port": 1 }).to_string());
+    side.write("home/.claude/claude-kit-web/kit-repo-told", "");
     side.write("repo/.ai/config.yml", CONFIG);
     side.write("repo/.ai/tickets/KIT-T9002-laps.md", "---\nid: KIT-T9002\ntype: bug\ntitle: The lap counter skips\nstatus: doing\n---\n");
     side.write("repo/src/a.rs", "two\n");
@@ -159,7 +162,7 @@ impl Check for Panics {
 
 /// `first`, then every port, then what stands in for the rest; the first of a name runs.
 fn runner_with(first: Option<&'static dyn Check>) -> Runner {
-    static STAND_INS: [StandsIn; UNPORTED.len()] = [StandsIn(UNPORTED[0]), StandsIn(UNPORTED[1])];
+    static STAND_INS: [StandsIn; UNPORTED.len()] = [StandsIn(UNPORTED[0])];
     Runner::new(first.into_iter().chain(ported()).chain(STAND_INS.iter().map(|one| one as &dyn Check)).collect())
 }
 
@@ -226,6 +229,7 @@ fn on_every_event_a_check_that_panics_stops_no_other() {
         let runner = runner_with(Some(Box::leak(Box::new(Panics(first)))));
         let answered = runner.answer(&call(&side, &payload)).expect("the event is answered");
         let ran: Vec<&str> = answered.runs.iter().map(|run| run.hook).collect();
+        // The web UI's rider runs once in ten seconds, whatever the event.
         for hook in wired(&payload).into_iter().filter(|hook| *hook != "web-ui-ensure") {
             assert!(ran.contains(&hook), "{}: {hook} did not run beside {first}: {ran:?}", label(&payload));
         }

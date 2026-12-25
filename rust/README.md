@@ -77,11 +77,13 @@ ticket. No upward dependency and no copy of a function in two crates.
    and `process::exit` in a hook crate.
 5. **Nothing can stop a running check.** Past its limit the core answers without it and it runs on. Between slow steps, and before a
    lasting write that follows slow work, ask `call.time_is_up()`. State no event, tool or time limit: they are the core's.
-6. **Two more methods, for the few hooks the launcher treats apart.** `at_limit` says what stands for the answer when the time ran out
-   (`hand-write-detect` refuses what it could not judge, `pre-write` records the file as unchecked). `call_refused` runs when any check
+6. **Two more methods, for the few hooks the launcher treats apart.** `at_limit` says what stands for the answer when the time ran out or
+   the check crashed (`hand-write-detect` has the commit hold what it could not judge, `pre-write` records the file as unchecked). `call_refused` runs when any check
    refused the call, so a check forgets what it kept for after it.
 7. **State what it costs.** `budget()` is the time and the programs of one run on the ordinary path, `Budget::ORDINARY` unless you
-   write it: 50 ms and no program. A hook that cannot do without a program says so there, with the reason. Programs start only through
+   write it: 50 ms and no program. A hook that cannot do without a program says so there, with the reason. A dearer path that the call
+   itself tells apart (an event, a commit) is declared in `budget_for(call)`, so that an ordinary call is still measured against
+   `budget()`. Programs start only through
    `kit_base::exec` or `kit_base::runner`, which count them: `Command::new` in a hook crate fails a test. A value worked out from one
    file is kept across events with `kit_base::file_memo::FileMemo`.
 8. **Test with `hook_core::testing`:** `TestCall` starts with an empty environment and a clock that stands still, `TempDir` cleans up
@@ -89,10 +91,14 @@ ticket. No upward dependency and no copy of a function in two crates.
    `hooks/<name>.test.mjs`, then `cargo test -p hook-<name> -j 2`.
 
 A library file that several hooks share goes to one crate of its own, never into two hooks. A hook that joins the service's list
-(`hook-service/src/hooks.rs`) gives its ordinary event in the tests there, on which its budget is proved.
+(`hook-service/src/hooks.rs`) is run on the ordinary events of `hook-service/tests/whole_events.rs`, on which its budget is proved: add
+the event there when none reaches it. What a shell call changed is asked of `tree-changes`, never of git.
+
+What a check keeps in memory is gone when another service takes over: anything that must outlast that lies in a file.
 
 A hook the JavaScript does not have gets a line in `RUST_ONLY` of `hook-core/src/wiring.rs`. A JavaScript hook that gets no port because
-others do its work gets one in `REPLACED`, with the tools it leaves to them; it may keep a port of its own for its other tools.
+others do its work gets one in `REPLACED`, with the tools it leaves to them; it may keep a port of its own for its other tools. One the
+maintainer took out gets one in `RETIRED`.
 
 ## Publishing and going back
 

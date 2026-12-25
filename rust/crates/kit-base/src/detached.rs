@@ -25,8 +25,13 @@ pub fn spawn_detached(program: &str, root: &str, env: &Env) -> io::Result<()> {
 
 /// The same with more arguments, for a starter that looks whether the program ended and may end it.
 pub fn spawn_watched(program: &str, root: &str, more: &[&str], env: &Env) -> io::Result<Child> {
+    spawn_in(root, program, &[&["--root", root], more].concat(), env)
+}
+
+/// Runs `program` with these arguments in `dir`, as detached as [`spawn_detached`] does.
+pub fn spawn_in(dir: &str, program: &str, args: &[&str], env: &Env) -> io::Result<Child> {
     let mut command = Command::new(program);
-    command.args(["--root", root]).args(more).current_dir(root).env_clear().envs(env.iter());
+    command.args(args).current_dir(dir).env_clear().envs(env.iter());
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {

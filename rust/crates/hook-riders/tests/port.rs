@@ -187,6 +187,8 @@ fn a_report_that_names_no_block_is_held_and_one_that_does_passes() {
 #[test]
 fn an_ordinary_event_costs_each_rider_little() {
     let side = Side::new("cost");
+    // A web server that runs, so that none is started.
+    side.write("home/.claude/claude-kit-web/server.json", &json!({ "pid": std::process::id(), "port": 1 }).to_string());
     side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
     side.write("a.jsonl", &agent_rows("Done.").replace("hook error", "error").repeat(1_000));
     let ended: Value = serde_json::from_str(&ended().to_string().replace("$DIR", &side.dir.replace('\\', "/"))).unwrap();

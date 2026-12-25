@@ -20,8 +20,8 @@ fn a_looping_subagent_leads_to_one_ticket_and_one_order_to_the_main_thread() {
         tickets.iter().map(|_| "KIT-T900".to_string()).collect()
     });
     for _ in 0..25 {
-        let answer = service.ask("PreToolUse", "a1", "cargo check");
-        assert_eq!((&answer["status"], answer["stdout"].as_str()), (&json!(0), Some("")), "a loop is never stopped, nor its subagent told");
+        let answer = service.ask("PreToolUse", "a1", "ls src");
+        assert_eq!((&answer["status"], answer["stdout"].as_str()), (&json!(0), Some("")), "a loop is never stopped, nor its subagent told: {}", answer["stderr"]);
     }
     let started = Instant::now();
     let told = loop {

@@ -70,6 +70,8 @@ impl Service {
     pub fn with(checks: Vec<&'static dyn Check>, file: FileTickets) -> Service {
         let dir = TempDir::new("service");
         dir.write("registry.json", "{}\n");
+        // A web server that runs, so that none is started.
+        dir.write("home/claude-kit-web/server.json", &json!({ "pid": std::process::id(), "port": 1 }).to_string());
         let kit_root = kit_base::jspath::realpath(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")).expect("the kit's folder");
         let host = Host {
             runner: Runner::new(checks),

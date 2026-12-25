@@ -13,8 +13,10 @@ mod habit_reminder_notice;
 mod reply_shape_notice;
 mod uat_due_notice;
 mod web_ui;
+mod web_ui_ensure;
 
 pub const CHECKS: &[&dyn Check] = &[
+    &web_ui_ensure::WebUiEnsure,
     &asked_capture::AskedCapture,
     &uat_due_notice::UatDueNotice,
     &capability_stale_notice::CapabilityStaleNotice,
