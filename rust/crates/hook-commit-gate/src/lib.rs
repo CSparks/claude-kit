@@ -5,6 +5,7 @@
 //! commit.
 
 mod claims;
+mod commits;
 mod coverage;
 mod docs;
 mod embed_list;

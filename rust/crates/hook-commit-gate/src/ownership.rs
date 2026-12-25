@@ -13,15 +13,21 @@ use kit_store::session_overlap::{overlap_lines, OverlapQuery};
 
 use crate::claims::{foreign, foreign_message, unclaimed, unclaimed_message};
 use crate::gate::{more, Commit, MAX_SHOWN};
-use crate::parse::Spec;
+use crate::commits::Spec;
 use crate::repo::{unanswered, STAGED};
 use crate::staged_patch::ROUTE;
+
+fn unread_claims(error: &std::io::Error) -> String {
+    format!(
+        "\nBLOCKED: what other writers hold could not be read, so nobody can say whether this commit takes their work.\n\n  {error}\n\nRun the commit again. If it is refused again and every path is yours, add [commit-foreign: <reason>] to the message.\n"
+    )
+}
 
 impl Commit<'_> {
     /// Source another session wrote: in the kit's checkout by live claim, elsewhere by this session's write ledger.
     pub fn foreign_session(&mut self) -> Option<String> {
         let (root, session) = (self.repo.root, self.call.payload.session_id());
-        let judged = if self.spec == Spec::Tree {
+        let judged = if self.spec == Spec::Unread {
             match self.repo.lines(&STAGED) {
                 Ok(staged) => staged,
                 Err(why) => return Some(unanswered(&why)),
@@ -46,10 +52,7 @@ impl Commit<'_> {
             };
             match overlapping_holders(&query, self.writer.agent, &content_hash_of) {
                 Ok(found) => found,
-                Err(error) => {
-                    self.faults.push(("foreign-path", error.to_string()));
-                    return None;
-                }
+                Err(error) => return Some(unread_claims(&error)),
             }
         } else {
             Vec::new()
@@ -93,11 +96,10 @@ impl Commit<'_> {
         match foreign(&self.writer, &self.changed) {
             Ok(mut found) => {
                 found.retain(|f| !self.excluded("commit-foreign", &f.rel));
-                return (!found.is_empty()).then(|| foreign_message(&found, &self.changed, &self.message_arg(), &self.footer("commit-foreign")));
+                (!found.is_empty()).then(|| foreign_message(&found, &self.changed, &self.message_arg(), &self.footer("commit-foreign")))
             }
-            Err(error) => self.faults.push(("other-writer-claim", error.to_string())),
+            Err(error) => Some(unread_claims(&error)),
         }
-        None
     }
 
     pub fn unclaimed_staged(&mut self) -> Option<String> {
@@ -111,10 +113,7 @@ impl Commit<'_> {
         staged.retain(|f| !overlaps(&self.adds, &[f]) && !self.excluded("commit-foreign", f) && !is_generated_path(f, self.repo.env));
         match unclaimed(&self.writer, &self.turns, &staged) {
             Ok(found) => (!found.is_empty()).then(|| unclaimed_message(&found, &staged, &self.message_arg(), &self.footer("commit-foreign"))),
-            Err(error) => {
-                self.faults.push(("unclaimed-staged", error.to_string()));
-                None
-            }
+            Err(error) => Some(unread_claims(&error)),
         }
     }
 

@@ -8,7 +8,8 @@ use hook_file_rules::data_repo::{data_projects_spanned, is_data_repo};
 use hook_file_rules::gitlinks::gitlink_paths_by;
 use hook_file_rules::message_file_owner::message_file_problem;
 use kit_base::paths::{adopted, git_root};
-use kit_shell::hits::git_calls::commit_call;
+use kit_base::Env;
+use kit_shell::hits::git_calls::commit_calls;
 use kit_shell::shell_cwd::payload_start_dir;
 use kit_shell::shell_segments::shell_of_tool;
 use kit_store::cache::say_once;
@@ -23,7 +24,8 @@ use kit_store::turn_state::TurnStore;
 use tree_changes::turns_of;
 
 use crate::claims::{claim_submodule_pin, Writer};
-use crate::parse::{commit_spec, from_root, message, pathspec_files, same_command_adds, Spec, EVERYTHING, WHOLE_TREE};
+use crate::commits::{commits, Spec, Typed};
+use crate::parse::{from_root, message, pathspec_files, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::repo::{unanswered, Repo, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
@@ -44,6 +46,7 @@ pub fn more(count: usize) -> Option<String> {
     (count > MAX_SHOWN).then(|| format!("  +{} more", count - MAX_SHOWN))
 }
 
+const UNTOLD: &str = "\nWhich files this commit takes cannot be told from the command, so it was judged by every changed file here. Name them after `--`.\n";
 const TREE_ADD_WARNING: &str = "\n⚠ tree-wide `git add` in the shared workflow-data repo (claude-kit-data).\n\n  -A / . stage the WHOLE repo regardless of cwd, so this sweeps every other\n  project's subtree — including a live session's half-written edits — into your commit.\n\n  Add by explicit pathspec instead:\n    git -C <data-repo> add -- projects/<name>\n";
 
 pub struct Commit<'a> {
@@ -61,7 +64,8 @@ pub struct Commit<'a> {
     message_file: String,
     unreadable: String,
     pub notes: String,
-    pub faults: Vec<(&'static str, String)>,
+    /// The index and nothing beside it, with no path named.
+    is_bare: bool,
 }
 
 impl Commit<'_> {
@@ -77,6 +81,11 @@ impl Commit<'_> {
         self.spec != Spec::Staged || self.adds.iter().any(|a| a == ".") || overlaps(&self.adds, &[file])
     }
 
+    /// What the commit takes cannot be told from its words, so it is judged by all it could take.
+    fn judges_whole_tree(&self) -> bool {
+        matches!(self.spec, Spec::Untold | Spec::Unread)
+    }
+
     pub fn message_arg(&self) -> String {
         if self.message_file.is_empty() { "-m \"<message>\"".to_string() } else { format!("-F \"{}\"", self.message_file) }
     }
@@ -90,11 +99,12 @@ impl Commit<'_> {
             return pathspec_files(&paths, &ask);
         }
         let mut lists = Vec::new();
-        if matches!(self.spec, Spec::All | Spec::Tree) {
+        let is_whole_tree = self.judges_whole_tree();
+        if is_whole_tree || self.spec == Spec::All {
             lists.push(repo.lines(&[&["diff", "--name-only"], repo.head()].concat())?);
         }
         lists.push(repo.lines(&STAGED)?);
-        if self.spec == Spec::Tree {
+        if is_whole_tree {
             lists.push(repo.lines(&["ls-files", "--others", "--exclude-standard"])?);
         } else if !self.adds.is_empty() {
             lists.push(pathspec_files(&self.adds, &ask)?);
@@ -237,7 +247,7 @@ impl Commit<'_> {
             command: self.command,
             shell: self.shell,
             dir: &self.dir,
-            bare: self.spec == Spec::Staged,
+            bare: self.is_bare,
             env: self.repo.env,
         });
         if let Some(Err(why)) = &staged {
@@ -266,9 +276,9 @@ impl Commit<'_> {
             .or_else(|| self.citation())
     }
 
-    /// An unread call takes whatever the index holds.
+    /// A call whose files cannot be told is logged by what the index holds.
     fn log_provenance(&self) {
-        let unread = self.spec == Spec::Tree;
+        let unread = self.judges_whole_tree();
         let staged = if unread { self.repo.lines(&STAGED).unwrap_or_default() } else { Vec::new() };
         let paths = if unread { &staged } else { &self.changed };
         let from_worktree = |f: &str| !unread && self.from_worktree(f);
@@ -316,18 +326,15 @@ impl Commit<'_> {
         }
         let found = self.refusal();
         // What was found on a part answer may be wrong too.
-        let mut answer = match self.repo.unread().map(|why| unanswered(&why)).or(found) {
+        let answer = match self.repo.unread().map(|why| unanswered(&why)).or(found) {
+            Some(refusal) if self.judges_whole_tree() => Answer::refuse(refusal + UNTOLD),
             Some(refusal) => Answer::refuse(refusal),
             None => {
                 self.log_provenance();
                 Answer::pass()
             }
-        }
-        .note(&self.notes);
-        for (check, error) in self.faults {
-            answer = answer.fault(check, error);
-        }
-        answer
+        };
+        answer.note(&self.notes)
     }
 }
 
@@ -342,34 +349,56 @@ fn lifts_foreign(cited: &str) -> bool {
 /// The answer when the judgement ran out of time or crashed: a commit of an adopted repo waits.
 pub fn unjudged(call: &Call) -> Answer {
     let start = payload_start_dir(call.payload.value(), &call.cwd);
-    let commit = commit_call(call.payload.command(), shell_of_tool(call.payload.tool_name()), start, &call.env);
-    if !commit.is_some_and(|found| adopted(&git_root(&found.dir, &call.env))) {
+    let commits = commit_calls(call.payload.command(), shell_of_tool(call.payload.tool_name()), start, &call.env);
+    if !commits.iter().any(|found| adopted(&git_root(&found.dir, &call.env))) {
         return Answer::pass();
     }
     Answer::refuse("\nBLOCKED: this commit could not be checked: the commit gate did not finish. Run the commit again; if it is refused again, commit fewer files at once.\n")
 }
 
+/// The command's adds as the repo at `root` names them, and the warning of one that takes the whole shared data repo.
+fn adds_in(root: &str, typed: &[Add], env: &Env) -> (Vec<String>, &'static str) {
+    // An add in another repo, as the submodule's before its pointer moves, stages nothing here.
+    let adds = unique(typed.iter().filter(|add| git_root(&add.dir, env) == root).map(|add| from_root(root, &add.dir, &add.path, env)));
+    let is_swept = adds.iter().any(|a| a == WHOLE_TREE) && is_data_repo(root, env);
+    (adds, if is_swept { TREE_ADD_WARNING } else { "" })
+}
+
+/// Each commit of the command by itself, up to the first that is refused.
 pub fn judge(call: &Call) -> Answer {
     let env = &call.env;
     let command = call.payload.command();
     let shell = shell_of_tool(call.payload.tool_name());
     let start = payload_start_dir(call.payload.value(), &call.cwd);
-    let commit = commit_call(command, shell, start, env);
     let typed = same_command_adds(command, shell, start, env);
-    let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
-    let dir = match (&commit, whole) {
-        (Some(found), _) => found.dir.clone(),
-        (None, Some(add)) => add.dir.clone(),
-        (None, None) => return Answer::pass(),
-    };
+    let commits = commits(command, shell, start, env);
+    if commits.is_empty() {
+        let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
+        return whole.map_or_else(Answer::pass, |add| Answer::pass().note(adds_in(&git_root(&add.dir, env), &typed, env).1));
+    }
+    let mut notes = String::new();
+    for commit in commits {
+        let answer = judge_one(call, command, shell, &typed, commit);
+        if answer.refusal.is_some() {
+            return Answer { notes: notes + &answer.notes, ..answer };
+        }
+        if !notes.contains(&answer.notes) {
+            notes.push_str(&answer.notes);
+        }
+    }
+    Answer::pass().note(&notes)
+}
+
+fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], commit: Typed) -> Answer {
+    let env = &call.env;
+    let Typed { dir, spec, included, words } = commit;
     let root = git_root(&dir, env);
     let repo = Repo::new(&root, env, call.deadline.checked_sub(ANSWER_TIME).unwrap_or(call.deadline));
-    // An add in another repo, as the submodule's before its pointer moves, stages nothing here.
-    let adds = unique(typed.iter().filter(|add| git_root(&add.dir, env) == root).map(|add| from_root(&root, &add.dir, &add.path, env)));
-    let tree_wide = adds.iter().any(|a| a == WHOLE_TREE);
+    let (mut adds, warning) = adds_in(&root, typed, env);
+    let is_bare = spec == Spec::Staged && included.is_empty();
+    // `--include` stages its paths, as an add of them would.
+    adds.extend(included.iter().map(|path| from_root(&root, &dir, path, env)));
     let data = is_data_repo(&root, env);
-    let warning = if tree_wide && data { TREE_ADD_WARNING } else { "" };
-    let Some(commit) = commit else { return Answer::pass().note(warning) };
 
     let turns = turns_of(call);
     let session = call.payload.session_id();
@@ -388,7 +417,7 @@ pub fn judge(call: &Call) -> Answer {
     if !adopted(&root) && !data {
         return Answer::pass().note(warning);
     }
-    let said = message(command, shell, &dir, env);
+    let said = message(&words, &dir, env);
     Commit {
         call,
         repo,
@@ -396,14 +425,14 @@ pub fn judge(call: &Call) -> Answer {
         writer,
         command,
         shell,
-        spec: commit_spec(&commit),
+        spec,
         adds,
         changed: Vec::new(),
         cited: format!("{command}\n{}", said.text),
         message_file: said.path,
         unreadable: said.unreadable,
         notes: warning.to_string(),
-        faults: Vec::new(),
+        is_bare,
         dir,
     }
     .judge()

@@ -2,13 +2,8 @@ use std::cell::RefCell;
 
 use kit_base::exec::GitOutcome;
 use kit_base::Env;
-use kit_shell::hits::git_calls::commit_call;
 
-use super::{commit_spec, from_root, kept_revision, message_file, pathspec_files, same_command_adds, Spec};
-
-fn spec(command: &str) -> Spec {
-    commit_spec(&commit_call(command, "bash", "", &Env::default()).expect("a commit"))
-}
+use super::{from_root, kept_revision, message_file, pathspec_files, same_command_adds};
 
 fn words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_string).collect()
@@ -56,14 +51,6 @@ fn a_status_git_fails_at_is_asked_for_by_folder_before_the_reason_is_given() {
     assert_eq!(fails(1), listed());
     assert_eq!(*asked.borrow(), ["status --porcelain -uall -- src", "status --porcelain -- src"]);
     assert_eq!(fails(2), Err("fatal: no memory".to_string()));
-}
-
-#[test]
-fn a_commit_takes_its_pathspec_all_the_index_or_the_tree() {
-    assert_eq!(spec("git commit -m x -- a.rs"), Spec::Paths(vec!["a.rs".into()]));
-    assert_eq!(spec("git commit -am x"), Spec::All);
-    assert_eq!(spec("git commit -m x"), Spec::Staged);
-    assert_eq!(spec("git commit -F msg.txt a.rs"), Spec::Paths(vec!["a.rs".into()]));
 }
 
 #[test]

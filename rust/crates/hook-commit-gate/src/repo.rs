@@ -45,9 +45,14 @@ impl<'a> Repo<'a> {
         self.unread.borrow().clone()
     }
 
+    /// Paths come as they are written, not in octal.
+    fn ask_in(&self, dir: &str, args: &[&str]) -> GitOutcome {
+        git_try_within(&[&["-C", dir, "-c", "core.quotepath=off"], args].concat(), self.root, self.env, self.left_ms())
+    }
+
     /// What git says in `dir`, "" with the reason noted when it fails.
     pub fn git_in(&self, dir: &str, args: &[&str]) -> String {
-        let answer = git_try_within(&[&["-C", dir], args].concat(), self.root, self.env, self.left_ms());
+        let answer = self.ask_in(dir, args);
         if answer.ok {
             return answer.out;
         }
@@ -108,7 +113,7 @@ impl<'a> Repo<'a> {
     }
 
     pub fn ask(&self, args: &[&str]) -> GitOutcome {
-        git_try_within(&[&["-C", self.root], args].concat(), self.root, self.env, self.left_ms())
+        self.ask_in(self.root, args)
     }
 
     /// The lines git answers with, or why it gave none.

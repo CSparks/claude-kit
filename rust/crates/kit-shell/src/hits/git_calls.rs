@@ -31,6 +31,8 @@ pub struct GitCall {
     pub sub: String,
     /// The words after it, quotes removed.
     pub args: Vec<String>,
+    /// The same words as typed, quotes and grouping kept.
+    pub typed: Vec<String>,
     /// The global options given.
     pub options: Vec<GitOption>,
     /// The directory the call acts in: where the folder moves before it lead, then each `-C` in turn. A call whose
@@ -38,6 +40,10 @@ pub struct GitCall {
     pub dir: String,
     /// A `cd` segment or a `-C` option names the directory.
     pub explicit_dir: bool,
+    /// The line moves to a folder it does not name, so `dir` is only the one it left.
+    pub is_elsewhere: bool,
+    /// The call before this one again, in another folder it may act in.
+    pub same_call: bool,
     /// A line whose quoting cannot be trusted that reads as a commit.
     pub unparsed: bool,
 }
@@ -46,33 +52,41 @@ fn is_git(name: &str, _: &[String]) -> bool {
     name.eq_ignore_ascii_case("git")
 }
 
-fn words_of(text: &str) -> Vec<String> {
-    cleaned(&command_tokens(text)).iter().map(|w| dequoted(w)).collect()
+/// The words of a segment without quotes and grouping, and the same words as typed.
+fn words_of(text: &str) -> (Vec<String>, Vec<String>) {
+    let mut typed = command_tokens(text);
+    typed.retain(|word| !cleaned(std::slice::from_ref(word)).is_empty());
+    (cleaned(&typed).iter().map(|w| dequoted(w)).collect(), typed)
 }
 
 fn resolve(dir: &str, path: &str, env: &Env) -> String {
     jspath::resolve(Style::native(), dir, &[&to_path(path, env)])
 }
 
-fn collect(text: &str, shell: &str, cwd: &str, depth: usize, env: &Env, found: &mut Vec<GitCall>) {
+/// `again`: this text was read once already, in another folder it may run in.
+fn collect(text: &str, shell: &str, cwd: &str, again: bool, depth: usize, env: &Env, found: &mut Vec<GitCall>) {
     let read = segments(text, shell);
     let parts = if read.ambiguous() { blind_segments(text) } else { read.parts };
     let folders = folders_per_segment(text, &parts, cwd, shell, env, &enters_directory);
     let mut moved = false;
     for (segment, folders) in parts.iter().zip(folders) {
-        let words = words_of(&segment.text);
+        let (words, typed) = words_of(&segment.text);
+        let is_unknown = folders.first().is_some_and(Option::is_none);
         let dirs = git_folders(folders);
         if let Some(at) = lead_index(&words, is_git, &WalkOptions::default()) {
             let call = git_command(&words[at + 1..]);
             let named = call.options.iter().any(|o| o.flag == DIR_FLAG);
-            for dir in &dirs {
+            for (at, dir) in dirs.iter().enumerate() {
                 let acts_in = call.options.iter().filter(|o| o.flag == DIR_FLAG).fold(dir.clone(), |dir, o| resolve(&dir, &o.value, env));
                 found.push(GitCall {
                     sub: call.sub.clone(),
                     args: call.args.clone(),
+                    typed: typed[typed.len() - call.args.len()..].to_vec(),
                     options: call.options.clone(),
                     explicit_dir: moved || named,
                     dir: acts_in,
+                    is_elsewhere: is_unknown && !named,
+                    same_call: again || at > 0,
                     unparsed: false,
                 });
             }
@@ -81,8 +95,8 @@ fn collect(text: &str, shell: &str, cwd: &str, depth: usize, env: &Env, found: &
         }
         if depth < MAX_NESTING {
             for run in command_runs(&segment.text, shell) {
-                for dir in &dirs {
-                    collect(&run.text, run.shell, dir, depth + 1, env, found);
+                for (at, dir) in dirs.iter().enumerate() {
+                    collect(&run.text, run.shell, dir, again || at > 0, depth + 1, env, found);
                 }
             }
         }
@@ -91,7 +105,7 @@ fn collect(text: &str, shell: &str, cwd: &str, depth: usize, env: &Env, found: &
 
 pub fn git_calls(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<GitCall> {
     let mut found = Vec::new();
-    collect(command, shell, cwd, 0, env, &mut found);
+    collect(command, shell, cwd, false, 0, env, &mut found);
     found
 }
 
@@ -100,18 +114,28 @@ pub fn first_git_call(command: &str, subs: &[&str], shell: &str, cwd: &str, env:
     git_calls(command, shell, cwd, env).into_iter().find(|call| subs.contains(&call.sub.as_str()))
 }
 
-/// The first `git commit`; an untrusted line the legacy pattern reads as a commit yields an `unparsed` call.
-pub fn commit_call(command: &str, shell: &str, cwd: &str, env: &Env) -> Option<GitCall> {
-    let found = first_git_call(command, &[COMMIT], shell, cwd, env);
-    if found.is_some() || !segments(command, shell).ambiguous() || !LEGACY_COMMIT.is_match(command) {
-        return found;
+/// Every `git commit`, once each in the first folder it may act in; an untrusted line the legacy pattern reads as a
+/// commit yields an `unparsed` call.
+pub fn commit_calls(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<GitCall> {
+    let mut found = git_calls(command, shell, cwd, env);
+    found.retain(|call| call.sub == COMMIT && !call.same_call);
+    if found.is_empty() && segments(command, shell).ambiguous() && LEGACY_COMMIT.is_match(command) {
+        found.push(GitCall {
+            sub: COMMIT.to_string(),
+            args: Vec::new(),
+            typed: Vec::new(),
+            options: Vec::new(),
+            dir: cwd.to_string(),
+            explicit_dir: false,
+            is_elsewhere: false,
+            same_call: false,
+            unparsed: true,
+        });
     }
-    Some(GitCall {
-        sub: COMMIT.to_string(),
-        args: Vec::new(),
-        options: Vec::new(),
-        dir: cwd.to_string(),
-        explicit_dir: false,
-        unparsed: true,
-    })
+    found
+}
+
+/// The first of [`commit_calls`].
+pub fn commit_call(command: &str, shell: &str, cwd: &str, env: &Env) -> Option<GitCall> {
+    commit_calls(command, shell, cwd, env).into_iter().next()
 }

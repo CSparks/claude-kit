@@ -65,7 +65,7 @@ pub fn foreign(writer: &Writer, paths: &[String]) -> std::io::Result<Vec<Held>> 
         return Ok(Vec::new());
     }
     let Writer { holders, tree, session, agent, now_ms, env } = writer;
-    let live = holders.live_claimants(tree, *now_ms, false)?;
+    let live = holders.live_claimants(tree, *now_ms, true)?;
     let mine: Vec<&Entry> = live.iter().filter(|c| same_writer(c, session, agent)).collect();
     let links = gitlink_paths(tree, env);
     let mut found = Vec::new();
@@ -89,7 +89,7 @@ pub fn unclaimed(writer: &Writer, turns: &TurnStore, paths: &[String]) -> std::i
         return Ok(Vec::new());
     }
     let Writer { holders, tree, session, agent, now_ms, .. } = writer;
-    let live = holders.live_claimants(tree, *now_ms, false)?;
+    let live = holders.live_claimants(tree, *now_ms, true)?;
     let (mine, others): (Vec<Entry>, Vec<Entry>) = live.into_iter().partition(|c| same_writer(c, session, agent));
     if others.is_empty() {
         return Ok(Vec::new());

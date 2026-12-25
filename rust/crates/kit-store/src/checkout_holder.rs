@@ -5,6 +5,7 @@
 use std::fs;
 use std::io::{Error, ErrorKind};
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
@@ -74,16 +75,33 @@ fn read_entry(file: &str) -> Option<Entry> {
 const REREADS: u32 = 3;
 const REREAD_PAUSE: std::time::Duration = std::time::Duration::from_millis(5);
 
-/// The entry a write is about to replace. A file caught half-written is read again, so the writer does not drop what it
-/// holds; one that stays unreadable is replaced, which heals it.
-fn previous_entry(file: &str) -> Option<Entry> {
+/// The entry of a file that may be caught half-written: such a file is read again, and is an error when it stays so.
+fn settled_entry(file: &str) -> std::io::Result<Option<Entry>> {
     for _ in 0..REREADS {
-        match read_entry_checked(file, true) {
-            Ok(entry) => return entry,
-            Err(_) => std::thread::sleep(REREAD_PAUSE),
+        if let Ok(entry) = read_entry_checked(file, true) {
+            return Ok(entry);
         }
+        std::thread::sleep(REREAD_PAUSE);
     }
-    read_entry(file)
+    read_entry_checked(file, true)
+}
+
+/// The entry a write is about to replace. One that stays unreadable is replaced, which heals it.
+fn previous_entry(file: &str) -> Option<Entry> {
+    settled_entry(file).ok().flatten()
+}
+
+/// The entry of a writer that may be live. With `strict`, one that cannot be read is an error, unless its writer has been
+/// silent for longer than any claim stands.
+fn entry_of(file: &str, strict: bool, now_ms: i64) -> std::io::Result<Option<Entry>> {
+    if !strict {
+        return Ok(read_entry(file));
+    }
+    settled_entry(file).or_else(|error| {
+        let written = fs::metadata(file).and_then(|meta| meta.modified()).ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+        let is_past = written.is_some_and(|at| at.as_millis() + (AGENT_CLAIM_WINDOW_MS as u128) < now_ms as u128);
+        if is_past { Ok(None) } else { Err(Error::new(error.kind(), format!("{file}: {error}"))) }
+    })
 }
 
 fn list(dir: &str) -> std::io::Result<Vec<String>> {
@@ -296,7 +314,7 @@ impl Holders {
         let read = || -> std::io::Result<Vec<Entry>> {
             let mut live = Vec::new();
             for file in self.entry_paths(&self.tree_dir(tree), strict)? {
-                let Some(mut entry) = read_entry_checked(&file, strict)? else {
+                let Some(mut entry) = entry_of(&file, strict, now_ms)? else {
                     continue;
                 };
                 let age = age(now_ms, &entry);
@@ -418,7 +436,7 @@ impl Holders {
         let read = || -> std::io::Result<Vec<Entry>> {
             let mut live = Vec::new();
             for file in self.entry_paths(&self.claim_tree_dir(tree), strict)? {
-                let Some(entry) = read_entry_checked(&file, strict)? else {
+                let Some(entry) = entry_of(&file, strict, now_ms)? else {
                     continue;
                 };
                 let window = if text(&entry, "agent").is_empty() { HOLDER_WINDOW_MS } else { AGENT_CLAIM_WINDOW_MS };

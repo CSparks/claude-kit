@@ -1,5 +1,5 @@
-//! What a command line commits: its adds, its pathspec and its message (hooks/lib/commit-files.mjs, commit-spec.mjs
-//! and commit-message.mjs).
+//! What a command line adds, the files a pathspec names and a commit's message (hooks/lib/commit-files.mjs and
+//! commit-message.mjs).
 
 use std::io::Read;
 use std::sync::LazyLock;
@@ -10,8 +10,7 @@ use kit_base::local_path::is_local;
 use kit_base::msys_path::msys_to_native;
 use kit_base::Env;
 use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
-use kit_shell::hits::git_calls::{commit_call, GitCall};
-use kit_shell::inert::shell_variables::{assigned_values, expand_variables, preceding_values};
+use kit_shell::inert::shell_variables::{assigned_values, expand_variables};
 use kit_shell::shell_segments::{blind_segments, segments, shell_args};
 use kit_store::frameworks::turn_writes::repo_relative;
 use regex::Regex;
@@ -26,7 +25,7 @@ const GIT_FLAG_OPTIONS: &[&str] = &[
     "--noglob-pathspecs", "--icase-pathspecs", "--no-optional-locks", "--no-lazy-fetch", "--no-advice", "--exec-path",
 ];
 /// Options of `git commit` whose next word is their value.
-const VALUE_OPTIONS: &[&str] = &[
+pub const VALUE_OPTIONS: &[&str] = &[
     "-m", "-F", "-t", "-c", "-C", "--message", "--file", "--template", "--author", "--date", "--cleanup", "--fixup",
     "--squash", "--reuse-message", "--reedit-message", "--trailer", "--pathspec-from-file",
 ];
@@ -164,50 +163,6 @@ pub fn same_command_adds(command: &str, shell: &str, start: &str, env: &Env) -> 
     }))
 }
 
-/// What a `git commit` takes.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Spec {
-    Paths(Vec<String>),
-    All,
-    Staged,
-    /// The words of the call were not read: the whole dirty tree.
-    Tree,
-}
-
-pub fn commit_spec(call: &GitCall) -> Spec {
-    if call.unparsed {
-        return Spec::Tree;
-    }
-    let (mut paths, mut all) = (Vec::new(), false);
-    let mut words = call.args.iter();
-    while let Some(word) = words.next() {
-        let word = word.as_str();
-        if word == "--" {
-            paths.extend(words.by_ref().cloned());
-            break;
-        }
-        if word == "-a" || word == "--all" {
-            all = true;
-        } else if word.starts_with("--") {
-            if VALUE_OPTIONS.contains(&word) {
-                words.next();
-            }
-        } else if word.starts_with('-') {
-            all = all || word.contains('a');
-            if word.ends_with(['m', 'F', 't', 'c', 'C']) {
-                words.next();
-            }
-        } else {
-            paths.push(word.to_string());
-        }
-    }
-    match (paths.is_empty(), all) {
-        (false, _) => Spec::Paths(paths),
-        (true, true) => Spec::All,
-        (true, false) => Spec::Staged,
-    }
-}
-
 /// The changed files under `paths`, untracked directories file by file, or folder by folder where git fails at that;
 /// else what git said. `ask` runs git at the repo's root.
 pub fn pathspec_files(paths: &[String], ask: &dyn Fn(&[&str]) -> GitOutcome) -> Result<Vec<String>, String> {
@@ -228,17 +183,6 @@ pub fn pathspec_files(paths: &[String], ask: &dyn Fn(&[&str]) -> GitOutcome) -> 
         let path = path.rsplit(" -> ").next().unwrap_or(path);
         path.trim_matches('"').to_string()
     })))
-}
-
-/// The words after `commit`, variables the command assigned before it replaced.
-fn commit_words(command: &str, shell: &str, env: &Env) -> Vec<String> {
-    let parts = segments(command, shell);
-    let home = if parts.ambiguous() { None } else { parts.parts.iter().position(|seg| commit_call(&seg.text, shell, "", env).is_some()) };
-    let text = match home {
-        Some(at) => expand_variables(&parts.parts[at].text, preceding_values(&parts, shell).get(at), shell),
-        None => command.to_string(),
-    };
-    commit_call(&text, shell, "", env).map(|call| call.args).unwrap_or_default()
 }
 
 /// The `-F` file of a commit: `None` for no file, `Some(None)` for standard input.
@@ -331,10 +275,10 @@ fn start_of(path: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-pub fn message(command: &str, shell: &str, dir: &str, env: &Env) -> Message {
-    let words = commit_words(command, shell, env);
+/// The message of the commit typed in `dir` with these `words` after `commit`.
+pub fn message(words: &[String], dir: &str, env: &Env) -> Message {
     let none = || Message { path: String::new(), text: String::new(), unreadable: String::new() };
-    match message_file(&words) {
+    match message_file(words) {
         Some(None) => none(),
         Some(Some(file)) => {
             let path = resolve(Style::native(), dir, &[&msys_to_native(&file, env.is_windows(), &env.temp_dir())]);
@@ -344,7 +288,7 @@ pub fn message(command: &str, shell: &str, dir: &str, env: &Env) -> Message {
             }
         }
         None => {
-            let text = kept_revision(&words).map(|rev| git_try(&["-C", dir, "log", "-1", "--format=%B", &rev, "--"], dir, env));
+            let text = kept_revision(words).map(|rev| git_try(&["-C", dir, "log", "-1", "--format=%B", &rev, "--"], dir, env));
             Message { text: text.filter(|found| found.ok).map(|found| found.out).unwrap_or_default(), ..none() }
         }
     }
