@@ -69,7 +69,6 @@ fn children(dir: &str) -> Vec<String> {
 struct SessionDir {
     dir: String,
     session: String,
-    slug_folder: bool,
 }
 
 /// The session folders of a project: under its slug-named folder, and under any other project folder that holds a folder
@@ -80,11 +79,11 @@ fn session_dirs(project: &str, session: Option<&str>, env: &Env) -> Vec<SessionD
         Some(wanted) => s == wanted,
         None => Path::new(&join(&[&transcript_base(env), project, &format!("{s}.jsonl")])).exists(),
     };
-    let tasks = |folder: &str, s: String, slug_folder: bool| SessionDir { dir: join(&[&base, folder, &s, "tasks"]), session: s, slug_folder };
+    let tasks = |folder: &str, s: String| SessionDir { dir: join(&[&base, folder, &s, "tasks"]), session: s };
     let named = session.map_or_else(|| children(&join(&[&base, project])), |s| vec![s.to_string()]);
-    let mut out: Vec<SessionDir> = named.into_iter().map(|s| tasks(project, s, true)).collect();
+    let mut out: Vec<SessionDir> = named.into_iter().map(|s| tasks(project, s)).collect();
     for folder in children(&base).iter().filter(|p| *p != project) {
-        out.extend(children(&join(&[&base, folder])).into_iter().filter(&ours).map(|s| tasks(folder, s, false)));
+        out.extend(children(&join(&[&base, folder])).into_iter().filter(&ours).map(|s| tasks(folder, s)));
     }
     out
 }
@@ -97,7 +96,6 @@ pub struct Orphan {
     pub session: String,
     pub tasks_dir: String,
     pub file: String,
-    pub slug_folder: bool,
     /// Set by the verification pass, which names the process of a row.
     pub pid: Option<u32>,
     pub ppid: Option<u32>,
@@ -153,7 +151,6 @@ pub fn orphan_shells(query: &OrphanQuery, env: &Env) -> Vec<Orphan> {
                 session: dir.session.clone(),
                 tasks_dir: dir.dir.clone(),
                 file,
-                slug_folder: dir.slug_folder,
                 ..Orphan::default()
             });
         }
@@ -170,42 +167,55 @@ fn text_of(content: Option<&Value>) -> String {
     }
 }
 
-/// Task id to command for every background shell the transcript started, including a foreground call the harness moved to
-/// the background at its timeout.
-pub fn shell_commands(transcript_path: &str) -> HashMap<String, String> {
-    let task_id = pattern!(r"\bID:\s*([a-z0-9]+)");
-    let moved = pattern!(r"moved to the background \(ID:\s*([a-z0-9]+)\)");
-    let mut by_tool_use: HashMap<String, (String, bool)> = HashMap::new();
-    let mut by_task = HashMap::new();
-    let Ok(bytes) = fs::read(transcript_path) else { return by_task };
-    for line in String::from_utf8_lossy(&bytes).split('\n') {
-        let Ok(entry) = serde_json::from_str::<Value>(line) else { continue };
-        let Some(content) = entry.pointer("/message/content").and_then(Value::as_array) else { continue };
-        for block in content {
+/// The background shells a transcript started, line by line.
+#[derive(Clone, Debug, Default)]
+pub struct ShellCommands {
+    /// The calls whose result is still to come: the command and whether it asked for the background.
+    pending: HashMap<String, (String, bool)>,
+    /// Task id to command, a foreground call the harness moved to the background at its timeout included.
+    pub by_task: HashMap<String, String>,
+}
+
+impl ShellCommands {
+    pub fn push(&mut self, entry: &Value) {
+        let task_id = pattern!(r"\bID:\s*([a-z0-9]+)");
+        let moved = pattern!(r"moved to the background \(ID:\s*([a-z0-9]+)\)");
+        for block in entry.pointer("/message/content").and_then(Value::as_array).into_iter().flatten() {
             let kind = block.get("type").and_then(Value::as_str);
             if kind == Some("tool_use") && block.get("name").and_then(Value::as_str) == Some("Bash") {
                 let id = block.get("id").and_then(Value::as_str).unwrap_or("").to_string();
                 let command = block.pointer("/input/command").and_then(Value::as_str).unwrap_or("").to_string();
                 let background = block.pointer("/input/run_in_background").and_then(Value::as_bool).unwrap_or(false);
-                by_tool_use.insert(id, (command, background));
+                self.pending.insert(id, (command, background));
             }
             if kind != Some("tool_result") {
                 continue;
             }
-            let used = block.get("tool_use_id").and_then(Value::as_str).and_then(|id| by_tool_use.get(id));
+            let used = block.get("tool_use_id").and_then(Value::as_str).and_then(|id| self.pending.remove(id));
             let Some((command, background)) = used else { continue };
             let text = text_of(block.get("content"));
             let reported = entry.pointer("/toolUseResult/backgroundTaskId").and_then(Value::as_str).filter(|s| !s.is_empty());
             let task = reported.map(str::to_string).or_else(|| {
-                let form = if *background { task_id } else { moved };
+                let form = if background { task_id } else { moved };
                 form.captures(&text).map(|m| m[1].to_string())
             });
             if let Some(task) = task {
-                by_task.insert(task, command.clone());
+                self.by_task.insert(task, command);
             }
         }
     }
-    by_task
+}
+
+/// Task id to command for every background shell the transcript started.
+pub fn shell_commands(transcript_path: &str) -> HashMap<String, String> {
+    let mut found = ShellCommands::default();
+    let bytes = fs::read(transcript_path).unwrap_or_default();
+    for line in String::from_utf8_lossy(&bytes).split('\n') {
+        if let Ok(entry) = serde_json::from_str::<Value>(line) {
+            found.push(&entry);
+        }
+    }
+    found.by_task
 }
 
 fn clip(text: &str) -> String {
@@ -229,12 +239,6 @@ pub fn orphan_lines(list: &[Orphan]) -> Vec<String> {
     list.iter()
         .map(|o| format!("ORPHAN SHELLS: {} {}m {}{}", o.id, o.age_min, clip(jstext::trim(&js::collapse_space(&o.command))), owner_of(o)))
         .collect()
-}
-
-/// The rows the shell kill may act on: those from the slug-named folder. A row found under a hashed folder is reported,
-/// never killed.
-pub fn killable(list: &[Orphan]) -> Vec<Orphan> {
-    list.iter().filter(|o| o.slug_folder).cloned().collect()
 }
 
 /// True for a task id the project excluded under the orphan-shells check.

@@ -4,9 +4,10 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use hook_session_rules::orphan_verify::Tail;
 use kit_base::iso_time::date_parse;
 use kit_base::jspath::{self, Style};
 use serde_json::Value;
@@ -84,47 +85,57 @@ fn take(into: &mut Writes, path: String, write: Written) {
     }
 }
 
-#[derive(Default)]
-struct Kept {
-    /// Just after the last whole line read.
-    offset: u64,
-    writes: Arc<Writes>,
-}
+/// How far a file was read, and the writes found up to there.
+type Kept = (Tail, Arc<Writes>);
 
 fn file_writes(file: &str) -> Arc<Writes> {
     static KEPT: LazyLock<Mutex<HashMap<String, Kept>>> = LazyLock::new(Mutex::default);
     let lock = || KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    let Ok(mut open) = File::open(file) else { return Arc::default() };
-    let length = open.metadata().map_or(0, |meta| meta.len());
-    let mut kept = lock().get(file).map(|k| Kept { offset: k.offset, writes: k.writes.clone() }).unwrap_or_default();
-    if length < kept.offset {
-        kept = Kept::default();
+    let (mut tail, mut writes) = lock().get(file).cloned().unwrap_or_default();
+    let Ok(added) = tail.read(file) else { return Arc::default() };
+    if added.started_over {
+        writes = Arc::default();
     }
-    let mut new = Vec::new();
-    if length == kept.offset || open.seek(SeekFrom::Start(kept.offset)).is_err() || open.read_to_end(&mut new).is_err() {
-        return kept.writes;
+    if added.bytes.is_empty() && !added.started_over {
+        return writes;
     }
-    let whole = new.iter().rposition(|&b| b == b'\n').map_or(0, |last| last + 1);
-    if whole > 0 {
-        let writes = Arc::make_mut(&mut kept.writes);
-        let name: Arc<str> = file.into();
-        let mut offset = kept.offset;
-        for line in new[..whole].split_inclusive(|&b| b == b'\n') {
-            let (at_ms, found) = writes_of(&String::from_utf8_lossy(line));
-            for (path, text) in found {
-                let record = (!text.is_empty()).then(|| (name.clone(), offset));
-                take(writes, path, Written { at_ms, record });
-            }
-            offset += line.len() as u64;
+    let found = Arc::make_mut(&mut writes);
+    let name: Arc<str> = file.into();
+    let mut offset = added.from;
+    for line in added.bytes.split_inclusive(|&b| b == b'\n') {
+        let (at_ms, written) = writes_of(&String::from_utf8_lossy(line));
+        for (path, text) in written {
+            let record = (!text.is_empty()).then(|| (name.clone(), offset));
+            take(found, path, Written { at_ms, record });
         }
-        kept.offset += whole as u64;
-        let mut all = lock();
-        if all.len() >= MOST_FILES {
-            all.clear();
-        }
-        all.insert(file.to_string(), Kept { offset: kept.offset, writes: kept.writes.clone() });
+        offset += line.len() as u64;
     }
-    kept.writes
+    let mut all = lock();
+    if all.len() >= MOST_FILES {
+        all.clear();
+    }
+    all.insert(file.to_string(), (tail, writes.clone()));
+    writes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hook_core::testing::TempDir;
+
+    fn line(path: &str) -> String {
+        format!("{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"name\":\"Write\",\"input\":{{\"file_path\":\"{path}\",\"content\":\"x\"}}}}]}}}}\n")
+    }
+
+    #[test]
+    fn a_transcript_rewritten_longer_is_read_from_its_start() {
+        let temp = TempDir::new("drift-writes");
+        let file = temp.write("t.jsonl", &line("/a/one.rs"));
+        let written = |name: &str| file_writes(&file).contains_key(&normal_path(name));
+        assert!(written("/a/one.rs"));
+        temp.write("t.jsonl", &(line("/a/two.rs") + &line("/a/three.rs")));
+        assert!(written("/a/two.rs") && written("/a/three.rs") && !written("/a/one.rs"));
+    }
 }
 
 /// Empty when nothing can be read.

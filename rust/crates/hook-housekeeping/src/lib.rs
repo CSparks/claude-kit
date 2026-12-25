@@ -3,10 +3,10 @@
 
 mod lines;
 mod session;
+mod unpushed;
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_reply_rules::stop::{or_empty, turn_store};
-use kit_base::runner::{run_program, Program};
 use kit_store::cache::Unavailable;
 use kit_store::closure_scans::{scan_review_queue, scan_stale_doing_tickets, StaleDoing};
 use serde_json::json;
@@ -18,10 +18,10 @@ const UNPUSHED_NAG: usize = 3;
 const DOING_STALE_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
 const DOING_LIST_MAX: usize = 4;
 const MS_PER_HOUR: f64 = 3_600_000.0;
-const GIT_LIMIT_MS: u64 = 5_000;
 /// The process scan and the sweep of dead publish copies.
 const AT_START: Budget = Budget { ms: 5_000, starts: 3 };
-/// The unpushed commits and, when there are several, whether the repo has a remote: a git each.
+/// After a branch or remote ref moved, the unpushed commits and, when there are several, whether the repo has a remote: a
+/// git each. Any other stop starts nothing.
 const AT_STOP: Budget = Budget { ms: 400, starts: 2 };
 
 pub struct Housekeeping;
@@ -50,16 +50,9 @@ pub(crate) fn doing(call: &Call, root: &str) -> Result<Option<String>, String> {
     Ok((found.count > 0).then(|| stale_doing(&found)))
 }
 
-fn git(call: &Call, root: &str, args: &[&str]) -> String {
-    let all: Vec<&str> = ["-C", root].into_iter().chain(args.iter().copied()).collect();
-    let ran = run_program(&Program { program: "git", args: &all, cwd: root, env: &call.env, stdin: None, limit_ms: Some(GIT_LIMIT_MS) });
-    if ran.succeeded() { String::from_utf8_lossy(&ran.stdout).trim().to_string() } else { String::new() }
-}
-
 fn closing(call: &Call, root: &str, messages: &mut Vec<String>) -> Result<(), String> {
-    // A repo with no remote has nothing to push to, so the remote is asked only once enough commits are found.
-    let unpushed = git(call, root, &["log", "--branches", "--not", "--remotes", "--oneline"]).lines().count();
-    if unpushed >= UNPUSHED_NAG && !git(call, root, &["remote"]).is_empty() {
+    let unpushed = unpushed::count(call, root, UNPUSHED_NAG);
+    if unpushed >= UNPUSHED_NAG {
         messages.push(format!("{unpushed} unpushed commit(s) on this repo — push at the task boundary (cross-machine rewind point)."));
     }
     let queue = read(call, root, scan_review_queue(&call.env, root, call.clock.now_ms))?;

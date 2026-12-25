@@ -348,7 +348,6 @@ fn reaper_state_shells_and_scratch_copies_on_a_fixture() {
     let mut ids: Vec<&str> = found.iter().map(|o| o.id.as_str()).collect();
     ids.sort_unstable();
     assert_eq!(ids, ["babc123", "bhash12"]);
-    assert_eq!(orphan_shells::killable(&found).len(), 1);
 
     let transcript = dir.join("t.jsonl");
     let use_line = json!({ "message": { "content": [{ "type": "tool_use", "name": "Bash", "id": "u1", "input": { "command": "make" } }] } });

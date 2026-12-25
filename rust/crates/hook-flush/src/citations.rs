@@ -2,18 +2,21 @@
 //! or relative path dies with its session and leaves such a citation.
 
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use fancy_regex::Regex;
 use hook_core::Call;
 use kit_base::exec::git;
+use kit_base::file_memo::FileMemo;
+use kit_base::git_index::tracked_paths;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::SPACE_CLASS;
+use kit_base::repo_fs::index_file;
 
 const LIST_MAX: usize = 8;
 const LIVE_DATED_ENTRIES: u32 = 10;
 const MAX_WORDS_AFTER_HOST_DIR: usize = 3;
-const MANIFESTS: [&str; 2] = [":(glob)**/Cargo.toml", ":(glob)**/package.json"];
+const MANIFESTS: [&str; 2] = ["Cargo.toml", "package.json"];
 
 struct Patterns {
     citation: Regex,
@@ -136,6 +139,25 @@ fn outside_root(root: &str, path: &str) -> bool {
     relative == ".." || relative.starts_with(&format!("..{}", std::path::MAIN_SEPARATOR)) || jspath::is_absolute(style, &relative)
 }
 
+/// The folders of the repo's tracked manifests, read from its index once per state of it. Git is asked only for an index
+/// that cannot be read here.
+fn packages(call: &Call, root: &str) -> Arc<Vec<String>> {
+    static KEPT: FileMemo<Vec<String>> = FileMemo::new();
+    let style = Style::native();
+    let folder = |file: &str| jspath::dirname(style, &jspath::resolve(style, root, &[file]));
+    let Some(index) = index_file(root) else { return Arc::default() };
+    KEPT.get(&index, || match std::fs::read(&index).ok().as_deref().and_then(tracked_paths) {
+        Some(paths) => {
+            let names = paths.into_iter().map(String::from_utf8_lossy);
+            names.filter(|path| MANIFESTS.contains(&path.rsplit('/').next().unwrap_or(""))).map(|path| folder(&path)).collect()
+        }
+        None => {
+            let globs = MANIFESTS.map(|name| format!(":(glob)**/{name}"));
+            git(&["ls-files", "--", &globs[0], &globs[1]], root, &call.env).lines().map(folder).collect()
+        }
+    })
+}
+
 fn missing(call: &Call, root: &str, text: &str) -> Vec<String> {
     let Some(patterns) = PATTERNS.as_ref() else { return Vec::new() };
     let style = Style::native();
@@ -151,8 +173,7 @@ fn missing(call: &Call, root: &str, text: &str) -> Vec<String> {
         return absent;
     }
     // A relative citation may be written from a tracked package folder or its `src`.
-    let listed = git(&[&["ls-files", "--"][..], &MANIFESTS[..]].concat(), root, &call.env);
-    let packages: Vec<String> = listed.split('\n').filter(|f| !f.is_empty()).map(|f| jspath::dirname(style, &jspath::resolve(style, root, &[f]))).collect();
+    let packages = packages(call, root);
     let sources: Vec<String> = packages.iter().map(|dir| jspath::join(style, &[dir, "src"])).collect();
     absent.retain(|path| jspath::is_absolute(style, path) || !std::iter::once(root).chain(packages.iter().chain(&sources).map(String::as_str)).any(|base| there(base, path)));
     absent

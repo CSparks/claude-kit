@@ -107,7 +107,6 @@ fn only_a_shell_that_can_still_be_alive_stays_listed() {
         session: "s1".to_string(),
         tasks_dir: dir.path("tasks"),
         file: dir.write(&format!("tasks/{id}.output"), output),
-        slug_folder: false,
         pid: None,
         ppid: None,
         cmdline: String::new(),
@@ -127,6 +126,58 @@ fn only_a_shell_that_can_still_be_alive_stays_listed() {
     let none = || None;
     let later = Verify { project: "proj", processes: &none, now_ms: t + 3 * HOUR_MS, self_pid: 999, env: &env };
     assert!(verify_orphans(rows, &later).is_empty(), "silent for two hours is presumed dead");
+}
+
+/// Starts one `git`, which waits on its input and is ended in the test; it ends with the test too, as its input does.
+#[test]
+fn what_a_shell_came_to_is_asked_again_only_after_its_output_or_its_process_changed() {
+    let dir = TempDir::new("orphans-kept");
+    let env = env_in(&dir);
+    let t = now();
+    let row = |id: &str, command: &str| Orphan {
+        id: id.to_string(),
+        command: command.to_string(),
+        session: "s1".to_string(),
+        tasks_dir: dir.path("tasks"),
+        file: dir.path(&format!("tasks/{id}.output")),
+        ..Orphan::default()
+    };
+    let transcript = dir.write("projects/proj/s1.jsonl", "");
+    for id in ["bended", "blive", "blater"] {
+        dir.write(&format!("tasks/{id}.output"), "x");
+    }
+    let mut child = std::process::Command::new("git").args(["hash-object", "--stdin"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().expect("git");
+    let asked = std::cell::Cell::new(0);
+    let look = |rows: Vec<Orphan>, running: Option<u32>| {
+        let processes = || {
+            asked.set(asked.get() + 1);
+            Some(running.iter().map(|&pid| OsProcess { pid, ppid: 1, cmd: "python long_running_job.py".to_string() }).collect())
+        };
+        asked.set(0);
+        let kept = verify_orphans(rows, &Verify { project: "proj", processes: &processes, now_ms: t, self_pid: 0, env: &env });
+        (kept.into_iter().map(|o| (o.id, o.pid)).collect::<Vec<_>>(), asked.get())
+    };
+    let both = || vec![row("bended", "python vanished_program.py"), row("blive", "python long_running_job.py")];
+    let live = (vec![("blive".to_string(), Some(child.id()))], 1);
+    assert_eq!(look(both(), Some(child.id())), live);
+    assert_eq!(look(both(), None), (live.0.clone(), 0), "neither changed");
+
+    dir.write("tasks/bended.output", "x and more");
+    assert_eq!(look(both(), None), (live.0.clone(), 1), "one wrote on");
+
+    child.kill().expect("ended");
+    child.wait().expect("ended");
+    assert_eq!(look(both(), None), (vec![], 1), "the other's process is gone");
+    assert_eq!(look(both(), None), (vec![], 0));
+
+    // The transcript is read on: a notice whose end comes later is still one notice.
+    let later = || vec![row("blater", "(command unknown)")];
+    assert_eq!(look(later(), None), (vec![("blater".to_string(), None)], 0));
+    let notice = "<task-notification>\n<task-id>blater</task-id>\n";
+    std::fs::write(&transcript, notice).expect("a transcript");
+    assert_eq!(look(later(), None).0.len(), 1);
+    std::fs::write(&transcript, format!("{notice}<status>completed</status>\n")).expect("a transcript");
+    assert_eq!(look(later(), None), (vec![], 0));
 }
 
 #[test]

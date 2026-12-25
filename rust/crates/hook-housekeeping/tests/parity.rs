@@ -78,3 +78,32 @@ fn an_ordinary_stop_starts_one_program() {
     // The count of unpushed commits is one `git log`.
     call.assert_within(CHECK, Budget { ms: 500, starts: 1 }).expect("a stop");
 }
+
+/// Starts at most 30 programs, each of which ends by itself.
+#[test]
+fn a_stop_asks_git_again_only_after_a_ref_moved() {
+    let side = Side::new("unpushed");
+    seed(&side);
+    let git = |args: &[&str]| side.git(&[&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"], args].concat());
+    let stop = || {
+        let mut call = side.env.iter().fold(TestCall::new(payload("Stop", &side)).cwd(&side.repo), |call, (name, value)| call.env(name, value)).build();
+        call.env = call.env.for_event();
+        let answer = CHECK.run(&call).expect("a stop");
+        (call.env.starts(), answer.printed.contains("3 unpushed commit(s)"))
+    };
+    let remote = format!("{}/remote.git", side.dir);
+    git(&["init", "-q", "--bare", &remote]);
+    git(&["remote", "add", "origin", &remote]);
+    assert_eq!([stop(), stop()], [(1, false), (0, false)]);
+    git(&["commit", "-q", "--allow-empty", "-m", "two"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "three"]);
+    assert_eq!([stop(), stop()], [(2, true), (0, true)], "after a commit");
+    git(&["pack-refs", "--all"]);
+    assert_eq!([stop(), stop()], [(2, true), (0, true)], "with packed refs");
+    git(&["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    assert_eq!([stop(), stop()], [(1, false), (0, false)], "after a push");
+    git(&["update-ref", "-d", "refs/remotes/origin/main"]);
+    assert_eq!(stop(), (2, true), "with the remote's branch forgotten");
+    git(&["fetch", "-q", "origin"]);
+    assert_eq!([stop(), stop()], [(1, false), (0, false)], "after a fetch");
+}

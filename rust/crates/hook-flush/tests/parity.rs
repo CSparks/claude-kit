@@ -7,6 +7,7 @@ mod stop_fixture;
 use hook_core::testing::TestCall;
 use hook_flush::CHECK;
 use hook_parity::{compare, Report, Side};
+use kit_store::questions::orphan_shells::project_slug;
 use serde_json::{json, Value};
 use stop_fixture::{assistant, hydrate, jsonl, tool, user};
 
@@ -134,8 +135,21 @@ fn an_ordinary_stop_starts_no_program() {
     commit(&side, "2026-06-14T09:00:00Z");
     hydrate(&side, &side.repo);
     let payload = json!({ "hook_event_name": "Stop", "session_id": "cost", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir) });
-    let call = side.env.iter().fold(TestCall::new(payload).cwd(&side.repo), |call, (name, value)| call.env(name, value));
     // A machine asks its core count once and keeps it; the fixture's home is new.
-    let call = call.env("CLAUDE_KIT_PHYSICAL_CORES", "8");
-    call.assert_within(CHECK, CHECK.budget()).expect("an ordinary stop");
+    let call = || side.env.iter().fold(TestCall::new(payload.clone()).cwd(&side.repo), |call, (name, value)| call.env(name, value)).env("CLAUDE_KIT_PHYSICAL_CORES", "8");
+    call().assert_within(CHECK, CHECK.budget()).expect("an ordinary stop");
+
+    // Nor with a dead citation in the anchor and a shell that never closed.
+    side.write("repo/.ai/SESSION.md", "see docs/gone/report.md\n");
+    let project = project_slug(&call().build().root());
+    let started = json!({ "message": { "content": [{ "type": "tool_use", "name": "Bash", "id": "u1", "input": { "command": "zz_never_started_program.py", "run_in_background": true } }] } });
+    let told = json!({ "message": { "content": [{ "type": "tool_result", "tool_use_id": "u1", "content": "running with ID: bshell1" }] } });
+    side.write(&format!("transcripts/{project}/cost.jsonl"), &format!("{started}\n{told}\n"));
+    side.write(&format!("tasks/{project}/cost/tasks/bshell1.output"), "running");
+    let hour_on = kit_base::Clock::system().now_ms + 3_600_000;
+    let base = |name: &str| format!("{}/{name}", side.dir);
+    let later = || call().env("CLAUDE_KIT_TRANSCRIPTS_BASE", &base("transcripts")).env("CLAUDE_KIT_TASKS_BASE", &base("tasks")).now_ms(hour_on);
+    let first = later().run(CHECK).expect("a stop");
+    assert!(first.notes.contains("docs/gone/report.md") && !first.notes.contains("bshell1"), "{first:?}");
+    later().assert_within(CHECK, CHECK.budget()).expect("a stop with an old shell and a dead citation");
 }
