@@ -1,4 +1,4 @@
-//! The readings of a command's words, leads and paths.
+//! The readings of a command's words, leads, paths and the move-lines command.
 
 use kit_shell::command_lead::{self, Operands, WalkOptions};
 use kit_shell::command_leads::{self, CommandLead};
@@ -6,7 +6,7 @@ use kit_shell::git_subcommand::git_command;
 use kit_shell::lead_command_walk::{self as walk, Call, Lead};
 use kit_shell::runner_texts::{runner_texts, ssh_call, RunText};
 use kit_shell::shell_segments::*;
-use kit_shell::{backtick_span, data_command, js, lands_outside_repo, shell_cwd};
+use kit_shell::{backtick_span, data_command, js, lands_outside_repo, move_lines_args, move_lines_plan, shell_cwd};
 use kit_shell::{source_path, substitution_unread, temp_variables};
 use serde_json::{json, Map, Value};
 
@@ -64,6 +64,17 @@ fn leads(list: Vec<CommandLead>) -> Value {
     list.into_iter().map(|l| json!({"tool": l.tool, "args": l.args})).collect()
 }
 
+fn move_args(ctx: &Context, s: &str) -> Value {
+    let argv = shell_args(s);
+    match move_lines_args::parse_move_lines_args(argv.get(1..).unwrap_or_default(), &ctx.repo, &ctx.env) {
+        Ok(m) => {
+            let specs: Vec<Value> = m.specs.iter().map(|p| json!({"ranges": p.ranges, "dest": p.dest})).collect();
+            json!({"source": m.source, "specs": specs, "append": m.append, "dryRun": m.dry_run})
+        }
+        Err(message) => json!({"error": message}),
+    }
+}
+
 pub fn answer(ctx: &Context, name: &str, s: &str) -> Option<Value> {
     let (env, root) = (&ctx.env, ctx.repo.as_str());
     Some(match name {
@@ -77,7 +88,8 @@ pub fn answer(ctx: &Context, name: &str, s: &str) -> Option<Value> {
         "commandCwd" => each(|shell| {
             json!([
                 shell_cwd::command_cwd(s, root, None, shell, env),
-                shell_cwd::command_cwd(s, root, Some(1), shell, env)
+                shell_cwd::command_cwd(s, root, Some(1), shell, env),
+                shell_cwd::missing_cd(s, 99, root, shell, env)
             ])
         }),
         "git" => git(&shell_tokens(s)),
@@ -132,6 +144,7 @@ pub fn answer(ctx: &Context, name: &str, s: &str) -> Option<Value> {
         }
         "commandLeads" => leads(command_leads::command_leads(s)),
         "blanked" => json!([
+            command_leads::without_data_arguments(s),
             command_leads::without_data_segment_arguments(s),
             command_leads::without_inline_code(s),
             command_leads::data_blanked(s)
@@ -150,6 +163,20 @@ pub fn answer(ctx: &Context, name: &str, s: &str) -> Option<Value> {
                 ])
             })
             .collect(),
+        "splitLines" => {
+            let split = move_lines_plan::split_lines(s);
+            json!({"lines": split.lines, "eol": split.eol, "trailing": split.trailing})
+        }
+        "ranges" => match move_lines_plan::parse_ranges(s) {
+            Ok(ranges) => json!(ranges),
+            Err(message) => json!({"error": message}),
+        },
+        "sortedDiff" => {
+            let words: Vec<&str> = s.split(' ').collect();
+            let lines: Vec<&str> = s.split('\n').collect();
+            json!(move_lines_plan::sorted_diff(&words, &lines))
+        }
+        "moveArgs" => move_args(ctx, s),
         _ => return None,
     })
 }

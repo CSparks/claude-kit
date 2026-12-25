@@ -1,5 +1,6 @@
 //! The rules the dispatch, question and protocol hooks share: every check of a delegation's brief, the printed gate
 //! protocol, and the readiness and grounding judges of a questionnaire. One module per JavaScript file, same name.
+//! `hooks/lib/owns-untracked-file.mjs` has its twin in `kit_shell::judges::owns_untracked_file`.
 //!
 //! A dispatch check takes a [`Dispatch`] and the footer its refusal ends with, and returns the refusal or `None`.
 

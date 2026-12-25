@@ -66,7 +66,6 @@ pub fn compare(share: &str, mut rust: impl FnMut(&str, &str) -> Value) {
     let mut expected_to_differ = deliberate(share);
     let mut unlisted: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut seen = BTreeSet::new();
-    let mut answered = BTreeSet::new();
     // `KIT_COMPARE_ANSWERS` names answers already written by `node compare/run.mjs`, for a corpus too large to make
     // and read in one go.
     let saved = std::env::var_os("KIT_COMPARE_ANSWERS").map(PathBuf::from);
@@ -91,7 +90,6 @@ pub fn compare(share: &str, mut rust: impl FnMut(&str, &str) -> Value) {
         let Some(outputs) = case["outputs"].as_object() else { continue };
         seen.insert(input.to_string());
         for (name, expected) in outputs {
-            answered.insert(name.clone());
             compared += 1;
             let got = rust(name, input);
             if got != *expected && !expected_to_differ.remove(&(input.to_string(), name.clone())) {
@@ -122,8 +120,8 @@ pub fn compare(share: &str, mut rust: impl FnMut(&str, &str) -> Value) {
         .iter()
         .map(|(name, (count, shown))| format!("{name}: {count} differ\n{}\n", shown.join("\n")))
         .collect();
-    // An entry whose input has left the corpus, or whose function is no longer compared, says nothing either way.
-    for (input, name) in expected_to_differ.iter().filter(|(input, name)| seen.contains(input) && answered.contains(name)) {
+    // An entry whose input has left the corpus says nothing either way.
+    for (input, name) in expected_to_differ.iter().filter(|(input, _)| seen.contains(input)) {
         report.push_str(&format!("listed but not differing: {name} on {input:?}\n"));
     }
     assert!(report.is_empty(), "{report}");

@@ -23,6 +23,8 @@ const walk = await lib('lead-command-walk');
 const leads = await lib('command-leads');
 const outside = await lib('lands-outside-repo');
 const source = await lib('source-path');
+const plan = await load('scripts/move-lines/plan.mjs');
+const moveArgs = await load('scripts/move-lines/args.mjs');
 
 const SHELLS = ['', 'bash', 'powershell', 'cmd'];
 const each = (fn) => SHELLS.map(fn);
@@ -31,6 +33,7 @@ const segmented = (s, shell) => {
   const out = seg.segments(s, { shell });
   return { parts: [...out], ambiguous: out.ambiguous, ambiguity: out.ambiguity, text: out.text };
 };
+const thrown = (fn) => { try { return fn(); } catch (error) { return { error: error.message }; } };
 const LEADS = /^(?:git|rm|cp|mv|node|cargo|npm|del)$/;
 const hits = {
   isLead: (name) => LEADS.test(name),
@@ -57,7 +60,7 @@ export default {
   tempVariable: (s) => (/TEMP|TMP/i.test(s)
     ? seg.shellTokens(s).filter((t) => /TEMP|TMP/i.test(t)).map((t) => each((shell) => temp.expandTempVariable(seg.dequoted(t), { command: s, shell })))
     : []),
-  commandCwd: (s, { repo: root }) => each((shell) => [cwd.commandCwd(s, root, { shell }), cwd.commandCwd(s, root, { shell, upto: 1 })]),
+  commandCwd: (s, { repo: root }) => each((shell) => [cwd.commandCwd(s, root, { shell }), cwd.commandCwd(s, root, { shell, upto: 1 }), cwd.missingCd(s, 99, { start: root, shell })]),
   git: (s) => gitCommand(seg.shellTokens(s).slice(1)),
   commandName: (s) => [seg.shellArgs(s).map(lead.commandName), lead.fromCommandWord(s)],
   leadIndex: (s) => {
@@ -77,7 +80,11 @@ export default {
   groupBodies: (s) => each((shell) => walk.groupBodies(s, shell)),
   leadHits: (s) => ['bash', 'powershell'].map((shell) => walk.leadCommandHits(s, { shell }, hits)),
   commandLeads: (s) => leads.commandLeads(s),
-  blanked: (s) => [leads.withoutDataSegmentArguments(s), leads.withoutInlineCode(s), leads.dataBlanked(s)],
+  blanked: (s) => [leads.withoutDataArguments(s), leads.withoutDataSegmentArguments(s), leads.withoutInlineCode(s), leads.dataBlanked(s)],
   lands: (s, { repo: root }) => seg.shellArgs(s).map((t) => outside.landsOutsideRepo(t, root, root)),
   sourcePath: (s) => seg.shellTokens(s).map((t) => [source.isSourcePath(t), source.isTempPath(t), source.isGeneratedPath(t)]),
+  splitLines: (s) => plan.splitLines(s),
+  ranges: (s) => thrown(() => plan.parseRanges(s)),
+  sortedDiff: (s) => plan.sortedDiff(s.split(' '), s.split('\n')),
+  moveArgs: (s, { repo: root }) => thrown(() => moveArgs.parseMoveLinesArgs(seg.shellArgs(s).slice(1), root)),
 };
