@@ -108,14 +108,18 @@ fn as_context(event: Event, text: &str) -> Document {
     Map::from_iter([("hookSpecificOutput".to_string(), Value::Object(output))])
 }
 
+/// Context of the service itself, for an event that carries it.
+pub fn context(event: Event, text: &str) -> Row {
+    Row { outcome: Outcome { stdout: jstext::to_json(&Value::Object(as_context(event, text))), ..Outcome::default() }, ..Row::default() }
+}
+
 /// A text of the service itself: context where the event carries it, a line of its own for the transcript elsewhere.
 pub fn notice(event: Event, text: &str) -> Row {
     let text = format!("hook service: {text}\n");
-    let outcome = match event.carries_context() {
-        true => Outcome { stdout: jstext::to_json(&Value::Object(as_context(event, &text))), ..Outcome::default() },
-        false => Outcome { stderr: text, ..Outcome::default() },
-    };
-    Row { outcome, ..Row::default() }
+    match event.carries_context() {
+        true => context(event, &text),
+        false => Row { outcome: Outcome { stderr: text, ..Outcome::default() }, ..Row::default() },
+    }
 }
 
 /// `rows` in the order their texts are read; `input` is the call's `tool_input`.

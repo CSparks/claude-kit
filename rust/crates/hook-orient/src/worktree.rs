@@ -15,7 +15,7 @@ use kit_store::registry::{read_registry, record_project, registry_path, Record};
 use serde::{Deserialize, Serialize};
 
 use crate::facts::{barred, pending};
-use crate::{clip, locks, memory, Ctx};
+use crate::{clip, later, locks, memory, Ctx};
 
 const REPO: Kind = Kind { name: "orient-repo", stale_after_ms: 60_000, limit_ms: 60_000 };
 const COMMITS: &str = "-6";
@@ -68,9 +68,12 @@ fn read_state(run: &Run, kit_root: &str) -> Option<State> {
     })
 }
 
-fn state_of(ctx: &Ctx, repo: &str) -> Option<(State, String)> {
+fn state_of(ctx: &Ctx, repo: &str, label: &str) -> Option<(State, String)> {
     let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
-    let known = ctx.facts.ask(&REPO, repo, &ctx.call.env, now, move |run| serde_json::to_string(&read_state(run, &kit_root)?).ok())?;
+    let known = ctx.facts.ask(&REPO, repo, &ctx.call.env, now, move |run| serde_json::to_string(&read_state(run, &kit_root)?).ok());
+    let label = label.to_string();
+    later::follow(ctx, &REPO, repo, known.as_ref(), move |told, now| later::new_state(&label, told, now));
+    let known = known?;
     Some((serde_json::from_str(&known.value).ok()?, known.checked(now)))
 }
 
@@ -128,16 +131,17 @@ pub fn porcelain_path(line: &str) -> String {
 }
 
 pub fn section(ctx: &mut Ctx) {
-    let project = state_of(ctx, &ctx.root);
+    let style = Style::native();
+    let base = |path: &str| jspath::basename(style, path).to_string();
+    let own_label = format!("project ({})", base(&ctx.root));
+    let project = state_of(ctx, &ctx.root, &own_label);
     ctx.last_commit_s = project.as_ref().and_then(|(state, _)| state.last_commit_s);
     ctx.recent_commits = project.as_ref().map(|(state, _)| state.recent.clone()).unwrap_or_default();
     recent(ctx, &project);
 
     let data_root = central_data_root(&ctx.root, &ctx.call.env);
     let banner = centralization(ctx, data_root.as_deref());
-    let style = Style::native();
-    let base = |path: &str| jspath::basename(style, path).to_string();
-    let mut repos = vec![(ctx.root.clone(), format!("project ({})", base(&ctx.root)))];
+    let mut repos = vec![(ctx.root.clone(), own_label)];
     repos.extend(data_root.map(|root| (root, "data repo (.ai)".to_string())));
     for rel in watch_repos(&ctx.root) {
         let abs = jspath::resolve(style, &ctx.root, &[&rel]);
@@ -151,7 +155,7 @@ pub fn section(ctx: &mut Ctx) {
     let mut diverged = Vec::new();
     let mut project = project;
     for (repo, label) in &repos {
-        let found = if *repo == ctx.root { project.take() } else { state_of(ctx, repo) };
+        let found = if *repo == ctx.root { project.take() } else { state_of(ctx, repo, label) };
         let Some((state, checked)) = found else {
             ctx.out.push(format!("{label}: not checked yet"));
             ctx.git_unread.push(label.clone());

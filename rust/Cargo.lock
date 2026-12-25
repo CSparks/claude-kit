@@ -543,6 +543,7 @@ name = "hook-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "kit-background-facts",
  "kit-base",
  "kit-store",
  "regex",

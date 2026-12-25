@@ -21,6 +21,8 @@ use crate::{clip, live, Ctx};
 
 const ENDED: Kind = Kind { name: "orient-ended-work", stale_after_ms: 5 * 60_000, limit_ms: 60_000 };
 const SHELLS: Kind = Kind { name: "orient-orphan-shells", stale_after_ms: 5 * 60_000, limit_ms: 60_000 };
+const LEFT_WORK: &str = "OPEN work left by ended workers";
+const LEFT_SHELLS: &str = "ORPHAN background shells";
 const UNLABELLED_SHOWN: usize = 5;
 const FINISHED_SHOWN: usize = 2;
 const LINE_MAX: usize = 120;
@@ -120,8 +122,8 @@ pub fn section(ctx: &mut Ctx) {
     let rows = read_agents(&ctx.root, AGENT_ROSTER_TAIL, None);
     roster(ctx, &rows);
     let (kit_root, session) = (ctx.call.kit_root.clone(), ctx.call.payload.session_id().to_string());
-    match lines_of(ctx, &ENDED, &ctx.root, move |run| ended_work(run, &kit_root, &session)) {
-        None => ctx.out.push(pending("OPEN work left by ended workers")),
+    match lines_of(ctx, &ENDED, &ctx.root, LEFT_WORK, move |run| ended_work(run, &kit_root, &session)) {
+        None => ctx.out.push(pending(LEFT_WORK)),
         Some((lines, checked)) if !lines.is_empty() => ctx.block(
             &format!("--- OPEN, awaiting a bill of work: ended workers left work open (notice only; relay it, dispatch and reopen nothing; KIT-D132; {checked}) ---"),
             lines,
@@ -129,8 +131,8 @@ pub fn section(ctx: &mut Ctx) {
         Some(_) => {}
     }
     live::section(ctx);
-    match lines_of(ctx, &SHELLS, &ctx.root, left_shells) {
-        None => ctx.out.push(pending("ORPHAN background shells")),
+    match lines_of(ctx, &SHELLS, &ctx.root, LEFT_SHELLS, left_shells) {
+        None => ctx.out.push(pending(LEFT_SHELLS)),
         Some((lines, checked)) if !lines.is_empty() => {
             ctx.block(&format!("--- In-flight agents: ORPHAN background shells (stop them with TaskStop; {checked}) ---"), lines)
         }

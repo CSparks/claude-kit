@@ -9,6 +9,7 @@ use hook_core::run::NotAnswered;
 use hook_core::runs::{Failure, FailureCause};
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::{Answer, Call, Check, Event, Outcome, Runner, Verdict};
+use kit_background_facts::{Kind, SHARED};
 use kit_store::cache::testing::hydrated;
 use kit_store::cache::{db_path, open_counts, pending};
 use serde_json::{json, Value};
@@ -94,6 +95,30 @@ fn an_event_with_a_hook_or_a_rider_that_has_no_port_is_not_answered() {
     assert_eq!(home.answer(&runner(&[&CREW]), home.call(read)), Err(NotAnswered::Unported(vec!["web-ui-ensure", "asked-capture"])));
     assert_eq!(home.answer(&runner(&[]), home.call(workflow())), Err(NotAnswered::Unported(vec!["workflow-gate"])));
     assert!(!fs::exists(home.dir.path("state")).unwrap(), "no marker and no throttle stamp");
+}
+
+#[test]
+fn the_main_thread_hears_once_what_was_found_since_its_start() {
+    const FACT: Kind = Kind { name: "run-test", stale_after_ms: 1_000, limit_ms: 1_000 };
+    static GATE: Fake = fake("workflow-gate", |_| Ok(Answer::pass()));
+    static STARTED: Fake = fake("agent-roster", |_| Ok(Answer::pass()));
+    let home = Home::new();
+    let env = home.call(workflow()).build().env;
+    SHARED.follow(["s1", "/repo"], &FACT, &env, 0, None, |known| vec![format!("repo: {}", known.value)]);
+    let ask = |payload: Value| home.answer(&runner(&[&GATE, &STARTED]), home.call(payload).now_ms(0)).unwrap();
+    assert_eq!(ask(workflow()), Outcome::default(), "nothing is known yet, and nothing waits");
+    SHARED.ask(&FACT, "/repo", &env, 0, |_| Some("two new commits".into()));
+    let until = Instant::now() + Duration::from_secs(10);
+    while SHARED.ask(&FACT, "/repo", &env, 0, |_| None).is_none() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut of_an_agent = workflow();
+    of_an_agent["agent_id"] = json!("a1");
+    assert_eq!(ask(of_an_agent), Outcome::default(), "a subagent was not told the start");
+    let said: Value = serde_json::from_str(&ask(workflow()).stdout).expect("a document");
+    let context = said["hookSpecificOutput"]["additionalContext"].as_str().expect("context");
+    assert!(context.starts_with("CHECKED SINCE THIS SESSION STARTED") && context.ends_with("\n  repo: two new commits"), "{context}");
+    assert_eq!(ask(workflow()), Outcome::default(), "once");
 }
 
 /// No other test here asks the database, so the change that waits holds up none of them.

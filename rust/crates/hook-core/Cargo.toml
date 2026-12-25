@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+kit-background-facts = { path = "../kit-background-facts" }
 kit-base.workspace = true
 kit-store.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

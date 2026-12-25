@@ -10,15 +10,17 @@ use kit_base::jspath::{self, Style};
 use hook_session_rules::framework_drift::state::{read_drift, Drift};
 use hook_session_rules::prior_work::{prior_work as find_prior_work, prior_work_lines, Query};
 use hook_session_rules::Host;
-use kit_background_facts::{Kind, Run};
+use kit_background_facts::{line, Kind, Run};
 use kit_broker::builds::health_read::health_warnings;
 use kit_broker::builds::summary::{broker_lines, no_daemon_block};
 use kit_store::frameworks::frameworks::load_frameworks;
 use kit_store::registry::{read_registry, registry_path};
 use serde::{Deserialize, Serialize};
 
-use crate::Ctx;
+use crate::{later, Ctx};
 
+const EARLIER_WORK: &str = "EARLIER UNCOMMITTED WORK";
+const FRAMEWORKS: &str = "FRAMEWORK DRIFT";
 const PRIOR: Kind = Kind { name: "orient-prior-work", stale_after_ms: 10 * 60_000, limit_ms: 60_000 };
 const DRIFT: Kind = Kind { name: "orient-framework-drift", stale_after_ms: 5 * 60_000, limit_ms: 90_000 };
 const BROKER: Kind = Kind { name: "orient-broker", stale_after_ms: 60_000, limit_ms: 30_000 };
@@ -26,20 +28,30 @@ const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 const SHOWN_CHECKOUTS: usize = 8;
 const PRIOR_SHOWN: usize = 12;
 
-/// The lines of a fact and when they were taken; `None` while the first run is going.
-pub fn lines_of(ctx: &Ctx, kind: &Kind, repo: &str, work: impl FnOnce(&Run) -> Option<Vec<String>> + Send + 'static) -> Option<(Vec<String>, String)> {
+/// The lines of a fact and when they were taken; `None` while the first run is going. The session hears later, under
+/// `title`, what a newer answer adds.
+pub fn lines_of(
+    ctx: &Ctx,
+    kind: &Kind,
+    repo: &str,
+    title: &'static str,
+    work: impl FnOnce(&Run) -> Option<Vec<String>> + Send + 'static,
+) -> Option<(Vec<String>, String)> {
     let now = ctx.call.clock.now_ms;
-    let known = ctx.facts.ask(kind, repo, &ctx.call.env, now, move |run| serde_json::to_string(&work(run)?).ok())?;
+    let known = ctx.facts.ask(kind, repo, &ctx.call.env, now, move |run| serde_json::to_string(&work(run)?).ok());
+    later::follow(ctx, kind, repo, known.as_ref(), move |told, now| later::new_lines(title, told, now));
+    let known = known?;
     Some((serde_json::from_str(&known.value).ok()?, known.checked(now)))
 }
 
 pub fn pending(what: &str) -> String {
-    format!("--- {what}: not checked yet (a check is running; a later start prints it) ---")
+    let why = if line::is_open() { "yet (a check is under way; a later event of this session says what it finds)" } else { "(no hook service runs, so nothing checks it)" };
+    format!("--- {what}: not checked {why} ---")
 }
 
 pub fn prior_work(ctx: &mut Ctx) {
     let kit_root = ctx.call.kit_root.clone();
-    let found = lines_of(ctx, &PRIOR, &ctx.root, move |run| {
+    let found = lines_of(ctx, &PRIOR, &ctx.root, EARLIER_WORK, move |run| {
         // The working-tree section names what is not read.
         if !barred(run, &kit_root).is_empty() {
             return Some(Vec::new());
@@ -51,9 +63,9 @@ pub fn prior_work(ctx: &mut Ctx) {
         Some(prior_work_lines(&found, PRIOR_SHOWN))
     });
     match found {
-        None => ctx.out.push(pending("EARLIER UNCOMMITTED WORK")),
+        None => ctx.out.push(pending(EARLIER_WORK)),
         Some((lines, checked)) if !lines.is_empty() => {
-            ctx.block(&format!("--- EARLIER UNCOMMITTED WORK (older than a day; {checked}) ---"), lines);
+            ctx.block(&format!("--- {EARLIER_WORK} (older than a day; {checked}) ---"), lines);
             ctx.out.push("  Read each before building beside it: use it, merge it, or report it. Never build the same rule again.".into());
         }
         Some(_) => {}
@@ -80,7 +92,10 @@ pub fn broker(ctx: &Ctx) -> Option<(Broker, String)> {
             status: broker_lines(&run.repo, run.now_ms, &run.env).unwrap_or_default(),
         };
         serde_json::to_string(&found).ok()
-    })?;
+    });
+    let all = |found: Broker| [found.health, found.no_daemon, found.status].concat();
+    later::follow(ctx, &BROKER, &ctx.root, known.as_ref(), move |told, now| later::new_lines("BUILD BROKER", told.map(all), all(now)));
+    let known = known?;
     Some((serde_json::from_str(&known.value).ok()?, known.checked(now)))
 }
 
@@ -223,10 +238,10 @@ fn census(run: &Run, kit_root: &str) -> Census {
 
 pub fn framework_drift(ctx: &mut Ctx) {
     let kit_root = ctx.call.kit_root.clone();
-    let found = lines_of(ctx, &DRIFT, "", move |run| Some(drift_lines(&census(run, &kit_root), run.now_ms)));
+    let found = lines_of(ctx, &DRIFT, "", FRAMEWORKS, move |run| Some(drift_lines(&census(run, &kit_root), run.now_ms)));
     match found {
-        None => ctx.out.push(pending("FRAMEWORK DRIFT")),
-        Some((lines, checked)) if !lines.is_empty() => ctx.block(&format!("--- FRAMEWORK DRIFT ({checked}) ---"), lines),
+        None => ctx.out.push(pending(FRAMEWORKS)),
+        Some((lines, checked)) if !lines.is_empty() => ctx.block(&format!("--- {FRAMEWORKS} ({checked}) ---"), lines),
         Some(_) => {}
     }
 }

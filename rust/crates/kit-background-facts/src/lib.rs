@@ -7,6 +7,8 @@
 //! let known = kit_background_facts::ask(&DRIFT, repo, &call.env, call.clock.now_ms, |run| census(&run.repo, &run.env, run.now_ms));
 //! ```
 //!
+//! A caller that told a session an old answer can have it hear what the next one adds: [`Facts::follow`], [`news`].
+//!
 //! No program started with `Run::env` outlives the run's limit; work that does more than start programs looks at
 //! `Run::left_ms` itself. A run that gives `None` leaves the last answer standing.
 
@@ -21,6 +23,10 @@ use kit_base::Env;
 use serde_json::{json, Value};
 
 pub mod line;
+mod news;
+
+use news::BySession;
+pub use news::news;
 
 const FOLDER: &str = "facts";
 const MS_PER_MIN: i64 = 60_000;
@@ -104,6 +110,16 @@ fn claim(file: &str) -> Option<File> {
     open_to_lock(file).filter(|claim| claim.try_lock().is_ok())
 }
 
+fn name_of(kind: &Kind, repo: &str) -> String {
+    format!("{}-{}", kind.name, path_key(repo))
+}
+
+/// What a fact is kept under, `None` when no folder can hold it.
+fn key_of(kind: &Kind, repo: &str, env: &Env) -> Option<String> {
+    let dir = private_dir(FOLDER, env);
+    (!dir.is_empty()).then(|| format!("{dir}/{}", name_of(kind, repo)))
+}
+
 fn read_answer(dir: &str, name: &str) -> Option<Known> {
     let saved: Value = serde_json::from_str(&read_private(&format!("{dir}/{name}"))).ok()?;
     Some(Known { value: saved.get("value")?.as_str()?.to_string(), at_ms: saved.get("at")?.as_i64()? })
@@ -119,6 +135,7 @@ fn newer(a: Option<Known>, b: Option<Known>) -> Option<Known> {
 /// The facts one process has seen. Hooks use [`ask`]; a test makes its own with the start it wants.
 pub struct Facts {
     states: LazyLock<States>,
+    followed: LazyLock<Mutex<BySession>>,
     start: fn(Job),
 }
 
@@ -132,7 +149,7 @@ pub fn ask(kind: &Kind, repo: &str, env: &Env, now_ms: i64, work: impl FnOnce(&R
 
 impl Facts {
     pub const fn starting_with(start: fn(Job)) -> Facts {
-        Facts { states: LazyLock::new(States::default), start }
+        Facts { states: LazyLock::new(States::default), followed: LazyLock::new(Mutex::default), start }
     }
 
     /// The last answer for `repo` ("" for a fact of the whole machine), `None` when there is none yet. Never waits for a
@@ -146,7 +163,7 @@ impl Facts {
         work: impl FnOnce(&Run) -> Option<String> + Send + 'static,
     ) -> Option<Known> {
         let dir = private_dir(FOLDER, env);
-        let name = format!("{}-{}", kind.name, path_key(repo));
+        let name = name_of(kind, repo);
         let key = format!("{dir}/{name}");
         let fresh = |known: &Option<Known>| known.as_ref().is_some_and(|k| now_ms - k.at_ms <= kind.stale_after_ms);
         let mut known = lock(&self.states).get(&key).and_then(|state| state.known.clone());

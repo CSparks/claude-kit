@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::facts::pending;
-use crate::Ctx;
+use crate::{later, Ctx};
 
 const LIVE: Kind = Kind { name: "orient-live-agents", stale_after_ms: 60_000, limit_ms: 30_000 };
 const LIVE_IDLE_MIN: i64 = 90;
@@ -209,6 +209,9 @@ pub fn still_live(mut agents: Vec<Agent>, age_ms: i64) -> Vec<Agent> {
 pub fn section(ctx: &mut Ctx) {
     let (kit_root, now) = (ctx.call.kit_root.clone(), ctx.call.clock.now_ms);
     let known = ctx.facts.ask(&LIVE, "", &ctx.call.env, now, move |run| serde_json::to_string(&census(run, &kit_root)).ok());
+    let slug = project_slug(&ctx.root);
+    let here = slug.clone();
+    later::follow(ctx, &LIVE, "", known.as_ref(), move |told, now| later::new_agents(&here, told, now));
     let found = known.and_then(|k| Some((serde_json::from_str::<Vec<Agent>>(&k.value).ok()?, now - k.at_ms, k.checked(now))));
     let Some((agents, age_ms, checked)) = found else {
         ctx.out.push(pending("LIVE agents of other sessions"));
@@ -228,7 +231,6 @@ pub fn section(ctx: &mut Ctx) {
         .iter()
         .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
         .collect();
-    let slug = project_slug(&ctx.root);
     let own: Vec<&Agent> = agents.iter().filter(|a| a.project == slug && !recorded.contains(&a.id)).collect();
     let lines = agent_lines(&own, ladder.as_ref());
     if let Some((_, rows)) = lines.split_first() {

@@ -36,6 +36,7 @@ const DETAIL_LINES: usize = 3;
 const HOURS_PER_DAY: i64 = 24;
 const FAILING_OPEN: &str = "failing open";
 const OLD_ROWS: &str = "the work-item database had not read the newest changes yet, so this event was checked against tickets and decisions as they were before them.";
+const CHECKED_SINCE: &str = "CHECKED SINCE THIS SESSION STARTED, and new against what the start said:";
 
 static BLOCKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)BLOCKED(?-u:\b)").expect("a fixed pattern"));
 
@@ -172,6 +173,7 @@ impl Runner {
         }
         let (mut rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
         rows.extend(told_of_old_rows(&call));
+        rows.extend(told_since_the_start(&call));
         let outcome = merge(call.event(), &rows, call.payload.tool_input());
         if !runs.is_empty() {
             let of_event = |hook, ms, starts| Run { hook, ms, starts, budget: Budget::ORDINARY, did: Did::Nothing };
@@ -244,6 +246,16 @@ fn told_of_old_rows(call: &Call) -> Option<Row> {
     let hour = (call.clock.now_ms * HOURS_PER_DAY / time::MS_PER_DAY).to_string();
     let is_due = pending::read_behind(&call.env) && first_sighting(&format!("cache-behind-{}", call.payload.session_id()), &hour, &call.env);
     is_due.then(|| merge::notice(call.event(), OLD_ROWS))
+}
+
+/// What the background found since the session's start that the start did not say. The main thread hears it, once.
+fn told_since_the_start(call: &Call) -> Option<Row> {
+    let event = call.event();
+    if event == Event::SessionStart || !event.carries_context() || !call.agent().is_empty() {
+        return None;
+    }
+    let lines = kit_background_facts::news(call.payload.session_id(), call.clock.now_ms);
+    (!lines.is_empty()).then(|| merge::context(event, &format!("{CHECKED_SINCE}\n  {}", lines.join("\n  "))))
 }
 
 /// Records each refusal, and opens a subagent's repeat of a habit with what to do instead.

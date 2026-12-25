@@ -12,6 +12,7 @@ use crate::facts::{barred, lines_of, pending};
 use crate::Ctx;
 
 const CONCERNS: Kind = Kind { name: "orient-concerns", stale_after_ms: 30 * 60_000, limit_ms: 60_000 };
+const TITLE: &str = "FRAMEWORK OWNS THIS";
 const SCRIPT: &str = "const { pathToFileURL } = await import('node:url');
 const { concernBlock } = await import(pathToFileURL(process.argv[1]).href);
 process.stdout.write(JSON.stringify(await concernBlock(process.argv[2])));";
@@ -34,8 +35,8 @@ pub fn section(ctx: &mut Ctx) {
     if !frameworks_for(&ctx.root, &contracts).iter().any(|f| f.submodule.as_deref().is_some_and(checked_out)) {
         return;
     }
-    match lines_of(ctx, &CONCERNS, &ctx.root, move |run| found(run, &kit_root)) {
-        None => ctx.out.push(pending("FRAMEWORK OWNS THIS")),
+    match lines_of(ctx, &CONCERNS, &ctx.root, TITLE, move |run| found(run, &kit_root)) {
+        None => ctx.out.push(pending(TITLE)),
         Some((lines, checked)) => {
             let Some((header, rows)) = lines.split_first() else { return };
             ctx.out.push(format!("{} ({checked}) ---", header.trim_end_matches(" ---")));
