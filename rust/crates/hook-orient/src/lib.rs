@@ -12,6 +12,8 @@ pub mod budget;
 pub mod cost;
 pub mod decisions;
 pub mod facts;
+pub mod locks;
+pub mod memory;
 pub mod notices;
 pub mod records;
 pub mod unbounded;

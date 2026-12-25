@@ -14,6 +14,7 @@ use kit_broker::slots::collapse_repeats::{collapse_repeats, MIN_RUN};
 use kit_store::questions::agent_format::{format_agent_line, status_only_agents, unlabelled_agents, LineOptions};
 use kit_store::questions::orphan_shells::{excluded_id, orphan_lines, orphan_shells, project_slug, OrphanQuery, ORPHAN_AGE_MIN};
 use kit_store::tickets::agent_roster::{partition_agents, read_agents, Row, AGENT_ROSTER_TAIL, AGENT_STALE_MS};
+use kit_store::tickets::dispatch_ladder::{ladder_root, read_ladder};
 
 use crate::facts::{barred, broker, lines_of, pending};
 use crate::{clip, Ctx};
@@ -41,7 +42,10 @@ fn roster(ctx: &mut Ctx, rows: &[Row]) {
         return;
     }
     let mut lines = Vec::new();
-    let unlabelled = unlabelled_agents(rows, None);
+    // The table's aliases name the model of a row that carries only a family.
+    let (env, kit_root) = (&ctx.call.env, &ctx.call.kit_root);
+    let ladder = read_ladder(kit_root, ladder_root(env, kit_root), env).ok();
+    let unlabelled = unlabelled_agents(rows, ladder.as_ref());
     if !unlabelled.is_empty() {
         let ids: Vec<String> = unlabelled.iter().take(UNLABELLED_SHOWN).map(|r| id_of(r)).collect();
         lines.push(format!("!! {} agent row(s) carry no model (KIT-T403): {} — shown as [model?]", unlabelled.len(), ids.join(", ")));
@@ -52,7 +56,7 @@ fn roster(ctx: &mut Ctx, rows: &[Row]) {
     }
     let clip_task = |task: &str| clip(task, LINE_MAX);
     let collapse = |parts: &[&str]| collapse_repeats(parts, MIN_RUN);
-    let options = LineOptions { now_ms: now, utc_offset_secs: ctx.call.clock.utc_offset_secs, clip_task: &clip_task, indent: "  ", ladder: None, collapse: &collapse };
+    let options = LineOptions { now_ms: now, utc_offset_secs: ctx.call.clock.utc_offset_secs, clip_task: &clip_task, indent: "  ", ladder: ladder.as_ref(), collapse: &collapse };
     let mut joined = Vec::new();
     for row in &split.in_flight {
         let id = id_of(row);
@@ -85,7 +89,8 @@ fn ended_work(run: &Run, kit_root: &str, session: &str, now: i64) -> Option<Vec<
     }
     let rows = read_agents(&run.repo, AGENT_ROSTER_TAIL, None);
     let collapse = |parts: &[&str]| collapse_repeats(parts, MIN_RUN);
-    let options = Options { host: Host { env: &run.env, kit_root }, now_ms: now, session_id: session, auto_ack: true, collapse: &collapse, ladder: None };
+    let ladder = read_ladder(kit_root, ladder_root(&run.env, kit_root), &run.env).ok();
+    let options = Options { host: Host { env: &run.env, kit_root }, now_ms: now, session_id: session, auto_ack: true, collapse: &collapse, ladder: ladder.as_ref() };
     let mut lines = Vec::new();
     for item in reconcile_handbacks(&run.repo, &rows, &options).ok()? {
         let ticket = item.ticket.as_deref().unwrap_or("");
