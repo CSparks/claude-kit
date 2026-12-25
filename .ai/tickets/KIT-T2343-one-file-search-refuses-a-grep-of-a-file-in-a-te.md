@@ -30,6 +30,9 @@ first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a
 ## Notes
 Cause: the measured command had pipes after the cd (cd <temp>; grep ... n50.md | sort -u | head), and any pipe made the cd uncertain. A pipe no cd stands in no longer does. Test: kit-shell hardening_share1 a_pipe_away_from_the_cd_leaves_the_folder_it_chose (red first); compare_share1 and hook-query-gate pass.
 
+Two holes found by the automatic review, both fixed and never published: a pipe or && continued on the next line let a later cd count. The && case also existed before this ticket. Tests: hardening_share1, hook-query-gate tests/cd_paths.rs (the reported command plus both controls).
+
 ## History
 - [2026-12-25 21:27] (created) bug — one-file-search refuses a grep of a file in a temp folder when the command first does cd to that folder and names the file relatively (cd…
 - [2026-12-25 23:03] (status) todo → review
+- [2026-12-25 23:03] (landed) f3ebe9c1 The search gate reads a path through an earlier cd or literal assignment (implements KIT-T2343, KIT-T2346)

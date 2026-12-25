@@ -170,21 +170,40 @@ fn a_pipe_away_from_the_cd_leaves_the_folder_it_chose() {
         let grep = segments(&harmless, "bash").parts.iter().position(|p| p.text.contains("grep")).expect("a grep");
         assert_ne!(each(&harmless)[grep], repo, "{harmless}");
     }
-    for got_through in [format!("ls | {moved}; rm a"), format!("false && {moved} && ls | cat; rm a")] {
+    for got_through in [
+        format!("ls |\n{moved}; rm a"),
+        format!("ls | # why\n\n{moved}; rm a"),
+        format!("ls |\n{moved}\nrm a"),
+        format!("false &&\n{moved}; rm a"),
+    ] {
+        assert_eq!(command_cwd(&got_through, &repo, None, "bash", &env), repo, "{got_through}");
+    }
+    for got_through in [format!("ls | {moved}; rm a"),format!("false && {moved} && ls | cat; rm a")] {
         assert_eq!(command_cwd(&got_through, &repo, None, "bash", &env), repo, "{got_through}");
     }
 }
 
 #[test]
-fn a_literal_assignment_names_the_file_read_later_whatever_stands_between() {
-    for command in [
-        "S=/t/scratch\nhead -5 \"$S/x.log\"",
-        "S=/t/scratch\nfor f in a b; do echo $f; done\nhead -5 \"$S/x.log\"",
-        "S=/t/scratch\nsource ./env.sh\nhead -5 \"$S/x.log\"",
-        "S=/t/scratch\nls | while read -r line; do echo $line; done\nhead -5 \"$S/x.log\"",
+fn a_value_that_may_not_be_the_literal_is_left_unexpanded_for_a_read() {
+    let last = |command: &str| resolved_segments(&segments(command, "bash"), "bash").pop().expect("a segment");
+    assert!(last("S=/t/scratch\nhead -5 \"$S/x.log\"").contains("/t/scratch/x.log"));
+    for got_through in [
+        "S=/t; for S in src; do true; done; head $S/x",
+        "S=/t; select S in src; do break; done; head $S/x",
+        "S=/t; read S; head $S/x",
+        "S=/t; mapfile S; head $S/x",
+        "S=/t; printf -v S src; head $S/x",
+        "S=/t; unset S; head $S/x",
+        "S=/t; eval 'S=src'; head $S/x",
+        "S=/t; source ./env.sh; head $S/x",
+        "false && S=/t; head $S/x",
+        "true || S=/t; head $S/x",
+        "S=/t | cat; head $S/x",
+        "(S=/t); head $S/x",
+        "if false; then S=/t; fi; head $S/x",
+        "{ S=/t; } & head $S/x",
     ] {
-        let read = resolved_segments(&segments(command, "bash"), "bash");
-        assert!(read.last().expect("a segment").contains("/t/scratch/x.log"), "{command}: {read:?}");
+        assert!(!last(got_through).contains("/t/x"), "{got_through}: {}", last(got_through));
     }
 }
 

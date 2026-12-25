@@ -69,17 +69,24 @@ fn plain_line(command: &str, shell: &str) -> bool {
     let (mut depth, mut starting) = (0i32, true);
     // Whether the command being read follows a pipe, and whether it is a `cd`: a `cd` in a pipeline moves only a subshell.
     let (mut piped, mut moves) = (false, false);
+    // The `|` or `&&` with no command word after it yet, and whether a line break followed it.
+    let (mut open, mut broken) = ("", false);
     for token in &lexed.tokens {
         if token.kind == TokenKind::Comment || comments.iter().any(|c| c.contains(&token.start)) {
             continue;
         }
         match token.kind {
-            TokenKind::Op if !matches!(token.op, "&&" | ";" | "|") => return false,
+            TokenKind::Op if open == "|" || !matches!(token.op, "&&" | ";" | "|") => return false,
             TokenKind::Op if depth == 0 => {
                 if token.op == "|" && moves {
                     return false;
                 }
                 (piped, moves) = (token.op == "|", false);
+                if open == "&&" {
+                    broken = true;
+                } else {
+                    open = token.op;
+                }
             }
             TokenKind::Open if token.op == "(" => return false,
             TokenKind::Open => depth += 1,
@@ -89,9 +96,10 @@ fn plain_line(command: &str, shell: &str) -> bool {
                 let braced = word.starts_with('{') || (word.ends_with('}') && !word.contains("${"));
                 let structure = starting && STRUCTURE_WORDS.contains(&word.to_ascii_lowercase().as_str());
                 let cd = word.eq_ignore_ascii_case("cd");
-                if braced || structure || (cd && (depth > 0 || (starting && piped))) {
+                if braced || structure || (cd && (depth > 0 || (starting && (piped || broken)))) {
                     return false;
                 }
+                (open, broken) = ("", false);
                 moves |= starting && cd;
             }
             _ => {}
