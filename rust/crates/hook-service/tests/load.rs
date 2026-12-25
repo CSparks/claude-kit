@@ -31,7 +31,7 @@ fn payload(row: &str, caller: usize, turn: usize, bash: &str) -> Value {
     let event = ["PreToolUse", "PostToolUse"][turn % 2];
     let (tool, input) = match TOOLS[turn / 2 % TOOLS.len()] {
         _ if !bash.is_empty() => ("Bash", json!({ "command": bash })),
-        "Bash" => ("Bash", json!({ "command": format!("cd src && cargo check -p crate-{caller}-{} 2>&1 | tail -5", turn / 2) })),
+        "Bash" => ("Bash", json!({ "command": format!("cd src && ls part-{caller}-{} 2>&1 | tail -5", turn / 2) })),
         "Edit" => ("Edit", json!({ "file_path": "src/lib.rs", "old_string": "a line\n".repeat(40), "new_string": format!("line {turn}\n").repeat(40) })),
         tool => (tool, json!({ "file_path": format!("src/part-{turn}.rs") })),
     };

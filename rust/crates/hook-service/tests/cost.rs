@@ -48,7 +48,7 @@ fn what_a_bash_call_costs() {
     for i in 0..50 {
         for (event, waited) in ["PreToolUse", "PostToolUse"].into_iter().zip(&mut waited) {
             let started = Instant::now();
-            let answer = service.ask(event, "", &format!("cd src && cargo check -p crate-{i} 2>&1 | tail -5"));
+            let answer = service.ask(event, "", &format!("cd src && ls part-{i} 2>&1 | tail -5"));
             waited.push(started.elapsed().as_secs_f64() * 1e3);
             assert_eq!(answer["status"], 0, "{answer}");
         }
