@@ -179,9 +179,12 @@ fn missing(call: &Call, root: &str, text: &str) -> Vec<String> {
     absent
 }
 
-/// The warning about the anchor's dead citations, empty when there are none.
-pub fn warning(call: &Call, root: &Path, anchor: &str) -> String {
-    let absent = missing(call, &root.to_string_lossy(), anchor);
+/// The warning about the dead citations of the anchor `file`, empty when there are none. They are looked for once per
+/// version of the anchor; one that has appeared in the repo since is left out.
+pub fn warning(call: &Call, root: &Path, file: &str, anchor: &str) -> String {
+    static KEPT: FileMemo<Vec<String>> = FileMemo::new();
+    let mut absent = KEPT.get(file, || missing(call, &root.to_string_lossy(), anchor)).to_vec();
+    absent.retain(|path| !root.join(path).exists());
     if absent.is_empty() {
         return String::new();
     }

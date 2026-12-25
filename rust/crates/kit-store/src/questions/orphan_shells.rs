@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use kit_base::jspath::{self, Style};
@@ -20,6 +21,7 @@ use crate::subagent_transcript::{checked_output, claude_home};
 
 pub const CHECK_ID: &str = "orphan-shells";
 pub const ORPHAN_AGE_MIN: i64 = 30;
+const FOLDERS_KEPT_MIN: i64 = 10;
 const END_MARKS: &[&str] = &["[exited with code", "[killed]"];
 const TAIL_BYTES: u64 = 512;
 const COMMAND_CLIP: usize = 80;
@@ -71,18 +73,37 @@ struct SessionDir {
     session: String,
 }
 
+/// The project folders that hold a folder of the session. The base holds hundreds, so they are looked for every
+/// `FOLDERS_KEPT_MIN` minutes: a shell is reported only when it is older than that.
+fn holding(base: &str, session: &str, now_ms: i64) -> Vec<String> {
+    type Kept = HashMap<(String, String), (i64, Vec<String>)>;
+    static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
+    let fresh = |at: i64| (0..FOLDERS_KEPT_MIN * MS_PER_MIN as i64).contains(&(now_ms - at));
+    let key = (base.to_string(), session.to_string());
+    let kept = || KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, folders)) = kept().get(&key).filter(|(at, _)| fresh(*at)) {
+        return folders.clone();
+    }
+    let mut folders = children(base);
+    folders.retain(|folder| Path::new(&join(&[base, folder, session])).exists());
+    let mut kept = kept();
+    kept.retain(|_, (at, _)| fresh(*at));
+    kept.insert(key, (now_ms, folders.clone()));
+    folders
+}
+
 /// The session folders of a project: under its slug-named folder, and under any other project folder that holds a folder
 /// named by the session id, or for a project-wide list by one of the project's own session transcripts.
-fn session_dirs(project: &str, session: Option<&str>, env: &Env) -> Vec<SessionDir> {
-    let base = base_dir(env);
-    let ours = |s: &String| match session {
-        Some(wanted) => s == wanted,
-        None => Path::new(&join(&[&transcript_base(env), project, &format!("{s}.jsonl")])).exists(),
-    };
+fn session_dirs(query: &OrphanQuery, session: Option<&str>, env: &Env) -> Vec<SessionDir> {
+    let (base, project) = (base_dir(env), query.project);
     let tasks = |folder: &str, s: String| SessionDir { dir: join(&[&base, folder, &s, "tasks"]), session: s };
-    let named = session.map_or_else(|| children(&join(&[&base, project])), |s| vec![s.to_string()]);
-    let mut out: Vec<SessionDir> = named.into_iter().map(|s| tasks(project, s)).collect();
-    for folder in children(&base).iter().filter(|p| *p != project) {
+    if let Some(session) = session {
+        let others = holding(&base, session, query.now_ms).into_iter().filter(|folder| folder != project);
+        return std::iter::once(project.to_string()).chain(others).map(|folder| tasks(&folder, session.to_string())).collect();
+    }
+    let ours = |s: &String| Path::new(&join(&[&transcript_base(env), project, &format!("{s}.jsonl")])).exists();
+    let mut out: Vec<SessionDir> = children(&join(&[&base, project])).into_iter().map(|s| tasks(project, s)).collect();
+    for folder in children(&base).iter().filter(|folder| *folder != project) {
         out.extend(children(&join(&[&base, folder])).into_iter().filter(&ours).map(|s| tasks(folder, s)));
     }
     out
@@ -130,7 +151,7 @@ pub fn orphan_shells(query: &OrphanQuery, env: &Env) -> Vec<Orphan> {
     let shell_output = pattern!(r"^(b[a-z0-9]{5,12})\.output$");
     let session = query.session.filter(|s| !s.is_empty());
     let mut out = Vec::new();
-    for dir in session_dirs(query.project, session, env) {
+    for dir in session_dirs(query, session, env) {
         for name in children(&dir.dir) {
             let Some(id) = shell_output.captures(&name).map(|m| m[1].to_string()) else { continue };
             if query.ids.is_some_and(|ids| !ids.contains(&id)) || (query.skip)(&id) {

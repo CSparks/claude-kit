@@ -349,6 +349,13 @@ fn reaper_state_shells_and_scratch_copies_on_a_fixture() {
     ids.sort_unstable();
     assert_eq!(ids, ["babc123", "bhash12"]);
 
+    // Another folder of the session counts when the folders are next looked for, before its shell is 30 minutes old.
+    let moved = dir.join("y9").join("sess").join("tasks");
+    fs::create_dir_all(&moved).expect("tasks");
+    fs::write(moved.join("bmoved1.output"), "running").expect("output");
+    let count = |now_ms: i64| orphan_shells::orphan_shells(&orphan_shells::OrphanQuery { now_ms, ..query }, &env).len();
+    assert_eq!((count(later + 1), count(later + 10 * 60_000)), (2, 3));
+
     let transcript = dir.join("t.jsonl");
     let use_line = json!({ "message": { "content": [{ "type": "tool_use", "name": "Bash", "id": "u1", "input": { "command": "make" } }] } });
     let result = json!({ "message": { "content": [{ "type": "tool_result", "tool_use_id": "u1", "content": "moved to the background (ID: bzz1234)" }] } });
