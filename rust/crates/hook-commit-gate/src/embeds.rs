@@ -33,7 +33,6 @@ static PACKAGE_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?m)^\s*\[pac
 const READ_BY_A_COMMIT: usize = 100;
 /// More names than this may not fit a command line.
 const NAMES_ASKED: usize = 200;
-const GREP_LIMIT_MS: u64 = 60_000;
 /// git grep's exit status when no file holds the text.
 const NONE_FOUND: i32 = 1;
 
@@ -66,7 +65,8 @@ fn sources(repo: &Repo) -> Vec<FileStat> {
     }
     let mut found = Vec::new();
     for (folder, names) in folders {
-        for entry in fs::read_dir(repo.path(folder)).into_iter().flatten().flatten() {
+        let entries = fs::read_dir(repo.path(folder)).and_then(|entries| entries.collect::<Result<Vec<_>, _>>());
+        for entry in repo.read_or_note(folder, entries).unwrap_or_default() {
             let Ok(name) = entry.file_name().into_string() else { continue };
             let Ok(meta) = entry.metadata() else { continue };
             if meta.is_file() && names.contains(name.as_str()) {
@@ -78,7 +78,13 @@ fn sources(repo: &Repo) -> Vec<FileStat> {
     found
 }
 
-/// The embeds a source names, each as `[in a doc attribute, path from its folder, path from its crate]`.
+/// The embeds `source` names, each as `[in a doc attribute, path from its folder, path from its crate]`; null when it
+/// cannot be read.
+fn named_by(repo: &Repo, source: &str) -> Value {
+    let bytes = repo.read_or_note(source, fs::read(repo.path(source)));
+    bytes.map_or(Value::Null, |bytes| named_in(&String::from_utf8_lossy(&bytes)))
+}
+
 fn named_in(text: &str) -> Value {
     if !text.contains("include") {
         return json!([]);
@@ -97,7 +103,7 @@ fn kept_in(env: &Env) -> String {
 /// What each source embeds, `None` with nothing read when more than `most` sources are not kept as they are now.
 fn embeds_of(repo: &Repo, sources: &[FileStat], most: usize) -> Option<Vec<Value>> {
     let cache = format!("embeds-{}", path_key(repo.root));
-    stat_cached_within(most, &kept_in(repo.env), &cache, sources, |source| named_in(&repo.read(source)))
+    stat_cached_within(most, &kept_in(repo.env), &cache, sources, |source| named_by(repo, source))
 }
 
 /// Reads and keeps what every source of the repo embeds.
@@ -109,8 +115,8 @@ pub fn fill(repo: &Repo) {
     }
 }
 
-/// The sources that hold the name of one of `files`, every one when git cannot say. An embed ends in the file's name as
-/// it is: its path holds no escape.
+/// The sources that hold the name of one of `files`, every one for more names than git can be asked. An embed ends in
+/// the file's name as it is: its path holds no escape.
 fn naming(repo: &Repo, files: &[String], mut sources: Vec<FileStat>) -> Vec<FileStat> {
     let names: BTreeSet<&str> = files.iter().map(|file| jspath::basename(Style::Posix, file)).collect();
     if names.len() > NAMES_ASKED {
@@ -119,14 +125,21 @@ fn naming(repo: &Repo, files: &[String], mut sources: Vec<FileStat>) -> Vec<File
     let mut args = vec!["grep", "-l", "-F", "--untracked", "--no-recurse-submodules", "--no-color"];
     args.extend(names.iter().flat_map(|name| ["-e", name]));
     args.extend(["--", "*.rs"]);
-    let ran = run_program(&Program { program: "git", args: &args, cwd: repo.root, env: repo.env, stdin: None, limit_ms: Some(GREP_LIMIT_MS) });
-    // The search passes over a tracked source that an ignore rule names, so each of those is read.
-    let ignored = repo.lines(&["ls-files", "--cached", "--ignored", "--exclude-standard", "--", "*.rs"]);
-    if let (Ending::Exited(Some(0 | NONE_FOUND)), Ok(ignored)) = (ran.ending, ignored) {
-        let out = String::from_utf8_lossy(&ran.stdout);
-        let found: HashSet<&str> = out.lines().chain(ignored.iter().map(String::as_str)).collect();
-        sources.retain(|source| found.contains(source.path.as_str()));
+    let mut env = repo.env.clone();
+    env.set("LC_ALL", "C");
+    let ran = run_program(&Program { program: "git", args: &args, cwd: repo.root, env: &env, stdin: None, limit_ms: Some(repo.left_ms()) });
+    let said = String::from_utf8_lossy(&ran.stderr);
+    // git names a file it cannot open and ends as if that file held nothing.
+    let is_whole = !said.lines().any(|line| line.starts_with("error:"));
+    if !is_whole || !matches!(ran.ending, Ending::Exited(Some(0 | NONE_FOUND))) {
+        repo.note_unread(format!("git grep gave no whole answer ({:?}): {said}", ran.ending));
+        return Vec::new();
     }
+    // The search passes over a tracked source that an ignore rule names, so each of those is read.
+    let ignored = repo.git(&["ls-files", "--cached", "--ignored", "--exclude-standard", "--", "*.rs"]);
+    let out = String::from_utf8_lossy(&ran.stdout);
+    let found: HashSet<&str> = out.lines().chain(ignored.lines()).collect();
+    sources.retain(|source| found.contains(source.path.as_str()));
     sources
 }
 
@@ -138,7 +151,7 @@ pub fn embedded(repo: &Repo, files: &[String]) -> Vec<Embed> {
     let mut sources = sources(repo);
     let named = embeds_of(repo, &sources, READ_BY_A_COMMIT).unwrap_or_else(|| {
         sources = naming(repo, files, std::mem::take(&mut sources));
-        sources.iter().map(|source| named_in(&repo.read(&source.path))).collect()
+        sources.iter().map(|source| named_by(repo, &source.path)).collect()
     });
     let mut found: Vec<Embed> = Vec::new();
     for (source, named) in sources.iter().zip(&named) {

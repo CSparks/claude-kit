@@ -26,9 +26,17 @@ fn pin_field(out: &str, field: usize) -> String {
     lazy!(r"{S}+").split(entry).nth(field).unwrap_or("").to_string()
 }
 
+/// Runs git in a folder and gives its output, empty when it failed.
+pub type Ask<'a> = &'a dyn Fn(&str, &[&str]) -> String;
+
 /// Repo-relative paths of every gitlink in the index.
 pub fn gitlink_paths(top: &str, env: &Env) -> Vec<String> {
-    git(&["-c", "core.quotepath=off", "ls-files", "-s"], top, env)
+    gitlink_paths_by(top, &|dir, args| git(args, dir, env))
+}
+
+/// [`gitlink_paths`] by a caller's own git, which can keep that it failed. The same holds for the other `_by`.
+pub fn gitlink_paths_by(top: &str, ask: Ask) -> Vec<String> {
+    ask(top, &["-c", "core.quotepath=off", "ls-files", "-s"])
         .split('\n')
         .filter(|line| is_gitlink(line))
         .map(|line| line.split_once('\t').map_or(line, |(_, path)| path).to_string())
@@ -37,19 +45,31 @@ pub fn gitlink_paths(top: &str, env: &Env) -> Vec<String> {
 
 /// The sha `rev`'s tree records for `path`, empty when it records none.
 pub fn tree_pin(top: &str, rev: &str, path: &str, env: &Env) -> String {
-    pin_field(&git(&["ls-tree", rev, "--", path], top, env), TREE_SHA_FIELD)
+    tree_pin_by(top, rev, path, &|dir, args| git(args, dir, env))
+}
+
+pub fn tree_pin_by(top: &str, rev: &str, path: &str, ask: Ask) -> String {
+    pin_field(&ask(top, &["ls-tree", rev, "--", path]), TREE_SHA_FIELD)
 }
 
 /// The sha the index records for `path`, empty when none.
 pub fn staged_pin(top: &str, path: &str, env: &Env) -> String {
-    pin_field(&git(&["ls-files", "-s", "--", path], top, env), INDEX_SHA_FIELD)
+    staged_pin_by(top, path, &|dir, args| git(args, dir, env))
+}
+
+pub fn staged_pin_by(top: &str, path: &str, ask: Ask) -> String {
+    pin_field(&ask(top, &["ls-files", "-s", "--", path]), INDEX_SHA_FIELD)
 }
 
 /// The checked-out submodule's HEAD, empty when it is not checked out.
 pub fn worktree_pin(top: &str, path: &str, env: &Env) -> String {
+    worktree_pin_by(top, path, &|dir, args| git(args, dir, env))
+}
+
+pub fn worktree_pin_by(top: &str, path: &str, ask: Ask) -> String {
     let dir = join(Style::native(), &[top, path]);
     if !Path::new(&join(Style::native(), &[&dir, ".git"])).exists() {
         return String::new();
     }
-    kit_base::jstext::trim(&git(&["rev-parse", "HEAD"], &dir, env)).to_string()
+    kit_base::jstext::trim(&ask(&dir, &["rev-parse", "HEAD"])).to_string()
 }

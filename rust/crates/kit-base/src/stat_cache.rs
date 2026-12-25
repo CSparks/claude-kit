@@ -61,7 +61,7 @@ fn write_cache(file: &str, data: Map<String, Value>) {
     let _ = written;
 }
 
-/// One value per file, in order; only changed files are computed.
+/// One value per file, in order; only changed files are computed. A null is no value: its file is computed again.
 pub fn stat_cached(dir: &str, name: &str, files: &[FileStat], compute: impl FnMut(&str) -> Value) -> Vec<Value> {
     stat_cached_within(usize::MAX, dir, name, files, compute).unwrap_or_default()
 }
@@ -72,7 +72,9 @@ pub fn stat_cached_within(most: usize, dir: &str, name: &str, files: &[FileStat]
     let cached = read_cache(&file);
     let kept = |stat: &FileStat| {
         cached.get(&stat.path).filter(|hit| {
-            hit.get("m").and_then(Value::as_f64) == Some(stat.mtime_ms) && hit.get("s").and_then(Value::as_u64) == Some(stat.size)
+            hit.get("m").and_then(Value::as_f64) == Some(stat.mtime_ms)
+                && hit.get("s").and_then(Value::as_u64) == Some(stat.size)
+                && hit.get("v").is_some_and(|value| !value.is_null())
         })
     };
     if files.iter().filter(|stat| kept(stat).is_none()).count() > most {

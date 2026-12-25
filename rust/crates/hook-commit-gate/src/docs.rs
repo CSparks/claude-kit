@@ -14,7 +14,7 @@ use kit_base::tree_walk::{is_source, MANIFESTS};
 use kit_store::registry::{is_trusted_script_root, read_registry, registry_path};
 use regex::Regex;
 
-use crate::repo::Repo;
+use crate::repo::{Repo, HEAD, INDEX};
 
 const SHOWN: usize = 6;
 const CRATES_SCRIPT: &str = "scripts/crates-md.mjs";
@@ -99,8 +99,8 @@ pub fn changed_surfaces(repo: &Repo, changed: &[String], staged: bool, moved: fn
             if !in_public_module(repo, &krate, file.strip_prefix(&prefix)?) {
                 return None;
             }
-            let before = repo.git(&["show", &format!("HEAD:{file}")]);
-            let mut after = if staged { repo.git(&["show", &format!(":{file}")]) } else { String::new() };
+            let before = repo.text_in(HEAD, file);
+            let mut after = if staged { repo.text_in(INDEX, file) } else { String::new() };
             if after.is_empty() {
                 after = repo.read(file);
             }
@@ -113,7 +113,7 @@ pub fn changed_surfaces(repo: &Repo, changed: &[String], staged: bool, moved: fn
 fn structural_paths(repo: &Repo, staged: bool) -> Vec<String> {
     let mut rows = repo.git(&["diff", "--cached", "--name-status", "-M"]);
     if !staged {
-        rows.push_str(&repo.git(&["diff", "--name-status", "-M", "HEAD"]));
+        rows.push_str(&repo.git(&[&["diff", "--name-status", "-M"], repo.head()].concat()));
     }
     let mut found: Vec<String> = Vec::new();
     for row in rows.lines() {
@@ -174,7 +174,7 @@ fn orphan_violation(repo: &Repo, tree: &OnceCell<Tree>, changed: &[String], excl
         docs.iter().filter(|f| orphans.contains(**f)).map(|f| ((*f).clone(), "no parent doc links to it".to_string())).collect();
     for parent in &docs {
         let after = doc_link_targets(parent, &repo.read(parent));
-        for child in doc_link_targets(parent, &repo.git(&["show", &format!("HEAD:{parent}")])) {
+        for child in doc_link_targets(parent, &repo.text_in(HEAD, parent)) {
             if !after.contains(&child) && orphans.contains(&child) && !found.iter().any(|(f, _)| *f == child) {
                 found.push((child, format!("{parent} no longer links to it")));
             }

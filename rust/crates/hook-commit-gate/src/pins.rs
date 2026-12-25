@@ -3,12 +3,12 @@
 
 use std::sync::LazyLock;
 
-use hook_file_rules::gitlinks::{staged_pin, tree_pin, worktree_pin};
-use kit_base::exec::git;
-use kit_base::jspath::{join, Style};
+use hook_file_rules::gitlinks::{staged_pin_by, tree_pin_by, worktree_pin_by};
 use kit_base::Env;
 use kit_store::cache::{project_documents, Unavailable};
 use regex::Regex;
+
+use crate::repo::Repo;
 
 const SHORT: usize = 8;
 const SHOWN: usize = 6;
@@ -27,10 +27,9 @@ pub type Restored = (String, Vec<(String, String)>);
 
 /// The repo, the commit message and whether the commit takes a path from the work tree.
 pub struct Pins<'a> {
-    pub root: &'a str,
+    pub repo: &'a Repo<'a>,
     pub message: &'a str,
     pub from_worktree: &'a dyn Fn(&str) -> bool,
-    pub env: &'a Env,
 }
 
 pub struct Unnamed {
@@ -41,8 +40,15 @@ pub struct Unnamed {
 
 impl Pins<'_> {
     fn recorded(&self, path: &str) -> String {
-        let taken = if (self.from_worktree)(path) { worktree_pin(self.root, path, self.env) } else { String::new() };
-        if taken.is_empty() { staged_pin(self.root, path, self.env) } else { taken }
+        let (root, ask) = (self.repo.root, |dir: &str, args: &[&str]| self.repo.git_in(dir, args));
+        let taken = if (self.from_worktree)(path) { worktree_pin_by(root, path, &ask) } else { String::new() };
+        if taken.is_empty() { staged_pin_by(root, path, &ask) } else { taken }
+    }
+
+    /// The sha the last commit records, "" when there is none.
+    fn previous(&self, path: &str) -> String {
+        let repo = self.repo;
+        repo.head().first().map_or_else(String::new, |head| tree_pin_by(repo.root, head, path, &|dir, args| repo.git_in(dir, args)))
     }
 
     pub fn unnamed(&self, paths: &[String]) -> Vec<Unnamed> {
@@ -50,7 +56,7 @@ impl Pins<'_> {
         paths
             .iter()
             .filter_map(|path| {
-                let previous = tree_pin(self.root, "HEAD", path, self.env);
+                let previous = self.previous(path);
                 let recorded = self.recorded(path);
                 let moved = !recorded.is_empty() && recorded != previous && !cited.iter().any(|w| recorded.starts_with(w.as_str()));
                 moved.then(|| Unnamed { path: path.clone(), recorded, previous })
@@ -73,7 +79,7 @@ impl Pins<'_> {
             return Ok(Vec::new());
         }
         let tags: Vec<&str> = TAG.captures_iter(self.message).filter_map(|c| c.get(1)).map(|m| m.as_str()).collect();
-        let decisions = standing_decisions(self.root, self.env)?;
+        let decisions = standing_decisions(self.repo.root, self.repo.env)?;
         Ok(restored
             .into_iter()
             .filter_map(|binding| {
@@ -89,14 +95,14 @@ impl Pins<'_> {
     fn added(&self, files: &[String]) -> Vec<String> {
         let (worktree, staged): (Vec<&String>, Vec<&String>) = files.iter().partition(|f| (self.from_worktree)(f));
         let mut delta: Vec<(String, i64)> = Vec::new();
-        let diffs: [(&[&str], Vec<&String>); 2] = [(&["diff", "-U0", "HEAD", "--"], worktree), (&["diff", "--cached", "-U0", "--"], staged)];
-        for (flags, paths) in diffs {
+        let diffs = [([&["diff", "-U0"], self.repo.head()].concat(), worktree), (vec!["diff", "--cached", "-U0"], staged)];
+        for (mut args, paths) in diffs {
             if paths.is_empty() {
                 continue;
             }
-            let mut args = flags.to_vec();
+            args.push("--");
             args.extend(paths.iter().map(|p| p.as_str()));
-            for line in git(&args, self.root, self.env).split('\n') {
+            for line in self.repo.git(&args).split('\n') {
                 if line.starts_with("+++ ") || line.starts_with("--- ") || !line.starts_with(['+', '-']) {
                     continue;
                 }
@@ -115,13 +121,13 @@ impl Pins<'_> {
     fn removed(&self, links: &[String]) -> Vec<String> {
         let mut removed = Vec::new();
         for path in links {
-            let previous = tree_pin(self.root, "HEAD", path, self.env);
+            let previous = self.previous(path);
             let recorded = self.recorded(path);
-            if previous.is_empty() || recorded.is_empty() || previous == recorded {
+            let is_checked_out = self.repo.exists(&format!("{path}/.git"));
+            if !is_checked_out || previous.is_empty() || recorded.is_empty() || previous == recorded {
                 continue;
             }
-            let dir = join(Style::native(), &[self.root, path]);
-            let diff = git(&["diff", "-U0", "-G", BINDING_GREP, &previous, &recorded], &dir, self.env);
+            let diff = self.repo.git_in(&self.repo.path(path), &["diff", "-U0", "-G", BINDING_GREP, &previous, &recorded]);
             for line in diff.split('\n').filter(|l| l.starts_with('-') && !l.starts_with("--- ")) {
                 removed.extend(BINDING.find_iter(line).map(|m| m.as_str().to_string()));
             }

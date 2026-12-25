@@ -17,7 +17,7 @@ use kit_store::tickets::id_utils::id_from_filename;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::repo::Repo;
+use crate::repo::{Repo, HEAD};
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
@@ -199,7 +199,7 @@ pub fn evidence_floor(repo: &Repo, changed: &[String]) -> Option<String> {
         if field(frontmatter, "status") != closing || EVIDENCE.iter().any(|re| re.is_match(&text)) || ESCAPE.is_match(&text) {
             continue;
         }
-        let head = repo.git(&["show", &format!("HEAD:{file}")]);
+        let head = repo.text_in(HEAD, file);
         if !head.is_empty() && field(frontmatter_block(&head), "status") == closing {
             continue;
         }

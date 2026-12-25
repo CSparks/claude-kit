@@ -23,3 +23,8 @@ hook-hand-write-detect = { path = "../hook-hand-write-detect" }
 hook-parity = { path = "../hook-parity" }
 hook-shell-writes = { path = "../hook-shell-writes" }
 hook-tool-write-record = { path = "../hook-tool-write-record" }
+
+# Its program is also the failing git it tests with.
+[[test]]
+name = "git_fails"
+harness = false

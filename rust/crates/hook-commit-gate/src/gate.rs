@@ -1,12 +1,13 @@
 //! The commit's repo and file set, and each rule asked of it in the order hooks/commit-gate.mjs asks them.
 
+use std::time::Duration;
+
 use hook_core::{Answer, Call};
 use hook_dispatch_rules::commit_cite_keys::foreign_cite_problem;
 use hook_file_rules::data_repo::{data_projects_spanned, is_data_repo};
-use hook_file_rules::gitlinks::gitlink_paths;
+use hook_file_rules::gitlinks::gitlink_paths_by;
 use hook_file_rules::message_file_owner::message_file_problem;
 use kit_base::paths::{adopted, git_root};
-use kit_base::repo_fs::head_commit;
 use kit_shell::hits::git_calls::commit_call;
 use kit_shell::shell_cwd::payload_start_dir;
 use kit_shell::shell_segments::shell_of_tool;
@@ -29,6 +30,8 @@ use crate::staged_patch::{self, Staged, ROUTE};
 use crate::{coverage, docs, provenance, records, unchecked};
 
 const CODE: &str = "ts tsx js jsx mjs cjs rs py go java rb php cs swift kt c cc cpp cxx h hpp css scss sass less vue svelte sql";
+/// Kept of the gate's time to say which git took the rest.
+const ANSWER_TIME: Duration = Duration::from_secs(2);
 /// Paths listed before a list collapses to "+N more".
 pub const MAX_SHOWN: usize = 10;
 
@@ -88,9 +91,7 @@ impl Commit<'_> {
         }
         let mut lists = Vec::new();
         if matches!(self.spec, Spec::All | Spec::Tree) {
-            // Before the first commit there is no HEAD to compare with.
-            let head: &[&str] = if head_commit(repo.root).is_empty() { &[] } else { &["HEAD"] };
-            lists.push(repo.lines(&[&["diff", "--name-only"], head].concat())?);
+            lists.push(repo.lines(&[&["diff", "--name-only"], repo.head()].concat())?);
         }
         lists.push(repo.lines(&STAGED)?);
         if self.spec == Spec::Tree {
@@ -102,9 +103,9 @@ impl Commit<'_> {
     }
 
     fn pins(&mut self) -> Option<String> {
-        let links = gitlink_paths(self.repo.root, self.repo.env);
+        let links = gitlink_paths_by(self.repo.root, &|dir, args| self.repo.git_in(dir, args));
         let from_worktree = |f: &str| self.from_worktree(f);
-        let pins = Pins { root: self.repo.root, message: &self.cited, from_worktree: &from_worktree, env: self.repo.env };
+        let pins = Pins { repo: &self.repo, message: &self.cited, from_worktree: &from_worktree };
         let pick = |check: &str, linked: bool| -> Vec<String> {
             self.changed.iter().filter(|f| links.contains(*f) == linked && !self.excluded(check, f)).cloned().collect()
         };
@@ -313,8 +314,10 @@ impl Commit<'_> {
         if !adopted(self.repo.root) {
             return Answer::pass().note(&self.notes);
         }
-        let mut answer = match self.refusal() {
-            Some(found) => Answer::refuse(found),
+        let found = self.refusal();
+        // What was found on a part answer may be wrong too.
+        let mut answer = match self.repo.unread().map(|why| unanswered(&why)).or(found) {
+            Some(refusal) => Answer::refuse(refusal),
             None => {
                 self.log_provenance();
                 Answer::pass()
@@ -360,7 +363,7 @@ pub fn judge(call: &Call) -> Answer {
         (None, None) => return Answer::pass(),
     };
     let root = git_root(&dir, env);
-    let repo = Repo { root: &root, env };
+    let repo = Repo::new(&root, env, call.deadline.checked_sub(ANSWER_TIME).unwrap_or(call.deadline));
     // An add in another repo, as the submodule's before its pointer moves, stages nothing here.
     let adds = unique(typed.iter().filter(|add| git_root(&add.dir, env) == root).map(|add| from_root(&root, &add.dir, &add.path, env)));
     let tree_wide = adds.iter().any(|a| a == WHOLE_TREE);

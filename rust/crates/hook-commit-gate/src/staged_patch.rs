@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use kit_base::exec::git;
+use kit_base::exec::git_try;
 use kit_base::jspath::{resolve, Style};
 use kit_base::local_path::is_local;
 use kit_base::msys_path::msys_to_native;
@@ -78,7 +78,11 @@ pub fn verdict(staged: &Staged) -> Option<Result<(), String>> {
     };
     let patch = changes_of(&String::from_utf8_lossy(&patch));
     let flags = ["diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/"];
-    let index = changes_of(&git(&flags, root, env));
+    let diff = git_try(&flags, root, env);
+    if !diff.ok {
+        return refuse(format!("git could not read the index ({}); run the commit again", diff.out.trim()));
+    }
+    let index = changes_of(&diff.out);
     if index.is_empty() {
         return refuse("nothing is staged".into());
     }

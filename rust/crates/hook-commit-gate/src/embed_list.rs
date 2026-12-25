@@ -4,6 +4,7 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::time::{Duration, Instant};
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_file_rules::git_refs::git_dirs;
@@ -53,7 +54,7 @@ impl EmbedList {
             let made_at = head.clone();
             let work = move |run: &Run| {
                 if verified_git_dir(&run.repo) {
-                    fill(&Repo { root: &run.repo, env: &run.env });
+                    fill(&Repo::new(&run.repo, &run.env, Instant::now() + Duration::from_millis(run.left_ms())));
                 }
                 Some(made_at)
             };

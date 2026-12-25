@@ -128,6 +128,29 @@ fn an_embed_counts_from_the_commit_after_it_is_written_and_no_longer_when_it_goe
     assert!(!refused(&repo), "an ignored source does not");
 }
 
+/// Another program may hold a file so that no one else can open it.
+#[cfg(windows)]
+#[test]
+fn a_source_that_cannot_be_read_refuses_the_commit_and_is_read_by_the_next() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let repo = repo();
+    repo.write("src/lib.rs", "const S: &str = include_str!(\"../data.txt\");\n");
+    let said = || {
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(repo.dir.path("repo/src/lib.rs")).expect("held");
+        let call = repo.event("PreToolUse", "S1", "commit", "git commit -m \"x KIT-T1 [commit-foreign: test]\" -- data.txt");
+        let said = CHECK.run(&call).expect("the check runs").refusal.unwrap_or_default();
+        drop(held);
+        said
+    };
+    let few = said();
+    assert!(few.contains("src/lib.rs") && few.contains("Run the commit again"), "{few}");
+    assert!(refused(&repo), "it was not kept as a source that embeds nothing");
+    std::fs::remove_dir_all(repo.dir.path("cache")).expect("the list goes");
+    many_sources(&repo);
+    let many = said();
+    assert!(many.contains("src/lib.rs") && many.contains("Run the commit again"), "searched by git: {many}");
+}
+
 #[test]
 fn a_source_that_stayed_the_same_is_not_read_again() {
     let repo = repo();

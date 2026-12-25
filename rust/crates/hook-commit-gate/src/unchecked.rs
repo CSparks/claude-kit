@@ -123,10 +123,9 @@ impl Judge<'_> {
         } else {
             let staged = git_try(&["show", &format!(":{rel}")], root, env);
             if !staged.ok {
-                if git_try(&["ls-files", "--error-unmatch", "--", rel], root, env).ok {
-                    return Err(staged.out.trim().to_string());
-                }
-                return Ok(None);
+                let listed = git_try(&["--literal-pathspecs", "ls-files", "--", rel], root, env);
+                let is_absent = listed.ok && listed.out.trim().is_empty();
+                return if is_absent { Ok(None) } else { Err(staged.out.trim().to_string()) };
             }
             staged.out.replace("\r\n", "\n")
         };
