@@ -65,8 +65,5 @@ pub fn tree_state(root: &str, env: &Env) -> State {
     if root.is_empty() {
         return Err("there is no repository here".to_string());
     }
-    env.once("tree_state", root, |env| match env.facts() {
-        Some(event) => RUNS.get(&key_of(root, env), event.began, || ask_git(root, env)),
-        None => ask_git(root, env),
-    })
+    env.once("tree_state", root, |env| RUNS.for_event(&key_of(root, env), env, || ask_git(root, env)))
 }

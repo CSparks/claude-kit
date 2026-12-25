@@ -105,7 +105,10 @@ Many agents call at once, and two things then stand in one line for the whole ma
 `exists` too) and the start of a thread. Ask the disk once per event and pass the answer on, list a folder instead of testing its
 files one by one, and start no thread of your own. Hold no lock across a file access, a program or a wait. The core runs checks on
 threads it uses again, and one stuck check takes no place from another session.
-`cargo test --release -p hook-service --test load -- --ignored --nocapture` measures 1 to 40 callers.
+What is slow and the same for many callers runs once for all of them: `kit_base::shared_run::SharedRuns` gives an event a run that began
+after it, as `git status` and the listing of a repo do.
+`cargo test --release -p hook-service --test load -- --ignored --nocapture --test-threads 1` measures 1 to 40 callers, on an ordinary
+mix of calls and on shell calls that can write in a repo of 3,000 files.
 
 ## Tests
 

@@ -2,153 +2,43 @@
 
 mod common;
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Barrier, Condvar, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use common::load::{level, print, CALLERS};
 use common::{with_stand_ins, Service, WAIT};
 use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_service::hooks::ported;
-use hook_service::times;
 use serde_json::{json, Value};
 
-const CALLERS: [usize; 4] = [1, 4, 20, 40];
 const REQUESTS: usize = 1_200;
 /// Callers, requests of each and the pause between them: about ten times the pace of the busiest agents measured
 /// (`hook_core::budget`), where the other rows show what the service can take at most.
 const PACED: (usize, usize, Duration) = (40, 18, Duration::from_millis(100));
 const TOOLS: [&str; 3] = ["Bash", "Edit", "Read"];
+/// The files of the repo whose writing calls are measured, and those of one folder.
+const FILES: (usize, usize) = (3_000, 20);
+/// A writing call costs more than a reading one, so fewer of them fill a level.
+const WRITING_REQUESTS: usize = 240;
+/// As [`PACED`]: 40 agents, each with a writing call every other second.
+const WRITERS: (usize, usize, Duration) = (40, 12, Duration::from_secs(1));
 
-/// The threads this process has and the processor time it used.
-#[cfg(windows)]
-mod machine {
-    use std::time::Duration;
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-    };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, GetProcessTimes};
-
-    pub fn threads() -> usize {
-        // SAFETY: the entry states its own size, and the snapshot is closed once.
-        unsafe {
-            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-            let mut found = Process32FirstW(snapshot, &mut entry);
-            while found != 0 && entry.th32ProcessID != GetCurrentProcessId() {
-                found = Process32NextW(snapshot, &mut entry);
-            }
-            CloseHandle(snapshot);
-            if found == 0 { 0 } else { entry.cntThreads as usize }
-        }
-    }
-
-    pub fn cpu() -> Duration {
-        let ticks = |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
-        // SAFETY: four structures of plain numbers, and the handle of this process needs no closing.
-        let (kernel, user) = unsafe {
-            let mut times: [FILETIME; 4] = std::mem::zeroed();
-            let [made, ended, kernel, user] = &mut times;
-            GetProcessTimes(GetCurrentProcess(), made, ended, kernel, user);
-            (times[2], times[3])
-        };
-        Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
-    }
-}
-
-#[cfg(not(windows))]
-mod machine {
-    pub fn threads() -> usize {
-        0
-    }
-
-    pub fn cpu() -> std::time::Duration {
-        std::time::Duration::ZERO
-    }
-}
-
-fn payload(caller: usize, turn: usize) -> Value {
+/// Each pair of turns is one call: what comes before it and what comes after it. A call's id is used once, so `row` tells
+/// the calls of one level from those of the others.
+fn payload(row: &str, caller: usize, turn: usize, bash: &str) -> Value {
     let event = ["PreToolUse", "PostToolUse"][turn % 2];
     let (tool, input) = match TOOLS[turn / 2 % TOOLS.len()] {
-        "Bash" => ("Bash", json!({ "command": format!("cd src && cargo check -p crate-{caller}-{turn} 2>&1 | tail -5") })),
+        _ if !bash.is_empty() => ("Bash", json!({ "command": bash })),
+        "Bash" => ("Bash", json!({ "command": format!("cd src && cargo check -p crate-{caller}-{} 2>&1 | tail -5", turn / 2) })),
         "Edit" => ("Edit", json!({ "file_path": "src/lib.rs", "old_string": "a line\n".repeat(40), "new_string": format!("line {turn}\n").repeat(40) })),
         tool => (tool, json!({ "file_path": format!("src/part-{turn}.rs") })),
     };
     json!({
         "hook_event_name": event, "session_id": format!("s{}", caller % 5), "agent_id": format!("a{caller}"),
-        "tool_name": tool, "tool_input": input, "tool_use_id": format!("t{caller}-{turn}"),
+        "tool_name": tool, "tool_input": input, "tool_use_id": format!("{row}-{caller}-{}", turn / 2),
     })
-}
-
-struct Level {
-    /// Milliseconds from the request to the answer, sorted.
-    waited: Vec<f64>,
-    unanswered: usize,
-    threads: usize,
-    cpu: Duration,
-    whole: Duration,
-}
-
-/// Every caller sends its next request `pause` after the last answer.
-fn level(callers: usize, requests: usize, pause: Duration, ask: impl Fn(usize, usize) -> bool + Sync) -> Level {
-    let (start, over) = (Barrier::new(callers + 1), AtomicBool::new(false));
-    let unanswered = AtomicUsize::new(0);
-    let idle = machine::threads();
-    let mut found = Level { waited: Vec::new(), unanswered: 0, threads: 0, cpu: machine::cpu(), whole: Duration::ZERO };
-    thread::scope(|scope| {
-        let (start, over, unanswered, ask) = (&start, &over, &unanswered, &ask);
-        let asking: Vec<_> = (0..callers)
-            .map(|caller| {
-                scope.spawn(move || {
-                    start.wait();
-                    let timed = |turn| {
-                        let started = Instant::now();
-                        unanswered.fetch_add(usize::from(!ask(caller, turn)), Ordering::Relaxed);
-                        let waited = started.elapsed().as_secs_f64() * 1e3;
-                        thread::sleep(pause);
-                        waited
-                    };
-                    (0..requests / callers).map(timed).collect::<Vec<f64>>()
-                })
-            })
-            .collect();
-        let peak = scope.spawn(move || {
-            let mut peak = 0;
-            while !over.load(Ordering::Relaxed) {
-                peak = peak.max(machine::threads());
-                thread::sleep(Duration::from_millis(1));
-            }
-            peak
-        });
-        start.wait();
-        let started = Instant::now();
-        found.waited = asking.into_iter().flat_map(|caller| caller.join().unwrap()).collect();
-        found.whole = started.elapsed();
-        over.store(true, Ordering::Relaxed);
-        found.threads = peak.join().unwrap().saturating_sub(idle + callers + 1);
-    });
-    found.cpu = machine::cpu() - found.cpu;
-    found.unanswered = unanswered.into_inner();
-    found.waited.sort_by(f64::total_cmp);
-    found
-}
-
-fn print(what: &str, callers: usize, level: &Level) {
-    let (count, at) = (level.waited.len(), |part: f64| level.waited[((level.waited.len() as f64 * part) as usize).min(level.waited.len() - 1)]);
-    println!(
-        "{what:<8} {callers:>3} callers: median {:>6.2}, p90 {:>6.2}, p99 {:>6.2}, max {:>7.2} ms; {:>4} threads at the peak; {:>5.2} ms CPU a request, {:>4.1} cores busy; {:>5.0} requests/s; {} unanswered",
-        at(0.5),
-        at(0.9),
-        at(0.99),
-        at(1.0),
-        level.threads,
-        level.cpu.as_secs_f64() * 1e3 / count as f64,
-        level.cpu.as_secs_f64() / level.whole.as_secs_f64(),
-        count as f64 / level.whole.as_secs_f64(),
-        level.unanswered
-    );
 }
 
 /// Holds every event of the session `stuck` until the test lets go; the test learns of each one it holds.
@@ -228,22 +118,63 @@ fn stuck_checks_of_one_session_hold_up_no_other() {
     until(|| abandoned() == 0, "what was left behind ended");
 }
 
+/// Every ported hook but jscpd: where that program is installed it runs on each edit, and its time would be all one sees.
+fn service() -> Service {
+    let events: Vec<(Event, &str)> = TOOLS.into_iter().flat_map(|tool| [(Event::PreToolUse, tool), (Event::PostToolUse, tool)]).collect();
+    let checks = ported().into_iter().filter(|check| check.name() != "jscpd").collect();
+    Service::with(with_stand_ins(checks, &events), |_, tickets| tickets.iter().map(|_| String::new()).collect())
+}
+
 /// The processor time holds the callers' own, which the health rows show; the threads are those above the count
 /// before the level and the callers. Hooks with no port are stand-ins, so the threads are those of every hook ported.
 #[test]
 #[ignore = "a measurement: run alone, by name, with --release"]
 fn what_many_callers_at_once_cost() {
-    let events: Vec<(Event, &str)> = TOOLS.into_iter().flat_map(|tool| [(Event::PreToolUse, tool), (Event::PostToolUse, tool)]).collect();
-    let service = Service::with(with_stand_ins(ported(), &events), |_, tickets| tickets.iter().map(|_| String::new()).collect());
+    let service = service();
     service.repo("other");
-    let ask = |caller: usize, turn: usize| service.send(["repo", "other"][caller % 2], &payload(caller, turn)).is_ok_and(|answer| answer["status"] == 0);
-    (0..12).for_each(|turn| assert!(ask(0, turn), "turn {turn}"));
+    let ask = |row: &str, caller: usize, turn: usize| {
+        service.send(["repo", "other"][caller % 2], &payload(row, caller, turn, "")).is_ok_and(|answer| answer["status"] == 0)
+    };
+    (0..12).for_each(|turn| assert!(ask("first", 0, turn), "turn {turn}"));
     for callers in CALLERS {
         print("health", callers, &level(callers, REQUESTS, Duration::ZERO, |_, _| service.health().is_ok()));
-        print("events", callers, &level(callers, REQUESTS, Duration::ZERO, ask));
+        print("events", callers, &level(callers, REQUESTS, Duration::ZERO, |caller, turn| ask(&callers.to_string(), caller, turn)));
     }
-    print("paced", PACED.0, &level(PACED.0, PACED.0 * PACED.1, PACED.2, ask));
-    service.server.host.meter.times.flush();
-    let table = times::printed(&service.dir.path("times.jsonl"));
-    table.lines().filter(|line| ported().iter().any(|check| line.starts_with(check.name())) || line.starts_with("(")).for_each(|line| println!("{line}"));
+    print("paced", PACED.0, &level(PACED.0, PACED.0 * PACED.1, PACED.2, |caller, turn| ask("paced", caller, turn)));
+    service.print_times();
+}
+
+/// Shell calls that can write, all in one repo of [`FILES`], so each has the repo listed before and after it. When it
+/// `writes`, every call changes a file of its own, so git is asked too.
+fn calls_in_a_large_repo(what: &str, writes: bool) {
+    let service = service();
+    service.repo("large");
+    let file = |at: usize| format!("large/src/part-{}/file-{at}.rs", at / FILES.1);
+    (0..FILES.0).for_each(|at| drop(service.dir.write(&file(at), "pub const ONE: u32 = 1;\n")));
+    service.commit("large");
+    let ask = |row: &str, caller: usize, turn: usize| {
+        if writes && turn % 2 == 1 {
+            service.dir.write(&file(caller), &format!("// {row}\npub const ONE: u32 = {turn};\n"));
+        }
+        service.send("large", &payload(row, caller, turn, &format!("node tools/gen.mjs --part {caller}-{}", turn / 2))).is_ok()
+    };
+    (0..4).for_each(|turn| assert!(ask("first", 0, turn), "turn {turn}"));
+    for callers in CALLERS {
+        let row = format!("{what}{callers}");
+        print(what, callers, &level(callers, WRITING_REQUESTS, Duration::ZERO, |caller, turn| ask(&row, caller, turn)));
+    }
+    print("paced", WRITERS.0, &level(WRITERS.0, WRITERS.0 * WRITERS.1, WRITERS.2, |caller, turn| ask("paced", caller, turn)));
+    service.print_times();
+}
+
+#[test]
+#[ignore = "a measurement: run alone, by name, with --release"]
+fn what_calls_that_could_write_cost_in_a_large_repo() {
+    calls_in_a_large_repo("could", false);
+}
+
+#[test]
+#[ignore = "a measurement: run alone, by name, with --release"]
+fn what_calls_that_wrote_cost_in_a_large_repo() {
+    calls_in_a_large_repo("wrote", true);
 }

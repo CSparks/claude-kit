@@ -129,6 +129,11 @@ pub fn index_file(top: &str) -> Option<String> {
     git_dir_of(top).map(|git_dir| join(&[&git_dir, "index"]))
 }
 
+/// The ignore file of the work tree `top` that is no part of it; it need not exist.
+pub fn exclude_file(top: &str) -> Option<String> {
+    git_dir_of(top).map(|git_dir| join(&[&common_dir_of(&git_dir), "info", "exclude"]))
+}
+
 /// The branch HEAD is on, as `git branch --show-current` prints it: "" when detached or unreadable.
 pub fn branch(top: &str) -> String {
     let Some(git_dir) = git_dir_of(top) else { return String::new() };

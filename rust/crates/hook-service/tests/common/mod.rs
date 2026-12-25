@@ -3,6 +3,8 @@
 // Each test file uses its own part of this module.
 #![allow(dead_code)]
 
+pub mod load;
+
 use std::io;
 use std::net::TcpListener;
 use std::sync::Arc;
@@ -17,6 +19,7 @@ use hook_service::http::{self, TOKEN_HEADER};
 use hook_service::meter::{FileTickets, Meter};
 use hook_service::proof::{self, NONCE_HEADER};
 use hook_service::server::Server;
+use hook_service::times;
 use kit_base::Env;
 use serde_json::{json, Value};
 
@@ -89,6 +92,22 @@ impl Service {
         self.dir.write(&format!("{name}/.ai/config.yml"), "ids:\n  key: \"KIT\"\n");
         self.dir.write(&format!("{name}/src/lib.rs"), "");
         assert!(kit_base::exec::git_try(&["init", "-q"], &self.dir.path(name), &Env::from_process()).ok);
+    }
+
+    /// Commits every file of a repo.
+    pub fn commit(&self, name: &str) {
+        let own = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
+        for step in [&["add", "-A"][..], &["commit", "-q", "-m", "x"]] {
+            let done = kit_base::exec::git_try(&[&own[..], step].concat(), &self.dir.path(name), &Env::from_process());
+            assert!(done.ok, "{}", done.out);
+        }
+    }
+
+    /// Prints what the ported hooks and the whole events cost so far.
+    pub fn print_times(&self) {
+        self.server.host.meter.times.flush();
+        let table = times::printed(&self.dir.path("times.jsonl"));
+        table.lines().filter(|line| ported().iter().any(|check| line.starts_with(check.name())) || line.starts_with('(')).for_each(|line| println!("{line}"));
     }
 
     /// Asks as Claude Code does: one connection for one event.

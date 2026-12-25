@@ -112,7 +112,7 @@ impl Compared<'_> {
     /// The store files that differ and that only this call can have changed. Hooks and the verbs of other sessions write
     /// there all the time, so any call beside it leaves the change unexplained.
     fn store(&self, before: &Tree) -> Vec<String> {
-        let now = tree::store_files(&self.running.root);
+        let now = tree::store_files(&self.running.root, &self.call.env);
         let (written, gone) = self.differ(Some(before), &now);
         let command = self.running.command.replace('\\', "/");
         let in_store = self.running.dir.contains("/.ai");
@@ -144,8 +144,8 @@ impl Changes {
         if !adopted(root) {
             return Ok(changes);
         }
-        let now = tree::files(root);
-        let (mut written, mut gone) = compared.differ(before.files.as_ref(), &now);
+        let now = tree::files(root, &call.env);
+        let (mut written, mut gone) = compared.differ(before.files.as_deref(), &now);
         if !written.is_empty() {
             let known = tool_write_hashes(&turns_of(call), root);
             written.retain(|rel| !known.get(rel).is_some_and(|hashes| content_hash_variants(root, rel).iter().any(|hash| hashes.contains(hash))));

@@ -26,9 +26,9 @@ static CALLS: Mutex<Vec<Arc<Running>>> = Mutex::new(Vec::new());
 #[derive(Debug, Default)]
 pub(crate) struct Baseline {
     /// `None` when only the time of a change tells: a build, or a repo without `.ai` that the call may adopt.
-    pub files: Option<Tree>,
+    pub files: Option<Arc<Tree>>,
     /// Listed only for a call that names the store.
-    pub store: Option<Tree>,
+    pub store: Option<Arc<Tree>>,
     pub links: Vec<Gitlink>,
     pub registry: Option<Vec<u8>>,
 }
@@ -83,8 +83,8 @@ impl Running {
                 before.links = gitlinks(&self.root, env);
             }
             if self.kind > Kind::Builder && adopted(&self.root) {
-                before.files = Some(tree::files(&self.root));
-                before.store = self.names_store().then(|| tree::store_files(&self.root));
+                before.files = Some(tree::files(&self.root, env));
+                before.store = self.names_store().then(|| tree::store_files(&self.root, env));
             }
             Mutex::new(before)
         });

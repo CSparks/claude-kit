@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
+use crate::env::Env;
+
 const MOST_KEPT: usize = 64;
 
 struct Run<T> {
@@ -40,6 +42,15 @@ impl<T: Clone> SharedRuns<T> {
         };
         drop(last);
         run.result.get_or_init(make).clone()
+    }
+
+    /// `get` for an event: the run began after the event did, so it saw all the event is about. Outside an event nothing
+    /// is shared.
+    pub fn for_event(&self, key: &str, env: &Env, make: impl FnOnce() -> T) -> T {
+        match env.facts() {
+            Some(event) => self.get(key, event.began, make),
+            None => make(),
+        }
     }
 }
 
