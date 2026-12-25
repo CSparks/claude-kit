@@ -25,14 +25,14 @@ const WRITING_REQUESTS: usize = 240;
 /// As [`PACED`]: 40 agents, each with a writing call every other second.
 const WRITERS: (usize, usize, Duration) = (40, 12, Duration::from_secs(1));
 
-/// Each pair of turns is one call: what comes before it and what comes after it. A call's id is used once, so `row` tells
+/// Each caller edits a file of its own, since holder-beat refuses two agents on one file. Each pair of turns is one call: what comes before it and what comes after it. A call's id is used once, so `row` tells
 /// the calls of one level from those of the others.
 fn payload(row: &str, caller: usize, turn: usize, bash: &str) -> Value {
     let event = ["PreToolUse", "PostToolUse"][turn % 2];
     let (tool, input) = match TOOLS[turn / 2 % TOOLS.len()] {
         _ if !bash.is_empty() => ("Bash", json!({ "command": bash })),
         "Bash" => ("Bash", json!({ "command": format!("cd src && ls part-{caller}-{} 2>&1 | tail -5", turn / 2) })),
-        "Edit" => ("Edit", json!({ "file_path": "src/lib.rs", "old_string": "a line\n".repeat(40), "new_string": format!("line {turn}\n").repeat(40) })),
+        "Edit" => ("Edit", json!({ "file_path": format!("src/own-{caller}.rs"), "old_string": "a line\n".repeat(40), "new_string": format!("line {turn}\n").repeat(40) })),
         tool => (tool, json!({ "file_path": format!("src/part-{turn}.rs") })),
     };
     json!({
