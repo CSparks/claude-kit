@@ -49,10 +49,14 @@ fn end_left_shell(orphan: &Orphan, cwd: &str, env: &Env) -> Result<Option<(usize
     if holders.is_empty() {
         return Ok(None);
     }
+    if !orphan.slug_folder {
+        return Err("its output is not in the folder named after this project".to_string());
+    }
     let table = machine::with_links(&machine::table()?, &machine::shell_links(cwd, env)?);
     end_shell_of(&table, &holders, std::process::id(), &mut machine::end)
 }
 
+/// A shell whose output is in a folder of another name is told, never ended (`orphan_shells::killable`).
 pub fn end_left_shells(orphans: &[Orphan], cwd: &str, env: &Env) -> Done {
     let mut done = Done::default();
     for orphan in orphans {

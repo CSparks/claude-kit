@@ -29,7 +29,7 @@ use kit_store::dispatch::gate_jobs::read_ladder;
 use kit_store::frameworks::dispatch_readonly::declared_read_only;
 use kit_store::questions::agent_format::agent_ref;
 use kit_store::questions::dispatch_target::dispatch_target_root;
-use kit_store::questions::orphan_shells::{killable, orphan_lines, subagent_orphans};
+use kit_store::questions::orphan_shells::{orphan_lines, subagent_orphans};
 use kit_store::tickets::agent_roster::{append_row, ending_row, read_agents, updated_row, Row, AGENT_ROSTER_TAIL};
 use kit_store::tickets::dispatch_ladder::Ladder;
 use kit_store::tickets::model_tag::{is_known_model, strip_model_tag, Definitions};
@@ -285,7 +285,7 @@ impl Roster<'_> {
         ));
         let ids: Vec<&str> = orphans.iter().map(|o| o.id.as_str()).collect();
         answer = unlisted(answer, self.update(id, record(vec![("orphan_shells", json!(ids))])));
-        let done = task_kill::end_left_shells(&killable(&orphans), self.root, &call.env);
+        let done = task_kill::end_left_shells(&orphans, self.root, &call.env);
         if done.lines.is_empty() {
             return answer;
         }

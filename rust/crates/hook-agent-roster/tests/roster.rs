@@ -126,6 +126,16 @@ fn a_stopped_agents_build_is_ended_and_no_other_agents() {
     assert_eq!(ended(&two_builds(), &[10, 20, 21, 22, 40]), Ok(vec![22, 21, 20]));
 }
 
+/// The build shim runs cargo under the build queue's own runner.
+#[test]
+fn a_build_that_went_through_the_build_queue_is_left_whole() {
+    let mut table = two_builds();
+    table[3] = process(22, 21, "node.exe", "node /d/kit/bin/build-shims/../../scripts/broker/build-run.mjs cargo test");
+    table.push(process(23, 22, "cargo.exe", "cargo test"));
+    let why = ended(&table, &[20, 21, 22, 23]).expect_err("left");
+    assert!(why.contains("a build queue process"), "{why}");
+}
+
 #[test]
 fn nothing_is_ended_unless_one_shell_of_a_claude_is_certain() {
     let table = two_builds();
@@ -153,14 +163,17 @@ fn the_process_that_holds_a_file_is_found_by_it_and_a_shell_of_no_claude_is_left
     dir.write("b2.output", "");
     let file = std::fs::OpenOptions::new().append(true).open(dir.path("b1.output")).expect("the output file");
     let mut child = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(file).spawn().expect("a child");
-    let orphan = |id: &str| Orphan { id: id.into(), file: dir.path(&format!("{id}.output")), ..Orphan::default() };
-    let done = end_left_shells(&[orphan("b1"), orphan("b2")], &dir.path(""), &kit_base::Env::from_process());
+    let orphan = |id: &str| Orphan { id: id.into(), file: dir.path(&format!("{id}.output")), slug_folder: true, ..Orphan::default() };
+    let env = kit_base::Env::from_process();
+    let done = end_left_shells(&[orphan("b1"), orphan("b2")], &dir.path(""), &env);
+    let elsewhere = end_left_shells(&[Orphan { slug_folder: false, ..orphan("b1") }], &dir.path(""), &env);
     let runs = child.try_wait().expect("asked").is_none();
     let pid = child.id();
     child.kill().expect("this test's own child");
     child.wait().expect("ended");
     assert!(runs && done.ended.is_empty(), "{done:?}");
     assert_eq!(done.lines, [format!("left its background command b1 running: process {pid} holds its output, and no shell of a Claude does")]);
+    assert_eq!((elsewhere.ended.len(), elsewhere.lines), (0, vec!["left its background command b1 running: its output is not in the folder named after this project".to_string()]));
 }
 
 #[test]
