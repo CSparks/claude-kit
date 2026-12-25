@@ -327,6 +327,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-agent-roster"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-session-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "hook-asked-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-bare-id-gate"
 version = "0.1.0"
 dependencies = [
@@ -349,6 +377,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-branch-guard"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-broken-crate-notice"
 version = "0.1.0"
 dependencies = [
@@ -362,6 +404,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-broker-agent-tag"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "hook-core",
+ "hook-parity",
+ "kit-broker",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-broker-log-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-broker-wait-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-build-wrap"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-capture-prompt"
 version = "0.1.0"
 dependencies = [
@@ -370,6 +465,66 @@ dependencies = [
  "kit-base",
  "kit-store",
  "libc",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-claims-release-gate"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.2.17",
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "libc",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-closing-reply-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-commit-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-file-rules",
+ "hook-hand-write-detect",
+ "hook-parity",
+ "hook-pre-write",
+ "hook-shell-writes",
+ "hook-tool-write-record",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-commit-stamp"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "regex",
  "serde_json",
 ]
 
@@ -395,6 +550,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-crate-check"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
 name = "hook-destructive-gate"
 version = "0.1.0"
 dependencies = [
@@ -402,6 +573,34 @@ dependencies = [
  "hook-parity",
  "kit-base",
  "kit-shell",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-dispatch-guard"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-session-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-dispatch-label"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
  "kit-store",
  "serde_json",
 ]
@@ -426,7 +625,6 @@ dependencies = [
  "hook-core",
  "kit-base",
  "kit-shell",
- "serde_json",
 ]
 
 [[package]]
@@ -445,15 +643,87 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-flush"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "hook-session-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-framework-drift-stop"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "hook-session-rules",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-framework-pin"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "hook-session-rules",
+ "kit-background-facts",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-gate-digest"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-hand-write-detect"
 version = "0.1.0"
 dependencies = [
+ "hook-commit-gate",
  "hook-core",
  "kit-base",
  "kit-shell",
  "kit-store",
  "serde_json",
  "tree-changes",
+]
+
+[[package]]
+name = "hook-handback-directive"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "hook-session-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "serde_json",
 ]
 
 [[package]]
@@ -473,25 +743,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-housekeeping"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "hook-session-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-idle-stop-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-open-fault-dispatch",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-ingest-data"
 version = "0.1.0"
 dependencies = [
  "hook-core",
  "hook-parity",
  "kit-base",
- "regex",
- "serde_json",
-]
-
-[[package]]
-name = "hook-jscpd"
-version = "0.1.0"
-dependencies = [
- "hook-core",
- "hook-edit-rules",
- "hook-parity",
- "kit-base",
- "kit-store",
  "regex",
  "serde_json",
 ]
@@ -508,10 +793,38 @@ dependencies = [
 ]
 
 [[package]]
-name = "hook-license-guard"
+name = "hook-land-alert"
 version = "0.1.0"
 dependencies = [
  "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-landed-notice"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-legacy-freeze-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-edit-rules",
  "hook-parity",
  "kit-base",
  "kit-store",
@@ -520,13 +833,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "hook-lint"
+name = "hook-license-guard"
 version = "0.1.0"
 dependencies = [
  "hook-core",
- "hook-edit-rules",
  "hook-parity",
  "kit-base",
+ "kit-shell",
  "kit-store",
  "regex",
  "serde_json",
@@ -547,12 +860,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-orient"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-file-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "hook-session-rules",
+ "junction",
+ "kit-background-facts",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tree-changes",
+]
+
+[[package]]
+name = "hook-orphan-reaper"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "hook-session-rules",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-parity"
 version = "0.1.0"
 dependencies = [
  "hook-core",
  "kit-base",
  "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-plan-exit-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-store",
  "serde_json",
 ]
 
@@ -602,6 +963,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-progress"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-session-rules",
+ "kit-base",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-prose-ask-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-python-stdin-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-query-gate"
 version = "0.1.0"
 dependencies = [
@@ -617,6 +1014,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-question-brief-audit"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-question-gates"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-receipt-note"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
 name = "hook-red-test-dispatch"
 version = "0.1.0"
 dependencies = [
@@ -629,16 +1068,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-registry-guard"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-reply-rules"
 version = "0.1.0"
 dependencies = [
  "fancy-regex",
  "hook-core",
+ "hook-dispatch-rules",
  "kit-base",
  "kit-store",
  "regex",
  "serde_json",
  "sha1",
+]
+
+[[package]]
+name = "hook-request-gate"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "hook-core",
+ "hook-parity",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-resume-check"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-session-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "serde_json",
 ]
 
 [[package]]
@@ -648,6 +1129,35 @@ dependencies = [
  "hook-core",
  "hook-parity",
  "kit-base",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-riders"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-dispatch-rules",
+ "hook-parity",
+ "hook-reply-rules",
+ "hook-session-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-row-tag"
+version = "0.1.0"
+dependencies = [
+ "hook-broker-agent-tag",
+ "hook-build-wrap",
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
  "kit-store",
  "serde_json",
 ]
@@ -664,31 +1174,99 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-search-telemetry"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
 name = "hook-service"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "hmac",
+ "hook-agent-roster",
+ "hook-asked-gate",
+ "hook-bare-id-gate",
  "hook-big-ask-nudge",
+ "hook-branch-guard",
  "hook-broken-crate-notice",
+ "hook-broker-agent-tag",
+ "hook-broker-log-gate",
+ "hook-broker-wait-gate",
+ "hook-build-wrap",
  "hook-capture-prompt",
+ "hook-claims-release-gate",
+ "hook-closing-reply-gate",
+ "hook-commit-gate",
+ "hook-commit-stamp",
  "hook-context7-ledger",
  "hook-core",
+ "hook-crate-check",
  "hook-destructive-gate",
+ "hook-dispatch-guard",
+ "hook-dispatch-label",
+ "hook-flush",
+ "hook-framework-drift-stop",
+ "hook-framework-pin",
+ "hook-gate-digest",
  "hook-hand-write-detect",
+ "hook-handback-directive",
+ "hook-holder-beat",
+ "hook-housekeeping",
+ "hook-idle-stop-gate",
  "hook-ingest-data",
- "hook-jscpd",
+ "hook-kit-bug-dispatch-gate",
+ "hook-land-alert",
+ "hook-landed-notice",
+ "hook-legacy-freeze-gate",
  "hook-license-guard",
+ "hook-open-fault-dispatch",
+ "hook-orphan-reaper",
+ "hook-parity",
+ "hook-plan-exit-gate",
  "hook-plan-notice",
+ "hook-pre-write",
+ "hook-process-failure-dispatch",
+ "hook-progress",
+ "hook-prose-ask-gate",
+ "hook-python-stdin-gate",
  "hook-query-gate",
+ "hook-question-brief-audit",
+ "hook-question-gates",
+ "hook-receipt-note",
+ "hook-red-test-dispatch",
+ "hook-registry-guard",
+ "hook-request-gate",
+ "hook-resume-check",
+ "hook-review-lapse",
+ "hook-riders",
+ "hook-row-tag",
  "hook-rules-start",
+ "hook-search-telemetry",
  "hook-shell-writes",
  "hook-subagent-gate-guide",
+ "hook-successor-gate",
+ "hook-sync-data",
+ "hook-test-exe-in-place-gate",
+ "hook-tool-write-record",
  "hook-tree-liveness",
+ "hook-upstream-gate",
+ "hook-wait-poll",
  "hook-workflow-gate",
  "hook-workspace-crate-guard",
+ "hook-worktree-guard",
  "httparse",
  "kit-base",
+ "kit-cache-watch",
  "kit-shell",
  "kit-store",
  "serde_json",
@@ -707,6 +1285,7 @@ dependencies = [
  "kit-store",
  "regex",
  "serde_json",
+ "sysinfo",
 ]
 
 [[package]]
@@ -751,6 +1330,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-sync-data"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-test-exe-in-place-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-tool-write-record"
 version = "0.1.0"
 dependencies = [
@@ -781,6 +1385,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-upstream-gate"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-wait-poll"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "kit-base",
+ "kit-broker",
+ "kit-shell",
+ "kit-store",
+ "regex",
+ "serde_json",
+ "tree-changes",
+]
+
+[[package]]
 name = "hook-workflow-gate"
 version = "0.1.0"
 dependencies = [
@@ -800,6 +1434,20 @@ dependencies = [
  "hook-file-rules",
  "hook-parity",
  "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
+name = "hook-worktree-guard"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-file-rules",
+ "hook-parity",
+ "kit-base",
+ "kit-shell",
  "kit-store",
  "regex",
  "serde_json",
@@ -909,6 +1557,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-background-facts"
+version = "0.1.0"
+dependencies = [
+ "kit-base",
+ "serde_json",
+]
+
+[[package]]
 name = "kit-base"
 version = "0.1.0"
 dependencies = [
@@ -977,6 +1633,17 @@ dependencies = [
  "sha1",
  "sha2",
  "yaml-rust2",
+]
+
+[[package]]
+name = "kit-sync-data"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "hook-parity",
+ "hook-sync-data",
+ "kit-base",
+ "serde_json",
 ]
 
 [[package]]
@@ -1075,6 +1742,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ntapi"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
+dependencies = [
+ "winapi",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1097,6 +1773,16 @@ name = "objc2-core-services"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-io-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
 dependencies = [
  "libc",
  "objc2-core-foundation",
@@ -1349,6 +2035,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysinfo"
+version = "0.38.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92ab6a2f8bfe508deb3c6406578252e491d299cbbf3bc0529ecc3313aee4a52f"
+dependencies = [
+ "libc",
+ "memchr",
+ "ntapi",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "windows",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1475,12 +2175,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "winapi"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+dependencies = [
+ "winapi-i686-pc-windows-gnu",
+ "winapi-x86_64-pc-windows-gnu",
+]
+
+[[package]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "windows"
+version = "0.62.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580"
+dependencies = [
+ "windows-collections",
+ "windows-core",
+ "windows-future",
+ "windows-numerics",
+]
+
+[[package]]
+name = "windows-collections"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23b2d95af1a8a14a3c7367e1ed4fc9c20e0a26e79551b1454d72583c97cc6610"
+dependencies = [
+ "windows-core",
 ]
 
 [[package]]
@@ -1494,6 +2237,17 @@ dependencies = [
  "windows-link",
  "windows-result",
  "windows-strings",
+]
+
+[[package]]
+name = "windows-future"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb"
+dependencies = [
+ "windows-core",
+ "windows-link",
+ "windows-threading",
 ]
 
 [[package]]
@@ -1523,6 +2277,16 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-numerics"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
+dependencies = [
+ "windows-core",
+ "windows-link",
+]
 
 [[package]]
 name = "windows-result"
@@ -1574,6 +2338,15 @@ dependencies = [
  "windows_x86_64_gnu",
  "windows_x86_64_gnullvm",
  "windows_x86_64_msvc",
+]
+
+[[package]]
+name = "windows-threading"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
+dependencies = [
+ "windows-link",
 ]
 
 [[package]]
