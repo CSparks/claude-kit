@@ -109,6 +109,15 @@ fn a_commit_not_judged_in_time_is_refused_and_other_commands_are_not() {
     assert_eq!(late("git commit -m x"), None);
 }
 
+/// The advice of the worktree guard's refusal of `git stash`, for a session's own changes.
+#[test]
+fn what_the_worktree_guard_advises_passes() {
+    let repo = Repo::new();
+    edit(&repo, "src/a.mjs", "export const a = 3;\n");
+    assert_eq!(judged(&repo, "git commit -am \"wip: baseline [no-log: baseline]\""), "");
+    assert_ne!(judged(&repo, "git commit -am \"wip: baseline\""), "");
+}
+
 /// Git Bash's `/c/...` is how an agent's shell names a patch file.
 #[cfg(windows)]
 #[test]
