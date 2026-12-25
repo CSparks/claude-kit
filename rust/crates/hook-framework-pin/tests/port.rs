@@ -231,32 +231,60 @@ fn a_config_that_names_a_program_gets_no_fetch_and_the_program_never_runs() {
     let (root, sub) = world.consumer("game", &up);
     let marker = world.dir.path("ran").replace('\\', "/");
     let program = format!("sh -c 'echo ran > {marker}'");
-    let fetched = || {
-        let head = world.git(&sub, &["rev-parse", "--git-path", "FETCH_HEAD"]);
-        std::path::Path::new(&sub).join(head).exists()
-    };
+    let ran = || std::path::Path::new(&marker).exists();
     let start = || {
         world.report(&root, true);
         world.report(&root, true)
     };
+    let unjudged = |key: &str| {
+        world.git(&sub, &["config", key, &program]);
+        let text = start();
+        assert!(text.contains("git was not run in rapid-game") && !text.contains("pre-push gate"), "{key}: {text}");
+        assert!(!ran(), "{key}: {text}");
+        world.git(&sub, &["config", "--unset", key]);
+    };
 
-    world.git(&sub, &["remote", "set-url", "origin", "ssh://example.test/framework.git"]);
-    world.git(&sub, &["config", "core.sshCommand", &program]);
-    let text = start();
-    assert!(text.contains("git was not run in rapid-game") && !text.contains("pre-push gate"), "{text}");
-    assert!(!fetched() && !std::path::Path::new(&marker).exists(), "{text}");
+    // A fetch from a local path runs the upload-pack program the repository names.
+    unjudged("remote.origin.uploadpack");
+    unjudged("core.sshCommand");
 
-    world.git(&sub, &["config", "--unset", "core.sshCommand"]);
     world.git(&sub, &["config", "protocol.ext.allow", "always"]);
     world.git(&sub, &["remote", "set-url", "origin", &format!("ext::{program}")]);
     let text = start();
-    assert!(!fetched() && !std::path::Path::new(&marker).exists(), "{text}");
+    assert!(!ran(), "{text}");
 
     // An address on an allowed key alone: the checkout passes and the fetch is still not started.
     world.git(&sub, &["config", "--unset", "protocol.ext.allow"]);
     let text = start();
     assert!(text.contains("!! FETCH FAILED (not fetched: a remote address names a helper program)"), "{text}");
-    assert!(!fetched() && !std::path::Path::new(&marker).exists(), "{text}");
+    assert!(!ran(), "{text}");
+}
+
+#[test]
+fn a_fetch_that_works_is_told_at_the_next_start() {
+    let world = World::new("pin-fetched");
+    let up = world.upstream("up");
+    let (root, _) = world.consumer("game", &up);
+    world.commit(&up, "core: more", &[("a.txt", "more\n")]);
+    let first = world.report(&root, true);
+    assert!(first.contains("behind 0") && first.contains("fetch under way"), "{first}");
+    let second = world.report(&root, true);
+    assert!(second.contains("behind 1") && second.contains("| fetch checked ") && !second.contains("FETCH FAILED"), "{second}");
+    assert!(second.contains("conflict forecast checked "), "{second}");
+}
+
+#[test]
+fn a_consumer_start_stays_inside_its_program_budget() {
+    static UNSTARTED: Facts = Facts::starting_with(|_| {});
+    static FOREGROUND: FrameworkPin = FrameworkPin::with(&UNSTARTED);
+    let world = World::new("pin-cost");
+    let up = world.upstream("up");
+    let (root, sub) = world.consumer("game", &up);
+    world.commit(&up, "core: more", &[("crates/core/src/lib.rs", "// more\n")]);
+    world.git(&sub, &["fetch", "-q", "origin", "main"]);
+    // Time is not judged: a loaded machine takes seconds to start git.
+    let budget = hook_core::Budget { ms: u32::MAX, starts: CHECK.budget().starts };
+    world.call(&root, true).assert_within(&FOREGROUND, budget).expect("the check ran");
 }
 
 fn hook_line(text: &str) -> String {

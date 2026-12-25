@@ -62,3 +62,16 @@ fn judged(root: &str, sub_path: &str, frameworks: &str, env: &Env) -> Result<Str
 pub fn hook_wiring_line(root: &str, sub_path: &str, frameworks: &str, env: &Env) -> String {
     judged(root, sub_path, frameworks, env).unwrap_or_else(|error| format!("!! pre-push gate could not be checked ({error})"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Claim;
+
+    #[test]
+    fn one_submodule_is_wired_by_one_caller_at_a_time() {
+        let held = Claim::take("a/sub");
+        assert!(held.is_some() && Claim::take("a/sub").is_none() && Claim::take("b/sub").is_some());
+        drop(held);
+        assert!(Claim::take("a/sub").is_some());
+    }
+}
