@@ -1,10 +1,12 @@
 //! The work-item database the JavaScript hydrates from the store files (scripts/hydrate-db.mjs). Hooks query it; they
 //! never list a store folder. This crate only reads it: the files stay the source and the JavaScript the one parser.
 
+mod front;
 pub mod pending;
 mod reader;
 pub mod testing;
 
+pub use front::{amendments, decision_texts, front_held, fronts, landed_and_open, open_counts, Front, Landed, Wanted};
 pub use reader::{documents, is_indexed, items, refreshing, unchanged, warm, Document, Item, Query, Refresh, RELEASE_AFTER_MS};
 
 use std::fmt;

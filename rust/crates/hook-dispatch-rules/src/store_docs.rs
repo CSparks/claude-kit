@@ -7,9 +7,10 @@ use std::sync::LazyLock;
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
-use kit_store::cache::{project_documents, Document, Unavailable};
+use kit_store::cache::{amendments, project_documents, Document, Unavailable};
 use kit_store::dispatch::superseded_decisions::{replaced_clauses, superseded_ids};
 use kit_store::questions::question_grounding::Doc;
+use kit_store::tickets::id_utils::read_id_config;
 use regex::Regex;
 
 const CLOSED: [&str; 8] = ["done", "lapsed", "superseded", "wontfix", "rejected", "retired", "reversed", "withdrawn"];
@@ -28,13 +29,16 @@ fn file_id(file: &str) -> Option<&str> {
     ID.as_ref()?.captures(file)?.get(1).map(|m| m.as_str())
 }
 
-/// The body under the frontmatter lines that name what a document replaces; `amends:` is not in the database.
-fn doc(id: &str, kind: &str, name: &str, found: &Document) -> Doc {
+/// The body under the frontmatter lines that name what a document replaces.
+fn doc(id: &str, kind: &str, name: &str, found: &Document, amends: &str) -> Doc {
     let title = match found.title.as_str() {
         "" => name.get(id.len() + 1..name.len() - ".md".len()).unwrap_or("").replace('-', " "),
         title => title.to_string(),
     };
-    let text = format!("---\ntitle: {}\nsummary: {}\nsupersedes: {}\n---\n{}\n", found.title, found.summary, found.supersedes, found.body);
+    let text = format!(
+        "---\ntitle: {}\nsummary: {}\nsupersedes: {}\namends: {amends}\n---\n{}\n",
+        found.title, found.summary, found.supersedes, found.body
+    );
     Doc { id: id.to_string(), kind: kind.to_string(), title, text }
 }
 
@@ -55,6 +59,8 @@ fn read(env: &Env, root: &str, wanted: &[(&str, &str)]) -> Result<Vec<StoreDoc>,
     }
     let stores: Vec<&str> = wanted.iter().map(|(store, _)| *store).collect();
     let found = project_documents(env, root, &stores, &CLOSED)?;
+    let amends = amendments(env, &read_id_config(Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key)?;
+    let amends = |id: &str| amends.get(id).map_or("", String::as_str);
     let mut decisions = Vec::new();
     let mut tickets = Vec::new();
     for &(store, kind) in wanted {
@@ -66,7 +72,7 @@ fn read(env: &Env, root: &str, wanted: &[(&str, &str)]) -> Result<Vec<StoreDoc>,
             .collect();
         files.sort_by(|a, b| jstext::cmp_utf16(a.0, b.0));
         let into = if kind == "decision" { &mut decisions } else { &mut tickets };
-        into.extend(files.into_iter().filter_map(|(name, d)| Some(doc(file_id(name)?, kind, name, d))));
+        into.extend(files.into_iter().filter_map(|(name, d)| Some(doc(file_id(name)?, kind, name, d, amends(&d.id)))));
     }
     let texts: Vec<String> = decisions.iter().map(|d: &Doc| d.text.clone()).collect();
     let whole = superseded_ids(&texts);

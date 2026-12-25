@@ -30,6 +30,8 @@ fn store(name: &str) -> Checkout {
     checkout.write(".ai/config.yml", "ids:\n  key: \"KIT\"\n");
     checkout.write(".ai/decisions/KIT-D001-old.md", "---\nid: KIT-D001\ntitle: The old way\n---\n1. Ship weekly.\n");
     checkout.write(".ai/decisions/KIT-D002-new.md", "---\nid: KIT-D002\nsupersedes: KIT-D001\n---\n1. Ship daily.\n");
+    checkout.write(".ai/decisions/KIT-D003-both.md", "---\nid: KIT-D003\ntitle: Two rules\n---\n1. Test by night.\n2. Build by day.\n3. Rest.\n");
+    checkout.write(".ai/decisions/KIT-D004-one.md", "---\nid: KIT-D004\ntitle: Builds\namends: KIT-D003#2, KIT-D002 (clause 7)\n---\n1. Build at noon.\n");
     checkout.write(".ai/tickets/KIT-T9003-closed.md", "---\nid: KIT-T9003\ntitle: Closed\nstatus: done\n---\n");
     checkout.write(".gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\turl = ../sub\n");
     checkout.write("sub/.ai/config.yml", "ids:\n  key: \"SUB\"\n");
@@ -80,7 +82,9 @@ fn the_file_rules_answer_as_the_javascript_does() {
 
     let docs = store_docs(&env, root).expect("a database");
     let ids: Vec<&str> = docs.iter().map(|d| d.doc.id.as_str()).collect();
-    assert_eq!(ids, ["KIT-D002", "KIT-T9001", "KIT-T9002"], "the replaced decision and the closed ticket are left out");
+    assert_eq!(ids, ["KIT-D002", "KIT-D003", "KIT-D004", "KIT-T9001", "KIT-T9002"], "the replaced decision and the closed ticket are left out");
+    let replaced: Vec<&[u64]> = docs.iter().take(3).map(|d| d.replaced.as_slice()).collect();
+    assert_eq!(replaced, [&[7][..], &[2], &[]], "the clauses the `amends:` line names, the decisions still in force");
     assert!(docs[0].doc.text.contains("Ship daily."), "the text comes with the item: {}", docs[0].doc.text);
     assert_eq!(json!(docs.iter().map(|d| json!([d.doc.id, d.doc.kind, d.doc.title, d.replaced])).collect::<Vec<_>>()), js["docs"]);
 
