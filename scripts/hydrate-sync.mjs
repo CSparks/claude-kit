@@ -40,6 +40,7 @@ function insertItem(db, it) {
   // so a backlinks/chain walk resolves a supersede chain like the regression chains do.
   edge('supersedes', it.supersedes);
   edge('superseded_by', it.supersededBy);
+  edge('amends', it.amends); // the field's text, references and clause numbers as written
 
   if (it.producedBy || it.informs.length) {
     // a work item that produces a doc shows up as an artifact edge; informs is many

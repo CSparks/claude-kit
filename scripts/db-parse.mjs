@@ -138,6 +138,8 @@ export function parseItem(absPath, store) {
     // Mirrors decisions' `supersedes:`. A ticket carrying either is out of the active set.
     supersedes: scalar(fm, 'supersedes'),
     supersededBy: scalar(fm, 'superseded_by'),
+    // a decision replacing one clause of an older one (decision-amends.mjs); the older one stays in the active set
+    amends: scalar(fm, 'amends'),
     links: [...links],
     // provenance edges (KIT-D012) — present once those fields land; harmless when absent
     regressedFrom: scalar(fm, 'regressed_from') || scalar(fm, 'regression_of'),

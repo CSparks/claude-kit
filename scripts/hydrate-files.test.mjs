@@ -58,6 +58,23 @@ rmSync(two);
 assert.equal((await hydrate({ files: [two] })).deleted, 1);
 assert.deepEqual(statuses(), ['ZZ-T1 review tickets/archive/ZZ-T1-a.md']);
 
+// A decision's `amends:` is a link beside its `supersedes`, the field's text as written; a later edit replaces both.
+const amending = (value) => `---\nid: ZZ-D2\ntitle: one clause\nsupersedes: \namends: ${value}\n---\n`;
+const decision = write('decisions/ZZ-D2-clause.md', amending('ZZ-D1#1 ZZ-D3'));
+const edges = () => {
+  const db = open(defaultDbPath(), { readOnly: true });
+  try {
+    return db.all("SELECT rel, to_id FROM links WHERE from_id = 'ZZ-D2'").map((r) => `${r.rel} ${r.to_id}`);
+  } finally {
+    db.close();
+  }
+};
+await hydrate({ files: [decision] });
+assert.deepEqual(edges(), ['amends ZZ-D1#1 ZZ-D3']);
+writeFileSync(decision, amending(''));
+await hydrate({ files: [decision] });
+assert.deepEqual(edges(), []);
+
 // A sync that fails leaves a mark beside the database.
 const held = open(defaultDbPath());
 held.exec('BEGIN IMMEDIATE');
@@ -68,4 +85,4 @@ held.close();
 assert.ok(existsSync(join(dirname(defaultDbPath()), FAILED_MARK)));
 
 rmSync(home, { recursive: true, force: true });
-console.log('hydrate-files: 8 checks passed');
+console.log('hydrate-files: 10 checks passed');
