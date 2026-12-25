@@ -75,6 +75,9 @@ fn only_what_the_start_did_not_print_is_news() {
     assert_eq!(new_state("r", Some(state(Some((0, 0)), &["M a"])), state(Some((0, 0)), &["M a"])), None);
     assert_eq!(new_state("r", Some(state(Some((0, 2)), &["M a"])), state(Some((0, 0)), &[])).as_deref(), Some("r: no longer behind origin; nothing uncommitted any more"));
     assert_eq!(new_state("r", None, state(Some((0, 3)), &["?? b"])).as_deref(), Some("r: behind origin by 3; uncommitted b"));
+    let unfetched = || State { fetch_failed: true, ..state(Some((0, 0)), &[]) };
+    assert_eq!(new_state("r", None, unfetched()).as_deref(), Some("r: the last fetch failed"));
+    assert_eq!(new_state("r", Some(unfetched()), unfetched()), None);
 
     let agent = |id: &str, project: &str| -> Agent {
         serde_json::from_value(json!({ "id": id, "project": project, "kind": "worker", "model": "", "job": "", "row": "", "idle_min": 1,

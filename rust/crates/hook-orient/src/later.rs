@@ -56,6 +56,9 @@ pub fn new_state(label: &str, told: Option<State>, now: State) -> Option<String>
         let live = if fresh > 0 { format!(" ({fresh} in the last {ORIENT_WINDOW_MIN} min; if not yours, another session is live here)") } else { String::new() };
         parts.push(format!("commits {}{live}", first_of(&commits)));
     }
+    if now.fetch_failed && !told.fetch_failed {
+        parts.push("the last fetch failed".to_string());
+    }
     if now.distance != told.distance {
         match now.distance {
             Some((ahead, behind)) if ahead > 0 && behind > 0 => {
