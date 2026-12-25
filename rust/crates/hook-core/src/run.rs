@@ -9,7 +9,9 @@ use std::time::{Duration, Instant, SystemTime};
 use kit_base::excluded_trees;
 use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
+use kit_base::{jstext, time};
+use kit_store::cache::pending;
+use kit_store::frameworks::block_once::first_sighting;
 use kit_store::registry;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -20,7 +22,7 @@ use crate::call::Call;
 use crate::check::{script_of, unsettled, Check, Verdict};
 use crate::heartbeat;
 use crate::lanes::{self, ms_since, Ended, Lane, Lead};
-use crate::merge::{merge, Row};
+use crate::merge::{self, merge, Row};
 use crate::outcome::{outcome_of, Outcome, REFUSED};
 use crate::payload::Event;
 use crate::riders;
@@ -31,7 +33,9 @@ use crate::wiring;
 /// What a check gets to settle a call it did not finish, or one that another check refused.
 const SETTLE_TIME: Duration = Duration::from_secs(5);
 const DETAIL_LINES: usize = 3;
+const HOURS_PER_DAY: i64 = 24;
 const FAILING_OPEN: &str = "failing open";
+const OLD_ROWS: &str = "the work-item database had not read the newest changes yet, so this event was checked against tickets and decisions as they were before them.";
 
 static BLOCKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)BLOCKED(?-u:\b)").expect("a fixed pattern"));
 
@@ -166,7 +170,8 @@ impl Runner {
             let settling: Vec<_> = lanes.iter().flat_map(|lane| &lane.checks).map(|check| tell(*check)).collect();
             settling.into_iter().for_each(|one| drop(one.wait_until(until)));
         }
-        let (rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
+        let (mut rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
+        rows.extend(told_of_old_rows(&call));
         let outcome = merge(call.event(), &rows, call.payload.tool_input());
         if !runs.is_empty() {
             let of_event = |hook, ms, starts| Run { hook, ms, starts, budget: Budget::ORDINARY, did: Did::Nothing };
@@ -232,6 +237,13 @@ impl Runner {
         failures.push(failed);
         (outcome, failures)
     }
+}
+
+/// Said when a check judged by items the database had not read anew, at most once an hour in a session.
+fn told_of_old_rows(call: &Call) -> Option<Row> {
+    let hour = (call.clock.now_ms * HOURS_PER_DAY / time::MS_PER_DAY).to_string();
+    let is_due = pending::read_behind(&call.env) && first_sighting(&format!("cache-behind-{}", call.payload.session_id()), &hour, &call.env);
+    is_due.then(|| merge::notice(call.event(), OLD_ROWS))
 }
 
 /// Records each refusal, and opens a subagent's repeat of a habit with what to do instead.

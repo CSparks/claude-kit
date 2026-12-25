@@ -9,6 +9,8 @@ use hook_core::run::NotAnswered;
 use hook_core::runs::{Failure, FailureCause};
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::{Answer, Call, Check, Event, Outcome, Runner, Verdict};
+use kit_store::cache::testing::hydrated;
+use kit_store::cache::{db_path, open_counts, pending};
 use serde_json::{json, Value};
 
 /// A check of any name that does what its function says.
@@ -61,6 +63,8 @@ impl Home {
             .env("CLAUDE_KIT_REAP_STAMP_DIR", &self.dir.path("reap"))
             .env("CLAUDE_HOME", &self.dir.path("home"))
             .env("CLAUDE_KIT_REGISTRY", &self.dir.path("registry.json"))
+            .env("HOME", &self.dir.path("home"))
+            .env("USERPROFILE", &self.dir.path("home"))
     }
 
     fn answer(&self, runner: &Runner, call: TestCall) -> Result<Outcome, NotAnswered> {
@@ -90,6 +94,27 @@ fn an_event_with_a_hook_or_a_rider_that_has_no_port_is_not_answered() {
     assert_eq!(home.answer(&runner(&[&CREW]), home.call(read)), Err(NotAnswered::Unported(vec!["web-ui-ensure", "asked-capture"])));
     assert_eq!(home.answer(&runner(&[]), home.call(workflow())), Err(NotAnswered::Unported(vec!["workflow-gate"])));
     assert!(!fs::exists(home.dir.path("state")).unwrap(), "no marker and no throttle stamp");
+}
+
+/// No other test here asks the database, so the change that waits holds up none of them.
+#[test]
+fn a_check_that_judged_by_old_rows_says_so_once_an_hour() {
+    static GATE: Fake = fake("workflow-gate", |call| {
+        open_counts(&call.env).map(|_| Answer::pass()).or_else(|why| Ok(Answer::pass().note(&why.to_string())))
+    });
+    let home = Home::new();
+    fs::create_dir_all(home.dir.path("repo")).unwrap();
+    home.dir.write("repo/.ai/tickets/ZZ-T1-a.md", "---\nid: ZZ-T1\nstatus: todo\n---\n");
+    let env = hydrated(&home.dir.path("repo"));
+    let ask = |now: i64| home.answer(&runner(&[&GATE]), home.call(workflow()).env("CLAUDE_KIT_DB", &db_path(&env)).now_ms(now)).unwrap();
+    assert_eq!(ask(0), Outcome::default());
+    pending::noticed(1);
+    let said = ask(0);
+    assert!(said.status == 0 && said.stdout.contains("additionalContext") && said.stdout.contains("had not read the newest changes"), "{said:?}");
+    assert_eq!(ask(1), Outcome::default());
+    assert!(ask(3_600_000).stdout.contains("had not read the newest changes"));
+    pending::done(1);
+    assert_eq!(ask(7_200_000), Outcome::default());
 }
 
 #[test]

@@ -166,7 +166,7 @@ impl Drop for Refresh {
 
 /// `Unavailable` unless the database holds this project. Every query for items asks this first.
 pub(super) fn ready(env: &Env, scope: &str) -> Result<(), Unavailable> {
-    env.once("cache-wait", "", |_| pending::wait()).map_err(Unavailable)?;
+    pending::settle(env)?;
     match is_indexed(env, scope)? {
         true => Ok(()),
         false => Err(Unavailable(format!("it holds nothing of project {scope}"))),

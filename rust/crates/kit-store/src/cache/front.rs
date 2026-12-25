@@ -7,6 +7,7 @@ use kit_base::{jstext, Env};
 use rusqlite::types::Value;
 use rusqlite::{params_from_iter, OptionalExtension, Row};
 
+use super::pending::settle;
 use super::reader::{ready, with};
 use super::Unavailable;
 
@@ -106,7 +107,6 @@ fn front_of(row: &Row) -> rusqlite::Result<Front> {
     })
 }
 
-/// One item of any project, with its text after the frontmatter.
 /// An item's id and file, when the file was written, and the values asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stamped<const N: usize> {
@@ -132,7 +132,9 @@ pub fn stamped<const N: usize>(env: &Env, scope: &str, store: &str, status: &str
     })
 }
 
+/// One item of any project, with its text after the frontmatter.
 pub fn item_text(env: &Env, id: &str) -> Result<Option<(Front, String)>, Unavailable> {
+    settle(env)?;
     let sql = format!(
         "SELECT i.id, i.store, i.status, i.title, i.summary, i.file, f.fields, t.body FROM items i {HELD} \
          JOIN items_fts t ON t.rowid = i.fts_rowid WHERE i.id = ?1"
@@ -140,8 +142,6 @@ pub fn item_text(env: &Env, id: &str) -> Result<Option<(Front, String)>, Unavail
     with(env, |db| db.prepare_cached(&sql)?.query_row([id], |row| Ok((front_of(row)?, row.get(7)?))).optional())
 }
 
-/// The id and text of each ticket of the project that has a comment and holds `word`, whatever its letter case, by file.
-pub fn commented_tickets(env: &Env, scope: &str, word: &str) -> Result<Vec<(String, String)>, Unavailable> {
 /// The tickets of one type that are in none of the `closed` statuses, each with its text after the frontmatter, by file.
 pub fn tickets_of_type(env: &Env, scope: &str, kind: &str, closed: &[&str]) -> Result<Vec<(Front, String)>, Unavailable> {
     ready(env, scope)?;
@@ -157,6 +157,8 @@ pub fn tickets_of_type(env: &Env, scope: &str, kind: &str, closed: &[&str]) -> R
     })
 }
 
+/// The id and text of each ticket of the project that has a comment and holds `word`, whatever its letter case, by file.
+pub fn commented_tickets(env: &Env, scope: &str, word: &str) -> Result<Vec<(String, String)>, Unavailable> {
     ready(env, scope)?;
     with(env, |db| {
         let mut statement = db.prepare_cached(
@@ -206,6 +208,7 @@ pub fn amendments(env: &Env, scope: &str) -> Result<HashMap<String, String>, Una
 
 /// The title, summary, body and frontmatter of every decision of these projects; one the database lacks adds nothing.
 pub fn decision_texts(env: &Env, scopes: &[&str]) -> Result<Vec<String>, Unavailable> {
+    settle(env)?;
     let sql = format!(
         "SELECT i.title || ' ' || COALESCE(i.summary, '') || ' ' || t.body || ' ' || COALESCE(f.fields, '') FROM items i {HELD} \
          JOIN items_fts t ON t.rowid = i.fts_rowid WHERE i.store = 'decisions' AND i.scope IN ({})",
@@ -220,6 +223,7 @@ pub fn decision_texts(env: &Env, scopes: &[&str]) -> Result<Vec<String>, Unavail
 
 /// The open items of every project, counted by the project part of their id.
 pub fn open_counts(env: &Env) -> Result<Vec<(String, usize)>, Unavailable> {
+    settle(env)?;
     let sql = format!("SELECT i.id FROM items i WHERE {OPEN} AND {ACTIVE}");
     let ids: Vec<String> = with(env, |db| {
         let mut statement = db.prepare_cached(&sql)?;

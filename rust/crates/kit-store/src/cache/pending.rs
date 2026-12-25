@@ -2,8 +2,13 @@
 //! a hook never reads behind a change already noticed. After a refresh that failed no query is answered: the database is
 //! behind, and nobody knows by what.
 
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+
+use kit_base::Env;
+
+use super::Unavailable;
 
 /// How long a query waits for noticed changes before it reads what is there.
 pub const WAIT_LIMIT_MS: u64 = 750;
@@ -39,13 +44,31 @@ pub fn failed(why: Option<String>) {
     due().failure = why;
 }
 
-/// Returns when nothing is waiting, or after the limit. Fails with the reason while the last refresh has failed.
-pub fn wait() -> Result<(), String> {
+/// Has the event wait, once, before its first query. When changes are still waiting after that, [`read_behind`] says so.
+pub(super) fn settle(env: &Env) -> Result<(), Unavailable> {
+    if !env.once("cache-wait", "", |_| wait()).map_err(Unavailable)? {
+        behind(env).store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+fn behind(env: &Env) -> Arc<AtomicBool> {
+    env.once("cache-behind", "", |_| Arc::default())
+}
+
+/// True when a query of this event was answered though changes already noticed were not read yet.
+pub fn read_behind(env: &Env) -> bool {
+    behind(env).load(Ordering::Relaxed)
+}
+
+/// True when nothing is waiting, false when something still is after the limit. Fails with the reason while the last
+/// refresh has failed.
+fn wait() -> Result<bool, String> {
     let until = Instant::now() + Duration::from_millis(WAIT_LIMIT_MS);
     let mut now = due();
     while now.changes > 0 && now.failure.is_none() {
         let Some(left) = until.checked_duration_since(Instant::now()) else { break };
         now = DONE.wait_timeout(now, left).unwrap_or_else(PoisonError::into_inner).0;
     }
-    now.failure.clone().map_or(Ok(()), Err)
+    now.failure.clone().map_or(Ok(now.changes == 0), Err)
 }
