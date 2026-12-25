@@ -1,0 +1,8 @@
+{
+  "isInertCommand": "KIT-D217, stricter: sort, uniq, rg and tree are harmless only with listed read-only options, a sed script that writes or runs is not, and a case arm or function body is judged",
+  "givenWriteTrigger": "KIT-D217, stricter: code glued to its flag is judged, and a method name joined as the code runs refuses",
+  "shellSourceWrites": "KIT-D217, stricter: the given-code check it falls back to judges glued and name-joining code",
+  "hitPath": "KIT-D217, stricter: follows shellSourceWrites",
+  "file_holders": "KIT-D217, stricter: a tool-write record under either line ending names its live writer (judges/stricter_tests.rs)",
+  "claimable_paths": "KIT-D217, stricter: a claim registry that cannot be read whole leaves nothing to claim (judges/stricter_tests.rs)"
+}
