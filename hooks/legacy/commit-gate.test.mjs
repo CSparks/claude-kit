@@ -7,13 +7,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { hookFile } from './lib/hook-file.mjs';
 import * as harness from '../test-harness.mjs';
 
-const HOOKS = dirname(fileURLToPath(import.meta.url));
 const fixtures = [];
 let pass = 0;
 let fail = 0;
@@ -30,7 +28,7 @@ function hook(name, command, cwd, env = {}) {
   return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}` };
 }
 function preWrite(file, cwd, env) {
-  spawnSync(process.execPath, [join(HOOKS, 'pre-write.mjs')], {
+  spawnSync(process.execPath, [hookFile('pre-write.mjs')], {
     input: JSON.stringify({ tool_input: { file_path: file, content: '# x\n' } }),
     cwd, encoding: 'utf8', env: { ...process.env, ...env },
   });
@@ -234,7 +232,7 @@ try {
     };
     const write = (file, s) => {
       writeFileSync(join(d, file), 'export const x = 1;\n');
-      spawnSync(process.execPath, [join(HOOKS, 'pre-write.mjs')], {
+      spawnSync(process.execPath, [hookFile('pre-write.mjs')], {
         input: JSON.stringify({ session_id: s, tool_input: { file_path: join(d, file), content: 'export const x = 1;\n' } }),
         cwd: d, encoding: 'utf8', env: { ...process.env, ...env },
       });

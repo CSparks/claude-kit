@@ -57,7 +57,7 @@ try {
   ok(`every check dispatch-guard runs is listed by q gates agent (${guardNames.length} names)`, guardNames.length > 10 && unlisted.length === 0);
   if (unlisted.length) console.log(`  unlisted: ${unlisted.join(', ')}`);
 
-  const copies = ['dispatch-brief', 'dispatch-broker', 'dispatch-conformance', 'dispatch-context', 'dispatch-escalation', 'dispatch-framework', 'plan-exit-gate', 'dispatch-job', 'dispatch-lessons',
+  const copies = ['dispatch-brief', 'dispatch-broker', 'dispatch-conformance', 'dispatch-context', 'dispatch-escalation', 'dispatch-framework', 'legacy/plan-exit-gate', 'dispatch-job', 'dispatch-lessons',
     'dispatch-readonly', 'dispatch-rulings', 'dispatch-target', 'dispatch-ui', 'dispatch-seeds', 'dispatch-tests', 'dispatch-worker', 'dispatch-guard', 'agent-outcome', 'reask-gate', 'lib/agent-context']
     .filter((f) => read(`hooks/${f}.mjs`).split('\n').some((l) => !l.trim().startsWith('//') && /\/\\\[[a-z-]+/.test(l)));
   ok('no gate keeps its own copy of a tag pattern: gate-tokens.mjs is the one definition', copies.length === 0);

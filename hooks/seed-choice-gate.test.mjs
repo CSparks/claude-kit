@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hookFile } from './legacy/lib/hook-file.mjs';
 import { seedChoices } from './lib/seed-choice-gate.mjs';
 
 const HOOK = fileURLToPath(new URL('./pre-write.mjs', import.meta.url));
@@ -55,7 +56,7 @@ try {
   const inGame = join(game, 'assets', 'mesh-lib', 'crate.rhai');
   const written = run(game, inGame, { content: ROLL });
   check('a write in a game is allowed and warned', written.status === 0 && /seed-choice/.test(context(written)) && /3: let kind = r\.below\(3\)/.test(context(written)), written.stderr);
-  const launched = spawnSync(process.execPath, [join(HOOK, '..', 'compat-run.mjs'), 'pre-write.mjs'], {
+  const launched = spawnSync(process.execPath, [hookFile('compat-run.mjs'), 'pre-write.mjs'], {
     cwd: game, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: inGame, content: ROLL } }),
   });
   check('the warning reaches the agent through the launcher', launched.status === 0 && /seed-choice/.test(context(launched)), launched.stderr);

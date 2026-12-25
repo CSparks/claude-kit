@@ -14,7 +14,7 @@ const MS_FIGURE = /\b(\d[\d_,]*)\s*ms\b/gi;
 const SECONDS_FIGURE = /timeout[^\n]{0,20}?\b(\d+)\s*(?:s|sec|seconds)\b/gi;
 
 const mdIn = (dir) => readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.md')).map((f) => `${dir}/${f}`);
-const sources = [...mdIn('agents'), ...mdIn('commands'), 'docs/wait-rule.md', 'hooks/wait-poll.mjs'];
+const sources = [...mdIn('agents'), ...mdIn('commands'), 'docs/wait-rule.md', 'hooks/legacy/wait-poll.mjs'];
 
 const overCeiling = (text) => {
   const found = [];
