@@ -10,9 +10,9 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeF
 import { basename, join } from 'node:path';
 
 import { ENV, ROOT, cleanup, project, reporter, tmpDir } from '../hooks/test-harness.mjs';
-import { UNLABELLED, later, send, session, switchOff, workflow } from '../hooks/service-module/test-session.mjs';
+import { ENDS_ALONE, UNLABELLED, later, send, session, switchOff, workflow } from '../hooks/service-module/test-session.mjs';
 import { alive } from './runtime-publish-guard.mjs';
-import { currentRuntime, goBack, publishRuntime } from './runtime-publish.mjs';
+import { currentRuntime, publishRuntime } from './runtime-publish.mjs';
 import { PROGRAM_PACKAGES, requiredPrograms } from './publish-programs.mjs';
 import { tellService } from './publish-service.mjs';
 
@@ -29,7 +29,7 @@ const cwd = project('required');
 const env = {
   ...ENV, CLAUDE_KIT_LIVE: '', CLAUDE_HOME: home, HOME: home, USERPROFILE: home, CLAUDE_KIT_RUNTIME: runtimeRoot, CLAUDE_KIT_HOOK_SERVICE_DIR: lease,
   CLAUDE_KIT_REGISTRY: join(home, 'registry.json'), CLAUDE_KIT_BUG_STORE: project('required', 'KIT'),
-  KIT_HOOKS_LINGER_MS: '1500', RG_UNATTENDED: '1',
+  KIT_HOOKS_LINGER_MS: '1500', ...ENDS_ALONE,
 };
 const { $, runs, log } = session({ env, id: 'handover', cwd });
 
@@ -55,13 +55,16 @@ async function callUntil(reached) {
   return false;
 }
 
-/** `npm run service:restart` as a program of its own, calls going on beside it. */
-async function restart() {
+/** One of the npm scripts as a program of its own, calls going on beside it. */
+async function command(npmScript, file, ...args) {
   let ended;
-  execFile(process.execPath, [join(ROOT, 'scripts', 'publish-service.mjs')], { env: { ...process.env, ...env }, windowsHide: true }, (error, stdout, stderr) => { ended = { status: error?.code ?? 0, said: `${stdout}${stderr}` }; });
+  const options = { env: { ...process.env, ...env, npm_lifecycle_event: npmScript }, windowsHide: true };
+  execFile(process.execPath, [join(ROOT, 'scripts', file), ...args], options, (error, stdout, stderr) => { ended = { status: error?.code ?? 0, said: `${stdout}${stderr}` }; });
   await callUntil(() => ended);
   return ended;
 }
+const restart = () => command('service:restart', 'publish-service.mjs');
+const stepBack = () => command('publish:back', 'runtime-publish.mjs', '--back');
 
 const repo = tmpDir('kit-handover-repo-');
 const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
@@ -99,16 +102,14 @@ async function handover() {
   ok('the old service ends', await callUntil(() => !alive(first.pid)));
 
   const second = served();
-  goBack(runtimeRoot);
-  const back = await restart();
-  ok('one step back and the service of the earlier copy takes over', back.status === 0 && currentRuntime(runtimeRoot) === realpathSync(join(runtimeRoot, one)) && serves(one, second));
+  const back = await stepBack();
+  ok('one step back, by its npm script alone, and the service of the earlier copy takes over', back.status === 0 && currentRuntime(runtimeRoot) === realpathSync(join(runtimeRoot, one)) && serves(one, second));
   for (const file of requiredPrograms(join(runtimeRoot, one))) ok(`the earlier copy still holds ${file}`, existsSync(join(runtimeRoot, one, 'bin', file)));
 
   // A copy from before the service holds no program.
   const third = served();
   writeFileSync(join(runtimeRoot, 'previous'), `${bare}\n`);
-  goBack(runtimeRoot);
-  const refused = await restart();
+  const refused = await stepBack();
   ok('back before the service, the running one goes on and the command says so', refused.status === 1 && /holds no hook service/.test(refused.said) && served().pid === third.pid);
 
   ok(`no call fell back on a program of its own (${runs.length - 1})`, runs.length === 1);

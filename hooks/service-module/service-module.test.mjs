@@ -12,7 +12,7 @@ import { HOOKS, ROOT, cleanup, hook, project, reporter, tmpDir } from '../test-h
 import { readAnswer } from './answer.js';
 import { opened } from './proof.js';
 import { sessionEnv } from './session-env.js';
-import { UNLABELLED, built, handlers, later, send, session as sessionOf, switchOff, workflow } from './test-session.mjs';
+import { ENDS_ALONE, UNLABELLED, built, handlers, later, send, session as sessionOf, switchOff, workflow } from './test-session.mjs';
 import { ANSWERED, withModule } from './trial.mjs';
 
 const { ok, done } = reporter('service-module');
@@ -56,7 +56,7 @@ function machine(lease) {
   if (lease) writeFileSync(join(place, 'service.json'), JSON.stringify(lease));
   return { place, env: {
     CLAUDE_KIT_HOOK_SERVICE_DIR: place, CLAUDE_KIT_HOOK_SERVICE_PROGRAM: program, CLAUDE_KIT_RUNTIME: join(dir, 'none'), CLAUDE_KIT_BUG_STORE: project('required', 'KIT'),
-    CLAUDE_KIT_DB: join(dir, 'kit.sqlite'), CLAUDE_KIT_REAP_STAMP_DIR: join(dir, 'reap'), KIT_HOOKS_CHECK_MS: '100', KIT_HOOKS_LINGER_MS: '100', RG_UNATTENDED: '1',
+    CLAUDE_KIT_DB: join(dir, 'kit.sqlite'), CLAUDE_KIT_REAP_STAMP_DIR: join(dir, 'reap'), KIT_HOOKS_CHECK_MS: '100', KIT_HOOKS_LINGER_MS: '100', ...ENDS_ALONE,
   } };
 }
 

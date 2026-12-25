@@ -12,6 +12,8 @@ import { register } from './module.js';
 
 const EXE = process.platform === 'win32' ? '.exe' : '';
 
+/** For every service a test starts: when the test is killed, it ends by itself within two minutes, whatever Claude runs. */
+export const ENDS_ALONE = { KIT_HOOKS_CLAUDE_CHECK: 'none', KIT_HOOKS_IDLE_MS: '60000', KIT_HOOKS_GONE_MS: '30000', RG_UNATTENDED: '1' };
 export const UNLABELLED = "await agent('look', { effort: 1 });";
 export const workflow = (script, id = 't1') => ({ tool: 'Workflow', tool_use_id: id, script });
 export const later = (ms) => new Promise((settle) => setTimeout(settle, ms));

@@ -98,6 +98,9 @@ fn count(call: &Call, why: &str, place: &Place, host: &Host) {
     host.meter.times.flush();
     let file = place.fallbacks();
     let _ = append(&file, &one.line(why));
+    if place.is_off() {
+        return;
+    }
     let claim = format!("{file}.filed");
     if let Some(ticket) = excess_in(&file, one.at_ms).filter(|_| is_first(&claim)) {
         // One that could not be filed is left to the next program.

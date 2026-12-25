@@ -166,6 +166,7 @@ function untold(session, texts) {
   return news
 }
 
+const SWITCHED_OFF = 'hook service: switched off by its `off` file, so each event starts a program of its own. The checks still run.'
 const withoutService = ({ dir }) =>
   `hook service: none answers, so each event starts a program of its own until one does. The checks still run. Why is in ${dir}/fallbacks.jsonl; if this repeats, report it as a kit bug.`
 
@@ -187,7 +188,8 @@ export async function ask($, payload) {
   const body = { payload, env: await sessionEnv($), cwd: payload.cwd }
   let next = {}
   let why = 'it is switched off'
-  if (!(await $.fs.exists(`${place.shared}/off`))) {
+  const isOff = await $.fs.exists(`${place.shared}/off`)
+  if (!isOff) {
     why = 'there is no service'
     const waited = {}
     next = { lease: await firstLease($, place, payload) }
@@ -208,5 +210,5 @@ export async function ask($, payload) {
     }
   }
   const answer = await askProgram($, place, body, why, Boolean(next.start))
-  return { answer, notices: untold(payload.session_id, [withoutService(place), answer.notice]) }
+  return { answer, notices: untold(payload.session_id, [isOff ? SWITCHED_OFF : withoutService(place), answer.notice]) }
 }

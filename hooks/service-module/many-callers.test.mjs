@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { ROOT, cleanup, project, reporter, tmpDir } from '../test-harness.mjs';
 import { ask } from './client.js';
-import { UNLABELLED, built, later, send, session, switchOff, workflow } from './test-session.mjs';
+import { ENDS_ALONE, UNLABELLED, built, later, send, session, switchOff, workflow } from './test-session.mjs';
 
 const { ok, done } = reporter('many-callers');
 const CALLERS = Number(process.argv[2]) || 4;
@@ -53,7 +53,7 @@ function machine(lease) {
   const bugs = project('required', 'KIT');
   const env = {
     CLAUDE_KIT_HOOK_SERVICE_DIR: place, CLAUDE_KIT_HOOK_SERVICE_PROGRAM: PROGRAM, CLAUDE_KIT_RUNTIME: join(dir, 'none'), CLAUDE_KIT_BUG_STORE: bugs,
-    CLAUDE_KIT_DB: join(dir, 'kit.sqlite'), CLAUDE_KIT_TURN_STATE: join(dir, 'state'), CLAUDE_KIT_REAP_STAMP_DIR: join(dir, 'reap'), KIT_HOOKS_CHECK_MS: '100', KIT_HOOKS_LINGER_MS: '100', RG_UNATTENDED: '1',
+    CLAUDE_KIT_DB: join(dir, 'kit.sqlite'), CLAUDE_KIT_TURN_STATE: join(dir, 'state'), CLAUDE_KIT_REAP_STAMP_DIR: join(dir, 'reap'), KIT_HOOKS_CHECK_MS: '100', KIT_HOOKS_LINGER_MS: '100', ...ENDS_ALONE,
   };
   return { place, env, bugs };
 }
