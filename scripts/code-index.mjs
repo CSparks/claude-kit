@@ -57,18 +57,24 @@ function insertFile(db, f, text) {
   for (const s of extractSymbols(f.lang, text, f.rel)) db.run('INSERT INTO symbols VALUES (?, ?, ?, ?, ?)', [id, s.name, s.type, s.line, s.scope]);
 }
 
-// Apply `stale` [{ f, old }] and `gone` [row] in one transaction; returns the counts.
+// Drop whatever row holds `path` now: another q may have written it since the plan was read.
+function dropPath(db, path) {
+  for (const row of db.all('SELECT id FROM files WHERE path = ?', [path])) dropFile(db, row.id);
+}
+
+// Apply `stale` [{ f, old }] and `gone` [row] in one transaction that holds the write lock throughout; returns the counts.
 function apply(db, stale, gone, state) {
   let added = 0;
   let changed = 0;
-  db.exec('BEGIN');
+  db.exec('BEGIN IMMEDIATE');
   try {
-    for (const k of gone) dropFile(db, k.id);
+    for (const k of gone) dropPath(db, k.path);
     for (const { f, old } of stale) {
       let buf;
       try { buf = readFileSync(f.abs); } catch { continue; }
       if (looksBinary(buf)) continue;
-      if (old) { dropFile(db, old.id); changed++; } else added++;
+      dropPath(db, f.rel);
+      if (old) changed++; else added++;
       insertFile(db, f, buf.toString('utf8'));
     }
     if (state) db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [META_KEY, JSON.stringify(state)]);
