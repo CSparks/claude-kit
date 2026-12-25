@@ -7,9 +7,10 @@ use hook_file_rules::branch_ops::tokenize;
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use kit_shell::command_lead::{command_name, command_word_index, WalkOptions};
+use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
 use kit_shell::git_subcommand::git_command;
 use kit_shell::lead_command_walk::{cleaned, command_runs, MAX_NESTING};
-use kit_shell::shell_segments::{blind_segments, cd_target, segments, to_path};
+use kit_shell::shell_segments::{blind_segments, segments, to_path};
 use regex::Regex;
 
 use crate::target::{gh_default, named, push_target};
@@ -56,17 +57,33 @@ fn bare(word: &str) -> &str {
 /// Whether a piece of `command`, cut on every operator whatever the quoting, has git or gh as its command word with a
 /// submission word after it, or runs another command whose text names one (KIT-T1655).
 pub fn leads_submission(command: &str) -> bool {
+    any_piece(command, |name, rest| {
+        let submits: &[&str] = if name == "git" { &["push"] } else { &["create", "comment"] };
+        rest.iter().any(|w| submits.contains(&bare(w)))
+    })
+}
+
+/// [`leads_submission`] by the subcommand itself, for a command that was not judged: `git commit -m "then push"` is
+/// no push.
+pub fn runs_submission(command: &str) -> bool {
+    any_piece(command, |name, rest| {
+        let rest: Vec<String> = rest.iter().map(|w| bare(w).to_string()).collect();
+        if name == "git" {
+            return git_command(&rest).sub == "push";
+        }
+        rest.windows(2).any(|pair| GH_SUBMIT.contains(&(pair[0].as_str(), pair[1].as_str())))
+    })
+}
+
+/// Whether `submits` holds for a git or gh piece of `command`, or another command a piece runs names a submission.
+fn any_piece(command: &str, submits: impl Fn(&str, &[String]) -> bool) -> bool {
     blind_segments(command).iter().any(|segment| {
         let text = segment.text.as_str();
         let words = cleaned(&text.split_whitespace().collect::<Vec<_>>());
         if let Some(at) = command_word_index(&words, &WalkOptions::default()) {
-            let submits: Option<&[&str]> = match command_name(bare(&words[at])).to_lowercase().as_str() {
-                "git" => Some(&["push"]),
-                "gh" => Some(&["create", "comment"]),
-                _ => None,
-            };
-            if let Some(submits) = submits {
-                return words[at + 1..].iter().any(|w| submits.contains(&bare(w)));
+            let name = command_name(bare(&words[at])).to_lowercase();
+            if name == "git" || name == "gh" {
+                return submits(&name, &words[at + 1..]);
             }
         }
         !command_runs(text, "").is_empty() && SUBMISSION_TEXT.is_match(text)
@@ -80,13 +97,15 @@ pub struct Found {
     pub slug: String,
     pub remote: String,
     pub dir: String,
+    /// Why git could not say where it goes, when it could not.
+    pub unchecked: Option<String>,
 }
 
 /// Every submission of `command`: each segment, then the command strings it runs (`bash -c`, `ssh`, `eval`,
-/// substitutions), each from the directory the segments before it reached.
-pub fn submissions(command: &str, cwd: &str, env: &Env) -> Vec<Found> {
+/// substitutions), in every folder the segment may run in. `shell` is the tool's.
+pub fn submissions(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<Found> {
     let mut out = Vec::new();
-    collect(command, cwd, env, &mut out, 0);
+    collect(command, shell, cwd, env, &mut out, 0);
     out
 }
 
@@ -94,24 +113,22 @@ fn resolve(from: &str, to: &str) -> String {
     jspath::resolve(Style::native(), from, &[to])
 }
 
-fn collect(command: &str, cwd: &str, env: &Env, out: &mut Vec<Found>, depth: usize) {
-    let mut dir = cwd.to_string();
-    for segment in segments(command, "").parts {
+fn collect(command: &str, shell: &str, cwd: &str, env: &Env, out: &mut Vec<Found>, depth: usize) {
+    let parts = segments(command, "").parts;
+    let folders = folders_per_segment(command, &parts, cwd, shell, env, &enters_directory);
+    for (segment, folders) in parts.iter().zip(folders) {
         let text = segment.text.trim();
         if text.is_empty() {
             continue;
         }
-        let cd = cd_target(text, env);
-        if !cd.is_empty() {
-            dir = resolve(&dir, &cd);
-            continue;
-        }
-        if depth < MAX_NESTING {
-            for run in command_runs(text, "") {
-                collect(&run.text, &dir, env, out, depth + 1);
+        for dir in git_folders(folders) {
+            if depth < MAX_NESTING {
+                for run in command_runs(text, "") {
+                    collect(&run.text, run.shell, &dir, env, out, depth + 1);
+                }
             }
+            judge_words(tokenize(text, ""), &dir, env, out);
         }
-        judge_words(tokenize(text, ""), &dir, env, out);
     }
 }
 
@@ -140,7 +157,7 @@ fn judge_words(mut toks: Vec<String>, dir: &str, env: &Env, out: &mut Vec<Found>
         }
         let kind = format!("gh {} {}", word(0), word(1));
         let target = if slug.is_empty() { gh_default(dir, env) } else { named(slug, dir, env) };
-        out.push(Found { kind, slug: target.slug, remote: target.remote, dir: dir.to_string() });
+        out.push(Found { kind, slug: target.slug, remote: target.remote, dir: dir.to_string(), unchecked: target.unchecked });
     } else if bin == "git" {
         let call = git_command(&toks);
         if call.sub != "push" {
@@ -152,7 +169,7 @@ fn judge_words(mut toks: Vec<String>, dir: &str, env: &Env, out: &mut Vec<Found>
             .filter(|option| option.flag == "-C")
             .fold(dir.to_string(), |dir, option| resolve(&dir, &to_path(&option.value, env)));
         let target = push_target(&call.args, &dir, env);
-        out.push(Found { kind: PUSH.to_string(), slug: target.slug, remote: target.remote, dir });
+        out.push(Found { kind: PUSH.to_string(), slug: target.slug, remote: target.remote, dir, unchecked: target.unchecked });
     }
 }
 

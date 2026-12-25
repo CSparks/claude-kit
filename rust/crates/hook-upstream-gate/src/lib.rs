@@ -12,17 +12,17 @@ use hook_file_rules::gitlinks::gitlink_paths;
 use hook_file_rules::push_drift::{drift_message, submodule_drift};
 use hook_file_rules::push_hooks::{push_hook_status, wire_command, HookStatus};
 use hook_file_rules::push_pins::{unpushed_pin_message, unpushed_pins_in};
-use kit_base::exec::git;
 use kit_base::jspath::slashed;
 use kit_base::paths::git_root;
-use kit_shell::shell_segments::{segments, AMBIGUOUS_MESSAGE};
+use kit_shell::shell_segments::{segments, shell_of_tool, AMBIGUOUS_MESSAGE};
 use kit_store::exclusions::{exclude_footer, marker_excluded_lines, path_excluded};
 use regex::Regex;
 
 mod policy;
 mod target;
 
-use policy::{is_own_slug, leads_submission, policy_token, submissions, without_token, Found, CLAUDE_TRAILER, PUSH};
+use policy::{is_own_slug, leads_submission, policy_token, runs_submission, submissions, without_token, Found, CLAUDE_TRAILER, PUSH};
+use target::read_git;
 
 pub const CHECK: &dyn Check = &UpstreamGate;
 
@@ -92,9 +92,18 @@ fn ai_found(sub: &Found, hits: &[String]) -> String {
     lines.join("\n")
 }
 
+fn unchecked(sub: &Found, why: &str) -> String {
+    format!("\nBLOCKED: this {} could not be checked, and a submission that cannot be checked is refused (KIT-T395): {why}\n", sub.kind)
+}
+
+/// True for a submission that publishes commits.
+fn publishes(sub: &Found) -> bool {
+    sub.kind == PUSH || sub.kind == "gh pr create"
+}
+
 /// The heads of the commits a push or PR would publish that carry a Claude trailer: those on no branch of the target's
 /// remote.
-fn trailered_commits(sub: &Found, call: &Call) -> Vec<String> {
+fn trailered_commits(sub: &Found, call: &Call) -> Result<Vec<String>, String> {
     let remotes_arg;
     let mut args = vec!["log", "--format=%h %s%x01%B%x02"];
     if sub.remote.is_empty() {
@@ -103,13 +112,13 @@ fn trailered_commits(sub: &Found, call: &Call) -> Vec<String> {
         remotes_arg = format!("--remotes={}", sub.remote);
         args.extend(["HEAD", "--not", &remotes_arg]);
     }
-    git(&args, &sub.dir, &call.env)
+    Ok(read_git(&args, &sub.dir, &call.env)?
         .split('\u{2}')
         .filter_map(|commit| {
             let (head, body) = commit.trim().split_once('\u{1}')?;
             CLAUDE_TRAILER.is_match(body).then(|| format!("commit {head}"))
         })
-        .collect()
+        .collect())
 }
 
 struct Gate<'a> {
@@ -126,15 +135,23 @@ impl Gate<'_> {
     fn policy(&self, command: &str, found: &[Found], notes: &mut String) -> Option<String> {
         let env = &self.call.env;
         let token = policy_token(command);
-        for sub in found.iter().filter(|s| !s.slug.is_empty() && !is_own_slug(&s.slug, env)) {
+        let foreign = |s: &&Found| if s.slug.is_empty() { s.unchecked.is_some() } else { !is_own_slug(&s.slug, env) };
+        for sub in found.iter().filter(foreign) {
             if path_excluded(&git_root(&sub.dir, env), CHECK_ID, &sub.slug) {
                 continue;
+            }
+            if let Some(why) = &sub.unchecked {
+                return Some(unchecked(sub, why) + &self.footer(CHECK_ID));
             }
             let Some(ai_allowed) = token else { return Some(no_token(sub) + &self.footer(CHECK_ID)) };
             if ai_allowed {
                 continue;
             }
-            let mut hits = trailered_commits(sub, self.call);
+            let mut hits = match trailered_commits(sub, self.call) {
+                Ok(hits) => hits,
+                Err(why) if publishes(sub) => return Some(unchecked(sub, &why) + &self.footer(CHECK_ID)),
+                Err(_) => Vec::new(),
+            };
             if CLAUDE_TRAILER.is_match(&without_token(command)) {
                 hits.push("the command text carries Claude attribution".to_string());
             }
@@ -225,7 +242,7 @@ impl Gate<'_> {
                 self.footer(CHECK_ID)
             ));
         }
-        let found = submissions(command, &self.call.cwd, &self.call.env);
+        let found = submissions(command, shell_of_tool(self.call.payload.tool_name()), &self.call.cwd, &self.call.env);
         let mut notes = String::new();
         let mut refusal = if marked { None } else { self.policy(command, &found, &mut notes) };
         if refusal.is_none() {
@@ -234,7 +251,9 @@ impl Gate<'_> {
         }
         match refusal {
             Some(text) => Answer::refuse(notes + &text),
-            None => Answer::pass().note(&notes),
+            None if notes.is_empty() => Answer::pass(),
+            // The reminder of a cleared submission goes to the agent; a note on a passing call reaches nobody.
+            None => Answer::pass().context(notes.trim_end()),
         }
     }
 }
@@ -258,5 +277,16 @@ impl Check for UpstreamGate {
             return Ok(Answer::pass());
         }
         Ok(Gate { call, transcript: call.transcript() }.judge(command))
+    }
+
+    /// Past the limit or after a crash a submission is refused; any other command passes.
+    fn at_limit(&self, call: &Call) -> Answer {
+        let command = call.payload.command();
+        if !may_submit(command) || !runs_submission(command) {
+            return Answer::pass();
+        }
+        Answer::refuse(format!(
+            "\nBLOCKED: a gh or git submission could not be checked (check-id {CHECK_ID}): the check passed its time limit or crashed (KIT-T395). Run it again when the machine is less loaded.\n"
+        ))
     }
 }

@@ -5,7 +5,7 @@ use kit_base::exec::git_try;
 use kit_base::jspath::{join, Style};
 use kit_base::{jstext, Env};
 
-use crate::gitlinks::{gitlink_paths, tree_pin, worktree_pin};
+use crate::gitlinks::{tree_pin, worktree_pin};
 use crate::pattern::slashed;
 
 const SHORT: usize = 8;
@@ -22,13 +22,8 @@ pub fn pin_published(top: &str, path: &str, sha: &str, env: &Env) -> bool {
     found.ok && !jstext::trim(&found.out).is_empty()
 }
 
-/// The gitlinks of HEAD whose commit no remote-tracking branch of the submodule contains; a submodule that is not
-/// checked out, or has no remote, cannot be judged and is skipped.
-pub fn unpushed_pins(top: &str, env: &Env) -> Vec<Pin> {
-    unpushed_pins_in(top, &gitlink_paths(top, env), env)
-}
-
-/// [`unpushed_pins`] for a caller that has listed the gitlinks already.
+/// Of the gitlinks of HEAD at `paths`, those whose commit no remote-tracking branch of the submodule contains; a
+/// submodule that is not checked out, or has no remote, cannot be judged and is skipped.
 pub fn unpushed_pins_in(top: &str, paths: &[String], env: &Env) -> Vec<Pin> {
     let mut out = Vec::new();
     for path in paths.iter().cloned() {

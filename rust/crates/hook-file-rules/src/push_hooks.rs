@@ -16,7 +16,7 @@ pub const HOOK_DIRS: [&str; 1] = [".githooks"];
 const UNSET: i32 = 1;
 const SHOWN_NAME_UNITS: usize = 40;
 const ERROR_UNITS: usize = 200;
-const GIT_LIMIT_MS: u64 = 15_000;
+const GIT_LIMIT_MS: u64 = 3000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HookStatus {

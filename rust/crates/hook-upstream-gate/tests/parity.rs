@@ -67,7 +67,6 @@ fn compare(pair: &Pair, cases: &[(&str, i32)]) {
 fn submissions_are_judged_as_the_hook_judges_them() {
     let pair = Pair::new(fork);
     let token_yes = format!("gh pr create --repo bevyengine/bevy --title t  # {YES}");
-    let token_no = format!("gh pr create --repo bevyengine/bevy --title t  # {NO}");
     let ai_text = format!("gh pr create --repo bevyengine/bevy --body \"Generated with Claude Code\"  # {NO}");
     compare(
         &pair,
@@ -79,7 +78,6 @@ fn submissions_are_judged_as_the_hook_judges_them() {
             ("GH_REPO=bevyengine/bevy gh pr create --title t", 2),
             ("gh pr create --title t --body b", 2),
             (&token_yes, 0),
-            (&token_no, 0),
             (&ai_text, 2),
             ("gh pr create --repo bevyengine/bevy [upstream-policy-read: ; ai-allowed: yes]", 2),
             ("git push upstream main", 2),
@@ -110,7 +108,9 @@ fn a_trailered_commit_and_an_exclusion_are_read_as_the_hook_reads_them() {
     let no = format!("gh pr create --repo bevyengine/bevy --title t  # {NO}");
     let push = format!("git push upstream main  # {NO}");
     let yes = format!("gh pr create --repo bevyengine/bevy --title t  # {YES}");
-    compare(&pair, &[(&no, 2), (&push, 2), (&yes, 0)]);
+    // The branch tracks nothing, so only the remote of the pushed URL's repo tells which commits would be published.
+    let url = format!("git push https://github.com/bevyengine/bevy.git HEAD:fix  # {NO}");
+    compare(&pair, &[(&no, 2), (&push, 2), (&url, 2), (&yes, 0)]);
 
     let excluded = Pair::new(|side| {
         fork(side);

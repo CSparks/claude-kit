@@ -5,7 +5,7 @@ use std::process::Command;
 use hook_core::testing::TempDir;
 use hook_file_rules::data_repo::{data_project_pathspec, is_data_repo};
 use hook_file_rules::gitlinks::{gitlink_paths, staged_pin, tree_pin, worktree_pin};
-use hook_file_rules::push_pins::{pin_published, unpushed_pin_message, unpushed_pins, Pin};
+use hook_file_rules::push_pins::{pin_published, unpushed_pin_message, unpushed_pins_in, Pin};
 use kit_base::Env;
 
 fn git(dir: &str, args: &[&str]) -> String {
@@ -45,15 +45,16 @@ fn a_pointer_is_unpushed_until_the_submodule_remote_holds_it() {
     assert_eq!(staged_pin(&top, "top.txt", &env), "");
     assert_eq!(tree_pin(&top, "HEAD", "absent", &env), "");
 
-    assert!(unpushed_pins(&top, &env).is_empty(), "a submodule with no remote cannot be judged");
+    let unpushed = || unpushed_pins_in(&top, &gitlink_paths(&top, &env), &env);
+    assert!(unpushed().is_empty(), "a submodule with no remote cannot be judged");
     git(&sub, &["remote", "add", "origin", &remote]);
-    let pins = unpushed_pins(&top, &env);
+    let pins = unpushed();
     assert_eq!(pins, [Pin { path: "sub".into(), sha: sha.clone() }]);
     let message = unpushed_pin_message(&top, &pins, "FOOTER");
     assert!(message.contains(&sha[..8]) && message.ends_with("FOOTER"), "{message}");
     git(&sub, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
     assert!(pin_published(&top, "sub", &sha, &env));
-    assert!(unpushed_pins(&top, &env).is_empty());
+    assert!(unpushed().is_empty());
 }
 
 #[test]
