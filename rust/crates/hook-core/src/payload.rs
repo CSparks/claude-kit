@@ -1,6 +1,7 @@
 //! The event Claude Code reports: its kind and its JSON fields, read the way the JavaScript hooks read them.
 
 use std::fmt;
+use std::sync::Arc;
 
 use kit_base::stdin;
 use serde_json::{Map, Value};
@@ -91,12 +92,13 @@ impl fmt::Display for PayloadError {
 
 impl std::error::Error for PayloadError {}
 
-/// One event. A text accessor gives "" for a field that is missing or no string.
+/// One event. A text accessor gives "" for a field that is missing or no string. A clone shares the fields: every check of
+/// the event has one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Payload {
     event: Event,
-    value: Value,
-    tool_input: Map<String, Value>,
+    value: Arc<Value>,
+    tool_input: Arc<Map<String, Value>>,
 }
 
 impl Payload {
@@ -109,7 +111,7 @@ impl Payload {
         let name = value.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
         let event = Event::parse(name).ok_or_else(|| PayloadError::UnknownEvent(name.to_string()))?;
         let tool_input = value.get("tool_input").and_then(Value::as_object).cloned().unwrap_or_default();
-        Ok(Payload { event, value, tool_input })
+        Ok(Payload { event, value: Arc::new(value), tool_input: Arc::new(tool_input) })
     }
 
     pub fn event(&self) -> Event {

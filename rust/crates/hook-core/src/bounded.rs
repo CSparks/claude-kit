@@ -3,10 +3,11 @@
 
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use crate::threads::Threads;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unanswered {
@@ -23,9 +24,17 @@ enum State {
     Abandoned,
 }
 
-/// Counts the work still running that nobody waits for.
-#[derive(Clone, Debug, Default)]
+/// Runs the work, and counts what still runs with nobody waiting for it.
+#[derive(Debug, Default)]
 pub struct Bounded {
+    threads: Threads,
+    abandoned: Arc<AtomicUsize>,
+}
+
+/// Work that was started.
+pub struct Started<T> {
+    result: Receiver<Result<T, Unanswered>>,
+    state: Arc<Mutex<State>>,
     abandoned: Arc<AtomicUsize>,
 }
 
@@ -39,11 +48,16 @@ impl Bounded {
         self.abandoned.load(Ordering::SeqCst)
     }
 
-    pub fn run<T: Send + 'static>(&self, name: &str, limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Result<T, Unanswered> {
-        let (send, receive) = mpsc::sync_channel(1);
+    /// Threads started so far for all the work.
+    pub fn threads_started(&self) -> u64 {
+        self.threads.started()
+    }
+
+    pub fn start<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Started<T> {
+        let (send, result) = mpsc::sync_channel(2);
         let state = Arc::new(Mutex::new(State::Running));
-        let (theirs, count) = (Arc::clone(&state), Arc::clone(&self.abandoned));
-        let started = thread::Builder::new().name(name.to_string()).spawn(move || {
+        let (theirs, count, unstarted) = (Arc::clone(&state), Arc::clone(&self.abandoned), send.clone());
+        let started = self.threads.run(Box::new(move || {
             let result = panic::catch_unwind(AssertUnwindSafe(work)).map_err(|payload| Unanswered::Crashed(panic_text(payload.as_ref())));
             let _ = send.send(result);
             let mut state = theirs.lock().unwrap_or_else(PoisonError::into_inner);
@@ -51,17 +65,29 @@ impl Bounded {
                 count.fetch_sub(1, Ordering::SeqCst);
             }
             *state = State::Done;
-        });
+        }));
         if let Err(error) = started {
-            return Err(Unanswered::Crashed(format!("could not start: {error}")));
+            let _ = unstarted.send(Err(Unanswered::Crashed(format!("could not start: {error}"))));
         }
-        if let Ok(result) = receive.recv_timeout(limit) {
+        Started { result, state, abandoned: Arc::clone(&self.abandoned) }
+    }
+
+    pub fn run<T: Send + 'static>(&self, limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Result<T, Unanswered> {
+        self.start(work).wait_until(Instant::now() + limit)
+    }
+}
+
+impl<T> Started<T> {
+    /// Its result. Work that has not ended at `deadline` is left behind; a result that is there counts, however late it is
+    /// asked for.
+    pub fn wait_until(self, deadline: Instant) -> Result<T, Unanswered> {
+        if let Ok(result) = self.result.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             return result;
         }
-        let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if *state == State::Done {
             // It ended between the time running out and the lock.
-            return receive.try_recv().unwrap_or(Err(Unanswered::TimedOut));
+            return self.result.try_recv().unwrap_or(Err(Unanswered::TimedOut));
         }
         *state = State::Abandoned;
         self.abandoned.fetch_add(1, Ordering::SeqCst);
@@ -79,8 +105,8 @@ mod tests {
     #[test]
     fn work_in_time_answers_and_a_panic_is_its_text() {
         let bounded = Bounded::default();
-        assert_eq!(bounded.run("sum", LONG, || 2 + 2), Ok(4));
-        let crashed: Result<(), _> = bounded.run("bad", LONG, || panic!("no {}", "luck"));
+        assert_eq!(bounded.run(LONG, || 2 + 2), Ok(4));
+        let crashed: Result<(), _> = bounded.run(LONG, || panic!("no {}", "luck"));
         assert_eq!(crashed, Err(Unanswered::Crashed("no luck".into())));
         assert_eq!(bounded.abandoned(), 0);
     }
@@ -90,13 +116,13 @@ mod tests {
         let bounded = Bounded::default();
         let (release, held) = mpsc::channel::<()>();
         let started = Instant::now();
-        assert_eq!(bounded.run("stuck", Duration::from_millis(30), move || held.recv().is_ok()), Err(Unanswered::TimedOut));
+        assert_eq!(bounded.run(Duration::from_millis(30), move || held.recv().is_ok()), Err(Unanswered::TimedOut));
         assert!(started.elapsed() < LONG);
         assert_eq!(bounded.abandoned(), 1);
         release.send(()).unwrap();
         while bounded.abandoned() > 0 {
             assert!(started.elapsed() < LONG, "the count never fell");
-            thread::yield_now();
+            std::thread::yield_now();
         }
     }
 }

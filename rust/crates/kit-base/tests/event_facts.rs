@@ -83,6 +83,36 @@ fn the_tree_is_asked_once_per_event_and_a_failure_is_no_clean_tree() {
 }
 
 #[test]
+fn events_that_came_together_share_one_status_and_a_later_one_asks_again() {
+    let scratch = Scratch::new();
+    let repo = repo_with_a_commit(&scratch);
+    let session = |name: &str| {
+        let mut env = Env::from_process();
+        env.set("CLAUDE_CODE_SESSION_ID", name);
+        env.for_event()
+    };
+    let together: Vec<Env> = ["a", "b", "c", "d"].map(session).into();
+    let states: Vec<_> = std::thread::scope(|scope| {
+        let asking: Vec<_> = together.iter().map(|event| scope.spawn(|| tree_state(&repo, event))).collect();
+        asking.into_iter().map(|one| one.join().expect("an answer").expect("git answers").len()).collect()
+    });
+    let starts = |events: &[Env]| events.iter().map(Env::shared_starts).sum::<u32>();
+    assert_eq!((states, starts(&together)), (vec![0; 4], 1));
+
+    let early = session("early");
+    let mut steered = session("steered");
+    steered.set("GIT_CONFIG_NOSYSTEM", "1");
+    scratch.write("repo/written.txt", "x");
+    let late = session("late");
+    let seen = |event: &Env| tree_state(&repo, event).expect("git answers").len();
+    assert_eq!((seen(&early), seen(&steered)), (1, 1));
+    assert_eq!(starts(&[early, steered]), 2, "other git settings, another status");
+    scratch.write("repo/more.txt", "x");
+    let last = session("last");
+    assert_eq!((seen(&late), seen(&last)), (1, 2), "the first came before the second file and may miss it; the last may not");
+}
+
+#[test]
 fn a_file_is_read_again_only_after_it_changed() {
     let scratch = Scratch::new();
     let file = scratch.write("a.txt", "one");

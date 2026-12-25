@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use hook_core::outcome::{file_tickets, REFUSED};
+use hook_core::outcome::REFUSED;
 use hook_core::run::NotAnswered;
 use hook_core::{Call, Event, Outcome, Payload, Runner};
 use kit_base::jspath::{self, Style};
@@ -83,7 +83,7 @@ pub fn answer(host: &Host, event_name: &str, body: &str) -> Reply {
         Ok(call) => call,
         Err(why) => return Reply::of(unread(event, &why)),
     };
-    match host.runner.answer_timed(&call, &|tickets| file_tickets(&call, tickets)) {
+    match host.runner.answer_timed(&call, &|tickets| (host.meter.file)(&call, tickets)) {
         Ok((outcome, runs)) => Reply::of(host.meter.note(&call, outcome, &runs)),
         Err(NotAnswered::Unported(hooks)) => Reply::new(409, json!({ "unported": hooks })),
         Err(NotAnswered::Broken) => Reply::new(500, json!({ "error": "the hook core failed" })),

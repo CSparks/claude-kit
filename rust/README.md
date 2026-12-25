@@ -97,6 +97,12 @@ A library file that several hooks share goes to one crate of its own, never into
 programs started and runs over the budget. A hook that is often over its budget, runs too often, or gets the same call again and again
 has one kit ticket filed, and the main thread is told to have the cause reviewed. The limits are in `hook-core/src/budget.rs`.
 
+Many agents call at once, and two things then stand in one line for the whole machine: a file access (about 40 microseconds, a plain
+`exists` too) and the start of a thread. Ask the disk once per event and pass the answer on, list a folder instead of testing its
+files one by one, and start no thread of your own. Hold no lock across a file access, a program or a wait. The core runs checks on
+threads it uses again, and one stuck check takes no place from another session.
+`cargo test --release -p hook-service --test load -- --ignored --nocapture` measures 1 to 40 callers.
+
 ## Tests
 
 Port the cases of the JavaScript test beside the module it covers. Where a function is pure, also compare it with the JavaScript

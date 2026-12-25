@@ -10,6 +10,7 @@ pub mod budget;
 pub mod call;
 pub mod check;
 pub mod heartbeat;
+mod lanes;
 pub mod merge;
 pub mod outcome;
 pub mod payload;
@@ -18,6 +19,7 @@ pub mod run;
 pub mod runs;
 pub mod strictness;
 pub mod testing;
+pub mod threads;
 pub mod wiring;
 
 pub use answer::{Answer, Fault};

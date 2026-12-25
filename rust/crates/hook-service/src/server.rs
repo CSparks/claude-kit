@@ -17,8 +17,9 @@ use crate::proof::{is_nonce, proved, NONCE_HEADER};
 
 /// How long a client may take to send its request, from the moment it connected.
 const REQUEST_TIME: Duration = Duration::from_secs(10);
-/// Connections that may be open without having shown the token.
-pub const MOST_UNPROVED: usize = 32;
+/// Connections that may be open without having shown the token. One more is closed, and an event sent on it goes unjudged,
+/// so this is far above a burst of every agent's calls: each counts until its head is read.
+pub const MOST_UNPROVED: usize = 512;
 
 pub struct Server {
     pub host: Host,

@@ -34,6 +34,7 @@ pub mod runner;
 pub mod runtime_path;
 pub mod short_names;
 pub mod stat_cache;
+pub mod shared_run;
 pub mod stdin;
 pub mod subagent_id;
 pub mod time;

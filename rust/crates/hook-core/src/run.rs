@@ -1,6 +1,7 @@
 //! Answers one event: runs its checks side by side, each check's riders after it, records what they did and merges their
 //! outcomes (hooks/compat-core.mjs and hooks/lib/shared-run/run-shared.mjs).
 
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::LazyLock;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -9,16 +10,17 @@ use kit_base::excluded_trees;
 use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
-use kit_store::hook_limits::{fails_closed, hook_limit_ms};
+use kit_store::hook_limits::fails_closed;
 use kit_store::registry;
 use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::bounded::{Bounded, Unanswered};
-use crate::call::Call;
 use crate::budget::Budget;
+use crate::call::Call;
 use crate::check::{script_of, unsettled, Check, Verdict};
 use crate::heartbeat;
+use crate::lanes::{self, ms_since, Ended, Lane, Lead};
 use crate::merge::{merge, Row};
 use crate::outcome::{outcome_of, Filer, Outcome, CRASHED, REFUSED};
 use crate::payload::Event;
@@ -27,8 +29,6 @@ use crate::runs::{Did, Run, SHARED_FACTS, WHOLE_EVENT};
 use crate::strictness::{self, Refusal};
 use crate::wiring;
 
-const RULES_APART_ENV: &str = "CLAUDE_KIT_RULES_APART";
-const LONGEST_LIMIT_MS: f64 = 600_000.0;
 /// What a check gets to settle a call it did not finish, or one that another check refused.
 const SETTLE_TIME: Duration = Duration::from_secs(5);
 const DETAIL_LINES: usize = 3;
@@ -50,12 +50,6 @@ pub enum NotAnswered {
     Broken,
 }
 
-/// A check wired to the event and, after it, the riders due.
-struct Lane {
-    checks: Vec<&'static dyn Check>,
-    rules_apart: bool,
-}
-
 struct Ran {
     row: Row,
     run: Run,
@@ -66,14 +60,6 @@ struct Ran {
 /// What a matcher is held against: the tool of a tool event, the source of a SessionStart.
 fn subject_of(call: &Call) -> &str {
     if call.event() == Event::SessionStart { call.payload.source() } else { call.payload.tool_name() }
-}
-
-fn ms_since(started: Instant) -> f64 {
-    started.elapsed().as_secs_f64() * 1e3
-}
-
-fn limit_of(check: &dyn Check, call: &Call) -> Duration {
-    Duration::from_millis(hook_limit_ms(&script_of(check.name()), &call.env).min(LONGEST_LIMIT_MS) as u64)
 }
 
 fn in_excluded_tree(call: &Call) -> bool {
@@ -96,6 +82,11 @@ impl Runner {
     /// Checks past their limit that still run.
     pub fn abandoned(&self) -> usize {
         self.bounded.abandoned()
+    }
+
+    /// Threads started so far to run checks.
+    pub fn threads_started(&self) -> u64 {
+        self.bounded.threads_started()
     }
 
     /// The hooks and riders of an event that have no port. The event is answered here only when there are none.
@@ -139,20 +130,17 @@ impl Runner {
         // A git ended with the session holds no index lock.
         call.env.set("GIT_OPTIONAL_LOCKS", "0");
         let lanes = self.lanes(&call);
-        lanes.iter().flat_map(|lane| &lane.checks).for_each(|check| heartbeat::record(&call.env, &call.payload, check.name()));
+        heartbeat::record(&call.env, &call.payload, lanes.iter().flat_map(|lane| &lane.checks).map(|check| check.name()));
 
-        let ended: Vec<Option<Vec<Ran>>> = thread::scope(|scope| {
-            let running: Vec<_> = lanes.iter().map(|lane| scope.spawn(|| self.run_lane(lane, &call, file))).collect();
-            running.into_iter().map(|lane| lane.join().ok()).collect()
-        });
-        let Some(ended) = ended.into_iter().collect::<Option<Vec<_>>>() else { return Err(NotAnswered::Broken) };
-        let mut ran: Vec<Ran> = ended.into_iter().flatten().collect();
+        let all = || lanes::run(&self.bounded, &lanes, &call);
+        let ended = panic::catch_unwind(AssertUnwindSafe(all)).map_err(|_| NotAnswered::Broken)?;
+        let mut ran = self.settle_all(ended, &call, file).ok_or(NotAnswered::Broken)?;
         report_failures(&ran, &call, file);
         record_refusals(&mut ran, &call);
         if ran.iter().any(|one| one.row.outcome.status == REFUSED) {
             for check in lanes.iter().flat_map(|lane| lane.checks.iter().copied()) {
                 let call = call.clone();
-                let _ = self.bounded.run(check.name(), SETTLE_TIME, move || check.call_refused(&call));
+                let _ = self.bounded.run(SETTLE_TIME, move || check.call_refused(&call));
             }
         }
         let (rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
@@ -168,30 +156,29 @@ impl Runner {
         Ok((outcome, runs))
     }
 
-    fn run_lane(&self, lane: &Lane, call: &Call, file: Filer) -> Vec<Ran> {
-        let run = |(i, check): (usize, &&'static dyn Check)| {
-            let (outcome, run, failure) = self.run_check(*check, lane.rules_apart, call, file);
-            Ran { row: Row { hook: check.name().to_string(), rider: i > 0, outcome }, run, failure }
-        };
-        lane.checks.iter().enumerate().map(run).collect()
+    /// The outcomes in the order of the checks, `None` when settling one failed. What takes time, a check that left its
+    /// call open or a ticket to file, holds up no other.
+    fn settle_all(&self, ended: Vec<Ended>, call: &Call, file: Filer) -> Option<Vec<Ran>> {
+        thread::scope(|scope| {
+            let settling: Vec<_> = ended
+                .into_iter()
+                .map(|one| {
+                    let slow = !matches!(&one.result, Ok(Ok(answer)) if answer.faults.is_empty());
+                    let settle = move || self.settled(one, call, file);
+                    if slow { Lead::Apart(scope.spawn(settle)) } else { Lead::Here(Box::new(settle)) }
+                })
+                .collect();
+            panic::catch_unwind(AssertUnwindSafe(|| settling.into_iter().map(Lead::end).collect())).ok()
+        })
     }
 
-    fn run_check(&self, check: &'static dyn Check, rules_apart: bool, call: &Call, file: Filer) -> (Outcome, Run, Option<String>) {
-        let limit = limit_of(check, call);
-        let mut own = call.clone();
-        own.env = own.env.counted_apart();
-        let counted = own.env.clone();
-        let started = Instant::now();
-        own.deadline = started + limit;
-        if rules_apart {
-            own.env.set(RULES_APART_ENV, "1");
-        }
-        let ended = self.bounded.run(check.name(), limit, move || check.run(&own));
-        let (ms, starts) = (ms_since(started), counted.starts());
-        let did = ended.as_ref().ok().map(Did::of);
-        let (outcome, failure) = self.settle(check, ended, limit, call, file);
+    fn settled(&self, one: Ended, call: &Call, file: Filer) -> Ran {
+        let Ended { check, rider, limit, ms, starts, result } = one;
+        let did = result.as_ref().ok().map(Did::of);
+        let (outcome, failure) = self.settle(check, result, limit, call, file);
         let did = did.unwrap_or(if outcome.status == REFUSED { Did::Refused } else { Did::Warned });
-        (outcome, Run { hook: check.name(), ms, starts, budget: check.budget(), did }, failure)
+        let run = Run { hook: check.name(), ms, starts, budget: check.budget(), did };
+        Ran { row: Row { hook: check.name().to_string(), rider, outcome }, run, failure }
     }
 
     fn settle(&self, check: &'static dyn Check, ended: Result<Verdict, Unanswered>, limit: Duration, call: &Call, file: Filer) -> (Outcome, Option<String>) {
@@ -214,7 +201,7 @@ impl Runner {
     fn at_limit(&self, check: &'static dyn Check, what: &str, call: &Call, file: Filer) -> Outcome {
         let mut own = call.clone();
         own.deadline = Instant::now() + SETTLE_TIME;
-        let settled = self.bounded.run(check.name(), SETTLE_TIME, move || check.at_limit(&own));
+        let settled = self.bounded.run(SETTLE_TIME, move || check.at_limit(&own));
         let answer = settled.unwrap_or_else(|_| unsettled(check.name(), check.check_id()));
         let closed = answer.is_refusal();
         let mut outcome = outcome_of(check, Ok(answer), call, file);

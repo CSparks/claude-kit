@@ -44,7 +44,7 @@ impl Did {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub hook: &'static str,
-    /// What the event waited for it.
+    /// How long it ran. What the core adds, and a wait for a thread, is in the row of the whole event alone.
     pub ms: f64,
     pub starts: u32,
     pub budget: Budget,

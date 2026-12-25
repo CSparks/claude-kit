@@ -1,6 +1,8 @@
 //! Which checks answer an event, in the order their texts are read: `hooks/hooks.json` with its shell line expanded
 //! (hooks/lib/shared-run/shell-checks-list.mjs). `tests/wiring.rs` compares this table with the JavaScript's.
 
+use std::sync::LazyLock;
+
 use regex::Regex;
 
 use crate::payload::Event;
@@ -111,15 +113,25 @@ pub fn wired() -> impl Iterator<Item = Wired> {
     })
 }
 
+fn is_plain(matcher: &str) -> bool {
+    matcher.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'|'))
+}
+
+/// The matchers of the table that are patterns.
+static PATTERNS: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
+    let patterns = WIRING.iter().map(|(_, matcher, _)| *matcher).filter(|matcher| !is_plain(matcher));
+    patterns.map(|matcher| (matcher, Regex::new(matcher).expect("a fixed pattern"))).collect()
+});
+
 /// A matcher of plain names is a list of whole names; any other is a pattern found anywhere in the name.
 fn matches(matcher: &str, name: &str) -> bool {
     if matcher.is_empty() {
         return true;
     }
-    if matcher.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'|')) {
+    if is_plain(matcher) {
         return matcher.split('|').any(|word| word == name);
     }
-    Regex::new(matcher).is_ok_and(|pattern| pattern.is_match(name))
+    PATTERNS.iter().any(|(text, pattern)| *text == matcher && pattern.is_match(name))
 }
 
 /// The hooks of an event in order. `subject` is the tool of a tool event and the source of a SessionStart.

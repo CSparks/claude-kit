@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use crate::event_facts::EventFacts;
 
-/// A clone counts its program starts together with the original, so a check's helper threads count for the check.
+/// A clone counts its program starts together with the original, so a check's helper threads count for the check. It shares
+/// the variables until one of the two changes any.
 #[derive(Clone, Debug)]
 pub struct Env {
     windows: bool,
-    vars: BTreeMap<String, (String, String)>,
+    vars: Arc<BTreeMap<String, (String, String)>>,
     starts: Arc<AtomicU32>,
     facts: Option<Arc<EventFacts>>,
 }
@@ -25,7 +26,7 @@ impl Default for Env {
 impl Env {
     /// An environment with no variables; `windows` picks the name and folder rules.
     pub fn empty(windows: bool) -> Env {
-        Env { windows, vars: BTreeMap::new(), starts: Arc::default(), facts: None }
+        Env { windows, vars: Arc::default(), starts: Arc::default(), facts: None }
     }
 
     /// The environment of this process, for an entry point. Names or values that are not Unicode are read lossily.
@@ -47,7 +48,7 @@ impl Env {
 
     /// The environment of one event: its checks share what [`Env::once`] learned.
     pub fn for_event(&self) -> Env {
-        Env { starts: Arc::default(), facts: Some(Arc::default()), ..self.clone() }
+        Env { starts: Arc::default(), facts: Some(Arc::new(EventFacts::new())), ..self.clone() }
     }
 
     /// The same environment with a program count of its own, for one check.
@@ -96,11 +97,13 @@ impl Env {
     }
 
     pub fn set(&mut self, name: &str, value: &str) {
-        self.vars.insert(self.key(name), (name.to_string(), value.to_string()));
+        let key = self.key(name);
+        Arc::make_mut(&mut self.vars).insert(key, (name.to_string(), value.to_string()));
     }
 
     pub fn remove(&mut self, name: &str) {
-        self.vars.remove(&self.key(name));
+        let key = self.key(name);
+        Arc::make_mut(&mut self.vars).remove(&key);
     }
 
     /// Every variable under its original name, for a child process.

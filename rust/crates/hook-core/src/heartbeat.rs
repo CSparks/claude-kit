@@ -1,8 +1,9 @@
 //! Proof that a hook ran in a session (hooks/lib/gate-heartbeat.mjs): one empty file per session, event and script, and one
 //! per tool seen. The wiring check reads them to name a gate the session never ran.
 
+use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
@@ -30,23 +31,27 @@ pub fn session_dir(env: &Env, session: &str) -> String {
     jspath::join(Style::native(), &[&turn_state::state_dir(env, uid(env)), FOLDER, &safe(session)])
 }
 
-fn touch(dir: &str, name: &str) {
-    let file = jspath::join(Style::native(), &[dir, name]);
-    if !Path::new(&file).exists() {
-        let _ = fs::create_dir_all(dir).and_then(|()| fs::write(file, ""));
-    }
-}
-
-/// Marks that `hook` ran, and the tool of a tool event. Best effort: a marker never breaks a hook.
-pub fn record(env: &Env, payload: &Payload, hook: &str) {
+/// Marks that the hooks of an event ran, and the tool of a tool event. One listing tells which markers are there: a test of
+/// each file is slow, and they stand in line for each other. Best effort: a marker never breaks a hook.
+pub fn record<'a>(env: &Env, payload: &Payload, hooks: impl Iterator<Item = &'a str>) {
     let (session, event, tool) = (payload.session_id(), payload.event(), payload.tool_name());
     if session.is_empty() {
         return;
     }
-    let dir = session_dir(env, session);
-    touch(&dir, &format!("run.{}.{}", event.name(), safe(&format!("{hook}.mjs"))));
+    let mut due: Vec<String> = hooks.map(|hook| format!("run.{}.{}", event.name(), safe(&format!("{hook}.mjs")))).collect();
+    if due.is_empty() {
+        return;
+    }
     if matches!(event, Event::PreToolUse | Event::PostToolUse) && !tool.is_empty() {
-        touch(&dir, &format!("tool.{}", safe(tool)));
+        due.push(format!("tool.{}", safe(tool)));
+    }
+    let dir = session_dir(env, session);
+    let there: HashSet<OsString> = fs::read_dir(&dir).map(|listing| listing.flatten().map(|entry| entry.file_name()).collect()).unwrap_or_default();
+    due.retain(|name| !there.contains(OsStr::new(name)));
+    if !due.is_empty() && fs::create_dir_all(&dir).is_ok() {
+        for name in due {
+            let _ = fs::write(jspath::join(Style::native(), &[&dir, &name]), "");
+        }
     }
 }
 
@@ -63,13 +68,15 @@ mod tests {
         let event = |session: &str| {
             Payload::from_value(json!({ "hook_event_name": "PreToolUse", "session_id": session, "tool_name": "mcp__a/b" })).unwrap()
         };
-        record(&env, &event("s:1"), "workflow-gate");
-        record(&env, &event("s:1"), "workflow-gate");
-        record(&env, &event(""), "workflow-gate");
+        let mark = |session: &str, hooks: &[&str]| record(&env, &event(session), hooks.iter().copied());
+        mark("s:1", &["workflow-gate"]);
+        mark("s:1", &["workflow-gate", "resume-check"]);
+        mark("", &["workflow-gate"]);
+        mark("s:2", &[]);
         let mut names: Vec<String> =
             fs::read_dir(dir.path("state/gate-heartbeats/s_1")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         names.sort();
-        assert_eq!(names, ["run.PreToolUse.workflow-gate.mjs", "tool.mcp__a_b"]);
+        assert_eq!(names, ["run.PreToolUse.resume-check.mjs", "run.PreToolUse.workflow-gate.mjs", "tool.mcp__a_b"]);
         assert_eq!(fs::read_dir(dir.path("state/gate-heartbeats")).unwrap().count(), 1);
     }
 }

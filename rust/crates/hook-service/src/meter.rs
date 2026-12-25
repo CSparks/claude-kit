@@ -21,7 +21,7 @@ pub type FileTickets = fn(&Call, &[Value]) -> Vec<String>;
 pub struct Meter {
     pub times: Times,
     excesses: Arc<Mutex<Excesses>>,
-    file: FileTickets,
+    pub file: FileTickets,
 }
 
 fn locked(excesses: &Mutex<Excesses>) -> MutexGuard<'_, Excesses> {
@@ -56,16 +56,17 @@ impl Meter {
             return outcome;
         }
         let hears = caller.agent.is_empty() && (outcome.status == REFUSED || call.event().carries_context());
+        let call_key = key_of(call);
         let mut excesses = locked(&self.excesses);
         let notices = if hears { excesses.take_notices(&caller.session) } else { Vec::new() };
-        let filings = excesses.see(&Seen { at_ms: call.clock.now_ms, event: call.event(), caller, call_key: key_of(call), runs });
+        let filings = excesses.see(&Seen { at_ms: call.clock.now_ms, event: call.event(), caller, call_key, runs });
         drop(excesses);
-        self.file(call, filings);
+        self.file_reviews(call, filings);
         told(call, outcome, &notices)
     }
 
     /// One program for all tickets of the event, on a thread of its own.
-    fn file(&self, call: &Call, filings: Vec<Filing>) {
+    fn file_reviews(&self, call: &Call, filings: Vec<Filing>) {
         if filings.is_empty() {
             return;
         }

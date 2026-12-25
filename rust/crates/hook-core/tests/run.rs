@@ -203,6 +203,20 @@ fn a_stuck_check_is_left_behind_and_the_others_still_answer() {
 }
 
 #[test]
+fn events_use_the_threads_of_those_before_them() {
+    static PASSES: Fake = fake("query-gate", |_| Ok(Answer::pass()));
+    const EVENTS: u64 = 40;
+    let home = Home::new();
+    let runner = runner_of_all(Event::PreToolUse, "Bash", &PASSES);
+    let shell = json!({ "hook_event_name": "PreToolUse", "session_id": "s1", "tool_name": "Bash", "tool_input": { "command": "ls" } });
+    let hooks = hook_core::wiring::hooks_for(Event::PreToolUse, "Bash").len() as u64;
+    for _ in 0..EVENTS {
+        assert_eq!(home.answer(&runner, home.call(shell.clone())).unwrap(), Outcome::default());
+    }
+    assert!(runner.threads_started() <= 4 * hooks, "{} threads for {EVENTS} events of {hooks} hooks", runner.threads_started());
+}
+
+#[test]
 fn a_subagents_second_refusal_of_a_habit_opens_with_what_to_do_instead() {
     static GATE: Fake = fake("workflow-gate", |_| Ok(Answer::refuse("BLOCKED (id: store-grep)")));
     let home = Home::new();

@@ -5,19 +5,26 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Instant;
 
 use crate::env::Env;
 
 type Slot = Arc<dyn Any + Send + Sync>;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct EventFacts {
+    /// What the event is about had happened by then.
+    pub(crate) began: Instant,
     kept: Mutex<HashMap<(&'static str, String), Slot>>,
     /// The programs started for facts, which are no single check's cost.
     pub(crate) starts: Arc<AtomicU32>,
 }
 
 impl EventFacts {
+    pub(crate) fn new() -> EventFacts {
+        EventFacts { began: Instant::now(), kept: Mutex::default(), starts: Arc::default() }
+    }
+
     fn slot<T: Send + Sync + 'static>(&self, kind: &'static str, key: &str) -> Option<Arc<OnceLock<T>>> {
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         let slot = kept.entry((kind, key.to_string())).or_insert_with(|| Arc::new(OnceLock::<T>::new()));
