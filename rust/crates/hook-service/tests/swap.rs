@@ -9,6 +9,7 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use hook_service::current::point_at;
 use hook_service::lease::Lease;
 use machine::{ask, link, Machine, PROGRAM, UNLABELLED};
 use serde_json::{json, Value};
@@ -52,12 +53,24 @@ fn a_newer_published_kit_takes_over_and_the_old_one_ends_the_calls_it_began() {
     let old = publish(&machine, "aaa1111", Some(&built()));
     let new = publish(&machine, "bbb2222", Some(&built()));
     let first = serve(&mut machine, &old);
-    link(&new, &machine.dir.path("runtime/current"));
+    point_at(&new).unwrap();
     let second = machine.wait_for(|place| place.read().filter(|lease| lease.pid != first.pid));
     assert!(second.root.ends_with("bbb2222") && judges(&machine, &second), "{second:?}");
     assert!(judges(&machine, &first), "the old one still answers");
     assert!(machine.children[0].wait().unwrap().success(), "then it ends");
     assert_eq!(machine.place().read(), Some(second), "and leaves the lease alone");
+}
+
+#[test]
+fn a_running_service_puts_back_the_link_to_the_published_kit_that_is_gone() {
+    let mut machine = Machine::new();
+    let root = publish(&machine, "abc1234", Some(&built()));
+    let current = machine.dir.path("runtime/current");
+    link(&root, &current);
+    serve(&mut machine, &root);
+    if cfg!(windows) { fs::remove_dir(&current) } else { fs::remove_file(&current) }.unwrap();
+    let program = format!("{current}/bin/{EXE}");
+    machine.wait_for(|_| fs::exists(&program).unwrap().then_some(()));
 }
 
 #[test]
@@ -131,7 +144,7 @@ fn a_published_copy_that_failed_is_not_tried_again_in_a_loop() {
     let mut machine = Machine::new();
     let old = publish(&machine, "aaa1111", Some(&built()));
     let first = serve(&mut machine, &old);
-    link(&publish(&machine, "ccc3333", None), &machine.dir.path("runtime/current"));
+    point_at(&publish(&machine, "ccc3333", None)).unwrap();
     let refusal = machine.dir.path("lease/refused.json");
     let written = machine.wait_for(|_| fs::metadata(&refusal).ok()?.modified().ok());
     machine.wait_for(|_| notice(&machine).contains("it holds no hook service").then_some(()));

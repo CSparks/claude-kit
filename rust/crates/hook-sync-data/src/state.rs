@@ -66,6 +66,8 @@ impl State {
         }
         let run = self.lock_file(&format!("{}.run", self.repo))?;
         run.lock()?;
+        // One that was killed leaves its note.
+        self.note_waiting(None);
         Ok(Some(run))
     }
 
@@ -175,6 +177,8 @@ mod tests {
         // The worker was killed: its lock went, its note stayed.
         drop(run);
         assert_eq!(state(&temp, "two").waiting(), None);
+        let _next = state(&temp, "one").turn().expect("the lock").expect("the next run");
+        assert_eq!(state(&temp, "two").waiting(), None, "it is no step of this run");
     }
 
     #[test]

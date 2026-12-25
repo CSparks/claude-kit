@@ -97,7 +97,9 @@ impl Said {
         } else if document.is_null() && event == Event::PreCompact {
             keep(&mut self.notes, stdout);
         }
-        self.command = output["updatedInput"]["command"].as_str().map(str::to_string);
+        if let Some(command) = output["updatedInput"]["command"].as_str() {
+            self.command = Some(command.to_string());
+        }
     }
 
     /// What the program prints. `command` is that of a shell call: only another command is a change Codex can make.
@@ -213,6 +215,12 @@ mod tests {
         let change = |command: &str| json!({ "hookSpecificOutput": { "updatedInput": { "command": command, "description": "[Opus] list" } } }).to_string();
         assert_eq!(printed(Event::PreToolUse, &change("ls")), Value::Null);
         assert_eq!(printed(Event::PreToolUse, &change("nice ls"))["hookSpecificOutput"], json!({ "permissionDecision": "allow", "updatedInput": { "command": "nice ls" }, "hookEventName": "PreToolUse" }));
+        // A patch in the command is judged after it, and changes nothing.
+        let mut said = Said::default();
+        for stdout in [change("nice ls").as_str(), ""] {
+            said.hear(Event::PreToolUse, &json!({ "status": 0, "stdout": stdout }));
+        }
+        assert!(said.reply(Event::PreToolUse, Some("ls")).contains("nice ls"));
     }
 
     #[test]

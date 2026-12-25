@@ -5,7 +5,8 @@ use std::collections::HashSet;
 
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
-use kit_shell::shell_cwd::command_cwd;
+use kit_shell::folder_moves::{enters_directory, folders_per_segment, Folder};
+use kit_shell::shell_segments::segments;
 use serde_json::{json, Value};
 
 const PROGRAMS: [&str; 3] = ["apply_patch", "applypatch", "--codex-run-as-apply-patch"];
@@ -97,10 +98,10 @@ fn changes(text: &str) -> (Vec<Change<'_>>, usize) {
 
 /// The edits of `patch`, their paths absolute. A file it deletes or moves away is one that is left empty.
 pub fn edits(patch: &str, cwd: &str) -> Result<Vec<Edit>, String> {
-    edits_of(changes(patch).0, cwd)
+    edits_of(&changes(patch).0, cwd)
 }
 
-fn edits_of(changes: Vec<Change>, cwd: &str) -> Result<Vec<Edit>, String> {
+fn edits_of(changes: &[Change], cwd: &str) -> Result<Vec<Edit>, String> {
     // Codex leaves a tab or a line break out of a path, and so writes to another one.
     if let Some(path) = changes.iter().flat_map(|change| [Some(change.path), change.moved_to]).flatten().find(|path| path.contains(char::is_control)) {
         return Err(format!("the patch names a file by a path with a control character: {path:?}"));
@@ -137,6 +138,18 @@ fn names_program(command: &str) -> bool {
     })
 }
 
+/// The folders the shell may be in where `command` has the patch that begins `at`.
+fn folders_at(command: &str, at: usize, start: &str, shell: &str, env: &Env) -> Vec<Folder> {
+    let before = &command[..at];
+    // The quote that opens the patch; the one that closes a heredoc's word stays.
+    let opened = before.trim_end().strip_suffix(['"', '\'']).map(|text| text.strip_suffix('@').unwrap_or(text));
+    let before = opened.filter(|text| text.is_empty() || text.ends_with(char::is_whitespace)).unwrap_or(before);
+    // A word in the patch's place, so that it has a segment.
+    let line = format!("{before} x");
+    let parts = segments(&line, shell).parts;
+    folders_per_segment(&line, &parts, start, shell, env, &enters_directory).pop().unwrap_or_else(|| vec![Some(start.to_string())])
+}
+
 /// The edits of every patch written out in a `command` for Codex's patch program; none when it names no such program. An error
 /// is a patch whose files cannot be told from the text.
 pub fn in_shell(command: &str, start: &str, shell: &str, env: &Env) -> Result<Vec<Edit>, String> {
@@ -151,9 +164,9 @@ pub fn in_shell(command: &str, start: &str, shell: &str, env: &Env) -> Result<Ve
         if changes.iter().any(is_open) {
             return Err("the shell makes a path of the patch".to_string());
         }
-        // The text up to the quote that opens the patch.
-        let before = command[..at].trim_end_matches(|sign: char| sign.is_whitespace() || "'\"@".contains(sign));
-        edits.extend(edits_of(changes, &command_cwd(before, start, None, shell, env))?);
+        for folder in folders_at(command, at, start, shell, env) {
+            edits.extend(edits_of(&changes, &folder.ok_or("the folder of the patch cannot be told")?)?);
+        }
         from = at + length;
     }
     Ok(edits)
@@ -228,7 +241,18 @@ mod tests {
             assert_eq!(seen(&command, shell), [named("a")], "{command}");
         }
         assert_eq!(seen(&format!("cd sub && apply_patch <<'EOF' && echo done\n{body}\nEOF"), "bash"), [named("sub/a")]);
+        for (command, shell) in [
+            (format!("cd sub && apply_patch <<'EOF'\n{body}\nEOF"), "bash"),
+            (format!("cd sub && apply_patch <<\"EOF\"\n{body}\nEOF\n"), "bash"),
+            (format!("cd sub && apply_patch \"{body}\""), "bash"),
+            (format!("cd sub; @'\n{body}\n'@ | apply_patch"), "powershell"),
+            (format!("Set-Location sub; apply_patch @\"\n{body}\n\"@"), "powershell"),
+        ] {
+            assert_eq!(seen(&command, shell), [named("sub/a")], "{command}");
+        }
         assert_eq!(seen(&format!("apply_patch '{body}'; cd sub; apply_patch '{body}'"), "bash"), [named("a"), named("sub/a")]);
+        assert_eq!(seen(&format!("cd sub || apply_patch '{body}'"), "bash"), [named("sub/a"), named("a")], "either");
+        assert!(found(&format!("cd $there && apply_patch '{body}'"), "bash").is_err());
         for unread in ["apply_patch $'*** Begin Patch\\n*** Add File: a\\n+1\\n*** End Patch'", "apply_patch \"*** Begin Patch\n*** Add File: $name\n+1\n*** End Patch\""] {
             assert!(found(unread, "bash").is_err(), "{unread}");
         }

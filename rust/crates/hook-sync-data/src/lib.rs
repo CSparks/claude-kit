@@ -87,7 +87,11 @@ impl Check for SyncData {
             let text = waiting::text(&note, &data, Some(call.clock.now_ms));
             // One Stop of each project is held for it.
             let is_new = first_sighting(&format!("{root}#sync-waits"), &format!("{} {}", note["pid"], note["since"]), &call.env);
-            answer = if is_new && answer.refusal.is_none() { Answer::refuse(format!("\n{text}\n{}", triage_footer(&call.transcript()))) } else { answer.note(&format!("{text}\n")) };
+            if is_new && answer.refusal.is_none() {
+                answer.refusal = Some(format!("\n{text}\n{}", triage_footer(&call.transcript())));
+            } else {
+                answer = answer.note(&format!("{text}\n"));
+            }
         }
         let wanted = match signature::of(call, &root) {
             Ok(now) if state.covers(&now, &Refs::of(&data)) => return Ok(answer),
