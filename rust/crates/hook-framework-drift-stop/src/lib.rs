@@ -36,14 +36,15 @@ struct Unfinished {
 
 /// True when a commit on origin/main that changed the file, authored at or after the write, holds the written text.
 fn write_landed(checkout: &str, relative: &str, write: &Written, host: Host) -> bool {
-    let Some(at_ms) = write.at_ms.filter(|_| !write.text.is_empty()) else { return false };
+    let written = write.text(&normal_path(&jspath::join(Style::native(), &[checkout, relative])));
+    let Some(at_ms) = write.at_ms.filter(|_| !written.is_empty()) else { return false };
     let git = |args: &[&str]| {
         let mut all = vec!["--no-optional-locks", "-C", checkout];
         all.extend_from_slice(args);
         safe_git(&all, host).text().to_string()
     };
     let commits = git(&["log", COMMITS_READ, "--format=%H %at", "origin/main", "--", relative]);
-    let wanted = write.text.replace("\r\n", "\n");
+    let wanted = written.replace("\r\n", "\n");
     commits.lines().filter_map(|row| row.split_once(' ')).any(|(sha, at)| {
         at.trim().parse::<i64>().is_ok_and(|at| at >= at_ms.div_euclid(MS_PER_SECOND))
             && git(&["cat-file", "blob", &format!("{sha}:{relative}")]).replace("\r\n", "\n").contains(&wanted)
@@ -126,7 +127,8 @@ impl Check for FrameworkDriftStop {
             return Ok(Answer::pass());
         }
         let found = lines(&list).join("\n");
-        if !first_sighting(&format!("framework-drift-stop-{}", session(call)), &found, &call.env) {
+        // Not recorded as held once the block can no longer arrive.
+        if call.time_is_up() || !first_sighting(&format!("framework-drift-stop-{}", session(call)), &found, &call.env) {
             return Ok(Answer::pass());
         }
         Ok(Answer::refuse(format!("{}\n{}", message(&found), exclude_footer(CHECK_ID, &call.transcript()))))

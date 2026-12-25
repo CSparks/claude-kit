@@ -66,6 +66,22 @@ fn uncommitted_and_unpushed_framework_work_is_held_as_the_javascript_holds_it() 
 }
 
 #[test]
+fn a_write_that_reached_the_framework_main_is_no_longer_the_sessions() {
+    let landed = stop_after(
+        |side| {
+            side.write("dev/rapid-game/src/a.rs", "fn a() { 2 }\n");
+            git(side, &["commit", "-q", "-am", "work"]);
+            git(side, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+            side.write("dev/rapid-game/src/a.rs", "fn a() { 9 }\n");
+        },
+        "dev/rapid-game/src/a.rs",
+    );
+    assert_eq!(landed.javascript.status, 0, "{:?}", landed.javascript);
+    agrees(&landed);
+    assert_eq!(landed.rust.status, 0, "{:?}", landed.rust);
+}
+
+#[test]
 fn a_session_that_wrote_no_framework_file_is_not_held() {
     let other = stop_after(|side| side.write("dev/rapid-game/src/a.rs", "fn a() { 2 }\n"), "repo/x.txt");
     assert_eq!(other.javascript.status, 0);

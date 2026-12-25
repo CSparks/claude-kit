@@ -21,6 +21,7 @@ fn a_prose_ask_is_held_as_the_javascript_holds_it() {
     assert_eq!(status(&[user("why is it slow?"), assistant("A lock. Let me know if that helps.")]), 0);
     assert_eq!(status(&[user("go"), tool("q", "AskUserQuestion", json!({ "questions": [] })), assistant("The rest is waiting on you.")]), 0);
     assert_eq!(status(&[user("go"), tool("s", "Skill", json!({ "skill": "superpowers:brainstorming" })), assistant("What do you want to be afraid of?")]), 0);
+    assert_eq!(status(&[user("go"), assistant("What do you want to be afraid of?")]), 2);
     assert_eq!(status(&[user("go"), assistant("The counter starts at zero.")]), 0);
 }
 

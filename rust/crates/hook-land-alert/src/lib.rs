@@ -177,6 +177,10 @@ impl Check for LandAlert {
         let listed: Vec<&str> = landed.iter().map(|c| c.sha.as_str()).collect();
         let listing = json!({ "alerted": marker, "listed": listed, "turnStartMs": turn.turn_start_ms, "at": call.clock.now_ms });
         let satisfied = has_landing && has_test && bugs.is_empty();
+        // Nothing is recorded as alerted once the alert can no longer arrive.
+        if call.time_is_up() {
+            return Ok(Answer::pass());
+        }
         if satisfied || bugs.is_empty() || !has_landing || !has_test {
             turns.write(&root, &listing, LAND_SLOT);
         }

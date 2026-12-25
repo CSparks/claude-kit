@@ -110,7 +110,8 @@ impl Check for ProseAskGate {
         if !field(call, "transcript_path").is_empty() && reached(call, &QUESTION_TOOLS) {
             return Ok(Answer::pass());
         }
-        if !first_sighting(&format!("prose-ask-{}", session(call)), &ask.sentence, &call.env) {
+        // Not recorded as held once the block can no longer arrive.
+        if call.time_is_up() || !first_sighting(&format!("prose-ask-{}", session(call)), &ask.sentence, &call.env) {
             return Ok(Answer::pass());
         }
         let filed = file(call, &ask, &root);

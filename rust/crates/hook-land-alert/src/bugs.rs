@@ -7,7 +7,8 @@ use kit_base::jstext;
 use kit_base::runner::{run_program, Program};
 use serde_json::{json, Value};
 
-const LIMIT_MS: u64 = 20_000;
+/// Left of the hook's own limit for what follows the lookup: a lookup that runs longer is given up, the alert still sent.
+const AFTER_LOOKUP: std::time::Duration = std::time::Duration::from_secs(3);
 const SCRIPT: &str = "let text = ''; for await (const chunk of process.stdin) text += chunk; const { url, root, shas } = JSON.parse(text); \
 const { pathToFileURL } = await import('node:url'); const { openBugsReaching } = await import(pathToFileURL(url).href); \
 process.stdout.write(JSON.stringify(openBugsReaching(root, shas)));";
@@ -30,7 +31,7 @@ pub fn open_bugs(call: &Call, root: &str, shas: &[&str]) -> Vec<OpenBug> {
         cwd: &call.cwd,
         env: &call.env,
         stdin: Some(input.as_bytes()),
-        limit_ms: Some(LIMIT_MS),
+        limit_ms: Some(u64::try_from(call.time_left().saturating_sub(AFTER_LOOKUP).as_millis()).unwrap_or(0).max(1)),
     });
     let listed = ran.succeeded().then(|| serde_json::from_slice::<Value>(&ran.stdout).ok()).flatten().unwrap_or_default();
     let text = |bug: &Value, key: &str| bug[key].as_str().unwrap_or("").to_string();

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use kit_base::iso_time::date_parse;
@@ -14,11 +14,12 @@ use serde_json::Value;
 const WRITE_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const MOST_FILES: usize = 4096;
 
-/// The latest write of a path: no time when any write of it carried none, no text when the record does not say.
+/// The latest write of a path: no time when any write of it carried none. Its text stays in the transcript, at the line
+/// that records it.
 #[derive(Clone, Debug, Default)]
 pub struct Written {
     pub at_ms: Option<i64>,
-    pub text: Arc<str>,
+    record: Option<(Arc<str>, u64)>,
 }
 
 pub type Writes = HashMap<String, Written>;
@@ -26,6 +27,46 @@ pub type Writes = HashMap<String, Written>;
 /// The form a path is compared in: absolute, forward slashes, lower case.
 pub fn normal_path(path: &str) -> String {
     jspath::resolve(Style::native(), "", &[path]).replace('\\', "/").to_lowercase()
+}
+
+/// Each written path of a transcript line with what was put there, "" when the record does not say.
+fn writes_of(line: &str) -> (Option<i64>, Vec<(String, String)>) {
+    let none = (None, Vec::new());
+    if !line.contains("\"file_path\"") && !line.contains("\"notebook_path\"") {
+        return none;
+    }
+    let Ok(entry) = serde_json::from_str::<Value>(line) else { return none };
+    if entry["type"] != "assistant" {
+        return none;
+    }
+    let mut found = Vec::new();
+    for block in entry["message"]["content"].as_array().into_iter().flatten() {
+        if block["type"] != "tool_use" || !block["name"].as_str().is_some_and(|name| WRITE_TOOLS.contains(&name)) {
+            continue;
+        }
+        let input = &block["input"];
+        let Some(path) = input["file_path"].as_str().or_else(|| input["notebook_path"].as_str()).filter(|p| !p.is_empty()) else { continue };
+        let last_edit = input["edits"].as_array().and_then(|edits| edits.last()).map(|edit| &edit["new_string"]);
+        let text = input["content"].as_str().or_else(|| input["new_string"].as_str()).or_else(|| last_edit.and_then(Value::as_str));
+        found.push((normal_path(path), text.unwrap_or("").to_string()));
+    }
+    (entry["timestamp"].as_str().and_then(|at| date_parse(at, 0)), found)
+}
+
+impl Written {
+    /// What the write put in `path` (its normal form), "" when that cannot be read.
+    pub fn text(&self, path: &str) -> String {
+        let read = || {
+            let (file, offset) = self.record.as_ref()?;
+            let mut open = File::open(&**file).ok()?;
+            open.seek(SeekFrom::Start(*offset)).ok()?;
+            let mut line = Vec::new();
+            BufReader::new(open).read_until(b'\n', &mut line).ok()?;
+            let (_, writes) = writes_of(&String::from_utf8_lossy(&line));
+            writes.into_iter().rev().find(|(written, _)| written == path).map(|(_, text)| text)
+        };
+        read().unwrap_or_default()
+    }
 }
 
 fn take(into: &mut Writes, path: String, write: Written) {
@@ -40,27 +81,6 @@ fn take(into: &mut Writes, path: String, write: Written) {
             }
         }
         _ => *held = Written::default(),
-    }
-}
-
-fn line_writes(line: &str, into: &mut Writes) {
-    if !line.contains("\"file_path\"") && !line.contains("\"notebook_path\"") {
-        return;
-    }
-    let Ok(entry) = serde_json::from_str::<Value>(line) else { return };
-    if entry["type"] != "assistant" {
-        return;
-    }
-    for block in entry["message"]["content"].as_array().into_iter().flatten() {
-        if block["type"] != "tool_use" || !block["name"].as_str().is_some_and(|name| WRITE_TOOLS.contains(&name)) {
-            continue;
-        }
-        let input = &block["input"];
-        let Some(path) = input["file_path"].as_str().or_else(|| input["notebook_path"].as_str()).filter(|p| !p.is_empty()) else { continue };
-        let last_edit = input["edits"].as_array().and_then(|edits| edits.last()).map(|edit| &edit["new_string"]);
-        let text = input["content"].as_str().or_else(|| input["new_string"].as_str()).or_else(|| last_edit.and_then(Value::as_str));
-        let at_ms = entry["timestamp"].as_str().and_then(|at| date_parse(at, 0));
-        take(into, normal_path(path), Written { at_ms, text: text.unwrap_or("").into() });
     }
 }
 
@@ -87,8 +107,15 @@ fn file_writes(file: &str) -> Arc<Writes> {
     let whole = new.iter().rposition(|&b| b == b'\n').map_or(0, |last| last + 1);
     if whole > 0 {
         let writes = Arc::make_mut(&mut kept.writes);
-        for line in String::from_utf8_lossy(&new[..whole]).split('\n') {
-            line_writes(line, writes);
+        let name: Arc<str> = file.into();
+        let mut offset = kept.offset;
+        for line in new[..whole].split_inclusive(|&b| b == b'\n') {
+            let (at_ms, found) = writes_of(&String::from_utf8_lossy(line));
+            for (path, text) in found {
+                let record = (!text.is_empty()).then(|| (name.clone(), offset));
+                take(writes, path, Written { at_ms, record });
+            }
+            offset += line.len() as u64;
         }
         kept.offset += whole as u64;
         let mut all = lock();

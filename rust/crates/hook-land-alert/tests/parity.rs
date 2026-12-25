@@ -4,6 +4,7 @@
 #[path = "../../hook-reply-rules/tests/stop_fixture/mod.rs"]
 mod stop_fixture;
 
+use hook_core::testing::TestCall;
 use hook_land_alert::CHECK;
 use hook_parity::Side;
 use serde_json::json;
@@ -27,6 +28,10 @@ fn agreed(rows: &[serde_json::Value]) -> i32 {
 
 /// A commit dated after the fixture's prompt.
 fn landed(side: &Side) {
+    committed(side, "2026-06-15T09:00:05Z");
+}
+
+fn committed(side: &Side, date: &str) {
     side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
     side.write("repo/src/a.rs", "fn a() {}\n");
     side.git(&["add", "-A"]);
@@ -35,8 +40,8 @@ fn landed(side: &Side) {
         .current_dir(&side.repo)
         .env_clear()
         .envs(side.env.iter())
-        .env("GIT_AUTHOR_DATE", "2026-06-15T09:00:05Z")
-        .env("GIT_COMMITTER_DATE", "2026-06-15T09:00:05Z")
+        .env("GIT_AUTHOR_DATE", date)
+        .env("GIT_COMMITTER_DATE", date)
         .status()
         .expect("git");
     assert!(dated.success());
@@ -52,6 +57,28 @@ fn a_landing_is_reported_as_the_javascript_reports_it() {
 fn a_turn_without_a_commit_says_nothing() {
     let quiet = stop_fixture::agree_in(CHECK, &[user("go"), assistant("Nothing changed.")], json!({}), |side| side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n"));
     assert_eq!(quiet.javascript.status, 0);
+}
+
+fn call(side: &Side) -> TestCall {
+    let payload = json!({ "hook_event_name": "Stop", "session_id": "s", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir) });
+    side.env.iter().fold(TestCall::new(payload).cwd(&side.repo), |call, (name, value)| call.env(name, value))
+}
+
+#[test]
+fn a_commit_older_than_the_prompt_starts_no_git() {
+    let side = Side::new("older");
+    side.write("t.jsonl", &jsonl(&[user("go"), assistant("Nothing changed.")]));
+    committed(&side, "2026-06-14T09:00:00Z");
+    call(&side).assert_within(CHECK, CHECK.budget()).expect("no program");
+}
+
+#[test]
+fn one_landing_is_alerted_once() {
+    let side = Side::new("once");
+    side.write("t.jsonl", &jsonl(&[user("go"), assistant("The counter works.")]));
+    landed(&side);
+    assert!(call(&side).run(CHECK).expect("a verdict").is_refusal());
+    assert!(!call(&side).run(CHECK).expect("a verdict").is_refusal());
 }
 
 #[test]
