@@ -39,6 +39,25 @@ fn a_call_out_of_time_is_held_at_the_commit_until_its_comparison_is_done() {
     assert!(turns.read_slots(&repo.root(), "hwsnap-").is_empty());
 }
 
+/// The service that saw the call begin has ended: this process never heard of it.
+#[test]
+fn a_call_that_outlived_its_service_is_held_at_the_commit() {
+    let repo = Repo::new();
+    repo.write("src/a.mjs", NEW);
+    credited(&repo);
+    let after = |command| CHECK.run(&repo.event("PostToolUse", "S1", command, command)).unwrap().context.unwrap_or_default();
+    assert_eq!(after("cat src/a.mjs"), "", "it only read");
+    assert!(!holds(&repo));
+    assert!(after(COMMAND).contains("the hook service started while it ran"));
+    assert!(holds(&repo));
+    assert!(hook_shell_writes_credits_nothing(&repo));
+}
+
+/// Another hook of the same event compares nothing either.
+fn hook_shell_writes_credits_nothing(repo: &Repo) -> bool {
+    tree_changes::after(&repo.event("PostToolUse", "S1", COMMAND, COMMAND)).unwrap().is_none()
+}
+
 #[test]
 fn a_comparison_that_ends_before_the_limit_is_settled_or_finds_nothing_leaves_no_hold() {
     let repo = Repo::new();

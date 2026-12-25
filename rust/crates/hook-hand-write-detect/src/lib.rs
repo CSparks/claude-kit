@@ -20,6 +20,8 @@ const LEGACY: &str = "legacy-freeze";
 const STORE: &str = "store-shell-write";
 const REGISTRY: &str = "registry-write";
 const SHOWN_MAX: usize = 10;
+const LOST: &str = "The files this shell call changed cannot be told: the hook service started while it ran (check-id source-shell-write).";
+const HELD: &str = "a commit is refused that holds a source file changed since the call began and not saved by an Edit or Write.";
 
 pub struct HandWriteDetect;
 
@@ -121,7 +123,10 @@ impl Check for HandWriteDetect {
         let changes = tree_changes::after(call).inspect_err(|_| {
             tree_changes::leave_unjudged(call);
         })?;
-        let Some(changes) = changes else { return Ok(Answer::pass()) };
+        let Some(changes) = changes else {
+            let lost = tree_changes::leave_lost(call);
+            return Ok(if lost { Answer::pass().context(format!("{LOST} {HELD}")) } else { Answer::pass() });
+        };
         let found = findings(&changes, call);
         hold(call, &changes, &found);
         tree_changes::judged(call);
@@ -137,11 +142,7 @@ impl Check for HandWriteDetect {
             tree_changes::before_is_late(call);
             return Answer::pass();
         }
-        let held = if tree_changes::leave_unjudged(call) {
-            " Until they are, a commit is refused that holds a source file no Edit or Write saved since."
-        } else {
-            ""
-        };
+        let held = if tree_changes::leave_unjudged(call) { format!(" Until they are: {HELD}") } else { String::new() };
         Answer::pass().context(format!("The files this shell call changed were not compared yet: the check ran out of time or crashed (check-id {SOURCE}).{held}"))
     }
 

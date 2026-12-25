@@ -123,10 +123,11 @@ fn what_a_moved_head_brought_in_from_others_is_not_named() {
 #[test]
 fn an_interrupted_call_ends_when_its_agent_starts_the_next_one() {
     let repo = Repo::new();
-    repo.start(CHECK, "S2", "cargo fmt");
+    // A session of its own: a call another test starts in the same session would end this one.
+    repo.start(CHECK, "FMT", "cargo fmt");
     std::thread::sleep(std::time::Duration::from_millis(60));
     assert_eq!(told(&repo, "node scratch.js", || repo.write("src/a.mjs", NEW)), "", "the formatter may still run");
-    repo.start(CHECK, "S2", "cargo build");
+    repo.start(CHECK, "FMT", "cargo build");
     std::thread::sleep(std::time::Duration::from_millis(60));
     assert!(told(&repo, "node scratch.js", || repo.write("src/b.mjs", NEW)).contains("src/b.mjs"));
 }

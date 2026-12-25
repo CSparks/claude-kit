@@ -33,15 +33,24 @@ pub use leads::Kind;
 
 /// Notes the call and lists its repo. Every hook of the event may ask; the first one does the work.
 pub fn before(call: &Call) {
-    if let Some(running) = calls::begin(call) {
+    if let Some(running) = calls::begin(call, false) {
         running.list(&call.env);
     }
 }
 
 /// What the call changed: `None` when nothing was noted before it (it only reads, has no repo and names no registry, or
-/// the service started during it), an error when git could not answer.
+/// is one for [`leave_lost`]), an error when git could not answer.
 pub fn after(call: &Call) -> Result<Option<Arc<Changes>>, String> {
-    calls::end(call).map(|running| running.changes(call)).transpose()
+    calls::end(call).filter(|running| !running.lost).map(|running| running.changes(call)).transpose()
+}
+
+/// [`leave_unjudged`] for a call that ended here and began under another service, or under none: the records are in
+/// memory. False for a call that was noted.
+pub fn leave_lost(call: &Call) -> bool {
+    calls::known(call).is_none() && calls::begin(call, true).is_some() && {
+        calls::end(call);
+        leave_unjudged(call)
+    }
 }
 
 /// The call went on before its listing was done: only the times of its files tell what it changed.

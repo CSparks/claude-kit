@@ -47,7 +47,10 @@ pub(crate) struct Running {
     pub dir: String,
     pub kind: Kind,
     pub command: String,
+    /// The earliest it can have begun, when it is lost.
     pub start_ms: i64,
+    /// Nothing was noted before it.
+    pub lost: bool,
     /// It goes on after its Post.
     background: bool,
     end_ms: OnceLock<i64>,
@@ -143,8 +146,9 @@ pub(crate) fn in_powershell(call: &Call) -> bool {
     call.payload.tool_name().eq_ignore_ascii_case("powershell")
 }
 
-/// The record of the call, made on the first ask. `None` for a call that has nothing to compare.
-pub(crate) fn begin(call: &Call) -> Option<Arc<Running>> {
+/// The record of the call, made on the first ask. `None` for a call that has nothing to compare. One that is `lost` ran
+/// already, and nobody noted when it began.
+pub(crate) fn begin(call: &Call, lost: bool) -> Option<Arc<Running>> {
     if call.payload.session_id().is_empty() {
         return None;
     }
@@ -163,7 +167,8 @@ pub(crate) fn begin(call: &Call) -> Option<Arc<Running>> {
         dir: jspath::slashed(dir),
         kind,
         command: command.to_string(),
-        start_ms: call.clock.now_ms,
+        start_ms: call.clock.now_ms - if lost { LONGEST_CALL_MS } else { 0 },
+        lost,
         background: call.payload.tool_input().get("run_in_background").is_some_and(|flag| flag == true),
         end_ms: OnceLock::new(),
         registry: registry_path(&call.env),
