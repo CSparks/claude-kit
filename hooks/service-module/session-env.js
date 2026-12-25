@@ -39,6 +39,8 @@ export async function sessionEnv($) {
     CLAUDE_KIT_LADDER_ROOT: $.env.get('CLAUDE_KIT_LADDER_ROOT'),
     CLAUDE_KIT_LIVE: $.env.get('CLAUDE_KIT_LIVE'),
     CLAUDE_KIT_LIVE_TREE_MINUTES: $.env.get('CLAUDE_KIT_LIVE_TREE_MINUTES'),
+    CLAUDE_AGENT: $.env.get('CLAUDE_AGENT'),
+    KIT_AGENT: $.env.get('KIT_AGENT'),
     CLAUDE_KIT_NOW: $.env.get('CLAUDE_KIT_NOW'),
     CLAUDE_KIT_OWN_OWNERS: $.env.get('CLAUDE_KIT_OWN_OWNERS'),
     CLAUDE_KIT_PHYSICAL_CORES: $.env.get('CLAUDE_KIT_PHYSICAL_CORES'),

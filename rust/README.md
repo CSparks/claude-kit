@@ -98,11 +98,20 @@ others do its work gets one in `REPLACED`, with the tools it leaves to them; it 
 
 `npm run publish:runtime` builds `hook-service` and `kit-sync-data` in release from the export of HEAD and puts them in the
 copy's `bin/`; with either missing, `current` does not move. Nor does it when the export's `hooks/hooks.json` does not load
-the service's module in `modules`, or names a file the export does not hold (`scripts/publish-wiring.mjs`). A running service sees at its next check (60 s) that `current`
-names another copy, drops its lease, starts that copy's program and ends; until the new one answers, each event goes to the
-JavaScript hooks. `npm run publish:back` returns `current` to the copy it left (again: forward), and the service follows. A
-copy from before the service holds no program: the service ends and the JavaScript hooks answer. The file `off` in
-`~/.claude/claude-kit-hook-service` stops the service without moving `current`.
+the service's module in `modules`, or names a file the export does not hold (`scripts/publish-wiring.mjs`).
+
+A publish, `npm run publish:back` (`current` returns to the copy it left; again: forward) and `npm run service:restart` (no publish) then put
+a service of the copy `current` names in the place of the running one and print which one answers. There is no gap: the new one opens a port
+of its own, answers one event of each kind, opens the database and only then takes the lease in one step. The old one goes on for eleven
+minutes for the calls that began with it, and ends. A new one that crashes, hangs or fails that check changes nothing: the old one answers,
+each session is told once, the command ends with exit code 1, and that copy is not tried again for an hour unless asked for. A copy from
+before the service holds no program, so the running service stays. Without the command a running service looks at `current` every 60 s.
+
+One machine starts at most 5 services a minute and 12 an hour, counted in `starts/` of the service's folder (`hook-service/src/starts.rs`).
+An event that reaches no service is answered by one run of `hook-service --answer`; each is a line in `fallbacks.jsonl` there. The file `off`
+in `~/.claude/claude-kit-hook-service` stops the service without moving `current`: each event then starts that one program.
+
+A session loads `hooks.json` and `hooks/service-module` once, so a change there needs a new session; a change of any hook does not.
 
 ## What the hooks cost
 

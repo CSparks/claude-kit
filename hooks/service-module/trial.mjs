@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds a copy of the plugin in which the hook service answers the events of served.json, to try with
+// Builds a copy of the plugin in which the hook service answers the events of `ANSWERED`, to try with
 // `claude --plugin-dir <folder>`: it replaces the installed plugin of the same name in that session only.
 //
 //   node hooks/service-module/trial.mjs <folder> <built hook-service program>
@@ -15,14 +15,17 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ARCHIVE_MAX_BYTES = 1 << 30;
 const MODULE = './service-module/module.js';
 const GUARD = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/service-module/loaded.mjs"';
+const LAUNCHER = 'compat-run.mjs"';
 const INDENT = 2;
 
-/** The wiring with each served line taken out, the module in its place and the command that confirms it loaded. */
-export function withModule(wiring, served) {
-  const isServed = (event, matcher, command) => served.some((row) => (
-    row.event === event && row.matcher === (matcher ?? '') && command.endsWith(`compat-run.mjs" ${[row.script, ...row.args].join(' ')}`)));
+/** The groups of hooks.json whose events the module sends to the service, which knows their hooks. */
+export const ANSWERED = [{ event: 'PreToolUse', matcher: 'Workflow' }, { event: 'SubagentStart', matcher: '' }];
+
+/** The wiring with the module in the place of the lines it answers for, and the command that confirms it loaded. */
+export function withModule(wiring) {
+  const isAnswered = (event, matcher = '') => ANSWERED.some((row) => row.event === event && row.matcher === matcher);
   const events = Object.entries(wiring.hooks).map(([event, groups]) => {
-    const kept = groups.map((group) => ({ ...group, hooks: group.hooks.filter((line) => !isServed(event, group.matcher, line.command)) }));
+    const kept = groups.map((group) => (isAnswered(event, group.matcher) ? { ...group, hooks: group.hooks.filter((line) => !line.command.includes(LAUNCHER)) } : group));
     return [event, kept.filter((group) => group.hooks.length)];
   });
   const hooks = Object.fromEntries(events.filter(([, groups]) => groups.length));
@@ -36,8 +39,7 @@ function build(folder, program) {
   execFileSync('tar', ['-x'], { cwd: folder, input: tar });
   copyFileSync(program, join(folder, 'bin', basename(program)));
   const file = join(folder, 'hooks', 'hooks.json');
-  const served = JSON.parse(readFileSync(join(folder, 'hooks', 'service-module', 'served.json'), 'utf8'));
-  writeFileSync(file, `${JSON.stringify(withModule(JSON.parse(readFileSync(file, 'utf8')), served), null, INDENT)}\n`);
+  writeFileSync(file, `${JSON.stringify(withModule(JSON.parse(readFileSync(file, 'utf8'))), null, INDENT)}\n`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

@@ -1,4 +1,0 @@
-[
-  { "event": "PreToolUse", "matcher": "Workflow", "script": "workflow-gate.mjs", "args": [] },
-  { "event": "SubagentStart", "matcher": "", "script": "subagent-gate-guide.mjs", "args": [] }
-]

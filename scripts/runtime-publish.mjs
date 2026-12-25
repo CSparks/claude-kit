@@ -14,7 +14,7 @@
 // <runtime>/current -> <sha> (junction), <runtime>/previous (the sha it left), <runtime>/cache (the shared query cache,
 // linked in as <sha>/.cache), <runtime>/cargo-target (the programs' reused build folder), node_modules linked from the
 // repo when present. `current` moves only after the export is complete, holds every program and passes publish-wiring.mjs.
-// A running hook service of another copy hands over within its check interval (rust/crates/hook-service/src/lifetime.rs).
+// Once `current` moved, the hook service of that copy takes over from a running one (publish-service.mjs); exit 1 when it could not.
 
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, renameSync, symlinkSync, realpathSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -30,6 +30,7 @@ import { CHILD_OPTIONS, gitOrThrow, stopProcessesUnder, sweepScratch, withPublis
 import { claimFollowup, finishFollowup, followupFiles, readFollowup } from './publish-followup.mjs';
 import { followupSuite } from './publish-suite.mjs';
 import { buildPrograms, missingPrograms } from './publish-programs.mjs';
+import { report, tellService } from './publish-service.mjs';
 import { wiringFaults } from './publish-wiring.mjs';
 
 const PUBLISH_SCRIPT = 'publish:runtime';
@@ -191,11 +192,15 @@ export function goBack(runtimeRoot = defaultRuntimeRoot()) {
 
 const SELF = fileURLToPath(import.meta.url);
 
+/** The machine's service serves its own runtime folder, never one named by `--runtime`. */
+const tell = (runtimeRoot, current) => { if (resolve(runtimeRoot) === resolve(defaultRuntimeRoot())) report(tellService(current)); };
+
 // A publish moves the runtime and runs no tests (KIT-D162): the machine is shared, so a commit or publish never waits on
 // a test run. `--followup` stays as an explicit, maintainer-started test run of an export.
 function publishMain(repo, runtimeRoot, keep) {
   const r = guardedPublish({ repo, runtimeRoot, keep, installed: installedPlugin() });
   process.stdout.write(`runtime: ${r.sha} -> ${r.current}\nrun kit scripts from ${r.current}/scripts/ (q.mjs, t.mjs, cap.mjs)\n`);
+  tell(runtimeRoot, r.current);
 }
 
 /** Publish unless the plugin cache would keep stale agent/skill/command text or the manifests disagree on the version: then throw before `current` moves (KIT-T1071). */
@@ -234,6 +239,7 @@ if (isMain(import.meta.url)) {
     if (back) {
       const r = goBack(runtimeRoot);
       process.stdout.write(`runtime: back to ${r.sha} -> ${r.current}\n`);
+      tell(runtimeRoot, r.current);
     } else if (followup) followupMain(repo, runtimeRoot, arg('--followup')?.startsWith('--') ? undefined : arg('--followup'));
     else publishMain(repo, runtimeRoot, Number(arg('--keep')) || DEFAULT_KEEP);
   } catch (e) {

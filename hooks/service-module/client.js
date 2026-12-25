@@ -1,82 +1,212 @@
-// Asks the hook service, or the JavaScript hooks when it does not answer.
+// Asks the hook service, or has its program answer the one event when no service can.
 //
-//   ask($, payload) -> { status, stdout, stderr }    what the event's hook lines would have ended with
+//   ask($, payload) -> { answer: { status, stdout, stderr }, notices }    what the event's hook lines would have ended with
 //
-// It throws only when neither answered; a gate refuses then.
+// A slow service is waited for. A dead one is started again by one event of the whole machine; the others wait for it. An event
+// that still reaches none starts one program, never more, which counts itself (rust/crates/hook-service/src/once.rs). `ask`
+// throws only when that program gave no answer either; a gate refuses then.
 
 import { opened } from './proof.js'
 import { sessionEnv } from './session-env.js'
 
 const DIR_NAME = 'claude-kit-hook-service'
 const HTTP_OK = 200
+/** The service is ending: another one has its lease or is about to. */
+const LEAVING = 503
 /** Above the longest limit of a hook: the service ends its own checks before this. */
 const SERVICE_WAIT_MS = 300_000
-const HEALTH_WAIT_MS = 2_000
-const FALLBACK_WAIT_MS = 300_000
-const START_AGAIN_MS = 60_000
+/** A dead service is known at once, as its port takes no connection; this one is for a machine under load. */
+const HEALTH_WAIT_MS = 30_000
+/** A sleep counts against the 10 s a hook has, a request does not. */
+const START_WAIT_MS = 7_000
+const LOOK_EVERY_MS = 100
+/** Who took the start in hand is given up after this. */
+const CLAIM_MS = 60_000
+/** Services one event may ask in turn: the one it knew, its successor and one more. */
+const MOST_SERVICES = 3
+const MOST_CALLS_KEPT = 1_000
 
-let startedAt = 0
+/** The service that saw the start of a call, by the call's id: only that one can compare the end with it. */
+const startedWith = new Map()
+/** What each session was told. */
+const told = new Set()
+
+class Unanswered extends Error {
+  /** `isGone`: nobody serves there, so another service is looked for. */
+  constructor(why, isGone) {
+    super(why)
+    this.isGone = isGone
+  }
+}
+
+async function kitHome($) {
+  return (await $.env.get('CLAUDE_HOME')) || `${(await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))}/.claude`
+}
 
 /** The service's folder, as rust/crates/hook-service/src/lease.rs finds it. */
 export async function serviceDir($) {
-  const named = await $.env.get('CLAUDE_KIT_HOOK_SERVICE_DIR')
-  if (named) return named
-  const home = (await $.env.get('CLAUDE_HOME')) || `${(await $.env.get('USERPROFILE')) || (await $.env.get('HOME'))}/.claude`
-  return `${home}/${DIR_NAME}`
+  return (await $.env.get('CLAUDE_KIT_HOOK_SERVICE_DIR')) || `${await kitHome($)}/${DIR_NAME}`
+}
+
+/** The folder of this session's service. One that runs a working checkout has its own: neither serves the other's sessions. */
+async function placeOf($) {
+  const shared = await serviceDir($)
+  const isLive = (await $.env.get('CLAUDE_KIT_LIVE')) === '1'
+  return { shared, isLive, dir: isLive ? `${shared}/checkout-${$.plugin.root.replace(/[^A-Za-z0-9]+/g, '-')}` : shared }
+}
+
+async function programIn($, root) {
+  for (const name of ['hook-service.exe', 'hook-service']) {
+    if (await $.fs.exists(`${root}/bin/${name}`)) return `${root}/bin/${name}`
+  }
+  return undefined
+}
+
+/** The command of the program: of the published copy, or of this plugin's folder while its working tree is live. */
+async function command($, { isLive }) {
+  const named = await $.env.get('CLAUDE_KIT_HOOK_SERVICE_PROGRAM')
+  const runtime = (await $.env.get('CLAUDE_KIT_RUNTIME')) || `${await kitHome($)}/claude-kit-runtime`
+  const current = isLive ? undefined : await $.fs.stat(`${runtime}/current`, { resolve: true }).catch(() => undefined)
+  for (const root of [current?.realPath, $.plugin.root].filter(Boolean)) {
+    const program = named || (await programIn($, root))
+    if (program) return [program, '--root', root]
+  }
+  throw new Error('no kit folder holds the hook service')
+}
+
+async function run($, place, mode, options) {
+  const env = { ...(await $.process.hookEnv()), CLAUDE_KIT_HOOK_SERVICE_DIR: place.dir }
+  return $.process.run([...(await command($, place)), mode], { ...options, env, timeoutMs: SERVICE_WAIT_MS })
+}
+
+async function leaseOf($, { dir }) {
+  return JSON.parse(await $.fs.read(`${dir}/service.json`).catch(() => 'null'))
 }
 
 /** One proved answer of the service the lease names. */
 async function request($, lease, path, { headers = {}, ...options }) {
   const nonce = crypto.randomUUID()
-  const { status, text } = await $.http.fetch(`http://127.0.0.1:${lease.port}${path}`, { ...options, headers: { ...headers, 'x-kit-nonce': nonce } })
-  if (status !== HTTP_OK) throw new Error(`the hook service answered ${status}`)
-  return opened(lease.token, nonce, text)
+  const asked = $.http.fetch(`http://127.0.0.1:${lease.port}${path}`, { ...options, headers: { ...headers, 'x-kit-nonce': nonce } })
+  const { status, text } = await asked.catch(error => { throw new Unanswered(`no answer: ${error?.message ?? error}`, true) })
+  if (status !== HTTP_OK) throw new Unanswered(`the hook service answered ${status}`, status === LEAVING)
+  return opened(lease.token, nonce, text).catch(error => { throw new Unanswered(error.message, true) })
 }
 
-async function askService($, dir, payload) {
-  const lease = JSON.parse(await $.fs.read(`${dir}/service.json`))
+async function isWell($, lease) {
+  return request($, lease, '/health', { method: 'GET', timeoutMs: HEALTH_WAIT_MS })
+}
+
+async function askService($, lease, event, body) {
   // The port may be another program's by now: the token and the event go out once it has proved itself.
-  await request($, lease, '/health', { method: 'GET', timeoutMs: HEALTH_WAIT_MS })
-  const answer = await request($, lease, `/event/${payload.hook_event_name}`, {
+  await isWell($, lease)
+  const answer = await request($, lease, `/event/${event}`, {
     method: 'POST',
     headers: { 'x-kit-token': lease.token, 'content-type': 'application/json' },
-    body: JSON.stringify({ payload, env: await sessionEnv($), cwd: payload.cwd }),
+    body: JSON.stringify(body),
     timeoutMs: SERVICE_WAIT_MS,
   })
-  if (!Number.isInteger(answer.status)) throw new Error('the hook service gave no status')
+  if (!Number.isInteger(answer.status)) throw new Unanswered('the hook service gave no status', false)
   return answer
 }
 
-const script = (root, name) => ['node', `${root}/hooks/service-module/${name}`]
+/** Takes the start in hand, for the whole machine: `{ isMine, age }`. The service removes the claim once it serves. */
+async function claimStart($, { dir }) {
+  const file = `${dir}/start.claim`
+  const take = async () => (await $.fs.write(file, '', { ifVersion: 0 })).isSet
+  if (await take()) return { isMine: true }
+  const held = await $.fs.stat(file).catch(() => undefined)
+  const age = held ? (await $.clock.now()) - held.mtimeMs : 0
+  if (age < CLAIM_MS) return { isMine: false, age }
+  await $.fs.remove(file, { ifVersion: held.version }).catch(() => undefined)
+  return { isMine: await take(), age: 0 }
+}
 
-/** Starts the service, unless one answers. */
+/** Another lease than the one of `failed`, as soon as there is one; or `{ start: true }` when this event is to start it. */
+async function successor($, place, failed, waited) {
+  const other = async () => {
+    const lease = await leaseOf($, place)
+    return lease && lease.token !== failed?.token ? { lease } : undefined
+  }
+  for (;;) {
+    const found = await other()
+    if (found) return found
+    const claim = await claimStart($, place)
+    if (claim.isMine) {
+      // A service that came up between the look and the claim had removed the claim before.
+      const late = await other()
+      if (late) await $.fs.remove(`${place.dir}/start.claim`).catch(() => undefined)
+      return late ?? { start: true }
+    }
+    const now = await $.clock.now()
+    waited.until ??= now + START_WAIT_MS
+    if (claim.age > START_WAIT_MS || now >= waited.until) return {}
+    await $.clock.sleep(LOOK_EVERY_MS)
+  }
+}
+
+/** Starts the service, unless one answers or another session is starting it. */
 export async function startService($) {
-  startedAt = Date.now()
-  await $.process.run(script($.plugin.root, 'start.mjs'), { env: await $.process.hookEnv() }).catch(() => undefined)
+  const place = await placeOf($)
+  if (await $.fs.exists(`${place.shared}/off`)) return
+  const lease = await leaseOf($, place)
+  if (lease && (await isWell($, lease).then(() => true, () => false))) return
+  if ((await claimStart($, place)).isMine) await run($, place, '--start')
 }
 
-/** Starts it again when it stopped answering, at most once in a while; a later event reaches it. */
-async function startAgain($) {
-  if (Date.now() - startedAt >= START_AGAIN_MS) await startService($)
-}
-
-async function askFallback($, payload) {
-  const ran = await $.process.run(script($.plugin.root, 'fallback.mjs'), {
-    stdin: JSON.stringify(payload),
-    env: await $.process.hookEnv(),
-    timeoutMs: FALLBACK_WAIT_MS,
-  })
+async function askProgram($, place, body, why, start) {
+  const ran = await run($, place, '--answer', { stdin: JSON.stringify({ ...body, why, start }) })
+  if (ran.exitCode !== 0) throw new Error(String(ran.stderr).trim() || `the program ended with ${ran.exitCode}`)
   return JSON.parse(ran.stdout)
 }
 
+/** Those of `texts` this session was not told before. */
+function untold(session, texts) {
+  const news = texts.filter(text => text && !told.has(`${session} ${text}`))
+  news.forEach(text => told.add(`${session} ${text}`))
+  return news
+}
+
+const withoutService = ({ dir }) =>
+  `hook service: none answers, so each event starts a program of its own until one does. The checks still run. Why is in ${dir}/fallbacks.jsonl; if this repeats, report it as a kit bug.`
+
+/** The lease to ask first. The end of a call goes where its start went. */
+async function firstLease($, place, { hook_event_name, tool_use_id }) {
+  const known = hook_event_name.startsWith('PostToolUse') ? startedWith.get(tool_use_id) : undefined
+  if (known) startedWith.delete(tool_use_id)
+  return known ?? leaseOf($, place)
+}
+
+function keepStart({ hook_event_name, tool_use_id }, lease) {
+  if (hook_event_name !== 'PreToolUse' || !tool_use_id) return
+  if (startedWith.size >= MOST_CALLS_KEPT) startedWith.clear()
+  startedWith.set(tool_use_id, lease)
+}
+
 export async function ask($, payload) {
-  const dir = await serviceDir($)
-  if (await $.fs.exists(`${dir}/off`)) return askFallback($, payload)
-  try {
-    return await askService($, dir, payload)
-  } catch {
-    // Not awaited: the call is not held up by a start.
-    void startAgain($).catch(() => undefined)
-    return askFallback($, payload)
+  const place = await placeOf($)
+  const body = { payload, env: await sessionEnv($), cwd: payload.cwd }
+  let next = {}
+  let why = 'it is switched off'
+  if (!(await $.fs.exists(`${place.shared}/off`))) {
+    why = 'there is no service'
+    const waited = {}
+    next = { lease: await firstLease($, place, payload) }
+    for (let asked = 0; asked < MOST_SERVICES; asked += 1) {
+      const { lease } = next
+      try {
+        if (lease) {
+          const answer = await askService($, lease, payload.hook_event_name, body)
+          keepStart(payload, lease)
+          return { answer, notices: untold(payload.session_id, [lease.notice]) }
+        }
+      } catch (error) {
+        why = String(error?.message ?? error)
+        if (!error?.isGone) break
+      }
+      next = await successor($, place, lease, waited)
+      if (!next.lease) break
+    }
   }
+  const answer = await askProgram($, place, body, why, Boolean(next.start))
+  return { answer, notices: untold(payload.session_id, [withoutService(place), answer.notice]) }
 }
