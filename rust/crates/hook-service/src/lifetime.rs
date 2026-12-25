@@ -19,6 +19,11 @@ pub struct Timing {
     /// How long no Claude process has to be seen before it ends.
     pub gone: Duration,
     pub check: Duration,
+    /// How long another service may take to prove itself and take over.
+    pub swap: Duration,
+    /// How long a replaced service goes on for the calls that began with it: what a hook keeps from before a shell command
+    /// is in its memory, and a foreground command runs ten minutes at most.
+    pub linger: Duration,
 }
 
 impl Timing {
@@ -26,7 +31,13 @@ impl Timing {
         let time = |name: &str, seconds: u64| {
             env.get(name).and_then(|text| text.parse().ok()).map_or(Duration::from_secs(seconds), Duration::from_millis)
         };
-        Timing { idle: time("KIT_HOOKS_IDLE_MS", 600), gone: time("KIT_HOOKS_GONE_MS", 600), check: time("KIT_HOOKS_CHECK_MS", 60) }
+        Timing {
+            idle: time("KIT_HOOKS_IDLE_MS", 600),
+            gone: time("KIT_HOOKS_GONE_MS", 600),
+            check: time("KIT_HOOKS_CHECK_MS", 60),
+            swap: time("KIT_HOOKS_SWAP_MS", 90),
+            linger: time("KIT_HOOKS_LINGER_MS", 660),
+        }
     }
 }
 
@@ -119,7 +130,8 @@ mod tests {
     use super::*;
     use hook_core::testing::TempDir;
 
-    const TIMING: Timing = Timing { idle: Duration::from_secs(10), gone: Duration::from_secs(10), check: Duration::from_secs(1) };
+    const TIMING: Timing =
+        Timing { idle: Duration::from_secs(10), gone: Duration::from_secs(10), check: Duration::from_secs(1), swap: Duration::ZERO, linger: Duration::ZERO };
 
     fn facts(quiet: u64, claude_runs: &dyn Fn() -> bool) -> Facts<'_> {
         Facts { off: false, newer: None, root: "/kit", abandoned: 0, quiet_for: Duration::from_secs(quiet), claude_runs }

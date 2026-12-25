@@ -4,12 +4,14 @@
 //! ```text
 //! hook-service --root <kit folder>            run until no session needs it
 //! hook-service --root <kit folder> --start    start one in the background unless one answers, and wait for it
+//! hook-service --root <kit folder> --restart  put a fresh one in the place of the running one, with no gap, and name it
+//! hook-service --root <kit folder> --answer   answer the one event on standard input, without a service
 //! hook-service --times                        print what every hook cost and how often it ran
 //! ```
 //!
 //! `POST /event/<name>` takes `{ payload, env, cwd }` and gives `{ status, stdout, stderr }`, what the event's hook lines
-//! would have ended with, in the form of [`proof`]. Any other answer means nothing judged the event and the client has the
-//! JavaScript hooks do it. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
+//! would have ended with, in the form of [`proof`]. Any other answer means nothing judged the event and the client starts
+//! one program with `--answer`. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
 
 pub mod event;
 pub mod excess;
@@ -19,11 +21,14 @@ pub mod http;
 pub mod lease;
 pub mod lifetime;
 pub mod meter;
+pub mod once;
 #[cfg(windows)]
 mod processes;
 pub mod proof;
 pub mod resident;
+mod self_check;
 pub mod server;
 pub mod session_env;
 pub mod start;
+mod starts;
 pub mod times;

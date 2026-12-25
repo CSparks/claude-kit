@@ -1,7 +1,7 @@
 //! Starting a program that outlives its starter.
 
 use std::io;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use crate::Env;
 
@@ -20,8 +20,13 @@ fn keep_own_pipes() {
 
 /// Runs `program --root <root>` in `root` in the background, with no window, no pipes and no tie to this process.
 pub fn spawn_detached(program: &str, root: &str, env: &Env) -> io::Result<()> {
+    spawn_watched(program, root, &[], env).map(drop)
+}
+
+/// The same with more arguments, for a starter that looks whether the program ended and may end it.
+pub fn spawn_watched(program: &str, root: &str, more: &[&str], env: &Env) -> io::Result<Child> {
     let mut command = Command::new(program);
-    command.args(["--root", root]).current_dir(root).env_clear().envs(env.iter());
+    command.args(["--root", root]).args(more).current_dir(root).env_clear().envs(env.iter());
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -33,5 +38,5 @@ pub fn spawn_detached(program: &str, root: &str, env: &Env) -> io::Result<()> {
     }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    command.spawn().map(drop)
+    command.spawn()
 }

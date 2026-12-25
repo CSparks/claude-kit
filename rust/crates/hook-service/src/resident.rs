@@ -1,4 +1,5 @@
-//! One service from its start to its end.
+//! One service from its start to its end. A service is replaced without a gap: the new one proves itself on a port nobody
+//! knows, then takes the lease in one step; the old one goes on for the calls that began with it, and ends.
 
 use std::io;
 use std::net::TcpListener;
@@ -7,80 +8,156 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use hook_core::Runner;
-use kit_base::detached::spawn_detached;
 use kit_base::{jspath, Env};
 
 use crate::event::Host;
 use crate::hooks::ported;
-use crate::lease::{Lease, Place};
+use crate::lease::{Lease, Place, Starting};
 use crate::lifetime::{claude_runs, newer_runtime, program_in, Facts, Step, Timing, Watch};
 use crate::meter::Meter;
 use crate::proof;
+use crate::self_check;
 use crate::server::Server;
+use crate::start::swap;
 
 /// How long open requests may take to end before the process does.
 const DRAIN_TIME: Duration = Duration::from_secs(150);
 const DRAIN_LOOK: Duration = Duration::from_millis(20);
+/// How often it looks whether another service took the lease.
+const LEASE_LOOK: Duration = Duration::from_secs(1);
+/// A lease can be unreadable for a moment while it is replaced.
+const MOST_LOOKS_WITHOUT: u32 = 5;
+const LOCK_LOOK: Duration = Duration::from_millis(50);
 
-fn drain(server: &Server) {
-    let started = Instant::now();
-    while server.leave() > 0 && started.elapsed() < DRAIN_TIME {
-        thread::sleep(DRAIN_LOOK);
+struct Service<'a> {
+    place: Place,
+    env: &'a Env,
+    root: String,
+    lease: Lease,
+    server: Arc<Server>,
+    timing: Timing,
+}
+
+impl Service<'_> {
+    /// Opens a port and answers on it. Nobody knows it before the lease is written.
+    fn open<'a>(place: Place, root: String, env: &'a Env) -> io::Result<Service<'a>> {
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let port = listener.local_addr()?.port();
+        let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root: root.clone() };
+        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter: Meter::new(place.times()) };
+        let server = Server::new(host, lease.token.clone(), port);
+        let accepting = Arc::clone(&server);
+        thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(listener))?;
+        Ok(Service { place, env, root, lease, server, timing: Timing::of(env) })
+    }
+
+    /// True when another service has the lease, or when it was gone at every one of the last looks: nobody finds this one then.
+    fn is_replaced(&self, looks_without: &mut u32) -> bool {
+        let now = self.place.read();
+        *looks_without = if now.is_some() { 0 } else { *looks_without + 1 };
+        now.map_or(*looks_without >= MOST_LOOKS_WITHOUT, |now| now != self.lease)
+    }
+
+    fn end(&self) {
+        let started = Instant::now();
+        while self.server.leave() > 0 && started.elapsed() < DRAIN_TIME {
+            thread::sleep(DRAIN_LOOK);
+        }
+        self.server.host.meter.times.flush();
+    }
+
+    /// Goes on for the calls that began here: the client sends the end of a call where it sent its start.
+    fn linger(&self) {
+        let replaced = Instant::now();
+        while replaced.elapsed() < self.timing.linger && !self.place.is_off() {
+            thread::sleep(LEASE_LOOK.min(self.timing.linger));
+        }
+    }
+
+    fn step(&self, watch: &mut Watch) -> Step {
+        let facts = Facts {
+            off: self.place.is_off(),
+            newer: newer_runtime(&self.root).filter(|next| self.place.refused(next).is_none()),
+            root: &self.root,
+            abandoned: self.server.host.runner.abandoned(),
+            quiet_for: self.server.quiet_for(),
+            claude_runs: &|| claude_runs(&self.root, self.env),
+        };
+        match watch.next(&facts, &self.timing, Instant::now()) {
+            Step::Replace(next) if self.place.refused(&next).is_some() => Step::Stay,
+            step => step,
+        }
+    }
+
+    /// Until the lifetime rules end it or another service has the lease.
+    fn serve(&self) {
+        let database = kit_cache_watch::start(self.env, &self.root);
+        let (mut watch, mut looked) = (Watch::default(), Instant::now());
+        let mut looks_without = 0;
+        while !self.is_replaced(&mut looks_without) {
+            thread::sleep(LEASE_LOOK.min(self.timing.check));
+            if looked.elapsed() < self.timing.check {
+                continue;
+            }
+            looked = Instant::now();
+            self.server.host.meter.times.flush();
+            match self.step(&mut watch) {
+                Step::Stay => {}
+                Step::End => {
+                    self.place.remove_own(&self.lease);
+                    return self.end();
+                }
+                Step::Replace(next) => {
+                    let own = std::env::current_exe().ok().and_then(|program| jspath::realpath(program.to_str()?)).unwrap_or_default();
+                    // A refusal is kept where the sessions and the next look find it.
+                    let _ = swap(&next, program_in(&next, &self.root, &own).as_deref(), self.env);
+                }
+            }
+        }
+        database.stop();
+        self.linger();
+        self.end();
     }
 }
 
-/// Serves `root` until the lifetime rules end it. Returns at once when another service answers or is starting.
-pub fn run(root: &str, env: &Env) -> io::Result<()> {
+/// The right to start, `None` when another service has it. One that is to take over waits for it.
+fn my_turn(place: &Place, take_over: bool, limit: Duration) -> Option<Starting> {
+    let asked = Instant::now();
+    loop {
+        let turn = place.starting();
+        if turn.is_some() || !take_over || asked.elapsed() >= limit {
+            return turn;
+        }
+        thread::sleep(LOCK_LOOK);
+    }
+}
+
+/// Serves `root`. Returns at once when another service answers or is starting, unless it is to `take_over` from that one:
+/// then it first proves itself, and fails when it cannot.
+pub fn run(root: &str, env: &Env, take_over: bool) -> io::Result<()> {
     let place = Place::of(env);
     if place.is_off() {
         return Ok(());
     }
     place.create()?;
-    let Some(starting) = place.starting() else { return Ok(()) };
-    if place.live().is_some() {
-        return Ok(());
-    }
     let root = jspath::realpath(root).ok_or_else(|| io::Error::other("the kit folder does not exist"))?;
-    let listener = TcpListener::bind(("127.0.0.1", 0))?;
-    let port = listener.local_addr()?.port();
-    let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root: root.clone() };
-    let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter: Meter::new(place.times()) };
-    let server = Server::new(host, lease.token.clone(), port);
-    let accepting = Arc::clone(&server);
-    thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(listener))?;
-    place.write(&lease)?;
-    drop(starting);
-    kit_cache_watch::start(env, &root);
-
-    let timing = Timing::of(env);
-    let mut watch = Watch::default();
-    loop {
-        thread::sleep(timing.check);
-        server.host.meter.times.flush();
-        let facts = Facts {
-            // A lease that names another service means that one took over.
-            off: place.is_off() || place.read().is_some_and(|now| now != lease),
-            newer: newer_runtime(&root),
-            root: &root,
-            abandoned: server.host.runner.abandoned(),
-            quiet_for: server.quiet_for(),
-            claude_runs: &|| claude_runs(&root, env),
-        };
-        let next = match watch.next(&facts, &timing, Instant::now()) {
-            Step::Stay => continue,
-            Step::End => None,
-            Step::Replace(next) => Some(next),
-        };
-        place.remove_own(&lease);
-        if let Some(next) = next {
-            let program = std::env::current_exe()?;
-            let program = program.to_str().and_then(jspath::realpath).unwrap_or_default();
-            if let Some(program) = program_in(&next, &root, &program) {
-                let _ = spawn_detached(&program, &next, env);
-            }
-        }
-        drain(&server);
-        server.host.meter.times.flush();
+    let before = place.read();
+    // Whoever started this one ends it at the first limit.
+    let Some(starting) = my_turn(&place, take_over, Timing::of(env).swap * 2) else { return Ok(()) };
+    let now = place.read();
+    let is_done = if take_over { now != before && now.is_some_and(|now| now.root == root) } else { place.live().is_some() };
+    if is_done {
         return Ok(());
     }
+    let service = Service::open(place, root, env)?;
+    if take_over {
+        if let Err(why) = self_check::check(&service.lease, &service.place.check_dir(), env) {
+            service.place.record_refusal(&service.root, &why);
+            return Err(io::Error::other(why));
+        }
+    }
+    service.place.write(&service.lease)?;
+    drop(starting);
+    service.serve();
+    Ok(())
 }

@@ -1,128 +1,20 @@
 //! The built service as a process of its own, asked over its port.
 
+mod machine;
+
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Child, Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hook_core::testing::TempDir;
-use hook_service::http::{self, TOKEN_HEADER};
-use hook_service::lease::{Lease, Place};
-use hook_service::proof::{self, NONCE_HEADER};
+use hook_service::http::TOKEN_HEADER;
+use hook_service::lease::Lease;
+use hook_service::proof;
 use hook_service::server::MOST_UNPROVED;
-use kit_base::Env;
-use serde_json::{json, Value};
-
-const PROGRAM: &str = env!("CARGO_BIN_EXE_hook-service");
-const WAIT: Duration = Duration::from_secs(20);
-const REFUSED: u16 = 403;
-
-fn kit_root() -> String {
-    kit_base::jspath::realpath(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")).expect("the kit's folder")
-}
-
-/// One machine: its lease folder, a home and a repo. Every service started on it is ended with it.
-struct Machine {
-    dir: TempDir,
-    children: Vec<Child>,
-    settings: Vec<(&'static str, String)>,
-}
-
-impl Machine {
-    fn new() -> Machine {
-        let dir = TempDir::new("service");
-        dir.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
-        dir.write("registry.json", "{}\n");
-        Machine { dir, children: Vec::new(), settings: vec![("KIT_HOOKS_CHECK_MS", "100".into()), ("KIT_HOOKS_CLAUDE_CHECK", "none".into())] }
-    }
-
-    fn with(mut self, name: &'static str, value: &str) -> Machine {
-        self.settings.push((name, value.to_string()));
-        self
-    }
-
-    fn env(&self) -> Env {
-        let mut env = Env::from_process();
-        env.set("CLAUDE_KIT_HOOK_SERVICE_DIR", &self.dir.path("lease"));
-        env.set("CLAUDE_KIT_REGISTRY", &self.dir.path("registry.json"));
-        env.set("CLAUDE_KIT_DB", &self.dir.path("db/kit.sqlite"));
-        for (name, value) in &self.settings {
-            env.set(name, value);
-        }
-        env
-    }
-
-    fn place(&self) -> Place {
-        Place::of(&self.env())
-    }
-
-    fn command(&self, root: &str) -> Command {
-        let mut command = Command::new(PROGRAM);
-        command.args(["--root", root]).env_clear().envs(self.env().iter()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        command
-    }
-
-    fn start(&mut self, root: &str) -> Lease {
-        let child = self.command(root).spawn().expect("the service starts");
-        self.children.push(child);
-        self.wait_for(|place| place.live())
-    }
-
-    fn wait_for<T>(&self, look: impl Fn(&Place) -> Option<T>) -> T {
-        let (place, started) = (self.place(), Instant::now());
-        loop {
-            if let Some(found) = look(&place) {
-                return found;
-            }
-            assert!(started.elapsed() < WAIT, "nothing in time");
-            thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    /// The environment one session sends, its state folders its own.
-    fn session(&self, name: &str) -> Value {
-        json!({
-            "CLAUDE_KIT_TURN_STATE": self.dir.path(&format!("{name}/state")),
-            "CLAUDE_KIT_REAP_STAMP_DIR": self.dir.path(&format!("{name}/reap")),
-            "CLAUDE_HOME": self.dir.path(&format!("{name}/home")),
-            "CLAUDE_KIT_REGISTRY": self.dir.path("registry.json"),
-        })
-    }
-
-    fn body(&self, session: &str, script: &str) -> String {
-        let payload = json!({ "hook_event_name": "PreToolUse", "session_id": session, "tool_name": "Workflow", "tool_input": { "script": script } });
-        json!({ "payload": payload, "env": self.session(session), "cwd": self.dir.path("repo") }).to_string()
-    }
-}
-
-impl Drop for Machine {
-    fn drop(&mut self) {
-        for child in &mut self.children {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        if let Some(lease) = self.place().read() {
-            let _ = fs::write(self.dir.path("lease/off"), "");
-            let started = Instant::now();
-            while TcpStream::connect(("127.0.0.1", lease.port)).is_ok() && started.elapsed() < WAIT {
-                thread::sleep(Duration::from_millis(20));
-            }
-        }
-    }
-}
-
-fn ask(lease: &Lease, event: &str, body: &str) -> io::Result<(u16, Value)> {
-    let nonce = proof::random()?;
-    let headers = [(NONCE_HEADER, nonce.as_str()), (TOKEN_HEADER, lease.token.as_str())];
-    let (status, text) = http::send(lease.port, "POST", &format!("/event/{event}"), &headers, body, WAIT)?;
-    let answer = proof::open(&lease.token, &nonce, &text);
-    assert_eq!(answer.is_none(), status == REFUSED, "every answer but a refusal is proved");
-    Ok((status, answer.unwrap_or_default()))
-}
-
-const UNLABELLED: &str = "await agent('look', { effort: 1 });";
+use machine::{ask, kit_root, Machine, UNLABELLED};
+use serde_json::json;
 
 #[test]
 fn a_gate_answers_and_only_the_holder_of_the_token_may_ask() {
@@ -205,10 +97,10 @@ fn input_that_cannot_be_read_is_refused_at_a_gate_and_named_elsewhere() {
 fn an_event_with_unported_hooks_is_handed_back() {
     let mut machine = Machine::new();
     let lease = machine.start(&kit_root());
-    let payload = json!({ "hook_event_name": "PreCompact", "session_id": "s1" });
+    let payload = json!({ "hook_event_name": "SessionStart", "session_id": "s1", "source": "startup" });
     let body = json!({ "payload": payload, "env": {}, "cwd": machine.dir.path("repo") }).to_string();
-    let (status, answer) = ask(&lease, "PreCompact", &body).unwrap();
-    assert_eq!((status, answer), (409, json!({ "unported": ["flush"] })));
+    let (status, answer) = ask(&lease, "SessionStart", &body).unwrap();
+    assert_eq!((status, &answer["unported"][0]), (409, &json!("orient")));
     assert_eq!(ask(&lease, "Setup", &body).unwrap().0, 404);
 }
 
@@ -266,38 +158,6 @@ fn the_start_command_starts_one_and_returns_while_it_runs() {
     let lease = machine.place().live().expect("it runs on");
     assert!(start().status.success());
     assert_eq!(machine.place().live(), Some(lease));
-}
-
-#[test]
-fn a_newer_published_kit_takes_over() {
-    let mut machine = Machine::new();
-    let at = |name: &str| machine.dir.path(&format!("runtime/{name}"));
-    let program = if cfg!(windows) { "hook-service.exe" } else { "hook-service" };
-    for kit in ["aaa1111", "bbb2222"] {
-        fs::create_dir_all(format!("{}/bin", at(kit))).unwrap();
-        fs::copy(PROGRAM, format!("{}/bin/{program}", at(kit))).unwrap();
-    }
-    let (old, new, current) = (at("aaa1111"), at("bbb2222"), at("current"));
-    let mut command = Command::new(format!("{old}/bin/{program}"));
-    command.args(["--root", &old]).env_clear().envs(machine.env().iter()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    machine.children.push(command.spawn().unwrap());
-    let first = machine.wait_for(|place| place.live());
-    link(&new, &current);
-    let second = machine.wait_for(|place| place.live().filter(|lease| lease.pid != first.pid));
-    assert!(second.root.ends_with("bbb2222"), "{second:?}");
-    assert!(machine.children[0].wait().unwrap().success(), "the old one ends");
-}
-
-#[cfg(windows)]
-fn link(target: &str, link: &str) {
-    let quoted = |path: &str| path.replace('/', "\\");
-    let done = Command::new("cmd").args(["/c", "mklink", "/J", &quoted(link), &quoted(target)]).stdout(Stdio::null()).status().unwrap();
-    assert!(done.success());
-}
-
-#[cfg(unix)]
-fn link(target: &str, link: &str) {
-    std::os::unix::fs::symlink(target, link).unwrap();
 }
 
 #[test]
