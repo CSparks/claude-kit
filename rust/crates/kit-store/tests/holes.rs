@@ -175,7 +175,7 @@ fn a_fetch_runs_no_hook_the_repository_names() {
     std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let _ = hook;
     git(&["config", "core.hooksPath", "hooks"]);
-    git_state::fetch_repos(&[dir.path("mine")], 1, &Env::from_process(), &dir.path("kit"));
+    git_state::fetch_repos(&[dir.path("mine")], 1, 30_000, &Env::from_process(), &dir.path("kit"));
     assert!(std::path::Path::new(&dir.path("mine")).join(".git/refs/remotes/origin").exists(), "it fetched");
     assert!(!std::path::Path::new(&marker).exists(), "the repository's hook ran");
 }

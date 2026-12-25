@@ -1,0 +1,63 @@
+//! A repo counts as fetched only when a fetch of it succeeded. The gits run one after the other.
+
+use kit_base::Env;
+use kit_store::git_state::{fetch_due, fetch_repos};
+
+const MINUTE_MS: i64 = 60_000;
+const START_MS: i64 = 1_800_000_000_000;
+
+/// A temp folder, removed when the test ends.
+struct TempDir(std::path::PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> TempDir {
+        let dir = std::env::temp_dir().join(format!("kit-store-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a temp folder");
+        TempDir(dir)
+    }
+
+    fn path(&self, name: &str) -> String {
+        self.0.join(name).to_string_lossy().into_owned()
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn repo(dir: &TempDir, name: &str, remote: Option<&str>) -> String {
+    let path = dir.path(name);
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git").args(args).current_dir(&path).output().expect("git runs");
+        assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
+    };
+    std::fs::create_dir_all(&path).expect("a folder");
+    git(&["init", "-q"]);
+    if let Some(url) = remote {
+        git(&["remote", "add", "origin", url]);
+    }
+    path
+}
+
+#[test]
+fn a_fetch_that_failed_is_tried_again_after_a_short_pause() {
+    let dir = TempDir::new("fetch-failed");
+    let (env, kit) = (Env::from_process(), dir.path("kit"));
+    let mine = repo(&dir, "mine", Some("../nowhere.git"));
+    let due = |after: i64| fetch_due(&mine, START_MS + after, &env, &kit);
+    fetch_repos(std::slice::from_ref(&mine), START_MS, MINUTE_MS as u64, &env, &kit);
+    assert!(!due(1_000), "not at the next event");
+    assert!(due(3 * MINUTE_MS), "a failed fetch is no fetch");
+}
+
+#[test]
+fn a_fetch_that_succeeded_holds_for_five_minutes() {
+    let dir = TempDir::new("fetch-held");
+    let (env, kit) = (Env::from_process(), dir.path("kit"));
+    let mine = repo(&dir, "mine", None);
+    fetch_repos(std::slice::from_ref(&mine), START_MS, MINUTE_MS as u64, &env, &kit);
+    assert!(!fetch_due(&mine, START_MS + 3 * MINUTE_MS, &env, &kit));
+    assert!(fetch_due(&mine, START_MS + 5 * MINUTE_MS, &env, &kit));
+}

@@ -9,7 +9,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::paths::{central_data_root, project_name};
 use kit_base::exec::git;
 use kit_store::config::watch_repos;
-use kit_store::git_state::{ahead_behind, fetch_repos, format_wip, wip_summary, Wip};
+use kit_store::git_state::{ahead_behind, fetch_failed, fetch_repos, format_wip, wip_summary, Wip};
 use kit_store::kit_checkout::is_kit_checkout;
 use kit_store::registry::{read_registry, record_project, registry_path, Record};
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,9 @@ pub struct State {
     /// Ahead and behind, when there is an upstream.
     pub distance: Option<(u64, u64)>,
     pub last_commit_s: Option<i64>,
+    /// The latest fetch failed, so the distance is from an earlier one.
+    #[serde(default)]
+    pub fetch_failed: bool,
     /// Why no git ran here; every other field is then empty.
     #[serde(default)]
     pub barred: Vec<String>,
@@ -54,7 +57,7 @@ fn read_state(run: &Run, kit_root: &str) -> Option<State> {
     if !barred.is_empty() {
         return Some(State { barred, ..State::default() });
     }
-    fetch_repos(std::slice::from_ref(&run.repo), now, env, kit_root);
+    fetch_repos(std::slice::from_ref(&run.repo), now, run.left_ms(), env, kit_root);
     let wip = wip_summary(repo, env);
     let fresh = recent_commits(repo, ORIENT_WINDOW_MIN, now, env).unwrap_or_default();
     Some(State {
@@ -62,7 +65,8 @@ fn read_state(run: &Run, kit_root: &str) -> Option<State> {
         fresh: fresh.into_iter().map(|c| Fresh { sha: c.sha, at_ms: now - c.minutes * MS_PER_MIN, author: c.author, subject: c.subject }).collect(),
         dirty: wip.dirty,
         unpushed: wip.unpushed,
-        distance: ahead_behind(repo, None, env, kit_root).map(|d| (d.ahead, d.behind)),
+        distance: ahead_behind(repo, env).map(|d| (d.ahead, d.behind)),
+        fetch_failed: fetch_failed(repo, env, kit_root),
         last_commit_s: git(&["-C", repo, "log", "-1", "--format=%ct"], repo, env).trim().parse().ok(),
         barred: Vec::new(),
     })
@@ -170,6 +174,9 @@ pub fn section(ctx: &mut Ctx) {
         }
         let wip = Wip { clean: state.dirty.is_empty() && state.unpushed.is_empty(), dirty: state.dirty, unpushed: state.unpushed };
         ctx.out.push(format_wip(&format!("{label} [{checked}]"), WIP_FILES_SHOWN, WIP_COMMITS_SHOWN, &wip));
+        if state.fetch_failed {
+            ctx.out.push("  !! the last fetch failed: what origin holds is from an earlier one".to_string());
+        }
         if let Some((ahead, behind)) = state.distance.filter(|(_, behind)| *behind > 0) {
             let split = if ahead > 0 { " — DIVERGED" } else { "" };
             ctx.out.push(format!("  vs origin: ahead {ahead} / behind {behind}{split}"));

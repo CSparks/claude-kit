@@ -107,7 +107,7 @@ fn stores_scans_and_transcripts_agree_with_the_javascript() {
     same("session", json!({ "stale": staleness.stale, "sessionDays": staleness.session_days }));
     let wip = git_state::wip_summary(&game, &env);
     same("wip", json!({ "clean": wip.clean, "dirty": wip.dirty, "unpushed": wip.unpushed }));
-    same("ahead", git_state::ahead_behind(&game, None, &env, &base).map_or(Value::Null, |a| json!({ "ahead": a.ahead, "behind": a.behind, "diverged": a.diverged })));
+    same("ahead", git_state::ahead_behind(&game, &env).map_or(Value::Null, |a| json!({ "ahead": a.ahead, "behind": a.behind, "diverged": a.diverged })));
     same("remote", json!(git_state::remote_web_url(&game, &env)));
 
     let list = rows.as_array().unwrap();

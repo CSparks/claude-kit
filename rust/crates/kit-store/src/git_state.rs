@@ -10,8 +10,10 @@ use kit_base::{jstext, stat_cache, Env};
 
 use crate::js::pattern;
 
-const FETCH_LIMIT_MS: u64 = 4_000;
+const FETCH_LIMIT_MS: u64 = 30_000;
 const FETCH_MIN_AGE_MS: f64 = 5.0 * 60.0 * 1000.0;
+/// The pause after a failed fetch, so an offline machine does not fetch at every event.
+const FETCH_RETRY_MS: f64 = 2.0 * 60.0 * 1000.0;
 pub const WIP_FILES: usize = 12;
 pub const WIP_COMMITS: usize = 10;
 const UNPUSHED_LINE_MAX: usize = 140;
@@ -81,18 +83,35 @@ pub fn remote_web_url(root: &str, env: &Env) -> Option<String> {
     web_url(&git(root, &["remote", "get-url", "origin"], env))
 }
 
-fn fetch_stamp(repo: &str, env: &Env, kit_root: &str) -> String {
-    let name = format!("fetched-{}", stat_cache::path_key(repo));
+/// The stamp of the last fetch that succeeded ("fetched") or failed ("fetch-failed").
+fn fetch_stamp(kind: &str, repo: &str, env: &Env, kit_root: &str) -> String {
+    let name = format!("{kind}-{}", stat_cache::path_key(repo));
     jspath::join(Style::native(), &[&stat_cache::cache_dir(env, kit_root), &name])
 }
 
-pub fn fetch_due(repo: &str, now_ms: i64, env: &Env, kit_root: &str) -> bool {
-    fs::metadata(fetch_stamp(repo, env, kit_root)).map_or(true, |m| now_ms as f64 - stat_cache::mtime_ms(&m) >= FETCH_MIN_AGE_MS)
+const FETCHED: &str = "fetched";
+const FAILED: &str = "fetch-failed";
+
+fn stamped_within(stamp: &str, now_ms: i64, age_ms: f64) -> bool {
+    fs::metadata(stamp).is_ok_and(|m| now_ms as f64 - stat_cache::mtime_ms(&m) < age_ms)
 }
 
-/// The stamp only throttles; losing it costs one more fetch.
-pub fn stamp_fetch(repo: &str, now_ms: i64, env: &Env, kit_root: &str) {
-    let stamp = fetch_stamp(repo, env, kit_root);
+pub fn fetch_due(repo: &str, now_ms: i64, env: &Env, kit_root: &str) -> bool {
+    !stamped_within(&fetch_stamp(FETCHED, repo, env, kit_root), now_ms, FETCH_MIN_AGE_MS)
+        && !stamped_within(&fetch_stamp(FAILED, repo, env, kit_root), now_ms, FETCH_RETRY_MS)
+}
+
+/// True while the latest fetch of the repo is a failed one.
+pub fn fetch_failed(repo: &str, env: &Env, kit_root: &str) -> bool {
+    std::path::Path::new(&fetch_stamp(FAILED, repo, env, kit_root)).exists()
+}
+
+/// The stamps only throttle and tell; losing one costs one more fetch.
+fn stamp_fetch(repo: &str, succeeded: bool, now_ms: i64, env: &Env, kit_root: &str) {
+    if succeeded {
+        let _ = fs::remove_file(fetch_stamp(FAILED, repo, env, kit_root));
+    }
+    let stamp = fetch_stamp(if succeeded { FETCHED } else { FAILED }, repo, env, kit_root);
     let touch = || -> std::io::Result<()> {
         if !std::path::Path::new(&stamp).exists() {
             fs::create_dir_all(stat_cache::cache_dir(env, kit_root))?;
@@ -104,19 +123,23 @@ pub fn stamp_fetch(repo: &str, now_ms: i64, env: &Env, kit_root: &str) {
     let _ = touch();
 }
 
-/// `git fetch --quiet`, ended at its time limit; offline, slow and remote-less all pass quietly.
-fn fetch(repo: &str, env: &Env) {
-    run_git(repo, &["fetch", "--quiet"], env, FETCH_LIMIT_MS);
+/// `git fetch --quiet`, ended at its time limit. False when it did not bring the repository up to date; a folder that
+/// is no repository has nothing to fetch.
+fn fetch(repo: &str, env: &Env, limit_ms: u64) -> bool {
+    let ran = run_git(repo, &["fetch", "--quiet"], env, limit_ms);
+    ran.succeeded() || String::from_utf8_lossy(&ran.stderr).contains("not a git repository")
 }
 
-/// Fetches every due repo at once and returns when all have ended.
-pub fn fetch_repos(repos: &[String], now_ms: i64, env: &Env, kit_root: &str) {
+/// Fetches every due repo at once and returns when all have ended. Each may take `left_ms`, 30 s at most, so only a run
+/// nothing waits for calls this.
+pub fn fetch_repos(repos: &[String], now_ms: i64, left_ms: u64, env: &Env, kit_root: &str) {
     let due: Vec<&String> = repos.iter().filter(|r| fetch_due(r, now_ms, env, kit_root)).collect();
+    let limit_ms = left_ms.min(FETCH_LIMIT_MS);
     std::thread::scope(|scope| {
         for repo in due {
             scope.spawn(move || {
-                fetch(repo, env);
-                stamp_fetch(repo, now_ms, env, kit_root);
+                let succeeded = fetch(repo, env, limit_ms);
+                stamp_fetch(repo, succeeded, now_ms, env, kit_root);
             });
         }
     });
@@ -129,12 +152,8 @@ pub struct AheadBehind {
     pub diverged: bool,
 }
 
-/// Against the upstream; None with no upstream or a detached head. `fetch_first` is the time to fetch at, when due.
-pub fn ahead_behind(repo: &str, fetch_first: Option<i64>, env: &Env, kit_root: &str) -> Option<AheadBehind> {
-    if let Some(now_ms) = fetch_first.filter(|now| fetch_due(repo, *now, env, kit_root)) {
-        fetch(repo, env);
-        stamp_fetch(repo, now_ms, env, kit_root);
-    }
+/// Against the upstream as last fetched; None with no upstream or a detached head.
+pub fn ahead_behind(repo: &str, env: &Env) -> Option<AheadBehind> {
     let out = git(repo, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], env);
     let counts = pattern!(r"^(\d+)\s+(\d+)$").captures(&out)?;
     let (ahead, behind) = (counts[1].parse().ok()?, counts[2].parse().ok()?);
