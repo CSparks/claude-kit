@@ -1,7 +1,9 @@
 //! Readers for a project's `.ai/` configuration (hooks/lib/config.mjs): a tolerant line scan of the YAML subset, where
 //! a missing or malformed file gives the documented default.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use kit_base::jspath::Style;
 use kit_base::jstext;
@@ -27,7 +29,13 @@ pub(crate) fn read_ai_checked(root: &str, name: &str) -> std::io::Result<Option<
 pub fn compile_signals(patterns: &[String]) -> Vec<fancy_regex::Regex> {
     // fancy-regex cannot turn Unicode off for one group, so the ASCII word boundary is spelled out as lookarounds.
     const BOUNDARY: &str = "(?:(?<![0-9A-Za-z_])(?=[0-9A-Za-z_])|(?<=[0-9A-Za-z_])(?![0-9A-Za-z_]))";
-    let compile = |p: &String| fancy_regex::Regex::new(&format!("(?i){}", js::translate(p).replace(r"(?-u:\b)", BOUNDARY))).ok();
+    // Compiled once per source: a resident process reads the same list on every stop.
+    static COMPILED: LazyLock<Mutex<HashMap<String, Option<fancy_regex::Regex>>>> = LazyLock::new(Mutex::default);
+    let compile = |p: &String| {
+        let mut compiled = COMPILED.lock().unwrap_or_else(PoisonError::into_inner);
+        let new = || fancy_regex::Regex::new(&format!("(?i){}", js::translate(p).replace(r"(?-u:\b)", BOUNDARY))).ok();
+        compiled.entry(p.clone()).or_insert_with(new).clone()
+    };
     patterns.iter().filter_map(compile).collect()
 }
 
