@@ -124,7 +124,8 @@ pub fn run_sweep(sweep: &Sweep, machine: &mut Machine) {
         lines.push(format!("orphan-reaper: the sweep failed: {why}"));
     }
     if let Err(error) = reap_notes::keep(&lines, &sweep.env) {
-        let detail = format!("{error}. Lost: {}", lines.join("; "));
+        // Kit tickets are public: the error may name a folder under the user's home.
+        let detail = format!("{}. {} lines were lost.", error.kind(), lines.len());
         file_tickets(&sweep.env, &sweep.kit_root, &sweep.cwd, &[json!({ "shape": "orphan-reaper:report", "title": "the orphan reaper could not keep its report", "detail": detail, "project": "claude-kit" })]);
     }
 }

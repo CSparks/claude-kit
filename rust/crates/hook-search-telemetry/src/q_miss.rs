@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 const SLOT: &str = "q-miss";
 const WINDOW_CALLS: i64 = 5;
 const MIN_TERM: usize = 3;
+/// The verbs a ticket may name; another first word may be a search term.
+const VERBS: [&str; 5] = ["code", "sym", "file", "fts", "show"];
 
 static VALUE_FLAGS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r#"(?:^|\s)(?:--(?:path|not-path|type|lang|kind|project|registry|scope|limit|dir|store|status)|-[ABC])(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)"#)
@@ -86,12 +88,32 @@ pub fn note_search(call: &Call, turns: &TurnStore, root: &str, row: &Value, proj
     }
     turns.write(root, &json!({}), SLOT);
     let command = state["cmd"].as_str().unwrap_or("");
-    let verb = command.split(' ').nth(1).filter(|v| !v.is_empty()).unwrap_or("query");
-    let ticket = json!({
+    file_tickets(&call.env, &call.kit_root, &call.cwd, &[ticket(command, project)]);
+}
+
+/// Kit tickets are public, so the terms stay in the project's search log.
+fn ticket(command: &str, project: &str) -> Value {
+    let verb = command.split(' ').nth(1).filter(|verb| VERBS.contains(verb)).unwrap_or("query");
+    let title = format!("q gap: a grep followed an empty q {verb} for the same terms");
+    json!({
         "shape": format!("q-gap:grep-after-empty-q:{verb}"),
-        "title": format!("q gap: a grep followed an empty q {verb} for the same terms"),
-        "detail": format!("q: {command}  then  {}: {}", text("kind"), text("pattern")),
+        "title": title,
+        "detail": format!("{title}. The terms are not in this public ticket: see the project's search log on that machine."),
         "project": project,
-    });
-    file_tickets(&call.env, &call.kit_root, &call.cwd, &[ticket]);
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ticket;
+
+    #[test]
+    fn a_ticket_names_the_verb_and_none_of_the_terms() {
+        let known = ticket("q code a_secret --path C:/Users/me/x", "repo");
+        assert_eq!(known["shape"], "q-gap:grep-after-empty-q:code");
+        assert_eq!(ticket("q a_secret", "repo")["shape"], "q-gap:grep-after-empty-q:query");
+        for ticket in [known, ticket("q a_secret", "repo")] {
+            assert!(!ticket.to_string().contains("secret") && !ticket.to_string().contains("Users"), "{ticket}");
+        }
+    }
 }
