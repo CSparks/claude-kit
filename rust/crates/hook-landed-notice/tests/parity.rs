@@ -78,24 +78,31 @@ fn a_hand_back_is_told_this_turns_commits_as_the_hook_tells_them() {
 }
 
 #[test]
-fn an_unpushed_repo_costs_two_git_starts_a_prompt() {
+fn an_unpushed_repo_starts_git_only_when_a_ref_moved() {
     let dir = TempDir::new("unpushed");
     dir.write("repo/.ai/config.yml", CONFIG);
     dir.write("t.jsonl", "{\"type\":\"user\",\"timestamp\":\"2026-06-15T09:00:00.000Z\",\"message\":{\"content\":\"go\"}}\n");
     let repo = dir.path("repo");
     let machine = Env::from_process();
-    for args in [
-        &["init", "-q", "-b", "main"][..],
-        &["add", "-A"],
-        &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"],
-        &["remote", "add", "origin", "."],
-    ] {
+    let git = |args: &[&str]| {
         let done = kit_base::exec::git_try(args, &repo, &machine);
         assert!(done.ok, "{args:?}: {}", done.out);
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["add", "-A"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]);
+    git(&["remote", "add", "origin", "."]);
+    for event in ["UserPromptSubmit", "PostToolUse"] {
+        let payload = json!({ "hook_event_name": event, "tool_name": "Agent", "session_id": event, "prompt": "hello", "transcript_path": dir.path("t.jsonl") });
+        let call = || TestCall::new(payload.clone()).cwd(&repo).kit_root(&kit_root()).env("CLAUDE_KIT_TURN_STATE", &dir.path("state"));
+        call().run(CHECK).expect("the check runs");
+        call().assert_within(CHECK, Budget { starts: 0, ..CHECK.budget() }).expect("the check runs");
     }
-    let event = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "hello", "transcript_path": dir.path("t.jsonl") });
-    let call = TestCall::new(event).cwd(&repo).kit_root(&kit_root()).env("CLAUDE_KIT_TURN_STATE", &dir.path("state"));
-    let started = std::time::Instant::now();
-    call.assert_within(CHECK, Budget { starts: 2, ms: 5_000 }).expect("the check runs");
-    eprintln!("unpushed: {:?} over the timed runs", started.elapsed());
+    dir.write("repo/b.rs", "x\n");
+    git(&["add", "-A"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "two, a new one"]);
+    let payload = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "UserPromptSubmit", "prompt": "hello" });
+    let call = TestCall::new(payload).cwd(&repo).kit_root(&kit_root()).env("CLAUDE_KIT_TURN_STATE", &dir.path("state"));
+    let answer = call.run(CHECK).expect("the check runs");
+    assert!(format!("{answer:?}").contains("two, a new one"), "a moved HEAD is asked about again: {answer:?}");
 }

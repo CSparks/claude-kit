@@ -17,6 +17,8 @@ use tree_changes::turns_of;
 pub const CHECK: &dyn Check = &LandedNotice;
 
 const MAX_REMEMBERED: usize = 200;
+/// The slot of git's answers per repo ([`pending::pending`]).
+const GIT_ANSWERS: &str = "landed-git";
 
 pub struct LandedNotice;
 
@@ -29,7 +31,7 @@ impl Check for LandedNotice {
         "landed-since-reply"
     }
 
-    // A turn with nothing committed and nothing unpushed reads files and starts nothing.
+    // A prompt on which no ref moved reads files and starts nothing.
     fn run(&self, call: &Call) -> Verdict {
         if !call.adopted() {
             return Ok(Answer::pass());
@@ -53,11 +55,16 @@ impl Check for LandedNotice {
             });
             unannounced(commits.collect(), transcript.shas_named_before()).into_iter().map(|c| c.sha).collect()
         };
-        let found = pending::pending(&root, turn_start_ms, &call.env, &named);
+        let turns = turns_of(call);
+        let mut memo = turns.read(&root, GIT_ANSWERS).unwrap_or_else(|| json!({}));
+        let held = memo.clone();
+        let found = pending::pending(&root, turn_start_ms, &call.env, &mut memo, &named);
+        if memo != held {
+            turns.write(&root, &memo, GIT_ANSWERS);
+        }
         if found.is_empty() || call.time_is_up() {
             return Ok(Answer::pass());
         }
-        let turns = turns_of(call);
         let safe: String = session(call).chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
         let slot = format!("landed-notice-{safe}");
         let state = turns.read(&root, &slot).unwrap_or_default();

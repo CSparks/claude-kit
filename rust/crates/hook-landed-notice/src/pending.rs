@@ -1,9 +1,10 @@
 //! The commits a coordinator has still to name (hooks/lib/landed-since-reply.mjs): per repo, the project and each
-//! checked-out submodule, those made this turn and those not pushed, less the ones a reply already named by sha. Git is
-//! started only for a repo whose files cannot answer.
+//! checked-out submodule, those made this turn and those not pushed, less the ones a reply already named by sha. What git
+//! answered is kept per repo with the refs it was asked about, so git is started again only when one of them moved.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -12,6 +13,7 @@ use hook_reply_rules::landed_commits::{landed_this_turn, TURN_SKEW_MS};
 use hook_reply_rules::open_bug_handover::UAT_LEADS;
 use kit_base::jspath::{self, Style};
 use kit_base::{exec, jstext, repo_fs, Env};
+use serde_json::{json, Value};
 
 pub const MAX_LISTED: usize = 8;
 const SUBJECT_UNITS: usize = 80;
@@ -54,7 +56,7 @@ pub fn submodules(root: &str) -> Vec<String> {
 }
 
 /// The values of the remote refs, a loose ref standing over its packed line.
-fn remote_shas(dirs: &GitDirs) -> HashSet<String> {
+fn remote_shas(dirs: &GitDirs) -> BTreeSet<String> {
     let mut loose = Vec::new();
     let mut folders = vec!["refs/remotes".to_string()];
     while let Some(folder) = folders.pop() {
@@ -67,7 +69,7 @@ fn remote_shas(dirs: &GitDirs) -> HashSet<String> {
             }
         }
     }
-    let mut shas: HashSet<String> = loose.iter().map(|name| jstext::trim(&read(&join(&[&dirs.common, name]))).to_string()).collect();
+    let mut shas: BTreeSet<String> = loose.iter().map(|name| jstext::trim(&read(&join(&[&dirs.common, name]))).to_string()).collect();
     for line in read(&join(&[&dirs.common, "packed-refs"])).lines() {
         if let Some((sha, name)) = line.split_once(' ') {
             if name.starts_with("refs/remotes/") && !loose.iter().any(|l| l == name) {
@@ -78,19 +80,31 @@ fn remote_shas(dirs: &GitDirs) -> HashSet<String> {
     shas
 }
 
-/// True when the files show nothing to push: no remote at all, or HEAD standing on a remote ref.
-fn nothing_unpushed(repo: &str, env: &Env) -> bool {
+/// What the files say of a repo's HEAD and remotes.
+struct Refs {
+    /// The same while neither HEAD nor a remote ref has moved.
+    key: String,
+    /// No remote at all, or HEAD standing on a remote ref.
+    nothing_unpushed: bool,
+}
+
+/// `None` when the files cannot answer, so git is asked every time.
+fn refs(repo: &str, env: &Env) -> Option<Refs> {
     if !files_answer(env) {
-        return false;
+        return None;
     }
-    let Some(dirs) = git_dirs(repo).filter(|dirs| !dirs.refs_need_git()) else { return false };
+    let dirs = git_dirs(repo).filter(|dirs| !dirs.refs_need_git())?;
     let head = repo_fs::head_commit(repo);
-    if !head.is_empty() && remote_shas(&dirs).contains(&head) {
-        return true;
+    if head.is_empty() {
+        return None;
     }
-    // An included config may name a remote this read cannot see.
+    let shas = remote_shas(&dirs);
     let config = read(&join(&[&dirs.common, "config"]));
-    !config.is_empty() && !config.contains("[remote ") && !config.contains("[include")
+    let mut hasher = DefaultHasher::new();
+    (&shas, &config).hash(&mut hasher);
+    // An included config may name a remote this read cannot see.
+    let no_remote = !config.is_empty() && !config.contains("[remote ") && !config.contains("[include");
+    Some(Refs { key: format!("{head} {:x}", hasher.finish()), nothing_unpushed: no_remote || shas.contains(&head) })
 }
 
 fn git(repo: &str, args: &[&str], env: &Env) -> String {
@@ -100,7 +114,7 @@ fn git(repo: &str, args: &[&str], env: &Env) -> String {
 }
 
 fn unpushed(repo: &str, env: &Env) -> Vec<(String, String)> {
-    if nothing_unpushed(repo, env) || jstext::trim(&git(repo, &["remote"], env)).is_empty() {
+    if jstext::trim(&git(repo, &["remote"], env)).is_empty() {
         return Vec::new();
     }
     let format = format!("--pretty=%H{FIELD_SEP}%s");
@@ -112,6 +126,20 @@ fn unpushed(repo: &str, env: &Env) -> Vec<(String, String)> {
     log.split('\n').filter(|l| !l.is_empty()).map(line).collect()
 }
 
+/// The answer `memo` holds for this repo's `kind` under `key`, else what `ask` gives, kept there. No key, nothing kept.
+fn recalled(memo: &mut Value, repo: &str, kind: &str, key: Option<String>, ask: impl FnOnce() -> Vec<(String, String)>) -> Vec<(String, String)> {
+    let Some(key) = key else { return ask() };
+    let held = &memo[repo][kind];
+    if held["key"] == key.as_str() {
+        if let Ok(commits) = serde_json::from_value(held["commits"].clone()) {
+            return commits;
+        }
+    }
+    let commits = ask();
+    memo[repo][kind] = json!({ "key": key, "commits": commits });
+    commits
+}
+
 /// False when HEAD's reflog was last written before the turn began, so no commit of this clone is that new.
 fn moved_since(repo: &str, since_ms: i64) -> bool {
     let log = git_dirs(repo).map(|dirs| join(&[&dirs.own, "logs", "HEAD"]));
@@ -120,16 +148,21 @@ fn moved_since(repo: &str, since_ms: i64) -> bool {
 }
 
 /// Newest first per repo. `turn_start_ms` 0 counts the unpushed commits alone. `named` gives the shas earlier replies
-/// named, and is asked only when there is a commit to judge.
-pub fn pending(root: &str, turn_start_ms: i64, env: &Env, named: &dyn Fn(Vec<String>) -> Vec<String>) -> Vec<Pending> {
+/// named, and is asked only when there is a commit to judge. `memo` holds git's earlier answers and takes the new ones.
+pub fn pending(root: &str, turn_start_ms: i64, env: &Env, memo: &mut Value, named: &dyn Fn(Vec<String>) -> Vec<String>) -> Vec<Pending> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for repo in std::iter::once(root.to_string()).chain(submodules(root)) {
         let mut commits: Vec<(String, String)> = Vec::new();
+        let at = refs(&repo, env);
         if turn_start_ms != 0 && moved_since(&repo, turn_start_ms) {
-            commits.extend(landed_this_turn(&repo, turn_start_ms, env).into_iter().map(|c| (c.sha, c.subject)));
+            let key = at.as_ref().map(|refs| format!("{} {turn_start_ms}", refs.key));
+            let ask = || landed_this_turn(&repo, turn_start_ms, env).into_iter().map(|c| (c.sha, c.subject)).collect();
+            commits.extend(recalled(memo, &repo, "turn", key, ask));
         }
-        commits.extend(unpushed(&repo, env));
+        if !at.as_ref().is_some_and(|refs| refs.nothing_unpushed) {
+            commits.extend(recalled(memo, &repo, "unpushed", at.map(|refs| refs.key), || unpushed(&repo, env)));
+        }
         commits.retain(|(sha, _)| !sha.is_empty() && seen.insert(sha.clone()));
         if commits.is_empty() {
             continue;
