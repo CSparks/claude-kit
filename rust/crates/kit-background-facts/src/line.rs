@@ -12,6 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kit_base::private_dir::open_to_lock;
+use kit_base::quiet_work::yield_to_others;
 
 use crate::Job;
 
@@ -115,6 +116,7 @@ fn take_turn(file: &str, wait: Duration) -> Option<File> {
 }
 
 fn work_off(at: usize, worker: usize) {
+    yield_to_others();
     while let Some(job) = next(at, worker) {
         // Without a lock the turns still hold within this process.
         let held = take_turn(&turn_file(&job.dir, at), TURN_WAIT);

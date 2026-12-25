@@ -1,12 +1,13 @@
-//! SessionStart, PostToolUse (Bash|PowerShell): has what each Rust source embeds read off every caller's path, so no commit
+//! PostToolUse (Bash|PowerShell): has what each Rust source embeds read off every caller's path, so no commit
 //! reads them all. It runs in a repo that has no list and where HEAD moved since the list was made, in the project and in
-//! its framework submodules. It says nothing; an event reads the end of HEAD's log and starts no program.
+//! its framework submodules, first behind a session's first git command: a session start has reads enough. It says
+//! nothing; an event reads the end of HEAD's log and starts no program.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::{Duration, Instant};
 
-use hook_core::{Answer, Call, Check, Event, Verdict};
+use hook_core::{Answer, Call, Check, Verdict};
 use hook_file_rules::git_refs::git_dirs;
 use hook_session_rules::framework_drift::safe_git::verified_git_dir;
 use hook_session_rules::framework_pin::submodule::submodule_path;
@@ -61,7 +62,7 @@ impl EmbedList {
             self.facts.ask(kind, repo, &call.env, call.clock.now_ms, work)
         };
         // A commit changes few sources, and the next one reads them itself.
-        let is_own_commit = call.event() != Event::SessionStart && action.starts_with("commit");
+        let is_own_commit = action.starts_with("commit");
         if ask(&KEPT).is_some_and(|known| known.value != head) && !is_own_commit {
             ask(&MOVED);
         }
@@ -79,7 +80,7 @@ impl Check for EmbedList {
 
     fn run(&self, call: &Call) -> Verdict {
         let root = call.root();
-        if root.is_empty() || (call.event() != Event::SessionStart && !holds(call.payload.command(), "git")) {
+        if root.is_empty() || !holds(call.payload.command(), "git") {
             return Ok(Answer::pass());
         }
         let docs = jspath::join(Style::native(), &[&call.kit_root, "frameworks"]);

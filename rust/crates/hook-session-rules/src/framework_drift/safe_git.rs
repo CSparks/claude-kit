@@ -84,7 +84,7 @@ fn hardened_env(env: &Env, paths: &GitPaths) -> Env {
 fn run_hardened(paths: &GitPaths, args: &[&str], hooks: &str, env: &Env) -> Answer {
     let hooks = format!("core.hooksPath={hooks}");
     let mut hardened = vec![
-        "-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false", "-c", &hooks, "-c", "core.pager=cat",
+        "-c", "safe.bareRepository=explicit", "-c", "core.fsmonitor=false", "-c", "core.preloadIndex=false", "-c", &hooks, "-c", "core.pager=cat",
         "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false",
     ];
     hardened.extend_from_slice(args);

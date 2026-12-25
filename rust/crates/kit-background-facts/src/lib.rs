@@ -19,6 +19,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use kit_base::private_dir::{open_to_lock, private_dir, read_private, write_replacing};
+use kit_base::quiet_work::git_looks_one_by_one;
 use kit_base::stat_cache::path_key;
 use kit_base::Env;
 use serde_json::{json, Value};
@@ -192,7 +193,8 @@ impl Facts {
         let Some(claim) = claim(&format!("{key}.claim")) else { return known };
         lock(&self.states).entry(key.clone()).or_default().tried_ms = Some(now_ms);
         let states = Arc::clone(&self.states);
-        let env = env.counted_apart();
+        let mut env = env.counted_apart();
+        git_looks_one_by_one(&mut env);
         let repo = repo.to_string();
         let limit = Duration::from_millis(kind.limit_ms);
         let asked = Instant::now();

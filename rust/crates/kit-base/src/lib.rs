@@ -30,6 +30,7 @@ pub mod msys_path;
 pub mod paths;
 pub mod private_dir;
 pub mod process_info;
+pub mod quiet_work;
 pub mod repo_fs;
 pub mod runner;
 pub mod runtime_path;

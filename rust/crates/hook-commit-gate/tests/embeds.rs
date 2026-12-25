@@ -92,9 +92,8 @@ fn the_list_is_made_behind_an_event_and_again_only_when_head_moved() {
     };
     after("PostToolUse", "ls");
     assert!(!made(), "no git, no look");
-    after("SessionStart", "");
+    after("PostToolUse", "git status");
     assert!(made());
-    after("SessionStart", "");
     after("PostToolUse", "git status");
     assert!(!made(), "HEAD is where it was");
     repo.commit();

@@ -37,7 +37,6 @@ const LINES = [
   ['UserPromptSubmit', '', 'capture-prompt, big-ask-nudge, handback-directive, landed-notice'],
   ['SessionStart', '', 'rules-start, orient --rules-apart, housekeeping, review-lapse, orphan-reaper, framework-pin'],
   ['SessionStart', 'compact', 'gate-digest --rules-apart'],
-  ['SessionStart', '', 'embed-list'],
   ['PreCompact', '', 'flush'],
   ['SubagentStart', '', 'subagent-gate-guide'],
   ['SubagentStop', '', 'agent-roster, crate-check, progress, orphan-reaper'],
