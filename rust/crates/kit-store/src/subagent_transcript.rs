@@ -1,9 +1,11 @@
 //! Where a delegated agent shows it is alive (hooks/lib/subagent-transcript.mjs): its subagent transcripts under the
 //! Claude home, and a non-empty `outputFile`. A `row` is one roster row.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
@@ -22,6 +24,8 @@ pub struct ClaudeDirs {
     /// `CLAUDE_CONFIG_DIR`, where the harness writes transcripts when it is set.
     config: Option<String>,
     temps: Vec<String>,
+    /// The agent transcripts of every session by file name, listed at the first question and shared by one event.
+    transcripts: Arc<OnceLock<HashMap<String, Vec<String>>>>,
 }
 
 pub fn claude_home(env: &Env) -> ClaudeDirs {
@@ -34,7 +38,8 @@ pub fn claude_home(env: &Env) -> ClaudeDirs {
     if !env.is_windows() {
         temps.push("/tmp".into());
     }
-    ClaudeDirs { home, config: env.non_empty("CLAUDE_CONFIG_DIR").map(str::to_string), temps }
+    let transcripts = env.once("agent-transcripts", &home, |_| Arc::default());
+    ClaudeDirs { home, config: env.non_empty("CLAUDE_CONFIG_DIR").map(str::to_string), temps, transcripts }
 }
 
 /// The output file or transcript a roster row or a hook payload names, when it is a local file where agent output
@@ -101,13 +106,26 @@ fn transcript_name(id: &str) -> String {
     format!("agent-{id}.jsonl")
 }
 
-fn subagent_files(id: &str, home: &str) -> Vec<String> {
-    dirs_in(&join(&[home, "projects"]))
-        .iter()
-        .flat_map(|project| dirs_in(project))
-        .map(|session| join(&[&session, "subagents", &transcript_name(id)]))
-        .filter(|file| Path::new(file).exists())
-        .collect()
+fn all_transcripts(home: &str) -> HashMap<String, Vec<String>> {
+    let mut found: HashMap<String, Vec<String>> = HashMap::new();
+    for session in dirs_in(&join(&[home, "projects"])).iter().flat_map(|project| dirs_in(project)) {
+        let dir = join(&[&session, "subagents"]);
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let file = join(&[&dir, &name]);
+            found.entry(file_key(&name)).or_default().push(file);
+        }
+    }
+    found
+}
+
+/// Windows finds a file whatever the case of its name.
+fn file_key(name: &str) -> String {
+    if cfg!(windows) { name.to_lowercase() } else { name.to_string() }
+}
+
+fn subagent_files(id: &str, dirs: &ClaudeDirs) -> Vec<String> {
+    dirs.transcripts.get_or_init(|| all_transcripts(&dirs.home)).get(&file_key(&transcript_name(id))).cloned().unwrap_or_default()
 }
 
 fn mtime(path: &str) -> Option<f64> {
@@ -127,7 +145,7 @@ pub fn in_session(row: &Value, session_id: &str, dirs: &ClaudeDirs) -> bool {
 
 /// Every written transcript of the agent.
 pub fn transcript_paths(row: &Value, dirs: &ClaudeDirs) -> Vec<String> {
-    let mut paths = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, &dirs.home));
+    let mut paths = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, dirs));
     if let Some(output) = checked_output(text(row, "outputFile"), dirs).filter(|out| fs::metadata(out).is_ok_and(|m| m.len() > 0)) {
         paths.push(output.to_string());
     }
@@ -181,7 +199,7 @@ fn has_message(entry: &Value) -> bool {
 /// True when the freshest subagent transcript ends on the harness's interruption turn. The last entry carrying a
 /// message decides; a torn or oversized last line reads as not stopped.
 pub fn stopped_by_harness(row: &Value, dirs: &ClaudeDirs) -> bool {
-    let files = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, &dirs.home));
+    let files = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, dirs));
     let mut freshest: Option<(f64, &String)> = None;
     for file in &files {
         let Some(at) = mtime(file) else {

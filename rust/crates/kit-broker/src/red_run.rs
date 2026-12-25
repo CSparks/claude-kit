@@ -17,6 +17,10 @@ fn notes_of(text: &str) -> String {
 /// The ticket's `## Notes` section, its file found through the work-item database, a live ticket before an archived
 /// one; `Ok(None)` when there is none. An `Err` is a database that cannot answer or a file it names that will not read.
 pub fn ticket_notes(env: &Env, root: &str, ticket: &str) -> Result<Option<String>, String> {
+    env.once("ticket-notes", &format!("{root}\0{ticket}"), |env| read_notes(env, root, ticket))
+}
+
+fn read_notes(env: &Env, root: &str, ticket: &str) -> Result<Option<String>, String> {
     let query = Query { stores: &["tickets"], ids: &[ticket], ..Query::default() };
     let mut found = project_items(env, root, query).map_err(|why| why.to_string())?;
     // `tickets/<name>` is live, `tickets/archive/<name>` is not.

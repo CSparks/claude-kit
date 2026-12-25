@@ -40,8 +40,13 @@ pub fn is_closed(status: &str) -> bool {
     status == "review" || status == "done"
 }
 
-/// The live ticket as the database holds it, with its file's path. A store that does not exist holds none.
+/// The live ticket as the database holds it, with its file's path, asked once an event. A store that does not exist holds
+/// none.
 fn live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, String)>, String> {
+    env.once("live-ticket", &format!("{root}\0{id}"), |env| find_live_ticket(env, root, id))
+}
+
+fn find_live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, String)>, String> {
     if !std::path::Path::new(&jspath::join(Style::native(), &[root, ".ai", "tickets"])).exists() {
         return Ok(None);
     }

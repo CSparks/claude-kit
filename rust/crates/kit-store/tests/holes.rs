@@ -231,7 +231,6 @@ fn walk(dir: &str) -> Vec<String> {
 fn only_a_real_limit_notice_at_the_end_kills_an_agent() {
     let dir = Fixture::new("limit");
     let env = Env::from_pairs([("CLAUDE_HOME", dir.path("home").as_str())]);
-    let dirs = subagent_transcript::claude_home(&env);
     let notice = json!({ "type": "assistant", "isApiErrorMessage": true, "error": "rate_limit", "apiErrorStatus": 429,
         "message": { "role": "assistant", "content": [{ "type": "text", "text": "You've hit your session limit" }] } });
     let quoting = json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result",
@@ -240,6 +239,8 @@ fn only_a_real_limit_notice_at_the_end_kills_an_agent() {
     let verdict = |id: &str, entries: &[&Value]| {
         let lines: String = entries.iter().map(|entry| format!("{entry}\n")).collect();
         dir.put(&format!("home/projects/p/s/subagents/agent-{id}.jsonl"), &lines);
+        // One reading of the folders lists the transcripts once.
+        let dirs = subagent_transcript::claude_home(&env);
         transcript_verdict(&json!({ "id": id }), kit_base::Clock::system().now_ms, &dirs).map(|v| v.reason)
     };
     assert_eq!(verdict("quotes", &[&quoting]), None);
