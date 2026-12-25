@@ -78,6 +78,8 @@ pub struct Digest {
     pub skill: String,
     /// The newest assistant text among the entries dropped.
     pub earlier_reply: Option<String>,
+    /// The maintainer's newest message, mid-turn ones included, and whether a turn has ended since it.
+    pub latest: Option<(String, bool)>,
     /// Each token once, in the order first said.
     shas_before_last: Vec<String>,
     shas_kept: HashSet<String>,
@@ -214,6 +216,7 @@ impl Digest {
             return;
         };
         self.session_facts(&value);
+        self.typed_message(&value);
         let Some(entry) = entry_of(&value, trim) else {
             return;
         };
@@ -229,6 +232,42 @@ impl Digest {
         // The first entry is the prompt the turn is bounded by.
         while trim && self.bytes > WINDOW_BYTES && self.entries.len() > 2 {
             self.bytes -= entry_size(&self.entries.remove(1));
+        }
+    }
+
+    /// A message sent while a turn runs is a `queued_command` attachment, not a user entry.
+    fn typed_message(&mut self, value: &Value) {
+        if is_type(value, "system") && value.get("subtype").and_then(Value::as_str) == Some("turn_duration") {
+            if let Some(latest) = &mut self.latest {
+                latest.1 = true;
+            }
+            return;
+        }
+        let queued = value.get("attachment").filter(|a| is_type(value, "attachment") && is_type(a, "queued_command"));
+        let text = match queued {
+            Some(attachment) => attachment.get("prompt").and_then(Value::as_str).unwrap_or("").to_string(),
+            None => {
+                let role = value.get("type").and_then(Value::as_str).filter(|s| !s.is_empty());
+                let role = role.or_else(|| value.get("message").and_then(|m| m.get("role")).and_then(Value::as_str));
+                let flagged = |key: &str| value.get(key) == Some(&Value::Bool(true));
+                let result = content(value).and_then(Value::as_array).is_some_and(|b| b.iter().any(|b| is_type(b, "tool_result")));
+                if role != Some("user") || flagged("isMeta") || flagged("isCompactSummary") || result {
+                    return;
+                }
+                match content(value) {
+                    Some(Value::Array(blocks)) => blocks
+                        .iter()
+                        .filter(|b| is_type(b, "text"))
+                        .map(|b| b.get("text").and_then(Value::as_str).unwrap_or(""))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    other => text_of(other),
+                }
+            }
+        };
+        let text = jstext::trim(&text);
+        if !text.is_empty() && !harness_text(text) {
+            self.latest = Some((text.to_string(), false));
         }
     }
 

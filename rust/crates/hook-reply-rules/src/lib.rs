@@ -6,6 +6,7 @@ mod js;
 pub mod announced_landings;
 pub mod asked_detect;
 pub mod asked_notice;
+pub mod asked_page;
 pub mod asked_scan;
 pub mod asked_store;
 pub mod bare_ids;

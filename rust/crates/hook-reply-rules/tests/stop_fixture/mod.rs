@@ -65,6 +65,47 @@ pub fn agree(check: &dyn Check, rows: &[Value]) -> Report {
     agree_in(check, rows, json!({}), |_| {})
 }
 
+/// The exit status and standard error of a rider and its port on one Stop, each in a fixture of its own. The launcher
+/// runs a rider only after its carrier, so the script is run by itself. Fixture folder names read `SIDE`.
+pub fn rider(check: &dyn Check, rows: &[Value], extra: Value, seed: impl Fn(&Side)) -> ((i32, String), (i32, String)) {
+    let fixture = |way: &str| {
+        let side = Side::new(way);
+        side.write("t.jsonl", &jsonl(rows));
+        seed(&side);
+        side
+    };
+    let plain = |text: &str| {
+        let mut out = text.replace("\\\\", "/").replace('\\', "/");
+        while let Some(start) = out.find("kit-parity-") {
+            let end = out[start..].find('/').map_or(out.len(), |end| start + end);
+            out.replace_range(start..end, "SIDE");
+        }
+        out
+    };
+    let theirs = fixture("js");
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../hooks/{}.mjs", check.name()));
+    let mut child = std::process::Command::new("node")
+        .arg(script)
+        .current_dir(&theirs.repo)
+        .env_clear()
+        .envs(theirs.env.iter())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("node");
+    std::io::Write::write_all(&mut child.stdin.take().expect("stdin"), stop(&theirs, &extra).to_string().as_bytes()).expect("payload");
+    let done = child.wait_with_output().expect("hook");
+    let javascript = (done.status.code().unwrap_or(-1), plain(&String::from_utf8_lossy(&done.stderr)));
+
+    let ours = fixture("rs");
+    let call = ours.env.iter().fold(TestCall::new(stop(&ours, &extra)).cwd(&ours.repo), |call, (name, value)| call.env(name, value));
+    let answer = call.run(check).expect("a verdict");
+    let status = if answer.is_refusal() { 2 } else { 0 };
+    let said = format!("{}{}", answer.notes, answer.refusal.unwrap_or_default());
+    (javascript, (status, plain(&said)))
+}
+
 /// The hook's budget on a turn it has nothing to say about, in an adopted repo, a transcript of 2,000 rows behind it.
 pub fn costs_little(check: &dyn Check) {
     let side = Side::new("cost");

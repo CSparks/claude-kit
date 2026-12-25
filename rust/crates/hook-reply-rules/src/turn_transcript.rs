@@ -33,15 +33,6 @@ pub(crate) fn is_tool_result(content: Option<&Value>) -> bool {
         .is_some_and(|blocks| blocks.iter().any(|b| b.get("type").and_then(Value::as_str) == Some("tool_result")))
 }
 
-/// `entry.type || entry.message.role`.
-pub(crate) fn role_of(entry: &Value) -> Option<&str> {
-    let named = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.is_empty()).map(|_| ());
-    match named(entry.get("type")) {
-        Some(()) => entry.get("type").and_then(Value::as_str),
-        None => entry.get("message").and_then(|m| m.get("role")).and_then(Value::as_str),
-    }
-}
-
 pub(crate) fn content_of(entry: &Value) -> Option<&Value> {
     entry.get("message").and_then(|m| m.get("content"))
 }
