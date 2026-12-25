@@ -9,6 +9,7 @@ mod code_view;
 mod comments;
 mod jsx_text;
 mod lines;
+mod overwrite;
 mod placement;
 mod post_edit;
 mod report;
@@ -222,7 +223,7 @@ impl Gate<'_> {
         }
         self.root = if self.git_root.is_empty() { paths::project_root(&jspath::dirname(Style::native(), &self.abs)) } else { self.git_root.clone() };
         let predict = self.record_turn();
-        let answer = self.judge_file(&base);
+        let answer = self.judge_file(&base, predict.as_deref());
         if let (false, Some(rel)) = (answer.is_refusal(), predict) {
             if !call.time_is_up() {
                 let writer = writer_id(call.payload.session_id(), &call.agent());
@@ -276,9 +277,14 @@ impl Gate<'_> {
         Some(rel)
     }
 
-    fn judge_file(&mut self, base: &str) -> Answer {
+    fn judge_file(&mut self, base: &str, rel: Option<&str>) -> Answer {
         if let Some(text) = self.forbidden() {
             return self.refuse(text);
+        }
+        if let Some(text) = rel.and_then(|rel| overwrite::refusal(self.call, self.file, &self.abs, &self.git_root, rel)) {
+            if !self.excluded_file("unread-overwrite") {
+                return self.refuse(text + &self.footer("unread-overwrite"));
+            }
         }
         if under_legacy(&self.root, &legacy_dir(&self.root), self.file, &self.call.env) {
             return self.pass();
