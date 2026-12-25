@@ -4,7 +4,8 @@
 //   slotDir()                -> directory (CLAUDE_KIT_BUILD_SLOT_DIR moves it, tests)
 //   queueDir(dir?)           -> arrival-order tickets `<time>-<pid>-<rand>`, each { pid, host, label, cwd, jobs, ts }
 //   liveTickets(queue)       -> ticket names whose process is alive, oldest first, a priority ticket ahead of its own
-//                               checkout's earlier ones (slot-order.mjs); dead ones are deleted
+//                               checkout's earlier ones and a check ahead of its folder's tests (slot-order.mjs); dead
+//                               ones are deleted
 //   liveTicketRecords(queue) -> the same order as [{ name, jobs, elastic, targetDir }] (build-backfill.mjs reads what each ticket asks for)
 //   liveHolds(dir)           -> [{ name, ...record }] holds `slot-<ticket>` whose process is alive (dead ones are deleted); a
 //                               record still being written is kept, as { name, unreadable: true } (half-written.mjs)
@@ -42,10 +43,10 @@ export function liveTicketRecords(queue) {
   const recs = new Map();
   for (const name of readdirSync(queue)) {
     const rec = readRec(join(queue, name));
-    if (alive(rec)) { entries.push({ name, group: rec.group, priority: rec.priority }); recs.set(name, rec); }
+    if (alive(rec)) { entries.push({ name, group: rec.group, priority: rec.priority, kind: rec.kind, targetDir: rec.targetDir }); recs.set(name, rec); }
     else rmSync(join(queue, name), { force: true });
   }
-  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir, scope: recs.get(name).scope, writer: recs.get(name).writer }));
+  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir, scope: recs.get(name).scope, writer: recs.get(name).writer, label: recs.get(name).label }));
 }
 
 export const liveTickets = (queue) => liveTicketRecords(queue).map((t) => t.name);

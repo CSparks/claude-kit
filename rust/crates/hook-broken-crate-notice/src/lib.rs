@@ -1,8 +1,10 @@
 //! PostToolUse (every tool): tells the writer that last edited a crate marked broken that it does
 //! (hooks/broken-crate-notice.mjs, KIT-T1245). The marker is written by crate-check when another writer's cargo check
 //! fails in the crate; this delivers it to the writer named in it on that writer's next tool call, once per marker.
-//! It starts no program and runs no build.
+//! It starts no program and runs no build. The main thread is also told of its session's long build holds here
+//! (KIT-T2339), on the call the event already makes.
 
+mod long_hold;
 mod untold;
 
 use hook_core::{Answer, Call, Check, Verdict};
@@ -31,7 +33,19 @@ impl Check for BrokenCrateNotice {
         if session.is_empty() {
             return Ok(Answer::pass());
         }
-        let writer = writer_id(session, &call.agent());
+        let agent = call.agent();
+        let held = (agent.is_empty() && !call.time_is_up()).then(|| long_hold::take(&call.env, session)).flatten();
+        let answer = self.broken(call, session, &agent)?;
+        Ok(match held {
+            Some(text) => answer.context(text),
+            None => answer,
+        })
+    }
+}
+
+impl BrokenCrateNotice {
+    fn broken(&self, call: &Call, session: &str, agent: &str) -> Verdict {
+        let writer = writer_id(session, agent);
         let markers = Markers::of(&call.env);
         // The markers are read first: with none for this writer, the repo is not looked for.
         let told = untold::broken_for(&markers, &writer, call.clock.now_ms);

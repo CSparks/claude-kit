@@ -398,6 +398,7 @@ dependencies = [
  "hook-file-rules",
  "hook-parity",
  "kit-base",
+ "kit-broker",
  "kit-store",
  "serde_json",
  "sha1",

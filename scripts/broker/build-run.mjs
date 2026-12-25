@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
+import { kindOf } from './slot-order.mjs';
 import { classify } from './build-classify.mjs';
 import { killTree } from './children.mjs';
 import { alignSources } from './content-align.mjs';
@@ -139,7 +140,7 @@ async function runGated(real, tool, args, verdict, cwd) {
   };
   const writer = process.env[WRITER_ENV] || '';
   const targets = targetSelection(args);
-  const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, ...(targets ? { targets } : {}) };
+  const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, kind: kindOf(verdict), ...(targets ? { targets } : {}) };
   const onParked = (w) => {
     deadline += START_WAIT_MS;
     process.stderr.write(`[build-budget] holding the start up to ${START_WAIT_S}s: ${w.writer || 'another writer'} has an edit to ${w.file} to land first; the queue goes on without this build meanwhile\n`);

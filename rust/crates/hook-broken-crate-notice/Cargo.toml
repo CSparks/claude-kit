@@ -8,6 +8,7 @@ publish.workspace = true
 hook-core = { path = "../hook-core" }
 hook-file-rules = { path = "../hook-file-rules" }
 kit-base.workspace = true
+kit-broker.workspace = true
 kit-store.workspace = true
 
 [dev-dependencies]

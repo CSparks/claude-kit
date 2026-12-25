@@ -90,6 +90,17 @@ test('KIT-T1804: builds of one folder start in the order they came: a small late
   other.release();
 }));
 
+test('KIT-T2339: a check starts ahead of an earlier queued test of its folder', () => withDir((dir) => {
+  const queue = join(dir, 'queue');
+  mkdirSync(queue, { recursive: true });
+  writeFileSync(join(queue, `${String(Date.now() - POLL * 5).padStart(15, '0')}-test`), JSON.stringify({ pid: process.pid, host: hostname(), label: 'queued test', jobs: SMALL, elastic: true, targetDir: '/t/a', kind: 'test', ts: new Date().toISOString() }));
+  const build = acquire('/t/a', { label: 'a build', shouldCancel: polls(3) });
+  assert.equal(build.cancelled, true, 'control: a build keeps its place behind the test');
+  const check = acquire('/t/a', { label: 'a check', shouldCancel: polls(3), meta: { targetDir: '/t/a', kind: 'check' } });
+  assert.equal(check.cancelled, false);
+  check.release();
+}));
+
 test('the full switch restores the old behaviour: same folder, free cores, no wait', () => withDir(() => {
   process.env[WIDTH_ENV] = 'full';
   const a = acquire('/t/a', { label: 'a' });

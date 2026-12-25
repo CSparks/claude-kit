@@ -10,7 +10,8 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { liveTickets, queueDir } from './build-slot-store.mjs';
-import { orderTickets } from './slot-order.mjs';
+import { CHECK_PASSES_MS, kindOf, orderTickets } from './slot-order.mjs';
+import { classify } from './build-classify.mjs';
 import { setSlotPriority } from './slot-priority.mjs';
 import { heldTreeWanted } from './subtree.mjs';
 
@@ -45,7 +46,34 @@ test('control: a priority flag without a checkout group moves nothing', () => {
   assert.deepEqual(orderTickets([{ name: '1' }, { name: '2', priority: true }]), ['1', '2']);
 });
 
-test('liveTickets reads the groups from the ticket files', () => withDir((dir) => {
+const NOW = 1_800_000_000_000;
+const arrived = (agoMs, label) => `${String(NOW - agoMs).padStart(15, '0')}-${label}`;
+const MINUTE = 60000;
+const asked = (label, agoMs, kind, targetDir = '/t/a') => ({ name: arrived(agoMs, label), kind, targetDir });
+const order = (...entries) => orderTickets(entries, NOW).map((n) => n.split('-')[1]);
+
+test('a check goes ahead of the queued tests of its folder, checks among themselves in arrival order', () => {
+  assert.deepEqual(order(asked('t1', 4 * MINUTE, 'test'), asked('t2', 3 * MINUTE, 'test'), asked('c1', 2 * MINUTE, 'check'), asked('c2', MINUTE, 'check', '\\T\\A\\'), asked('c3', 0, 'check')), ['c1', 'c2', 'c3', 't1', 't2']);
+});
+
+test('control: a check passes no build, no ticket of an older runtime, and no test of another folder', () => {
+  assert.deepEqual(order(asked('b', 3 * MINUTE), asked('o', 2 * MINUTE, 'test', '/t/b'), asked('c', 0, 'check')), ['b', 'o', 'c']);
+});
+
+test('a check leaves the places of other folders as they are', () => {
+  assert.deepEqual(order(asked('t', 3 * MINUTE, 'test'), asked('o', 2 * MINUTE, 'test', '/t/b'), asked('c', 0, 'check')), ['c', 'o', 't']);
+});
+
+test('control: a test that has waited past the bound is passed no more', () => {
+  assert.deepEqual(order(asked('old', CHECK_PASSES_MS, 'test'), asked('new', MINUTE, 'test'), asked('c', 0, 'check')), ['old', 'c', 'new']);
+});
+
+test('the kind of a ticket comes from the cargo call', () => {
+  const of = (...args) => kindOf(classify('cargo', args, '.'));
+  assert.deepEqual([of('check', '-p', 'x'), of('test', '-p', 'x'), of('build')], ['check', 'test', undefined]);
+});
+
+test('liveTickets reads the groups from the ticket files',() => withDir((dir) => {
   const queue = queueDir(dir);
   mkdirSync(queue, { recursive: true });
   ticket(queue, '001-rapid-game', { group: 'game' });

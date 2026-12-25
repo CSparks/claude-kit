@@ -26,7 +26,7 @@ export function lockHolder(ticket, holds, mode = 'scope') {
   return holds.find((h) => h.phase !== 'running' && sameFolder(h.targetDir, ticket.targetDir)) || null;
 }
 
-/** True when an earlier ticket of the queue waits for the same target folder: builds of one folder start in the order they came (KIT-T1804). */
+/** True when an earlier ticket of the queue waits for the same target folder: builds of one folder start in queue order (KIT-T1804). */
 export function behindSameFolder(queue, ticket, mode = 'scope') {
   const at = queue.findIndex((t) => t.name === ticket.name);
   if (mode === 'full' || !ticket.targetDir || at < 1) return false;

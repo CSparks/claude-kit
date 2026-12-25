@@ -4,7 +4,9 @@
 // queue that fits the free cores starts, so a small build passes a large one that must wait, until that large one has waited
 // BYPASS_MAX_MS and the queue turns strict, so it is never starved by small ones (build-backfill.mjs, KIT-T1280); a hold past the 5-minute ceiling lets one
 // small slice start beside it (build-grant.mjs). A broker daemon that holds a tree another lane of its checkout waits
-// for marks its tickets `priority`, and they go ahead of that checkout's earlier ones (slot-order.mjs, KIT-T1044). A hold's `ts` is when it began. Holds and tickets live in one directory
+// for marks its tickets `priority`, and they go ahead of that checkout's earlier ones (slot-order.mjs, KIT-T1044); a
+// `cargo check` goes ahead of the queued tests of its folder, and a waiter behind a hold past 5 minutes reports it
+// (long-hold-notice.mjs, KIT-T2339). A hold's `ts` is when it began. Holds and tickets live in one directory
 // under the user's `.claude` shared by every checkout (build-slot-store.mjs).
 //
 //   acquireBuildSlot(cmd, { jobs, label, force, elastic, cwd, shouldCancel, probes, pollMs })
@@ -39,6 +41,7 @@ import { pulse } from './stall.mjs';
 import { widthMode } from './build-width.mjs';
 import { parkedOn, startGate } from './build-window-gate.mjs';
 import { behindSameFolder, lockHolder } from './build-wait-reason.mjs';
+import { reportLongHold } from './long-hold-notice.mjs';
 
 export { slotDir };
 
@@ -77,6 +80,8 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const idle = (t) => parked.has(t.name) || lockHolder(t, holds, mode) || behindSameFolder(inLine, t, mode);
     const window = gate.window();
     if (window && !told) { told = true; onParked(window); }
+    const blocker = lockHolder(ticket, holds, mode);
+    if (blocker) reportLongHold(dir, blocker, waiting);
     const lock = idle({ ...ticket, name }) || window;
     const queued = waiting.filter((t) => t.name === name || !idle(t)).map((t) => ({ name: t.name, fits: grantTo(t) > 0 }));
     if (!lock && mayStart({ name, queue: queued })) {
