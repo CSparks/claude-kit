@@ -3,7 +3,6 @@ mod compare;
 
 use compare::{both, on_file};
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::Check;
 use hook_ingest_data::CHECK;
 use hook_parity::Side;
 use serde_json::{json, Value};
@@ -22,6 +21,22 @@ fn a_store_edit_answers_as_the_hook_does() {
         assert_eq!(compared.differs, None, "{file}");
         assert_eq!(compared.javascript.status, 0);
     }
+}
+
+#[test]
+fn a_store_file_starts_the_javascript_once_and_it_ends_well() {
+    let side = Side::new("rs");
+    seed(&side);
+    let file = format!("{}/.ai/notes/KIT-N1.md", side.repo);
+    let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": { "file_path": file } });
+    let mut call = TestCall::new(payload).cwd(&side.repo).kit_root(&hook_parity::kit_root());
+    for (name, value) in side.env.iter() {
+        call = call.env(name, value);
+    }
+    let call = call.build();
+    assert!(!CHECK.run(&call).unwrap().is_refusal());
+    assert_eq!(call.env.starts(), 1);
+    assert!(!call.time_is_up());
 }
 
 #[test]

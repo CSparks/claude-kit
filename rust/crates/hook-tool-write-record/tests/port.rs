@@ -3,7 +3,6 @@ mod compare;
 
 use compare::{both, on_file};
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::Check;
 use hook_parity::Side;
 use hook_tool_write_record::CHECK;
 use serde_json::{json, Value};
@@ -32,6 +31,8 @@ fn the_ledgers_are_written_as_the_hook_writes_them() {
         let compared = both(CHECK, seed, &[*event]);
         assert_eq!(compared.differs, None, "case {index}");
         assert_eq!(compared.javascript.status, 0);
+        // A failed edit records nothing; every other case leaves its entry to compare.
+        assert_eq!(compared.wrote.contains("a.js") || compared.wrote.contains("message.txt"), index != 3, "case {index}: {}", compared.wrote);
     }
 }
 

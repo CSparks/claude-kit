@@ -48,6 +48,8 @@ fn seen(side: &Side, outcome: &Outcome) -> String {
 pub struct Compared {
     pub javascript: Outcome,
     pub differs: Option<String>,
+    /// The JavaScript side's answer and the state files it left, so a case can show there was something to compare.
+    pub wrote: String,
 }
 
 /// `events` are the fields of each payload, run in order; `seed` prepares each fixture alike.
@@ -69,7 +71,7 @@ pub fn both(check: &dyn Check, seed: impl Fn(&Side), events: &[&dyn Fn(&Side) ->
     let (_, b) = run("rs", false);
     let line = a.lines().zip(b.lines()).find(|(x, y)| x != y).map(|(x, y)| format!("JavaScript: {x}\nRust:       {y}"));
     let differs = line.or_else(|| (a != b).then(|| format!("one says more:\n{a}\n--- Rust\n{b}")));
-    Compared { javascript, differs }
+    Compared { javascript, differs, wrote: a }
 }
 
 /// The fields of a tool event on the file `relative` of the fixture's repo.

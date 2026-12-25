@@ -3,7 +3,6 @@ mod compare;
 
 use compare::{both, on_file};
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::Check;
 use hook_holder_beat::CHECK;
 use hook_parity::Side;
 use serde_json::{json, Value};
@@ -26,10 +25,11 @@ fn edit(side: &Side, session: &str, agent: &str, file: &str) -> Value {
 fn a_passing_edit_beats_and_claims_as_the_hook_does() {
     let mine = |side: &Side| edit(side, "parity", "", "a.js");
     let store = |side: &Side| edit(side, "parity", "", ".ai/notes.md");
-    for event in [&mine as &dyn Fn(&Side) -> Value, &store] {
+    for (event, beats) in [(&mine as &dyn Fn(&Side) -> Value, true), (&store, false)] {
         let compared = both(CHECK, seed, &[event]);
         assert_eq!(compared.differs, None);
         assert_eq!(compared.javascript.status, 0);
+        assert_eq!(compared.wrote.contains("a.js"), beats, "the hold and the claim are compared: {}", compared.wrote);
     }
 }
 

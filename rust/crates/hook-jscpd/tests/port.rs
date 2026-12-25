@@ -3,7 +3,7 @@ mod compare;
 
 use compare::{both, on_file};
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::Check;
+use hook_core::Budget;
 use hook_jscpd::CHECK;
 use hook_parity::Side;
 use serde_json::{json, Value};
@@ -30,8 +30,6 @@ fn a_file_it_is_not_about_and_a_machine_without_jscpd_start_nothing() {
         let file = temp.write(name, "x");
         let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": { "file_path": file } });
         let call = TestCall::new(payload).env("PATH", &temp.path("nothing")).env("HOME", &temp.path("home")).env("USERPROFILE", &temp.path("home"));
-        let built = call.build();
-        CHECK.run(&built).unwrap();
-        assert_eq!(built.env.starts(), 0, "{name}");
+        call.assert_within(CHECK, Budget { starts: 0, ..CHECK.budget() }).unwrap();
     }
 }
