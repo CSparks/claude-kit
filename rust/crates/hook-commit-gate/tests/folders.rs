@@ -98,6 +98,23 @@ fn a_git_that_cannot_answer_refuses_the_commit_and_says_why() {
     }
 }
 
+/// The check starts node once.
+#[test]
+fn a_crate_list_check_that_ends_early_refuses_the_commit() {
+    let repo = Repo::new();
+    let registry = repo.env.get("CLAUDE_KIT_REGISTRY").expect("a registry of its own");
+    std::fs::write(registry, serde_json::json!({ "trustedScripts": [repo.root()] }).to_string()).expect("writable");
+    repo.write("docs/CRATES.md", "");
+    repo.write("scripts/crates-md.mjs", "process.exit(0);\n");
+    repo.commit();
+    repo.write("Cargo.toml", "[package]\nname = \"c\"\n");
+    repo.git(&["add", "--", "Cargo.toml"]);
+    assert_eq!(judged(&repo, "git commit -m \"change KIT-T1\""), "");
+    repo.write("scripts/crates-md.mjs", "process.exit(134);\n");
+    let refused = judged(&repo, "git commit -m \"change KIT-T1\"");
+    assert!(refused.contains("crates-md.mjs --check` ended with 134") && refused.contains("Run the commit again"), "{refused}");
+}
+
 #[test]
 fn a_commit_not_judged_in_time_is_refused_and_other_commands_are_not() {
     let repo = Repo::new();

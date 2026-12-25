@@ -61,20 +61,48 @@ fn refusal(repo: &Repo, message: &str, given: Duration) -> String {
     CHECK.run(&call).expect("answered").refusal.unwrap_or_default()
 }
 
+/// A file written unjudged, committed unseen and deleted since, while git cannot say what was committed: the next commit
+/// that holds the file still judges it.
+fn forgets_an_unjudged_write(repo: &mut Repo, failing: &str) -> bool {
+    let long = "export const a = 3;\n".repeat(700);
+    let file = format!("src/{}.mjs", failing.len());
+    let mut call = repo.event("PreToolUse", "S1", "w1", "");
+    let mut payload = call.payload.value().clone();
+    payload["tool_name"] = "Write".into();
+    payload["tool_input"] = serde_json::json!({ "file_path": repo.dir.path(&format!("repo/{file}")), "content": long });
+    call.payload = hook_core::Payload::from_value(payload).expect("a payload");
+    hook_pre_write::CHECK.at_limit(&call);
+    repo.write(&file, &long);
+    repo.commit();
+    std::fs::remove_file(repo.dir.path(&format!("repo/{file}"))).expect("deleted");
+    repo.write("note.txt", failing);
+    repo.git(&["add", "--", "note.txt"]);
+    repo.env.set(FAILING, failing);
+    refusal(repo, JUDGED, Duration::from_secs(100));
+    repo.env.set(FAILING, "no call holds this");
+    repo.write(&file, &format!("{long}{long}"));
+    repo.git(&["add", "--", &file]);
+    !refusal(repo, JUDGED, Duration::from_secs(100)).contains("judged now and not passed")
+}
+
 fn main() -> ExitCode {
     let me = std::env::current_exe().expect("this program's path");
     if me.file_stem().is_some_and(|name| name == "git") {
         return as_git(&std::env::var(REAL_GIT).expect("the real git"));
     }
     let mut repo = repo();
+    let mut unjudged = Repo::new();
     let path = repo.env.get("PATH").expect("a PATH").to_string();
     let name = format!("git{}", std::env::consts::EXE_SUFFIX);
     let real = std::env::split_paths(&path).map(|dir| dir.join(&name)).find(|file| file.is_file()).expect("git on the PATH");
     std::fs::create_dir(repo.dir.path("bin")).expect("a folder");
     std::fs::copy(&me, repo.dir.path(&format!("bin/{name}"))).expect("the stand-in");
     let folders = std::iter::once(repo.dir.path("bin").into()).chain(std::env::split_paths(&path));
-    repo.env.set("PATH", std::env::join_paths(folders).expect("a PATH").to_str().expect("text"));
-    repo.env.set(REAL_GIT, real.to_str().expect("text"));
+    let fake_first = std::env::join_paths(folders).expect("a PATH");
+    for repo in [&mut repo, &mut unjudged] {
+        repo.env.set("PATH", fake_first.to_str().expect("text"));
+        repo.env.set(REAL_GIT, real.to_str().expect("text"));
+    }
 
     let patient = Duration::from_secs(100);
     assert_eq!(refusal(&repo, JUDGED, patient), "", "with a git that answers it passes");
@@ -94,6 +122,11 @@ fn main() -> ExitCode {
         let said = refusal(&repo, JUDGED, patient);
         if !(said.contains(FAULT) && said.contains("Run the commit again")) {
             passed.push(format!("{failing}: {said:?}"));
+        }
+    }
+    for failing in ["diff --name-only --no-renames", "ls-tree --name-only HEAD"] {
+        if forgets_an_unjudged_write(&mut unjudged, failing) {
+            passed.push(format!("{failing}: the unjudged write is forgotten"));
         }
     }
     repo.env.set(FAILING, "ls-files --cached --others");

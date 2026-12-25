@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use hook_core::{Call, Payload};
-use kit_base::exec::git_try;
+use kit_base::exec::{git_try, GitOutcome};
 use kit_base::jspath::{join, Style};
 use kit_base::repo_fs::head_commit;
 use kit_store::turn_state::TurnStore;
@@ -93,10 +93,10 @@ impl Judge<'_> {
         self.turns.append_record(self.root, SLOT, &json!({ "p": record["p"], "upTo": record["t"] }));
     }
 
-    /// The paths a commit made since their record changed: they went in unjudged.
+    /// The paths a commit made since their record changed: they went in unjudged. All of them where git cannot say.
     fn committed_since(&self, open: &[(String, Value)]) -> HashSet<String> {
         let head = head_commit(self.root);
-        let mut changed: HashMap<&str, String> = HashMap::new();
+        let mut changed: HashMap<&str, GitOutcome> = HashMap::new();
         let mut slipped = HashSet::new();
         for (rel, record) in open {
             let base = text(record, "h");
@@ -104,9 +104,9 @@ impl Judge<'_> {
                 continue;
             }
             let listing = changed.entry(base).or_insert_with(|| {
-                git_try(&["diff", "--name-only", "--no-renames", base, "HEAD"], self.root, &self.call.env).out
+                git_try(&["-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", base, "HEAD"], self.root, &self.call.env)
             });
-            if listing.split('\n').any(|line| line == rel) {
+            if !listing.ok || listing.out.split('\n').any(|line| line == rel) {
                 slipped.insert(rel.clone());
             }
         }
@@ -210,9 +210,12 @@ pub fn held(call: &Call, turns: &TurnStore, root: &str, paths: &[String], from_w
     let slipped = judge.committed_since(&open);
     let exists = |rel: &str| Path::new(&join(Style::native(), &[root, rel])).exists();
     // A file deleted since has nothing left to judge, unless a commit still holds what went in unchecked.
-    for (rel, record) in open.iter().filter(|(rel, _)| !paths.contains(rel)) {
-        let committed = slipped.contains(rel) && git_try(&["cat-file", "-e", &format!("HEAD:{rel}")], root, &call.env).ok;
-        if !exists(rel) && !committed {
+    let is_in_head = |rel: &str| {
+        let listed = git_try(&["ls-tree", "--name-only", "HEAD", "--", rel], root, &call.env);
+        !listed.ok || !listed.out.trim().is_empty()
+    };
+    for (rel, record) in open.iter().filter(|(rel, _)| !paths.contains(rel) && !exists(rel)) {
+        if !slipped.contains(rel) || !is_in_head(rel) {
             judge.cover(record);
         }
     }

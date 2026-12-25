@@ -222,8 +222,11 @@ fn index_violation(repo: &Repo, changed: &[String], surface_changed: bool) -> Op
         return None;
     }
     let ran = run_status_within("node", &[CRATES_SCRIPT, "--check"], repo.root, repo.env, CRATES_CHECK_LIMIT_MS);
-    if ran.code != 1 || ran.out.contains("ENOENT") || ran.out.contains("node:internal") {
+    if ran.code == 0 || ran.out.contains("ENOENT") || ran.out.contains("node:internal") {
         return None;
+    }
+    if ran.code != 1 || ran.out.trim().is_empty() {
+        return Some(format!("{CRATES_REL} was not checked: `node {CRATES_SCRIPT} --check` ended with {} and said nothing of the list. Run the commit again.", ran.code));
     }
     let mut lines = vec![format!("{CRATES_REL} fails `node {CRATES_SCRIPT} --check`:")];
     lines.extend(ran.out.trim().lines().take(CRATES_OUTPUT_LINES).map(|l| format!("  {l}")));
