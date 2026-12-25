@@ -20,7 +20,10 @@ fn pattern(source: &str) -> Regex {
 }
 
 static ENV_ASSIGN: LazyLock<Regex> = LazyLock::new(|| pattern("^[A-Za-z_][A-Za-z0-9_]*="));
-static WORD: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r#""[^"]*"|'[^']*'|[^{SPACE_CLASS}]+"#)));
+/// One shell word: quoted and bare pieces with no space between them are one word, an unpaired quote a plain character.
+static WORD: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r#"(?:"[^"]*"|'[^']*'|[^{SPACE_CLASS}])+"#)));
+static QUOTED_PIECE: LazyLock<Regex> = LazyLock::new(|| pattern(r#""([^"]*)"|'([^']*)'"#));
+static DOUBLED_QUOTE_LITERAL: LazyLock<Regex> = LazyLock::new(|| pattern("^'(?:[^']|'')*''(?:[^']|'')*'$"));
 static CARGO: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?i-u:cargo(?:\.exe)?)$"));
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,11 +35,18 @@ pub struct BrokerCall {
     pub sub: String,
 }
 
-/// The last path component of a word, one quote at either end stripped.
+/// The last path component of a word, its quotes dropped.
 fn base(word: &str) -> String {
-    let word = word.strip_prefix(['"', '\'']).unwrap_or(word);
-    let word = word.strip_suffix(['"', '\'']).unwrap_or(word).replace('\\', "/");
+    let word = word.replace(['"', '\''], "").replace('\\', "/");
     word.rsplit('/').next().unwrap_or("").to_string()
+}
+
+/// What a shell wrapper may be handed by one quoted word: its quoted pieces joined, and, for a single-quoted word with
+/// doubled quotes, PowerShell's reading of it.
+fn wrapped_readings(word: &str) -> Vec<String> {
+    let joined = QUOTED_PIECE.replace_all(word, "$1$2").into_owned();
+    let doubled = DOUBLED_QUOTE_LITERAL.is_match(word).then(|| unquote(word).replace("''", "'"));
+    std::iter::once(joined).chain(doubled).collect()
 }
 
 /// The word without a matching pair of quotes around it.
@@ -97,7 +107,8 @@ fn calls_at(command: &str, depth: u32) -> Vec<BrokerCall> {
         let lead = words.iter().find(|w| !ENV_ASSIGN.is_match(w));
         if depth < WRAP_DEPTH && lead.is_some_and(|lead| is_wrapper(lead)) {
             for word in words.iter().filter(|w| is_wrapped_command(w)) {
-                out.extend(calls_at(unquote(word), depth + 1));
+                let mut readings = wrapped_readings(word).into_iter().map(|inner| calls_at(&inner, depth + 1));
+                out.extend(readings.find(|calls| !calls.is_empty()).unwrap_or_default());
             }
         }
     }
@@ -116,7 +127,12 @@ fn tool_calls_at(command: &str, tool: &Regex, depth: u32, out: &mut Vec<Vec<Stri
             out.push(words[at + 1..].iter().map(|w| w.to_string()).collect());
         } else if depth < WRAP_DEPTH && is_wrapper(words[at]) {
             for word in words.iter().filter(|w| is_wrapped_command(w)) {
-                tool_calls_at(unquote(word), tool, depth + 1, out);
+                let before = out.len();
+                for inner in wrapped_readings(word) {
+                    if out.len() == before {
+                        tool_calls_at(&inner, tool, depth + 1, out);
+                    }
+                }
             }
         }
     }

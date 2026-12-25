@@ -29,6 +29,32 @@ fn the_writer_is_exported_in_each_shells_syntax_and_cannot_leave_its_quotes() {
     assert_eq!(posix_path(SHIMS), "/c/kit/bin/build-shims");
 }
 
+/// A process listing that only names the build tools in its filter runs no build (KIT-T2288).
+#[test]
+fn a_process_listing_that_names_the_build_tools_takes_no_prefix() {
+    let listing = concat!(
+        "powershell -NoProfile -Command 'Get-CimInstance Win32_Processor | ForEach-Object LoadPercentage; ",
+        "Get-CimInstance Win32_Process -Filter \"name=''node.exe'' or name=''cargo.exe'' or name=''rustc.exe''\" | ",
+        "ForEach-Object { \"{0} {1}\" -f $_.ProcessId, ($_.CommandLine -replace \"^.{0,0}\",\"\") }'"
+    );
+    assert_eq!(shim(listing, "Bash", "S1|a"), None);
+    assert_eq!(shim(listing, "PowerShell", "S1|a"), None);
+}
+
+#[test]
+fn a_build_behind_joined_or_doubled_quotes_is_still_led_by_the_shims() {
+    for command in [
+        "bash -c 'car''go build'",
+        "bash -c 'cargo'\" test\"",
+        "cargo'.exe' build",
+        "FOO='a b' cargo build",
+        "powershell -Command '& ''cargo.exe'' build'",
+        "powershell -Command 'cargo test'",
+    ] {
+        assert!(shim(command, "Bash", "").is_some(), "{command}");
+    }
+}
+
 #[test]
 fn a_builds_run_takes_the_writer_alone() {
     let run = "builds --run \"cargo test -p rg-graphics\" --out target/sky.txt";
