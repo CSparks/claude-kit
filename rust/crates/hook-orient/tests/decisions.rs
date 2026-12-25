@@ -176,6 +176,7 @@ fn filled(label: &str) -> Fixture {
         f.decision(&format!("ZZ-D0{n}"), &format!("title: waits {n}\nimplemented_by:\ndate: 2026-11-{n}"));
     }
     f.decision("ZZ-D032", "title: the last\ndate: 2026-12-01\nsupersedes: ZZ-D030, ZZ-D029 (clause 1)");
+    f.decision("ZZ-D033", "standing: true\ndate: 2026-12-01\nsupersedes: ZZ-D031");
     f.item("kit", "decisions", "KIT-D001", "title: old\ndate: 2026-01-01", "cites ZZ-D011, not ZZ-D0091");
     for n in 2..7 {
         f.item("kit", "decisions", &format!("KIT-D00{n}"), &format!("title: {long}\ndate: 2026-12-2{n}"), "body");

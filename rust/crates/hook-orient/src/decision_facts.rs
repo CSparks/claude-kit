@@ -26,6 +26,12 @@ pub fn decisions(env: &Env, root: &str) -> Decisions {
     env.once("orient-decisions", root, |env| Arc::new(fronts(env, &scope(root), &Wanted { stores: &["decisions"], ..Wanted::default() })))
 }
 
+/// The title of a decision, or the name of its file when it has none.
+pub fn title(decision: &Front) -> &str {
+    let file = decision.file.rsplit(['/', '\\']).next().unwrap_or_default();
+    if decision.title.is_empty() { file.strip_suffix(".md").unwrap_or(file) } else { &decision.title }
+}
+
 /// `field: true` or `yes`.
 pub fn is_set(decision: &Front, field: &str) -> bool {
     let value = decision.field(field).to_ascii_lowercase();

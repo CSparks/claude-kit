@@ -6,14 +6,14 @@ use std::collections::BTreeSet;
 use kit_store::cache::Front;
 use kit_store::exclusions::glob_to_regexp;
 
-use crate::decision_facts::{decisions, is_set, replacements};
+use crate::decision_facts::{decisions, is_set, replacements, title};
 use crate::{clip, Ctx};
 
 const TITLE_CLIP: usize = 120;
 const IDENTITY_CLIP: usize = 140;
 
 fn line(decision: &Front, max: usize) -> String {
-    format!("  {} — {}", decision.id, clip(&decision.title, max))
+    format!("  {} — {}", decision.id, clip(title(decision), max))
 }
 
 /// What the project is, whatever is being worked on.
