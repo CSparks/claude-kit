@@ -7,7 +7,8 @@
 //! let known = kit_background_facts::ask(&DRIFT, repo, &call.env, call.clock.now_ms, |run| census(&run.repo, &run.env, run.now_ms));
 //! ```
 //!
-//! A caller that told a session an old answer can have it hear what the next one adds: [`Facts::follow`], [`news`].
+//! A caller that told a session an old answer can have it hear what the next one adds: [`Facts::follow`], [`news`]. One
+//! that says what is found as it is, whenever that is, asks with [`Facts::tell`].
 //!
 //! No program started with `Run::env` outlives the run's limit; work that does more than start programs looks at
 //! `Run::left_ms` itself. A run that gives `None` leaves the last answer standing.
@@ -38,6 +39,12 @@ pub struct Kind {
     pub name: &'static str,
     pub stale_after_ms: i64,
     pub limit_ms: u64,
+}
+
+impl Kind {
+    fn is_fresh(&self, known: &Known, now_ms: i64) -> bool {
+        now_ms - known.at_ms <= self.stale_after_ms
+    }
 }
 
 /// The last answer, and when its run began.
@@ -166,7 +173,7 @@ impl Facts {
         let dir = private_dir(FOLDER, env);
         let name = name_of(kind, repo);
         let key = format!("{dir}/{name}");
-        let fresh = |known: &Option<Known>| known.as_ref().is_some_and(|k| now_ms - k.at_ms <= kind.stale_after_ms);
+        let fresh = |known: &Option<Known>| known.as_ref().is_some_and(|known| kind.is_fresh(known, now_ms));
         let mut known = lock(&self.states).get(&key).and_then(|state| state.known.clone());
         if fresh(&known) || dir.is_empty() {
             return known;

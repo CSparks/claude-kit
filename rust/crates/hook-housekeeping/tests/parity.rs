@@ -7,10 +7,10 @@ mod stop_fixture;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use hook_core::testing::TestCall;
-use hook_core::{Budget, Check};
+use hook_core::{Budget, Call, Check, Verdict};
 use hook_housekeeping::{Housekeeping, CHECK};
-use hook_parity::{compare, Side};
-use kit_background_facts::Facts;
+use hook_parity::{compare, Report, Side};
+use kit_background_facts::{Facts, Job};
 use serde_json::{json, Value};
 
 fn seed(side: &Side) {
@@ -27,13 +27,36 @@ fn payload(event: &str, side: &Side) -> Value {
     json!({ "hook_event_name": event, "session_id": "parity", "cwd": side.repo })
 }
 
-/// Outputs are compared before files, so a difference in the database's own files means the outputs agree.
-fn agreed(event: &str) {
-    let report = compare(CHECK, seed, |side| payload(event, side));
+/// The check once its background work is done: what the JavaScript waits for is then in its place in the list.
+struct Informed;
+
+impl Check for Informed {
+    fn name(&self) -> &'static str {
+        CHECK.name()
+    }
+
+    fn check_id(&self) -> &'static str {
+        CHECK.check_id()
+    }
+
+    fn run(&self, call: &Call) -> Verdict {
+        static INLINE: Facts = Facts::starting_with(Job::run);
+        let check = Housekeeping { facts: &INLINE };
+        check.run(call)?;
+        check.run(call)
+    }
+}
+
+/// Outputs are compared before files, so a difference in these files means the outputs agree.
+fn only_files_differ(report: &Report) {
     if let Err(why) = &report.verdict {
         // The JavaScript caches the ticket heads it read from the files; the port reads the database.
         assert!(why.contains("differs: kit.sqlite") || why.contains("differs: cache/ticket-heads-"), "{why}");
     }
+}
+
+fn agreed(event: &str) {
+    only_files_differ(&compare(&Informed, seed, |side| payload(event, side)));
 }
 
 #[test]
@@ -50,7 +73,7 @@ fn a_stop_says_what_the_javascript_says() {
 #[test]
 fn a_session_start_with_fresh_stamps_lists_what_the_javascript_lists() {
     let report = compare(
-        CHECK,
+        &Informed,
         |side| {
             seed(side);
             let touch = "const [lib, repo] = process.argv.slice(1); const { touchDocReview } = await import(lib); touchDocReview(repo);";
@@ -68,9 +91,7 @@ fn a_session_start_with_fresh_stamps_lists_what_the_javascript_lists() {
         },
         |side| payload("SessionStart", side),
     );
-    if let Err(why) = &report.verdict {
-        assert!(why.contains("differs: kit.sqlite") || why.contains("differs: cache/ticket-heads-"), "{why}");
-    }
+    only_files_differ(&report);
 }
 
 /// Every ticket in review is one more to look at, and a kit repo holds more than a hundred.

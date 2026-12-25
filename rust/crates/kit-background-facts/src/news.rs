@@ -6,7 +6,7 @@ use std::sync::{LazyLock, MutexGuard, PoisonError};
 use kit_base::Env;
 use regex::Regex;
 
-use crate::{key_of, line, lock, Facts, Kind, Known, SHARED};
+use crate::{key_of, line, lock, Facts, Kind, Known, Run, SHARED};
 
 /// An answer that takes longer is no news of the start any more.
 const FOLLOWED_MS: i64 = 60 * 60 * 1000;
@@ -54,7 +54,7 @@ impl Facts {
     /// Has `news` give the session what `say` makes of the next answer to a fact it was `told` an old answer of. A fresh
     /// one needs no follow-up.
     pub fn follow(&self, [session, repo]: [&str; 2], kind: &Kind, env: &Env, now_ms: i64, told: Option<&Known>, say: impl FnOnce(&Known) -> Vec<String> + Send + 'static) {
-        if session.is_empty() || told.is_some_and(|told| now_ms - told.at_ms <= kind.stale_after_ms) {
+        if session.is_empty() || told.is_some_and(|told| kind.is_fresh(told, now_ms)) {
             return;
         }
         let Some(key) = key_of(kind, repo, env) else { return };
@@ -66,6 +66,15 @@ impl Facts {
         let own = followed.entry(session.to_string()).or_default();
         own.retain(|one| one.key != key);
         own.push(Followed { key, since_ms: now_ms, told_ms: told.map(|told| told.at_ms), say: Box::new(say) });
+    }
+
+    /// The lines of text a run finds, for a caller to whom an old answer is of no use: a fresh one at once, else none, and
+    /// the session has the next answer from `news`.
+    pub fn tell(&self, kind: &Kind, [session, repo]: [&str; 2], env: &Env, now_ms: i64, work: impl FnOnce(&Run) -> Option<String> + Send + 'static) -> Vec<String> {
+        let known = self.ask(kind, repo, env, now_ms, work);
+        let lines = |known: &Known| known.value.lines().map(str::to_string).collect();
+        self.follow([session, repo], kind, env, now_ms, known.as_ref(), lines);
+        known.filter(|known| kind.is_fresh(known, now_ms)).as_ref().map(lines).unwrap_or_default()
     }
 
     /// What the answers that came since say that is new to the session. Each is given once.

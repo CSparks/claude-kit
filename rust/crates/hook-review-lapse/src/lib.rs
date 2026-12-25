@@ -1,12 +1,14 @@
 //! SessionStart (hooks/review-lapse.mjs): review tickets that lapsed are closed and counted in one line. The database
 //! names the tickets in review and only those files are read; only when one lapsed is scripts/review-lapse.mjs started,
-//! which closes them and rebuilds the views. Any failure says nothing.
+//! which closes them and rebuilds the views. The start does not wait for it: the session's next event tells the count. Any
+//! failure says nothing.
 
 use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 
 use hook_core::{Answer, Call, Check, Verdict};
+use kit_background_facts::{Facts, Kind, Run, SHARED};
 use kit_base::identity::resolve_user;
 use kit_base::jspath::{self, Style};
 use kit_base::paths;
@@ -16,9 +18,14 @@ use kit_store::registry::{read_registry, registry_path};
 use kit_store::tickets::lapse_rule::{human_aliases, lapse_verdict};
 use serde_json::Value;
 
-pub const CHECK: &dyn Check = &ReviewLapse;
+pub const CHECK: &dyn Check = &ReviewLapse { facts: &SHARED };
 
-pub struct ReviewLapse;
+const SWEEP: Kind = Kind { name: "review-lapse", stale_after_ms: 60_000, limit_ms: 60_000 };
+
+pub struct ReviewLapse {
+    /// Where the sweep runs.
+    pub facts: &'static Facts,
+}
 
 impl Check for ReviewLapse {
     fn name(&self) -> &'static str {
@@ -40,15 +47,11 @@ impl Check for ReviewLapse {
                 return Ok(Answer::pass().note(&say_once(&call.env, session, &why).unwrap_or_default()));
             }
             Ok(false) => return Ok(Answer::pass()),
-            Ok(true) if call.time_is_up() => return Ok(Answer::pass()),
             Ok(true) => {}
         }
-        let (count, warned) = sweep(call, &root);
-        let answer = Answer::pass().note(&warned);
-        Ok(match count {
-            0 => answer,
-            _ => answer.print(&format!("lapsed {count} review tickets (KIT-D107)\n")),
-        })
+        let script = jspath::join(Style::native(), &[&call.kit_root, "scripts", "review-lapse.mjs"]);
+        let told = self.facts.tell(&SWEEP, [call.payload.session_id(), &root], &call.env, call.clock.now_ms, move |run| sweep(run, &script));
+        Ok(told.iter().fold(Answer::pass(), |answer, line| answer.print(&format!("{line}\n"))))
     }
 }
 
@@ -79,21 +82,14 @@ fn any_lapsed(call: &Call, root: &str) -> Result<bool, Unavailable> {
     Ok(lapsed)
 }
 
-/// Runs the sweep and gives how many tickets it closed, with what it warned of.
-fn sweep(call: &Call, root: &str) -> (usize, String) {
-    let script = jspath::join(Style::native(), &[&call.kit_root, "scripts", "review-lapse.mjs"]);
-    let ran = run_program(&Program {
-        program: "node",
-        args: &[&script, "--store", root, "--json"],
-        cwd: call.work_dir(),
-        env: &call.env,
-        stdin: None,
-        limit_ms: Some(u64::try_from(call.time_left().as_millis()).unwrap_or(u64::MAX)),
-    });
+/// Runs the sweep and says how many tickets it closed.
+fn sweep(run: &Run, script: &str) -> Option<String> {
+    let args = [script, "--store", &run.repo, "--json"];
+    let ran = run_program(&Program { program: "node", args: &args, cwd: &run.repo, env: &run.env, stdin: None, limit_ms: Some(run.left_ms()) });
     if !ran.succeeded() {
-        return (0, String::new());
+        return None;
     }
     let result: Option<Value> = serde_json::from_slice(&ran.stdout).ok();
     let count = result.as_ref().and_then(|value| value.get("lapsed")?.as_array()).map_or(0, Vec::len);
-    (count, String::from_utf8_lossy(&ran.stderr).into_owned())
+    Some(if count == 0 { String::new() } else { format!("lapsed {count} review tickets (KIT-D107)") })
 }

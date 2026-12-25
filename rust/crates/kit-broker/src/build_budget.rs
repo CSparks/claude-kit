@@ -7,6 +7,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use serde_json::{json, Value};
 
+#[cfg(not(windows))]
 use crate::build_probes::{probe_output, PROBE_TIMEOUT_MS};
 use crate::js_value;
 use crate::lock::hostname;
@@ -14,7 +15,6 @@ use crate::lock::hostname;
 pub const MIN_RESERVE_CORES: f64 = 2.0;
 const DEFAULT_GAME_CORES: f64 = 6.0;
 const DEFAULT_GAME_PROCESSES: [&str; 3] = ["^stiletto(-editor)?$", "^dirt-empire$", "^gridiron-blitz$"];
-const POWERSHELL_CORES: &str = "(Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BudgetConfig {
@@ -61,6 +61,7 @@ pub fn read_budget_config(file: &str) -> BudgetConfig {
     }
 }
 
+#[cfg(not(windows))]
 /// `parseInt(text, 10)`: the leading digits after white space and a sign.
 fn parse_int(text: &str) -> Option<f64> {
     let text = text.trim_start_matches(kit_base::jstext::is_space);
@@ -72,11 +73,31 @@ fn parse_int(text: &str) -> Option<f64> {
     rest[..end].parse::<f64>().ok().map(|n| sign * n)
 }
 
-fn detect_physical_cores(env: &Env) -> Option<f64> {
-    if cfg!(windows) {
-        let out = probe_output("powershell", &["-NoProfile", "-Command", POWERSHELL_CORES], PROBE_TIMEOUT_MS, env)?;
-        return parse_int(&out);
+/// Read through a system call, one record per core.
+#[cfg(windows)]
+fn detect_physical_cores(_env: &Env) -> Option<f64> {
+    use windows_sys::Win32::System::SystemInformation::{GetLogicalProcessorInformationEx, RelationProcessorCore, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX};
+    let mut bytes = 0u32;
+    // SAFETY: the first call only gives the size; the second fills a buffer of that size, aligned for the records, and
+    // each record read starts inside what it filled.
+    unsafe {
+        GetLogicalProcessorInformationEx(RelationProcessorCore, std::ptr::null_mut(), &mut bytes);
+        let mut buffer = vec![0u64; (bytes as usize).div_ceil(size_of::<u64>())];
+        let records = buffer.as_mut_ptr().cast::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>();
+        if GetLogicalProcessorInformationEx(RelationProcessorCore, records, &mut bytes) == 0 {
+            return None;
+        }
+        let (mut at, mut cores) = (0, 0.0);
+        while at < bytes as usize {
+            at += (&raw const (*records.byte_add(at)).Size).read() as usize;
+            cores += 1.0;
+        }
+        Some(cores)
     }
+}
+
+#[cfg(not(windows))]
+fn detect_physical_cores(env: &Env) -> Option<f64> {
     if cfg!(target_os = "macos") {
         return parse_int(&probe_output("sysctl", &["-n", "hw.physicalcpu"], PROBE_TIMEOUT_MS, env)?);
     }
@@ -156,5 +177,14 @@ mod tests {
         env.remove("CLAUDE_KIT_PHYSICAL_CORES");
         dir.write("claude-kit-machine.json", &json!({ "host": hostname(), "physicalCores": 7 }).to_string());
         assert_eq!(physical_cores(&env), 7.0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_system_call_counts_the_cores_windows_reports() {
+        let env = Env::from_process();
+        let query = "(Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum";
+        let reported = kit_base::exec::run("powershell", &["-NoProfile", "-Command", query], ".", &env);
+        assert_eq!(detect_physical_cores(&env), reported.trim().parse().ok(), "{reported}");
     }
 }

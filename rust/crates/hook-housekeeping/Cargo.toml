@@ -18,3 +18,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 hook-parity = { path = "../hook-parity" }
+
+# Its program is also the slow programs it tests with.
+[[test]]
+name = "slow_program"
+harness = false

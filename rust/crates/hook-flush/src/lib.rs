@@ -13,7 +13,7 @@ mod wiring;
 
 use std::path::Path;
 
-use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
+use hook_core::{Answer, Call, Check, Verdict};
 use kit_base::jspath::{self, Style};
 use kit_broker::builds::health_read::health_warnings;
 use kit_store::unbounded::unbounded_root;
@@ -42,12 +42,6 @@ impl Check for Flush {
 
     fn check_id(&self) -> &'static str {
         "anchor"
-    }
-
-    /// A compaction asks git for the commit and the branch its reminder names. A stop reads the anchor, the reflog and the
-    /// database, and starts nothing.
-    fn budget_for(&self, call: &Call) -> Budget {
-        if call.event() == Event::PreCompact { Budget { ms: 500, starts: 2 } } else { self.budget() }
     }
 
     fn run(&self, call: &Call) -> Verdict {

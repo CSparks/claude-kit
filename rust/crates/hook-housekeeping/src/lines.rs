@@ -7,9 +7,11 @@ use std::time::UNIX_EPOCH;
 
 use hook_core::Call;
 use hook_dispatch_rules::model_lineup::{capability_status, read_lineup};
+use kit_background_facts::Run;
 use kit_base::iso_time::date_parse;
 use kit_base::jspath;
 use kit_base::tree_walk::{is_source, walk_tree};
+use kit_base::Env;
 use kit_store::questions::bill_of_work::AWAITING_BILL;
 use kit_store::tickets::frontmatter::{field, split_frontmatter};
 use serde_json::Value;
@@ -22,27 +24,27 @@ const DRIFT_LIST_MAX: usize = 4;
 const INSTALL_KEY: &str = "claude-kit@claude-kit";
 const SUBAGENT_MODEL_ENV: &str = "CLAUDE_CODE_SUBAGENT_MODEL";
 
-fn home(call: &Call) -> PathBuf {
-    PathBuf::from(call.env.home_dir())
+fn home(env: &Env) -> PathBuf {
+    PathBuf::from(env.home_dir())
 }
 
-fn days_since(call: &Call, file: &Path) -> Option<i64> {
+fn days_since(now_ms: i64, file: &Path) -> Option<i64> {
     let changed = fs::metadata(file).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    Some((call.clock.now_ms - changed.as_millis() as i64).div_euclid(MS_PER_DAY))
+    Some((now_ms - changed.as_millis() as i64).div_euclid(MS_PER_DAY))
 }
 
 fn memory_stamp(call: &Call) -> PathBuf {
     let encoded = call.env.home_dir().replace([':', '\\', '/', ' '], "-");
-    home(call).join(".claude").join("projects").join(encoded).join("memory").join(".last-reviewed")
+    home(&call.env).join(".claude").join("projects").join(encoded).join("memory").join(".last-reviewed")
 }
 
 pub(crate) fn maintenance_stamp(call: &Call) -> PathBuf {
-    home(call).join(".claude").join(".maintenance-last-reviewed")
+    home(&call.env).join(".claude").join(".maintenance-last-reviewed")
 }
 
 /// Days since the memory and the maintenance review. Codex has no memory review.
 pub(crate) fn review_ages(call: &Call) -> (i64, i64) {
-    let age = |file: &Path| days_since(call, file).unwrap_or(MISSING_AGE);
+    let age = |file: &Path| days_since(call.clock.now_ms, file).unwrap_or(MISSING_AGE);
     let memory = if call.env.non_empty("PLUGIN_ROOT").is_some() { 0 } else { age(&memory_stamp(call)) };
     (memory, age(&maintenance_stamp(call)))
 }
@@ -60,39 +62,43 @@ fn directive(title: &str, age: Option<i64>, job: &str, brief: &str, receipt: &st
     format!("{title} DUE ({since}) — OPEN, {AWAITING_BILL}: raise it to the maintainer; dispatch nothing until he signs it. If signed: an agent (sonnet, [job: {job}]). Brief: {brief} The agent applies the safe part itself and raises only exceptions, one line each. Receipt: \"{receipt}\".")
 }
 
-fn age_of(call: &Call, date: &str) -> Option<i64> {
-    date_parse(date, 0).map(|at| (call.clock.now_ms - at).div_euclid(MS_PER_DAY))
+fn age_of(now_ms: i64, date: &str) -> Option<i64> {
+    date_parse(date, 0).map(|at| (now_ms - at).div_euclid(MS_PER_DAY))
 }
 
-pub(crate) fn model_reassessment(call: &Call) -> Result<Option<String>, String> {
-    let lineup = read_lineup(&call.env, &call.kit_root);
+/// The reminder of the kit in `run.repo`, empty while none is due.
+pub(crate) fn model_reassessment(run: &Run) -> Option<String> {
+    let kit_root = &run.repo;
+    let lineup = read_lineup(&run.env, kit_root);
     let refreshed = lineup.as_ref().and_then(|l| l.get("refreshed")).and_then(Value::as_str).unwrap_or("");
-    let status = capability_status(&call.env, &call.kit_root, call.clock.now_ms).map_err(|e| e.to_string())?;
+    let status = match capability_status(&run.env, kit_root, run.now_ms) {
+        Ok(status) => status,
+        Err(error) => return Some(format!("WEEKLY MODEL REASSESSMENT: not checked, the capability table cannot be read: {error}")),
+    };
     // Either date missing means never refreshed.
-    let age = age_of(call, refreshed).zip(status.age_days).map(|(a, b)| a.max(b));
+    let age = age_of(run.now_ms, refreshed).zip(status.age_days).map(|(a, b)| a.max(b));
     let period = status.refresh_days as i64;
     if age.is_some_and(|age| age < period - 1) {
-        return Ok(None);
+        return Some(String::new());
     }
     let brief = format!(
-        "in {}: web-research what each current model can do for EVERY dispatch.jobs row (benchmarks plus named hands-on reports, each source graded A Anthropic / B named hands-on / C aggregator) and write research/models-capability-<date>.md with a table whose columns include Job and Basis, one row per job; then run node scripts/model-refresh.mjs (it refuses without that table); re-date only the rows the evidence confirms with node scripts/job-capability.mjs redate <date> <job,job|all>; commit and push. Rank by cost per landing: routing decides how fast the weekly usage limit is hit.",
-        call.kit_root
+        "in {kit_root}: web-research what each current model can do for EVERY dispatch.jobs row (benchmarks plus named hands-on reports, each source graded A Anthropic / B named hands-on / C aggregator) and write research/models-capability-<date>.md with a table whose columns include Job and Basis, one row per job; then run node scripts/model-refresh.mjs (it refuses without that table); re-date only the rows the evidence confirms with node scripts/job-capability.mjs redate <date> <job,job|all>; commit and push. Rank by cost per landing: routing decides how fast the weekly usage limit is hit."
     );
     let left = age.map(|age| period - age);
     let when = match left {
         Some(days) if days >= 0 => format!("in {} day{}", days + 1, if days > 0 { "s" } else { "" }),
         _ => "now".to_string(),
     };
-    Ok(Some(format!(
+    Some(format!(
         "{} Exceptions: a proposed family change on a row; a model or alias you cannot resolve. Every agent dispatch is refused {when} until this reassessment lands (the dispatch check prints its tags and steps): raise it for signing first.",
         directive("WEEKLY MODEL REASSESSMENT", age, "research", &brief, "model reassessment <date>: N rows confirmed, M exceptions")
-    )))
+    ))
 }
 
 pub(crate) fn context_review(call: &Call) -> Option<String> {
-    let stamp = call.env.non_empty("CLAUDE_KIT_BUDGET_STAMP").map_or_else(|| home(call).join(".claude").join("context-budget.json"), PathBuf::from);
+    let stamp = call.env.non_empty("CLAUDE_KIT_BUDGET_STAMP").map_or_else(|| home(&call.env).join(".claude").join("context-budget.json"), PathBuf::from);
     let record: Option<Value> = fs::read_to_string(stamp).ok().and_then(|text| serde_json::from_str(&text).ok());
-    let age = record.as_ref().and_then(|r| r.get("reviewed")?.as_str()).and_then(|date| age_of(call, date));
+    let age = record.as_ref().and_then(|r| r.get("reviewed")?.as_str()).and_then(|date| age_of(call.clock.now_ms, date));
     if age.is_some_and(|age| age < REVIEW_DAYS) {
         return None;
     }
@@ -128,7 +134,7 @@ pub(crate) fn agent_drift(call: &Call, root: &str) -> Option<String> {
     if serde_json::from_str::<Value>(&manifest).ok()?.get("name")? != "claude-kit" || !source.exists() {
         return None;
     }
-    let plugins = home(call).join(".claude").join("plugins");
+    let plugins = home(&call.env).join(".claude").join("plugins");
     let registry: Option<Value> = fs::read_to_string(plugins.join("installed_plugins.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
     let named = registry.and_then(|r| Some(PathBuf::from(r.get("plugins")?.get(INSTALL_KEY)?.get(0)?.get("installPath")?.as_str()?)));
     let install = named.into_iter().chain([plugins.join("marketplaces").join("claude-kit")]).find(|p| p.join("agents").exists())?;
@@ -159,14 +165,15 @@ pub(crate) fn agent_drift(call: &Call, root: &str) -> Option<String> {
 }
 
 /// One stamp per physical root under `~/.claude/.doc-review/`; due when missing or a week old and there is source.
-pub(crate) fn doc_review(call: &Call, root: &str) -> Option<String> {
+pub(crate) fn doc_review(run: &Run) -> Option<String> {
+    let root = &run.repo;
     let real = jspath::realpath(root).unwrap_or_else(|| root.to_string());
-    let real = if call.env.is_windows() { real.to_lowercase() } else { real };
+    let real = if run.env.is_windows() { real.to_lowercase() } else { real };
     let key = real.replace([':', '/', ' '], "-");
     let key = Some(key.trim_start_matches('-')).filter(|k| !k.is_empty()).unwrap_or("root");
-    let age = days_since(call, &home(call).join(".claude").join(".doc-review").join(key));
+    let age = days_since(run.now_ms, &home(&run.env).join(".claude").join(".doc-review").join(key));
     if age.is_some_and(|age| age < REVIEW_DAYS) || !walk_tree(root, "").iter().any(|(_, entry)| entry.files.iter().any(|f| is_source(f))) {
-        return None;
+        return Some(String::new());
     }
     let since = age.map_or_else(|| "never reviewed".to_string(), |age| format!("{age}d since last review"));
     Some(format!("DOC + STRUCTURE REVIEW DUE ({since}). Run node <kit>/scripts/doc-review.mjs, present the grouped findings, ask what to act on; then node <kit>/scripts/doc-review.mjs --done."))

@@ -10,6 +10,7 @@ use hook_reply_rules::asked_store::{asked_dir, summary_line};
 use hook_reply_rules::stop::turn_store;
 use hook_session_rules::process_tree::process_table;
 use hook_session_rules::stuck_hooks::stuck_hooks_line;
+use kit_background_facts::{Facts, Kind, Run};
 use kit_broker::builds::build_tree::build_storage_lines;
 use kit_broker::lock::pid_alive;
 use kit_store::cache::{project_items, Query};
@@ -21,6 +22,15 @@ use serde_json::json;
 
 use crate::{command, doing, lines, read, REVIEW_DAYS};
 
+const SWEEP: Kind = Kind { name: "publish-copies", stale_after_ms: 60_000, limit_ms: 60_000 };
+/// Walks the project's folders.
+const DOCS: Kind = Kind { name: "doc-review", stale_after_ms: 60_000, limit_ms: 60_000 };
+/// Reads every process of the machine.
+const STUCK: Kind = Kind { name: "stuck-hooks", stale_after_ms: 60_000, limit_ms: 30_000 };
+/// Asks the system whether the hourly sweep is installed.
+const STORAGE: Kind = Kind { name: "build-storage", stale_after_ms: 60_000, limit_ms: 30_000 };
+/// Asks git once per commit of the kit.
+const MODELS: Kind = Kind { name: "model-reassessment", stale_after_ms: 60_000, limit_ms: 30_000 };
 const PROJECT_TAIL: usize = 20;
 const INBOX_STALE_DAYS: i64 = 2;
 const REVIEW_LIST_MAX: usize = 6;
@@ -51,7 +61,23 @@ fn active_notes(call: &Call, root: &str) -> Result<(usize, Vec<String>), String>
     Ok((newer.len(), shown))
 }
 
-fn closure(call: &Call, root: &str, reminders: &mut Vec<String>) -> Result<(), String> {
+fn stuck(run: &Run) -> Option<String> {
+    Some(match process_table(run.now_ms, &run.repo, &run.env) {
+        Ok(table) => stuck_hooks_line(&table, run.now_ms, std::process::id()).unwrap_or_default(),
+        Err(error) => format!("STUCK KIT HOOKS: not checked: {error}"),
+    })
+}
+
+/// Removes the dead publish copies beside the kit's repo and says which. One that something holds takes seconds.
+fn sweep(run: &Run) -> Option<String> {
+    let parent = Path::new(&run.repo).parent()?.to_string_lossy();
+    let swept = sweep_scratch(&parent, &|pid| pid_alive(pid as i64), &|dirs| stop_processes_under(dirs, &run.repo, &run.env));
+    let named = swept[..swept.len().min(SWEPT_SHOWN)].join(", ");
+    let copies = if swept.len() == 1 { "copy" } else { "copies" };
+    Some(if swept.is_empty() { String::new() } else { format!("Removed {} dead publish scratch {copies} beside the repo ({named}).", swept.len()) })
+}
+
+fn closure(call: &Call, root: &str, facts: &Facts, reminders: &mut Vec<String>) -> Result<(), String> {
     let now = call.clock.now_ms;
     let inbox = read(call, root, scan_inbox(&call.env, root, INBOX_STALE_DAYS, now))?;
     if inbox.stale > 0 {
@@ -74,16 +100,11 @@ fn closure(call: &Call, root: &str, reminders: &mut Vec<String>) -> Result<(), S
     if let Some(line) = doing(call, root)? {
         reminders.push(format!("ZOMBIE DOING: {line} — an agent likely bailed without flipping status. Reconcile: flip to `todo` (bailed) or `review` (done): node <kit>/scripts/t.mjs status <id> todo"));
     }
-    reminders.extend(lines::doc_review(call, root));
+    reminders.extend(facts.tell(&DOCS, [call.payload.session_id(), root], &call.env, now, lines::doc_review));
     reminders.extend(lines::agent_drift(call, root));
     // Dead publish copies lie beside the kit repo alone.
     if Path::new(root).join("scripts").join("runtime-publish.mjs").exists() {
-        let parent = Path::new(root).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        let swept = sweep_scratch(&parent, &|pid| pid_alive(pid as i64), &|dirs| stop_processes_under(dirs, &call.cwd, &call.env));
-        if !swept.is_empty() {
-            let named = swept[..swept.len().min(SWEPT_SHOWN)].join(", ");
-            reminders.push(format!("Removed {} dead publish scratch cop{} beside the repo ({named}).", swept.len(), if swept.len() == 1 { "y" } else { "ies" }));
-        }
+        reminders.extend(facts.tell(&SWEEP, [call.payload.session_id(), root], &call.env, now, sweep));
     }
     let due = scan_reminders(root, now).due;
     reminders.extend(due.iter().take(REMINDER_LIST_MAX).map(|r| {
@@ -96,7 +117,7 @@ fn closure(call: &Call, root: &str, reminders: &mut Vec<String>) -> Result<(), S
     Ok(())
 }
 
-pub(crate) fn start(call: &Call) -> Answer {
+pub(crate) fn start(call: &Call, facts: &Facts) -> Answer {
     let mut answer = Answer::pass();
     let mut reminders = Vec::new();
     let (memory, maintenance) = lines::review_ages(call);
@@ -108,27 +129,22 @@ pub(crate) fn start(call: &Call) -> Answer {
         let count = gaps.as_deref().map_or(0, |text| text.split('\n').filter(|l| !l.is_empty()).count());
         reminders.push(format!("MAINTENANCE REVIEW DUE ({maintenance}d since last review, {count} entries in maintenance-gaps.log). Before ending this session, show the user a grouped summary of gaps and ask what to act on. After review, touch {}.", lines::maintenance_stamp(call).display()));
     }
-    match lines::model_reassessment(call) {
-        Ok(line) => reminders.extend(line),
-        Err(error) => answer = answer.fault("model-reassessment", error),
-    }
+    reminders.extend(facts.tell(&MODELS, [call.payload.session_id(), &call.kit_root], &call.env, call.clock.now_ms, lines::model_reassessment));
     reminders.extend(lines::context_review(call));
     reminders.extend(lines::subagent_model(call));
     let asked = asked_dir(&call.env);
     let line = summary_line(&asked, Some(&questions_url(&asked, &call.env)));
     reminders.extend(Some(line).filter(|l| !l.is_empty()));
-    reminders.extend(build_storage_lines(call.clock.now_ms, &call.cwd, &call.env));
-    match process_table(call.clock.now_ms, &call.cwd, &call.env) {
-        Ok(table) => reminders.extend(stuck_hooks_line(&table, call.clock.now_ms, std::process::id())),
-        Err(error) => answer = answer.fault("stuck-hooks", error),
-    }
+    let storage = |run: &Run| Some(build_storage_lines(run.now_ms, &run.repo, &run.env).join("\n"));
+    reminders.extend(facts.tell(&STORAGE, [call.payload.session_id(), &call.cwd], &call.env, call.clock.now_ms, storage));
+    reminders.extend(facts.tell(&STUCK, [call.payload.session_id(), ""], &call.env, call.clock.now_ms, stuck));
     if let Some(hits) = gaps.ok().map(|text| text.split('\n').filter(|l| l.contains(&call.cwd)).count()) {
         if hits > 0 {
             reminders.push(format!("Current project has {} pending gap(s) in maintenance-gaps.log. Mention early if relevant.", hits.min(PROJECT_TAIL)));
         }
     }
     if call.adopted() {
-        if let Err(error) = closure(call, &call.root(), &mut reminders) {
+        if let Err(error) = closure(call, &call.root(), facts, &mut reminders) {
             answer = answer.fault("closure-nags", error);
         }
     }

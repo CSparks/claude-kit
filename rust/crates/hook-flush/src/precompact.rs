@@ -2,12 +2,13 @@
 
 use hook_core::Call;
 use hook_reply_rules::stop::or_empty;
-use kit_base::exec::git;
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
+use kit_base::paths::git_root;
+use kit_base::repo_fs::{branch, head_commit};
 use kit_store::cache::{project_items, say_once, Query, Unavailable};
 use kit_store::dispatch::ruling_messages::stale_warning;
 
+use crate::landings::short;
 use crate::rulings;
 
 const INBOX_LISTED: usize = 10;
@@ -38,12 +39,14 @@ fn inbox_note(call: &Call, root: &str) -> String {
 }
 
 pub fn reminder(call: &Call, root: &str) -> String {
-    let asked = |args: &[&str]| {
-        let answer = git(&[&["-C", root][..], args].concat(), &call.cwd, &call.env);
-        Some(jstext::trim(&answer).to_string()).filter(|text| !text.is_empty()).unwrap_or_else(|| "none".to_string())
+    // The catch-all store is a folder of a repo, not its top.
+    let top = git_root(root, &call.env);
+    let head = short(&head_commit(&top)).to_string();
+    let (head, branch) = match (head.is_empty(), branch(&top)) {
+        (true, _) => ("none".to_string(), "none".to_string()),
+        (_, detached) if detached.is_empty() => (head, "HEAD".to_string()),
+        (_, branch) => (head, branch),
     };
-    let head = asked(&["rev-parse", "--short", "HEAD"]);
-    let branch = asked(&["rev-parse", "--abbrev-ref", "HEAD"]);
     let ai = |name: &str| jspath::join(Style::native(), &[root, ".ai", name]);
     format!(
         "=== COMPACTION IMMINENT — flush before detail is lost ===

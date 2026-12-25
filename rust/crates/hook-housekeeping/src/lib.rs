@@ -5,7 +5,7 @@ mod lines;
 mod session;
 mod unpushed;
 
-use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
+use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_reply_rules::stop::{or_empty, turn_store};
 use kit_background_facts::{Facts, SHARED};
 use kit_store::cache::Unavailable;
@@ -19,11 +19,9 @@ const UNPUSHED_NAG: usize = 3;
 const DOING_STALE_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
 const DOING_LIST_MAX: usize = 4;
 const MS_PER_HOUR: f64 = 3_600_000.0;
-/// The process scan and the sweep of dead publish copies.
-const AT_START: Budget = Budget { ms: 1500, starts: 3 };
 
 pub struct Housekeeping {
-    /// Where the count of unpushed commits is worked out.
+    /// Where whatever starts a program is worked out.
     pub facts: &'static Facts,
 }
 
@@ -79,13 +77,9 @@ impl Check for Housekeeping {
         "housekeeping"
     }
 
-    fn budget_for(&self, call: &Call) -> Budget {
-        if call.event() == Event::Stop { Budget::ORDINARY } else { AT_START }
-    }
-
     fn run(&self, call: &Call) -> Verdict {
         if call.event() != Event::Stop {
-            return Ok(session::start(call));
+            return Ok(session::start(call, self.facts));
         }
         let mut messages = Vec::new();
         let (memory, maintenance) = lines::review_ages(call);

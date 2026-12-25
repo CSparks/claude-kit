@@ -21,7 +21,7 @@ const LABEL_MAX: usize = 60;
 const WORK_STORES: [&str; 3] = ["decisions", "notes", "questions"];
 const NOT_WORK: [&str; 5] = ["README", "_TEMPLATE", "INDEX", "REGRESSIONS", "SUPERSEDED"];
 
-fn short(sha: &str) -> &str {
+pub fn short(sha: &str) -> &str {
     sha.get(..SHA_CHARS).unwrap_or(sha)
 }
 

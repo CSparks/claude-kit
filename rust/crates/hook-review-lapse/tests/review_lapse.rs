@@ -1,9 +1,13 @@
 //! When the sweep is started and what it says, and the comparison with the JavaScript. The JavaScript hook has no test
 //! file of its own; the rule and the sweep are tested beside their scripts.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use hook_core::testing::{TempDir, TestCall};
+use hook_core::{Budget, Call, Check, Verdict};
 use hook_parity::{check_cases, Pair, Side};
-use hook_review_lapse::CHECK;
+use hook_review_lapse::{ReviewLapse, CHECK};
+use kit_background_facts::{Facts, Job};
 use serde_json::{json, Value};
 
 /// A review entry long past the lapse age, and one the test clock has not reached.
@@ -37,7 +41,7 @@ fn adopted_repo(name: &str) -> TempDir {
 }
 
 fn call_in(repo: &TempDir) -> TestCall {
-    TestCall::new(start()).cwd(&repo.path("")).env("CLAUDE_KIT_DB", &repo.path("db.sqlite"))
+    TestCall::new(start()).cwd(&repo.path("")).env("CLAUDE_KIT_DB", &repo.path("db.sqlite")).env("CLAUDE_KIT_TURN_STATE", &repo.path("state"))
 }
 
 /// True when a start says nothing in a repo holding `tickets`. The kit folder has no sweep script, so no line can come
@@ -84,10 +88,13 @@ fn a_ticket_archived_behind_the_database_does_not_end_the_look() {
     for id in ["KIT-T001", "KIT-T003"] {
         std::fs::remove_file(repo.path(&format!(".ai/tickets/{id}-a.md"))).expect("moved");
     }
-    let mut call = call_in(&repo).kit_root(&repo.path("")).build();
-    call.env = call.env.for_event();
-    CHECK.run(&call).expect("never a fault");
-    assert_eq!(call.env.starts(), 1, "the sweep is started for the lapsed one");
+    static SWEEPS: AtomicU32 = AtomicU32::new(0);
+    static COUNTED: Facts = Facts::starting_with(|_| {
+        SWEEPS.fetch_add(1, Ordering::Relaxed);
+    });
+    let check = ReviewLapse { facts: &COUNTED };
+    call_in(&repo).kit_root(&repo.path("")).assert_within(&check, Budget::ORDINARY).expect("never a fault");
+    assert!(SWEEPS.load(Ordering::Relaxed) > 0, "the sweep is started for the lapsed one, off the start's path");
 }
 
 #[test]
@@ -101,6 +108,30 @@ fn no_database_is_said_once_and_passes() {
     assert!(call().run(CHECK).expect("never a fault").notes.is_empty());
 }
 
+/// The check with what the session's next event tells of it, as the JavaScript says it at the start.
+struct WithNews;
+
+static INLINE: Facts = Facts::starting_with(Job::run);
+
+impl Check for WithNews {
+    fn name(&self) -> &'static str {
+        CHECK.name()
+    }
+
+    fn check_id(&self) -> &'static str {
+        CHECK.check_id()
+    }
+
+    fn run(&self, call: &Call) -> Verdict {
+        let answer = ReviewLapse { facts: &INLINE }.run(call)?;
+        assert!(answer.printed.is_empty(), "the start says nothing yet: {answer:?}");
+        let news = INLINE.news(call.payload.session_id(), call.clock.now_ms);
+        assert!(INLINE.news(call.payload.session_id(), call.clock.now_ms).is_empty(), "it is told once");
+        Ok(news.iter().fold(answer, |answer, line| answer.print(&format!("{line}\n"))))
+    }
+}
+
+/// Starts at most 6 programs, each of which ends by itself.
 #[test]
 fn a_lapsed_ticket_is_closed_and_counted_as_the_javascript_does() {
     let seed = |side: &Side| {
@@ -113,7 +144,7 @@ fn a_lapsed_ticket_is_closed_and_counted_as_the_javascript_does() {
     // The sweep's item cache is named by a hash of the repo's path, which differs between the two sides, so what is
     // compared is the status, the line said and the status each ticket is left in.
     let pair = Pair::new(seed);
-    let report = pair.compare(CHECK, |_| start());
+    let report = pair.compare(&WithNews, |_| json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": "lapse" }));
     assert_eq!((report.javascript.status, report.rust.status), (0, 0), "{report:#?}");
     assert_eq!(report.javascript.stdout, "lapsed 1 review tickets (KIT-D107)\n");
     assert_eq!(report.rust.stdout, report.javascript.stdout);

@@ -1135,6 +1135,7 @@ version = "0.1.0"
 dependencies = [
  "hook-core",
  "hook-parity",
+ "kit-background-facts",
  "kit-base",
  "kit-store",
  "serde_json",

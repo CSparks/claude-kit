@@ -125,7 +125,7 @@ fn the_reminder_before_a_compaction_is_the_javascripts() {
 }
 
 #[test]
-fn an_ordinary_stop_starts_no_program() {
+fn an_ordinary_stop_and_a_compaction_start_no_program() {
     let side = Side::new("cost");
     let mut rows = vec![user("go"), assistant("The counter now starts at zero.")];
     rows.extend((0..2_000).map(|i| tool(&format!("t{i}"), "Read", json!({ "file_path": "a.rs" }))));
@@ -138,6 +138,9 @@ fn an_ordinary_stop_starts_no_program() {
     // A machine asks its core count once and keeps it; the fixture's home is new.
     let call = || side.env.iter().fold(TestCall::new(payload.clone()).cwd(&side.repo), |call, (name, value)| call.env(name, value)).env("CLAUDE_KIT_PHYSICAL_CORES", "8");
     call().assert_within(CHECK, CHECK.budget()).expect("an ordinary stop");
+    let compaction = json!({ "hook_event_name": "PreCompact", "session_id": "cost", "cwd": side.repo });
+    let compacting = side.env.iter().fold(TestCall::new(compaction).cwd(&side.repo), |call, (name, value)| call.env(name, value)).env("CLAUDE_KIT_PHYSICAL_CORES", "8");
+    compacting.assert_within(CHECK, CHECK.budget()).expect("a compaction");
 
     // Nor with a dead citation in the anchor and a shell that never closed.
     side.write("repo/.ai/SESSION.md", "see docs/gone/report.md\n");
