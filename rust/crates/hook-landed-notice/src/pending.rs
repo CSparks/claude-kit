@@ -107,35 +107,44 @@ fn refs(repo: &str, env: &Env) -> Option<Refs> {
     Some(Refs { key: format!("{head} {:x}", hasher.finish()), nothing_unpushed: no_remote || shas.contains(&head) })
 }
 
-fn git(repo: &str, args: &[&str], env: &Env) -> String {
+/// `None` when git failed.
+fn git(repo: &str, args: &[&str], env: &Env) -> Option<String> {
     let mut all = vec!["-C", repo];
     all.extend_from_slice(args);
-    exec::git(&all, repo, env)
+    let ran = exec::git_try(&all, repo, env);
+    ran.ok.then_some(ran.out)
 }
 
-fn unpushed(repo: &str, env: &Env) -> Vec<(String, String)> {
-    if jstext::trim(&git(repo, &["remote"], env)).is_empty() {
-        return Vec::new();
+fn landed(repo: &str, turn_start_ms: i64, env: &Env) -> Option<Vec<(String, String)>> {
+    let commits: Vec<_> = landed_this_turn(repo, turn_start_ms, env).into_iter().map(|c| (c.sha, c.subject)).collect();
+    // A failed git reads there as no commit, so none counts only when git answers right after.
+    (!commits.is_empty() || git(repo, &["log", "-n", "1", "--pretty=%H"], env).is_some()).then_some(commits)
+}
+
+fn unpushed(repo: &str, env: &Env) -> Option<Vec<(String, String)>> {
+    if jstext::trim(&git(repo, &["remote"], env)?).is_empty() {
+        return Some(Vec::new());
     }
     let format = format!("--pretty=%H{FIELD_SEP}%s");
-    let log = git(repo, &["log", &format, "-n", UNPUSHED_DEPTH, "HEAD", "--not", "--remotes"], env);
+    let log = git(repo, &["log", &format, "-n", UNPUSHED_DEPTH, "HEAD", "--not", "--remotes"], env)?;
     let line = |line: &str| {
         let (sha, subject) = line.split_once(FIELD_SEP).unwrap_or((line, ""));
         (sha.to_string(), subject.to_string())
     };
-    log.split('\n').filter(|l| !l.is_empty()).map(line).collect()
+    Some(log.split('\n').filter(|l| !l.is_empty()).map(line).collect())
 }
 
-/// The answer `memo` holds for this repo's `kind` under `key`, else what `ask` gives, kept there. No key, nothing kept.
-fn recalled(memo: &mut Value, repo: &str, kind: &str, key: Option<String>, ask: impl FnOnce() -> Vec<(String, String)>) -> Vec<(String, String)> {
-    let Some(key) = key else { return ask() };
+/// The answer `memo` holds for this repo's `kind` under `key`, else what `ask` gives, kept there. Nothing is kept
+/// without a key or when git failed, so it is asked again.
+fn recalled(memo: &mut Value, repo: &str, kind: &str, key: Option<String>, ask: impl FnOnce() -> Option<Vec<(String, String)>>) -> Vec<(String, String)> {
+    let Some(key) = key else { return ask().unwrap_or_default() };
     let held = &memo[repo][kind];
     if held["key"] == key.as_str() {
         if let Ok(commits) = serde_json::from_value(held["commits"].clone()) {
             return commits;
         }
     }
-    let commits = ask();
+    let Some(commits) = ask() else { return Vec::new() };
     memo[repo][kind] = json!({ "key": key, "commits": commits });
     commits
 }
@@ -157,8 +166,7 @@ pub fn pending(root: &str, turn_start_ms: i64, env: &Env, memo: &mut Value, name
         let at = refs(&repo, env);
         if turn_start_ms != 0 && moved_since(&repo, turn_start_ms) {
             let key = at.as_ref().map(|refs| format!("{} {turn_start_ms}", refs.key));
-            let ask = || landed_this_turn(&repo, turn_start_ms, env).into_iter().map(|c| (c.sha, c.subject)).collect();
-            commits.extend(recalled(memo, &repo, "turn", key, ask));
+            commits.extend(recalled(memo, &repo, "turn", key, || landed(&repo, turn_start_ms, env)));
         }
         if !at.as_ref().is_some_and(|refs| refs.nothing_unpushed) {
             commits.extend(recalled(memo, &repo, "unpushed", at.map(|refs| refs.key), || unpushed(&repo, env)));

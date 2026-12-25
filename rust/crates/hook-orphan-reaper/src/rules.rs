@@ -1,167 +1,144 @@
-//! Which processes of a table are left over (hooks/lib/process-reaper.mjs and runaway.mjs): a shell watcher whose
-//! parent is gone, and a runaway under a Bash-tool shell or a stuck kit hook. Pure: the table, Git Bash's own listing
-//! and the clock come in.
+//! What a sweep makes of the process table. Pure: the table, the shells' own links and the clock come in.
+//!
+//! A process is ended only when all of this holds: the environment it was started with names the Claude whose command
+//! started it, that Claude is gone, and it is one of the two leftovers looked for. A watcher (`tail`, `grep`) whose
+//! shell is gone and whose shell call left nothing but watchers; or, below a Bash-tool shell that outlived its Claude, a
+//! python waiting for a program on stdin or a python or shell that spins. Whatever looks left over but fails one of the
+//! rest is named and left alone.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use hook_file_rules::python_stdin::is_stdin_python_command_line;
-use hook_session_rules::process_tree::{descendants_of, is_claude, tool_shells, Proc};
-use hook_session_rules::stuck_hooks::{stuck_hooks, MIN_AGE_MS};
+use hook_session_rules::machine::{with_links, Link};
+use hook_session_rules::process_tree::{ancestors, by_pid, is_tool_shell, never_ended, parent_of, start_known, stem, tree_to_end, Proc};
 use regex::Regex;
 
-pub const WATCHER_NAMES: [&str; 5] = ["tail", "grep", "egrep", "fgrep", "rg"];
+pub const MIN_AGE_MS: f64 = 5.0 * 60.0 * 1000.0;
+const WATCHER_NAMES: [&str; 5] = ["tail", "grep", "egrep", "fgrep", "rg"];
 const MIN_CPU_RATIO: f64 = 0.5;
-const MS_PER_MIN: f64 = 60_000.0;
-/// `ps -W` columns: PID PPID PGID WINPID TTY UID STIME COMMAND; STIME is `hh:mm:ss` (one word) or `Mon dd` (two).
-const STIME_AT: usize = 6;
-const MSYS_ROOT_PPID: u32 = 1;
 
-static SPINNERS: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i-u)^(?:python|pythonw|py|bash|sh|zsh)(?:[0-9]+(?:\.[0-9]+)*)?(?:\.exe)?$"));
-static PYTHON: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i-u)^(?:python|pythonw|py)(?:[0-9]+(?:\.[0-9]+)*)?(?:\.exe)?$"));
-static EXE_TOKEN: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[a-z0-9._-]+$"));
-static BROKER: LazyLock<Regex> = LazyLock::new(|| pattern(r"broker\.mjs|scripts[\\/]broker[\\/]|target[\\/]broker"));
+static SPINNER: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:(?:python|pythonw|py)[0-9.]*|bash|sh|zsh)$"));
+static PYTHON: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:python|pythonw|py)[0-9.]*$"));
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a fixed pattern")
 }
 
-/// A name or path as its file name, lower-cased, without `.exe`.
-pub fn stem(name: &str) -> String {
-    let lower = name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_lowercase();
-    lower.strip_suffix(".exe").map_or_else(|| lower.clone(), str::to_string)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Watcher,
+    StdinPython,
+    Spinner,
 }
 
-fn watched(name: &str) -> bool {
-    WATCHER_NAMES.contains(&stem(name).as_str())
+impl Kind {
+    /// The name its kit ticket carries.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Watcher => "watcher",
+            Kind::StdinPython => "stdin-python",
+            Kind::Spinner => "cpu",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Kind::Watcher => "a watcher whose shell had ended",
+            Kind::StdinPython => "a python waiting for its program on stdin",
+            Kind::Spinner => "over half a processor core since it started",
+        }
+    }
 }
 
-fn by_pid(table: &[Proc]) -> HashMap<u32, &Proc> {
-    table.iter().map(|p| (p.pid, p)).collect()
-}
-
-/// Gone from the table, or running but started after the child (a reused pid).
-fn parent_gone(known: &HashMap<u32, &Proc>, child: &Proc) -> bool {
-    known.get(&child.ppid).is_none_or(|parent| parent.started_ms > child.started_ms)
-}
-
-pub fn has_watchers(table: &[Proc]) -> bool {
-    table.iter().any(|p| watched(&p.name))
-}
-
-/// The orphaned watchers as (pid, name). `msys` is `ps -W`, which keeps the MSYS parent Windows hides behind
-/// short-lived fork stubs: a live `tail | grep` pipeline has dead Win32 parents but a live MSYS shell. A watcher with
-/// no MSYS parent falls back to its Win32 parent. With no `msys` (POSIX) the table alone decides and ppid 1 is dead.
-pub fn orphan_watchers(table: &[Proc], msys: Option<&str>, self_pid: u32) -> Vec<(u32, String)> {
-    let known = by_pid(table);
-    let Some(listing) = msys else {
-        let orphaned = table.iter().filter(|p| watched(&p.name) && p.pid != self_pid && (p.ppid == 1 || parent_gone(&known, p)));
-        return orphaned.map(|p| (p.pid, stem(&p.name))).collect();
-    };
-    let rows: Vec<(u32, u32, u32, String)> = listing
-        .lines()
-        .skip(1)
-        .filter_map(|line| {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            let command_at = STIME_AT + if words.get(STIME_AT)?.contains(':') { 1 } else { 2 };
-            let number = |at: usize| words.get(at).and_then(|w| w.parse().ok());
-            Some((number(0)?, number(1)?, number(3)?, words.get(command_at..)?.join(" ")))
-        })
-        .collect();
-    let live: HashSet<u32> = rows.iter().map(|row| row.0).collect();
-    rows.iter()
-        .filter(|(.., winpid, command)| watched(command) && *winpid != self_pid)
-        .filter(|(_, ppid, winpid, _)| {
-            if *ppid > MSYS_ROOT_PPID {
-                !live.contains(ppid)
-            } else {
-                known.get(winpid).is_some_and(|p| parent_gone(&known, p))
-            }
-        })
-        .map(|(.., winpid, command)| (*winpid, stem(command)))
-        .collect()
-}
-
-/// A runaway to end; the topmost of its tree.
+/// A process that looks left over: its tree to end, children first, or why it is left alone.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Root {
-    pub pid: u32,
-    pub exe: String,
-    pub reason: &'static str,
-    pub age_min: i64,
-    pub ratio: f64,
+pub struct Decided {
+    pub process: Proc,
+    pub kind: Kind,
+    pub tree: Result<Vec<Proc>, String>,
 }
 
-fn broker_owned(known: &HashMap<u32, &Proc>, process: &Proc) -> bool {
-    let mut seen = HashSet::new();
-    let mut current = Some(process);
-    while let Some(held) = current.filter(|p| seen.insert(p.pid)) {
-        if BROKER.is_match(&held.command) {
-            return true;
-        }
-        current = known.get(&held.ppid).copied();
-    }
-    false
-}
-
-fn verdict(process: &Proc, now_ms: i64) -> Option<(&'static str, f64, f64)> {
-    let age = now_ms as f64 - process.started_ms;
-    if age < MIN_AGE_MS || is_claude(process) {
-        return None;
-    }
-    let ratio = process.cpu_ms / age;
-    if PYTHON.is_match(&process.name) && is_stdin_python_command_line(&process.command) {
-        return Some(("stdin-python", ratio, age));
-    }
-    (SPINNERS.is_match(&process.name) && ratio > MIN_CPU_RATIO).then_some(("cpu", ratio, age))
-}
-
-/// The runaways of a table. `skip` names a process an exclusion keeps.
-pub fn runaway_roots(table: &[Proc], now_ms: i64, self_pid: u32, skip: &dyn Fn(&str) -> bool) -> Vec<Root> {
-    let known = by_pid(table);
-    let mut flagged: Vec<(&Proc, &'static str, f64, f64)> = Vec::new();
-    let mut flag = |process: &'_ Proc, reason: &'static str, ratio: f64, age: f64| {
-        let Some(&process) = known.get(&process.pid) else { return };
-        if process.pid != self_pid && !skip(&process.name) && !broker_owned(&known, process) {
-            match flagged.iter_mut().find(|held| held.0.pid == process.pid) {
-                Some(held) => *held = (process, reason, ratio, age),
-                None => flagged.push((process, reason, ratio, age)),
-            }
+/// The processes worth asking the shells about, by name, age and load, oldest first. Mostly none.
+pub fn suspects(table: &[Proc], now_ms: i64) -> Vec<(&Proc, Kind)> {
+    let kind = |p: &Proc| {
+        let age = now_ms as f64 - p.started_ms;
+        let name = stem(&p.name);
+        if !start_known(p) || age < MIN_AGE_MS {
+            None
+        } else if WATCHER_NAMES.contains(&name.as_str()) {
+            Some(Kind::Watcher)
+        } else if PYTHON.is_match(&name) && is_stdin_python_command_line(&p.command) {
+            Some(Kind::StdinPython)
+        } else {
+            (SPINNER.is_match(&name) && p.cpu_ms / age > MIN_CPU_RATIO).then_some(Kind::Spinner)
         }
     };
-    for shell in tool_shells(table) {
-        for process in descendants_of(table, shell.pid) {
-            if let Some((reason, ratio, age)) = verdict(process, now_ms) {
-                flag(process, reason, ratio, age);
+    let mut found: Vec<(&Proc, Kind)> = table.iter().filter_map(|p| Some((p, kind(p)?))).collect();
+    found.sort_by(|a, b| a.0.started_ms.total_cmp(&b.0.started_ms));
+    found
+}
+
+/// Everything known of one moment, judged from the process `self_pid`.
+struct Seen<'a> {
+    table: &'a [Proc],
+    links: &'a [Link],
+    claude_of: &'a dyn Fn(u32) -> u32,
+    self_pid: u32,
+}
+
+impl Seen<'_> {
+    /// `None` for a process that is in use or that no Claude started.
+    fn judge(&self, process: &Proc, kind: Kind) -> Option<Result<Vec<Proc>, String>> {
+        let link = self.links.iter().find(|l| l.pid == process.pid);
+        let claude = link.map(|l| l.claude).filter(|c| *c != 0).unwrap_or_else(|| (self.claude_of)(process.pid));
+        if claude == 0 || (kind == Kind::Watcher && self.watcher_in_use(process, link)) {
+            return None;
+        }
+        Some(self.tree_of(process, kind, claude, link))
+    }
+
+    fn watcher_in_use(&self, process: &Proc, link: Option<&Link>) -> bool {
+        link.is_some_and(|l| l.parent != 0) || !matches!(parent_of(&by_pid(self.table), process), Ok(None))
+    }
+
+    fn tree_of(&self, process: &Proc, kind: Kind, claude: u32, link: Option<&Link>) -> Result<Vec<Proc>, String> {
+        let known = by_pid(self.table);
+        // Whatever holds the pid now is that Claude unless it started later than the process Claude started.
+        if known.get(&claude).is_some_and(|c| !start_known(c) || c.started_ms <= process.started_ms) {
+            return Err(format!("the Claude that started it ({claude}) is still running"));
+        }
+        if kind == Kind::Watcher {
+            let session = link.map(|l| l.session).filter(|s| *s != 0).ok_or("the shell call it came from is not known")?;
+            let others = self.links.iter().filter(|l| l.session == session && l.pid != process.pid);
+            if let Some(other) = others.filter(|l| !known.get(&l.pid).is_some_and(|p| WATCHER_NAMES.contains(&stem(&p.name).as_str()))).next() {
+                return Err(format!("process {} of the same shell call still runs and may read it", other.pid));
+            }
+        } else {
+            let above = ancestors(&known, process)?;
+            if let Some(why) = above.iter().find_map(|p| never_ended(p)) {
+                return Err(format!("it runs below {why}"));
+            }
+            if !is_tool_shell(above.last().copied().unwrap_or(process)) {
+                return Err("no Bash-tool shell is above it, so it may have been left running on purpose".to_string());
             }
         }
+        let root = known.get(&process.pid).ok_or("it is not in the process table")?;
+        Ok(tree_to_end(self.table, root, self.self_pid)?.into_iter().cloned().collect())
     }
-    for stuck in stuck_hooks(table, now_ms, self_pid) {
-        let ratio = stuck.process.cpu_ms / stuck.age_ms;
-        let reason = if stuck.orphaned { Some("orphaned-hook") } else { (ratio > MIN_CPU_RATIO).then_some("cpu") };
-        if let Some(reason) = reason {
-            flag(stuck.process, reason, ratio, stuck.age_ms);
+}
+
+/// Every suspect that is a leftover, with its verdict; one inside a tree already to be ended is not repeated.
+pub fn decide(table: &[Proc], links: &[Link], claude_of: &dyn Fn(u32) -> u32, now_ms: i64, self_pid: u32) -> Vec<Decided> {
+    let linked = with_links(table, links);
+    let seen = Seen { table: &linked, links, claude_of, self_pid };
+    let mut decided: Vec<Decided> = Vec::new();
+    for (process, kind) in suspects(&linked, now_ms) {
+        if decided.iter().any(|d| d.tree.as_ref().is_ok_and(|tree| tree.iter().any(|p| p.pid == process.pid))) {
+            continue;
+        }
+        if let Some(tree) = seen.judge(process, kind) {
+            decided.push(Decided { process: process.clone(), kind, tree });
         }
     }
-    let ids: HashSet<u32> = flagged.iter().map(|held| held.0.pid).collect();
-    let under_flagged = |process: &Proc| {
-        let mut seen = HashSet::new();
-        let mut current = known.get(&process.ppid);
-        while let Some(held) = current.filter(|p| seen.insert(p.pid)) {
-            if ids.contains(&held.pid) {
-                return true;
-            }
-            current = known.get(&held.ppid);
-        }
-        false
-    };
-    flagged
-        .iter()
-        .filter(|held| !under_flagged(held.0))
-        .map(|&(process, reason, ratio, age)| {
-            let exe = stem(&process.name);
-            let exe = if EXE_TOKEN.is_match(&exe) { exe } else { "unknown".to_string() };
-            Root { pid: process.pid, exe, reason, age_min: (age / MS_PER_MIN).floor() as i64, ratio: (ratio * 100.0).round() / 100.0 }
-        })
-        .collect()
+    decided
 }

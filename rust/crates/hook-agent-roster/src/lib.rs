@@ -5,6 +5,7 @@
 //!
 //! What it writes on standard error after PostToolUse or SubagentStop reaches no agent.
 
+pub mod file_holders;
 pub mod outcome;
 pub mod task_kill;
 
@@ -14,6 +15,7 @@ use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_dispatch_rules::dispatch_worker::worker_paths;
 use hook_dispatch_rules::live_roster::live_roster_rows;
 use hook_session_rules::blocks_hit::waiting_turn;
+use hook_session_rules::reap_notes;
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jstext;
 use kit_broker::slots::collapse_repeats::{collapse_repeats, MIN_RUN};
@@ -28,7 +30,7 @@ use kit_store::frameworks::dispatch_readonly::declared_read_only;
 use kit_store::questions::agent_format::agent_ref;
 use kit_store::questions::dispatch_target::dispatch_target_root;
 use kit_store::questions::orphan_shells::{killable, orphan_lines, subagent_orphans};
-use kit_store::tickets::agent_roster::{end_agent, read_agents, record_agent, update_agent, Row, AGENT_ROSTER_TAIL};
+use kit_store::tickets::agent_roster::{append_row, ending_row, read_agents, updated_row, Row, AGENT_ROSTER_TAIL};
 use kit_store::tickets::dispatch_ladder::Ladder;
 use kit_store::tickets::model_tag::{is_known_model, strip_model_tag, Definitions};
 use regex::Regex;
@@ -101,6 +103,14 @@ fn record(entries: Vec<(&str, Value)>) -> Row {
     entries.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
 }
 
+/// An agent list that could not be written is a fault: the agent would be missing from it, or never closed, unseen.
+fn unlisted(answer: Answer, written: Result<(), String>) -> Answer {
+    match written {
+        Ok(()) => answer,
+        Err(why) => answer.fault("roster-row", why),
+    }
+}
+
 struct Roster<'a> {
     call: &'a Call,
     root: &'a str,
@@ -112,8 +122,12 @@ impl Roster<'_> {
         Holders { dir: holders_dir(&self.call.env) }
     }
 
-    fn update(&self, id: &str, patch: Row) {
-        update_agent(self.root, &Value::from(id), &patch, self.call.clock.now_ms, self.ladder, &self.call.env);
+    fn update(&self, id: &str, patch: Row) -> Result<(), String> {
+        self.append(&updated_row(&Value::from(id), &patch))
+    }
+
+    fn append(&self, row: &Row) -> Result<(), String> {
+        append_row(self.root, row, self.call.clock.now_ms, self.ladder, &self.call.env)
     }
 
     /// The row is written in flight whatever the agent did: a synchronous agent's stop row lands first, and a stopped
@@ -202,12 +216,12 @@ impl Roster<'_> {
             row.insert("outputFile".into(), file.into());
         }
         row.insert("source".into(), "posttooluse".into());
-        record_agent(self.root, &row, call.clock.now_ms, self.ladder, &call.env);
+        let answer = unlisted(Answer::pass(), self.append(&row));
         let brief = first_string(&[(input, "description"), (input, "task"), (input, "title"), (input, "prompt"), (input, "message")]);
         if !brief.is_empty() && !ID_CITE.as_ref().is_some_and(|cite| cite.is_match(brief)) {
-            return Answer::pass().note("delegation cites no ticket — ground it in one if this is real work\n");
+            return answer.note("delegation cites no ticket — ground it in one if this is real work\n");
         }
-        Answer::pass()
+        answer
     }
 
     /// The terminal row of a finished agent, with its outcome; never its result text.
@@ -241,7 +255,7 @@ impl Roster<'_> {
         }
         patch.extend(outcome.clone());
         patch.insert("source".into(), "subagentstop".into());
-        self.update(id, patch);
+        answer = unlisted(answer, self.update(id, patch));
         let mut flagged = seen.clone();
         flagged.insert("transcript".into(), transcript.into());
         let flag = waste_flag(&flagged, &call.env, &|lines: &[&str]| collapse_repeats(lines, MIN_RUN));
@@ -270,16 +284,18 @@ impl Roster<'_> {
             orphan_lines(&orphans).join("\n")
         ));
         let ids: Vec<&str> = orphans.iter().map(|o| o.id.as_str()).collect();
-        self.update(id, record(vec![("orphan_shells", json!(ids))]));
-        let killed = match task_kill::kill_orphan_tasks(&killable(&orphans), call.clock.now_ms, self.root, &call.env) {
-            Ok(killed) => killed,
-            Err(why) => return answer.fault("stop-row", why),
-        };
-        if killed.is_empty() {
+        answer = unlisted(answer, self.update(id, record(vec![("orphan_shells", json!(ids))])));
+        let done = task_kill::end_left_shells(&killable(&orphans), self.root, &call.env);
+        if done.lines.is_empty() {
             return answer;
         }
-        let lines: Vec<String> = killed.iter().map(|(task, n)| format!("KILLED ORPHAN SHELL: {task} ({n} process(es)); its tree is ended")).collect();
-        self.update(id, record(vec![("killed_shells", json!(killed.iter().map(|(task, _)| task).collect::<Vec<_>>()))]));
+        if !done.ended.is_empty() {
+            answer = unlisted(answer, self.update(id, record(vec![("killed_shells", json!(done.ended))])));
+        }
+        let lines: Vec<String> = done.lines.iter().map(|line| format!("agent {id} stopped: {line}")).collect();
+        if let Err(error) = reap_notes::keep(&lines, &call.env) {
+            answer = answer.fault("reap-notes", error);
+        }
         answer.note(&format!("{}\n", lines.join("\n")))
     }
 
@@ -295,7 +311,7 @@ impl Roster<'_> {
         }
         self.holders().release_agent(id);
         let patch = record(vec![("status", "killed".into()), ("reason", "taskstop".into()), ("source", "taskstop".into())]);
-        end_agent(self.root, &Value::from(id), &patch, self.call.clock.now_ms, self.ladder, &self.call.env);
-        Answer::pass()
+        let row = ending_row(self.root, &Value::from(id), &patch);
+        unlisted(Answer::pass(), row.map_or(Ok(()), |row| self.append(&row)))
     }
 }

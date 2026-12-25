@@ -1,82 +1,41 @@
-//! The process table and the Bash-tool shell subtrees in it (hooks/lib/process-tree.mjs). A claude process is never a
-//! root, never a descendant, never ended.
+//! The process table and which tree of it may be ended (hooks/lib/process-tree.mjs). A tree is ended whole or not at
+//! all: one process in it that is never ended, or whose start time is not known, keeps all of it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use kit_base::exec::TOOL_LIMIT_MS;
 use kit_base::runner::{run_program, Ending, Program};
-use kit_base::{jstext, Env};
+use kit_base::Env;
 use regex::Regex;
 
-const FILETIME_PER_MS: f64 = 10_000.0;
-const FILETIME_EPOCH_MS: f64 = 11_644_473_600_000.0;
-const SECONDS_PER_UNIT: [f64; 3] = [1.0, 60.0, 3600.0];
-const SECONDS_PER_DAY: f64 = 86_400.0;
-const MS_PER_S: f64 = 1000.0;
-const QUERY_LIMIT_MS: u64 = 40_000;
-const WIN_SCRIPT: &str = "foreach ($x in Get-CimInstance Win32_Process) { \"$($x.ProcessId)`t$($x.ParentProcessId)`t$($x.Name)`t$($x.CreationDate.ToFileTimeUtc())`t$($x.UserModeTime + $x.KernelModeTime)`t$($x.CommandLine)\" }";
+use crate::machine;
 
-static SHELL_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u)^(?:bash|sh|zsh)(?:\.exe)?$").expect("a fixed pattern"));
-static CLAUDE_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u)^claude(?:\.exe)?$").expect("a fixed pattern"));
-static SNAPSHOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"shell-snapshots[\\/]snapshot-bash-").expect("a fixed pattern"));
+fn pattern(source: &str) -> Regex {
+    Regex::new(source).expect("a fixed pattern")
+}
+
+static SHELL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:bash|sh|zsh)$"));
+static HOST_SHELL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:cmd|powershell|pwsh)$"));
+/// What the Bash tool's own command lines hold: the sourced snapshot, or the reader of a command sent on stdin.
+static TOOL_SHELL: LazyLock<Regex> = LazyLock::new(|| pattern(r"shell-snapshots[\\/]snapshot-|__CLAUDE_MARK_PATH"));
+static STAYS_OPEN: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\s(?:-noexit|/k)(?:\s|$)"));
+static CLAUDE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| pattern(r"claude-code[\\/]+cli\.m?js"));
+static BUILD_QUEUE: LazyLock<Regex> = LazyLock::new(|| pattern(r"broker\.mjs|scripts[\\/]broker[\\/]|target[\\/]broker"));
+static OWN_PROGRAMS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"^(?:explorer|code|code - insiders|cursor|windsurf|zed|devenv|notepad|notepad\+\+|sublime_text|idea(?:64)?|rustrover(?:64)?|vim?|nvim|emacs|nano|windowsterminal|openconsole|mintty|alacritty|wezterm(?:-gui)?|kitty|konsole|gnome-terminal.*|xterm|terminal|iterm2|tmux.*|screen|sshd?|herdr-core|codex)$",
+    )
+});
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Proc {
     pub pid: u32,
     pub ppid: u32,
     pub name: String,
+    /// 0 when the system would not say.
     pub started_ms: f64,
     pub cpu_ms: f64,
     pub command: String,
-}
-
-fn number(text: Option<&str>) -> f64 {
-    match text.map(jstext::trim) {
-        Some("") => 0.0,
-        Some(value) => value.parse().unwrap_or(f64::NAN),
-        None => f64::NAN,
-    }
-}
-
-/// The rows of the Windows query: six tab-separated fields, the command line last.
-pub(crate) fn parse_windows(out: &str) -> Vec<Proc> {
-    out.split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            let mut fields = line.splitn(6, '\t');
-            let (pid, ppid) = (number(fields.next()) as u32, number(fields.next()) as u32);
-            let name = fields.next().unwrap_or("").to_string();
-            let started_ms = number(fields.next()) / FILETIME_PER_MS - FILETIME_EPOCH_MS;
-            let cpu_ms = number(fields.next()) / FILETIME_PER_MS;
-            Proc { pid, ppid, name, started_ms, cpu_ms, command: fields.next().unwrap_or("").to_string() }
-        })
-        .collect()
-}
-
-/// `ps` `[[dd-]hh:]mm:ss` as seconds.
-fn seconds(text: &str) -> f64 {
-    let (days, clock) = match text.split_once('-') {
-        Some((days, rest)) => (number(Some(days)), rest.split('-').next().unwrap_or("")),
-        None => (0.0, text),
-    };
-    let parts = clock.split(':').rev().enumerate();
-    days * SECONDS_PER_DAY + parts.map(|(i, part)| number(Some(part)) * SECONDS_PER_UNIT.get(i).copied().unwrap_or(f64::NAN)).sum::<f64>()
-}
-
-/// The rows of `ps -eo pid=,ppid=,etime=,time=,comm=,args=`.
-pub(crate) fn parse_posix(out: &str, now_ms: i64) -> Vec<Proc> {
-    out.split('\n')
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            let mut words = line.split(jstext::is_space).filter(|word| !word.is_empty());
-            let (pid, ppid) = (number(words.next()) as u32, number(words.next()) as u32);
-            let (etime, time) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
-            let name = words.next().unwrap_or("").to_string();
-            Proc { pid, ppid, name, started_ms: now_ms as f64 - seconds(etime) * MS_PER_S, cpu_ms: seconds(time) * MS_PER_S, command: words.collect::<Vec<_>>().join(" ") }
-        })
-        .collect()
 }
 
 /// The standard output of a program that exits 0 inside `limit_ms`, else why there is none.
@@ -90,96 +49,149 @@ pub(crate) fn output_of(program: &str, args: &[&str], cwd: &str, env: &Env, limi
     }
 }
 
-/// Starts one program. An `Err` is where the JavaScript throws.
-pub fn process_table(now_ms: i64, cwd: &str, env: &Env) -> Result<Vec<Proc>, String> {
-    let out = if env.is_windows() {
-        output_of("powershell", &["-NoProfile", "-NonInteractive", "-Command", WIN_SCRIPT], cwd, env, QUERY_LIMIT_MS)
-    } else {
-        output_of("ps", &["-eo", "pid=,ppid=,etime=,time=,comm=,args="], cwd, env, QUERY_LIMIT_MS)
-    }?;
-    Ok(if env.is_windows() { parse_windows(&out) } else { parse_posix(&out, now_ms) })
+/// The machine's processes, read through system calls. Starts no program.
+pub fn process_table(_now_ms: i64, _cwd: &str, _env: &Env) -> Result<Vec<Proc>, String> {
+    machine::table()
+}
+
+/// A name or path as its file name, lower-cased, without `.exe`.
+pub fn stem(name: &str) -> String {
+    let lower = name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_lowercase();
+    lower.strip_suffix(".exe").map_or_else(|| lower.clone(), str::to_string)
 }
 
 pub fn is_claude(process: &Proc) -> bool {
-    CLAUDE_NAME.is_match(&process.name)
+    stem(&process.name) == "claude" || CLAUDE_SCRIPT.is_match(&process.command)
 }
 
-/// bash, sh or zsh sourcing a shell snapshot.
-pub fn tool_shells(table: &[Proc]) -> Vec<&Proc> {
-    table.iter().filter(|p| SHELL_NAME.is_match(&p.name) && !is_claude(p) && SNAPSHOT.is_match(&p.command)).collect()
+/// A shell Claude's Bash tool started, by its command line.
+pub fn is_tool_shell(process: &Proc) -> bool {
+    SHELL.is_match(&stem(&process.name)) && TOOL_SHELL.is_match(&process.command)
 }
 
-/// Every process below `pid`, depth first, never entering a claude process.
-pub fn descendants_of(table: &[Proc], pid: u32) -> Vec<&Proc> {
+/// A shell someone types in: one that stays open, or was given nothing to run. An unreadable command line counts.
+fn opened_by_hand(process: &Proc) -> bool {
+    let name = stem(&process.name);
+    if !(SHELL.is_match(&name) || HOST_SHELL.is_match(&name)) || is_tool_shell(process) {
+        return false;
+    }
+    // The program itself may be a quoted path with spaces.
+    let line = process.command.trim();
+    let args = line.strip_prefix('"').and_then(|rest| rest.split_once('"')).map_or_else(|| line.split_once(' ').map_or("", |cut| cut.1), |cut| cut.1);
+    STAYS_OPEN.is_match(&process.command) || args.split_whitespace().all(|word| word.starts_with('-'))
+}
+
+/// Why a process is never ended, whoever started it.
+pub fn never_ended(process: &Proc) -> Option<&'static str> {
+    let name = stem(&process.name);
+    if is_claude(process) {
+        Some("a Claude process")
+    } else if name == "hook-service" {
+        Some("a hook service")
+    } else if BUILD_QUEUE.is_match(&process.command) {
+        Some("a build queue process")
+    } else if OWN_PROGRAMS.is_match(&name) {
+        Some("a terminal, an editor or the desktop")
+    } else {
+        opened_by_hand(process).then_some("a shell opened by hand")
+    }
+}
+
+pub fn start_known(process: &Proc) -> bool {
+    process.started_ms.is_finite() && process.started_ms > 0.0
+}
+
+/// Windows leaves a gone parent's pid on the child and gives that pid out again: a parent started no later than its child.
+fn is_parent(parent: &Proc, child: &Proc) -> bool {
+    parent.pid == child.ppid && parent.pid != child.pid && start_known(parent) && start_known(child) && parent.started_ms <= child.started_ms
+}
+
+pub fn by_pid(table: &[Proc]) -> HashMap<u32, &Proc> {
+    table.iter().map(|p| (p.pid, p)).collect()
+}
+
+/// The live parent, `None` when it is gone. `Err` when the start times cannot tell.
+pub fn parent_of<'a>(known: &HashMap<u32, &'a Proc>, child: &Proc) -> Result<Option<&'a Proc>, String> {
+    match known.get(&child.ppid).copied().filter(|p| p.pid != child.pid && p.pid != 0) {
+        Some(parent) if !start_known(parent) || !start_known(child) => Err(format!("the start time of {} or its parent {} is not known", child.pid, parent.pid)),
+        parent => Ok(parent.filter(|p| is_parent(p, child))),
+    }
+}
+
+/// The live processes above `process`, nearest first, and why the line stops short when a start time is hidden.
+fn line_above<'a>(known: &HashMap<u32, &'a Proc>, process: &Proc) -> (Vec<&'a Proc>, Option<String>) {
+    let mut line: Vec<&Proc> = Vec::new();
+    loop {
+        match parent_of(known, line.last().copied().unwrap_or(process)) {
+            Ok(Some(above)) if above.pid != process.pid && !line.iter().any(|held| held.pid == above.pid) => line.push(above),
+            Ok(_) => return (line, None),
+            Err(why) => return (line, Some(why)),
+        }
+    }
+}
+
+/// Every live process above `process`, nearest first.
+pub fn ancestors<'a>(known: &HashMap<u32, &'a Proc>, process: &Proc) -> Result<Vec<&'a Proc>, String> {
+    let (line, stopped) = line_above(known, process);
+    stopped.map_or(Ok(line), Err)
+}
+
+/// Every process below `root`, parents before their children.
+pub fn descendants_of<'a>(table: &'a [Proc], root: &Proc) -> Vec<&'a Proc> {
     let mut children: HashMap<u32, Vec<&Proc>> = HashMap::new();
     for process in table {
         children.entry(process.ppid).or_default().push(process);
     }
-    let mut found = Vec::new();
-    let mut seen: HashSet<*const Proc> = HashSet::new();
-    let mut waiting: Vec<&Proc> = children.get(&pid).map(|c| c.iter().rev().copied().collect()).unwrap_or_default();
-    while let Some(child) = waiting.pop() {
-        if is_claude(child) || !seen.insert(child) {
-            continue;
-        }
-        found.push(child);
-        if let Some(next) = children.get(&child.pid) {
-            waiting.extend(next.iter().rev().copied());
-        }
+    let mut seen = HashSet::from([root.pid]);
+    let mut found: Vec<&Proc> = Vec::new();
+    let mut at = 0;
+    let mut parent = root;
+    loop {
+        found.extend(children.get(&parent.pid).into_iter().flatten().filter(|child| is_parent(parent, child) && seen.insert(child.pid)));
+        let Some(&next) = found.get(at) else { return found };
+        parent = next;
+        at += 1;
     }
-    found
 }
 
-pub(crate) fn by_pid(table: &[Proc]) -> HashMap<u32, &Proc> {
-    table.iter().map(|p| (p.pid, p)).collect()
-}
-
-pub fn has_claude_ancestor(table: &[Proc], pid: u32) -> bool {
+/// `root` and all below it, children first, when every one of them may be ended; else why none is.
+pub fn tree_to_end<'a>(table: &'a [Proc], root: &'a Proc, self_pid: u32) -> Result<Vec<&'a Proc>, String> {
     let known = by_pid(table);
-    let parent = |p: &Proc| known.get(&p.ppid).copied();
-    let mut current = known.get(&pid).and_then(|p| parent(p));
-    let mut seen = HashSet::new();
-    while let Some(process) = current.filter(|p| !seen.contains(&p.pid)) {
-        if is_claude(process) {
-            return true;
-        }
-        seen.insert(process.pid);
-        current = parent(process);
-    }
-    false
-}
-
-/// Ends the tree leaf first through `kill` and gives the pids it ended; claude and `self_pid` are spared.
-pub fn kill_tree(table: &[Proc], pid: u32, self_pid: u32, kill: &mut dyn FnMut(u32) -> Result<(), String>) -> Vec<u32> {
-    let Some(root) = table.iter().find(|p| p.pid == pid) else { return Vec::new() };
-    if is_claude(root) || pid == self_pid {
-        return Vec::new();
-    }
-    let below = descendants_of(table, pid).into_iter().filter(|p| p.pid != self_pid).rev();
-    let mut ended = Vec::new();
-    for process in below.chain(std::iter::once(root)) {
-        // A failure means it is already gone.
-        if kill(process.pid).is_ok() {
-            ended.push(process.pid);
+    let me = known.get(&self_pid).ok_or("the process table does not list the process that reads it")?;
+    let (above_me, _) = line_above(&known, me);
+    let mut tree = vec![root];
+    tree.extend(descendants_of(table, root));
+    for process in &tree {
+        let why = if !start_known(process) {
+            Some("a process whose start time is not known")
+        } else if process.pid == self_pid || above_me.iter().any(|p| p.pid == process.pid) {
+            Some("this service or a process above it")
+        } else {
+            never_ended(process)
+        };
+        if let Some(why) = why {
+            return Err(format!("its tree holds {why} ({} {})", stem(&process.name), process.pid));
         }
     }
-    ended
+    // A child whose start time is hidden is not followed, so the tree cannot be told whole.
+    if let Some(hidden) = table.iter().find(|p| !start_known(p) && tree.iter().any(|held| held.pid == p.ppid)) {
+        return Err(format!("the start time of {} below it is not known", hidden.pid));
+    }
+    tree.reverse();
+    Ok(tree)
 }
 
-/// `taskkill /T /F` on Windows, SIGKILL elsewhere. Starts one program.
-pub fn system_kill(pid: u32, cwd: &str, env: &Env) -> Result<(), String> {
-    // 0 and 1 name a process group or init, never a tool's child.
-    if pid <= 1 {
-        return Err(format!("refusing to end pid {pid}"));
+/// Ends `tree` in its order through `end`, which reads each start time again and gives false for one already gone.
+/// The count ended, and why others were not.
+pub fn end_all(tree: &[&Proc], end: &mut dyn FnMut(&Proc) -> Result<bool, String>) -> (usize, Vec<String>) {
+    let (mut ended, mut failed) = (0, Vec::new());
+    for process in tree {
+        match end(process) {
+            Ok(done) => ended += usize::from(done),
+            Err(why) => failed.push(format!("{} {}: {why}", stem(&process.name), process.pid)),
+        }
     }
-    let id = pid.to_string();
-    // The JavaScript waits as long as it takes and its hook's own limit ends it; nothing ends a resident check, so this does.
-    let ran = if env.is_windows() {
-        output_of("taskkill", &["/T", "/F", "/PID", &id], cwd, env, TOOL_LIMIT_MS)
-    } else {
-        output_of("kill", &["-9", &id], cwd, env, TOOL_LIMIT_MS)
-    };
-    ran.map(|_| ()).map_err(|why| format!("pid {pid} was not ended: {why}"))
+    (ended, failed)
 }
 
 #[cfg(test)]

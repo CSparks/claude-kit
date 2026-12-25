@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::{kit_root, Fixture};
 use crate::registry::read_registry;
-use crate::tickets::agent_roster::{end_agent, partition_agents, read_agents, record_agent, Row, AGENT_STALE_MS};
+use crate::tickets::agent_roster::{append_row, ending_row, partition_agents, read_agents, record_agent, Row, AGENT_STALE_MS};
 use crate::tickets::anchor_guard::{assert_safe_anchor, assert_safe_backup_folder};
 use crate::tickets::model_tag::{latest_assistant_model, Definitions};
 use crate::tickets::tool_write_ledger::{append_tool_write_entries, tool_write_entries, tool_write_hashes, TOOL_WRITE_ENTRIES_MAX};
@@ -52,9 +52,9 @@ fn a_finished_row_stays_finished_and_old_live_rows_are_stale() {
     record_agent(&root, &row(json!({"id": "a1", "status": "in-flight"})), 0, None, env);
     record_agent(&root, &row(json!({"id": "a2", "status": "in-flight", "model": "opus"})), 1000, None, env);
     repo.write(".ai/agents.jsonl", &format!("{}not json\n", fs::read_to_string(repo.path.join(".ai/agents.jsonl")).unwrap()));
-    assert!(end_agent(&root, &json!("a2"), &row(json!({"status": "done"})), 2000, None, env));
-    assert!(!end_agent(&root, &json!("a2"), &row(json!({"status": "done"})), 3000, None, env));
-    assert!(!end_agent(&root, &json!("zz"), &row(json!({"status": "done"})), 3000, None, env));
+    let ending = |id: &str| ending_row(&root, &json!(id), &row(json!({"status": "done"})));
+    append_row(&root, &ending("a2").expect("a live agent"), 2000, None, env).expect("written");
+    assert_eq!((ending("a2"), ending("zz")), (None, None));
     let mut reconcile = |rows: &[Row]| {
         let mut verdict = rows[0].clone();
         verdict.insert("status".into(), json!("killed"));

@@ -67,10 +67,20 @@ fn roster_writable(root: &str, env: &Env) -> bool {
         && jspath::realpath(&store).is_some_and(|real| jspath::realpath(&configured()) == Some(real))
 }
 
-/// Appends one row, stamping `ts` and `modelLabel`. Best-effort, and never through a link (`roster_writable`).
+/// [`append_row`] for a caller that goes on without the row.
 pub fn record_agent(root: &str, record: &Row, now_ms: i64, ladder: Option<&Ladder>, env: &Env) {
-    if root.is_empty() || !roster_writable(root, env) {
-        return;
+    let _ = append_row(root, record, now_ms, ladder, env);
+}
+
+/// Appends one row, stamping `ts` and `modelLabel`, never through a link (`roster_writable`). `Err` says why it is not
+/// in the list.
+pub fn append_row(root: &str, record: &Row, now_ms: i64, ladder: Option<&Ladder>, env: &Env) -> Result<(), String> {
+    if root.is_empty() {
+        return Err("the agent list has no project folder".to_string());
+    }
+    let path = agents_path(root);
+    if !roster_writable(root, env) {
+        return Err(format!("{path} was not written: it is a link, or .ai leads to a store the registry does not name for this checkout"));
     }
     let label = if truthy(record.get("modelLabel")) {
         record["modelLabel"].clone()
@@ -85,13 +95,20 @@ pub fn record_agent(root: &str, record: &Row, now_ms: i64, ladder: Option<&Ladde
     if truthy(Some(&label)) {
         row.insert("modelLabel".into(), label);
     }
-    let path = agents_path(root);
-    if fs::create_dir_all(jspath::dirname(Style::native(), &path)).is_err() {
-        return;
-    }
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = file.write_all(format!("{}\n", jstext::to_json(&Value::Object(row))).as_bytes());
-    }
+    let line = format!("{}\n", jstext::to_json(&Value::Object(row)));
+    let write = || {
+        fs::create_dir_all(jspath::dirname(Style::native(), &path))?;
+        fs::OpenOptions::new().create(true).append(true).open(&path)?.write_all(line.as_bytes())
+    };
+    write().map_err(|error| format!("{path} was not written: {error}"))
+}
+
+/// `patch` as a row of the agent `id`.
+pub fn updated_row(id: &Value, patch: &Row) -> Row {
+    let mut record = Row::new();
+    record.insert("id".into(), id.clone());
+    record.extend(patch.clone());
+    record
 }
 
 /// Appends a new row for `id` carrying `patch`.
@@ -99,10 +116,7 @@ pub fn update_agent(root: &str, id: &Value, patch: &Row, now_ms: i64, ladder: Op
     if !truthy(Some(id)) {
         return;
     }
-    let mut record = Row::new();
-    record.insert("id".into(), id.clone());
-    record.extend(patch.clone());
-    record_agent(root, &record, now_ms, ladder, env);
+    record_agent(root, &updated_row(id, patch), now_ms, ladder, env);
 }
 
 fn merge(previous: Option<&Row>, row: Row, first_seen: &Value) -> Row {
@@ -179,22 +193,16 @@ pub fn read_agents(root: &str, tail: usize, reconcile: Option<Reconcile>) -> Vec
     rows
 }
 
-/// Ends a live row with `patch`; false when there is none or it already ended.
-pub fn end_agent(root: &str, id: &Value, patch: &Row, now_ms: i64, ladder: Option<&Ladder>, env: &Env) -> bool {
-    if !truthy(Some(id)) {
-        return false;
-    }
+/// The row that ends the live agent `id` with `patch`; `None` when there is none or it already ended.
+pub fn ending_row(root: &str, id: &Value, patch: &Row) -> Option<Row> {
     let rows = read_agents(root, AGENT_ROSTER_TAIL, None);
-    let Some(row) = rows.iter().find(|r| r.get("id") == Some(id)).filter(|r| !is_terminal(r)) else {
-        return false;
-    };
+    let row = rows.iter().find(|r| truthy(Some(id)) && r.get("id") == Some(id)).filter(|r| !is_terminal(r))?;
     let mut full = Row::new();
     if let Some(model) = row.get("model").filter(|m| truthy(Some(m))) {
         full.insert("model".into(), model.clone());
     }
     full.extend(patch.clone());
-    update_agent(root, id, &full, now_ms, ladder, env);
-    true
+    Some(updated_row(id, &full))
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

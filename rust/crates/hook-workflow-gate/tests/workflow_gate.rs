@@ -31,6 +31,15 @@ fn labelled_calls_pass_and_a_string_or_comment_holds_no_call() {
 }
 
 #[test]
+fn options_chosen_between_must_each_be_labelled() {
+    let call = |second: &str| lint_workflow_script(&format!("agent(p, deep ? {{ model: 'opus', label: '[Opus 5.5] a' }} : {{ {second} }})"));
+    assert_eq!(call("model: 'haiku', label: '[Haiku 4.5] b'"), []);
+    assert_eq!(call("model: 'haiku'").len(), 1);
+    assert_eq!(call("").len(), 1);
+    assert_eq!(lint_workflow_script("agent(p, given || { model: 'opus', label: '[Opus 5.5] a' })"), []);
+}
+
+#[test]
 fn spread_options_are_flagged() {
     assert_eq!(lint_workflow_script("agent(p, { ...opts })").len(), 1);
 }

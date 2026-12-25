@@ -87,7 +87,8 @@ fn reads_stdin(args: &[&str]) -> bool {
         if a == "-" {
             return true;
         }
-        if CODE_FLAGS.contains(&a) || (a.starts_with("-c") && a.len() > 2) || EXITING_FLAGS.contains(&a) {
+        // The code or module may be glued to its flag.
+        if CODE_FLAGS.iter().any(|flag| a.starts_with(flag)) || EXITING_FLAGS.contains(&a) {
             return false;
         }
         if VALUE_FLAGS.contains(&a) {

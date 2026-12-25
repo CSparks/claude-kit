@@ -77,6 +77,9 @@ fn the_platform_and_the_store_stub_decide_the_rest() {
     assert_eq!(judged("py -0p", true, true), "");
     assert!(is_stdin_python_command_line("python -"));
     assert!(!is_stdin_python_command_line("python x.py"));
+    assert!(!is_stdin_python_command_line("python -mhttp.server"), "a module glued to its flag");
+    assert!(is_stdin_python_command_line("\"C:\\Users\\A B\\python.exe\" -"), "a folder with a space");
+    assert_eq!(judged("python -mhttp.server", false, true), "");
 }
 
 #[test]

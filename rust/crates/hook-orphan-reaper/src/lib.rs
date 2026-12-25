@@ -1,21 +1,22 @@
 //! SessionStart, Stop, SubagentStop and PostToolUse (Bash): the process reaper (hooks/orphan-reaper.mjs, KIT-T697,
-//! KIT-T699). An event only looks at a stamp; when a reap is due, once for all sessions, it runs on its own thread and
-//! leaves its lines for the next SessionStart. It never ends this service, a claude process, or a process whose start
-//! time is not the one it read.
+//! KIT-T699). An event only looks at a stamp; when a sweep is due, once for all sessions, it runs on its own thread and
+//! leaves what it ended, left alone or could not do for the next SessionStart to print. `rules` says what is ended.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
-use hook_session_rules::process_tree::{is_claude, kill_tree, Proc};
-use kit_base::runner::{run_program, Program};
+use hook_session_rules::machine::{self, Link};
+use hook_session_rules::process_tree::{end_all, stem, Proc};
+use hook_session_rules::reap_notes;
 use kit_base::Env;
 use kit_store::exclusions::path_excluded;
-use kit_store::questions::reap_state::{last_reap_ms, reap_stamp_path, take_report, write_report};
+use kit_store::questions::reap_state::{last_reap_ms, reap_stamp_path, take_report};
 use kit_store::tickets::check_fault::file_tickets;
-use serde_json::json;
+use rules::{decide, suspects, Decided, Kind};
+use serde_json::{json, Value};
 
 pub mod rules;
-pub mod system;
 
 pub const CHECK: &dyn Check = &REAPER;
 
@@ -25,15 +26,23 @@ const CHECK_ID: &str = "runaway-process";
 const MS_PER_MIN: i64 = 60_000;
 const START_INTERVAL_MIN: i64 = 1;
 const INTERVAL_MIN: i64 = 5;
-const LISTING_LIMIT_MS: u64 = 60_000;
 
-/// What one reap needs from the call that found it due.
+/// What one sweep needs from the call that found it due.
 pub struct Sweep {
     pub env: Env,
     pub kit_root: String,
     pub cwd: String,
     pub root: String,
     pub now_ms: i64,
+}
+
+/// The machine a sweep reads and acts on.
+pub struct Machine<'a> {
+    pub table: &'a dyn Fn() -> Result<Vec<Proc>, String>,
+    /// Asked only when a process looks left over.
+    pub links: &'a dyn Fn() -> Result<Vec<Link>, String>,
+    pub claude_of: &'a dyn Fn(u32) -> u32,
+    pub end: &'a mut dyn FnMut(&Proc) -> Result<bool, String>,
 }
 
 pub struct OrphanReaper {
@@ -43,78 +52,81 @@ pub struct OrphanReaper {
 }
 
 fn on_a_thread(sweep: Sweep) {
-    std::thread::spawn(move || run_sweep(&sweep, &system::table(), &mut |p| system::end(p)));
+    std::thread::spawn(move || {
+        let links = || machine::shell_links(&sweep.cwd, &sweep.env);
+        run_sweep(&sweep, &mut Machine { table: &machine::table, links: &links, claude_of: &machine::claude_of, end: &mut machine::end });
+    });
 }
 
-/// Git Bash's listing with MSYS parents, empty when there is no `ps`.
-fn msys_listing(sweep: &Sweep) -> String {
-    let ran = run_program(&Program { program: "ps", args: &["-W"], cwd: &sweep.cwd, env: &sweep.env, stdin: None, limit_ms: Some(LISTING_LIMIT_MS) });
-    String::from_utf8_lossy(&ran.stdout).into_owned()
-}
-
-/// This process, its parent and every process above them.
-fn own_line(table: &[Proc], self_pid: u32) -> Vec<u32> {
-    let mut line = vec![self_pid];
-    while let Some(above) = table.iter().find(|p| p.pid == line[line.len() - 1]).map(|p| p.ppid).filter(|pid| !line.contains(pid)) {
-        line.push(above);
-    }
-    line
-}
-
-/// Ends what `table` shows left over through `end`, never a claude or a process of [`own_line`]. It files a kit bug per
-/// runaway and keeps the report lines.
-pub fn run_sweep(sweep: &Sweep, table: &[Proc], end: &mut dyn FnMut(&Proc) -> bool) {
+/// What is left over on the machine. Ends nothing.
+pub fn look(sweep: &Sweep, machine: &Machine) -> Result<Vec<Decided>, String> {
+    let table = (machine.table)()?;
     let self_pid = std::process::id();
-    // A "now" before this process started is not on the table's clock, so no age can be read from it.
-    if table.iter().any(|p| p.pid == self_pid && p.started_ms > sweep.now_ms as f64) {
-        return;
+    let me = table.iter().find(|p| p.pid == self_pid).ok_or("the process table lacks this process")?;
+    if me.started_ms > sweep.now_ms as f64 {
+        return Err("the clock is behind the process table, so no age can be read".to_string());
     }
-    let own = own_line(table, self_pid);
-    let found = |pid: u32| table.iter().find(|p| p.pid == pid && !own.contains(&pid) && !is_claude(p));
-    let mut lines = Vec::new();
-    // On Windows the MSYS listing is read only when a watcher is running at all.
-    let windows = sweep.env.is_windows();
-    let msys = (windows && rules::has_watchers(table)).then(|| msys_listing(sweep));
-    let watchers = if windows && msys.is_none() { Vec::new() } else { rules::orphan_watchers(table, msys.as_deref(), self_pid) };
-    let mut kinds: Vec<String> = Vec::new();
-    let mut count = 0;
-    for (pid, name) in watchers {
-        if found(pid).is_some_and(&mut *end) {
-            count += 1;
-            if !kinds.contains(&name) {
-                kinds.push(name);
+    if suspects(&table, sweep.now_ms).is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut found = decide(&table, &(machine.links)()?, machine.claude_of, sweep.now_ms, self_pid);
+    found.retain(|d| !path_excluded(&sweep.root, CHECK_ID, &d.process.name));
+    Ok(found)
+}
+
+/// The command line stays out: kit tickets are public.
+fn ticket(found: &Decided, now_ms: i64) -> Value {
+    let exe = stem(&found.process.name);
+    let age_ms = now_ms as f64 - found.process.started_ms;
+    let (age_min, share, reason) = ((age_ms / MS_PER_MIN as f64).floor(), found.process.cpu_ms / age_ms, found.kind.name());
+    json!({
+        "shape": format!("runaway-process:{reason}:{exe}"),
+        "title": format!("runaway {exe} ({reason}) ended after {age_min} min"),
+        "detail": format!("{exe} pid {}, {age_min} min old, cpu/age {share:.2}, reason {reason}. The command line is not recorded: kit tickets are public.", found.process.pid),
+        "project": "claude-kit",
+    })
+}
+
+/// Adds to `lines` as it goes, so a crash loses none of what was done before it.
+fn act(sweep: &Sweep, machine: &mut Machine, lines: &mut Vec<String>) -> Result<(), String> {
+    let mut tickets = Vec::new();
+    for found in look(sweep, machine)? {
+        let who = format!("{} {} ({})", stem(&found.process.name), found.process.pid, found.kind.words());
+        let tree = match &found.tree {
+            Err(why) => {
+                lines.push(format!("orphan-reaper: left {who} running: {why}"));
+                continue;
+            }
+            Ok(tree) => tree.iter().collect::<Vec<_>>(),
+        };
+        let (ended, failed) = end_all(&tree, machine.end);
+        if ended > 0 {
+            let below = if ended > 1 { format!(" and {} below it", ended - 1) } else { String::new() };
+            lines.push(format!("orphan-reaper: ended {who}{below}: the Claude session that started it is gone"));
+            if found.kind != Kind::Watcher {
+                tickets.push(ticket(&found, sweep.now_ms));
             }
         }
+        lines.extend(failed.iter().map(|why| format!("orphan-reaper: could not end {why}")));
     }
-    if count > 0 {
-        lines.push(format!("orphan-reaper: ended {count} orphaned shell watcher(s) ({}) whose parent had exited", kinds.join("/")));
+    if !tickets.is_empty() {
+        file_tickets(&sweep.env, &sweep.kit_root, &sweep.cwd, &tickets);
     }
-    let skip = |name: &str| path_excluded(&sweep.root, CHECK_ID, name);
-    let mut names: Vec<String> = Vec::new();
-    let mut trees = 0;
-    for root in rules::runaway_roots(table, sweep.now_ms, self_pid, &skip) {
-        let ended = kill_tree(table, root.pid, self_pid, &mut |pid| found(pid).is_some_and(&mut *end).then_some(()).ok_or_else(String::new));
-        if ended.is_empty() {
-            continue;
-        }
-        trees += 1;
-        if !names.contains(&root.exe) {
-            names.push(root.exe.clone());
-        }
-        // The command line stays out: kit tickets are public.
-        let ticket = json!({
-            "shape": format!("runaway-process:{}:{}", root.reason, root.exe),
-            "title": format!("runaway {} ({}) ended after {} min", root.exe, root.reason, root.age_min),
-            "detail": format!("{} pid {}, {} min old, cpu/age {}, reason {}. The command line is not recorded: kit tickets are public.", root.exe, root.pid, root.age_min, root.ratio, root.reason),
-            "project": "claude-kit",
-        });
-        file_tickets(&sweep.env, &sweep.kit_root, &sweep.cwd, &[ticket]);
+    Ok(())
+}
+
+/// One sweep: ends what is left over, and keeps a line for each process ended, left alone or not to be ended, and for a
+/// sweep that failed.
+pub fn run_sweep(sweep: &Sweep, machine: &mut Machine) {
+    let mut lines = Vec::new();
+    let done = catch_unwind(AssertUnwindSafe(|| act(sweep, machine, &mut lines))).unwrap_or_else(|_| Err("it crashed".to_string()));
+    if let Err(why) = done {
+        lines.push(format!("orphan-reaper: the sweep failed: {why}"));
     }
-    if trees > 0 {
-        lines.push(format!("runaway-process: ended {trees} runaway process tree(s) ({}) left by Bash-tool shells", names.join("/")));
+    if let Err(error) = reap_notes::keep(&lines, &sweep.env) {
+        let detail = format!("{error}. Lost: {}", lines.join("; "));
+        file_tickets(&sweep.env, &sweep.kit_root, &sweep.cwd, &[json!({ "shape": "orphan-reaper:report", "title": "the orphan reaper could not keep its report", "detail": detail, "project": "claude-kit" })]);
     }
-    // A report that cannot be written loses one line of housekeeping news.
-    let _ = write_report(&lines, &sweep.env);
 }
 
 impl Check for OrphanReaper {

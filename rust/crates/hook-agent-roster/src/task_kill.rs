@@ -1,53 +1,72 @@
-//! Ends the Bash-tool shell tree behind a background task whose owner is gone (hooks/lib/task-kill.mjs). A subagent
-//! cannot stop a task once it has stopped, so its shell is found by the command text under a claude process.
+//! Ends the shell a stopped agent left running (hooks/lib/task-kill.mjs). The shell is known by the output file of its
+//! call: Claude Code opens one per call, so the shell holding it, started by a Claude, is that call's and no other's.
+//! The JavaScript matches the first 60 characters of the command, which every agent's builds share.
 
-use std::sync::LazyLock;
-
-use hook_session_rules::process_tree::{has_claude_ancestor, kill_tree, process_table, system_kill, tool_shells, Proc};
-use kit_base::jstext;
+use hook_session_rules::machine;
+use hook_session_rules::process_tree::{by_pid, end_all, is_claude, is_tool_shell, parent_of, tree_to_end, Proc};
 use kit_base::Env;
 use kit_store::questions::orphan_shells::Orphan;
 
-const SNIPPET_UNITS: usize = 60;
-const MIN_SNIPPET_UNITS: usize = 12;
+use crate::file_holders::holders_of;
 
-fn broker_command(command: &str) -> bool {
-    let has = |part: &str| command.contains(part);
-    has("broker.mjs") || has("scripts/broker/") || has("scripts\\broker\\") || has("target/broker") || has("target\\broker")
+/// What came of the shells an agent left.
+#[derive(Debug, Default, PartialEq)]
+pub struct Done {
+    /// The tasks whose shell was ended.
+    pub ended: Vec<String>,
+    /// A line for each shell ended, or left alone and why.
+    pub lines: Vec<String>,
 }
 
-static BROKER_WAIT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?:^|[\\/\s])(?:wait|watch)\.mjs\b").expect("a fixed pattern"));
-
-fn squash(text: &str) -> String {
-    text.chars().filter(|c| !matches!(c, '"' | '\'' | '\\') && !jstext::is_space(*c)).collect()
-}
-
-/// The text a task's shell is matched by; `None` for a command too short to match safely or a broker's own.
-pub fn snippet(command: &str) -> Option<String> {
-    let units: Vec<u16> = squash(command).encode_utf16().take(SNIPPET_UNITS).collect();
-    let skipped = units.len() < MIN_SNIPPET_UNITS || (broker_command(command) && !BROKER_WAIT.is_match(command));
-    (!skipped).then(|| String::from_utf16_lossy(&units))
-}
-
-/// The pids ended for each task that had a shell tree, in the order given.
-pub fn kill_in(table: &[Proc], orphans: &[Orphan], self_pid: u32, kill: &mut dyn FnMut(u32) -> Result<(), String>) -> Vec<(String, usize)> {
-    let mut out = Vec::new();
-    for orphan in orphans {
-        let Some(wanted) = snippet(&orphan.command) else { continue };
-        let shells = tool_shells(table).into_iter().filter(|s| has_claude_ancestor(table, s.pid) && squash(&s.command).contains(&wanted));
-        let ended: usize = shells.map(|s| kill_tree(table, s.pid, self_pid, kill).len()).sum();
-        if ended > 0 {
-            out.push((orphan.id.clone(), ended));
+/// The one shell among `holders` that a Claude started for a Bash call. `None` when nothing holds the file any more.
+pub fn call_shell<'a>(table: &'a [Proc], holders: &[u32]) -> Result<Option<&'a Proc>, String> {
+    let known = by_pid(table);
+    let held: Vec<&Proc> = holders.iter().filter_map(|pid| known.get(pid).copied()).filter(|p| !is_claude(p)).collect();
+    // Below that shell Git Bash runs a second with the same command line; its parent is a shell, so it is not another call's.
+    let mut shells = Vec::new();
+    for process in held.iter().filter(|p| is_tool_shell(p)) {
+        if parent_of(&known, process)?.is_some_and(is_claude) {
+            shells.push(*process);
         }
     }
-    out
+    match shells[..] {
+        [shell] => Ok(Some(shell)),
+        [] if held.is_empty() => Ok(None),
+        [] => Err(format!("process {} holds its output, and no shell of a Claude does", held[0].pid)),
+        _ => Err(format!("{} shells hold its output, so which one is its own is not certain", shells.len())),
+    }
 }
 
-/// [`kill_in`] on the machine's process table. Starts one program to read it and one for each process ended.
-pub fn kill_orphan_tasks(orphans: &[Orphan], now_ms: i64, cwd: &str, env: &Env) -> Result<Vec<(String, usize)>, String> {
-    if orphans.is_empty() {
-        return Ok(Vec::new());
+/// `table` has the parents the shells know. `end` ends one process.
+pub fn end_shell_of(table: &[Proc], holders: &[u32], self_pid: u32, end: &mut dyn FnMut(&Proc) -> Result<bool, String>) -> Result<Option<(usize, Vec<String>)>, String> {
+    let Some(shell) = call_shell(table, holders)? else { return Ok(None) };
+    Ok(Some(end_all(&tree_to_end(table, shell, self_pid)?, end)))
+}
+
+/// Starts one program on Windows, and only when a shell is still there.
+fn end_left_shell(orphan: &Orphan, cwd: &str, env: &Env) -> Result<Option<(usize, Vec<String>)>, String> {
+    let holders = holders_of(&orphan.file, cwd, env)?;
+    if holders.is_empty() {
+        return Ok(None);
     }
-    let table = process_table(now_ms, cwd, env)?;
-    Ok(kill_in(&table, orphans, std::process::id(), &mut |pid| system_kill(pid, cwd, env)))
+    let table = machine::with_links(&machine::table()?, &machine::shell_links(cwd, env)?);
+    end_shell_of(&table, &holders, std::process::id(), &mut machine::end)
+}
+
+pub fn end_left_shells(orphans: &[Orphan], cwd: &str, env: &Env) -> Done {
+    let mut done = Done::default();
+    for orphan in orphans {
+        match end_left_shell(orphan, cwd, env) {
+            Ok(None) => {}
+            Ok(Some((ended, failed))) => {
+                if ended > 0 {
+                    done.ended.push(orphan.id.clone());
+                    done.lines.push(format!("ended its background command {} ({ended} process(es))", orphan.id));
+                }
+                done.lines.extend(failed.iter().map(|why| format!("could not end {why}, of its background command {}", orphan.id)));
+            }
+            Err(why) => done.lines.push(format!("left its background command {} running: {why}", orphan.id)),
+        }
+    }
+    done
 }

@@ -3,6 +3,7 @@
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::Budget;
+use hook_landed_notice::pending::pending;
 use hook_landed_notice::CHECK;
 use hook_parity::{kit_root, Pair, Side};
 use kit_base::Env;
@@ -105,4 +106,25 @@ fn an_unpushed_repo_starts_git_only_when_a_ref_moved() {
     let call = TestCall::new(payload).cwd(&repo).kit_root(&kit_root()).env("CLAUDE_KIT_TURN_STATE", &dir.path("state"));
     let answer = call.run(CHECK).expect("the check runs");
     assert!(format!("{answer:?}").contains("two, a new one"), "a moved HEAD is asked about again: {answer:?}");
+}
+
+#[test]
+fn a_git_that_failed_is_asked_again_and_not_remembered_as_nothing() {
+    let dir = TempDir::new("landed-failed");
+    dir.write("repo/a.rs", "x\n");
+    let repo = dir.path("repo");
+    let machine = Env::from_process();
+    for args in [&["init", "-q", "-b", "main"][..], &["add", "-A"], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"], &["remote", "add", "origin", "."]] {
+        assert!(kit_base::exec::git_try(args, &repo, &machine).ok, "{args:?}");
+    }
+    let mut no_git = machine.clone();
+    // Git ends at once on a count that is no number.
+    no_git.set("GIT_CONFIG_COUNT", "x");
+    let mut memo = json!({});
+    let all = |shas: Vec<String>| shas;
+    let turn = now_ms() - 60_000;
+    let hidden = pending(&repo, turn, &no_git, &mut memo, &all);
+    assert!(hidden.is_empty() && memo[&repo]["unpushed"].is_null() && memo[&repo]["turn"].is_null(), "{memo}");
+    assert_eq!(pending(&repo, turn, &machine, &mut memo, &all).len(), 1);
+    assert!(!memo[&repo]["unpushed"].is_null() && !memo[&repo]["turn"].is_null(), "{memo}");
 }
