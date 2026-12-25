@@ -2,7 +2,7 @@
 //! holds or a shell wrote by hand, and leaves the repo's own rules kept (hooks/commit-gate.mjs).
 //!
 //! A command that names no `git` with `commit`, `add` or `stage` leaves before any file access. git starts only for a
-//! commit, and for a tree-wide add to tell the shared data repo from another.
+//! commit.
 
 mod claims;
 mod coverage;

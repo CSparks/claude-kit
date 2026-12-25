@@ -62,6 +62,19 @@ fn a_file_the_tool_edited_commits_and_one_the_shell_wrote_does_not_until_the_too
 }
 
 #[test]
+fn a_file_no_hook_saw_this_session_write_is_refused_beside_one_the_shell_was_credited_with() {
+    let repo = Repo::new();
+    // The listings of running calls are the process's own, so each test's call has an id of its own.
+    shell(&repo, "c2", "node gen.js", || repo.write("src/made.json", "{}\n"));
+    assert_eq!(commit(&repo), "");
+
+    repo.write("src/theirs.json", "{}\n");
+    let refused = commit(&repo);
+    assert!(refused.contains("were not written by this session") && refused.contains("  src/theirs.json"), "{refused}");
+    assert!(!refused.contains("src/made.json"), "{refused}");
+}
+
+#[test]
 fn a_write_the_pre_write_never_judged_is_judged_at_the_commit() {
     let repo = Repo::new();
     let long = "export const a = 3;\n".repeat(700);
@@ -89,7 +102,8 @@ fn a_file_another_writer_holds_stays_out_of_the_commit() {
 #[test]
 fn a_command_that_cannot_commit_starts_nothing() {
     let repo = Repo::new();
-    for command in ["ls -la", "git status", "git log --oneline -5", "cargo check -p x", "npm run build", "rg commit src"] {
+    let passed_the_text = ["git add -A", "git add -- src", "git log --grep=commit", "git stash list # add"];
+    for command in ["ls -la", "git status", "git log --oneline -5", "cargo check -p x", "npm run build", "rg commit src"].into_iter().chain(passed_the_text) {
         let call = TestCall::new(json!({
             "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": { "command": command },
         }))

@@ -4,8 +4,7 @@ use std::path::Path;
 
 use hook_core::{Answer, Call};
 use hook_dispatch_rules::commit_cite_keys::foreign_cite_problem;
-use hook_file_rules::data_repo::{data_projects_spanned, DATA_PROJECTS_DIR};
-use hook_file_rules::git_refs::git_dirs;
+use hook_file_rules::data_repo::{data_projects_spanned, is_data_repo};
 use hook_file_rules::gitlinks::gitlink_paths;
 use hook_file_rules::message_file_owner::message_file_problem;
 use kit_base::exec::git;
@@ -69,22 +68,6 @@ impl Repo<'_> {
 
     fn lines(&self, args: &[&str]) -> Vec<String> {
         self.git(args).split('\n').map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
-    }
-
-    /// The shared workflow-data repo, told by its folder name, its remote or its `projects/` layout, without git.
-    fn is_data(&self) -> bool {
-        const NAME: &str = "claude-kit-data";
-        if self.root.is_empty() {
-            return false;
-        }
-        let named = |text: &str| text.to_ascii_lowercase().contains(NAME);
-        named(jspath::basename(Style::native(), self.root))
-            || git_dirs(self.root).is_some_and(|dirs| {
-                std::fs::read_to_string(jspath::join(Style::native(), &[&dirs.common, "config"]))
-                    .is_ok_and(|config| config.lines().any(|l| l.trim_start().starts_with("url") && named(l)))
-            })
-            || std::fs::read_dir(self.path(DATA_PROJECTS_DIR))
-                .is_ok_and(|entries| entries.flatten().any(|e| e.file_type().is_ok_and(|t| t.is_dir())))
     }
 }
 
@@ -163,8 +146,14 @@ impl Commit<'_> {
         }
         let moving = pick("pin-restore", true);
         let absorbed = if moving.is_empty() { Vec::new() } else { pick("pin-restore", false) };
-        let restored = pins.restored(&moving, &absorbed);
-        (!restored.is_empty()).then(|| restored_message(&restored, &self.footer("pin-restore")))
+        match pins.restored(&moving, &absorbed) {
+            Ok(restored) => (!restored.is_empty()).then(|| restored_message(&restored, &self.footer("pin-restore"))),
+            Err(why) => {
+                let said = say_once(self.repo.env, self.writer.session, &why).unwrap_or_default();
+                self.notes.push_str(&said);
+                None
+            }
+        }
     }
 
     fn hand_writes(&mut self) -> Option<String> {
@@ -450,7 +439,7 @@ impl Commit<'_> {
         if self.changed.is_empty() {
             return Answer::pass().note(&self.notes);
         }
-        if self.repo.is_data() {
+        if is_data_repo(self.repo.root, self.repo.env) {
             let spanned = data_projects_spanned(&self.changed);
             if spanned.len() > 1 {
                 let mut lines = vec![String::new(), format!("BLOCKED: this commit spans {} project subtrees of the shared workflow-data repo.", spanned.len()), String::new()];
@@ -512,7 +501,7 @@ pub fn judge(call: &Call) -> Answer {
     };
     let root = git_root(&dir, env);
     let repo = Repo { root: &root, env };
-    let data = repo.is_data();
+    let data = is_data_repo(&root, env);
     let warning = if tree_wide && data { TREE_ADD_WARNING } else { "" };
     let Some(commit) = commit else { return Answer::pass().note(warning) };
 

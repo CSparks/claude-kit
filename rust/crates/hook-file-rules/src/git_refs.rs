@@ -70,6 +70,17 @@ impl GitDirs {
             })
     }
 
+    /// The remote URLs the repo's config names.
+    pub fn remote_urls(&self) -> Vec<String> {
+        read(&join(&[&self.common, "config"]))
+            .lines()
+            .filter_map(|line| {
+                let (key, value) = line.split_once('=')?;
+                matches!(jstext::trim(key), "url" | "pushurl").then(|| jstext::trim(value).trim_matches('"').to_string())
+            })
+            .collect()
+    }
+
     /// True where the refs are not files (`reftable`), so only git can answer.
     pub fn refs_need_git(&self) -> bool {
         Path::new(&join(&[&self.common, "reftable"])).is_dir()

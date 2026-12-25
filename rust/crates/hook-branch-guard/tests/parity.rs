@@ -67,6 +67,22 @@ fn a_move_off_main_is_refused_as_the_hook_refuses_it() {
     }
 }
 
+/// `git checkout <name>` creates a local branch from a remote one: the port refuses it and the hook does not.
+#[test]
+fn a_checkout_of_a_remote_only_branch_is_refused_where_the_hook_passes_it() {
+    let pair = Pair::new(seed);
+    for side in &pair.sides {
+        side.git(&["update-ref", "refs/remotes/origin/theirs", "HEAD"]);
+    }
+    let report = pair.compare(CHECK, |side| {
+        json!({
+            "hook_event_name": "PreToolUse", "session_id": "S1", "cwd": side.repo, "tool_name": "Bash",
+            "tool_input": { "command": "git checkout theirs" },
+        })
+    });
+    assert_eq!((report.javascript.status, report.rust.status), (0, 2));
+}
+
 #[test]
 fn a_branch_only_a_remote_has_is_refused_without_starting_git() {
     let dir = TempDir::new("branch-guard");

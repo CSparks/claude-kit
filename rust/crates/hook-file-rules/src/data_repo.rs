@@ -7,6 +7,7 @@ use kit_base::exec::{git, git_try};
 use kit_base::jspath::{basename, join, Style};
 use kit_base::{jstext, Env};
 
+use crate::git_refs::{files_answer, git_dirs};
 use crate::pattern::{lazy, slashed};
 
 pub const DATA_PROJECTS_DIR: &str = "projects";
@@ -17,8 +18,12 @@ pub fn is_data_repo(root: &str, env: &Env) -> bool {
         return false;
     }
     let named = lazy!(r"(?i-u:claude-kit-data)");
-    // git starts in the repo itself, so a missing folder reads as no remote.
-    if named.is_match(&git(&["-C", root, "remote", "-v"], root, env)) || named.is_match(basename(Style::native(), root)) {
+    // The config names the remotes; git is asked only when the environment points it elsewhere.
+    let remote = || match git_dirs(root).filter(|_| files_answer(env)) {
+        Some(dirs) => dirs.remote_urls().iter().any(|url| named.is_match(url)),
+        None => !files_answer(env) && named.is_match(&git(&["-C", root, "remote", "-v"], root, env)),
+    };
+    if named.is_match(basename(Style::native(), root)) || remote() {
         return true;
     }
     fs::read_dir(join(Style::native(), &[root, DATA_PROJECTS_DIR]))

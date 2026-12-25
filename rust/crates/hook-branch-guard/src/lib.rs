@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_file_rules::branch_ops::{classify_git_segment, tokenize, Lookups, Verdict as Git};
-use hook_file_rules::git_refs::{files_answer, git_dirs, GitDirs};
+use hook_file_rules::git_refs::{files_answer, git_dirs};
 use kit_base::exec::git;
 use kit_base::jspath::{self, Style};
 use kit_base::paths::{adopted, git_root};
@@ -71,18 +71,6 @@ fn parent(path: &str) -> String {
     jspath::dirname(Style::native(), path)
 }
 
-/// The remote URLs the repo's config names.
-fn remote_urls(dirs: &GitDirs) -> Vec<String> {
-    let config = std::fs::read_to_string(jspath::join(Style::native(), &[&dirs.common, "config"])).unwrap_or_default();
-    config
-        .lines()
-        .filter_map(|line| {
-            let (key, value) = line.split_once('=')?;
-            matches!(key.trim(), "url" | "pushurl").then(|| value.trim().trim_matches('"').to_string())
-        })
-        .collect()
-}
-
 struct Judge<'a> {
     call: &'a Call,
 }
@@ -102,7 +90,7 @@ impl Judge<'_> {
         std::fs::read_dir(folder).ok()?.flatten().take(SIBLINGS_MAX).find_map(|entry| {
             let dir = jspath::join(Style::native(), &[folder, &entry.file_name().to_string_lossy()]);
             let dirs = git_dirs(&dir).filter(|_| adopted(&dir))?;
-            remote_urls(&dirs).iter().any(|url| remote_key(url) == key).then_some(dir)
+            dirs.remote_urls().iter().any(|url| remote_key(url) == key).then_some(dir)
         })
     }
 

@@ -7,7 +7,7 @@ use hook_file_rules::gitlinks::{staged_pin, tree_pin, worktree_pin};
 use kit_base::exec::git;
 use kit_base::jspath::{join, Style};
 use kit_base::Env;
-use kit_store::cache::{project_items, Query};
+use kit_store::cache::{project_documents, Unavailable};
 use regex::Regex;
 
 const SHORT: usize = 8;
@@ -21,6 +21,9 @@ fn pattern(source: &str) -> Regex {
 static HEX_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\b[0-9a-f]{7,40}\b"));
 static BINDING: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b(?:KeyCode|GamepadButton|MouseButton)::(\w+)"));
 static TAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\[restore-checked:([^\]]*)\]"));
+
+/// An added binding and the `(id, title)` of each decision that names its input.
+pub type Restored = (String, Vec<(String, String)>);
 
 /// The repo, the commit message and whether the commit takes a path from the work tree.
 pub struct Pins<'a> {
@@ -56,22 +59,22 @@ impl Pins<'_> {
     }
 
     /// The bindings the commit's files add that the pointer range removes, each with the decisions that name its input.
-    pub fn restored(&self, links: &[String], files: &[String]) -> Vec<(String, Vec<(String, String)>)> {
+    pub fn restored(&self, links: &[String], files: &[String]) -> Result<Vec<Restored>, Unavailable> {
         if links.is_empty() || files.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let added = self.added(files);
         if added.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let removed = self.removed(links);
         let restored: Vec<String> = added.into_iter().filter(|binding| removed.contains(binding)).collect();
         if restored.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let tags: Vec<&str> = TAG.captures_iter(self.message).filter_map(|c| c.get(1)).map(|m| m.as_str()).collect();
-        let decisions = standing_decisions(self.root, self.env);
-        restored
+        let decisions = standing_decisions(self.root, self.env)?;
+        Ok(restored
             .into_iter()
             .filter_map(|binding| {
                 let input = binding.rsplit(':').next().unwrap_or("");
@@ -80,7 +83,7 @@ impl Pins<'_> {
                 let open = !found.is_empty() && !found.iter().any(|(id, _, _)| tags.iter().any(|t| t.contains(id.as_str())));
                 open.then(|| (binding.clone(), found.iter().map(|(id, title, _)| (id.clone(), title.clone())).collect()))
             })
-            .collect()
+            .collect())
     }
 
     fn added(&self, files: &[String]) -> Vec<String> {
@@ -127,15 +130,10 @@ impl Pins<'_> {
     }
 }
 
-/// `(id, title, text)` of each decision in force, listed by the database; only those files are read.
-fn standing_decisions(root: &str, env: &Env) -> Vec<(String, String, String)> {
-    let query = Query { stores: &["decisions"], ..Query::default() };
-    let Ok(found) = project_items(env, root, query) else { return Vec::new() };
-    found
-        .into_iter()
-        .filter(|(item, _)| item.status != "superseded")
-        .filter_map(|(item, path)| Some((item.id, item.title, std::fs::read_to_string(path).ok()?)))
-        .collect()
+/// `(id, title, text)` of each decision in force, all from the database.
+fn standing_decisions(root: &str, env: &Env) -> Result<Vec<(String, String, String)>, Unavailable> {
+    let found = project_documents(env, root, &["decisions"], &["superseded"])?;
+    Ok(found.into_iter().map(|d| (d.id, d.title.clone(), format!("{}\n{}\n{}", d.title, d.summary, d.body))).collect())
 }
 
 pub fn unnamed_message(problems: &[Unnamed], footer: &str, whole_tree_add: bool) -> String {
