@@ -5,11 +5,12 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::Instant;
 
 use hook_core::outcome::{file_tickets, REFUSED};
 use hook_core::run::Answered;
-use hook_core::runs::Failure;
-use hook_core::{Call, Outcome};
+use hook_core::runs::{Did, Failure, FILING};
+use hook_core::{Budget, Call, Outcome, Run};
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
 use kit_store::tickets::check_fault::with_context;
@@ -22,11 +23,18 @@ use crate::times::Times;
 /// Files kit tickets for a call and gives one id per ticket, "" where none was filed.
 pub type FileTickets = fn(&Call, &[Value]) -> Vec<String>;
 
+const FILING_BUDGET: Budget = Budget { ms: 5_000, starts: 1 };
+
 pub struct Meter {
-    pub times: Times,
+    pub times: Arc<Times>,
     excesses: Arc<Mutex<Excesses>>,
     failures: Arc<Mutex<Failures>>,
-    pub file: FileTickets,
+    failure_log: String,
+    file: FileTickets,
+}
+
+fn caller_of(call: &Call) -> Caller {
+    Caller { session: call.payload.session_id().to_string(), agent: call.agent(), tool: call.payload.tool_name().to_string() }
 }
 
 fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -47,18 +55,20 @@ impl Meter {
     }
 
     pub fn filing_with(times_file: String, file: FileTickets) -> Meter {
-        Meter { times: Times::new(times_file), excesses: Arc::default(), failures: Arc::default(), file }
+        let style = Style::native();
+        let failure_log = jspath::join(style, &[&jspath::dirname(style, &times_file), failures::LOG]);
+        Meter { times: Arc::new(Times::new(times_file)), excesses: Arc::default(), failures: Arc::default(), failure_log, file }
     }
 
     /// Records an answered event and gives the answer, with the orders its session is owed.
     pub fn note(&self, call: &Call, answered: Answered) -> Outcome {
         let Answered { outcome, runs, failures } = answered;
-        self.file_failures(call, &failures);
+        self.file_failures(call, failures);
         let runs = runs.as_slice();
         if runs.is_empty() {
             return outcome;
         }
-        let caller = Caller { session: call.payload.session_id().to_string(), agent: call.agent(), tool: call.payload.tool_name().to_string() };
+        let caller = caller_of(call);
         self.times.add(call.clock.now_ms, call.event(), &caller, runs);
         if is_gate_dry_run(&call.env) {
             return outcome;
@@ -74,40 +84,44 @@ impl Meter {
     }
 
     fn file_reviews(&self, call: &Call, filings: Vec<Filing>) {
-        let excesses = Arc::clone(&self.excesses);
+        let (excesses, now_ms) = (Arc::clone(&self.excesses), call.clock.now_ms);
         let tickets = filings.iter().map(|one| one.ticket.clone()).collect();
         self.file_apart(call, tickets, move |ids| {
             let mut excesses = locked(&excesses);
-            filings.iter().zip(ids).for_each(|(one, id)| excesses.filed(one.review, id));
+            filings.iter().zip(ids).for_each(|(one, id)| excesses.filed(one.review, id, now_ms));
         });
     }
 
-    fn file_failures(&self, call: &Call, found: &[Failure]) {
+    fn file_failures(&self, call: &Call, found: Vec<Failure>) {
         if found.is_empty() {
             return;
         }
         let project = jspath::basename(Style::native(), &call.cwd);
-        let (keys, tickets): (Vec<_>, Vec<_>) = locked(&self.failures)
-            .unfiled(found, call.clock.now_ms)
-            .into_iter()
-            .map(|one| ((one.hook, one.cause), failures::ticket(one, project)))
-            .unzip();
-        let (failures, now_ms) = (Arc::clone(&self.failures), call.clock.now_ms);
+        let now_ms = call.clock.now_ms;
+        let found = locked(&self.failures).unfiled(found, now_ms);
+        let tickets = found.iter().map(|one| failures::ticket(one, project)).collect();
+        let (failures, log) = (Arc::clone(&self.failures), self.failure_log.clone());
         self.file_apart(call, tickets, move |ids| {
+            found.iter().for_each(|one| failures::keep(&log, one, now_ms));
             let mut failures = locked(&failures);
-            keys.into_iter().zip(ids).filter(|(_, id)| id.is_empty()).for_each(|(key, _)| failures.lost(key, now_ms));
+            found.iter().zip(ids).filter(|(_, id)| id.is_empty()).for_each(|(one, _)| failures.lost(failures::key(one), now_ms));
         });
     }
 
-    /// Files on a thread of its own, one program for all, and tells `filed` one id per ticket, "" where none was filed.
+    /// Files on a thread of its own, one program for all, and tells `filed` one id per ticket, "" where none was filed. The
+    /// program has its own row in the times.
     fn file_apart(&self, call: &Call, tickets: Vec<Value>, filed: impl FnOnce(&[String]) + Send + 'static) {
         if tickets.is_empty() {
             return;
         }
-        let (call, file) = (call.clone(), self.file);
+        let (mut call, file, times) = (call.clone(), self.file, Arc::clone(&self.times));
+        call.env = call.env.counted_apart();
         // Without a thread nothing is filed or told; the times still show an excess.
         let _ = thread::Builder::new().name("file-tickets".into()).spawn(move || {
+            let started = Instant::now();
             let mut ids = file(&call, &tickets);
+            let run = Run { hook: FILING, ms: started.elapsed().as_secs_f64() * 1e3, starts: call.env.starts(), budget: FILING_BUDGET, did: Did::Nothing };
+            times.add(call.clock.now_ms, call.event(), &caller_of(&call), &[run]);
             ids.resize(tickets.len(), String::new());
             filed(&ids);
         });

@@ -54,7 +54,7 @@ fn a_loop_of_one_call_files_once_and_orders_its_session_once() {
     assert!(detail.contains("Driven by: session looper, a7, Bash") && detail.contains("license-guard: 10 runs"), "{detail}");
 
     assert!(excesses.take_notices("looper").is_empty(), "not before the ticket has its id");
-    excesses.filed(filed[0].review, "KIT-T900");
+    excesses.filed(filed[0].review, "KIT-T900", START);
     assert!(excesses.take_notices("another").is_empty());
     let notices = excesses.take_notices("looper");
     assert!(notices.len() == 1 && notices[0].contains("Filed as KIT-T900. Dispatch a review agent"), "{notices:?}");
@@ -64,9 +64,15 @@ fn a_loop_of_one_call_files_once_and_orders_its_session_once() {
     }
     assert!(excesses.take_notices("looper").is_empty());
 
-    // Another session in a loop on the same hooks is told of the same ticket.
+    // Another session in a loop on the same hooks is told of the same ticket, and of its own loop.
     assert_eq!((120..140).flat_map(|i| call(&mut excesses, i * SECOND, ("second", ""), 6, &quick())).count(), 0);
-    assert_eq!((excesses.take_notices("second").len(), excesses.take_notices("second").len()), (1, 0));
+    let second = excesses.take_notices("second");
+    assert!(second.len() == 1 && second[0].contains("from session second, main thread") && second[0].contains("KIT-T900"), "{second:?}");
+    assert!(excesses.take_notices("second").is_empty());
+
+    // The ticket was closed long ago and the loop is back.
+    let back = 2 * EXCESS.recurs_ms;
+    assert_eq!((0..20).flat_map(|i| call(&mut excesses, back + i * SECOND, ("looper", "a7"), 5, &quick())).count(), 1);
 }
 
 #[test]
@@ -77,10 +83,15 @@ fn a_hook_slow_again_and_again_is_one_ticket_and_others_join_it() {
     assert_eq!(filed.len(), 1);
     assert_eq!(filed[0].ticket["shape"], "hook-excess:time:query-gate");
     assert!(filed[0].ticket["detail"].as_str().unwrap().contains("Slowest: 400 ms at 20"), "{filed:?}");
-    let later = (30..40).flat_map(|i| call(&mut excesses, i * 10 * SECOND, ("s1", ""), i as u64, &[slow("license-guard")])).count();
-    assert_eq!(later, 0, "a second slow hook within ten minutes has the same cause: the machine");
-    let own = (100..110).flat_map(|i| call(&mut excesses, i * 10 * SECOND, ("s1", ""), i as u64, &[slow("branch-guard")])).count();
-    assert_eq!(own, 1, "much later it is another cause");
+    excesses.filed(filed[0].review, "KIT-T900", START);
+    assert_eq!(excesses.take_notices("s1").len(), 1);
+    let mut from = |ticks: std::ops::Range<i64>, hook| ticks.flat_map(|i| call(&mut excesses, i * 10 * SECOND, ("s1", ""), i as u64, &[slow(hook)])).count();
+    assert_eq!(from(30..40, "license-guard"), 0, "a second slow hook within ten minutes has the same cause: the machine");
+    assert_eq!(from(100..110, "branch-guard"), 1, "much later it is another cause");
+    assert_eq!(from(110..120, "license-guard"), 0, "it joins once more");
+    assert_eq!(from(180..190, "license-guard"), 1, "a hook that stays slow is covered by others for a while only");
+    let told = excesses.take_notices("s1");
+    assert!(told.len() == 1 && told[0].contains("license-guard: at least") && !told[0].contains("query-gate"), "{told:?}");
 }
 
 #[test]
@@ -106,10 +117,12 @@ fn the_run_limit_grows_with_the_live_agents() {
 }
 
 #[test]
-fn a_review_that_could_not_be_filed_is_still_told_and_not_tried_again() {
+fn a_review_that_could_not_be_filed_is_still_told_and_tried_again_later() {
     let mut excesses = Excesses::default();
     let filed: Vec<Filing> = (0..10).flat_map(|i| call(&mut excesses, i * SECOND, ("s1", ""), 5, &quick())).collect();
-    excesses.filed(filed[0].review, "");
+    excesses.filed(filed[0].review, "", START);
     assert!(excesses.take_notices("s1")[0].contains("Nothing could be filed"));
-    assert_eq!((10..20).flat_map(|i| call(&mut excesses, i * SECOND, ("s1", ""), 5, &quick())).count(), 0);
+    let minute = EXCESS.joins_ms / SECOND;
+    let again: Vec<i64> = (10..minute + 10).filter(|i| !call(&mut excesses, i * SECOND, ("s1", ""), 5, &quick()).is_empty()).collect();
+    assert_eq!(again, [minute]);
 }

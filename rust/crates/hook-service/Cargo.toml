@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 hook-core = { path = "../hook-core" }
 kit-base.workspace = true
+kit-cache-watch = { path = "../kit-cache-watch" }
 kit-shell.workspace = true
 kit-store.workspace = true
 getrandom = "0.3"
@@ -35,7 +36,9 @@ hook-workflow-gate = { path = "../hook-workflow-gate" }
 hook-workspace-crate-guard = { path = "../hook-workspace-crate-guard" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
-
-[target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = [
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+] }

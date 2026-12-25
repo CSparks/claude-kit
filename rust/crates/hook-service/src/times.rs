@@ -6,7 +6,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write as _};
 use std::sync::{Mutex, PoisonError};
 
-use hook_core::runs::{Did, SHARED_FACTS, WHOLE_EVENT};
+use hook_core::runs::{Did, FILING, SHARED_FACTS, WHOLE_EVENT};
 use hook_core::{Event, Run};
 use kit_base::iso_time::iso_string;
 use kit_base::jstext;
@@ -125,7 +125,7 @@ pub fn table<S: AsRef<str>>(lines: impl IntoIterator<Item = S>) -> String {
     let hours = ((last - first) as f64 / HOUR_MS).max(1.0);
     let mut rows: Vec<(String, Hook)> = hooks.into_iter().collect();
     rows.iter_mut().for_each(|(_, hook)| hook.ms.sort_by(f64::total_cmp));
-    let of_event = |name: &str| name == WHOLE_EVENT || name == SHARED_FACTS;
+    let of_event = |name: &str| [WHOLE_EVENT, SHARED_FACTS, FILING].contains(&name);
     rows.sort_by(|(a, x), (b, y)| of_event(a).cmp(&of_event(b)).then(y.at(0.5).total_cmp(&x.at(0.5))).then(a.cmp(b)));
 
     let mut out = format!("{events} events from {} to {} (UTC); times in ms, highest median first\n", iso_string(first), iso_string(last));

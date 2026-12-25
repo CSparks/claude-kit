@@ -50,6 +50,7 @@ pub fn run(root: &str, env: &Env) -> io::Result<()> {
     thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(listener))?;
     place.write(&lease)?;
     drop(starting);
+    kit_cache_watch::start(env, &root);
 
     let timing = Timing::of(env);
     let mut watch = Watch::default();

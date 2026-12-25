@@ -133,15 +133,30 @@ impl Window {
 struct Review {
     number: usize,
     cause: Cause,
-    hooks: Vec<&'static str>,
+    /// The hooks it covers, each until a time of its own.
+    hooks: Vec<(&'static str, i64)>,
     opened_ms: i64,
-    what: String,
+    /// When an excess it covers was last seen.
+    last_ms: i64,
     /// The filed ticket: `None` while it is being filed, "" when nothing could be filed.
     ticket: Option<String>,
     /// Excesses this review covered after it was opened.
     more: usize,
-    owed: HashSet<String>,
+    /// What each session has to be told.
+    owed: HashMap<String, Vec<String>>,
     told: HashSet<String>,
+}
+
+impl Review {
+    /// An excess that comes back after it was gone for a while is another one: the fix did not hold.
+    fn covers(&self, cause: Cause, hook: &str, now_ms: i64) -> bool {
+        let covered = |(own, until_ms): &(&str, i64)| *own == hook && now_ms < *until_ms;
+        self.cause == cause && now_ms - self.last_ms < EXCESS.recurs_ms && self.hooks.iter().any(covered)
+    }
+
+    fn owe(&mut self, session: String, found: &Found, hooks: &[&str]) {
+        self.owed.entry(session).or_default().push(format!("{}: {}", hooks.join(", "), found.what));
+    }
 }
 
 /// One ticket to file; its id goes to [`Excesses::filed`].
@@ -226,36 +241,49 @@ impl Excesses {
         })
     }
 
-    /// Adds what was found to the open review that covers it, or opens one and gives its ticket.
+    /// Adds what was found to the open review that covers it, or opens one and gives its ticket. A hook that joins a review
+    /// is covered as long as others may join, and whoever drives it is told of it at once.
     fn review(&mut self, mut found: Found, seen: &Seen) -> Option<Filing> {
-        let covers = |review: &Review, hook: &&'static str| review.cause == found.cause && review.hooks.contains(hook);
+        let now_ms = seen.at_ms;
+        let covers = |review: &Review, hook: &&'static str| review.covers(found.cause, hook, now_ms);
         let known = self.reviews.iter().position(|review| found.hooks.iter().any(|hook| covers(review, hook)));
+        let all = found.hooks.clone();
         found.hooks.retain(|hook| !self.reviews.iter().any(|review| covers(review, hook)));
-        let joins = |review: &Review| review.cause == found.cause && found.cause != Cause::Starts && seen.at_ms - review.opened_ms < EXCESS.joins_ms;
+        let joins = |review: &Review| {
+            let open = now_ms - review.opened_ms < EXCESS.joins_ms && review.ticket.as_deref() != Some("");
+            open && review.cause == found.cause && found.cause != Cause::Starts
+        };
         let home = if found.hooks.is_empty() { known } else { self.reviews.iter().position(joins) };
-        if let Some(review) = home.map(|at| &mut self.reviews[at]) {
+        if let Some(at) = home {
+            let driver = (!found.hooks.is_empty()).then(|| self.driver(&found, seen).session);
+            let review = &mut self.reviews[at];
             review.more += 1;
-            review.hooks.append(&mut found.hooks);
-            // Whoever loops is told; a slow or crowded hook is one review for all.
-            if found.cause == Cause::Loop && !review.told.contains(&seen.caller.session) {
-                review.owed.insert(seen.caller.session.clone());
+            review.last_ms = now_ms;
+            review.hooks.extend(found.hooks.iter().map(|hook| (*hook, now_ms + EXCESS.joins_ms)));
+            let looper = &seen.caller.session;
+            if let Some(driver) = driver {
+                review.owe(driver, &found, &found.hooks);
+            } else if found.cause == Cause::Loop && !review.told.contains(looper) && !review.owed.contains_key(looper) {
+                review.owe(looper.clone(), &found, &all);
             }
             return None;
         }
         self.opened += 1;
         let driver = self.driver(&found, seen);
         let ticket = self.ticket(&found, seen, &driver);
-        self.reviews.push(Review {
+        let mut review = Review {
             number: self.opened,
             cause: found.cause,
-            hooks: found.hooks,
-            opened_ms: seen.at_ms,
-            what: found.what,
+            hooks: found.hooks.iter().map(|hook| (*hook, now_ms + EXCESS.reviewed_ms)).collect(),
+            opened_ms: now_ms,
+            last_ms: now_ms,
             ticket: None,
             more: 0,
-            owed: HashSet::from([driver.session]),
+            owed: HashMap::new(),
             told: HashSet::new(),
-        });
+        };
+        review.owe(driver.session, &found, &found.hooks);
+        self.reviews.push(review);
         Some(Filing { review: self.opened, ticket })
     }
 
@@ -289,28 +317,29 @@ impl Excesses {
         })
     }
 
-    pub fn filed(&mut self, review: usize, id: &str) {
+    /// With no `id` nothing was filed: the review covers its hooks for a short time only, and the next one files again.
+    pub fn filed(&mut self, review: usize, id: &str, now_ms: i64) {
         if let Some(review) = self.reviews.iter_mut().find(|one| one.number == review) {
             review.ticket = Some(id.to_string());
+            if id.is_empty() {
+                review.hooks.iter_mut().for_each(|(_, until_ms)| *until_ms = now_ms + EXCESS.joins_ms);
+            }
         }
     }
 
-    /// What the session's main thread has to be told, each review once.
+    /// What the session's main thread has to be told, each excess once.
     pub fn take_notices(&mut self, session: &str) -> Vec<String> {
         let mut notices = Vec::new();
         for review in &mut self.reviews {
             let Some(id) = &review.ticket else { continue };
-            if !review.owed.remove(session) {
-                continue;
-            }
+            let Some(whats) = review.owed.remove(session) else { continue };
             review.told.insert(session.to_string());
             let filed = if id.is_empty() { "Nothing could be filed: file a kit bug with this text".to_string() } else { format!("Filed as {id}") };
             let again = if review.more > 0 { format!(" It was passed {} more times since.", review.more) } else { String::new() };
             notices.push(format!(
-                "HOOK EXCESS ({}): {}: {}.{again} {filed}. Dispatch a review agent for it now: it finds the cause and removes it.",
+                "HOOK EXCESS ({}): {}.{again} {filed}. Dispatch a review agent for it now: it finds the cause and removes it.",
                 review.cause.name(),
-                review.hooks.join(", "),
-                review.what
+                whats.join("; ")
             ));
         }
         notices

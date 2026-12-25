@@ -83,7 +83,7 @@ pub fn answer(host: &Host, event_name: &str, body: &str) -> Reply {
         Ok(call) => call,
         Err(why) => return Reply::of(unread(event, &why)),
     };
-    match host.runner.answer(&call, &|tickets| (host.meter.file)(&call, tickets)) {
+    match host.runner.answer(&call) {
         Ok(answered) => Reply::of(host.meter.note(&call, answered)),
         Err(NotAnswered::Unported(hooks)) => Reply::new(409, json!({ "unported": hooks })),
         Err(NotAnswered::Broken) => Reply::new(500, json!({ "error": "the hook core failed" })),

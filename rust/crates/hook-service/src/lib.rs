@@ -19,6 +19,8 @@ pub mod http;
 pub mod lease;
 pub mod lifetime;
 pub mod meter;
+#[cfg(windows)]
+mod processes;
 pub mod proof;
 pub mod resident;
 pub mod server;

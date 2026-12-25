@@ -16,8 +16,11 @@ pub struct ExcessLimits {
     pub runs_per_agent: usize,
     /// The same call by one agent in a minute.
     pub same_call: usize,
-    /// Another hook past the same kind of limit this soon joins the open review: one loaded machine is one cause.
+    /// Another hook past the same kind of limit this soon joins the open review for as long: one loaded machine is one
+    /// cause. A filing that failed is tried again after it.
     pub joins_ms: i64,
+    /// An excess gone for this long and back is a new one.
+    pub recurs_ms: i64,
     /// A review older than this no longer covers a new excess.
     pub reviewed_ms: i64,
 }
@@ -29,6 +32,7 @@ pub const EXCESS: ExcessLimits = ExcessLimits {
     runs_per_agent: 25,
     same_call: 10,
     joins_ms: 10 * 60_000,
+    recurs_ms: 60 * 60_000,
     reviewed_ms: 24 * 60 * 60_000,
 };
 

@@ -46,13 +46,12 @@ fn runner(checks: &[&'static dyn Check]) -> Runner {
 
 struct Home {
     dir: TempDir,
-    filed: Mutex<Vec<Value>>,
     failures: Mutex<Vec<Failure>>,
 }
 
 impl Home {
     fn new() -> Home {
-        Home { dir: TempDir::new("run"), filed: Mutex::default(), failures: Mutex::default() }
+        Home { dir: TempDir::new("run"), failures: Mutex::default() }
     }
 
     fn call(&self, payload: Value) -> TestCall {
@@ -65,21 +64,13 @@ impl Home {
     }
 
     fn answer(&self, runner: &Runner, call: TestCall) -> Result<Outcome, NotAnswered> {
-        let file = |tickets: &[Value]| {
-            self.filed.lock().unwrap().extend_from_slice(tickets);
-            tickets.iter().map(|_| "KIT-T900".to_string()).collect()
-        };
-        let answered = runner.answer(&call.build(), &file)?;
+        let answered = runner.answer(&call.build())?;
         self.failures.lock().unwrap().extend(answered.failures);
         Ok(answered.outcome)
     }
 
     fn failed(&self) -> Vec<(&'static str, FailureCause, String)> {
         self.failures.lock().unwrap().iter().map(|one| (one.hook, one.cause, one.detail.clone())).collect()
-    }
-
-    fn shapes(&self) -> Vec<String> {
-        self.filed.lock().unwrap().iter().map(|ticket| ticket["shape"].as_str().unwrap().to_string()).collect()
     }
 }
 
@@ -125,11 +116,11 @@ fn a_refusal_is_recorded_and_the_event_is_marked_as_run() {
     assert_eq!((&record["check"], &record["line"], &record["project"]), (&json!("workflow-labels"), &json!("BLOCKED: no label."), &json!("repo")));
     assert!(fs::exists(home.dir.path("state/gate-heartbeats/s1/run.PreToolUse.workflow-gate.mjs")).unwrap());
     assert_eq!(FORGOT.load(Ordering::SeqCst), 1);
-    assert!(home.shapes().is_empty());
+    assert!(home.failed().is_empty());
 }
 
 #[test]
-fn a_check_that_fails_is_skipped_filed_and_told() {
+fn a_check_that_fails_is_skipped_told_and_left_for_filing() {
     static GATE: Fake = fake("workflow-gate", |_| Err("no such table".into()));
     let home = Home::new();
     let outcome = home.answer(&runner(&[&GATE]), home.call(workflow())).unwrap();
@@ -138,9 +129,9 @@ fn a_check_that_fails_is_skipped_filed_and_told() {
     assert_eq!(
         told["hookSpecificOutput"]["additionalContext"],
         "KIT FAULT (workflow-gate): the whole-hook check threw and was SKIPPED, so this call was not judged by it: Error: no such table. \
-         Filed in the kit store as KIT-T900; report it to the coordinator."
+         Filed in the kit store as gate-check-error:workflow-gate:whole-hook; report it to the coordinator."
     );
-    assert_eq!(home.shapes(), ["gate-check-error:workflow-gate:whole-hook"]);
+    assert_eq!(home.failed(), [("workflow-gate", FailureCause::Fault, "no such table".to_string())]);
 }
 
 #[test]
@@ -152,7 +143,6 @@ fn a_panic_costs_only_the_check_that_panicked() {
     let outcome = home.answer(&runner(&[&LOST, &KEPT]), home.call(agent)).unwrap();
     assert_eq!((outcome.status, outcome.stderr.as_str()), (2, "the label is missing"));
     assert_eq!(home.failed(), [("dispatch-guard", FailureCause::Crash, "lost Agent".to_string())]);
-    assert!(home.shapes().is_empty(), "its ticket is no part of the answer");
 }
 
 /// Panics, and settles its call as a check past its limit does.
@@ -235,7 +225,6 @@ fn a_stuck_check_is_left_behind_and_the_others_still_answer() {
     assert!(outcome.stderr.contains("dispatch-guard.mjs passed its 200 ms limit") && outcome.stderr.contains("failing open"), "{outcome:?}");
     assert_eq!(runner.abandoned(), 1);
     assert_eq!(home.failed(), [("dispatch-guard", FailureCause::TimeLimit, "dispatch-guard.mjs passed its 200 ms limit".to_string())]);
-    assert!(home.shapes().is_empty(), "its ticket is no part of the answer");
     while runner.abandoned() > 0 {
         assert!(started.elapsed() < Duration::from_secs(20), "the stuck check never ended");
         std::thread::sleep(Duration::from_millis(20));

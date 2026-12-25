@@ -46,6 +46,8 @@ impl Machine {
     fn env(&self) -> Env {
         let mut env = Env::from_process();
         env.set("CLAUDE_KIT_HOOK_SERVICE_DIR", &self.dir.path("lease"));
+        env.set("CLAUDE_KIT_REGISTRY", &self.dir.path("registry.json"));
+        env.set("CLAUDE_KIT_DB", &self.dir.path("db/kit.sqlite"));
         for (name, value) in &self.settings {
             env.set(name, value);
         }
@@ -136,6 +138,13 @@ fn a_gate_answers_and_only_the_holder_of_the_token_may_ask() {
     let stranger = Lease { token: "0".repeat(lease.token.len()), ..lease.clone() };
     assert_eq!(ask(&stranger, "PreToolUse", &body).unwrap().0, 403);
     assert_eq!(ask(&Lease { token: String::new(), ..lease.clone() }, "PreToolUse", &body).unwrap().0, 403);
+}
+
+#[test]
+fn it_fills_the_work_item_database_when_it_starts() {
+    let mut machine = Machine::new();
+    machine.start(&kit_root());
+    machine.wait_for(|_| fs::exists(machine.dir.path("db/kit.sqlite")).unwrap().then_some(()));
 }
 
 #[test]

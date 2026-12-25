@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use kit_base::jspath::{self, Style};
 use kit_base::runtime_path::is_sealed_copy_name;
-use kit_base::{exec, jstext, Env};
+use kit_base::Env;
 
 /// Checks left running past their limit before a fresh process takes over; ending this one ends them.
 pub const MOST_ABANDONED: usize = 8;
@@ -93,23 +93,25 @@ pub fn program_in(root: &str, own_root: &str, program: &str) -> Option<String> {
     fs::exists(&other).unwrap_or(false).then_some(other)
 }
 
-fn session_line(line: &str) -> bool {
-    let program = line.split_whitespace().next().unwrap_or("");
-    matches!(program.rsplit(['/', '\\']).next(), Some("claude" | "claude.exe")) && !line.contains(NATIVE_HOST)
+#[cfg(windows)]
+fn sees_claude(_cwd: &str, _env: &Env) -> bool {
+    let session = |line: &Option<String>| line.as_ref().is_none_or(|line| !line.contains(NATIVE_HOST));
+    crate::processes::command_lines_of("claude.exe").is_none_or(|lines| lines.iter().any(session))
+}
+
+#[cfg(unix)]
+fn sees_claude(cwd: &str, env: &Env) -> bool {
+    let session = |line: &str| {
+        let program = line.split_whitespace().next().unwrap_or("");
+        program.rsplit('/').next() == Some("claude") && !line.contains(NATIVE_HOST)
+    };
+    let found = kit_base::exec::run_status("ps", &["-eo", "args="], cwd, env);
+    found.code != 0 || found.out.lines().any(session)
 }
 
 /// True while a Claude process runs. Doubt is a yes, so the service is never ended on a guess.
 pub fn claude_runs(cwd: &str, env: &Env) -> bool {
-    if env.get("KIT_HOOKS_CLAUDE_CHECK") == Some("none") {
-        return false;
-    }
-    if env.is_windows() {
-        let script = format!("@(Get-CimInstance Win32_Process -Filter \"Name='claude.exe'\" | Where-Object {{ $_.CommandLine -notmatch '{NATIVE_HOST}' }}).Count");
-        let found = exec::run_status("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script], cwd, env);
-        return found.code != 0 || jstext::trim(&found.out).parse::<u32>().map_or(true, |count| count > 0);
-    }
-    let found = exec::run_status("ps", &["-eo", "args="], cwd, env);
-    found.code != 0 || found.out.lines().any(session_line)
+    env.get("KIT_HOOKS_CLAUDE_CHECK") != Some("none") && sees_claude(cwd, env)
 }
 
 #[cfg(test)]

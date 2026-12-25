@@ -1,20 +1,56 @@
 //! Runs work whose caller waits a limited time. Nothing can end a thread, so work past its time is left behind: it runs on,
 //! nobody hears it, and it counts as abandoned until it ends.
 
-use std::panic::{self, AssertUnwindSafe};
+use std::cell::RefCell;
+use std::panic::{self, AssertUnwindSafe, Location};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::threads::Threads;
+
+/// Folders kept of an absolute source path: those above them name the machine's user.
+const PLACE_PARTS: usize = 3;
+
+thread_local! {
+    static PLACE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Work that panicked, or could not be started.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Crash {
+    /// The panic's own words. They may quote a command or a file, so they stay on this machine.
+    pub text: String,
+    /// `file:line` in the source, "" when it never ran.
+    pub place: String,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Unanswered {
     /// The time was up.
     TimedOut,
-    /// It panicked with this text, or could not be started.
-    Crashed(String),
+    Crashed(Crash),
+}
+
+fn place_of(at: &Location) -> String {
+    let file = at.file().replace('\\', "/");
+    let parts: Vec<&str> = file.split('/').collect();
+    let absolute = file.starts_with('/') || file.contains(':');
+    let kept = if absolute { &parts[parts.len().saturating_sub(PLACE_PARTS)..] } else { &parts[..] };
+    format!("{}:{}", kept.join("/"), at.line())
+}
+
+/// Every panic leaves its place in its thread.
+fn note_places() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let before = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            PLACE.set(info.location().map(place_of).unwrap_or_default());
+            before(info);
+        }));
+    });
 }
 
 #[derive(PartialEq)]
@@ -38,9 +74,9 @@ pub struct Started<T> {
     abandoned: Arc<AtomicUsize>,
 }
 
-fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+fn crash_of(payload: &(dyn std::any::Any + Send)) -> Unanswered {
     let text = payload.downcast_ref::<&str>().map(|text| text.to_string()).or_else(|| payload.downcast_ref::<String>().cloned());
-    text.unwrap_or_else(|| "a panic with no text".to_string())
+    Unanswered::Crashed(Crash { text: text.unwrap_or_else(|| "a panic with no text".to_string()), place: PLACE.take() })
 }
 
 impl Bounded {
@@ -54,11 +90,12 @@ impl Bounded {
     }
 
     pub fn start<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Started<T> {
+        note_places();
         let (send, result) = mpsc::sync_channel(2);
         let state = Arc::new(Mutex::new(State::Running));
         let (theirs, count, unstarted) = (Arc::clone(&state), Arc::clone(&self.abandoned), send.clone());
         let started = self.threads.run(Box::new(move || {
-            let result = panic::catch_unwind(AssertUnwindSafe(work)).map_err(|payload| Unanswered::Crashed(panic_text(payload.as_ref())));
+            let result = panic::catch_unwind(AssertUnwindSafe(work)).map_err(|payload| crash_of(payload.as_ref()));
             let _ = send.send(result);
             let mut state = theirs.lock().unwrap_or_else(PoisonError::into_inner);
             if *state == State::Abandoned {
@@ -67,7 +104,7 @@ impl Bounded {
             *state = State::Done;
         }));
         if let Err(error) = started {
-            let _ = unstarted.send(Err(Unanswered::Crashed(format!("could not start: {error}"))));
+            let _ = unstarted.send(Err(Unanswered::Crashed(Crash { text: format!("could not start: {error}"), ..Crash::default() })));
         }
         Started { result, state, abandoned: Arc::clone(&self.abandoned) }
     }
@@ -103,11 +140,13 @@ mod tests {
     const LONG: Duration = Duration::from_secs(20);
 
     #[test]
-    fn work_in_time_answers_and_a_panic_is_its_text() {
+    fn work_in_time_answers_and_a_panic_is_its_text_and_place() {
         let bounded = Bounded::default();
         assert_eq!(bounded.run(LONG, || 2 + 2), Ok(4));
-        let crashed: Result<(), _> = bounded.run(LONG, || panic!("no {}", "luck"));
-        assert_eq!(crashed, Err(Unanswered::Crashed("no luck".into())));
+        let (crashed, line): (Result<(), _>, u32) = (bounded.run(LONG, || panic!("no {}", "luck")), line!());
+        let Err(Unanswered::Crashed(crash)) = crashed else { panic!("{crashed:?}") };
+        assert_eq!(crash.text, "no luck");
+        assert!(crash.place.ends_with(&format!("hook-core/src/bounded.rs:{line}")), "{crash:?}");
         assert_eq!(bounded.abandoned(), 0);
     }
 

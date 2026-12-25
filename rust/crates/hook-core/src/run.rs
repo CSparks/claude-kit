@@ -12,7 +12,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 use kit_store::registry;
 use regex::Regex;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::bounded::{Bounded, Unanswered};
 use crate::budget::Budget;
@@ -21,7 +21,7 @@ use crate::check::{script_of, unsettled, Check, Verdict};
 use crate::heartbeat;
 use crate::lanes::{self, ms_since, Ended, Lane, Lead};
 use crate::merge::{merge, Row};
-use crate::outcome::{outcome_of, Filer, Outcome, REFUSED};
+use crate::outcome::{outcome_of, Outcome, REFUSED};
 use crate::payload::Event;
 use crate::riders;
 use crate::runs::{Did, Failure, FailureCause, Run, SHARED_FACTS, WHOLE_EVENT};
@@ -61,19 +61,21 @@ pub struct Answered {
 struct Ran {
     row: Row,
     run: Run,
-    failure: Option<(FailureCause, String)>,
+    failures: Vec<Failure>,
 }
 
-impl Ran {
-    fn failure(&self) -> Option<Failure> {
-        let said = || {
-            let said = &self.row.outcome.stderr;
-            let detail = || jstext::trim(said).split('\n').take(DETAIL_LINES).collect::<Vec<_>>().join(" | ");
-            said.contains(FAILING_OPEN).then(|| (FailureCause::FailedOpen, detail()))
-        };
-        let (cause, detail) = self.failure.clone().or_else(said)?;
-        Some(Failure { hook: self.run.hook, cause, detail })
-    }
+fn failure(check: &dyn Check, cause: FailureCause, detail: impl ToString) -> Failure {
+    Failure { hook: check.name(), check: check.check_id().to_string(), cause, place: String::new(), detail: detail.to_string() }
+}
+
+/// The outcome of a verdict and its faults. The agent is told each fault by the shape of its ticket, which is filed later.
+fn told(check: &dyn Check, verdict: Verdict, call: &Call) -> (Outcome, Vec<Failure>) {
+    let failures = match &verdict {
+        Err(error) => vec![failure(check, FailureCause::Fault, error)],
+        Ok(answer) => answer.faults.iter().map(|one| Failure { check: one.check.clone(), ..failure(check, FailureCause::Fault, &one.message) }).collect(),
+    };
+    let shapes = |tickets: &[Value]| tickets.iter().map(|ticket| ticket["shape"].as_str().unwrap_or("").to_string()).collect();
+    (outcome_of(check, verdict, call, &shapes), failures)
 }
 
 /// What a matcher is held against: the tool of a tool event, the source of a SessionStart.
@@ -128,9 +130,8 @@ impl Runner {
             .collect()
     }
 
-    /// The event's answer. With an error nothing judged the event: the caller has the JavaScript hooks answer it. `file`
-    /// files the tickets whose ids an answer tells.
-    pub fn answer(&self, call: &Call, file: Filer) -> Result<Answered, NotAnswered> {
+    /// The event's answer. With an error nothing judged the event: the caller has the JavaScript hooks answer it.
+    pub fn answer(&self, call: &Call) -> Result<Answered, NotAnswered> {
         let started = Instant::now();
         let unported = self.unported(call.event(), subject_of(call));
         if !unported.is_empty() {
@@ -148,14 +149,17 @@ impl Runner {
 
         let all = || lanes::run(&self.bounded, &lanes, &call);
         let ended = panic::catch_unwind(AssertUnwindSafe(all)).map_err(|_| NotAnswered::Broken)?;
-        let mut ran = self.settle_all(ended, &call, file).ok_or(NotAnswered::Broken)?;
-        let failures = ran.iter().filter_map(Ran::failure).collect();
+        let mut ran = self.settle_all(ended, &call).ok_or(NotAnswered::Broken)?;
+        let failures = ran.iter_mut().flat_map(|one| std::mem::take(&mut one.failures)).collect();
         record_refusals(&mut ran, &call);
         if ran.iter().any(|one| one.row.outcome.status == REFUSED) {
-            for check in lanes.iter().flat_map(|lane| lane.checks.iter().copied()) {
+            let until = Instant::now() + SETTLE_TIME;
+            let tell = |check: &'static dyn Check| {
                 let call = call.clone();
-                let _ = self.bounded.run(SETTLE_TIME, move || check.call_refused(&call));
-            }
+                self.bounded.start(move || check.call_refused(&call))
+            };
+            let settling: Vec<_> = lanes.iter().flat_map(|lane| &lane.checks).map(|check| tell(*check)).collect();
+            settling.into_iter().for_each(|one| drop(one.wait_until(until)));
         }
         let (rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
         let outcome = merge(call.event(), &rows, call.payload.tool_input());
@@ -170,15 +174,15 @@ impl Runner {
         Ok(Answered { outcome, runs, failures })
     }
 
-    /// The outcomes in the order of the checks, `None` when settling one failed. What takes time, a check that left its
-    /// call open or a ticket to file, holds up no other.
-    fn settle_all(&self, ended: Vec<Ended>, call: &Call, file: Filer) -> Option<Vec<Ran>> {
+    /// The outcomes in the order of the checks, `None` when settling one failed. A check that left its call open, which
+    /// takes time to settle, holds up no other.
+    fn settle_all(&self, ended: Vec<Ended>, call: &Call) -> Option<Vec<Ran>> {
         thread::scope(|scope| {
             let settling: Vec<_> = ended
                 .into_iter()
                 .map(|one| {
-                    let slow = !matches!(&one.result, Ok(Ok(answer)) if answer.faults.is_empty());
-                    let settle = move || self.settled(one, call, file);
+                    let slow = one.result.is_err();
+                    let settle = move || self.settled(one, call);
                     if slow { Lead::Apart(scope.spawn(settle)) } else { Lead::Here(Box::new(settle)) }
                 })
                 .collect();
@@ -186,40 +190,42 @@ impl Runner {
         })
     }
 
-    fn settled(&self, one: Ended, call: &Call, file: Filer) -> Ran {
+    fn settled(&self, one: Ended, call: &Call) -> Ran {
         let Ended { check, rider, limit, ms, starts, result } = one;
         let did = result.as_ref().ok().map(Did::of);
-        let (outcome, failure) = self.settle(check, result, limit, call, file);
+        let (outcome, mut failures) = self.settle(check, result, limit, call);
+        if failures.is_empty() && outcome.stderr.contains(FAILING_OPEN) {
+            let said: Vec<&str> = jstext::trim(&outcome.stderr).split('\n').take(DETAIL_LINES).collect();
+            failures.push(failure(check, FailureCause::FailedOpen, said.join(" | ")));
+        }
         let did = did.unwrap_or(if outcome.status == REFUSED { Did::Refused } else { Did::Warned });
         let run = Run { hook: check.name(), ms, starts, budget: check.budget_for(call), did };
-        Ran { row: Row { hook: check.name().to_string(), rider, outcome }, run, failure }
+        Ran { row: Row { hook: check.name().to_string(), rider, outcome }, run, failures }
     }
 
-    fn settle(&self, check: &'static dyn Check, ended: Result<Verdict, Unanswered>, limit: Duration, call: &Call, file: Filer) -> (Outcome, Option<(FailureCause, String)>) {
-        match ended {
-            Ok(verdict) => (outcome_of(check, verdict, call, file), None),
-            Err(Unanswered::Crashed(why)) => {
-                let outcome = self.at_limit(check, &format!("{} crashed: {why}", script_of(check.name())), call, file);
-                (outcome, Some((FailureCause::Crash, why)))
+    fn settle(&self, check: &'static dyn Check, ended: Result<Verdict, Unanswered>, limit: Duration, call: &Call) -> (Outcome, Vec<Failure>) {
+        let (what, failed) = match ended {
+            Ok(verdict) => return told(check, verdict, call),
+            Err(Unanswered::Crashed(crash)) => {
+                let what = format!("{} crashed: {}", script_of(check.name()), crash.text);
+                (what, Failure { place: crash.place, ..failure(check, FailureCause::Crash, crash.text) })
             }
             Err(Unanswered::TimedOut) => {
                 let what = format!("{} passed its {} ms limit", script_of(check.name()), limit.as_millis());
-                (self.at_limit(check, &format!("{what} and was left behind"), call, file), Some((FailureCause::TimeLimit, what)))
+                (format!("{what} and was left behind"), failure(check, FailureCause::TimeLimit, what))
             }
-        }
-    }
-
-    fn at_limit(&self, check: &'static dyn Check, what: &str, call: &Call, file: Filer) -> Outcome {
+        };
         let mut own = call.clone();
         own.deadline = Instant::now() + SETTLE_TIME;
         let settled = self.bounded.run(SETTLE_TIME, move || check.at_limit(&own));
         let answer = settled.unwrap_or_else(|_| unsettled(check.name(), check.check_id()));
         let closed = answer.is_refusal();
-        let mut outcome = outcome_of(check, Ok(answer), call, file);
+        let (mut outcome, mut failures) = told(check, Ok(answer), call);
         if !closed {
             outcome.stderr.push_str(&format!("hook service: {what}; {FAILING_OPEN}\n"));
         }
-        outcome
+        failures.push(failed);
+        (outcome, failures)
     }
 }
 

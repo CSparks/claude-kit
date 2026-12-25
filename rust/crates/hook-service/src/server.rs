@@ -17,6 +17,8 @@ use crate::proof::{is_nonce, proved, NONCE_HEADER};
 
 /// How long a client may take to send its request, from the moment it connected.
 const REQUEST_TIME: Duration = Duration::from_secs(10);
+/// The wait after a connection that could not be taken: the reason, such as no free handle, outlasts the next try.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 /// Connections that may be open without having shown the token. One more is closed, and an event sent on it goes unjudged,
 /// so this is far above a burst of every agent's calls: each counts until its head is read.
 pub const MOST_UNPROVED: usize = 512;
@@ -122,7 +124,11 @@ impl Server {
 
     /// Serves until the process ends.
     pub fn accept(self: Arc<Server>, listener: TcpListener) {
-        for stream in listener.incoming().flatten() {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else {
+                thread::sleep(ACCEPT_PAUSE);
+                continue;
+            };
             let deadline = Instant::now() + REQUEST_TIME;
             if self.unproved.load(Ordering::SeqCst) >= MOST_UNPROVED {
                 continue;

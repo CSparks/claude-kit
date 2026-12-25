@@ -60,7 +60,7 @@ fn agent_call(home: &TempDir) -> TestCall {
 
 fn runs_of(checks: [&'static dyn Check; 2]) -> Vec<Run> {
     let home = TempDir::new("cost");
-    let answered = Runner::new(checks.to_vec()).answer(&agent_call(&home).build(), &|_| Vec::new()).expect("both are ported");
+    let answered = Runner::new(checks.to_vec()).answer(&agent_call(&home).build()).expect("both are ported");
     assert!(answered.outcome.status == 0 && answered.failures.is_empty(), "a budget passed fails nothing");
     answered.runs
 }
