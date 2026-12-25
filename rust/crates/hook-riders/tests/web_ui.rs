@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use hook_core::testing::TestCall;
+use hook_core::testing::{TestCall, TEST_NOW_MS};
 use hook_core::Answer;
 use hook_parity::Side;
 use hook_riders::CHECKS;
@@ -27,8 +27,12 @@ fn machine() -> Side {
 }
 
 fn run(side: &Side, event: &str) -> Answer {
+    run_later(side, event, 0)
+}
+
+fn run_later(side: &Side, event: &str, later_ms: i64) -> Answer {
     let rider = CHECKS.iter().find(|check| check.name() == "web-ui-ensure").expect("the rider is listed");
-    let call = TestCall::new(json!({ "hook_event_name": event, "session_id": "s1" })).cwd(&side.repo).kit_root(&side.dir);
+    let call = TestCall::new(json!({ "hook_event_name": event, "session_id": "s1" })).cwd(&side.repo).kit_root(&side.dir).now_ms(TEST_NOW_MS + later_ms);
     rider.run(&side.env.iter().fold(call, |call, (name, value)| call.env(name, value)).build()).expect("it never fails")
 }
 
@@ -89,7 +93,9 @@ fn the_page_server_starts_from_the_named_checkout_unless_its_port_answers() {
     run(&side, "Stop");
     assert!(!Path::new(&web(&side, "vite.json")).exists(), "its port answers");
     drop(listener);
-    run(&side, "Stop");
+    run_later(&side, "Stop", 29_000);
+    assert!(!Path::new(&web(&side, "vite-starting.lock")).exists(), "the last probe still counts");
+    run_later(&side, "Stop", 31_000);
     assert_eq!(ran(&vite)["args"], json!(["--host", "127.0.0.1", "--port", port, "--strictPort"]));
     let lease = ran(&web(&side, "vite.json"));
     assert!(lease["pid"].is_u64() && lease["port"].to_string() == port, "{lease}");

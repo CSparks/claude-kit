@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use common::{now_ms, Fixture, NEVER};
+use common::{now_ms, Fixture, NOW};
 use hook_session_rules::process_tree::Proc;
 use hook_orient::memory::{self, Action};
 use hook_orient::{locks, Ctx};
@@ -89,7 +89,10 @@ fn a_lock_no_running_git_can_hold_is_named_and_left() {
         aged(&fixture.dir.path(name), minutes);
     }
     let call = fixture.call().build();
-    let lines = locks::lines(&Ctx::new(&call, &NEVER), &repo);
+    let printed = || locks::lines(&Ctx::new(&call, &NOW), &repo);
+    assert_eq!(printed().len(), 1, "the start waits for no look at the processes");
+    assert!(NOW.news("s1", call.clock.now_ms)[0].starts_with("OLD GIT LOCKS: "));
+    let lines = printed();
     assert!(lines[0].starts_with("!! STALE GIT LOCK: 2 lock file(s) in "), "{lines:?}");
     assert!(lines[1].contains("index.lock (40 days old)"), "{lines:?}");
     assert!(lines[2].contains("topic.lock (30 days old)"), "{lines:?}");

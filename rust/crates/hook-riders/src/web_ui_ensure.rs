@@ -2,10 +2,12 @@
 //! KIT-D185). It marks the machine active and starts the data server and the page server when they do not run. It waits for
 //! neither, and no failure of the page is told: a machine may be without it.
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
@@ -23,6 +25,7 @@ const NODE: &str = "node";
 /// A server that was started and does not answer yet is not started again before this.
 const STARTING: Duration = Duration::from_secs(20);
 const PROBE: Duration = Duration::from_millis(100);
+const PROBED_FOR_MS: i64 = 30_000;
 const UNSET_TOLD: &str = "kit-repo-told";
 
 pub struct WebUiEnsure;
@@ -55,10 +58,22 @@ fn start_server(web: &Path, call: &Call) -> io::Result<()> {
     start(&web.join("starting.lock"), web, &[&server.to_string_lossy()], env).map(drop)
 }
 
+/// True for one event in [`PROBED_FOR_MS`]: a page that is down holds each probe for all of [`PROBE`].
+fn probe_is_due(web: &Path, port: u16, now_ms: i64) -> bool {
+    static PROBED: Mutex<BTreeMap<(PathBuf, u16), i64>> = Mutex::new(BTreeMap::new());
+    let mut probed = PROBED.lock().unwrap_or_else(PoisonError::into_inner);
+    let last = probed.entry((web.to_path_buf(), port)).or_insert(i64::MIN);
+    let is_due = now_ms.saturating_sub(*last) >= PROBED_FOR_MS;
+    if is_due {
+        *last = now_ms;
+    }
+    is_due
+}
+
 fn start_page(web: &Path, call: &Call) -> io::Result<()> {
     let (env, port) = (&call.env, vite_port(&call.env));
     let Some((ui, vite)) = vite_ui(env) else { return Ok(()) };
-    if TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), PROBE).is_ok() {
+    if !probe_is_due(web, port, call.clock.now_ms) || TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), PROBE).is_ok() {
         return Ok(());
     }
     let args = [&*vite.to_string_lossy(), "--host", HOST, "--port", &port.to_string(), "--strictPort"];

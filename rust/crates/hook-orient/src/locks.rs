@@ -1,16 +1,20 @@
 //! Lock files a dead git left in a repo's `.git` (hooks/lib/git-locks.mjs). They are named, never removed. The files
-//! are read on the way; the process table is asked only when an old one is there. No program starts.
+//! are read on the way; only when an old one is there is the process table asked, as a background fact. No program starts.
 
 use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use hook_session_rules::process_tree::{process_table, stem, Proc};
+use kit_background_facts::Kind;
 use kit_base::jspath::{self, Style};
 use kit_broker::lock::pid_alive;
 
+use crate::facts::{lines_of, pending};
 use crate::Ctx;
 
+const LOCKS: Kind = Kind { name: "orient-git-locks", stale_after_ms: 5 * MINUTE_MS, limit_ms: 30_000 };
+const LOCKS_TITLE: &str = "OLD GIT LOCKS";
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 const DAY_MS: i64 = 24 * HOUR_MS;
@@ -121,10 +125,12 @@ pub fn stale_lines(root: &str, mut old: Vec<Lock>, live: &[Proc], now: i64) -> V
 
 /// The lock banners of one repo. A process table that cannot be read says nothing about who holds a lock.
 pub fn lines(ctx: &Ctx, root: &str) -> Vec<String> {
-    let now = ctx.call.clock.now_ms;
-    let old = old_locks(root, now);
-    if old.is_empty() {
+    if old_locks(root, ctx.call.clock.now_ms).is_empty() {
         return Vec::new();
     }
-    process_table(now, root, &ctx.call.env).map_or_else(|_| Vec::new(), |live| stale_lines(root, old, &live, now))
+    let found = lines_of(ctx, &LOCKS, root, LOCKS_TITLE, |run| {
+        let live = process_table(run.now_ms, &run.repo, &run.env).ok()?;
+        Some(stale_lines(&run.repo, old_locks(&run.repo, run.now_ms), &live, run.now_ms))
+    });
+    found.map_or_else(|| vec![pending(LOCKS_TITLE)], |(lines, _)| lines)
 }
