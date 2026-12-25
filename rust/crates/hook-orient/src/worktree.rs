@@ -119,9 +119,18 @@ fn centralization(ctx: &Ctx, data_root: Option<&str>) -> Option<String> {
     })
 }
 
+/// The path of a `git status --porcelain` line, the new one of a rename.
+pub fn porcelain_path(line: &str) -> String {
+    let path = line.trim_start().split_once(char::is_whitespace).filter(|(state, _)| state.len() <= 2).map_or(line, |(_, path)| path).trim();
+    let path = path.split(" -> ").nth(1).unwrap_or(path);
+    let path = path.strip_prefix(['"', '\'']).unwrap_or(path);
+    path.strip_suffix(['"', '\'']).unwrap_or(path).to_string()
+}
+
 pub fn section(ctx: &mut Ctx) {
     let project = state_of(ctx, &ctx.root);
     ctx.last_commit_s = project.as_ref().and_then(|(state, _)| state.last_commit_s);
+    ctx.recent_commits = project.as_ref().map(|(state, _)| state.recent.clone()).unwrap_or_default();
     recent(ctx, &project);
 
     let data_root = central_data_root(&ctx.root, &ctx.call.env);
@@ -145,9 +154,12 @@ pub fn section(ctx: &mut Ctx) {
         let found = if *repo == ctx.root { project.take() } else { state_of(ctx, repo) };
         let Some((state, checked)) = found else {
             ctx.out.push(format!("{label}: not checked yet"));
+            ctx.git_unread.push(label.clone());
             continue;
         };
+        ctx.changed.extend(state.dirty.iter().map(|line| porcelain_path(line)).filter(|path| !path.is_empty()));
         if !state.barred.is_empty() {
+            ctx.git_unread.push(label.clone());
             ctx.out.push(format!("{label} [{checked}]:"));
             ctx.out.extend(state.barred);
             continue;

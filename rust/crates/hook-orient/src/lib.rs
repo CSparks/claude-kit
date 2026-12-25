@@ -9,13 +9,27 @@ use kit_store::agent_gate_guide::DECISION_SEARCH_STEP;
 
 pub mod agents;
 pub mod budget;
+mod built;
+pub mod comments;
 pub mod cost;
+pub mod decision_facts;
 pub mod decisions;
 pub mod facts;
+pub mod governs;
+pub mod kit_decisions;
+pub mod live;
 pub mod locks;
 pub mod memory;
 pub mod notices;
+pub mod promotion;
 pub mod records;
+pub mod ruled;
+pub mod scopes;
+pub mod settled;
+pub mod signed;
+pub mod store_lists;
+pub mod topics;
+pub mod trails;
 pub mod unbounded;
 pub mod work;
 pub mod worktree;
@@ -23,12 +37,8 @@ pub mod worktree;
 pub const CHECK: &dyn Check = &Orient { facts: &kit_background_facts::SHARED };
 
 const NAME: &str = "orient";
-/// What the database holds no field for, and what has no Rust reader yet.
-pub const NOT_CHECKED: &str = "!! NOT CHECKED by this orientation: standing and foundational decisions, ruled-not-built and signed-not-built \
-(the work-item database holds no field for them); mentions, ticket trails, built-but-unticked, governing items, other projects' \
-open counts, live agents of other sessions, kit-bug, device, directive, concern, asked-again, decision-promotion and \
-kit-decision lists; the composed CLAUDE.md, data-sync, publish follow-up, main-thread model and dispatch proposal lines; \
-memory links (none is healed) and stale git locks; the context cost line; unbounded-session topics. \
+/// What has no Rust reader yet.
+pub const NOT_CHECKED: &str = "!! NOT CHECKED by this orientation: the concern list (a search of the code). \
 Never read an absent section as empty.";
 
 /// Every file a start reads, the database among them, and no program.
@@ -49,11 +59,29 @@ pub struct Ctx<'a> {
     pub faults: Vec<(&'static str, String)>,
     /// The time of the project's last commit in seconds, once its git state is known.
     pub last_commit_s: Option<i64>,
+    /// The uncommitted paths of every repo shown, the project's recent commit lines, and the repos whose git state is
+    /// not known yet.
+    pub changed: Vec<String>,
+    pub recent_commits: String,
+    pub git_unread: Vec<String>,
+    /// Decisions already listed, by id.
+    pub shown_decisions: std::collections::HashSet<String>,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(call: &'a Call, facts: &'a Facts) -> Ctx<'a> {
-        Ctx { call, facts, root: call.root(), out: Vec::new(), faults: Vec::new(), last_commit_s: None }
+        Ctx {
+            call,
+            facts,
+            root: call.root(),
+            out: Vec::new(),
+            faults: Vec::new(),
+            last_commit_s: None,
+            changed: Vec::new(),
+            recent_commits: String::new(),
+            git_unread: Vec::new(),
+            shown_decisions: Default::default(),
+        }
     }
 
     pub fn codex(&self) -> bool {
@@ -124,8 +152,12 @@ pub fn sections(ctx: &mut Ctx) {
     notices::uat(ctx);
     notices::warnings(ctx);
     notices::rulings(ctx);
+    decision_facts::notice(ctx);
+    ruled::section(ctx);
+    signed::section(ctx);
     notices::red_by_design(ctx);
     ctx.out.push(NOT_CHECKED.to_string());
+    settled::identity(ctx);
     decisions::identity(ctx);
     worktree::section(ctx);
     facts::prior_work(ctx);
@@ -133,11 +165,15 @@ pub fn sections(ctx: &mut Ctx) {
     records::session(ctx);
     agents::section(ctx);
     records::roadmap(ctx);
+    settled::standing(ctx);
     decisions::recent(ctx);
+    kit_decisions::section(ctx);
     work::in_flight(ctx);
+    comments::mentions(ctx);
     work::zombies(ctx);
     notices::brief_misses(ctx);
     records::lineage(ctx);
+    governs::section(ctx);
     tail(ctx);
 }
 

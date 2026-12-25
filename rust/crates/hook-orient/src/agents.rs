@@ -17,7 +17,7 @@ use kit_store::tickets::agent_roster::{partition_agents, read_agents, Row, AGENT
 use kit_store::tickets::dispatch_ladder::{ladder_root, read_ladder};
 
 use crate::facts::{barred, broker, lines_of, pending};
-use crate::{clip, Ctx};
+use crate::{clip, live, Ctx};
 
 const ENDED: Kind = Kind { name: "orient-ended-work", stale_after_ms: 5 * 60_000, limit_ms: 60_000 };
 const SHELLS: Kind = Kind { name: "orient-orphan-shells", stale_after_ms: 5 * 60_000, limit_ms: 60_000 };
@@ -127,6 +127,7 @@ pub fn section(ctx: &mut Ctx) {
         ),
         Some(_) => {}
     }
+    live::section(ctx);
     match lines_of(ctx, &SHELLS, &ctx.root, move |run| left_shells(run, now)) {
         None => ctx.out.push(pending("ORPHAN background shells")),
         Some((lines, checked)) if !lines.is_empty() => {

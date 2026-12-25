@@ -15,7 +15,7 @@ use kit_store::registry::{read_registry, registry_path};
 
 use crate::budget::starts_block;
 use crate::facts::broker;
-use crate::{clip, Ctx};
+use crate::{clip, comments, store_lists, Ctx};
 
 pub mod alerts;
 pub mod composed;
@@ -107,7 +107,10 @@ pub fn warnings(ctx: &mut Ctx) {
     ctx.out.extend(alerts::publish_follow_up(ctx.call));
     ctx.out.extend(models::lines(ctx.call, &root));
     ctx.out.extend(devices::lines(ctx.call, &root));
+    store_lists::kit_bugs(ctx);
     ctx.out.extend(broker.into_iter().flat_map(|(found, _)| found.no_daemon));
+    comments::asked_again(ctx);
+    store_lists::directives(ctx);
 }
 
 pub fn rulings(ctx: &mut Ctx) {

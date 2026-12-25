@@ -9,7 +9,7 @@ use kit_store::session_identity::{read_identity, write_identity, Patch};
 use kit_store::unbounded::unbounded_root;
 
 use crate::notices::BILL_HEADER;
-use crate::{rules, Ctx};
+use crate::{rules, topics, Ctx};
 
 const SESSION_SHORT: usize = 8;
 const RULE_WIDTH: usize = 78;
@@ -41,6 +41,10 @@ pub fn orient(mut ctx: Ctx) -> Answer {
     });
     ctx.out.push(BILL_HEADER.into());
     ctx.out.extend(bill_of_work_lines());
+    // The count of open captures has already said why a database did not answer.
+    if let Ok(Some(line)) = topics::line(&ctx, &root) {
+        ctx.out.push(line);
+    }
     ctx.out.push("capture: cap \"…\"   ·   promote into a repo: t move <id> <repo-path>".into());
     ctx.out.push("=".repeat(RULE_WIDTH));
     let mut answer = Answer::pass().print(&format!("{}\n", ctx.out.join("\n")));

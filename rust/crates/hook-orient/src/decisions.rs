@@ -25,6 +25,7 @@ pub fn identity(ctx: &mut Ctx) {
     if !section.is_empty() {
         ctx.out.push(section);
     }
+    crate::promotion::section(ctx);
     if adopted_doc_tree(&ctx.root) {
         ctx.out.push("--- DOC TREE (navigate trunk → branch before searching; full index docs/TREE.md) ---".into());
         ctx.out.extend(trunk_map(&ctx.root).into_iter().map(|line| format!("  {line}")));

@@ -147,7 +147,7 @@ fn decisions_and_tickets_come_from_the_database() {
     let text = ctx.out.join("\n");
     for wanted in [
         "  TS-D001 — keep one parser\n    SUPERSEDED BY TS-D002 — two parsers after all",
-        "--- Open work ---\n  in-flight (TS):\n    [doing] TS-T001 — parse tables",
+        "  in-flight (TS):\n    [doing] TS-T001 — parse tables\n    trail TS-T001:",
     ] {
         assert!(text.contains(wanted), "no {wanted:?} in {text}");
     }
@@ -234,15 +234,13 @@ fn the_session_gist_is_the_javascripts() {
 
 /// `cargo test --release -p hook-orient --test orient -- --ignored --nocapture`
 #[test]
-#[ignore = "reads this machine's kit checkout"]
-fn the_cost_on_this_checkout() {
-    let root = std::fs::canonicalize(KIT).expect("the kit").to_string_lossy().trim_start_matches(r"\\?\").to_string();
-    let start = json!({ "hook_event_name": "SessionStart", "source": "startup", "session_id": "measure", "cwd": root });
-    let mut call = TestCall::new(start).kit_root(&root).now_ms(chrono_now());
-    for (name, value) in std::env::vars() {
-        call = call.env(&name, &value);
-    }
-    let call = call.build();
+#[ignore = "a timing: copies the kit's store and prints the milliseconds"]
+fn the_cost_on_a_copy_of_the_kit_store() {
+    let fixture = Fixture::new("orient-cost");
+    copy_folder(&std::path::Path::new(KIT).join(".ai"), std::path::Path::new(&fixture.dir.path("repo/.ai")));
+    fixture.git(&["init", "-q"]);
+    let db = cache::testing::hydrated(&fixture.dir.path("repo")).get("CLAUDE_KIT_DB").expect("a database").to_string();
+    let call = fixture.call().env("CLAUDE_KIT_DB", &db).now_ms(chrono_now()).build();
     for run in ["cold", "warm", "warm"] {
         let mut one = call.clone();
         one.env = one.env.for_event();
@@ -254,6 +252,18 @@ fn the_cost_on_this_checkout() {
             println!("{verdict:?}");
         }
         std::thread::sleep(std::time::Duration::from_secs(if run == "cold" { 45 } else { 0 }));
+    }
+}
+
+fn copy_folder(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("a folder");
+    for entry in std::fs::read_dir(from).expect("readable").flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("copied");
+        }
     }
 }
 
