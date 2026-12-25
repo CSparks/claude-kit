@@ -186,7 +186,7 @@ fn the_pure_answers_match_the_javascript() {
         cases.add("jobBlock", json!([{ "root": kit_root, "input": input, "prompt": prompt, "footer": "f" }]), json!(block));
     }
 
-    for (script, limit) in [("lint.mjs", ""), ("x.mjs", ""), ("x.mjs", "250"), ("x.mjs", "0x10"), ("lint.mjs", "abc"), ("x.mjs", "-1")] {
+    for (script, limit) in [("flush.mjs", ""), ("x.mjs", ""), ("x.mjs", "250"), ("x.mjs", "0x10"), ("flush.mjs", "abc"), ("x.mjs", "-1")] {
         let mut with = Env::empty(false);
         with.set(crate::hook_limits::LIMIT_ENV, limit);
         cases.add("hookLimitMs", json!([script, { "CLAUDE_KIT_HOOK_LIMIT_MS": limit }]), crate::hook_limits::hook_limit_ms(script, &with) as u64);

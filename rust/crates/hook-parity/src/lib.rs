@@ -30,14 +30,7 @@
 //! The closure prepares each fixture (`side.write("repo/a.rs", "...")`, `side.git(&[...])`); `session_id` and `cwd`
 //! are filled in. A case holds any event's fields. State carried from one event to the next needs one [`Pair`].
 //!
-//! Run it from `rust/`, in a build folder named after the crate, so it waits for no other writer's build. In a session
-//! of the kit, the build-writer and build-shim exports come first, and no git call shares the command:
-//!
-//! ```sh
-//! cd rust
-//! export CARGO_TARGET_DIR="$PWD/target/lane-query-gate"   # hook-query-gate's lane; use your crate's name
-//! cargo test -p hook-query-gate --test parity -j 4
-//! ```
+//! Run it from `rust/`: `cargo test -p hook-query-gate --test parity`.
 //!
 //! # Deliberate differences
 //!

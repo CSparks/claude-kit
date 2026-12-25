@@ -6,20 +6,15 @@ pub const DEFAULT_LIMIT_MS: f64 = 15000.0;
 pub const LONG_LIMIT_MS: f64 = 120000.0;
 pub const LIMIT_ENV: &str = "CLAUDE_KIT_HOOK_LIMIT_MS";
 
-const LONG_HOOKS: [&str; 16] = [
+const LONG_HOOKS: &[&str] = &[
     "agent-roster.mjs",
-    "code-graph.mjs",
     "commit-gate.mjs",
     "crate-check.mjs",
     "flush.mjs",
     "framework-pin.mjs",
-    "git-pull-hydrate.mjs",
     "hand-write-detect.mjs",
     "housekeeping.mjs",
-    "hydrate-cache.mjs",
     "ingest-data.mjs",
-    "jscpd.mjs",
-    "lint.mjs",
     "orient.mjs",
     "orphan-reaper.mjs",
     "sync-data.mjs",
@@ -74,11 +69,11 @@ mod tests {
     fn limits_follow_the_list_and_the_override() {
         let none = Env::empty(false);
         let set = |value| Env::from_pairs([(LIMIT_ENV, value)]);
-        assert_eq!(hook_limit_ms("lint.mjs", &none), LONG_LIMIT_MS);
+        assert_eq!(hook_limit_ms("flush.mjs", &none), LONG_LIMIT_MS);
         assert_eq!(hook_limit_ms("x.mjs", &none), DEFAULT_LIMIT_MS);
-        assert_eq!(hook_limit_ms("lint.mjs", &set("250")), 250.0);
+        assert_eq!(hook_limit_ms("flush.mjs", &set("250")), 250.0);
         assert_eq!(hook_limit_ms("x.mjs", &set("abc")), DEFAULT_LIMIT_MS);
         assert_eq!(hook_limit_ms("x.mjs", &set("-1")), DEFAULT_LIMIT_MS);
-        assert!(fails_closed("hand-write-detect.mjs") && !fails_closed("lint.mjs"));
+        assert!(fails_closed("hand-write-detect.mjs") && !fails_closed("flush.mjs"));
     }
 }
