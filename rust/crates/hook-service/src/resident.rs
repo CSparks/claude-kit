@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use hook_core::Runner;
 use kit_base::{jspath, Env};
 
+use crate::current::repair;
 use crate::event::Host;
 use crate::hooks::ported;
 use crate::lease::{Lease, Place, Starting};
@@ -76,6 +77,7 @@ impl Service<'_> {
     }
 
     fn step(&self, watch: &mut Watch) -> Step {
+        repair(&self.root);
         let facts = Facts {
             off: self.place.is_off(),
             newer: newer_runtime(&self.root).filter(|next| self.place.refused(next).is_none()),
@@ -183,6 +185,7 @@ pub fn run(root: &str, env: &Env, take_over: bool) -> io::Result<()> {
     }
     service.place.write(&service.lease)?;
     drop(starting);
+    repair(&service.root);
     service.serve();
     Ok(())
 }

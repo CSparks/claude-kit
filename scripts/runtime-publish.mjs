@@ -16,7 +16,7 @@
 // repo when present. `current` moves only after the export is complete, holds every program and passes publish-wiring.mjs.
 // Once `current` moved, the hook service of that copy takes over from a running one (publish-service.mjs); exit 1 when it could not.
 
-import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, renameSync, symlinkSync, realpathSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
+import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, renameSync, realpathSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -29,6 +29,7 @@ import { referencedRuntimes } from './runtime-refs.mjs';
 import { CHILD_OPTIONS, gitOrThrow, stopProcessesUnder, sweepScratch, withPublishLock } from './runtime-publish-guard.mjs';
 import { claimFollowup, finishFollowup, followupFiles, readFollowup } from './publish-followup.mjs';
 import { followupSuite } from './publish-suite.mjs';
+import { link, pointCurrent } from './publish-link.mjs';
 import { buildPrograms, missingPrograms } from './publish-programs.mjs';
 import { report, tellService } from './publish-service.mjs';
 import { wiringFaults } from './publish-wiring.mjs';
@@ -42,12 +43,9 @@ const DEFAULT_GRACE_HOURS = 72;
 const MS_PER_S = 1000;
 const MS_PER_HOUR = 3600 * MS_PER_S;
 const SHA_DIR = /^[0-9a-f]{7,40}$/;
-const LINK_TYPE = process.platform === 'win32' ? 'junction' : 'dir';
 const ARCHIVE_MAX_BYTES = 1 << 30;
 const SCRATCH_RM_RETRIES = 10;
 const SCRATCH_RM_DELAY_MS = 300;
-
-const link = (target, path) => symlinkSync(target, path, LINK_TYPE);
 
 /** The real directory `<runtimeRoot>/current` points at, or '' when nothing is published. */
 export function currentRuntime(runtimeRoot) {
@@ -69,12 +67,7 @@ export function previousRuntime(runtimeRoot) {
 
 function repointCurrent(runtimeRoot, sha) {
   const left = basename(currentRuntime(runtimeRoot));
-  const tmpLink = join(runtimeRoot, `current.${process.pid}`);
-  const current = join(runtimeRoot, 'current');
-  rmSync(tmpLink, { recursive: true, force: true });
-  link(join(runtimeRoot, sha), tmpLink);
-  rmSync(current, { recursive: true, force: true }); // removes the link only, never its target
-  renameSync(tmpLink, current);
+  pointCurrent(runtimeRoot, sha);
   if (left && left !== sha) writeFileSync(join(runtimeRoot, PREVIOUS), `${left}\n`);
 }
 

@@ -7,13 +7,27 @@ use std::process::ExitCode;
 
 use hook_core::Event;
 use hook_service::codex::answer;
+use hook_service::current::point_at;
 use kit_base::detached::pass_on_nothing;
 use kit_base::Env;
 
 const EDITIONS: [&str; 2] = ["Desktop", "Core"];
+/// `--publish <copy>`: the link `current` beside this published copy leads to it from now on (scripts/runtime-publish.mjs).
+const PUBLISH: &str = "--publish";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [mode, copy] = args.as_slice() {
+        if mode == PUBLISH {
+            return point_at(copy).map_or_else(
+                |error| {
+                    eprintln!("kit-hook: {error}");
+                    ExitCode::FAILURE
+                },
+                |()| ExitCode::SUCCESS,
+            );
+        }
+    }
     let Some(event) = args.first().and_then(|name| Event::parse(name)) else {
         eprintln!("usage: kit-hook <event> [<edition>], the payload on standard input");
         return ExitCode::from(1);

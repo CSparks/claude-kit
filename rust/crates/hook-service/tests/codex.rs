@@ -78,6 +78,8 @@ fn the_wiring_names_every_event_codex_has_once() {
 struct Codex {
     machine: Machine,
     plugin: String,
+    /// Empty: neither it nor a home folder is known.
+    runtime: String,
 }
 
 fn context(said: &Value) -> &str {
@@ -142,10 +144,12 @@ impl Codex {
         }
         assert!(Command::new("git").args(["init", "-q", &machine.dir.path("repo")]).status().unwrap().success());
         let plugin = machine.dir.path("codex home/plugin");
-        for name in ["hooks/codex/hooks.json", "hooks/codex/kit-hook.cmd", "hooks/codex/kit-hook.sh", "hooks/codex/no-program.json", ".codex-plugin/plugin.json"] {
+        let lines = fs::read_dir(format!("{}/hooks/codex", kit_root())).unwrap().map(|entry| format!("hooks/codex/{}", entry.unwrap().file_name().to_string_lossy()));
+        for name in lines.chain([".codex-plugin/plugin.json".to_string()]) {
             machine.dir.write(&format!("codex home/plugin/{name}"), &fs::read_to_string(format!("{}/{name}", kit_root())).unwrap());
         }
-        Codex { machine, plugin }
+        let runtime = machine.dir.path("a home/runtime");
+        Codex { machine, plugin, runtime }
     }
 
     fn publish(&self) -> String {
@@ -161,6 +165,13 @@ impl Codex {
         root
     }
 
+    /// `current` leads to a copy that has no hook lines for Codex, as after a step back.
+    fn publish_before_the_program(&self, unlink: &dyn Fn()) {
+        unlink();
+        self.machine.dir.write("a home/runtime/bbb2222/scripts/q.mjs", "");
+        link(&self.machine.dir.path("a home/runtime/bbb2222"), &format!("{}/current", self.runtime));
+    }
+
     /// What the event's line prints, null for nothing. It ends well, says nothing on standard error and prints JSON or nothing:
     /// anything else is a failed hook for Codex.
     fn fire(&self, shell: Shell, event: Event, more: Value) -> Value {
@@ -171,7 +182,12 @@ impl Codex {
         let session = self.machine.session("codex");
         let mut command = through(shell, &line);
         command.env_clear().envs(self.machine.env().iter()).envs(session.as_object().unwrap().iter().map(|(name, value)| (name, value.as_str().unwrap())));
-        command.env("CLAUDE_KIT_RUNTIME", self.machine.dir.path("a home/runtime")).env("PLUGIN_ROOT", &self.plugin).env("CLAUDE_PLUGIN_ROOT", &self.plugin);
+        command.env("CLAUDE_KIT_RUNTIME", &self.runtime).env("PLUGIN_ROOT", &self.plugin).env("CLAUDE_PLUGIN_ROOT", &self.plugin);
+        if self.runtime.is_empty() {
+            for name in ["CLAUDE_HOME", "HOME", "USERPROFILE"] {
+                command.env_remove(name);
+            }
+        }
         command.env_remove("CLAUDE_KIT_LIVE").current_dir(self.machine.dir.path("repo"));
         let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         // One that ends without reading its payload closes the pipe.
@@ -249,6 +265,38 @@ fn with_no_service_the_program_judges_and_with_no_program_the_start_says_so() {
     let start = codex.fire(shell, Event::SessionStart, json!({ "source": "startup" }));
     assert!(context(&start).contains("switched off by its `off` file") && context(&start).contains("STANDING RULES"), "{start}");
     codex.judges(shell);
+}
+
+/// Starts no service: no program is reached.
+#[test]
+fn a_call_is_refused_when_the_published_program_is_lost_and_passes_on_a_copy_from_before_it() {
+    let mut codex = Codex::new();
+    let lost = |codex: &Codex, how: &str| {
+        for shell in SHELLS {
+            let call = codex.tool(*shell, Event::PreToolUse, "Bash", "echo one");
+            let output = &call["hookSpecificOutput"];
+            assert!(output["permissionDecision"] == "deny" && output["permissionDecisionReason"].as_str().unwrap().contains("npm run publish:runtime"), "{how}: {call}");
+        }
+        let start = codex.fire(SHELLS[0], Event::SessionStart, json!({ "source": "startup" }));
+        assert!(context(&start).contains("KIT PROGRAM LOST"), "{how}: {start}");
+        assert_eq!(codex.fire(SHELLS[0], Event::Stop, json!({ "stop_hook_active": false })), Value::Null, "{how}: a turn can end");
+    };
+    let root = codex.publish();
+    let current = format!("{}/current", codex.runtime);
+    let unlink = || if cfg!(windows) { fs::remove_dir(&current) } else { fs::remove_file(&current) }.unwrap();
+    unlink();
+    lost(&codex, "the link is gone");
+    link(&root, &current);
+    fs::remove_file(format!("{root}/bin/kit-hook{EXE}")).unwrap();
+    lost(&codex, "the program is gone from its copy");
+
+    codex.publish_before_the_program(&unlink);
+    let start = codex.fire(SHELLS[0], Event::SessionStart, json!({ "source": "startup" }));
+    assert!(context(&start).contains("KIT GATES OFF"), "{start}");
+    assert_eq!(codex.tool(SHELLS[0], Event::PreToolUse, "Bash", "echo one"), Value::Null);
+
+    codex.runtime.clear();
+    lost(&codex, "no home folder is known");
 }
 
 /// Prints; the time of a program start is the machine's.
