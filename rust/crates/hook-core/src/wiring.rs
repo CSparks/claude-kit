@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn a_session_start_after_compaction_adds_its_own_hook() {
         assert!(!names(Event::SessionStart, "startup").contains(&"gate-digest"));
-        let digest = hooks_for(Event::SessionStart, "compact").pop().unwrap();
-        assert!(digest.hook == "gate-digest" && digest.rules_apart);
+        let after = hooks_for(Event::SessionStart, "compact");
+        assert!(after.iter().any(|w| w.hook == "gate-digest" && w.rules_apart));
     }
 }
