@@ -84,6 +84,34 @@ fn a_git_that_fails_refuses_the_submission() {
     }
 }
 
+/// The own repo with `sub` checked out inside it and recorded as a submodule pointer.
+fn with_submodule() -> Side {
+    let side = beside();
+    side.git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    side.git(&["init", "-q", "-b", "main", "sub"]);
+    side.write("repo/sub/a.txt", "a\n");
+    side.git(&["-C", "sub", "add", "a.txt"]);
+    let commit = |dir: &str| side.git(&["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "c"]);
+    commit("sub");
+    side.git(&["add", "sub"]);
+    commit(".");
+    side
+}
+
+#[test]
+fn a_submodule_read_that_fails_refuses_the_push() {
+    for (file, text, failed) in [
+        ("repo/.git/refs/heads/main", "1111111111111111111111111111111111111111\n", "git ls-tree HEAD -- sub failed"),
+        ("repo/sub/.git/config", "[remote\n", "git rev-parse HEAD failed"),
+    ] {
+        let side = with_submodule();
+        assert_eq!(refusal(&side, "Bash", "git push origin main"), "");
+        side.write(file, text);
+        let answer = refusal(&side, "Bash", "git push origin main");
+        assert!(answer.contains("could not be checked") && answer.contains(failed), "{file}: {answer}");
+    }
+}
+
 #[test]
 fn past_the_limit_a_submission_is_refused_and_nothing_else() {
     let side = beside();

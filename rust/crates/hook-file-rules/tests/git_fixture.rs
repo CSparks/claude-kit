@@ -46,7 +46,8 @@ fn a_pointer_is_unpushed_until_the_submodule_remote_holds_it() {
     assert_eq!(staged_pin(&top, "top.txt", &env), "");
     assert_eq!(tree_pin(&top, "HEAD", "absent", &env), "");
 
-    let unpushed = || unpushed_pins_in(&top, &gitlink_paths(&top, &env), &env);
+    let ask = |dir: &str, args: &[&str]| kit_base::exec::git(args, dir, &env);
+    let unpushed = || unpushed_pins_in(&top, &gitlink_paths(&top, &env), &ask, &env);
     assert!(unpushed().is_empty(), "a submodule with no remote cannot be judged");
     git(&sub, &["remote", "add", "origin", &remote]);
     let pins = unpushed();

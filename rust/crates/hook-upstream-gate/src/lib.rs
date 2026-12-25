@@ -5,10 +5,11 @@
 //! A command that names no `gh` or `git` with `create`, `comment` or `push` leaves before any file access. Git is
 //! started for a submission alone: its remotes, config and history answer, global and system scope included.
 
+use std::cell::RefCell;
 use std::sync::LazyLock;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
-use hook_file_rules::gitlinks::gitlink_paths;
+use hook_file_rules::gitlinks::gitlink_paths_by;
 use hook_file_rules::push_drift::{drift_message, submodule_drift};
 use hook_file_rules::push_hooks::{push_hook_status, wire_command, HookStatus};
 use hook_file_rules::push_pins::{unpushed_pin_message, unpushed_pins_in};
@@ -202,18 +203,32 @@ impl Gate<'_> {
     /// A push of a superproject whose submodule pointers name an unpushed commit, or not the one checked out.
     fn submodules(&self, command: &str, dirs: &[&str]) -> Option<String> {
         let env = &self.call.env;
+        // The first read that failed: its empty answer would otherwise read as nothing to judge.
+        let failed: RefCell<Option<String>> = RefCell::new(None);
+        let ask = |dir: &str, args: &[&str]| {
+            read_git(args, dir, env).unwrap_or_else(|why| {
+                failed.borrow_mut().get_or_insert(why);
+                String::new()
+            })
+        };
+        let unread = |check: &str| {
+            let why = failed.borrow();
+            why.as_ref().map(|why| {
+                format!("\nBLOCKED: the submodule pointers of this push could not be checked, and a push that cannot be checked is refused (KIT-T1363): {why}\n{}", self.footer(check))
+            })
+        };
         let repos: Vec<(String, Vec<String>)> = dirs
             .iter()
             .map(|dir| git_root(dir, env))
             .filter(|top| !top.is_empty())
             .map(|top| {
-                let links = gitlink_paths(&top, env);
+                let links = gitlink_paths_by(&top, &ask);
                 (top, links)
             })
             .filter(|(_, links)| !links.is_empty())
             .collect();
         for (top, links) in &repos {
-            let mut pins = unpushed_pins_in(top, links, env);
+            let mut pins = unpushed_pins_in(top, links, &ask, env);
             pins.retain(|pin| !path_excluded(top, PIN_CHECK_ID, &pin.path));
             if !pins.is_empty() {
                 return Some(unpushed_pin_message(top, &pins, &self.footer(PIN_CHECK_ID)));
@@ -221,16 +236,16 @@ impl Gate<'_> {
         }
         let marks = marker_excluded_lines(command, DRIFT_CHECK_ID);
         if marks.whole_file || !marks.lines.is_empty() {
-            return None;
+            return unread(PIN_CHECK_ID);
         }
         for (top, links) in &repos {
-            let mut drifts = submodule_drift(top, links, env);
+            let mut drifts = submodule_drift(top, links, &ask, env);
             drifts.retain(|d| !path_excluded(top, DRIFT_CHECK_ID, &d.path));
             if !drifts.is_empty() {
                 return Some(drift_message(top, &drifts, &self.footer(DRIFT_CHECK_ID)));
             }
         }
-        None
+        unread(PIN_CHECK_ID)
     }
 
     fn judge(&self, command: &str) -> Answer {

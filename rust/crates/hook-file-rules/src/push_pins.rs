@@ -5,7 +5,7 @@ use kit_base::exec::git_try;
 use kit_base::jspath::{join, Style};
 use kit_base::{jstext, Env};
 
-use crate::gitlinks::{tree_pin, worktree_pin};
+use crate::gitlinks::{tree_pin_by, worktree_pin_by, Ask};
 use crate::pattern::slashed;
 
 const SHORT: usize = 8;
@@ -23,17 +23,17 @@ pub fn pin_published(top: &str, path: &str, sha: &str, env: &Env) -> bool {
 }
 
 /// Of the gitlinks of HEAD at `paths`, those whose commit no remote-tracking branch of the submodule contains; a
-/// submodule that is not checked out, or has no remote, cannot be judged and is skipped.
-pub fn unpushed_pins_in(top: &str, paths: &[String], env: &Env) -> Vec<Pin> {
+/// submodule that is not checked out, or has no remote, cannot be judged and is skipped. The pointers and remotes are
+/// read by the caller's `ask`, which keeps that a read failed.
+pub fn unpushed_pins_in(top: &str, paths: &[String], ask: Ask, env: &Env) -> Vec<Pin> {
     let mut out = Vec::new();
     for path in paths.iter().cloned() {
-        let sha = tree_pin(top, "HEAD", &path, env);
-        if sha.is_empty() || worktree_pin(top, &path, env).is_empty() {
+        let sha = tree_pin_by(top, "HEAD", &path, ask);
+        if sha.is_empty() || worktree_pin_by(top, &path, ask).is_empty() {
             continue;
         }
-        // The JavaScript reads git's error text as a remote list too, and goes on to judge the pin.
-        let remotes = git_try(&["remote"], &join(Style::native(), &[top, &path]), env);
-        if jstext::trim(&remotes.out).is_empty() || pin_published(top, &path, &sha, env) {
+        let remotes = ask(&join(Style::native(), &[top, &path]), &["remote"]);
+        if jstext::trim(&remotes).is_empty() || pin_published(top, &path, &sha, env) {
             continue;
         }
         out.push(Pin { path, sha });

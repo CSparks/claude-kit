@@ -5,7 +5,7 @@ use kit_base::exec::git_try;
 use kit_base::jspath::{join, Style};
 use kit_base::{jstext, Env};
 
-use crate::gitlinks::{tree_pin, worktree_pin};
+use crate::gitlinks::{tree_pin_by, worktree_pin_by, Ask};
 use crate::pattern::slashed;
 
 const SHORT: usize = 8;
@@ -21,17 +21,18 @@ pub struct Drift {
 }
 
 /// One per gitlink of `paths` that is checked out, has a remote and whose HEAD is not the commit HEAD of `top` records.
-pub fn submodule_drift(top: &str, paths: &[String], env: &Env) -> Vec<Drift> {
+/// The pointers and remotes are read by the caller's `ask`, which keeps that a read failed.
+pub fn submodule_drift(top: &str, paths: &[String], ask: Ask, env: &Env) -> Vec<Drift> {
     paths
         .iter()
         .filter_map(|path| {
-            let recorded = tree_pin(top, "HEAD", path, env);
-            let current = worktree_pin(top, path, env);
+            let recorded = tree_pin_by(top, "HEAD", path, ask);
+            let current = worktree_pin_by(top, path, ask);
             let dir = join(Style::native(), &[top, path]);
             if recorded.is_empty() || current.is_empty() || recorded == current {
                 return None;
             }
-            if jstext::trim(&git_try(&["remote"], &dir, env).out).is_empty() {
+            if jstext::trim(&ask(&dir, &["remote"])).is_empty() {
                 return None;
             }
             let found = git_try(&["branch", "-r", "--contains", &current], &dir, env);
