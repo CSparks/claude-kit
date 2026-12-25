@@ -2,8 +2,6 @@
 //! commit gate does not take them for another writer's. `tree-changes` says what changed; a file an Edit or Write left is
 //! credited by the pre-write check and not here. A file two calls may have changed is credited to both sessions.
 
-use std::collections::HashMap;
-
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
@@ -13,34 +11,12 @@ use kit_base::repo_fs::head_commit;
 use kit_base::stat_cache::mtime_ms;
 use kit_shell::judges::shell_claims::{claimable_paths, Claimable};
 use kit_store::checkout_holder::{holders_dir, Claim, Holders};
-use kit_store::turn_state::TurnStore;
-use serde_json::json;
+use kit_store::frameworks::turn_writes::record_session_path;
 use tree_changes::{Changes, Kind};
 
 pub const CHECK: &dyn Check = &ShellWrites;
 
 pub struct ShellWrites;
-
-/// The session's writes ledger. `kit_store::frameworks::turn_writes` reads it and has the same record, but asks git for
-/// HEAD at every path.
-struct Ledger<'a> {
-    turns: TurnStore,
-    session: &'a str,
-    heads: HashMap<String, String>,
-}
-
-impl Ledger<'_> {
-    fn head(&mut self, root: &str) -> String {
-        self.heads.entry(root.to_string()).or_insert_with(|| head_commit(root)).clone()
-    }
-
-    fn credit(&mut self, root: &str, rel: &str) {
-        let head = self.head(root);
-        let safe: String = self.session.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-') { c } else { '_' }).collect();
-        let record = if head.is_empty() { json!({ "p": rel }) } else { json!({ "p": rel, "h": head }) };
-        self.turns.append_record(root, &format!("swrites-{safe}"), &record);
-    }
-}
 
 /// A removal or a move is also claimed for the writer: it stays staged in the index every writer shares, and the claim
 /// has another writer's commit that would take it refused.
@@ -97,18 +73,19 @@ impl Check for ShellWrites {
         }
         // `hand-write-detect` asks the same and reports a git that could not answer.
         let Ok(Some(changes)) = tree_changes::after(call) else { return Ok(Answer::pass()) };
-        let mut ledger = Ledger { turns: tree_changes::turns_of(call), session: call.payload.session_id(), heads: HashMap::new() };
+        let turns = tree_changes::turns_of(call);
+        let credit = |root: &str, rel: &str| record_session_path(&turns, root, rel, call.payload.session_id(), &call.env);
         let root = changes.root.as_str();
         let touched = changes.written.iter().flat_map(|file| std::iter::once(&file.rel).chain(&file.from)).chain(changes.gone.iter().map(|file| &file.rel));
-        touched.for_each(|rel| ledger.credit(root, rel));
+        touched.for_each(|rel| credit(root, rel));
         for link in changes.gitlinks.iter().filter(|link| adopted(&link.root)) {
-            ledger.credit(&link.root, &link.rel);
+            credit(&link.root, &link.rel);
         }
         for (other, rel) in redirected_elsewhere(call, &changes) {
-            ledger.credit(&other, &rel);
+            credit(&other, &rel);
         }
-        if changes.kind != Kind::Builder && !ledger.turns.dry_run {
-            claim(call, &changes, &ledger.head(root));
+        if changes.kind != Kind::Builder && !turns.dry_run {
+            claim(call, &changes, &head_commit(root));
         }
         Ok(Answer::pass())
     }

@@ -2,8 +2,7 @@
 //! broken-link check, data and licence files none. A write that passes leaves a predicted entry in the accepted-writes
 //! ledger; one in a repo is in the turn's writes ledger whether or not it passes.
 //!
-//! It starts git on its ordinary path: kit-store's ledger writers ask git for the file's repo path, for HEAD and for
-//! whether the file is clean.
+//! It starts nothing on its ordinary path: the ledgers read the repo from its files.
 
 mod code_view;
 mod comments;
@@ -52,8 +51,8 @@ const NOT_LOGIC: &str = "json jsonl yaml yml toml xml csv tsv tab psv log out in
 const PREPROCESSOR: &str = "scss sass less styl";
 const JSX: &str = "jsx tsx";
 const STRING_AWARE: &str = "js jsx mjs cjs ts tsx";
-/// Five git starts on the ordinary Edit, six for a file in the repo's top folder.
-const BUDGET: Budget = Budget { ms: 3000, starts: 6 };
+/// A repo is read from its files; git starts only for an edit of a file another session's ledger holds.
+const BUDGET: Budget = Budget { ms: 3000, starts: 0 };
 
 fn rx(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a fixed pattern")

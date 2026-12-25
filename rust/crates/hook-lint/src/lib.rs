@@ -45,12 +45,13 @@ impl Check for Lint {
 
     fn run(&self, call: &Call) -> Verdict {
         let file = call.payload.file_path();
-        let norm = file.replace('\\', "/");
+        // Classified by the file the path leads to.
+        let abs = jspath::resolve(Style::native(), &call.cwd, &[file]);
+        let norm = abs.replace('\\', "/");
         let ext = paths::file_ext(&norm);
-        if !(LINTED.contains(&ext.as_str()) || ext == "sql") || paths::is_vendored(&norm) || paths::is_lockfile(&norm) {
+        if file.is_empty() || !(LINTED.contains(&ext.as_str()) || ext == "sql") || paths::is_vendored(&norm) || paths::is_lockfile(&norm) {
             return Ok(Answer::pass());
         }
-        let abs = jspath::resolve(Style::native(), &call.cwd, &[file]);
         if !Path::new(&abs).exists() {
             return Ok(Answer::pass());
         }

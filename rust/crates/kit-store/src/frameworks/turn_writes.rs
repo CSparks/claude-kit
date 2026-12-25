@@ -4,10 +4,11 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use kit_base::exec::git;
+use kit_base::git_index::tracked_paths;
 use kit_base::jspath::{self, Style};
-use kit_base::paths::superproject_of;
-use kit_base::{jstext, Env};
+use kit_base::paths::{git_root, superproject_of};
+use kit_base::repo_fs::{head_commit, index_file};
+use kit_base::Env;
 use serde_json::{json, Value};
 
 use super::hand_writes::{clear_hand_write, safe_name};
@@ -19,12 +20,26 @@ const TURN_WRITES_MAX: usize = 300;
 const SESSION_RECORDS_MAX: usize = 20_000;
 const SESSION_SLOT_PREFIX: &str = "swrites-";
 
-fn git_line(args: &[&str], cwd: &str, env: &Env) -> String {
-    jstext::trim(&git(args, cwd, env)).to_string()
+/// The commit HEAD points at, "" with none; read from the repo's files once per event.
+pub(crate) fn head_of(root: &str, env: &Env) -> String {
+    env.once("head_commit", root, |_| head_commit(root))
 }
 
-/// Repo-relative with `/`, the shape `git diff --cached --name-only` prints; empty when the file is in no repo. Git is
-/// asked in the file's nearest existing folder, so two spellings of one folder give one answer.
+/// Whether the index of `root` lists `rel`; `None` when only git can read that index.
+pub(crate) fn in_index(root: &str, rel: &str) -> Option<bool> {
+    let index = index_file(root)?;
+    let Ok(bytes) = std::fs::read(&index) else { return (!Path::new(&index).exists()).then_some(false) };
+    tracked_paths(&bytes).map(|paths| paths.contains(&rel.as_bytes()))
+}
+
+/// True when the ledger of a session other than `session` holds `rel`.
+pub(crate) fn written_by_another(turns: &TurnStore, root: &str, rel: &str, session: &str) -> bool {
+    let own = safe_name(session);
+    sessions_writing(turns, root, &[rel.to_string()]).iter().any(|writer| writer.session != own)
+}
+
+/// Repo-relative with `/`, the shape `git diff --cached --name-only` prints; empty when the file is in no repo. The repo
+/// is that of the file's nearest existing folder, so two spellings of one folder give one answer.
 pub fn repo_relative(file: &str, env: &Env) -> String {
     if file.is_empty() {
         return String::new();
@@ -40,11 +55,30 @@ pub fn repo_relative(file: &str, env: &Env) -> String {
         unborn.insert(0, jspath::basename(style, &dir).to_string());
         dir = up;
     }
-    let prefix = git_line(&["rev-parse", "--show-prefix"], &dir, env);
-    if prefix.is_empty() && git_line(&["rev-parse", "--is-inside-work-tree"], &dir, env).is_empty() {
+    let top = git_root(&dir, env);
+    if top.is_empty() {
         return String::new();
     }
-    format!("{prefix}{}", unborn.join("/"))
+    let real = |path: &str| jspath::realpath(path).map(|real| jspath::slashed(&real).trim_end_matches('/').to_string());
+    let (Some(top), Some(dir)) = (real(&top), real(&dir)) else { return String::new() };
+    let Some(below) = dir.strip_prefix(&top) else { return String::new() };
+    let below = below.trim_start_matches('/');
+    let separator = if below.is_empty() { "" } else { "/" };
+    format!("{below}{separator}{}", unborn.join("/"))
+}
+
+/// The superproject of the repo at `root`, "" when none: the repo above it whose index lists it.
+fn superproject(root: &str, env: &Env) -> String {
+    let above = git_root(&jspath::dirname(Style::native(), root), env);
+    if above.is_empty() {
+        return above;
+    }
+    let rel = repo_relative(root, env);
+    match in_index(&above, &rel) {
+        Some(true) => above,
+        Some(false) => String::new(),
+        None => superproject_of(root, env),
+    }
 }
 
 fn session_slot(session: &str) -> String {
@@ -108,7 +142,7 @@ pub fn turn_start_ms(turns: &TurnStore, root: &str) -> f64 {
 
 /// One appended record per write, so the writers of a session never drop each other's paths.
 fn record_session_write(turns: &TurnStore, root: &str, rel: &str, session: &str, env: &Env) {
-    let head = git_line(&["rev-parse", "HEAD"], root, env);
+    let head = head_of(root, env);
     let record = if head.is_empty() { json!({ "p": rel }) } else { json!({ "p": rel, "h": head }) };
     turns.append_record(root, &session_slot(session), &record);
 }
@@ -144,11 +178,11 @@ pub fn record_submodule_activity(turns: &TurnStore, sub_root: &str, session: &st
     if session.is_empty() || sub_root.is_empty() {
         return;
     }
-    let super_root = superproject_of(sub_root, env);
+    let super_root = superproject(sub_root, env);
     if super_root.is_empty() {
         return;
     }
-    // Git answers in the folder above the submodule, which is the superproject's.
+    // The submodule's own folder is named by the repo of the folder above it, which is the superproject.
     let rel = repo_relative(sub_root, env);
     if !rel.is_empty() {
         record_session_write(turns, &super_root, &rel, session, env);

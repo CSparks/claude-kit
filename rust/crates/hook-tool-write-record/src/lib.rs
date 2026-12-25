@@ -1,9 +1,7 @@
 //! PostToolUse and PostToolUseFailure (Write|Edit): records the file an edit tool just wrote, with the hash of its
 //! content, in the accepted-writes ledger (hooks/tool-write-record.mjs). A landed or failed edit ends its in-flight
 //! hold. Never refuses. It runs on every edit: it is the ledger's confirmation.
-//!
-//! In an adopted repo it starts git once (twice for a file in the top folder): kit-store's `repo_relative` asks git for
-//! the file's path in the repo.
+//! It starts nothing.
 
 use std::path::Path;
 
@@ -33,7 +31,7 @@ impl Check for ToolWriteRecord {
     }
 
     fn budget(&self) -> Budget {
-        Budget { ms: 1500, starts: 2 }
+        Budget { ms: 1500, starts: 0 }
     }
 
     fn run(&self, call: &Call) -> Verdict {

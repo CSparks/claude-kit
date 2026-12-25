@@ -43,11 +43,12 @@ impl Check for Jscpd {
     fn run(&self, call: &Call) -> Verdict {
         let env = &call.env;
         let file = call.payload.file_path();
-        let norm = file.replace('\\', "/");
+        // Classified by the file the path leads to.
+        let abs = jspath::resolve(Style::native(), &call.cwd, &[file]);
+        let norm = abs.replace('\\', "/");
         if file.is_empty() || paths::is_vendored(&norm) || SKIP_EXT.contains(&paths::file_ext(&norm).as_str()) {
             return Ok(Answer::pass());
         }
-        let abs = jspath::resolve(Style::native(), &call.cwd, &[file]);
         if !Path::new(&abs).exists() {
             return Ok(Answer::pass());
         }

@@ -47,6 +47,19 @@ fn another_agents_and_another_sessions_file_are_refused_as_the_hook_refuses() {
 }
 
 #[test]
+fn a_path_that_climbs_out_of_the_store_is_guarded() {
+    let mine = |side: &Side| edit(side, "parity", "", ".ai/../a.js");
+    let side = Side::new("rs");
+    seed(&side);
+    hook_parity::run_rust(CHECK, &{
+        let mut payload = mine(&side);
+        payload["cwd"] = Value::from(side.repo.clone());
+        payload
+    }, &side);
+    assert!(std::fs::read_dir(format!("{}/holders", side.dir)).unwrap().next().is_some(), "the edit of a.js claims it");
+}
+
+#[test]
 fn an_edit_with_no_other_writer_keeps_its_budget() {
     let temp = TempDir::new("holder-beat");
     assert!(std::process::Command::new("git").args(["init", "-q"]).arg(temp.path("repo")).status().unwrap().success());

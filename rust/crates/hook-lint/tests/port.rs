@@ -49,6 +49,18 @@ fn the_edition_follows_the_workspace() {
 }
 
 #[test]
+fn a_climb_out_of_a_vendored_folder_is_linted() {
+    let temp = TempDir::new("lint-climb");
+    temp.write("node_modules/x.py", "x");
+    temp.write("a.py", "x");
+    for (file, linted) in [("node_modules/../a.py", true), ("node_modules/x.py", false)] {
+        let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": { "file_path": temp.path(file) } });
+        let call = TestCall::new(payload).env("PATH", &temp.path("nothing")).env("HOME", &temp.path("home")).env("USERPROFILE", &temp.path("home"));
+        assert_eq!(call.run(CHECK).unwrap().notes.contains("ruff not available"), linted, "{file}");
+    }
+}
+
+#[test]
 fn another_language_leaves_at_once_and_a_missing_linter_starts_nothing() {
     let temp = TempDir::new("lint");
     for name in ["a.md", "a.rs", "a.py"] {

@@ -11,6 +11,7 @@ use kit_base::stat_cache::mtime_ms;
 use kit_base::Env;
 use serde_json::{Map, Value};
 
+use crate::frameworks::turn_writes::{head_of, in_index, written_by_another};
 use crate::tickets::tool_text::{to_crlf, to_lf};
 use crate::tickets::tool_write_ledger::{append_tool_write_entries, tool_write_entries};
 use crate::turn_state::TurnStore;
@@ -92,9 +93,20 @@ pub fn holds_input(file: &Path, tool_input: &Value) -> bool {
     }
 }
 
-fn committed_and_clean(root: &str, rel: &str, env: &Env) -> bool {
-    git_try(&["ls-files", "--error-unmatch", "--", rel], root, env).ok
-        && git_try(&["diff", "--quiet", "HEAD", "--", rel], root, env).ok
+/// Whether an edit starts from committed text, or from what this session's own earlier clean-based write left.
+/// `clean_writers` reads the mark to lift another session's claim on `rel`, and only a session whose ledger holds `rel`
+/// can have one: with none, a committed file needs no comparison with HEAD. Where one does, git compares, since HEAD's
+/// text is in git's packed objects; that is the one path here that starts a program.
+fn starts_clean(turns: &TurnStore, root: &str, rel: &str, start: &[u8], session: &str, env: &Env) -> bool {
+    let committed = !head_of(root, env).is_empty() && in_index(root, rel) != Some(false);
+    if committed && !written_by_another(turns, root, rel, session) {
+        return true;
+    }
+    let start = hash_of(start);
+    if tool_write_entries(turns, root, rel).iter().any(|e| text(e, "h") == start && flag(e, "k") && writer_session(text(e, "w")) == session) {
+        return true;
+    }
+    committed && git_try(&["ls-files", "--error-unmatch", "--", rel], root, env).ok && git_try(&["diff", "--quiet", "HEAD", "--", rel], root, env).ok
 }
 
 /// Records the unconfirmed entries for the content `tool_input` leaves; an unreadable or new file has no prediction.
@@ -116,14 +128,7 @@ pub fn record_predicted_write(turns: &TurnStore, root: &str, rel: &str, file: &P
     if hashes.is_empty() {
         return;
     }
-    // Did the edit start from committed text, or from what this session's own earlier clean-based write left?
-    let clean = is_write || committed_and_clean(root, rel, env) || {
-        let start = bytes.as_deref().map(hash_of).unwrap_or_default();
-        let session = writer_session(writer);
-        tool_write_entries(turns, root, rel)
-            .iter()
-            .any(|e| text(e, "h") == start && flag(e, "k") && writer_session(text(e, "w")) == session)
-    };
+    let clean = is_write || starts_clean(turns, root, rel, bytes.as_deref().unwrap_or_default(), writer_session(writer), env);
     let entries: Vec<Value> = hashes.iter().map(|h| entry(rel, h, now_ms, writer, false, clean.then_some("k"))).collect();
     append_tool_write_entries(turns, root, &entries);
 }

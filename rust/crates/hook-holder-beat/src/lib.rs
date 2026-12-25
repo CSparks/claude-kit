@@ -3,8 +3,7 @@
 //! cargo build of another writer compiling its crate. A passing edit beats the session's hold and claims the file.
 //! It runs on every edit outside the work store; a file in no repo leaves first.
 //!
-//! It starts git once or twice for the file's path in the repo (kit-store's `repo_relative`), and more only when
-//! another session or agent holds changes.
+//! It starts nothing: git runs only when another session or agent holds changes.
 
 mod batch_continue;
 
@@ -69,17 +68,20 @@ impl Check for HolderBeat {
     }
 
     fn budget(&self) -> Budget {
-        Budget { ms: 1500, starts: 2 }
+        Budget { ms: 1500, starts: 0 }
     }
 
     fn run(&self, call: &Call) -> Verdict {
         let input = call.payload.tool_input();
         let file = ["file_path", "path"].iter().find_map(|key| input.get(*key).and_then(Value::as_str).filter(|f| !f.is_empty())).unwrap_or("");
         let session = call.payload.session_id();
-        if file.is_empty() || session.is_empty() || paths::is_store_path(file) {
+        if file.is_empty() || session.is_empty() {
             return Ok(Answer::pass());
         }
         let file = jspath::resolve(Style::native(), &call.cwd, &[file]);
+        if paths::is_store_path(&file) {
+            return Ok(Answer::pass());
+        }
         let tree = paths::git_root_of_file(&file, &call.env);
         if tree.is_empty() {
             return Ok(Answer::pass());
