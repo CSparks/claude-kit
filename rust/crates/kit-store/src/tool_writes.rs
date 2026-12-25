@@ -11,7 +11,7 @@ use kit_base::stat_cache::mtime_ms;
 use kit_base::Env;
 use serde_json::{Map, Value};
 
-use crate::frameworks::turn_writes::{head_of, in_index, written_by_another};
+use crate::frameworks::turn_writes::{head_of, index_blob};
 use crate::tickets::tool_text::{to_crlf, to_lf};
 use crate::tickets::tool_write_ledger::{append_tool_write_entries, tool_write_entries};
 use crate::turn_state::TurnStore;
@@ -93,20 +93,24 @@ pub fn holds_input(file: &Path, tool_input: &Value) -> bool {
     }
 }
 
-/// Whether an edit starts from committed text, or from what this session's own earlier clean-based write left.
-/// `clean_writers` reads the mark to lift another session's claim on `rel`, and only a session whose ledger holds `rel`
-/// can have one: with none, a committed file needs no comparison with HEAD. Where one does, git compares, since HEAD's
-/// text is in git's packed objects; that is the one path here that starts a program.
-fn starts_clean(turns: &TurnStore, root: &str, rel: &str, start: &[u8], session: &str, env: &Env) -> bool {
-    let committed = !head_of(root, env).is_empty() && in_index(root, rel) != Some(false);
-    if committed && !written_by_another(turns, root, rel, session) {
-        return true;
+/// The id git gives a file of these bytes.
+fn blob_id(bytes: &[u8]) -> String {
+    let mut object = format!("blob {}\0", bytes.len()).into_bytes();
+    object.extend_from_slice(bytes);
+    hash_of(&object)
+}
+
+/// Whether the file holds what is committed, read from files: its bytes, as they are or with LF endings, are the blob
+/// the index lists, in a repo with a commit. A change staged and not committed reads as committed, since HEAD's text is
+/// in git's packed objects. Git is asked only about an index this cannot read.
+fn committed_and_clean(root: &str, rel: &str, bytes: &[u8], env: &Env) -> bool {
+    if head_of(root, env).is_empty() {
+        return false;
     }
-    let start = hash_of(start);
-    if tool_write_entries(turns, root, rel).iter().any(|e| text(e, "h") == start && flag(e, "k") && writer_session(text(e, "w")) == session) {
-        return true;
+    match index_blob(root, rel) {
+        Some(listed) => listed.is_some_and(|id| id == blob_id(bytes) || id == blob_id(to_lf(&String::from_utf8_lossy(bytes)).as_bytes())),
+        None => git_try(&["ls-files", "--error-unmatch", "--", rel], root, env).ok && git_try(&["diff", "--quiet", "HEAD", "--", rel], root, env).ok,
     }
-    committed && git_try(&["ls-files", "--error-unmatch", "--", rel], root, env).ok && git_try(&["diff", "--quiet", "HEAD", "--", rel], root, env).ok
 }
 
 /// Records the unconfirmed entries for the content `tool_input` leaves; an unreadable or new file has no prediction.
@@ -128,7 +132,14 @@ pub fn record_predicted_write(turns: &TurnStore, root: &str, rel: &str, file: &P
     if hashes.is_empty() {
         return;
     }
-    let clean = is_write || starts_clean(turns, root, rel, bytes.as_deref().unwrap_or_default(), writer_session(writer), env);
+    // Did the edit start from committed text, or from what this session's own earlier clean-based write left?
+    let clean = is_write || bytes.as_deref().is_some_and(|bytes| committed_and_clean(root, rel, bytes, env)) || {
+        let start = bytes.as_deref().map(hash_of).unwrap_or_default();
+        let session = writer_session(writer);
+        tool_write_entries(turns, root, rel)
+            .iter()
+            .any(|e| text(e, "h") == start && flag(e, "k") && writer_session(text(e, "w")) == session)
+    };
     let entries: Vec<Value> = hashes.iter().map(|h| entry(rel, h, now_ms, writer, false, clean.then_some("k"))).collect();
     append_tool_write_entries(turns, root, &entries);
 }

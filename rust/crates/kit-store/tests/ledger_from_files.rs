@@ -76,6 +76,8 @@ fn path_and_head_are_git_s_in_every_kind_of_repo() {
     git(&main, &["commit", "-qm", "one"]);
     let linked = format!("{}/linked", fixture.base);
     git(&main, &["worktree", "add", "-q", "--detach", &linked]);
+    let branched = format!("{}/branched", fixture.base);
+    git(&main, &["worktree", "add", "-q", "-b", "other", &branched]);
     let unborn = fixture.repo("unborn");
     write(&format!("{unborn}/first.rs"), "x\n");
     write(&format!("{main}/new.rs"), "x\n");
@@ -87,6 +89,7 @@ fn path_and_head_are_git_s_in_every_kind_of_repo() {
         (format!("{main}/vendor/lib"), "lib.rs"),
         (linked.clone(), "sub/deep.rs"),
         (main.clone(), "new.rs"),
+        (branched, "top.rs"),
         // A detached HEAD.
         (linked, "top.rs"),
         (unborn, "first.rs"),
@@ -118,23 +121,25 @@ fn path_and_head_are_git_s_in_every_kind_of_repo() {
 }
 
 #[test]
-fn the_clean_mark_starts_git_only_for_a_file_another_session_wrote() {
+fn the_clean_mark_is_git_s_answer_read_from_files() {
     let fixture = Fixture::new("clean");
     let repo = fixture.repo("repo");
-    for name in ["mine.rs", "shared.rs", "dirty.rs"] {
+    for name in ["clean.rs", "crlf.rs", "dirty.rs", "staged.rs", "sub/deep.rs"] {
         write(&format!("{repo}/{name}"), "one\n");
     }
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "one"]);
+    write(&format!("{repo}/crlf.rs"), "one\r\n");
+    git(&repo, &["config", "core.autocrlf", "true"]);
     write(&format!("{repo}/dirty.rs"), "changed by hand\n");
+    write(&format!("{repo}/staged.rs"), "staged\n");
+    git(&repo, &["add", "staged.rs"]);
     write(&format!("{repo}/new.rs"), "one\n");
-    let env = Env::from_process();
-    for name in ["shared.rs", "dirty.rs"] {
-        record_turn_write(&fixture.turns, &repo, &format!("{repo}/{name}"), "other", 1, &env);
-    }
 
-    // The file, whether its edit is marked as starting from committed text, and whether git was needed to say.
-    for (name, marked, asked) in [("mine.rs", true, false), ("shared.rs", true, true), ("dirty.rs", false, true), ("new.rs", false, false)] {
+    // The file and whether its edit is marked as starting from committed text. Git calls `staged.rs` changed: its
+    // staged text is not told from committed text without reading git's objects.
+    let cases = [("clean.rs", true), ("crlf.rs", true), ("sub/deep.rs", true), ("dirty.rs", false), ("staged.rs", true), ("new.rs", false)];
+    for (name, marked) in cases {
         let file = format!("{repo}/{name}");
         let text = std::fs::read_to_string(&file).unwrap();
         let env = Env::from_process();
@@ -142,6 +147,9 @@ fn the_clean_mark_starts_git_only_for_a_file_another_session_wrote() {
         record_predicted_write(&fixture.turns, &repo, name, Path::new(&file), &input, "me|", 2, &env);
         let after = hash_of(text.replace(text.trim(), "two").as_bytes());
         assert_eq!(!clean_writers(&fixture.turns, &repo, name, &after).is_empty(), marked, "{name}");
-        assert_eq!(env.starts() > 0, asked, "{name}: {} starts", env.starts());
+        assert_eq!(env.starts(), 0, "{name}");
+        let tracked = git(&repo, &["ls-files", "--error-unmatch", "--", name]).0;
+        let as_git = tracked && git(&repo, &["diff", "--quiet", "HEAD", "--", name]).0;
+        assert_eq!(as_git, marked && name != "staged.rs", "{name}: git's own answer");
     }
 }

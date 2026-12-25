@@ -25,17 +25,20 @@ pub(crate) fn head_of(root: &str, env: &Env) -> String {
     env.once("head_commit", root, |_| head_commit(root))
 }
 
-/// Whether the index of `root` lists `rel`; `None` when only git can read that index.
-pub(crate) fn in_index(root: &str, rel: &str) -> Option<bool> {
-    let index = index_file(root)?;
-    let Ok(bytes) = std::fs::read(&index) else { return (!Path::new(&index).exists()).then_some(false) };
-    tracked_paths(&bytes).map(|paths| paths.contains(&rel.as_bytes()))
-}
+/// Bytes from the blob id of an index entry to its path: the 20-byte id and 2 bytes of flags.
+const ID_BEFORE_PATH: usize = 22;
+const ID_BYTES: usize = 20;
 
-/// True when the ledger of a session other than `session` holds `rel`.
-pub(crate) fn written_by_another(turns: &TurnStore, root: &str, rel: &str, session: &str) -> bool {
-    let own = safe_name(session);
-    sessions_writing(turns, root, &[rel.to_string()]).iter().any(|writer| writer.session != own)
+/// The blob id the index of `root` records for `rel`, as hex; `Some(None)` when it lists no such path, `None` when only
+/// git can read that index. An entry with extended flags yields an id no file has.
+pub(crate) fn index_blob(root: &str, rel: &str) -> Option<Option<String>> {
+    let index = index_file(root)?;
+    let Ok(bytes) = std::fs::read(&index) else { return (!Path::new(&index).exists()).then_some(None) };
+    let paths = tracked_paths(&bytes)?;
+    Some(paths.iter().find(|path| **path == rel.as_bytes()).map(|path| {
+        let at = path.as_ptr() as usize - bytes.as_ptr() as usize - ID_BEFORE_PATH;
+        bytes[at..at + ID_BYTES].iter().map(|byte| format!("{byte:02x}")).collect()
+    }))
 }
 
 /// Repo-relative with `/`, the shape `git diff --cached --name-only` prints; empty when the file is in no repo. The repo
@@ -74,9 +77,9 @@ fn superproject(root: &str, env: &Env) -> String {
         return above;
     }
     let rel = repo_relative(root, env);
-    match in_index(&above, &rel) {
-        Some(true) => above,
-        Some(false) => String::new(),
+    match index_blob(&above, &rel) {
+        Some(Some(_)) => above,
+        Some(None) => String::new(),
         None => superproject_of(root, env),
     }
 }
