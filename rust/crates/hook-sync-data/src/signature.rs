@@ -21,7 +21,11 @@ fn hash_entries(dir: &Path, deeper: bool, into: &mut DefaultHasher) {
     let mut entries: Vec<_> = listed
         .flatten()
         .filter_map(|entry| {
-            let meta = entry.metadata().ok()?;
+            let mut meta = entry.metadata().ok()?;
+            if meta.is_dir() {
+                // Windows lists a folder with the time it had before its last change until somebody opens it.
+                meta = fs::metadata(entry.path()).ok()?;
+            }
             let size = if meta.is_dir() { None } else { Some(meta.len()) };
             Some((entry.file_name().to_string_lossy().into_owned(), meta.modified().ok(), size))
         })
