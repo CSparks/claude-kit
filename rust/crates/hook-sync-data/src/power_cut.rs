@@ -32,8 +32,13 @@ pub fn clear_dead_locks(data: &str) {
     remove_before(&Path::new(&dirs.common).join("refs"), booted, true);
 }
 
-/// The changed text files that hold zero bytes, from `git status --porcelain -z`.
+/// The changed text files, from `git status --porcelain -z`, that hold zero bytes, and the items git knows that are empty
+/// now. A log may be emptied on purpose, an item never is.
 pub fn damaged(data: &str, status: &str) -> Vec<String> {
-    let changed = status.split('\0').filter_map(|entry| entry.get(3..)).filter(|path| TEXT.iter().any(|ext| path.ends_with(&format!(".{ext}"))));
-    changed.filter(|path| fs::read(Path::new(data).join(path)).is_ok_and(|bytes| bytes.contains(&0))).map(str::to_string).collect()
+    let is = |path: &str, ext: &str| path.ends_with(&format!(".{ext}"));
+    let changed = status.split('\0').filter_map(|entry| Some((entry.get(..2)?, entry.get(3..)?))).filter(|(_, path)| TEXT.iter().any(|ext| is(path, ext)));
+    let bad = |state: &str, path: &str| {
+        fs::read(Path::new(data).join(path)).is_ok_and(|bytes| bytes.contains(&0) || (bytes.is_empty() && state != "??" && is(path, "md")))
+    };
+    changed.filter(|(state, path)| bad(state, path)).map(|(_, path)| path.to_string()).collect()
 }

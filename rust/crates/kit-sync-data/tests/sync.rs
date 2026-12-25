@@ -1,5 +1,6 @@
 //! The sync on a temporary data repo with a bare remote: only the project's subtree is committed and pushed, a push
-//! that does not land holds the next Stop, and a Stop with nothing changed starts nothing.
+//! that does not land holds the next Stop, and a Stop with nothing changed starts nothing. A test starts at most 120
+//! programs, one after another; each ends by itself, and one the sync starts within a minute.
 
 use std::path::Path;
 use std::process::Command;
@@ -233,14 +234,16 @@ fn a_power_cut_in_the_middle_of_taking_in_the_remote_loses_nothing_and_needs_no_
 }
 
 #[test]
-fn a_file_a_power_cut_filled_with_zeros_is_never_synced() {
+fn a_file_a_power_cut_emptied_or_filled_with_zeros_is_never_synced() {
     let (project, side, data, remote, env) = fixture("zeros");
     worker::run(&project, &env, NOW_MS);
     let before = git(&remote, &["rev-parse", "main"]);
-    std::fs::write(format!("{data}/projects/one/SESSION.md"), "sta\0\0\0").expect("a damaged file");
-    worker::run(&project, &env, NOW_MS);
-    assert!(alert(&side).contains("projects/one/SESSION.md"), "{}", alert(&side));
-    assert_eq!((git(&remote, &["rev-parse", "main"]), git(&data, &["rev-parse", "HEAD"])), (before.clone(), before));
+    for left in ["sta\0\0\0", ""] {
+        std::fs::write(format!("{data}/projects/one/SESSION.md"), left).expect("a damaged file");
+        worker::run(&project, &env, NOW_MS);
+        assert!(alert(&side).contains("projects/one/SESSION.md"), "{}", alert(&side));
+        assert_eq!([git(&remote, &["rev-parse", "main"]), git(&data, &["rev-parse", "HEAD"])], [before.clone(), before.clone()]);
+    }
 }
 
 #[test]

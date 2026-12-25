@@ -109,7 +109,7 @@ fn sync(project: &str, data: &str, env: &Env) -> Result<String, Said> {
     let damaged = damaged(data, &changed);
     if !damaged.is_empty() {
         return Err(unsynced(&format!(
-            "changed file(s) hold zero bytes, as a power cut leaves them, and would replace the good ones everywhere: {}. `git show HEAD:<file>` in the data repo gives the last synced text.",
+            "changed file(s) are empty or hold zero bytes, as a power cut leaves them, and would replace the good ones everywhere: {}. `git show HEAD:<file>` in the data repo gives the last synced text.",
             damaged.join(", ")
         )));
     }

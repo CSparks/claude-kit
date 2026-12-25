@@ -1,5 +1,6 @@
 //! The push of two diverged histories with a git that fails at each single step in turn: whatever step it is, nobody's
-//! work is lost, the state before stays reachable and the next run finishes the job.
+//! work is lost, the state before stays reachable and the next run finishes the job. A test starts at most 1,000 gits, 5 at
+//! a time; each ends by itself.
 
 use std::cell::Cell;
 use std::fs;
