@@ -1,0 +1,269 @@
+//! PostToolUse (Bash|PowerShell) and SubagentStop: the crate-check watch of a shared checkout (hooks/crate-check.mjs,
+//! KIT-T1211). A finished cargo compile is recorded with the crates it covered; a failure names the writer whose edit
+//! holds the failing file and marks the crate broken; a subagent ending with an edited crate no check covered is told
+//! once. A call that compiles, lands or reads nothing leaves at once.
+
+use std::sync::LazyLock;
+
+use hook_core::{Answer, Call, Check, Event, Verdict};
+use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
+use hook_file_rules::crate_checks::{
+    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, outcome_failed, read_checks, record_check, unverified_crates, was_killed,
+    was_link_locked, CheckRecord, UnverifiedQuery,
+};
+use kit_base::jspath::{self, Style};
+use kit_base::paths;
+use kit_broker::builds::detached_run::locate_run;
+use kit_shell::shell_cwd::command_cwd;
+use kit_shell::shell_segments::shell_of_tool;
+use kit_store::checkout_holder::{holders_dir, Holders};
+use kit_store::exclusions::exclude_footer;
+use kit_store::frameworks::check_roots::{check_trees, submodule_paths};
+use kit_store::frameworks::turn_writes::repo_relative;
+use kit_store::tool_writes::writer_id;
+use kit_store::turn_state::TurnStore;
+use regex::Regex;
+use serde_json::Value;
+
+mod landing_record;
+mod run_credits;
+
+pub const CHECK: &dyn Check = &CrateCheck;
+
+const CHECK_ID: &str = "crate-check";
+
+static RESULT_READ: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|[\s;&|(])builds(?:\.cmd|\.mjs)?\s+--result\s+(run-[0-9A-Za-z_-]+)").expect("a fixed pattern"));
+
+pub struct CrateCheck;
+
+fn text_of(value: Option<&Value>) -> String {
+    let joined = |parts: Vec<String>| parts.join("\n");
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(items)) => joined(items.iter().map(|v| text_of(Some(v))).collect()),
+        Some(Value::Object(map)) => joined(map.values().map(|v| text_of(Some(v))).collect()),
+        _ => String::new(),
+    }
+}
+
+/// A call's markers and the turn state they are attributed from.
+struct Watch<'a> {
+    call: &'a Call,
+    turns: TurnStore,
+    markers: Markers,
+    root: String,
+    writer: String,
+}
+
+impl Watch<'_> {
+    fn record(&self, check: CheckRecord) {
+        record_check(&self.turns, &self.root, &check, &self.call.env);
+    }
+
+    fn clear(&self, scope: &[String], checked_before: Option<i64>) {
+        if !scope.is_empty() {
+            self.markers.clear_covered(scope, checked_before, self.call.clock.now_ms);
+        }
+    }
+
+    /// `builds --result <id>` read a detached run: a green one credits its compiles. True when the call read a run.
+    fn after_result(&self, command: &str, shell: &str, start: &str) -> bool {
+        let Some(found) = RESULT_READ.captures(command) else { return false };
+        let env = &self.call.env;
+        let (record, _) = locate_run(&command_cwd(command, start, None, shell, env), &found[1], env);
+        if let Some(credit) = record.and_then(|record| run_credits::run_credit(self.call, &record)) {
+            let (scope, ts) = (credit.scope.clone(), credit.ts);
+            self.record(CheckRecord { writer: self.writer.clone(), ..credit });
+            self.clear(&scope, Some(ts));
+        }
+        true
+    }
+
+    fn after_landing(&self, command: &str, shell: &str, start: &str) {
+        if !landing_record::lands(command) {
+            return;
+        }
+        let env = &self.call.env;
+        let cwd = command_cwd(command, start, None, shell, env);
+        landing_record::claim_landings(&self.turns, &paths::git_root(&cwd, env), command, &self.writer, self.call.clock.now_ms);
+    }
+
+    /// The output is one text for the whole call, so a failure in it fails every compile of the call.
+    fn after_check(&self, command: &str, shell: &str, start: &str) -> Option<String> {
+        let compiles = cargo_compiles(command);
+        let first = compiles.first()?;
+        let env = &self.call.env;
+        let cwd = command_cwd(command, start, Some(first.at), shell, env);
+        let output = text_of(self.call.payload.tool_response());
+        let failed = outcome_failed(&output, compiles.iter().all(|c| c.compile_only));
+        let scope = run_credits::scopes_of(self.call, command, start, shell);
+        let (killed, locked) = (was_killed(&output), was_link_locked(&output));
+        let now = self.call.clock.now_ms;
+        let writer = self.writer.clone();
+        if !failed && !killed && !locked {
+            self.record(CheckRecord { writer, ts: now, ok: true, scope: scope.clone(), ..CheckRecord::default() });
+            self.clear(&scope, None);
+            return None;
+        }
+        // A failure is pinned only on the crates its diagnostics name; a check that did not finish condemns none.
+        let files = if failed { error_files(&output, &cwd) } else { Vec::new() };
+        let crates = if failed && !locked { package_crates(&output, &scope, &self.call.cwd) } else { Vec::new() };
+        let mut failed_in: Vec<String> = Vec::new();
+        for dir in crates.iter().cloned().chain(files.iter().map(|f| crate_dir_of(f))) {
+            if !dir.is_empty() && !failed_in.contains(&dir) {
+                failed_in.push(dir);
+            }
+        }
+        let unfinished = killed || locked || failed_in.is_empty();
+        self.record(CheckRecord { writer, ts: now, ok: false, scope: scope.clone(), failed: Some(failed_in.clone()), unfinished });
+        if failed_in.is_empty() {
+            return None;
+        }
+        self.blame(&output, &files, &crates, &scope)
+    }
+
+    /// Marks the failed crates and says who the writer waits on, `None` when it waits on nobody.
+    fn blame(&self, output: &str, files: &[String], crates: &[String], scope: &[String]) -> Option<String> {
+        let env = &self.call.env;
+        let now = self.call.clock.now_ms;
+        let holders = Holders { dir: holders_dir(env) };
+        let trees = check_trees(&self.root, env);
+        let tree_of = |file: &str| paths::git_root_of_file(file, env);
+        let failure = Failure { output, files, crates, checker: Some(&self.writer), trees: &trees, tree_of: &tree_of, now_ms: now };
+        let marked = mark_broken(&self.markers, &failure, &Writers { turns: &self.turns, holders: &holders, env });
+        marked.iter().filter(|m| m.writer == self.writer).for_each(|m| self.markers.mark_told(m, &self.writer));
+        let waited = if marked.is_empty() && files.is_empty() { self.markers.broken_in(scope, now) } else { marked };
+        let waits_on: Vec<Marker> = waited.into_iter().filter(|m| !m.writer.is_empty() && m.writer != self.writer).collect();
+        let mut claimants = Vec::new();
+        for file in files {
+            let tree = tree_of(file);
+            for mut claimant in holders.live_claimants(&tree, now, false).unwrap_or_default() {
+                claimant.insert("tree".to_string(), Value::from(tree.clone()));
+                claimants.push(claimant);
+            }
+        }
+        let rel_of = |_: &str, file: &str| repo_relative(file, env);
+        let found = culprits(files, &self.writer, &claimants, &rel_of);
+        if found.is_empty() && waits_on.is_empty() {
+            return None;
+        }
+        let lines: Vec<String> = found
+            .iter()
+            .map(|c| {
+                let text = |key: &str, other: &'static str| c.claimant.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(other).to_string();
+                let session = c.claimant.get("session").and_then(Value::as_str).unwrap_or("");
+                format!("  {}: uncommitted edits of {} (agent {}, session {session})", c.file.replace('\\', "/"), text("label", "a live writer"), text("agent", "main thread"))
+            })
+            .collect();
+        let claimed = if lines.is_empty() {
+            String::new()
+        } else {
+            format!("Your cargo check failed in files another live writer has changed and not committed (check-id {CHECK_ID}, KIT-T1211):\n{}\nTell that writer (or your coordinator) now; the failure may not be yours.\n", lines.join("\n"))
+        };
+        let broken = if waits_on.is_empty() {
+            String::new()
+        } else {
+            format!("Crates this failure waits on (KIT-T1245; `builds` lists every broken crate):\n{}\n", blocked_text(&waits_on, now))
+        };
+        Some(format!("\n{broken}{claimed}{}", exclude_footer(CHECK_ID, &self.call.transcript())))
+    }
+
+    /// The checkouts of this writer's records, found without git: the root, its superproject and their submodules.
+    fn nearby_trees(&self) -> Vec<String> {
+        let mut roots = vec![self.root.clone()];
+        let parent = jspath::dirname(Style::native(), &self.root);
+        let above = paths::git_root(&parent, &self.call.env);
+        if !above.is_empty() && above != self.root {
+            roots.push(above);
+        }
+        let below: Vec<String> = roots.iter().flat_map(|tree| submodule_paths(tree)).collect();
+        roots.extend(below);
+        roots
+    }
+
+    /// Nothing is owed unless this writer edited a Rust file or some crate is marked broken.
+    fn nothing_watched(&self) -> bool {
+        self.markers.read(self.call.clock.now_ms).is_empty()
+            && !self.nearby_trees().iter().any(|tree| {
+                self.turns.read_records(tree, "toolwrites").iter().any(|e| {
+                    e["w"].as_str() == Some(&self.writer) && e["p"].as_str().is_some_and(|p| p.to_ascii_lowercase().ends_with(".rs"))
+                })
+            })
+    }
+
+    fn at_stop(&self) -> Option<String> {
+        if self.nothing_watched() {
+            return None;
+        }
+        let env = &self.call.env;
+        let now = self.call.clock.now_ms;
+        let trees = check_trees(&self.root, env);
+        let (ended, live) = run_credits::writer_credits(self.call, &trees, &self.writer);
+        ended.iter().for_each(|run| self.clear(&run.scope, Some(run.ts)));
+        let mut checks = read_checks(&self.turns, &self.root, env);
+        checks.extend(ended);
+        checks.extend(live);
+        let query = UnverifiedQuery { trees: &trees, writer: &self.writer, checks: &checks, not_after: i64::MAX, since: 0 };
+        let unverified = unverified_crates(&self.turns, &query, env);
+        let left = self.markers.broken_for(&self.writer, now);
+        if unverified.is_empty() && left.is_empty() {
+            return None;
+        }
+        left.iter().for_each(|m| self.markers.mark_told(m, &self.writer));
+        let mut said = Vec::new();
+        if !unverified.is_empty() {
+            said.push(nudge_text(&unverified));
+        }
+        if !left.is_empty() {
+            said.push(culprit_text(&left, now));
+        }
+        Some(format!("\n{}\n{}", said.join("\n"), exclude_footer(CHECK_ID, &self.call.transcript())))
+    }
+}
+
+impl Check for CrateCheck {
+    fn name(&self) -> &'static str {
+        CHECK_ID
+    }
+
+    fn check_id(&self) -> &'static str {
+        CHECK_ID
+    }
+
+    fn run(&self, call: &Call) -> Verdict {
+        let stopping = call.event() == Event::SubagentStop;
+        let command = call.payload.command();
+        if stopping {
+            if call.payload.stop_hook_active() || call.agent().is_empty() {
+                return Ok(Answer::pass());
+            }
+        } else {
+            let lower = command.to_ascii_lowercase();
+            if !["cargo", "builds", "land-patch"].iter().any(|word| lower.contains(word)) {
+                return Ok(Answer::pass());
+            }
+        }
+        let session = call.payload.session_id();
+        if session.is_empty() || !call.adopted() {
+            return Ok(Answer::pass());
+        }
+        let root = call.root();
+        if call.excluded(CHECK_ID, &root) {
+            return Ok(Answer::pass());
+        }
+        let watch = Watch { call, turns: tree_changes::turns_of(call), markers: Markers::of(&call.env), root, writer: writer_id(session, &call.agent()) };
+        let said = if stopping {
+            watch.at_stop()
+        } else {
+            let shell = shell_of_tool(call.payload.tool_name());
+            let start = Some(call.payload.cwd()).filter(|c| !c.is_empty()).unwrap_or(&call.cwd);
+            if watch.after_result(command, shell, start) {
+                return Ok(Answer::pass());
+            }
+            watch.after_landing(command, shell, start);
+            watch.after_check(command, shell, start)
+        };
+        Ok(said.map_or_else(Answer::pass, Answer::refuse))
+    }
+}

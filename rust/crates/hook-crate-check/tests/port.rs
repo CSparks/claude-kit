@@ -1,0 +1,92 @@
+use hook_core::testing::{TempDir, TestCall};
+use hook_crate_check::CHECK;
+use hook_parity::{Pair, Report, Side};
+use serde_json::{json, Value};
+
+const CONFIG: &str = "ids:\n  key: \"T\"\n";
+const MANIFEST: &str = "[package]\nname = \"one\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
+
+fn seed(side: &Side) {
+    side.write("repo/.ai/config.yml", CONFIG);
+    side.write("repo/Cargo.toml", MANIFEST);
+    side.write("repo/src/lib.rs", "pub fn a() {}\n");
+}
+
+fn payload(side: &Side, event: &str, fields: &Value) -> Value {
+    let mut payload = json!({ "hook_event_name": event, "session_id": "parity", "cwd": side.repo, "tool_name": "Bash" });
+    fields.as_object().into_iter().flatten().for_each(|(key, value)| payload[key] = value.clone());
+    payload
+}
+
+/// State and marker file names hold each fixture's own path, which the comparison does not blank; status and texts come
+/// first, and [`marker_of`] compares a marker's words.
+fn assert_same(report: &Report) {
+    let by_name = |why: &String| why.contains(" differs: state/") || why.contains("/broken-crates/");
+    assert!(report.verdict.as_ref().err().is_none_or(by_name), "{:?}", report.verdict);
+}
+
+/// The error, writer and checker of the one marker of a fixture.
+fn marker_of(side: &Side) -> Option<[Value; 3]> {
+    let fixture = std::path::Path::new(&side.repo).parent()?;
+    let entries = std::fs::read_dir(fixture.join("home/.claude/claude-kit-build-slots/broken-crates")).ok()?;
+    let marker: Value = serde_json::from_slice(&std::fs::read(entries.flatten().next()?.path()).ok()?).ok()?;
+    Some(["error", "writer", "checker"].map(|key| marker[key].clone()))
+}
+
+fn ran(command: &str, output: &str) -> Value {
+    json!({ "tool_input": { "command": command }, "tool_response": { "stdout": output, "stderr": "" }, "agent_id": "a1" })
+}
+
+#[test]
+fn a_check_a_failure_and_a_stop_answer_as_the_hook_does() {
+    for (command, output) in [
+        ("cargo check", "    Finished dev profile\n"),
+        ("cargo check", "error[E0425]: cannot find value `x`\n --> src/lib.rs:1:15\nerror: could not compile `one` (lib) due to 1 previous error\n"),
+        ("cargo check", "error: could not compile `one`\nexit=124\n"),
+        ("ls", ""),
+        ("builds --result run-none", ""),
+    ] {
+        let pair = Pair::new(seed);
+        assert_same(&pair.compare(CHECK, |side| payload(side, "PostToolUse", &ran(command, output))));
+        assert_eq!(marker_of(&pair.sides[1]), marker_of(&pair.sides[0]), "{command}: {output}");
+    }
+}
+
+#[test]
+fn an_edited_crate_nobody_checked_holds_the_stop_until_a_check_covers_it() {
+    let pair = Pair::new(seed);
+    for side in &pair.sides {
+        side.git(&["add", "-A"]);
+        side.git(&["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "seed"]);
+        side.write("repo/src/lib.rs", "pub fn b() {}\n");
+    }
+    let recorded = |side: &Side| {
+        let state = std::path::Path::new(&side.repo).parent().expect("a fixture").join("state");
+        std::fs::create_dir_all(&state).expect("a state folder");
+        let key = side.repo.replace([':', '\\', '/', ' '], "-");
+        let line = json!({ "p": "src/lib.rs", "h": "x", "ts": 10, "w": "parity|a1" });
+        std::fs::write(state.join(format!("{}.toolwrites.jsonl", key.trim_start_matches('-'))), format!("{line}\n")).expect("a ledger");
+    };
+    pair.sides.iter().for_each(recorded);
+    let stop = |side: &Side| payload(side, "SubagentStop", &json!({ "agent_id": "a1" }));
+    let report = pair.compare(CHECK, stop);
+    assert_same(&report);
+    assert_eq!(report.javascript.status, 2, "{}", report.javascript.stderr);
+    assert_same(&pair.compare(CHECK, |side| payload(side, "PostToolUse", &ran("cargo check", "Finished\n"))));
+    let after = pair.compare(CHECK, stop);
+    assert_same(&after);
+    assert_eq!(after.javascript.status, 0, "{}", after.javascript.stderr);
+}
+
+#[test]
+fn a_call_that_compiles_nothing_and_a_stop_with_nothing_edited_start_nothing() {
+    let repo = TempDir::new("crates");
+    repo.write(".ai/config.yml", CONFIG);
+    for event in [
+        json!({ "hook_event_name": "PostToolUse", "session_id": "s", "tool_name": "Bash", "tool_input": { "command": "git status" } }),
+        json!({ "hook_event_name": "SubagentStop", "session_id": "s", "agent_id": "a1" }),
+    ] {
+        let call = TestCall::new(event).cwd(&repo.path("")).env("CLAUDE_KIT_TURN_STATE", &repo.path("state")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &repo.path("slots"));
+        call.assert_within(CHECK, CHECK.budget()).expect("judged");
+    }
+}
