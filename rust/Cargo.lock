@@ -1232,6 +1232,7 @@ dependencies = [
  "hook-legacy-freeze-gate",
  "hook-license-guard",
  "hook-open-fault-dispatch",
+ "hook-orient",
  "hook-orphan-reaper",
  "hook-parity",
  "hook-plan-exit-gate",

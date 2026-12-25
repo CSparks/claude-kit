@@ -7,15 +7,13 @@ use std::time::SystemTime;
 use hook_core::run::Runner;
 use hook_core::runs::WHOLE_EVENT;
 use hook_core::testing::TestCall;
-use hook_core::{Answer, Call, Check, Event, Verdict};
+use hook_core::{Call, Check, Event, Verdict};
 use hook_parity::{kit_root, Side};
 use hook_service::hooks::ported;
 use kit_base::iso_time::iso_string;
 use kit_base::Clock;
 use serde_json::{json, Value};
 
-/// Wired hooks with no port on the list.
-const UNPORTED: [&str; 1] = ["orient"];
 const CONFIG: &str = "ids:\n  key: \"KIT\"\nquiet_hours: off\n";
 const TAGS: &str = "[job: build] [difficulty: medium; systems=2 root=area proof=numeric ref=yes coupling=own context=m] [prior-work-checked: none]";
 
@@ -128,22 +126,6 @@ fn wired(payload: &Value) -> Vec<&'static str> {
     Runner::new(Vec::new()).unported(event, subject)
 }
 
-struct StandsIn(&'static str);
-
-impl Check for StandsIn {
-    fn name(&self) -> &'static str {
-        self.0
-    }
-
-    fn check_id(&self) -> &'static str {
-        self.0
-    }
-
-    fn run(&self, _call: &Call) -> Verdict {
-        Ok(Answer::pass())
-    }
-}
-
 struct Panics(&'static str);
 
 impl Check for Panics {
@@ -160,20 +142,17 @@ impl Check for Panics {
     }
 }
 
-/// `first`, then every port, then what stands in for the rest; the first of a name runs.
+/// `first`, then every port; the first of a name runs.
 fn runner_with(first: Option<&'static dyn Check>) -> Runner {
-    static STAND_INS: [StandsIn; UNPORTED.len()] = [StandsIn(UNPORTED[0])];
-    Runner::new(first.into_iter().chain(ported()).chain(STAND_INS.iter().map(|one| one as &dyn Check)).collect())
+    Runner::new(first.into_iter().chain(ported()).collect())
 }
 
 #[test]
-fn every_wired_hook_has_a_port_but_those_named_here() {
+fn every_wired_hook_has_a_port() {
     let side = world();
     let ports: Vec<&str> = ported().iter().map(|check| check.name()).collect();
-    let mut missing: Vec<&str> = events(&side).iter().flat_map(wired).filter(|hook| !ports.contains(hook)).collect();
-    missing.sort_unstable();
-    missing.dedup();
-    assert_eq!(missing, UNPORTED);
+    let missing: Vec<&str> = events(&side).iter().flat_map(wired).filter(|hook| !ports.contains(hook)).collect();
+    assert!(missing.is_empty(), "no port of {missing:?}");
     let seen: Vec<&str> = events(&side).iter().flat_map(wired).collect();
     let unseen: Vec<&&str> = ports.iter().filter(|port| !seen.contains(port)).collect();
     assert!(unseen.is_empty(), "no event here reaches {unseen:?}");

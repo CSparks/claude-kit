@@ -94,14 +94,10 @@ fn input_that_cannot_be_read_is_refused_at_a_gate_and_named_elsewhere() {
 }
 
 #[test]
-fn an_event_with_unported_hooks_is_handed_back() {
+fn an_event_no_hook_is_wired_to_is_unknown() {
     let mut machine = Machine::new();
     let lease = machine.start(&kit_root());
-    let payload = json!({ "hook_event_name": "SessionStart", "session_id": "s1", "source": "startup" });
-    let body = json!({ "payload": payload, "env": {}, "cwd": machine.dir.path("repo") }).to_string();
-    let (status, answer) = ask(&lease, "SessionStart", &body).unwrap();
-    assert_eq!((status, &answer["unported"][0]), (409, &json!("orient")));
-    assert_eq!(ask(&lease, "Setup", &body).unwrap().0, 404);
+    assert_eq!(ask(&lease, "Setup", &machine.body("s1", "return 1;")).unwrap().0, 404);
 }
 
 #[test]
