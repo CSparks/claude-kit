@@ -8,6 +8,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::docs::{changed_surfaces, crate_of, functionality};
+use crate::embeds::{embedded, Embed};
 use crate::repo::Repo;
 
 const MAP_FILE: &str = "test-map.json";
@@ -20,23 +21,6 @@ fn pattern(source: &str) -> Regex {
 static TEST_FILE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|/)tests\.rs$|_tests\.rs$"));
 static NO_TEST: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\[no-test:\s*[^\]\s][^\]]*\]"));
 static TESTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\[tested:([^\]]*)\]"));
-static EMBED: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(concat!(
-        r#"(\bdoc\s*=\s*)?\binclude(?:_str|_bytes)?!\s*[(\[{]\s*(?:"([^"\\]+)"|concat!\s*\(\s*env!\s*\(\s*"#,
-        r#""CARGO_MANIFEST_DIR"\s*\)\s*,\s*"([^"\\]+)"\s*,?\s*\))\s*,?\s*[)\]}]"#
-    ))
-});
-static FENCE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^\s*```\s*([\w,-]*)"));
-static RUST_FENCE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^$|^(rust|no_run|should_panic|compile_fail|edition\d+)\b"));
-static PACKAGE_NAME: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?m)^\s*\[package\][^\[]*?^\s*name\s*=\s*"([^"]+)""#));
-
-struct Embed {
-    file: String,
-    krate: String,
-    name: String,
-    embedder: String,
-    doc: bool,
-}
 
 fn read_map(repo: &Repo, krate: &str) -> Option<Value> {
     serde_json::from_str(&repo.read(&jspath::join(Style::Posix, &[krate, MAP_FILE]))).ok()
@@ -53,17 +37,6 @@ fn covering(map: &Value, rel: &str) -> Vec<String> {
 
 fn below<'a>(krate: &str, file: &'a str) -> &'a str {
     if krate.is_empty() { file } else { file.strip_prefix(krate).and_then(|f| f.strip_prefix('/')).unwrap_or(file) }
-}
-
-fn has_doctest(text: &str) -> bool {
-    let mut open = false;
-    for fence in text.lines().filter_map(|line| FENCE.captures(line)) {
-        if !open && RUST_FENCE.is_match(&fence[1]) {
-            return true;
-        }
-        open = !open;
-    }
-    false
 }
 
 fn stem(rel: &str) -> &str {
@@ -99,40 +72,6 @@ fn runs(repo: &Repo, found: &Embed) -> Vec<String> {
     let mut out: Vec<String> = listed.iter().map(|test| targeted_test(&found.name, test)).collect();
     out.dedup();
     out
-}
-
-fn embedded(repo: &Repo, files: &[String]) -> Vec<Embed> {
-    if files.is_empty() {
-        return Vec::new();
-    }
-    let embedders = repo.git(&["grep", "--untracked", "-l", "-E", "include(_str|_bytes)?!", "--", "*.rs"]);
-    let mut found: Vec<Embed> = Vec::new();
-    for embedder in embedders.lines().filter(|l| !l.is_empty()) {
-        let Some(krate) = crate_of(repo, embedder) else { continue };
-        let text = repo.read(embedder);
-        let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        let folder = embedder.rsplit_once('/').map_or("", |(dir, _)| dir);
-        for hit in EMBED.captures_iter(&code) {
-            let doc = hit.get(1).is_some();
-            let file = match (hit.get(2), hit.get(3)) {
-                (Some(relative), _) => jspath::join(Style::Posix, &[folder, relative.as_str()]),
-                (None, Some(manifest)) => jspath::join(Style::Posix, &[&krate, &format!(".{}", manifest.as_str())]),
-                (None, None) => continue,
-            };
-            let own_source = file.ends_with(".rs") && crate_of(repo, &file).as_ref() == Some(&krate);
-            if !files.contains(&file) || own_source || (doc && !has_doctest(&repo.read(&file))) {
-                continue;
-            }
-            if found.iter().any(|e| e.file == file && e.embedder == embedder) {
-                continue;
-            }
-            let manifest = repo.read(&jspath::join(Style::Posix, &[&krate, "Cargo.toml"]));
-            let folder_name = || jspath::basename(Style::native(), &jspath::join(Style::native(), &[repo.root, &krate])).to_string();
-            let name = PACKAGE_NAME.captures(&manifest).map_or_else(folder_name, |c| c[1].to_string());
-            found.push(Embed { file, krate: krate.clone(), name, embedder: embedder.to_string(), doc });
-        }
-    }
-    found
 }
 
 fn capped(rows: Vec<String>) -> Vec<String> {

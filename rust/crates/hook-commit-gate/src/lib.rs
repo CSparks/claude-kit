@@ -7,6 +7,7 @@
 mod claims;
 mod coverage;
 mod docs;
+mod embeds;
 mod gate;
 mod ownership;
 mod parse;

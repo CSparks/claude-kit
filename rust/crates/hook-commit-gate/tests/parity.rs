@@ -72,6 +72,9 @@ fn judged_alike(pair: &mut Pair, command: &str, status: i32) -> usize {
     // The port reads store items from the database, which the hydrate fills from the files.
     let db = hydrated(&pair.sides[1].repo);
     pair.sides[1].env.set("CLAUDE_KIT_DB", db.get("CLAUDE_KIT_DB").expect("a database"));
+    // The port alone keeps what each source embeds.
+    let cache = TempDir::new("cache-rs");
+    pair.sides[1].env.set("CLAUDE_KIT_CACHE_DIR", &cache.path(""));
     let report = pair.compare(CHECK, |side| {
         json!({
             "hook_event_name": "PreToolUse", "session_id": "S1", "cwd": side.repo, "tool_name": "Bash",

@@ -10,6 +10,8 @@ pub const STAGED: [&str; 3] = ["diff", "--cached", "--name-only"];
 
 pub struct Repo<'a> {
     pub root: &'a str,
+    /// The kit's own folder, for what is kept between commits.
+    pub kit_root: &'a str,
     pub env: &'a Env,
 }
 
