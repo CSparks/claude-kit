@@ -87,6 +87,27 @@ fn split_sentences(text: &str) -> Vec<&str> {
     parts
 }
 
+static KNOWN_KIT_BUG: LazyLock<[regex::Regex; 3]> = LazyLock::new(|| {
+    [
+        // The kit bug named as known.
+        regex(r"(?i)\bknown (?:claude-)?kit[- ](?:bug|misfire)|\bkit[- ](?:bug|misfire)\b[^.!?]{0,40}\b(?:is|was) (?:already )?known\b"),
+        // Said to have nothing fixing it.
+        regex(r"(?i)\bkit[- ](?:bug|misfire)\b.{0,80}\b(?:no fix (?:is )?(?:running|in progress|under way|agent)|not (?:yet )?being fixed|nobody is fixing)\b"),
+        regex(r"(?i)\b(?:no|not a|not an already) known\b"),
+    ]
+});
+
+/// The first sentence in the reply's own voice that names a kit bug as known, and whether it says no fix runs.
+pub fn known_kit_bug(text: &str) -> Option<(String, bool)> {
+    let own = own_voice(text);
+    let found = split_sentences(&own).into_iter().map(squash).find_map(|sentence| {
+        let [known, unfixed, denied] = &*KNOWN_KIT_BUG;
+        let says_unfixed = unfixed.is_match(&sentence);
+        (says_unfixed || (known.is_match(&sentence) && !denied.is_match(&sentence))).then_some((sentence, says_unfixed))
+    });
+    found
+}
+
 /// The sentences that say a fault is open, oldest first.
 pub fn open_fault_reports(text: &str) -> Vec<FaultReport> {
     let own = own_voice(text);

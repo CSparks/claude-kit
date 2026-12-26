@@ -4,7 +4,7 @@
 mod live_work;
 
 use hook_core::{Answer, Call, Check, Verdict};
-use hook_reply_rules::open_fault_report::open_fault_reports;
+use hook_reply_rules::open_fault_report::{known_kit_bug, open_fault_reports};
 use hook_reply_rules::quiet_advice::ask_or_quiet;
 use hook_reply_rules::red_by_design_match::unlisted_reports;
 use hook_reply_rules::red_test_report::red_test_reports;
@@ -61,15 +61,28 @@ impl Check for OpenFaultDispatch {
             let red = unlisted_reports(red_test_reports(&reply, false), &reply, &read_entries(&call.root()));
             red.into_iter().next().map(|r| (r.sentence, r.phrase))
         });
-        let Some((sentence, phrase)) = report else {
-            return Ok(Answer::pass());
-        };
-        if reached(call, &ANSWERING_TOOLS) || has_live_work(call) {
+        let kit = known_kit_bug(&reply);
+        if report.is_none() && kit.is_none() {
             return Ok(Answer::pass());
         }
-        if !first_sighting(&format!("open-fault-dispatch-{}", session(call)), &sentence, &call.env) {
-            return Ok(Answer::pass());
+        let worked = reached(call, &ANSWERING_TOOLS) || has_live_work(call);
+        if let Some((sentence, phrase)) = report.filter(|_| !worked) {
+            if first_sighting(&format!("open-fault-dispatch-{}", session(call)), &sentence, &call.env) {
+                return Ok(Answer::refuse(format!("{}\n{}", message(call, &sentence, &phrase), exclude_footer(CHECK_ID, &call.transcript()))));
+            }
         }
-        Ok(Answer::refuse(format!("{}\n{}", message(call, &sentence, &phrase), exclude_footer(CHECK_ID, &call.transcript()))))
+        // A reply that says no fix runs is believed whatever else is live.
+        let unfixed = kit.filter(|(sentence, says_unfixed)| {
+            (*says_unfixed || !worked) && first_sighting(&format!("known-kit-bug-{}", session(call)), sentence, &call.env)
+        });
+        Ok(unfixed.map_or_else(Answer::pass, |(sentence, _)| Answer::pass().note(&unfixed_kit_bug(&sentence))))
     }
+}
+
+fn unfixed_kit_bug(sentence: &str) -> String {
+    let shown: Vec<u16> = sentence.encode_utf16().take(SENTENCE_SHOWN_UNITS).collect();
+    format!(
+        "⚠ A known kit bug with no fix running is a process failure (KIT-D229): your closing reply says\n  \"{}\"\nDispatch its fix agent this turn, or resume the standing kit agent with it.\n",
+        String::from_utf16_lossy(&shown)
+    )
 }
