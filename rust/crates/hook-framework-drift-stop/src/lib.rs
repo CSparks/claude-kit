@@ -1,13 +1,15 @@
-//! Stop (hooks/framework-drift-stop.mjs): a session that wrote framework files which are not on the framework's main is
-//! held once per distinct set of that work. Git runs only for a checkout the session wrote into. Work one of the
-//! session's agents still has in hand is listed and holds nothing (KIT-T2330).
+//! Stop (hooks/framework-drift-stop.mjs): a session that wrote framework files which are not on the framework's main, or
+//! moved a submodule pin it has not committed, is held once per distinct set of that work. Git runs only for a checkout
+//! or submodule the session wrote into. Work one of the session's agents still has in hand is listed and holds nothing
+//! (KIT-T2330).
 
 mod in_progress;
+mod pins;
 mod writes;
 
 use std::collections::BTreeMap;
 
-use hook_core::{Answer, Call, Check, Verdict};
+use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_reply_rules::stop::{field, main_thread_stop, session};
 use hook_session_rules::framework_drift::discover::registered_checkouts_of;
 use hook_session_rules::framework_drift::safe_git::safe_git;
@@ -30,6 +32,8 @@ const CHECK_ID: &str = "framework-drift-stop";
 const SHOWN_FILES: usize = 5;
 const COMMITS_READ: &str = "--max-count=20";
 const MS_PER_SECOND: i64 = 1000;
+/// A stop of a session that wrote into a submodule asks git of its pins and of the framework checkouts.
+const SUBMODULE_BUDGET: Budget = Budget { ms: 2_000, starts: 30 };
 
 pub struct FrameworkDriftStop;
 
@@ -164,6 +168,10 @@ impl Check for FrameworkDriftStop {
         CHECK_ID
     }
 
+    fn budget_for(&self, call: &Call) -> Budget {
+        if pins::touched(call).1.is_empty() { Budget::ORDINARY } else { SUBMODULE_BUDGET }
+    }
+
     // A session that wrote a framework file pays for git in that checkout; the ordinary one starts nothing.
     fn run(&self, call: &Call) -> Verdict {
         let transcript = field(call, "transcript_path");
@@ -171,12 +179,15 @@ impl Check for FrameworkDriftStop {
             return Ok(Answer::pass());
         }
         let written = session_writes(transcript);
-        if written.is_empty() {
+        let moved = pins::moved_pins(call);
+        if written.is_empty() && moved.is_empty() {
             return Ok(Answer::pass());
         }
         let mut agents = Agents::new(transcript, &project_root(field(call, "cwd")), call.clock.now_ms);
         let list = unfinished(call, &written, &mut agents);
-        let found = lines(&list).join("\n");
+        let framework = lines(&list).join("\n");
+        let said: Vec<String> = [(!framework.is_empty()).then(|| message(&framework)), pins::message(&moved)].into_iter().flatten().collect();
+        let found = said.join("\n");
         let in_hand: String = in_hand_lines(&list).iter().map(|line| format!("{line}\n")).collect();
         // Not recorded as held once the block can no longer arrive; work in hand is never recorded, so it holds the
         // first stop after its agent ends.
@@ -186,6 +197,6 @@ impl Check for FrameworkDriftStop {
         {
             return Ok(Answer::pass().note(&in_hand));
         }
-        Ok(Answer::refuse(format!("{}\n{in_hand}{}", message(&found), exclude_footer(CHECK_ID, &call.transcript()))))
+        Ok(Answer::refuse(format!("{found}\n{in_hand}{}", exclude_footer(CHECK_ID, &call.transcript()))))
     }
 }

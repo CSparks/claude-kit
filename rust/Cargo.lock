@@ -667,6 +667,7 @@ name = "hook-framework-drift-stop"
 version = "0.1.0"
 dependencies = [
  "hook-core",
+ "hook-file-rules",
  "hook-parity",
  "hook-reply-rules",
  "hook-session-rules",
@@ -674,6 +675,7 @@ dependencies = [
  "kit-broker",
  "kit-store",
  "serde_json",
+ "tree-changes",
 ]
 
 [[package]]

@@ -12,6 +12,8 @@ kit-base.workspace = true
 kit-broker.workspace = true
 kit-store.workspace = true
 serde_json.workspace = true
+tree-changes = { path = "../tree-changes" }
+hook-file-rules = { path = "../hook-file-rules" }
 
 [dev-dependencies]
 hook-parity = { path = "../hook-parity" }
