@@ -99,6 +99,15 @@ fn in_relative_clause(sentence: &str, at: usize) -> bool {
         .is_some_and(|lead| !NOT_A_NOUN.contains(&lead[1].to_lowercase().as_str()))
 }
 
+/// "An agent ran the suites without your approval" reports a past act: the clause before "without" holds a past-tense
+/// verb and nothing that makes it open (a modal or a negation).
+fn past_act_without_him(sentence: &str, at: usize) -> bool {
+    let Some(before) = sentence[..at].trim_end().strip_suffix("without") else { return false };
+    let clause = before.rsplit([';', ':']).next().unwrap_or(before);
+    pattern!(r"(?i)\b(?:\w{2,}ed|ran|did|went|made|took|began|sent|built|wrote|put|set|cut|left)\b").is_match(clause)
+        && !pattern!(r"(?i)\b(?:can|could|will|would|should|shall|may|might|must|cannot|not)\b|n't\b").is_match(clause)
+}
+
 /// "If it still says 18%, tell me and I'll check" reports back on a check he may run.
 fn conditional_report(sentence: &str) -> bool {
     lookaround!(r"(?i)^if (?!you\b).*\bI'll\b").is_match(sentence).unwrap_or(false)
@@ -110,7 +119,7 @@ fn live<'a>((re, kind): &Phrase, sentence: &'a str) -> Option<Match<'a>> {
         Kind::Addressed => re.captures(sentence)?.get(1)?,
         _ => re.find(sentence)?,
     };
-    if *kind == Kind::Need && in_relative_clause(sentence, found.start()) {
+    if *kind == Kind::Need && (in_relative_clause(sentence, found.start()) || past_act_without_him(sentence, found.start())) {
         return None;
     }
     if *kind == Kind::TellMe && conditional_report(sentence) {
