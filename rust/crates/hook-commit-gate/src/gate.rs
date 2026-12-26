@@ -284,6 +284,11 @@ impl Commit<'_> {
         if let Some(found) = self.repo_rules() {
             return Some(found);
         }
+        let untested = coverage::untested_changes(&self.repo, &self.changed, &self.cited, &|f| self.excluded("crate-test-coverage", f));
+        if let Some(warning) = untested {
+            self.notes.push_str(&warning);
+            self.notes.push('\n');
+        }
         let (clash, unavailable) = records::id_integrity(&self.repo, &self.changed);
         if let Some(why) = unavailable {
             self.notes.push_str(&say_once(self.repo.env, self.writer.session, &why).unwrap_or_default());
