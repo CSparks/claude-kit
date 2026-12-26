@@ -10,6 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use hook_session_rules::orphan_verify::Tail;
 use kit_base::iso_time::date_parse;
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::is_local;
 use serde_json::Value;
 
 const WRITE_TOOLS: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
@@ -53,7 +54,11 @@ fn writes_of(line: &str) -> (Option<i64>, Vec<(String, String)>) {
         let Some(path) = input["file_path"].as_str().or_else(|| input["notebook_path"].as_str()).filter(|p| !p.is_empty()) else { continue };
         let last_edit = input["edits"].as_array().and_then(|edits| edits.last()).map(|edit| &edit["new_string"]);
         let text = input["content"].as_str().or_else(|| input["new_string"].as_str()).or_else(|| last_edit.and_then(Value::as_str));
-        found.push((normal_path(path), text.unwrap_or("").to_string()));
+        // A path on another host is never looked at: asking about it would contact that host.
+        let file = normal_path(path);
+        if is_local(&file, Style::native()) {
+            found.push((file, text.unwrap_or("").to_string()));
+        }
     }
     (entry["timestamp"].as_str().and_then(|at| date_parse(at, 0)), found)
 }
@@ -131,14 +136,27 @@ mod tests {
         format!("{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"name\":\"Write\",\"input\":{{\"file_path\":\"{path}\",\"content\":\"x\"}}}}]}}}}\n")
     }
 
+    /// An absolute path on this machine starts here.
+    const DRIVE: &str = if cfg!(windows) { "D:" } else { "" };
+
+    /// Looking at such a path would make Windows contact the host.
+    #[test]
+    fn a_network_path_is_no_written_file() {
+        for path in ["//host/share/x.rs", "\\\\\\\\host\\\\share\\\\x.rs"] {
+            assert_eq!(writes_of(&line(path)).1, Vec::<(String, String)>::new(), "{path}");
+        }
+        assert_eq!(writes_of(&line(&format!("{DRIVE}/a/one.rs"))).1.len(), 1);
+    }
+
     #[test]
     fn a_transcript_rewritten_longer_is_read_from_its_start() {
         let temp = TempDir::new("drift-writes");
-        let file = temp.write("t.jsonl", &line("/a/one.rs"));
+        let [one, two, three] = ["one", "two", "three"].map(|name| format!("{DRIVE}/a/{name}.rs"));
+        let file = temp.write("t.jsonl", &line(&one));
         let written = |name: &str| file_writes(&file).contains_key(&normal_path(name));
-        assert!(written("/a/one.rs"));
-        temp.write("t.jsonl", &(line("/a/two.rs") + &line("/a/three.rs")));
-        assert!(written("/a/two.rs") && written("/a/three.rs") && !written("/a/one.rs"));
+        assert!(written(&one));
+        temp.write("t.jsonl", &(line(&two) + &line(&three)));
+        assert!(written(&two) && written(&three) && !written(&one));
     }
 }
 

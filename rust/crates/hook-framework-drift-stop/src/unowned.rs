@@ -73,13 +73,25 @@ struct Fresh {
     ran: BTreeMap<String, String>,
 }
 
-/// Reads transcripts and records only: git is asked about nothing already looked at.
-fn newly_let_go(call: &Call, transcript: &str, written: &Writes) -> Fresh {
+/// The registered framework checkouts a file was written under.
+fn checkouts_written(call: &Call, written: &Writes) -> Vec<String> {
+    let frameworks = load_frameworks(&jspath::join(Style::native(), &[&call.kit_root, "frameworks"]));
+    let registry = read_registry(&registry_path(&call.env));
+    registered_checkouts_of(&frameworks, &registry, written.keys()).into_iter().map(|checkout| checkout.path).collect()
+}
+
+/// `path`, in its normal form, lies in the checkout.
+fn under(path: &str, checkout: &str) -> bool {
+    path.strip_prefix(&normal_path(checkout)).is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Reads transcripts and records only, for files under `checkouts`: git is asked about nothing already looked at.
+fn newly_let_go(call: &Call, transcript: &str, written: &Writes, checkouts: &[String]) -> Fresh {
     let project = project_root(field(call, "cwd"));
     let mut agents = Agents::new(transcript, &project, call.clock.now_ms).holding(told_to_hold(transcript));
     let mut by_writers: BTreeMap<String, Vec<&String>> = BTreeMap::new();
     let mut fresh = Fresh::default();
-    for (path, write) in written {
+    for (path, write) in written.iter().filter(|(path, _)| checkouts.iter().any(|checkout| under(path, checkout))) {
         if write.writers.contains(MAIN_THREAD) || write.writers.is_empty() || agents.holder(write, "", path).is_some() {
             continue;
         }
@@ -104,24 +116,22 @@ fn newly_let_go(call: &Call, transcript: &str, written: &Writes) -> Fresh {
 
 /// A line per agent and checkout for those of `fresh` that git holds as uncommitted, and whether every checkout was read
 /// in time.
-fn uncommitted_of(call: &Call, fresh: &Fresh) -> (Vec<String>, bool) {
-    let frameworks = load_frameworks(&jspath::join(Style::native(), &[&call.kit_root, "frameworks"]));
-    let registry = read_registry(&registry_path(&call.env));
+fn uncommitted_of(call: &Call, fresh: &Fresh, checkouts: &[String]) -> (Vec<String>, bool) {
     let host = Host { env: &call.env, kit_root: &call.kit_root };
     let mut lines = Vec::new();
-    for checkout in registered_checkouts_of(&frameworks, &registry, fresh.paths.iter().map(|(path, _)| path)) {
+    for checkout in checkouts.iter().filter(|checkout| fresh.paths.iter().any(|(path, _)| under(path, checkout))) {
         if call.time_is_up() {
             return (lines, false);
         }
-        let drift = read_drift(&checkout.path, host);
+        let drift = read_drift(checkout, host);
         let mut left: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for relative in drift.tracked_edits.iter().chain(&drift.untracked) {
-            let file = normal_path(&jspath::join(Style::native(), &[&checkout.path, relative]));
+            let file = normal_path(&jspath::join(Style::native(), &[checkout, relative]));
             if let Some((_, who)) = fresh.paths.iter().find(|(path, _)| *path == file) {
                 left.entry(who).or_default().push(relative);
             }
         }
-        let path = checkout.path.replace('\\', "/");
+        let path = checkout.replace('\\', "/");
         lines.extend(left.into_iter().map(|(who, files)| {
             let ran = fresh.ran.get(who).map(|ran| format!(" ({ran})")).unwrap_or_default();
             format!("  agent {who}, {} file(s) in {path}: {}{ran}", files.len(), files.join(", "))
@@ -140,11 +150,12 @@ pub fn unowned_notice(call: &Call) -> Option<String> {
     if !agent_writes(&written) {
         return None;
     }
-    let fresh = newly_let_go(call, transcript, &written);
+    let checkouts = checkouts_written(call, &written);
+    let fresh = newly_let_go(call, transcript, &written, &checkouts);
     if fresh.paths.is_empty() {
         return None;
     }
-    let (lines, all_read) = uncommitted_of(call, &fresh);
+    let (lines, all_read) = uncommitted_of(call, &fresh, &checkouts);
     if all_read {
         for (scope, listed) in &fresh.seen {
             first_sighting(scope, listed, &call.env);
