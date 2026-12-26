@@ -12,6 +12,7 @@
 
 mod advice;
 mod agent_loaded;
+mod asset_brief;
 mod compile_state;
 mod facts;
 mod handoff_due;

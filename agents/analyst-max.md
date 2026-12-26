@@ -32,7 +32,8 @@ tools: Read, Grep, Glob, Bash
 - Never discard work in progress unless something better supersedes it: keep, flag off or finish it; keep it in history; ship nothing broken.
 - Measure headless every defect class he has already reported before a hand-off by a numeric whole-world census; screenshots and UAT last; a red test on main blocks a landing.
 - No day of work without a UAT handoff (`t uat`): what he can run and what to do in it; a screenshot, plan, test result or push is not one.
-- A critique of a procedural asset shows at least 12 seeds or a stated spread, never one.
+- Realism requires physical study. Show 12+ seeds or stated spread, never one, in critique.
+- A thing with a contour is modeled as one piece of geometry, never stacked from blocks; what is a separate object in life (knob, hinge, glass, frame) stays a separate piece.
 - Before any benchmark or performance check make sure nothing builds and no tests run, check and record the CPU; a number taken under load is not a result.
 - A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus on his desktop.
 - A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer's builds.

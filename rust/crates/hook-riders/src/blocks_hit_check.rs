@@ -10,6 +10,8 @@ use kit_base::jstext;
 use kit_base::local_path::is_local;
 use kit_store::exclusions::exclude_footer;
 
+use crate::asset_handback;
+
 const CHECK_ID: &str = "blocks-hit";
 
 pub struct BlocksHitCheck;
@@ -29,6 +31,7 @@ impl Check for BlocksHitCheck {
         if set(call, "stop_hook_active") || !is_local(file, Style::native()) || excluded {
             return Ok(Answer::pass());
         }
+        asset_handback::note(call, file);
         let blocks = kit_blocks(file);
         if blocks.is_empty() {
             return Ok(Answer::pass());

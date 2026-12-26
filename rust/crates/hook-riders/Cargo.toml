@@ -12,6 +12,7 @@ hook-session-rules = { path = "../hook-session-rules" }
 kit-base.workspace = true
 kit-broker.workspace = true
 kit-store.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

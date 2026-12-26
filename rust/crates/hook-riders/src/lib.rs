@@ -6,6 +6,7 @@ use hook_reply_rules::stop::turn_store;
 use serde_json::Value;
 
 mod asked_capture;
+mod asset_handback;
 mod blocks_hit_check;
 mod capability_stale_notice;
 mod check_fault_notice;

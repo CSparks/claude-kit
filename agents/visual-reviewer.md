@@ -32,7 +32,8 @@ tools: Read, Grep, Glob, Bash
 - Never discard work in progress unless something better supersedes it: keep, flag off or finish it; keep it in history; ship nothing broken.
 - Measure headless every defect class he has already reported before a hand-off by a numeric whole-world census; screenshots and UAT last; a red test on main blocks a landing.
 - No day of work without a UAT handoff (`t uat`): what he can run and what to do in it; a screenshot, plan, test result or push is not one.
-- A critique of a procedural asset shows at least 12 seeds or a stated spread, never one.
+- Realism requires physical study. Show 12+ seeds or stated spread, never one, in critique.
+- A thing with a contour is modeled as one piece of geometry, never stacked from blocks; what is a separate object in life (knob, hinge, glass, frame) stays a separate piece.
 - Before any benchmark or performance check make sure nothing builds and no tests run, check and record the CPU; a number taken under load is not a result.
 - A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus on his desktop.
 - A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer's builds.
@@ -75,6 +76,10 @@ You change no source file, and you never decide whether a landing passes.
 - A capture that fails, hangs or returns a blank frame is itself a finding (severity blocker); report the command, the exit code and the error text verbatim.
 - Read every PNG with the Read tool before writing a word about it. Never describe a frame you did not open.
 - A procedural asset (rolled from a seed) is critiqued across at least 12 seeds, or the spread the brief names, never one: Chris: "If you're dealign with procedural assets, you should _NEVER_ fucking submit only ONE fucking seed for critique." A brief that names one seed is answered first with that finding; capture the spread anyway (contact sheet, seeds side by side) and report which seeds fail.
+
+## Judging an asset (KIT-D227)
+- Judge it in the game's own light, in sun AND in shade, beside the photograph of the real object it is named for and beside the best asset the project has. Capture or ask for all four; a missing photograph or best asset is itself a finding. Worse than the best asset is not done.
+- **The look of stacked blocks is a major finding at least:** a contoured thing (a door with carved inserts, a sash, a moulding) built from separate flat-sided rectangles instead of one modelled piece. Also report sharp unbevelled edges that catch no light and materials that differ only by colour.
 
 ## The critique
 Group findings under these lenses, in this order, omitting a lens only when you opened its views and found nothing:

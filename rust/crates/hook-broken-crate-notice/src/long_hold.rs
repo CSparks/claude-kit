@@ -1,5 +1,6 @@
 //! The long-hold notices of a session (scripts/broker/long-hold-notice.mjs writes them): a build past 5 minutes that
-//! others wait for. The session's main thread is told each one once, so it can decide; nothing is stopped.
+//! others wait for. The session's main thread is told each one once, so it can decide; nothing is stopped. An asset
+//! hand-back that lacks the method's lines is left in the same folder (hook-riders asset_handback).
 
 use std::fs;
 
@@ -10,6 +11,8 @@ use kit_broker::slots::build_slot_dir::slot_dir;
 const DIR_NAME: &str = "long-hold-notices";
 const PENDING: &str = ".notice";
 const TOLD: &str = "told";
+/// How a notice about a build hold is named; any other notice of the folder is told as it is.
+const HOLD: &str = "slot-";
 
 /// Whether the hold in `file` still keeps others out: its build is not over, and not in its test run.
 fn holds_folder(file: &str) -> bool {
@@ -31,7 +34,7 @@ pub(crate) fn take(env: &Env, session: &str) -> Option<String> {
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let hold = name.strip_prefix(&prefix)?.strip_suffix(PENDING)?;
-            if !holds_folder(&join(Style::native(), &[&slots, hold])) {
+            if hold.starts_with(HOLD) && !holds_folder(&join(Style::native(), &[&slots, hold])) {
                 let _ = fs::remove_file(entry.path());
                 return None;
             }

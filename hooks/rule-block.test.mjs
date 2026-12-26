@@ -13,7 +13,7 @@ import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const BLOCK_MAX_CHARS = 6200;
+const BLOCK_MAX_CHARS = 6400;
 const REQUIRED = [
   /A problem solved in one game becomes a rapid-game framework rule.*where measurable, a gate/,
   /analysis, review or audit brief sets no word limit.*whole, never condensed.*goes to a file with every finding stated.*short replies govern conversation only/,
@@ -32,7 +32,8 @@ const REQUIRED = [
   /summary defines each term of art a question uses with a project example.*states each option's effect and cost.*no option bundles several decisions unless the summary explains each/,
   /Each question names what is decided, each option its effect on a real example.*commentary-only summary is a process failure/,
   /No day of work without a UAT handoff \(`t uat`\).*screenshot, plan, test result or push is not one/,
-  /critique of a procedural asset shows at least 12 seeds or a stated spread, never one/,
+  /Realism requires physical study. Show 12\+ seeds or stated spread, never one, in critique/,
+  /thing with a contour is modeled as one piece of geometry, never stacked from blocks.*separate object in life.*stays a separate piece/,
   /gate block is a process failure until its cause is fixed at the system level.*dispatch the kit agent.*retry or a known ticket number is not a fix/,
   /closing reply answers his last question in its first line.*no headings, rollups or commit lists.*short by default, longer when the content needs it/,
   /Any hook block: say first which it was \(process failure, kit bug, known kit bug in progress, gate too strict.*record it\)/,

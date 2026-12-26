@@ -64,6 +64,29 @@ mod tests {
     }
 
     #[test]
+    fn an_asset_brief_that_names_no_real_object_is_told_so_and_not_refused() {
+        use crate::advice::brief_notes;
+        let told = |kind: &str, prompt: &str| {
+            let temp = TempDir::new("asset-brief");
+            temp.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+            let root = temp.path("repo");
+            let input = json!({ "subagent_type": kind, "prompt": prompt });
+            let call = TestCall::new(json!({ "hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": "S1", "cwd": root, "tool_input": input }))
+                .cwd(&root)
+                .env("HOME", &temp.path("home"))
+                .env("USERPROFILE", &temp.path("home"))
+                .build();
+            let facts = Facts::new(&call, &root, &input, true, prompt);
+            brief_notes(&facts, &mut Report::default()).join("\n")
+        };
+        let asset = "claude-kit:game-asset-artist";
+        assert!(told(asset, "make a door").contains("asset-brief"));
+        assert!(told("general-purpose", "[job: asset] make a door").contains("asset-brief"));
+        assert!(!told(asset, "[real-object: 1950s five-panel fir door] make it").contains("asset-brief"));
+        assert!(!told("claude-kit:implementer", "fix the lap counter").contains("asset-brief"));
+    }
+
+    #[test]
     fn a_writer_dispatched_near_the_limit_is_shown_the_hours_left_and_nothing_is_refused() {
         let near = shown(21, "build the lap counter");
         assert!(near.contains("3 h left") && near.contains("Which running piece") && near.contains("refusal: None"), "{near}");

@@ -32,4 +32,6 @@ fn the_main_thread_of_the_session_is_told_once() {
     assert!(!answer.is_refusal(), "a notice blocks nothing");
     assert!(format!("{answer:?}").contains("a build has held its folder"), "{answer:?}");
     assert!(!told(&slots, "S1", "").contains("held"), "once");
+    slots.write("long-hold-notices/S1--asset-a1.notice", "an asset hand-back lacks its lines\n");
+    assert!(told(&slots, "S1", "").contains("lacks its lines"), "a notice about no hold is told as it is");
 }

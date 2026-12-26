@@ -8,6 +8,7 @@ use kit_store::tickets::agent_roster::{read_agents, AGENT_ROSTER_TAIL};
 use tree_changes::turns_of;
 
 use crate::agent_loaded::{unloaded_agent_warning, AGENT_LOADED_CHECK};
+use crate::asset_brief::{asset_brief_warning, ASSET_BRIEF_CHECK};
 use crate::compile_state::compile_state_warning;
 use crate::facts::{Facts, Report};
 use crate::handoff_due::handoff_due_line;
@@ -34,6 +35,7 @@ pub(crate) fn brief_notes(facts: &Facts, report: &mut Report) -> Vec<String> {
         stop_condition_warning(facts.prompt),
         unless_excluded(WRITER_ENV_CHECK, &|| writer_env_warning(facts.prompt)),
         unless_excluded(OWED_EDIT_CHECK, &|| owed_edit_warning(facts.prompt)),
+        unless_excluded(ASSET_BRIEF_CHECK, &|| asset_brief_warning(facts)),
     ]
     .into_iter()
     .flatten()
