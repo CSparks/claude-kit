@@ -1,5 +1,5 @@
 //! What git is asked about a file another session's ledger holds: nothing for the agent's own claim carried into a
-//! new session, and once per commit for another writer's committed change.
+//! new session while HEAD is where the claim was made, and once per HEAD after it moves.
 
 use hook_core::testing::{TempDir, TestCall, TEST_NOW_MS};
 use hook_core::Budget;
@@ -62,8 +62,16 @@ fn edit(temp: &TempDir, repo: &str, file: &str, starts: u32) {
 }
 
 #[test]
-fn an_agent_resumed_in_a_new_session_edits_its_own_uncommitted_file_and_starts_nothing() {
+fn an_agents_own_claim_from_an_earlier_session_starts_nothing_while_head_stands() {
     let (temp, repo, file) = written("holder-beat-own-claim", AGENT);
+    edit(&temp, &repo, &file, 0);
+}
+
+#[test]
+fn an_agents_own_claim_is_asked_about_once_after_head_moves() {
+    let (temp, repo, file) = written("holder-beat-own-moved", AGENT);
+    git(&repo, &["commit", "-qm", "two", "--allow-empty"]);
+    edit(&temp, &repo, &file, 1);
     edit(&temp, &repo, &file, 0);
 }
 

@@ -1,5 +1,6 @@
 //! The claims of other live sessions that still stand (hooks/lib/live-claims.mjs).
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -18,7 +19,11 @@ pub fn overlapping_holders(query: &OverlapQuery, agent: &str, content_hash: Cont
     let OverlapQuery { holders, turns, tree, now_ms, env, .. } = *query;
     let mut found = Vec::new();
     // An agent's own standing claim, made under any session id, voids another session's hold.
-    let own = |file: &str| own_standing_claim(holders, tree, agent, file, now_ms, env);
+    let claimants = OnceCell::new();
+    let own = |file: &str| {
+        let claimants = claimants.get_or_init(|| holders.live_claimants(tree, now_ms, false).unwrap_or_default());
+        own_standing_claim(claimants, tree, agent, file, env)
+    };
     for Overlap { holder, files } in session_overlap::overlapping_holders_but(query, &own)? {
         let session = holder.get("session").and_then(Value::as_str).unwrap_or("").to_string();
         let heads = session_write_heads(turns, tree, &session);

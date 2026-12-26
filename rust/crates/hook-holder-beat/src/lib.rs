@@ -3,8 +3,8 @@
 //! cargo build of another writer compiling its crate. A passing edit beats the session's hold and claims the file.
 //! It runs on every edit outside the work store; a file in no repo leaves first.
 //!
-//! It starts nothing for the writer's own files. Git runs only for a file another writer holds: once per commit to learn
-//! whether that write was committed, and to see whether a write not yet committed is still there.
+//! It starts nothing for a file no other session or agent has recorded. For a recorded one git runs once per new HEAD to
+//! learn whether that write was committed, and to see whether a write not yet committed is still there.
 
 mod batch_continue;
 

@@ -27,11 +27,10 @@ pub fn same_writer(claimant: &Entry, session: &str, agent: &str) -> bool {
 }
 
 /// Does this subagent itself hold an uncommitted claim on `rel`, under any session id.
-pub fn own_standing_claim(holders: &Holders, tree: &str, agent: &str, rel: &str, now_ms: i64, env: &Env) -> bool {
+pub fn own_standing_claim(claimants: &[Entry], tree: &str, agent: &str, rel: &str, env: &Env) -> bool {
     if agent.is_empty() {
         return false;
     }
-    let claimants = holders.live_claimants(tree, now_ms, false).unwrap_or_default();
     claimants.iter().filter(|c| text(c, "agent") == agent).any(|c| claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env)))
 }
 
