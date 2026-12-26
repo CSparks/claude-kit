@@ -13,7 +13,7 @@ use kit_store::cache::{project_documents, project_items, say_once, Query, Unavai
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::questions::orphan_shells::{nag_text, orphan_shells, project_slug, OrphanQuery, ORPHAN_AGE_MIN};
 use kit_store::questions::question_asks::asked_entries;
-use kit_store::questions::uat_day::{note_activity, stop_check, UAT_CHECK};
+use kit_store::questions::uat_day::{note_activity, stop_check, uat_root, UAT_CHECK};
 use kit_store::session::session_mtime_ms;
 
 use crate::{landings, rulings, wiring, Store};
@@ -77,7 +77,53 @@ fn anchor_nudge(call: &Call, root: &str, turn_start_ms: i64, touched_ms: f64, no
     ))
 }
 
-fn uat(call: &Call, root: &str, turn: &Turn) -> String {
+#[cfg(test)]
+mod tests {
+    use hook_core::testing::{TempDir, TestCall};
+    use kit_base::exec::git_try;
+    use kit_store::questions::uat_day::uat_log;
+    use serde_json::json;
+
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000_000;
+    const OVER_A_DAY_MS: i64 = 90_000_000;
+
+    #[test]
+    fn a_stop_in_the_framework_submodule_is_answered_by_the_projects_handoffs() {
+        let temp = TempDir::new("uat-submodule");
+        let (game, framework) = (temp.path("game"), temp.path("game/fw"));
+        temp.write("game/.ai/config.yml", "");
+        temp.write("game/fw/.ai/config.yml", "");
+        let call = TestCall::new(json!({ "hook_event_name": "Stop", "session_id": "S1", "last_assistant_message": "done" }))
+            .cwd(&framework)
+            .env("CLAUDE_KIT_TURN_STATE", &temp.path("state"))
+            .env("CLAUDE_PROJECT_DIR", "")
+            .now_ms(NOW)
+            .build();
+        for (dir, args) in [
+            (&temp.path(""), &["init", "-q", "game"][..]),
+            (&game, &["init", "-q", "fw"]),
+            (&framework, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"]),
+            (&game, &["add", "fw"]),
+        ] {
+            assert!(git_try(args, dir, &call.env).ok, "{args:?}");
+        }
+        // More than a day of work counted in each store, and no handoff in either.
+        for root in [uat_root(&framework, &call.env), framework.clone()] {
+            let state = json!({ "handoffAt": "", "workMs": OVER_A_DAY_MS, "firstMs": 0, "lastBeatMs": NOW });
+            turn_store(&call).write(&root, &state, "uat-day");
+        }
+        let turn = Turn::default();
+        assert!(uat(&call, &framework, &turn).contains("UAT HANDOFF OVERDUE"));
+        std::fs::write(uat_log(&uat_root(&framework, &call.env)), "{\"at\":\"2026-01-01T00:00:00.000Z\",\"run\":\"x\",\"do\":\"y\"}\n").expect("a record");
+        assert_eq!(uat(&call, &framework, &turn), "");
+    }
+}
+
+/// Counted and checked for the project the session works in, whose handoffs a submodule's own store does not hold.
+fn uat(call: &Call, store_root: &str, turn: &Turn) -> String {
+    let root = &uat_root(store_root, &call.env);
     if path_excluded(root, UAT_CHECK, root) {
         return String::new();
     }
