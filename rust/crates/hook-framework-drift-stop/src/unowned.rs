@@ -6,10 +6,15 @@ use std::sync::LazyLock;
 
 use hook_core::Call;
 use hook_reply_rules::stop::{field, session};
+use hook_session_rules::framework_drift::discover::registered_checkouts_of;
+use hook_session_rules::framework_drift::state::read_drift;
+use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::paths::project_root;
 use kit_store::frameworks::block_once::first_sighting;
+use kit_store::frameworks::frameworks::load_frameworks;
+use kit_store::registry::{read_registry, registry_path};
 use regex::Regex;
 use serde_json::Value;
 
@@ -58,6 +63,54 @@ pub fn may_have_unowned(call: &Call) -> bool {
     is_local(transcript, Style::native()) && agent_writes(&session_writes(transcript))
 }
 
+/// Each written path (normal form) whose writers are all let-go agents, under their ids, for every set of writers whose
+/// files were not looked at before. Reads transcripts and records only: git is asked about nothing already looked at.
+fn newly_let_go(call: &Call, transcript: &str, written: &Writes) -> Vec<(String, String)> {
+    let mut agents = Agents::new(transcript, &project_root(field(call, "cwd")), call.clock.now_ms).holding(told_to_hold(transcript));
+    let mut by_writers: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for (path, write) in written {
+        if write.writers.contains(MAIN_THREAD) || write.writers.is_empty() || agents.holder(write, "").is_some() {
+            continue;
+        }
+        let who: Vec<String> = write.writers.iter().map(|agent| agent.chars().take(ID_SHOWN).collect()).collect();
+        by_writers.entry(who.join(", ")).or_default().push(path);
+    }
+    let mut fresh = Vec::new();
+    for (who, mut paths) in by_writers {
+        paths.sort_unstable();
+        let listed: String = paths.iter().map(|path| format!("{path}\n")).collect();
+        let scope: String = format!("unowned-{}-{who}", session(call)).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        if first_sighting(&scope, &listed, &call.env) {
+            fresh.extend(paths.into_iter().map(|path| (path.clone(), who.clone())));
+        }
+    }
+    fresh
+}
+
+/// A line per agent and checkout for those of `fresh` that git holds as uncommitted: one status of each checkout.
+fn uncommitted_of(call: &Call, fresh: &[(String, String)]) -> Vec<String> {
+    let frameworks = load_frameworks(&jspath::join(Style::native(), &[&call.kit_root, "frameworks"]));
+    let registry = read_registry(&registry_path(&call.env));
+    let host = Host { env: &call.env, kit_root: &call.kit_root };
+    let mut lines = Vec::new();
+    for checkout in registered_checkouts_of(&frameworks, &registry, fresh.iter().map(|(path, _)| path)) {
+        if call.time_is_up() {
+            break;
+        }
+        let drift = read_drift(&checkout.path, host);
+        let mut left: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for relative in drift.tracked_edits.iter().chain(&drift.untracked) {
+            let file = normal_path(&jspath::join(Style::native(), &[&checkout.path, relative]));
+            if let Some((_, who)) = fresh.iter().find(|(path, _)| *path == file) {
+                left.entry(who).or_default().push(relative);
+            }
+        }
+        let path = checkout.path.replace('\\', "/");
+        lines.extend(left.into_iter().map(|(who, files)| format!("  agent {who}, {} file(s) in {path}: {}", files.len(), files.join(", "))));
+    }
+    lines
+}
+
 /// The notice for the main thread, None when every uncommitted framework file has an owner or was already named.
 pub fn unowned_notice(call: &Call) -> Option<String> {
     let transcript = field(call, "transcript_path");
@@ -68,24 +121,11 @@ pub fn unowned_notice(call: &Call) -> Option<String> {
     if !agent_writes(&written) {
         return None;
     }
-    let mut agents = Agents::new(transcript, &project_root(field(call, "cwd")), call.clock.now_ms).holding(told_to_hold(transcript));
-    let mut left: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-    for one in crate::unfinished(call, &written, &mut agents) {
-        for relative in one.uncommitted {
-            let file = normal_path(&jspath::join(Style::native(), &[&one.path, &relative]));
-            let Some(write) = written.get(&file).filter(|write| !write.writers.contains(MAIN_THREAD)) else { continue };
-            let who: Vec<String> = write.writers.iter().map(|agent| agent.chars().take(ID_SHOWN).collect()).collect();
-            left.entry((who.join(", "), one.path.replace('\\', "/"))).or_default().push(relative);
-        }
+    let fresh = newly_let_go(call, transcript, &written);
+    if fresh.is_empty() {
+        return None;
     }
-    let lines: Vec<String> = left
-        .into_iter()
-        .filter_map(|((who, checkout), files)| {
-            let scope: String = format!("unowned-{}-{who}-{checkout}", session(call)).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-            let named = files.join(", ");
-            first_sighting(&scope, &named, &call.env).then(|| format!("  agent {who}, {} file(s) in {checkout}: {named}", files.len()))
-        })
-        .collect();
+    let lines = uncommitted_of(call, &fresh);
     (!lines.is_empty()).then(|| {
         format!(
             "Framework files nobody holds (KIT-T2378): the agent that wrote them ended or was told to hold, and they are not committed.\n{}\nGive them to someone now: resume that agent to commit what compiles and passes, or dispatch another with these paths.",

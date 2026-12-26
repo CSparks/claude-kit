@@ -55,6 +55,17 @@ fn prompt(temp: &TempDir) -> Option<String> {
     unowned_notice(&call)
 }
 
+/// Git is asked per checkout, and about nothing already looked at: once named, a broken checkout is never read again.
+#[test]
+fn a_prompt_after_the_notice_asks_git_nothing() {
+    let temp = TempDir::new("unowned-quiet");
+    world(&temp, true);
+    assert!(prompt(&temp).is_some());
+    temp.write("rapid-game/.git/index", "damaged");
+    temp.write("registry.json", "not json");
+    assert_eq!(prompt(&temp), None);
+}
+
 fn send(to: &str, message: &str) -> String {
     assistant(json!([{ "type": "tool_use", "name": "SendMessage", "input": { "to": to, "message": message } }]))
 }
