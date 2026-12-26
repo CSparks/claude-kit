@@ -115,8 +115,8 @@ impl<T: ShellTree> Pending<'_, T> {
         Ok(self.tree.committed(self.root, rel)?.as_ref() != Some(&staged))
     }
 
-    /// The one release of a marked path: the working file is what a judged write left and the index holds that same
-    /// content, or there is neither.
+    /// The one release of a marked path: the working file and the index hold the same content, which a judged write left
+    /// or the last commit has, or there is neither.
     fn released(&self, rel: &str, flagged_at: Option<f64>) -> Result<bool, String> {
         let working = match std::fs::read(self.file(rel)) {
             Ok(bytes) => Some(bytes),
@@ -126,7 +126,9 @@ impl<T: ShellTree> Pending<'_, T> {
         Ok(match (working, self.tree.staged(self.root, rel)?) {
             (None, None) => true,
             (Some(bytes), Some(staged)) if is_blob_of(&staged, &bytes) => {
-                flagged_at.is_some_and(|at| self.confirmed_since(rel, at)) || holds_judged_content(self.turns, self.root, rel)
+                flagged_at.is_some_and(|at| self.confirmed_since(rel, at))
+                    || holds_judged_content(self.turns, self.root, rel)
+                    || self.tree.committed(self.root, rel)?.as_ref() == Some(&staged)
             }
             _ => false,
         })

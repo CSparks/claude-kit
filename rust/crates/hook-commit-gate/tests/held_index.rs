@@ -147,6 +147,43 @@ fn an_index_that_cannot_be_read_refuses_with_the_reason() {
     assert!(refused.contains("git could not say") && refused.contains("index"), "{refused}");
 }
 
+/// A marked file that is the last commit's, in the index and on disk, gives a commit nothing to carry.
+fn marked_and_committed() -> Repo {
+    let repo = Repo::new();
+    repo.write(FILE, "export const a = 2;\n");
+    repo.commit();
+    let turns = tree_changes::turns_of(&repo.event("PostToolUse", "S1", "x", ""));
+    add_hand_writes(&turns, &repo.root(), "S1", &[FILE.to_string()], 1, "call-A");
+    repo
+}
+
+#[test]
+fn a_marked_file_identical_to_the_last_commit_is_released() {
+    let repo = marked_and_committed();
+    repo.write(OTHER, "export const b = 1;\n");
+    edit(&repo, OTHER, "export const b = 1;\n");
+    repo.git(&["add", "--", OTHER]);
+    assert_eq!(held(&repo, COMMIT), "");
+}
+
+#[test]
+fn a_marked_file_with_an_uncommitted_change_stays_held() {
+    let changes: [(&str, fn(&Repo)); 3] = [
+        ("on disk", |repo| repo.write(FILE, "export const a = 3;\n")),
+        ("staged, disk as committed", |repo| {
+            repo.write(FILE, "export const a = 3;\n");
+            repo.git(&["add", "--", FILE]);
+            repo.write(FILE, "export const a = 2;\n");
+        }),
+        ("removed", |repo| repo.remove(FILE)),
+    ];
+    for (what, change) in changes {
+        let repo = marked_and_committed();
+        change(&repo);
+        assert!(held(&repo, COMMIT).contains(FILE), "{what}");
+    }
+}
+
 #[test]
 fn a_commit_with_no_marks_passes_as_before() {
     let repo = Repo::new();
