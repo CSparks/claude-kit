@@ -1,5 +1,5 @@
-//! The variables a shell line sets for itself. One surely reads as its value: named once, by a plain assignment before
-//! its use, holding one word with nothing left to work out. Any other stays as written.
+//! The variables a shell line sets for itself. One surely reads as its value: named once, by the assignment that is the
+//! whole command just before its use, holding one word with nothing left to work out. Any other stays as written.
 
 use std::collections::HashMap;
 
@@ -8,7 +8,7 @@ use crate::segments::{Segment, COMPUTED, LITERAL};
 /// Commands that can set any variable.
 const SETS_ANY: [&str; 3] = [".", "eval", "source"];
 /// Variables a value may start with: they name a folder and leave the rest of the word as it is.
-const FOLDERS: [&str; 4] = ["$HOME/", "${HOME}/", "$USERPROFILE/", "${USERPROFILE}/"];
+pub const FOLDERS: [&str; 4] = ["$HOME/", "${HOME}/", "$USERPROFILE/", "${USERPROFILE}/"];
 
 struct Held {
     value: String,
@@ -23,7 +23,7 @@ impl Variables {
     /// The value `word`, a whole `$NAME` or `${NAME}` read in segment `at`, surely holds.
     pub fn expanded(&self, word: &str, at: usize) -> Option<String> {
         let name = word.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')).or_else(|| word.strip_prefix('$'))?;
-        self.0.get(name).filter(|held| held.at < at).map(|held| held.value.clone())
+        self.0.get(name).filter(|held| held.at + 1 == at).map(|held| held.value.clone())
     }
 }
 
@@ -51,7 +51,8 @@ pub fn assigned(segments: &[Segment]) -> Variables {
         if segment.words.first().is_some_and(|lead| SETS_ANY.contains(&lead.as_str())) {
             return Variables::default();
         }
-        let plain = segment.words.iter().all(|word| name_of(word).is_some());
+        // Alone, and run by the shell the line runs in whatever came before it.
+        let plain = segment.words.len() == 1 && segment.targets.is_empty() && segment.sequenced;
         for word in &segment.words {
             match name_of(word) {
                 Some((name, value)) if plain && one_word(value) => {

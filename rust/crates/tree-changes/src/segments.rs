@@ -13,6 +13,8 @@ const ANSI: char = '$';
 pub struct Segment {
     pub words: Vec<String>,
     pub targets: Vec<String>,
+    /// The command starts the line or follows `;` or a newline, and no pipe, `||`, `&` or subshell ends it.
+    pub sequenced: bool,
 }
 
 #[derive(Default)]
@@ -38,11 +40,12 @@ impl Open {
         }
     }
 
-    fn end_segment(&mut self, out: &mut Vec<Segment>) {
+    /// Ends the command; `sequenced` when it stands in the line's own sequence on both sides.
+    fn end_segment(&mut self, out: &mut Vec<Segment>, sequenced: bool) {
         self.end_word();
         let segment = std::mem::take(&mut self.segment);
         if segment != Segment::default() {
-            out.push(segment);
+            out.push(Segment { sequenced, ..segment });
         }
     }
 }
@@ -90,6 +93,8 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
     let mut outer: Vec<Open> = Vec::new();
     let mut here = Open::default();
     let mut heredocs = Vec::new();
+    // What stood before the command being read: `;` for the line's start, a `;` or a newline.
+    let mut before = ';';
     let mut i = 0;
     while i < text.len() {
         let c = text[i];
@@ -136,15 +141,17 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
         }
         let closes = here.closer == Some(c) && here.quote.is_none();
         if closes {
-            here.end_segment(&mut out);
+            here.end_segment(&mut out, false);
             here = outer.pop().unwrap_or_default();
             here.push(COMPUTED);
+            before = '(';
             continue;
         }
         if (c == '$' && next == Some('(')) || (c == '`' && !powershell) {
             let closer = if c == '$' { ')' } else { '`' };
             i += usize::from(c == '$');
             outer.push(std::mem::replace(&mut here, Open { closer: Some(closer), ..Open::default() }));
+            before = '(';
             continue;
         }
         if here.quote == Some('"') {
@@ -157,7 +164,13 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
                 here.word.get_or_insert_with(String::new);
             }
             '\n' => {
-                here.end_segment(&mut out);
+                here.end_word();
+                // A newline after `&&`, `||` or a pipe goes on with that list.
+                let ends_one = here.segment != Segment::default();
+                here.end_segment(&mut out, before == ';');
+                if ends_one || !matches!(before, '&' | '|') {
+                    before = ';';
+                }
                 let ran;
                 (i, ran) = past_bodies(&text, i - 1, &mut heredocs);
                 if ran {
@@ -188,16 +201,20 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
                 here.target = true;
             }
             '&' if next == Some('>') => {}
-            ';' | '|' | '&' | '(' | ')' => here.end_segment(&mut out),
+            ';' | '|' | '&' | '(' | ')' => {
+                let goes_on = c == ';' || (c == '&' && text.get(i) == Some(&'&'));
+                here.end_segment(&mut out, goes_on && before == ';');
+                before = c;
+            }
             c if c.is_whitespace() => here.end_word(),
             c => here.push(c),
         }
     }
     while let Some(up) = outer.pop() {
-        here.end_segment(&mut out);
+        here.end_segment(&mut out, false);
         here = up;
     }
-    here.end_segment(&mut out);
+    here.end_segment(&mut out, before == ';');
     out
 }
 

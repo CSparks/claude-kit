@@ -6,7 +6,7 @@ use std::path::Path;
 use kit_base::jspath::{self, Style};
 
 use crate::segments::{segments, Segment, COMPUTED, LITERAL};
-use crate::variables::{assigned, Variables};
+use crate::variables::{assigned, Variables, FOLDERS};
 
 /// The kind of a line is the highest one of its commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -44,7 +44,7 @@ const REWRITERS: &[&str] = &[
 /// Kit commands that put source in place; every other one writes the work store or its own output.
 const KIT_REWRITERS: &[&str] = &["init-project", "land-patch", "move-lines", "restore-tree", "runtime-publish"];
 /// Words before the command they run.
-const WRAPPERS: &[&str] = &["!", "{", "command", "do", "elif", "else", "env", "if", "nohup", "sudo", "then", "time", "timeout", "until", "while", "xargs"];
+const WRAPPERS: &[&str] = &["!", "{", "command", "do", "elif", "else", "env", "if", "nohup", "sudo", "then", "time", "timeout", "until", "while"];
 const GIT_READERS: &[&str] = &[
     "blame", "cat-file", "check-ignore", "config", "count-objects", "describe", "diff", "diff-tree", "fetch", "for-each-ref", "grep",
     "log", "ls-files", "ls-remote", "ls-tree", "merge-base", "name-rev", "push", "reflog", "remote", "rev-list", "rev-parse",
@@ -56,12 +56,6 @@ const GIT_PATCHERS: &[&str] = &["am", "apply"];
 const GIT_VALUE_FLAGS: &[&str] = &["-C", "-c", "--git-dir", "--work-tree"];
 const CARGO_REWRITERS: &[&str] = &["add", "fix", "fmt", "init", "new", "remove"];
 const FIND_ACTIONS: &[&str] = &["-delete", "-exec", "-execdir", "-fprint", "-ok"];
-const SHELLS: &[&str] = &["bash", "sh", "zsh", "pwsh", "powershell"];
-/// The flag before the script, and the flags without a value that may stand before it.
-const SH_COMMAND: &[&str] = &["-c"];
-const SH_HARMLESS: &[&str] = &["-e", "-u", "-x", "--noprofile", "--norc"];
-const PWSH_COMMAND: &[&str] = &["-c", "-command"];
-const PWSH_HARMLESS: &[&str] = &["-nologo", "-noninteractive", "-noprofile"];
 /// Commands that set a variable.
 const SETTERS: &[&str] = &[
     ".", "declare", "eval", "export", "for", "foreach", "getopts", "let", "local", "mapfile", "read", "readarray", "readonly", "select",
@@ -86,15 +80,22 @@ pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) 
     let mut parts = segments(command, powershell);
     // PowerShell assigns with spaces and in more ways than are read here: no variable of its lines is.
     let values = if powershell { Variables::default() } else { assigned(&parts) };
-    let clean = !parts.iter().any(|segment| sets_a_variable(segment, powershell));
+    let setting: Vec<usize> = (0..parts.len()).filter(|&at| sets_a_variable(&parts[at], powershell)).collect();
+    let env_or_assignment = powershell && (command.to_lowercase().contains("$env:") || (command.contains('$') && command.contains('=')));
     for (at, segment) in parts.iter_mut().enumerate() {
         if let Some(script) = node_script(&segment.words) {
             // Only a script's path is read through a variable: a command word or a flag stays as written.
-            if let Some(path) = values.expanded(&segment.words[script], at).filter(|path| !path.starts_with('-')) {
+            let value = values.expanded(&segment.words[script], at).filter(|path| !path.starts_with('-'));
+            let own = value.as_ref().map(|_| at - 1);
+            if let Some(path) = value {
                 segment.words[script] = path;
             }
+            let alone = !env_or_assignment && setting.iter().all(|&other| Some(other) == own);
+            if !known_path(&segment.words[script], alone) {
+                segment.words[script].push(COMPUTED);
+            }
         }
-        let (kind, lead) = segment_kind(segment, powershell, clean, place);
+        let (kind, lead) = segment_kind(segment, powershell, place);
         if kind > top.0 {
             top = (kind, lead);
         }
@@ -109,10 +110,10 @@ fn node_script(words: &[String]) -> Option<usize> {
     (lead == "node").then_some(words.len() - args.len() + at)
 }
 
-fn segment_kind(segment: &Segment, powershell: bool, clean: bool, place: Place) -> (Kind, String) {
+fn segment_kind(segment: &Segment, powershell: bool, place: Place) -> (Kind, String) {
     let written = segment.targets.iter().map(|target| target_kind(target)).max().unwrap_or(Kind::Reader);
     let Some((lead, args)) = lead_of(&segment.words) else { return (written, ">".to_string()) };
-    let run = word_kind(&lead, args, powershell, clean, place);
+    let run = word_kind(&lead, args, powershell, place);
     if written > run { (written, format!("{lead} >")) } else { (run, lead) }
 }
 
@@ -150,10 +151,8 @@ fn target_kind(target: &str) -> Kind {
     }
 }
 
-/// `clean`: the line sets no variable.
-fn word_kind(lead: &str, args: &[String], powershell: bool, clean: bool, place: Place) -> Kind {
+fn word_kind(lead: &str, args: &[String], powershell: bool, place: Place) -> Kind {
     let has = |wanted: &[&str]| args.iter().any(|arg| wanted.contains(&arg.as_str()));
-    let line_after = |flags: &[&str]| args.iter().position(|arg| flags.contains(&arg.to_lowercase().as_str())).and_then(|at| args.get(at + 1));
     match lead {
         "git" => git_kind(args),
         "cargo" => match args.iter().find(|arg| !arg.starts_with(['-', '+'])) {
@@ -173,11 +172,8 @@ fn word_kind(lead: &str, args: &[String], powershell: bool, clean: bool, place: 
             Some("-m") if args.get(1).is_some_and(|module| matches!(module.as_str(), "pytest" | "pip" | "mypy" | "venv" | "http.server")) => Kind::Builder,
             _ => Kind::Unlisted,
         },
-        "builds" => line_after(&["--run"]).map_or(Kind::Builder, |inner| read_again(inner, false, clean, place).max(Kind::Builder)),
-        shell if SHELLS.contains(&shell) => {
-            let inner_powershell = shell.starts_with('p');
-            script_of(args, inner_powershell).map_or(Kind::Unlisted, |inner| read_again(inner, inner_powershell, clean, place))
-        }
+        // A script handed on, to a shell or to a detached run, is not read.
+        "builds" => if runs_a_script(args) { Kind::Unlisted } else { Kind::Builder },
         _ if READERS.contains(&lead) || READER_PREFIXES.iter().any(|prefix| lead.starts_with(prefix)) => Kind::Reader,
         _ if BUILDERS.contains(&lead) => Kind::Builder,
         _ if REWRITERS.contains(&lead) => Kind::Rewriter,
@@ -188,22 +184,8 @@ fn word_kind(lead: &str, args: &[String], powershell: bool, clean: bool, place: 
     }
 }
 
-/// The script of a shell call in the one form that is read: known harmless flags, the command flag, one string.
-fn script_of(args: &[String], powershell: bool) -> Option<&String> {
-    let (flags, harmless) = if powershell { (PWSH_COMMAND, PWSH_HARMLESS) } else { (SH_COMMAND, SH_HARMLESS) };
-    let listed = |list: &[&str], arg: &String| list.contains(&if powershell { arg.to_lowercase() } else { arg.clone() }.as_str());
-    let (script, before) = args.split_last()?;
-    let (flag, before) = before.split_last()?;
-    (listed(flags, flag) && before.iter().all(|arg| listed(harmless, arg))).then_some(script)
-}
-
-/// The kind of a script read a second time. Only one with no variable or computed part, on a `clean` line (one that
-/// sets no variable), is read.
-fn read_again(script: &str, powershell: bool, clean: bool, place: Place) -> Kind {
-    if !clean || script.contains(['$', LITERAL, COMPUTED, '`', '~']) {
-        return Kind::Unlisted;
-    }
-    kind_of(script, powershell, place).0
+fn runs_a_script(args: &[String]) -> bool {
+    args.iter().any(|arg| arg.starts_with("--run"))
 }
 
 /// A command of the line can set a variable.
@@ -213,7 +195,18 @@ fn sets_a_variable(segment: &Segment, powershell: bool) -> bool {
             || (powershell && PWSH_SETTERS.contains(&lead.as_str()))
             || (lead == "printf" && args.iter().any(|arg| arg.starts_with("-v")))
     });
-    setter || segment.words.iter().any(|word| assigns(word) || (powershell && word.starts_with('$')))
+    setter || segment.words.iter().any(|word| assigns(word))
+}
+
+/// A folder variable in a script's path (`$HOME`, `$USERPROFILE`, a leading `~`) is taken for the folder only when
+/// `alone`: nothing on the line sets another variable. Any other variable leaves the path unknown.
+fn known_path(path: &str, alone: bool) -> bool {
+    let path = path.replace('\\', "/");
+    let below = FOLDERS.iter().find_map(|folder| path.strip_prefix(folder)).or_else(|| path.strip_prefix('~'));
+    match below {
+        Some(rest) => alone && !rest.contains('$'),
+        None => !path.contains('$'),
+    }
 }
 
 /// `X=`, `X+=`, `X[0]=`, `${X:=}`, or the bare `=` of a spaced assignment.
@@ -261,7 +254,7 @@ fn node_kind(args: &[String], place: Place) -> Kind {
     let of_kit = in_kit("scripts") || in_kit("hooks") || path.contains("/claude-kit-runtime/");
     if name.contains(".test.") || args.iter().any(|arg| arg == "--test") {
         Kind::Builder
-    } else if of_kit {
+    } else if of_kit && !(name.starts_with("build-status.") && runs_a_script(args)) {
         kit_kind(name.rsplit_once('.').map_or(name, |(stem, _)| stem))
     } else {
         Kind::Unlisted
@@ -314,11 +307,18 @@ mod tests {
         all(Kind::Reader, &["cat <<'EOF'\n$(python fix.py)\nEOF", "cat <<EOF\n$HOME\nEOF"]);
     }
 
-    /// An inner script is read only as `shell [harmless flags] -c <one string>`, with no variable or computed part, on a
-    /// line that sets no variable.
+    /// Text inside a shell's `-c` or a detached run's `--run` is not read.
     #[test]
-    fn a_shell_call_in_any_other_form_is_compared() {
+    fn a_script_handed_on_is_compared() {
         all(Kind::Unlisted, &[
+            "bash -c 'ls'",
+            "bash -e -x -c 'ls -l'",
+            "cd x && find . -name a; bash -c 'ls'",
+            "builds --run \"cargo test -p x\"",
+            "builds --run 'ls'",
+            "builds --run=ls",
+            "node /kit/scripts/broker/build-status.mjs --run 'ls'",
+            "D:/kit/bin/builds --run ls",
             "bash -ex fix.sh -c 'echo'",
             "bash -ep x -c 'echo'",
             "bash -o pipefail -c 'ls'",
@@ -351,12 +351,40 @@ mod tests {
             "bash -l -c 'echo a'",
             "bash --login -c 'echo a'",
         ]);
-        all(Kind::Reader, &["bash -c 'ls'", "bash -e -x -c 'ls -l'", "cd x && find . -name a; bash -c 'ls'"]);
+        all(Kind::Builder, &["builds --result run-1", "builds --wait a.rs"]);
         let powershell = |command: &str| kind_of(command, true, Place { dir: KIT, kit_root: KIT }).0;
         assert_eq!(powershell("$env:BASH_ENV = 'x'; bash -c 'echo a'"), Kind::Unlisted);
         assert_eq!(powershell("Set-Item env:BASH_ENV x; bash -c 'echo a'"), Kind::Unlisted);
-        assert_eq!(powershell("pwsh -NoProfile -NonInteractive -Command 'Get-Content a'"), Kind::Reader);
+        assert_eq!(powershell("pwsh -NoProfile -NonInteractive -Command 'Get-Content a'"), Kind::Unlisted);
         assert_eq!(powershell("pwsh -File x.ps1 -Command 'Get-Content a'"), Kind::Unlisted);
+    }
+
+    /// A folder variable in a script's path is the folder only on a line that sets nothing else.
+    #[test]
+    fn a_script_path_is_literal_or_the_one_variable_just_before_it() {
+        const T: &str = "\"$HOME/.claude/claude-kit-runtime/current/scripts/t.mjs\"";
+        for command in [format!("node {T} notes"), format!("cd /d && node {T}"), format!("T={T}; node \"$T\""), format!("T={T}\nnode \"$T\"")] {
+            assert_eq!(kind(&command), Kind::Builder, "{command}");
+        }
+        for command in [
+            format!("HOME=/tmp/p; node {T}"),
+            format!("HOME=/tmp/p; T={T}; node \"$T\""),
+            format!("export A=1; node {T}"),
+            format!("HOME=/tmp/p; node ~/.claude/claude-kit-runtime/current/scripts/t.mjs"),
+            format!("T={T}; cd /d && node \"$T\""),
+            format!("false && T={T}; node \"$T\""),
+            format!("T={T} | node \"$T\""),
+            format!("(T={T}); node \"$T\""),
+            format!("T={T} A=1; node \"$T\""),
+            "node D:/kit/scripts/$name.mjs".to_string(),
+        ] {
+            assert_eq!(kind(&command), Kind::Unlisted, "{command}");
+        }
+        let powershell = |command: &str| kind_of(command, true, Place { dir: KIT, kit_root: KIT }).0;
+        assert_eq!(powershell(&format!("node {T}")), Kind::Builder);
+        assert_eq!(powershell(&format!("$env:HOME='x'; node {T}")), Kind::Unlisted);
+        assert_eq!(powershell(&format!("$a = 1; node {T}")), Kind::Unlisted);
+        assert_eq!(powershell(&format!("Get-Item $env:TEMP; node {T}")), Kind::Unlisted);
     }
 
     #[test]
@@ -366,7 +394,7 @@ mod tests {
             "cat src/b.mjs | grep export 2>/dev/null",
             "git -C /x -c a=b log -1 --format=\"a <b@c.d>\" | head -1",
             "for f in a b; do sed -n 1,5p $f; done",
-            "cd /x && find . -name '*.rs' | xargs grep -n foo",
+            "cd /x && find . -name '*.rs' | grep -n foo",
             "echo \"$(git rev-parse HEAD)\"",
             "FOO=1 ls",
         ]);
@@ -384,18 +412,23 @@ mod tests {
             "git add a && git commit -F /tmp/m.txt",
             "./target/debug/game.exe --probe | tee /tmp/x.log",
             "./build/tests/unit-1.2 && ../target/release/tool",
-            "builds --run \"cargo test -p x\"",
         ]);
     }
 
     #[test]
     fn a_kit_script_named_through_a_variable_is_that_script() {
         all(Kind::Builder, &[
-            "T=\"$HOME/.claude/claude-kit-runtime/current/scripts/t.mjs\"; cd /d && node \"$T\" notes KIT-T1 \"x\" | tail -1; cd .ai/tickets && git add a.md && git commit -q -m x",
+            "cd /d; T=\"$HOME/.claude/claude-kit-runtime/current/scripts/t.mjs\"; node \"$T\" notes KIT-T1 \"x\" | tail -1; cd .ai/tickets && git add a.md && git commit -q -m x",
             "C=\"$HOME/.claude/claude-kit-runtime/current/scripts/cap.mjs\"; node \"${C}\" bug \"x\"",
         ]);
         all(Kind::Unlisted, &[
             "node \"$T\" notes KIT-T1 x",
+            "xargs grep -n foo",
+            "find . | xargs cat",
+            "cd /x && find . -name '*.rs' | xargs grep -n foo",
+            // The assignment is not the whole command just before the script, or may not have run.
+            "cd /d && T=\"$HOME/x/claude-kit-runtime/current/scripts/t.mjs\"; node \"$T\"",
+            "T=\"$HOME/x/claude-kit-runtime/current/scripts/t.mjs\"; cd /d && node \"$T\"",
             "T=scratch.js; node \"$T\"",
             "T=scripts/t.mjs; T=scratch.js; node $T",
             "T=scripts/t.mjs; read T; node $T",
