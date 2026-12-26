@@ -25,7 +25,7 @@ import { checksOf, inWorkspace } from './narrow-check.mjs';
 import { pinnedConsumers } from './pin-scope.mjs';
 
 const SELECTORS = new Set(['--test', '--tests', '--lib', '--bin', '--bins', '--example', '--examples', '--doc', '--bench']);
-const TAKES_VALUE = new Set(['-p', '--package', '--features', '-F', '--profile', '-j', '--jobs', '--target', '--manifest-path', '--config', '-Z', '--exclude']);
+const TAKES_VALUE = new Set(['-p', '--package', '--features', '-F', '--profile', '-j', '--jobs', '--target', '--manifest-path', '--config', '-Z', '--exclude', '--color', '--message-format', '--format']);
 const TEST_SUBS = new Set(['test', 't']);
 const NAMED_TARGETS = new Set(['--test', '--bin', '--example', '--bench']);
 const LIBTEST_VALUE = new Set(['--test-threads', '--skip']);
@@ -51,11 +51,22 @@ function broadFilter(args) {
   return false;
 }
 
+// The library tests with no name, or a run filtered only by `--skip`, are a whole suite too (KIT-T2381).
+function namelessSuite(args) {
+  const end = args.findIndex((a) => /[<>|;&#]/.test(a));
+  const run = end === -1 ? args : args.slice(0, end);
+  if (run.includes('--no-run') || run.includes('--list')) return false;
+  const named = run.some((a) => NAMED_TARGETS.has(a));
+  const skips = run.some((a) => a === '--skip' || a.startsWith('--skip='));
+  if (!run.includes('--lib') && (named || !skips)) return false;
+  return !run.some((a, i) => !a.startsWith('-') && !NAMED_TARGETS.has(run[i - 1]) && !TAKES_VALUE.has(run[i - 1]) && !LIBTEST_VALUE.has(run[i - 1]));
+}
+
 function unfilteredTest(cmd) {
   const toks = String(cmd).trim().split(/\s+/);
   const ci = toks.indexOf('cargo');
   if (ci === -1 || !TEST_SUBS.has(toks[ci + 1])) return false;
-  if (broadFilter(toks.slice(ci + 2))) return true;
+  if (broadFilter(toks.slice(ci + 2)) || namelessSuite(toks.slice(ci + 2))) return true;
   for (let i = ci + 2; i < toks.length; i++) {
     const t = toks[i];
     if (t === '--') return toks.length === i + 1 || toks.slice(i + 1).every((a) => a.startsWith('-'));

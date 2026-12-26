@@ -41,6 +41,15 @@ test('suite-shaped: a test filter that matches nearly every name is a whole suit
   }
 });
 
+test('suite-shaped: library tests with no name and a run filtered only by --skip are a whole suite (KIT-T2381)', () => {
+  for (const cmd of ['cargo test -p x --lib', 'cargo test -p x --lib -- --nocapture', 'cargo test -p x --lib -- --skip layout', 'cargo test -p x -- --skip=layout', 'cargo test -p x --lib --test alpha', 'cargo test -p x --lib --color always 2>&1']) {
+    assert.ok(isSuiteShaped(cmd, []), cmd);
+  }
+  for (const cmd of ['cargo test -p x --lib -- --skip slow racing', 'cargo test -p x --test controls -- --skip slow', 'cargo test -p x --lib --no-run', 'cargo test -p x --lib racing 2>&1']) {
+    assert.ok(!isSuiteShaped(cmd, []), cmd);
+  }
+});
+
 // A fixture repo holding one crate, whose "cargo" commands log what they were asked to run.
 const crateFixture = (gate) => {
   const s = fixture();

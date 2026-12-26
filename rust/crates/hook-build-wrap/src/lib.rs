@@ -32,9 +32,9 @@ fn block_text(resend: &str) -> String {
     [format!("{HEAD} (KIT-D135, KIT-T1924)."), "Resend the call with this prefix already in place (nothing is rewritten for you):".into(), String::new(), resend.into(), String::new()].join("\n")
 }
 
-fn suite_text(filter: &str) -> String {
+fn suite_text(why: &str) -> String {
     format!(
-        "build-wrap: the test filter \"{filter}\" matches nearly every name, so this runs a whole suite (KIT-T2381).\nName the test or the test file you mean. A whole suite needs the maintainer's approval; with it, run the command without the filter.\n"
+        "build-wrap: {why}, so this runs a whole suite (KIT-T2381).\nName the tests or modules the change touches. A whole suite needs the maintainer's approval; with it, drop any near-empty filter and end the command with `# [tests-signoff: <his words>]` or `# [tests: periodic batch]`.\n"
     )
 }
 

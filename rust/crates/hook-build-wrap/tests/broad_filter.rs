@@ -38,6 +38,39 @@ fn a_named_filter_a_named_test_file_and_other_cargo_calls_pass() {
 }
 
 #[test]
+fn library_tests_with_no_name_and_a_run_filtered_only_by_skip_are_a_whole_suite() {
+    for command in [
+        "cargo test -p x --lib",
+        "cargo test -p x --lib -- --nocapture",
+        "cargo test -j 4 -p x --lib -- --test-threads 4 --skip layout",
+        "cargo test -p x --lib -- --skip layout",
+        "cargo test -p x -- --skip layout",
+        "cargo test -p x -- --skip=layout",
+        "cargo test -p x --lib --test controls",
+        "cargo test -p x --lib --message-format short 2>&1 | grep result",
+        "builds --run \"cargo test -p x --lib\" --out target/t.txt",
+    ] {
+        assert!(broad_filter(command, "bash").is_some(), "{command}");
+    }
+}
+
+#[test]
+fn a_name_beside_the_skip_a_compile_and_an_approved_run_pass() {
+    for command in [
+        "cargo test -p x --lib -- --skip slow racing",
+        "cargo test -p x --test controls -- --skip slow",
+        "cargo test -p x --lib --no-run",
+        "cargo test -p x --lib -- --list",
+        "cargo test -p x --lib # [tests-signoff: run the whole library]",
+        "cargo test -p x --lib # [tests: periodic batch]",
+    ] {
+        assert_eq!(broad_filter(command, "bash"), None, "{command}");
+    }
+    assert!(broad_filter("cargo test -p x --lib # [tests-signoff: ]", "bash").is_some(), "no words, no approval");
+    assert!(broad_filter("cargo test -p x _ # [tests: periodic batch]", "bash").is_some(), "a near-empty filter stays refused");
+}
+
+#[test]
 fn the_check_refuses_it_in_the_foreground_and_the_background() {
     let temp = TempDir::new("broad-filter");
     temp.write("repo/.ai/config.yml", "");
