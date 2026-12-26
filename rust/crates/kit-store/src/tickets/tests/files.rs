@@ -96,6 +96,10 @@ fn the_ledger_caps_one_path_and_keeps_the_others() {
     assert_eq!((busy.len(), busy[0]["h"].as_str()), (TOOL_WRITE_ENTRIES_MAX, Some("1")));
     assert_eq!(tool_write_entries(&turns, &root, "other").len(), 1);
     assert_eq!(tool_write_hashes(&turns, &root)["busy"].len(), TOOL_WRITE_ENTRIES_MAX + 1);
+    // A path the ledger's JSON escapes is still found, and another path's line that names it is not its own.
+    let odd = "a \"b\"\\\u{e9}.rs";
+    append_tool_write_entries(&turns, &root, &[json!({"p": odd, "h": "q"}), json!({"p": "else", "w": odd})]);
+    assert_eq!(tool_write_entries(&turns, &root, odd).len(), 1);
 }
 
 fn link(target: &str, at: &str) {

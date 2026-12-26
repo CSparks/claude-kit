@@ -125,10 +125,15 @@ impl TurnStore {
 
     /// The records of a record slot, oldest first; a torn or unreadable line is skipped.
     pub fn read_records(&self, root: &str, slot: &str) -> Vec<Value> {
+        self.read_records_containing(root, slot, "")
+    }
+
+    /// [`TurnStore::read_records`] of the lines that hold `needle`: a ledger runs to megabytes, and parsing is its cost.
+    pub fn read_records_containing(&self, root: &str, slot: &str, needle: &str) -> Vec<Value> {
         let Some(bytes) = self.records_path(false, root, slot).and_then(|p| fs::read(p).ok()) else {
             return Vec::new();
         };
-        String::from_utf8_lossy(&bytes).split('\n').filter_map(|line| serde_json::from_str(line).ok()).collect()
+        String::from_utf8_lossy(&bytes).split('\n').filter(|line| line.contains(needle)).filter_map(|line| serde_json::from_str(line).ok()).collect()
     }
 
     /// Every slot name of `root` starting with `prefix`, state and record files alike.

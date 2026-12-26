@@ -84,15 +84,20 @@ fn compiles(hold: &Value, path: &str) -> bool {
 
 /// Every live hold whose build is compiling `file`, whoever started it. `holds` stands in for the slot folder's.
 pub fn compiling_holds(file: &str, holds: Option<&[Value]>, at: HoldContext) -> io::Result<Vec<Value>> {
-    if !is_held_kind(file, at) {
+    let path = at.resolved(file);
+    if !is_build_input(&path) {
         return Ok(Vec::new());
     }
-    let path = at.resolved(file);
-    let live = match holds {
+    let mut live = match holds {
         Some(holds) => holds.to_vec(),
         None => live_holds(&slot_dir(at.env), at.now_ms)?,
     };
-    Ok(live.into_iter().filter(|h| compiles(h, &path)).collect())
+    live.retain(|h| compiles(h, &path));
+    // `unreachable` reads the whole crate, so it is asked only about a file a build holds.
+    if !live.is_empty() && (at.unreachable)(&path) {
+        live.clear();
+    }
+    Ok(live)
 }
 
 /// A writer that names a session but no agent is that session's own build and never refuses an agent of the session.

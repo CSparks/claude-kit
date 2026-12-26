@@ -161,7 +161,7 @@ impl Edit<'_> {
             return Ok(None);
         }
         let Some(hold) = hold else {
-            let earlier = if is_held_kind(&self.file, self.at()) { refused_earlier_in_batch(&self.file, writer, now, env)? } else { None };
+            let earlier = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|_| is_held_kind(&self.file, self.at()));
             return Ok(earlier.map(|earlier| Refused { text: batch_refusal_message(rel, &earlier, &self.footer(), writer, self.at()), session: false, build: None }));
         };
         if continues_landed_batch(&Batch { tree, file: &self.file, writer, hold: &hold, now_ms: now }, &self.turns, env) {
