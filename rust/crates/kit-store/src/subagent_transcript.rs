@@ -26,6 +26,8 @@ pub struct ClaudeDirs {
     temps: Vec<String>,
     /// The agent transcripts of every session by file name, listed at the first question and shared by one event.
     transcripts: Arc<OnceLock<HashMap<String, Vec<String>>>>,
+    /// The output folders with their links followed, shared the same way.
+    roots: Arc<OnceLock<Roots>>,
 }
 
 pub fn claude_home(env: &Env) -> ClaudeDirs {
@@ -39,7 +41,25 @@ pub fn claude_home(env: &Env) -> ClaudeDirs {
         temps.push("/tmp".into());
     }
     let transcripts = env.once("agent-transcripts", &home, |_| Arc::default());
-    ClaudeDirs { home, config: env.non_empty("CLAUDE_CONFIG_DIR").map(str::to_string), temps, transcripts }
+    let config = env.non_empty("CLAUDE_CONFIG_DIR").map(str::to_string);
+    let roots = env.once("agent-roots", &format!("{home}\0{config:?}\0{temps:?}"), |_| Arc::default());
+    ClaudeDirs { home, config, temps, transcripts, roots }
+}
+
+/// The folders agent output lives under, in the form paths are compared in: following their links costs more than the
+/// question they answer, so one event follows them once.
+#[derive(Debug, Default)]
+pub struct Roots {
+    homes: Vec<String>,
+    temps: Vec<String>,
+}
+
+fn roots_of(dirs: &ClaudeDirs) -> &Roots {
+    let resolved = |dir: &str| canonical(dir).trim_end_matches('/').to_string();
+    dirs.roots.get_or_init(|| Roots {
+        homes: std::iter::once(&dirs.home).chain(&dirs.config).map(|dir| resolved(dir)).collect(),
+        temps: dirs.temps.iter().map(|dir| resolved(dir)).collect(),
+    })
 }
 
 /// The output file or transcript a roster row or a hook payload names, when it is a local file where agent output
@@ -75,10 +95,10 @@ fn is_agent_output(path: &str, dirs: &ClaudeDirs) -> bool {
     if !is_local(&target, Style::native()) {
         return false;
     }
-    let under = |dir: &str| target.strip_prefix(canonical(dir).trim_end_matches('/')).and_then(|rest| rest.strip_prefix('/'));
-    under(&dirs.home).is_some()
-        || dirs.config.as_deref().is_some_and(|config| under(config).is_some())
-        ||dirs.temps.iter().any(|temp| under(temp).is_some_and(|rest| rest.split('/').next().is_some_and(|first| first.starts_with("claude"))))
+    let under = |dir: &str| target.strip_prefix(dir).and_then(|rest| rest.strip_prefix('/'));
+    let roots = roots_of(dirs);
+    roots.homes.iter().any(|home| under(home).is_some())
+        || roots.temps.iter().any(|temp| under(temp).is_some_and(|rest| rest.split('/').next().is_some_and(|first| first.starts_with("claude"))))
 }
 
 fn join(parts: &[&str]) -> String {

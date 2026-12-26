@@ -14,6 +14,8 @@ pub const BLOCKS_HIT_RULE: &str = "Your report's last line is exactly `Blocks hi
 
 const HANDBACK_TOOL: &str = "SubagentHandback";
 const FINISH_NOTICE: &str = "<task-notification>";
+/// The notice as a raw line holds it, however a writer escaped its brackets.
+const FINISH_NOTICE_NAME: &str = "task-notification";
 const LINE_SHOWN_UNITS: usize = 160;
 
 static BLOCKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)BLOCKED(?-u:\b)").expect("a fixed pattern"));
@@ -122,7 +124,7 @@ fn user_text(row: &Value) -> String {
 /// The stop ends a turn that only waits: the hand-back contract stands, no hand-back yet, and a background shell the
 /// agent started has no finish notice.
 pub fn waiting_turn(transcript: &str) -> bool {
-    let all = rows(transcript);
+    let all = rows_with(&[HANDBACK_TOOL, FINISH_NOTICE_NAME], transcript);
     if !of_type(&all, "user").any(|row| user_text(row).contains(HANDBACK_TOOL)) || of_type(&all, "assistant").flat_map(content_of).any(is_handback) {
         return false;
     }

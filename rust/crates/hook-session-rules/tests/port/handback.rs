@@ -212,6 +212,28 @@ fn a_ticket_archived_behind_the_database_leaves_the_others_judged() {
 }
 
 #[test]
+fn a_resumed_agent_still_writing_owes_nothing_for_its_run_or_its_handoff() {
+    let mut f = every_case();
+    // 1 has a run nobody picked up, 4 only its Handoff.
+    let resumed = [id(1), id(4)];
+    for row in f.rows.iter_mut().filter(|r| resumed.iter().any(|agent| r["id"] == *agent)) {
+        row["resumedAt"] = json!(at(5));
+    }
+    let before = f.reconcile(false);
+    assert!(before.iter().any(|i| i.agent == resumed[0]), "with no transcript written lately it is still open");
+    for agent in &resumed {
+        f.dir.write(&format!("home/projects/p/s/subagents/agent-{agent}.jsonl"), "{}\n");
+    }
+    f.env = {
+        let mut fresh = env_in(&f.dir);
+        fresh.set("CLAUDE_KIT_DB", f.env.get("CLAUDE_KIT_DB").expect("the fixture database"));
+        fresh
+    };
+    let after = f.reconcile(false);
+    assert!(after.iter().all(|i| !resumed.contains(&i.agent)), "{after:?}");
+}
+
+#[test]
 fn an_ack_clears_an_item_and_a_missing_root_is_silent() {
     let f = every_case();
     f.write("target/broker/finished.ack", &format!("{} j-1 orchestrator\n", at(0)));

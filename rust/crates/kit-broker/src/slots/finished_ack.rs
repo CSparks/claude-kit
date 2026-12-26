@@ -25,8 +25,12 @@ pub fn read_acks(broker_dir: &str) -> HashSet<String> {
 
 /// Whether two agent ids share their first eight characters.
 pub fn same_agent(a: &str, b: &str) -> bool {
-    let head = |id: &str| id.encode_utf16().take(AGENT_PREFIX).collect::<Vec<_>>();
-    !a.is_empty() && !b.is_empty() && head(a) == head(b)
+    agent_key(a).is_some_and(|key| agent_key(b) == Some(key))
+}
+
+/// What `same_agent` compares, for a caller that groups records by agent: none for an empty id.
+pub fn agent_key(id: &str) -> Option<Vec<u16>> {
+    (!id.is_empty()).then(|| id.encode_utf16().take(AGENT_PREFIX).collect())
 }
 
 /// Appends one line per job not yet acknowledged; the ids added.

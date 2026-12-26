@@ -11,7 +11,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 use kit_broker::finished_log::{read_finished, Finished};
 use kit_broker::red_run::ticket_notes;
-use kit_broker::slots::finished_ack::{ack_jobs, read_acks, same_agent};
+use kit_broker::slots::finished_ack::{ack_jobs, agent_key, read_acks};
 use kit_broker::slots::iso_time::date_parse;
 use kit_broker::slots::submissions::{read_submissions, submitted_job};
 use kit_store::dispatch::agent_context::{handoff_count, has_handoff, waste_flag};
@@ -95,6 +95,21 @@ struct Pass<'a> {
     acks: HashSet<String>,
     by_job: HashMap<String, String>,
     live_tickets: HashSet<String>,
+    /// Ledger and finished-line positions by agent: matching each row against every line is the whole pass's time.
+    submitted_by: ByAgent,
+    ran_by: ByAgent,
+}
+
+type ByAgent = HashMap<Vec<u16>, Vec<usize>>;
+
+fn by_agent<'a>(agents: impl Iterator<Item = &'a str>) -> ByAgent {
+    let mut grouped = ByAgent::new();
+    for (at, agent) in agents.enumerate() {
+        if let Some(key) = agent_key(agent) {
+            grouped.entry(key).or_default().push(at);
+        }
+    }
+    grouped
 }
 
 struct Job {
@@ -169,16 +184,13 @@ impl Pass<'_> {
         for &finished in claimed {
             put(&mut jobs, Job { id: finished.job.clone(), ticket: finished.ticket.clone(), submitted_at: None, finished: Some(finished.clone()) });
         }
-        for entry in &self.ledger {
+        let Some(key) = agent_key(id) else { return jobs };
+        let lines = |index: &'_ ByAgent| index.get(&key).cloned().unwrap_or_default();
+        for entry in lines(&self.submitted_by).into_iter().map(|at| &self.ledger[at]) {
             let Some(job) = member(entry, "id") else { continue };
-            if same_agent(entry.get("agent").and_then(Value::as_str).unwrap_or(""), id) {
-                put(&mut jobs, Job { id: job, ticket: member(entry, "ticket"), submitted_at: member(entry, "submittedAt"), finished: None });
-            }
+            put(&mut jobs, Job { id: job, ticket: member(entry, "ticket"), submitted_at: member(entry, "submittedAt"), finished: None });
         }
-        for finished in &self.finished {
-            if !same_agent(self.agent_of(finished).unwrap_or(""), id) {
-                continue;
-            }
+        for finished in lines(&self.ran_by).into_iter().map(|at| &self.finished[at]) {
             let held = jobs.iter().find(|j| j.id == finished.job);
             let ticket = held.and_then(|j| j.ticket.clone()).filter(|t| !t.is_empty()).or_else(|| finished.ticket.clone());
             let submitted_at = held.and_then(|j| j.submitted_at.clone());
@@ -303,8 +315,20 @@ impl Pass<'_> {
         Ok(found)
     }
 
+    fn still_working(&self, row: &Row) -> bool {
+        let (env, now_ms) = (self.options.host.env, self.options.now_ms);
+        let value = Value::Object(row.clone());
+        (field(row, "status") == "stale" && is_live(&value, now_ms, &claude_home(env))) || resumed_and_live(&value, now_ms, env)
+    }
+
+    /// An agent still working owes nothing. Asking costs file lookups, so it is asked only of a row with a run to
+    /// judge or something to say.
     fn row_items(&self, row: &Row, claimed: &[&Finished]) -> Result<Vec<Item>, String> {
         let jobs = self.jobs_of(row, claimed);
+        let unjudged = jobs.iter().any(|j| !self.acks.contains(&j.id));
+        if unjudged && self.still_working(row) {
+            return Ok(Vec::new());
+        }
         let waiting = jobs.iter().any(|j| j.finished.is_none() && self.waits(&j.id));
         let values: Vec<Value> = jobs.iter().map(Job::as_value).collect();
         let mut found = Vec::new();
@@ -313,6 +337,9 @@ impl Pass<'_> {
         }
         if found.is_empty() && !waiting {
             found = self.work_items(row)?;
+        }
+        if !unjudged && !found.is_empty() && self.still_working(row) {
+            return Ok(Vec::new());
         }
         let retired = retired_at(row);
         Ok(found.into_iter().map(|item| Item { text: describe::describe(&item, row, self.options), retired: retired.clone(), ..item }).collect())
@@ -362,19 +389,17 @@ pub fn reconcile_handbacks(root: &str, rows: &[Row], options: &Options) -> Resul
         ledger,
         by_job,
         live_tickets: HashSet::new(),
+        submitted_by: ByAgent::new(),
+        ran_by: ByAgent::new(),
         dir,
     };
     pass.live_tickets = live_tickets(&pass);
+    pass.submitted_by = by_agent(pass.ledger.iter().map(|s| s.get("agent").and_then(Value::as_str).unwrap_or("")));
+    pass.ran_by = by_agent(pass.finished.iter().map(|f| pass.agent_of(f).unwrap_or("")));
     let claims = pass.untagged_claims();
-    let env = options.host.env;
-    let home = claude_home(env);
     let mut items = Vec::new();
     for row in rows {
         if !ENDED.contains(&field(row, "status")) || !recent(row, options.now_ms) || !owning(root, row, options.host) {
-            continue;
-        }
-        let value = Value::Object(row.clone());
-        if (field(row, "status") == "stale" && is_live(&value, options.now_ms, &home)) || resumed_and_live(&value, options.now_ms, env) {
             continue;
         }
         items.extend(pass.row_items(row, claims.get(field(row, "id")).map_or(&[], Vec::as_slice))?);
