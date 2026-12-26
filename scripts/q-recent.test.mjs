@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseRecentArgs, windowStart, recentFallback, DEFAULT_DAYS } from './q-recent.mjs';
+import { unsupportedFlags } from './q-gap.mjs';
 
 const OUTSIDE = mkdtempSync(join(tmpdir(), 'kit-recent-'));   // not an adopted repo
 const ADOPTED = join(OUTSIDE, 'proj-st');
@@ -63,5 +64,16 @@ assert.deepEqual(st.decisions, [{ id: 'ST-D001', d: '2026-08-20', title: 'a deci
 // …and `all` from inside that repo widens back to every scope
 const wide = recentFallback(items, ['all'], ADOPTED, now);
 assert.equal(wide['created (1)'].length, 1);
+
+// KIT-T2417: --limit N caps every section at N and its number is no day count; 0 lists all
+assert.deepEqual(parseRecentArgs(['1d', '--limit', '60'], OUTSIDE), { days: 1, scope: '', limit: 60 });
+assert.deepEqual(unsupportedFlags('recent', ['1d', '--limit', '60']), []);
+const many = Array.from({ length: 20 }, (_, n) => ({ id: `ST-T1${n}`, scope: 'ST', store: 'tickets', type: 'bug', title: 't',
+  history: [{ ts: '2026-08-20T10:00', event: 'created', detail: '' }] }));
+const rowsAt = (...args) => recentFallback([...items, ...many], ['ST', ...args], OUTSIDE, now);
+assert.equal(rowsAt()['created (20)'].length, 16, '15 and the rest named');
+assert.deepEqual(rowsAt('--limit', '2')['created (20)'].slice(2), ['… +18 more created']);
+assert.equal(rowsAt('--limit', '0')['created (20)'].length, 20);
+assert.equal(rowsAt('--limit', '1').decisions.length, 1);
 
 console.log('q-recent.test: ok');

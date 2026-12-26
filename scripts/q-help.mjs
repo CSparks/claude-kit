@@ -33,7 +33,8 @@ export const QUERY_SURFACE = `usage: q.mjs [--json] [--no-db] [--root <dir>] <qu
   by-commit <sha>             tickets caused-by / fixed-by <sha>
   doc-trail <id>              history events for <id>, newest first
   recent [Nd] [scope]         time-windowed digest (default ${RECENT_DAYS}d): decisions,
-                              fixed, status moves, created — counts exact, lists capped
+                              fixed, status moves, created — counts exact, lists capped;
+                              --limit N caps every list at N (0 lists all)
   topics                      the generated topic index — slug, first/last date, count, gist
   topic <slug>                one topic's items, oldest first (also: q --topic <slug>)
   show <id> [<id> ...] [--project <name>] print each item in full (ticket, decision, note, question) from any store, after a header line per id; an unknown id among several prints its miss line and exits 1; --project pins one project's store
