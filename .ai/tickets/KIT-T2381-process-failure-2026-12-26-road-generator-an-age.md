@@ -36,7 +36,10 @@ Third case, 2026-12-25 23:44 (process failure, road-generator paver agent a9d5ea
 
 905836b6, not published yet: an unfiltered --lib and a run filtered only by --skip are refused and counted as suite commands; a command ending in an approval tag passes these two. A bare cargo test -p X with no --lib is still not refused at the command.
 
+93c81bac: a bare cargo test -p X is refused at the command too; approval tag passes.
+
 ## History
 - [2026-12-26 03:56] (created) bug — process failure 2026-12-26 road-generator: an agent ran two crates' whole library suites (420 tests, 89 s) without approval because its…
 - [2026-12-26 04:38] (status) todo → review
 - [2026-12-26 05:54] (landed) 905836b6 Library tests with no name and a skip-only filter are a whole suite (implements KIT-T2381)
+- [2026-12-26 06:53] (landed) 93c81bac A cargo test that names no test is a whole suite at the command (implements KIT-T2381)

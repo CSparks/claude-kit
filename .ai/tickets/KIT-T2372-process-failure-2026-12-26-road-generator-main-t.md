@@ -34,6 +34,8 @@ Again 2026-12-26 00:18, road-generator main thread: a bold label alone on its li
 
 A prevention before display is possible in part: the installed Claude Code 2.1.358 has a MessageDisplay hook event (its own text: fired with each batch of newly completed lines while a reply streams; display-only, the stored message and what the model sees are untouched). A kit hook on it could drop headings and the bold of a label line on screen. It cannot refuse or make the model rewrite. Not built: needs the event in hook-core, a hook, wiring, and a test against the live harness. The Stop check stays as it is.
 
+Decided by the coordinator 2026-12-26: no MessageDisplay hook. It would hide text from the maintainer instead of making the reply right.
+
 ## History
 - [2026-12-26 02:23] (created) bug — process failure 2026-12-26 road-generator main thread: closing reply sent with bold section labels and a table, over the length ceiling,…
 - [2026-12-26 05:00] (status) todo → review
