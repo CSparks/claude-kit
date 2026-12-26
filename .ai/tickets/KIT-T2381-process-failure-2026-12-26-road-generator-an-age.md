@@ -32,6 +32,11 @@ Landed 6f144124. build-wrap refuses a cargo test whose filter is empty, _ or one
 
 Second case: the fix agent ran all of hook-commit-gate's library tests and every one of its test files across several calls without approval. Several targeted-looking calls together made a whole crate suite; no gate counts calls together, and this is not covered by the filter refusal in 6f144124.
 
+Third case, 2026-12-25 23:44 (process failure, road-generator paver agent a9d5ea8bc4266ff91): cargo test -p rg-townplan --lib ... -- --skip layout ran a crate's whole library suite with no approval. An unfiltered --lib, and one filtered only by --skip, still pass the check. Prevention wanted: count both as a suite when the command runs, as the empty and one-character filters are.
+
+905836b6, not published yet: an unfiltered --lib and a run filtered only by --skip are refused and counted as suite commands; a command ending in an approval tag passes these two. A bare cargo test -p X with no --lib is still not refused at the command.
+
 ## History
 - [2026-12-26 03:56] (created) bug — process failure 2026-12-26 road-generator: an agent ran two crates' whole library suites (420 tests, 89 s) without approval because its…
 - [2026-12-26 04:38] (status) todo → review
+- [2026-12-26 05:54] (landed) 905836b6 Library tests with no name and a skip-only filter are a whole suite (implements KIT-T2381)
