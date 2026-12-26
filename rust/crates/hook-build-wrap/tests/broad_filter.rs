@@ -40,6 +40,11 @@ fn a_named_filter_a_named_test_file_and_other_cargo_calls_pass() {
 #[test]
 fn library_tests_with_no_name_and_a_run_filtered_only_by_skip_are_a_whole_suite() {
     for command in [
+        "cargo test -p x",
+        "cargo test",
+        "cargo test -p x -- --nocapture",
+        "cargo test -p x --tests",
+        "cargo test -p x 2>&1 | grep result",
         "cargo test -p x --lib",
         "cargo test -p x --lib -- --nocapture",
         "cargo test -j 4 -p x --lib -- --test-threads 4 --skip layout",
@@ -61,6 +66,8 @@ fn a_name_beside_the_skip_a_compile_and_an_approved_run_pass() {
         "cargo test -p x --test controls -- --skip slow",
         "cargo test -p x --lib --no-run",
         "cargo test -p x --lib -- --list",
+        "cargo test --help",
+        "cargo test -p x # [tests: periodic batch]",
         "cargo test -p x --lib # [tests-signoff: run the whole library]",
         "cargo test -p x --lib # [tests: periodic batch]",
     ] {

@@ -36,7 +36,7 @@ fn the_ready_shell_calls_agree() {
 #[test]
 fn the_refusals_match_the_hook_to_the_letter() {
     let background = json!({ "command": "cargo build", "run_in_background": true });
-    let mut agent = tool_call("Bash", json!({ "command": "cargo test -p x" }));
+    let mut agent = tool_call("Bash", json!({ "command": "cargo test -p x racing" }));
     agent["agent_id"] = json!("a1");
     let reports: Vec<Report> = [
         tool_call("Bash", json!({ "command": "cargo build" })),

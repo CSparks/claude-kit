@@ -1,6 +1,5 @@
 //! A `cargo test` that names no test runs a whole suite (KIT-T2381): a filter that matches nearly every name (empty,
-//! `_`, one character), or no filter at all on the library tests or beside `--skip`. A named test target
-//! (`--test controls`) is one file whatever its filter.
+//! `_`, one character), or no filter at all. A named test target (`--test controls`) is one file whatever its filter.
 
 use kit_shell::shell_segments::{dequoted, segments, shell_tokens};
 
@@ -14,7 +13,7 @@ const TAKES_VALUE: [&str; 17] = [
 /// Words that may stand before `cargo` and still leave it the command run.
 const LEADS: [&str; 4] = ["timeout", "env", "time", "nice"];
 /// With one of these no test runs.
-const RUNS_NONE: [&str; 2] = ["--no-run", "--list"];
+const RUNS_NONE: [&str; 4] = ["--no-run", "--list", "--help", "-h"];
 /// The maintainer's words, or the scheduled run: what lets a run with no name through.
 const SIGNOFF: &str = "[tests-signoff:";
 const PERIODIC: &str = "[tests: periodic batch]";
@@ -80,6 +79,6 @@ fn of_run(words: &[String], approved: bool) -> Option<String> {
     } else if skips {
         Some("the run is filtered only by --skip".to_string())
     } else {
-        None
+        Some("the whole crate's tests run with no test or module name".to_string())
     }
 }
