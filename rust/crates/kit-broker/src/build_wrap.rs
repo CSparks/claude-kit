@@ -35,9 +35,13 @@ fn safe_writer(writer: &str) -> String {
     writer.chars().map(|c| if safe(c) { c.to_string() } else { "_".repeat(c.len_utf16()) }).collect()
 }
 
-/// A `builds --wait` or `--run`: both record the writer (KIT-T1281, KIT-T1320).
+/// A `builds --wait` or `--run`: both record the writer (KIT-T1281, KIT-T1320). With `--help` or `-h` builds only
+/// prints its forms.
 fn is_builds_writer_call(text: &str) -> bool {
     tool_calls(text, &BUILDS_TOOL).iter().any(|args| {
+        if args.iter().any(|w| w == "--help" || w == "-h") {
+            return false;
+        }
         let first = args.iter().find(|w| !w.starts_with(['"', '\''])).map_or("", String::as_str);
         BUILDS_WRITER_FLAG.is_match(first)
     })

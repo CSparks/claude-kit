@@ -4,6 +4,7 @@
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_base::jspath::{self, Style};
+use kit_broker::broker_calls::uses_cargo;
 use kit_broker::build_wrap::{shimmed_command, split_git_calls};
 use kit_shell::hits::git_calls::git_calls;
 use kit_shell::shell_segments::shell_of_tool;
@@ -17,6 +18,8 @@ pub const CHECK: &dyn Check = &BuildWrap;
 
 const HEAD: &str = "build-wrap: a cargo build, or a builds --run / --wait, runs under the machine build budget with its writer named";
 const GIT_BESIDE_ENV: &str = "The call also holds a git command, and the source-shell-write gate refuses a git call that sits beside an environment change. Send two calls:";
+
+const SCRIPT_HELP: &str = "This script can start a build, whatever it is asked. To see its rules, read it with the Read tool.\n";
 
 pub struct BuildWrap;
 
@@ -102,6 +105,8 @@ impl Check for BuildWrap {
         }
         let writer = writer_id(call.payload.session_id(), &call.agent());
         let Some(whole) = shimmed(call, command, &writer) else { return Ok(Answer::pass()) };
-        Ok(Answer::refuse(format!("{}{}", block_for(call, command, &writer, &whole), triage_footer(&call.transcript()))))
+        let help = command.split_whitespace().any(|word| word == "--help") && !uses_cargo(command);
+        let hint = if help { SCRIPT_HELP } else { "" };
+        Ok(Answer::refuse(format!("{}{hint}{}", block_for(call, command, &writer, &whole), triage_footer(&call.transcript()))))
     }
 }
