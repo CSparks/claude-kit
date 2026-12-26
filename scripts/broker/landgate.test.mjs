@@ -32,6 +32,15 @@ test('suite-shaped: suite commands modulo -j/--no-fail-fast and unfiltered cargo
   assert.ok(!isSuiteShaped('cargo clippy --all-targets', suite));
 });
 
+test('suite-shaped: a test filter that matches nearly every name is a whole suite (KIT-T2381)', () => {
+  for (const cmd of ['cargo test -p x --lib _', 'cargo test -p x ""', "cargo test -p x ''", 'cargo t -p x a', 'cargo test -p x --lib -- _']) {
+    assert.ok(isSuiteShaped(cmd, []), cmd);
+  }
+  for (const cmd of ['cargo test -p game --lib racing', 'cargo test -p game --test controls _', 'cargo test -j 4 -p game -- --test-threads 1 held_steer']) {
+    assert.ok(!isSuiteShaped(cmd, []), cmd);
+  }
+});
+
 // A fixture repo holding one crate, whose "cargo" commands log what they were asked to run.
 const crateFixture = (gate) => {
   const s = fixture();

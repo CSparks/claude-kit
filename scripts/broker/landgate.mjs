@@ -27,6 +27,8 @@ import { pinnedConsumers } from './pin-scope.mjs';
 const SELECTORS = new Set(['--test', '--tests', '--lib', '--bin', '--bins', '--example', '--examples', '--doc', '--bench']);
 const TAKES_VALUE = new Set(['-p', '--package', '--features', '-F', '--profile', '-j', '--jobs', '--target', '--manifest-path', '--config', '-Z', '--exclude']);
 const TEST_SUBS = new Set(['test', 't']);
+const NAMED_TARGETS = new Set(['--test', '--bin', '--example', '--bench']);
+const LIBTEST_VALUE = new Set(['--test-threads', '--skip']);
 const SUITE_TEST_TARGETS = 8; // a command naming this many `--test` targets is a hand-built full suite
 
 const normalize = (cmd) => {
@@ -39,10 +41,21 @@ const normalize = (cmd) => {
   return out.join(' ');
 };
 
+// A filter of at most one character, or `_`, matches nearly every test name; a named target stays one file (KIT-T2381).
+function broadFilter(args) {
+  if (args.some((a) => NAMED_TARGETS.has(a))) return false;
+  for (let i = 0; i < args.length; i++) {
+    if (TAKES_VALUE.has(args[i]) || LIBTEST_VALUE.has(args[i])) i++;
+    else if (!args[i].startsWith('-') && args[i].replace(/["']/g, '').length <= 1) return true;
+  }
+  return false;
+}
+
 function unfilteredTest(cmd) {
   const toks = String(cmd).trim().split(/\s+/);
   const ci = toks.indexOf('cargo');
   if (ci === -1 || !TEST_SUBS.has(toks[ci + 1])) return false;
+  if (broadFilter(toks.slice(ci + 2))) return true;
   for (let i = ci + 2; i < toks.length; i++) {
     const t = toks[i];
     if (t === '--') return toks.length === i + 1 || toks.slice(i + 1).every((a) => a.startsWith('-'));

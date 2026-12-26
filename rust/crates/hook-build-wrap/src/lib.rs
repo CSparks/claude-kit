@@ -10,6 +10,9 @@ use kit_shell::shell_segments::shell_of_tool;
 use kit_store::block_triage::triage_footer;
 use kit_store::tool_writes::writer_id;
 
+mod broad_filter;
+pub use broad_filter::broad_filter;
+
 pub const CHECK: &dyn Check = &BuildWrap;
 
 const HEAD: &str = "build-wrap: a cargo build, or a builds --run / --wait, runs under the machine build budget with its writer named";
@@ -24,6 +27,12 @@ pub fn shim_dir(kit_root: &str) -> String {
 
 fn block_text(resend: &str) -> String {
     [format!("{HEAD} (KIT-D135, KIT-T1924)."), "Resend the call with this prefix already in place (nothing is rewritten for you):".into(), String::new(), resend.into(), String::new()].join("\n")
+}
+
+fn suite_text(filter: &str) -> String {
+    format!(
+        "build-wrap: the test filter \"{filter}\" matches nearly every name, so this runs a whole suite (KIT-T2381).\nName the test or the test file you mean. A whole suite needs the maintainer's approval; with it, run the command without the filter.\n"
+    )
 }
 
 fn split_block_text(build: &str, git: &str) -> String {
@@ -80,12 +89,15 @@ impl Check for BuildWrap {
     }
 
     fn run(&self, call: &Call) -> Verdict {
-        let background = call.payload.tool_input().get("run_in_background");
-        if background.is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true")) {
-            return Ok(Answer::pass());
-        }
         let command = call.payload.command();
         if command.is_empty() {
+            return Ok(Answer::pass());
+        }
+        if let Some(filter) = broad_filter(command, shell_of_tool(call.payload.tool_name())) {
+            return Ok(Answer::refuse(format!("{}{}", suite_text(&filter), triage_footer(&call.transcript()))));
+        }
+        let background = call.payload.tool_input().get("run_in_background");
+        if background.is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true")) {
             return Ok(Answer::pass());
         }
         let writer = writer_id(call.payload.session_id(), &call.agent());
