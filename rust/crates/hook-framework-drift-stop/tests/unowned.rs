@@ -35,11 +35,15 @@ fn world(temp: &TempDir, ended: bool) {
 }
 
 fn prompt(temp: &TempDir) -> Option<String> {
+    prompt_with_time(temp, true)
+}
+
+fn prompt_with_time(temp: &TempDir, in_time: bool) -> Option<String> {
     let payload = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "live", "prompt": "go on",
         "cwd": temp.path("game"), "transcript_path": temp.path("t.jsonl") });
     let system = |name: &str| std::env::var(name).unwrap_or_default();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
-    let call = TestCall::new(payload)
+    let mut call = TestCall::new(payload)
         .cwd(&temp.path("game"))
         .env("PATH", &system("PATH"))
         .env("SystemRoot", &system("SystemRoot"))
@@ -52,7 +56,18 @@ fn prompt(temp: &TempDir) -> Option<String> {
         .kit_root(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."))
         .now_ms(now)
         .build();
+    if !in_time {
+        call.deadline = std::time::Instant::now();
+    }
     unowned_notice(&call)
+}
+
+#[test]
+fn a_prompt_out_of_time_leaves_the_files_to_be_named_by_the_next() {
+    let temp = TempDir::new("unowned-late");
+    world(&temp, true);
+    assert_eq!(prompt_with_time(&temp, false), None);
+    assert!(prompt(&temp).is_some_and(|said| said.contains("src/a.rs")));
 }
 
 /// Git is asked per checkout, and about nothing already looked at: once named, a broken checkout is never read again.

@@ -12,7 +12,7 @@ use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::paths::project_root;
-use kit_store::frameworks::block_once::first_sighting;
+use kit_store::frameworks::block_once::{already_sighted, first_sighting};
 use kit_store::frameworks::frameworks::load_frameworks;
 use kit_store::registry::{read_registry, registry_path};
 use regex::Regex;
@@ -63,9 +63,15 @@ pub fn may_have_unowned(call: &Call) -> bool {
     is_local(transcript, Style::native()) && agent_writes(&session_writes(transcript))
 }
 
-/// Each written path (normal form) whose writers are all let-go agents, under their ids, for every set of writers whose
-/// files were not looked at before. Reads transcripts and records only: git is asked about nothing already looked at.
-fn newly_let_go(call: &Call, transcript: &str, written: &Writes) -> Vec<(String, String)> {
+/// The paths (normal form) of each set of let-go writers not looked at before, and what to record once git answered.
+#[derive(Default)]
+struct Fresh {
+    paths: Vec<(String, String)>,
+    seen: Vec<(String, String)>,
+}
+
+/// Reads transcripts and records only: git is asked about nothing already looked at.
+fn newly_let_go(call: &Call, transcript: &str, written: &Writes) -> Fresh {
     let mut agents = Agents::new(transcript, &project_root(field(call, "cwd")), call.clock.now_ms).holding(told_to_hold(transcript));
     let mut by_writers: BTreeMap<String, Vec<&String>> = BTreeMap::new();
     for (path, write) in written {
@@ -75,27 +81,29 @@ fn newly_let_go(call: &Call, transcript: &str, written: &Writes) -> Vec<(String,
         let who: Vec<String> = write.writers.iter().map(|agent| agent.chars().take(ID_SHOWN).collect()).collect();
         by_writers.entry(who.join(", ")).or_default().push(path);
     }
-    let mut fresh = Vec::new();
+    let mut fresh = Fresh::default();
     for (who, mut paths) in by_writers {
         paths.sort_unstable();
         let listed: String = paths.iter().map(|path| format!("{path}\n")).collect();
         let scope: String = format!("unowned-{}-{who}", session(call)).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-        if first_sighting(&scope, &listed, &call.env) {
-            fresh.extend(paths.into_iter().map(|path| (path.clone(), who.clone())));
+        if !already_sighted(&scope, &listed, &call.env) {
+            fresh.paths.extend(paths.into_iter().map(|path| (path.clone(), who.clone())));
+            fresh.seen.push((scope, listed));
         }
     }
     fresh
 }
 
-/// A line per agent and checkout for those of `fresh` that git holds as uncommitted: one status of each checkout.
-fn uncommitted_of(call: &Call, fresh: &[(String, String)]) -> Vec<String> {
+/// A line per agent and checkout for those of `fresh` that git holds as uncommitted, and whether every checkout was read
+/// in time.
+fn uncommitted_of(call: &Call, fresh: &[(String, String)]) -> (Vec<String>, bool) {
     let frameworks = load_frameworks(&jspath::join(Style::native(), &[&call.kit_root, "frameworks"]));
     let registry = read_registry(&registry_path(&call.env));
     let host = Host { env: &call.env, kit_root: &call.kit_root };
     let mut lines = Vec::new();
     for checkout in registered_checkouts_of(&frameworks, &registry, fresh.iter().map(|(path, _)| path)) {
         if call.time_is_up() {
-            break;
+            return (lines, false);
         }
         let drift = read_drift(&checkout.path, host);
         let mut left: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -108,7 +116,7 @@ fn uncommitted_of(call: &Call, fresh: &[(String, String)]) -> Vec<String> {
         let path = checkout.path.replace('\\', "/");
         lines.extend(left.into_iter().map(|(who, files)| format!("  agent {who}, {} file(s) in {path}: {}", files.len(), files.join(", "))));
     }
-    lines
+    (lines, true)
 }
 
 /// The notice for the main thread, None when every uncommitted framework file has an owner or was already named.
@@ -122,10 +130,15 @@ pub fn unowned_notice(call: &Call) -> Option<String> {
         return None;
     }
     let fresh = newly_let_go(call, transcript, &written);
-    if fresh.is_empty() {
+    if fresh.paths.is_empty() {
         return None;
     }
-    let lines = uncommitted_of(call, &fresh);
+    let (lines, all_read) = uncommitted_of(call, &fresh.paths);
+    if all_read {
+        for (scope, listed) in &fresh.seen {
+            first_sighting(scope, listed, &call.env);
+        }
+    }
     (!lines.is_empty()).then(|| {
         format!(
             "Framework files nobody holds (KIT-T2378): the agent that wrote them ended or was told to hold, and they are not committed.\n{}\nGive them to someone now: resume that agent to commit what compiles and passes, or dispatch another with these paths.",

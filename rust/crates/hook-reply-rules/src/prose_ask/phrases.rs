@@ -106,6 +106,7 @@ fn past_act_without_him(sentence: &str, at: usize) -> bool {
     let clause = before.rsplit([';', ':']).next().unwrap_or(before);
     pattern!(r"(?i)\b(?:\w{2,}ed|ran|did|went|made|took|began|sent|built|wrote|put|set|cut|left)\b").is_match(clause)
         && !pattern!(r"(?i)\b(?:can|could|will|would|should|shall|may|might|must|cannot|not)\b|n't\b").is_match(clause)
+        && !pattern!(r"(?i)\b(?:is|are|am|be|being|been|stays?|remains?|keeps?|gets?|sits?|waits?)\b").is_match(clause)
 }
 
 /// "If it still says 18%, tell me and I'll check" reports back on a check he may run.

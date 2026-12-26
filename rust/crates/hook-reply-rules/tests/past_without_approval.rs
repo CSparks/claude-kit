@@ -16,6 +16,8 @@ fn a_past_act_without_his_approval_is_no_ask() {
 fn what_still_waits_on_him_is_still_an_ask() {
     for sentence in [
         "This needs your approval.",
+        "The push is blocked without your approval.",
+        "The landing stays parked without your sign-off.",
         "I cannot run the suite without your approval.",
         "The agent stopped and can't go on without your approval.",
     ] {

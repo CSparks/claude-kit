@@ -30,15 +30,20 @@ fn join(record: &(String, String)) -> String {
     jspath::join(Style::native(), &[&record.0, &record.1])
 }
 
+/// True when `finding` is the last one recorded for `scope`; records nothing.
+pub fn already_sighted(scope: &str, finding: &str, env: &Env) -> bool {
+    let signature = digest(finding);
+    let recorded = record(scope, env).and_then(|r| serde_json::from_str::<Value>(&read_private(&join(&r))).ok());
+    recorded.is_some_and(|r| r.get("sig").and_then(Value::as_str) == Some(signature.as_str()))
+}
+
 /// True when `finding` differs from the last one recorded for `scope` (and records it).
 pub fn first_sighting(scope: &str, finding: &str, env: &Env) -> bool {
-    let signature = digest(finding);
-    let found = record(scope, env);
-    let recorded = found.as_ref().and_then(|r| serde_json::from_str::<Value>(&read_private(&join(r))).ok());
-    if recorded.is_some_and(|r| r.get("sig").and_then(Value::as_str) == Some(signature.as_str())) {
+    if already_sighted(scope, finding, env) {
         return false;
     }
-    if let Some((dir, name)) = found.filter(|_| !is_gate_dry_run(env)) {
+    let signature = digest(finding);
+    if let Some((dir, name)) = record(scope, env).filter(|_| !is_gate_dry_run(env)) {
         // Best effort: a lost record costs a repeated block.
         write_replacing(&dir, &name, &jstext::to_json(&json!({ "sig": signature })));
     }
