@@ -18,6 +18,9 @@ mod segments;
 mod variables;
 pub mod testing;
 mod tree;
+mod unhooked;
+
+pub use unhooked::drop_saved_elsewhere;
 
 use std::sync::Arc;
 

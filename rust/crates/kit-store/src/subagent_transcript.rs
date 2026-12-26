@@ -46,6 +46,13 @@ pub fn claude_home(env: &Env) -> ClaudeDirs {
     ClaudeDirs { home, config, temps, transcripts, roots }
 }
 
+impl ClaudeDirs {
+    /// Every folder a harness keeps transcripts under.
+    pub fn homes(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(&self.home).chain(&self.config).map(String::as_str)
+    }
+}
+
 /// The folders agent output lives under, in the form paths are compared in: following their links costs more than the
 /// question they answer, so one event follows them once.
 #[derive(Debug, Default)]

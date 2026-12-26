@@ -1,0 +1,122 @@
+//! A session whose process runs no hooks records no write and no call, so only its transcript says that it saved a file
+//! while this call ran.
+
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+use hook_core::Call;
+use kit_base::iso_time::date_parse;
+use kit_store::subagent_transcript::claude_home;
+use kit_store::tool_writes::holds_input;
+use serde_json::Value;
+
+use crate::compare::{millis, CLOCK_SLACK_MS};
+
+/// A save older than this is no longer looked for; the file is then named.
+const TAIL_BYTES: u64 = 512 * 1024;
+
+fn entries(dir: &Path) -> impl Iterator<Item = fs::DirEntry> {
+    fs::read_dir(dir).into_iter().flatten().flatten()
+}
+
+fn written_since(entry: &fs::DirEntry, since_ms: i64) -> bool {
+    let at = entry.metadata().and_then(|found| found.modified()).ok();
+    at.is_some_and(|at| millis(at) >= since_ms)
+}
+
+/// The transcripts of every other session, its agents' included, that were written since the call began.
+fn others(call: &Call, since_ms: i64) -> Vec<PathBuf> {
+    let dirs = claude_home(&call.env);
+    let session = call.payload.session_id();
+    let own = format!("{session}.jsonl");
+    let mut found = Vec::new();
+    let mut take = |entry: &fs::DirEntry| {
+        let path = entry.path();
+        if path.extension().is_some_and(|end| end == "jsonl") && written_since(entry, since_ms) {
+            found.push(path);
+        }
+    };
+    for home in dirs.homes() {
+        for project in entries(&Path::new(home).join("projects")) {
+            for entry in entries(&project.path()) {
+                let name = entry.file_name();
+                if name.to_str().is_some_and(|name| name == session || name == own) {
+                    continue;
+                }
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    entries(&entry.path().join("subagents")).for_each(|agent| take(&agent));
+                } else {
+                    take(&entry);
+                }
+            }
+        }
+    }
+    found
+}
+
+fn tail(path: &Path) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(size.saturating_sub(TAIL_BYTES))).ok()?;
+    let mut bytes = Vec::new();
+    file.take(TAIL_BYTES).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The message blocks of one kind in the rows that hold `needle`, each with its row.
+fn blocks<'a>(text: &'a str, needle: &'a str, kind: &'static str) -> impl Iterator<Item = (Value, Value)> + 'a {
+    text.lines().filter(move |line| line.contains(needle)).filter_map(|line| serde_json::from_str::<Value>(line).ok()).flat_map(move |row| {
+        let found = row.pointer("/message/content").and_then(Value::as_array).cloned().unwrap_or_default();
+        found.into_iter().filter(move |block| block["type"] == kind).map(move |block| (row.clone(), block))
+    })
+}
+
+/// True for a request of `tool` that says what it put in the file: the whole of it, or a text that is in it.
+fn accounts(file: &Path, tool: &str, input: &Value) -> bool {
+    let said = |field: &str| input[field].as_str().is_some_and(|text| !text.is_empty());
+    match tool {
+        "Write" => input["content"].is_string() && holds_input(file, input),
+        "Edit" => said("new_string") && holds_input(file, input),
+        _ => false,
+    }
+}
+
+/// True when the tool call `id` did its work after the call began.
+fn landed(text: &str, id: &str, since_ms: i64) -> bool {
+    blocks(text, id, "tool_result").any(|(row, block)| {
+        let at = row["timestamp"].as_str().and_then(|at| date_parse(at, 0));
+        block["tool_use_id"] == id && block["is_error"] != true && at.is_some_and(|at| at >= since_ms)
+    })
+}
+
+/// True when an Edit or Write of the transcript accounts for the file as it stands.
+fn saved(text: &str, file: &Path, since_ms: i64) -> bool {
+    let name = file.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_lowercase();
+    let folded = text.to_lowercase();
+    if !folded.contains(&name) {
+        return false;
+    }
+    blocks(text, "\"tool_use\"", "tool_use").any(|(_, block)| {
+        let input = &block["input"];
+        let target = input["file_path"].as_str().and_then(|path| fs::canonicalize(path).ok());
+        target.is_some_and(|target| fs::canonicalize(file).is_ok_and(|file| file == target))
+            && accounts(file, block["name"].as_str().unwrap_or_default(), input)
+            && block["id"].as_str().is_some_and(|id| landed(text, id, since_ms))
+    })
+}
+
+/// Takes out of `files` (paths below `root`) each one that another session's Edit or Write saved since the call began.
+pub fn drop_saved_elsewhere(root: &str, files: &mut Vec<String>, since_ms: i64, call: &Call) {
+    if files.is_empty() {
+        return;
+    }
+    let since = since_ms - CLOCK_SLACK_MS;
+    for transcript in others(call, since) {
+        let Some(text) = tail(&transcript) else { continue };
+        files.retain(|rel| !saved(&text, &Path::new(root).join(rel), since));
+        if files.is_empty() {
+            return;
+        }
+    }
+}

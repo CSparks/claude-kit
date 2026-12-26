@@ -51,6 +51,8 @@ impl Repo {
             ("CLAUDE_KIT_HOLDERS_DIR", "holders"),
             ("CLAUDE_KIT_REGISTRY", "claude-kit-projects.json"),
             ("CODEX_HOME", "codex"),
+            ("CLAUDE_HOME", "claude"),
+            ("CLAUDE_CONFIG_DIR", "claude"),
         ] {
             env.set(name, &dir.path(below));
         }

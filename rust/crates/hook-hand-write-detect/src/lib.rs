@@ -13,7 +13,7 @@ use kit_store::block_triage::triage_footer;
 use kit_store::config::legacy_dir;
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::hand_writes::{add_hand_writes, hold_remedy};
-use tree_changes::{Changes, Kind};
+use tree_changes::{drop_saved_elsewhere, Changes, Kind};
 
 pub const CHECK: &dyn Check = &HandWriteDetect;
 
@@ -77,10 +77,13 @@ fn findings(changes: &Changes, call: &Call) -> Vec<Finding> {
     let written = || changes.written.iter().chain(&changes.committed);
     let own = || written().filter(|file| changes.kind == Kind::Unlisted && !file.shared && file.from.is_none()).map(|file| &file.rel);
     let gone = changes.gone.iter().chain(&changes.committed_gone).filter(|file| changes.kind == Kind::Unlisted && !file.shared).map(|file| &file.rel);
+    let mut source: Vec<String> = own().filter(|rel| !below(rel, &legacy) && is_source_path(rel, &call.env)).cloned().collect();
+    // Asked only about a file that would be named: reading transcripts is the dear part.
+    drop_saved_elsewhere(root, &mut source, changes.start_ms, call);
     add(
         SOURCE,
         "source by hand",
-        own().filter(|rel| !below(rel, &legacy) && is_source_path(rel, &call.env)).cloned().collect(),
+        source,
         format!(
             "The call has run and the files stay as they are. Save each one through Edit or Write, where the pre-write checks read it: that clears it.\n  {}\n  Not your change: leave the file out of your commit.",
             hold_remedy(false).join("\n  ")

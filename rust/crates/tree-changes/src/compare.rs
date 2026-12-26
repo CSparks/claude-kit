@@ -18,7 +18,7 @@ use crate::tree::{self, Stamp, Tree};
 use crate::{codex, turns_of};
 
 /// How far a file's time may stand from the clock the call was timed by.
-const CLOCK_SLACK_MS: i64 = 20;
+pub(crate) const CLOCK_SLACK_MS: i64 = 20;
 
 /// A file the call created or changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +56,7 @@ pub struct Changes {
     pub registry: bool,
 }
 
-fn millis(time: SystemTime) -> i64 {
+pub(crate) fn millis(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
 }
 
