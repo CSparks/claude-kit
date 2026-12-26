@@ -30,6 +30,10 @@ first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a
 ## Notes
 No code: the closing-reply Stop check already refuses headings and a bold label on its own line, the shape hint on every prompt already says to dry-run the draft (q gates reply --draft), and reply length is a soft nudge by KIT-D189. A table is not checked; refusing one would be a new rule for the maintainer.
 
+Again 2026-12-26 00:18, road-generator main thread: a bold label alone on its line ('Still wrong, and sent back to the car agent:') and 236 words. The prompt-time reminder names this shape and was read. Prevention wanted: the kit agent on this ticket finds why the reminder does not hold, for example a check of the draft before it is shown.
+
+A prevention before display is possible in part: the installed Claude Code 2.1.358 has a MessageDisplay hook event (its own text: fired with each batch of newly completed lines while a reply streams; display-only, the stored message and what the model sees are untouched). A kit hook on it could drop headings and the bold of a label line on screen. It cannot refuse or make the model rewrite. Not built: needs the event in hook-core, a hook, wiring, and a test against the live harness. The Stop check stays as it is.
+
 ## History
 - [2026-12-26 02:23] (created) bug — process failure 2026-12-26 road-generator main thread: closing reply sent with bold section labels and a table, over the length ceiling,…
 - [2026-12-26 05:00] (status) todo → review
