@@ -2,7 +2,8 @@
 // (hooks/lib/gate-protocol.mjs), so a session reads the protocol before its first call (KIT-T898, KIT-D147).
 // The conformance row names the test of the checkout at `root` (the cwd by default). Returns the process exit code.
 //   q gates question --draft <file.json> [--root <project dir>]   (q's own --root flag)   dry run of EVERY questionnaire gate on a draft (KIT-T1451): all failures at once, each with its fix;
-//     the draft is { "summary": "<the text above the call>", "questions": [...] } or the questions array alone. Exit 2 when a gate refuses.
+//     the draft is { "summary": "<the text above the call>", "questions": [...] }; the questions array alone is read, and refused
+//     for its missing summary wherever the live call would be. Exit 2 when a gate refuses.
 //     A pass keeps the summary so the live call shows it to the maintainer (lib/summary-drafts.mjs); a refusal writes
 //     <draft>.fixed.json with the moves lib/question-skeleton.mjs can make (KIT-T1875).
 //     The gates run in the current directory (or --root), as the live hook runs in the session's: the run prints the project store it judged,
@@ -18,7 +19,9 @@
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { draftStore } from '../hooks/lib/draft-store.mjs';
 import { fixedQuestions } from '../hooks/lib/question-skeleton.mjs';
-import { SUMMARY_TTL_MS, recordSummary } from '../hooks/lib/summary-drafts.mjs';
+import { SUMMARY_TTL_MS, recordSummary, summaryStoreAvailable } from '../hooks/lib/summary-drafts.mjs';
+import { gitRoot, pathExcluded } from '../hooks/lib.mjs';
+import { KEPT_SUMMARY_FIX } from '../hooks/lib/question-summary-kept.mjs';
 import { gateNames, gateText } from '../hooks/lib/gate-protocol.mjs';
 import { consolidatedBlock, runQuestionGates } from '../hooks/lib/question-gates-run.mjs';
 import { summaryOnlyProblem } from '../hooks/lib/question-summary-only.mjs';
@@ -27,7 +30,7 @@ import { summaryWaitOffers, waitAuditMessage } from '../hooks/lib/question-wait-
 import { bundleAuditMessage, summaryBundleProblems, summaryTermWarnings, termDocs, termWarningMessage } from '../hooks/lib/question-explain-audit.mjs';
 import { groundingMatches } from '../hooks/lib/question-grounding.mjs';
 import { clauseMatches } from '../hooks/lib/question-clause-grounding.mjs';
-import { GROUNDED_CLAUSE_SCORE, GROUNDED_CLAUSE_SHOWN } from '../hooks/lib/question-checks.mjs';
+import { GROUNDED_CLAUSE_SCORE, GROUNDED_CLAUSE_SHOWN, SUMMARY_KEPT_CHECK } from '../hooks/lib/question-checks.mjs';
 import { storeDocs } from '../hooks/lib/store-docs.mjs';
 import { agentDraft, replyDraft, transcriptArg } from './q-gates-dry.mjs';
 
@@ -88,6 +91,12 @@ function writeSkeleton(file, draft, questions, out) {
 
 const SUMMARY_FIX ='write 40+ words of plain summary in the SAME message as the AskUserQuestion call, directly above it (no tool call between): what is being decided, what each option does and costs, your recommendation';
 
+// True where the live hook demands a kept summary: a private folder can keep one and the project does not exclude the check.
+function summaryRequired(dir) {
+  const root = gitRoot(dir);
+  return summaryStoreAvailable() && !(root && pathExcluded(root, SUMMARY_KEPT_CHECK, root));
+}
+
 // The dry run of every PreToolUse questionnaire gate on a draft (KIT-T1451): the same gates the hook runs, every failure at
 // once. The draft is `{ "summary": "<the text you will write above the call>", "questions": [...] }` or the questions array alone.
 async function checkDraft(file, dir, { out, err }) {
@@ -107,7 +116,11 @@ async function checkDraft(file, dir, { out, err }) {
   const { blocks, context } = await runQuestionGates({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, cwd: dir }, { cwd: dir });
   const summary = Array.isArray(draft) ? null : draft.summary;
   const notes = [];
-  if (summary !== null && summary !== undefined) {
+  const unsummarised = summary === null || summary === undefined;
+  if (unsummarised && summaryRequired(dir)) {
+    blocks.push({ gate: SUMMARY_KEPT_CHECK, text: `the draft has no "summary", so this dry run keeps none and the live call is refused.\nFix: ${KEPT_SUMMARY_FIX}.` });
+  }
+  if (!unsummarised) {
     const problems = briefProblems(summary);
     if (problems.length) blocks.push({ gate: 'question-brief (summary above the call)', text: `${problems[0].wanted}\nFix: ${SUMMARY_FIX}.` });
     const offTopic = summaryOnlyProblem(summary);
@@ -128,7 +141,7 @@ async function checkDraft(file, dir, { out, err }) {
   }
   out.write('PASS: every PreToolUse questionnaire gate accepts this draft.\n');
   for (const w of warnings) out.write(`WARN: ${w}\n`);
-  if (summary === null || summary === undefined) out.write(`NOTE: the draft has no "summary". The audit after the call judges it: ${SUMMARY_FIX}. Add "summary" to the draft to check its length now, and Chris sees it above the dialog.\n`);
+  if (unsummarised) out.write(`NOTE: the draft has no "summary", and none is required here. The audit after the call judges it: ${SUMMARY_FIX}.\n`);
   else if (!recordSummary(questions, summary)) out.write('NOTE: no private kit state folder could be made (lib/private-dir.mjs), so the summary is not kept: write it above the call.\n');
   else {
     out.write(`NOTE: the summary is kept for ${SUMMARY_TTL_MS / MINUTE_MS} minutes: the AskUserQuestion call with these same questions shows it to Chris above the dialog, whatever Claude Code stores of the prose above the call. Still write it above the call.\n`);

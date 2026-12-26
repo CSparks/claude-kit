@@ -117,7 +117,7 @@ try {
   const failing = await dry(writeDraft('bad.json', { summary: 'Too short.', questions: [...bad, cited] }));
   ok('the dry run lists every failure at once: gates and the short summary', failing.code === 2 && /question-gate/.test(failing.out) && /ids-described-gate/.test(failing.out) && /summary above the call/.test(failing.out) && !/self-contained/.test(failing.out));
   const noSummary = await dry(writeDraft('nosummary.json', good));
-  ok('a draft with no summary passes the gates and says the audit judges the summary', noSummary.code === 0 && /no "summary"/.test(noSummary.out));
+  ok('a draft with no summary is refused for the missing summary alone', noSummary.code === 2 && /fails 1 check;/.test(noSummary.out) && /no "summary"/.test(noSummary.out));
   ok('the dry run reads a bare questions array', (await dry(writeDraft('array.json', bad))).code === 2);
   ok('an unreadable draft is a usage error, not a pass', (await dry(join(draftDir, 'missing.json'))).code === 1);
   ok('the dry run has no side effect on question files (no session id)', !/asked/.test(failing.out));

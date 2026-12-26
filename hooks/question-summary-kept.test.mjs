@@ -50,7 +50,13 @@ try {
 
   ok('keptSummaryProblem names the word count of a kept summary that is too short', /has 5 words/.test(keptSummaryProblem(questions, 'one two three four five')));
   ok('keptSummaryProblem passes a kept summary of the brief length', keptSummaryProblem(questions, LONG_SUMMARY) === '');
-  ok('a dry run of a bare questions array (no summary field) passes the gates; it keeps no summary, so only the live refusal asks for one', (await capture(['question', '--draft', (() => { const f = join(dir, 'array.json'); writeFileSync(f, JSON.stringify([question('Which colour should the harbour cranes be painted this week?', 'Cranes')])); return f; })()], root)).code === 0);
+  const cranes = [question('Which colour should the harbour cranes be painted this week?', 'Cranes')];
+  for (const [form, value] of [['a bare questions array', cranes], ['an object with no summary field', { questions: cranes }]]) {
+    const file = join(dir, 'no-summary.json');
+    writeFileSync(file, JSON.stringify(value));
+    const run = await capture(['question', '--draft', file], root);
+    ok(`the dry run fails ${form} as the live call would, never PASS`, run.code === REFUSED && /== question-summary-kept ==/.test(run.out) && !/^PASS:/m.test(run.out), run.out.slice(-500));
+  }
 } finally {
   cleanup();
 }
