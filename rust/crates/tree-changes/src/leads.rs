@@ -6,7 +6,7 @@ use std::path::Path;
 use kit_base::jspath::{self, Style};
 
 use crate::segments::{segments, Segment, COMPUTED, LITERAL};
-use crate::variables::{assigned, Variables};
+use crate::variables::{assigned, Variables, FOLDERS};
 
 /// The kind of a line is the highest one of its commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,6 +57,8 @@ const GIT_VALUE_FLAGS: &[&str] = &["-C", "-c", "--git-dir", "--work-tree"];
 const CARGO_REWRITERS: &[&str] = &["add", "fix", "fmt", "init", "new", "remove"];
 const FIND_ACTIONS: &[&str] = &["-delete", "-exec", "-execdir", "-fprint", "-ok"];
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "pwsh", "powershell"];
+/// Shell flags whose value is the next word.
+const SHELL_VALUE_FLAGS: &[&str] = &["-o", "+o", "-ep", "-ex", "-executionpolicy", "-outputformat", "-version", "-wd", "-workingdirectory"];
 /// Endings of the files a run's own output goes to.
 const LOG_ENDINGS: &[&str] = &[".err", ".log", ".out", ".txt"];
 
@@ -160,10 +162,11 @@ fn word_kind(lead: &str, args: &[String], powershell: bool, place: Place) -> Kin
             Some("-m") if args.get(1).is_some_and(|module| matches!(module.as_str(), "pytest" | "pip" | "mypy" | "venv" | "http.server")) => Kind::Builder,
             _ => Kind::Unlisted,
         },
-        "builds" => line_after(&["--run"]).map_or(Kind::Builder, |inner| kind_of(inner, false, place).0.max(Kind::Builder)),
+        "builds" => line_after(&["--run"]).map_or(Kind::Builder, |inner| read_again(inner, false, place).max(Kind::Builder)),
         shell if SHELLS.contains(&shell) => {
-            let inner = line_after(&["-c", "-lc", "-command"]);
-            inner.map_or(Kind::Unlisted, |inner| kind_of(inner, shell.starts_with('p'), place).0)
+            let powershell_inner = shell.starts_with('p');
+            let inner = script_of(args, powershell_inner);
+            inner.map_or(Kind::Unlisted, |inner| read_again(&inner, powershell_inner, place))
         }
         _ if READERS.contains(&lead) || READER_PREFIXES.iter().any(|prefix| lead.starts_with(prefix)) => Kind::Reader,
         _ if BUILDERS.contains(&lead) => Kind::Builder,
@@ -173,6 +176,28 @@ fn word_kind(lead: &str, args: &[String], powershell: bool, place: Place) -> Kin
         _ if !place.kit_root.is_empty() && Path::new(place.kit_root).join("bin").join(lead).is_file() => kit_kind(lead),
         _ => Kind::Unlisted,
     }
+}
+
+/// The text a shell is handed to run. PowerShell runs every word after `-Command`; the other shells one. None when
+/// a script file or an unknown word comes first.
+fn script_of(args: &[String], powershell: bool) -> Option<String> {
+    let at = args.iter().position(|arg| ["-c", "-lc", "-command"].contains(&arg.to_lowercase().as_str()))?;
+    let takes_value = |flag: &String| SHELL_VALUE_FLAGS.contains(&flag.to_lowercase().as_str());
+    let flags_only = (0..at).all(|i| args[i].starts_with(['-', '+']) || (i > 0 && takes_value(&args[i - 1])));
+    let words = args.get(at + 1..).filter(|words| flags_only && !words.is_empty())?;
+    Some(if powershell { words.join(" ") } else { words[0].clone() })
+}
+
+/// The kind of a script read a second time. Text the outer shell puts into it first, from a command or a variable,
+/// can be any command.
+fn read_again(script: &str, powershell: bool, place: Place) -> Kind {
+    let plain = FOLDERS.iter().fold(script.to_string(), |text, folder| text.replace(folder, ""));
+    let put_in = plain.contains(COMPUTED)
+        || plain.split('$').skip(1).any(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || "_{@*#?!".contains(c)));
+    if put_in {
+        return Kind::Unlisted;
+    }
+    kind_of(&script.replace(LITERAL, "$"), powershell, place).0
 }
 
 fn git_kind(args: &[String]) -> Kind {
@@ -235,6 +260,42 @@ mod tests {
         for command in commands {
             assert_eq!(kind(command), kind_wanted, "{command}");
         }
+    }
+
+    /// A script handed to a shell is read as that shell gets it.
+    #[test]
+    fn a_line_read_again_hides_no_command() {
+        all(Kind::Unlisted, &[
+            "bash -c 'echo \"$(python fix.py)\"'",
+            "bash -c \"echo \\\"\\$(python fix.py)\\\"\"",
+            "builds --run 'echo \"$(python fix.py)\"'",
+            "bash -c 'bash -c \"echo \\$(python fix.py)\"'",
+            // The outer shell puts text into the script before the inner one reads it.
+            "bash -c \"echo $(cat payload)\"",
+            "bash -c \"echo $PAYLOAD\"",
+            "builds --run \"echo ${PAYLOAD}\"",
+            // A backslash double quotes keep.
+            "bash -c \"echo \\'; python fix.py\"",
+            // ANSI-C quoting.
+            "echo $'a\\'b' ; python fix.py",
+            "bash -c $'echo a\\npython fix.py'",
+            "bash -c $'echo \\x3b python fix.py'",
+            // PowerShell runs every word after -Command.
+            "pwsh -Command echo ';' python fix.py",
+            // The script runs, not the text after it.
+            "bash fix.sh -c 'echo'",
+            // An unquoted heredoc runs its substitutions.
+            "cat <<EOF\n$(python fix.py)\nEOF",
+            "cat <<EOF\n`python fix.py`\nEOF",
+        ]);
+        all(Kind::Reader, &[
+            "bash -c 'echo $HOME \"$x\"'",
+            "bash -c \"echo \\$HOME\"",
+            "bash -o pipefail -c 'ls'",
+            "bash -c \"grep 'x$' $HOME/a\"",
+            "cat <<'EOF'\n$(python fix.py)\nEOF",
+            "cat <<EOF\n$HOME\nEOF",
+        ]);
     }
 
     #[test]

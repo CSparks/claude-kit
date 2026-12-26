@@ -8,7 +8,7 @@ use crate::segments::{Segment, COMPUTED, LITERAL};
 /// Commands that can set any variable.
 const SETS_ANY: [&str; 3] = [".", "eval", "source"];
 /// Variables a value may start with: they name a folder and leave the rest of the word as it is.
-const FOLDERS: [&str; 4] = ["$HOME/", "${HOME}/", "$USERPROFILE/", "${USERPROFILE}/"];
+pub const FOLDERS: [&str; 4] = ["$HOME/", "${HOME}/", "$USERPROFILE/", "${USERPROFILE}/"];
 
 struct Held {
     value: String,

@@ -5,6 +5,8 @@
 pub const COMPUTED: char = '\u{1}';
 /// Stands for a `$` that quoting or an escape keeps the shell from reading as a variable.
 pub const LITERAL: char = '\u{2}';
+/// The open quote of `$'…'`, where a backslash escapes.
+const ANSI: char = '$';
 
 /// One command of the line: its words without quotes, and the targets of its `>` and `>>`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -45,29 +47,39 @@ impl Open {
     }
 }
 
-/// The word that ends a heredoc opened at `at` (just past `<<`).
-fn heredoc_end(text: &[char], at: usize) -> String {
-    let word = text[at..].iter().skip_while(|c| matches!(c, '-' | ' ')).take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '&' | '|' | ')' | '>'));
-    word.filter(|c| !matches!(c, '\'' | '"' | '\\')).collect()
+struct Heredoc {
+    end: String,
+    /// An unquoted end word: the shell runs the substitutions in the body.
+    runs: bool,
 }
 
-/// Where the line after the heredoc bodies in `ends` starts, `at` being the newline before the first body.
-fn past_bodies(text: &[char], mut at: usize, ends: &mut Vec<String>) -> usize {
-    for end in ends.drain(..) {
+/// The heredoc opened at `at` (just past `<<`).
+fn heredoc(text: &[char], at: usize) -> Heredoc {
+    let word = text[at..].iter().skip_while(|c| matches!(c, '-' | ' ')).take_while(|c| !c.is_whitespace() && !matches!(c, ';' | '&' | '|' | ')' | '>'));
+    let quoting = |c: &char| matches!(c, '\'' | '"' | '\\');
+    Heredoc { end: word.clone().filter(|c| !quoting(c)).collect(), runs: !word.clone().any(quoting) }
+}
+
+/// Where the line after the heredoc bodies in `open` starts, `at` being the newline before the first body, and true
+/// when a body runs a command.
+fn past_bodies(text: &[char], mut at: usize, open: &mut Vec<Heredoc>) -> (usize, bool) {
+    let mut ran = false;
+    for body in open.drain(..) {
         loop {
             let from = at + 1;
             if from >= text.len() {
-                return text.len();
+                return (text.len(), ran);
             }
             let len = text[from..].iter().take_while(|&&c| c != '\n').count();
             let line: String = text[from..from + len].iter().collect();
             at = from + len;
-            if line.trim() == end {
+            if line.trim() == body.end {
                 break;
             }
+            ran |= body.runs && (line.contains("$(") || line.contains('`'));
         }
     }
-    at + 1
+    (at + 1, ran)
 }
 
 /// The commands of `command`, those inside `$( )` and backticks included.
@@ -88,7 +100,32 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
             if c == '\'' { here.quote = None } else { here.push(literal(c)) }
             continue;
         }
-        if c == escape {
+        if here.quote == Some(ANSI) {
+            match (c, next) {
+                ('\'', _) => here.quote = None,
+                ('\\', Some(next)) => {
+                    match next {
+                        'n' => here.push('\n'),
+                        't' => here.push('\t'),
+                        '\'' | '"' | '\\' => here.push(next),
+                        // Another escape can spell any character, so what the word holds is not known.
+                        _ => here.push(COMPUTED),
+                    }
+                    i += 1;
+                }
+                _ => here.push(literal(c)),
+            }
+            continue;
+        }
+        if c == '$' && next == Some('\'') && here.quote.is_none() && !powershell {
+            here.quote = Some(ANSI);
+            here.word.get_or_insert_with(String::new);
+            i += 1;
+            continue;
+        }
+        // Double quotes keep a backslash that stands before an ordinary character.
+        let kept = !powershell && here.quote == Some('"') && !next.is_some_and(|next| "$`\"\\\n".contains(next));
+        if c == escape && !kept {
             if let Some(next) = next {
                 if next != '\n' {
                     here.push(literal(next));
@@ -121,7 +158,11 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
             }
             '\n' => {
                 here.end_segment(&mut out);
-                i = past_bodies(&text, i - 1, &mut heredocs);
+                let ran;
+                (i, ran) = past_bodies(&text, i - 1, &mut heredocs);
+                if ran {
+                    out.push(Segment { words: vec![COMPUTED.to_string()], ..Segment::default() });
+                }
             }
             '#' if here.word.is_none() => i += text[i..].iter().take_while(|&&c| c != '\n').count(),
             '<' if next == Some('<') && text.get(i + 1) == Some(&'<') => {
@@ -129,7 +170,7 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
                 i += 2;
             }
             '<' if next == Some('<') => {
-                heredocs.push(heredoc_end(&text, i + 1));
+                heredocs.push(heredoc(&text, i + 1));
                 here.end_word();
                 i += 1;
             }
