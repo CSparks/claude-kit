@@ -44,6 +44,15 @@ fn common_dir_of(git_dir: &str) -> String {
     if shared.is_empty() { git_dir.to_string() } else { resolve(git_dir, &shared) }
 }
 
+/// The common git directory of the work tree `top`, the one its linked checkouts share, as `git rev-parse
+/// --git-common-dir` names it; `None` when only git can tell.
+pub fn common_git_dir(top: &str, env: &Env) -> Option<String> {
+    if GIT_ENV.iter().any(|name| env.non_empty(name).is_some()) {
+        return None;
+    }
+    git_dir_of(top).map(|git_dir| jspath::slashed(&common_dir_of(&git_dir)))
+}
+
 /// True for a `HEAD` git accepts: a link or `ref:` into `refs/`, or an object name.
 fn is_head(file: &str) -> bool {
     if let Ok(target) = fs::read_link(file) {

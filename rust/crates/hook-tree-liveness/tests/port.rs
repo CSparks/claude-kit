@@ -3,7 +3,7 @@ mod compare;
 
 use compare::both;
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::Check;
+use hook_core::{Budget, Check};
 use hook_parity::Side;
 use hook_tree_liveness::CHECK;
 use serde_json::{json, Value};
@@ -26,6 +26,40 @@ fn a_live_foreign_repo_is_warned_of_as_the_hook_does() {
     let twice: [&dyn Fn(&Side) -> Value; 2] = [&foreign, &foreign];
     assert_eq!(both(CHECK, seed, &twice).differs, None);
     assert_eq!(both(CHECK, seed, &[&own]).differs, None);
+}
+
+#[test]
+fn a_quiet_foreign_repo_is_asked_of_git_once_a_minute_and_later_edits_start_nothing() {
+    const LATER_MS: i64 = 1_000;
+    const PAST_RECHECK_MS: i64 = 61_000;
+    let temp = TempDir::new("tree-liveness-quiet");
+    for repo in ["repo", "other"] {
+        std::fs::create_dir_all(temp.path(&format!("{repo}/.ai"))).unwrap();
+        let done = std::process::Command::new("git").args(["init", "-q"]).arg(temp.path(repo)).status().unwrap();
+        assert!(done.success());
+    }
+    let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": { "file_path": temp.path("other/a.js") } });
+    let start = TestCall::new(payload.clone()).build().clock.now_ms;
+    let edit = |after_ms: i64| {
+        let system = |name: &str| std::env::var(name).unwrap_or_default();
+        TestCall::new(payload.clone())
+            .cwd(&temp.path("repo"))
+            .env("PATH", &system("PATH"))
+            .env("CLAUDE_KIT_TURN_STATE", &temp.path("state"))
+            .now_ms(start + after_ms)
+    };
+    let looks = |after_ms: i64| {
+        let call = edit(after_ms).build();
+        assert_eq!(CHECK.run(&call).unwrap().notes, "");
+        (call.env.starts(), CHECK.budget_for(&call))
+    };
+
+    let (starts, budget) = looks(0);
+    assert!(starts > 0 && starts <= budget.starts, "the first look started {starts}, its budget is {}", budget.starts);
+
+    edit(LATER_MS).assert_within(CHECK, Budget::ORDINARY).unwrap();
+    assert_eq!(looks(LATER_MS), (0, Budget::ORDINARY));
+    assert!(looks(PAST_RECHECK_MS).0 > 0, "a later look asks git again");
 }
 
 #[test]
