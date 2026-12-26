@@ -1,5 +1,6 @@
 //! Maintainer rulings resting in the inbox (hooks/lib/inbox-rulings.mjs). A note is promoted once it leaves `.ai/inbox/`.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::sync::LazyLock;
 
@@ -11,7 +12,8 @@ use kit_base::Env;
 use regex::Regex;
 
 use super::{len16, slice16, JS_SPACE};
-use crate::cache::{project_items, Query, Unavailable};
+use crate::cache::{documents, fronts, project_items, unchanged, Query, Unavailable, Wanted};
+use crate::tickets::id_utils::read_id_config;
 use crate::frameworks::q_inbox::age_days;
 use crate::tickets::js_text::locale_compare;
 
@@ -190,19 +192,42 @@ fn ruling_of(file: &str, text: std::io::Result<String>, written_ms: f64, now_ms:
     })
 }
 
-/// The top-level inbox notes quoting the maintainer, oldest first. Each note the database names is opened for its text.
+/// The time and size of each file of a folder, from its one listing: no file is opened.
+fn listed(dir: &str) -> HashMap<String, (f64, u64)> {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok().filter(fs::Metadata::is_file)?;
+            Some((entry.file_name().to_string_lossy().into_owned(), (mtime_ms(&meta), meta.len())))
+        })
+        .collect()
+}
+
+/// The notes whose text the database holds only in part: it keeps a frontmatter block apart from the body.
+fn fronted(env: &Env, scope: &str) -> Result<HashSet<String>, Unavailable> {
+    let found = fronts(env, scope, &Wanted { stores: &["inbox"], keys: &[], in_force: false })?;
+    Ok(found.into_iter().filter(|note| note.fields.as_ref().is_none_or(|fields| !fields.is_empty())).map(|note| note.file).collect())
+}
+
+/// The top-level inbox notes quoting the maintainer, oldest first. A note's text is the database's; its file is opened
+/// only when it has a frontmatter block or has changed since the database read it.
 pub fn unpromoted_rulings(env: &Env, root: &str, now_ms: i64, user: &str) -> Result<Vec<Ruling>, Unavailable> {
     let dir = inbox_dir(root);
-    let mut out: Vec<Ruling> = pending_notes(env, root)?
-        .iter()
-        .filter_map(|file| {
-            let path = jspath::join(Style::native(), &[&dir, file]);
-            // A note moved away since the database read it is no note.
-            let meta = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
-            let text = fs::read(&path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-            ruling_of(file, text, mtime_ms(&meta), now_ms, user)
-        })
-        .collect();
+    let scope = read_id_config(std::path::Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key;
+    let on_disk = listed(&dir);
+    let apart = fronted(env, &scope)?;
+    let mut out = Vec::new();
+    for note in documents(env, &scope, &["inbox"], &[])? {
+        let Some(file) = note.file.strip_prefix("inbox/").filter(|name| !name.contains('/') && is_note(name)) else { continue };
+        // A note moved away since the database read it is no note.
+        let Some(&(written_ms, size)) = on_disk.get(file) else { continue };
+        let text = if !apart.contains(&note.file) && unchanged(env, &scope, &note.file, Some((written_ms, size)))? {
+            Ok(note.body.clone())
+        } else {
+            fs::read(jspath::join(Style::native(), &[&dir, file])).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        };
+        out.extend(ruling_of(file, text, written_ms, now_ms, user));
+    }
     out.sort_by(|a, b| locale_compare(&a.file, &b.file));
     Ok(out)
 }
@@ -255,6 +280,31 @@ mod tests {
         let found = unpromoted_rulings(&env, &dir.to_string_lossy(), now, "Chris").expect("the database answers");
         let shown: Vec<(&str, &str, &str)> = found.iter().map(|r| (r.id.as_str(), r.age.as_str(), r.title.as_str())).collect();
         assert_eq!(shown, [("2026-01-01-0000-a", "2d", "another directive"), ("2026-01-02-0000-b", "1d", "a ruling: no worktrees")]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_note_unchanged_since_the_database_read_it_is_not_opened() {
+        let dir = std::env::temp_dir().join(format!("kit-rulings-held-{}", std::process::id()));
+        let inbox = dir.join(".ai").join("inbox");
+        std::fs::create_dir_all(&inbox).expect("fixture folder");
+        let note = inbox.join("2026-01-01-0000-a.md");
+        std::fs::write(&note, "a ruling: no worktrees").expect("fixture file");
+        let root = dir.to_string_lossy().into_owned();
+        let env = crate::cache::testing::hydrated(&root);
+        let titles = || unpromoted_rulings(&env, &root, 0, "Chris").expect("the database answers").into_iter().map(|r| r.title).collect::<Vec<_>>();
+        // Other text of the same length and time: only a reader of the file would see it.
+        let written = std::fs::metadata(&note).and_then(|m| m.modified()).expect("its time");
+        let rewrite = |text: &str, at| {
+            std::fs::write(&note, text).expect("fixture file");
+            std::fs::File::options().write(true).open(&note).and_then(|f| f.set_modified(at)).expect("its time");
+        };
+        rewrite("a ruling: no worktreez", written);
+        assert_eq!(titles(), ["a ruling: no worktrees"]);
+        rewrite("a ruling: no worktreez", written + std::time::Duration::from_secs(5));
+        assert_eq!(titles(), ["a ruling: no worktreez"]);
+        std::fs::remove_file(&note).expect("fixture file");
+        assert_eq!(titles(), [""; 0]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
