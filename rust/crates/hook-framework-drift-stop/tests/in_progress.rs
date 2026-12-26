@@ -129,6 +129,17 @@ fn a_running_agent_s_file_is_listed_and_holds_nothing() {
     assert_eq!(report.rust.status, 0, "{:?}", report.rust);
 }
 
+/// A screenshot a tool returned is one row longer than the tail first read.
+#[test]
+fn a_running_agent_whose_newest_row_is_a_large_tool_result_still_has_its_file_in_hand() {
+    let report = one_agent(End::Running, "", |side| {
+        let rows = writes(side, &files(&["src/a.rs"]));
+        let picture = json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "content": "x".repeat(600 * 1024) }] } });
+        side.write("t/subagents/agent-aaaa1111.jsonl", &format!("{rows}{picture}\n"));
+    });
+    assert_eq!(report.rust.status, 0, "{:?}", report.rust);
+}
+
 #[test]
 fn a_named_build_keeps_the_work_in_hand_until_it_ends() {
     let waiting = |finished: &'static str| {

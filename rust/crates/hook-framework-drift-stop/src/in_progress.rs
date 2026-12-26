@@ -23,6 +23,7 @@ const RUNNING_IDLE_MS: i64 = 90 * 60 * 1000;
 /// How long a named build keeps its ended agent's work in hand.
 const PENDING_MS: i64 = 2 * 60 * 60 * 1000;
 const TAIL_BYTES: u64 = 256 * 1024;
+const WIDEN: u64 = 8;
 const ID_SHOWN: usize = 8;
 /// Roster statuses of an agent that was cut off.
 const CUT_OFF: [&str; 3] = ["killed", "stale", "error"];
@@ -126,10 +127,25 @@ pub fn tail(file: &str, bytes: u64) -> String {
     String::from_utf8_lossy(&read).into_owned()
 }
 
-/// True unless the transcript's last turn is still under way: a hand-back, a closing text or an interruption ends it, a
-/// tool call or a new message to the agent does not. A tail that says nothing counts as ended.
+/// True unless the transcript's last turn is still under way. A single row, a picture a tool returned, can be longer
+/// than the tail first read, so the tail widens until a row says; a transcript that never says counts as ended.
 fn has_ended(file: &str) -> bool {
-    let text = tail(file, TAIL_BYTES);
+    let length = std::fs::metadata(file).map_or(0, |meta| meta.len());
+    let mut window = TAIL_BYTES;
+    loop {
+        if let Some(ended) = turn_ended(&tail(file, window)) {
+            return ended;
+        }
+        if window >= length {
+            return true;
+        }
+        window = window.saturating_mul(WIDEN);
+    }
+}
+
+/// What the newest row that says anything says: a hand-back, a closing text or an interruption ends the turn, a tool
+/// call or a new message to the agent does not. None when no whole row of `text` says.
+fn turn_ended(text: &str) -> Option<bool> {
     for row in text.lines().rev().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
         let content = &row["message"]["content"];
         let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
@@ -137,22 +153,22 @@ fn has_ended(file: &str) -> bool {
         match row["type"].as_str() {
             Some("assistant") => {
                 if blocks.iter().any(|block| block["name"] == HANDBACK_TOOL) {
-                    return true;
+                    return Some(true);
                 }
                 if has("tool_use") {
-                    return false;
+                    return Some(false);
                 }
                 if has("text") {
-                    return row["message"]["stop_reason"] != "tool_use";
+                    return Some(row["message"]["stop_reason"] != "tool_use");
                 }
             }
             // A tool's result belongs to the call before it; any other message starts or interrupts a turn.
             Some("user") if !has("tool_result") => {
                 let said = content.as_str().or_else(|| blocks.first().and_then(|block| block["text"].as_str())).unwrap_or("");
-                return said.starts_with("[Request interrupted");
+                return Some(said.starts_with("[Request interrupted"));
             }
             _ => {}
         }
     }
-    true
+    None
 }
