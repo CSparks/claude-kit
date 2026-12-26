@@ -17,7 +17,9 @@ pub type ContentHash<'a> = &'a dyn Fn(&str, &str) -> String;
 pub fn overlapping_holders(query: &OverlapQuery, agent: &str, content_hash: ContentHash) -> std::io::Result<Vec<Overlap>> {
     let OverlapQuery { holders, turns, tree, now_ms, env, .. } = *query;
     let mut found = Vec::new();
-    for Overlap { holder, files } in session_overlap::overlapping_holders(query)? {
+    // An agent's own standing claim, made under any session id, voids another session's hold.
+    let own = |file: &str| own_standing_claim(holders, tree, agent, file, now_ms, env);
+    for Overlap { holder, files } in session_overlap::overlapping_holders_but(query, &own)? {
         let session = holder.get("session").and_then(Value::as_str).unwrap_or("").to_string();
         let heads = session_write_heads(turns, tree, &session);
         let headless: Vec<String> = files.iter().filter(|f| heads.get(*f).is_none_or(String::is_empty)).cloned().collect();
@@ -30,7 +32,7 @@ pub fn overlapping_holders(query: &OverlapQuery, agent: &str, content_hash: Cont
             .into_iter()
             .filter(|f| {
                 let lapsed = seen.get(f).is_some_and(|first| now_ms - first >= HOLDER_WINDOW_MS);
-                !own_standing_claim(holders, tree, agent, f, now_ms, env) && !produced_by_another(f) && !lapsed
+                !produced_by_another(f) && !lapsed
             })
             .collect();
         if !standing.is_empty() {

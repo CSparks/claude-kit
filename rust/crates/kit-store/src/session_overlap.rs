@@ -1,15 +1,17 @@
 //! The per-file test of two sessions writing one checkout (hooks/lib/session-overlap.mjs). A git or registry read that
 //! fails keeps a claim; it never reads as "nothing changed".
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use kit_base::exec::git_try;
+use kit_base::repo_fs::common_git_dir;
 use kit_base::{jstext, Env};
 use serde_json::Value;
 
 use crate::checkout_holder::{Entry, Holders};
 use crate::frameworks::path_overlap::overlaps;
-use crate::frameworks::turn_writes::{session_write_heads, session_writes};
+use crate::frameworks::turn_writes::{head_of, session_write_heads, session_writes};
 use crate::turn_state::TurnStore;
 
 /// `authoredByOther` of hooks/lib/kit-script-writes.mjs, which lives above this crate: `(tree, file, session)`.
@@ -44,14 +46,39 @@ pub fn still_dirty(tree: &str, files: &[String], env: &Env) -> HashSet<String> {
     out
 }
 
-/// Was the write made at `wrote_at_head` committed since; an empty head or a failing git keeps the hold.
+/// Verdicts held at most; the whole set is dropped when full.
+const VERDICTS_MAX: usize = 4096;
+
+/// What git has answered about a commit range and a file. Commit ids name fixed history, so an answer never goes stale.
+static VERDICTS: LazyLock<Mutex<HashMap<[String; 4], bool>>> = LazyLock::new(Mutex::default);
+
+/// Was the write made at `wrote_at_head` committed since; an empty head or a failing git keeps the hold. Git is asked
+/// only when HEAD has moved past that commit, and once for each HEAD.
 pub fn committed_since(tree: &str, file: &str, wrote_at_head: &str, env: &Env) -> bool {
     if wrote_at_head.is_empty() {
         return false;
     }
+    // Empty where the folders cannot name the HEAD git would read.
+    let head = common_git_dir(tree, env).map(|_| head_of(tree, env)).unwrap_or_default();
+    if head == wrote_at_head {
+        return false;
+    }
+    let key = (!head.is_empty()).then(|| [tree, wrote_at_head, &head, file].map(String::from));
+    let verdicts = || VERDICTS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = key.as_ref().and_then(|key| verdicts().get(key).copied()) {
+        return known;
+    }
     let range = format!("{wrote_at_head}..HEAD");
     let found = git_try(&["--literal-pathspecs", "rev-list", "-1", &range, "--", file], tree, env);
-    found.ok && !jstext::trim(&found.out).is_empty()
+    let committed = found.ok && !jstext::trim(&found.out).is_empty();
+    if let Some(key) = key.filter(|_| found.ok) {
+        let mut held = verdicts();
+        if held.len() >= VERDICTS_MAX {
+            held.clear();
+        }
+        held.insert(key, committed);
+    }
+    committed
 }
 
 pub struct OverlapQuery<'a> {
@@ -67,6 +94,11 @@ pub struct OverlapQuery<'a> {
 
 /// Every other live session whose uncommitted files touch the paths. An unreadable holder registry is an error.
 pub fn overlapping_holders(query: &OverlapQuery) -> std::io::Result<Vec<Overlap>> {
+    overlapping_holders_but(query, &|_| false)
+}
+
+/// [`overlapping_holders`] without the files `void` names, which git is never asked about.
+pub(crate) fn overlapping_holders_but(query: &OverlapQuery, void: &dyn Fn(&str) -> bool) -> std::io::Result<Vec<Overlap>> {
     let OverlapQuery { holders, turns, tree, session, paths, now_ms, env, authored_by_other } = *query;
     let wanted: Vec<&str> = paths.iter().map(String::as_str).filter(|p| !p.is_empty() && *p != "*" && !p.starts_with(STORE_DIR)).collect();
     if wanted.is_empty() || holders.never_written() {
@@ -79,18 +111,20 @@ pub fn overlapping_holders(query: &OverlapQuery) -> std::io::Result<Vec<Overlap>
             continue;
         }
         let refused: HashSet<&str> = holder.get("refused").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        let candidates: Vec<String> = session_writes(turns, tree, &other)
+        let mut candidates: Vec<String> = session_writes(turns, tree, &other)
             .into_iter()
-            .filter(|f| !refused.contains(f.as_str()) && overlaps(&wanted, &[f.as_str()]))
+            .filter(|f| !refused.contains(f.as_str()) && overlaps(&wanted, &[f.as_str()]) && !void(f))
             .collect();
-        let dirty = still_dirty(tree, &candidates, env);
         let wrote = session_write_heads(turns, tree, &other);
+        let committed = |f: &str| committed_since(tree, f, wrote.get(f).map_or("", String::as_str), env);
+        // One file costs one history question, fewer than the two that list what is dirty.
+        if candidates.len() == 1 {
+            candidates.retain(|f| !committed(f));
+        }
+        let dirty = still_dirty(tree, &candidates, env);
         let files: Vec<String> = candidates
             .into_iter()
-            .filter(|f| {
-                let head = wrote.get(f).map_or("", String::as_str);
-                dirty.contains(f) && !committed_since(tree, f, head, env) && !authored_by_other(tree, f, &other)
-            })
+            .filter(|f| dirty.contains(f) && !committed(f) && !authored_by_other(tree, f, &other))
             .collect();
         if !files.is_empty() {
             found.push(Overlap { holder, files });

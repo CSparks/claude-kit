@@ -1,0 +1,76 @@
+//! What git is asked about a file another session's ledger holds: nothing for the agent's own claim carried into a
+//! new session, and once per commit for another writer's committed change.
+
+use hook_core::testing::{TempDir, TestCall, TEST_NOW_MS};
+use hook_core::Budget;
+use hook_holder_beat::CHECK;
+use kit_base::paths::git_root_of_file;
+use kit_base::Env;
+use kit_store::checkout_holder::{Beat, Claim, Holders};
+use kit_store::frameworks::turn_writes::record_session_path;
+use kit_store::turn_state::TurnStore;
+use serde_json::json;
+
+const AGENT: &str = "me";
+const REL: &str = "a.rs";
+
+fn git(dir: &str, args: &[&str]) -> String {
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"];
+    let done = std::process::Command::new("git").args(identity).args(args).current_dir(dir).output().expect("git");
+    assert!(done.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&done.stderr));
+    String::from_utf8_lossy(&done.stdout).trim().to_string()
+}
+
+/// A repo where session "old", agent `writer`, wrote `REL` and has not committed it.
+fn written(name: &str, writer: &str) -> (TempDir, String, String) {
+    let temp = TempDir::new(name);
+    let file = temp.write("repo/a.rs", "x();\n");
+    let repo = temp.path("repo");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "one"]);
+    temp.write("repo/a.rs", "y();\n");
+
+    let mut env = Env::from_process();
+    env.set("CLAUDE_KIT_TURN_STATE", &temp.path("state"));
+    let tree = git_root_of_file(&file, &env);
+    let turns = TurnStore { dir: temp.path("state"), uid: None, dry_run: false };
+    record_session_path(&turns, &tree, REL, "old", &env);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let holders = Holders { dir: temp.path("holders") };
+    holders.beat(&Beat { tree: &tree, session: "old", label: "writer", agent: writer, origin: &tree, edited: REL, now_ms: TEST_NOW_MS });
+    holders.claim_file(&Claim { tree: &tree, session: "old", agent: writer, label: "writer", rel: REL, head: &head, now_ms: TEST_NOW_MS });
+    (temp, repo, file)
+}
+
+fn edit(temp: &TempDir, repo: &str, file: &str, starts: u32) {
+    let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": "new", "agent_id": AGENT, "tool_input": { "file_path": file } });
+    let mut call = TestCall::new(payload).cwd(repo);
+    for name in ["PATH", "PATHEXT", "SystemRoot"] {
+        if let Ok(value) = std::env::var(name) {
+            call = call.env(name, &value);
+        }
+    }
+    let call = call
+        .env("CLAUDE_KIT_TURN_STATE", &temp.path("state"))
+        .env("CLAUDE_KIT_HOLDERS_DIR", &temp.path("holders"))
+        .env("CLAUDE_KIT_BUILD_SLOT_DIR", &temp.path("slots"))
+        .env("USERPROFILE", &temp.path("home"))
+        .env("HOME", &temp.path("home"));
+    let answer = call.assert_within(CHECK, Budget { starts, ..CHECK.budget() }).unwrap();
+    assert!(answer.refusal.is_none(), "{:?}", answer.refusal);
+}
+
+#[test]
+fn an_agent_resumed_in_a_new_session_edits_its_own_uncommitted_file_and_starts_nothing() {
+    let (temp, repo, file) = written("holder-beat-own-claim", AGENT);
+    edit(&temp, &repo, &file, 0);
+}
+
+#[test]
+fn another_writers_committed_change_is_asked_about_once() {
+    let (temp, repo, file) = written("holder-beat-committed", "other");
+    git(&repo, &["commit", "-qam", "two"]);
+    edit(&temp, &repo, &file, 1);
+    edit(&temp, &repo, &file, 0);
+}

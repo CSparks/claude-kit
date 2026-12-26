@@ -41,11 +41,15 @@ pub fn claim_conflicts(holders: &Holders, tree: &str, session: &str, agent: &str
         return Ok(Vec::new());
     }
     let claimants = holders.live_claimants(tree, now_ms, true)?;
-    let others: Vec<Entry> = claimants.into_iter().filter(|c| !same_writer(c, session, agent) && claim_head(c, rel).is_some()).collect();
-    if others.is_empty() || !still_dirty(tree, &[rel.to_string()], env).contains(rel) {
+    // A committed claim is void whether or not the file is dirty, so history is asked first.
+    let standing: Vec<Entry> = claimants
+        .into_iter()
+        .filter(|c| !same_writer(c, session, agent) && claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env)))
+        .collect();
+    if standing.is_empty() || !still_dirty(tree, &[rel.to_string()], env).contains(rel) {
         return Ok(Vec::new());
     }
-    Ok(others.into_iter().filter(|c| claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env))).collect())
+    Ok(standing)
 }
 
 /// "agent <id> (<label>) of session <s>" or "the main thread of session <s>".

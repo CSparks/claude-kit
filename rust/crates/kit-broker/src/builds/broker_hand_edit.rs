@@ -3,8 +3,9 @@
 //! warned only once the warning is built (`differences.json`).
 
 use kit_base::jspath::{self, Style};
-use kit_base::paths::{git_root, superproject_of};
+use kit_base::paths::git_root;
 use kit_base::Env;
+use kit_store::frameworks::turn_writes::superproject;
 use kit_store::turn_state::TurnStore;
 use serde_json::{Map, Value};
 
@@ -40,7 +41,7 @@ pub fn hand_edit_warning(edit: &HandEdit) -> Option<String> {
         return None;
     }
     // The checkout whose config declares the broker: the superproject when the file sits in a submodule.
-    let above = superproject_of(&repo, edit.env);
+    let above = superproject(&repo, edit.env);
     let root = if above.is_empty() { repo } else { above };
     let rel = relative(style, &jspath::resolve(style, edit.cwd, &[&root]), &jspath::resolve(style, edit.cwd, &[edit.file]));
     let live = live_lane_of_file(&root, &rel, edit.env)?;

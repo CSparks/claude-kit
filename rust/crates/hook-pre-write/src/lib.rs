@@ -2,8 +2,8 @@
 //! broken-link check, data and licence files none. A write that passes leaves a predicted entry in the accepted-writes
 //! ledger; one in a repo is in the turn's writes ledger whether or not it passes.
 //!
-//! It starts nothing on its ordinary path: the ledgers read the repo from its files. git starts only for an edit of a file
-//! another session's ledger holds.
+//! It starts nothing on its ordinary path: the ledgers and a submodule's superproject are read from the repo's files. git
+//! starts only for an edit of a file another session's ledger holds.
 
 mod code_view;
 mod comments;
