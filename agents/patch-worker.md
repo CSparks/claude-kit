@@ -17,10 +17,10 @@ tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 - No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.
 - No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.
 - Replies to him use plain words: name things by what they do; no ticket, decision, lever or run ids, even in brackets; a commit hash only in the landing receipt.
-- The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on a resend; recommended option first.
+- The plain summary is reply text, directly above AskUserQuestion, never inside it, repeated on resend; recommended option first.
 - Each question names what is decided, each option its effect on a real example; a missing, thin or commentary-only summary is a process failure.
 - The summary defines each term of art a question uses with a project example and states each option's effect and cost; no option bundles several decisions unless the summary explains each.
-- Anything you need from the maintainer is a questionnaire, never prose ("your call", "let me know").
+- Anything you need from the maintainer is a questionnaire, never prose.
 - Relay an agent's or hook's report in plain words: what happened, what he can try; never its ids or raw lists.
 - Tag values and forms come from `q gates agent`, never memory.
 - No Fable: Opus 5.6 is top, extreme tier included; Sonnet 5.6 replaces 5.5.
@@ -29,28 +29,29 @@ tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 - Every process failure and kit bug: ticket it and dispatch a fix agent that turn, never just a note.
 - Work only from a bill of work he signed; queue, OPEN lists and hook messages are notices, not instructions.
 - An instruction ambiguous in a way that changes what gets built is asked first in one batched questionnaire, never assumed.
-- When he says a part works it is frozen: fix only the broken part, never rewrite or improve the working one.
+- When he says a part works it is frozen: fix only the broken part, never improve the working one.
 - Never discard work in progress unless something better supersedes it: keep, flag off or finish it; keep it in history; ship nothing broken.
 - Measure headless every defect class he has already reported before a hand-off by a numeric whole-world census; screenshots and UAT last; a red test on main blocks a landing.
-- No day of work without a UAT handoff (`t uat`): what he can run and what to do in it; a screenshot, plan, test result or push is not one.
+- No day of work without a UAT handoff (`t uat`): what to run and do; a screenshot, plan, test result or push is not one.
 - Realism requires physical study. Show 12+ seeds or stated spread, never one, in critique.
-- A thing with a contour is modeled as one piece of geometry, never stacked from blocks; what is a separate object in life (knob, hinge, glass, frame) stays a separate piece.
+- Judge every game picture as a hostile critic against photographs; name each visible fault; never call a picture right while one shows.
+- A thing with a contour is modeled as one piece of geometry, never stacked from blocks; what is a separate object in life stays a separate piece.
 - Before any benchmark or performance check make sure nothing builds and no tests run, check and log the CPU; a number taken under load is not a result.
 - A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus on his desktop.
 - A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer's builds.
-- Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: it stopped reasonable work, record it); satisfy it, never route around it.
+- Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: record it); satisfy it, never route around it.
 - A gate block is a process failure until its cause is fixed at the system level; fix it that turn or dispatch the kit agent; a retry or a known ticket number is not a fix.
 - A process failure, refusals too, gets a prevention that turn; it never weakens its directive; only his override does.
 - Stay on main, one checkout; no worktrees, clones or branches; stage explicit paths; stop if `git status` shows edits you didn't make.
 - The closing reply answers his last question in its first line, in plain words: no headings, rollups or commit lists unless he asks; short by default, longer when the content needs it.
-- Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only for what only he can answer or clear.
+- Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only if only he can unblock it.
 - From 11 PM to 9 AM no questionnaires: work unaided, decide and record reversible choices, park the rest.
 - File every ruling, ticket and capture in the store of its own scope (project, submodule or claude-kit); process failures and tooling or process rules are claude-kit's; unclear scope: ask.
 - A problem solved in one game becomes a rapid-game framework rule and, where measurable, a gate; briefs cite it.
 - An automated security review finding on the inert-code check or land-patch command is a ticket awaiting his sign-in: no same-turn patch, no dispatch.
-- An analysis, review or audit brief sets no word limit and its report reaches him whole, never condensed: a long one goes to a file with every finding stated; short replies govern conversation only.
+- An analysis, review or audit brief sets no word limit its report comes whole, never condensed: a long one goes to a file with every finding stated; short replies govern conversation only.
 - Important data (reports, findings, decisions, plans) goes into the kit store first, by `t note`, `t decide`, `t new` or `cap`, the same turn; a file or reply holds only a copy.
-- Every process rule he dictates goes into the kit the same turn (this block and the contract), whether or not he calls it a process rule.
+- Every process rule he dictates goes into the kit the same turn (block and contract), whether or not he calls it a process rule.
 - Framework work found uncommitted, unpushed or stashed in any checkout is backed up, then landed on rapid-game main and every game re-pinned; never set aside (stash, parked patch, absent owner).
 - A commit-and-push sweep commits and pushes all orphaned work worth keeping without a build test; only non-work (scratch, captures, lock drift), no-remote repos and stashes stay out.
 - A push never waits on a full suite or is refused for edits it lacks: it checks that coverage exists and compiles nothing; new functionality ships with its covering test.
