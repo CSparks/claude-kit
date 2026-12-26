@@ -31,6 +31,7 @@ import { claimFollowup, finishFollowup, followupFiles, readFollowup } from './pu
 import { followupSuite } from './publish-suite.mjs';
 import { link, pointCurrent } from './publish-link.mjs';
 import { buildPrograms, missingPrograms } from './publish-programs.mjs';
+import { writeAgentDates } from './publish-agent-dates.mjs';
 import { report, tellService } from './publish-service.mjs';
 import { wiringFaults } from './publish-wiring.mjs';
 
@@ -143,6 +144,7 @@ function sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir }) {
   const staging = join(runtimeRoot, `.staging-${sha}-${process.pid}`);
   try {
     exportHead(repo, staging);
+    writeAgentDates(repo, staging);
     build(staging, { targetDir });
     const missing = missingPrograms(staging);
     if (missing.length) throw new Error(`not published, \`current\` is unchanged: the build left out ${missing.join(', ')}`);

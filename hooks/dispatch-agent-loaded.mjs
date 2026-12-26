@@ -8,12 +8,14 @@
 // Fires for `<plugin>:<agent>` types whose agents/<agent>.md was added to the kit after the
 // session's first transcript timestamp.
 
-import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { AGENT_DATES_FILE } from '../scripts/publish-agent-dates.mjs';
 import { git } from './lib/exec.mjs';
 
 export const AGENT_LOADED_CHECK = 'agent-registry-stale';
 const HEAD_BYTES = 64 * 1024;
+const MS_PER_SECOND = 1000;
 const TIMESTAMP = /"timestamp":"([^"]+)"/;
 
 export function sessionStartMs(transcriptPath) {
@@ -34,9 +36,11 @@ export function sessionStartMs(transcriptPath) {
 function agentAddedMs(kitRoot, agent) {
   const rel = `agents/${agent}.md`;
   if (!existsSync(join(kitRoot, rel))) return null;
-  const log = git(['log', '--diff-filter=A', '--format=%ct', '--', rel], kitRoot);
-  const first = String(log || '').trim().split('\n').filter(Boolean).pop();
-  return first ? Number(first) * 1000 : null;
+  const listed = join(kitRoot, AGENT_DATES_FILE);
+  const first = existsSync(listed)
+    ? JSON.parse(readFileSync(listed, 'utf8'))[agent]
+    : String(git(['log', '--diff-filter=A', '--format=%ct', '--', rel], kitRoot) || '').trim().split('\n').filter(Boolean).pop();
+  return first ? Number(first) * MS_PER_SECOND : null;
 }
 
 export function unloadedAgentWarning({ input, transcriptPath, kitRoot }) {
