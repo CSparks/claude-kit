@@ -294,21 +294,22 @@ pub fn message(words: &[String], dir: &str, env: &Env) -> Message {
     }
 }
 
-/// The command is one `git commit … -- …` and nothing beside or inside it, and every path it names is literal: no glob,
-/// no pathspec magic, no step through `.` or `..`. Only such a commit's paths tell what it cannot take.
-pub fn is_plain_path_commit(command: &str, shell: &str, named: &[String]) -> bool {
-    let read = segments(command, shell);
-    let literal = |path: &String| {
-        !path.starts_with(':')
-            && !path.contains(['*', '?', '[', ']', '{', '}', '$', '`', '~', '\\'])
-            && !path.contains("//")
-            && !path.ends_with('/')
-            && path.split('/').all(|step| step != "." && step != "..")
-    };
-    read.ambiguity.is_none()
-        && matches!(read.parts.as_slice(), [only] if only.text.trim_start().starts_with("git commit ") && only.text.contains(" -- "))
-        && !["$(", "`", "<(", ">("].iter().any(|nested| command.contains(nested))
-        && named.iter().all(literal)
+/// The whole of a command whose paths tell what its commit cannot take: one `git commit`, only these options each with a
+/// literal value, then `--` and bare paths.
+static PLAIN_COMMIT: LazyLock<Regex> = LazyLock::new(|| {
+    let value = r#"(?:"[^"$`\\]*"|'[^']*'|[A-Za-z0-9_./:+@=,-]+)"#;
+    let option = format!(r"(?:-q|--quiet|(?:-m|--message|-F|--file)[ \t]+{value})");
+    let pattern = format!(r"\Agit commit(?:[ \t]+{option})*[ \t]+--((?:[ \t]+[A-Za-z0-9_./+@=,-]+)+)\z");
+    Regex::new(&pattern).expect("a fixed pattern")
+});
+
+/// The paths a bash command names when it is in that form in full, each relative with no step through `.` or `..`; None
+/// for any other command.
+pub fn plain_commit_paths<'a>(command: &'a str, shell: &str) -> Option<Vec<&'a str>> {
+    let paths = PLAIN_COMMIT.captures(command.trim()).filter(|_| shell == "bash")?.get(1)?;
+    let paths: Vec<&str> = paths.as_str().split_whitespace().collect();
+    let relative = |path: &&str| !path.starts_with('-') && path.split('/').all(|step| !["", ".", ".."].contains(&step));
+    paths.iter().all(relative).then_some(paths)
 }
 
 #[cfg(test)]

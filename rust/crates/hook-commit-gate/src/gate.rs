@@ -25,7 +25,7 @@ use tree_changes::turns_of;
 
 use crate::claims::{claim_submodule_pin, Writer};
 use crate::commits::{commits, Spec, Typed};
-use crate::parse::{from_root, is_plain_path_commit, message, pathspec_files, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
+use crate::parse::{from_root, message, pathspec_files, plain_commit_paths, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::repo::{unanswered, Repo, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
@@ -144,11 +144,8 @@ impl Commit<'_> {
             Err(why) => return Some(unanswered(&why)),
         };
         held.retain(|f| !self.excluded("source-shell-write", f));
-        if let Spec::Paths(named) = &self.spec {
-            if is_plain_path_commit(self.command, self.shell, named) {
-                let named: Vec<String> = named.iter().map(|path| from_root(root, &self.dir, path, self.repo.env)).collect();
-                held.retain(|f| overlaps(&named, &[f.as_str()]));
-            }
+        if let Some(named) = self.files_of_a_plain_commit() {
+            held.retain(|f| named.contains(f));
         }
         if held.is_empty() {
             return None;
@@ -170,9 +167,20 @@ impl Commit<'_> {
         lines.push("Edit and Write run the pre-write checks (file length, comment prose, literals) that a shell write skips.".to_string());
         lines.extend(hold_remedy(kinds.iter().any(|(_, kind)| *kind == "codex")).into_iter().map(str::to_string));
         lines.push("A marked file's staged copy and working file are judged as they stand now: stage it in one call, commit in the next.".to_string());
-        lines.push("Only a lone `git commit … -- <literal paths>` leaves out the marked files it does not name.".to_string());
+        lines.push("Only this bash command alone leaves out the marked files it does not name: `git commit [-q] [-m|-F <value>] -- <relative files>`.".to_string());
         lines.push(String::new());
         Some(lines.join("\n") + &self.footer("source-shell-write"))
+    }
+
+    /// From the root, the files a plain `git commit … -- <files>` names; None, so that every marked path is held, for
+    /// any other command and for one naming anything but a file under the root.
+    fn files_of_a_plain_commit(&self) -> Option<Vec<String>> {
+        let file = |path: &str| {
+            let found = std::path::Path::new(&self.dir).join(path).is_file();
+            let below = from_root(self.repo.root, &self.dir, path, self.repo.env);
+            (found && !below.starts_with("..")).then_some(below)
+        };
+        plain_commit_paths(self.command, self.shell)?.into_iter().map(file).collect()
     }
 
     fn unchecked(&mut self) -> Option<String> {

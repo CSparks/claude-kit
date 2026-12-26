@@ -3,26 +3,41 @@ use std::cell::RefCell;
 use kit_base::exec::GitOutcome;
 use kit_base::Env;
 
-use super::{from_root, is_plain_path_commit, kept_revision, message_file, pathspec_files, same_command_adds};
+use super::{from_root, kept_revision, message_file, pathspec_files, plain_commit_paths, same_command_adds};
 
 #[test]
-fn only_one_commit_of_literal_paths_is_plain() {
-    let plain = |command: &str, path: &str| is_plain_path_commit(command, "bash", &[path.to_string()]);
-    assert!(plain("git commit -q -F msg.txt -- src/a.mjs", "src/a.mjs"));
-    assert!(plain("git commit -m \"a (b); c\" -- src", "src"));
-    for path in ["src/*.mjs", ":!src/a.mjs", ":(glob)src/a", ".", "src/../a", "src/", "src/{a,b}"] {
-        assert!(!plain("git commit -m x -- p", path), "{path}");
-    }
+fn only_one_commit_of_listed_options_and_bare_relative_paths_is_plain() {
+    let paths = |command: &'static str| plain_commit_paths(command, "bash");
+    assert_eq!(paths("git commit -q -F \"C:/tmp/msg.txt\" -- src/a.mjs src/b.mjs"), Some(vec!["src/a.mjs", "src/b.mjs"]));
+    assert_eq!(paths("git commit --quiet --message 'a (b); $c' -- a\n"), Some(vec!["a"]));
+    assert_eq!(paths("git commit -m \"two\n\nlines -- here\" --file msg -- a"), Some(vec!["a"]));
     for command in [
-        "git commit -m x src/a.mjs",
-        "git add b && git commit -m x -- src/a.mjs",
-        "(git commit -m y -- src/a.mjs)",
-        "bash -c \"git commit -m y -- src/a.mjs\"",
-        "git commit -m \"$(git commit -m y)\" -- src/a.mjs",
-        "git -C sub commit -m x -- src/a.mjs",
+        "git commit -m x a",
+        "git commit --inc -m x -- a",
+        "git commit --al -m x -- a",
+        "git commit -i -m x -- a",
+        "git commit -am x -- a",
+        "git commit -mx -- a",
+        "git commit --message=x -- a",
+        "git commit -m x -- \"a\"",
+        "git commit -m x -- /d/repo",
+        "git commit -m x -- D:/repo",
+        "git commit -m x -- .",
+        "git commit -m x -- src/../a",
+        "git commit -m x -- src/*.mjs",
+        "git commit -m x -- :!a",
+        "git commit -m x -- $F",
+        "git commit -m x -- a'b'",
+        "git commit -m \"$(git commit -m y)\" -- a",
+        "git commit -m x -- a && git commit -m y",
+        "git commit -m x -- a\ngit commit -m y",
+        "git add b && git commit -m x -- a",
+        "(git commit -m y -- a)",
+        "git -C sub commit -m x -- a",
     ] {
-        assert!(!plain(command, "src/a.mjs"), "{command}");
+        assert_eq!(plain_commit_paths(command, "bash"), None, "{command}");
     }
+    assert_eq!(plain_commit_paths("git commit -m x -- a", "powershell"), None);
 }
 
 fn words(text: &str) -> Vec<String> {

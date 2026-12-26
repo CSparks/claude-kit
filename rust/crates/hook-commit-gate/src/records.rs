@@ -135,6 +135,12 @@ impl ShellTree for Tree<'_> {
     fn changed_paths(&self, _root: &str) -> Result<Vec<String>, String> {
         let mut paths = self.entries(&["ls-files", "-z", "-m", "-o", "--exclude-standard"])?;
         paths.extend(self.entries(&["diff", "--cached", "--name-only", "-z"])?);
+        // `<tag> <path>`; a lower case tag is assume-unchanged, `S` skip-worktree: git lists no change of either.
+        let tagged = self.entries(&["ls-files", "-v", "-z"])?;
+        paths.extend(tagged.iter().filter_map(|entry| {
+            let (tag, path) = entry.split_once(' ')?;
+            (tag == "S" || tag.chars().all(char::is_lowercase)).then(|| path.to_string())
+        }));
         paths.sort_unstable();
         paths.dedup();
         Ok(paths)

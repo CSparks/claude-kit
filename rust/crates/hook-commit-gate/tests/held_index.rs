@@ -1,7 +1,7 @@
 //! A marked path is released by its staged blob and its working file, whatever the command says (KIT-T2366).
 
 use hook_commit_gate::CHECK;
-use kit_store::frameworks::hand_writes::add_hand_writes;
+use kit_store::frameworks::hand_writes::{add_hand_writes, snapshot_slot};
 use tree_changes::testing::Repo;
 
 const FILE: &str = "src/a.mjs";
@@ -84,10 +84,49 @@ fn a_glob_magic_nested_or_unknown_form_does_not_leave_a_marked_path_out() {
 }
 
 #[test]
-fn a_plain_commit_of_other_paths_passes_beside_a_marked_one() {
+fn a_plain_commit_of_other_files_passes_beside_a_marked_one() {
     let repo = with_another_writers_file();
     assert_eq!(held(&repo, "git commit -m \"change KIT-T1\" -- src/b.mjs"), "");
-    assert_ne!(held(&repo, "git commit -m \"change KIT-T1\" -- src"), "");
+    assert_ne!(held(&repo, "git commit -m \"change KIT-T1\" -- src/b.mjs src/a.mjs"), "");
+}
+
+#[test]
+fn a_root_a_folder_or_an_abbreviated_option_leaves_no_marked_path_out() {
+    let repo = with_another_writers_file();
+    for command in [
+        format!("{COMMIT} -- '{}'", repo.root()),
+        format!("{COMMIT} -- {}", repo.root()),
+        format!("{COMMIT} -- src"),
+        format!("{COMMIT} --inc -- src/b.mjs"),
+        format!("{COMMIT} --al -- src/b.mjs"),
+    ] {
+        assert_ne!(held(&repo, &command), "", "{command}");
+    }
+}
+
+#[test]
+fn a_powershell_command_leaves_no_marked_path_out() {
+    let repo = with_another_writers_file();
+    let mut call = repo.event("PreToolUse", "S1", "commit", "git commit -m (git commit -m \"KIT-T1\") -- src/b.mjs");
+    let mut payload = call.payload.value().clone();
+    payload["tool_name"] = "PowerShell".into();
+    call.payload = hook_core::Payload::from_value(payload).expect("a payload");
+    let refused = CHECK.run(&call).expect("the check runs").refusal.unwrap_or_default();
+    assert!(refused.contains("KIT-T706"), "{refused}");
+}
+
+#[test]
+fn an_unposted_snapshot_finds_a_file_git_treats_as_unchanged() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let repo = Repo::new();
+        repo.write(FILE, JUDGED);
+        repo.commit();
+        repo.git(&["update-index", flag, FILE]);
+        let turns = tree_changes::turns_of(&repo.event("PostToolUse", "S1", "x", ""));
+        turns.write(&repo.root(), &serde_json::json!({ "canWrite": true, "ts": 1, "failed": true }), &snapshot_slot("S1", "c1"));
+        repo.write(FILE, "export const a = 2;\n");
+        assert!(held(&repo, COMMIT).contains(FILE), "{flag}");
+    }
 }
 
 #[test]
