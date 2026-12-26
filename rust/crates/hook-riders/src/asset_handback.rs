@@ -25,10 +25,26 @@ fn line_of(label: &str) -> Regex {
 static REPORT_LINES: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| LINES.map(|label| (label, line_of(label))).to_vec());
 static SURFACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"=\s*([0-9]+)").expect("a fixed pattern"));
 
+/// The lines a job that shapes no model still owes.
+const SURFACE_LINES: [&str; 2] = ["Finishes", "Compared"];
+/// A report that says its own work is not over is no hand-back to judge.
+static UNFINISHED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:not (?:yet )?(?:finished|complete|done)|unfinished|incomplete|hand[- ]?off|stopped (?:mid|part|before))")
+        .expect("a fixed pattern")
+});
+static NO_MODEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:shapes? no (?:model|geometry)|no (?:model|geometry) (?:was |is )?(?:shaped|built|changed|made)|(?:surface|shader)s?[- ]only)\b")
+        .expect("a fixed pattern")
+});
+
 /// What the report lacks, or states above what the method allows.
 pub(crate) fn lacking(report: &str) -> Vec<String> {
     let mut found = Vec::new();
-    for (label, pattern) in REPORT_LINES.iter() {
+    if UNFINISHED.is_match(report) {
+        return found;
+    }
+    let shapes_none = NO_MODEL.is_match(report);
+    for (label, pattern) in REPORT_LINES.iter().filter(|(label, _)| !shapes_none || SURFACE_LINES.contains(label)) {
         let Some(value) = pattern.captures(report).map(|line| line[1].trim().to_string()).filter(|v| !v.is_empty()) else {
             found.push(format!("no `{label}:` line"));
             continue;

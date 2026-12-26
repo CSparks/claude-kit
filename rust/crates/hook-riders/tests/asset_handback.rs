@@ -27,6 +27,16 @@ fn noted(agent_type: &str, report: &str) -> String {
 }
 
 #[test]
+fn an_unfinished_report_is_left_alone_and_a_surface_job_owes_only_its_surface_lines() {
+    let asset = "claude-kit:game-asset-artist";
+    assert_eq!(noted(asset, "The door is not finished. Handoff: the frame is left."), "");
+    assert_eq!(noted(asset, "Surface shaders only.\nFinishes: brick: fired clay\nCompared: sun.png, shade.png, a.jpg, best.png"), "");
+    let bare = noted(asset, "This job shapes no model. The shader is in.");
+    assert!(bare.contains("no `Finishes:` line") && bare.contains("no `Compared:` line"), "{bare}");
+    assert!(!bare.contains("Outline match") && !bare.contains("Real object"), "{bare}");
+}
+
+#[test]
 fn a_report_without_the_method_s_lines_is_noted_for_the_main_thread() {
     let asset = "claude-kit:game-asset-artist";
     assert_eq!(noted(asset, FULL), "");

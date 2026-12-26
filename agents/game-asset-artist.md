@@ -95,7 +95,9 @@ Parts have purpose, attachment and support: loads reach the ground, cables seat,
 penetrates unexplained. Damage follows a plausible failure of the material, debris resting supported; no dial or seed
 may break attachment or clearance.
 
-**The report carries these lines, as written** (the hand-back check reads them; one missing means not done):
+**The report carries these lines, as written** (the hand-back check reads them; one missing means not done). A job that
+shapes no model says `Shapes no model` and owes only `Finishes:` and `Compared:`; a report that stops short says
+`Not finished` and owes none yet:
 
 ```
 Real object: <name>; photos: <paths>
