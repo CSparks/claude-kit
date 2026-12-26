@@ -1,0 +1,35 @@
+---
+id: KIT-T2381
+title: process failure 2026-12-26 road-generator: an agent ran two crates' whole library suites (420 tests, 89 s) without approval because its…
+type: bug
+status: review
+priority: high
+milestone:
+labels: [kit-bug]
+links: []
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-26T03:56:46Z
+updated: 2026-12-26T04:38:40Z
+---
+
+## Description
+process failure 2026-12-26 road-generator: an agent ran two crates' whole library suites (420 tests, 89 s) without approval because its cargo test filter was a bare underscore, which matches every test name. Prevention: the suite gate treats a filter that matches nearly every name (empty, _, a single letter) as a whole suite
+
+kit-bug-shape: cap:bug:process-failure-2026-12-26-road-generator-an-age:d537f828
+first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Landed 6f144124. build-wrap refuses a cargo test whose filter is empty, _ or one character, foreground, background or through builds --run; the broker submit gate counts it as suite-shaped. No gate read a direct test command before this. A named test file (--test x) with such a filter passes. Still passing and not covered: cargo test -p x --lib with no filter (a whole library suite counted as targeted). Tests: hook-build-wrap tests/broad_filter.rs (3), port.rs (3), scripts/broker/landgate.test.mjs (7).
+
+## History
+- [2026-12-26 03:56] (created) bug — process failure 2026-12-26 road-generator: an agent ran two crates' whole library suites (420 tests, 89 s) without approval because its…
+- [2026-12-26 04:38] (status) todo → review
