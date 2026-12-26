@@ -15,6 +15,7 @@ mod compare;
 mod gitlinks;
 pub mod leads;
 mod segments;
+mod variables;
 pub mod testing;
 mod tree;
 

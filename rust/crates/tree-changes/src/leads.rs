@@ -6,6 +6,7 @@ use std::path::Path;
 use kit_base::jspath::{self, Style};
 
 use crate::segments::{segments, Segment};
+use crate::variables::{assigned, expanded};
 
 /// The kind of a line is the highest one of its commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -71,8 +72,13 @@ pub struct Place<'a> {
 /// The kind of `command`, and the first word that made it so.
 pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) {
     let mut top = (Kind::Reader, String::new());
-    for segment in segments(command, powershell) {
-        let (kind, lead) = segment_kind(&segment, powershell, place);
+    let mut parts = segments(command, powershell);
+    let values = assigned(&parts);
+    for segment in &mut parts {
+        for word in &mut segment.words {
+            *word = expanded(word, &values);
+        }
+        let (kind, lead) = segment_kind(segment, powershell, place);
         if kind > top.0 {
             top = (kind, lead);
         }
@@ -242,6 +248,21 @@ mod tests {
             "./target/debug/game.exe --probe | tee /tmp/x.log",
             "./build/tests/unit-1.2 && ../target/release/tool",
             "builds --run \"cargo test -p x\"",
+        ]);
+    }
+
+    #[test]
+    fn a_kit_script_named_through_a_variable_is_that_script() {
+        all(Kind::Builder, &[
+            "T=\"$HOME/.claude/claude-kit-runtime/current/scripts/t.mjs\"; cd /d && node \"$T\" notes KIT-T1 \"x\" | tail -1; cd .ai/tickets && git add a.md && git commit -q -m x",
+            "C=\"$HOME/.claude/claude-kit-runtime/current/scripts/cap.mjs\"; node \"${C}\" bug \"x\"",
+        ]);
+        all(Kind::Unlisted, &[
+            "node \"$T\" notes KIT-T1 x",
+            "T=scratch.js; node \"$T\"",
+            "T=scripts/t.mjs; T=scratch.js; node $T",
+            "T=scripts/t.mjs; read T; node $T",
+            "T=$(cat name); node \"$T\"",
         ]);
     }
 
