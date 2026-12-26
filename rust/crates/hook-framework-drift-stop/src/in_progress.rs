@@ -34,13 +34,28 @@ pub struct Agents {
     now_ms: i64,
     cut_off: Option<HashSet<String>>,
     known: HashMap<String, bool>,
+    /// Agents, by id or name, that work on nothing whatever their transcript says.
+    held: HashSet<String>,
 }
 
 impl Agents {
     pub fn new(transcript: &str, root: &str, now_ms: i64) -> Agents {
         let session = transcript.strip_suffix(".jsonl").unwrap_or(transcript);
         let subagents = jspath::join(Style::native(), &[session, "subagents"]);
-        Agents { subagents, root: root.to_string(), now_ms, cut_off: None, known: HashMap::new() }
+        Agents { subagents, root: root.to_string(), now_ms, cut_off: None, known: HashMap::new(), held: HashSet::new() }
+    }
+
+    pub fn holding(self, held: HashSet<String>) -> Agents {
+        Agents { held, ..self }
+    }
+
+    fn is_held(&self, agent: &str) -> bool {
+        if self.held.is_empty() {
+            return false;
+        }
+        let meta = std::fs::read(jspath::join(Style::native(), &[&self.subagents, &format!("agent-{agent}.meta.json")]));
+        let named = meta.ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        self.held.contains(agent) || named.and_then(|meta| meta["name"].as_str().map(|name| self.held.contains(name))).unwrap_or(false)
     }
 
     /// The agent that has the write in hand, None when the main thread wrote the file too, a write is undated or no
@@ -58,7 +73,7 @@ impl Agents {
         }
         let file = jspath::join(Style::native(), &[&self.subagents, &format!("agent-{agent}.jsonl")]);
         let written = std::fs::metadata(&file).and_then(|meta| meta.modified()).ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok());
-        let works = written.is_some_and(|at| {
+        let works = !self.is_held(agent) && written.is_some_and(|at| {
             let idle = self.now_ms - at.as_millis() as i64;
             let running = idle <= RUNNING_IDLE_MS && !self.cut_off(agent) && !has_ended(&file);
             running || (idle <= PENDING_MS && self.awaits_a_build(&file, checkout))
@@ -97,19 +112,24 @@ impl Agents {
     }
 }
 
+/// The last `bytes` of a file, "" when it cannot be read.
+pub fn tail(file: &str, bytes: u64) -> String {
+    let mut read = Vec::new();
+    let done = File::open(file).and_then(|mut open| {
+        let length = open.metadata()?.len();
+        open.seek(SeekFrom::Start(length.saturating_sub(bytes)))?;
+        open.read_to_end(&mut read)
+    });
+    if done.is_err() {
+        return String::new();
+    }
+    String::from_utf8_lossy(&read).into_owned()
+}
+
 /// True unless the transcript's last turn is still under way: a hand-back, a closing text or an interruption ends it, a
 /// tool call or a new message to the agent does not. A tail that says nothing counts as ended.
 fn has_ended(file: &str) -> bool {
-    let mut tail = Vec::new();
-    let read = File::open(file).and_then(|mut open| {
-        let length = open.metadata()?.len();
-        open.seek(SeekFrom::Start(length.saturating_sub(TAIL_BYTES)))?;
-        open.read_to_end(&mut tail)
-    });
-    if read.is_err() {
-        return true;
-    }
-    let text = String::from_utf8_lossy(&tail);
+    let text = tail(file, TAIL_BYTES);
     for row in text.lines().rev().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
         let content = &row["message"]["content"];
         let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();

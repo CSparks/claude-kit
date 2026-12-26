@@ -674,6 +674,7 @@ dependencies = [
  "kit-base",
  "kit-broker",
  "kit-store",
+ "regex",
  "serde_json",
  "tree-changes",
 ]
@@ -821,6 +822,7 @@ version = "0.1.0"
 dependencies = [
  "hook-core",
  "hook-file-rules",
+ "hook-framework-drift-stop",
  "hook-parity",
  "hook-reply-rules",
  "kit-base",

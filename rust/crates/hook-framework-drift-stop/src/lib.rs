@@ -5,7 +5,10 @@
 
 mod in_progress;
 mod pins;
+mod unowned;
 mod writes;
+
+pub use unowned::{may_have_unowned, unowned_notice};
 
 use std::collections::BTreeMap;
 

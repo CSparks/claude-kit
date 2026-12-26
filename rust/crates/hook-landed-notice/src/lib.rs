@@ -6,7 +6,8 @@ pub mod pending;
 
 use std::cell::OnceCell;
 
-use hook_core::{Answer, Call, Check, Event, Verdict};
+use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
+use hook_framework_drift_stop::{may_have_unowned, unowned_notice};
 use hook_reply_rules::announced_landings::unannounced;
 use hook_reply_rules::landed_commits::Commit;
 use hook_reply_rules::stop::{digest, field, session};
@@ -17,6 +18,7 @@ use tree_changes::turns_of;
 pub const CHECK: &dyn Check = &LandedNotice;
 
 const MAX_REMEMBERED: usize = 200;
+const AGENT_WRITES_BUDGET: Budget = Budget { ms: 2_000, starts: 30 };
 /// The slot of git's answers per repo ([`pending::pending`]).
 const GIT_ANSWERS: &str = "landed-git";
 
@@ -31,13 +33,32 @@ impl Check for LandedNotice {
         "landed-since-reply"
     }
 
+    // A session whose agents wrote files pays for git in the framework checkouts at each prompt.
+    fn budget_for(&self, call: &Call) -> Budget {
+        if call.event() == Event::UserPromptSubmit && may_have_unowned(call) { AGENT_WRITES_BUDGET } else { Budget::ORDINARY }
+    }
+
     // A prompt on which no ref moved reads files and starts nothing.
     fn run(&self, call: &Call) -> Verdict {
         if !call.adopted() {
             return Ok(Answer::pass());
         }
-        let root = call.root();
         let prompted = call.event() == Event::UserPromptSubmit;
+        let unowned = prompted.then(|| unowned_notice(call)).flatten();
+        let landed = self.landed(call, prompted);
+        let text: Vec<String> = [landed, unowned].into_iter().flatten().collect();
+        if text.is_empty() {
+            return Ok(Answer::pass());
+        }
+        let text = text.join("\n\n");
+        Ok(if prompted { Answer::pass().print(&format!("{text}\n")) } else { Answer::pass().context(text) })
+    }
+}
+
+impl LandedNotice {
+    /// The landed commits the reply has not named yet, each listed once a session.
+    fn landed(&self, call: &Call, prompted: bool) -> Option<String> {
+        let root = call.root();
         // Read only for a turn that continues, or once there is a commit to judge.
         let transcript = OnceCell::new();
         let read = || transcript.get_or_init(|| digest(call)).clone();
@@ -56,15 +77,13 @@ impl Check for LandedNotice {
             turns.write(&root, &memo, GIT_ANSWERS);
         }
         if found.is_empty() || call.time_is_up() {
-            return Ok(Answer::pass());
+            return None;
         }
         let safe: String = session(call).chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
         let slot = format!("landed-notice-{safe}");
         let state = turns.read(&root, &slot).unwrap_or_default();
         let listed: Vec<&str> = state["listed"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        let Some(text) = pending::notice(&found, &listed) else {
-            return Ok(Answer::pass());
-        };
+        let text = pending::notice(&found, &listed)?;
         let mut all: Vec<&str> = listed.clone();
         for commit in &found {
             if !all.contains(&commit.sha.as_str()) {
@@ -73,6 +92,6 @@ impl Check for LandedNotice {
         }
         let kept = &all[all.len().saturating_sub(MAX_REMEMBERED)..];
         turns.write(&root, &json!({ "listed": kept }), &slot);
-        Ok(if prompted { Answer::pass().print(&format!("{text}\n")) } else { Answer::pass().context(text) })
+        Some(text)
     }
 }
