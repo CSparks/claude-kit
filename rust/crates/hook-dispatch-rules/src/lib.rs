@@ -20,6 +20,7 @@ pub mod dispatch_holder;
 pub mod dispatch_label;
 pub mod dispatch_lessons;
 pub mod dispatch_path_restore;
+pub mod dispatch_pin_push;
 pub mod dispatch_prior_work;
 pub mod dispatch_readonly_orders;
 pub mod dispatch_rulings;

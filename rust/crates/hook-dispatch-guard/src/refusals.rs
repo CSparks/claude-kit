@@ -237,6 +237,9 @@ pub(crate) fn all(facts: &Facts, report: &mut Report) -> Vec<String> {
         decisions_check(facts, report),
         handoff_check(facts),
     ];
+    if let Some(warning) = hook_dispatch_rules::dispatch_pin_push::pin_push_note(prompt) {
+        report.note(warning);
+    }
     let blocks: Vec<String> = blocks.into_iter().flatten().collect();
     report.say_unavailable(facts, !blocks.is_empty());
     blocks
