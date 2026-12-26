@@ -7,15 +7,19 @@
 //! `include!`, a custom target `path =` in its manifest, or a `mod x;` inside an inline `mod {}` is not walked: there a
 //! file is unreachable only when no file of the crate names its module at all.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
+use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{basename, dirname, join, resolve, Style};
 
 use crate::pattern::{lazy, lazy_around, pattern, slashed};
 
 const MANIFEST: &str = "Cargo.toml";
+/// Enough for the largest crates; a file's declarations are a few names.
+const MOST_DECLARING_FILES: usize = 8192;
 const SKIPPED_DIRS: &[&str] = &["target", ".git", "node_modules"];
 const ROOT_TARGETS: &[&str] = &["main.rs", "lib.rs", "build.rs"];
 const DISCOVERED_DIRS: &[&[&str]] = &[&["src", "bin"], &["tests"], &["examples"], &["benches"]];
@@ -116,23 +120,40 @@ fn modules_dir(file: &str, roots: &HashSet<String>) -> String {
     join(style, &[&dirname(style, file), &module_name(file)])
 }
 
-fn walked_from(entries: &[&String], texts: &HashMap<String, String>, target: &str) -> HashSet<String> {
+/// What a file declares, and whether its layout can be walked.
+struct Declared {
+    names: Vec<String>,
+    unwalkable: bool,
+}
+
+/// Kept while the file stays the same: working it out for a whole crate at every held edit costs many times the hook's
+/// budget.
+fn declared(file: &str) -> Option<Arc<Declared>> {
+    static DECLARED: FileMemo<Declared> = FileMemo::holding(MOST_DECLARING_FILES);
+    let work_out = |source: String| {
+        let (names, nested) = declarations(&source);
+        Declared { names, unwalkable: nested || lazy!(r"#\[{S}*path{S}*=|(?-u:\b)include!{S}*\(").is_match(&source) }
+    };
+    DECLARED.try_get(file, || read(file).map(work_out).ok_or(())).ok()
+}
+
+fn walked_from(entries: &[&String], files: &[String], target: &str) -> Option<HashSet<String>> {
     let style = Style::native();
     let roots: HashSet<String> = entries.iter().map(|f| norm(f)).collect();
+    let present: HashSet<String> = files.iter().map(|f| norm(f)).chain([norm(target)]).collect();
     let mut seen = HashSet::new();
     let mut queue: Vec<String> = entries.iter().map(|f| f.to_string()).collect();
     while let Some(file) = queue.pop() {
-        if !seen.insert(norm(&file)) {
+        if !seen.insert(norm(&file)) || !present.contains(&norm(&file)) || norm(&file) == norm(target) {
             continue;
         }
         let dir = modules_dir(&file, &roots);
-        for name in declarations(texts.get(&norm(&file)).map_or("", String::as_str)).0 {
-            let beside = [join(style, &[&dir, &format!("{name}.rs")]), join(style, &[&dir, &name, "mod.rs"])];
-            let child = beside.into_iter().find(|c| texts.contains_key(&norm(c)) || norm(c) == norm(target));
-            queue.extend(child);
+        for name in &declared(&file)?.names {
+            let beside = [join(style, &[&dir, &format!("{name}.rs")]), join(style, &[&dir, name, "mod.rs"])];
+            queue.extend(beside.into_iter().find(|c| present.contains(&norm(c))));
         }
     }
-    seen
+    Some(seen)
 }
 
 fn unreachable(file: &str) -> Option<bool> {
@@ -142,24 +163,22 @@ fn unreachable(file: &str) -> Option<bool> {
     }
     let mut files = Vec::new();
     rust_files(&root, &mut files)?;
-    let mut texts = HashMap::new();
-    for found in &files {
-        texts.insert(norm(found), read(found)?);
+    let target = norm(file);
+    let named = pattern(&format!(
+        r"(?-u:\b)mod{{S}}+{}(?-u:\b)|{}",
+        regex::escape(&module_name(file)),
+        regex::escape(basename(Style::native(), file))
+    ));
+    // A file no other file names is on no chain, whatever the layout; most files are named early in the listing.
+    if !files.iter().any(|f| norm(f) != target && read(f).is_some_and(|text| named.is_match(&text))) {
+        return Some(true);
     }
     let manifest = read(&join(Style::native(), &[&root, MANIFEST]))?;
-    let unwalkable = lazy!(r"#\[{S}*path{S}*=|(?-u:\b)include!{S}*\(");
-    let loose = texts.values().any(|s| unwalkable.is_match(s) || declarations(s).1) || lazy!(r"(?m)^{S}*path{S}*=").is_match(&manifest);
-    if loose {
-        let named = pattern(&format!(
-            r"(?-u:\b)mod{{S}}+{}(?-u:\b)|{}",
-            regex::escape(&module_name(file)),
-            regex::escape(basename(Style::native(), file))
-        ));
-        let target = norm(file);
-        return Some(!files.iter().any(|f| norm(f) != target && texts.get(&norm(f)).is_some_and(|t| named.is_match(t))));
+    if lazy!(r"(?m)^{S}*path{S}*=").is_match(&manifest) || files.iter().any(|f| declared(f).is_some_and(|d| d.unwalkable)) {
+        return Some(false);
     }
     let entries: Vec<&String> = files.iter().filter(|f| discovered(&root, f)).collect();
-    Some(!walked_from(&entries, &texts, file).contains(&norm(file)))
+    Some(!walked_from(&entries, &files, file)?.contains(&target))
 }
 
 /// True only when the answer is certain; any doubt is false (the write stays held). `file` is absolute.
@@ -187,6 +206,17 @@ mod tests {
         for dead in ["src/orphan.rs", "src/ghost.rs", "src/quoted.rs"] {
             assert!(is_unreachable_source(&path(dead)), "{dead}");
         }
+    }
+
+    #[test]
+    fn a_file_a_path_attribute_places_is_reachable_and_the_answer_follows_the_source() {
+        let temp = TempDir::new("unreachable-path");
+        temp.write("Cargo.toml", "[package]\nname = \"a\"\n");
+        temp.write("src/lib.rs", "#[path = \"deep.rs\"]\nmod renamed;\n");
+        let path = |below: &str| resolve(Style::native(), &temp.path(below), &[]);
+        assert!(!is_unreachable_source(&path("src/deep.rs")));
+        temp.write("src/lib.rs", "fn nothing_declared() {}\n");
+        assert!(is_unreachable_source(&path("src/deep.rs")));
     }
 
     #[test]

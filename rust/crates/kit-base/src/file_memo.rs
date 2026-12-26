@@ -20,12 +20,18 @@ fn stamp_of(file: &str) -> Option<Stamp> {
 
 pub struct FileMemo<T> {
     kept: LazyLock<Mutex<HashMap<String, (Stamp, Arc<T>)>>>,
+    most: usize,
 }
 
 impl<T> FileMemo<T> {
     #[allow(clippy::new_without_default)]
     pub const fn new() -> FileMemo<T> {
-        FileMemo { kept: LazyLock::new(Mutex::default) }
+        FileMemo::holding(MOST_FILES)
+    }
+
+    /// A memo for `most` files, for a small value asked of every file of a tree.
+    pub const fn holding(most: usize) -> FileMemo<T> {
+        FileMemo { kept: LazyLock::new(Mutex::default), most }
     }
 
     /// The value of `file`, by `make` when the file is new, changed or not there. Whatever `make` gives is kept: where the
@@ -50,7 +56,7 @@ impl<T> FileMemo<T> {
         let settled = |stamp: &Stamp| SystemTime::now().duration_since(stamp.0).is_ok_and(|age| age >= SETTLED);
         if let Some(stamp) = before.filter(|stamp| settled(stamp) && stamp_of(file).as_ref() == Some(stamp)) {
             let mut kept = kept();
-            if kept.len() >= MOST_FILES {
+            if kept.len() >= self.most {
                 kept.clear();
             }
             kept.insert(file.to_string(), (stamp, Arc::clone(&value)));
