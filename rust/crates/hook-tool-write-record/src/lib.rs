@@ -1,7 +1,7 @@
 //! PostToolUse and PostToolUseFailure (Write|Edit): records the file an edit tool just wrote, with the hash of its
 //! content, in the accepted-writes ledger (hooks/tool-write-record.mjs). A landed or failed edit ends its in-flight
 //! hold. Never refuses. It runs on every edit: it is the ledger's confirmation.
-//! It starts nothing.
+//! It starts nothing, save the edit that finds the ledger outgrown and compacts it, which asks git what is uncommitted.
 
 use std::path::Path;
 
@@ -14,6 +14,7 @@ use kit_base::paths;
 use kit_broker::slots::build_write_hold::{note_edit_landed, HoldContext};
 use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_store::frameworks::turn_writes::repo_relative;
+use kit_store::tickets::tool_write_compact::compact_tool_writes;
 use kit_store::tool_writes::{holds_input, record_predicted_write, record_tool_write, writer_id};
 use serde_json::Value;
 use tree_changes::turns_of;
@@ -77,6 +78,7 @@ fn record(call: &Call, file: &str) {
         }
         let foreign = !holds_input(Path::new(&abs), &input);
         record_tool_write(&turns, &root, &rel, &content_hash_of(&root, &rel), call.clock.now_ms, &writer, foreign);
+        compact_tool_writes(&turns, &root, call.clock.now_ms, &call.env);
     }
     if !session.is_empty() {
         landed();

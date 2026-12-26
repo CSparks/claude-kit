@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::turn_state::TurnStore;
 
-const SLOT: &str = "toolwrites";
+pub(super) const SLOT: &str = "toolwrites";
 pub const TOOL_WRITE_ENTRIES_MAX: usize = 300;
 
 pub fn append_tool_write_entries(turns: &TurnStore, root: &str, entries: &[Value]) {

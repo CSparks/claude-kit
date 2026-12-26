@@ -34,7 +34,7 @@ fn repo_key(root: &str) -> String {
 }
 
 /// The state holds session ids and file names: a new file or folder is private to the user.
-fn open_private(options: &mut OpenOptions) -> &mut OpenOptions {
+pub(crate) fn open_private(options: &mut OpenOptions) -> &mut OpenOptions {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);
     options
@@ -97,7 +97,7 @@ impl TurnStore {
         self.private_dir(create).map(|dir| join(&[&dir, &name]))
     }
 
-    fn records_path(&self, create: bool, root: &str, slot: &str) -> Option<String> {
+    pub(crate) fn records_path(&self, create: bool, root: &str, slot: &str) -> Option<String> {
         self.private_dir(create).map(|dir| join(&[&dir, &format!("{}.{slot}.jsonl", repo_key(root))]))
     }
 

@@ -12,6 +12,7 @@ use crate::tickets::agent_roster::{append_row, ending_row, partition_agents, rea
 use crate::tickets::check_fault::file_tickets;
 use crate::tickets::anchor_guard::{assert_safe_anchor, assert_safe_backup_folder};
 use crate::tickets::model_tag::{latest_assistant_model, Definitions};
+use crate::tickets::tool_write_compact::{compact_tool_writes, COMPACT_AT_BYTES, RETAIN_MS};
 use crate::tickets::tool_write_ledger::{append_tool_write_entries, tool_write_entries, tool_write_hashes, TOOL_WRITE_ENTRIES_MAX};
 use crate::turn_state::TurnStore;
 
@@ -100,6 +101,43 @@ fn the_ledger_caps_one_path_and_keeps_the_others() {
     let odd = "a \"b\"\\\u{e9}.rs";
     append_tool_write_entries(&turns, &root, &[json!({"p": odd, "h": "q"}), json!({"p": "else", "w": odd})]);
     assert_eq!(tool_write_entries(&turns, &root, odd).len(), 1);
+}
+
+#[test]
+fn compaction_drops_only_old_entries_of_committed_files() {
+    let fixture = Fixture::new("ledger-compact");
+    let repo = fixture.path.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    let root = repo.to_string_lossy().into_owned();
+    let git = |args: &[&str]| {
+        let identity = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"];
+        assert!(Command::new("git").args(identity).args(args).current_dir(&repo).output().unwrap().status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    for name in ["done.rs", "stashed.rs", "edited.rs", "moved.rs"] {
+        fs::write(repo.join(name), name).unwrap();
+    }
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "one"]);
+    fs::write(repo.join("stashed.rs"), "held").unwrap();
+    git(&["stash", "-q"]);
+    fs::write(repo.join("edited.rs"), "changed").unwrap();
+    fs::write(repo.join("New File.rs"), "new").unwrap();
+    git(&["mv", "moved.rs", "renamed.rs"]);
+
+    let turns = TurnStore { dir: fixture.path.join("turns").to_string_lossy().into_owned(), uid: None, dry_run: false };
+    let now = RETAIN_MS * 3;
+    let entry = |p: &str, ts: i64| json!({ "p": p, "h": "x".repeat(1024), "ts": ts });
+    let filler: Vec<Value> = (0..COMPACT_AT_BYTES / 1024).map(|_| entry("done.rs", 0)).collect();
+    append_tool_write_entries(&turns, &root, &filler);
+    let held = ["stashed.rs", "edited.rs", "New File.rs", "moved.rs", "renamed.rs"];
+    append_tool_write_entries(&turns, &root, &held.map(|p| entry(p, 0)));
+    append_tool_write_entries(&turns, &root, &[entry("done.rs", now - 1)]);
+
+    compact_tool_writes(&turns, &root, now, &Env::from_process());
+    let kept = tool_write_hashes(&turns, &root);
+    assert!(held.iter().all(|p| kept.contains_key(*p)), "{:?}", kept.keys());
+    assert_eq!(tool_write_entries(&turns, &root, "done.rs").len(), 1);
 }
 
 fn link(target: &str, at: &str) {
