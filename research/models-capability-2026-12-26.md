@@ -12,7 +12,7 @@ This run applies KIT-D230. Chris 2026-12-26: "Opus 5.6 is probably the best. For
 
 ## Evidence this run
 - Fetched again: the two Anthropic pages above.
-- Not fetched again: the hands-on reports (CodeRabbit, Claire Vo, Digital Applied, OpenRouter) and the announcement figures. Where a Basis says "carried", it rests on the 2026-12-21 reading.
+- Not fetched again: the hands-on reports (CodeRabbit, Claire Vo, Digital Applied, OpenRouter) and the announcement figures.
 - The announcement figures (carried) have Opus 5.6 above Fable 5.2 on FrontierCode, Terminal-Bench and BenchCAD. Vendor figures only; no hands-on comparison was found.
 - No new source compares the models on planning or deep work. The `plan` and `deep` rows rest on the ruling.
 
@@ -21,7 +21,7 @@ This run applies KIT-D230. Chris 2026-12-26: "Opus 5.6 is probably the best. For
 |---|---|---|---|---|
 | 1 | chore | haiku | Confirmed. | A (choosing-a-model 2026-12-26: subagent and high-volume tasks) |
 | 1 | run-monitor | haiku | Confirmed. | A (choosing-a-model 2026-12-26), M (Chris 2026-11-18, KIT-D171) |
-| 2 | targeted-change | haiku (alt local-qwen, fallback sonnet) | Confirmed. Local lane unprobed. | A (models overview 2026-12-26), M (Chris 2026-10-10) |
+| 2 | targeted-change | haiku (alt local-qwen, fallback sonnet) | Stays on the ruling; see Exceptions. Local lane unprobed. | A (models overview 2026-12-26), M (Chris 2026-10-10) |
 | 3 | wiring | sonnet | Confirmed on 5.6. | A (choosing-a-model 2026-12-26: agentic tool use), M (Chris 2026-12-26, KIT-D230) |
 | 4 | fix | sonnet | Confirmed on 5.6. | A (choosing-a-model 2026-12-26: bug fixes), M (Chris 2026-12-26, KIT-D230) |
 | 5 | refactor | sonnet | Confirmed with the standing caveat: file list and build gate in the brief. | A (choosing-a-model 2026-12-26 names Opus for large-scale refactoring), M (Chris 2026-10-12; Chris 2026-12-26, KIT-D230) |
@@ -35,6 +35,9 @@ This run applies KIT-D230. Chris 2026-12-26: "Opus 5.6 is probably the best. For
 | 13 | greenfield | opus | Confirmed. | A (choosing-a-model 2026-12-26: complex systems engineering), M (Chris 2026-10-28; Chris 2026-12-26, KIT-D230) |
 | 14 | plan | opus (no fallback) | Changed: the fable fallback is removed. | M (Chris 2026-12-26: "Opus 5.6 is probably the best. Forget about Fable and SOnit5.6 displaces 5.5", KIT-D230) |
 | 15 | deep | opus (explicit only) | Changed: fable to opus. | M (Chris 2026-12-26: "Opus 5.6 is probably the best. Forget about Fable and SOnit5.6 displaces 5.5", KIT-D230) |
+
+## Exceptions
+- targeted-change: the refresh script flags it for review (table haiku, assessed sonnet on 38 of 38 dispatches; its ledger shows no haiku landing). No family change is applied; the row rests on Chris's 2026-10-10 ruling.
 
 ## Aliases
 `opus` and `sonnet` moved to 5.6 on 2026-12-21 (KIT-D208). No newer model since. The `fable` alias stays as a label for the family; no row names it.
