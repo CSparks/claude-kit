@@ -1,6 +1,9 @@
 //! A rough cut of a shell line into its commands: enough to see each command's first word and where output goes. A wrong
 //! cut gives a first word nobody listed, so the call is compared; it never hides one.
 
+/// Stands in a word where a command substitution's output goes.
+pub const COMPUTED: char = '\u{1}';
+
 /// One command of the line: its words without quotes, and the targets of its `>` and `>>`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Segment {
@@ -95,7 +98,7 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
         if closes {
             here.end_segment(&mut out);
             here = outer.pop().unwrap_or_default();
-            here.push('_');
+            here.push(COMPUTED);
             continue;
         }
         if (c == '$' && next == Some('(')) || (c == '`' && !powershell) {
@@ -118,7 +121,10 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
                 i = past_bodies(&text, i - 1, &mut heredocs);
             }
             '#' if here.word.is_none() => i += text[i..].iter().take_while(|&&c| c != '\n').count(),
-            '<' if next == Some('<') && text.get(i + 1) == Some(&'<') => i += 2,
+            '<' if next == Some('<') && text.get(i + 1) == Some(&'<') => {
+                here.end_word();
+                i += 2;
+            }
             '<' if next == Some('<') => {
                 heredocs.push(heredoc_end(&text, i + 1));
                 here.end_word();
@@ -168,7 +174,7 @@ mod tests {
     #[test]
     fn a_command_inside_another_is_its_own_and_the_outer_one_goes_on() {
         assert_eq!(leads("echo \"n $(python x.py | head -1) done\" more"), ["python", "head", "echo"]);
-        assert_eq!(leads("x=`git log -1` ls"), ["git", "x=_"]);
+        assert_eq!(leads("x=`git log -1` ls"), ["git", "x=\u{1}"]);
     }
 
     #[test]

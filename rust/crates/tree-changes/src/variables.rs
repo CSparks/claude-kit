@@ -1,40 +1,77 @@
-//! The variables a shell line sets for itself. One named once by a plain assignment, with no command in its value,
-//! reads as that value; any other stays as written.
+//! The variables a shell line sets for itself. One surely reads as its value: named once, by a plain assignment before
+//! its use, holding one word with nothing left to work out. Any other stays as written.
 
 use std::collections::HashMap;
 
-use crate::segments::Segment;
+use crate::segments::{Segment, COMPUTED};
+
+/// Commands that can set any variable.
+const SETS_ANY: [&str; 3] = [".", "eval", "source"];
+/// Variables a value may start with: they name a folder and leave the rest of the word as it is.
+const FOLDERS: [&str; 4] = ["$HOME/", "${HOME}/", "$USERPROFILE/", "${USERPROFILE}/"];
+
+struct Held {
+    value: String,
+    /// The segment that assigned it.
+    at: usize,
+}
+
+#[derive(Default)]
+pub struct Variables(HashMap<String, Held>);
+
+impl Variables {
+    /// The value `word`, a whole `$NAME` or `${NAME}` read in segment `at`, surely holds.
+    pub fn expanded(&self, word: &str, at: usize) -> Option<String> {
+        let name = word.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')).or_else(|| word.strip_prefix('$'))?;
+        self.0.get(name).filter(|held| held.at < at).map(|held| held.value.clone())
+    }
+}
+
+fn leading_name(word: &str) -> &str {
+    let end = word.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(word.len());
+    &word[..end]
+}
 
 fn name_of(word: &str) -> Option<(&str, &str)> {
     let (name, value) = word.split_once('=')?;
-    (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).then_some((name, value))
+    (!name.is_empty() && leading_name(name) == name).then_some((name, value))
 }
 
-/// The values of the variables of the line that hold one thing wherever they are read.
-pub fn assigned(segments: &[Segment]) -> HashMap<String, String> {
-    let mut values: HashMap<String, String> = HashMap::new();
+/// The shell neither splits it, globs it nor finds more to expand in it.
+fn one_word(value: &str) -> bool {
+    let rest = FOLDERS.iter().find_map(|folder| value.strip_prefix(folder)).unwrap_or(value);
+    !rest.contains(|c: char| c.is_whitespace() || matches!(c, '*' | '?' | '[' | '$' | '`' | COMPUTED))
+}
+
+/// The variables of the line that hold one thing wherever they are read after their assignment.
+pub fn assigned(segments: &[Segment]) -> Variables {
+    let mut held: HashMap<String, Held> = HashMap::new();
     let mut spoiled: Vec<String> = Vec::new();
-    for segment in segments {
+    for (at, segment) in segments.iter().enumerate() {
+        if segment.words.first().is_some_and(|lead| SETS_ANY.contains(&lead.as_str())) {
+            return Variables::default();
+        }
         let plain = segment.words.iter().all(|word| name_of(word).is_some());
         for word in &segment.words {
             match name_of(word) {
-                Some((name, value)) if plain && !value.contains("$(") && !value.contains('`') => {
-                    if values.insert(name.to_string(), value.to_string()).is_some() {
+                Some((name, value)) if plain && one_word(value) => {
+                    if held.insert(name.to_string(), Held { value: value.to_string(), at }).is_some() {
                         spoiled.push(name.to_string());
                     }
                 }
                 Some((name, _)) => spoiled.push(name.to_string()),
-                // `read T`, `for T in`, `unset T`: the bare name can be set again.
-                None => spoiled.push(word.clone()),
+                // `read T`, `T+=x`, `T[0]=x`, `${T:=x}`: whatever name leads the word can be set again.
+                None => {
+                    let named = if word.contains('=') { word.trim_start_matches(['$', '{']) } else { word };
+                    spoiled.push(leading_name(named).to_string());
+                }
             }
         }
     }
-    values.retain(|name, _| !spoiled.contains(name));
-    values
-}
-
-/// `word` with a whole `$NAME` or `${NAME}` replaced by its value.
-pub fn expanded(word: &str, values: &HashMap<String, String>) -> String {
-    let name = word.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')).or_else(|| word.strip_prefix('$'));
-    name.and_then(|name| values.get(name)).cloned().unwrap_or_else(|| word.to_string())
+    // A changed separator splits what would be one word.
+    if held.contains_key("IFS") || spoiled.iter().any(|name| name == "IFS") {
+        return Variables::default();
+    }
+    held.retain(|name, _| !spoiled.contains(name));
+    Variables(held)
 }

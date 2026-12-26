@@ -5,8 +5,8 @@ use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 
-use crate::segments::{segments, Segment};
-use crate::variables::{assigned, expanded};
+use crate::segments::{segments, Segment, COMPUTED};
+use crate::variables::assigned;
 
 /// The kind of a line is the highest one of its commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -74,9 +74,12 @@ pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) 
     let mut top = (Kind::Reader, String::new());
     let mut parts = segments(command, powershell);
     let values = assigned(&parts);
-    for segment in &mut parts {
-        for word in &mut segment.words {
-            *word = expanded(word, &values);
+    for (at, segment) in parts.iter_mut().enumerate() {
+        if let Some(script) = node_script(&segment.words) {
+            // Only a script's path is read through a variable: a command word or a flag stays as written.
+            if let Some(path) = values.expanded(&segment.words[script], at).filter(|path| !path.starts_with('-')) {
+                segment.words[script] = path;
+            }
         }
         let (kind, lead) = segment_kind(segment, powershell, place);
         if kind > top.0 {
@@ -84,6 +87,13 @@ pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) 
         }
     }
     top
+}
+
+/// Where the script stands among the words of a `node` command.
+fn node_script(words: &[String]) -> Option<usize> {
+    let (lead, args) = lead_of(words)?;
+    let at = args.iter().position(|arg| !arg.starts_with('-'))?;
+    (lead == "node").then_some(words.len() - args.len() + at)
 }
 
 fn segment_kind(segment: &Segment, powershell: bool, place: Place) -> (Kind, String) {
@@ -191,6 +201,10 @@ fn node_kind(args: &[String], place: Place) -> Kind {
     let Some(script) = args.iter().find(|arg| !arg.starts_with('-')).filter(|_| !code) else {
         return if args.iter().any(|arg| matches!(arg.as_str(), "--test" | "--version" | "-v")) { Kind::Builder } else { Kind::Unlisted };
     };
+    // A path some command works out is no path that was read.
+    if script.contains(COMPUTED) {
+        return Kind::Unlisted;
+    }
     let path = jspath::slashed(&jspath::resolve(Style::native(), place.dir, &[script])).to_lowercase();
     let name = path.rsplit('/').next().unwrap_or("");
     let kit = jspath::slashed(place.kit_root).to_lowercase();
@@ -264,6 +278,30 @@ mod tests {
             "T=scripts/t.mjs; read T; node $T",
             "T=$(cat name); node \"$T\"",
         ]);
+    }
+
+    #[test]
+    fn a_variable_the_line_does_not_surely_hold_is_compared() {
+        for command in [
+            "C=\"rm src/cat\"; $C",
+            "C=\"cp a b/build/x\"; $C",
+            "C=cat; $C",
+            "T=scripts/t.mjs; T+=x; node \"$T\"",
+            "T=scripts/t.mjs; T[0]=x; node \"$T\"",
+            "T=scripts/t.mjs; read T<<<scratch.js; node \"$T\"",
+            "T=scripts/t.mjs; : ${T:=x}; node \"$T\"",
+            "T=scripts/$(cat name); node \"$T\"",
+            "T=scripts/`cat name`; node \"$T\"",
+            "node scripts/$(cat name)",
+            "node \"$T\"; T=scripts/t.mjs",
+            "T=scripts/t.mjs; source env.sh; node \"$T\"",
+            "IFS=.; T=scripts/t.mjs; node $T",
+            "T=\"scripts/t.mjs x\"; node $T",
+            "T=scripts/*.mjs; node $T",
+            "T=\"scripts/$name\"; node $T",
+        ] {
+            assert_eq!(kind(command), Kind::Unlisted, "{command}");
+        }
     }
 
     #[test]
