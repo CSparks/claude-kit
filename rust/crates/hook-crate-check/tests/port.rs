@@ -1,5 +1,5 @@
 use hook_core::testing::{TempDir, TestCall};
-use hook_crate_check::CHECK;
+use hook_crate_check::{CHECK, HANDBACK};
 use hook_parity::{Pair, Report, Side};
 use serde_json::{json, Value};
 
@@ -89,6 +89,22 @@ fn an_edited_crate_nobody_checked_holds_the_stop_until_a_check_covers_it() {
     let after = pair.compare(CHECK, stop);
     assert_same(&after);
     assert_eq!(after.javascript.status, 0, "{}", after.javascript.stderr);
+}
+
+/// The report reaches the caller at the hand-back, before any stop, so the hand-back is what waits.
+#[test]
+fn a_report_with_an_edit_newer_than_its_check_is_held_once_until_the_check_runs() {
+    let pair = edited_by("parity|a1");
+    let side = &pair.sides[1];
+    let hand_back = || {
+        let payload = json!({ "hook_event_name": "PreToolUse", "session_id": "parity", "cwd": side.repo, "tool_name": "SubagentHandback", "agent_id": "a1" });
+        let mut call = TestCall::new(payload).cwd(&side.repo).build();
+        call.env = side.env.for_event();
+        HANDBACK.run(&call).expect("the check runs").refusal.unwrap_or_default()
+    };
+    let held = hand_back();
+    assert!(held.contains("report was not delivered") && held.contains("no cargo check after your last edit"), "{held}");
+    assert_eq!(hand_back(), "", "the second delivery of the same state passes");
 }
 
 #[test]

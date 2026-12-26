@@ -1,7 +1,7 @@
-//! PostToolUse (Bash|PowerShell) and SubagentStop: the crate-check watch of a shared checkout (hooks/crate-check.mjs,
-//! KIT-T1211). A finished cargo compile is recorded with the crates it covered; a failure names the writer whose edit
-//! holds the failing file and marks the crate broken; a subagent ending with an edited crate no check covered is told
-//! once. A call that compiles, lands or reads nothing leaves at once.
+//! PostToolUse (Bash|PowerShell), PreToolUse (SubagentHandback) and SubagentStop: the crate-check watch of a shared
+//! checkout (hooks/crate-check.mjs, KIT-T1211). A finished cargo compile is recorded with the crates it covered; a failure
+//! names the writer whose edit holds the failing file and marks the crate broken; a subagent handing back or ending with
+//! an edited crate no check covered is told once. A call that compiles, lands or reads nothing leaves at once.
 
 use std::sync::LazyLock;
 
@@ -28,14 +28,18 @@ use serde_json::Value;
 mod landing_record;
 mod run_credits;
 
-pub const CHECK: &dyn Check = &CrateCheck;
+pub const CHECK: &dyn Check = &CrateCheck { name: CHECK_ID };
+/// The same watch at the hand-back, a line the JavaScript wiring never had.
+pub const HANDBACK: &dyn Check = &CrateCheck { name: "crate-check-handback" };
 
 const CHECK_ID: &str = "crate-check";
 
 static RESULT_READ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|[\s;&|(])builds(?:\.cmd|\.mjs)?\s+--result\s+(run-[0-9A-Za-z_-]+)").expect("a fixed pattern"));
 
-pub struct CrateCheck;
+pub struct CrateCheck {
+    name: &'static str,
+}
 
 fn text_of(value: Option<&Value>) -> String {
     let joined = |parts: Vec<String>| parts.join("\n");
@@ -192,6 +196,19 @@ impl Watch<'_> {
             })
     }
 
+    /// The report reaches the caller at the hand-back, so an unchecked edit holds it there: once for one set of crates,
+    /// since a check can be unable to finish.
+    fn at_hand_back(&self) -> Option<String> {
+        let said = self.at_stop()?;
+        let slot = format!("handback-held-{}", self.writer.replace('|', "-"));
+        let held = Value::from(said.clone());
+        if self.turns.read(&self.root, &slot).as_ref() == Some(&held) {
+            return None;
+        }
+        self.turns.write(&self.root, &held, &slot);
+        Some(format!("\nYour report was not delivered (KIT-T2418). Run the check, then deliver it again. If the check cannot finish now, deliver it again and say in it that the crate is unchecked: the second delivery of the same state passes.\n{said}"))
+    }
+
     fn at_stop(&self) -> Option<String> {
         if self.nothing_watched() {
             return None;
@@ -222,8 +239,15 @@ impl Watch<'_> {
     }
 }
 
-/// A subagent's first stop, or a command that may compile, land or read a run.
+fn hands_back(call: &Call) -> bool {
+    call.event() == Event::PreToolUse && call.payload.tool_name() == "SubagentHandback"
+}
+
+/// A subagent's hand-back or first stop, or a command that may compile, land or read a run.
 fn concerns(call: &Call) -> bool {
+    if hands_back(call) {
+        return !call.agent().is_empty();
+    }
     if call.event() == Event::SubagentStop {
         return !call.payload.stop_hook_active() && !call.agent().is_empty();
     }
@@ -233,7 +257,7 @@ fn concerns(call: &Call) -> bool {
 
 impl Check for CrateCheck {
     fn name(&self) -> &'static str {
-        CHECK_ID
+        self.name
     }
 
     fn check_id(&self) -> &'static str {
@@ -261,7 +285,9 @@ impl Check for CrateCheck {
             return Ok(Answer::pass());
         }
         let watch = Watch { call, turns: tree_changes::turns_of(call), markers: Markers::of(&call.env), root, writer: writer_id(session, &call.agent()) };
-        let said = if stopping {
+        let said = if hands_back(call) {
+            watch.at_hand_back()
+        } else if stopping {
             watch.at_stop()
         } else {
             let shell = shell_of_tool(call.payload.tool_name());
