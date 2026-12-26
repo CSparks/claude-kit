@@ -125,6 +125,7 @@ impl Service {
             "CLAUDE_KIT_REAP_STAMP_DIR": self.dir.path("reap"),
             "CLAUDE_KIT_BUILD_SLOT_DIR": self.dir.path("slots"),
             "CLAUDE_HOME": self.dir.path("home"),
+            "CODEX_HOME": self.dir.path("codex"),
             "CLAUDE_KIT_REGISTRY": self.dir.path("registry.json"),
         });
         set.iter().for_each(|(name, value)| env[*name] = json!(value));

@@ -10,6 +10,7 @@ mod asset_handback;
 mod blocks_hit_check;
 mod capability_stale_notice;
 mod check_fault_notice;
+mod gates_off_notice;
 mod habit_reminder_notice;
 mod reply_shape_notice;
 mod uat_due_notice;
@@ -25,6 +26,7 @@ pub const CHECKS: &[&dyn Check] = &[
     &habit_reminder_notice::HabitReminderNotice,
     &check_fault_notice::CheckFaultNotice,
     &blocks_hit_check::BlocksHitCheck,
+    &gates_off_notice::GatesOffNotice,
 ];
 
 /// The repo's kept state differs from `told`, which is then kept: a notice is given once per state.

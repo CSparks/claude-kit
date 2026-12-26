@@ -98,8 +98,13 @@ const WIRING: &[(Event, &str, &[&str])] = &[
 ];
 
 /// Hooks with no line in the JavaScript wiring. They come after those that have one.
-const RUST_ONLY: &[(Event, &str, &str)] =
-    &[(Event::PreToolUse, SHELL, "destructive-gate"), (Event::PostToolUse, SHELL, "embed-list")];
+const RUST_ONLY: &[(Event, &str, &str)] = &[
+    (Event::PreToolUse, SHELL, "destructive-gate"),
+    (Event::PostToolUse, SHELL, "embed-list"),
+    (Event::PostToolUse, ANY, "gates-off-notice"),
+    (Event::UserPromptSubmit, ANY, "gates-off-notice"),
+    (Event::SessionStart, ANY, "gates-off-notice"),
+];
 
 /// A JavaScript hook that gets no port for these tools, and the hooks that do its work there (KIT-D219).
 pub struct Replaced {
@@ -197,7 +202,7 @@ mod tests {
     fn a_plain_matcher_names_whole_tools_and_a_pattern_is_searched() {
         assert_eq!(names(Event::PreToolUse, "Workflow"), ["workflow-gate"]);
         assert_eq!(names(Event::PreToolUse, "WorkflowX"), [""; 0]);
-        assert_eq!(names(Event::PostToolUse, "mcp__plugin_context7__query-docs"), ["broken-crate-notice", "context7-ledger"]);
+        assert_eq!(names(Event::PostToolUse, "mcp__plugin_context7__query-docs"), ["broken-crate-notice", "context7-ledger", "gates-off-notice"]);
         assert_eq!(names(Event::SubagentStart, ""), ["subagent-gate-guide"]);
     }
 

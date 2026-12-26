@@ -33,7 +33,7 @@ first seen in rapid-game. Filed automatically (KIT-T286): every kit bug is a tic
 - PID 22972 (D:\dev\GrooveGrid, started 06:29Z) has no row either. PIDs 29624 (marblequest) and 33028 (road-generator), started later, are served.
 - The service refuses these reads after a `cd` from a repo with no .ai: rust/crates/hook-service/tests/read_after_cd.rs passed with no code change. Whole-file `cat`, and a read inside a repo with no .ai, pass by design.
 - Cure for the two processes (maintainer's action): exit and `claude --resume`.
-- Open: a served session should flag a live ~/.claude/sessions/<pid>.json that was prompted but has sent the service no event (design only, not built).
+- Prevention: rust/crates/hook-riders/src/gates_off_notice.rs names to a served session each live Claude process that was prompted over 2 minutes ago and has sent no event; only prompts after its first run count. hooks/README.md has no row for it yet (the file held another writer's edits).
 
 ## History
 - [2026-12-26 19:49] (created) bug — query gate miss: read-only analyst-max (seam review 2026-12-26, session in D:/dev/groundswell, a repo with no .ai) read named files with…
