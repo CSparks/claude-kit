@@ -30,6 +30,8 @@ first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a
 ## Notes
 Landed 6f144124. build-wrap refuses a cargo test whose filter is empty, _ or one character, foreground, background or through builds --run; the broker submit gate counts it as suite-shaped. No gate read a direct test command before this. A named test file (--test x) with such a filter passes. Still passing and not covered: cargo test -p x --lib with no filter (a whole library suite counted as targeted). Tests: hook-build-wrap tests/broad_filter.rs (3), port.rs (3), scripts/broker/landgate.test.mjs (7).
 
+Second case: the fix agent ran all of hook-commit-gate's library tests and every one of its test files across several calls without approval. Several targeted-looking calls together made a whole crate suite; no gate counts calls together, and this is not covered by the filter refusal in 6f144124.
+
 ## History
 - [2026-12-26 03:56] (created) bug — process failure 2026-12-26 road-generator: an agent ran two crates' whole library suites (420 tests, 89 s) without approval because its…
 - [2026-12-26 04:38] (status) todo → review
