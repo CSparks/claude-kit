@@ -35,6 +35,13 @@ fn ids_order_and_format_by_value() {
 }
 
 #[test]
+fn a_stamped_capture_is_identified_by_its_whole_stem() {
+    assert_eq!(id_from_filename("specimen-20261217-185842.md"), "specimen-20261217-185842");
+    assert_eq!(id_from_filename("KIT-T100-20261217-185842.md"), "KIT-T100");
+    assert_eq!(id_from_filename("specimen-20261217.md"), "specimen-20261217");
+}
+
+#[test]
 fn dates_read_and_print() {
     let ms = date_parse("2026-06-10T13:42:07.009Z").unwrap();
     assert_eq!(iso_string(ms), "2026-06-10T13:42:07.009Z");

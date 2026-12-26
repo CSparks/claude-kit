@@ -40,6 +40,8 @@ static KEY: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r#"(?m)^[ \t]*
 static PAD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?m)^[ \t]*pad:[ \t]*([0-9]+)").ok());
 static FILE_ID: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^([A-Za-z][A-Za-z0-9]*?-[A-Za-z]?[0-9]+|[A-Za-z]+[0-9]+)").ok());
+static STAMPED_FILE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"^([A-Za-z][A-Za-z0-9]*-[0-9]{8}-[0-9]{6})\.md$").ok());
 static TRAILING: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^([^\n\r]*?)([0-9]+)$").ok());
 static CLAIM: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(?:[^\n\r]*-)?([A-Za-z])?([0-9]+)$").ok());
 
@@ -98,8 +100,11 @@ pub fn is_item_path(relpath: &str) -> bool {
     !store.starts_with('.') && !NON_STORE_DIRS.contains(store) && item_file(file) && (deeper.is_empty() || (*store == "tickets" && deeper == ["archive"]))
 }
 
-/// The id token a file name starts with, "" when none.
+/// The id token a file name starts with, "" when none; a time-stamped capture's whole stem.
 pub fn id_from_filename(name: &str) -> &str {
+    if let Some(stamped) = STAMPED_FILE.as_ref().and_then(|p| p.captures(name)).and_then(|c| c.get(1)) {
+        return stamped.as_str();
+    }
     FILE_ID.as_ref().and_then(|p| p.find(name)).map_or("", |m| m.as_str())
 }
 
