@@ -140,6 +140,30 @@ fn a_running_agent_whose_newest_row_is_a_large_tool_result_still_has_its_file_in
     assert_eq!(report.rust.status, 0, "{:?}", report.rust);
 }
 
+/// The report names no run: the writer's own detached run on the crate holds the file while it runs, and only then.
+#[test]
+fn an_ended_agent_s_own_running_run_holds_its_file_without_being_named() {
+    let ran = |status: Option<&'static str>| {
+        stop(|side| {
+            let a = files(&["src/a.rs"]);
+            framework(side, &files(&["src/a.rs", "Cargo.toml"]));
+            edit(side, "src/a.rs");
+            agent(side, "aaaa1111", &a, End::HandedBack, "done");
+            side.write("t.jsonl", "");
+            if let Some(status) = status {
+                let run = json!({ "id": "r-1", "writer": "live|aaaa1111", "status": status, "command": "cargo test -p rapid-game" });
+                side.write("repo/target/broker/runs/r-1.json", &run.to_string());
+            }
+        })
+    };
+    let running = ran(Some("running"));
+    assert_eq!(running.rust.status, 0, "{:?}", running.rust);
+    for over in [Some("ended"), None] {
+        let report = ran(over);
+        assert_eq!(report.rust.status, 2, "{over:?} {:?}", report.rust);
+    }
+}
+
 #[test]
 fn a_named_build_keeps_the_work_in_hand_until_it_ends() {
     let waiting = |finished: &'static str| {

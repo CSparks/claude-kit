@@ -81,6 +81,30 @@ fn a_prompt_after_the_notice_asks_git_nothing() {
     assert_eq!(prompt(&temp), None);
 }
 
+/// The writer ended with its own queued job on the crate of the file; then the job ends.
+#[test]
+fn an_ended_writer_holds_its_file_until_its_queued_run_ends() {
+    let temp = TempDir::new("unowned-run");
+    world(&temp, true);
+    temp.write("rapid-game/Cargo.toml", "[package]\nname = \"rg-a\"\n");
+    let job = json!({ "id": "j-1", "agent": "aaaa1111", "commands": ["cargo test -p rg-a --test a"] });
+    temp.write("game/target/broker/queue/j-1.json", &job.to_string());
+    assert_eq!(prompt(&temp), None);
+    temp.write("game/target/broker/finished.log", "2026-06-15T09:30:00.000Z j-1 failed agent=aaaa1111 ticket=-\n");
+    let said = prompt(&temp).expect("named once the run ended");
+    assert!(said.contains("src/a.rs") && said.contains("its run j-1 ended: failed"), "{said}");
+}
+
+#[test]
+fn a_queued_run_that_names_another_crate_holds_nothing() {
+    let temp = TempDir::new("unowned-other-run");
+    world(&temp, true);
+    temp.write("rapid-game/Cargo.toml", "[package]\nname = \"rg-a\"\n");
+    let job = json!({ "id": "j-1", "agent": "aaaa1111", "commands": ["cargo test -p rg-b"] });
+    temp.write("game/target/broker/queue/j-1.json", &job.to_string());
+    assert!(prompt(&temp).is_some_and(|said| said.contains("src/a.rs") && !said.contains("its run")));
+}
+
 fn send(to: &str, message: &str) -> String {
     assistant(json!([{ "type": "tool_use", "name": "SendMessage", "input": { "to": to, "message": message } }]))
 }

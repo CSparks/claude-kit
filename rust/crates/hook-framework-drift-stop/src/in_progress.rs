@@ -16,6 +16,7 @@ use kit_broker::slots::submissions::read_submissions;
 use kit_store::tickets::agent_roster::{read_agents, AGENT_ROSTER_TAIL};
 use serde_json::Value;
 
+use crate::own_runs;
 use crate::writes::{Written, MAIN_THREAD};
 
 /// A transcript silent this long is of no running agent.
@@ -60,12 +61,26 @@ impl Agents {
     }
 
     /// The agent that has the write in hand, None when the main thread wrote the file too, a write is undated or no
-    /// writer of it still works. `checkout` is where its builds may be recorded besides the project.
-    pub fn holder(&mut self, write: &Written, checkout: &str) -> Option<String> {
+    /// writer of it still works or has a run of its own on the crate of `file`. `checkout` is where its builds may be
+    /// recorded besides the project.
+    pub fn holder(&mut self, write: &Written, checkout: &str, file: &str) -> Option<String> {
         if write.at_ms.is_none() || write.writers.contains(MAIN_THREAD) {
             return None;
         }
-        write.writers.iter().find(|agent| self.works(agent, checkout)).map(|agent| agent.chars().take(ID_SHOWN).collect())
+        let holds = |agent: &&String| self.works(agent, checkout) || self.runs_for(agent, file);
+        write.writers.iter().find(holds).map(|agent| agent.chars().take(ID_SHOWN).collect())
+    }
+
+    /// A writer that ended, not one cut off or told to hold, whose job or run on the file's crate has no end.
+    fn runs_for(&mut self, agent: &str, file: &str) -> bool {
+        let transcript = jspath::join(Style::native(), &[&self.subagents, &format!("agent-{agent}.jsonl")]);
+        let recent = self.idle_ms(&transcript).is_some_and(|idle| idle <= PENDING_MS);
+        recent && !self.is_held(agent) && !self.cut_off(agent) && own_runs::live(&self.root, agent, file)
+    }
+
+    fn idle_ms(&self, transcript: &str) -> Option<i64> {
+        let at = std::fs::metadata(transcript).and_then(|meta| meta.modified()).ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(self.now_ms - at.as_millis() as i64)
     }
 
     fn works(&mut self, agent: &str, checkout: &str) -> bool {
@@ -73,9 +88,8 @@ impl Agents {
             return *known;
         }
         let file = jspath::join(Style::native(), &[&self.subagents, &format!("agent-{agent}.jsonl")]);
-        let written = std::fs::metadata(&file).and_then(|meta| meta.modified()).ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok());
-        let works = !self.is_held(agent) && written.is_some_and(|at| {
-            let idle = self.now_ms - at.as_millis() as i64;
+        let idle = self.idle_ms(&file);
+        let works = !self.is_held(agent) && idle.is_some_and(|idle| {
             let running = idle <= RUNNING_IDLE_MS && !self.cut_off(agent) && !has_ended(&file);
             running || (idle <= PENDING_MS && self.awaits_a_build(&file, checkout))
         });

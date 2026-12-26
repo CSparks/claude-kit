@@ -4,6 +4,7 @@
 //! (KIT-T2330).
 
 mod in_progress;
+mod own_runs;
 mod pins;
 mod unowned;
 mod writes;
@@ -72,7 +73,7 @@ fn held_commits(checkout: &str, written: &Writes, agents: &mut Agents, host: Hos
     let listed = safe_git(&args, host);
     let mut holder_of = |relative: &str| {
         let file = normal_path(&jspath::join(Style::native(), &[checkout, relative]));
-        written.get(&file).and_then(|write| agents.holder(write, checkout))
+        written.get(&file).and_then(|write| agents.holder(write, checkout, &file))
     };
     listed
         .text()
@@ -103,7 +104,7 @@ fn unfinished(call: &Call, written: &Writes, agents: &mut Agents) -> Vec<Unfinis
         let mut in_hand: BTreeMap<String, (usize, usize)> = BTreeMap::new();
         for relative in drift.tracked_edits.iter().chain(&drift.untracked).filter(held) {
             let file = normal_path(&jspath::join(Style::native(), &[&checkout.path, relative.as_str()]));
-            match written.get(&file).and_then(|write| agents.holder(write, &checkout.path)) {
+            match written.get(&file).and_then(|write| agents.holder(write, &checkout.path, &file)) {
                 Some(agent) => in_hand.entry(agent).or_default().0 += 1,
                 None => uncommitted.push(relative.clone()),
             }

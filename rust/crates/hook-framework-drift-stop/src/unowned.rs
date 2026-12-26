@@ -19,6 +19,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::in_progress::{tail, Agents};
+use crate::own_runs;
 use crate::writes::{normal_path, session_writes, Writes, MAIN_THREAD};
 
 /// How much of the main transcript's end is read for the messages that hold an agent.
@@ -68,20 +69,27 @@ pub fn may_have_unowned(call: &Call) -> bool {
 struct Fresh {
     paths: Vec<(String, String)>,
     seen: Vec<(String, String)>,
+    /// By writers: the run of theirs that ended last.
+    ran: BTreeMap<String, String>,
 }
 
 /// Reads transcripts and records only: git is asked about nothing already looked at.
 fn newly_let_go(call: &Call, transcript: &str, written: &Writes) -> Fresh {
-    let mut agents = Agents::new(transcript, &project_root(field(call, "cwd")), call.clock.now_ms).holding(told_to_hold(transcript));
+    let project = project_root(field(call, "cwd"));
+    let mut agents = Agents::new(transcript, &project, call.clock.now_ms).holding(told_to_hold(transcript));
     let mut by_writers: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    let mut fresh = Fresh::default();
     for (path, write) in written {
-        if write.writers.contains(MAIN_THREAD) || write.writers.is_empty() || agents.holder(write, "").is_some() {
+        if write.writers.contains(MAIN_THREAD) || write.writers.is_empty() || agents.holder(write, "", path).is_some() {
             continue;
         }
         let who: Vec<String> = write.writers.iter().map(|agent| agent.chars().take(ID_SHOWN).collect()).collect();
-        by_writers.entry(who.join(", ")).or_default().push(path);
+        let who = who.join(", ");
+        if let Some(ran) = write.writers.iter().find_map(|agent| own_runs::last_ended(&project, agent, path)) {
+            fresh.ran.insert(who.clone(), ran);
+        }
+        by_writers.entry(who).or_default().push(path);
     }
-    let mut fresh = Fresh::default();
     for (who, mut paths) in by_writers {
         paths.sort_unstable();
         let listed: String = paths.iter().map(|path| format!("{path}\n")).collect();
@@ -96,12 +104,12 @@ fn newly_let_go(call: &Call, transcript: &str, written: &Writes) -> Fresh {
 
 /// A line per agent and checkout for those of `fresh` that git holds as uncommitted, and whether every checkout was read
 /// in time.
-fn uncommitted_of(call: &Call, fresh: &[(String, String)]) -> (Vec<String>, bool) {
+fn uncommitted_of(call: &Call, fresh: &Fresh) -> (Vec<String>, bool) {
     let frameworks = load_frameworks(&jspath::join(Style::native(), &[&call.kit_root, "frameworks"]));
     let registry = read_registry(&registry_path(&call.env));
     let host = Host { env: &call.env, kit_root: &call.kit_root };
     let mut lines = Vec::new();
-    for checkout in registered_checkouts_of(&frameworks, &registry, fresh.iter().map(|(path, _)| path)) {
+    for checkout in registered_checkouts_of(&frameworks, &registry, fresh.paths.iter().map(|(path, _)| path)) {
         if call.time_is_up() {
             return (lines, false);
         }
@@ -109,12 +117,15 @@ fn uncommitted_of(call: &Call, fresh: &[(String, String)]) -> (Vec<String>, bool
         let mut left: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for relative in drift.tracked_edits.iter().chain(&drift.untracked) {
             let file = normal_path(&jspath::join(Style::native(), &[&checkout.path, relative]));
-            if let Some((_, who)) = fresh.iter().find(|(path, _)| *path == file) {
+            if let Some((_, who)) = fresh.paths.iter().find(|(path, _)| *path == file) {
                 left.entry(who).or_default().push(relative);
             }
         }
         let path = checkout.path.replace('\\', "/");
-        lines.extend(left.into_iter().map(|(who, files)| format!("  agent {who}, {} file(s) in {path}: {}", files.len(), files.join(", "))));
+        lines.extend(left.into_iter().map(|(who, files)| {
+            let ran = fresh.ran.get(who).map(|ran| format!(" ({ran})")).unwrap_or_default();
+            format!("  agent {who}, {} file(s) in {path}: {}{ran}", files.len(), files.join(", "))
+        }));
     }
     (lines, true)
 }
@@ -133,7 +144,7 @@ pub fn unowned_notice(call: &Call) -> Option<String> {
     if fresh.paths.is_empty() {
         return None;
     }
-    let (lines, all_read) = uncommitted_of(call, &fresh.paths);
+    let (lines, all_read) = uncommitted_of(call, &fresh);
     if all_read {
         for (scope, listed) in &fresh.seen {
             first_sighting(scope, listed, &call.env);
