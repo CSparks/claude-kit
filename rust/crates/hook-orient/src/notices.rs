@@ -4,6 +4,8 @@
 use hook_reply_rules::question_audits::misses_since;
 use kit_base::identity::resolve_user;
 use kit_base::paths::project_name;
+use kit_broker::build_wrap::shimmed_command;
+use kit_broker::builds::build_run::shim_dir;
 use kit_store::agent_gate_guide::{cargo_call_line, conflict_and_size_line};
 use kit_store::dispatch::framework_scope::consumes_framework;
 use kit_store::dispatch::inbox_rulings::unpromoted_rulings;
@@ -85,8 +87,11 @@ fn accepted_forms(ctx: &mut Ctx) {
     ctx.out.push(conflict_and_size_line());
     if std::path::Path::new(&ctx.root).join("Cargo.toml").exists() {
         let writer = kit_store::tool_writes::writer_id(ctx.call.payload.session_id(), "");
-        let kit = ctx.call.kit_root.clone();
-        let line = cargo_call_line(&writer, &|tool, _| format!("node \"{kit}/scripts/{tool}.mjs\""));
+        let call = ctx.call;
+        let shims = shim_dir(&call.kit_root);
+        let line = cargo_call_line(&writer, &|command, who| {
+            shimmed_command(command, "Bash", &shims, who, &call.cwd, &call.env).unwrap_or_else(|| command.to_string())
+        });
         if !line.is_empty() {
             ctx.out.push(line);
         }

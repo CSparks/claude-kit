@@ -75,6 +75,20 @@ fn a_start_prints_the_record_and_starts_no_program() {
 }
 
 #[test]
+fn a_cargo_repo_is_given_the_shim_prefix_the_build_gate_accepts() {
+    let fixture = Fixture::new("orient-cargo");
+    fixture.git(&["init", "-q"]);
+    fixture.dir.write("repo/Cargo.toml", "[workspace]\n");
+    let text = fixture.text(&NEVER_ORIENT);
+    let line = text.split("A foreground cargo call carries this prefix: ").nth(1).expect("the accepted form is printed");
+    let line = line.split("(check build-wrap)").next().expect("one line");
+    for wanted in ["export CLAUDE_KIT_BUILD_WRITER=", "/bin/build-shims:$PATH", "; cargo build`"] {
+        assert!(line.contains(wanted), "no {wanted:?} in {line}");
+    }
+    assert!(!line.contains(".mjs"), "{line}");
+}
+
+#[test]
 fn a_later_start_has_what_the_first_one_asked_for_with_its_age() {
     let fixture = Fixture::new("orient-facts");
     fixture.git(&["init", "-q"]);
