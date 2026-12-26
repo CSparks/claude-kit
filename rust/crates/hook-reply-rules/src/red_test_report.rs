@@ -39,6 +39,7 @@ fn no_report(sentence: &str) -> bool {
             pattern!(r"(?i)\b(?:should|would|must|will|expected to|to) fail\b"),
             pattern!(r"(?i)\bfails?\s+(?:if|when|unless)\b"),
             pattern!(r"(?i)\bfail(?:s|ing)? first\b"),
+            pattern!(r"(?i)\bfail\w*\s+without\s+(?:the|this|that|its|their|my|a)\s+(?:[\w-]+\s+){0,2}?(?:fix|change|patch)\b"),
             pattern!(r"(?i)\bnegative control\b"),
         ]
         .iter()

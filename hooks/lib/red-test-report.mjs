@@ -37,6 +37,7 @@ const NOT_A_REPORT = [
   /\b(?:should|would|must|will|expected to|to) fail\b/i,
   /\bfails?\s+(?:if|when|unless)\b/i,
   /\bfail(?:s|ing)? first\b/i,
+  /\bfail\w*\s+without\s+(?:the|this|that|its|their|my|a)\s+(?:[\w-]+\s+){0,2}?(?:fix|change|patch)\b/i,
   /\bnegative control\b/i,
 ];
 

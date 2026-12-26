@@ -76,6 +76,14 @@ fn ours(text: &str, question: &str) -> Value {
 }
 
 #[test]
+fn a_test_said_to_fail_without_its_fix_is_proof_and_no_report() {
+    for proof in ["A new test fails without the fix.", "The added test failed without this one-line change."] {
+        assert!(red_test_reports(proof, false).is_empty(), "{proof}");
+    }
+    assert!(red_test_reports("The test fails without network access.", false).len() == 1);
+}
+
+#[test]
 fn a_very_long_reply_is_still_read_to_its_end() {
     let reply = format!("{}You can try it now.\nUAT: open the game. 3 tests failed.", "plain words of a long report. ".repeat(20_000));
     assert!(bug::offers_to_try(&reply));
