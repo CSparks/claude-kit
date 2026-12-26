@@ -30,6 +30,8 @@ first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a
 ## Notes
 Cause: framework-drift-stop read the last 256 KB of an agent transcript to tell whether its turn was over, and took a tail with no whole row for ended. A screenshot result row is often larger (88 such rows in abe9f14c's transcript, up to 6 MB), so a live asset writer's files left the in-progress list and held the reply. Fixed in 90df98d2: the tail widens until a row says. Blocking on files no live agent holds is unchanged. Test: hook-framework-drift-stop tests/in_progress.rs a_running_agent_whose_newest_row_is_a_large_tool_result_still_has_its_file_in_hand (7 passed).
 
+Cause not confirmed on the real block: the tail fix covers a large newest row, but the transcript state at the moment of the block was not replayed. A done row followed by a resumed row does not count as cut off (only killed, stale, error do). The door writer's 20 crafted files were written with Write/Edit, so they are credited. If the list omits a live agent again, replay that moment.
+
 ## History
 - [2026-12-26 04:00] (created) bug — framework-drift-stop blocks every closing reply of a coordinator while its own live subagents are writing the listed framework files: 4…
 - [2026-12-26 04:02] (landed) 90df98d2 A live agent whose newest transcript row is a picture is still running (implements KIT-T2384)

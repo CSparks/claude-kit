@@ -30,7 +30,10 @@ first seen in road-generator. Filed automatically (KIT-T286): every kit bug is a
 ## Notes
 Landed in 8f84ef01: the next prompt names the uncommitted framework files of an agent that was told to hold or stop, or handed back, once per agent and file list (inside landed-notice). Tests: hook-framework-drift-stop tests/unowned.rs, hook-landed-notice tests/unowned_at_prompt.rs.
 
+Review gaps fixed in 2a6c563c: a writer counts as named only after its checkouts were read in time. Handoff: publish still owed for 2a6c563c (run: cd D:/dev/claude-kit && npm run publish:runtime, in the background; it recompiles every crate that uses kit-store).
+
 ## History
 - [2026-12-26 02:56] (created) bug — process failure 2026-12-26 road-generator main thread: the business storefront writer was put on hold with about 40 framework files…
 - [2026-12-26 03:58] (landed) 8f84ef01 The next prompt names the framework files a let-go agent left uncommitted (implements KIT-T2378)
 - [2026-12-26 04:38] (status) todo → review
+- [2026-12-26 04:51] (landed) 2a6c563c A late prompt loses no held-writer notice, and a stalled state is still an ask (implements KIT-T2378, KIT-T2382)

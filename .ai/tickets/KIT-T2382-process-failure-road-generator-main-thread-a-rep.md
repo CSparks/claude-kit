@@ -33,3 +33,4 @@ Landed 7d1d4e73: a past-tense clause before 'without your approval/sign-off' is 
 ## History
 - [2026-12-26 03:57] (created) bug — PROCESS FAILURE (road-generator main thread): a reply said work waits on the maintainer ("your approval") with no questionnaire
 - [2026-12-26 04:38] (status) todo → review
+- [2026-12-26 04:51] (landed) 2a6c563c A late prompt loses no held-writer notice, and a stalled state is still an ask (implements KIT-T2378, KIT-T2382)
