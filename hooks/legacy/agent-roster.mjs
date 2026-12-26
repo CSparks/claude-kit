@@ -87,7 +87,7 @@ function recordDispatch(root, p) {
     // display map in model-tag.mjs stays the one place a lineup rename has to be made.
     const model = rowModel(root, inp, p);
     if (!model || !isKnownModel(model)) {
-      process.stderr.write(`BLOCKED: agent roster refused an unlabelled row for ${id} (${scope}): ${model ? `unknown model "${model}"` : 'no resolvable model'} (KIT-T403). Re-dispatch with an explicit model:'sonnet'|'opus'|'haiku'|'fable'.
+      process.stderr.write(`BLOCKED: agent roster refused an unlabelled row for ${id} (${scope}): ${model ? `unknown model "${model}"` : 'no resolvable model'} (KIT-T403). Re-dispatch with an explicit model:'sonnet'|'opus'|'haiku'.
 ${triageFooter()}`);
       return false;
     }

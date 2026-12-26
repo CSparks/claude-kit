@@ -21,7 +21,7 @@ Work ticket $ARGUMENTS per the contract:
    `node <kit>/scripts/t.mjs status $ARGUMENTS doing`. Mirror each acceptance criterion
    into the native task list (TaskCreate) for live progress. If you DELEGATE this ticket to a
    subagent, route it from the kit capability table (KIT-T034, KIT-D079, KIT-D080): pass the Agent
-   `model` (a FAMILY: sonnet, opus, haiku, fable) and `effort` resolved as — explicit ticket
+   `model` (a FAMILY: sonnet, opus, haiku) and `effort` resolved as — explicit ticket
    `model:`/`effort:` (per-axis override), else ticket `tier:` (a job name), else the ticket's
    `type` default — via `node <kit>/scripts/dispatch-ladder.mjs resolve --job <j>` or
    `--type <type>`. The table is read from the kit only; a project `dispatch:` block is ignored.

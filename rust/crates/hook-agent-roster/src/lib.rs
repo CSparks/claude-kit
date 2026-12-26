@@ -169,7 +169,7 @@ impl Roster<'_> {
         if model.is_empty() || !is_known_model(&model, self.ladder) {
             let cause = if model.is_empty() { "no resolvable model".to_string() } else { format!("unknown model \"{model}\"") };
             return Answer::refuse(format!(
-                "BLOCKED: agent roster refused an unlabelled row for {id} ({scope}): {cause} (KIT-T403). Re-dispatch with an explicit model:'sonnet'|'opus'|'haiku'|'fable'.\n{}",
+                "BLOCKED: agent roster refused an unlabelled row for {id} ({scope}): {cause} (KIT-T403). Re-dispatch with an explicit model:'sonnet'|'opus'|'haiku'.\n{}",
                 triage_footer(&call.transcript())
             ));
         }

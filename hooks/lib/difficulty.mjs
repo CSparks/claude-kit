@@ -14,7 +14,7 @@
 //   TIERS, FIELDS, FAMILY_OF_TIER, DEFAULT_EFFORT, RUBRIC_LINES, EXAMPLE_TAG
 
 export const TIERS = ['automation', 'medium', 'very-hard', 'extreme'];
-export const FAMILY_OF_TIER = { automation: 'haiku', medium: 'sonnet', 'very-hard': 'opus', extreme: 'fable' };
+export const FAMILY_OF_TIER = { automation: 'haiku', medium: 'sonnet', 'very-hard': 'opus', extreme: 'opus' };
 // Each family's default effort per Anthropic's models overview, used when the job row names another family.
 export const DEFAULT_EFFORT = { haiku: 'low', sonnet: 'high', opus: 'medium', fable: 'high' };
 // Upper bound of each tier's sum (0 to 12): 0-1 automation, 2-5 medium, 6-8 very hard, 9-12 extreme.
@@ -45,7 +45,7 @@ export const RUBRIC_LINES = [
   '  ref=yes|partial|no               a reference or spec exists = 0, partial = 1, none (novel) = 2',
   '  coupling=own|shared|global       own files only = 0, files shared with live writers = 1, global or cross-session = 2',
   '  context=s|m|l                    under 50k tokens = 0, 50k-200k = 1, over 200k = 2',
-  'Sum 0-1 automation (haiku, non-judgement work only), 2-5 medium (sonnet), 6-8 very-hard (opus), 9-12 extreme (fable) (KIT-D169).',
+  'Sum 0-1 automation (haiku, non-judgement work only), 2-5 medium (sonnet), 6-8 very-hard (opus), 9-12 extreme (opus) (KIT-D169, KIT-D230).',
   'Split first: systems scoring 2 together with context=l, or a brief with two or more independent concerns, is one dispatch per concern.',
 ];
 export const EXAMPLE_TAG = '[difficulty: medium; systems=2 root=area proof=numeric ref=yes coupling=own context=m]';

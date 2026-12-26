@@ -25,17 +25,15 @@ pub(crate) fn ladder_block(facts: &Facts) -> Option<String> {
     }
     Some(
         [
-            "BLOCKED: this delegation would run on fable — the plan fallback, explicit-only otherwise.".to_string(),
+            "BLOCKED: this delegation would run on fable — no dispatch uses fable (KIT-D230).".to_string(),
             format!("  agent: {}   cause: no model on the call — inherits the fable session ({parent})", facts.label),
             String::new(),
             "The kit capability table (.ai/config.yml dispatch.jobs, KIT-D080) picks a family per job:".to_string(),
-            "coordination, fixes and refactors -> sonnet; plans, big builds, design, assets -> opus; trivial chores -> haiku;".to_string(),
-            "fable is the plan fallback + explicit-only work — and must be CHOSEN, never inherited.".to_string(),
+            "coordination, fixes and refactors -> sonnet; plans, big builds, design, assets -> opus; trivial chores -> haiku.".to_string(),
             "Kit agents carry no model; the call must name one.".to_string(),
             String::new(),
             "Fix: pass an explicit model on the Agent call — model:'sonnet', 'opus' or 'haiku' (resolve".to_string(),
-            "with: node <kit>/scripts/dispatch-ladder.mjs resolve --job <job>), or model:'fable' if".to_string(),
-            "this genuinely needs the top family.".to_string(),
+            "with: node <kit>/scripts/dispatch-ladder.mjs resolve --job <job>).".to_string(),
             "To keep a model-less fable inherit: include [allow-fable: <reason>] in the prompt.".to_string(),
             String::new(),
             facts.footer(LADDER_CHECK),
@@ -66,9 +64,8 @@ pub(crate) fn unlabelled_block(facts: &Facts) -> Option<String> {
             format!("  agent: {}   cause: {cause}", facts.label),
             String::new(),
             "Every agent listing prints [model] first; a dispatch with no resolvable model is refused.".to_string(),
-            "Fix: pass an explicit model on the Agent call — model:'sonnet', 'opus', 'haiku' or 'fable'".to_string(),
-            "(resolve with: node <kit>/scripts/dispatch-ladder.mjs resolve --job <job>), or include".to_string(),
-            "[allow-fable: <reason>] in the prompt for a deliberate model-less fable inherit.".to_string(),
+            "Fix: pass an explicit model on the Agent call — model:'sonnet', 'opus' or 'haiku'".to_string(),
+            "(resolve with: node <kit>/scripts/dispatch-ladder.mjs resolve --job <job>).".to_string(),
             String::new(),
             facts.footer(LADDER_CHECK),
         ]

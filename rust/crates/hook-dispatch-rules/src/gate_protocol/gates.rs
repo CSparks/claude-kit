@@ -105,7 +105,7 @@ fn agent_gate() -> Gate {
     };
     let checks = vec![
         check(LABEL_CHECK, &label.iter().map(String::as_str).collect::<Vec<_>>(), &[]),
-        check(LADDER_CHECK, &["a model resolvable to a known family: pass model:'sonnet' | 'opus' | 'haiku' | 'fable' on every call; a model-less call that would inherit a fable session is refused"], &[&ALLOW_FABLE]),
+        check(LADDER_CHECK, &["a model resolvable to a known family: pass model:'sonnet' | 'opus' | 'haiku' on every call; a model-less call that would inherit a fable session is refused"], &[&ALLOW_FABLE]),
         job,
         difficulty,
         stale,

@@ -118,7 +118,7 @@ impl Check for WorkflowGate {
         }
         let mut lines = vec!["BLOCKED: Workflow script has unlabelled agent() calls (KIT-T461). Every row the maintainer sees must show its model.".to_string()];
         lines.extend(problems.iter().map(|(line, problem)| format!("  line {line}: {problem}")));
-        lines.push("Pass model: 'sonnet'|'opus'|'haiku'|'fable' (the capability table's family for the job) and label: '[Sonnet 5.5] what it does' on each call.".to_string());
+        lines.push("Pass model: 'sonnet'|'opus'|'haiku' (the capability table's family for the job) and label: '[Sonnet 5.5] what it does' on each call.".to_string());
         lines.push("Deliberate exception: put [allow-unlabelled-workflow: <reason>] in the script.".to_string());
         Ok(Answer::refuse(format!("{}\n\n{TRIAGE_LINE}\n", lines.join("\n"))))
     }

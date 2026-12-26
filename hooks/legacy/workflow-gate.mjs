@@ -33,7 +33,7 @@ async function main() {
     'BLOCKED: Workflow script has unlabelled agent() calls (KIT-T461). Every row the maintainer sees must show its model.',
     ...lines,
     problems.length > SHOWN ? `  ... and ${problems.length - SHOWN} more` : '',
-    "Pass model: 'sonnet'|'opus'|'haiku'|'fable' (the capability table's family for the job) and label: '[Sonnet 5.5] what it does' on each call.",
+    "Pass model: 'sonnet'|'opus'|'haiku' (the capability table's family for the job) and label: '[Sonnet 5.5] what it does' on each call.",
     'Deliberate exception: put [allow-unlabelled-workflow: <reason>] in the script.',
   ].filter(Boolean).join('\n') + `\n${triageFooter()}`);
   process.exit(2);

@@ -10,7 +10,7 @@ The exact forms every gate prints: `q gates agent`.
   type → family or `local-qwen`, each row with cost, evidence date and source; fed by the
   research refresh and our own dispatch outcomes). Model judgments are dated facts — update
   the table + a superseding decision at the kit source. Never encode routing in a memory.
-- A dispatch names a FAMILY only (sonnet / opus / haiku / fable), which resolves to that
+- A dispatch names a FAMILY only (sonnet / opus / haiku), which resolves to that
   family's newest model. No exact-version requests: an older version gets a plain "can't
   target that" and nothing runs silently (supersedes KIT-D061/D063).
 - Straightforward targeted change → **local Qwen first** (`scripts/local-agent.mjs`; the
@@ -19,8 +19,8 @@ The exact forms every gate prints: `q gates agent`.
   design, asset authoring → opus; trivial chores → haiku. **Planning is separate from
   coordination** (KIT-D098; Chris: "Opus for planning, Sonnet for coordination."): the main
   thread coordinates on sonnet (`/model sonnet`) and every plan is a dispatch to the `plan`
-  job, which runs on opus with fable as its fallback (fable costs 2.5x opus; explicit-only
-  otherwise, never asset authoring). On an opus usage-limit error on a plan, relaunch on fable.
+  job, which runs on opus. **No dispatch uses Fable** (KIT-D230): opus takes the extreme tier
+  and the deep job.
 - Whatever the main thread's model, every dispatch carries an explicit `model`; the
   `dispatch-ladder` hook blocks a silent inherit of fable. A deliberate model-less fable inherit
   needs an inline `[allow-fable: <reason>]` token in the prompt. SessionStart orient flags a
@@ -46,4 +46,4 @@ The exact forms every gate prints: `q gates agent`.
   ordered whole suite needs `[tests-signoff: <his quoted words or the questionnaire answer>]` instead (RDG-D065, KIT-T1353). A brief that
   sends a procedural asset for critique or review names at least 12 seeds or the spread it covers, or adds
   `[not-procedural: <why>]` (KIT-T1784; check `seeds-for-critique`).
-- Don't burn main-thread fable context on basic work — delegate it DOWN the table.
+- Don't burn main-thread context on basic work — delegate it DOWN the table.

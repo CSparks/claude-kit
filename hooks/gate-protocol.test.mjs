@@ -79,7 +79,7 @@ try {
   ok('q gates agent prints every accepted value of each difficulty field with its score',
     Object.entries(DIFFICULTY_FIELDS).every(([name, values]) => Object.entries(values).every(([v, s]) => fieldLine(name).includes(`${v} (${s})`))) && fieldLine('systems').includes('4+ (2)'));
   const sumLine = agentLines.find((l) => l.includes('Sum to tier')) || '';
-  ok('q gates agent prints the sum-to-tier mapping with each family', ['0-1 automation (haiku)', '2-5 medium (sonnet)', '6-8 very-hard (opus)', '9-12 extreme (fable)'].every((s) => sumLine.includes(s)));
+  ok('q gates agent prints the sum-to-tier mapping with each family', ['0-1 automation (haiku)', '2-5 medium (sonnet)', '6-8 very-hard (opus)', '9-12 extreme (opus)'].every((s) => sumLine.includes(s)));
   ok('the rubric text and the tag form name only accepted tiers', TIERS.every((t) => RUBRIC_LINES.join('\n').includes(t)) && parseDifficulty(TOKENS.difficulty.form).problems.length === 0);
   const game = tmpDir('gate-game-');
   writeFileSync(join(game, '.gitmodules'), '[submodule "rapid-game"]\n\tpath = rapid-game\n');

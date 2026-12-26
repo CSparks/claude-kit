@@ -30,7 +30,7 @@ pub const RUBRIC_LINES: [&str; 9] = [
     "  ref=yes|partial|no               a reference or spec exists = 0, partial = 1, none (novel) = 2",
     "  coupling=own|shared|global       own files only = 0, files shared with live writers = 1, global or cross-session = 2",
     "  context=s|m|l                    under 50k tokens = 0, 50k-200k = 1, over 200k = 2",
-    "Sum 0-1 automation (haiku, non-judgement work only), 2-5 medium (sonnet), 6-8 very-hard (opus), 9-12 extreme (fable) (KIT-D169).",
+    "Sum 0-1 automation (haiku, non-judgement work only), 2-5 medium (sonnet), 6-8 very-hard (opus), 9-12 extreme (opus) (KIT-D169, KIT-D230).",
     "Split first: systems scoring 2 together with context=l, or a brief with two or more independent concerns, is one dispatch per concern.",
 ];
 pub const EXAMPLE_TAG: &str = "[difficulty: medium; systems=2 root=area proof=numeric ref=yes coupling=own context=m]";
@@ -39,8 +39,7 @@ pub fn family_of_tier(tier: &str) -> &'static str {
     match tier {
         "automation" => "haiku",
         "medium" => "sonnet",
-        "very-hard" => "opus",
-        "extreme" => "fable",
+        "very-hard" | "extreme" => "opus",
         _ => "",
     }
 }

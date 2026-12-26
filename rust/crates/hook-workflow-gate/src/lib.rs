@@ -78,7 +78,7 @@ fn refusal(problems: &[Problem], transcript: &str) -> String {
     if problems.len() > SHOWN {
         lines.push(format!("  ... and {} more", problems.len() - SHOWN));
     }
-    lines.push("Pass model: 'sonnet'|'opus'|'haiku'|'fable' (the capability table's family for the job) and label: '[Sonnet 5.5] what it does' on each call.".to_string());
+    lines.push("Pass model: 'sonnet'|'opus'|'haiku' (the capability table's family for the job) and label: '[Sonnet 5.5] what it does' on each call.".to_string());
     lines.push("Deliberate exception: put [allow-unlabelled-workflow: <reason>] in the script.".to_string());
     format!("{}\n{}", lines.join("\n"), triage_footer(transcript))
 }

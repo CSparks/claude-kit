@@ -186,17 +186,15 @@ function ladderBlock(root, input, prompt, p) {
   if (!/fable/i.test(String(parent || ''))) return null; // cannot prove a fable inherit — fail open
 
   return [
-    'BLOCKED: this delegation would run on fable — the plan fallback, explicit-only otherwise.',
+    'BLOCKED: this delegation would run on fable — no dispatch uses fable (KIT-D230).',
     `  agent: ${label(input)}   cause: no model on the call — inherits the fable session (${parent})`,
     '',
     'The kit capability table (.ai/config.yml dispatch.jobs, KIT-D080) picks a family per job:',
-    'coordination, fixes and refactors -> sonnet; plans, big builds, design, assets -> opus; trivial chores -> haiku;',
-    'fable is the plan fallback + explicit-only work — and must be CHOSEN, never inherited.',
+    'coordination, fixes and refactors -> sonnet; plans, big builds, design, assets -> opus; trivial chores -> haiku.',
     'Kit agents carry no model; the call must name one.',
     '',
     "Fix: pass an explicit model on the Agent call — model:'sonnet', 'opus' or 'haiku' (resolve",
-    "with: node <kit>/scripts/dispatch-ladder.mjs resolve --job <job>), or model:'fable' if",
-    'this genuinely needs the top family.',
+    'with: node <kit>/scripts/dispatch-ladder.mjs resolve --job <job>).',
     'To keep a model-less fable inherit: include [allow-fable: <reason>] in the prompt.',
     '',
     excludeFooter(LADDER_CHECK),
@@ -217,9 +215,8 @@ function unlabelledBlock(root, input, p) {
     `  agent: ${label(input)}   cause: ${cause}`,
     '',
     'Every agent listing prints [model] first; a dispatch with no resolvable model is refused.',
-    "Fix: pass an explicit model on the Agent call — model:'sonnet', 'opus', 'haiku' or 'fable'",
-    '(resolve with: node <kit>/scripts/dispatch-ladder.mjs resolve --job <job>), or include',
-    '[allow-fable: <reason>] in the prompt for a deliberate model-less fable inherit.',
+    "Fix: pass an explicit model on the Agent call — model:'sonnet', 'opus' or 'haiku'",
+    '(resolve with: node <kit>/scripts/dispatch-ladder.mjs resolve --job <job>).',
     '',
     excludeFooter(LADDER_CHECK),
   ].join('\n');

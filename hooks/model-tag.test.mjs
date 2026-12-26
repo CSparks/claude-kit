@@ -279,13 +279,13 @@ try {
   // ===== 7. wiring parity (both install paths) ==============================
   {
     const registers = (file, needle) => {
-      const wiring = JSON.parse(readFileSync(join(ROOT, file), 'utf8'));
+      const wiring = JSON.parse(readFileSync(file, 'utf8'));
       const entry = wiring.hooks.PreToolUse.find((e) => e.hooks.some((h) => h.command.includes(needle)));
       return !!entry && /\bTask\b/.test(entry.matcher) && /\bAgent\b/.test(entry.matcher);
     };
     ok('wiring: dispatch-label runs on Task|Agent', wiredFor('PreToolUse', 'dispatch-label.mjs', 'Task', 'Agent'));
     ok('wiring: the bootstrap settings register it too (KIT-T069 parity)',
-      registers('user-config/settings.recommended.json', 'dispatch-label'));
+      registers(hookFile('settings.recommended.json'), 'dispatch-label'));
   }
 
   console.log(`\nmodel-tag: ${pass} passed, ${fail} failed`);
