@@ -4,32 +4,39 @@
 use std::cell::OnceCell;
 use std::path::Path;
 
+use kit_base::change_time::changed_ms;
 use kit_base::jspath::{self, Style};
-use kit_base::stat_cache::mtime_ms;
 use serde_json::{json, Value};
 
 use super::{append, ledger_of, snapshot_slot, Ledger};
 use crate::tickets::tool_write_ledger::tool_write_entries;
+use crate::tickets::tool_text::{hash_of, to_crlf, to_lf};
 use crate::tool_writes::{holds_judged_content, last_save_was_tool_write};
 use crate::turn_state::TurnStore;
 
 /// How far behind a call's stamp a file it wrote may be dated.
 const FILE_CLOCK_SLACK_MS: f64 = 1000.0;
 
-/// When `rel` last became what it is: its status-change time on Unix, the later of save and creation elsewhere. A file
-/// that cannot be looked at counts as just changed.
+/// When `rel` last changed by the file system's own record. A file that cannot be looked at counts as just changed.
 fn changed_at(root: &str, rel: &str) -> f64 {
-    let Ok(meta) = std::fs::metadata(jspath::join(Style::native(), &[root, rel])) else { return f64::INFINITY };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta.ctime() as f64 * 1000.0 + meta.ctime_nsec() as f64 / 1e6
-    }
-    #[cfg(not(unix))]
-    {
-        let created = meta.created().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
-        mtime_ms(&meta).max(created.map_or(f64::INFINITY, |at| at.as_millis() as f64))
-    }
+    changed_ms(Path::new(&jspath::join(Style::native(), &[root, rel]))).unwrap_or(f64::INFINITY)
+}
+
+/// True unless the commit takes the working file of `rel` or its staged blob is that file, as is, LF or CRLF.
+fn index_differs<T: ShellTree>(tree: &T, root: &str, rel: &str) -> bool {
+    let Ok(staged) = tree.staged_blob(root, rel) else { return true };
+    let Some(staged) = staged else { return false };
+    let Ok(bytes) = std::fs::read(jspath::join(Style::native(), &[root, rel])) else { return true };
+    let text = String::from_utf8_lossy(&bytes);
+    let lf = to_lf(&text);
+    ![bytes.as_slice(), lf.as_bytes(), to_crlf(&text).as_bytes()].iter().any(|content| blob_id(content) == staged)
+}
+
+/// Git's id of a file's content.
+pub fn blob_id(content: &[u8]) -> String {
+    let mut blob = format!("blob {}\0", content.len()).into_bytes();
+    blob.extend_from_slice(content);
+    hash_of(&blob)
 }
 
 // The longest a foreground shell call runs (ten minutes) and a minute more.
@@ -46,6 +53,8 @@ pub trait ShellTree {
     fn now(&self, root: &str) -> Option<Self::Now>;
     /// `handWrittenSources` of a call's snapshot `state` (its `files`, `head` and `ignore`) against the tree.
     fn hand_written(&self, root: &str, state: &Value, now: Option<&Self::Now>) -> Result<Vec<String>, String>;
+    /// The blob the commit takes from the index for `rel`; None when it takes the working file or no content at all.
+    fn staged_blob(&self, root: &str, rel: &str) -> Result<Option<String>, String>;
     /// `unmovedHandWrites`: the paths that are not byte-identical git renames.
     fn unmoved(&self, root: &str, paths: Vec<String>) -> Vec<String>;
 }
@@ -92,8 +101,8 @@ impl<T: ShellTree> Pending<'_, T> {
     }
 
     /// What `call` changed: (compared, paths). A snapshot that cannot be set against the tree finds nothing by itself
-    /// (KIT-T2365): of `paths` only source changed since the call began, that no tool write confirmed since and that
-    /// differs from what a judged tool write left counts.
+    /// (KIT-T2365): of `paths` only source counts whose staged bytes are not the working file's, or that changed since
+    /// the call began, that no tool write confirmed since and that differs from what a judged tool write left.
     fn changed_during(&self, call: &Call, paths: &[String]) -> (bool, Vec<String>) {
         let now = self.now.get_or_init(|| self.tree.now(self.root));
         let unconfirmed = |p: &String| !self.confirmed_since(p, call.ts);
@@ -102,12 +111,10 @@ impl<T: ShellTree> Pending<'_, T> {
                 return (true, changed.into_iter().filter(unconfirmed).collect());
             }
         }
-        let suspect = |p: &&String| {
-            self.tree.is_source(p)
-                && changed_at(self.root, p) >= call.ts - FILE_CLOCK_SLACK_MS
-                && unconfirmed(p)
-                && !holds_judged_content(self.turns, self.root, p)
+        let written = |p: &String| {
+            changed_at(self.root, p) >= call.ts - FILE_CLOCK_SLACK_MS && unconfirmed(p) && !holds_judged_content(self.turns, self.root, p)
         };
+        let suspect = |p: &&String| self.tree.is_source(p) && (index_differs(self.tree, self.root, p) || written(p));
         (false, paths.iter().filter(suspect).cloned().collect())
     }
 
@@ -174,7 +181,9 @@ pub fn pending_hand_writes<T: ShellTree>(turns: &TurnStore, root: &str, session:
                 let flagged_at = owners.iter().map(|(_, f)| f.ts).fold(f64::NEG_INFINITY, f64::max);
                 !pending.confirmed_since(path, flagged_at)
             });
-            (running.contains(path) || flagged) && !last_save_was_tool_write(turns, root, path)
+            // The working file's last save says nothing of other bytes staged for it.
+            let judged = || last_save_was_tool_write(turns, root, path) && !(running.contains(path) && index_differs(tree, root, path));
+            (running.contains(path) || flagged) && !judged()
         })
         .collect();
     tree.unmoved(root, held)

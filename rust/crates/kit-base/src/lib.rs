@@ -5,6 +5,7 @@
 //! keeps state for a session: the directory, environment and clock arrive as arguments, and every path argument is
 //! absolute.
 
+pub mod change_time;
 pub mod clock;
 pub mod detached;
 pub mod env;

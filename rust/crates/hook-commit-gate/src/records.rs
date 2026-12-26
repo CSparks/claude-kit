@@ -57,9 +57,12 @@ pub fn cites(cited: &str) -> bool {
 }
 
 /// The tree a session's left shell snapshots are read against. This service keeps a call's listing in memory and leaves
-/// none, so a snapshot that is found cannot be compared and holds every source path no tool write confirmed since.
+/// none, so a snapshot that is found cannot be compared and finds only what its call could have written.
 pub struct Tree<'a> {
     pub env: &'a Env,
+    pub repo: &'a Repo<'a>,
+    /// True for a path the commit takes from the working tree.
+    pub from_worktree: &'a dyn Fn(&str) -> bool,
 }
 
 impl ShellTree for Tree<'_> {
@@ -81,8 +84,51 @@ impl ShellTree for Tree<'_> {
         Err("no tree to compare".to_string())
     }
 
+    fn staged_blob(&self, _root: &str, rel: &str) -> Result<Option<String>, String> {
+        if (self.from_worktree)(rel) {
+            return Ok(None);
+        }
+        // `<mode> <blob> <stage>\t<path>`; no line is a staged removal, which carries no content.
+        let listed = self.repo.lines(&["--literal-pathspecs", "ls-files", "-s", "--", rel])?;
+        match listed.as_slice() {
+            [] => Ok(None),
+            [line] => line.split_whitespace().nth(1).map(|blob| Some(blob.to_string())).ok_or_else(|| line.clone()),
+            _ => Err(format!("{rel} is unmerged")),
+        }
+    }
+
     fn unmoved(&self, root: &str, paths: Vec<String>) -> Vec<String> {
         unmoved_hand_writes(root, &paths, self.env)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use hook_core::testing::TempDir;
+    use kit_base::exec::git_try;
+    use kit_store::frameworks::hand_writes::pending::{blob_id, ShellTree};
+
+    use super::*;
+
+    #[test]
+    fn the_staged_blob_is_told_only_for_a_path_the_index_supplies() {
+        let temp = TempDir::new("staged-blob");
+        let file = temp.write("a.rs", "shell\n");
+        let root = temp.path("");
+        let env = Env::from_process();
+        for args in [&["init", "-q"][..], &["add", "a.rs"]] {
+            assert!(git_try(args, &root, &env).ok, "{args:?}");
+        }
+        std::fs::write(file, "judged\n").expect("a restored file");
+        let repo = Repo::new(&root, &env, Instant::now() + Duration::from_secs(60));
+        let staged = |from_worktree: bool| {
+            let takes = move |_: &str| from_worktree;
+            Tree { env: &env, repo: &repo, from_worktree: &takes }.staged_blob(&root, "a.rs")
+        };
+        assert_eq!(staged(false), Ok(Some(blob_id(b"shell\n"))));
+        assert_eq!(staged(true), Ok(None));
     }
 }
 

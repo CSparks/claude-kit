@@ -12,6 +12,8 @@ use crate::turn_state::TurnStore;
 #[derive(Default)]
 struct Tree {
     asked: RefCell<usize>,
+    /// The blob staged for every path, None when the working file is what is committed.
+    staged: Option<String>,
 }
 
 impl ShellTree for Tree {
@@ -29,6 +31,9 @@ impl ShellTree for Tree {
     fn hand_written(&self, _: &str, state: &Value, _: Option<&()>) -> Result<Vec<String>, String> {
         let changed = state.get("changed").and_then(Value::as_array).ok_or("no tree")?;
         Ok(changed.iter().filter_map(Value::as_str).map(str::to_string).collect())
+    }
+    fn staged_blob(&self, _: &str, _: &str) -> Result<Option<String>, String> {
+        Ok(self.staged.clone())
     }
     fn unmoved(&self, _: &str, paths: Vec<String>) -> Vec<String> {
         paths
@@ -95,16 +100,52 @@ fn a_call_that_cannot_be_compared_finds_nothing_in_a_file_left_as_a_tool_wrote_i
     assert_eq!(pend(), [A]);
 }
 
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
 #[test]
-fn a_file_older_than_a_call_that_cannot_be_compared_is_not_its_finding() {
+fn files_older_than_a_call_that_cannot_be_compared_are_not_its_findings() {
     let (turns, root) = setup("older");
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
-    // Untracked, written by nobody this session knows, and there before the call began.
+    // Untracked, written by nobody this session knows, staged as they stand and there before the call began.
+    let weapons: Vec<String> = (0..15).map(|at| format!("src/gun{at}.mjs")).collect();
+    for gun in &weapons {
+        fs::write(format!("{root}/{gun}"), "a").unwrap();
+    }
+    let now = wall_ms();
     turns.write(&root, &json!({ "canWrite": true, "ts": now + 60_000, "failed": true }), &snapshot_slot("S1", "c1"));
-    let pend = || pending_hand_writes(&turns, &root, "S1", &names(&[A]), &Tree::default(), now + 120_000);
+    let tree = Tree { staged: Some(super::pending::blob_id(b"a")), ..Tree::default() };
+    let pend = || pending_hand_writes(&turns, &root, "S1", &weapons, &tree, now + 120_000);
     assert!(pend().is_empty(), "{:?}", pend());
     turns.write(&root, &json!({ "canWrite": true, "ts": now - 60_000, "failed": true }), &snapshot_slot("S1", "c2"));
-    assert_eq!(pend(), [A], "written during a call, by no tool");
+    assert_eq!(pend(), weapons, "written during a call, by no tool");
+}
+
+#[test]
+fn a_file_written_during_the_call_and_dated_back_stays_held() {
+    let (turns, root) = setup("backdated");
+    let now = wall_ms();
+    turns.write(&root, &json!({ "canWrite": true, "ts": now - 60_000, "failed": true }), &snapshot_slot("S1", "c1"));
+    fs::write(format!("{root}/{A}"), "by a shell").unwrap();
+    let day_before = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+    fs::File::options().write(true).open(format!("{root}/{A}")).unwrap().set_modified(day_before).unwrap();
+    assert_eq!(pending_hand_writes(&turns, &root, "S1", &names(&[A]), &Tree::default(), now), [A]);
+}
+
+#[test]
+fn other_bytes_staged_than_the_working_file_keeps_the_path_held() {
+    let (turns, root) = setup("staged");
+    let now = wall_ms();
+    // The working file is as a tool left it; the index still carries what a shell put there.
+    let edit = json!({ "p": A, "h": crate::tool_writes::hash_of(b"a"), "ts": now + 90_000, "w": "S1", "c": true });
+    crate::tickets::tool_write_ledger::append_tool_write_entries(&turns, &root, &[edit]);
+    turns.write(&root, &json!({ "canWrite": true, "ts": now + 60_000, "failed": true }), &snapshot_slot("S1", "c1"));
+    let pend = |staged: &[u8]| {
+        let tree = Tree { staged: Some(super::pending::blob_id(staged)), ..Tree::default() };
+        pending_hand_writes(&turns, &root, "S1", &names(&[A]), &tree, now + 120_000)
+    };
+    assert_eq!(pend(b"by a shell"), [A]);
+    assert!(pend(b"a").is_empty());
 }
 
 #[test]

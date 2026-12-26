@@ -137,7 +137,8 @@ impl Commit<'_> {
 
     fn hand_writes(&mut self) -> Option<String> {
         let (root, session) = (self.repo.root, self.call.payload.session_id());
-        let tree = records::Tree { env: self.repo.env };
+        let from_worktree = |f: &str| self.from_worktree(f);
+        let tree = records::Tree { env: self.repo.env, repo: &self.repo, from_worktree: &from_worktree };
         let mut held = pending_hand_writes(&self.turns, root, session, &self.changed, &tree, self.call.clock.now_ms);
         held.retain(|f| !self.excluded("source-shell-write", f));
         if held.is_empty() {
