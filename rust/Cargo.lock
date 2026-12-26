@@ -671,6 +671,7 @@ dependencies = [
  "hook-reply-rules",
  "hook-session-rules",
  "kit-base",
+ "kit-broker",
  "kit-store",
  "serde_json",
 ]

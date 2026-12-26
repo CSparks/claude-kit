@@ -1,0 +1,138 @@
+//! Work the session's own agents still have in hand: a file or commit whose writers are all agents, one of them running
+//! now or ended with a build it named still queued or running. Such work is listed and does not hold the stop; whatever
+//! cannot be shown to be in hand does (KIT-T2330).
+
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::time::UNIX_EPOCH;
+
+use hook_session_rules::blocks_hit::agent_report;
+use hook_session_rules::handback::broker_dir;
+use kit_base::jspath::{self, Style};
+use kit_broker::builds::detached_run::read_run;
+use kit_broker::finished_log::read_finished;
+use kit_broker::slots::submissions::read_submissions;
+use kit_store::tickets::agent_roster::{read_agents, AGENT_ROSTER_TAIL};
+use serde_json::Value;
+
+use crate::writes::{Written, MAIN_THREAD};
+
+/// A transcript silent this long is of no running agent.
+const RUNNING_IDLE_MS: i64 = 90 * 60 * 1000;
+/// How long a named build keeps its ended agent's work in hand.
+const PENDING_MS: i64 = 2 * 60 * 60 * 1000;
+const TAIL_BYTES: u64 = 256 * 1024;
+const ID_SHOWN: usize = 8;
+/// Roster statuses of an agent that was cut off.
+const CUT_OFF: [&str; 3] = ["killed", "stale", "error"];
+const HANDBACK_TOOL: &str = "SubagentHandback";
+
+pub struct Agents {
+    subagents: String,
+    root: String,
+    now_ms: i64,
+    cut_off: Option<HashSet<String>>,
+    known: HashMap<String, bool>,
+}
+
+impl Agents {
+    pub fn new(transcript: &str, root: &str, now_ms: i64) -> Agents {
+        let session = transcript.strip_suffix(".jsonl").unwrap_or(transcript);
+        let subagents = jspath::join(Style::native(), &[session, "subagents"]);
+        Agents { subagents, root: root.to_string(), now_ms, cut_off: None, known: HashMap::new() }
+    }
+
+    /// The agent that has the write in hand, None when the main thread wrote the file too, a write is undated or no
+    /// writer of it still works. `checkout` is where its builds may be recorded besides the project.
+    pub fn holder(&mut self, write: &Written, checkout: &str) -> Option<String> {
+        if write.at_ms.is_none() || write.writers.contains(MAIN_THREAD) {
+            return None;
+        }
+        write.writers.iter().find(|agent| self.works(agent, checkout)).map(|agent| agent.chars().take(ID_SHOWN).collect())
+    }
+
+    fn works(&mut self, agent: &str, checkout: &str) -> bool {
+        if let Some(known) = self.known.get(agent) {
+            return *known;
+        }
+        let file = jspath::join(Style::native(), &[&self.subagents, &format!("agent-{agent}.jsonl")]);
+        let written = std::fs::metadata(&file).and_then(|meta| meta.modified()).ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+        let works = written.is_some_and(|at| {
+            let idle = self.now_ms - at.as_millis() as i64;
+            let running = idle <= RUNNING_IDLE_MS && !self.cut_off(agent) && !has_ended(&file);
+            running || (idle <= PENDING_MS && self.awaits_a_build(&file, checkout))
+        });
+        self.known.insert(agent.to_string(), works);
+        works
+    }
+
+    fn cut_off(&mut self, agent: &str) -> bool {
+        let root = &self.root;
+        let ids = self.cut_off.get_or_insert_with(|| {
+            let cut = |status: &Value| status.as_str().is_some_and(|status| CUT_OFF.contains(&status));
+            read_agents(root, AGENT_ROSTER_TAIL, None)
+                .iter()
+                .filter(|row| row.get("status").is_some_and(cut) && !row.contains_key("resumedAt"))
+                .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        });
+        ids.contains(agent)
+    }
+
+    /// The agent's report names a build that is recorded and has no end.
+    fn awaits_a_build(&self, transcript: &str, checkout: &str) -> bool {
+        let report = agent_report(transcript);
+        let names: HashSet<&str> =
+            report.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).filter(|word| word.contains('-')).collect();
+        [self.root.as_str(), checkout].iter().any(|root| {
+            let dir = broker_dir(root);
+            let ledger = read_submissions(&dir);
+            let ended: HashSet<String> = read_finished(&dir).into_iter().map(|line| line.job).collect();
+            names.iter().any(|name| {
+                let recorded = ledger.iter().any(|row| row.get("id").and_then(Value::as_str) == Some(name)) || read_run(root, name).is_some();
+                recorded && !ended.contains(*name)
+            })
+        })
+    }
+}
+
+/// True unless the transcript's last turn is still under way: a hand-back, a closing text or an interruption ends it, a
+/// tool call or a new message to the agent does not. A tail that says nothing counts as ended.
+fn has_ended(file: &str) -> bool {
+    let mut tail = Vec::new();
+    let read = File::open(file).and_then(|mut open| {
+        let length = open.metadata()?.len();
+        open.seek(SeekFrom::Start(length.saturating_sub(TAIL_BYTES)))?;
+        open.read_to_end(&mut tail)
+    });
+    if read.is_err() {
+        return true;
+    }
+    let text = String::from_utf8_lossy(&tail);
+    for row in text.lines().rev().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        let content = &row["message"]["content"];
+        let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
+        let has = |kind: &str| blocks.iter().any(|block| block["type"] == kind);
+        match row["type"].as_str() {
+            Some("assistant") => {
+                if blocks.iter().any(|block| block["name"] == HANDBACK_TOOL) {
+                    return true;
+                }
+                if has("tool_use") {
+                    return false;
+                }
+                if has("text") {
+                    return row["message"]["stop_reason"] != "tool_use";
+                }
+            }
+            // A tool's result belongs to the call before it; any other message starts or interrupts a turn.
+            Some("user") if !has("tool_result") => {
+                let said = content.as_str().or_else(|| blocks.first().and_then(|block| block["text"].as_str())).unwrap_or("");
+                return said.starts_with("[Request interrupted");
+            }
+            _ => {}
+        }
+    }
+    true
+}

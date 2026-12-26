@@ -1,7 +1,11 @@
 //! Stop (hooks/framework-drift-stop.mjs): a session that wrote framework files which are not on the framework's main is
-//! held once per distinct set of that work. Git runs only for a checkout the session wrote into.
+//! held once per distinct set of that work. Git runs only for a checkout the session wrote into. Work one of the
+//! session's agents still has in hand is listed and holds nothing (KIT-T2330).
 
+mod in_progress;
 mod writes;
+
+use std::collections::BTreeMap;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_reply_rules::stop::{field, main_thread_stop, session};
@@ -11,11 +15,13 @@ use hook_session_rules::framework_drift::state::read_drift;
 use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
+use kit_base::paths::project_root;
 use kit_store::exclusions::exclude_footer;
 use kit_store::frameworks::block_once::first_sighting;
 use kit_store::frameworks::frameworks::load_frameworks;
 use kit_store::registry::{read_registry, registry_path};
 
+use in_progress::Agents;
 use writes::{normal_path, session_writes, Written, Writes};
 
 pub const CHECK: &dyn Check = &FrameworkDriftStop;
@@ -32,6 +38,8 @@ struct Unfinished {
     path: String,
     uncommitted: Vec<String>,
     unpushed: usize,
+    /// Files and commits each agent has in hand.
+    held: BTreeMap<String, (usize, usize)>,
 }
 
 /// True when a commit on origin/main that changed the file, authored at or after the write, holds the written text.
@@ -51,7 +59,26 @@ fn write_landed(checkout: &str, relative: &str, write: &Written, host: Host) -> 
     })
 }
 
-fn unfinished(call: &Call, written: &Writes) -> Vec<Unfinished> {
+/// The holder of each local commit whose every file an agent has in hand. A merge lists no file and has none.
+fn held_commits(checkout: &str, written: &Writes, agents: &mut Agents, host: Host) -> Vec<String> {
+    let args = ["--no-optional-locks", "-C", checkout, "log", "--format=%x01", "--name-only", "HEAD", "--branches", "--not", "origin/main"];
+    let listed = safe_git(&args, host);
+    let mut holder_of = |relative: &str| {
+        let file = normal_path(&jspath::join(Style::native(), &[checkout, relative]));
+        written.get(&file).and_then(|write| agents.holder(write, checkout))
+    };
+    listed
+        .text()
+        .split('\u{1}')
+        .filter_map(|commit| {
+            let files: Vec<&str> = commit.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect();
+            let holders: Option<Vec<String>> = files.iter().map(|file| holder_of(file)).collect();
+            holders?.into_iter().next()
+        })
+        .collect()
+}
+
+fn unfinished(call: &Call, written: &Writes, agents: &mut Agents) -> Vec<Unfinished> {
     let frameworks = load_frameworks(&jspath::join(Style::native(), &[&call.kit_root, "frameworks"]));
     let registry = read_registry(&registry_path(&call.env));
     let host = Host { env: &call.env, kit_root: &call.kit_root };
@@ -65,9 +92,24 @@ fn unfinished(call: &Call, written: &Writes) -> Vec<Unfinished> {
             let file = normal_path(&jspath::join(Style::native(), &[&checkout.path, relative.as_str()]));
             written.get(&file).is_some_and(|write| !write_landed(&checkout.path, relative.as_str(), write, host))
         };
-        let uncommitted: Vec<String> = drift.tracked_edits.iter().chain(&drift.untracked).filter(held).cloned().collect();
-        if !uncommitted.is_empty() || !drift.local_commits.is_empty() {
-            out.push(Unfinished { framework: checkout.framework, path: checkout.path, uncommitted, unpushed: drift.local_commits.len() });
+        let mut uncommitted = Vec::new();
+        let mut in_hand: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        for relative in drift.tracked_edits.iter().chain(&drift.untracked).filter(held) {
+            let file = normal_path(&jspath::join(Style::native(), &[&checkout.path, relative.as_str()]));
+            match written.get(&file).and_then(|write| agents.holder(write, &checkout.path)) {
+                Some(agent) => in_hand.entry(agent).or_default().0 += 1,
+                None => uncommitted.push(relative.clone()),
+            }
+        }
+        let mut unpushed = drift.local_commits.len();
+        if unpushed > 0 {
+            for agent in held_commits(&checkout.path, written, agents, host).into_iter().take(unpushed) {
+                in_hand.entry(agent).or_default().1 += 1;
+                unpushed -= 1;
+            }
+        }
+        if !uncommitted.is_empty() || unpushed > 0 || !in_hand.is_empty() {
+            out.push(Unfinished { framework: checkout.framework, path: checkout.path, uncommitted, unpushed, held: in_hand });
         }
     }
     out
@@ -75,7 +117,7 @@ fn unfinished(call: &Call, written: &Writes) -> Vec<Unfinished> {
 
 fn lines(list: &[Unfinished]) -> Vec<String> {
     let mut out = Vec::new();
-    for one in list {
+    for one in list.iter().filter(|one| !one.uncommitted.is_empty() || one.unpushed > 0) {
         out.push(format!("  {} ({})", one.path.replace('\\', "/"), one.framework));
         if !one.uncommitted.is_empty() {
             let shown = one.uncommitted.iter().take(SHOWN_FILES).cloned().collect::<Vec<_>>().join(", ");
@@ -88,6 +130,17 @@ fn lines(list: &[Unfinished]) -> Vec<String> {
         }
     }
     out
+}
+
+fn in_hand_lines(list: &[Unfinished]) -> Vec<String> {
+    list.iter()
+        .flat_map(|one| {
+            let path = one.path.replace('\\', "/");
+            one.held.iter().map(move |(agent, (files, commits))| {
+                format!("  in progress by {agent} in {path}: {files} uncommitted file(s), {commits} local commit(s)")
+            })
+        })
+        .collect()
 }
 
 fn message(lines: &str) -> String {
@@ -121,15 +174,18 @@ impl Check for FrameworkDriftStop {
         if written.is_empty() {
             return Ok(Answer::pass());
         }
-        let list = unfinished(call, &written);
-        if list.is_empty() {
-            return Ok(Answer::pass());
-        }
+        let mut agents = Agents::new(transcript, &project_root(field(call, "cwd")), call.clock.now_ms);
+        let list = unfinished(call, &written, &mut agents);
         let found = lines(&list).join("\n");
-        // Not recorded as held once the block can no longer arrive.
-        if call.time_is_up() || !first_sighting(&format!("framework-drift-stop-{}", session(call)), &found, &call.env) {
-            return Ok(Answer::pass());
+        let in_hand: String = in_hand_lines(&list).iter().map(|line| format!("{line}\n")).collect();
+        // Not recorded as held once the block can no longer arrive; work in hand is never recorded, so it holds the
+        // first stop after its agent ends.
+        if found.is_empty()
+            || call.time_is_up()
+            || !first_sighting(&format!("framework-drift-stop-{}", session(call)), &found, &call.env)
+        {
+            return Ok(Answer::pass().note(&in_hand));
         }
-        Ok(Answer::refuse(format!("{}\n{}", message(&found), exclude_footer(CHECK_ID, &call.transcript()))))
+        Ok(Answer::refuse(format!("{}\n{in_hand}{}", message(&found), exclude_footer(CHECK_ID, &call.transcript()))))
     }
 }
