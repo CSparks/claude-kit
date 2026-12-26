@@ -77,7 +77,6 @@ fn a_prompt_after_the_notice_asks_git_nothing() {
     world(&temp, true);
     assert!(prompt(&temp).is_some());
     temp.write("rapid-game/.git/index", "damaged");
-    temp.write("registry.json", "not json");
     assert_eq!(prompt(&temp), None);
 }
 

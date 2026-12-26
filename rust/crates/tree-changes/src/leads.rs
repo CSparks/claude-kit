@@ -5,8 +5,8 @@ use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 
-use crate::segments::{segments, Segment, COMPUTED};
-use crate::variables::assigned;
+use crate::segments::{segments, Segment, COMPUTED, LITERAL};
+use crate::variables::{assigned, Variables};
 
 /// The kind of a line is the highest one of its commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,7 +73,8 @@ pub struct Place<'a> {
 pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) {
     let mut top = (Kind::Reader, String::new());
     let mut parts = segments(command, powershell);
-    let values = assigned(&parts);
+    // PowerShell assigns with spaces and in more ways than are read here: no variable of its lines is.
+    let values = if powershell { Variables::default() } else { assigned(&parts) };
     for (at, segment) in parts.iter_mut().enumerate() {
         if let Some(script) = node_script(&segment.words) {
             // Only a script's path is read through a variable: a command word or a flag stays as written.
@@ -202,7 +203,7 @@ fn node_kind(args: &[String], place: Place) -> Kind {
         return if args.iter().any(|arg| matches!(arg.as_str(), "--test" | "--version" | "-v")) { Kind::Builder } else { Kind::Unlisted };
     };
     // A path some command works out is no path that was read.
-    if script.contains(COMPUTED) {
+    if script.contains([COMPUTED, LITERAL]) {
         return Kind::Unlisted;
     }
     let path = jspath::slashed(&jspath::resolve(Style::native(), place.dir, &[script])).to_lowercase();
@@ -299,9 +300,14 @@ mod tests {
             "T=\"scripts/t.mjs x\"; node $T",
             "T=scripts/*.mjs; node $T",
             "T=\"scripts/$name\"; node $T",
+            "T=scripts/t.mjs; node '$T'",
+            "T=scripts/t.mjs; node \\$T",
+            "T=scripts/t.mjs; node \"\\$T\"",
         ] {
             assert_eq!(kind(command), Kind::Unlisted, "{command}");
         }
+        let powershell = kind_of("T=scripts/t.mjs; $T = 'scratch.js'; node $T", true, Place { dir: KIT, kit_root: KIT }).0;
+        assert_eq!(powershell, Kind::Unlisted);
     }
 
     #[test]

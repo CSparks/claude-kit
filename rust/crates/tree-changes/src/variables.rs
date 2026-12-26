@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::segments::{Segment, COMPUTED};
+use crate::segments::{Segment, COMPUTED, LITERAL};
 
 /// Commands that can set any variable.
 const SETS_ANY: [&str; 3] = [".", "eval", "source"];
@@ -40,7 +40,7 @@ fn name_of(word: &str) -> Option<(&str, &str)> {
 /// The shell neither splits it, globs it nor finds more to expand in it.
 fn one_word(value: &str) -> bool {
     let rest = FOLDERS.iter().find_map(|folder| value.strip_prefix(folder)).unwrap_or(value);
-    !rest.contains(|c: char| c.is_whitespace() || matches!(c, '*' | '?' | '[' | '$' | '`' | COMPUTED))
+    !rest.contains(|c: char| c.is_whitespace() || matches!(c, '*' | '?' | '[' | '$' | '`' | COMPUTED | LITERAL))
 }
 
 /// The variables of the line that hold one thing wherever they are read after their assignment.

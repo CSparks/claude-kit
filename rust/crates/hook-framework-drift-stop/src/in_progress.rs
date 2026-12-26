@@ -16,7 +16,7 @@ use kit_broker::slots::submissions::read_submissions;
 use kit_store::tickets::agent_roster::{read_agents, AGENT_ROSTER_TAIL};
 use serde_json::Value;
 
-use crate::own_runs;
+use crate::own_runs::Runs;
 use crate::writes::{Written, MAIN_THREAD};
 
 /// A transcript silent this long is of no running agent.
@@ -38,13 +38,14 @@ pub struct Agents {
     known: HashMap<String, bool>,
     /// Agents, by id or name, that work on nothing whatever their transcript says.
     held: HashSet<String>,
+    runs: Runs,
 }
 
 impl Agents {
     pub fn new(transcript: &str, root: &str, now_ms: i64) -> Agents {
         let session = transcript.strip_suffix(".jsonl").unwrap_or(transcript);
         let subagents = jspath::join(Style::native(), &[session, "subagents"]);
-        Agents { subagents, root: root.to_string(), now_ms, cut_off: None, known: HashMap::new(), held: HashSet::new() }
+        Agents { subagents, root: root.to_string(), now_ms, cut_off: None, known: HashMap::new(), held: HashSet::new(), runs: Runs::default() }
     }
 
     pub fn holding(self, held: HashSet<String>) -> Agents {
@@ -75,7 +76,12 @@ impl Agents {
     fn runs_for(&mut self, agent: &str, file: &str) -> bool {
         let transcript = jspath::join(Style::native(), &[&self.subagents, &format!("agent-{agent}.jsonl")]);
         let recent = self.idle_ms(&transcript).is_some_and(|idle| idle <= PENDING_MS);
-        recent && !self.is_held(agent) && !self.cut_off(agent) && own_runs::live(&self.root, agent, file)
+        recent && !self.is_held(agent) && !self.cut_off(agent) && self.runs.live(&self.root, agent, file, self.now_ms - PENDING_MS)
+    }
+
+    /// The newest ended run of `agent` over `file`, as the notice says it.
+    pub fn last_ended(&mut self, agent: &str, file: &str) -> Option<String> {
+        self.runs.last_ended(&self.root, agent, file, self.now_ms - PENDING_MS)
     }
 
     fn idle_ms(&self, transcript: &str) -> Option<i64> {

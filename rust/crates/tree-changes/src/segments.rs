@@ -3,6 +3,8 @@
 
 /// Stands in a word where a command substitution's output goes.
 pub const COMPUTED: char = '\u{1}';
+/// Stands for a `$` that quoting or an escape keeps the shell from reading as a variable.
+pub const LITERAL: char = '\u{2}';
 
 /// One command of the line: its words without quotes, and the targets of its `>` and `>>`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -81,14 +83,15 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
         let c = text[i];
         let next = text.get(i + 1).copied();
         i += 1;
+        let literal = |c: char| if c == '$' { LITERAL } else { c };
         if here.quote == Some('\'') {
-            if c == '\'' { here.quote = None } else { here.push(c) }
+            if c == '\'' { here.quote = None } else { here.push(literal(c)) }
             continue;
         }
         if c == escape {
             if let Some(next) = next {
                 if next != '\n' {
-                    here.push(next);
+                    here.push(literal(next));
                 }
                 i += 1;
             }

@@ -19,7 +19,6 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::in_progress::{tail, Agents};
-use crate::own_runs;
 use crate::writes::{normal_path, session_writes, Writes, MAIN_THREAD};
 
 /// How much of the main transcript's end is read for the messages that hold an agent.
@@ -97,7 +96,7 @@ fn newly_let_go(call: &Call, transcript: &str, written: &Writes, checkouts: &[St
         }
         let who: Vec<String> = write.writers.iter().map(|agent| agent.chars().take(ID_SHOWN).collect()).collect();
         let who = who.join(", ");
-        if let Some(ran) = write.writers.iter().find_map(|agent| own_runs::last_ended(&project, agent, path)) {
+        if let Some(ran) = write.writers.iter().find_map(|agent| agents.last_ended(agent, path)) {
             fresh.ran.insert(who.clone(), ran);
         }
         by_writers.entry(who).or_default().push(path);

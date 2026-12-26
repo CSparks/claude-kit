@@ -89,7 +89,7 @@ pub fn slot_of(call: &Call) -> String {
 /// The words after each `>` and `>>` of the call's command, as written.
 pub fn redirect_targets(call: &Call) -> Vec<String> {
     let cut = segments::segments(call.payload.command(), calls::in_powershell(call));
-    cut.into_iter().flat_map(|segment| segment.targets).collect()
+    cut.into_iter().flat_map(|segment| segment.targets).map(|target| target.replace(segments::LITERAL, "$")).collect()
 }
 
 /// The call was refused, so it never ran.
