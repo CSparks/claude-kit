@@ -31,6 +31,9 @@ fn an_unfinished_report_is_left_alone_and_a_surface_job_owes_only_its_surface_li
     let asset = "claude-kit:game-asset-artist";
     assert_eq!(noted(asset, "The door is not finished. Handoff: the frame is left."), "");
     assert_eq!(noted(asset, "Surface shaders only.\nFinishes: brick: fired clay\nCompared: sun.png, shade.png, a.jpg, best.png"), "");
+    for waiting in ["Both runs are queued and nothing is committed yet. Resume me when the test run ends.", "Resume me when it lands."] {
+        assert_eq!(noted(asset, waiting), "", "{waiting}");
+    }
     let bare = noted(asset, "This job shapes no model. The shader is in.");
     assert!(bare.contains("no `Finishes:` line") && bare.contains("no `Compared:` line"), "{bare}");
     assert!(!bare.contains("Outline match") && !bare.contains("Real object"), "{bare}");

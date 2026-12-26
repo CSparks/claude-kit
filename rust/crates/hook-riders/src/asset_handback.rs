@@ -29,8 +29,11 @@ static SURFACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"=\s*([0-9]+)").
 const SURFACE_LINES: [&str; 2] = ["Finishes", "Compared"];
 /// A report that says its own work is not over is no hand-back to judge.
 static UNFINISHED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:not (?:yet )?(?:finished|complete|done)|unfinished|incomplete|hand[- ]?off|stopped (?:mid|part|before))")
-        .expect("a fixed pattern")
+    Regex::new(concat!(
+        r"(?i)\b(?:not (?:yet )?(?:finished|complete|done)|unfinished|incomplete|hand[- ]?off|stopped (?:mid|part|before)",
+        r"|nothing (?:is |has been )?committed yet|(?:runs?|builds?|tests?|jobs?) (?:is |are )?(?:still )?queued|resume me (?:when|once|after))",
+    ))
+    .expect("a fixed pattern")
 });
 static NO_MODEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:shapes? no (?:model|geometry)|no (?:model|geometry) (?:was |is )?(?:shaped|built|changed|made)|(?:surface|shader)s?[- ]only)\b")
