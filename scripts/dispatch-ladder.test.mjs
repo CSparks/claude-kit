@@ -36,12 +36,12 @@ try {
   ok('the targeted-change row routes to haiku, escalates to sonnet, with local-qwen as the free lane',
     resolveJob({ job: 'targeted-change' }).family === 'haiku' && resolveJob({ job: 'targeted-change' }).fallback === 'sonnet' && readLadder().jobs['targeted-change'].alternate === 'local-qwen');
   ok('asset authoring is opus, never fable', resolveJob({ job: 'asset' }).family === 'opus');
-  ok('plan is opus with fable as its fallback (KIT-D098); every fable-family row is explicit-only', resolveJob({ job: 'plan' }).family === 'opus' && resolveJob({ job: 'plan' }).fallback === 'fable' && readLadder().jobs.plan.self_escalating === true && Object.values(readLadder().jobs).filter((j) => j.family === 'fable').every((j) => j.explicit_only === true));
+  ok('plan is opus with no fallback (KIT-D098, KIT-D230); deep is opus and explicit-only; no row names fable', resolveJob({ job: 'plan' }).family === 'opus' && resolveJob({ job: 'plan' }).fallback === null && readLadder().jobs.plan.self_escalating === true && resolveJob({ job: 'deep' }).family === 'opus' && resolveJob({ job: 'deep' }).explicitOnly && Object.values(readLadder().jobs).every((j) => j.family !== 'fable' && j.fallback !== 'fable'));
   ok('build runs on sonnet with an opus fallback; design and forensic stay opus', resolveJob({ job: 'build' }).family === 'sonnet' && resolveJob({ job: 'build' }).fallback === 'opus' && resolveJob({ job: 'design' }).family === 'opus' && resolveJob({ job: 'forensic' }).family === 'opus');
   ok('an unknown job throws', (() => { try { resolveJob({ job: 'nope' }); return false; } catch { return true; } })());
   ok('the table has the core job set', ['chore', 'targeted-change', 'fix', 'refactor', 'build', 'asset', 'deep'].every((t) => t in readLadder().jobs));
   ok('every row carries an evidence date and a source', Object.entries(readLadder().jobs).every(([, j]) => Number.isFinite(Date.parse(j.evidence)) && j.source));
-  ok('aliases map each family to its newest id; opus is 5.5', readLadder().aliases.opus === 'claude-opus-5-5' && readLadder().aliases.sonnet === 'claude-sonnet-5-5');
+  ok('aliases map each family to its newest id; opus and sonnet are 5.6', readLadder().aliases.opus === 'claude-opus-5-6' && readLadder().aliases.sonnet === 'claude-sonnet-5-6');
 
   const kit = kitWith(['2026-10-01', '2026-09-01']);
   const day0 = Date.parse('2026-10-01');

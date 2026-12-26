@@ -1,6 +1,6 @@
 // coordination-model.mjs — the main thread coordinates, it does not plan (KIT-D098). The capability
 // table's `coordination` row names the family that runs the main thread (sonnet); plans are dispatched
-// to the `plan` job (opus, fable as fallback). SessionStart orient asks `mainThreadNotice` about the
+// to the `plan` job (opus). SessionStart orient asks `mainThreadNotice` about the
 // model the harness reports, and prints the notice (naming the exact `/model` switch) when it is
 // another family.
 //

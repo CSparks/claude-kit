@@ -1,5 +1,5 @@
 // coordination-model.test.mjs — planning is separate from coordination (KIT-D098): the capability
-// table routes coordination to sonnet and plans to opus with fable as the fallback, orient flags a
+// table routes coordination to sonnet and plans to opus with no fallback (KIT-D230), orient flags a
 // main thread on another family and names the /model switch, and the base CLAUDE.md states the rule.
 // Run: node scripts/coordination-model.test.mjs
 
@@ -15,13 +15,13 @@ try {
   const ladder = readLadder();
   ok('the table has a coordination row on sonnet', ladder.jobs.coordination && ladder.jobs.coordination.family === 'sonnet');
   const plan = resolveJob({ job: 'plan' });
-  ok('the plan job runs on opus with fable as its fallback and is self-escalating', plan.family === 'opus' && plan.fallback === 'fable' && ladder.jobs.plan.self_escalating === true);
+  ok('the plan job runs on opus with no fallback and is self-escalating', plan.family === 'opus' && plan.fallback === null && ladder.jobs.plan.self_escalating === true);
   ok('the plan row carries today\'s evidence date and the decision', /^2026-10-(1[7-9]|[23]\d)|^2026-1[1-2]|^2027/.test(ladder.jobs.plan.evidence) && /KIT-D098/.test(ladder.jobs.plan.source));
-  ok('no row other than deep and the plan fallback puts fable on a job', Object.entries(ladder.jobs).every(([id, j]) => j.family !== 'fable' || id === 'deep'));
+  ok('no row puts fable on a job (KIT-D230)', Object.values(ladder.jobs).every((j) => j.family !== 'fable' && j.fallback !== 'fable'));
 
   ok('familyOf reads ids and aliases', familyOf('claude-opus-5-5') === 'opus' && familyOf('sonnet') === 'sonnet' && familyOf('claude-fable-5-1') === 'fable' && familyOf('gpt') === null);
   const fable = mainThreadNotice('claude-fable-5-1');
-  ok('a fable main thread is flagged with the exact switch', /main thread runs fable/.test(fable) && fable.includes('`/model sonnet`') && /plan job \(opus, fallback fable\)/.test(fable), fable);
+  ok('a fable main thread is flagged with the exact switch', /main thread runs fable/.test(fable) && fable.includes('`/model sonnet`') && /plan job \(opus\)/.test(fable), fable);
   ok('an opus main thread is flagged', /main thread runs opus/.test(mainThreadNotice('claude-opus-5-5')));
   ok('control: a sonnet main thread, an unknown model and no model are silent', mainThreadNotice('claude-sonnet-5-5') === null && mainThreadNotice('mystery-1') === null && mainThreadNotice(undefined) === null);
 
