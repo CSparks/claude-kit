@@ -6,7 +6,7 @@ use std::path::Path;
 use kit_base::jspath::{self, Style};
 
 use crate::segments::{segments, Segment, COMPUTED, LITERAL};
-use crate::variables::{assigned, Variables, FOLDERS};
+use crate::variables::{assigned, folders_untouched, without_folders, Variables};
 
 /// The kind of a line is the highest one of its commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,8 +57,11 @@ const GIT_VALUE_FLAGS: &[&str] = &["-C", "-c", "--git-dir", "--work-tree"];
 const CARGO_REWRITERS: &[&str] = &["add", "fix", "fmt", "init", "new", "remove"];
 const FIND_ACTIONS: &[&str] = &["-delete", "-exec", "-execdir", "-fprint", "-ok"];
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "pwsh", "powershell"];
-/// Shell flags whose value is the next word.
-const SHELL_VALUE_FLAGS: &[&str] = &["-o", "+o", "-ep", "-ex", "-executionpolicy", "-outputformat", "-version", "-wd", "-workingdirectory"];
+/// The flag before the script, and the flags without a value that may stand before it.
+const SH_COMMAND: &[&str] = &["-c", "-lc"];
+const SH_HARMLESS: &[&str] = &["-e", "-l", "-u", "-x", "--login", "--noprofile", "--norc"];
+const PWSH_COMMAND: &[&str] = &["-c", "-command"];
+const PWSH_HARMLESS: &[&str] = &["-nologo", "-noninteractive", "-noprofile"];
 /// Endings of the files a run's own output goes to.
 const LOG_ENDINGS: &[&str] = &[".err", ".log", ".out", ".txt"];
 
@@ -77,14 +80,19 @@ pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) 
     let mut parts = segments(command, powershell);
     // PowerShell assigns with spaces and in more ways than are read here: no variable of its lines is.
     let values = if powershell { Variables::default() } else { assigned(&parts) };
+    let folders = folders_untouched(&parts);
     for (at, segment) in parts.iter_mut().enumerate() {
         if let Some(script) = node_script(&segment.words) {
             // Only a script's path is read through a variable: a command word or a flag stays as written.
             if let Some(path) = values.expanded(&segment.words[script], at).filter(|path| !path.starts_with('-')) {
                 segment.words[script] = path;
             }
+            // A folder variable the line sets itself is no folder that was read.
+            if !folders && without_folders(&segment.words[script]) != segment.words[script] {
+                segment.words[script].push(COMPUTED);
+            }
         }
-        let (kind, lead) = segment_kind(segment, powershell, place);
+        let (kind, lead) = segment_kind(segment, powershell, folders, place);
         if kind > top.0 {
             top = (kind, lead);
         }
@@ -99,10 +107,10 @@ fn node_script(words: &[String]) -> Option<usize> {
     (lead == "node").then_some(words.len() - args.len() + at)
 }
 
-fn segment_kind(segment: &Segment, powershell: bool, place: Place) -> (Kind, String) {
+fn segment_kind(segment: &Segment, powershell: bool, folders: bool, place: Place) -> (Kind, String) {
     let written = segment.targets.iter().map(|target| target_kind(target)).max().unwrap_or(Kind::Reader);
     let Some((lead, args)) = lead_of(&segment.words) else { return (written, ">".to_string()) };
-    let run = word_kind(&lead, args, powershell, place);
+    let run = word_kind(&lead, args, powershell, folders, place);
     if written > run { (written, format!("{lead} >")) } else { (run, lead) }
 }
 
@@ -140,7 +148,8 @@ fn target_kind(target: &str) -> Kind {
     }
 }
 
-fn word_kind(lead: &str, args: &[String], powershell: bool, place: Place) -> Kind {
+/// `folders`: the line sets no folder variable.
+fn word_kind(lead: &str, args: &[String], powershell: bool, folders: bool, place: Place) -> Kind {
     let has = |wanted: &[&str]| args.iter().any(|arg| wanted.contains(&arg.as_str()));
     let line_after = |flags: &[&str]| args.iter().position(|arg| flags.contains(&arg.to_lowercase().as_str())).and_then(|at| args.get(at + 1));
     match lead {
@@ -162,11 +171,11 @@ fn word_kind(lead: &str, args: &[String], powershell: bool, place: Place) -> Kin
             Some("-m") if args.get(1).is_some_and(|module| matches!(module.as_str(), "pytest" | "pip" | "mypy" | "venv" | "http.server")) => Kind::Builder,
             _ => Kind::Unlisted,
         },
-        "builds" => line_after(&["--run"]).map_or(Kind::Builder, |inner| read_again(inner, false, place).max(Kind::Builder)),
+        "builds" => line_after(&["--run"]).map_or(Kind::Builder, |inner| read_again(inner, false, folders, place).max(Kind::Builder)),
         shell if SHELLS.contains(&shell) => {
-            let powershell_inner = shell.starts_with('p');
-            let inner = script_of(args, powershell_inner);
-            inner.map_or(Kind::Unlisted, |inner| read_again(&inner, powershell_inner, place))
+            let inner_powershell = shell.starts_with('p');
+            let inner = script_of(args, inner_powershell);
+            inner.map_or(Kind::Unlisted, |inner| read_again(inner, inner_powershell, folders && !powershell, place))
         }
         _ if READERS.contains(&lead) || READER_PREFIXES.iter().any(|prefix| lead.starts_with(prefix)) => Kind::Reader,
         _ if BUILDERS.contains(&lead) => Kind::Builder,
@@ -178,26 +187,24 @@ fn word_kind(lead: &str, args: &[String], powershell: bool, place: Place) -> Kin
     }
 }
 
-/// The text a shell is handed to run. PowerShell runs every word after `-Command`; the other shells one. None when
-/// a script file or an unknown word comes first.
-fn script_of(args: &[String], powershell: bool) -> Option<String> {
-    let at = args.iter().position(|arg| ["-c", "-lc", "-command"].contains(&arg.to_lowercase().as_str()))?;
-    let takes_value = |flag: &String| SHELL_VALUE_FLAGS.contains(&flag.to_lowercase().as_str());
-    let flags_only = (0..at).all(|i| args[i].starts_with(['-', '+']) || (i > 0 && takes_value(&args[i - 1])));
-    let words = args.get(at + 1..).filter(|words| flags_only && !words.is_empty())?;
-    Some(if powershell { words.join(" ") } else { words[0].clone() })
+/// The script of a shell call in the one form that is read: known harmless flags, the command flag, one string.
+fn script_of(args: &[String], powershell: bool) -> Option<&String> {
+    let (flags, harmless) = if powershell { (PWSH_COMMAND, PWSH_HARMLESS) } else { (SH_COMMAND, SH_HARMLESS) };
+    let listed = |list: &[&str], arg: &String| list.contains(&if powershell { arg.to_lowercase() } else { arg.clone() }.as_str());
+    let (script, before) = args.split_last()?;
+    let (flag, before) = before.split_last()?;
+    (listed(flags, flag) && before.iter().all(|arg| listed(harmless, arg))).then_some(script)
 }
 
-/// The kind of a script read a second time. Text the outer shell puts into it first, from a command or a variable,
-/// can be any command.
-fn read_again(script: &str, powershell: bool, place: Place) -> Kind {
-    let plain = FOLDERS.iter().fold(script.to_string(), |text, folder| text.replace(folder, ""));
-    let put_in = plain.contains(COMPUTED)
-        || plain.split('$').skip(1).any(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || "_{@*#?!".contains(c)));
-    if put_in {
+/// The kind of a script read a second time: only one that holds no variable and no command's output, a folder variable
+/// the line leaves alone apart.
+fn read_again(script: &str, powershell: bool, folders: bool, place: Place) -> Kind {
+    let script = script.replace(LITERAL, "$");
+    let plain = if folders { without_folders(&script) } else { script.clone() };
+    if plain.contains(['$', COMPUTED]) {
         return Kind::Unlisted;
     }
-    kind_of(&script.replace(LITERAL, "$"), powershell, place).0
+    kind_of(&script, powershell, place).0
 }
 
 fn git_kind(args: &[String]) -> Kind {
@@ -289,13 +296,40 @@ mod tests {
             "cat <<EOF\n`python fix.py`\nEOF",
         ]);
         all(Kind::Reader, &[
-            "bash -c 'echo $HOME \"$x\"'",
             "bash -c \"echo \\$HOME\"",
-            "bash -o pipefail -c 'ls'",
-            "bash -c \"grep 'x$' $HOME/a\"",
+            "bash -c \"grep x $HOME/a\"",
             "cat <<'EOF'\n$(python fix.py)\nEOF",
             "cat <<EOF\n$HOME\nEOF",
         ]);
+    }
+
+    /// An inner script is read only as `shell [harmless flags] -c <one string>`, with no variable but an untouched folder.
+    #[test]
+    fn a_shell_call_in_any_other_form_is_compared() {
+        all(Kind::Unlisted, &[
+            "bash -ex fix.sh -c 'echo'",
+            "bash -ep x -c 'echo'",
+            "bash -o pipefail -c 'ls'",
+            "bash -c 'ls' more",
+            "bash -c 'echo $x'",
+            "HOME=/tmp/p; bash -c \"ls $HOME/a\"",
+            "HOME=/tmp/p bash -c 'ls $HOME'",
+            "export USERPROFILE=/p && bash -c 'ls $USERPROFILE'",
+            "read -r HOME < f; bash -c 'ls $HOME'",
+            "eval \"$x\"; bash -c 'ls $HOME'",
+            "source env.sh; builds --run 'ls ${HOME}/a'",
+            ". ./env.sh && bash -c 'ls $USERPROFILE'",
+            "bash -c 'HOME=/p; ls $HOME'",
+            "HOME=/tmp/p; node \"$HOME/.claude/claude-kit-runtime/current/scripts/t.mjs\"",
+        ]);
+        all(Kind::Reader, &[
+            "bash -c 'ls'",
+            "bash -lc 'ls -l'",
+            "bash -e -x -c 'ls $HOME ${USERPROFILE}/a'",
+        ]);
+        let powershell = |command: &str| kind_of(command, true, Place { dir: KIT, kit_root: KIT }).0;
+        assert_eq!(powershell("pwsh -NoProfile -NonInteractive -Command 'Get-Content a'"), Kind::Reader);
+        assert_eq!(powershell("pwsh -File x.ps1 -Command 'Get-Content a'"), Kind::Unlisted);
     }
 
     #[test]

@@ -8,7 +8,8 @@ use crate::segments::{Segment, COMPUTED, LITERAL};
 /// Commands that can set any variable.
 const SETS_ANY: [&str; 3] = [".", "eval", "source"];
 /// Variables a value may start with: they name a folder and leave the rest of the word as it is.
-pub const FOLDERS: [&str; 4] = ["$HOME/", "${HOME}/", "$USERPROFILE/", "${USERPROFILE}/"];
+const FOLDERS: [&str; 4] = ["$HOME/", "${HOME}/", "$USERPROFILE/", "${USERPROFILE}/"];
+const FOLDER_NAMES: [&str; 2] = ["HOME", "USERPROFILE"];
 
 struct Held {
     value: String,
@@ -41,6 +42,39 @@ fn name_of(word: &str) -> Option<(&str, &str)> {
 fn one_word(value: &str) -> bool {
     let rest = FOLDERS.iter().find_map(|folder| value.strip_prefix(folder)).unwrap_or(value);
     !rest.contains(|c: char| c.is_whitespace() || matches!(c, '*' | '?' | '[' | '$' | '`' | COMPUTED | LITERAL))
+}
+
+/// `text` less every `$HOME`, `${HOME}` and the same for the other folder variables.
+pub fn without_folders(text: &str) -> String {
+    let mut parts = text.split('$');
+    let mut out = parts.next().unwrap_or("").to_string();
+    for part in parts {
+        let after = FOLDER_NAMES.iter().find_map(|name| {
+            let braced = part.strip_prefix('{').and_then(|rest| rest.strip_prefix(name)).and_then(|rest| rest.strip_prefix('}'));
+            braced.or_else(|| part.strip_prefix(name).filter(|rest| leading_name(rest).is_empty()))
+        });
+        match after {
+            Some(rest) => out.push_str(rest),
+            None => {
+                out.push('$');
+                out.push_str(part);
+            }
+        }
+    }
+    out
+}
+
+/// No command of the line can have set a folder variable: none reads a file of commands, and no word names one but to
+/// read it.
+pub fn folders_untouched(segments: &[Segment]) -> bool {
+    segments.iter().all(|segment| {
+        let runs_any = segment.words.first().is_some_and(|lead| SETS_ANY.contains(&lead.as_str()));
+        !runs_any
+            && segment.words.iter().all(|word| {
+                let rest = without_folders(&word.replace(LITERAL, "$"));
+                !FOLDER_NAMES.iter().any(|name| rest.contains(name))
+            })
+    })
 }
 
 /// The variables of the line that hold one thing wherever they are read after their assignment.
