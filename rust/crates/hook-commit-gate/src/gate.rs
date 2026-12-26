@@ -18,8 +18,6 @@ use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::hand_writes::pending::pending_hand_writes;
 use kit_store::frameworks::hand_writes::{hold_kinds, hold_remedy};
 use kit_store::frameworks::path_overlap::overlaps;
-use regex::Regex;
-use std::sync::LazyLock;
 use kit_store::frameworks::turn_writes::record_submodule_activity;
 use kit_store::tool_writes::writer_id;
 use kit_store::turn_state::TurnStore;
@@ -27,7 +25,7 @@ use tree_changes::turns_of;
 
 use crate::claims::{claim_submodule_pin, Writer};
 use crate::commits::{commits, Spec, Typed};
-use crate::parse::{from_root, message, pathspec_files, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
+use crate::parse::{from_root, is_plain_path_commit, message, pathspec_files, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::repo::{unanswered, Repo, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
@@ -61,8 +59,6 @@ pub struct Commit<'a> {
     dir: String,
     pub spec: Spec,
     pub adds: Vec<String>,
-    /// The command holds this one commit and no other.
-    sole: bool,
     pub changed: Vec<String>,
     cited: String,
     message_file: String,
@@ -141,19 +137,19 @@ impl Commit<'_> {
 
     fn hand_writes(&mut self) -> Option<String> {
         let (root, session) = (self.repo.root, self.call.payload.session_id());
-        // Only a commit that names its paths, or takes all, reads the working files itself; no add in the command is
-        // credited, so any other is judged by the index as it stands now and by the working file.
-        let from_worktree = |_: &str| self.sole && matches!(self.spec, Spec::Paths(_) | Spec::All);
-        let tree = records::Tree::new(self.repo.env, &self.repo, &from_worktree);
-        let mut paths = self.changed.clone();
-        if let Spec::Paths(named) = &self.spec {
-            // A path git is told to treat as unchanged is in no list of changes, yet naming it commits it.
-            let named: Vec<String> = named.iter().map(|path| from_root(self.repo.root, &self.dir, path, self.repo.env)).collect();
-            let is_named = |path: &String| named.iter().any(|name| name == WHOLE_TREE) || overlaps(&named, &[path.as_str()]);
-            paths = unique(paths.into_iter().chain(tree.unseen().into_iter().filter(is_named)));
-        }
-        let mut held = pending_hand_writes(&self.turns, root, session, &paths, &tree, self.call.clock.now_ms);
+        // Every marked path is asked, whatever the command's form: none is taken to say what the commit holds.
+        let tree = records::Tree::new(self.repo.env, &self.repo);
+        let mut held = match pending_hand_writes(&self.turns, root, session, &tree, self.call.clock.now_ms) {
+            Ok(held) => held,
+            Err(why) => return Some(unanswered(&why)),
+        };
         held.retain(|f| !self.excluded("source-shell-write", f));
+        if let Spec::Paths(named) = &self.spec {
+            if is_plain_path_commit(self.command, self.shell, named) {
+                let named: Vec<String> = named.iter().map(|path| from_root(root, &self.dir, path, self.repo.env)).collect();
+                held.retain(|f| overlaps(&named, &[f.as_str()]));
+            }
+        }
         if held.is_empty() {
             return None;
         }
@@ -173,7 +169,8 @@ impl Commit<'_> {
         lines.push(String::new());
         lines.push("Edit and Write run the pre-write checks (file length, comment prose, literals) that a shell write skips.".to_string());
         lines.extend(hold_remedy(kinds.iter().any(|(_, kind)| *kind == "codex")).into_iter().map(str::to_string));
-        lines.push("The index is judged as it stands now: stage the file in one call, commit in the next.".to_string());
+        lines.push("A marked file's staged copy and working file are judged as they stand now: stage it in one call, commit in the next.".to_string());
+        lines.push("Only a lone `git commit … -- <literal paths>` leaves out the marked files it does not name.".to_string());
         lines.push(String::new());
         Some(lines.join("\n") + &self.footer("source-shell-write"))
     }
@@ -315,8 +312,8 @@ impl Commit<'_> {
             Err(why) => return Answer::refuse(unanswered(&why)).note(&self.notes),
         };
         if self.changed.is_empty() {
-            // A named path git treats as unchanged is listed by nothing, so its marks are still asked.
-            let held = self.hand_writes();
+            // A path git treats as unchanged is listed by nothing, so the marks are still asked.
+            let held = adopted(self.repo.root).then(|| self.hand_writes()).flatten();
             return held.map_or_else(Answer::pass, Answer::refuse).note(&self.notes);
         }
         if is_data_repo(self.repo.root, self.repo.env) {
@@ -393,11 +390,9 @@ pub fn judge(call: &Call) -> Answer {
         let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
         return whole.map_or_else(Answer::pass, |add| Answer::pass().note(adds_in(&git_root(&add.dir, env), &typed, env).1));
     }
-    // A commit hidden in a group, a substitution or another shell's string is one the reading above may miss.
-    let sole = commits.len() == 1 && GIT_COMMIT.find_iter(command).count() <= 1;
     let mut notes = String::new();
     for commit in commits {
-        let answer = judge_one(call, command, shell, &typed, commit, sole);
+        let answer = judge_one(call, command, shell, &typed, commit);
         if answer.refusal.is_some() {
             return Answer { notes: notes + &answer.notes, ..answer };
         }
@@ -408,11 +403,7 @@ pub fn judge(call: &Call) -> Answer {
     Answer::pass().note(&notes)
 }
 
-static GIT_COMMIT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\bgit(?:\.exe)?(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+commit\b").expect("a fixed pattern")
-});
-
-fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], commit: Typed, sole: bool) -> Answer {
+fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], commit: Typed) -> Answer {
     let env = &call.env;
     let Typed { dir, spec, included, words } = commit;
     let root = git_root(&dir, env);
@@ -450,7 +441,6 @@ fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], com
         shell,
         spec,
         adds,
-        sole,
         changed: Vec::new(),
         cited: format!("{command}\n{}", said.text),
         message_file: said.path,

@@ -13,7 +13,7 @@ use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_shell::source_path::is_source_path;
 use kit_store::cache::{project_items, Query, Unavailable};
 use kit_store::config::uat_default;
-use kit_store::frameworks::hand_writes::pending::{ShellTree, Staged};
+use kit_store::frameworks::hand_writes::pending::ShellTree;
 use kit_store::tickets::frontmatter::{field, frontmatter_block, list_field};
 use kit_store::tickets::id_utils::id_from_filename;
 use regex::Regex;
@@ -63,47 +63,35 @@ pub fn cites(cited: &str) -> bool {
 pub struct Tree<'a> {
     pub env: &'a Env,
     pub repo: &'a Repo<'a>,
-    /// True for a path the commit takes from the working tree.
-    pub from_worktree: &'a dyn Fn(&str) -> bool,
-    /// The index's entries by path, listed once when first asked.
+    /// The index's blobs by path, listed once when first asked.
     index: OnceCell<Result<Index, String>>,
 }
 
-/// Per path its staged blobs, and whether git is told to treat the path as unchanged.
-type Index = HashMap<String, (Vec<String>, bool)>;
+type Index = HashMap<String, Vec<String>>;
 
 impl<'a> Tree<'a> {
-    pub fn new(env: &'a Env, repo: &'a Repo<'a>, from_worktree: &'a dyn Fn(&str) -> bool) -> Tree<'a> {
-        Tree { env, repo, from_worktree, index: OnceCell::new() }
+    pub fn new(env: &'a Env, repo: &'a Repo<'a>) -> Tree<'a> {
+        Tree { env, repo, index: OnceCell::new() }
     }
 
-    fn list(&self) -> Result<Index, String> {
-        let answer = self.repo.ask(&["ls-files", "-v", "-s", "-z"]);
+    /// What git lists, one entry per NUL.
+    fn entries(&self, args: &[&str]) -> Result<Vec<String>, String> {
+        let answer = self.repo.ask(args);
         if !answer.ok {
             return Err(answer.out);
         }
+        Ok(answer.out.split('\0').filter(|entry| !entry.trim().is_empty()).map(str::to_string).collect())
+    }
+
+    fn list(&self) -> Result<Index, String> {
         let mut index = Index::new();
-        // `<tag> <mode> <blob> <stage>\t<path>`; a lower case tag is assume-unchanged, `S` skip-worktree.
-        for entry in answer.out.split('\0').filter(|entry| !entry.trim().is_empty()) {
-            let parsed = entry.split_once('\t').and_then(|(info, path)| {
-                let mut words = info.split_whitespace();
-                Some((words.next()?, words.nth(1)?, path))
-            });
-            let (tag, blob, path) = parsed.ok_or_else(|| format!("an index line not read: {entry}"))?;
-            let kept = index.entry(path.to_string()).or_default();
-            kept.0.push(blob.to_string());
-            kept.1 |= tag == "S" || tag.chars().all(char::is_lowercase);
+        // `<mode> <blob> <stage>\t<path>`
+        for entry in self.entries(&["ls-files", "-s", "-z"])? {
+            let parsed = entry.split_once('\t').and_then(|(info, path)| Some((info.split_whitespace().nth(1)?, path)));
+            let (blob, path) = parsed.ok_or_else(|| format!("an index line not read: {entry}"))?;
+            index.entry(path.to_string()).or_default().push(blob.to_string());
         }
         Ok(index)
-    }
-
-    fn index(&self) -> Result<&Index, String> {
-        self.index.get_or_init(|| self.list()).as_ref().map_err(Clone::clone)
-    }
-
-    /// The paths git is told to treat as unchanged, which no listing of changes names.
-    pub fn unseen(&self) -> Vec<String> {
-        self.index().map(|index| index.iter().filter(|(_, entry)| entry.1).map(|(path, _)| path.clone()).collect()).unwrap_or_default()
     }
 }
 
@@ -126,19 +114,30 @@ impl ShellTree for Tree<'_> {
         Err("no tree to compare".to_string())
     }
 
-    fn staged(&self, _root: &str, rel: &str) -> Result<Staged, String> {
-        let entry = self.index()?.get(rel);
-        if entry.is_some_and(|entry| entry.1) {
-            return Err(format!("git treats {rel} as unchanged"));
-        }
-        if (self.from_worktree)(rel) {
-            return Ok(Staged::WorkingFile);
-        }
-        match entry.map(|entry| entry.0.as_slice()) {
-            None => Ok(Staged::Absent),
-            Some([blob]) => Ok(Staged::Blob(blob.clone())),
+    fn staged(&self, _root: &str, rel: &str) -> Result<Option<String>, String> {
+        let index = self.index.get_or_init(|| self.list()).as_ref().map_err(Clone::clone)?;
+        match index.get(rel).map(Vec::as_slice) {
+            None => Ok(None),
+            Some([blob]) => Ok(Some(blob.clone())),
             Some(_) => Err(format!("{rel} is unmerged")),
         }
+    }
+
+    fn committed(&self, _root: &str, rel: &str) -> Result<Option<String>, String> {
+        if self.repo.head().is_empty() {
+            return Ok(None);
+        }
+        // `<mode> blob <blob>\t<path>`
+        let listed = self.entries(&["--literal-pathspecs", "ls-tree", "-z", HEAD, "--", rel])?;
+        Ok(listed.first().and_then(|entry| entry.split_whitespace().nth(2)).map(str::to_string))
+    }
+
+    fn changed_paths(&self, _root: &str) -> Result<Vec<String>, String> {
+        let mut paths = self.entries(&["ls-files", "-z", "-m", "-o", "--exclude-standard"])?;
+        paths.extend(self.entries(&["diff", "--cached", "--name-only", "-z"])?);
+        paths.sort_unstable();
+        paths.dedup();
+        Ok(paths)
     }
 
     fn unmoved(&self, root: &str, paths: Vec<String>) -> Vec<String> {
@@ -157,7 +156,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_staged_blob_is_told_only_for_a_path_the_index_supplies() {
+    fn the_staged_blob_is_the_index_entry_whatever_git_is_told_of_it_and_a_damaged_index_is_an_error() {
         let temp = TempDir::new("staged-blob");
         let file = temp.write("a.rs", "shell\n");
         let root = temp.path("");
@@ -167,17 +166,14 @@ mod tests {
         }
         std::fs::write(file, "judged\n").expect("a restored file");
         let repo = Repo::new(&root, &env, Instant::now() + Duration::from_secs(60));
-        let staged = |from_worktree: bool| {
-            let takes = move |_: &str| from_worktree;
-            Tree::new(&env, &repo, &takes).staged(&root, "a.rs")
-        };
-        assert_eq!(staged(false), Ok(Staged::Blob(blob_id(b"shell\n"))));
-        assert_eq!(staged(true), Ok(Staged::WorkingFile));
-        for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let staged = || Tree::new(&env, &repo).staged(&root, "a.rs");
+        for flag in ["--no-assume-unchanged", "--assume-unchanged", "--skip-worktree"] {
             assert!(git_try(&["update-index", flag, "a.rs"], &root, &env).ok, "{flag}");
-            assert!(staged(true).is_err() && staged(false).is_err(), "{flag}");
-            assert!(git_try(&["update-index", &flag.replace("--", "--no-"), "a.rs"], &root, &env).ok, "{flag}");
+            assert_eq!(staged(), Ok(Some(blob_id(b"shell\n"))), "{flag}");
         }
+        assert_eq!(Tree::new(&env, &repo).committed(&root, "a.rs"), Ok(None));
+        temp.write(".git/index", "damaged");
+        assert!(staged().is_err() && Tree::new(&env, &repo).changed_paths(&root).is_err());
     }
 }
 

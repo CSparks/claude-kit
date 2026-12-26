@@ -3,7 +3,27 @@ use std::cell::RefCell;
 use kit_base::exec::GitOutcome;
 use kit_base::Env;
 
-use super::{from_root, kept_revision, message_file, pathspec_files, same_command_adds};
+use super::{from_root, is_plain_path_commit, kept_revision, message_file, pathspec_files, same_command_adds};
+
+#[test]
+fn only_one_commit_of_literal_paths_is_plain() {
+    let plain = |command: &str, path: &str| is_plain_path_commit(command, "bash", &[path.to_string()]);
+    assert!(plain("git commit -q -F msg.txt -- src/a.mjs", "src/a.mjs"));
+    assert!(plain("git commit -m \"a (b); c\" -- src", "src"));
+    for path in ["src/*.mjs", ":!src/a.mjs", ":(glob)src/a", ".", "src/../a", "src/", "src/{a,b}"] {
+        assert!(!plain("git commit -m x -- p", path), "{path}");
+    }
+    for command in [
+        "git commit -m x src/a.mjs",
+        "git add b && git commit -m x -- src/a.mjs",
+        "(git commit -m y -- src/a.mjs)",
+        "bash -c \"git commit -m y -- src/a.mjs\"",
+        "git commit -m \"$(git commit -m y)\" -- src/a.mjs",
+        "git -C sub commit -m x -- src/a.mjs",
+    ] {
+        assert!(!plain(command, "src/a.mjs"), "{command}");
+    }
+}
 
 fn words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_string).collect()

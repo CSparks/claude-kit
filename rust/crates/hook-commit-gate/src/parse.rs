@@ -294,5 +294,22 @@ pub fn message(words: &[String], dir: &str, env: &Env) -> Message {
     }
 }
 
+/// The command is one `git commit … -- …` and nothing beside or inside it, and every path it names is literal: no glob,
+/// no pathspec magic, no step through `.` or `..`. Only such a commit's paths tell what it cannot take.
+pub fn is_plain_path_commit(command: &str, shell: &str, named: &[String]) -> bool {
+    let read = segments(command, shell);
+    let literal = |path: &String| {
+        !path.starts_with(':')
+            && !path.contains(['*', '?', '[', ']', '{', '}', '$', '`', '~', '\\'])
+            && !path.contains("//")
+            && !path.ends_with('/')
+            && path.split('/').all(|step| step != "." && step != "..")
+    };
+    read.ambiguity.is_none()
+        && matches!(read.parts.as_slice(), [only] if only.text.trim_start().starts_with("git commit ") && only.text.contains(" -- "))
+        && !["$(", "`", "<(", ">("].iter().any(|nested| command.contains(nested))
+        && named.iter().all(literal)
+}
+
 #[cfg(test)]
 mod tests;

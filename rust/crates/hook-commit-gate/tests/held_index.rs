@@ -1,28 +1,33 @@
-//! A marked path is released by the bytes the commit takes, whatever the command says it will stage (KIT-T2366).
+//! A marked path is released by its staged blob and its working file, whatever the command says (KIT-T2366).
 
 use hook_commit_gate::CHECK;
 use kit_store::frameworks::hand_writes::add_hand_writes;
 use tree_changes::testing::Repo;
 
 const FILE: &str = "src/a.mjs";
+const OTHER: &str = "src/b.mjs";
 const JUDGED: &str = "export const a = 7;\n";
+const COMMIT: &str = "git commit -m \"change KIT-T1\"";
+
+fn refusal(repo: &Repo, command: &str) -> String {
+    CHECK.run(&repo.event("PreToolUse", "S1", "commit", command)).expect("the check runs").refusal.unwrap_or_default()
+}
 
 /// The hand-write hold's refusal, "" when this check lets the commit through.
 fn held(repo: &Repo, command: &str) -> String {
-    let refused = CHECK.run(&repo.event("PreToolUse", "S1", "commit", command)).expect("the check runs").refusal;
-    refused.filter(|text| text.contains("KIT-T706")).unwrap_or_default()
+    Some(refusal(repo, command)).filter(|text| text.contains("KIT-T706")).unwrap_or_default()
 }
 
 /// What an Edit or Write leaves in the ledgers: this session wrote the file.
-fn edit(repo: &Repo, content: &str) {
+fn edit(repo: &Repo, rel: &str, content: &str) {
     for (event, check) in [("PreToolUse", hook_pre_write::CHECK), ("PostToolUse", hook_tool_write_record::CHECK)] {
         let mut call = repo.event(event, "S1", "w1", "");
         let mut payload = call.payload.value().clone();
         payload["tool_name"] = "Write".into();
-        payload["tool_input"] = serde_json::json!({ "file_path": repo.dir.path(&format!("repo/{FILE}")), "content": content });
+        payload["tool_input"] = serde_json::json!({ "file_path": repo.dir.path(&format!("repo/{rel}")), "content": content });
         call.payload = hook_core::Payload::from_value(payload).expect("a payload");
         assert_eq!(check.run(&call).expect("the check runs").refusal, None);
-        repo.write(FILE, content);
+        repo.write(rel, content);
     }
 }
 
@@ -31,61 +36,85 @@ fn shell_bytes_staged() -> Repo {
     let repo = Repo::new();
     repo.write(FILE, "export const a = 2;\n");
     repo.git(&["add", "--", FILE]);
-    edit(&repo, JUDGED);
+    edit(&repo, FILE, JUDGED);
     // Flagged after the restoring write, which clears the flags that stood before it.
     let turns = tree_changes::turns_of(&repo.event("PostToolUse", "S1", "x", ""));
     add_hand_writes(&turns, &repo.root(), "S1", &[FILE.to_string()], 1, "call-A");
     repo
 }
 
-#[test]
-fn no_add_in_the_command_stands_for_the_staged_bytes() {
+/// Beside the marked file, another writer's judged and staged one.
+fn with_another_writers_file() -> Repo {
     let repo = shell_bytes_staged();
-    for command in [
-        "git commit -m \"change KIT-T1\"",
-        "git add -A -- ':!src/a.mjs' && git commit -m \"change KIT-T1\"",
-        "git add -A -- ':^src/a.mjs' && git commit -m \"change KIT-T1\"",
-        "git add && git commit -m \"change KIT-T1\"",
-        "git add src/a.mjs && git commit -m \"change KIT-T1\"",
-    ] {
-        assert!(held(&repo, command).contains("stage the file in one call"), "{command}");
-    }
-    repo.git(&["add", "--", FILE]);
-    assert_eq!(held(&repo, "git commit -m \"change KIT-T1\""), "");
+    edit(&repo, OTHER, "export const b = 1;\n");
+    repo.git(&["add", "--", OTHER]);
+    repo
 }
 
 #[test]
-fn a_hidden_earlier_commit_has_the_index_judged_too() {
+fn no_form_of_command_stands_for_the_staged_bytes() {
     let repo = shell_bytes_staged();
-    assert_eq!(held(&repo, "git commit -m \"change KIT-T1\" -- src/a.mjs"), "");
     for command in [
-        "bash -c \"git commit -m y\" && git commit -m \"change KIT-T1\" -- src/a.mjs",
-        "(git commit -m y) && git commit -m \"change KIT-T1\" -- src/a.mjs",
-        "echo $(git commit -m y) && git commit -m \"change KIT-T1\" -- src/a.mjs",
+        COMMIT,
+        "git add -A -- ':!src/a.mjs' && git commit -m \"change KIT-T1\"",
+        "git add && git commit -m \"change KIT-T1\"",
+        "git add src/a.mjs && git commit -m \"change KIT-T1\"",
+        "git commit -m \"change KIT-T1\" -- src/a.mjs",
+        "git commit -am \"change KIT-T1\"",
+    ] {
+        assert!(held(&repo, command).contains("stage it in one call"), "{command}");
+    }
+    repo.git(&["add", "--", FILE]);
+    assert_eq!(held(&repo, COMMIT), "");
+}
+
+#[test]
+fn a_glob_magic_nested_or_unknown_form_does_not_leave_a_marked_path_out() {
+    let repo = with_another_writers_file();
+    for command in [
+        "git commit -m \"change KIT-T1\" -- \"src/*.mjs\"",
+        "git commit -m \"change KIT-T1\" -- \":(glob)src/**\"",
+        "git commit -m \"change KIT-T1\" -- src/b.mjs && git commit -m \"change KIT-T1\"",
+        "bash -c \"git commit -m y\" && git commit -m \"change KIT-T1\" -- src/b.mjs",
+        "git commit -m \"$(git commit -m y)\" -- src/b.mjs",
+        "git commit --pathspec-from-file=list.txt -m \"change KIT-T1\"",
     ] {
         assert_ne!(held(&repo, command), "", "{command}");
     }
 }
 
 #[test]
-fn an_entry_git_treats_as_unchanged_is_held_though_named() {
+fn a_plain_commit_of_other_paths_passes_beside_a_marked_one() {
+    let repo = with_another_writers_file();
+    assert_eq!(held(&repo, "git commit -m \"change KIT-T1\" -- src/b.mjs"), "");
+    assert_ne!(held(&repo, "git commit -m \"change KIT-T1\" -- src"), "");
+}
+
+#[test]
+fn an_entry_git_treats_as_unchanged_is_held_by_its_staged_blob() {
     for flag in ["--assume-unchanged", "--skip-worktree"] {
         let repo = shell_bytes_staged();
-        repo.git(&["add", "--", FILE]);
-        repo.commit();
+        repo.git(&["commit", "-q", "-m", "x"]);
         repo.git(&["update-index", flag, FILE]);
-        repo.write(FILE, "export const a = 3;\n");
         assert_ne!(held(&repo, "git commit -m \"change KIT-T1\" -- src/a.mjs"), "", "{flag}");
     }
 }
 
 #[test]
-fn a_path_with_no_mark_commits_as_before() {
+fn an_index_that_cannot_be_read_refuses_with_the_reason() {
+    let repo = shell_bytes_staged();
+    repo.write(".git/index", "damaged");
+    let refused = refusal(&repo, COMMIT);
+    assert!(refused.contains("git could not say") && refused.contains("index"), "{refused}");
+}
+
+#[test]
+fn a_commit_with_no_marks_passes_as_before() {
     let repo = Repo::new();
     repo.write(FILE, "export const a = 2;\n");
     repo.git(&["add", "--", FILE]);
-    edit(&repo, JUDGED);
-    for command in ["git commit -m \"change KIT-T1\"", "git add src/a.mjs && git commit -m \"change KIT-T1\""] {
+    edit(&repo, FILE, JUDGED);
+    for command in [COMMIT, "git add src/a.mjs && git commit -m \"change KIT-T1\""] {
         assert_eq!(held(&repo, command), "", "{command}");
     }
 }
