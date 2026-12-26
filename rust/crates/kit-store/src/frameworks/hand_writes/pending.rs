@@ -100,21 +100,28 @@ impl<T: ShellTree> Pending<'_, T> {
         })
     }
 
+    /// The one release of a mark (KIT-T2366): the bytes the commit takes are read and are the working file's, and
+    /// `cleared` finds those bytes judged, or never marked.
+    fn released(&self, rel: &str, cleared: impl FnOnce() -> bool) -> bool {
+        !index_differs(self.tree, self.root, rel) && cleared()
+    }
+
     /// What `call` changed: (compared, paths). A snapshot that cannot be set against the tree finds nothing by itself
-    /// (KIT-T2365): of `paths` only source counts whose staged bytes are not the working file's, or that changed since
-    /// the call began, that no tool write confirmed since and that differs from what a judged tool write left.
+    /// (KIT-T2365): of `paths` only source counts that is not [`released`](Self::released) as unchanged since the call
+    /// began, confirmed by a tool write since, or left as a judged tool write left it.
     fn changed_during(&self, call: &Call, paths: &[String]) -> (bool, Vec<String>) {
         let now = self.now.get_or_init(|| self.tree.now(self.root));
-        let unconfirmed = |p: &String| !self.confirmed_since(p, call.ts);
+        let confirmed = |p: &str| self.confirmed_since(p, call.ts);
         if !truthy(call.state.get("failed")) {
             if let Ok(changed) = self.tree.hand_written(self.root, &call.state, now.as_ref()) {
-                return (true, changed.into_iter().filter(unconfirmed).collect());
+                let settled = |p: &String| if paths.contains(p) { self.released(p, || confirmed(p)) } else { confirmed(p) };
+                return (true, changed.into_iter().filter(|p| !settled(p)).collect());
             }
         }
-        let written = |p: &String| {
-            changed_at(self.root, p) >= call.ts - FILE_CLOCK_SLACK_MS && unconfirmed(p) && !holds_judged_content(self.turns, self.root, p)
+        let cleared = |p: &str| {
+            changed_at(self.root, p) < call.ts - FILE_CLOCK_SLACK_MS || confirmed(p) || holds_judged_content(self.turns, self.root, p)
         };
-        let suspect = |p: &&String| self.tree.is_source(p) && (index_differs(self.tree, self.root, p) || written(p));
+        let suspect = |p: &&String| self.tree.is_source(p) && !self.released(p, || cleared(p));
         (false, paths.iter().filter(suspect).cloned().collect())
     }
 
@@ -159,8 +166,8 @@ impl<T: ShellTree> Pending<'_, T> {
     }
 }
 
-/// The paths among `paths` (repo-relative, `/`) still on disk, not identical renames, and held: flagged with no tool
-/// write confirmed since, or changed since a snapshot left with no Post and not confirmed by a tool write.
+/// The paths among `paths` (repo-relative, `/`) that the commit gives content, not identical renames, and held: flagged,
+/// or changed since a snapshot left with no Post, and not released.
 pub fn pending_hand_writes<T: ShellTree>(turns: &TurnStore, root: &str, session: &str, paths: &[String], tree: &T, now_ms: i64) -> Vec<String> {
     if session.is_empty() {
         return Vec::new();
@@ -170,21 +177,24 @@ pub fn pending_hand_writes<T: ShellTree>(turns: &TurnStore, root: &str, session:
     let (old, young) = pending.left_snapshots(session, &before, now_ms);
     let mut running = pending.settle(session, &old, paths, now_ms);
     let ledger = if old.is_empty() { before } else { ledger_of(turns, root, session) };
-    let present: Vec<String> = paths.iter().filter(|p| Path::new(&jspath::join(Style::native(), &[root, p])).exists()).cloned().collect();
+    // Only a path with neither a working file nor a staged blob is a deletion.
+    let present: Vec<String> = paths
+        .iter()
+        .filter(|p| Path::new(&jspath::join(Style::native(), &[root, p])).exists() || !matches!(tree.staged_blob(root, p), Ok(None)))
+        .cloned()
+        .collect();
     for call in &young {
         running.extend(pending.changed_during(call, &present).1);
     }
     let held: Vec<String> = present
         .into_iter()
         .filter(|path| {
-            let flagged = ledger.owners(path).is_some_and(|owners| {
-                let flagged_at = owners.iter().map(|(_, f)| f.ts).fold(f64::NEG_INFINITY, f64::max);
-                !pending.confirmed_since(path, flagged_at)
-            });
-            // The working file's last save says nothing of other bytes staged for it.
-            let judged = || last_save_was_tool_write(turns, root, path) && !(running.contains(path) && index_differs(tree, root, path));
-            (running.contains(path) || flagged) && !judged()
+            let flagged_at = ledger.owners(path).map(|owners| owners.iter().map(|(_, f)| f.ts).fold(f64::NEG_INFINITY, f64::max));
+            let judged = || flagged_at.is_some_and(|at| pending.confirmed_since(path, at)) || last_save_was_tool_write(turns, root, path);
+            (running.contains(path) || flagged_at.is_some()) && !pending.released(path, judged)
         })
         .collect();
-    tree.unmoved(root, held)
+    // A rename is judged by the working tree, so it releases nothing staged otherwise.
+    let kept = tree.unmoved(root, held.clone());
+    held.into_iter().filter(|path| kept.contains(path) || index_differs(tree, root, path)).collect()
 }

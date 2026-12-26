@@ -1,6 +1,8 @@
 //! What a commit says of the work store: ticket ids that agree with their files, directives a test enforces, test
 //! evidence on a closing ticket (`evidenceFloor` of scripts/t.mjs, hooks/lib/directive.mjs) and hand-written holds.
 
+use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use kit_base::ids::ID_CITE_SRC;
@@ -63,6 +65,29 @@ pub struct Tree<'a> {
     pub repo: &'a Repo<'a>,
     /// True for a path the commit takes from the working tree.
     pub from_worktree: &'a dyn Fn(&str) -> bool,
+    /// Path to staged blobs, listed once when first asked.
+    index: OnceCell<Result<HashMap<String, Vec<String>>, String>>,
+}
+
+impl<'a> Tree<'a> {
+    pub fn new(env: &'a Env, repo: &'a Repo<'a>, from_worktree: &'a dyn Fn(&str) -> bool) -> Tree<'a> {
+        Tree { env, repo, from_worktree, index: OnceCell::new() }
+    }
+
+    fn index(&self) -> Result<HashMap<String, Vec<String>>, String> {
+        let answer = self.repo.ask(&["ls-files", "-s", "-z"]);
+        if !answer.ok {
+            return Err(answer.out);
+        }
+        let mut staged: HashMap<String, Vec<String>> = HashMap::new();
+        // `<mode> <blob> <stage>\t<path>`
+        for entry in answer.out.split('\0').filter(|entry| !entry.trim().is_empty()) {
+            let parsed = entry.split_once('\t').and_then(|(info, path)| Some((info.split_whitespace().nth(1)?, path)));
+            let (blob, path) = parsed.ok_or_else(|| format!("an index line not read: {entry}"))?;
+            staged.entry(path.to_string()).or_default().push(blob.to_string());
+        }
+        Ok(staged)
+    }
 }
 
 impl ShellTree for Tree<'_> {
@@ -88,12 +113,12 @@ impl ShellTree for Tree<'_> {
         if (self.from_worktree)(rel) {
             return Ok(None);
         }
-        // `<mode> <blob> <stage>\t<path>`; no line is a staged removal, which carries no content.
-        let listed = self.repo.lines(&["--literal-pathspecs", "ls-files", "-s", "--", rel])?;
-        match listed.as_slice() {
-            [] => Ok(None),
-            [line] => line.split_whitespace().nth(1).map(|blob| Some(blob.to_string())).ok_or_else(|| line.clone()),
-            _ => Err(format!("{rel} is unmerged")),
+        let index = self.index.get_or_init(|| self.index()).as_ref().map_err(Clone::clone)?;
+        // No entry is a staged removal or an untracked file, which the index gives no content.
+        match index.get(rel).map(Vec::as_slice) {
+            None => Ok(None),
+            Some([blob]) => Ok(Some(blob.clone())),
+            Some(_) => Err(format!("{rel} is unmerged")),
         }
     }
 
@@ -125,7 +150,7 @@ mod tests {
         let repo = Repo::new(&root, &env, Instant::now() + Duration::from_secs(60));
         let staged = |from_worktree: bool| {
             let takes = move |_: &str| from_worktree;
-            Tree { env: &env, repo: &repo, from_worktree: &takes }.staged_blob(&root, "a.rs")
+            Tree::new(&env, &repo, &takes).staged_blob(&root, "a.rs")
         };
         assert_eq!(staged(false), Ok(Some(blob_id(b"shell\n"))));
         assert_eq!(staged(true), Ok(None));

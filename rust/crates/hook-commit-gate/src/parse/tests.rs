@@ -3,7 +3,47 @@ use std::cell::RefCell;
 use kit_base::exec::GitOutcome;
 use kit_base::Env;
 
-use super::{from_root, kept_revision, message_file, pathspec_files, same_command_adds};
+use super::{from_root, kept_revision, message_file, pathspec_files, same_command_adds, sure_adds, takes_worktree};
+use crate::commits::Spec;
+
+fn sure(command: &str) -> Vec<String> {
+    let env = Env::default();
+    sure_adds(command, "bash", ROOT, &env).iter().map(|add| from_root(ROOT, &add.dir, &add.path, &env)).collect()
+}
+
+#[test]
+fn an_add_joined_before_the_one_commit_is_sure() {
+    assert_eq!(sure("git add a.rs && git commit -m x"), ["a.rs"]);
+    assert_eq!(sure("git -C sub add -- x.rs && git add -A && git commit -m x"), [".", "sub/x.rs"]);
+    assert!(takes_worktree(&Spec::Staged, &sure("git add a.rs && git commit -m x"), "a.rs"));
+    // `git add X && git commit -- X` names its paths.
+    assert!(takes_worktree(&Spec::Paths(vec!["a.rs".to_string()]), &[], "a.rs"));
+}
+
+#[test]
+fn an_add_after_the_commit_or_of_no_whole_file_is_not_sure() {
+    for command in [
+        "git commit -m x && git add a.rs",
+        "git add -n a.rs && git commit -m x",
+        "git add --dry-run a.rs && git commit -m x",
+        "git add -N a.rs && git commit -m x",
+        "git add --intent-to-add a.rs && git commit -m x",
+        "git add -p a.rs && git commit -m x",
+        "git add a.rs; git commit -m x",
+        "true || git add a.rs && git commit -m x",
+        "git add a.rs | cat && git commit -m x",
+        "git add a.rs && git reset && git commit -m x",
+        "git add a.rs && git commit -m x && git commit -m y",
+    ] {
+        assert!(sure(command).is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn a_commit_whose_form_cannot_be_told_takes_no_working_file_for_certain() {
+    let added = ["a.rs".to_string()];
+    assert!(!takes_worktree(&Spec::Untold, &added, "a.rs") && !takes_worktree(&Spec::Unread, &added, "a.rs"));
+}
 
 fn words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_string).collect()

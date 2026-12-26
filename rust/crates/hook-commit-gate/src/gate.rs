@@ -25,7 +25,7 @@ use tree_changes::turns_of;
 
 use crate::claims::{claim_submodule_pin, Writer};
 use crate::commits::{commits, Spec, Typed};
-use crate::parse::{from_root, message, pathspec_files, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
+use crate::parse::{from_root, message, pathspec_files, same_command_adds, sure_adds, takes_worktree, Add, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::repo::{unanswered, Repo, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
@@ -59,6 +59,8 @@ pub struct Commit<'a> {
     dir: String,
     pub spec: Spec,
     pub adds: Vec<String>,
+    /// Those the commit surely takes from the working tree.
+    sure: Vec<String>,
     pub changed: Vec<String>,
     cited: String,
     message_file: String,
@@ -137,8 +139,8 @@ impl Commit<'_> {
 
     fn hand_writes(&mut self) -> Option<String> {
         let (root, session) = (self.repo.root, self.call.payload.session_id());
-        let from_worktree = |f: &str| self.from_worktree(f);
-        let tree = records::Tree { env: self.repo.env, repo: &self.repo, from_worktree: &from_worktree };
+        let from_worktree = |f: &str| takes_worktree(&self.spec, &self.sure, f);
+        let tree = records::Tree::new(self.repo.env, &self.repo, &from_worktree);
         let mut held = pending_hand_writes(&self.turns, root, session, &self.changed, &tree, self.call.clock.now_ms);
         held.retain(|f| !self.excluded("source-shell-write", f));
         if held.is_empty() {
@@ -397,8 +399,11 @@ fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], com
     let repo = Repo::new(&root, env, call.deadline.checked_sub(ANSWER_TIME).unwrap_or(call.deadline));
     let (mut adds, warning) = adds_in(&root, typed, env);
     let is_bare = spec == Spec::Staged && included.is_empty();
+    let start = payload_start_dir(call.payload.value(), &call.cwd);
+    let mut sure = adds_in(&root, &sure_adds(command, shell, start, env), env).0;
     // `--include` stages its paths, as an add of them would.
     adds.extend(included.iter().map(|path| from_root(&root, &dir, path, env)));
+    sure.extend(included.iter().map(|path| from_root(&root, &dir, path, env)));
     let data = is_data_repo(&root, env);
 
     let turns = turns_of(call);
@@ -428,6 +433,7 @@ fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], com
         shell,
         spec,
         adds,
+        sure,
         changed: Vec::new(),
         cited: format!("{command}\n{}", said.text),
         message_file: said.path,

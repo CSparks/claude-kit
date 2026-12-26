@@ -149,6 +149,30 @@ fn other_bytes_staged_than_the_working_file_keeps_the_path_held() {
 }
 
 #[test]
+fn a_flagged_path_is_released_only_with_the_working_bytes_staged() {
+    let (turns, root) = setup("flagged-staged");
+    add_hand_writes(&turns, &root, "S1", &names(&[A]), 1, "call-A");
+    let edit = json!({ "p": A, "h": crate::tool_writes::hash_of(b"a"), "ts": wall_ms() + 90_000, "w": "S1", "c": true });
+    crate::tickets::tool_write_ledger::append_tool_write_entries(&turns, &root, &[edit]);
+    let pend = |staged: &[u8]| {
+        let tree = Tree { staged: Some(super::pending::blob_id(staged)), ..Tree::default() };
+        pending_hand_writes(&turns, &root, "S1", &names(&[A]), &tree, wall_ms())
+    };
+    assert_eq!(pend(b"by a shell"), [A]);
+    assert!(pend(b"a").is_empty());
+}
+
+#[test]
+fn a_staged_blob_with_no_working_file_is_judged_and_a_deletion_is_not() {
+    let (turns, root) = setup("gone");
+    add_hand_writes(&turns, &root, "S1", &names(&[A]), 1, "call-A");
+    fs::remove_file(format!("{root}/{A}")).unwrap();
+    let pend = |tree: Tree| pending_hand_writes(&turns, &root, "S1", &names(&[A]), &tree, wall_ms());
+    assert_eq!(pend(Tree { staged: Some(super::pending::blob_id(b"by a shell")), ..Tree::default() }), [A]);
+    assert!(pend(Tree::default()).is_empty());
+}
+
+#[test]
 fn an_unjudged_call_is_settled_once_and_an_uncomparable_one_stays() {
     let (turns, root) = setup("settle");
     let now = 100_000_000;
