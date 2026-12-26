@@ -62,6 +62,16 @@ const SETTERS: &[&str] = &[
     "source", "typeset", "unset",
 ];
 const PWSH_SETTERS: &[&str] = &["new-item", "new-variable", "ni", "nv", "set", "set-item", "set-variable", "si", "sv"];
+/// The kit's scripts that run no command their caller gives.
+const TRUSTED_SCRIPTS: &[&str] = &[
+    "scripts/broker/build-status.mjs", "scripts/cap.mjs", "scripts/gate-strictness.mjs", "scripts/q.mjs", "scripts/rem.mjs", "scripts/t.mjs",
+];
+/// Node's own options a trusted call may carry: none loads other code.
+const NODE_OPTIONS: &[&str] = &["--no-warnings", "--test", "--version", "-v"];
+/// Variables that make node or a kit script load or run what they name.
+const LOADING_VARIABLES: &[&str] = &["NODE_OPTIONS", "NODE_PATH", "CLAUDE_KIT_INDEXER"];
+/// Commands after which a relative path means another file.
+const MOVERS: &[&str] = &["cd", "popd", "pushd", "set-location"];
 /// Endings of the files a run's own output goes to.
 const LOG_ENDINGS: &[&str] = &[".err", ".log", ".out", ".txt"];
 
@@ -72,6 +82,8 @@ const SCRIPT_ENDINGS: &[&str] = &[".bat", ".cjs", ".cmd", ".js", ".mjs", ".pl", 
 pub struct Place<'a> {
     pub dir: &'a str,
     pub kit_root: &'a str,
+    /// The user's home folder, "" when not known.
+    pub home: &'a str,
 }
 
 /// The kind of `command`, and the first word that made it so.
@@ -82,6 +94,8 @@ pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) 
     let values = if powershell { Variables::default() } else { assigned(&parts) };
     let setting: Vec<usize> = (0..parts.len()).filter(|&at| sets_a_variable(&parts[at], powershell)).collect();
     let env_or_assignment = powershell && (command.to_lowercase().contains("$env:") || (command.contains('$') && command.contains('=')));
+    let moves = parts.iter().any(|segment| lead_of(&segment.words).is_some_and(|(lead, _)| MOVERS.contains(&lead.as_str())));
+    let loads = LOADING_VARIABLES.iter().any(|name| command.contains(name));
     for (at, segment) in parts.iter_mut().enumerate() {
         if let Some(script) = node_script(&segment.words) {
             // Only a script's path is read through a variable: a command word or a flag stays as written.
@@ -91,8 +105,9 @@ pub fn kind_of(command: &str, powershell: bool, place: Place) -> (Kind, String) 
                 segment.words[script] = path;
             }
             let alone = !env_or_assignment && setting.iter().all(|&other| Some(other) == own);
-            if !known_path(&segment.words[script], alone) {
-                segment.words[script].push(COMPUTED);
+            match known_path(&segment.words[script], if alone { place.home } else { "" }, moves) {
+                Some(path) if !loads => segment.words[script] = path,
+                _ => segment.words[script].push(COMPUTED),
             }
         }
         let (kind, lead) = segment_kind(segment, powershell, place);
@@ -113,7 +128,9 @@ fn node_script(words: &[String]) -> Option<usize> {
 fn segment_kind(segment: &Segment, powershell: bool, place: Place) -> (Kind, String) {
     let written = segment.targets.iter().map(|target| target_kind(target)).max().unwrap_or(Kind::Reader);
     let Some((lead, args)) = lead_of(&segment.words) else { return (written, ">".to_string()) };
-    let run = word_kind(&lead, args, powershell, place);
+    let first_arg = segment.words.len() - args.len();
+    let expands = lead == "node" && segment.globbed.iter().any(|&at| at >= first_arg);
+    let run = if expands { Kind::Unlisted } else { word_kind(&lead, args, powershell, place) };
     if written > run { (written, format!("{lead} >")) } else { (run, lead) }
 }
 
@@ -198,15 +215,41 @@ fn sets_a_variable(segment: &Segment, powershell: bool) -> bool {
     setter || segment.words.iter().any(|word| assigns(word))
 }
 
-/// A folder variable in a script's path (`$HOME`, `$USERPROFILE`, a leading `~`) is taken for the folder only when
-/// `alone`: nothing on the line sets another variable. Any other variable leaves the path unknown.
-fn known_path(path: &str, alone: bool) -> bool {
+/// A path with forward slashes, the MSYS form `/c/…` as `c:/…`.
+fn native(path: &str) -> String {
     let path = path.replace('\\', "/");
-    let below = FOLDERS.iter().find_map(|folder| path.strip_prefix(folder)).or_else(|| path.strip_prefix('~'));
-    match below {
-        Some(rest) => alone && !rest.contains('$'),
-        None => !path.contains('$'),
+    let mut parts = path.splitn(3, '/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(""), Some(drive), Some(rest)) if cfg!(windows) && drive.len() == 1 => format!("{drive}:/{rest}"),
+        _ => path,
     }
+}
+
+/// A script's path with `~`, `$HOME` and `$USERPROFILE` put in as `home`. None when the file it names is not known:
+/// no `home` to put in, another variable, or a relative path on a line that changes folder (`moves`).
+fn known_path(path: &str, home: &str, moves: bool) -> Option<String> {
+    let path = path.replace('\\', "/");
+    let below = FOLDERS.iter().find_map(|folder| path.strip_prefix(folder)).or_else(|| path.strip_prefix("~/"));
+    let whole = match below {
+        Some(rest) if !home.is_empty() => format!("{}/{rest}", home.trim_end_matches(['/', '\\'])),
+        Some(_) => return None,
+        None => path.clone(),
+    };
+    let whole = native(&whole);
+    let anchored = whole.starts_with('/') || whole.as_bytes().get(1) == Some(&b':');
+    (!whole.contains(['$', '~', COMPUTED, LITERAL]) && (anchored || !moves)).then_some(whole)
+}
+
+/// The listed script of the kit at `path`, lying in the kit's own folder or a published runtime under `home`.
+fn kit_script<'a>(path: &str, place: Place<'a>) -> Option<&'static str> {
+    let folder = |dir: &str| jspath::slashed(&native(dir)).trim_end_matches('/').to_lowercase();
+    let below = |root: &str| (!root.is_empty()).then(|| path.strip_prefix(&format!("{}/", folder(root)))).flatten();
+    let runtime = (!place.home.is_empty())
+        .then(|| path.strip_prefix(&format!("{}/.claude/claude-kit-runtime/", folder(place.home))))
+        .flatten()
+        .and_then(|rest| rest.split_once('/').map(|(_, rest)| rest));
+    let inside = below(place.kit_root).or(runtime)?;
+    TRUSTED_SCRIPTS.iter().find(|script| **script == inside).copied()
 }
 
 /// `X=`, `X+=`, `X[0]=`, `${X:=}`, or the bare `=` of a spaced assignment.
@@ -237,27 +280,24 @@ fn kit_kind(name: &str) -> Kind {
     if KIT_REWRITERS.contains(&name) { Kind::Rewriter } else { Kind::Builder }
 }
 
-/// A test run, or a script of the kit by the folder it lies in; any other script is unlisted.
+/// A test run by node's own `--test`, or a listed script of the kit; any other call is unlisted.
 fn node_kind(args: &[String], place: Place) -> Kind {
-    let code = args.iter().any(|arg| matches!(arg.as_str(), "-e" | "--eval" | "-p" | "--print" | "-"));
-    let Some(script) = args.iter().find(|arg| !arg.starts_with('-')).filter(|_| !code) else {
-        return if args.iter().any(|arg| matches!(arg.as_str(), "--test" | "--version" | "-v")) { Kind::Builder } else { Kind::Unlisted };
-    };
-    // A path some command works out is no path that was read.
-    if script.contains([COMPUTED, LITERAL]) {
+    let at = args.iter().position(|arg| !arg.starts_with('-'));
+    let (options, rest) = args.split_at(at.unwrap_or(args.len()));
+    let worked_out = |arg: &String| arg.contains(['$', COMPUTED, LITERAL]);
+    if rest.iter().any(worked_out) || options.iter().any(|arg| !NODE_OPTIONS.contains(&arg.as_str())) {
         return Kind::Unlisted;
     }
+    if options.iter().any(|arg| arg == "--test") {
+        return Kind::Builder;
+    }
+    let Some(script) = rest.first() else {
+        return if options.iter().any(|arg| arg == "--version" || arg == "-v") { Kind::Builder } else { Kind::Unlisted };
+    };
     let path = jspath::slashed(&jspath::resolve(Style::native(), place.dir, &[script])).to_lowercase();
-    let name = path.rsplit('/').next().unwrap_or("");
-    let kit = jspath::slashed(place.kit_root).to_lowercase();
-    let in_kit = |folder: &str| !kit.is_empty() && path.starts_with(&format!("{kit}/{folder}/"));
-    let of_kit = in_kit("scripts") || in_kit("hooks") || path.contains("/claude-kit-runtime/");
-    if name.contains(".test.") || args.iter().any(|arg| arg == "--test") {
-        Kind::Builder
-    } else if of_kit && !(name.starts_with("build-status.") && runs_a_script(args)) {
-        kit_kind(name.rsplit_once('.').map_or(name, |(stem, _)| stem))
-    } else {
-        Kind::Unlisted
+    match kit_script(&path, place) {
+        Some(found) if !(found.ends_with("build-status.mjs") && runs_a_script(rest)) => Kind::Builder,
+        _ => Kind::Unlisted,
     }
 }
 
@@ -266,9 +306,62 @@ mod tests {
     use super::*;
 
     const KIT: &str = if cfg!(windows) { "D:/kit" } else { "/kit" };
+    const HOME_DIR: &str = if cfg!(windows) { "C:\\Users\\U s" } else { "/c/Users/U s" };
+    const PLACE: Place = Place { dir: KIT, kit_root: KIT, home: HOME_DIR };
 
     fn kind(command: &str) -> Kind {
-        kind_of(command, false, Place { dir: KIT, kit_root: KIT }).0
+        kind_of(command, false, PLACE).0
+    }
+
+    /// Only the listed scripts of the kit, under its real folders, with words the shell takes as written.
+    #[test]
+    fn a_node_call_is_trusted_only_for_a_listed_kit_script() {
+        const T: &str = "\"$HOME/.claude/claude-kit-runtime/current/scripts/t.mjs\"";
+        for command in [
+            format!("node {T} notes KIT-T1 'a {{b}} *c'"),
+            "node ~/.claude/claude-kit-runtime/fe6073dc/scripts/cap.mjs bug x".to_string(),
+            "node \"${USERPROFILE}/.claude/claude-kit-runtime/current/scripts/q.mjs\" code x".to_string(),
+            "node /kit/scripts/gate-strictness.mjs report".replace("/kit", KIT),
+            "node --no-warnings scripts/broker/build-status.mjs --result run-1".to_string(),
+            "node --test scripts/a.test.mjs".to_string(),
+            "node --version".to_string(),
+        ] {
+            assert_eq!(kind(&command), Kind::Builder, "{command}");
+        }
+        for command in [
+            // Not on the list: these run what the caller hands them.
+            "node scripts/run-child.mjs x".to_string(),
+            "node scripts/broker/build-run.mjs x".to_string(),
+            "node scripts/broker/detached-run.mjs x".to_string(),
+            "node scripts/broker/wait.mjs j-1".to_string(),
+            "node scripts/broker/build-status.mjs --run x".to_string(),
+            "node hooks/x.test.mjs".to_string(),
+            "node scripts/x.test.mjs".to_string(),
+            "node scripts/land-patch.mjs".to_string(),
+            // Not the kit's folders.
+            "node /tmp/claude-kit-runtime/x/scripts/t.mjs".to_string(),
+            "node /tmp/scripts/t.mjs".to_string(),
+            "node ~other/.claude/claude-kit-runtime/current/scripts/t.mjs".to_string(),
+            "cd /tmp && node scripts/t.mjs".to_string(),
+            // A word the shell or node works out.
+            format!("node {T} notes \"$X\""),
+            format!("node {T} notes '$X'"),
+            format!("node {T} notes $(cat f)"),
+            format!("node {T} notes {{a,b}}"),
+            format!("node {T} notes *.md"),
+            "node scripts/t.mj?".to_string(),
+            "node --test scripts/*.test.mjs".to_string(),
+            // Options and variables that load other code.
+            "node -r ./x.js scripts/t.mjs".to_string(),
+            "node --import=./x.mjs scripts/t.mjs".to_string(),
+            "node scratch.js --test".to_string(),
+            "NODE_OPTIONS=--require=./x.js node scripts/t.mjs".to_string(),
+            "CLAUDE_KIT_INDEXER=x.js node scripts/t.mjs".to_string(),
+        ] {
+            assert_eq!(kind(&command), Kind::Unlisted, "{command}");
+        }
+        let no_home = Place { home: "", ..PLACE };
+        assert_eq!(kind_of(&format!("node {T}"), false, no_home).0, Kind::Unlisted);
     }
 
     #[track_caller]
@@ -352,7 +445,7 @@ mod tests {
             "bash --login -c 'echo a'",
         ]);
         all(Kind::Builder, &["builds --result run-1", "builds --wait a.rs"]);
-        let powershell = |command: &str| kind_of(command, true, Place { dir: KIT, kit_root: KIT }).0;
+        let powershell = |command: &str| kind_of(command, true, PLACE).0;
         assert_eq!(powershell("$env:BASH_ENV = 'x'; bash -c 'echo a'"), Kind::Unlisted);
         assert_eq!(powershell("Set-Item env:BASH_ENV x; bash -c 'echo a'"), Kind::Unlisted);
         assert_eq!(powershell("pwsh -NoProfile -NonInteractive -Command 'Get-Content a'"), Kind::Unlisted);
@@ -380,7 +473,7 @@ mod tests {
         ] {
             assert_eq!(kind(&command), Kind::Unlisted, "{command}");
         }
-        let powershell = |command: &str| kind_of(command, true, Place { dir: KIT, kit_root: KIT }).0;
+        let powershell = |command: &str| kind_of(command, true, PLACE).0;
         assert_eq!(powershell(&format!("node {T}")), Kind::Builder);
         assert_eq!(powershell(&format!("$env:HOME='x'; node {T}")), Kind::Unlisted);
         assert_eq!(powershell(&format!("$a = 1; node {T}")), Kind::Unlisted);
@@ -398,7 +491,7 @@ mod tests {
             "echo \"$(git rev-parse HEAD)\"",
             "FOO=1 ls",
         ]);
-        assert_eq!(kind_of("Get-Content a.rs | Select-Object -First 3", true, Place { dir: KIT, kit_root: KIT }).0, Kind::Reader);
+        assert_eq!(kind_of("Get-Content a.rs | Select-Object -First 3", true, PLACE).0, Kind::Reader);
     }
 
     #[test]
@@ -407,8 +500,7 @@ mod tests {
             "cd src && mkdir -p ../target/logs && timeout 165 cargo test -p x -- --nocapture > ../target/logs/t.log 2>&1; echo exit=$?",
             "cd src && time (timeout 168 cargo +nightly test -p x > ../target/t.txt 2>&1; echo exit=$?)",
             "node scripts/t.mjs status KIT-T1 done",
-            "node --no-warnings \"/c/U s/claude-kit-runtime/current/scripts/broker/wait.mjs\" j-1 | tail -3",
-            "node hooks/x.test.mjs",
+            "node --no-warnings \"/c/Users/U s/.claude/claude-kit-runtime/current/scripts/t.mjs\" open | tail -3",
             "git add a && git commit -F /tmp/m.txt",
             "./target/debug/game.exe --probe | tee /tmp/x.log",
             "./build/tests/unit-1.2 && ../target/release/tool",
@@ -461,7 +553,7 @@ mod tests {
         ] {
             assert_eq!(kind(command), Kind::Unlisted, "{command}");
         }
-        let powershell = kind_of("T=scripts/t.mjs; $T = 'scratch.js'; node $T", true, Place { dir: KIT, kit_root: KIT }).0;
+        let powershell = kind_of("T=scripts/t.mjs; $T = 'scratch.js'; node $T", true, PLACE).0;
         assert_eq!(powershell, Kind::Unlisted);
     }
 

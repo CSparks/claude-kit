@@ -15,6 +15,8 @@ pub struct Segment {
     pub targets: Vec<String>,
     /// The command starts the line or follows `;` or a newline, and no pipe, `||`, `&` or subshell ends it.
     pub sequenced: bool,
+    /// The words, by place, that hold an unquoted brace or glob character: the shell may make other words of them.
+    pub globbed: Vec<usize>,
 }
 
 #[derive(Default)]
@@ -23,6 +25,8 @@ struct Open {
     word: Option<String>,
     /// The word being read is the target of a redirect.
     target: bool,
+    /// The word being read holds an unquoted brace or glob character.
+    glob: bool,
     quote: Option<char>,
     /// The character that ends this command when it stands inside another.
     closer: Option<char>,
@@ -35,6 +39,9 @@ impl Open {
 
     fn end_word(&mut self) {
         if let Some(word) = self.word.take() {
+            if std::mem::take(&mut self.glob) && !self.target {
+                self.segment.globbed.push(self.segment.words.len());
+            }
             let list = if std::mem::take(&mut self.target) { &mut self.segment.targets } else { &mut self.segment.words };
             list.push(word);
         }
@@ -207,7 +214,10 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
                 before = c;
             }
             c if c.is_whitespace() => here.end_word(),
-            c => here.push(c),
+            c => {
+                here.glob |= matches!(c, '{' | '}' | '*' | '?' | '[');
+                here.push(c);
+            }
         }
     }
     while let Some(up) = outer.pop() {

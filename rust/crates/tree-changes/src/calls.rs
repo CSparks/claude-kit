@@ -153,7 +153,8 @@ pub(crate) fn begin(call: &Call, lost: bool) -> Option<Arc<Running>> {
         return None;
     }
     let command = call.payload.command();
-    let (kind, _) = kind_of(command, in_powershell(call), Place { dir: call.work_dir(), kit_root: &call.kit_root });
+    let home = call.env.home_dir();
+    let (kind, _) = kind_of(command, in_powershell(call), Place { dir: call.work_dir(), kit_root: &call.kit_root, home: &home });
     if kind == Kind::Reader {
         return None;
     }

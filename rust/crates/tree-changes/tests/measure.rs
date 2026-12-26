@@ -53,7 +53,8 @@ fn how_many_calls_would_be_compared() {
                     continue;
                 }
                 let at = Instant::now();
-                let (kind, lead) = kind_of(command, tool == "PowerShell", Place { dir: row["cwd"].as_str().unwrap_or(&kit), kit_root: &kit });
+                let home = Env::from_process().home_dir();
+                let (kind, lead) = kind_of(command, tool == "PowerShell", Place { dir: row["cwd"].as_str().unwrap_or(&kit), kit_root: &kit, home: &home });
                 slowest = slowest.max(at.elapsed());
                 *kinds.entry(kind).or_insert(0) += 1;
                 // A word that is no plain name may be text of someone's.
