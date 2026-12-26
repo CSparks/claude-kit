@@ -243,19 +243,28 @@ pub fn holds_last_tool_write(turns: &TurnStore, root: &str, rel: &str) -> bool {
     content_hash_variants(root, rel).iter().any(|h| last.contains(h.as_str()))
 }
 
-/// True when it holds that content, it is what the writer predicted, and it was not saved since the record.
-pub fn last_save_was_tool_write(turns: &TurnStore, root: &str, rel: &str) -> bool {
+/// The latest confirmed tool write of `rel`, when the file holds its content and it is what the writer predicted.
+fn judged_write(turns: &TurnStore, root: &str, rel: &str) -> Option<Value> {
     if !holds_last_tool_write(turns, root, rel) {
-        return false;
+        return None;
     }
     let (entries, confirmed) = confirmed_entries(turns, root, rel);
-    let Some(record) = confirmed.iter().reduce(|last, e| if time(e) >= time(last) { e } else { last }) else { return false };
+    let record = confirmed.iter().reduce(|last, e| if time(e) >= time(last) { e } else { last })?;
     let foreign = !matches!(record.get("f"), None | Some(Value::Null | Value::Bool(false)));
-    if foreign || contradicts_prediction(&entries, record) {
-        return false;
-    }
-    std::fs::metadata(jspath::join(Style::native(), &[root, rel]))
-        .is_ok_and(|meta| mtime_ms(&meta) <= time(record) + SAVE_CLOCK_SLACK_MS)
+    (!foreign && !contradicts_prediction(&entries, record)).then(|| record.clone())
+}
+
+/// True when the file holds what a judged tool write left in it, whenever it was last saved.
+pub fn holds_judged_content(turns: &TurnStore, root: &str, rel: &str) -> bool {
+    judged_write(turns, root, rel).is_some()
+}
+
+/// True when it holds that content and it was not saved since the record.
+pub fn last_save_was_tool_write(turns: &TurnStore, root: &str, rel: &str) -> bool {
+    judged_write(turns, root, rel).is_some_and(|record| {
+        std::fs::metadata(jspath::join(Style::native(), &[root, rel]))
+            .is_ok_and(|meta| mtime_ms(&meta) <= time(&record) + SAVE_CLOCK_SLACK_MS)
+    })
 }
 
 /// The hashes of the file as is, with LF and with CRLF endings; empty when missing or too large.

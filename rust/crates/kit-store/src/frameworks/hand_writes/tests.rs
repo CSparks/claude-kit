@@ -82,6 +82,32 @@ fn no_flag_is_evicted_and_a_call_withdraws_only_its_own() {
 }
 
 #[test]
+fn a_call_that_cannot_be_compared_finds_nothing_in_a_file_left_as_a_tool_wrote_it() {
+    let (turns, root) = setup("uncomparable");
+    let now = 100_000_000;
+    // An edit from long before the call, its file saved again since with the same content.
+    let edit = json!({ "p": A, "h": crate::tool_writes::hash_of(b"a"), "ts": 1, "w": "S1", "c": true });
+    crate::tickets::tool_write_ledger::append_tool_write_entries(&turns, &root, &[edit]);
+    turns.write(&root, &json!({ "canWrite": true, "ts": 50, "failed": true }), &snapshot_slot("S1", "c1"));
+    let pend = || pending_hand_writes(&turns, &root, "S1", &names(&[A]), &Tree::default(), now);
+    assert!(pend().is_empty(), "{:?}", pend());
+    fs::write(format!("{root}/src/a.mjs"), "by a shell").unwrap();
+    assert_eq!(pend(), [A]);
+}
+
+#[test]
+fn a_file_older_than_a_call_that_cannot_be_compared_is_not_its_finding() {
+    let (turns, root) = setup("older");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    // Untracked, written by nobody this session knows, and there before the call began.
+    turns.write(&root, &json!({ "canWrite": true, "ts": now + 60_000, "failed": true }), &snapshot_slot("S1", "c1"));
+    let pend = || pending_hand_writes(&turns, &root, "S1", &names(&[A]), &Tree::default(), now + 120_000);
+    assert!(pend().is_empty(), "{:?}", pend());
+    turns.write(&root, &json!({ "canWrite": true, "ts": now - 60_000, "failed": true }), &snapshot_slot("S1", "c2"));
+    assert_eq!(pend(), [A], "written during a call, by no tool");
+}
+
+#[test]
 fn an_unjudged_call_is_settled_once_and_an_uncomparable_one_stays() {
     let (turns, root) = setup("settle");
     let now = 100_000_000;
