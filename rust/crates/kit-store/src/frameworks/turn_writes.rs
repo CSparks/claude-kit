@@ -78,7 +78,7 @@ pub fn repo_relative(file: &str, env: &Env) -> String {
 }
 
 /// The superproject of the repo at `root`, "" when none: the repo above it whose index lists it.
-fn superproject(root: &str, env: &Env) -> String {
+pub(crate) fn superproject(root: &str, env: &Env) -> String {
     let above = git_root(&jspath::dirname(Style::native(), root), env);
     if above.is_empty() {
         return above;

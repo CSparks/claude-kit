@@ -6,7 +6,7 @@ use kit_store::tickets::js_text::date_parse;
 use kit_store::turn_state::TurnStore;
 
 use super::{Marker, Markers};
-use crate::crate_checks::{crate_dir_of, read_checks, unverified_crates, UnverifiedQuery};
+use crate::crate_checks::{crate_dir_of, read_checks, unverified_crates, Uncommitted, UnverifiedQuery};
 use crate::pattern::slashed;
 
 const MS_PER_MINUTE: i64 = 60_000;
@@ -114,6 +114,7 @@ pub fn left_broken_note(markers: &Markers, turns: &TurnStore, query: &LeftBroken
     if checks.iter().any(|c| query.now_ms - c.ts < RECORDER_FRESH_MS) {
         let trees = [query.tree.to_string()];
         let asked = UnverifiedQuery {
+            uncommitted: Uncommitted::Index,
             trees: &trees,
             writer: query.writer,
             checks: &checks,

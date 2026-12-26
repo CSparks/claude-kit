@@ -9,7 +9,7 @@ use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
     cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, outcome_failed, read_checks, record_check, unverified_crates, was_killed,
-    was_link_locked, CheckRecord, UnverifiedQuery,
+    was_link_locked, CheckRecord, Uncommitted, UnverifiedQuery,
 };
 use kit_base::jspath::{self, Style};
 use kit_base::paths;
@@ -204,7 +204,7 @@ impl Watch<'_> {
         let mut checks = read_checks(&self.turns, &self.root, env);
         checks.extend(ended);
         checks.extend(live);
-        let query = UnverifiedQuery { trees: &trees, writer: &self.writer, checks: &checks, not_after: i64::MAX, since: 0 };
+        let query = UnverifiedQuery { uncommitted: Uncommitted::Git, trees: &trees,writer: &self.writer, checks: &checks, not_after: i64::MAX, since: 0 };
         let unverified = unverified_crates(&self.turns, &query, env);
         let left = self.markers.broken_for(&self.writer, now);
         if unverified.is_empty() && left.is_empty() {

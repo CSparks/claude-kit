@@ -54,7 +54,7 @@ fn an_edited_crate_is_unverified_until_a_later_check_covers_it() {
     turns.append_record(&tree, "toolwrites", &json!({ "w": "s|a", "p": "a/src/lib.rs", "ts": 10 }));
     let trees = [tree.clone()];
     let ask = |checks: &[CheckRecord]| {
-        let query = UnverifiedQuery { trees: &trees, writer: "s|a", checks, not_after: i64::MAX, since: 0 };
+        let query = UnverifiedQuery { uncommitted: Uncommitted::Git, trees: &trees,writer: "s|a", checks, not_after: i64::MAX, since: 0 };
         unverified_crates(&turns, &query, &env)
     };
     assert_eq!(ask(&[]).len(), 1);

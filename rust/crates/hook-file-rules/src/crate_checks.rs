@@ -7,7 +7,7 @@ mod text;
 
 pub use records::{
     crate_dir_of, culprits, nudge_text, read_checks, record_check, uncommitted_files, unverified_crates, CheckRecord,
-    Culprit, Unverified, UnverifiedQuery,
+    Culprit, Uncommitted, Unverified, UnverifiedQuery,
 };
 pub use text::{
     cargo_compile, cargo_compiles, crate_check_args, error_files, exit_covers_every_compile, outcome_failed, was_killed,

@@ -5,11 +5,13 @@ use std::path::Path;
 
 use kit_base::exec::git_try;
 use kit_base::jspath::{dirname, join, Style};
+use kit_base::repo_fs::head_commit;
 use kit_base::Env;
 use kit_broker::slots::cargo_scope_dirs::in_scope;
 use kit_store::checkout_holder::Entry;
 use kit_store::frameworks::check_roots::{check_trees, outermost_root};
-use kit_store::tool_writes::{same_writer_id, writer_id};
+use kit_store::frameworks::turn_writes::index_blobs;
+use kit_store::tool_writes::{is_blob, same_writer_id, writer_id};
 use kit_store::turn_state::TurnStore;
 use serde_json::{Map, Value};
 
@@ -149,7 +151,33 @@ pub struct Unverified {
     pub unfinished: bool,
 }
 
+/// Where [`unverified_crates`] learns which edits no commit holds yet.
+#[derive(Clone, Copy)]
+pub enum Uncommitted {
+    /// `git status` of the tree.
+    Git,
+    /// The repo's index against the edited files, with no git process. A change staged and not committed reads as
+    /// committed.
+    Index,
+}
+
+/// Of `paths`, those whose bytes are not the blob the index lists, as [`uncommitted_files`] spells them; `None` when
+/// only git can tell or the repo has no commit.
+fn unlike_index(tree: &str, paths: &[&str]) -> Option<HashSet<String>> {
+    if head_commit(tree).is_empty() {
+        return None;
+    }
+    let blobs = index_blobs(tree, paths.iter().copied())?;
+    let differs = |path: &str| match (blobs.get(path), std::fs::read(join(Style::native(), &[tree, path]))) {
+        (Some(id), Ok(bytes)) => !is_blob(&bytes, id),
+        (None, Err(_)) => false,
+        _ => true,
+    };
+    Some(paths.iter().copied().filter(|path| differs(path)).map(low_slash).collect())
+}
+
 pub struct UnverifiedQuery<'a> {
+    pub uncommitted: Uncommitted,
     pub trees: &'a [String],
     pub writer: &'a str,
     pub checks: &'a [CheckRecord],
@@ -164,14 +192,18 @@ pub struct UnverifiedQuery<'a> {
 pub fn unverified_crates(turns: &TurnStore, query: &UnverifiedQuery, env: &Env) -> Vec<Unverified> {
     let mut last_edit: Vec<(String, i64)> = Vec::new();
     for tree in query.trees {
-        let dirty = uncommitted_files(tree, env);
-        for edit in turns.read_records(tree, "toolwrites") {
-            let path = edit["p"].as_str().unwrap_or("");
-            let ts = edit["ts"].as_i64().unwrap_or(0);
-            let rust = path.to_lowercase().ends_with(".rs");
-            if edit["w"].as_str() != Some(query.writer) || !rust || ts > query.not_after || ts < query.since {
-                continue;
-            }
+        let records = turns.read_records(tree, "toolwrites");
+        let edits: Vec<(&str, i64)> = records
+            .iter()
+            .filter(|edit| edit["w"].as_str() == Some(query.writer))
+            .map(|edit| (edit["p"].as_str().unwrap_or(""), edit["ts"].as_i64().unwrap_or(0)))
+            .filter(|&(path, ts)| path.to_lowercase().ends_with(".rs") && ts <= query.not_after && ts >= query.since)
+            .collect();
+        let dirty = match query.uncommitted {
+            Uncommitted::Git => uncommitted_files(tree, env),
+            Uncommitted::Index => unlike_index(tree, &edits.iter().map(|&(path, _)| path).collect::<Vec<_>>()),
+        };
+        for (path, ts) in edits {
             if dirty.as_ref().is_some_and(|d| !d.contains(&low_slash(path))) {
                 continue;
             }
