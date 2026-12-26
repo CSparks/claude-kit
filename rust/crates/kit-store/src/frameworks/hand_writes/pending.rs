@@ -22,10 +22,24 @@ fn changed_at(root: &str, rel: &str) -> f64 {
     changed_ms(Path::new(&jspath::join(Style::native(), &[root, rel]))).unwrap_or(f64::INFINITY)
 }
 
-/// True unless the commit takes the working file of `rel` or its staged blob is that file, as is, LF or CRLF.
-fn index_differs<T: ShellTree>(tree: &T, root: &str, rel: &str) -> bool {
-    let Ok(staged) = tree.staged_blob(root, rel) else { return true };
-    let Some(staged) = staged else { return false };
+/// What the commit takes for a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Staged {
+    /// The working file, which the commit reads itself.
+    WorkingFile,
+    /// The index, which holds this blob.
+    Blob(String),
+    /// The index, which holds nothing for it.
+    Absent,
+}
+
+/// True when the commit may take other bytes than the working file's: a staged blob that is not that file, as is, LF or
+/// CRLF, or an entry that cannot be told.
+fn staged_other<T: ShellTree>(tree: &T, root: &str, rel: &str) -> bool {
+    let staged = match tree.staged(root, rel) {
+        Ok(Staged::Blob(staged)) => staged,
+        other => return other.is_err(),
+    };
     let Ok(bytes) = std::fs::read(jspath::join(Style::native(), &[root, rel])) else { return true };
     let text = String::from_utf8_lossy(&bytes);
     let lf = to_lf(&text);
@@ -53,8 +67,8 @@ pub trait ShellTree {
     fn now(&self, root: &str) -> Option<Self::Now>;
     /// `handWrittenSources` of a call's snapshot `state` (its `files`, `head` and `ignore`) against the tree.
     fn hand_written(&self, root: &str, state: &Value, now: Option<&Self::Now>) -> Result<Vec<String>, String>;
-    /// The blob the commit takes from the index for `rel`; None when it takes the working file or no content at all.
-    fn staged_blob(&self, root: &str, rel: &str) -> Result<Option<String>, String>;
+    /// What the commit takes for `rel`; an error for an entry that cannot be told or that git treats as unchanged.
+    fn staged(&self, root: &str, rel: &str) -> Result<Staged, String>;
     /// `unmovedHandWrites`: the paths that are not byte-identical git renames.
     fn unmoved(&self, root: &str, paths: Vec<String>) -> Vec<String>;
 }
@@ -103,25 +117,26 @@ impl<T: ShellTree> Pending<'_, T> {
     /// The one release of a mark (KIT-T2366): the bytes the commit takes are read and are the working file's, and
     /// `cleared` finds those bytes judged, or never marked.
     fn released(&self, rel: &str, cleared: impl FnOnce() -> bool) -> bool {
-        !index_differs(self.tree, self.root, rel) && cleared()
+        let missing = self.tree.staged(self.root, rel) == Ok(Staged::Absent);
+        !missing && !staged_other(self.tree, self.root, rel) && cleared()
     }
 
     /// What `call` changed: (compared, paths). A snapshot that cannot be set against the tree finds nothing by itself
-    /// (KIT-T2365): of `paths` only source counts that is not [`released`](Self::released) as unchanged since the call
-    /// began, confirmed by a tool write since, or left as a judged tool write left it.
+    /// (KIT-T2365): of `paths` only source counts that has other bytes staged, or that changed since the call began, with
+    /// no tool write confirmed since and not as a judged tool write left it.
     fn changed_during(&self, call: &Call, paths: &[String]) -> (bool, Vec<String>) {
         let now = self.now.get_or_init(|| self.tree.now(self.root));
         let confirmed = |p: &str| self.confirmed_since(p, call.ts);
         if !truthy(call.state.get("failed")) {
             if let Ok(changed) = self.tree.hand_written(self.root, &call.state, now.as_ref()) {
-                let settled = |p: &String| if paths.contains(p) { self.released(p, || confirmed(p)) } else { confirmed(p) };
+                let settled = |p: &String| confirmed(p) && !(paths.contains(p) && staged_other(self.tree, self.root, p));
                 return (true, changed.into_iter().filter(|p| !settled(p)).collect());
             }
         }
         let cleared = |p: &str| {
             changed_at(self.root, p) < call.ts - FILE_CLOCK_SLACK_MS || confirmed(p) || holds_judged_content(self.turns, self.root, p)
         };
-        let suspect = |p: &&String| self.tree.is_source(p) && !self.released(p, || cleared(p));
+        let suspect = |p: &&String| self.tree.is_source(p) && (staged_other(self.tree, self.root, p) || !cleared(p));
         (false, paths.iter().filter(suspect).cloned().collect())
     }
 
@@ -180,7 +195,10 @@ pub fn pending_hand_writes<T: ShellTree>(turns: &TurnStore, root: &str, session:
     // Only a path with neither a working file nor a staged blob is a deletion.
     let present: Vec<String> = paths
         .iter()
-        .filter(|p| Path::new(&jspath::join(Style::native(), &[root, p])).exists() || !matches!(tree.staged_blob(root, p), Ok(None)))
+        .filter(|p| {
+            Path::new(&jspath::join(Style::native(), &[root, p])).exists()
+                || !matches!(tree.staged(root, p), Ok(Staged::WorkingFile | Staged::Absent))
+        })
         .cloned()
         .collect();
     for call in &young {
@@ -196,5 +214,5 @@ pub fn pending_hand_writes<T: ShellTree>(turns: &TurnStore, root: &str, session:
         .collect();
     // A rename is judged by the working tree, so it releases nothing staged otherwise.
     let kept = tree.unmoved(root, held.clone());
-    held.into_iter().filter(|path| kept.contains(path) || index_differs(tree, root, path)).collect()
+    held.into_iter().filter(|path| kept.contains(path) || staged_other(tree, root, path)).collect()
 }

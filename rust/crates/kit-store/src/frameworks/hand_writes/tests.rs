@@ -3,7 +3,7 @@ use std::fs;
 
 use serde_json::{json, Value};
 
-use super::pending::{pending_hand_writes, ShellTree};
+use super::pending::{pending_hand_writes, ShellTree, Staged};
 use super::*;
 use crate::frameworks::tests::scratch;
 use crate::turn_state::TurnStore;
@@ -12,8 +12,8 @@ use crate::turn_state::TurnStore;
 #[derive(Default)]
 struct Tree {
     asked: RefCell<usize>,
-    /// The blob staged for every path, None when the working file is what is committed.
-    staged: Option<String>,
+    /// What is committed for every path, the working file when None.
+    staged: Option<Staged>,
 }
 
 impl ShellTree for Tree {
@@ -32,8 +32,8 @@ impl ShellTree for Tree {
         let changed = state.get("changed").and_then(Value::as_array).ok_or("no tree")?;
         Ok(changed.iter().filter_map(Value::as_str).map(str::to_string).collect())
     }
-    fn staged_blob(&self, _: &str, _: &str) -> Result<Option<String>, String> {
-        Ok(self.staged.clone())
+    fn staged(&self, _: &str, _: &str) -> Result<Staged, String> {
+        Ok(self.staged.clone().unwrap_or(Staged::WorkingFile))
     }
     fn unmoved(&self, _: &str, paths: Vec<String>) -> Vec<String> {
         paths
@@ -100,6 +100,10 @@ fn a_call_that_cannot_be_compared_finds_nothing_in_a_file_left_as_a_tool_wrote_i
     assert_eq!(pend(), [A]);
 }
 
+fn blob(content: &[u8]) -> Staged {
+    Staged::Blob(super::pending::blob_id(content))
+}
+
 fn wall_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
@@ -114,7 +118,7 @@ fn files_older_than_a_call_that_cannot_be_compared_are_not_its_findings() {
     }
     let now = wall_ms();
     turns.write(&root, &json!({ "canWrite": true, "ts": now + 60_000, "failed": true }), &snapshot_slot("S1", "c1"));
-    let tree = Tree { staged: Some(super::pending::blob_id(b"a")), ..Tree::default() };
+    let tree = Tree { staged: Some(blob(b"a")), ..Tree::default() };
     let pend = || pending_hand_writes(&turns, &root, "S1", &weapons, &tree, now + 120_000);
     assert!(pend().is_empty(), "{:?}", pend());
     turns.write(&root, &json!({ "canWrite": true, "ts": now - 60_000, "failed": true }), &snapshot_slot("S1", "c2"));
@@ -141,11 +145,20 @@ fn other_bytes_staged_than_the_working_file_keeps_the_path_held() {
     crate::tickets::tool_write_ledger::append_tool_write_entries(&turns, &root, &[edit]);
     turns.write(&root, &json!({ "canWrite": true, "ts": now + 60_000, "failed": true }), &snapshot_slot("S1", "c1"));
     let pend = |staged: &[u8]| {
-        let tree = Tree { staged: Some(super::pending::blob_id(staged)), ..Tree::default() };
+        let tree = Tree { staged: Some(blob(staged)), ..Tree::default() };
         pending_hand_writes(&turns, &root, "S1", &names(&[A]), &tree, now + 120_000)
     };
     assert_eq!(pend(b"by a shell"), [A]);
     assert!(pend(b"a").is_empty());
+}
+
+#[test]
+fn a_path_with_no_mark_is_untouched_by_what_is_staged() {
+    let (turns, root) = setup("unmarked");
+    for staged in [blob(b"anything else"), Staged::Absent] {
+        let tree = Tree { staged: Some(staged), ..Tree::default() };
+        assert!(pending_hand_writes(&turns, &root, "S1", &names(&[A]), &tree, wall_ms()).is_empty());
+    }
 }
 
 #[test]
@@ -154,12 +167,13 @@ fn a_flagged_path_is_released_only_with_the_working_bytes_staged() {
     add_hand_writes(&turns, &root, "S1", &names(&[A]), 1, "call-A");
     let edit = json!({ "p": A, "h": crate::tool_writes::hash_of(b"a"), "ts": wall_ms() + 90_000, "w": "S1", "c": true });
     crate::tickets::tool_write_ledger::append_tool_write_entries(&turns, &root, &[edit]);
-    let pend = |staged: &[u8]| {
-        let tree = Tree { staged: Some(super::pending::blob_id(staged)), ..Tree::default() };
+    let pend = |staged: Staged| {
+        let tree = Tree { staged: Some(staged), ..Tree::default() };
         pending_hand_writes(&turns, &root, "S1", &names(&[A]), &tree, wall_ms())
     };
-    assert_eq!(pend(b"by a shell"), [A]);
-    assert!(pend(b"a").is_empty());
+    assert_eq!(pend(blob(b"by a shell")), [A]);
+    assert_eq!(pend(Staged::Absent), [A]);
+    assert!(pend(blob(b"a")).is_empty());
 }
 
 #[test]
@@ -168,8 +182,9 @@ fn a_staged_blob_with_no_working_file_is_judged_and_a_deletion_is_not() {
     add_hand_writes(&turns, &root, "S1", &names(&[A]), 1, "call-A");
     fs::remove_file(format!("{root}/{A}")).unwrap();
     let pend = |tree: Tree| pending_hand_writes(&turns, &root, "S1", &names(&[A]), &tree, wall_ms());
-    assert_eq!(pend(Tree { staged: Some(super::pending::blob_id(b"by a shell")), ..Tree::default() }), [A]);
+    assert_eq!(pend(Tree { staged: Some(blob(b"by a shell")), ..Tree::default() }), [A]);
     assert!(pend(Tree::default()).is_empty());
+    assert!(pend(Tree { staged: Some(Staged::Absent), ..Tree::default() }).is_empty());
 }
 
 #[test]

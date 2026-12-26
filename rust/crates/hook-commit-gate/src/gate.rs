@@ -18,6 +18,8 @@ use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::hand_writes::pending::pending_hand_writes;
 use kit_store::frameworks::hand_writes::{hold_kinds, hold_remedy};
 use kit_store::frameworks::path_overlap::overlaps;
+use regex::Regex;
+use std::sync::LazyLock;
 use kit_store::frameworks::turn_writes::record_submodule_activity;
 use kit_store::tool_writes::writer_id;
 use kit_store::turn_state::TurnStore;
@@ -25,7 +27,7 @@ use tree_changes::turns_of;
 
 use crate::claims::{claim_submodule_pin, Writer};
 use crate::commits::{commits, Spec, Typed};
-use crate::parse::{from_root, message, pathspec_files, same_command_adds, sure_adds, takes_worktree, Add, EVERYTHING, WHOLE_TREE};
+use crate::parse::{from_root, message, pathspec_files, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
 use crate::repo::{unanswered, Repo, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
@@ -59,8 +61,8 @@ pub struct Commit<'a> {
     dir: String,
     pub spec: Spec,
     pub adds: Vec<String>,
-    /// Those the commit surely takes from the working tree.
-    sure: Vec<String>,
+    /// The command holds this one commit and no other.
+    sole: bool,
     pub changed: Vec<String>,
     cited: String,
     message_file: String,
@@ -139,9 +141,18 @@ impl Commit<'_> {
 
     fn hand_writes(&mut self) -> Option<String> {
         let (root, session) = (self.repo.root, self.call.payload.session_id());
-        let from_worktree = |f: &str| takes_worktree(&self.spec, &self.sure, f);
+        // Only a commit that names its paths, or takes all, reads the working files itself; no add in the command is
+        // credited, so any other is judged by the index as it stands now and by the working file.
+        let from_worktree = |_: &str| self.sole && matches!(self.spec, Spec::Paths(_) | Spec::All);
         let tree = records::Tree::new(self.repo.env, &self.repo, &from_worktree);
-        let mut held = pending_hand_writes(&self.turns, root, session, &self.changed, &tree, self.call.clock.now_ms);
+        let mut paths = self.changed.clone();
+        if let Spec::Paths(named) = &self.spec {
+            // A path git is told to treat as unchanged is in no list of changes, yet naming it commits it.
+            let named: Vec<String> = named.iter().map(|path| from_root(self.repo.root, &self.dir, path, self.repo.env)).collect();
+            let is_named = |path: &String| named.iter().any(|name| name == WHOLE_TREE) || overlaps(&named, &[path.as_str()]);
+            paths = unique(paths.into_iter().chain(tree.unseen().into_iter().filter(is_named)));
+        }
+        let mut held = pending_hand_writes(&self.turns, root, session, &paths, &tree, self.call.clock.now_ms);
         held.retain(|f| !self.excluded("source-shell-write", f));
         if held.is_empty() {
             return None;
@@ -162,6 +173,7 @@ impl Commit<'_> {
         lines.push(String::new());
         lines.push("Edit and Write run the pre-write checks (file length, comment prose, literals) that a shell write skips.".to_string());
         lines.extend(hold_remedy(kinds.iter().any(|(_, kind)| *kind == "codex")).into_iter().map(str::to_string));
+        lines.push("The index is judged as it stands now: stage the file in one call, commit in the next.".to_string());
         lines.push(String::new());
         Some(lines.join("\n") + &self.footer("source-shell-write"))
     }
@@ -303,7 +315,9 @@ impl Commit<'_> {
             Err(why) => return Answer::refuse(unanswered(&why)).note(&self.notes),
         };
         if self.changed.is_empty() {
-            return Answer::pass().note(&self.notes);
+            // A named path git treats as unchanged is listed by nothing, so its marks are still asked.
+            let held = self.hand_writes();
+            return held.map_or_else(Answer::pass, Answer::refuse).note(&self.notes);
         }
         if is_data_repo(self.repo.root, self.repo.env) {
             let spanned = data_projects_spanned(&self.changed);
@@ -379,9 +393,11 @@ pub fn judge(call: &Call) -> Answer {
         let whole = typed.iter().find(|add| [EVERYTHING, WHOLE_TREE].contains(&add.path.as_str()));
         return whole.map_or_else(Answer::pass, |add| Answer::pass().note(adds_in(&git_root(&add.dir, env), &typed, env).1));
     }
+    // A commit hidden in a group, a substitution or another shell's string is one the reading above may miss.
+    let sole = commits.len() == 1 && GIT_COMMIT.find_iter(command).count() <= 1;
     let mut notes = String::new();
     for commit in commits {
-        let answer = judge_one(call, command, shell, &typed, commit);
+        let answer = judge_one(call, command, shell, &typed, commit, sole);
         if answer.refusal.is_some() {
             return Answer { notes: notes + &answer.notes, ..answer };
         }
@@ -392,18 +408,19 @@ pub fn judge(call: &Call) -> Answer {
     Answer::pass().note(&notes)
 }
 
-fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], commit: Typed) -> Answer {
+static GIT_COMMIT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bgit(?:\.exe)?(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+commit\b").expect("a fixed pattern")
+});
+
+fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], commit: Typed, sole: bool) -> Answer {
     let env = &call.env;
     let Typed { dir, spec, included, words } = commit;
     let root = git_root(&dir, env);
     let repo = Repo::new(&root, env, call.deadline.checked_sub(ANSWER_TIME).unwrap_or(call.deadline));
     let (mut adds, warning) = adds_in(&root, typed, env);
     let is_bare = spec == Spec::Staged && included.is_empty();
-    let start = payload_start_dir(call.payload.value(), &call.cwd);
-    let mut sure = adds_in(&root, &sure_adds(command, shell, start, env), env).0;
     // `--include` stages its paths, as an add of them would.
     adds.extend(included.iter().map(|path| from_root(&root, &dir, path, env)));
-    sure.extend(included.iter().map(|path| from_root(&root, &dir, path, env)));
     let data = is_data_repo(&root, env);
 
     let turns = turns_of(call);
@@ -433,7 +450,7 @@ fn judge_one(call: &Call, command: &str, shell: &'static str, typed: &[Add], com
         shell,
         spec,
         adds,
-        sure,
+        sole,
         changed: Vec::new(),
         cited: format!("{command}\n{}", said.text),
         message_file: said.path,

@@ -294,8 +294,5 @@ pub fn message(words: &[String], dir: &str, env: &Env) -> Message {
     }
 }
 
-mod sure;
-pub use sure::{sure_adds, takes_worktree};
-
 #[cfg(test)]
 mod tests;
