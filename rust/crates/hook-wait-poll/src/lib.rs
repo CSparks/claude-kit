@@ -13,6 +13,8 @@ use kit_store::questions::orphan_shells::exited;
 use regex::Regex;
 use serde_json::{json, Value};
 
+mod run_asks;
+
 pub const CHECK: &dyn Check = &WaitPoll;
 
 const CHECK_ID: &str = "wait-poll";
@@ -156,7 +158,8 @@ impl Check for WaitPoll {
         let agent = call.agent();
         let files = output_reads(call);
         let looping = !command.is_empty() && is_sleep_loop(command, agent.is_empty());
-        if (files.is_empty() && !looping) || !call.adopted() {
+        let open_run = if agent.is_empty() { None } else { run_asks::open_run(call) };
+        if (files.is_empty() && !looping && open_run.is_none()) || !call.adopted() {
             return Ok(Answer::pass());
         }
         let marks = marker_excluded_lines(command, CHECK_ID);
@@ -181,6 +184,9 @@ impl Check for WaitPoll {
             events.push(format!("sleep/check loop: {}", trunc(command)));
         }
         let mut answer = Answer::pass();
+        if let Some(run) = open_run.filter(|_| !call.excluded(CHECK_ID, &call.cwd)) {
+            answer.refusal = run_asks::ask(&mut state, &run);
+        }
         for what in events {
             let offences = state["offences"].as_i64().unwrap_or(0) + 1;
             state["offences"] = offences.into();
