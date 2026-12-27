@@ -12,11 +12,15 @@ use stop_fixture::{assistant, costs_little, jsonl, user};
 
 /// Outputs are compared before files; the listing is kept in a file named after the fixture folder, which names its side.
 fn agreed(rows: &[serde_json::Value]) -> i32 {
+    agreed_on(rows, landed)
+}
+
+fn agreed_on(rows: &[serde_json::Value], seed: impl Fn(&Side)) -> i32 {
     let report = hook_parity::compare(
         CHECK,
         |side| {
             side.write("t.jsonl", &jsonl(rows));
-            landed(side);
+            seed(side);
         },
         |side| json!({ "hook_event_name": "Stop", "session_id": "parity", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir) }),
     );
@@ -53,6 +57,23 @@ fn committed(side: &Side, date: &str) {
 fn a_landing_is_reported_as_the_javascript_reports_it() {
     assert_eq!(agreed(&[user("go"), assistant("The counter works.")]), 2);
     assert_eq!(agreed(&[user("go"), assistant("Landed. UAT: run the counter and read it.")]), 0);
+}
+
+/// A stop on a turn that committed nothing, the prompt-time notice having listed a commit for this session.
+fn after_a_notice(reply: &str) -> i32 {
+    agreed_on(&[user("go"), assistant(reply)], |side| {
+        side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+        stop_fixture::hydrate(side, &side.repo);
+        let turns = kit_store::turn_state::TurnStore { dir: format!("{}/state", side.dir), uid: None, dry_run: false };
+        turns.write(&side.repo, &json!({ "listed": ["0123456789abcdef0123456789abcdef01234567"] }), "landed-notice-parity");
+    })
+}
+
+#[test]
+fn a_commit_the_notice_listed_is_named_by_some_reply() {
+    assert_eq!(after_a_notice("The helper finished."), 2);
+    assert_eq!(after_a_notice("The helper's work is in as 0123456."), 0);
+    assert_eq!(after_a_notice("The helper finished. [no-alert: not his work]"), 0);
 }
 
 #[test]

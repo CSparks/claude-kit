@@ -25,6 +25,7 @@
 import { existsSync } from 'node:fs';
 import { parseTranscript } from './lib/turn-transcript.mjs';
 import { namedInReply, unannouncedIn } from './lib/announced-landings.mjs';
+import { missedListed } from './lib/listed-unnamed.mjs';
 import { triageFooter } from './lib/block-triage.mjs';
 import { LAND_SLOT, isPushed, landedThisTurn } from './lib/landed-commits.mjs';
 import { FILL_LINE, commitLine } from './lib/receipt-lines.mjs';
@@ -87,30 +88,39 @@ async function main() {
   const { turnStartMs, lastAssistant } = parseTranscript(tx);
   if (!turnStartMs) process.exit(0);
 
+  const reply = closingReply(p, lastAssistant);
+  const listed = missedListed(root, p.session_id, tx, reply);
+  const alert = turnAlert(root, tx, turnStartMs, reply) + listed.alert;
+  if (!alert) process.exit(0);
+  listed.record();
+  process.stderr.write(alert + triageFooter());
+  process.exit(2); // block-once (rigid) — the same ratchet as request-gate / flush
+}
+
+// The alert on what was committed this turn; '' when there is nothing to hold the stop for.
+function turnAlert(root, tx, turnStartMs, reply) {
   const landed = unannouncedIn(tx, landedThisTurn(root, turnStartMs));
-  if (!landed.length) process.exit(0); // nothing landed, or every landing already named by sha — silent
+  if (!landed.length) return ''; // nothing landed, or every landing already named by sha — silent
 
   const head = git(['-C', root, 'rev-parse', 'HEAD']).trim();
   const pushed = isPushed(root);
   // Dedup: the SAME (head, pushed) landing alerts once. A later turn that pushes the same head
   // flips `pushed` false→true, which is a NEW state → a fresh "now pushed/building" alert.
-  if (alreadyAlerted(root, head, pushed)) process.exit(0);
+  if (alreadyAlerted(root, head, pushed)) return '';
 
   // Satisfied only when the reply BOTH announces the landing AND says what can be tested
   // (KIT-T099 — the maintainer must always know what can be tested). Either missing → nag once.
-  const reply = closingReply(p, lastAssistant);
   const hasLanding = LANDED_RECEIPT.test(reply) || namedInReply(landed, reply).length > 0;
   const hasTest = TEST_RECEIPT.test(reply) || UAT_LINE.test(reply);
   const listing = { listed: landed.map((c) => c.sha), turnStartMs, at: Date.now() };
   const openBugs = unwaivedBugs(root, landed, reply);
   if (hasLanding && hasTest && !openBugs.length) {
     recordAlerted(root, head, pushed, listing);
-    process.exit(0);
+    return '';
   }
 
   if (!openBugs.length || !hasLanding || !hasTest) recordAlerted(root, head, pushed, listing);
-  process.stderr.write(renderAlert(root, landed, pushed, hasLanding, hasTest, openBugs) + triageFooter());
-  process.exit(2); // block-once (rigid) — the same ratchet as request-gate / flush
+  return renderAlert(root, landed, pushed, hasLanding, hasTest, openBugs);
 }
 
 // Open crash or high bugs whose ticket text names a source file this landing changed (KIT-T1759) that the reply neither waives nor

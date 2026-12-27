@@ -4,6 +4,7 @@
 mod bugs;
 mod evidence;
 mod handoff;
+mod listed;
 
 use std::sync::LazyLock;
 
@@ -19,10 +20,12 @@ use kit_base::jstext;
 use kit_store::block_triage::triage_footer;
 use kit_store::cache::{say_once, Unavailable};
 use kit_store::git_state::remote_web_url;
+use kit_store::transcript::Digest;
 use regex::Regex;
 use serde_json::json;
 
 use bugs::{open_bugs, OpenBug};
+use listed::missed_listed;
 
 pub const CHECK: &dyn Check = &LandAlert;
 
@@ -155,33 +158,50 @@ impl Check for LandAlert {
         let Some(digest) = digest(call) else { return Ok(Answer::pass()) };
         let turn = turn_start_of(&digest);
         let root = call.root();
-        if turn.turn_start_ms == 0 || call.head().is_empty() || !reflog::may_have_committed(&root, turn.turn_start_ms - TURN_SKEW_MS) {
-            return Ok(Answer::pass());
-        }
-        let landed = unannounced(landed_this_turn(&root, turn.turn_start_ms, &call.env), digest.shas_named_before());
-        if landed.is_empty() {
-            return Ok(Answer::pass());
-        }
-        let head = call.head();
-        let pushed = is_pushed(&root, &call.env);
-        let turns = turn_store(call);
-        let marker = format!("{head}:{}", if pushed { "pushed" } else { "local" });
-        if turns.read(&root, LAND_SLOT).is_some_and(|state| state["alerted"] == marker.as_str()) {
+        if turn.turn_start_ms == 0 {
             return Ok(Answer::pass());
         }
         let carried = field(call, "last_assistant_message");
         let reply = if jstext::trim(carried).is_empty() { turn.last_assistant.clone().unwrap_or_default() } else { carried.to_string() };
-        let has_landing = says(&LANDED_RECEIPT, &reply) || !named_in_reply(landed.clone(), &reply).is_empty();
-        let has_test = says(&TEST_RECEIPT, &reply) || has_uat_line(&reply);
+        let listed = missed_listed(call, &root, digest.shas_named_before(), &reply);
+        let mut answer = turn_alert(call, &digest, &root, turn.turn_start_ms, &reply)?;
+        if listed.alert.is_empty() || call.time_is_up() {
+            return Ok(answer);
+        }
+        listed.record(call, &root);
+        let footer = triage_footer(&call.transcript());
+        let turns_text = answer.refusal.take().map_or_else(String::new, |text| text.strip_suffix(&footer).map_or_else(|| text.clone(), str::to_string));
+        Ok(Answer { refusal: Some(format!("{turns_text}{}{footer}", listed.alert)), ..answer })
+    }
+}
+
+/// The alert on what was committed this turn.
+fn turn_alert(call: &Call, digest: &Digest, root: &str, turn_start_ms: i64, reply: &str) -> Verdict {
+    if call.head().is_empty() || !reflog::may_have_committed(root, turn_start_ms - TURN_SKEW_MS) {
+        return Ok(Answer::pass());
+    }
+    let landed = unannounced(landed_this_turn(root, turn_start_ms, &call.env), digest.shas_named_before());
+    if landed.is_empty() {
+        return Ok(Answer::pass());
+    }
+    let head = call.head();
+        let pushed = is_pushed(root, &call.env);
+        let turns = turn_store(call);
+        let marker = format!("{head}:{}", if pushed { "pushed" } else { "local" });
+        if turns.read(root, LAND_SLOT).is_some_and(|state| state["alerted"] == marker.as_str()) {
+            return Ok(Answer::pass());
+        }
+        let has_landing = says(&LANDED_RECEIPT, reply) || !named_in_reply(landed.clone(), reply).is_empty();
+        let has_test = says(&TEST_RECEIPT, reply) || has_uat_line(reply);
         // The alert still goes out when the bugs cannot be looked up, and says so once.
-        let found = unwaived(call, &root, &landed, &reply);
+        let found = unwaived(call, root, &landed, reply);
         let looked = found.is_ok();
         let (bugs, unchecked) = match found {
             Ok(bugs) => (bugs, None),
             Err(why) => (Vec::new(), say_once(&call.env, field(call, "session_id"), &why)),
         };
         let listed: Vec<&str> = landed.iter().map(|c| c.sha.as_str()).collect();
-        let listing = json!({ "alerted": marker, "listed": listed, "turnStartMs": turn.turn_start_ms, "at": call.clock.now_ms });
+        let listing = json!({ "alerted": marker, "listed": listed, "turnStartMs": turn_start_ms, "at": call.clock.now_ms });
         let satisfied = has_landing && has_test && bugs.is_empty();
         // Nothing is recorded as alerted once the alert can no longer arrive.
         if call.time_is_up() {
@@ -190,13 +210,12 @@ impl Check for LandAlert {
         // A good reply is not the end of it while the bugs were not looked up: the next stop on this landing looks again.
         let settled = if satisfied { looked } else { bugs.is_empty() || !has_landing || !has_test };
         if settled {
-            turns.write(&root, &listing, LAND_SLOT);
+            turns.write(root, &listing, LAND_SLOT);
         }
         let said = unchecked.unwrap_or_default();
         if satisfied {
             return Ok(Answer::pass().note(&said));
         }
-        let alert = Alert { root: &root, landed: &landed, pushed, has_landing, has_test, bugs: &bugs };
+        let alert = Alert { root, landed: &landed, pushed, has_landing, has_test, bugs: &bugs };
         Ok(Answer::refuse(format!("{}{}", render(call, &alert), triage_footer(&call.transcript()))).note(&said))
-    }
 }
