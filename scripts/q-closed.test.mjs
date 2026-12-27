@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 import { codeVerbRows } from './code-index-query.mjs';
 import { linesRows } from './q-lines.mjs';
+import { entryTest } from './q-closed.mjs';
 import { closedPaths } from '../hooks/lib/config.mjs';
 
 let pass = 0;
@@ -100,6 +101,22 @@ await test('q lines refuses a closed file, on disk and at a revision, and prints
 await test('no declared list: the switch refuses rather than searching everything', async () => {
   refused(await answer('code', ['sharedname', '--clean-room'], bare));
   refused(linesRows(['vendor/closed/voice.cpp', '--clean-room'], bare).map((r) => r.text).join('\n'));
+});
+
+await test('a glob entry closes a path with a leading slash (POSIX)', () => {
+  assert.ok(entryTest('/r/src/**/*.h')('/r/src/dsp/one.h'));
+  assert.ok(entryTest('/r/src/*')('/r/src/dsp/one.h'));
+  assert.ok(!entryTest('/r/src/**/*.h')('/r/src/open.cpp'));
+});
+
+await test('the q command line itself takes the switch for code and lines', () => {
+  const q = join(import.meta.dirname, 'q.mjs');
+  for (const args of [['code', 'sharedname', '--clean-room'], ['lines', 'vendor/closed/voice.cpp', '--clean-room']]) {
+    const run = spawnSync(process.execPath, [q, ...args], { cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, CLAUDE_KIT_Q_SERVER: 'off' } });
+    const out = run.stdout + run.stderr;
+    shut(out);
+    assert.match(out, /clean room:/);
+  }
 });
 
 await test('without the switch the answer is unchanged', async () => {

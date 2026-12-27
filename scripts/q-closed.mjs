@@ -31,11 +31,12 @@ function canonical(path) {
 }
 
 // An entry closes the path it names and everything under it.
-function entryTest(entry) {
+export function entryTest(entry) {
   const glob = GLOB.test(entry) ? globToRegExp(process.platform === 'win32' ? entry.toLowerCase() : entry) : null;
   return (path) => {
     for (let at = path; at; at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) {
-      if (glob ? glob.test(at) : at === entry) return true;
+      // globToRegExp drops a pattern's leading slash, so the path is matched without its own.
+      if (glob ? glob.test(at.replace(/^\//, '')) : at === entry) return true;
     }
     return false;
   };
