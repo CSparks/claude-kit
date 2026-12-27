@@ -143,19 +143,21 @@ pub fn pending(root: &str, turn_start_ms: i64, env: &Env, memo: &mut Value, name
     out
 }
 
-/// The notice for the commits not listed before; `None` when there is none.
+/// The notice, when there is a commit not listed before; it lists every commit still unnamed, so the newest one is the
+/// whole list and none hangs on an earlier notice.
 pub fn notice(pending: &[Pending], listed: &[&str]) -> Option<String> {
-    let fresh: Vec<&Pending> = pending.iter().filter(|c| !listed.contains(&c.sha.as_str())).collect();
-    if fresh.is_empty() {
+    if pending.iter().all(|c| listed.contains(&c.sha.as_str())) {
         return None;
     }
+    let short = |c: &Pending| c.sha.get(..SHORT_SHA).unwrap_or(&c.sha).to_string();
     let leads = UAT_LEADS.iter().map(|lead| format!("\"{lead}:\"")).collect::<Vec<_>>().join(", ");
     let mut lines = vec![format!(
         "LANDED SINCE LAST REPLY: name each sha in your reply (the Stop landing alert asks for them; 7 hex characters suffice) and give a line led by {leads} with the step after it, or [no-test: <reason>]:"
     )];
-    lines.extend(fresh.iter().take(MAX_LISTED).map(|c| format!("  {} {} {}", c.repo, c.sha.get(..SHORT_SHA).unwrap_or(&c.sha), c.subject)));
-    if fresh.len() > MAX_LISTED {
-        lines.push(format!("  +{} more (t receipt lists them)", fresh.len() - MAX_LISTED));
+    lines.extend(pending.iter().take(MAX_LISTED).map(|c| format!("  {} {} {}", c.repo, short(c), c.subject)));
+    if pending.len() > MAX_LISTED {
+        let rest = pending[MAX_LISTED..].iter().map(short).collect::<Vec<_>>().join(", ");
+        lines.push(format!("  +{} more: {rest} (t receipt lists them)", pending.len() - MAX_LISTED));
     }
     Some(lines.join("\n"))
 }
