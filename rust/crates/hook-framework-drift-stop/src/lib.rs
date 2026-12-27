@@ -1,7 +1,7 @@
 //! Stop (hooks/framework-drift-stop.mjs): a session that wrote framework files which are not on the framework's main, or
 //! moved a submodule pin it has not committed, is held once per distinct set of that work. Git runs only for a checkout
 //! or submodule the session wrote into. Work one of the session's agents still has in hand is listed and holds nothing
-//! (KIT-T2330).
+//! (KIT-T2330), nor does the pin of a submodule one of them still runs in (KIT-D235).
 
 mod in_progress;
 mod landed;
@@ -171,10 +171,21 @@ impl Check for FrameworkDriftStop {
         }
         let mut agents = Agents::new(transcript, &project_root(field(call, "cwd")), call.clock.now_ms);
         let list = unfinished(call, &written, &mut agents);
+        let mut deferred = String::new();
+        let moved: Vec<_> = moved
+            .into_iter()
+            .filter(|pin| match agents.running_in(&written, &pin.folder) {
+                Some(agent) => {
+                    deferred += &format!("  submodule {}: its moved pin waits for {agent}, still at work there\n", pin.path);
+                    false
+                }
+                None => true,
+            })
+            .collect();
         let framework = lines(&list).join("\n");
         let said: Vec<String> = [(!framework.is_empty()).then(|| message(&framework)), pins::message(&moved)].into_iter().flatten().collect();
         let found = said.join("\n");
-        let in_hand: String = in_hand_lines(&list).iter().map(|line| format!("{line}\n")).collect();
+        let in_hand: String = in_hand_lines(&list).iter().map(|line| format!("{line}\n")).collect::<String>() + &deferred;
         // Not recorded as held once the block can no longer arrive; work in hand is never recorded, so it holds the
         // first stop after its agent ends.
         if found.is_empty()

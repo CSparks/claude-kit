@@ -14,7 +14,9 @@ use tree_changes::turns_of;
 const SHORT_SHA: usize = 8;
 
 pub struct MovedPin {
-    path: String,
+    pub path: String,
+    /// The submodule's own folder.
+    pub folder: String,
     recorded: String,
     head: String,
 }
@@ -36,9 +38,10 @@ pub fn moved_pins(call: &Call) -> Vec<MovedPin> {
     touched
         .into_iter()
         .filter_map(|path| {
-            let head = repo_fs::head_commit(&jspath::join(Style::native(), &[&root, &path]));
+            let folder = jspath::join(Style::native(), &[&root, &path]);
+            let head = repo_fs::head_commit(&folder);
             let recorded = tree_pin(&root, "HEAD", &path, &call.env);
-            (!head.is_empty() && !recorded.is_empty() && head != recorded).then_some(MovedPin { path, recorded, head })
+            (!head.is_empty() && !recorded.is_empty() && head != recorded).then_some(MovedPin { path, folder, recorded, head })
         })
         .collect()
 }

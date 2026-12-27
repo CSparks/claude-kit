@@ -2,7 +2,7 @@
 //! now or ended with a build it named still queued or running. Such work is listed and does not hold the stop; whatever
 //! cannot be shown to be in hand does (KIT-T2330).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::time::UNIX_EPOCH;
@@ -17,7 +17,7 @@ use kit_store::tickets::agent_roster::{read_agents, AGENT_ROSTER_TAIL};
 use serde_json::Value;
 
 use crate::own_runs::Runs;
-use crate::writes::{Written, MAIN_THREAD};
+use crate::writes::{normal_path, Writes, Written, MAIN_THREAD};
 
 /// A transcript silent this long is of no running agent.
 const RUNNING_IDLE_MS: i64 = 90 * 60 * 1000;
@@ -95,12 +95,23 @@ impl Agents {
         }
         let file = jspath::join(Style::native(), &[&self.subagents, &format!("agent-{agent}.jsonl")]);
         let idle = self.idle_ms(&file);
-        let works = !self.is_held(agent) && idle.is_some_and(|idle| {
-            let running = idle <= RUNNING_IDLE_MS && !self.cut_off(agent) && !has_ended(&file);
-            running || (idle <= PENDING_MS && self.awaits_a_build(&file, checkout))
-        });
+        let works = !self.is_held(agent) && idle.is_some_and(|idle| self.is_running(agent) || (idle <= PENDING_MS && self.awaits_a_build(&file, checkout)));
         self.known.insert(agent.to_string(), works);
         works
+    }
+
+    /// The agent's turn is under way: not over, not cut off and not silent too long.
+    fn is_running(&mut self, agent: &str) -> bool {
+        let file = jspath::join(Style::native(), &[&self.subagents, &format!("agent-{agent}.jsonl")]);
+        self.idle_ms(&file).is_some_and(|idle| idle <= RUNNING_IDLE_MS) && !self.cut_off(agent) && !has_ended(&file)
+    }
+
+    /// An agent that wrote a file under `folder` and whose turn is under way.
+    pub fn running_in(&mut self, written: &Writes, folder: &str) -> Option<String> {
+        let below = format!("{}/", normal_path(folder));
+        let here = written.iter().filter(|(file, _)| file.starts_with(&below));
+        let writers: BTreeSet<&String> = here.flat_map(|(_, write)| &write.writers).filter(|agent| *agent != MAIN_THREAD).collect();
+        writers.into_iter().find(|agent| self.is_running(agent)).map(|agent| agent.chars().take(ID_SHOWN).collect())
     }
 
     fn cut_off(&mut self, agent: &str) -> bool {
