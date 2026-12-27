@@ -22,11 +22,12 @@
 // every source file whose content differs from the target folder's last build a fresh mtime (content-align.mjs, KIT-T2134), so
 // cargo never links a binary built from other source: cargo frees a crate by mtime alone. A build whose drive is under its
 // free-space floor is not started, one that would fill the drive is stopped, and each build's output is measured after it
-// (build-sweep/shim-gate.mjs, KIT-T2267).
+// (build-sweep/shim-gate.mjs, KIT-T2267). A build of test files or examples first compiles those of the queued builds that differ
+// from it in nothing else (merge-queued.mjs; CLAUDE_KIT_BUILD_MERGE=off or "merge": "off" in the budget config ends that).
 
 import { spawn } from 'node:child_process';
 import { availableParallelism, constants, getPriority, setPriority } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
@@ -36,7 +37,9 @@ import { classify } from './build-classify.mjs';
 import { killTree } from './children.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
-import { freeCores, limits, snapshot } from './build-slot-store.mjs';
+import { freeCores, limits, liveTicketRecords, queueDir, snapshot } from './build-slot-store.mjs';
+import { parkedOn } from './build-window-gate.mjs';
+import { markServed, mergeMode, mergeRequest, mergedCall, notServed, runMerged } from './merge-queued.mjs';
 import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
 import { PHASE_POLL_MS, phaseWatch } from './build-phase.mjs';
 import { HELD_ENV, heldEnv } from './build-env.mjs';
@@ -115,6 +118,26 @@ const storageGate = () => import('../build-sweep/shim-gate.mjs').catch((e) => {
   return NO_STORAGE_GATE;
 });
 
+// The merged compile ahead of this build's own command (merge-queued.mjs) -> why the build must not go on, or ''. A fault of
+// this extra step is said and the build goes on without it.
+async function compileForQueued({ merge, targetDir, slot, targets, launch, full }) {
+  try {
+    const waiting = liveTicketRecords(queueDir());
+    const call = mergedCall(merge, notServed(targetDir, waiting).filter((t) => !parkedOn(t)));
+    if (!call) return '';
+    markServed(targetDir, call.names, waiting);
+    const logFile = join(targetDir, 'broker', 'merged-build.log');
+    process.stderr.write(`[build-merge] this build first compiles ${call.targets.tests.length + call.targets.examples.length} test files and examples, its own and those of ${call.names.length} queued build(s) of the same package, into ${logFile}; then it runs as written\n`);
+    slot.update({ targets: call.targets });
+    let why = 'stopped while it compiled for the queued builds';
+    const watch = () => { const reason = full(); if (reason) why = reason; return Boolean(reason); };
+    return await runMerged({ call, launch, logFile, watch }) === 'stopped' ? why : '';
+  } catch (e) {
+    process.stderr.write(`[build-merge] nothing was compiled for the queued builds: ${e.message}\n`);
+    return '';
+  } finally { slot.update({ targets }); }
+}
+
 async function runGated(real, tool, args, verdict, cwd) {
   const asked = requestedJobs(args) ?? (Number(process.env.CARGO_BUILD_JOBS) || cargoConfigJobs(cwd) || availableParallelism());
   const maxWaitMs = (Number(process.env.CLAUDE_KIT_BUILD_MAX_WAIT_S) || DEFAULT_MAX_WAIT_S) * 1000;
@@ -141,7 +164,8 @@ async function runGated(real, tool, args, verdict, cwd) {
   };
   const writer = process.env[WRITER_ENV] || '';
   const targets = targetSelection(args);
-  const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, kind: kindOf(verdict), ...(targets ? { targets } : {}) };
+  const merge = tool === 'cargo' ? mergeRequest(args, { cwd, env: process.env, targetDir }) : null;
+  const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, kind: kindOf(verdict), ...(targets ? { targets } : {}), ...(merge ? { merge } : {}) };
   const onParked = (w) => {
     process.stderr.write(`[build-budget] holding the start up to ${START_WAIT_S}s: ${w.writer || 'another writer'} has an edit to ${w.file} under way, to land first (one begun from now on does not hold this build); the queue goes on without this build meanwhile\n`);
   };
@@ -165,6 +189,16 @@ async function runGated(real, tool, args, verdict, cwd) {
   // its own runner) could not be put back, so only the started process is lowered, once it is running.
   const restores = verdict.runs && runArgs !== clamped;
   const lateOnly = verdict.runs && !restores && process.platform === 'win32';
+  const space = storage.whileBuilding(output);
+  if (merge && mergeMode() === 'on' && widthMode() !== 'full') {
+    const launch = (mergedArgs, to) => startAt(level, real, mergedArgs, { ...env, CARGO_TARGET_DIR: targetDir }, to);
+    const stopped = await compileForQueued({ merge, targetDir, slot, targets, launch, full: () => space.poll() });
+    if (stopped) {
+      slot.release();
+      process.stderr.write(`${notBuiltLine(stopped)}\n`);
+      return EXIT_NOT_STARTED;
+    }
+  }
   if (restores) env[PROGRAM_PRIORITY_ENV] = String(getPriority());
   const stdio = ['inherit', 'inherit', verdict.runs || verdict.tests ? 'pipe' : 'inherit'];
   const child = lateOnly ? start(real, runArgs, env, stdio) : startAt(level, real, runArgs, env, stdio);
@@ -181,7 +215,6 @@ async function runGated(real, tool, args, verdict, cwd) {
   }
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
   const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: freeCores });
-  const space = storage.whileBuilding(output);
   const watching = setInterval(() => {
     phase.poll();
     const full = building && space.poll();
