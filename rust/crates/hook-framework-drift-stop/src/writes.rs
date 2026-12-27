@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
@@ -35,8 +36,23 @@ pub fn normal_path(path: &str) -> String {
     jspath::resolve(Style::native(), "", &[path]).replace('\\', "/").to_lowercase()
 }
 
+/// The text an `Edit` of one place took out and put in, as hashes: a pair that reads back the other way undoes it.
+type Swap = (u64, u64);
+
+fn swap_of(name: &str, input: &Value) -> Option<Swap> {
+    let hash = |key: &str| {
+        let mut hasher = DefaultHasher::new();
+        input[key].as_str().map(|text| {
+            text.hash(&mut hasher);
+            hasher.finish()
+        })
+    };
+    let one_place = name == "Edit" && input["replace_all"] != true;
+    one_place.then(|| Some((hash("old_string")?, hash("new_string")?))).flatten()
+}
+
 /// Each written path of a transcript line with what was put there, "" when the record does not say.
-fn writes_of(line: &str) -> (Option<i64>, Vec<(String, String)>) {
+fn writes_of(line: &str) -> (Option<i64>, Vec<(String, String, Option<Swap>)>) {
     let none = (None, Vec::new());
     if !line.contains("\"file_path\"") && !line.contains("\"notebook_path\"") {
         return none;
@@ -57,7 +73,8 @@ fn writes_of(line: &str) -> (Option<i64>, Vec<(String, String)>) {
         // A path on another host is never looked at: asking about it would contact that host.
         let file = normal_path(path);
         if is_local(&file, Style::native()) {
-            found.push((file, text.unwrap_or("").to_string()));
+            let swap = swap_of(block["name"].as_str().unwrap_or(""), input);
+            found.push((file, text.unwrap_or("").to_string(), swap));
         }
     }
     (entry["timestamp"].as_str().and_then(|at| date_parse(at, 0)), found)
@@ -73,7 +90,7 @@ impl Written {
             let mut line = Vec::new();
             BufReader::new(open).read_until(b'\n', &mut line).ok()?;
             let (_, writes) = writes_of(&String::from_utf8_lossy(&line));
-            writes.into_iter().rev().find(|(written, _)| written == path).map(|(_, text)| text)
+            writes.into_iter().rev().find(|(written, ..)| written == path).map(|(_, text, _)| text)
         };
         read().unwrap_or_default()
     }
@@ -94,10 +111,42 @@ fn take(into: &mut Writes, path: String, write: Written) {
     }
 }
 
-/// How far a file was read, and the writes found up to there.
-type Kept = (Tail, Arc<Writes>);
+/// One write of a path, and what the path held before it.
+#[derive(Clone)]
+struct Step {
+    swap: Option<Swap>,
+    before: Option<Written>,
+}
 
-fn file_writes(file: &str) -> Arc<Writes> {
+/// The writes of one transcript that still stand, and the steps that led to them.
+#[derive(Clone, Default)]
+struct Ledger {
+    standing: Writes,
+    steps: HashMap<String, Vec<Step>>,
+}
+
+impl Ledger {
+    /// An edit that undoes the path's last one leaves it as if neither was made: a writer who took its own line out
+    /// again changed nothing.
+    fn note(&mut self, path: String, swap: Option<Swap>, write: Written) {
+        let steps = self.steps.entry(path.clone()).or_default();
+        let undone = swap.zip(steps.last().and_then(|step| step.swap)).is_some_and(|(now, last)| now == (last.1, last.0));
+        if !undone {
+            steps.push(Step { swap, before: self.standing.get(&path).cloned() });
+            take(&mut self.standing, path, write);
+            return;
+        }
+        match steps.pop().and_then(|step| step.before) {
+            Some(before) => self.standing.insert(path, before),
+            None => self.standing.remove(&path),
+        };
+    }
+}
+
+/// How far a file was read, and the writes found up to there.
+type Kept = (Tail, Arc<Ledger>);
+
+fn file_writes(file: &str) -> Arc<Ledger> {
     static KEPT: LazyLock<Mutex<HashMap<String, Kept>>> = LazyLock::new(Mutex::default);
     let lock = || KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut tail, mut writes) = lock().get(file).cloned().unwrap_or_default();
@@ -113,9 +162,9 @@ fn file_writes(file: &str) -> Arc<Writes> {
     let mut offset = added.from;
     for line in added.bytes.split_inclusive(|&b| b == b'\n') {
         let (at_ms, written) = writes_of(&String::from_utf8_lossy(line));
-        for (path, text) in written {
+        for (path, text, swap) in written {
             let record = (!text.is_empty()).then(|| (name.clone(), offset));
-            take(found, path, Written { at_ms, record, ..Written::default() });
+            found.note(path, swap, Written { at_ms, record, ..Written::default() });
         }
         offset += line.len() as u64;
     }
@@ -143,7 +192,7 @@ mod tests {
     #[test]
     fn a_network_path_is_no_written_file() {
         for path in ["//host/share/x.rs", "\\\\\\\\host\\\\share\\\\x.rs"] {
-            assert_eq!(writes_of(&line(path)).1, Vec::<(String, String)>::new(), "{path}");
+            assert!(writes_of(&line(path)).1.is_empty(), "{path}");
         }
         assert_eq!(writes_of(&line(&format!("{DRIVE}/a/one.rs"))).1.len(), 1);
     }
@@ -153,10 +202,25 @@ mod tests {
         let temp = TempDir::new("drift-writes");
         let [one, two, three] = ["one", "two", "three"].map(|name| format!("{DRIVE}/a/{name}.rs"));
         let file = temp.write("t.jsonl", &line(&one));
-        let written = |name: &str| file_writes(&file).contains_key(&normal_path(name));
+        let written = |name: &str| file_writes(&file).standing.contains_key(&normal_path(name));
         assert!(written(&one));
         temp.write("t.jsonl", &(line(&two) + &line(&three)));
         assert!(written(&two) && written(&three) && !written(&one));
+    }
+
+    fn swap(path: &str, old: &str, new: &str) -> String {
+        format!("{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"name\":\"Edit\",\"input\":{{\"file_path\":\"{path}\",\"old_string\":\"{old}\",\"new_string\":\"{new}\"}}}}]}}}}\n")
+    }
+
+    #[test]
+    fn an_edit_taken_back_leaves_no_write_and_an_earlier_one_stands() {
+        let temp = TempDir::new("drift-taken-back");
+        let [undone, kept] = ["undone", "kept"].map(|name| format!("{DRIVE}/a/{name}.rs"));
+        let text = swap(&undone, "a", "ab") + &swap(&kept, "x", "y") + &swap(&kept, "c", "cd") + &swap(&undone, "ab", "a") + &swap(&kept, "cd", "c");
+        let file = temp.write("t.jsonl", &text);
+        let standing = &file_writes(&file).standing;
+        assert!(!standing.contains_key(&normal_path(&undone)));
+        assert!(standing.contains_key(&normal_path(&kept)));
     }
 }
 
@@ -175,7 +239,7 @@ pub fn session_writes(transcript: &str) -> Writes {
         let name = file.rsplit(['/', '\\']).next().unwrap_or("");
         let agent = name.strip_prefix("agent-").and_then(|n| n.strip_suffix(".jsonl"));
         let writer = if at == 0 { MAIN_THREAD } else { agent.unwrap_or(MAIN_THREAD) };
-        for (path, write) in file_writes(file).iter() {
+        for (path, write) in file_writes(file).standing.iter() {
             writers.entry(path.clone()).or_default().insert(writer.to_string());
             take(&mut latest, path.clone(), write.clone());
         }
