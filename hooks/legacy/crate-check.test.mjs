@@ -140,6 +140,10 @@ const { packageCrates, readBroken } = await import('../lib/broken-crates.mjs');
 const REL_B = 'crates/b/src/lib.rs';
 const WARNED_B = `warning: unused variable: \`y\`\n --> ${REL_B}:1:5\n  |\nerror[E0425]: cannot find value \`x\`\n --> ${REL}:1:15\n  |\nerror: could not compile \`a\` (lib) due to 1 previous error`;
 expect('KIT-T1672: errorFiles names an error site, never a warning\'s', errorFiles(WARNED_B, tree).map((f) => f.replace(/\\/g, '/')).join() === `${tree.replace(/\\/g, '/')}/${REL}` ? 1 : 0, 1);
+const PRIVATE = `error[E0603]: function \`f\` is private\n --> ${REL}:1:15\n  |\n`;
+const NOTE = `note: the function \`f\` is defined here\n --> ${REL_B}:1:5\n`;
+expect('KIT-T2445: errorFiles names the first site of an error, never its note\'s, with the note\'s own line filtered out or not',
+  [PRIVATE + NOTE, `${PRIVATE} --> ${REL_B}:1:5\n`].every((text) => errorFiles(text, tree).map((f) => f.replace(/\\/g, '/')).join() === `${tree.replace(/\\/g, '/')}/${REL}`) ? 1 : 0, 1);
 const DIED = 'error: could not compile `vello_cpu` (lib)\n\nCaused by:\n  process didn\'t exit successfully: `rustc --crate-name vello_cpu` (exit code: 0xc0000409)';
 expect('KIT-T1672: a bare could-not-compile (a compiler that died) names no package; one due to its errors does',
   packageCrates(DIED.replace('vello_cpu', 'a'), [crate]).length === 0 && packageCrates('error: could not compile `a` (lib test) due to 2 previous errors', [crate]).length === 1 ? 1 : 0, 1);

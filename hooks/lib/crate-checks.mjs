@@ -5,8 +5,8 @@
 //
 //   crateCheckArgs(command)                    -> ['check', '-p', 'x'] for a `cargo check|build|clippy` line, or null
 //   outcomeOf(output)                          -> { failed }  from cargo's text: an `error` line, `could not compile`
-//   errorFiles(output, cwd)                    -> absolute paths of the files named by the `--> path:line:col` lines of error
-//                                                 diagnostics (never a warning's) or, in the short format, `path:line:col: error` lines
+//   errorFiles(output, cwd)                    -> absolute paths of the files named by the first `--> path:line:col` line of each
+//                                                 error diagnostic (never a warning's or a note's) or, in the short format, `path:line:col: error` lines
 //   recordCheck(root, { writer, ok, scope, failed?, unfinished?, ts }) / readChecks(root)   the append-only record of checks:
 //     written under the outermost superproject of `root`, read from every root that can hold one (check-roots.mjs, KIT-T1722)
 //   wasKilled(output)                          -> true when the output shows a process ended by a signal or a timeout (exit 124/137/143)
@@ -42,6 +42,7 @@ const NO_RUN = '--no-run';
 const FAILED = /\berror(?:\[E\d+\])?:|could not compile|aborting due to/;
 const COMPILE_FAILED = /\berror\[E\d+\]:|could not compile|aborting due to/;
 const DIAGNOSTIC_HEADER = /^\s*(error|warning)(?:\[[A-Z]\d+\])?:/i;
+const DIAGNOSTIC_NOTE = /^\s*(?:note|help):/;
 const ARROW_SITE = /^\s*-->\s+(\S+?):\d+:\d+/;
 const SHORT_ERROR_SITE = /^(\S+?):\d+:\d+:\s+error/;
 const REDIRECT = /^\d*>/;
@@ -87,16 +88,17 @@ export const crateCheckArgs = (command) => cargoCompile(command)?.args ?? null;
 
 export const outcomeOf = (output, { compileOnly = false } = {}) => ({ failed: (compileOnly ? COMPILE_FAILED : FAILED).test(String(output || '')) });
 
-// The `--> path:line:col` sites of error diagnostics only: a warning's site, or any line after a warning header, names no failure
-// (KIT-T1672). The short message format names its kind on the site line itself.
+// The first `--> path:line:col` of each error diagnostic: a warning's site names no failure (KIT-T1672), nor does one under an
+// error's notes, which may point into a crate that compiles. The short message format names its kind on the site line itself.
 function errorSites(output) {
   const sites = [];
   let kind = '';
   for (const line of String(output || '').split(/\r?\n/)) {
     const header = DIAGNOSTIC_HEADER.exec(line);
     if (header) kind = header[1].toLowerCase();
-    const arrow = ARROW_SITE.exec(line);
-    if (arrow && kind === 'error') sites.push(arrow[1]);
+    else if (DIAGNOSTIC_NOTE.test(line)) kind = '';
+    const arrow = kind === 'error' ? ARROW_SITE.exec(line) : null;
+    if (arrow) { sites.push(arrow[1]); kind = ''; }
     const short = SHORT_ERROR_SITE.exec(line);
     if (short) sites.push(short[1]);
   }

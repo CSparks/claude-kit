@@ -76,17 +76,21 @@ pub fn outcome_failed(output: &str, compile_only: bool) -> bool {
     }
 }
 
-/// The `--> path:line:col` sites of error diagnostics only, and the sites of the short format's error lines.
+/// The first `--> path:line:col` of each error diagnostic, never one under its notes, which may point into a crate that
+/// compiles; and the sites of the short format's error lines.
 fn error_sites(output: &str) -> Vec<String> {
     let mut sites = Vec::new();
     let mut in_error = false;
     for line in lazy!(r"\r?\n").split(output) {
         if let Some(header) = lazy!(r"^{S}*((?i-u:error|warning))(?:\[(?i-u:[A-Z])[0-9]+\])?:").captures(line) {
             in_error = header[1].eq_ignore_ascii_case("error");
+        } else if lazy!(r"^{S}*(?:note|help):").is_match(line) {
+            in_error = false;
         }
         if in_error {
             if let Some(arrow) = lazy!(r"^{S}*-->{S}+({NS}+?):[0-9]+:[0-9]+").captures(line) {
                 sites.push(arrow[1].to_string());
+                in_error = false;
             }
         }
         if let Some(short) = lazy!(r"^({NS}+?):[0-9]+:[0-9]+:{S}+error").captures(line) {

@@ -36,6 +36,13 @@ fn output_is_read_for_failure_sites_and_kills() {
     let found = error_files(output, &temp.path(""));
     assert_eq!(found.len(), 1);
     assert!(found[0].replace('\\', "/").ends_with("src/lib.rs"));
+    let error = "error[E0603]: function `f` is private\n";
+    let site = "  --> src/lib.rs:49:54\n   |\n";
+    let note = "note: the function `f` is defined here\n  --> src/warned.rs:37:1\n";
+    for named in [format!("{error}{site}{note}"), format!("{error}{site}  --> src/warned.rs:37:1\n"), format!("{error}{site}{error}{site}")] {
+        assert_eq!(error_files(&named, &temp.path("")), found, "{named}");
+    }
+    assert!(error_files(&format!("{error}{note}"), &temp.path("")).is_empty(), "a note's line names no failure");
     assert!(outcome_failed(output, true));
     assert!(!outcome_failed("test result: FAILED. error: test failed", true));
     assert!(outcome_failed("error: test failed", false));
