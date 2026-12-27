@@ -224,12 +224,12 @@ pub fn overdue_block(status: &UatStatus, footer: &str) -> String {
 }
 
 /// The block text, "" when the check passes or is spent.
-pub fn stop_check(turns: &TurnStore, root: &str, reply: &str, stop_active: bool, now_ms: i64, footer: &str) -> String {
+pub fn stop_check(turns: &TurnStore, root: &str, reply: &str, stop_active: bool, now_ms: i64, footer: &dyn Fn() -> String) -> String {
     if stop_active {
         return String::new();
     }
     match uat_status(turns, root, now_ms) {
-        Some(status) if status.over && !opening_ok(reply) => overdue_block(&status, footer),
+        Some(status) if status.over && !opening_ok(reply) => overdue_block(&status, &footer()),
         _ => String::new(),
     }
 }

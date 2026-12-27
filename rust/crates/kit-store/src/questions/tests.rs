@@ -225,7 +225,7 @@ fn a_recorded_handoff_and_a_framework_store_on_a_fixture() {
             [status.last, status.work_ms as i64, status.over],
             uat_day::orient_line(&turns, &root, now),
             uat_day::due_line(&turns, &root, now),
-            uat_day::stop_check(&turns, &root, "done", false, now, "foot")
+            uat_day::stop_check(&turns, &root, "done", false, now, &|| "foot".to_string())
         ]);
         agree(&[(json!(["uat", [root, now]]), ours)], &[("CLAUDE_KIT_TURN_STATE", turns.dir.as_str())]);
     }
@@ -302,7 +302,7 @@ fn written_records_read_back_in_javascript() {
         [status.last, status.work_ms as i64, status.over],
         uat_day::orient_line(&turns, &root, now),
         uat_day::due_line(&turns, &root, now),
-        uat_day::stop_check(&turns, &root, "done", false, now, "foot")
+        uat_day::stop_check(&turns, &root, "done", false, now, &|| "foot".to_string())
     ]);
     assert_eq!(status.work_ms as i64, 25 * HOUR);
     agree(

@@ -134,7 +134,8 @@ fn uat(call: &Call, store_root: &str, turn: &Turn) -> String {
         true => turn.last_assistant.as_deref().unwrap_or(""),
         false => carried,
     };
-    stop_check(&turns, root, reply, set(call, "stop_hook_active"), call.clock.now_ms, &exclude_footer(UAT_CHECK, &call.transcript()))
+    // The footer reads the whole transcript, so only a block asks for it.
+    stop_check(&turns, root, reply, set(call, "stop_hook_active"), call.clock.now_ms, &|| exclude_footer(UAT_CHECK, &call.transcript()))
 }
 
 pub fn answer(call: &Call, store: &Store, mut notes: String) -> Answer {
