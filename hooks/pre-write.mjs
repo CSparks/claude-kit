@@ -103,8 +103,11 @@ if (scratchOnly) {
 }
 
 const norm = file.replace(/\\/g, '/');
-if (VENDORED.test(norm)) process.exit(0);
-if (LOCKFILES.test(norm)) process.exit(0);
+// Vendored source and lockfiles are not judged, but they are written: the commit guard reads these records (KIT-T2434).
+if (VENDORED.test(norm) || LOCKFILES.test(norm)) {
+  recordWrite(gitRootOfFile(file));
+  process.exit(0);
+}
 // Legacy `.claudekit-ignore` (whole-repo, every check silently off) is RETIRED
 // (KIT-T057) — a blanket bypass contradicted "halts in anything but exclusions".
 // Finding one now WARNS with the .claude-kit-ignore.yaml migration and is not honored.
@@ -144,11 +147,14 @@ const ROOT = _gitRoot || projectRoot(dirname(file));
 // KIT-T106: record the path in the turn's writes ledger BEFORE any quality check can exit, so
 // the commit gate knows what this turn authored even when a later gate blocks this write.
 // The broker gate is not a turn write. A write inside a submodule also marks its gitlink as this session's.
-if (_gitRoot && !process.env.CLAUDE_KIT_BROKER_GATE && !replaying) {
-  const rel = recordTurnWrite(_gitRoot, file, p.session_id);
-  recordSubmoduleActivity(_gitRoot, p.session_id);
-  allowedWrite = [_gitRoot, rel, file, p.tool_input, writerId(p.session_id, subagentId(p))];
-  const handEdit = handEditWarning(file, p.session_id, _gitRoot);
+recordWrite(_gitRoot);
+
+function recordWrite(gitRoot) {
+  if (!gitRoot || process.env.CLAUDE_KIT_BROKER_GATE || replaying) return;
+  const rel = recordTurnWrite(gitRoot, file, p.session_id);
+  recordSubmoduleActivity(gitRoot, p.session_id);
+  allowedWrite = [gitRoot, rel, file, p.tool_input, writerId(p.session_id, subagentId(p))];
+  const handEdit = handEditWarning(file, p.session_id, gitRoot);
   if (handEdit) process.stderr.write(handEdit);
 }
 

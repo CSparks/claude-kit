@@ -162,6 +162,19 @@ fn a_climb_out_of_a_vendored_folder_is_judged() {
     }
 }
 
+/// Vendored source is not judged, yet the commit guard knows the writer's files by these records (KIT-T2434).
+#[test]
+fn a_vendored_file_is_recorded_as_the_sessions_write() {
+    let temp = TempDir::new("pre-write-vendored");
+    let repo = repo(&temp);
+    let file = temp.write("repo/rust/vendor/lib/src/op.rs", "fn a() {}\n");
+    let built = call(&temp, &repo, "Edit", &file, json!({ "old_string": "a()", "new_string": "b()" })).build();
+    assert!(!CHECK.run(&built).unwrap().is_refusal());
+    let turns = kit_store::turn_state::TurnStore { dir: temp.path("state"), uid: None, dry_run: false };
+    let tree = kit_base::paths::git_root_of_file(&file, &built.env);
+    assert_eq!(kit_store::frameworks::turn_writes::session_writes(&turns, &tree, "s"), ["rust/vendor/lib/src/op.rs"]);
+}
+
 #[test]
 fn the_ordinary_edit_keeps_its_budget_and_records_a_prediction() {
     let temp = TempDir::new("pre-write-cost");

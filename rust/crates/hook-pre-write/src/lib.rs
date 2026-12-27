@@ -208,8 +208,12 @@ impl Gate<'_> {
         if let Some(text) = placement::scratch_only(agent, self.file, &call.cwd, &call.env) {
             return self.refuse(text);
         }
+        // Vendored source and lockfiles are not judged, but they are written: the commit guard reads these records.
         if paths::is_vendored(&self.norm) || paths::is_lockfile(&self.norm) {
-            return self.pass();
+            self.locate();
+            let predict = self.record_turn();
+            let answer = self.pass();
+            return self.note_written(answer, predict);
         }
         if self.readable {
             self.warn_of_retired_ignore();
@@ -218,12 +222,22 @@ impl Gate<'_> {
         if LICENSE_FILE.is_match(&base) {
             return self.pass();
         }
-        if self.readable {
-            self.git_root = paths::git_root_of_file(&self.abs, &call.env);
-        }
-        self.root = if self.git_root.is_empty() { paths::project_root(&jspath::dirname(Style::native(), &self.abs)) } else { self.git_root.clone() };
+        self.locate();
         let predict = self.record_turn();
         let answer = self.judge_file(&base, predict.as_deref());
+        self.note_written(answer, predict)
+    }
+
+    fn locate(&mut self) {
+        if self.readable {
+            self.git_root = paths::git_root_of_file(&self.abs, &self.call.env);
+        }
+        self.root = if self.git_root.is_empty() { paths::project_root(&jspath::dirname(Style::native(), &self.abs)) } else { self.git_root.clone() };
+    }
+
+    /// Predicts the content of a write that passes.
+    fn note_written(&self, answer: Answer, predict: Option<String>) -> Answer {
+        let call = self.call;
         if let (false, Some(rel)) = (answer.is_refusal(), predict) {
             if !call.time_is_up() {
                 let writer = writer_id(call.payload.session_id(), &call.agent());
