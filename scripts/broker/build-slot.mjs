@@ -24,7 +24,8 @@
 //   a write by another agent into the scope while the hold compiles is refused (hooks/lib/build-write-hold.mjs).
 //   While another writer's edit window covers `meta.scope` the build is parked, up to START_WAIT_S (build-window-gate.mjs):
 //   it keeps polling, `onParked(window)` runs once, and every other ticket treats it like a build behind a folder lock, so a
-//   parked ticket at the head of the queue never holds up the builds behind it, in any folder.
+//   parked ticket at the head of the queue never holds up the builds behind it, in any folder. `parkCapMs` replaces the cap
+//   (tests); past it the ticket carries `waitedOut` and keeps its place in the queue.
 //   `meta.targetDir` is the folder the build compiles into: a build waits, uncharged and out of everyone's way, while another
 //   hold that still compiles holds that folder's cargo lock (build-wait-reason.mjs, KIT-T1789).
 
@@ -53,7 +54,7 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 const NO_SLOT = { cancelled: false, waitedMs: 0, holder: null, granted: 0, update() {}, release() {} };
 
-export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false, elastic = false, cwd = process.cwd(), shouldCancel = () => false, probes = {}, pollMs = POLL_MS, meta = {}, onParked = () => {} } = {}) {
+export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false, elastic = false, cwd = process.cwd(), shouldCancel = () => false, probes = {}, pollMs = POLL_MS, meta = {}, onParked = () => {}, parkCapMs } = {}) {
   if (!force && !isCargoBuild(cmd)) return NO_SLOT;
   const dir = slotDir();
   const queue = queueDir(dir);
@@ -64,7 +65,7 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
   const ticket = { ...record, elastic, ...(slotPriority() || {}) };
   writeFileSync(ticketPath, JSON.stringify(ticket));
   const started = Date.now();
-  const gate = startGate({ scope: meta.scope, writer: meta.writer });
+  const gate = startGate({ scope: meta.scope, writer: meta.writer, capMs: parkCapMs });
   let holder = null;
   let told = false;
   let parkedMs = 0;
@@ -82,6 +83,8 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const inLine = waiting.filter((t) => !parked.has(t.name));
     const idle = (t) => parked.has(t.name) || lockHolder(t, holds, mode) || behindSameFolder(inLine, t, mode);
     const window = gate.window();
+    // The window still covers the scope, so the wait reached its cap: the other tickets count this one in line again.
+    if (!window && parkedOn(ticket)) writeFileSync(ticketPath, JSON.stringify(Object.assign(ticket, { waitedOut: true })));
     const polledAt = Date.now();
     if (parkedAt) parkedMs += polledAt - parkedAt;
     parkedAt = window ? polledAt : 0;

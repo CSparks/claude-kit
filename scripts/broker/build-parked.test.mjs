@@ -139,6 +139,30 @@ test('builds says a parked build waits for an edit to land, not for cores', () =
   assert.match(reasons['parked head'], /another writer's edit to land first/);
 }));
 
+test('a build whose window wait reached its cap stands in line again while the window lasts', () => withDir((dir) => {
+  const { scope } = windowOver(dir);
+  // Another writer's compile holds the folder, so the build goes on waiting after its cap.
+  const lock = join(dir, `${SLOT_PREFIX}000-holder`);
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, host: hostname(), label: 'holder', jobs: 1, targetDir: '/t/a', ts: new Date().toISOString() }));
+  let newer = null;
+  let reason = '';
+  const slot = acquire('/t/a', {
+    label: 'capped', parkCapMs: POLL * 2, meta: { targetDir: '/t/a', scope, writer: WRITER },
+    shouldCancel: () => {
+      const waiting = snapshot(PROBES).waiting.find((w) => w.label === 'capped');
+      if (!waiting.waitedOut) return false;
+      reason = waiting.reason;
+      rmSync(lock);
+      newer = acquire('/t/a', { label: 'newer', meta: { targetDir: '/t/a', writer: WRITER }, shouldCancel: polls(3) });
+      return false;
+    },
+  });
+  assert.match(reason, /folder lock/, 'the readout says what it waits for now');
+  assert.equal(newer.cancelled, true, 'a newer build of the folder does not pass it');
+  assert.equal(slot.cancelled, false);
+  slot.release();
+}));
+
 test('a want above the budget counts as the budget: granted, and read out, as the budget', () => withDir((dir) => {
   const big = acquire('/t/a', { label: 'big', jobs: OVER_BUDGET, elastic: false });
   assert.equal(big.granted, BUDGET, 'the first build gets the whole budget, not 32');

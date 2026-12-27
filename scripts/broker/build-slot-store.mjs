@@ -37,7 +37,7 @@ export const alive = (rec) => {
 
 export const readRec = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
 
-// The live tickets in queue order with what each asks for: [{ name, jobs, elastic, targetDir, scope, writer }].
+// The live tickets in queue order with what each asks for: [{ name, jobs, elastic, targetDir, scope, writer, label, waitedOut }].
 export function liveTicketRecords(queue) {
   const entries = [];
   const recs = new Map();
@@ -46,7 +46,7 @@ export function liveTicketRecords(queue) {
     if (alive(rec)) { entries.push({ name, group: rec.group, priority: rec.priority, kind: rec.kind, targetDir: rec.targetDir }); recs.set(name, rec); }
     else rmSync(join(queue, name), { force: true });
   }
-  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir, scope: recs.get(name).scope, writer: recs.get(name).writer, label: recs.get(name).label }));
+  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir, scope: recs.get(name).scope, writer: recs.get(name).writer, label: recs.get(name).label, waitedOut: !!recs.get(name).waitedOut }));
 }
 
 export const liveTickets = (queue) => liveTicketRecords(queue).map((t) => t.name);
