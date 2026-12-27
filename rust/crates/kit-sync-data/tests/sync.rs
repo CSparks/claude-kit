@@ -30,6 +30,21 @@ fn only_the_projects_subtree_is_committed_and_pushed() {
 }
 
 #[test]
+fn a_change_that_stages_nothing_is_not_a_failed_commit() {
+    let (project, side, data, remote, env) = fixture("unstageable");
+    let nested = format!("{data}/projects/one/nested");
+    std::fs::create_dir_all(&nested).expect("a folder");
+    git(&nested, &["init", "-q"]);
+    git(&nested, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"]);
+    worker::run(&project, &env, NOW_MS);
+    let before = git(&remote, &["rev-parse", "HEAD"]);
+    std::fs::write(format!("{nested}/loose.txt"), "inside the nested repository\n").expect("a file");
+    worker::run(&project, &env, NOW_MS);
+    assert_eq!(git(&remote, &["rev-parse", "HEAD"]), before);
+    assert_eq!(alert(&side), "");
+}
+
+#[test]
 fn a_push_that_does_not_land_holds_the_next_stop() {
     let (project, side, data, _remote, env) = fixture("refused");
     git(&data, &["remote", "set-url", "origin", &format!("{}/gone.git", side.dir)]);

@@ -120,9 +120,12 @@ fn sync(project: &str, data: &str, env: &Env, step: &Step) -> Result<String, Sai
             damaged.join(", ")
         )));
     }
-    if changed.is_empty() {
+    let nothing_to_commit = |warned: String| {
         let unpushed = if has_remote { repo.ahead().map_err(|failure| unsynced(&failure.error))? } else { 0 };
-        return if unpushed > 0 { pushed(&repo, unpushed).map(|text| warned + &text) } else { Ok(warned) };
+        if unpushed > 0 { pushed(&repo, unpushed).map(|text| warned + &text) } else { Ok(warned) }
+    };
+    if changed.is_empty() {
+        return nothing_to_commit(warned);
     }
     if let Some(found) = finding(project) {
         if first_sighting(project, &found, env) {
@@ -135,6 +138,11 @@ fn sync(project: &str, data: &str, env: &Env, step: &Step) -> Result<String, Sai
     // The reading above took its time.
     settled()?;
     step(if scope.is_empty() { &["add", "-A"] } else { &["add"] })?;
+    // `add` stages nothing for a nested repository's own edits or a change another sync just took, and `commit` then
+    // fails with the status of the whole data repo, other projects' files and all.
+    if step(&["diff", "--cached", "--name-only"])?.trim().is_empty() {
+        return nothing_to_commit(warned);
+    }
     step(&["commit", "-m", &subject])?;
     if !has_remote {
         return Ok(warned + "[sync-data] committed claude-kit-data (no remote configured — not pushed)\n");
