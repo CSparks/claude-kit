@@ -79,7 +79,9 @@ const inSlots = async (fn) => {
   process.env.CLAUDE_KIT_BUILD_SLOT_DIR = slots;
   try { return await fn(); } finally { if (saved === undefined) delete process.env.CLAUDE_KIT_BUILD_SLOT_DIR; else process.env.CLAUDE_KIT_BUILD_SLOT_DIR = saved; }
 };
-const queued = (extra = {}) => ({ name: 'q1', label: `${crate}: cargo test -p a`, cwd: crate, jobs: 2, elastic: true, scope: [crate], writer: 'S1|builder', targetDir: '/t/a', ts: new Date(Date.now() - 5000).toISOString(), ...extra });
+// It asked a minute ago: before any window the tests above left open, however slow the machine.
+const ASKED_AGO_MS = 60_000;
+const queued = (extra = {}) => ({ name: 'q1', label: `${crate}: cargo test -p a`, cwd: crate, jobs: 2, elastic: true, scope: [crate], writer: 'S1|builder', targetDir: '/t/a', ts: new Date(Date.now() - ASKED_AGO_MS).toISOString(), ...extra });
 const FREE = { limits: () => ({ budget: 8 }), commitFree: () => Infinity };
 const waitOn = (tickets, extra = {}) => inSlots(() => waitForBuild({ file, capS: 0.3, pollMs: 20, writer: 'S1|editor', read: () => [], tickets, ...FREE, ...extra }));
 

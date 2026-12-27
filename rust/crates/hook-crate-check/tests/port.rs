@@ -25,12 +25,13 @@ fn assert_same(report: &Report) {
     assert!(report.verdict.as_ref().err().is_none_or(by_name), "{:?}", report.verdict);
 }
 
-/// The error, writer and checker of the one marker of a fixture.
-fn marker_of(side: &Side) -> Option<[Value; 3]> {
+/// The error, writer and checker of the one marker of a fixture, the name of its failing file and that file's hash.
+fn marker_of(side: &Side) -> Option<[Value; 5]> {
     let fixture = std::path::Path::new(&side.repo).parent()?;
     let entries = std::fs::read_dir(fixture.join("home/.claude/claude-kit-build-slots/broken-crates")).ok()?;
     let marker: Value = serde_json::from_slice(&std::fs::read(entries.flatten().next()?.path()).ok()?).ok()?;
-    Some(["error", "writer", "checker"].map(|key| marker[key].clone()))
+    let inside = marker["file"].as_str().and_then(|file| file.rsplit_once("/repo/")).map_or(Value::Null, |(_, rel)| Value::from(rel));
+    Some([marker["error"].clone(), marker["writer"].clone(), marker["checker"].clone(), inside, marker["hash"].clone()])
 }
 
 fn ran(command: &str, output: &str) -> Value {
@@ -76,6 +77,9 @@ fn a_failure_in_another_writers_file_refuses_as_the_hook_does() {
     assert_same(&report);
     assert_eq!((report.javascript.status, report.rust.status), (2, 2), "{}", report.javascript.stderr);
     assert!(report.rust.stderr.contains("Crates this failure waits on"), "{}", report.rust.stderr);
+    let marker = marker_of(&pair.sides[1]).expect("a marker");
+    assert_eq!(Some(&marker), marker_of(&pair.sides[0]).as_ref());
+    assert_eq!((marker[3].as_str(), marker[4].as_str().map(str::len)), (Some("src/lib.rs"), Some(40)), "the queue reads the failing file off it");
 }
 
 #[test]

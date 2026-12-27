@@ -10,7 +10,8 @@
 //                                                        to error lines); a bare `could not compile` (a compiler that died) names none
 //   markBroken({ output, files, crates?, checker, trees, treeOf, now? }) -> the markers this failure wrote or refreshed for the crates
 //                                                        of `files` and the crate directories `crates` inside `trees`; treeOf(file)
-//                                                        is the git root of a file
+//                                                        is the git root of a file. `file` and `hash` are the crate's first failing file and its bytes then
+//                                                        (scripts/broker/fix-turn.mjs lets an edit of exactly that file go before queued builds)
 //   clearCovered(scope)                               -> crates a passing check over `scope` proves compile; their markers go
 //   brokenIn(scope)                                   -> live markers whose crate a check over `scope` compiles
 //   readBroken(now?)                                 -> live markers, oldest first (a marker no check refreshed in EXPIRES_MS goes)
@@ -58,6 +59,11 @@ export function firstError(output) {
   if (at < 0) return '';
   const site = lines.slice(at + 1, at + 4).map((l) => l.match(SITE_LINE)).find(Boolean);
   return `${lines[at].trim()}${site ? ` (${site[1]})` : ''}`;
+}
+
+/** SHA-1 of a file's bytes, '' when there is none to read. */
+export function fileHash(file) {
+  try { return createHash('sha1').update(readFileSync(file)).digest('hex'); } catch { return ''; }
 }
 
 function readMarker(path) {
@@ -132,7 +138,9 @@ export function markBroken({ output, files, crates = [], checker, trees, treeOf,
     const before = readMarker(fileOf(crate));
     const writer = lastWriterOf({ tree, crate, file }) || (before && before.writer) || '';
     const kept = before && before.writer === writer && before.error === error ? before.told : [];
-    const marker = { crate, tree, error, writer, label: writer ? labelOf(tree, writer) : '', since: (before && before.since) || at, checkedAt: at, checker, told: kept || [] };
+    // Output that names no error at all says nothing about where the known one is.
+    const site = file || error || !before ? { file: slash(file), hash: fileHash(file) } : { file: before.file || '', hash: before.hash || '' };
+    const marker = { crate, tree, error, writer, label: writer ? labelOf(tree, writer) : '', since: (before && before.since) || at, checkedAt: at, checker, told: kept || [], ...site };
     writeMarker(marker);
     written.push(marker);
   }

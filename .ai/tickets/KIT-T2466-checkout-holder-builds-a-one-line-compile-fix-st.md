@@ -2,7 +2,7 @@
 id: KIT-T2466
 title: checkout-holder / builds: a one-line compile fix starves behind builds that can only fail on the line it fixes.
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-27T21:15:10Z
-updated: 2026-12-27T21:15:10Z
+updated: 2026-12-27T23:58:03Z
 ---
 
 ## Description
@@ -54,7 +54,22 @@ Risks:
 
 Gain on the case above: the edit would have gone in when the build that ran at 21:08:32 ended, before the other builds, instead of after 21:15:51.
 
+**Cause 1 built (KIT-D238).** The mark of a crate that does not compile now also holds its first failing file and the hash of that file's bytes. While the mark stands, another writer's open edit window on exactly that file parks the queued builds that compile the crate, also those that asked first (`scripts/broker/fix-turn.mjs`, read by `build-window-gate.mjs`).
+
+- One turn of 90 s for each break. A break is the crate, its mark, the file and the bytes that failed. Asking again, or another build failing on the same bytes, renews nothing.
+- The turn starts at the first reading at which no other writer's build holds the file. A running build is waited for, never stopped.
+- It ends the moment the file's bytes change, so the next build tries the fix. If the crate still fails, the new bytes are a new break with one turn of its own.
+- A stale mark gives nothing: bytes changed, crate compiling again, or no check for two hours.
+- Every other file and crate keeps the order of KIT-D236.
+
+Marks written before this runtime carry no file and give no turn.
+
+Tests: `scripts/broker/fix-turn.test.mjs` 9 passed (stale mark, edit that never comes, fix that does not cure, other file, running build, the fixer's own build, a real queued build, the wait command). `build-parked` 13, `build-wait` 12, `write-window`, `broken-crates`, `build-write-hold`, `merge-queued` passed; hook-crate-check port tests 6 passed.
+
+`build-wait.test.mjs` failed 4 of 5 runs at 100% processor load on its own dates (a queued build dated 5 s back against a window older tests left open); dated a minute back it passed 5 of 5 at the same load.
+
 ## History
 - [2026-12-27 21:15] (created) bug — checkout-holder / builds: a one-line compile fix starves behind builds that can only fail on the line it fixes.
 - [2026-12-27 21:30] (landed) cc05fb70 A refused edit sent again is not refused for its own refusal, and a wait no longer says free over a build that just star
 - [2026-12-27 21:39] (landed) ffb70666 Tickets: merging of queued builds, the queue crash, the two red tests, and the wait that said free too early (implements
+- [2026-12-27 23:58] (status) todo → review

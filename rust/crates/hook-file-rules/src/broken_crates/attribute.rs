@@ -9,7 +9,7 @@ use kit_store::tickets::js_text::iso_string;
 use kit_store::tool_writes::writer_id;
 use serde_json::Value;
 
-use super::{first_error, Marker, Markers, Writers};
+use super::{file_hash, first_error, Marker, Markers, Writers};
 use crate::crate_checks::{crate_dir_of, uncommitted_files};
 use crate::pattern::slashed;
 
@@ -117,7 +117,14 @@ pub fn mark_broken(markers: &Markers, failure: &Failure, by: &Writers) -> Vec<Ma
         }
         let same = before.as_ref().filter(|m| m.writer == writer && m.error == error);
         let told = same.map_or_else(Vec::new, |m| m.told.clone());
+        // Output that names no error at all says nothing about where the known one is.
+        let (site, hash) = match &before {
+            Some(known) if file.is_empty() && error.is_empty() => (known.file.clone(), known.hash.clone()),
+            _ => (slashed(file), file_hash(file)),
+        };
         let marker = Marker {
+            file: site,
+            hash,
             label: if writer.is_empty() { String::new() } else { label_of(by, &tree, &writer, failure.now_ms) },
             since: before.as_ref().filter(|m| !m.since.is_empty()).map_or_else(|| at.clone(), |m| m.since.clone()),
             checked_at: at.clone(),

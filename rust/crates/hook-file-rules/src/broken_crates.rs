@@ -40,6 +40,15 @@ pub struct Marker {
     pub checked_at: String,
     pub checker: Option<String>,
     pub told: Vec<String>,
+    /// The crate's first failing file and the SHA-1 of its bytes at the failure, empty when the output named none. The
+    /// build queue lets an edit of exactly that file go first (scripts/broker/fix-turn.mjs).
+    pub file: String,
+    pub hash: String,
+}
+
+/// SHA-1 of a file's bytes, empty when there is none to read.
+fn file_hash(file: &str) -> String {
+    fs::read(file).map_or_else(|_| String::new(), |bytes| Sha1::digest(bytes).iter().map(|b| format!("{b:02x}")).collect())
 }
 
 impl Marker {
@@ -57,6 +66,8 @@ impl Marker {
             told: value.get("told").and_then(Value::as_array).map_or_else(Vec::new, |list| {
                 list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()
             }),
+            file: text("file"),
+            hash: text("hash"),
         })
     }
 
@@ -77,6 +88,8 @@ impl Marker {
             map.insert("checker".into(), checker.clone().into());
         }
         map.insert("told".into(), self.told.clone().into());
+        map.insert("file".into(), self.file.clone().into());
+        map.insert("hash".into(), self.hash.clone().into());
         Value::Object(map)
     }
 
