@@ -1,10 +1,11 @@
 //! Which session holds a checkout with a live writer, and which files each writer has claimed
 //! (hooks/lib/checkout-holder.mjs). The registry is machine-wide and keyed by checkout path; entries keep every key of
-//! their JSON file. Writes are plain, unlocked and best-effort, as the JavaScript's are.
+//! their JSON file. Writes are unlocked and best-effort, each moved over the old file whole.
 
 use std::fs;
 use std::io::{Error, ErrorKind};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use kit_base::jspath::{self, Style};
@@ -58,10 +59,18 @@ fn file_name(name: &str) -> String {
     format!("{out}.json")
 }
 
+/// The leading value of an entry's text. Two plain writes that met leave the later, shorter entry whole with the tail
+/// of the longer one after it.
+fn leading_value(bytes: &[u8]) -> std::io::Result<Value> {
+    let text = String::from_utf8_lossy(bytes);
+    let first = serde_json::Deserializer::from_str(&text).into_iter::<Value>().next();
+    Ok(first.ok_or_else(|| Error::new(ErrorKind::UnexpectedEof, "an empty entry"))??)
+}
+
 /// An absent file and a `null` or non-object body are no entry. With `strict`, a file that is there but cannot be read
 /// or parsed is an error: a writer the caller cannot see is no proof that none is live.
 fn read_entry_checked(file: &str, strict: bool) -> std::io::Result<Option<Entry>> {
-    let parsed = fs::read(file).and_then(|bytes| Ok(serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes))?));
+    let parsed = fs::read(file).and_then(|bytes| leading_value(&bytes));
     match parsed {
         Ok(Value::Object(map)) => Ok(Some(map)),
         Ok(_) => Ok(None),
@@ -128,11 +137,6 @@ fn remove(file: &str) -> std::io::Result<()> {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
-}
-
-fn write_entry(file: &str, entry: Entry) -> std::io::Result<()> {
-    fs::create_dir_all(jspath::dirname(Style::native(), file))?;
-    fs::write(file, jstext::to_json(&Value::Object(entry)))
 }
 
 /// `prev?.[key] || other` for a text field.
@@ -212,6 +216,22 @@ impl Holders {
         join(&[&self.tree_dir(tree), &file_name(session)])
     }
 
+    /// Written whole beside the registry and moved over the old file: two writers of one entry never mix their bytes,
+    /// and no reader meets half of one. The temporary file stays outside the folders the readers list.
+    fn write_entry(&self, file: &str, entry: Entry) -> std::io::Result<()> {
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        fs::create_dir_all(jspath::dirname(Style::native(), file))?;
+        let text = jstext::to_json(&Value::Object(entry));
+        let registry = self.dir.trim_end_matches(['/', '\\']);
+        let temp = format!("{registry}.{}-{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed));
+        fs::write(&temp, &text)?;
+        fs::rename(&temp, file).or_else(|_| {
+            // A file another program holds open cannot be replaced; it is still written.
+            let _ = fs::remove_file(&temp);
+            fs::write(file, &text)
+        })
+    }
+
     fn claims_root(&self) -> String {
         join(&[&self.dir, CLAIMS_DIR])
     }
@@ -257,7 +277,7 @@ impl Holders {
         entry.insert("refused".into(), Value::Array(refused));
         entry.insert("legacySeen".into(), Value::Object(prev.map(|p| object(p, "legacySeen")).unwrap_or_default()));
         // A heartbeat never breaks the tool call that carried it.
-        let _ = write_entry(&file, entry);
+        let _ = self.write_entry(&file, entry);
     }
 
     /// Notes an edit refused to the session: its write ledger still lists the path, but it never changed it.
@@ -282,7 +302,7 @@ impl Holders {
         }
         refused.drain(..refused.len().saturating_sub(MAX_REFUSED));
         entry.insert("refused".into(), Value::Array(refused));
-        let _ = write_entry(&file, entry);
+        let _ = self.write_entry(&file, entry);
     }
 
     /// `(file, first_seen_ms)` for claims with no recorded write HEAD; "just now" when the entry cannot be kept.
@@ -303,7 +323,7 @@ impl Holders {
         let out = files.iter().map(|f| (f.clone(), seen.get(f).and_then(Value::as_f64).map_or(now_ms, |v| v as i64))).collect();
         if fresh {
             entry.insert("legacySeen".into(), Value::Object(seen));
-            if write_entry(&path, entry).is_err() {
+            if self.write_entry(&path, entry).is_err() {
                 return just_now();
             }
         }
@@ -438,7 +458,7 @@ impl Holders {
         entry.insert("beatAt".into(), claim.now_ms.into());
         entry.insert("claims".into(), Value::Object(kept));
         // A claim record never breaks the tool call that carried it.
-        let _ = write_entry(&file, entry);
+        let _ = self.write_entry(&file, entry);
     }
 
     /// Writers of every session in `tree` with a claim still standing: a subagent for two hours after its last write,
