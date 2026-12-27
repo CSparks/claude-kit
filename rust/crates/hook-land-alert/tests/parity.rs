@@ -61,7 +61,11 @@ fn a_landing_is_reported_as_the_javascript_reports_it() {
 
 /// A stop on a turn that committed nothing, the prompt-time notice having listed a commit for this session.
 fn after_a_notice(reply: &str) -> i32 {
-    agreed_on(&[user("go"), assistant(reply)], |side| {
+    after_a_notice_in(&[user("go"), assistant(reply)])
+}
+
+fn after_a_notice_in(rows: &[serde_json::Value]) -> i32 {
+    agreed_on(rows, |side| {
         side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
         stop_fixture::hydrate(side, &side.repo);
         let turns = kit_store::turn_state::TurnStore { dir: format!("{}/state", side.dir), uid: None, dry_run: false };
@@ -74,6 +78,19 @@ fn a_commit_the_notice_listed_is_named_by_some_reply() {
     assert_eq!(after_a_notice("The helper finished."), 2);
     assert_eq!(after_a_notice("The helper's work is in as 0123456."), 0);
     assert_eq!(after_a_notice("The helper finished. [no-alert: not his work]"), 0);
+}
+
+#[test]
+fn a_reply_before_a_context_summary_still_names_its_commit() {
+    let summarised = [
+        user("go"),
+        assistant("The helper's work is in as 0123456."),
+        json!({ "type": "system", "subtype": "compact_boundary", "content": "Conversation compacted" }),
+        json!({ "type": "user", "isCompactSummary": true, "message": { "role": "user", "content": "Summary of the session." } }),
+        user("go on"),
+        assistant("Nothing more to report."),
+    ];
+    assert_eq!(after_a_notice_in(&summarised), 0);
 }
 
 #[test]
