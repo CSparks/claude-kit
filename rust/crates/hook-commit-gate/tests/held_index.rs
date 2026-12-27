@@ -190,6 +190,13 @@ fn an_index_that_cannot_be_read_refuses_with_the_reason() {
     assert!(refused.contains("git could not say") && refused.contains("index"), "{refused}");
 }
 
+/// The refusal names what is wrong and how it is cleared: the staged copy, not the way the file came to be marked.
+#[test]
+fn a_staged_copy_of_its_own_is_named_in_the_refusal() {
+    let refused = held(&shell_bytes_staged(), COMMIT);
+    assert!(refused.contains("the index holds bytes that neither the working file nor the last commit has"), "{refused}");
+}
+
 /// A marked file that is the last commit's, in the index and on disk, gives a commit nothing to carry.
 fn marked_and_committed() -> Repo {
     let repo = Repo::new();

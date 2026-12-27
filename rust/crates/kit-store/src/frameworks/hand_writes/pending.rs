@@ -61,6 +61,15 @@ pub trait ShellTree {
     fn unmoved(&self, root: &str, paths: Vec<String>) -> Vec<String>;
 }
 
+/// True when the index holds bytes for `rel` that are neither the working file's nor HEAD's: something staged them.
+pub fn index_holds_other<T: ShellTree>(tree: &T, root: &str, rel: &str) -> Result<bool, String> {
+    let Some(staged) = tree.staged(root, rel)? else { return Ok(false) };
+    if std::fs::read(jspath::join(Style::native(), &[root, rel])).is_ok_and(|bytes| is_blob_of(&staged, &bytes)) {
+        return Ok(false);
+    }
+    Ok(tree.committed(root, rel)?.as_ref() != Some(&staged))
+}
+
 struct Call {
     slot: String,
     state: Value,
@@ -106,13 +115,8 @@ impl<T: ShellTree> Pending<'_, T> {
         })
     }
 
-    /// True when the index holds bytes for `rel` that are neither the working file's nor HEAD's: something staged them.
     fn staged_other(&self, rel: &str) -> Result<bool, String> {
-        let Some(staged) = self.tree.staged(self.root, rel)? else { return Ok(false) };
-        if std::fs::read(self.file(rel)).is_ok_and(|bytes| is_blob_of(&staged, &bytes)) {
-            return Ok(false);
-        }
-        Ok(self.tree.committed(self.root, rel)?.as_ref() != Some(&staged))
+        index_holds_other(self.tree, self.root, rel)
     }
 
     /// The one release of a marked path: the working file and the index hold the same content, which a judged write left

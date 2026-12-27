@@ -16,7 +16,10 @@ use kit_store::cache::say_once;
 use kit_store::checkout_holder::{holders_dir, Holders};
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::hand_writes::pending::pending_hand_writes;
+use kit_store::frameworks::hand_writes::pending::index_holds_other;
 use kit_store::frameworks::hand_writes::{hold_kinds, hold_remedy};
+
+const STAGED_OTHER: &str = "  (the index holds bytes that neither the working file nor the last commit has, as a partial `git add` or `git apply --cached` leaves it: `git add` the file to commit it whole)";
 use kit_store::frameworks::path_overlap::overlaps;
 use kit_store::frameworks::turn_writes::record_submodule_activity;
 use kit_store::tool_writes::writer_id;
@@ -157,6 +160,8 @@ impl Commit<'_> {
         lines.extend(kinds.iter().take(MAX_SHOWN).map(|(path, kind)| {
             let note = match *kind {
                 "codex" => "  (a Codex patch record accounts for this change)",
+                // What is staged explains the hold better than how the path came to be marked.
+                _ if index_holds_other(&tree, root, path) == Ok(true) => STAGED_OTHER,
                 "unjudged" => "  (changed since a shell call the hand-write check could not finish)",
                 _ => "",
             };
