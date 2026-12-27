@@ -47,3 +47,40 @@ pub fn continues_landed_batch(batch: &Batch, turns: &TurnStore, env: &Env) -> bo
             && content_hash_of(tree, text("p")) == text("h")
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hook_core::testing::TempDir;
+    use kit_store::tool_writes::writer_id;
+    use serde_json::json;
+
+    const BUILT: &str = "2026-12-27T10:00:00.000Z";
+
+    #[test]
+    fn a_batch_is_continued_by_the_writer_of_its_landed_edit_and_by_no_other() {
+        let temp = TempDir::new("batch-continue");
+        temp.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+        temp.write("repo/a/Cargo.toml", "[package]\n");
+        let file = temp.write("repo/a/src/lib.rs", "pub fn one() {}\n");
+        let tree = file.strip_suffix("a/src/lib.rs").expect("in the repo").trim_end_matches(['/', '\\']).to_string();
+        let turns = TurnStore { dir: format!("{tree}-state"), uid: None, dry_run: false };
+        let env = Env::from_process();
+        let built_at = date_parse(BUILT, 0).expect("a time");
+        let hold = json!({ "ts": BUILT });
+        let continues = |writer: &str| {
+            let batch = Batch { tree: &tree, file: &file, writer, hold: &hold, now_ms: built_at + MS_PER_SECOND };
+            continues_landed_batch(&batch, &turns, &env)
+        };
+        let [main, agent] = [writer_id("s1", ""), writer_id("s1", "a1")];
+        for writer in [&main, &agent] {
+            assert!(!continues(writer), "{writer}");
+            let h = content_hash_of(&tree, "a/src/lib.rs");
+            turns.append_record(&tree, "toolwrites", &json!({ "p": "a/src/lib.rs", "h": h, "ts": built_at, "w": writer }));
+            assert!(continues(writer), "{writer}");
+        }
+        // A subagent is one writer whichever session resumed it.
+        assert!(continues(&writer_id("s2", "a1")));
+        assert!(!continues(&writer_id("s2", "")) && !continues(&writer_id("s1", "a2")));
+    }
+}
