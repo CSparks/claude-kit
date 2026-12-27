@@ -9,7 +9,7 @@ use kit_base::Env;
 use kit_broker::slots::write_window::BATCH_IDLE_S;
 use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_store::frameworks::turn_writes::repo_relative;
-use kit_store::tool_writes::same_writer_id;
+use kit_store::tool_writes::{same_writer_id, writer_agent};
 use kit_store::turn_state::TurnStore;
 use serde_json::Value;
 
@@ -34,7 +34,9 @@ pub fn continues_landed_batch(batch: &Batch, turns: &TurnStore, env: &Env) -> bo
     }
     let manifest = repo_relative(&jspath::join(Style::native(), &[&crate_dir, "Cargo.toml"]), env);
     let prefix = manifest.strip_suffix("Cargo.toml").unwrap_or("");
-    turns.read_records(tree, "toolwrites").iter().any(|record| {
+    // Every line that can match names the writer's agent, or the writer itself on the main thread.
+    let needle = Some(writer_agent(writer)).filter(|agent| !agent.is_empty()).unwrap_or(writer);
+    turns.read_records_containing(tree, "toolwrites", needle).iter().any(|record| {
         let text = |key: &str| record.get(key).and_then(Value::as_str).unwrap_or("");
         let at = record.get("ts").and_then(Value::as_i64).unwrap_or(0);
         !text("w").is_empty()
