@@ -315,6 +315,12 @@ impl Digest {
     pub fn shas_named_before(&self) -> &[String] {
         &self.shas_before_last
     }
+
+    /// The tokens of every assistant entry, the newest included: at a stop it may be an earlier reply, the judged one
+    /// not yet written.
+    pub fn shas_said(&self) -> Vec<String> {
+        self.shas_before_last.iter().chain(&self.last_entry_shas).cloned().collect()
+    }
 }
 
 /// The prose of an entry's items, blocks joined by newlines.

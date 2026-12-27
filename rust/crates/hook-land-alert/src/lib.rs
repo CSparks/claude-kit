@@ -163,7 +163,7 @@ impl Check for LandAlert {
         }
         let carried = field(call, "last_assistant_message");
         let reply = if jstext::trim(carried).is_empty() { turn.last_assistant.clone().unwrap_or_default() } else { carried.to_string() };
-        let listed = missed_listed(call, &root, digest.shas_named_before(), &reply);
+        let listed = missed_listed(call, &root, &digest.shas_said(), &reply);
         let mut answer = turn_alert(call, &digest, &root, turn.turn_start_ms, &reply)?;
         if listed.alert.is_empty() || call.time_is_up() {
             return Ok(answer);

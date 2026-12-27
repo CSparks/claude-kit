@@ -3,7 +3,7 @@
 //
 //   missedListed(root, session, transcript, reply) -> { alert, record() }; alert is '' when nothing is missed
 
-import { namedInReply, unannouncedIn } from './announced-landings.mjs';
+import { namedInReply, unsaidIn } from './announced-landings.mjs';
 import { readTurnState, writeTurnState } from '../lib.mjs';
 
 const NO_ALERT = /\[no-?alert\b/i;
@@ -15,7 +15,7 @@ export function missedListed(root, session, transcript, reply) {
   const slot = `land-listed-${safe}`;
   const told = new Set(readTurnState(root, slot)?.told ?? []);
   const listed = (readTurnState(root, `landed-notice-${safe}`)?.listed ?? []).filter((sha) => !told.has(sha)).map((sha) => ({ sha }));
-  const unnamed = listed.length && !NO_ALERT.test(reply) ? unannouncedIn(transcript, listed) : [];
+  const unnamed = listed.length && !NO_ALERT.test(reply) ? unsaidIn(transcript, listed) : [];
   const answered = new Set(namedInReply(unnamed, reply).map((c) => c.sha));
   const missed = unnamed.filter((c) => !answered.has(c.sha));
   if (!missed.length) return { alert: '', record: () => {} };

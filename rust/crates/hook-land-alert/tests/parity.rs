@@ -16,13 +16,18 @@ fn agreed(rows: &[serde_json::Value]) -> i32 {
 }
 
 fn agreed_on(rows: &[serde_json::Value], seed: impl Fn(&Side)) -> i32 {
+    agreed_carrying(rows, "", seed)
+}
+
+/// `carried` is the reply the payload holds.
+fn agreed_carrying(rows: &[serde_json::Value], carried: &str, seed: impl Fn(&Side)) -> i32 {
     let report = hook_parity::compare(
         CHECK,
         |side| {
             side.write("t.jsonl", &jsonl(rows));
             seed(side);
         },
-        |side| json!({ "hook_event_name": "Stop", "session_id": "parity", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir) }),
+        |side| json!({ "hook_event_name": "Stop", "session_id": "parity", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir), "last_assistant_message": carried }),
     );
     if let Err(why) = &report.verdict {
         assert!(why.contains("differs: state/") || why.contains("differs: kit.sqlite"), "{why}");
@@ -65,7 +70,11 @@ fn after_a_notice(reply: &str) -> i32 {
 }
 
 fn after_a_notice_in(rows: &[serde_json::Value]) -> i32 {
-    agreed_on(rows, |side| {
+    after_a_notice_carrying(rows, "")
+}
+
+fn after_a_notice_carrying(rows: &[serde_json::Value], carried: &str) -> i32 {
+    agreed_carrying(rows, carried, |side| {
         side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
         stop_fixture::hydrate(side, &side.repo);
         let turns = kit_store::turn_state::TurnStore { dir: format!("{}/state", side.dir), uid: None, dry_run: false };
@@ -78,6 +87,13 @@ fn a_commit_the_notice_listed_is_named_by_some_reply() {
     assert_eq!(after_a_notice("The helper finished."), 2);
     assert_eq!(after_a_notice("The helper's work is in as 0123456."), 0);
     assert_eq!(after_a_notice("The helper finished. [no-alert: not his work]"), 0);
+}
+
+/// The transcript may not hold the reply being judged yet: its newest entry is then an earlier reply (KIT-T2436).
+#[test]
+fn a_reply_not_yet_in_the_transcript_leaves_the_earlier_naming_standing() {
+    let rows = [user("go"), assistant("The helper's work is in as 0123456."), user("go on")];
+    assert_eq!(after_a_notice_carrying(&rows, "The hook is faster."), 0);
 }
 
 #[test]

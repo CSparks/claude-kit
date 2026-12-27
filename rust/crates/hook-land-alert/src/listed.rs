@@ -32,7 +32,7 @@ fn strings(state: Option<Value>, key: &str) -> Vec<String> {
     list.into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect()
 }
 
-pub fn missed_listed(call: &Call, root: &str, named_before: &[String], reply: &str) -> Missed {
+pub fn missed_listed(call: &Call, root: &str, said: &[String], reply: &str) -> Missed {
     let safe: String = field(call, "session_id").chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
     let slot = format!("land-listed-{safe}");
     let turns = turn_store(call);
@@ -40,7 +40,7 @@ pub fn missed_listed(call: &Call, root: &str, named_before: &[String], reply: &s
     let listed = strings(turns.read(root, &format!("landed-notice-{safe}")), "listed");
     let waived = Regex::new(r"(?i)\[no-?alert(?-u:\b)").is_ok_and(|re| re.is_match(reply));
     let commits: Vec<Commit> = listed.into_iter().filter(|sha| !waived && !told.contains(sha)).map(|sha| Commit { sha, ..Commit::default() }).collect();
-    let unnamed = unannounced(commits, named_before);
+    let unnamed = unannounced(commits, said);
     let answered: Vec<String> = named_in_reply(unnamed.clone(), reply).into_iter().map(|c| c.sha).collect();
     let missed: Vec<String> = unnamed.into_iter().map(|c| c.sha).filter(|sha| !answered.contains(sha)).collect();
     if missed.is_empty() {

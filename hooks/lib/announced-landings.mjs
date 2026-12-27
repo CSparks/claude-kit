@@ -7,6 +7,7 @@
 //   namedInReply(landed, replyText)    -> the landings whose sha the reply being judged names
 //   unannounced(landed, named)        -> the landings whose full sha no named token is a prefix of
 //   unannouncedIn(transcriptFile, landed) -> unannounced() against a transcript file; unreadable names nothing
+//   unsaidIn(transcriptFile, landed)    -> unannouncedIn() with the last assistant entry counted too
 
 import { readFileSync } from 'node:fs';
 import { assistantTextOf } from './assistant-text.mjs';
@@ -38,10 +39,17 @@ export const unannounced = (landed, named) => landed.filter((c) => !isNamed(c, n
 // The landings whose sha the reply text names anywhere: a table cell, a code span, running prose.
 export const namedInReply = (landed, replyText) => landed.filter((c) => isNamed(c, shasIn(replyText)));
 
-export function unannouncedIn(transcriptFile, landed) {
+const linesOf = (transcriptFile) => readFileSync(transcriptFile, 'utf8').split('\n').filter(Boolean);
+
+function unnamedIn(transcriptFile, landed, namedIn) {
   try {
-    return unannounced(landed, shasNamedBefore(readFileSync(transcriptFile, 'utf8').split('\n').filter(Boolean)));
+    return unannounced(landed, namedIn(linesOf(transcriptFile)));
   } catch {
     return landed;
   }
 }
+
+export const unannouncedIn = (transcriptFile, landed) => unnamedIn(transcriptFile, landed, shasNamedBefore);
+
+// Every entry, the newest included: at a stop it may be an earlier reply, the judged one not yet written (KIT-T2436).
+export const unsaidIn = (transcriptFile, landed) => unnamedIn(transcriptFile, landed, (lines) => assistantTexts(lines).flatMap(shasIn));
