@@ -4,7 +4,8 @@
 //
 //   outsideLoad(before, after, elapsedMs, ownPids) -> [{ name, pids, cores }] busiest first, processes of one name added up;
 //     only those of at least HEAVY_CORES, none under a pid of `ownPids`
-//   sampleOutside({ ownPids, list?, sleep?, now? }) -> the same from two process lists SAMPLE_MS apart
+//   sampleOutside({ ownPids(), list?, sleep?, now? }) -> the same from two process lists SAMPLE_MS apart; `ownPids` is asked
+//     after the second, so a build that started meanwhile is not called outside
 //   outsideLines(found) -> the readout's lines, [] when there is none
 
 import { cpuByPid, treeOf } from './build-progress.mjs';
@@ -37,7 +38,7 @@ export function sampleOutside({ ownPids, list = listProcesses, sleep = sleepMs, 
   const at = now();
   sleep(SAMPLE_MS);
   const after = list();
-  return before.length && after.length ? outsideLoad(before, after, now() - at, ownPids) : [];
+  return before.length && after.length ? outsideLoad(before, after, now() - at, ownPids()) : [];
 }
 
 const named = ({ name, pids, cores }) => `  ${cores.toFixed(1)} cores  ${name} (pid ${pids.slice(0, MAX_PIDS).join(', ')}${pids.length > MAX_PIDS ? ` and ${pids.length - MAX_PIDS} more` : ''})`;

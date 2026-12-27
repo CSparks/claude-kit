@@ -16,7 +16,7 @@
 // `--help` / `-h` prints every form (BUILDS_HELP, KIT-T1687).
 
 import { isMain } from '../is-main.mjs';
-import { snapshot } from './build-slot-store.mjs';
+import { liveHolds, snapshot } from './build-slot-store.mjs';
 import { auditProjects, formatAudit } from './build-audit.mjs';
 import { isLongHold } from './build-grant.mjs';
 import { describeUnreadable } from './half-written.mjs';
@@ -89,7 +89,8 @@ if (isMain(import.meta.url)) {
   const folders = folderHolders().map((h) => `build folder ${h.dir} held by run ${h.run} (pid ${h.pid}, ${age(h.ts)})`);
   const { outsideLines, sampleOutside } = await import('./outside-load.mjs');
   const busy = snap.holds.length || snap.waiting.length;
-  const outside = busy ? outsideLines(sampleOutside({ ownPids: snap.holds.map((h) => h.pid).filter(Number.isInteger) })) : [];
+  const ownPids = () => [...snap.holds, ...liveHolds()].map((h) => h.pid).filter(Number.isInteger);
+  const outside = busy ? outsideLines(sampleOutside({ ownPids })) : [];
   console.log([formatSnapshot(snap), ...outside, ...folders, ...brokenLines(readBroken())].join('\n'));
   if (process.argv.includes('--audit')) console.log(`\n${formatAudit(auditProjects(snap.budget))}`);
 }

@@ -29,9 +29,10 @@ test('a compiler under a held build is never outside; without that hold it is', 
 test('two lists are taken and the time between them is measured, not assumed', () => {
   const lists = [before, after];
   let at = 0;
-  const found = sampleOutside({ ownPids: [HELD], list: () => lists.shift(), sleep: () => {}, now: () => (at += 2000) });
+  const ownPids = () => { assert.equal(lists.length, 0, 'the holds are read after both lists'); return [HELD]; };
+  const found = sampleOutside({ ownPids, list: () => lists.shift(), sleep: () => {}, now: () => (at += 2000) });
   assert.equal(found[0].cores, 6.5);
-  assert.deepEqual(sampleOutside({ ownPids: [], list: () => [], sleep: () => {} }), []);
+  assert.deepEqual(sampleOutside({ ownPids: () => [], list: () => [], sleep: () => {} }), []);
 });
 
 test('the lines name the program, its cores and its process, and nothing when none is heavy', () => {
