@@ -30,7 +30,7 @@ fn posix_path(path: &str) -> String {
 }
 
 /// Each UTF-16 unit outside `[A-Za-z0-9_.|-]` becomes `_`, so a writer id cannot leave its quotes.
-fn safe_writer(writer: &str) -> String {
+pub fn safe_writer(writer: &str) -> String {
     let safe = |c: char| c.is_ascii_alphanumeric() || "_.|-".contains(c);
     writer.chars().map(|c| if safe(c) { c.to_string() } else { "_".repeat(c.len_utf16()) }).collect()
 }
@@ -48,7 +48,7 @@ fn is_builds_writer_call(text: &str) -> bool {
 }
 
 /// A builds call with no cargo of its own needs the writer export alone (KIT-T2095).
-fn needs_only_writer(text: &str) -> bool {
+pub fn needs_only_writer(text: &str) -> bool {
     is_builds_writer_call(text) && !uses_tool(text, &BUILD_TOOL)
 }
 

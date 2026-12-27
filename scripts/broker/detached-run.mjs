@@ -60,6 +60,7 @@ import { queuedText } from './run-queue-wait.mjs';
 import { BUILD_STATE, readWaiting, recordBuild } from './run-waiting.mjs';
 import { buildFolders, queueFor } from './build-folder-queue.mjs';
 import { windowEnv } from './run-window.mjs';
+import { namedWriter } from './writer-notes.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const SHIM_DIR = resolve(dirname(SELF), '..', '..', 'bin', 'build-shims');
@@ -316,9 +317,14 @@ export async function runCli(argv) {
     console.error(`builds --run: ${refused}.\n  form: ${LAUNCHER_USAGE} [--limit <s> --why "<reason>"]`);
     return EXIT.USAGE;
   }
+  const { writer, refused: unnamed } = namedWriter({ flag: '--run', value: flags.run });
+  if (unnamed) {
+    console.error(unnamed);
+    return EXIT.USAGE;
+  }
   for (const line of commandConfigWarnings(flags.run, process.cwd())) console.error(line);
   const windowS = waitWindow(flags, { subagent }).seconds;
-  const record = startRun({ command: flags.run, cwd: process.cwd(), out: typeof flags.out === 'string' ? flags.out : '', writer: process.env[WRITER_ENV] || '', limitS: Number(flags.limit) || DEFAULT_LIMIT_S, why, windowS });
+  const record = startRun({ command: flags.run, cwd: process.cwd(), out: typeof flags.out === 'string' ? flags.out : '', writer, limitS: Number(flags.limit) || DEFAULT_LIMIT_S, why, windowS });
   const outcome = launchOutcome(waitRun(record.root, record.id, { capS: windowS }), record);
   console.log(outcome.text);
   return outcome.exit;

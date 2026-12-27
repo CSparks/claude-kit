@@ -8,17 +8,43 @@ use serde_json::json;
 fn refusal(temp: &TempDir, command: &str) -> Option<String> {
     let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s", "cwd": temp.path("repo"),
         "tool_input": { "command": command } });
-    TestCall::new(payload).cwd(&temp.path("repo")).run(CHECK).expect("the check runs").refusal
+    TestCall::new(payload).cwd(&temp.path("repo")).env("CLAUDE_KIT_RUNTIME", &temp.path("runtime")).run(CHECK).expect("the check runs").refusal
+}
+
+/// The notes of the calls let through, each as written.
+fn notes(temp: &TempDir) -> Vec<String> {
+    let found = std::fs::read_dir(temp.path("runtime/writer-notes")).into_iter().flatten().flatten();
+    found.map(|note| std::fs::read_to_string(note.path()).expect("a note")).collect()
 }
 
 #[test]
-fn builds_asked_for_help_passes_and_a_wait_still_names_its_writer() {
+fn builds_asked_for_help_passes_with_nothing_noted() {
     let temp = TempDir::new("help-calls");
     temp.write("repo/.ai/config.yml", "");
     for command in ["builds --wait --help; ls", "builds --run -h"] {
         assert_eq!(refusal(&temp, command), None, "{command}");
     }
-    assert!(refusal(&temp, "builds --wait src/a.rs").is_some());
+    assert_eq!(notes(&temp), Vec::<String>::new());
+}
+
+#[test]
+fn a_builds_call_passes_with_its_sender_noted() {
+    let temp = TempDir::new("noted");
+    temp.write("repo/.ai/config.yml", "");
+    assert_eq!(refusal(&temp, "builds --run \"npm run publish:runtime\" --out target/p.txt"), None);
+    let found = notes(&temp);
+    assert!(found.len() == 1 && found[0].contains("\"writer\":\"s|") && found[0].contains("publish:runtime"), "{found:?}");
+}
+
+#[test]
+fn a_call_the_writer_alone_would_not_let_through_is_refused() {
+    let temp = TempDir::new("unnoted");
+    temp.write("repo/.ai/config.yml", "");
+    temp.write("repo/check.sh", "#!/bin/sh\ncargo test\n");
+    for command in ["cargo check", "cargo build && builds --wait src/a.rs", "bash check.sh && builds --wait src/a.rs"] {
+        assert!(refusal(&temp, command).is_some(), "{command}");
+    }
+    assert_eq!(notes(&temp), Vec::<String>::new());
 }
 
 #[test]

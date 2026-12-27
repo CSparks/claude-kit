@@ -42,7 +42,6 @@ fn the_refusals_match_the_hook_to_the_letter() {
         tool_call("Bash", json!({ "command": "cargo build" })),
         agent,
         tool_call("PowerShell", json!({ "command": "cargo check" })),
-        tool_call("Bash", json!({ "command": "builds --wait src/a.rs" })),
         tool_call("Bash", json!({ "command": "cargo build && git status" })),
         tool_call("Bash", json!({ "command": "git -C x status && cargo build" })),
         tool_call("Bash", json!({ "command": "git stash && cargo build && git stash pop" })),
@@ -53,8 +52,8 @@ fn the_refusals_match_the_hook_to_the_letter() {
     .map(agree)
     .collect();
     assert_eq!(reports[0].javascript.status, 2);
-    assert!(reports[4].javascript.stderr.contains("Call 2"), "{}", reports[4].javascript.stderr);
-    assert_eq!(reports[7].javascript.status, 0);
+    assert!(reports[3].javascript.stderr.contains("Call 2"), "{}", reports[3].javascript.stderr);
+    assert_eq!(reports[6].javascript.status, 0);
 }
 
 #[test]

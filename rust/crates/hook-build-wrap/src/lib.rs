@@ -1,17 +1,19 @@
 //! PreToolUse (Bash|PowerShell): every Rust build runs under the machine build budget with its writer named
 //! (hooks/build-wrap.mjs, KIT-D135). A foreground call lacking the prefix is refused once with the command to resend; the
-//! call's input is never rewritten (KIT-T1924). Background calls are row-tag's.
+//! call's input is never rewritten (KIT-T1924). A `builds` call that lacks only the writer passes, its sender noted for
+//! `builds` to read (KIT-D232). Background calls are row-tag's.
 
 use hook_core::{Answer, Call, Check, Verdict};
 use kit_base::jspath::{self, Style};
 use kit_broker::broker_calls::uses_cargo;
-use kit_broker::build_wrap::{shimmed_command, split_git_calls};
+use kit_broker::build_wrap::{needs_only_writer, safe_writer, shimmed_command, split_git_calls};
 use kit_shell::hits::git_calls::git_calls;
 use kit_shell::shell_segments::shell_of_tool;
 use kit_store::block_triage::triage_footer;
 use kit_store::tool_writes::writer_id;
 
 mod broad_filter;
+mod writer_notes;
 pub use broad_filter::broad_filter;
 
 pub const CHECK: &dyn Check = &BuildWrap;
@@ -71,6 +73,17 @@ fn shimmed(call: &Call, command: &str, writer: &str) -> Option<String> {
     shimmed_command(command, tool, &shim_dir(&call.kit_root), writer, call.payload.cwd(), &call.env)
 }
 
+/// True for a `builds` call the writer export alone would let through, once its sender is noted. Codex shells carry no
+/// session for `builds` to find the note by.
+fn noted(call: &Call, command: &str, writer: &str, whole: &str) -> bool {
+    let who = safe_writer(writer);
+    needs_only_writer(command)
+        && !who.is_empty()
+        && call.env.non_empty("PLUGIN_ROOT").is_none()
+        && shimmed(call, whole, writer).is_none()
+        && writer_notes::record(call, &who, command).is_ok()
+}
+
 fn block_for(call: &Call, command: &str, writer: &str, whole: &str) -> String {
     let shell = shell_of_tool(call.payload.tool_name());
     let count = |text: &str, shell: &str| git_calls(text, shell, &call.cwd, &call.env).len();
@@ -105,6 +118,9 @@ impl Check for BuildWrap {
         }
         let writer = writer_id(call.payload.session_id(), &call.agent());
         let Some(whole) = shimmed(call, command, &writer) else { return Ok(Answer::pass()) };
+        if noted(call, command, &writer, &whole) {
+            return Ok(Answer::pass());
+        }
         let help = command.split_whitespace().any(|word| word == "--help") && !uses_cargo(command);
         let hint = if help { SCRIPT_HELP } else { "" };
         Ok(Answer::refuse(format!("{}{hint}{}", block_for(call, command, &writer, &whole), triage_footer(&call.transcript()))))
