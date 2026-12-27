@@ -7,7 +7,8 @@ use kit_base::jspath::{is_absolute, resolve, Style};
 use kit_shell::git_subcommand::git_command;
 use kit_shell::js;
 use kit_shell::judges::redirect_operands::without_redirects;
-use kit_shell::shell_segments::shell_tokens;
+use kit_shell::shell_segments::{shell_of_tool, shell_tokens, to_path, unquote_spans};
+use kit_shell::temp_variables::expand_temp_variable;
 use kit_shell::judges::search_outside::{targets_outside_repos, unresolved_target_note};
 use kit_shell::judges::search_targets::{search_paths, targets_only_files};
 use kit_shell::judges::store_search::{file_operands, has_glob, is_item_path, is_pattern_search};
@@ -17,6 +18,7 @@ use crate::awk_program::awk_tool;
 use crate::gate::{command_words, Gate};
 use crate::git_grep_revision::{revision_msg, RevisionSearch};
 use crate::index_answerable::index_equivalent;
+use crate::literal_loops::readings;
 use crate::loop_search::{loop_search_msg, looped_search, Loop};
 use crate::one_file_messages::{one_file_msg, read_file_msg, Refused};
 use crate::one_file_search::{exempt_files, fed_read, fed_search, one_file_search, reads_one_file, Found};
@@ -148,7 +150,22 @@ fn in_base(base: &str, operand: &str) -> String {
     if !base.is_empty() && !ABSOLUTE.is_match(operand) { format!("{base}/{operand}") } else { operand.to_string() }
 }
 
+/// What a shell still expands in a path, so where it leads is not known.
+const UNSETTLED: [char; 5] = ['$', '`', '%', '<', '('];
+
 impl Gate<'_> {
+    /// True when every file the call reads through these names is exempt: the temp variable and the loops around the
+    /// segment are read as the shell reads them, and a name anything is left to expand in is not.
+    fn names_exempt_files(&self, files: &[String]) -> bool {
+        let (cwd, env) = (&self.segment_cwd, &self.call.env);
+        let shell = shell_of_tool(self.call.payload.tool_name());
+        let read = files.iter().flat_map(|file| readings(&unquote_spans(file), &self.open_loops, &self.command));
+        let read: Vec<String> = read.map(|file| to_path(&expand_temp_variable(&file, &self.command, shell, env), env)).collect();
+        let settled = read.iter().all(|file| !file.starts_with('~') && !file.contains(UNSETTLED));
+        let full: Vec<String> = read.iter().map(|file| resolve(Style::native(), cwd, &[file])).collect();
+        !full.is_empty() && settled && exempt_files(&full, &self.root, cwd, env)
+    }
+
     /// The block for a search a one-file search names or a pipe feeds; None when its files are exempt.
     fn one_file_verdict(&self, command: &str, found: Found, read: bool) -> Option<Block> {
         let (cwd, env) = (&self.segment_cwd, &self.call.env);
@@ -157,9 +174,9 @@ impl Gate<'_> {
         let files = if cwd == self.process_cwd() {
             found.files.clone()
         } else {
-            found.files.iter().map(|f| slashed(&resolve(Style::native(), cwd, &[f]))).collect()
+            found.files.iter().map(|f| slashed(&resolve(Style::native(), cwd, &[&to_path(f, env)]))).collect()
         };
-        if self.grep_input.is_some() || exempt_files(&files, &self.root, cwd, env) {
+        if self.grep_input.is_some() || exempt_files(&files, &self.root, cwd, env) || self.names_exempt_files(&named) {
             return None;
         }
         let searched = found.pattern.clone().or_else(|| self.pattern_of(command));
@@ -219,7 +236,8 @@ impl Gate<'_> {
         let one_file = if powershell { args.iter().any(|a| FILEISH.is_match(a)) } else { targets_only_files(&paths, cwd) };
         let one_file = one_file
             || (if powershell { targets_only_scratch(&args) } else { targets_only_scratch(&paths) })
-            || targets_outside_repos(&paths, &self.root, cwd, env);
+            || targets_outside_repos(&paths, &self.root, cwd, env)
+            || (!powershell && self.names_exempt_files(&paths));
         let recursive = if powershell {
             PS_RECURSE.is_match(command) || args.iter().any(|a| TREE_OPERAND.is_match(a))
         } else {
@@ -286,7 +304,8 @@ impl Gate<'_> {
         let words = Words { command: &command, tool, argv: git.map_or(tokens, |g| g.args), git_grep };
         let c = words.command;
         // A loop variable that ranges over files makes a search of the whole set, one grep per file.
-        if let Some(found) = words.is_search().then(|| looped_search(&words.tool, &words.argv, loops)).flatten() {
+        let looped = words.is_search().then(|| looped_search(&words.tool, &words.argv, loops)).flatten();
+        if let Some(found) = looped.filter(|_| !self.names_exempt_files(&file_operands(&words.tool, &words.argv))) {
             return Ok(Some(if is_store(&found.list) {
                 Block { id: "store-grep", msg: self.store_msg(c, None) }
             } else {

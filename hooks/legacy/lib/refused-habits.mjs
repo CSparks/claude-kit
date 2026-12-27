@@ -10,7 +10,7 @@
 //       check, for the main thread and for a check with no habit; `events` are those recorded before this refusal
 
 export const HABITS = {
-  'one-file-search': 'one file or a line range: the Read tool, never cat/sed/head/tail/grep, saved logs too (search one: q code <text> --dir <file>)',
+  'one-file-search': 'one file or a line range: the Read tool, never cat/sed/head/tail/grep, saved logs too (search one: q code <text> --dir <file>); a file outside every repo passes when its path is written out',
   'store-grep': 'A .ai/ item: q show <id> [<id> ...]',
   'source-discovery': 'a folder or tree is q code <text> --path <dir>, never the Grep tool',
   'source-shell-write':'a new file you author, drafts included: the Write tool, never a heredoc or redirect; edits: the Edit tool',

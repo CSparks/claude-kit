@@ -15,6 +15,7 @@ use kit_shell::judges::search_outside::resolved_segments;
 use kit_shell::judges::search_shape::classify_calls;
 use kit_shell::judges::store_search::{file_operands, is_item_path};
 use kit_shell::shell_cwd::command_cwd_each;
+use kit_shell::shell_lexer::reason;
 use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, AMBIGUOUS_MESSAGE};
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use regex::Regex;
@@ -24,7 +25,9 @@ use crate::awk_program::awk_tool;
 use crate::grep_tool_command::grep_tool_command;
 use crate::index_answerable::Place;
 use crate::judge::{is_store, Block, SEARCH};
+use crate::literal_loops::{follow, OpenLoop};
 use crate::loop_search::loop_file_variable;
+use crate::nested_quotes::unnested;
 use crate::one_file_search::fed_file;
 use crate::pipe_tree_search::{piped_tree_msg, piped_tree_search};
 use crate::text::{base_name, pattern, slashed, unquote};
@@ -48,6 +51,8 @@ pub struct Gate<'a> {
     pub grep_input: Option<&'a Map<String, Value>>,
     /// Where the judged segment runs: the session's directory, or the one an earlier `cd` of the command chose.
     pub segment_cwd: String,
+    /// The loops the judged segment stands in, the innermost last.
+    pub open_loops: Vec<OpenLoop>,
 }
 
 fn command_of(call: &Call) -> Result<String, &'static str> {
@@ -140,7 +145,14 @@ impl Gate<'_> {
 
     fn walk(&mut self) -> Verdict {
         let shell = shell_of_tool(self.call.payload.tool_name());
-        let parts = segments(&self.command, shell);
+        let mut parts = segments(&self.command, shell);
+        let mut judged = self.command.clone();
+        if shell == "bash" && parts.ambiguity.as_ref().is_some_and(|found| found.reason == reason::QUOTE_IN_SUBSTITUTION) {
+            let plain = unnested(&self.command).map(|line| (segments(&line, shell), line));
+            if let Some((read, line)) = plain.filter(|(read, _)| !read.ambiguous()) {
+                (parts, judged) = (read, line);
+            }
+        }
         if let Some(found) = parts.ambiguity.as_ref().filter(|_| leads_search(&parts.text)) {
             return Ok(Answer::refuse(format!(
                 "\nBLOCKED: a search command cannot be judged (retrieval gate). {AMBIGUOUS_MESSAGE}\n  Ambiguous span: {} at character {}, near \"{}\".\n  A single-quoted pattern is never ambiguous in either shell: grep -E 'test result|\"quoted\"|FAILED'.\n{}",
@@ -158,8 +170,8 @@ impl Gate<'_> {
         }
         let resolved = if ambiguous { Vec::new() } else { resolved_segments(&parts, shell) };
         // Where each segment runs, read from the line once; a line with no `cd` runs where the session is.
-        let folders = if CD_WORD.is_match(&self.command) {
-            command_cwd_each(&self.command, &parts.parts, self.process_cwd(), shell, &self.call.env)
+        let folders = if CD_WORD.is_match(&judged) {
+            command_cwd_each(&judged, &parts.parts, self.process_cwd(), shell, &self.call.env)
         } else {
             Vec::new()
         };
@@ -182,6 +194,7 @@ impl Gate<'_> {
                 }
                 self.segment_cwd.clone_from(&folder);
             }
+            follow(&mut self.open_loops, &c);
             let piped = segment.after == "|";
             let opened = loop_file_variable(&c, if piped { &previous } else { "" });
             previous.clone_from(&c);
@@ -227,5 +240,5 @@ pub fn run(call: &Call) -> Verdict {
     let script = |name: &str| jspath::join(Style::native(), &[&call.kit_root, "scripts", name]);
     let grep_input = (call.payload.tool_name() == "Grep").then(|| call.payload.tool_input());
     let (q, graph, segment_cwd) = (script("q.mjs"), script("code-graph.mjs"), call.cwd.clone());
-    Gate { call, root, q, graph, command, grep_input, segment_cwd }.walk()
+    Gate { call, root, q, graph, command, grep_input, segment_cwd, open_loops: Vec::new() }.walk()
 }

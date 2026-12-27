@@ -67,5 +67,12 @@
     "rust": 2,
     "rust_says": "> 'my log.txt' 2>&1",
     "why": "the redirect of the suggested rewrite quotes a log name with a space"
+  },
+  {
+    "tool": "Bash",
+    "command": "grep -c \"test result\" \"$TEMP/run.log\"",
+    "javascript": 2,
+    "rust": 0,
+    "why": "the JavaScript reads no environment variable; the temp folder is outside every repo"
   }
 ]

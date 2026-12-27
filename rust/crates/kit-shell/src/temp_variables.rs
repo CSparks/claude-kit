@@ -76,6 +76,11 @@ static ENVIRONMENT_EDIT: LazyLock<regex::Regex> =
 // Text after the leading reference that expands again leaves the folder unknown.
 static EXPANSION: LazyLock<regex::Regex> = LazyLock::new(|| plain_pattern(r"[$`%]|[<>]\("));
 
+/// The command runs text it builds or names a variable by reference, so it can set one without spelling it.
+pub fn may_rebind(command: &str) -> bool {
+    DYNAMIC.is_match(&command.to_ascii_lowercase())
+}
+
 /// `name` standing alone, whatever its case.
 fn mentions_name(text: &str, name: &str) -> bool {
     let text = text.to_ascii_uppercase();
@@ -103,7 +108,7 @@ pub fn expand_temp_variable(path: &str, command: &str, shell: &str, env: &Env) -
     // Any way of naming the variable but a plain reference that opens a path leaves the bare name behind.
     let Ok(without) = compiled.plain[at].try_replacen(command, 0, " ") else { return unchanged };
     let lower = command.to_ascii_lowercase();
-    if mentions_name(&without, NAMES[at]) || ENVIRONMENT_EDIT.is_match(&lower) || DYNAMIC.is_match(&lower) {
+    if mentions_name(&without, NAMES[at]) || ENVIRONMENT_EDIT.is_match(&lower) || may_rebind(command) {
         return unchanged;
     }
     let folder = env

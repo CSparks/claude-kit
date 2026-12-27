@@ -1,7 +1,7 @@
 //! Every payload of the JavaScript tests run through both gates in one fixture: the same refusals and passes, the same
 //! text to the byte and the same search-log rows, the listed differences (parity/differences.json) aside.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::process::Command;
 
@@ -164,12 +164,15 @@ fn every_payload_of_the_javascript_tests_ends_the_same() {
     let fixture = fixture();
     let rows = fixture.javascript();
     let listed = listed();
-    let (mut apart, mut refusals, mut used) = (Vec::new(), Vec::new(), 0);
+    let (mut apart, mut refusals, mut used) = (Vec::new(), Vec::new(), BTreeSet::new());
+    let (mut js_alone, mut rust_alone) = (0, 0);
     for row in &rows {
         let (js_code, js_text) = (row["code"].as_i64().expect("code"), row["stderr"].as_str().expect("stderr"));
         let found = fixture.rust(row);
         if let Some(entry) = entry_of(&listed, row) {
-            used += 1;
+            used.insert(entry["command"].as_str().expect("command"));
+            js_alone += usize::from(entry["javascript"] == 2 && entry["rust"] == 0);
+            rust_alone += usize::from(entry["javascript"] == 0 && entry["rust"] == 2);
             let ends = (Some(js_code), found.as_ref().ok().map(|f| f.0));
             // With `rust_says` both refuse, and only the Rust text holds it.
             let text_apart = entry["rust_says"].as_str().is_none_or(|says| {
@@ -197,15 +200,18 @@ fn every_payload_of_the_javascript_tests_ends_the_same() {
     println!("{} payloads, {} refused by the JavaScript, {} apart", rows.len(), refusals.len(), apart.len());
     let shown: Vec<&String> = apart.iter().take(SHOWN_DIFFERENCES).collect();
     assert!(apart.is_empty(), "{} of {} apart:\n{shown:#?}", apart.len(), rows.len());
-    assert_eq!(used, listed.len(), "an entry of differences.json met no payload");
+    assert_eq!(used.len(), listed.len(), "an entry of differences.json met no payload");
     let unreached: Vec<&&str> = HEADLINES.iter().filter(|h| !refusals.iter().any(|r| r.contains(**h))).collect();
     assert!(unreached.is_empty(), "no payload was refused with: {unreached:?}");
-    // The listed payloads are refused by the Rust alone, so only its log holds their rows.
-    let (js, mut rust) = (fixture.logged("js"), fixture.logged("rust"));
-    for row in &js {
-        let at = rust.iter().position(|r| r == row).unwrap_or_else(|| panic!("the Rust log lacks {row}"));
-        rust.remove(at);
-    }
-    let refused_by_rust_alone = listed.iter().filter(|d| d["javascript"] != d["rust"]).count();
-    assert_eq!(rust.len(), refused_by_rust_alone, "rows only the Rust wrote: {rust:#?}");
+    // A listed payload one side alone refuses has its row in that side's log alone.
+    let (mut js, mut rust) = (fixture.logged("js"), fixture.logged("rust"));
+    js.retain(|row| match rust.iter().position(|r| r == row) {
+        Some(at) => {
+            rust.remove(at);
+            false
+        }
+        None => true,
+    });
+    assert_eq!(rust.len(), rust_alone, "rows only the Rust wrote: {rust:#?}");
+    assert_eq!(js.len(), js_alone, "rows only the JavaScript wrote: {js:#?}");
 }
