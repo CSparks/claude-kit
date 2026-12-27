@@ -91,6 +91,32 @@ fn an_edited_crate_nobody_checked_holds_the_stop_until_a_check_covers_it() {
     assert_eq!(after.javascript.status, 0, "{}", after.javascript.stderr);
 }
 
+/// The programs a stop of `parity|a1` started and what it refused with.
+fn stop_of(side: &Side) -> (u32, String) {
+    let payload = json!({ "hook_event_name": "SubagentStop", "session_id": "parity", "cwd": side.repo, "agent_id": "a1" });
+    let mut call = TestCall::new(payload).cwd(&side.repo).build();
+    call.env = side.env.for_event();
+    let said = CHECK.run(&call).expect("the check runs").refusal.unwrap_or_default();
+    (call.env.starts() + call.env.shared_starts(), said)
+}
+
+#[test]
+fn a_stop_reads_a_workspace_once_however_many_builds_the_agent_ran() {
+    let pair = edited_by("parity|a1");
+    let side = &pair.sides[1];
+    let run = |i: usize, exit: i64| {
+        let record = json!({ "command": "cargo check", "cwd": side.repo, "writer": "parity|a1", "status": "ended", "exit": exit, "startedAt": format!("2026-12-27T10:00:{i:02}.000Z") });
+        side.write(&format!("repo/target/broker/runs/run-20261227100{i:03}-aaaa.json"), &record.to_string());
+    };
+    (0..12).for_each(|i| run(i, 1));
+    let (_, failing) = stop_of(side);
+    assert!(failing.contains("no cargo check after your last edit"), "twelve failed runs vouch for nothing: {failing}");
+    (0..12).for_each(|i| run(i, 0));
+    let (starts, said) = stop_of(side);
+    assert_eq!(said, "", "the green runs cover the edit");
+    assert!(starts <= 4, "{starts} programs for twelve runs of one workspace");
+}
+
 /// The report reaches the caller at the hand-back, before any stop, so the hand-back is what waits.
 #[test]
 fn a_report_with_an_edit_newer_than_its_check_is_held_once_until_the_check_runs() {

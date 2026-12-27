@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use kit_base::exec::git_try;
 use kit_base::jspath::{dirname, join, Style};
@@ -127,8 +128,12 @@ pub fn crate_dir_of(file: &str) -> String {
 }
 
 /// The files of `tree` with changes no commit holds yet, as lower-case slash paths; `None` when git cannot say. Starts
-/// git once.
-pub fn uncommitted_files(tree: &str, env: &Env) -> Option<HashSet<String>> {
+/// git once an event for each tree.
+pub fn uncommitted_files(tree: &str, env: &Env) -> Option<Arc<HashSet<String>>> {
+    env.once("uncommitted-files", tree, |env| changed_in(tree, env).map(Arc::new))
+}
+
+fn changed_in(tree: &str, env: &Env) -> Option<HashSet<String>> {
     let status = git_try(&["-c", "core.quotepath=off", "status", "--porcelain", "-uall"], tree, env);
     status.ok.then(|| {
         status
@@ -203,7 +208,7 @@ pub fn unverified_crates(turns: &TurnStore, query: &UnverifiedQuery, env: &Env) 
             .collect();
         let dirty = match query.uncommitted {
             Uncommitted::Git => uncommitted_files(tree, env),
-            Uncommitted::Index => unlike_index(tree, &edits.iter().map(|&(path, _)| path).collect::<Vec<_>>()),
+            Uncommitted::Index => unlike_index(tree, &edits.iter().map(|&(path, _)| path).collect::<Vec<_>>()).map(Arc::new),
         };
         for (path, ts) in edits {
             if dirty.as_ref().is_some_and(|d| !d.contains(&low_slash(path))) {

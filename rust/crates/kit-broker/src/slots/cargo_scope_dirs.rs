@@ -306,9 +306,9 @@ pub fn compiled_scope(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Sco
         via.insert(whole.clone(), Value::from(WHOLE_DIR_VIA));
         Scope { scope: vec![whole.clone()], via, reason, crates: 0, target_dir: String::new() }
     };
-    match read_metadata(args, cwd, cargo, env) {
-        Ok(meta) => scope_of(&meta, &selection(args), &at.cwd, &built_kinds(args))
+    match &*read_metadata(args, cwd, cargo, env) {
+        Ok(meta) => scope_of(meta, &selection(args), &at.cwd, &built_kinds(args))
             .unwrap_or_else(|error| unread(format!("scope computation failed in {}: {error}", at.cwd))),
-        Err(reason) => unread(reason),
+        Err(reason) => unread(reason.clone()),
     }
 }

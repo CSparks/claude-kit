@@ -216,13 +216,24 @@ impl Watch<'_> {
         let env = &self.call.env;
         let now = self.call.clock.now_ms;
         let trees = check_trees(&self.root, env);
+        let mut checks = read_checks(&self.turns, &self.root, env);
+        let unverified_by = |checks: &[CheckRecord]| {
+            let query = UnverifiedQuery { uncommitted: Uncommitted::Git, trees: &trees, writer: &self.writer, checks, not_after: i64::MAX, since: 0 };
+            unverified_crates(&self.turns, &query, env)
+        };
+        // A run's credit is a green check: it can clear a crate and never condemn one, so with nothing to clear the
+        // runs, whose scopes cost a cargo read for each workspace, are not asked.
+        let mut unverified = unverified_by(&checks);
+        if unverified.is_empty() && self.markers.read(now).is_empty() {
+            return None;
+        }
         let (ended, live) = run_credits::writer_credits(self.call, &trees, &self.writer);
         ended.iter().for_each(|run| self.clear(&run.scope, Some(run.ts)));
-        let mut checks = read_checks(&self.turns, &self.root, env);
-        checks.extend(ended);
-        checks.extend(live);
-        let query = UnverifiedQuery { uncommitted: Uncommitted::Git, trees: &trees,writer: &self.writer, checks: &checks, not_after: i64::MAX, since: 0 };
-        let unverified = unverified_crates(&self.turns, &query, env);
+        if !unverified.is_empty() {
+            checks.extend(ended);
+            checks.extend(live);
+            unverified = unverified_by(&checks);
+        }
         let left = self.markers.broken_for(&self.writer, now);
         if unverified.is_empty() && left.is_empty() {
             return None;

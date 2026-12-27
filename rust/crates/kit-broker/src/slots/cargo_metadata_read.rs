@@ -1,7 +1,7 @@
 //! The `cargo metadata` document of the workspace a cargo command line builds (scripts/broker/cargo-metadata-read.mjs).
 
 use std::io::ErrorKind;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use kit_base::jspath::{self, Style};
 use kit_base::runner::{run_program, Ending, Program, Ran};
@@ -83,9 +83,16 @@ fn run(cargo: &str, cwd: &str, extra: &[&str], env: &Env) -> Result<Value, Strin
     jsjson::parse(&String::from_utf8_lossy(&ran.stdout)).map_err(|_| "unparseable output".to_string())
 }
 
-/// The parsed document, else why there is none. It is read for every platform first, then filtered to the command's
-/// `--target` or the host triple.
-pub fn read_metadata(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Result<Value, String> {
+/// The parsed document, else why there is none, read once an event for each workspace and `--target`: it takes seconds
+/// and an agent's stop asks for every build the agent ran.
+pub fn read_metadata(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Arc<Result<Value, String>> {
+    let at = workspace_args(args, cwd);
+    let key = [cargo, cwd, &at.cwd, &at.manifest, flag_value(args, &["--target"])].join("\n");
+    env.once("cargo-metadata", &key, |env| Arc::new(read_document(args, cwd, cargo, env)))
+}
+
+/// Read for every platform first, then filtered to the command's `--target` or the host triple.
+fn read_document(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Result<Value, String> {
     let at = workspace_args(args, cwd);
     let manifest: Vec<&str> = if at.manifest.is_empty() { Vec::new() } else { vec!["--manifest-path", &at.manifest] };
     let first = run(cargo, &at.cwd, &manifest, env);
