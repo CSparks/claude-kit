@@ -295,11 +295,17 @@ pub fn message(words: &[String], dir: &str, env: &Env) -> Message {
 }
 
 /// The whole of a command whose paths tell what its commit cannot take: one `git commit`, only these options each with a
-/// literal value, then `--` and bare paths.
+/// literal value, then `--` and bare paths. A `cd` into a literal folder may stand before it, a literal `-C` folder in it,
+/// and programs that only filter text may read what it prints (KIT-D235).
 static PLAIN_COMMIT: LazyLock<Regex> = LazyLock::new(|| {
     let value = r#"(?:"[^"$`\\]*"|'[^']*'|[A-Za-z0-9_./:+@=,-]+)"#;
+    let folder = r#"(?:"[^"$`\\-][^"$`\\]*"|'[^'-][^']*'|[A-Za-z0-9_./:+@=,][A-Za-z0-9_./:+@=,-]*)"#;
     let option = format!(r"(?:-q|--quiet|(?:-m|--message|-F|--file)[ \t]+{value})");
-    let pattern = format!(r"\Agit commit(?:[ \t]+{option})*[ \t]+--((?:[ \t]+[A-Za-z0-9_./+@=,-]+)+)\z");
+    let moved = format!(r"(?:cd[ \t]+{folder}[ \t]+&&[ \t]+)?");
+    let filtered = format!(r"(?:[ \t]+2>&1)?(?:[ \t]*\|[ \t]*(?:cat|cut|grep|head|tail|wc)(?:[ \t]+{value})*)*");
+    let pattern = format!(
+        r"\A{moved}git(?:[ \t]+-C[ \t]+{folder})?[ \t]+commit(?:[ \t]+{option})*[ \t]+--((?:[ \t]+[A-Za-z0-9_./+@=,-]+)+){filtered}\z"
+    );
     Regex::new(&pattern).expect("a fixed pattern")
 });
 

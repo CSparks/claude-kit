@@ -167,7 +167,7 @@ impl Commit<'_> {
         lines.push("Edit and Write run the pre-write checks (file length, comment prose, literals) that a shell write skips.".to_string());
         lines.extend(hold_remedy(kinds.iter().any(|(_, kind)| *kind == "codex")).into_iter().map(str::to_string));
         lines.push("A marked file's staged copy and working file are judged as they stand now: stage it in one call, commit in the next.".to_string());
-        lines.push("Only this bash command alone leaves out the marked files it does not name: `git commit [-q] [-m|-F <value>] -- <relative files>`.".to_string());
+        lines.push("Only a bash command that is one `git commit [-q] [-m|-F <value>] -- <relative files>` leaves out the marked files it does not name; `cd <folder> &&` before it, `git -C <folder>` and a pipe into tail, head, grep, cut, cat or wc may stand with it.".to_string());
         lines.push(String::new());
         Some(lines.join("\n") + &self.footer("source-shell-write"))
     }

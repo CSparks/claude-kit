@@ -11,7 +11,30 @@ fn only_one_commit_of_listed_options_and_bare_relative_paths_is_plain() {
     assert_eq!(paths("git commit -q -F \"C:/tmp/msg.txt\" -- src/a.mjs src/b.mjs"), Some(vec!["src/a.mjs", "src/b.mjs"]));
     assert_eq!(paths("git commit --quiet --message 'a (b); $c' -- a\n"), Some(vec!["a"]));
     assert_eq!(paths("git commit -m \"two\n\nlines -- here\" --file msg -- a"), Some(vec!["a"]));
+    assert_eq!(paths("cd /d/dev/kit && git commit -q -m x -- a"), Some(vec!["a"]));
+    assert_eq!(paths("cd \"C:/my kit/sub\" && git commit -m x -- a b"), Some(vec!["a", "b"]));
+    assert_eq!(paths("git -C D:/dev/kit commit -m x -- a"), Some(vec!["a"]));
+    assert_eq!(paths("git commit -m x -- a 2>&1"), Some(vec!["a"]));
+    assert_eq!(paths("cd kit && git -C sub commit -m x -- a 2>&1 | grep -v 'LF will' | cut -c1-90 | tail -22"), Some(vec!["a"]));
     for command in [
+        "cd $D && git commit -m x -- a",
+        "cd - && git commit -m x -- a",
+        "cd \"$(git commit -m y)\" && git commit -m x -- a",
+        "cd sub; git commit -m x -- a",
+        "cd sub || git commit -m x -- a",
+        "cd a && cd b && git commit -m x -- a",
+        "git -C $D commit -m x -- a",
+        "git -C a -C b commit -m x -- a",
+        "git -c core.x=y commit -m x -- a",
+        "git --git-dir=x commit -m x -- a",
+        "git commit -m x -- a | sh",
+        "git commit -m x -- a | tee out.rs",
+        "git commit -m x -- a | tail -1 > out.rs",
+        "git commit -m x -- a > out.rs",
+        "git commit -m x -- a 2>&1 | tail -1 && git commit -m y",
+        "git commit -m x -- a | tail -1; git commit -m y",
+        "git commit -m x -- a | grep \"$(git commit -m y)\"",
+        "git commit -m x -- a | tail -1\ngit commit -m y",
         "git commit -m x a",
         "git commit --inc -m x -- a",
         "git commit --al -m x -- a",
@@ -33,7 +56,6 @@ fn only_one_commit_of_listed_options_and_bare_relative_paths_is_plain() {
         "git commit -m x -- a\ngit commit -m y",
         "git add b && git commit -m x -- a",
         "(git commit -m y -- a)",
-        "git -C sub commit -m x -- a",
     ] {
         assert_eq!(plain_commit_paths(command, "bash"), None, "{command}");
     }

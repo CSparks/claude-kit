@@ -90,6 +90,49 @@ fn a_plain_commit_of_other_files_passes_beside_a_marked_one() {
     assert_ne!(held(&repo, "git commit -m \"change KIT-T1\" -- src/b.mjs src/a.mjs"), "");
 }
 
+/// A commit typed after a folder change, with a folder option or with its output piped is judged by the files it names,
+/// in the folder it runs in (KIT-D235).
+#[test]
+fn a_commit_named_from_another_folder_is_judged_by_its_files_there() {
+    let repo = with_another_writers_file();
+    let root = repo.root();
+    for (before, option, after) in [
+        (format!("cd '{root}' && "), String::new(), ""),
+        (String::new(), format!("-C '{root}' "), ""),
+        (format!("cd '{root}' && "), String::new(), " 2>&1 | grep -v 'LF will' | tail -5"),
+        (String::new(), String::new(), " 2>&1 | tail -3"),
+    ] {
+        let commit = |files: &str| format!("{before}git {option}commit -m \"change KIT-T1\" -- {files}{after}");
+        assert_eq!(held(&repo, &commit("src/b.mjs")), "", "{}", commit("src/b.mjs"));
+        assert!(held(&repo, &commit("src/a.mjs")).contains(FILE), "{}", commit("src/a.mjs"));
+    }
+    // The files are read in the folder the commit runs in.
+    for (named, is_held) in [("b.mjs", false), ("a.mjs", true)] {
+        for command in [
+            format!("cd '{root}/src' && git commit -m \"change KIT-T1\" -- {named}"),
+            format!("git -C '{root}/src' commit -m \"change KIT-T1\" -- {named}"),
+            format!("cd '{root}' && git -C src commit -m \"change KIT-T1\" -- {named}"),
+        ] {
+            assert_eq!(!held(&repo, &command).is_empty(), is_held, "{command}");
+        }
+    }
+    assert_ne!(held(&repo, &format!("cd '{root}/src' && git commit -m \"change KIT-T1\" -- src/b.mjs")), "", "no such file there");
+}
+
+/// The message and the other checks are read as for the bare form.
+#[test]
+fn a_commit_named_from_another_folder_still_needs_its_ticket() {
+    let repo = with_another_writers_file();
+    let root = repo.root();
+    for command in [
+        "git commit -m \"change\" -- src/b.mjs".to_string(),
+        format!("cd '{root}' && git commit -m \"change\" -- src/b.mjs"),
+        format!("git -C '{root}' commit -m \"change\" -- src/b.mjs 2>&1 | tail -3"),
+    ] {
+        assert!(refusal(&repo, &command).contains("plan-of-record"), "{command}: {}", refusal(&repo, &command));
+    }
+}
+
 #[test]
 fn a_root_a_folder_or_an_abbreviated_option_leaves_no_marked_path_out() {
     let repo = with_another_writers_file();
