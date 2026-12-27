@@ -1,6 +1,7 @@
 //! An edit batch lands whole or not at all (scripts/broker/batch-refusal.mjs). The write guard's first refusal of a
 //! writer leaves a short marker on the held scope; its later edits inside that scope are refused until the marker
-//! lapses or the writer's wait returns free (which the build command ends, in JavaScript).
+//! lapses, the writer's wait returns free (which the build command ends, in JavaScript), or the batch's first refused
+//! edit is sent again, which starts the batch over (KIT-T2466).
 
 use std::fs;
 
@@ -8,7 +9,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::private_dir::write_replacing;
 use kit_base::{jstext, Env};
 use kit_store::tool_writes::hash_of;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::slots::build_slot_dir::slot_dir;
 use crate::slots::build_slot_store::still_being_written;
@@ -56,16 +57,55 @@ fn live(env: &Env, now_ms: i64) -> Result<Vec<Value>, String> {
     Ok(records)
 }
 
-/// Records `writer`'s marker on `scope` and returns it; None without a writer or a scope.
-pub fn note_batch_refusal(file: &str, writer: &str, scope: &[String], now_ms: i64, env: &Env) -> Result<Option<Value>, String> {
+/// What names an edit: a hash of its file and text; empty without text.
+pub fn edit_key(input: &Map<String, Value>) -> String {
+    let field = |name: &str| input.get(name).cloned().unwrap_or(Value::Null);
+    if ["new_string", "content", "edits"].iter().all(|name| field(name).is_null()) {
+        return String::new();
+    }
+    let file = input.get("file_path").cloned().unwrap_or_else(|| Value::from(""));
+    let every = input.get("replace_all") == Some(&Value::Bool(true));
+    let named = json!([file, field("old_string"), field("new_string"), every, field("content"), field("edits")]);
+    hash_of(jstext::to_json(&named).as_bytes())[..HASH_CHARS].to_string()
+}
+
+fn of_writer(writer: &str, now_ms: i64, env: &Env) -> Result<Vec<Value>, String> {
+    Ok(live(env, now_ms)?.into_iter().filter(|record| record["writer"].as_str() == Some(writer)).collect())
+}
+
+/// True when `edit` is the first refused edit of `writer`'s batch: sent again it starts the batch over, so its markers end.
+pub fn batch_starts_over(writer: &str, edit: &str, now_ms: i64, env: &Env) -> Result<bool, String> {
+    if writer.is_empty() || edit.is_empty() || !of_writer(writer, now_ms, env)?.iter().any(|record| record["edit"].as_str() == Some(edit)) {
+        return Ok(false);
+    }
+    let dir = dir(env);
+    for entry in fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?.flatten() {
+        let path = entry.path();
+        let marker = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        if marker.is_some_and(|record| record["writer"].as_str() == Some(writer)) {
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", path.display())),
+                _ => {}
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Records `writer`'s marker on `scope` and returns it; None without a writer or a scope. `edit` is the refused edit's
+/// `edit_key`; while a marker of the writer stands, the new one keeps the edit that marker names.
+pub fn note_batch_refusal(file: &str, writer: &str, scope: &[String], edit: &str, now_ms: i64, env: &Env) -> Result<Option<Value>, String> {
     if writer.is_empty() || scope.is_empty() {
         return Ok(None);
     }
     let dir = made_dir(env)?;
+    let standing = of_writer(writer, now_ms, env)?;
+    let first = standing.first().map_or(edit, |record| record["edit"].as_str().unwrap_or(""));
     let record = json!({
         "file": file,
         "writer": writer,
         "scope": scope,
+        "edit": first,
         "ts": iso_string(now_ms),
         "until": now_ms + BATCH_REFUSAL_S * MS_PER_SECOND,
     });

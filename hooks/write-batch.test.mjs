@@ -92,5 +92,15 @@ check('control: a fresh marker is seen only for the writer and a file in its sco
     && refusedEarlierInBatch({ file: join(tree, 'crates', 'b', 'src', 'lib.rs'), writer: 'S1|agentX' }) === null;
 })());
 
-console.log(fails ? `\nwrite-batch: ${fails} failed` : '\nwrite-batch: all pass');
+// (c) the batch's first refused edit sent again starts the batch over (KIT-T2466)
+closeBatchRefusals({ writer: 'S1|agentX' });
+const change = (text, ...segments) => spawnSync(process.execPath, [fileURLToPath(new URL('./legacy/holder-beat.mjs', import.meta.url))], { cwd: tree, encoding: 'utf8', env: process.env, input: JSON.stringify({ session_id: 'S1', agent_id: 'agentX', tool_input: { file_path: join(tree, ...segments), old_string: 'fn f', new_string: text } }) }).status;
+hold();
+check('two edits of one batch are refused by the running build', change('fn first', ...one) === 2 && change('fn second', ...two) === 2);
+rmSync(join(slots, 'slot-1'), { force: true });
+check('the build ended: the second refused edit alone is still refused', change('fn second', ...two) === 2);
+check('another edit of the first file is still refused: it is a later part of the batch', change('fn other', ...one) === 2);
+check('the first refused edit sent again passes, and the rest of the batch after it', change('fn first', ...one) === 0 && change('fn second', ...two) === 0);
+
+console.log(fails ? `\nwrite-batch:${fails} failed` : '\nwrite-batch: all pass');
 process.exit(fails ? 1 : 0);

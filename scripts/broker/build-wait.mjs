@@ -64,9 +64,11 @@ export async function waitForBuild({ file, capS, pollMs = DEFAULT_POLL_MS, read 
     const { begun } = openWindow({ file, writer, seconds: REFUSED_WINDOW_S, kind: KIND.REFUSED });
     const now = Date.now();
     const holds = read();
-    const compiling = compilingHolds({ file, holds });
-    for (const hold of compiling) seen.set(hold.pid, { line: `${describeHold(hold, now)}; started by ${holdStarter(hold)}`, heldS: seconds(now - Date.parse(hold.ts)) });
+    let compiling = compilingHolds({ file, holds });
     const first = compiling.length ? null : startsFirst({ file, writer, begun, holds, tickets, limits, commitFree });
+    // Reading the queue and the free memory takes seconds under load; a build that started meanwhile is in neither list above.
+    if (!compiling.length && !first) compiling = compilingHolds({ file, holds: read() });
+    for (const hold of compiling) seen.set(hold.pid, { line: `${describeHold(hold, now)}; started by ${holdStarter(hold)}`, heldS: Math.max(0, seconds(now - Date.parse(hold.ts))) });
     if (first && !seen.has(first.name)) seen.set(first.name, { line: `a build queued before this wait, which starts first: ${first.label}; started by ${holdStarter(first)}`, heldS: 0 });
     const waitedS = seconds(now - started);
     if (!compiling.length && !first) return { free: true, holders: [...seen.values()], waitedS };

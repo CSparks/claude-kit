@@ -23,9 +23,9 @@ fn a_marker_holds_its_writers_scope_until_it_lapses() {
     let env = slot_env(&scratch.path("slots"));
     let scope = vec![scratch.path("crates/a"), format!("!{}", scratch.path("crates/a/tests"))];
     let inside = scratch.path("crates/a/src/lib.rs");
-    assert_eq!(note_batch_refusal(&inside, "", &scope, NOW, &env), Ok(None));
-    assert_eq!(note_batch_refusal(&inside, WRITER, &[], NOW, &env), Ok(None));
-    let noted = note_batch_refusal(&inside, WRITER, &scope, NOW, &env).expect("noted").expect("record");
+    assert_eq!(note_batch_refusal(&inside, "", &scope, "", NOW, &env), Ok(None));
+    assert_eq!(note_batch_refusal(&inside, WRITER, &[], "", NOW, &env), Ok(None));
+    let noted = note_batch_refusal(&inside, WRITER, &scope, "", NOW, &env).expect("noted").expect("record");
     assert_eq!(noted["ts"], "2023-11-14T22:13:20.000Z");
     assert_eq!(noted["until"], NOW + BATCH_REFUSAL_S * MS_PER_SECOND);
     assert_eq!(refused_earlier_in_batch(&inside, WRITER, NOW, &env), Ok(Some(noted)));
@@ -57,14 +57,14 @@ fn a_marker_replaces_what_stands_at_its_name_and_leaves_a_linked_file_alone() {
     let env = slot_env(&scratch.path("slots"));
     let scope = vec![scratch.path("crates/a")];
     let inside = scratch.path("crates/a/src/lib.rs");
-    note_batch_refusal(&inside, WRITER, &scope, NOW, &env).expect("noted");
+    note_batch_refusal(&inside, WRITER, &scope, "", NOW, &env).expect("noted");
     let folder = scratch.path("slots/batch-refusals");
     let held: Vec<_> = std::fs::read_dir(&folder).expect("folder").flatten().map(|e| e.path()).collect();
     assert_eq!(held.len(), 1, "no temporary file stays");
     let victim = scratch.write("victim.txt", "keep me");
     std::fs::remove_file(&held[0]).expect("marker");
     std::fs::hard_link(&victim, &held[0]).expect("link");
-    note_batch_refusal(&inside, WRITER, &scope, NOW, &env).expect("noted");
+    note_batch_refusal(&inside, WRITER, &scope, "", NOW, &env).expect("noted");
     assert_eq!(std::fs::read_to_string(&victim).expect("victim"), "keep me");
     assert!(refused_earlier_in_batch(&inside, WRITER, NOW, &env).expect("read").is_some());
 }
@@ -76,13 +76,15 @@ fn each_side_reads_the_others_marker_under_the_same_name() {
     let env = slot_env(&slots);
     let scope = vec![scratch.path("crates/a")];
     let inside = scratch.path("crates/a/src/lib.rs");
-    note_batch_refusal(&inside, WRITER, &scope, NOW, &env).expect("noted");
+    let change = json!({ "replace_all": false, "file_path": inside, "old_string": "a\n\"é\"", "new_string": "b" });
+    let edit = edit_key(change.as_object().expect("object"));
+    note_batch_refusal(&inside, WRITER, &scope, &edit, NOW, &env).expect("noted");
     let names = || std::fs::read_dir(scratch.path("slots/batch-refusals")).expect("folder").count();
     let module = jspath::slashed(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/broker/batch-refusal.mjs").to_string_lossy());
-    let input = json!({ "file": inside, "writer": WRITER, "scope": scope, "now": NOW });
+    let input = json!({ "file": inside, "writer": WRITER, "scope": scope, "now": NOW, "change": change });
     // The JavaScript reads the Rust marker, rewrites it, and leaves a second writer's marker.
     let script = "const [url, input] = process.argv.slice(1); const { pathToFileURL } = await import('node:url'); \
-        const js = await import(pathToFileURL(url)); const c = JSON.parse(input); \
+        const js = await import(pathToFileURL(url)); const { change, ...c } = JSON.parse(input); c.edit = js.editKey(change); \
         const read = js.refusedEarlierInBatch(c); js.noteBatchRefusal(c); js.noteBatchRefusal({ ...c, writer: 'S1|agentJs' }); \
         console.log(JSON.stringify(read));";
     let done = Command::new("node")
@@ -98,4 +100,26 @@ fn each_side_reads_the_others_marker_under_the_same_name() {
     let ours = refused_earlier_in_batch(&inside, WRITER, NOW, &env).expect("read").expect("marker");
     assert_eq!(ours, read);
     assert_eq!(theirs["ts"], ours["ts"]);
+    assert_eq!(theirs["edit"], edit.as_str(), "both sides name one edit alike");
+}
+
+#[test]
+fn only_the_first_refused_edit_starts_the_batch_over() {
+    let scratch = Scratch::new("batch-over");
+    let env = slot_env(&scratch.path("slots"));
+    let inside = scratch.path("crates/a/src/lib.rs");
+    let key = |text: &str| edit_key(json!({ "file_path": inside, "old_string": "x", "new_string": text }).as_object().expect("object"));
+    let (first, second) = (key("first"), key("second"));
+    assert_eq!(edit_key(json!({ "file_path": inside }).as_object().expect("object")), "");
+    note_batch_refusal(&inside, WRITER, &[scratch.path("crates/a")], &first, NOW, &env).expect("noted");
+    // A second build with another scope refuses the batch's next edit: that marker names the first edit too.
+    let wider = [scratch.path("crates/a"), scratch.path("crates/b")];
+    note_batch_refusal(&inside, WRITER, &wider, &second, NOW, &env).expect("noted");
+    note_batch_refusal(&inside, "S1|agentB", &wider, &second, NOW, &env).expect("noted");
+    assert_eq!(batch_starts_over(WRITER, &second, NOW, &env), Ok(false));
+    assert_eq!(batch_starts_over(WRITER, "", NOW, &env), Ok(false));
+    assert!(refused_earlier_in_batch(&inside, WRITER, NOW, &env).expect("read").is_some());
+    assert_eq!(batch_starts_over(WRITER, &first, NOW, &env), Ok(true));
+    assert_eq!(refused_earlier_in_batch(&inside, WRITER, NOW, &env), Ok(None));
+    assert!(refused_earlier_in_batch(&inside, "S1|agentB", NOW, &env).expect("read").is_some(), "another writer's marker stands");
 }

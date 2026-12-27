@@ -109,6 +109,18 @@ test('KIT-T2443: a queued build that asked later, misses the file, is the writer
   assert.equal((await waitOn(() => [queued({ targetDir: '/t/b' })], { read: () => [{ ...other, jobs: 8 }] })).free, true, 'no core is free');
 });
 
+test('KIT-T2466: a build that starts while the wait reads the queue and the free memory is waited for, not called free', async () => {
+  const started = { name: 'slot-1', pid: 7, jobs: 2, phase: 'compiling', scope: [crate], cwd: crate, label: `${crate}: cargo build --example bumper`, writer: 'S1|builder', ts: new Date().toISOString() };
+  let holds = [];
+  const during = { tickets: () => { holds = [started]; return []; } };
+  const held = await waitOn(during.tickets, { read: () => holds });
+  assert.equal(held.free, false);
+  assert.match(held.holders[0].line, /pid 7, .*cargo build --example bumper/);
+  let reads = 0;
+  const freed = await waitOn(() => { if (!reads) holds = [started]; return []; }, { read: () => { reads += 1; if (reads > 3) holds = []; return holds; } });
+  assert.equal(freed.free, true, 'free once that build has ended');
+});
+
 test('the cap never exceeds the harness window, and defaults to fit the default Bash call', () => {
   assert.equal(capSeconds({ timeout: '900', 'tool-timeout': '900' }), MAX_FOREGROUND_WAIT_S);
   assert.equal(capSeconds({ timeout: String(MAX_FOREGROUND_WAIT_S), 'tool-timeout': String(HARNESS_FOREGROUND_S) }), MAX_FOREGROUND_WAIT_S);

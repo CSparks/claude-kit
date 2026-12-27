@@ -15,7 +15,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::repo_fs::head_commit;
 use kit_base::paths;
-use kit_broker::builds::batch_refusal::{note_batch_refusal, refused_earlier_in_batch};
+use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, note_batch_refusal, refused_earlier_in_batch};
 use kit_broker::slots::build_write_hold::{
     batch_refusal_message, build_hold_conflict, build_hold_message, is_held_kind, note_edit_in_flight, note_refused_edit, HoldContext, Refusal,
 };
@@ -112,7 +112,7 @@ impl Edit<'_> {
                 }
                 if let Some(scope) = &refused.build {
                     note_refused_edit(&self.file, &writer, self.at());
-                    let _ = note_batch_refusal(&self.file, &writer, scope, now, &call.env);
+                    let _ = note_batch_refusal(&self.file, &writer, scope, &edit_key(call.payload.tool_input()), now, &call.env);
                 }
                 return Ok(Answer::refuse(refused.text));
             }
@@ -162,6 +162,9 @@ impl Edit<'_> {
             return Ok(None);
         }
         let Some(hold) = hold else {
+            if batch_starts_over(writer, &edit_key(call.payload.tool_input()), now, env)? {
+                return Ok(None);
+            }
             let earlier = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|_| is_held_kind(&self.file, self.at()));
             return Ok(earlier.map(|earlier| Refused { text: batch_refusal_message(rel, &earlier, &self.footer(), writer, self.at()), session: false, build: None }));
         };

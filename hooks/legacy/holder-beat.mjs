@@ -22,7 +22,7 @@ import { overlapLines } from '../lib/session-overlap.mjs';
 import { overlappingHolders } from '../lib/live-claims.mjs';
 import { claimConflicts, claimMessage } from '../lib/agent-claims.mjs';
 import { batchRefusalMessage, buildHoldConflict, buildHoldMessage, isHeldKind, noteEditInFlight, noteRefusedEdit } from '../lib/build-write-hold.mjs';
-import { noteBatchRefusal, refusedEarlierInBatch } from '../../scripts/broker/batch-refusal.mjs';
+import { batchStartsOver, editKey, noteBatchRefusal, refusedEarlierInBatch } from '../../scripts/broker/batch-refusal.mjs';
 import { writerId } from '../lib/tool-writes.mjs';
 import { continuesLandedBatch } from './lib/batch-continue.mjs';
 import { leftBrokenNote, repairsOwnBrokenCrate } from '../lib/broken-crates.mjs';
@@ -45,7 +45,7 @@ const sessionMessage = (file, found, tree) => [
 
 // The refusal for this write, as { text, session }: `session` marks a refusal the session ledger must disown. A per-agent claim
 // is checked first: it names the agent and outlives the 15-minute window of the session ledger.
-function refusal({ tree, file, rel, session, agent }) {
+function refusal({ tree, file, rel, session, agent, edit }) {
   const claimants = claimConflicts({ tree, session, agent, rel });
   if (claimants.length) return { text: claimMessage({ rel, tree, claimants, footer: excludeFooter(HOLDER_CHECK), mainThread: !agent }), session: true };
   const sessions = overlappingHolders({ tree, session, agent, paths: [rel] });
@@ -54,7 +54,7 @@ function refusal({ tree, file, rel, session, agent }) {
   const hold = buildHoldConflict({ file, writer });
   if (repairsOwnBrokenCrate({ absFile: file, writer })) return null;
   if (!hold) {
-    const earlier = isHeldKind(file) ? refusedEarlierInBatch({ file, writer }) : null;
+    const earlier = isHeldKind(file) && !batchStartsOver({ writer, edit }) ? refusedEarlierInBatch({ file, writer }) : null;
     return earlier ? { text: batchRefusalMessage({ file: rel, earlier, writer, footer: excludeFooter(HOLDER_CHECK) }) } : null;
   }
   if (continuesLandedBatch({ tree, absFile: file, writer, hold })) return null;
@@ -69,12 +69,13 @@ try {
   const agent = subagentId(p);
   if (tree && p.session_id) {
     const rel = repoRelative(tree, file);
-    const refused = rel && !pathExcluded(tree, HOLDER_CHECK, file) ? refusal({ tree, file, rel, session: p.session_id, agent }) : null;
+    const edit = editKey(p.tool_input);
+    const refused = rel && !pathExcluded(tree, HOLDER_CHECK, file) ? refusal({ tree, file, rel, session: p.session_id, agent, edit }) : null;
     if (refused) {
       if (refused.session) refuseEdit({ tree, session: p.session_id, path: rel });
       if (refused.build) {
         noteRefusedEdit({ file, writer: writerId(p.session_id, agent) });
-        noteBatchRefusal({ file, writer: writerId(p.session_id, agent), scope: refused.scope });
+        noteBatchRefusal({ file, writer: writerId(p.session_id, agent), scope: refused.scope, edit });
       }
       process.stderr.write(refused.text);
       process.exit(2);
