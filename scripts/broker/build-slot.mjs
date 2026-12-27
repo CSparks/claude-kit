@@ -29,10 +29,11 @@
 //   `meta.targetDir` is the folder the build compiles into: a build waits, uncharged and out of everyone's way, while another
 //   hold that still compiles holds that folder's cargo lock (build-wait-reason.mjs, KIT-T1789).
 
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { isCargoBuild } from './cargo-subs.mjs';
+import { discard } from './discard.mjs';
 import { grantFor } from './build-grant.mjs';
 import { commitFreeFor } from './build-probes.mjs';
 import { mayStart } from './build-backfill.mjs';
@@ -100,12 +101,12 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
         probes.holdTaken?.();
         // A `builds --wait` opens its window, then reads the holds; a build writes its hold, then reads the windows. One of
         // the two always sees the other, so a wait that began before this build asked never reports a free file beside the hold.
-        if (!gate.window()) { rmSync(ticketPath, { force: true }); return slot; }
+        if (!gate.window()) { discard(ticketPath); return slot; }
         slot.release();
         continue;
       }
     }
-    if (shouldCancel(parkedMs)) { rmSync(ticketPath, { force: true }); return { ...NO_SLOT, cancelled: true, waitedMs: Date.now() - started }; }
+    if (shouldCancel(parkedMs)) { discard(ticketPath); return { ...NO_SLOT, cancelled: true, waitedMs: Date.now() - started }; }
     holder ??= (lock || holds[0])?.label ?? null;
     pulse();
     sleep(pollMs);
@@ -120,6 +121,6 @@ function hold(dir, name, record, started, holder) {
   return {
     cancelled: false, waitedMs: Date.now() - started, holder, granted: record.jobs,
     update(patch) { if (!released) { current = { ...current, ...patch }; rewriteHold(path, current); } },
-    release() { released = true; rmSync(path, { force: true }); },
+    release() { released = true; discard(path); },
   };
 }

@@ -19,8 +19,9 @@
 // Windows live as `<hash>.json` under the build-slot directory's `windows/` (build-slot-dir.mjs).
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { discard } from './discard.mjs';
 import { inScope } from './cargo-scope-dirs.mjs';
 import { stillBeingWritten } from './half-written.mjs';
 import { slotDir } from './build-slot-dir.mjs';
@@ -60,7 +61,7 @@ function liveWindows(now) {
     const path = join(windowsDir(), name);
     const rec = read(path);
     if (rec && rec.until > now) return [rec];
-    if (rec || !stillBeingWritten(path)) rmSync(path, { force: true });
+    if (rec || !stillBeingWritten(path)) discard(path);
     return [];
   });
 }
@@ -76,7 +77,7 @@ export function openWindow({ file, writer = '', seconds, kind, now = Date.now() 
   return rec;
 }
 
-export const closeWindow = ({ file, writer = '' }) => rmSync(pathOf(file, writer), { force: true });
+export const closeWindow = ({ file, writer = '' }) => discard(pathOf(file, writer));
 
 const ceilingOf = (w, now) => (w.batchStart ?? now) + BATCH_CEILING_S * MS_PER_SECOND;
 

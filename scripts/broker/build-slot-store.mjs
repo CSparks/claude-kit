@@ -14,12 +14,13 @@
 //   freeCores(probes?)       -> the cores of the budget no hold is charged for (a compiling hold grows back into them)
 //   snapshot(probes?)        -> everything the readout prints; each waiting build carries `reason`, why it waits (build-wait-reason.mjs)
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { queueDir, slotDir } from './build-slot-dir.mjs';
 import { basename, dirname, join } from 'node:path';
 import { buildCores, physicalCores, readBudgetConfig, reserveCores } from './build-budget.mjs';
 import { commitFreeFor, gameRunning } from './build-probes.mjs';
+import { discard } from './discard.mjs';
 import { orderTickets } from './slot-order.mjs';
 import { widthMode } from './build-width.mjs';
 import { waitReason } from './build-wait-reason.mjs';
@@ -37,16 +38,16 @@ export const alive = (rec) => {
 
 export const readRec = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
 
-// The live tickets in queue order with what each asks for: [{ name, jobs, elastic, targetDir, scope, writer, label, waitedOut, ts }].
+// The live tickets in queue order with what each asks for: [{ name, jobs, elastic, targetDir, scope, writer, label, merge, waitedOut, ts }].
 export function liveTicketRecords(queue) {
   const entries = [];
   const recs = new Map();
   for (const name of readdirSync(queue)) {
     const rec = readRec(join(queue, name));
     if (alive(rec)) { entries.push({ name, group: rec.group, priority: rec.priority, kind: rec.kind, targetDir: rec.targetDir }); recs.set(name, rec); }
-    else rmSync(join(queue, name), { force: true });
+    else discard(join(queue, name));
   }
-  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir, scope: recs.get(name).scope, writer: recs.get(name).writer, label: recs.get(name).label, waitedOut: !!recs.get(name).waitedOut, ts: recs.get(name).ts }));
+  return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir, scope: recs.get(name).scope, writer: recs.get(name).writer, label: recs.get(name).label, merge: recs.get(name).merge, waitedOut: !!recs.get(name).waitedOut, ts: recs.get(name).ts }));
 }
 
 export const liveTickets = (queue) => liveTicketRecords(queue).map((t) => t.name);
@@ -60,7 +61,7 @@ export function rewriteHold(path, rec) {
     writeFileSync(tmp, JSON.stringify(rec));
     renameSync(tmp, path);
     return true;
-  } catch { rmSync(tmp, { force: true }); return false; }
+  } catch { discard(tmp); return false; }
 }
 
 export function liveHolds(dir = slotDir()) {
@@ -71,7 +72,7 @@ export function liveHolds(dir = slotDir()) {
     const rec = readRec(path);
     if (alive(rec)) holds.push({ name, ...rec });
     else if (!rec && stillBeingWritten(path)) holds.push(unreadableHold(name));
-    else rmSync(path, { force: true });
+    else discard(path);
   }
   return holds.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 }
