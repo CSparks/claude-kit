@@ -56,6 +56,43 @@ try {
     assert.doesNotMatch(r.out, /STOPPED/);
   });
 
+  put('src/surface.rs', `#[derive(Clone)]\n${'/// a line of the surface\n'.repeat(60)}pub struct Surface;\n`);
+  const RUNAWAY = ['code', 'derive.*\\n(///.*\\n)*pub enum Surface', '-U'];
+
+  await test('one match that never ends is cut off at the limit, and the answer names the file', async () => {
+    const began = Date.now();
+    const r = await q(RUNAWAY, { CLAUDE_KIT_Q_SERVER: 'off', CLAUDE_KIT_Q_BUDGET_MS: '1500' });
+    assert.equal(r.killed, false, 'q ended by itself');
+    assert.ok(Date.now() - began < CALL_LIMIT_MS / 2, 'well before the call limit');
+    assert.match(r.out, /STOPPED at the 1\.5 s query limit after \d+ of \d+ candidate files \(still matching in src\/surface\.rs\)/);
+  });
+
+  await test('the resident server hands a runaway search back and answers the next caller', async () => {
+    const { serverReply, serverStats, startServer, stopServer } = await import('./q-client.mjs');
+    process.env.CLAUDE_KIT_Q_HAND_BACK_MS = '500';
+    startServer();
+    try {
+      for (let i = 0; i < 100 && !(await serverStats()); i++) await new Promise((r) => setTimeout(r, 100));
+      const [runaway, next] = await Promise.all([serverReply(RUNAWAY, repo), serverReply(['code', 'spawn_camp'], repo)]);
+      assert.deepEqual(runaway, { fallback: true });
+      assert.ok(next.rows?.some((row) => row.loc === 'src/lib.rs:1'), JSON.stringify(next));
+    } finally {
+      await stopServer();
+      delete process.env.CLAUDE_KIT_Q_HAND_BACK_MS;
+    }
+  });
+
+  await test('a server stuck in one request is ended by its watch', async () => {
+    const stuck = `import { watchRequests } from ${JSON.stringify(new URL('./q-server-watch.mjs', import.meta.url).href)};
+      const watch = watchRequests(500); watch.began(); setTimeout(() => { for (;;); }, 200);`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', stuck], { stdio: 'ignore' });
+    const ended = await new Promise((done) => {
+      const timer = setTimeout(() => { child.kill(); done(false); }, CALL_LIMIT_MS / 2);
+      child.on('exit', () => { clearTimeout(timer); done(true); });
+    });
+    assert.ok(ended, 'it ended by itself');
+  });
+
   await test('an index another q holds for writing is answered from as it stands, with a note naming it, never "database is locked" or "No hits"', async () => {
     const off = { CLAUDE_KIT_Q_SERVER: 'off', CLAUDE_KIT_Q_LOCK_TIMEOUT_MS: String(SERVER_WAIT_MS) };
     await q(['code', 'spawn_camp'], off);

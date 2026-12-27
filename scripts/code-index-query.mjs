@@ -19,7 +19,8 @@ import { scanPathRows } from './q-scan-path.mjs';
 import { leftOutHint } from './q-left-out.mjs';
 import { revRows } from './q-rev.mjs';
 import { dropLegacy, legacyTest } from './q-legacy.mjs';
-import { multilineRegex, multilineSpans, renderSpans } from './q-multiline.mjs';
+import { endsWithin, matchFiles, splitLines } from './q-match.mjs';
+import { multilineRegex, renderSpans } from './q-multiline.mjs';
 import { answerHeader, wholeHitTester } from './q-code-rank.mjs';
 import { busyRow, queryBudgetMs, stoppedRow } from './q-time-limit.mjs';
 
@@ -228,12 +229,9 @@ const memFilter = (files, flags, kinds) => {
 };
 
 const byName = new Intl.Collator().compare; // same order as String#localeCompare, without its per-call setup cost
-// The newline ending a file starts no line.
-function splitLines(text) {
-  const lines = text.split('\n');
-  if (lines.length && lines[lines.length - 1] === '') lines.pop();
-  return lines;
-}
+
+// The resident server's answer to a search it will not finish: the caller runs it in its own process.
+const HAND_BACK = [{ loc: '', text: '', fallback: true }];
 
 const clip = (s) => (s.length > LINE_CLIP ? s.slice(0, LINE_CLIP - 1) + '…' : s);
 
@@ -258,37 +256,28 @@ async function codeVerb(root, text, flags, refresh) {
   const dropped = excluder(flags);
   const candidates = (await candidatesFor(idx, text, flags, kinds)).filter((c) => !dropped(c.path));
   const abs = idx.handle ? null : new Map(idx.files.map((f) => [f.rel, f.abs]));
-  const perFile = [];
-  let read = 0;
-  for (const c of candidates) {
-    if (Date.now() >= deadline) break;
-    read++;
-    let body;
-    try { body = c.body ?? readFileSync(abs.get(c.path), 'utf8'); } catch { continue; }
-    if (spanRe) {
-      const spans = multilineSpans(body, spanRe);
-      if (spans.length) perFile.push({ path: c.path, text: body, hits: spans.map((s) => s.start), spans });
-      continue;
-    }
-    const hits = [];
-    const lines = splitLines(body);
-    lines.forEach((l, i) => { if (matcher(l)) hits.push(i); });
-    if (hits.length) perFile.push({ path: c.path, text: body, hits, whole: whole ? hits.filter((i) => whole(lines[i])).length : hits.length });
-  }
+  const left = () => Math.min(deadline - Date.now(), flags.handBackMs ?? Infinity);
+  const bodyOf = (c) => c.body ?? readFileSync(abs.get(c.path), 'utf8');
+  const { perFile, read, at } = matchFiles(candidates, { matcher, spanRe, whole, bodyOf }, left());
   const defLines = new Set();
   if (idx.handle && /^[A-Za-z_]\w*$/.test(text) && !flags.regex) {
     const defs = idx.handle.all("SELECT f.path, s.line FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.name = ? AND s.type NOT IN ('use','impl')", [text]);
     for (const r of defs) defLines.add(`${r.path}:${r.line}`);
   }
   idx.handle?.close();
-  const stopped = [...(idx.busy ? [busyRow(indexDbPath(root))] : []), ...(read < candidates.length ? [stoppedRow(read, candidates.length)] : [])];
+  const cut = read < candidates.length;
+  if (cut && flags.handBackMs) return HAND_BACK;
+  const stopped = [...(idx.busy ? [busyRow(indexDbPath(root))] : []), ...(cut ? [stoppedRow(read, candidates.length, at)] : [])];
   if (!perFile.length) return stopped.length ? stopped : emptyResult(root, text, flags, refresh, memFilter(idx.files, flags, kinds).length);
   if (defLines.size) for (const f of perFile) f.rank = f.hits.some((i) => defLines.has(`${f.path}:${i + 1}`)) ? 0 : 1;
   const rank = (f) => f.rank ?? 1;
   perFile.sort((a, b) => rank(a) - rank(b) || b.whole - a.whole || b.hits.length - a.hits.length || byName(a.path, b.path));
   if (flags.filesOnly || flags.count) return [...stopped, ...perFile.map((f) => ({ loc: f.path, text: flags.count ? String(f.hits.length) : `${f.hits.length} hit(s)` }))];
   if (spanRe) return [...stopped, ...renderSpans(perFile, flags, { clip, splitLines })];
-  return [...stopped, ...renderHits(perFile, flags, flags.only ? buildExtractor(text, flags) : null)];
+  if (!flags.only) return [...stopped, ...renderHits(perFile, flags, null)];
+  let rows;
+  if (endsWithin(left(), () => { rows = renderHits(perFile, flags, buildExtractor(text, flags)); })) return [...stopped, ...rows];
+  return flags.handBackMs ? HAND_BACK : [stoppedRow(read, candidates.length)];
 }
 
 // Alternatives of a grep-style pattern typed without --regex (`a\|b`, `a|b`), or null.
@@ -470,10 +459,11 @@ async function unknownFlagRows(cmd, args, unknown, root) {
 /**
  * Entry for q.mjs: cmd is 'code' | 'sym' | 'file'. `refresh(root, { tickets })` yields the index
  * to answer from (default refreshIndex; the resident server passes its own). `scanDisk: false` (the resident
- * server) answers a `--path` that only a scan of the disk can reach with one row marked `fallback`.
+ * server) answers a `--path` that only a scan of the disk can reach with one row marked `fallback`, and `handBackMs`
+ * does the same for a search still matching after that long.
  */
-export async function codeVerbRows(cmd, args, root, refresh = refreshIndex, { scanDisk = true, callerRoot } = {}) {
-  const rows = await answerRows(cmd, args, root, refresh, { scanDisk, callerRoot });
+export async function codeVerbRows(cmd, args, root, refresh = refreshIndex, { scanDisk = true, callerRoot, handBackMs } = {}) {
+  const rows = await answerRows(cmd, args, root, refresh, { scanDisk, callerRoot, handBackMs });
   if (rows.some((r) => r.fallback)) return rows;
   const scanned = rows.some((r) => r.scanned);
   const stopped = rows.some((r) => r.stopped);
@@ -498,8 +488,9 @@ function outsideIndexHint(args) {
   return named ? [] : [{ loc: '', text: 'NOT searched: gitignored build directories and trees outside the repo are not indexed; search one with --dir <path> or an absolute --path <dir> (q scans it on demand), never grep' }];
 }
 
-async function answerRows(cmd, args, root, refresh, { scanDisk, callerRoot }) {
+async function answerRows(cmd, args, root, refresh, { scanDisk, callerRoot, handBackMs }) {
   const { text, flags } = parseCodeArgs(args);
+  flags.handBackMs = handBackMs;
   if (flags.unknown.length) return unknownFlagRows(cmd, args, flags.unknown, root);
   if (flags.rev !== undefined) {
     if (!scanDisk) return [{ loc: '', text: '', fallback: true }];

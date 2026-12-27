@@ -1,7 +1,8 @@
 // q-server.mjs — the resident q server (KIT-T290). Holds one Session per root (index open,
 // watcher running) and answers `q code|sym|file` for the thin client (q-client.mjs) over a
-// named pipe / unix socket, one server per index cache dir (q-server-proto.mjs). Requests run
-// one at a time; one whose client has gone by its turn is skipped. It exits after CLAUDE_KIT_Q_SERVER_IDLE_MS (default 30 min) without a request,
+// named pipe / unix socket, one server per index cache dir and kit folder (q-server-proto.mjs). Requests run
+// one at a time; one whose client has gone by its turn is skipped, and a search still matching after a few seconds
+// goes back to its caller (q-time-limit.mjs). It exits after CLAUDE_KIT_Q_SERVER_IDLE_MS (default 30 min) without a request,
 // on a `stop` request, or when its own code changed on disk. Started detached by the client.
 
 import { createConnection, createServer } from 'node:net';
@@ -13,12 +14,15 @@ import { maybeSweep } from './code-index-sweep.mjs';
 import { unsupportedFlags } from './q-gap.mjs';
 import { endpoint, kitEnv, SERVED_VERBS, stamp } from './q-server-proto.mjs';
 import { Session } from './q-server-session.mjs';
+import { watchRequests } from './q-server-watch.mjs';
+import { handBackMs, HUNG_MS } from './q-time-limit.mjs';
 import { pinRuntime } from './runtime-pin.mjs';
 
 const IDLE_MS = Number(process.env.CLAUDE_KIT_Q_SERVER_IDLE_MS) || 30 * 60 * 1000;
 const PATH = endpoint();
 const STAMP = stamp();
 const sessions = new Map();
+const watch = watchRequests(HUNG_MS);
 let idle;
 let queue = Promise.resolve();
 let served = 0;
@@ -60,7 +64,7 @@ async function answer(req) {
     const root = codeRoot(req.cwd, req.root);
     if (answersElsewhere(args, root)) return { fallback: true };
     const session = await sessionFor(root);
-    const rows = await codeVerbRows(cmd, args, root, (_r, o) => session.index(o), { scanDisk: false });
+    const rows = await codeVerbRows(cmd, args, root, (_r, o) => session.index(o), { scanDisk: false, handBackMs: handBackMs() });
     return rows.some((r) => r.fallback) ? { fallback: true } : { rows };
   });
 }
@@ -69,11 +73,12 @@ async function handle(req) {
   if (req.stop) return { stopped: true, exit: true };
   if (req.stats) return { stats: { pid: process.pid, served, sessions: sessions.size, rss: process.memoryUsage().rss } };
   if (req.stamp !== STAMP) return { restart: true, exit: true };
+  watch.began();
   try {
     const reply = await answer(req);
     if (reply.rows) served++;
     return reply;
-  } catch { return { fallback: true }; }
+  } catch { return { fallback: true }; } finally { watch.ended(); }
 }
 
 // A client that stopped waiting (q-time-limit.mjs) has closed its end: its queued request is skipped, never run for no one.

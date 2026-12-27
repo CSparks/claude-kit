@@ -3,7 +3,8 @@
 // Imports only node builtins so the thin client stays cheap to load.
 //
 // Wire: one JSON line each way. Request { argv, cwd, env, stamp } / reply { rows } |
-// { fallback: true } (the client then answers in-process). One server per index cache dir.
+// { fallback: true } (the client then answers in-process). One server per index cache dir and kit folder, so the
+// server of one published kit never blocks or restarts the server of another.
 
 import { statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SERVED_VERBS = new Set(['code', 'sym', 'file']);
-const STAMPED = ['q-server.mjs', 'q-server-session.mjs', 'q-server-proto.mjs', 'q-lib.mjs', 'code-index.mjs', 'code-index-query.mjs', 'q-closed.mjs', 'code-index-source.mjs', 'code-index-extract.mjs', 'code-index-roots.mjs', 'code-index-sweep.mjs'];
+const STAMPED = ['q-server.mjs', 'q-server-session.mjs', 'q-server-proto.mjs', 'q-lib.mjs', 'code-index.mjs', 'code-index-query.mjs', 'q-match.mjs', 'q-multiline.mjs', 'q-time-limit.mjs', 'q-server-watch.mjs','q-closed.mjs', 'code-index-source.mjs', 'code-index-extract.mjs', 'code-index-roots.mjs', 'code-index-sweep.mjs'];
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** The index cache directory (CLAUDE_KIT_CODE_INDEX_DIR overrides); one server serves one. */
@@ -25,9 +26,10 @@ function hash(s) {
   return h.toString(36);
 }
 
-/** Named pipe (Windows) or unix socket path of the server for this cache dir. */
+/** Named pipe (Windows) or unix socket path of the server for this cache dir, run from this kit folder. */
 export function endpoint(dir = cacheDir()) {
-  const key = hash(process.platform === 'win32' ? dir.toLowerCase() : dir);
+  const both = `${dir}|${HERE}`;
+  const key = hash(process.platform === 'win32' ? both.toLowerCase() : both);
   return process.platform === 'win32' ? String.raw`\\.\pipe\claude-kit-q-${key}` : join(tmpdir(), `ckq-${key}.sock`);
 }
 
