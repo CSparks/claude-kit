@@ -12,6 +12,8 @@ import { globToRegExp } from '../hooks/lib/exclusions.mjs';
 
 const GLOB = /[*?]/;
 const row = (text) => ({ loc: '', text });
+// A refusal is the whole answer: `stopped` keeps the no-hits advice off it.
+const refused = (text) => ({ ...row(text), stopped: true });
 
 // The path with its existing part resolved (links, 8.3 names), forward-slashed, case-folded where the disk ignores case.
 function canonical(path) {
@@ -41,13 +43,13 @@ function entryTest(entry) {
 
 export function openRoom(roots) {
   const declared = [...new Set(roots.filter(Boolean))].flatMap((root) => closedPaths(root).map((entry) => ({ entry, root })));
-  if (!declared.length) return { refusal: row('clean room: refused. This project declares no closed_paths in .ai/config.yml, so nothing was searched.') };
+  if (!declared.length) return { refusal: refused('clean room: refused. This project declares no closed_paths in .ai/config.yml, so nothing was searched.') };
   const tests = declared.map(({ entry, root }) => entryTest(canonical(resolve(canonical(root), entry))));
   const names = [...new Set(declared.map((d) => d.entry))].join(', ');
   const closes = (abs) => { const path = canonical(abs); return tests.some((t) => t(path)); };
   return {
     closes,
-    refuse: (...paths) => (paths.some(closes) ? row(`clean room: refused. That target is in closed_paths (${names}); nothing was read back.`) : null),
+    refuse: (...paths) => (paths.some(closes) ? refused(`clean room: refused. That target is in closed_paths (${names}); nothing was read back.`) : null),
     note: row(`clean room: closed paths left out of this answer (${names}), so no hit is no proof they hold none.`),
   };
 }

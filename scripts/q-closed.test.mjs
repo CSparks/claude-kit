@@ -43,7 +43,7 @@ const bare = repo('ids:\n  key: "BAR"\n', FILES);
 
 const answer = async (cmd, args, at = root) => (await codeVerbRows(cmd, args, at)).map((r) => Object.values(r).join(' ')).join('\n');
 const shut = (out) => { assert.ok(!out.includes('SECRET'), out); assert.ok(!out.includes('voice.cpp'), out); };
-const refused = (out) => { shut(out); assert.match(out, /clean room: refused/); };
+const refused = (out) => { shut(out); assert.match(out, /clean room: refused/); assert.ok(!/NOT searched|No hits/.test(out), out); };
 
 await test('closed_paths reads a block list and an inline list', () => {
   assert.deepEqual(closedPaths(root), ['vendor/closed', 'src/**/*.h']);
