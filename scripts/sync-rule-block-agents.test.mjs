@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { replacementTableText } from '../hooks/lib/agent-gate-guide.mjs';
 import { ruleBlockText, RULE_BLOCK_TITLE } from '../hooks/lib/rule-block.mjs';
-import { syncAgents, syncedText } from './sync-rule-block-agents.mjs';
+import { BLOCK_HEAD, syncAgents, syncedText } from './sync-rule-block-agents.mjs';
 
 let fails = 0;
 let passes = 0;
@@ -40,6 +40,7 @@ try {
     check(`${name} ends carrying the current table and block, front matter and tail intact`, readFileSync(join(dir, name), 'utf8') === CURRENT);
   }
   check('a file with no standing-rules block is left alone', readFileSync(join(dir, 'no-block.md'), 'utf8') === `${FRONT}${TAIL}` && syncedText(`${FRONT}${TAIL}`) === null);
+  check('a block under a title whose note differs is found and replaced', syncedText(CURRENT.replace(RULE_BLOCK_TITLE, `${BLOCK_HEAD}an older note) ===`)) === CURRENT);
   check('README.md is never touched', readFileSync(join(dir, 'README.md'), 'utf8') === 'readme\n');
   check('a second run is idempotent and changes nothing', syncAgents(dir).length === 0 && readFileSync(join(dir, 'stale-rule.md'), 'utf8') === CURRENT);
   check('the block title stands once per file', readFileSync(join(dir, 'stale-table.md'), 'utf8').split(RULE_BLOCK_TITLE).length === 2);

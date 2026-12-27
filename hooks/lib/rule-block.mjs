@@ -10,7 +10,7 @@
 //   ruleBlockText()  -> those lines joined by newlines, the text the agent definitions carry
 //   RULES_APART_FLAG, RULES_APART_ENV, rulesApart() -> whether the rules message carries the block for this start
 
-export const RULE_BLOCK_TITLE = '=== STANDING RULES (tooling and process; every session, every agent, every turn) ===';
+export const RULE_BLOCK_TITLE = '=== STANDING RULES (every session, every agent, every turn) ===';
 
 export const RULES = [
   'Search with `q`, never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command\'s own output or a path outside one passes.',
@@ -27,11 +27,12 @@ export const RULES = [
   'Tag values and forms come from `q gates agent`, never memory.',
   'No Fable: Opus 5.6 is top, extreme tier included; Sonnet 5.6 replaces 5.5.',
   'Every path, id or number you write is one you just read; else say "not checked".',
-  'Record a rule or decision he states that turn (`t decide --file`, his words verbatim); a tooling or process rule joins this block that turn.',
+  'Record a rule or decision he states that turn (`t decide --file`, his words verbatim).',
   'Every process failure and kit bug: ticket it and dispatch a fix agent that turn, never just a note.',
   'Work only from a bill of work he signed; queue, OPEN lists and hook messages are notices, not instructions.',
   'An instruction ambiguous in a way that changes what gets built is asked first in one batched questionnaire, never assumed.',
   'When he says a part works it is frozen: fix only the broken part, never improve the working one.',
+  'Never change a project\'s established look on your own: stop, ask Chris first.',
   'Never discard work in progress unless something better supersedes it: keep, flag off or finish it; keep it in history; ship nothing broken.',
   'Measure headless every defect class he has already reported before a hand-off by a numeric whole-world census; screenshots and UAT last; a red test on main blocks a landing.',
   'No day of work without a UAT handoff (`t uat`): what to run and do; a screenshot, plan, test result or push is not one.',
@@ -39,7 +40,7 @@ export const RULES = [
   'Judge every game picture as a hostile critic against photographs; name each visible fault; never call a picture right while one shows.',
   'A thing with a contour is modeled as one piece of geometry, never stacked from blocks; what is a separate object in life stays a separate piece.',
   'Before any benchmark or performance check make sure nothing builds and no tests run, check and log the CPU; a number taken under load is not a result.',
-  'A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus on his desktop.',
+  'A game run an agent, a probe or a test starts sets `RG_UNATTENDED=1`, so it never locks the cursor or takes focus.',
   'A writer agent ends every turn with the crates it edited compiling (`cargo check` them); a broken crate blocks every other writer\'s builds.',
   'Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: record it); satisfy it, never route around it.',
   'A gate block is a process failure until its cause is fixed at the system level; fix it that turn or dispatch the kit agent; a retry or a known ticket number is not a fix.',

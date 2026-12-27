@@ -11,12 +11,14 @@ import { fileURLToPath } from 'node:url';
 import { REPLACEMENT_TITLE, replacementTableText } from '../hooks/lib/agent-gate-guide.mjs';
 import { RULE_BLOCK_TITLE, ruleBlockText } from '../hooks/lib/rule-block.mjs';
 
+// The title up to its note in brackets, so a definition is found when that note's words differ.
+export const BLOCK_HEAD = RULE_BLOCK_TITLE.slice(0, RULE_BLOCK_TITLE.indexOf('(') + 1);
 const BLANK_LINE = '\n\n';
 const AGENTS_DIR = fileURLToPath(new URL('../agents/', import.meta.url));
 
 /** The definition text with its table-and-block span replaced, or null when the text has no standing-rules block to anchor on. */
 export function syncedText(text) {
-  const blockStart = text.indexOf(RULE_BLOCK_TITLE);
+  const blockStart = text.indexOf(BLOCK_HEAD);
   if (blockStart < 0) return null;
   const blockEnd = text.indexOf(BLANK_LINE, blockStart);
   const titleAt = text.indexOf(REPLACEMENT_TITLE);
