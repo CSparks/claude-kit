@@ -10,6 +10,7 @@ use regex::bytes::Regex as BytesRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::block_triage::FULL_RULE_MARK;
 use crate::dispatch::harness_frames::from_elsewhere;
 use crate::dispatch::turn_text::{harness_text, is_system_notice};
 use crate::frameworks::assistant_text::{assistant_blocks_of, assistant_text_of, Block};
@@ -81,6 +82,8 @@ pub struct Digest {
     pub earlier_reply: Option<String>,
     /// The maintainer's newest message, mid-turn ones included, and whether a turn has ended since it.
     pub latest: Option<(String, bool)>,
+    /// A user entry held the full block-triage rule.
+    pub triage_rule_shown: bool,
     /// Each token once, in the order first said.
     shas_before_last: Vec<String>,
     shas_kept: HashSet<String>,
@@ -208,9 +211,11 @@ impl Digest {
                 self.named_ids.insert(id.to_string());
             }
         }
-        let Ok(value) = jsjson::parse(&String::from_utf8_lossy(line)) else {
+        let text = String::from_utf8_lossy(line);
+        let Ok(value) = jsjson::parse(&text) else {
             return;
         };
+        self.triage_rule_shown = self.triage_rule_shown || (is_type(&value, "user") && text.contains(FULL_RULE_MARK));
         self.session_facts(&value);
         self.typed_message(&value);
         let Some(entry) = entry_of(&value, trim) else {

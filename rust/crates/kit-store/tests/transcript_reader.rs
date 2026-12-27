@@ -1,8 +1,10 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Barrier;
 use std::time::Instant;
 
+use kit_store::block_triage::{triage_text, TRIAGE_LINE, TRIAGE_SHORT};
 use kit_store::dispatch::turn_text::{calls_of, turn_of};
 use kit_store::transcript::{read, FIRST_READ_BUDGET_MS};
 use serde_json::{json, Value};
@@ -101,6 +103,43 @@ fn only_the_new_part_is_read_and_a_changed_file_is_read_again() {
     let again = read(&name).expect("read");
     assert_eq!(again.bytes_read, short.len() as u64);
     assert!(again.digest.named_ids.is_empty());
+}
+
+/// Several agent results arrive at once, each after the transcript grew.
+#[test]
+fn calls_at_the_same_moment_read_the_file_once() {
+    const CALLS: usize = 8;
+    let path = file("together");
+    let name = path.to_string_lossy().into_owned();
+    let row = lines(&[assistant(json!([{ "type": "text", "text": "word ".repeat(200) }]))]);
+    append(&path, row.repeat(2_000).as_bytes());
+    read(&name).expect("read");
+    append(&path, row.as_bytes());
+    let start = Barrier::new(CALLS);
+    let one = || {
+        start.wait();
+        read(&name).expect("read").bytes_read
+    };
+    let bytes: u64 = std::thread::scope(|scope| {
+        let calls: Vec<_> = (0..CALLS).map(|_| scope.spawn(one)).collect();
+        calls.into_iter().map(|call| call.join().expect("a reader")).sum()
+    });
+    assert_eq!(bytes, row.len() as u64);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn the_triage_rule_is_short_once_a_user_entry_held_it() {
+    let path = file("triage");
+    let name = path.to_string_lossy().into_owned();
+    assert_eq!(triage_text(&name), TRIAGE_LINE, "no transcript");
+    append(&path, lines(&[assistant(json!([{ "type": "text", "text": TRIAGE_LINE }]))]).as_bytes());
+    assert_eq!(triage_text(&name), TRIAGE_LINE, "the agent quoting it is not the rule being shown");
+    append(&path, lines(&[user("2026-01-02T03:00:00.000Z", TRIAGE_LINE)]).as_bytes());
+    assert_eq!(triage_text(&name), TRIAGE_SHORT);
+    append(&path, lines(&[user("2026-01-02T04:00:00.000Z", "a new prompt")]).as_bytes());
+    assert_eq!(triage_text(&name), TRIAGE_SHORT, "a later prompt does not forget it");
+    let _ = std::fs::remove_file(path);
 }
 
 #[test]

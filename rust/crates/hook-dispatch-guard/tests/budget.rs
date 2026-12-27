@@ -29,6 +29,26 @@ fn a_brokered_checkout_is_counted() {
     }
 }
 
+/// Every check builds its refusal's footer, which asks what the transcript showed: a long session must not pay per check.
+#[test]
+fn a_launch_in_a_long_session_does_not_read_the_transcript_again() {
+    const TRANSCRIPT_BYTES: usize = 50_000_000;
+    let sides = world::pair(&|_| {});
+    let side = &sides[1];
+    let row = format!("{}\n", json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": "word ".repeat(2_000) }] } }));
+    side.write("t.jsonl", &row.repeat(TRANSCRIPT_BYTES / row.len()));
+    let prompt = format!("[job: build] {TAGS} [paths: src/laps.rs] fix KIT-T9002, the lap counter. Leave it compiling.");
+    let input = json!({ "subagent_type": "claude-kit:implementer", "description": "[Sonnet 5.6] laps", "model": "sonnet", "prompt": prompt });
+    let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": "budget", "cwd": side.repo, "transcript_path": format!("{}/t.jsonl", side.dir), "tool_input": input });
+    let call = || side.env.iter().fold(TestCall::new(payload.clone()).cwd(&side.repo).kit_root(&kit_root()).now_ms(world::now_ms()), |call, (name, value)| call.env(name, value));
+    // The first ask in the life of the service parses the file.
+    let _ = Check::run(CHECK, &call().build());
+    let started = Instant::now();
+    let _ = Check::run(CHECK, &call().build());
+    println!("a launch beside {TRANSCRIPT_BYTES} bytes: {:.1} ms", started.elapsed().as_secs_f64() * 1e3);
+    call().assert_within(CHECK, Budget::ORDINARY).expect("no fault");
+}
+
 #[test]
 fn an_ordinary_launch_starts_no_program() {
     let sides = world::pair(&|_| {});

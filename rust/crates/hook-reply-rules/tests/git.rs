@@ -107,6 +107,17 @@ fn a_commit_is_asked_about_once() {
 }
 
 #[test]
+fn a_turn_that_committed_nothing_starts_no_git() {
+    let temp = Temp::new();
+    let process = Env::from_process();
+    let root = repository(&process, &temp);
+    let env = process.for_event();
+    let later = kit_base::Clock::system().now_ms + 3_600_000;
+    assert!(landed::landed_this_turn(&root, later, &env).is_empty());
+    assert_eq!(env.starts() + env.shared_starts(), 0);
+}
+
+#[test]
 fn a_git_read_that_fails_claims_nothing_pushed() {
     let temp = Temp::new();
     let env = Env::from_process();

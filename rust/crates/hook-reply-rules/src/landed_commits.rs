@@ -164,6 +164,9 @@ fn try_commits_since(root: &str, window: &Window, env: &Env) -> Option<Vec<Commi
 fn find_landed(root: &str, window: &Window, env: &Env) -> Option<Vec<Commit>> {
     // Without a reflog, "made here" cannot be told from "pulled in", and the filter stays off.
     let own = window.own_only.then(|| made_since(root, window.since_ms - window.skew_ms)).flatten();
+    if own.as_ref().is_some_and(HashMap::is_empty) {
+        return Some(Vec::new());
+    }
     let mut landed = try_commits_since(root, window, env)?;
     landed.retain(|commit| own.as_ref().is_none_or(|own| own.contains_key(&commit.sha)) && commit.is_real_work());
     Some(landed)

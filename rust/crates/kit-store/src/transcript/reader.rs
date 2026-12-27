@@ -1,19 +1,23 @@
 //! The incremental read. A digest is kept with the file's creation time, the offset read to and the bytes just before
-//! it; only what was appended since is parsed, and a file that shrank or was replaced is read from the start. No lock is
-//! held while a file is read, so sessions never wait on each other; the checks of one event share one read.
+//! it; only what was appended since is parsed, and a file that shrank or was replaced is read from the start. One call at a
+//! time reads a file: those that arrive meanwhile wait and take in only what it left, or read alone after
+//! [`MOST_WAIT`]. Other files are not waited for; the checks of one event share one read.
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use kit_base::{jsjson, Env};
 
 use super::digest::Digest;
+use super::turns;
 
 /// The first read of a transcript parses all of it, once in the life of the service: this much for 15 MB.
 pub const FIRST_READ_BUDGET_MS: u64 = 1_000;
+/// Longer than the first read of a large transcript takes.
+const MOST_WAIT: Duration = Duration::from_millis(3 * FIRST_READ_BUDGET_MS);
 /// A transcript nobody asked about this long is dropped.
 pub const IDLE_MS: u64 = 2 * 60 * 60 * 1000;
 pub const MOST_TRANSCRIPTS: usize = 48;
@@ -60,6 +64,7 @@ fn goes_on(file: &mut File, len: u64, at: &Position) -> io::Result<bool> {
 /// What the file holds now. An unterminated last line that reads as JSON is in the answer and is read again next time,
 /// a half line with it: the offset stops after the last newline.
 pub fn read(path: &str) -> io::Result<Reading> {
+    let _turn = turns::take(path, MOST_WAIT);
     let mut file = File::open(path)?;
     let meta = file.metadata()?;
     let created = meta.created().ok();
@@ -108,7 +113,7 @@ pub fn read(path: &str) -> io::Result<Reading> {
     Ok(Reading { digest, bytes_read: whole + tail as u64 })
 }
 
-/// Another reader may have gone further meanwhile; the longer read stays.
+/// A reader that went on without its turn may be behind another; the longer read stays.
 fn keep(path: &str, at: Position, digest: Arc<Digest>) {
     let mut kept = kept();
     if kept.get(path).is_some_and(|k| k.at.created == at.created && k.at.offset > at.offset) {
