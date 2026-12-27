@@ -47,7 +47,7 @@ export const replacementTableText = () => [REPLACEMENT_TITLE, ...REPLACEMENT_TAB
 
 export const TEST_STATUS_FORM = 'set -o pipefail; node hooks/<name>.test.mjs 2>&1 | grep -E \'FAIL|failed\'; echo "exit=$?"';
 
-export const PROBE_ROUTE = 'A probe that runs a kit hook goes in a named test file (`hooks/<name>.test.mjs`, using `hook()` of test-harness.mjs; delete a temporary one after), never a scratch script: check hook-entry-run refuses that.';
+export const PROBE_ROUTE = 'A probe of a kit hook is a named test file (`hooks/<name>.test.mjs`, `hook()` of test-harness.mjs), never a scratch script (check hook-entry-run).';
 
 const RUN_FORM = 'builds --run "<command>" --out target/<file> --timeout 170 --tool-timeout 180';
 
@@ -78,18 +78,17 @@ export const BUILD_ROUTES = [
 export const GATE_GUIDE = [
   REPLACEMENT_TITLE,
   ...REPLACEMENT_TABLE,
-  '- Changing source: the Edit tool (replace_all for a rename) or Write; never sed -i, perl -i, a redirect, tee, a heredoc or `node -e` on a repo file.',
+  '- Changing source: the Edit tool (replace_all for a rename) or Write; never sed -i, perl -i or tee.',
   '- A git call goes in a call of its own, never after `export`, `set` or another environment assignment (check source-shell-write).',
   '- A saved log is one named file: search it in a call after the one that wrote it; a folder of logs (target/) is `q code <text> --dir <folder>`.',
-  '- Filtering a command\'s own output inline stays allowed, with no file in between: `cargo test 2>&1 | grep -E \'FAILED\'`.',
-  '- Never gated, because q has no index there: a grep run on a remote host and any path outside every registered codebase.',
+  '- Never gated, because q has no index there: a grep run on a remote host or outside registered codebases; a command\'s own output inline stays allowed, with no file in between.',
   '- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy (check store-grep).',
   ...BUILD_ROUTES,
   CONFLICT_AND_SIZE_LINE,
   `- A test call's exit status: \`${TEST_STATUS_FORM}\`; never \`\${PIPESTATUS[0]}\` or a filler heredoc (check hook-entry-run).`,
   '- An edit and the test or build run that measures it go in separate messages, edit first.',
   `- ${PROBE_ROUTE}`,
-  '- A baseline (does it fail without my change?) is never a stash of the shared tree: take it before your first edit, read `git show HEAD:<path>`, or stash only files you wrote, by name; else ask the coordinator.',
+  '- A baseline is never a stash of the shared tree: take it before your first edit, read `git show HEAD:<path>`, or stash only files you wrote, by name; else ask the coordinator.',
   '- A gate that stopped reasonable work is recorded: `gate-strictness mark <check-id> stopped "<what>"`.',
 ];
 
