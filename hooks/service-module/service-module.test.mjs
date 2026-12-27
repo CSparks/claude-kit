@@ -180,7 +180,7 @@ async function theLists() {
 
   // Not a session's: the settings of the service and of Codex's program, a name the compiler reads, and names the Rust code only
   // sets, takes away or matches.
-  const notSent = /^(KIT_HOOKS_|KIT_T\d|KIT_STOP_|KIT_COMPARE_|(CLAUDE_KIT_HOOK_SERVICE_DIR|CLAUDE_KIT_CODEX_LIMIT_MS|CARGO_MANIFEST_DIR|GIT_(OPTIONAL_LOCKS|TERMINAL_PROMPT|EDITOR|SEQUENCE_EDITOR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX))$)|_$/;
+  const notSent = /^(KIT_HOOKS_|KIT_T\d|KIT_STOP_|KIT_COMPARE_|(CLAUDE_KIT_HOOK_SERVICE_DIR|CLAUDE_KIT_CODEX_LIMIT_MS|CLAUDE_KIT_INDEXER|CARGO_MANIFEST_DIR|NODE_PATH|GIT_(CONFIG_COUNT|OPTIONAL_LOCKS|TERMINAL_PROMPT|EDITOR|SEQUENCE_EDITOR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX))$)|_$/;
   const crates = join(ROOT, 'rust', 'crates');
   const sources = readdirSync(crates, { recursive: true }).map((name) => name.replaceAll('\\', '/')).filter((name) => /^[^/]+\/src\/.*\.rs$/.test(name) && !/^hook-parity\/|(tests?|testing|tests\/.*)\.rs$/.test(name));
   const environmentName = /"((?:ANTHROPIC|BROKER|CARGO|CLAUDE|CODEX|GH|GIT|GITHUB|KIT|NODE|PLUGIN|RG|RUSTUP|XDG)_[A-Z0-9_]+)"|env\.(?:get|non_empty)\(\s*"(\w+)"/g;

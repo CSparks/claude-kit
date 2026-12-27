@@ -3,7 +3,7 @@
 // before two gates were wired is told once, by name, to restart.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,18 +98,16 @@ recordHeartbeat({ session_id: s5, hook_event_name: 'PostToolUse', tool_name: 'Ba
 const bashLine = stop(s5, longTranscript);
 ok('a PreToolUse gate is named once a tool its matcher covers ran', bashLine.includes('bash-gate.mjs') && !bashLine.includes('ask-gate.mjs'));
 
-// The launcher writes the heartbeat and flush carries the warning end to end.
+// The kit's own hooks.json loads a module and names no gate: a session it did not load for is told by service-module/loaded.mjs,
+// and flush, run by the launcher, names no script that a Rust gate took over.
 const repo = mkdtempSync(join(tmpdir(), 'gate-wiring-repo-'));
 mkdirSync(join(repo, '.ai'), { recursive: true });
 execFileSync('git', ['init', '-q'], { cwd: repo });
 const runner = fileURLToPath(new URL('./legacy/compat-run.mjs', import.meta.url));
 const realHooks = fileURLToPath(new URL('./', import.meta.url));
-const realStop = expectedGates(join(realHooks, 'hooks.json'), realHooks).filter((g) => g.event === 'Stop').map((g) => g.script);
-const absent = ['prose-ask-gate.mjs', 'process-failure-dispatch.mjs'];
+ok('the kit\'s hooks.json loads its module and names no gate script', JSON.parse(readFileSync(join(realHooks, 'hooks.json'), 'utf8')).modules.length === 1
+  && expectedGates(join(realHooks, 'hooks.json'), realHooks).length === 0);
 const e2eSession = 'session-e2e';
-for (const script of realStop.filter((s) => !absent.includes(s) && s !== 'flush.mjs')) {
-  recordHeartbeat({ session_id: e2eSession, hook_event_name: 'Stop' }, script);
-}
 const e2eTranscript = transcript(5);
 const runFlush = () => spawnSync(process.execPath, [runner, 'flush.mjs'], {
   cwd: repo,
@@ -121,9 +119,7 @@ const first = runFlush();
 ok('the launcher records a heartbeat for the hook it ran', heartbeatRan(e2eSession, 'Stop', 'flush.mjs'));
 ok('flush stays quiet on the first stop', first.status === 0 && first.stderr.trim() === '');
 const second = runFlush();
-ok('flush blocks once, naming both gates that never loaded', second.status === 2
-  && absent.every((s) => second.stderr.includes(s)) && second.stderr.includes('restart this session to load them'));
-ok('flush does not repeat the warning', runFlush().status === 0);
+ok('flush names no gate at a later stop, though none left a heartbeat', second.status === 0 && !second.stderr.includes('never ran in this session'));
 
 console.log(`\ngate-wiring: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
