@@ -38,6 +38,17 @@ const REPORTS = [
   ['a kebab-named test that fails', 'The fence-preview-test example fails on seed 7.'],
   ['a bare count of failing tests', '3 tests fail on main.'],
   ['a failing list after a colon', 'The share-cards tests are failing: card-spec.'],
+  ['a failure under load with no repair named', 'One test failed only while several test programs ran at once and passes alone.'],
+  ['a repair of another thing after it', 'The lanes test fails. The door was hung wrong. I\'ve fixed it and it passes.'],
+  ['another test said to be fixed after it', 'The lanes test fails. The parser test is fixed and passes.'],
+  ['a repair with no word that it passes', 'The lanes test failed on main. I have fixed it.'],
+  ['a repair whose rerun is not over', '- That run showed a second portal test failing in two of the four. It was dropping the marble early. I\'ve given it the same fix, and it\'s being rerun four at a time.'],
+  ['a repair hoped to pass', 'The lanes test fails. I gave it a fix. It should pass.'],
+  ['another suite that passes after the repair', 'The lanes test fails. I fixed it. The parser suite passes.'],
+  ['a repair not made', 'The lanes test fails. I haven\'t given it the same fix that passes elsewhere.'],
+  ['a repair still to come', 'The lanes test fails. It will be fixed and passes tomorrow.'],
+  ['a repair that did not hold', 'The lanes test fails. I gave it a fix, it passed once and failed again.'],
+  ['a repair on another line', '- The lanes test fails.\n- I\'ve fixed it and it passes.'],
 ];
 const NOT_REPORTS = [
   ['a fixed test', 'The lanes test was failing; it is fixed and passes now.'],
@@ -61,12 +72,16 @@ const NOT_REPORTS = [
   ['a fails-unless description of a test', 'The render test fails unless every card sits inside its square.'],
   ['a would-fail description of a test', 'The new share-cards test would fail on the old layout.'],
   ['a should-fail-if description of a test', 'The share-cards test should fail if a photo leaves its frame.'],
+  ['a failure the next sentences explain, repair and prove (KIT-T2435)', '- That run showed a second portal test failing in two of the four. It was dropping the marble early, so it\'s a fault in the test. I\'ve given it the same fix, and it passes four at a time.'],
+  ['a proof in the sentence after the repair', 'The lanes test failed on main. I have fixed it. It passes now.'],
+  ['two failures repaired together', 'The lanes test fails. The parser test fails too. I fixed both and they pass.'],
 ];
 
 try {
   for (const [name, text] of REPORTS) ok(`scanner flags ${name}`, redTestReports(text).length > 0);
   for (const [name, text] of NOT_REPORTS) ok(`scanner passes ${name}`, redTestReports(text).length === 0);
   ok('scanner reads a capture command raw (text inside quotes)', redTestReports('cap bug "the rebaked test is red" --project x', { raw: true }).length === 1);
+  ok('one repair answers only the failure it follows', redTestReports('The lanes test fails. The parser test fails. I\'ve fixed it and it passes.').map((r) => r.sentence).join() === 'The lanes test fails.');
   ok('explainsFix: a running fix agent', explainsFix('The fix agent for the lanes test is already running.'));
   ok('explainsFix: an ordinary reply is no explanation', !explainsFix('The lanes tests fail.'));
 

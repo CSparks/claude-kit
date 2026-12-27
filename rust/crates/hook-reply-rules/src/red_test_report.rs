@@ -51,22 +51,74 @@ fn phrase_of(sentence: &str) -> Option<String> {
     RED_PHRASES.iter().find_map(|re| re.find(&bare).ok().flatten().map(|m| m.as_str().to_string()))
 }
 
-/// The sentences that name a test and say it fails, oldest first. `raw` reads a capture command as it is, quotes and
-/// code included; a reply is read in its own voice.
-pub fn red_test_reports(text: &str, raw: bool) -> Vec<RedReport> {
-    if text.is_empty() {
-        return Vec::new();
-    }
+fn report_of(sentence: &str) -> Option<RedReport> {
     let test_noun = pattern!(
         r"(?i)\b(?:tests?|test files?|test suites?|suites?|specs?|assertions?|probes?)\b|\.test\.[a-z]+\b|\btests/|\btest_\w+|\b\w+_tests?\b|\bcargo test\b"
     );
-    let body = if raw { text.to_string() } else { own_voice(text) };
-    sentences(&body)
-        .into_iter()
-        .map(squash)
-        .filter(|sentence| !sentence.is_empty() && test_noun.is_match(sentence) && !no_report(sentence))
-        .filter_map(|sentence| phrase_of(&sentence).map(|phrase| RedReport { sentence, phrase }))
-        .collect()
+    if !test_noun.is_match(sentence) || no_report(sentence) {
+        return None;
+    }
+    phrase_of(sentence).map(|phrase| RedReport { sentence: sentence.to_string(), phrase })
+}
+
+/// Stated as done: neither denied, awaited nor red again.
+fn is_settled(sentence: &str) -> bool {
+    !pattern!(r"(?i)\b(?:not|never|still|yet|if|once|unless|until|when|will|would|should|could|can|must|to)\b|n['’]t\b|['’]ll\b").is_match(sentence)
+        && phrase_of(sentence).is_none()
+}
+
+/// The sentence says the thing just spoken of was repaired.
+fn is_repair(sentence: &str) -> bool {
+    pattern!(
+        r"(?i)\b(?:given|gave|applied)\s+(?:it|them|both)\s+(?:(?:the|a)\s+)?(?:\w+\s+)?(?:fix|repair)\b|\b(?:fixed|repaired)\s+(?:it|them|both)\b|\b(?:it|they)(?:['’]s|['’]re| is| are)?\s+(?:now\s+)?(?:fixed|repaired|now pass(?:es)?)\b"
+    )
+    .is_match(sentence)
+        && is_settled(sentence)
+}
+
+fn says_it_passes(sentence: &str) -> bool {
+    pattern!(r"(?i)\b(?:pass(?:es|ed)?|green)\b").is_match(sentence) && is_settled(sentence)
+}
+
+fn squashed_sentences(text: &str) -> Vec<String> {
+    sentences(text).into_iter().map(squash).filter(|sentence| !sentence.is_empty()).collect()
+}
+
+/// The reports of one line of a reply. A repair said to pass answers the report it follows, "both" or "them" every
+/// report before it on the line; the sentences between must go on about the test ("It ...").
+fn unrepaired_on(line: &str) -> Vec<RedReport> {
+    let mut open: Vec<RedReport> = Vec::new();
+    let mut same_subject = false;
+    let mut repaired = 0;
+    for sentence in squashed_sentences(line) {
+        if let Some(report) = report_of(&sentence) {
+            open.push(report);
+            (same_subject, repaired) = (true, 0);
+            continue;
+        }
+        let repairs = is_repair(&sentence);
+        same_subject = same_subject && (repairs || pattern!(r"(?i)^(?:it|they|both|that|this)\b").is_match(&sentence));
+        if !same_subject {
+            continue;
+        }
+        if repairs {
+            repaired = if pattern!(r"(?i)\b(?:them|both|they)\b").is_match(&sentence) { open.len() } else { 1 };
+        }
+        if repaired > 0 && says_it_passes(&sentence) {
+            open.truncate(open.len() - repaired);
+            (same_subject, repaired) = (false, 0);
+        }
+    }
+    open
+}
+
+/// The sentences that name a test and say it fails, oldest first, those a reply goes on to call repaired and passing left
+/// out. `raw` reads a capture command as it is, quotes and code included; a reply is read in its own voice.
+pub fn red_test_reports(text: &str, raw: bool) -> Vec<RedReport> {
+    if raw {
+        return squashed_sentences(text).iter().filter_map(|sentence| report_of(sentence)).collect();
+    }
+    own_voice(text).split('\n').flat_map(unrepaired_on).collect()
 }
 
 /// True when the reply says a fix agent already runs or the failure is already owned.

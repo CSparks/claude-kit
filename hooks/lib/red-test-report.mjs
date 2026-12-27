@@ -9,7 +9,8 @@
 // text never count. A capture command is read raw (its text sits inside quotes). A sentence that describes a fix
 // ("fixed", "now passes", "green"), a negated count ("0 failed", "no failures"), a conditional description of an
 // assertion ("fails if", "fails when", "fails unless", "would fail") or test-writing talk ("write the failing test
-// first", "should fail") is no report.
+// first", "should fail") is no report. Nor is a failure whose own line goes on to say it was repaired and passes ("I've
+// given it the same fix, and it passes"); a repair not said to pass leaves the report standing.
 
 import { ownVoice } from './prose-ask.mjs';
 
@@ -41,6 +42,12 @@ const NOT_A_REPORT = [
   /\bnegative control\b/i,
 ];
 
+const REPAIR = /\b(?:given|gave|applied)\s+(?:it|them|both)\s+(?:(?:the|a)\s+)?(?:\w+\s+)?(?:fix|repair)\b|\b(?:fixed|repaired)\s+(?:it|them|both)\b|\b(?:it|they)(?:['’]s|['’]re| is| are)?\s+(?:now\s+)?(?:fixed|repaired|now pass(?:es)?)\b/i;
+const PASSES = /\b(?:pass(?:es|ed)?|green)\b/i;
+const UNPROVED = /\b(?:not|never|still|yet|if|once|unless|until|when|will|would|should|could|can|must|to)\b|n['’]t\b|['’]ll\b/i;
+const SEVERAL = /\b(?:them|both|they)\b/i;
+const GOES_ON = /^(?:it|they|both|that|this)\b/i;
+
 const FIX_EXPLANATIONS = [
   /\b(?:fix|repair)\w*\s+agent\b[^.!?\n]*\b(?:running|dispatched|working|in flight|queued|on it|owns|already)\b/i,
   /\b(?:already|currently)\s+(?:running|dispatched|being fixed|in flight|owned|has an? (?:fix|owner))\b/i,
@@ -62,14 +69,43 @@ const phraseOf = (sentence) => {
   return null;
 };
 
+const reportOf = (sentence) => {
+  if (!TEST_NOUN.test(sentence) || isFixDescription(sentence) || NOT_A_REPORT.some((re) => re.test(sentence))) return null;
+  const phrase = phraseOf(sentence);
+  return phrase ? { sentence, phrase } : null;
+};
+
+const says = (pattern, sentence) => pattern.test(sentence) && !UNPROVED.test(sentence) && !phraseOf(sentence);
+
+// The reports of one line of a reply. A repair said to pass answers the report it follows, "both" or "them" every report
+// before it on the line; the sentences between must go on about the test ("It ...").
+function unrepairedOn(line) {
+  const open = [];
+  let sameSubject = false;
+  let repaired = 0;
+  for (const sentence of line.split(SENTENCE_BREAK).map(squash).filter(Boolean)) {
+    const report = reportOf(sentence);
+    if (report) {
+      open.push(report);
+      [sameSubject, repaired] = [true, 0];
+      continue;
+    }
+    const repairs = says(REPAIR, sentence);
+    sameSubject &&= repairs || GOES_ON.test(sentence);
+    if (!sameSubject) continue;
+    if (repairs) repaired = SEVERAL.test(sentence) ? open.length : 1;
+    if (repaired && says(PASSES, sentence)) {
+      open.length -= repaired;
+      [sameSubject, repaired] = [false, 0];
+    }
+  }
+  return open;
+}
+
 export function redTestReports(text, { raw = false } = {}) {
   if (typeof text !== 'string' || !text) return [];
-  const body = raw ? text : ownVoice(text);
-  return body.split(SENTENCE_BREAK).map(squash).filter(Boolean).flatMap((sentence) => {
-    if (!TEST_NOUN.test(sentence) || isFixDescription(sentence) || NOT_A_REPORT.some((re) => re.test(sentence))) return [];
-    const phrase = phraseOf(sentence);
-    return phrase ? [{ sentence, phrase }] : [];
-  });
+  if (raw) return text.split(SENTENCE_BREAK).map(squash).filter(Boolean).map(reportOf).filter(Boolean);
+  return ownVoice(text).split('\n').flatMap(unrepairedOn);
 }
 
 export const explainsFix = (text) => typeof text === 'string' && FIX_EXPLANATIONS.some((re) => re.test(ownVoice(text)));
