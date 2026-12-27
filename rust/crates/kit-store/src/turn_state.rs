@@ -136,6 +136,17 @@ impl TurnStore {
         String::from_utf8_lossy(&bytes).split('\n').filter(|line| line.contains(needle)).filter_map(|line| serde_json::from_str(line).ok()).collect()
     }
 
+    /// The records of the last `most` lines, oldest first, the earlier ones left unparsed.
+    pub fn read_last_records(&self, root: &str, slot: &str, most: usize) -> Vec<Value> {
+        let Some(bytes) = self.records_path(false, root, slot).and_then(|p| fs::read(p).ok()) else {
+            return Vec::new();
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let mut records: Vec<Value> = text.split('\n').rev().filter(|line| !line.is_empty()).take(most).filter_map(|line| serde_json::from_str(line).ok()).collect();
+        records.reverse();
+        records
+    }
+
     /// Every slot name of `root` starting with `prefix`, state and record files alike.
     pub fn slot_names(&self, root: &str, prefix: &str) -> Vec<String> {
         let key = repo_key(root);
@@ -188,5 +199,23 @@ impl TurnStore {
         };
         let body = format!("{}\n", jstext::to_json(state));
         let _ = open_private(OpenOptions::new().write(true).create(true).truncate(true)).open(path).and_then(|mut f| f.write_all(body.as_bytes()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_records_are_the_newest_lines_in_order() {
+        let dir = std::env::temp_dir().join(format!("turn-state-{}", std::process::id()));
+        let turns = TurnStore { dir: dir.to_string_lossy().into_owned(), uid: None, dry_run: false };
+        for at in 0..5 {
+            turns.append_record("repo", "slot", &Value::from(at));
+        }
+        assert_eq!(turns.read_last_records("repo", "slot", 2), [Value::from(3), Value::from(4)]);
+        assert_eq!(turns.read_last_records("repo", "slot", 9).len(), 5);
+        assert!(turns.read_last_records("repo", "none", 2).is_empty());
+        std::fs::remove_dir_all(dir).expect("made");
     }
 }

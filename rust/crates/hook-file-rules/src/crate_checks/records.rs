@@ -6,7 +6,7 @@ use std::path::Path;
 use kit_base::exec::git_try;
 use kit_base::jspath::{dirname, join, Style};
 use kit_base::repo_fs::head_commit;
-use kit_base::Env;
+use kit_base::{jstext, Env};
 use kit_broker::slots::cargo_scope_dirs::in_scope;
 use kit_store::checkout_holder::Entry;
 use kit_store::frameworks::check_roots::{check_trees, outermost_root};
@@ -72,11 +72,12 @@ pub fn record_check(turns: &TurnStore, root: &str, check: &CheckRecord, env: &En
     turns.append_record(&outermost_root(root, env), SLOT, &check.to_value());
 }
 
-/// The checks of every root that can hold one, oldest first.
+/// The newest checks of every root that can hold one, oldest first. A ledger grows without bound, so only the lines
+/// that can be among the newest are parsed.
 pub fn read_checks(turns: &TurnStore, root: &str, env: &Env) -> Vec<CheckRecord> {
     let mut all: Vec<CheckRecord> = check_trees(root, env)
         .iter()
-        .flat_map(|tree| turns.read_records(tree, SLOT))
+        .flat_map(|tree| turns.read_last_records(tree, SLOT, RECORDS_MAX))
         .map(|value| CheckRecord::from_value(&value))
         .collect();
     all.sort_by_key(|c| c.ts);
@@ -191,8 +192,9 @@ pub struct UnverifiedQuery<'a> {
 /// change holds is not counted: a commit landed it.
 pub fn unverified_crates(turns: &TurnStore, query: &UnverifiedQuery, env: &Env) -> Vec<Unverified> {
     let mut last_edit: Vec<(String, i64)> = Vec::new();
+    let own_lines = jstext::to_json(&Value::from(query.writer));
     for tree in query.trees {
-        let records = turns.read_records(tree, "toolwrites");
+        let records = turns.read_records_containing(tree, "toolwrites", &own_lines);
         let edits: Vec<(&str, i64)> = records
             .iter()
             .filter(|edit| edit["w"].as_str() == Some(query.writer))
