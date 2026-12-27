@@ -19,8 +19,9 @@ const COMMIT: &str = "commit";
 
 static LEGACY_COMMIT: LazyLock<Regex> = LazyLock::new(|| {
     let s = js::SPACE_CLASS;
+    // The word ends there: `commit-tree` and `commit-graph` commit nothing from the index.
     let source = format!(
-        r#"(?-u:\b)git[{s}]+(?:-C[{s}]+(?:"[^"]+"|'[^']+'|[^{s}]+)[{s}]+|--?[^{s}]+[{s}]+)*commit(?-u:\b)"#
+        r#"(?-u:\b)git[{s}]+(?:-C[{s}]+(?:"[^"]+"|'[^']+'|[^{s}]+)[{s}]+|--?[^{s}]+[{s}]+)*commit(?:[^A-Za-z0-9_-]|$)"#
     );
     Regex::new(&source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
 });
@@ -138,4 +139,22 @@ pub fn commit_calls(command: &str, shell: &str, cwd: &str, env: &Env) -> Vec<Git
 /// The first of [`commit_calls`].
 pub fn commit_call(command: &str, shell: &str, cwd: &str, env: &Env) -> Option<GitCall> {
     commit_calls(command, shell, cwd, env).into_iter().next()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_that_cannot_be_cut_reads_as_a_commit_only_for_that_word() {
+        let env = Env::default();
+        let calls = |command: &str| commit_calls(command, "bash", "/r", &env).len();
+        let plumbing = r#"T=$(git merge-tree --write-tree a HEAD) && M=$(git commit-tree "$T" -p a -m "x") && git push o $M:main"#;
+        assert_eq!(calls(plumbing), 0);
+        let refused = r#"cd /r && set -o pipefail; TREE=$(git merge-tree --write-tree origin/main HEAD) && [ "$(echo "$TREE" | wc -l)" = 1 ] && M=$(git commit-tree "$TREE" -p origin/main -p HEAD -m "Merge main into the sculpt bake's segment skip (part of RDG-T228)" -m "Co-Authored-By: X <a@b.c>") && echo "merge $M" && git diff --stat origin/main $M | tail -6 && git push origin $M:refs/heads/main 2>&1 | tail -25; echo "exit=$?""#;
+        assert_eq!(calls(refused), 0);
+        assert_eq!(calls(r#"git commit-graph write && echo "$(date)""#), 0);
+        assert_eq!(calls(r#"M=$(git commit -m x) && echo "$M""#), 1);
+        assert_eq!(calls(r#"echo "$(git commit)""#), 1);
+    }
 }

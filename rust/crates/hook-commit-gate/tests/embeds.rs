@@ -96,12 +96,14 @@ fn the_list_is_made_behind_an_event_and_again_only_when_head_moved() {
     assert!(made());
     after("PostToolUse", "git status");
     assert!(!made(), "HEAD is where it was");
+    // A commit that says it needs no test reads nothing, so changed sources would pile past what a commit reads.
     repo.commit();
     after("PostToolUse", "git commit");
-    assert!(!made(), "a commit is read by the next one");
+    assert!(made(), "a commit moved HEAD");
     repo.write("src/lib.rs", "fn g() {}\n");
     repo.commit();
-    repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
+    // Back past the commit the list was made at.
+    repo.git(&["reset", "-q", "--hard", "HEAD~2"]);
     after("PostToolUse", "git pull");
     assert!(made(), "HEAD moved");
 }

@@ -33,15 +33,15 @@ pub struct EmbedList {
     facts: &'static Facts,
 }
 
-/// The commit HEAD moved to last, and what moved it: "commit: …", "pull: …", "checkout: …".
-fn last_move(repo: &str) -> Option<(String, String)> {
+/// The commit HEAD moved to last.
+fn last_move(repo: &str) -> Option<String> {
     let mut log = File::open(jspath::join(Style::native(), &[&git_dirs(repo)?.own, "logs", "HEAD"])).ok()?;
     log.seek(SeekFrom::Start(log.metadata().ok()?.len().saturating_sub(LOG_END))).ok()?;
     let mut end = Vec::new();
     log.read_to_end(&mut end).ok()?;
     let end = String::from_utf8_lossy(&end);
-    let (commits, action) = end.lines().last()?.split_once('\t')?;
-    Some((commits.split(' ').nth(1)?.to_string(), action.to_string()))
+    let (commits, _) = end.lines().last()?.split_once('\t')?;
+    Some(commits.split(' ').nth(1)?.to_string())
 }
 
 impl EmbedList {
@@ -50,7 +50,7 @@ impl EmbedList {
     }
 
     fn look(&self, call: &Call, repo: &str) {
-        let Some((head, action)) = last_move(repo) else { return };
+        let Some(head) = last_move(repo) else { return };
         let ask = |kind: &Kind| {
             let made_at = head.clone();
             let work = move |run: &Run| {
@@ -61,9 +61,8 @@ impl EmbedList {
             };
             self.facts.ask(kind, repo, &call.env, call.clock.now_ms, work)
         };
-        // A commit changes few sources, and the next one reads them itself.
-        let is_own_commit = action.starts_with("commit");
-        if ask(&KEPT).is_some_and(|known| known.value != head) && !is_own_commit {
+        // Own commits too (KIT-T2425): a list left behind makes every commit search the tree with git.
+        if ask(&KEPT).is_some_and(|known| known.value != head) {
             ask(&MOVED);
         }
     }

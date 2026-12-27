@@ -26,7 +26,7 @@ const WINDOWS_CD_FLAG = '/d';
 const COMMIT = 'commit';
 const isGit = (name) => /^git$/i.test(name);
 const isCd = (name) => /^(?:cd|chdir|pushd|set-location|sl)$/i.test(name);
-const LEGACY_COMMIT = /\bgit\s+(?:-C\s+(?:"[^"]+"|'[^']+'|\S+)\s+|--?\S+\s+)*commit\b/;
+const LEGACY_COMMIT = /\bgit\s+(?:-C\s+(?:"[^"]+"|'[^']+'|\S+)\s+|--?\S+\s+)*commit(?![\w-])/;
 
 const wordsOf = (text) => cleaned(commandTokens(text)).map(dequoted);
 
