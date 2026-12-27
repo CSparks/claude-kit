@@ -54,6 +54,21 @@ export function legacyDir(root) {
   }
 }
 
+// closed_paths from a repo's .ai/config.yml: the files, directories or globs (relative to the repo root) a clean-room
+// search never reads back (scripts/q-closed.mjs). Written inline (`[a, b]`) or as a `- item` block.
+export function closedPaths(root) {
+  const bare = (s) => s.replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '');
+  try {
+    const text = readFileSync(join(root, '.ai', 'config.yml'), 'utf8').replace(/\r/g, '');
+    const inline = text.match(/^closed_paths:[ \t]*\[([^\]]*)\]/m);
+    if (inline) return inline[1].split(',').map(bare).filter(Boolean);
+    const block = text.match(/^closed_paths:[ \t]*(?:#.*)?\n((?:[ \t]*(?:-[ \t].*|#.*)(?:\n|$))*)/m);
+    return block ? [...block[1].matchAll(/^[ \t]*-[ \t]+(.+)$/gm)].map((m) => bare(m[1])).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
 // watch_repos from a repo's .ai/config.yml (paths relative to the repo root) — extra repos
 // (e.g. a backport target) whose working-tree state a resume should also surface.
 export function watchRepos(root) {

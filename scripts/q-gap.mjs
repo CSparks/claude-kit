@@ -10,7 +10,7 @@ const VERB_FLAGS = {
   fts: ['--scope', '--project', '--limit', '--any'], inbox: ['--older-than'], confirmations: ['--older-than'], similar: ['--store', '--scopes'],
   sessions: ['--project'], recent: ['--limit'],open: ['--status', '--limit'], trail: [], orphans: [], rundown: [], governing: [], drift: [], mentions: [],
   children: [], backlinks: [], 'by-commit': [], 'doc-trail': [], topics: [], topic: [], 'next-id': [], regressions: [],
-  supersedes: [], integrity: [], verify: [], session: [], said: [], show: ['--scope', '--project'], sql: [], lines: ['--rev', '--range', '--count', '--limit'],
+  supersedes: [], integrity: [], verify: [], session: [], said: [], show: ['--scope', '--project'], sql: [], lines: ['--rev', '--range', '--count', '--limit', '--clean-room'],
 };
 
 // A flag a caller reaches for on the wrong verb: the hint names the verb that takes it, so no gap is filed (KIT-T1304).

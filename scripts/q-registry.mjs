@@ -141,6 +141,6 @@ export async function registryRows(cmd, args, { root, cwd = process.cwd() }) {
   const { spec, rest } = takeRegistry(args);
   if (!spec) return [{ loc: '', text: 'usage: q code|sym|file … --registry <crate-version | crate>' }];
   const { dir } = resolveCrate(spec, { root, cwd });
-  const rows = await codeVerbRows(cmd, rest, dir, async () => ({ handle: null, files: crateFiles(dir) }));
+  const rows = await codeVerbRows(cmd, rest, dir, async () => ({ handle: null, files: crateFiles(dir) }), { callerRoot: root });
   return rows.map((r) => (r.loc ? { ...r, loc: `${fwd(dir)}/${r.loc}` } : r));
 }

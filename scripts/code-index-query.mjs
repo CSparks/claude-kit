@@ -5,7 +5,8 @@
 
 import { readFileSync } from 'node:fs';
 import { extractSymbols, langsOfToken } from './code-index-extract.mjs';
-import { basename } from 'node:path';
+import { basename, relative, resolve } from 'node:path';
+import { openRoom } from './q-closed.mjs';
 import { indexDbPath, refreshIndex } from './code-index.mjs';
 import { scanSummary } from './q-scan-dir.mjs';
 import { isAbsolutePath, resolveTarget, scansOnDemand } from './q-code-target.mjs';
@@ -84,6 +85,7 @@ export function parseCodeArgs(rawArgs) {
     else if (a === '-i') flags.ignoreCase = true;
     else if (a === '-w') flags.word = true;
     else if (a === '--legacy') flags.legacy = true;
+    else if (a === '--clean-room') flags.cleanRoom = true;
     else if (a === '--test' || a === '--tests') flags.tests = 'only';
     else if (a === '--not-test' || a === '--not-tests') flags.tests = 'none';
     else if (a === '--fuzzy') flags.fuzzy = true;
@@ -216,7 +218,7 @@ const excluder = (flags) => {
   const keeps = globs.filter((g) => !g.startsWith('!')).map(globTest);
   const only = (flags.anyPaths || []).map(pathTest);
   const wrongTestness = (rel) => (flags.tests === 'only' && !isTestPath(rel)) || (flags.tests === 'none' && isTestPath(rel));
-  return (rel) => drops.some((t) => t(rel)) || wrongTestness(rel) || (keeps.length > 0 && !keeps.some((t) => t(rel))) || (only.length > 0 && !only.some((t) => t(rel)));
+  return (rel) => flags.closed?.(rel) || drops.some((t) => t(rel)) || wrongTestness(rel) || (keeps.length > 0 && !keeps.some((t) => t(rel))) || (only.length > 0 && !only.some((t) => t(rel)));
 };
 
 const memFilter = (files, flags, kinds) => {
@@ -470,8 +472,8 @@ async function unknownFlagRows(cmd, args, unknown, root) {
  * to answer from (default refreshIndex; the resident server passes its own). `scanDisk: false` (the resident
  * server) answers a `--path` that only a scan of the disk can reach with one row marked `fallback`.
  */
-export async function codeVerbRows(cmd, args, root, refresh = refreshIndex, { scanDisk = true } = {}) {
-  const rows = await answerRows(cmd, args, root, refresh, scanDisk);
+export async function codeVerbRows(cmd, args, root, refresh = refreshIndex, { scanDisk = true, callerRoot } = {}) {
+  const rows = await answerRows(cmd, args, root, refresh, { scanDisk, callerRoot });
   if (rows.some((r) => r.fallback)) return rows;
   const scanned = rows.some((r) => r.scanned);
   const stopped = rows.some((r) => r.stopped);
@@ -496,17 +498,34 @@ function outsideIndexHint(args) {
   return named ? [] : [{ loc: '', text: 'NOT searched: gitignored build directories and trees outside the repo are not indexed; search one with --dir <path> or an absolute --path <dir> (q scans it on demand), never grep' }];
 }
 
-async function answerRows(cmd, args, root, refresh, scanDisk) {
+async function answerRows(cmd, args, root, refresh, { scanDisk, callerRoot }) {
   const { text, flags } = parseCodeArgs(args);
   if (flags.unknown.length) return unknownFlagRows(cmd, args, flags.unknown, root);
   if (flags.rev !== undefined) {
     if (!scanDisk) return [{ loc: '', text: '', fallback: true }];
-    const searchIn = (dir, idx) => verbRows(cmd, text, { ...flags, path: undefined, paths: undefined, anyPaths: undefined, rev: undefined }, dir, async () => idx);
-    return revRows({ cmd, flags, root, searchIn });
+    const room = flags.cleanRoom ? openRoom([root, callerRoot]) : null;
+    const refusal = room && (room.refusal || room.refuse(...(flags.paths || []).map((p) => resolve(root, p))));
+    if (refusal) return [refusal];
+    // The scratch tree mirrors the checkout, so a path in it is judged at the same place under `root`.
+    const closedIn = (dir) => room && ((rel) => room.closes(resolve(root, relative(dir, resolve(dir, rel)))));
+    const searchIn = (dir, idx) => verbRows(cmd, text, { ...flags, path: undefined, paths: undefined, anyPaths: undefined, rev: undefined, closed: closedIn(dir) }, dir, async () => idx);
+    const rows = await revRows({ cmd, flags, root, searchIn });
+    return room ? [...rows, room.note] : rows;
   }
   const target = await resolveTarget(flags, root, refresh);
   if (target.error) return [{ loc: '', text: target.error }];
   flags.path = target.path;
+  if (!flags.cleanRoom) return targetRows(cmd, text, flags, target, scanDisk);
+  const room = openRoom([root, target.root, callerRoot]);
+  const named = [target.path, ...(flags.anyPaths || [])].map((p) => resolve(target.root, p || '.'));
+  const refusal = room.refusal || room.refuse(...named);
+  if (refusal) return [refusal];
+  flags.closed = (rel) => room.closes(resolve(target.root, rel));
+  const rows = await targetRows(cmd, text, flags, target, scanDisk);
+  return rows.some((r) => r.fallback) ? rows : [...rows, room.note];
+}
+
+async function targetRows(cmd, text, flags, target, scanDisk) {
   dropLegacy(flags, target.root);
   const found = await verbRows(cmd, text, flags, target.root, target.refresh);
   const onDisk = cmd === 'code' && !target.scanned && !found.some((r) => r.loc) && await unindexedPath(flags, target.root, target.refresh);

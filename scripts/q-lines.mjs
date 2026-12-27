@@ -2,12 +2,15 @@
 // file as committed at a revision or as it stands on disk, or its line count; a log outside every repo included. Read-only.
 // --count answers `name  N` per file; otherwise a header row `name: lines a-b of N`, then `<line number>  <text>` rows from line 1
 // when no range is given, stopping after --limit lines (DEFAULT_LINES, 0 = all) with the --range that continues.
+// --clean-room refuses a file in the project's closed_paths (q-closed.mjs).
 //
 //   linesRows(args, cwd) -> rows; a revision follows the path in every answer: `src/a.cc@HEAD~1`
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { readBlobs, repoTop, resolveRev } from './q-rev-git.mjs';
+import { codeRoot } from './code-root.mjs';
+import { openRoom } from './q-closed.mjs';
 
 export const DEFAULT_LINES = 200;
 const MAX_FILE_BYTES = 200_000_000;
@@ -30,6 +33,7 @@ function parse(args) {
       else if (a === '--range') out.range = String(v);
       else out.limit = Number(v);
     } else if (a === '--count' || a === '-c') out.count = true;
+    else if (a === '--clean-room') out.cleanRoom = true;
     else if (a.startsWith('--')) out.error = `q lines does not take ${a}`;
     else out.files.push(a);
   }
@@ -84,6 +88,11 @@ function fromDisk(abs) {
 function fileRows(file, opts, cwd) {
   const name = opts.rev ? `${file}@${opts.rev}` : file;
   const abs = resolve(cwd, file);
+  if (opts.cleanRoom) {
+    const room = openRoom([codeRoot(cwd), codeRoot(dirname(abs))]);
+    const refusal = room.refusal || room.refuse(abs);
+    if (refusal) return [refusal];
+  }
   const got = opts.rev ? committed(abs, opts.rev) : fromDisk(abs);
   if (got.error) return [note(got.error)];
   if (got.missing) return [note(`${file}: ${opts.rev ? `not in ${opts.rev}` : 'not found'}`)];
