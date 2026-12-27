@@ -213,9 +213,9 @@ pub fn note_edit_landed(file: &str, writer: &str, at: HoldContext) -> io::Result
     window::settle_windows(file, writer, window::EDIT_GAP_S, at.now_ms, at.place())
 }
 
-/// The writer's edit passed the guard and is on its way to landing: its windows stay open meanwhile.
-pub fn note_edit_in_flight(writer: &str, at: HoldContext) -> io::Result<()> {
-    window::hold_windows_in_flight(writer, window::IN_FLIGHT_S, at.now_ms, at.place())
+/// The writer's edit of `file` passed the guard and is on its way to landing: its window stays open meanwhile.
+pub fn note_edit_in_flight(file: &str, writer: &str, at: HoldContext) -> io::Result<()> {
+    window::hold_windows_in_flight(file, writer, window::IN_FLIGHT_S, at.now_ms, at.place())
 }
 
 pub fn hold_scope_lines(abs_file: &str, hold: &Value) -> Vec<String> {
@@ -266,9 +266,8 @@ pub fn build_hold_message(refusal: &Refusal, at: HoldContext) -> String {
             HARNESS_FOREGROUND_S * MS_PER_SECOND
         ),
         format!(
-            "naming the holder and how long it held. After it returns free, no other writer's build starts on the file for {} s, and each edit you land keeps it closed {} s more: retry the edit at once.",
-            window::FREE_WINDOW_S,
-            window::EDIT_GAP_S
+            "naming the holder and how long it held. After it returns free, no other writer's build that asks from then on starts on the file for {} s or until your edit lands; one that asked before this refusal may start: retry the edit at once.",
+            window::FREE_WINDOW_S
         ),
         "Past the cap, write your handoff or do work that touches no file of that crate.)".to_string(),
         String::new(),

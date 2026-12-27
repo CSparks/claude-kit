@@ -22,7 +22,7 @@
 //   `meta` = extra fields for the record: `scope` (absolute paths the build compiles), `scopeVia` (path -> dependency chain),
 //   `scopeReason` (why a scope is wide), `writer` (the agent that started it) and `targets` (the target selection, cargo-targets.mjs);
 //   a write by another agent into the scope while the hold compiles is refused (hooks/lib/build-write-hold.mjs).
-//   While another writer's edit window covers `meta.scope` the build is parked, up to START_WAIT_S (build-window-gate.mjs):
+//   While another writer's edit in `meta.scope`, under way when the build asked, has not landed the build is parked, up to START_WAIT_S (build-window-gate.mjs):
 //   it keeps polling, `onParked(window)` runs once, and every other ticket treats it like a build behind a folder lock, so a
 //   parked ticket at the head of the queue never holds up the builds behind it, in any folder. `parkCapMs` replaces the cap
 //   (tests); past it the ticket carries `waitedOut` and keeps its place in the queue.
@@ -65,7 +65,7 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
   const ticket = { ...record, elastic, ...(slotPriority() || {}) };
   writeFileSync(ticketPath, JSON.stringify(ticket));
   const started = Date.now();
-  const gate = startGate({ scope: meta.scope, writer: meta.writer, capMs: parkCapMs });
+  const gate = startGate({ scope: meta.scope, writer: meta.writer, asked: Date.parse(record.ts), capMs: parkCapMs });
   let holder = null;
   let told = false;
   let parkedMs = 0;

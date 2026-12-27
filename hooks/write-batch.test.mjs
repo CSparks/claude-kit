@@ -13,6 +13,11 @@ const slots = mkdtempSync(join(tmpdir(), 'wb-slots-'));
 process.env.CLAUDE_KIT_BUILD_SLOT_DIR = slots;
 process.env.CLAUDE_KIT_HOLDERS_DIR = mkdtempSync(join(tmpdir(), 'wb-holders-'));
 process.env.CLAUDE_KIT_TURN_STATE = mkdtempSync(join(tmpdir(), 'wb-state-'));
+// `builds --wait` takes only a writer some transcript shows (KIT-T2431).
+process.env.CLAUDE_HOME = mkdtempSync(join(tmpdir(), 'wb-home-'));
+const transcripts = join(process.env.CLAUDE_HOME, 'projects', 'p', 'S1', 'subagents');
+mkdirSync(transcripts, { recursive: true });
+writeFileSync(join(transcripts, 'agent-agentX.jsonl'), '{}\n');
 const { shimmedCommand } = await import('./lib/build-wrap.mjs');
 const { blockingWindows, windowFor } = await import('../scripts/broker/write-window.mjs');
 const { BATCH_REFUSAL_S, closeBatchRefusals, noteBatchRefusal, refusedEarlierInBatch } = await import('../scripts/broker/batch-refusal.mjs');

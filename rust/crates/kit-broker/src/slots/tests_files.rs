@@ -93,22 +93,30 @@ fn windows_written_here_match_the_javascript_byte_for_byte() {
     let (mine, theirs) = (Scratch::new("win-rs"), Scratch::new("win-js"));
     let file = mine.path("crate/src/Lib.rs");
     let other = mine.path("crate/src/other.rs");
+    let third = mine.path("crate/src/third.rs");
     let cwd = mine.root();
     node(
         "process.env.CLAUDE_KIT_BUILD_SLOT_DIR = input.slots; const w = await import('./scripts/broker/write-window.mjs');\n\
-         const { file, other, now } = input;\n\
+         const { file, other, third, now } = input;\n\
          w.openWindow({ file, writer: 'S|a', seconds: 10, kind: 'refused', now });\n\
-         w.holdWindowsInFlight({ writer: 'S|a', now: now + 1000 });\n\
+         w.openWindow({ file, writer: 'S|a', seconds: 90, kind: 'free', now: now + 500 });\n\
+         w.holdWindowsInFlight({ file, writer: 'S|a', now: now + 1000 });\n\
          w.settleWindows({ file: other, writer: 'S|a', now: now + 2000 });\n\
-         w.holdWindowsInFlight({ writer: 'S|a', now: now + 5000 }); console.log('0');",
-        &json!({ "slots": theirs.root(), "file": file, "other": other, "now": NOW }),
+         w.holdWindowsInFlight({ file: third, writer: 'S|a', now: now + 5000 });\n\
+         w.settleWindows({ file, writer: 'S|a', now: now + 6000 }); console.log('0');",
+        &json!({ "slots": theirs.root(), "file": file, "other": other, "third": third, "now": NOW }),
     );
     let env = env_with(&mine.root());
     let at = Place { cwd: &cwd, env: &env };
     open_window(&file, "S|a", 10, "refused", NOW, at).expect("open");
-    hold_windows_in_flight("S|a", 240, NOW + 1000, at).expect("hold");
+    open_window(&file, "S|a", 90, "free", NOW + 500, at).expect("open");
+    hold_windows_in_flight(&file, "S|a", 240, NOW + 1000, at).expect("hold");
     settle_windows(&other, "S|a", 30, NOW + 2000, at).expect("settle");
-    hold_windows_in_flight("S|a", 240, NOW + 5000, at).expect("hold");
+    let begun = |path: &str| window_for(path, NOW + 5000, at).expect("read").expect("a window")["begun"].as_f64();
+    assert_eq!((begun(&file), begun(&other)), (Some(NOW as f64), None), "a second look at one edit keeps when it began; a landed one has none");
+    hold_windows_in_flight(&third, "S|a", 240, NOW + 5000, at).expect("hold");
+    assert_eq!(begun(&third), Some((NOW + 5000) as f64));
+    settle_windows(&file, "S|a", 30, NOW + 6000, at).expect("settle");
     assert_eq!(windows_of(&mine.root()), windows_of(&theirs.root()));
     assert!(window_for(&file, NOW + 5000, at).expect("read").is_some());
     std::fs::write(mine.path("windows/torn.json"), "{\"file\": \"x").expect("torn");

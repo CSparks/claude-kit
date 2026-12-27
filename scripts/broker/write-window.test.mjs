@@ -35,25 +35,64 @@ test('a window blocks another writer\'s build start on a scope that holds the fi
   assert.equal(blockingWindows({ scope: [crate], writer: BUILDER, now: Date.now() + (FREE_WINDOW_S + 1) * SECOND }).length, 0, 'control: an expired window holds nothing');
 });
 
-test('race: build B starting while the waiter\'s batch of edits is pending waits through every edit, and goes ahead one edit gap after the last', () => {
+const OTHER_FILE = join(crate, 'src', 'other.rs').replace(/\\/g, '/');
+const held = (asked, now) => blockingWindows({ scope: [crate], writer: BUILDER, asked, now }).length > 0;
+
+test('race: build B waits for the edit open when it asked, never for the next edits of the writer (KIT-D236)', () => {
   reset();
   openWindow({ file, writer: WAITER, seconds: FREE_WINDOW_S, kind: KIND.FREE });
   const t = clock();
   let told = null;
-  const secondFile = join(crate, 'src', 'other.rs').replace(/\\/g, '/');
   const EDIT_EVERY_MS = 10 * SECOND;
-  const EDITS = 3;
-  let edits = 0;
+  let landed = 0;
   let sinceEdit = 0;
   const sleep = (ms) => {
     t.sleep(ms);
     sinceEdit += ms;
-    if (edits < EDITS && sinceEdit >= EDIT_EVERY_MS) { edits += 1; sinceEdit = 0; settleWindows({ file: edits % 2 ? file : secondFile, writer: WAITER, now: t.now() }); }
+    if (sinceEdit < EDIT_EVERY_MS) return;
+    sinceEdit = 0;
+    landed += 1;
+    settleWindows({ file: landed % 2 ? file : OTHER_FILE, writer: WAITER, now: t.now() });
+    holdWindowsInFlight({ file: landed % 2 ? OTHER_FILE : file, writer: WAITER, now: t.now() + 1 });
   };
   const result = waitOutWindows({ scope: [crate], writer: BUILDER, onWait: (w) => { told = w; }, sleep, now: t.now });
   assert.equal(told.writer, WAITER, 'B named the writer it yielded to');
-  assert.equal(edits, EDITS, 'B was still waiting at every edit of the batch: none found a build holding the crate');
-  assert.ok(result.waitedMs >= (EDITS * EDIT_EVERY_MS) + (EDIT_GAP_S * SECOND) - SECOND && result.waitedMs < START_WAIT_S * SECOND, `B waited ${result.waitedMs} ms: the batch, then one edit gap`);
+  assert.equal(landed, 1, 'B went ahead at the landing of the edit that was open, with the next one already on its way');
+  assert.ok(result.waitedMs >= EDIT_EVERY_MS && result.waitedMs < EDIT_EVERY_MS + SECOND, `B waited ${result.waitedMs} ms`);
+});
+
+test('an edit open before the build asked holds it through every retry, wait and hook of that edit, until it lands (KIT-D236)', () => {
+  reset();
+  const now = Date.now();
+  const asked = now + SECOND;
+  openWindow({ file, writer: WAITER, seconds: REFUSED_WINDOW_S, kind: KIND.REFUSED, now });
+  openWindow({ file, writer: WAITER, seconds: REFUSED_WINDOW_S, kind: KIND.REFUSED, now: now + 5 * SECOND });
+  openWindow({ file, writer: WAITER, seconds: FREE_WINDOW_S, kind: KIND.FREE, now: now + 9 * SECOND });
+  assert.equal(held(asked, now + 60 * SECOND), true, 'refused before the ask, its wait came back free after it: still the same edit');
+  holdWindowsInFlight({ file, writer: WAITER, now: now + 70 * SECOND });
+  assert.equal(held(asked, now + 150 * SECOND), true, 'in its hooks');
+  settleWindows({ file, writer: WAITER, now: now + 151 * SECOND });
+  assert.equal(held(asked, now + 151 * SECOND), false, 'landed');
+  assert.equal(held(now + 152 * SECOND, now + 152 * SECOND), false, 'between two edits nothing is under way');
+});
+
+test('an edit begun after the build asked never holds it nor lengthens its wait; a build that asks later waits for it (KIT-D236)', () => {
+  reset();
+  const now = Date.now();
+  const asked = now + SECOND;
+  openWindow({ file, writer: WAITER, seconds: FREE_WINDOW_S, kind: KIND.FREE, now: now + 2 * SECOND });
+  assert.equal(held(asked, now + 3 * SECOND), false, 'a wait begun after the ask');
+  assert.equal(held(now + 3 * SECOND, now + 3 * SECOND), true, 'control: a build that asks after it');
+  reset();
+  openWindow({ file, writer: WAITER, seconds: REFUSED_WINDOW_S, kind: KIND.REFUSED, now });
+  holdWindowsInFlight({ file: OTHER_FILE, writer: WAITER, now: now + 2 * SECOND });
+  assert.equal(held(asked, now + (REFUSED_WINDOW_S - 1) * SECOND), true, 'the refused edit still has its own window');
+  assert.equal(held(asked, now + (REFUSED_WINDOW_S + 1) * SECOND), false, 'the later edit of another file did not lengthen it');
+  assert.equal(held(now + 3 * SECOND, now + (REFUSED_WINDOW_S + 1) * SECOND), true, 'control: a build that asked while the later edit was in its hooks');
+  reset();
+  openWindow({ file, writer: WAITER, seconds: REFUSED_WINDOW_S, kind: KIND.REFUSED, now });
+  settleWindows({ file: OTHER_FILE, writer: WAITER, now: now + 9 * SECOND });
+  assert.equal(held(asked, now + (REFUSED_WINDOW_S + 1) * SECOND), false, 'nor did its landing');
 });
 
 test('a landed edit shortens the writer\'s window to the edit gap and joins the edited file; a writer with no window opens none', () => {
@@ -74,16 +113,16 @@ test('a landed edit shortens the writer\'s window to the edit gap and joins the 
 test('an edit in flight keeps the writer\'s windows open until it lands, never shorter, and opens none (KIT-T1404)', () => {
   reset();
   const now = Date.now();
-  holdWindowsInFlight({ writer: WAITER, now });
+  holdWindowsInFlight({ file, writer: WAITER, now });
   assert.equal(windowFor({ file, now }), null, 'control: a writer with no window opens none');
   openWindow({ file, writer: WAITER, seconds: FREE_WINDOW_S, kind: KIND.FREE, now });
-  holdWindowsInFlight({ writer: WAITER, now: now + 6 * SECOND });
+  holdWindowsInFlight({ file, writer: WAITER, now: now + 6 * SECOND });
   assert.equal(windowFor({ file, now }).until, now + (6 + IN_FLIGHT_S) * SECOND, 'the guard passed the first edit at +6 s: the window runs IN_FLIGHT_S from then');
   assert.equal(blockingWindows({ scope: [crate], writer: BUILDER, now: now + 100 * SECOND }).length, 1, 'a build at +100 s, while the edit is still in the hooks, yields');
   settleWindows({ file, writer: WAITER, now: now + 101 * SECOND });
   assert.equal(windowFor({ file, now: now + 101 * SECOND }).until, now + (101 + EDIT_GAP_S) * SECOND, 'the edit landed at +101 s: one edit gap after it');
   openWindow({ file, writer: WAITER, seconds: 10 * IN_FLIGHT_S, kind: KIND.FREE, now });
-  holdWindowsInFlight({ writer: WAITER, now });
+  holdWindowsInFlight({ file, writer: WAITER, now });
   assert.equal(windowFor({ file, now }).until, now + 10 * IN_FLIGHT_S * SECOND, 'a longer window is never shortened by an edit in flight');
 });
 
@@ -92,9 +131,9 @@ test('a batch keeps the writer\'s windows across files, and a build start waits 
   const now = Date.now();
   const secondFile = join(crate, 'src', 'other.rs').replace(/\\/g, '/');
   openWindow({ file, writer: WAITER, seconds: FREE_WINDOW_S, kind: KIND.FREE, now });
-  holdWindowsInFlight({ writer: WAITER, now: now + 10 * SECOND });
+  holdWindowsInFlight({ file, writer: WAITER, now: now + 10 * SECOND });
   settleWindows({ file: secondFile, writer: WAITER, now: now + 20 * SECOND });
-  holdWindowsInFlight({ writer: WAITER, now: now + 25 * SECOND });
+  holdWindowsInFlight({ file: secondFile, writer: WAITER, now: now + 25 * SECOND });
   assert.equal(windowFor({ file: secondFile, now: now + 25 * SECOND }).batchStart, now + 10 * SECOND, 'the second file joins the batch begun by the first edit');
   assert.equal(windowFor({ file: secondFile, now: now + 25 * SECOND }).idleMs, 5 * SECOND, 'the gap from the landing to the next pass is idle');
   assert.equal(blockingWindows({ scope: [crate], writer: BUILDER, now: now + 100 * SECOND }).length >= 1, true, 'a build at +100 s, inside the batch, yields');
@@ -110,7 +149,7 @@ test('slow hooks: a batch whose every edit spends 120 s in the hooks keeps its h
   openWindow({ file: files[0], writer: WAITER, seconds: FREE_WINDOW_S, kind: KIND.FREE, now });
   let at = now + 12 * SECOND;
   for (const f of files) {
-    holdWindowsInFlight({ writer: WAITER, now: at });
+    holdWindowsInFlight({ file: f, writer: WAITER, now: at });
     assert.equal(blockingWindows({ scope: [crate], writer: BUILDER, now: at + HOOK_MS - SECOND }).length >= 1, true, `a build while ${f} is still in its hooks yields`);
     at += HOOK_MS;
     settleWindows({ file: f, writer: WAITER, now: at });
@@ -118,8 +157,7 @@ test('slow hooks: a batch whose every edit spends 120 s in the hooks keeps its h
   }
   const lastLanding = at - GAP_MS;
   assert.ok(lastLanding - now > 120 * SECOND * files.length, 'the batch ran far past the old wall-clock cap');
-  assert.equal(blockingWindows({ scope: [crate], writer: BUILDER, now: lastLanding + (EDIT_GAP_S - 1) * SECOND }).length >= 1, true, 'the hold lasts one edit gap past the last landing');
-  assert.equal(blockingWindows({ scope: [crate], writer: BUILDER, now: lastLanding + (EDIT_GAP_S + 1) * SECOND }).length, 0, 'control: then it lapses');
+  assert.equal(blockingWindows({ scope: [crate], writer: BUILDER, now: lastLanding }).length, 0, 'the hold ends at the last landing');
 });
 
 test('control: a batch that spends BATCH_IDLE_S idle stops extending, and none outlives BATCH_CEILING_S', () => {
@@ -128,19 +166,19 @@ test('control: a batch that spends BATCH_IDLE_S idle stops extending, and none o
   openWindow({ file, writer: WAITER, seconds: FREE_WINDOW_S, kind: KIND.FREE, now });
   let at = now;
   const IDLE_STEP_MS = (EDIT_GAP_S - 1) * SECOND;
-  holdWindowsInFlight({ writer: WAITER, now: at });
+  holdWindowsInFlight({ file, writer: WAITER, now: at });
   while ((windowFor({ file, now: at })?.idleMs ?? 0) < BATCH_IDLE_S * SECOND) {
     at += SECOND;
     settleWindows({ file, writer: WAITER, now: at });
     at += IDLE_STEP_MS;
-    holdWindowsInFlight({ writer: WAITER, now: at });
+    holdWindowsInFlight({ file, writer: WAITER, now: at });
   }
   assert.equal(windowFor({ file, now: at }).until, at - IDLE_STEP_MS + EDIT_GAP_S * SECOND, 'the idle budget is spent: the edit in flight keeps only the landing\'s edit gap');
   reset();
   openWindow({ file, writer: WAITER, seconds: FREE_WINDOW_S, kind: KIND.FREE, now });
   const LAND_MS = 10 * SECOND;
   for (at = now; at < now + 2 * BATCH_CEILING_S * SECOND; at += 2 * LAND_MS) {
-    holdWindowsInFlight({ writer: WAITER, now: at });
+    holdWindowsInFlight({ file, writer: WAITER, now: at });
     settleWindows({ file, writer: WAITER, now: at + LAND_MS });
   }
   assert.equal(blockingWindows({ scope: [crate], writer: BUILDER, now: now + BATCH_CEILING_S * SECOND }).length, 0, 'no batch holds past the ceiling, however busy');

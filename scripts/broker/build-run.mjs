@@ -15,8 +15,8 @@
 // cargo's own `Running <binary>` and `Doc-tests` lines (test-run-phase.mjs, KIT-T1673), and on Windows a `cargo test` or `cargo run`
 // starts each binary as a copy so another writer's relink of it is never locked out (test-exe-copy.mjs, KIT-T1677, KIT-T1709). The hold records the paths the build
 // compiles (cargo-scope-dirs.mjs) and the agent that started it (CLAUDE_KIT_BUILD_WRITER), so another agent's write into
-// them while it compiles is refused (KIT-T1114). A build takes its hold only after another writer's refused or released
-// edit has had START_WAIT_S to land (write-window.mjs, KIT-T1175). A build asks for the cores it can use, not its cargo
+// them while it compiles is refused (KIT-T1114). A build takes its hold only after another writer's edit that was
+// under way when it asked has had START_WAIT_S to land (write-window.mjs, KIT-T1175, KIT-D236). A build asks for the cores it can use, not its cargo
 // config's width (an explicit -j is honoured as written), and builds of one target folder take turns uncharged (build-width.mjs, build-wait-reason.mjs, KIT-T1789;
 // CLAUDE_KIT_BUILD_WIDTH=full restores the old behaviour). Once it holds its cores and before cargo starts, a gated build gives
 // every source file whose content differs from the target folder's last build a fresh mtime (content-align.mjs, KIT-T2134), so
@@ -143,7 +143,7 @@ async function runGated(real, tool, args, verdict, cwd) {
   const targets = targetSelection(args);
   const meta = { scope, scopeVia: via, scopeReason: reason, writer, targetDir, crates, kind: kindOf(verdict), ...(targets ? { targets } : {}) };
   const onParked = (w) => {
-    process.stderr.write(`[build-budget] holding the start up to ${START_WAIT_S}s: ${w.writer || 'another writer'} has an edit to ${w.file} to land first; the queue goes on without this build meanwhile\n`);
+    process.stderr.write(`[build-budget] holding the start up to ${START_WAIT_S}s: ${w.writer || 'another writer'} has an edit to ${w.file} under way, to land first (one begun from now on does not hold this build); the queue goes on without this build meanwhile\n`);
   };
   const slot = acquireBuildSlot(`${tool} ${verdict.sub}`, { jobs: requested, elastic: true, force: true, label, cwd, shouldCancel, meta, onParked });
   clearWaiting();

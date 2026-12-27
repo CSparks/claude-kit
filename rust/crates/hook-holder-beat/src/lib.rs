@@ -118,7 +118,7 @@ impl Edit<'_> {
             }
         }
         // A window that cannot be held lapses on its own.
-        let _ = note_edit_in_flight(&writer, self.at());
+        let _ = note_edit_in_flight(&self.file, &writer, self.at());
         let label = match (self.agent.is_empty(), call.payload.text("agent_type")) {
             (true, _) => "main thread",
             (false, "") => "subagent",

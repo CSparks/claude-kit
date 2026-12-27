@@ -79,7 +79,7 @@ try {
       process.stderr.write(refused.text);
       process.exit(2);
     }
-    noteEditInFlight({ writer: writerId(p.session_id, agent) });
+    noteEditInFlight({ file, writer: writerId(p.session_id, agent) });
     const label = agent ? String(p.agent_type || 'subagent') : 'main thread';
     beatHolder({ tree, session: p.session_id, agent, origin: gitRoot(), edited: rel, label });
     claimFile({ tree, session: p.session_id, agent, label, rel, head: git(['rev-parse', 'HEAD'], tree).trim() });

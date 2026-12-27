@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, finish, makeRepo } from './dispatch-guard-harness.mjs';
 import { buildWaitCommand } from './lib/build-write-hold.mjs';
 import { closeBatchRefusals } from '../scripts/broker/batch-refusal.mjs';
-import { EDIT_GAP_S, FREE_WINDOW_S, KIND, blockingWindows, closeWindow, openWindow, waitOutWindows, windowFor } from '../scripts/broker/write-window.mjs';
+import { EDIT_GAP_S, FREE_WINDOW_S, KIND, blockingWindows, closeWindow, openWindow, windowFor } from '../scripts/broker/write-window.mjs';
 
 const kitRoot = fileURLToPath(new URL('..', import.meta.url));
 
@@ -176,16 +176,17 @@ expect('KIT-T1404: while the passed edit has not landed, the writer\'s window st
 land('S1', 'agentRacer', 'crates', 'a', 'src', 'race.rs');
 const landed = windowFor({ file: raceFile });
 expect('KIT-T1219: the passing edit keeps the writer\'s window, shortened to the edit gap', landed?.kind === KIND.FREE && landed.until - Date.now() <= EDIT_GAP_S * MS_PER_SECOND ? 1 : 0, 1);
-const heldBy = (writer, builder) => blockingWindows({ scope: [crate], writer: builder }).filter((w) => w.writer === writer).length;
+const heldBy = (writer, builder, asked) => blockingWindows({ scope: [crate], writer: builder, asked }).filter((w) => w.writer === writer).length;
 const batchFile = join(crate, 'src', 'batch.rs');
-expect('KIT-T1219: another writer\'s build start on the crate is still held after the first edit of a batch', heldBy(RACER, OWNER), 1);
-expect('KIT-T1219 control: the writer\'s own build start is not held by its window', heldBy(RACER, RACER), 0);
+expect('KIT-D236: between two edits of a batch none is under way, so another writer\'s build start is not held', heldBy(RACER, OWNER), 0);
+const askedBefore = Date.now() - 1;
 expect('KIT-T1219: the next edit of the batch, in another file of the crate, passes', edit('S1', 'agentRacer', 'crates', 'a', 'src', 'batch.rs').status, 0);
+expect('KIT-T1408: a build that asks while that edit is on its way is held', heldBy(RACER, OWNER), 1);
+expect('KIT-T1408 control: the writer\'s own build start is not held by its window', heldBy(RACER, RACER), 0);
+expect('KIT-D236: a build that asked before that edit began is not', heldBy(RACER, OWNER, askedBefore), 0);
 land('S1', 'agentRacer', 'crates', 'a', 'src', 'batch.rs');
 expect('KIT-T1219: the second file joins the writer\'s windows', windowFor({ file: batchFile })?.writer === RACER ? 1 : 0, 1);
-let fakeNow = Date.now();
-const buildStart = waitOutWindows({ scope: [crate], writer: OWNER, sleep: (ms) => { fakeNow += ms; }, now: () => fakeNow });
-expect('KIT-T1219: a build start inside the window waits for the edit gap before it takes its hold', buildStart.waitedMs >= (EDIT_GAP_S - 1) * MS_PER_SECOND ? 1 : 0, 1);
+expect('KIT-D236: a build start after the last landing is not held by the batch', heldBy(RACER, OWNER), 0);
 closeWindow({ file: raceFile, writer: RACER });
 closeWindow({ file: batchFile, writer: RACER });
 expect('KIT-T1219 control: an edit by a writer with no window opens none', edit('S1', 'agentRacer', 'crates', 'a', 'src', 'solo.rs').status === 0 && heldBy(RACER, OWNER) === 0 ? 1 : 0, 1);

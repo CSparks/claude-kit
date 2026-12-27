@@ -100,16 +100,26 @@ fn save(rec: &Map<String, Value>, writer: &str, at: Place) -> io::Result<()> {
     std::fs::write(path_of(file, writer, at), jstext::to_json(&Value::Object(rec.clone())))
 }
 
-/// A window on `file` for `writer`, `seconds` long; the record as written.
+/// When the window's edit began, `None` once it landed.
+fn begun(w: &Map<String, Value>) -> Option<f64> {
+    finite(w.get("begun"))
+}
+
+/// A window on `file` for `writer`, `seconds` long; the record as written. A live one whose edit has not landed keeps its
+/// `begun`, so a build that asked after the edit's first refusal still waits for it.
 pub fn open_window(file: &str, writer: &str, seconds: u64, kind: &str, now_ms: i64, at: Place) -> io::Result<Map<String, Value>> {
     std::fs::create_dir_all(windows_dir(at))?;
+    let path = path_of(file, writer, at);
+    let before = read_rec(&path).filter(|w| number(w, "until") > now_ms as f64);
+    let since = before.as_ref().and_then(Value::as_object).and_then(begun).unwrap_or(now_ms as f64);
     let mut rec = Map::new();
     rec.insert("file".to_string(), Value::from(normalized(file, at)));
     rec.insert("writer".to_string(), Value::from(writer));
     rec.insert("kind".to_string(), Value::from(kind));
     rec.insert("ts".to_string(), Value::from(iso_string(now_ms)));
+    rec.insert("begun".to_string(), Value::from(since));
     rec.insert("until".to_string(), Value::from(now_ms + (seconds * 1000) as i64));
-    std::fs::write(path_of(file, writer, at), jstext::to_json(&Value::Object(rec.clone())))?;
+    std::fs::write(path, jstext::to_json(&Value::Object(rec.clone())))?;
     Ok(rec)
 }
 
@@ -141,16 +151,48 @@ fn js_min(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
 }
 
-/// An edit of the writer passed the guard: its live windows end no sooner than `seconds` from now, until the batch has
-/// spent its idle budget, never past its ceiling.
-pub fn hold_windows_in_flight(writer: &str, seconds: u64, now_ms: i64, at: Place) -> io::Result<()> {
+/// The writer's windows with the place of the one on `file`; an edited file with none joins the batch of the others.
+/// `None` when the writer has no window.
+fn with_own(file: &str, writer: &str, now_ms: i64, at: Place) -> io::Result<Option<(Vec<Map<String, Value>>, usize)>> {
+    let mut windows = mine(writer, now_ms, at)?;
+    if windows.is_empty() {
+        return Ok(None);
+    }
+    let key = file_key(file, at);
+    let own = windows.iter().position(|w| w.get("file").and_then(Value::as_str).is_some_and(|f| file_key(f, at) == key));
+    if let Some(own) = own {
+        return Ok(Some((windows, own)));
+    }
+    let mut rec = open_window(file, writer, EDIT_GAP_S, kind::SETTLE, now_ms, at)?;
+    if let Some(start) = windows.iter().filter_map(|w| finite(w.get("batchStart"))).reduce(f64::min) {
+        let idle = windows.iter().map(|w| or_zero(w.get("idleMs"))).fold(f64::NEG_INFINITY, js_max);
+        rec.insert("batchStart".to_string(), Value::from(start));
+        rec.insert("idleMs".to_string(), Value::from(idle));
+    }
+    if let Some(since) = windows.iter().filter_map(|w| finite(w.get("idleSince"))).reduce(f64::max) {
+        rec.insert("idleSince".to_string(), Value::from(since));
+    }
+    windows.push(rec);
+    let own = windows.len() - 1;
+    Ok(Some((windows, own)))
+}
+
+/// The writer's edit of `file` passed the guard: its window ends no sooner than `seconds` from now, until the batch has
+/// spent its idle budget, never past its ceiling. The window of another edit under way is not lengthened: a build that asked
+/// before this edit began may be waiting on it.
+pub fn hold_windows_in_flight(file: &str, writer: &str, seconds: u64, now_ms: i64, at: Place) -> io::Result<()> {
     let now = now_ms as f64;
-    for mut w in mine(writer, now_ms, at)? {
+    let Some((windows, own)) = with_own(file, writer, now_ms, at)? else { return Ok(()) };
+    for (place, mut w) in windows.into_iter().enumerate() {
+        let waiting = place != own && begun(&w).is_some();
+        if place == own && begun(&w).is_none() {
+            w.insert("begun".to_string(), Value::from(now));
+        }
         let start = batch_start(&w, now);
         let since = finite(w.get("idleSince")).map_or(0.0, |since| (now - since).max(0.0));
         let idle = or_zero(w.get("idleMs")) + since;
         let mut until = js_value::number(w.get("until"));
-        if !(idle >= BATCH_IDLE_S as f64 * MS_PER_SECOND) {
+        if !(waiting || idle >= BATCH_IDLE_S as f64 * MS_PER_SECOND) {
             let ceiling = start + BATCH_CEILING_S as f64 * MS_PER_SECOND;
             until = js_max(until, js_min(now + seconds as f64 * MS_PER_SECOND, ceiling));
         }
@@ -163,36 +205,24 @@ pub fn hold_windows_in_flight(writer: &str, seconds: u64, now_ms: i64, at: Place
     Ok(())
 }
 
-fn settled(mut w: Map<String, Value>, seconds: u64, now: f64) -> Map<String, Value> {
-    let ceiling = batch_start(&w, now) + BATCH_CEILING_S as f64 * MS_PER_SECOND;
-    w.insert("idleSince".to_string(), Value::from(now));
-    w.insert("until".to_string(), Value::from(js_min(now + seconds as f64 * MS_PER_SECOND, ceiling)));
-    w
-}
-
-/// The writer's edit of `file` landed: every live window of the writer now ends `seconds` later, and `file` gains one.
+/// The writer's edit of `file` landed: its window, and every one with no edit under way, ends `seconds` later; the window
+/// of another edit under way ends no later than it did.
 pub fn settle_windows(file: &str, writer: &str, seconds: u64, now_ms: i64, at: Place) -> io::Result<()> {
-    let windows = mine(writer, now_ms, at)?;
-    if windows.is_empty() {
-        return Ok(());
-    }
     let now = now_ms as f64;
-    for w in &windows {
-        save(&settled(w.clone(), seconds, now), writer, at)?;
+    let Some((windows, own)) = with_own(file, writer, now_ms, at)? else { return Ok(()) };
+    for (place, mut w) in windows.into_iter().enumerate() {
+        let ceiling = batch_start(&w, now) + BATCH_CEILING_S as f64 * MS_PER_SECOND;
+        let mut until = js_min(now + seconds as f64 * MS_PER_SECOND, ceiling);
+        if place != own && begun(&w).is_some() {
+            until = js_min(js_value::number(w.get("until")), until);
+        } else {
+            w.insert("begun".to_string(), Value::Null);
+        }
+        w.insert("idleSince".to_string(), Value::from(now));
+        w.insert("until".to_string(), Value::from(until));
+        save(&w, writer, at)?;
     }
-    let key = file_key(file, at);
-    if windows.iter().any(|w| w.get("file").and_then(Value::as_str).is_some_and(|f| file_key(f, at) == key)) {
-        return Ok(());
-    }
-    let starts = windows.iter().filter_map(|w| finite(w.get("batchStart")));
-    let start = starts.fold(None, |min: Option<f64>, s| Some(min.map_or(s, |m| m.min(s))));
-    let mut rec = open_window(file, writer, seconds, kind::SETTLE, now_ms, at)?;
-    if let Some(start) = start {
-        let idle = windows.iter().map(|w| or_zero(w.get("idleMs"))).fold(f64::NEG_INFINITY, js_max);
-        rec.insert("batchStart".to_string(), Value::from(start));
-        rec.insert("idleMs".to_string(), Value::from(idle));
-    }
-    std::fs::write(path_of(file, writer, at), jstext::to_json(&Value::Object(settled(rec, seconds, now))))
+    Ok(())
 }
 
 /// The newest live window on `file`.

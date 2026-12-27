@@ -13,7 +13,7 @@ import { SLOT_PREFIX, snapshot } from './build-slot-store.mjs';
 import { formatSnapshot } from './build-status.mjs';
 import { startGate } from './build-window-gate.mjs';
 import { WIDTH_ENV } from './build-width.mjs';
-import { closeWindow, KIND, openWindow } from './write-window.mjs';
+import { closeWindow, KIND, openWindow, settleWindows } from './write-window.mjs';
 
 const PROBES = { physicalCores: () => 10, commitFreeBytes: () => Infinity, gameRunning: () => false };
 const BUDGET = 8;
@@ -78,6 +78,36 @@ test('a parked build starts once the window closes, says so once, and keeps poll
   assert.equal(slot.granted, SMALL);
   assert.ok(calls >= 3, 'it polled while parked');
   assert.deepEqual(told, [OTHER]);
+  slot.release();
+}));
+
+test('an edit begun after the build asked does not park it, and lengthens no wait for one that was open (KIT-D236)', () => withDir((dir) => {
+  const scope = [join(dir, 'crate')];
+  const later = join(dir, 'crate', 'src', 'later.rs');
+  const asked = new Date(Date.now() - 1000).toISOString();
+  openWindow({ file: later, writer: OTHER, seconds: WINDOW_S, kind: KIND.FREE });
+  ticket(dir, olderName('asked-first'), { label: 'asked first', jobs: SMALL, targetDir: '/t/a', scope, writer: WRITER, ts: asked });
+  ticket(dir, olderName('asked-late'), { label: 'asked late', jobs: SMALL, targetDir: '/t/b', scope, writer: WRITER });
+  const reasons = Object.fromEntries(snapshot(PROBES).waiting.map((w) => [w.label, w.reason]));
+  assert.doesNotMatch(reasons['asked first'], /edit to land first/);
+  assert.match(reasons['asked late'], /edit to land first/, 'control: a build that asked after the edit began');
+  rmSync(join(dir, 'queue'), { recursive: true });
+  closeWindow({ file: later, writer: OTHER });
+
+  const { file } = windowOver(dir);
+  let calls = 0;
+  const slot = acquire('/t/a', {
+    label: 'parked', meta: { targetDir: '/t/a', scope, writer: WRITER },
+    shouldCancel: () => {
+      if (++calls === 3) {
+        openWindow({ file: later, writer: OTHER, seconds: WINDOW_S, kind: KIND.FREE });
+        settleWindows({ file, writer: OTHER });
+      }
+      return calls > 20;
+    },
+  });
+  assert.equal(slot.cancelled, false, 'the edit that was open landed, so the build starts though another has begun');
+  assert.equal(calls, 3);
   slot.release();
 }));
 

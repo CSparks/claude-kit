@@ -4,27 +4,27 @@
 //
 //   builds --wait <file> [--writer <session|agent>] [--timeout <s>] [--tool-timeout <s>] [--poll <ms>]
 //     exit 0  no build compiles the file (none did, or the holders ended or began their test phase); the file's writer then
-//             has FREE_WINDOW_S before another writer's build may start on it (write-window.mjs, KIT-T1175)
+//             has FREE_WINDOW_S before another writer's build that asks later may start on it (write-window.mjs, KIT-T1175)
 //     exit 2  still compiling at the cap: the holder is named; hand off or work elsewhere, do not wait again in a loop
 //   --timeout is cut to fit the Bash call (--tool-timeout, default 120 s) and the harness's 180 s window (wait-limits.mjs).
 //
 //   capSeconds(flags)                     -> the seconds the wait may block
 //   waitForBuild({ file, capS, pollMs, writer }) -> { free, holders: [{ line, heldS }], waitedS }
-//     while a build compiles the file the wait keeps the writer's pending-edit window open, so the next build start of
-//     another writer yields to it
+//     while a build compiles the file the wait keeps the writer's pending-edit window open, so another writer's
+//     build that asks after it began yields to it
 //   runWait(argv)                         -> exit code, printing the outcome
 
 import { parseFlags } from './cli.mjs';
 import { liveHolds } from './build-slot-store.mjs';
 import { compilingHolds, describeHold, holdStarter } from '../../hooks/lib/build-write-hold.mjs';
 import { waitWindow } from './wait-limits.mjs';
-import { BATCH_CEILING_S, BATCH_IDLE_S, FREE_WINDOW_S, KIND, REFUSED_WINDOW_S, openWindow } from './write-window.mjs';
+import { FREE_WINDOW_S, KIND, REFUSED_WINDOW_S, openWindow } from './write-window.mjs';
 import { closeBatchRefusals } from './batch-refusal.mjs';
 // Names the writer a `builds --wait` without --writer belongs to (KIT-T1281).
 import { namedWriter, unknownWriter } from './writer-notes.mjs';
 
 const EXIT = { FREE: 0, HELD: 2 };
-const HOLD_PROMISE = `For ${FREE_WINDOW_S}s no other writer's build of this crate, or of a crate that depends on it, starts; once the batch's first edit passes, the hold lasts until the batch has landed, while it spends at most ${BATCH_IDLE_S}s idle between edits (time in the hooks does not count) and never past ${BATCH_CEILING_S}s from that edit (KIT-T1408, KIT-T1425).`;
+const HOLD_PROMISE = `For ${FREE_WINDOW_S}s no other writer's build of this crate, or of a crate that depends on it, that asks from now on starts before this edit lands. A build that asked before this edit began may start at any time, and each later edit of the batch holds only the builds that ask once it is on its way, so send the whole batch in one message (KIT-D236).`;
 const DEFAULT_POLL_MS = 1000;
 const MS_PER_SECOND = 1000;
 const seconds = (ms) => Math.max(0, Math.round(ms / MS_PER_SECOND));

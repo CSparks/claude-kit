@@ -2,7 +2,7 @@
 id: KIT-T2449
 title: builds in one crate wait up to 630 s for another writer's edit, while a foreground call lives about 170 s, so with several writers in one…
 type: bug
-status: todo
+status: doing
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-27T18:54:25Z
-updated: 2026-12-27T18:54:25Z
+updated: 2026-12-27T19:01:38Z
 ---
 
 ## Description
@@ -29,3 +29,4 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 
 ## History
 - [2026-12-27 18:54] (created) bug — builds in one crate wait up to 630 s for another writer's edit, while a foreground call lives about 170 s, so with several writers in one…
+- [2026-12-27 19:01] (status) todo → doing
