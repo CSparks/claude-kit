@@ -84,6 +84,12 @@ fn the_cost_line_counts_the_files_the_harness_inlines() {
         &json!({ "orient": orient, "root": fixture.dir.path("repo"), "home": fixture.dir.path("home"), "kit": fixture.dir.path("kit") }),
     );
     assert_eq!(json!(line), javascript);
+
+    // The descriptions are kept in one file, and a changed source is read again.
+    let kept = kit_base::stat_cache::cache_dir(&call.env, &call.kit_root);
+    assert_eq!(std::fs::read_dir(&kept).expect("made").count(), 1);
+    fixture.dir.write("kit/agents/two.md", &format!("---\ndescription: {}\n---\n", "longer ".repeat(40)));
+    assert_ne!(cost::line(&call, &fixture.dir.path("repo"), &orient), line);
 }
 
 /// Two programs, one after the other.

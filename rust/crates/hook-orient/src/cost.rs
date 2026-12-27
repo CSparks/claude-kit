@@ -3,6 +3,8 @@
 
 use hook_core::Call;
 use kit_base::jspath::{self, Style};
+use kit_base::stat_cache::{cache_dir, mtime_ms, path_key, stat_cached, FileStat};
+use serde_json::Value;
 
 const WARN_TOKENS: usize = 20_000;
 const FAIL_TOKENS: usize = 25_000;
@@ -24,9 +26,11 @@ fn description(text: &str) -> &str {
     text.split('\n').find_map(|line| line.strip_prefix("description:")).map_or("", |rest| rest.trim_start().trim_end_matches('\r'))
 }
 
-/// One line per skill and agent: its file name and description.
-fn listings(kit: &str) -> String {
-    let mut parts = Vec::new();
+/// One line per skill and agent: its file name and description. Each description is kept by file version, so a session
+/// start stats the files and opens one.
+fn listings(call: &Call) -> String {
+    let kit = call.kit_root.as_str();
+    let mut sources = Vec::new();
     for folder in ["skills", "agents"] {
         let Ok(entries) = std::fs::read_dir(join(&[kit, folder])) else { continue };
         let mut names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -36,12 +40,15 @@ fn listings(kit: &str) -> String {
             if !file.ends_with(".md") {
                 continue;
             }
-            if let Ok(bytes) = std::fs::read(&file) {
-                parts.push(format!("{name}: {}", description(&String::from_utf8_lossy(&bytes))));
+            if let Ok(meta) = std::fs::metadata(&file) {
+                sources.push(FileStat { path: file, name, mtime_ms: mtime_ms(&meta), size: meta.len() });
             }
         }
     }
-    parts.join("\n")
+    let cache = format!("listings-{}", path_key(kit));
+    let described = stat_cached(&cache_dir(&call.env, kit), &cache, &sources, |file| description(&read(file)).into());
+    let line = |(source, value): (&FileStat, &Value)| format!("{}: {}", source.name, value.as_str().unwrap_or_default());
+    sources.iter().zip(&described).map(line).collect::<Vec<_>>().join("\n")
 }
 
 /// The tokens of the inlined files.
@@ -53,7 +60,7 @@ fn files(call: &Call, root: &str) -> usize {
         + of(&[root, "CLAUDE.md"])
         + of(&[root, "CLAUDE.local.md"])
         + of(&[&home, ".claude", "projects", &encoded, "memory", "MEMORY.md"])
-        + tokens(&listings(&call.kit_root))
+        + tokens(&listings(call))
 }
 
 pub fn line(call: &Call, root: &str, orientation: &str) -> String {
