@@ -58,6 +58,8 @@ Same number of findings before and after. No check dropped, no budget raised.
 
 The other kit writer's a98f6842 (each agent definition read once an event) removes a further repeated read; it is in the "before" column of the last three rows already.
 
+Live since runtime 0ea401fd, 2026-12-27 22:18Z.
+
 ## History
 - [2026-12-26 19:47] (created) bug — hook agent-roster in excess on SubagentStop (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 - [2026-12-26 20:11] (landed) b6d5db61 The handback and roster hooks stop redoing work on every run (implements KIT-T2386, KIT-T2411)
@@ -77,3 +79,4 @@ REDUCED, NOT REMOVED. b6d5db61: at a stop, shell reports are read only from line
 - [2026-12-27 21:01] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, a9abac1a57ce08927, no tool. Every hook's times: hook-service --
 - [2026-12-27 21:06] (comment) @claude: Recent times (times.jsonl since 19:30Z, under load): agent-roster over 100 ms in all 32 passing stops, typically 150-250 (full comment #5 in ## Notes)
 - [2026-12-27 22:13] (landed) 0ea401fd An ended agent's claims and unread runs are found without opening every claim file and transcript (implements KIT-T2411,
+- [2026-12-27 22:21] (landed) b46e9c88 Tickets: slow-hook numbers, the first merged build on the live queue, and the claims-release misfire (implements KIT-T24
