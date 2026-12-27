@@ -6,7 +6,7 @@ use std::path::Path;
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use kit_store::agent_reconcile::{reconcile_agents, transcript_verdict, Reconcile};
-use kit_store::checkout_holder::{Claim, Holders};
+use kit_store::checkout_holder::{Beat, Claim, Holders};
 use kit_store::exclusions::path_excluded;
 use kit_store::write_policy::{forbidden_by, load_write_policy, Forbidden};
 use kit_store::{framework_store, git_state, registry, subagent_transcript};
@@ -259,6 +259,27 @@ fn a_release_stays_in_its_checkouts() {
     holders.release_agent_in("agent-aaaaaaaa", &["D:/one".to_string()]);
     assert!(holders.live_claimants("D:/one", 2, false).unwrap().is_empty());
     assert_eq!(holders.live_claimants("D:/two", 2, false).unwrap().len(), 1);
+}
+
+#[test]
+fn an_ended_agent_loses_its_own_holds_and_claims_in_every_checkout_and_no_others() {
+    let dir = Fixture::new("release-all");
+    let holders = Holders { dir: dir.path("holders") };
+    let (ended, live) = ("agent-aaaaaaaa", "agent-bbbbbbbb");
+    for (tree, session, agent) in [("D:/one", "s1", ended), ("D:/two", "s1", ended), ("D:/one", "s2", live)] {
+        holders.claim_file(&Claim { tree, session, agent, rel: "f", now_ms: 1, ..Claim::default() });
+        holders.beat(&Beat { tree, session, agent, now_ms: 1, ..Beat::default() });
+    }
+    holders.beat(&Beat { tree: "D:/three", session: "old", agent: ended, now_ms: 1, ..Beat::default() });
+    let old = walk(&dir.path("holders")).into_iter().find(|file| file.ends_with("old.json")).expect("the old hold");
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
+    std::fs::File::options().write(true).open(&old).unwrap().set_modified(long_ago).unwrap();
+
+    holders.release_agent(ended);
+    let left: Vec<String> = holders.agent_entries("agent-bb").iter().map(|e| e.kind.to_string()).collect();
+    assert_eq!(left, ["hold", "claim"], "the live agent keeps both");
+    assert_eq!(holders.agent_entries("agent-aa").len(), 1, "only the hold silent for a day is left");
+    assert!(holders.live_holders("D:/three", kit_base::Clock::system().now_ms, true).unwrap().is_empty(), "and it binds nobody");
 }
 
 #[test]

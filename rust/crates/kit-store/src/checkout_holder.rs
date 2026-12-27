@@ -12,6 +12,8 @@ use kit_base::{jstext, Env};
 use serde_json::{Map, Value};
 use sha1::{Digest, Sha1};
 
+use crate::folder_names::names_in;
+
 pub const HOLDER_WINDOW_MS: i64 = 15 * 60 * 1000;
 const PRUNE_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
 const HASH_CHARS: usize = 16;
@@ -338,7 +340,9 @@ impl Holders {
         let _ = remove(&self.entry_file(tree, session));
     }
 
-    /// Drops every hold and file claim whose last writer was the agent.
+    /// Drops every hold and file claim whose last writer was the agent. A claim's file is named after its writer and a hold
+    /// silent for a day binds nobody, so neither another writer's claims nor such holds are opened: the registry keeps
+    /// hundreds of both.
     pub fn release_agent(&self, agent: &str) {
         if agent.is_empty() {
             return;
@@ -347,17 +351,24 @@ impl Holders {
             Some(e) if text(&e, "agent") == agent => remove(file),
             _ => Ok(()),
         };
-        let release = || -> std::io::Result<()> {
-            for dir in list(&self.dir)?.into_iter().filter(|d| d != CLAIMS_DIR) {
-                each_file(&join(&[&self.dir, &dir]), drop_own)?;
-            }
-            for dir in list(&self.claims_root())? {
-                each_file(&join(&[&self.claims_root(), &dir]), drop_own)?;
-            }
-            Ok(())
+        let long_silent = |file: &str| {
+            let written = fs::metadata(file).and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok());
+            written.is_some_and(|age| age.as_millis() >= PRUNE_AFTER_MS as u128)
         };
-        // The first unreadable folder ends the sweep, as it does in the JavaScript.
-        let _: Result<(), Error> = release();
+        let own_claim = format!(".{}", file_name(agent));
+        for dir in names_in(&self.dir).folders.iter().filter(|d| *d != CLAIMS_DIR) {
+            let dir = join(&[&self.dir, dir]);
+            for file in names_in(&dir).others.iter().map(|name| join(&[&dir, name])).filter(|file| !long_silent(file)) {
+                // One that cannot be removed lapses on its own.
+                let _ = drop_own(&file);
+            }
+        }
+        for dir in &names_in(&self.claims_root()).folders {
+            let dir = join(&[&self.claims_root(), dir]);
+            for name in names_in(&dir).others.iter().filter(|name| name.ends_with(&own_claim)) {
+                let _ = drop_own(&join(&[&dir, name]));
+            }
+        }
     }
 
     /// `release_agent` confined to the named checkouts.

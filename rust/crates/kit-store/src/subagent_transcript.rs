@@ -12,6 +12,8 @@ use kit_base::local_path::is_local;
 use kit_base::{jstext, stat_cache, Env};
 use serde_json::Value;
 
+use crate::folder_names::names_in;
+
 pub const LIVE_WINDOW_MS: f64 = 30.0 * 60.0 * 1000.0;
 const TAIL_BYTES: u64 = 16 * 1024;
 const INTERRUPTED: &str = "[Request interrupted by user";
@@ -113,16 +115,7 @@ fn join(parts: &[&str]) -> String {
 }
 
 fn dirs_in(dir: &str) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names.iter().map(|name| join(&[dir, name])).collect()
+    names_in(dir).folders.iter().map(|name| join(&[dir, name])).collect()
 }
 
 fn text<'a>(row: &'a Value, key: &str) -> &'a str {
@@ -137,10 +130,8 @@ fn all_transcripts(home: &str) -> HashMap<String, Vec<String>> {
     let mut found: HashMap<String, Vec<String>> = HashMap::new();
     for session in dirs_in(&join(&[home, "projects"])).iter().flat_map(|project| dirs_in(project)) {
         let dir = join(&[&session, "subagents"]);
-        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let file = join(&[&dir, &name]);
-            found.entry(file_key(&name)).or_default().push(file);
+        for name in &names_in(&dir).others {
+            found.entry(file_key(name)).or_default().push(join(&[&dir, name]));
         }
     }
     found

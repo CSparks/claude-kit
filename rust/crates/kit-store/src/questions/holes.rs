@@ -82,10 +82,16 @@ fn a_local_path_in_the_tree_tag_is_still_read() {
 }
 
 fn seen(transcript_line: &str) -> bool {
+    seen_when_written(transcript_line, "2026-12-03T00:00:00.000Z")
+}
+
+fn seen_when_written(transcript_line: &str, written: &str) -> bool {
     let dir = std::env::temp_dir().join(format!("kit-questions-seen-{}-{}", std::process::id(), transcript_line.len()));
     fs::create_dir_all(&dir).expect("a folder");
     let transcript = dir.join("t.jsonl");
     fs::write(&transcript, transcript_line).expect("a transcript");
+    let at = Duration::from_millis(crate::tickets::js_text::date_parse(written).expect("a time") as u64);
+    fs::File::options().write(true).open(&transcript).and_then(|file| file.set_modified(std::time::UNIX_EPOCH + at)).expect("its time");
     let root = dir.to_string_lossy().into_owned();
     // A roster's output file is read only from under the Claude home.
     let env = Env::from_pairs([("CLAUDE_HOME", root.as_str())]);
@@ -101,6 +107,14 @@ fn a_longer_run_id_is_not_the_run_that_finished() {
     for text in ["read j-1-ab", "read xj-1-a", "read j-1-a-2"] {
         assert!(!seen(&json!({ "timestamp": "2026-12-02", "text": text }).to_string()), "{text}");
     }
+}
+
+/// The entry's own time is false here: it shows that the file was not opened.
+#[test]
+fn only_a_transcript_written_after_the_run_finished_is_searched() {
+    let line = json!({ "timestamp": "2026-12-02", "text": "read j-1-a" }).to_string();
+    assert!(!seen_when_written(&line, "2026-11-30T23:59:00.000Z"));
+    assert!(seen_when_written(&line, "2026-12-01T00:00:00.000Z"), "written as the run finished");
 }
 
 #[test]

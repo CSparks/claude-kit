@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
@@ -20,6 +20,8 @@ pub const AGENT_ROSTER_REL: &str = ".ai/agents.jsonl";
 /// An in-flight row older than this is uncollected.
 pub const AGENT_STALE_MS: i64 = 30 * 60 * 1000;
 pub const AGENT_ROSTER_TAIL: usize = 400;
+/// What is read first of the list's end; more when it holds too few lines.
+const TAIL_BYTES: u64 = 256 * 1024;
 pub const AGENT_TERMINAL: &[&str] = &["done", "error", "collected", "merged", "killed", "stale"];
 
 pub type Row = Map<String, Value>;
@@ -148,10 +150,29 @@ fn merge(previous: Option<&Row>, row: Row, first_seen: &Value) -> Row {
 /// The reconciliation of rows whose agent died (hooks/lib/agent-reconcile.mjs): returns the verdict rows it wrote.
 pub type Reconcile<'a> = &'a mut dyn FnMut(&[Row]) -> Vec<Row>;
 
+/// The end of the file, from a line's start, holding its last `tail` lines or all of it. The list only grows, so the
+/// whole of it is never read for a few hundred rows.
+fn last_lines(path: &str, tail: usize) -> std::io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut length = TAIL_BYTES;
+    loop {
+        let from = size.saturating_sub(length);
+        file.seek(SeekFrom::Start(from))?;
+        let mut bytes = Vec::new();
+        (&file).take(size - from).read_to_end(&mut bytes)?;
+        let whole = if from == 0 { 0 } else { bytes.iter().position(|b| *b == b'\n').map_or(bytes.len(), |at| at + 1) };
+        let lines = bytes[whole..].split(|b| *b == b'\n').filter(|line| !line.is_empty()).count();
+        if from == 0 || lines >= tail {
+            return Ok(String::from_utf8_lossy(&bytes[whole..]).into_owned());
+        }
+        length *= 2;
+    }
+}
+
 /// The latest merged row per id among the last `tail` lines, oldest delegation first. `None` reads without reconciling.
 pub fn read_agents(root: &str, tail: usize, reconcile: Option<Reconcile>) -> Vec<Row> {
-    let Ok(bytes) = fs::read(agents_path(root)) else { return Vec::new() };
-    let content = String::from_utf8_lossy(&bytes);
+    let Ok(content) = last_lines(&agents_path(root), tail) else { return Vec::new() };
     let lines: Vec<&str> = content.split('\n').filter(|line| !line.is_empty()).collect();
     let mut order: Vec<(Row, Value)> = Vec::new();
     let mut by_id: HashMap<String, usize> = HashMap::new();

@@ -2,12 +2,18 @@
 //! that keeps starting runs and reading them has no unread runs.
 
 use std::fs;
+use std::sync::Arc;
 
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, Env};
+use kit_base::{jstext, stat_cache, Env};
 use serde_json::Value;
 
 use crate::subagent_transcript::{claude_home, is_live, transcript_paths};
+use crate::tickets::js_text::date_parse;
+use crate::transcript::whole_text;
+
+/// How far an entry's own time may run ahead of its file's.
+const CLOCK_SLACK_MS: f64 = 1000.0;
 
 /// `String(value || "")`.
 fn text_or_empty(value: Option<&Value>) -> String {
@@ -30,18 +36,19 @@ pub fn resumed_and_live(row: &Value, now_ms: i64, env: &Env) -> bool {
     !resumed.is_empty() && after(&resumed, &ended) && is_live(row, now_ms, &claude_home(env))
 }
 
-fn run_record(dir: &str, id: &str) -> Option<Value> {
+/// The run's record, read once an event: each run of an agent is weighed against every other one.
+fn run_record(dir: &str, id: &str, env: &Env) -> Option<Arc<Value>> {
     let path = jspath::join(Style::native(), &[dir, "runs", &format!("{id}.json")]);
-    serde_json::from_str(&String::from_utf8_lossy(&fs::read(path).ok()?)).ok()
+    env.once("run-record", &path, |_| serde_json::from_str(&String::from_utf8_lossy(&fs::read(&path).ok()?)).ok().map(Arc::new))
 }
 
-fn started_at(dir: &str, job: &Value) -> String {
+fn started_at(dir: &str, job: &Value, env: &Env) -> String {
     let submitted = text_or_empty(job.get("submittedAt"));
     if !submitted.is_empty() {
         return submitted;
     }
     let id = text_or_empty(job.get("id"));
-    text_or_empty(run_record(dir, &id).as_ref().and_then(|record| record.get("startedAt")))
+    text_or_empty(run_record(dir, &id, env).as_ref().and_then(|record| record.get("startedAt")))
 }
 
 fn base_name(path: &str) -> &str {
@@ -65,10 +72,17 @@ fn names(line: &str, needle: &str) -> bool {
     })
 }
 
+/// The transcript was last written before `since`, so no entry of it is later. An unreadable time says nothing.
+fn written_before(path: &str, since: &str) -> bool {
+    let written = fs::metadata(path).ok().map(|meta| stat_cache::mtime_ms(&meta));
+    written.zip(date_parse(since)).is_some_and(|(written, since)| written + CLOCK_SLACK_MS < since as f64)
+}
+
+/// A transcript of an agent that ended before its run did is many megabytes that cannot name the run: it is not opened.
 fn transcript_mentions(row: &Value, needles: &[&str], since: &str, env: &Env) -> bool {
-    transcript_paths(row, &claude_home(env)).iter().any(|path| {
-        let Ok(bytes) = fs::read(path) else { return false };
-        String::from_utf8_lossy(&bytes).split('\n').any(|line| {
+    transcript_paths(row, &claude_home(env)).iter().filter(|path| !written_before(path, since)).any(|path| {
+        let Some(text) = whole_text(path, env) else { return false };
+        text.split('\n').any(|line| {
             needles.iter().any(|needle| names(line, needle))
                 && serde_json::from_str::<Value>(line).is_ok_and(|entry| after(&text_or_empty(entry.get("timestamp")), since))
         })
@@ -80,11 +94,11 @@ fn transcript_mentions(row: &Value, needles: &[&str], since: &str, env: &Env) ->
 pub fn seen_by_agent(dir: &str, row: &Value, job: &Value, jobs: &[Value], env: &Env) -> bool {
     let since = text_or_empty(job.pointer("/fin/ts"));
     let id = job.get("id");
-    if jobs.iter().any(|other| other.get("id") != id && after(&started_at(dir, other), &since)) {
+    if jobs.iter().any(|other| other.get("id") != id && after(&started_at(dir, other, env), &since)) {
         return true;
     }
     let id = text_or_empty(id);
-    let record = run_record(dir, &id);
+    let record = run_record(dir, &id, env);
     let out = text_or_empty(record.as_ref().and_then(|r| r.get("out")));
     let mut needles = vec![id.as_str()];
     if !base_name(&out).is_empty() {

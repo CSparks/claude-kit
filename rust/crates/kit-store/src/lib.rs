@@ -15,6 +15,7 @@ pub mod closure_scans;
 pub mod config;
 pub mod difficulty;
 pub mod exclusions;
+pub mod folder_names;
 pub mod framework_store;
 pub mod git_state;
 pub mod kit_data;

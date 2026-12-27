@@ -85,6 +85,22 @@ fn a_finished_row_stays_finished_and_old_live_rows_are_stale() {
     assert_eq!(read_agents(&root, 1, None)[0]["model"], "opus");
 }
 
+/// The list is read from its end: rows wider than the first piece read, and a tail that ends on a line's first byte.
+#[test]
+fn the_last_rows_are_the_same_however_long_the_list_and_its_lines() {
+    let repo = Fixture::new("roster-tail");
+    let root = repo.text();
+    let last_ids = |tail: usize| -> Vec<String> { read_agents(&root, tail, None).iter().map(|r| r["id"].as_str().unwrap().to_string()).collect() };
+    for width in [1usize, 60, 3000, 200_000] {
+        let line = |i: usize| format!("{{\"id\":\"é{i}\",\"ts\":\"2026-01-01T00:00:{i:02}.000Z\",\"task\":\"{}\"}}\n", "é".repeat(width));
+        repo.write(".ai/agents.jsonl", &(0..40).map(line).collect::<String>());
+        for tail in [1usize, 7, 39, 40, 41, 400] {
+            let want: Vec<String> = (40usize.saturating_sub(tail)..40).map(|i| format!("é{i}")).collect();
+            assert_eq!(last_ids(tail), want, "tail {tail}, lines of {width}");
+        }
+    }
+}
+
 #[test]
 fn the_ledger_caps_one_path_and_keeps_the_others() {
     let fixture = Fixture::new("ledger");
