@@ -89,6 +89,29 @@ fn a_commit_the_notice_listed_is_named_by_some_reply() {
     assert_eq!(after_a_notice("The helper finished. [no-alert: not his work]"), 0);
 }
 
+#[test]
+fn a_waiver_with_its_reason_answers_for_every_commit_listed_so_far() {
+    let side = Side::new("waived");
+    side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+    let turns = kit_store::turn_state::TurnStore { dir: format!("{}/state", side.dir), uid: None, dry_run: false };
+    let list = |shas: &[&str]| turns.write(&side.repo, &json!({ "listed": shas }), "landed-notice-s");
+    let held = |reply: &str| {
+        side.write("t.jsonl", &jsonl(&[user("go"), assistant(reply)]));
+        call(&side).run(CHECK).expect("a verdict").is_refusal()
+    };
+    let [first, second, third] =
+        ["0123456789abcdef0123456789abcdef01234567", "89abcdef0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210fedcba98"];
+    list(&[first]);
+    assert!(!held("The helper finished. [no-alert: not his work]"));
+    assert!(!held("Nothing more to report."), "a commit already waived");
+    list(&[first, second]);
+    assert!(held("Nothing more to report."), "a commit listed after the waiver");
+    list(&[first, second, third]);
+    assert!(!held("Done. [no-alert]"));
+    assert!(!held("Write [no-alert: <reason>] to pass."));
+    assert!(held("Nothing more to report."), "a tag without a reason answers for its own reply alone");
+}
+
 /// The transcript may not hold the reply being judged yet: its newest entry is then an earlier reply (KIT-T2436).
 #[test]
 fn a_reply_not_yet_in_the_transcript_leaves_the_earlier_naming_standing() {

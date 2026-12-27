@@ -9,6 +9,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync } from
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { writeTurnState } from './lib.mjs';
 
 const HOOK = fileURLToPath(new URL('./land-alert.mjs', import.meta.url));
 // Each test gets its own turn-state dir so dedup state is isolated between cases.
@@ -274,6 +275,28 @@ function writeTranscriptReplies(dir, userTs, replies) {
   const sha = makeCommit(d, 'src/f.ts', 'export {}', 'feat: f HOD-T026');
   const tx = writeTranscriptReplies(d, userTs, [`pushed ${sha.slice(0, 7)}.`]);
   expect('a sha named only in the reply being judged is not counted as announced earlier', run(d, { transcript_path: tx }, makeTurnStateDir()).code, 2);
+}
+
+// ─── KIT-T2435: a waiver with its reason answers for every commit listed so far, not for one reply ───
+{
+  const d = makeRepo();
+  const tsDir = makeTurnStateDir();
+  process.env.CLAUDE_KIT_TURN_STATE = tsDir;
+  const userTs = new Date(Date.now() - 10000).toISOString();
+  const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: d, encoding: 'utf8' }).trim();
+  const list = (...shas) => writeTurnState(root, { listed: shas }, 'landed-notice-s1');
+  const stop = (reply) => run(d, { session_id: 's1', transcript_path: writeTranscript(d, 'go', reply, userTs) }, tsDir).code;
+  const [first, second, third] = ['0123456789abcdef0123456789abcdef01234567', '89abcdef0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210fedcba98'];
+  list(first);
+  expect('a waived reply passes', stop('The helper finished. [no-alert: not his work]'), 0);
+  expect('the next reply is not held for a commit already waived', stop('Nothing more to report.'), 0);
+  list(first, second);
+  expect('a commit listed after the waiver still holds a stop', stop('Nothing more to report.'), 2);
+  list(first, second, third);
+  expect('a tag with no reason passes its own reply', stop('Done. [no-alert]'), 0);
+  expect('the form quoted with its placeholder passes its own reply', stop('Write [no-alert: <reason>] to pass.'), 0);
+  expect('neither of them answers for later replies', stop('Nothing more to report.'), 2);
+  delete process.env.CLAUDE_KIT_TURN_STATE;
 }
 
 // ─── KIT-T1144: the block names `t receipt`, and records what it listed for the command's default boundary ───

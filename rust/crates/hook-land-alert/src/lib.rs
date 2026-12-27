@@ -165,10 +165,13 @@ impl Check for LandAlert {
         let reply = if jstext::trim(carried).is_empty() { turn.last_assistant.clone().unwrap_or_default() } else { carried.to_string() };
         let listed = missed_listed(call, &root, &digest.shas_said(), &reply);
         let mut answer = turn_alert(call, &digest, &root, turn.turn_start_ms, &reply)?;
-        if listed.alert.is_empty() || call.time_is_up() {
+        if call.time_is_up() {
             return Ok(answer);
         }
         listed.record(call, &root);
+        if listed.alert.is_empty() {
+            return Ok(answer);
+        }
         let footer = triage_footer(&call.transcript());
         let turns_text = answer.refusal.take().map_or_else(String::new, |text| text.strip_suffix(&footer).map_or_else(|| text.clone(), str::to_string));
         Ok(Answer { refusal: Some(format!("{turns_text}{}{footer}", listed.alert)), ..answer })

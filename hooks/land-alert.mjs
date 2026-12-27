@@ -91,8 +91,8 @@ async function main() {
   const reply = closingReply(p, lastAssistant);
   const listed = missedListed(root, p.session_id, tx, reply);
   const alert = turnAlert(root, tx, turnStartMs, reply) + listed.alert;
-  if (!alert) process.exit(0);
   listed.record();
+  if (!alert) process.exit(0);
   process.stderr.write(alert + triageFooter());
   process.exit(2); // block-once (rigid) — the same ratchet as request-gate / flush
 }

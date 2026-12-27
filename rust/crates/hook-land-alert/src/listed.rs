@@ -16,12 +16,13 @@ pub struct Missed {
     pub alert: String,
     slot: String,
     told: Vec<String>,
+    is_new: bool,
 }
 
 impl Missed {
-    /// Keeps the commits as told, so each holds one stop.
+    /// Keeps the commits as told, so each holds one stop, and none once a reply waived it with a reason.
     pub fn record(&self, call: &Call, root: &str) {
-        if !self.alert.is_empty() {
+        if self.is_new {
             turn_store(call).write(root, &json!({ "told": self.told }), &self.slot);
         }
     }
@@ -38,13 +39,17 @@ pub fn missed_listed(call: &Call, root: &str, said: &[String], reply: &str) -> M
     let turns = turn_store(call);
     let mut told = strings(turns.read(root, &slot), "told");
     let listed = strings(turns.read(root, &format!("landed-notice-{safe}")), "listed");
-    let waived = Regex::new(r"(?i)\[no-?alert(?-u:\b)").is_ok_and(|re| re.is_match(reply));
-    let commits: Vec<Commit> = listed.into_iter().filter(|sha| !waived && !told.contains(sha)).map(|sha| Commit { sha, ..Commit::default() }).collect();
+    let has = |tag: &str| Regex::new(tag).is_ok_and(|re| re.is_match(reply));
+    let commits: Vec<Commit> = listed.into_iter().filter(|sha| !told.contains(sha)).map(|sha| Commit { sha, ..Commit::default() }).collect();
     let unnamed = unannounced(commits, said);
     let answered: Vec<String> = named_in_reply(unnamed.clone(), reply).into_iter().map(|c| c.sha).collect();
     let missed: Vec<String> = unnamed.into_iter().map(|c| c.sha).filter(|sha| !answered.contains(sha)).collect();
     if missed.is_empty() {
-        return Missed { alert: String::new(), slot, told };
+        return Missed { alert: String::new(), slot, told, is_new: false };
+    }
+    if has(r"(?i)\[no-?alert(?-u:\b)") {
+        told.extend(missed);
+        return Missed { alert: String::new(), slot, told, is_new: has(r"(?i)\[no-?alert:\s*[^\]\s<][^\]]*\]") };
     }
     let shown = missed.iter().take(MAX_SHOWN).map(|sha| sha.get(..SHORT_SHA).unwrap_or(sha)).collect::<Vec<_>>().join(", ");
     let alert = format!(
@@ -52,5 +57,5 @@ pub fn missed_listed(call: &Call, root: &str, said: &[String], reply: &str) -> M
         missed.len()
     );
     told.extend(missed);
-    Missed { alert, slot, told }
+    Missed { alert, slot, told, is_new: true }
 }
