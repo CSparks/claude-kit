@@ -1,14 +1,24 @@
-//! Is a path in `closed_paths`? The lists of the path's own checkout and of the checkout the call stands in both apply,
-//! as `scripts/q-closed.mjs` applies them.
+//! Is a path in `closed_paths`? The list of the checkout the call stands in applies, and the list of every folder above
+//! the path that declares one. Where no list applies, every file is closed: nothing says what a clean room may read.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
+use std::rc::Rc;
 
 use hook_core::Call;
 use kit_base::jspath::{self, Style};
-use kit_base::paths;
 use kit_store::config::closed_paths;
 use kit_store::exclusions::glob_to_regexp;
 
-pub struct Closed<'a> {
-    call: &'a Call,
+type List = Rc<Vec<String>>;
+
+pub struct Closed {
+    /// The list of the call's own checkout.
+    own: List,
+    /// The list each folder declares, read once.
+    folders: RefCell<HashMap<String, List>>,
+    answers: RefCell<HashMap<String, bool>>,
 }
 
 /// The path with its existing part resolved (links, 8.3 names), forward-slashed, case-folded where the disk ignores case.
@@ -45,19 +55,46 @@ fn closes(entry: &str, path: &str) -> bool {
     false
 }
 
-impl<'a> Closed<'a> {
-    pub fn new(call: &'a Call) -> Closed<'a> {
-        Closed { call }
+/// The entries a folder's config declares, absolute.
+fn list_of(root: &str) -> List {
+    let entries = closed_paths(root);
+    if entries.is_empty() {
+        return List::default();
+    }
+    let base = canonical(root);
+    Rc::new(entries.iter().map(|entry| canonical(&jspath::resolve(Style::native(), &base, &[entry]))).collect())
+}
+
+impl Closed {
+    pub fn new(call: &Call) -> Closed {
+        let root = call.root();
+        let own = if root.is_empty() { List::default() } else { list_of(&root) };
+        Closed { own, folders: RefCell::default(), answers: RefCell::default() }
+    }
+
+    fn judge(&self, path: &str) -> bool {
+        let full = canonical(path);
+        let mut lists = vec![self.own.clone()];
+        for folder in Path::new(path).ancestors().skip(1).filter_map(Path::to_str).filter(|f| !f.is_empty()) {
+            let list = self.folders.borrow_mut().entry(folder.to_string()).or_insert_with(|| list_of(folder)).clone();
+            lists.push(list);
+        }
+        if lists.iter().all(|list| list.is_empty()) {
+            return Path::new(path).is_file();
+        }
+        lists.iter().any(|list| list.iter().any(|entry| closes(entry, &full)))
     }
 
     pub fn holds(&self, path: &str) -> bool {
-        let full = canonical(path);
-        let own = paths::git_root_of_file(path, &self.call.env);
-        [self.call.root(), own].iter().filter(|root| !root.is_empty()).any(|root| {
-            closed_paths(root).iter().any(|entry| {
-                let base = canonical(root);
-                closes(&canonical(&jspath::resolve(Style::native(), &base, &[entry])), &full)
-            })
-        })
+        // A network path is never touched: asking another machine can outlast the check.
+        if path.starts_with("//") || path.starts_with(r"\\") {
+            return false;
+        }
+        if let Some(&known) = self.answers.borrow().get(path) {
+            return known;
+        }
+        let held = self.judge(path);
+        self.answers.borrow_mut().insert(path.to_string(), held);
+        held
     }
 }

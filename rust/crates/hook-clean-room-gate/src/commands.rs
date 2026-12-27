@@ -12,7 +12,6 @@ const UNSWITCHABLE: &[&str] = &["fts", "similar"];
 const SWITCH: &str = "--clean-room";
 const SHELLS: &[&str] = &["bash", "sh", "powershell", "pwsh", "cmd"];
 const INLINE: &[&str] = &["-c", "-command", "/c", "-lc"];
-const PREFIXES: &[&str] = &["do", "then", "else", "elif", "if", "while", "until", "!", "time", "command", "exec", "nohup", "env"];
 
 /// Lower-case basename of a command word, without the extension a launcher adds.
 fn tool(word: &str) -> String {
@@ -23,13 +22,6 @@ fn tool(word: &str) -> String {
 
 /// The breach of one command, given its word and arguments.
 fn of_command(name: &str, args: &[String]) -> Option<String> {
-    let (name, args) = match name {
-        "node" => {
-            let at = args.iter().position(|a| !a.starts_with('-'))?;
-            (tool(&args[at]), &args[at + 1..])
-        }
-        _ => (name.to_string(), args),
-    };
     if name == "code-graph" {
         return Some("code-graph prints what closed files define".to_string());
     }
@@ -46,7 +38,12 @@ fn of_command(name: &str, args: &[String]) -> Option<String> {
     (SWITCHED.contains(&verb) && !switched).then(|| format!("`q {verb}` without {SWITCH}"))
 }
 
-/// Every command the line runs: the quote-aware segments, and inside a substitution or an unreadable line every lead.
+fn is_search(word: &str) -> bool {
+    matches!(tool(word).as_str(), "q" | "code-graph")
+}
+
+/// Every command the line runs. A `q` word starts one wherever it stands, so a runner before it (`timeout 30 q …`)
+/// hides nothing; so does a quoted argument that is itself such a command, a shell's inline line and a substitution.
 fn searches(command: &str, shell: &str) -> Option<String> {
     let parts = segments(command, shell);
     let blind = |text: &str| command_leads(text).iter().find_map(|lead| of_command(&tool(&lead.tool), &lead.args));
@@ -55,23 +52,26 @@ fn searches(command: &str, shell: &str) -> Option<String> {
     }
     parts.parts.iter().find_map(|segment| {
         let words = shell_args(&segment.text);
-        let at = words.iter().position(|w| !PREFIXES.contains(&w.as_str()) && !(w.contains('=') && !w.starts_with('-')))?;
-        let (name, args) = (tool(&words[at]), &words[at + 1..]);
-        if SHELLS.contains(&name.as_str()) {
-            let inline = args.iter().position(|a| INLINE.contains(&a.to_lowercase().as_str()));
-            if let Some(found) = inline.and_then(|i| searches(&args[i + 1..].join(" "), shell)) {
-                return Some(found);
+        let direct = words.iter().enumerate().find_map(|(at, word)| {
+            let args = &words[at + 1..];
+            if word.contains(char::is_whitespace) {
+                return word.split_whitespace().next().is_some_and(is_search).then(|| searches(word, shell)).flatten();
             }
-        }
+            if SHELLS.contains(&tool(word).as_str()) {
+                let inline = args.iter().position(|a| INLINE.contains(&a.to_lowercase().as_str()));
+                return inline.and_then(|i| searches(&args[i + 1..].join(" "), shell));
+            }
+            of_command(&tool(word), args)
+        });
         let mut inside = segment.text.split("$(").skip(1).chain(segment.text.split('`').skip(1));
-        of_command(&name, args).or_else(|| inside.find_map(blind))
+        direct.or_else(|| inside.find_map(blind))
     })
 }
 
 /// The first word of the line that names a closed file, a `rev:path` read included.
 fn closed_word<'a>(command: &'a str, holds: &dyn Fn(&str) -> bool) -> Option<&'a str> {
     let words = command.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c));
-    words.filter(|w| !w.is_empty() && !w.starts_with('-')).find(|word| {
+    words.filter(|w| !w.is_empty() && !w.starts_with('-') && !w.contains("://")).find(|word| {
         // A colon after a drive letter is part of the path.
         let after_rev = word.split_once(':').filter(|(before, _)| before.len() > 1).map(|(_, path)| path);
         holds(word) || after_rev.is_some_and(holds)

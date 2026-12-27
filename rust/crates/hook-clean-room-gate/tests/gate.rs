@@ -94,6 +94,40 @@ fn closed_files_are_not_read_by_any_tool() {
 }
 
 #[test]
+fn a_wrapped_search_is_held_to_the_switch_too() {
+    let project = Project::tagged();
+    for command in ["timeout 30 q code voice", "builds --run \"q code voice\" --out target/x", "nice -n 5 /k/bin/q sym voice"] {
+        assert!(project.shell(command), "{command}");
+    }
+    assert!(!project.shell("timeout 30 q code voice --clean-room"));
+}
+
+#[test]
+fn a_project_with_no_list_is_read_by_nobody_tagged() {
+    let project = Project::tagged();
+    project.temp.write("repo/.ai/config.yml", "ids:\n  key: \"T\"\n");
+    assert!(project.refuses("Read", json!({ "file_path": project.temp.path("repo/src/open.cpp") }), "a1"));
+    assert!(project.shell("cat src/open.cpp"));
+    assert!(!project.shell("cargo check"));
+    assert!(!Project::new(UNTAGGED).shell("cat src/open.cpp"));
+}
+
+#[test]
+fn a_long_command_is_judged_within_the_budget() {
+    let project = Project::tagged();
+    let command = format!("echo {} > /dev/null http://example.org/a/b", "src/open.cpp ".repeat(300));
+    let payload = json!({
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": command },
+        "agent_id": "a1",
+        "transcript_path": project.temp.path("session.jsonl"),
+    });
+    let answer = TestCall::new(payload).cwd(&project.temp.path("repo")).assert_within(CHECK, CHECK.budget()).expect("judged");
+    assert!(!answer.is_refusal());
+}
+
+#[test]
 fn the_main_thread_and_an_untagged_brief_pass() {
     let tagged = Project::tagged();
     assert!(!tagged.refuses("Bash", json!({ "command": "q code voice" }), ""));

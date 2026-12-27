@@ -64,7 +64,7 @@ impl Check for CleanRoomGate {
         }
         Ok(match breach(call) {
             Some(what) => Answer::refuse(format!(
-                "\nBLOCKED: this brief is clean-room work (check-id {CHECK_ID}): {what}.\n  Put --clean-room on every q code, sym, file and lines call, and leave closed files unread. If the work needs one, end and report it.\n"
+                "\nBLOCKED: this brief is clean-room work (check-id {CHECK_ID}): {what}.\n  Put --clean-room on every q code, sym, file and lines call, and leave closed files unread. A project with no closed_paths in .ai/config.yml counts every file as closed: it declares them first. If the work needs one, end and report it.\n"
             )),
             None => Answer::pass(),
         })
