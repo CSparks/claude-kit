@@ -57,3 +57,4 @@ Gain on the case above: the edit would have gone in when the build that ran at 2
 ## History
 - [2026-12-27 21:15] (created) bug — checkout-holder / builds: a one-line compile fix starves behind builds that can only fail on the line it fixes.
 - [2026-12-27 21:30] (landed) cc05fb70 A refused edit sent again is not refused for its own refusal, and a wait no longer says free over a build that just star
+- [2026-12-27 21:39] (landed) ffb70666 Tickets: merging of queued builds, the queue crash, the two red tests, and the wait that said free too early (implements

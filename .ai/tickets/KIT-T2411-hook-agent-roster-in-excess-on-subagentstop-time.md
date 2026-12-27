@@ -38,6 +38,25 @@ Agent stop, measured step by step in a release build (7 compilers running, so up
 Now: one read and one parse per event, shared by the outcome, the waste measure, the waiting check, the shell list and the blocks check (kit-store transcript/whole.rs); the duplicate copy of each tool result is skipped while parsing; the key is kept per run of lines; the stop closes dead rows without working out who is alive. Same transcripts: 77 ms and 136 ms.
 Reduced, not removed: the time grows with the transcript, and one of several megabytes stays over the 50 ms budget. Reading 35 MB alone is about 36 ms. The next step would be an outcome kept up to date while the agent runs instead of a read at its end.
 Tests: hook-agent-roster roster (new case: a stop records the cost and closes a dead agent, leaves a busy one), kit-store transcript::whole, dispatch, questions, kit-broker slots::tests_pure, hook-session-rules blocks_hit, hook-riders port.
+### comment #5 [2026-12-27 21:06] @claude
+Recent times (times.jsonl since 19:30Z, under load): agent-roster over 100 ms in all 32 passing stops, typically 150-250 ms, up to 990 ms; flush over 100 ms in 13 of 37, typically 120-200 ms. Not re-profiled today; the standing profile is on KIT-T2374 (agent-roster read the transcript several times; b2652261 has since made a stop read it once, and it is still over).
+
+Causes of the slow runs of agent-roster (this ticket: KIT-T2411) and handback-directive (KIT-T2386), measured 2026-12-27 in a release build on road-generator's own data, with builds running. The coordinator's message named KIT-T2355 and KIT-T2333; those are holder-beat and dispatch-guard.
+
+**It is not only load.** On 27 December agent-roster was over its budget on every agent stop and its fastest late runs took about 165 ms; handback-directive's fastest took about 86 to 105 ms, with no program started. In the same hours query-gate stayed at 1.0 to 1.5 ms and pre-write at about 17 ms. Load explains the tail of several seconds, not the floor.
+
+| Step | Before | Now |
+|---|---|---|
+| agent stop: release the agent's claims (all 680 claim and hold files opened, 651 over a day old) | 138 ms | 28 ms |
+| prompt: ended workers with unread runs (each one's whole transcript searched for every run) | 285 ms | 59 ms |
+| both: live agents (folders of every session on the machine listed) | 37 ms | 24 to 26 ms |
+| both, two to four times: the agent list (1.9 MB read for its last 400 lines) | 8 ms | 5 ms |
+
+Same number of findings before and after. No check dropped, no budget raised.
+
+**Still over the 50 ms budget, by estimate from these steps:** a stop at about 65 ms for a small transcript, a prompt at about 95 ms. What is left: an agent's stop parses its whole transcript (7 ms at 1.6 MB, 38 at 9 MB, 92 at 21 MB); the live agent step; each ended worker's ticket and handoff text. Not measured live yet.
+
+The other kit writer's a98f6842 (each agent definition read once an event) removes a further repeated read; it is in the "before" column of the last three rows already.
 
 ## History
 - [2026-12-26 19:47] (created) bug — hook agent-roster in excess on SubagentStop (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
@@ -55,3 +74,6 @@ REDUCED, NOT REMOVED. b6d5db61: at a stop, shell reports are read only from line
 @claude: the timing run ended with a compile error in the probe (Clock import), so nothing is measured. The import is fixed, not compiled. Waiting for builds to be free: then run cargo test --release -p hook-agent-roster --test zz_probe_roster -- --nocapture, fix the dominant step, delete the probe. Live since 27 Dec 00:00: SubagentStop 48 runs p50 452 ms, max 10 s; flush Stop 44 runs p50 122 ms, p90 1.3 s, max 9.4 s.
 - [2026-12-27 17:11] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, a5b80b804539974d0, no tool. Every hook's times: hook-service --
 - [2026-12-27 18:46] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, a1b1bebb5fb546661, no tool. Every hook's times: hook-service --
+- [2026-12-27 21:01] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, a9abac1a57ce08927, no tool. Every hook's times: hook-service --
+- [2026-12-27 21:06] (comment) @claude: Recent times (times.jsonl since 19:30Z, under load): agent-roster over 100 ms in all 32 passing stops, typically 150-250 (full comment #5 in ## Notes)
+- [2026-12-27 22:13] (landed) 0ea401fd An ended agent's claims and unread runs are found without opening every claim file and transcript (implements KIT-T2411,

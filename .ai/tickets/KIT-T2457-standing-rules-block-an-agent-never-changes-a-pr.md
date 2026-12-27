@@ -58,3 +58,4 @@ Then add `/established look or vision/` to REQUIRED in hooks/rule-block.test.mjs
 ## History
 - [2026-12-27 19:22] (created) feature — Standing rules block: an agent never changes a project's established look on its own; a change to it is asked first
 - [2026-12-27 20:14] (status) todo → doing
+- [2026-12-27 20:39] (landed) c28fead3 Standing rules: an agent never changes a project's established look on its own (implements KIT-T2457, KIT-D237)

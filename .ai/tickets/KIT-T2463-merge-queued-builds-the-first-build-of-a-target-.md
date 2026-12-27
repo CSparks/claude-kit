@@ -43,6 +43,10 @@ Landed in 598a9ba6 and live since the runtime of that commit (published 21:22Z b
 
 **Off switch.** `"merge": "off"` in `~/.claude/claude-kit-build-budget.json` (read at every build), or `CLAUDE_KIT_BUILD_MERGE=off` for one shell. `CLAUDE_KIT_BUILD_WIDTH=full` also ends it. A fault of the merged step is printed as `[build-merge] nothing was compiled for the queued builds: ...` and the build goes on alone.
 
+First merge seen on the live queue: marblequest, 2026-12-27 22:09:43Z to 22:10:07Z. Three queued builds of the game were compiled in one call that took 24 s and ended without error (target/broker/merged-builds.json, merged-build.log).
+
+Each of the three merged builds (architecture_review, overworld_review, treat_review) ended with exit 0 in its own run; the first took 1.88 s of its own after 1271 s in the queue. The three marblequest runs that failed at 22:10 to 22:11Z were --lib and rg-graphics test runs, which are not merged, and failed on their own tests.
+
 ## Proof on a small crate, 2026-12-27 (scratch crate, one library, one program, two examples, two test files)
 
 Scripts and crate: C:/Users/Chris Sparks/AppData/Local/Temp/kit-merge-proof-run/prove.mjs and prove2.mjs. Readouts: rust/target/merge-proof.txt and merge-proof2.txt. Read from cargo's own list of what it built and what it reused.
@@ -63,3 +67,4 @@ Scripts and crate: C:/Users/Chris Sparks/AppData/Local/Temp/kit-merge-proof-run/
 - [2026-12-27 20:49] (created) feature — Merge queued builds: the first build of a target folder compiles the targets of every queued build of the same package, profile, features and project once, each writer keeps its own result
 - [2026-12-27 21:18] (landed) 598a9ba6 Queued builds of one package compile their test files and examples in one call (implements KIT-T2463)
 - [2026-12-27 21:38] (status) todo → review
+- [2026-12-27 21:39] (landed) ffb70666 Tickets: merging of queued builds, the queue crash, the two red tests, and the wait that said free too early (implements

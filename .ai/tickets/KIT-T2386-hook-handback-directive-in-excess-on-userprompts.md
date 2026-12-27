@@ -1,0 +1,49 @@
+---
+id: KIT-T2386
+title: hook handback-directive in excess on UserPromptSubmit (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
+type: bug
+status: todo
+priority: high
+milestone:
+labels: [kit-bug]
+links: []
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-26T04:14:54Z
+updated: 2026-12-26T04:14:54Z
+---
+
+## Description
+Review the cause at once: what drives the runs, or what makes them slow, and remove it.
+
+Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget.
+Driven by: session 1fee8f10-e98c-40d8-91ee-19fe09db942f, main thread, no tool.
+Every hook's times: hook-service --times
+
+handback-directive: 5 runs in the last 5 minutes, 5 over the time budget, 1 over the program budget, 1 programs started. Peak minute 2026-12-26T04:14:00.000Z: 2 runs, most by session 1fee8f10-e98c-40d8-91ee-19fe09db942f, main thread, no tool. Slowest: 573 ms at 2026-12-26T04:14:37.245Z (session 1fee8f10-e98c-40d8-91ee-19fe09db942f, main thread, no tool); 418 ms at 2026-12-26T04:10:19.729Z (session 1fee8f10-e98c-40d8-91ee-19fe09db942f, main thread, no tool); 362 ms at 2026-12-26T04:14:22.119Z (session 1fee8f10-e98c-40d8-91ee-19fe09db942f, main thread, no tool).
+
+kit-bug-shape: hook-excess:time:handback-directive
+first seen. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Cause found and reduced; numbers and what is left are on KIT-T2411 (one commit fixes both). At a prompt the pass over ended workers searched the whole transcript of every agent with an unread run, once for each run: 285 ms, now 59 on road-generator's data. Estimated still over 50 ms in all (about 95); live times to be read after the publish.
+
+## History
+- [2026-12-26 04:14] (created) bug — hook handback-directive in excess on UserPromptSubmit (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
+- [2026-12-26 05:01] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 1fee8f10-e98c-40d8-91ee-19fe09db942f, main thread, no tool. Every hook's times: hook-service --times 
+- [2026-12-26 19:36] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, main thread, no tool. Every hook's times: hook-service --times
+- [2026-12-26 20:11] (landed) b6d5db61 The handback and roster hooks stop redoing work on every run (implements KIT-T2386, KIT-T2411)
+- [2026-12-26 20:13] (comment) @claude: b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Release probe on road-generator: reconcile 247 (full comment #1 in ## Notes)
+### comment #1 [2026-12-26 20:13] @claude
+b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Release probe on road-generator: reconcile 247 ms to 11-14 ms; live roster 26-33 ms plus two roster reads about 5 ms each remain, so the whole hook is near the 50 ms budget, not proven under it. No live run since publish yet.
+- [2026-12-26 20:56] (comment) @claude: Live after publish (20:13Z to about 20:57Z, builds running): 4 runs, all over 50 ms, median 84-98 ms (120 before). Still open.
+- [2026-12-27 06:46] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, main thread, no tool. Every hook's times: hook-service --times
+- [2026-12-27 22:13] (landed) 0ea401fd An ended agent's claims and unread runs are found without opening every claim file and transcript (implements KIT-T2411,

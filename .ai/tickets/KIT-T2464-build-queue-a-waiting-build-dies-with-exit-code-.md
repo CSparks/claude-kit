@@ -34,3 +34,4 @@ Fixed in b1a9bf7d: deleting a record retries 5 times, 20 ms apart, and never end
 - [2026-12-27 21:10] (created) bug — build queue: a waiting build dies with exit code 1 before it starts (EPERM from rmSync in liveTicketRecords or liveHolds,…
 - [2026-12-27 21:13] (landed) b1a9bf7d A waiting build no longer dies when another one deletes the same ended build's record (implements KIT-T2464)
 - [2026-12-27 21:39] (status) todo → review
+- [2026-12-27 21:39] (landed) ffb70666 Tickets: merging of queued builds, the queue crash, the two red tests, and the wait that said free too early (implements
