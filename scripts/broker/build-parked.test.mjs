@@ -81,6 +81,23 @@ test('a parked build starts once the window closes, says so once, and keeps poll
   slot.release();
 }));
 
+test('a wait that opens its window while the build takes its hold wins: the build gives the hold back and parks (KIT-T2443)', () => withDir((dir) => {
+  const file = join(dir, 'crate', 'src', 'eye.rs');
+  const meta = { targetDir: '/t/a', scope: [join(dir, 'crate')], writer: WRITER };
+  let taken = 0;
+  const begun = Date.now() - 1000;
+  const probes = { ...PROBES, holdTaken: () => { if (taken++ === 0) openWindow({ file, writer: OTHER, seconds: WINDOW_S, kind: KIND.REFUSED, now: begun }); } };
+  const told = [];
+  const slot = acquire('/t/a', { label: 'racing', meta, probes, onParked: (w) => told.push(w.writer), shouldCancel: polls(3) });
+  assert.equal(slot.cancelled, true, 'it parks behind the edit that began first');
+  assert.deepEqual(told, [OTHER]);
+  assert.equal(readdirSync(dir).filter((n) => n.startsWith(SLOT_PREFIX)).length, 0, 'no hold is left to refuse the edit');
+  closeWindow({ file, writer: OTHER });
+  const next = acquire('/t/a', { label: 'racing', meta, probes, shouldCancel: polls(3) });
+  assert.equal(next.cancelled, false);
+  next.release();
+}));
+
 test('an edit begun after the build asked does not park it, and lengthens no wait for one that was open (KIT-D236)', () => withDir((dir) => {
   const scope = [join(dir, 'crate')];
   const later = join(dir, 'crate', 'src', 'later.rs');

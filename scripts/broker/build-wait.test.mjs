@@ -7,7 +7,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { capSeconds } from './build-wait.mjs';
+import { capSeconds, waitForBuild } from './build-wait.mjs';
+import { windowFor } from './write-window.mjs';
 import { DEFAULT_TOOL_TIMEOUT_S, HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S, TOOL_MARGIN_S } from './wait-limits.mjs';
 
 const STATUS = fileURLToPath(new URL('./build-status.mjs', import.meta.url));
@@ -71,6 +72,41 @@ test('returns 0 naming who held and for how long once the holding build ends', a
   assert.match(result.out, new RegExp(`pid ${child.pid}`));
   assert.match(result.out, /S1\|builder/);
   assert.match(result.out, /stopped compiling after \d+s/);
+});
+
+const inSlots = async (fn) => {
+  const saved = process.env.CLAUDE_KIT_BUILD_SLOT_DIR;
+  process.env.CLAUDE_KIT_BUILD_SLOT_DIR = slots;
+  try { return await fn(); } finally { if (saved === undefined) delete process.env.CLAUDE_KIT_BUILD_SLOT_DIR; else process.env.CLAUDE_KIT_BUILD_SLOT_DIR = saved; }
+};
+const queued = (extra = {}) => ({ name: 'q1', label: `${crate}: cargo test -p a`, cwd: crate, jobs: 2, elastic: true, scope: [crate], writer: 'S1|builder', targetDir: '/t/a', ts: new Date(Date.now() - 5000).toISOString(), ...extra });
+const FREE = { limits: () => ({ budget: 8 }), commitFree: () => Infinity };
+const waitOn = (tickets, extra = {}) => inSlots(() => waitForBuild({ file, capS: 0.3, pollMs: 20, writer: 'S1|editor', read: () => [], tickets, ...FREE, ...extra }));
+
+test('KIT-T2443: the edit window is open before the holds are read, so a build that asks later cannot slip in between', async () => {
+  let open = null;
+  const r = await waitOn(() => [], { read: () => { open ??= windowFor({ file }); return []; } });
+  assert.equal(r.free, true);
+  assert.equal(open?.writer, 'S1|editor');
+});
+
+test('KIT-T2443: a build that asked first and can start now is waited for, not raced', async () => {
+  let polled = 0;
+  const r = await waitOn(() => (++polled < 4 ? [queued()] : []));
+  assert.equal(r.free, true);
+  assert.equal(polled, 4);
+  assert.match(r.holders[0].line, /queued before this wait.*cargo test -p a/);
+  assert.equal((await waitOn(() => [queued()])).free, false, 'still first at the cap');
+});
+
+test('KIT-T2443: a queued build that asked later, misses the file, is the writer\'s own or cannot start yet is not waited for', async () => {
+  const later = () => new Date(Date.now() + 60000).toISOString();
+  const other = { name: 'slot-9', pid: 9, jobs: 2, phase: 'compiling', scope: [], targetDir: '/t/a' };
+  assert.equal((await waitOn(() => [queued({ ts: later() })])).free, true);
+  assert.equal((await waitOn(() => [queued({ scope: [join(crate, '..', 'b')] })])).free, true);
+  assert.equal((await waitOn(() => [queued({ writer: 'S1|editor' })])).free, true);
+  assert.equal((await waitOn(() => [queued()], { read: () => [other] })).free, true, 'the folder lock is held');
+  assert.equal((await waitOn(() => [queued({ targetDir: '/t/b' })], { read: () => [{ ...other, jobs: 8 }] })).free, true, 'no core is free');
 });
 
 test('the cap never exceeds the harness window, and defaults to fit the default Bash call', () => {

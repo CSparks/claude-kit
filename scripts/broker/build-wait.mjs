@@ -10,12 +10,18 @@
 //
 //   capSeconds(flags)                     -> the seconds the wait may block
 //   waitForBuild({ file, capS, pollMs, writer }) -> { free, holders: [{ line, heldS }], waitedS }
-//     while a build compiles the file the wait keeps the writer's pending-edit window open, so another writer's
-//     build that asks after it began yields to it
+//     the wait keeps the writer's pending-edit window open from its first reading on, so another writer's build that asks
+//     after it began yields to it; one that asked earlier and can start now is waited for (KIT-T2443)
 //   runWait(argv)                         -> exit code, printing the outcome
 
 import { parseFlags } from './cli.mjs';
-import { liveHolds } from './build-slot-store.mjs';
+import { existsSync } from 'node:fs';
+import { grantFor } from './build-grant.mjs';
+import { commitFreeFor } from './build-probes.mjs';
+import { limits as budgetLimits, liveHolds, liveTicketRecords, queueDir, slotDir } from './build-slot-store.mjs';
+import { lockHolder } from './build-wait-reason.mjs';
+import { widthMode } from './build-width.mjs';
+import { parkedOn } from './build-window-gate.mjs';
 import { compilingHolds, describeHold, holdStarter } from '../../hooks/lib/build-write-hold.mjs';
 import { waitWindow } from './wait-limits.mjs';
 import { FREE_WINDOW_S, KIND, REFUSED_WINDOW_S, openWindow } from './write-window.mjs';
@@ -32,18 +38,39 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const capSeconds = (flags) => waitWindow(flags, { subagent: true }).seconds;
 
-/** Polls the live holds until none compiles `file` or `capS` runs out. `holders` lists every build seen, last sighting each. */
-export async function waitForBuild({ file, capS, pollMs = DEFAULT_POLL_MS, read = liveHolds, writer = '' }) {
-  const begun = Date.now();
+const queuedTickets = () => { const queue = queueDir(slotDir()); return existsSync(queue) ? liveTicketRecords(queue) : []; };
+
+/**
+ * The first queued build of another writer that compiles `file`, asked before `begun` and can start at its next poll. It goes
+ * first (KIT-D236), and an edit sent now would only race it.
+ */
+function startsFirst({ file, writer, begun, holds, tickets, limits: read, commitFree }) {
+  const asked = compilingHolds({ file, holds: tickets().filter((t) => t.writer !== writer && Date.parse(t.ts) < begun) });
+  if (!asked.length) return null;
+  const { budget } = read();
+  const commitFreeBytes = commitFree(holds);
+  const fits = (t) => grantFor({ requested: t.jobs, elastic: t.elastic, budget, held: holds, commitFreeBytes }) > 0;
+  return asked.find((t) => !parkedOn(t) && !lockHolder(t, holds, widthMode()) && fits(t)) || null;
+}
+
+/**
+ * Polls until no build compiles `file` and none that asked first is about to, or `capS` runs out. The writer's window opens
+ * before each reading, so a build that asks later sees it (build-slot.mjs). `holders` lists every build seen, last sighting each.
+ */
+export async function waitForBuild({ file, capS, pollMs = DEFAULT_POLL_MS, read = liveHolds, tickets = queuedTickets, limits = budgetLimits, commitFree = commitFreeFor, writer = '' }) {
+  const started = Date.now();
   const seen = new Map();
   for (;;) {
+    const { begun } = openWindow({ file, writer, seconds: REFUSED_WINDOW_S, kind: KIND.REFUSED });
     const now = Date.now();
-    const compiling = compilingHolds({ file, holds: read() });
-    if (compiling.length) openWindow({ file, writer, seconds: REFUSED_WINDOW_S, kind: KIND.REFUSED });
+    const holds = read();
+    const compiling = compilingHolds({ file, holds });
     for (const hold of compiling) seen.set(hold.pid, { line: `${describeHold(hold, now)}; started by ${holdStarter(hold)}`, heldS: seconds(now - Date.parse(hold.ts)) });
-    const waitedS = seconds(now - begun);
-    if (!compiling.length) return { free: true, holders: [...seen.values()], waitedS };
-    if (now - begun >= capS * MS_PER_SECOND) return { free: false, holders: [...seen.values()], waitedS };
+    const first = compiling.length ? null : startsFirst({ file, writer, begun, holds, tickets, limits, commitFree });
+    if (first && !seen.has(first.name)) seen.set(first.name, { line: `a build queued before this wait, which starts first: ${first.label}; started by ${holdStarter(first)}`, heldS: 0 });
+    const waitedS = seconds(now - started);
+    if (!compiling.length && !first) return { free: true, holders: [...seen.values()], waitedS };
+    if (now - started >= capS * MS_PER_SECOND) return { free: false, holders: [...seen.values()], waitedS };
     await sleep(pollMs);
   }
 }
@@ -64,6 +91,9 @@ export async function runWait(argv) {
   if (free) {
     openWindow({ file: flags.wait, writer, seconds: FREE_WINDOW_S, kind: KIND.FREE });
     closeBatchRefusals({ writer });
+  } else {
+    // The writer keeps its place before builds that ask later while it sends its next wait or edit.
+    openWindow({ file: flags.wait, writer, seconds: FREE_WINDOW_S, kind: KIND.REFUSED });
   }
   if (!holders.length) {
     console.log(`builds --wait: no build is compiling ${flags.wait}; the edit passes now. ${HOLD_PROMISE}`);

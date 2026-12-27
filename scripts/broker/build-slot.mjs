@@ -18,7 +18,7 @@
 //   all of `jobs`. `cmd` that is not cargo build-shaped (and not `force`) gets a no-op slot at once. While queued the
 //   call beats the daemon's heartbeat (pulse) and polls `shouldCancel(parkedMs)`, the time spent parked so far; `holder`
 //   names the hold it first waited on.
-//   `probes` = { physicalCores, commitFreeBytes, gameRunning } replaces the OS readings (tests).
+//   `probes` = { physicalCores, commitFreeBytes, gameRunning } replaces the OS readings, `holdTaken()` runs once a hold is written (tests).
 //   `meta` = extra fields for the record: `scope` (absolute paths the build compiles), `scopeVia` (path -> dependency chain),
 //   `scopeReason` (why a scope is wide), `writer` (the agent that started it) and `targets` (the target selection, cargo-targets.mjs);
 //   a write by another agent into the scope while the hold compiles is refused (hooks/lib/build-write-hold.mjs).
@@ -95,7 +95,15 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const queued = waiting.filter((t) => t.name === name || !idle(t)).map((t) => ({ name: t.name, fits: grantTo(t) > 0 }));
     if (!lock && mayStart({ name, queue: queued })) {
       const granted = grantTo({ jobs, elastic });
-      if (granted) return hold(dir, name, ticketPath, { ...record, jobs: granted }, started, holder);
+      if (granted) {
+        const slot = hold(dir, name, { ...record, jobs: granted }, started, holder);
+        probes.holdTaken?.();
+        // A `builds --wait` opens its window, then reads the holds; a build writes its hold, then reads the windows. One of
+        // the two always sees the other, so a wait that began before this build asked never reports a free file beside the hold.
+        if (!gate.window()) { rmSync(ticketPath, { force: true }); return slot; }
+        slot.release();
+        continue;
+      }
     }
     if (shouldCancel(parkedMs)) { rmSync(ticketPath, { force: true }); return { ...NO_SLOT, cancelled: true, waitedMs: Date.now() - started }; }
     holder ??= (lock || holds[0])?.label ?? null;
@@ -104,11 +112,10 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
   }
 }
 
-function hold(dir, name, ticketPath, record, started, holder) {
+function hold(dir, name, record, started, holder) {
   const path = join(dir, `${SLOT_PREFIX}${name}`);
   let current = { ...record, ts: new Date().toISOString(), full: record.jobs, by: startedBy() };
   writeFileSync(path, JSON.stringify(current));
-  rmSync(ticketPath, { force: true });
   let released = false;
   return {
     cancelled: false, waitedMs: Date.now() - started, holder, granted: record.jobs,
