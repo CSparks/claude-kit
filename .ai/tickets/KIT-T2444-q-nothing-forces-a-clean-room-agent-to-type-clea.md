@@ -31,6 +31,11 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1. A Rust-only PreToolUse gate `clean-room-gate` (crate `hook-clean-room-gate`), with a failing test first.
 
+## Notes
+Shell coverage is literal: the gate catches a command that names a closed path as written, resolved from the call's
+directory. Not caught: a second `cd`, a shell glob through a parent folder, `grep -r`/`rg`/`git grep` over a parent,
+`git show <rev>`/`git diff`/`git log -p`, `find -exec`, `node -e`. The gate has not run against a live tagged agent.
+
 ## History
 - [2026-12-27 18:21] (created) feature — q: nothing forces a clean-room agent to type --clean-room; a gate should read [clean-room] in the brief and refuse its unswitched q calls,…
 - [2026-12-27 18:46] (status) todo → review
