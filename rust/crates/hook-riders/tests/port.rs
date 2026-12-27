@@ -184,6 +184,20 @@ fn a_report_that_names_no_block_is_held_and_one_that_does_passes() {
     assert_eq!(passed[0], Said::default());
 }
 
+/// A resumed agent stops again, its earlier report still in the transcript.
+#[test]
+fn a_report_calling_a_check_too_strict_counts_once_however_often_its_agent_stops() {
+    let side = Side::new("strict");
+    side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+    side.write("a.jsonl", &agent_rows("Done.\nBlocks hit: source-discovery (gate too strict): used q"));
+    let stop = json!({ "hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": "a1", "agent_transcript_path": format!("{}/a.jsonl", side.dir) });
+    for _ in 0..3 {
+        assert_eq!(rust("blocks-hit-check", &side, &stop), Said::default());
+    }
+    let kept = std::fs::read_to_string(format!("{}/reap/gate-strictness.jsonl", side.dir)).expect("a verdict");
+    assert_eq!(kept.lines().count(), 1, "{kept}");
+}
+
 #[test]
 fn an_ordinary_event_costs_each_rider_little() {
     let side = Side::new("cost");

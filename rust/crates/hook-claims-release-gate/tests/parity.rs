@@ -197,6 +197,8 @@ fn a_hook_run_is_judged_as_the_hook_judges_it() {
             "node - <<'EOF'\nimport { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs'], { input: '{}' });\nEOF",
             "cat > target/p.mjs <<'EOF'\nimport { spawnSync } from 'node:child_process';\nspawnSync(process.execPath, ['D:/kit/hooks/orient.mjs']);\nEOF\nnode target/p.mjs",
             "node <<'EOF'\nawait import('./hooks/agent-roster.mjs');\nEOF",
+            "node <<'EOF'\nimport * as cp from 'node:child_process';\ncp.spawn('node', ['hooks/orient.mjs']);\nEOF",
+            "node <<'EOF'\nimport { spawnSync } from './starters.mjs';\nspawnSync('node', ['hooks/orient.mjs']);\nEOF",
             "node hooks/agent-roster.mjs <<'EOF'\n{}\nEOF",
             "node - <<'EOF'\nconsole.log(1);\nEOF\nnode hooks/flush.mjs < p.json",
             "cat > target/x.mjs <<'EOF'\nnode hooks/agent-roster.mjs < p.json\nEOF\nbash target/x.mjs",
@@ -312,6 +314,7 @@ fn an_unreadable_line_that_runs_no_hook_passes_here() {
         "echo \"abc",
         "ls # list",
         "cat > target/plan.txt <<EOF\nit's\nEOF\necho $(date)",
+        "cat > target/edit.mjs <<'EOF'\nimport { writeFileSync } from 'node:fs';\nwriteFileSync('hooks/land-alert.mjs', 'x');\nwriteFileSync('a.rs', 'scope.spawn(|| 1)');\nEOF",
     ] {
         let [js, rust] = both(&side, SUB, "Bash", command);
         assert_eq!((js.status, rust.status), (2, 0), "{command:?}\n{}\n{}", js.stderr, rust.stderr);

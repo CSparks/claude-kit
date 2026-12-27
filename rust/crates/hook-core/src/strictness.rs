@@ -22,7 +22,7 @@ static CHECK_ID: LazyLock<Regex> =
 
 /// Check id and what to do instead.
 pub const HABITS: [(&str, &str); 6] = [
-    ("one-file-search", "one file or a line range: the Read tool, never cat/sed/head/tail/grep, saved logs too (search one: q code <text> --dir <file>)"),
+    ("one-file-search", "one file or a line range: the Read tool, never cat/sed/head/tail/grep, saved logs too (search one: q code <text> --dir <file>); a file outside every repo passes when its path is written out"),
     ("store-grep", "A .ai/ item: q show <id> [<id> ...]"),
     ("source-discovery", "a folder or tree is q code <text> --path <dir>, never the Grep tool"),
     ("source-shell-write", "a new file you author, drafts included: the Write tool, never a heredoc or redirect; edits: the Edit tool"),
@@ -106,6 +106,18 @@ pub fn record_verdict(env: &Env, session: &str, check: &str, stopped: bool, note
     append(env, entry);
 }
 
+/// Records the verdict an agent's report gives, once: the report is read again at each later stop of the agent.
+pub fn record_reported_verdict(env: &Env, session: &str, check: &str, note: &str, now_ms: i64) {
+    let kept = clip(note);
+    let known = read_events(env).iter().any(|event| {
+        let is = |key: &str, value: &str| event.get(key).and_then(Value::as_str) == Some(value);
+        is("kind", "verdict") && is("session", session) && is("check", check) && is("note", &kept)
+    });
+    if !known {
+        record_verdict(env, session, check, true, note, now_ms);
+    }
+}
+
 /// The line a subagent's refusal opens with when the same check refused it before; `events` are those recorded before
 /// this one. A subagent gets no prompts, so no reminder reaches it another way.
 pub fn subagent_lead(events: &[Value], refusal: &Refusal) -> Option<String> {
@@ -139,6 +151,17 @@ mod tests {
             "{\"at\":7,\"kind\":\"block\",\"session\":\"s\",\"agent\":\"a1\",\"check\":\"store-grep\",\"project\":\"kit\",\"line\":\"BLOCKED: two spaces\"}\n\
              {\"at\":9,\"kind\":\"verdict\",\"session\":\"s\",\"check\":\"store-grep\",\"stopped\":true,\"note\":\"a read\"}\n"
         );
+    }
+
+    #[test]
+    fn a_reported_verdict_counts_once_and_another_one_counts_too() {
+        let dir = TempDir::new("strict");
+        let env = Env::from_pairs([("CLAUDE_KIT_REAP_STAMP_DIR", dir.path("reap").as_str())]);
+        let long = "a  read of its own output ".repeat(20);
+        for (session, check, note) in [("s", "a", &*long), ("s", "a", &long), ("s", "a", "another"), ("s", "b", &long), ("t", "a", &long)] {
+            record_reported_verdict(&env, session, check, note, 9);
+        }
+        assert_eq!(read_events(&env).len(), 4);
     }
 
     #[test]

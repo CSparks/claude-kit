@@ -1,7 +1,7 @@
 //! SubagentStop: holds a subagent once whose run hit a kit hook block and whose report carries no `Blocks hit:` line
 //! (hooks/blocks-hit-check.mjs). A report that calls a block "gate too strict" records that verdict for its check.
 
-use hook_core::strictness::record_verdict;
+use hook_core::strictness::record_reported_verdict;
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_reply_rules::stop::{field, set};
 use hook_session_rules::blocks_hit::{agent_report, agent_reports, kit_blocks, names_blocks, strict_checks, waiting_turn, BLOCKS_HIT_RULE};
@@ -42,7 +42,7 @@ impl Check for BlocksHitCheck {
             let checks: Vec<String> = blocks.iter().map(|block| block.check.clone()).collect();
             for check in strict_checks(&report, &checks) {
                 let note = format!("agent report: {}", jstext::trim(line));
-                record_verdict(&call.env, field(call, "session_id"), &check, true, &note, call.clock.now_ms);
+                record_reported_verdict(&call.env, field(call, "session_id"), &check, &note, call.clock.now_ms);
             }
             return Ok(Answer::pass());
         }

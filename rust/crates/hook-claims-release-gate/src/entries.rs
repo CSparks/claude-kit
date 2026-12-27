@@ -49,9 +49,10 @@ static HOOKS_PATH: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?:^|/)hooks/([a
 static COMMAND_EXTENSION: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\.(?:exe|cmd)$"));
 static NODE_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^node(?:\.exe)?$"));
 static PLAIN_MJS_PATH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[\w./\\:-]+\.mjs$"));
-static SPAWNS: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r#"(?-u:\b)(?:spawnSync|spawn|execFileSync|execFile|execSync|fork)\s*\(|test-harness(?:\.mjs)?['"]"#)
-});
+static STARTER: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)(?:spawnSync|spawn|execFileSync|execFile|execSync|fork)(?-u:\b)\s*(\(?)"));
+/// The modules and objects whose functions start a program.
+static STARTS_PROGRAMS: LazyLock<Regex> = LazyLock::new(|| pattern(r"child_process|(?-u:\b)(?:cluster|Bun|Deno)(?-u:\b)"));
+static TEST_HARNESS: LazyLock<Regex> = LazyLock::new(|| pattern(r#"test-harness(?:\.mjs)?['"]"#));
 static SCRATCH_PATH: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)(?:^|[\\/])(?:target|scratchpad|tmp|temp)[\\/]"));
 static HOOKS_FOLDER: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)(?-u:\b)hooks(?-u:\b)"));
 static IMPORT_WORD: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)(?:import|require)(?-u:\b)"));
@@ -172,10 +173,20 @@ fn entry_literal(source: &str) -> bool {
     })
 }
 
+/// Whether a script's source can start a program: it calls a starter and takes it from somewhere, by the name of a
+/// module that has one or by naming the function without calling it, as an import does. A call alone is another
+/// language's text (`scope.spawn(`) in a string.
+fn starts_programs(source: &str) -> bool {
+    let mut uses = STARTER.captures_iter(source).map(|found| found[1].is_empty()).collect::<Vec<bool>>();
+    uses.sort_unstable();
+    let (called, named) = (uses.first() == Some(&false), uses.last() == Some(&true));
+    TEST_HARNESS.is_match(source) || (called && (named || STARTS_PROGRAMS.is_match(source)))
+}
+
 /// A heredoc body that reaches an entry the way a script does, or is itself a command line running one.
 pub fn body_runs_entry(body: &str, shell: &str) -> bool {
     (HOOKS_FOLDER.is_match(body)
-        && ((SPAWNS.is_match(body) && entry_literal(body))
+        && ((starts_programs(body) && entry_literal(body))
             || (IMPORT_WORD.is_match(body) && HOOKS_PATH.captures_iter(body).any(|m| is_entry(&m[1])))))
         || line_runs(body, shell, 0, false)
 }
@@ -215,7 +226,7 @@ pub fn spawns_entry(command: &str, tool: &str, cwd: &str) -> Option<String> {
         }
         std::fs::read(&path).is_ok_and(|bytes| {
             let source = String::from_utf8_lossy(&bytes);
-            SPAWNS.is_match(&source) && HOOKS_FOLDER.is_match(&source) && entry_literal(&source)
+            starts_programs(&source) && HOOKS_FOLDER.is_match(&source) && entry_literal(&source)
         })
     })
 }
