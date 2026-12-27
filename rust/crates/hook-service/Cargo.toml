@@ -30,6 +30,7 @@ hook-broker-wait-gate = { path = "../hook-broker-wait-gate" }
 hook-build-wrap = { path = "../hook-build-wrap" }
 hook-capture-prompt = { path = "../hook-capture-prompt" }
 hook-claims-release-gate = { path = "../hook-claims-release-gate" }
+hook-clean-room-gate = { path = "../hook-clean-room-gate" }
 hook-closing-reply-gate = { path = "../hook-closing-reply-gate" }
 hook-commit-gate = { path = "../hook-commit-gate" }
 hook-commit-stamp = { path = "../hook-commit-stamp" }

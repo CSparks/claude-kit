@@ -46,7 +46,7 @@ export const QUERY_SURFACE = `usage: q.mjs [--json] [--no-db] [--root <dir>] <qu
                               --glob <glob> (-g, --include; repeatable; keeps only matching paths; !glob drops)  -C n|-A n|-B n  -l (files) -c (counts) -o (matched text only)  --limit N (0=all)
                               --legacy  include the repo's frozen legacy_dir (.ai/config.yml), left out of every answer by default
                               --clean-room  (code, sym, file, lines) never answer from the project's closed_paths (.ai/config.yml): a named
-                              closed target is refused; a brief for clean-room work puts this on every such q call
+                              closed target is refused; a brief tagged [clean-room: <reason>] is held to it by clean-room-gate
                               --test | --not-test  keep only test files (tests/ dirs, test_x, x_test, x.test.*, x.spec.*) | drop them
                               --project <name>  search that registered project's checkout (name or id key), e.g. the kit's scripts
                               --repo <project|dir>  --project, or --dir when it is a directory (bare --repo = the cwd repo, a no-op)

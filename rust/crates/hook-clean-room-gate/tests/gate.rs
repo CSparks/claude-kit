@@ -1,0 +1,103 @@
+//! The clean-room gate on a fixture project and a fixture agent transcript. Commands are data and are never run.
+
+use std::process::Command;
+
+use hook_clean_room_gate::CHECK;
+use hook_core::testing::{TempDir, TestCall};
+use serde_json::{json, Value};
+
+/// A brief that talks about clean rooms and quotes the tag without carrying one.
+const UNTAGGED: &str = "[job: fix]\nTicket KIT-T2444: a gate should read [clean-room] in the brief. A clean-room agent ran an over-wide q code.\nUse [clean-room: <reason>] to turn it on; never write [clean-room: x] mid-sentence.";
+
+struct Project {
+    temp: TempDir,
+}
+
+impl Project {
+    /// A committed project with a closed folder and glob, and an agent whose brief is `brief` after an attachment row.
+    fn new(brief: &str) -> Project {
+        let project = Project { temp: TempDir::new("cleanroom") };
+        for (file, text) in [
+            ("repo/.ai/config.yml", "closed_paths:\n  - vendor/closed # theirs\n  - \"src/**/*.h\"\n"),
+            ("repo/vendor/closed/voice.cpp", "x\n"),
+            ("repo/src/dsp/one.h", "x\n"),
+            ("repo/src/open.cpp", "x\n"),
+        ] {
+            project.temp.write(file, text);
+        }
+        let done = Command::new("git").args(["init", "-q"]).current_dir(project.temp.path("repo")).output().expect("git");
+        assert!(done.status.success());
+        let rows = [
+            json!({ "type": "attachment", "attachment": { "prompt": "[clean-room: not the brief]" } }),
+            json!({ "type": "user", "message": { "content": brief } }),
+        ];
+        project.temp.write("session/subagents/agent-a1.jsonl", &rows.map(|row| row.to_string()).join("\n"));
+        project
+    }
+
+    fn tagged() -> Project {
+        Project::new(&format!("[job: fix]\n{}\n[clean-room: rewriting the voice]\n", "long brief ".repeat(600)))
+    }
+
+    fn refuses(&self, tool: &str, input: Value, agent: &str) -> bool {
+        let payload = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool,
+            "tool_input": input,
+            "agent_id": agent,
+            "transcript_path": self.temp.path("session.jsonl"),
+        });
+        let answer = TestCall::new(payload).cwd(&self.temp.path("repo")).run(CHECK).expect("judged");
+        answer.is_refusal()
+    }
+
+    fn shell(&self, command: &str) -> bool {
+        self.refuses("Bash", json!({ "command": command }), "a1")
+    }
+}
+
+#[test]
+fn an_unswitched_search_is_refused_and_a_switched_one_passes() {
+    let project = Project::tagged();
+    for command in [
+        "q code voice",
+        "q sym a; q file b --clean-room",
+        "cd src && q lines open.cpp",
+        "node \"/k/scripts/q.mjs\" code voice",
+        "echo $(q code voice)",
+        "bash -c \"q code voice\"",
+        "q code -- --clean-room",
+        "q fts voice",
+        "code-graph --query surface src",
+    ] {
+        assert!(project.shell(command), "{command}");
+    }
+    for command in ["q code voice --clean-room", "q code \"a|b\" --regex --clean-room | wc -l", "q show KIT-T1", "cargo check"] {
+        assert!(!project.shell(command), "{command}");
+    }
+}
+
+#[test]
+fn closed_files_are_not_read_by_any_tool() {
+    let project = Project::tagged();
+    for file in ["vendor/closed/voice.cpp", "src/dsp/one.h", "src/../vendor/closed/voice.cpp"] {
+        assert!(project.refuses("Read", json!({ "file_path": project.temp.path(&format!("repo/{file}")) }), "a1"), "{file}");
+    }
+    assert!(!project.refuses("Read", json!({ "file_path": project.temp.path("repo/src/open.cpp") }), "a1"));
+    assert!(project.refuses("Grep", json!({ "pattern": "x", "path": project.temp.path("repo/vendor/closed/voice.cpp") }), "a1"));
+    assert!(project.refuses("Grep", json!({ "pattern": "x" }), "a1"));
+    assert!(!project.refuses("Grep", json!({ "pattern": "x", "path": project.temp.path("repo/src/open.cpp") }), "a1"));
+    for command in ["cat vendor/closed/voice.cpp", "sed -n 1,9p src/dsp/one.h", "git show HEAD:vendor/closed/voice.cpp", "cd vendor/closed && cat voice.cpp"] {
+        assert!(project.shell(command), "{command}");
+    }
+    assert!(!project.shell("cat src/open.cpp"));
+}
+
+#[test]
+fn the_main_thread_and_an_untagged_brief_pass() {
+    let tagged = Project::tagged();
+    assert!(!tagged.refuses("Bash", json!({ "command": "q code voice" }), ""));
+    let untagged = Project::new(UNTAGGED);
+    assert!(!untagged.shell("q code voice"));
+    assert!(!untagged.shell("cat vendor/closed/voice.cpp"));
+}

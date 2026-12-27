@@ -93,6 +93,23 @@ pub fn legacy_dir(root: &str) -> String {
     }
 }
 
+/// `closed_paths` (hooks/lib/config.mjs): the files, folders or globs, relative to the repo root, that clean-room work
+/// never reads. Written inline (`[a, b]`) or as a `- item` block.
+pub fn closed_paths(root: &str) -> Vec<String> {
+    let Some(text) = read_ai(root, "config.yml") else {
+        return Vec::new();
+    };
+    let text = text.replace('\r', "");
+    let comment = pattern!(r"\s+#.*$");
+    let bare = |s: &str| unquote(comment.replace(s, "").trim()).to_string();
+    if let Some(inline) = pattern!(r"(?m)^closed_paths:[ \t]*\[([^\]]*)\]").captures(&text) {
+        return inline[1].split(',').map(bare).filter(|s| !s.is_empty()).collect();
+    }
+    let block = pattern!(r"(?m)^closed_paths:[ \t]*(?:#.*)?\n((?:[ \t]*(?:-[ \t].*|#.*)(?:\n|$))*)").captures(&text);
+    let item = pattern!(r"(?m)^[ \t]*-[ \t]+(.+)$");
+    block.map_or_else(Vec::new, |block| item.captures_iter(&block[1]).map(|c| bare(&c[1])).filter(|s| !s.is_empty()).collect())
+}
+
 /// `replace(/^["']|["']$/g, '')`: at most one quote from each end.
 pub(crate) fn unquote(text: &str) -> &str {
     let text = text.strip_prefix(['"', '\'']).unwrap_or(text);

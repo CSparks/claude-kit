@@ -485,6 +485,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-clean-room-gate"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-closing-reply-gate"
 version = "0.1.0"
 dependencies = [
@@ -1220,6 +1231,7 @@ dependencies = [
  "hook-build-wrap",
  "hook-capture-prompt",
  "hook-claims-release-gate",
+ "hook-clean-room-gate",
  "hook-closing-reply-gate",
  "hook-commit-gate",
  "hook-commit-stamp",

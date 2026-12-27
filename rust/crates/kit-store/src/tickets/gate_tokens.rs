@@ -118,6 +118,8 @@ tokens! {
         "in the question text, between quiet_hours (default 23:00 to 09:00): a question only the maintainer can answer, in an emergency, while quiet_hours_emergency is not false (quiet-hours)";
     RE_ASK: "reAsk", "re-ask", "[re-ask: <reason>]", r"\[re-ask:{S}*[^\]]+\]",
         "ask a question another session already asked and nobody resolved (in the question text)";
+    CLEAN_ROOM: "cleanRoom", "clean-room", "[clean-room: rewriting from the manual, never the source]", r"(?:^|\n)[ \t]*(?:\[[^\]\n]*\][ \t]*)*\[clean-room:{S}*[^\]{S}<][^\]]*\]",
+        "clean-room work, on a line of its own or after other tags: the agent's q code, sym, file and lines calls carry --clean-room, q fts and code-graph are refused, and no tool reads a file in the project's closed_paths";
 }
 
 /// The reassessment tag for a date.

@@ -17,6 +17,7 @@ const PORTED: &[&dyn Check] = &[
     hook_build_wrap::CHECK,
     hook_capture_prompt::CHECK,
     hook_claims_release_gate::CHECK,
+    hook_clean_room_gate::CHECK,
     hook_closing_reply_gate::CHECK,
     hook_commit_gate::CHECK,
     hook_commit_gate::EMBED_LIST,

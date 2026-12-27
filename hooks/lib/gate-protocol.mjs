@@ -50,6 +50,8 @@ export const SHARED_TREE_CHECK = 'shared-tree-dispatch';
 export const RECOMMENDATION_CHECK = 'question-recommendation';
 export const PROSE_ASK_CHECK = 'prose-ask';
 export const SOURCE_SHELL_CHECK = 'source-shell-write';
+export const CLEAN_ROOM_CHECK = 'clean-room';
+const CLEAN_ROOM_WANTS = 'no dispatch is refused: a brief for clean-room work carries the tag, and clean-room-gate then holds that agent to it at every Bash, PowerShell, Read and Grep call (KIT-T2444)';
 
 const CHECK_COLUMN = 30;
 /** BASELINE_ROUTE's heading and its two read-only ways; the rest is about who may stash. */
@@ -93,6 +95,7 @@ export const GATES = {
       { check: FRAMEWORK_CHECK, wants: ['in a repo that uses a framework with a crate index (rapid-game: docs/CRATES.md), a plan or design brief, and a brief for a job that writes code (a read-only brief is exempt) whose text mentions kerb, curb, edge, border, marking, stripe, path, road, junction, surface, ground or mesh, names the indexed crates it read for each mechanism it proposes (at least one crate that exists in the index; find it with q code <word> --path rapid-game/docs/CRATES.md -i), or says none apply and why (KIT-T1716)'], tokens: [T.frameworkChecked] },
       { check: DECISIONS_CHECK, wants: ['a plan or design brief, and every analyst-max or perf-tuner brief, is matched against the recorded decisions (the project store and each framework store): the brief\'s central words (the most frequent, rarest stems, tags cut) are compared with each decision\'s title, and a decision with 4+ title words among them must be named by id in the brief or in a [rulings-checked: ...] tag, with what it is in plain words (at most 3 are listed per dispatch); the block lists each decision (id, title, the words); "none apply" clears no decision it does not name (KIT-T1458)'], tokens: [T.rulingsChecked] },
       { check: HANDOFF_CHECK, wants: ['a dispatch that replaces an agent flagged for waste waits until that agent wrote its Handoff block in the ticket Notes'], tokens: [T.handoffWaived, T.writeHandoff] },
+      { check: CLEAN_ROOM_CHECK, wants: [CLEAN_ROOM_WANTS], tokens: [T.cleanRoom] },
     ],
   },
   plan: {
