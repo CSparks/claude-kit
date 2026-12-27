@@ -26,7 +26,7 @@
 import { resolve } from 'node:path';
 import { liveHolds } from '../../scripts/broker/build-slot-store.mjs';
 import { isBuildInput } from '../../scripts/broker/build-globs.mjs';
-import { inScope, scopeVia } from '../../scripts/broker/cargo-scope-dirs.mjs';
+import { heldCrates, inScope, scopeVia } from '../../scripts/broker/cargo-scope-dirs.mjs';
 import { testFileUnread } from '../../scripts/broker/cargo-targets.mjs';
 import { describeUnreadable } from '../../scripts/broker/half-written.mjs';
 import { HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S } from '../../scripts/broker/wait-limits.mjs';
@@ -120,10 +120,14 @@ export const noteEditLanded = ({ file, writer }) => settleWindows({ file, writer
 /** The writer's edit of `file` passed the guard and is on its way to landing: its window stays open meanwhile (KIT-T1404). */
 export const noteEditInFlight = ({ file, writer }) => holdWindowsInFlight({ file, writer });
 
+export const heldCratesLine = (crates) => `crates that build compiles: ${crates.join(', ')}. Send no edit into any of them before a wait says free: a batch would land partly.`;
+
 export function holdScopeLines({ absFile, hold }) {
   const chain = scopeVia(absFile, hold.scopeVia);
+  const crates = heldCrates(hold.scopeVia);
   return [
     ...(chain ? [`  why this file: it is reached through ${chain}`] : []),
+    ...(crates.length ? [`  ${heldCratesLine(crates)}`] : []),
     ...(hold.scopeReason ? [`  scope: wider than the build's dependency closure because ${hold.scopeReason}`] : []),
   ];
 }

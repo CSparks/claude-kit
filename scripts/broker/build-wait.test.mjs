@@ -127,6 +127,14 @@ test('the cap never exceeds the harness window, and defaults to fit the default 
   assert.ok(capSeconds({}) <= DEFAULT_TOOL_TIMEOUT_S - TOOL_MARGIN_S);
 });
 
+// Last: its wait leaves a pending-edit window on the file, which the cases above must not inherit.
+test('past the cap: exit 2 lists every crate the holding build compiles, not the asked one alone', () => {
+  hold(process.pid, { scopeVia: { [crate]: 'a', [join(crate, '..', 'b')]: 'a -> b', [join(crate, '..', 'Cargo.toml')]: 'workspace root file of a' } });
+  const r = wait('--timeout', '1');
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stdout, /crates that build compiles: a, b\. Send no edit into any of them/);
+});
+
 test.after(() => {
   rmSync(slots, { recursive: true, force: true });
 });

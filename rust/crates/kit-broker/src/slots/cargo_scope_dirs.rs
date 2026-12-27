@@ -9,6 +9,8 @@ use super::cargo_build_kinds::{built_kinds, Kinds};
 use super::cargo_metadata_read::{read_metadata, workspace_args};
 
 const CHAIN_SEPARATOR: &str = " -> ";
+const ROOT_FILE_VIA: &str = "workspace root file of ";
+const WHOLE_DIR_VIA: &str = "the whole workspace directory";
 const ROOT_FILES: [&str; 5] = ["Cargo.toml", "Cargo.lock", ".cargo", "rust-toolchain", "rust-toolchain.toml"];
 const NOT_COMPILED_KINDS: [&str; 4] = ["test", "bench", "example", "bin"];
 const TARGET_DIR_KINDS: [&str; 3] = ["test", "bench", "example"];
@@ -262,10 +264,20 @@ pub fn scope_of(meta: &Value, picked: &Selection, cwd: &str, kinds: &Kinds) -> R
     let built: Vec<String> = start.iter().map(|id| name_of(id)).collect();
     for file in ROOT_FILES {
         let path = jspath::resolve(Style::native(), cwd, &[&jspath::join(Style::native(), &[text(meta, "workspace_root"), file])]);
-        via.insert(path.clone(), Value::from(format!("workspace root file of {}", built.join(", "))));
+        via.insert(path.clone(), Value::from(format!("{ROOT_FILE_VIA}{}", built.join(", "))));
         push_once(&mut scope, path);
     }
     Ok(Scope { scope, via, reason, crates: parents.len(), target_dir: text(meta, "target_directory").to_string() })
+}
+
+/// The names of the crates a recorded scope was reached through; a root file or a whole directory names none.
+pub fn held_crates(via: Option<&Value>) -> Vec<String> {
+    let chains = via.and_then(Value::as_object).into_iter().flat_map(|via| via.values()).filter_map(Value::as_str);
+    let names: std::collections::BTreeSet<&str> = chains
+        .filter(|chain| !chain.starts_with(ROOT_FILE_VIA) && *chain != WHOLE_DIR_VIA)
+        .filter_map(|chain| chain.rsplit(CHAIN_SEPARATOR).next())
+        .collect();
+    names.into_iter().map(str::to_string).collect()
 }
 
 /// The chain of the most specific held path covering `file`, or empty.
@@ -291,7 +303,7 @@ pub fn compiled_scope(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Sco
     let whole = jspath::resolve(Style::native(), cwd, &[&base]);
     let unread = |reason: String| {
         let mut via = Map::new();
-        via.insert(whole.clone(), Value::from("the whole workspace directory"));
+        via.insert(whole.clone(), Value::from(WHOLE_DIR_VIA));
         Scope { scope: vec![whole.clone()], via, reason, crates: 0, target_dir: String::new() }
     };
     match read_metadata(args, cwd, cargo, env) {

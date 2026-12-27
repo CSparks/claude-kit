@@ -24,6 +24,8 @@ import { ALL_KINDS, builtKinds } from './cargo-build-kinds.mjs';
 import { readMetadata, workspaceArgs } from './cargo-metadata-read.mjs';
 
 const CHAIN_SEPARATOR = ' -> ';
+const ROOT_FILE_VIA = 'workspace root file of ';
+const WHOLE_DIR_VIA = 'the whole workspace directory';
 const ROOT_FILES = ['Cargo.toml', 'Cargo.lock', '.cargo', 'rust-toolchain', 'rust-toolchain.toml'];
 const NOT_COMPILED_KINDS = new Set(['test', 'bench', 'example', 'bin']);
 const TARGET_DIR_KINDS = new Set(['test', 'bench', 'example']);
@@ -113,8 +115,14 @@ export function scopeOf(meta, picked, cwd, kinds = new Set(ALL_KINDS)) {
     return paths;
   });
   const files = ROOT_FILES.map((f) => resolve(join(meta.workspace_root, f)));
-  for (const f of files) via[f] = `workspace root file of ${start.map((id) => byId.get(id).name).join(', ')}`;
+  for (const f of files) via[f] = `${ROOT_FILE_VIA}${start.map((id) => byId.get(id).name).join(', ')}`;
   return { scope: [...new Set([...dirs, ...files])], via, reason, crates: order.length, targetDir: meta.target_directory || '' };
+}
+
+// The names of the crates a recorded scope was reached through; a root file or a whole directory names none.
+export function heldCrates(via = {}) {
+  const chains = Object.values(via || {}).filter((chain) => !chain.startsWith(ROOT_FILE_VIA) && chain !== WHOLE_DIR_VIA);
+  return [...new Set(chains.map((chain) => chain.split(CHAIN_SEPARATOR).at(-1)))].sort();
 }
 
 export function scopeVia(file, via = {}) {
@@ -155,7 +163,7 @@ function dependencyInputs(pkg) {
 export function compiledScope(args, cwd, cargo = 'cargo') {
   const where = workspaceArgs(args, cwd);
   const whole = resolve(where.manifest ? dirname(where.manifest) : where.cwd);
-  const unread = (reason) => ({ scope: [whole], via: { [whole]: 'the whole workspace directory' }, reason, crates: 0, targetDir: '' });
+  const unread = (reason) => ({ scope: [whole], via: { [whole]: WHOLE_DIR_VIA }, reason, crates: 0, targetDir: '' });
   try {
     const { meta, reason } = readMetadata(args, cwd, cargo);
     return meta ? scopeOf(meta, selection(args), where.cwd, builtKinds(args)) : unread(reason);

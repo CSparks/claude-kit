@@ -22,7 +22,8 @@ import { limits as budgetLimits, liveHolds, liveTicketRecords, queueDir, slotDir
 import { lockHolder } from './build-wait-reason.mjs';
 import { widthMode } from './build-width.mjs';
 import { parkedOn } from './build-window-gate.mjs';
-import { compilingHolds, describeHold, holdStarter } from '../../hooks/lib/build-write-hold.mjs';
+import { compilingHolds, describeHold, heldCratesLine, holdStarter } from '../../hooks/lib/build-write-hold.mjs';
+import { heldCrates } from './cargo-scope-dirs.mjs';
 import { waitWindow } from './wait-limits.mjs';
 import { FREE_WINDOW_S, KIND, REFUSED_WINDOW_S, openWindow } from './write-window.mjs';
 import { closeBatchRefusals } from './batch-refusal.mjs';
@@ -68,8 +69,8 @@ export async function waitForBuild({ file, capS, pollMs = DEFAULT_POLL_MS, read 
     const first = compiling.length ? null : startsFirst({ file, writer, begun, holds, tickets, limits, commitFree });
     // Reading the queue and the free memory takes seconds under load; a build that started meanwhile is in neither list above.
     if (!compiling.length && !first) compiling = compilingHolds({ file, holds: read() });
-    for (const hold of compiling) seen.set(hold.pid, { line: `${describeHold(hold, now)}; started by ${holdStarter(hold)}`, heldS: Math.max(0, seconds(now - Date.parse(hold.ts))) });
-    if (first && !seen.has(first.name)) seen.set(first.name, { line: `a build queued before this wait, which starts first: ${first.label}; started by ${holdStarter(first)}`, heldS: 0 });
+    for (const hold of compiling) seen.set(hold.pid, { line: `${describeHold(hold, now)}; started by ${holdStarter(hold)}`, heldS: Math.max(0, seconds(now - Date.parse(hold.ts))), crates: heldCrates(hold.scopeVia) });
+    if (first && !seen.has(first.name)) seen.set(first.name, { line: `a build queued before this wait, which starts first: ${first.label}; started by ${holdStarter(first)}`, heldS: 0, crates: heldCrates(first.scopeVia) });
     const waitedS = seconds(now - started);
     if (!compiling.length && !first) return { free: true, holders: [...seen.values()], waitedS };
     if (now - started >= capS * MS_PER_SECOND) return { free: false, holders: [...seen.values()], waitedS };
@@ -102,6 +103,8 @@ export async function runWait(argv) {
     return EXIT.FREE;
   }
   for (const h of holders) console.log(`builds --wait: ${free ? 'stopped compiling after' : 'still compiling after'} ${h.heldS}s: ${h.line}`);
+  const crates = free ? [] : [...new Set(holders.flatMap((h) => h.crates))].sort();
+  if (crates.length) console.log(`builds --wait: ${heldCratesLine(crates)}`);
   console.log(free ? `builds --wait: ${flags.wait} is free after waiting ${waitedS}s; send the whole batch now. ${HOLD_PROMISE}` : `builds --wait: still compiling after waiting ${waitedS}s (cap reached): hand off or work elsewhere (exit ${EXIT.HELD})`);
   return free ? EXIT.FREE : EXIT.HELD;
 }

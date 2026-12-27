@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::build_slot_dir::slot_dir;
 use super::build_slot_store::{live_holds, UNREADABLE};
-use super::cargo_scope_dirs::{in_scope, scope_via};
+use super::cargo_scope_dirs::{held_crates, in_scope, scope_via};
 use super::cargo_targets::test_file_unread;
 use super::iso_time::date_parse;
 use super::wait_limits::{HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S};
@@ -223,6 +223,10 @@ pub fn hold_scope_lines(abs_file: &str, hold: &Value) -> Vec<String> {
     let chain = scope_via(abs_file, hold.get("scopeVia"));
     if !chain.is_empty() {
         lines.push(format!("  why this file: it is reached through {chain}"));
+    }
+    let crates = held_crates(hold.get("scopeVia"));
+    if !crates.is_empty() {
+        lines.push(format!("  crates that build compiles: {}. Send no edit into any of them before a wait says free: a batch would land partly.", crates.join(", ")));
     }
     if let Some(reason) = truthy_text(hold.get("scopeReason")) {
         lines.push(format!("  scope: wider than the build's dependency closure because {reason}"));

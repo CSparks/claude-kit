@@ -161,8 +161,9 @@ export function describeRun(record, tailLines = TAIL_LINES) {
     const sinceStart = seconds(record.startedAt, new Date().toISOString());
     return [head, `  still running since ${record.startedAt.slice(11, 19)}Z (${sinceStart} s, ran ${Math.max(0, sinceStart - (record.waitedS || 0))} s, ${limitText(record)})`,
       ...(record.waitingFor ? [`  waiting for ${record.waitingFor} (not counted in the limit)`] : queuedSince ? [queuedText(record, Date.now() - queuedSince)] : []), `  output: ${record.out}`,
-      `  its end is one line in ${join(record.root, 'target', 'broker', 'finished.log')} (${record.id} exit<N>|timeout|queued-timeout); read it once with \`builds --result ${record.id}\`.`,
-      '  Do not sleep or poll: write your handoff naming this id and the output file, and end; the orchestrator resumes you from that line.'].join('\n');
+      `  DO NOT ASK FOR ITS RESULT: there is none until it ends, and \`builds --result\` or \`--wait\` on it now is refused. Its end is one line in ${join(record.root, 'target', 'broker', 'finished.log')} (${record.id} exit<N>|timeout|queued-timeout).`,
+      '  Do not sleep or poll: finish what needs no result, then write your handoff naming this id and the output file, and end; the orchestrator resumes you from that line,',
+      `  and only then \`builds --result ${record.id}\` reads it.`].join('\n');
   }
   const verdicts = { [STATUS.TIMEOUT]: `stopped at its ${record.limitS} s limit`, [STATUS.QUEUED_TIMEOUT]: `${NEVER_STARTED_TEXT} (exit ${record.exit})` };
   const verdict = verdicts[record.status] || `ended with exit ${record.exit}`;
