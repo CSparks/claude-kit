@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use hook_core::Call;
 use hook_reply_rules::stop::{field, session};
 use hook_session_rules::framework_drift::discover::registered_checkouts_of;
-use hook_session_rules::framework_drift::state::read_drift;
+use hook_session_rules::framework_drift::state::unlanded_work;
 use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
@@ -122,7 +122,7 @@ fn uncommitted_of(call: &Call, fresh: &Fresh, checkouts: &[String]) -> (Vec<Stri
         if call.time_is_up() {
             return (lines, false);
         }
-        let drift = read_drift(checkout, host);
+        let drift = unlanded_work(checkout, host);
         let mut left: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for relative in drift.tracked_edits.iter().chain(&drift.untracked) {
             let file = normal_path(&jspath::join(Style::native(), &[checkout, relative]));

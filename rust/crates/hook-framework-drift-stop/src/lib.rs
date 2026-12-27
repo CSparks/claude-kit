@@ -4,6 +4,7 @@
 //! (KIT-T2330).
 
 mod in_progress;
+mod landed;
 mod own_runs;
 mod pins;
 mod unowned;
@@ -17,7 +18,7 @@ use hook_core::{Answer, Budget, Call, Check, Verdict};
 use hook_reply_rules::stop::{field, main_thread_stop, session};
 use hook_session_rules::framework_drift::discover::registered_checkouts_of;
 use hook_session_rules::framework_drift::safe_git::safe_git;
-use hook_session_rules::framework_drift::state::read_drift;
+use hook_session_rules::framework_drift::state::unlanded_work;
 use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
@@ -28,14 +29,13 @@ use kit_store::frameworks::frameworks::load_frameworks;
 use kit_store::registry::{read_registry, registry_path};
 
 use in_progress::Agents;
-use writes::{normal_path, session_writes, Written, Writes};
+use landed::landed;
+use writes::{normal_path, session_writes, Writes};
 
 pub const CHECK: &dyn Check = &FrameworkDriftStop;
 
 const CHECK_ID: &str = "framework-drift-stop";
 const SHOWN_FILES: usize = 5;
-const COMMITS_READ: &str = "--max-count=20";
-const MS_PER_SECOND: i64 = 1000;
 /// A stop of a session that wrote into a submodule asks git of its pins and of the framework checkouts.
 const SUBMODULE_BUDGET: Budget = Budget { ms: 2_000, starts: 30 };
 
@@ -48,23 +48,6 @@ struct Unfinished {
     unpushed: usize,
     /// Files and commits each agent has in hand.
     held: BTreeMap<String, (usize, usize)>,
-}
-
-/// True when a commit on origin/main that changed the file, authored at or after the write, holds the written text.
-fn write_landed(checkout: &str, relative: &str, write: &Written, host: Host) -> bool {
-    let written = write.text(&normal_path(&jspath::join(Style::native(), &[checkout, relative])));
-    let Some(at_ms) = write.at_ms.filter(|_| !written.is_empty()) else { return false };
-    let git = |args: &[&str]| {
-        let mut all = vec!["--no-optional-locks", "-C", checkout];
-        all.extend_from_slice(args);
-        safe_git(&all, host).text().to_string()
-    };
-    let commits = git(&["log", COMMITS_READ, "--format=%H %at", "origin/main", "--", relative]);
-    let wanted = written.replace("\r\n", "\n");
-    commits.lines().filter_map(|row| row.split_once(' ')).any(|(sha, at)| {
-        at.trim().parse::<i64>().is_ok_and(|at| at >= at_ms.div_euclid(MS_PER_SECOND))
-            && git(&["cat-file", "blob", &format!("{sha}:{relative}")]).replace("\r\n", "\n").contains(&wanted)
-    })
 }
 
 /// The holder of each local commit whose every file an agent has in hand. A merge lists no file and has none.
@@ -95,14 +78,13 @@ fn unfinished(call: &Call, written: &Writes, agents: &mut Agents) -> Vec<Unfinis
         if call.time_is_up() {
             break;
         }
-        let drift = read_drift(&checkout.path, host);
-        let held = |relative: &&String| {
-            let file = normal_path(&jspath::join(Style::native(), &[&checkout.path, relative.as_str()]));
-            written.get(&file).is_some_and(|write| !write_landed(&checkout.path, relative.as_str(), write, host))
-        };
+        let drift = unlanded_work(&checkout.path, host);
+        let ours = |relative: &&String| written.contains_key(&normal_path(&jspath::join(Style::native(), &[&checkout.path, relative.as_str()])));
+        let edits = || drift.tracked_edits.iter().chain(&drift.untracked).filter(ours);
+        let landed = landed(&checkout.path, edits(), written, host);
         let mut uncommitted = Vec::new();
         let mut in_hand: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-        for relative in drift.tracked_edits.iter().chain(&drift.untracked).filter(held) {
+        for relative in edits().filter(|relative| !landed.contains(relative)) {
             let file = normal_path(&jspath::join(Style::native(), &[&checkout.path, relative.as_str()]));
             match written.get(&file).and_then(|write| agents.holder(write, &checkout.path, &file)) {
                 Some(agent) => in_hand.entry(agent).or_default().0 += 1,
