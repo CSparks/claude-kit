@@ -1,0 +1,65 @@
+---
+id: KIT-T2463
+title: Merge queued builds: the first build of a target folder compiles the targets of every queued build of the same package, profile, features and project once, each writer keeps its own result
+type: feature
+status: review
+priority: medium
+milestone:
+labels: []
+links: [KIT-T2302]
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-27T20:49:04Z
+updated: 2026-12-27T21:38:57Z
+---
+
+## Description
+Ordered by the coordinator from the target folder finding on KIT-T2302. Several writers in one game crate queue for one target folder and nearly every turn recompiles the same library. Prove first on a small crate that an example build reuses the merged output and that one broken target fails no other writer's build; stop and report if either fails.
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Checked as possible duplicates and judged different work (--not-dup): KIT-T2051
+
+Landed in 598a9ba6 and live since the runtime of that commit (published 21:22Z by the other kit writer).
+
+**What it does.** When a cargo build's turn comes, it first compiles the named `--test` and `--example` targets of up to 4 queued builds of the same package together with its own, in one `cargo build --keep-going` (a check: `cargo check --keep-going`), into `<target>/broker/merged-build.log`. Then it runs its own command unchanged. Each queued build still runs its own command in its turn, with its own output and exit code, and finds its target compiled.
+
+**Merged only when** kind, folder, target folder, packages, features, profile, `--target`, manifest flags and the CARGO_/RUST environment are the same. Checks merge only with checks.
+
+**Not merged:** `--lib` tests, programs (`--bin`, plain `cargo build`: dev-dependency features differ, so cargo compiles again anyway), wide selections, unknown flags, `+toolchain`, aliases, a manifest with `[profile.test]`, a build still waiting for an edit, a build started from an older runtime.
+
+**Difference from the plan on record:** the plan named `cargo test --no-run`. It failed the proof: `cargo build --example` compiles again after it. `cargo build --keep-going` passed.
+
+**The two proofs asked for, on a small crate with real cargo.** (1) `cargo build --example`, `run --example` and `test --test` reuse the merged output. (2) With one test that does not compile and one that fails, each writer got its own output and exit code: only the broken target's own command failed to compile. Rounds of six queued writers: 12 on the code before the last changes and 5 on the final code. All 5 final rounds were right. Of the 12, one had a queued build end with exit 1 (the fault now fixed as KIT-T2464) and one hit a half-saved edit of mine in the checkout the rounds ran from.
+
+**Limits.** About half of marblequest's queue is `--lib` tests, which this does not help. The build whose turn it is takes longer by the linking of up to 4 more targets. An edit that lands between the merged compile and a queued build's turn makes that build compile again. No gain on the live queue is measured yet.
+
+**Off switch.** `"merge": "off"` in `~/.claude/claude-kit-build-budget.json` (read at every build), or `CLAUDE_KIT_BUILD_MERGE=off` for one shell. `CLAUDE_KIT_BUILD_WIDTH=full` also ends it. A fault of the merged step is printed as `[build-merge] nothing was compiled for the queued builds: ...` and the build goes on alone.
+
+## Proof on a small crate, 2026-12-27 (scratch crate, one library, one program, two examples, two test files)
+
+Scripts and crate: C:/Users/Chris Sparks/AppData/Local/Temp/kit-merge-proof-run/prove.mjs and prove2.mjs. Readouts: rust/target/merge-proof.txt and merge-proof2.txt. Read from cargo's own list of what it built and what it reused.
+
+**The form recorded on KIT-T2302 fails.** After `cargo test --no-run --lib --test passes --example good --example other`, `cargo build --example good` builds the example again: `cargo test` compiles an example as a test program, a different output. `cargo test` also refuses `--keep-going` (its nearest flag is `--no-fail-fast`).
+
+**`cargo build --keep-going` as the merged call.** After `cargo build --keep-going --lib --bins --test passes --example good`, these compile nothing: `cargo build --example good`, `cargo run --example good`, `cargo build`, `cargo build --bin`, `cargo run --bin`, `cargo test --test passes`. Not covered, a separate test-mode compile: `cargo test --lib` and `cargo test --example good`.
+
+**Rules the build must keep**
+1. The first build of a group runs the merged call, drops its exit code, sends its output to a file, then runs its own command unchanged. The other builds' shims change nothing.
+2. While the merged call runs, the first build's hold names every target it compiles, so the write guard covers them.
+3. What may merge is judged from fields of the ticket (subcommand, packages, features, profile, target, toolchain, alias expanded), never from its label, which is cut at 100 characters. An unknown flag, a wide selector or a missing field means no merge. A build still waiting for an edit is left out.
+4. Checks merge only with checks. Never across packages, feature sets, profiles or projects. A program build and a test build merge only if it is proven that dev-dependency features do not change the shared library.
+5. A group size cap, as a named constant: the first build pays the other builds' link time inside its caller's time limit.
+6. The off switch sits in the budget config file, read at each merged call, so agents already running obey it; an environment variable too, for tests.
+
+## History
+- [2026-12-27 20:49] (created) feature — Merge queued builds: the first build of a target folder compiles the targets of every queued build of the same package, profile, features and project once, each writer keeps its own result
+- [2026-12-27 21:18] (landed) 598a9ba6 Queued builds of one package compile their test files and examples in one call (implements KIT-T2463)
+- [2026-12-27 21:38] (status) todo → review
