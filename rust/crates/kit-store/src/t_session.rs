@@ -56,8 +56,8 @@ fn text_of(path: &str) -> Result<String, String> {
 }
 
 fn guard(root: &str, env: &Env) -> Result<(), String> {
-    let registry = read_registry(&registry_path(env));
-    assert_safe_anchor(root, &registry, Some(&unbounded_ai_dir(env, root)))
+    let registry_file = registry_path(env);
+    assert_safe_anchor(root, &read_registry(&registry_file), &registry_file, Some(&unbounded_ai_dir(env, root)))
 }
 
 fn backup(dir: &str, path: &str, now_ms: i64) -> Result<Option<String>, String> {

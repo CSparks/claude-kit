@@ -7,7 +7,7 @@ use kit_base::Env;
 use serde_json::{json, Value};
 
 use super::{kit_root, Fixture};
-use crate::registry::read_registry;
+use crate::registry::{read_registry, Registry};
 use crate::tickets::agent_roster::{append_row, ending_row, partition_agents, read_agents, record_agent, Row, AGENT_STALE_MS};
 use crate::tickets::check_fault::file_tickets;
 use crate::tickets::anchor_guard::{assert_safe_anchor, assert_safe_backup_folder};
@@ -164,22 +164,36 @@ fn only_the_configured_store_mount_is_written_through() {
     let (repo, stray, plain) = (dir("repo"), dir("stray"), dir("plain"));
     link(&proj, &at(&repo));
     link(&other, &at(&stray));
+    let registry_file = base.path.join("registry.json").to_string_lossy().into_owned();
     let write = |value: Value| {
-        let file = base.write("registry.json", &value.to_string());
-        read_registry(&file.to_string_lossy())
+        base.write("registry.json", &value.to_string());
+        read_registry(&registry_file)
     };
+    let check = |root: &str, registry: &Registry, unbounded: Option<&str>| assert_safe_anchor(root, registry, &registry_file, unbounded);
     let registry = write(json!({"dataRoot": data, "projects": {"proj": repo, "other": plain, "stray": stray}}));
-    assert_eq!(assert_safe_anchor(&repo, &registry, None), Ok(()));
-    assert!(assert_safe_anchor(&stray, &registry, None).unwrap_err().contains("does not lead to this project's configured store"));
-    assert!(assert_safe_anchor(&repo, &write(json!({"dataRoot": data, "projects": {}})), None).is_err());
+    assert_eq!(check(&repo, &registry, None), Ok(()));
+    assert!(check(&stray, &registry, None).unwrap_err().contains("does not lead to this project's configured store"));
+    assert!(check(&repo, &write(json!({"dataRoot": data, "projects": {}})), None).is_err());
     let sneaky = dir("sneaky");
     link(&data, &at(&sneaky));
-    assert!(assert_safe_anchor(&sneaky, &write(json!({"dataRoot": data, "projects": {"a..b": sneaky}})), None).is_err());
+    assert!(check(&sneaky, &write(json!({"dataRoot": data, "projects": {"a..b": sneaky}})), None).is_err());
     let own = std::path::Path::new(&unbounded).parent().unwrap().to_string_lossy().into_owned();
-    assert_eq!(assert_safe_anchor(&own, &registry, Some(&unbounded)), Ok(()));
+    assert_eq!(check(&own, &registry, Some(&unbounded)), Ok(()));
+
+    // The machine-local store root beside the registry stands for its own project and no other.
+    let (store_root, crossed) = (dir("claude-kit-store-roots/proj"), dir("claude-kit-store-roots/other"));
+    let (ghost, elsewhere) = (dir("claude-kit-store-roots/ghost"), dir("nested/claude-kit-store-roots/proj"));
+    link(&proj, &at(&store_root));
+    link(&proj, &at(&crossed));
+    link(&dir("data/projects/ghost"), &at(&ghost));
+    link(&proj, &at(&elsewhere));
+    assert_eq!(check(&store_root, &registry, None), Ok(()));
+    for refused in [&crossed, &ghost, &elsewhere] {
+        assert!(check(refused, &registry, None).is_err(), "{refused}");
+    }
 
     let ai = dir("plain/.ai");
-    assert_eq!(assert_safe_anchor(&plain, &registry, None), Ok(()));
+    assert_eq!(check(&plain, &registry, None), Ok(()));
     let backups = std::path::Path::new(&ai).join(".session-backups").to_string_lossy().into_owned();
     assert_eq!(assert_safe_backup_folder(&ai, &backups), Ok(()));
     link(&dir("behind"), &backups);

@@ -11,8 +11,7 @@ use serde_json::{Map, Value};
 
 use super::anchor_guard::{assert_safe_anchor, is_link};
 use super::dispatch_ladder::Ladder;
-use crate::registry::{project_ai_dir, read_registry, registry_path};
-use crate::store_link::checkout_of_store_root;
+use crate::registry::{read_registry, registry_path};
 use crate::unbounded::unbounded_ai_dir;
 use super::js_text::{date_parse, iso_string, locale_compare};
 use super::model_tag::model_display;
@@ -57,14 +56,7 @@ fn roster_writable(root: &str, env: &Env) -> bool {
         return true;
     }
     let registry_file = registry_path(env);
-    let registry = read_registry(&registry_file);
-    if assert_safe_anchor(root, &registry, Some(&unbounded_ai_dir(env, root))).is_ok() {
-        return true;
-    }
-    // A store root beside the registry holds only the link to its project's store.
-    let configured = || project_ai_dir(jspath::basename(Style::native(), root), &registry);
-    checkout_of_store_root(root, &registry, &registry_file) != root
-        && jspath::realpath(&store).is_some_and(|real| jspath::realpath(&configured()) == Some(real))
+    assert_safe_anchor(root, &read_registry(&registry_file), &registry_file, Some(&unbounded_ai_dir(env, root))).is_ok()
 }
 
 /// [`append_row`] for a caller that goes on without the row.

@@ -1,5 +1,6 @@
 //! Refuses an automatic write through a link into the resume anchor (hooks/lib/anchor-guard.mjs). The only link
-//! target allowed for `.ai` is one the registry configures for this repo, or the unbounded store for its own root.
+//! target allowed for `.ai` is one the registry configures for this repo or for the project this machine-local store
+//! root stands for, or the unbounded store for its own root.
 
 use std::fs;
 use std::path::Path;
@@ -7,6 +8,7 @@ use std::path::Path;
 use kit_base::jspath::{self, Style};
 
 use crate::registry::Registry;
+use crate::store_link::store_root_name;
 
 const DATA_PROJECTS_DIR: &str = "projects";
 
@@ -44,11 +46,12 @@ fn project_mount(data_root: &str, name: &str) -> Option<String> {
     under.then_some(mount)
 }
 
-fn configured_mounts(root: &str, registry: &Registry, unbounded_ai: Option<&str>) -> Vec<String> {
+fn configured_mounts(root: &str, registry: &Registry, registry_file: &str, unbounded_ai: Option<&str>) -> Vec<String> {
     let mut mounts = Vec::new();
     if let Some(data_root) = registry.data_root() {
+        let stands_for = store_root_name(root, registry, registry_file);
         for name in registry.projects.keys() {
-            if registry.project(name).is_some_and(|repo| same_dir(repo, root)) {
+            if stands_for == Some(name.as_str()) || registry.project(name).is_some_and(|repo| same_dir(repo, root)) {
                 mounts.extend(project_mount(data_root, name));
             }
         }
@@ -62,9 +65,9 @@ fn configured_mounts(root: &str, registry: &Registry, unbounded_ai: Option<&str>
 }
 
 /// Fails when `.ai/SESSION.md` is a link, or `.ai` is a link that does not lead to a configured store.
-pub fn assert_safe_anchor(root: &str, registry: &Registry, unbounded_ai: Option<&str>) -> Result<(), String> {
+pub fn assert_safe_anchor(root: &str, registry: &Registry, registry_file: &str, unbounded_ai: Option<&str>) -> Result<(), String> {
     let store = join(&[root, ".ai"]);
-    if is_link(&store) && !configured_mounts(root, registry, unbounded_ai).iter().any(|mount| same_dir(mount, &store)) {
+    if is_link(&store) && !configured_mounts(root, registry, registry_file, unbounded_ai).iter().any(|mount| same_dir(mount, &store)) {
         return Err(format!("{store} is a link that does not lead to this project's configured store; the anchor is not written through it"));
     }
     let anchor = join(&[&store, "SESSION.md"]);

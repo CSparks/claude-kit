@@ -25,14 +25,19 @@ fn real_dir(path: &str) -> Option<String> {
     jspath::realpath(path).map(|real| real.to_lowercase())
 }
 
-/// The checkout a store root's code lives in: the registered project for a machine-local store root, else `root`.
-/// `registry_file` is the registry's path, `registry` its content.
-pub fn checkout_of_store_root(root: &str, registry: &Registry, registry_file: &str) -> String {
+/// The registered project name a machine-local store root stands for. `registry_file` is the registry's path,
+/// `registry` its content.
+pub fn store_root_name<'a>(root: &'a str, registry: &Registry, registry_file: &str) -> Option<&'a str> {
     let parent = (!root.is_empty()).then(|| real_dir(&dirname(root))).flatten();
     if parent.is_none() || parent != real_dir(&join(&[&dirname(registry_file), STORE_ROOTS_DIR])) {
-        return root.to_string();
+        return None;
     }
-    registry.project(basename(root)).unwrap_or(root).to_string()
+    Some(basename(root)).filter(|name| registry.project(name).is_some())
+}
+
+/// The checkout a store root's code lives in: the registered project for a machine-local store root, else `root`.
+pub fn checkout_of_store_root(root: &str, registry: &Registry, registry_file: &str) -> String {
+    store_root_name(root, registry, registry_file).and_then(|name| registry.project(name)).unwrap_or(root).to_string()
 }
 
 #[cfg(windows)]

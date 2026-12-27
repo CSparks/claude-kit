@@ -90,6 +90,25 @@ test('a projects folder that is itself a link out of the data repo is refused', 
   assert.throws(() => assertSafeAnchor(leaky), /configured store/);
 });
 
+test('the machine-local store root beside the registry writes its own project\'s anchor, and no other', () => {
+  writeFileSync(registry, JSON.stringify({ dataRoot, projects: { proj: repo, other: otherRepo } }));
+  const storeRoot = dir('claude-kit-store-roots', 'proj');
+  mount(storeRoot, proj);
+  assertSafeAnchor(storeRoot);
+  writeSession(storeRoot, 'through the store root', { backup: false });
+  assert.match(readFileSync(join(proj, 'SESSION.md'), 'utf8'), /through the store root/);
+  const crossed = dir('claude-kit-store-roots', 'other');
+  mount(crossed, proj);
+  assert.throws(() => assertSafeAnchor(crossed), /configured store/, 'linked to another project');
+  dir('claude-kit-data', 'projects', 'ghost');
+  const ghost = dir('claude-kit-store-roots', 'ghost');
+  mount(ghost, join(dataRoot, 'projects', 'ghost'));
+  assert.throws(() => assertSafeAnchor(ghost), /configured store/, 'unregistered name');
+  const elsewhere = dir('nested', 'claude-kit-store-roots', 'proj');
+  mount(elsewhere, proj);
+  assert.throws(() => assertSafeAnchor(elsewhere), /configured store/, 'not beside the registry');
+});
+
 // --- the registry is not repo-writable (recordProject runs on repo content) ----------------
 function recordQuietly(name, repoRoot, dataRoot) {
   const lines = [];

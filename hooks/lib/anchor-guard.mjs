@@ -9,14 +9,16 @@
 //   lexists(path)                       -> true when anything, a dangling link included, sits at `path`
 //
 // The only link target allowed for `.ai` is a configured one: realpath(.ai) equals
-// realpath(<registry dataRoot>/projects/<name>) for a project the registry maps to this repo root (a plain name,
-// the folder really under realpath(dataRoot)/projects), or, for the unbounded store's own root, that store.
+// realpath(<registry dataRoot>/projects/<name>) for a project the registry maps to this repo root or whose
+// machine-local store root (store-link.mjs) this is (a plain name, the folder really under
+// realpath(dataRoot)/projects), or, for the unbounded store's own root, that store.
 // Nothing is inferred from layout. The registry is not repo-writable: hooks/lib/registry.mjs never replaces its
 // dataRoot or moves a recorded project from repo content.
 
 import { lstatSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, isAbsolute, sep } from 'node:path';
 import { readRegistry } from './registry.mjs';
+import { storeRootName } from './store-link.mjs';
 import { unboundedAiDir } from './unbounded.mjs';
 
 const DATA_PROJECTS_DIR = 'projects';
@@ -55,8 +57,9 @@ function configuredMounts(root) {
   const reg = readRegistry();
   const mounts = [];
   if (reg.dataRoot) {
+    const standsFor = storeRootName(root, reg);
     for (const [name, repo] of Object.entries(reg.projects)) {
-      const mount = sameDir(repo, root) ? projectMount(reg.dataRoot, name) : null;
+      const mount = name === standsFor || sameDir(repo, root) ? projectMount(reg.dataRoot, name) : null;
       if (mount) mounts.push(mount);
     }
   }
