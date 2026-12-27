@@ -46,7 +46,12 @@ export function inSession(row, sessionId, { claudeHome = claudeHomeDir() } = {})
   return dirsIn(join(claudeHome, 'projects')).some((project) => existsSync(join(project, sessionId, 'subagents', `agent-${row.id}.jsonl`)));
 }
 
-export function transcriptPaths(row, { claudeHome = claudeHomeDir() } = {}) {
+// True when any project holds the session's transcript or folder.
+export function hasSession(sessionId, { claudeHome = claudeHomeDir() } = {}) {
+  return dirsIn(join(claudeHome, 'projects')).some((project) => ['', '.jsonl'].some((end) => existsSync(join(project, `${sessionId}${end}`))));
+}
+
+export function transcriptPaths(row,{ claudeHome = claudeHomeDir() } = {}) {
   const paths = row && row.id ? subagentFiles(row.id, claudeHome) : [];
   if (row && row.outputFile && writtenSize(row.outputFile) > 0) paths.push(row.outputFile);
   return paths;

@@ -180,7 +180,11 @@ test('the wait keeps a pending-edit window open while a build compiles the file,
   reset();
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'ignore' });
   writeFileSync(join(slots, 'slot-1'), JSON.stringify({ pid: child.pid, host: hostname(), label: `${crate}: cargo test -p a`, cwd: crate, jobs: 4, ts: new Date().toISOString(), scope: [crate], writer: BUILDER, phase: 'compiling' }));
-  const proc = spawn(process.execPath, [STATUS, '--wait', file, '--writer', WAITER, '--poll', '100', '--timeout', '30'], { env: { ...process.env, CLAUDE_KIT_BUILD_SLOT_DIR: slots } });
+  const home = mkdtempSync(join(tmpdir(), 'ww-home-'));
+  const agents = join(home, 'projects', 'p', 'S2', 'subagents');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'agent-waiter.jsonl'), '{}\n');
+  const proc = spawn(process.execPath, [STATUS, '--wait', file, '--writer', WAITER, '--poll', '100', '--timeout', '30'], { env: { ...process.env, CLAUDE_KIT_BUILD_SLOT_DIR: slots, CLAUDE_HOME: home, CLAUDECODE: '1' } });
   let out = '';
   proc.stdout.on('data', (d) => { out += d; });
   await new Promise((r) => setTimeout(r, 600));

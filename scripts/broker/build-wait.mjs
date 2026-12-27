@@ -21,7 +21,7 @@ import { waitWindow } from './wait-limits.mjs';
 import { BATCH_CEILING_S, BATCH_IDLE_S, FREE_WINDOW_S, KIND, REFUSED_WINDOW_S, openWindow } from './write-window.mjs';
 import { closeBatchRefusals } from './batch-refusal.mjs';
 // Names the writer a `builds --wait` without --writer belongs to (KIT-T1281).
-import { namedWriter } from './writer-notes.mjs';
+import { namedWriter, unknownWriter } from './writer-notes.mjs';
 
 const EXIT = { FREE: 0, HELD: 2 };
 const HOLD_PROMISE = `For ${FREE_WINDOW_S}s no other writer's build of this crate, or of a crate that depends on it, starts; once the batch's first edit passes, the hold lasts until the batch has landed, while it spends at most ${BATCH_IDLE_S}s idle between edits (time in the hooks does not count) and never past ${BATCH_CEILING_S}s from that edit (KIT-T1408, KIT-T1425).`;
@@ -55,8 +55,9 @@ export async function runWait(argv) {
     return EXIT.HELD;
   }
   const { writer, refused } = typeof flags.writer === 'string' ? { writer: flags.writer } : namedWriter({ flag: '--wait', value: flags.wait });
-  if (refused) {
-    console.error(refused);
+  const why = refused || unknownWriter(writer);
+  if (why) {
+    console.error(why);
     return EXIT.HELD;
   }
   const { free, holders, waitedS } = await waitForBuild({ file: flags.wait, capS: capSeconds(flags), pollMs: Number(flags.poll) || DEFAULT_POLL_MS, writer });

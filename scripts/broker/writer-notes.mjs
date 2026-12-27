@@ -6,6 +6,7 @@
 
 import { readFileSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { hasSession, inSession } from '../../hooks/lib/subagent-transcript.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
 import { runtimeRoot } from '../runtime-path.mjs';
 
@@ -33,6 +34,18 @@ export function sends(command, flag, value) {
 }
 
 const refusal = (flag, why) => `builds ${flag}: ${why}, so no writer can be named. Resend with the \`export CLAUDE_KIT_BUILD_WRITER=…\` line of your start notice in front (KIT-D232).`;
+
+const ID = /^[\w-]+$/;
+
+/** '' for a writer a transcript shows (or outside an agent's shell), else why the name is refused (KIT-T2431). */
+export function unknownWriter(writer, env = process.env) {
+  if (!writer || (!env.CLAUDECODE && !env.CLAUDE_CODE_SESSION_ID)) return '';
+  const [session, agent, ...rest] = writer.split('|');
+  const options = env.CLAUDE_HOME ? { claudeHome: env.CLAUDE_HOME } : {};
+  const shaped = agent !== undefined && !rest.length && ID.test(session) && (!agent || ID.test(agent));
+  const known = shaped && (agent ? inSession({ id: agent }, session, options) : hasSession(session, options));
+  return known ? '' : `builds --wait: "${writer}" is not a known writer (no transcript of that session and agent), so no hold is opened for it. Resend without --writer, with the \`export CLAUDE_KIT_BUILD_WRITER=…\` line of your start notice in front (KIT-T2431).`;
+}
 
 export function namedWriter({ flag, value, env = process.env }) {
   if (env[WRITER_ENV]) return { writer: env[WRITER_ENV] };

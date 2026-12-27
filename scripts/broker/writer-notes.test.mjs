@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
-import { namedWriter } from './writer-notes.mjs';
+import { namedWriter, unknownWriter } from './writer-notes.mjs';
 
 const RUN = 'cargo test -p x --test y';
 
@@ -35,6 +35,18 @@ test('a note that does not match what builds was given refuses', () => {
   assert.match(run(machine([['S1|a1', 'builds --run "cargo test -p $CRATE"']])).refused, /no note of this call matches/);
   assert.match(run(machine([['S1|a1', `builds --run "${RUN} --release"`]])).refused, /no note/);
   assert.match(run(machine([['S2|a1', `builds --run "${RUN}"`]])).refused, /no note/);
+});
+
+test('a writer with no transcript of its session and agent is unknown (KIT-T2431)', () => {
+  const home = mkdtempSync(join(tmpdir(), 'wn-home-'));
+  const project = join(home, 'projects', 'p');
+  mkdirSync(join(project, 'S1', 'subagents'), { recursive: true });
+  writeFileSync(join(project, 'S1', 'subagents', 'agent-a1.jsonl'), '{}\n');
+  writeFileSync(join(project, 'S2.jsonl'), '{}\n');
+  const env = { CLAUDE_HOME: home, CLAUDECODE: '1' };
+  for (const writer of ['S1|a1', 'S1|', 'S2|', '']) assert.equal(unknownWriter(writer, env), '', writer);
+  for (const writer of ['S1|invented', 'nobody|', 'me', 'S1|a1|x', 'S2|a1', '..|']) assert.match(unknownWriter(writer, env), /is not a known writer/, writer);
+  assert.equal(unknownWriter('me', { CLAUDE_HOME: home }), '', 'control: outside an agent shell nothing is asked');
 });
 
 test('a bare word is matched whole', () => {
