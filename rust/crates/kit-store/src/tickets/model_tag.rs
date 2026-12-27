@@ -151,8 +151,14 @@ impl Definitions<'_> {
         chain
     }
 
-    /// The frontmatter of the first definition of `subagent_type`: plugin, project chain, then user.
+    /// The frontmatter of the first definition of `subagent_type`: plugin, project chain, then user. A roster holds
+    /// a row per agent and few types, so each is read once an event.
     fn frontmatter(&self, root: &str, subagent_type: &str) -> String {
+        let key = format!("{root}\0{}\0{subagent_type}", self.kit_root);
+        self.env.once("agent-definition", &key, |_| self.read_frontmatter(root, subagent_type))
+    }
+
+    fn read_frontmatter(&self, root: &str, subagent_type: &str) -> String {
         let name = jstext::trim(subagent_type.rsplit(':').next().unwrap_or(""));
         if name.is_empty() {
             return String::new();
