@@ -147,7 +147,9 @@ impl Gate<'_> {
         let shell = shell_of_tool(self.call.payload.tool_name());
         let mut parts = segments(&self.command, shell);
         let mut judged = self.command.clone();
-        if shell == "bash" && parts.ambiguity.as_ref().is_some_and(|found| found.reason == reason::QUOTE_IN_SUBSTITUTION) {
+        // A closing backtick before a quote is reported as an escape.
+        let nested = |why: &str| [reason::QUOTE_IN_SUBSTITUTION, reason::ESCAPE].contains(&why);
+        if shell == "bash" && parts.ambiguity.as_ref().is_some_and(|found| nested(found.reason)) {
             let plain = unnested(&self.command).map(|line| (segments(&line, shell), line));
             if let Some((read, line)) = plain.filter(|(read, _)| !read.ambiguous()) {
                 (parts, judged) = (read, line);

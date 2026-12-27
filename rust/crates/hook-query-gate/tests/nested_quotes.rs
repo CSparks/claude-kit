@@ -27,6 +27,8 @@ fn a_filter_of_a_commands_own_output_passes_inside_quotes() {
         r#"for r in 1 2; do R=$(builds --result $r 2>&1); echo "== $(echo "$R" | grep -aE "^run |ended" | cut -c1-260)"; done"#,
         r#"ls "$(cygpath "$(rustc --print sysroot)")/bin" | grep -i std"#,
         r#"for f in /c/none/a.txt /c/none/b.txt; do echo "$f: $(grep -c "x" "$f")"; done"#,
+        r#"echo "$(q code "x" 2>&1 | grep -c `echo "y"`)""#,
+        r#"echo "`q code "x" 2>&1 | grep -c "y"`""#,
     ] {
         assert_eq!(refusal(command), "", "{command}");
     }
@@ -44,10 +46,15 @@ fn a_search_of_files_is_refused_inside_quotes_as_outside() {
         (r#"grep -rn "$(q code "x")" src"#, "source-discovery"),
         (r#"echo "$(cd /; ls "x")"; tail -n 5 src/lib.rs"#, "one-file-search"),
         (r#"echo "$(grep -rn "BLOCK" .ai/tickets/)""#, "store-grep"),
+        (r#"echo "$(grep -rn "fn main" src `echo "x"`)""#, "source-discovery"),
+        (r#"echo "$(echo "a" `grep -rn "fn main" src`)""#, "source-discovery"),
+        (r#"echo "`grep -rn "fn main" src`""#, "source-discovery"),
+        (r#"echo "$(echo "a" `echo \`grep -rn "fn main" src\``)""#, "source-discovery"),
+        (r#"grep -rn "$(q code "x" `echo y`)" src"#, "source-discovery"),
     ] {
         let said = refusal(command);
         assert!(said.contains(id) && !said.contains("cannot be judged"), "{command}\n{said}");
     }
-    let unread = refusal(r#"grep -rn "$(q code "x" `echo y`)" src"#);
+    let unread = refusal(r#"grep -rn "$(q code "x" $'y')" src"#);
     assert!(unread.contains("cannot be judged"), "{unread}");
 }

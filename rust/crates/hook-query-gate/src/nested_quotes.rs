@@ -1,8 +1,9 @@
 //! A bash line whose double-quoted texts hold substitutions with quotes of their own, written for judging: no quote
 //! stands inside another, and the commands of every substitution follow the command that holds it. `echo "a $(b "c")"`
 //! becomes `echo "a "$(b "c")"" ; (b "c"` and a line with `)`, so each command is a segment, in the loop and folder it runs in. The line is
-//! never run. It fails closed: a construct that could end a quote or a substitution elsewhere (a heredoc, a comment, a
-//! backtick, a `case`, a `$'` string, a quote in `${}`), one left open and nesting past [`MOST_LEVELS`] give no line.
+//! never run. A backtick substitution is written as the `$(...)` it equals. It fails closed: a construct that could end a
+//! quote or a substitution elsewhere (a heredoc, a comment, a `case`, a `$'` string, a quote in `${}`), one left open and
+//! nesting past [`MOST_LEVELS`] give no line.
 
 /// Each level repeats what it holds.
 const MOST_LEVELS: usize = 5;
@@ -17,6 +18,27 @@ struct Reader<'a> {
 
 fn starts_word(before: Option<char>) -> bool {
     before.is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '('))
+}
+
+/// The text between the backtick `text` starts with and the one that closes it, its escapes undone as bash does before it
+/// runs it (`\"` too inside double quotes), and the length read. `None` when none closes it.
+fn backtick_body(text: &str, quoted: bool) -> Option<(String, usize)> {
+    let mut body = String::new();
+    let mut chars = text.char_indices().skip(1);
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '`' => return Some((body, at + 1)),
+            '\\' => {
+                let (_, escaped) = chars.next()?;
+                if !(matches!(escaped, '`' | '\\' | '$') || quoted && escaped == '"') {
+                    body.push('\\');
+                }
+                body.push(escaped);
+            }
+            _ => body.push(c),
+        }
+    }
+    None
 }
 
 impl Reader<'_> {
@@ -64,6 +86,17 @@ impl Reader<'_> {
         read
     }
 
+    /// Writes the backtick substitution that opens here as `$(...)` and gives its commands.
+    fn copy_backticks(&mut self, quoted: bool) -> Option<String> {
+        let (body, end) = backtick_body(self.rest, quoted)?;
+        let mut inner = Reader { rest: &body, before: None, out: String::new(), level: self.level + 1 };
+        (inner.level <= MOST_LEVELS).then(|| inner.commands(false)).flatten()?;
+        self.out.push_str(&format!("$({})", inner.out));
+        self.before = Some(')');
+        self.rest = &self.rest[end..];
+        Some(inner.out)
+    }
+
     /// Whether an operator stands here, not a part of a redirection.
     fn ends_command(&self, next: char) -> bool {
         let redirects = matches!(self.before, Some('>' | '<'));
@@ -100,7 +133,7 @@ impl Reader<'_> {
             }
             match next {
                 '\\' => self.copy_escaped()?,
-                '`' => return None,
+                '`' => held.push(self.copy_backticks(false)?),
                 '\'' | '"' if self.before == Some('$') => return None,
                 '\'' => {
                     let end = self.rest[1..].find('\'')?;
@@ -139,7 +172,11 @@ impl Reader<'_> {
                     return Some(());
                 }
                 '\\' => self.copy_escaped()?,
-                '`' => return None,
+                '`' => {
+                    self.out.push('"');
+                    held.push(self.copy_backticks(true)?);
+                    self.out.push('"');
+                }
                 '$' if self.rest.starts_with("$$") => self.copy(2),
                 '$' if self.rest.starts_with("${") => self.copy_parameter()?,
                 '$' if self.rest.starts_with("$(") => {
@@ -176,6 +213,9 @@ mod tests {
             (r#"echo "${x} \" $(q ')"')""#, "echo \"${x} \\\" \"$(q ')\"')\"\" ; (q ')\"'\n)"),
             (r#"echo "$$(b)" 'it "$(is"'"#, r#"echo "$$(b)" 'it "$(is"'"#),
             ("grep -E 'a|b' x", "grep -E 'a|b' x"),
+            (r#"echo "a `b "c"` d""#, "echo \"a \"$(b \"c\")\" d\" ; (b \"c\"\n)"),
+            (r"echo `a \`b \$c\``", "echo $(a $(b $c) ; (b $c\n)) ; (a $(b $c) ; (b $c\n)\n)"),
+            (r#"echo "`a \"b\"`""#, "echo \"\"$(a \"b\")\"\" ; (a \"b\"\n)"),
         ] {
             assert_eq!(unnested(line).as_deref(), Some(lifted), "{line}");
         }
@@ -190,7 +230,8 @@ mod tests {
             r#"echo "$(case x in x) echo ")";; esac)""#,
             "echo \"$(b # it's \")\"\n\")\"",
             "echo \"$(cat <<E\n)\"\nE\n)\"",
-            r#"echo "$(b `c "d"`)""#,
+            r#"echo "$(b `c "d")""#,
+            r#"echo `b "c`"#,
             r#"echo "$(b $'\'' "c")""#,
             r#"echo "${x:-"$(b)"}""#,
             r#"echo "a") "$(b "c")""#,
