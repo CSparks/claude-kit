@@ -67,7 +67,7 @@ pub(crate) fn lacking(report: &str) -> Vec<String> {
 /// asset maker only, so no other agent's stop pays for it.
 pub(crate) fn note(call: &Call, transcript: &str) {
     let session: String = field(call, "session_id").chars().filter(|c| c.is_ascii_alphanumeric() || "_-".contains(*c)).collect();
-    if !field(call, "agent_type").ends_with(ASSET_AGENT) || session.is_empty() || waiting_turn(transcript) {
+    if !field(call, "agent_type").ends_with(ASSET_AGENT) || session.is_empty() || waiting_turn(transcript, &call.env) {
         return;
     }
     let found = lacking(&agent_report(transcript));

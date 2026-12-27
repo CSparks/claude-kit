@@ -17,8 +17,8 @@ use crate::context::read_ladder;
 /// An in-flight row older than this is treated as abandoned, unless its agent still writes.
 pub const LIVE_ROW_WINDOW_MS: i64 = 2 * 60 * 60 * 1000;
 
-/// The collapsed roster with agents that died without a stop reconciled to killed or stale.
-fn read_reconciled(root: &str, clock: Clock, env: &Env, kit_root: &str) -> Vec<Row> {
+/// The collapsed roster with agents that died without a stop reconciled to killed or stale, each verdict written.
+pub fn read_reconciled(root: &str, clock: Clock, env: &Env, kit_root: &str) -> Vec<Row> {
     let ladder = read_ladder(env, kit_root);
     let home = claude_home(env);
     let holders = Holders { dir: holders_dir(env) };

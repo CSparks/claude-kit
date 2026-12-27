@@ -6,13 +6,13 @@ use std::fs;
 use std::io::Write;
 
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
+use kit_base::{jstext, Env};
 use kit_store::dispatch::dispatch_outcomes::family_of;
 use kit_store::tickets::agent_roster::Row;
 use kit_store::tickets::js_text::{date_parse, iso_string};
+use kit_store::transcript::whole_rows;
 use serde_json::{Number, Value};
 
-const MAX_TRANSCRIPT_BYTES: u64 = 64 * 1024 * 1024;
 const OUTCOMES_REL: &str = ".ai/dispatch-outcomes.jsonl";
 const FAILED_STATUS: [&str; 5] = ["fail", "error", "cancel", "abort", "timeout"];
 
@@ -47,36 +47,29 @@ fn usage_total(usage: &Value) -> f64 {
 }
 
 /// The outcome a subagent's transcript shows; empty when it cannot be read.
-pub fn from_transcript(path: &str) -> Row {
+pub fn from_transcript(path: &str, env: &Env) -> Row {
     let mut out = Row::new();
-    if path.is_empty() || !fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_TRANSCRIPT_BYTES) {
-        return out;
-    }
-    let Ok(bytes) = fs::read(path) else { return out };
+    let Some(rows) = whole_rows(path, env) else { return out };
     // Message ids in the order first seen; a later row of one message replaces its usage.
     let mut turns: Vec<(String, Value)> = Vec::new();
     let mut at: std::collections::HashMap<String, usize> = Default::default();
     let mut tools: HashSet<String> = HashSet::new();
     let (mut first, mut last) = (i64::MAX, i64::MIN);
     let mut model = String::new();
-    for line in String::from_utf8_lossy(&bytes).split('\n') {
-        if jstext::trim(line).is_empty() {
-            continue;
-        }
-        let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
-        if let Some(time) = row.get("timestamp").and_then(Value::as_str).and_then(date_parse) {
+    for row in rows.iter() {
+        if let Some(time) = row.timestamp().and_then(date_parse) {
             first = first.min(time);
             last = last.max(time);
         }
-        if row.get("type").and_then(Value::as_str) != Some("assistant") {
+        if row.kind() != Some("assistant") {
             continue;
         }
-        let Some(message) = row.get("message") else { continue };
+        let Some(message) = &row.message else { continue };
         if let Some(named) = message.get("model").and_then(Value::as_str).filter(|m| !m.is_empty() && !m.starts_with('<')) {
             model = named.to_string();
         }
         if let Some(usage) = message.get("usage").filter(|u| u.is_object()) {
-            let id = jstext::to_json(message.get("id").filter(|v| v.as_str() != Some("")).or_else(|| row.get("uuid")).unwrap_or(&Value::Null));
+            let id = jstext::to_json(message.get("id").filter(|v| v.as_str() != Some("")).or(row.uuid.as_ref()).unwrap_or(&Value::Null));
             match at.get(&id) {
                 Some(&index) => turns[index].1 = usage.clone(),
                 None => {

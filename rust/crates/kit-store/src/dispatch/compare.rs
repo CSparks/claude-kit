@@ -159,7 +159,7 @@ fn the_pure_answers_match_the_javascript() {
     cases.add("planBlock", json!([[{ "id": "i", "age": "1d", "title": "t".repeat(120) }], { "pending": 3 }]), ruling_messages::plan_block(&[ruling], "", 3));
 
     let file = transcript(&dir);
-    cases.add("contextBreakdown", json!([file]), breakdown_value(context_breakdown(&file, &keep)));
+    cases.add("contextBreakdown", json!([file]), breakdown_value(context_breakdown(&file, &env, &keep)));
     // The Rust writes the cache; the JavaScript reads it back.
     cases.add("wasteOf", json!([file]), breakdown_value(waste_of(&file, &env, &keep)));
     for (id, adjacent) in [(None, false), (Some("3"), true), (Some("2"), false)] {

@@ -32,7 +32,7 @@ impl Check for BlocksHitCheck {
             return Ok(Answer::pass());
         }
         asset_handback::note(call, file);
-        let blocks = kit_blocks(file);
+        let blocks = kit_blocks(file, &call.env);
         if blocks.is_empty() {
             return Ok(Answer::pass());
         }
@@ -46,7 +46,7 @@ impl Check for BlocksHitCheck {
             }
             return Ok(Answer::pass());
         }
-        if waiting_turn(file) {
+        if waiting_turn(file, &call.env) {
             return Ok(Answer::pass());
         }
         let mut lines = vec![String::new(), format!("Your run hit {} kit hook block(s) and your report has no `Blocks hit:` line (KIT-T1884):", blocks.len())];

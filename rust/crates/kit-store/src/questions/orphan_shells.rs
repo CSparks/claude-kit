@@ -18,6 +18,7 @@ use super::js;
 use crate::exclusions::{exclude_footer, path_excluded};
 use crate::js::pattern;
 use crate::subagent_transcript::{checked_output, claude_home};
+use crate::transcript::whole_text;
 
 pub const CHECK_ID: &str = "orphan-shells";
 pub const ORPHAN_AGE_MIN: i64 = 30;
@@ -232,10 +233,9 @@ impl ShellCommands {
 const REPORT_MARKS: [&str; 2] = ["backgroundTaskId", "ID:"];
 
 /// Task id to command for every background shell the transcript started.
-pub fn shell_commands(transcript_path: &str) -> HashMap<String, String> {
+pub fn shell_commands(transcript_path: &str, env: &Env) -> HashMap<String, String> {
     let mut found = ShellCommands::default();
-    let bytes = fs::read(transcript_path).unwrap_or_default();
-    let text = String::from_utf8_lossy(&bytes);
+    let Some(text) = whole_text(transcript_path, env) else { return found.by_task };
     let parse = |line: &str| serde_json::from_str::<Value>(line).ok();
     // Only a result that names a task id, and the call it answers, can add one: parsing every line costs the hooks that
     // ask at each stop more than their whole time budget.
@@ -287,7 +287,7 @@ fn field<'a>(payload: &'a Value, key: &str) -> Option<&'a str> {
 /// Orphan shells the subagent behind a SubagentStop payload started and never closed.
 pub fn subagent_orphans(payload: &Value, root: &str, now_ms: i64, env: &Env) -> Vec<Orphan> {
     let named = field(payload, "agent_transcript_path").or_else(|| field(payload, "agentTranscriptPath")).unwrap_or("");
-    let commands = checked_output(named, &claude_home(env)).map(shell_commands).unwrap_or_default();
+    let commands = checked_output(named, &claude_home(env)).map(|path| shell_commands(path, env)).unwrap_or_default();
     if commands.is_empty() {
         return Vec::new();
     }

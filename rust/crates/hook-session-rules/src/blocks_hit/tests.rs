@@ -83,6 +83,9 @@ const REPORTS: [&str; 9] = [
 fn the_cases_of_the_javascript_test_hold() {
     let dir = TempDir::new("blocks-hit");
     let files = transcripts(&dir);
+    let env = Env::from_process();
+    let kit_blocks = |file: &str| kit_blocks(file, &env);
+    let waiting_turn = |file: &str| waiting_turn(file, &env);
     let blocks = kit_blocks(&files[0]);
     assert_eq!((blocks.len(), blocks[0].check.as_str()), (1, "one-file-search"));
     assert!(blocks[0].line.starts_with("BLOCKED: a line-range read"));
@@ -99,12 +102,13 @@ fn the_cases_of_the_javascript_test_hold() {
 fn every_reader_answers_as_the_javascript_does() {
     let dir = TempDir::new("blocks-hit-parity");
     let files = transcripts(&dir);
+    let env = Env::from_process();
     let checks = ["one-file-search", "store-write", "one-file-search", "a"].map(str::to_string);
     let ours: Vec<Value> = files
         .iter()
         .map(|f| {
-            let blocks: Vec<Value> = kit_blocks(f).into_iter().map(|b| json!({ "check": b.check, "line": b.line })).collect();
-            json!([blocks, agent_report(f), agent_reports(f), waiting_turn(f)])
+            let blocks: Vec<Value> = kit_blocks(f, &env).into_iter().map(|b| json!({ "check": b.check, "line": b.line })).collect();
+            json!([blocks, agent_report(f), agent_reports(f), waiting_turn(f, &env)])
         })
         .chain(REPORTS.iter().map(|r| json!([names_blocks(r), strict_checks(r, &checks), check_id_of(r, "unnamed")])))
         .collect();

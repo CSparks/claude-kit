@@ -79,6 +79,33 @@ fn a_restart_or_a_second_delivery_neither_loses_nor_doubles_an_agent() {
     assert_eq!(roster(&repo), (vec!["agent-toolu_9".to_string()], vec!["a1".to_string()]), "a late dispatch row never reopens a stopped agent");
 }
 
+/// Another agent whose transcript fell silent without a stop is closed too, and one still at work is left.
+#[test]
+fn a_stop_records_what_the_agent_cost_and_closes_the_dead_ones() {
+    let repo = adopted_repo("roster-stop");
+    let two_hours_ago = "2026-01-02T01:04:05.678Z";
+    let rows = ["a1", "dead1", "busy1"].map(|id| json!({ "ts": two_hours_ago, "id": id, "status": "in-flight", "model": "opus", "tickets": ["KIT-T1"] }).to_string());
+    repo.write("repo/.ai/agents.jsonl", &format!("{}\n", rows.join("\n")));
+    let transcript = |id: &str, minutes_silent: u64| {
+        let said = json!({ "type": "assistant", "timestamp": two_hours_ago, "message": { "id": "m1", "model": "claude-opus-5-6", "usage": { "input_tokens": 7, "output_tokens": 5 }, "content": [{ "type": "tool_use", "id": "t1", "name": "Bash", "input": { "command": "ls" } }] } });
+        let file = repo.write(&format!("home/projects/p/s1/subagents/agent-{id}.jsonl"), &format!("{said}\n"));
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis(hook_core::testing::TEST_NOW_MS as u64) - std::time::Duration::from_secs(minutes_silent * 60);
+        std::fs::File::options().write(true).open(&file).and_then(|open| open.set_modified(at)).expect("the time is set");
+        file
+    };
+    transcript("dead1", 90);
+    transcript("busy1", 1);
+    run(&repo, json!({ "hook_event_name": "SubagentStop", "agent_id": "a1", "agent_transcript_path": transcript("a1", 0) }));
+
+    let rows = read_agents(&repo.path("repo"), AGENT_ROSTER_TAIL, None);
+    let row = |id: &str| rows.iter().find(|row| row["id"] == id).unwrap_or_else(|| panic!("no row of {id}"));
+    assert_eq!((&row("dead1")["status"], &row("busy1")["status"]), (&json!("stale"), &json!("in-flight")));
+    let ended = row("a1");
+    assert_eq!((&ended["status"], &ended["tokens"], &ended["toolCalls"], &ended["model"]), (&json!("done"), &json!(12), &json!(1), &json!("opus")));
+    let ledger = std::fs::read_to_string(repo.path("repo/.ai/dispatch-outcomes.jsonl")).expect("a ledger");
+    assert!(ledger.contains("\"tickets\":[\"KIT-T1\"]") && ledger.lines().count() == 1, "{ledger}");
+}
+
 #[test]
 fn an_ordinary_launch_starts_no_program() {
     let repo = adopted_repo("roster-cost");

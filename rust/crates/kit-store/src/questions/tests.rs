@@ -366,7 +366,7 @@ fn reaper_state_shells_and_scratch_copies_on_a_fixture() {
     let use_line = json!({ "message": { "content": [{ "type": "tool_use", "name": "Bash", "id": "u1", "input": { "command": "make" } }] } });
     let result = json!({ "message": { "content": [{ "type": "tool_result", "tool_use_id": "u1", "content": "moved to the background (ID: bzz1234)" }] } });
     fs::write(&transcript, format!("{use_line}\nnot json\n{result}\n")).expect("a transcript");
-    assert_eq!(orphan_shells::shell_commands(&path(&transcript)), HashMap::from([("bzz1234".to_string(), "make".to_string())]));
+    assert_eq!(orphan_shells::shell_commands(&path(&transcript), &env), HashMap::from([("bzz1234".to_string(), "make".to_string())]));
 
     let scratch = dir.join("scratch");
     for name in [".kit-verify-ab12-1", ".kit-verify-ab12-2", "kept"] {

@@ -85,7 +85,7 @@ pub fn waste_of(path: &str, env: &Env, collapse: Collapse) -> Option<Breakdown> 
             return Some(found);
         }
     }
-    let result = context_breakdown(path, collapse)?;
+    let result = context_breakdown(path, env, collapse)?;
     if let Some((key, file)) = entry {
         let value = object([("key", key.into()), ("result", result.to_value())]);
         // The cache is best effort.

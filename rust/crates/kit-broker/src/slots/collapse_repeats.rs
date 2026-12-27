@@ -61,18 +61,20 @@ pub fn collapse_repeats(lines: &[&str], min: usize) -> Vec<String> {
     }
     let mut out = Vec::new();
     let mut run: Vec<&str> = Vec::new();
+    let mut run_key = None;
     for &line in lines {
-        let foldable = !jstext::trim(line).is_empty() && !is_signal(line);
-        if foldable && !run.is_empty() && normalize_key(run[0]) == normalize_key(line) {
+        let key = (!jstext::trim(line).is_empty() && !is_signal(line)).then(|| normalize_key(line));
+        if key.is_some() && run_key == key {
             run.push(line);
             continue;
         }
         close(&mut out, &mut run, min);
-        if foldable {
+        if key.is_some() {
             run.push(line);
         } else {
             out.push(line.to_string());
         }
+        run_key = key;
     }
     close(&mut out, &mut run, min);
     out

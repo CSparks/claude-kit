@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_dispatch_rules::dispatch_worker::worker_paths;
-use hook_dispatch_rules::live_roster::live_roster_rows;
+use hook_dispatch_rules::live_roster::read_reconciled;
 use hook_session_rules::blocks_hit::waiting_turn;
 use hook_session_rules::reap_notes;
 use kit_base::ids::ID_CITE_SRC;
@@ -30,7 +30,7 @@ use kit_store::frameworks::dispatch_readonly::declared_read_only;
 use kit_store::questions::agent_format::agent_ref;
 use kit_store::questions::dispatch_target::dispatch_target_root;
 use kit_store::questions::orphan_shells::{orphan_lines, subagent_orphans};
-use kit_store::tickets::agent_roster::{append_row, ending_row, read_agents, updated_row, Row, AGENT_ROSTER_TAIL};
+use kit_store::tickets::agent_roster::{append_row, ending_row, updated_row, Row};
 use kit_store::tickets::dispatch_ladder::Ladder;
 use kit_store::tickets::model_tag::{is_known_model, strip_model_tag, Definitions};
 use regex::Regex;
@@ -236,10 +236,8 @@ impl Roster<'_> {
         self.holders().release_agent(id);
         let scope = first_string(&[(payload, "agent_type"), (payload, "agentType")]);
         let transcript = first_string(&[(payload, "agent_transcript_path"), (payload, "agentTranscriptPath")]);
-        let outcome = outcome::from_transcript(transcript);
-        // Asking for the live rows writes the verdict on each agent that died without a stop.
-        live_roster_rows(self.root, call.clock, &call.env, &call.kit_root);
-        let rows = read_agents(self.root, AGENT_ROSTER_TAIL, None);
+        let outcome = outcome::from_transcript(transcript, &call.env);
+        let rows = read_reconciled(self.root, call.clock, &call.env, &call.kit_root);
         let roster = rows.into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(id)).unwrap_or_default();
         let mut answer = Answer::pass();
         let mut seen = roster.clone();
@@ -271,7 +269,7 @@ impl Roster<'_> {
     /// start where they still run. None is ended. A stop that only waits for the agent's own running shell is no end.
     fn report_orphans(&self, mut answer: Answer, id: &str, row: &Row, transcript: &str) -> Answer {
         let call = self.call;
-        if waiting_turn(transcript) {
+        if waiting_turn(transcript, &call.env) {
             return answer;
         }
         let orphans = subagent_orphans(call.payload.value(), self.root, call.clock.now_ms, &call.env);

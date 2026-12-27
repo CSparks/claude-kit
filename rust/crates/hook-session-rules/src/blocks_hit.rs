@@ -3,9 +3,10 @@
 
 use std::sync::LazyLock;
 
-use kit_base::jstext;
+use kit_base::{jstext, Env};
 use kit_store::questions::orphan_shells::shell_commands;
 use kit_store::transcript::refusal::{is_refusal, names_block, result_text};
+use kit_store::transcript::whole_text;
 use regex::Regex;
 use serde_json::Value;
 
@@ -34,14 +35,13 @@ pub struct Block {
 }
 
 /// The rows whose line holds one of `words`.
-fn rows_with(words: &[&str], transcript: &str) -> Vec<Value> {
-    let Ok(bytes) = std::fs::read(transcript) else { return Vec::new() };
-    let text = String::from_utf8_lossy(&bytes);
+fn rows_with(words: &[&str], text: &str) -> Vec<Value> {
     text.split('\n').filter(|line| words.iter().any(|word| line.contains(word))).filter_map(|line| kit_base::jsjson::parse(line).ok()).collect()
 }
 
 fn rows(transcript: &str) -> Vec<Value> {
-    rows_with(&[""], transcript)
+    let Ok(bytes) = std::fs::read(transcript) else { return Vec::new() };
+    rows_with(&[""], &String::from_utf8_lossy(&bytes))
 }
 
 fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -70,8 +70,9 @@ fn spoken(block: &Value) -> Option<&str> {
 }
 
 /// Each kit hook refusal in the agent's transcript, oldest first.
-pub fn kit_blocks(transcript: &str) -> Vec<Block> {
-    rows_with(&["hook error", "tool_use_error"], transcript)
+pub fn kit_blocks(transcript: &str, env: &Env) -> Vec<Block> {
+    let Some(text) = whole_text(transcript, env) else { return Vec::new() };
+    rows_with(&["hook error", "tool_use_error"], &text)
         .iter()
         .flat_map(|row| content_of(row).iter().filter(move |block| text_of(block, "type") == "tool_result" && is_refusal(row, block)))
         .map(result_text)
@@ -123,13 +124,14 @@ fn user_text(row: &Value) -> String {
 
 /// The stop ends a turn that only waits: the hand-back contract stands, no hand-back yet, and a background shell the
 /// agent started has no finish notice.
-pub fn waiting_turn(transcript: &str) -> bool {
-    let all = rows_with(&[HANDBACK_TOOL, FINISH_NOTICE_NAME], transcript);
+pub fn waiting_turn(transcript: &str, env: &Env) -> bool {
+    let Some(text) = whole_text(transcript, env) else { return false };
+    let all = rows_with(&[HANDBACK_TOOL, FINISH_NOTICE_NAME], &text);
     if !of_type(&all, "user").any(|row| user_text(row).contains(HANDBACK_TOOL)) || of_type(&all, "assistant").flat_map(content_of).any(is_handback) {
         return false;
     }
     let notices = of_type(&all, "user").map(user_text).filter(|text| text.contains(FINISH_NOTICE)).collect::<Vec<_>>().join("\n");
-    shell_commands(transcript).keys().any(|id| !notices.contains(&format!("<task-id>{id}</task-id>")))
+    shell_commands(transcript, env).keys().any(|id| !notices.contains(&format!("<task-id>{id}</task-id>")))
 }
 
 /// The report carries a `Blocks hit:` line.

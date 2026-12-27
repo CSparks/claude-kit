@@ -1,15 +1,15 @@
 //! What an agent's context is made of, and how much of it is waste (hooks/lib/context-breakdown.mjs).
 //! Sizes are estimates; shares are relative to the transcript's own estimated total.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::fs;
 
-use kit_base::jstext;
+use kit_base::{jstext, Env};
 use serde_json::Value;
 
 use super::{js_string, len16, slice16, string_or_empty, truthy};
+use crate::transcript::whole_rows;
 
-const MAX_TRANSCRIPT_BYTES: u64 = 64 * 1024 * 1024;
 const CHARS_PER_TOKEN: u64 = 4;
 const TOP_RESULTS: usize = 5;
 const BULK_MIN_TOKENS: u64 = 2000;
@@ -83,12 +83,12 @@ fn tokens_of(text: &str) -> u64 {
     (len16(text) as u64).div_ceil(CHARS_PER_TOKEN)
 }
 
-fn blocks_of(content: Option<&Value>) -> Vec<Value> {
+fn blocks_of(content: Option<&Value>) -> Vec<Cow<'_, Value>> {
     match content {
-        Some(Value::Array(items)) => items.clone(),
+        Some(Value::Array(items)) => items.iter().map(Cow::Borrowed).collect(),
         other => {
             let text = other.filter(|v| !v.is_null()).map(js_string).unwrap_or_default();
-            vec![serde_json::json!({ "type": "text", "text": text })]
+            vec![Cow::Owned(serde_json::json!({ "type": "text", "text": text }))]
         }
     }
 }
@@ -107,7 +107,7 @@ fn text_of(content: Option<&Value>) -> String {
         Value::String(s) => s.clone(),
         _ => said(b, &["text"]).unwrap_or_else(|| if kind(b) == Some("image") { String::new() } else { jstext::to_json(b) }),
     };
-    blocks_of(content).iter().map(part).collect::<Vec<_>>().join("\n")
+    blocks_of(content).iter().map(|block| part(block)).collect::<Vec<_>>().join("\n")
 }
 
 fn clip(text: &str) -> String {
@@ -153,15 +153,6 @@ fn classify(call: Option<&Value>, seen: &mut HashSet<String>) -> (&'static str, 
     }
 }
 
-fn parse(path: &str) -> Option<Vec<Value>> {
-    if fs::metadata(path).ok()?.len() > MAX_TRANSCRIPT_BYTES {
-        return Some(Vec::new());
-    }
-    let bytes = fs::read(path).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
-    Some(text.split('\n').filter(|l| !jstext::trim(l).is_empty()).filter_map(|l| serde_json::from_str(l).ok()).collect())
-}
-
 /// Bulk output, and the repeated lines inside any result, are the avoidable tokens.
 fn avoidable_of(results: &[TopResult]) -> Vec<Avoidable> {
     let bulk = results
@@ -185,15 +176,16 @@ fn add(shares: &mut Vec<(String, u64)>, source: &str, tokens: u64) {
 }
 
 /// The composition of a transcript JSONL, None when it is unreadable or empty.
-pub fn context_breakdown(path: &str, collapse: Collapse) -> Option<Breakdown> {
+pub fn context_breakdown(path: &str, env: &Env, collapse: Collapse) -> Option<Breakdown> {
+    let rows = whole_rows(path, env)?;
     let mut shares = Vec::new();
     let mut results: Vec<TopResult> = Vec::new();
-    let mut calls: HashMap<String, Value> = HashMap::new();
+    let mut calls: HashMap<String, Cow<Value>> = HashMap::new();
     let mut seen = HashSet::new();
-    for row in parse(path)? {
+    for row in rows.iter() {
         // A JSON `null` line carries no message.
-        let Some(msg) = row.get("message").filter(|m| truthy(Some(m))) else { continue };
-        let assistant = kind(&row) == Some("assistant");
+        let Some(msg) = row.message.as_ref().filter(|m| truthy(Some(m))) else { continue };
+        let assistant = row.kind() == Some("assistant");
         for block in blocks_of(msg.get("content")) {
             if block.is_null() {
                 return None;
@@ -208,7 +200,7 @@ pub fn context_breakdown(path: &str, collapse: Collapse) -> Option<Breakdown> {
                 }
             } else if kind(&block) == Some("tool_result") {
                 let id = block.get("tool_use_id").map(js_string).unwrap_or_default();
-                let (source, label) = classify(calls.get(&id), &mut seen);
+                let (source, label) = classify(calls.get(&id).map(Cow::as_ref), &mut seen);
                 let text = text_of(block.get("content"));
                 let tokens = tokens_of(&text);
                 let lines: Vec<&str> = text.split('\n').collect();
@@ -217,7 +209,7 @@ pub fn context_breakdown(path: &str, collapse: Collapse) -> Option<Breakdown> {
                 add(&mut shares, REPEAT, repeated);
                 results.push(TopResult { label, tokens, repeated, source: source.to_string() });
             } else {
-                let text = match &block {
+                let text = match block.as_ref() {
                     Value::String(s) => s.clone(),
                     _ => said(&block, &["text"]).unwrap_or_default(),
                 };
