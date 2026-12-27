@@ -35,7 +35,10 @@ try {
   ok('and the accepted form, which the gate passes', !!accepted && proseAsks(accepted).length === 0, accepted);
   const label = /a bold label on its own line, "([^"]+)", is one/.exec(line)?.[1];
   ok('it names a bold section label as a heading, with an example the reply gate refuses (KIT-T2242)', !!label && closingProblems(`Done.\n${label}\nText.`, '').length > 0, line);
-  ok('the next prompt of the session carries it again', context(prompt(repo, 'and now?')) === line);
+  const [opener, plain] = /one that opens a list, "([^"]+)" over its bullets: open the list with a plain sentence, "([^"]+)"/.exec(line)?.slice(1) || [];
+  const listed = (first) => closingProblems(`Done.\n\n${first}\n- the hall\n- the pits`, '');
+  ok('it names a bold label that opens a list, refused by the reply gate, and the plain sentence that passes (KIT-T2439)', !!opener && listed(opener).length > 0 && !!plain && listed(plain).length === 0, line);
+  ok('the next prompt of the session carries it again',context(prompt(repo, 'and now?')) === line);
   ok('a task notification carries it too, whatever words it holds: the reply after it is judged the same', context(prompt(repo, '<task-notification>report on the run in detail</task-notification>')) === line);
   ok('a reply he asked to expand is exempt', context(prompt(repo, 'walk me through it')) === '');
   ok('a slash command turn is exempt', context(prompt(repo, '/standup')) === '');
