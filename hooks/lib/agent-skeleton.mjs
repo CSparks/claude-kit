@@ -21,6 +21,7 @@ import { UI_CHECK } from '../dispatch-ui.mjs';
 import { SEEDS_CHECK, MIN_SEEDS } from '../dispatch-seeds.mjs';
 import { TESTS_CHECK } from '../dispatch-tests.mjs';
 import { BRIEF_CHECK } from '../dispatch-brief.mjs';
+import { FIXED_LOOK_CHECK } from '../dispatch-fixed-look.mjs';
 import { PRIOR_WORK_CHECK } from '../dispatch-prior-work.mjs';
 import { RULINGS_CHECK } from '../dispatch-rulings.mjs';
 import { FRAMEWORK_CHECK } from '../dispatch-framework.mjs';
@@ -48,6 +49,7 @@ const CHECK_LINES = {
   [PRIOR_WORK_CHECK]: () => tags('priorWorkChecked'),
   [RULINGS_CHECK]: () => tags('rulingsChecked'),
   [FRAMEWORK_CHECK]: () => tags('frameworkChecked'),
+  [FIXED_LOOK_CHECK]: () => ['name each decision the message lists, what look it fixes, and that the agent keeps it'],
   [HANDOFF_CHECK]: () => ['resume the flagged agent once with [write-handoff] first', `or ${TOKENS.handoffWaived.form}`],
 };
 

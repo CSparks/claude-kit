@@ -110,6 +110,27 @@ pub fn closed_paths(root: &str) -> Vec<String> {
     block.map_or_else(Vec::new, |block| item.captures_iter(&block[1]).map(|c| bare(&c[1])).filter(|s| !s.is_empty()).collect())
 }
 
+/// The files or folders that draw a part whose look the decision `id` fixes.
+pub struct FixedLook {
+    pub id: String,
+    pub paths: Vec<String>,
+}
+
+/// `fixed_looks` (hooks/lib/config.mjs): a block of `- <decision id>: path, path`, relative to the repo root.
+pub fn fixed_looks(root: &str) -> Vec<FixedLook> {
+    let Some(text) = read_ai(root, "config.yml") else {
+        return Vec::new();
+    };
+    let text = text.replace('\r', "");
+    let block = pattern!(r"(?m)^fixed_looks:[ \t]*(?:#.*)?\n((?:[ \t]*(?:-[ \t].*|#.*)(?:\n|$))*)").captures(&text);
+    let item = pattern!(r"(?m)^[ \t]*-[ \t]+([A-Z]+-D[0-9]+):[ \t]+([^#\n]+)");
+    let look = |c: regex::Captures| FixedLook {
+        id: c[1].to_string(),
+        paths: c[2].split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect(),
+    };
+    block.map_or_else(Vec::new, |block| item.captures_iter(&block[1]).map(look).collect())
+}
+
 /// `replace(/^["']|["']$/g, '')`: at most one quote from each end.
 pub(crate) fn unquote(text: &str) -> &str {
     let text = text.strip_prefix(['"', '\'']).unwrap_or(text);

@@ -72,6 +72,29 @@ fn the_earlier_work_check() {
     ]);
 }
 
+/// The project declares the ground's look fixed by one decision.
+fn ground_look(side: &Side) {
+    side.write("repo/.ai/config.yml", "ids:\n  key: \"KIT\"\nfixed_looks:\n  # the ground\n  - KIT-D010: src/ground, src/roads.rs   # stepped\nother: 1\n");
+}
+
+#[test]
+fn the_fixed_look_check() {
+    let brief = |paths: &str| call(&format!("{CLEAN} [paths: {paths}]"));
+    let refused: &[&str] = &["fixed-look", "KIT-D010", "src/roads.rs"];
+    check(vec![
+        case("a declared file", brief("src/a.rs, src/roads.rs"), refused, &[]).on(ground_look),
+        case("a file in a declared folder", brief("src/ground/hill.rs"), &["fixed-look"], &[]).on(ground_look),
+        case("a folder that holds one", brief("src"), &["fixed-look"], &[]).on(ground_look),
+        case("a longer id", with(brief("src/roads.rs"), "prompt", json!(format!("{CLEAN} [paths: src/roads.rs] KIT-D0101"))), &["fixed-look"], &[]).on(ground_look),
+        case("the ruling named", with(brief("src/roads.rs"), "prompt", json!(format!("{CLEAN} [paths: src/roads.rs] The stepped ground stays (KIT-D010)."))), &[], &["fixed-look"]).on(ground_look),
+        case("other files", brief("src/a.rs, src/ground_test.rs"), &[], &["fixed-look"]).on(ground_look),
+        case("unknown files", brief("*"), &[], &["fixed-look"]).on(ground_look),
+        case("no paths", call(CLEAN), &[], &["fixed-look"]).on(ground_look),
+        case("a reader", call(&format!("{CLEAN} [read-only: a survey] [paths: src/roads.rs]")), &[], &["fixed-look"]).on(ground_look),
+        case("nothing declared", brief("src/roads.rs"), &[], &["fixed-look"]),
+    ]);
+}
+
 fn second_writer(side: &Side) {
     let row = json!({ "id": "aaaa1111", "status": "in-flight", "scope": "general-purpose", "task": "laps", "firstSeen": iso_now(), "ts": iso_now(), "paths": ["src/a.rs"] });
     side.write("repo/.ai/agents.jsonl", &format!("{row}\n"));

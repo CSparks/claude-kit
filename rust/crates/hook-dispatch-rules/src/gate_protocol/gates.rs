@@ -26,6 +26,7 @@ use crate::dispatch_holder::HOLDER_CHECK;
 use crate::dispatch_label::{LABEL_CHECK, LABEL_REQUIREMENTS};
 use crate::dispatch_lessons::LESSONS_CHECK;
 use crate::dispatch_path_restore::PATH_RESTORE_CHECK;
+use crate::dispatch_fixed_look::FIXED_LOOK_CHECK;
 use crate::dispatch_prior_work::PRIOR_WORK_CHECK;
 use crate::dispatch_readonly_orders::READONLY_ORDERS_CHECK;
 use crate::dispatch_rulings::RULINGS_CHECK;
@@ -129,6 +130,7 @@ fn agent_gate() -> Gate {
         check(RULINGS_CHECK, &["a design or plan brief (job plan, or an analyst or researcher briefed with design words) cites the inbox search for maintainer rulings while the inbox holds un-triaged notes"], &[&RULINGS_CHECKED]),
         check(FRAMEWORK_CHECK, &["in a repo that uses a framework with a crate index (rapid-game: docs/CRATES.md), a plan or design brief, and a brief for a job that writes code (a read-only brief is exempt) whose text mentions kerb, curb, edge, border, marking, stripe, path, road, junction, surface, ground or mesh, names the indexed crates it read for each mechanism it proposes (at least one crate that exists in the index; find it with q code <word> --path rapid-game/docs/CRATES.md -i), or says none apply and why (KIT-T1716)"], &[&FRAMEWORK_CHECKED]),
         check(DECISIONS_CHECK, &["a plan or design brief, and every analyst-max or perf-tuner brief, is matched against the recorded decisions (the project store and each framework store): the brief's central words (the most frequent, rarest stems, tags cut) are compared with each decision's title, and a decision with 4+ title words among them must be named by id in the brief or in a [rulings-checked: ...] tag, with what it is in plain words (at most 3 are listed per dispatch); the block lists each decision (id, title, the words); \"none apply\" clears no decision it does not name (KIT-T1458)"], &[&RULINGS_CHECKED]),
+        check(FIXED_LOOK_CHECK, &["in a project whose .ai/config.yml lists fixed_looks (`- <decision id>: path, path`), a writer brief whose [paths:] touch a listed file names that decision, says what the fixed look is and that the agent keeps it (KIT-D237)"], &[]),
         check(HANDOFF_CHECK, &["a dispatch that replaces an agent flagged for waste waits until that agent wrote its Handoff block in the ticket Notes"], &[&HANDOFF_WAIVED, &WRITE_HANDOFF]),
         check("clean-room", &["no dispatch is refused: a brief for clean-room work carries the tag, and clean-room-gate then holds that agent to it at every Bash, PowerShell, Read and Grep call (KIT-T2444)"], &[&CLEAN_ROOM]),
     ];

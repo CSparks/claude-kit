@@ -69,6 +69,20 @@ export function closedPaths(root) {
   }
 }
 
+// fixed_looks from a repo's .ai/config.yml: a `- <decision id>: path, path` block naming the files or folders that draw a
+// part whose look that decision fixes, as [{ id, paths }].
+export function fixedLooks(root) {
+  try {
+    const text = readFileSync(join(root, '.ai', 'config.yml'), 'utf8').replace(/\r/g, '');
+    const block = text.match(/^fixed_looks:[ \t]*(?:#.*)?\n((?:[ \t]*(?:-[ \t].*|#.*)(?:\n|$))*)/m);
+    if (!block) return [];
+    return [...block[1].matchAll(/^[ \t]*-[ \t]+([A-Z]+-D[0-9]+):[ \t]+([^#\n]+)/gm)]
+      .map((m) => ({ id: m[1], paths: m[2].split(',').map((p) => p.trim()).filter(Boolean) }));
+  } catch {
+    return [];
+  }
+}
+
 // watch_repos from a repo's .ai/config.yml (paths relative to the repo root) — extra repos
 // (e.g. a backport target) whose working-tree state a resume should also surface.
 export function watchRepos(root) {

@@ -7,7 +7,7 @@ use hook_dispatch_rules::dispatch_difficulty::{difficulty_check, DIFFICULTY_CHEC
 use hook_dispatch_rules::gate_protocol::COLD_BUILD_CHECK;
 use hook_dispatch_rules::{
     dispatch_background_run as background, dispatch_brief as brief, dispatch_conformance as conformance, dispatch_decisions as decisions,
-    dispatch_escalation as escalation, dispatch_framework as framework, dispatch_lessons as lessons, dispatch_path_restore as restore,
+    dispatch_escalation as escalation, dispatch_fixed_look as fixed_look, dispatch_framework as framework, dispatch_lessons as lessons, dispatch_path_restore as restore,
     dispatch_prior_work as prior, dispatch_readonly_orders as orders, dispatch_rulings as rulings, dispatch_seeds as seeds,
     dispatch_tests as tests, dispatch_tree_project as tree_project, dispatch_ui as ui,
 };
@@ -235,6 +235,7 @@ pub(crate) fn all(facts: &Facts, report: &mut Report) -> Vec<String> {
         rulings_check(facts, report),
         gated(framework::FRAMEWORK_CHECK, &|footer| framework::framework_block(dispatch, footer)),
         decisions_check(facts, report),
+        gated(fixed_look::FIXED_LOOK_CHECK, &|footer| fixed_look::fixed_look_block(dispatch, footer)),
         handoff_check(facts),
     ];
     if let Some(warning) = hook_dispatch_rules::dispatch_pin_push::pin_push_note(prompt) {

@@ -25,6 +25,7 @@ import { RULINGS_CHECK } from '../dispatch-rulings.mjs';
 import { PRIOR_WORK_CHECK } from '../dispatch-prior-work.mjs';
 import { FRAMEWORK_CHECK } from '../dispatch-framework.mjs';
 import { DECISIONS_CHECK } from '../dispatch-decisions.mjs';
+import { FIXED_LOOK_CHECK } from '../dispatch-fixed-look.mjs';
 import { UI_CHECK } from '../dispatch-ui.mjs';
 import { MIN_SEEDS, SEEDS_CHECK } from '../dispatch-seeds.mjs';
 import { BACKGROUND_RUN_CHECK } from '../dispatch-background-run.mjs';
@@ -94,6 +95,7 @@ export const GATES = {
       { check: RULINGS_CHECK, wants: ['a design or plan brief (job plan, or an analyst or researcher briefed with design words) cites the inbox search for maintainer rulings while the inbox holds un-triaged notes'], tokens: [T.rulingsChecked] },
       { check: FRAMEWORK_CHECK, wants: ['in a repo that uses a framework with a crate index (rapid-game: docs/CRATES.md), a plan or design brief, and a brief for a job that writes code (a read-only brief is exempt) whose text mentions kerb, curb, edge, border, marking, stripe, path, road, junction, surface, ground or mesh, names the indexed crates it read for each mechanism it proposes (at least one crate that exists in the index; find it with q code <word> --path rapid-game/docs/CRATES.md -i), or says none apply and why (KIT-T1716)'], tokens: [T.frameworkChecked] },
       { check: DECISIONS_CHECK, wants: ['a plan or design brief, and every analyst-max or perf-tuner brief, is matched against the recorded decisions (the project store and each framework store): the brief\'s central words (the most frequent, rarest stems, tags cut) are compared with each decision\'s title, and a decision with 4+ title words among them must be named by id in the brief or in a [rulings-checked: ...] tag, with what it is in plain words (at most 3 are listed per dispatch); the block lists each decision (id, title, the words); "none apply" clears no decision it does not name (KIT-T1458)'], tokens: [T.rulingsChecked] },
+      { check: FIXED_LOOK_CHECK, wants: ['in a project whose .ai/config.yml lists fixed_looks (`- <decision id>: path, path`), a writer brief whose [paths:] touch a listed file names that decision, says what the fixed look is and that the agent keeps it (KIT-D237)'], tokens: [] },
       { check: HANDOFF_CHECK, wants: ['a dispatch that replaces an agent flagged for waste waits until that agent wrote its Handoff block in the ticket Notes'], tokens: [T.handoffWaived, T.writeHandoff] },
       { check: CLEAN_ROOM_CHECK, wants: [CLEAN_ROOM_WANTS], tokens: [T.cleanRoom] },
     ],

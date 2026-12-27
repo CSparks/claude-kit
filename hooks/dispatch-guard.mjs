@@ -69,6 +69,7 @@ import { RULINGS_CHECK, rulingsBlock } from './dispatch-rulings.mjs';
 import { PRIOR_WORK_CHECK, priorWorkBlock } from './dispatch-prior-work.mjs';
 import { FRAMEWORK_CHECK, frameworkBlock } from './dispatch-framework.mjs';
 import { DECISIONS_CHECK, decisionsBlock } from './dispatch-decisions.mjs';
+import { FIXED_LOOK_CHECK, fixedLookBlock } from './dispatch-fixed-look.mjs';
 import { WASTE_CHECK, HANDOFF_CHECK, wasteWarning, handoffBlock, ticketsCited } from './dispatch-context.mjs';
 // The session-model resolver lives in model-tag.mjs: the activity line needs the same answer
 // (KIT-T179) — one implementation, two consumers, no drift between gate and tag.
@@ -118,6 +119,7 @@ try {
     rulingsCheck(root, input, prompt, p),
     frameworkCheck(root, input, prompt, p),
     decisionsCheck(root, input, prompt, p),
+    fixedLookCheck(root, input, prompt, p),
     handoffCheck(root, input, prompt, p),
   ].filter(Boolean);
   const superseded = pathExcluded(root, SUPERSEDED_CHECK, root) ? '' : supersededCitationWarning(root, prompt);
@@ -347,6 +349,12 @@ function rulingsCheck(root, input, prompt, p) {
 function decisionsCheck(root, input, prompt, p) {
   if (!p.tool_input || pathExcluded(root, DECISIONS_CHECK, root)) return null;
   return decisionsBlock({ root, input, prompt, footer: excludeFooter(DECISIONS_CHECK) });
+}
+
+// --- fixed-look (KIT-D237) ----------------------------------------------------------
+function fixedLookCheck(root, input, prompt, p) {
+  if (!p.tool_input || pathExcluded(root, FIXED_LOOK_CHECK, root)) return null;
+  return fixedLookBlock({ root, input, prompt, footer: excludeFooter(FIXED_LOOK_CHECK) });
 }
 
 // --- framework-checked (KIT-T1095) --------------------------------------------------

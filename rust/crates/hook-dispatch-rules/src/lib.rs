@@ -15,6 +15,7 @@ pub mod dispatch_conformance;
 pub mod dispatch_decisions;
 pub mod dispatch_difficulty;
 pub mod dispatch_escalation;
+pub mod dispatch_fixed_look;
 pub mod dispatch_framework;
 pub mod dispatch_holder;
 pub mod dispatch_label;
