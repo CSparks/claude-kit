@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -86,7 +87,8 @@ fn seen(transcript_line: &str) -> bool {
 }
 
 fn seen_when_written(transcript_line: &str, written: &str) -> bool {
-    let dir = std::env::temp_dir().join(format!("kit-questions-seen-{}-{}", std::process::id(), transcript_line.len()));
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("kit-questions-seen-{}-{}", std::process::id(), CALLS.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir_all(&dir).expect("a folder");
     let transcript = dir.join("t.jsonl");
     fs::write(&transcript, transcript_line).expect("a transcript");
