@@ -2,7 +2,7 @@
 id: KIT-T2519
 title: A muddled questionnaire answer was built as default-on sound behaviour and pinned sounds were re-recorded: Chris answered 26 Dec 'Neither…
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: [hooks/lib/answer-rejections.json, hooks/lib/answer-rejections.mjs, scrip
 supersedes:
 superseded_by:
 created: 2026-12-28T22:25:43Z
-updated: 2026-12-28T22:25:43Z
+updated: 2026-12-28T22:37:17Z
 ---
 
 ## Description
@@ -38,3 +38,4 @@ Tests: scripts/decision-rejected-answer.test.mjs 5 passed, scripts/t-decide.test
 - [2026-12-28 22:34] (comment) ticked: t decide refuses a decision that quotes an answer rejecting its question, unless the answer to the re-asked question or what stays open is in the draft (scripts/decision-rejected-answer.test.mjs)
 - [2026-12-28 22:35] (comment) ticked: The hook after a questionnaire names such an answer as no ruling and says to ask again (rust/crates/hook-question-brief-audit/tests/rejected_answer.rs)
 - [2026-12-28 22:35] (files) set 5 paths, list now 5
+- [2026-12-28 22:37] (status) todo → review
