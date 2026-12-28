@@ -6,6 +6,7 @@
 // Real git and real cargo.
 
 import { test } from 'node:test';
+import '../../hooks/lib/under-test.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';

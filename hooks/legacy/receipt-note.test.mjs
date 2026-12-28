@@ -4,6 +4,7 @@
 // Run: node hooks/receipt-note.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import '../lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';

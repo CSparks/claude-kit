@@ -3,6 +3,7 @@
 // Run: node hooks/landed-notice.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import './lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

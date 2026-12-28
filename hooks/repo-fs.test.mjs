@@ -1,6 +1,7 @@
 // repo-fs answers what `git rev-parse --show-toplevel` and `HEAD` answer, with no git process (KIT-T2254).
 // Run: node hooks/repo-fs.test.mjs
 import { execFileSync } from 'node:child_process';
+import './lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

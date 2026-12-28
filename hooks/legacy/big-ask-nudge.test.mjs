@@ -2,6 +2,7 @@
 // Pattern: spawn the hook with a JSON payload on stdin; assert exit code + stderr.
 
 import { spawnSync } from 'node:child_process';
+import '../lib/under-test.mjs';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';

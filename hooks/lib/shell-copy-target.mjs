@@ -24,6 +24,7 @@
 // A redirect (`> f`, `2>&1`, `< f`) is cut out of the tokens with its target; the caller judges redirects itself.
 // `tokenize` and `isOption` are shared with touch-target.mjs. PowerShell parameters are read by powershell-parameter.mjs.
 
+import './under-test.mjs';
 import { parameterOf } from './powershell-parameter.mjs';
 import { substitutionEnd } from './shell-substitutions.mjs';
 

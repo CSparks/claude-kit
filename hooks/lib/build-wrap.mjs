@@ -11,6 +11,7 @@
 // A command that runs a broker script is left alone: the broker holds its own cores and the shims would queue it twice.
 
 import { dirname, resolve } from 'node:path';
+import './under-test.mjs';
 import { fileURLToPath } from 'node:url';
 import { brokerCalls, toolCalls, usesTool } from './broker-calls.mjs';
 import { scriptStartsBuild } from './build-scripts.mjs';

@@ -3,6 +3,7 @@
 // rehydrate of every project's cache does on a busy machine. Run: node --test server/hang.test.mjs
 
 import { test, before, after } from 'node:test';
+import '../hooks/lib/under-test.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';

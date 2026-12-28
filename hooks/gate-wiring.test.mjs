@@ -3,6 +3,7 @@
 // before two gates were wired is told once, by name, to restart.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import './lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

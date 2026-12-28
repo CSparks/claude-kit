@@ -5,6 +5,7 @@
 // signal via stderr content (the hook writes a one-line receipt to stderr when it fires).
 
 import { spawnSync, execFileSync } from 'node:child_process';
+import '../lib/under-test.mjs';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';

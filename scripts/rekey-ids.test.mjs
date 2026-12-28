@@ -3,6 +3,7 @@
 // Builds throwaway .ai fixtures in a temp dir and shells the CLI. exit 0 = all pass.
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import '../hooks/lib/under-test.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';

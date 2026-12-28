@@ -1,6 +1,7 @@
 // Each CLI script run through a linked scripts folder (the sealed runtime's `current`) must still run and print (KIT-T1330).
 // Run: node --test scripts/linked-launch-guards.test.mjs
 import test from 'node:test';
+import '../hooks/lib/under-test.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, symlinkSync } from 'node:fs';

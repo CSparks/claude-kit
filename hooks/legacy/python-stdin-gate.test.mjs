@@ -4,6 +4,7 @@
 // Run: node hooks/python-stdin-gate.test.mjs
 
 import { spawnSync } from 'node:child_process';
+import '../lib/under-test.mjs';
 import { fileURLToPath } from 'node:url';
 import { pythonStdinCommand } from './lib/python-stdin.mjs';
 import { heredocAfter } from './lib/heredoc.mjs';

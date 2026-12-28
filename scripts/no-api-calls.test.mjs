@@ -2,6 +2,7 @@
 // broker file reads an Anthropic API key, imports the SDK or calls the API host. Test files may name them.
 
 import { test } from 'node:test';
+import '../hooks/lib/under-test.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

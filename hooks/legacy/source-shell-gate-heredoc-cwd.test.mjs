@@ -3,6 +3,7 @@
 // count; a `cd` written inside a python body moves nothing. Run: node hooks/source-shell-gate-heredoc-cwd.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import '../lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -6,6 +6,7 @@
 // Run: node hooks/question-gate.test.mjs
 
 import { spawnSync } from 'node:child_process';
+import './lib/under-test.mjs';
 import { fileURLToPath } from 'node:url';
 
 const HOOK = fileURLToPath(new URL('./question-gate.mjs', import.meta.url));

@@ -4,6 +4,7 @@
 // filename lookups pass. Run: node hooks/query-gate-pipes.test.mjs
 
 import { spawnSync, execFileSync } from 'node:child_process';
+import '../lib/under-test.mjs';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';

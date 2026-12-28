@@ -27,6 +27,10 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Both were red before the 2026-12-28 commits: run alone on an export of e38259f5, same failures. Window test: six calls passed windowsHide through a shared object the text check cannot read, now written at the call; the game runner's spawn must show its window, so it moved to scripts/broker/test-exe-child.mjs, loaded only by the runner. Web test: fa9f5f28 moved the database beside the registry (KIT-T2307) and left the test expecting the old folder; it now expects the ruled place. 5679b36d.
+
 ## History
 - [2026-12-28 18:51] (created) bug — Two kit tests are red when run by name: scripts/q-server-windowshide.test.mjs (child-process calls without windowsHide in…
 - [2026-12-28 18:51] (landed) 218d5cae A server a test starts keeps filing: it drops the test mark (implements KIT-T2514, KIT-T2515)
+- [2026-12-28 18:53] (landed) 7076e85f Store: record the landing of the server mark drop (implements KIT-T2514, KIT-T2515)

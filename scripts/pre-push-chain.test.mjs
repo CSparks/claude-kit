@@ -4,6 +4,7 @@
 // Run: node scripts/pre-push-chain.test.mjs
 
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from 'node:fs';
+import '../hooks/lib/under-test.mjs';
 import { join, resolve, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';

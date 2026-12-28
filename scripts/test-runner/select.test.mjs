@@ -2,6 +2,7 @@
 // first; the budget cuts the rest, which rotate in by age; a changed list can come from the environment.
 
 import { test } from 'node:test';
+import '../../hooks/lib/under-test.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';

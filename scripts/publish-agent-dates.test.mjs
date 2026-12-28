@@ -1,5 +1,6 @@
 // The list a publish writes: each agent definition and when it was first committed. Run: node scripts/publish-agent-dates.test.mjs
 import { execFileSync } from 'node:child_process';
+import '../hooks/lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -6,6 +6,7 @@
 // Run: node hooks/source-shell-gate-builds-run-quoted-path.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import './lib/under-test.mjs';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

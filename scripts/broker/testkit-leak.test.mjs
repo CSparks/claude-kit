@@ -2,6 +2,7 @@
 // leaves no temp dir and no daemon behind (KIT-T502), and a test process never auto-starts a daemon.
 
 import { test } from 'node:test';
+import '../../hooks/lib/under-test.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';

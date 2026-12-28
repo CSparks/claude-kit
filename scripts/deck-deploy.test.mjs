@@ -5,6 +5,7 @@
 // The real Deck is never contacted: the target is a local port. Run: node scripts/deck-deploy.test.mjs
 
 import assert from 'node:assert/strict';
+import '../hooks/lib/under-test.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';

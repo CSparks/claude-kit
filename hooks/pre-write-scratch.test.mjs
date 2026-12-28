@@ -3,6 +3,7 @@
 // Run: node hooks/pre-write-scratch.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import './lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';

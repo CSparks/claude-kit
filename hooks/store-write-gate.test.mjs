@@ -6,6 +6,7 @@
 // Run: node hooks/store-write-gate.test.mjs
 
 import { spawnSync } from 'node:child_process';
+import './lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -4,6 +4,7 @@
 // repo with pre-existing different hooksPath → WARN+SKIP.
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import '../hooks/lib/under-test.mjs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';

@@ -18,6 +18,7 @@
 //   isGeneratedPath(path) -> boolean   a path under target, node_modules, dist, build or .git
 
 import { tmpdir } from 'node:os';
+import './under-test.mjs';
 import { fedWriteTrigger } from './fed-code-writes.mjs';
 import { givenWriteTrigger } from './given-code-writes.mjs';
 import { FS_WRITE, readTempScript, scanAllShellWrites } from './shell-write-scan.mjs';

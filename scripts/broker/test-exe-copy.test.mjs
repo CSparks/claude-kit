@@ -1,6 +1,7 @@
 // test-exe-copy.mjs (KIT-T1677, KIT-T1709): the built exe a held `cargo test` or `cargo run` starts is never the file that runs, so a
 // writer's rebuild of it is not locked out. Run: node --test scripts/broker/test-exe-copy.test.mjs
 import { test } from 'node:test';
+import '../../hooks/lib/under-test.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

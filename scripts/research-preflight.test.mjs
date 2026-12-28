@@ -4,6 +4,7 @@
 // exit 0 = all pass.
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import '../hooks/lib/under-test.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

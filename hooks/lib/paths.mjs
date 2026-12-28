@@ -4,6 +4,7 @@
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
+import './under-test.mjs';
 import { git, gitTry } from './exec.mjs';
 import { repoTop } from './repo-fs.mjs';
 

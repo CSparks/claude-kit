@@ -2,6 +2,7 @@
 // blocks the NEXT publish, a passed one or one still running does not, and orient can show each state.
 
 import { test } from 'node:test';
+import '../hooks/lib/under-test.mjs';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

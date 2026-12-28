@@ -15,6 +15,7 @@
 // and writes nothing — so the live KIT scope is untouched by construction.
 
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import '../hooks/lib/under-test.mjs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -3,6 +3,7 @@
 // Run: node scripts/t-files.test.mjs
 
 import assert from 'node:assert/strict';
+import '../hooks/lib/under-test.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

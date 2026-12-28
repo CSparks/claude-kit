@@ -5,6 +5,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import '../../lib/under-test.mjs';
 
 export const LEGACY_HOOKS = dirname(dirname(fileURLToPath(import.meta.url)));
 const HOOKS = dirname(LEGACY_HOOKS);

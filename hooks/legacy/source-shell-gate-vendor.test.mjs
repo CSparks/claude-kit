@@ -4,6 +4,7 @@
 // Run: node hooks/source-shell-gate-vendor.test.mjs
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import '../lib/under-test.mjs';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
