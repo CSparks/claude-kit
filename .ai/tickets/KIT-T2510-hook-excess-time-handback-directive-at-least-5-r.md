@@ -30,5 +30,8 @@ first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ti
 ## Notes
 Same cause as KIT-T2386 (the part it left open). The hook built the live-worker list and threw it away (live_roster_rows, then a second roster read); it now only reconciles and re-reads the roster when a verdict was written. Release probe on marblequest and road-generator data: old steps 45-53 ms warm, new 41-49 ms in one quiet run; the whole hook after the change measured 44-49 and 46-66 ms, then 51-69 ms in a later run, so it is NOT inside the 50 ms budget. The rest lies in shared crates, not edited: reconcile_handbacks (hook-session-rules/src/handback.rs:378) about 30 ms, inside it the ticket Notes reads (work_items, :295-302; 54 marblequest tickets read once = 12.9 ms) and the index of every agent transcript built again each event (kit-store/src/subagent_transcript.rs:129 all_transcripts, about 6 ms). The first pass of a process takes 150-470 ms. Filing failure: KIT-T2511. Live only after a runtime publish; not verified live.
 
+Correction to the later probe run in the note above: warm whole-hook times were 54-90 ms on marblequest and 51-71 ms on road-generator, not 51-69. CPU was not logged for the first three timed runs. Landed in aba242e5. Linked to KIT-T2386.
+
 ## History
 - [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
+- [2026-12-28 17:50] (landed) aba242e5 The prompt hook no longer builds a live-worker list it throws away (implements KIT-T2510, KIT-T2386)
