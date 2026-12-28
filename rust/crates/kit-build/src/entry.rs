@@ -9,6 +9,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use kit_broker::builds::build_run::find_real;
 use kit_broker::builds::shim_path;
+use kit_broker::slots::command_text::command_text;
 
 use crate::child::{exit_code, start, Output};
 use crate::command::{judge, Judged};
@@ -63,9 +64,9 @@ fn run_untouched(real: &str, args: &[String], env: &Env) -> i32 {
     child.wait().map_or(EXIT_NOT_STARTED, exit_code)
 }
 
-/// Gives the call to the Node runner and logs why.
-pub fn hand_over(kit: &Kit, args: &[String], cwd: &str, env: &Env, why: &str) -> i32 {
-    log::handed_over(env, cwd, args, why);
+/// Gives the call to the Node runner and logs why; `sub` is the subcommand it was judged to be.
+pub fn hand_over(kit: &Kit, args: &[String], sub: &str, cwd: &str, env: &Env, why: &str) -> i32 {
+    log::handed_over(env, cwd, &command_text(args, sub), why);
     if kit.root.is_empty() || kit.node.is_empty() {
         eprintln!("{}", not_built(&format!("{why}, and the kit's other build runner was not found")));
         return EXIT_NOT_STARTED;
@@ -118,7 +119,7 @@ pub fn main(mut args: Vec<String>) -> i32 {
         return run_untouched(&real, args, &env);
     }
     if let Some(why) = not_ours(&judged) {
-        return hand_over(&kit, args, &cwd, &env, &why);
+        return hand_over(&kit, args, &judged.sub, &cwd, &env, &why);
     }
     if !judged.compiles {
         return run_untouched(&real, args, &env);

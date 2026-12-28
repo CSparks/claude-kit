@@ -1,5 +1,8 @@
 //! A build's command as records and log lines show it, with nothing secret in it. Every place that writes a command takes its
 //! text from here; `shownArgs` in scripts/broker/build-classify.mjs is the same rule for the Node runner's hold.
+//!
+//! Only a call whose subcommand the rule knows is shown whole. What a program is given is a count of words, a test filter
+//! stays readable, and the value of anything named like a secret is masked everywhere.
 
 use std::sync::LazyLock;
 
@@ -12,6 +15,20 @@ const SECRET_PARTS: [&str; 7] = ["token", "secret", "password", "passwd", "passp
 /// A word of a name that is one of these does, too.
 const SECRET_WORDS: [&str; 7] = ["auth", "pass", "pwd", "pat", "bearer", "cookie", "cookies"];
 
+/// The subcommands whose words behind `--` are test filters.
+const FILTERED: [&str; 4] = ["test", "bench", "nextest", "cargo-nextest"];
+const RUN: &str = "run";
+/// The others the rule knows.
+const SHOWN: [&str; 12] = ["build", "check", "clippy", RUN, "ndk", "cargo-ndk", "doc", "install", "fix", "rustc", "rustdoc", "clean"];
+
+/// The options cargo takes ahead of its subcommand, and those of `cargo run`: each with a value in the next word, then alone.
+const GLOBAL_VALUE: [&str; 5] = ["--config", "-Z", "-C", "--color", "--manifest-path"];
+const GLOBAL_ALONE: [&str; 5] = ["--locked", "--offline", "--frozen", "--verbose", "--quiet"];
+const RUN_VALUE: [&str; 13] =
+    ["-p", "--package", "--bin", "--example", "-F", "--features", "-j", "--jobs", "--profile", "--target", "--target-dir", "--message-format", "--lockfile-path"];
+const RUN_ALONE: [&str; 6] = ["-r", "--release", "--all-features", "--no-default-features", "--keep-going", "--ignore-rust-version"];
+static SHORT_ALONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^-(?:[vq]+|j[0-9]+|[ZC].+)$").expect("fixed pattern"));
+
 static NAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"([A-Za-z0-9_.-]+)["'\s]*([=:])"#).expect("fixed pattern"));
 static URL_USER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(://)[^\s"'<>]*@"#).expect("fixed pattern"));
 /// What the tokens of common services look like.
@@ -19,6 +36,8 @@ static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     let forms = r"\b(?:(?:gh[pousr]_|github_pat_|glpat-|sk-|xox[abprs]-|eyJ)[A-Za-z0-9_-]{16,}|cio[A-Za-z0-9]{32}|AKIA[A-Z0-9]{16})";
     Regex::new(forms).expect("fixed pattern")
 });
+/// Words that were counted when the text was written.
+static COUNTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^<[0-9]+ words>$").expect("fixed pattern"));
 
 pub fn cut(text: &str) -> String {
     text.chars().take(COMMAND_CHARS).collect()
@@ -50,54 +69,102 @@ fn masked(text: &str) -> String {
     }
 }
 
-/// A word that says nothing of what it is, unlike a flag, a named value or a number.
-fn is_bare(word: &str) -> bool {
-    !word.starts_with('-') && !word.contains(['=', ':']) && word.parse::<f64>().is_err()
+/// How many words cargo reads as the option `word`, its value included; `None` when it is no option known here.
+fn option_words(word: &str, is_run: bool) -> Option<usize> {
+    let knows = |global: &[&str], run: &[&str], name: &str| global.contains(&name) || is_run && run.contains(&name);
+    let takes_value = |name: &str| knows(&GLOBAL_VALUE, &RUN_VALUE, name);
+    match word.split_once('=') {
+        Some((name, _)) if name.starts_with("--") && takes_value(name) => Some(1),
+        _ if takes_value(word) => Some(2),
+        _ if knows(&GLOBAL_ALONE, &RUN_ALONE, word) || SHORT_ALONE.is_match(word) => Some(1),
+        _ => None,
+    }
 }
 
-/// The words of a call after the tool's name. `is_split` when a word may be a part of an argument: then the value of a
-/// secret flag has no known end, and all behind the flag is masked.
-fn shown<'a>(words: impl IntoIterator<Item = &'a str>, is_split: bool) -> Vec<String> {
+/// Where the subcommand stands; `None` behind an option not known here.
+fn subcommand_at(words: &[&str]) -> Option<usize> {
+    let mut at = 0;
+    while words.get(at)?.starts_with(['+', '-']) {
+        at += if words[at].starts_with('+') { 1 } else { option_words(words[at], false)? };
+    }
+    Some(at)
+}
+
+/// Where the words of the program begin, `words.len()` when it is given none: behind `--`, and for a run at the first word
+/// that is neither an option of cargo nor its value.
+fn given_from(words: &[&str], at: usize, sub: &str) -> usize {
+    let mut next = at + 1;
+    while next < words.len() {
+        if words[next] == "--" {
+            return next + 1;
+        }
+        next += if sub != RUN {
+            1
+        } else {
+            match option_words(words[next], true) {
+                // An option whose value is missing.
+                Some(2) if words.get(next + 1) == Some(&"--") => 1,
+                Some(count) => count,
+                None => return next,
+            }
+        };
+    }
+    words.len()
+}
+
+/// The words of a call after the tool's name; `sub` is the subcommand it was judged to be, its aliases resolved. `is_split`
+/// when a word may be a part of an argument: then the value of a secret flag has no known end, and the text ends there.
+fn shown(words: &[&str], sub: &str, is_split: bool) -> Vec<String> {
+    let Some(at) = subcommand_at(words) else { return Vec::new() };
+    let is_filtered = FILTERED.contains(&sub);
+    if !is_filtered && !SHOWN.contains(&sub) {
+        return vec![masked(words[at])];
+    }
+    let (own, given) = words.split_at(if is_filtered { words.len() } else { given_from(words, at, sub) });
     let mut out = Vec::new();
-    let mut sub = "";
-    let (mut is_value, mut is_program) = (false, false);
-    for word in words {
-        // What `cargo login` is given, and what a program is given without a name, may be a secret.
-        let is_unnamed = is_bare(word) && (sub == "login" || is_program && ["run", "r"].contains(&sub));
-        if is_value || is_unnamed {
+    let mut is_value = false;
+    for word in own {
+        if is_value {
             out.push(MASK.to_string());
-            if is_value && is_split {
-                break;
+            if is_split {
+                return out;
             }
             is_value = false;
-            continue;
+        } else {
+            out.push(masked(word));
+            is_value = word.starts_with('-') && !word.contains(['=', ':']) && names_a_secret(word);
         }
-        out.push(masked(word));
-        is_value = word.starts_with('-') && !word.contains(['=', ':']) && names_a_secret(word);
-        is_program |= word == "--";
-        if sub.is_empty() && !word.starts_with(['-', '+']) {
-            sub = word;
-        }
+    }
+    if !given.is_empty() {
+        let text = given.join(" ");
+        out.push(if COUNTED.is_match(&text) { text } else { format!("<{} words>", given.len()) });
     }
     out
 }
 
-/// `cargo` with `args`: no program path, no folder and no secret.
-pub fn command_text(args: &[String]) -> String {
-    let mut words = vec!["cargo".to_string()];
-    words.extend(shown(args.iter().map(String::as_str), false));
-    cut(&words.join(" "))
+fn text_of(tool: &str, words: &[&str], sub: &str, is_split: bool) -> String {
+    let mut text = vec![tool.to_string()];
+    text.extend(shown(words, sub, is_split));
+    cut(&text.join(" "))
+}
+
+/// `cargo` with `args`, judged to be the subcommand `sub` with its aliases resolved: no program path and no secret.
+pub fn command_text(args: &[String], sub: &str) -> String {
+    text_of("cargo", &args.iter().map(String::as_str).collect::<Vec<_>>(), sub, false)
 }
 
 /// The command in the label of a hold, which a runner without this rule may have written. `cwd` is the folder the Node
-/// runner puts before it.
+/// runner puts before it. Nobody judged it, so an alias counts as a subcommand not known.
 pub fn label_text(label: &str, cwd: &str) -> String {
     let command = label.strip_prefix(cwd).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(label);
     let safe = masked(command);
-    let mut words = safe.split(' ');
-    let mut text = vec![words.next().unwrap_or_default().to_string()];
-    text.extend(shown(words, true));
-    cut(&text.join(" "))
+    let words: Vec<&str> = safe.split(' ').collect();
+    let (tool, words) = (words[0], &words[1..]);
+    match tool {
+        "cargo" => text_of(tool, words, subcommand_at(words).map_or("", |at| words[at]), true),
+        "cargo-nextest" | "cargo-ndk" => text_of(tool, words, tool, true),
+        _ => cut(tool),
+    }
 }
 
 #[cfg(test)]

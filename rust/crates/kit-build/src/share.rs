@@ -32,7 +32,8 @@ static FREE_ENV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^CARGO_(BUI
 pub struct Share {
     pub key: String,
     pub targets: BTreeSet<String>,
-    sub: &'static str,
+    /// The subcommand of the shared compile.
+    pub sub: &'static str,
     shaping: Vec<String>,
 }
 

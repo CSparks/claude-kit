@@ -33,11 +33,11 @@ fn write(env: &Env, record: Value) {
 }
 
 /// A call given to the Node runner.
-pub fn handed_over(env: &Env, cwd: &str, args: &[String], why: &str) {
+pub fn handed_over(env: &Env, cwd: &str, command: &str, why: &str) {
     let now = now_ms();
     let record = json!({
         "kind": "build", "event": "handed-over", "id": format!("{now}-{}", std::process::id()), "v": VERSION, "ts": iso_string(now),
-        "runner": "node", "project": jspath::basename(Style::native(), cwd), "cwd": cwd, "command": command_text(args), "why": why,
+        "runner": "node", "project": jspath::basename(Style::native(), cwd), "cwd": cwd, "command": command, "why": why,
     });
     write(env, record);
 }
@@ -91,7 +91,7 @@ impl<'a> BuildLog<'a> {
         let tree = if top.is_empty() { build.cwd } else { top.as_str() };
         let of = json!({
             "kind": "build", "id": ticket, "v": VERSION, "runner": "rust", "project": jspath::basename(style, tree), "tree": tree, "cwd": build.cwd,
-            "target_dir": meta.get("targetDir"), "kit": jspath::basename(style, &build.kit.root), "command": command_text(build.args),
+            "target_dir": meta.get("targetDir"), "kit": jspath::basename(style, &build.kit.root), "command": command_text(build.args, &build.judged.sub),
             "writer": meta.get("writer"), "by": started_by(env), "hold": format!("{SLOT_PREFIX}{ticket}"),
         });
         let mut log = BuildLog { env, of: of.as_object().cloned().unwrap_or_default() };

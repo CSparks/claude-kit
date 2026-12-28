@@ -179,7 +179,7 @@ impl Plan {
         names.extend(self.members.iter().map(|one| text(one, "name")));
         let now = now_ms();
         let mut record = json!({
-            "round": ticket, "v": 1, "writer": format!("round|{ticket}"), "label": command_text(&call), "cwd": machine.cwd,
+            "round": ticket, "v": 1, "writer": format!("round|{ticket}"), "label": command_text(&call, share.sub), "cwd": machine.cwd,
             "by": started_by(machine.env), "pid": std::process::id(), "host": hostname(), "ts": iso_string(now), "jobs": 1,
             "folder": own.get("targetDir"), "scope": self.scope(own), "scopeVia": via, "phase": COMPILING,
             "members": names, "turn": ticket, "turnAt": now, "claimed": true,

@@ -8,8 +8,9 @@
 // A project alias (`.cargo/config.toml` [alias]) is expanded first, so `cargo t` and `cargo editor` are judged as
 // what they run.
 //
-//   shownArgs(args) -> the arguments as a hold shows them, with nothing secret in them; the same rule as `command_text` in
-//     rust/crates/kit-broker/src/slots/command_text.rs, whose test compares the two
+//   shownArgs(args, sub) -> the arguments as a hold shows them, with nothing secret in them; `sub` as classify judged it. What
+//     a program is given is a count, and of a subcommand not known here only its name is shown. The same rule as `command_text`
+//     in rust/crates/kit-broker/src/slots/command_text.rs, whose test compares the two
 
 import { GATED_SUBS } from './cargo-subs.mjs';
 import { aliasOf } from './alias.mjs';
@@ -40,6 +41,15 @@ function expand(sub, cwd) {
   return name;
 }
 
+// The subcommands whose words behind `--` are test filters, and the others a hold shows whole.
+const FILTERED = new Set(['test', 'bench', 'nextest', 'cargo-nextest']);
+const SHOWN = new Set(['build', 'check', 'clippy', 'run', 'ndk', 'cargo-ndk', 'doc', 'install', 'fix', 'rustc', 'rustdoc', 'clean']);
+// The options cargo takes alone ahead of its subcommand, and those of `cargo run`, with a value in the next word and alone.
+const GLOBAL_ALONE = new Set(['--locked', '--offline', '--frozen', '--verbose', '--quiet']);
+const RUN_VALUE = new Set(['-p', '--package', '--bin', '--example', '-F', '--features', '-j', '--jobs', '--profile', '--target', '--target-dir', '--message-format', '--lockfile-path']);
+const RUN_ALONE = new Set(['-r', '--release', '--all-features', '--no-default-features', '--keep-going', '--ignore-rust-version']);
+const SHORT_ALONE = /^-(?:[vq]+|j[0-9]+|[ZC].+)$/;
+
 const MASK = '***';
 const NAMED = /([A-Za-z0-9_.-]+)["'\s]*([=:])/g;
 const SECRET_PART = /token|secret|password|passwd|passphrase|credential|authoriz/;
@@ -59,16 +69,49 @@ function masked(arg) {
   return withoutPlainSecrets(arg);
 }
 
-export function shownArgs(args) {
-  const isBare = (arg) => !/^-|[=:]/.test(arg) && !(arg && Number.isFinite(Number(arg)));
-  const sub = args.find((arg) => !/^[-+]/.test(arg));
-  const from = { login: args.indexOf(sub) + 1, run: args.indexOf('--') + 1, r: args.indexOf('--') + 1 }[sub] || args.length;
+// How many words cargo reads as the option `word`, its value included; 0 when it is no option known here.
+function optionWords(word, isRun) {
+  const takesValue = (name) => FLAGS_WITH_VALUE.has(name) || (isRun && RUN_VALUE.has(name));
+  if (word.startsWith('--') && word.includes('=') && takesValue(word.slice(0, word.indexOf('=')))) return 1;
+  if (takesValue(word)) return 2;
+  return GLOBAL_ALONE.has(word) || (isRun && RUN_ALONE.has(word)) || SHORT_ALONE.test(word) ? 1 : 0;
+}
+
+// Where the subcommand stands, -1 behind an option not known here.
+function subcommandAt(args) {
+  let at = 0;
+  while (at < args.length && /^[+-]/.test(args[at])) {
+    const words = args[at].startsWith('+') ? 1 : optionWords(args[at], false);
+    if (!words) return -1;
+    at += words;
+  }
+  return at < args.length ? at : -1;
+}
+
+// Where the words of the program begin: behind `--`, and for a run at the first word that is neither an option of cargo nor its value.
+function givenFrom(args, at, sub) {
+  let next = at + 1;
+  while (next < args.length) {
+    if (args[next] === '--') return next + 1;
+    const words = sub === 'run' ? optionWords(args[next], true) : 1;
+    if (!words) return next;
+    next += args[next + 1] === '--' ? 1 : words;
+  }
+  return args.length;
+}
+
+export function shownArgs(args, sub) {
+  const at = subcommandAt(args);
+  if (at < 0) return '';
+  if (!FILTERED.has(sub) && !SHOWN.has(sub)) return masked(args[at]);
+  const from = FILTERED.has(sub) ? args.length : givenFrom(args, at, sub);
   let isValue = false;
-  return args.map((arg, at) => {
-    if (isValue || (at >= from && isBare(arg))) { isValue = false; return MASK; }
+  const own = args.slice(0, from).map((arg) => {
+    if (isValue) { isValue = false; return MASK; }
     isValue = arg.startsWith('-') && !/[=:]/.test(arg) && namesASecret(arg);
     return masked(arg);
-  }).join(' ');
+  });
+  return [...own, ...(from < args.length ? [`<${args.length - from} words>`] : [])].join(' ');
 }
 
 const TESTING_SUBS = new Set(['test', 'bench', 'run', 'cargo-nextest']);
