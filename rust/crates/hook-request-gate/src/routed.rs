@@ -11,6 +11,7 @@ use kit_shell::command_leads::command_leads;
 use kit_store::cache::{project_items, Query, Unavailable};
 use kit_store::questions::q_framework::framework_stores;
 use kit_store::registry::{project_ai_dirs, read_registry, registry_path};
+use kit_store::store_link::store_root_of;
 use regex::Regex;
 
 const ROUTING_VERBS: [&str; 10] = ["new", "request", "note", "notes", "epic", "question", "comment", "criterion", "decide", "triage"];
@@ -116,15 +117,15 @@ fn other_projects(call: &Call, root: &str, commands: &[String]) -> Vec<String> {
     let frameworks = jspath::join(Style::native(), &[&call.kit_root, "frameworks"]);
     let mut dirs: Vec<String> = framework_stores(root, &frameworks, &call.env).into_iter().map(|f| f.ai_dir).collect();
     dirs.extend(call.env.non_empty("CLAUDE_KIT_BUG_STORE").map(|store| jspath::join(Style::native(), &[store, ".ai"])));
-    let registry = read_registry(&registry_path(&call.env));
-    dirs.extend(project_ai_dirs(&registry).into_iter().filter(|(name, _)| named.contains(&name.to_lowercase())).map(|(_, dir)| dir));
     let own = jspath::resolve(Style::native(), root, &[".ai"]).to_lowercase();
-    let mut projects: Vec<String> = dirs
-        .iter()
-        .map(|dir| jspath::resolve(Style::native(), "", &[dir]))
-        .filter(|dir| dir.to_lowercase() != own)
-        .map(|dir| jspath::dirname(Style::native(), &dir))
-        .collect();
+    let other = |dir: &str| jspath::resolve(Style::native(), "", &[dir]).to_lowercase() != own;
+    dirs.retain(|dir| other(dir));
+    let mut projects: Vec<String> = dirs.iter().map(|dir| jspath::dirname(Style::native(), &jspath::resolve(Style::native(), "", &[dir]))).collect();
+    let registry_file = registry_path(&call.env);
+    // A store under the data root is not `<root>/.ai`: its root is the folder that links to it.
+    let registered = project_ai_dirs(&read_registry(&registry_file));
+    let asked = registered.into_iter().filter(|(name, dir)| named.contains(&name.to_lowercase()) && other(dir));
+    projects.extend(asked.map(|(name, dir)| store_root_of(&name, &dir, &registry_file)).filter(|found| !found.is_empty() && !found.eq_ignore_ascii_case(root)));
     projects.sort();
     projects.dedup();
     projects

@@ -27,5 +27,9 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Cause as filed: other_projects took dirname of every store dir. Fixed: a project named with --project is read at store_root_of (the folder that links to a store under the data root); stores named .ai give the same root as before. Test: hook-request-gate --test central_store (a t edit ... --project call, and the same call with no project still held); parity 5 pass.
+
 ## History
 - [2026-12-28 23:09] (created) bug — The request gate never counts a write to a centrally stored project named with
+- [2026-12-28 23:09] (landed) edde1317 First live part timings of the hand-back check; file the routed-store fault (implements KIT-T2386, KIT-T2523)
