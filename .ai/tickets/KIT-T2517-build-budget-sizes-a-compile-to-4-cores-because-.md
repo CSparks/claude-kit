@@ -34,3 +34,4 @@ Causes: (1) width counted local crates only and any target folder with a deps fo
 - [2026-12-28 20:25] (created) bug — build-budget sizes a compile to 4 cores because it counts only local crates and calls any target folder with a deps folder warm, so a test…
 - [2026-12-28 20:29] (landed) 901c853a A build is sized by what it still has to compile, dependencies included (implements KIT-T2517)
 - [2026-12-28 20:33] (landed) dc2b5281 A compile that keeps its cores busy grows into the free ones (implements KIT-T2517)
+- [2026-12-28 20:33] (landed) 0a8e6261 Store: record the build width causes and fix (implements KIT-T2517)
