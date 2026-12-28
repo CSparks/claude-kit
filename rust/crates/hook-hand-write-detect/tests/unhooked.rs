@@ -88,6 +88,67 @@ fn a_transcript_that_does_not_account_for_the_file_excuses_nothing() {
     }
 }
 
+/// One shell call of another writer's transcript, run in `cwd`: asked at `asked`, answered at `landed` or not yet.
+struct Shell<'a> {
+    cwd: String,
+    command: &'a str,
+    asked: String,
+    landed: Option<String>,
+}
+
+fn leave_shell(repo: &Repo, shell: &Shell) {
+    let use_block = json!({ "type": "tool_use", "id": "toolu_2", "name": "Bash", "input": { "command": shell.command } });
+    let line = |at: &str, block: Value| format!("{}\n", json!({ "timestamp": at, "cwd": shell.cwd, "message": { "content": [block] } }));
+    let mut lines = line(&shell.asked, use_block);
+    if let Some(at) = &shell.landed {
+        lines += &line(at, json!({ "type": "tool_result", "tool_use_id": "toolu_2", "is_error": true }));
+    }
+    repo.dir.write("claude/projects/other-repo/s7/subagents/agent-y.jsonl", &lines);
+}
+
+const HEREDOC: &str = "cat > src/a.mjs <<'E'\nx\nE";
+
+#[test]
+fn a_file_another_writers_shell_call_wrote_without_hooks_is_not_named() {
+    for answered in [true, false] {
+        let repo = Repo::new();
+        let asked = now(&repo);
+        let text = told(&repo, || {
+            repo.write("src/a.mjs", NEW);
+            // Typed in another folder, entering the repo first, as a writer of another project does.
+            let command = format!("cd '{}' && {HEREDOC}", repo.root());
+            let landed = answered.then(|| now(&repo));
+            leave_shell(&repo, &Shell { cwd: repo.dir.path("claude"), command: &command, asked: asked.clone(), landed });
+        });
+        assert_eq!(text, "", "{answered}");
+        assert!(held(&repo).is_empty());
+    }
+}
+
+#[test]
+fn a_shell_call_that_cannot_have_written_the_file_excuses_nothing() {
+    // this call, the other's command, whether it runs in the repo, whether it was over before the file changed.
+    let cases = [
+        ("node publish.js", HEREDOC, true, true),
+        ("node publish.js", "cat > src/other.mjs <<'E'\nx\nE", true, false),
+        ("node publish.js", "cat src/a.mjs", true, false),
+        ("node publish.js", HEREDOC, false, false),
+        ("node publish.js src/a.mjs", HEREDOC, true, false),
+    ];
+    for (own, command, inside, over) in cases {
+        let repo = Repo::new();
+        let asked = now(&repo);
+        let answer = repo.call(CHECK, own, || {
+            repo.write("src/a.mjs", NEW);
+            let cwd = if inside { repo.root() } else { repo.dir.path("claude") };
+            let (asked, landed) = if over { (LONG_AGO.to_string(), LONG_AGO.to_string()) } else { (asked.clone(), now(&repo)) };
+            leave_shell(&repo, &Shell { cwd, command, asked, landed: Some(landed) });
+        });
+        let answer = answer.0.refusal.unwrap_or_default();
+        assert!(answer.contains("src/a.mjs"), "{own} / {command} {inside} {over}: {answer}");
+    }
+}
+
 /// An Edit says only what it put in, so a file that still holds that text reads as the other writer's.
 #[test]
 fn a_file_that_holds_what_the_other_edit_put_in_is_taken_as_theirs() {

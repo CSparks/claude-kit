@@ -89,14 +89,14 @@ fn all_dirty(root: &str, written: &[String], gone: &[String], now: &Tree) -> boo
     gone.iter().all(|rel| blobs.contains_key(rel.as_str())) && written.iter().all(differs)
 }
 
-/// True when the command names the file: its name, and the folder it lies in unless the call runs there.
-fn names(running: &Running, rel: &str) -> bool {
-    let command = running.command.to_lowercase();
+/// True when a command run in `dir` names the file: its name, and the folder it lies in unless the call runs there.
+pub(crate) fn names(command: &str, dir: &str, rel: &str) -> bool {
+    let command = command.to_lowercase();
     let rel = rel.to_lowercase();
     let mut parts = rel.rsplit('/');
     let name = parts.next().unwrap_or("");
     let folder = parts.next().unwrap_or("");
-    command.contains(name) && (command.contains(folder) || running.dir.to_lowercase().ends_with(&format!("/{folder}")))
+    command.contains(name) && (command.contains(folder) || dir.to_lowercase().ends_with(&format!("/{folder}")))
 }
 
 struct Compared<'a> {
@@ -117,11 +117,12 @@ impl Compared<'_> {
     /// source ran beside it.
     fn shared(&self, rel: &str, stamp: Option<Stamp>) -> bool {
         let (from, to) = self.when(stamp);
-        let own = names(self.running, rel);
+        let named = |running: &Running| names(&running.command, &running.dir, rel);
+        let own = named(self.running);
         others_between(self.running, from, to).iter().any(|other| match other.kind {
             Kind::Reader | Kind::Builder => false,
             Kind::Rewriter => true,
-            Kind::Unlisted => !own || names(other, rel),
+            Kind::Unlisted => !own || named(other),
         })
     }
 

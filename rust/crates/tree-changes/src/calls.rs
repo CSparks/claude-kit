@@ -17,7 +17,7 @@ use crate::leads::{kind_of, Kind, Place};
 use crate::tree::{self, Tree};
 
 /// The longest a foreground shell call runs, and a minute more.
-const LONGEST_CALL_MS: i64 = 11 * 60 * 1000;
+pub(crate) const LONGEST_CALL_MS: i64 = 11 * 60 * 1000;
 /// A call that ended this long ago overlapped none that still runs.
 const KEPT_MS: i64 = 2 * LONGEST_CALL_MS;
 const REGISTRY_NAME: &str = "claude-kit-projects";
