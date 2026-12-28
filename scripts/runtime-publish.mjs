@@ -17,6 +17,7 @@
 // Once `current` moved, the hook service of that copy takes over from a running one (publish-service.mjs); exit 1 when it could not.
 
 import { mkdirSync, existsSync, readdirSync, readFileSync, rmSync, renameSync, realpathSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -139,19 +140,28 @@ function refuseUnwired(tree) {
   if (faults.length) throw new Error(`not published, \`current\` is unchanged.\n  - ${faults.join('\n  - ')}`);
 }
 
+const load = createRequire(import.meta.url);
+
+/** The program list `tree` itself carries, so an uncommitted edit beside this file decides nothing (KIT-T2507); this file's own for a tree with none. */
+function programsOf(tree) {
+  const own = join(tree, 'scripts', 'publish-programs.mjs');
+  return existsSync(own) ? load(own) : { buildPrograms, missingPrograms };
+}
+
 // Builds in a fresh export and puts the whole copy at `dir`, or only the programs an existing `dir` lacks.
 function sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir }) {
   const staging = join(runtimeRoot, `.staging-${sha}-${process.pid}`);
   try {
     exportHead(repo, staging);
     writeAgentDates(repo, staging);
-    build(staging, { targetDir });
-    const missing = missingPrograms(staging);
+    const programs = programsOf(staging);
+    (build ?? programs.buildPrograms)(staging, { targetDir });
+    const missing = programs.missingPrograms(staging);
     if (missing.length) throw new Error(`not published, \`current\` is unchanged: the build left out ${missing.join(', ')}`);
     refuseUnwired(staging);
     if (existsSync(dir)) {
       mkdirSync(join(dir, 'bin'), { recursive: true });
-      for (const file of missingPrograms(dir)) copyFileSync(join(staging, 'bin', file), join(dir, 'bin', file));
+      for (const file of programs.missingPrograms(dir)) copyFileSync(join(staging, 'bin', file), join(dir, 'bin', file));
       return;
     }
     mkdirSync(join(runtimeRoot, 'cache'), { recursive: true });
@@ -163,12 +173,12 @@ function sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir }) {
   }
 }
 
-function publishLocked({ repo, runtimeRoot, keep = DEFAULT_KEEP, graceHours = DEFAULT_GRACE_HOURS, projects, verify, lines, build = buildPrograms, targetDir = join(runtimeRoot, BUILD_TARGET) }) {
+function publishLocked({ repo, runtimeRoot, keep = DEFAULT_KEEP, graceHours = DEFAULT_GRACE_HOURS, projects, verify, lines, build, targetDir = join(runtimeRoot, BUILD_TARGET) }) {
   const sha = execFileSync('git', ['-C', repo, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', ...CHILD_OPTIONS }).trim();
   mkdirSync(runtimeRoot, { recursive: true });
   const dir = join(runtimeRoot, sha);
   if (verify) verifyHead(repo, runtimeRoot, sha, verify);
-  if (!existsSync(dir) || missingPrograms(dir).length) sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir });
+  if (!existsSync(dir) || programsOf(dir).missingPrograms(dir).length) sealCopy({ repo, runtimeRoot, dir, sha, build, targetDir });
   refuseUnwired(dir); // a copy sealed earlier is judged again
   repointCurrent(runtimeRoot, sha);
   prune(runtimeRoot, { keep, currentSha: sha, projects, graceHours, lines });

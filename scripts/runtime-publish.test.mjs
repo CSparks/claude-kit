@@ -224,6 +224,40 @@ ok('keep prunes older sha directories once nothing pins them', shaDirs().length 
   lookalike.kill();
 }
 
+// KIT-T2507: the committed list decides which programs a copy holds and builds them; an uncommitted one decides nothing.
+{
+  const listPath = join(repo, 'scripts', 'publish-programs.mjs');
+  const list = (names, built = names) => `import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+export const missingPrograms = (tree) => ${JSON.stringify(names)}.filter((name) => !existsSync(join(tree, 'bin', name)));
+export const buildPrograms = (tree) => {
+  mkdirSync(join(tree, 'bin'), { recursive: true });
+  for (const name of ${JSON.stringify(built)}) writeFileSync(join(tree, 'bin', name), 'program');
+};
+`;
+  const commitList = (...args) => {
+    writeFileSync(listPath, list(...args));
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'list');
+    return git(repo, 'rev-parse', '--short', 'HEAD');
+  };
+  const refusal = () => { try { publish({ repo, runtimeRoot }); return ''; } catch (e) { return e.message; } };
+  mkdirSync(join(repo, 'rust'), { recursive: true });
+  writeFileSync(join(repo, 'rust', 'Cargo.toml'), '[workspace]\n');
+  const whole = commitList(['alpha']);
+  writeFileSync(listPath, list(['alpha', 'uncommitted'], ['alpha']));
+  const why = refusal();
+  ok(`a program only the working tree names does not stop the publish ${why}`, why === '' && basename(currentRuntime(runtimeRoot)) === whole
+    && readdirSync(join(runtimeRoot, whole, 'bin')).join() === 'alpha');
+  rmSync(join(runtimeRoot, whole, 'bin', 'alpha'), { force: true });
+  ok('a sealed copy is judged by its own list and gets a lost program back', refusal() === '' && existsSync(join(runtimeRoot, whole, 'bin', 'alpha')));
+  const short = commitList(['alpha', 'beta'], ['alpha']);
+  writeFileSync(listPath, list(['alpha']));
+  ok('a program HEAD names and the build left out stops the publish, whatever the working tree names', refusal().includes('the build left out beta')
+    && basename(currentRuntime(runtimeRoot)) === whole && !existsSync(join(runtimeRoot, short)));
+  commitList(['alpha']);
+}
+
 const before = currentRuntime(runtimeRoot);
 let threw = false;
 try { publish({ repo: join(tmp, 'not-a-repo'), runtimeRoot }); } catch { threw = true; }
