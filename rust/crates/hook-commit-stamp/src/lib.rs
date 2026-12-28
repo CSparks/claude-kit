@@ -12,6 +12,7 @@ use kit_shell::hits::git_calls::commit_call;
 use kit_shell::shell_segments::shell_of_tool;
 use kit_store::cache::{self, Query};
 use kit_store::registry::{project_ai_dirs, read_registry, registry_path};
+use kit_store::store_writes::{record_store_write, stamp_of};
 use kit_store::tickets::id_utils::read_id_config;
 use kit_store::tickets::md_body::{append_under_section, stamp};
 use regex::Regex;
@@ -121,7 +122,9 @@ impl Check for CommitStamp {
             };
             let text = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();
             let Some(next) = stamp_landed(&text, sha, subject, call.clock.now_ms) else { continue };
+            let before = stamp_of(&file);
             std::fs::write(&file, next)?;
+            record_store_write(&tree_changes::turns_of(call), &file, before, call.clock.now_ms);
             answer = answer.note(&format!("[commit-stamp] {id}: landed {sha}\n"));
         }
         Ok(answer)

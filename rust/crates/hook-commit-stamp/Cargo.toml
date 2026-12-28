@@ -9,6 +9,7 @@ hook-core = { path = "../hook-core" }
 kit-base.workspace = true
 kit-shell.workspace = true
 kit-store.workspace = true
+tree-changes = { path = "../tree-changes" }
 regex.workspace = true
 
 [dev-dependencies]

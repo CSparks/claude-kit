@@ -7,6 +7,7 @@ use hook_core::Call;
 use kit_base::paths::adopted;
 use kit_base::tree_state::tree_state;
 use kit_store::frameworks::turn_writes::index_blobs;
+use kit_store::store_writes::verbs_left;
 use kit_store::tickets::tool_write_ledger::tool_write_hashes;
 use kit_store::tool_writes::{content_hash_variants, is_blob};
 
@@ -138,6 +139,13 @@ impl Compared<'_> {
         (written, gone)
     }
 
+    /// The records of the store's verbs account for the whole change, whatever the command looked like.
+    fn left_by_verbs(&self, rel: &str, before: Option<&Stamp>, now: Option<&Stamp>) -> bool {
+        let packed = |stamp: Option<&Stamp>| stamp.and_then(|(size, at)| Some((*size, at.duration_since(UNIX_EPOCH).ok()?.as_nanos())));
+        let path = format!("{}/{rel}", self.running.root);
+        verbs_left(&turns_of(self.call), &path, packed(before), packed(now), self.running.start_ms - CLOCK_SLACK_MS)
+    }
+
     /// The store files that differ and that only this call can have changed. Hooks and the verbs of other sessions write
     /// there all the time, so any call beside it leaves the change unexplained.
     fn store(&self, before: &Tree) -> Vec<String> {
@@ -149,7 +157,7 @@ impl Compared<'_> {
             let (folder, name) = rel.rsplit_once('/').unwrap_or(("", rel));
             let (from, to) = self.when(now.get(rel).copied());
             let named = command.contains(name) || (folder != ".ai" && command.contains(&format!("{folder}/"))) || in_store;
-            named && others_between(self.running, from, to).is_empty()
+            named && others_between(self.running, from, to).is_empty() && !self.left_by_verbs(rel, before.get(rel), now.get(rel))
         }).collect();
         found.sort();
         found

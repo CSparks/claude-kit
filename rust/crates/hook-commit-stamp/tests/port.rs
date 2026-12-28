@@ -3,6 +3,7 @@ use hook_core::testing::{TempDir, TestCall};
 use hook_core::Budget;
 use hook_parity::{node, Pair};
 use kit_base::{exec, Env};
+use kit_store::store_writes::{stamp_of, verbs_left};
 use serde_json::json;
 
 const TICKET: &str = "---\nid: KIT-T001\ntype: feature\nstatus: doing\ntitle: a\n---\n\n## History\n- [2026-01-01 00:00] (status) doing\n";
@@ -34,6 +35,18 @@ fn call(repo: &TempDir, command: &str) -> TestCall {
         .env("CLAUDE_KIT_DB", &repo.path("db.sqlite"))
         .env("CLAUDE_KIT_REGISTRY", &repo.path("registry.json"))
         .env("PATH", Env::from_process().get("PATH").unwrap_or(""))
+}
+
+/// The stamp is a write of the store like a verb's, recorded so the check of shell calls does not name it.
+#[test]
+fn a_stamp_is_recorded_as_a_write_of_the_store() {
+    let repo = repo();
+    let file = repo.path(".ai/tickets/KIT-T001-a.md");
+    let before = stamp_of(&file);
+    let test = call(&repo, "git commit -m x").env("CLAUDE_KIT_TURN_STATE", &repo.path("state"));
+    test.run(CHECK).expect("stamps");
+    let built = call(&repo, "").env("CLAUDE_KIT_TURN_STATE", &repo.path("state")).build();
+    assert!(verbs_left(&tree_changes::turns_of(&built), &file, before, stamp_of(&file), 0));
 }
 
 #[test]

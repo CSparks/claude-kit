@@ -255,6 +255,77 @@ fn a_hand_write_that_reads_a_file_through_the_shell_is_still_named() {
     }
 }
 
+const TICKET: &str = "---\nid: T-001\ntitle: one\ntype: bug\nstatus: todo\n---\n\n## Notes\n";
+
+/// A repo with a ticket the kit's own `t` can write.
+fn with_ticket() -> Repo {
+    let repo = with_verbs();
+    repo.write(".ai/config.yml", "key: T\n");
+    repo.write(".ai/tickets/T-001.md", TICKET);
+    repo.commit();
+    repo
+}
+
+/// Runs this checkout's `t.mjs` in the repo, as a shell call would.
+fn t(repo: &Repo, args: &[&str]) {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../scripts/t.mjs");
+    let ran = std::process::Command::new("node").arg(script).args(args).current_dir(repo.root()).env_clear().envs(repo.env.iter()).output().expect("node runs");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+}
+
+fn add_by_hand(repo: &Repo) {
+    let held = fs::read_to_string(repo.dir.path("repo/.ai/tickets/T-001.md")).expect("the ticket is there");
+    repo.write(".ai/tickets/T-001.md", &format!("{held}by hand\n"));
+}
+
+/// The verb records what it wrote, so no spelling of the call matters.
+#[test]
+fn what_a_verb_wrote_is_not_named_however_the_call_spells_it() {
+    for command in [
+        "node scripts/t.mjs notes T-001 x && git add .ai/tickets/T-001.md && git commit -q -m y",
+        "node \"C:/kit/scripts/t.mjs\" notes T-001 \"$(cat target/n.md)\" && sed -n 1p .ai/tickets/T-001.md | node x.js",
+        "node \"$T\" notes T-001 x && python count.py .ai/tickets/T-001.md",
+    ] {
+        let repo = with_ticket();
+        let text = told(&repo, command, || {
+            t(&repo, &["notes", "T-001", "first"]);
+            t(&repo, &["notes", "T-001", "second"]);
+        });
+        assert_eq!(text, "", "{command}");
+    }
+}
+
+#[test]
+fn a_hand_edit_in_the_same_call_as_a_verb_is_still_named() {
+    let command = "node x.js .ai/tickets/T-001.md";
+    let note = |repo: &Repo| t(repo, &["notes", "T-001", "a note"]);
+    let orders: [fn(&Repo, &dyn Fn(&Repo)); 3] = [
+        |repo, note| {
+            add_by_hand(repo);
+            note(repo);
+        },
+        |repo, note| {
+            note(repo);
+            add_by_hand(repo);
+        },
+        |repo, note| {
+            note(repo);
+            add_by_hand(repo);
+            note(repo);
+        },
+    ];
+    for (order, act) in orders.into_iter().enumerate() {
+        let repo = with_ticket();
+        let text = told(&repo, command, || act(&repo, &note));
+        assert!(text.contains("check-id store-shell-write") && text.contains(".ai/tickets/T-001.md"), "order {order}: {text}");
+    }
+    // A record of an earlier call accounts for nothing in a later one.
+    let repo = with_ticket();
+    assert_eq!(told(&repo, command, || note(&repo)), "");
+    let text = told(&repo, command, || repo.write(".ai/tickets/T-001.md", TICKET));
+    assert!(text.contains("check-id store-shell-write"), "{text}");
+}
+
 #[test]
 fn the_registry_file_is_compared_for_a_call_that_names_it() {
     let repo = Repo::new();

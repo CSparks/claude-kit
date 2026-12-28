@@ -540,6 +540,7 @@ dependencies = [
  "kit-store",
  "regex",
  "serde_json",
+ "tree-changes",
 ]
 
 [[package]]

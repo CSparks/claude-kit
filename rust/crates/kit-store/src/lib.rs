@@ -39,6 +39,7 @@ pub mod registry;
 pub mod runtime_pin;
 pub mod session_overlap;
 pub mod t_session;
+pub mod store_writes;
 pub mod tool_writes;
 pub mod turn_state;
 pub mod writer_env;
