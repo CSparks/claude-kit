@@ -10,8 +10,8 @@ use kit_shell::shell_segments::to_path;
 use kit_store::tool_writes::writer_session;
 use serde_json::Value;
 
-use super::build_slot_dir::slot_dir;
-use super::build_slot_store::{live_holds, UNREADABLE};
+use super::build_slot_dir::{queue_dir, slot_dir};
+use super::build_slot_store::{alive, live_holds, names_in, read_rec, UNREADABLE};
 use super::cargo_scope_dirs::{held_crates, in_scope, scope_via};
 use super::cargo_targets::test_file_unread;
 use super::iso_time::date_parse;
@@ -111,6 +111,21 @@ fn is_other_writer(hold: &Value, writer: &str) -> bool {
     is_unreadable(hold) || (holder != writer && !same_session_agentless(&holder, writer))
 }
 
+/// Whether a queued build of another writer that asked before `asked_ms` compiles `file`. No edit window stops such a
+/// build (KIT-D236): it may take its hold the moment the one before it lets go.
+pub fn is_queued_ahead(file: &str, writer: &str, asked_ms: i64, at: HoldContext) -> io::Result<bool> {
+    let path = at.resolved(file);
+    let queue = queue_dir(&slot_dir(at.env));
+    if !is_build_input(&path) || !std::path::Path::new(&queue).is_dir() {
+        return Ok(false);
+    }
+    Ok(names_in(&queue)?.into_iter().any(|name| {
+        read_rec(&jspath::join(Style::native(), &[&queue, &name])).is_some_and(|ticket| {
+            alive(Some(&ticket)) && is_other_writer(&ticket, writer) && stamp(ticket.get("ts")).is_some_and(|ts| ts < asked_ms) && compiles(&ticket, &path)
+        })
+    }))
+}
+
 /// The hold of another writer that compiles `file`.
 pub fn build_hold_conflict(file: &str, writer: &str, holds: Option<&[Value]>, at: HoldContext) -> io::Result<Option<Value>> {
     Ok(compiling_holds(file, holds, at)?.into_iter().find(|h| is_other_writer(h, writer)))
@@ -201,6 +216,16 @@ pub fn batch_refusal_message(file: &str, earlier: &Value, footer: &str, writer: 
         footer.to_string(),
     ]
     .join("\n")
+}
+
+/// The refusal of an edit whose wait ended while `hold` still compiles the file, in three lines. `half_edited` is what the
+/// writer leaves broken, said on the last one.
+pub fn still_held_message(file: &str, hold: &Value, waited_s: u64, half_edited: &[String], at: HoldContext) -> String {
+    let warnings: String = half_edited.iter().filter(|line| line.contains("HALF EDITED")).map(|line| format!(" {}", line.trim())).collect();
+    let build = describe_hold(hold, at.now_ms).replace(['\r', '\n'], " ");
+    format!(
+        "BLOCKED: another writer's cargo build still compiles {file} after a {waited_s} s wait (check-id checkout-holder).\n  build: {build}\n  Send the edit again.{warnings}"
+    )
 }
 
 /// Records the refused edit as a pending-edit window; the refusal stands without it.

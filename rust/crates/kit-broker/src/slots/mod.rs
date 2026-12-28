@@ -3,6 +3,7 @@
 pub mod broker_dir;
 pub mod broker_wait_state;
 pub mod build_inputs;
+pub mod build_log;
 pub mod build_slot_dir;
 pub mod build_slot_store;
 pub mod build_write_hold;

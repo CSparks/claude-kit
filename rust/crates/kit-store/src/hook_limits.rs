@@ -13,6 +13,7 @@ const LONG_HOOKS: &[&str] = &[
     "flush.mjs",
     "framework-pin.mjs",
     "hand-write-detect.mjs",
+    "holder-beat.mjs",
     "housekeeping.mjs",
     "ingest-data.mjs",
     "orient.mjs",

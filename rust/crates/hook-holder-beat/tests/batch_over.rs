@@ -47,7 +47,8 @@ impl Crate {
         for (name, folder) in [("CLAUDE_KIT_TURN_STATE", "state"), ("CLAUDE_KIT_HOLDERS_DIR", "holders"), ("CLAUDE_KIT_BUILD_SLOT_DIR", "slots"), ("USERPROFILE", "home"), ("HOME", "home")] {
             call = call.env(name, &temp.path(folder));
         }
-        call.run(CHECK).unwrap().refusal
+        // A limit this short leaves no time to wait: the edit is refused as at the end of a wait.
+        call.env("CLAUDE_KIT_HOOK_LIMIT_MS", "1").run(CHECK).unwrap().refusal
     }
 }
 
@@ -55,7 +56,7 @@ impl Crate {
 fn a_lone_refused_edit_sent_again_is_not_refused_for_its_own_refusal() {
     let game = Crate::new();
     game.build_starts();
-    assert!(game.edit("moat.rs", "y").expect("the build holds it").contains("KIT-T1114"));
+    assert!(game.edit("moat.rs", "y").expect("the build holds it").contains("check-id checkout-holder"));
     game.build_ends();
     assert_eq!(game.edit("moat.rs", "y"), None);
 }

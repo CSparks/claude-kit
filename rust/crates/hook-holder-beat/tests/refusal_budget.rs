@@ -63,6 +63,8 @@ fn a_build_refusal_names_the_unchecked_crates_and_starts_nothing() {
         .env("CLAUDE_KIT_TURN_STATE", &temp.path("state"))
         .env("CLAUDE_KIT_HOLDERS_DIR", &temp.path("holders"))
         .env("CLAUDE_KIT_BUILD_SLOT_DIR", &temp.path("slots"))
+        // No time to wait: the refusal itself is measured.
+        .env("CLAUDE_KIT_HOOK_LIMIT_MS", "1")
         .env("USERPROFILE", &temp.path("home"))
         .env("HOME", &temp.path("home"));
     let answer = call.assert_within(CHECK, CHECK.budget()).unwrap();

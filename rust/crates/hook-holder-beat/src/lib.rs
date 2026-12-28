@@ -1,30 +1,34 @@
-//! PreToolUse (Write|Edit): the write-time guard of a shared checkout (hooks/holder-beat.mjs). It refuses three
-//! collisions, each per file or per build: another session's uncommitted change to the file, another agent's, and a
-//! cargo build of another writer compiling its crate. A passing edit beats the session's hold and claims the file.
-//! It runs on every edit outside the work store; a file in no repo leaves first.
+//! PreToolUse (Write|Edit): the write-time guard of a shared checkout (hooks/holder-beat.mjs). It guards against three
+//! collisions, each per file or per build. Another session's or agent's uncommitted change to the file refuses the edit at
+//! once. A cargo build of another writer compiling its crate holds the edit back until that build ends, and refuses it
+//! when the wait reaches its cap (`hold_wait`). A passing edit beats the session's hold and claims the file. Every edit
+//! that waited or was refused is logged (`wait_log`). It runs on every edit outside the work store; a file in no repo
+//! leaves first.
 //!
-//! It starts nothing for a file no other session or agent has recorded. For a recorded one git runs once per new HEAD to
-//! learn whether that write was committed, and to see whether a write not yet committed is still there.
+//! It starts nothing for a file no other session or agent has recorded, and nothing while it waits. For a recorded one git
+//! runs once per new HEAD to learn whether that write was committed, and to see whether a write not yet committed is still
+//! there.
 
 mod batch_continue;
+mod hold_wait;
+mod wait_log;
 
-use hook_core::{Answer, Budget, Call, Check, Verdict};
+use hook_core::{Answer, Budget, Call, Check, CheckError, Verdict};
 use hook_file_rules::broken_crates::{left_broken_note, repairs_own_broken_crate, LeftBroken, Markers};
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::repo_fs::head_commit;
 use kit_base::paths;
-use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, note_batch_refusal, refused_earlier_in_batch};
-use kit_broker::slots::build_write_hold::{
-    batch_refusal_message, build_hold_conflict, build_hold_message, is_held_kind, note_edit_in_flight, note_refused_edit, HoldContext, Refusal,
-};
+use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, refused_earlier_in_batch};
+use kit_broker::slots::build_write_hold::{batch_refusal_message, build_hold_conflict, is_held_kind, note_edit_in_flight, still_held_message, HoldContext};
 use kit_shell::judges::shell_snapshot::content_hash_of;
-use kit_store::agent_claims::{claim_conflicts, claim_message};
+use kit_store::agent_claims::{claim_conflicts, claim_message, describe_writer};
 use kit_store::checkout_holder::{holders_dir, Beat, Claim, Holders};
 use kit_store::dispatch::live_claims::overlapping_holders;
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::turn_writes::repo_relative;
+use kit_store::hook_limits::hook_limit_ms;
 use kit_store::session_overlap::{overlap_lines, OverlapQuery};
 use kit_store::tool_writes::writer_id;
 use kit_store::turn_state::TurnStore;
@@ -32,10 +36,16 @@ use serde_json::Value;
 use tree_changes::turns_of;
 
 use crate::batch_continue::{continues_landed_batch, Batch};
+use crate::hold_wait::{with_log_fault, WAITED};
+use crate::wait_log::{outcome, EditLog};
 
 pub const CHECK: &dyn Check = &HolderBeat;
 
 const HOLDER_CHECK: &str = "checkout-holder";
+/// The name its limit is listed under.
+const SCRIPT: &str = "holder-beat.mjs";
+/// The holders, the claims and the builds that run are read from their files at every edit.
+const BUDGET_MS: u32 = 100;
 /// pre-write records the edit it lets through at about this moment; earlier edits are the writer's own history.
 const PREDICTED_WRITE_SLACK_MS: i64 = 1000;
 
@@ -50,14 +60,20 @@ struct Edit<'a> {
     agent: String,
     holders: Holders,
     turns: TurnStore,
+    /// The time of the judgement: the event's, plus what the edit has waited since.
+    now: i64,
 }
 
-struct Refused {
-    text: String,
-    /// The session's ledger must disown the path.
-    session: bool,
-    /// The files of the build that holds it.
-    build: Option<Vec<String>>,
+/// Why the edit may not land now.
+enum Refused {
+    /// Another writer's change to the file; the session's ledger must disown the path.
+    SameFile { text: String, others: Vec<String> },
+    /// An earlier edit of the batch was refused.
+    Batch { text: String },
+    /// The record of a build that compiles the file.
+    Held(Value),
+    /// No build compiles the file and one queued before the edit is due to.
+    HandingOver,
 }
 
 impl Check for HolderBeat {
@@ -69,56 +85,117 @@ impl Check for HolderBeat {
         HOLDER_CHECK
     }
 
-    /// The holders, the claims and the builds that run are read from their files at every edit.
     fn budget(&self) -> Budget {
-        Budget { ms: 100, starts: 0 }
+        Budget { ms: BUDGET_MS, starts: 0 }
+    }
+
+    /// A wait is no cost of the check.
+    fn budget_for(&self, call: &Call) -> Budget {
+        let waited = call.env.once(WAITED, "", |_| 0u32);
+        Budget { ms: BUDGET_MS.saturating_add(waited), starts: 0 }
     }
 
     fn run(&self, call: &Call) -> Verdict {
-        let input = call.payload.tool_input();
-        let file = ["file_path", "path"].iter().find_map(|key| input.get(*key).and_then(Value::as_str).filter(|f| !f.is_empty())).unwrap_or("");
-        let session = call.payload.session_id();
-        if file.is_empty() || session.is_empty() {
-            return Ok(Answer::pass());
+        match Edit::of(call) {
+            Some(mut edit) => edit.judge(),
+            None => Ok(Answer::pass()),
         }
-        let file = jspath::resolve(Style::native(), &call.cwd, &[file]);
-        if !is_local(&file, Style::native()) || paths::is_store_path(&file) {
-            return Ok(Answer::pass());
+    }
+
+    /// A check cut off or crashed lets no write into a build.
+    fn at_limit(&self, call: &Call) -> Answer {
+        let Some(mut edit) = Edit::of(call).filter(Edit::is_guarded) else { return Answer::pass() };
+        let limit = hook_limit_ms(SCRIPT, &call.env) as i64;
+        edit.now = edit.now.saturating_add(limit);
+        let writer = writer_id(edit.session, &edit.agent);
+        match build_hold_conflict(&edit.file, &writer, None, edit.at()) {
+            Ok(Some(hold)) => Answer::refuse(still_held_message(&edit.rel, &hold, u64::try_from(limit / 1000).unwrap_or(0), &[], edit.at())),
+            _ => Answer::pass(),
         }
-        let tree = paths::git_root_of_file(&file, &call.env);
-        if tree.is_empty() {
-            return Ok(Answer::pass());
-        }
-        let rel = repo_relative(&file, &call.env);
-        let edit = Edit { call, tree, file, rel, session, agent: call.agent(), holders: Holders { dir: holders_dir(&call.env) }, turns: turns_of(call) };
-        edit.judge()
     }
 }
 
-impl Edit<'_> {
-    fn at(&self) -> HoldContext<'_> {
-        let call = self.call;
-        HoldContext { cwd: &call.cwd, env: &call.env, kit_root: &call.kit_root, now_ms: call.clock.now_ms, unreachable: &is_unreachable_source }
+impl<'a> Edit<'a> {
+    /// The edit of the call; None for a call that writes no guarded kind of file.
+    fn of(call: &'a Call) -> Option<Edit<'a>> {
+        let input = call.payload.tool_input();
+        let file = ["file_path", "path"].iter().find_map(|key| input.get(*key).and_then(Value::as_str).filter(|f| !f.is_empty()))?;
+        let session = call.payload.session_id();
+        if session.is_empty() {
+            return None;
+        }
+        let file = jspath::resolve(Style::native(), &call.cwd, &[file]);
+        if !is_local(&file, Style::native()) || paths::is_store_path(&file) {
+            return None;
+        }
+        let tree = paths::git_root_of_file(&file, &call.env);
+        if tree.is_empty() {
+            return None;
+        }
+        let rel = repo_relative(&file, &call.env);
+        let (holders, turns, now) = (Holders { dir: holders_dir(&call.env) }, turns_of(call), call.clock.now_ms);
+        Some(Edit { call, tree, file, rel, session, agent: call.agent(), holders, turns, now })
     }
 
-    fn judge(&self) -> Verdict {
+    fn at(&self) -> HoldContext<'_> {
         let call = self.call;
-        let now = call.clock.now_ms;
+        HoldContext { cwd: &call.cwd, env: &call.env, kit_root: &call.kit_root, now_ms: self.now, unreachable: &is_unreachable_source }
+    }
+
+    fn is_guarded(&self) -> bool {
+        !self.rel.is_empty() && !path_excluded(&self.tree, HOLDER_CHECK, &self.file)
+    }
+
+    fn judge(&mut self) -> Verdict {
         let writer = writer_id(self.session, &self.agent);
-        if !self.rel.is_empty() && !path_excluded(&self.tree, HOLDER_CHECK, &self.file) {
-            if let Some(refused) = self.refusal(&writer)? {
-                if refused.session {
-                    self.holders.refuse_edit(&self.tree, self.session, &self.rel, now);
-                }
-                if let Some(scope) = &refused.build {
-                    note_refused_edit(&self.file, &writer, self.at());
-                    let _ = note_batch_refusal(&self.file, &writer, scope, &edit_key(call.payload.tool_input()), now, &call.env);
-                }
-                return Ok(Answer::refuse(refused.text));
+        if self.is_guarded() {
+            match self.refusal(&writer)? {
+                None => {}
+                Some(Refused::Held(hold)) => return self.wait_out(&writer, hold),
+                Some(refused) => return Ok(self.refuse(refused)),
             }
         }
+        self.admit(&writer);
+        Ok(Answer::pass())
+    }
+
+    /// Refuses without a wait.
+    fn refuse(&self, refused: Refused) -> Answer {
+        let log = EditLog::new(self.call, &self.tree, &self.rel, &self.agent);
+        self.refuse_logged(refused, log, None)
+    }
+
+    fn refuse_logged(&self, refused: Refused, log: EditLog, hold: Option<&Value>) -> Answer {
+        let (text, ended, others) = match refused {
+            Refused::SameFile { text, others } => {
+                self.holders.refuse_edit(&self.tree, self.session, &self.rel, self.now);
+                (text, outcome::SAME_FILE, others)
+            }
+            Refused::Batch { text } => (text, outcome::BATCH, Vec::new()),
+            // Only a wait sees a handover, and it keeps waiting.
+            Refused::HandingOver => return Answer::pass(),
+            // A wait keeps a hold to itself; one that reached here refuses all the same.
+            Refused::Held(held) => (still_held_message(&self.rel, &held, 0, &[], self.at()), outcome::AT_CAP, Vec::new()),
+        };
+        with_log_fault(Answer::refuse(text), log.end(ended, self.now, hold, &others))
+    }
+
+    /// The refusal of an edit of a file another writer already waits to edit.
+    fn other_waits(&self, other: &str) -> Refused {
+        let rel = &self.rel;
+        let text = format!(
+            "BLOCKED: writer {other} waits to edit {rel} until a build lets it go (check-id {HOLDER_CHECK}).\n  Two writers on one file lose work. Edit another file, or send that writer the change.\n{}",
+            self.footer()
+        );
+        Refused::SameFile { text, others: vec![format!("writer {other}")] }
+    }
+
+    /// The edit lands: its window holds builds off until then, and the session and the agent claim the file.
+    fn admit(&self, writer: &str) {
+        let call = self.call;
+        let now = self.now;
         // A window that cannot be held lapses on its own.
-        let _ = note_edit_in_flight(&self.file, &writer, self.at());
+        let _ = note_edit_in_flight(&self.file, writer, self.at());
         let label = match (self.agent.is_empty(), call.payload.text("agent_type")) {
             (true, _) => "main thread",
             (false, "") => "subagent",
@@ -128,7 +205,6 @@ impl Edit<'_> {
         let head = head_commit(&self.tree);
         self.holders.beat(&Beat { tree: &self.tree, session: self.session, label, agent: &self.agent, origin: &origin, edited: &self.rel, now_ms: now });
         self.holders.claim_file(&Claim { tree: &self.tree, session: self.session, agent: &self.agent, label, rel: &self.rel, head: &head, now_ms: now });
-        Ok(Answer::pass())
     }
 
     fn footer(&self) -> String {
@@ -136,13 +212,13 @@ impl Edit<'_> {
     }
 
     /// The refusal for this write. An agent's claim is asked first: it names the agent and outlives the session's.
-    fn refusal(&self, writer: &str) -> Result<Option<Refused>, hook_core::CheckError> {
+    fn refusal(&self, writer: &str) -> Result<Option<Refused>, CheckError> {
         let call = self.call;
-        let (tree, rel, now, env) = (self.tree.as_str(), self.rel.as_str(), call.clock.now_ms, &call.env);
-        let told = |text: String, session: bool| Ok(Some(Refused { text, session, build: None }));
+        let (tree, rel, now, env) = (self.tree.as_str(), self.rel.as_str(), self.now, &call.env);
         let claimants = claim_conflicts(&self.holders, tree, self.session, &self.agent, rel, now, env)?;
         if !claimants.is_empty() {
-            return told(claim_message(rel, tree, &claimants, &self.footer(), self.agent.is_empty()), true);
+            let text = claim_message(rel, tree, &claimants, &self.footer(), self.agent.is_empty());
+            return Ok(Some(Refused::SameFile { text, others: claimants.iter().map(describe_writer).collect() }));
         }
         let paths = [self.rel.clone()];
         // Which session's kit script wrote a file is not known here (kit-script-writes.mjs has no port): the hold stands.
@@ -154,7 +230,8 @@ impl Edit<'_> {
             lines.extend(overlap_lines(&sessions, now));
             lines.extend(["", "Two sessions writing one file lose work. Wait until that session commits it, or send it the change.", "Sessions on other files raise no flag here."].map(String::from));
             lines.push(self.footer());
-            return told(lines.join("\n"), true);
+            let others = sessions.iter().map(|one| describe_writer(&one.holder)).collect();
+            return Ok(Some(Refused::SameFile { text: lines.join("\n"), others }));
         }
         let hold = build_hold_conflict(&self.file, writer, None, self.at())?;
         let markers = Markers::of(env);
@@ -166,17 +243,24 @@ impl Edit<'_> {
                 return Ok(None);
             }
             let earlier = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|_| is_held_kind(&self.file, self.at()));
-            return Ok(earlier.map(|earlier| Refused { text: batch_refusal_message(rel, &earlier, &self.footer(), writer, self.at()), session: false, build: None }));
+            return Ok(earlier.map(|earlier| Refused::Batch { text: batch_refusal_message(rel, &earlier, &self.footer(), writer, self.at()) }));
         };
         if continues_landed_batch(&Batch { tree, file: &self.file, writer, hold: &hold, now_ms: now }, &self.turns, env) {
             return Ok(None);
         }
+        // Once an edit of the batch was refused, the later ones do not wait to land without it.
+        let first = edit_key(call.payload.tool_input());
+        if let Some(earlier) = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|earlier| earlier["edit"].as_str() != Some(first.as_str())) {
+            return Ok(Some(Refused::Batch { text: batch_refusal_message(rel, &earlier, &self.footer(), writer, self.at()) }));
+        }
+        Ok(Some(Refused::Held(hold)))
+    }
+
+    /// What the writer leaves half edited when this edit is refused.
+    fn left_broken(&self, writer: &str) -> Vec<String> {
+        let (call, now, env) = (self.call, self.now, &self.call.env);
         let checks_root = paths::git_root(&call.cwd, env);
-        let left = LeftBroken { tree, checks_root: &checks_root, file: &self.file, writer, not_after: now - PREDICTED_WRITE_SLACK_MS, cwd: &call.cwd, now_ms: now };
-        let extra = left_broken_note(&markers, &self.turns, &left, env);
-        let footer = self.footer();
-        let refusal = Refusal { file: rel, abs_file: &self.file, hold: &hold, footer: &footer, writer, extra: &extra };
-        let scope = hold.get("scope").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
-        Ok(Some(Refused { text: build_hold_message(&refusal, self.at()), session: false, build: Some(scope) }))
+        let left = LeftBroken { tree: &self.tree, checks_root: &checks_root, file: &self.file, writer, not_after: now - PREDICTED_WRITE_SLACK_MS, cwd: &call.cwd, now_ms: now };
+        left_broken_note(&Markers::of(env), &self.turns, &left, env)
     }
 }

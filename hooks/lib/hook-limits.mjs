@@ -20,6 +20,7 @@ const LONG_HOOKS = new Set([
   'framework-pin.mjs',
   'git-pull-hydrate.mjs',
   'hand-write-detect.mjs',
+  'holder-beat.mjs',
   'housekeeping.mjs',
   'hydrate-cache.mjs',
   'ingest-data.mjs',
