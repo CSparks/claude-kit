@@ -19,6 +19,7 @@ mod one_file_messages;
 mod one_file_search;
 mod pipe_tree_search;
 mod registry_target;
+mod scripted_edit;
 mod text;
 
 use hook_core::{Call, Check, Verdict};

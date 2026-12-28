@@ -31,6 +31,7 @@ use crate::loop_search::loop_file_variable;
 use crate::nested_quotes::unnested;
 use crate::one_file_search::fed_file;
 use crate::pipe_tree_search::{piped_tree_msg, piped_tree_search};
+use crate::scripted_edit::scripted_edit;
 use crate::text::{base_name, pattern, slashed, unquote};
 
 /// The id an error of the whole hook is filed under.
@@ -141,12 +142,22 @@ impl Gate<'_> {
         log_search(&self.root, &row, &self.call.env, self.call.clock);
     }
 
-    fn refuse(&self, rule: &str, searched: &str, text: &str) -> Answer {
+    /// One refusal naming every rule the call breaks, each with its accepted form; a passing answer when it breaks none.
+    fn refuse(&self, broken: &[(Block, String)]) -> Answer {
+        let Some((first, searched)) = broken.first() else { return Answer::pass() };
         if self.runs_with_note() {
-            return self.note(rule, searched);
+            return self.note(first.id, searched);
         }
-        self.log("blocked", rule, searched);
-        Answer::refuse(format!("{text}{}", exclude_footer(rule, &self.call.transcript())))
+        let mut text = String::new();
+        for (block, searched) in broken {
+            self.log("blocked", block.id, searched);
+            if !text.is_empty() {
+                text.push_str("\nThe same call also breaks another rule:");
+            }
+            text.push_str(&block.msg);
+            text.push_str(&exclude_footer(block.id, &self.call.transcript()));
+        }
+        Answer::refuse(text)
     }
 
     /// Asked only where a refusal stands: the proof reads the whole line again.
@@ -195,10 +206,12 @@ impl Gate<'_> {
             )));
         }
         let ambiguous = parts.ambiguous();
+        // The first block of each rule the call breaks, with the segment that broke it.
+        let mut broken: Vec<(Block, String)> = Vec::new();
         let laundered = if ambiguous { None } else { piped_tree_search(&parts.parts) };
         if let Some(piped) = laundered.filter(|p| !self.excluded(DISCOVERY, &p.search)) {
             let exact = self.code_line(&piped.search, &[])?;
-            return Ok(self.refuse(DISCOVERY, &piped.search, &piped_tree_msg(&piped, &exact, &self.q)));
+            broken.push((Block { id: DISCOVERY, msg: piped_tree_msg(&piped, &exact, &self.q) }, piped.search.clone()));
         }
         let resolved = if ambiguous { Vec::new() } else { resolved_segments(&parts, shell) };
         // Where each segment runs, read from the line once; a line with no `cd` runs where the session is.
@@ -244,18 +257,28 @@ impl Gate<'_> {
             };
             let verdict = match fed {
                 Some(block) => Some(block),
-                None => self.judge(&c, piped, &base, &loops)?,
+                // A later segment that cannot be judged never lifts the refusal already found.
+                None => match self.judge(&c, piped, &base, &loops) {
+                    Ok(found) => found,
+                    Err(_) if !broken.is_empty() => None,
+                    Err(error) => return Err(error),
+                },
             };
             from_item = reads_item_file(&c);
             let (tool, args) = command_words(&c);
             from_file = fed_file(&tool, &args, self.process_cwd()).filter(|f| !is_store(f)).unwrap_or_default();
             if let Some(block) = verdict {
-                if !self.excluded(block.id, &c) {
-                    return Ok(self.refuse(block.id, &c, &block.msg));
+                if !broken.iter().any(|(held, _)| held.id == block.id) && !self.excluded(block.id, &c) {
+                    broken.push((block, c));
                 }
             }
         }
-        Ok(Answer::pass())
+        if !broken.is_empty() && self.grep_input.is_none() {
+            let env = &self.call.env;
+            let edit = parts.parts.iter().find_map(|segment| scripted_edit(&segment.text, &self.command, env).map(|block| (block, segment.text.clone())));
+            broken.extend(edit.filter(|(block, segment)| !self.excluded(block.id, segment)));
+        }
+        Ok(self.refuse(&broken))
     }
 }
 
