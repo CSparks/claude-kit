@@ -8,6 +8,9 @@ use crate::framework_drift::safe_git::{in_checkout, submodule_checkout};
 use crate::git_answer::Answer;
 
 const ORIGIN_MAIN: &str = "origin/main";
+/// The `log` arguments that list the commits of `HEAD` and the local branches that origin/main does not hold, matched by
+/// their patches: one pushed there under another id is not listed.
+pub const UNLANDED_COMMITS: [&str; 4] = ["--right-only", "--cherry-pick", "origin/main...HEAD", "--branches"];
 const DETACHED: &str = "(detached)";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -65,7 +68,7 @@ pub fn working_tree(sub: &str, submodules: &str, run: &dyn Fn(&[&str]) -> Answer
     };
     let branch = header("branch.head");
     // The log fails where there is no origin/main, so only its silence counts.
-    let log = call(&["log", "--oneline", "HEAD", "--branches", "--not", ORIGIN_MAIN]);
+    let log = call(&[&["log", "--oneline"], &UNLANDED_COMMITS[..]].concat());
     WorkingTree {
         head: header("branch.oid"),
         branch: if branch == DETACHED { String::new() } else { branch },

@@ -115,6 +115,24 @@ fn a_line_rewritten_before_its_commit_leaves_others_changes_to_their_writer() {
     assert!(held, "the written row still waits in the working file: {starts} programs");
 }
 
+#[test]
+fn a_local_commit_whose_patch_is_on_main_under_another_id_holds_nothing() {
+    let world = world("drift-cost-patch");
+    let at = &world.framework;
+    world.write_all("fn a() { 2 }\n");
+    git(at, &["add", "."]);
+    git(at, &["commit", "-q", "-m", "work"]);
+    git(at, &["checkout", "-q", "-b", "up", "HEAD~1"]);
+    git(at, &["cherry-pick", "main"]);
+    git(at, &["commit", "-q", "--amend", "-m", "pushed from objects"]);
+    git(at, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(at, &["checkout", "-q", "main"]);
+    git(at, &["branch", "-q", "-D", "up"]);
+    world.transcript("fn a() { 2 }\n");
+    let (held, starts) = world.stop();
+    assert!(!held, "the commit's patch is on the framework's main: {starts} programs");
+}
+
 /// A conflict settled in the merge commit itself is the commit that carries the text.
 #[test]
 fn a_text_that_landed_in_a_merge_is_found() {

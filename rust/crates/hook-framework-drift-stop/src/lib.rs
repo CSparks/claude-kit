@@ -19,6 +19,7 @@ use hook_reply_rules::stop::{field, main_thread_stop, session};
 use hook_session_rules::framework_drift::discover::registered_checkouts_of;
 use hook_session_rules::framework_drift::safe_git::safe_git;
 use hook_session_rules::framework_drift::state::unlanded_work;
+use hook_session_rules::framework_pin::state::UNLANDED_COMMITS;
 use hook_session_rules::Host;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
@@ -52,7 +53,7 @@ struct Unfinished {
 
 /// The holder of each local commit whose every file an agent has in hand. A merge lists no file and has none.
 fn held_commits(checkout: &str, written: &Writes, agents: &mut Agents, host: Host) -> Vec<String> {
-    let args = ["--no-optional-locks", "-C", checkout, "log", "--format=%x01", "--name-only", "HEAD", "--branches", "--not", "origin/main"];
+    let args = [&["--no-optional-locks", "-C", checkout, "log", "--format=%x01", "--name-only"], &UNLANDED_COMMITS[..]].concat();
     let listed = safe_git(&args, host);
     let mut holder_of = |relative: &str| {
         let file = normal_path(&jspath::join(Style::native(), &[checkout, relative]));

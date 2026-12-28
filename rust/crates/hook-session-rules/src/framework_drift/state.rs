@@ -5,7 +5,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 
 use super::safe_git::{safe_git, verified_git_dir};
-use crate::framework_pin::state::{working_tree, WorkingTree};
+use crate::framework_pin::state::{working_tree, WorkingTree, UNLANDED_COMMITS};
 use crate::git_answer::Answer;
 use crate::Host;
 
@@ -58,7 +58,7 @@ fn commit_times(path: &str, count: usize, host: Host) -> Vec<f64> {
     if count == 0 {
         return Vec::new();
     }
-    let out = safe_git(&["--no-optional-locks", "-C", path, "log", "--format=%ct", "HEAD", "--branches", "--not", "origin/main"], host);
+    let out = safe_git(&[&["--no-optional-locks", "-C", path, "log", "--format=%ct"], &UNLANDED_COMMITS[..]].concat(), host);
     lines(out.text()).map(ms).collect()
 }
 
