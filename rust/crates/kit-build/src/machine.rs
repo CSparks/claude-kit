@@ -16,6 +16,7 @@ use kit_broker::slots::wait_reason::{behind_same_folder, lock_holder, wait_reaso
 use kit_broker::slots::write_window::Place;
 use serde_json::Value;
 
+use crate::round::{blocking_round, is_round};
 use crate::window_gate::parked_on;
 
 /// How long one answer to "does a game run" stands.
@@ -116,6 +117,12 @@ impl Seen {
         self.room().grant(Ask::of(ticket, self.limits.budget))
     }
 
+    /// The cores a member of a round takes on its turn; the round's own record costs it none.
+    pub fn grant_on_turn(&self, ticket: &Value) -> i64 {
+        let holds: Vec<Value> = self.holds.iter().filter(|hold| !is_round(hold)).cloned().collect();
+        Room { holds: &holds, ..self.room() }.grant(Ask::of(ticket, self.limits.budget))
+    }
+
     fn is_parked(&self, ticket: &Value) -> bool {
         self.parked.iter().any(|name| name == text(ticket, "name"))
     }
@@ -133,7 +140,8 @@ impl Seen {
 
     /// Whether `ticket` waits for something else than cores, so it holds up nobody.
     pub fn is_idle(&self, ticket: &Value, own: &str) -> bool {
-        (text(ticket, "name") != own && self.is_parked(ticket)) || self.lock_of(ticket).is_some() || self.is_behind(ticket, own)
+        let is_parked = text(ticket, "name") != own && self.is_parked(ticket);
+        is_parked || self.lock_of(ticket).is_some() || blocking_round(&self.holds, ticket).is_some() || self.is_behind(ticket, own)
     }
 
     /// One line on the first hold, with its line end; empty when there is none.
@@ -143,7 +151,10 @@ impl Seen {
 
     pub fn readout(&self) -> String {
         let line: Vec<&Value> = self.tickets.iter().collect();
-        let reason = |ticket: &Value| wait_reason(ticket, &line, self.is_parked(ticket), self.room(), self.width);
+        let reason = |ticket: &Value| match blocking_round(&self.holds, ticket) {
+            Some(round) => format!("the shared build held by pid {} ({})", round["pid"], text(round, "label")),
+            None => wait_reason(ticket, &line, self.is_parked(ticket), self.room(), self.width),
+        };
         let waiting: Vec<(Value, String)> = self.tickets.iter().map(|ticket| (ticket.clone(), reason(ticket))).collect();
         format_snapshot(&self.limits, self.room(), &waiting)
     }

@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use crate::long_hold::report_long_hold;
 use crate::machine::{now_ms, Machine, Seen};
 use crate::origin::started_by;
+use crate::round::{is_on_turn, round_of, tidy, Round};
 use crate::slot::Slot;
 use crate::window_gate::{parked_on, StartGate};
 
@@ -59,6 +60,8 @@ impl Waited {
 pub struct Outcome {
     /// `None` when the caller gave up.
     pub slot: Option<Slot>,
+    /// Its turn in a round that compiled for it.
+    pub round: Option<Round>,
     pub ticket: String,
     pub asked_ms: i64,
     pub waited: Waited,
@@ -132,7 +135,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
     let own = Value::Object(held.clone());
     let scope = crate::window_gate::scope_of(&own).unwrap_or_default();
     let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms);
-    let mut out = Outcome { slot: None, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
+    let mut out = Outcome { slot: None, round: None, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
     let mut read_at = asked_ms;
     let mut last: Option<Cause> = None;
     loop {
@@ -149,6 +152,23 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             Some(Cause::Memory) => out.waited.memory += spent,
             Some(Cause::Cores) => out.waited.cores += spent,
             None => {}
+        }
+        tidy(&machine.dir, &seen.holds, &seen.tickets, seen.now_ms);
+        // A member waits for its turn alone: the round compiled for it, and every edit waits for the round.
+        if let Some(record) = round_of(&seen.holds, &name) {
+            let named = ticket.named();
+            let granted = if is_on_turn(record, &name) && seen.lock_of(&named).is_none() { seen.grant_on_turn(&named) } else { 0 };
+            if granted > 0 {
+                out.round = Some(Round::claim(machine, &name, record));
+                out.slot = Some(Slot::take(&machine.dir, &name, held, granted, &started_by(machine.env))?);
+                return Ok(out);
+            }
+            last = Some(Cause::Folder);
+            if waiting.gives_up(&seen, out.waited.edit) {
+                return Ok(out);
+            }
+            thread::sleep(POLL);
+            continue;
         }
         let window = gate.window(seen.now_ms, machine.place())?;
         if let Some(window) = &window {

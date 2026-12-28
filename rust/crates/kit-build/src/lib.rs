@@ -5,6 +5,7 @@
 
 pub mod align;
 pub mod align_extract;
+pub mod carry_out;
 pub mod child;
 pub mod command;
 pub mod copy_runner;
@@ -19,7 +20,9 @@ pub mod phase;
 pub mod priority;
 pub mod queue;
 pub mod refusals;
+pub mod round;
 pub mod run;
+pub mod share;
 pub mod slot;
 pub mod storage;
 pub mod waiting;

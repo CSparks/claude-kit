@@ -15,7 +15,7 @@ const ROOT_FILES: [&str; 5] = ["Cargo.toml", "Cargo.lock", ".cargo", "rust-toolc
 const NOT_COMPILED_KINDS: [&str; 4] = ["test", "bench", "example", "bin"];
 const TARGET_DIR_KINDS: [&str; 3] = ["test", "bench", "example"];
 const DEV_DEPENDENCY: &str = "dev";
-const NOT_COMPILED_MARK: char = '!';
+pub const NOT_COMPILED_MARK: char = '!';
 const BUILD_SCRIPT_KIND: &str = "custom-build";
 
 #[derive(Clone, Debug, PartialEq, Eq)]

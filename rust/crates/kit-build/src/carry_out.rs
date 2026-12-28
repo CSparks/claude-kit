@@ -1,0 +1,189 @@
+//! A granted build at work: the compile of its round when it leads one, then its own command as written, watched until it
+//! ends. Its sources open, and its round goes on, as soon as cargo says it has read them.
+
+use std::path::Path;
+use std::process::{Child, ExitStatus};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use kit_base::runner::StartedTree;
+use kit_base::Env;
+use kit_broker::slots::build_width::Width;
+use kit_broker::slots::wait_reason::{COMPILING, RUNNING};
+use serde_json::json;
+
+use crate::child::{exit_code, start, Output};
+use crate::command::clamp_jobs;
+use crate::copy_runner::with_copy_runner;
+use crate::entry::{deeper, EXIT_NOT_STARTED, HELD_ENV};
+use crate::machine::{now_ms, Machine};
+use crate::output_watch::{watch, Said};
+use crate::phase::{PhaseWatch, POLL_MS};
+use crate::priority::{own_number, Level};
+use crate::round::{tidy, Round};
+use crate::run::{number_in, Build};
+use crate::slot::Slot;
+use crate::storage::Storage;
+use crate::waiting::not_built;
+
+const PROGRAM_PRIORITY_ENV: &str = "CLAUDE_KIT_RUN_PRIORITY";
+const THREAD_ENVS: [&str; 3] = ["CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS"];
+/// How often cargo's end is looked for.
+const LOOK: Duration = Duration::from_millis(25);
+/// How long the last lines of an ended cargo are waited for: something it started may hold its error stream open.
+const LAST_LINES: Duration = Duration::from_secs(1);
+
+/// The environment of a build: every width cut to the cores held, and the mark that lets nested tools through.
+fn held_env(env: &Env, cores: i64) -> Env {
+    let mut held = deeper(env);
+    held.set(HELD_ENV, &std::process::id().to_string());
+    for name in THREAD_ENVS {
+        held.set(name, &number_in(env, name).unwrap_or(cores).min(cores).to_string());
+    }
+    held
+}
+
+fn next_said(said: &mut Option<Receiver<Said>>, wait: Duration) -> Option<Said> {
+    match said.as_ref().map(|said| said.recv_timeout(wait)) {
+        Some(Ok(line)) => Some(line),
+        Some(Err(RecvTimeoutError::Timeout)) => None,
+        Some(Err(RecvTimeoutError::Disconnected)) => {
+            *said = None;
+            None
+        }
+        None => {
+            thread::sleep(wait);
+            None
+        }
+    }
+}
+
+/// How a watched cargo ended.
+enum End {
+    Exited(ExitStatus),
+    /// The drive was filling up.
+    Stopped,
+    Lost,
+}
+
+/// A build that holds cores.
+pub struct Granted<'a> {
+    pub build: &'a Build<'a>,
+    pub machine: &'a Machine<'a>,
+    pub storage: &'a Storage<'a>,
+    pub target_dir: &'a str,
+    pub level: Level,
+    pub slot: Slot,
+    pub round: Option<Round>,
+}
+
+impl Granted<'_> {
+    /// Lets the build go once its sources are read, as cargo's own output says. The round goes on first: its record keeps the
+    /// sources closed when this build's hold no longer does.
+    fn on_said(&mut self, said: Said) {
+        let runs = self.build.judged.runs;
+        let is_read = if runs { said == Said::ProgramStarted } else { said == Said::TestStarted };
+        if let Some(round) = self.round.as_mut().filter(|_| is_read) {
+            round.pass();
+        }
+        match said {
+            Said::TestStarted if !runs => self.slot.update(json!({ "phase": RUNNING, "rustc": 0 })),
+            Said::DocTests if !runs => self.slot.update(json!({ "phase": COMPILING })),
+            Said::ProgramStarted if runs => self.slot.release(),
+            _ => {}
+        }
+    }
+
+    /// Waits for `child`, keeping the hold's charge, the drive and the round in view.
+    fn wait_for(&mut self, child: &mut Child, tests: bool) -> End {
+        let tree = StartedTree::of(child);
+        let mut said = child.stderr.take().map(|errors| watch(errors, std::io::stderr()));
+        let mut phase = PhaseWatch::new(child.id(), tests, self.machine.width() == Width::Scope, self.slot.granted);
+        let mut polled = Instant::now();
+        let mut stopped = false;
+        let status = loop {
+            if let Some(line) = next_said(&mut said, LOOK) {
+                self.on_said(line);
+                continue;
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) => {}
+                Err(_) => break None,
+            }
+            if polled.elapsed().as_millis() < POLL_MS as u128 {
+                continue;
+            }
+            polled = Instant::now();
+            let machine = self.machine;
+            phase.poll(&mut self.slot, now_ms(), || machine.free_cores());
+            if let Some(seen) = self.round.as_ref().and_then(|_| machine.look().ok()) {
+                tidy(&machine.dir, &seen.holds, &seen.tickets, seen.now_ms);
+            }
+            if let Some(why) = self.storage.poll(now_ms()).filter(|_| !stopped && !self.slot.is_released()) {
+                eprintln!("{}", not_built(&why));
+                stopped = true;
+                tree.end(child);
+            }
+        };
+        let end = Instant::now() + LAST_LINES;
+        while said.is_some() && Instant::now() < end {
+            if let Some(line) = next_said(&mut said, LOOK) {
+                self.on_said(line);
+            }
+        }
+        match status {
+            _ if stopped => End::Stopped,
+            Some(status) => End::Exited(status),
+            None => End::Lost,
+        }
+    }
+
+    /// Compiles the targets of the whole round, its output in a file beside the target folder's other records. A fault ends
+    /// the round; then every build, this one too, compiles alone and reports its own. False when the drive is full.
+    pub fn compile_round(&mut self, call: &[String]) -> bool {
+        let log = Path::new(self.target_dir).join("broker").join("merged-build.log");
+        let file = std::fs::create_dir_all(log.parent().unwrap_or(Path::new("."))).and_then(|()| std::fs::File::create(&log));
+        let mut env = held_env(self.build.env, self.slot.granted);
+        env.set("CARGO_TARGET_DIR", self.target_dir);
+        let child = file.ok().and_then(|file| start(self.build.real, call, &env, Some(self.level), Output::File(file)));
+        let end = child.map_or(End::Lost, |mut child| self.wait_for(&mut child, false));
+        if matches!(&end, End::Exited(status) if status.success()) {
+            return true;
+        }
+        self.round = None;
+        if matches!(end, End::Stopped) {
+            return false;
+        }
+        eprintln!("[build-round] the compile shared with the queued builds failed, so each compiles alone ({})", log.display());
+        true
+    }
+
+    /// Runs the command as written and answers with its exit code.
+    pub fn run_own(mut self) -> i32 {
+        let Build { args, cwd, env, judged, kit, real } = *self.build;
+        let mut env = held_env(env, self.slot.granted);
+        let clamped = clamp_jobs(args, self.slot.granted);
+        let copied = with_copy_runner(&clamped, &judged.sub, cwd, &env, kit);
+        if judged.runs && copied.is_some() {
+            env.set(PROGRAM_PRIORITY_ENV, &own_number().to_string());
+        }
+        // A program that no copier starts could not be put back at its own priority, so that call is not lowered.
+        let level = (!judged.runs || copied.is_some()).then_some(self.level);
+        let output = if judged.runs || judged.tests { Output::ReadErrors } else { Output::Inherit };
+        let Some(mut child) = start(real, &copied.unwrap_or(clamped), &env, level, output) else { return EXIT_NOT_STARTED };
+        let end = self.wait_for(&mut child, judged.tests);
+        if let Some(round) = self.round.as_mut().filter(|_| matches!(&end, End::Exited(status) if status.success())) {
+            round.pass();
+        }
+        self.round = None;
+        self.slot.release();
+        self.storage.after_build();
+        match end {
+            End::Exited(status) => exit_code(status),
+            End::Stopped => child.wait().map_or(EXIT_NOT_STARTED, exit_code),
+            End::Lost => EXIT_NOT_STARTED,
+        }
+    }
+}
