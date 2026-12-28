@@ -18,6 +18,7 @@ import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { unmarked } from './under-test.mjs';
 
 export const DEFAULT_PORT = 4319;
 export const HOST = '127.0.0.1';
@@ -115,7 +116,7 @@ export function ensureUp({ dir, serverFile, now = Date.now() }) {
     if (liveLease(dir)) return 'running';
     if (!existsSync(serverFile)) return 'failed';
     if (!takeStartLock(dir, now)) return 'busy';
-    const child = spawn(process.execPath, [serverFile], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
+    const child = spawn(process.execPath, [serverFile], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true, env: unmarked(process.env) });
     child.on('error', () => releaseStartLock(dir));
     child.unref();
     return 'started';

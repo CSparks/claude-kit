@@ -58,6 +58,15 @@ try {
       assert.match(r.stderr, /names no throwaway store/);
     });
   }
+  test('a server a test starts carries no mark', () => {
+    const server = script('server.test.mjs', `const { unmarked } = await import(${JSON.stringify(pathToFileURL(join(KIT, 'hooks', 'lib', 'under-test.mjs')).href)});
+const { spawnSync } = await import('node:child_process');
+const r = spawnSync(process.execPath, [${JSON.stringify(probePlain)}], { env: unmarked(process.env), encoding: 'utf8' });
+process.stderr.write(r.stderr);
+`);
+    const r = run(server);
+    assert.equal(filed().length, 1, r.stderr);
+  });
   test('a test file that names its store files into it', () => {
     run(probeTest, { CLAUDE_KIT_BUG_STORE: store });
     assert.equal(filed().length, 1);

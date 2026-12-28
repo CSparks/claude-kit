@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
+import { unmarked } from '../hooks/lib/under-test.mjs';
 import { endpoint, kitEnv, SERVED_VERBS, stamp } from './q-server-proto.mjs';
 import { printRows } from './q-print.mjs';
 import { serverWaitMs, serverWaitNote } from './q-time-limit.mjs';
@@ -43,7 +44,7 @@ export async function serverStats() {
 
 export function startServer() {
   try {
-    spawn(process.execPath, [SERVER], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env }).unref();
+    spawn(process.execPath, [SERVER], { detached: true, stdio: 'ignore', windowsHide: true, env: unmarked(process.env) }).unref();
   } catch { /* the in-process answer still stands */ }
 }
 

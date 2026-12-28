@@ -17,6 +17,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { activeAgeMs, readLease, releaseStartLock, touchActive, webDir } from '../hooks/lib/web-ui.mjs';
 import { stopVite } from '../hooks/lib/vite-dev.mjs';
+import { unmarked } from '../hooks/lib/under-test.mjs';
 import { claudeRunningAsync } from './lib/claude-running.mjs';
 
 const MINUTE_MS = 60 * 1000;
@@ -55,7 +56,7 @@ function removeOwnLease(dir) {
 }
 
 function startSuccessor(root, dir) {
-  const child = spawn(process.execPath, [join(root, 'server', 'index.mjs')], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, KIT_WEB_PREDECESSOR: '1' } });
+  const child = spawn(process.execPath, [join(root, 'server', 'index.mjs')], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true, env: { ...unmarked(process.env), KIT_WEB_PREDECESSOR: '1' } });
   child.on('error', () => {});
   child.unref();
 }

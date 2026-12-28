@@ -9,6 +9,7 @@
 // `wmiCommand(commandLine, cwd)` → the PowerShell script that creates the process.
 
 import { spawn, spawnSync } from 'node:child_process';
+import { unmarked } from '../../hooks/lib/under-test.mjs';
 
 const SW_HIDE = 0;
 const quote = (s) => `"${String(s).replace(/"/g, '\\"')}"`;
@@ -33,7 +34,7 @@ export function launchDaemon(brokerScript, root, args = [], { run = defaultRun, 
     if (r.status === 0) return { ok: true, how: 'wmi', pid: Number(String(r.stdout || '').trim()) || null };
     return { ok: false, how: 'wmi', error: `Win32_Process.Create failed (exit ${r.status}): ${String(r.stderr || '').trim().slice(0, 200)}` };
   }
-  const child = spawn(process.execPath, argv, { cwd: root, detached: true, stdio: 'ignore' });
+  const child = spawn(process.execPath, argv, { cwd: root, detached: true, stdio: 'ignore', env: unmarked(process.env) });
   child.unref();
   return { ok: true, how: 'detached', pid: child.pid };
 }
