@@ -12,7 +12,8 @@ import { join } from 'node:path';
 const tmp = mkdtempSync(join(tmpdir(), 'kit-ruled-'));
 process.env.CLAUDE_KIT_CACHE_DIR = join(tmp, 'cache');
 // The harness redirects the registry and the Claude home to temp paths, so orient never reads this machine's state.
-const { cleanup, hook } = await import('./test-harness.mjs');
+const { cleanup } = await import('./test-harness.mjs');
+const { orient } = await import('./orient-harness.mjs');
 const { RULED_HEADER, ruledNotBuilt, ruledNotBuiltLines } = await import('./legacy/lib/orient/ruled-not-built.mjs');
 const { reviseDecision } = await import('../scripts/t-revise.mjs');
 
@@ -77,7 +78,7 @@ try {
     execFileSync('git', ['init', '-q'], { cwd: repo });
     writeFileSync(join(repo, '.ai', 'config.yml'), 'ids:\n  key: "OR"\n  pad: 3\n');
     writeFileSync(join(repo, '.ai', 'decisions', 'OR-D001-old.md'), '---\nid: OR-D001\ntitle: an old unbuilt ruling\ndate: 2020-01-01\nimplemented_by: \nno_work: \n---\n\n**Decision:** x\n\n**Why:** y\n');
-    const r = hook('orient.mjs', {}, repo, { CLAUDE_KIT_CACHE_DIR: join(tmp, 'cache2'), CLAUDE_KIT_BUG_STORE: join(tmp, 'no-kit-store') });
+    const r = orient({}, repo, { CLAUDE_KIT_CACHE_DIR: join(tmp, 'cache2') });
     assert.match(r.out, /RULED, NOT BUILT[\s\S]*OR-D001 \(\d+d\) an old unbuilt ruling/, r.out.slice(0, 300));
   });
 } finally {
