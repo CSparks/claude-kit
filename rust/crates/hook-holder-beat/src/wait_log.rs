@@ -1,5 +1,6 @@
-//! The log lines of an edit that waited or was refused (`kit_broker::slots::build_log`, kind `edit`): one with its end and
-//! outcome, and before it one when a wait starts, under the same id.
+//! The log lines of an edit that waited, was refused or was let in beside a build of its crate
+//! (`kit_broker::slots::build_log`, kind `edit`): one with its end and outcome, and before it one when a wait starts, under
+//! the same id.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -15,6 +16,9 @@ pub(crate) const LOG_CHECK: &str = "edit-wait-log";
 
 pub(crate) mod outcome {
     pub const LANDED: &str = "landed";
+    pub const PAST_COMPILE: &str = "landed: the build is past its compile phase";
+    pub const UNREACHED: &str = "landed: no module reaches the file";
+    pub const EXCLUDED: &str = "landed: the project excludes the file from this check";
     pub const AT_CAP: &str = "refused at the cap";
     pub const SAME_FILE: &str = "refused for the same file";
     pub const BATCH: &str = "refused for the batch";

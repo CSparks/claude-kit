@@ -67,21 +67,12 @@ pub fn culprit_text(markers: &[Marker], now_ms: i64) -> String {
             minutes_ago(&m.since, now_ms)
         )
     }));
-    lines.push("Fix it before any other work. If an edit of yours is refused by another writer's running build, run the `builds --wait` the refusal names and land it at once.".to_string());
+    lines.push("Fix it before any other work. An edit of yours waits by itself for a running build that compiles the file; if the wait ends in a refusal, send the edit again at once.".to_string());
     lines.join("\n")
 }
 
 fn same_crate(a: &str, b: &str) -> bool {
     slashed(a).to_lowercase() == slashed(b).to_lowercase()
-}
-
-/// True when `writer` last edited the crate of `file` and a failed check marked it broken: its edit repairs it, so a
-/// build hold must not refuse it.
-pub fn repairs_own_broken_crate(markers: &Markers, file: &str, writer: &str, cwd: &str, now_ms: i64) -> bool {
-    let crate_dir = crate_dir_of(&resolve(Style::native(), cwd, &[file]));
-    !crate_dir.is_empty()
-        && !writer.is_empty()
-        && markers.read(now_ms).iter().any(|m| same_crate(&m.crate_dir, &crate_dir) && m.writer == writer)
 }
 
 pub struct LeftBroken<'a> {

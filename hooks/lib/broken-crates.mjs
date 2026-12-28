@@ -175,7 +175,7 @@ export function culpritText(markers, now = Date.now()) {
   return [
     'A crate you edited last does not compile, and every other writer\'s cargo check and launch check fails on it (KIT-T1245):',
     ...markers.map((m) => `  ${slash(m.crate)}: ${m.error || 'an error'} (not compiling since ${clock(m.since)}Z, ${minutesAgo(m.since, now)} min${m.checker && m.checker !== m.writer ? `; the check that failed was run by writer ${m.checker}, which only reports it` : ''})`),
-    'Fix it before any other work. If an edit of yours is refused by another writer\'s running build, run the `builds --wait` the refusal names and land it at once.',
+    'Fix it before any other work. An edit of yours waits by itself for a running build that compiles the file; if the wait ends in a refusal, send the edit again at once.',
   ].join('\n');
 }
 

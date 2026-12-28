@@ -35,7 +35,7 @@ fn a_failed_check_marks_the_crate_with_its_writer_until_a_check_passes() {
     let tree = resolve(Style::native(), &f.temp.path("tree"), &[]);
     let file = resolve(Style::native(), &f.temp.path("tree/a/src/lib.rs"), &[]);
     f.turns.append_record(&tree, "toolwrites", &json!({ "w": "s|a", "p": "a/src/lib.rs", "ts": 1, "h": "old" }));
-    let files = [file.clone()];
+    let files = [file];
     let trees = [tree.clone()];
     let failure = Failure {
         output: OUTPUT,
@@ -56,8 +56,6 @@ fn a_failed_check_marks_the_crate_with_its_writer_until_a_check_passes() {
     f.markers.mark_told(&mine[0], "s|a");
     assert!(f.markers.broken_for("s|a", TEST_NOW_MS).is_empty());
     assert!(blocked_text(&written, TEST_NOW_MS).contains("last edited by writer s|a"));
-    assert!(repairs_own_broken_crate(&f.markers, &file, "s|a", &tree, TEST_NOW_MS));
-    assert!(!repairs_own_broken_crate(&f.markers, &file, "s|b", &tree, TEST_NOW_MS));
 
     let scope = [written[0].crate_dir.clone()];
     assert!(f.markers.clear_covered(&scope, Some(TEST_NOW_MS - 1), TEST_NOW_MS).is_empty());

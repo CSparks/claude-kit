@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use hook_core::{Answer, Call, CheckError, Verdict};
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_broker::builds::batch_refusal::{edit_key, note_batch_refusal};
-use kit_broker::slots::build_write_hold::{is_queued_ahead, note_refused_edit, still_held_message, HoldContext};
+use kit_broker::slots::build_write_hold::{is_queued_ahead, note_refused_edit};
 use kit_broker::slots::write_window::{kind, open_window, Place};
 use kit_store::hook_limits::hook_limit_ms;
 use kit_store::tool_writes::same_writer_id;
@@ -17,8 +17,10 @@ use serde_json::Value;
 
 use crate::wait_log::{outcome, EditLog};
 use crate::stopped::is_stopped;
-use crate::{is_round, Edit, Refused, HOLDER_CHECK, SCRIPT};
+use crate::{Edit, Refused, HOLDER_CHECK, SCRIPT};
 
+/// A writer id no build carries, so the queued builds of every writer count, the edit's own too.
+const NO_WRITER: &str = "-";
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// How long a file must stay free while a build queued before the edit has not taken it: that build takes its hold within
 /// a few polls, or something else keeps it from starting.
@@ -94,7 +96,7 @@ impl Edit<'_> {
             note_refused_edit(&self.file, writer, self.at());
             thread::sleep(LOOK_EVERY.min(limit - waited));
             self.now = call.clock.now_ms + started.elapsed().as_millis() as i64;
-            let judged = self.judge_if_free(writer, &hold, &mut free_since);
+            let judged = self.judge_if_free(writer, &mut free_since);
             if self.is_stopped() {
                 break;
             }
@@ -123,7 +125,7 @@ impl Edit<'_> {
             return Ok(self.stop(writer, log, &hold));
         }
         let ended = if failure.is_some() || call.time_is_up() { outcome::FAILED } else { outcome::AT_CAP };
-        let text = still_held_message(&self.rel, &hold, started.elapsed().as_secs(), &self.left_broken(writer), self.at());
+        let text = self.held_text(&hold, started.elapsed().as_secs(), &self.left_broken(writer));
         note_refused_edit(&self.file, writer, self.at());
         let scope: Vec<String> = hold.get("scope").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
         let _ = note_batch_refusal(&self.file, writer, &scope, &edit_key(call.payload.tool_input()), self.now, &call.env);
@@ -147,18 +149,14 @@ impl Edit<'_> {
         with_log_fault(Answer::refuse(text), log.end(outcome::STOPPED, self.now, Some(hold), &[]))
     }
 
-    /// The build that compiles the file, or once none does and none is about to, the whole judgement again. `last` is the
-    /// build the edit waited for until now.
-    fn judge_if_free(&self, writer: &str, last: &Value, free_since: &mut Option<Instant>) -> Result<Option<Refused>, CheckError> {
-        // The first judgement found the file reachable: asking again at every look would read the whole crate.
-        let reachable = |_: &str| false;
-        let at = HoldContext { unreachable: &reachable, ..self.at() };
+    /// The build that compiles the file, or once none does and none is about to, the whole judgement again.
+    fn judge_if_free(&mut self, writer: &str, free_since: &mut Option<Instant>) -> Result<Option<Refused>, CheckError> {
         // The queue is read first: a ticket leaves it only once its hold is written.
-        let due = is_queued_ahead(&self.file, writer, self.call.clock.now_ms, at)?;
-        if let Some(hold) = self.holding(writer, at)? {
+        let due = is_queued_ahead(&self.file, NO_WRITER, self.call.clock.now_ms, self.at())?;
+        // The first judgement found the file reachable, so that is not asked at every look.
+        if let Some(hold) = self.compiled_by(None)? {
             *free_since = None;
-            // An exception that does not count in a round may let the edit into the build after it.
-            return if is_round(last) && !is_round(&hold) { self.refusal(writer) } else { Ok(Some(Refused::Held(hold))) };
+            return Ok(Some(Refused::Held(hold)));
         }
         if due && free_since.get_or_insert_with(Instant::now).elapsed() < HANDOVER {
             return Ok(Some(Refused::HandingOver));

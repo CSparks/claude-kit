@@ -22,7 +22,7 @@ use sha1::{Digest, Sha1};
 use crate::pattern::{lazy, lazy_around, slashed};
 
 pub use attribute::{mark_broken, Failure};
-pub use messages::{blocked_text, culprit_text, left_broken_note, repairs_own_broken_crate, LeftBroken};
+pub use messages::{blocked_text, culprit_text, left_broken_note, LeftBroken};
 
 const DIR_NAME: &str = "broken-crates";
 const EXPIRES_MS: i64 = 2 * 60 * 60 * 1000;
