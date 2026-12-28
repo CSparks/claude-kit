@@ -17,7 +17,6 @@
 // The runner is a run-time setting: it changes no fingerprint, so nothing is rebuilt, and cargo still prints its own
 // `Running <target> (<binary>)` lines, runs the binaries in its order and returns its exit code.
 
-import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { setPriority } from 'node:os';
@@ -30,7 +29,6 @@ export const COPY_RUNNER_SUBS = new Set(['test', 'run']);
 export const PROGRAM_PRIORITY_ENV = 'CLAUDE_KIT_RUN_PRIORITY';
 const COPY_MARK = '.kitrun-';
 const EXIT_NOT_STARTED = 126;
-const EXIT_SIGNALLED = 101;
 const SELF = fileURLToPath(import.meta.url);
 const RUNNER_ENV = /^CARGO_TARGET_.+_RUNNER$/i;
 const RUNNER_KEY = /^\s*runner\s*=|\brunner\b/m;
@@ -83,7 +81,8 @@ function takeProgramPriority(env = process.env) {
   try { setPriority(0, Number(handed)); } catch { /* priority is a courtesy */ }
 }
 
-function runCopy(exe, args) {
+async function runCopy(exe, args) {
+  const { runChild } = await import('./test-exe-child.mjs');
   takeProgramPriority();
   sweepStaleCopies(dirname(exe));
   const copy = copyName(exe, `${process.pid}-${Date.now().toString(36)}`);
@@ -93,19 +92,6 @@ function runCopy(exe, args) {
     return runChild(exe, args, null);
   }
   return runChild(copy, args, copy);
-}
-
-function runChild(file, args, cleanup) {
-  return new Promise((done) => {
-    const child = spawn(file, args, { stdio: 'inherit' });
-    for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
-    const end = (code) => {
-      if (cleanup) { try { rmSync(cleanup, { force: true }); } catch { /* swept next run */ } }
-      done(code);
-    };
-    child.on('error', () => end(EXIT_NOT_STARTED));
-    child.on('exit', (code, signal) => end(code ?? (signal ? EXIT_SIGNALLED : 0)));
-  });
 }
 
 if (isMain(import.meta.url)) {

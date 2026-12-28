@@ -32,6 +32,7 @@ const port = await freePort();
 const env = {
   ...process.env, CLAUDE_HOME: home, CLAUDE_PLUGIN_ROOT: join(base, 'plugin'), CLAUDE_KIT_REGISTRY: join(base, 'registry.json'), KIT_SERVER_PORT: String(port),
   KIT_WEB_CLAUDE_CHECK: 'none', KIT_WEB_CHECK_MS: '250', KIT_WEB_IDLE_MS: '2500', KIT_WEB_GONE_MS: '800',
+  CLAUDE_KIT_DB: '',
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const ensure = () => new Promise((resolve) => { const child = spawn(process.execPath, [ENSURE], { env, stdio: 'ignore', windowsHide: true }); child.on('close', resolve); });
@@ -89,7 +90,7 @@ test('two hooks at the same moment start one server; a direct second start ends 
   const lease = liveLease(dir);
   assert.equal(lease.pid, who.pid);
   assert.equal(lease.port, port);
-  assert.equal(lease.dbPath, join(env.CLAUDE_PLUGIN_ROOT, '.cache', 'workflow.db'), 'the lease names the cache file the server reads');
+  assert.equal(lease.dbPath, join(dirname(env.CLAUDE_KIT_REGISTRY), 'claude-kit-cache', 'workflow.db'), 'the lease names the cache file the server reads, the machine\'s one beside the registry');
   const second = spawnSync(process.execPath, [SERVER], { env, encoding: 'utf8', windowsHide: true, timeout: WAIT_MS });
   assert.equal(second.status, 0);
   assert.equal((await identity()).pid, who.pid, 'the first server still answers');

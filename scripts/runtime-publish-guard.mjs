@@ -125,12 +125,12 @@ export function stopProcessesUnder(dirOrDirs) {
   if (!patterns.length) return;
   if (process.platform === 'win32') {
     const env = { ...process.env, KIT_STOP_PATTERNS: patterns.join('\n'), KIT_STOP_SELF: String(process.pid) };
-    spawnSync('powershell', ['-NoProfile', '-Command', WIN_STOP], { stdio: 'ignore', env, ...CHILD_OPTIONS });
-  } else for (const pattern of patterns) spawnSync('pkill', ['-f', '--', pattern], { stdio: 'ignore' });
+    spawnSync('powershell', ['-NoProfile', '-Command', WIN_STOP], { stdio: 'ignore', env, windowsHide: true });
+  } else for (const pattern of patterns) spawnSync('pkill', ['-f', '--', pattern], { stdio: 'ignore', windowsHide: true });
 }
 
 export function gitOrThrow(dir, args) {
-  const r = spawnSync('git', ['-c', 'user.email=publish@kit', '-c', 'user.name=publish', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dir, encoding: 'utf8', ...CHILD_OPTIONS });
+  const r = spawnSync('git', ['-c', 'user.email=publish@kit', '-c', 'user.name=publish', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dir, encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) throw new Error(`git ${args[0]} failed in ${dir} (exit ${r.status ?? r.error?.message}): ${String(r.stderr || r.stdout || '').trim().slice(0, STDERR_SHOWN)}`);
   return r.stdout;
 }

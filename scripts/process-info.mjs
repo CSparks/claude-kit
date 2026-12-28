@@ -7,11 +7,10 @@
 import { spawnSync } from 'node:child_process';
 
 const WIN_SCAN = (pid) => `$p = Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}'; if ($p) { $p.ParentProcessId; $p.CommandLine }`;
-const SCAN_OPTIONS = { encoding: 'utf8', windowsHide: true };
 
 function scan(pid) {
-  if (process.platform === 'win32') return spawnSync('powershell', ['-NoProfile', '-Command', WIN_SCAN(pid)], SCAN_OPTIONS);
-  return spawnSync('ps', ['-o', 'ppid=', '-o', 'args=', '-p', String(Number(pid))], SCAN_OPTIONS);
+  if (process.platform === 'win32') return spawnSync('powershell', ['-NoProfile', '-Command', WIN_SCAN(pid)], { encoding: 'utf8', windowsHide: true });
+  return spawnSync('ps', ['-o', 'ppid=', '-o', 'args=', '-p', String(Number(pid))], { encoding: 'utf8', windowsHide: true });
 }
 
 export function processInfo(pid) {
