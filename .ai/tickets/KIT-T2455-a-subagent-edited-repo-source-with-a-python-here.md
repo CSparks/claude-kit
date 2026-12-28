@@ -38,6 +38,8 @@ Same cause: KIT-T2451. KIT-T1335's restart notice is itself a hook, so it cannot
 
 Proven: t run from the unserved session 32f1526d printed KIT GATES OFF on stderr. Not proven: that the user-facing line shows in a live window (tested only as the hook's answer), and why the two processes run no kit hook (22972, 25384). Not covered: a service that dies after it marked a session; a session that runs no kit command, which only the other sessions report.
 
+The status line script of the maintainer (~/.claude/statusline-usage.mjs, original kept beside it as .before-gates-off) starts with KIT GATES OFF in a session the hook service never heard from, excluded folders left out. He approved it by questionnaire: Add the marker. The file is outside this repo.
+
 ## History
 - [2026-12-27 19:13] (created) bug — A subagent edited repo source with a python heredoc from Bash (five rg-music files, RG-T482) although the standing rule says source is…
 - [2026-12-28 02:13] (comment) criterion added: The user is told by the sessions that do run hooks, and the unserved session by every q, t and cap it runs (tests/gates_off.rs, hooks/unserved-session.test.mjs).
