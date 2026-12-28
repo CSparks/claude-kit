@@ -39,3 +39,4 @@ Speed half. Profiled on a copy of the store (CPU 49 percent before, 47 after): a
 - [2026-12-28 18:07] (landed) 4483b828 A fault filing that is cut off is filed by the next one (implements KIT-T2511)
 - [2026-12-28 18:07] (landed) f13d14f3 Store: what the filer spends time on, and the reply-check choice (implements KIT-T2511, KIT-T2512)
 - [2026-12-28 18:15] (landed) 406e9ce6 Store: the filing slowness is not measured; what the trace leaves open (implements KIT-T2511)
+- [2026-12-28 18:24] (landed) 53709ded Filing a kit ticket opens only the store files that changed (implements KIT-T2511)
