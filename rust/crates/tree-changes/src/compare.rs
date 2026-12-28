@@ -1,7 +1,7 @@
 //! The comparison of the tree before a call with the tree after it.
 
 use std::collections::HashSet;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hook_core::Call;
 use kit_base::paths::adopted;
@@ -20,6 +20,8 @@ use crate::{codex, turns_of};
 
 /// How far a file's time may stand from the clock the call was timed by.
 pub(crate) const CLOCK_SLACK_MS: i64 = 20;
+
+const RECORD_WAIT: Duration = Duration::from_millis(30);
 
 /// A file the call created or changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,7 +145,13 @@ impl Compared<'_> {
     fn left_by_verbs(&self, rel: &str, before: Option<&Stamp>, now: Option<&Stamp>) -> bool {
         let packed = |stamp: Option<&Stamp>| stamp.and_then(|(size, at)| Some((*size, at.duration_since(UNIX_EPOCH).ok()?.as_nanos())));
         let path = format!("{}/{rel}", self.running.root);
-        verbs_left(&turns_of(self.call), &path, packed(before), packed(now), self.running.start_ms - CLOCK_SLACK_MS)
+        let turns = turns_of(self.call);
+        let left = || verbs_left(&turns, &path, packed(before), packed(now), self.running.start_ms - CLOCK_SLACK_MS);
+        // The landing stamp of this same event writes and then records: one that is between the two gets the time to finish.
+        left() || {
+            std::thread::sleep(RECORD_WAIT);
+            left()
+        }
     }
 
     /// The store files that differ and that only this call can have changed. Hooks and the verbs of other sessions write

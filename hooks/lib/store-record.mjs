@@ -42,6 +42,11 @@ function key(path) {
   return folded(join(folder, basename(path)).replace(/\\/g, '/'));
 }
 
+// 0 for a line that is no record, so a cut one is dropped with the old ones.
+function timeOf(line) {
+  try { return JSON.parse(line).t ?? 0; } catch { return 0; }
+}
+
 function record(path, before) {
   const after = stamp(path);
   if (!before && !after) return;
@@ -51,7 +56,7 @@ function record(path, before) {
     const file = join(dir, FILE);
     if ((stamp(file)?.[0] ?? 0) > MAX_BYTES) {
       const since = Date.now() - KEPT_MS;
-      writeFileSync(file, readFileSync(file, 'utf8').split('\n').filter((line) => line && JSON.parse(line).t >= since).map((line) => `${line}\n`).join(''));
+      writeFileSync(file, readFileSync(file, 'utf8').split('\n').filter((line) => timeOf(line) >= since).map((line) => `${line}\n`).join(''));
     }
     const h = after ? createHash('sha1').update(readFileSync(path)).digest('hex') : null;
     appendFileSync(file, `${JSON.stringify({ p: key(path), b: before, a: after, h, t: Date.now() })}\n`);
