@@ -7,7 +7,8 @@
 // default today), `supersedes:`, `source:`, `id:`; a body holding `**Decision:**` and `**Why:**`. The body lands as written
 // except that every bold label starts its own paragraph (md-labels.mjs, KIT-D188).
 // A `source:` naming the maintainer also needs a `**Maintainer:**` paragraph quoting their words verbatim;
-// what the assistant added goes in `**Assistant-added:**` (decision-attribution.mjs).
+// what the assistant added goes in `**Assistant-added:**` (decision-attribution.mjs). Where the maintainer is quoted, a title his
+// words do not hold is refused; a short title part and a sentence of the summary or Decision like it are marked (decision-support.mjs).
 // The id is the store's next one (id-reserve). A draft `id:` is claimed exactly or refused (taken
 // on disk, at or below the store's highest, or reserved by another creator), so a cite written
 // against the draft id never points at a different decision.
@@ -38,6 +39,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { field, frontmatterBlock, splitFrontmatter } from './frontmatter.mjs';
 import { attributionProblem } from './decision-attribution.mjs';
+import { marked, markedDecision, markedTitle, tellMarked, titleProblem } from './decision-support.mjs';
 import { reserveId, reserveNextId } from './id-reserve.mjs';
 import { maxStoreNum, readIdConfig } from './id-utils.mjs';
 import { resolveInboxNotes } from '../hooks/lib/inbox-rulings.mjs';
@@ -69,6 +71,8 @@ export function parseDraft(text) {
   if (draft.date && !DATE.test(draft.date)) throw new Error(`t decide: date '${draft.date}' is not YYYY-MM-DD`);
   const misattributed = attributionProblem(draft.source, draft.body);
   if (misattributed) throw new Error(`t decide: ${misattributed}`);
+  const overstated = titleProblem(draft.title, draft.body);
+  if (overstated) throw new Error(`t decide: ${overstated}`);
   return draft;
 }
 
@@ -137,11 +141,15 @@ export function recordDecision(root, text, { from = [], ticket = '', noWork = ''
   const path = join(dir, `${id}-${slug}.md`);
   if (existsSync(path)) throw new Error(`t decide: ${path} already exists`);
   const date = draft.date || new Date().toISOString().slice(0, 10);
-  const head = [`id: ${id}`, `title: ${draft.title}`, `summary: ${draft.summary}`, `date: ${date}`, `supersedes: ${links.supersedes}`, `source: ${draft.source}`, `implemented_by: ${links.implementedBy}`, `no_work: ${links.noWork}`, ...(links.amends ? [`amends: ${links.amends}`] : []), ...(signed.length ? [`signs: ${[...new Set(signed)].join(' ')}`] : [])];
+  const summary = marked(draft.summary, draft.body);
+  const decision = markedDecision(labelParagraphs(draft.body));
+  const title = markedTitle(draft.title, draft.body);
+  tellMarked('t decide', [...title.clauses, ...summary.clauses, ...decision.clauses]);
+  const head = [`id: ${id}`, `title: ${title.text}`, `summary: ${summary.text}`, `date: ${date}`, `supersedes: ${links.supersedes}`, `source: ${draft.source}`, `implemented_by: ${links.implementedBy}`, `no_work: ${links.noWork}`, ...(links.amends ? [`amends: ${links.amends}`] : []), ...(signed.length ? [`signs: ${[...new Set(signed)].join(' ')}`] : [])];
   const checked = notDup.length ? `\n\n**Checked, not duplicates:** ${notDup.join(', ')}` : '';
-  writeFileSync(path, `---\n${head.join('\n')}\n---\n\n${labelParagraphs(draft.body)}${checked}\n`);
+  writeFileSync(path, `---\n${head.join('\n')}\n---\n\n${decision.body}${checked}\n`);
   stampSigned(root, id, signed);
   const cleared = notes.map((file) => moveCapToTriaged(join(root, '.ai'), join('inbox', file)));
   const unsigned = signed.length ? [] : unsignedNamed(root, `${draft.title} ${draft.summary} ${draft.body}`);
-  return { id, path, cleared, ...(unsigned.length ? { unsigned } : {}), ...mirrored(root, path), ...anchored(root, id, draft.title) };
+  return { id, path, cleared, ...(unsigned.length ? { unsigned } : {}), ...mirrored(root, path), ...anchored(root, id, title.text) };
 }

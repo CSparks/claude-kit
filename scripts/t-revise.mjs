@@ -16,6 +16,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { field, frontmatterBlock, splitFrontmatter } from './frontmatter.mjs';
 import { findItemFile } from './q-show.mjs';
+import { marked, markedDecision, markedTitle, tellMarked, titleProblem } from './decision-support.mjs';
 import { checkedAmends, mergedAmends, withoutSupersedes } from './decision-amends.mjs';
 
 const DRAFT_KEYS = ['title', 'summary', 'date', 'supersedes', 'amends', 'source', 'status', 'promoted', 'implemented_by', 'no_work'];
@@ -72,6 +73,22 @@ function linkChanges(root, id, fields, current, { supersedes, amends, dropSupers
   }
 }
 
+// The new wording against the quotes the decision will hold (decision-support.mjs): an unheld title refuses, an unheld sentence of
+// the summary or the new body is marked. A change of neither (a status, a link) is not judged. Returns the body to write.
+function supportedWording(split, fields, body) {
+  const quoting = body || split.rest;
+  const heading = fields.title || body ? (fields.title || field(split.fm, 'title') || '') : '';
+  const overstated = titleProblem(heading, quoting);
+  if (overstated) throw new Error(`t revise: ${overstated}`);
+  const title = markedTitle(heading, quoting);
+  if (title.clauses.length) fields.title = title.text;
+  const summary = marked(fields.summary, quoting);
+  if (summary.clauses.length) fields.summary = summary.text;
+  const decision = markedDecision(body);
+  tellMarked('t revise', [...title.clauses, ...summary.clauses, ...decision.clauses]);
+  return decision.body;
+}
+
 export function reviseDecision(root, id, { status, summary, promoted, ticket, noWork, supersedes, amends, dropSupersedes, draftText, now = new Date() } = {}) {
   const path = decisionFile(root, id);
   const text = readFileSync(path, 'utf8');
@@ -92,11 +109,12 @@ export function reviseDecision(root, id, { status, summary, promoted, ticket, no
   if (fields.title && /[\r\n]/.test(fields.title)) throw new Error('t revise: title is one line');
   if (fields.date && !DATE.test(fields.date)) throw new Error(`t revise: date '${fields.date}' is not YYYY-MM-DD`);
   if (body && !(/\*\*Decision:\*\*/.test(body) && /\*\*Why:\*\*/.test(body))) throw new Error('t revise: a replacement body needs **Decision:** and **Why:** paragraphs');
+  const written = supportedWording(split, fields, body);
 
   const block = frontmatterBlock(text);
   const frontLines = block.split(/\r?\n/);
   for (const [k, v] of Object.entries(fields)) setLine(frontLines, k, v);
   setLine(frontLines, 'revised', now.toISOString().slice(0, 10));
-  writeFileSync(path, `---\n${frontLines.join('\n')}\n---${body ? `\n\n${body}\n` : split.rest}`);
+  writeFileSync(path, `---\n${frontLines.join('\n')}\n---${body ? `\n\n${written}\n` : split.rest}`);
   return { id, path, changed: [...Object.keys(fields), ...(body ? ['body'] : [])] };
 }
