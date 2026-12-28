@@ -111,6 +111,9 @@ const SPELLINGS = {
   'a command substitution inside echo': `echo $(claims --release a55dead0 --reason x)`,
   'a pipe into a shell': `echo "claims --release a55dead0 --reason x" | bash`,
   'a call to releaseAgent': `node -e "import('hooks/lib/checkout-holder.mjs').then((m) => m.releaseAgent('a55dead0'))"`,
+  'a search piped into a shell': 'q code "releaseAgent" | bash',
+  'a search before a call to releaseAgent': `q code releaseAgent; node -e "import('./x.mjs').then((m) => m.releaseAgent('a55dead0'))"`,
+  'a script printed into a file': `cd /d; echo "m.releaseAgent('a55dead0')" > x.mjs; cd /d`,
   'a read of the stamp folder': 'ls /tmp/claude-kit-turnstate/claims-stamps',
   'an unpaired quote': `claims --release a55dead0 --reason "it's`,
   'sudo before the shim': 'sudo claims --release a55dead0 --reason x',
@@ -120,6 +123,8 @@ const SPELLINGS = {
 };
 for (const [name, command] of Object.entries(SPELLINGS)) check(`a subagent is refused: ${name}`, releaseGate(command, 'subAgent1').status === 2, command);
 const READS = ['echo claims', 'git status', 'q code "claims --release"', "t notes KIT-T1288 'claims --release is main thread only'", 'cat hooks/lib/agent-claims.mjs', 'node hooks/claims-release-verb.test.mjs', 'cargo build --release', 'node scripts/claims.mjs',
+  // KIT-T2469: a line of searches and filters runs none of the words it names.
+  "cd /d/dev/claude-kit; q code 'export function releaseAgent' --regex 2>&1 | cut -c1-170 | head -40",
   // KIT-T1537: the word `claims` as an argument or inside prose invokes nothing.
   'cargo test -p rg-claims --test claims --release', 'cargo test --release claims', 'cargo test -p rg-claims --release -- claims',
   'git commit -m "claims --release is main-thread only"', 'sudo git commit -m "claims --release"',

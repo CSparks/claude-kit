@@ -5,7 +5,8 @@
 //        command INVOKES the claims script or shim (see below), or any word names the release functions or the stamp (they
 //        carry no flag to wait for). A command that cannot be paired into quotes is judged on its blind segments, the flag
 //        in the invoking segment.
-//        A lone echo/printf/q/t/cap/rem segment with no command substitution only prints its words and passes.
+//        A lone echo/printf/q/t/cap/rem segment with no command substitution only prints its words and passes; so does a
+//        line of only such commands, `cd` and plain filters (cut, grep, head, ...) that redirects into no file.
 //   releaseTarget(command, toolName) -> the agent id the main thread's plain `claims --release <id>` names, or ''
 //   printsOnly(segs)                 -> the lone print-command rule above, shared with hook-entries.mjs
 //
@@ -27,6 +28,9 @@ const RELEASE_FLAG = /^--release$/i;
 const SEPARATORS = /[\s/.=:,;(){}$<>|&@!*?[\]]+/;
 const QUOTE_MARKS = /["'`^]/g;
 const INERT_COMMANDS = new Set(['echo', 'printf', 'q', 't', 'cap', 'rem']);
+const READING_COMMANDS = new Set(['cd', 'cut', 'grep', 'head', 'tail', 'tr', 'wc']);
+const QUOTED_SPAN = /"[^"]*"|'[^']*'/g;
+const NO_FILE_REDIRECT = /[0-9]?>&[0-9]|[0-9&]?>\s*\/dev\/null/g;
 const SUBSTITUTION = /\$\(|`|[<>]\(/;
 const COMMAND_EXTENSION = /\.(?:exe|cmd)$/i;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
@@ -51,6 +55,13 @@ const quotedBody = (token) => (WHOLLY_QUOTED.test(token) && /\s/.test(token) ? t
 
 /** True when the parsed command is one echo/printf/q/t/cap/rem segment with no command substitution: it only prints. */
 export const printsOnly = (segs) => segs.length === 1 && INERT_COMMANDS.has(commandWord(shellTokens(segs[0].text))) && !SUBSTITUTION.test(segs[0].text);
+
+/** True when every command of the line prints, searches, moves to a folder or filters such output, and writes no file. */
+const readsOnly = (segs) => segs.length > 0 && segs.every(({ text }) => {
+  const word = commandWord(shellTokens(text));
+  return (INERT_COMMANDS.has(word) || READING_COMMANDS.has(word)) && !SUBSTITUTION.test(text)
+    && !/[<>]/.test(text.replace(QUOTED_SPAN, '').replace(NO_FILE_REDIRECT, ''));
+});
 
 // The claims invocations of one segment's tokens from `start`: `{ tokens, at }`, `at` LOOSE for a code string.
 function invocationsAt(tokens, start, ctx) {
@@ -99,7 +110,7 @@ const assignsClaims = (tokens) => tokens.some((t) => ASSIGNMENT.test(unquoteSpan
 export function namesRelease(command, toolName) {
   const text = String(command || '');
   const segs = segments(text, { shell: shellOfTool(toolName) });
-  if (!segs.ambiguous && printsOnly(segs)) return false;
+  if (!segs.ambiguous && (printsOnly(segs) || readsOnly(segs))) return false;
   const tokens = segs.ambiguous ? text.split(/\s+/) : segs.map((s) => shellTokens(s.text)).flat();
   const words = tokens.flatMap(pieces);
   if (words.some((w) => HARD_NAME.test(w))) return true;

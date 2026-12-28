@@ -9,6 +9,7 @@ use regex::Regex;
 
 const STAMP_WORDS: [&str; 4] = ["releaseDead", "releaseAgent", "CLAUDE_KIT_CLAIMS_STAMP", "claims-stamps"];
 const INERT_COMMANDS: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
+const READING_COMMANDS: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
 const WRAPPERS: [&str; 8] = ["env", "sudo", "time", "nohup", "exec", "command", "call", "start"];
 const MORE_WRAPPERS: [&str; 1] = ["xargs"];
 const INTERPRETERS: [&str; 11] =
@@ -30,6 +31,8 @@ static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_]\w*=")
 static OPENER: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?:\$\(|[(`{]|[<>]\()+"));
 static SUBSTITUTION_BODY: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\(([^)]*)\)|`([^`]*)`"));
 static SINGLE_QUOTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"'[^']*'"));
+static QUOTED_SPAN: LazyLock<Regex> = LazyLock::new(|| pattern(r#""[^"]*"|'[^']*'"#));
+static NO_FILE_REDIRECT: LazyLock<Regex> = LazyLock::new(|| pattern(r"[0-9]?>&[0-9]|[0-9&]?>\s*/dev/null"));
 static CODE_FLAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^(?:-e|--eval|-p|--print|-c)$"));
 
 fn pieces(token: &str) -> Vec<String> {
@@ -63,6 +66,19 @@ fn quoted_body(token: &str) -> Option<&str> {
 pub fn prints_only(parts: &[Segment]) -> bool {
     let [only] = parts else { return false };
     INERT_COMMANDS.contains(&command_word(&shell_tokens(&only.text)).as_str()) && !SUBSTITUTION.is_match(&only.text)
+}
+
+/// Every command of the line prints, searches, moves to a folder or filters such output, with no command substitution and
+/// no redirect to a file: whatever its words name, nothing runs them.
+fn reads_only(parts: &[Segment]) -> bool {
+    !parts.is_empty()
+        && parts.iter().all(|segment| {
+            let word = command_word(&shell_tokens(&segment.text));
+            let bare = QUOTED_SPAN.replace_all(&segment.text, "");
+            among(&word, [&INERT_COMMANDS, &READING_COMMANDS])
+                && !SUBSTITUTION.is_match(&segment.text)
+                && !NO_FILE_REDIRECT.replace_all(&bare, "").contains(['<', '>'])
+        })
 }
 
 fn among(word: &str, lists: [&[&str]; 2]) -> bool {
@@ -190,7 +206,7 @@ pub fn names_release(command: &str, tool: &str) -> bool {
     let shell = shell_of_tool(tool);
     let parsed = segments(command, shell);
     let ambiguous = parsed.ambiguous();
-    if !ambiguous && prints_only(&parsed.parts) {
+    if !ambiguous && (prints_only(&parsed.parts) || reads_only(&parsed.parts)) {
         return false;
     }
     let tokens: Vec<String> = if ambiguous {

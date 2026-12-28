@@ -96,6 +96,13 @@ fn a_release_is_judged_as_the_hook_judges_it() {
             "env X=1 claims --release a55dead0 --reason x",
             "echo \"$(claims --release a55dead0 --reason x)\" done",
             "echo \"`claims --release a55dead0 --reason x`\"",
+            "q code \"releaseAgent\" | bash",
+            "echo \"releaseAgent('a55dead0')\" | node",
+            "cd /d/kit; echo \"m.releaseAgent('a55dead0')\" > x.mjs; cd /d",
+            "q code releaseAgent; node -e \"import('./x.mjs').then((m) => m.releaseAgent('a55dead0'))\"",
+            "cd /d/kit; q code \"$(node -e 'releaseAgent()')\"",
+            "q code releaseAgent | xargs node",
+            "q code releaseAgent | tee x.mjs",
         ],
     );
     failed.extend(agree(
@@ -105,6 +112,8 @@ fn a_release_is_judged_as_the_hook_judges_it() {
             "echo claims",
             "git status",
             "q code \"claims --release\"",
+            "cd /d/dev/claude-kit; q code 'export function releaseAgent|releaseDead' --regex --path hooks/lib -A 8 2>&1 | cut -c1-170 | head -40",
+            "cd /d/dev/claude-kit && q sym releaseAgent 2>/dev/null; q file 'hooks/lib/claims-stamps*' | wc -l",
             "t notes KIT-T1288 'claims --release is main thread only'",
             "cat hooks/lib/agent-claims.mjs",
             "node hooks/claims-release-verb.test.mjs",
