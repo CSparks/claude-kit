@@ -47,6 +47,17 @@ pub trait Check: Send + Sync {
 
     /// Some check of this event refused the call, so it never ran: forget what `run` kept for after it.
     fn call_refused(&self, _call: &Call) {}
+
+    /// The check ends before the event's other checks start: it may wait while the tree changes, and they judge the tree
+    /// as it is afterwards.
+    fn runs_first(&self) -> bool {
+        false
+    }
+
+    /// How long `run` waited on this call; asked of a check that runs first.
+    fn waited_ms(&self, _call: &Call) -> u32 {
+        0
+    }
 }
 
 /// The answer of a check that did not settle a call it left unfinished.

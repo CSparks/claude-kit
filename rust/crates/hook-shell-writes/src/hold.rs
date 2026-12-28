@@ -3,6 +3,10 @@
 //! (`hook_holder_beat::hold_wait`) and is refused at the limit. It then marks each tree, which a build that asks from now
 //! on waits for, until the call ends. A line that may build leaves no mark: its own build would wait for it. A command
 //! whose writes cannot be told is not held; beside a build of its tree it leaves one log line.
+//!
+//! This check ends before the others of the event start, so they judge the tree as it is after a wait. A command that can
+//! discard work is not run on the heels of one: held edits land as the build ends, and the command sent again is judged
+//! with them in the tree.
 
 use std::convert::Infallible;
 
@@ -10,7 +14,6 @@ use hook_core::{Answer, Budget, Call, Check, CheckError, Event, Verdict};
 use hook_holder_beat::hold_wait::{wait, waited_ms, End, Taken, Waiter};
 use hook_holder_beat::wait_log::{outcome, WaitLog, LOG_CHECK};
 use kit_base::gate_dry_flag::is_gate_dry_run;
-use kit_base::paths::git_root;
 use kit_broker::slots::admitted_edit::{mark_tree, unmark_call};
 use kit_broker::slots::build_write_hold::{describe_hold, HoldContext};
 use kit_broker::slots::tree_hold::{compiling_trees, is_queued_ahead_of_trees, Tree};
@@ -19,7 +22,7 @@ use kit_shell::shell_segments::shell_of_tool;
 use kit_store::tool_writes::writer_id;
 use serde_json::Value;
 
-use crate::rewrites::{read, Line, Rewrites};
+use crate::rewrites::{read, root_of, Line, RealDisk, Rewrites};
 
 pub const HOLD: &dyn Check = &ShellHold;
 
@@ -47,7 +50,7 @@ fn context(call: &Call, now_ms: i64) -> HoldContext<'_> {
 
 fn rewrites_of(call: &Call) -> Rewrites {
     let shell = shell_of_tool(call.payload.tool_name());
-    read(&Line { command: call.payload.command(), shell, cwd: call.work_dir(), kit_root: &call.kit_root, env: &call.env })
+    read(&Line { command: call.payload.command(), shell, cwd: call.work_dir(), kit_root: &call.kit_root, env: &call.env, disk: &RealDisk })
 }
 
 impl<'a> ShellWaiter<'a> {
@@ -76,14 +79,6 @@ impl<'a> ShellWaiter<'a> {
         }
     }
 
-    /// The listing taken at the event's start holds neither what others wrote during the wait nor the call: take it anew.
-    fn list_again(&self) {
-        let mut later = self.call.clone();
-        later.clock.now_ms = self.now;
-        tree_changes::forget(&later);
-        tree_changes::before(&later);
-    }
-
     fn refuse(&self, after: &str, hold: &Value) -> String {
         let roots: Vec<&str> = self.seen.trees.iter().map(|tree| tree.root.as_str()).collect();
         format!(
@@ -102,10 +97,14 @@ impl<'a> ShellWaiter<'a> {
         let waited = wait(call, &mut self, hold);
         let (hold, seconds) = (waited.hold, waited.elapsed.as_secs());
         let (ended, mut answer) = match waited.end {
-            End::Free => {
-                self.list_again();
-                (if self.marks() { outcome::RAN } else { outcome::RAN_UNMARKED }, Answer::pass())
+            End::Free if self.seen.discards => {
+                self.unmark();
+                // The command sent again goes ahead of a build that asks meanwhile.
+                self.close(REFUSED_WINDOW_S);
+                let text = format!("BLOCKED: the build has ended; run it again (check-id {CHECK_ID}): `{}` can discard work written during the wait.", self.verbs());
+                (outcome::RUN_AGAIN, Answer::refuse(text))
             }
+            End::Free => (if self.marks() { outcome::RAN } else { outcome::RAN_UNMARKED }, Answer::pass()),
             End::Refused(never) => match never {},
             End::Stopped => {
                 self.unmark();
@@ -174,10 +173,7 @@ impl Waiter for ShellWaiter<'_> {
 
 /// The log line of a command that is not held, beside a build of the tree it runs in.
 fn count_unheld(call: &Call, word: &str) -> Result<Answer, CheckError> {
-    let root = git_root(call.work_dir(), &call.env);
-    if root.is_empty() {
-        return Ok(Answer::pass());
-    }
+    let Some(root) = root_of(&RealDisk, call.work_dir(), &call.env) else { return Ok(Answer::pass()) };
     let tree = Tree { root, recursive: false };
     let Some(hold) = compiling_trees(std::slice::from_ref(&tree), context(call, call.clock.now_ms))? else { return Ok(Answer::pass()) };
     Ok(match WaitLog::shell(call, &tree.root, word, &call.agent()).unheld(&hold) {
@@ -215,6 +211,14 @@ impl Check for ShellHold {
         CHECK_ID
     }
 
+    fn runs_first(&self) -> bool {
+        true
+    }
+
+    fn waited_ms(&self, call: &Call) -> u32 {
+        waited_ms(call)
+    }
+
     fn budget(&self) -> Budget {
         Budget { ms: BUDGET_MS, starts: 0 }
     }
@@ -249,6 +253,9 @@ impl Check for ShellHold {
             return Answer::pass();
         }
         let seen = rewrites_of(call);
+        if seen.trees.is_empty() {
+            return Answer::pass();
+        }
         match compiling_trees(&seen.trees, context(call, call.clock.now_ms)) {
             Ok(Some(hold)) => {
                 let waiter = ShellWaiter { call, seen, writer: String::new(), now: call.clock.now_ms };

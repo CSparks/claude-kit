@@ -21,8 +21,7 @@ use crate::budget::Budget;
 use crate::call::Call;
 use crate::check::{script_of, unsettled, Check, Verdict};
 use crate::heartbeat;
-use crate::lanes::{self, ms_since, Ended, Lane, Lead};
-use crate::merge::{self, merge, Row};
+use crate::lanes::{self, ms_since, Ended, Lane, Lead};use crate::merge::{self, merge, Row};
 use crate::outcome::{outcome_of, Outcome, REFUSED};
 use crate::payload::Event;
 use crate::riders;
@@ -145,6 +144,21 @@ impl Runner {
             .collect()
     }
 
+    /// The lanes that run first, then the rest side by side; after a wait the rest get the time it has become and learn
+    /// the facts of the event anew.
+    fn run_lanes<'l>(&self, lanes: impl Iterator<Item = &'l Lane>, call: &Call) -> Vec<Ended> {
+        let (first, rest): (Vec<&Lane>, Vec<&Lane>) = lanes.partition(|lane| lane.checks[0].runs_first());
+        let mut ended = lanes::run(&self.bounded, &first, call);
+        let waited: u32 = first.iter().map(|lane| lane.checks[0].waited_ms(call)).sum();
+        let mut later = call.clone();
+        if waited > 0 {
+            later.clock.now_ms += i64::from(waited);
+            later.env = call.env.for_event();
+        }
+        ended.extend(lanes::run(&self.bounded, &rest, &later));
+        ended
+    }
+
     /// The event's answer. With an error nothing judged the event: the caller has the JavaScript hooks answer it.
     pub fn answer(&self, call: &Call) -> Result<Answered, NotAnswered> {
         let started = Instant::now();
@@ -162,7 +176,7 @@ impl Runner {
         let lanes = self.lanes(&call);
         heartbeat::record(&call.env, &call.payload, lanes.iter().flat_map(|lane| &lane.checks).map(|check| check.name()));
 
-        let all = || lanes::run(&self.bounded, &lanes, &call);
+        let all = || self.run_lanes(lanes.iter(), &call);
         let ended = panic::catch_unwind(AssertUnwindSafe(all)).map_err(|_| NotAnswered::Broken)?;
         let mut ran = self.settle_all(ended, &call).ok_or(NotAnswered::Broken)?;
         let failures = ran.iter_mut().flat_map(|one| std::mem::take(&mut one.failures)).collect();

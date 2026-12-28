@@ -74,8 +74,12 @@ impl Game {
 
     /// A shell call, allowed to wait `wait_ms`.
     pub fn call(&self, event: &str, command: &str, id: &str, wait_ms: u64) -> Call {
+        self.call_of("Bash", event, command, id, wait_ms)
+    }
+
+    pub fn call_of(&self, tool: &str, event: &str, command: &str, id: &str, wait_ms: u64) -> Call {
         let payload = json!({
-            "hook_event_name": event, "session_id": SESSION, "agent_id": AGENT, "tool_use_id": id, "tool_name": "Bash",
+            "hook_event_name": event, "session_id": SESSION, "agent_id": AGENT, "tool_use_id": id, "tool_name": tool,
             "tool_input": { "command": command }, "tool_response": {},
         });
         let mut call = TestCall::new(payload).cwd(&self.repo_files.dir.path("repo")).now_ms(Clock::system().now_ms).build();

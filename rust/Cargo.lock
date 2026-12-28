@@ -1297,6 +1297,7 @@ dependencies = [
  "httparse",
  "kit-background-facts",
  "kit-base",
+ "kit-broker",
  "kit-cache-watch",
  "kit-shell",
  "kit-store",

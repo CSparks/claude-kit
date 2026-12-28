@@ -202,26 +202,56 @@ fn builds_log_says_the_wait_and_the_unheld_call_in_plain_words() {
     assert!(totals.contains("1 shell command of unknown writes ran beside a build, not held"), "{totals}");
 }
 
+/// The hold ends before the other checks start, so their listing of the tree holds what others wrote during the wait.
 #[test]
 fn what_others_write_during_the_wait_is_not_the_commands() {
     let game = Game::new();
     game.build_starts();
-    let (before, after) = ("PreToolUse", "PostToolUse");
     let command = "git pull";
-    CHECK.run(&game.call(before, command, "w-1", LONG_MS)).unwrap();
-    let call = game.call(before, command, "w-1", LONG_MS);
+    let call = game.call("PreToolUse", command, "w-1", LONG_MS);
     thread::scope(|scope| {
         let waiting = scope.spawn(|| HOLD.run(&call).unwrap());
         game.until_logged("start");
         thread::sleep(HELD);
         game.repo_files.write("theirs.rs", "fn theirs() {}\n");
-        thread::sleep(HELD);
         game.build_ends();
         waiting.join().unwrap();
     });
+    assert!(HOLD.runs_first() && u64::from(HOLD.waited_ms(&call)) >= HELD.as_millis() as u64);
+    CHECK.run(&game.call("PreToolUse", command, "w-1", LONG_MS)).unwrap();
     game.repo_files.write("pulled.rs", "fn pulled() {}\n");
-    CHECK.run(&game.call(after, command, "w-1", LONG_MS)).unwrap();
+    CHECK.run(&game.call("PostToolUse", command, "w-1", LONG_MS)).unwrap();
     assert_eq!(game.credited(), ["pulled.rs"]);
+}
+
+#[test]
+fn a_command_that_can_discard_work_is_sent_again_after_a_wait() {
+    let game = Game::new();
+    for command in ["git checkout -- a.rs", "git restore a.rs", "git stash", "git reset --hard", "git clean -fd", "git merge --abort"] {
+        game.build_starts();
+        let call = game.call("PreToolUse", command, command, LONG_MS);
+        let text = thread::scope(|scope| {
+            let waiting = scope.spawn(|| HOLD.run(&call).unwrap());
+            thread::sleep(HELD);
+            game.build_ends();
+            waiting.join().unwrap().refusal.unwrap_or_else(|| panic!("{command} ran on the heels of the wait"))
+        });
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains("the build has ended; run it again"), "{text}");
+        assert!(game.marked().is_empty());
+        assert_eq!(HOLD.run(&game.call("PreToolUse", command, "again", LONG_MS)).unwrap().refusal, None, "{command}");
+        HOLD.run(&game.call("PostToolUse", command, "again", LONG_MS)).unwrap();
+    }
+}
+
+#[test]
+fn a_powershell_line_is_held_like_a_bash_one() {
+    let game = Game::new();
+    game.build_starts();
+    for command in ["git pull", "Set-Location .; git pull", "cargo fmt"] {
+        let answer = HOLD.run(&game.call_of("PowerShell", "PreToolUse", command, "ps-1", 0)).unwrap();
+        assert!(answer.refusal.is_some(), "{command}");
+    }
 }
 
 /// Prints what the check adds to a call; run with `--nocapture` to read it.

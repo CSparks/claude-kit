@@ -28,6 +28,7 @@ pub mod outcome {
     pub const RAN: &str = "ran after the wait";
     /// A line that may build leaves no mark: its own build would wait for it.
     pub const RAN_UNMARKED: &str = "ran after the wait, unmarked since the line may build";
+    pub const RUN_AGAIN: &str = "refused after the wait: run it again, it can discard work";
 }
 
 /// One record.

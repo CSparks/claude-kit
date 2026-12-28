@@ -96,7 +96,7 @@ fn start(bounded: &Bounded, lane: &Lane, at: usize, call: &Call) -> Going {
 
 /// Starts every hook at once and waits for them all; what came of them is in the order of the lanes. The waiting takes a
 /// thread only where riders come after a hook while others run.
-pub(crate) fn run(bounded: &Bounded, lanes: &[Lane], call: &Call) -> Vec<Ended> {
+pub(crate) fn run(bounded: &Bounded, lanes: &[&Lane], call: &Call) -> Vec<Ended> {
     thread::scope(|scope| {
         let running: Vec<Lead<Vec<Ended>>> = lanes
             .iter()
