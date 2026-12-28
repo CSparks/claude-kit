@@ -74,6 +74,7 @@ fn one_process_that_is_never_ended_keeps_its_whole_tree() {
         ("node.exe", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"),
         ("hook-service.exe", "hook-service --root x"),
         ("node.exe", "node D:\\kit\\scripts\\broker\\build-run.mjs cargo test"),
+        ("kit-build.exe", "D:\\kit\\bin\\kit-build.exe cargo test"),
         ("node.exe", "node broker.mjs --serve"),
         ("explorer.exe", "C:\\WINDOWS\\Explorer.EXE"),
         ("WindowsTerminal.exe", "wt"),

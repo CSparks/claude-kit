@@ -51,7 +51,7 @@ function run(args, extraEnv = {}, { held = 0, heldForMs = 0 } = {}) {
   if (held) holdCores(dir, held, heldForMs);
   const env = {
     ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, CLAUDE_KIT_BUG_STORE: join(dir, 'no-kit-store'),
-    CLAUDE_KIT_BUILD_SLOT_DIR: join(dir, 'slots'), CLAUDE_KIT_BUILD_BUDGET_FILE: join(dir, 'budget.json'),
+    CLAUDE_KIT_BUILD_SLOT_DIR: join(dir, 'slots'), CLAUDE_KIT_BUILD_BUDGET_FILE: join(dir, 'budget.json'), CLAUDE_KIT_REAP_STAMP_DIR: join(dir, 'state'),
     CLAUDE_KIT_PHYSICAL_CORES: String(PHYSICAL), CLAUDE_KIT_GAME_RUNNING: '0', CLAUDE_KIT_BUILD_MAX_WAIT_S: '5', CLAUDE_KIT_COMMIT_FREE_BYTES: String(PLENTY_OF_MEMORY), ...extraEnv,
   };
   if (!(HELD_ENV in extraEnv)) delete env[HELD_ENV];
@@ -192,7 +192,7 @@ test('KIT-T2170: a target folder in an enclosing tree is refused with the same l
   fakeCargo(tree);
   const env = {
     ...process.env, PATH: `${tree}${delimiter}${process.env.PATH}`, CLAUDE_KIT_BUG_STORE: join(tree, 'no-kit-store'), CLAUDE_KIT_GAME_RUNNING: '0',
-    CLAUDE_KIT_BUILD_SLOT_DIR: join(tree, 'slots'), CLAUDE_KIT_BUILD_BUDGET_FILE: join(tree, 'budget.json'), CLAUDE_KIT_PHYSICAL_CORES: String(PHYSICAL), CLAUDE_KIT_COMMIT_FREE_BYTES: String(PLENTY_OF_MEMORY),
+    CLAUDE_KIT_BUILD_SLOT_DIR: join(tree, 'slots'), CLAUDE_KIT_REAP_STAMP_DIR: join(tree, 'state'), CLAUDE_KIT_BUILD_BUDGET_FILE: join(tree, 'budget.json'), CLAUDE_KIT_PHYSICAL_CORES: String(PHYSICAL), CLAUDE_KIT_COMMIT_FREE_BYTES: String(PLENTY_OF_MEMORY),
   };
   delete env[HELD_ENV];
   const build = (target) => spawnSync(process.execPath, [RUNNER, 'cargo', 'build', '--target-dir', target], { env, cwd: workspace, encoding: 'utf8' });

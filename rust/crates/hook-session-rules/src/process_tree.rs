@@ -88,7 +88,7 @@ pub fn never_ended(process: &Proc) -> Option<&'static str> {
         Some("a Claude process")
     } else if name == "hook-service" {
         Some("a hook service")
-    } else if BUILD_QUEUE.is_match(&process.command) {
+    } else if name == "kit-build" || BUILD_QUEUE.is_match(&process.command) {
         Some("a build queue process")
     } else if OWN_PROGRAMS.is_match(&name) {
         Some("a terminal, an editor or the desktop")

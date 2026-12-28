@@ -24,13 +24,18 @@
 // free-space floor is not started, one that would fill the drive is stopped, and each build's output is measured after it
 // (build-sweep/shim-gate.mjs, KIT-T2267). A build of test files or examples first compiles those of the queued builds that differ
 // from it in nothing else (merge-queued.mjs; CLAUDE_KIT_BUILD_MERGE=off or "merge": "off" in the budget config ends that).
+// A project whose "runner" in the budget config is "rust" has its cargo calls carried out by kit-build (rust/crates/kit-build),
+// which shares these tickets and holds; without that program they run here and the build log says so.
 
 import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { availableParallelism, constants, getPriority, setPriority } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../is-main.mjs';
+import { stateDir } from '../../hooks/lib/reap-state.mjs';
 import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
+import { budgetConfigPath } from './build-budget.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { kindOf } from './slot-order.mjs';
 import { classify } from './build-classify.mjs';
@@ -62,6 +67,8 @@ const EXIT_REFUSED = 64;
 const DEFAULT_MAX_WAIT_S = 280;
 const LABEL_CHARS = 100;
 const SHIM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'build-shims');
+const KIT_ROOT = resolve(SHIM_DIR, '..', '..');
+const RUST_RUNNER = process.env.CLAUDE_KIT_BUILD_PROGRAM || join(KIT_ROOT, 'bin', process.platform === 'win32' ? 'kit-build.exe' : 'kit-build');
 const PROGRAM_STARTED = /^\s*Running `/;
 // The hold phases the write guard reads (build-write-hold.mjs): `running` holds no sources.
 const TEST_RUNNING = 'running';
@@ -226,7 +233,43 @@ async function runGated(real, tool, args, verdict, cwd) {
   });
 }
 
+// The runner the budget file names for the project `cwd` lies in: `"runner": "rust"` for all, or `{ "D:/dev/game": "rust" }` by
+// folder, the deepest first; `node` when it names none. CLAUDE_KIT_BUILD_RUNNER overrides, and is how kit-build hands a call back.
+function runnerFor(cwd) {
+  if (process.env.CLAUDE_KIT_BUILD_RUNNER) return process.env.CLAUDE_KIT_BUILD_RUNNER;
+  let named;
+  try { named = JSON.parse(readFileSync(budgetConfigPath(), 'utf8')).runner; } catch { return 'node'; }
+  if (typeof named !== 'object' || !named) return named;
+  const folder = (path) => `${path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()}/`;
+  const holding = Object.keys(named).filter((path) => folder(cwd).startsWith(folder(path)));
+  return named[holding.sort((a, b) => folder(b).length - folder(a).length)[0]];
+}
+
+function logMissingProgram(cwd) {
+  try {
+    const dir = join(stateDir(), 'build-log');
+    const ts = new Date().toISOString();
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, `${ts.slice(0, 10)}.jsonl`), `${JSON.stringify({ kind: 'build', event: 'fell-back', id: `${Date.now()}-${process.pid}`, ts, runner: 'node', project: basename(cwd), why: `${RUST_RUNNER} is not there` })}\n`);
+  } catch (e) { process.stderr.write(`[build-log] not written, the build goes on: ${e.message}\n`); }
+}
+
+function runRust(args) {
+  const child = start(RUST_RUNNER, ['--kit', KIT_ROOT, '--node', process.execPath, 'cargo', ...args], process.env, 'inherit');
+  if (!child) return EXIT_NOT_STARTED;
+  // An interrupt reaches that program too, which ends once cargo has.
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {});
+  return new Promise((done) => {
+    child.on('exit', (code) => done(code ?? 1));
+    child.on('error', () => done(EXIT_NOT_STARTED));
+  });
+}
+
 async function main([tool, ...args]) {
+  if (tool === 'cargo' && runnerFor(process.cwd()) === 'rust') {
+    if (existsSync(RUST_RUNNER)) return runRust(args);
+    logMissingProgram(process.cwd());
+  }
   if (shimDepth(process.env) >= MAX_DEPTH) {
     process.stderr.write(`${notBuiltLine(`${tool}: the build shim has started itself ${MAX_DEPTH} times in a row; stopped. A shim folder is ahead of the real ${tool} on PATH and no real one was found past it (KIT-T1830)`)}\n`);
     return EXIT_NOT_STARTED;

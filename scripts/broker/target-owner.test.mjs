@@ -94,7 +94,7 @@ function shim(args, cwd, extraEnv) {
   fakeCargo(dir);
   const env = {
     ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, CLAUDE_KIT_BUG_STORE: join(dir, 'no-kit-store'),
-    CLAUDE_KIT_BUILD_SLOT_DIR: join(dir, 'slots'), CLAUDE_KIT_BUILD_BUDGET_FILE: join(dir, 'budget.json'),
+    CLAUDE_KIT_BUILD_SLOT_DIR: join(dir, 'slots'), CLAUDE_KIT_BUILD_BUDGET_FILE: join(dir, 'budget.json'), CLAUDE_KIT_REAP_STAMP_DIR: join(dir, 'state'),
     CLAUDE_KIT_PHYSICAL_CORES: '16', CLAUDE_KIT_GAME_RUNNING: '0', CLAUDE_KIT_BUILD_MAX_WAIT_S: '5', CLAUDE_KIT_COMMIT_FREE_BYTES: String(2 ** 40), ...extraEnv,
   };
   delete env.CLAUDE_KIT_BUILD_HELD;

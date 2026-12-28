@@ -48,13 +48,13 @@ mkdirSync(join(repo, 'rust'), { recursive: true });
 writeFileSync(join(repo, 'rust', 'Cargo.toml'), '[workspace]\n');
 const first = commit('rust');
 publish();
-ok('the copy holds the service and, beside it, the sync worker and the program of Codex', current() === first
-  && ['hook-service', 'kit-sync-data', 'kit-hook'].every((name) => requiredPrograms(join(runtimeRoot, first)).some((file) => file.startsWith(name)))
+ok('the copy holds the service and, beside it, the sync worker, the program of Codex and the build runner', current() === first
+  && ['hook-service', 'kit-sync-data', 'kit-hook', 'kit-build'].every((name) => requiredPrograms(join(runtimeRoot, first)).some((file) => file.startsWith(name)))
   && missingPrograms(join(runtimeRoot, first)).length === 0);
 ok('the copy left is recorded', previousRuntime(runtimeRoot) === plain);
 
 const second = commit('two');
-for (const left of ['hook-service', 'kit-sync-data', 'kit-hook']) {
+for (const left of ['hook-service', 'kit-sync-data', 'kit-hook', 'kit-build']) {
   const why = thrown(() => publish(build([left])));
   ok(`a build without ${left} publishes nothing`, why.includes(left) && current() === first && !existsSync(join(runtimeRoot, second)));
 }

@@ -11,3 +11,9 @@ kit-store.workspace = true
 hook-file-rules = { path = "../hook-file-rules" }
 regex.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Security", "Win32_System_JobObjects"] }

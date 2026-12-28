@@ -1637,6 +1637,7 @@ dependencies = [
  "kit-store",
  "regex",
  "serde_json",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -1,0 +1,82 @@
+//! Starting cargo and waiting for it. An interrupt from the console reaches cargo itself; this process then waits for cargo
+//! to end and passes its exit code on.
+
+use std::process::{Child, Command, ExitStatus, Stdio};
+
+use kit_base::Env;
+
+use crate::priority::{start_at, Level};
+use crate::waiting::not_built;
+
+/// Where a program's output goes.
+pub enum Output {
+    /// To this command's own streams.
+    Inherit,
+    /// The error stream is read on its way to this command's own.
+    ReadErrors,
+    /// Both into a file.
+    File(std::fs::File),
+}
+
+/// The program, `None` with the reason said when it cannot start.
+pub fn start(program: &str, args: &[String], env: &Env, level: Option<Level>, output: Output) -> Option<Child> {
+    let mut command = Command::new(program);
+    command.args(args).env_clear().envs(env.iter());
+    match output {
+        Output::Inherit => {}
+        Output::ReadErrors => {
+            command.stderr(Stdio::piped());
+        }
+        Output::File(file) => {
+            command.stdin(Stdio::null());
+            if let Ok(twin) = file.try_clone() {
+                command.stderr(twin);
+            }
+            command.stdout(file);
+        }
+    }
+    if let Some(level) = level {
+        start_at(&mut command, level);
+    }
+    interrupts::pass_to_child();
+    match command.spawn() {
+        Ok(child) => {
+            env.count_start();
+            Some(child)
+        }
+        Err(error) => {
+            eprintln!("{}", not_built(&format!("could not start {program}: {error}")));
+            None
+        }
+    }
+}
+
+/// The exit code as this command's own; 1 for a program a signal ended.
+pub fn exit_code(status: ExitStatus) -> i32 {
+    status.code().unwrap_or(1)
+}
+
+#[cfg(windows)]
+mod interrupts {
+    use std::sync::Once;
+
+    use windows_sys::Win32::System::Console::{SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_C_EVENT};
+
+    unsafe extern "system" fn stays(event: u32) -> i32 {
+        i32::from(event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
+    }
+
+    /// From the first program on, an interrupt no longer ends this process.
+    pub fn pass_to_child() {
+        static SET: Once = Once::new();
+        // SAFETY: the handler only compares a number, and lives as long as the process.
+        SET.call_once(|| unsafe {
+            SetConsoleCtrlHandler(Some(stays), 1);
+        });
+    }
+}
+
+#[cfg(not(windows))]
+mod interrupts {
+    pub fn pass_to_child() {}
+}

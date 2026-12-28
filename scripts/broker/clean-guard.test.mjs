@@ -39,7 +39,7 @@ else console.log(JSON.stringify({ packages: [], workspace_members: [], workspace
 
   const env = {
     ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, CLAUDE_KIT_HOLDERS_DIR: holders, CLAUDE_KIT_BUILD_SLOT_DIR: slots,
-    CLAUDE_KIT_BUG_STORE: join(base, 'no-kit-store'), [WRITER_ENV]: ME,
+    CLAUDE_KIT_BUG_STORE: join(base, 'no-kit-store'), CLAUDE_KIT_REAP_STAMP_DIR: join(base, 'state'), [WRITER_ENV]: ME,
   };
   delete env[HELD_ENV];
   delete env.CARGO_TARGET_DIR;

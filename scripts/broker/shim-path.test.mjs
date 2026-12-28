@@ -69,7 +69,7 @@ test('a cargo started through the junction path starts the real cargo once; a re
   try {
     const started = spawnSync(process.execPath, [join(base, 'current', 'scripts', 'broker', 'build-run.mjs'), 'cargo', '--version'], {
       cwd: base, encoding: 'utf8', timeout: RUN_LIMIT_MS,
-      env: { ...process.env, PATH: [shims, realDir].join(delimiter), [DEPTH_ENV]: String(MAX_DEPTH - CAP_HOPS) },
+      env: { ...process.env, CLAUDE_KIT_REAP_STAMP_DIR: join(base, 'state'), PATH: [shims, realDir].join(delimiter), [DEPTH_ENV]: String(MAX_DEPTH - CAP_HOPS) },
     });
     assert.equal(started.status, 0, `${started.stdout}${started.stderr}`);
     assert.equal(readFileSync(log, 'utf8'), 'x', 'the real cargo started once');
@@ -80,7 +80,7 @@ test('a start already at the depth cap is refused with a plain message and start
   const base = mkdtempSync(join(tmpdir(), 'shim-cap-'));
   try {
     const refused = spawnSync(process.execPath, [fileURLToPath(new URL('./build-run.mjs', import.meta.url)), 'cargo', '--version'], {
-      cwd: base, encoding: 'utf8', timeout: RUN_LIMIT_MS, env: { ...process.env, [DEPTH_ENV]: String(MAX_DEPTH) },
+      cwd: base, encoding: 'utf8', timeout: RUN_LIMIT_MS, env: { ...process.env, CLAUDE_KIT_REAP_STAMP_DIR: join(base, 'state'), [DEPTH_ENV]: String(MAX_DEPTH) },
     });
     assert.notEqual(refused.status, 0);
     assert.match(refused.stderr, /started itself/);

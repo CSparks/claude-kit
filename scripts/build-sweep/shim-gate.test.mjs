@@ -25,6 +25,7 @@ function place() {
   unit(debug, { pkg: 'x', unit: 'lib-x', hash: HASH, ageDays: 30 });
   process.env.CLAUDE_KIT_REGISTRY = join(s.home, 'registry.json');
   process.env.CLAUDE_KIT_BUILD_SLOT_DIR = join(s.home, 'slots');
+  process.env.CLAUDE_KIT_REAP_STAMP_DIR = join(s.home, 'state');
   writeFileSync(process.env.CLAUDE_KIT_REGISTRY, JSON.stringify({ projects: { app: cwd }, excluded: [s.at('off')] }));
   const configure = (config) => writeFileSync(storageConfigPath(), JSON.stringify(config));
   return { ...s, cwd, debug, configure, build: { args: ['build'], targetDir: join(cwd, 'target'), cwd } };

@@ -3,11 +3,24 @@
 //! It shares tickets, holds and edit windows with the runner under scripts/broker, so builds of both take turns. While a
 //! build waits it reads files and makes system calls, and starts no program.
 
+pub mod align;
+pub mod align_extract;
+pub mod child;
+pub mod command;
+pub mod copy_runner;
+pub mod entry;
 pub mod fix_turn;
+pub mod log;
 pub mod long_hold;
 pub mod machine;
 pub mod origin;
+pub mod output_watch;
+pub mod phase;
+pub mod priority;
 pub mod queue;
+pub mod refusals;
+pub mod run;
 pub mod slot;
+pub mod storage;
 pub mod waiting;
 pub mod window_gate;

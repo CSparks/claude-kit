@@ -2,12 +2,19 @@
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use kit_base::Env;
+use kit_base::jspath::{self, Style};
+use kit_base::{Clock, Env};
+use kit_broker::lock::hostname;
+use kit_broker::slots::build_log::LOG_DIR;
+use kit_broker::slots::iso_time::iso_string;
+use serde_json::{json, Value};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
+pub const GAME_LIB: &str = "pub fn one() -> u32 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn one_is_one() {\n        assert_eq!(super::one(), 1);\n    }\n\n    #[test]\n    #[ignore]\n    fn two_is_one() {\n        assert_eq!(super::one(), 2);\n    }\n}\n";
 /// Ends a test that waits for what never comes.
 pub const PATIENCE: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(20);
@@ -56,6 +63,47 @@ impl Fixture {
         path
     }
 
+    /// A crate `game` with a library, two test files and a program that exits with 7; its folder.
+    pub fn game(&self) -> String {
+        self.write("game/Cargo.toml", "[package]\nname = \"game\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+        self.write("game/src/lib.rs", GAME_LIB);
+        self.write("game/src/main.rs", "fn main() {\n    println!(\"played {}\", game::one());\n    std::process::exit(7);\n}\n");
+        self.write("game/tests/aim.rs", "#[test]\nfn aims() {\n    assert_eq!(game::one(), 1);\n}\n");
+        self.write("game/tests/kick.rs", "#[test]\nfn kicks() {\n    assert_eq!(game::one(), 1);\n}\n");
+        self.path("game")
+    }
+
+    /// The build runner of this crate, given one cargo call in `cwd`.
+    pub fn rust(&self, cwd: &str, args: &[&str]) -> Command {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_kit-build"));
+        run.args(["--kit", &kit_root(), "cargo"]).args(args).current_dir(cwd).env_clear().envs(self.env.iter());
+        run
+    }
+
+    /// The Node runner, which reads from the budget file whether to carry the call out itself.
+    pub fn node(&self, cwd: &str, args: &[&str]) -> Command {
+        let mut run = Command::new("node");
+        run.arg(Path::new(&kit_root()).join("scripts/broker/build-run.mjs")).arg("cargo").args(args).current_dir(cwd).env_clear().envs(self.env.iter());
+        run.env("CLAUDE_KIT_BUILD_PROGRAM", env!("CARGO_BIN_EXE_kit-build"));
+        run
+    }
+
+    /// The lines of the build log.
+    pub fn log(&self) -> Vec<Value> {
+        let days = self.names_in("state/build-log");
+        let text: String = days.iter().map(|day| std::fs::read_to_string(self.path(&format!("state/build-log/{day}"))).unwrap()).collect();
+        text.lines().map(|line| serde_json::from_str(line).expect("a JSON line")).collect()
+    }
+
+    /// A hold of this test's own process, which keeps `cores` and, when it names one, a folder.
+    pub fn hold(&self, name: &str, cores: u32, folder: &str) -> String {
+        let hold = json!({
+            "pid": std::process::id(), "host": hostname(), "jobs": cores, "label": "the test", "cwd": "D:/fixture",
+            "ts": iso_string(Clock::system().now_ms), "targetDir": folder, "scope": [], "writer": "test|"
+        });
+        self.write(&format!("slots/slot-{name}"), &hold.to_string())
+    }
+
     pub fn names_in(&self, rel: &str) -> Vec<String> {
         let mut names: Vec<String> =
             std::fs::read_dir(self.path(rel)).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
@@ -72,9 +120,20 @@ impl Fixture {
     }
 }
 
+/// The lines of the machine's own build log that name `folder`.
+pub fn live_log_lines(folder: &str) -> usize {
+    let state = jspath::join(Style::native(), &[&Env::from_process().home_dir(), ".claude", "claude-kit-state", LOG_DIR]);
+    let days = std::fs::read_dir(state).into_iter().flatten().flatten();
+    days.map(|day| String::from_utf8_lossy(&std::fs::read(day.path()).unwrap_or_default()).lines().filter(|line| line.contains(folder)).count()).sum()
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
+        let folder = self.root.file_name().expect("a name").to_string_lossy().into_owned();
         let _ = std::fs::remove_dir_all(&self.root);
+        if !std::thread::panicking() {
+            assert_eq!(live_log_lines(&folder), 0, "a test wrote to the machine's own build log");
+        }
     }
 }
 

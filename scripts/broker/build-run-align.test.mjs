@@ -26,7 +26,7 @@ function fakeCargo(dir) {
 }
 
 function shimBuild(repo, bin, target) {
-  const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, CARGO_TARGET_DIR: target, CLAUDE_KIT_BUILD_MAX_WAIT_S: '20', CLAUDE_KIT_GAME_RUNNING: '0', CLAUDE_KIT_COMMIT_FREE_BYTES: String(PLENTY_OF_MEMORY), CLAUDE_KIT_BUG_STORE: join(bin, 'no-kit-store') };
+  const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, CARGO_TARGET_DIR: target, CLAUDE_KIT_BUILD_MAX_WAIT_S: '20', CLAUDE_KIT_GAME_RUNNING: '0', CLAUDE_KIT_COMMIT_FREE_BYTES: String(PLENTY_OF_MEMORY), CLAUDE_KIT_BUG_STORE: join(bin, 'no-kit-store'), CLAUDE_KIT_BUILD_SLOT_DIR: join(bin, 'slots'), CLAUDE_KIT_REAP_STAMP_DIR: join(bin, 'state') };
   delete env.CLAUDE_KIT_BUILD_HELD;
   const r = spawnSync(process.execPath, [RUNNER, 'cargo', 'test', '-p', 'x'], { env, cwd: repo, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);

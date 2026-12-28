@@ -1,0 +1,170 @@
+//! What a cargo command line does and how many cores it names (scripts/broker/build-classify.mjs, jobs-flags.mjs,
+//! cargo-config-jobs.mjs).
+
+use std::path::Path;
+use std::sync::LazyLock;
+
+use kit_base::jspath::{self, Style};
+use kit_broker::alias::alias_of;
+use regex::Regex;
+
+const VALUE_FLAGS: [&str; 5] = ["--config", "-Z", "-C", "--color", "--manifest-path"];
+const INFO_ONLY: [&str; 6] = ["--version", "-V", "--help", "-h", "help", "version"];
+const SHORT_NAMES: [(&str, &str); 5] = [("b", "build"), ("c", "check"), ("t", "test"), ("r", "run"), ("d", "doc")];
+const COMPILING: [&str; 14] = ["test", "build", "check", "clippy", "bench", "nextest", "run", "ndk", "doc", "install", "fix", "rustc", "rustdoc", "miri"];
+const TESTING: [&str; 3] = ["test", "bench", "run"];
+/// What this program carries out itself; the rest of the compiling commands is the other runner's.
+const CARRIED_OUT: [&str; 4] = ["build", "check", "run", "test"];
+const MAX_ALIAS_DEPTH: usize = 5;
+
+static ATTACHED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(--jobs=|--build-jobs=|--test-threads=|-j)([0-9]+)$").expect("fixed pattern"));
+static JOBS_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*jobs\s*=\s*([0-9]+)").expect("fixed pattern"));
+static SECTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[([^\]]+)\]").expect("fixed pattern"));
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Judged {
+    /// The subcommand with its aliases resolved, empty when there is none.
+    pub sub: String,
+    /// It compiles, so it takes cores from the budget.
+    pub compiles: bool,
+    /// It starts the built program.
+    pub runs: bool,
+    /// It has a run phase after compiling.
+    pub tests: bool,
+}
+
+impl Judged {
+    pub fn is_carried_out(&self) -> bool {
+        CARRIED_OUT.contains(&self.sub.as_str())
+    }
+}
+
+fn subcommand(args: &[String]) -> &str {
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if VALUE_FLAGS.contains(&arg.as_str()) {
+            rest.next();
+        } else if !arg.starts_with(['+', '-']) {
+            return arg;
+        }
+    }
+    ""
+}
+
+fn expanded(sub: &str, cwd: &str) -> String {
+    let mut name = sub.to_string();
+    for _ in 0..MAX_ALIAS_DEPTH {
+        let next = match alias_of(&format!("cargo {name}"), cwd) {
+            Ok(Some(alias)) => subcommand(&alias).to_string(),
+            _ => SHORT_NAMES.iter().find(|(short, _)| *short == name).map_or_else(String::new, |(_, long)| long.to_string()),
+        };
+        if next.is_empty() || next == name {
+            break;
+        }
+        name = next;
+    }
+    name
+}
+
+/// What `cargo <args>` does in `cwd`.
+pub fn judge(args: &[String], cwd: &str) -> Judged {
+    if args.iter().any(|arg| INFO_ONLY.contains(&arg.as_str())) {
+        return Judged::default();
+    }
+    let sub = expanded(subcommand(args), cwd);
+    let is = |list: &[&str]| list.contains(&sub.as_str());
+    Judged { compiles: is(&COMPILING), runs: sub == "run", tests: is(&TESTING), sub }
+}
+
+/// `args` with every core count ahead of a bare `--` replaced by what `change` makes of it.
+fn each_count(args: &[String], mut change: impl FnMut(i64) -> i64) -> Vec<String> {
+    let end = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
+    let mut out = args.to_vec();
+    for i in 0..end {
+        if let Some((prefix, count)) = ATTACHED.captures(&args[i]).and_then(|c| Some((c[1].to_string(), c[2].parse().ok()?))) {
+            out[i] = format!("{prefix}{}", change(count));
+        } else if i > 0 && ["-j", "--jobs", "--build-jobs", "--test-threads"].contains(&args[i - 1].as_str()) {
+            if let Some(count) = args[i].parse().ok().filter(|_| args[i].bytes().all(|b| b.is_ascii_digit())) {
+                out[i] = change(count).to_string();
+            }
+        }
+    }
+    out
+}
+
+/// The largest core count the command line names.
+pub fn requested_jobs(args: &[String]) -> Option<i64> {
+    let mut largest = None;
+    each_count(args, |count| {
+        largest = largest.max(Some(count));
+        count
+    });
+    largest
+}
+
+/// The command line with no core count above `cores`.
+pub fn clamp_jobs(args: &[String], cores: i64) -> Vec<String> {
+    each_count(args, |count| count.min(cores))
+}
+
+fn jobs_in(file: &str) -> Option<i64> {
+    let text = std::fs::read(file).ok()?;
+    let mut in_build = false;
+    for line in String::from_utf8_lossy(&text).lines() {
+        if let Some(section) = SECTION.captures(line) {
+            in_build = section[1].trim() == "build";
+        } else if let Some(jobs) = JOBS_LINE.captures(line).filter(|_| in_build) {
+            return jobs[1].parse().ok();
+        }
+    }
+    None
+}
+
+/// `cwd` and every folder above it.
+pub fn folders_above(cwd: &str) -> Vec<String> {
+    let mut found = vec![jspath::resolve(Style::native(), cwd, &[])];
+    loop {
+        let last = &found[found.len() - 1];
+        let up = jspath::dirname(Style::native(), last);
+        if up == *last {
+            return found;
+        }
+        found.push(up);
+    }
+}
+
+/// The files cargo reads settings from in `folder`.
+pub fn config_files(folder: &str) -> [String; 2] {
+    ["config.toml", "config"].map(|name| jspath::join(Style::native(), &[folder, name]))
+}
+
+/// The `[build] jobs` cargo would use in `cwd`.
+pub fn config_jobs(cwd: &str) -> Option<i64> {
+    let files = folders_above(cwd).into_iter().flat_map(|dir| config_files(&jspath::join(Style::native(), &[&dir, ".cargo"])));
+    files.filter(|file| Path::new(file).exists()).find_map(|file| jobs_in(&file))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(str::to_string).collect()
+    }
+
+    #[test]
+    fn a_command_is_judged_by_what_it_ends_up_running() {
+        let judged = |line: &str| judge(&words(line), "D:/no-such-folder");
+        assert_eq!(judged("test -p x"), Judged { sub: "test".into(), compiles: true, runs: false, tests: true });
+        assert!(judged("r").runs && judged("+nightly check").compiles && !judged("check").tests);
+        assert!(!judged("fmt").compiles && !judged("--version").compiles && !judged("build --help").compiles);
+        assert!(judged("--color always b").is_carried_out() && !judged("clippy").is_carried_out() && judged("clippy").compiles);
+    }
+
+    #[test]
+    fn core_counts_are_read_and_cut_ahead_of_the_programs_own_arguments() {
+        assert_eq!(requested_jobs(&words("test -j 15 --jobs=20 -- --test-threads=32")), Some(20));
+        assert_eq!(requested_jobs(&words("test -p x -- -j 9")), None);
+        assert_eq!(clamp_jobs(&words("test -j 24 --jobs=30 -j3 -p x -- -j 99"), 14), words("test -j 14 --jobs=14 -j3 -p x -- -j 99"));
+    }
+}
