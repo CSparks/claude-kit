@@ -2,13 +2,15 @@
 //! JSON-lines record slots, where concurrent writers each add a line. Every read fails open; every write is best-effort.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
 use serde_json::Value;
 
 const STATE_ENV: &str = "CLAUDE_KIT_TURN_STATE";
+/// The first span read from a ledger's end.
+const TAIL_BYTES: u64 = 1024 * 1024;
 
 fn join(parts: &[&str]) -> String {
     jspath::join(Style::native(), parts)
@@ -138,13 +140,27 @@ impl TurnStore {
 
     /// The records of the last `most` lines, oldest first, the earlier ones left unparsed.
     pub fn read_last_records(&self, root: &str, slot: &str, most: usize) -> Vec<Value> {
-        let Some(bytes) = self.records_path(false, root, slot).and_then(|p| fs::read(p).ok()) else {
+        let Some(mut file) = self.records_path(false, root, slot).and_then(|p| fs::File::open(p).ok()) else {
             return Vec::new();
         };
-        let text = String::from_utf8_lossy(&bytes);
-        let mut records: Vec<Value> = text.split('\n').rev().filter(|line| !line.is_empty()).take(most).filter_map(|line| serde_json::from_str(line).ok()).collect();
-        records.reverse();
-        records
+        let length = file.metadata().map_or(0, |meta| meta.len());
+        // A ledger runs to megabytes, so its end is read, and more of it only while that holds too few lines.
+        let mut span = TAIL_BYTES;
+        loop {
+            let from = length.saturating_sub(span);
+            let mut bytes = Vec::new();
+            if file.seek(SeekFrom::Start(from)).and_then(|_| file.read_to_end(&mut bytes)).is_err() {
+                return Vec::new();
+            }
+            let text = String::from_utf8_lossy(&bytes);
+            // A read that starts inside the file starts inside a line.
+            let whole = if from == 0 { &text[..] } else { text.split_once('\n').map_or("", |(_, rest)| rest) };
+            let lines: Vec<&str> = whole.split('\n').rev().filter(|line| !line.is_empty()).take(most).collect();
+            if from == 0 || lines.len() == most {
+                return lines.into_iter().rev().filter_map(|line| serde_json::from_str(line).ok()).collect();
+            }
+            span = span.saturating_mul(4);
+        }
     }
 
     /// Every slot name of `root` starting with `prefix`, state and record files alike.
@@ -215,6 +231,12 @@ mod tests {
         }
         assert_eq!(turns.read_last_records("repo", "slot", 2), [Value::from(3), Value::from(4)]);
         assert_eq!(turns.read_last_records("repo", "slot", 9).len(), 5);
+        // Lines wider than the first span read: the span grows until it holds as many whole lines as are asked for.
+        let wide = "x".repeat(super::TAIL_BYTES as usize / 2);
+        for n in 0..3 {
+            turns.append_record("repo", "wide", &Value::from(format!("{n}{wide}")));
+        }
+        assert_eq!(turns.read_last_records("repo", "wide", 3), [0, 1, 2].map(|n| Value::from(format!("{n}{wide}"))));
         assert!(turns.read_last_records("repo", "none", 2).is_empty());
         std::fs::remove_dir_all(dir).expect("made");
     }
