@@ -4,7 +4,8 @@
 // separate `**Assistant-added:**` paragraph.
 //
 //   attributionProblem(source, body) -> a refusal sentence, or '' when the record is attributed honestly
-//   auditDecisions(root)             -> [{ id, file, problem }] existing decisions that fail the same rule
+//   maintainerParagraph(body)        -> the text of the `**Maintainer:**` paragraph, or ''
+//   auditDecisions(root)             ->[{ id, file, problem }] existing decisions that fail the same rule
 
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,9 +20,11 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const namesMaintainer = (source) => new RegExp(`\\b(?:maintainer|user|${escapeRe(resolveUser())})\\b`, 'i').test(String(source || ''));
 
+export const maintainerParagraph = (body) => (String(body || '').match(MAINTAINER_PARAGRAPH) || [])[1] || '';
+
 export function attributionProblem(source, body) {
   if (!namesMaintainer(source)) return '';
-  const paragraph = (String(body || '').match(MAINTAINER_PARAGRAPH) || [])[1] || '';
+  const paragraph = maintainerParagraph(body);
   if (QUOTED_SPAN.test(paragraph) || BLOCKQUOTE_LINE.test(paragraph)) return '';
   return `source '${String(source).trim()}' names the maintainer, so the body needs a **Maintainer:** paragraph with their verbatim words (a > quote or "double quotes"); put anything you added in an **Assistant-added:** paragraph`;
 }

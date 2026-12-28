@@ -1,0 +1,17 @@
+{
+  "about": "Words that say a questionnaire answer rejects or cannot follow its question. Read by hooks/lib/answer-rejections.mjs and rust/crates/hook-question-brief-audit/src/rejected.rs: no lookaround, all lower case. `drop` is cut from the text before the patterns run.",
+  "drop": "\\b(?:the )?fu ?ck\\w*\\s*",
+  "patterns": [
+    "\\b(?:neither|none|no)\\b[^.?!]{0,20}\\b(?:descriptions?|options?|questions?|choices?|answers?)\\b[^.?!]{0,20}\\bmakes? (?:any |a lick of )?sense\\b",
+    "\\bneither (?:one |of (?:them|these|those) )?makes? (?:any )?sense\\b",
+    "\\b(?:descriptions?|options?|questions?|questionnaire|choices?)\\b[^.?!]{0,20}\\b(?:makes? (?:no|zero)|(?:doesn't|don't|does not|do not) make(?: any)?) sense\\b",
+    "\\b(?:no|zero) (?:idea|clue) what (?:you mean|you(?:'re| are) (?:talking|asking|saying)|(?:this|that|the) question|(?:this|that|any of this) means)\\b",
+    "\\b(?:don't|do not|can't|cannot|didn't|did not) (?:understand|follow|get) (?:what you(?:'re| are| mean)|(?:the|this|that|your|either) (?:questions?|options?|descriptions?|choices?))",
+    "^i (?:don't|do not|can't|cannot) (?:understand|follow)(?: (?:this|that|it|any of (?:this|it)))?(?:[.,;!?]|$)",
+    "\\bwhy (?:is|are) (?:this|these|you)\\b[^.?!]{0,20}\\bconfus(?:ing|e me)\\b",
+    "\\bwhy are trying to confuse me\\b",
+    "\\bexplain what (?:it is )?(?:you|we)(?:'re| are) (?:talking|asking)",
+    "\\byou(?:'re| are)? (?:gonna |going to )?(?:have|need) to explain (?:this|that|it|these) (?:better|again|more)\\b",
+    "^i need more (?:details?|context|information)\\b"
+  ]
+}

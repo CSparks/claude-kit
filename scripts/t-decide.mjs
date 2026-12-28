@@ -9,6 +9,7 @@
 // A `source:` naming the maintainer also needs a `**Maintainer:**` paragraph quoting their words verbatim;
 // what the assistant added goes in `**Assistant-added:**` (decision-attribution.mjs). Where the maintainer is quoted, a title his
 // words do not hold is refused; a short title part and a sentence of the summary or Decision like it are marked (decision-support.mjs).
+// A quoted answer that rejects its question is refused until `[re-asked: "<his words>"]` or `[not-ruled: <what>]` (decision-rejected-answer.mjs).
 // The id is the store's next one (id-reserve). A draft `id:` is claimed exactly or refused (taken
 // on disk, at or below the store's highest, or reserved by another creator), so a cite written
 // against the draft id never points at a different decision.
@@ -39,6 +40,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { field, frontmatterBlock, splitFrontmatter } from './frontmatter.mjs';
 import { attributionProblem } from './decision-attribution.mjs';
+import { rejectedAnswerProblem } from './decision-rejected-answer.mjs';
 import { marked, markedDecision, markedTitle, tellMarked, titleProblem } from './decision-support.mjs';
 import { reserveId, reserveNextId } from './id-reserve.mjs';
 import { maxStoreNum, readIdConfig } from './id-utils.mjs';
@@ -71,6 +73,8 @@ export function parseDraft(text) {
   if (draft.date && !DATE.test(draft.date)) throw new Error(`t decide: date '${draft.date}' is not YYYY-MM-DD`);
   const misattributed = attributionProblem(draft.source, draft.body);
   if (misattributed) throw new Error(`t decide: ${misattributed}`);
+  const rejected = rejectedAnswerProblem(draft.body);
+  if (rejected) throw new Error(`t decide: ${rejected}`);
   const overstated = titleProblem(draft.title, draft.body);
   if (overstated) throw new Error(`t decide: ${overstated}`);
   return draft;

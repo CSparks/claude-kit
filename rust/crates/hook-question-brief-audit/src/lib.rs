@@ -1,8 +1,9 @@
 //! PostToolUse (AskUserQuestion) and Stop (hooks/question-brief-audit.mjs): the after-the-call audit of the summary
 //! above a questionnaire. PostToolUse reports a fault as context; Stop holds the turn for one no audit has seen. Each
-//! audited call is recorded so it is judged once.
+//! audited call is recorded so it is judged once. PostToolUse also names an answer that rejects its question.
 
 mod messages;
+mod rejected;
 mod terms;
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
@@ -236,10 +237,11 @@ impl Check for QuestionBriefAudit {
         }
         let found = audited(call, &root, &asked);
         let judged: Vec<&Found> = found.iter().filter(|r| !stop || r.blocks()).collect();
-        if judged.is_empty() {
-            return Ok(Answer::pass());
+        let audit = if judged.is_empty() { String::new() } else { report(call, &root, &judged) };
+        if stop {
+            return Ok(if audit.is_empty() { Answer::pass() } else { Answer::refuse(audit) });
         }
-        let text = report(call, &root, &judged);
-        Ok(if stop { Answer::refuse(text) } else { Answer::pass().context(text) })
+        let told = [rejected::note(call), audit].into_iter().filter(|text| !text.is_empty());
+        Ok(told.fold(Answer::pass(), Answer::context))
     }
 }
