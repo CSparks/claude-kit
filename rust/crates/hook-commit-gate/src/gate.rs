@@ -30,7 +30,7 @@ use crate::claims::{claim_submodule_pin, Writer};
 use crate::commits::{commits, Spec, Typed};
 use crate::parse::{from_root, message, pathspec_files, plain_commit_paths, same_command_adds, Add, EVERYTHING, WHOLE_TREE};
 use crate::pins::{restored_message, unnamed_message, Pins};
-use crate::repo::{unanswered, Repo, STAGED};
+use crate::repo::{unanswered, Repo, HEAD, STAGED};
 use crate::staged_patch::{self, Staged, ROUTE};
 use crate::{coverage, docs, provenance, records, unchecked};
 
@@ -183,12 +183,17 @@ impl Commit<'_> {
     }
 
     /// From the root, the files a plain `git commit … -- <files>` names; None, so that every marked path is held, for
-    /// any other command and for one naming anything but a file under the root.
+    /// any other command and for one naming anything but a file under the root, on disk or removed since the last commit.
     fn files_of_a_plain_commit(&self) -> Option<Vec<String>> {
+        let committed = |below: &str| {
+            let kind = self.repo.ask(&["cat-file", "-t", &format!("{HEAD}:{below}")]);
+            kind.ok && kind.out.trim() == "blob"
+        };
         let file = |path: &str| {
-            let found = std::path::Path::new(&self.dir).join(path).is_file();
+            let at = std::path::Path::new(&self.dir).join(path);
             let below = from_root(self.repo.root, &self.dir, path, self.repo.env);
-            (found && !below.starts_with("..")).then_some(below)
+            let found = !below.starts_with("..") && (at.is_file() || (!at.exists() && committed(&below)));
+            found.then_some(below)
         };
         plain_commit_paths(self.command, self.shell)?.into_iter().map(file).collect()
     }

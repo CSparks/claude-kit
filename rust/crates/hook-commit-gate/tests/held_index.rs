@@ -90,6 +90,42 @@ fn a_plain_commit_of_other_files_passes_beside_a_marked_one() {
     assert_ne!(held(&repo, "git commit -m \"change KIT-T1\" -- src/b.mjs src/a.mjs"), "");
 }
 
+/// Beside a marked and changed file, a committed one that `git rm` took out.
+fn with_a_removed_file() -> Repo {
+    let repo = Repo::new();
+    for file in [FILE, OTHER, "old/c.mjs"] {
+        repo.write(file, "export const a = 2;\n");
+    }
+    repo.commit();
+    repo.write(FILE, "export const a = 3;\n");
+    let turns = tree_changes::turns_of(&repo.event("PostToolUse", "S1", "x", ""));
+    add_hand_writes(&turns, &repo.root(), "S1", &[FILE.to_string()], 1, "call-A");
+    repo.git(&["rm", "-q", "-r", "--", OTHER, "old"]);
+    repo
+}
+
+#[test]
+fn a_plain_commit_of_a_removed_file_passes_beside_a_marked_one() {
+    let repo = with_a_removed_file();
+    repo.dir.write("message.txt", "b is removed KIT-T1\n");
+    let message = repo.dir.path("message.txt").replace('\\', "/");
+    for command in [
+        format!("git commit -q -F \"{message}\" -- {OTHER}"),
+        format!("git commit -q -m \"b's program is removed KIT-T1\n\nCo-Authored-By: X <x@y.z>\" -- {OTHER}"),
+        format!("cd '{}' && git commit -q -m \"KIT-T1\" -- {OTHER} old/c.mjs 2>&1 | tail -3", repo.root()),
+    ] {
+        assert_eq!(held(&repo, &command), "", "{command}");
+    }
+}
+
+#[test]
+fn a_removed_folder_or_an_unknown_path_leaves_no_marked_path_out() {
+    let repo = with_a_removed_file();
+    for named in ["old", "src/never.mjs", "src/b.mjs old"] {
+        assert!(held(&repo, &format!("{COMMIT} -- {named}")).contains(FILE), "{named}");
+    }
+}
+
 /// A commit typed after a folder change, with a folder option or with its output piped is judged by the files it names,
 /// in the folder it runs in (KIT-D235).
 #[test]
