@@ -122,13 +122,7 @@ fn transcript_mentions(row: &Value, needles: &[&str], since: &str, env: &Env) ->
 pub fn seen_by_agent(dir: &str, row: &Value, job: &Value, jobs: &[Value], env: &Env) -> bool {
     let since = text_or_empty(job.pointer("/fin/ts"));
     let id = job.get("id");
-    // With no submission time the start is in the run's record. A run that had finished by `since` cannot have started
-    // after it, so that record is not read.
-    let may_be_later = |other: &&Value| {
-        !text_or_empty(other.get("submittedAt")).is_empty()
-            || other.pointer("/fin/ts").and_then(Value::as_str).is_none_or(|finished| after(finished, &since))
-    };
-    if jobs.iter().filter(|other| other.get("id") != id).filter(may_be_later).any(|other| after(&started_at(dir, other, env), &since)) {
+    if jobs.iter().any(|other| other.get("id") != id && after(&started_at(dir, other, env), &since)) {
         return true;
     }
     let id = text_or_empty(id);
@@ -156,23 +150,6 @@ mod tests {
     fn write_at(path: &std::path::Path, text: &str, at: SystemTime) {
         fs::write(path, text).expect("written");
         File::options().write(true).open(path).and_then(|file| file.set_modified(at)).expect("timed");
-    }
-
-    #[test]
-    fn a_run_that_had_finished_is_not_read_to_ask_whether_it_started_later() {
-        let dir = std::env::temp_dir().join(format!("kit-handback-later-{}", std::process::id()));
-        fs::create_dir_all(dir.join("runs")).expect("made");
-        fs::write(dir.join("runs/b.json"), r#"{"startedAt":"2026-01-03T00:00:00.000Z"}"#).expect("written");
-        let env = Env::from_process();
-        let seen = |finished: &str, submitted: Option<&str>| {
-            let job = serde_json::json!({ "id": "a", "fin": { "ts": "2026-01-02T00:00:00.000Z" } });
-            let other = serde_json::json!({ "id": "b", "submittedAt": submitted, "fin": { "ts": finished } });
-            seen_by_agent(&dir.to_string_lossy(), &serde_json::json!({}), &job, &[job.clone(), other], &env.for_event())
-        };
-        assert!(seen("2026-01-04T00:00:00.000Z", None), "its record says it started later");
-        assert!(!seen("2026-01-01T00:00:00.000Z", None), "finished first: the record is not asked");
-        assert!(seen("2026-01-01T00:00:00.000Z", Some("2026-01-03T00:00:00.000Z")), "a submission time answers by itself");
-        fs::remove_dir_all(&dir).expect("removed");
     }
 
     #[test]
