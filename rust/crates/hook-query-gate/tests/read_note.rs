@@ -23,7 +23,8 @@ impl Gate {
         }))
         .cwd(repo)
         .env("CLAUDE_KIT_SEARCH_LOG_DIR", &self.temp.path("log"))
-        .env("CLAUDE_KIT_TURN_STATE", &self.temp.path("state"));
+        .env("CLAUDE_KIT_TURN_STATE", &self.temp.path("state"))
+        .kit_root("/k");
         call.run(CHECK).expect("never a fault")
     }
 
@@ -54,7 +55,7 @@ fn a_command_that_only_reads_runs_with_one_line() {
         "grep -n \"a \\\" b\" src/gate.rs",
         "sed -n '1,20p' src/gate.rs",
         "git log --oneline | head -3; head -n 5 src/judge.rs; git branch --show-current",
-        "cd src && grep -c fn gate.rs",
+        "D=src; grep -c fn \"$D/gate.rs\"",
         "tail -n 3 src/gate.rs 2>/dev/null",
     ];
     for (at, command) in reads.iter().enumerate() {
@@ -66,8 +67,8 @@ fn a_command_that_only_reads_runs_with_one_line() {
 fn a_read_mixed_with_a_build_runs_whole() {
     let gate = Gate::new("read-note-build");
     let mixed = [
-        "export CLAUDE_KIT_BUILD_WRITER='s|a'; export PATH=\"/k/bin:$PATH\"; cargo test -p x > target/t.log 2>&1; tail -n 5 target/t.log",
-        "cargo check 2>&1 | head -20; grep -rn fn src",
+        "export CLAUDE_KIT_BUILD_WRITER='s|a'; export PATH=\"/k/bin/build-shims:$PATH\"; cargo test -p x 2>&1 | tail -n 5; grep -rn fn src",
+        "export CLAUDE_KIT_BUILD_WRITER='s|a'; export PATH=\"/k/bin/build-shims:$PATH\"; cargo check 2>&1 | head -20; grep -rn fn src",
     ];
     for (at, command) in mixed.iter().enumerate() {
         noted(gate.bash(command, &format!("a{at}")), command);
@@ -99,6 +100,10 @@ fn a_command_that_writes_or_cannot_be_told_stays_refused() {
         "grep -rn fn src; GIT_EXTERNAL_DIFF=rm git diff",
         "grep -rn fn src; python x.py",
         "grep -rn 'fn src",
+        "cargo check 2>&1 | head -20; grep -rn fn src",
+        "grep -rn fn src; find . -flsfile",
+        "grep -rn fn src; sort --outp=a src/gate.rs",
+        "grep -rn fn src; git -c diff.tool=x diff",
     ];
     for command in writes {
         assert!(gate.bash(command, "a").is_refusal(), "{command}");

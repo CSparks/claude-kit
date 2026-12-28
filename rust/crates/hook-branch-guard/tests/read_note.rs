@@ -20,11 +20,11 @@ fn ask(temp: &TempDir, command: &str) -> Answer {
 #[test]
 fn a_read_runs_and_a_command_that_may_move_stays_refused() {
     let temp = TempDir::new("branch-guard-read-note");
-    let read = ask(&temp, "git log --oneline --grep $'branch' | head -5");
+    let read = ask(&temp, "git log --oneline --grep=\"branch \\`\" | head -5");
     assert!(!read.is_refusal(), "{read:?}");
     let note = read.context.expect("the read gets a note");
     assert!(note.starts_with("Ran as asked") && !note.contains('\n'), "{note}");
-    for moves in ["git checkout $'b'", "git branch $'b'", "git log --grep $'branch'; git worktree add ../x"] {
+    for moves in ["git checkout $'b'", "git branch $'b'", "git log --grep=\"branch \\`\"; git worktree add ../x"] {
         assert!(ask(&temp, moves).is_refusal(), "{moves}");
     }
 }
