@@ -102,6 +102,14 @@ Debounce built in the Rust runner: a build that waited for an earlier edit start
 
 Last commit of the held-command reading, by two rules: only git pull/merge without a discarding option, git submodule update --init (--recursive), cargo fmt/add/update/remove, rustfmt and taplo fmt run straight after a wait; a folder the line does not surely name is not guessed. Left open, no further round: GIT_DIR=/GIT_WORK_TREE= prefixes are not read; only a leading ~ counts as an expansion (8.3 names carry one inside); a top-level cargo command with several candidate folders holds the first only. rewrites.rs is 310 lines (warning at 300).
 
+2026-12-28: security review of 56435b32 (closed list of read-only forms): seven gaps in rare shapes. Last commit only removes forms (variables, PowerShell, uniq, most of builds). Choice recorded: no further round after it.
+
+2026-12-28: 84c27d8c (read-only proof cut to the bone): 10 of 188 recorded refusals would run with a note, too few for KIT-D239. Choice recorded: add cd to a literal folder, q's read verbs, newline as separator, --include/--exclude; about 71 of 188 by the agent's count.
+
+2026-12-28 08:32Z: runtime 84c27d8c live. Live proof in the throwaway repo: git status ran at once during a build; git pull waited 46 s and ran as the build ended; an agent stopped while its edit waited: the edit never landed, no mark left, logged 'stopped' after 2 s. Open: added time of the shell hold on ordinary calls; the read-only list being widened by cd, q and newline.
+
+2026-12-28: 4b502d32 published: 80 of 188 recorded read refusals now run with a note (KIT-D239); 69 of the rest hold a variable or backtick. The shell hold adds about 1 ms per call (18 live calls).
+
 ## History
 - [2026-12-28 02:48] (created) feature — Agents working on the same project coordinate builds: one shared build round, edits wait for it instead of being refused
 - [2026-12-28 03:20] (landed) 2731b364 An edit held by another writer's build waits in the gate, and every wait is logged (implements KIT-T2506)
