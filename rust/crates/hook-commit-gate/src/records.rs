@@ -65,13 +65,27 @@ pub struct Tree<'a> {
     pub repo: &'a Repo<'a>,
     /// The index's blobs by path, listed once when first asked.
     index: OnceCell<Result<Index, String>>,
+    /// The blobs of HEAD by path, listed once when first asked: a git for each path takes longer than a commit may wait.
+    head: OnceCell<Result<HashMap<String, String>, String>>,
 }
 
 type Index = HashMap<String, Vec<String>>;
 
 impl<'a> Tree<'a> {
     pub fn new(env: &'a Env, repo: &'a Repo<'a>) -> Tree<'a> {
-        Tree { env, repo, index: OnceCell::new() }
+        Tree { env, repo, index: OnceCell::new(), head: OnceCell::new() }
+    }
+
+    fn head_list(&self) -> Result<HashMap<String, String>, String> {
+        // `<mode> <type> <blob>\t<path>`
+        let entries = self.entries(&["ls-tree", "-r", "-z", HEAD])?;
+        entries
+            .iter()
+            .map(|entry| {
+                let parsed = entry.split_once('\t').and_then(|(info, path)| Some((path.to_string(), info.split_whitespace().nth(2)?.to_string())));
+                parsed.ok_or_else(|| format!("a tree line not read: {entry}"))
+            })
+            .collect()
     }
 
     /// What git lists, one entry per NUL.
@@ -127,9 +141,8 @@ impl ShellTree for Tree<'_> {
         if self.repo.head().is_empty() {
             return Ok(None);
         }
-        // `<mode> blob <blob>\t<path>`
-        let listed = self.entries(&["--literal-pathspecs", "ls-tree", "-z", HEAD, "--", rel])?;
-        Ok(listed.first().and_then(|entry| entry.split_whitespace().nth(2)).map(str::to_string))
+        let head = self.head.get_or_init(|| self.head_list()).as_ref().map_err(Clone::clone)?;
+        Ok(head.get(rel).cloned())
     }
 
     fn changed_paths(&self, _root: &str) -> Result<Vec<String>, String> {
@@ -160,6 +173,28 @@ mod tests {
     use kit_store::frameworks::hand_writes::pending::blob_id;
 
     use super::*;
+
+    #[test]
+    fn head_is_listed_once_however_many_paths_are_asked() {
+        let temp = TempDir::new("head-blobs");
+        let root = temp.path("");
+        let env = Env::from_process();
+        let names = ["a b.rs", "sub/[x].rs", "sub/c.rs"];
+        for name in names {
+            temp.write(name, name);
+        }
+        for args in [&["init", "-q"][..], &["-c", "core.autocrlf=false", "add", "."], &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"]] {
+            assert!(git_try(args, &root, &env).ok, "{args:?}");
+        }
+        let repo = Repo::new(&root, &env, Instant::now() + Duration::from_secs(60));
+        let tree = Tree::new(&env, &repo);
+        let before = env.starts();
+        for name in names {
+            assert_eq!(tree.committed(&root, name), Ok(Some(blob_id(name.as_bytes()))), "{name}");
+        }
+        assert_eq!(tree.committed(&root, "none.rs"), Ok(None));
+        assert_eq!(env.starts() - before, 1);
+    }
 
     #[test]
     fn the_staged_blob_is_the_index_entry_whatever_git_is_told_of_it_and_a_damaged_index_is_an_error() {
