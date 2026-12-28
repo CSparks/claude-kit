@@ -39,6 +39,14 @@ export const alive = (rec) => {
 
 export const readRec = (path) => { try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; } };
 
+// Whether a record file that gave no live process may go. It is read once more: its writer may have handed it to a live
+// process since. One that is being written, or that nobody may read for a moment, stays.
+function isOver(path) {
+  let text;
+  try { text = readFileSync(path, 'utf8'); } catch (e) { return e.code === 'ENOENT'; }
+  try { return !alive(JSON.parse(text)); } catch { return !stillBeingWritten(path); }
+}
+
 // The live tickets in queue order with what each asks for: [{ name, jobs, elastic, targetDir, scope, writer, label, merge, waitedOut, ts }].
 export function liveTicketRecords(queue) {
   const entries = [];
@@ -46,7 +54,7 @@ export function liveTicketRecords(queue) {
   for (const name of readdirSync(queue)) {
     const rec = readRec(join(queue, name));
     if (alive(rec)) { entries.push({ name, group: rec.group, priority: rec.priority, kind: rec.kind, targetDir: rec.targetDir }); recs.set(name, rec); }
-    else discard(join(queue, name));
+    else if (isOver(join(queue, name))) discard(join(queue, name));
   }
   return orderTickets(entries).map((name) => ({ name, jobs: recs.get(name).jobs, elastic: !!recs.get(name).elastic, targetDir: recs.get(name).targetDir, scope: recs.get(name).scope, writer: recs.get(name).writer, label: recs.get(name).label, merge: recs.get(name).merge, waitedOut: !!recs.get(name).waitedOut, ts: recs.get(name).ts }));
 }
@@ -72,8 +80,8 @@ export function liveHolds(dir = slotDir()) {
     const path = join(dir, name);
     const rec = readRec(path);
     if (alive(rec)) holds.push({ name, ...rec });
-    else if (!rec && stillBeingWritten(path)) holds.push(unreadableHold(name));
-    else discard(path);
+    else if (isOver(path)) discard(path);
+    else holds.push(unreadableHold(name));
   }
   return holds.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 }

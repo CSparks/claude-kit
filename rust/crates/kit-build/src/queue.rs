@@ -203,7 +203,12 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             let granted = if is_on_turn(record, &name) && seen.lock_of(&named).is_none() { seen.grant_on_turn(&named) } else { 0 };
             if granted > 0 {
                 if turn.is_some() {
-                    out.round = Some(Round::claim(machine, &name, record));
+                    out.round = Round::claim(machine, &name, record);
+                    if out.round.is_none() {
+                        // The next look finds this build outside the round, where it waits for edits on their way like any.
+                        turn = None;
+                        continue;
+                    }
                     out.slot = Some(Slot::take(&machine.dir, &name, held, granted, &started_by(machine.env))?);
                     return Ok(out);
                 }

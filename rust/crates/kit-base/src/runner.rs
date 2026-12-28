@@ -154,9 +154,19 @@ fn stop_tree(child: &mut Child, _tree: &Tree) {
 pub struct StartedTree(Tree);
 
 impl StartedTree {
-    /// Taken right after the start. Letting it go ends nothing.
+    /// Taken right after the start. Letting it go ends nothing, unless `ends_with_this_process` says so.
     pub fn of(child: &Child) -> StartedTree {
         StartedTree(adopt(child, true))
+    }
+
+    /// Whether the system ends the tree when this process ends or lets it go; it does not from the start. Only Windows can.
+    pub fn ends_with_this_process(&self, ends: bool) {
+        #[cfg(windows)]
+        if let Some(job) = &self.0 {
+            job.ends_when_closed(ends);
+        }
+        #[cfg(not(windows))]
+        let _ = ends;
     }
 
     /// Ends `child` and what it started, and waits for `child`.

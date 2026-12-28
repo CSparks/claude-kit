@@ -198,46 +198,46 @@ impl Round {
         if Plan::of(&machine.look()?, ticket, share).members.is_empty() {
             return Ok(None);
         }
-        let path = jspath::join(Style::native(), &[&machine.dir, &format!("{SLOT_PREFIX}{ticket}-round")]);
-        let closed_ms = now_ms();
+        // Letting go of it deletes the record, whatever goes wrong from here on.
+        let mut round = Round {
+            dir: machine.dir.clone(),
+            queue: machine.queue.clone(),
+            path: jspath::join(Style::native(), &[&machine.dir, &format!("{SLOT_PREFIX}{ticket}-round")]),
+            ticket: ticket.to_string(),
+            id: ticket.to_string(),
+            size: 0,
+            leads: true,
+            scope: Vec::new(),
+            closed_ms: now_ms(),
+            is_over: false,
+            ended_it: false,
+        };
         let mut last: Option<Vec<String>> = None;
         // An edit opens its window, then reads the holds; this writes its record, then reads the windows. So the members are
         // those no edit holds back once the record stands.
         loop {
             let plan = Plan::of(&machine.look()?, ticket, share);
             if plan.members.is_empty() {
-                discard(&path);
                 return Ok(None);
             }
             let names: Vec<String> = plan.members.iter().map(|one| text(one, "name").to_string()).collect();
             if last.as_ref() == Some(&names) {
                 let now = now_ms();
-                if now - closed_ms < GATHER_MS && plan.is_gathering(now) {
+                if now - round.closed_ms < GATHER_MS && plan.is_gathering(now) {
                     thread::sleep(GATHER_POLL);
                     continue;
                 }
-                let round = Round {
-                    dir: machine.dir.clone(),
-                    queue: machine.queue.clone(),
-                    path,
-                    ticket: ticket.to_string(),
-                    id: ticket.to_string(),
-                    size: names.len() + 1,
-                    leads: true,
-                    scope: plan.scope(own),
-                    closed_ms,
-                    is_over: false,
-                    ended_it: false,
-                };
+                round.size = names.len() + 1;
+                round.scope = plan.scope(own);
                 return Ok(Some((round, (plan.targets != share.targets).then(|| share.compile_call(&plan.targets)))));
             }
-            write_record(&machine.dir, &path, &plan.record(ticket, share, own, machine))?;
+            write_record(&machine.dir, &round.path, &plan.record(ticket, share, own, machine))?;
             last = Some(names);
         }
     }
 
-    /// Takes the turn of `ticket` in the round `record`.
-    pub fn claim(machine: &Machine, ticket: &str, record: &Value) -> Round {
+    /// Takes the turn of `ticket` in the round `record`; `None` when that is over or the turn another's by now.
+    pub fn claim(machine: &Machine, ticket: &str, record: &Value) -> Option<Round> {
         let path = jspath::join(Style::native(), &[&machine.dir, text(record, "name")]);
         let round = Round {
             dir: machine.dir.clone(),
@@ -252,12 +252,10 @@ impl Round {
             is_over: false,
             ended_it: false,
         };
-        if let Some(mut record) = round.own_record() {
-            record["claimed"] = true.into();
-            record["pid"] = std::process::id().into();
-            rewrite_record(&round.dir, &round.path, &record);
-        }
-        round
+        let mut record = round.own_record()?;
+        record["claimed"] = true.into();
+        record["pid"] = std::process::id().into();
+        rewrite_record(&round.dir, &round.path, &record).then_some(round)
     }
 
     /// The record while the turn is this build's.

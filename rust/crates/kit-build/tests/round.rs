@@ -220,6 +220,35 @@ fn the_record_names_the_build_as_every_hold_does_and_is_one_core_and_no_folder_l
 }
 
 #[test]
+fn a_round_that_cannot_be_opened_whole_leaves_no_record() {
+    let line = Line::new("round-half-open");
+    // Asked just now, so the leader looks for more after it wrote its record.
+    line.queue(&kit_broker::slots::slot_write::ticket_name(now_ms()), std::process::id(), 0, &[]);
+    let windows = line.at.path("slots/windows");
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            until("the record", || line.record().is_some());
+            std::fs::rename(&windows, line.at.path("slots/gone")).unwrap();
+            std::fs::write(&windows, "").unwrap();
+        });
+        assert!(Round::open(&line.machine(), "001", &line.share, &line.own).is_err());
+    });
+    assert_eq!(line.record(), None, "the sources would stay closed until this process ends");
+}
+
+#[test]
+fn a_member_whose_round_is_gone_gets_no_place_in_it() {
+    let line = Line::new("round-gone");
+    line.queue("002", std::process::id(), 0, &[]);
+    let mut round = line.open().unwrap();
+    round.pass();
+    let seen = line.machine().look().unwrap();
+    let record = seen.holds.iter().find(|hold| is_on_turn(hold, "002")).unwrap();
+    std::fs::remove_file(line.at.path("slots/slot-001-round")).unwrap();
+    assert!(Round::claim(&line.machine(), "002", record).is_none(), "it has to wait for edits on their way like any build");
+}
+
+#[test]
 fn the_next_member_owns_the_record_when_the_leader_is_done_and_the_last_deletes_it() {
     let line = Line::new("round-turns");
     let mut other = std::process::Command::new("cmd").args(["/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
@@ -235,7 +264,7 @@ fn the_next_member_owns_the_record_when_the_leader_is_done_and_the_last_deletes_
     let mut record = line.record().unwrap();
     assert_eq!((&record["turn"], &record["pid"]), (&json!("003"), &json!(std::process::id())), "a silent member is passed over");
     record["name"] = "slot-001-round".into();
-    let mut last = Round::claim(&line.machine(), "003", &record);
+    let mut last = Round::claim(&line.machine(), "003", &record).unwrap();
     assert_eq!(line.record().unwrap()["claimed"], true);
     last.pass();
     assert_eq!(line.record(), None);
@@ -255,7 +284,7 @@ fn a_dead_member_and_a_passing_that_takes_too_long_open_the_sources() {
     leader.pass();
     assert_eq!(line.record().unwrap()["turn"], "003", "a member that ended is passed over at once");
     let record = json!({ "name": "slot-001-round", "round": "001", "turn": "003" });
-    let _last = Round::claim(&line.machine(), "003", &record);
+    let _last = Round::claim(&line.machine(), "003", &record).unwrap();
     line.tidy(89_000);
     assert!(line.record().is_some());
     line.tidy(91_000);

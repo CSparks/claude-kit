@@ -186,7 +186,7 @@ pub fn run_gated(build: &Build) -> i32 {
     let (cores, closed_ms) = (slot.granted, slot.taken_ms);
     let round = outcome.round.take();
     let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default() };
-    let mut drive_full = false;
+    let mut goes_on = true;
     let mut more;
     if granted.round.is_none() {
         // A round that cannot be written leaves each build to compile alone.
@@ -211,12 +211,12 @@ pub fn run_gated(build: &Build) -> i32 {
         granted.round = round;
         more = BuildLog::of_grant(&outcome, waiting_starts, cores, closed_ms);
         note_round(&mut more, granted.round.as_ref());
-        drive_full = call.flatten().is_some_and(|call| !granted.compile_round(&call));
+        goes_on = call.flatten().is_none_or(|call| granted.compile_round(&call));
     } else {
         more = BuildLog::of_grant(&outcome, waiting_starts, cores, closed_ms);
         note_round(&mut more, granted.round.as_ref());
     }
-    let exit = if drive_full { EXIT_NOT_STARTED } else { granted.run_own() };
+    let exit = if goes_on { granted.run_own() } else { EXIT_NOT_STARTED };
     // A member finds everything compiled, unless its sources changed after all.
     if let Some(crates) = granted.seen.crates.as_ref().filter(|_| granted.round.as_ref().is_some_and(|round| !round.leads)) {
         more["compiled_again"] = (!crates.is_empty()).into();

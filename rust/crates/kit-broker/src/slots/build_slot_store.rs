@@ -30,6 +30,31 @@ pub fn read_rec(path: &str) -> Option<Value> {
     jsjson::parse(&String::from_utf8_lossy(&std::fs::read(path).ok()?)).ok()
 }
 
+/// What a look at a record file finds.
+pub(crate) enum Look {
+    Record(Value),
+    /// Its bytes are no record: half written, or its writer died at it.
+    Broken,
+    /// It is there and cannot be read now, as while another process has it open for itself.
+    Locked,
+    Gone,
+}
+
+pub(crate) fn look_at(path: &str) -> Look {
+    match std::fs::read(path) {
+        Ok(bytes) => jsjson::parse(&String::from_utf8_lossy(&bytes)).map_or(Look::Broken, Look::Record),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Look::Gone,
+        Err(_) => Look::Locked,
+    }
+}
+
+/// Deletes the record of an ended process. It is read once more right before: its writer may have handed it to a live one.
+pub(crate) fn drop_dead(path: &str) {
+    if matches!(look_at(path), Look::Record(rec) if !alive(Some(&rec))) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// How long an unreadable record may still be in its writer's hands. A writer puts the whole record down in one write of a
 /// few kilobytes, which takes milliseconds; ten seconds leaves room for a writer stalled on a loaded machine between
 /// creating the file and filling it, and bounds what a writer that died mid-write can hold up.
@@ -60,8 +85,9 @@ pub fn live_holds(dir: &str, now_ms: i64) -> io::Result<Vec<Value>> {
     let mut holds: Vec<(String, Value)> = Vec::new();
     for name in names_in(dir)?.into_iter().filter(|n| n.starts_with(SLOT_PREFIX)) {
         let path = jspath::join(Style::native(), &[dir, &name]);
-        match read_rec(&path) {
-            Some(Value::Object(rec)) if alive(Some(&Value::Object(rec.clone()))) => {
+        match look_at(&path) {
+            Look::Gone => {}
+            Look::Record(Value::Object(rec)) if alive(Some(&Value::Object(rec.clone()))) => {
                 let mut hold = Map::new();
                 hold.insert("name".to_string(), Value::from(name));
                 for (key, value) in rec {
@@ -70,14 +96,15 @@ pub fn live_holds(dir: &str, now_ms: i64) -> io::Result<Vec<Value>> {
                 let ts = hold.get("ts").map_or_else(|| "undefined".to_string(), js_value::string);
                 holds.push((ts, Value::Object(hold)));
             }
-            None if still_being_written(&path, now_ms) => {
+            Look::Record(_) => drop_dead(&path),
+            Look::Broken if !still_being_written(&path, now_ms) => {
+                let _ = std::fs::remove_file(&path);
+            }
+            Look::Broken | Look::Locked => {
                 let mut hold = Map::new();
                 hold.insert("name".to_string(), Value::from(name));
                 hold.insert(UNREADABLE.to_string(), Value::from(true));
                 holds.push(("undefined".to_string(), Value::Object(hold)));
-            }
-            _ => {
-                let _ = std::fs::remove_file(&path);
             }
         }
     }

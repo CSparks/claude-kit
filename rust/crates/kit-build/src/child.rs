@@ -56,20 +56,34 @@ pub fn exit_code(status: ExitStatus) -> i32 {
     status.code().unwrap_or(1)
 }
 
+/// Whether the console interrupted this command since its first program started.
+pub fn is_interrupted() -> bool {
+    interrupts::came()
+}
+
 #[cfg(windows)]
 mod interrupts {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Once;
 
     use windows_sys::Win32::System::Console::{SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_C_EVENT};
 
+    static CAME: AtomicBool = AtomicBool::new(false);
+
     unsafe extern "system" fn stays(event: u32) -> i32 {
-        i32::from(event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT)
+        let is_interrupt = event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
+        CAME.fetch_or(is_interrupt, Ordering::Relaxed);
+        i32::from(is_interrupt)
+    }
+
+    pub fn came() -> bool {
+        CAME.load(Ordering::Relaxed)
     }
 
     /// From the first program on, an interrupt no longer ends this process.
     pub fn pass_to_child() {
         static SET: Once = Once::new();
-        // SAFETY: the handler only compares a number, and lives as long as the process.
+        // SAFETY: the handler only compares a number and sets a flag, and lives as long as the process.
         SET.call_once(|| unsafe {
             SetConsoleCtrlHandler(Some(stays), 1);
         });
@@ -79,4 +93,9 @@ mod interrupts {
 #[cfg(not(windows))]
 mod interrupts {
     pub fn pass_to_child() {}
+
+    /// An interrupt ends this process there.
+    pub fn came() -> bool {
+        false
+    }
 }

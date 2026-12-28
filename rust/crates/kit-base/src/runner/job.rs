@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
 
@@ -22,7 +22,7 @@ use crate::process_table::windows::{times_of, Owned};
 const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
 const NS_PER_TICK: u128 = 100;
 
-/// Closing its handle ends nothing: only [`Job::end_with`] does.
+/// Closing its handle ends nothing, unless [`Job::ends_when_closed`] says so.
 pub(super) struct Job {
     handle: Owned,
     /// From then on whatever the program starts is in the job.
@@ -35,16 +35,14 @@ impl Job {
     pub(super) fn adopt(child: &Child) -> Option<Job> {
         // SAFETY: null attributes and name ask for an unnamed job.
         let handle = Owned::new(unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) })?;
-        // SAFETY: the structure is plain numbers, for which zero means unset.
-        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-        let size = u32::try_from(std::mem::size_of_val(&limits)).ok()?;
-        // SAFETY: the pointer and size describe `limits`, which outlives the call; both handles are open.
-        let held = unsafe {
-            SetInformationJobObject(handle.0, JobObjectExtendedLimitInformation, std::ptr::from_ref(&limits).cast(), size) != 0
-                && AssignProcessToJobObject(handle.0, child.as_raw_handle()) != 0
-        };
+        // SAFETY: both handles are open.
+        let held = set_limits(&handle, JOB_OBJECT_LIMIT_BREAKAWAY_OK) && unsafe { AssignProcessToJobObject(handle.0, child.as_raw_handle()) != 0 };
         held.then(|| Job { handle, holds_from: now_ticks() })
+    }
+
+    /// Whether every process in the job ends when its handle closes, which the system does too when this process ends.
+    pub(super) fn ends_when_closed(&self, ends: bool) {
+        set_limits(&self.handle, JOB_OBJECT_LIMIT_BREAKAWAY_OK | if ends { JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE } else { 0 });
     }
 
     /// Ends every process in the job, and what `child` started before it was in.
@@ -57,6 +55,16 @@ impl Job {
             unsafe { TerminateProcess(process.0, 1) };
         }
     }
+}
+
+/// Sets the limits of a job to `flags` alone.
+fn set_limits(job: &Owned, flags: u32) -> bool {
+    // SAFETY: the structure is plain numbers, for which zero means unset.
+    let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+    limits.BasicLimitInformation.LimitFlags = flags;
+    let Ok(size) = u32::try_from(std::mem::size_of_val(&limits)) else { return false };
+    // SAFETY: the pointer and size describe `limits`, which outlives the call; the handle is open.
+    unsafe { SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, std::ptr::from_ref(&limits).cast(), size) != 0 }
 }
 
 fn now_ticks() -> u64 {

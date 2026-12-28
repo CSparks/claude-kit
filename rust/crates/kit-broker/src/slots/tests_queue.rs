@@ -123,6 +123,28 @@ fn records_are_written_whole_and_a_deleted_one_stays_deleted() {
     assert!(discard(&path) && discard(&path));
 }
 
+/// A record last written long ago that nobody may read for a moment, as while a scanner has it open.
+#[cfg(windows)]
+#[test]
+fn a_live_record_that_cannot_be_read_for_a_moment_is_neither_deleted_nor_free() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_DELETE: u32 = 4;
+    let dir = Scratch::new("locked");
+    let live = json!({ "pid": std::process::id(), "host": hostname(), "jobs": 2 }).to_string();
+    let (hold, ticket) = (dir.write("slot-1", &live), dir.write(&format!("queue/{}", named(1, "a")), &live));
+    let later = kit_base::Clock::system().now_ms + 60_000;
+    let locked = [&hold, &ticket].map(|path| std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_DELETE).open(path).unwrap());
+    let holds = live_holds(&dir.root(), later).unwrap();
+    assert_eq!(holds, [json!({ "name": "slot-1", "unreadable": true })], "the folder stays taken");
+    assert!(live_tickets(&dir.path("queue"), later).unwrap().is_empty());
+    let script = "const { liveHolds, liveTicketRecords } = await import('./scripts/broker/build-slot-store.mjs');
+Date.now = () => input.later;
+console.log(JSON.stringify([liveHolds(input.dir), liveTicketRecords(input.dir + '/queue')]));";
+    assert_eq!(node(script, &json!({ "dir": dir.root(), "later": later })), json!([holds, []]));
+    drop(locked);
+    assert_eq!((live_holds(&dir.root(), later).unwrap().len(), live_tickets(&dir.path("queue"), later).unwrap().len()), (1, 1));
+}
+
 #[test]
 fn live_tickets_drop_the_dead_and_leave_a_half_written_one() {
     let dir = Scratch::new("tickets");

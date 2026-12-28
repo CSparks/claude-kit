@@ -10,6 +10,7 @@ use kit_broker::slots::build_slot_store::SLOT_PREFIX;
 use kit_broker::slots::iso_time::iso_string;
 use serde_json::{json, Map, Value};
 
+use crate::child::is_interrupted;
 use crate::command_text::{command_text, cut, without_url_users};
 use crate::machine::now_ms;
 use crate::origin::started_by;
@@ -135,6 +136,7 @@ impl<'a> BuildLog<'a> {
         let result = match exit {
             _ if seen.drive_full => "stopped, the drive is full",
             0 => "ok",
+            _ if is_interrupted() => "interrupted",
             _ => "failed",
         };
         more["result"] = result.into();

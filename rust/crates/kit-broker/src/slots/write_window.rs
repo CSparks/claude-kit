@@ -11,7 +11,7 @@ use kit_store::tool_writes::hash_of;
 use serde_json::{Map, Value};
 
 use super::build_slot_dir::slot_dir;
-use super::build_slot_store::{names_in, read_rec, still_being_written};
+use super::build_slot_store::{look_at, names_in, read_rec, still_being_written, Look};
 use super::cargo_scope_dirs::in_scope;
 use super::iso_time::iso_string;
 use crate::js_value;
@@ -83,9 +83,10 @@ pub(super) fn live_in(folder: &str, now_ms: i64, at: Place) -> io::Result<Vec<Va
     let mut live = Vec::new();
     for name in names_in(&dir)? {
         let path = jspath::join(Style::native(), &[&dir, &name]);
-        match read_rec(&path) {
-            Some(rec) if number(&rec, "until") > now_ms as f64 => live.push(rec),
-            None if still_being_written(&path, now_ms) => {}
+        match look_at(&path) {
+            Look::Record(rec) if number(&rec, "until") > now_ms as f64 => live.push(rec),
+            Look::Broken if still_being_written(&path, now_ms) => {}
+            Look::Locked | Look::Gone => {}
             _ => {
                 let _ = std::fs::remove_file(&path);
             }

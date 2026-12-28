@@ -81,7 +81,8 @@ impl Share {
                 return None;
             }
         }
-        if sub == "run" && targets.is_empty() {
+        // Without a target `cargo run` picks its program itself, and `cargo test` compiles doc tests after the others ran.
+        if ["run", "test"].contains(&sub) && targets.is_empty() {
             return None;
         }
         shaping.sort();
@@ -129,13 +130,13 @@ mod tests {
         for line in ["test --lib --package=game", "test --test aim -p game -- --nocapture", "test -p game --example=yard --no-run"] {
             assert_eq!(share(line, &[("CARGO_TERM_COLOR", "always")]).unwrap().key, lib.key, "{line}");
         }
-        for line in ["test -p other --lib", "test -p game", "test -p game --lib --release", "check -p game --lib", "build -p game --lib", "test -p game --lib -F fast"] {
+        for line in ["test -p other --lib", "test -p game --lib --release", "check -p game --lib", "build -p game --lib", "test -p game --lib -F fast"] {
             assert_ne!(share(line, &[]).unwrap().key, lib.key, "{line}");
         }
         assert_ne!(share("test -p game --lib", &[("RUSTFLAGS", "-g")]).unwrap().key, lib.key);
         assert_ne!(share("check --lib", &[]).unwrap().key, share("check --lib --test aim", &[]).unwrap().key, "with dev-dependencies and without");
         assert_eq!(share("run --example yard", &[]).unwrap().key, share("build --example aim", &[]).unwrap().key);
-        for line in ["run", "test --doc", "test -q --lib", "test --lib --config a=1", "build game", "bench", "test -p g* --lib"] {
+        for line in ["run", "test", "test -p game", "test aims", "test --doc", "test -q --lib", "test --lib --config a=1", "build game", "bench", "test -p g* --lib"] {
             assert_eq!(share(line, &[]), None, "{line}");
         }
     }

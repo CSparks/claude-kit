@@ -15,7 +15,7 @@ use kit_broker::slots::grant_turn::GrantTurn;
 use kit_broker::slots::wait_reason::{COMPILING, RUNNING};
 use serde_json::json;
 
-use crate::child::{exit_code, start, Output};
+use crate::child::{exit_code, is_interrupted, start, Output};
 use crate::command::{clamp_jobs, is_quiet};
 use crate::copy_runner::with_copy_runner;
 use crate::entry::{deeper, EXIT_NOT_STARTED, HELD_ENV};
@@ -119,12 +119,20 @@ impl Granted<'_> {
     /// Waits for `child`, keeping the hold's charge, the drive and the round in view.
     fn wait_for(&mut self, child: &mut Child, tests: bool) -> End {
         let tree = StartedTree::of(child);
+        // This process may be killed alone. Its hold is over then, so its compile ends with it; tests that run do not.
+        // A quiet cargo does not say when they start.
+        tree.ends_with_this_process(!self.seen.blind);
         let mut said = child.stderr.take().map(|errors| watch(errors, std::io::stderr()));
         let mut phase = PhaseWatch::new(child.id(), tests, self.machine.width() == Width::Scope, self.slot.granted);
         let mut polled = Instant::now();
         let mut stopped = false;
         let status = loop {
             if let Some(line) = next_said(&mut said, LOOK) {
+                match line {
+                    Said::Started => tree.ends_with_this_process(false),
+                    Said::DocTests => tree.ends_with_this_process(true),
+                    _ => {}
+                }
                 self.on_said(line);
                 continue;
             }
@@ -159,6 +167,8 @@ impl Granted<'_> {
                 tree.end(child);
             }
         };
+        // What cargo left running, such as a compiler's helper that other builds use too, goes on.
+        tree.ends_with_this_process(false);
         let end = Instant::now() + LAST_LINES;
         while said.is_some() && Instant::now() < end {
             if let Some(line) = next_said(&mut said, LOOK) {
@@ -173,7 +183,8 @@ impl Granted<'_> {
     }
 
     /// Compiles the targets of the whole round, its output in a file beside the target folder's other records. A fault ends
-    /// the round; then every build, this one too, compiles alone and reports its own. False when the drive is full.
+    /// the round; then every build, this one too, compiles alone and reports its own. False when this one stops here, the drive
+    /// full or the command interrupted.
     pub fn compile_round(&mut self, call: &[String]) -> bool {
         let log = Path::new(self.target_dir).join("broker").join("merged-build.log");
         let file = std::fs::create_dir_all(log.parent().unwrap_or(Path::new("."))).and_then(|()| std::fs::File::create(&log));
@@ -193,6 +204,10 @@ impl Granted<'_> {
         }
         self.round = None;
         if matches!(end, End::Stopped) {
+            return false;
+        }
+        if is_interrupted() {
+            eprintln!("{}", not_built("it was interrupted"));
             return false;
         }
         eprintln!("[build-round] the compile shared with the queued builds failed, so each compiles alone ({})", log.display());

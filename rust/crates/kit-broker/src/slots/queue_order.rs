@@ -9,7 +9,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 use serde_json::{Map, Value};
 
-use super::build_slot_store::{alive, names_in, read_rec, still_being_written};
+use super::build_slot_store::{alive, drop_dead, look_at, names_in, still_being_written, Look};
 use super::slot_write::discard;
 use super::wait_reason::same_folder;
 use crate::js_value;
@@ -75,16 +75,17 @@ pub fn live_tickets(queue: &str, now_ms: i64) -> io::Result<Vec<Value>> {
     let mut live = Vec::new();
     for name in names_in(queue)? {
         let path = jspath::join(Style::native(), &[queue, &name]);
-        match read_rec(&path) {
-            Some(Value::Object(record)) if alive(Some(&Value::Object(record.clone()))) => {
+        match look_at(&path) {
+            Look::Record(Value::Object(record)) if alive(Some(&Value::Object(record.clone()))) => {
                 let mut ticket = Map::from_iter([("name".to_string(), Value::from(name))]);
                 ticket.extend(record);
                 live.push(Value::Object(ticket));
             }
-            None if still_being_written(&path, now_ms) => {}
-            _ => {
+            Look::Record(_) => drop_dead(&path),
+            Look::Broken if !still_being_written(&path, now_ms) => {
                 discard(&path);
             }
+            Look::Broken | Look::Locked | Look::Gone => {}
         }
     }
     Ok(order_tickets(live, now_ms))
