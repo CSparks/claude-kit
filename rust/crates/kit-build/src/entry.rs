@@ -64,7 +64,7 @@ fn run_untouched(real: &str, args: &[String], env: &Env) -> i32 {
     child.wait().map_or(EXIT_NOT_STARTED, exit_code)
 }
 
-/// Gives the call to the Node runner and logs why; `sub` is the subcommand it was judged to be.
+/// Gives the call to the Node runner and logs why; `sub` is the subcommand of cargo it names.
 pub fn hand_over(kit: &Kit, args: &[String], sub: &str, cwd: &str, env: &Env, why: &str) -> i32 {
     log::handed_over(env, cwd, &command_text(args, sub), why);
     if kit.root.is_empty() || kit.node.is_empty() {
@@ -119,7 +119,7 @@ pub fn main(mut args: Vec<String>) -> i32 {
         return run_untouched(&real, args, &env);
     }
     if let Some(why) = not_ours(&judged) {
-        return hand_over(&kit, args, &judged.sub, &cwd, &env, &why);
+        return hand_over(&kit, args, &judged.named,&cwd, &env, &why);
     }
     if !judged.compiles {
         return run_untouched(&real, args, &env);

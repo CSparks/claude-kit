@@ -124,6 +124,58 @@ fn a_quiet_run_logs_no_output_of_the_program() {
 }
 
 #[test]
+fn a_projects_alias_shows_its_name_and_a_count_in_both_runners() {
+    let at = Fixture::new("log-alias", 4);
+    let game = at.game();
+    at.write("game/.cargo/config.toml", "[alias]\nxtask = \"run -p game --\"\nunit = \"test --lib --\"\nr = \"run -p game --\"\n");
+    for args in [["xtask", "-p", SECRET], ["unit", "--skip", SECRET], ["r", "-p", SECRET]] {
+        at.rust(&game, &args).output().unwrap();
+    }
+    let commands: Vec<Value> = at.log().iter().filter(|line| line["event"] == "start").map(|line| line["command"].clone()).collect();
+    assert_eq!(commands, ["cargo xtask <2 words>", "cargo unit <2 words>", "cargo r <2 words>"]);
+    let script = "const { namedSub, shownArgs } = await import('./scripts/broker/build-classify.mjs');
+const [cwd, secret] = process.argv.slice(1);
+const show = (...args) => shownArgs(args, namedSub('cargo', args, cwd));
+console.log([show('xtask', '-p', secret), show('unit', '--skip', secret), show('r', '-p', secret), show('t', '--lib', 'one')].join('|'));";
+    let ran = std::process::Command::new("node").args(["--input-type=module", "-e", script, &game, SECRET]).current_dir(support::kit_root()).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "xtask <2 words>|unit <2 words>|r <2 words>|t --lib one");
+}
+
+/// Queues a build and puts a file where the folder of the edit windows is, so the queue cannot be read; for `away_ms`, or
+/// until the build ends. The build's exit code and its last line in the log.
+fn with_a_queue_that_cannot_be_read(name: &str, away_ms: Option<u64>) -> (Option<i32>, Value) {
+    let at = Fixture::new(name, 4);
+    let game = at.game();
+    let blocker = at.hold("other", 1, &at.path("game/target"));
+    let mut run = at.rust(&game, &["test", "--lib"]).stderr(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+    until("the build queues", || at.tickets().len() == 1);
+    let (windows, aside) = (at.path("slots/windows"), at.path("slots/aside"));
+    if std::path::Path::new(&windows).exists() {
+        std::fs::rename(&windows, &aside).unwrap();
+    }
+    std::fs::write(&windows, "").unwrap();
+    if let Some(ms) = away_ms {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        std::fs::remove_file(&windows).unwrap();
+        std::fs::remove_file(blocker).unwrap();
+    }
+    let code = run.wait().unwrap().code();
+    (code, at.log().last().unwrap().clone())
+}
+
+#[test]
+fn a_queue_that_cannot_be_read_for_a_moment_does_not_end_the_build() {
+    let (code, end) = with_a_queue_that_cannot_be_read("queue-moment", Some(700));
+    assert_eq!((code, &end["result"]), (Some(0), &json!("ok")));
+}
+
+#[test]
+fn a_build_that_ends_for_its_queue_has_an_end_line() {
+    let (code, end) = with_a_queue_that_cannot_be_read("queue-gone", None);
+    assert_eq!((code, &end["event"], &end["result"], &end["exit"]), (Some(126), &json!("end"), &json!("not started: the queue cannot be read or written"), &json!(126)));
+}
+
+#[test]
 fn a_log_that_cannot_be_written_leaves_the_build_as_it_was() {
     let at = Fixture::new("log-refused", 4);
     let game = at.game();

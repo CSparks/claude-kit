@@ -91,7 +91,7 @@ impl<'a> BuildLog<'a> {
         let tree = if top.is_empty() { build.cwd } else { top.as_str() };
         let of = json!({
             "kind": "build", "id": ticket, "v": VERSION, "runner": "rust", "project": jspath::basename(style, tree), "tree": tree, "cwd": build.cwd,
-            "target_dir": meta.get("targetDir"), "kit": jspath::basename(style, &build.kit.root), "command": command_text(build.args, &build.judged.sub),
+            "target_dir": meta.get("targetDir"), "kit": jspath::basename(style, &build.kit.root), "command": command_text(build.args, &build.judged.named),
             "writer": meta.get("writer"), "by": started_by(env), "hold": format!("{SLOT_PREFIX}{ticket}"),
         });
         let mut log = BuildLog { env, of: of.as_object().cloned().unwrap_or_default() };
@@ -130,7 +130,12 @@ impl<'a> BuildLog<'a> {
         self.line("end", more);
     }
 
-    /// The end line of a build that ran; `more` is what its hold and its round say of it.
+    /// The end line of a build whose queue could not be read or written.
+    pub fn lost_its_queue(&self, exit: i32) {
+        self.line("end", json!({ "result": "not started: the queue cannot be read or written", "exit": exit, "programs_started": self.env.starts() }));
+    }
+
+    /// The end line of a build that ran;`more` is what its hold and its round say of it.
     pub fn end(&self, mut more: Value, seen: &Seen, exit: i32) {
         let end = now_ms();
         let result = match exit {

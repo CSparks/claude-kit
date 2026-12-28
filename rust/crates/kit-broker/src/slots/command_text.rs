@@ -1,8 +1,9 @@
 //! A build's command as records and log lines show it, with nothing secret in it. Every place that writes a command takes its
 //! text from here; `shownArgs` in scripts/broker/build-classify.mjs is the same rule for the Node runner's hold.
 //!
-//! Only a call whose subcommand the rule knows is shown whole. What a program is given is a count of words, a test filter
-//! stays readable, and the value of anything named like a secret is masked everywhere.
+//! Only a call of a subcommand the rule knows is shown whole: of any other, a project's alias too, all behind its name is a
+//! count of words. What a program is given is a count as well, a test filter stays readable, and the value of anything named
+//! like a secret is masked everywhere.
 
 use std::sync::LazyLock;
 
@@ -112,15 +113,17 @@ fn given_from(words: &[&str], at: usize, sub: &str) -> usize {
     words.len()
 }
 
-/// The words of a call after the tool's name; `sub` is the subcommand it was judged to be, its aliases resolved. `is_split`
-/// when a word may be a part of an argument: then the value of a secret flag has no known end, and the text ends there.
+/// The words of a call after the tool's name; `sub` is the subcommand of cargo it names, empty for a project's alias.
+/// `is_split` when a word may be a part of an argument: then the value of a secret flag has no known end, and the text ends
+/// there.
 fn shown(words: &[&str], sub: &str, is_split: bool) -> Vec<String> {
     let Some(at) = subcommand_at(words) else { return Vec::new() };
-    let is_filtered = FILTERED.contains(&sub);
-    if !is_filtered && !SHOWN.contains(&sub) {
-        return vec![masked(words[at])];
-    }
-    let (own, given) = words.split_at(if is_filtered { words.len() } else { given_from(words, at, sub) });
+    let from = match sub {
+        sub if FILTERED.contains(&sub) => words.len(),
+        sub if SHOWN.contains(&sub) => given_from(words, at, sub),
+        _ => at + 1,
+    };
+    let (own, given) = words.split_at(from);
     let mut out = Vec::new();
     let mut is_value = false;
     for word in own {
@@ -148,13 +151,13 @@ fn text_of(tool: &str, words: &[&str], sub: &str, is_split: bool) -> String {
     cut(&text.join(" "))
 }
 
-/// `cargo` with `args`, judged to be the subcommand `sub` with its aliases resolved: no program path and no secret.
+/// `cargo` with `args`, which name the subcommand `sub` of cargo, empty for a project's alias: no program path and no secret.
 pub fn command_text(args: &[String], sub: &str) -> String {
     text_of("cargo", &args.iter().map(String::as_str).collect::<Vec<_>>(), sub, false)
 }
 
 /// The command in the label of a hold, which a runner without this rule may have written. `cwd` is the folder the Node
-/// runner puts before it. Nobody judged it, so an alias counts as a subcommand not known.
+/// runner puts before it. Nobody judged it, so a short name, which a project may have given an alias, is not known.
 pub fn label_text(label: &str, cwd: &str) -> String {
     let command = label.strip_prefix(cwd).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(label);
     let safe = masked(command);

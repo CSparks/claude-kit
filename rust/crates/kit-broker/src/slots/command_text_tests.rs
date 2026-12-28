@@ -7,7 +7,7 @@ use crate::slots::tests_support::{node, strings};
 const SECRET: &str = "hunter2";
 const FILTERS: &str = "test -p game --lib token::tests::a_secret_is_kept password_check -- --exact keys::press --test-threads=4 --skip auth";
 
-/// The arguments of a call, the subcommand it was judged to be with its aliases resolved, and how both runners show it.
+/// The arguments of a call, the subcommand of cargo it names (none for a project's alias), and how both runners show it.
 type Call = (&'static [&'static str], &'static str, &'static str);
 
 const CALLS: &[Call] = &[
@@ -49,18 +49,22 @@ const CALLS: &[Call] = &[
     (&["--color", "never", "run", "SECRET"], "run", "--color never run <1 words>"),
     (&["--manifest-path", "x", "run", "SECRET"], "run", "--manifest-path x run <1 words>"),
     (&["+nightly", "--locked", "-v", "--color=never", "run", "SECRET"], "run", "+nightly --locked -v --color=never run <1 words>"),
-    // Aliases are judged by what they stand for.
     (&["r", "SECRET"], "run", "r <1 words>"),
-    (&["play", "SECRET"], "run", "play <1 words>"),
-    (&["--config", "x", "play", "--", "SECRET"], "run", "--config x play -- <1 words>"),
+    // A project's alias may hold any argument, `--` too, so all behind it is a count: `run -p xtask --`, `test -- --exact`, and one
+    // that takes the short name of a subcommand.
+    (&["xtask", "-p", "SECRET"], "", "xtask <2 words>"),
+    (&["unit", "keys::press"], "", "unit <1 words>"),
+    (&["r", "-p", "SECRET"], "", "r <2 words>"),
+    (&["--config", "x", "xtask", "--", "SECRET"], "", "--config x xtask <2 words>"),
+    (&["xtask"], "", "xtask"),
     // A subcommand the rule does not know, and none that can be told.
-    (&["login", "SECRET"], "login", "login"),
-    (&["-v", "mystery", "SECRET", "--", "SECRET"], "mystery", "mystery"),
+    (&["login", "SECRET"], "login", "login <1 words>"),
+    (&["-v", "mystery", "SECRET", "--", "SECRET"], "mystery", "-v mystery <3 words>"),
     (&["--unknown", "SECRET", "run"], "SECRET", ""),
     (&["--version"], "", ""),
 ];
 
-/// The arguments and the judged subcommand of a call, with a made-up secret.
+/// The arguments of a call and the subcommand it names, with a made-up secret.
 fn filled((args, sub, _): &Call) -> (Vec<String>, String) {
     // Put together here, so no file holds what looks like a token.
     let github = format!("ghp_{}", "a1".repeat(18));

@@ -21,9 +21,12 @@ const slash = (p) => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCa
 
 export const sameFolder = (a, b) => Boolean(a) && Boolean(b) && slash(a) === slash(b);
 
+// The record of a shared build (rust/crates/kit-build/src/round.rs) names its folder as `folder`, taken for all but the member whose turn it is.
+const folderOf = (hold, ticket) => (hold.folder && hold.turn !== ticket.name ? hold.folder : hold.targetDir);
+
 export function lockHolder(ticket, holds, mode = 'scope') {
   if (mode === 'full' || !ticket.targetDir) return null;
-  return holds.find((h) => h.phase !== 'running' && sameFolder(h.targetDir, ticket.targetDir)) || null;
+  return holds.find((h) => h.phase !== 'running' && sameFolder(folderOf(h, ticket), ticket.targetDir)) || null;
 }
 
 /** True when an earlier ticket of the queue waits for the same target folder: builds of one folder start in queue order (KIT-T1804). */

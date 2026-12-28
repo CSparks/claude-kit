@@ -38,7 +38,7 @@ import { WRITER_ENV } from '../../hooks/lib/writer-env.mjs';
 import { budgetConfigPath } from './build-budget.mjs';
 import { acquireBuildSlot } from './build-slot.mjs';
 import { kindOf } from './slot-order.mjs';
-import { classify, shownArgs } from './build-classify.mjs';
+import { classify, namedSub, shownArgs } from './build-classify.mjs';
 import { killTree } from './children.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
@@ -148,7 +148,7 @@ async function compileForQueued({ merge, targetDir, slot, targets, launch, full 
 async function runGated(real, tool, args, verdict, cwd) {
   const asked = requestedJobs(args) ?? (Number(process.env.CARGO_BUILD_JOBS) || cargoConfigJobs(cwd) || availableParallelism());
   const maxWaitMs = (Number(process.env.CLAUDE_KIT_BUILD_MAX_WAIT_S) || DEFAULT_MAX_WAIT_S) * 1000;
-  const label = `${cwd}: ${tool} ${shownArgs(args, verdict.sub)}`.slice(0, LABEL_CHARS);
+  const label = `${cwd}: ${tool} ${shownArgs(args, namedSub(tool, args, cwd))}`.slice(0, LABEL_CHARS);
   const { scope, via, reason, crates, targetDir: metaTarget } = compiledScope(args, cwd, findReal('cargo') || 'cargo');
   const targetDir = targetDirOf(args, process.env, metaTarget, cwd);
   const storage = await storageGate();

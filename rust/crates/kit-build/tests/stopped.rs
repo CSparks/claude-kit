@@ -89,6 +89,7 @@ fn one_interrupt_during_the_shared_compile_stops_the_command() {
     let ended = first.wait_with_output().unwrap();
     let said = String::from_utf8_lossy(&ended.stderr);
     assert_eq!(ended.status.code(), Some(126), "{said}");
+    assert!(said.contains("[build-round] this build first compiles for 1 queued build(s) too"), "{said}");
     assert!(!has(&at, "begun"), "cargo was started again: {said}");
     assert!(at.holds().is_empty());
 }

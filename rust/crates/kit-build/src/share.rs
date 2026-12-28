@@ -25,7 +25,7 @@ pub const TARGETS: &str = "roundTargets";
 
 static JOBS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^-j[0-9]+$").expect("fixed pattern"));
 static SHAPING_ENV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(CARGO_|RUSTC|RUSTDOC|RUSTFLAGS$|RUSTUP_TOOLCHAIN$)").expect("fixed pattern"));
-static FREE_ENV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^CARGO_(BUILD_JOBS|HOME|TARGET_DIR|TERM_\w+)$").expect("fixed pattern"));
+static FREE_ENV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^CARGO_(BUILD_JOBS|HOME|LOG|TARGET_DIR|TERM_\w+)$").expect("fixed pattern"));
 
 /// What one build shares by, and the targets it names, each as one flag with its value.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,7 +129,7 @@ mod tests {
     fn builds_that_differ_in_targets_alone_share_one_compile() {
         let lib = share("test -p game --lib tests::one -j 4", &[]).unwrap();
         for line in ["test --lib --package=game", "test --test aim -p game -- --nocapture", "test -p game --example=yard --no-run"] {
-            assert_eq!(share(line, &[("CARGO_TERM_COLOR", "always")]).unwrap().key, lib.key, "{line}");
+            assert_eq!(share(line, &[("CARGO_TERM_COLOR", "always"), ("CARGO_LOG", "cargo::core=info")]).unwrap().key, lib.key, "{line}");
         }
         for line in ["test -p other --lib", "test -p game --lib --release", "check -p game --lib", "build -p game --lib", "test -p game --lib -F fast"] {
             assert_ne!(share(line, &[]).unwrap().key, lib.key, "{line}");

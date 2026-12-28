@@ -191,6 +191,8 @@ impl Granted<'_> {
         let mut env = held_env(self.build.env, self.slot.granted);
         env.set("CARGO_TARGET_DIR", self.target_dir);
         self.seen.compile_start = Some(now_ms());
+        let others = self.round.as_ref().map_or(0, |round| round.size - 1);
+        eprintln!("[build-round] this build first compiles for {others} queued build(s) too, its output in {}; then it runs as written", log.display());
         let child = file.ok().and_then(|file| start(self.build.real, call, &env, Some(self.level), Output::File(file)));
         let end = child.map_or(End::Lost, |mut child| self.wait_for(&mut child, false));
         for said in std::fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default().lines().filter_map(read_line) {

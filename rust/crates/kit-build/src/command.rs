@@ -27,6 +27,8 @@ static SECTION:LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[([^\]]+)\]"
 pub struct Judged {
     /// The subcommand with its aliases resolved, empty when there is none.
     pub sub: String,
+    /// The subcommand of cargo the command line names, its short name written out; empty for a project's alias.
+    pub named: String,
     /// It compiles, so it takes cores from the budget.
     pub compiles: bool,
     /// It starts the built program.
@@ -53,12 +55,23 @@ fn subcommand(args: &[String]) -> &str {
     ""
 }
 
+/// What cargo's short name `name` stands for.
+fn long_name(name: &str) -> Option<&'static str> {
+    SHORT_NAMES.iter().find(|(short, _)| *short == name).map(|(_, long)| *long)
+}
+
+/// The subcommand `typed` of cargo itself; empty for a project's alias and when its aliases cannot be read.
+fn named(typed: &str, cwd: &str) -> String {
+    let is_cargos = matches!(alias_of(&format!("cargo {typed}"), cwd), Ok(None));
+    if is_cargos { long_name(typed).unwrap_or(typed).to_string() } else { String::new() }
+}
+
 fn expanded(sub: &str, cwd: &str) -> String {
     let mut name = sub.to_string();
     for _ in 0..MAX_ALIAS_DEPTH {
         let next = match alias_of(&format!("cargo {name}"), cwd) {
             Ok(Some(alias)) => subcommand(&alias).to_string(),
-            _ => SHORT_NAMES.iter().find(|(short, _)| *short == name).map_or_else(String::new, |(_, long)| long.to_string()),
+            _ => long_name(&name).unwrap_or_default().to_string(),
         };
         if next.is_empty() || next == name {
             break;
@@ -75,7 +88,7 @@ pub fn judge(args: &[String], cwd: &str) -> Judged {
     }
     let sub = expanded(subcommand(args), cwd);
     let is = |list: &[&str]| list.contains(&sub.as_str());
-    Judged { compiles: is(&COMPILING), runs: sub == "run", tests: is(&TESTING), sub }
+    Judged { compiles: is(&COMPILING), runs: sub == "run", tests: is(&TESTING), named: named(subcommand(args), cwd), sub }
 }
 
 /// Whether cargo may keep its own lines to itself: a flag, a variable or a config file says so. A config given as a file on the
@@ -175,7 +188,7 @@ mod tests {
     #[test]
     fn a_command_is_judged_by_what_it_ends_up_running() {
         let judged = |line: &str| judge(&words(line), "D:/no-such-folder");
-        assert_eq!(judged("test -p x"), Judged { sub: "test".into(), compiles: true, runs: false, tests: true });
+        assert_eq!(judged("test -p x"), Judged { sub: "test".into(), named: "test".into(), compiles: true, runs: false, tests: true });
         assert!(judged("r").runs && judged("+nightly check").compiles && !judged("check").tests);
         assert!(!judged("fmt").compiles && !judged("--version").compiles && !judged("build --help").compiles);
         assert!(judged("--color always b").is_carried_out() && !judged("clippy").is_carried_out() && judged("clippy").compiles);

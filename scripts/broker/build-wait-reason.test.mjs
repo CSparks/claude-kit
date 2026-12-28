@@ -2,7 +2,7 @@
 // building read "its own start", never "waits for cores: wants 6, 14 free". Run: node --test scripts/broker/build-wait-reason.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { waitReason } from './build-wait-reason.mjs';
+import { lockHolder, waitReason } from './build-wait-reason.mjs';
 
 const BUDGET = 14;
 const hold = (jobs) => ({ pid: 1, label: 'x', jobs, ts: new Date().toISOString() });
@@ -25,6 +25,13 @@ test('the pits incident: cores free but too little commit memory for the smalles
   const reason = waitReason({ name: 'a', jobs: 4, elastic: true }, { holds: [old], budget: 8, commitFreeBytes: 13 * GIB });
   assert.match(reason, /^memory: wants 4, 5 cores free, but 13 GiB commit memory is free and a start on 4 cores needs 16 GiB \(4 GiB a core\)$/);
   assert.match(waitReason({ name: 'a', jobs: 4, elastic: true }, { holds: [old], budget: 8, commitFreeBytes: 40 * GIB }), /^its own start:/, 'control: memory enough');
+});
+
+test('the folder of a shared build is taken until its last member has started', () => {
+  const round = { pid: 7, label: 'cargo test --no-run', jobs: 1, phase: 'compiling', folder: 'D:\\game\\target', turn: '002' };
+  assert.equal(lockHolder({ name: '003', targetDir: 'd:/game/target' }, [round]), round);
+  assert.equal(lockHolder({ name: '002', targetDir: 'd:/game/target' }, [round]), null, 'the member whose turn it is waits for cores alone');
+  assert.equal(lockHolder({ targetDir: 'd:/other/target' }, [round]), null);
 });
 
 test('an elastic build waits for cores only below its smallest grant', () => {

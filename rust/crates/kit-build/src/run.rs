@@ -136,14 +136,14 @@ pub fn run_gated(build: &Build) -> i32 {
     let target_dir = target_dir_of(args, env, &scope.target_dir, cwd);
     let storage = Storage::new(args, &target_dir, cwd, env, build.kit);
     if storage.is_short() {
-        return hand_over(build.kit, args, &judged.sub, cwd, env, "the drive is under its floor and old output has to be cleared first");
+        return hand_over(build.kit, args, &judged.named,cwd, env, "the drive is under its floor and old output has to be cleared first");
     }
     for warning in unloaded_config_warnings(args, cwd, env) {
         eprintln!("{warning}");
     }
     let machine = match Machine::new(env, cwd) {
         Ok(machine) => machine,
-        Err(error) => return hand_over(build.kit, args, &judged.sub, cwd, env, &format!("the slot folder cannot be used: {error}")),
+        Err(error) => return hand_over(build.kit, args, &judged.named,cwd, env, &format!("the slot folder cannot be used: {error}")),
     };
     let wanted = if requested_jobs(args).is_some() { asked } else { width_for(asked, scope.crates, target_is_cold(&target_dir), machine.width()) };
     if wanted < asked {
@@ -155,7 +155,7 @@ pub fn run_gated(build: &Build) -> i32 {
     if let Some(share) = &share {
         share.mark(&mut meta);
     }
-    let label = command_text(args, &judged.sub);
+    let label = command_text(args, &judged.named);
     let max_wait_s = number_in(env, "CLAUDE_KIT_BUILD_MAX_WAIT_S").unwrap_or(DEFAULT_MAX_WAIT_S);
     let ticket = ticket_name(now_ms());
     let log = BuildLog::begin(build, &ticket, &meta, share.as_ref());
@@ -165,6 +165,8 @@ pub fn run_gated(build: &Build) -> i32 {
         Ok(outcome) => outcome,
         Err(error) => {
             eprintln!("{}", not_built(&format!("the build queue cannot be read or written: {error}")));
+            clear_waiting(env);
+            log.lost_its_queue(EXIT_NOT_STARTED);
             return EXIT_NOT_STARTED;
         }
     };

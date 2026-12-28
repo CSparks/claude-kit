@@ -8,9 +8,10 @@
 // A project alias (`.cargo/config.toml` [alias]) is expanded first, so `cargo t` and `cargo editor` are judged as
 // what they run.
 //
-//   shownArgs(args, sub) -> the arguments as a hold shows them, with nothing secret in them; `sub` as classify judged it. What
-//     a program is given is a count, and of a subcommand not known here only its name is shown. The same rule as `command_text`
-//     in rust/crates/kit-broker/src/slots/command_text.rs, whose test compares the two
+//   namedSub(tool, args, cwd) -> the subcommand of the tool that `args` name, short names written out, '' for a project alias
+//   shownArgs(args, sub) -> the arguments as a hold shows them, with nothing secret in them; `sub` from namedSub. What a program
+//     is given is a count of words, and so is all behind an alias or a subcommand not known here. The same rule as
+//     `command_text` in rust/crates/kit-broker/src/slots/command_text.rs, whose test compares the two
 
 import { GATED_SUBS } from './cargo-subs.mjs';
 import { aliasOf } from './alias.mjs';
@@ -69,6 +70,12 @@ function masked(arg) {
   return withoutPlainSecrets(arg);
 }
 
+export function namedSub(tool, args, cwd) {
+  if (tool !== 'cargo') return tool;
+  const typed = subcommand(args);
+  return aliasOf(`cargo ${typed}`, cwd) ? '' : BUILTIN_ALIASES[typed] || typed;
+}
+
 // How many words cargo reads as the option `word`, its value included; 0 when it is no option known here.
 function optionWords(word, isRun) {
   const takesValue = (name) => FLAGS_WITH_VALUE.has(name) || (isRun && RUN_VALUE.has(name));
@@ -103,8 +110,8 @@ function givenFrom(args, at, sub) {
 export function shownArgs(args, sub) {
   const at = subcommandAt(args);
   if (at < 0) return '';
-  if (!FILTERED.has(sub) && !SHOWN.has(sub)) return masked(args[at]);
-  const from = FILTERED.has(sub) ? args.length : givenFrom(args, at, sub);
+  const known = FILTERED.has(sub) ? args.length : givenFrom(args, at, sub);
+  const from = FILTERED.has(sub) || SHOWN.has(sub) ? known : at + 1;
   let isValue = false;
   const own = args.slice(0, from).map((arg) => {
     if (isValue) { isValue = false; return MASK; }

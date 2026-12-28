@@ -2,6 +2,8 @@
 
 use std::cell::Cell;
 use std::io;
+use std::thread;
+use std::time::Duration;
 
 use kit_base::{process_table, Clock, Env};
 use kit_broker::build_budget::{budget_config_path, limits, read_budget_config, Limits};
@@ -19,6 +21,9 @@ use serde_json::Value;
 use crate::round::{blocking_round, is_round};
 use crate::window_gate::parked_on;
 
+/// How often the queue is read before it counts as not readable, and the time between.
+const LOOKS: usize = 8;
+const LOOK_PAUSE: Duration = Duration::from_millis(250);
 /// How long one answer to "does a game run" stands.
 const GAME_READ_MS: i64 = 5000;
 
@@ -80,7 +85,19 @@ impl<'a> Machine<'a> {
         (limits.budget - room.taken()).max(0)
     }
 
+    /// Reads the queue, again a few times when that fails: a build that waited long does not end for a file nobody could read
+    /// for a moment.
     pub fn look(&self) -> io::Result<Seen> {
+        for _ in 1..LOOKS {
+            if let Ok(seen) = self.look_once() {
+                return Ok(seen);
+            }
+            thread::sleep(LOOK_PAUSE);
+        }
+        self.look_once()
+    }
+
+    fn look_once(&self) -> io::Result<Seen> {
         let now_ms = now_ms();
         let tickets = live_tickets(&self.queue, now_ms)?;
         let holds = self.holds()?;
