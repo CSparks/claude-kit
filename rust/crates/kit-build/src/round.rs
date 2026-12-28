@@ -138,11 +138,11 @@ struct Plan {
 }
 
 impl Plan {
-    /// The queued builds that share with `ticket`, but those an earlier edit holds back.
+    /// The queued builds that share with `ticket`, but those an edit or its quiet time holds back.
     fn of(seen: &Seen, ticket: &str, share: &Share) -> Plan {
         let mut plan = Plan { members: Vec::new(), targets: share.targets.clone() };
         let mut added = 0;
-        for one in seen.tickets.iter().filter(|one| text(one, "name") != ticket && !seen.parked.iter().any(|name| name == text(one, "name"))) {
+        for one in seen.tickets.iter().filter(|one| text(one, "name") != ticket && !seen.is_kept_from_round(text(one, "name"))) {
             let Some(asked) = share.asked_by(one) else { continue };
             if !asked.is_subset(&plan.targets) {
                 if added == MOST_ADDED {

@@ -117,7 +117,7 @@ impl<'a> BuildLog<'a> {
         let by = outcome.waited;
         json!({
             "asked": iso_string(outcome.asked_ms), "waited_ms": by.total(), "programs_started_waiting": starts, "edits_waited_for": outcome.edits,
-            "wait_by": { "folder": by.folder, "edit": by.edit, "cores": by.cores, "memory": by.memory, "admitted_edit": by.admitted },
+            "wait_by": { "folder": by.folder, "edit": by.edit, "cores": by.cores, "memory": by.memory, "admitted_edit": by.admitted, "quiet": by.quiet },
         })
     }
 

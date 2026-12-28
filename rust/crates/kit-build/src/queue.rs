@@ -21,9 +21,10 @@ use crate::origin::started_by;
 use crate::round::{is_on_turn, needs_tidying, round_of, tidy, Round};
 use crate::share;
 use crate::slot::Slot;
-use crate::window_gate::{parked_on, StartGate};
+use crate::window_gate::{parked_on, StartGate, QUIET_UNTIL};
 
 const POLL: Duration = Duration::from_millis(500);
+const MS_PER_SECOND: i64 = 1000;
 
 /// A build that asks for cores.
 pub struct Request<'a> {
@@ -35,6 +36,8 @@ pub struct Request<'a> {
     pub meta: Map<String, Value>,
     /// How long it waits for one edit to land.
     pub park_cap_ms: i64,
+    /// How long it gives the change to finish once the last edit it waited for has landed; 0 for no quiet time.
+    pub quiet_ms: i64,
 }
 
 /// What a waiting build tells its caller.
@@ -54,11 +57,13 @@ pub struct Waited {
     pub memory: i64,
     /// With its cores already held, for edits let through before that to land.
     pub admitted: i64,
+    /// In the quiet time after an edit it waited for, with nothing else in its way.
+    pub quiet: i64,
 }
 
 impl Waited {
     pub fn total(&self) -> i64 {
-        self.folder + self.edit + self.cores + self.memory + self.admitted
+        self.folder + self.edit + self.cores + self.memory + self.admitted + self.quiet
     }
 }
 
@@ -103,6 +108,18 @@ impl Ticket {
         write_record(&self.dir, &self.path, &Value::Object(self.record.clone()))
     }
 
+    /// Tells the other runners of the queue when this build's quiet time ends, or that it has none.
+    fn note_quiet(&mut self, until: Option<i64>) -> io::Result<bool> {
+        if self.record.get(QUIET_UNTIL).and_then(Value::as_i64) == until {
+            return Ok(false);
+        }
+        match until {
+            Some(until) => self.record.insert(QUIET_UNTIL.into(), until.into()),
+            None => self.record.remove(QUIET_UNTIL),
+        };
+        self.write().map(|()| until.is_some())
+    }
+
     /// Takes back that others may compile for this build.
     fn stands_alone(&mut self) -> io::Result<()> {
         for field in [share::KEY, share::TARGETS] {
@@ -130,12 +147,16 @@ enum Cause {
     Edit,
     Cores,
     Memory,
+    Quiet,
 }
 
-fn cause(seen: &Seen, ticket: &Value, own: &str, window: bool) -> Cause {
+/// Why the build stays queued. A quiet time counts only when nothing else is in the way, as what it added.
+fn cause(seen: &Seen, ticket: &Value, own: &str, window: bool, quiet: bool) -> Cause {
     let room = seen.room();
     if window {
         Cause::Edit
+    } else if quiet && !seen.is_idle(ticket, own) && seen.grant(ticket) > 0 {
+        Cause::Quiet
     } else if seen.is_idle(ticket, own) {
         Cause::Folder
     } else if seen.grant(ticket) == 0 && seen.limits.budget - room.taken() > room.memory_cores() as i64 {
@@ -163,7 +184,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
 
     let own = Value::Object(held.clone());
     let scope = crate::window_gate::scope_of(&own).unwrap_or_default();
-    let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms);
+    let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms, request.quiet_ms);
     let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
     let mut read_at = asked_ms;
     let mut last: Option<Cause> = None;
@@ -184,6 +205,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             Some(Cause::Edit) => out.waited.edit += spent,
             Some(Cause::Memory) => out.waited.memory += spent,
             Some(Cause::Cores) => out.waited.cores += spent,
+            Some(Cause::Quiet) => out.waited.quiet += spent,
             None => {}
         }
         if needs_tidying(&seen.holds, seen.now_ms) {
@@ -240,11 +262,18 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             ticket.record.insert("waitedOut".into(), true.into());
             ticket.write()?;
         }
+        let quiet = gate.quiet_until(seen.now_ms).filter(|_| window.is_none());
+        if ticket.note_quiet(quiet)? {
+            eprintln!(
+                "[build-budget] the edit it waited for has landed; the start waits {} s for the rest of that change, and later edits do not extend that",
+                request.quiet_ms / MS_PER_SECOND
+            );
+        }
         let named = ticket.named();
         if let Some(blocker) = seen.lock_of(&named) {
             report_long_hold(&machine.dir, blocker, &seen.tickets, seen.now_ms);
         }
-        if window.is_none() && !seen.is_idle(&named, &name) {
+        if window.is_none() && quiet.is_none() && !seen.is_idle(&named, &name) {
             let line: Vec<(&str, bool)> =
                 seen.tickets.iter().filter(|t| text(t, "name") == name || !seen.is_idle(t, &name)).map(|t| (text(t, "name"), seen.grant(t) > 0)).collect();
             let granted = if may_start(&name, &line, seen.now_ms) { seen.grant(&named) } else { 0 };
@@ -267,9 +296,14 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             }
         }
         turn = None;
-        last = Some(cause(&seen, &named, &name, window.is_some()));
+        last = Some(cause(&seen, &named, &name, window.is_some(), quiet.is_some()));
         if waiting.gives_up(&seen, out.waited.edit) {
-            return Ok(out);
+            // A quiet time never costs a build its turn: it ends here, and the build looks once more.
+            if quiet.is_none() {
+                return Ok(out);
+            }
+            gate.end_quiet();
+            continue;
         }
         thread::sleep(POLL);
     }

@@ -13,8 +13,14 @@ const NO_END: &str = "no end recorded";
 /// The record of a shared build is that of the build which opened it, with this at its end.
 const ROUND_SUFFIX: &str = "-round";
 /// What the fields of `wait_by` mean.
-const WAITS: [(&str, &str); 5] =
-    [("folder", "the build before it"), ("cores", "cores"), ("memory", "memory"), ("edit", "an edit"), ("admitted_edit", "an edit on its way")];
+const WAITS: [(&str, &str); 6] = [
+    ("folder", "the build before it"),
+    ("cores", "cores"),
+    ("memory", "memory"),
+    ("edit", "an edit"),
+    ("admitted_edit", "an edit on its way"),
+    ("quiet", "the quiet time after an edit"),
+];
 
 pub fn duration(ms: i64) -> String {
     let seconds = (ms + MS_PER_SECOND / 2) / MS_PER_SECOND;

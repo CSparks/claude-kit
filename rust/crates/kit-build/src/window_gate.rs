@@ -1,6 +1,6 @@
 //! Whether a queued build waits for another writer's edit (scripts/broker/build-window-gate.mjs). It waits for the edits in
-//! its scope that were under way when it asked, and for one turn on the file a crate is known to fail in; it holds no
-//! cores meanwhile, and the queue goes on without it.
+//! its scope that were under way when it asked, for one turn on the file a crate is known to fail in, and for a quiet time
+//! after the last edit it waited for; it holds no cores meanwhile, and the queue goes on without it.
 
 use std::io;
 use std::thread;
@@ -10,7 +10,7 @@ use kit_broker::js_value;
 use kit_broker::slots::admitted_edit::{marks_in, MARK_S};
 use kit_broker::slots::iso_time::date_parse;
 use kit_broker::slots::queue_order::text;
-use kit_broker::slots::write_window::{blocking_windows, Place, START_WAIT_S};
+use kit_broker::slots::write_window::{blocking_windows, landed_at, Place, START_WAIT_S};
 use serde_json::Value;
 
 use crate::fix_turn::fix_turn_window;
@@ -20,6 +20,14 @@ use crate::queue::Outcome;
 const MS_PER_SECOND: i64 = 1000;
 pub const START_WAIT_MS: i64 = START_WAIT_S as i64 * MS_PER_SECOND;
 const LANDING_POLL: Duration = Duration::from_millis(25);
+/// The one fixed length of the quiet time after the last edit a build waited for has landed. A writer's next edit mostly
+/// comes within it: 88 of 100 in MarbleQuest's write ledger, and 54 of 100 of those sent in a later message, where twice
+/// the length adds only 6 more.
+pub const QUIET_MS: i64 = 15_000;
+/// The ticket field that tells the other runners when a build's quiet time ends.
+pub const QUIET_UNTIL: &str = "quietUntil";
+/// Quiet times that end this close to one another count as ending together.
+pub const QUIET_ENDS_TOGETHER_MS: i64 = 1000;
 
 /// The paths a ticket or hold compiles, `None` when it names none.
 pub fn scope_of(record: &Value) -> Option<Vec<&str>> {
@@ -63,27 +71,60 @@ pub fn wait_for_admitted(scope: &[String], at: Place, out: &mut Outcome) {
     }
 }
 
-/// The gate of one build, which counts its wait from when it was first parked.
+/// The gate of one build, which counts its wait from when it was first parked. Once the last edit that was under way when
+/// it asked has landed, the build leaves the change `quiet_ms` to finish: edits land meanwhile and none of them moves the
+/// end.
 pub struct StartGate<'a> {
     pub scope: &'a [&'a str],
     pub writer: &'a str,
     pub asked_ms: i64,
     pub cap_ms: i64,
+    quiet_ms: i64,
     since: Option<i64>,
+    /// The `(file, writer)` of the edits it was last seen to wait for.
+    awaited: Vec<(String, String)>,
+    landed_ms: Option<i64>,
+    quiet_until: Option<i64>,
 }
 
 impl<'a> StartGate<'a> {
-    pub fn new(scope: &'a [&'a str], writer: &'a str, asked_ms: i64, cap_ms: i64) -> StartGate<'a> {
-        StartGate { scope, writer, asked_ms, cap_ms, since: None }
+    pub fn new(scope: &'a [&'a str], writer: &'a str, asked_ms: i64, cap_ms: i64, quiet_ms: i64) -> StartGate<'a> {
+        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited: Vec::new(), landed_ms: None, quiet_until: None }
     }
 
     /// The edit the build waits for, `None` once there is none or it has waited `cap_ms`.
     pub fn window(&mut self, now_ms: i64, at: Place) -> io::Result<Option<Value>> {
+        let blocking = blocking_windows(self.scope, self.writer, self.asked_ms, now_ms, at)?;
+        self.follow(&blocking, now_ms, at);
         if let Some(fix) = fix_turn_window(self.scope, self.writer, now_ms, at)? {
             return Ok(Some(fix));
         }
-        let Some(first) = blocking_windows(self.scope, self.writer, self.asked_ms, now_ms, at)?.into_iter().next() else { return Ok(None) };
+        let Some(first) = blocking.into_iter().next() else { return Ok(None) };
         let since = *self.since.get_or_insert(now_ms);
         Ok((now_ms - since < self.cap_ms).then_some(first))
+    }
+
+    /// Notes which awaited edits landed, and starts the quiet time when none is left.
+    fn follow(&mut self, blocking: &[Value], now_ms: i64, at: Place) {
+        let still: Vec<(String, String)> = blocking.iter().map(|edit| (text(edit, "file").to_string(), text(edit, "writer").to_string())).collect();
+        for (file, writer) in self.awaited.iter().filter(|edit| !still.contains(edit)) {
+            self.landed_ms = self.landed_ms.max(landed_at(file, writer, self.asked_ms, now_ms, at));
+        }
+        self.awaited = still;
+        if self.awaited.is_empty() && self.quiet_ms > 0 {
+            if let Some(landed) = self.landed_ms.take() {
+                self.quiet_until = Some(landed + self.quiet_ms);
+            }
+        }
+    }
+
+    /// When the quiet time now running ends.
+    pub fn quiet_until(&self, now_ms: i64) -> Option<i64> {
+        self.quiet_until.filter(|until| *until > now_ms)
+    }
+
+    /// Gives up the rest of the quiet time.
+    pub fn end_quiet(&mut self) {
+        self.quiet_until = None;
     }
 }

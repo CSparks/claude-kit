@@ -46,7 +46,7 @@ fn ask_waiting(at: &Fixture, folder: &str, jobs: i64, waits: u32) -> Option<Slot
 fn ask_as(at: &Fixture, ticket: String, folder: &str, jobs: i64, waits: u32) -> Option<Slot> {
     let machine = Machine::new(&at.env, "D:/fixture").unwrap();
     let meta = json!({ "scope": [], "targetDir": folder, "writer": "s|a" }).as_object().unwrap().clone();
-    acquire(&machine, Request { ticket, label: "rust", jobs, meta, park_cap_ms: 0 }, &mut Waits(waits)).unwrap().slot
+    acquire(&machine, Request { ticket, label: "rust", jobs, meta, park_cap_ms: 0, quiet_ms: 0 }, &mut Waits(waits)).unwrap().slot
 }
 
 /// The holds that stand once every one of `folders` was asked for at the same moment and has its answer.

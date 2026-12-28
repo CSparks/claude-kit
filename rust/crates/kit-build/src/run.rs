@@ -28,7 +28,7 @@ use crate::round::Round;
 use crate::share::Share;
 use crate::storage::Storage;
 use crate::waiting::{clear_waiting, gave_up, mark_waiting, not_built, note_give_up};
-use crate::window_gate::{wait_for_admitted, START_WAIT_MS};
+use crate::window_gate::{wait_for_admitted, QUIET_MS, START_WAIT_MS};
 
 const DEFAULT_MAX_WAIT_S: i64 = 280;
 const WRITER_ENV: &str = "CLAUDE_KIT_BUILD_WRITER";
@@ -97,6 +97,12 @@ fn shares(env: &Env, machine: &Machine) -> bool {
     merges && !is_off(project_switch(&file, "round", machine.cwd).as_deref()) && machine.width() != Width::Full
 }
 
+/// The quiet time of this project's builds: `"quiet"` in the budget file, on unless it says off.
+fn quiet_ms(machine: &Machine) -> i64 {
+    let off = project_switch(&machine.config_file(), "quiet", machine.cwd).is_some_and(|value| value.eq_ignore_ascii_case("off"));
+    if off { 0 } else { QUIET_MS }
+}
+
 /// What the build's ticket and its hold say of it.
 fn meta_of(build: &Build, scope: &Scope, target_dir: &str) -> Map<String, Value> {
     let mut meta = Map::new();
@@ -161,7 +167,8 @@ pub fn run_gated(build: &Build) -> i32 {
     let log = BuildLog::begin(build, &ticket, &meta, share.as_ref());
     let starts = env.starts();
     let mut told = Told { env, wanted, max_wait_s, since_ms: now_ms(), told: false };
-    let mut outcome = match acquire(&machine, Request { ticket, label: &label, jobs: wanted, meta: meta.clone(), park_cap_ms: START_WAIT_MS }, &mut told) {
+    let request = Request { ticket, label: &label, jobs: wanted, meta: meta.clone(), park_cap_ms: START_WAIT_MS, quiet_ms: quiet_ms(&machine) };
+    let mut outcome = match acquire(&machine, request, &mut told) {
         Ok(outcome) => outcome,
         Err(error) => {
             eprintln!("{}", not_built(&format!("the build queue cannot be read or written: {error}")));

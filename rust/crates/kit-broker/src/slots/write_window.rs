@@ -244,6 +244,16 @@ pub fn blocking_windows(scope: &[&str], writer: &str, asked_ms: i64, now_ms: i64
     Ok(live_windows(now_ms, at)?.into_iter().filter(|w| text(w, "writer") != writer && under_way(w) && in_scope(text(w, "file"), scope)).collect())
 }
 
+/// When `writer`'s edit of `file`, under way at `asked_ms`, landed. `None` for one that did not: its window is gone or
+/// ran out. A later edit of the file may be under way again by now; the time is then `now_ms`.
+pub fn landed_at(file: &str, writer: &str, asked_ms: i64, now_ms: i64, at: Place) -> Option<i64> {
+    let window = read_rec(&path_of(file, writer, at)).filter(|w| number(w, "until") > now_ms as f64)?;
+    match finite(window.get("begun")) {
+        None => Some(finite(window.get("idleSince")).map_or(now_ms, |landed| landed as i64)),
+        Some(begun) => (begun > asked_ms as f64).then_some(now_ms),
+    }
+}
+
 /// The newest live window on `file`.
 pub fn window_for(file: &str, now_ms: i64, at: Place) -> io::Result<Option<Value>> {
     let key = file_key(file, at);

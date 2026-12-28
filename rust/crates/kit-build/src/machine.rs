@@ -19,7 +19,7 @@ use kit_broker::slots::write_window::Place;
 use serde_json::Value;
 
 use crate::round::{blocking_round, is_round};
-use crate::window_gate::parked_on;
+use crate::window_gate::{parked_on, QUIET_ENDS_TOGETHER_MS, QUIET_UNTIL};
 
 /// How often the queue is read before it counts as not readable, and the time between.
 const LOOKS: usize = 8;
@@ -107,12 +107,16 @@ impl<'a> Machine<'a> {
         let holds = self.holds()?;
         let commit_free = if holds.is_empty() { None } else { commit_free_bytes(self.env) };
         let mut parked = Vec::new();
+        let mut quiet = Vec::new();
         for ticket in &tickets {
+            let name = || text(ticket, "name").to_string();
             if parked_on(ticket, now_ms, self.place())? {
-                parked.push(text(ticket, "name").to_string());
+                parked.push(name());
+            } else if let Some(until) = ticket.get(QUIET_UNTIL).and_then(Value::as_i64).filter(|until| *until > now_ms) {
+                quiet.push((name(), until));
             }
         }
-        Ok(Seen { now_ms, limits: self.limits(), width: self.width(), holds, tickets, commit_free: commit_free.unwrap_or(f64::INFINITY), parked })
+        Ok(Seen { now_ms, limits: self.limits(), width: self.width(), holds, tickets, commit_free: commit_free.unwrap_or(f64::INFINITY), parked, quiet })
     }
 }
 
@@ -127,6 +131,8 @@ pub struct Seen {
     pub commit_free: f64,
     /// The names of the tickets that wait for another writer's edit to land.
     pub parked: Vec<String>,
+    /// The tickets in their quiet time after such an edit, each with when that ends.
+    pub quiet: Vec<(String, i64)>,
 }
 
 impl Seen {
@@ -144,8 +150,19 @@ impl Seen {
         Room { holds: &holds, ..self.room() }.grant(Ask::of(ticket, self.limits.budget))
     }
 
+    fn quiet_end(&self, name: &str) -> Option<i64> {
+        self.quiet.iter().find(|(one, _)| one == name).map(|(_, until)| *until)
+    }
+
+    /// Whether the queue goes on without `ticket`: it waits for an edit, or in the quiet time after one.
     fn is_parked(&self, ticket: &Value) -> bool {
-        self.parked.iter().any(|name| name == text(ticket, "name"))
+        self.parked.iter().any(|name| name == text(ticket, "name")) || self.quiet_end(text(ticket, "name")).is_some()
+    }
+
+    /// Whether a round that opens now leaves `name` out: an edit holds it back, or its quiet time has a while to run. Builds
+    /// that waited for one edit end theirs within a poll of each other and share.
+    pub fn is_kept_from_round(&self, name: &str) -> bool {
+        self.parked.iter().any(|one| one == name) || self.quiet_end(name).is_some_and(|until| until > self.now_ms + QUIET_ENDS_TOGETHER_MS)
     }
 
     /// The hold whose folder lock `ticket` waits for.
@@ -174,6 +191,7 @@ impl Seen {
         let line: Vec<&Value> = self.tickets.iter().collect();
         let reason = |ticket: &Value| match blocking_round(&self.holds, ticket) {
             Some(round) => format!("the shared build held by pid {} ({})", round["pid"], text(round, "label")),
+            None if self.quiet_end(text(ticket, "name")).is_some() => "the quiet time after an edit it waited for (it holds nobody up)".to_string(),
             None => wait_reason(ticket, &line, self.is_parked(ticket), self.room(), self.width),
         };
         let waiting: Vec<(Value, String)> = self.tickets.iter().map(|ticket| (ticket.clone(), reason(ticket))).collect();
