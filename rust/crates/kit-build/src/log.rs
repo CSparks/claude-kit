@@ -7,11 +7,11 @@ use kit_base::jspath::{self, Style};
 use kit_base::{paths, Env};
 use kit_broker::slots::build_log::append;
 use kit_broker::slots::build_slot_store::SLOT_PREFIX;
+use kit_broker::slots::command_text::{command_text, cut, without_plain_secrets};
 use kit_broker::slots::iso_time::iso_string;
 use serde_json::{json, Map, Value};
 
 use crate::child::is_interrupted;
-use crate::command_text::{command_text, cut, without_url_users};
 use crate::machine::now_ms;
 use crate::origin::started_by;
 use crate::output_watch::{error_code, Said};
@@ -70,7 +70,7 @@ impl Seen {
             Said::Crate(name) if !self.blind => self.crates.get_or_insert_default().push(name.clone()),
             Said::Error(text) if self.error.is_none() => {
                 let is_cargos = !self.blind && self.crates.as_ref().is_some_and(|crates| !crates.is_empty());
-                self.error = if is_cargos { Some(cut(&without_url_users(text))) } else { error_code(text) };
+                self.error = if is_cargos { Some(cut(&without_plain_secrets(text))) } else { error_code(text) };
             }
             _ => {}
         }

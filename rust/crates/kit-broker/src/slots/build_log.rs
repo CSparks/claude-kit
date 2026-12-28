@@ -10,6 +10,7 @@ use kit_base::{jstext, Env};
 use kit_store::questions::reap_state;
 use serde_json::{json, Map, Value};
 
+use super::command_text::label_text;
 use super::iso_time::iso_string;
 
 pub const KEPT_DAYS: i64 = 30;
@@ -33,10 +34,11 @@ fn drop_old(dir: &str, now_ms: i64) {
     }
 }
 
-/// The build of `hold` as the line of an edit names it.
+/// The build of `hold` as the line of an edit names it, its command with nothing secret in it.
 pub fn build_of(hold: &Value) -> Value {
     let of = |key: &str| hold.get(key).cloned().unwrap_or(Value::Null);
-    json!({ "pid": of("pid"), "command": of("label"), "cwd": of("cwd"), "started": of("ts"), "by": of("by"), "writer": of("writer"), "record": of("name") })
+    let command = hold.get("label").and_then(Value::as_str).map(|label| label_text(label, hold.get("cwd").and_then(Value::as_str).unwrap_or("")));
+    json!({ "pid": of("pid"), "command": command, "cwd": of("cwd"), "started": of("ts"), "by": of("by"), "writer": of("writer"), "record": of("name") })
 }
 
 /// Appends `record` to the file of the day of `now_ms`, in one write, so lines of many writers never mix.

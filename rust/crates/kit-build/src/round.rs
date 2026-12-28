@@ -15,13 +15,13 @@ use kit_broker::lock::hostname;
 use kit_broker::slots::build_slot_store::{read_rec, SLOT_PREFIX};
 use kit_broker::slots::cargo_scope_dirs::NOT_COMPILED_MARK;
 use kit_broker::slots::cargo_targets::Targets;
+use kit_broker::slots::command_text::command_text;
 use kit_broker::slots::iso_time::{date_parse, iso_string};
 use kit_broker::slots::queue_order::{arrival_ms, live_tickets, text};
 use kit_broker::slots::slot_write::{discard, rewrite_record, write_record};
 use kit_broker::slots::wait_reason::{same_folder, COMPILING};
 use serde_json::{json, Map, Value};
 
-use crate::command_text::command_text;
 use crate::machine::{now_ms, Machine, Seen};
 use crate::origin::started_by;
 use crate::share::Share;

@@ -16,6 +16,7 @@ pub mod cargo_scope;
 pub mod cargo_scope_dirs;
 pub mod cargo_targets;
 pub mod collapse_repeats;
+pub mod command_text;
 pub mod finished_ack;
 pub mod git;
 pub mod grant_turn;

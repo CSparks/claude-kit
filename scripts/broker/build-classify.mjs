@@ -7,6 +7,9 @@
 //     tests  it has a run phase after compiling (test, bench, run, nextest): only these holds may enter the `running` phase
 // A project alias (`.cargo/config.toml` [alias]) is expanded first, so `cargo t` and `cargo editor` are judged as
 // what they run.
+//
+//   shownArgs(args) -> the arguments as a hold shows them, with nothing secret in them; the same rule as `command_text` in
+//     rust/crates/kit-broker/src/slots/command_text.rs, whose test compares the two
 
 import { GATED_SUBS } from './cargo-subs.mjs';
 import { aliasOf } from './alias.mjs';
@@ -35,6 +38,37 @@ function expand(sub, cwd) {
     name = next;
   }
   return name;
+}
+
+const MASK = '***';
+const NAMED = /([A-Za-z0-9_.-]+)["'\s]*([=:])/g;
+const SECRET_PART = /token|secret|password|passwd|passphrase|credential|authoriz/;
+const SECRET_WORD = /^(auth|pass|pwd|pat|bearer|cookies?)$|keys?$/;
+const URL_USER = /(:\/\/)[^\s"'<>]*@/g;
+const TOKEN = /\b(?:(?:gh[pousr]_|github_pat_|glpat-|sk-|xox[abprs]-|eyJ)[A-Za-z0-9_-]{16,}|cio[A-Za-z0-9]{32}|AKIA[A-Z0-9]{16})/g;
+
+const namesASecret = (name) => SECRET_PART.test(name.toLowerCase()) || name.toLowerCase().split(/[-_.]/).some((word) => SECRET_WORD.test(word));
+const withoutPlainSecrets = (text) => text.replace(URL_USER, `$1${MASK}@`).replace(TOKEN, MASK);
+
+function masked(arg) {
+  for (const found of arg.matchAll(NAMED)) {
+    const end = found.index + found[0].length;
+    const isPath = found[2] === ':' && arg[end] === ':';
+    if (!isPath && namesASecret(found[1])) return withoutPlainSecrets(arg.slice(0, end)) + MASK;
+  }
+  return withoutPlainSecrets(arg);
+}
+
+export function shownArgs(args) {
+  const isBare = (arg) => !/^-|[=:]/.test(arg) && !(arg && Number.isFinite(Number(arg)));
+  const sub = args.find((arg) => !/^[-+]/.test(arg));
+  const from = { login: args.indexOf(sub) + 1, run: args.indexOf('--') + 1, r: args.indexOf('--') + 1 }[sub] || args.length;
+  let isValue = false;
+  return args.map((arg, at) => {
+    if (isValue || (at >= from && isBare(arg))) { isValue = false; return MASK; }
+    isValue = arg.startsWith('-') && !/[=:]/.test(arg) && namesASecret(arg);
+    return masked(arg);
+  }).join(' ');
 }
 
 const TESTING_SUBS = new Set(['test', 'bench', 'run', 'cargo-nextest']);
