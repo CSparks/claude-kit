@@ -37,3 +37,4 @@ Correction to the note above: the count of test files left is 54, not 56.
 ## History
 - [2026-12-28 18:33] (created) bug — A kit test that names no fixture store files into the real one: scripts/kit-bug.mjs kitStoreRoot falls back to the machine registry, so a…
 - [2026-12-28 18:33] (landed) aad99dfc Store: a test can file into the real kit store (implements KIT-T2514, KIT-T2511)
+- [2026-12-28 18:44] (landed) 91b4c1e3 A test run that names no throwaway store files nothing (implements KIT-T2514)
