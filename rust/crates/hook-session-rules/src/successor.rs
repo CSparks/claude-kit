@@ -55,8 +55,13 @@ fn find_live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, Str
     Ok(found.into_iter().find(|(item, _)| item.file.matches('/').count() == 1))
 }
 
-/// The live ticket file's text, `None` when there is no live file.
+/// The live ticket file's text, `None` when there is no live file, read once an event: every ended worker that cites the
+/// ticket asks for it.
 pub fn ticket_text(env: &Env, root: &str, id: &str) -> Result<Option<String>, String> {
+    env.once("live-ticket-text", &format!("{root}\0{id}"), |env| read_ticket_text(env, root, id))
+}
+
+fn read_ticket_text(env: &Env, root: &str, id: &str) -> Result<Option<String>, String> {
     let Some((_, file)) = live_ticket(env, root, id)? else { return Ok(None) };
     match std::fs::read(&file) {
         Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),

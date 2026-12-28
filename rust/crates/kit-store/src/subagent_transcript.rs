@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use kit_base::jspath::{self, Style};
@@ -155,10 +154,27 @@ pub fn in_session(row: &Value, session_id: &str, dirs: &ClaudeDirs) -> bool {
     let Some(id) = agent_id(row) else {
         return false;
     };
+    // The event's listing answers, so the project folders are not walked again for each agent.
+    let folder = file_key(&format!("{session_id}/subagents/{}", transcript_name(id)));
     is_id(session_id)
-        && dirs_in(&join(&[&dirs.home, "projects"]))
-            .iter()
-            .any(|project| Path::new(&join(&[project, session_id, "subagents", &transcript_name(id)])).exists())
+        && subagent_files(id, dirs).iter().any(|path| file_key(&jspath::slashed(path)).strip_suffix(&folder).is_some_and(|above| above.ends_with('/')))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_is_in_the_session_whose_subagent_folder_holds_its_transcript() {
+        let home = std::env::temp_dir().join(format!("kit-in-session-{}", std::process::id()));
+        fs::create_dir_all(home.join("projects/p1/s-1/subagents")).expect("made");
+        fs::write(home.join("projects/p1/s-1/subagents/agent-a1.jsonl"), "").expect("written");
+        let env = Env::from_pairs([("CLAUDE_HOME", home.to_string_lossy().as_ref())]).for_event();
+        let held = |session: &str, id: &str| in_session(&serde_json::json!({ "id": id }), session, &claude_home(&env));
+        assert!(held("s-1", "a1"));
+        assert!(!held("s-2", "a1") && !held("1", "a1") && !held("s-1", "a2") && !held("", "a1"));
+        fs::remove_dir_all(&home).expect("removed");
+    }
 }
 
 /// Every written transcript of the agent.
