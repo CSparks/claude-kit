@@ -31,6 +31,18 @@ pub fn now_ms() -> i64 {
     Clock::system().now_ms
 }
 
+/// Reads something of the slot folder, again a few times when that fails: a build that waited long does not end for a file
+/// nobody could read for a moment.
+pub fn patiently<T>(mut read: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 1..LOOKS {
+        if let Ok(found) = read() {
+            return Ok(found);
+        }
+        thread::sleep(LOOK_PAUSE);
+    }
+    read()
+}
+
 pub struct Machine<'a> {
     pub env: &'a Env,
     pub cwd: &'a str,
@@ -85,16 +97,8 @@ impl<'a> Machine<'a> {
         (limits.budget - room.taken()).max(0)
     }
 
-    /// Reads the queue, again a few times when that fails: a build that waited long does not end for a file nobody could read
-    /// for a moment.
     pub fn look(&self) -> io::Result<Seen> {
-        for _ in 1..LOOKS {
-            if let Ok(seen) = self.look_once() {
-                return Ok(seen);
-            }
-            thread::sleep(LOOK_PAUSE);
-        }
-        self.look_once()
+        patiently(|| self.look_once())
     }
 
     fn look_once(&self) -> io::Result<Seen> {

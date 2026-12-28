@@ -55,11 +55,11 @@ const CALLS: &[Call] = &[
     (&["xtask", "-p", "SECRET"], "", "xtask <2 words>"),
     (&["unit", "keys::press"], "", "unit <1 words>"),
     (&["r", "-p", "SECRET"], "", "r <2 words>"),
-    (&["--config", "x", "xtask", "--", "SECRET"], "", "--config x xtask <2 words>"),
+    (&["--config", "x", "xtask", "--", "SECRET"], "", "xtask <2 words>"),
     (&["xtask"], "", "xtask"),
     // A subcommand the rule does not know, and none that can be told.
     (&["login", "SECRET"], "login", "login <1 words>"),
-    (&["-v", "mystery", "SECRET", "--", "SECRET"], "mystery", "-v mystery <3 words>"),
+    (&["-v", "mystery", "SECRET", "--", "SECRET"], "mystery", "mystery <3 words>"),
     (&["--unknown", "SECRET", "run"], "SECRET", ""),
     (&["--version"], "", ""),
 ];

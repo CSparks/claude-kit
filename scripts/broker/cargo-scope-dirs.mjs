@@ -61,9 +61,9 @@ function roots(meta, { names, workspace }, cwd) {
   if (names.length) {
     const wanted = names.map(specName);
     const found = meta.packages.filter((p) => wanted.includes(p.name));
-    const missing = wanted.filter((n) => !found.some((p) => p.name === n));
-    if (!missing.length) return { picked: found, reason: '' };
-    return { picked: [], reason: `-p ${missing.join(', ')} is not a package of the dependency graph at ${meta.workspace_root}, so every workspace member is held` };
+    if (wanted.every((n) => found.some((p) => p.name === n))) return { picked: found, reason: '' };
+    // The word is not repeated: behind an alias it is the program's own, and records keep this text.
+    return { picked: [], reason: `the command's -p is not a package of the dependency graph at ${meta.workspace_root}, so every workspace member is held` };
   }
   const here = members.filter((m) => holdsCwd(m, cwd)).sort((a, b) => manifestDir(b).length - manifestDir(a).length)[0];
   if (here) return { picked: [here], reason: '' };

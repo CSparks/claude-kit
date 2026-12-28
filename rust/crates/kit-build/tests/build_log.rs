@@ -129,8 +129,14 @@ fn a_projects_alias_shows_its_name_and_a_count_in_both_runners() {
     let game = at.game();
     at.write("game/.cargo/config.toml", "[alias]\nxtask = \"run -p game --\"\nunit = \"test --lib --\"\nr = \"run -p game --\"\n");
     for args in [["xtask", "-p", SECRET], ["unit", "--skip", SECRET], ["r", "-p", SECRET]] {
-        at.rust(&game, &args).output().unwrap();
+        let blocker = at.hold("other", 1, &at.path("game/target"));
+        let mut run = at.rust(&game, &args).stderr(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+        until("the build queues", || at.tickets().len() == 1);
+        assert!(!records(&at).contains(SECRET), "a ticket holds a secret");
+        std::fs::remove_file(blocker).unwrap();
+        run.wait().unwrap();
     }
+    assert!(!at.log().iter().any(|line| line.to_string().contains(SECRET)), "the log holds a secret");
     let commands: Vec<Value> = at.log().iter().filter(|line| line["event"] == "start").map(|line| line["command"].clone()).collect();
     assert_eq!(commands, ["cargo xtask <2 words>", "cargo unit <2 words>", "cargo r <2 words>"]);
     let script = "const { namedSub, shownArgs } = await import('./scripts/broker/build-classify.mjs');
@@ -138,7 +144,39 @@ const [cwd, secret] = process.argv.slice(1);
 const show = (...args) => shownArgs(args, namedSub('cargo', args, cwd));
 console.log([show('xtask', '-p', secret), show('unit', '--skip', secret), show('r', '-p', secret), show('t', '--lib', 'one')].join('|'));";
     let ran = std::process::Command::new("node").args(["--input-type=module", "-e", script, &game, SECRET]).current_dir(support::kit_root()).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "xtask <2 words>|unit <2 words>|r <2 words>|t --lib one");
+    let shown = String::from_utf8_lossy(&ran.stdout).into_owned();
+    assert!(!shown.contains(SECRET), "the Node rule shows a secret");
+    assert_eq!(shown.trim(), "xtask <2 words>|unit <2 words>|r <2 words>|t --lib one");
+}
+
+#[test]
+fn no_record_of_the_node_runner_holds_a_secret() {
+    let at = Fixture::new("node-secret", 4);
+    let game = at.game();
+    at.write("game/.cargo/config.toml", "[alias]\nxtask = \"run -p game --\"\n");
+    let config = format!("registries.mine.token=\"{SECRET}\"");
+    let calls: [&[&str]; 3] = [&["test", "--test", "aim", "--config", &config], &["xtask", "-p", SECRET], &["run", SECRET]];
+    let blocker = at.hold("other", 1, &at.path("game/target"));
+    let mut runs: Vec<_> = calls
+        .iter()
+        .enumerate()
+        .map(|(n, args)| {
+            let run = at.node(&game, args).env("CLAUDE_KIT_BUILD_RUNNER", "node").stderr(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+            until("the build queues", || at.tickets().len() > n);
+            run
+        })
+        .collect();
+    let mut kept = records(&at);
+    std::fs::remove_file(blocker).unwrap();
+    until("the builds end", || {
+        kept.push_str(&records(&at));
+        runs.iter_mut().all(|run| run.try_wait().unwrap().is_some())
+    });
+    assert!(kept.contains("\"targetDir\""), "the records were read");
+    // The field is named, never its value.
+    let field = kept.split(SECRET).next().and_then(|before| before.rsplit("\":").nth(1)).and_then(|before| before.rsplit('"').next());
+    assert!(!kept.contains(SECRET), "a ticket or hold record holds a secret, in the field {field:?}");
+    assert!(!at.log().iter().any(|line| line.to_string().contains(SECRET)), "the log holds a secret");
 }
 
 /// Queues a build and puts a file where the folder of the edit windows is, so the queue cannot be read; for `away_ms`, or

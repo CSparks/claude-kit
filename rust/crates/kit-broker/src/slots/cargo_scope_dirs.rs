@@ -107,16 +107,12 @@ fn roots<'a>(meta: &'a Value, picked: &Selection, cwd: &str) -> (Vec<&'a Value>,
     if !picked.names.is_empty() {
         let wanted: Vec<&str> = picked.names.iter().map(|n| spec_name(n)).collect();
         let found: Vec<&Value> = list(meta, "packages").iter().filter(|p| wanted.contains(&text(p, "name"))).collect();
-        let missing: Vec<&str> = wanted.iter().copied().filter(|n| !found.iter().any(|p| text(p, "name") == *n)).collect();
-        if missing.is_empty() {
+        if wanted.iter().all(|n| found.iter().any(|p| text(p, "name") == *n)) {
             return (found, String::new());
         }
-        let reason = format!(
-            "-p {} is not a package of the dependency graph at {}, so every workspace member is held",
-            missing.join(", "),
-            text(meta, "workspace_root")
-        );
-        return (Vec::new(), reason);
+        // The word is not repeated: behind an alias it is the program's own, and records keep this text.
+        let root = text(meta, "workspace_root");
+        return (Vec::new(), format!("the command's -p is not a package of the dependency graph at {root}, so every workspace member is held"));
     }
     let mut here: Vec<&Value> = all.iter().copied().filter(|m| holds_cwd(m, cwd)).collect();
     here.sort_by_key(|p| std::cmp::Reverse(manifest_dir(p).encode_utf16().count()));

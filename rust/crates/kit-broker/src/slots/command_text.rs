@@ -118,12 +118,11 @@ fn given_from(words: &[&str], at: usize, sub: &str) -> usize {
 /// there.
 fn shown(words: &[&str], sub: &str, is_split: bool) -> Vec<String> {
     let Some(at) = subcommand_at(words) else { return Vec::new() };
-    let from = match sub {
-        sub if FILTERED.contains(&sub) => words.len(),
-        sub if SHOWN.contains(&sub) => given_from(words, at, sub),
-        _ => at + 1,
+    let (own, given) = match sub {
+        sub if FILTERED.contains(&sub) => (words, &words[words.len()..]),
+        sub if SHOWN.contains(&sub) => words.split_at(given_from(words, at, sub)),
+        _ => words[at..].split_at(1),
     };
-    let (own, given) = words.split_at(from);
     let mut out = Vec::new();
     let mut is_value = false;
     for word in own {

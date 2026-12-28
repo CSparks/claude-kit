@@ -16,7 +16,7 @@ use kit_broker::slots::slot_write::{discard, write_record};
 use serde_json::{json, Map, Value};
 
 use crate::long_hold::report_long_hold;
-use crate::machine::{now_ms, Machine, Seen};
+use crate::machine::{now_ms, patiently, Machine, Seen};
 use crate::origin::started_by;
 use crate::round::{is_on_turn, needs_tidying, round_of, tidy, Round};
 use crate::share;
@@ -229,13 +229,13 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             out.was_left = true;
             ticket.stands_alone()?;
         }
-        let window = gate.window(seen.now_ms, machine.place())?;
+        let window = patiently(|| gate.window(seen.now_ms, machine.place()))?;
         if let Some(window) = &window {
             if out.edits.is_empty() {
                 waiting.parked(window);
             }
             out.waits_for(window);
-        } else if parked_on(&ticket.named(), seen.now_ms, machine.place())? {
+        } else if patiently(|| parked_on(&ticket.named(), seen.now_ms, machine.place()))? {
             // The edit still stands, so the wait for it reached its limit and this build is in line again.
             ticket.record.insert("waitedOut".into(), true.into());
             ticket.write()?;
@@ -258,7 +258,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
                 turn = None;
                 // An edit opens its window, then reads the holds; a build writes its hold, then reads the windows. One of the
                 // two always sees the other.
-                if gate.window(now_ms(), machine.place())?.is_none() {
+                if patiently(|| gate.window(now_ms(), machine.place()))?.is_none() {
                     out.slot = Some(slot);
                     return Ok(out);
                 }

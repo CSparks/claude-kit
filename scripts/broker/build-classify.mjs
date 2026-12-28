@@ -113,7 +113,7 @@ export function shownArgs(args, sub) {
   const known = FILTERED.has(sub) ? args.length : givenFrom(args, at, sub);
   const from = FILTERED.has(sub) || SHOWN.has(sub) ? known : at + 1;
   let isValue = false;
-  const own = args.slice(0, from).map((arg) => {
+  const own = args.slice(from === at + 1 && !SHOWN.has(sub) && !FILTERED.has(sub) ? at : 0, from).map((arg) => {
     if (isValue) { isValue = false; return MASK; }
     isValue = arg.startsWith('-') && !/[=:]/.test(arg) && namesASecret(arg);
     return masked(arg);

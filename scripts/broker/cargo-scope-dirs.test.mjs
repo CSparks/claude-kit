@@ -160,7 +160,8 @@ test('KIT-T1147: a -p name outside the graph holds every member and says so; unr
   const root = twoWorkspaces();
   const unknown = compiledScope(['test', '-p', 'nope'], root);
   assert.ok(covers(unknown.scope, join(root, 'app/src/lib.rs')) && covers(unknown.scope, join(root, 'inner/y/src/lib.rs')), 'fail closed: every member and its dependencies');
-  assert.match(unknown.reason, /-p nope is not a package of the dependency graph/);
+  assert.match(unknown.reason, /the command's -p is not a package of the dependency graph/);
+  assert.doesNotMatch(unknown.reason, /nope/, 'a record keeps this text, and behind an alias the word is the program\'s own');
   const broken = compiledScope(['test', '-p', 'x'], root, join(root, process.platform === 'win32' ? 'no-such-cargo.cmd' : 'no-such-cargo'));
   assert.deepEqual(lower(broken.scope), lower([root]));
   assert.match(broken.reason, /cargo metadata failed in/);

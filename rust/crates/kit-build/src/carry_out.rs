@@ -201,15 +201,16 @@ impl Granted<'_> {
                 self.seen.note(&said);
             }
         }
+        if is_interrupted() {
+            self.round = None;
+            eprintln!("{}", not_built("it was interrupted"));
+            return false;
+        }
         if matches!(&end, End::Exited(status) if status.success()) {
             return true;
         }
         self.round = None;
         if matches!(end, End::Stopped) {
-            return false;
-        }
-        if is_interrupted() {
-            eprintln!("{}", not_built("it was interrupted"));
             return false;
         }
         eprintln!("[build-round] the compile shared with the queued builds failed, so each compiles alone ({})", log.display());
