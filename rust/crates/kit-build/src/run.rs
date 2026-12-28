@@ -20,6 +20,7 @@ use crate::align::align_sources;
 use crate::carry_out::Granted;
 use crate::command::{config_jobs, is_quiet, requested_jobs, Judged};
 use crate::entry::{hand_over, Kit, EXIT_NOT_STARTED, EXIT_QUEUED, EXIT_REFUSED};
+use crate::job_pool::{JobPool, MAKEFLAGS_ENV};
 use crate::log::BuildLog;
 use crate::machine::{now_ms, Machine};
 use crate::priority::Level;
@@ -197,7 +198,10 @@ pub fn run_gated(build: &Build) -> i32 {
     let level = if machine.limits().game { Level::Lowest } else { Level::BelowNormal };
     let (cores, closed_ms) = (slot.granted, slot.taken_ms);
     let round = outcome.round.take();
-    let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default() };
+    // A build may grow up to what it asked for; an explicit width, a run and a jobserver of the caller's stay as they are.
+    let grows = requested_jobs(args).is_none() && !judged.runs && env.get(MAKEFLAGS_ENV).is_none() && machine.width() == Width::Scope;
+    let pool = grows.then(|| JobPool::new(cores, asked.min(machine.limits().budget))).flatten();
+    let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default(), pool };
     let mut goes_on = true;
     let mut more;
     if granted.round.is_none() {

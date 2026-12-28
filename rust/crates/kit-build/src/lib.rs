@@ -11,6 +11,7 @@ pub mod command;
 pub mod copy_runner;
 pub mod entry;
 pub mod fix_turn;
+pub mod job_pool;
 pub mod log;
 pub mod log_entries;
 pub mod log_reader;

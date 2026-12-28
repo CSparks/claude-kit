@@ -47,6 +47,7 @@ import { parkedOn } from './build-window-gate.mjs';
 import { markServed, mergeMode, mergeRequest, mergedCall, notServed, runMerged } from './merge-queued.mjs';
 import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
 import { missingDependencies } from './to-compile.mjs';
+import { buildsWait, openJobPool } from './job-pool.mjs';
 import { PHASE_POLL_MS, phaseWatch } from './build-phase.mjs';
 import { HELD_ENV, RUST_RUNNER, heldEnv } from './build-env.mjs';
 import { cargoConfigJobs } from './cargo-config-jobs.mjs';
@@ -189,7 +190,10 @@ async function runGated(real, tool, args, verdict, cwd) {
   alignSources(cwd, targetDir);
   const cores = slot.granted;
   if (requested > cores) process.stderr.write(`[build-budget] ${tool} asked for ${requested} cores, running on ${cores}\n`);
-  const env = deeper({ ...process.env, ...heldEnv(process.env, cores) });
+  // A build may grow up to what it asked for; an explicit width, a run and a jobserver of the caller's stay as they are.
+  const grows = tool === 'cargo' && requestedJobs(args) == null && !verdict.runs && !process.env.CARGO_MAKEFLAGS && widthMode() === 'scope';
+  const pool = grows ? await openJobPool({ cores, ceiling: Math.min(asked, limits().budget) }) : null;
+  const env = deeper({ ...process.env, ...heldEnv(process.env, cores), ...pool?.env });
   // A cargo test or cargo run on Windows starts the built binary as a copy, so its file is free for another writer's relink (KIT-T1677, KIT-T1709).
   const clamped = clampJobs(args, cores);
   const runArgs = tool === 'cargo' && COPY_RUNNER_SUBS.has(verdict.sub) ? withCopyRunner(clamped, { cwd, env }) : clamped;
@@ -203,6 +207,7 @@ async function runGated(real, tool, args, verdict, cwd) {
     const launch = (mergedArgs, to) => startAt(level, real, mergedArgs, { ...env, CARGO_TARGET_DIR: targetDir }, to);
     const stopped = await compileForQueued({ merge, targetDir, slot, targets, launch, full: () => space.poll() });
     if (stopped) {
+      pool?.close();
       slot.release();
       process.stderr.write(`${notBuiltLine(stopped)}\n`);
       return EXIT_NOT_STARTED;
@@ -211,7 +216,7 @@ async function runGated(real, tool, args, verdict, cwd) {
   if (restores) env[PROGRAM_PRIORITY_ENV] = String(getPriority());
   const stdio = ['inherit', 'inherit', verdict.runs || verdict.tests ? 'pipe' : 'inherit'];
   const child = lateOnly ? start(real, runArgs, env, stdio) : startAt(level, real, runArgs, env, stdio);
-  if (!child) { slot.release(); return EXIT_NOT_STARTED; }
+  if (!child) { pool?.close(); slot.release(); return EXIT_NOT_STARTED; }
   if (lateOnly) reprioritise(child.pid, level);
   let building = true;
   if (verdict.runs) forwardUntilProgram(child, () => { building = false; slot.release(); });
@@ -225,7 +230,11 @@ async function runGated(real, tool, args, verdict, cwd) {
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
   // A hold grows in the turn to take cores, which lasts until its record says so.
   const turn = grantTurn();
-  const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: () => (turn.take(0) ? freeCores() : 0) });
+  const resize = (width) => {
+    process.stderr.write(`[build-budget] now running on ${width} cores${width === cores ? ': another build waits for cores' : ''}\n`);
+    pool.resize(width);
+  };
+  const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: () => (turn.take(0) ? freeCores() : 0), stretch: pool && { ceiling: Math.min(asked, limits().budget), waiting: buildsWait, resize } });
   const watching = setInterval(() => {
     phase.poll();
     turn.release();
@@ -233,8 +242,8 @@ async function runGated(real, tool, args, verdict, cwd) {
     if (full) { process.stderr.write(`${notBuiltLine(full)}\n`); building = false; killTree(child.pid); }
   }, PHASE_POLL_MS);
   return new Promise((done) => {
-    child.on('exit', (code, signal) => { clearInterval(watching); slot.release(); storage.afterBuild(output); done(code ?? (signal ? 1 : 0)); });
-    child.on('error', () => { clearInterval(watching); slot.release(); done(EXIT_NOT_STARTED); });
+    child.on('exit', (code, signal) => { clearInterval(watching); pool?.close(); slot.release(); storage.afterBuild(output); done(code ?? (signal ? 1 : 0)); });
+    child.on('error', () => { clearInterval(watching); pool?.close(); slot.release(); done(EXIT_NOT_STARTED); });
   });
 }
 

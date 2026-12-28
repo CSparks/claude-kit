@@ -15,7 +15,7 @@ use kit_broker::slots::command_text::command_text;
 
 use crate::child::{exit_code, start, Output};
 use crate::command::{judge, Judged};
-use crate::{log, log_reader};
+use crate::{job_pool, log, log_reader};
 use crate::run::{run_gated, Build};
 use crate::waiting::not_built;
 
@@ -97,6 +97,9 @@ pub fn main(mut args: Vec<String>) -> i32 {
     let env = Env::from_process();
     if args.first().is_some_and(|word| word == "log") {
         return log_reader::main(&args[1..], &env);
+    }
+    if args.first().is_some_and(|word| word == "pool") {
+        return job_pool::serve(&args[1..]);
     }
     let cwd = std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
     if kit.root.is_empty() {

@@ -72,6 +72,12 @@ impl Charge {
         Charge { granted, now: granted, samples: Vec::new() }
     }
 
+    /// Cores the grant gains are charged at once; those it loses leave the charge with it.
+    fn resize(&mut self, granted: i64) {
+        self.now = (self.now + (granted - self.granted).max(0)).min(granted);
+        self.granted = granted;
+    }
+
     fn within(&self, cores: f64) -> i64 {
         let floor = self.granted.min(COMPILE_MIN_CORES.max((self.granted as f64 * FANOUT_SHARE).ceil() as i64));
         (cores.ceil() as i64).max(floor).min(self.granted)
@@ -95,8 +101,29 @@ impl Charge {
     }
 }
 
+/// How wide a build that can grow goes next. One that keeps all its cores busy takes the free ones up to `ceiling`;
+/// while another build waits for cores it goes back to `base`, what it was granted.
+#[derive(Clone, Copy)]
+pub struct Stretch {
+    pub base: i64,
+    pub ceiling: i64,
+}
+
+impl Stretch {
+    fn width(self, now: i64, busy: i64, waiting: bool, free: impl Fn() -> i64) -> i64 {
+        if waiting {
+            self.base
+        } else if busy >= now && now < self.ceiling {
+            self.ceiling.min(now + free().max(0))
+        } else {
+            now
+        }
+    }
+}
+
 /// Watches one build's processes and keeps its hold's charge.
 pub struct PhaseWatch {
+    stretch: Option<Stretch>,
     pid: u32,
     /// The command has a run phase: a helper between two compiler steps is no test.
     tests: bool,
@@ -110,17 +137,27 @@ pub struct PhaseWatch {
 
 impl PhaseWatch {
     pub fn new(pid: u32, tests: bool, follows_use: bool, granted: i64) -> PhaseWatch {
-        PhaseWatch { pid, tests, follows_use, charge: Charge::new(granted), phase: "", quiet_since: None, before: None }
+        PhaseWatch { stretch: None, pid, tests, follows_use, charge: Charge::new(granted), phase: "", quiet_since: None, before: None }
     }
 
-    pub fn poll(&mut self, slot: &mut Slot, now_ms: i64, free: impl Fn() -> i64) {
+    pub fn stretching(mut self, stretch: Option<Stretch>) -> PhaseWatch {
+        self.stretch = stretch;
+        self
+    }
+
+    /// The cores the build may use now.
+    pub fn granted(&self) -> i64 {
+        self.charge.granted
+    }
+
+    pub fn poll(&mut self, slot: &mut Slot, now_ms: i64, free: impl Fn() -> i64, waiting: impl Fn() -> bool) {
         let Some(seen) = Reading::now(self.pid) else { return };
-        if let Some(patch) = self.sample(now_ms, seen, free) {
+        if let Some(patch) = self.sample(now_ms, seen, free, waiting) {
             slot.update(patch);
         }
     }
 
-    fn sample(&mut self, at: i64, seen: Reading, free: impl Fn() -> i64) -> Option<serde_json::Value> {
+    fn sample(&mut self, at: i64, seen: Reading, free: impl Fn() -> i64, waiting: impl Fn() -> bool) -> Option<serde_json::Value> {
         let cores = self.before.as_ref().filter(|(then, _)| at > *then).map_or(0.0, |(then, before)| seen.gain(before) as f64 / (at - then) as f64);
         let used: u64 = seen.cpu_ms.values().sum();
         let (compiling, testing, rustc) = (seen.compiling, seen.testing, seen.rustc);
@@ -131,8 +168,13 @@ impl PhaseWatch {
                 self.charge = Charge::new(self.charge.granted);
                 self.phase = "compiling";
             }
+            if let Some(stretch) = self.stretch {
+                let busy = rustc.max(cores.ceil() as i64);
+                let width = stretch.width(self.charge.granted, busy, waiting(), &free);
+                self.charge.resize(width);
+            }
             let jobs = if self.follows_use { self.charge.after(at, cores, rustc, free) } else { self.charge.granted };
-            return Some(json!({ "phase": "compiling", "rustc": rustc, "cpuMs": used, "cores": cores, "jobs": jobs }));
+            return Some(json!({ "phase": "compiling", "rustc": rustc, "cpuMs": used, "cores": cores, "jobs": jobs, "full": self.charge.granted }));
         }
         if !(testing && self.tests) || at - *self.quiet_since.get_or_insert(at) < SETTLE_MS {
             return None;
@@ -156,7 +198,7 @@ mod tests {
     fn a_compiling_build_is_charged_by_its_use_and_grows_only_into_free_cores() {
         let mut watch = PhaseWatch::new(1, true, true, 12);
         let mut jobs = |second: i64, cpu_s: u64, free: i64| {
-            let patch = watch.sample(second * 1000, reading(&["cargo.exe", "rustc.exe"], cpu_s * 1000), || free).unwrap();
+            let patch = watch.sample(second * 1000, reading(&["cargo.exe", "rustc.exe"], cpu_s * 1000), || free, || false).unwrap();
             patch["jobs"].as_i64().unwrap()
         };
         // Two cores used on average, so three with the margin.
@@ -167,11 +209,26 @@ mod tests {
     #[test]
     fn tests_are_a_phase_once_no_compiler_ran_for_a_while() {
         let mut watch = PhaseWatch::new(1, true, true, 12);
-        let mut phase = |second: i64, names: &[&str]| watch.sample(second * 1000, reading(names, 0), || 0).map(|patch| (patch["phase"].clone(), patch["jobs"].clone()));
+        let mut phase = |second: i64, names: &[&str]| watch.sample(second * 1000, reading(names, 0), || 0, || false).map(|patch| (patch["phase"].clone(), patch["jobs"].clone()));
         assert_eq!(phase(0, &["cargo.exe", "rustc.exe"]), Some((json!("compiling"), json!(12))));
         assert_eq!(phase(5, &["cargo.exe", "game-1.exe"]), None);
         assert_eq!(phase(15, &["cargo.exe", "game-1.exe"]), Some((json!("running"), json!(2))));
         assert_eq!(phase(20, &["cargo.exe", "link.exe"]), Some((json!("compiling"), json!(12))));
-        assert_eq!(PhaseWatch::new(1, false, true, 12).sample(60_000, reading(&["game-1.exe"], 0), || 0), None);
+        assert_eq!(PhaseWatch::new(1, false, true, 12).sample(60_000, reading(&["game-1.exe"], 0), || 0, || false), None);
+    }
+
+    #[test]
+    fn a_busy_build_takes_the_cores_nobody_wants_and_gives_them_back_to_a_waiter() {
+        let mut watch = PhaseWatch::new(1, true, true, 4).stretching(Some(Stretch { base: 4, ceiling: 14 }));
+        let mut full = |second: i64, compilers: usize, free: i64, waiting: bool| {
+            let names = vec!["rustc.exe"; compilers];
+            let patch = watch.sample(second * 1000, reading(&names, 0), || free, || waiting).unwrap();
+            (patch["full"].as_i64().unwrap(), patch["jobs"].as_i64().unwrap())
+        };
+        assert_eq!(full(0, 2, 10, false), (4, 4), "two of four busy");
+        assert_eq!(full(5, 4, 6, false), (10, 10), "all busy, six free");
+        assert_eq!(full(10, 10, 8, false), (14, 14), "never past what it asked for");
+        assert_eq!(full(15, 14, 0, true), (4, 4), "another build waits");
+        assert_eq!(full(20, 4, 10, true), (4, 4));
     }
 }

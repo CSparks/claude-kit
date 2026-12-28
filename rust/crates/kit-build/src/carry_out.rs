@@ -19,10 +19,11 @@ use crate::child::{exit_code, is_interrupted, start, Output};
 use crate::command::{clamp_jobs, is_quiet};
 use crate::copy_runner::with_copy_runner;
 use crate::entry::{deeper, EXIT_NOT_STARTED, HELD_ENV};
+use crate::job_pool::{JobPool, MAKEFLAGS_ENV};
 use crate::log::Seen;
 use crate::machine::{now_ms, Machine};
 use crate::output_watch::{read_line, watch, Said};
-use crate::phase::{PhaseWatch, POLL_MS};
+use crate::phase::{PhaseWatch, Stretch, POLL_MS};
 use crate::priority::{own_number, Level};
 use crate::round::{needs_tidying, tidy, Round};
 use crate::run::{number_in, Build};
@@ -80,9 +81,19 @@ pub struct Granted<'a> {
     pub slot: Slot,
     pub round: Option<Round>,
     pub seen: Seen,
+    /// The job tokens of a build that may grow past its grant.
+    pub pool: Option<JobPool>,
 }
 
 impl Granted<'_> {
+    /// `env` with the pool named, so cargo takes its width from it.
+    fn pooled(&self, mut env: Env) -> Env {
+        if let Some(pool) = &self.pool {
+            env.set(MAKEFLAGS_ENV, &pool.makeflags());
+        }
+        env
+    }
+
     /// This build's cargo has read the sources: its round goes on, and without one its sources are open.
     fn pass(&mut self) {
         if self.seen.passed.is_some() {
@@ -123,7 +134,9 @@ impl Granted<'_> {
         // A quiet cargo does not say when they start.
         tree.ends_with_this_process(!self.seen.blind);
         let mut said = child.stderr.take().map(|errors| watch(errors, std::io::stderr()));
-        let mut phase = PhaseWatch::new(child.id(), tests, self.machine.width() == Width::Scope, self.slot.granted);
+        let stretch = self.pool.as_ref().map(|pool| Stretch { base: self.slot.granted, ceiling: pool.ceiling() });
+        let width = self.pool.as_ref().map_or(self.slot.granted, JobPool::cores);
+        let mut phase = PhaseWatch::new(child.id(), tests, self.machine.width() == Width::Scope, width).stretching(stretch);
         let mut polled = Instant::now();
         let mut stopped = false;
         let status = loop {
@@ -149,11 +162,20 @@ impl Granted<'_> {
             // A hold grows in the turn to take cores, which lasts until its record says so.
             let take_turn = || GrantTurn::take(&machine.dir, Duration::ZERO).ok().flatten();
             let turn = RefCell::new(None);
-            phase.poll(&mut self.slot, now_ms(), || {
-                *turn.borrow_mut() = take_turn();
+            let free = || {
+                if turn.borrow().is_none() {
+                    *turn.borrow_mut() = take_turn();
+                }
                 if turn.borrow().is_some() { machine.free_cores() } else { 0 }
-            });
+            };
+            let waiting = || machine.look().is_ok_and(|seen| seen.tickets.iter().any(|ticket| !seen.is_idle(ticket, "")));
+            phase.poll(&mut self.slot, now_ms(), free, waiting);
             drop(turn);
+            if let Some(pool) = self.pool.as_mut().filter(|pool| pool.cores() != phase.granted()) {
+                let waits = if phase.granted() < pool.cores() { ": another build waits for cores" } else { "" };
+                eprintln!("[build-budget] now running on {} cores{waits}", phase.granted());
+                pool.resize(phase.granted());
+            }
             if self.round.is_some() && machine.holds().is_ok_and(|holds| needs_tidying(&holds, now_ms())) {
                 let turn = take_turn();
                 if let Some(seen) = turn.as_ref().and_then(|_| machine.look().ok()) {
@@ -188,7 +210,7 @@ impl Granted<'_> {
     pub fn compile_round(&mut self, call: &[String]) -> bool {
         let log = Path::new(self.target_dir).join("broker").join("merged-build.log");
         let file = std::fs::create_dir_all(log.parent().unwrap_or(Path::new("."))).and_then(|()| std::fs::File::create(&log));
-        let mut env = held_env(self.build.env, self.slot.granted);
+        let mut env = self.pooled(held_env(self.build.env, self.slot.granted));
         env.set("CARGO_TARGET_DIR", self.target_dir);
         self.seen.compile_start = Some(now_ms());
         let others = self.round.as_ref().map_or(0, |round| round.size - 1);
@@ -220,7 +242,7 @@ impl Granted<'_> {
     /// Runs the command as written and answers with its exit code.
     pub fn run_own(&mut self) -> i32 {
         let Build { args, cwd, env, judged, kit, real } = *self.build;
-        let mut env = held_env(env, self.slot.granted);
+        let mut env = self.pooled(held_env(env, self.slot.granted));
         let clamped = clamp_jobs(args, self.slot.granted);
         let copied = with_copy_runner(&clamped, &judged.sub, cwd, &env, kit);
         if judged.runs && copied.is_some() {

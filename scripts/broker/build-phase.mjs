@@ -8,8 +8,9 @@
 // grant). Every poll also writes the phase,
 // the live compiler count and the CPU the tree used into the hold, which `builds` prints.
 //
-//   phaseWatch({ slot, pid, tests?, list?, now?, pollMs?, settleMs?, shrinkCompile?, room? }) -> { poll() }
+//   phaseWatch({ slot, pid, tests?, list?, now?, pollMs?, settleMs?, shrinkCompile?, room?, stretch? }) -> { poll() }
 //     room() -> cores of the budget not charged to any hold (growth is bounded by it)
+//     stretch { ceiling, waiting(), resize(cores) } lets a compile grow past its grant (widthWhileRunning)
 //     slot: an acquired slot (update(patch), granted); pid: the build's root process. poll() is cheap between samples and
 //     never throws: a failed sample is written to stderr once.
 //     tests: the command has a run phase (classify().tests). A build with none (build, check, clippy, doc) never enters the
@@ -54,7 +55,7 @@ export const compileFloor = (granted) => Math.min(granted, Math.max(COMPILE_MIN_
  * that; when the compiler count or the current use passes the charge, it grows, but only by the cores that are free.
  */
 export function compileWatch({ granted, room, now }) {
-  const floor = compileFloor(granted);
+  let floor = compileFloor(granted);
   let charge = granted;
   let samples = [];
   const clamp = (n) => Math.min(granted, Math.max(floor, Math.ceil(n)));
@@ -64,6 +65,12 @@ export function compileWatch({ granted, room, now }) {
     return { span, mean: span > 0 ? area / span : 0 };
   };
   return {
+    // Cores the grant gains are charged at once; those it loses leave the charge with it.
+    resize(next) {
+      charge = Math.min(next, charge + Math.max(0, next - granted));
+      granted = next;
+      floor = compileFloor(next);
+    },
     reset() { charge = granted; samples = []; },
     charge(cores, at = now(), rustc = 0) {
       samples = [...samples.filter((s) => at - s.at <= WINDOW_MS), { at, cores }];
@@ -76,10 +83,28 @@ export function compileWatch({ granted, room, now }) {
   };
 }
 
-export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now = Date.now, pollMs = PHASE_POLL_MS, settleMs = SETTLE_MS, shrinkCompile = widthMode() === 'scope', room = () => Infinity }) {
+/**
+ * How wide a build that can grow goes next. One that keeps all its cores busy takes the free ones up to `ceiling`; while
+ * another build waits for cores it goes back to `base`, what it was granted.
+ */
+export function widthWhileRunning({ width, base, ceiling, busy, waiting, room }) {
+  if (waiting) return base;
+  return busy >= width && width < ceiling ? Math.min(ceiling, width + Math.max(0, room())) : width;
+}
+
+export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now = Date.now, pollMs = PHASE_POLL_MS, settleMs = SETTLE_MS, shrinkCompile = widthMode() === 'scope', room = () => Infinity, stretch = null }) {
   let next = 0;
   let quietSince = null;
-  let compile = compileWatch({ granted: slot.granted, room, now });
+  let width = slot.granted;
+  let compile = compileWatch({ granted: width, room, now });
+  // `stretch` is { ceiling, waiting(), resize(cores) }, for a build whose job tokens the runner holds.
+  function widen(busy) {
+    const wider = widthWhileRunning({ width, base: slot.granted, ceiling: stretch.ceiling, busy, waiting: stretch.waiting(), room });
+    if (wider === width) return;
+    width = wider;
+    compile.resize(width);
+    stretch.resize(width);
+  }
   let phase = '';
   let before = new Map();
   let beforeAt = 0;
@@ -98,11 +123,12 @@ export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now 
       quietSince = null;
       if (phase !== 'compiling') compile.reset();
       phase = 'compiling';
-      const jobs = shrinkCompile ? compile.charge(cores, at, seen.rustc) : slot.granted;
-      slot.update({ phase: 'compiling', rustc: seen.rustc, cpuMs: seen.cpuMs, cores, jobs });
+      if (stretch) widen(Math.max(seen.rustc, Math.ceil(cores)));
+      const jobs = shrinkCompile ? compile.charge(cores, at, seen.rustc) : width;
+      slot.update({ phase: 'compiling', rustc: seen.rustc, cpuMs: seen.cpuMs, cores, jobs, ...(stretch ? { full: width } : {}) });
     } else if (seen.testing && tests) {
       quietSince ??= at;
-      if (at - quietSince >= settleMs) { phase = 'running'; slot.update({ phase: 'running', rustc: 0, cpuMs: seen.cpuMs, cores, jobs: chargeFor(cores, slot.granted) }); }
+      if (at - quietSince >= settleMs) { phase = 'running'; slot.update({ phase: 'running', rustc: 0, cpuMs: seen.cpuMs, cores, jobs: chargeFor(cores, width) }); }
     }
   }
   return {
