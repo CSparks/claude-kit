@@ -37,3 +37,4 @@ Closed for every spelling by 5eae8bba and 87bed244 (published): the store verbs 
 - [2026-12-28 19:40] (landed) 1f6d0476 A file read through '<' is no command, so a verb that takes its text that way is still that verb (implements KIT-T2516)
 - [2026-12-28 19:42] (landed) 29e797ef Store: record the landing of the file-read fix (implements KIT-T2516)
 - [2026-12-28 20:54] (landed) 5eae8bba The store's verbs record what they write, so a shell call is judged by the file and not its spelling (implements KIT-T25
+- [2026-12-28 21:03] (landed) 42b24cce Store: record the store-write fix, written through the forms that were reported (implements KIT-T2518, KIT-T2516, KIT-T2

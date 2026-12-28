@@ -35,3 +35,4 @@ Fixed in 5eae8bba and 87bed244 (published): t, cap, rem, the view rebuild and th
 - [2026-12-28 20:35] (landed) 9786d802 Store: the build width landing and the store-write flag it met (implements KIT-T2517, KIT-T2518)
 - [2026-12-28 20:54] (landed) 5eae8bba The store's verbs record what they write, so a shell call is judged by the file and not its spelling (implements KIT-T25
 - [2026-12-28 21:00] (landed) 87bed244 A cut record line does not stop recording, and a record still being written is waited for (implements KIT-T2518)
+- [2026-12-28 21:03] (landed) 42b24cce Store: record the store-write fix, written through the forms that were reported (implements KIT-T2518, KIT-T2516, KIT-T2

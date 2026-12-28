@@ -37,3 +37,4 @@ The reading of the command is no longer what clears a verb's write: see KIT-T251
 - [2026-12-26 04:53] (landed) 6a73352c A kit verb run through a shell variable is still that verb (implements KIT-T2388)
 - [2026-12-26 05:00] (status) todo → review
 - [2026-12-28 20:54] (landed) 5eae8bba The store's verbs record what they write, so a shell call is judged by the file and not its spelling (implements KIT-T25
+- [2026-12-28 21:03] (landed) 42b24cce Store: record the store-write fix, written through the forms that were reported (implements KIT-T2518, KIT-T2516, KIT-T2
