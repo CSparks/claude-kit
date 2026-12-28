@@ -1,0 +1,73 @@
+---
+id: KIT-T2506
+title: Agents working on the same project coordinate builds: one shared build round, edits wait for it instead of being refused
+type: feature
+status: todo
+priority: medium
+milestone:
+labels: []
+links: []
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-28T02:48:11Z
+updated: 2026-12-28T02:48:11Z
+---
+
+## Description
+Chris 2026-12-27: "I think one thing we need to do is create a system that allows agents working on the same project to coordinate builds." and "I do not want file writes while there is a build running." By questionnaire the same evening he also signed moving the build runner from Node to Rust.
+
+PROPOSED SHAPE (not his ruling). One coordinator for each project folder, in Rust, inside the hook service that already runs. A build is a round:
+1. An agent asks for a build. Others that need one join the same round.
+2. The round waits for edits under way to land, then for a short quiet gap (the debounce), with a cap so it always starts.
+3. Writes close. One build runs for everyone in the round.
+4. An edit sent meanwhile waits and lands when the build ends. It is not refused.
+5. Each agent gets its own result. Writes open again before the next round.
+
+FACTS READ 2026-12-27
+- 1,077 of 1,621 refusals in 48 h were edits refused for another writer's running build (gate-strictness record).
+- hook-holder-beat refuses such an edit at once (rust/crates/hook-holder-beat/src/lib.rs, refusal()); nothing queues it. KIT-D167 item 4 chose "refused, never queued or waited".
+- The hook client waits up to 300 s for one service answer (hooks/service-module/client.js SERVICE_WAIT_MS). The limit of one check comes from kit_store::hook_limits; not read.
+- Queued builds of one package already share a compile, up to 4, but not --lib tests (KIT-T2463).
+- scripts/broker/build-run.mjs started 21 powershell and 9 tasklist programs in one 30 s sample.
+
+OPEN
+- A build longer than the wait limit: what the held edit does then.
+- KIT-D115 bars long agent waits; a held edit is one bounded wait.
+- Builds back to back must not starve the edits.
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Checked as possible duplicates and judged different work (--not-dup): KIT-T1856, KIT-T2449, KIT-T2443, KIT-T1996, KIT-T2463, KIT-T2339
+
+Chris 2026-12-27, right after the ruling: 'There is no reaosn multiple agents shouldn't be able to write and edit different files in a repo.' 'They should NOT try to run builds on top of each other.' Read with KIT-D240 this gives three rules: (1) agents on different files write freely while no build runs; (2) one build at a time in a project, shared by all who need one; (3) a write sent during a build waits and lands when it ends, never refused. The build runner's move to Rust was signed the same evening by questionnaire.
+
+Chris 2026-12-27: 'They should find ways to use the time between builds if they can, but they should run one sycnronized build or at least schedule a series of builds that are affected by other files. I don't know if I'm makign sense, but there absolutely needs to be a way to edit multiple files at once in the same repo and not step all over build dependencies.' Adds to the shape: (4) while a build runs an agent works on what that build does not compile: other crates, docs, reading, its next change; (5) builds that depend on each other's crates are one shared build or a series in dependency order. Slices: 1 an edit waits for the build instead of being refused; 2 the shared build round, in the Rust build runner; 3 agents are told at session start how to use it.
+
+Chris 2026-12-27: 'All of this needs LOGS. Because the next time this shit is a problem, I need receipts.' Each slice ships its part of the log. Slice 1: one line for each edit that waited or was refused (time, project, agent, file, holding build and who started it, how long, outcome, kit version). Slice 2: one line for each build (who asked, who shared it, queued, started, ended, result, kit version). One command prints both for a project and a time span. Today's only record, gate-strictness.jsonl, keeps the last 5000 events, cuts each line at 200 characters and holds no wait times.
+
+Slice 1 landed 2731b364 (not published). An edit held by another writer's build waits up to 105 s and lands when the file is free; a build queued before it gets 5 s to take the file first; log in claude-kit-state/build-log/<day>.jsonl (kind edit). Tests: hook-holder-beat wait 12, batch_over 2, port 4, refusal_budget 1, standing_claim_budget 3; kit-broker 14 by name; hook-service whole_events 4, load 1, excess 8. Open: a stopped turn is not seen by the service (logs landed); a queued build blocked longer than 5 s can still start on top of an edit; the whole-event timing row still counts the wait; hook-file-rules broken_crates/messages.rs still says to run the builds --wait the refusal names; build_hold_message is now unused outside its test.
+
+2026-12-27, Claude's choices after the plan (KIT-N030), all reversible, none a ruling of Chris: (1) The plan's first step was new Node code in the runner. Dropped: he signed the runner's move to Rust, so the shared round is built inside the Rust runner. The relief comes later for it. (2) A held edit may wait up to 240 s instead of 105 s; CLAUDE_KIT_EDIT_WAIT_S turns it back. (3) The runner is switched per project; default Node until reviewed. Read in source: when a layer above the edit check runs out of time (client.js 300 s, module.js) the edit is refused, never let through. Still open for Chris from the plan: shell commands that rewrite sources during a build (git pull, cargo fmt), and builds he starts by hand.
+
+Landing 3 and the Rust part of Landing 1: 1b202b4e, pushed, not published. Edit check limit 255 s (EDIT_LIMIT_MS), wait 240 s, drain 270 s, LONG_LIMIT_MS and IN_FLIGHT_S unchanged; POST /cancel/<tool_use_id> ends a stopped edit's wait (outcome stopped); a hold with a round field gets neither exception. Tests: hook-holder-beat wait 18 passed, hook-service swap 9 passed, service-module.test.mjs 48 passed, limits and parity 2 passed. Engine probe (claude plugin test, 2.1.358): a call held 20 s was answered; 255 s and the stop signal in a live session are not verified. The round record needs label, cwd and by besides the planned fields, or the refusal and the log line show undefined or null. Gaps: a stop is not heard by an event judged by hook-service --answer, nor from Codex.
+
+2026-12-28 04:15Z, live check of 2731b364 in a throwaway crate: a real Edit met another writer's 50 s build, waited 50278 ms, landed after the build's end, start and end line in build-log/2026-12-28.jsonl. 1b202b4e reviewed by the coordinator, no defect found; its publish was refused because the runner agent's uncommitted program list names kit-build. Still to check once it is live: a wait past 105 s and a stopped one (midbuild-crate in the scratchpad, build.rs sleeps 140 s).
+
+2026-12-28, live checks of 59524fbb (240 s wait) in the throwaway crate. FOUND: an edit landed inside a running build. Build asked 04:21:38.454Z, hold written 04:21:40.372Z, edit landed 04:21:41.327Z: admitted before the hold, landed after it; the start check skips edits begun after the build asked. Sent to the Rust runner agent; the Node runner keeps this gap until a project is switched. Second edit, sent while the hold stood: result in build-log/2026-12-28.jsonl.
+
+2026-12-28 04:22:15Z: the second live edit also landed inside the running build (hold written 04:21:40.372Z), unlogged. Cause read in source: rust/crates/hook-holder-beat/src/batch_continue.rs lets a writer continue for 120 s after an earlier edit of the crate. No ruling found for it; KIT-D240 forbids it. The edit-wait agent removes this and the other exceptions (own broken crate, the build's own writer, a session against its own agents) and logs any pass under a hold. The live check of a wait past 105 s is still owed after that.
+
+537f2a1c: the write guard (rust/crates/hook-holder-beat) holds an edit of any file a running build compiles, whoever started the build (KIT-D240). Removed: the pass for the rest of a landed batch, the pass for a repair of the writer's own broken crate, the pass for the writer's own and its session's build. A pass beside a build leaves one log line with its reason. Tests: hook-holder-beat running_build 9 passed (7 red before), wait 15 passed; batch_over 2, port 4, refusal_budget 1, standing_claim_budget 3. Open: an edit that passes the guard opens no edit window unless its writer already has one (write_window.rs with_own returns None), so a build that starts between the guard's pass and the write still gets the edit; builds the broker starts itself carry no scope and hold no file.
+
+2026-12-28 04:39Z, live check of 537f2a1c passed: with an edit of the crate landed just before (the old exception's case), an edit sent into another writer's 140 s build waited 131679 ms, past the old 105 s cap, and landed 1 s after the build's end; start and end line in the build log. Still owed: a stopped turn live; the start gap (runner agent, admitted marks); the Rust runner's review and its switch for MarbleQuest.
+
+## History
+- [2026-12-28 02:48] (created) feature — Agents working on the same project coordinate builds: one shared build round, edits wait for it instead of being refused
+- [2026-12-28 03:20] (landed) 2731b364 An edit held by another writer's build waits in the gate, and every wait is logged (implements KIT-T2506)
