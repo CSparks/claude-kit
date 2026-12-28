@@ -80,6 +80,13 @@ impl Fixture {
         run
     }
 
+    /// The reader of the build log.
+    pub fn reader(&self, args: &[&str]) -> Command {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_kit-build"));
+        run.arg("log").args(args).env_clear().envs(self.env.iter());
+        run
+    }
+
     /// The Node runner, which reads from the budget file whether to carry the call out itself.
     pub fn node(&self, cwd: &str, args: &[&str]) -> Command {
         let mut run = Command::new("node");

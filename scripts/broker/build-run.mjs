@@ -47,7 +47,7 @@ import { parkedOn } from './build-window-gate.mjs';
 import { markServed, mergeMode, mergeRequest, mergedCall, notServed, runMerged } from './merge-queued.mjs';
 import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
 import { PHASE_POLL_MS, phaseWatch } from './build-phase.mjs';
-import { HELD_ENV, heldEnv } from './build-env.mjs';
+import { HELD_ENV, RUST_RUNNER, heldEnv } from './build-env.mjs';
 import { cargoConfigJobs } from './cargo-config-jobs.mjs';
 import { clampJobs, requestedJobs } from './jobs-flags.mjs';
 import { compiledScope } from './cargo-scope-dirs.mjs';
@@ -68,7 +68,6 @@ const DEFAULT_MAX_WAIT_S = 280;
 const LABEL_CHARS = 100;
 const SHIM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'build-shims');
 const KIT_ROOT = resolve(SHIM_DIR, '..', '..');
-const RUST_RUNNER = process.env.CLAUDE_KIT_BUILD_PROGRAM || join(KIT_ROOT, 'bin', process.platform === 'win32' ? 'kit-build.exe' : 'kit-build');
 const PROGRAM_STARTED = /^\s*Running `/;
 // The hold phases the write guard reads (build-write-hold.mjs): `running` holds no sources.
 const TEST_RUNNING = 'running';

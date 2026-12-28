@@ -5,8 +5,12 @@
 //   heldEnv(env, cores)            HELD_ENV plus cappedEnv
 //   requestedCores(composed, jobs) the cores a composed command string asks for: its largest -j, else `jobs`
 //   fitCommand(composed, cores)    the command string with every -j above `cores` cut to it
+//   RUST_RUNNER                    the published build runner (rust/crates/kit-build), which also reads the build log
 
+import { fileURLToPath } from 'node:url';
 import { clampJobs, requestedJobs } from './jobs-flags.mjs';
+
+export const RUST_RUNNER = process.env.CLAUDE_KIT_BUILD_PROGRAM || fileURLToPath(new URL(`../../bin/kit-build${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url));
 
 export const HELD_ENV = 'CLAUDE_KIT_BUILD_HELD';
 const THREAD_ENV = ['CARGO_BUILD_JOBS', 'RUST_TEST_THREADS', 'NEXTEST_TEST_THREADS'];

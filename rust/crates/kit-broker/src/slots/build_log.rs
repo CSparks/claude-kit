@@ -15,12 +15,19 @@ use super::iso_time::iso_string;
 
 pub const KEPT_DAYS: i64 = 30;
 pub const LOG_DIR: &str = "build-log";
-const MS_PER_DAY: i64 = 86_400_000;
-const SUFFIX: &str = ".jsonl";
+pub const MS_PER_DAY: i64 = 86_400_000;
+pub const SUFFIX: &str = ".jsonl";
 const DAY_CHARS: usize = 10;
 
-fn day(ms: i64) -> String {
+/// The name of the day `ms` falls on, which its file carries before `SUFFIX`.
+pub fn day(ms: i64) -> String {
     iso_string(ms).chars().take(DAY_CHARS).collect()
+}
+
+/// The folder of the day files, which may not be there yet.
+pub fn log_dir(env: &Env) -> Result<String, String> {
+    let state = reap_state::state_dir(env).map_err(|error| format!("the state folder: {error}"))?;
+    Ok(jspath::join(Style::native(), &[&state, LOG_DIR]))
 }
 
 /// Removes the day files before the oldest day kept. One that cannot be listed or removed stays for the next new day.
@@ -43,8 +50,7 @@ pub fn build_of(hold: &Value) -> Value {
 
 /// Appends `record` to the file of the day of `now_ms`, in one write, so lines of many writers never mix.
 pub fn append(env: &Env, now_ms: i64, record: Map<String, Value>) -> Result<(), String> {
-    let state = reap_state::state_dir(env).map_err(|error| format!("the state folder: {error}"))?;
-    let dir = jspath::join(Style::native(), &[&state, LOG_DIR]);
+    let dir = log_dir(env)?;
     fs::create_dir_all(&dir).map_err(|error| format!("{dir}: {error}"))?;
     let file = jspath::join(Style::native(), &[&dir, &format!("{}{SUFFIX}", day(now_ms))]);
     let starts_a_day = !fs::exists(&file).unwrap_or(true);

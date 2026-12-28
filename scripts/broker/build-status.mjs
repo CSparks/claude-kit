@@ -12,7 +12,8 @@
 // last edited by whom; `--broken` prints that section alone.
 // While a build holds or waits, it also names the programs outside the budget that use many cores (outside-load.mjs).
 // `--run "<command>"` runs a long command once in a process that outlives the agent's turn and `--result <id>` reads it (detached-run.mjs, KIT-T1283).
-// `--wait <file>` blocks once until no build compiles that file (build-wait.mjs, KIT-T1142): the wait a refused edit names.
+// `--wait <file>` blocks once until no build compiles that file (build-wait.mjs, KIT-T1142); an edit needs none, it waits by itself.
+// `--log [<project>] [--since 2h] [--failed]` reads the build log back (rust/crates/kit-build/src/log_reader.rs).
 // `--help` / `-h` prints every form (BUILDS_HELP, KIT-T1687).
 
 import { isMain } from '../is-main.mjs';
@@ -74,6 +75,12 @@ if (isMain(import.meta.url)) {
   if (process.argv.includes('--run') || process.argv.includes('--result')) {
     const { runCli } = await import('./detached-run.mjs');
     process.exit(await runCli(process.argv.slice(2)));
+  }
+  if (process.argv.includes('--log')) {
+    const [{ spawnSync }, { RUST_RUNNER }] = await Promise.all([import('node:child_process'), import('./build-env.mjs')]);
+    const read = spawnSync(RUST_RUNNER, ['log', ...process.argv.slice(2).filter((arg) => arg !== '--log')], { stdio: 'inherit' });
+    if (read.error) console.error(`builds --log: its reader did not start: ${read.error.message} (${RUST_RUNNER})`);
+    process.exit(read.status ?? 1);
   }
   if (process.argv.includes('--wait')) {
     const { runWait } = await import('./build-wait.mjs');

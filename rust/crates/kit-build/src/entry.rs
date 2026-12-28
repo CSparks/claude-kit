@@ -2,6 +2,8 @@
 //!
 //! A call that compiles nothing, or one made by a build that already holds cores, runs untouched. A compiling call this
 //! program does not carry out goes to the Node runner, with the reason in the build log.
+//!
+//! `kit-build log [<project>] [--since 2h] [--failed]` reads that log back; `builds --log` hands over to it.
 
 use std::path::Path;
 
@@ -13,7 +15,7 @@ use kit_broker::slots::command_text::command_text;
 
 use crate::child::{exit_code, start, Output};
 use crate::command::{judge, Judged};
-use crate::log;
+use crate::{log, log_reader};
 use crate::run::{run_gated, Build};
 use crate::waiting::not_built;
 
@@ -93,6 +95,9 @@ pub fn main(mut args: Vec<String>) -> i32 {
         if args.remove(0) == "--kit" { kit.root = value } else { kit.node = value }
     }
     let env = Env::from_process();
+    if args.first().is_some_and(|word| word == "log") {
+        return log_reader::main(&args[1..], &env);
+    }
     let cwd = std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
     if kit.root.is_empty() {
         kit.root = root_of_program();
@@ -101,7 +106,7 @@ pub fn main(mut args: Vec<String>) -> i32 {
         kit.node = shim_path::find_real("node", &env, None, &cwd).unwrap_or_default();
     }
     if args.first().map(String::as_str) != Some("cargo") {
-        eprintln!("usage: kit-build [--kit <root>] [--node <program>] cargo <args...>");
+        eprintln!("usage: kit-build [--kit <root>] [--node <program>] cargo <args...>, or kit-build log [<project>] [--since 2h] [--failed]");
         return EXIT_REFUSED;
     }
     let args = &args[1..];

@@ -17,11 +17,12 @@ fn cargo(at: &Fixture, cwd: &str, args: &[&str]) -> Command {
     run
 }
 
-/// The errors with the runner's own lines and every time taken out.
+/// The errors with the runner's own lines, every time, and cargo's word of another cargo on this machine taken out.
 fn said(output: &Output) -> String {
+    let is_own = |line: &&str| !line.starts_with("[build-") && !line.contains("Blocking waiting for file lock on package cache");
     let times = Regex::new(r"[0-9]+\.[0-9]+s|thread '[^']+' \([0-9]+\)").unwrap();
     let text = String::from_utf8_lossy(&output.stderr).into_owned();
-    times.replace_all(&text.lines().filter(|line| !line.starts_with("[build-")).collect::<Vec<_>>().join("\n"), "-").into_owned()
+    times.replace_all(&text.lines().filter(is_own).collect::<Vec<_>>().join("\n"), "-").into_owned()
 }
 
 fn printed(output: &Output) -> String {
