@@ -12,6 +12,11 @@ mod writes;
 
 pub use unowned::{may_have_unowned, unowned_notice};
 
+/// Reads the session's transcripts for the files they wrote, so a later event reads only what was added.
+pub fn read_ahead(transcript: &str) {
+    let _ = writes::session_writes(transcript);
+}
+
 use std::collections::BTreeMap;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};

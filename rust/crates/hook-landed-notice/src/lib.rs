@@ -12,6 +12,8 @@ use hook_reply_rules::announced_landings::unannounced;
 use hook_reply_rules::landed_commits::Commit;
 use hook_reply_rules::stop::{digest, field, session};
 use hook_reply_rules::turn_transcript::{is_system_notice, turn_start_of};
+use kit_base::jspath::Style;
+use kit_base::local_path::is_local;
 use serde_json::{json, Value};
 use tree_changes::turns_of;
 
@@ -23,6 +25,14 @@ const AGENT_WRITES_BUDGET: Budget = Budget { ms: 2_000, starts: 30 };
 const GIT_ANSWERS: &str = "landed-git";
 
 pub struct LandedNotice;
+
+/// Reads what the notice reads from the session's transcripts, into the caches of this process. Writes nothing.
+pub fn read_ahead(transcript: &str) {
+    if is_local(transcript, Style::native()) {
+        let _ = kit_store::transcript::read(transcript);
+        hook_framework_drift_stop::read_ahead(transcript);
+    }
+}
 
 impl Check for LandedNotice {
     fn name(&self) -> &'static str {
@@ -44,8 +54,8 @@ impl Check for LandedNotice {
             return Ok(Answer::pass());
         }
         let prompted = call.event() == Event::UserPromptSubmit;
-        let unowned = prompted.then(|| unowned_notice(call)).flatten();
-        let landed = self.landed(call, prompted);
+        let unowned = prompted.then(|| call.env.timed("landed.unowned", || unowned_notice(call))).flatten();
+        let landed = call.env.timed("landed.commits", || self.landed(call, prompted));
         let text: Vec<String> = [landed, unowned].into_iter().flatten().collect();
         if text.is_empty() {
             return Ok(Answer::pass());

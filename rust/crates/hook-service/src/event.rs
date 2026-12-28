@@ -11,6 +11,7 @@ use kit_shell::shell_cwd::command_cwd;
 use kit_shell::shell_segments::shell_of_tool;
 use serde_json::{json, Map, Value};
 
+use crate::ahead::Ahead;
 use crate::meter::Meter;
 use crate::session_env::session_env;
 
@@ -36,6 +37,7 @@ pub struct Host {
     pub machine: Env,
     pub kit_root: String,
     pub meter: Meter,
+    pub ahead: Ahead,
 }
 
 /// The directory a shell command acts in, "" for any other call (`useCommandDirectory` of hooks/lib/stdin.mjs).
@@ -83,7 +85,10 @@ pub fn answer(host: &Host, event_name: &str, body: &str) -> Reply {
         Ok(call) => call,
         Err(why) => return Reply::of(unread(event, &why)),
     };
-    match host.runner.answer(&call) {
+    let answered = host.runner.answer(&call);
+    // After the event, so a reading it starts does not compete with its checks.
+    host.ahead.saw(&call);
+    match answered {
         Ok(answered) => Reply::of(host.meter.note(&call, answered)),
         Err(NotAnswered::Unported(hooks)) => Reply::new(409, json!({ "unported": hooks })),
         Err(NotAnswered::Broken) => Reply::new(500, json!({ "error": "the hook core failed" })),

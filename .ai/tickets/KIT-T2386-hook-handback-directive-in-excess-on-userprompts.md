@@ -52,6 +52,8 @@ Handoff: per-part timing is published at 1d4e31b0; no live prompt had been recor
 
 First live reading with parts (2026-12-28, service of 1d4e31b0): 2 prompt lines, below the 5 asked for, so nothing was changed. Prompt 1 (first prompt of the new service): handback check 297 ms, of it looking whether the agent already saw its result 222 ms, the transcript search inside that 174 ms. Prompt 2: 69 ms, ticket lookups 31 ms, seen 24 ms. The wait for the database to catch up read 0 to 0.04 ms in all 9 lines with parts, so the earlier suspect has no support; too few prompts to rule it out.
 
+First-event cost: probe on the coordinator's real transcript, release build: reading the writes of the session and its agents 318 ms cold, 1.4 ms warm; transcript digest 133 ms cold (20 MB), 0.2 ms warm. The service now reads these and the hand-back search ahead on a background thread: at its start for sessions seen within the hour (live-sessions.json), else at a session's first event unless that is the prompt (which then reads for itself). Times of each reading in read-ahead.jsonl beside times.jsonl. It fills only caches checked against file time and size and runs no check. Parts landed.unowned and landed.commits added. Seen, not touched: capability-stale-notice took 88 and 216 ms on the two first prompts.
+
 ## The programs are named, and the cause is removed
 
 Live record of 2026-12-28 00:51:13Z, the first slow prompt with names (runtime 9b80a318): five of its seven programs were `git rev-parse --show-superproject-working-tree`, 117 to 495 ms each, one after another; the other two were the landed-commit questions of another check. The successor check's stop at 00:51:26Z started the same git over and over.
@@ -94,3 +96,4 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-28 22:36] (landed) cfb066f8 Store: landing lines of the hand-back hook and rulings check (implements KIT-T2386, KIT-T2503, KIT-T2510)
 - [2026-12-28 23:02] (landed) e70df8e3 The hook times tell which part of the hand-back check took how long (implements KIT-T2386, KIT-T2510)
 - [2026-12-28 23:04] (landed) d1c57a4c Note where the hand-back timing stands and how to read it (implements KIT-T2386)
+- [2026-12-28 23:09] (landed) edde1317 First live part timings of the hand-back check; file the routed-store fault (implements KIT-T2386, KIT-T2523)

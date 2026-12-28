@@ -6,6 +6,7 @@ use hook_dispatch_rules::live_roster::read_reconciled;
 use hook_reply_rules::stop::{field, session};
 use hook_session_rules::handback::{reconcile_handbacks, Options};
 use hook_session_rules::Host;
+use kit_base::Env;
 use kit_broker::slots::collapse_repeats::{collapse_repeats, MIN_RUN};
 use kit_store::frameworks::block_once::first_sighting;
 use kit_store::questions::bill_of_work::open_notice;
@@ -16,6 +17,16 @@ pub const CHECK: &dyn Check = &HandbackDirective;
 const CHECK_ID: &str = "successor";
 
 pub struct HandbackDirective;
+
+/// Does the searching the check does at this session's prompt and drops what it found: the answers stay in this process's
+/// caches, each held only while its transcript keeps its time and size. Acknowledges nothing and says nothing.
+pub fn read_ahead(root: &str, session: &str, env: &Env, kit_root: &str, now_ms: i64) {
+    let rows = read_agents(root, AGENT_ROSTER_TAIL, None);
+    let collapse = |lines: &[&str]| collapse_repeats(lines, MIN_RUN);
+    let options = Options { host: Host { env, kit_root }, now_ms, session_id: session, auto_ack: false, collapse: &collapse, ladder: None };
+    // A failure here is met and reported by the prompt's own reading.
+    let _ = reconcile_handbacks(root, &rows, &options);
+}
 
 impl Check for HandbackDirective {
     fn name(&self) -> &'static str {

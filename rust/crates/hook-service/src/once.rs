@@ -131,7 +131,7 @@ pub fn answer(root: &str, env: &Env) -> io::Result<()> {
     };
     // Its failures are not filed: a service that runs files them, and this process ends with the answer.
     let meter = Meter::filing_with(place.times(), |_, _| Vec::new());
-    let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.to_string(), meter };
+    let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.to_string(), meter, ahead: Default::default() };
     let payload = Payload::from_value(request["payload"].clone()).map_err(|error| io::Error::other(error.to_string()))?;
     let mut reply = event::answer(&host, payload.event().name(), &body);
     if reply.status != JUDGED {

@@ -99,6 +99,11 @@ impl Place {
         self.file(&format!("check-{}", std::process::id()))
     }
 
+    /// The folder the service's files are in.
+    pub fn dir(&self) -> &str {
+        &self.0
+    }
+
     /// The file of the hooks' times ([`crate::times`]).
     pub fn times(&self) -> String {
         self.file(TIMES)

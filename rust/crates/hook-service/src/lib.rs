@@ -14,6 +14,7 @@
 //! would have ended with, in the form of [`proof`]. Any other answer means nothing judged the event and the client starts
 //! one program with `--answer`. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
 
+pub mod ahead;
 pub mod client;
 pub mod codex;
 pub mod current;

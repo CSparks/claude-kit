@@ -8,9 +8,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use hook_core::Runner;
-use kit_base::{jspath, Env};
+use kit_base::{jspath, Clock, Env};
 use kit_store::hook_limits::EDIT_LIMIT_MS;
 
+use crate::ahead::Ahead;
 use crate::current::repair;
 use crate::event::Host;
 use crate::hooks::ported;
@@ -49,7 +50,8 @@ impl Service<'_> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let port = listener.local_addr()?.port();
         let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root: root.clone() };
-        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter: Meter::new(place.times()) };
+        let ahead = Ahead::on(place.dir(), &root, env);
+        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter: Meter::new(place.times()), ahead };
         let server = Server::new(host, lease.token.clone(), port);
         let accepting = Arc::clone(&server);
         thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(listener))?;
@@ -98,6 +100,7 @@ impl Service<'_> {
     /// Until the lifetime rules end it or another service has the lease.
     fn serve(&self) {
         let database = kit_cache_watch::start(self.env, &self.root);
+        self.server.host.ahead.start(Clock::system().now_ms);
         let (mut watch, mut looked) = (Watch::default(), Instant::now());
         let mut looks_without = 0;
         while !self.is_replaced(&mut looks_without) {
