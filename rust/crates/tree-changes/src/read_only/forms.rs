@@ -7,8 +7,8 @@ use kit_shell::git_subcommand::git_command;
 use regex::Regex;
 
 /// What one command may be given: single letters that stand alone, single letters that take a value, long options
-/// (one ending in `=` takes any value), letters whose value is only ever attached, and whether `-12` is a count. A
-/// value given as its own word never starts with `-`.
+/// (one ending in `=` takes any value), letters whose value is only ever attached, and whether `-12` is a count. No
+/// value starts with `-`.
 struct Options {
     alone: &'static str,
     valued: &'static str,
@@ -24,7 +24,6 @@ const WC: Options = Options { alone: "Lclmw", long: &["--bytes", "--chars", "--l
 const LS: Options = Options { alone: "1AFGRSXadghiloprstv", long: &["--all", "--almost-all", "--color", "--color=", "--sort=", "--time-style="], ..NONE };
 const PWD: Options = Options { alone: "LP", ..NONE };
 const CUT: Options = Options { alone: "ns", valued: "bcdf", long: &["--bytes=", "--characters=", "--complement", "--delimiter=", "--fields=", "--output-delimiter="], ..NONE };
-const UNIQ: Options = Options { alone: "cdiuz", valued: "fsw", long: &["--count"], ..NONE };
 const SORT: Options = Options {
     alone: "MVbcdfghinrsu",
     valued: "kt",
@@ -65,7 +64,12 @@ const GIT_HISTORY: Options = Options {
     ],
     count: true,
 };
-const GIT_STATUS: Options = Options { alone: "bs", attached: "u",long: &["--branch", "--ignored", "--porcelain", "--porcelain=v1", "--short", "--untracked-files="], ..NONE };
+const GIT_STATUS: Options = Options {
+    alone: "bs",
+    attached: "u",
+    long: &["--branch", "--ignored", "--porcelain", "--porcelain=v1", "--short", "--untracked-files="],
+    ..NONE
+};
 const GIT_REV_PARSE: Options = Options {
     alone: "q",
     long: &["--abbrev-ref", "--git-dir", "--is-inside-work-tree", "--quiet", "--short", "--short=", "--show-toplevel", "--verify"],
@@ -78,20 +82,11 @@ const GIT_LS_FILES: Options = Options {
 };
 const GIT_BLAME: Options = Options { alone: "lpsw", valued: "L", long: &["--porcelain"], ..NONE };
 
+/// The commands whose operands may be globs.
+const GLOBBING: &[(&str, &Options)] = &[("cat", &CAT), ("grep", &GREP), ("head", &ENDS), ("ls", &LS), ("rg", &RG), ("tail", &ENDS), ("wc", &WC)];
+
 const FIND_TAKES: &[&str] = &["-iname", "-ipath", "-maxdepth", "-mindepth", "-mmin", "-mtime", "-name", "-newer", "-newermt", "-path", "-size", "-type"];
 const FIND_ALONE: &[&str] = &["!", "-a", "-and", "-empty", "-not", "-o", "-or", "-print"];
-const BUILDS_ALONE: &[&str] = &["--failed", "--log"];
-const BUILDS_TAKES: &[&str] = &["--result", "--since", "--wait"];
-
-/// A PowerShell command, its switches and the parameters that take a value.
-type Cmdlet = (&'static str, &'static [&'static str], &'static [&'static str]);
-const CMDLETS: &[Cmdlet] = &[
-    ("get-content", &["-raw"], &["-encoding", "-head", "-literalpath", "-path", "-tail", "-totalcount"]),
-    ("get-childitem", &["-directory", "-file", "-force", "-name", "-recurse"], &["-depth", "-exclude", "-filter", "-include", "-literalpath", "-path"]),
-    ("select-string", &["-allmatches", "-casesensitive", "-list", "-notmatch", "-quiet", "-simplematch"], &["-context", "-literalpath", "-path", "-pattern"]),
-    ("select-object", &["-unique"], &["-expandproperty", "-first", "-last", "-property", "-skip"]),
-    ("measure-object", &["-average", "-character", "-line", "-maximum", "-minimum", "-sum", "-word"], &["-property"]),
-];
 
 /// Line ranges and line matches, printed.
 static SED_PRINTS: LazyLock<Regex> = LazyLock::new(|| {
@@ -103,6 +98,15 @@ static SED_PRINTS: LazyLock<Regex> = LazyLock::new(|| {
 /// Formats without `%n`, which writes a variable.
 static PRINTF_FORMAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:[^%]|%%|%-?[0-9.]*[sdq])*$").expect("a fixed pattern"));
 
+/// Nothing, or `--log` with a plain project name, `--since 2h` and `--failed`.
+static BUILDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:--log(?: [A-Za-z0-9_.][A-Za-z0-9_.-]*)?(?: --since [0-9]+[hmd]| --failed)*)?$").expect("a fixed pattern")
+});
+
+fn value_ok(value: &str) -> bool {
+    !value.starts_with('-')
+}
+
 /// The operands of `args`, None at an option `options` does not hold.
 fn operands<'a>(args: &'a [String], options: &Options) -> Option<Vec<&'a String>> {
     let (mut found, mut rest, mut ended) = (Vec::new(), args.iter(), false);
@@ -113,15 +117,19 @@ fn operands<'a>(args: &'a [String], options: &Options) -> Option<Vec<&'a String>
             ended = true;
         } else if arg.starts_with("--") {
             options.long.iter().any(|one| arg == one || (one.ends_with('=') && arg.starts_with(one))).then_some(())?;
+            arg.split_once('=').is_none_or(|(_, value)| value_ok(value)).then_some(())?;
         } else if !(options.count && arg[1..].chars().all(|c| c.is_ascii_digit())) {
             for (at, letter) in arg.char_indices().skip(1) {
+                let value = &arg[at + letter.len_utf8()..];
                 if options.valued.contains(letter) {
-                    if at + letter.len_utf8() == arg.len() {
-                        rest.next().filter(|value| !value.starts_with('-'))?;
+                    if value.is_empty() {
+                        rest.next().filter(|next| value_ok(next))?;
                     }
+                    value_ok(value).then_some(())?;
                     break;
                 }
                 if options.attached.contains(letter) {
+                    value_ok(value).then_some(())?;
                     break;
                 }
                 options.alone.contains(letter).then_some(())?;
@@ -155,8 +163,8 @@ fn sed_prints(args: &[String]) -> bool {
 fn find_lists(args: &[String]) -> bool {
     let mut rest = args.iter().skip_while(|arg| !arg.starts_with('-') && *arg != "!");
     while let Some(arg) = rest.next() {
-        let known = FIND_ALONE.contains(&arg.as_str()) || (FIND_TAKES.contains(&arg.as_str()) && rest.next().is_some());
-        if !known {
+        let valued = FIND_TAKES.contains(&arg.as_str()) && rest.next().is_some_and(|value| value_ok(value));
+        if !(valued || FIND_ALONE.contains(&arg.as_str())) {
             return false;
         }
     }
@@ -167,7 +175,7 @@ fn git_reads(args: &[String]) -> bool {
     let parsed = git_command(args);
     let Some(at) = args.len().checked_sub(parsed.args.len() + 1) else { return false };
     let globals = parsed.options.iter().all(|option| match option.flag.as_str() {
-        "-C" => !option.value.is_empty(),
+        "-C" => !option.value.is_empty() && value_ok(&option.value),
         "--no-pager" => option.value.is_empty(),
         _ => false,
     });
@@ -187,19 +195,21 @@ fn git_reads(args: &[String]) -> bool {
     }
 }
 
-fn builds_reads(args: &[String]) -> bool {
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
-        let known = if BUILDS_TAKES.contains(&arg.as_str()) { rest.next().is_some() } else { BUILDS_ALONE.contains(&arg.as_str()) || !arg.starts_with('-') };
-        if !known {
-            return false;
-        }
+/// True when every glob among `args` is an operand of a command that takes globs.
+fn globs_are_operands(name: &str, args: &[String], globbed: &[bool]) -> bool {
+    let mut globs = args.iter().zip(globbed).filter_map(|(arg, glob)| glob.then_some(arg)).peekable();
+    if globs.peek().is_none() {
+        return true;
     }
-    true
+    let found = GLOBBING.iter().find(|(known, _)| *known == name).and_then(|(_, options)| operands(args, options));
+    found.is_some_and(|found| globs.all(|glob| found.iter().any(|operand| std::ptr::eq(*operand, glob))))
 }
 
-/// A bash command that reads.
-pub fn bash_reads(name: &str, args: &[String]) -> bool {
+/// A command that reads; `globbed` says which of `args` the shell expands.
+pub fn reads(name: &str, args: &[String], globbed: &[bool]) -> bool {
+    if !globs_are_operands(name, args, globbed) {
+        return false;
+    }
     match name {
         "cat" => takes(args, &CAT),
         "head" | "tail" => takes(args, &ENDS),
@@ -208,35 +218,15 @@ pub fn bash_reads(name: &str, args: &[String]) -> bool {
         "pwd" => takes(args, &PWD),
         "echo" | "true" => true,
         // `-v` writes a variable.
-        "printf" => args.iter().find(|arg| *arg != "--").is_some_and(|format| !format.starts_with('-') && PRINTF_FORMAT.is_match(format)),
+        "printf" => args.iter().find(|arg| *arg != "--").is_some_and(|format| value_ok(format) && PRINTF_FORMAT.is_match(format)),
         "cut" => takes(args, &CUT),
-        "uniq" => operands(args, &UNIQ).is_some_and(|files| files.len() <= 1),
         "sort" => takes(args, &SORT),
         "grep" => takes(args, &GREP),
         "rg" => takes(args, &RG),
         "sed" => sed_prints(args),
         "find" => find_lists(args),
         "git" => git_reads(args),
-        "builds" => builds_reads(args),
+        "builds" => BUILDS.is_match(&args.join(" ")),
         _ => false,
     }
-}
-
-/// A PowerShell command that reads.
-pub fn powershell_reads(name: &str, args: &[String]) -> bool {
-    if name == "git" {
-        return git_reads(args);
-    }
-    let name = name.to_ascii_lowercase();
-    let Some((_, switches, valued)) = CMDLETS.iter().find(|(cmdlet, ..)| *cmdlet == name) else { return false };
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
-        if arg.starts_with('-') {
-            let flag = arg.to_ascii_lowercase();
-            if !(switches.contains(&flag.as_str()) || (valued.contains(&flag.as_str()) && rest.next().is_some())) {
-                return false;
-            }
-        }
-    }
-    true
 }

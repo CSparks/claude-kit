@@ -55,7 +55,7 @@ fn a_command_that_only_reads_runs_with_one_line() {
         "grep -n \"a \\\" b\" src/gate.rs",
         "sed -n '1,20p' src/gate.rs",
         "git log --oneline | head -3; head -n 5 src/judge.rs; git branch --show-current",
-        "D=src; grep -c fn \"$D/gate.rs\"",
+        "grep -c fn src/*.rs",
         "tail -n 3 src/gate.rs 2>/dev/null",
     ];
     for (at, command) in reads.iter().enumerate() {
@@ -113,8 +113,7 @@ fn a_command_that_writes_or_cannot_be_told_stays_refused() {
         "Select-String fn src/gate.rs; (gi a.rs).Delete()",
         "Select-String fn src/gate.rs; & $x",
     ];
-    noted(gate.ask("PowerShell", json!({ "command": "Select-String fn src/gate.rs" }), "ps"), "the read alone");
-    for command in ps {
+    for command in ps.into_iter().chain(["Select-String fn src/gate.rs"]) {
         let answer = gate.ask("PowerShell", json!({ "command": command }), "a");
         assert!(answer.is_refusal(), "{command}: {answer:?}");
     }

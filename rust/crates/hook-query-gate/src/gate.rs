@@ -64,7 +64,6 @@ fn note_line(rule: &str) -> &'static str {
         "one-file-search" => "Ran as asked. Next time the Read tool shows a file's lines, and `q code <text> --dir <file>` searches one.",
         "store-grep" => "Ran as asked. Next time `q show <id>` reads a work item, and `q fts <terms>` searches the store.",
         "registry-grep" => "Ran as asked. Next time `q code <text> --registry <crate-version>` searches a dependency.",
-        "search-shape" => "Ran as asked. Next time single-quote the pattern, or search with `q code <text>`.",
         _ => "Ran as asked. Next time `q code <text> --path <dir>` searches a folder.",
     }
 }
@@ -187,9 +186,6 @@ impl Gate<'_> {
             }
         }
         if let Some(found) = parts.ambiguity.as_ref().filter(|_| leads_search(&parts.text)) {
-            if self.runs_with_note() {
-                return Ok(self.note(FAULT_CHECK, &self.command));
-            }
             return Ok(Answer::refuse(format!(
                 "\nBLOCKED: a search command cannot be judged (retrieval gate). {AMBIGUOUS_MESSAGE}\n  Ambiguous span: {} at character {}, near \"{}\".\n  A single-quoted pattern is never ambiguous in either shell: grep -E 'test result|\"quoted\"|FAILED'.\n{}",
                 found.reason,

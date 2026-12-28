@@ -1,6 +1,8 @@
 //! The one build that may stand beside a read: plain cargo through the kit's own prefix.
 
-use super::lex::{Command, Join, Part};
+const WRITER: &str = "export CLAUDE_KIT_BUILD_WRITER='";
+const PATH: &str = "'; export PATH=\"";
+const SHIMS: &str = "/bin/build-shims:$PATH\";";
 
 const SUBCOMMANDS: &[&str] = &["build", "check", "clippy", "test"];
 const ALONE: &[&str] = &[
@@ -60,20 +62,10 @@ fn runtime(path: &str, kit_root: &str, home: &str) -> bool {
     published || (!kit_root.is_empty() && path == folder(kit_root))
 }
 
-/// The word after `export` of a command closed by `;`, None for any other command.
-fn exported(command: &Command) -> Option<&[Part]> {
-    let [export, word] = command.words.as_slice() else { return None };
-    (export.literal().as_deref() == Some("export") && command.after == Some(Join::Then)).then_some(&word.parts)
-}
-
-/// The two commands that put the build shims first on the path: the writer's name, then `PATH`.
-pub fn is_prefix(writer: &Command, path: &Command, kit_root: &str, home: &str) -> bool {
-    let named = matches!(exported(writer), Some([Part::Text(word)]) if word
-        .strip_prefix("CLAUDE_KIT_BUILD_WRITER=")
-        .is_some_and(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || "|_.-".contains(c))));
-    let shimmed = matches!(exported(path), Some([Part::Text(head), Part::Var { name, .. }]) if name == "PATH" && head
-        .strip_prefix("PATH=")
-        .and_then(|value| value.strip_suffix("/bin/build-shims:"))
-        .is_some_and(|root| runtime(root, kit_root, home)));
-    named && shimmed && matches!(writer.before, None | Some(Join::Then))
+/// What follows the two exports that put the build shims first on the path, compared as exact text.
+pub fn past_prefix<'a>(line: &'a str, kit_root: &str, home: &str) -> Option<&'a str> {
+    let (writer, rest) = line.strip_prefix(WRITER)?.split_once(PATH)?;
+    let (root, rest) = rest.split_once(SHIMS)?;
+    let named = writer.chars().all(|c| c.is_ascii_alphanumeric() || "|_.-".contains(c));
+    (named && runtime(root, kit_root, home)).then_some(rest)
 }
