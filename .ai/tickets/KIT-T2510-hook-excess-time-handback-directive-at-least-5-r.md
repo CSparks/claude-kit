@@ -1,0 +1,34 @@
+---
+id: KIT-T2510
+title: HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
+type: bug
+status: todo
+priority: high
+milestone:
+labels: [kit-bug]
+links: [KIT-T2386]
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-28T17:38:38Z
+updated: 2026-12-28T17:38:38Z
+---
+
+## Description
+HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget. Nothing could be filed automatically. Seen in a marblequest session 2026-12-28 on a PreToolUse Bash call. Root cause not yet known.
+
+kit-bug-shape: cap:bug:hook-excess-time-handback-directive-at-least-5-r:a181ffba
+first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Same cause as KIT-T2386 (the part it left open). The hook built the live-worker list and threw it away (live_roster_rows, then a second roster read); it now only reconciles and re-reads the roster when a verdict was written. Release probe on marblequest and road-generator data: old steps 45-53 ms warm, new 41-49 ms in one quiet run; the whole hook after the change measured 44-49 and 46-66 ms, then 51-69 ms in a later run, so it is NOT inside the 50 ms budget. The rest lies in shared crates, not edited: reconcile_handbacks (hook-session-rules/src/handback.rs:378) about 30 ms, inside it the ticket Notes reads (work_items, :295-302; 54 marblequest tickets read once = 12.9 ms) and the index of every agent transcript built again each event (kit-store/src/subagent_transcript.rs:129 all_transcripts, about 6 ms). The first pass of a process takes 150-470 ms. Filing failure: KIT-T2511. Live only after a runtime publish; not verified live.
+
+## History
+- [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.

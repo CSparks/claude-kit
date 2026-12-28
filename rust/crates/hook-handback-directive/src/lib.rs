@@ -2,7 +2,7 @@
 //! per distinct set and session, as a notice to relay. It orders no dispatch, reopen or resume.
 
 use hook_core::{Answer, Call, Check, Verdict};
-use hook_dispatch_rules::live_roster::live_roster_rows;
+use hook_dispatch_rules::live_roster::read_reconciled;
 use hook_reply_rules::stop::{field, session};
 use hook_session_rules::handback::{reconcile_handbacks, Options};
 use hook_session_rules::Host;
@@ -32,9 +32,9 @@ impl Check for HandbackDirective {
         }
         let root = call.root();
         let mut rows = read_agents(&root, AGENT_ROSTER_TAIL, None);
-        if !partition_agents(rows.clone(), call.clock.now_ms).in_flight.is_empty() {
-            // Asking for the live rows writes the verdict on each agent that died without a stop.
-            live_roster_rows(&root, call.clock, &call.env, &call.kit_root);
+        // Reconciling writes a verdict on each agent that died without a stop; only the written row has its end time.
+        let in_flight = !partition_agents(rows.clone(), call.clock.now_ms).in_flight.is_empty();
+        if in_flight && read_reconciled(&root, call.clock, &call.env, &call.kit_root) != rows {
             rows = read_agents(&root, AGENT_ROSTER_TAIL, None);
         }
         let collapse = |lines: &[&str]| collapse_repeats(lines, MIN_RUN);

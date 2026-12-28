@@ -31,6 +31,33 @@ fn the_port_says_what_the_hook_says() {
 }
 
 #[test]
+fn a_worker_that_died_without_a_stop_is_marked_and_reported() {
+    let repo = TempDir::new("handback-died");
+    repo.write("repo/.ai/config.yml", CONFIG);
+    repo.write("repo/.ai/tickets/KIT-T1-x.md", "---\nid: KIT-T1\nstatus: doing\n---\n");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_millis() as i64;
+    let at = kit_base::iso_time::iso_string(now - 3_600_000);
+    let row = json!({ "ts": at, "firstSeen": at, "id": "abc123", "scope": "implementer", "status": "in-flight", "task": "work", "tickets": ["KIT-T1"] });
+    repo.write("repo/.ai/agents.jsonl", &format!("{row}\n"));
+    let limit = json!({ "type": "assistant", "isApiErrorMessage": true, "error": "rate_limit", "timestamp": at });
+    repo.write("home/projects/p/s/subagents/agent-abc123.jsonl", &format!("{limit}\n"));
+    let made = kit_base::exec::git_try(&["init", "-q"], &repo.path("repo"), &kit_base::Env::from_process());
+    assert!(made.ok, "{}", made.out);
+    let script = format!("{}/scripts/hydrate-db.mjs", kit_root());
+    let db = repo.path("kit.sqlite");
+    let ran = std::process::Command::new("node").args([script.as_str(), "--root", repo.path("repo").as_str(), "--db", db.as_str()]).output().expect("node");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let event = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "died", "prompt": "hello" });
+    let home = repo.path("home");
+    let call = TestCall::new(event).cwd(&repo.path("repo")).kit_root(&kit_root()).env("CLAUDE_HOME", &home).env("HOME", &home);
+    let call = call.env("USERPROFILE", &home).env("CLAUDE_KIT_DB", &db).now_ms(now);
+    let answer = call.run(CHECK).expect("the check runs");
+    let roster = std::fs::read_to_string(repo.path("repo/.ai/agents.jsonl")).expect("the roster");
+    assert!(roster.contains(r#""status":"killed""#), "{roster}");
+    assert!(format!("{answer:?}").contains("left work open"), "{answer:?}");
+}
+
+#[test]
 fn a_prompt_with_no_ended_worker_starts_no_program() {
     let repo = TempDir::new("handback");
     repo.write("repo/.ai/config.yml", CONFIG);
