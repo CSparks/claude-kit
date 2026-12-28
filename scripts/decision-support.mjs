@@ -62,8 +62,11 @@ const judge = (body) => {
 
 export const unsupported = (text, body) => (String(text || '').match(CLAUSE) || []).filter(judge(body));
 
+const TITLE_MARK = /\s*\[not his words: [^\]]*\]\s*$/;
+const unmarkedTitle = (title) => String(title || '').replace(TITLE_MARK, '');
+
 export function titleProblem(title, body) {
-  const clauses = unsupported(title, body);
+  const clauses = unsupported(unmarkedTitle(title), body);
   if (!clauses.length) return '';
   return [
     `the title states as ruled what his quoted words do not hold: ${clauses.map((c) => `"${c}"`).join(', ')}.`,
@@ -73,8 +76,10 @@ export function titleProblem(title, body) {
   ].join('\n');
 }
 
-// One mark after the title names every unheld part of it, a part of one subject word included ("one program each").
-export function markedTitle(title, body) {
+// One mark after the title names every unheld part of it, a part of one subject word included ("one program each"). The mark a
+// title already carries is judged again: the quotes may have grown.
+export function markedTitle(marked, body) {
+  const title = unmarkedTitle(marked);
   const quotes = maintainerQuotes(body);
   const his = stems(quotes);
   const clauses = !quotes || ALREADY_MARKED.test(title) ? [] : title.split(TITLE_PART).map((part) => part.trim())

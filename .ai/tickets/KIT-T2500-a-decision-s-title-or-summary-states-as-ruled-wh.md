@@ -2,7 +2,7 @@
 id: KIT-T2500
 title: A decision's title or summary states as ruled what the maintainer's quoted words do not say
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: []
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-28T02:13:40Z
-updated: 2026-12-28T02:13:40Z
+updated: 2026-12-28T02:28:49Z
 ---
 
 ## Description
@@ -31,3 +31,4 @@ Not checkable: a claim that reuses one of his words and adds a new one, a negati
 - [2026-12-28 02:13] (created) bug — A decision's title or summary states as ruled what the maintainer's quoted words do not say
 - [2026-12-28 02:14] (comment) criterion added: The original GG-D213 title is refused, and a title part, summary or Decision sentence sharing no subject word with his quotes is marked (scripts/decision-support.test.mjs).
 - [2026-12-28 02:14] (comment) ticked: The original GG-D213 title is refused, and a title part, summary or Decision sentence sharing no subject word with his quotes is marked (scripts/decision-support.test.mjs).
+- [2026-12-28 02:28] (status) todo → review

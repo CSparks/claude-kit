@@ -154,6 +154,21 @@ fn it_stays_inside_its_budget() {
 }
 
 #[test]
+fn an_event_without_a_new_message_starts_no_program_wherever_it_runs() {
+    let session = Session::new();
+    session.transcript(&EARLIER.map(typed));
+    session.temp.write("repo/sub/.git", "gitdir: ../.git/modules/sub\n");
+    session.temp.write("outside/file.txt", "");
+    let check = *CHECKS.iter().find(|check| check.name() == NAME).expect("a listed rider");
+    for cwd in ["repo", "repo/sub", "outside"] {
+        for agent in ["", "a1"] {
+            let event = json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "agent_id": agent, "cwd": session.temp.path(cwd) });
+            session.call(event, 0).assert_within(check, check.budget()).expect("never a fault");
+        }
+    }
+}
+
+#[test]
 fn it_runs_on_prompts_and_after_every_tool() {
     for (event, subject) in [(Event::UserPromptSubmit, ""), (Event::PostToolUse, "Read"), (Event::PostToolUse, "Bash")] {
         assert!(wiring::hooks_for(event, subject).iter().any(|wired| wired.hook == NAME), "{event:?} {subject}");

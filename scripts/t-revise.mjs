@@ -81,7 +81,7 @@ function supportedWording(split, fields, body) {
   const overstated = titleProblem(heading, quoting);
   if (overstated) throw new Error(`t revise: ${overstated}`);
   const title = markedTitle(heading, quoting);
-  if (title.clauses.length) fields.title = title.text;
+  if (title.text !== heading) fields.title = title.text;
   const summary = marked(fields.summary, quoting);
   if (summary.clauses.length) fields.summary = summary.text;
   const decision = markedDecision(body);

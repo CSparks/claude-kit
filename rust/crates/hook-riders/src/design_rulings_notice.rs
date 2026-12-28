@@ -76,15 +76,21 @@ impl Check for DesignRulingsNotice {
     }
 
     fn run(&self, call: &Call) -> Verdict {
-        // The session's project: a tool call may act in another one.
-        let root = git_root(&call.cwd, &call.env);
-        if !call.agent().is_empty() || !adopted(&root) || path_excluded(&root, CHECK_ID, ".") {
+        if !call.agent().is_empty() {
             return Ok(Answer::pass());
         }
         let transcript = transcript(call);
         let mut said = transcript.as_ref().map(|t| arrived(call, t)).unwrap_or_default();
         if call.event() == Event::UserPromptSubmit {
             said = of_prompt(field(call, "prompt")).into_iter().collect();
+        }
+        if said.is_empty() {
+            return Ok(Answer::pass());
+        }
+        // The session's project: a tool call may act in another one.
+        let root = git_root(&call.cwd, &call.env);
+        if !adopted(&root) || path_excluded(&root, CHECK_ID, ".") {
+            return Ok(Answer::pass());
         }
         let mut answer = Answer::pass();
         let mut before = None;

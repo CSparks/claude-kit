@@ -69,6 +69,17 @@ try {
     assert.match(maintainerQuotes(`${body}\n\n**Later:**\n> no loops at all`), /Go for it\. no loops at all/);
   });
 
+  ok('a marked title is judged again when the body changes, and its mark follows the quotes', () => {
+    const s = store();
+    const { id, path } = recordDecision(s.root, draft(ONE_EACH));
+    const later = (words) => reviseDecision(s.root, id, { draftText: `---\nstatus: accepted\n---\n\n${ONE_EACH.body}\n\n**Later:** "${words}"\n` });
+    assert.ok(!later('Ship it.').changed.includes('title'));
+    later('One program each is right.');
+    assert.match(readFileSync(path, 'utf8'), /^title: .*one program each \[not his words: Move every instrument and effect onto the shared blocks\]$/m);
+    later('One program each. Every instrument is on the shared blocks.');
+    assert.match(readFileSync(path, 'utf8'), /^title: .*, one program each$/m);
+  });
+
   ok('t revise judges a new title, summary or body, and leaves a status change alone', () => {
     const s = store();
     const { id, path } = recordDecision(s.root, draft({ title: 'Modular refers to the code', body: CODE_BODY }));

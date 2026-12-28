@@ -2,7 +2,7 @@
 id: KIT-T2497
 title: Design described to Chris from a peer session relay and from memory instead of the recorded rulings: wrong peer wording repeated…
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-28T01:43:42Z
-updated: 2026-12-28T01:43:42Z
+updated: 2026-12-28T02:28:45Z
 ---
 
 ## Description
@@ -37,3 +37,4 @@ Built: check design-rulings-notice (UserPromptSubmit, PostToolUse). On the real 
 Chris, 2026-12-27, verbatim: "THE ONLY FUCKING THING THAT MEANS ANYTHING TO ME IS THAT THIS SHIT GETS BETTER AND DOESN'T FUCKIGN HAPPEN AGAIN AND THE ONLY GOVERNANCE IS CLAUDE FUCKIGN KIT AND THAT IS WHY IT EXISTS." Two parts, both with agent a9ef45fd9411700b0: (1) recorded rulings reach a session before it describes or relays a design; (2) a session whose kit hooks are not running says so (KIT-T2455).
 - [2026-12-28 02:13] (comment) criterion added: A design question or a relayed design message brings the matching rulings with his words before the answer (rust/crates/hook-riders/tests/design_rulings.rs).
 - [2026-12-28 02:14] (comment) ticked: A design question or a relayed design message brings the matching rulings with his words before the answer (rust/crates/hook-riders/tests/design_rulings.rs).
+- [2026-12-28 02:28] (status) todo → review
