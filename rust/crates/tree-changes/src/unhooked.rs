@@ -72,7 +72,8 @@ fn tail(path: &Path) -> Option<String> {
 
 /// The message blocks of one kind in the rows that hold `needle`, each with its row.
 fn blocks<'a>(text: &'a str, needle: &'a str, kind: &'static str) -> impl Iterator<Item = (Value, Value)> + 'a {
-    text.lines().filter(move |line| line.contains(needle)).filter_map(|line| serde_json::from_str::<Value>(line).ok()).flat_map(move |row| {
+    let quoted = format!("\"{kind}\"");
+    text.lines().filter(move |line| line.contains(needle) && line.contains(&quoted)).filter_map(|line| serde_json::from_str::<Value>(line).ok()).flat_map(move |row| {
         let found = row.pointer("/message/content").and_then(Value::as_array).cloned().unwrap_or_default();
         found.into_iter().filter(move |block| block["type"] == kind).map(move |block| (row.clone(), block))
     })
@@ -103,33 +104,28 @@ fn landed(text: &str, id: &str, since_ms: i64) -> bool {
 /// the repo at `root` and its command names the file. A failed command has written too.
 fn shell_wrote(text: &str, root: &str, rel: &str, changed_ms: i64, call: &Call) -> bool {
     let home = call.env.home_dir();
-    blocks(text, "\"tool_use\"", "tool_use").any(|(row, block)| {
+    // Only the rows that hold the file's name are read as JSON.
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    blocks(text, name, "tool_use").any(|(row, block)| {
         let tool = block["name"].as_str().unwrap_or_default();
         let (Some(command), Some(cwd), Some(asked)) = (block["input"]["command"].as_str(), row["cwd"].as_str(), time_of(&row)) else { return false };
         if !matches!(tool, "Bash" | "PowerShell") || changed_ms < asked - CLOCK_SLACK_MS {
             return false;
         }
-        let id = block["id"].as_str().unwrap_or_default();
-        let answered = blocks(text, id, "tool_result").filter(|(_, result)| result["tool_use_id"] == id).find_map(|(row, _)| time_of(&row));
-        if changed_ms > answered.unwrap_or(asked + LONGEST_CALL_MS) + CLOCK_SLACK_MS {
-            return false;
-        }
         let shell = shell_of_tool(tool);
         let dir = command_cwd(command, cwd, None, shell, &call.env);
         let place = Place { dir: &dir, kit_root: &call.kit_root, home: &home };
-        names(command, &jspath::slashed(&dir), rel)
-            && kind_of(command, shell == "powershell", place).0 > Kind::Builder
-            && git_root(&dir, &call.env) == root
+        if !names(command, &jspath::slashed(&dir), rel) || kind_of(command, shell == "powershell", place).0 <= Kind::Builder {
+            return false;
+        }
+        let id = block["id"].as_str().unwrap_or_default();
+        let answered = blocks(text, id, "tool_result").filter(|(_, result)| result["tool_use_id"] == id).find_map(|(row, _)| time_of(&row));
+        changed_ms <= answered.unwrap_or(asked + LONGEST_CALL_MS) + CLOCK_SLACK_MS && git_root(&dir, &call.env) == root
     })
 }
 
 /// True when an Edit or Write of the transcript accounts for the file as it stands.
 fn saved(text: &str, file: &Path, since_ms: i64) -> bool {
-    let name = file.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_lowercase();
-    let folded = text.to_lowercase();
-    if !folded.contains(&name) {
-        return false;
-    }
     blocks(text, "\"tool_use\"", "tool_use").any(|(_, block)| {
         let input = &block["input"];
         let target = input["file_path"].as_str().and_then(|path| fs::canonicalize(path).ok());
@@ -150,7 +146,12 @@ pub fn drop_saved_elsewhere(root: &str, files: &mut Vec<String>, since_ms: i64, 
     let dir = jspath::slashed(&dir);
     for transcript in others(call, since) {
         let Some(text) = tail(&transcript) else { continue };
+        let folded = text.to_lowercase();
         files.retain(|rel| {
+            // A transcript that never names the file says nothing about it.
+            if !folded.contains(&rel.rsplit('/').next().unwrap_or(rel).to_lowercase()) {
+                return true;
+            }
             let file = Path::new(root).join(rel);
             let changed = fs::metadata(&file).and_then(|found| found.modified()).ok().map(millis);
             let theirs = !names(call.payload.command(), &dir, rel) && changed.is_some_and(|at| shell_wrote(&text, root, rel, at, call));
