@@ -216,6 +216,45 @@ fn the_work_store_is_named_only_to_the_one_call_that_names_it() {
     other.end(CHECK);
 }
 
+/// The shell reads the file behind `<`; it is no command.
+#[test]
+fn a_verb_that_takes_its_text_from_a_file_is_still_that_verb() {
+    let edit = |repo: &Repo| repo.write(".ai/tickets/T-1.md", "two\n");
+    for command in [
+        "t notes T-1 \"$(< target/t-1-notes.md)\" && q code x --dir .ai/tickets/T-1.md",
+        "t notes T-1 \"`< target/t-1-notes.md`\" && q code x --dir .ai/tickets/T-1.md",
+        "t edit T-1 --section Notes 0< target/n.md && q code x --dir .ai/tickets/T-1.md",
+    ] {
+        let repo = with_verbs();
+        assert_eq!(told(&repo, command, || edit(&repo)), "", "{command}");
+    }
+}
+
+/// A repo whose calls can name the kit's `t`.
+fn with_verbs() -> Repo {
+    let mut repo = Repo::new();
+    repo.dir.write("kit/bin/t", "");
+    repo.kit_root = repo.dir.path("kit");
+    repo
+}
+
+#[test]
+fn a_hand_write_that_reads_a_file_through_the_shell_is_still_named() {
+    for command in [
+        "t notes T-1 \"$(< target/n.md)\" && sed -i s/one/two/ .ai/tickets/T-1.md",
+        "< target/n.md sed -i s/one/two/ .ai/tickets/T-1.md",
+        "cat < target/n.md > .ai/tickets/T-1.md",
+        "python - < fix.py .ai/tickets/T-1.md",
+        "cat <> .ai/tickets/T-1.md",
+        "echo \"$(< target/n.md; python fix.py)\" .ai/tickets/T-1.md",
+        "cat <(python fix.py) .ai/tickets/T-1.md",
+    ] {
+        let repo = with_verbs();
+        let text = told(&repo, command, || repo.write(".ai/tickets/T-1.md", "two\n"));
+        assert!(text.contains("check-id store-shell-write"), "{command}: {text}");
+    }
+}
+
 #[test]
 fn the_registry_file_is_compared_for_a_call_that_names_it() {
     let repo = Repo::new();

@@ -25,6 +25,8 @@ struct Open {
     word: Option<String>,
     /// The word being read is the target of a redirect.
     target: bool,
+    /// The word being read is the file behind `<`: the shell reads it, so it is no word of the command.
+    input: bool,
     /// The word being read holds an unquoted brace or glob character.
     glob: bool,
     quote: Option<char>,
@@ -39,6 +41,10 @@ impl Open {
 
     fn end_word(&mut self) {
         if let Some(word) = self.word.take() {
+            if std::mem::take(&mut self.input) {
+                self.glob = false;
+                return;
+            }
             if std::mem::take(&mut self.glob) && !self.target {
                 self.segment.globbed.push(self.segment.words.len());
             }
@@ -50,6 +56,7 @@ impl Open {
     /// Ends the command; `sequenced` when it stands in the line's own sequence on both sides.
     fn end_segment(&mut self, out: &mut Vec<Segment>, sequenced: bool) {
         self.end_word();
+        self.input = false;
         let segment = std::mem::take(&mut self.segment);
         if segment != Segment::default() {
             out.push(Segment { sequenced, ..segment });
@@ -194,6 +201,15 @@ pub fn segments(command: &str, powershell: bool) -> Vec<Segment> {
                 here.end_word();
                 i += 1;
             }
+            // `<(` runs a command and `<>` writes: both are read on as before.
+            '<' if !powershell && !matches!(next, Some('(' | '>')) => {
+                if here.word.as_ref().is_some_and(|word| word.chars().all(|c| c.is_ascii_digit())) {
+                    here.word = None;
+                }
+                here.end_word();
+                i += usize::from(next == Some('&'));
+                here.input = true;
+            }
             '>' => {
                 // The number or `&` before it names a stream.
                 if here.word.as_ref().is_some_and(|word| word.chars().all(|c| c.is_ascii_digit())) {
@@ -252,6 +268,15 @@ mod tests {
     fn a_heredoc_body_is_no_command() {
         assert_eq!(leads("cat > a.txt <<'EOF'\nrm -rf /\nEOF\nls"), ["cat", "ls"]);
         assert_eq!(leads("python - <<EOF\nprint(1)\nEOF"), ["python"]);
+    }
+
+    #[test]
+    fn a_file_read_through_the_shell_is_no_word_of_the_command() {
+        let words = |command: &str| segments(command, false).into_iter().map(|s| s.words.join(",")).collect::<Vec<_>>();
+        assert_eq!(words("< a.txt sed -n 1p 0< b <&3"), ["sed,-n,1p"]);
+        assert_eq!(words("t notes T \"$(< n.md)\""), ["t,notes,T,\u{1}"]);
+        assert_eq!(words("cat < ; rm x"), ["cat", "rm,x"]);
+        assert_eq!(leads("diff <(ls) <> f"), ["diff", "ls", "<"]);
     }
 
     #[test]

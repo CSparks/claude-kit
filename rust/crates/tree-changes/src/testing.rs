@@ -14,6 +14,8 @@ use serde_json::json;
 pub struct Repo {
     pub dir: TempDir,
     pub env: Env,
+    /// The kit whose `bin/` holds the verbs a command may name; "" for none.
+    pub kit_root: String,
 }
 
 /// A shell call between its start and its end.
@@ -57,7 +59,7 @@ impl Repo {
             env.set(name, &dir.path(below));
         }
         std::fs::create_dir_all(dir.path("repo")).expect("the temp folder is writable");
-        let repo = Repo { dir, env };
+        let repo = Repo { dir, env, kit_root: String::new() };
         repo.git(&["init", "-q"]);
         repo
     }
@@ -98,7 +100,7 @@ impl Repo {
             "hook_event_name": name, "session_id": session, "tool_use_id": id, "tool_name": "Bash",
             "tool_input": { "command": command }, "tool_response": {},
         });
-        let mut call = TestCall::new(payload).cwd(&self.dir.path("repo")).now_ms(Clock::system().now_ms).build();
+        let mut call = TestCall::new(payload).cwd(&self.dir.path("repo")).kit_root(&self.kit_root).now_ms(Clock::system().now_ms).build();
         call.env = self.env.for_event();
         call
     }
