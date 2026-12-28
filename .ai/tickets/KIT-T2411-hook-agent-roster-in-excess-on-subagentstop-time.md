@@ -60,6 +60,14 @@ The other kit writer's a98f6842 (each agent definition read once an event) remov
 
 Live since runtime 0ea401fd, 2026-12-27 22:18Z.
 
+## Correction to the flush note above: what is sure and what is not
+
+- Sure: after a push or fetch the commit question starts no git (test). After commits on top of the last known one it starts one git for those alone.
+- Not proven: that this ends the slow stops. The timing asked the whole question first, so the small one ran on a warm disk cache, and builds were running. Warm, the whole question (119 to 315 ms) costs about what one new commit costs (113 to 264 ms).
+- An amend, a merge or a reset costs two gits, one more than before.
+- The gain from judging an inbox note once is not measured. The 31 to 41 ms is another agent's release measurement of the old code.
+- The named programs can be fewer than the counted ones: a program that did not start and the store sync's own programs are counted and not named.
+
 ## Slow hooks, second pass: the flush hook, and which programs a slow event starts
 
 **Flush at a stop.** Two causes removed; no budget raised, no check dropped.
@@ -95,3 +103,6 @@ REDUCED, NOT REMOVED. b6d5db61: at a stop, shell reports are read only from line
 - [2026-12-27 22:56] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, adac99847d2f5ed96, no tool. Every hook's times: hook-service --
 - [2026-12-27 23:36] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, ae0951c4dd3b7e805, no tool. Every hook's times: hook-service --
 - [2026-12-28 00:32] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, a5fc3d6bb08ab6927, no tool. Every hook's times: hook-service --
+- [2026-12-28 00:45] (landed) 9b80a318 A stop reads only new commits and new inbox notes, and a slow event names the programs it started (implements KIT-T2411,
+- [2026-12-28 00:47] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, a179de333a21b7cf9, no tool. Every hook's times: hook-service --
+- [2026-12-28 00:54] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, ac4e3b0346d895636, no tool. Every hook's times: hook-service --

@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::js_text::JS_SPACE;
 use super::tool_list::listed_tools;
+use crate::frameworks::turn_writes::superproject;
 
 pub use super::dispatch_ladder::Ladder;
 
@@ -137,18 +138,21 @@ pub struct Definitions<'a> {
 }
 
 impl Definitions<'_> {
+    /// The projects above the repo of `root`, the nearest first. They are the same for every type an event asks about.
     fn superprojects(&self, root: &str) -> Vec<String> {
-        let mut chain: Vec<String> = Vec::new();
-        let mut cwd = root.to_string();
-        while !cwd.is_empty() {
-            let up = jstext::trim(&paths::superproject_of(&cwd, self.env)).to_string();
-            if up.is_empty() || chain.contains(&up) {
-                break;
+        self.env.once("superprojects", root, |env| {
+            let mut chain: Vec<String> = Vec::new();
+            let mut top = paths::git_root(root, env);
+            while !top.is_empty() {
+                let up = superproject(&top, env);
+                if up.is_empty() || chain.contains(&up) {
+                    break;
+                }
+                chain.push(up.clone());
+                top = up;
             }
-            chain.push(up.clone());
-            cwd = up;
-        }
-        chain
+            chain
+        })
     }
 
     /// The frontmatter of the first definition of `subagent_type`: plugin, project chain, then user. A roster holds

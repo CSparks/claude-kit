@@ -40,6 +40,18 @@ Open: 3 of 45 prompts of 2026-12-27 (21:05:27, 21:06:17, 21:11:06Z, all session 
 
 The hook times name the programs of any event of a second or more, so the next prompt that starts seven will say which; the full text, with the flush hook's two causes, is on KIT-T2411. Agent a5fc3d6b (road-generator session) works on the same seven programs.
 
+## The programs are named, and the cause is removed
+
+Live record of 2026-12-28 00:51:13Z, the first slow prompt with names (runtime 9b80a318): five of its seven programs were `git rev-parse --show-superproject-working-tree`, 117 to 495 ms each, one after another; the other two were the landed-commit questions of another check. The successor check's stop at 00:51:26Z started the same git over and over.
+
+**Cause.** The hand-back check shows each ended worker's model, for which it reads the worker's agent definition. The definition may lie in a project above, so git was asked which project is above, anew for each kind of agent. A session in a game's framework submodule therefore paid one git per kind; elsewhere no program started, which is why it looked random.
+
+**Fix.** The projects above are found once an event, from the index file of the repo above, with no program. Git is asked only where the index cannot be read as a file.
+
+Test: kit-store --test definition_once the_projects_above_a_submodule_are_found_without_a_program.
+
+**Still open.** The prompt hook stays over its 50 ms budget on the loaded machine (65 to 140 ms without those programs, 549 and 1025 ms seen since 00:48Z). In both slow prompts named so far the longest check was landed-notice, 2.7 and 3.3 s, with about 0.2 and 0.4 s of programs: its time is not explained.
+
 ## History
 - [2026-12-26 04:14] (created) bug — hook handback-directive in excess on UserPromptSubmit (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 - [2026-12-26 05:01] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 1fee8f10-e98c-40d8-91ee-19fe09db942f, main thread, no tool. Every hook's times: hook-service --times 
@@ -55,4 +67,5 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-27 22:30] (landed) ae1bd92c Tickets: what is still unexplained in the slow prompt hook (implements KIT-T2386, KIT-T2411)
 - [2026-12-27 22:31] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, main thread, no tool. Every hook's times: hook-service --times
 - [2026-12-27 22:35] (landed) b69a87de Each case of the unread-run test has its own folder, so two cannot remove each other's file (implements KIT-T2386)
-- [2026-12-27 23:43] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, main thread, no tool. Every hook's times: hook-service --times 
+- [2026-12-27 23:43] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, main thread, no tool. Every hook's times: hook-service --times
+- [2026-12-28 00:45] (landed) 9b80a318 A stop reads only new commits and new inbox notes, and a slow event names the programs it started (implements KIT-T2411,

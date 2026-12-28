@@ -28,6 +28,8 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 1.
 
 ## Notes
+For Chris to know, since it widens who may commit: before, neither session could commit a file changed while shell calls of both ran together. Now either can, by naming the file, also the one whose call only ran beside the change. Undo: revert b016df74.
+
 ## Cause and fix: a change made while shell calls of two sessions ran together was held against the writer who made it
 
 When a file changes while shell calls of two sessions run at the same time, the kit cannot tell which call changed it and credits both on purpose. The credit did not say it was in doubt, so the commit check read the other session's credit as a sure write and refused the commit. That is how 20 agent definition files, rewritten by one script, became "another writer's".
@@ -41,3 +43,4 @@ Test: hook-commit-gate --test doubted, 5 passed.
 ## History
 - [2026-12-27 20:39] (created) bug — commit-gate (commit-foreign): files a script of this writer wrote are credited to another live session whose shell call overlapped it, so…
 - [2026-12-28 00:31] (status) todo → review
+- [2026-12-28 00:31] (landed) b016df74 A change made while two sessions' calls ran together no longer blocks its writer's commit (implements KIT-T2461)
