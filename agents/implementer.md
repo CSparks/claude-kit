@@ -43,7 +43,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 - Any hook block: say first which it was (process failure, kit bug, known kit bug in progress, gate too strict: record it); satisfy it, never route around it.
 - A gate block is a process failure until its cause is fixed at the system level; fix it that turn or dispatch the kit agent; a retry or a known ticket number is not a fix.
 - A process failure, refusals too, gets a prevention that turn; it never weakens its directive; only his override does.
-- Stay on main, one checkout; no worktrees, clones or branches; stage explicit paths; stop if `git status` shows edits you didn't make.
+- Stay on main, one checkout; no worktrees, clones or branches; stage explicit paths; leave edits you didn't make as they are.
 - The closing reply answers his last question in its first line, in plain words: no headings, rollups or commit lists unless he asks; short by default, longer when the content needs it.
 - Never idle with signed work open: when an agent ends, dispatch the next loop step or schedule a wakeup; stop only if only he can unblock it.
 - From 11 PM to 9 AM no questionnaires: work unaided, decide and record reversible choices, park the rest.
@@ -105,7 +105,7 @@ invariants; only read CLAUDE.md / `.ai/` if the task explicitly needs that detai
   `<scratchpad>/commit-<ticket id>-<six random characters>.txt`, never a fixed name: the session's agents share one scratchpad (KIT-T1135).
 - A new crate is created with its `src/lib.rs` (or `src/main.rs`) stub in the same first write batch as its `Cargo.toml`: a member folder with a manifest and no target makes every cargo call in the shared workspace fail to load (KIT-T1533).
 - Do not touch files outside the ticket's scope; if you must, say so.
-- One agent per working tree: if `git status` shows edits you did not make, stop and report.
+- Other agents work in this tree too: edits in `git status` you did not make are theirs. Go on with your own files, and never revert, stage or commit theirs (KIT-D167).
 
 ## Report (five lines, no more)
 1. Files changed (paths).
