@@ -10,11 +10,12 @@ use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use kit_store::cache::Unavailable;
 use kit_store::dispatch::question_checks::*;
-use kit_store::framework_store::project_store_root;
+use kit_store::framework_store::{framework_store_root, project_store_root};
 use kit_store::frameworks::frameworks::frameworks_for;
 use kit_store::questions::question_grounding::{option_stems, Stems};
 use kit_store::questions::stem_rarity::StemRarity;
 use kit_store::registry::{read_registry, registry_path};
+use kit_store::tickets::id_utils::read_id_config;
 use kit_store::tickets::js_text::locale_compare;
 use regex::Regex;
 
@@ -27,17 +28,25 @@ fn has_decisions(root: &str) -> bool {
     Path::new(&jspath::join(Style::native(), &[root, ".ai", "decisions"])).exists()
 }
 
-/// `(source, root)`: the stores whose decisions bind the brief.
+/// The store has a project key, without which the database holds nothing under its name.
+fn has_key(root: &str) -> bool {
+    !read_id_config(Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key.is_empty()
+}
+
+/// `(source, root)`: the stores whose decisions bind the brief. A framework folder with no project key, whether a
+/// submodule or the folder asked about, gives way to the store that writes made there go to.
 pub fn decision_store_roots(root: &str, env: &Env, kit_root: &str) -> Vec<(String, String)> {
-    let mut stores = vec![("project".to_string(), root.to_string())];
+    let own = (!has_key(root)).then(|| framework_store_root(root, None, env)).flatten();
+    let mut stores = vec![("project".to_string(), own.unwrap_or_else(|| root.to_string()))];
     let registry_file = registry_path(env);
     let registry = read_registry(&registry_file);
     for framework in frameworks_for(root, &frameworks_dir(kit_root)) {
         let name = framework.name.clone().unwrap_or_default();
         let submodule = framework.submodule.as_deref().filter(|s| !s.is_empty()).map(|s| jspath::join(Style::native(), &[root, s]));
         let dirs = [submodule, project_store_root(&name, &registry, &registry_file)];
-        if let Some(found) = dirs.into_iter().flatten().find(|dir| has_decisions(dir)) {
-            stores.push((name, found));
+        let found: Vec<String> = dirs.into_iter().flatten().filter(|dir| has_decisions(dir)).collect();
+        if let Some(found) = found.iter().find(|dir| has_key(dir)).or_else(|| found.first()) {
+            stores.push((name, found.clone()));
         }
     }
     stores
