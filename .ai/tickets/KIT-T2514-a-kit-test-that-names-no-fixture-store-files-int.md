@@ -49,3 +49,4 @@ The remaining test files are covered. Every test file that starts programs and n
 - [2026-12-28 18:45] (landed) 4b006af9 Store: record the landing of the test-store refusal (implements KIT-T2514)
 - [2026-12-28 18:51] (landed) 218d5cae A server a test starts keeps filing: it drops the test mark (implements KIT-T2514, KIT-T2515)
 - [2026-12-28 18:53] (landed) 7076e85f Store: record the landing of the server mark drop (implements KIT-T2514, KIT-T2515)
+- [2026-12-28 19:08] (landed) 19bcd27f Every test file that starts programs is marked as a test, and a check holds new ones to it (implements KIT-T2514)
