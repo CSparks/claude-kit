@@ -9,7 +9,7 @@ use kit_store::dispatch::live_claims::overlapping_holders;
 use kit_store::frameworks::path_overlap::overlaps;
 use kit_store::frameworks::turn_writes::{foreign_paths, turn_start_ms, turn_writes};
 use kit_store::kit_checkout::is_kit_checkout;
-use kit_store::session_overlap::{overlap_lines, OverlapQuery};
+use kit_store::session_overlap::{drop_doubted, overlap_lines, OverlapQuery};
 
 use crate::claims::{foreign, foreign_message, unclaimed, unclaimed_message};
 use crate::gate::{more, Commit, MAX_SHOWN};
@@ -51,7 +51,8 @@ impl Commit<'_> {
                 authored_by_other: &authored_by_other,
             };
             match overlapping_holders(&query, self.writer.agent, &content_hash_of) {
-                Ok(found) => found,
+                // Only a commit that names the file itself says which of two credited sessions it belongs to.
+                Ok(found) => drop_doubted(&query, found, &self.named()),
                 Err(error) => return Some(unread_claims(&error)),
             }
         } else {

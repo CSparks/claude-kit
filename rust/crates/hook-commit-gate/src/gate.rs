@@ -93,13 +93,18 @@ impl Commit<'_> {
         if self.message_file.is_empty() { "-m \"<message>\"".to_string() } else { format!("-F \"{}\"", self.message_file) }
     }
 
+    /// The paths typed after the commit, from the repo's root; none for a commit of the index or of everything.
+    pub fn named(&self) -> Vec<String> {
+        let Spec::Paths(paths) = &self.spec else { return Vec::new() };
+        paths.iter().map(|path| from_root(self.repo.root, &self.dir, path, self.repo.env)).collect()
+    }
+
     /// The files the commit takes, or what git said when it could not list them.
     fn change_set(&self) -> Result<Vec<String>, String> {
         let repo = &self.repo;
         let ask = |args: &[&str]| repo.ask(args);
-        if let Spec::Paths(paths) = &self.spec {
-            let paths: Vec<String> = paths.iter().map(|path| from_root(repo.root, &self.dir, path, repo.env)).collect();
-            return pathspec_files(&paths, &ask);
+        if let Spec::Paths(_) = self.spec {
+            return pathspec_files(&self.named(), &ask);
         }
         let mut lists = Vec::new();
         let is_whole_tree = self.judges_whole_tree();

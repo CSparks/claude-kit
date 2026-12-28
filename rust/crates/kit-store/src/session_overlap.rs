@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::checkout_holder::{Entry, Holders};
 use crate::frameworks::path_overlap::overlaps;
-use crate::frameworks::turn_writes::{head_of, session_write_heads, session_writes};
+use crate::frameworks::turn_writes::{head_of, session_sure_heads, session_write_heads, session_writes};
 use crate::turn_state::TurnStore;
 
 /// `authoredByOther` of hooks/lib/kit-script-writes.mjs, which lives above this crate: `(tree, file, session)`.
@@ -131,6 +131,26 @@ pub(crate) fn overlapping_holders_but(query: &OverlapQuery, void: &dyn Fn(&str) 
         }
     }
     Ok(found)
+}
+
+/// `found` without the files of `named` that the asking session is credited with too, where the other session's credit is
+/// in doubt: its call only ran while the file changed. A file the other session surely wrote and has not committed stays.
+pub fn drop_doubted(query: &OverlapQuery, found: Vec<Overlap>, named: &[String]) -> Vec<Overlap> {
+    if found.is_empty() || named.is_empty() {
+        return found;
+    }
+    let OverlapQuery { turns, tree, session, env, .. } = *query;
+    let mine: HashSet<String> = session_writes(turns, tree, session).into_iter().filter(|f| named.contains(f)).collect();
+    let mut kept = Vec::new();
+    for Overlap { holder, mut files } in found {
+        let other = holder.get("session").and_then(Value::as_str).unwrap_or("");
+        let sure = session_sure_heads(turns, tree, other);
+        files.retain(|f| !mine.contains(f) || sure.get(f).is_some_and(|head| !committed_since(tree, f, head, env)));
+        if !files.is_empty() {
+            kept.push(Overlap { holder, files });
+        }
+    }
+    kept
 }
 
 /// The lines a block message prints for those sessions.

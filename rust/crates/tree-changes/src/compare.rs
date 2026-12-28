@@ -28,6 +28,8 @@ pub struct Written {
     pub from: Option<String>,
     /// Another writer may have made the change.
     pub shared: bool,
+    /// [`Written::shared`], told of a build and a formatter too: the change is this call's only by the time it was made.
+    pub doubted: bool,
 }
 
 /// A tracked file that is no longer there.
@@ -35,6 +37,7 @@ pub struct Written {
 pub struct Gone {
     pub rel: String,
     pub shared: bool,
+    pub doubted: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -199,8 +202,9 @@ impl Changes {
         let judged = running.kind == Kind::Unlisted && [&written, &gone_shown, &settled, &gone_settled].iter().any(|rels| !rels.is_empty());
         let codex = judged && codex::worked_in(root, running.start_ms, &call.env);
         let shared = |rel: &str| judged && (codex || compared.shared(rel, now.get(rel).copied()));
-        let written_of = |rels: Vec<String>| rels.into_iter().map(|rel| Written { from: source_of(&rel), shared: shared(&rel), rel }).collect();
-        let gone_of = |rels: Vec<String>| rels.into_iter().map(|rel| Gone { shared: shared(&rel), rel }).collect();
+        let doubted = |rel: &str| if judged { shared(rel) } else { compared.shared(rel, now.get(rel).copied()) };
+        let written_of = |rels: Vec<String>| rels.into_iter().map(|rel| Written { from: source_of(&rel), shared: shared(&rel), doubted: doubted(&rel), rel }).collect();
+        let gone_of = |rels: Vec<String>| rels.into_iter().map(|rel| Gone { shared: shared(&rel), doubted: doubted(&rel), rel }).collect();
         (changes.written, changes.committed) = (written_of(written), written_of(settled));
         (changes.gone, changes.committed_gone) = (gone_of(gone_shown), gone_of(gone_settled));
         Ok(changes)

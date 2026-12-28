@@ -1,6 +1,7 @@
 //! PreToolUse and PostToolUse (Bash, PowerShell): the files a shell call changed count as its session's own work, so the
 //! commit gate does not take them for another writer's. `tree-changes` says what changed; a file an Edit or Write left is
-//! credited by the pre-write check and not here. A file two calls may have changed is credited to both sessions.
+//! credited by the pre-write check and not here. A file two calls may have changed is credited to both sessions, and each
+//! such credit says that it is in doubt.
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use kit_base::jspath::{self, Style};
@@ -11,7 +12,7 @@ use kit_base::repo_fs::head_commit;
 use kit_base::stat_cache::mtime_ms;
 use kit_shell::judges::shell_claims::{claimable_paths, Claimable};
 use kit_store::checkout_holder::{holders_dir, Claim, Holders};
-use kit_store::frameworks::turn_writes::record_session_path;
+use kit_store::frameworks::turn_writes::{record_doubted_path, record_session_path};
 use tree_changes::{Changes, Kind};
 
 pub const CHECK: &dyn Check = &ShellWrites;
@@ -74,15 +75,18 @@ impl Check for ShellWrites {
         // `hand-write-detect` asks the same and reports a git that could not answer.
         let Ok(Some(changes)) = tree_changes::after(call) else { return Ok(Answer::pass()) };
         let turns = tree_changes::turns_of(call);
-        let credit = |root: &str, rel: &str| record_session_path(&turns, root, rel, call.payload.session_id(), &call.env);
+        let credit = |root: &str, rel: &str, doubted: bool| {
+            let record = if doubted { record_doubted_path } else { record_session_path };
+            record(&turns, root, rel, call.payload.session_id(), &call.env);
+        };
         let root = changes.root.as_str();
-        let touched = changes.written.iter().flat_map(|file| std::iter::once(&file.rel).chain(&file.from)).chain(changes.gone.iter().map(|file| &file.rel));
-        touched.for_each(|rel| credit(root, rel));
+        let written = changes.written.iter().flat_map(|file| std::iter::once(&file.rel).chain(&file.from).map(|rel| (rel, file.doubted)));
+        written.chain(changes.gone.iter().map(|file| (&file.rel, file.doubted))).for_each(|(rel, doubted)| credit(root, rel, doubted));
         for link in changes.gitlinks.iter().filter(|link| adopted(&link.root)) {
-            credit(&link.root, &link.rel);
+            credit(&link.root, &link.rel, false);
         }
         for (other, rel) in redirected_elsewhere(call, &changes) {
-            credit(&other, &rel);
+            credit(&other, &rel, false);
         }
         if changes.kind != Kind::Builder && !turns.dry_run {
             claim(call, &changes, &head_commit(root));

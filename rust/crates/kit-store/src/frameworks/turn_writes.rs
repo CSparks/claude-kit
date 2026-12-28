@@ -157,6 +157,9 @@ fn record_session_write(turns: &TurnStore, root: &str, rel: &str, session: &str,
     turns.append_record(root, &session_slot(session), &record);
 }
 
+/// The mark of a record whose file another writer's call may have changed.
+const DOUBTED: &str = "d";
+
 /// The paths of a session slot and the HEAD each was last written at.
 fn session_ledger(turns: &TurnStore, root: &str, slot: &str) -> (Vec<String>, HashMap<String, String>) {
     let legacy = turns.read(root, slot);
@@ -246,6 +249,26 @@ pub fn record_session_path(turns: &TurnStore, root: &str, rel: &str, session: &s
     if !session.is_empty() && !rel.is_empty() {
         record_session_write(turns, root, rel, session, env);
     }
+}
+
+/// [`record_session_path`] for a path that another writer's call, running at the same time, may have changed instead.
+pub fn record_doubted_path(turns: &TurnStore, root: &str, rel: &str, session: &str, env: &Env) {
+    if !session.is_empty() && !rel.is_empty() {
+        turns.append_record(root, &session_slot(session), &json!({ "p": rel, "h": head_of(root, env), DOUBTED: true }));
+    }
+}
+
+/// The HEAD at this session's latest undoubted write of each path, "" where none was recorded. A path that is in the
+/// session's writes and not here is credited to it only because its call ran beside another writer's.
+pub fn session_sure_heads(turns: &TurnStore, root: &str, session: &str) -> HashMap<String, String> {
+    let slot = session_slot(session);
+    let mut sure: HashMap<String, String> = files_of(turns.read(root, &slot).as_ref()).iter().filter_map(|path| Some((path.as_str()?.to_string(), String::new()))).collect();
+    for record in turns.read_records(root, &slot).iter().filter(|record| record.get(DOUBTED).is_none()) {
+        if let Some(path) = text_of(record, "p") {
+            sure.insert(path.to_string(), text_of(record, "h").unwrap_or("").to_string());
+        }
+    }
+    sure
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

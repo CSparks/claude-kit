@@ -2,7 +2,7 @@
 id: KIT-T2461
 title: commit-gate (commit-foreign): files a script of this writer wrote are credited to another live session whose shell call overlapped it, so…
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-27T20:39:25Z
-updated: 2026-12-27T20:39:25Z
+updated: 2026-12-28T00:31:47Z
 ---
 
 ## Description
@@ -27,5 +27,17 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+## Cause and fix: a change made while shell calls of two sessions ran together was held against the writer who made it
+
+When a file changes while shell calls of two sessions run at the same time, the kit cannot tell which call changed it and credits both on purpose. The credit did not say it was in doubt, so the commit check read the other session's credit as a sure write and refused the commit. That is how 20 agent definition files, rewritten by one script, became "another writer's".
+
+**Fix.** The credit now says when it is in doubt (field `d` in the write ledger). The commit check drops another session's claim on a file only when all of these hold: the commit names the file itself, the committing session is credited with it too, and the other session has no sure write of it that is still uncommitted.
+
+**Still refused, each with a test:** a commit by folder (`-- agents`, `-- .`) or `-am`; a file the other session surely wrote; a file the committing session has no credit for. Credits written before the new runtime carry no doubt mark and are judged as before.
+
+Test: hook-commit-gate --test doubted, 5 passed.
+
 ## History
 - [2026-12-27 20:39] (created) bug — commit-gate (commit-foreign): files a script of this writer wrote are credited to another live session whose shell call overlapped it, so…
+- [2026-12-28 00:31] (status) todo → review
