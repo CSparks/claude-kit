@@ -5,9 +5,10 @@ summary: Chris chose to run read-only shell commands with a one-line note; comma
 date: 2026-12-27
 supersedes: 
 source: conversation 2026-12-27 (AskUserQuestion)
-implemented_by: 
+implemented_by: KIT-T2506
 no_work: 
 amends: KIT-D119
+revised: 2026-12-28
 ---
 
 
