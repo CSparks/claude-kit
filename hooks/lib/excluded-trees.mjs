@@ -9,6 +9,7 @@
 
 import { resolve } from 'node:path';
 import { readRegistry } from './registry.mjs';
+import { tellUnserved } from './unserved-session.mjs';
 
 const CASE_INSENSITIVE = process.platform === 'win32';
 
@@ -54,10 +55,11 @@ export function excludedMessage(root) {
   return `claude-kit is off under ${root} (registry \`excluded\`, KIT-T447) — this tree runs its own workflow`;
 }
 
-// CLI guard: a kit command run from inside an excluded tree says so once and exits.
+// CLI guard: a kit command run from inside an excluded tree says so once and exits. Anywhere else a session in which no kit
+// hook runs is told so (unserved-session.mjs).
 export function refuseIfExcluded(tool, cwd = process.cwd()) {
   const hit = excludedRoot(cwd);
-  if (!hit) return;
+  if (!hit) return tellUnserved();
   process.stderr.write(`${tool}: ${excludedMessage(hit)}.\n`);
   process.exit(2);
 }

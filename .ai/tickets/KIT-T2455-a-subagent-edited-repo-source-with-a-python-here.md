@@ -23,8 +23,9 @@ first seen in rapid-game. Filed automatically (KIT-T286): every kit bug is a tic
 ## Acceptance Criteria
 <!-- each a checkable observation; t tick checks these as they pass -->
 - [x] The after-run detector names a python heredoc that rewrites tracked source, and one that rewrites untracked source (rust/crates/hook-hand-write-detect/tests/heredoc.rs).
-- [ ] A session in which no kit hook runs is told so.
+- [x] A session in which no kit hook runs is told so.
 - [ ] The Claude processes started before 2026-12-25 09:48 are restarted (maintainer action).
+- [x] The user is told by the sessions that do run hooks, and the unserved session by every q, t and cap it runs (tests/gates_off.rs, hooks/unserved-session.test.mjs).
 
 ## Plan
 1. Restart the old processes. 2. Give a session without hooks a notice from something it still runs.
@@ -35,5 +36,10 @@ The detector itself names both incident shapes (the recorded formant command aga
 The "session message that allows shell edits" is Claude Code's auto mode notice; the standing rule outranks it.
 Same cause: KIT-T2451. KIT-T1335's restart notice is itself a hook, so it cannot speak in such a session.
 
+Proven: t run from the unserved session 32f1526d printed KIT GATES OFF on stderr. Not proven: that the user-facing line shows in a live window (tested only as the hook's answer), and why the two processes run no kit hook (22972, 25384). Not covered: a service that dies after it marked a session; a session that runs no kit command, which only the other sessions report.
+
 ## History
 - [2026-12-27 19:13] (created) bug — A subagent edited repo source with a python heredoc from Bash (five rg-music files, RG-T482) although the standing rule says source is…
+- [2026-12-28 02:13] (comment) criterion added: The user is told by the sessions that do run hooks, and the unserved session by every q, t and cap it runs (tests/gates_off.rs, hooks/unserved-session.test.mjs).
+- [2026-12-28 02:14] (comment) ticked: A session in which no kit hook runs is told so.
+- [2026-12-28 02:14] (comment) ticked: The user is told by the sessions that do run hooks, and the unserved session by every q, t and cap it runs (tests/gates_off.rs, hooks/unserved-session.test.mjs).

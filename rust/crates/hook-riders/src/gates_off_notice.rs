@@ -1,5 +1,5 @@
 //! PostToolUse, UserPromptSubmit, SessionStart: tells a session that runs hooks where others run none (KIT-T2412,
-//! KIT-T2414). Two findings, each said once per session:
+//! KIT-T2414, KIT-T2455). Two findings, each said once a day in each session, the first to the maintainer too:
 //!
 //! - a live Claude Code process that was prompted and has sent the hook service no event (it loaded the kit while the
 //!   hooks were off, or their module did not load);
@@ -25,6 +25,7 @@ const GRACE_MS: i64 = 120_000;
 const SERVED_DIR: &str = "claude-kit-served";
 /// A mark is dropped after this long; a session still running makes it again at its next event.
 const MARK_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const TOLD_AGAIN_MS: i64 = 24 * 60 * 60 * 1000;
 const WATCH_STAMP: &str = "watch-since";
 const CODEX_HOOK_KEY: &str = "[hooks.state.\"claude-kit@";
 
@@ -82,14 +83,23 @@ fn ungated_line(record: &Value) -> String {
     )
 }
 
-/// One line for each live, prompted, interactive Claude Code process the service never heard from.
-fn ungated(call: &Call, dir: &str, since: i64) -> Vec<String> {
+/// The same for the maintainer, who may never see what the agent was told.
+fn user_line(record: &Value) -> String {
+    let text = |key: &str| record[key].as_str().unwrap_or("");
+    format!(
+        "KIT GATES OFF in the session \"{}\" ({}): none of its tool calls, commits or replies is checked. In its window: exit, then run `claude --resume`.",
+        text("name"), text("cwd"),
+    )
+}
+
+/// The record of each live, prompted, interactive Claude Code process the service never heard from.
+fn ungated(call: &Call, dir: &str, since: i64) -> Vec<Value> {
     let env = &call.env;
     let records = join(&[&home_of(env, "CLAUDE_HOME", ".claude"), "sessions"]);
     let Ok(entries) = fs::read_dir(records) else { return Vec::new() };
     let excluded = read_registry(&registry_path(env)).excluded;
     let roots = excluded_trees::excluded_roots(&json!({ "excluded": excluded }));
-    let mut found: Vec<String> = entries
+    let mut found: Vec<Value> = entries
         .flatten()
         .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
         .filter_map(|entry| serde_json::from_str::<Value>(&fs::read_to_string(entry.path()).ok()?).ok())
@@ -104,9 +114,8 @@ fn ungated(call: &Call, dir: &str, since: i64) -> Vec<String> {
                 && record["pid"].as_i64().is_some_and(pid_alive)
                 && excluded_trees::excluded_root(record["cwd"].as_str().unwrap_or(""), &roots, &call.cwd).is_none()
         })
-        .map(|record| ungated_line(&record))
         .collect();
-    found.sort();
+    found.sort_by_key(|record| record["pid"].as_i64());
     found
 }
 
@@ -153,10 +162,15 @@ impl Check for GatesOffNotice {
         if !call.agent().is_empty() {
             return Ok(Answer::pass());
         }
-        let mut lines = since.map(|since| ungated(call, &dir, since)).unwrap_or_default();
+        let silent = since.map(|since| ungated(call, &dir, since)).unwrap_or_default();
+        let mut lines: Vec<String> = silent.iter().map(ungated_line).collect();
         lines.extend(codex_off(&call.env));
         let text = lines.join("\n");
-        let is_news = !text.is_empty() && first_sighting(&format!("gates-off-{session}"), &text, &call.env);
-        Ok(if is_news { Answer::pass().context(text) } else { Answer::pass() })
+        let finding = format!("{text}\n{}", call.clock.now_ms / TOLD_AGAIN_MS);
+        if text.is_empty() || !first_sighting(&format!("gates-off-{session}"), &finding, &call.env) {
+            return Ok(Answer::pass());
+        }
+        let answer = Answer::pass().context(text);
+        Ok(if silent.is_empty() { answer } else { answer.tell_user(silent.iter().map(user_line).collect::<Vec<_>>().join("\n")) })
     }
 }

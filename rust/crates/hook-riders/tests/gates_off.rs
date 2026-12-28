@@ -1,20 +1,25 @@
 //! A session that runs hooks is told of the ones that run none (KIT-T2412, KIT-T2414).
 
 use hook_core::testing::{TempDir, TestCall, TEST_NOW_MS};
-use hook_core::{wiring, Event};
+use hook_core::{wiring, Answer, Event};
 use hook_riders::CHECKS;
 use serde_json::json;
 
 const NAME: &str = "gates-off-notice";
 const MINUTE: i64 = 60_000;
+const DAY_MINUTES: i64 = 24 * 60;
 const CONFIG: &str = "[plugins.\"claude-kit@claude-kit\"]\nenabled = false\n\
 [hooks.state.\"claude-kit@claude-kit:hooks/codex/hooks.json:session_start:0:0\"]\ntrusted_hash = \"a\"\nenabled = false\n\
 [hooks.state.\"claude-kit@claude-kit:hooks/codex/hooks.json:stop:0:0\"]\ntrusted_hash = \"b\"\n\
 [hooks.state.\"claude-kit@claude-kit:hooks/codex/hooks.json:pre_tool_use:0:0\"]\nenabled = false\n\
 [hooks.state.\"other@other:hooks.json:stop:0:0\"]\nenabled = false\n";
 
-/// What `session` is told at `now` minutes, "" for nothing.
+/// What the agent of `session` is told at `now` minutes, "" for nothing.
 fn told(temp: &TempDir, session: &str, now: i64) -> String {
+    answer(temp, session, now).context.unwrap_or_default()
+}
+
+fn answer(temp: &TempDir, session: &str, now: i64) -> Answer {
     let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": session, "cwd": temp.path("repo"),
         "tool_input": { "command": "ls" } });
     let call = TestCall::new(payload)
@@ -27,7 +32,7 @@ fn told(temp: &TempDir, session: &str, now: i64) -> String {
         .env("CLAUDE_KIT_REGISTRY", &temp.path("registry.json"))
         .now_ms(TEST_NOW_MS + now * MINUTE);
     let check = CHECKS.iter().find(|check| check.name() == NAME).expect("a listed rider");
-    call.run(*check).expect("never a fault").context.unwrap_or_default()
+    call.run(*check).expect("never a fault")
 }
 
 /// The record Claude Code keeps of a running process, prompted `prompted` minutes after the first run.
@@ -54,6 +59,17 @@ fn a_prompted_process_that_sent_nothing_is_named_once() {
     assert_eq!(told(&temp, "served", 5), "", "once a session");
     assert_eq!(told(&temp, "silent", 6), "", "an event of its own clears it");
     assert_eq!(told(&temp, "another", 7), "");
+}
+
+#[test]
+fn the_maintainer_is_told_too_and_again_the_next_day() {
+    let temp = TempDir::new("gates-off");
+    assert_eq!(answer(&temp, "served", 0).user_message, None);
+    process(&temp, "silent", std::process::id(), 1);
+    let said = answer(&temp, "served", 4).user_message.unwrap_or_default();
+    assert!(said.contains("KIT GATES OFF in the session \"silent\"") && said.contains("claude --resume"), "{said}");
+    assert_eq!(answer(&temp, "served", 5).user_message, None);
+    assert!(answer(&temp, "served", 4 + DAY_MINUTES).user_message.is_some(), "it still runs no hook");
 }
 
 #[test]
