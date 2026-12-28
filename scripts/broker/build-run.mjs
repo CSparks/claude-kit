@@ -46,6 +46,7 @@ import { freeCores, grantTurn, limits, liveTicketRecords, queueDir, snapshot } f
 import { parkedOn } from './build-window-gate.mjs';
 import { markServed, mergeMode, mergeRequest, mergedCall, notServed, runMerged } from './merge-queued.mjs';
 import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
+import { missingDependencies } from './to-compile.mjs';
 import { PHASE_POLL_MS, phaseWatch } from './build-phase.mjs';
 import { HELD_ENV, RUST_RUNNER, heldEnv } from './build-env.mjs';
 import { cargoConfigJobs } from './cargo-config-jobs.mjs';
@@ -154,8 +155,10 @@ async function runGated(real, tool, args, verdict, cwd) {
   const output = { args, targetDir, cwd };
   const noRoom = await storage.beforeBuild(output);
   if (noRoom) { process.stderr.write(`${notBuiltLine(noRoom)}\n`); return EXIT_REFUSED; }
-  const requested = widthFor({ requested: asked, crates, cold: targetIsCold(targetDir), mode: widthMode(), explicit: requestedJobs(args) != null });
-  if (requested < asked) process.stderr.write(`[build-budget] ${tool} asked for ${asked} cores; sized to ${requested} for ${crates} crates in a warm target folder\n`);
+  // What has to be compiled: the local crates and the dependencies with nothing built yet. Unread metadata stays 0.
+  const toCompile = crates && crates + missingDependencies({ args, sub: verdict.sub, targetDir, cwd, cargo: findReal('cargo') || 'cargo' });
+  const requested = widthFor({ requested: asked, crates: toCompile, cold: targetIsCold(targetDir), mode: widthMode(), explicit: requestedJobs(args) != null });
+  if (requested < asked) process.stderr.write(`[build-budget] ${tool} asked for ${asked} cores; sized to ${requested} for ${toCompile} crates in a warm target folder\n`);
   const deadline = Date.now() + maxWaitMs;
   let told = false;
   // Time parked for another writer's edit is no queue wait: it lengthens the wait by what it lasted.

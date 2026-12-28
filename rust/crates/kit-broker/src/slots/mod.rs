@@ -9,6 +9,7 @@ pub mod build_log;
 pub mod build_slot_dir;
 pub mod build_slot_store;
 pub mod build_width;
+pub mod to_compile;
 pub mod build_write_hold;
 pub mod cargo_build_kinds;
 pub mod cargo_metadata_read;

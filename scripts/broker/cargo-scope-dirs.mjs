@@ -93,7 +93,26 @@ function closure(start, byId, nodes, buildsTests) {
   return { order, parent };
 }
 
-const markedResolve = (p) => (p.startsWith(NOT_COMPILED_MARK) ? NOT_COMPILED_MARK + resolve(p.slice(1)) : resolve(p));
+// The library names of the packages from outside the workspace that the selected packages reach.
+export function dependencyLibs(meta, picked, cwd, kinds) {
+  const byId = new Map(meta.packages.map((p) => [p.id, p]));
+  const nodes = new Map(((meta.resolve && meta.resolve.nodes) || []).map((n) => [n.id, n]));
+  const start = new Set(roots(meta, picked, cwd).picked.map((p) => p.id));
+  const buildsTests = kinds.has('test') || kinds.has('bench') || kinds.has('example');
+  const reached = new Set(start);
+  const names = [];
+  // A Set iterates what is added to it while it is walked.
+  for (const id of reached) {
+    const followsDev = buildsTests && start.has(id);
+    for (const dep of (nodes.get(id) || {}).deps || []) if (followsDev || !isDevOnly(dep)) reached.add(dep.pkg);
+    const pkg = byId.get(id);
+    const library = pkg?.source && pkg.targets.find((t) => t.kind.some((k) => !NOT_COMPILED_KINDS.has(k) && k !== BUILD_SCRIPT_KIND));
+    if (library) names.push(library.name.replace(/-/g, '_'));
+  }
+  return names;
+}
+
+const markedResolve =(p) => (p.startsWith(NOT_COMPILED_MARK) ? NOT_COMPILED_MARK + resolve(p.slice(1)) : resolve(p));
 
 export function scopeOf(meta, picked, cwd, kinds = new Set(ALL_KINDS)) {
   const byId = new Map(meta.packages.map((p) => [p.id, p]));

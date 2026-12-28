@@ -222,6 +222,36 @@ fn push_once(out: &mut Vec<String>, path: String) {
     }
 }
 
+/// The library names of the packages from outside the workspace that the selected packages reach.
+pub(crate) fn dependency_libs(meta: &Value, picked: &Selection, cwd: &str, kinds: &Kinds) -> Vec<String> {
+    let (chosen, _) = roots(meta, picked, cwd);
+    let start: Vec<&str> = chosen.iter().map(|p| text(p, "id")).collect();
+    let builds_tests = kinds.has("test") || kinds.has("bench") || kinds.has("example");
+    let nodes = meta.get("resolve").map_or(&[][..], |r| list(r, "nodes"));
+    let mut queue = start.clone();
+    let mut names = Vec::new();
+    let mut i = 0;
+    while i < queue.len() {
+        let id = queue[i];
+        i += 1;
+        let follows_dev = builds_tests && start.contains(&id);
+        if let Some(node) = nodes.iter().find(|n| text(n, "id") == id) {
+            for dep in list(node, "deps").iter().filter(|dep| follows_dev || !is_dev_only(dep)) {
+                let next = text(dep, "pkg");
+                if !queue.contains(&next) {
+                    queue.push(next);
+                }
+            }
+        }
+        let Some(pkg) = by_id(meta, id).filter(|pkg| !text(pkg, "source").is_empty()) else { continue };
+        let library = list(pkg, "targets").iter().find(|t| kind_names(t).iter().any(|k| !NOT_COMPILED_KINDS.contains(k) && *k != BUILD_SCRIPT_KIND));
+        if let Some(library) = library {
+            names.push(text(library, "name").replace('-', "_"));
+        }
+    }
+    names
+}
+
 /// The scope of an already read metadata document; an error when it is not one.
 pub fn scope_of(meta: &Value, picked: &Selection, cwd: &str, kinds: &Kinds) -> Result<Scope, String> {
     if !meta.get("packages").is_some_and(Value::is_array) || !meta.get("workspace_members").is_some_and(Value::is_array) {

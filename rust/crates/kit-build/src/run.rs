@@ -11,6 +11,7 @@ use kit_broker::slots::cargo_targets::Targets;
 use kit_broker::slots::command_text::command_text;
 use kit_broker::slots::queue_order::{text, CHECK, TEST};
 use kit_broker::slots::slot_write::ticket_name;
+use kit_broker::slots::to_compile::missing_dependencies;
 use kit_broker::slots::write_window::START_WAIT_S;
 use serde_json::{json, Map, Value};
 
@@ -151,9 +152,11 @@ pub fn run_gated(build: &Build) -> i32 {
         Ok(machine) => machine,
         Err(error) => return hand_over(build.kit, args, &judged.named,cwd, env, &format!("the slot folder cannot be used: {error}")),
     };
-    let wanted = if requested_jobs(args).is_some() { asked } else { width_for(asked, scope.crates, target_is_cold(&target_dir), machine.width()) };
+    // What has to be compiled: the local crates and the dependencies with nothing built yet. Unread metadata stays 0.
+    let to_compile = if scope.crates == 0 { 0 } else { scope.crates + missing_dependencies(args, &judged.sub, &target_dir, cwd, build.real, env) };
+    let wanted = if requested_jobs(args).is_some() { asked } else { width_for(asked, to_compile, target_is_cold(&target_dir), machine.width()) };
     if wanted < asked {
-        eprintln!("[build-budget] cargo asked for {asked} cores; sized to {wanted} for {} crates in a warm target folder", scope.crates);
+        eprintln!("[build-budget] cargo asked for {asked} cores; sized to {wanted} for {to_compile} crates in a warm target folder");
     }
     let mut meta = meta_of(build, &scope, &target_dir);
     // A quiet cargo does not say when it has read the sources.
