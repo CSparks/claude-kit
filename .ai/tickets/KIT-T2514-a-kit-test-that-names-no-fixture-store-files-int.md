@@ -45,3 +45,4 @@ Disregard the file list in the note above, it was written by hand and names file
 - [2026-12-28 18:33] (landed) aad99dfc Store: a test can file into the real kit store (implements KIT-T2514, KIT-T2511)
 - [2026-12-28 18:44] (landed) 91b4c1e3 A test run that names no throwaway store files nothing (implements KIT-T2514)
 - [2026-12-28 18:45] (landed) 4b006af9 Store: record the landing of the test-store refusal (implements KIT-T2514)
+- [2026-12-28 18:51] (landed) 218d5cae A server a test starts keeps filing: it drops the test mark (implements KIT-T2514, KIT-T2515)

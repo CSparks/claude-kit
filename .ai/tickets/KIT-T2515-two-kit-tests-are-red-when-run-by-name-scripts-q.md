@@ -29,3 +29,4 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 
 ## History
 - [2026-12-28 18:51] (created) bug — Two kit tests are red when run by name: scripts/q-server-windowshide.test.mjs (child-process calls without windowsHide in…
+- [2026-12-28 18:51] (landed) 218d5cae A server a test starts keeps filing: it drops the test mark (implements KIT-T2514, KIT-T2515)
