@@ -42,17 +42,46 @@ pub fn is_closed(status: &str) -> bool {
 
 /// The live ticket as the database holds it, with its file's path, asked once an event. A store that does not exist holds
 /// none.
-fn live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, String)>, String> {
-    env.once("live-ticket", &format!("{root}\0{id}"), |env| env.timed("any.ticket", || find_live_ticket(env, root, id)))
+type LiveTicket = Result<Option<(Item, String)>, String>;
+
+fn ticket_key(root: &str, id: &str) -> String {
+    format!("{root}\0{id}")
 }
 
-fn find_live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, String)>, String> {
-    if !std::path::Path::new(&jspath::join(Style::native(), &[root, ".ai", "tickets"])).exists() {
+fn live_ticket(env: &Env, root: &str, id: &str) -> LiveTicket {
+    env.once("live-ticket", &ticket_key(root, id), |env| env.timed("any.ticket", || find_live_ticket(env, root, id)))
+}
+
+fn has_tickets(root: &str) -> bool {
+    std::path::Path::new(&jspath::join(Style::native(), &[root, ".ai", "tickets"])).exists()
+}
+
+/// Of the rows the database holds for `id`, the live one.
+fn live_of<'a>(found: &'a [(Item, String)], id: &str) -> Option<&'a (Item, String)> {
+    found.iter().find(|(item, _)| item.id == id && item.file.matches('/').count() == 1)
+}
+
+fn find_live_ticket(env: &Env, root: &str, id: &str) -> LiveTicket {
+    if !has_tickets(root) {
         return Ok(None);
     }
     let query = Query { stores: &["tickets"], ids: &[id], ..Query::default() };
     let found = project_items(env, root, query).map_err(|why| why.to_string())?;
-    Ok(found.into_iter().find(|(item, _)| item.file.matches('/').count() == 1))
+    Ok(live_of(&found, id).cloned())
+}
+
+/// Asks the database for every ticket of `ids` in one query and keeps the answers for the event. A database that cannot
+/// answer is left to the lookup that needs a ticket.
+pub fn prime_tickets(env: &Env, root: &str, ids: &[&str]) {
+    // A query that names no id takes every ticket.
+    if ids.is_empty() || !has_tickets(root) {
+        return;
+    }
+    let query = Query { stores: &["tickets"], ids, ..Query::default() };
+    let Ok(found) = env.timed("any.ticket", || project_items(env, root, query)) else { return };
+    for id in ids {
+        let _ = env.once("live-ticket", &ticket_key(root, id), |_| LiveTicket::Ok(live_of(&found, id).cloned()));
+    }
 }
 
 /// The live ticket file's text, `None` when there is no live file, read once an event: every ended worker that cites the

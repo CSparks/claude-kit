@@ -3,7 +3,9 @@
 use std::thread;
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_landed_notice::{read_ahead, CHECK};
+use hook_landed_notice::pending::{pending, Pending};
+use hook_landed_notice::{read_ahead, warm, CHECK};
+use kit_base::Env;
 use serde_json::json;
 
 fn git(dir: &str, args: &[&str]) {
@@ -65,6 +67,40 @@ impl Session {
     fn has_state(&self) -> bool {
         std::path::Path::new(&self.0.path("state")).exists()
     }
+}
+
+/// What the next prompt finds pending, and the programs it starts for that.
+fn found(repo: &str) -> (Vec<Pending>, u32) {
+    let env = Env::from_process().for_event();
+    let found = pending(repo, 0, &env, &mut json!({}), &|shas| shas);
+    (found, env.starts() + env.shared_starts())
+}
+
+#[test]
+fn a_warmed_repo_answers_the_same_and_starts_no_git_until_a_ref_moves_again() {
+    let temp = TempDir::new("landed-warm");
+    temp.write("repo/a.txt", "1");
+    let repo = temp.path("repo");
+    for args in [&["init", "-q", "-b", "main"][..], &["add", "."], &["commit", "-q", "-m", "seed"], &["remote", "add", "origin", "nowhere"]] {
+        git(&repo, args);
+    }
+    git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let commit = |subject: &str| git(&repo, &["commit", "-q", "--allow-empty", "-m", subject]);
+
+    commit("first");
+    let (cold, starts) = found(&repo);
+    assert!(cold.len() == 1 && starts > 0, "{cold:?}, {starts} starts");
+
+    commit("second");
+    warm(&repo, &Env::from_process().for_event());
+    let (warmed, starts) = found(&repo);
+    assert_eq!(starts, 0);
+    assert_eq!(warmed.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), ["second", "first"]);
+
+    git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
+    warm(&repo, &Env::from_process().for_event());
+    let (moved, starts) = found(&repo);
+    assert_eq!((moved.len(), starts), (1, 0));
 }
 
 #[test]

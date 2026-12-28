@@ -105,6 +105,7 @@ impl Service<'_> {
         let mut looks_without = 0;
         while !self.is_replaced(&mut looks_without) {
             thread::sleep(LEASE_LOOK.min(self.timing.check));
+            self.server.host.ahead.look(Clock::system().now_ms);
             if looked.elapsed() < self.timing.check {
                 continue;
             }

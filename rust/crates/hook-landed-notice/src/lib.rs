@@ -34,6 +34,11 @@ pub fn read_ahead(transcript: &str) {
     }
 }
 
+/// Has git's answer about `root` ready before the prompt that needs it ([`pending::warm`]).
+pub fn warm(root: &str, env: &kit_base::Env) {
+    pending::warm(root, env);
+}
+
 impl Check for LandedNotice {
     fn name(&self) -> &'static str {
         "landed-notice"

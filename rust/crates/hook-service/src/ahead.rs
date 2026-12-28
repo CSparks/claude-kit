@@ -3,13 +3,15 @@
 //! of which is checked against its file's time and size, so an event answers the same with it, without it and beside it.
 //!
 //! A service that starts reads ahead for the sessions the one before it saw within the hour; a session this process has
-//! not seen is read ahead at its first event.
+//! not seen is read ahead at its first event. While it runs it asks git again about a live session's repos once their
+//! refs have moved.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 use hook_core::{Call, Event};
@@ -27,6 +29,8 @@ pub const LOG: &str = "read-ahead.jsonl";
 const LIVE_FOR_MS: i64 = 60 * 60 * 1000;
 /// How old a kept sighting may grow before the file is written again.
 const NOTED_AGAIN_MS: i64 = 5 * 60 * 1000;
+/// How often the refs of the live sessions' repos are looked at.
+const REFS_LOOK_MS: i64 = 5 * 1000;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Seen {
@@ -41,6 +45,8 @@ struct State {
     env: Env,
     seen: Mutex<BTreeMap<String, Seen>>,
     read: Mutex<HashSet<String>>,
+    looked_at: AtomicI64,
+    looking: AtomicBool,
 }
 
 /// Off until [`Ahead::on`]: a process that answers one event reads nothing ahead.
@@ -78,7 +84,9 @@ impl State {
         hook_landed_notice::read_ahead(&seen.transcript);
         // No store is an excluded tree or nothing configured: the hooks do nothing there.
         if resolve_store_root(&seen.cwd, env).is_some() {
-            hook_handback_directive::read_ahead(&paths::git_root(&seen.cwd, env), session, env, &self.kit_root, Clock::system().now_ms);
+            let root = paths::git_root(&seen.cwd, env);
+            hook_landed_notice::warm(&root, env);
+            hook_handback_directive::read_ahead(&root, session, env, &self.kit_root, Clock::system().now_ms);
         }
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         let line = json!({ "at": Clock::system().now_ms, "session": session, "ms": ms, "pid": std::process::id() });
@@ -100,7 +108,32 @@ impl Ahead {
     /// `dir` holds the service's files.
     pub fn on(dir: &str, kit_root: &str, env: &Env) -> Ahead {
         let seen = Mutex::new(kept(dir));
-        Ahead(Some(Arc::new(State { dir: dir.to_string(), kit_root: kit_root.to_string(), env: env.clone(), seen, read: Mutex::default() })))
+        let (read, looked_at, looking) = Default::default();
+        Ahead(Some(Arc::new(State { dir: dir.to_string(), kit_root: kit_root.to_string(), env: env.clone(), seen, read, looked_at, looking })))
+    }
+
+    /// Asks git again, in the background, about the repos of the live sessions whose refs have moved. One look runs at
+    /// a time, and the one started is returned.
+    pub fn look(&self, now_ms: i64) -> Option<JoinHandle<()>> {
+        let state = self.0.as_ref()?;
+        if now_ms - state.looked_at.load(Ordering::Relaxed) < REFS_LOOK_MS || state.looking.swap(true, Ordering::Relaxed) {
+            return None;
+        }
+        state.looked_at.store(now_ms, Ordering::Relaxed);
+        let folders: BTreeSet<String> = lock(&state.seen).values().filter(|one| now_ms - one.at < LIVE_FOR_MS).map(|one| one.cwd.clone()).collect();
+        let held = Arc::clone(state);
+        let spawned = thread::Builder::new().name("refs-look".into()).spawn(move || {
+            let env = held.env.for_event();
+            let roots: BTreeSet<String> = folders.iter().filter(|cwd| resolve_store_root(cwd, &env).is_some()).map(|cwd| paths::git_root(cwd, &env)).collect();
+            for root in roots {
+                hook_landed_notice::warm(&root, &env.for_event());
+            }
+            held.looking.store(false, Ordering::Relaxed);
+        });
+        if spawned.is_err() {
+            state.looking.store(false, Ordering::Relaxed);
+        }
+        spawned.ok()
     }
 
     /// Reads ahead for the sessions kept from before that are still live.

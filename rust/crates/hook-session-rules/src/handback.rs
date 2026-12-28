@@ -4,7 +4,7 @@
 
 mod describe;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
@@ -27,7 +27,7 @@ use crate::handback_landed::{landed_on_main, resumable};
 use crate::handback_queued::apply_queued;
 use crate::reopened::{reopen_state, resume_covers, Reopen};
 use crate::successor::{
-    cites, dispatched_tickets, field, first_seen, handoff_closed, is_closed, open_ticket_status, owning, recent, retired_at, succeeded, ticket_text,
+    cites, dispatched_tickets, field, first_seen, handoff_closed, is_closed, open_ticket_status, owning, prime_tickets, recent, retired_at, succeeded, ticket_text,
 };
 use crate::Host;
 
@@ -291,11 +291,12 @@ impl Pass<'_> {
         let mut found = Vec::new();
         let id = field(row, "id");
         let abnormal = ABNORMAL.contains(&field(row, "status"));
-        for ticket in self.owned_tickets(row)? {
+        let env = self.options.host.env;
+        for ticket in env.timed("handbacks.owned", || self.owned_tickets(row))? {
             if self.live_tickets.contains(&ticket)
                 || !self.open_ticket(&ticket)?
                 || self.succeeded(row, &ticket, &retired_at(row))
-                || handoff_closed(self.options.host.env, self.root, &ticket, id)?
+                || env.timed("handbacks.closed", || handoff_closed(env, self.root, &ticket, id))?
             {
                 continue;
             }
@@ -394,6 +395,9 @@ pub fn reconcile_handbacks(root: &str, rows: &[Row], options: &Options) -> Resul
         ran_by: ByAgent::new(),
         dir,
     };
+    let judged = |row: &&Row| ENDED.contains(&field(row, "status")) && recent(row, options.now_ms);
+    let cited: Vec<String> = rows.iter().filter(judged).flat_map(dispatched_tickets).collect();
+    prime_tickets(env, root, &cited.iter().map(String::as_str).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>());
     pass.live_tickets = live_tickets(&pass);
     pass.submitted_by = by_agent(pass.ledger.iter().map(|s| s.get("agent").and_then(Value::as_str).unwrap_or("")));
     pass.ran_by = by_agent(pass.finished.iter().map(|f| pass.agent_of(f).unwrap_or("")));

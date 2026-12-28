@@ -112,6 +112,20 @@ fn moved_since(repo: &str, since_ms: i64) -> bool {
     written.is_none_or(|at| at.as_millis() as i64 >= since_ms - TURN_SKEW_MS)
 }
 
+/// Asks git for each repo's unpushed commits where the refs have moved since it was last asked, so that the next prompt
+/// finds the answer in this process's cache. Writes nothing.
+pub fn warm(root: &str, env: &Env) {
+    // git reads an empty folder name as the folder the process stands in.
+    if root.is_empty() {
+        return;
+    }
+    for repo in std::iter::once(root.to_string()).chain(submodules_of(root)) {
+        if !refs(&repo, env).is_some_and(|refs| refs.nothing_unpushed) {
+            newest_unpushed(&repo, env);
+        }
+    }
+}
+
 /// Newest first per repo. `turn_start_ms` 0 counts the unpushed commits alone. `named` gives the shas earlier replies
 /// named, and is asked only when there is a commit to judge. `memo` holds git's earlier answers and takes the new ones.
 pub fn pending(root: &str, turn_start_ms: i64, env: &Env, memo: &mut Value, named: &dyn Fn(Vec<String>) -> Vec<String>) -> Vec<Pending> {
