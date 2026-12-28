@@ -5,8 +5,10 @@ fn kit_root() -> String {
 }
 
 fn source(list: &str) -> String {
-    format!("export const RULE_BLOCK_TITLE = 'T';\n\nexport const RULES = [{list}];\n")
+    format!("export const RULE_BLOCK_TITLE = 'T';\n\nexport const RULES = [{list}];\n{BUILDS}")
 }
+
+const BUILDS: &str = "export const BUILD_RULES_TITLE = 'B';\nexport const BUILD_RULES = ['one build'];\n";
 
 #[test]
 fn the_lines_equal_what_the_javascript_exports() {
@@ -25,8 +27,8 @@ fn the_lines_equal_what_the_javascript_exports() {
 #[test]
 fn literals_comments_and_escapes_are_read() {
     let block = parse_rule_block(&source("\n  // one\n  'a \\'b\\' `c`', /* two */ \"d\\u0041\\ud83d\\ude00\",\n  `e`,\n")).expect("parses");
-    assert_eq!(block.rules, ["a 'b' `c`", "dA\u{1F600}", "e"]);
-    assert_eq!(block.text(), "T\n- a 'b' `c`\n- dA\u{1F600}\n- e");
+    assert_eq!(block.standing.rules, ["a 'b' `c`", "dA\u{1F600}", "e"]);
+    assert_eq!(block.text(), "T\n- a 'b' `c`\n- dA\u{1F600}\n- e\nB\n- one build");
 }
 
 #[test]
@@ -34,7 +36,9 @@ fn an_unknown_shape_is_an_error_never_a_shorter_list() {
     for list in ["", "'a' + 'b'", "'a', ...MORE", "'a', NAME", "`a ${x}`", "'a\\x41'", "'a", "'a' 'b'", "'a',,'b'"] {
         assert!(parse_rule_block(&source(list)).is_err(), "{list}");
     }
-    assert!(parse_rule_block("export const RULES = ['a'];").is_err(), "no title");
+    assert!(parse_rule_block(&format!("export const RULES = ['a'];\n{BUILDS}")).is_err(), "no title");
+    assert!(parse_rule_block(&source("'a'").replace(BUILDS, "")).is_err(), "no build rules");
+    assert!(parse_rule_block(&source("'a'").replace("'one build'", "")).is_err(), "empty build rules");
     assert!(parse_rule_block(&format!("{}export const RULES = ['b'];", source("'a'"))).is_err(), "twice");
     assert!(parse_rule_block(&source("'a'").replace("];", "].filter(Boolean);")).is_err(), "a call on the list");
 }

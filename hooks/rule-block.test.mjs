@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adopted, cleanup, hook, reporter, tmpDir } from './test-harness.mjs';
 import { fitOrientation } from './legacy/lib/orient-budget.mjs';
-import { RULES, RULES_APART_ENV, RULE_BLOCK_TITLE, ruleBlockText, ruleRecordStep } from './lib/rule-block.mjs';
+import { BUILD_RULES, BUILD_RULES_TITLE, RULES, RULES_APART_ENV, RULE_BLOCK_TITLE, ruleBlockText, ruleRecordStep, standingRulesText } from './lib/rule-block.mjs';
 import { replacementTableText } from './lib/agent-gate-guide.mjs';
 
 const { ok, done } = reporter('rule-block');
@@ -49,20 +49,30 @@ const REQUIRED = [
 ];
 const RULE_MAX_CHARS = 200;
 const block = ruleBlockText();
+const standing = standingRulesText();
+// The start message of a subagent has no room for more (subagent-guide-size.test.mjs).
+const BUILDS_MAX_CHARS = 720;
+const builds = [BUILD_RULES_TITLE, ...BUILD_RULES.map((r) => `- ${r}`)].join('\n');
 
 try {
   ok('every rule is one line', RULES.every((r) => !r.includes('\n')));
   ok(`every rule is at most ${RULE_MAX_CHARS} characters`, RULES.every((r) => r.length <= RULE_MAX_CHARS));
   const globalSource = readFileSync(join(ROOT, 'user-config', 'CLAUDE.global.md'), 'utf8');
   ok('the global source carries one tests rule: targeted allowed, whole suite needs his approval, no "Run suites AND"', /One tests rule/.test(globalSource) && /TARGETED TESTS are allowed/.test(globalSource) && !/Run suites AND/.test(globalSource) && !/RDG-D063, KIT-T1353/.test(globalSource));
-  ok(`the block stays short (${block.length} of ${BLOCK_MAX_CHARS} chars)`, block.length <= BLOCK_MAX_CHARS);
-  ok('the block carries every named tooling and process rule', REQUIRED.every((re) => re.test(block)));
+  ok(`the standing rules stay short (${standing.length} of ${BLOCK_MAX_CHARS} chars)`, standing.length <= BLOCK_MAX_CHARS);
+  ok(`the build rules stay short (${builds.length} of ${BUILDS_MAX_CHARS} chars) and end the block`, builds.length <= BUILDS_MAX_CHARS && block === `${standing}\n${builds}`);
+  ok('KIT-D240: they say who may edit, that an edit waits by itself, one build once, what to do meanwhile and where the receipts are',
+    [/edit different files of one repo at once/, /waits by itself, up to 240 s.*just send it, no `builds --wait`, poll or sleep/, /send it again first/, /ask for its build once.*plain cargo through the shims/, /others queue; never go around it or to another target folder/, /While a build runs: read, plan/, /`builds --log \[project\] \[--since 2h\] \[--failed\]`/].every((re) => re.test(builds)));
+  const advisers = ['docs/wait-rule.md', 'docs/delegation.md', ...['agents', 'commands'].flatMap((dir) => readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.md')).map((f) => `${dir}/${f}`))]
+    .filter((f) => readFileSync(join(ROOT, f), 'utf8').includes('builds --wait'));
+  ok('KIT-D240: no agent definition, brief or doc tells an agent to run builds --wait for an edit', advisers.length === 0, advisers.join(', '));
+  ok('the block carries every named tooling and process rule', REQUIRED.every((re) => re.test(standing)));
   ok('KIT-D181: the block sends no search to the Grep tool', !/Grep tool|ONE named file/.test(block));
 
   const agents = readdirSync(join(ROOT, 'agents')).filter((f) => f.endsWith('.md') && f !== 'README.md');
   const bodyOf = (text) => text.replace(/^---\n[\s\S]*?\n---\n\s*/, '');
   ok('there are agent definitions to check', agents.length >= 10);
-  for (const a of agents) ok(`agents/${a}: the block follows the replacement table, verbatim`, bodyOf(readFileSync(join(ROOT, 'agents', a), 'utf8')).startsWith(`${replacementTableText()}\n\n${block}\n`));
+  for (const a of agents) ok(`agents/${a}: the block follows the replacement table, verbatim`, bodyOf(readFileSync(join(ROOT, 'agents', a), 'utf8')).startsWith(`${replacementTableText()}\n\n${standing}\n`));
 
   const repo = adopted(false);
   const apart = { [RULES_APART_ENV]: '1' };

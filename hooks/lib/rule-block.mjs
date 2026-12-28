@@ -4,10 +4,14 @@
 // compaction, KIT-D201), the first context a SubagentStart hook hands an agent, and the first body section of every
 // agent definition (agents/*.md, verbatim; hooks/rule-block.test.mjs and rules-start.test.mjs hold them to it).
 //
+// How edits and builds go together stands after it in both start messages and nowhere else (KIT-D240): the one home of that text.
+//
 //   RULES            -> the rule lines, without bullets
 //   RULE_BLOCK_TITLE -> the heading line
-//   ruleBlockLines() -> [title, ...one bullet line per rule]
-//   ruleBlockText()  -> those lines joined by newlines, the text the agent definitions carry
+//   BUILD_RULES, BUILD_RULES_TITLE -> the same for edits and builds
+//   ruleBlockLines() -> [title, ...one bullet line per rule], then the same of the build rules: what a start message carries
+//   ruleBlockText()  -> those lines joined by newlines
+//   standingRulesText() -> the first part alone, the text the agent definitions carry
 //   RULES_APART_FLAG, RULES_APART_ENV, rulesApart() -> whether the rules message carries the block for this start
 
 export const RULE_BLOCK_TITLE = '=== STANDING RULES (every session, every agent, every turn) ===';
@@ -61,6 +65,16 @@ export const RULES = [
   'On a RapidGame project an asset varies only through its declared dials, in the editor\'s random and in the game alike; a seed scatters only fine irregularity; any violation is a process failure.',
 ];
 
+export const BUILD_RULES_TITLE = '=== EDITS AND BUILDS ===';
+
+export const BUILD_RULES = [
+  'Several agents edit different files of one repo at once: normal.',
+  'An edit of a file a build compiles waits by itself, up to 240 s, then lands: just send it, no `builds --wait`, poll or sleep. Refused at the limit: work on what no build reads, then send it again first.',
+  'Finish one change\'s edits, then ask for its build once, in a later message: plain cargo through the shims. Matching builds share one compile (Rust runner), others queue; never go around it or to another target folder.',
+  'While a build runs: read, plan, write files it does not compile.',
+  'Receipts of waits and Rust runner builds: `builds --log [project] [--since 2h] [--failed]`.',
+];
+
 const MAINTAINER_PARAGRAPH = /^\*\*Maintainer:\*\*/m;
 
 // The step `t decide` prints after recording a decision the maintainer stated: a tooling or process rule joins RULES the
@@ -69,7 +83,11 @@ export const ruleRecordStep = (draftText) => (MAINTAINER_PARAGRAPH.test(draftTex
   ? 'STANDING RULES: if this is a tooling or process rule he stated, add one line to the block the same turn: hooks/lib/rule-block.mjs (RULES) in the claude-kit checkout, then agents/*.md via `node scripts/sync-rule-block-agents.mjs` (the rule-block test checks them); `cap feature "standing rules block: <rule>" --project claude-kit` and dispatch the kit agent.'
   : '');
 
-export const ruleBlockLines = () => [RULE_BLOCK_TITLE, ...RULES.map((r) => `- ${r}`)];
+const section = (title, rules) => [title, ...rules.map((r) => `- ${r}`)];
+
+export const standingRulesText = () => section(RULE_BLOCK_TITLE, RULES).join('\n');
+
+export const ruleBlockLines = () => [...section(RULE_BLOCK_TITLE, RULES), ...section(BUILD_RULES_TITLE, BUILD_RULES)];
 
 export const ruleBlockText = () => ruleBlockLines().join('\n');
 

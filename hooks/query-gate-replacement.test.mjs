@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adopted, cleanup, hook, reporter } from './test-harness.mjs';
 import { REPLACEMENT_TABLE, replacementTableText } from './lib/agent-gate-guide.mjs';
-import { ruleBlockText } from './lib/rule-block.mjs';
+import { standingRulesText } from './lib/rule-block.mjs';
 
 const { ok, done } = reporter('query-gate-replacement');
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -56,7 +56,7 @@ try {
   ok('the table names each tool and sends a one-file search to q code --dir, never the Grep tool', ['--dir <file>', 'Read tool', 'builds --result', 'q code', 'q show'].every((t) => REPLACEMENT_TABLE.join('\n').includes(t)));
   const agents = readdirSync(join(ROOT, 'agents')).filter((f) => f.endsWith('.md') && f !== 'README.md');
   const bodyOf = (text) => text.replace(/^---\n[\s\S]*?\n---\n\s*/, '');
-  const head = `${replacementTableText()}\n\n${ruleBlockText()}\n`;
+  const head = `${replacementTableText()}\n\n${standingRulesText()}\n`;
   for (const a of agents) ok(`agents/${a}: the replacement table opens the body, then the standing rules`, bodyOf(readFileSync(join(ROOT, 'agents', a), 'utf8')).startsWith(head));
 } finally {
   cleanup();

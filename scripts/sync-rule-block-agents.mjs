@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // sync-rule-block-agents.mjs — rewrites the replacement table and the standing-rules block of each agents/*.md from their sources
-// (replacementTableText in hooks/lib/agent-gate-guide.mjs, ruleBlockText in hooks/lib/rule-block.mjs). Idempotent: a file that
+// (replacementTableText in hooks/lib/agent-gate-guide.mjs, standingRulesText in hooks/lib/rule-block.mjs). Idempotent: a file that
 // already carries both is left byte for byte as it is. Nothing outside the table-and-block span changes.
 //   node scripts/sync-rule-block-agents.mjs [--check]    --check lists the stale files and exits 1 when any exist, writing nothing
 //   syncAgents(dir, { write }) -> [file name of each agent definition that was (or, with write false, would be) rewritten]
@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPLACEMENT_TITLE, replacementTableText } from '../hooks/lib/agent-gate-guide.mjs';
-import { RULE_BLOCK_TITLE, ruleBlockText } from '../hooks/lib/rule-block.mjs';
+import { RULE_BLOCK_TITLE, standingRulesText } from '../hooks/lib/rule-block.mjs';
 
 // The title up to its note in brackets, so a definition is found when that note's words differ.
 export const BLOCK_HEAD = RULE_BLOCK_TITLE.slice(0, RULE_BLOCK_TITLE.indexOf('(') + 1);
@@ -24,7 +24,7 @@ export function syncedText(text) {
   const titleAt = text.indexOf(REPLACEMENT_TITLE);
   const start = titleAt >= 0 && titleAt < blockStart ? titleAt : blockStart;
   const end = blockEnd < 0 ? text.length : blockEnd;
-  return `${text.slice(0, start)}${replacementTableText()}${BLANK_LINE}${ruleBlockText()}${text.slice(end)}`;
+  return `${text.slice(0, start)}${replacementTableText()}${BLANK_LINE}${standingRulesText()}${text.slice(end)}`;
 }
 
 export function syncAgents(dir = AGENTS_DIR, { write = true } = {}) {

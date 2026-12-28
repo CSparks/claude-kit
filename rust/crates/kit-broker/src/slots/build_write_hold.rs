@@ -20,6 +20,7 @@ use super::wait_limits::{HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S};
 use super::write_window::{self as window, kind, Place};
 use crate::build_globs::is_build_input;
 use crate::build_wrap::shimmed_command;
+use crate::builds::batch_refusal::BATCH_REFUSAL_S;
 use crate::builds::build_run::shim_dir;
 use crate::js_value;
 
@@ -203,7 +204,7 @@ pub fn after_wait_lines(window: Option<&Value>, hold: &Value) -> Vec<String> {
 
 /// The refusal of an edit whose batch already had an edit of this crate refused while no build holds it any more.
 /// `earlier` is that refusal's record, `{ file, ts }`.
-pub fn batch_refusal_message(file: &str, earlier: &Value, footer: &str, writer: &str, at: HoldContext) -> String {
+pub fn batch_refusal_message(file: &str, earlier: &Value, footer: &str) -> String {
     let earlier_file = shown(earlier.get("file"));
     [
         format!(
@@ -211,8 +212,8 @@ pub fn batch_refusal_message(file: &str, earlier: &Value, footer: &str, writer: 
             clock(&shown(earlier.get("ts")))
         ),
         "A batch of edits lands whole or not at all: letting the rest through would leave the crate half edited (a method refused, its users written)".to_string(),
-        "for every other writer. Wait once, then send the whole batch again; the refusal also lapses on its own after the marker time:".to_string(),
-        format!("  {}", build_wait_command(&earlier_file, writer, at)),
+        "for every other writer. Send that edit again first, as it was: it waits for the build by itself and starts the batch over. Then send".to_string(),
+        format!("the rest. This refusal lapses {BATCH_REFUSAL_S} s after that edit was refused."),
         String::new(),
         footer.to_string(),
     ]

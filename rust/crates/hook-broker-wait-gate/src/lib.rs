@@ -130,8 +130,7 @@ What to do instead, by what you are waiting on (one call each, then end your tur
   • a broker job you submitted: wait ONCE with `node \"{dir}/wait.mjs\" <job id> --root <tree> --timeout {wait}` in the foreground;
     if it still runs, write the handoff (job ids, state, next steps, file pointers in the ticket Notes) and end with nothing
     running; the orchestrator resumes you from the job's finished.log line.
-  • an edit refused because another writer's cargo build compiles the file: the one call that refusal names,
-    `builds --wait \"<file>\" --timeout {wait} --tool-timeout {harness}` (KIT-T1142).
+  • an edit of a file a build compiles: send the edit; it waits by itself and lands when the build lets the file go (KIT-D240).
 No polling, no loops, no background waits, no re-running a job to read it, never `sleep`.
 The harness moves any foreground call to the background at {harness} s whatever its timeout (at most 300000 ms is
 the ceiling, KIT-D104), so a build or test that cannot finish in one foreground call of about that length is scoped

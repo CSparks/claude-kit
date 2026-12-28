@@ -188,8 +188,8 @@ impl<'a> Edit<'a> {
         any_writers(still_held_message(&self.rel, hold, waited_s, half_edited, self.at()))
     }
 
-    fn batch_text(&self, earlier: &Value, writer: &str) -> String {
-        any_writers(batch_refusal_message(&self.rel, earlier, &self.footer(), writer, self.at()))
+    fn batch_text(&self, earlier: &Value) -> String {
+        any_writers(batch_refusal_message(&self.rel, earlier, &self.footer()))
     }
 
     /// Refuses without a wait.
@@ -305,11 +305,11 @@ impl<'a> Edit<'a> {
                 return Ok(None);
             }
             let earlier = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|_| is_held_kind(&self.file, self.at()));
-            return Ok(earlier.map(|earlier| Refused::Batch { text: self.batch_text(&earlier, writer) }));
+            return Ok(earlier.map(|earlier| Refused::Batch { text: self.batch_text(&earlier) }));
         };
         // Once an edit of the batch was refused, the later ones do not wait to land without it.
         let earlier = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|earlier| earlier["edit"].as_str() != Some(edit.as_str()));
-        Ok(Some(earlier.map_or(Refused::Held(hold), |earlier| Refused::Batch { text: self.batch_text(&earlier, writer) })))
+        Ok(Some(earlier.map_or(Refused::Held(hold), |earlier| Refused::Batch { text: self.batch_text(&earlier) })))
     }
 
     /// The refusal of a file another writer changed. An agent's claim is asked first: it names the agent and outlives the

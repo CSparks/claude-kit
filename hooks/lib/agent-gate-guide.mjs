@@ -11,10 +11,9 @@
 //   linesRange(text)      -> the `q lines --range` value of the same read, the drop-in for a shell segment ('A-B' when unknown)
 //   GATE_GUIDE        lines handed to a subagent at start
 //   TEST_STATUS_FORM  the test call with its exit status that the hook-run gate can read (KIT-T2163)
-//   PROBE_ROUTE       where a probe that runs a kit hook goes (KIT-T2165)
 //   buildsRunLine(writer)  the `builds --run` line carrying one agent's writer name (KIT-T2165)
 //   buildPrefixLine(writer)  in a Cargo repo, the writer name and the PATH shim to paste before a build (KIT-T2241)
-//   BUILD_ROUTES      build-then-measure and where a cargo target folder lies (KIT-T2170)
+//   BUILD_AND_MEASURE_LINE  build-then-measure in one call (KIT-T2170)
 //   DECISION_SEARCH_STEP  the command that lists the recorded decisions a question must cite; the main thread's orientation
 //                         (orient.mjs) names it before a questionnaire draft (KIT-T1645)
 //   BASELINE_ROUTE    the ways to learn "does this fail without my change?" in a checkout other writers share
@@ -47,18 +46,16 @@ export const replacementTableText = () => [REPLACEMENT_TITLE, ...REPLACEMENT_TAB
 
 export const TEST_STATUS_FORM = 'set -o pipefail; node hooks/<name>.test.mjs 2>&1 | grep -E \'FAIL|failed\'; echo "exit=$?"';
 
-export const PROBE_ROUTE = 'A probe of a kit hook is a named test file (`hooks/<name>.test.mjs`, `hook()` of test-harness.mjs), never a scratch script (check hook-entry-run).';
-
 const RUN_FORM = 'builds --run "<command>" --out target/<file> --timeout 170 --tool-timeout 180';
 
 /** The `builds --run` line for one agent: the call with the writer-name prefix build-wrap accepts (`writer`: its id). */
 export const buildsRunLine = (writer) => (writer
-  ? `- A \`builds --run\` or \`--wait\` call carries your writer name in front, with no git command in the same call: \`${shimmedCommand(RUN_FORM, 'Bash', undefined, writer)}\` (check build-wrap).`
+  ? `- A \`builds --run\` call carries your writer name in front: \`${shimmedCommand(RUN_FORM, 'Bash', undefined, writer)}\` (check build-wrap).`
   : '');
 
 /** A Cargo repo's one build line for a subagent: the whole prefix build-wrap accepts, for cargo and builds calls alike. */
 export const buildPrefixLine = (writer) => (writer
-  ? `- Paste before any cargo or \`builds --run\`/\`--wait\` command, no git in that call: \`${shimmedCommand('cargo build', 'Bash', undefined, writer).replace(/\s*cargo build$/, '')}\` (check build-wrap).`
+  ? `- Paste before any cargo or \`builds --run\` command, no git in that call: \`${shimmedCommand('cargo build', 'Bash', undefined, writer).replace(/\s*cargo build$/, '')}\` (check build-wrap).`
   : '');
 
 export const CONFLICT_AND_SIZE_LINE = `- A conflict: Edit the markers, \`git add\`; never checkout \`--theirs\`/\`--ours\`. Past ${FILE_HARD} lines: a new module.`;
@@ -69,25 +66,19 @@ export const cargoCallLine = (writer) => (writer
   : '');
 
 export const BUILD_AND_MEASURE_FORM = 'cargo build --release && <measure command>';
-export const BUILD_ROUTES = [
-  `- Build then measure is one chain, \`${BUILD_AND_MEASURE_FORM}\`: no \`;\`, pipe or filter on the build.`,
-  '- A cargo target folder lies inside the workspace being built, or outside every source tree.',
-];
+export const BUILD_AND_MEASURE_LINE = `- Build then measure is one chain, \`${BUILD_AND_MEASURE_FORM}\`: no \`;\`, pipe or filter on the build.`;
 
-// Ordered by how often a gate refuses the act: source writes, then search and read, builds, hook runs.
+// What the standing rules and the build rules (rule-block.mjs), which stand before it in the same message, do not say.
+// Ordered by how often a gate refuses the act: search and read, builds, hook runs.
 export const GATE_GUIDE = [
   REPLACEMENT_TITLE,
   ...REPLACEMENT_TABLE,
-  '- Changing source: the Edit tool (replace_all for a rename) or Write; never sed -i, perl -i or tee.',
   '- A git call goes in a call of its own, never after `export`, `set` or another environment assignment (check source-shell-write).',
   '- A saved log is one named file: search it in a call after the one that wrote it; a folder of logs (target/) is `q code <text> --dir <folder>`.',
-  '- Never gated, because q has no index there: a grep run on a remote host or outside registered codebases; a command\'s own output inline stays allowed, with no file in between.',
   '- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy (check store-grep).',
-  ...BUILD_ROUTES,
+  BUILD_AND_MEASURE_LINE,
   CONFLICT_AND_SIZE_LINE,
   `- A test call's exit status: \`${TEST_STATUS_FORM}\`; never \`\${PIPESTATUS[0]}\` or a filler heredoc (check hook-entry-run).`,
-  '- An edit and the test or build run that measures it go in separate messages, edit first.',
-  `- ${PROBE_ROUTE}`,
   '- A baseline is never a stash of the shared tree: take it before your first edit, read `git show HEAD:<path>`, or stash only files you wrote, by name; else ask the coordinator.',
   '- A gate that stopped reasonable work is recorded: `gate-strictness mark <check-id> stopped "<what>"`.',
 ];

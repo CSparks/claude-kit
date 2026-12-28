@@ -45,6 +45,7 @@ fn a_plain_repo_gets_the_rules_the_report_rule_and_the_guide_in_order() {
     let block = read_rule_block(&hook_parity::kit_root()).expect("the kit's rules").text();
     assert!(added.starts_with(&format!("{block}\n{BLOCKS_HIT_RULE}\n")), "{added}");
     let at = |part: &str| added.find(part).unwrap_or_else(|| panic!("missing: {part}"));
+    assert!(at("waits by itself, up to 240 s") < at("`builds --log [project]") && at("`builds --log [project]") < at(BLOCKS_HIT_RULE));
     assert!(at(BLOCKS_HIT_RULE) < at("REFUSED SHELL SEARCH OR READ"));
     assert!(added.contains(&format!("'{SESSION}|{AGENT}'")) && !added.contains("build-shims"), "{added}");
     assert!(added.len() <= CEILING, "{} bytes", added.len());

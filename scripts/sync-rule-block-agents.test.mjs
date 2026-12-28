@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { replacementTableText } from '../hooks/lib/agent-gate-guide.mjs';
-import { ruleBlockText, RULE_BLOCK_TITLE } from '../hooks/lib/rule-block.mjs';
+import { standingRulesText, RULE_BLOCK_TITLE } from '../hooks/lib/rule-block.mjs';
 import { BLOCK_HEAD, syncAgents, syncedText } from './sync-rule-block-agents.mjs';
 
 let fails = 0;
@@ -18,16 +18,16 @@ const check = (name, cond) => {
 
 const FRONT = '---\nname: sample\ndescription: A sample agent.\ntools: Read\n---\n\n';
 const TAIL = 'You are a sample.\n\n## Hard limits\n- Never edit.\n';
-const CURRENT = `${FRONT}${replacementTableText()}\n\n${ruleBlockText()}\n\n${TAIL}`;
-const STALE_RULE = ruleBlockText().replace(/^- Search with.*$/m, '- Search with the old first rule.');
+const CURRENT = `${FRONT}${replacementTableText()}\n\n${standingRulesText()}\n\n${TAIL}`;
+const STALE_RULE = standingRulesText().replace(/^- Search with.*$/m, '- Search with the old first rule.');
 const STALE_TABLE = replacementTableText().replace(/^- A pattern in ONE named file.*$/m, '- An old table line.');
 
 const dir = mkdtempSync(join(tmpdir(), 'sync-rule-block-'));
 try {
   writeFileSync(join(dir, 'current.md'), CURRENT);
   writeFileSync(join(dir, 'stale-rule.md'), `${FRONT}${replacementTableText()}\n\n${STALE_RULE}\n\n${TAIL}`);
-  writeFileSync(join(dir, 'stale-table.md'), `${FRONT}${STALE_TABLE}\n\n${ruleBlockText()}\n\n${TAIL}`);
-  writeFileSync(join(dir, 'no-table.md'), `${FRONT}${ruleBlockText()}\n\n${TAIL}`);
+  writeFileSync(join(dir, 'stale-table.md'), `${FRONT}${STALE_TABLE}\n\n${standingRulesText()}\n\n${TAIL}`);
+  writeFileSync(join(dir, 'no-table.md'), `${FRONT}${standingRulesText()}\n\n${TAIL}`);
   writeFileSync(join(dir, 'no-block.md'), `${FRONT}${TAIL}`);
   writeFileSync(join(dir, 'README.md'), 'readme\n');
 

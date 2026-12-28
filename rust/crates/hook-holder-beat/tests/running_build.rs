@@ -54,6 +54,8 @@ fn a_refusal_never_calls_the_writers_own_build_anothers() {
     assert!(text.starts_with("BLOCKED: a cargo build still compiles src/f0.rs"), "{text}");
     let text = game.edit("a", "src/f1.rs", 0).refusal.expect("half a batch");
     assert!(text.contains("KIT-T1281") && text.contains("because a cargo build was compiling it"), "{text}");
+    assert!(text.contains("Send that edit again first, as it was: it waits for the build by itself"), "{text}");
+    assert!(!text.contains("builds --wait"), "{text}");
 }
 
 #[test]

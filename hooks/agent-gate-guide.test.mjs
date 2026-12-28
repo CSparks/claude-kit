@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EVERY_TOOL, adopted, cleanup, hook, identify, reporter, tmpDir, wiredFor, hookFile } from './test-harness.mjs';
-import { BUILD_AND_MEASURE_FORM, BUILD_ROUTES, PROBE_ROUTE, TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
+import { BUILD_AND_MEASURE_LINE, TEST_STATUS_FORM } from './lib/agent-gate-guide.mjs';
 import { claimFile } from './lib/checkout-holder.mjs';
 
 const { ok, done } = reporter('agent-gate-guide');
@@ -22,12 +22,12 @@ try {
   const parsed = JSON.parse(guide.out);
   const added = parsed.hookSpecificOutput.additionalContext;
   ok('SubagentStart: an adopted repo gets additionalContext under the SubagentStart event', guide.code === 0 && parsed.hookSpecificOutput.hookEventName === 'SubagentStart');
-  ok('the guide names Read, q code --dir on one file, q for a tree, Edit for a write and the baseline route', /the Read tool, file_path, offset and limit/.test(added) && /A pattern in ONE named file: `q code <text> --dir <file>`/.test(added) && /q code <text>/.test(added) && /Edit tool/.test(added) && /never a stash of the shared tree/.test(added));
-  ok('KIT-T1616: the guide sends a saved log to Read or q code --dir in a call of its own, and own output to an inline filter',
+  ok('the guide names Read, q code --dir on one file, q for a tree, Edit for a write and the baseline route', /the Read tool, file_path, offset and limit/.test(added) && /A pattern in ONE named file: `q code <text> --dir <file>`/.test(added) && /q code <text>/.test(added) && /Edit source only with Edit and Write/.test(added) && /never a stash of the shared tree/.test(added));
+  ok('KIT-T1616: the guide sends a saved log to Read or q code --dir in a call of its own, and lets a command\'s own output pass',
     /saved log is one named file: search it in a call after the one that wrote it/.test(added)
-    && /own output inline stays allowed, with no file in between/.test(added));
-  ok('KIT-D181: the guide never names the Grep tool as a search route and states what stays ungated', !/search it with the Grep tool|the Grep tool \(pattern/.test(added) && /Never gated, because q has no index there: a grep run on a remote host/.test(added));
-  ok('KIT-T1662: the guide puts an edit and the run that measures it in separate messages, edit first', /An edit and the test or build run that measures it go in separate messages, edit first/.test(added));
+    && /a command's own output or a path outside one passes/.test(added));
+  ok('KIT-D181: the guide never names the Grep tool as a search route and states what stays ungated', !/search it with the Grep tool|the Grep tool \(pattern/.test(added) && /a remote grep, a command's own output/.test(added));
+  ok('KIT-T1662: the build rules put the edits of a change and its build in separate messages, edits first', /Finish one change's edits, then ask for its build once, in a later message/.test(added));
   ok('KIT-T1650: beside the saved-log rule, the guide sends a folder of logs to q code --dir', /A saved log is one named file[^\n]*a folder of logs \(target\/\) is `q code <text> --dir <folder>`/.test(added));
   const statusForm = TEST_STATUS_FORM.replace('<name>', 'agent-roster');
   const judged = (command) => hook('claims-release-gate.mjs', { agent_id: 'a1b2c3d4e5f6a7b8c', tool_name: 'Bash', tool_input: { command } }, repo);
@@ -44,13 +44,12 @@ try {
   mkdirSync(join(repo, 'hooks'), { recursive: true });
   writeFileSync(join(repo, 'hooks', 'zz-probe.test.mjs'), probe);
   writeFileSync(join(repo, 'probe.mjs'), probe);
-  ok('KIT-T2165: the guide sends a hook probe to a named test file', added.includes(PROBE_ROUTE));
   ok('KIT-T2165: the hook-run gate passes the probe as a test file and refuses it as a scratch script', judged('node hooks/zz-probe.test.mjs').code === 0 && judged('node probe.mjs').code === 2);
   ok('KIT-T2157: the lone-git-call line names set beside export, the form the exit-status line invites', /A git call goes in a call of its own, never after `export`, `set` or/.test(added));
 
   // KIT-T2170. The gates these lines describe are pinned where they live: git-call-environment.test.mjs (the lone git call)
   // and scripts/broker/build-run.test.mjs (the target folder).
-  ok('KIT-T2170: the guide carries the build-then-measure chain, the lone git call and the target folder lines', BUILD_ROUTES.every((l) => added.includes(l)) && added.includes(`\`${BUILD_AND_MEASURE_FORM}\``));
+  ok('KIT-T2170: a new agent is told the build-then-measure chain and to keep to the target folder', added.includes(BUILD_AND_MEASURE_LINE) && /never go around it or to another target folder/.test(added));
 
   const bare = tmpDir('agg-unadopted-');
   execFileSync('git', ['init', '-q'], { cwd: bare, stdio: 'ignore' });

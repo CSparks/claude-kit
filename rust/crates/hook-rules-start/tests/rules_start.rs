@@ -2,7 +2,6 @@
 //! The registration cases there belong to the wiring table of hook-core.
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::Check;
 use hook_parity::{check_cases, kit_root, Side};
 use hook_rules_start::CHECK;
 use hook_session_rules::rule_block::read_rule_block;
@@ -25,6 +24,15 @@ fn every_start_prints_the_whole_block_once() {
     let block = read_rule_block(&kit_root()).expect("the kit's rules").text();
     for source in SOURCES {
         assert_eq!(printed(&kit_root(), source), format!("{block}\n"), "{source}");
+    }
+}
+
+#[test]
+fn every_start_ends_with_how_edits_and_builds_go_together() {
+    for source in SOURCES {
+        let said = printed(&kit_root(), source);
+        let (_, builds) = said.split_once("\n=== EDITS AND BUILDS ===\n").expect("the build rules");
+        assert!(builds.contains("waits by itself, up to 240 s") && builds.contains("`builds --log [project]"), "{builds}");
     }
 }
 

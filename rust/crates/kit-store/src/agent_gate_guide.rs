@@ -33,8 +33,6 @@ pub const BASELINE_ROUTE: [&str; 5] = [
 
 pub const TEST_STATUS_FORM: &str = "set -o pipefail; node hooks/<name>.test.mjs 2>&1 | grep -E 'FAIL|failed'; echo \"exit=$?\"";
 
-pub const PROBE_ROUTE: &str = "A probe of a kit hook is a named test file (`hooks/<name>.test.mjs`, `hook()` of test-harness.mjs), never a scratch script (check hook-entry-run).";
-
 pub const BUILD_AND_MEASURE_FORM: &str = "cargo build --release && <measure command>";
 
 const RUN_FORM: &str = "builds --run \"<command>\" --out target/<file> --timeout 170 --tool-timeout 180";
@@ -49,32 +47,21 @@ pub fn conflict_and_size_line() -> String {
     format!("- A conflict: Edit the markers, `git add`; never checkout `--theirs`/`--ours`. Past {FILE_HARD} lines: a new module.")
 }
 
-pub fn build_routes() -> Vec<String> {
-    vec![
-        format!("- Build then measure is one chain, `{BUILD_AND_MEASURE_FORM}`: no `;`, pipe or filter on the build."),
-        "- A cargo target folder lies inside the workspace being built, or outside every source tree.".to_string(),
-    ]
-}
-
-/// The lines handed to a subagent at start.
+/// The lines handed to a subagent at start, after the standing rules and the build rules, which they do not repeat.
 pub fn gate_guide() -> Vec<String> {
     let mut lines = vec![REPLACEMENT_TITLE.to_string()];
     lines.extend(REPLACEMENT_TABLE.map(str::to_string));
     lines.extend(
         [
-            "- Changing source: the Edit tool (replace_all for a rename) or Write; never sed -i, perl -i or tee.",
             "- A git call goes in a call of its own, never after `export`, `set` or another environment assignment (check source-shell-write).",
             "- A saved log is one named file: search it in a call after the one that wrote it; a folder of logs (target/) is `q code <text> --dir <folder>`.",
-            "- Never gated, because q has no index there: a grep run on a remote host or outside registered codebases; a command's own output inline stays allowed, with no file in between.",
             "- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy (check store-grep).",
         ]
         .map(str::to_string),
     );
-    lines.extend(build_routes());
+    lines.push(format!("- Build then measure is one chain, `{BUILD_AND_MEASURE_FORM}`: no `;`, pipe or filter on the build."));
     lines.push(conflict_and_size_line());
     lines.push(format!("- A test call's exit status: `{TEST_STATUS_FORM}`; never `${{PIPESTATUS[0]}}` or a filler heredoc (check hook-entry-run)."));
-    lines.push("- An edit and the test or build run that measures it go in separate messages, edit first.".to_string());
-    lines.push(format!("- {PROBE_ROUTE}"));
     lines.push("- A baseline is never a stash of the shared tree: take it before your first edit, read `git show HEAD:<path>`, or stash only files you wrote, by name; else ask the coordinator.".to_string());
     lines.push("- A gate that stopped reasonable work is recorded: `gate-strictness mark <check-id> stopped \"<what>\"`.".to_string());
     lines
@@ -85,7 +72,7 @@ pub fn builds_run_line(writer: &str, shim: Shim) -> String {
     if writer.is_empty() {
         return String::new();
     }
-    format!("- A `builds --run` or `--wait` call carries your writer name in front, with no git command in the same call: `{}` (check build-wrap).", shim(RUN_FORM, writer))
+    format!("- A `builds --run` call carries your writer name in front: `{}` (check build-wrap).", shim(RUN_FORM, writer))
 }
 
 /// A Cargo repo's one build line for a subagent: the whole prefix build-wrap accepts.
@@ -95,7 +82,7 @@ pub fn build_prefix_line(writer: &str, shim: Shim) -> String {
     }
     let shimmed = shim("cargo build", writer);
     let prefix = shimmed.strip_suffix("cargo build").map_or(shimmed.as_str(), |head| head.trim_end_matches(jstext::is_space));
-    format!("- Paste before any cargo or `builds --run`/`--wait` command, no git in that call: `{prefix}` (check build-wrap).")
+    format!("- Paste before any cargo or `builds --run` command, no git in that call: `{prefix}` (check build-wrap).")
 }
 
 /// The accepted form of a cargo call for one writer (session|agent).
@@ -246,8 +233,8 @@ mod tests {
     fn use_lines_quote_the_file_and_the_shim_prefix_is_cut() {
         assert_eq!(use_read("a b", &["cat a b", "head -n 5"], false), "USE: Read tool: file_path \"a b\", offset 1, limit 5; inside a shell command: q lines \"a b\" --range 1-5");
         let shim = |command: &str, writer: &str| format!("export W='{writer}'; {command}");
-        assert_eq!(build_prefix_line("s|a", &shim), "- Paste before any cargo or `builds --run`/`--wait` command, no git in that call: `export W='s|a';` (check build-wrap).");
+        assert_eq!(build_prefix_line("s|a", &shim), "- Paste before any cargo or `builds --run` command, no git in that call: `export W='s|a';` (check build-wrap).");
         assert_eq!(cargo_call_line("", &shim), "");
-        assert_eq!(gate_guide().len(), 18);
+        assert_eq!(gate_guide().len(), 13);
     }
 }

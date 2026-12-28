@@ -9,17 +9,42 @@ pub const RULES_APART_ENV: &str = "CLAUDE_KIT_RULES_APART";
 const SOURCE: [&str; 3] = ["hooks", "lib", "rule-block.mjs"];
 const TITLE_DECLARATION: &str = "export const RULE_BLOCK_TITLE =";
 const RULES_DECLARATION: &str = "export const RULES =";
+const BUILD_TITLE_DECLARATION: &str = "export const BUILD_RULES_TITLE =";
+const BUILD_RULES_DECLARATION: &str = "export const BUILD_RULES =";
 
+/// A title and its rules.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RuleBlock {
+pub struct Section {
     pub title: String,
     pub rules: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleBlock {
+    pub standing: Section,
+    /// How edits and builds go together.
+    pub builds: Section,
+}
+
+impl Section {
+    fn parse(source: &str, title: &str, rules: &str) -> Result<Section, String> {
+        let section = Section { title: declared_text(source, title)?, rules: declared_list(source, rules)? };
+        if section.rules.is_empty() || section.title.is_empty() {
+            return Err(format!("`{rules}` or its title is empty"));
+        }
+        Ok(section)
+    }
+
+    /// The title, then one bullet line per rule.
+    fn lines(&self) -> impl Iterator<Item = String> + '_ {
+        std::iter::once(self.title.clone()).chain(self.rules.iter().map(|rule| format!("- {rule}")))
+    }
+}
+
 impl RuleBlock {
-    /// The title, then one bullet line per rule (`ruleBlockLines()`).
+    /// Both sections (`ruleBlockLines()`).
     pub fn lines(&self) -> Vec<String> {
-        std::iter::once(self.title.clone()).chain(self.rules.iter().map(|rule| format!("- {rule}"))).collect()
+        self.standing.lines().chain(self.builds.lines()).collect()
     }
 
     /// `ruleBlockText()`.
@@ -35,13 +60,23 @@ pub fn read_rule_block(kit_root: &str) -> Result<RuleBlock, String> {
     parse_rule_block(&source).map_err(|error| format!("{path}: {error}"))
 }
 
-/// Reads the two declarations as plain string literals. Any other shape is an `Err`.
+/// Reads the four declarations as plain string literals. Any other shape is an `Err`.
 pub fn parse_rule_block(source: &str) -> Result<RuleBlock, String> {
-    let mut title = Scan::after(source, TITLE_DECLARATION)?;
-    let block_title = title.string()?;
-    title.expect(';')?;
+    Ok(RuleBlock {
+        standing: Section::parse(source, TITLE_DECLARATION, RULES_DECLARATION)?,
+        builds: Section::parse(source, BUILD_TITLE_DECLARATION, BUILD_RULES_DECLARATION)?,
+    })
+}
 
-    let mut list = Scan::after(source, RULES_DECLARATION)?;
+fn declared_text(source: &str, declaration: &str) -> Result<String, String> {
+    let mut scan = Scan::after(source, declaration)?;
+    let text = scan.string()?;
+    scan.expect(';')?;
+    Ok(text)
+}
+
+fn declared_list(source: &str, declaration: &str) -> Result<Vec<String>, String> {
+    let mut list = Scan::after(source, declaration)?;
     list.expect('[')?;
     let mut rules = Vec::new();
     loop {
@@ -55,10 +90,7 @@ pub fn parse_rule_block(source: &str) -> Result<RuleBlock, String> {
         }
     }
     list.expect(';')?;
-    if rules.is_empty() || block_title.is_empty() {
-        return Err("the rules list or its title is empty".to_string());
-    }
-    Ok(RuleBlock { title: block_title, rules })
+    Ok(rules)
 }
 
 /// The rules message carries the block for this start.
