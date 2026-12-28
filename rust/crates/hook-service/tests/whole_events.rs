@@ -83,6 +83,7 @@ fn events(side: &Side) -> Vec<Value> {
         tool("PreToolUse", "Agent", agent()),
         tool("PreToolUse", "Workflow", json!({ "script": "return 1;" })),
         tool("PreToolUse", "SendMessage", send()),
+        event(side, "PreToolUse", json!({ "tool_name": "SubagentHandback", "tool_input": { "message": "done" }, "tool_use_id": "t1", "agent_id": "a1" })),
         tool("PostToolUse", "Bash", bash()),
         tool("PostToolUse", "Edit", edit()),
         tool("PostToolUse", "Read", json!({ "file_path": file })),
