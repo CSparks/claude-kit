@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use kit_base::process_table::{cpu_ms, rows, tree_of, Row};
+use kit_broker::slots::build_grant::MIN_ELASTIC_GRANT;
 use regex::Regex;
 use serde_json::json;
 
@@ -31,6 +32,8 @@ static TOOL: LazyLock<Regex> =
 pub struct Reading {
     pub compiling: bool,
     pub rustc: i64,
+    /// The compilers and build scripts at work, each on a job token.
+    pub jobs: i64,
     pub testing: bool,
     /// The CPU time each process has used.
     pub cpu_ms: HashMap<u32, u64>,
@@ -42,6 +45,7 @@ impl Reading {
         Reading {
             compiling: tree.iter().any(|row| is(&COMPILER, row)),
             rustc: tree.iter().filter(|row| is(&RUSTC, row)).count() as i64,
+            jobs: tree.iter().filter(|row| is(&RUSTC, row) || row.name.starts_with("build-script") || row.name.starts_with("build_script")).count() as i64,
             testing: tree.iter().any(|row| !is(&COMPILER, row) && !is(&TOOL, row)),
             cpu_ms: tree.iter().map(|row| (row.pid, cpu_ms(row.pid).unwrap_or(0))).collect(),
         }
@@ -72,9 +76,9 @@ impl Charge {
         Charge { granted, now: granted, samples: Vec::new() }
     }
 
-    /// Cores the grant gains are charged at once; those it loses leave the charge with it.
-    fn resize(&mut self, granted: i64) {
-        self.now = (self.now + (granted - self.granted).max(0)).min(granted);
+    /// Cores the grant gains are charged at once.
+    fn widen(&mut self, granted: i64) {
+        self.now += granted - self.granted;
         self.granted = granted;
     }
 
@@ -101,23 +105,19 @@ impl Charge {
     }
 }
 
-/// How wide a build that can grow goes next. One that keeps all its cores busy takes the free ones up to `ceiling`;
-/// while another build waits for cores it goes back to `base`, what it was granted.
+/// How wide a build that can grow goes next. One that keeps all its cores busy, while no build waits for cores, takes
+/// the free ones up to `ceiling`, leaving enough for a newcomer to start. It never narrows.
 #[derive(Clone, Copy)]
 pub struct Stretch {
-    pub base: i64,
     pub ceiling: i64,
 }
 
 impl Stretch {
-    fn width(self, now: i64, busy: i64, waiting: bool, free: impl Fn() -> i64) -> i64 {
-        if waiting {
-            self.base
-        } else if busy >= now && now < self.ceiling {
-            self.ceiling.min(now + free().max(0))
-        } else {
-            now
+    fn width(self, now: i64, busy: i64, waiting: impl Fn() -> bool, free: impl Fn() -> i64) -> i64 {
+        if busy < now || now >= self.ceiling || waiting() {
+            return now;
         }
+        self.ceiling.min(now + (free() - MIN_ELASTIC_GRANT).max(0))
     }
 }
 
@@ -160,7 +160,7 @@ impl PhaseWatch {
     fn sample(&mut self, at: i64, seen: Reading, free: impl Fn() -> i64, waiting: impl Fn() -> bool) -> Option<serde_json::Value> {
         let cores = self.before.as_ref().filter(|(then, _)| at > *then).map_or(0.0, |(then, before)| seen.gain(before) as f64 / (at - then) as f64);
         let used: u64 = seen.cpu_ms.values().sum();
-        let (compiling, testing, rustc) = (seen.compiling, seen.testing, seen.rustc);
+        let (compiling, testing, rustc, jobs_running) = (seen.compiling, seen.testing, seen.rustc, seen.jobs);
         self.before = Some((at, seen));
         if compiling {
             self.quiet_since = None;
@@ -169,9 +169,9 @@ impl PhaseWatch {
                 self.phase = "compiling";
             }
             if let Some(stretch) = self.stretch {
-                let busy = rustc.max(cores.ceil() as i64);
-                let width = stretch.width(self.charge.granted, busy, waiting(), &free);
-                self.charge.resize(width);
+                let busy = jobs_running.max(cores.ceil() as i64);
+                let width = stretch.width(self.charge.granted, busy, &waiting, &free);
+                self.charge.widen(width);
             }
             let jobs = if self.follows_use { self.charge.after(at, cores, rustc, free) } else { self.charge.granted };
             return Some(json!({ "phase": "compiling", "rustc": rustc, "cpuMs": used, "cores": cores, "jobs": jobs, "full": self.charge.granted }));
@@ -218,17 +218,17 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_build_takes_the_cores_nobody_wants_and_gives_them_back_to_a_waiter() {
-        let mut watch = PhaseWatch::new(1, true, true, 4).stretching(Some(Stretch { base: 4, ceiling: 14 }));
+    fn a_busy_build_takes_the_free_cores_but_those_a_newcomer_starts_on() {
+        let mut watch = PhaseWatch::new(1, true, true, 4).stretching(Some(Stretch { ceiling: 14 }));
         let mut full = |second: i64, compilers: usize, free: i64, waiting: bool| {
             let names = vec!["rustc.exe"; compilers];
             let patch = watch.sample(second * 1000, reading(&names, 0), || free, || waiting).unwrap();
             (patch["full"].as_i64().unwrap(), patch["jobs"].as_i64().unwrap())
         };
         assert_eq!(full(0, 2, 10, false), (4, 4), "two of four busy");
-        assert_eq!(full(5, 4, 6, false), (10, 10), "all busy, six free");
-        assert_eq!(full(10, 10, 8, false), (14, 14), "never past what it asked for");
-        assert_eq!(full(15, 14, 0, true), (4, 4), "another build waits");
-        assert_eq!(full(20, 4, 10, true), (4, 4));
+        assert_eq!(full(5, 4, 10, true), (4, 4), "another build waits");
+        assert_eq!(full(10, 4, 10, false), (10, 10), "all busy, ten free, four left");
+        assert_eq!(full(15, 10, 4, false), (10, 10), "only the newcomer's four are free");
+        assert_eq!(full(20, 10, 16, false), (14, 10), "never past what it asked for, charged by the ten at work");
     }
 }

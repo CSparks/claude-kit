@@ -91,22 +91,29 @@ pub fn read_metadata(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Arc<
     env.once("cargo-metadata", &key, |env| Arc::new(read_document(args, cwd, cargo, env)))
 }
 
+/// The command's `--target`, else the host triple; empty when neither is known.
+fn platform_of(args: &[String], cwd: &str, env: &Env) -> String {
+    let named = flag_value(args, &["--target"]);
+    if named.is_empty() { host_triple(cwd, env) } else { named.to_string() }
+}
+
+/// The document filtered to the command's platform: the packages this build can compile.
+pub fn read_platform_metadata(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Option<Value> {
+    let at = workspace_args(args, cwd);
+    let triple = platform_of(args, cwd, env);
+    if triple.is_empty() {
+        return None;
+    }
+    let mut extra: Vec<&str> = if at.manifest.is_empty() { Vec::new() } else { vec!["--manifest-path", &at.manifest] };
+    extra.extend_from_slice(&["--filter-platform", &triple]);
+    run(cargo, &at.cwd, &extra, env).ok()
+}
+
 /// Read for every platform first, then filtered to the command's `--target` or the host triple.
 fn read_document(args: &[String], cwd: &str, cargo: &str, env: &Env) -> Result<Value, String> {
     let at = workspace_args(args, cwd);
     let manifest: Vec<&str> = if at.manifest.is_empty() { Vec::new() } else { vec!["--manifest-path", &at.manifest] };
     let first = run(cargo, &at.cwd, &manifest, env);
     let Err(reason) = first else { return first };
-    let mut triple = flag_value(args, &["--target"]).to_string();
-    if triple.is_empty() {
-        triple = host_triple(cwd, env);
-    }
-    if !triple.is_empty() {
-        let mut filtered = manifest.clone();
-        filtered.extend_from_slice(&["--filter-platform", &triple]);
-        if let Ok(meta) = run(cargo, &at.cwd, &filtered, env) {
-            return Ok(meta);
-        }
-    }
-    Err(format!("cargo metadata failed in {}: {reason}", at.cwd))
+    read_platform_metadata(args, cwd, cargo, env).ok_or_else(|| format!("cargo metadata failed in {}: {reason}", at.cwd))
 }

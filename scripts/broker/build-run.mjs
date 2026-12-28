@@ -230,11 +230,11 @@ async function runGated(real, tool, args, verdict, cwd) {
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
   // A hold grows in the turn to take cores, which lasts until its record says so.
   const turn = grantTurn();
-  const resize = (width) => {
-    process.stderr.write(`[build-budget] now running on ${width} cores${width === cores ? ': another build waits for cores' : ''}\n`);
-    pool.resize(width);
+  const grow = (width) => {
+    process.stderr.write(`[build-budget] now running on ${width} cores\n`);
+    pool.grow(width);
   };
-  const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: () => (turn.take(0) ? freeCores() : 0), stretch: pool && { ceiling: Math.min(asked, limits().budget), waiting: buildsWait, resize } });
+  const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: () => (turn.take(0) ? freeCores() : 0), stretch: pool && { ceiling: Math.min(asked, limits().budget), waiting: buildsWait, grow } });
   const watching = setInterval(() => {
     phase.poll();
     turn.release();

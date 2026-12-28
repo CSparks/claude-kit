@@ -134,7 +134,7 @@ impl Granted<'_> {
         // A quiet cargo does not say when they start.
         tree.ends_with_this_process(!self.seen.blind);
         let mut said = child.stderr.take().map(|errors| watch(errors, std::io::stderr()));
-        let stretch = self.pool.as_ref().map(|pool| Stretch { base: self.slot.granted, ceiling: pool.ceiling() });
+        let stretch = self.pool.as_ref().map(|pool| Stretch { ceiling: pool.ceiling() });
         let width = self.pool.as_ref().map_or(self.slot.granted, JobPool::cores);
         let mut phase = PhaseWatch::new(child.id(), tests, self.machine.width() == Width::Scope, width).stretching(stretch);
         let mut polled = Instant::now();
@@ -172,9 +172,8 @@ impl Granted<'_> {
             phase.poll(&mut self.slot, now_ms(), free, waiting);
             drop(turn);
             if let Some(pool) = self.pool.as_mut().filter(|pool| pool.cores() != phase.granted()) {
-                let waits = if phase.granted() < pool.cores() { ": another build waits for cores" } else { "" };
-                eprintln!("[build-budget] now running on {} cores{waits}", phase.granted());
-                pool.resize(phase.granted());
+                eprintln!("[build-budget] now running on {} cores", phase.granted());
+                pool.grow(phase.granted());
             }
             if self.round.is_some() && machine.holds().is_ok_and(|holds| needs_tidying(&holds, now_ms())) {
                 let turn = take_turn();

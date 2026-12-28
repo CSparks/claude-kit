@@ -37,7 +37,7 @@ function drive(frames, tests = true, extra = {}) {
 const testing = (perPollCpuMs, polls) => Array.from({ length: polls }, (_, i) => [cargo, testBinary(i * perPollCpuMs)]);
 
 test('readPhase: rustc and linkers are compiling, a test binary is testing, cargo alone is neither', () => {
-  assert.deepEqual(readPhase([cargo, rustc(5)]), { compiling: true, rustc: 1, testing: false, cpuMs: 5 });
+  assert.deepEqual(readPhase([cargo, rustc(5)]), { compiling: true, rustc: 1, jobs: 1, testing: false, cpuMs: 5 });
   assert.equal(readPhase([cargo, testBinary(7)]).testing, true);
   assert.equal(readPhase([cargo]).testing, false);
   assert.equal(readPhase([cargo, { pid: 9, ppid: ROOT, name: 'build_script_build-ab12.exe', cpuMs: 0 }]).compiling, true);

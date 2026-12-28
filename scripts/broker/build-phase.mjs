@@ -10,7 +10,7 @@
 //
 //   phaseWatch({ slot, pid, tests?, list?, now?, pollMs?, settleMs?, shrinkCompile?, room?, stretch? }) -> { poll() }
 //     room() -> cores of the budget not charged to any hold (growth is bounded by it)
-//     stretch { ceiling, waiting(), resize(cores) } lets a compile grow past its grant (widthWhileRunning)
+//     stretch { ceiling, waiting(), grow(cores) } lets a compile grow past its grant (widthWhileRunning)
 //     slot: an acquired slot (update(patch), granted); pid: the build's root process. poll() is cheap between samples and
 //     never throws: a failed sample is written to stderr once.
 //     tests: the command has a run phase (classify().tests). A build with none (build, check, clippy, doc) never enters the
@@ -20,6 +20,7 @@
 //   chargeFor(cores, granted) -> cores a running-tests hold is charged
 
 import { listProcesses } from './build-contention.mjs';
+import { MIN_ELASTIC_GRANT } from './build-grant.mjs';
 import { cpuByPid, cpuGain, isCompiler, treeOf } from './build-progress.mjs';
 import { widthMode } from './build-width.mjs';
 
@@ -32,12 +33,15 @@ const SHRINK_MARGIN = 1.5;
 export const SETTLE_MS = 10000;
 export const PHASE_POLL_MS = 5000;
 const RUSTC = /^(rustc|rustdoc|clippy-driver)(\.exe)?$/i;
-const INFRA = /^(cargo|cargo-nextest|nextest|rustup|node|cmd|conhost|sh|bash|powershell|pwsh|git|cl|mspdbsrv)(\.exe)?$/i;
+const BUILD_SCRIPT = /^build[-_]script/i;
+const INFRA =/^(cargo|cargo-nextest|nextest|rustup|node|cmd|conhost|sh|bash|powershell|pwsh|git|cl|mspdbsrv)(\.exe)?$/i;
 
 export function readPhase(tree) {
   return {
     compiling: tree.some(isCompiler),
     rustc: tree.filter((r) => RUSTC.test(r.name || '')).length,
+    // The compilers and build scripts at work, each on a job token.
+    jobs: tree.filter((r) => RUSTC.test(r.name || '') || BUILD_SCRIPT.test(r.name || '')).length,
     testing: tree.some((r) => !isCompiler(r) && !INFRA.test(r.name || '')),
     cpuMs: tree.reduce((n, r) => n + (r.cpuMs || 0), 0),
   };
@@ -65,9 +69,9 @@ export function compileWatch({ granted, room, now }) {
     return { span, mean: span > 0 ? area / span : 0 };
   };
   return {
-    // Cores the grant gains are charged at once; those it loses leave the charge with it.
-    resize(next) {
-      charge = Math.min(next, charge + Math.max(0, next - granted));
+    // Cores the grant gains are charged at once.
+    widen(next) {
+      charge += next - granted;
       granted = next;
       floor = compileFloor(next);
     },
@@ -84,12 +88,12 @@ export function compileWatch({ granted, room, now }) {
 }
 
 /**
- * How wide a build that can grow goes next. One that keeps all its cores busy takes the free ones up to `ceiling`; while
- * another build waits for cores it goes back to `base`, what it was granted.
+ * How wide a build that can grow goes next. One that keeps all its cores busy, while no build waits for cores, takes the
+ * free ones up to `ceiling`, leaving enough for a newcomer to start. It never narrows.
  */
-export function widthWhileRunning({ width, base, ceiling, busy, waiting, room }) {
-  if (waiting) return base;
-  return busy >= width && width < ceiling ? Math.min(ceiling, width + Math.max(0, room())) : width;
+export function widthWhileRunning({ width, ceiling, busy, waiting, room }) {
+  if (busy < width || width >= ceiling || waiting()) return width;
+  return Math.min(ceiling, width + Math.max(0, room() - MIN_ELASTIC_GRANT));
 }
 
 export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now = Date.now, pollMs = PHASE_POLL_MS, settleMs = SETTLE_MS, shrinkCompile = widthMode() === 'scope', room = () => Infinity, stretch = null }) {
@@ -97,13 +101,13 @@ export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now 
   let quietSince = null;
   let width = slot.granted;
   let compile = compileWatch({ granted: width, room, now });
-  // `stretch` is { ceiling, waiting(), resize(cores) }, for a build whose job tokens the runner holds.
+  // `stretch` is { ceiling, waiting(), grow(cores) }, for a build whose job tokens the runner holds.
   function widen(busy) {
-    const wider = widthWhileRunning({ width, base: slot.granted, ceiling: stretch.ceiling, busy, waiting: stretch.waiting(), room });
+    const wider = widthWhileRunning({ width, ceiling: stretch.ceiling, busy, waiting: stretch.waiting, room });
     if (wider === width) return;
     width = wider;
-    compile.resize(width);
-    stretch.resize(width);
+    compile.widen(width);
+    stretch.grow(width);
   }
   let phase = '';
   let before = new Map();
@@ -123,7 +127,7 @@ export function phaseWatch({ slot, pid, tests = true, list = listProcesses, now 
       quietSince = null;
       if (phase !== 'compiling') compile.reset();
       phase = 'compiling';
-      if (stretch) widen(Math.max(seen.rustc, Math.ceil(cores)));
+      if (stretch) widen(Math.max(seen.jobs, Math.ceil(cores)));
       const jobs = shrinkCompile ? compile.charge(cores, at, seen.rustc) : width;
       slot.update({ phase: 'compiling', rustc: seen.rustc, cpuMs: seen.cpuMs, cores, jobs, ...(stretch ? { full: width } : {}) });
     } else if (seen.testing && tests) {

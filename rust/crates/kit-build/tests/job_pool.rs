@@ -41,17 +41,14 @@ fn most_at_once(at: &Fixture, cwd: &str, pool: &JobPool, target: &str) -> (usize
 }
 
 #[test]
-fn cargo_is_as_wide_as_the_pool_and_follows_it_up_and_down() {
+fn cargo_is_as_wide_as_the_pool_and_follows_it_up() {
     let at = Fixture::new("pool", 8);
     let cwd = workspace(&at);
     let mut pool = JobPool::new(1, CRATES as i64).unwrap();
     let (narrow, said) = most_at_once(&at, &cwd, &pool, "narrow");
     assert_eq!(narrow, 1, "{said}");
-    pool.resize(CRATES as i64);
+    pool.grow(CRATES as i64);
     let (wide, said) = most_at_once(&at, &cwd, &pool, "wide");
     assert_eq!(wide, CRATES, "{said}");
     assert!(!said.contains("warning"), "{said}");
-    pool.resize(1);
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    assert_eq!(most_at_once(&at, &cwd, &pool, "again").0, 1);
 }

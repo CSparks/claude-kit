@@ -21,6 +21,11 @@ fn game_with_dependencies(at: &Fixture) -> String {
         at.write(&format!("{dir}/.cargo-checksum.json"), "{\"files\":{},\"package\":null}");
         wanted.push_str(&format!("part{n} = \"1.0.0\"\n"));
     }
+    // One that only another platform builds: the folder never holds it.
+    at.write("vendor/elsewhere/Cargo.toml", "[package]\nname = \"elsewhere\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    at.write("vendor/elsewhere/src/lib.rs", "");
+    at.write("vendor/elsewhere/.cargo-checksum.json", "{\"files\":{},\"package\":null}");
+    wanted.push_str("[target.'cfg(unix)'.dependencies]\nelsewhere = \"1.0.0\"\n");
     let vendor = at.path("vendor").replace('\\', "/");
     at.write("app/.cargo/config.toml", &format!("[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{vendor}\"\n"));
     at.write("app/Cargo.toml", &format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n[dependencies]\n{wanted}"));

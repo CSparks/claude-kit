@@ -5,6 +5,7 @@
 //     `--manifest-path` / `-C DIR` flag points at. The document is read for every platform first; when that fails (a
 //     target-specific registry crate that is not downloaded fails an `--offline` read) it is read again filtered to the
 //     command's `--target` or the host triple, which lists the packages this build can compile.
+//   readPlatformMetadata(args, cwd, cargo?) -> the document filtered to that platform, or null
 //   workspaceArgs(args, cwd) -> { cwd, manifest } the directory and manifest path the command line names
 
 import { spawnSync } from 'node:child_process';
@@ -54,6 +55,14 @@ function run(cargo, cwd, extra) {
     : spawnSync(cargo, args, { cwd, encoding: 'utf8', timeout: METADATA_TIMEOUT_MS, maxBuffer: METADATA_BUFFER_BYTES, windowsHide: true });
   if (r.status !== 0) return { meta: null, reason: String(r.stderr || r.error || 'no output').split('\n').find((l) => l.trim()) || 'no output' };
   try { return { meta: JSON.parse(r.stdout), reason: '' }; } catch { return { meta: null, reason: 'unparseable output' }; }
+}
+
+/** The document filtered to the command's `--target` or the host triple, or null: the packages this build can compile. */
+export function readPlatformMetadata(args, cwd, cargo = 'cargo') {
+  const where = workspaceArgs(args, cwd);
+  const manifest = where.manifest ? ['--manifest-path', where.manifest] : [];
+  const triple = flagValue(args, ['--target']) || hostTriple();
+  return triple ? run(cargo, where.cwd, [...manifest, '--filter-platform', triple]).meta : null;
 }
 
 export function readMetadata(args, cwd, cargo = 'cargo') {

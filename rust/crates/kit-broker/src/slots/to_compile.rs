@@ -8,7 +8,7 @@ use kit_base::jspath::{self, Style};
 use kit_base::Env;
 
 use super::cargo_build_kinds::built_kinds;
-use super::cargo_metadata_read::{read_metadata, workspace_args};
+use super::cargo_metadata_read::{read_platform_metadata, workspace_args};
 use super::cargo_scope_dirs::{dependency_libs, selection};
 
 const METADATA_ONLY: [&str; 3] = ["check", "clippy", "doc"];
@@ -68,9 +68,9 @@ pub fn missing_dependencies(args: &[String], sub: &str, target_dir: &str, cwd: &
     if target_dir.is_empty() {
         return 0;
     }
-    let read = read_metadata(args, cwd, cargo, env);
-    let Ok(meta) = read.as_ref() else { return 0 };
-    let wanted = dependency_libs(meta, &selection(args), &workspace_args(args, cwd).cwd, &built_kinds(args));
+    // Another platform's packages are never built, so they would count as missing for ever.
+    let Some(meta) = read_platform_metadata(args, cwd, cargo, env) else { return 0 };
+    let wanted = dependency_libs(&meta,&selection(args), &workspace_args(args, cwd).cwd, &built_kinds(args));
     let found = compiled(args, target_dir, METADATA_ONLY.contains(&sub));
     wanted.iter().filter(|name| !found.contains(*name)).count()
 }

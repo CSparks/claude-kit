@@ -8,7 +8,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { builtKinds } from './cargo-build-kinds.mjs';
-import { readMetadata, workspaceArgs } from './cargo-metadata-read.mjs';
+import { readPlatformMetadata, workspaceArgs } from './cargo-metadata-read.mjs';
 import { dependencyLibs, selection } from './cargo-scope-dirs.mjs';
 
 const METADATA_ONLY = new Set(['check', 'clippy', 'doc']);
@@ -55,7 +55,8 @@ function compiled(args, targetDir, metadataOnly) {
 
 export function missingDependencies({ args, sub, targetDir, cwd, cargo = 'cargo' }) {
   if (!targetDir) return 0;
-  const { meta } = readMetadata(args, cwd, cargo);
+  // Another platform's packages are never built, so they would count as missing for ever.
+  const meta = readPlatformMetadata(args, cwd, cargo);
   if (!meta) return 0;
   const wanted = dependencyLibs(meta, selection(args), workspaceArgs(args, cwd).cwd, builtKinds(args));
   const found = compiled(args, targetDir, METADATA_ONLY.has(sub));

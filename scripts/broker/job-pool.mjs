@@ -1,7 +1,7 @@
 // job-pool.mjs — the job tokens of one build, held by `kit-build pool` (rust/crates/kit-build/src/job_pool.rs) so that the
-// build's width can change while cargo runs. Windows only, as the pool is.
+// build's width can grow while cargo runs. Windows only, as the pool is.
 //
-//   openJobPool({ cores, ceiling, program? }) -> Promise of { env, resize(cores), close() }, or null where there is nothing
+//   openJobPool({ cores, ceiling, program? }) -> Promise of { env, grow(cores), close() }, or null where there is nothing
 //     to grow into or no pool can be made: the build then keeps the width it was granted
 //   buildsWait(dir?) -> whether a queued build waits for cores rather than for a folder, an edit or a shared build
 import { spawn } from 'node:child_process';
@@ -27,7 +27,7 @@ export function openJobPool({ cores, ceiling, program = RUST_RUNNER }) {
     holder.stdin.on('error', () => {});
     createInterface({ input: holder.stdout }).once('line', (makeflags) => done({
       env: { CARGO_MAKEFLAGS: makeflags },
-      resize: (width) => { holder.stdin.write(`${width}\n`); },
+      grow: (width) => { holder.stdin.write(`${width}\n`); },
       close: () => { holder.stdin.end(); },
     }));
   });

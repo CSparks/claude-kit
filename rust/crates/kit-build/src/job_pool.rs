@@ -1,6 +1,6 @@
-//! The job tokens of one build, owned by the runner so that its width can change while cargo runs: cargo takes its tokens
+//! The job tokens of one build, owned by the runner so that its width can grow while cargo runs: cargo takes its tokens
 //! from the jobserver its environment names and ignores a job count. A pool of `cores` holds `cores - 1` tokens, as cargo
-//! has one of its own. Windows only.
+//! has one of its own. A pool never narrows: cargo keeps a token for as long as it has a job ready. Windows only.
 //!
 //! `kit-build pool <cores> <ceiling>` serves the Node runner: it prints the value of `CARGO_MAKEFLAGS`, then takes one new
 //! width per line of its input until that closes.
@@ -12,39 +12,22 @@ pub const MAKEFLAGS_ENV: &str = "CARGO_MAKEFLAGS";
 
 #[cfg(windows)]
 mod tokens {
-    use std::sync::Arc;
-    use std::thread;
-
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows_sys::Win32::System::Threading::{CreateSemaphoreW, ReleaseSemaphore, WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::System::Threading::{CreateSemaphoreW, ReleaseSemaphore};
 
     pub struct Tokens(HANDLE);
 
-    // SAFETY: a semaphore handle may be used from every thread.
-    unsafe impl Send for Tokens {}
-    unsafe impl Sync for Tokens {}
-
     impl Tokens {
-        pub fn create(name: &str, free: i32, most: i32) -> Option<Arc<Tokens>> {
+        pub fn create(name: &str, free: i32, most: i32) -> Option<Tokens> {
             let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
             // SAFETY: the name is a terminated wide string that lives through the call.
             let handle = unsafe { CreateSemaphoreW(std::ptr::null(), free, most, wide.as_ptr()) };
-            (!handle.is_null()).then(|| Arc::new(Tokens(handle)))
+            (!handle.is_null()).then(|| Tokens(handle))
         }
 
         pub fn add(&self, count: i32) {
             // SAFETY: the handle is open for as long as `self`.
             unsafe { ReleaseSemaphore(self.0, count, std::ptr::null_mut()) };
-        }
-
-        /// Takes `count` tokens back, each as cargo gives it up.
-        pub fn take_back(self: Arc<Tokens>, count: i64) {
-            thread::spawn(move || {
-                for _ in 0..count {
-                    // SAFETY: the thread holds the handle open.
-                    unsafe { WaitForSingleObject(self.0, INFINITE) };
-                }
-            });
         }
     }
 
@@ -58,23 +41,19 @@ mod tokens {
 
 #[cfg(not(windows))]
 mod tokens {
-    use std::sync::Arc;
-
     pub struct Tokens;
 
     impl Tokens {
-        pub fn create(_name: &str, _free: i32, _most: i32) -> Option<Arc<Tokens>> {
+        pub fn create(_name: &str, _free: i32, _most: i32) -> Option<Tokens> {
             None
         }
 
         pub fn add(&self, _count: i32) {}
-
-        pub fn take_back(self: Arc<Tokens>, _count: i64) {}
     }
 }
 
 pub struct JobPool {
-    tokens: std::sync::Arc<tokens::Tokens>,
+    tokens: tokens::Tokens,
     name: String,
     cores: i64,
     ceiling: i64,
@@ -105,14 +84,13 @@ impl JobPool {
         self.ceiling
     }
 
-    pub fn resize(&mut self, cores: i64) {
-        let cores = cores.clamp(1, self.ceiling);
+    /// Widens to `cores`, at most the ceiling.
+    pub fn grow(&mut self, cores: i64) {
+        let cores = cores.min(self.ceiling);
         if cores > self.cores {
             self.tokens.add(i32::try_from(cores - self.cores).unwrap_or(0));
-        } else if cores < self.cores {
-            std::sync::Arc::clone(&self.tokens).take_back(self.cores - cores);
+            self.cores = cores;
         }
-        self.cores = cores;
     }
 }
 
@@ -126,7 +104,7 @@ pub fn serve(args: &[String]) -> i32 {
     }
     for line in io::stdin().lock().lines().map_while(Result::ok) {
         if let Ok(cores) = line.trim().parse() {
-            pool.resize(cores);
+            pool.grow(cores);
         }
     }
     0
