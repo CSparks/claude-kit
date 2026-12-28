@@ -106,6 +106,8 @@ const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::PostToolUse, ANY, "gates-off-notice"),
     (Event::UserPromptSubmit, ANY, "gates-off-notice"),
     (Event::SessionStart, ANY, "gates-off-notice"),
+    (Event::PostToolUse, ANY, "design-rulings-notice"),
+    (Event::UserPromptSubmit, ANY, "design-rulings-notice"),
 ];
 
 /// A JavaScript hook that gets no port for these tools, and the hooks that do its work there (KIT-D219).
@@ -204,7 +206,10 @@ mod tests {
     fn a_plain_matcher_names_whole_tools_and_a_pattern_is_searched() {
         assert_eq!(names(Event::PreToolUse, "Workflow"), ["workflow-gate"]);
         assert_eq!(names(Event::PreToolUse, "WorkflowX"), [""; 0]);
-        assert_eq!(names(Event::PostToolUse, "mcp__plugin_context7__query-docs"), ["broken-crate-notice", "context7-ledger", "gates-off-notice"]);
+        assert_eq!(
+            names(Event::PostToolUse, "mcp__plugin_context7__query-docs"),
+            ["broken-crate-notice", "context7-ledger", "gates-off-notice", "design-rulings-notice"]
+        );
         assert_eq!(names(Event::SubagentStart, ""), ["subagent-gate-guide"]);
     }
 

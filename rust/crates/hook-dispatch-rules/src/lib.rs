@@ -9,6 +9,7 @@ mod js;
 pub mod brief_grounding;
 pub mod capability_stale;
 pub mod commit_cite_keys;
+pub mod design_rulings;
 pub mod dispatch_background_run;
 pub mod dispatch_brief;
 pub mod dispatch_conformance;
