@@ -1,0 +1,37 @@
+---
+id: KIT-T2503
+title: design-rulings-notice check design-rulings threw and was skipped
+type: bug
+status: todo
+priority: high
+milestone:
+labels: [kit-bug]
+links: []
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-28T02:39:45Z
+updated: 2026-12-28T02:39:45Z
+---
+
+## Description
+design-rulings-notice check design-rulings threw and was skipped. What it said may quote a command, so it is not in this public ticket: see failures.jsonl in the hook service's folder on that machine.
+
+kit-bug-shape: gate-check-error:design-rulings-notice:design-rulings
+first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## Notes
+Cause: marblequest's rapid-game submodule holds .ai/decisions with no config.yml, so it has no project key; the store search picks it because it has decisions, and the database holds no project named by an empty key, so every design message threw. The keyed store of rapid-game does not exist either (the registered checkout, road-generator/rapid-game, has no config.yml), so its one decision cannot be searched by this check. Fix: a folder with no project key that was never read as a project holds nothing to search (hook-dispatch-rules store_docs); a keyless store the database did read is still searched. Test: hook-riders --test design_rulings, failed with the live message before the fix.
+
+## History
+- [2026-12-28 02:39] (created) bug — design-rulings-notice check design-rulings threw and was skipped
+- [2026-12-28 02:52] (comment) seen again in rapid-game: design-rulings-notice check design-rulings threw and was skipped. What it said may quote a command, so it is not in this public ticket: see failures.jsonl in the hook service's folder on that machine.
+- [2026-12-28 04:56] (comment) seen again in marblequest: design-rulings-notice check design-rulings threw and was skipped. What it said may quote a command, so it is not in this public ticket: see failures.jsonl in the hook service's folder on that machine.
+- [2026-12-28 15:16] (comment) seen again in road-generator: design-rulings-notice check design-rulings threw and was skipped. What it said may quote a command, so it is not in this public ticket: see failures.jsonl in the hook service's folder on that machine.

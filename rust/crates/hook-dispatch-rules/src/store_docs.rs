@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
-use kit_store::cache::{amendments, project_documents, Document, Unavailable};
+use kit_store::cache::{amendments, is_indexed, project_documents, Document, Unavailable};
 use kit_store::dispatch::superseded_decisions::{replaced_clauses, superseded_ids};
 use kit_store::questions::question_grounding::Doc;
 use kit_store::tickets::id_utils::read_id_config;
@@ -58,8 +58,13 @@ fn read(env: &Env, root: &str, wanted: &[(&str, &str)]) -> Result<Vec<StoreDoc>,
         return Ok(Vec::new());
     }
     let stores: Vec<&str> = wanted.iter().map(|(store, _)| *store).collect();
-    let found = project_documents(env, root, &stores, &CLOSED)?;
-    let amends = amendments(env, &read_id_config(Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key)?;
+    let key = read_id_config(Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key;
+    let found = match project_documents(env, root, &stores, &CLOSED) {
+        // A folder with no project key, never read as a project, is none of the database's: nothing to ask it about.
+        Err(_) if key.is_empty() && !is_indexed(env, &key)? => return Ok(Vec::new()),
+        answer => answer?,
+    };
+    let amends = amendments(env, &key)?;
     let amends = |id: &str| amends.get(id).map_or("", String::as_str);
     let mut decisions = Vec::new();
     let mut tickets = Vec::new();

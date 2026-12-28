@@ -128,6 +128,28 @@ fn a_message_sent_while_a_turn_runs_is_answered_at_the_next_tool_call() {
     assert!(session.told(tool_use(), 1).contains("another session's message"));
 }
 
+/// A framework's submodule may hold decisions and no `config.yml`, so the database holds no project for it.
+#[test]
+fn a_framework_folder_with_no_project_key_does_not_stop_the_check() {
+    let session = Session::new();
+    session.temp.write("repo/.gitmodules", "[submodule \"rapid-game\"]\n\tpath = rapid-game\n");
+    session.temp.write("repo/rapid-game/.git", "gitdir: ../.git/modules/rapid-game\n");
+    session.temp.write("repo/.git/modules/rapid-game/HEAD", "ref: refs/heads/main\n");
+    session.temp.write("repo/.git/modules/rapid-game/objects/info/packs", "");
+    session.temp.write("repo/.git/modules/rapid-game/refs/heads/.keep", "");
+    session.temp.write("repo/rapid-game/.ai/decisions/RG-D001-default.md", "---\nid: RG-D001\ntitle: A default\n---\n\nNative.\n");
+    session.transcript(&EARLIER.map(typed));
+    let check = *CHECKS.iter().find(|check| check.name() == NAME).expect("a listed rider");
+    session.temp.write("kit/frameworks/rapid-game.md", "---\nname: rapid-game\ndetect:\n  submodule: rapid-game\n---\n\nContract.\n");
+    let kit = session.temp.path("kit");
+    for (folder, hours, brings) in [("repo", 0, "Not one compiled program per machine."), ("repo/rapid-game", 1, "")] {
+        let event = json!({ "hook_event_name": "UserPromptSubmit", "prompt": RELAY, "cwd": session.temp.path(folder) });
+        let answer = session.call(event, hours).kit_root(&kit).run(check).expect("a folder with no project key is no fault");
+        let said = answer.context.unwrap_or_default();
+        assert!(said.contains(brings) && said.is_empty() == brings.is_empty(), "{folder}: {said}");
+    }
+}
+
 #[test]
 fn other_messages_bring_nothing() {
     let session = Session::new();
