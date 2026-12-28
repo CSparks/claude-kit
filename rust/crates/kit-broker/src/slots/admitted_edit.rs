@@ -5,20 +5,23 @@
 //! sees the other. An edit that finds a hold drops its mark before it waits, so the two never wait for each other.
 //!
 //! Marks live as `<hash>.json` under the slot folder's `admitted/`, apart from the edit windows, which the runner under
-//! scripts/broker reads. A mark nobody drops lapses after `MARK_S`: an edit refused by a later check never lands.
+//! scripts/broker reads. A mark goes when its edit lands, fails or is refused by any check. One nobody drops, of an edit
+//! denied at a prompt or of a session that died, lapses after `MARK_S`.
 
 use std::io;
 
 use serde_json::{json, Value};
 
 use super::build_slot_dir::slot_dir;
+use super::build_slot_store::read_rec;
 use super::cargo_scope_dirs::in_scope;
 use super::iso_time::iso_string;
 use super::queue_order::text;
 use super::slot_write::{discard, write_record};
 use super::write_window::{live_in, normalized, record_path, Place};
 
-pub const MARK_S: i64 = 15;
+/// Longer than all but 2 in 1000 edits take from their call to their result.
+pub const MARK_S: i64 = 120;
 pub const ADMITTED: &str = "admitted";
 const FOLDER: &str = "admitted";
 
@@ -42,6 +45,11 @@ pub fn unmark(file: &str, writer: &str, at: Place) {
     if std::path::Path::new(&path).exists() {
         discard(&path);
     }
+}
+
+/// Whether the mark of `writer`'s edit of `file` stands at `now_ms`.
+pub fn is_marked(file: &str, writer: &str, now_ms: i64, at: Place) -> bool {
+    read_rec(&record_path(FOLDER, file, writer, at)).is_some_and(|mark| mark["until"].as_i64().is_some_and(|until| until > now_ms))
 }
 
 /// The marks in `scope` that stand at `now_ms`.

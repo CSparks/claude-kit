@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use hook_core::Call;
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
-use kit_broker::slots::build_log;
+use kit_broker::slots::build_log::{self, build_of};
 use kit_broker::slots::iso_time::iso_string;
 use serde_json::{json, Map, Value};
 
@@ -32,11 +32,6 @@ pub(crate) struct EditLog<'a> {
     fields: Map<String, Value>,
     /// The first write that failed.
     failed: Option<String>,
-}
-
-fn build_of(hold: &Value) -> Value {
-    let of = |key: &str| hold.get(key).cloned().unwrap_or(Value::Null);
-    json!({ "pid": of("pid"), "command": of("label"), "cwd": of("cwd"), "started": of("ts"), "by": of("by"), "writer": of("writer"), "record": of("name") })
 }
 
 impl<'a> EditLog<'a> {

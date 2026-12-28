@@ -4,6 +4,7 @@ use std::thread;
 use std::time::Duration;
 
 use hook_core::testing::{TempDir, TestCall};
+use kit_base::Clock;
 use kit_broker::lock::hostname;
 use kit_broker::slots::build_write_hold::note_edit_landed;
 use serde_json::json;
@@ -71,13 +72,24 @@ fn an_edit_that_meets_the_hold_after_its_mark_waits_and_drops_the_mark() {
 }
 
 #[test]
+fn an_edit_that_another_check_of_its_event_refuses_keeps_no_mark() {
+    let temp = game("mark-refused");
+    let edited = call(&temp, "src/lib.rs");
+    assert_eq!(CHECK.run(&edited).unwrap().refusal, None);
+    assert_eq!(marks(&temp).len(), 1);
+    CHECK.call_refused(&edited);
+    assert!(marks(&temp).is_empty());
+}
+
+#[test]
 fn an_ordinary_edit_is_marked_until_it_lands_and_a_file_no_build_reads_never() {
     let temp = game("mark-land");
     let edited = call(&temp, "src/lib.rs");
     assert_eq!(CHECK.run(&edited).unwrap().refusal, None);
     let [mark] = marks(&temp).try_into().expect("one mark");
     assert_eq!((&mark["kind"], &mark["writer"]), (&json!("admitted"), &json!(WRITER)));
-    assert_eq!(mark["until"].as_i64().unwrap() - edited.clock.now_ms, 15_000);
+    let left = mark["until"].as_i64().unwrap() - Clock::system().now_ms;
+    assert!((110_000..=120_000).contains(&left), "it counts from when it is written, not from the event's start: {left} ms");
     let edit = Edit::of(&edited).unwrap();
     note_edit_landed(&edit.file, WRITER, edit.at()).unwrap();
     assert!(marks(&temp).is_empty());

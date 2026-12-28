@@ -33,14 +33,15 @@ fn runs(at: &Fixture, edits: impl FnOnce(&str), lands: impl FnOnce(&str)) -> (Va
     (at.log().into_iter().find(|line| line["event"] == "end").expect("an end line"), exit)
 }
 
-fn compiles_after_the_edit_of(writer: &str) {
+/// The edit was let through `on_its_way_ms` before the build took its hold.
+fn compiles_after_the_edit_of(writer: &str, on_its_way_ms: i64) {
     let at = Fixture::new("admitted", 4);
     let game = at.game();
     let place = Place { cwd: &game, env: &at.env };
     let mut landed = 0;
     let (line, exit) = runs(
         &at,
-        |file| mark(file, writer, now_ms(), place).unwrap(),
+        |file| mark(file, writer, now_ms() - on_its_way_ms, place).unwrap(),
         |file| {
             std::fs::write(file, support::GAME_LIB.replace("    1\n}", "    3\n}")).unwrap();
             landed = now_ms();
@@ -57,12 +58,17 @@ fn compiles_after_the_edit_of(writer: &str) {
 
 #[test]
 fn an_ordinary_edit_admitted_before_the_hold_lands_before_the_compile_starts() {
-    compiles_after_the_edit_of("s|b");
+    compiles_after_the_edit_of("s|b", 0);
+}
+
+#[test]
+fn an_edit_that_needs_a_minute_to_land_is_still_waited_for() {
+    compiles_after_the_edit_of("s|b", 60_000);
 }
 
 #[test]
 fn the_builds_own_writers_admitted_edit_is_waited_for() {
-    compiles_after_the_edit_of(BUILDER);
+    compiles_after_the_edit_of(BUILDER, 0);
 }
 
 #[test]
@@ -75,14 +81,15 @@ fn a_waiting_edit_does_not_hold_the_start() {
 }
 
 #[test]
-fn a_mark_left_by_a_refused_edit_holds_a_build_at_most_15_s() {
+fn a_mark_nobody_drops_holds_a_build_until_it_lapses() {
+    const LEFT_MS: i64 = 4000;
     let at = Fixture::new("left-mark", 4);
     let game = at.game();
     let place = Place { cwd: &game, env: &at.env };
-    let (line, exit) = runs(&at, |file| mark(file, "s|b", now_ms(), place).unwrap(), |_| {});
+    let (line, exit) = runs(&at, |file| mark(file, "s|b", now_ms() - MARK_S * 1000 + LEFT_MS, place).unwrap(), |_| {});
     let waited = line["wait_by"]["admitted_edit"].as_i64().unwrap();
     assert_eq!(exit, 0);
-    assert!((10_000..=15_500).contains(&waited), "{waited} ms");
+    assert!((LEFT_MS / 2..=LEFT_MS + 500).contains(&waited), "{waited} ms");
     assert!(marks_in(&[&game], now_ms(), place).unwrap().is_empty());
 }
 

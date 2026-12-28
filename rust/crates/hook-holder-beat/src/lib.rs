@@ -15,7 +15,7 @@ pub mod stopped;
 mod tests;
 mod wait_log;
 
-use hook_core::{Answer, Budget, Call, Check, CheckError, Verdict};
+use hook_core::{Answer, Budget, Call, Check, CheckError, Event, Verdict};
 use hook_file_rules::broken_crates::{left_broken_note, LeftBroken, Markers};
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::gate_dry_flag::is_gate_dry_run;
@@ -111,6 +111,15 @@ impl Check for HolderBeat {
         match Edit::of(call) {
             Some(mut edit) => edit.judge(),
             None => Ok(Answer::pass()),
+        }
+    }
+
+    /// The edit another check refused never lands, so no build waits for it.
+    fn call_refused(&self, call: &Call) {
+        if call.event() == Event::PreToolUse && !is_gate_dry_run(&call.env) {
+            if let Some(edit) = Edit::of(call) {
+                unmark_admitted(&edit.file, &writer_id(edit.session, &edit.agent), edit.at());
+            }
         }
     }
 

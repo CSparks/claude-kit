@@ -5,7 +5,7 @@
 use std::io;
 
 use kit_base::jspath::{self, Style};
-use kit_base::Env;
+use kit_base::{Clock, Env};
 use kit_shell::shell_segments::to_path;
 use kit_store::tool_writes::writer_session;
 use serde_json::Value;
@@ -235,12 +235,18 @@ pub fn note_refused_edit(file: &str, writer: &str, at: HoldContext) {
 }
 
 /// Marks the edit as let through, for a build whose hold comes after the guard's look at the holds: the caller looks once
-/// more after this. A file no build reads gets no mark.
+/// more after this. A file no build reads gets no mark. It counts from now: the event may have begun long before.
 pub fn mark_admitted(file: &str, writer: &str, at: HoldContext) -> io::Result<()> {
     if !is_build_input(&at.resolved(file)) {
         return Ok(());
     }
-    admitted_edit::mark(file, writer, at.now_ms, at.place())
+    admitted_edit::mark(file, writer, Clock::system().now_ms, at.place())
+}
+
+/// Whether an edit of a build's source landed with no mark left, so that a build may have started before it. Asked before
+/// `note_edit_landed`, which takes the mark away.
+pub fn landed_unmarked(file: &str, writer: &str, at: HoldContext) -> bool {
+    is_build_input(&at.resolved(file)) && !admitted_edit::is_marked(file, writer, Clock::system().now_ms, at.place())
 }
 
 /// The edit is not on its way to landing.

@@ -3,6 +3,8 @@
 //! hold. Never refuses. It runs on every edit: it is the ledger's confirmation.
 //! It starts nothing, save the edit that finds the ledger outgrown and compacts it, which asks git what is uncommitted.
 
+mod unmarked;
+
 use std::path::Path;
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
@@ -18,6 +20,8 @@ use kit_store::tickets::tool_write_compact::compact_tool_writes;
 use kit_store::tool_writes::{holds_input, record_predicted_write, record_tool_write, writer_id};
 use serde_json::Value;
 use tree_changes::turns_of;
+
+use crate::unmarked::log_if_unmarked;
 
 pub const CHECK: &dyn Check = &ToolWriteRecord;
 
@@ -37,35 +41,35 @@ impl Check for ToolWriteRecord {
         if file.is_empty() {
             return Ok(Answer::pass());
         }
-        record(call, file);
-        Ok(Answer::pass())
+        Ok(record(call, file))
     }
 }
 
-fn record(call: &Call, file: &str) {
+fn record(call: &Call, file: &str) -> Answer {
     let abs = jspath::resolve(Style::native(), &call.cwd, &[file]);
     if !is_local(&abs, Style::native()) {
-        return;
+        return Answer::pass();
     }
     let root = paths::git_root_of_file(&abs, &call.env);
     let session = call.payload.session_id();
     let writer = writer_id(session, &call.agent());
     let adopted = !root.is_empty() && paths::adopted(&root);
-    let landed = || {
-        let at = HoldContext { cwd: &call.cwd, env: &call.env, kit_root: &call.kit_root, now_ms: call.clock.now_ms, unreachable: &is_unreachable_source };
-        // A window that cannot be shortened lapses on its own.
-        let _ = note_edit_landed(&abs, &writer, at);
-    };
+    let at = HoldContext { cwd: &call.cwd, env: &call.env, kit_root: &call.kit_root, now_ms: call.clock.now_ms, unreachable: &is_unreachable_source };
+    // A window that cannot be shortened lapses on its own.
+    let landed = || drop(note_edit_landed(&abs, &writer, at));
     if call.event() == Event::PostToolUseFailure {
-        if adopted && !session.is_empty() {
+        if !session.is_empty() {
             landed();
         }
-        return;
+        return Answer::pass();
     }
     let turns = turns_of(call);
     if !adopted {
         record_file_write(&turns, file, &content_hash_of("", &abs), &writer, &call.cwd);
-        return;
+        if !root.is_empty() && !session.is_empty() {
+            landed();
+        }
+        return Answer::pass();
     }
     let rel = repo_relative(&abs, &call.env);
     if !rel.is_empty() {
@@ -80,7 +84,10 @@ fn record(call: &Call, file: &str) {
         record_tool_write(&turns, &root, &rel, &content_hash_of(&root, &rel), call.clock.now_ms, &writer, foreign);
         compact_tool_writes(&turns, &root, call.clock.now_ms, &call.env);
     }
-    if !session.is_empty() {
-        landed();
+    if session.is_empty() {
+        return Answer::pass();
     }
+    let answer = if rel.is_empty() { Answer::pass() } else { log_if_unmarked(call, &root, &rel, &abs, &writer, at) };
+    landed();
+    answer
 }
