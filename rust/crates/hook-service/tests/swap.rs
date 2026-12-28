@@ -10,13 +10,16 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use hook_service::current::point_at;
+use hook_service::http::{self, TOKEN_HEADER};
 use hook_service::lease::Lease;
-use machine::{ask, link, Machine, PROGRAM, UNLABELLED};
+use hook_service::proof::{self, NONCE_HEADER};
+use machine::{ask, link, Machine, PROGRAM, UNLABELLED, WAIT};
 use serde_json::{json, Value};
 
 const EXE: &str = if cfg!(windows) { "hook-service.exe" } else { "hook-service" };
 /// Longer than any test: only the command swaps.
 const NEVER: &str = "600000";
+const LEAVING: u16 = 503;
 
 fn publish(machine: &Machine, name: &str, program: Option<&[u8]>) -> String {
     let programs: Vec<(&str, &[u8])> = program.map(|bytes| (EXE, bytes)).into_iter().collect();
@@ -151,6 +154,62 @@ fn a_published_copy_that_failed_is_not_tried_again_in_a_loop() {
     thread::sleep(Duration::from_secs(3));
     assert_eq!(fs::metadata(&refusal).unwrap().modified().unwrap(), written, "one try for many looks");
     assert_eq!(machine.place().live(), Some(first));
+}
+
+/// Asks `path` of a service, which may be leaving: the status alone.
+fn status_of(lease: &Lease, method: &str, path: &str, token: &str) -> u16 {
+    let nonce = proof::random().unwrap();
+    http::send(lease.port, method, path, &[(NONCE_HEADER, &nonce), (TOKEN_HEADER, token)], "", WAIT).unwrap().0
+}
+
+/// Two edits wait for another writer's build in a service that is replaced, and that leaves long before the build ends. One
+/// client says nothing more, as each did before the stop request; the other tells that its turn was stopped.
+#[test]
+fn a_replaced_service_keeps_a_waiting_edit_to_its_end() {
+    let mut machine = Machine::new().with("KIT_HOOKS_CHECK_MS", NEVER);
+    let [old, new] = ["aaa1111", "bbb2222"].map(|name| publish(&machine, name, Some(&built())));
+    let first = serve(&mut machine, &old);
+    let repo = machine.dir.path("repo");
+    assert!(Command::new("git").args(["init", "-q"]).arg(&repo).status().unwrap().success());
+    machine.dir.write("repo/Cargo.toml", "[package]\nname = \"game\"\n");
+    machine.dir.write("repo/src/lib.rs", "pub mod one;\npub mod two;\n");
+    let files = ["one", "two"].map(|name| machine.dir.write(&format!("repo/src/{name}.rs"), "pub fn x() {}\n"));
+    let host = String::from_utf8(Command::new("hostname").output().unwrap().stdout).unwrap();
+    let build = json!({ "host": host.trim(), "pid": std::process::id(), "writer": "o|x", "by": "another", "scope": [repo], "ts": "2026-01-02T03:04:00.000Z", "cwd": repo, "label": "cargo test" });
+    let hold = machine.dir.write("slots/slot-000", &build.to_string());
+    let edit = |id: &str, file: &str| {
+        let input = json!({ "file_path": file, "old_string": "x()", "new_string": "y()" });
+        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_use_id": id, "session_id": "s1", "agent_id": id, "tool_input": input });
+        let mut env = machine.session("s1");
+        for (name, folder) in [("CLAUDE_KIT_BUILD_SLOT_DIR", "slots"), ("CLAUDE_KIT_HOLDERS_DIR", "holders")] {
+            env[name] = json!(machine.dir.path(folder));
+        }
+        ask(&first, "PreToolUse", &json!({ "payload": payload, "env": env, "cwd": repo }).to_string()).unwrap().1
+    };
+    let told = |event: &str| {
+        let files = fs::read_dir(machine.dir.path("s1/reap/build-log")).into_iter().flatten().flatten();
+        let text: String = files.map(|file| fs::read_to_string(file.path()).unwrap()).collect();
+        let lines = text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()).filter(|line| line["event"] == event);
+        lines.map(|line| (line["agent"].as_str().unwrap().to_string(), line["outcome"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>()
+    };
+    let is_open = || std::net::TcpStream::connect(("127.0.0.1", first.port)).is_ok();
+    thread::scope(|scope| {
+        let (landing, stopped) = (scope.spawn(|| edit("lands", &files[0])), scope.spawn(|| edit("stops", &files[1])));
+        machine.wait_for(|_| (told("start").len() == 2).then_some(()));
+        assert!(restart(&machine, &new, &[]).status.success());
+        machine.wait_for(|_| (status_of(&first, "GET", "/health", &first.token) == LEAVING).then_some(()));
+        assert_eq!(status_of(&first, "POST", "/cancel/lands", "wrong"), 403);
+        assert_eq!(status_of(&first, "POST", "/cancel/stops", &first.token), 200, "a service that leaves still hears of a stop");
+        let answer = stopped.join().unwrap();
+        assert!(answer["status"] == 2 && answer["stderr"].as_str().unwrap().contains("the turn was stopped"), "{answer}");
+        assert_eq!(told("end"), [("stops".to_string(), "stopped".to_string())]);
+        assert!(!landing.is_finished() && is_open(), "the old one stays for the other edit");
+        fs::remove_file(&hold).unwrap();
+        let answer = landing.join().unwrap();
+        assert_eq!(answer["status"], 0, "{answer}");
+    });
+    assert_eq!(told("end")[1], ("lands".to_string(), "landed".to_string()));
+    assert!(machine.children[0].wait().unwrap().success(), "then it ends");
 }
 
 #[test]

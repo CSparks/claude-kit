@@ -4,14 +4,21 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hook_core::testing::{TempDir, TestCall};
+use hook_core::testing::{TempDir, TestCall, TEST_NOW_MS};
 use hook_core::{Answer, Call, Check, Runner, Verdict};
+use hook_file_rules::broken_crates::Markers;
+use hook_holder_beat::stopped::note_stopped;
 use hook_holder_beat::CHECK;
+use kit_base::paths::git_root_of_file;
 use kit_broker::lock::hostname;
+use kit_broker::slots::write_window::{window_for, Place};
+use kit_shell::judges::shell_snapshot::content_hash_of;
 use serde_json::{json, Value};
+use tree_changes::turns_of;
 
 const SESSION: &str = "s";
 const SLOT: &str = "slots/slot-000";
+const ROUND: &str = "slots/slot-000-round";
 const WAITERS: usize = 8;
 /// The check's judging margin: a limit of this and `ms` more lets an edit wait `ms`.
 const MARGIN_MS: u64 = 15_000;
@@ -60,11 +67,44 @@ impl Crate {
         std::fs::remove_file(self.temp.path(SLOT)).unwrap();
     }
 
+    /// Several writers share a build of the crate; the holds of its members may stand beside it.
+    fn round_starts(&self) {
+        let mut record = self.build_record();
+        record["round"] = json!("r1");
+        record["writer"] = json!("round|r1");
+        self.temp.write(ROUND, &record.to_string());
+    }
+
+    fn round_ends(&self) {
+        std::fs::remove_file(self.temp.path(ROUND)).unwrap();
+    }
+
+    /// `agent`'s edit of `file` is held as long as the round lasts, whatever let its edits into the build before.
+    fn waits_for_the_round(&self, agent: &str, file: &str) {
+        let before = self.lines().len();
+        self.round_starts();
+        thread::scope(|scope| {
+            let waiting = scope.spawn(|| self.edit(agent, file, LONG_MS));
+            self.until_waiting(1);
+            thread::sleep(HELD);
+            assert!(!waiting.is_finished(), "the round still compiles the file");
+            self.round_ends();
+            assert_eq!(waiting.join().unwrap().refusal, None);
+        });
+        let ended = self.lines().pop().unwrap();
+        assert_eq!((before, &ended["outcome"], &ended["build"]["writer"]), (0, &json!("landed"), &json!("round|r1")));
+    }
+
+    /// The `tool_use_id` of an edit.
+    fn id_of(&self, agent: &str, file: &str) -> String {
+        self.temp.path(&format!("{agent}/{file}"))
+    }
+
     /// An edit of `file` by `session`'s `agent`, allowed to wait `wait_ms`.
     fn call(&self, session: &str, agent: &str, file: &str, wait_ms: u64) -> Call {
         let temp = &self.temp;
         let input = json!({ "file_path": temp.path(&format!("repo/{file}")), "old_string": "x", "new_string": "y" });
-        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": session, "agent_id": agent, "tool_input": input });
+        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_use_id": self.id_of(agent, file), "session_id": session, "agent_id": agent, "tool_input": input });
         let mut call = TestCall::new(payload).cwd(&temp.path("repo")).kit_root(&temp.path("runtime/abc1234"));
         for name in ["PATH", "PATHEXT", "SystemRoot"] {
             if let Ok(value) = std::env::var(name) {
@@ -102,6 +142,13 @@ impl Crate {
         let files = std::fs::read_dir(self.temp.path("slots/windows")).into_iter().flatten().flatten();
         let windows = files.filter_map(|entry| serde_json::from_slice::<Value>(&std::fs::read(entry.path()).ok()?).ok());
         windows.filter(|window| window["file"].as_str().is_some_and(|path| path.ends_with(file))).filter_map(|window| window["begun"].as_f64()).collect()
+    }
+
+    /// The edit windows of `file` a build that asks at `now_ms` still sees.
+    fn windows_open_at(&self, file: &str, now_ms: i64) -> usize {
+        let env = &self.call(SESSION, "", file, 0).env;
+        let repo = self.temp.path("repo");
+        usize::from(window_for(&self.temp.path(&format!("repo/{file}")), now_ms, Place { cwd: &repo, env }).unwrap().is_some())
     }
 
     fn until_waiting(&self, lines: usize) {
@@ -314,6 +361,92 @@ fn a_log_that_cannot_be_written_changes_no_verdict_and_is_a_fault() {
     for answer in [refused, landed] {
         assert_eq!(answer.faults.iter().map(|fault| fault.check.as_str()).collect::<Vec<_>>(), ["edit-wait-log"]);
     }
+}
+
+#[test]
+fn a_stopped_turn_claims_nothing_and_is_logged_as_stopped() {
+    let game = Crate::new("wait-stopped");
+    game.build_starts();
+    let answer = thread::scope(|scope| {
+        let waiting = scope.spawn(|| game.edit("a", "src/f0.rs", LONG_MS));
+        game.until_waiting(1);
+        note_stopped(&game.id_of("another", "src/f0.rs"));
+        thread::sleep(HELD);
+        assert!(!waiting.is_finished(), "another call was stopped");
+        note_stopped(&game.id_of("a", "src/f0.rs"));
+        // The build lets the file go in the same moment.
+        game.build_ends();
+        waiting.join().unwrap()
+    });
+    assert!(answer.refusal.expect("nothing is written").contains("the turn was stopped"));
+    assert_eq!(game.story("a"), pairs(&[("start", ""), ("end", "stopped")]));
+    let waited = game.lines()[1]["waited_ms"].as_i64().unwrap();
+    assert!(waited < LONG_MS as i64 / 2, "it ended at its next look: {waited}");
+    assert_eq!(game.windows_open_at("src/f0.rs", TEST_NOW_MS + waited), 0, "no build waits for it");
+    assert_eq!(game.edit("b", "src/f0.rs", LONG_MS).refusal, None, "it claims nothing");
+}
+
+#[test]
+fn a_turn_stopped_before_its_edit_waits_ends_at_the_first_look() {
+    let game = Crate::new("wait-stopped-early");
+    game.build_starts();
+    note_stopped(&game.id_of("a", "src/f0.rs"));
+    assert!(game.edit("a", "src/f0.rs", LONG_MS).refusal.expect("nothing is written").contains("the turn was stopped"));
+    assert_eq!(game.story("a"), pairs(&[("start", ""), ("end", "stopped")]));
+    assert!(game.lines()[1]["waited_ms"].as_u64().unwrap() < LONG_MS / 2);
+}
+
+#[test]
+fn the_wait_ends_15_s_before_the_checks_limit() {
+    let game = Crate::new("wait-margin");
+    game.build_starts();
+    let call = game.call(SESSION, "a", "src/f0.rs", HELD.as_millis() as u64);
+    let limit = Duration::from_millis(MARGIN_MS) + HELD;
+    let started = Instant::now();
+    assert!(CHECK.run(&call).unwrap().is_refusal());
+    assert!(started.elapsed() >= HELD && started.elapsed() < limit - Duration::from_millis(MARGIN_MS / 2), "{:?}", started.elapsed());
+    let mut shorter = game.call(SESSION, "b", "src/f1.rs", LONG_MS);
+    shorter.env.set("CLAUDE_KIT_EDIT_WAIT_S", "1");
+    let started = Instant::now();
+    assert!(CHECK.run(&shorter).unwrap().is_refusal());
+    assert!(started.elapsed() >= Duration::from_secs(1) && started.elapsed() < Duration::from_millis(LONG_MS / 2), "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_members_own_edit_waits_for_its_round() {
+    let game = Crate::new("wait-member");
+    let mut own = game.build_record();
+    own["writer"] = json!("s|a");
+    game.temp.write(SLOT, &own.to_string());
+    assert_eq!(game.edit("a", "src/f0.rs", LONG_MS).refusal, None, "its own build alone holds nothing from it");
+    game.waits_for_the_round("a", "src/f1.rs");
+}
+
+#[test]
+fn a_continued_batch_waits_for_a_round() {
+    let game = Crate::new("wait-continued");
+    let call = game.call(SESSION, "a", "src/f0.rs", LONG_MS);
+    let tree = git_root_of_file(&game.temp.path("repo/src/f0.rs"), &call.env);
+    let landed = json!({ "p": "src/f7.rs", "h": content_hash_of(&tree, "src/f7.rs"), "ts": TEST_NOW_MS - 6_000, "w": "s|a" });
+    turns_of(&call).append_record(&tree, "toolwrites", &landed);
+    game.build_starts();
+    assert_eq!(game.edit("a", "src/f0.rs", LONG_MS).refusal, None, "the rest of a landed batch enters a plain build");
+    assert!(game.lines().is_empty(), "without a wait");
+    game.build_ends();
+    game.waits_for_the_round("a", "src/f1.rs");
+}
+
+#[test]
+fn a_writer_that_repairs_its_own_break_waits_for_a_round_and_not_for_the_build_beside_it() {
+    let game = Crate::new("wait-repair");
+    let markers = Markers::of(&game.call(SESSION, "a", "src/f0.rs", LONG_MS).env);
+    let at = "2026-01-02T03:03:00.000Z";
+    std::fs::create_dir_all(&markers.dir).unwrap();
+    std::fs::write(format!("{}/one.json", markers.dir), json!({ "crate": game.temp.path("repo"), "writer": "s|a", "since": at, "checkedAt": at }).to_string()).unwrap();
+    game.build_starts();
+    assert_eq!(game.edit("a", "src/f0.rs", LONG_MS).refusal, None, "a repair enters a plain build");
+    assert!(game.lines().is_empty(), "without a wait");
+    game.waits_for_the_round("a", "src/f1.rs");
 }
 
 /// The other hooks wired to an edit.

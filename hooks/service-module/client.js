@@ -4,7 +4,8 @@
 //
 // A slow service is waited for. A dead one is started again by one event of the whole machine; the others wait for it. An event
 // that still reaches none starts one program, never more, which counts itself (rust/crates/hook-service/src/once.rs). `ask`
-// throws only when that program gave no answer either, a gate refuses then, and at once when `signal` aborts.
+// throws only when that program gave no answer either, a gate refuses then, and at once when `signal` aborts. The service that
+// judges a tool call is told of that stop, so that an edit which waits for a build there ends its wait and claims nothing.
 
 import { opened } from './proof.js'
 import { sessionEnv } from './session-env.js'
@@ -107,15 +108,30 @@ async function isWell($, lease, until) {
   return request($, lease, HEALTH, { method: 'GET', timeoutMs: HEALTH_WAIT_MS }, until)
 }
 
-async function askService($, lease, event, body, until) {
+/** Nobody waits for the call `id` any more. A service that does not know the request answers 404 and judges the call to its end. */
+async function tellStopped($, lease, id) {
+  await $.http.fetch(`http://127.0.0.1:${lease.port}/cancel/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'x-kit-token': lease.token, 'x-kit-nonce': crypto.randomUUID() },
+    timeoutMs: HEALTH_WAIT_MS,
+  })
+}
+
+async function askService($, lease, event, body, until, signal) {
   // The port may be another program's by now: the token and the event go out once it has proved itself.
   await isWell($, lease, until)
+  goesOn(signal)
+  const id = event === 'PreToolUse' && body.payload.tool_use_id
+  let isOpen = true
+  signal?.addEventListener('abort', () => {
+    if (isOpen && id) void tellStopped($, lease, id).catch(() => undefined)
+  }, { once: true })
   const answer = await request($, lease, `/event/${event}`, {
     method: 'POST',
     headers: { 'x-kit-token': lease.token, 'content-type': 'application/json' },
     body: JSON.stringify(body),
     timeoutMs: SERVICE_WAIT_MS,
-  }, until)
+  }, until).finally(() => { isOpen = false })
   if (!Number.isInteger(answer.status)) throw new Unanswered('the hook service gave no status', false)
   return answer
 }
@@ -237,7 +253,7 @@ async function answerTo($, payload, signal) {
       const { lease } = next
       try {
         if (lease) {
-          const answer = await askService($, lease, payload.hook_event_name, body, until)
+          const answer = await askService($, lease, payload.hook_event_name, body, until, signal)
           keepStart(payload, lease)
           return { answer, notices: untold(payload.session_id, [lease.notice]) }
         }

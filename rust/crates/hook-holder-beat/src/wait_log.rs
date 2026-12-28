@@ -19,6 +19,7 @@ pub(crate) mod outcome {
     pub const SAME_FILE: &str = "refused for the same file";
     pub const BATCH: &str = "refused for the batch";
     pub const FAILED: &str = "wait failed";
+    pub const STOPPED: &str = "stopped";
 }
 
 /// One edit's record.

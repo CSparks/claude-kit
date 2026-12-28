@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use hook_holder_beat::stopped::note_stopped;
 use kit_base::jstext;
 use serde_json::json;
 
@@ -31,6 +32,15 @@ pub struct Server {
     open: Arc<AtomicUsize>,
     unproved: Arc<AtomicUsize>,
     last_request: Mutex<Instant>,
+}
+
+/// What a request asks.
+enum Asked<'a> {
+    Health,
+    /// The answer to the event of this name.
+    Event(&'a str),
+    /// That no check goes on for the call of this id: its turn was stopped.
+    Stop(&'a str),
 }
 
 /// Counted as long as it lives, however its thread ends.
@@ -81,25 +91,28 @@ impl Server {
         self.open.load(Ordering::SeqCst)
     }
 
-    /// The event a request asks, `None` for the health check. A page in a browser sends an `Origin`, and reaches this port
-    /// under another name than the address.
-    fn admit<'a>(&self, head: &'a Head) -> Result<Option<&'a str>, Reply> {
+    /// What a request asks, when it may. A page in a browser sends an `Origin`, and reaches this port under another name than
+    /// the address. A service that is leaving still hears of a stop: the calls it began are its own to the end.
+    fn admit<'a>(&self, head: &'a Head) -> Result<Asked<'a>, Reply> {
         let local = head.header("origin").is_empty() && head.header("host") == format!("127.0.0.1:{}", self.port);
         if !local || !is_nonce(head.header(NONCE_HEADER)) {
             return Err(refusal(403, "refused"));
         }
-        let event = match (head.method.as_str(), head.path.as_str()) {
-            ("GET", "/health") => None,
-            ("POST", path) => Some(path.strip_prefix("/event/").unwrap_or("")),
-            _ => Some(""),
+        let asked = match (head.method.as_str(), head.path.as_str()) {
+            ("GET", "/health") => Asked::Health,
+            ("POST", path) => match path.strip_prefix("/cancel/") {
+                Some(call) => Asked::Stop(call),
+                None => Asked::Event(path.strip_prefix("/event/").unwrap_or("")),
+            },
+            _ => Asked::Event(""),
         };
-        if event.is_some() && !same(head.header(TOKEN_HEADER), &self.token) {
+        if !matches!(asked, Asked::Health) && !same(head.header(TOKEN_HEADER), &self.token) {
             return Err(refusal(403, "refused"));
         }
-        if self.leaving.load(Ordering::SeqCst) {
+        if !matches!(asked, Asked::Stop(_)) && self.leaving.load(Ordering::SeqCst) {
             return Err(refusal(503, "leaving"));
         }
-        Ok(event)
+        Ok(asked)
     }
 
     fn health(&self) -> Reply {
@@ -111,8 +124,12 @@ impl Server {
         let head = connection.head()?;
         let reply = match self.admit(&head) {
             Err(refused) => return connection.refuse(refused.status, &refused.body.to_string()),
-            Ok(None) => self.health(),
-            Ok(Some(event)) => {
+            Ok(Asked::Health) => self.health(),
+            Ok(Asked::Stop(call)) => {
+                note_stopped(call);
+                Reply::new(200, json!({}))
+            }
+            Ok(Asked::Event(event)) => {
                 drop(unproved);
                 let body = connection.body(&head)?;
                 *self.last_request.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();

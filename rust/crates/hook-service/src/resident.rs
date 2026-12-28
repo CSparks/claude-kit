@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use hook_core::Runner;
 use kit_base::{jspath, Env};
+use kit_store::hook_limits::EDIT_LIMIT_MS;
 
 use crate::current::repair;
 use crate::event::Host;
@@ -22,8 +23,10 @@ use crate::server::Server;
 use crate::start::swap;
 use crate::starts::begin;
 
-/// How long open requests may take to end before the process does.
-const DRAIN_TIME: Duration = Duration::from_secs(150);
+/// What an event may take past the limit of its slowest check: settling, recording and answering.
+const ANSWER_TIME: Duration = Duration::from_secs(15);
+/// How long open requests may take to end before the process does: an edit that waits for a build is one of them.
+const DRAIN_TIME: Duration = Duration::from_millis(EDIT_LIMIT_MS as u64).saturating_add(ANSWER_TIME);
 const DRAIN_LOOK: Duration = Duration::from_millis(20);
 /// How often it looks whether another service took the lease.
 const LEASE_LOOK: Duration = Duration::from_secs(1);
@@ -188,4 +191,18 @@ pub fn run(root: &str, env: &Env, take_over: bool) -> io::Result<()> {
     repair(&service.root);
     service.serve();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kit_store::hook_limits::{hook_limit_ms, LONG_LIMIT_MS};
+
+    #[test]
+    fn a_leaving_service_outlives_the_longest_check_of_an_event() {
+        let edit = hook_limit_ms("holder-beat.mjs", &Env::empty(false));
+        assert!(edit >= LONG_LIMIT_MS);
+        assert_eq!(DRAIN_TIME, Duration::from_secs(270));
+        assert!(DRAIN_TIME >= Duration::from_millis(edit as u64) + Duration::from_secs(10));
+    }
 }

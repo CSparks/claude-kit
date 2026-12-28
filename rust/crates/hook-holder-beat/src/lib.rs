@@ -1,7 +1,8 @@
 //! PreToolUse (Write|Edit): the write-time guard of a shared checkout (hooks/holder-beat.mjs). It guards against three
 //! collisions, each per file or per build. Another session's or agent's uncommitted change to the file refuses the edit at
 //! once. A cargo build of another writer compiling its crate holds the edit back until that build ends, and refuses it
-//! when the wait reaches its cap (`hold_wait`). A passing edit beats the session's hold and claims the file. Every edit
+//! when the wait reaches its cap (`hold_wait`). A build that several share, a round, holds the edits of every writer, its
+//! own members' too. A passing edit beats the session's hold and claims the file. Every edit
 //! that waited or was refused is logged (`wait_log`). It runs on every edit outside the work store; a file in no repo
 //! leaves first.
 //!
@@ -11,6 +12,7 @@
 
 mod batch_continue;
 mod hold_wait;
+pub mod stopped;
 mod wait_log;
 
 use hook_core::{Answer, Budget, Call, Check, CheckError, Verdict};
@@ -21,7 +23,7 @@ use kit_base::local_path::is_local;
 use kit_base::repo_fs::head_commit;
 use kit_base::paths;
 use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, refused_earlier_in_batch};
-use kit_broker::slots::build_write_hold::{batch_refusal_message, build_hold_conflict, is_held_kind, note_edit_in_flight, still_held_message, HoldContext};
+use kit_broker::slots::build_write_hold::{batch_refusal_message, build_hold_conflict, compiling_holds, is_held_kind, note_edit_in_flight, still_held_message, HoldContext};
 use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_store::agent_claims::{claim_conflicts, claim_message, describe_writer};
 use kit_store::checkout_holder::{holders_dir, Beat, Claim, Holders};
@@ -74,6 +76,11 @@ enum Refused {
     Held(Value),
     /// No build compiles the file and one queued before the edit is due to.
     HandingOver,
+}
+
+/// Whether a hold record stands for a build that several writers share.
+fn is_round(hold: &Value) -> bool {
+    hold.get("round").is_some_and(|round| !round.is_null())
 }
 
 impl Check for HolderBeat {
@@ -211,6 +218,18 @@ impl<'a> Edit<'a> {
         exclude_footer(HOLDER_CHECK, &self.call.transcript())
     }
 
+    /// The build that keeps the writer out of the file. A round comes first: its members' own holds may stand beside it, and
+    /// no exception to them opens the file while the round lasts.
+    fn holding(&self, writer: &str, at: HoldContext) -> Result<Option<Value>, CheckError> {
+        let holds = compiling_holds(&self.file, None, at)?;
+        if let Some(round) = holds.iter().find(|hold| is_round(hold)) {
+            return Ok(Some(round.clone()));
+        }
+        // Whether a module chain reaches the file was asked above.
+        let reachable = |_: &str| false;
+        Ok(build_hold_conflict(&self.file, writer, Some(&holds), HoldContext { unreachable: &reachable, ..at })?)
+    }
+
     /// The refusal for this write. An agent's claim is asked first: it names the agent and outlives the session's.
     fn refusal(&self, writer: &str) -> Result<Option<Refused>, CheckError> {
         let call = self.call;
@@ -233,9 +252,10 @@ impl<'a> Edit<'a> {
             let others = sessions.iter().map(|one| describe_writer(&one.holder)).collect();
             return Ok(Some(Refused::SameFile { text: lines.join("\n"), others }));
         }
-        let hold = build_hold_conflict(&self.file, writer, None, self.at())?;
+        let hold = self.holding(writer, self.at())?;
+        let in_round = hold.as_ref().is_some_and(is_round);
         let markers = Markers::of(env);
-        if repairs_own_broken_crate(&markers, &self.file, writer, &call.cwd, now) {
+        if !in_round && repairs_own_broken_crate(&markers, &self.file, writer, &call.cwd, now) {
             return Ok(None);
         }
         let Some(hold) = hold else {
@@ -245,7 +265,7 @@ impl<'a> Edit<'a> {
             let earlier = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|_| is_held_kind(&self.file, self.at()));
             return Ok(earlier.map(|earlier| Refused::Batch { text: batch_refusal_message(rel, &earlier, &self.footer(), writer, self.at()) }));
         };
-        if continues_landed_batch(&Batch { tree, file: &self.file, writer, hold: &hold, now_ms: now }, &self.turns, env) {
+        if !in_round && continues_landed_batch(&Batch { tree, file: &self.file, writer, hold: &hold, now_ms: now }, &self.turns, env) {
             return Ok(None);
         }
         // Once an edit of the batch was refused, the later ones do not wait to land without it.

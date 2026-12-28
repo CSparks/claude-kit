@@ -12,7 +12,7 @@ import { HOOKS, ROOT, cleanup, hook, project, reporter, tmpDir } from '../test-h
 import { readAnswer } from './answer.js';
 import { opened } from './proof.js';
 import { sessionEnv } from './session-env.js';
-import { ENDS_ALONE, UNLABELLED, built, callTool, handlers, later, send, session as sessionOf, switchOff, workflow } from './test-session.mjs';
+import { ENDS_ALONE, UNLABELLED, built, callTool, handlers, later, send, session as sessionOf, standIn, switchOff, workflow } from './test-session.mjs';
 import { WIRING } from './trial.mjs';
 import { WIRED_TOOLS } from './wiring.js';
 
@@ -136,6 +136,39 @@ async function theProof() {
     && !(await opens('token', 'nonce', '{"status":0}')));
 }
 
+/** A turn stopped while its call is judged; `knows`: whether the service has the request that tells it so. */
+async function aStop(knows) {
+  const id = 'toolu_01/x';
+  const stop = new AbortController();
+  const asked = [];
+  let left;
+  const slow = await standIn((request, response, reply) => {
+    asked.push(`${request.method} ${request.url} ${request.headers['x-kit-token'] === slow.lease.token}`);
+    if (request.url === '/health') return reply({ pid: 1 });
+    if (request.url.startsWith('/cancel/')) {
+      if (!knows) response.statusCode = 404;
+      return reply({});
+    }
+    const pass = () => reply({ status: 0, stdout: '', stderr: '' });
+    if (stop.signal.aborted) return pass();
+    left = pass;
+    return stop.abort();
+  });
+  const place = tmpDir('kit-stopped-');
+  writeFileSync(join(place, 'service.json'), JSON.stringify(slow.lease));
+  const { $, runs, log } = session({ CLAUDE_KIT_HOOK_SERVICE_DIR: place, CLAUDE_KIT_RUNTIME: join(place, 'none') });
+  const call = await callTool($, workflow('return 1;', id), { signal: stop.signal });
+  for (let waited = 0; waited < START_WAIT_MS && asked.length < 3; waited += 20) await later(20);
+  const name = knows ? 'a stopped call tells the service' : 'a service without the stop request changes nothing for a stopped call';
+  ok(name, call.ran === 0 && /the turn was stopped/.test(call.answer.deny ?? '') && asked[2] === `POST /cancel/${encodeURIComponent(id)} true`);
+  left();
+  await later(100);
+  ok(`${name}: once, with no program and no notice`, asked.length === 3 && !runs.length && !log.length && !existsSync(join(place, 'start.claim')));
+  const next = await callTool($, workflow('return 1;', 'next'));
+  ok(`${name}: the next call is judged as ever`, next.ran === 1 && asked.slice(3).join() === 'GET /health false,POST /event/PreToolUse true');
+  slow.close();
+}
+
 async function noAnswer() {
   const dir = tmpDir('kit-no-service-');
   const env = { CLAUDE_KIT_HOOK_SERVICE_DIR: join(dir, 'lease'), CLAUDE_KIT_RUNTIME: join(dir, 'none') };
@@ -178,11 +211,11 @@ async function theLists() {
   ok('it hears the tools hooks are wired to, and no other', Object.entries(WIRED_TOOLS).every(([event, tools]) => handlers[`classic.${event}`].tools?.join() === tools?.join())
     && handlers['tool.call'].tools.join() === WIRED_TOOLS.PreToolUse.join());
 
-  // Not a session's: the settings of the service and of Codex's program, a name the compiler reads, and names the Rust code only
-  // sets, takes away or matches.
-  const notSent = /^(KIT_HOOKS_|KIT_T\d|KIT_STOP_|KIT_COMPARE_|(CLAUDE_KIT_HOOK_SERVICE_DIR|CLAUDE_KIT_CODEX_LIMIT_MS|CLAUDE_KIT_INDEXER|CARGO_MANIFEST_DIR|NODE_PATH|GIT_(CONFIG_COUNT|OPTIONAL_LOCKS|TERMINAL_PROMPT|EDITOR|SEQUENCE_EDITOR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX))$)|_$/;
+  // Not a session's: the settings of the service, of Codex's program and of the build runner (kit-build), which reads them in the
+  // process of the build, a name the compiler reads, and names the Rust code only sets, takes away or matches.
+  const notSent = /^(KIT_HOOKS_|KIT_T\d|KIT_STOP_|KIT_COMPARE_|(CLAUDE_KIT_BUILD_WIDTH|CLAUDE_KIT_COMMIT_FREE_BYTES|CLAUDE_KIT_GAME_RUNNING|CLAUDE_KIT_HOOK_SERVICE_DIR|CLAUDE_KIT_CODEX_LIMIT_MS|CLAUDE_KIT_INDEXER|CARGO_MANIFEST_DIR|NODE_PATH|GIT_(CONFIG_COUNT|OPTIONAL_LOCKS|TERMINAL_PROMPT|EDITOR|SEQUENCE_EDITOR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX))$)|_$/;
   const crates = join(ROOT, 'rust', 'crates');
-  const sources = readdirSync(crates, { recursive: true }).map((name) => name.replaceAll('\\', '/')).filter((name) => /^[^/]+\/src\/.*\.rs$/.test(name) && !/^hook-parity\/|(tests?|testing|tests\/.*)\.rs$/.test(name));
+  const sources = readdirSync(crates, { recursive: true }).map((name) => name.replaceAll('\\', '/')).filter((name) => /^[^/]+\/src\/.*\.rs$/.test(name) && !/^(hook-parity|kit-build)\/|(tests?|testing|tests\/.*)\.rs$/.test(name));
   const environmentName = /"((?:ANTHROPIC|BROKER|CARGO|CLAUDE|CODEX|GH|GIT|GITHUB|KIT|NODE|PLUGIN|RG|RUSTUP|XDG)_[A-Z0-9_]+)"|env\.(?:get|non_empty)\(\s*"(\w+)"/g;
   const names = sources.flatMap((name) => [...read(join(crates, name)).split('#[cfg(test)]')[0].matchAll(environmentName)].map((found) => found[1] ?? found[2]));
   const machine = read(join(crates, 'hook-service', 'src', 'session_env.rs')).match(/const MACHINE[^;]*;/)[0];
@@ -215,6 +248,8 @@ try {
   theGuard();
   await theProof();
   await noAnswer();
+  await aStop(true);
+  await aStop(false);
   if (BUILT) {
     await theImpostor();
     await theService();
