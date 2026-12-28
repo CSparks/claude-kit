@@ -10,6 +10,7 @@ use crate::git_state::web_url;
 use crate::js::{pattern, DOT};
 use crate::registry::{project_ai_dir, read_registry, registry_path, Registry};
 use crate::store_link::store_root_of;
+use crate::tickets::id_utils::read_id_config;
 
 fn resolve(path: &str) -> String {
     jspath::resolve(Style::native(), path, &[])
@@ -116,6 +117,27 @@ pub fn project_store_root(name: &str, registry: &Registry, registry_file: &str) 
         return None;
     }
     Some(store_root_of(name, &ai_dir, registry_file)).filter(|root| !root.is_empty())
+}
+
+/// The store has a project key, without which the database holds nothing under its name.
+pub fn has_key(root: &str) -> bool {
+    !read_id_config(Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key.is_empty()
+}
+
+/// The folder whose store is read for `root`: a framework folder with no project key gives way to the store that writes
+/// made there go to.
+pub fn keyed_root(root: &str, env: &Env) -> String {
+    let owner = (!has_key(root)).then(|| framework_store_root(root, None, env)).flatten();
+    owner.unwrap_or_else(|| root.to_string())
+}
+
+/// Where the framework `name` keeps what `holds` asks for: of its submodule folder and its registered store, the first
+/// with a project key, else the first.
+pub fn framework_home(submodule: Option<String>, name: &str, env: &Env, holds: impl Fn(&str) -> bool) -> Option<String> {
+    let registry_file = registry_path(env);
+    let registered = project_store_root(name, &read_registry(&registry_file), &registry_file);
+    let found: Vec<String> = [submodule, registered].into_iter().flatten().filter(|dir| holds(dir)).collect();
+    found.iter().find(|dir| has_key(dir)).or_else(|| found.first()).cloned()
 }
 
 /// The owning store root for a command acting in `start` whose nearest store is `nearest`, or None to keep `nearest`.

@@ -229,7 +229,7 @@ fn a_recorded_handoff_and_a_framework_store_on_a_fixture() {
         ]);
         agree(&[(json!(["uat", [root, now]]), ours)], &[("CLAUDE_KIT_TURN_STATE", turns.dir.as_str())]);
     }
-    assert!(q_framework::framework_stores(&root, &path(&dir.join("frameworks"))).is_empty());
+    assert!(q_framework::framework_stores(&root, &path(&dir.join("frameworks")), &Env::from_pairs([("CLAUDE_KIT_REGISTRY", path(&dir.join("registry.json")).as_str())])).is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 

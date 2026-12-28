@@ -37,7 +37,7 @@ pub fn at_stop(call: &Call, root: &str, turn_start_ms: i64, stop_active: bool) -
     }
     let ids: Vec<&str> = fresh.iter().map(|r| r.id.as_str()).collect();
     let fresh_block = if !fresh.is_empty() && !stop_active && first_sighting(&scope, &ids.join(","), &call.env) { stop_block(&fresh) } else { String::new() };
-    let framework = !stop_active && is_framework_store(root, &read_registry(&registry_path(&call.env)));
+    let framework = !stop_active && is_framework_store(root, &read_registry(&registry_path(&call.env)), &call.env);
     let (overdue, resting): (Vec<Ruling>, Vec<Ruling>) = old.into_iter().partition(|r| framework && r.days.is_some_and(|days| days >= CONFIRMATION_DAYS));
     let overdue_text = if overdue.is_empty() { String::new() } else { overdue_block(&overdue, CONFIRMATION_DAYS as u64) };
     Ok(RulingStop {

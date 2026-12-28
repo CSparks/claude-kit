@@ -17,6 +17,8 @@ pub mod difficulty;
 pub mod exclusions;
 pub mod folder_names;
 pub mod framework_store;
+#[cfg(test)]
+mod keyless_framework_tests;
 pub mod git_state;
 pub mod kit_data;
 pub mod maintenance_log;

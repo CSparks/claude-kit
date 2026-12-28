@@ -4,8 +4,10 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_base::Env;
 use regex::Regex;
 
+use crate::framework_store::keyed_root;
 use crate::frameworks::frameworks::frameworks_for;
 use crate::registry::{project_ai_dirs, Registry};
 use crate::tickets::id_utils::read_id_config;
@@ -32,14 +34,14 @@ pub fn consumes_framework(root: &str, kit_root: &str) -> bool {
     frameworks_for(root, &contracts).iter().any(|f| f.name.as_deref() == Some(FRAMEWORK_PROJECT))
 }
 
-/// Does `root` carry the framework store: its id key is the framework project's.
-pub fn is_framework_store(root: &str, reg: &Registry) -> bool {
+/// Does `root` carry the framework store: the id key of the store read for it is the framework project's.
+pub fn is_framework_store(root: &str, reg: &Registry, env: &Env) -> bool {
     let ai_dir = framework_ai_dir(reg);
     if root.is_empty() || ai_dir.is_empty() {
         return false;
     }
     let framework = read_id_config(Path::new(&ai_dir)).key;
-    !framework.is_empty() && read_id_config(&Path::new(root).join(".ai")).key == framework
+    !framework.is_empty() && read_id_config(&Path::new(&keyed_root(root, env)).join(".ai")).key == framework
 }
 
 #[cfg(test)]

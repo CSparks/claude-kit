@@ -114,7 +114,7 @@ fn other_projects(call: &Call, root: &str, commands: &[String]) -> Vec<String> {
         named.extend(named_flag.iter().flat_map(|re| re.captures_iter(command)).map(|m| m[1].to_lowercase()));
     }
     let frameworks = jspath::join(Style::native(), &[&call.kit_root, "frameworks"]);
-    let mut dirs: Vec<String> = framework_stores(root, &frameworks).into_iter().map(|f| f.ai_dir).collect();
+    let mut dirs: Vec<String> = framework_stores(root, &frameworks, &call.env).into_iter().map(|f| f.ai_dir).collect();
     dirs.extend(call.env.non_empty("CLAUDE_KIT_BUG_STORE").map(|store| jspath::join(Style::native(), &[store, ".ai"])));
     let registry = read_registry(&registry_path(&call.env));
     dirs.extend(project_ai_dirs(&registry).into_iter().filter(|(name, _)| named.contains(&name.to_lowercase())).map(|(_, dir)| dir));

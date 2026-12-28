@@ -13,6 +13,7 @@ use regex::Regex;
 
 use super::{len16, slice16, JS_SPACE};
 use crate::cache::{documents, fronts, project_items, unchanged, Query, Unavailable, Wanted};
+use crate::framework_store::keyed_root;
 use crate::tickets::id_utils::read_id_config;
 use crate::frameworks::q_inbox::age_days;
 use crate::tickets::js_text::locale_compare;
@@ -148,7 +149,7 @@ fn is_note(name: &str) -> bool {
 
 /// Every un-triaged note file name in the inbox, as the database lists it.
 pub fn pending_notes(env: &Env, root: &str) -> Result<Vec<String>, Unavailable> {
-    let found = project_items(env, root, Query { stores: &["inbox"], ..Query::default() })?;
+    let found = project_items(env, &keyed_root(root, env),Query { stores: &["inbox"], ..Query::default() })?;
     let live = found.iter().filter_map(|(item, _)| item.file.strip_prefix("inbox/"));
     Ok(live.filter(|name| !name.contains('/') && is_note(name)).map(str::to_string).collect())
 }
@@ -238,6 +239,7 @@ fn fronted(env: &Env, scope: &str) -> Result<HashSet<String>, Unavailable> {
 /// only when it has a frontmatter block or has changed since the database read it. A note judged before at the same time
 /// and size is not read again.
 pub fn unpromoted_rulings(env: &Env, root: &str, now_ms: i64, user: &str) -> Result<Vec<Ruling>, Unavailable> {
+    let root = &keyed_root(root, env);
     let dir = inbox_dir(root);
     let on_disk = listed(&dir);
     // A note moved away since the database read it is no note.
