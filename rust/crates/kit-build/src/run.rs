@@ -191,7 +191,8 @@ pub fn run_gated(build: &Build) -> i32 {
     if granted.round.is_none() {
         // A round that cannot be written leaves each build to compile alone.
         let ticket = outcome.ticket.clone();
-        let open = || share.as_ref().and_then(|share| Round::open(&machine, &ticket, share, &meta).ok().flatten());
+        let share = share.as_ref().filter(|_| !outcome.was_left);
+        let open = || share.and_then(|share| Round::open(&machine, &ticket, share, &meta).ok().flatten());
         let mut opened = open();
         // The round's builds that follow find its sources closed since.
         let closed = opened.as_ref().map_or(&scope.scope, |(round, _)| &round.scope);

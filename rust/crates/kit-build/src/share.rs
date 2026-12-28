@@ -106,10 +106,11 @@ impl Share {
         (ticket.get(KEY)?.as_str()? == self.key).then(|| ticket.get(TARGETS)?.as_array().map(|all| all.iter().filter_map(|one| one.as_str().map(str::to_string)).collect()))?
     }
 
-    /// The call that compiles `targets` and runs nothing.
+    /// The call that compiles `targets` and runs nothing. One member's fault keeps no other's target from being compiled where
+    /// cargo can go on; `cargo test` knows no such flag.
     pub fn compile_call(&self, targets: &BTreeSet<String>) -> Vec<String> {
-        let start = [self.sub].into_iter().chain((self.sub == "test").then_some("--no-run")).map(str::to_string);
-        start.chain(self.shaping.iter().cloned()).chain(targets.iter().cloned()).collect()
+        let start = [self.sub, if self.sub == "test" { "--no-run" } else { "--keep-going" }].map(str::to_string);
+        start.into_iter().chain(self.shaping.iter().cloned()).chain(targets.iter().cloned()).collect()
     }
 }
 
@@ -150,5 +151,7 @@ mod tests {
         targets.extend(one.targets.clone());
         assert_eq!(one.compile_call(&targets), ["test", "--no-run", "--package=game", "--lib", "--test=aim"]);
         assert_eq!(one.asked_by(&json!({ "roundKey": "other", "roundTargets": [] })), None);
+        let build = share("run -p game --bin yard", &[]).unwrap();
+        assert_eq!(build.compile_call(&build.targets), ["build", "--keep-going", "--package=game", "--bin=yard"]);
     }
 }

@@ -19,6 +19,7 @@ use crate::long_hold::report_long_hold;
 use crate::machine::{now_ms, Machine, Seen};
 use crate::origin::started_by;
 use crate::round::{is_on_turn, needs_tidying, round_of, tidy, Round};
+use crate::share;
 use crate::slot::Slot;
 use crate::window_gate::{parked_on, StartGate};
 
@@ -67,6 +68,9 @@ pub struct Outcome {
     pub slot: Option<Slot>,
     /// Its turn in a round that compiled for it.
     pub round: Option<Round>,
+    /// It was a member of a round that ended before its turn: the compile failed, or the round took too long. Sharing again
+    /// would compile the same fault twice for each of them.
+    pub was_left: bool,
     pub ticket: String,
     pub asked_ms: i64,
     pub waited: Waited,
@@ -97,6 +101,14 @@ struct Ticket {
 impl Ticket {
     fn write(&self) -> io::Result<()> {
         write_record(&self.dir, &self.path, &Value::Object(self.record.clone()))
+    }
+
+    /// Takes back that others may compile for this build.
+    fn stands_alone(&mut self) -> io::Result<()> {
+        for field in [share::KEY, share::TARGETS] {
+            self.record.remove(field);
+        }
+        self.write()
     }
 
     /// The record with its name, as readers of the queue see it.
@@ -152,9 +164,10 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
     let own = Value::Object(held.clone());
     let scope = crate::window_gate::scope_of(&own).unwrap_or_default();
     let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms);
-    let mut out = Outcome { slot: None, round: None, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
+    let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
     let mut read_at = asked_ms;
     let mut last: Option<Cause> = None;
+    let mut is_member = false;
     // Whoever may start, or finds a round to put right, takes the turn and looks again before it acts. While others keep the
     // turn it waits like any build.
     let mut turn: Option<GrantTurn> = None;
@@ -185,6 +198,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
         }
         // A member waits for its turn alone: the round compiled for it, and every edit waits for the round.
         if let Some(record) = round_of(&seen.holds, &name) {
+            is_member = true;
             let named = ticket.named();
             let granted = if is_on_turn(record, &name) && seen.lock_of(&named).is_none() { seen.grant_on_turn(&named) } else { 0 };
             if granted > 0 {
@@ -205,6 +219,10 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             }
             thread::sleep(POLL);
             continue;
+        }
+        if std::mem::take(&mut is_member) {
+            out.was_left = true;
+            ticket.stands_alone()?;
         }
         let window = gate.window(seen.now_ms, machine.place())?;
         if let Some(window) = &window {

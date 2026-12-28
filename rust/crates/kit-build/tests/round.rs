@@ -122,6 +122,43 @@ fn a_failed_compile_ends_the_round_at_once() {
     assert!(game.at.holds().is_empty());
 }
 
+/// Builds that queue together with a crate that does not compile, and the output of each.
+fn all_fail_after_one_shared_compile(name: &str, file: &str, calls: [&[&str]; 3]) {
+    const BROKEN: &str = "pub fn broken() -> u32 {\n    \"one\"\n}\n";
+    let game = Game::new(name);
+    let whole = std::fs::read_to_string(game.at.path(file)).unwrap();
+    game.at.write(file, &(whole + BROKEN));
+    let blocker = game.at.hold("other", 1, &game.at.path("game/target"));
+    let queued: Vec<Child> = calls.into_iter().zip(["s|a", "s|b", "s|c"]).map(|(args, writer)| game.asks(writer, args)).collect();
+    std::fs::remove_file(blocker).unwrap();
+    let ran: Vec<Output> = queued.into_iter().map(|run| run.wait_with_output().unwrap()).collect();
+    for run in &ran {
+        assert!(run.status.code() == Some(101) && text(run).contains("mismatched types"), "each is told of the fault by its own cargo: {}", text(run));
+    }
+    let shared = ran.iter().filter(|run| text(run).contains("[build-round]")).count();
+    assert_eq!(shared, 1, "a build whose shared compile failed shares with nobody again");
+}
+
+#[test]
+fn a_library_that_does_not_compile_is_compiled_together_once() {
+    all_fail_after_one_shared_compile("round-broken", "game/src/lib.rs", [&["test", "--test", "aim"], &["test", "--test", "kick"], &["test", "--lib"]]);
+}
+
+#[test]
+fn a_shared_build_goes_on_past_the_first_fault() {
+    let game = Game::new("round-goes-on");
+    game.at.write("game/src/bin/a.rs", "fn main() {\n    let one: &str = 1;\n}\n");
+    game.at.write("game/src/bin/b.rs", "fn main() {}\n");
+    let blocker = game.at.hold("other", 1, &game.at.path("game/target"));
+    let (a, b) = (game.asks("s|a", &["build", "--bin", "a"]), game.asks("s|b", &["build", "--bin", "b"]));
+    std::fs::remove_file(blocker).unwrap();
+    let (a, b) = (a.wait_with_output().unwrap(), b.wait_with_output().unwrap());
+    assert!(!a.status.success() && b.status.success());
+    let log = std::fs::read_to_string(game.at.path("game/target/broker/merged-build.log")).unwrap();
+    assert!(log.contains("mismatched types") && !log.contains("unexpected argument"), "{log}");
+    assert!(!compiles(&b), "all that compiles was compiled together: {}", text(&b));
+}
+
 /// Tickets of this process in one folder, all alive.
 struct Line {
     at: Fixture,
