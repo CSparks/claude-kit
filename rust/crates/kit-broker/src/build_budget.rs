@@ -23,6 +23,41 @@ pub struct BudgetConfig {
     pub game_processes: Vec<String>,
     /// `"scope"` or `"full"`.
     pub width: &'static str,
+    /// Whether the build in front compiles the targets of the queued ones too.
+    pub merge: bool,
+}
+
+/// The budget in force now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub physical: i64,
+    pub reserve: i64,
+    /// The budget while no game runs.
+    pub full: i64,
+    pub budget: i64,
+    pub game: bool,
+}
+
+/// A running game takes its cores off the budget.
+pub fn limits(env: &Env, cfg: &BudgetConfig, game: bool) -> Limits {
+    let physical = physical_cores(env);
+    let full = build_cores(physical, cfg);
+    let budget = if game { (full - cfg.game_cores).max(1.0) } else { full };
+    Limits { physical: physical as i64, reserve: reserve_cores(cfg) as i64, full: full as i64, budget: budget as i64, game }
+}
+
+/// A switch of the config file, for the project `cwd` lies in: `"runner": "rust"` for every project, or
+/// `"runner": { "D:/dev/game": "rust" }` by project folder, the deepest folder first. Read at each call.
+pub fn project_switch(file: &str, name: &str, cwd: &str) -> Option<String> {
+    let raw = read_json(file)?;
+    let by_folder = match raw.get(name)? {
+        Value::Object(by_folder) => by_folder,
+        one => return one.as_str().map(str::to_string),
+    };
+    let folder = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let here = format!("{}/", folder(cwd));
+    let holding = by_folder.iter().filter(|(path, _)| here.starts_with(&format!("{}/", folder(path))));
+    holding.max_by_key(|(path, _)| folder(path).len()).and_then(|(_, value)| value.as_str().map(str::to_string))
 }
 
 pub fn budget_config_path(env: &Env) -> String {
@@ -58,6 +93,7 @@ pub fn read_budget_config(file: &str) -> BudgetConfig {
             None => DEFAULT_GAME_PROCESSES.iter().map(|name| name.to_string()).collect(),
         },
         width: if raw.get("width").and_then(Value::as_str) == Some("full") { "full" } else { "scope" },
+        merge: raw.get("merge").and_then(Value::as_str) != Some("off"),
     }
 }
 
@@ -166,6 +202,27 @@ mod tests {
         assert_eq!(reserve_cores(&cfg), 2.0);
         assert_eq!(build_cores(16.0, &cfg), 14.0);
         assert_eq!(build_cores(2.0, &cfg), 1.0);
+    }
+
+    #[test]
+    fn a_switch_is_read_for_the_deepest_folder_named() {
+        let dir = Scratch::new("switch");
+        let by_folder = dir.write("b.json", r#"{"runner":{"D:/dev/Game":"rust","D:\\dev\\game\\old\\":"node"}}"#);
+        let read = |cwd: &str| project_switch(&by_folder, "runner", cwd);
+        assert_eq!(read("d:\\dev\\game").as_deref(), Some("rust"));
+        assert_eq!(read("D:/dev/game/crates/x").as_deref(), Some("rust"));
+        assert_eq!(read("D:/dev/game/old/x").as_deref(), Some("node"));
+        assert_eq!(read("D:/dev/game2"), None);
+        assert_eq!(project_switch(&by_folder, "round", "D:/dev/game"), None);
+        assert_eq!(project_switch(&dir.write("c.json", r#"{"round":"off"}"#), "round", "D:/x").as_deref(), Some("off"));
+    }
+
+    #[test]
+    fn a_game_takes_its_cores_off_the_budget() {
+        let env = Env::from_pairs([("CLAUDE_KIT_PHYSICAL_CORES", "16")]);
+        let cfg = read_budget_config("");
+        assert_eq!(limits(&env, &cfg, false), Limits { physical: 16, reserve: 2, full: 14, budget: 14, game: false });
+        assert_eq!(limits(&env, &cfg, true).budget, 8);
     }
 
     #[test]

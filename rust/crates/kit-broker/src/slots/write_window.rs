@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 
 use super::build_slot_dir::slot_dir;
 use super::build_slot_store::{names_in, read_rec, still_being_written};
+use super::cargo_scope_dirs::in_scope;
 use super::iso_time::iso_string;
 use crate::js_value;
 
@@ -223,6 +224,13 @@ pub fn settle_windows(file: &str, writer: &str, seconds: u64, now_ms: i64, at: P
         save(&w, writer, at)?;
     }
     Ok(())
+}
+
+/// The windows of other writers in `scope` whose edit began by `asked_ms` and has not landed: what a build that asked then
+/// waits for.
+pub fn blocking_windows(scope: &[&str], writer: &str, asked_ms: i64, now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
+    let under_way = |w: &Value| finite(w.get("begun")).is_some_and(|begun| begun <= asked_ms as f64);
+    Ok(live_windows(now_ms, at)?.into_iter().filter(|w| text(w, "writer") != writer && under_way(w) && in_scope(text(w, "file"), scope)).collect())
 }
 
 /// The newest live window on `file`.

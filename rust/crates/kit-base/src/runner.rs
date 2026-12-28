@@ -150,6 +150,21 @@ fn stop_tree(child: &mut Child, _tree: &Tree) {
     let _ = child.wait();
 }
 
+/// The tree of a program its caller started without [`run_program`], so the caller can end all of it.
+pub struct StartedTree(Tree);
+
+impl StartedTree {
+    /// Taken right after the start. Letting it go ends nothing.
+    pub fn of(child: &Child) -> StartedTree {
+        StartedTree(adopt(child, true))
+    }
+
+    /// Ends `child` and what it started, and waits for `child`.
+    pub fn end(&self, child: &mut Child) {
+        stop_tree(child, &self.0);
+    }
+}
+
 fn exit_by(child: &mut Child, deadline: Option<Instant>) -> Option<ExitStatus> {
     let Some(deadline) = deadline else { return child.wait().ok() };
     loop {

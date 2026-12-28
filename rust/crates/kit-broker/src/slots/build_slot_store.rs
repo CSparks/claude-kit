@@ -1,5 +1,5 @@
-//! The holds of the machine build budget as the hooks read them (scripts/broker/build-slot-store.mjs). Queue order,
-//! budget limits and the readout belong to the build runner, which stays JavaScript.
+//! The holds of the machine build budget (scripts/broker/build-slot-store.mjs). `queue_order` reads the tickets,
+//! `slot_write` writes both.
 
 use std::io;
 

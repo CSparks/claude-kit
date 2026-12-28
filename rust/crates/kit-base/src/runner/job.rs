@@ -8,37 +8,19 @@ use std::os::windows::io::AsRawHandle;
 use std::process::Child;
 use std::time::SystemTime;
 
-use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-};
+use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
     TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
 };
-use windows_sys::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-};
+use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
+
+use crate::process_table;
+use crate::process_table::windows::{times_of, Owned};
 
 /// 1970-01-01 in the 100 ns steps since 1601 that Windows counts in.
 const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
 const NS_PER_TICK: u128 = 100;
-
-/// A handle this value owns.
-struct Owned(HANDLE);
-
-impl Owned {
-    fn new(handle: HANDLE) -> Option<Owned> {
-        (!handle.is_null() && handle != INVALID_HANDLE_VALUE).then_some(Owned(handle))
-    }
-}
-
-impl Drop for Owned {
-    fn drop(&mut self) {
-        // SAFETY: the handle is this value's and is closed once.
-        unsafe { CloseHandle(self.0) };
-    }
-}
 
 /// Closing its handle ends nothing: only [`Job::end_with`] does.
 pub(super) struct Job {
@@ -83,46 +65,24 @@ fn now_ticks() -> u64 {
 }
 
 fn created(process: HANDLE) -> Option<u64> {
-    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let (mut made, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
-    // SAFETY: four places to write to, and a handle that is open for the length of the call.
-    let read = unsafe { GetProcessTimes(process, &mut made, &mut exited, &mut kernel, &mut user) } != 0;
-    read.then(|| (u64::from(made.dwHighDateTime) << 32) | u64::from(made.dwLowDateTime))
-}
-
-/// Each process's id and its parent's.
-fn parents() -> Vec<(u32, u32)> {
-    let mut found = Vec::new();
-    // SAFETY: a snapshot of all processes.
-    let Some(snapshot) = Owned::new(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else { return found };
-    // SAFETY: plain numbers; `dwSize` is set as the call requires.
-    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
-    entry.dwSize = u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).unwrap_or_default();
-    // SAFETY: the snapshot is open and `entry` is a sized entry for the walk to fill.
-    let mut more = unsafe { Process32FirstW(snapshot.0, &mut entry) };
-    while more != 0 {
-        found.push((entry.th32ProcessID, entry.th32ParentProcessID));
-        // SAFETY: as above.
-        more = unsafe { Process32NextW(snapshot.0, &mut entry) };
-    }
-    found
+    times_of(process).map(|times| times.made)
 }
 
 /// What `child` started before `until`, and all that came of it. A process older than its parent only has the id of an
 /// earlier one.
 fn started_by(child: &Child, until: u64) -> Vec<Owned> {
     let Some(born) = created(child.as_raw_handle()) else { return Vec::new() };
-    let table = parents();
+    let table = process_table::rows().unwrap_or_default();
     let mut found = Vec::new();
     let mut open = vec![(child.id(), born, until)];
     while let Some((parent, born, until)) = open.pop() {
-        for (pid, _) in table.iter().filter(|(pid, of)| *of == parent && *pid != parent) {
+        for row in table.iter().filter(|row| row.parent == parent && row.pid != parent) {
             // SAFETY: plain numbers; the handle is checked.
-            let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, 0, *pid) };
+            let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, 0, row.pid) };
             let Some(process) = Owned::new(handle) else { continue };
             if let Some(at) = created(process.0).filter(|at| (born..=until).contains(at)) {
                 found.push(process);
-                open.push((*pid, at, u64::MAX));
+                open.push((row.pid, at, u64::MAX));
             }
         }
     }
