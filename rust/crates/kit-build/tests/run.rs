@@ -33,8 +33,9 @@ fn printed(output: &Output) -> String {
 fn output_and_exit_code_equal_those_of_plain_cargo() {
     let at = Fixture::new("equal", 4);
     let game = at.game();
+    // Two tests at once report in either order.
     let calls: [&[&str]; 5] =
-        [&["test", "--lib"], &["test", "--lib", "--", "--include-ignored"], &["test", "--test", "aim", "--", "--nocapture"], &["check"], &["build", "--message-format", "short"]];
+        [&["test", "--lib"], &["test", "--lib", "--", "--include-ignored", "--test-threads=1"],&["test", "--test", "aim", "--", "--nocapture"], &["check"], &["build", "--message-format", "short"]];
     for args in calls {
         // The first call compiles, so the two compared find the same folder.
         cargo(&at, &game, args).output().unwrap();

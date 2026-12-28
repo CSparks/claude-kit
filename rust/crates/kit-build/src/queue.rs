@@ -11,8 +11,8 @@ use kit_base::jspath::{self, Style};
 use kit_broker::lock::hostname;
 use kit_broker::slots::iso_time::iso_string;
 use kit_broker::slots::queue_order::{may_start, text};
-use kit_broker::slots::slot_write::{discard, ticket_name, write_record};
-use serde_json::{Map, Value};
+use kit_broker::slots::slot_write::{discard, write_record};
+use serde_json::{json, Map, Value};
 
 use crate::long_hold::report_long_hold;
 use crate::machine::{now_ms, Machine, Seen};
@@ -25,6 +25,8 @@ const POLL: Duration = Duration::from_millis(500);
 
 /// A build that asks for cores.
 pub struct Request<'a> {
+    /// The name of its ticket, from `ticket_name`.
+    pub ticket: String,
     pub label: &'a str,
     pub jobs: i64,
     /// What it compiles: `scope`, `targetDir`, `writer`, `kind` and the rest a ticket and its hold carry.
@@ -65,8 +67,8 @@ pub struct Outcome {
     pub ticket: String,
     pub asked_ms: i64,
     pub waited: Waited,
-    /// The files of the edits it waited for.
-    pub edits: Vec<String>,
+    /// The edits it waited for, each `{ writer, file }`.
+    pub edits: Vec<Value>,
 }
 
 /// The ticket of this process, deleted when it is let go.
@@ -119,7 +121,7 @@ fn cause(seen: &Seen, ticket: &Value, own: &str, window: bool) -> Cause {
 /// Waits until this build holds cores, or `waiting` gives up.
 pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -> io::Result<Outcome> {
     let asked_ms = now_ms();
-    let name = ticket_name(asked_ms);
+    let name = request.ticket;
     let mut record = request.meta;
     record.insert("pid".into(), std::process::id().into());
     record.insert("host".into(), hostname().into());
@@ -172,12 +174,12 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
         }
         let window = gate.window(seen.now_ms, machine.place())?;
         if let Some(window) = &window {
-            let file = text(window, "file").to_string();
+            let edit = json!({ "writer": window["writer"], "file": window["file"] });
             if out.edits.is_empty() {
                 waiting.parked(window);
             }
-            if !out.edits.contains(&file) {
-                out.edits.push(file);
+            if !out.edits.contains(&edit) {
+                out.edits.push(edit);
             }
         } else if parked_on(&ticket.named(), seen.now_ms, machine.place())? {
             // The edit still stands, so the wait for it reached its limit and this build is in line again.

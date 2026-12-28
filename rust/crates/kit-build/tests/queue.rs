@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use kit_base::Env;
 use kit_broker::slots::iso_time::iso_string;
+use kit_broker::slots::slot_write::ticket_name;
 use kit_broker::slots::write_window::{kind, open_window, settle_windows, Place};
 use kit_build::long_hold::report_long_hold;
 use kit_build::machine::{now_ms, Machine, Seen};
@@ -42,7 +43,7 @@ impl Waiting for Told {
 fn ask(env: &Env, folder: &str, scope: &[&str], told: &mut Told) -> Outcome {
     let machine = Machine::new(env, "D:/fixture").unwrap();
     let meta = json!({ "scope": scope, "targetDir": folder, "writer": "s|a" }).as_object().unwrap().clone();
-    acquire(&machine, Request { label: "rust", jobs: 4, meta, park_cap_ms: START_WAIT_MS }, told).unwrap()
+    acquire(&machine, Request { ticket: ticket_name(now_ms()), label: "rust", jobs: 4, meta, park_cap_ms: START_WAIT_MS }, told).unwrap()
 }
 
 fn note(log: &str, line: &str) {
@@ -178,7 +179,7 @@ fn an_edit_that_never_lands_is_waited_for_no_longer_than_the_cap() {
     open_window(&file, "s|b", 60, kind::REFUSED, now_ms(), Place { cwd: &crate_dir, env: &at.env }).unwrap();
     let machine = Machine::new(&at.env, "D:/fixture").unwrap();
     let meta = json!({ "scope": [crate_dir], "targetDir": "D:/a", "writer": "s|a" }).as_object().unwrap().clone();
-    let out = acquire(&machine, Request { label: "rust", jobs: 4, meta, park_cap_ms: CAP_MS }, &mut Told::default()).unwrap();
+    let out = acquire(&machine, Request { ticket: ticket_name(now_ms()), label: "rust", jobs: 4, meta, park_cap_ms: CAP_MS }, &mut Told::default()).unwrap();
     let waited = out.slot.expect("it starts all the same").taken_ms - out.asked_ms;
     assert!((CAP_MS..CAP_MS * 4).contains(&waited), "{waited} ms");
 }

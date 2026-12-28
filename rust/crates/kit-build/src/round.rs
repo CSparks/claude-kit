@@ -13,7 +13,7 @@ use kit_broker::lock::hostname;
 use kit_broker::slots::build_slot_store::{read_rec, SLOT_PREFIX};
 use kit_broker::slots::cargo_scope_dirs::NOT_COMPILED_MARK;
 use kit_broker::slots::cargo_targets::Targets;
-use kit_broker::slots::iso_time::iso_string;
+use kit_broker::slots::iso_time::{date_parse, iso_string};
 use kit_broker::slots::queue_order::{live_tickets, text};
 use kit_broker::slots::slot_write::{discard, rewrite_record, write_record};
 use kit_broker::slots::wait_reason::{same_folder, COMPILING};
@@ -59,14 +59,11 @@ pub fn blocking_round<'a>(holds: &'a [Value], ticket: &Value) -> Option<&'a Valu
     holds.iter().find(|hold| is_round(hold) && same_folder(text(hold, "folder"), text(ticket, "targetDir")) && !is_on_turn(hold, name))
 }
 
-/// Gives the turn to the next member still in the queue, and ends the round when there is none.
-fn pass_on(dir: &str, path: &str, mut record: Value, tickets: &[Value], now_ms: i64) {
+/// Gives the turn to the next member still in the queue. True when there is none, which ends the round.
+fn pass_on(dir: &str, path: &str, mut record: Value, tickets: &[Value], now_ms: i64) -> bool {
     let after = members(&record).iter().position(|name| *name == text(&record, "turn")).map_or(0, |at| at + 1);
     let next = members(&record).into_iter().skip(after).find_map(|name| tickets.iter().find(|ticket| text(ticket, "name") == name)).cloned();
-    let Some(next) = next else {
-        discard(path);
-        return;
-    };
+    let Some(next) = next else { return discard(path) };
     record["turn"] = next["name"].clone();
     record["pid"] = next["pid"].clone();
     record["turnAt"] = now_ms.into();
@@ -75,6 +72,7 @@ fn pass_on(dir: &str, path: &str, mut record: Value, tickets: &[Value], now_ms: 
         record["passUntil"] = (now_ms + PASSING_MS).into();
     }
     rewrite_record(dir, path, &record);
+    false
 }
 
 /// Ends a round whose passing took too long, and passes over a member that did not take its turn. Every waiting build does
@@ -104,7 +102,11 @@ pub struct Round {
     /// The builds the round began with, the leader among them.
     pub size: usize,
     pub leads: bool,
+    /// When its record closed the sources.
+    closed_ms: i64,
     is_over: bool,
+    /// This build ended it, so the sources opened with it.
+    ended_it: bool,
 }
 
 /// What a round compiles.
@@ -170,6 +172,7 @@ impl Round {
             return Ok(None);
         }
         let path = jspath::join(Style::native(), &[&machine.dir, &format!("{SLOT_PREFIX}{ticket}-round")]);
+        let closed_ms = now_ms();
         let mut last: Option<Vec<String>> = None;
         // An edit opens its window, then reads the holds; this writes its record, then reads the windows. So the members are
         // those no edit holds back once the record stands.
@@ -189,7 +192,9 @@ impl Round {
                     id: ticket.to_string(),
                     size: names.len() + 1,
                     leads: true,
+                    closed_ms,
                     is_over: false,
+                    ended_it: false,
                 };
                 return Ok(Some((round, (plan.targets != share.targets).then(|| share.compile_call(&plan.targets)))));
             }
@@ -209,7 +214,9 @@ impl Round {
             id: text(record, "round").to_string(),
             size: members(record).len(),
             leads: false,
+            closed_ms: date_parse(text(record, "ts")).unwrap_or_else(now_ms),
             is_over: false,
+            ended_it: false,
         };
         if let Some(mut record) = round.own_record() {
             record["claimed"] = true.into();
@@ -229,19 +236,22 @@ impl Round {
         if !std::mem::replace(&mut self.is_over, true) {
             let now = now_ms();
             match (self.own_record(), live_tickets(&self.queue, now)) {
-                (Some(record), Ok(tickets)) => pass_on(&self.dir, &self.path, record, &tickets, now),
-                (Some(_), Err(_)) => {
-                    discard(&self.path);
-                }
+                (Some(record), Ok(tickets)) => self.ended_it = pass_on(&self.dir, &self.path, record, &tickets, now),
+                (Some(_), Err(_)) => self.ended_it = discard(&self.path),
                 (None, _) => {}
             }
         }
     }
 
+    /// How long the sources were closed when this build ended the round at `now_ms`; `None` when it did not.
+    pub fn closed_for(&self, now_ms: i64) -> Option<i64> {
+        self.ended_it.then(|| now_ms - self.closed_ms)
+    }
+
     /// Opens the sources at once; the members queue like any build.
     pub fn end(&mut self) {
         if !std::mem::replace(&mut self.is_over, true) && self.own_record().is_some() {
-            discard(&self.path);
+            self.ended_it = discard(&self.path);
         }
     }
 }

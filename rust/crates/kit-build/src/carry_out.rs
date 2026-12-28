@@ -17,8 +17,9 @@ use crate::child::{exit_code, start, Output};
 use crate::command::clamp_jobs;
 use crate::copy_runner::with_copy_runner;
 use crate::entry::{deeper, EXIT_NOT_STARTED, HELD_ENV};
+use crate::log::Seen;
 use crate::machine::{now_ms, Machine};
-use crate::output_watch::{watch, Said};
+use crate::output_watch::{read_line, watch, Said};
 use crate::phase::{PhaseWatch, POLL_MS};
 use crate::priority::{own_number, Level};
 use crate::round::{tidy, Round};
@@ -76,16 +77,35 @@ pub struct Granted<'a> {
     pub level: Level,
     pub slot: Slot,
     pub round: Option<Round>,
+    pub seen: Seen,
 }
 
 impl Granted<'_> {
+    /// This build's cargo has read the sources: its round goes on, and without one its sources are open.
+    fn pass(&mut self) {
+        if self.seen.passed.is_some() {
+            return;
+        }
+        let now = now_ms();
+        self.seen.passed = Some(now);
+        let closed = match self.round.as_mut() {
+            Some(round) => {
+                round.pass();
+                round.closed_for(now)
+            }
+            None => Some(now - self.slot.taken_ms),
+        };
+        self.seen.opened = closed.map(|ms| (now, ms));
+    }
+
     /// Lets the build go once its sources are read, as cargo's own output says. The round goes on first: its record keeps the
     /// sources closed when this build's hold no longer does.
     fn on_said(&mut self, said: Said) {
         let runs = self.build.judged.runs;
         let is_read = if runs { said == Said::ProgramStarted } else { said == Said::TestStarted };
-        if let Some(round) = self.round.as_mut().filter(|_| is_read) {
-            round.pass();
+        self.seen.note(&said);
+        if is_read {
+            self.pass();
         }
         match said {
             Said::TestStarted if !runs => self.slot.update(json!({ "phase": RUNNING, "rustc": 0 })),
@@ -124,6 +144,7 @@ impl Granted<'_> {
             if let Some(why) = self.storage.poll(now_ms()).filter(|_| !stopped && !self.slot.is_released()) {
                 eprintln!("{}", not_built(&why));
                 stopped = true;
+                self.seen.drive_full = true;
                 tree.end(child);
             }
         };
@@ -147,8 +168,15 @@ impl Granted<'_> {
         let file = std::fs::create_dir_all(log.parent().unwrap_or(Path::new("."))).and_then(|()| std::fs::File::create(&log));
         let mut env = held_env(self.build.env, self.slot.granted);
         env.set("CARGO_TARGET_DIR", self.target_dir);
+        self.seen.compile_start = Some(now_ms());
         let child = file.ok().and_then(|file| start(self.build.real, call, &env, Some(self.level), Output::File(file)));
         let end = child.map_or(End::Lost, |mut child| self.wait_for(&mut child, false));
+        for said in std::fs::read(&log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default().lines().filter_map(read_line) {
+            // Another member's error is not this build's.
+            if matches!(said, Said::Crate(_)) {
+                self.seen.note(&said);
+            }
+        }
         if matches!(&end, End::Exited(status) if status.success()) {
             return true;
         }
@@ -161,7 +189,7 @@ impl Granted<'_> {
     }
 
     /// Runs the command as written and answers with its exit code.
-    pub fn run_own(mut self) -> i32 {
+    pub fn run_own(&mut self) -> i32 {
         let Build { args, cwd, env, judged, kit, real } = *self.build;
         let mut env = held_env(env, self.slot.granted);
         let clamped = clamp_jobs(args, self.slot.granted);
@@ -171,13 +199,21 @@ impl Granted<'_> {
         }
         // A program that no copier starts could not be put back at its own priority, so that call is not lowered.
         let level = (!judged.runs || copied.is_some()).then_some(self.level);
-        let output = if judged.runs || judged.tests { Output::ReadErrors } else { Output::Inherit };
-        let Some(mut child) = start(real, &copied.unwrap_or(clamped), &env, level, output) else { return EXIT_NOT_STARTED };
-        let end = self.wait_for(&mut child, judged.tests);
-        if let Some(round) = self.round.as_mut().filter(|_| matches!(&end, End::Exited(status) if status.success())) {
-            round.pass();
+        let is_read = judged.runs || judged.tests;
+        self.seen.compile_start.get_or_insert(now_ms());
+        if is_read {
+            self.seen.crates.get_or_insert_default();
         }
-        self.round = None;
+        let Some(mut child) = start(real, &copied.unwrap_or(clamped), &env, level, if is_read { Output::ReadErrors } else { Output::Inherit }) else {
+            return EXIT_NOT_STARTED;
+        };
+        let end = self.wait_for(&mut child, judged.tests);
+        if matches!(&end, End::Exited(status) if status.success()) {
+            self.pass();
+        }
+        if let Some(round) = &mut self.round {
+            round.end();
+        }
         self.slot.release();
         self.storage.after_build();
         match end {

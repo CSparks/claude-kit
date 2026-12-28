@@ -9,15 +9,17 @@ use kit_broker::slots::build_width::{target_dir_of, target_is_cold, width_for, W
 use kit_broker::slots::cargo_scope_dirs::{compiled_scope, Scope};
 use kit_broker::slots::cargo_targets::Targets;
 use kit_broker::slots::queue_order::{text, CHECK, TEST};
+use kit_broker::slots::slot_write::ticket_name;
 use kit_broker::slots::write_window::START_WAIT_S;
 use serde_json::{json, Map, Value};
 
+use crate::{log, machine};
 use crate::align::align_sources;
 use crate::carry_out::Granted;
 use crate::command::{config_jobs, requested_jobs, Judged};
 use crate::entry::{hand_over, Kit, EXIT_NOT_STARTED, EXIT_QUEUED, EXIT_REFUSED};
-use crate::log::command_text;
-use crate::machine::{now_ms, Machine, Seen};
+use crate::log::{command_text, BuildLog};
+use crate::machine::{now_ms, Machine};
 use crate::priority::Level;
 use crate::queue::{acquire, Request, Waiting};
 use crate::refusals::{foreign_target, unloaded_config_warnings};
@@ -57,7 +59,7 @@ struct Told<'a> {
 }
 
 impl Waiting for Told<'_> {
-    fn gives_up(&mut self, seen: &Seen, parked_ms: i64) -> bool {
+    fn gives_up(&mut self, seen: &machine::Seen, parked_ms: i64) -> bool {
         if !self.told {
             self.told = true;
             mark_waiting(self.env);
@@ -112,6 +114,12 @@ fn meta_of(build: &Build, scope: &Scope, target_dir: &str) -> Map<String, Value>
     meta
 }
 
+fn note_round(line: &mut Value, round: Option<&Round>) {
+    if let Some(round) = round {
+        line["round"] = json!({ "id": round.id, "members": round.size, "leads": round.leads });
+    }
+}
+
 /// Waits for cores and runs the command under them.
 pub fn run_gated(build: &Build) -> i32 {
     let Build { args, cwd, env, judged, .. } = *build;
@@ -147,8 +155,11 @@ pub fn run_gated(build: &Build) -> i32 {
     }
     let label = command_text(args);
     let max_wait_s = number_in(env, "CLAUDE_KIT_BUILD_MAX_WAIT_S").unwrap_or(DEFAULT_MAX_WAIT_S);
+    let ticket = ticket_name(now_ms());
+    let log = BuildLog::begin(build, &ticket, &meta, share.as_ref());
+    let starts = env.starts();
     let mut told = Told { env, wanted, max_wait_s, since_ms: now_ms(), told: false };
-    let outcome = match acquire(&machine, Request { label: &label, jobs: wanted, meta: meta.clone(), park_cap_ms: START_WAIT_MS }, &mut told) {
+    let mut outcome = match acquire(&machine, Request { ticket, label: &label, jobs: wanted, meta: meta.clone(), park_cap_ms: START_WAIT_MS }, &mut told) {
         Ok(outcome) => outcome,
         Err(error) => {
             eprintln!("{}", not_built(&format!("the build queue cannot be read or written: {error}")));
@@ -156,30 +167,42 @@ pub fn run_gated(build: &Build) -> i32 {
         }
     };
     clear_waiting(env);
-    let Some(slot) = outcome.slot else {
+    let waiting_starts = env.starts() - starts;
+    let Some(slot) = outcome.slot.take() else {
         if let Ok(seen) = machine.look() {
             eprintln!("{}{}", seen.holder_line(), seen.readout());
         }
         eprintln!("{}", gave_up(max_wait_s));
         note_give_up(env);
+        log.gave_up(&outcome, waiting_starts, EXIT_QUEUED);
         return EXIT_QUEUED;
     };
     if wanted > slot.granted {
         eprintln!("[build-budget] cargo asked for {wanted} cores, running on {}", slot.granted);
     }
     let level = if machine.limits().game { Level::Lowest } else { Level::BelowNormal };
-    let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round: outcome.round };
+    let mut more = BuildLog::of_grant(&outcome, waiting_starts, slot.granted, slot.taken_ms);
+    let round = outcome.round.take();
+    let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default() };
+    let mut drive_full = false;
     if granted.round.is_none() {
         // A round that cannot be written leaves each build to compile alone.
         let opened = share.as_ref().and_then(|share| Round::open(&machine, &outcome.ticket, share, &meta).ok().flatten());
         let (round, call) = opened.unzip();
         granted.round = round;
+        note_round(&mut more, granted.round.as_ref());
         let folder = if target_dir.is_empty() { jspath::join(Style::native(), &[cwd, "target"]) } else { target_dir.clone() };
         // A tree that cannot be aligned builds as cargo sees it. A member's was aligned for its round.
         let _ = align_sources(cwd, &folder, env);
-        if call.flatten().is_some_and(|call| !granted.compile_round(&call)) {
-            return EXIT_NOT_STARTED;
-        }
+        drive_full = call.flatten().is_some_and(|call| !granted.compile_round(&call));
+    } else {
+        note_round(&mut more, granted.round.as_ref());
     }
-    granted.run_own()
+    let exit = if drive_full { EXIT_NOT_STARTED } else { granted.run_own() };
+    // A member finds everything compiled, unless its sources changed after all.
+    if granted.round.as_ref().is_some_and(|round| !round.leads) {
+        more["compiled_again"] = granted.seen.crates.as_ref().map(|crates| !crates.is_empty()).into();
+    }
+    log.end(more, &granted.seen, exit);
+    exit
 }
