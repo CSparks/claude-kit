@@ -5,22 +5,25 @@
 //! The paths are the command's own words and nothing was approved yet, so the disk is asked only about a path that is local
 //! by its text (`kit_base::local_path`): a share or device path is never opened, and its command cannot be told.
 
-use kit_base::jspath::{self, Style};
+use kit_base::jspath::{self, is_absolute, Style};
 use kit_base::local_path::is_local;
 use kit_base::{paths, Env};
 use kit_broker::slots::tree_hold::Tree;
 use kit_shell::command_lead::{lead_index, WalkOptions};
 use kit_shell::folder_moves::folders_per_segment;
-use kit_shell::git_subcommand::git_command;
+use kit_shell::git_subcommand::{git_command, GitCommand};
 use kit_shell::lead_command_walk::{cleaned, command_runs, command_tokens, MAX_NESTING};
 use kit_shell::shell_segments::{blind_segments, dequoted, segments, to_path};
 use tree_changes::leads::{kind_of, Kind, Place};
 
 /// Git subcommands that move the work tree whatever their arguments.
 const GIT_MOVES: &[&str] = &["am", "bisect", "checkout-index", "cherry-pick", "filter-branch", "merge", "pull", "rebase", "revert"];
-/// Git subcommands, and the kit's verb, that can lose what is not committed; git refuses the others over such work.
-const GIT_DISCARDS: &[&str] = &["checkout", "checkout-index", "clean", "mv", "read-tree", "reset", "restore", "rm", "stash", "submodule", "switch"];
-const DISCARD_FLAGS: &[&str] = &["--abort", "--force"];
+/// The options that keep `pull` and `merge` unable to discard work.
+const SAFE_MERGE_OPTIONS: &[&str] = &["--ff-only", "--no-edit", "--no-rebase", "--quiet"];
+const SAFE_SUBMODULE_OPTIONS: &[&str] = &["--init", "--recursive"];
+const CARGO_SAFE: &[&str] = &["add", "fmt", "remove", "update"];
+/// Git's global options that only name the folder.
+const FOLDER_OPTIONS: &[&str] = &["-C", "--git-dir", "--work-tree"];
 const GIT_DRY: &[&str] = &["--dry-run", "-n"];
 /// `apply` writes nothing under these, unless `--apply` is given too.
 const APPLY_READS: &[&str] = &["--cached", "--check", "--numstat", "--stat", "--summary"];
@@ -71,7 +74,7 @@ pub struct Rewrites {
     pub verbs: Vec<String>,
     /// Some command of the line can compile: a build in it would wait for a mark of the same call.
     pub may_build: bool,
-    /// Some command of the line can lose uncommitted work.
+    /// Some command of the line is not on the list of those that cannot discard uncommitted work.
     pub discards: bool,
     /// The first command word whose writes cannot be told.
     pub unknown: Option<String>,
@@ -149,20 +152,55 @@ fn resolved(dir: &str, path: &str, env: &Env) -> String {
     jspath::resolve(Style::native(), dir, &[&to_path(path, env)])
 }
 
+/// Whether the git call is on the list of those that cannot discard uncommitted work.
+fn keeps_work(call: &GitCommand) -> bool {
+    let options = || call.args.iter().filter(|arg| arg.starts_with('-'));
+    call.options.iter().all(|option| FOLDER_OPTIONS.contains(&option.flag.as_str()))
+        && match call.sub.as_str() {
+            "pull" | "merge" => options().all(|arg| SAFE_MERGE_OPTIONS.contains(&arg.as_str())),
+            "submodule" => {
+                first_word(&call.args) == "update"
+                    && has(&call.args, &["--init"])
+                    && options().all(|arg| SAFE_SUBMODULE_OPTIONS.contains(&arg.as_str()))
+            }
+            _ => false,
+        }
+}
+
+fn values<'a>(call: &'a GitCommand, flag: &'a str) -> impl Iterator<Item = &'a str> {
+    call.options.iter().filter(move |option| option.flag == flag).map(|option| option.value.as_str())
+}
+
+/// The folders a git call's options put in front of its own: every `-C` in order, then the work tree. `None` when they
+/// do not surely name it: the shell has yet to expand one (read from `typed`, the words with their backticks), or a git
+/// directory is given without its work tree.
+fn named_folders<'a>(call: &'a GitCommand, typed: &GitCommand) -> Option<Vec<&'a str>> {
+    let expands = |value: &str| value.starts_with('~') || value.contains(['$', '`']);
+    let tree = values(call, "--work-tree").last();
+    let unexpanded = FOLDER_OPTIONS.iter().any(|flag| values(typed, flag).any(expands));
+    if unexpanded || (tree.is_none() && values(call, "--git-dir").next().is_some()) {
+        return None;
+    }
+    Some(values(call, "-C").chain(tree).collect())
+}
+
 /// A git call whose command may run in `dirs`; `unsure` when one folder it may run in is not named by the line.
-fn git(found: &mut Rewrites, line: &Line, words: &[String], dirs: &[String], unsure: bool) {
+fn git(found: &mut Rewrites, line: &Line, words: &[String], typed: &[String], dirs: &[String], unsure: bool) {
     let call = git_command(words);
     if !moves_tree(&call.sub, &call.args) {
         return;
     }
-    let named: Vec<&str> = call.options.iter().filter(|option| option.flag == "-C").map(|option| option.value.as_str()).collect();
-    if (unsure && named.is_empty()) || named.iter().any(|folder| folder.contains(['$', '`'])) {
+    let is_full = |folder: &&str| is_absolute(Style::native(), &to_path(folder, line.env));
+    let typed = git_command(typed);
+    let Some(named) = named_folders(&call, &typed).filter(|named| !unsure || named.iter().any(is_full)) else {
         found.cannot_tell("git");
         return;
-    }
+    };
     let recursive = call.sub == "submodule" || has(&call.args, &["--recurse-submodules"]);
-    found.discards |= GIT_DISCARDS.contains(&call.sub.as_str()) || has(&call.args, DISCARD_FLAGS);
-    for dir in dirs {
+    found.discards |= !keeps_work(&call);
+    // A full path among the named folders replaces whatever the unknown one would have been.
+    let here = [line.cwd.to_string()];
+    for dir in if unsure { &here[..] } else { dirs } {
         let dir = named.iter().fold(dir.clone(), |dir, folder| resolved(&dir, folder, line.env));
         found.add(line, &dir, recursive, &format!("git {}", call.sub));
     }
@@ -179,6 +217,7 @@ fn cargo(found: &mut Rewrites, line: &Line, args: &[String], dir: &str) {
     let inline = args.iter().find_map(|arg| arg.strip_prefix("--manifest-path="));
     let apart = args.iter().position(|arg| arg == "--manifest-path").and_then(|at| args.get(at + 1)).map(String::as_str);
     let at = inline.or(apart).map_or_else(|| dir.to_string(), |manifest| resolved(dir, manifest, line.env));
+    found.discards |= !CARGO_SAFE.contains(&sub);
     found.add(line, &at, false, &format!("cargo {sub}"));
 }
 
@@ -206,7 +245,7 @@ fn command(found: &mut Rewrites, line: &Line, text: &str, shell: &str, lead: &st
             let at = file.map_or_else(|| dir.to_string(), |file| resolved(dir, file, line.env));
             found.add(line, &at, false, lead);
         } else {
-            found.discards |= lead == "restore-tree";
+            found.discards = true;
             found.add(line, dir, false, lead);
         }
         return;
@@ -221,13 +260,14 @@ fn command(found: &mut Rewrites, line: &Line, text: &str, shell: &str, lead: &st
     }
 }
 
-fn walk(found: &mut Rewrites, line: &Line, text: &str, shell: &str, cwd: &str, depth: usize) {
+/// `inherited`: the folder the text starts in is not surely `cwd`.
+fn walk(found: &mut Rewrites, line: &Line, text: &str, shell: &str, cwd: &str, depth: usize, inherited: bool) {
     let read = segments(text, shell);
     let parts = if read.ambiguous() { blind_segments(text) } else { read.parts };
     let folders = folders_per_segment(text, &parts, cwd, shell, line.env, &|path| line.enters(path));
     for (segment, folders) in parts.iter().zip(folders) {
-        let unsure = folders.first().is_some_and(Option::is_none);
-        let dir = folders.first().and_then(Option::as_ref).cloned();
+        let unsure = inherited || folders.iter().any(Option::is_none);
+        let dir = folders.first().and_then(Option::as_ref).filter(|_| !unsure).cloned();
         // Of the folders the command may run in, the ones that are there when any is.
         let mut dirs: Vec<String> = folders.into_iter().flatten().collect();
         let is_there = |dir: &String| is_local(dir, Style::native()) && line.disk.is_dir(dir);
@@ -245,15 +285,19 @@ fn walk(found: &mut Rewrites, line: &Line, text: &str, shell: &str, cwd: &str, d
         if let Some(at) = at {
             let lead = lead.strip_suffix(".exe").unwrap_or(&lead);
             if lead == "git" {
-                git(found, line, &words[at + 1..], &dirs, unsure);
+                git(found, line, &words[at + 1..], &typed[at + 1..], &dirs, unsure);
             } else {
                 command(found, line, &segment.text, shell, lead, &words[at + 1..], dir.as_deref());
             }
         }
         if depth < MAX_NESTING {
-            let start = dirs.first().map_or(cwd, String::as_str);
+            if dirs.is_empty() {
+                dirs.push(cwd.to_string());
+            }
             for run in command_runs(&segment.text, shell) {
-                walk(found, line, &run.text, run.shell, start, depth + 1);
+                for start in &dirs {
+                    walk(found, line, &run.text, run.shell, start, depth + 1, unsure);
+                }
             }
         }
     }
@@ -261,6 +305,6 @@ fn walk(found: &mut Rewrites, line: &Line, text: &str, shell: &str, cwd: &str, d
 
 pub fn read(line: &Line) -> Rewrites {
     let mut found = Rewrites::default();
-    walk(&mut found, line, line.command, line.shell, line.cwd, 0);
+    walk(&mut found, line, line.command, line.shell, line.cwd, 0, false);
     found
 }

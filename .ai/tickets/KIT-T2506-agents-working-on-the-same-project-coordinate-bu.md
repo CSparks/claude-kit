@@ -96,6 +96,12 @@ Debounce built in the Rust runner: a build that waited for an earlier edit start
 
 2026-12-28 security review of d657fc57, both findings true and fixed in the commit after it: (1) other checks judged a command before its wait; the hold now runs before them (Check::runs_first, hook-core run.rs) and a command that can discard work ends with 'the build has ended; run it again' (hook-service test after_wait, red before). (2) paths named by a command were probed before approval; only local paths are looked at (test network_paths). Left: between a check's judgement and the command's start another edit can still land, as for any command without a build; no edit waits for a running command. Calls that do not wait now run the hold before the other checks, not beside them.
 
+2026-12-28: d657fc57 and eadd8d3d (shell commands that rewrite sources wait for builds) read by the orchestrator: the order hold, then checks is right; no fault found. Publish waits for the rewrite of the read-only proof, which sits on the same main. After the publish: live test of a git pull held by a build, of a stopped agent mid-wait, and the hook's added time on an ordinary shell call on a quiet machine.
+
+2026-12-28: security review of eadd8d3d: four gaps in how the shell hold finds a command's folder and which commands may run right after a wait. One last commit by two closed rules; choice recorded: no further round, since a miss leaves the command as it behaves today. Later findings are filed, not patched the same turn.
+
+Last commit of the held-command reading, by two rules: only git pull/merge without a discarding option, git submodule update --init (--recursive), cargo fmt/add/update/remove, rustfmt and taplo fmt run straight after a wait; a folder the line does not surely name is not guessed. Left open, no further round: GIT_DIR=/GIT_WORK_TREE= prefixes are not read; only a leading ~ counts as an expansion (8.3 names carry one inside); a top-level cargo command with several candidate folders holds the first only. rewrites.rs is 310 lines (warning at 300).
+
 ## History
 - [2026-12-28 02:48] (created) feature — Agents working on the same project coordinate builds: one shared build round, edits wait for it instead of being refused
 - [2026-12-28 03:20] (landed) 2731b364 An edit held by another writer's build waits in the gate, and every wait is logged (implements KIT-T2506)
