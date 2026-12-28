@@ -79,8 +79,11 @@ pub fn judge(args: &[String], cwd: &str) -> Judged {
 }
 
 /// Whether cargo may keep its own lines to itself: a flag, a variable or a config file says so. A config given as a file on the
-/// command line is not read and counts as quiet.
+/// command line is not read and counts as quiet, as does a project's own alias, which may hold any flag.
 pub fn is_quiet(args: &[String], cwd: &str, env: &Env) -> bool {
+    if !matches!(alias_of(&format!("cargo {}", subcommand(args)), cwd), Ok(None)) {
+        return true;
+    }
     let own = &args[..args.iter().position(|arg| arg == "--").unwrap_or(args.len())];
     let set = |value: &str| value.contains("quiet") || !value.contains('=');
     let by_flag = own.iter().enumerate().any(|(at, arg)| {

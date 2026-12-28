@@ -109,16 +109,18 @@ fn a_quiet_run_logs_no_output_of_the_program() {
     let at = Fixture::new("log-quiet", 4);
     let game = at.game();
     at.write("game/src/main.rs", &format!("fn main() {{\n    eprintln!(\"   Compiling {SECRET} v1.0.0\\nerror: {SECRET}\");\n    std::process::exit(7);\n}}\n"));
-    for (args, quiet) in [(["run", "-q"], ""), (["run", "--release"], "true"), (["run", "--release"], "")] {
-        assert_eq!(at.rust(&game, &args).env("CARGO_TERM_QUIET", if quiet.is_empty() { "false" } else { quiet }).output().unwrap().status.code(), Some(7));
+    at.write("game/.cargo/config.toml", "[alias]\nplay = \"run -q\"\n");
+    let calls: [(&[&str], &str); 4] = [(&["run", "-q"], ""), (&["run", "--release"], "true"), (&["play"], ""), (&["run", "--release"], "")];
+    for (args, quiet) in calls {
+        assert_eq!(at.rust(&game, args).env("CARGO_TERM_QUIET", if quiet.is_empty() { "false" } else { quiet }).output().unwrap().status.code(), Some(7));
     }
     let log = at.log();
     assert!(!log.iter().any(|line| line.to_string().contains(SECRET)), "the log holds what the program printed");
     let ends: Vec<&Value> = log.iter().filter(|line| line["event"] == "end").collect();
-    for quiet in &ends[..2] {
+    for quiet in &ends[..3] {
         assert!(["error", "crates_recompiled", "failed_in", "compile_end"].iter().all(|field| quiet.get(field).is_none()), "what a quiet run cannot tell is left out");
     }
-    assert_eq!((&ends[2]["failed_in"], &ends[2]["crates_recompiled"]), (&json!("run"), &json!([])));
+    assert_eq!((&ends[3]["failed_in"], &ends[3]["crates_recompiled"]), (&json!("run"), &json!([])));
 }
 
 #[test]
