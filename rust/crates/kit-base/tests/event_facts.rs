@@ -30,6 +30,9 @@ fn a_start_counts_for_its_check_from_any_thread_and_for_no_other() {
     exec::git(&["--version"], ".", &one);
     exec::run_status("no-such-program-kit", &[], ".", &one);
     assert_eq!((one.starts(), other.starts(), event.starts(), event.shared_starts()), (3, 0, 0, 0));
+    let named = event.programs();
+    assert!(named.len() == 2 && named.iter().all(|line| line.ends_with(" ms: git --version")), "each program that ran, with its time: {named:?}");
+    assert!(event.for_event().programs().is_empty(), "another event has its own");
 }
 
 #[test]

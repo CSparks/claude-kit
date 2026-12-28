@@ -37,11 +37,15 @@ impl Times {
         Times { file, held: Mutex::default() }
     }
 
-    pub fn add(&self, at_ms: i64, event: Event, caller: &Caller, runs: &[Run]) {
+    /// `programs` are those a slow event started; a line without any has no such field.
+    pub fn add(&self, at_ms: i64, event: Event, caller: &Caller, runs: &[Run], programs: &[String]) {
         let hundredths = |ms: f64| (ms * 100.0).round() / 100.0;
         let runs: Vec<Value> =
             runs.iter().map(|run| json!([run.hook, hundredths(run.ms), run.starts, run.did.name(), run.is_over()])).collect();
-        let line = json!({ "at": at_ms, "event": event.name(), "tool": caller.tool, "session": caller.session, "agent": caller.agent, "runs": runs });
+        let mut line = json!({ "at": at_ms, "event": event.name(), "tool": caller.tool, "session": caller.session, "agent": caller.agent, "runs": runs });
+        if !programs.is_empty() {
+            line["programs"] = json!(programs);
+        }
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.push(jstext::to_json(&line));
         let full = held.len() >= BATCH;
@@ -187,10 +191,11 @@ mod tests {
         for i in 0..10 {
             let slow = run("slow-one", 10.0 * f64::from(i + 1), 1, if i < 2 { Did::Refused } else { Did::Nothing });
             let who = caller(if i == 0 { "" } else { "a1" });
-            times.add(START + i64::from(i), Event::PreToolUse, &who, &[run("quick-one", 0.5, 0, Did::Nothing), slow, run(WHOLE_EVENT, 101.0, 1, Did::Nothing)]);
+            times.add(START + i64::from(i), Event::PreToolUse, &who, &[run("quick-one", 0.5, 0, Did::Nothing), slow, run(WHOLE_EVENT, 101.0, 1, Did::Nothing)], &["90 ms: git log".to_string()]);
         }
         assert!(!fs::exists(&file).unwrap(), "nothing is written per event");
         times.flush();
+        assert!(fs::read_to_string(&file).unwrap().lines().all(|line| line.contains(r#""programs":["90 ms: git log"]"#)));
         fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(b"{\"at\":18").unwrap();
         let text = printed(&file);
         let rows: Vec<Vec<&str>> = text.lines().skip(2).map(|line| line.split_whitespace().collect()).collect();
@@ -204,7 +209,7 @@ mod tests {
         let dir = TempDir::new("times");
         let file = dir.path("times.jsonl");
         let times = Times::new(file.clone());
-        let one = || times.add(START, Event::Stop, &caller(""), &[run("flush", 1.0, 0, Did::Nothing)]);
+        let one = || times.add(START, Event::Stop, &caller(""), &[run("flush", 1.0, 0, Did::Nothing)], &[]);
         (0..BATCH).for_each(|_| one());
         assert_eq!(fs::read_to_string(&file).unwrap().lines().count(), BATCH);
         fs::OpenOptions::new().write(true).open(&file).unwrap().set_len(MOST_BYTES).unwrap();

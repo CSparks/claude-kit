@@ -65,14 +65,14 @@ impl Meter {
 
     /// Records an answered event and gives the answer, with the orders its session is owed.
     pub fn note(&self, call: &Call, answered: Answered) -> Outcome {
-        let Answered { outcome, runs, failures } = answered;
+        let Answered { outcome, runs, failures, programs } = answered;
         self.file_failures(call, failures);
         let runs = runs.as_slice();
         if runs.is_empty() {
             return outcome;
         }
         let caller = caller_of(call);
-        self.times.add(call.clock.now_ms, call.event(), &caller, runs);
+        self.times.add(call.clock.now_ms, call.event(), &caller, runs, &programs);
         if is_gate_dry_run(&call.env) {
             return outcome;
         }
@@ -127,7 +127,7 @@ impl Meter {
             let started = Instant::now();
             let mut ids = file(&call, &tickets);
             let run = Run { hook: FILING, ms: started.elapsed().as_secs_f64() * 1e3, starts: call.env.starts(), budget: FILING_BUDGET, did: Did::Nothing };
-            times.add(call.clock.now_ms, call.event(), &caller_of(&call), &[run]);
+            times.add(call.clock.now_ms, call.event(), &caller_of(&call), &[run], &[]);
             ids.resize(tickets.len(), String::new());
             filed(&ids);
         });

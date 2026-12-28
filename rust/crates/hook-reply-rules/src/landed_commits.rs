@@ -1,6 +1,6 @@
 //! Which commits count as landed work, and where each stands (hooks/lib/landed-commits.mjs). Two git calls answer for a
 //! repo: its newest commits with their files, and what no remote has. Each answer is kept while the refs stay the same and
-//! is shared by the hooks of an event, so a stop after a commit asks twice and the next one not at all.
+//! is shared by the hooks of an event, so the next stop asks nothing. After a commit or a push only the new commits are read.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -9,6 +9,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use hook_file_rules::git_refs::{files_answer, git_dirs, GitDirs};
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jspath::{self, Style};
+use kit_base::repo_fs::head_commit;
 use kit_base::{exec, jstext, Env};
 
 use crate::js::regex;
@@ -16,7 +17,7 @@ use crate::reflog::made_since;
 
 pub const TURN_SKEW_MS: i64 = 1500;
 const MS_PER_SEC: i64 = 1000;
-const LOG_DEPTH: &str = "50";
+const LOG_DEPTH: usize = 50;
 const MOST_REPOS: usize = 64;
 const RECORD_START: char = '\x1e';
 /// The unit separator, safe inside a commit subject.
@@ -40,6 +41,8 @@ pub struct Commit {
     /// The ticket and decision ids the subject cites, each once.
     pub ids: Vec<String>,
     pub author_email: String,
+    /// The shas of its parents, a space between two.
+    pub parents: String,
     pub committed_ms: i64,
     /// The whole message, the subject included.
     pub message: String,
@@ -86,17 +89,24 @@ fn readable(root: &str, env: &Env) -> Option<GitDirs> {
 /// Git's last answer for each repo, with the state of the refs it was asked at.
 type Answers<T> = Mutex<HashMap<String, (u64, Arc<T>)>>;
 
-/// The answer kept for the refs as they are, else what `ask` gives. A failure is not kept.
-fn kept<T: Send + Sync + 'static>(answers: &Answers<T>, kind: &'static str, root: &str, env: &Env, ask: impl FnOnce(&Env) -> Option<T>) -> Option<Arc<T>> {
+/// The answer kept for the refs as they are, else what `ask` gives, which is told the last one. A failure is not kept.
+fn kept<T: Send + Sync + 'static>(
+    answers: &Answers<T>,
+    kind: &'static str,
+    root: &str,
+    env: &Env,
+    ask: impl FnOnce(&Env, Option<&T>) -> Option<T>,
+) -> Option<Arc<T>> {
     env.once(kind, root, |env| {
         let state = readable(root, env).map(|dirs| dirs.state());
         let answers = || answers.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((then, answer)) = answers().get(root) {
+        let last = answers().get(root).cloned();
+        if let Some((then, answer)) = &last {
             if Some(*then) == state {
                 return Some(Arc::clone(answer));
             }
         }
-        let answer = Arc::new(ask(env)?);
+        let answer = Arc::new(ask(env, last.as_ref().map(|(_, answer)| answer.as_ref()))?);
         if let Some(state) = state {
             let mut answers = answers();
             if answers.len() >= MOST_REPOS {
@@ -120,9 +130,9 @@ fn cited(subject: &str) -> Vec<String> {
 }
 
 fn commit_of(record: &str) -> Option<Commit> {
-    let mut fields = record.splitn(6, FIELD_SEP);
+    let mut fields = record.splitn(7, FIELD_SEP);
     let mut next = || fields.next();
-    let (sha, short_sha, time, email, subject) = (next()?, next()?, next()?, next()?, next()?);
+    let (sha, short_sha, time, email, parents, subject) = (next()?, next()?, next()?, next()?, next()?, next()?);
     let (message, files) = next()?.rsplit_once(FIELD_SEP)?;
     Some(Commit {
         sha: sha.to_string(),
@@ -130,20 +140,45 @@ fn commit_of(record: &str) -> Option<Commit> {
         subject: subject.to_string(),
         ids: cited(subject),
         author_email: email.to_string(),
+        parents: parents.to_string(),
         committed_ms: time.parse::<i64>().ok()?.checked_mul(MS_PER_SEC)?,
         message: message.to_string(),
         files: files.lines().filter(|file| !file.is_empty()).map(str::to_string).collect(),
     })
 }
 
+/// The newest commits of `which`, with their files: git compares every one of them with its parents.
+fn read_commits(root: &str, which: &[&str], env: &Env) -> Option<Vec<Commit>> {
+    let fields = ["%H", "%h", "%ct", "%ae", "%P", "%s", "%B", ""].join(&FIELD_SEP.to_string());
+    let format = format!("--pretty=format:{RECORD_START}{fields}");
+    let depth = LOG_DEPTH.to_string();
+    let mut args = vec!["log", "--cc", "--no-renames", "--name-only", &format, "-n", &depth];
+    args.extend_from_slice(which);
+    Some(tried(root, &args, env)?.split(RECORD_START).filter_map(commit_of).collect())
+}
+
+/// `last` with what was committed on top of it since, `None` unless that is one line of commits. A commit never changes, so
+/// `last` is right as it stands, and git compares only the new ones.
+fn grown(root: &str, last: &[Commit], env: &Env) -> Option<Vec<Commit>> {
+    let tip = &last.first()?.sha;
+    if head_commit(root) == *tip {
+        return Some(last.to_vec());
+    }
+    let mut all = read_commits(root, &["HEAD", &format!("^{tip}")], env)?;
+    let below = all.iter().skip(1).map(|commit| &commit.sha).chain([tip]);
+    if all.is_empty() || !all.iter().zip(below).all(|(commit, below)| commit.parents == *below) {
+        return None;
+    }
+    all.extend_from_slice(last);
+    all.truncate(LOG_DEPTH);
+    Some(all)
+}
+
 /// HEAD's newest commits, newest first. `None` when git failed.
 pub fn newest(root: &str, env: &Env) -> Option<Arc<Vec<Commit>>> {
     static ANSWERS: LazyLock<Answers<Vec<Commit>>> = LazyLock::new(Mutex::default);
-    kept(&ANSWERS, "newest-commits", root, env, |env| {
-        let fields = ["%H", "%h", "%ct", "%ae", "%s", "%B", ""].join(&FIELD_SEP.to_string());
-        let format = format!("--pretty=format:{RECORD_START}{fields}");
-        let raw = tried(root, &["log", "--cc", "--no-renames", "--name-only", &format, "-n", LOG_DEPTH], env)?;
-        Some(raw.split(RECORD_START).filter_map(commit_of).collect())
+    kept(&ANSWERS, "newest-commits", root, env, |env, last| {
+        last.and_then(|last| grown(root, last, env)).or_else(|| read_commits(root, &[], env))
     })
 }
 
@@ -196,7 +231,7 @@ struct Unpushed {
 /// `None` when git failed: that proves no commit pushed.
 fn unpushed(root: &str, env: &Env) -> Option<Arc<Unpushed>> {
     static ANSWERS: LazyLock<Answers<Unpushed>> = LazyLock::new(Mutex::default);
-    kept(&ANSWERS, "unpushed-commits", root, env, |env| {
+    kept(&ANSWERS, "unpushed-commits", root, env, |env, _| {
         // Git is asked where the repo's own config names no remote: another file may.
         let named = readable(root, env).is_some_and(|dirs| dirs.names_a_remote());
         if !named && jstext::trim(&tried(root, &["remote"], env)?).is_empty() {

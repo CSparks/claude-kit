@@ -18,11 +18,17 @@ pub(crate) struct EventFacts {
     kept: Mutex<HashMap<(&'static str, String), Slot>>,
     /// The programs started for facts, which are no single check's cost.
     pub(crate) starts: Arc<AtomicU32>,
+    /// Every program the event's checks started, with what it took.
+    programs: Mutex<Vec<String>>,
 }
+
+/// Words of a program's command line that tell which question it was asked.
+const WORDS_KEPT: usize = 6;
+const WORD_CHARS: usize = 48;
 
 impl EventFacts {
     pub(crate) fn new() -> EventFacts {
-        EventFacts { began: Instant::now(), kept: Mutex::default(), starts: Arc::default() }
+        EventFacts { began: Instant::now(), kept: Mutex::default(), starts: Arc::default(), programs: Mutex::default() }
     }
 
     fn slot<T: Send + Sync + 'static>(&self, kind: &'static str, key: &str) -> Option<Arc<OnceLock<T>>> {
@@ -33,6 +39,19 @@ impl EventFacts {
 }
 
 impl Env {
+    /// Notes a program that ended, for [`Env::programs`]. Outside an event nothing is kept.
+    pub(crate) fn note_program(&self, program: &str, args: &[&str], ms: u128) {
+        let Some(facts) = self.facts() else { return };
+        let words = std::iter::once(&program).chain(args).take(WORDS_KEPT).map(|word| word.chars().take(WORD_CHARS).collect::<String>());
+        let line = format!("{ms} ms: {}", words.collect::<Vec<_>>().join(" "));
+        facts.programs.lock().unwrap_or_else(PoisonError::into_inner).push(line);
+    }
+
+    /// The programs the event's checks started so far, each as `<took> ms: <first words of its command line>`.
+    pub fn programs(&self) -> Vec<String> {
+        self.facts().map_or_else(Vec::new, |facts| facts.programs.lock().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+
     /// `make`'s answer, worked out once per event for each `kind` and `key`; a check that asks meanwhile waits for it.
     /// Outside an event nothing is kept. `make` gets the environment that charges its program starts to the event.
     pub fn once<T: Clone + Send + Sync + 'static>(&self, kind: &'static str, key: &str, make: impl FnOnce(&Env) -> T) -> T {

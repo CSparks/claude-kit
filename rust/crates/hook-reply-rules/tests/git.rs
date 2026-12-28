@@ -103,7 +103,41 @@ fn a_commit_is_asked_about_once() {
     };
     assert_eq!([event(), event()], [((3, 1, false, false), 2), ((3, 1, false, false), 0)]);
     git(&process, &root, &["push", "-q", "origin", "main"]);
-    assert_eq!([event(), event()], [((3, 0, true, true), 2), ((3, 0, true, true), 0)]);
+    assert_eq!([event(), event()], [((3, 0, true, true), 1), ((3, 0, true, true), 0)]);
+}
+
+/// The list pieced together from the last answer is the list git gives anew, whatever moved HEAD.
+#[test]
+fn only_new_commits_are_read_and_the_list_stays_gits_own() {
+    let temp = Temp::new();
+    let process = Env::from_process();
+    let root = repository(&process, &temp);
+    let mut asked = 0;
+    let mut starts_when = |what: &str| {
+        // Another spelling of the folder has no last answer.
+        asked += 1;
+        let anew = landed::newest(&format!("{root}{}", "/".repeat(asked)), &process.for_event()).expect("git answers");
+        let env = process.for_event();
+        assert_eq!(landed::newest(&root, &env).expect("git answers"), anew, "{what}");
+        env.shared_starts()
+    };
+    assert_eq!(starts_when("the first question"), 1);
+    let run = |args: &[&str]| git(&process, &root, args);
+    run(&["push", "-q", "origin", "main"]);
+    assert_eq!(starts_when("a push"), 0, "HEAD stands where it stood");
+    commit(&process, &temp, "src/b.rs", "one more\n\nwith a body");
+    commit(&process, &temp, "src/c.rs", "and another");
+    assert_eq!(starts_when("two commits"), 1);
+    run(&["commit", "-q", "--amend", "-m", "one more, reworded"]);
+    assert_eq!(starts_when("an amend"), 2, "what is no line on top of the last answer is read whole");
+    run(&["checkout", "-q", "-b", "side", "HEAD~3"]);
+    commit(&process, &temp, "src/side.rs", "beside");
+    starts_when("a branch behind");
+    run(&["checkout", "-q", "main"]);
+    run(&["merge", "-q", "--no-ff", "-m", "both", "side"]);
+    starts_when("a merge");
+    run(&["reset", "-q", "--hard", "HEAD~3"]);
+    starts_when("a reset");
 }
 
 #[test]

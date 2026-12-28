@@ -38,6 +38,8 @@ Cause found and reduced; numbers and what is left are on KIT-T2411 (one commit f
 
 Open: 3 of 45 prompts of 2026-12-27 (21:05:27, 21:06:17, 21:11:06Z, all session d1cc84dd in road-generator) started 7 programs each inside this hook and took 1.5 to 5.2 s; one more (19:19:23Z, marblequest) started 1. The others started none. Which programs is not known. Ruled out from the records: agents reconciled as dead (none written that day) and the git call of landed_on_main (no landed run in that project's finished.log). Next step: have the hook service name the programs an over-budget run started. Live since 0ea401fd at 22:18Z.
 
+The hook times name the programs of any event of a second or more, so the next prompt that starts seven will say which; the full text, with the flush hook's two causes, is on KIT-T2411. Agent a5fc3d6b (road-generator session) works on the same seven programs.
+
 ## History
 - [2026-12-26 04:14] (created) bug — hook handback-directive in excess on UserPromptSubmit (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 - [2026-12-26 05:01] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 1fee8f10-e98c-40d8-91ee-19fe09db942f, main thread, no tool. Every hook's times: hook-service --times 
@@ -50,3 +52,7 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-27 06:46] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, main thread, no tool. Every hook's times: hook-service --times
 - [2026-12-27 22:13] (landed) 0ea401fd An ended agent's claims and unread runs are found without opening every claim file and transcript (implements KIT-T2411,
 - [2026-12-27 22:21] (landed) b46e9c88 Tickets: slow-hook numbers, the first merged build on the live queue, and the claims-release misfire (implements KIT-T24
+- [2026-12-27 22:30] (landed) ae1bd92c Tickets: what is still unexplained in the slow prompt hook (implements KIT-T2386, KIT-T2411)
+- [2026-12-27 22:31] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, main thread, no tool. Every hook's times: hook-service --times
+- [2026-12-27 22:35] (landed) b69a87de Each case of the unread-run test has its own folder, so two cannot remove each other's file (implements KIT-T2386)
+- [2026-12-27 23:43] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, main thread, no tool. Every hook's times: hook-service --times 

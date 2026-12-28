@@ -92,7 +92,7 @@ fn an_event_with_a_hook_or_a_rider_that_has_no_port_is_not_answered() {
     static CREW: Fake = fake("broken-crate-notice", |_| panic!("nothing of the event may run"));
     let home = Home::new();
     let read = json!({ "hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Read" });
-    assert_eq!(home.answer(&runner(&[&CREW]), home.call(read)), Err(NotAnswered::Unported(vec!["web-ui-ensure", "asked-capture"])));
+    assert_eq!(home.answer(&runner(&[&CREW]), home.call(read)), Err(NotAnswered::Unported(vec!["web-ui-ensure", "asked-capture", "gates-off-notice"])));
     assert_eq!(home.answer(&runner(&[]), home.call(workflow())), Err(NotAnswered::Unported(vec!["workflow-gate"])));
     assert!(!fs::exists(home.dir.path("state")).unwrap(), "no marker and no throttle stamp");
 }
@@ -356,13 +356,39 @@ fn a_rider_runs_after_its_carrier_and_a_throttled_one_waits() {
         ORDER.lock().unwrap().push("asked");
         Ok(Answer::pass().context("a question was recorded"))
     });
+    static BESIDE: Fake = fake("gates-off-notice", |_| Ok(Answer::pass()));
     let home = Home::new();
     let read = json!({ "hook_event_name": "PostToolUse", "session_id": "s1", "tool_name": "Read" });
-    let all = runner(&[&CARRIER, &WEB, &ASKED]);
+    let all = runner(&[&CARRIER, &WEB, &ASKED, &BESIDE]);
     for _ in 0..2 {
         assert!(home.answer(&all, home.call(read.clone())).unwrap().stdout.contains("a question was recorded"));
     }
     assert_eq!(*ORDER.lock().unwrap(), ["carrier", "web", "asked", "carrier", "asked"]);
+}
+
+#[test]
+fn a_slow_event_names_the_programs_it_started_and_a_quick_one_none() {
+    static GUIDE: Fake = fake("subagent-gate-guide", |call| {
+        assert!(kit_base::exec::git_try(&["--version"], &call.env.get("HOME").unwrap_or("."), &call.env).ok);
+        if call.agent() == "slow" {
+            std::thread::sleep(Duration::from_millis(1_100));
+        }
+        Ok(Answer::pass())
+    });
+    let home = Home::new();
+    fs::create_dir_all(home.dir.path("home")).unwrap();
+    let named = |agent: &str| {
+        let mut payload = agent_start();
+        payload["agent_id"] = json!(agent);
+        let answered = runner(&[&GUIDE]).answer(&home.call(payload).build()).unwrap();
+        let whole = answered.runs.last().expect("the whole event").ms;
+        (answered.programs, whole)
+    };
+    let (slow, _) = named("slow");
+    assert!(slow.len() == 1 && slow[0].ends_with(" ms: git --version"), "{slow:?}");
+    // A loaded machine may make the quick event a slow one.
+    let (quick, ms) = named("a1");
+    assert!(quick.is_empty() || ms >= 1_000.0, "{quick:?} in {ms} ms");
 }
 
 #[test]

@@ -31,7 +31,7 @@ mod tests {
     use hook_core::run::Answered;
     use hook_core::runs::Did;
     use hook_core::testing::{TempDir, TestCall, TEST_NOW_MS};
-    use hook_core::{Budget, Call, Outcome};
+    use hook_core::{Budget, Call};
     use serde_json::{json, Value};
 
     use super::*;
@@ -52,7 +52,7 @@ mod tests {
             let call = TestCall::new(json!({ "hook_event_name": event, "session_id": "s1" })).now_ms(TEST_NOW_MS + hours * HOUR).build();
             let run = |hook, ms| Run { hook, ms, starts: 0, budget: Budget::ORDINARY, did: Did::Nothing };
             let runs = vec![run("orient", ms - 200.0), run("framework-pin", 100.0), run(WHOLE_EVENT, ms)];
-            Meter::filing_with(dir.path("times.jsonl"), file).note(&call, Answered { outcome: Outcome::default(), runs, failures: Vec::new() });
+            Meter::filing_with(dir.path("times.jsonl"), file).note(&call, Answered { runs, ..Answered::default() });
         };
         start("SessionStart", 0, 4_000.0);
         start("SessionStart", 25, 4_000.0);

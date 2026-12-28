@@ -61,7 +61,12 @@ pub struct Answered {
     /// What each hook cost, the whole event after them. Empty where nothing ran.
     pub runs: Vec<Run>,
     pub failures: Vec<Failure>,
+    /// The programs a slow event started (`Env::programs`); empty for any other.
+    pub programs: Vec<String>,
 }
+
+/// An event that took this long tells which programs it started.
+const SLOW_EVENT_MS: f64 = 1000.0;
 
 struct Ran {
     row: Row,
@@ -183,7 +188,8 @@ impl Runner {
             let starts = runs.iter().map(|run| run.starts).sum();
             runs.push(of_event(WHOLE_EVENT, ms_since(started), starts));
         }
-        Ok(Answered { outcome, runs, failures })
+        let programs = if ms_since(started) >= SLOW_EVENT_MS { call.env.programs() } else { Vec::new() };
+        Ok(Answered { outcome, runs, failures, programs })
     }
 
     /// The outcomes in the order of the checks, `None` when settling one failed. A check that left its call open, which

@@ -60,6 +60,17 @@ The other kit writer's a98f6842 (each agent definition read once an event) remov
 
 Live since runtime 0ea401fd, 2026-12-27 22:18Z.
 
+## Slow hooks, second pass: the flush hook, and which programs a slow event starts
+
+**Flush at a stop.** Two causes removed; no budget raised, no check dropped.
+
+1. After every commit, push or fetch the hook had git list the last 50 commits with their files again. It shares that answer with the landing alert, so both waited: 15.5 s, 8.4 s and more in one event, 1.4 to 8 s on a cold repo. Now: HEAD where it stood, so after a push or fetch, starts no git for it; new commits on top of the last known one are asked for alone (one git, about 110 to 260 ms on the loaded machine against 0.9 to 1.5 s for the whole question cold); an amend, a merge or a reset is read whole as before.
+2. Every stop read the text of every inbox note from the database to find rulings that wait for promotion, 31 to 41 ms by an earlier release measurement on a budget of 50. A note is now judged once for each time and size of its file. One that changed, is new or cannot be read is read as before.
+
+Tests: hook-reply-rules --test git (the pieced list is compared with git's own after a push, two commits, an amend, a branch behind, a merge and a reset), kit-store inbox_rulings.
+
+**Which programs.** The hook times counted programs and never named them, so the prompts of 1.5 to 5.2 s with seven programs cannot be explained from the record. From this runtime on, an event of a second or more writes the programs it started, each with its milliseconds and its first six words, into its line of times.jsonl ("programs"). The successor check started seven programs in the same minute as those prompts, so the cause lies in what the two share: the hand-back check or the live roster. The landed-commit check is ruled out (that project's run record holds no landed run).
+
 ## History
 - [2026-12-26 19:47] (created) bug — hook agent-roster in excess on SubagentStop (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 - [2026-12-26 20:11] (landed) b6d5db61 The handback and roster hooks stop redoing work on every run (implements KIT-T2386, KIT-T2411)
@@ -80,3 +91,7 @@ REDUCED, NOT REMOVED. b6d5db61: at a stop, shell reports are read only from line
 - [2026-12-27 21:06] (comment) @claude: Recent times (times.jsonl since 19:30Z, under load): agent-roster over 100 ms in all 32 passing stops, typically 150-250 (full comment #5 in ## Notes)
 - [2026-12-27 22:13] (landed) 0ea401fd An ended agent's claims and unread runs are found without opening every claim file and transcript (implements KIT-T2411,
 - [2026-12-27 22:21] (landed) b46e9c88 Tickets: slow-hook numbers, the first merged build on the live queue, and the claims-release misfire (implements KIT-T24
+- [2026-12-27 22:30] (landed) ae1bd92c Tickets: what is still unexplained in the slow prompt hook (implements KIT-T2386, KIT-T2411)
+- [2026-12-27 22:56] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, adac99847d2f5ed96, no tool. Every hook's times: hook-service --
+- [2026-12-27 23:36] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, ae0951c4dd3b7e805, no tool. Every hook's times: hook-service --
+- [2026-12-28 00:32] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, a5fc3d6bb08ab6927, no tool. Every hook's times: hook-service --

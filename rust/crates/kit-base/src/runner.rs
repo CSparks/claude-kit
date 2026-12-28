@@ -182,13 +182,20 @@ pub fn run_program(run: &Program) -> Ran {
         // A program may end without reading its input.
         thread::spawn(move || pipe.write_all(&input));
     }
+    let ran = watched(child, &tree, deadline);
+    run.env.note_program(run.program, run.args, now.elapsed().as_millis());
+    ran
+}
+
+/// The program's output and how it ended, by `deadline` at the latest.
+fn watched(mut child: Child, tree: &Tree, deadline: Option<Instant>) -> Ran {
     let (stdout, stderr) = (Drain::of(child.stdout.take()), Drain::of(child.stderr.take()));
     // The streams end when the program does, so waiting on them first leaves the exit little to be polled for.
     let drained = stdout.ends_by(deadline) && stderr.ends_by(deadline);
     let ending = match exit_by(&mut child, deadline) {
         Some(status) if drained => Ending::Exited(status.code()),
         _ => {
-            stop_tree(&mut child, &tree);
+            stop_tree(&mut child, tree);
             // With the tree gone the streams end, and their reading threads with them.
             let last = Some(Instant::now() + LAST_OUTPUT);
             stdout.ends_by(last);

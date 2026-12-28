@@ -47,6 +47,16 @@ First merge seen on the live queue: marblequest, 2026-12-27 22:09:43Z to 22:10:0
 
 Each of the three merged builds (architecture_review, overworld_review, treat_review) ended with exit 0 in its own run; the first took 1.88 s of its own after 1271 s in the queue. The three marblequest runs that failed at 22:10 to 22:11Z were --lib and rg-graphics test runs, which are not merged, and failed on their own tests.
 
+## Queued `--lib` test runs: the proof fails, nothing built
+
+Six `cargo test --lib <filter>` runs of one scratch crate in one real queue, one of them with a failing test (script kit-merge-proof-run/prove4.mjs, readout rust/target/merge-lib-proof.txt):
+
+- One of the six compiled anything (0.87 s). The other five found the test program ready (0.03 to 0.10 s) and ran their own test: five exit 0, the failing one exit 101, each with its own output.
+- So there is nothing to merge between library test runs: they all build one and the same program, and cargo reuses it as long as no source changed. When a source changed in between, the program must be built again whatever was merged.
+- A library test beside queued test files or examples shares no compile with them either: it is a separate build of the library (`cargo test --test aim` compiled again after the six). One call for both, `cargo test --no-run`, compiles examples as test programs, another output, so each example is then built a second time (rust/target/merge-proof2.txt, D1 and D2).
+
+What makes the library runs half of the queue is their number and the edits between them, not a compile they could share.
+
 ## Proof on a small crate, 2026-12-27 (scratch crate, one library, one program, two examples, two test files)
 
 Scripts and crate: C:/Users/Chris Sparks/AppData/Local/Temp/kit-merge-proof-run/prove.mjs and prove2.mjs. Readouts: rust/target/merge-proof.txt and merge-proof2.txt. Read from cargo's own list of what it built and what it reused.
@@ -68,3 +78,4 @@ Scripts and crate: C:/Users/Chris Sparks/AppData/Local/Temp/kit-merge-proof-run/
 - [2026-12-27 21:18] (landed) 598a9ba6 Queued builds of one package compile their test files and examples in one call (implements KIT-T2463)
 - [2026-12-27 21:38] (status) todo → review
 - [2026-12-27 21:39] (landed) ffb70666 Tickets: merging of queued builds, the queue crash, the two red tests, and the wait that said free too early (implements
+- [2026-12-27 22:21] (landed) b46e9c88 Tickets: slow-hook numbers, the first merged build on the live queue, and the claims-release misfire (implements KIT-T24
