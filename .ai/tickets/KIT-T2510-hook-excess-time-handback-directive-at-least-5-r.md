@@ -38,3 +38,4 @@ Item 3 not taken: the CPU read 41-100 percent during this session, with no build
 - [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
 - [2026-12-28 17:50] (landed) aba242e5 The prompt hook no longer builds a live-worker list it throws away (implements KIT-T2510, KIT-T2386)
 - [2026-12-28 17:54] (landed) 68cdfd67 Store: corrected timing on the slow prompt hook (implements KIT-T2510)
+- [2026-12-28 22:26] (landed) b20a9eca The hand-back hook stops rereading tickets, run records and project folders (implements KIT-T2386, KIT-T2510)

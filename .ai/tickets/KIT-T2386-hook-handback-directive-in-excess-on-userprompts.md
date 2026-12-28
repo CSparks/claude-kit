@@ -86,3 +86,4 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-28 21:51] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, main thread, no tool. Every hook's times: hook-service --times
 - [2026-12-28 22:26] (landed) b20a9eca The hand-back hook stops rereading tickets, run records and project folders (implements KIT-T2386, KIT-T2510)
 - [2026-12-28 22:28] (landed) 1d7926f8 Store: landing lines of the slow hand-back hook and the rulings check (implements KIT-T2386, KIT-T2503)
+- [2026-12-28 22:34] (landed) f6ac0cb9 The hand-back hook reads run records as before (implements KIT-T2386)
