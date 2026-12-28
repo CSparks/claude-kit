@@ -1,0 +1,31 @@
+---
+id: KIT-T2523
+title: The request gate never counts a write to a centrally stored project named with
+type: bug
+status: todo
+priority: high
+milestone:
+labels: [kit-bug]
+links: []
+files: []
+supersedes:
+superseded_by:
+created: 2026-12-28T23:09:26Z
+updated: 2026-12-28T23:09:26Z
+---
+
+## Description
+The request gate never counts a write to a centrally stored project named with --project as routing: hook-request-gate routed.rs other_projects takes dirname of the project's store dir, which for a store under the data root (not named .ai) is the data projects folder, so changed_since looks at the wrong root. Root cause: project_ai_dirs gives a store dir and the caller assumes it is <root>/.ai; store_link::store_root_of gives the right root.
+
+kit-bug-shape: cap:bug:the-request-gate-never-counts-a-write-to-a-centr:105e5273
+first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a ticket and needs an agent dispatched to fix it (filing dispatches nothing).
+
+## Acceptance Criteria
+<!-- each a checkable observation; t tick checks these as they pass -->
+- [ ]
+
+## Plan
+1.
+
+## History
+- [2026-12-28 23:09] (created) bug — The request gate never counts a write to a centrally stored project named with

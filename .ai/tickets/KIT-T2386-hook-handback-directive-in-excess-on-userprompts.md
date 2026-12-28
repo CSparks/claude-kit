@@ -50,6 +50,8 @@ Correction: the run-record skip is taken back out. It changed the answer if a ru
 
 Handoff: per-part timing is published at 1d4e31b0; no live prompt had been recorded with parts when the agent ended, and nothing was sped up in this publish. To go on, after a few real prompts: read C:/Users/Chris Sparks/.claude/claude-kit-hook-service/times.jsonl (or run the published hook-service with --times), the UserPromptSubmit lines that carry "parts". A line with "first":true is the service process's first event, usually a tool call, so the cold prompt is the first parts line after it. handbacks.x lies inside handbacks; any.x (transcript walk, run records, transcript search, ticket lookup, wait for the store database to catch up) lies inside whichever part asked, so do not add them together; rulings is the design-rulings check. Remove the largest part, change no answer, budget unchanged.
 
+First live reading with parts (2026-12-28, service of 1d4e31b0): 2 prompt lines, below the 5 asked for, so nothing was changed. Prompt 1 (first prompt of the new service): handback check 297 ms, of it looking whether the agent already saw its result 222 ms, the transcript search inside that 174 ms. Prompt 2: 69 ms, ticket lookups 31 ms, seen 24 ms. The wait for the database to catch up read 0 to 0.04 ms in all 9 lines with parts, so the earlier suspect has no support; too few prompts to rule it out.
+
 ## The programs are named, and the cause is removed
 
 Live record of 2026-12-28 00:51:13Z, the first slow prompt with names (runtime 9b80a318): five of its seven programs were `git rev-parse --show-superproject-working-tree`, 117 to 495 ms each, one after another; the other two were the landed-commit questions of another check. The successor check's stop at 00:51:26Z started the same git over and over.
@@ -91,3 +93,4 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-28 22:34] (landed) f6ac0cb9 The hand-back hook reads run records as before (implements KIT-T2386)
 - [2026-12-28 22:36] (landed) cfb066f8 Store: landing lines of the hand-back hook and rulings check (implements KIT-T2386, KIT-T2503, KIT-T2510)
 - [2026-12-28 23:02] (landed) e70df8e3 The hook times tell which part of the hand-back check took how long (implements KIT-T2386, KIT-T2510)
+- [2026-12-28 23:04] (landed) d1c57a4c Note where the hand-back timing stands and how to read it (implements KIT-T2386)
