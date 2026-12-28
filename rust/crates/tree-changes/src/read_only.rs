@@ -5,9 +5,10 @@
 mod cargo;
 mod forms;
 mod lex;
+mod q;
 
 use hook_core::Call;
-use lex::Word;
+use lex::Command;
 
 /// [`only_reads`] of the shell command of one call; no PowerShell call is proven.
 pub fn call_only_reads(call: &Call) -> bool {
@@ -24,18 +25,25 @@ pub fn only_reads(line: &str, kit_root: &str, home: &str) -> bool {
         && lex::lex(line).is_some_and(|commands| commands.iter().all(|command| reads(command, shimmed)))
 }
 
-fn reads(command: &[Word], shimmed: bool) -> bool {
-    let Some((name, args)) = command.split_first() else { return false };
-    if name.glob || command.iter().any(|word| elsewhere(&word.text) || word.text.contains("--run")) {
+fn reads(command: &Command, shimmed: bool) -> bool {
+    let Some((name, args)) = command.words.split_first() else { return false };
+    if name.glob || command.words.iter().any(|word| elsewhere(&word.text) || word.text.contains("--run")) {
         return false;
     }
-    let globbed: Vec<bool> = args.iter().map(|word| word.glob).collect();
+    let grep = matches!(name.text.as_str(), "grep" | "rg");
+    let globbed: Vec<bool> = args.iter().map(|word| word.glob && !(grep && word.is_extension_option())).collect();
     let args: Vec<String> = args.iter().map(|word| word.text.clone()).collect();
-    if name.text == "cargo" {
-        shimmed && !globbed.contains(&true) && cargo::plain_cargo(&args)
-    } else {
-        forms::reads(&name.text, &args, &globbed)
+    match name.text.as_str() {
+        "cargo" => shimmed && !globbed.contains(&true) && cargo::plain_cargo(&args),
+        "cd" => command.sequenced && !globbed.contains(&true) && enters(&args),
+        "q" => !globbed.contains(&true) && q::reads(&args),
+        other => forms::reads(other, &args, &globbed),
     }
+}
+
+/// `cd` to one folder as written.
+fn enters(args: &[String]) -> bool {
+    matches!(args, [folder] if !folder.is_empty() && !folder.starts_with('-') && !folder.contains('~'))
 }
 
 /// A path of another machine or a device, however its slashes are written.
