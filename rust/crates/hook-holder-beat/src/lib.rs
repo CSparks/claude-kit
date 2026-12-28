@@ -9,11 +9,12 @@
 //! runs once per new HEAD to learn whether that write was committed, and to see whether a write not yet committed is still
 //! there.
 
-mod hold_wait;
+mod edit_wait;
+pub mod hold_wait;
 pub mod stopped;
 #[cfg(test)]
 mod tests;
-mod wait_log;
+pub mod wait_log;
 
 use hook_core::{Answer, Budget, Call, Check, CheckError, Event, Verdict};
 use hook_file_rules::broken_crates::{left_broken_note, LeftBroken, Markers};
@@ -41,7 +42,7 @@ use kit_store::turn_state::TurnStore;
 use serde_json::Value;
 use tree_changes::turns_of;
 
-use crate::hold_wait::{with_log_fault, WAITED};
+use crate::hold_wait::{waited_ms, with_log_fault};
 use crate::wait_log::{outcome, EditLog};
 
 pub const CHECK: &dyn Check = &HolderBeat;
@@ -79,8 +80,6 @@ enum Refused {
     Batch { text: String },
     /// The record of a build that compiles the file.
     Held(Value),
-    /// No build compiles the file and one queued before the edit is due to.
-    HandingOver,
 }
 
 /// A refusal's text without the claim that another writer started the build: it may be the writer's own.
@@ -103,8 +102,7 @@ impl Check for HolderBeat {
 
     /// A wait is no cost of the check.
     fn budget_for(&self, call: &Call) -> Budget {
-        let waited = call.env.once(WAITED, "", |_| 0u32);
-        Budget { ms: BUDGET_MS.saturating_add(waited), starts: 0 }
+        Budget { ms: BUDGET_MS.saturating_add(waited_ms(call)), starts: 0 }
     }
 
     fn run(&self, call: &Call) -> Verdict {
@@ -205,8 +203,6 @@ impl<'a> Edit<'a> {
                 (text, outcome::SAME_FILE, others)
             }
             Refused::Batch { text } => (text, outcome::BATCH, Vec::new()),
-            // Only a wait sees a handover, and it keeps waiting.
-            Refused::HandingOver => return Answer::pass(),
             // A wait keeps a hold to itself; one that reached here refuses all the same.
             Refused::Held(held) => (self.held_text(&held, 0, &[]), outcome::AT_CAP, Vec::new()),
         };

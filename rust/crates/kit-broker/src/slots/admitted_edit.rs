@@ -13,11 +13,10 @@ use std::io;
 use serde_json::{json, Value};
 
 use super::build_slot_dir::slot_dir;
-use super::build_slot_store::read_rec;
-use super::cargo_scope_dirs::in_scope;
+use super::build_slot_store::{names_in, read_rec};
 use super::iso_time::iso_string;
-use super::queue_order::text;
 use super::slot_write::{discard, write_record};
+use super::tree_hold::{covered, Tree, RECURSIVE, TREE};
 use super::write_window::{live_in, normalized, record_path, Place};
 
 /// Longer than all but 2 in 1000 edits take from their call to their result.
@@ -39,6 +38,32 @@ pub fn mark(file: &str, writer: &str, now_ms: i64, at: Place) -> io::Result<()> 
     })
 }
 
+/// Marks the tree a shell call of `writer` is about to rewrite; `call` names it for [`unmark_call`].
+pub fn mark_tree(tree: &Tree, writer: &str, call: &str, now_ms: i64, at: Place) -> io::Result<()> {
+    let path = record_path(FOLDER, &tree.root, &format!("{writer}|{call}"), at);
+    let record = json!({
+        "file": normalized(&tree.root, at), "writer": writer, "kind": ADMITTED, "ts": iso_string(now_ms), "begun": now_ms,
+        "until": now_ms + MARK_S * 1000, TREE: true, RECURSIVE: tree.recursive, "call": call,
+    });
+    let dir = slot_dir(at.env);
+    std::fs::create_dir_all(kit_base::jspath::dirname(kit_base::jspath::Style::native(), &path))?;
+    write_record(&dir, &path, &record)
+}
+
+/// The shell call ended: its marks go.
+pub fn unmark_call(call: &str, at: Place) {
+    let dir = kit_base::jspath::join(kit_base::jspath::Style::native(), &[&slot_dir(at.env), FOLDER]);
+    if call.is_empty() || !std::path::Path::new(&dir).is_dir() {
+        return;
+    }
+    for name in names_in(&dir).unwrap_or_default() {
+        let path = kit_base::jspath::join(kit_base::jspath::Style::native(), &[&dir, &name]);
+        if read_rec(&path).is_some_and(|mark| mark["call"].as_str() == Some(call)) {
+            discard(&path);
+        }
+    }
+}
+
 /// The edit landed, was refused, or waits.
 pub fn unmark(file: &str, writer: &str, at: Place) {
     let path = record_path(FOLDER, file, writer, at);
@@ -54,5 +79,5 @@ pub fn is_marked(file: &str, writer: &str, now_ms: i64, at: Place) -> bool {
 
 /// The marks in `scope` that stand at `now_ms`.
 pub fn marks_in(scope: &[&str], now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
-    Ok(live_in(FOLDER, now_ms, at)?.into_iter().filter(|mark| in_scope(text(mark, "file"), scope)).collect())
+    Ok(live_in(FOLDER, now_ms, at)?.into_iter().filter(|mark| covered(mark, scope, at.env)).collect())
 }

@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 
 use super::build_slot_dir::slot_dir;
 use super::build_slot_store::{look_at, names_in, read_rec, still_being_written, Look};
-use super::cargo_scope_dirs::in_scope;
 use super::iso_time::iso_string;
+use super::tree_hold::{covered, Tree, RECURSIVE, TREE};
 use crate::js_value;
 
 pub const REFUSED_WINDOW_S: u64 = 10;
@@ -135,6 +135,14 @@ pub fn open_window(file: &str, writer: &str, seconds: u64, kind: &str, now_ms: i
     Ok(rec)
 }
 
+/// The window of a shell call that waits to rewrite `tree`: a build that asks from now on waits for it.
+pub fn open_tree_window(tree: &Tree, writer: &str, seconds: u64, now_ms: i64, at: Place) -> io::Result<()> {
+    let mut rec = open_window(&tree.root, writer, seconds, kind::REFUSED, now_ms, at)?;
+    rec.insert(TREE.to_string(), Value::from(true));
+    rec.insert(RECURSIVE.to_string(), Value::from(tree.recursive));
+    save(&rec, writer, at)
+}
+
 /// `w.batchStart ?? now`, as the number arithmetic reads it.
 fn batch_start(w: &Map<String, Value>, now: f64) -> f64 {
     match w.get("batchStart") {
@@ -241,7 +249,7 @@ pub fn settle_windows(file: &str, writer: &str, seconds: u64, now_ms: i64, at: P
 /// waits for.
 pub fn blocking_windows(scope: &[&str], writer: &str, asked_ms: i64, now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
     let under_way = |w: &Value| finite(w.get("begun")).is_some_and(|begun| begun <= asked_ms as f64);
-    Ok(live_windows(now_ms, at)?.into_iter().filter(|w| text(w, "writer") != writer && under_way(w) && in_scope(text(w, "file"), scope)).collect())
+    Ok(live_windows(now_ms, at)?.into_iter().filter(|w| text(w, "writer") != writer && under_way(w) && covered(w, scope, at.env)).collect())
 }
 
 /// When `writer`'s edit of `file`, under way at `asked_ms`, landed. `None` for one that did not: its window is gone or

@@ -24,7 +24,7 @@ use crate::builds::batch_refusal::BATCH_REFUSAL_S;
 use crate::builds::build_run::shim_dir;
 use crate::js_value;
 
-const TESTING_PHASE: &str = "running";
+pub(super) const TESTING_PHASE: &str = "running";
 const MS_PER_SECOND: u64 = 1000;
 
 /// One hook call: where it runs, its clock, and the check this crate cannot make itself.
@@ -57,7 +57,7 @@ fn truthy_text(value: Option<&Value>) -> Option<String> {
     value.filter(|v| js_value::truthy(Some(v))).map(js_value::string)
 }
 
-fn stamp(value: Option<&Value>) -> Option<i64> {
+pub(super) fn stamp(value: Option<&Value>) -> Option<i64> {
     value.and_then(Value::as_str).and_then(date_parse)
 }
 
@@ -68,7 +68,7 @@ pub fn is_held_kind(file: &str, at: HoldContext) -> bool {
 }
 
 /// A hold still being written: nothing is known of it, so it holds every build input.
-fn is_unreadable(hold: &Value) -> bool {
+pub(super) fn is_unreadable(hold: &Value) -> bool {
     hold.get(UNREADABLE).and_then(Value::as_bool) == Some(true)
 }
 
@@ -108,7 +108,7 @@ fn same_session_agentless(hold_writer: &str, writer: &str) -> bool {
     agentless && writer_session(hold_writer) == writer_session(writer)
 }
 
-fn is_other_writer(hold: &Value, writer: &str) -> bool {
+pub(super) fn is_other_writer(hold: &Value, writer: &str) -> bool {
     let holder = truthy_text(hold.get("writer")).unwrap_or_default();
     is_unreadable(hold) || (holder != writer && !same_session_agentless(&holder, writer))
 }

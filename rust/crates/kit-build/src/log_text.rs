@@ -57,7 +57,7 @@ fn writer(writer: &str) -> String {
 
 pub fn who(entry: &Entry) -> String {
     match entry.kind {
-        Kind::Edit => agent_or_session(entry.text("session"), entry.text("agent")),
+        Kind::Edit | Kind::Shell | Kind::Unheld => agent_or_session(entry.text("session"), entry.text("agent")),
         _ => writer(entry.text("writer")),
     }
 }
@@ -151,7 +151,8 @@ fn builds_of(entry: &Entry) -> String {
     [Some(&first), last].into_iter().flatten().filter_map(named).collect::<Vec<_>>().join(", then ")
 }
 
-fn edit(entry: &Entry) -> String {
+/// `what` is the edit or the command that met the build.
+fn held(entry: &Entry, what_met: &str) -> String {
     let (builds, waited) = (builds_of(entry), waited_ms(entry).unwrap_or(0));
     let what = match (entry.is_open(), waited > 0, builds.is_empty()) {
         (true, ..) => format!("waits for {builds}"),
@@ -163,13 +164,20 @@ fn edit(entry: &Entry) -> String {
     let others: Vec<&str> = entry.get("other").as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     let others = if others.is_empty() { String::new() } else { format!(" ({})", plain(&others.join(", "))) };
     let ended = if entry.is_open() { NO_END.to_string() } else { plain(entry.text("outcome")) };
-    format!("edit of {}: {what}; {ended}{others}", plain(entry.text("file")))
+    format!("{what_met}: {what}; {ended}{others}")
+}
+
+fn unheld(entry: &Entry) -> String {
+    let beside = builds_of(entry);
+    format!("`{}` ran beside {beside}; not held, since what it writes cannot be told", plain(entry.text("command")))
 }
 
 pub fn line(entry: &Entry, leader: impl Fn(&str) -> Option<String>) -> String {
     let told = match entry.kind {
         Kind::Build => format!("{}, {}", plain(&who(entry)), build(entry, leader)),
-        Kind::Edit => format!("{}, {}", plain(&who(entry)), edit(entry)),
+        Kind::Edit => format!("{}, {}", plain(&who(entry)), held(entry, &format!("edit of {}", plain(entry.text("file"))))),
+        Kind::Shell => format!("{}, {}", plain(&who(entry)), held(entry, &format!("command `{}`", plain(entry.text("command"))))),
+        Kind::Unheld => format!("{}, {}", plain(&who(entry)), unheld(entry)),
         Kind::HandedOver => format!("`{}`: given to the Node runner: {}", plain(entry.text("command")), plain(entry.text("why"))),
         Kind::FellBack => format!("a build went to the Node runner: {}", plain(entry.text("why"))),
     };
@@ -180,23 +188,23 @@ pub fn line(entry: &Entry, leader: impl Fn(&str) -> Option<String>) -> String {
 fn ending(entry: &Entry) -> String {
     let said = match entry.kind {
         _ if entry.is_open() => return format!("with {NO_END}"),
-        Kind::Edit => entry.text("outcome"),
+        Kind::Edit | Kind::Shell => entry.text("outcome"),
         _ => entry.text("result"),
     };
-    ["landed", "refused"].into_iter().find(|word| said.starts_with(word)).map_or_else(|| plain(said), str::to_string)
+    ["landed", "ran", "refused"].into_iter().find(|word| said.starts_with(word)).map_or_else(|| plain(said), str::to_string)
 }
 
 /// Whether it did not go as asked.
 pub fn went_wrong(entry: &Entry) -> bool {
     match entry.kind {
-        Kind::HandedOver => false,
+        Kind::HandedOver | Kind::Unheld => false,
         Kind::FellBack => true,
-        _ => !["ok", "landed"].contains(&ending(entry).as_str()),
+        _ => !["ok", "landed", "ran"].contains(&ending(entry).as_str()),
     }
 }
 
 fn counted(entries: &[&Entry]) -> String {
-    let mut counts: Vec<(String, usize)> = ["ok", "landed", "failed", "refused"].map(|word| (word.to_string(), 0)).into();
+    let mut counts: Vec<(String, usize)> = ["ok", "landed", "ran", "failed", "refused"].map(|word| (word.to_string(), 0)).into();
     let mut open = 0;
     for entry in entries {
         if entry.is_open() {
@@ -235,6 +243,14 @@ pub fn totals(entries: &[&Entry]) -> Vec<String> {
     if !edits.is_empty() {
         said.push(format!("{} held or refused, or let in beside a build: {}", number(edits.len(), "edit"), counted(&edits)));
         said.push(format!("edits {}", waits(&edits)));
+    }
+    let (shells, unheld) = (of(Kind::Shell), of(Kind::Unheld).len());
+    if !shells.is_empty() {
+        said.push(format!("{} held or refused beside a build: {}", number(shells.len(), "shell command"), counted(&shells)));
+        said.push(format!("shell commands {}", waits(&shells)));
+    }
+    if unheld > 0 {
+        said.push(format!("{} of unknown writes ran beside a build, not held", number(unheld, "shell command")));
     }
     if handed > 0 {
         said.push(format!("{} handed to the Node runner, whose builds this log does not hold", number(handed, "call")));

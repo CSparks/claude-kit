@@ -1323,7 +1323,10 @@ version = "0.1.0"
 dependencies = [
  "hook-core",
  "hook-hand-write-detect",
+ "hook-holder-beat",
  "kit-base",
+ "kit-broker",
+ "kit-build",
  "kit-shell",
  "kit-store",
  "serde_json",

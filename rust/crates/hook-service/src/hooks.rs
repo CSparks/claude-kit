@@ -66,6 +66,7 @@ const PORTED: &[&dyn Check] = &[
     hook_rules_start::CHECK,
     hook_search_telemetry::CHECK,
     hook_shell_writes::CHECK,
+    hook_shell_writes::HOLD,
     hook_subagent_gate_guide::CHECK,
     hook_successor_gate::CHECK,
     hook_sync_data::CHECK,

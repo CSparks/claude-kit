@@ -4,10 +4,11 @@ use kit_base::Env;
 
 pub const DEFAULT_LIMIT_MS: f64 = 15000.0;
 pub const LONG_LIMIT_MS: f64 = 120000.0;
-/// Of the write guard alone, which holds an edit while another writer's build compiles its file.
+/// Of the two guards that wait while a build compiles what they would write: an edit, and a shell command that rewrites.
 pub const EDIT_LIMIT_MS: f64 = 255000.0;
 pub const LIMIT_ENV: &str = "CLAUDE_KIT_HOOK_LIMIT_MS";
 const EDIT_HOOK: &str = "holder-beat.mjs";
+const SHELL_HOOK: &str = "shell-hold.mjs";
 
 const LONG_HOOKS: &[&str] = &[
     "agent-roster.mjs",
@@ -57,7 +58,7 @@ pub fn hook_limit_ms(script: &str, env: &Env) -> f64 {
     let limit = env.get(LIMIT_ENV).map_or(f64::NAN, js_number);
     if limit > 0.0 {
         limit
-    } else if script == EDIT_HOOK {
+    } else if script == EDIT_HOOK || script == SHELL_HOOK {
         EDIT_LIMIT_MS
     } else if LONG_HOOKS.contains(&script) {
         LONG_LIMIT_MS
@@ -77,6 +78,7 @@ mod tests {
         assert_eq!(hook_limit_ms("flush.mjs", &none), LONG_LIMIT_MS);
         assert_eq!(hook_limit_ms("x.mjs", &none), DEFAULT_LIMIT_MS);
         assert_eq!((hook_limit_ms("holder-beat.mjs", &none), LONG_LIMIT_MS), (255000.0, 120000.0));
+        assert_eq!(hook_limit_ms("shell-hold.mjs", &none), EDIT_LIMIT_MS);
         assert_eq!(hook_limit_ms("holder-beat.mjs", &set("250")), 250.0);
         assert_eq!(hook_limit_ms("flush.mjs", &set("250")), 250.0);
         assert_eq!(hook_limit_ms("x.mjs", &set("abc")), DEFAULT_LIMIT_MS);

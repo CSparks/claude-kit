@@ -100,6 +100,9 @@ const WIRING: &[(Event, &str, &[&str])] = &[
 /// Hooks with no line in the JavaScript wiring. They come after those that have one.
 const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::PreToolUse, SHELL, "destructive-gate"),
+    (Event::PreToolUse, SHELL, "shell-hold"),
+    (Event::PostToolUse, SHELL, "shell-hold"),
+    (Event::PostToolUseFailure, SHELL, "shell-hold"),
     (Event::PreToolUse, "Bash|PowerShell|Read|Grep", "clean-room-gate"),
     (Event::PreToolUse, "SubagentHandback", "crate-check-handback"),
     (Event::PostToolUse, SHELL, "embed-list"),

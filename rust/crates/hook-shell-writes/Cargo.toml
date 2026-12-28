@@ -6,11 +6,14 @@ publish.workspace = true
 
 [dependencies]
 hook-core = { path = "../hook-core" }
+hook-holder-beat = { path = "../hook-holder-beat" }
 tree-changes = { path = "../tree-changes" }
 kit-base.workspace = true
+kit-broker.workspace = true
 kit-shell.workspace = true
 kit-store.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 hook-hand-write-detect = { path = "../hook-hand-write-detect" }
+kit-build = { path = "../kit-build" }

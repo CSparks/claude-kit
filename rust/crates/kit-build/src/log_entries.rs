@@ -1,5 +1,5 @@
-//! The build log read back (`kit_broker::slots::build_log`): each build, each edit and each call handed to the Node runner,
-//! joined from its start and its end line, and the lines nobody can read.
+//! The build log read back (`kit_broker::slots::build_log`): each build, each edit, each shell command that waited and each
+//! call handed to the Node runner, joined from its start and its end line, and the lines nobody can read.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,6 +13,10 @@ use serde_json::Value;
 pub enum Kind {
     Build,
     Edit,
+    /// A shell command that rewrites sources and waited for a build, or was refused.
+    Shell,
+    /// A command whose writes cannot be told, not held beside a build: one line.
+    Unheld,
     /// A call the Node runner carried out: one line, and no word of how it went.
     HandedOver,
     /// A call that went there because this program was missing.
@@ -44,7 +48,7 @@ impl Entry {
 
     /// Whether nothing was written of its end though something was due.
     pub fn is_open(&self) -> bool {
-        matches!(self.kind, Kind::Build | Kind::Edit) && self.end.is_none()
+        matches!(self.kind, Kind::Build | Kind::Edit | Kind::Shell) && self.end.is_none()
     }
 }
 
@@ -85,13 +89,16 @@ fn read_line(record: &Value) -> Result<Line, String> {
         ("build", "fell-back") => (Kind::FellBack, false),
         ("edit", "start") => (Kind::Edit, false),
         ("edit", "end") => (Kind::Edit, true),
+        ("shell", "start") => (Kind::Shell, false),
+        ("shell", "end") => (Kind::Shell, true),
+        ("shell", "unheld") => (Kind::Unheld, false),
         (kind, event) => return Err(format!("kind `{kind}` with event `{event}` is not known")),
     };
     if of("id").is_empty() {
         return Err("no id".to_string());
     }
     let (asked, said) = match kind {
-        Kind::Edit => (time(record, "start"), time(record, "end")),
+        Kind::Edit | Kind::Shell | Kind::Unheld => (time(record, "start"), time(record, "end")),
         _ => (time(record, "asked"), time(record, "ts")),
     };
     let at_ms = asked.or(said).ok_or("no time")?;

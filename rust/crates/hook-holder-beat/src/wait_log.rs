@@ -1,6 +1,7 @@
-//! The log lines of an edit that waited, was refused or was let in beside a build of its crate
-//! (`kit_broker::slots::build_log`, kind `edit`): one with its end and outcome, and before it one when a wait starts, under
-//! the same id.
+//! The log lines of what waited for a build, was refused or was let in beside one
+//! (`kit_broker::slots::build_log`): kind `edit` for an edit of one file, kind `shell` for a shell command that rewrites a
+//! tree. One line has the end and outcome, and before it one is written when a wait starts, under the same id. A command
+//! whose writes cannot be told, run beside a build of its tree, leaves one `unheld` line.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,9 +13,9 @@ use kit_broker::slots::iso_time::iso_string;
 use serde_json::{json, Map, Value};
 
 /// The check a failed log write is reported under.
-pub(crate) const LOG_CHECK: &str = "edit-wait-log";
+pub const LOG_CHECK: &str = "edit-wait-log";
 
-pub(crate) mod outcome {
+pub mod outcome {
     pub const LANDED: &str = "landed";
     pub const PAST_COMPILE: &str = "landed: the build is past its compile phase";
     pub const UNREACHED: &str = "landed: no module reaches the file";
@@ -24,28 +25,47 @@ pub(crate) mod outcome {
     pub const BATCH: &str = "refused for the batch";
     pub const FAILED: &str = "wait failed";
     pub const STOPPED: &str = "stopped";
+    pub const RAN: &str = "ran after the wait";
+    /// A line that may build leaves no mark: its own build would wait for it.
+    pub const RAN_UNMARKED: &str = "ran after the wait, unmarked since the line may build";
 }
 
-/// One edit's record.
-pub(crate) struct EditLog<'a> {
+/// One record.
+pub struct WaitLog<'a> {
     call: &'a Call,
     fields: Map<String, Value>,
     /// The first write that failed.
     failed: Option<String>,
 }
 
-impl<'a> EditLog<'a> {
-    pub fn new(call: &'a Call, tree: &str, rel: &str, agent: &str) -> EditLog<'a> {
+pub(crate) type EditLog<'a> = WaitLog<'a>;
+
+impl<'a> WaitLog<'a> {
+    fn of(call: &'a Call, kind: &str, tree: &str, agent: &str, about: (&str, &str)) -> WaitLog<'a> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let id = format!("{}-{}-{}", call.clock.now_ms, std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let kit = jspath::basename(Style::native(), &call.kit_root);
         let project = jspath::basename(Style::native(), tree);
-        let fields = json!({
-            "kind": "edit", "id": id, "start": iso_string(call.clock.now_ms), "project": project, "tree": tree,
-            "session": call.payload.session_id(), "agent": agent, "file": rel, "kit": kit,
+        let mut fields = Map::new();
+        let written = json!({
+            "kind": kind, "id": id, "start": iso_string(call.clock.now_ms), "project": project, "tree": tree,
+            "session": call.payload.session_id(), "agent": agent, "kit": kit,
         });
-        let Value::Object(fields) = fields else { unreachable!("an object was written") };
-        EditLog { call, fields, failed: None }
+        if let Value::Object(written) = written {
+            fields = written;
+        }
+        fields.insert(about.0.to_string(), Value::from(about.1));
+        WaitLog { call, fields, failed: None }
+    }
+
+    /// The record of an edit of `rel`.
+    pub(crate) fn new(call: &'a Call, tree: &str, rel: &str, agent: &str) -> WaitLog<'a> {
+        WaitLog::of(call, "edit", tree, agent, ("file", rel))
+    }
+
+    /// The record of a shell call, named by the verbs it runs: its command line may carry a secret.
+    pub fn shell(call: &'a Call, tree: &str, verbs: &str, agent: &str) -> WaitLog<'a> {
+        WaitLog::of(call, "shell", tree, agent, ("command", verbs))
     }
 
     fn write(&mut self, now_ms: i64, record: Map<String, Value>) {
@@ -63,6 +83,15 @@ impl<'a> EditLog<'a> {
         record.insert("event".into(), Value::from("start"));
         record.insert("build".into(), build_of(hold));
         self.write(self.call.clock.now_ms, record);
+    }
+
+    /// The one line of a command that was not held beside the build of `hold`, and the error of a write that failed.
+    pub fn unheld(mut self, hold: &Value) -> Option<String> {
+        let mut record = std::mem::take(&mut self.fields);
+        record.insert("event".into(), Value::from("unheld"));
+        record.insert("build".into(), build_of(hold));
+        self.write(self.call.clock.now_ms, record);
+        self.failed
     }
 
     /// The last line, and the error of a write that failed.

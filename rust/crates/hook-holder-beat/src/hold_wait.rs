@@ -1,68 +1,71 @@
-//! An edit a running build holds waits inside the gate, reading the hold records and starting no program, and is judged
-//! again from the top once no build compiles its file. It counts as an edit under way from its first moment, so a build
-//! that asks later starts after it (KIT-D236). An edit whose turn is stopped meanwhile ends its wait and claims nothing.
+//! What a running build holds waits inside the gate, reading the hold records and starting no program, and is judged again
+//! from the top once no build compiles it. An edit of one file and a shell command that rewrites a tree wait here alike
+//! (`Waiter`). Either counts as under way from its first moment, so a build that asks later starts after it (KIT-D236).
+//! One whose turn is stopped meanwhile ends its wait.
 
-use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hook_core::{Answer, Call, CheckError, Verdict};
+use hook_core::{Answer, Call, CheckError};
 use kit_base::gate_dry_flag::is_gate_dry_run;
-use kit_broker::builds::batch_refusal::{edit_key, note_batch_refusal};
-use kit_broker::slots::build_write_hold::{is_queued_ahead, note_refused_edit, unmark_admitted};
-use kit_broker::slots::write_window::{kind, open_window, Place};
 use kit_store::hook_limits::hook_limit_ms;
-use kit_store::tool_writes::same_writer_id;
 use serde_json::Value;
 
-use crate::wait_log::{outcome, EditLog};
 use crate::stopped::is_stopped;
-use crate::{Edit, Refused, HOLDER_CHECK, SCRIPT};
+use crate::SCRIPT;
 
-/// A writer id no build carries, so the queued builds of every writer count, the edit's own too.
-const NO_WRITER: &str = "-";
 const LOOK_EVERY: Duration = Duration::from_millis(250);
-/// How long a file must stay free while a build queued before the edit has not taken it: that build takes its hold within
-/// a few polls, or something else keeps it from starting.
+/// How long what is waited for must stay free while a build queued before has not taken it: that build takes its hold
+/// within a few polls, or something else keeps it from starting.
 const HANDOVER: Duration = Duration::from_secs(5);
-/// What of the check's limit is left for judging the edit after its wait.
+/// What of the check's limit is left for judging after the wait.
 const JUDGE_MARGIN: Duration = Duration::from_secs(15);
 /// The longest wait in whole seconds, for a session that wants a shorter one than the check's limit gives.
 const WAIT_ENV: &str = "CLAUDE_KIT_EDIT_WAIT_S";
-/// The event's note of how long its edit waited, for the check's budget.
-pub(crate) const WAITED: &str = "holder-beat-waited";
+/// The event's note of how long it waited, for the check's budget.
+const WAITED: &str = "holder-beat-waited";
 
-/// The (file, writer) of every edit that waits in this process.
-static WAITING: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
-
-/// An edit's place among those waiting, left when dropped.
-struct Waiting((String, String));
-
-impl Waiting {
-    /// The other writer when one already waits for `file`: both would be freed in the same instant, before either wrote.
-    fn join(file: &str, writer: &str) -> Result<Waiting, String> {
-        let file = file.replace('\\', "/");
-        let file = if cfg!(windows) { file.to_lowercase() } else { file };
-        let mut waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, other)) = waiting.iter().find(|(one, by)| *one == file && !same_writer_id(by, writer)) {
-            return Err(other.clone());
-        }
-        let place = (file, writer.to_string());
-        waiting.push(place.clone());
-        Ok(Waiting(place))
-    }
+/// What one look found once no build compiled.
+pub enum Taken<R> {
+    /// It goes ahead, and is marked where it needs to be.
+    Free,
+    /// A build took it meanwhile; no mark is left.
+    Held(Value),
+    Refused(R),
 }
 
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        let mut waiting = WAITING.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(at) = waiting.iter().position(|place| *place == self.0) {
-            waiting.remove(at);
-        }
-    }
+/// What waits for builds.
+pub trait Waiter {
+    type Refusal;
+    /// The time of the judgements from here on: the event's, plus what has been waited.
+    fn set_now(&mut self, now_ms: i64);
+    /// Lets a build that asks from now on see the wait; refreshed at every look, it lapses soon after the looks stop.
+    fn keep_open(&mut self);
+    /// Whether a build that asked before the wait began is still queued for it.
+    fn queued_ahead(&mut self) -> Result<bool, CheckError>;
+    /// The build that compiles it.
+    fn compiled(&mut self) -> Result<Option<Value>, CheckError>;
+    fn take(&mut self) -> Result<Taken<Self::Refusal>, CheckError>;
 }
 
-/// How long an edit may wait: the check's own limit, or what is left of it, less the time to judge. `WAIT_ENV` only
+/// How a wait ended.
+pub enum End<R> {
+    Free,
+    Refused(R),
+    Stopped,
+    Failed(CheckError),
+    /// The limit, or the end of the call's own time.
+    AtCap,
+}
+
+pub struct Waited<R> {
+    pub end: End<R>,
+    /// The build that held it last.
+    pub hold: Value,
+    pub elapsed: Duration,
+}
+
+/// How long a wait may take: the check's own limit, or what is left of it, less the time to judge. `WAIT_ENV` only
 /// shortens it.
 fn wait_limit(call: &Call) -> Duration {
     if is_gate_dry_run(&call.env) {
@@ -72,106 +75,62 @@ fn wait_limit(call: &Call) -> Duration {
     Duration::from_millis(hook_limit_ms(SCRIPT, &call.env) as u64).min(call.time_left()).saturating_sub(JUDGE_MARGIN).min(asked)
 }
 
-impl Edit<'_> {
-    /// Waits for the build of `hold` and every one that takes the file after it, then lands or refuses the edit.
-    pub(crate) fn wait_out(&mut self, writer: &str, mut hold: Value) -> Verdict {
-        let call = self.call;
-        // A mark left by an earlier try would keep the build waiting for this edit.
-        unmark_admitted(&self.file, writer, self.at());
-        let _place = match Waiting::join(&self.file, writer) {
-            Ok(place) => place,
-            Err(other) => return Ok(self.refuse(self.other_waits(&other))),
-        };
-        let mut log = EditLog::new(call, &self.tree, &self.rel, &self.agent);
-        log.begin(&hold);
-        let limit = wait_limit(call);
-        let started = Instant::now();
-        let mut failure: Option<CheckError> = None;
-        let mut free_since: Option<Instant> = None;
-        loop {
-            let waited = started.elapsed();
-            self.now = call.clock.now_ms + waited.as_millis() as i64;
-            if waited >= limit || call.time_is_up() || self.is_stopped() {
-                break;
-            }
-            // The window that makes this edit under way; refreshed while it waits, it lapses soon after it stops.
-            note_refused_edit(&self.file, writer, self.at());
-            thread::sleep(LOOK_EVERY.min(limit - waited));
-            self.now = call.clock.now_ms + started.elapsed().as_millis() as i64;
-            let judged = self.judge_if_free(writer, &mut free_since);
-            if self.is_stopped() {
-                break;
-            }
-            match judged {
-                Ok(None) if !call.time_is_up() => {
-                    self.admit(writer);
-                    self.note_waited(started);
-                    let failed = log.end(outcome::LANDED, self.now, Some(&hold), &[]);
-                    return Ok(with_log_fault(Answer::pass(), failed));
-                }
-                Ok(None) => break,
-                Ok(Some(Refused::Held(newer))) => hold = newer,
-                Ok(Some(Refused::HandingOver)) => {}
-                Ok(Some(refused)) => {
-                    self.note_waited(started);
-                    return Ok(self.refuse_logged(refused, log, Some(&hold)));
-                }
-                Err(error) => {
-                    failure = Some(error);
-                    break;
-                }
-            }
-        }
-        // The last look may have let the edit through too late.
-        unmark_admitted(&self.file, writer, self.at());
-        self.note_waited(started);
-        if self.is_stopped() {
-            return Ok(self.stop(writer, log, &hold));
-        }
-        let ended = if failure.is_some() || call.time_is_up() { outcome::FAILED } else { outcome::AT_CAP };
-        let text = self.held_text(&hold, started.elapsed().as_secs(), &self.left_broken(writer));
-        note_refused_edit(&self.file, writer, self.at());
-        let scope: Vec<String> = hold.get("scope").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
-        let _ = note_batch_refusal(&self.file, writer, &scope, &edit_key(call.payload.tool_input()), self.now, &call.env);
-        let mut answer = with_log_fault(Answer::refuse(text), log.end(ended, self.now, Some(&hold), &[]));
-        if let Some(error) = failure {
-            answer = answer.fault("checkout-holder", error);
-        }
-        Ok(answer)
-    }
+/// What the event waited so far, which is no cost of its check.
+pub fn waited_ms(call: &Call) -> u32 {
+    call.env.once(WAITED, "", |_| 0u32)
+}
 
-    fn is_stopped(&self) -> bool {
-        is_stopped(self.call.payload.text("tool_use_id"))
+/// The build that compiles it, or once none does and none is about to, what taking it finds. `None` while a build queued
+/// before is due.
+fn look<W: Waiter>(waiter: &mut W, free_since: &mut Option<Instant>) -> Result<Option<Taken<W::Refusal>>, CheckError> {
+    // The queue is read first: a ticket leaves it only once its hold is written.
+    let due = waiter.queued_ahead()?;
+    if let Some(hold) = waiter.compiled()? {
+        *free_since = None;
+        return Ok(Some(Taken::Held(hold)));
     }
-
-    /// Ends the wait of a stopped turn: the window it kept open is over, so no build waits for an edit that never comes. The
-    /// refusal reaches nobody but the event's other checks, which then take back what they noted of the edit.
-    fn stop(&self, writer: &str, log: EditLog, hold: &Value) -> Answer {
-        let call = self.call;
-        let _ = open_window(&self.file, writer, 0, kind::REFUSED, self.now, Place { cwd: &call.cwd, env: &call.env });
-        let text = format!("BLOCKED: the turn was stopped while the edit of {} waited for a build, so it was not made (check-id {HOLDER_CHECK}).", self.rel);
-        with_log_fault(Answer::refuse(text), log.end(outcome::STOPPED, self.now, Some(hold), &[]))
+    if due && free_since.get_or_insert_with(Instant::now).elapsed() < HANDOVER {
+        return Ok(None);
     }
+    waiter.take().map(Some)
+}
 
-    /// The build that compiles the file, or once none does and none is about to, the whole judgement again.
-    fn judge_if_free(&mut self, writer: &str, free_since: &mut Option<Instant>) -> Result<Option<Refused>, CheckError> {
-        // The queue is read first: a ticket leaves it only once its hold is written.
-        let due = is_queued_ahead(&self.file, NO_WRITER, self.call.clock.now_ms, self.at())?;
-        // The first judgement found the file reachable, so that is not asked at every look.
-        if let Some(hold) = self.compiled_by(None)? {
-            *free_since = None;
-            return Ok(Some(Refused::Held(hold)));
+/// Waits for the build of `hold` and every one that takes it after.
+pub fn wait<W: Waiter>(call: &Call, waiter: &mut W, mut hold: Value) -> Waited<W::Refusal> {
+    let limit = wait_limit(call);
+    let started = Instant::now();
+    let now = |started: Instant| call.clock.now_ms + started.elapsed().as_millis() as i64;
+    let is_stopped = || is_stopped(call.payload.text("tool_use_id"));
+    let mut free_since: Option<Instant> = None;
+    let mut end = loop {
+        let waited = started.elapsed();
+        waiter.set_now(now(started));
+        if waited >= limit || call.time_is_up() || is_stopped() {
+            break End::AtCap;
         }
-        if due && free_since.get_or_insert_with(Instant::now).elapsed() < HANDOVER {
-            return Ok(Some(Refused::HandingOver));
+        waiter.keep_open();
+        thread::sleep(LOOK_EVERY.min(limit - waited));
+        waiter.set_now(now(started));
+        let looked = look(waiter, &mut free_since);
+        if is_stopped() {
+            break End::Stopped;
         }
-        self.refusal_or_mark(writer)
+        match looked {
+            Ok(Some(Taken::Free)) if !call.time_is_up() => break End::Free,
+            Ok(Some(Taken::Free)) => break End::AtCap,
+            Ok(Some(Taken::Held(newer))) => hold = newer,
+            Ok(Some(Taken::Refused(refused))) => break End::Refused(refused),
+            Ok(None) => {}
+            Err(error) => break End::Failed(error),
+        }
+    };
+    if matches!(end, End::AtCap) && is_stopped() {
+        end = End::Stopped;
     }
-
-    fn note_waited(&self, started: Instant) {
-        let waited = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
-        self.call.env.once(WAITED, "", |_| waited);
-    }
+    let elapsed = started.elapsed();
+    let whole = u32::try_from(elapsed.as_millis()).unwrap_or(u32::MAX);
+    call.env.once(WAITED, "", |_| whole);
+    Waited { end, hold, elapsed }
 }
 
 pub(crate) fn with_log_fault(answer: Answer, failed: Option<String>) -> Answer {
