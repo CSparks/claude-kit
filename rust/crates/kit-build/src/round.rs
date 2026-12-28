@@ -19,7 +19,7 @@ use kit_broker::slots::slot_write::{discard, rewrite_record, write_record};
 use kit_broker::slots::wait_reason::{same_folder, COMPILING};
 use serde_json::{json, Map, Value};
 
-use crate::log::command_text;
+use crate::command_text::command_text;
 use crate::machine::{now_ms, Machine, Seen};
 use crate::origin::started_by;
 use crate::share::Share;
@@ -102,6 +102,8 @@ pub struct Round {
     /// The builds the round began with, the leader among them.
     pub size: usize,
     pub leads: bool,
+    /// The paths any of its builds compiles.
+    pub scope: Vec<String>,
     /// When its record closed the sources.
     closed_ms: i64,
     is_over: bool,
@@ -192,6 +194,7 @@ impl Round {
                     id: ticket.to_string(),
                     size: names.len() + 1,
                     leads: true,
+                    scope: plan.scope(own),
                     closed_ms,
                     is_over: false,
                     ended_it: false,
@@ -214,6 +217,7 @@ impl Round {
             id: text(record, "round").to_string(),
             size: members(record).len(),
             leads: false,
+            scope: crate::window_gate::scope_of(record).unwrap_or_default().into_iter().map(str::to_string).collect(),
             closed_ms: date_parse(text(record, "ts")).unwrap_or_else(now_ms),
             is_over: false,
             ended_it: false,

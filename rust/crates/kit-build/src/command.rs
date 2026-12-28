@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_base::Env;
 use kit_broker::alias::alias_of;
 use regex::Regex;
 
@@ -19,7 +20,8 @@ const MAX_ALIAS_DEPTH: usize = 5;
 
 static ATTACHED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(--jobs=|--build-jobs=|--test-threads=|-j)([0-9]+)$").expect("fixed pattern"));
 static JOBS_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*jobs\s*=\s*([0-9]+)").expect("fixed pattern"));
-static SECTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[([^\]]+)\]").expect("fixed pattern"));
+static QUIET_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bquiet\s*=\s*true").expect("fixed pattern"));
+static SECTION:LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[([^\]]+)\]").expect("fixed pattern"));
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Judged {
@@ -74,6 +76,21 @@ pub fn judge(args: &[String], cwd: &str) -> Judged {
     let sub = expanded(subcommand(args), cwd);
     let is = |list: &[&str]| list.contains(&sub.as_str());
     Judged { compiles: is(&COMPILING), runs: sub == "run", tests: is(&TESTING), sub }
+}
+
+/// Whether cargo may keep its own lines to itself: a flag, a variable or a config file says so. A config given as a file on the
+/// command line is not read and counts as quiet.
+pub fn is_quiet(args: &[String], cwd: &str, env: &Env) -> bool {
+    let own = &args[..args.iter().position(|arg| arg == "--").unwrap_or(args.len())];
+    let set = |value: &str| value.contains("quiet") || !value.contains('=');
+    let by_flag = own.iter().enumerate().any(|(at, arg)| {
+        let short = arg.starts_with('-') && !arg.starts_with("--") && arg.contains('q');
+        short || arg == "--quiet" || arg.strip_prefix("--config=").is_some_and(set) || (at > 0 && own[at - 1] == "--config" && set(arg))
+    });
+    let by_env = env.get("CARGO_TERM_QUIET").is_some_and(|value| !["", "false"].contains(&value));
+    let home = env.non_empty("CARGO_HOME").map_or_else(|| jspath::join(Style::native(), &[&env.home_dir(), ".cargo"]), str::to_string);
+    let folders = folders_above(cwd).into_iter().map(|dir| jspath::join(Style::native(), &[&dir, ".cargo"])).chain([home]);
+    by_flag || by_env || folders.flat_map(|dir| config_files(&dir)).any(|file| std::fs::read(file).is_ok_and(|text| QUIET_LINE.is_match(&String::from_utf8_lossy(&text))))
 }
 
 /// `args` with every core count ahead of a bare `--` replaced by what `change` makes of it.
@@ -159,6 +176,16 @@ mod tests {
         assert!(judged("r").runs && judged("+nightly check").compiles && !judged("check").tests);
         assert!(!judged("fmt").compiles && !judged("--version").compiles && !judged("build --help").compiles);
         assert!(judged("--color always b").is_carried_out() && !judged("clippy").is_carried_out() && judged("clippy").compiles);
+    }
+
+    #[test]
+    fn a_quiet_cargo_is_known_by_its_flags_and_its_variable() {
+        let quiet = |line: &str, value: &str| is_quiet(&words(line), "D:/no-such-folder", &Env::from_pairs([("CARGO_TERM_QUIET", value), ("CARGO_HOME", "D:/no-such-home")]));
+        for line in ["run -q", "test --quiet", "run -vq", "run --config term.quiet=true", "run --config=term.quiet=true", "run --config my.toml"] {
+            assert!(quiet(line, ""), "{line}");
+        }
+        assert!(quiet("run", "true") && !quiet("run", "false"));
+        assert!(!quiet("test -p quiet --config a=1 -- -q --quiet", ""));
     }
 
     #[test]

@@ -3,16 +3,23 @@
 //! cores meanwhile, and the queue goes on without it.
 
 use std::io;
+use std::thread;
+use std::time::Duration;
 
 use kit_broker::js_value;
+use kit_broker::slots::admitted_edit::{marks_in, MARK_S};
 use kit_broker::slots::iso_time::date_parse;
 use kit_broker::slots::queue_order::text;
 use kit_broker::slots::write_window::{blocking_windows, Place, START_WAIT_S};
 use serde_json::Value;
 
 use crate::fix_turn::fix_turn_window;
+use crate::machine::now_ms;
+use crate::queue::Outcome;
 
-pub const START_WAIT_MS: i64 = START_WAIT_S as i64 * 1000;
+const MS_PER_SECOND: i64 = 1000;
+pub const START_WAIT_MS: i64 = START_WAIT_S as i64 * MS_PER_SECOND;
+const LANDING_POLL: Duration = Duration::from_millis(25);
 
 /// The paths a ticket or hold compiles, `None` when it names none.
 pub fn scope_of(record: &Value) -> Option<Vec<&str>> {
@@ -30,6 +37,30 @@ pub fn parked_on(ticket: &Value, now_ms: i64, at: Place) -> io::Result<bool> {
         }
     }
     Ok(fix_turn_window(&scope, writer, now_ms, at)?.is_some())
+}
+
+/// Waits with the hold written, and its round's record, for the edits the write guard let through before it, whoever makes
+/// them: `kit_broker::slots::admitted_edit` says why none is missed. An edit that waits has no mark and holds nothing here.
+pub fn wait_for_admitted(scope: &[String], at: Place, out: &mut Outcome) {
+    let scope: Vec<&str> = scope.iter().map(String::as_str).collect();
+    let begun = now_ms();
+    loop {
+        let now = now_ms();
+        let marks = marks_in(&scope, now, at).unwrap_or_else(|error| {
+            eprintln!("[build-budget] the edits on their way cannot be read, so the build starts without waiting for them: {error}");
+            Vec::new()
+        });
+        if marks.is_empty() || now - begun >= MARK_S * MS_PER_SECOND {
+            return;
+        }
+        for mark in &marks {
+            if out.waits_for(mark) {
+                eprintln!("[build-budget] an edit to {} is landing; the compile starts after it, at most {MARK_S} s from now", text(mark, "file"));
+            }
+        }
+        thread::sleep(LANDING_POLL);
+        out.waited.admitted = now_ms() - begun;
+    }
 }
 
 /// The gate of one build, which counts its wait from when it was first parked.

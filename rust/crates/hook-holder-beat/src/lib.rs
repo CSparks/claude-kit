@@ -11,11 +11,14 @@
 
 mod hold_wait;
 pub mod stopped;
+#[cfg(test)]
+mod tests;
 mod wait_log;
 
 use hook_core::{Answer, Budget, Call, Check, CheckError, Verdict};
 use hook_file_rules::broken_crates::{left_broken_note, LeftBroken, Markers};
 use hook_file_rules::unreachable_source::is_unreachable_source;
+use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::repo_fs::head_commit;
@@ -24,7 +27,7 @@ use kit_broker::build_globs::is_build_input;
 use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, refused_earlier_in_batch};
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::build_slot_store::live_holds;
-use kit_broker::slots::build_write_hold::{batch_refusal_message, compiling_holds, is_held_kind, note_edit_in_flight, still_held_message, HoldContext};
+use kit_broker::slots::build_write_hold::{batch_refusal_message, compiling_holds, is_held_kind, mark_admitted, note_edit_in_flight, still_held_message, unmark_admitted, HoldContext};
 use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_store::agent_claims::{claim_conflicts, claim_message, describe_writer};
 use kit_store::checkout_holder::{holders_dir, Beat, Claim, Holders};
@@ -157,7 +160,7 @@ impl<'a> Edit<'a> {
     fn judge(&mut self) -> Verdict {
         let writer = writer_id(self.session, &self.agent);
         if self.is_guarded() {
-            match self.refusal(&writer)? {
+            match self.refusal_or_mark(&writer)? {
                 None => {}
                 Some(Refused::Held(hold)) => return self.wait_out(&writer, hold),
                 Some(refused) => return Ok(self.refuse(refused)),
@@ -260,7 +263,28 @@ impl<'a> Edit<'a> {
         Ok(None)
     }
 
-    /// The refusal for this write.
+    /// The refusal for this write. An edit it lets through is marked, which a build that starts from now on waits for.
+    fn refusal_or_mark(&mut self, writer: &str) -> Result<Option<Refused>, CheckError> {
+        match self.refusal(writer)? {
+            None => Ok(self.held_after_mark(writer)?.map(Refused::Held)),
+            refused => Ok(refused),
+        }
+    }
+
+    /// Marks the edit, then looks for a build that took its hold since the last look; an edit that meets one keeps no mark.
+    fn held_after_mark(&mut self, writer: &str) -> Result<Option<Value>, CheckError> {
+        if is_gate_dry_run(&self.call.env) {
+            return Ok(None);
+        }
+        mark_admitted(&self.file, writer, self.at())?;
+        let hold = self.holding()?;
+        if hold.is_some() {
+            unmark_admitted(&self.file, writer, self.at());
+        }
+        Ok(hold)
+    }
+
+    /// The refusal for this write by what stands now.
     fn refusal(&mut self, writer: &str) -> Result<Option<Refused>, CheckError> {
         if let Some(taken) = self.taken()? {
             return Ok(Some(taken));

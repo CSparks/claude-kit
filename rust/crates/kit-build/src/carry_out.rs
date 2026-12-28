@@ -14,7 +14,7 @@ use kit_broker::slots::wait_reason::{COMPILING, RUNNING};
 use serde_json::json;
 
 use crate::child::{exit_code, start, Output};
-use crate::command::clamp_jobs;
+use crate::command::{clamp_jobs, is_quiet};
 use crate::copy_runner::with_copy_runner;
 use crate::entry::{deeper, EXIT_NOT_STARTED, HELD_ENV};
 use crate::log::Seen;
@@ -201,7 +201,8 @@ impl Granted<'_> {
         let level = (!judged.runs || copied.is_some()).then_some(self.level);
         let is_read = judged.runs || judged.tests;
         self.seen.compile_start.get_or_insert(now_ms());
-        if is_read {
+        self.seen.blind = is_read && is_quiet(args, cwd, &env);
+        if is_read && !self.seen.blind {
             self.seen.crates.get_or_insert_default();
         }
         let Some(mut child) = start(real, &copied.unwrap_or(clamped), &env, level, if is_read { Output::ReadErrors } else { Output::Inherit }) else {

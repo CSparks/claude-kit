@@ -58,6 +58,69 @@ fn a_failed_compile_and_a_failed_test_are_told_apart() {
     assert_eq!((&ends[1]["failed_in"], &ends[1]["error"]), (&json!("compile"), &json!("error[E0308]: mismatched types")));
 }
 
+const SECRET: &str = "hunter2";
+
+/// The text of every record in the slot folder.
+fn records(at: &Fixture) -> String {
+    let texts = |rel: &str| at.names_in(rel).into_iter().map(|name| std::fs::read(at.path(&format!("{rel}/{name}"))).unwrap_or_default()).collect::<Vec<_>>();
+    [texts("slots"), texts("slots/queue")].concat().iter().map(|bytes| String::from_utf8_lossy(bytes).into_owned()).collect()
+}
+
+#[test]
+fn a_secret_in_a_command_never_reaches_the_log_or_a_hold_record() {
+    let at = Fixture::new("log-secret", 4);
+    let game = at.game();
+    let blocker = at.hold("other", 1, &at.path("game/target"));
+    let (config, url, value) = (format!("registries.mine.token=\"{SECRET}\""), format!("https://me:{SECRET}@host/x"), format!("API_KEY={SECRET}"));
+    let calls: [&[&str]; 3] =
+        [&["test", "--lib", "--config", &config], &["test", "--lib", "one", "--", "--skip", &value], &["test", "--lib", "one", "--", "--skip", &url, "--skip", "keys::press"]];
+    let mut runs: Vec<_> = calls
+        .iter()
+        .enumerate()
+        .map(|(n, args)| {
+            let run = at.rust(&game, args).stderr(Stdio::null()).stdout(Stdio::null()).spawn().unwrap();
+            until("the build queues", || at.tickets().len() > n);
+            run
+        })
+        .collect();
+    let mut kept = records(&at);
+    std::fs::remove_file(blocker).unwrap();
+    until("the builds end", || {
+        kept.push_str(&records(&at));
+        runs.iter_mut().all(|run| run.try_wait().unwrap().is_some())
+    });
+    at.rust(&game, &["clean", "--dry-run", "--token", SECRET]).output().unwrap();
+    let log = at.log();
+    let commands: Vec<&str> = log.iter().filter(|line| line["event"] != "end").map(|line| line["command"].as_str().unwrap()).collect();
+    assert!(!kept.contains(SECRET), "a ticket or hold record holds a secret");
+    assert!(!log.iter().any(|line| line.to_string().contains(SECRET)), "the log holds a secret");
+    let expected = [
+        "cargo test --lib --config registries.mine.token=***",
+        "cargo test --lib one -- --skip API_KEY=***",
+        "cargo test --lib one -- --skip https://***@host/x --skip keys::press",
+        "cargo clean --dry-run --token ***",
+    ];
+    assert_eq!(commands, expected);
+    assert!(kept.contains("\"round\":") && kept.contains("--skip keys::press"), "the records were read");
+}
+
+#[test]
+fn a_quiet_run_logs_no_output_of_the_program() {
+    let at = Fixture::new("log-quiet", 4);
+    let game = at.game();
+    at.write("game/src/main.rs", &format!("fn main() {{\n    eprintln!(\"   Compiling {SECRET} v1.0.0\\nerror: {SECRET}\");\n    std::process::exit(7);\n}}\n"));
+    for (args, quiet) in [(["run", "-q"], ""), (["run", "--release"], "true"), (["run", "--release"], "")] {
+        assert_eq!(at.rust(&game, &args).env("CARGO_TERM_QUIET", if quiet.is_empty() { "false" } else { quiet }).output().unwrap().status.code(), Some(7));
+    }
+    let log = at.log();
+    assert!(!log.iter().any(|line| line.to_string().contains(SECRET)), "the log holds what the program printed");
+    let ends: Vec<&Value> = log.iter().filter(|line| line["event"] == "end").collect();
+    for quiet in &ends[..2] {
+        assert!(["error", "crates_recompiled", "failed_in", "compile_end"].iter().all(|field| quiet.get(field).is_none()), "what a quiet run cannot tell is left out");
+    }
+    assert_eq!((&ends[2]["failed_in"], &ends[2]["crates_recompiled"]), (&json!("run"), &json!([])));
+}
+
 #[test]
 fn a_log_that_cannot_be_written_leaves_the_build_as_it_was() {
     let at = Fixture::new("log-refused", 4);

@@ -50,11 +50,13 @@ pub struct Waited {
     pub edit: i64,
     pub cores: i64,
     pub memory: i64,
+    /// With its cores already held, for edits let through before that to land.
+    pub admitted: i64,
 }
 
 impl Waited {
     pub fn total(&self) -> i64 {
-        self.folder + self.edit + self.cores + self.memory
+        self.folder + self.edit + self.cores + self.memory + self.admitted
     }
 }
 
@@ -69,6 +71,18 @@ pub struct Outcome {
     pub waited: Waited,
     /// The edits it waited for, each `{ writer, file }`.
     pub edits: Vec<Value>,
+}
+
+impl Outcome {
+    /// Notes one more edit the build waits for; false when it is known.
+    pub fn waits_for(&mut self, record: &Value) -> bool {
+        let edit = json!({ "writer": record["writer"], "file": record["file"] });
+        let is_new = !self.edits.contains(&edit);
+        if is_new {
+            self.edits.push(edit);
+        }
+        is_new
+    }
 }
 
 /// The ticket of this process, deleted when it is let go.
@@ -174,13 +188,10 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
         }
         let window = gate.window(seen.now_ms, machine.place())?;
         if let Some(window) = &window {
-            let edit = json!({ "writer": window["writer"], "file": window["file"] });
             if out.edits.is_empty() {
                 waiting.parked(window);
             }
-            if !out.edits.contains(&edit) {
-                out.edits.push(edit);
-            }
+            out.waits_for(window);
         } else if parked_on(&ticket.named(), seen.now_ms, machine.place())? {
             // The edit still stands, so the wait for it reached its limit and this build is in line again.
             ticket.record.insert("waitedOut".into(), true.into());

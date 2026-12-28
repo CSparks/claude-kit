@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use hook_core::{Answer, Call, CheckError, Verdict};
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_broker::builds::batch_refusal::{edit_key, note_batch_refusal};
-use kit_broker::slots::build_write_hold::{is_queued_ahead, note_refused_edit};
+use kit_broker::slots::build_write_hold::{is_queued_ahead, note_refused_edit, unmark_admitted};
 use kit_broker::slots::write_window::{kind, open_window, Place};
 use kit_store::hook_limits::hook_limit_ms;
 use kit_store::tool_writes::same_writer_id;
@@ -76,6 +76,8 @@ impl Edit<'_> {
     /// Waits for the build of `hold` and every one that takes the file after it, then lands or refuses the edit.
     pub(crate) fn wait_out(&mut self, writer: &str, mut hold: Value) -> Verdict {
         let call = self.call;
+        // A mark left by an earlier try would keep the build waiting for this edit.
+        unmark_admitted(&self.file, writer, self.at());
         let _place = match Waiting::join(&self.file, writer) {
             Ok(place) => place,
             Err(other) => return Ok(self.refuse(self.other_waits(&other))),
@@ -120,6 +122,8 @@ impl Edit<'_> {
                 }
             }
         }
+        // The last look may have let the edit through too late.
+        unmark_admitted(&self.file, writer, self.at());
         self.note_waited(started);
         if self.is_stopped() {
             return Ok(self.stop(writer, log, &hold));
@@ -161,7 +165,7 @@ impl Edit<'_> {
         if due && free_since.get_or_insert_with(Instant::now).elapsed() < HANDOVER {
             return Ok(Some(Refused::HandingOver));
         }
-        self.refusal(writer)
+        self.refusal_or_mark(writer)
     }
 
     fn note_waited(&self, started: Instant) {

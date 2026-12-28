@@ -16,9 +16,10 @@ use serde_json::{json, Map, Value};
 use crate::{log, machine};
 use crate::align::align_sources;
 use crate::carry_out::Granted;
-use crate::command::{config_jobs, requested_jobs, Judged};
+use crate::command::{config_jobs, is_quiet, requested_jobs, Judged};
+use crate::command_text::command_text;
 use crate::entry::{hand_over, Kit, EXIT_NOT_STARTED, EXIT_QUEUED, EXIT_REFUSED};
-use crate::log::{command_text, BuildLog};
+use crate::log::BuildLog;
 use crate::machine::{now_ms, Machine};
 use crate::priority::Level;
 use crate::queue::{acquire, Request, Waiting};
@@ -27,7 +28,7 @@ use crate::round::Round;
 use crate::share::Share;
 use crate::storage::Storage;
 use crate::waiting::{clear_waiting, gave_up, mark_waiting, not_built, note_give_up};
-use crate::window_gate::START_WAIT_MS;
+use crate::window_gate::{wait_for_admitted, START_WAIT_MS};
 
 const DEFAULT_MAX_WAIT_S: i64 = 280;
 const WRITER_ENV: &str = "CLAUDE_KIT_BUILD_WRITER";
@@ -149,7 +150,8 @@ pub fn run_gated(build: &Build) -> i32 {
         eprintln!("[build-budget] cargo asked for {asked} cores; sized to {wanted} for {} crates in a warm target folder", scope.crates);
     }
     let mut meta = meta_of(build, &scope, &target_dir);
-    let share = Share::of(args, &judged.sub, cwd, &target_dir, env).filter(|_| shares(env, &machine));
+    // A quiet cargo does not say when it has read the sources.
+    let share = Share::of(args, &judged.sub, cwd, &target_dir, env).filter(|_| shares(env, &machine) && !is_quiet(args, cwd, env));
     if let Some(share) = &share {
         share.mark(&mut meta);
     }
@@ -181,27 +183,33 @@ pub fn run_gated(build: &Build) -> i32 {
         eprintln!("[build-budget] cargo asked for {wanted} cores, running on {}", slot.granted);
     }
     let level = if machine.limits().game { Level::Lowest } else { Level::BelowNormal };
-    let mut more = BuildLog::of_grant(&outcome, waiting_starts, slot.granted, slot.taken_ms);
+    let (cores, closed_ms) = (slot.granted, slot.taken_ms);
     let round = outcome.round.take();
     let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default() };
     let mut drive_full = false;
+    let mut more;
     if granted.round.is_none() {
         // A round that cannot be written leaves each build to compile alone.
         let opened = share.as_ref().and_then(|share| Round::open(&machine, &outcome.ticket, share, &meta).ok().flatten());
         let (round, call) = opened.unzip();
         granted.round = round;
-        note_round(&mut more, granted.round.as_ref());
+        // The round's builds that follow find its sources closed since.
+        let scope = granted.round.as_ref().map_or(&scope.scope, |round| &round.scope);
+        wait_for_admitted(scope, machine.place(), &mut outcome);
         let folder = if target_dir.is_empty() { jspath::join(Style::native(), &[cwd, "target"]) } else { target_dir.clone() };
         // A tree that cannot be aligned builds as cargo sees it. A member's was aligned for its round.
         let _ = align_sources(cwd, &folder, env);
+        more = BuildLog::of_grant(&outcome, waiting_starts, cores, closed_ms);
+        note_round(&mut more, granted.round.as_ref());
         drive_full = call.flatten().is_some_and(|call| !granted.compile_round(&call));
     } else {
+        more = BuildLog::of_grant(&outcome, waiting_starts, cores, closed_ms);
         note_round(&mut more, granted.round.as_ref());
     }
     let exit = if drive_full { EXIT_NOT_STARTED } else { granted.run_own() };
     // A member finds everything compiled, unless its sources changed after all.
-    if granted.round.as_ref().is_some_and(|round| !round.leads) {
-        more["compiled_again"] = granted.seen.crates.as_ref().map(|crates| !crates.is_empty()).into();
+    if let Some(crates) = granted.seen.crates.as_ref().filter(|_| granted.round.as_ref().is_some_and(|round| !round.leads)) {
+        more["compiled_again"] = (!crates.is_empty()).into();
     }
     log.end(more, &granted.seen, exit);
     exit

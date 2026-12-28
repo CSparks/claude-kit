@@ -1,6 +1,5 @@
 //! A short window in which one writer's refused or released edit goes ahead of the next build start
-//! (scripts/broker/write-window.mjs). The wait a build start does on it belongs to the build runner, which stays
-//! JavaScript. Windows live as `<hash>.json` under the build-slot directory's `windows/`.
+//! (scripts/broker/write-window.mjs). The wait a build start does on it belongs to the build runner. Windows live as `<hash>.json` under the build-slot directory's `windows/`.
 
 use std::io;
 
@@ -41,11 +40,13 @@ pub struct Place<'a> {
     pub env: &'a Env,
 }
 
-fn windows_dir(at: Place) -> String {
-    jspath::join(Style::native(), &[&slot_dir(at.env), "windows"])
+const FOLDER: &str = "windows";
+
+fn dir_of(folder: &str, at: Place) -> String {
+    jspath::join(Style::native(), &[&slot_dir(at.env), folder])
 }
 
-fn normalized(file: &str, at: Place) -> String {
+pub(super) fn normalized(file: &str, at: Place) -> String {
     jspath::resolve(Style::native(), at.cwd, &[&to_path(file, at.env)]).replace('\\', "/")
 }
 
@@ -53,9 +54,14 @@ fn file_key(file: &str, at: Place) -> String {
     normalized(file, at).to_lowercase()
 }
 
-fn path_of(file: &str, writer: &str, at: Place) -> String {
+/// The record of `writer`'s edit of `file` in one folder of the slot folder.
+pub(super) fn record_path(folder: &str, file: &str, writer: &str, at: Place) -> String {
     let hash = hash_of(format!("{}|{writer}", file_key(file, at)).as_bytes());
-    jspath::join(Style::native(), &[&windows_dir(at), &format!("{}.json", &hash[..HASH_CHARS])])
+    jspath::join(Style::native(), &[&dir_of(folder, at), &format!("{}.json", &hash[..HASH_CHARS])])
+}
+
+fn path_of(file: &str, writer: &str, at: Place) -> String {
+    record_path(FOLDER, file, writer, at)
 }
 
 fn text<'a>(window: &'a Value, key: &str) -> &'a str {
@@ -66,9 +72,13 @@ fn number(window: &Value, key: &str) -> f64 {
     js_value::number(window.get(key))
 }
 
-/// The windows still open at `now_ms`; the rest are deleted, except a record still being written.
 fn live_windows(now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
-    let dir = windows_dir(at);
+    live_in(FOLDER, now_ms, at)
+}
+
+/// The records of `folder` whose `until` is after `now_ms`; the rest are deleted, except one still being written.
+pub(super) fn live_in(folder: &str, now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
+    let dir = dir_of(folder, at);
     std::fs::create_dir_all(&dir)?;
     let mut live = Vec::new();
     for name in names_in(&dir)? {
@@ -109,7 +119,7 @@ fn begun(w: &Map<String, Value>) -> Option<f64> {
 /// A window on `file` for `writer`, `seconds` long; the record as written. A live one whose edit has not landed keeps its
 /// `begun`, so a build that asked after the edit's first refusal still waits for it.
 pub fn open_window(file: &str, writer: &str, seconds: u64, kind: &str, now_ms: i64, at: Place) -> io::Result<Map<String, Value>> {
-    std::fs::create_dir_all(windows_dir(at))?;
+    std::fs::create_dir_all(dir_of(FOLDER, at))?;
     let path = path_of(file, writer, at);
     let before = read_rec(&path).filter(|w| number(w, "until") > now_ms as f64);
     let since = before.as_ref().and_then(Value::as_object).and_then(begun).unwrap_or(now_ms as f64);

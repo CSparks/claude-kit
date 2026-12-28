@@ -12,8 +12,8 @@ static COLOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;]*[A-Za
 static TEST_STARTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*Running\s+[^`\s].*\(.+\)\s*$").expect("fixed pattern"));
 static PROGRAM_STARTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*Running `").expect("fixed pattern"));
 static DOC_TESTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*Doc-tests\s+\S").expect("fixed pattern"));
-static CRATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:Compiling|Checking) (\S+) v").expect("fixed pattern"));
-static ERROR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^error(?:\[E[0-9]+\])?: ").expect("fixed pattern"));
+static CRATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:Compiling|Checking) (\S+) v[0-9]").expect("fixed pattern"));
+static ERROR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^error(?:\[(E[0-9]{4})\])?: ").expect("fixed pattern"));
 const PART_BYTES: usize = 8192;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +28,11 @@ pub enum Said {
     Crate(String),
     /// A compile error, or cargo's own.
     Error(String),
+}
+
+/// The compiler's code of an error line, such as `E0308`.
+pub fn error_code(line: &str) -> Option<String> {
+    ERROR.captures(line)?.get(1).map(|code| code.as_str().to_string())
 }
 
 pub fn read_line(line: &str) -> Option<Said> {

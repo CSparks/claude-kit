@@ -1,5 +1,6 @@
 //! Build slots and cargo's own facts: scope, targets, metadata, write windows and submissions.
 
+pub mod admitted_edit;
 pub mod broker_dir;
 pub mod broker_wait_state;
 pub mod build_grant;

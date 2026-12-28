@@ -8,6 +8,7 @@ pub mod align_extract;
 pub mod carry_out;
 pub mod child;
 pub mod command;
+pub mod command_text;
 pub mod copy_runner;
 pub mod entry;
 pub mod fix_turn;

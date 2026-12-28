@@ -10,14 +10,14 @@ use kit_broker::slots::build_slot_store::SLOT_PREFIX;
 use kit_broker::slots::iso_time::iso_string;
 use serde_json::{json, Map, Value};
 
+use crate::command_text::{command_text, cut, without_url_users};
 use crate::machine::now_ms;
 use crate::origin::started_by;
-use crate::output_watch::Said;
+use crate::output_watch::{error_code, Said};
 use crate::queue::Outcome;
 use crate::run::Build;
 use crate::share::Share;
 
-const COMMAND_CHARS: usize = 300;
 const VERSION: u32 = 1;
 
 /// Appends one line; the first that fails is reported.
@@ -29,15 +29,6 @@ fn write(env: &Env, record: Value) {
             eprintln!("[build-log] this build is not in the build log, and goes on: {error}");
         }
     }
-}
-
-fn cut(text: &str) -> String {
-    text.chars().take(COMMAND_CHARS).collect()
-}
-
-/// The cargo command as records and log lines name it: no program path and no folder.
-pub fn command_text(args: &[String]) -> String {
-    cut(&format!("cargo {}", args.join(" ")))
 }
 
 /// A call given to the Node runner.
@@ -62,17 +53,24 @@ pub struct Seen {
     pub crates: Option<Vec<String>>,
     pub error: Option<String>,
     pub drive_full: bool,
+    /// Cargo was told to be quiet, so where its lines end and those of the program it starts begin cannot be seen.
+    pub blind: bool,
 }
 
 impl Seen {
-    /// Notes a line of cargo's own; what comes after the sources were read may be a program's.
+    /// Notes a line of the compiler or of cargo; what comes after the sources were read may be a program's. Of an error that
+    /// cannot be told from a program's only the compiler's code is kept: a cargo that has named no crate may be quiet by a
+    /// setting nobody looked for.
     pub fn note(&mut self, said: &Said) {
         if self.passed.is_some() {
             return;
         }
         match said {
-            Said::Crate(name) => self.crates.get_or_insert_default().push(name.clone()),
-            Said::Error(text) if self.error.is_none() => self.error = Some(cut(text)),
+            Said::Crate(name) if !self.blind => self.crates.get_or_insert_default().push(name.clone()),
+            Said::Error(text) if self.error.is_none() => {
+                let is_cargos = !self.blind && self.crates.as_ref().is_some_and(|crates| !crates.is_empty());
+                self.error = if is_cargos { Some(cut(&without_url_users(text))) } else { error_code(text) };
+            }
             _ => {}
         }
     }
@@ -118,7 +116,7 @@ impl<'a> BuildLog<'a> {
         let by = outcome.waited;
         json!({
             "asked": iso_string(outcome.asked_ms), "waited_ms": by.total(), "programs_started_waiting": starts, "edits_waited_for": outcome.edits,
-            "wait_by": { "folder": by.folder, "edit": by.edit, "cores": by.cores, "memory": by.memory },
+            "wait_by": { "folder": by.folder, "edit": by.edit, "cores": by.cores, "memory": by.memory, "admitted_edit": by.admitted },
         })
     }
 
@@ -142,12 +140,14 @@ impl<'a> BuildLog<'a> {
         more["result"] = result.into();
         more["exit"] = exit.into();
         more["programs_started"] = self.env.starts().into();
-        if exit != 0 && !seen.drive_full {
+        if exit != 0 && !seen.drive_full && !seen.blind {
             more["failed_in"] = if seen.passed.is_some() { "run" } else { "compile" }.into();
         }
         if let Some(at) = seen.compile_start {
             more["compile_start"] = iso_string(at).into();
-            more["compile_end"] = iso_string(seen.passed.unwrap_or(end)).into();
+            if !seen.blind {
+                more["compile_end"] = iso_string(seen.passed.unwrap_or(end)).into();
+            }
         }
         if let Some((at, closed_ms)) = seen.opened {
             more["doors_opened"] = iso_string(at).into();

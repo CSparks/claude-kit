@@ -10,6 +10,7 @@ use kit_shell::shell_segments::to_path;
 use kit_store::tool_writes::writer_session;
 use serde_json::Value;
 
+use super::admitted_edit;
 use super::build_slot_dir::{queue_dir, slot_dir};
 use super::build_slot_store::{alive, live_holds, names_in, read_rec, UNREADABLE};
 use super::cargo_scope_dirs::{held_crates, in_scope, scope_via};
@@ -147,8 +148,8 @@ pub fn describe_hold(hold: &Value, now_ms: i64) -> String {
         |ts| ((now_ms - ts) as f64 / MS_PER_SECOND as f64 + 0.5).floor().max(0.0).to_string(),
     );
     let (pid, cwd, label) = (shown(hold.get("pid")), shown(hold.get("cwd")), shown(hold.get("label")));
-    let skip = cwd.encode_utf16().count() + 2;
-    let command = String::from_utf16_lossy(&label.encode_utf16().skip(skip).collect::<Vec<_>>());
+    // The Node runner's label starts with the folder, the Rust runner's is the command alone.
+    let command = label.strip_prefix(&format!("{cwd}: ")).unwrap_or(&label);
     format!("pid {pid}, {age}s, root {cwd}, {command}")
 }
 
@@ -233,8 +234,24 @@ pub fn note_refused_edit(file: &str, writer: &str, at: HoldContext) {
     let _ = window::open_window(file, writer, window::REFUSED_WINDOW_S, kind::REFUSED, at.now_ms, at.place());
 }
 
-/// The writer's edit of `file` passed: its windows shrink to the gap before the next edit of the batch.
+/// Marks the edit as let through, for a build whose hold comes after the guard's look at the holds: the caller looks once
+/// more after this. A file no build reads gets no mark.
+pub fn mark_admitted(file: &str, writer: &str, at: HoldContext) -> io::Result<()> {
+    if !is_build_input(&at.resolved(file)) {
+        return Ok(());
+    }
+    admitted_edit::mark(file, writer, at.now_ms, at.place())
+}
+
+/// The edit is not on its way to landing.
+pub fn unmark_admitted(file: &str, writer: &str, at: HoldContext) {
+    admitted_edit::unmark(file, writer, at.place());
+}
+
+/// The writer's edit of `file` landed or failed: its mark goes, and its windows shrink to the gap before the next edit of the
+/// batch.
 pub fn note_edit_landed(file: &str, writer: &str, at: HoldContext) -> io::Result<()> {
+    unmark_admitted(file, writer, at);
     window::settle_windows(file, writer, window::EDIT_GAP_S, at.now_ms, at.place())
 }
 

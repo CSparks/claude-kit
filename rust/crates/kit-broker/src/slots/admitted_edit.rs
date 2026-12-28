@@ -1,0 +1,50 @@
+//! The mark of an edit the write guard let through and that has not landed yet. A build holds its cargo back for the marks
+//! in its scope, its own writer's too.
+//!
+//! An edit writes its mark, then reads the build holds; a build writes its hold, then reads the marks. One of the two always
+//! sees the other. An edit that finds a hold drops its mark before it waits, so the two never wait for each other.
+//!
+//! Marks live as `<hash>.json` under the slot folder's `admitted/`, apart from the edit windows, which the runner under
+//! scripts/broker reads. A mark nobody drops lapses after `MARK_S`: an edit refused by a later check never lands.
+
+use std::io;
+
+use serde_json::{json, Value};
+
+use super::build_slot_dir::slot_dir;
+use super::cargo_scope_dirs::in_scope;
+use super::iso_time::iso_string;
+use super::queue_order::text;
+use super::slot_write::{discard, write_record};
+use super::write_window::{live_in, normalized, record_path, Place};
+
+pub const MARK_S: i64 = 15;
+pub const ADMITTED: &str = "admitted";
+const FOLDER: &str = "admitted";
+
+/// Marks `writer`'s edit of `file` as let through at `now_ms`.
+pub fn mark(file: &str, writer: &str, now_ms: i64, at: Place) -> io::Result<()> {
+    let path = record_path(FOLDER, file, writer, at);
+    let record = json!({
+        "file": normalized(file, at), "writer": writer, "kind": ADMITTED, "ts": iso_string(now_ms), "begun": now_ms, "until": now_ms + MARK_S * 1000,
+    });
+    let dir = slot_dir(at.env);
+    // The folder is there from the first edit on.
+    write_record(&dir, &path, &record).or_else(|_| {
+        std::fs::create_dir_all(kit_base::jspath::dirname(kit_base::jspath::Style::native(), &path))?;
+        write_record(&dir, &path, &record)
+    })
+}
+
+/// The edit landed, was refused, or waits.
+pub fn unmark(file: &str, writer: &str, at: Place) {
+    let path = record_path(FOLDER, file, writer, at);
+    if std::path::Path::new(&path).exists() {
+        discard(&path);
+    }
+}
+
+/// The marks in `scope` that stand at `now_ms`.
+pub fn marks_in(scope: &[&str], now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
+    Ok(live_in(FOLDER, now_ms, at)?.into_iter().filter(|mark| in_scope(text(mark, "file"), scope)).collect())
+}
