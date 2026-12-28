@@ -1628,6 +1628,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-build"
+version = "0.1.0"
+dependencies = [
+ "hook-file-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "kit-cache-watch"
 version = "0.1.0"
 dependencies = [
