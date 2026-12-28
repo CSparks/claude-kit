@@ -27,5 +27,9 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Cut-off confirmed from the hook times: of 238 '(filing tickets)' rows 52 ended at 5000-5100 ms and 13 more at 5100-5300 ms (FILE_LIMIT_MS 5000; kit_base::runner stops the program and the output is empty), and KIT-T2386, the open ticket of the 17:37Z shape, got no 'seen again' line. Trace half landed in 4483b828: each ticket is kept under <CLAUDE_HOME>/claude-kit-unfiled until the filer comes through it, and the next filing takes it along (check_fault/unfiled.rs). No timer: it waits for the next fault. NOT fixed, the speed half, in scripts outside that change: filing a shape already open takes about 285 ms and a new one 815-885 ms against a copy of the store (bare node 43 ms; CPU 65 percent before, 41 after), so load takes it past 5 s. Code read, split not profiled: scripts/kit-bug.mjs imports the whole t CLI and openKitBugFor reads every ticket; a new ticket also reads every store file twice more (scripts/id-utils.mjs maxStoreNum for reserveNextId, then idExists in scripts/t.mjs scaffoldNew). scripts/t.mjs had another session's uncommitted edits. A completed filer that answers an empty id (fileKitBug swallows its errors) is still lost. The excess notice still says 'file a kit bug with this text' for a filing that now waits (rust/crates/hook-service/src/excess.rs:351), which can duplicate a ticket.
+
 ## History
 - [2026-12-28 17:49] (created) bug — Hook excess and check-fault tickets are lost when the filer passes its 5 s limit: the filer (node hooks/lib/check-fault-file.mjs,…
+- [2026-12-28 18:07] (landed) 4483b828 A fault filing that is cut off is filed by the next one (implements KIT-T2511)
