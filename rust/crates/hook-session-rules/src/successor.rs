@@ -43,7 +43,7 @@ pub fn is_closed(status: &str) -> bool {
 /// The live ticket as the database holds it, with its file's path, asked once an event. A store that does not exist holds
 /// none.
 fn live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, String)>, String> {
-    env.once("live-ticket", &format!("{root}\0{id}"), |env| find_live_ticket(env, root, id))
+    env.once("live-ticket", &format!("{root}\0{id}"), |env| env.timed("any.ticket", || find_live_ticket(env, root, id)))
 }
 
 fn find_live_ticket(env: &Env, root: &str, id: &str) -> Result<Option<(Item, String)>, String> {

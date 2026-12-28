@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use hook_core::runs::{Did, FILING, SHARED_FACTS, WHOLE_EVENT};
@@ -26,6 +27,8 @@ const ID_SHOWN: usize = 8;
 pub struct Times {
     file: String,
     held: Mutex<Vec<String>>,
+    /// A line has been recorded since the process began.
+    recorded: AtomicBool,
 }
 
 fn older(file: &str) -> String {
@@ -34,17 +37,24 @@ fn older(file: &str) -> String {
 
 impl Times {
     pub fn new(file: String) -> Times {
-        Times { file, held: Mutex::default() }
+        Times { file, held: Mutex::default(), recorded: AtomicBool::new(false) }
     }
 
-    /// `programs` are those a slow event started; a line without any has no such field.
-    pub fn add(&self, at_ms: i64, event: Event, caller: &Caller, runs: &[Run], programs: &[String]) {
+    /// `programs` are those a slow event started and `parts` what its checks timed; a line without any has no such field.
+    /// The first line a process records is marked `first`: it paid for everything the later ones find kept.
+    pub fn add(&self, at_ms: i64, event: Event, caller: &Caller, runs: &[Run], programs: &[String], parts: &[(&str, f64)]) {
         let hundredths = |ms: f64| (ms * 100.0).round() / 100.0;
         let runs: Vec<Value> =
             runs.iter().map(|run| json!([run.hook, hundredths(run.ms), run.starts, run.did.name(), run.is_over()])).collect();
         let mut line = json!({ "at": at_ms, "event": event.name(), "tool": caller.tool, "session": caller.session, "agent": caller.agent, "runs": runs });
         if !programs.is_empty() {
             line["programs"] = json!(programs);
+        }
+        if !parts.is_empty() {
+            line["parts"] = Value::Object(parts.iter().map(|(name, ms)| ((*name).to_string(), json!(hundredths(*ms)))).collect());
+        }
+        if !self.recorded.swap(true, Ordering::Relaxed) {
+            line["first"] = json!(true);
         }
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.push(jstext::to_json(&line));
@@ -58,6 +68,7 @@ impl Times {
     /// Drops what is held: the events of a self-check are nobody's.
     pub fn forget(&self) {
         self.held.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.recorded.store(false, Ordering::Relaxed);
     }
 
     /// Appends what is held. Times that cannot be written are lost: no hook waits for them.
@@ -191,11 +202,14 @@ mod tests {
         for i in 0..10 {
             let slow = run("slow-one", 10.0 * f64::from(i + 1), 1, if i < 2 { Did::Refused } else { Did::Nothing });
             let who = caller(if i == 0 { "" } else { "a1" });
-            times.add(START + i64::from(i), Event::PreToolUse, &who, &[run("quick-one", 0.5, 0, Did::Nothing), slow, run(WHOLE_EVENT, 101.0, 1, Did::Nothing)], &["90 ms: git log".to_string()]);
+            times.add(START + i64::from(i), Event::PreToolUse, &who, &[run("quick-one", 0.5, 0, Did::Nothing), slow, run(WHOLE_EVENT, 101.0, 1, Did::Nothing)], &["90 ms: git log".to_string()], &[("handbacks", 12.3456)]);
         }
         assert!(!fs::exists(&file).unwrap(), "nothing is written per event");
         times.flush();
-        assert!(fs::read_to_string(&file).unwrap().lines().all(|line| line.contains(r#""programs":["90 ms: git log"]"#)));
+        let written = fs::read_to_string(&file).unwrap();
+        assert!(written.lines().all(|line| line.contains(r#""programs":["90 ms: git log"]"#) && line.contains(r#""parts":{"handbacks":12.35}"#)));
+        let first: Vec<bool> = written.lines().map(|line| line.contains(r#""first":true"#)).collect();
+        assert!(first[0] && !first[1..].contains(&true), "only the process's first line is marked");
         fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(b"{\"at\":18").unwrap();
         let text = printed(&file);
         let rows: Vec<Vec<&str>> = text.lines().skip(2).map(|line| line.split_whitespace().collect()).collect();
@@ -209,7 +223,7 @@ mod tests {
         let dir = TempDir::new("times");
         let file = dir.path("times.jsonl");
         let times = Times::new(file.clone());
-        let one = || times.add(START, Event::Stop, &caller(""), &[run("flush", 1.0, 0, Did::Nothing)], &[]);
+        let one = || times.add(START, Event::Stop, &caller(""), &[run("flush", 1.0, 0, Did::Nothing)], &[], &[]);
         (0..BATCH).for_each(|_| one());
         assert_eq!(fs::read_to_string(&file).unwrap().lines().count(), BATCH);
         fs::OpenOptions::new().write(true).open(&file).unwrap().set_len(MOST_BYTES).unwrap();

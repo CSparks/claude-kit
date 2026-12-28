@@ -46,7 +46,7 @@ pub fn failed(why: Option<String>) {
 
 /// Has the event wait, once, before its first query. When changes are still waiting after that, [`read_behind`] says so.
 pub(super) fn settle(env: &Env) -> Result<(), Unavailable> {
-    if !env.once("cache-wait", "", |_| wait()).map_err(Unavailable)? {
+    if !env.timed("any.store-wait", || env.once("cache-wait", "", |_| wait())).map_err(Unavailable)? {
         behind(env).store(true, Ordering::Relaxed);
     }
     Ok(())

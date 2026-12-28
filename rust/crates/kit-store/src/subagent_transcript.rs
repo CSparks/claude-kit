@@ -29,6 +29,8 @@ pub struct ClaudeDirs {
     transcripts: Arc<OnceLock<HashMap<String, Vec<String>>>>,
     /// The output folders with their links followed, shared the same way.
     roots: Arc<OnceLock<Roots>>,
+    /// The environment the listing's time is told to.
+    env: Env,
 }
 
 pub fn claude_home(env: &Env) -> ClaudeDirs {
@@ -44,7 +46,7 @@ pub fn claude_home(env: &Env) -> ClaudeDirs {
     let transcripts = env.once("agent-transcripts", &home, |_| Arc::default());
     let config = env.non_empty("CLAUDE_CONFIG_DIR").map(str::to_string);
     let roots = env.once("agent-roots", &format!("{home}\0{config:?}\0{temps:?}"), |_| Arc::default());
-    ClaudeDirs { home, config, temps, transcripts, roots }
+    ClaudeDirs { home, config, temps, transcripts, roots, env: env.clone() }
 }
 
 impl ClaudeDirs {
@@ -142,7 +144,7 @@ fn file_key(name: &str) -> String {
 }
 
 fn subagent_files(id: &str, dirs: &ClaudeDirs) -> Vec<String> {
-    dirs.transcripts.get_or_init(|| all_transcripts(&dirs.home)).get(&file_key(&transcript_name(id))).cloned().unwrap_or_default()
+    dirs.transcripts.get_or_init(|| dirs.env.timed("any.walk", || all_transcripts(&dirs.home))).get(&file_key(&transcript_name(id))).cloned().unwrap_or_default()
 }
 
 fn mtime(path: &str) -> Option<f64> {

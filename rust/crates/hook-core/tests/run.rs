@@ -99,6 +99,19 @@ fn an_event_with_a_hook_or_a_rider_that_has_no_port_is_not_answered() {
 }
 
 #[test]
+fn the_parts_a_check_times_come_back_with_the_answer() {
+    static GATE: Fake = fake("workflow-gate", |call| {
+        call.env.timed("walk", || ());
+        call.env.timed("walk", || ());
+        Ok(Answer::pass())
+    });
+    let home = Home::new();
+    let answered = runner(&[&GATE]).answer(&home.call(workflow()).build()).unwrap();
+    let names: Vec<&str> = answered.parts.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, ["walk"], "one part, the two times added");
+}
+
+#[test]
 fn the_main_thread_hears_once_what_was_found_since_its_start() {
     const FACT: Kind = Kind { name: "run-test", stale_after_ms: 1_000, limit_ms: 1_000 };
     static GATE: Fake = fake("workflow-gate", |_| Ok(Answer::pass()));

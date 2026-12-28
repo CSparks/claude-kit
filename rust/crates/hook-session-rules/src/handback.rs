@@ -229,15 +229,15 @@ impl Pass<'_> {
         let env = self.options.host.env;
         if let Some(finished) = &job.finished {
             let unread = ABNORMAL.contains(&field(row, "status")) || jstext::cmp_utf16(&finished.ts, &retired_at(row)).is_gt();
-            if !unread || seen_by_agent(&self.dir, &Value::Object(row.clone()), &job.as_value(), jobs, env) {
+            if !unread || env.timed("handbacks.seen", || seen_by_agent(&self.dir, &Value::Object(row.clone()), &job.as_value(), jobs, env)) {
                 return Ok(None);
             }
-            if finished.verdict == LANDED && self.options.auto_ack && landed_on_main(self.root, ticket.unwrap_or(""), finished.landed.as_deref().unwrap_or(""), env)? {
+            if finished.verdict == LANDED && self.options.auto_ack && env.timed("handbacks.landed", || landed_on_main(self.root, ticket.unwrap_or(""), finished.landed.as_deref().unwrap_or(""), env))? {
                 ack_jobs(&self.dir, &[&job.id], AUTO_ACK, self.options.now_ms).map_err(|error| format!("the ack of {}: {error}", job.id))?;
                 return Ok(None);
             }
             // Reopening needs a transcript SendMessage can reach.
-            let step = if resumable(row, self.options.session_id, env) && waste_flag(row, env, self.options.collapse).is_empty() {
+            let step = if env.timed("handbacks.resumable", || resumable(row, self.options.session_id, env) && waste_flag(row, env, self.options.collapse).is_empty()) {
                 "reopen"
             } else if finished.verdict == LANDED && finished.landed.as_deref().is_some_and(|l| !l.is_empty()) {
                 "ack"
@@ -318,7 +318,7 @@ impl Pass<'_> {
     fn still_working(&self, row: &Row) -> bool {
         let (env, now_ms) = (self.options.host.env, self.options.now_ms);
         let value = Value::Object(row.clone());
-        (field(row, "status") == "stale" && is_live(&value, now_ms, &claude_home(env))) || resumed_and_live(&value, now_ms, env)
+        env.timed("handbacks.live", || (field(row, "status") == "stale" && is_live(&value, now_ms, &claude_home(env))) || resumed_and_live(&value, now_ms, env))
     }
 
     /// An agent still working owes nothing. Asking costs file lookups, so it is asked only of a row with a run to
@@ -336,7 +336,7 @@ impl Pass<'_> {
             found.extend(self.job_item(row, job, &values)?);
         }
         if found.is_empty() && !waiting {
-            found = self.work_items(row)?;
+            found = self.options.host.env.timed("handbacks.tickets", || self.work_items(row))?;
         }
         if !unjudged && !found.is_empty() && self.still_working(row) {
             return Ok(Vec::new());
@@ -377,15 +377,16 @@ fn live_tickets(pass: &Pass) -> HashSet<String> {
 
 pub fn reconcile_handbacks(root: &str, rows: &[Row], options: &Options) -> Result<Vec<Item>, String> {
     let dir = broker_dir(root);
-    let ledger = read_submissions(&dir);
+    let env = options.host.env;
+    let (ledger, queued, finished, acks) = env.timed("handbacks.reads", || (read_submissions(&dir), lanes(&dir), read_finished(&dir), read_acks(&dir)));
     let by_job = ledger.iter().filter_map(|s| Some((member(s, "id")?, member(s, "agent").unwrap_or_default()))).collect();
     let mut pass = Pass {
         root,
         rows,
         options,
-        lanes: lanes(&dir),
-        finished: read_finished(&dir),
-        acks: read_acks(&dir),
+        lanes: queued,
+        finished,
+        acks,
         ledger,
         by_job,
         live_tickets: HashSet::new(),
@@ -399,7 +400,7 @@ pub fn reconcile_handbacks(root: &str, rows: &[Row], options: &Options) -> Resul
     let claims = pass.untagged_claims();
     let mut items = Vec::new();
     for row in rows {
-        if !ENDED.contains(&field(row, "status")) || !recent(row, options.now_ms) || !owning(root, row, options.host) {
+        if !ENDED.contains(&field(row, "status")) || !recent(row, options.now_ms) || !env.timed("handbacks.owning", || owning(root, row, options.host)) {
             continue;
         }
         items.extend(pass.row_items(row, claims.get(field(row, "id")).map_or(&[], Vec::as_slice))?);

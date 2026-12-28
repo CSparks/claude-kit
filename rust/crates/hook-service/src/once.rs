@@ -97,7 +97,7 @@ fn call_of(payload: Payload, request: &Value, root: &str, env: &Env) -> Call {
 fn count(call: &Call, why: &str, place: &Place, host: &Host) {
     let caller = Caller { session: call.payload.session_id().to_string(), agent: call.agent(), tool: call.payload.tool_name().to_string() };
     let one = Fallback { at_ms: call.clock.now_ms, event: call.event(), caller };
-    host.meter.times.add(one.at_ms, one.event, &one.caller, &[run()], &[]);
+    host.meter.times.add(one.at_ms, one.event, &one.caller, &[run()], &[], &[]);
     host.meter.times.flush();
     let file = place.fallbacks();
     let _ = append(&file, &one.line(why));

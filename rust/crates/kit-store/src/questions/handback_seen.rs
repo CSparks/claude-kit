@@ -40,7 +40,7 @@ pub fn resumed_and_live(row: &Value, now_ms: i64, env: &Env) -> bool {
 /// The run's record, read once an event: each run of an agent is weighed against every other one.
 fn run_record(dir: &str, id: &str, env: &Env) -> Option<Arc<Value>> {
     let path = jspath::join(Style::native(), &[dir, "runs", &format!("{id}.json")]);
-    env.once("run-record", &path, |_| serde_json::from_str(&String::from_utf8_lossy(&fs::read(&path).ok()?)).ok().map(Arc::new))
+    env.once("run-record", &path, |_| env.timed("any.records",|| serde_json::from_str(&String::from_utf8_lossy(&fs::read(&path).ok()?)).ok().map(Arc::new)))
 }
 
 fn started_at(dir: &str, job: &Value, env: &Env) -> String {
@@ -96,11 +96,15 @@ fn named_after(path: &str, needles: &[&str], since: &str, env: &Env) -> bool {
     if let Some((_, found)) = held.filter(|(searched, _)| *searched == stat) {
         return found;
     }
-    let Some(text) = whole_text(path, env) else { return false };
-    let found = text.split('\n').any(|line| {
-        needles.iter().any(|needle| names(line, needle))
-            && serde_json::from_str::<Value>(line).is_ok_and(|entry| after(&text_or_empty(entry.get("timestamp")), since))
-    });
+    let search = || {
+        let text = whole_text(path, env)?;
+        let found = text.split('\n').any(|line| {
+            needles.iter().any(|needle| names(line, needle))
+                && serde_json::from_str::<Value>(line).is_ok_and(|entry| after(&text_or_empty(entry.get("timestamp")), since))
+        });
+        Some((text, found))
+    };
+    let Some((text, found)) = env.timed("any.search", search) else { return false };
     // A text read earlier in the event may be of a shorter file than the one just measured.
     if text.len() as u64 == stat.1 {
         let mut answers = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);

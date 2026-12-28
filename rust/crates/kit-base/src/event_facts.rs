@@ -2,7 +2,7 @@
 //! takes the environment shares its answer without knowing of the event.
 
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
@@ -20,6 +20,8 @@ pub(crate) struct EventFacts {
     pub(crate) starts: Arc<AtomicU32>,
     /// Every program the event's checks started, with what it took.
     programs: Mutex<Vec<String>>,
+    /// Milliseconds spent in each named part of a check, summed over the event.
+    parts: Mutex<BTreeMap<&'static str, f64>>,
 }
 
 /// Words of a program's command line that tell which question it was asked.
@@ -28,7 +30,7 @@ const WORD_CHARS: usize = 48;
 
 impl EventFacts {
     pub(crate) fn new() -> EventFacts {
-        EventFacts { began: Instant::now(), kept: Mutex::default(), starts: Arc::default(), programs: Mutex::default() }
+        EventFacts { began: Instant::now(), kept: Mutex::default(), starts: Arc::default(), programs: Mutex::default(), parts: Mutex::default() }
     }
 
     fn slot<T: Send + Sync + 'static>(&self, kind: &'static str, key: &str) -> Option<Arc<OnceLock<T>>> {
@@ -50,6 +52,22 @@ impl Env {
     /// The programs the event's checks started so far, each as `<took> ms: <first words of its command line>`.
     pub fn programs(&self) -> Vec<String> {
         self.facts().map_or_else(Vec::new, |facts| facts.programs.lock().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+
+    /// Does `work` and adds the time it took to the event's part `name`. A part named `whole.inner` lies inside `whole`,
+    /// and `any.inner` inside whichever part asked, so neither is added to the others.
+    pub fn timed<T>(&self, name: &'static str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let answer = work();
+        if let Some(facts) = self.facts() {
+            *facts.parts.lock().unwrap_or_else(PoisonError::into_inner).entry(name).or_default() += started.elapsed().as_secs_f64() * 1000.0;
+        }
+        answer
+    }
+
+    /// The parts the event's checks timed, by name.
+    pub fn parts(&self) -> Vec<(&'static str, f64)> {
+        self.facts().map_or_else(Vec::new, |facts| facts.parts.lock().unwrap_or_else(PoisonError::into_inner).iter().map(|(name, ms)| (*name, *ms)).collect())
     }
 
     /// `make`'s answer, worked out once per event for each `kind` and `key`; a check that asks meanwhile waits for it.

@@ -63,6 +63,8 @@ pub struct Answered {
     pub failures: Vec<Failure>,
     /// The programs a slow event started (`Env::programs`); empty for any other.
     pub programs: Vec<String>,
+    /// What the parts the checks timed took (`Env::parts`).
+    pub parts: Vec<(&'static str, f64)>,
 }
 
 /// An event that took this long tells which programs it started.
@@ -204,7 +206,7 @@ impl Runner {
             runs.push(of_event(WHOLE_EVENT, ms_since(started), starts));
         }
         let programs = if ms_since(started) >= SLOW_EVENT_MS { call.env.programs() } else { Vec::new() };
-        Ok(Answered { outcome, runs, failures, programs })
+        Ok(Answered { outcome, runs, failures, programs, parts: call.env.parts() })
     }
 
     /// The outcomes in the order of the checks, `None` when settling one failed. A check that left its call open, which

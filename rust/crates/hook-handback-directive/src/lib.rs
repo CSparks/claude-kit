@@ -31,12 +31,16 @@ impl Check for HandbackDirective {
             return Ok(Answer::pass());
         }
         let root = call.root();
-        let mut rows = read_agents(&root, AGENT_ROSTER_TAIL, None);
-        // Reconciling writes a verdict on each agent that died without a stop; only the written row has its end time.
-        let in_flight = !partition_agents(rows.clone(), call.clock.now_ms).in_flight.is_empty();
-        if in_flight && read_reconciled(&root, call.clock, &call.env, &call.kit_root) != rows {
-            rows = read_agents(&root, AGENT_ROSTER_TAIL, None);
-        }
+        let rows = call.env.timed("roster", || {
+            let rows = read_agents(&root, AGENT_ROSTER_TAIL, None);
+            // Reconciling writes a verdict on each agent that died without a stop; only the written row has its end time.
+            let in_flight = !partition_agents(rows.clone(), call.clock.now_ms).in_flight.is_empty();
+            if in_flight && read_reconciled(&root, call.clock, &call.env, &call.kit_root) != rows {
+                read_agents(&root, AGENT_ROSTER_TAIL, None)
+            } else {
+                rows
+            }
+        });
         let collapse = |lines: &[&str]| collapse_repeats(lines, MIN_RUN);
         let options = Options {
             host: Host { env: &call.env, kit_root: &call.kit_root },
@@ -46,13 +50,13 @@ impl Check for HandbackDirective {
             collapse: &collapse,
             ladder: None,
         };
-        let mut items = reconcile_handbacks(&root, &rows, &options)?;
+        let mut items = call.env.timed("handbacks", || reconcile_handbacks(&root, &rows, &options))?;
         items.retain(|item| !call.excluded(CHECK_ID, item.ticket.as_deref().or(item.job.as_deref()).unwrap_or("")));
         if items.is_empty() {
             return Ok(Answer::pass());
         }
         let finding = items.iter().map(|i| format!("{}:{}", i.key, i.step)).collect::<Vec<_>>().join(",");
-        if !first_sighting(&format!("handback-prompt-{}", session(call)), &finding, &call.env) {
+        if !call.env.timed("say", || first_sighting(&format!("handback-prompt-{}", session(call)), &finding, &call.env)) {
             return Ok(Answer::pass());
         }
         let facts: Vec<String> = items.iter().map(|i| format!("  {}", i.text)).collect();

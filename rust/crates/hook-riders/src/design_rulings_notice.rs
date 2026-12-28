@@ -96,7 +96,7 @@ impl Check for DesignRulingsNotice {
         let mut before = None;
         for message in said {
             let before = before.get_or_insert_with(|| transcript.as_ref().map(earlier).unwrap_or_default());
-            let rulings = design_rulings(&root, &message.text, before, &call.env, &call.kit_root)?;
+            let rulings = call.env.timed("rulings", || design_rulings(&root, &message.text, before, &call.env, &call.kit_root))?;
             let ids: Vec<&str> = rulings.iter().map(|r| r.id.as_str()).collect();
             let listed = format!("{} {}", ids.join(" "), call.clock.now_ms / LISTED_AGAIN_MS);
             if !rulings.is_empty() && first_sighting(&format!("{CHECK_ID}-{}", session(call)), &listed, &call.env) {
