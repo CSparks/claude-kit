@@ -31,6 +31,8 @@ first seen in GrooveGrid. Filed automatically (KIT-T286): every kit bug is a tic
 ## Notes
 Tests: scripts/decision-rejected-answer.test.mjs 5 passed, scripts/t-decide.test.mjs 14 passed, cargo test -p hook-question-brief-audit 6 passed. Replay: 8 of 620 real questionnaire answers match, all of them rejecting; 3 of 2143 recorded decisions quote one (GG-D123, GG-D187, RDG-D206). Limits: a draft that leaves the rejecting words out passes t decide, so the hook's note right after the answer covers that case; the hook reads tool_response.answers, whose shape was taken from the transcript's toolUseResult, not from a captured live event. The pinned re-record approval is KIT-T2520, not built.
 
+t revise --file and t edit --section Body carry the same check: decision-rejected-answer 7 passed, t-edit 16, decision-support 7 passed.
+
 ## History
 - [2026-12-28 22:25] (created) bug — A muddled questionnaire answer was built as default-on sound behaviour and pinned sounds were re-recorded: Chris answered 26 Dec 'Neither…
 - [2026-12-28 22:34] (comment) criterion added: t decide refuses a decision that quotes an answer rejecting its question, unless the answer to the re-asked question or what stays open is in the draft (scripts/decision-rejected-answer.test.mjs)

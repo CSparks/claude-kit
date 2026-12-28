@@ -2,13 +2,15 @@
 // text of a file (KIT-T725, KIT-D120). `Body` is everything between the frontmatter and `## History`: the one section a
 // decision, question or note has, and the whole text of a reformat (md-apply.mjs, KIT-D188). Every other section and the
 // frontmatter stay byte for byte; a History `(edit)` line records the change. The write is a single file write, so a
-// failed read or a missing section leaves the item untouched.
+// failed read or a missing section leaves the item untouched. A decision body that brings in an answer rejecting its question is
+// refused (decision-rejected-answer.mjs); a reformat of a body that already quotes one is not.
 //
 //   editSection(root, id, section, text)    -> { id, section, path }
 //   editSectionIn(aiDir, id, section, text) -> the same, for a store whose .ai folder is not <root>/.ai
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { rejectedAnswerProblem } from './decision-rejected-answer.mjs';
 import { fileForId } from './id-utils.mjs';
 import { splitFrontmatter } from './frontmatter.mjs';
 import { appendUnderSection, replaceSection, splitHistory, stamp } from './md-body.mjs';
@@ -16,6 +18,7 @@ import { appendUnderSection, replaceSection, splitHistory, stamp } from './md-bo
 export const EDITABLE_SECTIONS = ['Description', 'Plan', 'Notes', 'Body'];
 const BODY = 'Body';
 const DEFAULT_LEAD = '\n\n';
+const DECISION_ID = /-D\d+$/;
 
 function replaceBody(rest, text) {
   const { tail } = splitHistory(rest);
@@ -34,6 +37,8 @@ export function editSectionIn(aiDir, id, section, text) {
   const path = join(aiDir, rel);
   const parts = splitFrontmatter(readFileSync(path, 'utf8'));
   if (!parts) throw new Error(`t edit: ${id} has no frontmatter block`);
+  const rejected = heading === BODY && DECISION_ID.test(id) && !rejectedAnswerProblem(parts.rest) && rejectedAnswerProblem(text);
+  if (rejected) throw new Error(`t edit: ${rejected}`);
   const replaced = heading === BODY ? replaceBody(parts.rest, text) : replaceSection(parts.rest, heading, text);
   if (replaced === null) throw new Error(`t edit: ${id} has no ## ${heading} section to replace`);
   const body = appendUnderSection(replaced, 'History', `- [${stamp()}] (edit) ${heading} replaced`);

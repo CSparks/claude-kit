@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rejectionIn } from '../hooks/lib/answer-rejections.mjs';
 import { recordDecision } from './t-decide.mjs';
+import { editSection } from './t-edit.mjs';
+import { reviseDecision } from './t-revise.mjs';
 
 const cases = JSON.parse(readFileSync(new URL('../hooks/answer-rejections-cases.json', import.meta.url), 'utf8'));
 const [MUDDLED] = cases.rejects;
@@ -45,6 +47,27 @@ try {
   ok('the answer to the question asked again, or a note of what stays open, records it', () => {
     assert.ok(recordDecision(root, draft(maintainer(MUDDLED), '\n[re-asked: "Off unless the genre asks for it."]\n')).id);
     assert.ok(recordDecision(root, draft(maintainer(MUDDLED), '\n[not-ruled: which songs strum]\n')).id);
+  });
+
+  ok('a revision that brings the muddled answer in is refused; one that changes no body is not judged', () => {
+    const { id, path } = recordDecision(root, draft('"Use it wherever it makes sense."'));
+    const before = readFileSync(path, 'utf8');
+    const body = (extra = '') => draft(maintainer(MUDDLED), extra);
+    assert.throws(() => reviseDecision(root, id, { draftText: body() }), /rejects its question/);
+    assert.equal(readFileSync(path, 'utf8'), before);
+    reviseDecision(root, id, { draftText: body('\n[re-asked: "Off unless the genre asks for it."]\n') });
+    writeFileSync(path, readFileSync(path, 'utf8').replace(/\[re-asked:.*\]/, ''));
+    assert.deepEqual(reviseDecision(root, id, { status: 'superseded' }).changed, ['status']);
+  });
+
+  ok('an edit that brings the muddled answer in is refused; a reformat of a body that already quotes it is not', () => {
+    const { id, path } = recordDecision(root, draft('"Use it on the pads wherever it makes sense."'));
+    const body = `**Maintainer:** ${maintainer(MUDDLED)}\n\n**Decision:** x.\n\n**Why:** y.`;
+    const before = readFileSync(path, 'utf8');
+    assert.throws(() => editSection(root, id, 'Body', body), /rejects its question/);
+    assert.equal(readFileSync(path, 'utf8'), before);
+    writeFileSync(path, `---\nid: ${id}\ntitle: old\n---\n\n${body}\n`);
+    assert.equal(editSection(root, id, 'Body', body.replace('**Decision:** x.', '**Decision:**\n\nx.')).id, id);
   });
 
   ok('only his quoted words are judged', () => {

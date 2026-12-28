@@ -16,6 +16,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { field, frontmatterBlock, splitFrontmatter } from './frontmatter.mjs';
 import { findItemFile } from './q-show.mjs';
+import { rejectedAnswerProblem } from './decision-rejected-answer.mjs';
 import { marked, markedDecision, markedTitle, tellMarked, titleProblem } from './decision-support.mjs';
 import { checkedAmends, mergedAmends, withoutSupersedes } from './decision-amends.mjs';
 
@@ -109,6 +110,8 @@ export function reviseDecision(root, id, { status, summary, promoted, ticket, no
   if (fields.title && /[\r\n]/.test(fields.title)) throw new Error('t revise: title is one line');
   if (fields.date && !DATE.test(fields.date)) throw new Error(`t revise: date '${fields.date}' is not YYYY-MM-DD`);
   if (body && !(/\*\*Decision:\*\*/.test(body) && /\*\*Why:\*\*/.test(body))) throw new Error('t revise: a replacement body needs **Decision:** and **Why:** paragraphs');
+  const rejected = rejectedAnswerProblem(body);
+  if (rejected) throw new Error(`t revise: ${rejected}`);
   const written = supportedWording(split, fields, body);
 
   const block = frontmatterBlock(text);
