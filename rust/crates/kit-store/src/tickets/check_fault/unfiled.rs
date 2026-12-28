@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
 use serde_json::Value;
@@ -46,8 +47,11 @@ fn touch(file: &Path) {
 pub(super) fn keep(env: &Env, ticket: &Value) -> Claim {
     let dir = dir(env);
     let (file, waiting) = paths(&dir, &name_of(ticket));
-    let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(&file, jstext::to_json(ticket)));
-    let _ = fs::remove_file(&waiting);
+    // A gate's dry run files nothing, so it keeps nothing either.
+    if !is_gate_dry_run(env) {
+        let _ = fs::create_dir_all(&dir).and_then(|()| fs::write(&file, jstext::to_json(ticket)));
+        let _ = fs::remove_file(&waiting);
+    }
     Claim { ticket: ticket.clone(), file, waiting }
 }
 
@@ -55,6 +59,9 @@ pub(super) fn keep(env: &Env, ticket: &Value) -> Claim {
 pub(super) fn earlier(env: &Env, own: &[Claim]) -> Vec<Claim> {
     let dir = dir(env);
     let Ok(entries) = fs::read_dir(&dir) else { return Vec::new() };
+    if is_gate_dry_run(env) {
+        return Vec::new();
+    }
     let mut waiting: Vec<(SystemTime, PathBuf)> = entries
         .flatten()
         .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
@@ -80,14 +87,15 @@ pub(super) fn earlier(env: &Env, own: &[Claim]) -> Vec<Claim> {
     waiting.into_iter().filter_map(claim).take(TAKEN).collect()
 }
 
-/// The first `filed` claims are done with; the others wait again, the one the filer stopped at behind the rest.
-pub(super) fn settle(claims: &[&Claim], filed: usize) {
+/// `ids` are what the filer answered, in the claims' order. A claim with a ticket number is done with; the others wait
+/// again, the one the filer stopped at behind the rest.
+pub(super) fn settle(claims: &[&Claim], ids: &[String]) {
     for (at, claim) in claims.iter().enumerate() {
-        if at < filed {
+        if ids.get(at).is_some_and(|id| !id.is_empty()) {
             let _ = fs::remove_file(&claim.file);
             continue;
         }
-        if at == filed {
+        if at == ids.len() {
             touch(&claim.file);
         }
         let _ = fs::rename(&claim.file, &claim.waiting);

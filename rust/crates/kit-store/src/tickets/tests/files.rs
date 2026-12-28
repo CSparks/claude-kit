@@ -56,6 +56,25 @@ fn a_filing_cut_off_at_its_limit_is_filed_by_the_next_one() {
     assert!(!given().contains("cut:off"), "a filed one is not filed again: {}", given());
 }
 
+/// The first filer ends well and answers no ticket number.
+#[test]
+fn a_filing_that_answers_no_ticket_is_filed_by_a_later_one() {
+    let kit = Fixture::new("no-id");
+    let filer = "import { existsSync, writeFileSync } from 'node:fs';\nlet read = '';\nfor await (const part of process.stdin) read += part;\n\
+        const first = !existsSync('answered');\nwriteFileSync('answered', '');\nwriteFileSync('given', read);\n\
+        for (const ticket of JSON.parse(read)) console.log(first ? '' : `filed ${ticket.shape}`);\n";
+    let file = kit.write("hooks/lib/check-fault-file.mjs", filer);
+    let root = file.ancestors().nth(3).unwrap().to_string_lossy().into_owned();
+    let mut env = Env::from_process();
+    env.set("CLAUDE_HOME", &format!("{root}/home"));
+    let filing = |shape: &str| file_tickets(&env, &root, &root, &[json!({ "shape": shape })]);
+
+    assert_eq!(filing("no:number"), [""]);
+    filing("next:one");
+    let given = fs::read_to_string(format!("{root}/given")).expect("the filer ran");
+    assert!(given.contains("no:number"), "the unfiled ticket is lost: {given}");
+}
+
 fn row(value: Value) -> Row {
     value.as_object().cloned().unwrap()
 }

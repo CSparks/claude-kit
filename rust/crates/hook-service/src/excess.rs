@@ -348,7 +348,7 @@ impl Excesses {
             let Some(id) = &review.ticket else { continue };
             let Some(whats) = review.owed.remove(session) else { continue };
             review.told.insert(session.to_string());
-            let filed = if id.is_empty() { "Nothing could be filed: file a kit bug with this text".to_string() } else { format!("Filed as {id}") };
+            let filed = if id.is_empty() { "Not filed yet: it is kept and goes with a later filing, so file nothing by hand".to_string() } else { format!("Filed as {id}") };
             let again = if review.more > 0 { format!(" It was passed {} more times since.", review.more) } else { String::new() };
             notices.push(format!(
                 "HOOK EXCESS ({}): {}.{again} {filed}. Dispatch a review agent for it now: it finds the cause and removes it.",

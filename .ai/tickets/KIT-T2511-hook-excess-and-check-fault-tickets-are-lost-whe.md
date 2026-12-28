@@ -8,7 +8,7 @@ milestone:
 labels: [kit-bug]
 links: []
 files: []
-supersedes:
+supersedes: KIT-T2513
 superseded_by:
 created: 2026-12-28T17:49:43Z
 updated: 2026-12-28T17:49:43Z
@@ -32,7 +32,10 @@ Cut-off confirmed from the hook times: of 238 '(filing tickets)' rows 52 ended a
 
 Correction: that load takes a filing past 5 s is an inference, not measured. 19 of the 65 cut-off rows share a second with a hook's 'passed its limit' row, which supports a stalled machine for those only, not for 17:37Z. Status: cut-off confirmed, no-loss trace live in runtime f13d14f3 and not yet exercised by a real filing, speed half not fixed, ticket open. Trace gaps: nothing retries before the next fault; a ticket the filer always stops at waits for good; keeping the finished part of a stopped run is untested against the real filer.
 
+Speed half. Profiled on a copy of the store (CPU 49 percent before, 47 after): an open shape took 306-431 ms (1,095 ticket reads 85 ms, the rest node start and imports), a new fault 907-1090 ms (7,129 file reads 591 ms: openKitBugFor, then maxStoreNum and idExists each reading every store file). Fix: scanStores and openKitBugFor keep what they read of each file with its time and size (hooks/lib/stat-cache.mjs) and open only changed files; no change to scripts/t.mjs. After, same copy (CPU 44 percent before and after): open shape 213-226 ms, new fault 403-466 ms, 679 ms on the run that built the cache. All 1,386 shapes of the copy find the same ticket as a whole read (scripts/kit-bug-dedup.test.mjs, KIT_DEDUP_STORE). Left: node start and importing the t CLI (about 180 ms); the timings are of a warm file cache, not of a stalled machine. Also closed: a filing answered with no ticket number now stays kept (not in a gate dry run), and the excess notice no longer asks for a hand filing. Open gaps: nothing retries before the next fault; a ticket that never gets a number (the filer always stops at it, or the machine has no kit store) waits for good, one file per shape; keeping the finished part of a stopped run is untested against the real filer; the check-fault notice (check_fault.rs described) still says to report it to the coordinator, which matches the JavaScript.
+
 ## History
 - [2026-12-28 17:49] (created) bug — Hook excess and check-fault tickets are lost when the filer passes its 5 s limit: the filer (node hooks/lib/check-fault-file.mjs,…
 - [2026-12-28 18:07] (landed) 4483b828 A fault filing that is cut off is filed by the next one (implements KIT-T2511)
 - [2026-12-28 18:07] (landed) f13d14f3 Store: what the filer spends time on, and the reply-check choice (implements KIT-T2511, KIT-T2512)
+- [2026-12-28 18:15] (landed) 406e9ce6 Store: the filing slowness is not measured; what the trace leaves open (implements KIT-T2511)

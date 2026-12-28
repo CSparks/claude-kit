@@ -137,7 +137,8 @@ fn a_review_that_could_not_be_filed_is_still_told_and_tried_again_later() {
     let mut excesses = Excesses::default();
     let filed: Vec<Filing> = (0..10).flat_map(|i| call(&mut excesses, i * SECOND, ("s1", ""), 5, &quick())).collect();
     excesses.filed(filed[0].review, "", START);
-    assert!(excesses.take_notices("s1")[0].contains("Nothing could be filed"));
+    let told = excesses.take_notices("s1").remove(0);
+    assert!(told.contains("file nothing by hand") && !told.contains("file a kit bug"), "a hand filing duplicates the kept one: {told}");
     let minute = EXCESS.joins_ms / SECOND;
     let again: Vec<i64> = (10..minute + 10).filter(|i| !call(&mut excesses, i * SECOND, ("s1", ""), 5, &quick()).is_empty()).collect();
     assert_eq!(again, [minute]);

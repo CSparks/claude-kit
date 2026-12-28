@@ -180,7 +180,7 @@ pub fn take_pending_faults(env: &Env, session: &str) -> Vec<String> {
 }
 
 /// Runs the JavaScript filer once for all tickets: one id per ticket, "" where none was filed. One filer runs at a time,
-/// and the callers after it wait for their turn. A ticket the filer did not come through goes with a later filing.
+/// and the callers after it wait for their turn. A ticket that got no id goes with a later filing.
 pub fn file_tickets(env: &Env, kit_root: &str, cwd: &str, tickets: &[Value]) -> Vec<String> {
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -200,7 +200,7 @@ pub fn file_tickets(env: &Env, kit_root: &str, cwd: &str, tickets: &[Value]) -> 
     // A line with its newline is a ticket the filer came through, also when it was stopped later.
     let out = String::from_utf8_lossy(&ran.stdout);
     let mut ids: Vec<String> = out.split_inclusive('\n').filter_map(|line| line.strip_suffix('\n')).map(|line| line.trim_end_matches('\r').to_string()).collect();
-    unfiled::settle(&claims, if ran.succeeded() { claims.len() } else { ids.len() });
+    unfiled::settle(&claims, &ids);
     ids.resize(tickets.len(), String::new());
     ids
 }

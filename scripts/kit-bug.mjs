@@ -77,13 +77,17 @@ function recordRecurrence({ key, text }) {
   }
 }
 
+function shapeRow(path) {
+  const text = readFileSync(path, 'utf8');
+  return { shape: SHAPE_LINE.exec(text)?.[1].trim() ?? null, closed: CLOSED.test(text) };
+}
+
 export function openKitBugFor(root, shape) {
-  for (const p of ticketFiles(root)) {
-    const text = readFileSync(p, 'utf8');
-    const m = SHAPE_LINE.exec(text);
-    if (m && m[1].trim() === shape && !CLOSED.test(text)) return { path: p, text };
-  }
-  return null;
+  const dir = join(root, '.ai', 'tickets');
+  const files = statMarkdownFiles(dir, (n) => n.startsWith('_') || n === 'INDEX.md');
+  const rows = statCached(`kit-shapes-${pathKey(dir)}`, files, shapeRow);
+  const at = rows.findIndex((row) => row.shape === shape && !row.closed);
+  return at < 0 ? null : { path: files[at].path, text: readFileSync(files[at].path, 'utf8') };
 }
 
 // `repeatAsk` marks a human capture: an exact shape match then also escalates the ticket (KIT-T405).

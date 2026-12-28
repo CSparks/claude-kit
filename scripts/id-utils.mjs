@@ -20,6 +20,7 @@ import { join, extname } from 'node:path';
 // the filename and its `type:`/`status:` read as empty (silent integrity blind spot).
 import { frontmatterBlock, field, listField } from './frontmatter.mjs';
 import { LAPSE_LABEL } from './t/lapse-rule.mjs';
+import { pathKey, statCached } from '../hooks/lib/stat-cache.mjs';
 
 // STORE_TYPE drives ID ALLOCATION (the <KEY>-<TYPE><NUM> letter), so only the stores that
 // mint frontmatter ids belong here. The cache must index MORE than these — inbox caps and
@@ -97,25 +98,17 @@ export function idFromFilename(f) {
 // canonical id prefers frontmatter, falling back to the filename. `aiDir` overrides
 // the <root>/.ai derivation for central-data stores (KIT-T031).
 export function scanStores(root, aiDir = join(root, '.ai')) {
-  const ai = aiDir;
-  const items = [];
-  for (const store of storeDirs(ai)) {
-    // `sub` is kept POSIX (forward-slash) so reported paths read identically on every
-    // OS; path.join only ever wraps it for the actual filesystem read.
-    const subdirs = store === 'tickets' ? [store, `${store}/archive`] : [store];
-    for (const sub of subdirs) {
-      const dir = join(ai, sub);
-      if (!existsSync(dir)) continue;
-      for (const f of readdirSync(dir)) {
-        if (extname(f) !== '.md' || SKIP.has(f)) continue;
-        const fmId = field(frontmatterBlock(readFileSync(join(dir, f), 'utf8')), 'id');
-        const fileId = idFromFilename(f);
-        items.push({ id: fmId || fileId, store, sub, file: f, fmId, fileId });
-      }
-    }
-  }
-  return items;
+  const files = statStoreFiles(aiDir).map((f) => ({ ...f, path: join(aiDir, f.sub, f.file) }));
+  // A file is opened only when its time or size changed: one filing scans the store several times (KIT-T2511).
+  const ids = statCached(`store-ids-${pathKey(aiDir)}`, files, frontmatterId);
+  return files.map(({ store, sub, file }, at) => {
+    const fmId = ids[at];
+    const fileId = idFromFilename(file);
+    return { id: fmId || fileId, store, sub, file, fmId, fileId };
+  });
 }
+
+const frontmatterId = (path) => field(frontmatterBlock(readFileSync(path, 'utf8')), 'id');
 
 // STAT-ONLY enumeration of every indexed markdown file under an .ai store dir — the basis of
 // the incremental sync (KIT-T026/KIT-D024). Yields one entry per file with the scan fields
