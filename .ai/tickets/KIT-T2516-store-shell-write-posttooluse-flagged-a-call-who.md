@@ -32,3 +32,4 @@ Cause, not the one KIT-T2388 had (that was a script named through a variable): t
 
 ## History
 - [2026-12-28 19:28] (created) bug — store-shell-write (PostToolUse) flagged a call whose only store write was 't notes MAR-T077 "$(< target/t77-notes.md)" && q code ...
+- [2026-12-28 19:40] (landed) 1f6d0476 A file read through '<' is no command, so a verb that takes its text that way is still that verb (implements KIT-T2516)
