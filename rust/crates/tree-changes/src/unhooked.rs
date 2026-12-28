@@ -58,6 +58,9 @@ fn others(call: &Call, since_ms: i64) -> Vec<PathBuf> {
             }
         }
     }
+    // `CLAUDE_CONFIG_DIR` can name the home again.
+    found.sort();
+    found.dedup();
     found
 }
 
@@ -70,13 +73,47 @@ fn tail(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The message blocks of one kind in the rows that hold `needle`, each with its row.
-fn blocks<'a>(text: &'a str, needle: &'a str, kind: &'static str) -> impl Iterator<Item = (Value, Value)> + 'a {
-    let quoted = format!("\"{kind}\"");
-    text.lines().filter(move |line| line.contains(needle) && line.contains(&quoted)).filter_map(|line| serde_json::from_str::<Value>(line).ok()).flat_map(move |row| {
+/// The message blocks of one kind in a row, each with the row.
+fn blocks(line: &str, kind: &'static str) -> impl Iterator<Item = (Value, Value)> {
+    serde_json::from_str::<Value>(line).ok().into_iter().flat_map(move |row| {
         let found = row.pointer("/message/content").and_then(Value::as_array).cloned().unwrap_or_default();
         found.into_iter().filter(move |block| block["type"] == kind).map(move |block| (row.clone(), block))
     })
+}
+
+/// A file's name as transcripts are searched for it: without its folder, in lower case.
+fn base_name(rel: &str) -> String {
+    rel.rsplit('/').next().unwrap_or(rel).to_lowercase()
+}
+
+/// One tool request of a transcript.
+struct Request {
+    row: Value,
+    block: Value,
+    /// Its `file_path` or command in lower case: what it says about a file.
+    said: String,
+}
+
+/// The requests in the rows that hold one of `names`. Reading a row is the dear part, so each is read once and no other.
+fn requests(text: &str, names: &[String]) -> Vec<Request> {
+    let holding = text.lines().filter(|line| line.contains("\"tool_use\"")).filter(|line| {
+        let folded = line.to_lowercase();
+        names.iter().any(|name| folded.contains(name))
+    });
+    holding
+        .flat_map(|line| blocks(line, "tool_use"))
+        .map(|(row, block)| {
+            let input = &block["input"];
+            let said = input["file_path"].as_str().or_else(|| input["command"].as_str()).unwrap_or_default().to_lowercase();
+            Request { row, block, said }
+        })
+        .collect()
+}
+
+/// Each result of the tool call `id`, with its row.
+fn results<'a>(text: &'a str, id: &'a str) -> impl Iterator<Item = (Value, Value)> + 'a {
+    let rows = text.lines().filter(move |line| line.contains(id) && line.contains("\"tool_result\""));
+    rows.flat_map(|line| blocks(line, "tool_result")).filter(move |(_, block)| block["tool_use_id"] == id)
 }
 
 /// True for a request of `tool` that says what it put in the file: the whole of it, or a text that is in it.
@@ -95,44 +132,39 @@ fn time_of(row: &Value) -> Option<i64> {
 
 /// True when the tool call `id` did its work after the call began.
 fn landed(text: &str, id: &str, since_ms: i64) -> bool {
-    blocks(text, id, "tool_result").any(|(row, block)| {
-        block["tool_use_id"] == id && block["is_error"] != true && time_of(&row).is_some_and(|at| at >= since_ms)
-    })
+    results(text, id).any(|(row, block)| block["is_error"] != true && time_of(&row).is_some_and(|at| at >= since_ms))
 }
 
 /// True when a shell call of the transcript can have written `rel` at `changed_ms`: it ran then, it may write, it acts in
 /// the repo at `root` and its command names the file. A failed command has written too.
-fn shell_wrote(text: &str, root: &str, rel: &str, changed_ms: i64, call: &Call) -> bool {
+fn shell_wrote(text: &str, request: &Request, root: &str, rel: &str, changed_ms: i64, call: &Call) -> bool {
+    let tool = request.block["name"].as_str().unwrap_or_default();
+    let (command, cwd) = (request.block["input"]["command"].as_str(), request.row["cwd"].as_str());
+    let (Some(command), Some(cwd), Some(asked)) = (command, cwd, time_of(&request.row)) else { return false };
+    if !matches!(tool, "Bash" | "PowerShell") || changed_ms < asked - CLOCK_SLACK_MS {
+        return false;
+    }
+    let shell = shell_of_tool(tool);
+    let dir = command_cwd(command, cwd, None, shell, &call.env);
     let home = call.env.home_dir();
-    // Only the rows that hold the file's name are read as JSON.
-    let name = rel.rsplit('/').next().unwrap_or(rel);
-    blocks(text, name, "tool_use").any(|(row, block)| {
-        let tool = block["name"].as_str().unwrap_or_default();
-        let (Some(command), Some(cwd), Some(asked)) = (block["input"]["command"].as_str(), row["cwd"].as_str(), time_of(&row)) else { return false };
-        if !matches!(tool, "Bash" | "PowerShell") || changed_ms < asked - CLOCK_SLACK_MS {
-            return false;
-        }
-        let shell = shell_of_tool(tool);
-        let dir = command_cwd(command, cwd, None, shell, &call.env);
-        let place = Place { dir: &dir, kit_root: &call.kit_root, home: &home };
-        if !names(command, &jspath::slashed(&dir), rel) || kind_of(command, shell == "powershell", place).0 <= Kind::Builder {
-            return false;
-        }
-        let id = block["id"].as_str().unwrap_or_default();
-        let answered = blocks(text, id, "tool_result").filter(|(_, result)| result["tool_use_id"] == id).find_map(|(row, _)| time_of(&row));
-        changed_ms <= answered.unwrap_or(asked + LONGEST_CALL_MS) + CLOCK_SLACK_MS && git_root(&dir, &call.env) == root
-    })
+    let place = Place { dir: &dir, kit_root: &call.kit_root, home: &home };
+    if !names(command, &jspath::slashed(&dir), rel) || kind_of(command, shell == "powershell", place).0 <= Kind::Builder {
+        return false;
+    }
+    let id = request.block["id"].as_str().unwrap_or_default();
+    let answered = results(text, id).find_map(|(row, _)| time_of(&row));
+    changed_ms <= answered.unwrap_or(asked + LONGEST_CALL_MS) + CLOCK_SLACK_MS && git_root(&dir, &call.env) == root
 }
 
 /// True when an Edit or Write of the transcript accounts for the file as it stands.
-fn saved(text: &str, file: &Path, since_ms: i64) -> bool {
-    blocks(text, "\"tool_use\"", "tool_use").any(|(_, block)| {
-        let input = &block["input"];
-        let target = input["file_path"].as_str().and_then(|path| fs::canonicalize(path).ok());
-        target.is_some_and(|target| fs::canonicalize(file).is_ok_and(|file| file == target))
-            && accounts(file, block["name"].as_str().unwrap_or_default(), input)
-            && block["id"].as_str().is_some_and(|id| landed(text, id, since_ms))
-    })
+fn saved(text: &str, request: &Request, file: &Path, since_ms: i64) -> bool {
+    let input = &request.block["input"];
+    // Following a path's links asks the disk, so only for an Edit or Write, which `accounts` knows by its fields.
+    let Some(path) = input["file_path"].as_str() else { return false };
+    let target = fs::canonicalize(path).ok();
+    target.is_some_and(|target| fs::canonicalize(file).is_ok_and(|file| file == target))
+        && accounts(file, request.block["name"].as_str().unwrap_or_default(), input)
+        && request.block["id"].as_str().is_some_and(|id| landed(text, id, since_ms))
 }
 
 /// Takes out of `files` (paths below `root`) each one that another session saved with Edit or Write since the call
@@ -146,16 +178,20 @@ pub fn drop_saved_elsewhere(root: &str, files: &mut Vec<String>, since_ms: i64, 
     let dir = jspath::slashed(&dir);
     for transcript in others(call, since) {
         let Some(text) = tail(&transcript) else { continue };
-        let folded = text.to_lowercase();
+        let asked = requests(&text, &files.iter().map(|rel| base_name(rel)).collect::<Vec<_>>());
         files.retain(|rel| {
-            // A transcript that never names the file says nothing about it.
-            if !folded.contains(&rel.rsplit('/').next().unwrap_or(rel).to_lowercase()) {
+            let name = base_name(rel);
+            // A request that does not name the file says nothing about it.
+            let mut about = asked.iter().filter(|request| request.said.contains(&name)).peekable();
+            if about.peek().is_none() {
                 return true;
             }
             let file = Path::new(root).join(rel);
             let changed = fs::metadata(&file).and_then(|found| found.modified()).ok().map(millis);
-            let theirs = !names(call.payload.command(), &dir, rel) && changed.is_some_and(|at| shell_wrote(&text, root, rel, at, call));
-            !theirs && !saved(&text, &file, since)
+            let by_shell = if names(call.payload.command(), &dir, rel) { None } else { changed };
+            !about.any(|request| {
+                saved(&text, request, &file, since) || by_shell.is_some_and(|at| shell_wrote(&text, request, root, rel, at, call))
+            })
         });
         if files.is_empty() {
             return;

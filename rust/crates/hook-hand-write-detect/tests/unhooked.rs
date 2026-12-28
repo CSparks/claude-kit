@@ -149,6 +149,38 @@ fn a_shell_call_that_cannot_have_written_the_file_excuses_nothing() {
     }
 }
 
+/// Following a path asks the disk, so only a request that names a changed file is followed: thousands of saves of other
+/// files in other sessions' transcripts cost a read of their rows.
+#[test]
+fn many_saves_of_other_files_do_not_slow_the_check() {
+    let repo = Repo::new();
+    let mine: Vec<String> = (0..10).map(|n| format!("src/n{n}.mjs")).collect();
+    let row = |n: usize| {
+        let input = json!({ "file_path": repo.dir.path("repo/src/a.mjs"), "content": "x".repeat(200) });
+        let block = json!({ "type": "tool_use", "id": format!("toolu_{n}"), "name": "Write", "input": input });
+        format!("{}\n", json!({ "timestamp": LONG_AGO, "message": { "content": [block] } }))
+    };
+    // The transcript names the files in its prose, as one that read them does.
+    let prose = json!({ "timestamp": LONG_AGO, "message": { "content": [{ "type": "text", "text": mine.join(" ") }] } });
+    let rows: String = std::iter::once(format!("{prose}\n")).chain((0..1000).map(row)).collect();
+    let mut took = std::time::Duration::ZERO;
+    let answer = told(&repo, || {
+        mine.iter().for_each(|rel| repo.write(rel, NEW));
+        (0..8).for_each(|n| {
+            repo.dir.write(&format!("claude/projects/other-repo/s{n}.jsonl"), &rows);
+        });
+        let mut files = mine.clone();
+        let call = repo.event("PostToolUse", "S1", "x", "node publish.js");
+        let started = std::time::Instant::now();
+        tree_changes::drop_saved_elsewhere(&repo.root(), &mut files, call.clock.now_ms, &call);
+        took = started.elapsed();
+        assert_eq!(files, mine);
+    });
+    assert!(answer.contains("src/n0.mjs"), "{answer}");
+    // Following each save's path once for each file takes many times this.
+    assert!(took.as_secs() < 2, "{took:?}");
+}
+
 /// An Edit says only what it put in, so a file that still holds that text reads as the other writer's.
 #[test]
 fn a_file_that_holds_what_the_other_edit_put_in_is_taken_as_theirs() {
