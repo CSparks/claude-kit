@@ -104,15 +104,14 @@ impl Granted<'_> {
     /// sources closed when this build's hold no longer does.
     fn on_said(&mut self, said: Said) {
         let runs = self.build.judged.runs;
-        let is_read = if runs { said == Said::ProgramStarted } else { said == Said::TestStarted };
         self.seen.note(&said);
-        if is_read {
+        if said == Said::Started {
             self.pass();
         }
         match said {
-            Said::TestStarted if !runs => self.slot.update(json!({ "phase": RUNNING, "rustc": 0 })),
+            Said::Started if runs => self.slot.release(),
+            Said::Started => self.slot.update(json!({ "phase": RUNNING, "rustc": 0 })),
             Said::DocTests if !runs => self.slot.update(json!({ "phase": COMPILING })),
-            Said::ProgramStarted if runs => self.slot.release(),
             _ => {}
         }
     }
