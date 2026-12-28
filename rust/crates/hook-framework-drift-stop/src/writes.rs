@@ -2,7 +2,7 @@
 //! (hooks/lib/framework-drift/session-writes.mjs). The whole session counts, so each file is read once and then only for
 //! what was appended.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -51,8 +51,16 @@ fn swap_of(name: &str, input: &Value) -> Option<Swap> {
     one_place.then(|| Some((hash("old_string")?, hash("new_string")?))).flatten()
 }
 
-/// Each written path of a transcript line with what was put there, "" when the record does not say.
-fn writes_of(line: &str) -> (Option<i64>, Vec<(String, String, Option<Swap>)>) {
+/// One write as its record says it: what was put there and what it replaced, "" where it does not say.
+struct Put {
+    path: String,
+    text: String,
+    replaced: String,
+    swap: Option<Swap>,
+}
+
+/// Each write of a transcript line.
+fn writes_of(line: &str) -> (Option<i64>, Vec<Put>) {
     let none = (None, Vec::new());
     if !line.contains("\"file_path\"") && !line.contains("\"notebook_path\"") {
         return none;
@@ -74,25 +82,34 @@ fn writes_of(line: &str) -> (Option<i64>, Vec<(String, String, Option<Swap>)>) {
         let file = normal_path(path);
         if is_local(&file, Style::native()) {
             let swap = swap_of(block["name"].as_str().unwrap_or(""), input);
-            found.push((file, text.unwrap_or("").to_string(), swap));
+            let replaced = input["old_string"].as_str().unwrap_or("").to_string();
+            found.push(Put { path: file, text: text.unwrap_or("").to_string(), replaced, swap });
         }
     }
     (entry["timestamp"].as_str().and_then(|at| date_parse(at, 0)), found)
 }
 
 impl Written {
+    fn put(&self, path: &str) -> Option<Put> {
+        let (file, offset) = self.record.as_ref()?;
+        let mut open = File::open(&**file).ok()?;
+        open.seek(SeekFrom::Start(*offset)).ok()?;
+        let mut line = Vec::new();
+        BufReader::new(open).read_until(b'\n', &mut line).ok()?;
+        let (_, writes) = writes_of(&String::from_utf8_lossy(&line));
+        writes.into_iter().rev().find(|put| put.path == path)
+    }
+
     /// What the write put in `path` (its normal form), "" when that cannot be read.
     pub fn text(&self, path: &str) -> String {
-        let read = || {
-            let (file, offset) = self.record.as_ref()?;
-            let mut open = File::open(&**file).ok()?;
-            open.seek(SeekFrom::Start(*offset)).ok()?;
-            let mut line = Vec::new();
-            BufReader::new(open).read_until(b'\n', &mut line).ok()?;
-            let (_, writes) = writes_of(&String::from_utf8_lossy(&line));
-            writes.into_iter().rev().find(|(written, ..)| written == path).map(|(_, text, _)| text)
-        };
-        read().unwrap_or_default()
+        self.put(path).map(|put| put.text).unwrap_or_default()
+    }
+
+    /// The lines the write added to `path`: those of its text that what it replaced does not hold. Blank ones say nothing.
+    pub fn added(&self, path: &str) -> Vec<String> {
+        let Some(put) = self.put(path) else { return Vec::new() };
+        let before: HashSet<&str> = put.replaced.lines().collect();
+        put.text.lines().filter(|line| !line.trim().is_empty() && !before.contains(line)).map(str::to_string).collect()
     }
 }
 
@@ -162,7 +179,7 @@ fn file_writes(file: &str) -> Arc<Ledger> {
     let mut offset = added.from;
     for line in added.bytes.split_inclusive(|&b| b == b'\n') {
         let (at_ms, written) = writes_of(&String::from_utf8_lossy(line));
-        for (path, text, swap) in written {
+        for Put { path, text, swap, .. } in written {
             let record = (!text.is_empty()).then(|| (name.clone(), offset));
             found.note(path, swap, Written { at_ms, record, ..Written::default() });
         }

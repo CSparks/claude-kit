@@ -92,6 +92,29 @@ fn a_file_whose_text_never_landed_still_holds() {
     assert!(held && starts == STARTS, "{starts} programs for {FILES} files");
 }
 
+/// A generator or a later edit rewrites the line before the commit, so the written text is on no commit: once the file
+/// reached main and the line is gone, what another writer left uncommitted in it is not this session's.
+#[test]
+fn a_line_rewritten_before_its_commit_leaves_others_changes_to_their_writer() {
+    let world = world("drift-cost-rewritten");
+    let at = &world.framework;
+    let row = |text: &str| {
+        world.write_all(text);
+        git(at, &["add", "."]);
+        git(at, &["commit", "-q", "-m", "work"]);
+        git(at, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    };
+    row("a\nb\n");
+    row("a\nrow, short\nb\n");
+    world.transcript("a\nrow, long\nb\n");
+    world.write_all("a\nrow, short\n");
+    let (held, starts) = world.stop();
+    assert!(!held, "only another writer's removal is uncommitted: {starts} programs");
+    world.write_all("a\nrow, long\n");
+    let (held, starts) = world.stop();
+    assert!(held, "the written row still waits in the working file: {starts} programs");
+}
+
 /// A conflict settled in the merge commit itself is the commit that carries the text.
 #[test]
 fn a_text_that_landed_in_a_merge_is_found() {
