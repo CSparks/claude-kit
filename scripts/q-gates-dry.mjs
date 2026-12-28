@@ -8,9 +8,10 @@
 //                                                        "difficulty" { systems, root, proof, ref, coupling, context } to get its tag;
 //                                                        a SKELETON lists the tags each failing check needs (lib/agent-skeleton.mjs)
 //
-//   replyDraft(file, { cwd, transcript, out, err }) / agentDraft(file, { cwd, transcript, out, err }) -> exit code: 0 pass, 2 refused, 1 unusable input
+//   replyDraft(file, { cwd, transcript, out, err }) / agentDraft(file, { cwd, transcript, out, err }) -> exit code: 0 pass, 2 refused, 1 unusable input or a call no project could judge
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { runAgentGates } from '../hooks/lib/agent-gates-run.mjs';
 import { TRIAGE_LINE } from '../hooks/lib/block-triage.mjs';
 import { assessFields, parseDifficulty, splitReason } from '../hooks/lib/difficulty.mjs';
@@ -20,6 +21,7 @@ import { TURN_GATES, runReplyGates } from '../hooks/lib/reply-gates-run.mjs';
 import { familyOf } from './dispatch-outcomes.mjs';
 
 const REFUSED = 2;
+const UNJUDGED = 1;
 const NOTE_SHOWN_CHARS = 700;
 const TRANSCRIPT_FLAG = '--transcript';
 
@@ -53,6 +55,27 @@ function readDraft(file, label, err) {
     err.write(`q gates ${label} --draft: cannot read ${file} (${e.message})\n`);
     return null;
   }
+}
+
+const TREE_TAG = /\[tree:\s*([^\]]+?)\s*\]/i;
+// An absolute path of this machine: a drive path, or a rooted one. A leading double slash names another host.
+const ABSOLUTE_PATH = /(?<![\w.:/\\-])(?:[A-Za-z]:[\\/]|\/(?!\/))[^\s"'`<>|()[\]{},;]+/g;
+
+/** The directory at `path`, or the nearest one above it. */
+function directoryOf(path) {
+  let at = path;
+  while (!(existsSync(at) && statSync(at).isDirectory()) && dirname(at) !== at) at = dirname(at);
+  return at;
+}
+
+/** The first project a brief names: its `[tree: <root>]`, then each absolute path in order; '' when none is one. */
+function namedProject(text) {
+  const named = [text.match(TREE_TAG)?.[1], ...(text.match(ABSOLUTE_PATH) || [])].filter(Boolean);
+  for (const dir of new Set(named.map(directoryOf))) {
+    const store = draftStore(dir);
+    if (store.found) return store.root;
+  }
+  return '';
 }
 
 function noteMissingStore(dir, out) {
@@ -115,18 +138,24 @@ export async function agentDraft(file, { cwd, transcript, out, err }) {
     err.write('q gates agent --draft: the file holds no "prompt"\n');
     return 1;
   }
-  noteMissingStore(cwd, out);
+  const here = draftStore(cwd).found;
+  const elsewhere = here ? '' : namedProject(`${draft.description || ''}\n${draft.prompt}`);
+  if (elsewhere) out.write(`NOTE: no project store at ${cwd}: judged as a call made in ${elsewhere}, the project the brief names. Add --root <project dir> to judge another.\n`);
+  else noteMissingStore(cwd, out);
   const input = { description: draft.description, prompt: draft.prompt, model: draft.model, subagent_type: draft.subagent_type };
-  const run = await runAgentGates({ input, cwd, ...(transcript ? { transcript } : {}) });
+  const run = await runAgentGates({ input, cwd: elsewhere || cwd, ...(transcript ? { transcript } : {}) });
   const guarded = run.blocks.some((b) => b.gate === 'dispatch-guard');
   const blocks = run.blocks.filter((b) => !(guarded && b.gate === 'dispatch-label'));
   const warnings = run.notes.map((n) => `${n.gate}: ${shown(cleaned(n.text))}`);
   const difficulty = difficultyLines(draft, input);
   const skeleton = skeletonLines({ texts: [...blocks, ...run.notes].map((b) => b.text), difficultyTag: pasteReadyTag(difficulty) });
+  const judged = here || Boolean(elsewhere);
   if (blocks.length) out.write(refusal('dispatch', blocks));
-  else out.write('PASS: every dispatch check accepts this call.\n');
+  else if (judged) out.write('PASS: every dispatch check accepts this call.\n');
+  else out.write('NOT JUDGED: the checks that need a project store ran on none, so the live hook may still refuse this call.\n');
   for (const w of warnings) out.write(`WARN ${w}\n`);
   if (difficulty.length) out.write(`${difficulty.join('\n')}\n`);
   if (skeleton.length) out.write(`${skeleton.join('\n')}\n`);
-  return blocks.length ? REFUSED : 0;
+  if (blocks.length) return REFUSED;
+  return judged ? 0 : UNJUDGED;
 }

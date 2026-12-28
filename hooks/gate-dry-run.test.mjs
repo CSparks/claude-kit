@@ -2,6 +2,7 @@
 // input, a block and a pass alike, and leave nothing behind: no filed ticket, no remembered block, no SESSION note, no
 // registered writer. The dry run goes first each time, so a live block after it proves the run consumed no block-once.
 // A directory with no project store is judged as the live hooks judge it, and the run says there is none (KIT-T1831).
+// An agent brief there is judged against the project it names, and gets no PASS when it names none (KIT-T2493).
 // Run: node hooks/gate-dry-run.test.mjs
 
 import { execFileSync } from 'node:child_process';
@@ -148,7 +149,11 @@ try {
     const reply = await capture(['reply', '--draft', draft('bare-fine.txt', fine), '--transcript', txFine], cwd);
     ok(`reply dry run: ${where} with no store passes a plain reply and says there is no store`, passed(reply), reply.out + reply.err);
     const agent = await capture(['agent', '--draft', agentDraft('bare.json', rightTier), '--transcript', txAgent], cwd);
-    ok(`agent dry run: ${where} with no store passes and says there is no store`, passed(agent), agent.out + agent.err);
+    ok(`KIT-T2493 agent dry run: ${where} with no store gives no PASS and says nothing judged it`, agent.code === UNUSABLE && /no project store/.test(agent.out) && /NOT JUDGED/.test(agent.out) && !/PASS/.test(agent.out), agent.out + agent.err);
+    for (const [form, named] of [['a file path', `Fix ${join(repo, 'a.txt')}.`], ['a tree tag', `[tree: ${repo}]`]]) {
+      const found = await capture(['agent', '--draft', agentDraft('named.json', { ...rightTier, prompt: `${rightTier.prompt} ${named}` }), '--transcript', txAgent], cwd);
+      ok(`KIT-T2493 agent dry run: ${where} judges the project the brief names by ${form}`, found.out.includes('judged as a call made in') && !/NOT JUDGED/.test(found.out), found.out + found.err);
+    }
   }
 
   const filedBefore = tickets().length;
