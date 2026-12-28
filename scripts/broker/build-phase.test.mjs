@@ -111,6 +111,13 @@ test('KIT-T1808: when the tail fans out again the charge follows the rustc count
   assert.equal(some.last().jobs, FLOOR + 3);
 });
 
+test('an error while a compile asks for free cores leaves its charge and does not reach the timer', () => {
+  const quiet = fanned(2, cumulative(() => 100), 8);
+  const wide = fanned(9, cumulative(() => 100), 2);
+  const slot = drive([...quiet, ...wide], true, { shrinkCompile: true, room: () => { throw new Error('no lock file'); } });
+  assert.equal(slot.last().jobs, FLOOR);
+});
+
 test('KIT-T1808: the charge never falls under the fan-out floor, so a shrunk job cannot add more than the rest of its grant to the machine', () => {
   const slot = drive(fanned(1, cumulative(() => 1), 12), true, { shrinkCompile: true });
   assert.equal(slot.last().jobs, compileFloor(GRANTED));

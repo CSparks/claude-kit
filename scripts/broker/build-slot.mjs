@@ -37,7 +37,7 @@ import { discard } from './discard.mjs';
 import { grantFor } from './build-grant.mjs';
 import { commitFreeFor } from './build-probes.mjs';
 import { mayStart } from './build-backfill.mjs';
-import { SLOT_PREFIX, limits, liveHolds, liveTicketRecords, queueDir, rewriteHold, slotDir } from './build-slot-store.mjs';
+import { SLOT_PREFIX, grantTurn, limits, liveHolds, liveTicketRecords, queueDir, rewriteHold, slotDir } from './build-slot-store.mjs';
 import { startedBy } from './build-origin.mjs';
 import { slotPriority } from './slot-priority.mjs';
 import { pulse } from './stall.mjs';
@@ -55,8 +55,13 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 const NO_SLOT = { cancelled: false, waitedMs: 0, holder: null, granted: 0, update() {}, release() {} };
 
-export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false, elastic = false, cwd = process.cwd(), shouldCancel = () => false, probes = {}, pollMs = POLL_MS, meta = {}, onParked = () => {}, parkCapMs } = {}) {
-  if (!force && !isCargoBuild(cmd)) return NO_SLOT;
+export function acquireBuildSlot(cmd, options = {}) {
+  if (!options.force && !isCargoBuild(cmd)) return NO_SLOT;
+  const turn = grantTurn();
+  try { return acquire(turn, cmd, options); } finally { turn.release(); }
+}
+
+function acquire(turn, cmd, { jobs, label = String(cmd), elastic = false, cwd = process.cwd(), shouldCancel = () => false, probes = {}, pollMs = POLL_MS, meta = {}, onParked = () => {}, parkCapMs }) {
   const dir = slotDir();
   const queue = queueDir(dir);
   mkdirSync(queue, { recursive: true });
@@ -96,8 +101,12 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
     const queued = waiting.filter((t) => t.name === name || !idle(t)).map((t) => ({ name: t.name, fits: grantTo(t) > 0 }));
     if (!lock && mayStart({ name, queue: queued })) {
       const granted = grantTo({ jobs, elastic });
-      if (granted) {
+      if (granted && !turn.held()) {
+        // What was read before the turn came may be taken since, so it is read again.
+        if (turn.take()) continue;
+      } else if (granted) {
         const slot = hold(dir, name, { ...record, jobs: granted }, started, holder);
+        turn.release();
         probes.holdTaken?.();
         // A `builds --wait` opens its window, then reads the holds; a build writes its hold, then reads the windows. One of
         // the two always sees the other, so a wait that began before this build asked never reports a free file beside the hold.
@@ -106,6 +115,7 @@ export function acquireBuildSlot(cmd, { jobs, label = String(cmd), force = false
         continue;
       }
     }
+    turn.release();
     if (shouldCancel(parkedMs)) { discard(ticketPath); return { ...NO_SLOT, cancelled: true, waitedMs: Date.now() - started }; }
     holder ??= (lock || holds[0])?.label ?? null;
     pulse();

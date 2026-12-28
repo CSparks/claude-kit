@@ -7,6 +7,8 @@
 
 use std::collections::BTreeSet;
 use std::io;
+use std::thread;
+use std::time::Duration;
 
 use kit_base::jspath::{self, Style};
 use kit_broker::lock::hostname;
@@ -14,7 +16,7 @@ use kit_broker::slots::build_slot_store::{read_rec, SLOT_PREFIX};
 use kit_broker::slots::cargo_scope_dirs::NOT_COMPILED_MARK;
 use kit_broker::slots::cargo_targets::Targets;
 use kit_broker::slots::iso_time::{date_parse, iso_string};
-use kit_broker::slots::queue_order::{live_tickets, text};
+use kit_broker::slots::queue_order::{arrival_ms, live_tickets, text};
 use kit_broker::slots::slot_write::{discard, rewrite_record, write_record};
 use kit_broker::slots::wait_reason::{same_folder, COMPILING};
 use serde_json::{json, Map, Value};
@@ -26,6 +28,10 @@ use crate::share::Share;
 
 /// Members whose targets the leader compiles beside its own: it waits for them inside its caller's time limit.
 const MOST_ADDED: usize = 4;
+/// While a member asked this short a time ago the leader waits for more of them, `GATHER_MS` at most. The sources are closed.
+const JUST_ASKED_MS: i64 = 250;
+const GATHER_MS: i64 = 1000;
+const GATHER_POLL: Duration = Duration::from_millis(25);
 /// A member that does not take its turn in this time is passed over.
 const CLAIM_MS: i64 = 10_000;
 /// How long the members may take from the end of the compile on.
@@ -75,14 +81,28 @@ fn pass_on(dir: &str, path: &str, mut record: Value, tickets: &[Value], now_ms: 
     false
 }
 
+fn passes_too_long(record: &Value, now_ms: i64) -> bool {
+    number(record, "passUntil").is_some_and(|until| now_ms >= until)
+}
+
+fn is_silent(record: &Value, now_ms: i64) -> bool {
+    record["claimed"] != true && number(record, "turnAt").is_some_and(|at| now_ms - at >= CLAIM_MS)
+}
+
+/// Whether `tidy` has something to do.
+pub fn needs_tidying(holds: &[Value], now_ms: i64) -> bool {
+    holds.iter().any(|hold| is_round(hold) && (passes_too_long(hold, now_ms) || is_silent(hold, now_ms)))
+}
+
 /// Ends a round whose passing took too long, and passes over a member that did not take its turn. Every waiting build does
-/// this, so no round needs a watcher of its own.
+/// this, so no round needs a watcher of its own. The caller has the turn to take cores and read `holds` since: a member may
+/// take its place in the round at the same moment.
 pub fn tidy(dir: &str, holds: &[Value], tickets: &[Value], now_ms: i64) {
     for record in holds.iter().filter(|hold| is_round(hold)) {
         let path = jspath::join(Style::native(), &[dir, text(record, "name")]);
-        if number(record, "passUntil").is_some_and(|until| now_ms >= until) {
+        if passes_too_long(record, now_ms) {
             discard(&path);
-        } else if record["claimed"] != true && number(record, "turnAt").is_some_and(|at| now_ms - at >= CLAIM_MS) {
+        } else if is_silent(record, now_ms) {
             let mut record = record.clone();
             if let Some(fields) = record.as_object_mut() {
                 fields.remove("name");
@@ -136,6 +156,11 @@ impl Plan {
         plan
     }
 
+    /// Whether one of them asked just now, so more may be about to.
+    fn is_gathering(&self, now_ms: i64) -> bool {
+        self.members.iter().filter_map(|one| arrival_ms(text(one, "name"))).any(|asked| now_ms - asked < JUST_ASKED_MS)
+    }
+
     /// The paths any of them compiles. A path marked as not compiled is one for all of them.
     fn scope(&self, own: &Map<String, Value>) -> Vec<String> {
         let list = |record: &Value| -> Vec<String> { record.as_array().into_iter().flatten().filter_map(|path| path.as_str().map(str::to_string)).collect() };
@@ -186,6 +211,11 @@ impl Round {
             }
             let names: Vec<String> = plan.members.iter().map(|one| text(one, "name").to_string()).collect();
             if last.as_ref() == Some(&names) {
+                let now = now_ms();
+                if now - closed_ms < GATHER_MS && plan.is_gathering(now) {
+                    thread::sleep(GATHER_POLL);
+                    continue;
+                }
                 let round = Round {
                     dir: machine.dir.clone(),
                     queue: machine.queue.clone(),

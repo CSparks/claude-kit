@@ -18,6 +18,7 @@ pub mod cargo_targets;
 pub mod collapse_repeats;
 pub mod finished_ack;
 pub mod git;
+pub mod grant_turn;
 pub mod iso_time;
 pub mod queue_order;
 pub mod readout;

@@ -42,7 +42,7 @@ import { classify } from './build-classify.mjs';
 import { killTree } from './children.mjs';
 import { alignSources } from './content-align.mjs';
 import { describeHolder, formatSnapshot } from './build-status.mjs';
-import { freeCores, limits, liveTicketRecords, queueDir, snapshot } from './build-slot-store.mjs';
+import { freeCores, grantTurn, limits, liveTicketRecords, queueDir, snapshot } from './build-slot-store.mjs';
 import { parkedOn } from './build-window-gate.mjs';
 import { markServed, mergeMode, mergeRequest, mergedCall, notServed, runMerged } from './merge-queued.mjs';
 import { targetDirOf, targetIsCold, widthFor, widthMode } from './build-width.mjs';
@@ -221,9 +221,12 @@ async function runGated(real, tool, args, verdict, cwd) {
     });
   }
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
-  const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: freeCores });
+  // A hold grows in the turn to take cores, which lasts until its record says so.
+  const turn = grantTurn();
+  const phase = phaseWatch({ slot, pid: child.pid, tests: verdict.tests, room: () => (turn.take(0) ? freeCores() : 0) });
   const watching = setInterval(() => {
     phase.poll();
+    turn.release();
     const full = building && space.poll();
     if (full) { process.stderr.write(`${notBuiltLine(full)}\n`); building = false; killTree(child.pid); }
   }, PHASE_POLL_MS);

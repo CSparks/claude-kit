@@ -1,6 +1,7 @@
 //! A granted build at work: the compile of its round when it leads one, then its own command as written, watched until it
 //! ends. Its sources open, and its round goes on, as soon as cargo says it has read them.
 
+use std::cell::RefCell;
 use std::path::Path;
 use std::process::{Child, ExitStatus};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -10,6 +11,7 @@ use std::time::{Duration, Instant};
 use kit_base::runner::StartedTree;
 use kit_base::Env;
 use kit_broker::slots::build_width::Width;
+use kit_broker::slots::grant_turn::GrantTurn;
 use kit_broker::slots::wait_reason::{COMPILING, RUNNING};
 use serde_json::json;
 
@@ -22,7 +24,7 @@ use crate::machine::{now_ms, Machine};
 use crate::output_watch::{read_line, watch, Said};
 use crate::phase::{PhaseWatch, POLL_MS};
 use crate::priority::{own_number, Level};
-use crate::round::{tidy, Round};
+use crate::round::{needs_tidying, tidy, Round};
 use crate::run::{number_in, Build};
 use crate::slot::Slot;
 use crate::storage::Storage;
@@ -137,9 +139,19 @@ impl Granted<'_> {
             }
             polled = Instant::now();
             let machine = self.machine;
-            phase.poll(&mut self.slot, now_ms(), || machine.free_cores());
-            if let Some(seen) = self.round.as_ref().and_then(|_| machine.look().ok()) {
-                tidy(&machine.dir, &seen.holds, &seen.tickets, seen.now_ms);
+            // A hold grows in the turn to take cores, which lasts until its record says so.
+            let take_turn = || GrantTurn::take(&machine.dir, Duration::ZERO).ok().flatten();
+            let turn = RefCell::new(None);
+            phase.poll(&mut self.slot, now_ms(), || {
+                *turn.borrow_mut() = take_turn();
+                if turn.borrow().is_some() { machine.free_cores() } else { 0 }
+            });
+            drop(turn);
+            if self.round.is_some() && machine.holds().is_ok_and(|holds| needs_tidying(&holds, now_ms())) {
+                let turn = take_turn();
+                if let Some(seen) = turn.as_ref().and_then(|_| machine.look().ok()) {
+                    tidy(&machine.dir, &seen.holds, &seen.tickets, seen.now_ms);
+                }
             }
             if let Some(why) = self.storage.poll(now_ms()).filter(|_| !stopped && !self.slot.is_released()) {
                 eprintln!("{}", not_built(&why));

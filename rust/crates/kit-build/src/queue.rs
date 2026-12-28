@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use kit_base::jspath::{self, Style};
 use kit_broker::lock::hostname;
+use kit_broker::slots::grant_turn::{GrantTurn, TURN_WAIT};
 use kit_broker::slots::iso_time::iso_string;
 use kit_broker::slots::queue_order::{may_start, text};
 use kit_broker::slots::slot_write::{discard, write_record};
@@ -17,7 +18,7 @@ use serde_json::{json, Map, Value};
 use crate::long_hold::report_long_hold;
 use crate::machine::{now_ms, Machine, Seen};
 use crate::origin::started_by;
-use crate::round::{is_on_turn, round_of, tidy, Round};
+use crate::round::{is_on_turn, needs_tidying, round_of, tidy, Round};
 use crate::slot::Slot;
 use crate::window_gate::{parked_on, StartGate};
 
@@ -154,6 +155,9 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
     let mut out = Outcome { slot: None, round: None, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
     let mut read_at = asked_ms;
     let mut last: Option<Cause> = None;
+    // Whoever may start, or finds a round to put right, takes the turn and looks again before it acts. While others keep the
+    // turn it waits like any build.
+    let mut turn: Option<GrantTurn> = None;
     loop {
         // A runner that read the ticket while it was replaced may have deleted it.
         if !Path::new(&ticket.path).exists() {
@@ -169,16 +173,32 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             Some(Cause::Cores) => out.waited.cores += spent,
             None => {}
         }
-        tidy(&machine.dir, &seen.holds, &seen.tickets, seen.now_ms);
+        if needs_tidying(&seen.holds, seen.now_ms) {
+            if turn.is_some() {
+                tidy(&machine.dir, &seen.holds, &seen.tickets, seen.now_ms);
+            } else {
+                turn = GrantTurn::take(&machine.dir, TURN_WAIT)?;
+                if turn.is_some() {
+                    continue;
+                }
+            }
+        }
         // A member waits for its turn alone: the round compiled for it, and every edit waits for the round.
         if let Some(record) = round_of(&seen.holds, &name) {
             let named = ticket.named();
             let granted = if is_on_turn(record, &name) && seen.lock_of(&named).is_none() { seen.grant_on_turn(&named) } else { 0 };
             if granted > 0 {
-                out.round = Some(Round::claim(machine, &name, record));
-                out.slot = Some(Slot::take(&machine.dir, &name, held, granted, &started_by(machine.env))?);
-                return Ok(out);
+                if turn.is_some() {
+                    out.round = Some(Round::claim(machine, &name, record));
+                    out.slot = Some(Slot::take(&machine.dir, &name, held, granted, &started_by(machine.env))?);
+                    return Ok(out);
+                }
+                turn = GrantTurn::take(&machine.dir, TURN_WAIT)?;
+                if turn.is_some() {
+                    continue;
+                }
             }
+            turn = None;
             last = Some(Cause::Folder);
             if waiting.gives_up(&seen, out.waited.edit) {
                 return Ok(out);
@@ -205,8 +225,14 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             let line: Vec<(&str, bool)> =
                 seen.tickets.iter().filter(|t| text(t, "name") == name || !seen.is_idle(t, &name)).map(|t| (text(t, "name"), seen.grant(t) > 0)).collect();
             let granted = if may_start(&name, &line, seen.now_ms) { seen.grant(&named) } else { 0 };
-            if granted > 0 {
+            if granted > 0 && turn.is_none() {
+                turn = GrantTurn::take(&machine.dir, TURN_WAIT)?;
+                if turn.is_some() {
+                    continue;
+                }
+            } else if granted > 0 {
                 let mut slot = Slot::take(&machine.dir, &name, held.clone(), granted, &started_by(machine.env))?;
+                turn = None;
                 // An edit opens its window, then reads the holds; a build writes its hold, then reads the windows. One of the
                 // two always sees the other.
                 if gate.window(now_ms(), machine.place())?.is_none() {
@@ -217,6 +243,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
                 continue;
             }
         }
+        turn = None;
         last = Some(cause(&seen, &named, &name, window.is_some()));
         if waiting.gives_up(&seen, out.waited.edit) {
             return Ok(out);

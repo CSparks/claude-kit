@@ -10,11 +10,12 @@
 //   liveHolds(dir)           -> [{ name, ...record }] holds `slot-<ticket>` whose process is alive (dead ones are deleted); a
 //                               record still being written is kept, as { name, unreadable: true } (half-written.mjs)
 //   rewriteHold(path, rec)   -> replaces a live hold's record atomically (build-phase.mjs resizes holds with it)
+//   grantTurn(dir?)          -> { take(waitMs?) -> held, held(), release() } the one turn to decide on cores
 //   limits(probes?)        -> { physical, budget, game } the budget in force now; a running game takes gameCores off it
 //   freeCores(probes?)       -> the cores of the budget no hold is charged for (a compiling hold grows back into them)
 //   snapshot(probes?)        -> everything the readout prints; each waiting build carries `reason`, why it waits (build-wait-reason.mjs)
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { queueDir, slotDir } from './build-slot-dir.mjs';
 import { basename, dirname, join } from 'node:path';
@@ -75,6 +76,42 @@ export function liveHolds(dir = slotDir()) {
     else discard(path);
   }
   return holds.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+}
+
+// The turn to take cores: one process of the machine at a time reads the holds, decides and writes its own. It is the file
+// `grant.lock`, open and shared with nobody, which Windows closes when its process ends; kit-build takes the same one
+// (rust/crates/kit-broker/src/slots/grant_turn.rs). Elsewhere Node has no such open, and every process has its turn.
+const EXCLUSIVE = 0x10000000; // UV_FS_O_EXLOCK, which node:fs passes on without naming it
+const NOT_MY_TURN = new Set(['EBUSY', 'EPERM', 'EACCES']); // open elsewhere, or a scanner looks at it
+const TURN_WAIT_MS = 2000;
+const TURN_RETRY_MS = 5;
+const NEVER_WOKEN = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+
+function openTurn(dir) {
+  if (process.platform !== 'win32') return {};
+  try {
+    return { fd: openSync(join(dir, 'grant.lock'), constants.O_RDWR | constants.O_CREAT | EXCLUSIVE) };
+  } catch (e) {
+    if (NOT_MY_TURN.has(e.code)) return null;
+    throw e;
+  }
+}
+
+export function grantTurn(dir = slotDir()) {
+  let taken = null;
+  return {
+    held: () => taken !== null,
+    take(waitMs = TURN_WAIT_MS) {
+      const end = Date.now() + waitMs;
+      while (!(taken = openTurn(dir)) && Date.now() < end) Atomics.wait(NEVER_WOKEN, 0, 0, TURN_RETRY_MS);
+      return taken !== null;
+    },
+    release() {
+      const held = taken;
+      taken = null;
+      if (held?.fd !== undefined) closeSync(held.fd);
+    },
+  };
 }
 
 export function limits({ physicalCores: physical = physicalCores, gameRunning: game = gameRunning } = {}) {

@@ -190,15 +190,24 @@ pub fn run_gated(build: &Build) -> i32 {
     let mut more;
     if granted.round.is_none() {
         // A round that cannot be written leaves each build to compile alone.
-        let opened = share.as_ref().and_then(|share| Round::open(&machine, &outcome.ticket, share, &meta).ok().flatten());
-        let (round, call) = opened.unzip();
-        granted.round = round;
+        let ticket = outcome.ticket.clone();
+        let open = || share.as_ref().and_then(|share| Round::open(&machine, &ticket, share, &meta).ok().flatten());
+        let mut opened = open();
         // The round's builds that follow find its sources closed since.
-        let scope = granted.round.as_ref().map_or(&scope.scope, |round| &round.scope);
-        wait_for_admitted(scope, machine.place(), &mut outcome);
+        let closed = opened.as_ref().map_or(&scope.scope, |(round, _)| &round.scope);
+        wait_for_admitted(closed, machine.place(), &mut outcome);
         let folder = if target_dir.is_empty() { jspath::join(Style::native(), &[cwd, "target"]) } else { target_dir.clone() };
         // A tree that cannot be aligned builds as cargo sees it. A member's was aligned for its round.
         let _ = align_sources(cwd, &folder, env);
+        // One that asked at the same moment may have come into the queue since.
+        if opened.is_none() {
+            opened = open();
+            if let Some((round, _)) = &opened {
+                wait_for_admitted(&round.scope, machine.place(), &mut outcome);
+            }
+        }
+        let (round, call) = opened.unzip();
+        granted.round = round;
         more = BuildLog::of_grant(&outcome, waiting_starts, cores, closed_ms);
         note_round(&mut more, granted.round.as_ref());
         drive_full = call.flatten().is_some_and(|call| !granted.compile_round(&call));
