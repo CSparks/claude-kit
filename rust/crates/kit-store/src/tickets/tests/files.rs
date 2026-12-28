@@ -24,13 +24,36 @@ fn a_burst_of_faults_starts_one_filer_at_a_time() {
         writeFileSync('running', '', { flag: 'wx' });\nawait new Promise((done) => setTimeout(done, 100));\nrmSync('running');\nconsole.log(`filed ${JSON.parse(read)[0]}`);\n";
     let file = kit.write("hooks/lib/check-fault-file.mjs", filer);
     let root = file.ancestors().nth(3).unwrap().to_string_lossy().into_owned();
-    let env = Env::from_process();
+    let mut env = Env::from_process();
+    env.set("CLAUDE_HOME", &format!("{root}/home"));
     std::thread::scope(|scope| {
         for i in 0..4 {
             let (env, root) = (&env, &root);
             scope.spawn(move || assert_eq!(file_tickets(env, root, root, &[json!(i)])[0], format!("filed {i}"), "another filer ran beside it"));
         }
     });
+}
+
+/// The first filer hangs past its limit and is stopped; the second notes what it was given.
+#[test]
+fn a_filing_cut_off_at_its_limit_is_filed_by_the_next_one() {
+    let kit = Fixture::new("cut-off");
+    let filer = "import { existsSync, writeFileSync } from 'node:fs';\nlet read = '';\nfor await (const part of process.stdin) read += part;\n\
+        if (!existsSync('hung')) { writeFileSync('hung', ''); await new Promise((done) => setTimeout(done, 30000)); }\n\
+        writeFileSync('given', read);\nfor (const ticket of JSON.parse(read)) console.log(`filed ${ticket.shape}`);\n";
+    let file = kit.write("hooks/lib/check-fault-file.mjs", filer);
+    let root = file.ancestors().nth(3).unwrap().to_string_lossy().into_owned();
+    let mut env = Env::from_process();
+    env.set("CLAUDE_HOME", &format!("{root}/home"));
+    let filing = |shape: &str| file_tickets(&env, &root, &root, &[json!({ "shape": shape })]);
+    let given = || fs::read_to_string(format!("{root}/given")).expect("the filer ran to its end");
+
+    assert_eq!(filing("cut:off"), [""]);
+    let next = filing("next:one");
+    assert!(given().contains("cut:off"), "the stopped filing is lost: {}", given());
+    assert_eq!(next, ["filed next:one"], "the ids answer the caller's tickets alone");
+    filing("third:one");
+    assert!(!given().contains("cut:off"), "a filed one is not filed again: {}", given());
 }
 
 fn row(value: Value) -> Row {

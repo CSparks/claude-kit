@@ -8,9 +8,11 @@ use std::sync::{Mutex, PoisonError};
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
-use kit_base::runner::{self, run_program, Program};
+use kit_base::runner::{run_program, Program};
 use kit_base::Env;
 use serde_json::{Map, Value};
+
+mod unfiled;
 
 /// The hook events whose `additionalContext` reaches the agent.
 pub const CONTEXT_EVENTS: &[&str] =
@@ -124,20 +126,26 @@ pub fn with_context(output: &str, event: &str, text: &str) -> String {
     }
 }
 
-fn pending_dir(env: &Env) -> String {
-    let home = env.non_empty("CLAUDE_HOME").map_or_else(|| jspath::join(Style::native(), &[&env.home_dir(), ".claude"]), str::to_string);
-    jspath::join(Style::native(), &[&home, "claude-kit-check-faults"])
+fn kit_home(env: &Env) -> String {
+    env.non_empty("CLAUDE_HOME").map_or_else(|| jspath::join(Style::native(), &[&env.home_dir(), ".claude"]), str::to_string)
 }
 
-fn pending_file(env: &Env, session: &str) -> String {
-    let safe: String = session
-        .chars()
+fn pending_dir(env: &Env) -> String {
+    jspath::join(Style::native(), &[&kit_home(env), "claude-kit-check-faults"])
+}
+
+/// `name` as a file name: letters, digits, `_` and `-` stand, every other UTF-16 unit is `_`.
+fn safe_name(name: &str) -> String {
+    name.chars()
         .flat_map(|c| {
             let kept = c.is_ascii_alphanumeric() || c == '_' || c == '-';
             std::iter::repeat_n(if kept { c } else { '_' }, if kept { 1 } else { c.len_utf16() })
         })
-        .collect();
-    jspath::join(Style::native(), &[&pending_dir(env), &format!("{safe}.jsonl")])
+        .collect()
+}
+
+fn pending_file(env: &Env, session: &str) -> String {
+    jspath::join(Style::native(), &[&pending_dir(env), &format!("{}.jsonl", safe_name(session))])
 }
 
 /// Keeps a notice for the session's next prompt; false when it could not be kept.
@@ -172,12 +180,15 @@ pub fn take_pending_faults(env: &Env, session: &str) -> Vec<String> {
 }
 
 /// Runs the JavaScript filer once for all tickets: one id per ticket, "" where none was filed. One filer runs at a time,
-/// and the callers after it wait for their turn.
+/// and the callers after it wait for their turn. A ticket the filer did not come through goes with a later filing.
 pub fn file_tickets(env: &Env, kit_root: &str, cwd: &str, tickets: &[Value]) -> Vec<String> {
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let filer = jspath::join(Style::native(), &[kit_root, "hooks", "lib", "check-fault-file.mjs"]);
-    let input = jstext::to_json(&Value::Array(tickets.to_vec()));
+    let own: Vec<unfiled::Claim> = tickets.iter().map(|ticket| unfiled::keep(env, ticket)).collect();
+    let earlier = unfiled::earlier(env, &own);
+    let claims: Vec<&unfiled::Claim> = own.iter().chain(&earlier).collect();
+    let input = jstext::to_json(&Value::Array(claims.iter().map(|claim| claim.ticket.clone()).collect()));
     let ran = run_program(&Program {
         program: "node",
         args: &[&filer],
@@ -186,10 +197,12 @@ pub fn file_tickets(env: &Env, kit_root: &str, cwd: &str, tickets: &[Value]) -> 
         stdin: Some(input.as_bytes()),
         limit_ms: Some(FILE_LIMIT_MS),
     });
-    if matches!(ran.ending, runner::Ending::NotStarted(_)) {
-        return Vec::new();
-    }
-    String::from_utf8_lossy(&ran.stdout).split('\n').map(str::to_string).collect()
+    // A line with its newline is a ticket the filer came through, also when it was stopped later.
+    let out = String::from_utf8_lossy(&ran.stdout);
+    let mut ids: Vec<String> = out.split_inclusive('\n').filter_map(|line| line.strip_suffix('\n')).map(|line| line.trim_end_matches('\r').to_string()).collect();
+    unfiled::settle(&claims, if ran.succeeded() { claims.len() } else { ids.len() });
+    ids.resize(tickets.len(), String::new());
+    ids
 }
 
 #[derive(Clone, Debug, Default)]
