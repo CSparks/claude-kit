@@ -24,8 +24,7 @@ fn a_burst_of_faults_starts_one_filer_at_a_time() {
         writeFileSync('running', '', { flag: 'wx' });\nawait new Promise((done) => setTimeout(done, 100));\nrmSync('running');\nconsole.log(`filed ${JSON.parse(read)[0]}`);\n";
     let file = kit.write("hooks/lib/check-fault-file.mjs", filer);
     let root = file.ancestors().nth(3).unwrap().to_string_lossy().into_owned();
-    let mut env = Env::from_process();
-    env.set("CLAUDE_HOME", &format!("{root}/home"));
+    let env = filing_env(&root);
     std::thread::scope(|scope| {
         for i in 0..4 {
             let (env, root) = (&env, &root);
@@ -43,8 +42,7 @@ fn a_filing_cut_off_at_its_limit_is_filed_by_the_next_one() {
         writeFileSync('given', read);\nfor (const ticket of JSON.parse(read)) console.log(`filed ${ticket.shape}`);\n";
     let file = kit.write("hooks/lib/check-fault-file.mjs", filer);
     let root = file.ancestors().nth(3).unwrap().to_string_lossy().into_owned();
-    let mut env = Env::from_process();
-    env.set("CLAUDE_HOME", &format!("{root}/home"));
+    let env = filing_env(&root);
     let filing = |shape: &str| file_tickets(&env, &root, &root, &[json!({ "shape": shape })]);
     let given = || fs::read_to_string(format!("{root}/given")).expect("the filer ran to its end");
 
@@ -65,14 +63,37 @@ fn a_filing_that_answers_no_ticket_is_filed_by_a_later_one() {
         for (const ticket of JSON.parse(read)) console.log(first ? '' : `filed ${ticket.shape}`);\n";
     let file = kit.write("hooks/lib/check-fault-file.mjs", filer);
     let root = file.ancestors().nth(3).unwrap().to_string_lossy().into_owned();
-    let mut env = Env::from_process();
-    env.set("CLAUDE_HOME", &format!("{root}/home"));
+    let env = filing_env(&root);
     let filing = |shape: &str| file_tickets(&env, &root, &root, &[json!({ "shape": shape })]);
 
     assert_eq!(filing("no:number"), [""]);
     filing("next:one");
     let given = fs::read_to_string(format!("{root}/given")).expect("the filer ran");
     assert!(given.contains("no:number"), "the unfiled ticket is lost: {given}");
+}
+
+/// A filing's environment with its own home and a named throwaway store.
+fn filing_env(root: &str) -> Env {
+    let mut env = Env::from_process();
+    env.set("CLAUDE_HOME", &format!("{root}/home"));
+    env.set("CLAUDE_KIT_BUG_STORE", root);
+    env
+}
+
+#[test]
+fn a_test_run_that_names_no_store_files_nothing_and_keeps_nothing() {
+    let kit = Fixture::new("unnamed");
+    let filer = "import { writeFileSync } from 'node:fs';\nwriteFileSync('given', '');\nconsole.log('filed');\n";
+    let file = kit.write("hooks/lib/check-fault-file.mjs", filer);
+    let root = file.ancestors().nth(3).unwrap().to_string_lossy().into_owned();
+    let mut env = filing_env(&root);
+    env.remove("CLAUDE_KIT_BUG_STORE");
+    env.remove("CLAUDE_KIT_REGISTRY");
+    env.remove("CLAUDE_KIT_UNDER_TEST");
+
+    assert_eq!(file_tickets(&env, &root, &root, &[json!({ "shape": "unnamed:store" })]), [""]);
+    assert!(!kit.path.join("given").exists(), "the filer ran");
+    assert!(!kit.path.join("home/claude-kit-unfiled").exists(), "a later filing would file it");
 }
 
 fn row(value: Value) -> Row {

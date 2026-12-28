@@ -12,6 +12,7 @@ use kit_base::runner::{run_program, Program};
 use kit_base::Env;
 use serde_json::{Map, Value};
 
+mod test_store;
 mod unfiled;
 
 /// The hook events whose `additionalContext` reaches the agent.
@@ -182,6 +183,9 @@ pub fn take_pending_faults(env: &Env, session: &str) -> Vec<String> {
 /// Runs the JavaScript filer once for all tickets: one id per ticket, "" where none was filed. One filer runs at a time,
 /// and the callers after it wait for their turn. A ticket that got no id goes with a later filing.
 pub fn file_tickets(env: &Env, kit_root: &str, cwd: &str, tickets: &[Value]) -> Vec<String> {
+    if test_store::refused(env) {
+        return vec![String::new(); tickets.len()];
+    }
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let filer = jspath::join(Style::native(), &[kit_root, "hooks", "lib", "check-fault-file.mjs"]);

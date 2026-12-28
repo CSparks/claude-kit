@@ -14,12 +14,14 @@
 //   kitStoreRoot()                                -> the kit repo root, or null
 //
 // The kit store is the registry project `claude-kit` (CLAUDE_KIT_BUG_STORE overrides the root;
-// unset + unregistered = nothing is filed). `shape` is the dedup key: one open ticket per shape.
+// unset + unregistered = nothing is filed). `shape` is the dedup key: one open ticket per shape. A test run files
+// only into a store it names, by that variable or by CLAUDE_KIT_REGISTRY.
 
 import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readRegistry } from '../hooks/lib.mjs';
 import { isGateDryRun } from '../hooks/lib/gate-dry-flag.mjs';
+import { underTestRunner } from '../hooks/lib/under-test.mjs';
 import { scaffoldNew, readConfig } from './t.mjs';
 import { bumpAsked } from './asked-again.mjs';
 import { capTitle } from './triage/cap-text.mjs';
@@ -49,6 +51,15 @@ export function kitStoreRoot() {
   }
 }
 
+// The store a filing writes into. Unnamed, it is the one the machine registry gives, which a test run is refused.
+export function filingStoreRoot() {
+  if (underTestRunner() && !process.env.CLAUDE_KIT_BUG_STORE && !process.env.CLAUDE_KIT_REGISTRY) {
+    process.stderr.write('kit-bug: nothing filed, this test run names no throwaway store. Set CLAUDE_KIT_BUG_STORE or CLAUDE_KIT_REGISTRY to a fixture.\n');
+    return null;
+  }
+  return kitStoreRoot();
+}
+
 const markdownIn = (dir) => {
   try { return readdirSync(dir).filter((n) => n.endsWith('.md') && !n.startsWith('_') && n !== 'INDEX.md').map((n) => join(dir, n)); } catch { return []; }
 };
@@ -66,7 +77,7 @@ export function recurrenceTicketFor(root, key) {
 
 function recordRecurrence({ key, text }) {
   try {
-    const root = kitStoreRoot();
+    const root = filingStoreRoot();
     const anchor = root && !isGateDryRun() ? recurrenceTicketFor(root, key) : null;
     if (!anchor) return null;
     const line = String(text).replace(/\s+/g, ' ').trim();
@@ -93,7 +104,7 @@ export function openKitBugFor(root, shape) {
 // `repeatAsk` marks a human capture: an exact shape match then also escalates the ticket (KIT-T405).
 export function fileKitBug({ shape, title, detail = '', project = '', kind = 'bug', repeatAsk = false }) {
   try {
-    const root = kitStoreRoot();
+    const root = filingStoreRoot();
     if (!root || !shape || isGateDryRun()) return null;
     const full = String(detail).trim();
     const example = full.replace(/\s+/g, ' ').slice(0, EXAMPLE_MAX);
@@ -141,7 +152,7 @@ export function filingNote(filed) {
 
 export function commentKitBug({ shape, text, project = '' }) {
   try {
-    const root = kitStoreRoot();
+    const root = filingStoreRoot();
     const open = root && shape && !isGateDryRun() ? openKitBugFor(root, shape) : null;
     if (!open) return null;
     const where = project ? ` in ${project}` : '';

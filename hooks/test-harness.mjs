@@ -16,6 +16,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readLadder } from '../scripts/dispatch-ladder.mjs';
 import { hookFile } from './legacy/lib/hook-file.mjs';
+import './lib/under-test.mjs';
 import { WIRING_TABLE } from './wiring-table.mjs';
 
 const SECONDS_PER_DAY = 86400;

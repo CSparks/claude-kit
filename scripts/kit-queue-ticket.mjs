@@ -7,7 +7,7 @@
 //   QUEUE_LABEL                                            -> the label that marks a queue-owned ticket
 
 import { writeFileSync } from 'node:fs';
-import { fileKitBug, kitStoreRoot, openKitBugFor } from './kit-bug.mjs';
+import { fileKitBug, filingStoreRoot, openKitBugFor } from './kit-bug.mjs';
 
 export const QUEUE_LABEL = 'kit-queue';
 
@@ -26,7 +26,7 @@ function rewriteBody(path, text, detail) {
 
 export function rollKitQueueTicket({ shape, title, detail = '', project = '', create = true }) {
   try {
-    const root = kitStoreRoot();
+    const root = filingStoreRoot();
     if (!root || !shape) return null;
     const open = openKitBugFor(root, shape);
     if (open) {
