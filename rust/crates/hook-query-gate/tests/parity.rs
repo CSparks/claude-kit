@@ -6,7 +6,7 @@ use std::fs;
 use std::process::Command;
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_query_gate::CHECK;
+use hook_query_gate::JUDGE as CHECK;
 use kit_base::jspath::{self, Style};
 use serde_json::{json, Value};
 

@@ -1,7 +1,7 @@
 //! A search inside a quoted substitution that has quotes of its own is judged as the same search outside it.
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_query_gate::CHECK;
+use hook_query_gate::JUDGE as CHECK;
 use serde_json::json;
 
 /// This crate's folder: inside an adopted repository.

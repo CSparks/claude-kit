@@ -1,5 +1,6 @@
 //! PreToolUse (Bash, PowerShell, Grep): the retrieval gate (hooks/query-gate.mjs). A text tool that searches the `.ai`
-//! work store, searches the source tree or reads lines of a named file is refused with the `q` call that does the same.
+//! work store, searches the source tree or reads lines of a named file is answered with the `q` call that does the same:
+//! a refusal, or for a shell command proven to only read, a one-line note on a pass (KIT-D239).
 
 mod awk_program;
 mod chain_producer;
@@ -22,9 +23,14 @@ mod text;
 
 use hook_core::{Call, Check, Verdict};
 
-pub const CHECK: &dyn Check = &QueryGate;
+pub const CHECK: &dyn Check = &QueryGate { notes_reads: true };
 
-pub struct QueryGate;
+/// The gate's judgement alone: it refuses what [`CHECK`] would let a reading command do with a note.
+pub const JUDGE: &dyn Check = &QueryGate { notes_reads: false };
+
+pub struct QueryGate {
+    notes_reads: bool,
+}
 
 impl Check for QueryGate {
     fn name(&self) -> &'static str {
@@ -36,6 +42,6 @@ impl Check for QueryGate {
     }
 
     fn run(&self, call: &Call) -> Verdict {
-        gate::run(call)
+        gate::run(call, self.notes_reads)
     }
 }

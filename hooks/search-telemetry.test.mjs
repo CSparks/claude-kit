@@ -57,6 +57,11 @@ try {
   ok('logReport reads the log for the project', /SEARCH USAGE \(14d, search log\)/.test(logReport(d)));
   ok('the weekly review includes the search usage section', /SEARCH USAGE/.test(reviewReport(d)));
 
+  // KIT-D239: a read that ran with a note is counted apart, and is neither a block nor a second grep.
+  const noted = usageSummary([{ kind: 'grep', target: 'code' }, { event: 'noted', rule: 'source-discovery', kind: 'grep' }]);
+  ok('a noted read is counted apart from greps and blocks', noted.notedReads === 1 && noted.grep === 1 && noted.gateBlocks === 0);
+  ok('the report shows the noted reads', /reads run with a note: 1/.test(formatSummary(noted, 'search log', 14)));
+
   // --- transcript scan (the baseline method) ----------------------------------------------------
   const tdir = mkdtempSync(join(tmpdir(), 'tx-'));
   mkdirSync(join(tdir, 'sub'), { recursive: true });

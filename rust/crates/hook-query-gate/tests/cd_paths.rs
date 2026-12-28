@@ -1,7 +1,7 @@
 //! A search of a file named relative to a folder the command's own `cd` chose (KIT-T2343).
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_query_gate::CHECK;
+use hook_query_gate::JUDGE as CHECK;
 use serde_json::json;
 
 /// `C:\a b` as Git Bash writes it, `/c/a b`.

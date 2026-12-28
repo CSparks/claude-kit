@@ -125,7 +125,7 @@ fn node_script(words: &[String]) -> Option<usize> {
     (lead == "node").then_some(words.len() - args.len() + at)
 }
 
-fn segment_kind(segment: &Segment, powershell: bool, place: Place) -> (Kind, String) {
+pub(crate) fn segment_kind(segment: &Segment,powershell: bool, place: Place) -> (Kind, String) {
     let written = segment.targets.iter().map(|target| target_kind(target)).max().unwrap_or(Kind::Reader);
     let Some((lead, args)) = lead_of(&segment.words) else { return (written, ">".to_string()) };
     let first_arg = segment.words.len() - args.len();
@@ -135,7 +135,7 @@ fn segment_kind(segment: &Segment, powershell: bool, place: Place) -> (Kind, Str
 }
 
 /// The command word without its folder and ending, past assignments and wrappers, and what follows it.
-fn lead_of(words: &[String]) -> Option<(String, &[String])> {
+pub(crate) fn lead_of(words: &[String]) -> Option<(String, &[String])> {
     let mut wrapped = false;
     for (at, word) in words.iter().enumerate() {
         let assigns = word.split_once('=').is_some_and(|(name, _)| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
@@ -157,7 +157,7 @@ fn lead_of(words: &[String]) -> Option<(String, &[String])> {
     None
 }
 
-fn target_kind(target: &str) -> Kind {
+pub(crate) fn target_kind(target: &str) -> Kind {
     let target = target.to_lowercase();
     if target.starts_with('&') || matches!(target.as_str(), "/dev/null" | "$null" | "nul" | "/dev/stderr" | "/dev/stdout") {
         Kind::Reader

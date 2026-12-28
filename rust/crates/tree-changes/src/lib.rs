@@ -14,6 +14,8 @@ mod commits;
 mod compare;
 mod gitlinks;
 pub mod leads;
+mod read_note;
+mod read_only;
 mod segments;
 mod variables;
 pub mod testing;
@@ -34,6 +36,8 @@ use serde_json::json;
 pub use compare::{Changes, Gone, Written};
 pub use gitlinks::Gitlink;
 pub use leads::Kind;
+pub use read_note::read_note;
+pub use read_only::{call_only_reads, only_reads};
 
 /// Notes the call and lists its repo. Every hook of the event may ask; the first one does the work.
 pub fn before(call: &Call) {

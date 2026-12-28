@@ -8,7 +8,7 @@ use std::fs;
 
 use hook_core::testing::TempDir;
 use hook_parity::{ready_cases, seeded_pair, tool_call, Pair, Side};
-use hook_query_gate::CHECK;
+use hook_query_gate::JUDGE as CHECK;
 use serde_json::{json, Value};
 
 const LOG_DIR: &str = "CLAUDE_KIT_SEARCH_LOG_DIR";

@@ -34,9 +34,11 @@ const WALKED_LANGS = new Set(['rust', 'wgsl', 'glsl']);
 
 /** Aggregate rows [{ kind, verb, lang, target, shape, pattern, event }] into counts. */
 export function usageSummary(rows) {
-  const s = { q: 0, qFts: 0, codeGraph: 0, grep: 0, grepRustWgsl: 0, grepTool: 0, glob: 0, find: 0, gateBlocks: 0, shapes: new Map(), patterns: new Map() };
+  const s = { q: 0, qFts: 0, codeGraph: 0, grep: 0, grepRustWgsl: 0, grepTool: 0, glob: 0, find: 0, gateBlocks: 0, notedReads: 0, shapes: new Map(), patterns: new Map() };
   for (const r of rows) {
     if (r.event === 'blocked') { s.gateBlocks++; continue; }
+    // A read that ran with a note: its own search row counts the grep.
+    if (r.event === 'noted') { s.notedReads++; continue; }
     if (r.kind === 'q') { s.q++; if (r.verb === 'fts') s.qFts++; }
     else if (r.kind === 'code-graph') s.codeGraph++;
     else if (r.kind === 'grep' || r.kind === 'rg' || r.kind === 'Grep') {
@@ -62,7 +64,7 @@ export function formatSummary(s, source, days) {
     `SEARCH USAGE (${days}d, ${source})`,
     `  indexed: q ${s.q} (fts ${s.qFts}), code-graph ${s.codeGraph}`,
     `  raw: grep/rg ${s.grep} (Rust/WGSL-filtered ${s.grepRustWgsl}), Grep tool ${s.grepTool}, Glob ${s.glob}, find ${s.find}`,
-    `  indexed share of grep-or-index searches: ${sharePct(s.q + s.codeGraph, s.grep + s.grepTool)}%   gate blocks: ${s.gateBlocks}`,
+    `  indexed share of grep-or-index searches: ${sharePct(s.q + s.codeGraph, s.grep + s.grepTool)}%   gate blocks: ${s.gateBlocks}   reads run with a note: ${s.notedReads}`,
     `  baseline (${b.label}): q ${b.q} (fts ${b.qFts}), code-graph ${b.codeGraph}, grep/rg ${b.grep} (Rust/WGSL ${b.grepRustWgsl}), Grep tool ${b.grepTool}, gate blocks ${b.gateBlocks} — indexed share ${sharePct(b.q + b.codeGraph, b.grep + b.grepTool)}%`,
     `  target: indexed share >= ${TARGET_INDEXED_SHARE}% (grep share falling against the baseline)`,
     '  most common grep shapes with no indexed answer (shape:language):',

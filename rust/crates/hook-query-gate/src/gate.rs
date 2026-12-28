@@ -20,6 +20,7 @@ use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, AMBIGUOUS
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use regex::Regex;
 use serde_json::{json, Map, Value};
+use tree_changes::{call_only_reads, read_note};
 
 use crate::awk_program::awk_tool;
 use crate::grep_tool_command::grep_tool_command;
@@ -53,6 +54,19 @@ pub struct Gate<'a> {
     pub segment_cwd: String,
     /// The loops the judged segment stands in, the innermost last.
     pub open_loops: Vec<OpenLoop>,
+    /// A shell command proven to only read runs with a note instead of being refused.
+    pub notes_reads: bool,
+}
+
+/// The line a reading command gets in place of each rule's refusal.
+fn note_line(rule: &str) -> &'static str {
+    match rule {
+        "one-file-search" => "Ran as asked. Next time the Read tool shows a file's lines, and `q code <text> --dir <file>` searches one.",
+        "store-grep" => "Ran as asked. Next time `q show <id>` reads a work item, and `q fts <terms>` searches the store.",
+        "registry-grep" => "Ran as asked. Next time `q code <text> --registry <crate-version>` searches a dependency.",
+        "search-shape" => "Ran as asked. Next time single-quote the pattern, or search with `q code <text>`.",
+        _ => "Ran as asked. Next time `q code <text> --path <dir>` searches a folder.",
+    }
 }
 
 fn command_of(call: &Call) -> Result<String, &'static str> {
@@ -120,13 +134,30 @@ impl Gate<'_> {
         self.call_of(segment)?.get("pattern")?.as_str().filter(|p| !p.is_empty()).map(str::to_string)
     }
 
-    fn refuse(&self, rule: &str, searched: &str, text: &str) -> Answer {
+    fn log(&self, event: &str, rule: &str, searched: &str) {
         let mut row = Map::new();
-        row.insert("event".into(), "blocked".into());
+        row.insert("event".into(), event.into());
         row.insert("rule".into(), rule.into());
         row.extend(self.call_of(searched).unwrap_or_default());
         log_search(&self.root, &row, &self.call.env, self.call.clock);
+    }
+
+    fn refuse(&self, rule: &str, searched: &str, text: &str) -> Answer {
+        if self.runs_with_note() {
+            return self.note(rule, searched);
+        }
+        self.log("blocked", rule, searched);
         Answer::refuse(format!("{text}{}", exclude_footer(rule, &self.call.transcript())))
+    }
+
+    /// Asked only where a refusal stands: the proof reads the whole line again.
+    fn runs_with_note(&self) -> bool {
+        self.notes_reads && call_only_reads(self.call)
+    }
+
+    fn note(&self, rule: &str, searched: &str) -> Answer {
+        self.log("noted", rule, searched);
+        read_note(self.call, &self.root, rule, note_line(rule))
     }
 
     /// True when a path-like word of the segment is excluded from `id` by a config glob.
@@ -156,6 +187,9 @@ impl Gate<'_> {
             }
         }
         if let Some(found) = parts.ambiguity.as_ref().filter(|_| leads_search(&parts.text)) {
+            if self.runs_with_note() {
+                return Ok(self.note(FAULT_CHECK, &self.command));
+            }
             return Ok(Answer::refuse(format!(
                 "\nBLOCKED: a search command cannot be judged (retrieval gate). {AMBIGUOUS_MESSAGE}\n  Ambiguous span: {} at character {}, near \"{}\".\n  A single-quoted pattern is never ambiguous in either shell: grep -E 'test result|\"quoted\"|FAILED'.\n{}",
                 found.reason,
@@ -229,8 +263,8 @@ impl Gate<'_> {
     }
 }
 
-/// Judges one call.
-pub fn run(call: &Call) -> Verdict {
+/// Judges one call; `notes_reads` lets a shell command that only reads run.
+pub fn run(call: &Call, notes_reads: bool) -> Verdict {
     let command = js::trim(&command_of(call)?).to_string();
     if command.is_empty() {
         return Ok(Answer::pass());
@@ -242,5 +276,6 @@ pub fn run(call: &Call) -> Verdict {
     let script = |name: &str| jspath::join(Style::native(), &[&call.kit_root, "scripts", name]);
     let grep_input = (call.payload.tool_name() == "Grep").then(|| call.payload.tool_input());
     let (q, graph, segment_cwd) = (script("q.mjs"), script("code-graph.mjs"), call.cwd.clone());
-    Gate { call, root, q, graph, command, grep_input, segment_cwd, open_loops: Vec::new() }.walk()
+    let notes_reads = notes_reads && grep_input.is_none();
+    Gate { call, root, q, graph, command, grep_input, segment_cwd, open_loops: Vec::new(), notes_reads }.walk()
 }

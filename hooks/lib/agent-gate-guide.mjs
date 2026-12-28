@@ -75,7 +75,7 @@ export const GATE_GUIDE = [
   ...REPLACEMENT_TABLE,
   '- A git call goes in a call of its own, never after `export`, `set` or another environment assignment (check source-shell-write).',
   '- A saved log is one named file: search it in a call after the one that wrote it; a folder of logs (target/) is `q code <text> --dir <folder>`.',
-  '- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy (check store-grep).',
+  '- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy.',
   BUILD_AND_MEASURE_LINE,
   CONFLICT_AND_SIZE_LINE,
   `- A test call's exit status: \`${TEST_STATUS_FORM}\`; never \`\${PIPESTATUS[0]}\` or a filler heredoc (check hook-entry-run).`,

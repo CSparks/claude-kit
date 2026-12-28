@@ -55,7 +55,7 @@ pub fn gate_guide() -> Vec<String> {
         [
             "- A git call goes in a call of its own, never after `export`, `set` or another environment assignment (check source-shell-write).",
             "- A saved log is one named file: search it in a call after the one that wrote it; a folder of logs (target/) is `q code <text> --dir <folder>`.",
-            "- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy (check store-grep).",
+            "- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy.",
         ]
         .map(str::to_string),
     );

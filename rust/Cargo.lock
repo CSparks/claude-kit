@@ -388,6 +388,7 @@ dependencies = [
  "kit-store",
  "regex",
  "serde_json",
+ "tree-changes",
 ]
 
 [[package]]
@@ -1034,6 +1035,7 @@ dependencies = [
  "kit-store",
  "regex",
  "serde_json",
+ "tree-changes",
 ]
 
 [[package]]
@@ -2126,6 +2128,7 @@ dependencies = [
  "kit-shell",
  "kit-store",
  "libc",
+ "regex",
  "serde_json",
 ]
 

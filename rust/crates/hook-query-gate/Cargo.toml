@@ -13,6 +13,7 @@ kit-shell.workspace = true
 kit-store.workspace = true
 regex.workspace = true
 serde_json.workspace = true
+tree-changes = { path = "../tree-changes" }
 
 [dev-dependencies]
 hook-parity = { path = "../hook-parity" }

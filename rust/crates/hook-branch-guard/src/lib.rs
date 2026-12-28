@@ -18,6 +18,10 @@ use kit_shell::git_subcommand::git_command;
 use kit_shell::shell_segments::{segments, shell_of_tool, to_path, AMBIGUOUS_MESSAGE};
 use kit_store::block_triage::triage_footer;
 use regex::Regex;
+use tree_changes::{call_only_reads, read_note};
+
+/// What a reading command gets in place of the refusal over its quoting (KIT-D239).
+const UNQUOTED_NOTE: &str = "Ran as asked. Next time single-quote the text: this quoting cannot be judged in a command that writes.";
 
 pub const CHECK: &dyn Check = &BranchGuard;
 
@@ -234,6 +238,9 @@ impl Check for BranchGuard {
         let shell = shell_of_tool(call.payload.tool_name());
         if segments(command, shell).ambiguous() {
             let here = call.root();
+            if call_only_reads(call) {
+                return Ok(read_note(call, &here, self.check_id(), UNQUOTED_NOTE));
+            }
             return Ok(if here.is_empty() || adopted(&here) {
                 Answer::refuse(format!(
                     "\nBLOCKED: a git command that may switch, branch or clone cannot be judged (KIT-D039). {AMBIGUOUS_MESSAGE}\n{}",

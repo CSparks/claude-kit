@@ -1,7 +1,7 @@
 //! A file the command names through the temp variable or a loop over written-out words is judged by where it is.
 
 use hook_core::testing::{TempDir, TestCall};
-use hook_query_gate::CHECK;
+use hook_query_gate::JUDGE as CHECK;
 use serde_json::json;
 
 /// This crate's folder: inside an adopted repository.
