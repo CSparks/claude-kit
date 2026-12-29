@@ -40,6 +40,8 @@ Lines since: hand-back 57 and 55 ms against 50 (both first prompts after a publi
 
 Normal prompts (first after each service start left out), copy 40c65e4f, 2026-12-29 UTC, hand-back ms: 00:07:06 48.26, 00:10:29 61.96, 00:23:05 104.37, 00:23:46 79.6, 00:26:47 50.36 (median 62; one of five under 50; CPU load is not recorded in those lines). Last round (5622c8bc, published): session folders listed on 8 threads and run records parsed only when their file changed, same answers (kit-store 4, handback-directive parity 4 and read_ahead 2 passed). Warm reading on the marblequest project, median of 21: before 36.0 to 36.5 ms (CPU 66 to 80 percent), after 26.3 ms (CPU 16) and 31.0 ms (CPU 57 to 74, other builds running); loaded numbers, not a benchmark. Not yet measured on live prompts, so left open; budget unchanged.
 
+First live normal prompts (2026-12-29 UTC): on 3e343235 before the last round, 00:38:29 hand-back 59.68 ms. On 5622c8bc with the last round (service started 00:40:30), 00:46:00 hand-back 70.45 ms (any.walk 8.38, any.records 4.76; CPU not recorded, tests of this session were running about then). One prompt says nothing yet. Left as it stands by the coordinator.
+
 ## History
 - [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
 - [2026-12-28 17:50] (landed) aba242e5 The prompt hook no longer builds a live-worker list it throws away (implements KIT-T2510, KIT-T2386)
@@ -51,3 +53,4 @@ Normal prompts (first after each service start left out), copy 40c65e4f, 2026-12
 - [2026-12-29 00:01] (landed) 96c55069 Store: live prompt times, the board rebuild cost and a non-converging supersede report (implements KIT-T2386, KIT-T2510,
 - [2026-12-29 00:06] (landed) 36a0f5c3 Store: the supersede report's cause, the latest prompt times and a publish race (implements KIT-T2524, KIT-T2386, KIT-T2
 - [2026-12-29 00:39] (landed) 5622c8bc List the session folders side by side and parse a run record only when it changed (implements KIT-T2386, KIT-T2510)
+- [2026-12-29 00:40] (landed) 112ab9f3 Record the normal-prompt hand-back times and the last round (implements KIT-T2386, KIT-T2510, KIT-T2525)
