@@ -34,7 +34,7 @@
 //
 // The decision also adds a dated `decided <id>: <title>` line to `.ai/SESSION.md` through `t session`'s writer (KIT-T1139).
 //
-// `recordDecision(root, draftText, { from, ticket, noWork, supersedes, notDup })` → { id, path, cleared, mirrored?: { ticket, aiDir }, mirrorError?, sessionError? }.
+// `recordDecision(root, draftText, { from, ticket, noWork, supersedes, notDup })` → { id, path, cleared, mirrored?: { ticket, aiDir }, mirrorError?, said?, sessionError? }.
 
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -47,7 +47,7 @@ import { maxStoreNum, readIdConfig } from './id-utils.mjs';
 import { resolveInboxNotes } from '../hooks/lib/inbox-rulings.mjs';
 import { moveCapToTriaged } from './triage/write-item.mjs';
 import { mirrorDecision } from './framework-mirror.mjs';
-import { writeSession } from './t-session.mjs';
+import { noteDecision } from './t-session.mjs';
 import { findItemFile } from './q-show.mjs';
 import { restateRefusal, restatedDecisions } from './t-decide-restate.mjs';
 import { amendRefs, checkedAmends, mergedAmends } from './decision-amends.mjs';
@@ -102,17 +102,6 @@ function mirrored(root, path) {
   }
 }
 
-// The decision's id and title go onto the SESSION.md anchor the way `t session` writes a note, so the anchor is never stale
-// after a decision (KIT-T1139); a failed anchor write never loses the decision, it is reported.
-function anchored(root, id, title) {
-  try {
-    writeSession(root, `decided ${id}: ${title}`);
-    return {};
-  } catch (e) {
-    return { sessionError: e.message };
-  }
-}
-
 const idList = (ids) => String(ids || '').split(/[\s,]+/).filter(Boolean);
 
 // What the decision builds (`implemented_by:` a ticket) or why it needs no work (`no_work:`); an unknown ticket or a
@@ -155,5 +144,5 @@ export function recordDecision(root, text, { from = [], ticket = '', noWork = ''
   stampSigned(root, id, signed);
   const cleared = notes.map((file) => moveCapToTriaged(join(root, '.ai'), join('inbox', file)));
   const unsigned = signed.length ? [] : unsignedNamed(root, `${draft.title} ${draft.summary} ${draft.body}`);
-  return { id, path, cleared, ...(unsigned.length ? { unsigned } : {}), ...mirrored(root, path), ...anchored(root, id, title.text) };
+  return { id, path, cleared, ...(unsigned.length ? { unsigned } : {}), ...mirrored(root, path), ...noteDecision(root, 'decided', id, title.text) };
 }

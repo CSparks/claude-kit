@@ -510,7 +510,7 @@ async function main() {
     if (duplicate) { console.error(duplicate); process.exit(1); }
     const r = recordDecision(root, text, { from: flags.from, ticket: flags.ticket, noWork: flags.noWork, supersedes: flags.supersedes, amends: flags.amends, signs: flags.signs, notDup: flags.notDup });
     await refresh(root);
-    process.stdout.write(`decide: ${r.id} -> ${relative(root, r.path)}\n`);
+    process.stdout.write(`decide: ${r.id} -> ${relative(root, r.path)}\n${r.said ? `${r.said}\n` : ''}`);
     if (r.unsigned) process.stdout.write(`this decision says it signs work and names ${r.unsigned.join(', ')}: mark them signed with  t sign ${r.id} ${r.unsigned.join(' ')}  (KIT-T1820)\n`);
     const ruleStep = ruleRecordStep(text);
     if (ruleStep) process.stdout.write(`${ruleStep}\n`);

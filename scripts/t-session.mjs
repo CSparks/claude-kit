@@ -13,9 +13,11 @@
 //   writeSession(root, text, { append, replace, fromFile, now, backup }) -> { path, lines, backup }
 //                      backup: false skips the copy, for an automatic one-line note that only adds a line
 //   editSession(root, { fix: [old, new] | drop: text, all, now }) -> { path, changed, backup }
+//   noteDecision(root, verb, id, title, { now }) -> { said } | { sessionError }
+//                      verb 'decided' adds a line; 'revised' rewrites that id's `revised` line when it is under an hour old
 
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { assertSafeAnchor, assertSafeBackupFolder, lexists } from '../hooks/lib/anchor-guard.mjs';
 
 const KEEP_BACKUPS = 20;
@@ -70,6 +72,33 @@ export function writeSession(root, text, opts = {}) {
   else if (opts.append) appendFileSync(path, `\n${body}\n`);
   else writeFileSync(path, insertUnderTop(readFileSync(path, 'utf8'), datedLine(body, now)));
   return { path, lines: body.split('\n').length, backup: saved };
+}
+
+const REVISION_WINDOW_MS = 60 * 60 * 1000;
+
+function recentRevision(root, id, now) {
+  const path = join(root, '.ai', 'SESSION.md');
+  if (!existsSync(path)) return null;
+  const line = new RegExp(`^- \\[(\\d{4}-\\d\\d-\\d\\d) (\\d\\d:\\d\\d)\\] revised ${id}: `);
+  for (const row of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const hit = line.exec(row);
+    if (hit && now - Date.parse(`${hit[1]}T${hit[2]}:00Z`) < REVISION_WINDOW_MS) return row;
+  }
+  return null;
+}
+
+// A decision's id and title go onto the anchor with the decision (KIT-T1139, KIT-T2541); a failed note never loses the
+// decision, it is returned.
+export function noteDecision(root, verb, id, title, { now = new Date() } = {}) {
+  const text = `${verb} ${id}: ${title}`;
+  try {
+    const held = verb === 'revised' ? recentRevision(root, id, now) : null;
+    const r = held ? editSession(root, { fix: [held, datedLine(text, now)], all: true, now }) : writeSession(root, text, { now });
+    const kept = r.backup ? `; previous kept at ${relative(root, r.backup).replaceAll('\\', '/')}` : '';
+    return { said: `session: .ai/SESSION.md ${held ? 'line rewritten' : 'noted'} "${text}"${kept}` };
+  } catch (e) {
+    return { sessionError: e.message };
+  }
 }
 
 function dropEntries(text, needle) {

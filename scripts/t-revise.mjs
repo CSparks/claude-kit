@@ -19,6 +19,7 @@ import { findItemFile } from './q-show.mjs';
 import { rejectedAnswerProblem } from './decision-rejected-answer.mjs';
 import { marked, markedDecision, markedTitle, tellMarked, titleProblem } from './decision-support.mjs';
 import { checkedAmends, mergedAmends, withoutSupersedes } from './decision-amends.mjs';
+import { noteDecision } from './t-session.mjs';
 
 const DRAFT_KEYS = ['title', 'summary', 'date', 'supersedes', 'amends', 'source', 'status', 'promoted', 'implemented_by', 'no_work'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -118,6 +119,17 @@ export function reviseDecision(root, id, { status, summary, promoted, ticket, no
   const frontLines = block.split(/\r?\n/);
   for (const [k, v] of Object.entries(fields)) setLine(frontLines, k, v);
   setLine(frontLines, 'revised', now.toISOString().slice(0, 10));
-  writeFileSync(path, `---\n${frontLines.join('\n')}\n---${body ? `\n\n${written}\n` : split.rest}`);
+  const next = `---\n${frontLines.join('\n')}\n---${body ? `\n\n${written}\n` : split.rest}`;
+  writeFileSync(path, next);
+  if (content(next) !== content(text)) anchored(root, id, field(frontLines.join('\n'), 'title') || '', now);
   return { id, path, changed: [...Object.keys(fields), ...(body ? ['body'] : [])] };
+}
+
+// What a decision file says, apart from its revision stamp and line endings.
+const content = (text) => text.replace(/\r\n/g, '\n').replace(/^revised:.*\n/m, '').trimEnd();
+
+function anchored(root, id, title, now) {
+  const note = noteDecision(root, 'revised', id, title.trim(), { now });
+  if (note.said) process.stdout.write(`${note.said}\n`);
+  else process.stderr.write(`ACTION REQUIRED: the revise is stored, but the anchor note for ${id} is missing (${note.sessionError}). Run: t session "revised ${id}: ${title.trim()}"\n`);
 }
