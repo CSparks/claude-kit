@@ -36,5 +36,16 @@ What drops the batches: the harness answers every unsent call with "This call ha
 
 Changed: the notice lists the further errors and the writer's refused or dropped edits of that crate (read from the end of its transcript), and speaks again after a later refusal; the notice and the refused-edit note give the order (add the new name, move users, drop the old); the build rules every writer starts from carry it in one short line. No waiting rule changed. The declared batch is not built.
 
+The two later cases and the question "careless or cut apart" (log times UTC, from the agent transcripts and the build log, one message's edits run one after another).
+
+sound (hits.rs, make.rs, table.rs without their mod.rs lines) and floor (laid, rooms.rs:124), both failing run-20261229052031-vr9o: CUT APART BY THE KIT. That build asked 05:20:35 and closed the sources 05:27:57. The sound message (32 edits) was sent 05:24:49-05:27:35, its edits ran from 05:27:35, hits.rs at 05:27:56-58, mod.rs not yet. The floor message (18 edits) was sent 05:23:10-05:23:47, ran from 05:27:48, rooms.rs not yet. Another build (asked 05:20:25, closed 05:27:37) did the same. Both builds were queued before the messages existed.
+
+walls, 05:02 (edges.rs:192, veil/sight.rs:183): cut apart by the kit. 27 edits sent 05:00:09-05:00:42, ran 05:00:44-05:04:19. Builds asked during the message (05:00:50, 05:01:48, 05:02:00, 05:02:33) closed the sources between its edits and failed.
+
+items (04:49), walls 23:16 local (05:05-05:16), overworld belt change: not a build start. Items: the rest of the message was dropped by an arriving message at 04:49:22. Walls: the 05:04:53 message landed 0 of 31 (held files, then the whole batch refused); the 05:15:05 message landed 1 of 24, one refused after 240 s, 22 dropped by a message. Overworld: plant.rs was written in a message of its own (05:08:03), its users sent in the next (05:10:11), which was refused and then dropped at 05:14:11. That one is ordering by the writer.
+
+Does KIT-D236 already cover it? Only part. It says a build waits for edits already under way when it asked. Read so that a sent message's remaining edits count as under way, it covers the walls 05:02 case (builds asked after the message began). It does not cover the sound and floor failures: that build asked 3 to 4 minutes before those messages were sent, and D236 names compiling a half-made edit as an accepted cost. Preventing those needs a ruling: a message's edits, once the first has landed, finish before an already queued build starts, with a cap (the declared batch, 60 s). Nothing built.
+
 ## History
 - [2026-12-29 05:14] (created) bug — process failure (marblequest, power items agent, 2026-12-29 04:49Z): a shared struct's field was renamed in easel.rs before its user in…
+- [2026-12-29 05:28] (landed) 3a738538 The writer of a broken crate is told its edits that never landed (implements KIT-T2531)

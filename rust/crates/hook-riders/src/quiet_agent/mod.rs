@@ -75,9 +75,16 @@ fn scan(folder: &Path, now_ms: i64, seen: &mut Map<String, Value>, call: &Call) 
 fn line(found: &Found, now_ms: i64) -> String {
     let Found { id, label, owed } = found;
     let minutes = (now_ms - owed.since_ms) / 60_000;
+    let shell = ["Bash call", "PowerShell call"].iter().any(|call| owed.last_action.starts_with(call));
+    let prompt = if shell {
+        "A shell call silent this long is usually held by a permission prompt: ask the maintainer to answer the one on screen for that command; \
+         only with none there"
+    } else {
+        "Look for a permission prompt waiting on screen; else"
+    };
     format!(
         "AGENT QUIET {minutes} min: {id}{label}. Last: {}. It is still listed as running and reads no queued message. \
-         Look for a permission prompt waiting on screen; else TaskStop {id}, then SendMessage to it with what it missed.",
+         {prompt} TaskStop {id}, then SendMessage to it with what it missed.",
         owed.last_action
     )
 }

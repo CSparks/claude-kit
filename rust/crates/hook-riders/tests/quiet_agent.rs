@@ -53,6 +53,7 @@ fn a_call_with_no_result_past_its_ceiling_is_told_once() {
     let said = told(&temp, 11);
     assert!(said.contains("AGENT QUIET 11 min: hung \"work of hung\""), "{said}");
     assert!(said.contains("Bash call with no result: cp target/a.exe") && said.contains("TaskStop hung"), "{said}");
+    assert!(said.contains("held by a permission prompt"), "{said}");
     assert_eq!(told(&temp, 20), "", "once a silence");
 }
 

@@ -40,6 +40,16 @@ FIXED after the first publish: a row stamped earlier than the rows before it (co
 Also: an agent that died mid-turn gets one notice saying "still listed as running", since the agent list is not consulted.
 LIVE on ae2bf590 (went live 22:48 local, published by the kit agent, which the brief had not ordered): 97 runs, 8 of the main thread, max 20 ms, none over 50.
 
+Were the hung shell calls permission prompts? (session bd9db1e2, log times UTC, 2026-12-28/29)
+
+One is certain: aa1cc4b1's copy-and-run sent 19:51 ended 58 minutes later with the harness's "The user doesn't want to proceed with this tool use", so a prompt had been on screen.
+
+The 03:27-03:53 group (a6583bf4, aa27cd25, a851f16a, ae28e358) is very likely: the main thread had a questionnaire open 03:32:56-04:20:59, the hung calls were released together right after he answered it (the ae28 copy ran at 04:21:10, an a851 call returned 04:21:19), and the hooks had passed them in 17-22 ms before nothing happened. That fits prompts waiting while nobody was at the screen. No record of the prompt itself exists, so this is inference. The other two (01:49, 02:58) are not determined.
+
+The harness writes nothing to a transcript while a prompt waits. ~/.claude/sessions/<pid>.json carries a "status" (seen: busy, idle) and the program holds the string waitingFor; a waiting value was not observed. The documented signal is the PermissionRequest hook event, which the kit does not wire. Wiring it to record tool and command would let the notice state that a prompt IS waiting; not built.
+
+Changed: the notice for a silent shell call now leads with the prompt as the usual cause. It already named the command. No permission setting touched; defaultMode is auto.
+
 ## History
 - [2026-12-29 04:22] (created) bug — [agent] A live agent that hangs is never reported: on 2026-12-28 two agents of session bd9db1e2 (a851f16a2bd348fa3, ae28e3588966cbcff)…
 - [2026-12-29 04:44] (landed) d89404db The orchestrator is told of a subagent that hangs (implements KIT-T2530)
