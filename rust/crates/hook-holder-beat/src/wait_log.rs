@@ -23,6 +23,7 @@ pub mod outcome {
     pub const AT_CAP: &str = "refused at the cap";
     pub const SAME_FILE: &str = "refused for the same file";
     pub const BATCH: &str = "refused for the batch";
+    pub const STRANDS: &str = "refused: it takes away what the crate still names";
     pub const FAILED: &str = "wait failed";
     pub const STOPPED: &str = "stopped";
     pub const RAN: &str = "ran after the wait";

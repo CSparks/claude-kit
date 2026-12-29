@@ -49,6 +49,8 @@ use crate::wait_log::{outcome, EditLog};
 pub const CHECK: &dyn Check = &HolderBeat;
 
 const HOLDER_CHECK: &str = "checkout-holder";
+/// The refusal of an item taken away from under its uses, excluded apart from the rest of the guard.
+const REMOVAL_CHECK: &str = "removed-in-use";
 /// The name its limit is listed under.
 const SCRIPT: &str = "holder-beat.mjs";
 /// The holders, the claims and the builds that run are read from their files at every edit.
@@ -169,7 +171,8 @@ impl<'a> Edit<'a> {
         let writer = writer_id(self.session, &self.agent);
         if self.is_guarded() {
             if let Some(text) = self.strands_uses() {
-                return Ok(Answer::refuse(text));
+                let log = EditLog::new(self.call, &self.tree, &self.rel, &self.agent);
+                return Ok(with_log_fault(Answer::refuse(text), log.end(outcome::STRANDS, self.now, None, &[])));
             }
             match self.refusal_or_mark(&writer)? {
                 None => {}
@@ -188,8 +191,13 @@ impl<'a> Edit<'a> {
 
     /// The refusal of an edit that takes an item away from under its uses, in a source a build reads.
     fn strands_uses(&self) -> Option<String> {
-        let read_by_a_build = self.file.ends_with(".rs") && is_build_input(&self.file) && !is_unreachable_source(&self.file);
-        read_by_a_build.then(|| removed_in_use::refusal(&self.file, self.call.payload.tool_input(), HOLDER_CHECK)).flatten()
+        if !self.file.ends_with(".rs") || !is_build_input(&self.file) || path_excluded(&self.tree, REMOVAL_CHECK, &self.file) {
+            return None;
+        }
+        let text = removed_in_use::refusal(&self.file, self.call.payload.tool_input(), REMOVAL_CHECK)?;
+        // Asked last: whether a module chain reaches the file reads the whole crate.
+        let footer = exclude_footer(REMOVAL_CHECK, &self.call.transcript());
+        (!is_unreachable_source(&self.file)).then(|| format!("{text}\n{footer}"))
     }
 
     fn held_text(&self, hold: &Value, waited_s: u64, half_edited: &[String]) -> String {

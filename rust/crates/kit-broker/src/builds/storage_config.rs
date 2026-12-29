@@ -13,12 +13,14 @@ const FLOOR_MIN_GB: f64 = 40.0;
 const FLOOR_MAX_GB: f64 = 100.0;
 const FLOOR_DRIVE_SHARE: f64 = 0.1;
 const FLOOR_LARGEST_SHARE: f64 = 0.25;
-const FREE_TARGET_SHARE: f64 = 1.25;
+const FREE_START_SHARE: f64 = 1.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pair {
     pub cap_gb: Option<f64>,
     pub floor_gb: Option<f64>,
+    /// The free space a clearing starts under.
+    pub start_gb: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,7 +37,7 @@ pub struct StorageConfig {
 pub struct Limits {
     pub cap: f64,
     pub floor: f64,
-    pub free_target: f64,
+    pub start_free: f64,
 }
 
 pub fn storage_config_path(env: &Env) -> String {
@@ -44,7 +46,7 @@ pub fn storage_config_path(env: &Env) -> String {
 
 fn pair(raw: Option<&Value>) -> Pair {
     let positive = |name: &str| raw.and_then(|r| r.get(name)).and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0);
-    Pair { cap_gb: positive("capGb"), floor_gb: positive("floorGb") }
+    Pair { cap_gb: positive("capGb"), floor_gb: positive("floorGb"), start_gb: positive("startGb") }
 }
 
 pub fn read_storage_config(file: &str) -> StorageConfig {
@@ -62,5 +64,6 @@ pub fn limits_for(id: &str, total: f64, cfg: &StorageConfig) -> Limits {
     let share = (FLOOR_MIN_GB * GIB).max(total * FLOOR_DRIVE_SHARE).min(FLOOR_MAX_GB * GIB).min(total * FLOOR_LARGEST_SHARE);
     let cap = own.cap_gb.or(cfg.machine.cap_gb).map_or_else(|| (CAP_GB * GIB).min(total * CAP_DRIVE_SHARE), |gb| gb * GIB);
     let floor = own.floor_gb.or(cfg.machine.floor_gb).map_or(share, |gb| gb * GIB);
-    Limits { cap, floor, free_target: floor * FREE_TARGET_SHARE }
+    let start_free = own.start_gb.or(cfg.machine.start_gb).map_or(floor * FREE_START_SHARE, |gb| gb * GIB).max(floor);
+    Limits { cap, floor, start_free }
 }

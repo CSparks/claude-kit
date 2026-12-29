@@ -41,6 +41,7 @@ pub fn profile_folder(args: &[String], target_dir: &str, cwd: &str) -> String {
 struct Room {
     drive: Drive,
     floor: f64,
+    start_free: f64,
     enforce: bool,
 }
 
@@ -71,15 +72,20 @@ impl<'a> Storage<'a> {
         }
     }
 
-    /// The drive with its limits when it is under its floor.
-    fn short(&self) -> Option<Room> {
+    /// The drive the build writes to, with its limits.
+    fn room(&self) -> Option<Room> {
         if self.is_off {
             return None;
         }
         let cfg = read_storage_config(&storage_config_path(self.env));
         let drive = drive_of(self.cwd, &self.folder)?;
-        let floor = limits_for(&drive.id, drive.total, &cfg).floor;
-        (drive.free < floor).then_some(Room { drive, floor, enforce: cfg.enforce })
+        let limits = limits_for(&drive.id, drive.total, &cfg);
+        Some(Room { drive, floor: limits.floor, start_free: limits.start_free, enforce: cfg.enforce })
+    }
+
+    /// The drive with its limits when it is under its floor.
+    fn short(&self) -> Option<Room> {
+        self.room().filter(|room| room.drive.free < room.floor)
     }
 
     pub fn is_short(&self) -> bool {
@@ -93,9 +99,14 @@ impl<'a> Storage<'a> {
         }
     }
 
-    /// Why the running build must stop: a full drive fails every program on it. Under the floor it starts a clearing.
+    /// Why the running build must stop: a full drive fails every program on it. Under the level a clearing starts at it
+    /// starts one.
     pub fn poll(&self, now_ms: i64) -> Option<String> {
-        let Room { drive, floor, enforce } = self.short()?;
+        let room = self.room()?;
+        if room.drive.free >= if room.enforce { room.start_free } else { room.floor } {
+            return None;
+        }
+        let Room { drive, floor, enforce, .. } = room;
         if !enforce {
             if !self.warned.replace(true) {
                 eprintln!("[build-storage] warning: drive {} has {} GB free, under its floor of {} GB while this build runs", drive.id, gb(drive.free), gb(floor));
@@ -118,5 +129,29 @@ impl<'a> Storage<'a> {
             let target = if self.target_dir.is_empty() { jspath::join(Style::native(), &[self.cwd, "target"]) } else { self.target_dir.to_string() };
             self.sweep(&["--after-build", &target]);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_running_build_starts_a_clearing_before_the_floor() {
+        let home = std::env::temp_dir().join(format!("kit-build-storage-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let dir = home.to_string_lossy().into_owned();
+        let env = Env::from_pairs([("CLAUDE_KIT_SWEEP_HOME", dir.as_str())]);
+        // No node program: the clearing that starts is noted and runs nothing.
+        let kit = Kit { root: dir.clone(), node: String::new() };
+        let cleared = |config: &str| {
+            std::fs::write(home.join("claude-kit-build-storage.json"), config).unwrap();
+            let storage = Storage::new(&["build".to_string()], "", &dir, &env, &kit);
+            assert_eq!(storage.poll(1), None);
+            storage.cleared_ms.get()
+        };
+        assert_eq!(cleared(r#"{"mode":"enforce","floorGb":0.000001,"startGb":1000000000}"#), Some(1), "above the floor, under the start level");
+        assert_eq!(cleared(r#"{"mode":"enforce","floorGb":0.000001}"#), None, "room to spare");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

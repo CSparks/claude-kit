@@ -19,6 +19,8 @@ static DECLARATION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^(pub(?:\([^)\n]*\))?[ \t]+)?(?:(?:(?:const|async|unsafe)[ \t]+)*(fn)|const|static(?:[ \t]+mut)?|struct|enum|type|trait)[ \t]+([A-Za-z_]\w*)")
         .unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
 });
+static ENUM_OPENS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*(?:pub(?:\([^)]*\))?\s+)?enum\s+\w+[^;]*$").unwrap_or_else(|error| unreachable!("fixed pattern: {error}")));
 static NOT_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?:[^"\\]|\\.)*"|//.*"#).unwrap_or_else(|error| unreachable!("fixed pattern: {error}")));
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -39,7 +41,13 @@ fn provides(text: &str, name: &str) -> bool {
     declared(text).iter().any(|item| item.name == name) || imported.unwrap_or(false)
 }
 
-/// The numbers of the lines that name `item`, comments and strings aside.
+/// Whether a `use` takes `name` from outside this crate: every mention in that file is then the other crate's.
+fn from_elsewhere(text: &str, name: &str) -> bool {
+    let imported = Regex::new(&format!(r"(?m)^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?use[ \t]+(?::{{2}})?(\w+)::[^;]*\b{name}\b"));
+    imported.is_ok_and(|pattern| pattern.captures_iter(text).any(|found| !["crate", "self", "super"].contains(&&found[1])))
+}
+
+/// The numbers of the lines that name `item`, comments, strings and enum variants of the same spelling aside.
 fn uses(text: &str, item: &Item) -> Vec<usize> {
     let name = &item.name;
     // A function is called, pathed or imported; a bare word of its name is as likely a local of the same spelling.
@@ -48,8 +56,20 @@ fn uses(text: &str, item: &Item) -> Vec<usize> {
     } else {
         format!(r"\b{name}\b")
     };
-    let Ok(pattern) = Regex::new(&pattern) else { return Vec::new() };
-    text.lines().enumerate().filter(|(_, line)| pattern.is_match(&NOT_CODE.replace_all(line, ""))).map(|(at, _)| at + 1).collect()
+    // `Kind::Name` names what a type holds, and a line of an enum's body that opens with the name declares a variant.
+    let held = format!(r"\b[A-Z]\w*[a-z]\w*::{name}\b");
+    let variant = format!(r"^\s+{name}\s*(?:[,({{=]|$)");
+    let (Ok(pattern), Ok(held), Ok(variant)) = (Regex::new(&pattern), Regex::new(&held), Regex::new(&variant)) else { return Vec::new() };
+    let mut body = false;
+    let mut found = Vec::new();
+    for (at, line) in text.lines().enumerate() {
+        let code = NOT_CODE.replace_all(line, "");
+        body = (body && !line.starts_with('}')) || ENUM_OPENS.is_match(&code);
+        if !(body && variant.is_match(&code)) && pattern.is_match(&held.replace_all(&code, "")) {
+            found.push(at + 1);
+        }
+    }
+    found
 }
 
 fn sources(path: &Path, out: &mut Vec<String>) {
@@ -115,7 +135,7 @@ pub(crate) fn refusal(file: &str, input: &Map<String, Value>, check_id: &str) ->
         }
         let own = uses(&next, &item).into_iter().map(|line| format!("  {}: {}:{line} (as this edit leaves it)", item.name, relative(&file)));
         places.extend(own);
-        for (path, text) in others.iter().filter(|_| item.public) {
+        for (path, text) in others.iter().filter(|(_, text)| item.public && !from_elsewhere(text, &item.name)) {
             places.extend(uses(text, &item).into_iter().map(|line| format!("  {}: {}:{line}", item.name, relative(path))));
         }
     }

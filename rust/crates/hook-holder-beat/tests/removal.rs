@@ -62,6 +62,27 @@ fn a_public_item_used_in_another_file_is_refused_with_every_place() {
     assert!(written.contains("RADIUS"), "{written}");
 }
 
+/// The same spelling is not the same item.
+#[test]
+fn an_enum_variant_or_another_crates_item_of_the_same_name_is_no_use() {
+    let game = Crate::new();
+    game.temp.write("repo/src/door.rs", "use other_crate::RADIUS;\npub fn open() -> f32 {\n    RADIUS\n}\n");
+    game.temp.write("repo/src/kind.rs", "pub enum Size {\n    RADIUS,\n    LIMIT,\n}\npub fn size() -> Size {\n    Size::RADIUS\n}\n");
+    assert_eq!(game.edit("pub const RADIUS: f32 = 1.0;\n", ""), None);
+    let with_variant = format!("{BALL}enum Cap {{\n    LIMIT,\n}}\n");
+    game.temp.write("repo/src/ball.rs", &with_variant);
+    assert_eq!(game.edit("const LIMIT: u32 = 3;\npub fn roll() -> u32 {\n    LIMIT\n}", "pub fn roll() -> u32 {\n    Cap::LIMIT as u32\n}"), None);
+}
+
+#[test]
+fn a_refusal_names_its_own_check_and_can_be_excluded_on_its_own() {
+    let game = Crate::new();
+    let refusal = game.edit("const LIMIT: u32 = 3;\n", "").expect("still named");
+    assert!(refusal.contains("check-id removed-in-use") && refusal.contains("exclude"), "{refusal}");
+    game.temp.write("repo/.claude-kit-ignore.yaml", "removed-in-use:\n  - \"**/ball.rs\"\n");
+    assert_eq!(game.edit("const LIMIT: u32 = 3;\n", ""), None);
+}
+
 #[test]
 fn an_item_that_is_still_declared_or_has_moved_passes() {
     let game = Crate::new();

@@ -50,7 +50,7 @@ pub fn drive_status(measures: &[Value], cfg: &StorageConfig, cwd: &str) -> Vec<D
         }
     }
     for d in &mut drives {
-        d.near = d.output > d.limits.cap * NEAR_SHARE || d.drive.free < d.limits.free_target;
+        d.near = d.output > d.limits.cap * NEAR_SHARE || d.drive.free < d.limits.start_free;
     }
     drives.sort_by_key(|d| d.drive.id.to_lowercase());
     drives
