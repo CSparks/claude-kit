@@ -82,6 +82,7 @@ impl State {
     fn read_for(&self, session: &str, seen: &Seen, env: &Env) {
         let started = Instant::now();
         hook_landed_notice::read_ahead(&seen.transcript);
+        hook_riders::read_ahead(env, &self.kit_root, Clock::system().now_ms);
         // No store is an excluded tree or nothing configured: the hooks do nothing there.
         if resolve_store_root(&seen.cwd, env).is_some() {
             let root = paths::git_root(&seen.cwd, env);
@@ -89,9 +90,10 @@ impl State {
             hook_handback_directive::read_ahead(&root, session, env, &self.kit_root, Clock::system().now_ms);
         }
         let ms = started.elapsed().as_secs_f64() * 1000.0;
-        let line = json!({ "at": Clock::system().now_ms, "session": session, "ms": ms, "pid": std::process::id() });
+        // One write each, so two sessions read at once do not share a line.
+        let line = format!("{}\n", json!({ "at": Clock::system().now_ms, "session": session, "ms": ms, "pid": std::process::id() }));
         let written = OpenOptions::new().append(true).create(true).open(beside(&self.dir, LOG));
-        let _ = written.and_then(|mut file| writeln!(file, "{line}"));
+        let _ = written.and_then(|mut file| file.write_all(line.as_bytes()));
     }
 }
 

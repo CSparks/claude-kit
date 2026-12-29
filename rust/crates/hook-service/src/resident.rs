@@ -16,12 +16,12 @@ use crate::current::repair;
 use crate::event::Host;
 use crate::hooks::ported;
 use crate::lease::{Lease, Place, Starting};
-use crate::lifetime::{claude_runs, newer_runtime, program_in, Facts, Step, Timing, Watch};
+use crate::lifetime::{claude_runs, newer_runtime, Facts, Step, Timing, Watch};
 use crate::meter::Meter;
 use crate::proof;
 use crate::self_check;
 use crate::server::Server;
-use crate::start::swap;
+use crate::start::{program_of, swap};
 use crate::starts::begin;
 
 /// What an event may take past the limit of its slowest check: settling, recording and answering.
@@ -118,9 +118,11 @@ impl Service<'_> {
                     return self.end();
                 }
                 Step::Replace(next) => {
-                    let own = std::env::current_exe().ok().and_then(|program| jspath::realpath(program.to_str()?)).unwrap_or_default();
+                    // The program is named by the copy's folder: the path this process was started by may run through
+                    // `current`, which leads to the next copy by now. A checkout holds none there and starts its own again.
+                    let program = program_of(&next).or_else(|| own_program().ok().filter(|_| next == self.root));
                     // A refusal is kept where the sessions and the next look find it.
-                    let _ = swap(&next, program_in(&next, &self.root, &own).as_deref(), self.env);
+                    let _ = swap(&next, program.as_deref(), self.env);
                 }
             }
         }

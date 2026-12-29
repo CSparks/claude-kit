@@ -2,7 +2,9 @@
 //! questions, the report line a subagent owes, and the web UI's start. One module per script under `hooks/`.
 
 use hook_core::{Call, Check};
+use hook_dispatch_rules::model_lineup::capability_status;
 use hook_reply_rules::stop::turn_store;
+use kit_base::Env;
 use serde_json::Value;
 
 mod asked_capture;
@@ -31,6 +33,13 @@ pub const CHECKS: &[&dyn Check] = &[
     &gates_off_notice::GatesOffNotice,
     &design_rulings_notice::DesignRulingsNotice,
 ];
+
+/// Reads the capability table as the stale-table notice does, into this process's caches: a published copy asks git for
+/// the committed table once a commit, and a prompt need not wait for that. Writes nothing.
+pub fn read_ahead(env: &Env, kit_root: &str, now_ms: i64) {
+    // A table that cannot be read is the check's to report.
+    let _ = capability_status(env, kit_root, now_ms);
+}
 
 /// The repo's kept state differs from `told`, which is then kept: a notice is given once per state.
 fn news(call: &Call, root: &str, slot: &str, told: &Value) -> bool {

@@ -64,6 +64,28 @@ fn a_newer_published_kit_takes_over_and_the_old_one_ends_the_calls_it_began() {
     assert_eq!(machine.place().read(), Some(second), "and leaves the lease alone");
 }
 
+/// A publish starts the service by way of `current`, which leads to another copy by the time the next one is published.
+#[test]
+fn a_service_started_through_the_link_to_the_published_kit_hands_over_to_the_next_copy() {
+    let mut machine = Machine::new();
+    let old = publish(&machine, "aaa1111", Some(&built()));
+    let current = machine.dir.path("runtime/current");
+    link(&old, &current);
+    let mut command = Command::new(format!("{current}/bin/{EXE}"));
+    command.args(["--root", &old]).env_clear().envs(machine.env().iter()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    machine.children.push(command.spawn().unwrap());
+    let first = machine.wait_for(|place| place.live());
+
+    // A copy that holds no service is still told to every session.
+    point_at(&publish(&machine, "ccc3333", None)).unwrap();
+    machine.wait_for(|_| notice(&machine).contains("ccc3333 did not take over: it holds no hook service").then_some(()));
+
+    point_at(&publish(&machine, "bbb2222", Some(&built()))).unwrap();
+    let second = machine.wait_for(|place| place.live().filter(|lease| lease.pid != first.pid));
+    assert!(second.root.ends_with("bbb2222") && judges(&machine, &second), "{second:?}");
+    assert_eq!(notice(&machine), "");
+}
+
 #[test]
 fn a_running_service_puts_back_the_link_to_the_published_kit_that_is_gone() {
     let mut machine = Machine::new();

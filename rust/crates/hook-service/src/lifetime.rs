@@ -1,6 +1,5 @@
 //! When the service ends or is replaced (server/resident.mjs has the same rules for the web pages).
 
-use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -95,15 +94,6 @@ pub fn newer_runtime(root: &str) -> Option<String> {
     (current != own && Path::new(&current).is_dir()).then_some(current)
 }
 
-/// This program in another kit folder; `None` when that one has none.
-pub fn program_in(root: &str, own_root: &str, program: &str) -> Option<String> {
-    let style = Style::native();
-    let (own, program) = (jspath::normalize(style, own_root), jspath::normalize(style, program));
-    let Some(below) = program.strip_prefix(&own) else { return (root == own_root).then_some(program) };
-    let other = jspath::join(style, &[root, below]);
-    fs::exists(&other).unwrap_or(false).then_some(other)
-}
-
 #[cfg(windows)]
 fn sees_claude(_cwd: &str, _env: &Env) -> bool {
     let session = |line: &Option<String>| line.as_ref().is_none_or(|line| !line.contains(NATIVE_HOST));
@@ -160,11 +150,8 @@ mod tests {
     }
 
     #[test]
-    fn a_checkout_is_never_replaced_and_a_program_moves_with_its_kit() {
+    fn a_checkout_is_never_replaced() {
         let dir = TempDir::new("life");
         assert_eq!(newer_runtime(&dir.path("claude-kit")), None);
-        let new = dir.write("bbb2222/bin/hook-service", "x");
-        assert_eq!(program_in(&dir.path("bbb2222"), &dir.path("aaa1111"), &dir.path("aaa1111/bin/hook-service")).map(|p| jspath::slashed(&p)), Some(jspath::slashed(&new)));
-        assert_eq!(program_in(&dir.path("ccc3333"), &dir.path("aaa1111"), &dir.path("aaa1111/bin/hook-service")), None);
     }
 }
