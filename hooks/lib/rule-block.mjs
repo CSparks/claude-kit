@@ -18,7 +18,7 @@ export const RULE_BLOCK_TITLE = '=== STANDING RULES (every session, every agent,
 
 export const RULES = [
   'Search with `q`, never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command\'s own output or a path outside one passes.',
-  'Edit source only with Edit and Write, never `node -e`, heredoc or redirect on a repo path (`target/` apart), auto mode or not.',
+  'Edit source only with Edit and Write, never `node -e`, heredoc, `>` or `cp` on a repo path (`target/` apart), auto mode or not.',
   'Anything a change touched is tested before its commit: a targeted test covering it runs without asking; a whole suite never without his approval.',
   'No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.',
   'No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.',
