@@ -65,7 +65,10 @@ Qualification of the note above: the message was not the first cause in four of 
 
 2026-12-29: hook-resume-check parity (old script beside the port) and open_batch run and pass, so no old-script twin is owed by a test.
 
+2026-12-29: the race at 06:17:13Z, from the hook times: the recipient's Edit was let through at 13.425, the send was judged at 14.031, the edit landed at 15.549, and two more calls written after the send were dropped. The edit was in flight but evidently not yet in the transcript the check reads. The check now also holds a message while the write guard's mark of a landing edit stands for the recipient. Still open: a message that falls between two edits of one batch, when none is in flight and the next is not yet written. Tests: hook-resume-check open_batch 1, parity 2. Not published.
+
 ## History
 - [2026-12-29 05:14] (created) bug — process failure (marblequest, power items agent, 2026-12-29 04:49Z): a shared struct's field was renamed in easel.rs before its user in…
 - [2026-12-29 05:28] (landed) 3a738538 The writer of a broken crate is told its edits that never landed (implements KIT-T2531)
 - [2026-12-29 06:00] (landed) 5bbab19f A message waits while the recipient's edits are out, so it cannot drop half a change (implements KIT-T2531)
+- [2026-12-29 07:14] (landed) b4d7a9f2 A message also waits for an edit that is landing and not yet written in the transcript (implements KIT-T2531)

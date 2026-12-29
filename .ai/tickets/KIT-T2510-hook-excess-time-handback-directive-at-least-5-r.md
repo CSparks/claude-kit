@@ -46,6 +46,8 @@ Live on runtime f55eaa56 (2026-12-29 03:32-04:43Z, builds running): 17 prompt ru
 
 2026-12-29: the answer-later service built for the agent-roster stop (KIT-T2411) does not apply here: what this hook works out on a prompt is that prompt's own answer, so nothing can be moved behind it. Still open: keeping each ended worker's verdict by its transcript's size and time. Not built.
 
+2026-12-29: built. Times on the running version (77 prompts since 06:08Z): the hook p50 39 ms, p90 371; the slow tail is one step, asking whether a worker saw its run's result (handbacks.seen, p90 444 ms, 25 prompts), which searched a working agent's whole transcript again each time the file had grown. It now searches only the lines added since its last search, after checking the 64 bytes before that point are unchanged. The first search after a service start still reads the whole file. Tests: kit-store handback_seen 3, hook-handback-directive parity 4. Not published, so the gain is not measured.
+
 ## History
 - [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
 - [2026-12-28 17:50] (landed) aba242e5 The prompt hook no longer builds a live-worker list it throws away (implements KIT-T2510, KIT-T2386)
@@ -59,3 +61,4 @@ Live on runtime f55eaa56 (2026-12-29 03:32-04:43Z, builds running): 17 prompt ru
 - [2026-12-29 00:39] (landed) 5622c8bc List the session folders side by side and parse a run record only when it changed (implements KIT-T2386, KIT-T2510)
 - [2026-12-29 00:40] (landed) 112ab9f3 Record the normal-prompt hand-back times and the last round (implements KIT-T2386, KIT-T2510, KIT-T2525)
 - [2026-12-29 00:48] (landed) d78d4ed8 Record the first live prompt times and the capability read fix (implements KIT-T2527, KIT-T2386, KIT-T2510)
+- [2026-12-29 07:17] (landed) ba82c1c9 A prompt searches only the new lines of a working agent's transcript, not the whole file again (implements KIT-T2510)
