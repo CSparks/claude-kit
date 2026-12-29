@@ -27,5 +27,9 @@ first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ti
 ## Plan
 1.
 
+## Notes
+Built (2026-12-29, cf0fc489): the edit hook refuses an Edit or Write that takes away a top-level const, static, fn, struct, enum, type or trait while the crate still names it (the same file as the edit leaves it; every file of the crate for a public one), listing the places. An item redeclared, brought in by use, or now declared in another file passes. Methods and nested items are not judged; shell overwrites are not covered. Tests: hook-holder-beat removal 3, batch_over 2, wait 15. Live after the next publish.
+
 ## History
 - [2026-12-29 07:46] (created) bug — process failure: a writer removed a constant in one Edit and its last use in the next; a build that ran between the two found the crate…
+- [2026-12-29 08:28] (landed) cf0fc489 An edit that takes away an item the crate still names is refused with the places (implements KIT-T2547)
