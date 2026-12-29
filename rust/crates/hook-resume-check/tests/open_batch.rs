@@ -18,7 +18,9 @@ fn a_message_waits_while_the_recipients_edits_are_out() {
         fs::create_dir_all(dir.path(folder)).unwrap();
     }
     let row = |content: Value, ago_ms: i64| format!("{}\n", json!({ "timestamp": iso_string(TEST_NOW_MS - ago_ms), "message": { "content": [content] } }));
-    let edit = |id: &str, ago_ms: i64| row(json!({ "type": "tool_use", "id": id, "name": "Edit", "input": { "file_path": format!("D:/g/src/{id}.rs") } }), ago_ms);
+    dir.write("repo/Cargo.toml", "[package]\nname = \"a\"\n");
+    let edit = |id: &str, ago_ms: i64| row(json!({ "type": "tool_use", "id": id, "name": "Edit", "input": { "file_path": dir.path(&format!("repo/src/{id}.rs")) } }), ago_ms);
+    let write = |below: &str| row(json!({ "type": "tool_use", "id": "w", "name": "Write", "input": { "file_path": dir.path(below) } }), 8_000);
     let done = |id: &str| row(json!({ "type": "tool_result", "tool_use_id": id, "content": "ok" }), 1_000);
     let said = |rows: String| {
         dir.write("session/subagents/agent-a1.jsonl", &rows);
@@ -31,11 +33,13 @@ fn a_message_waits_while_the_recipients_edits_are_out() {
     assert!(refused.contains("NOT SENT") && refused.contains("1 edit(s)") && refused.contains("two.rs"), "{refused}");
     assert_eq!(said(edit("one", 9_000) + &done("one")), "", "all in");
     assert_eq!(said(edit("old", 11 * 60 * 1000)), "", "a hung agent is still reachable");
+    assert_eq!(said(write("repo/target/scratch/ideas.py")), "", "no build compiles a file under target");
+    assert_eq!(said(write("notes/plan.md")), "", "a file of no crate");
 
     // An edit the guard let through is out before its own line reaches the transcript.
     let slots = dir.path("slots");
     let env = Env::from_pairs([("CLAUDE_KIT_BUILD_SLOT_DIR", slots.as_str())]);
-    mark("D:/g/src/three.rs", "S1|a1", TEST_NOW_MS, Place { cwd: &dir.path("repo"), env: &env }).unwrap();
+    mark(&dir.path("repo/src/three.rs"), "S1|a1", TEST_NOW_MS,Place { cwd: &dir.path("repo"), env: &env }).unwrap();
     let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "SendMessage", "session_id": "S1",
         "transcript_path": dir.path("session.jsonl"), "tool_input": { "to": "a1", "message": "finish" } });
     let call = TestCall::new(payload).cwd(&dir.path("repo")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &slots).build();

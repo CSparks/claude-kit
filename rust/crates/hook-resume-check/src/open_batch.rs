@@ -2,6 +2,7 @@
 //! edits are out can leave a change half made. Such a message is held back until they are in (KIT-T2531).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use hook_core::Call;
 use kit_broker::slots::admitted_edit::files_marked_by;
@@ -19,12 +20,20 @@ fn name_of(path: &str) -> String {
     path.replace('\\', "/").rsplit('/').next().unwrap_or("").to_string()
 }
 
+/// Whether `path` is a file of a crate, outside its build folder: a message cutting the edits of anything else leaves no
+/// build broken.
+fn of_a_crate(path: &str) -> bool {
+    let path = Path::new(path);
+    let root = path.ancestors().skip(1).find(|dir| dir.join("Cargo.toml").exists());
+    root.and_then(|root| path.strip_prefix(root).ok()).is_some_and(|below| !below.starts_with("target"))
+}
+
 /// The files of `agent`'s edits the write guard has let through and that have not landed: known before the transcript
 /// shows the call.
 fn landing(call: &Call, agent: &str) -> Vec<String> {
     let writer = writer_id(call.payload.session_id(), agent);
     let marked = files_marked_by(&writer, call.clock.now_ms, Place { cwd: &call.cwd, env: &call.env });
-    marked.unwrap_or_default().iter().map(|file| name_of(file)).collect()
+    marked.unwrap_or_default().iter().filter(|file| of_a_crate(file)).map(|file| name_of(file)).collect()
 }
 
 /// The files `agent`'s edits are still out for, in the order sent; none when it is not a subagent of this session.
@@ -41,7 +50,10 @@ fn open_edits(call: &Call, agent: &str) -> Vec<String> {
             if block["type"] == "tool_result" {
                 out.retain(|_, (id, _)| *id != text(&block["tool_use_id"]));
             } else if block["type"] == "tool_use" && matches!(block["name"].as_str(), Some("Edit" | "Write")) && call.clock.now_ms - sent < OPEN_FOR_MS {
-                out.insert(at * 1000 + out.len(), (text(&block["id"]), name_of(&text(&block["input"]["file_path"]))));
+                let file = text(&block["input"]["file_path"]);
+                if of_a_crate(&file) {
+                    out.insert(at * 1000 + out.len(), (text(&block["id"]), name_of(&file)));
+                }
             }
         }
     }
