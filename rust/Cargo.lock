@@ -1659,6 +1659,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-q"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "rusqlite",
+ "serde_json",
+]
+
+[[package]]
 name = "kit-shell"
 version = "0.1.0"
 dependencies = [

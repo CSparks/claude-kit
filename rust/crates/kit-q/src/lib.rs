@@ -1,0 +1,50 @@
+//! `kit-q`: the search command of the kit. It answers the verbs named in [`entry::ANSWERED`] and gives every other call to
+//! `scripts/q.mjs` of the same kit folder, whose output it leaves untouched.
+//!
+//! One run answers one call: nothing stays resident, and the index of a repo is a database file two runs may share.
+
+pub mod answer;
+pub mod closed;
+pub mod code_root;
+pub mod ctx;
+pub mod entry;
+pub mod filter;
+pub mod flags;
+pub mod gap_hints;
+pub mod hints;
+pub mod index;
+pub mod js_pattern;
+pub mod limits;
+pub mod lines;
+pub mod matching;
+pub mod multiline;
+pub mod pattern;
+pub mod prefilter;
+pub mod project;
+pub mod registry;
+pub mod render;
+pub mod rev;
+pub mod rev_git;
+pub mod row;
+pub mod scan_dir;
+pub mod target;
+pub mod text;
+pub mod unserved;
+pub mod verbs;
+
+/// Why a call has no rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// The error text the command ends with.
+    Message(String),
+    /// Something this program does not do yet; `q.mjs` answers.
+    HandOver,
+}
+
+impl Stop {
+    pub fn message(text: impl std::fmt::Display) -> Stop {
+        Stop::Message(text.to_string())
+    }
+}
+
+pub type Rows = Result<Vec<row::Row>, Stop>;

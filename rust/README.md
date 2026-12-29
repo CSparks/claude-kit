@@ -18,6 +18,7 @@ Each crate may use only the crates above it.
 | `hook-<script name>` | one ported hook or rider each |
 | `hook-service` | the resident program that answers Claude Code; its list of ported hooks |
 | `hook-parity` | tests only: a JavaScript hook and its port on the same input |
+| `kit-q` | the search command `q`: `code`, `sym`, `file` and `lines`; any other verb goes to `scripts/q.mjs` (KIT-T2574) |
 
 A JavaScript file that needs a crate below its own moves down to that crate, or is split; its owner records the move in the
 ticket. No upward dependency and no copy of a function in two crates.

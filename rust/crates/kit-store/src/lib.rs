@@ -7,7 +7,7 @@ pub mod questions;
 pub mod tickets;
 pub mod transcript;
 
-mod js;
+pub mod js;
 
 pub mod agent_reconcile;
 pub mod block_triage;

@@ -1,0 +1,13 @@
+[package]
+name = "kit-q"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kit-base.workspace = true
+kit-store.workspace = true
+fancy-regex.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
