@@ -45,6 +45,8 @@ use kit_store::turn_state::TurnStore;
 use serde_json::Value;
 use tree_changes::turns_of;
 
+mod whole_message;
+
 use crate::hold_wait::{waited_ms, with_log_fault};
 use crate::wait_log::{outcome, EditLog};
 
@@ -90,6 +92,8 @@ enum Refused {
     Batch { text: String },
     /// The record of a build that compiles the file.
     Held(Value),
+    /// Another edit of the message is of a file another writer holds.
+    Message { text: String, others: Vec<String> },
 }
 
 /// A refusal's text without the claim that another writer started the build: it may be the writer's own.
@@ -148,6 +152,11 @@ impl<'a> Edit<'a> {
     fn of(call: &'a Call) -> Option<Edit<'a>> {
         let input = call.payload.tool_input();
         let file = ["file_path", "path"].iter().find_map(|key| input.get(*key).and_then(Value::as_str).filter(|f| !f.is_empty()))?;
+        Edit::writing(call, file)
+    }
+
+    /// An edit of `file` as the writer of the call would send it.
+    fn writing(call: &'a Call, file: &str) -> Option<Edit<'a>> {
         let session = call.payload.session_id();
         if session.is_empty() {
             return None;
@@ -271,6 +280,7 @@ impl<'a> Edit<'a> {
                 (text, outcome::SAME_FILE, others)
             }
             Refused::Batch { text } => (text, outcome::BATCH, Vec::new()),
+            Refused::Message { text, others } => (text, outcome::SAME_FILE, others),
             // A wait keeps a hold to itself; one that reached here refuses all the same.
             Refused::Held(held) => (self.held_text(&held, 0, &[]), outcome::AT_CAP, Vec::new()),
         };
@@ -298,10 +308,13 @@ impl<'a> Edit<'a> {
         let late = if turn.is_none() {
             let text = format!("BLOCKED: other writers' edits held the claim turn, so {} was not checked against them (check-id {HOLDER_CHECK}).\n  Send the edit again.", self.rel);
             Some(Refused::SameFile { text, others: Vec::new() })
-        } else if self.is_guarded() {
-            self.claimed()?
         } else {
-            None
+            // Asked here, after any wait, when the transcript holds the most of the message.
+            let own = if self.is_guarded() { self.claimed()? } else { None };
+            match own {
+                Some(refused) => Some(refused),
+                None => self.held_later_in_message(writer)?,
+            }
         };
         if late.is_some() {
             unmark_admitted(&self.file, writer, self.at());

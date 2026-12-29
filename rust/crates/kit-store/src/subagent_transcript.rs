@@ -242,6 +242,49 @@ pub fn sent(path: &str, tool_use_id: &str) -> Sent {
 }
 
 
+/// The calls of one message that write a file.
+pub struct MessageEdits {
+    /// The files they name, as sent.
+    pub files: Vec<String>,
+    /// Whether one of them has already succeeded.
+    pub landed: bool,
+}
+
+/// The reach of the look for the other edits of a message.
+const EDITS_TAIL_BYTES: u64 = 512 * 1024;
+
+/// The edits the transcript at `path` holds of the message that sends `tool_use_id`; None while it does not hold that
+/// call. Calls the model has not finished sending are not in it.
+pub fn message_edits(path: &str, tool_use_id: &str) -> Option<MessageEdits> {
+    if tool_use_id.is_empty() {
+        return None;
+    }
+    let tail = tail_text(path, EDITS_TAIL_BYTES).ok()?;
+    let parsed = |line: &str| serde_json::from_str::<Value>(line).ok();
+    let blocks = |entry: &Value| entry.get("message").and_then(|m| m.get("content")).and_then(Value::as_array).cloned().unwrap_or_default();
+    let id_of = |entry: &Value| entry.get("message").and_then(|m| m.get("id")).and_then(Value::as_str).map(str::to_string);
+    let message = tail.lines().rev().filter(|line| line.contains(tool_use_id)).filter_map(parsed).find_map(|entry| {
+        let sends = blocks(&entry).iter().any(|block| text(block, "type") == "tool_use" && text(block, "id") == tool_use_id);
+        sends.then(|| id_of(&entry))?
+    })?;
+    let (mut ids, mut files) = (Vec::new(), Vec::new());
+    for entry in tail.lines().filter(|line| line.contains(&message)).filter_map(parsed).filter(|entry| id_of(entry).as_deref() == Some(&message)) {
+        for block in blocks(&entry) {
+            let input = block.get("input");
+            let Some(file) = input.and_then(|i| i.get("file_path").or_else(|| i.get("path"))).and_then(Value::as_str) else { continue };
+            if text(&block, "type") == "tool_use" && matches!(text(&block, "name"), "Edit" | "Write" | "MultiEdit") {
+                ids.push(text(&block, "id").to_string());
+                files.push(file.to_string());
+            }
+        }
+    }
+    let answers = tail.lines().filter(|line| line.contains("\"tool_result\"") && ids.iter().any(|id| line.contains(id.as_str()))).filter_map(parsed);
+    let landed = answers.flat_map(|entry| blocks(&entry)).any(|block| {
+        text(&block, "type") == "tool_result" && block.get("is_error").and_then(Value::as_bool) != Some(true) && ids.iter().any(|id| id == text(&block, "tool_use_id"))
+    });
+    Some(MessageEdits { files, landed })
+}
+
 /// The non-blank lines of the file's last 16 KiB.
 fn tail_lines(path: &str) -> std::io::Result<Vec<String>> {
     Ok(tail_text(path, TAIL_BYTES)?.split('\n').map(jstext::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())

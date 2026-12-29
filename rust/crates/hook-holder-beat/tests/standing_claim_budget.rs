@@ -49,7 +49,12 @@ fn edit(temp: &TempDir, repo: &str, file: &str, starts: u32) {
 }
 
 fn refusal(temp: &TempDir, repo: &str, file: &str, starts: u32) -> Option<String> {
-    let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": "new", "agent_id": AGENT, "tool_input": { "file_path": file } });
+    refusal_in_message(temp, repo, file, starts, "")
+}
+
+/// `refusal` of the call `first` of the transcript at `transcript`.
+fn refusal_in_message(temp: &TempDir, repo: &str, file: &str, starts: u32, transcript: &str) -> Option<String> {
+    let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_use_id": "first", "transcript_path": transcript, "session_id": "new", "agent_id": AGENT, "tool_input": { "file_path": file } });
     let mut call = TestCall::new(payload).cwd(repo);
     for name in ["PATH", "PATHEXT", "SystemRoot"] {
         if let Ok(value) = std::env::var(name) {
@@ -78,6 +83,21 @@ fn another_writers_uncommitted_change_is_asked_about_once_while_it_stands() {
     // Put back as committed, it is asked about afresh and lets the edit through: each of its three readers asks twice.
     temp.write("repo/a.rs", "x();\n");
     edit(&temp, &repo, &file, 6);
+}
+
+/// KIT-T2581: the other files of a long message are asked about within the check's time and start nothing.
+#[test]
+fn a_long_message_of_free_files_is_looked_through_within_the_budget() {
+    let (temp, repo, _) = written("holder-beat-long-message", AGENT);
+    let lines: String = (0..30)
+        .map(|n| {
+            let call = if n == 0 { "first".to_string() } else { format!("call{n}") };
+            let input = json!({ "file_path": temp.path(&format!("repo/f{n}.rs")) });
+            json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "tool_use", "id": call, "name": "Write", "input": input }] } }).to_string() + "\n"
+        })
+        .collect();
+    let transcript = temp.write("agent-me.jsonl", &lines);
+    assert_eq!(refusal_in_message(&temp, &repo, &temp.path("repo/f0.rs"), 0, &transcript), None);
 }
 
 #[test]

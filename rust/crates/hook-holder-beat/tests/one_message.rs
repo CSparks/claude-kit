@@ -181,6 +181,64 @@ fn a_message_the_transcript_does_not_hold_yet_is_held_until_the_next_request() {
     assert_eq!(left, 0, "a mark whose message is over is not kept, or every later edit would read it");
 }
 
+impl Crate {
+    /// The transcript line of the call `id` of the message `message`, an edit of `file`.
+    fn names(&self, message: &str, id: &str, file: &str) {
+        let input = json!({ "file_path": self.temp.path(&format!("repo/{file}")) });
+        self.record(json!({ "type": "assistant", "message": { "id": message, "content": [{ "type": "tool_use", "id": id, "name": "Edit", "input": input }] } }));
+    }
+
+    fn answered(&self, id: &str, failed: bool) {
+        self.record(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id, "is_error": failed }] } }));
+    }
+
+    /// Another writer changes `ball.rs` and holds it.
+    fn ball_is_taken() -> Self {
+        let game = Crate::new("message-ahead");
+        assert_eq!(game.send("other", 0, "o1", "1", "src/ball.rs", ("pub fn roll() {}\n", "pub fn roll() {}\n// one more\n")), None);
+        game
+    }
+
+    fn door(&self, id: &str) -> Option<String> {
+        self.judge("mine", 0, id, "src/door.rs", MOVE_USE)
+    }
+}
+
+/// KIT-T2581: a later edit of the message is of another writer's file, and the transcript holds it when the first is
+/// judged: no edit of the message is taken.
+#[test]
+fn a_file_another_writer_holds_later_in_the_message_refuses_its_first_edit() {
+    let game = Crate::ball_is_taken();
+    game.names("m1", "a", "src/door.rs");
+    game.names("m1", "b", "src/ball.rs");
+    let first = game.door("a").expect("the message also edits the held file");
+    assert!(first.contains("src/ball.rs") && first.contains("agent other") && first.contains("KIT-T2581"), "{first}");
+    game.answered("a", true);
+    let second = game.judge("mine", 0, "b", "src/ball.rs", ("pub fn roll() {}\n", "pub fn spin() {}\n"));
+    assert!(second.is_some(), "the held file stays refused");
+    game.names("m2", "c", "src/door.rs");
+    assert_eq!(game.door("c"), None, "a message without the held file is free");
+}
+
+/// An edit that already landed leaves nothing to refuse as a whole: the rest is judged file by file.
+#[test]
+fn a_message_that_already_landed_an_edit_is_judged_file_by_file() {
+    let game = Crate::ball_is_taken();
+    game.names("m1", "a", "src/lib.rs");
+    game.names("m1", "b", "src/door.rs");
+    game.names("m1", "c", "src/ball.rs");
+    game.answered("a", false);
+    assert_eq!(game.door("b"), None);
+}
+
+/// A transcript that does not hold the call shows nothing of its message.
+#[test]
+fn a_message_the_transcript_does_not_hold_is_judged_file_by_file() {
+    let game = Crate::ball_is_taken();
+    game.names("m1", "b", "src/ball.rs");
+    assert_eq!(game.door("a"), None);
+}
+
 /// The check itself is as before: a message of its own that takes a used item away is refused each time.
 #[test]
 fn a_used_item_stays_refused_in_a_later_message() {

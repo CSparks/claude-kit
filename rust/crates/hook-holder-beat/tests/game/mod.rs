@@ -107,9 +107,14 @@ impl Crate {
 
     /// An edit of `file` by `session`'s `agent`, allowed to wait `wait_ms`.
     pub fn call(&self, session: &str, agent: &str, file: &str, wait_ms: u64) -> Call {
+        self.call_reading(("", &self.id_of(agent, file)), session, agent, file, wait_ms)
+    }
+
+    /// `call`, as the call `id` of the transcript at `transcript`.
+    pub fn call_reading(&self, (transcript, id): (&str, &str), session: &str, agent: &str, file: &str, wait_ms: u64) -> Call {
         let temp = &self.temp;
         let input = json!({ "file_path": temp.path(&format!("repo/{file}")), "old_string": "x", "new_string": "y" });
-        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_use_id": self.id_of(agent, file), "session_id": session, "agent_id": agent, "tool_input": input });
+        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_use_id": id, "session_id": session, "agent_id": agent, "tool_input": input, "transcript_path": transcript });
         let mut call = TestCall::new(payload).cwd(&temp.path("repo")).kit_root(&temp.path("runtime/abc1234"));
         for name in ["PATH", "PATHEXT", "SystemRoot"] {
             if let Ok(value) = std::env::var(name) {

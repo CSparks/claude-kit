@@ -127,6 +127,31 @@ fn after_a_refusal_at_the_cap_the_rest_of_the_batch_does_not_land_without_it() {
     assert_eq!(game.edit("a", "src/f1.rs", LONG_MS).refusal, None);
 }
 
+/// KIT-T2581: the transcript gains the message's later edit while the first waits for a build; that one is of another
+/// writer's file, so the first is refused when the build ends.
+#[test]
+fn a_held_edit_is_refused_after_its_wait_for_a_file_later_in_its_message() {
+    let game = Crate::new("wait-message");
+    assert_eq!(game.edit("b", "src/f1.rs", LONG_MS).refusal, None);
+    game.build_starts();
+    let id = "toolu_first";
+    let line = |call: &str, file: &str| {
+        let input = json!({ "file_path": game.temp.path(&format!("repo/{file}")) });
+        json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "tool_use", "id": call, "name": "Edit", "input": input }] } }).to_string() + "\n"
+    };
+    let transcript = game.temp.write("agent-a.jsonl", &line(id, "src/f0.rs"));
+    let call = game.call_reading((&transcript, id), SESSION, "a", "src/f0.rs", LONG_MS);
+    let answer = thread::scope(|scope| {
+        let waiting = scope.spawn(|| CHECK.run(&call).unwrap());
+        game.until_waiting(1);
+        game.temp.write("agent-a.jsonl", &(line(id, "src/f0.rs") +&line("later", "src/f1.rs")));
+        game.build_ends();
+        waiting.join().unwrap()
+    });
+    assert!(answer.refusal.expect("the message also edits b's file").contains("KIT-T2581"));
+    assert_eq!(game.story("a").last().unwrap(), &("end".to_string(), "refused for the same file".to_string()));
+}
+
 #[test]
 fn a_build_queued_before_the_edit_takes_the_file_before_it_lands() {
     let game = Crate::new("wait-handover");
