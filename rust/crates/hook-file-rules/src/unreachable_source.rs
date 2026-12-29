@@ -11,6 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use kit_base::file_memo::{stamp_from, FileMemo, Stamp};
@@ -59,10 +60,30 @@ struct Listed {
     stamp: Option<Stamp>,
 }
 
+/// What asking has cost this process: how often it was asked, and how often a source was read for the answer. A test
+/// holds them, since they say what a timing only hints at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tally {
+    pub asks: usize,
+    pub reads: usize,
+}
+
+static ASKS: AtomicUsize = AtomicUsize::new(0);
+static READS: AtomicUsize = AtomicUsize::new(0);
+
+pub fn tally() -> Tally {
+    Tally { asks: ASKS.load(Ordering::Relaxed), reads: READS.load(Ordering::Relaxed) }
+}
+
+fn read_source(path: &str) -> Option<String> {
+    READS.fetch_add(1, Ordering::Relaxed);
+    read(path)
+}
+
 /// The text of a listed source, kept while the file stays the same: one edit asks twice about the same crate.
 fn source(file: &Listed) -> Option<Arc<String>> {
     static SOURCES: FileMemo<String> = FileMemo::holding(MOST_KEPT_FILES);
-    SOURCES.try_get_at(&file.path, file.stamp, || read(&file.path).ok_or(())).ok()
+    SOURCES.try_get_at(&file.path, file.stamp, || read_source(&file.path).ok_or(())).ok()
 }
 
 fn rust_files(dir: &str, out: &mut Vec<Listed>) -> Option<()> {
@@ -158,7 +179,7 @@ fn declared(file: &str, stamp: Option<Stamp>) -> Option<Arc<Declared>> {
         let (placed, all_plain) = placed_files(&source);
         Declared { names, placed, unwalkable: nested || !all_plain || lazy!(r"(?-u:\b)include!{S}*\(").is_match(&source) }
     };
-    DECLARED.try_get_at(file, stamp, || read(file).map(work_out).ok_or(())).ok()
+    DECLARED.try_get_at(file, stamp, || read_source(file).map(work_out).ok_or(())).ok()
 }
 
 fn walked_from(entries: &[&Listed], files: &[Listed], target: &str) -> Option<HashSet<String>> {
@@ -217,6 +238,7 @@ fn unreachable(file: &str) -> Option<bool> {
 
 /// True only when the answer is certain; any doubt is false (the write stays held). `file` is absolute.
 pub fn is_unreachable_source(file: &str) -> bool {
+    ASKS.fetch_add(1, Ordering::Relaxed);
     is_rust(file) && unreachable(file).unwrap_or(false)
 }
 

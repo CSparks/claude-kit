@@ -55,7 +55,7 @@ const SEARCH_GUIDE: [&str; 6] = [
 fn habits() -> [String; 4] {
     [
         "  one file or a line range: the Read tool, never cat/sed/head/tail/grep, saved logs too (search one: q code <text> --dir <file>); a file outside every repo passes when its path is written out. A .ai/ item: q show <id> [<id> ...]".into(),
-        "  a new file you author, drafts included: the Write tool, never a heredoc or redirect; edits: the Edit tool".into(),
+        "  a new file you author, drafts included: the Write tool, never a heredoc or redirect (`target/` apart); edits: the Edit tool".into(),
         "  changing a .ai item: t notes <id> \"<prose>\" appends, t edit <id> --section <name> --file <draft> replaces, never Edit or Write".into(),
         "  a command naming the machine registry runs no script: read it with the Read tool, no heredoc beside its path (a script is a Write tool file)".into(),
     ]

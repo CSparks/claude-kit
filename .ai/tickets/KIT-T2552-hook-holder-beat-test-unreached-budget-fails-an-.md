@@ -36,5 +36,7 @@ Proposed, not done (limit and assertion unchanged): assert counts in every build
 
 Inside one unoptimized ask of about 115 ms: joining the 3010 listed paths 32 ms, resolving and lower-casing them 18 ms, listing the folder with metadata 2 ms, a warm memo pass 3 ms; the rest (the named-module match and the loop around it) was not measured.
 
+Done on the coordinator's word (2026-12-29): unreached_budget now asserts, in every build, two reachability asks and zero source reads on a second edit, and times the unchanged 100 ms only where debug assertions are off. Why: the limit is a limit of the published, optimized hook; unoptimized it measured the build, not the hook. Passed both ways. The optimized run is NOT in a scheduled test run: the kit has none (the daily suite is off by KIT-D209 and publish runs no tests, KIT-D162). The same 100 ms is checked on the published hook by the time-excess watcher that files a ticket when holder-beat passes it (KIT-T2355 was filed that way).
+
 ## History
 - [2026-12-29 08:47] (created) bug — hook-holder-beat test unreached_budget fails: an edit of an unreached file in a 3000-file crate takes about 250 ms at best against a 100…
