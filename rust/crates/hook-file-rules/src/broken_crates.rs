@@ -28,6 +28,7 @@ const DIR_NAME: &str = "broken-crates";
 const EXPIRES_MS: i64 = 2 * 60 * 60 * 1000;
 const NAME_HEX: usize = 16;
 const SITE_LINES: usize = 3;
+const ERRORS_MAX: usize = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Marker {
@@ -44,6 +45,8 @@ pub struct Marker {
     /// build queue lets an edit of exactly that file go first (scripts/broker/fix-turn.mjs).
     pub file: String,
     pub hash: String,
+    /// The failure's further errors, after `error`.
+    pub others: Vec<String>,
 }
 
 /// SHA-1 of a file's bytes, empty when there is none to read.
@@ -54,6 +57,10 @@ fn file_hash(file: &str) -> String {
 impl Marker {
     fn from_value(value: &Value) -> Option<Marker> {
         let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        let list = |key: &str| {
+            let items = value.get(key).and_then(Value::as_array);
+            items.map_or_else(Vec::new, |list| list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        };
         value.is_object().then(|| Marker {
             crate_dir: text("crate"),
             tree: text("tree"),
@@ -63,11 +70,10 @@ impl Marker {
             since: text("since"),
             checked_at: text("checkedAt"),
             checker: value.get("checker").and_then(Value::as_str).map(str::to_string),
-            told: value.get("told").and_then(Value::as_array).map_or_else(Vec::new, |list| {
-                list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()
-            }),
+            told: list("told"),
             file: text("file"),
             hash: text("hash"),
+            others: list("others"),
         })
     }
 
@@ -90,6 +96,9 @@ impl Marker {
         map.insert("told".into(), self.told.clone().into());
         map.insert("file".into(), self.file.clone().into());
         map.insert("hash".into(), self.hash.clone().into());
+        if !self.others.is_empty() {
+            map.insert("others".into(), self.others.clone().into());
+        }
         Value::Object(map)
     }
 
@@ -205,15 +214,24 @@ impl Markers {
     }
 }
 
-/// The first error line of cargo's output with the site under it, empty when none.
-pub fn first_error(output: &str) -> String {
+/// The error lines of cargo's output, each with the site under it, as many as a notice carries.
+pub fn errors(output: &str) -> Vec<String> {
     let lines: Vec<&str> = lazy!(r"\r?\n").split(output).collect();
     let error = lazy_around!(r"^{S}*(?:{NS}+?:[0-9]+:[0-9]+:{S}+)?error(?:\[E[0-9]+\])?:{S}*(?!aborting|could not compile)([^\r\x{2028}\x{2029}]+)$");
-    let Some(at) = lines.iter().position(|line| error.is_match(line).unwrap_or(false)) else { return String::new() };
     let arrow = lazy!(r"^{S}*-->{S}+({NS}+?:[0-9]+:[0-9]+)");
-    let site = lines[at + 1..].iter().take(SITE_LINES).find_map(|l| arrow.captures(l));
-    let site = site.map_or_else(String::new, |found| format!(" ({})", &found[1]));
-    format!("{}{site}", jstext::trim(lines[at]))
+    let at = lines.iter().enumerate().filter(|(_, line)| error.is_match(line).unwrap_or(false));
+    at.take(ERRORS_MAX)
+        .map(|(at, line)| {
+            let site = lines[at + 1..].iter().take(SITE_LINES).find_map(|l| arrow.captures(l));
+            let site = site.map_or_else(String::new, |found| format!(" ({})", &found[1]));
+            format!("{}{site}", jstext::trim(line))
+        })
+        .collect()
+}
+
+/// The first error line of cargo's output with the site under it, empty when none.
+pub fn first_error(output: &str) -> String {
+    errors(output).into_iter().next().unwrap_or_default()
 }
 
 /// The crate folders of the packages a check's `could not compile ... due to N previous errors` lines name, found among

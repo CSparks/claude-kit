@@ -1,4 +1,4 @@
-//! The markers a writer is still to be told of, read again only when the marker folder's files changed. A marker is
+//! The markers that name a writer, read again only when the marker folder's files changed. A marker is
 //! rewritten in place, so the folder's own time shows nothing: each file's time and size do, taken from the listing.
 
 use std::collections::{HashMap, HashSet};
@@ -13,7 +13,7 @@ type Stamp = Vec<(String, Option<SystemTime>, u64)>;
 
 struct Read {
     stamp: Stamp,
-    /// Whom a marker of that reading had not told. None joins them without a file changing: a marker only expires.
+    /// Whom the markers of that reading name. None joins them without a file changing: a marker only expires.
     waiting: HashSet<String>,
 }
 
@@ -34,9 +34,9 @@ fn stamp_of(dir: &str) -> Stamp {
     stamp
 }
 
-/// [`Markers::broken_for`], answered without opening a marker when the last reading of these files had none for
-/// `writer`.
-pub(crate) fn broken_for(markers: &Markers, writer: &str, now_ms: i64) -> Vec<Marker> {
+/// The markers naming `writer`, told or not, answered without opening one when the last reading of these files had none
+/// for it.
+pub(crate) fn marks_of(markers: &Markers, writer: &str, now_ms: i64) -> Vec<Marker> {
     let stamp = stamp_of(&markers.dir);
     if stamp.is_empty() {
         return Vec::new();
@@ -47,7 +47,7 @@ pub(crate) fn broken_for(markers: &Markers, writer: &str, now_ms: i64) -> Vec<Ma
     }
     drop(known);
     let all = markers.read(now_ms);
-    let waiting = all.iter().filter(|marker| !marker.told.contains(&marker.writer)).map(|marker| marker.writer.clone()).collect();
+    let waiting = all.iter().map(|marker| marker.writer.clone()).collect();
     READ.lock().unwrap_or_else(PoisonError::into_inner).insert(markers.dir.clone(), Read { stamp, waiting });
-    all.into_iter().filter(|marker| marker.writer == writer && !marker.told.iter().any(|told| told == writer)).collect()
+    all.into_iter().filter(|marker| !writer.is_empty() && marker.writer == writer).collect()
 }

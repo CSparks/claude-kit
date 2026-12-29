@@ -75,6 +75,34 @@ fn the_breaking_writer_is_told_once() {
 }
 
 #[test]
+fn a_refused_or_dropped_edit_is_named_and_a_later_one_is_told_again() {
+    let tree = tree(true);
+    let at = iso_string(TEST_NOW_MS - 30_000);
+    let file = tree.dir.path("repo/crates/a/src/user.rs");
+    let row = |content: Value, at: &str| format!("{}\n", json!({ "timestamp": at, "message": { "content": [content] } }));
+    let edit = |id: &str, file: &str| row(json!({ "type": "tool_use", "id": id, "name": "Edit", "input": { "file_path": file } }), &at);
+    let ended = |id: &str, said: &str, at: &str| row(json!({ "type": "tool_result", "tool_use_id": id, "is_error": true, "content": said }), at);
+    let mut rows = edit("t1", &file) + &ended("t1", "This call has not run, because a message for you came first.", &at);
+    tree.dir.write("session/subagents/agent-agentBreaker.jsonl", &rows);
+    let run = || {
+        let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Read", "session_id": "S1", "agent_id": "agentBreaker", "transcript_path": tree.dir.path("session.jsonl") });
+        let call = TestCall::new(payload).cwd(&tree.dir.path("repo")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &tree.dir.path("slots")).build();
+        CHECK.run(&call).unwrap().refusal.unwrap_or_default()
+    };
+    let said = run();
+    assert!(said.contains("did not land") && said.contains("src/user.rs") && said.contains("then drop the old one"), "{said}");
+    assert_eq!(run(), "", "once for the same refusals");
+    let later = iso_string(TEST_NOW_MS - 5_000);
+    rows += &(edit("t2", &tree.dir.path("repo/crates/a/src/other.rs")) + &ended("t2", "BLOCKED: a cargo build still compiles it", &later));
+    tree.dir.write("session/subagents/agent-agentBreaker.jsonl", &rows);
+    let again = run();
+    assert!(again.contains("src/user.rs, src/other.rs"), "{again}");
+    rows += &(edit("t3", &file) + &edit("t4", &tree.dir.path("repo/crates/a/src/other.rs")));
+    tree.dir.write("session/subagents/agent-agentBreaker.jsonl", &rows);
+    assert_eq!(run(), "", "both are sent again");
+}
+
+#[test]
 fn an_unadopted_or_excluded_repo_keeps_the_notice() {
     let plain = tree(false);
     assert!(!plain.run("S1", "agentBreaker").is_refusal());

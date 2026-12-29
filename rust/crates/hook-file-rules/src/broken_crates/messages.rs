@@ -12,6 +12,7 @@ use crate::pattern::slashed;
 const MS_PER_MINUTE: i64 = 60_000;
 const RECENT_EDIT_MS: i64 = 30 * MS_PER_MINUTE;
 const RECORDER_FRESH_MS: i64 = 12 * 60 * MS_PER_MINUTE;
+const ORDER: &str = "A batch of edits can be cut off part way. To rename or reshape something shared, add the new one beside the old, move the users, then drop the old one.";
 
 /// Whole minutes since `iso`, rounded half up as `Math.round` does.
 fn minutes_ago(iso: &str, now_ms: i64) -> i64 {
@@ -56,18 +57,20 @@ pub fn blocked_text(markers: &[Marker], now_ms: i64) -> String {
 /// What the writer that left the crate broken sees.
 pub fn culprit_text(markers: &[Marker], now_ms: i64) -> String {
     let mut lines = vec!["A crate you edited last does not compile, and every other writer's cargo check and launch check fails on it (KIT-T1245):".to_string()];
-    lines.extend(markers.iter().map(|m| {
+    lines.extend(markers.iter().flat_map(|m| {
         let checker = m.checker.as_deref().filter(|c| !c.is_empty() && *c != m.writer);
         let by = checker.map_or_else(String::new, |c| format!("; the check that failed was run by writer {c}, which only reports it"));
-        format!(
+        let first = format!(
             "  {}: {} (not compiling since {}Z, {} min{by})",
             slashed(&m.crate_dir),
             error_of(m),
             clock(&m.since),
             minutes_ago(&m.since, now_ms)
-        )
+        );
+        std::iter::once(first).chain(m.others.iter().map(|other| format!("    {other}")))
     }));
     lines.push("Fix it before any other work. An edit of yours waits by itself for a running build that compiles the file; if the wait ends in a refusal, send the edit again at once.".to_string());
+    lines.push(ORDER.to_string());
     lines.join("\n")
 }
 
@@ -130,6 +133,6 @@ pub fn left_broken_note(markers: &Markers, turns: &TurnStore, query: &LeftBroken
             format!("  YOUR CRATE IS LEFT HALF EDITED: {dir}{this} {state}; every other writer's check of it fails until your change is whole.")
         })
         .collect();
-    lines.push("  This refused edit may be the one that completes your change: wait once as below, retry at once, and do nothing else meanwhile.".to_string());
+    lines.push(format!("  This refused edit may be the one that completes your change: wait once as below, retry at once, and do nothing else meanwhile. {ORDER}"));
     lines
 }

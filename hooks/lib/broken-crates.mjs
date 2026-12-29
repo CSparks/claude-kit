@@ -176,8 +176,11 @@ export function culpritText(markers, now = Date.now()) {
     'A crate you edited last does not compile, and every other writer\'s cargo check and launch check fails on it (KIT-T1245):',
     ...markers.map((m) => `  ${slash(m.crate)}: ${m.error || 'an error'} (not compiling since ${clock(m.since)}Z, ${minutesAgo(m.since, now)} min${m.checker && m.checker !== m.writer ? `; the check that failed was run by writer ${m.checker}, which only reports it` : ''})`),
     'Fix it before any other work. An edit of yours waits by itself for a running build that compiles the file; if the wait ends in a refusal, send the edit again at once.',
+    ORDER,
   ].join('\n');
 }
+
+const ORDER = 'A batch of edits can be cut off part way. To rename or reshape something shared, add the new one beside the old, move the users, then drop the old one.';
 
 export function brokenLines(markers, now = Date.now()) {
   if (!markers.length) return ['broken crates: none'];
@@ -212,7 +215,7 @@ export function leftBrokenNote({ tree, checksRoot, absFile, writer, notAfter }) 
     const here = crateDirOf(resolve(absFile));
     return [
       ...[...crates].map(([crate, state]) => `  YOUR CRATE IS LEFT HALF EDITED: ${crate}${here && sameCrate(here, crate) ? ' (the crate of this edit)' : ''} ${state}; every other writer's check of it fails until your change is whole.`),
-      '  This refused edit may be the one that completes your change: wait once as below, retry at once, and do nothing else meanwhile.',
+      `  This refused edit may be the one that completes your change: wait once as below, retry at once, and do nothing else meanwhile. ${ORDER}`,
     ];
   } catch {
     return [];

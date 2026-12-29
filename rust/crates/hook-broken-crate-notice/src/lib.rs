@@ -5,13 +5,18 @@
 //! (KIT-T2339), on the call the event already makes.
 
 mod long_hold;
+mod unlanded;
 mod untold;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_file_rules::broken_crates::{culprit_text, Markers};
 use kit_base::paths;
 use kit_store::exclusions::{exclude_footer, path_excluded};
+use kit_store::tickets::js_text::date_parse;
 use kit_store::tool_writes::writer_id;
+
+/// A refusal this long before the first failing check is part of the change that broke the crate.
+const BEFORE_BREAK_MS: i64 = 15 * 60 * 1000;
 
 pub const CHECK: &dyn Check = &BrokenCrateNotice;
 
@@ -48,8 +53,8 @@ impl BrokenCrateNotice {
         let writer = writer_id(session, agent);
         let markers = Markers::of(&call.env);
         // The markers are read first: with none for this writer, the repo is not looked for.
-        let told = untold::broken_for(&markers, &writer, call.clock.now_ms);
-        if told.is_empty() {
+        let mine = untold::marks_of(&markers, &writer, call.clock.now_ms);
+        if mine.is_empty() {
             return Ok(Answer::pass());
         }
         let root = paths::git_root(call.work_dir(), &call.env);
@@ -60,7 +65,29 @@ impl BrokenCrateNotice {
         if call.time_is_up() {
             return Ok(Answer::pass());
         }
-        told.iter().for_each(|marker| markers.mark_told(marker, &writer));
-        Ok(Answer::refuse(format!("\n{}\n{}", culprit_text(&told, call.clock.now_ms), exclude_footer(CHECK_ID, &call.transcript()))))
+        let transcript = call.transcript();
+        let mut due = Vec::new();
+        let mut dropped = Vec::new();
+        for marker in mine {
+            let since = date_parse(&marker.since).unwrap_or(call.clock.now_ms);
+            let lost = unlanded::of(&transcript, &marker.crate_dir, since - BEFORE_BREAK_MS);
+            // Told once of the break, and once more for each later refusal.
+            let refusal = (!lost.files.is_empty()).then(|| format!("{writer}@{}", lost.latest));
+            let heard = |key: &str| marker.told.iter().any(|told| told == key);
+            if heard(&writer) && refusal.as_deref().is_none_or(heard) {
+                continue;
+            }
+            markers.mark_told(&marker, &writer);
+            if let Some(key) = &refusal {
+                markers.mark_told(&marker, key);
+                dropped.push(format!("Edits of yours that did not land (refused, or dropped when a message arrived); send each again if the change still needs it: {}", lost.files.join(", ")));
+            }
+            due.push(marker);
+        }
+        if due.is_empty() {
+            return Ok(Answer::pass());
+        }
+        dropped.insert(0, culprit_text(&due, call.clock.now_ms));
+        Ok(Answer::refuse(format!("\n{}\n{}", dropped.join("\n"), exclude_footer(CHECK_ID, &transcript))))
     }
 }

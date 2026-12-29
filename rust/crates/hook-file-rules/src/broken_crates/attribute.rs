@@ -9,7 +9,7 @@ use kit_store::tickets::js_text::iso_string;
 use kit_store::tool_writes::writer_id;
 use serde_json::Value;
 
-use super::{file_hash, first_error, Marker, Markers, Writers};
+use super::{errors, file_hash, first_error, Marker, Markers, Writers};
 use crate::crate_checks::{crate_dir_of, uncommitted_files};
 use crate::pattern::slashed;
 
@@ -132,6 +132,7 @@ pub fn mark_broken(markers: &Markers, failure: &Failure, by: &Writers) -> Vec<Ma
             crate_dir,
             tree,
             error: error.clone(),
+            others: errors(failure.output).into_iter().skip(1).collect(),
             writer,
             told,
         };
