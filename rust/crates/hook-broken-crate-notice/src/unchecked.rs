@@ -6,7 +6,7 @@ use std::fs;
 use std::time::UNIX_EPOCH;
 
 use hook_core::Call;
-use hook_file_rules::crate_checks::{last_green, private_passed_at, read_checks};
+use hook_file_rules::crate_checks::{last_green, private_passed_at, read_checks, sent_at};
 use kit_base::paths;
 use kit_store::exclusions::path_excluded;
 use kit_store::tool_writes::writer_id;
@@ -108,13 +108,15 @@ pub(crate) fn note(call: &Call) -> Option<String> {
     let writer = writer_id(call.payload.session_id(), &call.agent());
     let green = last_green(&read_checks(&turns, &root, &call.env), &writer, folder);
 
-    // What each crate's newest passing check was when the writer was last told of it.
+    // The writer's newest passing check or sent compile when it was last told of each crate: an edit after either is
+    // covered by neither.
+    let last = green.max(sent_at(&turns, &root, &writer, &call.env));
     let slot = format!("edit-unchecked-{}", writer.replace('|', "-"));
     let mut told = turns.read(&root, &slot).and_then(|held| held.as_object().cloned()).unwrap_or_else(Map::new);
     // A file just created is in no build until a `mod` line links it.
-    let due = !change.created && told.get(folder).and_then(Value::as_i64) != Some(green);
+    let due = !change.created && told.get(folder).and_then(Value::as_i64) != Some(last);
     if due {
-        told.insert(folder.to_string(), Value::from(green));
+        told.insert(folder.to_string(), Value::from(last));
         turns.write(&root, &Value::Object(told), &slot);
     }
 
@@ -132,8 +134,8 @@ pub(crate) fn note(call: &Call) -> Option<String> {
     }
     due.then(|| {
         format!(
-            "This edit is in every writer's build of {} as it lands, and no check of yours has passed since. As soon as \
-             the edits that belong together are in, before anything else, run `{}`: a private type, a missed caller or a \
+            "This edit is in every writer's build of {} as it lands, and no check of yours covers it: one sent or passed \
+             before it does not. As soon as the edits that belong together are in, before anything else, run `{}`:a private type, a missed caller or a \
              missing import shows there, and otherwise first in another writer's build.",
             shared.package,
             shared.check()

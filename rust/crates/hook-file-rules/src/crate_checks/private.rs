@@ -1,13 +1,33 @@
-//! A writer's passing private compile (`cargo rustc ... --cfg`), the only compile that reads a file no build links. It
-//! stays out of the check record: it neither marks a crate nor clears one.
+//! What a writer's compile commands leave outside the check record, which holds only finished verdicts: when the writer
+//! last sent one, and its passing private compiles (`cargo rustc ... --cfg`), the only ones that read a file no build
+//! links. Neither marks a crate nor clears one.
 
 use kit_base::Env;
 use kit_store::frameworks::check_roots::outermost_root;
 use kit_store::turn_state::TurnStore;
 use serde_json::{Map, Value};
 
+use super::cargo_compiles;
+
 fn slot(writer: &str) -> String {
     format!("private-check-{}", writer.replace('|', "-"))
+}
+
+fn sent_slot(writer: &str) -> String {
+    format!("compile-sent-{}", writer.replace('|', "-"))
+}
+
+/// Records that `writer` sent a command that compiles, run here or handed to `builds --run`, whatever became of it.
+pub fn record_sent(turns: &TurnStore, root: &str, writer: &str, command: &str, sent_at: i64, env: &Env) {
+    let detached = command.contains("builds") && command.contains("--run") && command.contains("cargo ");
+    if detached || !cargo_compiles(command).is_empty() {
+        turns.write(&outermost_root(root, env), &Value::from(sent_at), &sent_slot(writer));
+    }
+}
+
+/// When `writer` last sent a compile, 0 with none.
+pub fn sent_at(turns: &TurnStore, root: &str, writer: &str, env: &Env) -> i64 {
+    turns.read(&outermost_root(root, env), &sent_slot(writer)).and_then(|value| value.as_i64()).unwrap_or(0)
 }
 
 /// The package a private compile names; none for any other command.

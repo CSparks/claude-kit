@@ -120,6 +120,16 @@ fn a_call_that_exits_non_zero_is_noted() {
 }
 
 #[test]
+fn a_detached_check_still_running_is_kept_as_sent() {
+    let pair = game();
+    let side = &pair.sides[1];
+    judged(side, "PostToolUse", "builds --run \"cargo check\" --out target/t.txt", "still running");
+    let state = std::path::Path::new(&side.repo).parent().expect("a fixture").join("state");
+    let names = std::fs::read_dir(state).expect("state").flatten().map(|entry| entry.file_name().to_string_lossy().into_owned());
+    assert!(names.into_iter().any(|name| name.contains("compile-sent-s-a1")));
+}
+
+#[test]
 fn a_private_compile_of_unlinked_files_neither_marks_the_crate_nor_clears_it() {
     let private = "cargo rustc -p one --lib --profile check -- --cfg wip_a1";
     let pair = game();

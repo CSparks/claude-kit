@@ -6,7 +6,7 @@ use std::time::{Instant, UNIX_EPOCH};
 
 use hook_broken_crate_notice::CHECK;
 use hook_core::testing::{TempDir, TestCall};
-use hook_file_rules::crate_checks::{record_check, record_private, CheckRecord};
+use hook_file_rules::crate_checks::{record_check, record_private, record_sent, CheckRecord};
 use kit_base::{paths, Env};
 use kit_store::turn_state::TurnStore;
 use serde_json::{json, Value};
@@ -171,6 +171,20 @@ fn a_crate_is_named_at_the_first_edit_since_its_passing_check() {
     assert_eq!(widen(), "");
     repo.record(20, "repo/crates/other");
     assert_eq!(widen(), "", "a check of another crate does not");
+}
+
+/// An edit that lands after a detached check went out is not covered by it, and no record of it exists yet (KIT-T2561).
+#[test]
+fn an_edit_after_a_sent_check_is_named_again() {
+    let repo = Repo::new();
+    let edit = || repo.edit("repo/crates/a/src/a.rs", "a", "a", "pub fn a() {}\n");
+    assert!(!edit().is_empty());
+    assert_eq!(edit(), "");
+    let sent = "builds --run \"cargo check -p game --lib\" --out target/t.txt 2>&1 | tail -8";
+    record_sent(&repo.turns(), &repo.root(), WRITER, sent, 10, &Env::default());
+    assert!(edit().contains("cargo check -p game --lib"));
+    record_sent(&repo.turns(), &repo.root(), WRITER, "builds --ended 4", 20, &Env::default());
+    assert_eq!(edit(), "", "a command that compiles nothing");
 }
 
 #[test]

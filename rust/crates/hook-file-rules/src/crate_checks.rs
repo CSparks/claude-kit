@@ -6,7 +6,7 @@ mod private;
 mod records;
 mod text;
 
-pub use private::{private_passed_at, record_private};
+pub use private::{private_passed_at, record_private, record_sent, sent_at};
 
 pub use records::{
     crate_dir_of, culprits, last_green, nudge_text,read_checks, record_check, uncommitted_files, unverified_crates, CheckRecord,

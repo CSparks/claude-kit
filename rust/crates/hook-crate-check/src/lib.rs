@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
-    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, record_private, uncommitted_files,
-    unverified_crates, CheckRecord, Culprit, Uncommitted, UnverifiedQuery,
+    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, record_private, record_sent,
+    uncommitted_files, unverified_crates, CheckRecord, Culprit, Uncommitted, UnverifiedQuery,
 };
 use kit_base::jspath::{self, Style};
 use kit_base::paths;
@@ -419,6 +419,7 @@ impl Check for CrateCheck {
         } else {
             let shell = shell_of_tool(call.payload.tool_name());
             let start = Some(call.payload.cwd()).filter(|c| !c.is_empty()).unwrap_or(&call.cwd);
+            record_sent(&watch.turns, &watch.root, &watch.writer, command, call.clock.now_ms, &call.env);
             if let Some(id) = watch.run_named(command) {
                 return Ok(watch.after_run(&id, command, shell, start).map_or_else(Answer::pass, Answer::refuse));
             }
