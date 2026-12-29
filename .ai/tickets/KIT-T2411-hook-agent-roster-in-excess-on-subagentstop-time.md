@@ -62,6 +62,10 @@ Live since runtime 0ea401fd, 2026-12-27 22:18Z.
 
 agent-roster on SubagentStop: before, live median 67 ms, 20 of 34 over. Removed the one-by-one search of 939 temp project folders (28 ms, now 3.6 after the first look) and a repeat parse of the agent list; numbers on KIT-T2386. Not yet read live. Stays open.
 
+Alert of about 21:15 local (03:13Z): those stops ran on runtime ec27c463, which includes 49e7ddec, so the earlier fix did not cover it. Live stops 03:08-03:19Z: 28 to 186 ms, 6 of 10 over 50. Cost by step, release build, 48 MB transcript: read 20 ms, parse 25, release of the agent's holds 18 to 35 (83 hold folders, 282 claim folders listed), shell list 18, open-turn check 10, live roster 9 to 13. Now: a transcript over 4 MB is parsed by several threads (25 to 11 ms) and the hold release runs beside the transcript work. Expected on a 48 MB transcript: about 75 ms idle, still over 50; only keeping the outcome up to date incrementally, not reading the whole file at each stop, gets under it. Not read live after publish. Tests: hook-agent-roster roster (10 passed), kit-store transcript::whole.
+
+Corrections to the note above: from 03:08:56Z to 03:18:16Z it is 8 stops, 6 over 50 ms (not 6 of 10). The runtime of each stop is inferred from the publish time (the times rows name none). Every step time was taken with builds running, so each is an upper bound. The conclusion is too strong: the steps that do not read the transcript (hold release 15 to 35 ms, shell list 9 to 18, live roster 8 to 13) sum to 32 to 66 ms by themselves. So today's change reduces stops with a large transcript; the floor of a small one is unchanged, and getting under 50 needs both that floor and the transcript read cut.
+
 ## Correction to the flush note above: what is sure and what is not
 
 - Sure: after a push or fetch the commit question starts no git (test). After commits on top of the last known one it starts one git for those alone.
@@ -108,3 +112,5 @@ REDUCED, NOT REMOVED. b6d5db61: at a stop, shell reports are read only from line
 - [2026-12-28 00:45] (landed) 9b80a318 A stop reads only new commits and new inbox notes, and a slow event names the programs it started (implements KIT-T2411,
 - [2026-12-28 00:47] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, a179de333a21b7cf9, no tool. Every hook's times: hook-service --
 - [2026-12-28 00:54] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, ac4e3b0346d895636, no tool. Every hook's times: hook-service --
+- [2026-12-29 02:41] (landed) 49e7ddec The roster checks stop redoing three costs on every run (implements KIT-T2386, KIT-T2411)
+- [2026-12-29 03:13] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, af16211f2293a98a1, no tool. Every hook's times: hook-service --

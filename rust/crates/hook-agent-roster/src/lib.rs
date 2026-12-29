@@ -233,10 +233,14 @@ impl Roster<'_> {
         if id.is_empty() {
             return Answer::pass();
         }
-        self.holders().release_agent(id);
         let scope = first_string(&[(payload, "agent_type"), (payload, "agentType")]);
         let transcript = first_string(&[(payload, "agent_transcript_path"), (payload, "agentTranscriptPath")]);
-        let outcome = outcome::from_transcript(transcript, &call.env);
+        // Releasing the holds lists hundreds of folders and needs nothing of the transcript, so the two run side by side.
+        let holders = self.holders();
+        let outcome = std::thread::scope(|running| {
+            running.spawn(|| holders.release_agent(id));
+            outcome::from_transcript(transcript, &call.env)
+        });
         let rows = read_reconciled(self.root, call.clock, &call.env, &call.kit_root);
         let roster = rows.into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(id)).unwrap_or_default();
         let mut answer = Answer::pass();
