@@ -68,6 +68,8 @@ First live normal prompts (2026-12-29 UTC): on 3e343235 before the last round, 0
 
 a928e9a2: design-rulings-notice shared a cause with dispatch-guard (the decision list and its word stems rebuilt on every event); both now keep them while the database holds the same files (hook-dispatch-rules store_docs::decisions). Live times of the notice after the publish: not measured yet.
 
+Live on a928e9a2, 2026-12-29 01:39Z to about 01:47Z (CPU 44-60): design-rulings-notice 286 runs, median 0, p90 0.01 ms, max 3.3 ms, 0 over. All were runs with no new message to judge or a short one; no design message has arrived yet, so the fixed path is not confirmed live. Stays open.
+
 ## The programs are named, and the cause is removed
 
 Live record of 2026-12-28 00:51:13Z, the first slow prompt with names (runtime 9b80a318): five of its seven programs were `git rev-parse --show-superproject-working-tree`, 117 to 495 ms each, one after another; the other two were the landed-commit questions of another check. The successor check's stop at 00:51:26Z started the same git over and over.
@@ -122,3 +124,4 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-29 00:48] (landed) d78d4ed8 Record the first live prompt times and the capability read fix (implements KIT-T2527, KIT-T2386, KIT-T2510)
 - [2026-12-29 00:52] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, main thread, no tool. Every hook's times: hook-service --times
 - [2026-12-29 01:38] (landed) a928e9a2 Keep the decision list between events so agent starts stop re-reading it (implements KIT-T2333, KIT-T2386)
+- [2026-12-29 01:56] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, main thread, no tool. Every hook's times: hook-service --times 

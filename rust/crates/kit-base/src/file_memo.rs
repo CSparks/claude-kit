@@ -11,11 +11,16 @@ const MOST_FILES: usize = 128;
 /// A file changed this recently can change again and keep its time and size, so its value is not kept.
 const SETTLED: Duration = Duration::from_secs(2);
 
-type Stamp = (SystemTime, u64);
+/// When a file was last written, and how long it is.
+pub type Stamp = (SystemTime, u64);
+
+/// The stamp of metadata already at hand, as a folder listing carries for each of its files.
+pub fn stamp_from(meta: &fs::Metadata) -> Option<Stamp> {
+    Some((meta.modified().ok()?, meta.len()))
+}
 
 fn stamp_of(file: &str) -> Option<Stamp> {
-    let meta = fs::metadata(file).ok()?;
-    Some((meta.modified().ok()?, meta.len()))
+    stamp_from(&fs::metadata(file).ok()?)
 }
 
 pub struct FileMemo<T> {
@@ -45,8 +50,13 @@ impl<T> FileMemo<T> {
 
     /// The same for a `make` that can fail. A failure is not kept: the next event tries again.
     pub fn try_get<E>(&self, file: &str, make: impl FnOnce() -> Result<T, E>) -> Result<Arc<T>, E> {
+        self.try_get_at(file, stamp_of(file), make)
+    }
+
+    /// The same for a caller that already has the stamp of `file` as it stands, so that a kept value costs no call on
+    /// the file.
+    pub fn try_get_at<E>(&self, file: &str, before: Option<Stamp>, make: impl FnOnce() -> Result<T, E>) -> Result<Arc<T>, E> {
         let kept = || self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = stamp_of(file);
         if let Some((stamp, value)) = kept().get(file) {
             if Some(*stamp) == before {
                 return Ok(Arc::clone(value));

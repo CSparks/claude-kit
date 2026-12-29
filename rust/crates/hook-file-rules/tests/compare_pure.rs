@@ -232,7 +232,7 @@ fn the_rust_reads_and_writes_what_the_javascript_does() {
     let m = &read[0];
     let marker = json!([{
         "crate": m.crate_dir, "tree": m.tree, "error": m.error, "writer": m.writer, "label": m.label, "since": m.since,
-        "checkedAt": m.checked_at, "checker": m.checker, "told": m.told,
+        "checkedAt": m.checked_at, "checker": m.checker, "told": m.told, "file": m.file, "hash": m.hash,
     }]);
     same("marker", &js["markers"], marker, &mut wrong);
     let kept: Vec<Value> = read_checks(&turns, &tree, &env)

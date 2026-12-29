@@ -7,19 +7,19 @@
 //! `include!`, a custom target `path =` in its manifest, or a `mod x;` inside an inline `mod {}` is not walked: there a
 //! file is unreachable only when no file of the crate names its module at all.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use kit_base::file_memo::FileMemo;
+use kit_base::file_memo::{stamp_from, FileMemo, Stamp};
 use kit_base::jspath::{basename, dirname, join, resolve, Style};
 
 use crate::pattern::{lazy, lazy_around, pattern, slashed};
 
 const MANIFEST: &str = "Cargo.toml";
-/// Enough for the largest crates; a file's declarations are a few names.
-const MOST_DECLARING_FILES: usize = 8192;
+/// Enough for the sources of the largest crates.
+const MOST_KEPT_FILES: usize = 8192;
 const SKIPPED_DIRS: &[&str] = &["target", ".git", "node_modules"];
 const ROOT_TARGETS: &[&str] = &["main.rs", "lib.rs", "build.rs"];
 const DISCOVERED_DIRS: &[&[&str]] = &[&["src", "bin"], &["tests"], &["examples"], &["benches"]];
@@ -52,7 +52,19 @@ fn read(path: &str) -> Option<String> {
     fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn rust_files(dir: &str, out: &mut Vec<String>) -> Option<()> {
+/// A source file as its folder lists it: the stamp costs no call on the file.
+struct Listed {
+    path: String,
+    stamp: Option<Stamp>,
+}
+
+/// The text of a listed source, kept while the file stays the same: one edit asks twice about the same crate.
+fn source(file: &Listed) -> Option<Arc<String>> {
+    static SOURCES: FileMemo<String> = FileMemo::holding(MOST_KEPT_FILES);
+    SOURCES.try_get_at(&file.path, file.stamp, || read(&file.path).ok_or(())).ok()
+}
+
+fn rust_files(dir: &str, out: &mut Vec<Listed>) -> Option<()> {
     let mut entries: Vec<_> = fs::read_dir(dir).ok()?.collect::<Result<_, _>>().ok()?;
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -62,7 +74,7 @@ fn rust_files(dir: &str, out: &mut Vec<String>) -> Option<()> {
         if kind.is_dir() && !SKIPPED_DIRS.contains(&name.as_str()) {
             rust_files(&path, out)?;
         } else if kind.is_file() && is_rust(&name) {
-            out.push(path);
+            out.push(Listed { path, stamp: entry.metadata().ok().and_then(|meta| stamp_from(&meta)) });
         }
     }
     Some(())
@@ -128,29 +140,32 @@ struct Declared {
 
 /// Kept while the file stays the same: working it out for a whole crate at every held edit costs many times the hook's
 /// budget.
-fn declared(file: &str) -> Option<Arc<Declared>> {
-    static DECLARED: FileMemo<Declared> = FileMemo::holding(MOST_DECLARING_FILES);
+fn declared(file: &str, stamp: Option<Stamp>) -> Option<Arc<Declared>> {
+    static DECLARED: FileMemo<Declared> = FileMemo::holding(MOST_KEPT_FILES);
     let work_out = |source: String| {
         let (names, nested) = declarations(&source);
         Declared { names, unwalkable: nested || lazy!(r"#\[{S}*path{S}*=|(?-u:\b)include!{S}*\(").is_match(&source) }
     };
-    DECLARED.try_get(file, || read(file).map(work_out).ok_or(())).ok()
+    DECLARED.try_get_at(file, stamp, || read(file).map(work_out).ok_or(())).ok()
 }
 
-fn walked_from(entries: &[&String], files: &[String], target: &str) -> Option<HashSet<String>> {
+fn walked_from(entries: &[&Listed], files: &[Listed], target: &str) -> Option<HashSet<String>> {
     let style = Style::native();
-    let roots: HashSet<String> = entries.iter().map(|f| norm(f)).collect();
-    let present: HashSet<String> = files.iter().map(|f| norm(f)).chain([norm(target)]).collect();
+    let roots: HashSet<String> = entries.iter().map(|f| norm(&f.path)).collect();
+    let mut present: HashMap<String, Option<Stamp>> = files.iter().map(|f| (norm(&f.path), f.stamp)).collect();
+    present.entry(norm(target)).or_default();
     let mut seen = HashSet::new();
-    let mut queue: Vec<String> = entries.iter().map(|f| f.to_string()).collect();
+    let mut queue: Vec<String> = entries.iter().map(|f| f.path.clone()).collect();
     while let Some(file) = queue.pop() {
-        if !seen.insert(norm(&file)) || !present.contains(&norm(&file)) || norm(&file) == norm(target) {
+        let key = norm(&file);
+        let Some(&stamp) = present.get(&key) else { continue };
+        if !seen.insert(key) || norm(&file) == norm(target) {
             continue;
         }
         let dir = modules_dir(&file, &roots);
-        for name in &declared(&file)?.names {
+        for name in &declared(&file, stamp)?.names {
             let beside = [join(style, &[&dir, &format!("{name}.rs")]), join(style, &[&dir, name, "mod.rs"])];
-            queue.extend(beside.into_iter().find(|c| present.contains(&norm(c))));
+            queue.extend(beside.into_iter().find(|c| present.contains_key(&norm(c))));
         }
     }
     Some(seen)
@@ -170,14 +185,14 @@ fn unreachable(file: &str) -> Option<bool> {
         regex::escape(basename(Style::native(), file))
     ));
     // A file no other file names is on no chain, whatever the layout; most files are named early in the listing.
-    if !files.iter().any(|f| norm(f) != target && read(f).is_some_and(|text| named.is_match(&text))) {
+    if !files.iter().any(|f| norm(&f.path) != target && source(f).is_some_and(|text| named.is_match(&text))) {
         return Some(true);
     }
     let manifest = read(&join(Style::native(), &[&root, MANIFEST]))?;
-    if lazy!(r"(?m)^{S}*path{S}*=").is_match(&manifest) || files.iter().any(|f| declared(f).is_some_and(|d| d.unwalkable)) {
+    if lazy!(r"(?m)^{S}*path{S}*=").is_match(&manifest) || files.iter().any(|f| declared(&f.path, f.stamp).is_some_and(|d| d.unwalkable)) {
         return Some(false);
     }
-    let entries: Vec<&String> = files.iter().filter(|f| discovered(&root, f)).collect();
+    let entries: Vec<&Listed> = files.iter().filter(|f| discovered(&root, &f.path)).collect();
     Some(!walked_from(&entries, &files, file)?.contains(&target))
 }
 

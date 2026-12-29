@@ -302,6 +302,8 @@ Correction to the note above: that the definition re-read is the cause of the ro
 
 a928e9a2 (published). Causes: (1) plan and design briefs re-read and re-weighed every decision of the project and framework stores on each start (67-84 ms), also the cost of design-rulings-notice; (2) the handoff check measured every roster transcript before knowing a row owed a handoff; (3) the unsaved-work lookup started two gits per stash (35 starts, 3.9-5.1 s in the d1cc84dd rows). Probe on the last five real marblequest briefs, warm: plan briefs 115-130 ms before (CPU 82-93) and 36-42 ms after (CPU 91); build briefs 84-95 before and 45-57 after. Under load a build brief can still pass 50 ms: what is left is the roster read and transcript checks (about 20 ms), the handoff read (about 10) and the waste warning (about 12). Times-holding test: hook-dispatch-guard budget (2400 decisions: 75.6 ms without the fix, passes with it).
 
+Live on a928e9a2, 2026-12-29 01:39Z to about 01:47Z: no agent start yet, so no dispatch-guard row to read. Stays open.
+
 ## History
 - [2026-12-25 20:37] (created) bug — hook dispatch-guard in excess on PreToolUse (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 - [2026-12-27 16:48] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, main thread, Agent. Every hook's times: hook-service --times di
