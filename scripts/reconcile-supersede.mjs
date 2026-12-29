@@ -161,7 +161,9 @@ export async function reconcileSupersede(root) {
     // archived/cross-scope id); we only write reciprocals between two known active tickets.
     if (!ot) continue;
 
-    if (nt && field(fmOf(nt), 'supersedes') !== older) {
+    // `supersedes` holds one ticket. A newer one that retires several keeps the one it names;
+    // each of the others records the link in its own `superseded_by`.
+    if (nt && !field(fmOf(nt), 'supersedes')) {
       edits.set(newer, setField(fmOf(nt), 'supersedes', older));
       changed.push(`${newer}.supersedes = ${older} (reciprocal)`);
     }
