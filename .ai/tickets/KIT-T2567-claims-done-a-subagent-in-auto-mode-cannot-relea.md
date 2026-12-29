@@ -30,7 +30,10 @@ first seen in marblequest. Filed automatically (KIT-T286): every kit bug is a ti
 ## Notes
 Fixed in 5ee15624 without widening the gate: a plain done call passes unchanged and the hook records caller and files (a done record in the private turn state, 60 s, spent once; dropped when another check refuses the call); the script reads it. Any other done form is refused. Residual: a record is tied to the files, not to the one call, so a script run the gate does not see could spend a waiting record for the same files; it releases only what that writer asked for, and two writers on record for the same files release neither. Tests: release gate parity 10 and cost 2, done test 17, the other claim tests exit 0, holder one_writer 3, one_message 6, port 4 (one failed once, passed on two reruns), kit-store agent claims 2.
 
+Published 358c9c55; the hook service answers. Tried live as a subagent: the plain done call on a scratch file released it on the first send.
+
 ## History
 - [2026-12-29 13:30] (created) bug — claims done: a subagent in auto mode cannot release its own file.
 - [2026-12-29 13:44] (landed) 5ee15624 Leave a plain `claims --done` as written and record its caller (implements KIT-T2567)
 - [2026-12-29 13:44] (status) todo → review
+- [2026-12-29 13:44] (landed) 358c9c55 Record the tests of the plain done call (implements KIT-T2567)
