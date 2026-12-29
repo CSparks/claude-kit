@@ -127,6 +127,29 @@ fn a_new_module_file_brings_the_private_check_once() {
 }
 
 #[test]
+fn a_changed_signature_still_called_elsewhere_names_its_callers() {
+    let dir = TempDir::new("signature");
+    dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+    for folder in ["repo/.git/objects", "repo/.git/refs", "repo/.ai"] {
+        fs::create_dir_all(dir.path(folder)).unwrap();
+    }
+    dir.write("repo/crates/a/src/lib.rs", "mod floor;\nfn go() { floor::laid(1); }\n");
+    dir.write("repo/crates/a/src/floor.rs", "pub fn laid(a: u32) {}\nfn here() { laid(1); }\n");
+    dir.write("repo/crates/a/tests/other.rs", "fn relaid(a: u32) {}\nfn t() { relaid(1); }\n");
+    let edited = |old: &str, new: &str| {
+        let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "session_id": "S1",
+            "tool_input": { "file_path": dir.path("repo/crates/a/src/floor.rs"), "old_string": old, "new_string": new } });
+        let call = TestCall::new(payload).cwd(&dir.path("repo")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &dir.path("slots")).build();
+        CHECK.run(&call).unwrap().context.unwrap_or_default()
+    };
+    let said = edited("pub fn laid(a: u32) {", "pub fn laid(a: u32, b: u32) {");
+    assert!(said.contains("`laid`") && said.contains("src/lib.rs.") && said.contains("in this batch"), "{said}");
+    assert_eq!(edited("pub fn laid(a: u32) {", "pub fn laid(\n    a: u32,\n) {"), "", "layout alone");
+    assert_eq!(edited("pub fn laid(a: u32) {\n    1", "pub fn laid(a: u32) {\n    2"), "", "body alone");
+    assert_eq!(edited("fn here(a: u32) {", "fn here() {"), "", "a private function");
+}
+
+#[test]
 fn an_unadopted_or_excluded_repo_keeps_the_notice() {
     let plain = tree(false);
     assert!(!plain.run("S1", "agentBreaker").is_refusal());

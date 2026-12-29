@@ -12,7 +12,7 @@ use crate::pattern::slashed;
 const MS_PER_MINUTE: i64 = 60_000;
 const RECENT_EDIT_MS: i64 = 30 * MS_PER_MINUTE;
 const RECORDER_FRESH_MS: i64 = 12 * 60 * MS_PER_MINUTE;
-const ORDER: &str = "A batch of edits can be cut off part way. To rename or reshape something shared, add the new one beside the old, move the users, then drop the old one.";
+const ORDER: &str = "A batch of edits can be cut off part way. To rename, reshape or change the signature of something shared, add the new one beside the old, move the users, then drop the old one.";
 
 /// Whole minutes since `iso`, rounded half up as `Math.round` does.
 fn minutes_ago(iso: &str, now_ms: i64) -> i64 {

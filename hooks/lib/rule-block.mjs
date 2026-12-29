@@ -68,11 +68,11 @@ export const RULES = [
 export const BUILD_RULES_TITLE = '=== EDITS AND BUILDS ===';
 
 export const BUILD_RULES = [
-  'Several agents edit different files of one repo at once: normal.',
+  'Agents edit different files of one repo at once: normal.',
   'An edit of a file a build compiles waits by itself, up to 240 s, then lands: just send it, no `builds --wait`, poll or sleep. Refused at the limit: work on what no build reads, then send it again first.',
   'Finish one change\'s edits, then ask for its build once, in a later message: plain cargo through the shims. Matching builds share one compile (Rust runner), others queue; never go around it or to another target folder.',
-  'Rename: add new, move users, drop old.',
-  'While a build runs: read, plan, write files it does not compile.',
+  'New name or signature: add new, move users, drop old.',
+  'While a build runs: read, plan, write unbuilt files.',
   'Receipts of waits and Rust runner builds: `builds --log [project] [--since 2h] [--failed]`.',
 ];
 

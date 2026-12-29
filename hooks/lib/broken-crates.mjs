@@ -180,7 +180,7 @@ export function culpritText(markers, now = Date.now()) {
   ].join('\n');
 }
 
-const ORDER = 'A batch of edits can be cut off part way. To rename or reshape something shared, add the new one beside the old, move the users, then drop the old one.';
+const ORDER = 'A batch of edits can be cut off part way. To rename, reshape or change the signature of something shared, add the new one beside the old, move the users, then drop the old one.';
 
 export function brokenLines(markers, now = Date.now()) {
   if (!markers.length) return ['broken crates: none'];
