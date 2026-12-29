@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use kit_base::file_memo::FileMemo;
@@ -88,37 +89,74 @@ fn written_before(path: &str, since: &str) -> bool {
 /// The transcript, the run's finish time and the names searched for.
 type Asked = (String, String, String);
 
-/// Each answer with the time and size its transcript had.
-static ANSWERS: LazyLock<Mutex<HashMap<Asked, ((f64, u64), bool)>>> = LazyLock::new(Mutex::default);
-const MOST_ANSWERS: usize = 4096;
+/// One search of a transcript: what it answered, for the file of which time and size, and the end of the whole lines it
+/// read.
+#[derive(Clone)]
+struct Searched {
+    stat: (f64, u64),
+    lines_end: u64,
+    /// The bytes before `lines_end`: while they stand, the file was only added to.
+    seam: Vec<u8>,
+    found: bool,
+}
 
-/// Is a needle named on a line stamped after `since`. The answer holds while the file keeps its time and size, so an
-/// ended agent's many megabytes are searched once, not at every event.
+static ANSWERS: LazyLock<Mutex<HashMap<Asked, Searched>>> = LazyLock::new(Mutex::default);
+const MOST_ANSWERS: usize = 4096;
+const SEAM_BYTES: usize = 64;
+
+fn names_after(text: &str, needles: &[&str], since: &str) -> bool {
+    text.split('\n').any(|line| {
+        needles.iter().any(|needle| names(line, needle))
+            && serde_json::from_str::<Value>(line).is_ok_and(|entry| after(&text_or_empty(entry.get("timestamp")), since))
+    })
+}
+
+/// The search of `bytes`, which start at `from` in the file.
+fn searched(bytes: &[u8], from: u64, stat: (f64, u64), found: bool) -> Searched {
+    let whole = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
+    let seam = bytes[whole.saturating_sub(SEAM_BYTES)..whole].to_vec();
+    Searched { stat, lines_end: from + whole as u64, seam, found }
+}
+
+/// What the lines added since `held` make of its answer; `None` when the file is not the one searched with more added.
+fn extended(path: &str, held: &Searched, stat: (f64, u64), needles: &[&str], since: &str) -> Option<Searched> {
+    let from = held.lines_end.checked_sub(held.seam.len() as u64).filter(|_| !held.seam.is_empty() && stat.1 > held.stat.1)?;
+    let mut file = fs::File::open(path).ok()?;
+    file.seek(SeekFrom::Start(from)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let added = bytes.strip_prefix(held.seam.as_slice())?;
+    let found = held.found || names_after(&String::from_utf8_lossy(added), needles, since);
+    Some(searched(&bytes, from, stat, found))
+}
+
+/// Is a needle named on a line stamped after `since`. The answer holds while the file keeps its time and size, and a file
+/// that was added to has only its new lines searched, so an agent's many megabytes are searched once, not at every event.
 fn named_after(path: &str, needles: &[&str], since: &str, env: &Env) -> bool {
     let Ok(meta) = fs::metadata(path) else { return false };
     let stat = (stat_cache::mtime_ms(&meta), meta.len());
     let asked = (path.to_string(), since.to_string(), needles.join("\n"));
-    let held = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner).get(&asked).copied();
-    if let Some((_, found)) = held.filter(|(searched, _)| *searched == stat) {
-        return found;
+    let held = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner).get(&asked).cloned();
+    if let Some(held) = held.as_ref().filter(|held| held.stat == stat) {
+        return held.found;
     }
     let search = || {
-        let text = whole_text(path, env)?;
-        let found = text.split('\n').any(|line| {
-            needles.iter().any(|needle| names(line, needle))
-                && serde_json::from_str::<Value>(line).is_ok_and(|entry| after(&text_or_empty(entry.get("timestamp")), since))
-        });
-        Some((text, found))
-    };
-    let Some((text, found)) = env.timed("any.search", search) else { return false };
-    // A text read earlier in the event may be of a shorter file than the one just measured.
-    if text.len() as u64 == stat.1 {
-        let mut answers = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);
-        if answers.len() >= MOST_ANSWERS {
-            answers.clear();
+        if let Some(more) = held.as_ref().and_then(|held| extended(path, held, stat, needles, since)) {
+            return Some(more);
         }
-        answers.insert(asked, (stat, found));
+        let text = whole_text(path, env)?;
+        let found = names_after(&text, needles, since);
+        // A text read earlier in the event may be of a shorter file than the one just measured.
+        let known = if text.len() as u64 == stat.1 { stat } else { (stat.0, text.len() as u64) };
+        Some(searched(text.as_bytes(), 0, known, found))
+    };
+    let Some(now) = env.timed("any.search", search) else { return false };
+    let found = now.found;
+    let mut answers = ANSWERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if answers.len() >= MOST_ANSWERS {
+        answers.clear();
     }
+    answers.insert(asked, now);
     found
 }
 
@@ -198,5 +236,25 @@ mod tests {
 
         fs::remove_file(&file).expect("removed");
         assert!(!asked());
+    }
+
+    #[test]
+    fn a_transcript_added_to_has_only_its_new_lines_searched() {
+        let file = std::env::temp_dir().join(format!("kit-handback-added-{}.jsonl", std::process::id()));
+        let path = file.to_string_lossy().into_owned();
+        let env = Env::from_process();
+        let at = SystemTime::now() - std::time::Duration::from_secs(60);
+        let first = entry("run-2").repeat(3);
+
+        let asked = || named_after(&path, &["run-1"], "2026-01-01T00:00:00.000Z", &env.for_event());
+        write_at(&file, &first, at);
+        assert!(!asked());
+        // The first line now names the run, ahead of the seam: only a search of the whole file would see it.
+        let changed_start = first.replacen("run-2", "run-1", 1);
+        write_at(&file, &(changed_start + &entry("run-3")), at);
+        assert!(!asked(), "lines already searched were searched again");
+        write_at(&file, &(first + &entry("run-3") + &entry("run-1")), at);
+        assert!(asked(), "an added line is searched");
+        fs::remove_file(&file).expect("removed");
     }
 }
