@@ -1,0 +1,47 @@
+//! A library's failed compile marks its crate as the build ends, and a later build of the same sources ends without cargo.
+#![cfg(windows)]
+
+mod support;
+
+use std::process::Command;
+
+use hook_file_rules::broken_crates::Markers;
+use kit_build::machine::now_ms;
+use serde_json::Value;
+use support::{Fixture, GAME_LIB};
+
+/// The path as git names it, not in the temporary folder's short form.
+fn long(path: &str) -> String {
+    kit_base::jspath::realpath(path).expect("a real path")
+}
+
+/// The exit code, what was said and the end line of one build.
+fn build(at: &Fixture, args: &[&str]) -> (i32, String, Value) {
+    let out = at.rust(&long(&at.path("game")), args).env("CLAUDE_KIT_BUILD_WRITER", "s|a").output().unwrap();
+    let line = at.log().into_iter().filter(|line| line["event"] == "end").last().expect("an end line");
+    (out.status.code().unwrap(), String::from_utf8_lossy(&out.stderr).into_owned(), line)
+}
+
+#[test]
+fn a_build_of_the_sources_that_just_failed_does_not_start_and_one_after_an_edit_does() {
+    let at = Fixture::new("known-break", 4);
+    let game = at.game();
+    assert!(Command::new("git").args(["init", "-q"]).current_dir(&game).status().unwrap().success());
+    at.write("game/src/lib.rs", &GAME_LIB.replace("    1\n}", "    later()\n}"));
+
+    let (exit, said, line) = build(&at, &["build", "--message-format", "short"]);
+    assert_eq!((exit, line["known_break"].as_bool()), (101, None), "{said}");
+    let marks = Markers::of(&at.env).read(now_ms());
+    assert!(marks.len() == 1 && marks[0].error.contains("E0425"), "{marks:?}\n{said}");
+
+    let (exit, said, line) = build(&at, &["test", "--lib", "--no-run"]);
+    assert_eq!((exit, line["known_break"].as_bool()), (101, Some(true)), "{said}");
+    assert!(said.contains("not compiled") && said.contains("E0425") && line["compile_start"].is_null(), "{said}");
+
+    let (_, said, line) = build(&at, &["build", "--release"]);
+    assert_eq!(line["known_break"].as_bool(), None, "other flags may compile other code: {said}");
+
+    at.write("game/src/lib.rs", &format!("{}\npub fn later() -> u32 {{\n    1\n}}\n", GAME_LIB.replace("    1\n}", "    later()\n}")));
+    let (exit, said, line) = build(&at, &["build"]);
+    assert_eq!((exit, line["known_break"].as_bool()), (0, None), "{said}");
+}

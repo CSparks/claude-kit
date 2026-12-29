@@ -15,7 +15,7 @@ use kit_broker::slots::to_compile::missing_dependencies;
 use kit_broker::slots::write_window::START_WAIT_S;
 use serde_json::{json, Map, Value};
 
-use crate::{edits_first, log, machine};
+use crate::{edits_first, known_break, log, machine};
 use crate::align::align_sources;
 use crate::carry_out::Granted;
 use crate::command::{config_jobs, is_quiet, requested_jobs, without_jobs, Judged};
@@ -203,6 +203,19 @@ pub fn run_gated(build: &Build) -> i32 {
         log.gave_up(&outcome, waiting_starts, EXIT_QUEUED);
         return EXIT_QUEUED;
     };
+    let writer = meta.get("writer").and_then(Value::as_str).unwrap_or("").to_string();
+    let flags = known_break::flags_of(args, machine.place());
+    // A round's member compiled with it; any other may only be able to repeat a failure.
+    let known = outcome.round.is_none().then(|| known_break::standing(&scope.scope, &flags, now_ms(), machine.place())).flatten();
+    if let Some(said) = known {
+        let mut more = BuildLog::of_grant(&outcome, waiting_starts, slot.granted, slot.taken_ms);
+        let mut slot = slot;
+        slot.release();
+        eprintln!("{said}");
+        more["known_break"] = true.into();
+        log.end(more, &log::Seen::default(), CARGO_FAILED);
+        return CARGO_FAILED;
+    }
     if wanted > slot.granted {
         eprintln!("[build-budget] cargo asked for {wanted} cores, running on {}", slot.granted);
     }
@@ -212,7 +225,7 @@ pub fn run_gated(build: &Build) -> i32 {
     // A build may grow up to what it asked for; an explicit width, a run and a jobserver of the caller's stay as they are.
     let grows = requested_jobs(args).is_none() && !judged.runs && env.get(MAKEFLAGS_ENV).is_none() && machine.width() == Width::Scope;
     let pool = grows.then(|| JobPool::new(cores, asked.min(machine.limits().budget))).flatten();
-    let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default(), pool };
+    let mut granted = Granted { build, machine: &machine, storage: &storage, target_dir: &target_dir, level, slot, round, seen: log::Seen::default(), scope: &scope.scope, writer: &writer, pool };
     let mut goes_on = true;
     let mut more;
     if granted.round.is_none() {

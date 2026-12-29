@@ -56,7 +56,11 @@ pub struct Seen {
     pub drive_full: bool,
     /// Cargo was told to be quiet, so where its lines end and those of the program it starts begin cannot be seen.
     pub blind: bool,
+    /// The compiler's error lines and their sites, up to `ERRORS_KEPT`.
+    pub errors: String,
 }
+
+const ERRORS_KEPT: usize = 64 * 1024;
 
 impl Seen {
     /// Notes a line of the compiler or of cargo; what comes after the sources were read may be a program's. Of an error that
@@ -65,6 +69,12 @@ impl Seen {
     pub fn note(&mut self, said: &Said) {
         if self.passed.is_some() {
             return;
+        }
+        if let Said::Error(text) | Said::Site(text) = said {
+            if self.errors.len() < ERRORS_KEPT {
+                self.errors.push_str(text);
+                self.errors.push('\n');
+            }
         }
         match said {
             Said::Crate(name) if !self.blind => self.crates.get_or_insert_default().push(name.clone()),

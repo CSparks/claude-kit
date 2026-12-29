@@ -2,7 +2,7 @@
 id: KIT-T2578
 title: A detached build's broken crate is not marked until someone reads the run's result, so no fix turn holds the next queued builds.
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-29T17:19:48Z
-updated: 2026-12-29T17:19:48Z
+updated: 2026-12-29T17:45:46Z
 ---
 
 ## Description
@@ -27,5 +27,9 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+kit-build now notes a failed compile itself, before it opens the sources: the broken-crate mark, and for a library failure with a compiler code a record under known-breaks in the slot folder. A build with the same flags whose sources are unwritten since ends at its grant with those errors (rust/crates/kit-build/src/known_break.rs); a write, a green check, an edit on its way or 10 min lifts it. Builds whose stream is not a terminal are now read for errors. tests/known_break.rs (this morning's order: failed build, queued test build, edit, build) passed; edits_first 8, round 12, run 8 passed (two of run's failed or ran long in the loaded batch, passed alone). The edits-first switch is untouched.
+
 ## History
 - [2026-12-29 17:19] (created) bug — A detached build's broken crate is not marked until someone reads the run's result, so no fix turn holds the next queued builds.
+- [2026-12-29 17:45] (status) todo → review

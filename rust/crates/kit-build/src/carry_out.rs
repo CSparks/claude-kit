@@ -2,6 +2,7 @@
 //! ends. Its sources open, and its round goes on, as soon as cargo says it has read them.
 
 use std::cell::RefCell;
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::{Child, ExitStatus};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -20,6 +21,7 @@ use crate::command::{clamp_jobs, is_quiet};
 use crate::copy_runner::with_copy_runner;
 use crate::entry::{deeper, EXIT_NOT_STARTED, HELD_ENV};
 use crate::job_pool::{JobPool, MAKEFLAGS_ENV};
+use crate::known_break;
 use crate::log::Seen;
 use crate::machine::{now_ms, Machine};
 use crate::output_watch::{read_line, watch, Said};
@@ -81,6 +83,9 @@ pub struct Granted<'a> {
     pub slot: Slot,
     pub round: Option<Round>,
     pub seen: Seen,
+    /// The folders the call compiles.
+    pub scope: &'a [String],
+    pub writer: &'a str,
     /// The job tokens of a build that may grow past its grant.
     pub pool: Option<JobPool>,
 }
@@ -255,12 +260,19 @@ impl Granted<'_> {
         if is_read && !self.seen.blind {
             self.seen.crates.get_or_insert_default();
         }
-        let Some(mut child) = start(real, &copied.unwrap_or(clamped), &env, level, if is_read { Output::ReadErrors } else { Output::Inherit }) else {
+        // A terminal keeps cargo's own stream; anything else is read for the errors of a failed compile.
+        let output = if is_read || !std::io::stderr().is_terminal() { Output::ReadErrors } else { Output::Inherit };
+        let Some(mut child) = start(real, &copied.unwrap_or(clamped), &env, level, output) else {
             return EXIT_NOT_STARTED;
         };
         let end = self.wait_for(&mut child, judged.tests);
         if matches!(&end, End::Exited(status) if status.success()) {
             self.pass();
+        }
+        // Noted while the sources are still closed, so the files marked are those that failed.
+        if self.seen.passed.is_none() && matches!(&end, End::Exited(status) if !status.success()) {
+            let at = self.machine.place();
+            known_break::note(self.scope, &known_break::flags_of(args, at), self.writer, &self.seen.errors, now_ms(), at);
         }
         if let Some(round) = &mut self.round {
             round.end();

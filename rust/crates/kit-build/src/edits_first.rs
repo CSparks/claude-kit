@@ -80,7 +80,7 @@ fn modified_ms(path: &Path) -> Option<i64> {
 }
 
 /// Whether a source or manifest under `dir` was written after `since_ms`, however it was written.
-fn written_since(dir: &Path, since_ms: i64) -> bool {
+pub(crate) fn written_since(dir: &Path, since_ms: i64) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else { return false };
     entries.flatten().any(|entry| {
         let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());

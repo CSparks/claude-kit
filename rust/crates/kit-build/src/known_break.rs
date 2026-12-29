@@ -1,0 +1,124 @@
+//! A compile that failed, noted as it ends and while its sources are still closed: the broken-crate mark, and for a library
+//! the failure itself. A queued build with the same features would only repeat it, so it ends at its grant while the mark
+//! stands and no source in the failed build's scope has been written since.
+
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+use hook_file_rules::broken_crates::{errors, mark_broken, package_crates, Failure, Markers, Writers};
+use hook_file_rules::crate_checks::error_files;
+use kit_base::jspath::{self, Style};
+use kit_base::paths;
+use kit_broker::slots::admitted_edit::marks_in;
+use kit_broker::slots::build_slot_dir::slot_dir;
+use kit_broker::slots::cargo_scope_dirs::in_scope;
+use kit_broker::slots::write_window::Place;
+use kit_store::checkout_holder::{holders_dir, Holders};
+use kit_store::frameworks::check_roots::check_trees;
+use kit_store::tool_writes::hash_of;
+use kit_store::turn_state::{state_dir, TurnStore};
+use serde_json::{json, Value};
+
+use crate::edits_first::written_since;
+
+const DIR: &str = "known-breaks";
+/// A failure whose cure is no source write, such as a file a macro reads, stops nothing after this long.
+const STANDS_MS: i64 = 10 * 60 * 1000;
+/// An error of code generation, which a check of the same sources does not reach.
+const ONLY_A_BUILD_SEES: &str = "error[E0080]";
+const FLAGS: [&str; 4] = ["--release", "-r", "--all-features", "--no-default-features"];
+const VALUED: [&str; 4] = ["--features", "-F", "--profile", "--target"];
+const FLAG_ENVS: [&str; 2] = ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"];
+
+/// What of a call decides which code the compiler sees.
+pub fn flags_of(args: &[String], at: Place) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut words = args.iter().take_while(|word| *word != "--");
+    while let Some(word) = words.next() {
+        if VALUED.contains(&word.as_str()) {
+            found.push(format!("{word}={}", words.next().map_or("", String::as_str)));
+        } else if FLAGS.contains(&word.as_str()) || VALUED.iter().any(|flag| word.starts_with(&format!("{flag}="))) {
+            found.push(word.clone());
+        }
+    }
+    found.extend(FLAG_ENVS.iter().filter_map(|name| at.env.non_empty(name).map(|value| format!("{name}={value}"))));
+    found.sort();
+    found
+}
+
+fn breaks_dir(at: Place) -> String {
+    jspath::join(Style::native(), &[&slot_dir(at.env), DIR])
+}
+
+/// Notes the failed compile of `scope` that said `output`.
+pub fn note(scope: &[String], flags: &[String], writer: &str, output: &str, now_ms: i64, at: Place) {
+    let files = error_files(output, at.cwd);
+    if files.is_empty() {
+        return;
+    }
+    let env = at.env;
+    let root = paths::git_root(at.cwd, env);
+    let turns = TurnStore { dir: state_dir(env, None), uid: None, dry_run: false };
+    let holders = Holders { dir: holders_dir(env) };
+    let trees = check_trees(&root, env);
+    let tree_of = |file: &str| paths::git_root_of_file(file, env);
+    let crates = package_crates(output, scope, at.cwd);
+    let checker = Some(writer).filter(|writer| !writer.is_empty());
+    let failure = Failure { output, files: &files, crates: &crates, scope, checker, trees: &trees, tree_of: &tree_of, now_ms };
+    mark_broken(&Markers::of(env), &failure, &Writers { turns: &turns, holders: &holders, env });
+    // Only a library's failure is repeated by every build that compiles the crate.
+    let of_libraries: Vec<&str> = output.lines().filter(|line| line.contains("(lib)")).collect();
+    let libraries = package_crates(&of_libraries.join("\n"), scope, at.cwd);
+    let said = errors(output);
+    let repeats = said.iter().any(|error| error.contains("error[E")) && !said.iter().any(|error| error.contains(ONLY_A_BUILD_SEES));
+    if libraries.is_empty() || !repeats {
+        return;
+    }
+    let name = format!("{}.json", hash_of([libraries.join("|"), flags.join("|")].join("|").as_bytes()));
+    let record = json!({ "crates": libraries, "flags": flags, "scope": scope, "at": now_ms, "errors": said });
+    let dir = breaks_dir(at);
+    // Without the record a later build compiles and fails by itself.
+    let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(jspath::join(Style::native(), &[&dir, &name]), record.to_string()));
+}
+
+fn texts(record: &Value, key: &str) -> Vec<String> {
+    record[key].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+fn newer(path: &Path, since_ms: i64) -> bool {
+    let at = path.metadata().and_then(|meta| meta.modified()).ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+    at.is_some_and(|at| at.as_millis() as i64 > since_ms)
+}
+
+/// Whether a source, a manifest or a lock file that the failed compile read has been written since.
+fn changed(scope: &[String], crates: &[String], since_ms: i64) -> bool {
+    let sources = scope.iter().filter(|entry| !entry.starts_with('!')).map(Path::new);
+    let manifests = crates.iter().flat_map(|dir| Path::new(dir).ancestors()).flat_map(|dir| [dir.join("Cargo.toml"), dir.join("Cargo.lock")]);
+    sources.into_iter().any(|path| if path.is_file() { newer(path, since_ms) } else { written_since(path, since_ms) })
+        || manifests.into_iter().any(|file| newer(&file, since_ms))
+}
+
+/// What a build of `scope` is told in place of compiling, `None` when it may give another answer than the failure.
+pub fn standing(scope: &[String], flags: &[String], now_ms: i64, at: Place) -> Option<String> {
+    let entries = std::fs::read_dir(breaks_dir(at)).ok()?;
+    let in_new: Vec<&str> = scope.iter().map(String::as_str).collect();
+    // An edit on its way has not been written yet.
+    if marks_in(&in_new, now_ms, at).map_or(true, |marks| !marks.is_empty()) {
+        return None;
+    }
+    let marked: Vec<String> = Markers::of(at.env).broken_in(scope, now_ms).into_iter().map(|mark| mark.crate_dir).collect();
+    entries.flatten().find_map(|entry| {
+        let record: Value = serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok()?;
+        let (crates, took) = (texts(&record, "crates"), record["at"].as_i64()?);
+        let compiles = |dir: &String| in_scope(&jspath::join(Style::native(), &[dir, "src", "lib.rs"]), &in_new);
+        let same = now_ms - took < STANDS_MS && texts(&record, "flags") == flags && crates.iter().all(|dir| marked.contains(dir) && compiles(dir));
+        (same && !changed(&texts(&record, "scope"), &crates, took)).then(|| {
+            format!(
+                "[build-budget] not compiled: {} failed {} s ago and no source it read has been written since. Its errors:\n{}\nerror: could not compile, as before",
+                crates.join(", "),
+                (now_ms - took) / 1000,
+                texts(&record, "errors").join("\n")
+            )
+        })
+    })
+}

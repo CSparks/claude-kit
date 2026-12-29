@@ -14,6 +14,8 @@ static COMPILED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*Finished .*
 static DOC_TESTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*Doc-tests\s+\S").expect("fixed pattern"));
 static CRATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:Compiling|Checking) (\S+) v[0-9]").expect("fixed pattern"));
 static ERROR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^error(?:\[(E[0-9]{4})\])?: ").expect("fixed pattern"));
+/// The short form of a compiler's error, and the site under a long one.
+static SITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r":[0-9]+:[0-9]+: error[\[:]|^\s*--> ").expect("fixed pattern"));
 const PART_BYTES: usize = 8192;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +30,8 @@ pub enum Said {
     Crate(String),
     /// A compile error, or cargo's own.
     Error(String),
+    /// A line that says where an error is.
+    Site(String),
 }
 
 /// The compiler's code of an error line, such as `E0308`.
@@ -45,8 +49,10 @@ pub fn read_line(line: &str) -> Option<Said> {
         Some(Said::Started)
     } else if DOC_TESTS.is_match(&line) {
         Some(Said::DocTests)
+    } else if ERROR.is_match(&line) {
+        Some(Said::Error(line.trim_end().to_string()))
     } else {
-        ERROR.is_match(&line).then(|| Said::Error(line.trim_end().to_string()))
+        SITE.is_match(&line).then(|| Said::Site(line.trim_end().to_string()))
     }
 }
 

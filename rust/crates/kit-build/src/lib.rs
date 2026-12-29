@@ -13,6 +13,7 @@ pub mod entry;
 pub mod edits_first;
 pub mod fix_turn;
 pub mod job_pool;
+pub mod known_break;
 pub mod log;
 pub mod log_entries;
 pub mod log_reader;
