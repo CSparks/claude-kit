@@ -393,11 +393,19 @@ impl<'a> Edit<'a> {
                 return Ok(None);
             }
             let earlier = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|_| is_held_kind(&self.file, self.at()));
-            return Ok(earlier.map(|earlier| Refused::Batch { text: self.batch_text(&earlier) }));
+            return Ok(earlier.map(|earlier| self.refused_by_batch(writer, &earlier)));
         };
         // Once an edit of the batch was refused, the later ones do not wait to land without it.
         let earlier = refused_earlier_in_batch(&self.file, writer, now, env)?.filter(|earlier| earlier["edit"].as_str() != Some(edit.as_str()));
-        Ok(Some(earlier.map_or(Refused::Held(hold), |earlier| Refused::Batch { text: self.batch_text(&earlier) })))
+        Ok(Some(earlier.map_or(Refused::Held(hold), |earlier| self.refused_by_batch(writer, &earlier))))
+    }
+
+    /// The refusal by an earlier one still standing. It holds the rest of this message too, which the earlier one may
+    /// lapse in the middle of.
+    fn refused_by_batch(&self, writer: &str, earlier: &Value) -> Refused {
+        let scope = earlier["scope"].as_array().map_or_else(Vec::new, |list| list.iter().filter_map(Value::as_str).map(String::from).collect());
+        self.hold_back_the_message(writer, &scope);
+        Refused::Batch { text: self.batch_text(earlier) }
     }
 
     /// The refusal of a file another writer holds a claim on. A claim counts on a clean file while its write is on its way:

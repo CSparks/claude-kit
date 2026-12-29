@@ -4,8 +4,10 @@ use std::process::Command;
 
 use hook_core::testing::{TempDir, TestCall};
 use hook_holder_beat::CHECK;
+use kit_broker::lock::hostname;
 use serde_json::{json, Value};
 
+const SLOT: &str = "slots/slot-000";
 const BALL: &str = "pub const RADIUS: f32 = 1.0;\npub fn roll() {}\n";
 const DOOR: &str = "use crate::ball::RADIUS;\npub fn open() -> f32 {\n    RADIUS\n}\n";
 
@@ -22,6 +24,17 @@ impl Crate {
         temp.write("repo/src/door.rs", DOOR);
         assert!(Command::new("git").args(["init", "-q"]).arg(temp.path("repo")).status().unwrap().success());
         Self { temp }
+    }
+
+    /// Another writer's build holds the crate.
+    fn build_starts(&self) {
+        let repo = self.temp.path("repo");
+        let hold = json!({ "host": hostname(), "pid": std::process::id(), "writer": "o|x", "scope": [repo], "ts": "2026-01-02T03:04:00.000Z", "cwd": repo, "label": "cargo test" });
+        self.temp.write(SLOT, &hold.to_string());
+    }
+
+    fn build_ends(&self) {
+        std::fs::remove_file(self.temp.path(SLOT)).unwrap();
     }
 
     /// The refusal of an edit of `file` that is call `call` of the message `message`, or None when it passes.
@@ -58,6 +71,10 @@ impl Crate {
         }
         for (name, folder) in [("CLAUDE_KIT_TURN_STATE", "state"), ("CLAUDE_KIT_HOLDERS_DIR", "holders"), ("CLAUDE_KIT_BUILD_SLOT_DIR", "slots"), ("USERPROFILE", "home"), ("HOME", "home")] {
             hook = hook.env(name, &temp.path(folder));
+        }
+        // A limit this short leaves no time to wait: a held edit is refused as at the end of a wait.
+        if std::path::Path::new(&temp.path(SLOT)).exists() {
+            hook = hook.env("CLAUDE_KIT_HOOK_LIMIT_MS", "1");
         }
         let mut hook = hook.build();
         hook.clock.now_ms += later_ms;
@@ -118,6 +135,22 @@ fn a_file_another_writer_holds_is_refused_from_the_first_edit_and_the_rest_waits
     let next = game.send("mine", 0, "m1", "2", "src/door.rs", MOVE_USE).expect("written around the refused file");
     assert!(next.contains("earlier edit of this message"), "{next}");
     assert_eq!(game.send("other", 0, "o2", "1", "src/door.rs", MOVE_USE), None, "the other writer is not held back");
+}
+
+/// KIT-T2571: a build refuses a message's edit; the next message starts while that refusal still stands and goes on past
+/// its 30 s. Its first edit is refused by it, so the later ones are refused too: a lapse is decided once per message.
+#[test]
+fn a_refusal_left_from_an_earlier_message_holds_the_whole_of_the_next_one() {
+    let game = Crate::new("message-lapse");
+    game.build_starts();
+    game.edit("m1", "1", "src/ball.rs", "pub fn roll() {}", "pub fn roll() {\n}").expect("the build holds it");
+    game.build_ends();
+    let first = game.edit_later(20_000, "m2", "1", "src/door.rs", MOVE_USE).expect("the refusal still stands");
+    assert!(first.contains("earlier edit of this batch"), "{first}");
+    let late = game.edit_later(45_000, "m2", "2", "src/ball.rs", ("pub fn roll() {}", "pub fn spin() {}\npub fn roll() {}"));
+    let late = late.expect("the same message, past the lapse");
+    assert!(late.contains("earlier edit of this message"), "{late}");
+    assert_eq!(game.edit_later(45_000, "m3", "1", "src/door.rs", MOVE_USE), None, "the next message is judged afresh");
 }
 
 /// The check itself is as before: a message of its own that takes a used item away is refused each time.
