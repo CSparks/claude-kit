@@ -3,9 +3,12 @@
 // Run: node scripts/build-sweep/margin.test.mjs
 
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
+import { queueDir } from '../broker/build-slot-store.mjs';
 import { limitState } from './drive-pass.mjs';
+import { budgetHolds } from './guard.mjs';
 import { DAY, QUIET, aged, buildFolder, listing, put, scratch, session, unit } from './fixture.mjs';
 import { chooseItems } from './prune.mjs';
 import { beforeBuild } from './shim-gate.mjs';
@@ -66,6 +69,23 @@ const config = (values) => ({ mode: ENFORCE, idleDays: 36500, capGb: 1e9, drives
   let released = 0;
   await run({ ...busy, lock: async () => ({ release: async () => { released += 1; } }) });
   same('the old session goes under the lock; the one in use and the compiled unit stay', [sessions(), existsSync(join(debug, 'deps', `libserde-${hash(1)}.rlib`)), released], [[`game-${code(2)}`], true, 1]);
+  s.remove();
+}
+
+// 3b. a build that waits in the queue holds no lock and runs no cargo: its folder is in use all the same
+{
+  const s = scratch('sweep-waiting');
+  put(s.at('app', 'Cargo.toml'), 1);
+  const debug = buildFolder(s.at('app', 'target'));
+  const slots = s.at('slots');
+  mkdirSync(queueDir(slots), { recursive: true });
+  writeFileSync(join(queueDir(slots), 'ticket'), JSON.stringify({ host: hostname(), pid: process.pid, targetDir: s.at('app', 'target'), cwd: s.at('app') }));
+  unit(debug, { pkg: 'serde', unit: 'lib-serde', hash: hash(1), ageDays: 30 });
+  session(debug, `game-${code(1)}`, 30);
+  session(debug, `game-${code(2)}`, 20);
+  session(debug, `tool-${code(3)}`, 30);
+  const receipt = await sweep({ roots: [s.root], cfg: config({ capGb: 1 / GIB, floorGb: 1 / GIB }), holds: [], system: { ...QUIET, budgetHolds: () => budgetHolds(slots) } });
+  same('only the session a newer one of its crate superseded goes: the compiled unit and the newest session of each crate stay, however old', [readdirSync(join(debug, 'incremental')).sort(), existsSync(join(debug, 'deps', `libserde-${hash(1)}.rlib`)), receipt.removed > 0], [[`game-${code(2)}`, `tool-${code(3)}`], true, true]);
   s.remove();
 }
 

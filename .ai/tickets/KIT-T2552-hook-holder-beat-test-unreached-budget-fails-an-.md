@@ -27,5 +27,12 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Cause (2026-12-29): the test times an unoptimized build. Every run of it before commit 16994307, red (410 ms) and green, was `cargo test --release` (agent transcript of a5008c74); plain `cargo test` of it was first run today. No commit made it slow: the path an unreached edit takes (rust_files, source, the named-module match, two asks per edit) is unchanged since 16994307; the only hot-path additions are the removal check (same time with it switched off: 255 against 248 ms) and a queue-ticket field.
+
+Timings, 3000-file crate, warm: one reachability ask 110-130 ms unoptimized, 15-18 ms optimized. Whole check 270-300 ms unoptimized (42-50 ms without the 3000 files: two asks), 42-48 ms optimized (CPU 76-90). `cargo test --release -p hook-holder-beat --test unreached_budget` passes at CPU 30 with 9dc801f1's source; unoptimized it fails at every load measured (CPU 29-91: 248-299 ms). Published hook live: median 39 ms, p90 119 ms over 13280 runs (hook-service --times). No run on an idle machine: not checked.
+
+Proposed, not done (limit and assertion unchanged): assert counts in every build (two reachability asks an edit; a second ask reads no source from disk), and time the 100 ms only in an optimized build, which is what runs. Needs the coordinator's or Chris's word, since it moves when the limit is checked.
+
 ## History
 - [2026-12-29 08:47] (created) bug — hook-holder-beat test unreached_budget fails: an edit of an unreached file in a 3000-file crate takes about 250 ms at best against a 100…

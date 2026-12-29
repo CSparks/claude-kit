@@ -1,7 +1,7 @@
 // guard.mjs — is a build folder in use right now, and by what (KIT-T636, KIT-T2267).
 //
 //   processSnapshot(run?, platform?) -> [{ pid, name, exe, cmd }] | null   null when the list failed, came back empty or timed out
-//   budgetHolds(dir?)                -> the live build-budget holds, or null when one cannot be read
+//   budgetHolds(dir?)                -> the live build-budget holds and the queued builds, or null when one cannot be read
 //   inUse(folder, { processes, holds }) -> string | null
 //     folder = { dir, repo, paths: [every path the build folder and its profiles are known by, real ones included] }
 //   programsIn(folder, processes)    -> [exe path]   programs running out of the folder
@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { SLOT_PREFIX, alive, readRec, slotDir } from '../broker/build-slot-store.mjs';
+import { SLOT_PREFIX, alive, queueDir, readRec, slotDir } from '../broker/build-slot-store.mjs';
 import { pidAlive } from '../broker/lock.mjs';
 
 const CARGO = /^(cargo|cargo-nextest)(\.exe)?$/i;
@@ -23,6 +23,7 @@ const COMPILER = /^(cargo|cargo-nextest|rustc|rustdoc|clippy-driver)(\.exe)?$/i;
 const SCAN_TIMEOUT_MS = 20000;
 const SCAN_BUFFER_BYTES = 1 << 26;
 const FIELD = '\t';
+const TORN_WRITE = 'tmp-';
 const WINDOWS_LIST = [
   '-NoProfile', '-NonInteractive', '-Command',
   '$ErrorActionPreference = "Stop"; foreach ($p in Get-CimInstance Win32_Process) { "$($p.ProcessId)`t$($p.Name)`t$($p.ExecutablePath)`t$($p.CommandLine)" }',
@@ -65,9 +66,12 @@ export function budgetHolds(dir = slotDir()) {
   try {
     if (!existsSync(dir)) return [];
     const holds = [];
-    for (const name of readdirSync(dir).filter((n) => n.startsWith(SLOT_PREFIX))) {
-      const record = readRec(join(dir, name));
-      if (!record && existsSync(join(dir, name))) return null;
+    const queue = queueDir(dir);
+    const waiting = existsSync(queue) ? readdirSync(queue).filter((n) => !n.startsWith(TORN_WRITE)).map((n) => join(queue, n)) : [];
+    const running = readdirSync(dir).filter((n) => n.startsWith(SLOT_PREFIX)).map((n) => join(dir, n));
+    for (const path of [...running, ...waiting]) {
+      const record = readRec(path);
+      if (!record && existsSync(path)) return null;
       if (alive(record)) holds.push(record);
     }
     return holds;

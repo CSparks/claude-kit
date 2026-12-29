@@ -32,6 +32,9 @@ Step 1 (2026-12-29): one pass of the sweep over E: with E:'s floor raised to 80 
 
 Built (2026-12-29, d93a9eb9): a clearing starts under 1.5 floors of free space (70 GB on E:) and stops at 2 floors (93 GB on E:; startGb/targetGb per drive override); superseded sessions of a crate go first, then other compile cache, then the rest; a folder a build holds gives up compile cache under cargo's lock, at most 15 s per lock. Tests: margin.test.mjs 22 (one per rule and a made-up drive filling over 60 builds), build-sweep.test 49, linked 14, limits 37, shim-gate and build-tree exit 0. The hourly scheduled job runs this working tree, so it is live there; the build shim's early start needs a publish. The commit also finishes the uncommitted planning-from-the-ledger work found in the tree.
 
+A build that waits in the queue was not counted as using its folder: a sweep could take its compiled units and every incremental session (margin test case 3b, red before the fix). guard.budgetHolds now reads queue tickets too, and a folder in use gives up only the sessions a newer session of their crate superseded. Limit: two targets of one crate (library and its test build) look like one crate, so the older one can go and cost a recompile.
+
 ## History
 - [2026-12-29 08:13] (created) feature — Build output is cleared before a drive reaches its floor, not at it, down to a real margin (proposal: 100 GB free on E:): compile cache…
 - [2026-12-29 08:24] (landed) d93a9eb9 The build sweep clears before the floor, takes compile cache first, and takes it from a folder in use between two builds
+- [2026-12-29 08:48] (landed) 9dc801f1 The removal refusal has its own check id and log line and passes same-named variants and other crates' items; the Rust r

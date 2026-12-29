@@ -71,6 +71,12 @@ function newestSessions(items) {
   return new Set(newest.values());
 }
 
+/** What a folder in use can give up: the sessions a newer one of their crate superseded. Its builds reuse the newest. */
+export function supersededSessions(items) {
+  const current = newestSessions(items);
+  return items.filter((it) => it.kind === KIND.incremental && !current.has(it));
+}
+
 export function chooseItems(items, { need, now = Date.now() }) {
   const age = (it) => now - it.lastUse;
   const days = (it) => Math.floor(age(it) / (HOURS_PER_DAY * MS_PER_HOUR));

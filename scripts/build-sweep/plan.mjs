@@ -24,7 +24,7 @@ import { sep } from 'node:path';
 import { itemKey } from './clear.mjs';
 import { inUse } from './guard.mjs';
 import { KIND } from './inventory.mjs';
-import { touchedSince, treeSize } from './prune.mjs';
+import { supersededSessions, touchedSince, treeSize } from './prune.mjs';
 import { READ, measure } from './survey.mjs';
 
 export const attempt = (item) => `${item.paths[0]}|${item.lastUse}`;
@@ -89,7 +89,7 @@ export function drivePlan(profiles, { state, os, now, deadline, idleSince }) {
     items(taken = new Set()) {
       const gone = (dir) => [...taken].some((t) => dir === t || dir.startsWith(t + sep));
       const readable = () => Boolean(state().processes && state().holds);
-      const cache = (items) => (readable() ? items.filter((it) => it.kind === KIND.incremental).map((it) => ({ ...it, between: true })) : []);
+      const cache = (items) => (readable() ? supersededSessions(items).map((it) => ({ ...it, between: true })) : []);
       const from = (f) => {
         const items = of(f).flatMap((p) => reads.get(p).items || []);
         return busy(f) ? cache(items) : items;
