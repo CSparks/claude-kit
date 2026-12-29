@@ -12,6 +12,7 @@ pub mod entry;
 pub mod filter;
 pub mod flags;
 pub mod gap_hints;
+pub mod gates;
 pub mod hints;
 pub mod index;
 pub mod item_file;
@@ -40,6 +41,8 @@ pub mod verbs;
 pub enum Stop {
     /// The error text the command ends with.
     Message(String),
+    /// A refusal, printed as it stands.
+    Refused(String),
     /// Something this program does not do yet; `q.mjs` answers.
     HandOver,
 }

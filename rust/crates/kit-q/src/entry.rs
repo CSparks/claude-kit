@@ -14,12 +14,13 @@ use serde_json::{json, Value};
 use crate::answer::{registry_rows, script, Call};
 use crate::code_root::code_root;
 use crate::ctx::{exists, join, Ctx};
+use crate::gates::gates;
 use crate::index::{Indexes, Source};
 use crate::show::{shown, Shown};
 use crate::{lines, registry, row, unserved, Stop};
 
 /// The verbs this program answers.
-pub const ANSWERED: [&str; 5] = ["code", "sym", "file", "lines", "show"];
+pub const ANSWERED: [&str; 6] = ["code", "sym", "file", "lines", "show", "gates"];
 const SCRIPT: &str = "q.mjs";
 const EXIT_FAILED: i32 = 1;
 const EXIT_REFUSED: i32 = 2;
@@ -61,6 +62,7 @@ fn is_long_option(arg: &str) -> bool {
 enum Answer {
     Rows(Vec<row::Row>),
     Items(Shown),
+    Text(String),
 }
 
 fn answer(ctx: &Rc<Ctx>, line: &Line) -> Result<Answer, Stop> {
@@ -76,6 +78,7 @@ fn answer(ctx: &Rc<Ctx>, line: &Line) -> Result<Answer, Stop> {
         "show" if lacks(&SHOW_OPTIONS) => return Err(Stop::HandOver),
         "lines" => return Ok(Answer::Rows(lines::rows(ctx, args))),
         "show" => return shown(ctx, args, &store_root()).map(Answer::Items),
+        "gates" => return gates(ctx, args, &store_root()).map(Answer::Text),
         _ => {}
     }
     if let (Some(spec), rest) = registry::take(args) {
@@ -130,6 +133,11 @@ pub fn main(args: Vec<String>) -> i32 {
                 eprintln!("{fault}");
                 EXIT_FAILED
             })
+        }
+        Ok(Answer::Text(text)) => print(&text),
+        Err(Stop::Refused(text)) => {
+            eprintln!("{text}");
+            EXIT_FAILED
         }
         Err(Stop::Message(text)) => {
             eprintln!("q: {text}");

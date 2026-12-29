@@ -30,7 +30,8 @@ export function unservedNotice({ env = process.env, home = homedir(), now = Date
   if (ageMs(told, now) < TOLD_AGAIN_MS) return '';
   writeFileSync(told, '');
   return 'KIT GATES OFF in this session: the hook service has never heard from it, so no kit hook runs here: no call, commit, questionnaire or reply is checked, and no ruling is put before you. '
-    + 'Tell the maintainer in your next reply, before anything else: exit this session and run `claude --resume`. Until then hold every standing rule by hand.';
+    + 'Tell the maintainer in your next reply, before anything else: exit this session and run `claude --resume`. Until then hold every standing rule by hand, start no agent that writes files, '
+    + 'and if you are such an agent, change nothing and report this to the agent that started you.';
 }
 
 export function tellUnserved() {

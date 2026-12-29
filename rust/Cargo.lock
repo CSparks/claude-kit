@@ -1663,6 +1663,7 @@ name = "kit-q"
 version = "0.1.0"
 dependencies = [
  "fancy-regex",
+ "hook-dispatch-rules",
  "kit-base",
  "kit-store",
  "regex",

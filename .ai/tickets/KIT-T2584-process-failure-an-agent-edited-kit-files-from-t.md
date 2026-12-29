@@ -29,3 +29,6 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 
 ## History
 - [2026-12-29 18:11] (created) bug — Process failure: an agent edited kit files from the shell (a python heredoc over six kit-q sources, sed -i on scripts/bin-runtime.test.mjs…
+- [2026-12-29 18:50] (comment) @claude: q gates agent refuses in a session the hook service never heard from (rust/crates/kit-q/src/gates.rs), and the notice of (full comment #1 in ## Notes)
+### comment #1 [2026-12-29 18:50] @claude
+q gates agent refuses in a session the hook service never heard from (rust/crates/kit-q/src/gates.rs), and the notice of q, t and cap tells the session to start no writer and a writer to change nothing. Nothing in the environment tells a writer agent from its coordinator, so a writer started anyway is told, not stopped. Refusing git commit from such a session would stop it, and would stop every other session without hooks too: not built.
