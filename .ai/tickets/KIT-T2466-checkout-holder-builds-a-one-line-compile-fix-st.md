@@ -68,8 +68,21 @@ Tests: `scripts/broker/fix-turn.test.mjs` 9 passed (stale mark, edit that never 
 
 `build-wait.test.mjs` failed 4 of 5 runs at 100% processor load on its own dates (a queued build dated 5 s back against a window older tests left open); dated a minute back it passed 5 of 5 at the same load.
 
+Why the fix turn did not act (2026-12-28 evening; log times are UTC, 2026-12-29).
+
+Case 1, the census fix waited 103 s. 03:15:56 a check failed at census.rs:172 and the mark was written. 03:16:12 another writer ran `cargo check ... > file 2>&1; echo exit=$?`; the printed text was `exit=101` and a line count, which crate-check read as a pass: it recorded ok and removed the mark (turn store cratechecks: false at 03:15:56, true at 03:16:12). The census edit, sent 03:16:20, found no mark. Proven.
+
+Case 2, combat/powers/view and combat/ice.rs. A `builds --run "cargo check ..."` that ended exit 101 at 04:50:12 printed four errors; crate-check sees no cargo in a `builds --run` line, so nothing was noted (no record). An earlier mark from 04:49:46 was live and its turn had begun 04:50:12. Proven for the noting; which of those waits a turn would have served is not shown: the mark holds only the first failing file (easel.rs), so view/mod.rs (second in the errors) and ice.rs (named in none of those four) stay outside KIT-D238's "the file named in its error". Those are the half-finished-batch class, which has no ruling.
+
+Third hole: a Bash call that exits non-zero raises PostToolUseFailure, where crate-check was not wired (a658 03:16:59).
+
+Changed: crate-check also runs on PostToolUseFailure; a pass needs cargo's Finished / test result line or an exit status that speaks for the compile (exit 101 printed is never a pass); an unproven call clears only marks whose failing file has changed; a detached run that failed is noted from its saved output, both when `builds --run` sees it end and on `builds --result`, unless the failing file was written after the compile began.
+
+Still not covered: a detached run nobody reads is noted by nothing.
+
 ## History
 - [2026-12-27 21:15] (created) bug — checkout-holder / builds: a one-line compile fix starves behind builds that can only fail on the line it fixes.
 - [2026-12-27 21:30] (landed) cc05fb70 A refused edit sent again is not refused for its own refusal, and a wait no longer says free over a build that just star
 - [2026-12-27 21:39] (landed) ffb70666 Tickets: merging of queued builds, the queue crash, the two red tests, and the wait that said free too early (implements
 - [2026-12-27 23:58] (status) todo → review
+- [2026-12-27 23:58] (landed) 723b984f A fix to the file a crate fails in goes before that crate's queued builds, once a break and for at most 90 s (implements

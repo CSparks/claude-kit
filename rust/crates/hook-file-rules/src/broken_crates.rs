@@ -175,6 +175,13 @@ impl Markers {
         covered
     }
 
+    /// Removes the covered markers whose failing file is no longer the one that failed: what a check that proved nothing
+    /// may still clear.
+    pub fn clear_changed(&self, scope: &[String], now_ms: i64) {
+        let changed = |m: &Marker| m.hash.is_empty() || file_hash(&m.file) != m.hash;
+        self.broken_in(scope, now_ms).iter().filter(|m| changed(m)).for_each(|m| self.remove(&m.crate_dir));
+    }
+
     /// The live markers whose crate a check over `scope` compiles.
     pub fn broken_in(&self, scope: &[String], now_ms: i64) -> Vec<Marker> {
         self.read(now_ms).into_iter().filter(|m| m.lib_in(scope)).collect()

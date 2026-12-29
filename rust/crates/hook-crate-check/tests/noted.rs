@@ -1,0 +1,110 @@
+//! A compile that failed is noted however it was run, and only a proven pass takes its mark away.
+
+use hook_core::testing::TestCall;
+use hook_crate_check::CHECK;
+use hook_parity::{Pair, Side};
+use serde_json::{json, Value};
+
+const MANIFEST: &str = "[package]\nname = \"one\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
+const BROKEN: &str = "src/lib.rs:1:15: error[E0425]: cannot find value `x`\nerror: could not compile `one` (lib) due to 1 previous error\n";
+const REDIRECTED: &str = "cargo check > target/c.txt 2>&1; echo exit=$?";
+const RUN: &str = "run-20261227100000-aaaa";
+
+fn game() -> Pair {
+    let pair = Pair::new(|side: &Side| {
+        side.write("repo/.ai/config.yml", "ids:\n  key: \"T\"\n");
+        side.write("repo/Cargo.toml", MANIFEST);
+        side.write("repo/src/lib.rs", "pub fn a() { x }\n");
+    });
+    pair.sides[1].git(&["add", "-A"]);
+    pair
+}
+
+fn judged(side: &Side, event: &str, command: &str, said: &str) {
+    let mut payload = json!({ "hook_event_name": event, "session_id": "s", "cwd": side.repo, "tool_name": "Bash", "agent_id": "a1", "tool_input": { "command": command } });
+    match event {
+        "PostToolUseFailure" => payload["error"] = Value::from(said),
+        _ => payload["tool_response"] = json!({ "stdout": said, "stderr": "" }),
+    }
+    let mut call = TestCall::new(payload).cwd(&side.repo).build();
+    call.env = side.env.for_event();
+    CHECK.run(&call).expect("the check runs");
+}
+
+/// The failing file of the one mark, empty when nothing is marked.
+fn marked(side: &Side) -> String {
+    let fixture = std::path::Path::new(&side.repo).parent().expect("a fixture");
+    let entries = std::fs::read_dir(fixture.join("home/.claude/claude-kit-build-slots/broken-crates"));
+    let first = entries.ok().and_then(|mut list| list.find_map(Result::ok));
+    let mark: Option<Value> = first.and_then(|entry| serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok());
+    mark.and_then(|mark| mark["file"].as_str().map(str::to_string)).unwrap_or_default()
+}
+
+fn run_record(side: &Side, started: &str) {
+    let out = format!("{}/target/t.txt", side.repo);
+    side.write("repo/target/t.txt", BROKEN);
+    let record = json!({ "command": "cargo check --message-format short", "cwd": side.repo, "out": out, "writer": "s|a1", "status": "ended", "exit": 101, "startedAt": started, "waitedS": 0 });
+    side.write(&format!("repo/target/broker/runs/{RUN}.json"), &record.to_string());
+}
+
+#[test]
+fn a_redirected_check_that_failed_leaves_the_mark() {
+    let pair = game();
+    let side = &pair.sides[1];
+    judged(side, "PostToolUse", "cargo check", BROKEN);
+    assert!(marked(side).ends_with("src/lib.rs"));
+    judged(side, "PostToolUse", REDIRECTED, "exit=101\n33 target/c.txt\n");
+    assert!(marked(side).ends_with("src/lib.rs"), "a check that exited 101 is no pass");
+    judged(side, "PostToolUse", "cargo check 2>&1 | tail -1", "");
+    assert!(marked(side).ends_with("src/lib.rs"), "silence over an untouched file is no pass");
+}
+
+#[test]
+fn a_check_that_proves_it_passed_takes_the_mark_away() {
+    for (command, said) in [(REDIRECTED, "exit=0\n"), ("cargo check", ""), ("cargo check 2>&1 | grep Finished", "    Finished dev profile\n")] {
+        let pair = game();
+        let side = &pair.sides[1];
+        judged(side, "PostToolUse", "cargo check", BROKEN);
+        judged(side, "PostToolUse", command, said);
+        assert_eq!(marked(side), "", "{command}: {said}");
+    }
+}
+
+#[test]
+fn a_filtered_check_after_the_failing_file_changed_takes_the_mark_away() {
+    let pair = game();
+    let side = &pair.sides[1];
+    judged(side, "PostToolUse", "cargo check", BROKEN);
+    side.write("repo/src/lib.rs", "pub fn a() {}\n");
+    judged(side, "PostToolUse", "cargo check 2>&1 | grep -c warning", "0\n");
+    assert_eq!(marked(side), "");
+}
+
+#[test]
+fn a_call_that_exits_non_zero_is_noted() {
+    let pair = game();
+    let side = &pair.sides[1];
+    judged(side, "PostToolUseFailure", "cargo check", &format!("Exit code 101\n{BROKEN}"));
+    assert!(marked(side).ends_with("src/lib.rs"));
+}
+
+#[test]
+fn a_failed_detached_run_is_noted_when_it_ends_in_the_call_and_when_its_result_is_read() {
+    let ran = format!("run {RUN}: cargo check --message-format short\n  ended with exit 101 after 81 s\n");
+    for command in [String::from("builds --run \"cargo check\" --out target/t.txt"), format!("builds --result {RUN}")] {
+        let pair = game();
+        let side = &pair.sides[1];
+        run_record(side, "2099-01-01T00:00:00.000Z");
+        judged(side, "PostToolUse", &command, &ran);
+        assert!(marked(side).ends_with("src/lib.rs"), "{command}");
+    }
+}
+
+#[test]
+fn an_old_run_of_sources_since_changed_marks_nothing() {
+    let pair = game();
+    let side = &pair.sides[1];
+    run_record(side, "2020-01-01T00:00:00.000Z");
+    judged(side, "PostToolUse", &format!("builds --result {RUN}"), "");
+    assert_eq!(marked(side), "");
+}

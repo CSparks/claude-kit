@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
-    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, outcome_failed, read_checks, record_check, unverified_crates, was_killed,
-    was_link_locked, CheckRecord, Uncommitted, UnverifiedQuery,
+    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, unverified_crates, CheckRecord, Uncommitted,
+    UnverifiedQuery,
 };
 use kit_base::jspath::{self, Style};
 use kit_base::paths;
@@ -26,13 +26,19 @@ use regex::Regex;
 use serde_json::Value;
 
 mod landing_record;
+mod outcome;
 mod run_credits;
+
+use outcome::Outcome;
 
 pub const CHECK: &dyn Check = &CrateCheck { name: CHECK_ID };
 /// The same watch at the hand-back, a line the JavaScript wiring never had.
 pub const HANDBACK: &dyn Check = &CrateCheck { name: "crate-check-handback" };
 
 const CHECK_ID: &str = "crate-check";
+
+/// The line `builds` prints over a run it reports.
+static RUN_SAID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^run (run-[0-9A-Za-z_-]+): ").expect("a fixed pattern"));
 
 static RESULT_READ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|[\s;&|(])builds(?:\.cmd|\.mjs)?\s+--result\s+(run-[0-9A-Za-z_-]+)").expect("a fixed pattern"));
@@ -71,17 +77,39 @@ impl Watch<'_> {
         }
     }
 
-    /// `builds --result <id>` read a detached run: a green one credits its compiles. True when the call read a run.
-    fn after_result(&self, command: &str, shell: &str, start: &str) -> bool {
-        let Some(found) = RESULT_READ.captures(command) else { return false };
+    /// What the call printed: a failed call carries it as its error.
+    fn said(&self) -> String {
+        match self.call.event() {
+            Event::PostToolUseFailure => self.call.payload.error().to_string(),
+            _ => text_of(self.call.payload.tool_response()),
+        }
+    }
+
+    /// The detached run a call reports: the one `builds --result <id>` read, or the one `builds --run` saw end.
+    fn run_named(&self, command: &str) -> Option<String> {
+        if let Some(found) = RESULT_READ.captures(command) {
+            return Some(found[1].to_string());
+        }
+        if !command.contains("builds") || !cargo_compiles(command).is_empty() {
+            return None;
+        }
+        RUN_SAID.captures(&self.said()).map(|found| found[1].to_string())
+    }
+
+    /// A green run credits its compiles; a failed one is judged from the output it saved.
+    fn after_run(&self, id: &str, command: &str, shell: &str, start: &str) -> Option<String> {
         let env = &self.call.env;
-        let (record, _) = locate_run(&command_cwd(command, start, None, shell, env), &found[1], env);
-        if let Some(credit) = record.and_then(|record| run_credits::run_credit(self.call, &record)) {
+        let (record, _) = locate_run(&command_cwd(command, start, None, shell, env), id, env);
+        let record = record?;
+        if let Some(credit) = run_credits::run_credit(self.call, &record) {
             let (scope, ts) = (credit.scope.clone(), credit.ts);
             self.record(CheckRecord { writer: self.writer.clone(), ..credit });
             self.clear(&scope, Some(ts));
+            return None;
         }
-        true
+        let failure = run_credits::run_failure(&record)?;
+        let scope = run_credits::scopes_of(self.call, &failure.command, &failure.cwd, "");
+        self.broke(&failure.output, &failure.cwd, scope, true, false, false)
     }
 
     fn after_landing(&self, command: &str, shell: &str, start: &str) {
@@ -99,20 +127,33 @@ impl Watch<'_> {
         let first = compiles.first()?;
         let env = &self.call.env;
         let cwd = command_cwd(command, start, Some(first.at), shell, env);
-        let output = text_of(self.call.payload.tool_response());
-        let failed = outcome_failed(&output, compiles.iter().all(|c| c.compile_only));
+        let output = self.said();
+        let compile_only = compiles.iter().all(|c| c.compile_only);
         let scope = run_credits::scopes_of(self.call, command, start, shell);
-        let (killed, locked) = (was_killed(&output), was_link_locked(&output));
+        let errored = self.call.event() == Event::PostToolUseFailure;
+        let green = CheckRecord { writer: self.writer.clone(), ts: self.call.clock.now_ms, ok: true, scope: scope.clone(), ..CheckRecord::default() };
+        match outcome::of(command, &output, compile_only, errored) {
+            Outcome::Passed => {
+                self.record(green);
+                self.clear(&scope, None);
+                None
+            }
+            Outcome::Unproven => {
+                self.record(green);
+                self.markers.clear_changed(&scope, self.call.clock.now_ms);
+                None
+            }
+            Outcome::Silent => None,
+            Outcome::Broke { failed, killed, locked } => self.broke(&output, &cwd, scope, failed, killed, locked),
+        }
+    }
+
+    /// A failure is pinned only on the crates its diagnostics name; a check that did not finish condemns none.
+    fn broke(&self, output: &str, cwd: &str, scope: Vec<String>, failed: bool, killed: bool, locked: bool) -> Option<String> {
         let now = self.call.clock.now_ms;
         let writer = self.writer.clone();
-        if !failed && !killed && !locked {
-            self.record(CheckRecord { writer, ts: now, ok: true, scope: scope.clone(), ..CheckRecord::default() });
-            self.clear(&scope, None);
-            return None;
-        }
-        // A failure is pinned only on the crates its diagnostics name; a check that did not finish condemns none.
-        let files = if failed { error_files(&output, &cwd) } else { Vec::new() };
-        let crates = if failed && !locked { package_crates(&output, &scope, &self.call.cwd) } else { Vec::new() };
+        let files = if failed { error_files(output, cwd) } else { Vec::new() };
+        let crates = if failed && !locked { package_crates(output, &scope, &self.call.cwd) } else { Vec::new() };
         let mut failed_in: Vec<String> = Vec::new();
         for dir in crates.iter().cloned().chain(files.iter().map(|f| crate_dir_of(f))) {
             if !dir.is_empty() && !failed_in.contains(&dir) {
@@ -124,7 +165,7 @@ impl Watch<'_> {
         if failed_in.is_empty() {
             return None;
         }
-        self.blame(&output, &files, &crates, &scope)
+        self.blame(output, &files, &crates, &scope)
     }
 
     /// Marks the failed crates and says who the writer waits on, `None` when it waits on nobody.
@@ -303,8 +344,8 @@ impl Check for CrateCheck {
         } else {
             let shell = shell_of_tool(call.payload.tool_name());
             let start = Some(call.payload.cwd()).filter(|c| !c.is_empty()).unwrap_or(&call.cwd);
-            if watch.after_result(command, shell, start) {
-                return Ok(Answer::pass());
+            if let Some(id) = watch.run_named(command) {
+                return Ok(watch.after_run(&id, command, shell, start).map_or_else(Answer::pass, Answer::refuse));
             }
             watch.after_landing(command, shell, start);
             watch.after_check(command, shell, start)

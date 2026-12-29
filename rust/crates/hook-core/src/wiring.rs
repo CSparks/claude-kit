@@ -64,7 +64,7 @@ const WIRING: &[(Event, &str, &[&str])] = &[
     (Event::PostToolUse, "mcp__.*context7", &["context7-ledger"]),
     (Event::PostToolUse, QUESTIONS, &["question-brief-audit"]),
     (Event::PostToolUseFailure, FILES, &["tool-write-record"]),
-    (Event::PostToolUseFailure, SHELL, &["broker-wait-release", "hand-write-detect"]),
+    (Event::PostToolUseFailure, SHELL, &["broker-wait-release", "hand-write-detect", "crate-check"]),
     (Event::UserPromptSubmit, ANY, &["capture-prompt", "big-ask-nudge", "handback-directive", "landed-notice"]),
     (Event::SessionStart, ANY, &["rules-start", "orient", "housekeeping", "review-lapse", "orphan-reaper", "framework-pin"]),
     (Event::SessionStart, "compact", &["gate-digest"]),

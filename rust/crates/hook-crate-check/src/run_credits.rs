@@ -2,9 +2,10 @@
 //! run's record, not its output, says what ran and how it ended.
 
 use std::fs;
+use std::time::UNIX_EPOCH;
 
 use hook_core::Call;
-use hook_file_rules::crate_checks::{cargo_compiles, exit_covers_every_compile, CheckRecord};
+use hook_file_rules::crate_checks::{cargo_compiles, error_files, exit_covers_every_compile, outcome_failed, CheckRecord};
 use kit_base::jspath::{self, Style};
 use kit_broker::builds::build_run::find_real;
 use kit_broker::slots::cargo_scope_dirs::compiled_scope;
@@ -55,6 +56,35 @@ pub fn run_credit(call: &Call, record: &Value) -> Option<CheckRecord> {
         return None;
     }
     compile_credit(call, record, record["pipefail"].as_bool() == Some(true))
+}
+
+/// A run that ended on a compile error: the command it ran, where, and the output it saved.
+pub struct RunFailure {
+    pub command: String,
+    pub cwd: String,
+    pub output: String,
+}
+
+/// `None` for any other end, and for a run whose failing file was written after its compile began: the errors are about
+/// sources that are gone.
+pub fn run_failure(record: &Value) -> Option<RunFailure> {
+    let (command, cwd) = (text(record, "command"), text(record, "cwd"));
+    let compiles = cargo_compiles(command);
+    if text(record, "status") != "ended" || record["exit"].as_i64() == Some(0) || compiles.is_empty() {
+        return None;
+    }
+    let output = String::from_utf8_lossy(&fs::read(text(record, "out")).ok()?).into_owned();
+    if !outcome_failed(&output, compiles.iter().all(|c| c.compile_only)) {
+        return None;
+    }
+    let waited_ms = record["waitedS"].as_i64().unwrap_or(0) * MS_PER_SECOND as i64;
+    let began = date_parse(text(record, "startedAt"))? + waited_ms;
+    let written = |file: &String| fs::metadata(file).and_then(|m| m.modified()).ok();
+    let written_ms = error_files(&output, cwd).first().and_then(written).and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+    if written_ms.is_some_and(|at| at.as_millis() as i64 > began) {
+        return None;
+    }
+    Some(RunFailure { command: command.to_string(), cwd: cwd.to_string(), output })
 }
 
 /// The compiles of a run still going: a writer that stops with its check in flight is not told it ran none.
