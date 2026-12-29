@@ -66,8 +66,9 @@ pub struct State {
     pub dirty: Vec<String>,
 }
 
-fn state(out: &str) -> State {
-    let mut found = State::default();
+/// The state without its untracked paths, and those beside it; one that ends in a slash is a whole folder.
+fn state(out: &str) -> (State, Vec<String>) {
+    let (mut found, mut untracked) = (State::default(), Vec::new());
     let path_after = |entry: &str, fields: usize| entry.splitn(fields + 1, ' ').nth(fields).unwrap_or_default().to_string();
     for entry in out.split('\0') {
         if let Some(head) = entry.strip_prefix(COMMIT_HEADER) {
@@ -77,25 +78,26 @@ fn state(out: &str) -> State {
         } else if entry.starts_with("u ") {
             found.dirty.push(path_after(entry, UNMERGED_FIELDS));
         } else if let Some(path) = entry.strip_prefix(UNTRACKED).filter(|path| !is_scratch(path)) {
-            found.dirty.push(path.to_string());
+            untracked.push(path.to_string());
         }
     }
-    found
+    (found, untracked)
 }
 
 /// The state of one root, an untracked folder given as the files in it. Git is asked for the folders first: to list each file
-/// of a scratch folder only to drop it takes most of the time.
+/// of a scratch folder only to drop it takes most of the time. The paths stand as `git status -uall` lists them, which is how
+/// the JavaScript stores them in the same index.
 fn state_of(dir: &str, env: &Env) -> Option<State> {
-    let mut found = state(&output_text(dir, &STATUS, env)?);
-    let (folders, files): (Vec<String>, Vec<String>) = found.dirty.into_iter().partition(|path| path.ends_with('/'));
-    found.dirty = files;
+    let (mut found, untracked) = state(&output_text(dir, &STATUS, env)?);
+    let (folders, mut files): (Vec<String>, Vec<String>) = untracked.into_iter().partition(|path| path.ends_with('/'));
     if !folders.is_empty() {
         let list = ["--literal-pathspecs", "ls-files", "-o", "--exclude-standard", "-z", "--"];
         let args: Vec<&str> = list.into_iter().chain(folders.iter().map(String::as_str)).collect();
         let listed = output_text(dir, &args, env)?;
-        found.dirty.extend(listed.split('\0').filter(|path| !path.is_empty() && !is_scratch(path)).map(str::to_string));
-        found.dirty.sort();
+        files.extend(listed.split('\0').filter(|path| !path.is_empty() && !is_scratch(path)).map(str::to_string));
+        files.sort();
     }
+    found.dirty.extend(files);
     Some(found)
 }
 
@@ -268,7 +270,8 @@ mod tests {
     #[test]
     fn a_status_is_read_into_the_commit_and_the_changed_paths() {
         let out = "# branch.oid abc\0# branch.head main\x001 .M N... 100644 100644 100644 a b src/a b.rs\0? target/x.log\0? src/target/x.rs\0? n.md\0u UU N... 1 2 3 4 h1 h2 h3 both.rs\0";
-        assert_eq!(state(out), State { head: "abc".into(), dirty: vec!["src/a b.rs".into(), "src/target/x.rs".into(), "n.md".into(), "both.rs".into()] });
+        let expected = State { head: "abc".into(), dirty: vec!["src/a b.rs".into(), "both.rs".into()] };
+        assert_eq!(state(out), (expected, vec!["src/target/x.rs".into(), "n.md".into()]));
     }
 
     #[test]
@@ -286,7 +289,7 @@ mod tests {
         git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "t"]);
         fs::write(join(&[&dir, "tracked.rs"]), "yy").unwrap();
         let found = state_of(&dir, &env).unwrap();
-        assert_eq!((found.head.as_str(), found.dirty), (git(&["rev-parse", "HEAD"]).trim(), ["new/a b.rs", "new/deep/[x].md", "tracked.rs"].map(String::from).to_vec()));
+        assert_eq!((found.head.as_str(), found.dirty), (git(&["rev-parse", "HEAD"]).trim(), ["tracked.rs", "new/a b.rs", "new/deep/[x].md"].map(String::from).to_vec()));
         fs::remove_dir_all(&dir).unwrap();
     }
 

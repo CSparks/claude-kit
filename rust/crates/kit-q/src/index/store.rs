@@ -18,7 +18,8 @@ use crate::ctx::{dirname, join};
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How many files are held in memory while a large change is written.
 const READ_AT_ONCE: usize = 512;
-/// How many bytes of trigrams a large change gathers before it writes them; the default of 1 MiB merges them again and again.
+const TRIGRAMS_HELD_BY_DEFAULT: i64 = 1 << 20;
+/// How many bytes of trigrams a large change gathers before it writes them; the default merges them again and again.
 const TRIGRAMS_HELD: i64 = 64 << 20;
 /// The page cache, in KiB, holds the trigram pages a large change writes over and over.
 const SCHEMA: &str = "
@@ -163,8 +164,10 @@ fn apply(db: &Connection, plan: &Plan, states: Option<&str>, root: &str) -> rusq
             drop_path(db, path)?;
         }
         let mut changed = !plan.gone.is_empty();
-        if plan.stale.len() > READ_AT_ONCE {
-            db.execute("INSERT INTO content(content, rank) VALUES('hashsize', ?)", [TRIGRAMS_HELD])?;
+        let hold = |bytes: i64| db.execute("INSERT INTO content(content, rank) VALUES('hashsize', ?)", [bytes]);
+        let is_large = plan.stale.len() > READ_AT_ONCE;
+        if is_large {
+            hold(TRIGRAMS_HELD)?;
         }
         for part in plan.stale.chunks(READ_AT_ONCE) {
             for (file, read) in part.iter().zip(parallel::map(part, read)) {
@@ -173,6 +176,10 @@ fn apply(db: &Connection, plan: &Plan, states: Option<&str>, root: &str) -> rusq
                 insert(db, file, &text, symbols)?;
                 changed = true;
             }
+        }
+        if is_large {
+            // The size is a setting of the index file, which other programs write too.
+            hold(TRIGRAMS_HELD_BY_DEFAULT)?;
         }
         let set = |key: &str, value: &str| db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", [key, value]);
         if let Some(states) = states {

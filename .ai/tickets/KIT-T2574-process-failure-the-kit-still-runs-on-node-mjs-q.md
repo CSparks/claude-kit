@@ -109,6 +109,13 @@ t waits: scripts/t.mjs and scripts/t-verbs.mjs hold another writer's uncommitted
 The line for the global contract is not written: user-config/CLAUDE.global.md holds another writer's edits.
 How to add a verb: its name in ANSWERED (rust/crates/kit-q/src/entry.rs), its module, then compare real command lines from the transcripts in both programs (output, error text, exit code) before npm run publish:runtime.
 
+Corrections after a review, 2026-12-29.
+Way back: `npm run publish:back` does not bring the .mjs back once two copies with kit-q.exe were published. The switch is CLAUDE_KIT_LIVE=1 for one shell, or a revert of bin/q and bin/q.cmd (3a737e07) for everyone.
+Shared index: until now each program saved the changed paths in another order, so each refreshed again after the other, and a whole build left a 64 MiB trigram buffer set in the index file. Both are fixed; claude-kit, GrooveGrid, road-generator and groundswell hold the same bytes of saved state after either program.
+Deliberate differences: `lines --clean-room` leaves out the stray word "true" that the .mjs prints after its refusal; a code search with no three-letter part reads the files, where the .mjs reads the text saved in the index, which can be old (KIT-T2580).
+What the verbs write besides the index: its last-use time, in both programs. The search log is written by a hook, not by q.
+Every time given in these notes was taken with other builds running, so none is a result; measure again on a quiet machine.
+
 ## History
 - [2026-12-29 16:26] (created) bug — Process failure: the kit still runs on Node .mjs. q, t, cap and other kit scripts are .mjs under node (bin/q execs node scripts/q.mjs);…
 - [2026-12-29 16:37] (comment) criterion added: The standing-rules block and every agent definition say the kit is Rust only
