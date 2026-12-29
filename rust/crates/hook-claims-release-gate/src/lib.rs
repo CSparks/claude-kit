@@ -17,7 +17,7 @@ mod stamp;
 
 use entries::{entry_named, hook_run, spawns_entry};
 use release_match::{names_release, release_target};
-use stamp::{issue_stamp, stamped_command};
+use stamp::{carries_stamp, issue_stamp, stamped_command};
 
 pub const CHECK: &dyn Check = &ClaimsReleaseGate;
 
@@ -107,7 +107,7 @@ impl Check for ClaimsReleaseGate {
         }
         let tool = call.payload.tool_name();
         let id = release_target(command, tool);
-        if id.is_empty() {
+        if id.is_empty() || carries_stamp(command, tool, &id, &call.env, call.clock.now_ms) {
             return Ok(Answer::pass());
         }
         let nonce = issue_stamp(&id, &call.env, call.clock.now_ms)?;

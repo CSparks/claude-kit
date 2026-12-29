@@ -23,6 +23,7 @@ use crate::check::{script_of, unsettled, Check, Verdict};
 use crate::heartbeat;
 use crate::lanes::{self, ms_since, Ended, Lane, Lead};
 use crate::merge::{self, merge, Row};
+use crate::unrewritten::under_auto;
 use crate::outcome::{outcome_of, Outcome, REFUSED};
 use crate::payload::Event;
 use crate::riders;
@@ -184,7 +185,11 @@ impl Runner {
         let mut ran = self.settle_all(ended, &call).ok_or(NotAnswered::Broken)?;
         let failures = ran.iter_mut().flat_map(|one| std::mem::take(&mut one.failures)).collect();
         record_refusals(&mut ran, &call);
-        if ran.iter().any(|one| one.row.outcome.status == REFUSED) {
+        let (mut rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
+        rows.extend(told_of_old_rows(&call));
+        rows.extend(told_since_the_start(&call));
+        let outcome = under_auto(&call.payload, call.event(), merge(call.event(), &rows, call.payload.tool_input()));
+        if outcome.status == REFUSED {
             let until = Instant::now() + SETTLE_TIME;
             let tell = |check: &'static dyn Check| {
                 let call = call.clone();
@@ -193,10 +198,6 @@ impl Runner {
             let settling: Vec<_> = lanes.iter().flat_map(|lane| &lane.checks).map(|check| tell(*check)).collect();
             settling.into_iter().for_each(|one| drop(one.wait_until(until)));
         }
-        let (mut rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
-        rows.extend(told_of_old_rows(&call));
-        rows.extend(told_since_the_start(&call));
-        let outcome = merge(call.event(), &rows, call.payload.tool_input());
         if !runs.is_empty() {
             let of_event = |hook, ms, starts| Run { hook, ms, starts, budget: Budget::ORDINARY, did: Did::Nothing };
             if call.env.shared_starts() > 0 {

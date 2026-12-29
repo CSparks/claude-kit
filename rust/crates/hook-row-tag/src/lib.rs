@@ -78,7 +78,9 @@ impl Check for RowTag {
         let ladder = read_ladder(&Definitions { env: &call.env, kit_root: &call.kit_root }).ok();
         let display = model_display(&owner_tag(call), ladder.as_ref());
         let tag = if display.is_empty() { MODEL_UNKNOWN.to_string() } else { format!("[{display}]") };
-        let label = format!("{tag} {}", strip_model_tag(&description, ladder.as_ref()));
+        // The tag it would add is taken off first: a call sent again with the label must come out the same.
+        let bare = description.strip_prefix(tag.as_str()).map_or(description.as_str(), jstext::trim);
+        let label = format!("{tag} {}", strip_model_tag(bare, ladder.as_ref()));
         let wrapped = (tool != "Monitor")
             .then(|| {
                 let writer = writer_id(call.payload.session_id(), &call.agent());

@@ -48,7 +48,8 @@ fn merged_input(input: Value) -> (Value, Vec<bool>) {
         .collect();
     let changed = rows.iter().map(|row| row.outcome.stdout.contains("updatedInput")).collect();
     let out = merge(Event::PreToolUse, &rows, input.as_object().expect("an input"));
-    let document: Value = serde_json::from_str(&out.stdout).expect("a document");
+    // No document at all is a call left as it was sent.
+    let document: Value = serde_json::from_str(&out.stdout).unwrap_or_default();
     (document["hookSpecificOutput"]["updatedInput"].clone(), changed)
 }
 
@@ -68,6 +69,14 @@ fn a_builds_call_beside_a_wait_keeps_row_tags_command() {
     let (input, changed) = merged_input(json!({ "command": command, "description": "both", "run_in_background": true }));
     assert_eq!(changed, [true, true]);
     assert_eq!(input["command"], format!("export CLAUDE_KIT_BUILD_WRITER='s|a1'; {command}"));
+}
+
+/// Under auto mode the changed input is sent again by the agent, so a second pass must change nothing.
+#[test]
+fn the_changed_input_sent_again_is_left_alone() {
+    let (first, _) = merged_input(json!({ "command": "cargo build", "description": "build", "run_in_background": true }));
+    let (again, _) = merged_input(first.clone());
+    assert!(again.is_null() || again == first, "{again}");
 }
 
 #[test]

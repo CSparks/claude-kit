@@ -20,6 +20,7 @@ pub mod runs;
 pub mod strictness;
 pub mod testing;
 pub mod threads;
+pub mod unrewritten;
 pub mod wiring;
 
 pub use answer::{Answer, Fault};
