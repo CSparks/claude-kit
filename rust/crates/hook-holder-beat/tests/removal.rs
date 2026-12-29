@@ -1,0 +1,73 @@
+//! An edit that takes an item away while the crate still names it is refused with the places (KIT-T2547).
+
+use hook_core::testing::{TempDir, TestCall};
+use hook_holder_beat::CHECK;
+use serde_json::{json, Value};
+
+struct Crate {
+    temp: TempDir,
+}
+
+const BALL: &str = "pub const RADIUS: f32 = 1.0;\nconst LIMIT: u32 = 3;\npub fn roll() -> u32 {\n    LIMIT\n}\n";
+
+impl Crate {
+    fn new() -> Self {
+        let temp = TempDir::new("holder-beat-removal");
+        temp.write("repo/Cargo.toml", "[package]\nname = \"game\"\n");
+        temp.write("repo/src/lib.rs", "pub mod ball;\npub mod door;\n");
+        temp.write("repo/src/ball.rs", BALL);
+        temp.write("repo/src/door.rs", "use crate::ball::{roll, RADIUS};\n// roll on\npub fn open() -> f32 {\n    roll();\n    RADIUS\n}\n");
+        assert!(std::process::Command::new("git").args(["init", "-q"]).arg(temp.path("repo")).status().unwrap().success());
+        Self { temp }
+    }
+
+    /// The refusal's text, or None when the call passes.
+    fn run(&self, tool: &str, input: Value) -> Option<String> {
+        let temp = &self.temp;
+        let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": tool, "session_id": "s", "tool_input": input });
+        let mut call = TestCall::new(payload).cwd(&temp.path("repo"));
+        for name in ["PATH", "PATHEXT", "SystemRoot"] {
+            if let Ok(value) = std::env::var(name) {
+                call = call.env(name, &value);
+            }
+        }
+        for (name, folder) in [("CLAUDE_KIT_TURN_STATE", "state"), ("CLAUDE_KIT_HOLDERS_DIR", "holders"), ("CLAUDE_KIT_BUILD_SLOT_DIR", "slots"), ("USERPROFILE", "home"), ("HOME", "home")] {
+            call = call.env(name, &temp.path(folder));
+        }
+        call.run(CHECK).unwrap().refusal
+    }
+
+    fn edit(&self, old: &str, new: &str) -> Option<String> {
+        self.run("Edit", json!({ "file_path": self.temp.path("repo/src/ball.rs"), "old_string": old, "new_string": new }))
+    }
+}
+
+#[test]
+fn a_private_item_taken_away_before_its_last_use_is_refused_with_the_line() {
+    let game = Crate::new();
+    let refusal = game.edit("const LIMIT: u32 = 3;\n", "").expect("the file still names it");
+    assert!(refusal.contains("LIMIT") && refusal.contains("src/ball.rs:3"), "{refusal}");
+    assert_eq!(game.edit("    LIMIT\n", "    3\n"), None, "the user moves first");
+    assert_eq!(game.edit("const LIMIT: u32 = 3;\npub fn roll() -> u32 {\n    LIMIT\n}", "pub fn roll() -> u32 {\n    3\n}"), None, "both at once");
+}
+
+#[test]
+fn a_public_item_used_in_another_file_is_refused_with_every_place() {
+    let game = Crate::new();
+    let refusal = game.edit("pub const RADIUS: f32 = 1.0;\n", "").expect("door.rs reads it");
+    assert!(refusal.contains("src/door.rs:1") && refusal.contains("src/door.rs:5"), "{refusal}");
+    let renamed = game.edit("pub fn roll()", "pub fn spin()").expect("door.rs calls the old name");
+    assert!(renamed.contains("src/door.rs:4") && !renamed.contains("src/door.rs:2"), "a comment is no use: {renamed}");
+    let written = game.run("Write", json!({ "file_path": game.temp.path("repo/src/ball.rs"), "content": "pub fn roll() {}\n" })).expect("RADIUS goes");
+    assert!(written.contains("RADIUS"), "{written}");
+}
+
+#[test]
+fn an_item_that_is_still_declared_or_has_moved_passes() {
+    let game = Crate::new();
+    assert_eq!(game.edit("pub const RADIUS: f32 = 1.0;", "pub const RADIUS: f32 = 2.0;"), None);
+    assert_eq!(game.edit("pub const RADIUS: f32 = 1.0;", "pub use crate::sizes::RADIUS;"), None);
+    game.temp.write("repo/src/sizes.rs", "pub const RADIUS: f32 = 1.0;\n");
+    assert_eq!(game.edit("pub const RADIUS: f32 = 1.0;\n", ""), None, "it is declared elsewhere now");
+    assert_eq!(game.edit("    LIMIT\n", "    4\n"), None, "nothing is taken away");
+}

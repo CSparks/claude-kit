@@ -11,6 +11,7 @@
 
 mod edit_wait;
 pub mod hold_wait;
+mod removed_in_use;
 pub mod stopped;
 #[cfg(test)]
 mod tests;
@@ -167,6 +168,9 @@ impl<'a> Edit<'a> {
     fn judge(&mut self) -> Verdict {
         let writer = writer_id(self.session, &self.agent);
         if self.is_guarded() {
+            if let Some(text) = self.strands_uses() {
+                return Ok(Answer::refuse(text));
+            }
             match self.refusal_or_mark(&writer)? {
                 None => {}
                 Some(Refused::Held(hold)) => return self.wait_out(&writer, hold),
@@ -180,6 +184,12 @@ impl<'a> Edit<'a> {
             EditLog::new(self.call, &self.tree, &self.rel, &self.agent).end(why, self.now, Some(&hold), &[])
         });
         Ok(with_log_fault(Answer::pass(), failed))
+    }
+
+    /// The refusal of an edit that takes an item away from under its uses, in a source a build reads.
+    fn strands_uses(&self) -> Option<String> {
+        let read_by_a_build = self.file.ends_with(".rs") && is_build_input(&self.file) && !is_unreachable_source(&self.file);
+        read_by_a_build.then(|| removed_in_use::refusal(&self.file, self.call.payload.tool_input(), HOLDER_CHECK)).flatten()
     }
 
     fn held_text(&self, hold: &Value, waited_s: u64, half_edited: &[String]) -> String {

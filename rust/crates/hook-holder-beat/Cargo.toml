@@ -12,8 +12,8 @@ kit-base.workspace = true
 kit-broker.workspace = true
 kit-shell.workspace = true
 kit-store.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 hook-parity = { path = "../hook-parity" }
-regex.workspace = true
