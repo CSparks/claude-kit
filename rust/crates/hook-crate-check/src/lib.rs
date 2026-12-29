@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
-    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, uncommitted_files, unverified_crates,
-    CheckRecord, Culprit, Uncommitted, UnverifiedQuery,
+    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, record_private, uncommitted_files,
+    unverified_crates, CheckRecord, Culprit, Uncommitted, UnverifiedQuery,
 };
 use kit_base::jspath::{self, Style};
 use kit_base::paths;
@@ -133,8 +133,13 @@ impl Watch<'_> {
     /// The output is one text for the whole call, so a failure in it fails every compile of the call.
     fn after_check(&self, command: &str, shell: &str, start: &str) -> Option<String> {
         let compiles = cargo_compiles(command);
-        let first = compiles.first()?;
         let env = &self.call.env;
+        let Some(first) = compiles.first() else {
+            if matches!(outcome::of(command, &self.said(), false, self.call.event() == Event::PostToolUseFailure), Outcome::Passed) {
+                record_private(&self.turns, &self.root, &self.writer, command, self.call.clock.now_ms, env);
+            }
+            return None;
+        };
         let cwd = command_cwd(command, start, Some(first.at), shell, env);
         let mut output = self.said();
         let compile_only = compiles.iter().all(|c| c.compile_only);

@@ -199,6 +199,16 @@ pub struct UnverifiedQuery<'a> {
     pub since: i64,
 }
 
+fn covers(check: &CheckRecord, crate_dir: &str) -> bool {
+    let lib = join(Style::native(), &[crate_dir, "src", "lib.rs"]);
+    !check.scope.is_empty() && in_scope(&lib, &check.scope.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// When `writer`'s newest passing check over `crate_dir` was, 0 with none.
+pub fn last_green(checks: &[CheckRecord], writer: &str, crate_dir: &str) -> i64 {
+    checks.iter().filter(|c| c.ok && c.writer == writer && covers(c, crate_dir)).map(|c| c.ts).max().unwrap_or(0)
+}
+
 /// The crates `writer` edited after its last covering check, or that failed in it. An edit of a file no uncommitted
 /// change holds is not counted: a commit landed it.
 pub fn unverified_crates(turns: &TurnStore, query: &UnverifiedQuery, env: &Env) -> Vec<Unverified> {
@@ -234,10 +244,8 @@ pub fn unverified_crates(turns: &TurnStore, query: &UnverifiedQuery, env: &Env) 
     last_edit
         .into_iter()
         .filter_map(|(dir, edited_at)| {
-            let lib = join(Style::native(), &[&dir, "src", "lib.rs"]);
-            let covers = |c: &CheckRecord| !c.scope.is_empty() && in_scope(&lib, &c.scope.iter().map(String::as_str).collect::<Vec<_>>());
             // Reversed, so the first of equally new records wins, as a stable descending sort picks it.
-            let covering = mine.iter().rev().filter(|c| covers(c)).max_by_key(|c| c.ts);
+            let covering = mine.iter().rev().filter(|c| covers(c, &dir)).max_by_key(|c| c.ts);
             let crate_dir = low_slash(&dir);
             match covering {
                 Some(check) if check.ts >= edited_at => (!check.ok && !check.theirs).then(|| {

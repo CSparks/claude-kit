@@ -2,11 +2,14 @@
 //! failed check names the live writer whose uncommitted edit holds the failing file, and a subagent that ends with an
 //! edited crate its own last check did not cover, or covered and failed, is told once.
 
+mod private;
 mod records;
 mod text;
 
+pub use private::{private_passed_at, record_private};
+
 pub use records::{
-    crate_dir_of, culprits, nudge_text, read_checks, record_check, uncommitted_files, unverified_crates, CheckRecord,
+    crate_dir_of, culprits, last_green, nudge_text,read_checks, record_check, uncommitted_files, unverified_crates, CheckRecord,
     Culprit, Uncommitted, Unverified, UnverifiedQuery,
 };
 pub use text::{

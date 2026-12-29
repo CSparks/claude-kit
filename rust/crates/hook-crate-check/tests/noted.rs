@@ -129,6 +129,10 @@ fn a_private_compile_of_unlinked_files_neither_marks_the_crate_nor_clears_it() {
     judged(side, "PostToolUse", "cargo check", BROKEN);
     judged(side, "PostToolUse", private, "    Finished dev profile\n");
     assert!(marked(side).ends_with("src/lib.rs"));
+    // Its pass is kept apart, for the edit that drops the cfg line (KIT-T2557).
+    let state = std::path::Path::new(&side.repo).parent().expect("a fixture").join("state");
+    let kept = std::fs::read_dir(state).expect("state").flatten().any(|entry| entry.file_name().to_string_lossy().contains("private-check-"));
+    assert!(kept);
 }
 
 #[test]

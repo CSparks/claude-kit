@@ -1,0 +1,155 @@
+//! The edit's answer asks the crate check's record: the first edit of a shared crate since a passing check, and a
+//! `mod` line linking a file nothing shows compiled (KIT-T2557, KIT-T2558).
+
+use std::fs;
+use std::time::{Instant, UNIX_EPOCH};
+
+use hook_broken_crate_notice::CHECK;
+use hook_core::testing::{TempDir, TestCall};
+use hook_file_rules::crate_checks::{record_check, record_private, CheckRecord};
+use kit_base::{paths, Env};
+use kit_store::turn_state::TurnStore;
+use serde_json::json;
+
+const WRITER: &str = "S1|agentA";
+
+struct Repo(TempDir);
+
+impl Repo {
+    fn new() -> Repo {
+        let dir = TempDir::new("unchecked");
+        dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+        for folder in ["repo/.git/objects", "repo/.git/refs", "repo/.ai"] {
+            fs::create_dir_all(dir.path(folder)).unwrap();
+        }
+        dir.write("repo/crates/a/Cargo.toml", "[package]\nname = \"game\"\n");
+        dir.write("repo/crates/a/src/lib.rs", "mod a;\n");
+        dir.write("repo/crates/a/src/a.rs", "pub fn a() {}\n");
+        Repo(dir)
+    }
+
+    /// A passing private check by the writer, `after_ms` past the last change of `file`.
+    fn checked(&self, file: &str, after_ms: i64) {
+        let changed = fs::metadata(self.0.path(file)).unwrap().modified().unwrap().duration_since(UNIX_EPOCH).unwrap();
+        let command = "cargo rustc -p game --lib --profile check -- --cfg wip_a";
+        let at = i64::try_from(changed.as_millis()).unwrap() + after_ms;
+        record_private(&self.turns(), &self.root(), WRITER, command, at, &Env::default());
+    }
+
+    fn turns(&self) -> TurnStore {
+        TurnStore { dir: self.0.path("state"), uid: None, dry_run: false }
+    }
+
+    fn root(&self) -> String {
+        paths::git_root(&self.0.path("repo"), &Env::default())
+    }
+
+    /// A passing check of `folder` by the writer in the check record.
+    fn record(&self, ts: i64, folder: &str) {
+        let check = CheckRecord { writer: WRITER.into(), ts, ok: true, scope: vec![self.0.path(folder)], ..CheckRecord::default() };
+        record_check(&self.turns(), &self.root(), &check, &Env::default());
+    }
+
+    /// The answer to an edit that left `file` holding `after`.
+    fn edit(&self, file: &str, old: &str, new: &str, after: &str) -> String {
+        self.0.write(file, after);
+        let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "session_id": "S1", "agent_id": "agentA",
+            "tool_input": { "file_path": self.0.path(file), "old_string": old, "new_string": new } });
+        let call = TestCall::new(payload)
+            .cwd(&self.0.path("repo"))
+            .env("CLAUDE_KIT_BUILD_SLOT_DIR", &self.0.path("slots"))
+            .env("CLAUDE_KIT_TURN_STATE", &self.0.path("state"))
+            .build();
+        CHECK.run(&call).unwrap().context.unwrap_or_default()
+    }
+
+    fn link(&self, old: &str, new: &str) -> String {
+        self.edit("repo/crates/a/src/lib.rs", old, new, &format!("mod a;\n{new}\n"))
+    }
+}
+
+const WIP: &str = "#[cfg(wip_a)]\nmod b;";
+
+#[test]
+fn a_file_linked_after_its_private_check_is_silent() {
+    let repo = Repo::new();
+    repo.0.write("repo/crates/a/src/b.rs", "pub fn b() {}\n");
+    repo.checked("repo/crates/a/src/b.rs", 1);
+    repo.edit("repo/crates/a/src/a.rs", "a", "a", "pub fn a() {}\n");
+    assert_eq!(repo.link(WIP, "mod b;"), "");
+}
+
+#[test]
+fn a_file_linked_unchecked_names_the_command_that_checks_it_alone() {
+    let repo = Repo::new();
+    repo.0.write("repo/crates/a/src/b.rs", "pub fn b() {}\n");
+    // A passing check while nothing linked the file never compiled it.
+    repo.record(i64::MAX, "repo/crates/a");
+    let said = repo.link("", "pub mod b;");
+    assert!(said.contains("`mod b;`") && said.contains("cargo rustc -p game --lib --profile check -- --cfg wip_"), "{said}");
+    // Nor did one older than the file's last change.
+    let stale = Repo::new();
+    stale.0.write("repo/crates/a/src/b.rs", "pub fn b() {}\n");
+    stale.checked("repo/crates/a/src/b.rs", -5000);
+    assert!(stale.link(WIP, "mod b;").contains("`mod b;`"));
+}
+
+#[test]
+fn a_file_written_in_the_same_batch_is_named() {
+    let repo = Repo::new();
+    repo.checked("repo/crates/a/src/a.rs", 1);
+    repo.record(i64::MAX, "repo/crates/a");
+    repo.0.write("repo/crates/a/src/b/mod.rs", "pub fn b() {}\n");
+    assert!(repo.link("", "mod b;").contains("`mod b;`"));
+    assert!(repo.link("", "mod c;").contains("`mod c;`"), "its file is not written yet");
+}
+
+#[test]
+fn a_cfg_in_front_of_the_line_or_a_line_already_there_is_no_link() {
+    let repo = Repo::new();
+    repo.edit("repo/crates/a/src/a.rs", "a", "a", "pub fn a() {}\n");
+    assert_eq!(repo.link("", "#[cfg(test)]\nmod b;"), "");
+    assert_eq!(repo.link("", "#[cfg(wip_a)] mod b;"), "");
+    // The cfg stands above the lines the edit sent.
+    assert_eq!(repo.edit("repo/crates/a/src/lib.rs", "", "mod b;", "mod a;\n#[cfg(test)]\nmod b;\n"), "");
+    assert_eq!(repo.link("mod b;\nfn x() {}", "mod b;\nfn y() {}"), "");
+}
+
+#[test]
+fn a_crate_is_named_at_the_first_edit_since_its_passing_check() {
+    let repo = Repo::new();
+    let widen = || repo.edit("repo/crates/a/src/a.rs", "fn a() {}", "pub(crate) fn a() {}", "pub(crate) fn a() {}\n");
+    let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Write", "session_id": "S1", "agent_id": "agentA",
+        "tool_input": { "file_path": repo.0.path("repo/crates/a/src/new.rs"), "content": "fn n() {}" },
+        "tool_response": { "type": "create", "filePath": repo.0.path("repo/crates/a/src/new.rs") } });
+    let created = TestCall::new(payload).cwd(&repo.0.path("repo")).env("CLAUDE_KIT_TURN_STATE", &repo.0.path("state")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &repo.0.path("slots")).build();
+    let new_file = CHECK.run(&created).unwrap().context.unwrap_or_default();
+    assert!(!new_file.contains("every writer's build of"), "an unlinked file is in no build: {new_file}");
+    let said = widen();
+    assert!(said.contains("cargo check -p game --lib") && said.contains("game"), "{said}");
+    assert_eq!(widen(), "", "once until a check passes");
+    repo.record(10, "repo/crates/a");
+    assert!(widen().contains("cargo check -p game --lib"), "a passing check re-arms it");
+    assert_eq!(widen(), "");
+    repo.record(20, "repo/crates/other");
+    assert_eq!(widen(), "", "a check of another crate does not");
+}
+
+#[test]
+fn a_linking_edit_answers_inside_the_hook_limit() {
+    let repo = Repo::new();
+    for at in 0..500 {
+        repo.record(at, "repo/crates/a");
+    }
+    repo.0.write("repo/crates/a/src/b.rs", "pub fn b() {}\n");
+    let started = Instant::now();
+    assert!(!repo.link("", "mod b;").is_empty());
+    let linking = started.elapsed();
+    let started = Instant::now();
+    repo.edit("repo/crates/a/src/a.rs", "a", "a", "pub fn a() {}\n");
+    let plain = started.elapsed();
+    println!("linking edit {linking:?}, plain edit {plain:?}");
+    if !cfg!(debug_assertions) {
+        assert!(linking.as_millis() < 100 && plain.as_millis() < 100, "{linking:?} {plain:?}");
+    }
+}
