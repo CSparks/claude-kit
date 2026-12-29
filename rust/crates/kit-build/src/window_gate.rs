@@ -1,13 +1,14 @@
 //! Whether a queued build waits for another writer's edit (scripts/broker/build-window-gate.mjs). It waits for the edits in
-//! its scope that were under way when it asked, for one turn on the file a crate is known to fail in, and for a quiet time
-//! after the last edit it waited for; it holds no cores meanwhile, and the queue goes on without it.
+//! its scope that were under way when it asked, for those let through and not landed, for one turn on the file a crate is
+//! known to fail in, and for a quiet time after the last edit it waited for; it holds no cores meanwhile, and the queue goes
+//! on without it.
 
 use std::io;
 use std::thread;
 use std::time::Duration;
 
 use kit_broker::js_value;
-use kit_broker::slots::admitted_edit::{marks_in, MARK_S};
+use kit_broker::slots::admitted_edit::{marks_in, ADMITTED, MARK_S};
 use kit_broker::slots::iso_time::date_parse;
 use kit_broker::slots::queue_order::text;
 use kit_broker::slots::write_window::{blocking_windows, landed_at, Place, START_WAIT_S};
@@ -85,9 +86,13 @@ pub struct StartGate<'a> {
     pub cap_ms: i64,
     quiet_ms: i64,
     since: Option<i64>,
-    /// The `(file, writer)` of the edits it was last seen to wait for.
-    awaited: Vec<(String, String)>,
+    /// The `(file, writer, admitted)` of the edits it was last seen to wait for.
+    awaited: Vec<(String, String, bool)>,
     landed_ms: Option<i64>,
+    /// One of the edits that landed had been let through, so its message may have more to send.
+    admitted_landed: bool,
+    /// It has had the quiet time of such an edit; a later mark is waited out with the hold written.
+    admitted_done: bool,
     quiet_until: Option<i64>,
     first: EditsFirst,
     yields: bool,
@@ -96,7 +101,8 @@ pub struct StartGate<'a> {
 impl<'a> StartGate<'a> {
     pub fn new(scope: &'a [&'a str], writer: &'a str, asked_ms: i64, cap_ms: i64, quiet_ms: i64) -> StartGate<'a> {
         let (first, yields) = (EditsFirst::default(), false);
-        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited: Vec::new(), landed_ms: None, quiet_until: None, first, yields }
+        let (awaited, admitted_landed, admitted_done) = (Vec::new(), false, false);
+        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited, landed_ms: None, admitted_landed, admitted_done, quiet_until: None, first, yields }
     }
 
     /// Lets waiting edits and the fix of a broken crate go first (`edits_first`).
@@ -110,9 +116,14 @@ impl<'a> StartGate<'a> {
         self.yields
     }
 
-    /// The edit the build waits for, `None` once there is none or it has waited `cap_ms`.
+    /// The edit the build waits for, `None` once there is none or it has waited `cap_ms`. An edit let through and not yet
+    /// landed is waited for here, with no hold written, so the next edit of its message is let through too.
     pub fn window(&mut self, now_ms: i64, at: Place) -> io::Result<Option<Value>> {
-        let blocking = blocking_windows(self.scope, self.writer, self.asked_ms, now_ms, at)?;
+        let mut blocking = blocking_windows(self.scope, self.writer, self.asked_ms, now_ms, at)?;
+        let waiting = blocking.len();
+        if !self.admitted_done {
+            blocking.extend(marks_in(self.scope, now_ms, at)?);
+        }
         self.follow(&blocking, now_ms, at);
         let ahead = self.first.window(self.scope, now_ms, at)?;
         self.yields = ahead.is_some();
@@ -124,19 +135,27 @@ impl<'a> StartGate<'a> {
         }
         let Some(first) = blocking.into_iter().next() else { return Ok(None) };
         let since = *self.since.get_or_insert(now_ms);
-        Ok((now_ms - since < self.cap_ms).then_some(first))
+        let waits = now_ms - since < self.cap_ms;
+        // Other runners see no window for a mark, so the ticket says this build stands aside.
+        self.yields = waits && waiting == 0;
+        Ok(waits.then_some(first))
     }
 
     /// Notes which awaited edits landed, and starts the quiet time when none is left.
     fn follow(&mut self, blocking: &[Value], now_ms: i64, at: Place) {
-        let still: Vec<(String, String)> = blocking.iter().map(|edit| (text(edit, "file").to_string(), text(edit, "writer").to_string())).collect();
-        for (file, writer) in self.awaited.iter().filter(|edit| !still.contains(edit)) {
-            self.landed_ms = self.landed_ms.max(landed_at(file, writer, self.asked_ms, now_ms, at));
+        let entry = |edit: &Value| (text(edit, "file").to_string(), text(edit, "writer").to_string(), text(edit, "kind") == ADMITTED);
+        let still: Vec<(String, String, bool)> = blocking.iter().map(entry).collect();
+        for (file, writer, admitted) in self.awaited.iter().filter(|edit| !still.contains(edit)) {
+            // A mark leaves no record of its landing: the reading that finds it gone stands for it.
+            let landed = if *admitted { Some(now_ms) } else { landed_at(file, writer, self.asked_ms, now_ms, at) };
+            self.admitted_landed |= *admitted;
+            self.landed_ms = self.landed_ms.max(landed);
         }
         self.awaited = still;
         if self.awaited.is_empty() && self.quiet_ms > 0 {
             if let Some(landed) = self.landed_ms.take() {
                 self.quiet_until = Some(landed + self.quiet_ms);
+                self.admitted_done |= self.admitted_landed;
             }
         }
     }
