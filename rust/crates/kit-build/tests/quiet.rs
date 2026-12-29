@@ -3,11 +3,13 @@
 
 mod support;
 
+use std::cell::Cell;
 use std::process::{Child, Output, Stdio};
 use std::thread;
 use std::time::Duration;
 
 use kit_base::Env;
+use kit_broker::slots::admitted_edit::{mark, unmark};
 use kit_broker::slots::build_write_hold::{build_hold_conflict, HoldContext};
 use kit_broker::slots::slot_write::ticket_name;
 use kit_broker::slots::write_window::{hold_windows_in_flight, kind, open_window, settle_windows, Place};
@@ -96,6 +98,31 @@ fn ask(env: &Env, dir: &str, quiet_ms: i64, limit_ms: Option<i64>) -> Outcome {
     let meta = json!({ "scope": [dir], "targetDir": "D:/target", "writer": "s|a" }).as_object().unwrap().clone();
     let request = Request { ticket: ticket_name(now_ms()), label: "rust", jobs: 4, meta, park_cap_ms: START_WAIT_MS, quiet_ms };
     acquire(&machine, request, &mut Told { limit_ms, begun: None }).unwrap()
+}
+
+/// Two writers' first edits are let through inside the quiet time and land after it would have ended; each message's next
+/// edit is asked about once that has landed.
+#[test]
+fn marks_let_through_in_a_quiet_time_get_their_own_before_the_hold() {
+    /// Longer than the guard takes to judge the next call of a message.
+    const NEXT_JUDGED: Duration = Duration::from_millis(300);
+    let edits = Edits::new("quiet-marks");
+    let second = Cell::new(0);
+    let (out, _, started) = edits.parked_build(QUIET, None, |_| {
+        mark(&edits.file, "s|one", now_ms(), edits.place()).unwrap();
+        mark(&edits.other, "s|two", now_ms(), edits.place()).unwrap();
+        thread::sleep(Duration::from_millis(QUIET as u64) + NEXT_JUDGED);
+        unmark(&edits.file, "s|one", edits.place());
+        thread::sleep(NEXT_JUDGED);
+        unmark(&edits.other, "s|two", edits.place());
+        thread::sleep(NEXT_JUDGED);
+        assert!(edits.at.holds().is_empty(), "a build holds, so each message's next edit waits");
+        mark(&edits.other, "s|two", now_ms(), edits.place()).unwrap();
+        thread::sleep(NEXT_JUDGED);
+        unmark(&edits.other, "s|two", edits.place());
+        second.set(now_ms());
+    });
+    assert!(out.slot.is_some() && started >= second.get(), "{} {:?}", started - second.get(), out.waited);
 }
 
 #[test]
