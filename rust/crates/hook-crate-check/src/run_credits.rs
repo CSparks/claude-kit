@@ -55,7 +55,9 @@ pub fn run_credit(call: &Call, record: &Value) -> Option<CheckRecord> {
     if text(record, "status") != "ended" || record["exit"].as_i64() != Some(0) {
         return None;
     }
-    compile_credit(call, record, record["pipefail"].as_bool() == Some(true))
+    let credit = compile_credit(call, record, record["pipefail"].as_bool() == Some(true))?;
+    // Only an ended run vouches for other writers; one with no start time says nothing of when its compile began.
+    Some(CheckRecord { from: (credit.ts > 0).then_some(credit.ts), ..credit })
 }
 
 /// A run that ended on a compile error: the command it ran, where, and the output it saved.
@@ -101,7 +103,7 @@ fn live_credit(call: &Call, record: &Value) -> Option<CheckRecord> {
     compile_credit(call, record, true)
 }
 
-fn writer_runs(trees: &[String], writer: &str) -> Vec<Value> {
+fn writer_runs(trees: &[String], writer: &str) -> Vec<(String, Value)> {
     let mut found = Vec::new();
     for tree in trees {
         let dir = jspath::join(Style::native(), &[tree, "target", "broker", "runs"]);
@@ -110,19 +112,25 @@ fn writer_runs(trees: &[String], writer: &str) -> Vec<Value> {
         names.retain(|n| n.starts_with("run-") && n.ends_with(".json"));
         names.sort();
         for name in &names[names.len().saturating_sub(RUNS_NEWEST)..] {
-            let read = fs::read(jspath::join(Style::native(), &[&dir, name])).ok();
-            let record = read.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-            found.extend(record.filter(|r| !text(r, "writer").is_empty() && same_writer_id(text(r, "writer"), writer)));
+            let file = jspath::join(Style::native(), &[&dir, name]);
+            let record = fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+            let mine = record.filter(|r| !text(r, "writer").is_empty() && same_writer_id(text(r, "writer"), writer));
+            found.extend(mine.map(|r| (file, r)));
         }
     }
     found
+}
+
+/// The record files of `writer`'s runs still going.
+pub fn live_run_files(call: &Call, trees: &[String], writer: &str) -> Vec<String> {
+    writer_runs(trees, writer).into_iter().filter(|(_, r)| live_credit(call, r).is_some()).map(|(file, _)| file).collect()
 }
 
 /// The ended and the live credits of every run `writer` started under `trees`.
 pub fn writer_credits(call: &Call, trees: &[String], writer: &str) -> (Vec<CheckRecord>, Vec<CheckRecord>) {
     let records = writer_runs(trees, writer);
     let owned = |credit: CheckRecord| CheckRecord { writer: writer.to_string(), ..credit };
-    let ended = records.iter().filter_map(|r| run_credit(call, r).map(owned)).collect();
-    let live = records.iter().filter_map(|r| live_credit(call, r).map(owned)).collect();
+    let ended = records.iter().filter_map(|(_, r)| run_credit(call, r).map(owned)).collect();
+    let live = records.iter().filter_map(|(_, r)| live_credit(call, r).map(owned)).collect();
     (ended, live)
 }

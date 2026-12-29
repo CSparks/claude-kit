@@ -42,6 +42,8 @@ pub struct CheckRecord {
     pub theirs: bool,
     /// A pass nothing proves ran to its end: it is credited, and dates no working crate.
     pub unproven: bool,
+    /// No later than the compile began; `None` when the record cannot say.
+    pub from: Option<i64>,
 }
 
 impl CheckRecord {
@@ -55,6 +57,7 @@ impl CheckRecord {
             unfinished: value["unfinished"].as_bool() == Some(true),
             theirs: value["theirs"].as_bool() == Some(true),
             unproven: value["unproven"].as_bool() == Some(true),
+            from: value["from"].as_i64(),
         }
     }
 
@@ -75,6 +78,9 @@ impl CheckRecord {
         }
         if self.unproven {
             map.insert("unproven".into(), true.into());
+        }
+        if let Some(from) = self.from {
+            map.insert("from".into(), from.into());
         }
         Value::Object(map)
     }
@@ -210,9 +216,13 @@ fn covers(check: &CheckRecord, crate_dir: &str) -> bool {
     !check.scope.is_empty() && in_scope(&lib, &check.scope.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
+fn proves(check: &CheckRecord, crate_dir: &str) -> bool {
+    check.ok && !check.unproven && !check.unfinished && covers(check, crate_dir)
+}
+
 /// When any writer's check last proved `crate_dir` compiles.
 pub fn last_compiled(checks: &[CheckRecord], crate_dir: &str) -> Option<i64> {
-    checks.iter().filter(|c| c.ok && !c.unproven && !c.unfinished && covers(c, crate_dir)).map(|c| c.ts).max()
+    checks.iter().filter(|c| proves(c, crate_dir)).map(|c| c.ts).max()
 }
 
 /// When `writer`'s newest passing check over `crate_dir` was, 0 with none.
@@ -257,6 +267,11 @@ pub fn unverified_crates(turns: &TurnStore, query: &UnverifiedQuery, env: &Env) 
         .filter_map(|(dir, edited_at)| {
             // Reversed, so the first of equally new records wins, as a stable descending sort picks it.
             let covering = mine.iter().rev().filter(|c| covers(c, &dir)).max_by_key(|c| c.ts);
+            // Anyone's passed compile that began after the edit proves it, unless this writer's own check ran later.
+            let shared = query.checks.iter().filter(|c| proves(c, &dir)).filter_map(|c| c.from).filter(|&from| from >= edited_at).max();
+            if shared.is_some_and(|from| covering.is_none_or(|own| own.ts < from.max(edited_at))) {
+                return None;
+            }
             let crate_dir = low_slash(&dir);
             match covering {
                 Some(check) if check.ts >= edited_at => (!check.ok && !check.theirs).then(|| {

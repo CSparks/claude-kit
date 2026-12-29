@@ -38,6 +38,8 @@ pub const CHECK: &dyn Check = &CrateCheck { name: CHECK_ID };
 pub const HANDBACK: &dyn Check = &CrateCheck { name: "crate-check-handback" };
 
 const CHECK_ID: &str = "crate-check";
+const AFTER_CALL_SLACK_MS: i64 = 30_000;
+const SHARED_BUILD: &str = "A coordinator running the shared build does not lift this: a cargo check is still wanted, and a brief that forbids a build of the game does not forbid it. One that would queue past your run goes as `builds --run \"cargo check -p <crate>\" --out target/<file>`, which counts while it runs; any writer's check that began after your last edit and passed counts too.";
 
 /// The line `builds` prints over a run it reports.
 static RUN_SAID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^run (run-[0-9A-Za-z_-]+): ").expect("a fixed pattern"));
@@ -155,7 +157,9 @@ impl Watch<'_> {
         }
         let scope = run_credits::scopes_of(self.call, command, start, shell);
         let errored = self.call.event() == Event::PostToolUseFailure;
-        let green = CheckRecord { writer: self.writer.clone(), ts: self.call.clock.now_ms, ok: true, scope: scope.clone(), ..CheckRecord::default() };
+        // A call's own length reaches back over its wait; the slack covers the hooks that ran between its end and here.
+        let from = self.call.payload.get("duration_ms").and_then(Value::as_i64).map(|ran| self.call.clock.now_ms - ran - AFTER_CALL_SLACK_MS);
+        let green = CheckRecord { writer: self.writer.clone(), ts: self.call.clock.now_ms, ok: true, scope: scope.clone(), from, ..CheckRecord::default() };
         match outcome::of(command, &output, compile_only, errored) {
             Outcome::Passed => {
                 self.record(green);
@@ -189,7 +193,7 @@ impl Watch<'_> {
         let found = culprits(&files, &self.writer, &claimants, &|_, file| repo_relative(file, &self.call.env));
         let claimed = |file: &str| found.iter().any(|c| c.file == file);
         let theirs = !files.is_empty() && files.iter().all(|file| !self.has_edited(file) && (claimed(file) || self.left_uncommitted(file)));
-        self.record(CheckRecord { writer, ts: now, ok: false, scope: scope.clone(), failed: Some(failed_in.clone()), unfinished, theirs, unproven: false });
+        self.record(CheckRecord { writer, ts: now, ok: false, scope: scope.clone(), failed: Some(failed_in.clone()), unfinished, theirs, ..CheckRecord::default() });
         if failed_in.is_empty() {
             return None;
         }
@@ -299,7 +303,7 @@ impl Watch<'_> {
             let held = Value::from(said.clone());
             if self.turns.read(&self.root, &slot).as_ref() != Some(&held) {
                 self.turns.write(&self.root, &held, &slot);
-                return Some(format!("\nYour report was not delivered (KIT-T2418). Run the check, then deliver it again. If the check cannot finish now, deliver it again and say in it that the crate is unchecked: the second delivery of the same state passes.\n{said}"));
+                return Some(format!("\nYour report was not delivered (KIT-T2418). Run the check, then deliver it again. If the check cannot finish now, deliver it again and say in it that the crate is unchecked: the second delivery of the same state passes.\n{SHARED_BUILD}\n{said}"));
             }
         }
         self.name_unchecked();
@@ -324,7 +328,8 @@ impl Watch<'_> {
             return;
         }
         let why = if live.is_empty() { "no check of it passed after the last edit" } else { "a build of it is still queued or running" };
-        unchecked_handbacks::note(&self.turns, &self.root, self.call.payload.session_id(), &self.call.agent(), &open, why);
+        let runs = run_credits::live_run_files(self.call, &trees, &self.writer);
+        unchecked_handbacks::note(&self.turns, &self.root, self.call.payload.session_id(), &self.call.agent(), &open, why, &runs);
     }
 
     fn at_stop(&self) -> Option<String> {

@@ -155,6 +155,7 @@ fn the_rust_reads_and_writes_what_the_javascript_does() {
         unfinished: true,
         theirs: false,
         unproven: false,
+        from: None,
     };
     record_check(&turns, &tree, &record, &env);
     let message = put("msg.txt", "mine");

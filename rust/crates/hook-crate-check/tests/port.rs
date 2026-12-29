@@ -181,6 +181,37 @@ fn a_hand_back_on_a_build_still_queued_names_the_crate_unchecked() {
     let lines = tell();
     assert!(lines.len() == 1 && lines[0].contains("agent a1") && lines[0].contains("still queued or running"), "{lines:?}");
     assert_eq!(tell(), Vec::<String>::new());
+    // The run outlives its agent; how it ends is told once.
+    let done = json!({ "status": "ended", "exit": 101, "id": "run-20261229000000-aaaa" });
+    side.write("repo/target/broker/runs/run-20261229000000-aaaa.json", &done.to_string());
+    let after = tell();
+    assert!(after.len() == 1 && after[0].contains("agent a1") && after[0].contains("FAILED"), "{after:?}");
+    assert_eq!(tell(), Vec::<String>::new());
+}
+
+/// A check another writer's call proves covers this writer's edit when it began after the edit; one still running
+/// vouches for nobody else.
+#[test]
+fn another_writers_later_check_lets_the_stop_through() {
+    let pair = edited_by("parity|a1");
+    let side = &pair.sides[1];
+    let check = |duration_ms: Option<i64>| {
+        let mut fields = ran("cargo check", "    Finished dev profile\n");
+        fields["agent_id"] = Value::from("c9");
+        if let Some(ms) = duration_ms {
+            fields["duration_ms"] = Value::from(ms);
+        }
+        let mut call = TestCall::new(payload(side, "PostToolUse", &fields)).cwd(&side.repo).build();
+        call.env = side.env.for_event();
+        CHECK.run(&call).expect("the check runs");
+    };
+    let started = kit_base::iso_time::iso_string(std::time::UNIX_EPOCH.elapsed().expect("clock").as_millis() as i64);
+    let running = json!({ "command": "cargo check", "cwd": side.repo, "writer": "parity|c9", "status": "running", "limitS": 900, "startedAt": started });
+    side.write("repo/target/broker/runs/run-20261229000000-bbbb.json", &running.to_string());
+    check(None);
+    assert!(stop_of(side).1.contains("no cargo check after your last edit"), "a check of unknown length proves no start");
+    check(Some(1_000));
+    assert_eq!(stop_of(side).1, "");
 }
 
 #[test]

@@ -72,4 +72,11 @@ fn an_edited_crate_is_unverified_until_a_later_check_covers_it() {
     assert!(!ask(&[check(20, false, Some(vec!["other".into()]))])[0].failed);
     assert_eq!(ask(&[check(5, true, None)]).len(), 1);
     assert!(nudge_text(&ask(&[])).contains("no cargo check after your last edit of it"));
+    // Another writer's compile counts only when it began after the edit (10) and no own failure came later.
+    let other = |from, ts| CheckRecord { writer: "s|b".into(), from, ..check(ts, true, None) };
+    assert!(ask(&[other(Some(15), 30)]).is_empty());
+    assert_eq!(ask(&[other(Some(5), 30)]).len(), 1, "it began before the edit");
+    assert_eq!(ask(&[other(None, 30)]).len(), 1, "its start is unknown");
+    assert!(ask(&[other(Some(15), 30), check(40, false, None)])[0].failed);
+    assert!(ask(&[check(12, false, None), other(Some(15), 30)]).is_empty());
 }
