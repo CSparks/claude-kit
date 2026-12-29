@@ -7,7 +7,8 @@ use std::sync::LazyLock;
 use kit_shell::shell_segments::{blind_segments, is_wholly_quoted, segments, shell_of_tool, shell_tokens, unquote_spans, Segment};
 use regex::Regex;
 
-const STAMP_WORDS: [&str; 6] = ["releaseDead", "releaseAgent", "releaseClaims", "releaseOwn", "CLAUDE_KIT_CLAIMS_STAMP", "claims-stamps"];
+const STAMP_WORDS: [&str; 8] =
+    ["releaseDead", "releaseAgent", "releaseClaims", "releaseOwn", "recordDoneCall", "takeDoneCall", "CLAUDE_KIT_CLAIMS_STAMP", "claims-stamps"];
 const INERT_COMMANDS: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
 const READING_COMMANDS: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
 const WRAPPERS: [&str; 8] = ["env", "sudo", "time", "nohup", "exec", "command", "call", "start"];
@@ -201,8 +202,8 @@ fn assigns_claims(tokens: &[String]) -> bool {
     })
 }
 
-/// True when a subagent's command must be refused.
-pub fn names_release(command: &str, tool: &str) -> bool {
+/// Whether the line runs claims with a `wanted` flag, or (`hard`) names one of the words no command of a subagent may.
+fn names_flag(command: &str, tool: &str, wanted: fn(&str) -> bool, hard: &[&str]) -> bool {
     let shell = shell_of_tool(tool);
     let parsed = segments(command, shell);
     let ambiguous = parsed.ambiguous();
@@ -215,18 +216,23 @@ pub fn names_release(command: &str, tool: &str) -> bool {
         parsed.parts.iter().flat_map(|s| shell_tokens(&s.text)).collect()
     };
     let words: Vec<String> = tokens.iter().flat_map(|t| pieces(t)).collect();
-    if words.iter().any(|w| STAMP_WORDS.iter().any(|hard| w.eq_ignore_ascii_case(hard))) {
+    if words.iter().any(|w| hard.iter().any(|hard| w.eq_ignore_ascii_case(hard))) {
         return true;
     }
-    if !words.iter().any(|w| is_release_flag(w)) {
+    if !words.iter().any(|w| wanted(w)) {
         return false;
     }
     let found = invocations(command, shell);
     // Blind segments split inside quotes, so an unpaired line needs the flag in the invocation's own segment.
     if ambiguous {
-        return found.iter().any(|inv| inv.tokens.iter().flat_map(|t| pieces(t)).any(|w| is_release_flag(&w)));
+        return found.iter().any(|inv| inv.tokens.iter().flat_map(|t| pieces(t)).any(|w| wanted(&w)));
     }
     assigns_claims(&tokens) || !found.is_empty()
+}
+
+/// True when a subagent's command must be refused.
+pub fn names_release(command: &str, tool: &str) -> bool {
+    names_flag(command, tool, is_release_flag, &STAMP_WORDS)
 }
 
 /// The agent id the main thread's plain `claims --release <id>` names, or "".
@@ -236,15 +242,7 @@ pub fn release_target(command: &str, tool: &str) -> String {
 
 /// Whether any command of the line runs claims with `--done`, however it is written.
 pub fn names_done(command: &str, tool: &str) -> bool {
-    let shell = shell_of_tool(tool);
-    let parsed = segments(command, shell);
-    if parsed.ambiguous() || prints_only(&parsed.parts) || reads_only(&parsed.parts) {
-        return false;
-    }
-    invocations(command, shell).iter().any(|invocation| {
-        let after = invocation.at.map_or(invocation.tokens.len(), |at| at + 1);
-        invocation.tokens.iter().skip(after).any(|token| unquote_spans(token).eq_ignore_ascii_case("--done"))
-    })
+    names_flag(command, tool, |word| word.eq_ignore_ascii_case("--done"), &[])
 }
 
 /// The word that follows a flag `wanted` accepts in a plain claims invocation of the line, or "".

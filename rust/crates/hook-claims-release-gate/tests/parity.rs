@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use hook_claims_release_gate::CHECK;
-use hook_core::{Call, Check, Payload};
+use hook_core::{Call, Payload};
 use kit_base::Clock;
 use hook_parity::{js_hook, kit_root, run_rust, Outcome, Side};
 use serde_json::{json, Value};
@@ -207,7 +207,18 @@ fn a_done_call_written_any_other_way_is_refused_and_leaves_no_record() {
             "claims --done src/a.rs --release a55dead0",
             "claims --done",
             "bash -c \"claims --done src/a.rs\"",
+            "D=--done; claims $D src/a.rs",
+            "echo \"claims --done src/a.rs\" | bash",
             "export CLAUDE_KIT_CLAIMS_STAMP='00000000000000000000000000000000'; claims --done src/a.rs",
+        ],
+    ));
+    // Nor may a subagent write or spend a record itself.
+    check(agree(
+        &side,
+        2,
+        &[
+            "node -e \"import('./hooks/lib/claims-stamp.mjs').then((m) => m.recordDoneCall({ files: ['src/a.rs'] }))\"",
+            "node -e \"import('./hooks/lib/claims-stamp.mjs').then((m) => m.takeDoneCall({ files: ['src/a.rs'] }))\"",
         ],
     ));
     let [js, rust] = both(&side, "", "Bash", "cd src && claims --done a.rs");

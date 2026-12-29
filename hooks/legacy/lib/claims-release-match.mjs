@@ -23,7 +23,7 @@ import { blindSegments, segments, shellOfTool, shellTokens, unquoteSpans, WHOLLY
 import { STAMP_ENV } from '../../lib/claims-stamp.mjs';
 
 const CLAIMS_NAME = /^claims$/i;
-const HARD_NAME = new RegExp(`^(?:releaseDead|releaseAgent|releaseClaims|releaseOwn|${STAMP_ENV}|claims-stamps)$`, 'i');
+const HARD_NAME = new RegExp(`^(?:releaseDead|releaseAgent|releaseClaims|releaseOwn|recordDoneCall|takeDoneCall|${STAMP_ENV}|claims-stamps)$`, 'i');
 const RELEASE_FLAG = /^--release$/i;
 const DONE_FLAG = /^--done$/i;
 const SEPARATORS = /[\s/.=:,;(){}$<>|&@!*?[\]]+/;
@@ -108,19 +108,22 @@ const invocations = (command, toolName) => { const ctx = { shell: shellOfTool(to
 // A variable assigned a path that names claims: `S=scripts/claims.mjs; node "$S" --release`.
 const assignsClaims = (tokens) => tokens.some((t) => ASSIGNMENT.test(unquoteSpans(t)) && namesClaims(unquoteSpans(t).replace(ASSIGNMENT, '')));
 
-export function namesRelease(command, toolName) {
+// Whether the line runs claims with the `wanted` flag, or names a `hard` word.
+function namesFlag(command, toolName, wanted, hard) {
   const text = String(command || '');
   const segs = segments(text, { shell: shellOfTool(toolName) });
   if (!segs.ambiguous && (printsOnly(segs) || readsOnly(segs))) return false;
   const tokens = segs.ambiguous ? text.split(/\s+/) : segs.map((s) => shellTokens(s.text)).flat();
   const words = tokens.flatMap(pieces);
-  if (words.some((w) => HARD_NAME.test(w))) return true;
-  if (!words.some((w) => RELEASE_FLAG.test(w))) return false;
+  if (hard && words.some((w) => hard.test(w))) return true;
+  if (!words.some((w) => wanted.test(w))) return false;
   const found = invocations(text, toolName);
   // Blind segments split inside quotes, so an unpaired line needs the flag in the invocation's own segment.
-  if (segs.ambiguous) return found.some((inv) => inv.tokens.flatMap(pieces).some((w) => RELEASE_FLAG.test(w)));
+  if (segs.ambiguous) return found.some((inv) => inv.tokens.flatMap(pieces).some((w) => wanted.test(w)));
   return assignsClaims(tokens) || found.length > 0;
 }
+
+export const namesRelease = (command, toolName) => namesFlag(command, toolName, RELEASE_FLAG, HARD_NAME);
 
 // The word that follows `flag` in a plain claims invocation of the line, or ''.
 function flagArgument(command, toolName, wanted) {
@@ -139,8 +142,4 @@ function flagArgument(command, toolName, wanted) {
 export const releaseTarget = (command, toolName) => flagArgument(command, toolName, RELEASE_FLAG);
 
 /** Whether any command of the line runs claims with `--done`, however it is written. */
-export function namesDone(command, toolName) {
-  const segs = segments(String(command || ''), { shell: shellOfTool(toolName) });
-  if (segs.ambiguous || printsOnly(segs) || readsOnly(segs)) return false;
-  return invocations(command, toolName).some(({ tokens, at }) => at !== LOOSE && tokens.slice(at + 1).some((t) => DONE_FLAG.test(unquoteSpans(t))));
-}
+export const namesDone = (command, toolName) => namesFlag(command, toolName, DONE_FLAG);

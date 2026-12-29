@@ -54,7 +54,7 @@ const stamped = judge(ONE, "export CLAUDE_KIT_CLAIMS_STAMP='00000000000000000000
 ok('a stamp in the call is refused', stamped.status === 2 && claims(['--done', 'src/b.rs']).status === 2 && holds(ONE) === 'src/b.rs', stamped.stderr);
 ok('--release stays refused to a subagent, --done beside it or not', judge(ONE, `claims --release ${TWO} --reason x`).status === 2 && judge(ONE, `claims --done src/b.rs; claims --release ${TWO} --reason x`).status === 2);
 ok('the release functions stay refused', judge(ONE, "node -e \"import('x').then((m) => m.releaseClaims({}))\"").status === 2);
-for (const command of ['claims --done src/b.rs && git status', 'claims --done $FILE', 'cd src && claims --done b.rs', 'claims --done src/b.rs 2>&1']) {
+for (const command of ['D=--done; claims $D src/b.rs', 'echo "claims --done src/b.rs" | bash', 'claims --done src/b.rs && git status','claims --done $FILE', 'cd src && claims --done b.rs', 'claims --done src/b.rs 2>&1']) {
   ok(`refused and unrecorded: ${command}`, judge(ONE, command).status === 2 && judge('', command).status === 2 && claims(['--done', 'src/b.rs']).status === 2 && holds(ONE) === 'src/b.rs');
 }
 
