@@ -4,7 +4,6 @@
 //! `builds` to read (KIT-D232). Background calls are row-tag's.
 
 use hook_core::{Answer, Call, Check, Verdict};
-use kit_base::jspath::{self, Style};
 use kit_broker::broker_calls::uses_cargo;
 use kit_broker::build_wrap::{needs_only_writer, safe_writer, shimmed_command, split_git_calls};
 use kit_shell::hits::git_calls::git_calls;
@@ -25,10 +24,7 @@ const SCRIPT_HELP: &str = "This script can start a build, whatever it is asked. 
 
 pub struct BuildWrap;
 
-/// The folder of the shims that take cores from the budget before the real tool runs.
-pub fn shim_dir(kit_root: &str) -> String {
-    jspath::join(Style::native(), &[kit_root, "bin", "build-shims"])
-}
+pub use kit_broker::builds::build_run::shim_dir;
 
 fn block_text(resend: &str) -> String {
     [format!("{HEAD} (KIT-D135, KIT-T1924)."), "Resend the call with this prefix already in place (nothing is rewritten for you):".into(), String::new(), resend.into(), String::new()].join("\n")

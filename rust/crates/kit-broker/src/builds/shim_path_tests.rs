@@ -67,6 +67,21 @@ fn layout() -> Layout {
     Layout { base, own, older, via_current, checkout, real }
 }
 
+#[test]
+fn a_published_copy_is_named_through_current_and_a_checkout_as_it_is() {
+    let laid = layout();
+    let runtime = laid.base.join("claude-kit-runtime");
+    let copy = runtime.join("ccc3333");
+    folder_with(copy.join("bin").join("build-shims"));
+    let own = build_run::shim_dir(&text(&copy));
+    assert!(own.ends_with("build-shims") && own.contains("ccc3333"), "no link yet: {own}");
+    link_folder(&copy, &runtime.join("current"));
+    let named = build_run::shim_dir(&text(&copy)).replace('\\', "/");
+    assert!(named.ends_with("claude-kit-runtime/current/bin/build-shims"), "{named}");
+    let checkout = build_run::shim_dir(&text(&laid.base.join("checkout")));
+    assert!(!checkout.contains("current"), "{checkout}");
+}
+
 fn orders(items: &[String]) -> Vec<Vec<String>> {
     if items.len() < 2 {
         return vec![items.to_vec()];

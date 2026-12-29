@@ -6,9 +6,22 @@ use kit_base::Env;
 
 use super::shim_path;
 
-/// The shim folder of the kit at `kit_root`.
+const RUNTIME_DIR: &str = "claude-kit-runtime";
+/// The link a publish moves, in one step, to the copy it made.
+const CURRENT: &str = "current";
+
+/// The shim folder of the kit at `kit_root`. For a published copy it is the one through `current`, so a command pasted
+/// from a printed line runs the newest runner after a publish; a running build stays in the copy it started in.
 pub fn shim_dir(kit_root: &str) -> String {
-    jspath::join(Style::native(), &[kit_root, "bin", "build-shims"])
+    let style = Style::native();
+    let parent = jspath::dirname(style, kit_root);
+    if jspath::basename(style, &parent) == RUNTIME_DIR {
+        let linked = jspath::join(style, &[&parent, CURRENT, "bin", "build-shims"]);
+        if std::path::Path::new(&linked).is_dir() {
+            return linked;
+        }
+    }
+    jspath::join(style, &[kit_root, "bin", "build-shims"])
 }
 
 /// The real `tool` behind the shims of the kit at `kit_root`.
