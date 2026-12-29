@@ -80,6 +80,8 @@ Changed: crate-check also runs on PostToolUseFailure; a pass needs cargo's Finis
 
 Still not covered: a detached run nobody reads is noted by nothing.
 
+Live after publish (runtime 6b1e5546, then 3a738538): by 05:35Z crate-check had run on a failed shell call once, the live mark (since 05:29:07) carried six further errors and had told its writer, and fix turns started at 05:33:01 and 05:33:03. That a particular turn was owed to the change, and not one the old code would also have given, is not shown.
+
 ## History
 - [2026-12-27 21:15] (created) bug — checkout-holder / builds: a one-line compile fix starves behind builds that can only fail on the line it fixes.
 - [2026-12-27 21:30] (landed) cc05fb70 A refused edit sent again is not refused for its own refusal, and a wait no longer says free over a build that just star

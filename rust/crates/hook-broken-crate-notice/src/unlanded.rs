@@ -20,7 +20,7 @@ pub(crate) struct Unlanded {
     pub latest: String,
 }
 
-fn tail(path: &str) -> String {
+pub(crate) fn tail(path: &str) -> String {
     let read = || -> std::io::Result<Vec<u8>> {
         let mut file = File::open(path)?;
         let from = file.metadata()?.len().saturating_sub(TAIL_BYTES);

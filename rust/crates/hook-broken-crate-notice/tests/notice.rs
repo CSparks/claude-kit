@@ -103,6 +103,30 @@ fn a_refused_or_dropped_edit_is_named_and_a_later_one_is_told_again() {
 }
 
 #[test]
+fn a_new_module_file_brings_the_private_check_once() {
+    let dir = TempDir::new("unlinked");
+    dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+    for folder in ["repo/.git/objects", "repo/.git/refs", "repo/.ai"] {
+        fs::create_dir_all(dir.path(folder)).unwrap();
+    }
+    dir.write("repo/crates/a/Cargo.toml", "[package]\nname = \"game\"\nversion = \"0.1.0\"\n");
+    dir.write("repo/crates/a/src/lib.rs", "pub fn f() {}\n");
+    let created = |file: &str, kind: &str| {
+        let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Write", "session_id": "S1", "agent_id": "agentBreaker",
+            "transcript_path": dir.path("session.jsonl"), "tool_response": { "type": kind, "filePath": dir.path(file) } });
+        let call = TestCall::new(payload).cwd(&dir.path("repo")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &dir.path("slots")).build();
+        CHECK.run(&call).unwrap().context.unwrap_or_default()
+    };
+    let said = created("repo/crates/a/src/boss/mod.rs", "create");
+    assert!(said.contains("mod boss;") && said.contains("cargo rustc -p game --lib --profile check -- --cfg wip_"), "{said}");
+    for (file, kind) in [("repo/crates/a/src/lib.rs", "create"), ("repo/crates/a/src/a.rs", "update"), ("repo/crates/a/tests/a.rs", "create")] {
+        assert_eq!(created(file, kind), "", "{file} {kind}");
+    }
+    dir.write("session/subagents/agent-agentBreaker.jsonl", &format!("{}\n", json!({ "attachment": said })));
+    assert_eq!(created("repo/crates/a/src/other.rs", "create"), "", "once a writer");
+}
+
+#[test]
 fn an_unadopted_or_excluded_repo_keeps_the_notice() {
     let plain = tree(false);
     assert!(!plain.run("S1", "agentBreaker").is_refusal());

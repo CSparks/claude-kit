@@ -2,10 +2,12 @@
 //! (hooks/broken-crate-notice.mjs, KIT-T1245). The marker is written by crate-check when another writer's cargo check
 //! fails in the crate; this delivers it to the writer named in it on that writer's next tool call, once per marker.
 //! It starts no program and runs no build. The main thread is also told of its session's long build holds here
-//! (KIT-T2339), on the call the event already makes.
+//! (KIT-T2339), and a writer that creates a source file how to compile it before linking it (KIT-T2533), on the call
+//! the event already makes.
 
 mod long_hold;
 mod unlanded;
+mod unlinked;
 mod untold;
 
 use hook_core::{Answer, Call, Check, Verdict};
@@ -40,7 +42,10 @@ impl Check for BrokenCrateNotice {
         }
         let agent = call.agent();
         let held = (agent.is_empty() && !call.time_is_up()).then(|| long_hold::take(&call.env, session)).flatten();
-        let answer = self.broken(call, session, &agent)?;
+        let mut answer = self.broken(call, session, &agent)?;
+        if let Some(text) = unlinked::note(call).filter(|_| !call.time_is_up()) {
+            answer = answer.context(text);
+        }
         Ok(match held {
             Some(text) => answer.context(text),
             None => answer,

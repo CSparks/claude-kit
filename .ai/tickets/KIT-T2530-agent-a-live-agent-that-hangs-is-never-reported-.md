@@ -50,6 +50,8 @@ The harness writes nothing to a transcript while a prompt waits. ~/.claude/sessi
 
 Changed: the notice for a silent shell call now leads with the prompt as the usual cause. It already named the command. No permission setting touched; defaultMode is auto.
 
+Can the kit's rewriting cause a prompt: not determined. What was seen is that a rewritten call can be refused, not held: 02:21Z auto mode gave no verdict because a hook had changed the input (KIT-T2532). Also: the quiet-agent notice rides the main thread's PostToolUse and UserPromptSubmit, so it could not reach a main thread held in a questionnaire (03:32:56-04:20:59).
+
 ## History
 - [2026-12-29 04:22] (created) bug — [agent] A live agent that hangs is never reported: on 2026-12-28 two agents of session bd9db1e2 (a851f16a2bd348fa3, ae28e3588966cbcff)…
 - [2026-12-29 04:44] (landed) d89404db The orchestrator is told of a subagent that hangs (implements KIT-T2530)

@@ -89,6 +89,18 @@ fn a_call_that_exits_non_zero_is_noted() {
 }
 
 #[test]
+fn a_private_compile_of_unlinked_files_neither_marks_the_crate_nor_clears_it() {
+    let private = "cargo rustc -p one --lib --profile check -- --cfg wip_a1";
+    let pair = game();
+    let side = &pair.sides[1];
+    judged(side, "PostToolUseFailure", private, &format!("Exit code 101\n{BROKEN}"));
+    assert_eq!(marked(side), "");
+    judged(side, "PostToolUse", "cargo check", BROKEN);
+    judged(side, "PostToolUse", private, "    Finished dev profile\n");
+    assert!(marked(side).ends_with("src/lib.rs"));
+}
+
+#[test]
 fn a_failed_detached_run_is_noted_when_it_ends_in_the_call_and_when_its_result_is_read() {
     let ran = format!("run {RUN}: cargo check --message-format short\n  ended with exit 101 after 81 s\n");
     for command in [String::from("builds --run \"cargo check\" --out target/t.txt"), format!("builds --result {RUN}")] {
