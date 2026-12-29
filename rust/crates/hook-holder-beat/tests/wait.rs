@@ -305,11 +305,15 @@ fn another_sessions_edit_is_answered_while_many_edits_wait() {
         let other = runner.answer(&game.call("other", "", "README.md", LONG_MS)).unwrap();
         assert_eq!(other.outcome.status, 0, "{}", other.outcome.stderr);
         assert!(waiting.iter().all(|one| !one.is_finished()), "it was answered while every edit still waited");
+        thread::sleep(HELD);
         game.build_ends();
         for one in waiting {
             let answered = one.join().unwrap();
             assert_eq!(answered.outcome.status, 0, "{}", answered.outcome.stderr);
-            assert!(answered.runs.iter().filter(|run| run.hook == "holder-beat").all(|run| !run.is_over()), "a wait is no slow run: {:?}", answered.runs);
+            // The wait is no slow run: it is added to the run's time budget. What the check itself takes moves with the
+            // load of the machine and is held to its budget by the tests of single edits.
+            let run = answered.runs.iter().find(|run| run.hook == "holder-beat").expect("the check ran");
+            assert!(u128::from(run.budget.ms) >= HELD.as_millis(), "the wait is in the run's budget: {run:?}");
         }
     });
 }

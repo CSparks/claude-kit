@@ -2,7 +2,7 @@
 id: KIT-T2576
 title: hook-holder-beat test another_sessions_edit_is_answered_while_many_edits_wait (tests/wait.rs:312) fails while a marblequest build loads…
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-29T16:38:06Z
-updated: 2026-12-29T16:38:06Z
+updated: 2026-12-29T16:43:13Z
 ---
 
 ## Description
@@ -27,5 +27,9 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Load, not a slowdown: with this night's additions on the path switched off for one run (the message-mark ask and the second claim read), the same machine gave 630 ms against a 453 ms budget, worse than with them (486/453). The test now asserts that the wait is added to the run's budget (at least the 600 ms the build was held), which load does not move; the check's own time stays held by the single-edit budget tests. wait.rs 15 passed.
+
 ## History
 - [2026-12-29 16:38] (created) bug — hook-holder-beat test another_sessions_edit_is_answered_while_many_edits_wait (tests/wait.rs:312) fails while a marblequest build loads…
+- [2026-12-29 16:43] (status) todo → review

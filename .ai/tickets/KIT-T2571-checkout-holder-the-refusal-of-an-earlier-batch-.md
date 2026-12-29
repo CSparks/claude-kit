@@ -32,6 +32,8 @@ Cause, from the agent transcript and the message-refusals records: the version s
 
 Not fixed live by 8372585a alone: the mark depended on the transcript holding the judged call, which it does not yet when a refusal is immediate. Fixed with KIT-T2572.
 
+NOT YET SEEN LIVE (2026-12-29 16:39Z): since 5d97717c went live (16:31Z) the transcripts hold no immediate refusal with follow-up edits of the same crate in its message. The same search finds the six earlier cases, two of them with edits that landed. Stays in review until one is seen with every follow-up refused.
+
 ## History
 - [2026-12-29 15:53] (created) bug — checkout-holder: the refusal of an earlier batch lapses (30 s) in the middle of a new message, so its first three edits were refused and…
 - [2026-12-29 16:08] (status) todo → review

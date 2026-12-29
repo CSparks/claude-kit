@@ -38,6 +38,8 @@ Tested 07:22: one_message 6, one_writer 3, port 4 (time budget within 100 ms), w
 
 Published 1519b333. Passing a file on is not yet usable by a subagent in auto mode: see KIT-T2567.
 
+NOT YET SEEN LIVE (2026-12-29 16:39Z): since 5d97717c went live (16:31Z) the transcripts hold no immediate refusal with follow-up edits of the same crate in its message. The same search finds the six earlier cases, two of them with edits that landed. Stays in review until one is seen with every follow-up refused.
+
 ## History
 - [2026-12-29 12:11] (created) bug — checkout-holder: a file handed to one writer was taken over mid-batch (MAR-T079, 2026-12-29 12:07Z).
 - [2026-12-29 13:24] (status) todo → review
