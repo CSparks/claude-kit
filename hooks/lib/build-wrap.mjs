@@ -27,8 +27,9 @@ const safeWriter = (w) => String(w || '').replace(/[^\w.|-]/g, '_');
 
 // `builds --wait` needs the writer too: a wait without it opens windows no build of the same agent can tell are its own (KIT-T1281).
 // `builds --run` records it in its run record and hands it to the build's hold, so the agent's own edits pass its own build (KIT-T1320).
+// `builds --cancel` names the session asking, which may end only its own runs (KIT-T2529).
 const BUILDS_TOOL = /^builds(?:\.cmd)?$/i;
-const BUILDS_WRITER_FLAG = /^--(?:wait|run)\b/;
+const BUILDS_WRITER_FLAG = /^--(?:wait|run|cancel)\b/;
 const isBuildsWriterCall = (text) => toolCalls(text, BUILDS_TOOL).some((args) => BUILDS_WRITER_FLAG.test(args.find((w) => !/^["']/.test(w)) || ''));
 
 // A builds call with no cargo of its own needs only the writer export, which the git gate accepts beside a git call (KIT-T2095).

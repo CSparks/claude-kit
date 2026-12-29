@@ -61,6 +61,7 @@ import { BUILD_STATE, readWaiting, recordBuild } from './run-waiting.mjs';
 import { buildFolders, queueFor } from './build-folder-queue.mjs';
 import { windowEnv } from './run-window.mjs';
 import { namedWriter } from './writer-notes.mjs';
+import { cancelNote, isCancelled, runCancel } from './detached-cancel.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const SHIM_DIR = resolve(dirname(SELF), '..', '..', 'bin', 'build-shims');
@@ -71,8 +72,8 @@ const POLL_MS = 500;
 const MS_PER_SECOND = 1000;
 const TAIL_LINES = 30;
 const REBUILT_SHOWN = 6;
-const EXIT = { ENDED_OK: 0, RUNNING: 2, USAGE: 64 };
-export const RUN_STATUS = { RUNNING: 'running', ENDED: 'ended', TIMEOUT: 'timeout', QUEUED_TIMEOUT: QUEUED_STATUS };
+const EXIT = { ENDED_OK: 0, RUNNING: 2, USAGE: 64, CANCELLED: 130 };
+export const RUN_STATUS = { RUNNING: 'running', ENDED: 'ended', TIMEOUT: 'timeout', QUEUED_TIMEOUT: QUEUED_STATUS, CANCELLED: 'cancelled' };
 const STATUS = RUN_STATUS;
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -165,7 +166,7 @@ export function describeRun(record, tailLines = TAIL_LINES) {
       '  Do not sleep or poll: finish what needs no result, then write your handoff naming this id and the output file, and end; the orchestrator resumes you from that line,',
       `  and only then \`builds --result ${record.id}\` reads it.`].join('\n');
   }
-  const verdicts = { [STATUS.TIMEOUT]: `stopped at its ${record.limitS} s limit`, [STATUS.QUEUED_TIMEOUT]: `${NEVER_STARTED_TEXT} (exit ${record.exit})` };
+  const verdicts = { [STATUS.CANCELLED]: `cancelled by ${record.cancelledBy}`, [STATUS.TIMEOUT]: `stopped at its ${record.limitS} s limit`,[STATUS.QUEUED_TIMEOUT]: `${NEVER_STARTED_TEXT} (exit ${record.exit})` };
   const verdict = verdicts[record.status] || `ended with exit ${record.exit}`;
   return [head, `  ${verdict} after ${seconds(record.startedAt, record.endedAt)} s (${limitText(record)})`, `  output: ${record.out}`, ...(record.recovered ? [`  broker: ${record.recovered}`] : []), ...rebuiltLine(record.dirty), tailOf(record.out, tailLines)].join('\n');
 }
@@ -200,12 +201,12 @@ function killTree(pid) {
 }
 
 // Holds the build folders the command writes (build-folder-queue.mjs), telling `onWait` each new thing it waits for.
-async function takeFolders(record, { onWait }) {
+async function takeFolders(record, { onWait, isStopped }) {
   const wanted = buildFolders(record.command, record.cwd);
   if (!wanted.length) return null;
   const queue = queueFor(wanted, { run: record.id, command: record.command });
   let told = '';
-  for (let blocked = queue.take(); blocked; blocked = queue.take()) {
+  for (let blocked = queue.take(); blocked && !isStopped(); blocked = queue.take()) {
     const text = `build folder ${blocked.dir}, held by run ${blocked.holder.run || '(starting)'}: ${blocked.holder.command || ''}`;
     if (text !== told) onWait(told = text);
     await new Promise((done) => setTimeout(done, POLL_MS));
@@ -231,16 +232,23 @@ async function work(path) {
   let child = null;
   let folders = null;
   let timedOut = false;
+  let cancelledBy = '';
+  const isStopped = () => timedOut || !!cancelledBy;
   let recovered = '';
   const clock = limitClock({ limitMs: record.limitS * MS_PER_SECOND, waiting: () => readWaiting(waitingMarker).waiting });
   let shownWaitedS = 0;
+  const stopCommand = () => {
+    if (!child) return;
+    killTree(child.pid);
+    appendFileSync(record.out, releasedLine(releaseKilledGitLocks({ cwd: record.cwd, sinceMs: Date.parse(record.startedAt) })));
+  };
   const timer = setInterval(() => {
-    if (clock.tick()) {
+    if (!isStopped() && (cancelledBy = isCancelled(path))) stopCommand();
+    if (clock.tick() && !isStopped()) {
       timedOut = true;
-      killTree(child.pid);
-      appendFileSync(record.out, releasedLine(releaseKilledGitLocks({ cwd: record.cwd, sinceMs: Date.parse(record.startedAt) })));
+      stopCommand();
     }
-    if (!timedOut && clock.waitedS() !== shownWaitedS) {
+    if (!isStopped() && clock.waitedS() !== shownWaitedS) {
       shownWaitedS = clock.waitedS();
       writeRecord(path, { ...record, waitedS: shownWaitedS });
     }
@@ -250,11 +258,12 @@ async function work(path) {
     closeSync(fd);
     folders?.release();
     rmSync(waitingMarker, { recursive: true, force: true });
-    const queued = !timedOut && neverStarted(record.out, queuedMarker);
-    const exit = queued ? EXIT_QUEUED : commandExit;
-    const status = timedOut ? STATUS.TIMEOUT : queued ? STATUS.QUEUED_TIMEOUT : STATUS.ENDED;
+    const queued = !isStopped() && neverStarted(record.out, queuedMarker);
+    const exit = cancelledBy ? EXIT.CANCELLED : queued ? EXIT_QUEUED : commandExit;
+    const status = cancelledBy ? STATUS.CANCELLED : timedOut ? STATUS.TIMEOUT : queued ? STATUS.QUEUED_TIMEOUT : STATUS.ENDED;
     const waitedS = clock.waitedS();
-    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child.pid, ...(pipefail ? { pipefail } : {}), ...(waitedS ? { waitedS } : {}), ...(recovered ? { recovered } : {}) }, record.out, () => undefined);
+    rmSync(cancelNote(path), { force: true });
+    const ended = harvestDirty({ ...record, status, exit, endedAt: new Date().toISOString(), pid: child?.pid, ...(cancelledBy ? { cancelledBy } : {}),...(pipefail ? { pipefail } : {}), ...(waitedS ? { waitedS } : {}), ...(recovered ? { recovered } : {}) }, record.out, () => undefined);
     writeRecord(path, ended);
     const agent = String(record.writer || '').split('|')[1] || '-';
     recordFinished({ targetDir: join(record.root, 'target') }, { id: record.id, status: status === STATUS.ENDED ? `exit${exit}` : status, agent, ...(record.why ? { limitS: record.limitS, why: record.why } : {}) });
@@ -267,24 +276,26 @@ async function work(path) {
     child.on('exit', (code) => { appendFileSync(record.out, `[broker] retry exit ${code ?? EXIT.USAGE}\n`); end(code ?? EXIT.USAGE); });
   };
   const settle = async (code) => {
-    if (code && !timedOut) {
-      const found = await recoverStaleLink({ log: readFileSync(record.out, 'utf8'), cwd: record.cwd, root: record.root, env, isAborted: () => timedOut });
+    if (code && !isStopped()) {
+      const found = await recoverStaleLink({ log: readFileSync(record.out, 'utf8'), cwd: record.cwd, root: record.root, env, isAborted: isStopped });
       if (found) {
         recovered = found.note;
         appendFileSync(record.out, `\n[broker] ${found.note}\n`);
-        if (found.retry && !timedOut) return retry();
+        if (found.retry && !isStopped()) return retry();
       }
     }
     return end(code);
   };
   folders = await takeFolders(record, {
-    onWait: (waitingFor) => {
+    isStopped,
+    onWait:(waitingFor) => {
       recordBuild(waitingMarker, BUILD_STATE.WAITING);
       record.waitingFor = waitingFor;
       writeSync(fd, `[builds] waiting for ${waitingFor}\n`);
       writeRecord(path, record);
     },
   });
+  if (isStopped()) return end(EXIT.USAGE);
   if (record.waitingFor) {
     rmSync(join(waitingMarker, String(process.pid)), { force: true });
     delete record.waitingFor;
@@ -303,6 +314,15 @@ export async function runCli(argv) {
     const { record, roots } = locateRun(process.cwd(), flags.result);
     console.log(record ? describeRun(record) : missingRunText(flags.result, roots));
     return record ? (record.status === STATUS.RUNNING ? EXIT.RUNNING : record.exit ?? EXIT.ENDED_OK) : EXIT.USAGE;
+  }
+  if (flags.cancel !== undefined) {
+    const id = typeof flags.cancel === 'string' ? flags.cancel : '';
+    const { writer, refused } = namedWriter({ flag: '--cancel', value: id });
+    if (refused) {
+      console.error(refused);
+      return EXIT.USAGE;
+    }
+    return runCancel({ cwd: process.cwd(), id, writer });
   }
   if (typeof flags.run !== 'string') {
     console.error(`builds --run: a command is required.\n  form:    ${LAUNCHER_USAGE} [--limit <s>]\n  example: ${LAUNCHER_EXAMPLE}\n  ${LAUNCHER_NOTES.join('\n  ')}`);

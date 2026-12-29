@@ -18,7 +18,7 @@ fn pattern(source: &str) -> Regex {
 }
 
 static BUILDS_TOOL: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(?i-u:builds(?:\.cmd)?)$"));
-static BUILDS_WRITER_FLAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"^--(?:wait|run)(?-u:\b)"));
+static BUILDS_WRITER_FLAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"^--(?:wait|run|cancel)(?-u:\b)"));
 
 fn posix_path(path: &str) -> String {
     let path = path.replace('\\', "/");

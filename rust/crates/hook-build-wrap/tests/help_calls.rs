@@ -34,6 +34,9 @@ fn a_builds_call_passes_with_its_sender_noted() {
     assert_eq!(refusal(&temp, "builds --run \"npm run publish:runtime\" --out target/p.txt"), None);
     let found = notes(&temp);
     assert!(found.len() == 1 && found[0].contains("\"writer\":\"s|") && found[0].contains("publish:runtime"), "{found:?}");
+    // A cancel names its session the same way (KIT-T2529).
+    assert_eq!(refusal(&temp, "builds --cancel run-1"), None);
+    assert!(notes(&temp).iter().any(|note| note.contains("--cancel run-1")), "{:?}", notes(&temp));
 }
 
 #[test]

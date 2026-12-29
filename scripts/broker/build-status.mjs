@@ -12,6 +12,7 @@
 // last edited by whom; `--broken` prints that section alone.
 // While a build holds or waits, it also names the programs outside the budget that use many cores (outside-load.mjs).
 // `--run "<command>"` runs a long command once in a process that outlives the agent's turn and `--result <id>` reads it (detached-run.mjs, KIT-T1283).
+// `--cancel <id>` ends a queued or running run of the caller's own session (detached-cancel.mjs, KIT-T2529).
 // `--wait <file>` blocks once until no build compiles that file (build-wait.mjs, KIT-T1142); an edit needs none, it waits by itself.
 // `--log [<project>] [--since 2h] [--failed]` reads the build log back (rust/crates/kit-build/src/log_reader.rs).
 // `--help` / `-h` prints every form (BUILDS_HELP, KIT-T1687).
@@ -72,7 +73,7 @@ if (isMain(import.meta.url)) {
     console.log(BUILDS_HELP.join('\n'));
     process.exit(0);
   }
-  if (process.argv.includes('--run') || process.argv.includes('--result')) {
+  if (['--run', '--result', '--cancel'].some((verb) => process.argv.includes(verb))) {
     const { runCli } = await import('./detached-run.mjs');
     process.exit(await runCli(process.argv.slice(2)));
   }

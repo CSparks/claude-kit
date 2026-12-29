@@ -25,6 +25,7 @@ export const BUILDS_HELP = [
   `${LAUNCHER_USAGE}`,
   '                               run a long command once in a process that outlives your turn; it waits once inside the call',
   'builds --result <run id>       one read of a run: still running, or how it ended and the tail of its output',
+  'builds --cancel <run id>       end a queued or running run that this session started',
   'builds --log [<project>] [--since 2h] [--failed]',
   '                               the receipts: who waited for which build and how long, each build\'s wait, compile and result, totals',
   'builds --wait "<file>"         one wait until no build compiles that file; an edit needs none, it waits by itself',
