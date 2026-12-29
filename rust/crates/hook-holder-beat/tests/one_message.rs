@@ -47,15 +47,28 @@ impl Crate {
         self.send("", later_ms, message, call, file, change)
     }
 
+    /// Adds a line to the transcript the hook reads; a file of this name is read as it is, for a subagent too.
+    fn record(&self, line: Value) {
+        let before = std::fs::read_to_string(self.temp.path("agent-all.jsonl")).unwrap_or_default();
+        self.temp.write("agent-all.jsonl", &format!("{before}{line}\n"));
+    }
+
+    /// The harness notes a request to the model, which answers with a new message.
+    fn request(&self, at: &str) {
+        self.record(json!({ "type": "api-request", "timestamp": format!("2026-01-02T{at}Z") }));
+    }
+
     /// The edit of the subagent `agent` ("" for the main thread).
-    fn send(&self, agent: &str, later_ms: i64, message: &str, call: &str, file: &str, (old, new): (&str, &str)) -> Option<String> {
-        let temp = &self.temp;
+    fn send(&self, agent: &str, later_ms: i64, message: &str, call: &str, file: &str, change: (&str, &str)) -> Option<String> {
         let id = format!("toolu_{agent}{message}_{call}");
-        let line = json!({ "type": "assistant", "message": { "id": message, "content": [{ "type": "tool_use", "id": id, "name": "Edit" }] } });
-        // A transcript of this name is read as it is, for a subagent too.
+        self.record(json!({ "type": "assistant", "message": { "id": message, "content": [{ "type": "tool_use", "id": id, "name": "Edit" }] } }));
+        self.judge(agent, later_ms, &id, file, change)
+    }
+
+    /// The hook's answer on the call `id`, whatever the transcript holds of it.
+    fn judge(&self, agent: &str, later_ms: i64, id: &str, file: &str, (old, new): (&str, &str)) -> Option<String> {
+        let temp = &self.temp;
         let path = temp.path("agent-all.jsonl");
-        let before = std::fs::read_to_string(&path).unwrap_or_default();
-        temp.write("agent-all.jsonl", &format!("{before}{line}\n"));
         let mut payload = json!({
             "hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": "s", "tool_use_id": id, "transcript_path": path,
             "tool_input": { "file_path": temp.path(&format!("repo/{file}")), "old_string": old, "new_string": new },
@@ -151,6 +164,21 @@ fn a_refusal_left_from_an_earlier_message_holds_the_whole_of_the_next_one() {
     let late = late.expect("the same message, past the lapse");
     assert!(late.contains("earlier edit of this message"), "{late}");
     assert_eq!(game.edit_later(45_000, "m3", "1", "src/door.rs", MOVE_USE), None, "the next message is judged afresh");
+}
+
+/// KIT-T2572: the harness writes a call to the transcript after the hook has judged it, so a message is told apart by
+/// the request that began it, which is on disk long before.
+#[test]
+fn a_message_the_transcript_does_not_hold_yet_is_held_until_the_next_request() {
+    let game = Crate::new("message-unwritten");
+    game.request("03:04:00.000");
+    game.judge("", 0, "toolu_1", "src/ball.rs", TAKE_AWAY).expect("door.rs reads it");
+    let next = game.judge("", 1_000, "toolu_2", "src/door.rs", MOVE_USE).expect("the same message");
+    assert!(next.contains("earlier edit of this message"), "{next}");
+    game.request("03:05:00.000");
+    assert_eq!(game.judge("", 60_000, "toolu_3", "src/door.rs", MOVE_USE), None, "the next message is judged afresh");
+    let left = std::fs::read_dir(game.temp.path("slots/message-refusals")).unwrap().count();
+    assert_eq!(left, 0, "a mark whose message is over is not kept, or every later edit would read it");
 }
 
 /// The check itself is as before: a message of its own that takes a used item away is refused each time.

@@ -8,6 +8,7 @@ use std::fs;
 use kit_base::jspath::{self, Style};
 use kit_base::private_dir::write_replacing;
 use kit_base::{jstext, Env};
+use kit_store::subagent_transcript::Sent;
 use kit_store::tool_writes::hash_of;
 use serde_json::{json, Map, Value};
 
@@ -42,6 +43,13 @@ fn live(env: &Env, now_ms: i64) -> Result<Vec<Value>, String> {
     live_in(made_dir(dir(env))?, now_ms)
 }
 
+fn remove(path: &str) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{path}: {e}")),
+        _ => Ok(()),
+    }
+}
+
 fn live_in(dir: String, now_ms: i64) -> Result<Vec<Value>, String> {
     let entries = fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?;
     let mut names: Vec<String> = entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
@@ -53,10 +61,7 @@ fn live_in(dir: String, now_ms: i64) -> Result<Vec<Value>, String> {
         match record {
             Some(record) if record["until"].as_f64().is_some_and(|until| until > now_ms as f64) => records.push(record),
             None if still_being_written(&path, now_ms) => {}
-            _ => match fs::remove_file(&path) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{path}: {e}")),
-                _ => {}
-            },
+            _ => remove(&path)?,
         }
     }
     Ok(records)
@@ -136,35 +141,54 @@ fn message_dir(env: &Env) -> String {
     jspath::join(Style::native(), &[&slot_dir(env), "message-refusals"])
 }
 
-/// Records that an edit of `file` sent by `writer`'s message `message` was refused: that message's later edits inside
-/// `scope` are refused with it, however long it takes to send them (KIT-T2564).
+fn message_name(writer: &str, message: &str, scope: &[&str]) -> String {
+    let digest = hash_of(format!("{writer}|{message}|{}", scope.join("|")).as_bytes());
+    format!("{}.json", &digest[..HASH_CHARS])
+}
+
+/// Records that an edit of `file` sent by `writer`'s message `message` ("" while the transcript does not tell) was
+/// refused: that message's later edits inside `scope` are refused with it, however long it takes to send them (KIT-T2564).
 pub fn note_message_refusal(file: &str, writer: &str, message: &str, scope: &[String], now_ms: i64, env: &Env) -> Result<(), String> {
-    if writer.is_empty() || message.is_empty() || scope.is_empty() {
+    if writer.is_empty() || scope.is_empty() {
         return Ok(());
     }
     let dir = made_dir(message_dir(env))?;
     let record = json!({ "file": file, "writer": writer, "message": message, "scope": scope, "ts": iso_string(now_ms), "until": now_ms + MESSAGE_REFUSAL_S * MS_PER_SECOND });
-    let digest = hash_of(format!("{writer}|{message}|{}", scope.join("|")).as_bytes());
-    let name = format!("{}.json", &digest[..HASH_CHARS]);
+    let name = message_name(writer, message, &scope.iter().map(String::as_str).collect::<Vec<_>>());
     if !write_replacing(&dir, &name, &jstext::to_json(&record)) {
         return Err(format!("{}: not written", jspath::join(Style::native(), &[&dir, &name])));
     }
     Ok(())
 }
 
-/// The refusal that covers this edit of `file`: one of the message that sends it, which `message` is asked for only
-/// when `writer` has a refusal whose scope holds the file.
-pub fn refused_in_message(file: &str, writer: &str, message: impl FnOnce() -> Option<String>, now_ms: i64, env: &Env) -> Result<Option<Value>, String> {
+/// The refusal that covers this edit of `file`: one of the message that sends it, whose transcript `sent` is asked for
+/// only when `writer` has a refusal whose scope holds the file. A message is over once a later request to the model was
+/// made, and its refusal is dropped then; a harness that notes no request is judged by the message's id alone.
+pub fn refusal_of_message(file: &str, writer: &str, sent: impl FnOnce() -> Sent, now_ms: i64, env: &Env) -> Result<Option<Value>, String> {
     let dir = message_dir(env);
     if writer.is_empty() || !std::path::Path::new(&dir).is_dir() {
         return Ok(None);
     }
-    let covering: Vec<Value> = live_in(dir, now_ms)?.into_iter().filter(|record| record["writer"].as_str() == Some(writer) && in_scope(file, &scope_of(record))).collect();
+    let covering: Vec<Value> = live_in(dir.clone(), now_ms)?.into_iter().filter(|record| record["writer"].as_str() == Some(writer) && in_scope(file, &scope_of(record))).collect();
     if covering.is_empty() {
         return Ok(None);
     }
-    let sent_by = message();
-    Ok(covering.into_iter().find(|record| record["message"].as_str() == sent_by.as_deref()))
+    let sent = sent();
+    let mut standing = None;
+    for record in covering {
+        let message = record["message"].as_str().unwrap_or("");
+        let later_request = sent.requested.as_deref().zip(record["ts"].as_str()).map(|(requested, refused)| requested > refused);
+        if later_request == Some(true) {
+            remove(&jspath::join(Style::native(), &[&dir, &message_name(writer, message, &scope_of(&record))]))?;
+            continue;
+        }
+        let same = match sent.message.as_deref().filter(|_| !message.is_empty()) {
+            Some(sending) => sending == message,
+            None => later_request == Some(false),
+        };
+        standing = standing.or(same.then_some(record));
+    }
+    Ok(standing)
 }
 
 #[cfg(test)]

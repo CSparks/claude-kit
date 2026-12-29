@@ -13,6 +13,7 @@ use serde_json::json;
 
 const AGENT: &str = "me";
 const REL: &str = "a.rs";
+const GIT_RUNS_MS: u32 = 5_000;
 
 fn git(dir: &str, args: &[&str]) -> String {
     let identity = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"];
@@ -44,6 +45,10 @@ fn written(name: &str, writer: &str) -> (TempDir, String, String) {
 }
 
 fn edit(temp: &TempDir, repo: &str, file: &str, starts: u32) {
+    assert_eq!(refusal(temp, repo, file, starts), None);
+}
+
+fn refusal(temp: &TempDir, repo: &str, file: &str, starts: u32) -> Option<String> {
     let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": "new", "agent_id": AGENT, "tool_input": { "file_path": file } });
     let mut call = TestCall::new(payload).cwd(repo);
     for name in ["PATH", "PATHEXT", "SystemRoot"] {
@@ -57,8 +62,22 @@ fn edit(temp: &TempDir, repo: &str, file: &str, starts: u32) {
         .env("CLAUDE_KIT_BUILD_SLOT_DIR", &temp.path("slots"))
         .env("USERPROFILE", &temp.path("home"))
         .env("HOME", &temp.path("home"));
-    let answer = call.assert_within(CHECK, Budget { starts, ..CHECK.budget() }).unwrap();
-    assert!(answer.refusal.is_none(), "{:?}", answer.refusal);
+    // Several git calls of a debug build take longer than the check's time budget; their number is what is asked of them.
+    let ms = if starts > 1 { GIT_RUNS_MS } else { CHECK.budget().ms };
+    call.assert_within(CHECK, Budget { starts, ms }).unwrap().refusal
+}
+
+/// KIT-T2572: git is asked whether another writer's file is still uncommitted once, not again for every edit of it while
+/// neither the file nor HEAD has changed.
+#[test]
+fn another_writers_uncommitted_change_is_asked_about_once_while_it_stands() {
+    let (temp, repo, file) = written("holder-beat-standing", "other");
+    for starts in [2, 0, 0] {
+        assert!(refusal(&temp, &repo, &file, starts).expect("uncommitted").contains("KIT-T1114"));
+    }
+    // Put back as committed, it is asked about afresh and lets the edit through: each of its three readers asks twice.
+    temp.write("repo/a.rs", "x();\n");
+    edit(&temp, &repo, &file, 6);
 }
 
 #[test]

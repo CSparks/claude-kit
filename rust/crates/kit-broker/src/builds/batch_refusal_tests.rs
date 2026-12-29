@@ -23,16 +23,36 @@ fn a_messages_refusal_covers_that_message_alone_and_outlasts_the_marker() {
     let env = slot_env(&scratch.path("slots"));
     let scope = vec![scratch.path("crates/a")];
     let inside = scratch.path("crates/a/src/lib.rs");
-    let unasked = || -> Option<String> { unreachable!("no refusal stands, so the message is not looked up") };
-    assert_eq!(refused_in_message(&inside, WRITER, unasked, NOW, &env), Ok(None));
+    let unasked = || -> Sent { unreachable!("no refusal stands, so the transcript is not read") };
+    assert_eq!(refusal_of_message(&inside, WRITER, unasked, NOW, &env), Ok(None));
     note_message_refusal(&inside, WRITER, "msg_1", &scope, NOW, &env).expect("noted");
     let late = NOW + 4 * BATCH_REFUSAL_S * MS_PER_SECOND;
-    let of = |message: &str, file: &str| refused_in_message(file, WRITER, || Some(message.to_string()), late, &env).expect("read").is_some();
+    let of = |message: &str, file: &str| refusal_of_message(file, WRITER, || Sent { message: Some(message.to_string()), requested: None }, late, &env).expect("read").is_some();
     assert!(of("msg_1", &inside));
     assert!(!of("msg_2", &inside), "a new message starts over");
     assert!(!of("msg_1", &scratch.path("crates/b/src/lib.rs")), "another crate");
-    assert_eq!(refused_in_message(&inside, "S1|agentB", unasked, late, &env), Ok(None));
-    assert_eq!(refused_in_message(&inside, WRITER, || None, late, &env), Ok(None), "an unread transcript holds nothing back");
+    assert_eq!(refusal_of_message(&inside, "S1|agentB", unasked, late, &env), Ok(None));
+    assert_eq!(refusal_of_message(&inside, WRITER, Sent::default, late, &env), Ok(None), "an unread transcript holds nothing back");
+}
+
+#[test]
+fn a_message_neither_side_can_name_is_over_once_a_later_request_was_made() {
+    let scratch = Scratch::new("unnamed");
+    let env = slot_env(&scratch.path("slots"));
+    let scope = vec![scratch.path("crates/a")];
+    let inside = scratch.path("crates/a/src/lib.rs");
+    let held = |message: Option<&str>, requested_ms: i64| {
+        let sent = Sent { message: message.map(str::to_string), requested: Some(iso_string(requested_ms)) };
+        refusal_of_message(&inside, WRITER, || sent, NOW, &env).expect("read").is_some()
+    };
+    for unnamed in ["", "msg_1"] {
+        note_message_refusal(&inside, WRITER, unnamed, &scope, NOW, &env).expect("noted");
+        assert!(held(None, NOW - 1), "no request since the refusal: the same message");
+        assert!(!held(Some("msg_9"), NOW + 1), "a later request: the message is over");
+        assert!(!held(None, NOW - 1), "and its refusal is gone");
+    }
+    note_message_refusal(&inside, WRITER, "msg_1", &scope, NOW, &env).expect("noted");
+    assert!(!held(Some("msg_2"), NOW - 1), "another id is another message, though no request is noted between them");
 }
 
 #[test]

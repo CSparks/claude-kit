@@ -4,7 +4,7 @@ use kit_base::Env;
 use serde_json::Value;
 
 use crate::checkout_holder::{Entry, Holders};
-use crate::session_overlap::{committed_since, still_dirty};
+use crate::session_overlap::{committed_since, still_uncommitted};
 
 const MAIN_THREAD: &str = "the main thread";
 
@@ -51,7 +51,7 @@ pub fn claim_conflicts_while(holders: &Holders, tree: &str, session: &str, agent
         .into_iter()
         .filter(|c| !same_writer(c, session, agent) && claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env)))
         .collect();
-    if !standing.is_empty() && !still_dirty(tree, &[rel.to_string()], env).contains(rel) {
+    if !standing.is_empty() && !still_uncommitted(tree, rel, env) {
         standing.retain(|c| writing(c));
     }
     Ok(standing)

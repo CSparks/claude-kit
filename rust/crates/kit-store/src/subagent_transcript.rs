@@ -213,19 +213,34 @@ pub fn tail_text(path: &str, most: u64) -> std::io::Result<String> {
 /// Enough of a transcript's end to hold the calls of the message under way.
 const MESSAGE_TAIL_BYTES: u64 = 4 * 1024 * 1024;
 
-/// The id of the assistant message that sent the call `tool_use_id`, as the transcript at `path` records it.
-pub fn message_of(path: &str, tool_use_id: &str) -> Option<String> {
-    if tool_use_id.is_empty() {
-        return None;
-    }
-    let tail = tail_text(path, MESSAGE_TAIL_BYTES).ok()?;
-    tail.lines().rev().filter(|line| line.contains(tool_use_id)).find_map(|line| {
-        let entry: Value = serde_json::from_str(line).ok()?;
-        let message = entry.get("message")?;
-        let sent = message.get("content")?.as_array()?.iter().any(|block| text(block, "type") == "tool_use" && text(block, "id") == tool_use_id);
-        sent.then(|| message.get("id")?.as_str().map(str::to_string))?
-    })
+/// What the transcript tells of the message that sends a call. The harness may write the call itself only after its
+/// hooks ran; the request that began the message is written long before.
+#[derive(Debug, Default, PartialEq)]
+pub struct Sent {
+    /// The message's id; None while the transcript does not hold the call.
+    pub message: Option<String>,
+    /// When the newest request to the model was made; None for a harness that notes none.
+    pub requested: Option<String>,
 }
+
+/// What the transcript at `path` tells of the call `tool_use_id`.
+pub fn sent(path: &str, tool_use_id: &str) -> Sent {
+    let Ok(tail) = tail_text(path, MESSAGE_TAIL_BYTES) else { return Sent::default() };
+    let entries = |mark: &str| {
+        let mark = mark.to_string();
+        tail.lines().rev().filter(move |line| line.contains(&mark)).filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    };
+    let message = (!tool_use_id.is_empty()).then(|| {
+        entries(tool_use_id).find_map(|entry| {
+            let message = entry.get("message")?;
+            let sends = message.get("content")?.as_array()?.iter().any(|block| text(block, "type") == "tool_use" && text(block, "id") == tool_use_id);
+            sends.then(|| message.get("id")?.as_str().map(str::to_string))?
+        })
+    });
+    let requested = entries("\"api-request\"").find(|entry| text(entry, "type") == "api-request").and_then(|entry| entry.get("timestamp")?.as_str().map(str::to_string));
+    Sent { message: message.flatten(), requested }
+}
+
 
 /// The non-blank lines of the file's last 16 KiB.
 fn tail_lines(path: &str) -> std::io::Result<Vec<String>> {

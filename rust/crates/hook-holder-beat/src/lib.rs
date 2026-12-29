@@ -26,7 +26,7 @@ use kit_base::local_path::is_local;
 use kit_base::repo_fs::head_commit;
 use kit_base::paths;
 use kit_broker::build_globs::is_build_input;
-use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, note_message_refusal, refused_earlier_in_batch, refused_in_message};
+use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, note_message_refusal, refusal_of_message, refused_earlier_in_batch};
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::build_slot_store::live_holds;
 use kit_broker::slots::build_write_hold::{batch_refusal_message, compiling_holds, is_held_kind, is_writing, mark_admitted, note_edit_in_flight, still_held_message, unmark_admitted, HoldContext};
@@ -39,7 +39,7 @@ use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::turn_writes::repo_relative;
 use kit_store::hook_limits::hook_limit_ms;
 use kit_store::session_overlap::{overlap_lines, OverlapQuery};
-use kit_store::subagent_transcript::message_of;
+use kit_store::subagent_transcript::{sent, Sent};
 use kit_store::tool_writes::{hash_of, writer_id};
 use kit_store::turn_state::TurnStore;
 use serde_json::Value;
@@ -204,9 +204,9 @@ impl<'a> Edit<'a> {
         Ok(with_log_fault(Answer::pass(), failed))
     }
 
-    /// The id of the message that sent this call.
-    fn message(&self) -> Option<String> {
-        message_of(&self.call.transcript(), self.call.payload.tool_use_id())
+    /// What the transcript tells of the message that sends this call.
+    fn sent(&self) -> Sent {
+        sent(&self.call.transcript(), self.call.payload.tool_use_id())
     }
 
     /// The refusal of an edit sent after a refused one in the same message.
@@ -214,7 +214,7 @@ impl<'a> Edit<'a> {
         if !is_build_input(&self.file) {
             return Ok(None);
         }
-        let earlier = refused_in_message(&self.file, writer, || self.message(), self.now, &self.call.env)?;
+        let earlier = refusal_of_message(&self.file, writer, || self.sent(), self.now, &self.call.env)?;
         Ok(earlier.map(|earlier| {
             let refused = earlier["file"].as_str().unwrap_or("");
             format!(
@@ -231,9 +231,8 @@ impl<'a> Edit<'a> {
             return;
         }
         // Without its record the refusal still stands.
-        if let Some(message) = self.message() {
-            let _ = note_message_refusal(&self.file, writer, &message, scope, self.now, &self.call.env);
-        }
+        let message = self.sent().message.unwrap_or_default();
+        let _ = note_message_refusal(&self.file, writer, &message, scope, self.now, &self.call.env);
     }
 
     /// The refusal of an edit that takes an item away from under its uses, in a source a build reads.

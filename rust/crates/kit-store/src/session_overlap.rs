@@ -2,7 +2,9 @@
 //! fails keeps a claim; it never reads as "nothing changed".
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use kit_base::exec::git_try;
 use kit_base::repo_fs::common_git_dir;
@@ -44,6 +46,36 @@ pub fn still_dirty(tree: &str, files: &[String], env: &Env) -> HashSet<String> {
         out.extend(listed.out.split('\0').filter(|name| !name.is_empty()).map(str::to_string));
     }
     out
+}
+
+/// What a file was when git last found it uncommitted: tree, HEAD, path, size and time of its last change.
+type DirtyAt = (String, String, String, u64, SystemTime);
+
+static DIRTY: LazyLock<Mutex<HashSet<DirtyAt>>> = LazyLock::new(Mutex::default);
+
+fn dirty_at(tree: &str, file: &str, env: &Env) -> Option<DirtyAt> {
+    let head = common_git_dir(tree, env).map(|_| head_of(tree, env)).filter(|head| !head.is_empty())?;
+    let found = std::fs::metadata(Path::new(tree).join(file)).ok()?;
+    Some((tree.to_string(), head, file.to_string(), found.len(), found.modified().ok()?))
+}
+
+/// [`still_dirty`] of one file, asked of git once while neither the file nor HEAD changes. Only "uncommitted" is kept: a
+/// kept answer can hold a claim, never let one go.
+pub(crate) fn still_uncommitted(tree: &str, file: &str, env: &Env) -> bool {
+    let kept = || DIRTY.lock().unwrap_or_else(PoisonError::into_inner);
+    let at = dirty_at(tree, file, env);
+    if at.as_ref().is_some_and(|at| kept().contains(at)) {
+        return true;
+    }
+    let dirty = still_dirty(tree, &[file.to_string()], env).contains(file);
+    if let Some(at) = at.filter(|_| dirty) {
+        let mut held = kept();
+        if held.len() >= VERDICTS_MAX {
+            held.clear();
+        }
+        held.insert(at);
+    }
+    dirty
 }
 
 /// Verdicts held at most; the whole set is dropped when full.
