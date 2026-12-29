@@ -44,6 +44,8 @@ First live normal prompts (2026-12-29 UTC): on 3e343235 before the last round, 0
 
 Live on runtime f55eaa56 (2026-12-29 03:32-04:43Z, builds running): 17 prompt runs, p50 51 ms, p90 67, max 147, 10 over 50; own part handbacks 33-52 ms in eight of nine slow rows (122 once), its largest steps seen (to 78) and tickets (to 29), beside roster 6-25 and about 8 of walk. Unchanged since. Not started: keep each ended worker's verdict by transcript size and time between service restarts.
 
+2026-12-29: the answer-later service built for the agent-roster stop (KIT-T2411) does not apply here: what this hook works out on a prompt is that prompt's own answer, so nothing can be moved behind it. Still open: keeping each ended worker's verdict by its transcript's size and time. Not built.
+
 ## History
 - [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
 - [2026-12-28 17:50] (landed) aba242e5 The prompt hook no longer builds a live-worker list it throws away (implements KIT-T2510, KIT-T2386)
