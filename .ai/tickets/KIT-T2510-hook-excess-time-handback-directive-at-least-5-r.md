@@ -34,8 +34,13 @@ Correction to the later probe run in the note above: warm whole-hook times were 
 
 Item 3 not taken: the CPU read 41-100 percent during this session, with no build running at the 97-100 readings, so the shared-crate time could not be proven on a quiet machine. Known: reconcile_handbacks 26-34 ms warm, about 6 ms for the transcript index built at every event, ticket Notes reads a likely large part (estimate).
 
+Before and after live numbers for this hook are in the latest note on KIT-T2386. Latest line: 57 ms against the 50 ms budget, one first-after-publish prompt, no normal prompt yet, so not set to review. Largest part left: handbacks.seen, 24 ms.
+
 ## History
 - [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
 - [2026-12-28 17:50] (landed) aba242e5 The prompt hook no longer builds a live-worker list it throws away (implements KIT-T2510, KIT-T2386)
 - [2026-12-28 17:54] (landed) 68cdfd67 Store: corrected timing on the slow prompt hook (implements KIT-T2510)
 - [2026-12-28 22:26] (landed) b20a9eca The hand-back hook stops rereading tickets, run records and project folders (implements KIT-T2386, KIT-T2510)
+- [2026-12-28 22:36] (landed) cfb066f8 Store: landing lines of the hand-back hook and rulings check (implements KIT-T2386, KIT-T2503, KIT-T2510)
+- [2026-12-28 23:02] (landed) e70df8e3 The hook times tell which part of the hand-back check took how long (implements KIT-T2386, KIT-T2510)
+- [2026-12-28 23:33] (landed) 14b31646 The hook service reads a live session's transcripts ahead of its next prompt (implements KIT-T2386, KIT-T2510)
