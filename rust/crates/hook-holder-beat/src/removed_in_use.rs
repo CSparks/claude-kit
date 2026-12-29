@@ -14,6 +14,10 @@ const MANIFEST: &str = "Cargo.toml";
 /// Where a crate's own sources are; a folder below the crate with a manifest of its own is another crate.
 const SOURCE_PLACES: &[&str] = &["src", "tests", "examples", "benches", "build.rs"];
 const MOST_PLACES: usize = 12;
+/// The order of edits that passes, told where the other one was just refused (KIT-T2563).
+const WHAT_WORKS: &str = "Edits are judged one at a time, in the order sent: a use fixed by a later edit of this message does not count.\n\
+In one file: one Edit that covers the definition and every use.\n\
+Across files, or uses far apart: 1. add the new item and keep the old, 2. move the uses, 3. take the old away last.";
 
 static DECLARATION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^(pub(?:\([^)\n]*\))?[ \t]+)?(?:(?:(?:const|async|unsafe)[ \t]+)*(fn)|const|static(?:[ \t]+mut)?|struct|enum|type|trait)[ \t]+([A-Za-z_]\w*)")
@@ -148,7 +152,7 @@ pub(crate) fn refusal(file: &str, input: &Map<String, Value>, check_id: &str) ->
         places.push(format!("  and {more} more"));
     }
     Some(format!(
-        "BLOCKED: this edit takes away what the crate still names, so every writer's build would fail until the last use follows (check-id {check_id}, KIT-T2547).\n{}\nMove these uses first and take the item away last, or do both in one Edit.",
+        "BLOCKED: this edit takes away what the crate still names, so every writer's build would fail until the last use follows (check-id {check_id}, KIT-T2547).\n{}\n{WHAT_WORKS}",
         places.join("\n")
     ))
 }

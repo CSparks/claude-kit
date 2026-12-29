@@ -74,6 +74,17 @@ fn an_enum_variant_or_another_crates_item_of_the_same_name_is_no_use() {
     assert_eq!(game.edit("const LIMIT: u32 = 3;\npub fn roll() -> u32 {\n    LIMIT\n}", "pub fn roll() -> u32 {\n    Cap::LIMIT as u32\n}"), None);
 }
 
+/// The order that passes is in the refusal, and it does pass (KIT-T2563).
+#[test]
+fn a_refusal_shows_the_order_that_passes() {
+    let game = Crate::new();
+    let refusal = game.edit("pub fn roll()", "pub fn spin()").expect("door.rs calls the old name");
+    for part in ["judged one at a time, in the order sent", "In one file: one Edit that covers the definition and every use", "1. add the new item and keep the old, 2. move the uses, 3. take the old away last"] {
+        assert!(refusal.contains(part), "{part}: {refusal}");
+    }
+    assert_eq!(game.edit("pub fn roll()", "pub fn spin() -> u32 {\n    LIMIT\n}\npub fn roll()"), None, "1. the new one beside the old");
+}
+
 #[test]
 fn a_refusal_names_its_own_check_and_can_be_excluded_on_its_own() {
     let game = Crate::new();
