@@ -82,7 +82,7 @@ export default (v) => {
     'git log --oneline | head -5', 'head -n 5 C:/Users/x/AppData/Local/Temp/claude/scratchpad/census.txt', `tail -n 5 ${outsideLog}`,
     'head -n 5 .ai/config.yml', 'cat crates/x/src/lib.rs', 'cat crates/x/src/lib.rs | wc -l', 'cat hooks/hidden-command-cases.mjs | head -40',
     'cat crates/x/src/lib.rs | tail -n 20', 'cat crates/x/src/lib.rs | sed -n 1,40p', "cat crates/x/src/lib.rs | awk 'NR==5'",
-    'cat crates/x/src/lib.rs | node script.mjs', 'cat crates/x/src/lib.rs | tail -f', 'cargo test -p x 2>&1 | head -40',
+    'cp $(ls -t target/x-*.exe | head -1) crates/x/src/lib.rs', 'x=$(git log --oneline | tail -1) crates/x/src/lib.rs', 'cat crates/x/src/lib.rs | node script.mjs','cat crates/x/src/lib.rs | tail -f', 'cargo test -p x 2>&1 | head -40',
     'cat crates/x/src/lib.rs crates/x/src/main.rs | head -40', "sed -i 's/a/b/' crates/x/src/lib.rs", "sed 's/a/b/' crates/x/src/lib.rs",
     "awk '{print $1}' crates/x/src/lib.rs", "awk 'NR==377' scripts/t.mjs", "awk 'NR>=10 && NR<=20 {print NR\": \"$0}' crates/x/src/lib.rs",
     "cd crates && awk 'NR==5' x/src/lib.rs", "git log --oneline | awk 'NR==2'", "awk 'NR>1 {sum += $2} END {print sum}' data/a.csv",

@@ -47,7 +47,7 @@ import { exemptFiles, fedFile, fedRead, fedSearch, oneFileMsg, oneFileSearch, re
 import { awkTool } from './lib/awk-program.mjs';
 import { useStore, useTree } from '../lib/agent-gate-guide.mjs';
 import { loopFileVariable, loopSearchMsg, loopedSearch } from './lib/loop-search.mjs';
-import { withoutRedirects } from './lib/redirect-operands.mjs';
+import { beforeOuterCloser, withoutRedirects } from './lib/redirect-operands.mjs';
 import { resolvedSegments, targetsOutsideRepos, unresolvedTargetNote } from './lib/search-outside.mjs';
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from '../lib.mjs';
 import { FAMILIES } from '../../scripts/code-graph-families.mjs';
@@ -200,7 +200,7 @@ function readsItemFile(c) {
 
 const toolOf = (tok) => awkTool((tok[0] || '').replace(/.*[\\/]/, '').toLowerCase());
 // A segment's words with its redirections out, so `grep -c x f.log 2>/dev/null` names one file (KIT-T1638).
-const commandTokens = (c) => withoutRedirects(shellTokens(c));
+const commandTokens = (c) => withoutRedirects(shellTokens(beforeOuterCloser(c)));
 
 // The one named non-store file a cat/head/tail/sed-range segment reads, or ''.
 function readsSourceFile(c) {

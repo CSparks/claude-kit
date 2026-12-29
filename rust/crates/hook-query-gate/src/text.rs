@@ -44,6 +44,30 @@ pub fn base_name(word: &str) -> String {
     js::drop_path(word).to_lowercase()
 }
 
+/// The segment up to the paren that closes a substitution or subshell it did not open: what follows belongs to the command
+/// around it, so `head -1) out.exe` reads no out.exe. A `case` arm's paren ends its first word and stays.
+pub fn before_outer_closer(segment: &str) -> &str {
+    let (mut quote, mut depth, mut escaped, mut past_word) = (None, 0usize, false, false);
+    for (at, c) in segment.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match (quote, c) {
+            (Some(open), _) if c == open => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => escaped = true,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') if depth > 0 => depth -= 1,
+            (None, ')') if past_word => return &segment[..at],
+            (None, _) => past_word |= c.is_whitespace() && at > 0,
+        }
+    }
+    segment
+}
+
 /// `\` written as `/`.
 pub fn slashed(path: &str) -> String {
     path.replace('\\', "/")

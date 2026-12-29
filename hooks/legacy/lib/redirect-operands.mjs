@@ -10,6 +10,25 @@ const OUTPUT_ATTACHED = /^(?:\d*|&)>>?[^&>]/;
 const INPUT_SPLIT = /^\d*<$/;
 const INPUT_ATTACHED = /^\d*<(?<file>[^<&].*)$/;
 
+// The segment up to the paren that closes a substitution or subshell it did not open: what follows belongs to the command
+// around it, so `head -1) out.exe` reads no out.exe. A `case` arm's paren ends its first word and stays (KIT-T2551).
+export function beforeOuterCloser(segment) {
+  let quote = null;
+  let depth = 0;
+  let pastWord = false;
+  for (let i = 0; i < segment.length; i++) {
+    const c = segment[i];
+    if (c === '\\' && quote !== "'") i++;
+    else if (quote) { if (c === quote) quote = null; }
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')' && depth > 0) depth--;
+    else if (c === ')' && pastWord) return segment.slice(0, i);
+    else pastWord ||= i > 0 && /\s/.test(c);
+  }
+  return segment;
+}
+
 export function withoutRedirects(tokens) {
   const out = [];
   for (let i = 0; i < tokens.length; i++) {

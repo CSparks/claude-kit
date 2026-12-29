@@ -63,6 +63,22 @@ fn a_command_that_only_reads_runs_with_one_line() {
     }
 }
 
+/// The reader of a substitution reads the pipe; the path past its closing paren belongs to the command around it (KIT-T2551).
+#[test]
+fn a_filter_on_a_pipe_inside_a_substitution_reads_no_file() {
+    let gate = Gate::new("read-note-substitution");
+    let copies = [
+        "cp $(ls -t target/x-*.exe | head -1) src/lib.rs",
+        "cp $(ls -t target/x-*.exe | tail -n 1) src/lib.rs && cargo build",
+        "mv $(ls target | sort | head -1) src/gate.rs",
+        "diff $(ls target | cut -c1-9 | head -1) src/lib.rs",
+    ];
+    for (at, command) in copies.iter().enumerate() {
+        let answer = gate.bash(command, &format!("s{at}"));
+        assert!(!answer.is_refusal() && answer.context.is_none(), "{command}: {answer:?}");
+    }
+}
+
 #[test]
 fn a_read_mixed_with_a_build_runs_whole() {
     let gate = Gate::new("read-note-build");

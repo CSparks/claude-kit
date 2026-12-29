@@ -32,7 +32,7 @@ use crate::nested_quotes::unnested;
 use crate::one_file_search::fed_file;
 use crate::pipe_tree_search::{piped_tree_msg, piped_tree_search};
 use crate::scripted_edit::scripted_edit;
-use crate::text::{base_name, pattern, slashed, unquote};
+use crate::text::{base_name, before_outer_closer, pattern, slashed, unquote};
 
 /// The id an error of the whole hook is filed under.
 pub const FAULT_CHECK: &str = "search-shape";
@@ -103,7 +103,7 @@ fn reads_item_file(segment: &str) -> String {
 
 /// A segment's tool and words with its redirections out.
 pub fn command_words(segment: &str) -> (String, Vec<String>) {
-    let mut words = without_redirects(&shell_tokens(segment));
+    let mut words = without_redirects(&shell_tokens(before_outer_closer(segment)));
     let tool = if words.is_empty() { String::new() } else { awk_tool(base_name(&words.remove(0))) };
     (tool, words)
 }

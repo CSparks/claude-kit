@@ -24,7 +24,7 @@ use crate::one_file_messages::{one_file_msg, read_file_msg, Refused};
 use crate::one_file_search::{exempt_files, fed_read, fed_search, one_file_search, reads_one_file, Found};
 use crate::pipe_tree_search::targets_only_scratch;
 use crate::registry_target::registry_target;
-use crate::text::{base_name, pattern, positionals, slashed, unquote};
+use crate::text::{base_name, before_outer_closer, pattern, positionals, slashed, unquote};
 
 /// Text tools that read or search file content.
 pub static SEARCH: LazyLock<Regex> =
@@ -276,6 +276,7 @@ impl Gate<'_> {
     /// The block for one simple command, None to allow it. `piped` means it reads the previous command's output, `base`
     /// is the `.ai/...` directory it runs in.
     pub fn judge(&self, segment: &str, piped: bool, base: &str, loops: &[Loop]) -> Result<Option<Block>, CheckError> {
+        let segment = before_outer_closer(segment);
         let (mut tool, mut tokens) = {
             let mut words = without_redirects(&shell_tokens(segment));
             let prefix = words.iter().take_while(|w| ENV_ASSIGNMENT.is_match(w) || *w == "env").count();
