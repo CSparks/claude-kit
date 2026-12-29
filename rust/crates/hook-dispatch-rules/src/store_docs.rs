@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use kit_base::ids::ID_CITE_SRC;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
-use kit_store::cache::{amendments, contents_stamp, db_path, is_indexed, project_documents, Document, Unavailable};
+use kit_store::cache::{amendments, db_path, is_indexed, project_documents, store_stamp, Document, Unavailable};
 use kit_store::dispatch::superseded_decisions::{replaced_clauses, superseded_ids};
 use kit_store::questions::question_grounding::Doc;
 use kit_store::tickets::id_utils::read_id_config;
@@ -62,15 +62,15 @@ pub(crate) struct Decisions {
 type Stamp = (i64, f64, f64);
 type Kept = HashMap<(String, String), (Stamp, Arc<Decisions>)>;
 
-/// The decisions of the store at `root`, read and derived once while the database holds the same files: a process that
-/// lives past its event answers the next one from them.
+/// The decisions of the store at `root`, read and derived once while the database holds the same decision files: a
+/// process that lives past its event answers the next one from them.
 pub(crate) fn decisions(env: &Env, root: &str) -> Result<Arc<Decisions>, Unavailable> {
     static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
     if !has_stores(root) {
         return Ok(Arc::default());
     }
     let key = (db_path(env), root.to_string());
-    let stamp = contents_stamp(env)?;
+    let stamp = store_stamp(env, &store_key(root), STORES[0].0)?;
     let kept = || KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((_, held)) = kept().get(&key).filter(|(at, _)| *at == stamp) {
         return Ok(held.clone());
@@ -102,10 +102,20 @@ mod tests {
         let next_event = decisions(&env.for_event(), &root).expect("read");
         assert!(Arc::ptr_eq(&first, &next_event), "the next event reads the store again");
 
-        decision(&dir, "KIT-D002");
         let db = db_path(&env);
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/hydrate-db.mjs");
-        assert!(std::process::Command::new("node").arg(script).args(["--root", &root, "--db", &db]).status().expect("node").success());
+        let hydrate = || {
+            let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/hydrate-db.mjs");
+            assert!(std::process::Command::new("node").arg(script).args(["--root", &root, "--db", &db]).status().expect("node").success());
+        };
+        let tickets = dir.join(".ai").join("tickets");
+        std::fs::create_dir_all(&tickets).expect("the ticket folder");
+        std::fs::write(tickets.join("KIT-T001-work.md"), "---\nid: KIT-T001\ntitle: Work\n---\nA ticket.\n").expect("a ticket");
+        hydrate();
+        let after_ticket = decisions(&env.for_event(), &root).expect("read");
+        assert!(Arc::ptr_eq(&first, &after_ticket), "a ticket written makes the decisions be read again");
+
+        decision(&dir, "KIT-D002");
+        hydrate();
         let after = decisions(&env.for_event(), &root).expect("read");
         assert_eq!(after.docs.iter().map(|d| d.doc.id.as_str()).collect::<Vec<_>>(), ["KIT-D001", "KIT-D002"]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -116,12 +126,16 @@ fn has_stores(root: &str) -> bool {
     STORES.iter().any(|(store, _)| Path::new(&jspath::join(Style::native(), &[root, ".ai", store])).exists())
 }
 
+fn store_key(root: &str) -> String {
+    read_id_config(Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key
+}
+
 fn read(env: &Env, root: &str, wanted: &[(&str, &str)]) -> Result<Vec<StoreDoc>, Unavailable> {
     if !has_stores(root) {
         return Ok(Vec::new());
     }
     let stores: Vec<&str> = wanted.iter().map(|(store, _)| *store).collect();
-    let key = read_id_config(Path::new(&jspath::join(Style::native(), &[root, ".ai"]))).key;
+    let key = store_key(root);
     let found = match project_documents(env, root, &stores, &CLOSED) {
         // A folder with no project key, never read as a project, is none of the database's: nothing to ask it about.
         Err(_) if key.is_empty() && !is_indexed(env, &key)? => return Ok(Vec::new()),

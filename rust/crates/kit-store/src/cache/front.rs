@@ -194,13 +194,16 @@ pub fn held_files(env: &Env, scope: &str) -> Result<HashMap<String, (f64, u64)>,
     })
 }
 
-/// What tells one content of the database from another: the count, times and sizes of the files it has read. Equal
-/// stamps answer every query alike, so a value derived from a query is kept while the stamp holds.
-pub fn contents_stamp(env: &Env) -> Result<(i64, f64, f64), Unavailable> {
+/// What tells one content of a project's store folder from another: the count, times and sizes of the files the database
+/// has read there. Equal stamps answer every query of that folder alike, so a value derived from one is kept while the
+/// stamp holds.
+pub fn store_stamp(env: &Env, scope: &str, store: &str) -> Result<(i64, f64, f64), Unavailable> {
     settle(env)?;
     with(env, |db| {
-        let mut statement = db.prepare_cached("SELECT COUNT(*), TOTAL(mtime), TOTAL(size) FROM source_files")?;
-        statement.query_row([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        let mut statement = db.prepare_cached(
+            "SELECT COUNT(*), TOTAL(mtime), TOTAL(size) FROM source_files WHERE scope = ?1 AND relpath LIKE ?2 || '/%'",
+        )?;
+        statement.query_row([scope, store], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
     })
 }
 
