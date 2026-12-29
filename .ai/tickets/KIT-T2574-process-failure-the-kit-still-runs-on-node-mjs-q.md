@@ -102,6 +102,13 @@ Verbs still handed over: show, fts, gates, recent, inbox, open, topics, --help a
 
 Live since 2026-12-29 (runtime 08f9679a): bin/q and bin/q.cmd start kit-q. Way back: npm run publish:back to 790cbd31, whose copy holds no kit-q, so the launchers run its script. The final build was compared again: 381 fresh real calls (code 62, sym 50, file 37, lines 232), all the same. No q .mjs can go yet: q.mjs answers the verbs not ported and CLAUDE_KIT_LIVE=1, and q-lib.mjs is loaded by t, begin-task, index-tickets, the server and others.
 
+Step 2, 2026-12-29: q show runs in Rust. 1,015 of the 1,130 real calls of the last 5 days were compared: 1,014 the same, 1 handed over, none different. 325 written cases, 240 of them decisions, are the same too. Median 40 ms against 201 ms.
+Handoff. Still under node, with the calls of 5 days: q fts 2,017, q gates 850, q recent, inbox, open, topics, sessions, sql, verify, --help and every rarer verb; a code pattern Rust cannot compile; an unknown option, which files a gap ticket; code-index-sweep.mjs once a day; t, cap, builds and the rest of the inventory.
+Next is q fts. It reads the work-item database, which hydrate-db.mjs, hydrate-sync.mjs, db-parse.mjs and db-engine.mjs fill; the Rust reads that database (kit-store/src/cache) and does not fill it. Port the filling first: fts, open, recent, inbox and the hook service all stand on it.
+t waits: scripts/t.mjs and scripts/t-verbs.mjs hold another writer's uncommitted edits.
+The line for the global contract is not written: user-config/CLAUDE.global.md holds another writer's edits.
+How to add a verb: its name in ANSWERED (rust/crates/kit-q/src/entry.rs), its module, then compare real command lines from the transcripts in both programs (output, error text, exit code) before npm run publish:runtime.
+
 ## History
 - [2026-12-29 16:26] (created) bug — Process failure: the kit still runs on Node .mjs. q, t, cap and other kit scripts are .mjs under node (bin/q execs node scripts/q.mjs);…
 - [2026-12-29 16:37] (comment) criterion added: The standing-rules block and every agent definition say the kit is Rust only

@@ -40,6 +40,12 @@ pub fn is_known(ctx: &Ctx, name: &str) -> bool {
     find(&project_table(&ctx.registry), name).is_some()
 }
 
+/// The name and the store folder of a registered project.
+pub fn store(ctx: &Ctx, name: &str) -> Result<(String, String), Stop> {
+    let table = project_table(&ctx.registry);
+    find(&table, name).map(|project| (project.name.clone(), project.ai_dir.clone())).ok_or_else(|| unknown(name, &table))
+}
+
 /// The checkout of a registered project.
 pub fn checkout(ctx: &Ctx, name: &str) -> Result<String, Stop> {
     let table = project_table(&ctx.registry);

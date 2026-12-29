@@ -15,15 +15,17 @@ use crate::answer::{registry_rows, script, Call};
 use crate::code_root::code_root;
 use crate::ctx::{exists, join, Ctx};
 use crate::index::{Indexes, Source};
-use crate::{lines, registry, row, unserved, Rows, Stop};
+use crate::show::{shown, Shown};
+use crate::{lines, registry, row, unserved, Stop};
 
 /// The verbs this program answers.
-pub const ANSWERED: [&str; 4] = ["code", "sym", "file", "lines"];
+pub const ANSWERED: [&str; 5] = ["code", "sym", "file", "lines", "show"];
 const SCRIPT: &str = "q.mjs";
 const EXIT_FAILED: i32 = 1;
 const EXIT_REFUSED: i32 = 2;
-/// The options `q lines` takes; any other is filed as a gap by the JavaScript.
+/// The options these verbs take; any other is filed as a gap by the JavaScript.
 const LINES_OPTIONS: [&str; 6] = ["--rev", "--range", "--count", "--limit", "--clean-room", "--topic"];
+const SHOW_OPTIONS: [&str; 2] = ["--project", "--scope"];
 
 /// The nearest folder above this program that holds the kit's scripts.
 fn kit_root() -> String {
@@ -54,22 +56,33 @@ fn is_long_option(arg: &str) -> bool {
     arg.strip_prefix("--").is_some_and(|name| name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
 }
 
-fn answer(ctx: &Rc<Ctx>, line: &Line) -> Rows {
+/// What a call prints.
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    Rows(Vec<row::Row>),
+    Items(Shown),
+}
+
+fn answer(ctx: &Rc<Ctx>, line: &Line) -> Result<Answer, Stop> {
     let Some((verb, args)) = line.rest.split_first() else { return Err(Stop::HandOver) };
     let asks_for_help = args.iter().any(|arg| arg == "--help");
     if !ANSWERED.contains(&verb.as_str()) || asks_for_help || line.rest.iter().any(|arg| arg == "--topic") {
         return Err(Stop::HandOver);
     }
-    if verb == "lines" {
-        let lacks = |arg: &String| is_long_option(arg) && !LINES_OPTIONS.contains(&arg.as_str());
-        return if args.iter().any(lacks) { Err(Stop::HandOver) } else { Ok(lines::rows(ctx, args)) };
+    let lacks = |options: &[&str]| args.iter().any(|arg| is_long_option(arg) && !options.contains(&arg.as_str()));
+    let store_root = || line.root.clone().or_else(|| resolve_store_root(&ctx.cwd, &ctx.env)).unwrap_or_else(|| ctx.cwd.clone());
+    match verb.as_str() {
+        "lines" if lacks(&LINES_OPTIONS) => return Err(Stop::HandOver),
+        "show" if lacks(&SHOW_OPTIONS) => return Err(Stop::HandOver),
+        "lines" => return Ok(Answer::Rows(lines::rows(ctx, args))),
+        "show" => return shown(ctx, args, &store_root()).map(Answer::Items),
+        _ => {}
     }
     if let (Some(spec), rest) = registry::take(args) {
-        let root = line.root.clone().or_else(|| resolve_store_root(&ctx.cwd, &ctx.env)).unwrap_or_else(|| ctx.cwd.clone());
-        return registry_rows(ctx, verb, &spec, &rest, &root);
+        return registry_rows(ctx, verb, &spec, &rest, &store_root()).map(Answer::Rows);
     }
     let root = code_root(ctx, &ctx.cwd, line.root.as_deref());
-    Call { ctx, indexes: Indexes::default(), verb, args, root: &root, source: Source::Repo, caller_root: None }.rows()
+    Call { ctx, indexes: Indexes::default(), verb, args, root: &root, source: Source::Repo, caller_root: None }.rows().map(Answer::Rows)
 }
 
 /// Runs the JavaScript on the same arguments, on this program's own streams.
@@ -110,7 +123,14 @@ pub fn main(args: Vec<String>) -> i32 {
         eprintln!("{notice}");
     }
     match answered {
-        Ok(rows) => print(&row::printed(&rows, line.json)),
+        Ok(Answer::Rows(rows)) => print(&row::printed(&rows, line.json)),
+        Ok(Answer::Items(Shown { lines, fault })) => {
+            let printed = print(&row::printed_lines(&lines, line.json));
+            fault.map_or(printed, |fault| {
+                eprintln!("{fault}");
+                EXIT_FAILED
+            })
+        }
         Err(Stop::Message(text)) => {
             eprintln!("q: {text}");
             EXIT_FAILED

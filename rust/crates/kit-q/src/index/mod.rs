@@ -6,7 +6,7 @@
 
 pub mod extract;
 pub mod git;
-mod parallel;
+pub mod parallel;
 pub mod roots;
 pub mod source;
 mod store;

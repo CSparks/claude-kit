@@ -85,6 +85,14 @@ pub fn printed(rows: &[Row], json: bool) -> String {
     opening.into_iter().chain(rows.iter().map(Row::line)).map(|line| line + "\n").collect()
 }
 
+/// The output of an answer made of whole lines.
+pub fn printed_lines(lines: &[String], json: bool) -> String {
+    if json {
+        return format!("{}\n", serde_json::to_string_pretty(lines).unwrap_or_default());
+    }
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
