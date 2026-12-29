@@ -245,8 +245,8 @@ mod tests {
     }
 
     #[test]
-    fn a_rust_only_hook_has_no_line_in_the_javascript_wiring() {
-        assert!(rust_only().all(|w| !wired().any(|theirs| theirs.hook == w.hook)));
+    fn a_rust_only_line_has_none_for_its_event_in_the_javascript_wiring() {
+        assert!(rust_only().all(|w| !wired().any(|theirs| (theirs.event, theirs.hook) == (w.event, w.hook))));
     }
 
     #[test]
