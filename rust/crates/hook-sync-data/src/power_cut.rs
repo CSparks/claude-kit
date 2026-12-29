@@ -3,9 +3,12 @@
 
 use std::fs;
 use std::path::Path;
+use std::thread;
 use std::time::{Duration, SystemTime};
 
 use hook_file_rules::git_refs::git_dirs;
+
+const SECOND_LOOK: Duration = Duration::from_millis(500);
 
 /// The files of a store that hold text, and so never a zero byte.
 const TEXT: [&str; 6] = ["md", "jsonl", "json", "yml", "yaml", "txt"];
@@ -40,5 +43,32 @@ pub fn damaged(data: &str, status: &str) -> Vec<String> {
     let bad = |state: &str, path: &str| {
         fs::read(Path::new(data).join(path)).is_ok_and(|bytes| bytes.contains(&0) || (bytes.is_empty() && state != "??" && is(path, "md")))
     };
-    changed.filter(|(state, path)| bad(state, path)).map(|(_, path)| path.to_string()).collect()
+    let mut found: Vec<(&str, &str)> = changed.filter(|(state, path)| bad(state, path)).collect();
+    // A file being rewritten at this moment reads as damaged once; one the power cut left stays so.
+    if !found.is_empty() {
+        thread::sleep(SECOND_LOOK);
+        found.retain(|(state, path)| bad(state, path));
+    }
+    found.into_iter().map(|(_, path)| path.to_string()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_file_caught_in_the_middle_of_its_rewrite_is_looked_at_again() {
+        let dir = std::env::temp_dir().join(format!("second-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rewritten.md"), "").unwrap();
+        std::fs::write(dir.join("left.md"), "").unwrap();
+        let data = dir.to_string_lossy().into_owned();
+        let found = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(super::SECOND_LOOK / 5);
+                std::fs::write(dir.join("rewritten.md"), "whole\n").unwrap();
+            });
+            super::damaged(&data, " M rewritten.md\0 M left.md\0")
+        });
+        assert_eq!(found, ["left.md"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

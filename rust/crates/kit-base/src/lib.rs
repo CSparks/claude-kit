@@ -44,6 +44,7 @@ pub mod subagent_id;
 pub mod time;
 pub mod tree_state;
 pub mod tree_walk;
+pub mod whole_write;
 
 pub use clock::Clock;
 pub use env::Env;

@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, Env};
+use kit_base::{jstext, whole_write, Env};
 
 use crate::js::{iso_string, pattern};
 use crate::registry::{read_registry, registry_path};
@@ -139,15 +139,16 @@ pub fn write_session(root: &str, text: &str, options: &WriteOptions, env: &Env) 
     let path = join(&[&dir, "SESSION.md"]);
     let saved = if options.backup { backup(&dir, &path, options.now_ms)? } else { None };
     if options.replace {
-        fs::write(&path, format!("{body}\n")).map_err(said)?;
+        whole_write::write(&path, format!("{body}\n")).map_err(said)?;
     } else if !Path::new(&path).exists() {
-        fs::write(&path, format!("# SESSION\n\n{}\n", dated_line(body, options.now_ms))).map_err(said)?;
+        whole_write::write(&path, format!("# SESSION\n\n{}\n", dated_line(body, options.now_ms))).map_err(said)?;
     } else if options.append {
         let mut file = fs::OpenOptions::new().append(true).open(&path).map_err(said)?;
         file.write_all(format!("\n{body}\n").as_bytes()).map_err(said)?;
     } else {
         let next = insert_under_top(&text_of(&path)?, &dated_line(body, options.now_ms));
-        fs::write(&path, next).map_err(said)?;
+        whole_write::write(&path, next).map_err(said)?;
+        archive::roll(&dir, &path).map_err(said)?;
     }
     Ok(Written { path, lines: body.split('\n').count(), backup: saved })
 }
@@ -203,9 +204,10 @@ pub fn edit_session(root: &str, edit: &Edit, all: bool, now_ms: i64, env: &Env) 
         }
     };
     let saved = backup(&dir, &path, now_ms)?;
-    fs::write(&path, next).map_err(said)?;
+    whole_write::write(&path, next).map_err(said)?;
     Ok(Edited { path, changed, backup: saved })
 }
 
+mod archive;
 #[cfg(test)]
 mod tests;
