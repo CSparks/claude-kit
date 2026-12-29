@@ -6,6 +6,7 @@
 //   runtime published           -> the runtime copy runs, arguments intact, exit code forwarded
 //   CLAUDE_KIT_LIVE=1           -> the checkout's copy runs
 //   no runtime published        -> the checkout's copy runs
+//   a published kit-q program   -> q runs it instead of the script (KIT-T2574)
 //   CLAUDE_HOME / home default  -> the runtime is found without CLAUDE_KIT_RUNTIME
 // Run: node scripts/bin-runtime.test.mjs
 
@@ -54,6 +55,14 @@ for (const { name, script } of shims) {
   put(join(kit, script), stub('live'));
   for (const root of [runtime, join(claudeHome, 'claude-kit-runtime'), join(userHome, '.claude', 'claude-kit-runtime')]) put(join(root, 'current', script), stub('runtime'));
 }
+
+// Node stands in for the published program: it runs the script its first argument names.
+const programRuntime = join(tmpRoot, 'program run time');
+const programStub = join(tmpRoot, 'program stub.js');
+put(join(programRuntime, 'current', 'scripts', 'q.mjs'), stub('runtime'));
+put(programStub, stub('program'));
+mkdirSync(join(programRuntime, 'current', 'bin'), { recursive: true });
+copyFileSync(process.execPath, join(programRuntime, 'current', 'bin', IS_WIN ? 'kit-q.exe' : 'kit-q'));
 
 // ISOLATION: a launch that ever reaches a real kit script finds no project store to write to.
 const baseEnv = { ...process.env, CLAUDE_KIT_REGISTRY: join(tmpRoot, 'registry.json'), CLAUDE_PLUGIN_ROOT: join(tmpRoot, 'plugin') };
@@ -108,6 +117,14 @@ for (const { label, launch } of LAUNCHERS) {
     const r = launch('q', ['fail'], withEnv({ CLAUDE_KIT_RUNTIME: runtime }));
     assert.equal(r.status, FAIL_EXIT, `exit ${r.status}; stdout: ${r.stdout}`);
     assert.match(r.stdout, /^runtime argv=fail$/m, r.stdout);
+  });
+  test(`${label}: q runs the program the published runtime holds, its arguments and exit code intact`, () => {
+    const r = launch('q', [programStub, 'two words', '(a) | b', 'fail'], withEnv({ CLAUDE_KIT_RUNTIME: programRuntime }));
+    assert.equal(r.status, FAIL_EXIT, `exit ${r.status}; stderr: ${r.stderr}`);
+    assert.match(r.stdout, /^program argv=two words\|\(a\) \| b\|fail$/m, r.stdout);
+  });
+  test(`${label}: q with CLAUDE_KIT_LIVE=1 runs the checkout's script beside a published program`, () => {
+    expectRun(launch('q', ['x'], withEnv({ CLAUDE_KIT_RUNTIME: programRuntime, CLAUDE_KIT_LIVE: '1' })), 'live', ['x']);
   });
   test(`${label}: q with no published runtime runs the checkout's script`, () => {
     expectRun(launch('q', ['x'], withEnv({ CLAUDE_KIT_RUNTIME: join(tmpRoot, 'no runtime') })), 'live', ['x']);

@@ -100,6 +100,8 @@ Index content built by each program: 8,380 files and 66,193 symbols compared, no
 Warm calls against the live command with its resident server, loaded machine: about the same (GrooveGrid 0.7 to 1.3 s against 0.45 to 0.6 s; claude-kit 0.4 to 1.2 s against 0.5 to 1.5 s).
 Verbs still handed over: show, fts, gates, recent, inbox, open, topics, --help and the rest. code-index-sweep.mjs is still started by node.
 
+Live since 2026-12-29 (runtime 08f9679a): bin/q and bin/q.cmd start kit-q. Way back: npm run publish:back to 790cbd31, whose copy holds no kit-q, so the launchers run its script. The final build was compared again: 381 fresh real calls (code 62, sym 50, file 37, lines 232), all the same. No q .mjs can go yet: q.mjs answers the verbs not ported and CLAUDE_KIT_LIVE=1, and q-lib.mjs is loaded by t, begin-task, index-tickets, the server and others.
+
 ## History
 - [2026-12-29 16:26] (created) bug — Process failure: the kit still runs on Node .mjs. q, t, cap and other kit scripts are .mjs under node (bin/q execs node scripts/q.mjs);…
 - [2026-12-29 16:37] (comment) criterion added: The standing-rules block and every agent definition say the kit is Rust only
