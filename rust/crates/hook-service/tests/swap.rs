@@ -87,6 +87,28 @@ fn a_service_started_through_the_link_to_the_published_kit_hands_over_to_the_nex
 }
 
 #[test]
+fn a_publish_that_restarts_the_service_itself_leaves_no_notice() {
+    let mut machine = Machine::new();
+    let old = publish(&machine, "aaa1111", Some(&built()));
+    let new = publish(&machine, "bbb2222", Some(&built()));
+    let current = machine.dir.path("runtime/current");
+    link(&old, &current);
+    let mut command = Command::new(format!("{current}/bin/{EXE}"));
+    command.args(["--root", &old]).env_clear().envs(machine.env().iter()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    machine.children.push(command.spawn().unwrap());
+    machine.wait_for(|place| place.live());
+
+    point_at(&new).unwrap();
+    let done = restart(&machine, &new, &[]);
+    assert!(done.status.success(), "{done:?}");
+    // The old one ends once it has seen it, whatever its own check was about to do.
+    assert!(machine.children[0].wait().unwrap().success());
+    let now = machine.place().live().expect("it answers");
+    assert!(now.root.ends_with("bbb2222") && judges(&machine, &now), "{now:?}");
+    assert_eq!(notice(&machine), "");
+}
+
+#[test]
 fn a_running_service_puts_back_the_link_to_the_published_kit_that_is_gone() {
     let mut machine = Machine::new();
     let root = publish(&machine, "abc1234", Some(&built()));

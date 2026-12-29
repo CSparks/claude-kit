@@ -117,6 +117,8 @@ impl Service<'_> {
                     self.place.remove_own(&self.lease);
                     return self.end();
                 }
+                // Another took the lease since the look above, as a publish's own restart does: nothing is left to hand over.
+                Step::Replace(_) if self.place.read().is_some_and(|now| now != self.lease) => {}
                 Step::Replace(next) => {
                     // The program is named by the copy's folder: the path this process was started by may run through
                     // `current`, which leads to the next copy by now. A checkout holds none there and starts its own again.
