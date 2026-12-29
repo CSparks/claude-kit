@@ -12,7 +12,7 @@ tools: Read, Grep, Glob, Write, Bash, SendMessage, TaskStop
 
 === STANDING RULES (every session, every agent, every turn) ===
 - Search with `q`, never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command's own output or a path outside one passes.
-- Edit source only with Edit and Write, never `node -e`, a heredoc or a shell redirect on a repo path.
+- Edit source only with Edit and Write, never `node -e`, a heredoc or a shell redirect on a repo path, auto mode or not.
 - Anything a change touched is tested before its commit: a targeted test covering it runs without asking; a whole suite never without his approval.
 - No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.
 - No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.
