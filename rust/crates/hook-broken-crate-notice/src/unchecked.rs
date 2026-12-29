@@ -15,13 +15,24 @@ use serde_json::{Map, Value};
 use crate::unlinked::Shared;
 use crate::CHECK_ID;
 
-/// The text the edit replaced and the text it put there.
-fn texts(call: &Call) -> Option<(&str, &str)> {
+/// What the file held before the edit, and the text the edit put there.
+struct Change<'a> {
+    before: &'a str,
+    put: &'a str,
+    /// `before` is only the text an edit replaced: the harness sends no earlier file for some edits.
+    partial: bool,
+    created: bool,
+}
+
+fn change(call: &Call) -> Option<Change<'_>> {
     let input = call.payload.tool_input();
     let text = |key: &str| input.get(key).and_then(Value::as_str);
+    let response = call.payload.tool_response();
+    let whole = response.and_then(|response| response["originalFile"].as_str());
+    let created = response.is_some_and(|response| response["type"] == "create");
     match call.payload.tool_name() {
-        "Edit" => Some((text("old_string")?, text("new_string")?)),
-        "Write" => Some((call.payload.tool_response()?["originalFile"].as_str().unwrap_or(""), text("content")?)),
+        "Edit" => Some(Change { before: whole.or_else(|| text("old_string"))?, put: text("new_string")?, partial: whole.is_none(), created }),
+        "Write" if created || whole.is_some() => Some(Change { before: whole.unwrap_or(""), put: text("content")?, partial: false, created }),
         _ => None,
     }
 }
@@ -64,16 +75,18 @@ fn changed_at(parent: &str, name: &str) -> i64 {
 
 /// The modules the edit linked for every build with nothing to show them compiled: one is shown compiled when the
 /// line stood behind a `cfg` before and the writer's private check passed since the module's file last changed.
-fn linked_unchecked(file: &str, old: &str, new: &str, passed: impl Fn() -> i64) -> Vec<String> {
-    let new: Vec<&str> = mod_lines(new).into_iter().map(|(name, _)| name).collect();
-    if new.is_empty() {
+fn linked_unchecked(file: &str, change: &Change, passed: impl Fn() -> i64) -> Vec<String> {
+    let put: Vec<&str> = mod_lines(change.put).into_iter().map(|(name, _)| name).collect();
+    let old = mod_lines(change.before);
+    // A `mod` line can only be newly linked by an edit that sends one, or that drops the `cfg` in front of one.
+    let dropped_cfg = old.iter().any(|&(_, guarded)| guarded) || change.before.contains("#[cfg(");
+    if put.is_empty() && !dropped_cfg {
         return Vec::new();
     }
-    let old = mod_lines(old);
     let now = fs::read_to_string(file).unwrap_or_default();
     mod_lines(&now)
         .into_iter()
-        .filter(|&(name, guarded)| !guarded && new.contains(&name) && !old.contains(&(name, false)))
+        .filter(|&(name, guarded)| !guarded && (!change.partial || put.contains(&name)) && !old.contains(&(name, false)))
         .map(|(name, _)| name)
         .filter(|name| !old.contains(&(name, true)) || changed_at(file, name) > passed())
         .map(str::to_string)
@@ -82,12 +95,13 @@ fn linked_unchecked(file: &str, old: &str, new: &str, passed: impl Fn() -> i64) 
 
 /// The note for an edit of a shared crate's source.
 pub(crate) fn note(call: &Call) -> Option<String> {
-    let (old, new) = texts(call)?;
+    let change = change(call)?;
     let file = call.payload.tool_input().get("file_path")?.as_str()?.replace('\\', "/");
     let (folder, _) = file.rsplit_once("/src/").filter(|_| file.ends_with(".rs"))?;
     let shared = Shared::of(folder)?;
     let root = paths::git_root(folder, &call.env);
-    if !paths::adopted(&root) || path_excluded(&root, CHECK_ID, &file) {
+    // Past the limit the answer is dropped, so nothing is marked as told.
+    if !paths::adopted(&root) || path_excluded(&root, CHECK_ID, &file) || call.time_is_up() {
         return None;
     }
     let turns = tree_changes::turns_of(call);
@@ -98,14 +112,13 @@ pub(crate) fn note(call: &Call) -> Option<String> {
     let slot = format!("edit-unchecked-{}", writer.replace('|', "-"));
     let mut told = turns.read(&root, &slot).and_then(|held| held.as_object().cloned()).unwrap_or_else(Map::new);
     // A file just created is in no build until a `mod` line links it.
-    let created = call.payload.tool_response().is_some_and(|response| response["type"] == "create");
-    let due = !created && told.get(folder).and_then(Value::as_i64) != Some(green);
+    let due = !change.created && told.get(folder).and_then(Value::as_i64) != Some(green);
     if due {
         told.insert(folder.to_string(), Value::from(green));
         turns.write(&root, &Value::Object(told), &slot);
     }
 
-    let linked = linked_unchecked(&file, old, new, || private_passed_at(&turns, &root, &writer, &shared.package, &call.env));
+    let linked = linked_unchecked(&file, &change, || private_passed_at(&turns, &root, &writer, &shared.package, &call.env));
     if !linked.is_empty() {
         let named: Vec<String> = linked.iter().map(|name| format!("`mod {name};`")).collect();
         return Some(format!(

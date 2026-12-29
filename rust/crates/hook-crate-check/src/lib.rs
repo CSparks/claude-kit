@@ -110,6 +110,10 @@ impl Watch<'_> {
         let env = &self.call.env;
         let (record, _) = locate_run(&command_cwd(command, start, None, shell, env), id, env);
         let record = record?;
+        if record["status"] == "ended" && record["exit"] == 0 {
+            let ran = record["command"].as_str().unwrap_or("");
+            record_private(&self.turns, &self.root, &self.writer, ran, self.call.clock.now_ms, env);
+        }
         if let Some(credit) = run_credits::run_credit(self.call, &record) {
             let (scope, ts) = (credit.scope.clone(), credit.ts);
             self.record(CheckRecord { writer: self.writer.clone(), ..credit });
@@ -135,7 +139,9 @@ impl Watch<'_> {
         let compiles = cargo_compiles(command);
         let env = &self.call.env;
         let Some(first) = compiles.first() else {
-            if matches!(outcome::of(command, &self.said(), false, self.call.event() == Event::PostToolUseFailure), Outcome::Passed) {
+            // A filter that drops cargo's closing line counts as it does for the check record.
+            let outcome = outcome::of(command, &self.said(), false, self.call.event() == Event::PostToolUseFailure);
+            if matches!(outcome, Outcome::Passed | Outcome::Unproven) {
                 record_private(&self.turns, &self.root, &self.writer, command, self.call.clock.now_ms, env);
             }
             return None;

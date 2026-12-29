@@ -131,8 +131,11 @@ fn a_private_compile_of_unlinked_files_neither_marks_the_crate_nor_clears_it() {
     assert!(marked(side).ends_with("src/lib.rs"));
     // Its pass is kept apart, for the edit that drops the cfg line (KIT-T2557).
     let state = std::path::Path::new(&side.repo).parent().expect("a fixture").join("state");
-    let kept = std::fs::read_dir(state).expect("state").flatten().any(|entry| entry.file_name().to_string_lossy().contains("private-check-"));
-    assert!(kept);
+    let kept = || std::fs::read_dir(&state).into_iter().flatten().flatten().map(|entry| entry.path()).find(|path| path.to_string_lossy().contains("private-check-"));
+    std::fs::remove_file(kept().expect("kept")).expect("removed");
+    // The filter the hint's reader puts behind it drops cargo's closing line.
+    judged(side, "PostToolUse", &format!("{private} 2>&1 | grep -E ^error"), "");
+    assert!(kept().is_some(), "a filtered pass is kept too");
 }
 
 #[test]

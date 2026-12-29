@@ -9,7 +9,7 @@ use hook_core::testing::{TempDir, TestCall};
 use hook_file_rules::crate_checks::{record_check, record_private, CheckRecord};
 use kit_base::{paths, Env};
 use kit_store::turn_state::TurnStore;
-use serde_json::json;
+use serde_json::{json, Value};
 
 const WRITER: &str = "S1|agentA";
 
@@ -113,6 +113,44 @@ fn a_cfg_in_front_of_the_line_or_a_line_already_there_is_no_link() {
     // The cfg stands above the lines the edit sent.
     assert_eq!(repo.edit("repo/crates/a/src/lib.rs", "", "mod b;", "mod a;\n#[cfg(test)]\nmod b;\n"), "");
     assert_eq!(repo.link("mod b;\nfn x() {}", "mod b;\nfn y() {}"), "");
+}
+
+/// The answer to a call whose result carries the whole earlier file.
+fn answered(repo: &Repo, tool: &str, input: Value, response: Value) -> String {
+    let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": tool, "session_id": "S1", "agent_id": "agentA",
+        "tool_input": input, "tool_response": response });
+    let call = TestCall::new(payload)
+        .cwd(&repo.0.path("repo"))
+        .env("CLAUDE_KIT_BUILD_SLOT_DIR", &repo.0.path("slots"))
+        .env("CLAUDE_KIT_TURN_STATE", &repo.0.path("state"))
+        .build();
+    let said = CHECK.run(&call).unwrap().context.unwrap_or_default();
+    assert_eq!(call.env.starts() + call.env.shared_starts(), 0, "no program is started");
+    said
+}
+
+#[test]
+fn an_edit_that_drops_only_the_cfg_line_links_the_file() {
+    let repo = Repo::new();
+    let lib = repo.0.path("repo/crates/a/src/lib.rs");
+    repo.0.write("repo/crates/a/src/b.rs", "pub fn b() {}\n");
+    repo.0.write("repo/crates/a/src/lib.rs", "mod a;\nmod b;\n");
+    let dropped = || {
+        let input = json!({ "file_path": lib, "old_string": "#[cfg(wip_a)]\n", "new_string": "" });
+        answered(&repo, "Edit", input, json!({ "originalFile": format!("mod a;\n{WIP}\n") }))
+    };
+    assert!(dropped().contains("`mod b;`"), "no private check passed");
+    repo.checked("repo/crates/a/src/b.rs", 1);
+    assert!(!dropped().contains("`mod b;`"));
+}
+
+#[test]
+fn a_rewritten_file_names_only_what_it_newly_links() {
+    let repo = Repo::new();
+    let lib = repo.0.path("repo/crates/a/src/lib.rs");
+    repo.0.write("repo/crates/a/src/lib.rs", "mod a;\nmod b;\n");
+    let said = answered(&repo, "Write", json!({ "file_path": lib, "content": "mod a;\nmod b;\n" }), json!({ "type": "update", "originalFile": "mod a;\n" }));
+    assert!(said.contains("`mod b;`") && !said.contains("`mod a;`"), "{said}");
 }
 
 #[test]
