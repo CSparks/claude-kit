@@ -40,6 +40,8 @@ pub struct CheckRecord {
     pub unfinished: bool,
     /// Every error is in a file another live writer holds and this one never edited: its writer owes nothing for it.
     pub theirs: bool,
+    /// A pass nothing proves ran to its end: it is credited, and dates no working crate.
+    pub unproven: bool,
 }
 
 impl CheckRecord {
@@ -52,6 +54,7 @@ impl CheckRecord {
             failed: strings(value.get("failed")),
             unfinished: value["unfinished"].as_bool() == Some(true),
             theirs: value["theirs"].as_bool() == Some(true),
+            unproven: value["unproven"].as_bool() == Some(true),
         }
     }
 
@@ -69,6 +72,9 @@ impl CheckRecord {
         }
         if self.theirs {
             map.insert("theirs".into(), true.into());
+        }
+        if self.unproven {
+            map.insert("unproven".into(), true.into());
         }
         Value::Object(map)
     }
@@ -202,6 +208,11 @@ pub struct UnverifiedQuery<'a> {
 fn covers(check: &CheckRecord, crate_dir: &str) -> bool {
     let lib = join(Style::native(), &[crate_dir, "src", "lib.rs"]);
     !check.scope.is_empty() && in_scope(&lib, &check.scope.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// When any writer's check last proved `crate_dir` compiles.
+pub fn last_compiled(checks: &[CheckRecord], crate_dir: &str) -> Option<i64> {
+    checks.iter().filter(|c| c.ok && !c.unproven && !c.unfinished && covers(c, crate_dir)).map(|c| c.ts).max()
 }
 
 /// When `writer`'s newest passing check over `crate_dir` was, 0 with none.

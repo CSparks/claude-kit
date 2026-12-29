@@ -163,7 +163,7 @@ impl Watch<'_> {
                 None
             }
             Outcome::Unproven => {
-                self.record(green);
+                self.record(CheckRecord { unproven: true, ..green });
                 self.markers.clear_changed(&scope, self.call.clock.now_ms);
                 None
             }
@@ -189,7 +189,7 @@ impl Watch<'_> {
         let found = culprits(&files, &self.writer, &claimants, &|_, file| repo_relative(file, &self.call.env));
         let claimed = |file: &str| found.iter().any(|c| c.file == file);
         let theirs = !files.is_empty() && files.iter().all(|file| !self.has_edited(file) && (claimed(file) || self.left_uncommitted(file)));
-        self.record(CheckRecord { writer, ts: now, ok: false, scope: scope.clone(), failed: Some(failed_in.clone()), unfinished, theirs });
+        self.record(CheckRecord { writer, ts: now, ok: false, scope: scope.clone(), failed: Some(failed_in.clone()), unfinished, theirs, unproven: false });
         if failed_in.is_empty() {
             return None;
         }
@@ -237,11 +237,13 @@ impl Watch<'_> {
         let holders = Holders { dir: holders_dir(env) };
         let trees = check_trees(&self.root, env);
         let tree_of = |file: &str| paths::git_root_of_file(file, env);
-        let failure = Failure { output, files, crates, checker: Some(&self.writer), trees: &trees, tree_of: &tree_of, now_ms: now };
+        let failure = Failure { output, files, crates, scope, checker: Some(&self.writer), trees: &trees, tree_of: &tree_of, now_ms: now };
         let marked = mark_broken(&self.markers, &failure, &Writers { turns: &self.turns, holders: &holders, env });
         marked.iter().filter(|m| m.writer == self.writer).for_each(|m| self.markers.mark_told(m, &self.writer));
         let waited = if marked.is_empty() && files.is_empty() { self.markers.broken_in(scope, now) } else { marked };
-        let waits_on: Vec<Marker> = waited.into_iter().filter(|m| !m.writer.is_empty() && m.writer != self.writer).collect();
+        // A checker that may have broken the crate itself is not told to wait: its own notice reaches it.
+        let attributed = |m: &Marker| !m.writer.is_empty() || !m.candidates.is_empty();
+        let waits_on: Vec<Marker> = waited.into_iter().filter(|m| attributed(m) && !m.names(&self.writer)).collect();
         if found.is_empty() && waits_on.is_empty() {
             return None;
         }

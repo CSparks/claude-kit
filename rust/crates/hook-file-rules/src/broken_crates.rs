@@ -1,6 +1,6 @@
 //! The per-crate "does not compile" marker of a shared checkout (hooks/lib/broken-crates.mjs). A finished cargo check
 //! that failed in a crate's file marks that crate; a later check that passes over it clears it. The marker names the
-//! first error, the writer whose Edit or Write last touched the crate and since when. Machine-local state beside the
+//! first error, who edited the crate since it last compiled and since when it has not. Machine-local state beside the
 //! build slots; every path fails open. The `builds` listing stays JavaScript: no hook prints it.
 
 mod attribute;
@@ -47,6 +47,8 @@ pub struct Marker {
     pub hash: String,
     /// The failure's further errors, after `error`.
     pub others: Vec<String>,
+    /// The writers it cannot be told between, with `writer` empty.
+    pub candidates: Vec<String>,
 }
 
 /// SHA-1 of a file's bytes, empty when there is none to read.
@@ -74,6 +76,7 @@ impl Marker {
             file: text("file"),
             hash: text("hash"),
             others: list("others"),
+            candidates: list("candidates"),
         })
     }
 
@@ -99,7 +102,15 @@ impl Marker {
         if !self.others.is_empty() {
             map.insert("others".into(), self.others.clone().into());
         }
+        if !self.candidates.is_empty() {
+            map.insert("candidates".into(), self.candidates.clone().into());
+        }
         Value::Object(map)
+    }
+
+    /// Whether `writer` broke the crate or may have.
+    pub fn names(&self, writer: &str) -> bool {
+        !writer.is_empty() && (self.writer == writer || self.candidates.iter().any(|c| c == writer))
     }
 
     fn lib_in(&self, scope: &[String]) -> bool {
@@ -196,12 +207,9 @@ impl Markers {
         self.read(now_ms).into_iter().filter(|m| m.lib_in(scope)).collect()
     }
 
-    /// The markers naming `writer` as last writer that it was not yet told of.
+    /// The markers naming `writer`, alone or among several, that it was not yet told of.
     pub fn broken_for(&self, writer: &str, now_ms: i64) -> Vec<Marker> {
-        if writer.is_empty() {
-            return Vec::new();
-        }
-        self.read(now_ms).into_iter().filter(|m| m.writer == writer && !m.told.iter().any(|t| t == writer)).collect()
+        self.read(now_ms).into_iter().filter(|m| m.names(writer) && !m.told.iter().any(|t| t == writer)).collect()
     }
 
     pub fn mark_told(&self, marker: &Marker, writer: &str) {

@@ -25,11 +25,15 @@ fn clock(iso: &str) -> String {
 }
 
 fn who(m: &Marker) -> String {
+    if !m.candidates.is_empty() {
+        let each: Vec<String> = m.candidates.iter().map(|c| format!("writer {c}")).collect();
+        return format!("which edit broke it cannot be told; it was edited by {}", each.join(", "));
+    }
     if m.writer.is_empty() {
-        return "unattributed (no single writer's edits are in the failing files)".to_string();
+        return "last edited by unattributed (no recorded edit accounts for it)".to_string();
     }
     let label = if m.label.is_empty() { String::new() } else { format!("{}, ", m.label) };
-    format!("{label}writer {}", m.writer)
+    format!("last edited by {label}writer {}", m.writer)
 }
 
 fn error_of(m: &Marker) -> &str {
@@ -42,23 +46,30 @@ pub fn blocked_text(markers: &[Marker], now_ms: i64) -> String {
         .iter()
         .map(|m| {
             format!(
-                "  {} has not compiled since {}Z ({} min): {}\n    last edited by {}; it is not your edit: tell that writer or your coordinator, and check again once it lands",
+                "  {} has not compiled since {}Z ({} min): {}\n    {}; it is not your edit: tell {} or your coordinator, and check again once it lands",
                 slashed(&m.crate_dir),
                 clock(&m.since),
                 minutes_ago(&m.since, now_ms),
                 error_of(m),
-                who(m)
+                who(m),
+                if m.candidates.is_empty() { "that writer" } else { "those writers" }
             )
         })
         .collect();
     lines.join("\n")
 }
 
-/// What the writer that left the crate broken sees.
+/// What the writer that left the crate broken, or may have, sees.
 pub fn culprit_text(markers: &[Marker], now_ms: i64) -> String {
-    let mut lines = vec!["A crate you edited last does not compile, and every other writer's cargo check and launch check fails on it (KIT-T1245):".to_string()];
+    let shared = markers.iter().all(|m| !m.candidates.is_empty());
+    let heading = if shared {
+        "A crate you are one of several writers to have edited does not compile, and every other writer's cargo check and launch check fails on it (KIT-T1245):"
+    } else {
+        "A crate you edited last does not compile, and every other writer's cargo check and launch check fails on it (KIT-T1245):"
+    };
+    let mut lines = vec![heading.to_string()];
     lines.extend(markers.iter().flat_map(|m| {
-        let checker = m.checker.as_deref().filter(|c| !c.is_empty() && *c != m.writer);
+        let checker = m.checker.as_deref().filter(|c| !c.is_empty() && *c != m.writer && !m.names(c));
         let by = checker.map_or_else(String::new, |c| format!("; the check that failed was run by writer {c}, which only reports it"));
         let first = format!(
             "  {}: {} (not compiling since {}Z, {} min{by})",
@@ -67,9 +78,14 @@ pub fn culprit_text(markers: &[Marker], now_ms: i64) -> String {
             clock(&m.since),
             minutes_ago(&m.since, now_ms)
         );
-        std::iter::once(first).chain(m.others.iter().map(|other| format!("    {other}")))
+        let among = (!m.candidates.is_empty()).then(|| format!("    {}", who(m)));
+        std::iter::once(first).chain(m.others.iter().map(|other| format!("    {other}"))).chain(among)
     }));
-    lines.push("Fix it before any other work. An edit of yours waits by itself for a running build that compiles the file; if the wait ends in a refusal, send the edit again at once.".to_string());
+    lines.push(if shared {
+        "Check your own edits of it before any other work and fix what is yours; if they cannot have caused it, tell your coordinator that.".to_string()
+    } else {
+        "Fix it before any other work. An edit of yours waits by itself for a running build that compiles the file; if the wait ends in a refusal, send the edit again at once.".to_string()
+    });
     lines.push(ORDER.to_string());
     lines.join("\n")
 }

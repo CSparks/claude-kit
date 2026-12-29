@@ -47,7 +47,7 @@ pub(crate) fn marks_of(markers: &Markers, writer: &str, now_ms: i64) -> Vec<Mark
     }
     drop(known);
     let all = markers.read(now_ms);
-    let waiting = all.iter().map(|marker| marker.writer.clone()).collect();
+    let waiting = all.iter().flat_map(|marker| std::iter::once(&marker.writer).chain(&marker.candidates).cloned()).collect();
     READ.lock().unwrap_or_else(PoisonError::into_inner).insert(markers.dir.clone(), Read { stamp, waiting });
-    all.into_iter().filter(|marker| !writer.is_empty() && marker.writer == writer).collect()
+    all.into_iter().filter(|marker| marker.names(writer)).collect()
 }

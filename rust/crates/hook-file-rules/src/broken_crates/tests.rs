@@ -41,6 +41,7 @@ fn a_failed_check_marks_the_crate_with_its_writer_until_a_check_passes() {
         output: OUTPUT,
         files: &files,
         crates: &[],
+        scope: &[],
         checker: Some("s|b"),
         trees: &trees,
         tree_of: &|_| tree.clone(),
@@ -61,6 +62,100 @@ fn a_failed_check_marks_the_crate_with_its_writer_until_a_check_passes() {
     assert!(f.markers.clear_covered(&scope, Some(TEST_NOW_MS - 1), TEST_NOW_MS).is_empty());
     assert_eq!(f.markers.clear_covered(&scope, None, TEST_NOW_MS).len(), 1);
     assert!(f.markers.read(TEST_NOW_MS).is_empty());
+}
+
+/// Two source files of the crate `a`, a pass at 10, and the edits `(writer, file, ts)` on record.
+fn crossing(edits: &[(&str, &str, i64)]) -> (Fixture, String) {
+    let f = fixture();
+    let tree = resolve(Style::native(), &f.temp.path("tree"), &[]);
+    f.temp.write("tree/a/src/one.rs", "1");
+    f.temp.write("tree/a/src/two.rs", "2");
+    let green = CheckRecord { writer: "s|c".into(), ts: 10, ok: true, scope: vec![f.temp.path("tree/a")], ..CheckRecord::default() };
+    record_check(&f.turns, &tree, &green, &f.env);
+    edits.iter().for_each(|edit| edited(&f, &tree, edit));
+    (f, tree)
+}
+
+fn edited(f: &Fixture, tree: &str, (writer, file, ts): &(&str, &str, i64)) {
+    let record = json!({ "w": writer, "p": format!("a/src/{file}"), "ts": ts, "c": true, "h": "gone" });
+    f.turns.append_record(tree, "toolwrites", &record);
+}
+
+/// The marker of a failed lib check whose one error is in `file`.
+fn failed_in(f: &Fixture, tree: &str, file: &str) -> Marker {
+    let files = [resolve(Style::native(), &f.temp.path(&format!("tree/a/src/{file}")), &[])];
+    let output = format!("error[E0425]: cannot find value `x`\n --> src/{file}:1:1\nerror: could not compile `a` (lib) due to 1 previous error\n");
+    let trees = [tree.to_string()];
+    let scope = [f.temp.path("tree/a")];
+    let failure = Failure {
+        output: &output,
+        files: &files,
+        crates: &[],
+        scope: &scope,
+        checker: Some("s|c"),
+        trees: &trees,
+        tree_of: &|_| tree.to_string(),
+        now_ms: TEST_NOW_MS,
+    };
+    mark_broken(&f.markers, &failure, &Writers { turns: &f.turns, holders: &f.holders, env: &f.env }).remove(0)
+}
+
+#[test]
+fn two_writers_since_the_last_pass_are_both_named_as_possible() {
+    let (f, tree) = crossing(&[("s|a", "one.rs", 20), ("s|b", "two.rs", 30)]);
+    let marker = failed_in(&f, &tree, "two.rs");
+    assert_eq!((marker.writer.as_str(), marker.candidates.clone()), ("", vec!["s|a".to_string(), "s|b".to_string()]));
+    assert!(blocked_text(std::slice::from_ref(&marker), TEST_NOW_MS).contains("cannot be told"));
+    for writer in ["s|a", "s|b"] {
+        let mine = f.markers.broken_for(writer, TEST_NOW_MS);
+        assert!(culprit_text(&mine, TEST_NOW_MS).contains("cannot be told"), "{writer}");
+        f.markers.mark_told(&mine[0], writer);
+        assert!(f.markers.broken_for(writer, TEST_NOW_MS).is_empty(), "{writer} is told once");
+    }
+}
+
+#[test]
+fn the_only_writer_since_the_last_pass_is_named_though_the_error_is_in_anothers_file() {
+    let (f, tree) = crossing(&[("s|b", "two.rs", 5), ("s|a", "one.rs", 20)]);
+    let marker = failed_in(&f, &tree, "two.rs");
+    assert_eq!((marker.writer.as_str(), marker.candidates.len()), ("s|a", 0));
+}
+
+#[test]
+fn a_writer_who_edits_a_crate_already_broken_is_not_added() {
+    let (f, tree) = crossing(&[("s|a", "one.rs", 20)]);
+    failed_in(&f, &tree, "two.rs");
+    edited(&f, &tree, &("s|b", "two.rs", TEST_NOW_MS - 1));
+    let marker = failed_in(&f, &tree, "two.rs");
+    assert_eq!((marker.writer.as_str(), marker.candidates.len()), ("s|a", 0));
+}
+
+#[test]
+fn a_pass_nothing_proves_does_not_narrow_who_broke_it() {
+    let (f, tree) = crossing(&[("s|a", "one.rs", 20), ("s|b", "two.rs", 30)]);
+    let unsure = CheckRecord { writer: "s|c".into(), ts: 25, ok: true, unproven: true, scope: vec![f.temp.path("tree/a")], ..CheckRecord::default() };
+    record_check(&f.turns, &tree, &unsure, &f.env);
+    assert_eq!(failed_in(&f, &tree, "two.rs").candidates.len(), 2);
+}
+
+#[test]
+fn a_pass_of_the_library_does_not_date_a_break_of_its_tests() {
+    let (f, tree) = crossing(&[("s|a", "one.rs", 5), ("s|b", "two.rs", 30)]);
+    let files = [resolve(Style::native(), &f.temp.path("tree/a/src/two.rs"), &[])];
+    let output = "error[E0425]: cannot find value `x`\n --> src/two.rs:1:1\nerror: could not compile `a` (lib test) due to 1 previous error\n";
+    let trees = [tree.clone()];
+    let failure = Failure {
+        output,
+        files: &files,
+        crates: &[],
+        scope: &[],
+        checker: None,
+        trees: &trees,
+        tree_of: &|_| tree.clone(),
+        now_ms: TEST_NOW_MS,
+    };
+    let written = mark_broken(&f.markers, &failure, &Writers { turns: &f.turns, holders: &f.holders, env: &f.env });
+    assert_eq!(written[0].candidates, ["s|a".to_string(), "s|b".to_string()]);
 }
 
 #[test]

@@ -162,12 +162,15 @@ export function markTold(marker, writer) {
   if (current) writeMarker({ ...current, told: [...new Set([...(current.told || []), writer])] });
 }
 
-const who = (m) => (m.writer ? `${m.label ? `${m.label}, ` : ''}writer ${m.writer}` : 'unattributed (no single writer\'s edits are in the failing files)');
+const who = (m) => {
+  if (m.candidates?.length) return `which edit broke it cannot be told; it was edited by ${m.candidates.map((c) => `writer ${c}`).join(', ')}`;
+  return `last edited by ${m.writer ? `${m.label ? `${m.label}, ` : ''}writer ${m.writer}` : 'unattributed (no recorded edit accounts for it)'}`;
+};
 
 export function blockedText(markers, now = Date.now()) {
   return markers.map((m) => [
     `  ${slash(m.crate)} has not compiled since ${clock(m.since)}Z (${minutesAgo(m.since, now)} min): ${m.error || 'an error'}`,
-    `    last edited by ${who(m)}; it is not your edit: tell that writer or your coordinator, and check again once it lands`,
+    `    ${who(m)}; it is not your edit: tell ${m.candidates?.length ? 'those writers' : 'that writer'} or your coordinator, and check again once it lands`,
   ].join('\n')).join('\n');
 }
 
@@ -184,7 +187,7 @@ const ORDER = 'A batch of edits can be cut off part way. To rename, reshape or c
 
 export function brokenLines(markers, now = Date.now()) {
   if (!markers.length) return ['broken crates: none'];
-  return ['broken crates:', ...markers.map((m) => `  ${slash(m.crate)}  ${minutesAgo(m.since, now)} min  last edited by ${who(m)}  ${m.error || ''}`.trimEnd())];
+  return ['broken crates:', ...markers.map((m) => `  ${slash(m.crate)}  ${minutesAgo(m.since, now)} min  ${who(m)}  ${m.error || ''}`.trimEnd())];
 }
 
 const sameCrate = (a, b) => slash(a).toLowerCase() === slash(b).toLowerCase();

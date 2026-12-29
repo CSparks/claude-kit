@@ -139,6 +139,7 @@ fn the_rust_reads_and_writes_what_the_javascript_does() {
         output: OUTPUTS[0],
         files: &files,
         crates: &[],
+        scope: &[],
         checker: Some("s|b"),
         trees: &trees,
         tree_of: &|_| tree.clone(),
@@ -153,6 +154,7 @@ fn the_rust_reads_and_writes_what_the_javascript_does() {
         failed: Some(vec!["C:\\X\\Y".into()]),
         unfinished: true,
         theirs: false,
+        unproven: false,
     };
     record_check(&turns, &tree, &record, &env);
     let message = put("msg.txt", "mine");
