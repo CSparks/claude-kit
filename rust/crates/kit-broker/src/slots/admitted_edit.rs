@@ -77,6 +77,12 @@ pub fn is_marked(file: &str, writer: &str, now_ms: i64, at: Place) -> bool {
     read_rec(&record_path(FOLDER, file, writer, at)).is_some_and(|mark| mark["until"].as_i64().is_some_and(|until| until > now_ms))
 }
 
+/// The files of `writer`'s edits that are let through and not landed at `now_ms`.
+pub fn files_marked_by(writer: &str, now_ms: i64, at: Place) -> io::Result<Vec<String>> {
+    let marks = live_in(FOLDER, now_ms, at)?.into_iter().filter(|mark| mark["writer"].as_str() == Some(writer) && mark[TREE] != true);
+    Ok(marks.filter_map(|mark| mark["file"].as_str().map(str::to_string)).collect())
+}
+
 /// The marks in `scope` that stand at `now_ms`.
 pub fn marks_in(scope: &[&str], now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
     Ok(live_in(FOLDER, now_ms, at)?.into_iter().filter(|mark| covered(mark, scope, at.env)).collect())

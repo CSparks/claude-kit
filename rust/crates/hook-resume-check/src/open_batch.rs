@@ -4,13 +4,28 @@
 use std::collections::BTreeMap;
 
 use hook_core::Call;
+use kit_broker::slots::admitted_edit::files_marked_by;
+use kit_broker::slots::write_window::Place;
 use kit_store::subagent_transcript::tail_text;
 use kit_store::tickets::js_text::date_parse;
+use kit_store::tool_writes::writer_id;
 use serde_json::Value;
 
 const TAIL_BYTES: u64 = 512 * 1024;
 /// An edit unanswered for longer is a dead or hung agent's, not a batch a message could cut.
 const OPEN_FOR_MS: i64 = 10 * 60 * 1000;
+
+fn name_of(path: &str) -> String {
+    path.replace('\\', "/").rsplit('/').next().unwrap_or("").to_string()
+}
+
+/// The files of `agent`'s edits the write guard has let through and that have not landed: known before the transcript
+/// shows the call.
+fn landing(call: &Call, agent: &str) -> Vec<String> {
+    let writer = writer_id(call.payload.session_id(), agent);
+    let marked = files_marked_by(&writer, call.clock.now_ms, Place { cwd: &call.cwd, env: &call.env });
+    marked.unwrap_or_default().iter().map(|file| name_of(file)).collect()
+}
 
 /// The files `agent`'s edits are still out for, in the order sent; none when it is not a subagent of this session.
 fn open_edits(call: &Call, agent: &str) -> Vec<String> {
@@ -26,9 +41,7 @@ fn open_edits(call: &Call, agent: &str) -> Vec<String> {
             if block["type"] == "tool_result" {
                 out.retain(|_, (id, _)| *id != text(&block["tool_use_id"]));
             } else if block["type"] == "tool_use" && matches!(block["name"].as_str(), Some("Edit" | "Write")) && call.clock.now_ms - sent < OPEN_FOR_MS {
-                let path = text(&block["input"]["file_path"]).replace('\\', "/");
-                let name = path.rsplit('/').next().unwrap_or("").to_string();
-                out.insert(at * 1000 + out.len(), (text(&block["id"]), name));
+                out.insert(at * 1000 + out.len(), (text(&block["id"]), name_of(&text(&block["input"]["file_path"]))));
             }
         }
     }
@@ -37,7 +50,9 @@ fn open_edits(call: &Call, agent: &str) -> Vec<String> {
 
 /// Why the message to `agent` waits, when it would cut a batch.
 pub(crate) fn held_back(call: &Call, agent: &str) -> Option<String> {
-    let files = open_edits(call, agent);
+    let mut files = open_edits(call, agent);
+    let unseen: Vec<String> = landing(call, agent).into_iter().filter(|name| !files.contains(name)).collect();
+    files.extend(unseen);
     if files.is_empty() {
         return None;
     }
