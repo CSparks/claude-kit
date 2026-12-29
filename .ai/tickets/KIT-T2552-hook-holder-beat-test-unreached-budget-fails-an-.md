@@ -34,5 +34,7 @@ Timings, 3000-file crate, warm: one reachability ask 110-130 ms unoptimized, 15-
 
 Proposed, not done (limit and assertion unchanged): assert counts in every build (two reachability asks an edit; a second ask reads no source from disk), and time the 100 ms only in an optimized build, which is what runs. Needs the coordinator's or Chris's word, since it moves when the limit is checked.
 
+Inside one unoptimized ask of about 115 ms: joining the 3010 listed paths 32 ms, resolving and lower-casing them 18 ms, listing the folder with metadata 2 ms, a warm memo pass 3 ms; the rest (the named-module match and the loop around it) was not measured.
+
 ## History
 - [2026-12-29 08:47] (created) bug — hook-holder-beat test unreached_budget fails: an edit of an unreached file in a 3000-file crate takes about 250 ms at best against a 100…

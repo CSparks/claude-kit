@@ -66,6 +66,8 @@ try {
     ['a source file read out to scratch', 'cat src/lib.rs > /tmp/lib.rs'],
     ['a redirect into the temp dir', `cat src/lib.rs > ${join(tmpdir(), 'copy.rs').replace(/\\/g, '/')}`],
     ['a redirect into build output', 'cargo run > target/debug/out.rs'],
+    ['KIT-T2553: a draft under build output written by a heredoc', "cat > target/ways/drafts/outlines.mjs <<'EOF'\nexport const x = 1;\nEOF"],
+    ['KIT-T2553: a draft under build output rewritten by an inline script', `node -e "require('fs').writeFileSync('target/ways/drafts/outlines.mjs','x')"`],
     ['a redirect into a data file', 'echo {} > out.json'],
     ['a log redirect', 'cargo test 2>&1 > build.log'],
     ['stderr to the null device', 'cargo build 2> /dev/null'],
