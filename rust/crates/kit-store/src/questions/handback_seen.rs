@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, stat_cache, Env};
 use serde_json::Value;
@@ -37,10 +38,15 @@ pub fn resumed_and_live(row: &Value, now_ms: i64, env: &Env) -> bool {
     !resumed.is_empty() && after(&resumed, &ended) && is_live(row, now_ms, &claude_home(env))
 }
 
-/// The run's record, read once an event: each run of an agent is weighed against every other one.
+/// Records held at once; a project keeps a few hundred runs.
+static RECORDS: FileMemo<Value> = FileMemo::holding(4096);
+
+/// The run's record, read once an event: each run of an agent is weighed against every other one. It is parsed again
+/// only when its file changed, since an ended run's record stands.
 fn run_record(dir: &str, id: &str, env: &Env) -> Option<Arc<Value>> {
     let path = jspath::join(Style::native(), &[dir, "runs", &format!("{id}.json")]);
-    env.once("run-record", &path, |_| env.timed("any.records",|| serde_json::from_str(&String::from_utf8_lossy(&fs::read(&path).ok()?)).ok().map(Arc::new)))
+    let parsed = || fs::read(&path).ok().and_then(|bytes| serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok()).ok_or(());
+    env.once("run-record", &path, |_| env.timed("any.records", || RECORDS.try_get(&path, parsed).ok()))
 }
 
 fn started_at(dir: &str, job: &Value, env: &Env) -> String {
@@ -154,6 +160,22 @@ mod tests {
     fn write_at(path: &std::path::Path, text: &str, at: SystemTime) {
         fs::write(path, text).expect("written");
         File::options().write(true).open(path).and_then(|file| file.set_modified(at)).expect("timed");
+    }
+
+    #[test]
+    fn a_run_record_written_again_is_read_again() {
+        let dir = std::env::temp_dir().join(format!("kit-run-record-{}", std::process::id()));
+        fs::create_dir_all(dir.join("runs")).expect("made");
+        let (file, at) = (dir.join("runs/j-1.json"), SystemTime::now() - std::time::Duration::from_secs(60));
+        let env = Env::from_process();
+        let out = || run_record(&dir.to_string_lossy(), "j-1", &env.for_event()).map(|record| record["out"].clone());
+
+        assert_eq!(out(), None);
+        write_at(&file, r#"{"out":"a"}"#, at);
+        assert_eq!(out(), Some(Value::from("a")));
+        write_at(&file, r#"{"out":"bb"}"#, at);
+        assert_eq!(out(), Some(Value::from("bb")));
+        fs::remove_dir_all(&dir).expect("removed");
     }
 
     #[test]

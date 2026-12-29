@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
+use std::panic::resume_unwind;
 use std::sync::{Arc, OnceLock};
+use std::thread;
 
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
@@ -127,12 +129,29 @@ fn transcript_name(id: &str) -> String {
     format!("agent-{id}.jsonl")
 }
 
+/// Folders listed at once: a machine holds a hundred session folders, and each listing waits on the disk.
+const LISTERS: usize = 8;
+
+/// `each` of every item, in the items' order, on up to [`LISTERS`] threads.
+fn spread<R: Send>(items: &[String], each: impl Fn(&str) -> R + Sync) -> Vec<R> {
+    let share = items.len().div_ceil(LISTERS).max(1);
+    thread::scope(|scope| {
+        let parts: Vec<_> = items.chunks(share).map(|part| scope.spawn(|| part.iter().map(|item| each(item)).collect::<Vec<R>>())).collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|panic| resume_unwind(panic))).collect()
+    })
+}
+
 fn all_transcripts(home: &str) -> HashMap<String, Vec<String>> {
     let mut found: HashMap<String, Vec<String>> = HashMap::new();
-    for session in dirs_in(&join(&[home, "projects"])).iter().flat_map(|project| dirs_in(project)) {
-        let dir = join(&[&session, "subagents"]);
-        for name in &names_in(&dir).others {
-            found.entry(file_key(name)).or_default().push(join(&[&dir, name]));
+    let sessions: Vec<String> = spread(&dirs_in(&join(&[home, "projects"])), dirs_in).into_iter().flatten().collect();
+    let listed = spread(&sessions, |session| {
+        let dir = join(&[session, "subagents"]);
+        let names = names_in(&dir);
+        (dir, names)
+    });
+    for (dir, names) in &listed {
+        for name in &names.others {
+            found.entry(file_key(name)).or_default().push(join(&[dir, name]));
         }
     }
     found
@@ -245,6 +264,24 @@ pub fn stopped_by_harness(row: &Value, dirs: &ClaudeDirs) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_session_folder_is_listed_and_in_the_folders_order() {
+        let home = std::env::temp_dir().join(format!("kit-all-transcripts-{}", std::process::id()));
+        for project in 0..5 {
+            for session in 0..7 {
+                let dir = home.join(format!("projects/p{project}/s-{session}/subagents"));
+                fs::create_dir_all(&dir).expect("made");
+                fs::write(dir.join("agent-a1.jsonl"), "").expect("written");
+            }
+        }
+        let found = all_transcripts(&home.to_string_lossy());
+        let paths: Vec<String> = found["agent-a1.jsonl"].iter().map(|path| jspath::slashed(path)).collect();
+        let mut ordered = paths.clone();
+        ordered.sort();
+        assert_eq!((paths.len(), &paths), (35, &ordered));
+        fs::remove_dir_all(&home).expect("removed");
+    }
 
     #[test]
     fn an_agent_is_in_the_session_whose_subagent_folder_holds_its_transcript() {
