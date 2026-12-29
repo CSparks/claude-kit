@@ -74,7 +74,9 @@ fn parse(text: &str) -> Vec<WholeRow> {
 
 /// Each line that is a JSON object, `None` when the transcript cannot be read or is too large.
 pub fn whole_rows(path: &str, env: &Env) -> Option<Arc<Vec<WholeRow>>> {
-    let text = whole_text(path, env).filter(|text| text.len() <= MAX_PARSED_BYTES)?;
+    // Asked of the file first, so a transcript too large to parse is not read either.
+    fs::metadata(path).ok().filter(|meta| meta.len() <= MAX_PARSED_BYTES as u64)?;
+    let text = whole_text(path, env)?;
     Some(env.once("transcript-rows", path, |_| Arc::new(parse(&text))))
 }
 

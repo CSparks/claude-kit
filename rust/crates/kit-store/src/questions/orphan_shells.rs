@@ -3,7 +3,7 @@
 //! still running or its owner is gone. Pure reads, fail-open. `CLAUDE_KIT_TASKS_BASE` overrides `<tmp>/claude`,
 //! `CLAUDE_KIT_TRANSCRIPTS_BASE` `~/.claude/projects`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -18,7 +18,7 @@ use super::js;
 use crate::exclusions::{exclude_footer, path_excluded};
 use crate::js::pattern;
 use crate::subagent_transcript::{checked_output, claude_home};
-use crate::transcript::whole_text;
+use crate::transcript::agent_scan::shared_scan;
 
 pub const CHECK_ID: &str = "orphan-shells";
 pub const ORPHAN_AGE_MIN: i64 = 30;
@@ -254,27 +254,9 @@ impl ShellCommands {
     }
 }
 
-/// What a result reporting a background task holds: the harness's field, or the id in its text.
-const REPORT_MARKS: [&str; 2] = ["backgroundTaskId", "ID:"];
-
 /// Task id to command for every background shell the transcript started.
 pub fn shell_commands(transcript_path: &str, env: &Env) -> HashMap<String, String> {
-    let mut found = ShellCommands::default();
-    let Some(text) = whole_text(transcript_path, env) else { return found.by_task };
-    let parse = |line: &str| serde_json::from_str::<Value>(line).ok();
-    // Only a result that names a task id, and the call it answers, can add one: parsing every line costs the hooks that
-    // ask at each stop more than their whole time budget.
-    let answered: HashSet<String> = text
-        .split('\n')
-        .filter(|line| REPORT_MARKS.iter().any(|mark| line.contains(mark)))
-        .filter_map(parse)
-        .flat_map(|entry| entry.pointer("/message/content").and_then(Value::as_array).cloned().unwrap_or_default())
-        .filter_map(|block| block.get("tool_use_id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string))
-        .collect();
-    for entry in text.split('\n').filter(|line| answered.iter().any(|id| line.contains(id.as_str()))).filter_map(parse) {
-        found.push(&entry);
-    }
-    found.by_task
+    shared_scan(env, transcript_path).map(|scan| scan.shells.by_task.clone()).unwrap_or_default()
 }
 
 fn clip(text: &str) -> String {

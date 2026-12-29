@@ -4,19 +4,12 @@
 use std::sync::LazyLock;
 
 use kit_base::{jstext, Env};
-use kit_store::questions::orphan_shells::shell_commands;
-use kit_store::transcript::refusal::{is_refusal, names_block, result_text};
-use kit_store::transcript::whole_text;
+use kit_store::transcript::agent_scan::{agent_scan, shared_scan};
 use regex::Regex;
-use serde_json::Value;
 
 /// The report rule, as the subagent guide prints it.
 pub const BLOCKS_HIT_RULE: &str = "Your report's last line is exactly `Blocks hit: none`, or `Blocks hit: <check id> (<process failure | kit bug | known kit bug | gate too strict>): <what you did instead>`, one item per kit hook block, `;` between. A read-only agent never runs cap: the coordinator tickets it.";
 
-const HANDBACK_TOOL: &str = "SubagentHandback";
-const FINISH_NOTICE: &str = "<task-notification>";
-/// The notice as a raw line holds it, however a writer escaped its brackets.
-const FINISH_NOTICE_NAME: &str = "task-notification";
 const LINE_SHOWN_UNITS: usize = 160;
 
 static BLOCKED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\b)BLOCKED(?-u:\b)").expect("a fixed pattern"));
@@ -34,104 +27,39 @@ pub struct Block {
     pub line: String,
 }
 
-/// The rows whose line holds one of `words`.
-fn rows_with(words: &[&str], text: &str) -> Vec<Value> {
-    text.split('\n').filter(|line| words.iter().any(|word| line.contains(word))).filter_map(|line| kit_base::jsjson::parse(line).ok()).collect()
-}
-
-fn rows(transcript: &str) -> Vec<Value> {
-    let Ok(bytes) = std::fs::read(transcript) else { return Vec::new() };
-    rows_with(&[""], &String::from_utf8_lossy(&bytes))
-}
-
-fn text_of<'a>(value: &'a Value, key: &str) -> &'a str {
-    value.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
-fn content_of(row: &Value) -> &[Value] {
-    row.pointer("/message/content").and_then(Value::as_array).map_or(&[], Vec::as_slice)
-}
-
-fn of_type<'a>(rows: &'a [Value], kind: &'a str) -> impl Iterator<Item = &'a Value> {
-    rows.iter().filter(move |row| text_of(row, "type") == kind)
-}
-
-fn is_handback(block: &Value) -> bool {
-    text_of(block, "type") == "tool_use" && text_of(block, "name") == HANDBACK_TOOL
-}
-
-fn handback_message(block: &Value) -> String {
-    block.pointer("/input/message").and_then(Value::as_str).unwrap_or("").to_string()
-}
-
-fn spoken(block: &Value) -> Option<&str> {
-    let text = text_of(block, "text");
-    (text_of(block, "type") == "text" && !jstext::trim(text).is_empty()).then_some(text)
-}
-
 /// Each kit hook refusal in the agent's transcript, oldest first.
 pub fn kit_blocks(transcript: &str, env: &Env) -> Vec<Block> {
-    let Some(text) = whole_text(transcript, env) else { return Vec::new() };
-    rows_with(&["hook error", "tool_use_error"], &text)
+    let Some(scan) = shared_scan(env, transcript) else { return Vec::new() };
+    scan.refusals
         .iter()
-        .flat_map(|row| content_of(row).iter().filter(move |block| text_of(block, "type") == "tool_result" && is_refusal(row, block)))
-        .map(result_text)
-        .filter(|text| names_block(text))
         .map(|text| {
             let line = text.split('\n').find(|line| BLOCKED.is_match(line)).or_else(|| text.split('\n').next()).unwrap_or("");
             let units: Vec<u16> = jstext::trim(line).encode_utf16().take(LINE_SHOWN_UNITS).collect();
-            Block { check: check_id_of(&text, "unnamed"), line: String::from_utf16_lossy(&units) }
+            Block { check: check_id_of(text, "unnamed"), line: String::from_utf16_lossy(&units) }
         })
         .collect()
 }
 
 /// The last SubagentHandback message, else the last assistant text.
 pub fn agent_report(transcript: &str) -> String {
-    let all = rows(transcript);
-    let mut report = String::new();
-    for block in of_type(&all, "assistant").flat_map(content_of) {
-        if is_handback(block) {
-            report = handback_message(block);
-        } else if let Some(text) = spoken(block) {
-            report = text.to_string();
-        }
-    }
-    report
+    agent_scan(transcript).map(|scan| scan.report.clone()).unwrap_or_default()
 }
 
 /// Every hand-back message and the last text, oldest first: a refused duplicate is still the agent's report.
 pub fn agent_reports(transcript: &str) -> Vec<String> {
-    let all = rows(transcript);
-    let mut reports = Vec::new();
-    let mut last_text = None;
-    for block in of_type(&all, "assistant").flat_map(content_of) {
-        if is_handback(block) {
-            reports.push(handback_message(block));
-        } else if let Some(text) = spoken(block) {
-            last_text = Some(text.to_string());
-        }
-    }
-    reports.extend(last_text);
-    reports
-}
-
-fn user_text(row: &Value) -> String {
-    match row.pointer("/message/content").and_then(Value::as_str) {
-        Some(text) => text.to_string(),
-        None => content_of(row).iter().map(|block| text_of(block, "text")).collect::<Vec<_>>().join("\n"),
-    }
+    let Some(scan) = agent_scan(transcript) else { return Vec::new() };
+    scan.handbacks.iter().chain(&scan.last_text).cloned().collect()
 }
 
 /// The stop ends a turn that only waits: the hand-back contract stands, no hand-back yet, and a background shell the
 /// agent started has no finish notice.
 pub fn waiting_turn(transcript: &str, env: &Env) -> bool {
-    let Some(text) = whole_text(transcript, env) else { return false };
-    let all = rows_with(&[HANDBACK_TOOL, FINISH_NOTICE_NAME], &text);
-    if !of_type(&all, "user").any(|row| user_text(row).contains(HANDBACK_TOOL)) || of_type(&all, "assistant").flat_map(content_of).any(is_handback) {
-        return false;
-    }
-    let notices = of_type(&all, "user").map(user_text).filter(|text| text.contains(FINISH_NOTICE)).collect::<Vec<_>>().join("\n");
-    shell_commands(transcript, env).keys().any(|id| !notices.contains(&format!("<task-id>{id}</task-id>")))
+    let Some(scan) = shared_scan(env, transcript) else { return false };
+    let unnoticed = |id: &String| {
+        let tag = format!("<task-id>{id}</task-id>");
+        !scan.notices.iter().any(|notice| notice.contains(&tag))
+    };
+    scan.is_contracted && scan.handbacks.is_empty() && scan.shells.by_task.keys().any(unnoticed)
 }
 
 /// The report carries a `Blocks hit:` line.
