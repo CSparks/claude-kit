@@ -33,6 +33,7 @@ use crate::waiting::{clear_waiting, gave_up, mark_waiting, not_built, note_give_
 use crate::window_gate::{wait_for_admitted, QUIET_MS, START_WAIT_MS};
 
 const DEFAULT_MAX_WAIT_S: i64 = 280;
+const CARGO_FAILED: i32 = 101;
 const WRITER_ENV: &str = "CLAUDE_KIT_BUILD_WRITER";
 /// `off` lets every build compile alone, as in the Node runner.
 const MERGE_ENV: &str = "CLAUDE_KIT_BUILD_MERGE";
@@ -237,8 +238,12 @@ pub fn run_gated(build: &Build) -> i32 {
         note_round(&mut more, granted.round.as_ref());
     }
     let exit = if goes_on { granted.run_own() } else { EXIT_NOT_STARTED };
-    // Noted while the slot is still held; a failing test is no failed compile.
-    if exit != 0 && granted.seen.error.as_deref().is_some_and(|line| !line.starts_with("error: test failed")) {
+    // A check's or build's output is not read, and cargo exits 101 when it fails; a failing test or program is no failed compile.
+    let compile_failed = match granted.seen.error.as_deref() {
+        Some(line) => !line.starts_with("error: test failed") && !line.starts_with("error: process didn't"),
+        None => exit == CARGO_FAILED && !judged.tests && !judged.runs,
+    };
+    if exit != 0 && compile_failed {
         edits_first::note_failed_build(&scope.scope, closed_ms, machine.place());
     }
     // A member finds everything compiled, unless its sources changed after all.

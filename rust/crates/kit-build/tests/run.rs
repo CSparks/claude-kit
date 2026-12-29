@@ -78,6 +78,18 @@ fn the_budget_file_picks_the_runner_at_every_build() {
 }
 
 #[test]
+fn a_failed_compile_is_noted_and_a_failed_test_is_not() {
+    let at = Fixture::new("noted", 4);
+    let game = at.game();
+    let failed = at.rust(&game, &["test", "--lib", "--", "--include-ignored"]).output().unwrap();
+    assert!(!failed.status.success());
+    assert!(at.names_in("slots/failed-builds").is_empty(), "the crate compiled");
+    at.write("game/src/lib.rs", "pub fn one() -> u32 {\n    \"one\"\n}\n");
+    assert!(!at.rust(&game, &["check", "--lib"]).output().unwrap().status.success());
+    assert_eq!(at.names_in("slots/failed-builds").len(), 1);
+}
+
+#[test]
 fn a_changed_file_that_kept_its_old_time_is_compiled_again() {
     let at = Fixture::new("align", 4);
     let game = at.game();
