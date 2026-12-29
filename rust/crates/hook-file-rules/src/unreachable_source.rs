@@ -1,12 +1,9 @@
 //! A Rust source file no build can read (hooks/lib/unreachable-source.mjs). Cargo reads a file only through a target
 //! location (`src/main.rs`, `src/lib.rs`, `build.rs`, `src/bin`, `tests`, `examples`, `benches`) or through a chain of
-//! `mod name;` declarations from one.
+//! `mod name;` declarations from one (`kit_broker::rust_modules`).
 //!
-//! The chain follows the module path rules: `mod x;` in lib.rs, main.rs, mod.rs or a target file names `x.rs` or
-//! `x/mod.rs` beside it; in any other `y.rs` it names `y/x.rs` or `y/x/mod.rs`; `#[path = "z.rs"] mod x;` names `z.rs`
-//! beside the declaring file. A crate that uses any other path attribute, `include!`, a custom target `path =` in its
-//! manifest, or a `mod x;` inside an inline `mod {}` is not walked: there a file is unreachable only when no file of the
-//! crate names its module at all.
+//! A crate that uses a custom target `path =` in its manifest, or a file that cannot be walked, is not walked: there a
+//! file is unreachable only when no file of the crate names its module at all.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -15,9 +12,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use kit_base::file_memo::{stamp_from, FileMemo, Stamp};
-use kit_base::jspath::{basename, dirname, join, resolve, Style};
+use kit_base::jspath::{basename, dirname, join, Style};
+use kit_broker::rust_modules::{is_rust, module_name, norm, parse, walk, Declared};
 
-use crate::pattern::{lazy, lazy_around, pattern, slashed};
+use crate::pattern::{lazy, pattern, slashed};
 
 const MANIFEST: &str = "Cargo.toml";
 /// Enough for the sources of the largest crates.
@@ -25,15 +23,6 @@ const MOST_KEPT_FILES: usize = 8192;
 const SKIPPED_DIRS: &[&str] = &["target", ".git", "node_modules"];
 const ROOT_TARGETS: &[&str] = &["main.rs", "lib.rs", "build.rs"];
 const DISCOVERED_DIRS: &[&[&str]] = &[&["src", "bin"], &["tests"], &["examples"], &["benches"]];
-const MOD_ROOTS: &[&str] = &["mod.rs", "lib.rs", "main.rs"];
-
-fn is_rust(name: &str) -> bool {
-    name.len() >= 3 && name.as_bytes()[name.len() - 3..].eq_ignore_ascii_case(b".rs")
-}
-
-fn norm(path: &str) -> String {
-    resolve(Style::native(), path, &[]).to_lowercase()
-}
 
 fn crate_root(file: &str) -> Option<String> {
     let style = Style::native();
@@ -111,104 +100,18 @@ fn discovered(root: &str, file: &str) -> bool {
         || DISCOVERED_DIRS.iter().any(|prefix| segments.starts_with(prefix))
 }
 
-fn module_name(file: &str) -> String {
-    let style = Style::native();
-    let name = basename(style, file);
-    if name.to_lowercase() == "mod.rs" {
-        return basename(style, &dirname(style, file)).to_string();
-    }
-    if is_rust(name) { name[..name.len() - 3].to_string() } else { name.to_string() }
-}
-
-/// The `mod name;` declarations of a source text, and whether any sits inside an inline block.
-fn declarations(source: &str) -> (Vec<String>, bool) {
-    let literals = lazy_around!(r##"/\*[\s\S]*?\*/|//[^\n]*|(?<![A-Za-z0-9_])r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^']+|[^\\'])'"##);
-    let text = literals.replace_all(source, " ");
-    let declaration = lazy!(r"(?-u:\b)mod{S}+([A-Za-z_][A-Za-z0-9_]*){S}*(;|\{)");
-    let (mut names, mut nested, mut depth, mut at) = (Vec::new(), false, 0i64, 0);
-    for found in declaration.captures_iter(&text) {
-        let start = found.get(0).map_or(at, |m| m.start());
-        for c in text[at..start].chars() {
-            depth += match c {
-                '{' => 1,
-                '}' => -1,
-                _ => 0,
-            };
-        }
-        at = start;
-        if &found[2] == ";" {
-            names.push(found[1].to_string());
-            nested |= depth > 0;
-        }
-    }
-    (names, nested)
-}
-
-/// The folder the declarations of `file` name their files in.
-fn modules_dir(file: &str, roots: &HashSet<String>) -> String {
-    let style = Style::native();
-    let name = basename(style, file);
-    if roots.contains(&norm(file)) || MOD_ROOTS.contains(&name.to_lowercase().as_str()) {
-        return dirname(style, file);
-    }
-    join(style, &[&dirname(style, file), &module_name(file)])
-}
-
-/// The files `#[path = "..."] mod name;` places, and whether every path attribute of the text is of that plain form.
-fn placed_files(source: &str) -> (Vec<String>, bool) {
-    let plain = lazy!(r#"#\[{S}*path{S}*={S}*"([^"\\]+)"{S}*\]{S}*(?:#\[[^\]]*\]{S}*)*(?:pub(?:{S}*\([^)]*\))?{S}+)?mod{S}+[A-Za-z_][A-Za-z0-9_]*{S}*;"#);
-    let placed: Vec<String> = plain.captures_iter(source).map(|found| found[1].to_string()).collect();
-    let attributes = lazy!(r"#\[{S}*(?:cfg_attr{S}*\([^\]]*)?(?-u:\b)path{S}*=").find_iter(source).count();
-    let all_plain = attributes == placed.len();
-    (placed, all_plain)
-}
-
-/// What a file declares, and whether its layout can be walked.
-struct Declared {
-    names: Vec<String>,
-    placed: Vec<String>,
-    unwalkable: bool,
-}
-
 /// Kept while the file stays the same: working it out for a whole crate at every held edit costs many times the hook's
 /// budget.
 fn declared(file: &str, stamp: Option<Stamp>) -> Option<Arc<Declared>> {
     static DECLARED: FileMemo<Declared> = FileMemo::holding(MOST_KEPT_FILES);
-    let work_out = |source: String| {
-        let (names, nested) = declarations(&source);
-        let (placed, all_plain) = placed_files(&source);
-        Declared { names, placed, unwalkable: nested || !all_plain || lazy!(r"(?-u:\b)include!{S}*\(").is_match(&source) }
-    };
-    DECLARED.try_get_at(file, stamp, || read_source(file).map(work_out).ok_or(())).ok()
+    DECLARED.try_get_at(file, stamp, || read_source(file).map(|source| parse(&source)).ok_or(())).ok()
 }
 
 fn walked_from(entries: &[&Listed], files: &[Listed], target: &str) -> Option<HashSet<String>> {
-    let style = Style::native();
-    // The files whose modules sit beside them: the targets, and every file a path attribute loads.
-    let mut roots: HashSet<String> = entries.iter().map(|f| norm(&f.path)).collect();
-    let mut present: HashMap<String, Option<Stamp>> = files.iter().map(|f| (norm(&f.path), f.stamp)).collect();
-    present.entry(norm(target)).or_default();
-    let mut seen = HashSet::new();
-    let mut queue: Vec<String> = entries.iter().map(|f| f.path.clone()).collect();
-    while let Some(file) = queue.pop() {
-        let key = norm(&file);
-        let Some(&stamp) = present.get(&key) else { continue };
-        if !seen.insert(key) || norm(&file) == norm(target) {
-            continue;
-        }
-        let dir = modules_dir(&file, &roots);
-        let found = declared(&file, stamp)?;
-        for name in &found.names {
-            let beside = [join(style, &[&dir, &format!("{name}.rs")]), join(style, &[&dir, name, "mod.rs"])];
-            queue.extend(beside.into_iter().find(|c| present.contains_key(&norm(c))));
-        }
-        for placed in &found.placed {
-            let loaded = resolve(style, &dirname(style, &file), &[placed]);
-            roots.insert(norm(&loaded));
-            queue.push(loaded);
-        }
-    }
-    Some(seen)
+    let present: HashMap<String, Option<Stamp>> = files.iter().map(|f| (norm(&f.path), f.stamp)).collect();
+    let entries: Vec<String> = entries.iter().map(|f| f.path.clone()).collect();
+    let stamp_of = |file: &str| present.get(&norm(file)).copied().flatten();
+    walk(&entries, target, |key| present.contains_key(key), |file| declared(file, stamp_of(file)))
 }
 
 fn unreachable(file: &str) -> Option<bool> {
@@ -246,6 +149,7 @@ pub fn is_unreachable_source(file: &str) -> bool {
 mod tests {
     use super::*;
     use hook_core::testing::TempDir;
+    use kit_base::jspath::resolve;
 
     #[test]
     fn only_a_file_no_declaration_chain_reaches_is_unreachable() {

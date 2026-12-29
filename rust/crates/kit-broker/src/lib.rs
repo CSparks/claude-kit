@@ -23,6 +23,7 @@ pub mod path_relative;
 pub mod pipeline_config;
 pub mod red_run;
 pub mod result;
+pub mod rust_modules;
 pub mod slots;
 #[cfg(test)]
 mod scratch;

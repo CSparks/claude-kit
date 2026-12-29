@@ -2,7 +2,7 @@
 //! (scripts/broker/cargo-targets.mjs).
 
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use kit_base::jspath::{self, Style};
 use kit_shell::js::SPACE_CLASS;
@@ -10,11 +10,8 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::path_relative::relative;
+use crate::rust_modules::{norm, parse, walk};
 
-static DOUBT: LazyLock<Regex> = LazyLock::new(|| {
-    let s = SPACE_CLASS;
-    Regex::new(&format!(r"#[{s}]*\[[{s}]*path(?-u:\b)|(?-u:\b)include![{s}]*\(")).expect("fixed pattern")
-});
 static TEST_TABLE: LazyLock<Regex> = LazyLock::new(|| {
     let s = SPACE_CLASS;
     Regex::new(&format!(r"(?:^|[\n\r\x{{2028}}\x{{2029}}])[{s}]*\[\[test\]\]")).expect("fixed pattern")
@@ -84,9 +81,9 @@ fn read(file: &str) -> String {
     std::fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
-/// The root file of a test target, `tests/<name>.rs` or `tests/<name>/main.rs`.
-fn test_root(pkg: &str, name: &str) -> Option<String> {
-    [join(&[pkg, "tests", &format!("{name}.rs")]), join(&[pkg, "tests", name, "main.rs"])].into_iter().find(|p| Path::new(p).exists())
+/// The root file of a target of the folder `dir`, `<dir>/<name>.rs` or `<dir>/<name>/main.rs`.
+fn target_root(pkg: &str, dir: &str, name: &str) -> Option<String> {
+    [join(&[pkg, dir, &format!("{name}.rs")]), join(&[pkg, dir, name, "main.rs"])].into_iter().find(|p| Path::new(p).exists())
 }
 
 /// True only when the absolute `path` sits under a package's `tests/` directory and no selected test target can read it;
@@ -107,11 +104,19 @@ pub fn test_file_unread(path: &str, targets: Option<&Value>) -> bool {
     if tests.contains(&name) {
         return false;
     }
-    let roots: Vec<Option<String>> = tests.iter().map(|t| test_root(&pkg, t)).collect();
-    if roots.iter().any(Option::is_none) {
+    let Some(mut roots) = tests.iter().map(|t| target_root(&pkg, "tests", t)).collect::<Option<Vec<_>>>() else {
         return false;
-    }
+    };
     let word: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
     let Ok(mentions) = Regex::new(&format!(r"(?-u:\b)mod[{SPACE_CLASS}]+{word}(?-u:\b)")) else { return false };
-    !roots.iter().flatten().map(|r| read(r)).any(|text| DOUBT.is_match(&text) || mentions.is_match(&text))
+    if roots.iter().any(|r| mentions.is_match(&read(r))) {
+        return false;
+    }
+    // An example or a bench can load a test file by a path attribute.
+    for (kind, dir) in [("examples", "examples"), ("benches", "benches")] {
+        let named = targets.and_then(|t| t.get(kind)).and_then(Value::as_array);
+        roots.extend(named.into_iter().flatten().filter_map(Value::as_str).filter_map(|t| target_root(&pkg, dir, t)));
+    }
+    let declared = |file: &str| Some(parse(&read(file))).filter(|d| !d.unwalkable).map(Arc::new);
+    walk(&roots, path, |file| Path::new(file).exists(), declared).is_some_and(|reached| !reached.contains(&norm(path)))
 }

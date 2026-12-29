@@ -185,6 +185,26 @@ fn a_test_file_no_selected_target_reads_is_unread() {
     assert!(!test_file_unread(&other, Some(&targets)));
 }
 
+/// KIT-T2575: a selected test with a path attribute holds what it loads, not every test file.
+#[test]
+fn a_path_attribute_holds_only_the_file_it_loads() {
+    let tree = Scratch::new("targets-path");
+    tree.write("Cargo.toml", "[package]\nname = \"p\"\n");
+    tree.write("tests/a.rs", "#[path = \"a/near.rs\"]\nmod near;\n");
+    let near = tree.write("tests/a/near.rs", "mod under;\n");
+    tree.write("examples/show.rs", "#[path = \"../tests/b/seen.rs\"]\nmod seen;\n");
+    let other = tree.write("tests/b/crowd.rs", "");
+    let targets = json!({ "tests": ["a"] });
+    assert!(test_file_unread(&other, Some(&targets)), "no selected target loads it");
+    assert!(!test_file_unread(&near, Some(&targets)));
+    assert!(!test_file_unread(&tree.path("tests/a/under.rs"), Some(&targets)), "a new file a loaded one names");
+    let seen = tree.write("tests/b/seen.rs", "");
+    assert!(test_file_unread(&seen, Some(&targets)));
+    assert!(!test_file_unread(&seen, Some(&json!({ "tests": ["a"], "examples": ["show"] }))), "a selected example loads it");
+    tree.write("tests/a.rs", "include!(\"b/crowd.rs\");\n");
+    assert!(!test_file_unread(&other, Some(&targets)), "what an include reads is not followed");
+}
+
 #[test]
 fn cargo_and_git_reads_match_the_javascript() {
     let ws = Scratch::new("ws with space");
