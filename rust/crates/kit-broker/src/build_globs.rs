@@ -1,6 +1,8 @@
 //! The one definition of what a broker owns (scripts/broker/build-globs.mjs, KIT-D097).
 
-use crate::glob::matches_any;
+use std::sync::LazyLock;
+
+use crate::glob::Glob;
 
 pub const PAUSE_GLOBS: [&str; 6] = [
     "**/*.rs",
@@ -19,7 +21,10 @@ pub fn build_input_globs() -> impl Iterator<Item = &'static str> {
 
 /// True when a repo-relative path is one a compile reads as code or configuration.
 pub fn is_build_input(path: &str) -> bool {
-    matches_any(&build_input_globs().collect::<Vec<_>>(), &path.replace('\\', "/"))
+    // Compiled once: a single edit is asked about several times over.
+    static GLOBS: LazyLock<Vec<Glob>> = LazyLock::new(|| build_input_globs().map(Glob::new).collect());
+    let path = path.replace('\\', "/");
+    GLOBS.iter().any(|glob| glob.is_match(&path))
 }
 
 #[cfg(test)]

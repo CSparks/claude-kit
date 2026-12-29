@@ -218,7 +218,7 @@ impl<'a> Edit<'a> {
         Ok(earlier.map(|earlier| {
             let refused = earlier["file"].as_str().unwrap_or("");
             format!(
-                "BLOCKED: an earlier edit of this message to this crate ({refused}) was refused, so {} is refused too (check-id {HOLDER_CHECK}, KIT-T2564).\n  The edits of one message stand together: letting the rest through would leave the crate half edited.\n  Send them again in a new message, in an order that compiles at each step: add the new item, move its uses, take the old away last; in one file, one Edit of both.\n{}",
+                "BLOCKED: an earlier edit of this message to this crate ({refused}) was refused, so {} is refused too (check-id {HOLDER_CHECK}, KIT-T2564).\n  The edits of one message stand together: letting the rest through would leave the crate half edited.\n  An edit that does not depend on it can go in a new message now. Once what refused it is cleared, send the others again in a new message, in an order that compiles at each step: add the new item, move its uses, take the old away last; in one file, one Edit of both.\n{}",
                 self.rel,
                 self.footer()
             )
@@ -264,6 +264,10 @@ impl<'a> Edit<'a> {
     fn refuse_logged(&self, refused: Refused, log: EditLog, hold: Option<&Value>) -> Answer {
         let (text, ended, others) = match refused {
             Refused::SameFile { text, others } => {
+                // The rest of the message is written around this file: it waits with it (KIT-T2565).
+                if let Some(root) = removed_in_use::crate_root(&self.file).filter(|_| is_build_input(&self.file)) {
+                    self.hold_back_the_message(&writer_id(self.session, &self.agent), &[root]);
+                }
                 self.holders.refuse_edit(&self.tree, self.session, &self.rel, self.now);
                 (text, outcome::SAME_FILE, others)
             }
