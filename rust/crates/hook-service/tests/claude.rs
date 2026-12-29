@@ -151,6 +151,29 @@ fn a_call_that_nothing_can_judge_is_refused_and_a_turn_still_ends() {
     assert!(start[0]["systemMessage"].as_str().unwrap().contains("no hook of this SessionStart event ran") && start[1..].iter().all(Value::is_null));
 }
 
+/// What a power cut leaves of the lease, and the lease of a service that is gone.
+#[test]
+fn calls_that_find_no_service_are_judged_and_one_of_them_starts_it() {
+    let claude = Claude::new(Machine::new());
+    let dead = json!({ "pid": 1, "port": 1, "token": "gone", "root": "gone" }).to_string();
+    for damage in ["", "\0\0\0\0", &dead[..dead.len() / 2], "{\"token\":\"t\"}", "null", &dead] {
+        claude.machine.dir.write("lease/service.json", damage);
+        let _ = fs::remove_file(claude.machine.dir.path("lease/fallbacks.jsonl"));
+        let refused = thread::scope(|scope| {
+            let call = |caller: usize| claude.shell(Event::PreToolUse, &format!("c{caller}"), "git checkout -b other");
+            let calls: Vec<_> = (0..4).map(|caller| scope.spawn(move || call(caller))).collect();
+            calls.into_iter().map(|call| call.join().unwrap()).filter(|said| refusal(said).contains("a second branch")).count()
+        });
+        assert_eq!(refused, 4, "{damage:?}");
+        let lease = claude.machine.wait_for(|place| place.live());
+        assert!((1..=4).contains(&claude.fallbacks()), "{damage:?}: one program an event at most");
+        claude.machine.dir.write("lease/off", "");
+        claude.machine.wait_for(|_| std::net::TcpStream::connect(("127.0.0.1", lease.port)).is_err().then_some(()));
+        fs::remove_file(claude.machine.dir.path("lease/off")).unwrap();
+        let _ = fs::remove_dir_all(claude.machine.dir.path("lease/starts"));
+    }
+}
+
 /// What a check keeps from before a shell command is in the memory of the service that judged its start.
 #[test]
 fn the_end_of_a_call_goes_to_the_service_that_judged_its_start() {

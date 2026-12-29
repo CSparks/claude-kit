@@ -54,6 +54,7 @@ hook-land-alert = { path = "../hook-land-alert" }
 hook-landed-notice = { path = "../hook-landed-notice" }
 hook-legacy-freeze-gate = { path = "../hook-legacy-freeze-gate" }
 hook-license-guard = { path = "../hook-license-guard" }
+hook-live-wiring = { path = "../hook-live-wiring" }
 hook-open-fault-dispatch = { path = "../hook-open-fault-dispatch" }
 hook-orient = { path = "../hook-orient" }
 hook-orphan-reaper = { path = "../hook-orphan-reaper" }

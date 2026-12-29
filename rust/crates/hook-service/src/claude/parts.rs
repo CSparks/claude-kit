@@ -56,8 +56,18 @@ fn fitting(text: &str) -> usize {
     text[..end].rfind('\n').map_or(end, |line| line + 1)
 }
 
+/// `text` in at most `most` parts, numbered when there are several: the agent gets them in the order their lines end.
+pub fn numbered(text: &str, most: usize) -> Vec<String> {
+    let pieces = split(text, most);
+    let of = pieces.len();
+    if of < 2 {
+        return pieces;
+    }
+    pieces.iter().enumerate().map(|(at, piece)| format!("[The kit's text, part {} of {of}]\n{piece}", at + 1)).collect()
+}
+
 /// `text` in at most `most` pieces that each fit one line. What has no room is counted at the end of the last one.
-pub fn split(text: &str, most: usize) -> Vec<String> {
+fn split(text: &str, most: usize) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut rest = text;
     while !rest.is_empty() && pieces.len() < most {
@@ -129,7 +139,7 @@ impl Handed {
         File::open(self.file("lock")).is_ok_and(|file| file.try_lock_shared().is_err())
     }
 
-    /// The text of `part` with its heading, once it is there; `None` when it has none or the first line ended without one.
+    /// The text of `part`, once it is there; `None` when it has none or the first line ended without one.
     pub fn take(&self, part: Part, until: Instant) -> Option<String> {
         let file = self.file(&part.number.to_string());
         let begun = Instant::now();
@@ -137,7 +147,7 @@ impl Handed {
             if self.is_fresh(&file) {
                 let text = fs::read_to_string(&file).ok()?;
                 let _ = fs::remove_file(&file);
-                return (!text.is_empty()).then(|| format!("[The kit's text, part {}]\n{text}", part.number));
+                return (!text.is_empty()).then_some(text);
             }
             if Instant::now() >= until || (begun.elapsed() >= APART && !self.first_is_at_work()) {
                 return None;
@@ -173,6 +183,13 @@ mod tests {
     }
 
     #[test]
+    fn several_parts_say_which_they_are_and_one_says_nothing() {
+        assert_eq!(numbered("rules", 8), ["rules"]);
+        let two = numbered(&"x".repeat(MOST_UNITS + 1), 8);
+        assert!(two[0].starts_with("[The kit's text, part 1 of 2]\nx") && two[1] == "[The kit's text, part 2 of 2]\nx");
+    }
+
+    #[test]
     fn what_has_no_room_is_counted() {
         let pieces = split(&"x".repeat(MOST_UNITS * 2 + 5), 2);
         assert!(pieces.len() == 2 && pieces[1].ends_with("[5 more characters of the kit's text had no room]"));
@@ -185,7 +202,7 @@ mod tests {
         let _here = first.begin();
         first.leave(["b".to_string()].into_iter(), 3);
         let part = |text| Part::parse(text).unwrap();
-        assert_eq!(handed(&dir, "one").take(part("2/3"), soon()).as_deref(), Some("[The kit's text, part 2]\nb"));
+        assert_eq!(handed(&dir, "one").take(part("2/3"), soon()).as_deref(), Some("b"));
         assert_eq!(handed(&dir, "one").take(part("3/3"), soon()), None, "it is left an empty one");
         let nothing = Instant::now();
         assert_eq!(handed(&dir, "two").take(part("2/3"), nothing), None);

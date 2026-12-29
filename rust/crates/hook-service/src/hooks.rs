@@ -43,6 +43,7 @@ const PORTED: &[&dyn Check] = &[
     hook_landed_notice::CHECK,
     hook_legacy_freeze_gate::CHECK,
     hook_license_guard::CHECK,
+    hook_live_wiring::CHECK,
     hook_open_fault_dispatch::CHECK,
     hook_orient::CHECK,
     hook_orphan_reaper::CHECK,

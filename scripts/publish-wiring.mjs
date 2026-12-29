@@ -1,5 +1,5 @@
-// publish-wiring.mjs — whether an export's hooks.json loads the hook service's module and names only files it holds
-// (KIT-T2283). A copy that fails this would be published with its service never started and nothing saying so.
+// publish-wiring.mjs — whether an export's hooks.json has every tool call judged by the hook service's client and names only
+// files it holds (KIT-T2283). A copy that fails this would be published with its service never started and nothing saying so.
 //
 //   wiringFaults(tree) -> one line per fault, judged once the programs are built; none for a tree that lacks a Rust
 //                         workspace or a hooks.json
@@ -9,7 +9,8 @@ import { join } from 'node:path';
 
 const HOOKS = 'hooks';
 const WIRING = 'hooks.json';
-/** As hooks.json names it: relative to the hooks folder. */
+const CLIENT = '${CLAUDE_PLUGIN_ROOT}/bin/kit-hook';
+/** The other way to have calls judged, as hooks.json names it: relative to the hooks folder. */
 const MODULE = './service-module/module.js';
 const ROOTED = /\$\{CLAUDE_PLUGIN_ROOT\}\/([^"'\s]+)/g;
 /** The hook scripts a launcher line runs, named after the launcher: `compat-run.mjs" pre-write.mjs`. */
@@ -24,6 +25,10 @@ function named(wiring) {
   return [...new Set([...modules, ...rooted, ...launched])];
 }
 
+/** The module, or the line whose failure refuses the call: with neither, a tool call that nothing judged would run. */
+const judgesCalls = (wiring) => (wiring.modules ?? []).includes(MODULE) || (wiring.hooks?.PreToolUse ?? []).flatMap((group) => group.hooks ?? [])
+  .some((line) => line.command === CLIENT && line.onFailure === 'block');
+
 /** A program is named without the extension its file has on Windows. */
 const held = (tree, path) => [path, `${path}.exe`].some((file) => existsSync(join(tree, file)));
 
@@ -35,6 +40,6 @@ export function wiringFaults(tree) {
   } catch (error) {
     return [`${HOOKS}/${WIRING} cannot be read (${error.message})`];
   }
-  const unloaded = (wiring.modules ?? []).includes(MODULE) ? [] : [`${HOOKS}/${WIRING} does not load ${MODULE} in \`modules\``];
-  return [...unloaded, ...named(wiring).filter((path) => !held(tree, path)).map((path) => `${HOOKS}/${WIRING} names ${path}, which the copy does not hold`)];
+  const unjudged = judgesCalls(wiring) ? [] : [`${HOOKS}/${WIRING} does not load ${MODULE}, and has no PreToolUse line that runs ${CLIENT} and refuses the call when it fails`];
+  return [...unjudged,...named(wiring).filter((path) => !held(tree, path)).map((path) => `${HOOKS}/${WIRING} names ${path}, which the copy does not hold`)];
 }

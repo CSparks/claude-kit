@@ -871,6 +871,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hook-live-wiring"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "kit-base",
+ "serde_json",
+]
+
+[[package]]
 name = "hook-open-fault-dispatch"
 version = "0.1.0"
 dependencies = [
@@ -1260,6 +1269,7 @@ dependencies = [
  "hook-landed-notice",
  "hook-legacy-freeze-gate",
  "hook-license-guard",
+ "hook-live-wiring",
  "hook-open-fault-dispatch",
  "hook-orient",
  "hook-orphan-reaper",

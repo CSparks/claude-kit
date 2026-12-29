@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "description": "The hook lines of Claude Code: kit-hook has the hook service judge each event. An event with more to say than one line may give has several. Made from rust/crates/hook-core; cargo test -p hook-service --test claude_wiring prints it when the two differ.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Agent|AskUserQuestion|Bash|Edit|ExitPlanMode|Grep|Monitor|NotebookEdit|PowerShell|Read|SendMessage|SubagentHandback|Task|Workflow|Write|request_user_input",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "PreToolUse"], "timeout": 600, "onFailure": "block" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "PostToolUse"], "timeout": 600 }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|Edit|PowerShell|Write",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "PostToolUseFailure"], "timeout": 600 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "UserPromptSubmit", "1/2"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "UserPromptSubmit", "2/2"], "timeout": 600 }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SessionStart", "1/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SessionStart", "2/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SessionStart", "3/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SessionStart", "4/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SessionStart", "5/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SessionStart", "6/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SessionStart", "7/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SessionStart", "8/8"], "timeout": 600 }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "PreCompact"], "timeout": 600 }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SubagentStart", "1/2"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SubagentStart", "2/2"], "timeout": 600 }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "SubagentStop"], "timeout": 600 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/kit-hook", "args": ["claude", "Stop"], "timeout": 600 }
+        ]
+      }
+    ]
+  }
+}

@@ -57,7 +57,7 @@ pub fn answer(event: Event, part: Part, raw: &str, env: &Env) -> Printed {
     }
     let _here = handed.begin();
     let mut said = judge(event, raw, env);
-    let mut texts = parts::split(&said.context.join("\n"), part.of).into_iter();
+    let mut texts = parts::numbered(&said.context.join("\n"), part.of).into_iter();
     said.context = texts.next().into_iter().collect();
     handed.leave(texts, part.of);
     reply::reply(said, event)

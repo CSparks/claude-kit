@@ -24,6 +24,7 @@ const LINES = [
   ['PreToolUse', 'Bash|PowerShell', 'destructive-gate, shell-hold'],
   ['PreToolUse', 'Bash|PowerShell|Read|Grep', 'clean-room-gate'],
   ['PreToolUse', 'SubagentHandback', 'crate-check-handback'],
+  ['PreToolUse', 'Write|Edit', 'live-wiring'],
   ['PostToolUse', 'Write|Edit', 'tool-write-record, ingest-data, plan-notice, workspace-crate-guard'],
   ['PostToolUse', 'Task|Agent', 'agent-roster, receipt-note, landed-notice'],
   ['PostToolUse', 'SendMessage', 'landed-notice'],

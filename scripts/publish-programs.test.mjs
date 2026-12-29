@@ -95,16 +95,19 @@ const script = fileURLToPath(new URL('./runtime-publish.mjs', import.meta.url));
 const byHand = spawnSync(process.execPath, [script, '--back', '--runtime', runtimeRoot], { encoding: 'utf8', env: { ...process.env, npm_lifecycle_event: '' } });
 ok('going back is refused outside its npm script', byHand.status === 1 && /publish:back/.test(byHand.stderr) && currentRuntime(runtimeRoot) === realpathSync(gone));
 
-// An export whose hooks.json does not load the module, or names a file it does not hold, is not published.
+// An export whose hooks.json lets a tool call pass unjudged, or names a file it does not hold, is not published.
 const put = (path, text) => {
   mkdirSync(join(repo, path, '..'), { recursive: true });
   writeFileSync(join(repo, path), text);
 };
 const RUN = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/compat-run.mjs" gate.mjs';
-const LOADED = 'node "${CLAUDE_PLUGIN_ROOT}/hooks/service-module/loaded.mjs"';
 const SERVE = '"${CLAUDE_PLUGIN_ROOT}/bin/hook-service" --start';
-const wire = (modules) => put('hooks/hooks.json', JSON.stringify({ modules, hooks: { SessionStart: [{ hooks: [{ command: RUN }, { command: LOADED }, { command: SERVE }] }] } }));
-for (const path of ['hooks/compat-run.mjs', 'hooks/gate.mjs', 'hooks/service-module/module.js', 'hooks/service-module/loaded.mjs']) put(path, '\n');
+const CLIENT = '${CLAUDE_PLUGIN_ROOT}/bin/kit-hook';
+const wire = (onFailure, modules) => put('hooks/hooks.json', JSON.stringify({ modules, hooks: {
+  SessionStart: [{ hooks: [{ command: RUN }, { command: SERVE }] }],
+  PreToolUse: [{ hooks: [{ command: CLIENT, args: ['claude', 'PreToolUse'], onFailure }] }],
+} }));
+for (const path of ['hooks/compat-run.mjs', 'hooks/gate.mjs']) put(path, '\n');
 const before = current();
 const refused = (text, ...named) => {
   const sha = commit(text);
@@ -112,16 +115,13 @@ const refused = (text, ...named) => {
   return current() === before && !existsSync(join(runtimeRoot, sha)) && named.every((part) => why.includes(part));
 };
 wire(undefined);
-ok('an export whose wiring lacks the module entry is not published', refused('no entry', 'does not load'));
-wire(['./service-module/module.js']);
+ok('an export whose failed check would let a call pass is not published', refused('passes', 'refuses the call when it fails'));
+wire(undefined, ['./service-module/module.js']);
+ok('an export whose wiring names a module it does not hold is not published', refused('module gone', 'names hooks/service-module/module.js'));
+wire('block');
 rmSync(join(repo, 'hooks', 'gate.mjs'));
-rmSync(join(repo, 'hooks', 'service-module', 'loaded.mjs'));
-ok('an export missing a script its wiring names is not published', refused('scripts gone', 'hooks/gate.mjs', 'hooks/service-module/loaded.mjs'));
+ok('an export missing a script its wiring names is not published', refused('script gone', 'hooks/gate.mjs'));
 put('hooks/gate.mjs', '\n');
-put('hooks/service-module/loaded.mjs', '\n');
-rmSync(join(repo, 'hooks', 'service-module', 'module.js'));
-ok('an export whose wiring names a module it does not hold is not published', refused('module gone', 'hooks/service-module/module.js'));
-put('hooks/service-module/module.js', '\n');
 ok('a named program the build left out is not published', thrown(() => publish(build(['hook-service']))).includes('hook-service') && current() === before);
 const wired = commit('wired');
 publish();

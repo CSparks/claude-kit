@@ -108,6 +108,7 @@ const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::PostToolUseFailure, SHELL, "shell-hold"),
     (Event::PreToolUse, "Bash|PowerShell|Read|Grep", "clean-room-gate"),
     (Event::PreToolUse, "SubagentHandback", "crate-check-handback"),
+    (Event::PreToolUse, FILES, "live-wiring"),
     (Event::PostToolUse, SHELL, "embed-list"),
     (Event::PostToolUse, ANY, "gates-off-notice"),
     (Event::UserPromptSubmit, ANY, "gates-off-notice"),
