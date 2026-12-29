@@ -35,5 +35,11 @@ Checked against tonight: cut at the hang, both transcripts give the notice at 11
 LIMITS: nothing is said while the orchestrator has no hook turn of its own (no timer). Codex sessions have no such folder. A hung Agent or MCP call is not seen. The state file of a session is not pruned by this check.
 Also: hooks/wiring-table.mjs was missing shell-hold on three lines (its test was red since d657fc57); corrected here.
 
+CENSUS of all 24 subagent transcripts of the session, the real code walked row by row: it would have spoken in 7 episodes, every one a Bash call with no result for 29-58 min (past anything Bash may take): a6583bf4 03:27, a851f16a 02:58 and 03:39, aa1cc4b1 19:51 (ended by a rejected tool use), aa27cd25 01:49 and 03:36, ae28e358 03:53. No notice on healthy work; no reply after a model request took over 4 min. So held shell calls are not two cases but at least seven in a day, several on rm commands: look at permission prompts.
+FIXED after the first publish: a row stamped earlier than the rows before it (compaction summaries) turned the clock back and could give a false "62 min" notice; the clock no longer goes back (test added).
+Also: an agent that died mid-turn gets one notice saying "still listed as running", since the agent list is not consulted.
+LIVE on ae2bf590 (went live 22:48 local, published by the kit agent, which the brief had not ordered): 97 runs, 8 of the main thread, max 20 ms, none over 50.
+
 ## History
 - [2026-12-29 04:22] (created) bug — [agent] A live agent that hangs is never reported: on 2026-12-28 two agents of session bd9db1e2 (a851f16a2bd348fa3, ae28e3588966cbcff)…
+- [2026-12-29 04:44] (landed) d89404db The orchestrator is told of a subagent that hangs (implements KIT-T2530)

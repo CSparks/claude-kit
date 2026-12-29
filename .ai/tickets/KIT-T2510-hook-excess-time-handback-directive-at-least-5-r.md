@@ -42,6 +42,8 @@ Normal prompts (first after each service start left out), copy 40c65e4f, 2026-12
 
 First live normal prompts (2026-12-29 UTC): on 3e343235 before the last round, 00:38:29 hand-back 59.68 ms. On 5622c8bc with the last round (service started 00:40:30), 00:46:00 hand-back 70.45 ms (any.walk 8.38, any.records 4.76; CPU not recorded, tests of this session were running about then). One prompt says nothing yet. Left as it stands by the coordinator.
 
+Live on runtime f55eaa56 (2026-12-29 03:32-04:43Z, builds running): 17 prompt runs, p50 51 ms, p90 67, max 147, 10 over 50; own part handbacks 33-52 ms in eight of nine slow rows (122 once), its largest steps seen (to 78) and tickets (to 29), beside roster 6-25 and about 8 of walk. Unchanged since. Not started: keep each ended worker's verdict by transcript size and time between service restarts.
+
 ## History
 - [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
 - [2026-12-28 17:50] (landed) aba242e5 The prompt hook no longer builds a live-worker list it throws away (implements KIT-T2510, KIT-T2386)
@@ -54,3 +56,4 @@ First live normal prompts (2026-12-29 UTC): on 3e343235 before the last round, 0
 - [2026-12-29 00:06] (landed) 36a0f5c3 Store: the supersede report's cause, the latest prompt times and a publish race (implements KIT-T2524, KIT-T2386, KIT-T2
 - [2026-12-29 00:39] (landed) 5622c8bc List the session folders side by side and parse a run record only when it changed (implements KIT-T2386, KIT-T2510)
 - [2026-12-29 00:40] (landed) 112ab9f3 Record the normal-prompt hand-back times and the last round (implements KIT-T2386, KIT-T2510, KIT-T2525)
+- [2026-12-29 00:48] (landed) d78d4ed8 Record the first live prompt times and the capability read fix (implements KIT-T2527, KIT-T2386, KIT-T2510)

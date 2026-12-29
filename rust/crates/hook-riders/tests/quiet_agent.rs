@@ -89,6 +89,15 @@ fn a_handback_whose_report_is_longer_than_the_first_read_has_ended() {
 }
 
 #[test]
+fn a_row_stamped_in_the_past_does_not_turn_the_clock_back() {
+    let temp = TempDir::new("quiet-agent");
+    let summary = row("user", -40, json!({ "content": "This session is being continued from a previous conversation" }));
+    agent(&temp, "compacted", &[result(20, "t0", "ok", false), summary]);
+    assert_eq!(told(&temp, 22), "");
+    assert!(told(&temp, 31).contains("AGENT QUIET 11 min: compacted"));
+}
+
+#[test]
 fn a_stop_by_the_orchestrator_ends_the_matter_and_a_subagent_is_never_told() {
     let temp = TempDir::new("quiet-agent");
     agent(&temp, "cut", &[result(0, "t0", "ok", false)]);

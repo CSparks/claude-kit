@@ -104,6 +104,11 @@ fn record(entries: Vec<(&str, Value)>) -> Row {
     entries.into_iter().map(|(key, value)| (key.to_string(), value)).collect()
 }
 
+/// What a thread of a scope returned; its panic goes on in this one.
+fn joined<T>(running: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    running.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 /// An agent list that could not be written is a fault: the agent would be missing from it, or never closed, unseen.
 fn unlisted(answer: Answer, written: Result<(), String>) -> Answer {
     match written {
@@ -235,21 +240,30 @@ impl Roster<'_> {
         }
         let scope = first_string(&[(payload, "agent_type"), (payload, "agentType")]);
         let transcript = first_string(&[(payload, "agent_transcript_path"), (payload, "agentTranscriptPath")]);
-        // Releasing the holds and reading the agent list need nothing of the transcript, so the three run side by side.
+        // Releasing the holds lists hundreds of folders and nothing of the answer depends on it, so it runs beside all
+        // the rest of the stop.
         let holders = self.holders();
+        std::thread::scope(|running| {
+            running.spawn(|| call.env.timed("stop.release", || holders.release_agent(id)));
+            self.close_row(id, scope, transcript)
+        })
+    }
+
+    /// The finished agent's row, the notices its transcript calls for, and the record of its outcome.
+    fn close_row(&self, id: &str, scope: &str, transcript: &str) -> Answer {
+        let call = self.call;
+        let payload = call.payload.value();
         let (root, clock, env, kit_root) = (self.root, call.clock, &call.env, &call.kit_root);
         let (outcome, rows) = std::thread::scope(|running| {
-            running.spawn(|| env.timed("stop.release", || holders.release_agent(id)));
             let rows = running.spawn(|| env.timed("stop.agents", || read_reconciled(root, clock, env, kit_root)));
             let outcome = env.timed("stop.transcript", || outcome::from_transcript(transcript, env));
-            (outcome, rows.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            (outcome, joined(rows))
         });
         let roster = rows.into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(id)).unwrap_or_default();
         let mut answer = Answer::pass();
         let mut seen = roster.clone();
         seen.insert("id".into(), id.into());
         seen.extend(outcome.clone());
-        answer = env.timed("stop.shells", || self.report_orphans(answer, id, &seen, transcript));
         let model = [roster.get("model"), outcome.get("resolvedModel")].into_iter().flatten().find(|m| m.as_str().is_some_and(|s| !s.is_empty())).cloned();
         let mut patch = record(vec![("status", "done".into())]);
         if !scope.is_empty() {
@@ -260,10 +274,16 @@ impl Roster<'_> {
         }
         patch.extend(outcome.clone());
         patch.insert("source".into(), "subagentstop".into());
-        answer = unlisted(answer, env.timed("stop.row", || self.update(id, patch)));
         let mut flagged = seen.clone();
         flagged.insert("transcript".into(), transcript.into());
-        let flag = env.timed("stop.waste", || waste_flag(&flagged, env, &|lines: &[&str]| collapse_repeats(lines, MIN_RUN)));
+        let flag = std::thread::scope(|running| {
+            let waste = || waste_flag(&flagged, env, &|lines: &[&str]| collapse_repeats(lines, MIN_RUN));
+            let flag = running.spawn(move || env.timed("stop.waste", waste));
+            answer = env.timed("stop.shells", || self.report_orphans(std::mem::replace(&mut answer, Answer::pass()), id, &seen, transcript));
+            let written = env.timed("stop.row", || self.update(id, patch));
+            answer = unlisted(std::mem::replace(&mut answer, Answer::pass()), written);
+            joined(flag)
+        });
         if !flag.is_empty() {
             answer = answer.note(&format!("RETIRE {}:{flag}\n", agent_ref(&seen, self.ladder)));
         }

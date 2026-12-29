@@ -42,6 +42,8 @@ struct Turn {
     uses: HashMap<String, Use>,
     open: Vec<String>,
     last: Option<(i64, Last)>,
+    /// The newest time read: the harness writes some rows with an earlier stamp than the rows before them.
+    clock_ms: i64,
 }
 
 enum Last {
@@ -107,8 +109,13 @@ impl Turn {
     }
 
     fn row(&mut self, row: &Value) {
-        let Some(at_ms) = row["timestamp"].as_str().and_then(|text| date_parse(text, 0)) else { return };
-        match row["type"].as_str() {
+        let Some(stamped) = row["timestamp"].as_str().and_then(|text| date_parse(text, 0)) else { return };
+        let kind = row["type"].as_str();
+        if matches!(kind, Some("assistant" | "user" | "api-request")) {
+            self.clock_ms = self.clock_ms.max(stamped);
+        }
+        let at_ms = self.clock_ms;
+        match kind {
             Some("assistant") => self.reply(at_ms, &row["message"]),
             Some("user") => self.told(at_ms, &row["message"]),
             Some("api-request") if !matches!(self.last, Some((_, Last::Ended))) => self.last = Some((at_ms, Last::Request)),
