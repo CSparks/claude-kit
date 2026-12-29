@@ -77,6 +77,8 @@ NOT done. Live figures, 2026-12-29 04:59:30-05:39Z, taken with several builds ru
 
 Way (a) built (2026-12-29): the agent-roster run of SubagentStop is done after the service has answered. The stale-list point is settled by a barrier: the session's next event waits (at most 10 s) until it ends, and carries anything it said. Checks that can refuse the stop still run before the answer. A program that answers one event with no service runs everything before it answers. Tests: hook-core parts and run, hook-service later, read_after_cd, failures. The time budget still counts the deferred run, so the excess alert may go on: whether time nobody waits on counts is not decided. Not read live.
 
+Handoff, 2026-12-29: committed and pushed but NOT published (a MarbleQuest build was running): the changes of KIT-T2532, KIT-T2535, KIT-T2536, KIT-T2411 and KIT-T2528. To put them live, with no MarbleQuest build running: in D:/dev/claude-kit, `npm run publish:runtime` (release build, through the cargo shims), then check the line that the new hook service answers. After it, read the agent-stop and prompt times once.
+
 ## Correction to the flush note above: what is sure and what is not
 
 - Sure: after a push or fetch the commit question starts no git (test). After commits on top of the last known one it starts one git for those alone.

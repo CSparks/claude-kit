@@ -32,5 +32,8 @@ One ordinary command exists: link the new module as `#[cfg(wip_<name>)] mod x;` 
 
 Now said by the kit: the first time a writer creates a module file in an existing crate, the call's note gives that command (hook-broken-crate-notice). No waiting rule changed. The build-rules block is at its 720-character cap, so the text is not there.
 
+2026-12-29: no JavaScript twin written. hooks/legacy/README.md says nothing runs the old scripts and a change there changes no session.
+
 ## History
 - [2026-12-29 05:38] (created) bug — process failure (MarbleQuest boss agent, 2026-12-29): eight new source files were linked with their mod lines in one batch without ever…
+- [2026-12-29 05:50] (landed) f7f6f483 A writer that creates a source file is told how to compile it before linking it (implements KIT-T2533)
