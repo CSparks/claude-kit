@@ -66,6 +66,8 @@ Normal prompts (first after each service start left out), copy 40c65e4f, 2026-12
 
 First live normal prompts (2026-12-29 UTC): on 3e343235 before the last round, 00:38:29 hand-back 59.68 ms. On 5622c8bc with the last round (service started 00:40:30), 00:46:00 hand-back 70.45 ms (any.walk 8.38, any.records 4.76; CPU not recorded, tests of this session were running about then). One prompt says nothing yet. Left as it stands by the coordinator.
 
+a928e9a2: design-rulings-notice shared a cause with dispatch-guard (the decision list and its word stems rebuilt on every event); both now keep them while the database holds the same files (hook-dispatch-rules store_docs::decisions). Live times of the notice after the publish: not measured yet.
+
 ## The programs are named, and the cause is removed
 
 Live record of 2026-12-28 00:51:13Z, the first slow prompt with names (runtime 9b80a318): five of its seven programs were `git rev-parse --show-superproject-working-tree`, 117 to 495 ms each, one after another; the other two were the landed-commit questions of another check. The successor check's stop at 00:51:26Z started the same git over and over.
@@ -117,3 +119,6 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-29 00:18] (landed) 2631caf0 Hand over to the next kit copy by its own folder, and read the capability table ahead (implements KIT-T2526, KIT-T2386)
 - [2026-12-29 00:39] (landed) 5622c8bc List the session folders side by side and parse a run record only when it changed (implements KIT-T2386, KIT-T2510)
 - [2026-12-29 00:40] (landed) 112ab9f3 Record the normal-prompt hand-back times and the last round (implements KIT-T2386, KIT-T2510, KIT-T2525)
+- [2026-12-29 00:48] (landed) d78d4ed8 Record the first live prompt times and the capability read fix (implements KIT-T2527, KIT-T2386, KIT-T2510)
+- [2026-12-29 00:52] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, main thread, no tool. Every hook's times: hook-service --times
+- [2026-12-29 01:38] (landed) a928e9a2 Keep the decision list between events so agent starts stop re-reading it (implements KIT-T2333, KIT-T2386)
