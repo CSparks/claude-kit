@@ -97,7 +97,7 @@ fn respond<R>(host: &Host, event_name: &str, body: &str, defers: bool, send: imp
         Ok(call) => call,
         Err(why) => return send(&Reply::of(unread(event, &why))),
     };
-    let said = host.later.settle(call.payload.session_id());
+    let said = call.env.timed("any.after-wait", || host.later.settle(call.payload.session_id()));
     let after = defers && host.runner.has_after_answer(&call);
     let answered = host.runner.answer_part(&call, if after { Part::Now } else { Part::Whole });
     // After the event, so a reading it starts does not compete with its checks.

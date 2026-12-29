@@ -122,6 +122,11 @@ impl Service {
     /// `send`, from a session with these variables set.
     pub fn send_with(&self, repo: &str, payload: &Value, set: &[(&str, &str)]) -> io::Result<Value> {
         let event = payload["hook_event_name"].as_str().unwrap();
+        self.request("POST", &format!("/event/{event}"), &self.body(repo, payload, set))
+    }
+
+    /// The request body of an event.
+    pub fn body(&self, repo: &str, payload: &Value, set: &[(&str, &str)]) -> String {
         let mut env = json!({
             "CLAUDE_KIT_TURN_STATE": self.dir.path("state"),
             "CLAUDE_KIT_REAP_STAMP_DIR": self.dir.path("reap"),
@@ -131,8 +136,7 @@ impl Service {
             "CLAUDE_KIT_REGISTRY": self.dir.path("registry.json"),
         });
         set.iter().for_each(|(name, value)| env[*name] = json!(value));
-        let body = json!({ "payload": payload, "env": env, "cwd": self.dir.path(repo) }).to_string();
-        self.request("POST", &format!("/event/{event}"), &body)
+        json!({ "payload": payload, "env": env, "cwd": self.dir.path(repo) }).to_string()
     }
 
     pub fn health(&self) -> io::Result<Value> {
