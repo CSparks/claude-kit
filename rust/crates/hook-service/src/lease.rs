@@ -14,9 +14,9 @@ use crate::files::{read_object, replace, set_aside, Kind};
 use crate::http;
 use crate::proof::{self, NONCE_HEADER};
 
-const DIR_ENV: &str = "CLAUDE_KIT_HOOK_SERVICE_DIR";
+pub const DIR_ENV: &str = "CLAUDE_KIT_HOOK_SERVICE_DIR";
 const DIR_NAME: &str = "claude-kit-hook-service";
-/// The folder of a working checkout's service lies in the shared one and is named so (hooks/service-module/client.js).
+/// The folder of a working checkout's service lies in the shared one and is named so.
 const CHECKOUT: &str = "checkout-";
 const LEASE: &str = "service.json";
 const STARTING: &str = "starting.lock";
@@ -24,7 +24,7 @@ const OFF: &str = "off";
 const REFUSED: &str = "refused.json";
 /// The kit copy that passed its self-check last.
 const PROVED: &str = "proved.json";
-/// The file by which one event of the whole machine starts the service (hooks/service-module/client.js).
+/// The file by which one event of the whole machine starts the service.
 const CLAIM: &str = "start.claim";
 const TIMES: &str = "times.jsonl";
 const FALLBACKS: &str = "fallbacks.jsonl";
@@ -48,11 +48,54 @@ pub struct Lease {
     pub root: String,
 }
 
+impl Lease {
+    /// True when its service answers and proves itself. The port may be another program's by now: it gets no token.
+    pub fn answers(&self) -> bool {
+        let said = || {
+            let nonce = proof::random().ok()?;
+            let (_, text) = http::send(self.port, "GET", "/health", &[(NONCE_HEADER, &nonce)], "", HEALTH_WAIT).ok()?;
+            Some(proof::open(&self.token, &nonce, &text)?["pid"] == self.pid)
+        };
+        said() == Some(true)
+    }
+}
+
+fn lease_of(value: &Value) -> Option<Lease> {
+    let text = |key: &str| value.get(key)?.as_str().map(str::to_string);
+    Some(Lease {
+        pid: u32::try_from(value.get("pid")?.as_u64()?).ok()?,
+        port: u16::try_from(value.get("port")?.as_u64()?).ok()?,
+        token: text("token")?,
+        root: text("root")?,
+    })
+}
+
+fn json_of(lease: &Lease) -> Value {
+    json!({ "pid": lease.pid, "port": lease.port, "token": lease.token, "root": lease.root })
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
+}
+
 /// The folder of the lease and its locks.
 #[derive(Clone, Debug)]
 pub struct Place(String);
 
 impl Place {
+    /// The folder of the service a session asks. One that runs a working checkout (`CLAUDE_KIT_LIVE=1`) has its own: neither
+    /// serves the other's sessions. `root` stands for the plugin's folder where the session names none.
+    pub fn of_session(env: &Env, root: &str) -> Place {
+        let shared = Place::of(env);
+        if env.get("CLAUDE_KIT_LIVE") != Some("1") {
+            return shared;
+        }
+        let plugin = env.non_empty("CLAUDE_PLUGIN_ROOT").unwrap_or(root);
+        let words: Vec<&str> = plugin.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+        let name = words.iter().enumerate().filter(|(at, word)| !word.is_empty() || *at == 0 || at + 1 == words.len());
+        Place(shared.file(&format!("{CHECKOUT}{}", name.map(|(_, word)| *word).collect::<Vec<_>>().join("-"))))
+    }
+
     pub fn of(env: &Env) -> Place {
         if let Some(dir) = env.non_empty(DIR_ENV) {
             return Place(dir.to_string());
@@ -110,30 +153,43 @@ impl Place {
     }
 
     pub fn read(&self) -> Option<Lease> {
-        let value = read_object(&self.file(LEASE))?;
-        let text = |key: &str| value.get(key)?.as_str().map(str::to_string);
-        Some(Lease {
-            pid: u32::try_from(value.get("pid")?.as_u64()?).ok()?,
-            port: u16::try_from(value.get("port")?.as_u64()?).ok()?,
-            token: text("token")?,
-            root: text("root")?,
-        })
+        lease_of(&read_object(&self.file(LEASE))?)
     }
 
-    /// Takes the lease. While another copy stands refused, the lease tells every session so.
-    pub fn write(&self, lease: &Lease) -> io::Result<()> {
+    /// Takes the lease from the one that has it, which goes on for `linger`. While another copy stands refused, the lease tells
+    /// every session so.
+    pub fn write(&self, lease: &Lease, linger: Duration) -> io::Result<()> {
         let notice = self.refusal().filter(|(root, _)| *root != lease.root).map(|(root, why)| notice_of(&root, &why, lease));
-        self.write_with(lease, &notice.unwrap_or_default())?;
+        let mut earlier = self.unended();
+        if let Some(last) = self.read().filter(|last| last.token != lease.token) {
+            let mut last = json_of(&last);
+            last["until"] = Value::from(now_ms().saturating_add(linger.as_millis() as u64));
+            earlier.push(last);
+        }
+        self.write_with(lease, &notice.unwrap_or_default(), earlier)?;
         let _ = fs::remove_file(self.file(CLAIM));
         Ok(())
     }
 
-    fn write_with(&self, lease: &Lease, notice: &str) -> io::Result<()> {
-        let mut value = json!({ "pid": lease.pid, "port": lease.port, "token": lease.token, "root": lease.root });
+    fn write_with(&self, lease: &Lease, notice: &str, earlier: Vec<Value>) -> io::Result<()> {
+        let mut value = json_of(lease);
         if !notice.is_empty() {
             value["notice"] = Value::from(notice);
         }
+        if !earlier.is_empty() {
+            value["earlier"] = Value::from(earlier);
+        }
         replace(&self.file(LEASE), &value)
+    }
+
+    fn unended(&self) -> Vec<Value> {
+        let kept = read_object(&self.file(LEASE)).and_then(|lease| lease["earlier"].as_array().cloned()).unwrap_or_default();
+        kept.into_iter().filter(|lease| lease["until"].as_u64().is_some_and(|until| until > now_ms())).collect()
+    }
+
+    /// The services that had the lease before and still end the calls that began with them, the last one first.
+    pub fn earlier(&self) -> Vec<Lease> {
+        self.unended().iter().rev().filter_map(lease_of).collect()
     }
 
     pub fn remove_own(&self, lease: &Lease) {
@@ -146,7 +202,7 @@ impl Place {
     pub fn refuse(&self, root: &str, why: &str) {
         self.record_refusal(root, why);
         if let Some(lease) = self.read() {
-            let _ = self.write_with(&lease, &notice_of(root, why, &lease));
+            let _ = self.write_with(&lease, &notice_of(root, why, &lease), self.unended());
         }
     }
 
@@ -186,14 +242,9 @@ impl Place {
         (build_of(program)? == build).then(|| (root.to_string(), program.to_string()))
     }
 
-    /// The lease of a service that answers and proves itself. The port may be another program's by now: it gets no token.
+    /// The lease of a service that answers and proves itself.
     pub fn live(&self) -> Option<Lease> {
-        let nonce = proof::random().ok()?;
-        let answers = |lease: &Lease| {
-            let (_, text) = http::send(lease.port, "GET", "/health", &[(NONCE_HEADER, &nonce)], "", HEALTH_WAIT).ok()?;
-            Some(proof::open(&lease.token, &nonce, &text)?["pid"] == lease.pid)
-        };
-        self.read().filter(|lease| answers(lease) == Some(true))
+        self.read().filter(Lease::answers)
     }
 
     /// Takes the right to start; one caller at a time holds it until the value is dropped.

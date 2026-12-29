@@ -45,7 +45,7 @@ fn a_program_that_took_the_port_of_a_dead_service_gets_no_token_and_is_not_belie
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let lease = Lease { pid: 1, port: listener.local_addr().unwrap().port(), token: proof::random().unwrap(), root: kit_root() };
     machine.place().create().unwrap();
-    machine.place().write(&lease).unwrap();
+    machine.place().write(&lease, Duration::ZERO).unwrap();
     let other = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut seen = [0; 4096];

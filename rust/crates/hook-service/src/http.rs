@@ -2,9 +2,15 @@
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 pub const TOKEN_HEADER: &str = "x-kit-token";
+/// The id of the tool call an event is of, from a client that keeps nothing between two events: the service then remembers
+/// which calls began with it, and takes the end of the connection before the answer as the end of the wait for the call.
+pub const CALL_HEADER: &str = "x-kit-call";
 const MAX_HEAD: usize = 32 * 1024;
 const MAX_BODY: usize = 64 * 1024 * 1024;
 const MAX_HEADERS: usize = 48;
@@ -48,11 +54,28 @@ pub struct Connection {
     deadline: Instant,
     /// What came in and is not used yet.
     bytes: Vec<u8>,
+    /// Set once the answer goes out, while something waits for the client to leave before that.
+    answered: Option<Arc<AtomicBool>>,
 }
 
 impl Connection {
     pub fn new(stream: TcpStream, deadline: Instant) -> Connection {
-        Connection { stream, deadline, bytes: Vec::new() }
+        Connection { stream, deadline, bytes: Vec::new(), answered: None }
+    }
+
+    /// Runs `left` when the client closes the connection before it has its answer. For a request that is read whole.
+    pub fn watch(&mut self, left: impl FnOnce() + Send + 'static) -> io::Result<()> {
+        let mut stream = self.stream.try_clone()?;
+        stream.set_read_timeout(None)?;
+        let answered = Arc::new(AtomicBool::new(false));
+        self.answered = Some(Arc::clone(&answered));
+        thread::Builder::new().name("watch".into()).spawn(move || {
+            let gone = !matches!(stream.read(&mut [0]), Ok(1..));
+            if gone && !answered.load(Ordering::SeqCst) {
+                left();
+            }
+        })?;
+        Ok(())
     }
 
     fn more(&mut self) -> io::Result<()> {
@@ -98,11 +121,16 @@ impl Connection {
     }
 
     pub fn reply(&mut self, status: u16, text: &str) -> io::Result<()> {
+        if let Some(answered) = &self.answered {
+            answered.store(true, Ordering::SeqCst);
+        }
         self.stream.set_write_timeout(Some(WRITE_TIME))?;
         let head = format!("HTTP/1.1 {status} -\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", text.len());
         self.stream.write_all(head.as_bytes())?;
         self.stream.write_all(text.as_bytes())?;
-        self.stream.flush()
+        self.stream.flush()?;
+        // The watcher holds the connection too, so dropping this end alone would not close it.
+        if self.answered.is_some() { self.stream.shutdown(Shutdown::Both) } else { Ok(()) }
     }
 
     /// Answers a request whose body was not read.

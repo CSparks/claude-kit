@@ -1,45 +1,74 @@
-//! The program of a Codex hook line (hooks/codex/hooks.json): `kit-hook <event> [<edition>]` reads the payload on standard
-//! input, has the hook service judge it, and prints what Codex reads. The edition is what the shell of the line made of
-//! `$PSEdition`: a PowerShell names itself, any other shell leaves the word.
+//! The program of a hook line: it reads the payload of one event on standard input, has the hook service judge it, and prints
+//! what the host reads.
+//!
+//! ```text
+//! kit-hook claude <event> [<part>/<of>]   a line of Claude Code (hooks/hooks.json)
+//! kit-hook <event> [<edition>]            a line of Codex (hooks/codex/hooks.json); the edition is what the shell of the line
+//!                                         made of `$PSEdition`: a PowerShell names itself, any other shell leaves the word
+//! kit-hook --publish <copy>               the link `current` beside this published copy leads to it from now on
+//!                                         (scripts/runtime-publish.mjs)
+//! ```
 
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 use hook_core::Event;
-use hook_service::codex::answer;
+use hook_service::claude::{self, Part, Printed};
+use hook_service::codex;
 use hook_service::current::point_at;
 use kit_base::detached::pass_on_nothing;
 use kit_base::Env;
 
 const EDITIONS: [&str; 2] = ["Desktop", "Core"];
-/// `--publish <copy>`: the link `current` beside this published copy leads to it from now on (scripts/runtime-publish.mjs).
 const PUBLISH: &str = "--publish";
+const CLAUDE: &str = "claude";
+
+enum Host {
+    Claude(Part),
+    Codex { in_powershell: bool },
+}
+
+fn asked(args: &[&str]) -> Option<(Host, Event)> {
+    match args {
+        [CLAUDE, event] => Some((Host::Claude(Part::WHOLE), Event::parse(event)?)),
+        [CLAUDE, event, part] => Some((Host::Claude(Part::parse(part)?), Event::parse(event)?)),
+        [event, more @ ..] => Some((Host::Codex { in_powershell: more.first().is_some_and(|edition| EDITIONS.contains(edition)) }, Event::parse(event)?)),
+        [] => None,
+    }
+}
+
+fn publish(copy: &str) -> ExitCode {
+    match point_at(copy) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("kit-hook: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let [mode, copy] = args.as_slice() {
-        if mode == PUBLISH {
-            return point_at(copy).map_or_else(
-                |error| {
-                    eprintln!("kit-hook: {error}");
-                    ExitCode::FAILURE
-                },
-                |()| ExitCode::SUCCESS,
-            );
-        }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let [PUBLISH, copy] = args[..] {
+        return publish(copy);
     }
-    let Some(event) = args.first().and_then(|name| Event::parse(name)) else {
-        eprintln!("usage: kit-hook <event> [<edition>], the payload on standard input");
-        return ExitCode::from(1);
+    let Some((host, event)) = asked(&args) else {
+        eprintln!("usage: kit-hook claude <event> [<part>/<of>] | kit-hook <event> [<edition>], the payload on standard input");
+        return ExitCode::FAILURE;
     };
-    let in_powershell = args.get(1).is_some_and(|edition| EDITIONS.contains(&edition.as_str()));
     // An event may start the service, which lives on.
     pass_on_nothing();
     let mut raw = Vec::new();
     // What did not come whole does not parse, and is judged as that.
     let _ = io::stdin().read_to_end(&mut raw);
-    let printed = answer(event, &String::from_utf8_lossy(&raw), in_powershell, &Env::from_process());
-    match io::stdout().write_all(printed.as_bytes()) {
+    let (raw, env) = (String::from_utf8_lossy(&raw), Env::from_process());
+    let printed = match host {
+        Host::Claude(part) => claude::answer(event, part, &raw, &env),
+        Host::Codex { in_powershell } => Printed { stdout: codex::answer(event, &raw, in_powershell, &env), stderr: String::new() },
+    };
+    let _ = io::stderr().write_all(printed.stderr.as_bytes());
+    match io::stdout().write_all(printed.stdout.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => ExitCode::FAILURE,
     }

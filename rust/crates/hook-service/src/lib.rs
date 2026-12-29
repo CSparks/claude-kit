@@ -15,6 +15,7 @@
 //! one program with `--answer`. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
 
 pub mod ahead;
+pub mod claude;
 pub mod client;
 pub mod codex;
 pub mod current;
@@ -33,6 +34,7 @@ pub mod once;
 mod processes;
 pub mod proof;
 pub mod resident;
+pub mod said;
 mod self_check;
 pub mod server;
 pub mod session_env;

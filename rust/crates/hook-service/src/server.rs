@@ -1,19 +1,21 @@
 //! Accepts requests, one thread each. A request without the lease's token, or one a web page could have sent, is refused on
 //! its head, before its body is read.
 
+use std::collections::HashSet;
 use std::io;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use hook_core::Event;
 use hook_holder_beat::stopped::note_stopped;
 use kit_base::jstext;
 use serde_json::json;
 
 use crate::event::{self, Host, Reply};
-use crate::http::{Connection, Head, TOKEN_HEADER};
+use crate::http::{Connection, Head, CALL_HEADER, TOKEN_HEADER};
 use crate::proof::{is_nonce, proved, NONCE_HEADER};
 
 /// How long a client may take to send its request, from the moment it connected.
@@ -23,6 +25,10 @@ const ACCEPT_PAUSE: Duration = Duration::from_millis(50);
 /// Connections that may be open without having shown the token. One more is closed, and an event sent on it goes unjudged,
 /// so this is far above a burst of every agent's calls: each counts until its head is read.
 pub const MOST_UNPROVED: usize = 512;
+pub const EVENT: &str = "/event/";
+/// The same, but for the end of a call that began here: any other is answered 404 and is another service's.
+pub const ENDED: &str = "/ended/";
+const MOST_CALLS: usize = 10_000;
 
 pub struct Server {
     pub host: Host,
@@ -32,6 +38,8 @@ pub struct Server {
     open: Arc<AtomicUsize>,
     unproved: Arc<AtomicUsize>,
     last_request: Mutex<Instant>,
+    /// The calls whose start was judged here and whose end has not come.
+    began: Mutex<HashSet<String>>,
 }
 
 /// What a request asks.
@@ -77,6 +85,7 @@ impl Server {
             open: Arc::default(),
             unproved: Arc::default(),
             last_request: Mutex::new(Instant::now()),
+            began: Mutex::default(),
         })
     }
 
@@ -102,7 +111,7 @@ impl Server {
             ("GET", "/health") => Asked::Health,
             ("POST", path) => match path.strip_prefix("/cancel/") {
                 Some(call) => Asked::Stop(call),
-                None => Asked::Event(path.strip_prefix("/event/").unwrap_or("")),
+                None => Asked::Event(path.strip_prefix(EVENT).or_else(|| path.strip_prefix(ENDED)).unwrap_or("")),
             },
             _ => Asked::Event(""),
         };
@@ -112,7 +121,28 @@ impl Server {
         if !matches!(asked, Asked::Stop(_)) && self.leaving.load(Ordering::SeqCst) {
             return Err(refusal(503, "leaving"));
         }
+        if head.path.starts_with(ENDED) && !self.calls().contains(head.header(CALL_HEADER)) {
+            return Err(refusal(404, "that call began elsewhere"));
+        }
         Ok(asked)
+    }
+
+    fn calls(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.began.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps where the call `id` began until it ends.
+    fn note_call(&self, event: &str, id: &str) {
+        let mut calls = self.calls();
+        if event != Event::PreToolUse.name() {
+            calls.remove(id);
+            return;
+        }
+        // A refused call has no end, so some stay.
+        if calls.len() >= MOST_CALLS {
+            calls.clear();
+        }
+        calls.insert(id.to_string());
     }
 
     fn health(&self) -> Reply {
@@ -136,6 +166,14 @@ impl Server {
             Ok(Asked::Event(event)) => {
                 drop(unproved);
                 let body = connection.body(&head)?;
+                let call = head.header(CALL_HEADER);
+                if !call.is_empty() {
+                    self.note_call(event, call);
+                }
+                if !call.is_empty() && event == Event::PreToolUse.name() {
+                    let call = call.to_string();
+                    connection.watch(move || note_stopped(&call))?;
+                }
                 *self.last_request.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
                 event::answer_then(&self.host, event, &body, |reply| send(connection, reply))
             }

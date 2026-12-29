@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 
 use crate::client::{ask, own_root, Asked};
 use crate::lease::Place;
-use reply::Said;
+use crate::said::Said;
+use reply::reply;
 
 pub const PATCH: &str = "apply_patch";
 /// For all the calls of one event together. Codex ends a hook after ten minutes; this program is to have refused by then.
@@ -71,7 +72,7 @@ pub fn answer(event: Event, raw: &str, in_powershell: bool, env: &Env) -> String
         Ok(payload) => payload,
         Err(why) => {
             said.unanswered(event, &why.to_string());
-            return said.reply(event, None);
+            return reply(said, event, None);
         }
     };
     // Codex hashes the plugin's folder and drops the approval of its hooks when a file there changes. The hooks keep their
@@ -90,7 +91,7 @@ pub fn answer(event: Event, raw: &str, in_powershell: bool, env: &Env) -> String
     if let Err(why) = judged {
         said.unanswered(event, &why);
     }
-    said.reply(event, stdin::shell_command(&payload))
+    reply(said, event, stdin::shell_command(&payload))
 }
 
 #[cfg(test)]

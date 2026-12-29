@@ -194,7 +194,7 @@ pub fn run(root: &str, env: &Env, take_over: bool) -> io::Result<()> {
             return if take_over { Err(io::Error::other(why)) } else { hand_over(&service.place, &service.root, why, env) };
         }
     }
-    service.place.write(&service.lease)?;
+    service.place.write(&service.lease, service.timing.linger)?;
     drop(starting);
     repair(&service.root);
     service.serve();
