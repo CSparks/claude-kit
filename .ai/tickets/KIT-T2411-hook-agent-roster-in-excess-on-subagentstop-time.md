@@ -79,6 +79,10 @@ Way (a) built (2026-12-29): the agent-roster run of SubagentStop is done after t
 
 Handoff, 2026-12-29: committed and pushed but NOT published (a MarbleQuest build was running): the changes of KIT-T2532, KIT-T2535, KIT-T2536, KIT-T2411 and KIT-T2528. To put them live, with no MarbleQuest build running: in D:/dev/claude-kit, `npm run publish:runtime` (release build, through the cargo shims), then check the line that the new hook service answers. After it, read the agent-stop and prompt times once.
 
+2026-12-29: now tested end to end (hook-service tests/stop_after: the next event of the session finds the stopped agent closed; with no service it is done before the answer). Reading the live times: the barrier holds the NEXT event of the whole session, which with several agents is usually another agent's tool call, not a prompt; that wait is timed as the part any.after-wait, and anything the bookkeeping said lands on that call. So a faster stop row can come with slower tool calls: read both.
+
+Handoff addition: the publish also carries KIT-T2539.
+
 ## Correction to the flush note above: what is sure and what is not
 
 - Sure: after a push or fetch the commit question starts no git (test). After commits on top of the last known one it starts one git for those alone.

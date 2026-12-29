@@ -36,6 +36,8 @@ first seen. Filed automatically (KIT-T286): every kit bug is a ticket and needs 
 ## Notes
 Recorded times, 2026-12-29: on a prompt n137 p50 1.6 ms, p90 64 ms, max 149, 14 over 50; on a tool call 2 of 411 over. Every late run is a design message, and its time is the part "rulings" (60 to 118 ms). Cause found: the decisions of the project and its frameworks were kept in memory only while the whole database was unchanged, so any file written in any project made the next design message read and rank them all again. Now kept while that project's decision files are unchanged (test: a ticket written does not read them again). The gain is not measured live; the first message after a service start or a new decision still pays the read.
 
+2026-12-29, correction: the cause given above is PROBABLE, not proven. Spread of the rulings part over 27 prompts: 7 under 20 ms, 1 at 40-60, 19 at 60 ms or more. The test shows a written ticket no longer drops the kept decisions; it does not show that the reading is where the 60 ms go and not the ranking. Read the part again after publish.
+
 ## History
 - [2026-12-29 01:24] (created) bug — hook design-rulings-notice in excess on UserPromptSubmit (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 - [2026-12-29 06:34] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, main thread, no tool. Every hook's times: hook-service --times

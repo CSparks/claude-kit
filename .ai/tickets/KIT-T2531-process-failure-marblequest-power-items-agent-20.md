@@ -63,6 +63,8 @@ Qualification of the note above: the message was not the first cause in four of 
 
 2026-12-29: no JavaScript twin written. hooks/legacy/README.md says nothing runs the old scripts and a change there changes no session.
 
+2026-12-29: hook-resume-check parity (old script beside the port) and open_batch run and pass, so no old-script twin is owed by a test.
+
 ## History
 - [2026-12-29 05:14] (created) bug — process failure (marblequest, power items agent, 2026-12-29 04:49Z): a shared struct's field was renamed in easel.rs before its user in…
 - [2026-12-29 05:28] (landed) 3a738538 The writer of a broken crate is told its edits that never landed (implements KIT-T2531)
