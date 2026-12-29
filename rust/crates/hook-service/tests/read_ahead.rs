@@ -69,6 +69,75 @@ fn a_look_asks_git_about_a_live_sessions_repo_before_its_prompt_does() {
     assert_eq!((found.len(), env.starts() + env.shared_starts() - asked), (1, 0));
 }
 
+/// Long past any row's evidence date, so the stale-table notice speaks of the kit's own table.
+const LATE: i64 = 2_000_000_000_000;
+
+#[test]
+fn a_commit_to_the_kit_costs_the_next_prompt_no_git_and_a_changed_table_is_still_noticed() {
+    let temp = TempDir::new("table-look");
+    let checkout = temp.path("checkout");
+    // The published copy is named after its commit, which makes the table be read from the checkout's HEAD.
+    let kit = temp.path("abcdef0");
+    let commit = |file: &str, text: &str| {
+        temp.write(&format!("checkout/{file}"), text);
+        git(&checkout, &["add", "."]);
+        git(&checkout, &["commit", "-q", "-m", file]);
+    };
+    let own = |name: &str| fs::read_to_string(format!("{}/../../../{name}", env!("CARGO_MANIFEST_DIR"))).expect("the kit's own file");
+    let tables = [".ai/config.yml", ".ai/model-lineup.json"];
+    temp.write("checkout/keep", "");
+    git(&checkout, &["init", "-q", "-b", "main"]);
+    for name in tables {
+        temp.write(&format!("abcdef0/{name}"), &own(name));
+        commit(name, &own(name));
+    }
+    temp.write("game/.ai/config.yml", "ids:\n  key: \"KIT\"\n");
+    git(&temp.path("game"), &["init", "-q"]);
+    temp.write("registry.json", &json!({ "projects": { "claude-kit": checkout }, "excluded": [] }).to_string());
+
+    let mut env = Env::from_process();
+    env.set("CLAUDE_KIT_REGISTRY", &temp.path("registry.json"));
+    let ahead = Ahead::on(&temp.path(""), &kit, &env);
+    // Whether the notice speaks to a session not told before, and the programs its prompt started.
+    let prompt = |session: &str| {
+        let system = |name: &str| std::env::var(name).unwrap_or_default();
+        let check = *hook_riders::CHECKS.iter().find(|check| check.name() == "capability-stale-notice").expect("the notice");
+        let call = TestCall::new(json!({ "hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "go on" }))
+            .cwd(&temp.path("game"))
+            .env("PATH", &system("PATH"))
+            .env("SystemRoot", &system("SystemRoot"))
+            .env("HOME", &temp.path("home"))
+            .env("USERPROFILE", &temp.path("home"))
+            .env("CLAUDE_KIT_REGISTRY", &temp.path("registry.json"))
+            .env("CLAUDE_KIT_TURN_STATE", &temp.path("state"))
+            .kit_root(&kit)
+            .now_ms(LATE)
+            .build();
+        let spoke = format!("{:?}", check.run(&call).expect("the check runs")).contains("capability table");
+        (spoke, call.env.starts() + call.env.shared_starts())
+    };
+    let mut now = NOW;
+    let mut look = || {
+        now += HOUR;
+        ahead.look(now).expect("a look starts").join().expect("the look ends");
+    };
+
+    assert!(prompt("first").0, "the table as it stands is out of date");
+    commit("notes.md", "nothing of the table");
+    look();
+    assert_eq!(prompt("unrelated"), (true, 0), "another file's commit is read in the background");
+
+    for name in tables {
+        commit(name, &own(name).replace("2026-", "2034-"));
+    }
+    assert!(!prompt("changed").0, "noticed at once, with no look between");
+    for name in tables {
+        commit(name, &own(name));
+    }
+    look();
+    assert_eq!(prompt("changed-back"), (true, 0));
+}
+
 #[test]
 fn a_session_is_read_ahead_at_its_first_event_and_again_by_the_next_service() {
     let service = Service(TempDir::new("read-ahead"));

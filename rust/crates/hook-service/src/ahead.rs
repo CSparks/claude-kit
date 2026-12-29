@@ -3,8 +3,8 @@
 //! of which is checked against its file's time and size, so an event answers the same with it, without it and beside it.
 //!
 //! A service that starts reads ahead for the sessions the one before it saw within the hour; a session this process has
-//! not seen is read ahead at its first event. While it runs it asks git again about a live session's repos once their
-//! refs have moved.
+//! not seen is read ahead at its first event. While it runs it asks git again, once their refs have moved, about a live
+//! session's repos and about the kit checkout's committed capability table.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -130,6 +130,8 @@ impl Ahead {
             for root in roots {
                 hook_landed_notice::warm(&root, &env.for_event());
             }
+            // Asks git only when the kit checkout's commit moved since the table was last read.
+            hook_riders::read_ahead(&env.for_event(), &held.kit_root, now_ms);
             held.looking.store(false, Ordering::Relaxed);
         });
         if spawned.is_err() {
