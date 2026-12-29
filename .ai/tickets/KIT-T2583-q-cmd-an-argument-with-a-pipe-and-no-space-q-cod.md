@@ -29,3 +29,6 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 
 ## History
 - [2026-12-29 18:11] (created) bug — q.cmd: an argument with a pipe and no space, q code '(a)|b' typed in PowerShell, ends in: 'b' is not recognized as an internal or external…
+- [2026-12-29 18:21] (comment) @claude: bin/q.ps1, which PowerShell runs before q.cmd, hands the words on unchanged; cases in scripts/bin-runtime.test.mjs. t.cm (full comment #1 in ## Notes)
+### comment #1 [2026-12-29 18:21] @claude
+bin/q.ps1, which PowerShell runs before q.cmd, hands the words on unchanged; cases in scripts/bin-runtime.test.mjs. t.cmd, cap.cmd and the other launchers keep the fault until their own program lands. On a PC whose PowerShell refuses scripts, q.ps1 does not run and q must be typed q.cmd.

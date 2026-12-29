@@ -2,7 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, FileTimes};
-use std::time::{Duration, SystemTime};
+use std::io;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kit_base::jspath;
 use kit_base::Env;
@@ -12,6 +13,7 @@ use serde_json::Value;
 
 use super::extract::{symbols, Symbol};
 use super::source::{self, File, Root};
+use super::states::{self, State};
 use super::{parallel, Index};
 use crate::ctx::{dirname, join};
 
@@ -40,11 +42,20 @@ const LOGGING: &str = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL";
 const STATES_KEY: &str = "git";
 const STAMP_KEY: &str = "classify";
 const ROOT_KEY: &str = "root";
+/// When every file was last looked at. The JavaScript writes the same index and may leave old text in it.
+const LISTED_KEY: &str = "listed";
+const LISTED_AGAIN_MS: u128 = 24 * 60 * 60 * 1000;
+/// How often a run plans anew when another keeps writing the index before it.
+const MOST_TRIES: usize = 3;
 /// The rule for scratch folders as the JavaScript writes it: an index with another stamp is listed whole again.
 const SCRATCH_STAMP: &str = r"^(?:(?!src\/)[^/]+\/)*(?:target|node_modules|dist|build|out|coverage|__pycache__|\.cache)\/";
 
 fn stamp() -> String {
     format!("{};{SCRATCH_STAMP}", classify_stamp())
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis())
 }
 
 fn is_held(error: &rusqlite::Error) -> bool {
@@ -91,6 +102,8 @@ fn known_files(db: &Connection) -> rusqlite::Result<HashMap<String, Known>> {
 struct Plan {
     stale: Vec<File>,
     gone: Vec<String>,
+    /// Every file was looked at, not only those git says moved.
+    is_whole: bool,
 }
 
 fn differs(known: Option<&Known>, file: &File) -> bool {
@@ -100,7 +113,7 @@ fn differs(known: Option<&Known>, file: &File) -> bool {
 fn full_plan(known: &HashMap<String, Known>, files: Vec<File>) -> Plan {
     let listed: HashSet<&str> = files.iter().map(|file| file.rel.as_str()).collect();
     let gone = known.keys().filter(|path| !listed.contains(path.as_str())).cloned().collect();
-    Plan { stale: files.into_iter().filter(|file| differs(known.get(&file.rel), file)).collect(), gone }
+    Plan { stale: files.into_iter().filter(|file| differs(known.get(&file.rel), file)).collect(), gone, is_whole: true }
 }
 
 /// Looks only at what git says moved, and at the work-store files, which git may not track.
@@ -136,12 +149,14 @@ fn drop_path(db: &Connection, path: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// A file's text and symbols, `None` for one that cannot be read or is no text.
-fn read(file: &File) -> Option<(String, Vec<Symbol>)> {
-    let bytes = fs::read(&file.abs).ok().filter(|bytes| source::is_text(bytes))?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    let symbols = symbols(&file.lang, &text, &file.rel);
-    Some((text, symbols))
+/// A file's text and symbols, `None` for one that is no text.
+fn read(file: &File) -> io::Result<Option<(String, Vec<Symbol>)>> {
+    let bytes = fs::read(&file.abs)?;
+    Ok(source::is_text(&bytes).then(|| {
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let symbols = symbols(&file.lang, &text, &file.rel);
+        (text, symbols)
+    }))
 }
 
 fn insert(db: &Connection, file: &File, text: &str, symbols: Vec<Symbol>) -> rusqlite::Result<()> {
@@ -157,13 +172,29 @@ fn insert(db: &Connection, file: &File, text: &str, symbols: Vec<Symbol>) -> rus
     Ok(())
 }
 
-/// Writes the plan in one transaction that holds the write lock throughout. True when it changed a file's row.
-fn apply(db: &Connection, plan: &Plan, states: Option<&str>, root: &str) -> rusqlite::Result<bool> {
-    let write = || -> rusqlite::Result<bool> {
+/// What became of a plan.
+#[derive(Debug, PartialEq, Eq)]
+enum Applied {
+    /// The index is as the tree was when it was looked at.
+    Level,
+    /// Another run wrote the index after the plan was made, so nothing was written.
+    Overtaken,
+}
+
+/// Writes the plan in one transaction that holds the write lock throughout. `before` is the stored state it was made from.
+///
+/// `states` was taken before the files were read. A file that changed in between and was put back is clean in that state
+/// while the index holds the text it had for a moment, so each file read here is looked at once more by the next run; so is
+/// one that could not be read.
+fn apply(db: &Connection, plan: &Plan, before: Option<&str>, states: Option<&[(String, State)]>, root: &str) -> rusqlite::Result<Applied> {
+    let write = || -> rusqlite::Result<Applied> {
+        if meta(db, STATES_KEY)?.as_deref() != before {
+            return Ok(Applied::Overtaken);
+        }
+        let mut again = Vec::new();
         for path in &plan.gone {
             drop_path(db, path)?;
         }
-        let mut changed = !plan.gone.is_empty();
         let hold = |bytes: i64| db.execute("INSERT INTO content(content, rank) VALUES('hashsize', ?)", [bytes]);
         let is_large = plan.stale.len() > READ_AT_ONCE;
         if is_large {
@@ -171,10 +202,12 @@ fn apply(db: &Connection, plan: &Plan, states: Option<&str>, root: &str) -> rusq
         }
         for part in plan.stale.chunks(READ_AT_ONCE) {
             for (file, read) in part.iter().zip(parallel::map(part, read)) {
-                let Some((text, symbols)) = read else { continue };
+                again.push(file.rel.clone());
+                let Ok(read) = read else { continue };
                 drop_path(db, &file.rel)?;
-                insert(db, file, &text, symbols)?;
-                changed = true;
+                if let Some((text, symbols)) = read {
+                    insert(db, file, &text, symbols)?;
+                }
             }
         }
         if is_large {
@@ -183,14 +216,17 @@ fn apply(db: &Connection, plan: &Plan, states: Option<&str>, root: &str) -> rusq
         }
         let set = |key: &str, value: &str| db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", [key, value]);
         if let Some(states) = states {
-            set(STATES_KEY, states)?;
+            set(STATES_KEY, &states::to_json(&states::looked_at_again(states, &again)).to_string())?;
+        }
+        if plan.is_whole {
+            set(LISTED_KEY, &now_ms().to_string())?;
         }
         set(STAMP_KEY, &stamp())?;
         set(ROOT_KEY, &jspath::realpath(root).unwrap_or_else(|| root.to_string()))?;
-        Ok(changed)
+        Ok(Applied::Level)
     };
     db.execute_batch("BEGIN IMMEDIATE")?;
-    let done = write().and_then(|changed| db.execute_batch("COMMIT").map(|()| changed));
+    let done = write().and_then(|applied| db.execute_batch("COMMIT").map(|()| applied));
     if done.is_err() {
         // The first error is the one to report.
         let _ = db.execute_batch("ROLLBACK");
@@ -209,28 +245,57 @@ pub fn refresh(path: &str, root: &str, roots: &[Root], tickets: bool, env: &Env)
     fs::create_dir_all(dirname(path)).map_err(|error| error.to_string())?;
     let db = open(path).map_err(failed)?;
     mark_used(path);
-    let states = source::states(roots, env);
-    let states_text = states.as_deref().map(|states| source::states_json(states).to_string());
-    let is_stamped = meta(&db, STAMP_KEY).map_err(failed)?.as_deref() == Some(&stamp());
-    let before = if is_stamped { meta(&db, STATES_KEY).map_err(failed)? } else { None };
-    let known = known_files(&db).map_err(failed)?;
-    let moved = states.as_ref().zip(before.as_ref()).and_then(|(now, before)| {
+    let states = states::states(roots, env);
+    let mut busy = false;
+    for _ in 0..MOST_TRIES {
+        match level(&db, states.as_deref(), root, roots, tickets, env) {
+            Ok(Applied::Level) => {
+                busy = false;
+                break;
+            }
+            Ok(Applied::Overtaken) => busy = true,
+            Err(error) if is_held(&error) => {
+                busy = true;
+                break;
+            }
+            Err(error) => return Err(failed(error)),
+        }
+    }
+    let files = files_of(known_files(&db).map_err(failed)?, root);
+    Ok(Index { files, db: Some(db), busy })
+}
+
+/// Plans against the index as it stands and writes the plan, if there is anything to write.
+fn level(db: &Connection, states: Option<&[(String, State)]>, root: &str, roots: &[Root], tickets: bool, env: &Env) -> rusqlite::Result<Applied> {
+    // The state first: a run that writes after this line is noticed when the plan is written.
+    let before = meta(db, STATES_KEY)?;
+    let is_stamped = meta(db, STAMP_KEY)?.as_deref() == Some(&stamp());
+    let is_listed = meta(db, LISTED_KEY)?.and_then(|at| at.parse().ok()).is_some_and(|at: u128| now_ms().saturating_sub(at) < LISTED_AGAIN_MS);
+    let known = known_files(db)?;
+    let moved = states.zip(before.as_ref().filter(|_| is_stamped && is_listed)).and_then(|(now, before)| {
         let before: Value = serde_json::from_str(before).ok()?;
-        source::changed(roots, &source::states_from(&before), now, env)
+        states::changed(roots, &states::from_json(&before), now, env)
     });
     let plan = match moved {
         Some(paths) => changes_plan(&known, root, roots, paths, tickets),
         None => full_plan(&known, source::list(root, roots, env)),
     };
-    let is_level = plan.stale.is_empty() && plan.gone.is_empty() && before.is_some() && before == states_text;
-    let (changed, busy) = match is_level {
-        true => (false, false),
-        false => match apply(&db, &plan, states_text.as_deref(), root) {
-            Ok(changed) => (changed, false),
-            Err(error) if is_held(&error) => (false, true),
-            Err(error) => return Err(failed(error)),
-        },
-    };
-    let known = if changed { known_files(&db).map_err(failed)? } else { known };
-    Ok(Index { files: files_of(known, root), db: Some(db), busy })
+    let is_level = !plan.is_whole && plan.stale.is_empty() && plan.gone.is_empty() && before == states.map(|states| states::to_json(states).to_string());
+    if is_level { Ok(Applied::Level) } else { apply(db, &plan, before.as_deref(), states, root) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plan_made_before_another_run_wrote_is_not_written() {
+        let db = open(":memory:").unwrap();
+        let states = [(String::new(), State::default())];
+        let gone = Plan { gone: vec!["a.rs".into()], ..Plan::default() };
+        assert_eq!(apply(&db, &gone, None, Some(&states), ".").unwrap(), Applied::Level);
+        db.execute("INSERT INTO files (path, kind, lang, mtime, size, lines) VALUES ('a.rs', 'code', 'rust', 1, 1, 1)", []).unwrap();
+        assert_eq!(apply(&db, &gone, None, Some(&states), ".").unwrap(), Applied::Overtaken);
+        assert!(known_files(&db).unwrap().contains_key("a.rs"));
+    }
 }

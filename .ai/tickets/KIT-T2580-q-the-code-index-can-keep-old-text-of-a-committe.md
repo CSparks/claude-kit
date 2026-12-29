@@ -29,3 +29,6 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 
 ## History
 - [2026-12-29 17:36] (created) bug — q: the code index can keep old text of a committed file: hooks/legacy/progress-store.mjs in the claude-kit index holds the text and mtime…
+- [2026-12-29 18:21] (comment) @claude: Cause: the saved git state is taken before the files are read, so a file changed and put back in between is clean in the (full comment #1 in ## Notes)
+### comment #1 [2026-12-29 18:21] @claude
+Cause: the saved git state is taken before the files are read, so a file changed and put back in between is clean in the state while the index holds its other text, and no later run looks at it. Fixed in rust/crates/kit-q/src/index (states.rs, store.rs), test tests/stale_text.rs. The .mjs index code, now used for few patterns, keeps the hole; the daily look at every file clears what it leaves.

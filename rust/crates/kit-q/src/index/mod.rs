@@ -9,6 +9,7 @@ pub mod git;
 pub mod parallel;
 pub mod roots;
 pub mod source;
+mod states;
 mod store;
 mod sweep;
 

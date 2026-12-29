@@ -7,12 +7,13 @@
 //   CLAUDE_KIT_LIVE=1           -> the checkout's copy runs
 //   no runtime published        -> the checkout's copy runs
 //   a published kit-q program   -> q runs it instead of the script (KIT-T2574)
+//   words typed in PowerShell   -> q.ps1 hands them on unchanged (KIT-T2583)
 //   CLAUDE_HOME / home default  -> the runtime is found without CLAUDE_KIT_RUNTIME
 // Run: node scripts/bin-runtime.test.mjs
 
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname, delimiter } from 'node:path';
+import { join, dirname, delimiter, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -32,7 +33,7 @@ function test(name, fn) {
 const SH_SCRIPT = /^script=(\S+)$/m;
 const CMD_SCRIPT = /^set "kit_script=([^"]+)"$/m;
 const shims = readdirSync(BIN)
-  .filter((name) => !name.endsWith('.cmd') && statSync(join(BIN, name)).isFile())
+  .filter((name) => !extname(name) && statSync(join(BIN, name)).isFile())
   .map((name) => {
     const sh = readFileSync(join(BIN, name), 'utf8');
     const cmd = readFileSync(join(BIN, `${name}.cmd`), 'utf8');
@@ -52,6 +53,7 @@ for (const { name, script } of shims) {
   mkdirSync(join(kit, 'bin'), { recursive: true });
   copyFileSync(join(BIN, name), join(kit, 'bin', name));
   copyFileSync(join(BIN, `${name}.cmd`), join(kit, 'bin', `${name}.cmd`));
+  if (existsSync(join(BIN, `${name}.ps1`))) copyFileSync(join(BIN, `${name}.ps1`), join(kit, 'bin', `${name}.ps1`));
   put(join(kit, script), stub('live'));
   for (const root of [runtime, join(claudeHome, 'claude-kit-runtime'), join(userHome, '.claude', 'claude-kit-runtime')]) put(join(root, 'current', script), stub('runtime'));
 }
@@ -135,6 +137,28 @@ for (const { label, launch } of LAUNCHERS) {
   test(`${label}: q finds the runtime under the user's home`, () => {
     expectRun(launch('q', ['x'], withEnv({ HOME: userHome, USERPROFILE: userHome })), 'runtime', ['x']);
   });
+}
+
+// What an agent types at a PowerShell prompt, and the words the program has to get.
+const TYPED = [
+  ["code '(a)|b' --limit 3", ['code', '(a)|b', '--limit', '3']],
+  ["code 'x&y' --type fn,struct 1.0", ['code', 'x&y', '--type', 'fn,struct', '1.0']],
+  ["code -- --capture -C 2", ['code', '--', '--capture', '-C', '2']],
+  ["code 'say \"hi\" x' 'a \\' ''", ['code', 'say "hi" x', 'a \\', '']],
+  ["code '^a%PATH%$'", ['code', '^a%PATH%$']],
+];
+if (IS_WIN) {
+  put(join(tmpRoot, 'words.js'), 'console.log(JSON.stringify(process.argv.slice(2)))');
+  for (const [typed, words] of TYPED) {
+    test(`PowerShell: q ${typed} reaches the program word for word (KIT-T2583)`, () => {
+      const env = withEnv({ CLAUDE_KIT_RUNTIME: programRuntime });
+      const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '-'], {
+        input: `q '${join(tmpRoot, 'words.js')}' ${typed}\n`, encoding: 'utf8',
+        env: { ...env, PATH: `${join(kit, 'bin')}${delimiter}${env.PATH || env.Path || ''}` },
+      });
+      assert.deepEqual(JSON.parse(r.stdout || 'null'), words, r.stderr);
+    });
+  }
 }
 
 rmSync(tmpRoot, { recursive: true, force: true });
