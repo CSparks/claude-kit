@@ -51,25 +51,40 @@ fn from_elsewhere(text: &str, name: &str) -> bool {
     imported.is_ok_and(|pattern| pattern.captures_iter(text).any(|found| !["crate", "self", "super"].contains(&&found[1])))
 }
 
-/// The numbers of the lines that name `item`, comments, strings and enum variants of the same spelling aside.
-fn uses(text: &str, item: &Item) -> Vec<usize> {
+/// Whether `text` defines a function or method `name`, at any depth.
+fn defines_fn(text: &str, name: &str) -> bool {
+    Regex::new(&format!(r"\bfn[ \t]+{name}\b")).is_ok_and(|pattern| pattern.is_match(text))
+}
+
+/// The numbers of the lines that name `item`, comments, strings, enum variants and definitions of the same spelling
+/// aside. `redefined`: the name is still some method's or nested function's, so a bare value of it counts too.
+fn uses(text: &str, item: &Item, redefined: bool) -> Vec<usize> {
     let name = &item.name;
     // A function is called, pathed or imported; a bare word of its name is as likely a local of the same spelling.
+    // With a method taking the name over, such a word passed as a value cannot be told from a local, and counts.
+    let value = match redefined {
+        true => format!(r"|(?:^|[(,=\[{{&*|}}]|[^:]:|=>|\breturn\b|\belse\b)\s*{name}\s*(?:[),;\]{{}}]|\bas\b|$)"),
+        false => String::new(),
+    };
     let pattern = if item.function {
-        format!(r"(?:^|[^.\w]){name}\s*(?:\(|::<)|::{name}\b|^\s*(?:pub\s+)?use\b.*\b{name}\b")
+        format!(r"(?:^|[^.\w]){name}\s*(?:\(|::<)|::{name}\b|^\s*(?:pub\s+)?use\b.*\b{name}\b{value}")
     } else {
         format!(r"\b{name}\b")
     };
+    // `fn name(` declares another function, never a call of this one.
+    let declaring = format!(r"\bfn[ \t]+{name}\b");
     // `Kind::Name` names what a type holds, and a line of an enum's body that opens with the name declares a variant.
     let held = format!(r"\b[A-Z]\w*[a-z]\w*::{name}\b");
     let variant = format!(r"^\s+{name}\s*(?:[,({{=]|$)");
-    let (Ok(pattern), Ok(held), Ok(variant)) = (Regex::new(&pattern), Regex::new(&held), Regex::new(&variant)) else { return Vec::new() };
+    let (Ok(pattern), Ok(held), Ok(variant), Ok(declaring)) = (Regex::new(&pattern), Regex::new(&held), Regex::new(&variant), Regex::new(&declaring)) else { return Vec::new() };
     let mut body = false;
     let mut found = Vec::new();
     for (at, line) in text.lines().enumerate() {
         let code = NOT_CODE.replace_all(line, "");
         body = (body && !line.starts_with('}')) || ENUM_OPENS.is_match(&code);
-        if !(body && variant.is_match(&code)) && pattern.is_match(&held.replace_all(&code, "")) {
+        let said = held.replace_all(&code, "");
+        let said = if item.function { declaring.replace_all(&said, "") } else { said };
+        if !(body && variant.is_match(&code)) && pattern.is_match(&said) {
             found.push(at + 1);
         }
     }
@@ -137,10 +152,11 @@ pub(crate) fn refusal(file: &str, input: &Map<String, Value>, check_id: &str) ->
         if others.iter().any(|(_, text)| declared(text).iter().any(|other| other.name == item.name)) {
             continue;
         }
-        let own = uses(&next, &item).into_iter().map(|line| format!("  {}: {}:{line} (as this edit leaves it)", item.name, relative(&file)));
+        let redefined = item.function && std::iter::once(&next).chain(others.iter().map(|(_, text)| text)).any(|text| defines_fn(text, &item.name));
+        let own = uses(&next, &item, redefined).into_iter().map(|line| format!("  {}: {}:{line} (as this edit leaves it)", item.name, relative(&file)));
         places.extend(own);
         for (path, text) in others.iter().filter(|(_, text)| item.public && !from_elsewhere(text, &item.name)) {
-            places.extend(uses(text, &item).into_iter().map(|line| format!("  {}: {}:{line}", item.name, relative(path))));
+            places.extend(uses(text, &item, redefined).into_iter().map(|line| format!("  {}: {}:{line}", item.name, relative(path))));
         }
     }
     if places.is_empty() {

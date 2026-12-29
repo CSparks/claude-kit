@@ -94,6 +94,44 @@ fn a_refusal_names_its_own_check_and_can_be_excluded_on_its_own() {
     assert_eq!(game.edit("const LIMIT: u32 = 3;\n", ""), None);
 }
 
+/// `ball.rs` with a private function `spot` and its one call, and the same file with `spot` as a method of `Gate`.
+const FREE: &str = "pub struct Gate;\nfn spot() -> u32 {\n    1\n}\npub fn use_it(_g: &Gate) -> u32 {\n    spot()\n}\n";
+const METHOD: &str = "pub struct Gate;\nimpl Gate {\n    fn spot(&self) -> u32 {\n        1\n    }\n}\npub fn use_it(g: &Gate) -> u32 {\n    g.spot() + Gate::spot(g) + Self::spot(g)\n}\n";
+
+fn rewritten(game: &Crate, content: &str) -> Option<String> {
+    game.run("Write", json!({ "file_path": game.temp.path("repo/src/ball.rs"), "content": content }))
+}
+
+/// KIT-T2570.
+#[test]
+fn a_function_that_becomes_a_method_passes_once_its_users_moved() {
+    let game = Crate::new();
+    game.temp.write("repo/src/door.rs", "pub fn open() {}\n");
+    game.temp.write("repo/src/ball.rs", FREE);
+    assert_eq!(rewritten(&game, METHOD), None);
+}
+
+#[test]
+fn a_function_that_becomes_a_method_is_refused_while_an_old_use_is_left() {
+    let game = Crate::new();
+    game.temp.write("repo/src/door.rs", "pub fn open() {}\n");
+    game.temp.write("repo/src/ball.rs", FREE);
+    for old in ["spot()", "Some(1).map(spot)", "let f: fn() -> u32 = spot;"] {
+        let refusal = rewritten(&game, &format!("{METHOD}fn late() {{\n    {old}\n}}\n")).unwrap_or_else(|| panic!("{old} is left"));
+        assert!(refusal.contains("spot: src/ball.rs:11"), "{old}: {refusal}");
+    }
+}
+
+#[test]
+fn a_method_of_another_type_with_the_same_name_hides_no_use() {
+    let game = Crate::new();
+    game.temp.write("repo/src/other.rs", "pub struct Die;\nimpl Die {\n    pub fn roll(&self) -> u32 {\n        6\n    }\n}\n");
+    let refusal = game.edit("pub fn roll() -> u32", "pub fn spin() -> u32").expect("door.rs calls the free function");
+    assert!(refusal.contains("src/door.rs:4") && !refusal.contains("other.rs"), "{refusal}");
+    game.temp.write("repo/src/door.rs", "pub fn open() {}\n");
+    assert_eq!(game.edit("pub fn roll() -> u32", "pub fn spin() -> u32"), None, "the other type's method is no use");
+}
+
 #[test]
 fn an_item_that_is_still_declared_or_has_moved_passes() {
     let game = Crate::new();
