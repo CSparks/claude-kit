@@ -17,7 +17,8 @@ import { START_WAIT_MS, blockingWindows } from './write-window.mjs';
 
 const covering = ({ scope, writer, asked, now }) => (Array.isArray(scope) ? blockingWindows({ scope, writer: writer || '', asked, now }) : []);
 
-export const parkedOn = (ticket, now = Date.now()) => (!ticket.waitedOut && covering({ ...ticket, asked: Date.parse(ticket.ts), now }).length > 0)
+// `yieldsToEdits` is set by the Rust runner on a queued build that stands aside for an edit (kit-build/src/edits_first.rs).
+export const parkedOn = (ticket, now = Date.now()) => !!ticket.yieldsToEdits || (!ticket.waitedOut &&covering({ ...ticket, asked: Date.parse(ticket.ts), now }).length > 0)
   || !!fixTurnWindow({ scope: ticket.scope, writer: ticket.writer || '', now });
 
 export function startGate({ scope, writer = '', capMs = START_WAIT_MS, now = Date.now, asked = now() }) {

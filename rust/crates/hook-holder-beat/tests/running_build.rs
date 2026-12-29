@@ -93,6 +93,17 @@ fn a_writers_own_queued_build_takes_the_file_before_its_edit_lands() {
 }
 
 #[test]
+fn a_queued_build_that_stands_aside_does_not_delay_the_edit() {
+    let game = Crate::new("running-yields");
+    game.build_starts();
+    game.queue_yielding_build("s|a");
+    // `waits_for_the_build` asserts the edit holds for the running build and lands once it ends, the ticket still queued.
+    let begun = std::time::Instant::now();
+    game.waits_for_the_build("a", "src/f0.rs");
+    assert!(begun.elapsed() < std::time::Duration::from_secs(4), "it waited out the handover to a build that is not ahead: {:?}", begun.elapsed());
+}
+
+#[test]
 fn a_hand_hold_still_lets_its_writer_edit() {
     let game = Crate::new("running-hand");
     let call = game.call(SESSION, "a", "src/f0.rs", LONG_MS);

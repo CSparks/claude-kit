@@ -13,6 +13,7 @@ use kit_broker::slots::queue_order::text;
 use kit_broker::slots::write_window::{blocking_windows, landed_at, Place, START_WAIT_S};
 use serde_json::Value;
 
+use crate::edits_first::{EditsFirst, YIELDS};
 use crate::fix_turn::fix_turn_window;
 use crate::machine::now_ms;
 use crate::queue::Outcome;
@@ -36,6 +37,9 @@ pub fn scope_of(record: &Value) -> Option<Vec<&str>> {
 
 /// Whether the queued `ticket` waits for an edit. One marked `waitedOut` has waited its limit and stands in line.
 pub fn parked_on(ticket: &Value, now_ms: i64, at: Place) -> io::Result<bool> {
+    if js_value::truthy(ticket.get(YIELDS)) {
+        return Ok(true);
+    }
     let Some(scope) = scope_of(ticket) else { return Ok(false) };
     let writer = text(ticket, "writer");
     let asked = date_parse(text(ticket, "ts"));
@@ -85,17 +89,36 @@ pub struct StartGate<'a> {
     awaited: Vec<(String, String)>,
     landed_ms: Option<i64>,
     quiet_until: Option<i64>,
+    first: EditsFirst,
+    yields: bool,
 }
 
 impl<'a> StartGate<'a> {
     pub fn new(scope: &'a [&'a str], writer: &'a str, asked_ms: i64, cap_ms: i64, quiet_ms: i64) -> StartGate<'a> {
-        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited: Vec::new(), landed_ms: None, quiet_until: None }
+        let (first, yields) = (EditsFirst::default(), false);
+        StartGate { scope, writer, asked_ms, cap_ms, quiet_ms, since: None, awaited: Vec::new(), landed_ms: None, quiet_until: None, first, yields }
+    }
+
+    /// Lets waiting edits and the fix of a broken crate go first (`edits_first`).
+    pub fn edits_first(mut self, on: bool) -> StartGate<'a> {
+        self.first.on = on;
+        self
+    }
+
+    /// Whether the last reading stood aside for an edit.
+    pub fn yields(&self) -> bool {
+        self.yields
     }
 
     /// The edit the build waits for, `None` once there is none or it has waited `cap_ms`.
     pub fn window(&mut self, now_ms: i64, at: Place) -> io::Result<Option<Value>> {
         let blocking = blocking_windows(self.scope, self.writer, self.asked_ms, now_ms, at)?;
         self.follow(&blocking, now_ms, at);
+        let ahead = self.first.window(self.scope, now_ms, at)?;
+        self.yields = ahead.is_some();
+        if ahead.is_some() {
+            return Ok(ahead);
+        }
         if let Some(fix) = fix_turn_window(self.scope, self.writer, now_ms, at)? {
             return Ok(Some(fix));
         }

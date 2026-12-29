@@ -123,7 +123,9 @@ pub fn is_queued_ahead(file: &str, writer: &str, asked_ms: i64, at: HoldContext)
     }
     Ok(names_in(&queue)?.into_iter().any(|name| {
         read_rec(&jspath::join(Style::native(), &[&queue, &name])).is_some_and(|ticket| {
-            alive(Some(&ticket)) && is_other_writer(&ticket, writer) && stamp(ticket.get("ts")).is_some_and(|ts| ts < asked_ms) && compiles(&ticket, &path)
+            // A build that stands aside for an edit (kit-build's `edits_first`) is not ahead of it.
+            let stands_aside = js_value::truthy(ticket.get("yieldsToEdits"));
+            !stands_aside && alive(Some(&ticket)) && is_other_writer(&ticket, writer) && stamp(ticket.get("ts")).is_some_and(|ts| ts < asked_ms) && compiles(&ticket, &path)
         })
     }))
 }

@@ -79,6 +79,10 @@ impl Waiting for Told<'_> {
     }
 
     fn parked(&mut self, window: &Value) {
+        if let Some(error) = window.get("broken").and_then(Value::as_str) {
+            eprintln!("[build-budget] holding the start: the crate does not compile ({error}); it starts once an edit lands in the crate, or in 90 s at most");
+            return;
+        }
         let writer = Some(text(window, "writer")).filter(|writer| !writer.is_empty()).unwrap_or("another writer");
         eprintln!(
             "[build-budget] holding the start up to {START_WAIT_S}s: {writer} has an edit to {} under way, to land first (one begun from now on does not hold this build); the queue goes on without this build meanwhile",

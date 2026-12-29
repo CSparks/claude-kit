@@ -67,6 +67,11 @@ impl Crate {
         self.temp.write(TICKET, &self.record(&[("writer", writer)]));
     }
 
+    /// A queued build that stands aside for an edit (kit-build's `edits_first`).
+    pub fn queue_yielding_build(&self, writer: &str) {
+        self.temp.write(TICKET, &self.record(&[("writer", writer), ("yieldsToEdits", "true")]));
+    }
+
     pub fn unqueue_build(&self) {
         std::fs::remove_file(self.temp.path(TICKET)).unwrap();
     }

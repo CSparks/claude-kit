@@ -252,6 +252,13 @@ pub fn blocking_windows(scope: &[&str], writer: &str, asked_ms: i64, now_ms: i64
     Ok(live_windows(now_ms, at)?.into_iter().filter(|w| text(w, "writer") != writer && under_way(w) && covered(w, scope, at.env)).collect())
 }
 
+/// The edits in `scope` that wait for a build now, whoever makes them.
+pub fn waiting_edits(scope: &[&str], now_ms: i64, at: Place) -> io::Result<Vec<Value>> {
+    // A landed edit's window keeps its kind until it lapses, but has no beginning.
+    let waits = |w: &Value| text(w, "kind") == kind::REFUSED && finite(w.get("begun")).is_some();
+    Ok(live_windows(now_ms, at)?.into_iter().filter(|w| waits(w) && covered(w, scope, at.env)).collect())
+}
+
 /// When `writer`'s edit of `file`, under way at `asked_ms`, landed. `None` for one that did not: its window is gone or
 /// ran out. A later edit of the file may be under way again by now; the time is then `now_ms`.
 pub fn landed_at(file: &str, writer: &str, asked_ms: i64, now_ms: i64, at: Place) -> Option<i64> {

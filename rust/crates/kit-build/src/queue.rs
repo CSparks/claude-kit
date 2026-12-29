@@ -15,6 +15,7 @@ use kit_broker::slots::queue_order::{may_start, text};
 use kit_broker::slots::slot_write::{discard, write_record};
 use serde_json::{json, Map, Value};
 
+use crate::edits_first::{self, YIELDS};
 use crate::long_hold::report_long_hold;
 use crate::machine::{now_ms, patiently, Machine, Seen};
 use crate::origin::started_by;
@@ -120,6 +121,19 @@ impl Ticket {
         self.write().map(|()| until.is_some())
     }
 
+    /// Tells the queue and the edit guard whether this build stands aside for an edit.
+    fn note_yield(&mut self, yields: bool) -> io::Result<()> {
+        if self.record.contains_key(YIELDS) == yields {
+            return Ok(());
+        }
+        if yields {
+            self.record.insert(YIELDS.into(), true.into());
+        } else {
+            self.record.remove(YIELDS);
+        }
+        self.write()
+    }
+
     /// Takes back that others may compile for this build.
     fn stands_alone(&mut self) -> io::Result<()> {
         for field in [share::KEY, share::TARGETS] {
@@ -184,7 +198,8 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
 
     let own = Value::Object(held.clone());
     let scope = crate::window_gate::scope_of(&own).unwrap_or_default();
-    let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms, request.quiet_ms);
+    let first = edits_first::is_on(machine);
+    let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms, request.quiet_ms).edits_first(first);
     let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
     let mut read_at = asked_ms;
     let mut last: Option<Cause> = None;
@@ -252,6 +267,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
             ticket.stands_alone()?;
         }
         let window = patiently(|| gate.window(seen.now_ms, machine.place()))?;
+        ticket.note_yield(gate.yields())?;
         if let Some(window) = &window {
             if out.edits.is_empty() {
                 waiting.parked(window);
