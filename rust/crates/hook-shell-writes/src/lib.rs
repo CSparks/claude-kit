@@ -3,6 +3,7 @@
 //! credited by the pre-write check and not here. A file two calls may have changed is credited to both sessions, and each
 //! such credit says that it is in doubt.
 
+mod batch_removal;
 mod hold;
 pub mod rewrites;
 

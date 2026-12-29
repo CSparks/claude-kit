@@ -40,6 +40,23 @@ fn a_pull_during_a_build_waits_and_runs_after_it() {
 }
 
 #[test]
+fn a_removal_after_a_refused_edit_of_the_crate_is_refused_too() {
+    let game = Game::new();
+    let run = |command: &str| HOLD.run(&game.call("PreToolUse", command, "d-1", LONG_MS)).unwrap().refusal.unwrap_or_default();
+    assert_eq!(run("rm crates/a/src/old.rs"), "", "nothing was refused");
+    let call = game.call("PreToolUse", "true", "d-1", LONG_MS);
+    let writer = kit_store::tool_writes::writer_id(call.payload.session_id(), &call.agent());
+    // Under the folder as the call names it: a test folder has a short and a long spelling.
+    let (refused, scope) = (format!("{}/crates/a/src/lib.rs", call.work_dir()), [format!("{}/crates/a", call.work_dir())]);
+    kit_broker::builds::batch_refusal::note_batch_refusal(&refused, &writer, &scope, "e", call.clock.now_ms, &call.env).unwrap();
+    for command in ["rm crates/a/src/old.rs", "git rm -q crates/a/src/old.rs", "git mv crates/a/src/old.rs crates/a/src/new.rs"] {
+        assert!(run(command).contains("is not removed either"), "{command}");
+    }
+    assert_eq!(run("rm notes.txt"), "", "a file no build reads");
+    assert_eq!(run("ls crates/a/src/old.rs"), "");
+}
+
+#[test]
 fn a_failed_or_refused_call_drops_its_mark() {
     let game = Game::new();
     HOLD.run(&game.call("PreToolUse", "git merge x", "m-1", LONG_MS)).unwrap();

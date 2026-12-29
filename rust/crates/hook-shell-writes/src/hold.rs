@@ -22,6 +22,7 @@ use kit_shell::shell_segments::shell_of_tool;
 use kit_store::tool_writes::writer_id;
 use serde_json::Value;
 
+use crate::batch_removal;
 use crate::rewrites::{read, root_of, Line, RealDisk, Rewrites};
 
 pub const HOLD: &dyn Check = &ShellHold;
@@ -186,6 +187,10 @@ fn before(call: &Call) -> Verdict {
     if call.payload.session_id().is_empty() {
         return Ok(Answer::pass());
     }
+    let writer = writer_id(call.payload.session_id(), &call.agent());
+    if let Some(text) = batch_removal::refusal(call, &writer, CHECK_ID) {
+        return Ok(Answer::refuse(text));
+    }
     let seen = rewrites_of(call);
     if seen.trees.is_empty() {
         return match &seen.unknown {
@@ -193,7 +198,6 @@ fn before(call: &Call) -> Verdict {
             None => Ok(Answer::pass()),
         };
     }
-    let writer = writer_id(call.payload.session_id(), &call.agent());
     let mut waiter = ShellWaiter { call, seen, writer, now: call.clock.now_ms };
     Ok(match waiter.take()? {
         Taken::Free => Answer::pass(),
