@@ -3,6 +3,7 @@
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
 use kit_base::stat_cache::mtime_ms;
 use kit_base::{jstext, Env};
@@ -67,11 +68,20 @@ fn cache_dir(env: &Env) -> String {
     jspath::join(Style::native(), &[&base, "claude-kit-waste"])
 }
 
-/// [`context_breakdown`] cached on disk by the transcript's path, size and mtime.
+/// Every transcript a roster can name: its tail of dispatches, live and ended.
+const KEPT_TRANSCRIPTS: usize = 1024;
+
+/// [`context_breakdown`] cached on disk by the transcript's path, size and mtime, and in this process while the
+/// transcript stays the same.
 pub fn waste_of(path: &str, env: &Env, collapse: Collapse) -> Option<Breakdown> {
+    static KEPT: FileMemo<Breakdown> = FileMemo::holding(KEPT_TRANSCRIPTS);
     if path.is_empty() {
         return None;
     }
+    KEPT.try_get(path, || stored_waste(path, env, collapse).ok_or(())).ok().map(|found| Breakdown::clone(&found))
+}
+
+fn stored_waste(path: &str, env: &Env, collapse: Collapse) -> Option<Breakdown> {
     let dir = cache_dir(env);
     let entry = fs::metadata(path).ok().map(|meta| {
         let key = format!("{}:{}", meta.len(), jstext::number_text(mtime_ms(&meta)));
@@ -104,6 +114,32 @@ fn replace(file: &str, body: &str) -> std::io::Result<()> {
         let _ = fs::remove_file(&temp);
     }
     written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn an_unchanged_transcript_is_measured_once_in_a_process() {
+        let dir = std::env::temp_dir().join(format!("kit-waste-kept-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("the temp folder is writable");
+        let transcript = dir.join("agent.jsonl");
+        fs::write(&transcript, "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"done\"}]}}\n").expect("a transcript");
+        let settled = SystemTime::now() - Duration::from_secs(60);
+        fs::File::options().write(true).open(&transcript).and_then(|file| file.set_modified(settled)).expect("an old transcript");
+        let path = transcript.to_string_lossy().into_owned();
+        let mut env = Env::from_process();
+        env.set("CLAUDE_KIT_TURN_STATE", &dir.to_string_lossy());
+        let collapse = |lines: &[&str]| lines.iter().map(|line| line.to_string()).collect::<Vec<_>>();
+        let first = waste_of(&path, &env, &collapse).expect("measured");
+        fs::remove_dir_all(cache_dir(&env)).expect("the first measure is stored");
+        assert_eq!(waste_of(&path, &env, &collapse).map(|again| again.total), Some(first.total));
+        assert!(!std::path::Path::new(&cache_dir(&env)).exists(), "the transcript was measured again");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 pub(super) fn thousands(n: f64) -> String {

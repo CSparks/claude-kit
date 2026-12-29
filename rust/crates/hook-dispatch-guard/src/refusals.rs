@@ -209,6 +209,8 @@ pub(crate) fn all(facts: &Facts, report: &mut Report) -> Vec<String> {
     let prompt = facts.prompt;
     // A check that needs only the brief and its footer.
     let gated = |check: &'static str, judge: &dyn Fn(&str) -> Option<String>| open(facts, check).then(|| judge(&facts.footer(check))).flatten();
+    // The parts timed by name are the ones that read more than the brief; hook-service --times shows them.
+    let env = &facts.call.env;
     let blocks = [
         ladder_block(facts),
         unlabelled_block(facts),
@@ -217,7 +219,7 @@ pub(crate) fn all(facts: &Facts, report: &mut Report) -> Vec<String> {
         escalation_check(facts, report),
         stale_table_block(facts, report),
         cold_worktree_block(facts),
-        shared_tree_block(facts),
+        env.timed("roster", || shared_tree_block(facts)),
         gated(tree_project::TREE_PROJECT_CHECK, &|footer| tree_project::tree_project_block(dispatch, facts.read_only(), footer)),
         trees::holder_check(facts, report),
         trees::broker_owned_check(facts),
@@ -231,12 +233,12 @@ pub(crate) fn all(facts: &Facts, report: &mut Report) -> Vec<String> {
         gated(tests::TESTS_CHECK, &|footer| tests::tests_block(dispatch, footer)),
         gated(orders::READONLY_ORDERS_CHECK, &|footer| orders::read_only_orders_block(&facts.label, prompt, footer)),
         gated(brief::BRIEF_CHECK, &|footer| brief::brief_block(dispatch, &projects(facts), footer)),
-        prior_work_check(facts),
+        env.timed("prior-work", || prior_work_check(facts)),
         rulings_check(facts, report),
         gated(framework::FRAMEWORK_CHECK, &|footer| framework::framework_block(dispatch, footer)),
-        decisions_check(facts, report),
+        env.timed("decisions", || decisions_check(facts, report)),
         gated(fixed_look::FIXED_LOOK_CHECK, &|footer| fixed_look::fixed_look_block(dispatch, footer)),
-        handoff_check(facts),
+        env.timed("handoff", || handoff_check(facts)),
     ];
     if let Some(warning) = hook_dispatch_rules::dispatch_pin_push::pin_push_note(prompt) {
         report.note(warning);

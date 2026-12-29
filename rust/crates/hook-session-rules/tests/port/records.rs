@@ -187,6 +187,8 @@ fn earlier_work_reads_as_the_javascript_reads_it() {
     dir.write("repo/stashed.rs", "s");
     dir.write("repo/f.rs", "fn f() { 1 }\n");
     git(&root, &["stash", "push", "-q", "-u", "-m", "parked"]);
+    dir.write("repo/f.rs", "fn f() { 2 }\n");
+    git(&root, &["stash", "push", "-q", "-m", "tracked only"]);
     dir.write("repo/src/new file.rs", "n");
     dir.write("repo/notes.bin", "not source");
     let env = env_in(&dir);
@@ -203,6 +205,10 @@ fn earlier_work_reads_as_the_javascript_reads_it() {
             json!([{ "untracked": untracked, "stashes": stashes }, prior_work_lines(&found, 1)])
         })
         .collect();
+    let event = env.for_event();
+    assert_eq!(prior_work(&root, &Query { paths: &[], min_age_ms: 0.0, now_ms: t }, &event).stashes.len(), 2);
+    let started = event.programs();
+    assert_eq!(started.len(), 4, "one git for the modules, the untracked files, the stashes and their saved files: {started:?}");
     let theirs = node(&dir, &env, body, &json!({ "root": root, "queries": queries }));
     let whole = |v: &Value| {
         let mut v = v.clone();
@@ -218,7 +224,7 @@ fn earlier_work_reads_as_the_javascript_reads_it() {
     };
     assert_eq!(whole(&json!(ours)), whole(&theirs));
     assert_eq!(ours[0][0]["untracked"].as_array().map(Vec::len), Some(1));
-    assert_eq!(ours[0][0]["stashes"].as_array().map(Vec::len), Some(1));
+    assert_eq!(ours[0][0]["stashes"].as_array().map(Vec::len), Some(2));
     assert_eq!((format_age(90_000_000.0), format_age(7_200_000.0), format_age(-5.0)), ("1d".into(), "2h".into(), "0m".into()));
 }
 

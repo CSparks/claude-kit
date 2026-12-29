@@ -133,7 +133,7 @@ fn transcript_name(id: &str) -> String {
 const LISTERS: usize = 8;
 
 /// `each` of every item, in the items' order, on up to [`LISTERS`] threads.
-fn spread<R: Send>(items: &[String], each: impl Fn(&str) -> R + Sync) -> Vec<R> {
+pub(crate) fn spread<R: Send>(items: &[String], each: impl Fn(&str) -> R + Sync) -> Vec<R> {
     let share = items.len().div_ceil(LISTERS).max(1);
     thread::scope(|scope| {
         let parts: Vec<_> = items.chunks(share).map(|part| scope.spawn(|| part.iter().map(|item| each(item)).collect::<Vec<R>>())).collect();

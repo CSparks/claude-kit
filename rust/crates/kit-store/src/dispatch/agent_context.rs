@@ -14,7 +14,7 @@ use super::{js_string, slice16, string_or_empty, truthy, Row, JS_SPACE};
 use crate::frameworks::agent_outcome::last_context_tokens;
 use crate::frameworks::cap_routing::Project;
 use crate::frameworks::dispatch_readonly::read_only_row;
-use crate::subagent_transcript::{checked_output, claude_home};
+use crate::subagent_transcript::{checked_output, claude_home, spread};
 use crate::tickets::model_tag::Definitions;
 
 const NAMED_LINES: usize = 3;
@@ -35,9 +35,12 @@ fn row_path(row: &Row, key: &str, env: &Env) -> String {
     checked_output(&named, &claude_home(env)).unwrap_or("").to_string()
 }
 
+fn transcript_key(row: &Row) -> &'static str {
+    if string_or_empty(row.get("transcript")).is_empty() { "outputFile" } else { "transcript" }
+}
+
 fn transcript_of(row: &Row, env: &Env) -> String {
-    let key = if string_or_empty(row.get("transcript")).is_empty() { "outputFile" } else { "transcript" };
-    row_path(row, key, env)
+    row_path(row, transcript_key(row), env)
 }
 
 /// The context size the roster row or its live output names.
@@ -64,7 +67,10 @@ fn flagged(waste: &Breakdown) -> bool {
 
 /// The rows whose waste share is flagged, each with its measurement.
 pub fn over_waste<'a>(rows: &'a [Row], env: &Env, collapse: Collapse) -> Vec<(&'a Row, Breakdown)> {
-    rows.iter().filter_map(|row| waste_report(row, env, collapse).filter(flagged).map(|waste| (row, waste))).collect()
+    // Judging a path resolves its links on disk, the dearest step of a row, and a roster has many: resolved side by side.
+    let named: Vec<String> = rows.iter().map(|row| string_or_empty(row.get(transcript_key(row)))).collect();
+    let paths = spread(&named, |name| checked_output(name, &claude_home(env)).unwrap_or("").to_string());
+    rows.iter().zip(paths).filter_map(|(row, path)| waste_of(&path, env, collapse).filter(flagged).map(|waste| (row, waste))).collect()
 }
 
 fn id_of(row: &Row) -> String {
@@ -140,17 +146,16 @@ pub fn missing_handoffs<'a>(root: &str, rows: &'a [Row], tickets: &[String], sou
         matches!(status.as_str(), "todo" | "doing" | "")
     };
     let missing = |row: &Row| {
-        if read_only_row(definitions, root, &Value::Object(row.clone())) {
-            return false;
-        }
         let owned: Vec<String> = owned_tickets(root, row, tickets, table, notes).into_iter().filter(still_open).collect();
         let written = |ticket: &String| {
             let text = ticket_store(root, ticket, table, notes).and_then(|store| notes(&store, ticket)).unwrap_or_default();
             has_handoff(&text, &id_of(row))
         };
-        !owned.is_empty() && !owned.iter().any(written)
+        !owned.is_empty() && !owned.iter().any(written) && !read_only_row(definitions, root, &Value::Object(row.clone()))
     };
-    over_waste(rows, definitions.env, collapse).into_iter().map(|(row, _)| row).filter(|row| missing(row)).collect()
+    // Waste is measured last: it opens a transcript, and only a row owing a handoff can be refused over it.
+    let flagged_row = |row: &&Row| waste_report(row, definitions.env, collapse).is_some_and(|waste| flagged(&waste));
+    rows.iter().filter(|row| missing(row)).filter(flagged_row).collect()
 }
 
 #[cfg(test)]

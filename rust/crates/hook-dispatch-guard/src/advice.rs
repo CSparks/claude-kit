@@ -70,7 +70,7 @@ fn waste(facts: &Facts) -> Option<String> {
 /// A dispatch that goes out: the session takes the checkout, and the agent is told what the brief lacks.
 pub(crate) fn on_pass(facts: &Facts, report: &mut Report, notes: &[String]) {
     trees::register_writer_dispatch(facts);
-    for text in [registry_warning(facts), table_warning(facts), trees::worker_advice_text(facts), waste(facts)].into_iter().flatten() {
+    for text in [registry_warning(facts), table_warning(facts), trees::worker_advice_text(facts), facts.call.env.timed("waste", || waste(facts))].into_iter().flatten() {
         report.note(&text);
     }
     // Standard error of a call let through is never shown.

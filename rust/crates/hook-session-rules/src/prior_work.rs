@@ -146,34 +146,53 @@ fn untracked_sources(repo: &Repo, query: &Query, env: &Env, unread: &mut Vec<Str
         .collect()
 }
 
-/// Tracked changes, then the untracked files the stash saved (its third parent).
-fn stash_files(repo: &Repo, reference: &str, env: &Env, unread: &mut Vec<String>) -> Vec<String> {
-    let tracked = repo.read(&["stash", "show", "--name-only", reference], env, unread);
-    let untracked = repo.read(&["ls-tree", "-r", "--name-only", &format!("{reference}^3")], env, unread);
-    [tracked, untracked]
-        .iter()
-        .flatten()
-        .flat_map(|listed| listed.split('\n'))
-        .map(|file| jspath::slashed(jstext::trim(file)))
-        .filter(|file| !file.is_empty())
-        .collect()
+/// Starts each commit's record in a listing that carries its file names on the lines below.
+const RECORD: char = '\u{1}';
+
+/// The header line of each record and the files named under it.
+fn records(listed: &str) -> impl Iterator<Item = (&str, Vec<String>)> {
+    listed.split(RECORD).filter(|record| !record.is_empty()).map(|record| {
+        let mut lines = record.split('\n');
+        let header = lines.next().unwrap_or("");
+        (header, lines.map(|file| jspath::slashed(jstext::trim(file))).filter(|file| !file.is_empty()).collect())
+    })
 }
 
+/// The files each untracked-files commit (a stash's third parent) holds, all from one git.
+fn untracked_in(repo: &Repo, commits: &[&str], env: &Env, unread: &mut Vec<String>) -> Vec<(String, Vec<String>)> {
+    if commits.is_empty() {
+        return Vec::new();
+    }
+    let mut args = vec!["log", "--no-walk=unsorted", "--root", "--format=%x01%H", "--name-only"];
+    args.extend_from_slice(commits);
+    let listed = repo.read(&args, env, unread).unwrap_or_default();
+    records(&listed).map(|(commit, files)| (commit.to_string(), files)).collect()
+}
+
+/// Every stash with its files: the tracked changes, then the untracked files it saved. Two gits, however many stashes.
 fn stashes_in(repo: &Repo, query: &Query, env: &Env, unread: &mut Vec<String>) -> Vec<StashEntry> {
-    let Some(listed) = repo.read(&["stash", "list", "--format=%gd%x09%ct%x09%gs"], env, unread) else { return Vec::new() };
-    listed
-        .split('\n')
-        .filter(|line| !line.is_empty())
-        .filter_map(|line| {
-            let mut fields = line.split('\t');
+    let list = ["stash", "list", "--format=%x01%gd%x09%ct%x09%gs%x09%P", "--name-only", "-m", "--first-parent"];
+    let Some(listed) = repo.read(&list, env, unread) else { return Vec::new() };
+    let old_enough: Vec<_> = records(&listed)
+        .filter_map(|(header, tracked)| {
+            let mut fields = header.split('\t');
             let reference = fields.next().unwrap_or("");
             let seconds: f64 = fields.next()?.parse().ok()?;
-            let subject = fields.next().unwrap_or("").to_string();
+            // The subject may hold a tab of its own; the parents are the last field.
+            let mut rest: Vec<&str> = fields.collect();
+            let third_parent = rest.pop().and_then(|parents| parents.split_whitespace().nth(2));
+            let subject = rest.first().copied().unwrap_or("").to_string();
             let age_ms = query.now_ms as f64 - seconds * SECONDS_MS;
-            if age_ms.is_nan() || age_ms < query.min_age_ms {
-                return None;
-            }
-            let files: Vec<String> = stash_files(repo, reference, env, unread).into_iter().map(|f| format!("{}{f}", repo.prefix)).collect();
+            (!age_ms.is_nan() && age_ms >= query.min_age_ms).then_some((reference, subject, age_ms, tracked, third_parent))
+        })
+        .collect();
+    let commits: Vec<&str> = old_enough.iter().filter_map(|stash| stash.4).collect();
+    let untracked = untracked_in(repo, &commits, env, unread);
+    old_enough
+        .into_iter()
+        .filter_map(|(reference, subject, age_ms, tracked, third_parent)| {
+            let saved = untracked.iter().find(|(commit, _)| Some(commit.as_str()) == third_parent);
+            let files: Vec<String> = tracked.iter().chain(saved.into_iter().flat_map(|(_, files)| files)).map(|f| format!("{}{f}", repo.prefix)).collect();
             if !query.touches(&files) {
                 return None;
             }

@@ -194,6 +194,16 @@ pub fn held_files(env: &Env, scope: &str) -> Result<HashMap<String, (f64, u64)>,
     })
 }
 
+/// What tells one content of the database from another: the count, times and sizes of the files it has read. Equal
+/// stamps answer every query alike, so a value derived from a query is kept while the stamp holds.
+pub fn contents_stamp(env: &Env) -> Result<(i64, f64, f64), Unavailable> {
+    settle(env)?;
+    with(env, |db| {
+        let mut statement = db.prepare_cached("SELECT COUNT(*), TOTAL(mtime), TOTAL(size) FROM source_files")?;
+        statement.query_row([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    })
+}
+
 /// The `amends:` line of each decision of the project that has one, by the decision's id.
 pub fn amendments(env: &Env, scope: &str) -> Result<HashMap<String, String>, Unavailable> {
     ready(env, scope)?;

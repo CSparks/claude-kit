@@ -20,7 +20,7 @@ use regex::Regex;
 use crate::context::frameworks_dir;
 use crate::js::re;
 use crate::question_clause_grounding::decision_clauses;
-use crate::store_docs::decision_docs;
+use crate::store_docs::{decisions, Decisions};
 
 fn has_decisions(root: &str) -> bool {
     Path::new(&jspath::join(Style::native(), &[root, ".ai", "decisions"])).exists()
@@ -54,7 +54,7 @@ pub struct DecisionMiss {
     pub stems: Vec<String>,
 }
 
-fn central_stems(text: &str, held: &HashSet<&str>, rarity: &StemRarity) -> HashSet<String> {
+fn central_stems(text: &str, held: &HashSet<String>, rarity: &StemRarity) -> HashSet<String> {
     static WORD: LazyLock<Regex> = LazyLock::new(|| crate::js::regex(&format!("[a-z][a-z0-9]{{{},}}", GROUNDED_MIN_WORD - 1)));
     let lower = brief_text(text).to_lowercase();
     let mut counts: Vec<(String, usize)> = Vec::new();
@@ -71,26 +71,43 @@ fn central_stems(text: &str, held: &HashSet<&str>, rarity: &StemRarity) -> HashS
     weighed.into_iter().take(BRIEF_CENTRAL_STEMS).map(|(stem, _)| stem).collect()
 }
 
-struct Judged {
-    id: String,
+pub(crate) struct Judged {
+    pub id: String,
     title: String,
     stems: Stems,
-    title_stems: Stems,
+    pub title_stems: Stems,
+}
+
+/// A store's decisions as the brief matcher weighs them.
+pub(crate) struct Judging {
+    /// In the order of the documents they were made from.
+    pub docs: Vec<Judged>,
+    rarity: StemRarity,
+    held: HashSet<String>,
+}
+
+pub(crate) fn judging(decisions: &Decisions) -> &Judging {
+    decisions.judged.get_or_init(|| {
+        let docs: Vec<Judged> = decisions
+            .docs
+            .iter()
+            .map(|d| {
+                let stems = option_stems(&format!("{} {}", d.doc.title, decision_clauses(&d.doc.text).join(" ")));
+                Judged { id: d.doc.id.clone(), title: d.doc.title.clone(), stems, title_stems: option_stems(&d.doc.title) }
+            })
+            .collect();
+        let rarity = StemRarity::new(docs.iter().map(|d| &d.stems), GROUNDED_CLAUSE_RARE_SHARE, GROUNDED_CLAUSE_RARE_MIN_DF);
+        let held = docs.iter().flat_map(|d| d.stems.iter().cloned()).collect();
+        Judging { docs, rarity, held }
+    })
 }
 
 fn store_misses(source: &str, root: &str, env: &Env, text: &str, named: &HashSet<&str>) -> Result<Vec<DecisionMiss>, Unavailable> {
-    let docs: Vec<Judged> = decision_docs(env, root)?
-        .into_iter()
-        .map(|d| {
-            let stems = option_stems(&format!("{} {}", d.doc.title, decision_clauses(&d.doc.text).join(" ")));
-            let title_stems = option_stems(&d.doc.title);
-            Judged { id: d.doc.id, title: d.doc.title, stems, title_stems }
-        })
-        .collect();
-    let rarity = StemRarity::new(docs.iter().map(|d| &d.stems), GROUNDED_CLAUSE_RARE_SHARE, GROUNDED_CLAUSE_RARE_MIN_DF);
-    let held: HashSet<&str> = docs.iter().flat_map(|d| d.stems.iter().map(String::as_str)).collect();
-    let central = central_stems(text, &held, &rarity);
-    Ok(docs
+    let kept = decisions(env, root)?;
+    let judging = judging(&kept);
+    let central = central_stems(text, &judging.held, &judging.rarity);
+    Ok(judging
+        .docs
         .iter()
         .filter(|d| !named.contains(d.id.as_str()))
         .map(|d| DecisionMiss {

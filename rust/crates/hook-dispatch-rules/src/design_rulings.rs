@@ -16,9 +16,9 @@ use kit_store::questions::question_grounding::{folded_stems, option_stems, Stems
 use kit_store::questions::stem_rarity::StemRarity;
 use regex::Regex;
 
-use crate::brief_grounding::{brief_decision_misses, decision_store_roots};
+use crate::brief_grounding::{brief_decision_misses, decision_store_roots, judging};
 use crate::js::{collapse, head16, re};
-use crate::store_docs::decision_docs;
+use crate::store_docs::{decisions, Decisions};
 
 const NEWEST_RANKED: usize = 24;
 /// How many tell how rare a word is.
@@ -69,6 +69,20 @@ struct Ranked {
     own: f64,
 }
 
+/// A store's newest rulings as the ranking weighs them; `source` is the reader's to name.
+struct Listed {
+    id: String,
+    title: String,
+    words: String,
+    stems: Stems,
+    cites: HashSet<String>,
+}
+
+pub(crate) struct Listing {
+    newest: Vec<Listed>,
+    rarity: StemRarity,
+}
+
 fn number(id: &str) -> u64 {
     id.rsplit(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or(0)
 }
@@ -81,26 +95,40 @@ fn wanted(said: &str, before: &[String]) -> HashMap<String, f64> {
     wanted
 }
 
-fn ranked(source: &str, root: &str, env: &Env, wanted: &HashMap<String, f64>) -> Result<Vec<Ranked>, Unavailable> {
+fn listing(decisions: &Decisions) -> &Listing {
     static CITE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(ID_CITE_SRC).ok());
-    let mut docs = decision_docs(env, root)?;
-    docs.sort_by_key(|d| std::cmp::Reverse(number(&d.doc.id)));
-    docs.truncate(NEWEST_COUNTED);
-    let words: Vec<String> = docs.iter().map(|d| maintainer_words(&d.doc.text)).collect();
-    let summary = |text: &str| re!(r"(?m)^summary: (.*)$").captures(text).map_or(String::new(), |c| c[1].to_string());
-    let stems: Vec<Stems> = docs.iter().zip(&words).map(|(d, words)| folded_stems(&format!("{} {} {words}", d.doc.title, summary(&d.doc.text)))).collect();
-    let rarity = StemRarity::new(stems.iter(), GROUNDED_CLAUSE_RARE_SHARE, GROUNDED_CLAUSE_RARE_MIN_DF);
-    Ok(docs
-        .into_iter()
-        .zip(words)
-        .zip(&stems)
+    decisions.listing.get_or_init(|| {
+        let mut docs: Vec<_> = decisions.docs.iter().map(|d| &d.doc).collect();
+        docs.sort_by_key(|d| std::cmp::Reverse(number(&d.id)));
+        docs.truncate(NEWEST_COUNTED);
+        let summary = |text: &str| re!(r"(?m)^summary: (.*)$").captures(text).map_or(String::new(), |c| c[1].to_string());
+        let newest: Vec<Listed> = docs
+            .iter()
+            .map(|d| {
+                let words = maintainer_words(&d.text);
+                let stems = folded_stems(&format!("{} {} {words}", d.title, summary(&d.text)));
+                let cites = CITE.iter().flat_map(|c| c.find_iter(&d.text)).map(|m| m.as_str().to_string()).filter(|id| *id != d.id).collect();
+                Listed { id: d.id.clone(), title: d.title.clone(), words, stems, cites }
+            })
+            .collect();
+        let rarity = StemRarity::new(newest.iter().map(|d| &d.stems), GROUNDED_CLAUSE_RARE_SHARE, GROUNDED_CLAUSE_RARE_MIN_DF);
+        Listing { newest, rarity }
+    })
+}
+
+fn ranked(source: &str, root: &str, env: &Env, wanted: &HashMap<String, f64>) -> Result<Vec<Ranked>, Unavailable> {
+    let kept = decisions(env, root)?;
+    let listing = listing(&kept);
+    Ok(listing
+        .newest
+        .iter()
         .take(NEWEST_RANKED)
-        .map(|((d, words), stems)| {
-            let shared: f64 = stems.iter().filter_map(|stem| Some(wanted.get(stem)? * rarity.weight(stem))).sum();
+        .map(|d| {
+            let shared: f64 = d.stems.iter().filter_map(|stem| Some(wanted.get(stem)? * listing.rarity.weight(stem))).sum();
             Ranked {
-                cites: CITE.iter().flat_map(|c| c.find_iter(&d.doc.text)).map(|m| m.as_str().to_string()).filter(|id| *id != d.doc.id).collect(),
-                own: shared / (stems.len().max(1) as f64).sqrt(),
-                ruling: Ruling { id: d.doc.id, title: d.doc.title, source: source.to_string(), words },
+                cites: d.cites.clone(),
+                own: shared / (d.stems.len().max(1) as f64).sqrt(),
+                ruling: Ruling { id: d.id.clone(), title: d.title.clone(), source: source.to_string(), words: d.words.clone() },
             }
         })
         .collect())
@@ -141,9 +169,10 @@ pub fn design_rulings(root: &str, said: &str, before: &[String], env: &Env, kit_
     // The brief matcher weighs every word of every ruling: it is asked only where a title has the words it needs.
     let mut words = HashMap::new();
     for (_, store) in decision_store_roots(root, env, kit_root) {
-        let shared = |title: &str| option_stems(title).iter().filter(|stem| stems.contains(stem)).count();
-        let near = decision_docs(env, &store)?.into_iter().filter(|d| shared(&d.doc.title) >= BRIEF_TITLE_CENTRAL_MIN);
-        words.extend(near.map(|d| (d.doc.id, maintainer_words(&d.doc.text))));
+        let kept = decisions(env, &store)?;
+        let shared = |title: &Stems| title.iter().filter(|stem| stems.contains(stem)).count();
+        let near = kept.docs.iter().zip(&judging(&kept).docs).filter(|(_, judged)| shared(&judged.title_stems) >= BRIEF_TITLE_CENTRAL_MIN);
+        words.extend(near.map(|(d, _)| (d.doc.id.clone(), maintainer_words(&d.doc.text))));
     }
     if words.is_empty() {
         return Ok(Vec::new());
