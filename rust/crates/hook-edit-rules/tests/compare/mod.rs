@@ -44,7 +44,7 @@ fn seen(side: &Side, outcome: &Outcome) -> String {
     times.replace_all(&text, "TIME").replace("\\\\", "/").replace('\\', "/")
 }
 
-/// What the JavaScript ended the last event with, and the first way the port differs.
+/// What the JavaScript ended the last event with, and how the port differs: the first such line, then both whole.
 pub struct Compared {
     pub javascript: Outcome,
     pub differs: Option<String>,
@@ -69,8 +69,10 @@ pub fn both(check: &dyn Check, seed: impl Fn(&Side), events: &[&dyn Fn(&Side) ->
     };
     let (javascript, a) = run("js", true);
     let (_, b) = run("rs", false);
-    let line = a.lines().zip(b.lines()).find(|(x, y)| x != y).map(|(x, y)| format!("JavaScript: {x}\nRust:       {y}"));
-    let differs = line.or_else(|| (a != b).then(|| format!("one says more:\n{a}\n--- Rust\n{b}")));
+    let differs = (a != b).then(|| {
+        let line = a.lines().zip(b.lines()).find(|(x, y)| x != y).map_or_else(|| "one says more".to_string(), |(x, y)| format!("JavaScript: {x}\nRust:       {y}"));
+        format!("{line}\n=== JavaScript (status, stdout, stderr, files left)\n{a}\n=== Rust\n{b}")
+    });
     Compared { javascript, differs, wrote: a }
 }
 

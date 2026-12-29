@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
-use std::path::Path;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -52,6 +52,20 @@ pub fn js_hook(name: &str) -> String {
     if Path::new(&retired).exists() { retired } else { at("hooks") }
 }
 
+/// Makes a fixture folder nobody has used: a process id comes round again, and a folder its earlier holder could not
+/// remove still holds that run's state.
+fn unused_folder(way: &str) -> PathBuf {
+    loop {
+        let name = format!("kit-parity-{way}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let made = std::env::temp_dir().join(name);
+        match fs::create_dir(&made) {
+            Ok(()) => return made,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => panic!("fixture folder {}: {error}", made.display()),
+        }
+    }
+}
+
 pub struct Side {
     pub dir: String,
     pub repo: String,
@@ -62,9 +76,7 @@ pub struct Side {
 impl Side {
     /// Folders of the two ways have names of one length, so a file recording another's size records the same one.
     pub fn new(way: &str) -> Side {
-        let name = format!("kit-parity-{way}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        let made = std::env::temp_dir().join(name);
-        fs::create_dir_all(&made).expect("fixture folder");
+        let made = unused_folder(way);
         let dir = jspath::realpath(made.to_str().expect("unicode temp path")).expect("real path");
         let at = |relative: &str| jspath::join(Style::native(), &[&dir, relative]);
         for folder in FOLDERS {

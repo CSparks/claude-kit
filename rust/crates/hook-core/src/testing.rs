@@ -125,9 +125,15 @@ pub struct TempDir(PathBuf);
 impl TempDir {
     pub fn new(label: &str) -> TempDir {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("kit-{label}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        std::fs::create_dir_all(&dir).expect("the temp folder is writable");
-        TempDir(dir)
+        // A process id comes round again, and its earlier holder may have left its folder: only a new one is taken.
+        loop {
+            let dir = std::env::temp_dir().join(format!("kit-{label}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return TempDir(dir),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("temp folder {}: {error}", dir.display()),
+            }
+        }
     }
 
     pub fn path(&self, below: &str) -> String {

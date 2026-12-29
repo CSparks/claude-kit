@@ -34,6 +34,8 @@ Published 358c9c55; the hook service answers. Tried live as a subagent: the plai
 
 c0a76086 closes two holes found in review of 5ee15624: a done flag held in a variable or piped into a shell passed unrecorded, and a subagent could write a record through the new exports. Release gate parity 10, done test 19. Published; the live subagent call released a scratch file.
 
+Coordinator accepted the remaining point, no decision from Chris needed: a waiting record can only release what its writer asked to release, so nobody else loses a claim.
+
 ## History
 - [2026-12-29 13:30] (created) bug — claims done: a subagent in auto mode cannot release its own file.
 - [2026-12-29 13:44] (landed) 5ee15624 Leave a plain `claims --done` as written and record its caller (implements KIT-T2567)
@@ -41,3 +43,4 @@ c0a76086 closes two holes found in review of 5ee15624: a done flag held in a var
 - [2026-12-29 13:44] (landed) 358c9c55 Record the tests of the plain done call (implements KIT-T2567)
 - [2026-12-29 13:46] (landed) c66e343d Note the live check of the plain done call (implements KIT-T2567)
 - [2026-12-29 13:54] (landed) c0a76086 Judge every spelling of the done flag, and refuse a subagent the record functions (implements KIT-T2567)
+- [2026-12-29 13:56] (landed) d0730c46 File the flaky port test and note the two closures (implements KIT-T2567)

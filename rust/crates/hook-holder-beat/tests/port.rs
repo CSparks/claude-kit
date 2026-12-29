@@ -27,8 +27,10 @@ fn a_passing_edit_beats_and_claims_as_the_hook_does() {
     let store = |side: &Side| edit(side, "parity", "", ".ai/notes.md");
     for (event, beats) in [(&mine as &dyn Fn(&Side) -> Value, true), (&store, false)] {
         let compared = both(CHECK, seed, &[event]);
-        assert_eq!(compared.differs, None);
-        assert_eq!(compared.javascript.status, 0);
+        if let Some(differs) = &compared.differs {
+            panic!("{differs}");
+        }
+        assert_eq!(compared.javascript.status, 0, "{}", compared.javascript.stderr);
         assert_eq!(compared.wrote.contains("a.js"), beats, "the hold and the claim are compared: {}", compared.wrote);
     }
 }
