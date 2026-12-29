@@ -8,7 +8,7 @@ milestone:
 labels: [kit-bug]
 links: []
 files: []
-supersedes:
+supersedes: KIT-T2572
 superseded_by:
 created: 2026-12-26T00:10:59Z
 updated: 2026-12-29T02:41:24Z
@@ -46,6 +46,8 @@ turn_state.rs is committed (1cd7c5eb) and published; nothing of agent a5fc3d6bb0
 Cause (session bd9db1e2, about 12 agents, CPU 44-70): an edit beside a live build asks whether any module reaches the file, and asked it twice; each ask read all 741 Rust files of the crate (43-53 ms). Passing edits of the not-yet-declared halves of a module split ran 125-155 ms against a 100 ms budget. Fix: hook-file-rules unreachable_source keeps each file's text and declarations while its stamp holds, the stamp taken from the folder listing; kit-base FileMemo::try_get_at. Live crate after: 6-9 ms an ask (first ask 40-60 ms). Test hook-holder-beat unreached_budget: 410 ms before, passes after; it also checks that a declaration written since holds the edit. Also: compare_pure was red before this change (its marker row omitted file and hash, added to the marker in KIT-T2466); fixed. Not confirmed live yet. Left: refused edits ran 144-467 ms in 9 rows, to be re-read on the new runtime; a first look on a cold machine still reads the whole crate (one probe 500 ms under virus scan).
 
 Live on 16994307, 2026-12-29 02:09-02:38Z: holder-beat 315 edits and writes, median 44-45 ms, 7 over (2 percent, was 54 of 786, 7 percent); the excess condition (half of runs over) no longer holds. Left: a refusal after the full 240 s wait is still flagged over by about 0.1 s of judging. Test hook-holder-beat unreached_budget, commit 16994307.
+
+From KIT-T2572 (superseded by this): fixed in 5d97717c. Slow and program-starting holder-beat runs are claim refusals (2 git calls, 150-500 ms). The message hold was not firing on an immediate refusal because the transcript does not yet hold the call; now judged by the newest api-request entry, finished marks deleted, an uncommitted verdict kept while HEAD and file stand. A first refusal of a file still starts 2 programs. Live since 10:31 local: marks folder 21 -> 1, no immediate refusal with follow-ups seen yet (84 runs, 1 with programs). Cause of the slower passed runs (holder-beat/pre-write median ratio 2.1 -> 3.2 over the morning) is open. A main-thread message with no api-request entry before it may be held with the previous one (over-refusal only).
 
 ## History
 - [2026-12-26 00:11] (created) bug — hook holder-beat in excess on PreToolUse (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
