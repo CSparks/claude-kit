@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use hook_file_rules::broken_crates::{errors, mark_broken, package_crates, Failure, Markers, Writers};
 use hook_file_rules::crate_checks::error_files;
+use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::jspath::{self, Style};
 use kit_base::paths;
 use kit_broker::slots::admitted_edit::marks_in;
@@ -50,8 +51,9 @@ fn breaks_dir(at: Place) -> String {
     jspath::join(Style::native(), &[&slot_dir(at.env), DIR])
 }
 
-/// Notes the failed compile of `scope` that said `output`.
-pub fn note(scope: &[String], flags: &[String], writer: &str, output: &str, now_ms: i64, at: Place) {
+/// Notes the failed compile of `scope` that started at `began_ms` and said `output`. The record is dated from that start,
+/// since a shell or git may write a source while cargo reads.
+pub fn note(scope: &[String], flags: &[String], writer: &str, output: &str, began_ms: i64, now_ms: i64, at: Place) {
     let files = error_files(output, at.cwd);
     if files.is_empty() {
         return;
@@ -75,7 +77,7 @@ pub fn note(scope: &[String], flags: &[String], writer: &str, output: &str, now_
         return;
     }
     let name = format!("{}.json", hash_of([libraries.join("|"), flags.join("|")].join("|").as_bytes()));
-    let record = json!({ "crates": libraries, "flags": flags, "scope": scope, "at": now_ms, "errors": said });
+    let record = json!({ "crates": libraries, "flags": flags, "scope": scope, "at": began_ms, "errors": said });
     let dir = breaks_dir(at);
     // Without the record a later build compiles and fails by itself.
     let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(jspath::join(Style::native(), &[&dir, &name]), record.to_string()));
@@ -90,11 +92,13 @@ fn newer(path: &Path, since_ms: i64) -> bool {
     at.is_some_and(|at| at.as_millis() as i64 > since_ms)
 }
 
-/// Whether a source, a manifest or a lock file that the failed compile read has been written since.
+/// Whether a source some module reaches, a manifest or a lock file has been written since. A write that keeps the file's
+/// old time is not seen.
 fn changed(scope: &[String], crates: &[String], since_ms: i64) -> bool {
     let sources = scope.iter().filter(|entry| !entry.starts_with('!')).map(Path::new);
     let manifests = crates.iter().flat_map(|dir| Path::new(dir).ancestors()).flat_map(|dir| [dir.join("Cargo.toml"), dir.join("Cargo.lock")]);
-    sources.into_iter().any(|path| if path.is_file() { newer(path, since_ms) } else { written_since(path, since_ms) })
+    let read = |file: &Path| !is_unreachable_source(&file.to_string_lossy());
+    sources.into_iter().any(|path| if path.is_file() { newer(path, since_ms) } else { written_since(path, since_ms, &read) })
         || manifests.into_iter().any(|file| newer(&file, since_ms))
 }
 

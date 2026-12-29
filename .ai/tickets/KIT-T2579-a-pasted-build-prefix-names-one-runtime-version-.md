@@ -2,7 +2,7 @@
 id: KIT-T2579
 title: A pasted build prefix names one runtime version folder, so writers miss a published runner fix (2026-12-29, KIT-T2577 live for nobody who…
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-29T17:31:02Z
-updated: 2026-12-29T17:31:02Z
+updated: 2026-12-29T17:57:51Z
 ---
 
 ## Description
@@ -27,5 +27,10 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Rust printers (hook-orient, build-wrap, subagent guide, write-hold) name claude-kit-runtime/current (790cbd31, published); shim_path 5, port 3, subagent guide 9 passed. The .mjs printers still name their own folder. Build log: each build records one version folder and builds after each publish took the new one, one build of 790cbd31 ran across the 991ff888 publish. No printed line seen live yet.
+
 ## History
 - [2026-12-29 17:31] (created) bug — A pasted build prefix names one runtime version folder, so writers miss a published runner fix (2026-12-29, KIT-T2577 live for nobody who…
+- [2026-12-29 17:31] (landed) 790cbd31 Name the build shims through the runtime's current link (implements KIT-T2579)
+- [2026-12-29 17:57] (status) todo → review

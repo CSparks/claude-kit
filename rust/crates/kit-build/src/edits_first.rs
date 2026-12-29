@@ -80,21 +80,21 @@ fn modified_ms(path: &Path) -> Option<i64> {
 }
 
 /// Whether a source or manifest under `dir` was written after `since_ms`, however it was written.
-pub(crate) fn written_since(dir: &Path, since_ms: i64) -> bool {
+pub(crate) fn written_since(dir: &Path, since_ms: i64, counts: &dyn Fn(&Path) -> bool) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else { return false };
     entries.flatten().any(|entry| {
         let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
         if path.is_dir() {
-            name != "target" && !name.starts_with('.') && written_since(&path, since_ms)
+            name != "target" && !name.starts_with('.') && written_since(&path, since_ms, counts)
         } else {
-            (name.ends_with(".rs") || name == "Cargo.toml") && modified_ms(&path).is_some_and(|at| at > since_ms)
+            (name.ends_with(".rs") || name == "Cargo.toml") && modified_ms(&path).is_some_and(|at| at > since_ms) && counts(&path)
         }
     })
 }
 
 fn is_fixed(mark: &Marker, failed_ms: i64) -> bool {
     let changed = !mark.hash.is_empty() && std::fs::read(&mark.file).map_or(true, |bytes| hash_of(&bytes) != mark.hash);
-    changed || written_since(Path::new(&mark.crate_dir), failed_ms)
+    changed || written_since(Path::new(&mark.crate_dir), failed_ms, &|_| true)
 }
 
 fn is_held(edit: &Value, now_ms: i64, at: Place) -> io::Result<bool> {

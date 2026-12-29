@@ -272,7 +272,8 @@ impl Granted<'_> {
         // Noted while the sources are still closed, so the files marked are those that failed.
         if self.seen.passed.is_none() && matches!(&end, End::Exited(status) if !status.success()) {
             let at = self.machine.place();
-            known_break::note(self.scope, &known_break::flags_of(args, at), self.writer, &self.seen.errors, now_ms(), at);
+            let (flags, now) = (known_break::flags_of(args, at), now_ms());
+            known_break::note(self.scope, &flags, self.writer, &self.seen.errors, self.seen.compile_start.unwrap_or(now), now, at);
         }
         if let Some(round) = &mut self.round {
             round.end();
