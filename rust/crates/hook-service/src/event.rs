@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use hook_core::outcome::REFUSED;
-use hook_core::run::NotAnswered;
+use hook_core::run::{NotAnswered, Part};
 use hook_core::{Call, Event, Outcome, Payload, Runner};
 use kit_base::jspath::{self, Style};
 use kit_base::{stdin, Clock, Env};
@@ -12,6 +12,7 @@ use kit_shell::shell_segments::shell_of_tool;
 use serde_json::{json, Map, Value};
 
 use crate::ahead::Ahead;
+use crate::later::Later;
 use crate::meter::Meter;
 use crate::session_env::session_env;
 
@@ -38,6 +39,7 @@ pub struct Host {
     pub kit_root: String,
     pub meter: Meter,
     pub ahead: Ahead,
+    pub later: Later,
 }
 
 /// The directory a shell command acts in, "" for any other call (`useCommandDirectory` of hooks/lib/stdin.mjs).
@@ -77,20 +79,44 @@ fn unread(event: Event, why: &str) -> Outcome {
     Outcome { status: REFUSED, stderr, ..Outcome::default() }
 }
 
+/// The reply, with the event's bookkeeping done before it is given.
 pub fn answer(host: &Host, event_name: &str, body: &str) -> Reply {
+    respond(host, event_name, body, false, Reply::clone)
+}
+
+/// Gives the reply to `send`, then does what of the event runs after it.
+pub fn answer_then<R>(host: &Host, event_name: &str, body: &str, send: impl FnOnce(&Reply) -> R) -> R {
+    respond(host, event_name, body, true, send)
+}
+
+fn respond<R>(host: &Host, event_name: &str, body: &str, defers: bool, send: impl FnOnce(&Reply) -> R) -> R {
     let Some(event) = Event::parse(event_name) else {
-        return Reply::new(404, json!({ "error": "no such event" }));
+        return send(&Reply::new(404, json!({ "error": "no such event" })));
     };
     let call = match read_call(host, event, body) {
         Ok(call) => call,
-        Err(why) => return Reply::of(unread(event, &why)),
+        Err(why) => return send(&Reply::of(unread(event, &why))),
     };
-    let answered = host.runner.answer(&call);
+    let said = host.later.settle(call.payload.session_id());
+    let after = defers && host.runner.has_after_answer(&call);
+    let answered = host.runner.answer_part(&call, if after { Part::Now } else { Part::Whole });
     // After the event, so a reading it starts does not compete with its checks.
     host.ahead.saw(&call);
-    match answered {
-        Ok(answered) => Reply::of(host.meter.note(&call, answered)),
+    let reply = match answered {
+        Ok(answered) => {
+            let mut outcome = host.meter.note(&call, answered);
+            outcome.stderr.push_str(&said);
+            Reply::of(outcome)
+        }
         Err(NotAnswered::Unported(hooks)) => Reply::new(409, json!({ "unported": hooks })),
         Err(NotAnswered::Broken) => Reply::new(500, json!({ "error": "the hook core failed" })),
+    };
+    let claim = after.then(|| host.later.claim(call.payload.session_id()));
+    let sent = send(&reply);
+    if let Some(claim) = claim {
+        if let Ok(answered) = host.runner.answer_part(&call, Part::After) {
+            claim.say(&host.meter.note(&call, answered).stderr);
+        }
     }
+    sent
 }

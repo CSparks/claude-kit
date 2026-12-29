@@ -53,6 +53,11 @@ impl Check for AgentRoster {
         "roster"
     }
 
+    /// A stop's row, holds and notes reach no agent, and reading the transcript for them is what takes long.
+    fn after_answer(&self, event: Event) -> bool {
+        event == Event::SubagentStop
+    }
+
     fn run(&self, call: &Call) -> Verdict {
         if !call.adopted() {
             return Ok(Answer::pass());

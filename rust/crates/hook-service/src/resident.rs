@@ -51,7 +51,7 @@ impl Service<'_> {
         let port = listener.local_addr()?.port();
         let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root: root.clone() };
         let ahead = Ahead::on(place.dir(), &root, env);
-        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter: Meter::new(place.times()), ahead };
+        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter: Meter::new(place.times()), ahead, later: Default::default() };
         let server = Server::new(host, lease.token.clone(), port);
         let accepting = Arc::clone(&server);
         thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(listener))?;

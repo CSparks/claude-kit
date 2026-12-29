@@ -71,6 +71,14 @@ pub struct Answered {
 /// An event that took this long tells which programs it started.
 const SLOW_EVENT_MS: f64 = 1000.0;
 
+/// Which of an event's checks run: all, those the harness waits for, or the bookkeeping behind the answer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Whole,
+    Now,
+    After,
+}
+
 struct Ran {
     row: Row,
     run: Run,
@@ -163,8 +171,18 @@ impl Runner {
         ended
     }
 
+    /// Whether a part of this event is bookkeeping that runs after the answer.
+    pub fn has_after_answer(&self, call: &Call) -> bool {
+        self.lanes(call).iter().any(|lane| lane.checks[0].after_answer(call.event()))
+    }
+
     /// The event's answer. With an error nothing judged the event: the caller has the JavaScript hooks answer it.
     pub fn answer(&self, call: &Call) -> Result<Answered, NotAnswered> {
+        self.answer_part(call, Part::Whole)
+    }
+
+    /// One part of the event's checks; [`Part::Now`] and then [`Part::After`] together are the whole.
+    pub fn answer_part(&self, call: &Call, part: Part) -> Result<Answered, NotAnswered> {
         let started = Instant::now();
         let unported = self.unported(call.event(), subject_of(call));
         if !unported.is_empty() {
@@ -177,8 +195,16 @@ impl Runner {
         call.env = call.env.for_event();
         // A git ended with the session holds no index lock.
         call.env.set("GIT_OPTIONAL_LOCKS", "0");
-        let lanes = self.lanes(&call);
-        heartbeat::record(&call.env, &call.payload, lanes.iter().flat_map(|lane| &lane.checks).map(|check| check.name()));
+        let mut lanes = self.lanes(&call);
+        if part != Part::After {
+            heartbeat::record(&call.env, &call.payload, lanes.iter().flat_map(|lane| &lane.checks).map(|check| check.name()));
+        }
+        // Check by check: a rider of a deferred check may hold the stop, so it stays with the answer.
+        if part != Part::Whole {
+            let event = call.event();
+            lanes.iter_mut().for_each(|lane| lane.checks.retain(|check| check.after_answer(event) == (part == Part::After)));
+            lanes.retain(|lane| !lane.checks.is_empty());
+        }
 
         let all = || self.run_lanes(lanes.iter(), &call);
         let ended = panic::catch_unwind(AssertUnwindSafe(all)).map_err(|_| NotAnswered::Broken)?;
@@ -186,8 +212,11 @@ impl Runner {
         let failures = ran.iter_mut().flat_map(|one| std::mem::take(&mut one.failures)).collect();
         record_refusals(&mut ran, &call);
         let (mut rows, mut runs): (Vec<Row>, Vec<Run>) = ran.into_iter().map(|one| (one.row, one.run)).unzip();
-        rows.extend(told_of_old_rows(&call));
-        rows.extend(told_since_the_start(&call));
+        // Notices said once are left to the part whose answer is read.
+        if part != Part::After {
+            rows.extend(told_of_old_rows(&call));
+            rows.extend(told_since_the_start(&call));
+        }
         let outcome = under_auto(&call.payload, call.event(), merge(call.event(), &rows, call.payload.tool_input()));
         if outcome.status == REFUSED {
             let until = Instant::now() + SETTLE_TIME;
@@ -204,7 +233,9 @@ impl Runner {
                 runs.push(of_event(SHARED_FACTS, 0.0, call.env.shared_starts()));
             }
             let starts = runs.iter().map(|run| run.starts).sum();
-            runs.push(of_event(WHOLE_EVENT, ms_since(started), starts));
+            if part != Part::After {
+                runs.push(of_event(WHOLE_EVENT, ms_since(started), starts));
+            }
         }
         let programs = if ms_since(started) >= SLOW_EVENT_MS { call.env.programs() } else { Vec::new() };
         Ok(Answered { outcome, runs, failures, programs, parts: call.env.parts() })

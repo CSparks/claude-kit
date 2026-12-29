@@ -122,21 +122,24 @@ impl Server {
     fn serve(&self, stream: TcpStream, deadline: Instant, unproved: Counted) -> io::Result<()> {
         let mut connection = Connection::new(stream, deadline);
         let head = connection.head()?;
-        let reply = match self.admit(&head) {
-            Err(refused) => return connection.refuse(refused.status, &refused.body.to_string()),
-            Ok(Asked::Health) => self.health(),
+        // The connection goes with the reply: its end is the end of the answer for the client.
+        let send = |mut connection: Connection, reply: &Reply| {
+            connection.reply(reply.status, &proved(&self.token, head.header(NONCE_HEADER), &jstext::to_json(&reply.body)))
+        };
+        match self.admit(&head) {
+            Err(refused) => connection.refuse(refused.status, &refused.body.to_string()),
+            Ok(Asked::Health) => send(connection, &self.health()),
             Ok(Asked::Stop(call)) => {
                 note_stopped(call);
-                Reply::new(200, json!({}))
+                send(connection, &Reply::new(200, json!({})))
             }
             Ok(Asked::Event(event)) => {
                 drop(unproved);
                 let body = connection.body(&head)?;
                 *self.last_request.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
-                event::answer(&self.host, event, &body)
+                event::answer_then(&self.host, event, &body, |reply| send(connection, reply))
             }
-        };
-        connection.reply(reply.status, &proved(&self.token, head.header(NONCE_HEADER), &jstext::to_json(&reply.body)))
+        }
     }
 
     /// Serves until the process ends.

@@ -5,6 +5,7 @@ use kit_store::hook_limits::fails_closed;
 use crate::answer::Answer;
 use crate::budget::Budget;
 use crate::call::Call;
+use crate::payload::Event;
 
 /// Any error. `?` turns one into it, and `"text".into()` makes one from words.
 pub type CheckError = Box<dyn std::error::Error + Send + Sync>;
@@ -43,6 +44,12 @@ pub trait Check: Send + Sync {
     /// this gives no answer either. Any other lets the call pass and records what it left unjudged.
     fn at_limit(&self, _call: &Call) -> Answer {
         unsettled(self.name(), self.check_id())
+    }
+
+    /// Whether what `run` does on `event` is bookkeeping whose answer no agent reads: the service then answers the event
+    /// first, runs it after, and holds the session's next event until it is done.
+    fn after_answer(&self, _event: Event) -> bool {
+        false
     }
 
     /// Some check of this event refused the call, so it never ran: forget what `run` kept for after it.
