@@ -2,6 +2,7 @@
 
 use hook_core::testing::TestCall;
 use hook_crate_check::CHECK;
+use hook_file_rules::broken_crates::{culprit_text, Markers};
 use hook_parity::{Pair, Side};
 use kit_store::checkout_holder::{holders_dir, Beat, Claim, Holders};
 use serde_json::{json, Value};
@@ -88,6 +89,46 @@ fn a_check_that_failed_only_in_another_writers_files_lets_its_writer_stop() {
     assert_eq!(told_at_stop("a2", BROKEN), "");
     let own = told_at_stop("a1", BROKEN);
     assert!(own.contains("your last cargo check of it FAILED"), "{own}");
+}
+
+/// Writer `a1` and `a2` edit a file each after `a3`'s passing check, and `a2`'s check then fails in its own file.
+#[test]
+fn a_break_two_writers_edits_cross_is_put_on_neither() {
+    let pair = game();
+    let side = &pair.sides[1];
+    let call = |agent: &str, command: &str, said: &str| {
+        let payload = json!({ "hook_event_name": "PostToolUse", "session_id": "s", "cwd": side.repo, "tool_name": "Bash", "agent_id": agent, "tool_input": { "command": command }, "tool_response": { "stdout": said, "stderr": "" } });
+        let mut call = TestCall::new(payload).cwd(&side.repo).build();
+        call.env = side.env.for_event();
+        call
+    };
+    let passed = call("a3", "cargo check", "    Finished dev profile\n");
+    CHECK.run(&passed).expect("the pass runs");
+    for (agent, file) in [("a1", "src/one.rs"), ("a2", "src/two.rs")] {
+        side.write(&format!("repo/{file}"), "pub fn b() {}\n");
+        let edit = json!({ "w": format!("s|{agent}"), "p": file, "ts": passed.clock.now_ms + 1, "c": true });
+        turns_of(&passed).append_record(&side.repo, "toolwrites", &edit);
+    }
+    let broken = "error[E0425]: cannot find value `x`\n --> src/two.rs:1:1\nerror: could not compile `one` (lib) due to 1 previous error\n";
+    let mut failing = call("a2", "cargo check", broken);
+    failing.clock.now_ms += 2;
+    let answered = CHECK.run(&failing).expect("the failure runs");
+    let said = format!("{answered:?}");
+    assert!(!said.contains("not your edit"), "{said}");
+    let markers = Markers::of(&passed.env);
+    let now = failing.clock.now_ms;
+    for writer in ["s|a1", "s|a2"] {
+        let mine = markers.broken_for(writer, now);
+        assert_eq!(mine.first().map(|m| m.candidates.clone()), Some(vec!["s|a1".to_string(), "s|a2".to_string()]), "{writer}");
+        assert!(culprit_text(&mine, now).contains("cannot be told"));
+    }
+    let stop = call("a1", "ls", "");
+    let stopped = json!({ "hook_event_name": "SubagentStop", "session_id": "s", "cwd": side.repo, "agent_id": "a1" });
+    let mut stopped = TestCall::new(stopped).cwd(&side.repo).build();
+    stopped.env = stop.env.clone();
+    let told = CHECK.run(&stopped).expect("the stop runs").refusal.unwrap_or_default();
+    assert!(told.contains("cannot be told"), "{told}");
+    assert!(markers.broken_for("s|a1", now).is_empty(), "told once");
 }
 
 #[test]

@@ -43,13 +43,14 @@ fn confirmed(entry: &Value) -> bool {
     entry["c"].as_bool() == Some(true) || entry["c"].as_i64().is_some_and(|c| c != 0)
 }
 
-/// Whether the failure is of libraries alone: every failed target cargo names, and every failing file of the crate. Only
-/// then does a passing check, whatever targets it built, prove the failed code compiled.
-fn library_only(failure: &Failure, crate_dir: &str) -> bool {
+/// Whether a passing check, whatever targets it built, proved the failed code compiled: cargo names the library among
+/// the failed targets, or names no target and every failing file of the crate is the library's.
+fn library_broke(failure: &Failure, crate_dir: &str) -> bool {
     let target = lazy!(r"could not compile `[^`]+` \(([^)]*)\)");
     let under_src = format!("{}/src/", lower(crate_dir));
-    target.captures_iter(failure.output).all(|c| &c[1] == "lib")
-        && failure.files.iter().filter(|f| lower(&crate_dir_of(f)) == lower(crate_dir)).all(|f| lower(f).starts_with(&under_src))
+    let targets: Vec<_> = target.captures_iter(failure.output).map(|c| c[1].to_string()).collect();
+    let of_crate = failure.files.iter().filter(|f| lower(&crate_dir_of(f)) == lower(crate_dir));
+    targets.iter().any(|t| t == "lib") || targets.is_empty() && of_crate.into_iter().all(|f| lower(f).starts_with(&under_src))
 }
 
 /// Whether an edit of `rel` can break a build of the checked folders.
@@ -60,25 +61,29 @@ fn compiles(rel: &str, lib_only: bool) -> bool {
     (in_src || path.ends_with(".rs") || path.ends_with("/cargo.toml")) && !(lib_only && beside)
 }
 
-/// The writers whose edits can have broken `crate_dir`: those recorded since it last compiled, or, with no such pass on
-/// record, those holding uncommitted edits.
-fn breakers(by: &Writers, failure: &Failure, tree: &str, crate_dir: &str) -> Vec<String> {
-    let lib_only = library_only(failure, crate_dir);
-    let since = lib_only.then(|| last_compiled(&read_checks(by.turns, tree, by.env), crate_dir)).flatten();
+/// The writers whose edits can have broken `crate_dir`, and whether a lone one of them certainly did. They are those
+/// recorded since it last compiled, or, with no such pass on record, those holding uncommitted edits. A pass proves
+/// nothing of tests and examples, so a failure of theirs alone also counts who holds the failing files.
+fn breakers(by: &Writers, failure: &Failure, tree: &str, crate_dir: &str) -> (Vec<String>, bool) {
+    let library = library_broke(failure, crate_dir);
+    let since = last_compiled(&read_checks(by.turns, tree, by.env), crate_dir);
     let scope: Vec<&str> = failure.scope.iter().map(String::as_str).chain([crate_dir]).collect();
-    let mut found = BTreeSet::new();
-    let mut only_sent = BTreeSet::new();
+    let failing: Vec<String> = failure.files.iter().map(|f| lower(f)).collect();
+    let (mut found, mut only_sent, mut authors) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for checkout in failure.trees {
-        let dirty = if since.is_none() { uncommitted_files(checkout, by.env) } else { None };
+        let dirty = if since.is_none() || !library { uncommitted_files(checkout, by.env) } else { None };
         let mut on_disk: HashMap<String, String> = HashMap::new();
         for entry in by.turns.read_records(checkout, "toolwrites") {
             let (Some(writer), Some(path)) = (entry["w"].as_str().filter(|w| !w.is_empty()), entry["p"].as_str()) else {
                 continue;
             };
             let at = entry["ts"].as_f64().unwrap_or(0.0) as i64;
-            let in_time = since.is_none_or(|pass| at > pass && at <= failure.now_ms);
+            let file = join(Style::native(), &[checkout, path]);
+            let recent = since.is_none_or(|pass| at > pass && at <= failure.now_ms);
+            let author = !library && failing.contains(&lower(&file));
             let held = dirty.as_ref().is_none_or(|d| d.contains(&lower(path)));
-            if !in_time || !held || !compiles(&slashed(path), lib_only) || !in_scope(&join(Style::native(), &[checkout, path]), &scope) {
+            let counted = (recent && (since.is_some() || held) || author && held) && compiles(&slashed(path), library);
+            if !counted || !(author || in_scope(&file, &scope)) {
                 continue;
             }
             // An edit sent and never confirmed counts only when its bytes are the file's: a refused one changed nothing.
@@ -86,6 +91,9 @@ fn breakers(by: &Writers, failure: &Failure, tree: &str, crate_dir: &str) -> Vec
                 || entry["h"].as_str().is_some_and(|hash| on_disk.entry(path.to_string()).or_insert_with(|| content_hash_of(checkout, path)) == hash);
             if landed {
                 found.insert(writer.to_string());
+                if author {
+                    authors.insert(writer.to_string());
+                }
             } else if since.is_none() {
                 only_sent.insert(writer.to_string());
             }
@@ -93,7 +101,8 @@ fn breakers(by: &Writers, failure: &Failure, tree: &str, crate_dir: &str) -> Vec
     }
     // With no pass to date the break from and no edit known to have landed, the edits sent are all there is to go by.
     let found = if found.is_empty() { only_sent } else { found };
-    found.into_iter().collect()
+    let sure = library || since.is_none() || found.iter().all(|w| authors.contains(w));
+    (found.into_iter().collect(), sure)
 }
 
 fn label_of(by: &Writers, tree: &str, writer: &str, now_ms: i64) -> String {
@@ -105,9 +114,10 @@ fn label_of(by: &Writers, tree: &str, writer: &str, now_ms: i64) -> String {
         .map_or_else(String::new, |c| text(c, "label"))
 }
 
-/// An error line without the line and column of its site, which other edits shift.
+/// An error line without the line and column of its site, which other edits shift: at its end, or leading it in the
+/// short format.
 fn what_and_where(error: &str) -> String {
-    lazy!(r":[0-9]+:[0-9]+\)$").replace(error, ")").into_owned()
+    lazy!(r":[0-9]+:[0-9]+(\)$|: )").replace_all(error, "$1").into_owned()
 }
 
 /// Who the marker names. An error the crate already showed keeps the names of the failure that found it: whoever edits a
@@ -119,10 +129,10 @@ fn attributed(by: &Writers, failure: &Failure, tree: &str, crate_dir: &str, befo
     if let Some(known) = known.filter(|m| error.is_empty() || std::iter::once(&m.error).chain(&m.others).any(|e| what_and_where(e) == now)) {
         return kept(known);
     }
-    let mut found = breakers(by, failure, tree, crate_dir);
+    let (mut found, sure) = breakers(by, failure, tree, crate_dir);
     match found.len() {
         0 => known.map_or_else(Default::default, kept),
-        1 => (found.remove(0), Vec::new()),
+        1 if sure => (found.remove(0), Vec::new()),
         _ => (String::new(), found),
     }
 }

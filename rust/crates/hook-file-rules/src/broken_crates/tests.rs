@@ -138,12 +138,10 @@ fn a_pass_nothing_proves_does_not_narrow_who_broke_it() {
     assert_eq!(failed_in(&f, &tree, "two.rs").candidates.len(), 2);
 }
 
-#[test]
-fn a_pass_of_the_library_does_not_date_a_break_of_its_tests() {
-    let (f, tree) = crossing(&[("s|a", "one.rs", 5), ("s|b", "two.rs", 30)]);
-    let files = [resolve(Style::native(), &f.temp.path("tree/a/src/two.rs"), &[])];
-    let output = "error[E0425]: cannot find value `x`\n --> src/two.rs:1:1\nerror: could not compile `a` (lib test) due to 1 previous error\n";
-    let trees = [tree.clone()];
+/// The marker of `output`, whose failing file is `file` of the crate `a`.
+fn marked(f: &Fixture, tree: &str, file: &str, output: &str) -> Marker {
+    let files = [resolve(Style::native(), &f.temp.path(&format!("tree/a/{file}")), &[])];
+    let trees = [tree.to_string()];
     let failure = Failure {
         output,
         files: &files,
@@ -151,11 +149,36 @@ fn a_pass_of_the_library_does_not_date_a_break_of_its_tests() {
         scope: &[],
         checker: None,
         trees: &trees,
-        tree_of: &|_| tree.clone(),
+        tree_of: &|_| tree.to_string(),
         now_ms: TEST_NOW_MS,
     };
-    let written = mark_broken(&f.markers, &failure, &Writers { turns: &f.turns, holders: &f.holders, env: &f.env });
-    assert_eq!(written[0].candidates, ["s|a".to_string(), "s|b".to_string()]);
+    mark_broken(&f.markers, &failure, &Writers { turns: &f.turns, holders: &f.holders, env: &f.env }).remove(0)
+}
+
+#[test]
+fn a_library_broken_under_a_test_build_is_dated_by_the_last_pass() {
+    let (f, tree) = crossing(&[("s|a", "one.rs", 5), ("s|b", "two.rs", 30)]);
+    let output = "src/two.rs:1:1: error[E0425]: cannot find value `x`\nerror: could not compile `a` (lib test) due to 1 previous error\nerror: could not compile `a` (lib) due to 1 previous error\n";
+    assert_eq!(marked(&f, &tree, "src/two.rs", output).writer, "s|b");
+}
+
+#[test]
+fn a_pass_does_not_prove_who_broke_a_test_alone() {
+    let (f, tree) = crossing(&[("s|b", "two.rs", 30)]);
+    f.temp.write("tree/a/tests/live.rs", "t");
+    f.turns.append_record(&tree, "toolwrites", &json!({ "w": "s|a", "p": "a/tests/live.rs", "ts": 5, "c": true }));
+    let output = "error[E0425]: cannot find value `x`\n --> tests/live.rs:1:1\nerror: could not compile `a` (test \"live\") due to 1 previous error\n";
+    let marker = marked(&f, &tree, "tests/live.rs", output);
+    assert_eq!((marker.writer.as_str(), marker.candidates), ("", vec!["s|a".to_string(), "s|b".to_string()]));
+}
+
+#[test]
+fn a_shifted_line_is_the_same_error_in_the_short_format() {
+    let (f, tree) = crossing(&[("s|a", "one.rs", 20)]);
+    let output = |line: u8| format!("src/two.rs:{line}:1: error[E0425]: cannot find value `x`\nerror: could not compile `a` (lib) due to 1 previous error\n");
+    marked(&f, &tree, "src/two.rs", &output(1));
+    edited(&f, &tree, &("s|b", "two.rs", TEST_NOW_MS - 1));
+    assert_eq!(marked(&f, &tree, "src/two.rs", &output(4)).writer, "s|a");
 }
 
 #[test]

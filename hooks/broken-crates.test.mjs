@@ -71,6 +71,9 @@ const builds = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/br
 expect('`builds --broken` prints the section alone', /broken crates:/.test(builds.stdout) && /agentBreaker/.test(builds.stdout) && !/build budget/.test(builds.stdout) ? 1 : 0, 1);
 expect('blockedText names the writer and the crate', /agentBreaker/.test(blockedText(readBroken())) ? 1 : 0, 1);
 
+const several = brokenLines([{ crate: '/x/crates/a', since: new Date().toISOString(), writer: '', candidates: ['S1|agentOne', 'S1|agentTwo'], error: 'error: x' }]).join('\n');
+expect('KIT-T2569: `builds` lists every writer it may have been and says it cannot tell', /cannot be told/.test(several) && /agentOne/.test(several) && /agentTwo/.test(several) && !/last edited by/.test(several) ? 1 : 0, 1);
+
 check('agentVictim', PASSED);
 expect('a passing check that covers the crate clears its marker', readBroken().filter((m) => m.tree === tree).length, 0);
 

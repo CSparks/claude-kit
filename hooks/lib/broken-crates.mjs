@@ -1,6 +1,6 @@
 // broken-crates.mjs — the per-crate "does not compile" marker of a shared checkout (KIT-T1245, KIT-T1247). A finished cargo check
 // that failed in a crate's file marks that crate; a later check that passes over it clears it. The marker names the first
-// error, the writer whose Edit or Write last touched the crate (read off the accepted-writes ledger, not off a live claim) and
+// error, who broke it (the Rust hooks name the writers who edited it since it last compiled, or list them as `candidates`) and
 // since when, so a blocked writer's failed check is answered with whom it waits on, `builds` lists every broken crate, and
 // the writer that broke it is told once. Machine-local state beside the build slots; every path fails open.
 //

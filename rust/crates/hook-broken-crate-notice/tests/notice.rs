@@ -30,6 +30,21 @@ struct Tree {
     marker: String,
 }
 
+#[test]
+fn each_writer_a_break_may_be_from_is_told_once() {
+    let tree = tree(true);
+    let mut marker: Value = serde_json::from_str(&fs::read_to_string(&tree.marker).unwrap()).unwrap();
+    marker["writer"] = json!("");
+    marker["candidates"] = json!(["S1|agentOne", "S1|agentTwo"]);
+    fs::write(&tree.marker, format!("{marker}\n")).unwrap();
+    for agent in ["agentOne", "agentTwo"] {
+        let told = tree.run("S1", agent).refusal.unwrap_or_default();
+        assert!(told.contains("cannot be told"), "{agent}: {told}");
+        assert!(tree.run("S1", agent).refusal.is_none(), "{agent} is told once");
+    }
+    assert!(tree.run("S1", "agentThree").refusal.is_none());
+}
+
 fn tree(adopted: bool) -> Tree {
     let dir = TempDir::new("notice");
     dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");

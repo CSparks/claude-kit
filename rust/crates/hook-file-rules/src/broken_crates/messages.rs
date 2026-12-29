@@ -63,7 +63,7 @@ pub fn blocked_text(markers: &[Marker], now_ms: i64) -> String {
 pub fn culprit_text(markers: &[Marker], now_ms: i64) -> String {
     let shared = markers.iter().all(|m| !m.candidates.is_empty());
     let heading = if shared {
-        "A crate you are one of several writers to have edited does not compile, and every other writer's cargo check and launch check fails on it (KIT-T1245):"
+        "A crate your edits may have broken does not compile, and every other writer's cargo check and launch check fails on it (KIT-T1245):"
     } else {
         "A crate you edited last does not compile, and every other writer's cargo check and launch check fails on it (KIT-T1245):"
     };
