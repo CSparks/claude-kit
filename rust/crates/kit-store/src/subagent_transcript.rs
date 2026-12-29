@@ -199,15 +199,20 @@ pub fn is_live(row: &Value, now_ms: i64, dirs: &ClaudeDirs) -> bool {
     last_activity_ms(row, dirs).is_some_and(|last| now_ms as f64 - last <= LIVE_WINDOW_MS)
 }
 
-/// The non-blank lines of the file's last 16 KiB.
-fn tail_lines(path: &str) -> std::io::Result<Vec<String>> {
+/// The text of the file's last `most` bytes.
+pub fn tail_text(path: &str, most: u64) -> std::io::Result<String> {
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
-    let length = size.min(TAIL_BYTES);
+    let length = size.min(most);
     file.seek(SeekFrom::Start(size - length))?;
     let mut bytes = Vec::new();
     file.take(length).read_to_end(&mut bytes)?;
-    Ok(String::from_utf8_lossy(&bytes).split('\n').map(jstext::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The non-blank lines of the file's last 16 KiB.
+fn tail_lines(path: &str) -> std::io::Result<Vec<String>> {
+    Ok(tail_text(path, TAIL_BYTES)?.split('\n').map(jstext::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
 }
 
 pub fn last_entry(path: &str) -> std::io::Result<String> {

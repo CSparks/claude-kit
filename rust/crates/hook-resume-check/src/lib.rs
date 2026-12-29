@@ -5,7 +5,10 @@
 //! Its two warnings, an unlabelled row and a wasteful context, go to standard error of a call that is let through: they
 //! reach no agent.
 
+mod open_batch;
+
 use hook_core::{Answer, Call, Check, Verdict};
+use kit_store::exclusions::exclude_footer;
 use hook_session_rules::handback::broker_dir;
 use hook_session_rules::reopened::record_reopen;
 use hook_session_rules::successor::dispatched_tickets;
@@ -25,13 +28,15 @@ pub const CHECK: &dyn Check = &ResumeCheck;
 
 pub struct ResumeCheck;
 
+const CHECK_ID: &str = "resume";
+
 impl Check for ResumeCheck {
     fn name(&self) -> &'static str {
         "resume-check"
     }
 
     fn check_id(&self) -> &'static str {
-        "resume"
+        CHECK_ID
     }
 
     fn run(&self, call: &Call) -> Verdict {
@@ -44,6 +49,10 @@ impl Check for ResumeCheck {
             return Ok(Answer::pass());
         };
         let root = call.root();
+        // Ahead of the roster writes: a message held back resumes nobody.
+        if let Some(why) = open_batch::held_back(call, target).filter(|_| !call.excluded(CHECK_ID, &root)) {
+            return Ok(Answer::refuse(format!("{why}\n{}", exclude_footer(CHECK_ID, &call.transcript()))));
+        }
         let row = read_agents(&root, AGENT_ROSTER_TAIL, None).into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(target));
         let ladder = read_ladder(&Definitions { env: &call.env, kit_root: &call.kit_root }).ok();
         let mut answer = Answer::pass();

@@ -46,6 +46,19 @@ items (04:49), walls 23:16 local (05:05-05:16), overworld belt change: not a bui
 
 Does KIT-D236 already cover it? Only part. It says a build waits for edits already under way when it asked. Read so that a sent message's remaining edits count as under way, it covers the walls 05:02 case (builds asked after the message began). It does not cover the sound and floor failures: that build asked 3 to 4 minutes before those messages were sent, and D236 names compiling a half-made edit as an accepted cost. Preventing those needs a ruling: a message's edits, once the first has landed, finish before an already queued build starts, with a cap (the declared batch, 60 s). Nothing built.
 
+Main-thread messages against the five breaks (transcripts, UTC; a message is delivered when the call in progress returns, and drops the calls still waiting)
+
+Held: in each of the five, a message stood between edits that landed (or were waiting) and edits that did not.
+- items: sent 04:46:33, dropped at 04:49:09 (10 in, 2 dropped); again 04:52:14 -> 04:52:55 (3 in, 4 dropped); the ice writer 04:52:16 -> 04:52:55 (3 in, 15 dropped).
+- overworld: sent 05:11:58 ("finish them first"), 05:14:11 (0 in, 4 of 5 dropped).
+- walls 23:16: sent 05:16:44 ("finish it first"), 05:20:00 (1 in, 22 dropped). The 23:02 walls break had no drop; a build closing between edits caused it.
+- sound: sent 05:28:49 ("the crate is broken"), 05:31:21 (15 in, 17 dropped, mod.rs among them).
+- floor: sent 05:28:51 ("finish it"), 05:31:21 (14 in, 4 dropped, rooms.rs among them).
+So for sound and floor the earlier note is half the story: queued builds cut the batch first, then the message about the break dropped the very edits that mended it.
+KIT-D240 and KIT-D241 read: neither changes the conclusion on builds.
+
+Prevention built: a message to an agent whose edits are sent and not yet in is refused with their names, to be sent again (hook-resume-check). Waiting inside the call was not chosen: an edit can be held 240 s. The other choice needs nothing: the agent already gets "has not run" on each dropped call and the broken-crate notice lists them. Not covered: background-task notices and messages the harness delivers itself.
+
 ## History
 - [2026-12-29 05:14] (created) bug — process failure (marblequest, power items agent, 2026-12-29 04:49Z): a shared struct's field was renamed in easel.rs before its user in…
 - [2026-12-29 05:28] (landed) 3a738538 The writer of a broken crate is told its edits that never landed (implements KIT-T2531)
