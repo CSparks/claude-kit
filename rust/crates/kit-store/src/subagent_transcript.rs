@@ -244,10 +244,14 @@ pub fn sent(path: &str, tool_use_id: &str) -> Sent {
 
 /// The calls of one message that write a file.
 pub struct MessageEdits {
+    /// The id of the message.
+    pub message: String,
     /// The files they name, as sent.
     pub files: Vec<String>,
     /// Whether one of them has already succeeded.
     pub landed: bool,
+    /// The files of the other calls that have no result yet.
+    pub pending: Vec<String>,
 }
 
 /// The reach of the look for the other edits of a message.
@@ -279,10 +283,12 @@ pub fn message_edits(path: &str, tool_use_id: &str) -> Option<MessageEdits> {
         }
     }
     let answers = tail.lines().filter(|line| line.contains("\"tool_result\"") && ids.iter().any(|id| line.contains(id.as_str()))).filter_map(parsed);
-    let landed = answers.flat_map(|entry| blocks(&entry)).any(|block| {
-        text(&block, "type") == "tool_result" && block.get("is_error").and_then(Value::as_bool) != Some(true) && ids.iter().any(|id| id == text(&block, "tool_use_id"))
-    });
-    Some(MessageEdits { files, landed })
+    let results: Vec<Value> = answers.flat_map(|entry| blocks(&entry)).filter(|block| text(block, "type") == "tool_result").collect();
+    let answers_one = |block: &Value| ids.iter().any(|id| id == text(block, "tool_use_id"));
+    let landed = results.iter().any(|block| block.get("is_error").and_then(Value::as_bool) != Some(true) && answers_one(block));
+    let waiting = |id: &String| id != tool_use_id && !results.iter().any(|block| text(block, "tool_use_id") == id);
+    let pending = ids.iter().zip(&files).filter(|(id, _)| waiting(id)).map(|(_, file)| file.clone()).collect();
+    Some(MessageEdits { message, files, landed, pending })
 }
 
 /// The non-blank lines of the file's last 16 KiB.

@@ -13,9 +13,12 @@ use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::paths;
+use kit_broker::slots::admitted_edit::{message_mark, unmark_call};
 use kit_broker::slots::build_write_hold::{note_edit_landed, HoldContext};
+use kit_broker::slots::write_window::Place;
 use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_store::frameworks::turn_writes::repo_relative;
+use kit_store::subagent_transcript::message_edits;
 use kit_store::tickets::tool_write_compact::compact_tool_writes;
 use kit_store::tool_writes::{holds_input, record_predicted_write, record_tool_write, writer_id};
 use serde_json::Value;
@@ -45,6 +48,14 @@ impl Check for ToolWriteRecord {
     }
 }
 
+/// The mark on the crates of a message's edits goes with its last one (KIT-T2592).
+fn end_message_mark(call: &Call) {
+    let Some(edits) = message_edits(&call.transcript(), call.payload.tool_use_id()) else { return };
+    if edits.pending.is_empty() {
+        unmark_call(&message_mark(&edits.message), Place { cwd: &call.cwd, env: &call.env });
+    }
+}
+
 fn record(call: &Call, file: &str) -> Answer {
     let abs = jspath::resolve(Style::native(), &call.cwd, &[file]);
     if !is_local(&abs, Style::native()) {
@@ -56,7 +67,10 @@ fn record(call: &Call, file: &str) -> Answer {
     let adopted = !root.is_empty() && paths::adopted(&root);
     let at = HoldContext { cwd: &call.cwd, env: &call.env, kit_root: &call.kit_root, now_ms: call.clock.now_ms, unreachable: &is_unreachable_source };
     // A window that cannot be shortened lapses on its own.
-    let landed = || drop(note_edit_landed(&abs, &writer, at));
+    let landed = || {
+        drop(note_edit_landed(&abs, &writer, at));
+        end_message_mark(call);
+    };
     if call.event() == Event::PostToolUseFailure {
         if !session.is_empty() {
             landed();

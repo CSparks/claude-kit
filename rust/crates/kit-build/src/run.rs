@@ -31,7 +31,7 @@ use crate::round::Round;
 use crate::share::Share;
 use crate::storage::Storage;
 use crate::waiting::{clear_waiting, gave_up, mark_waiting, not_built, note_give_up};
-use crate::window_gate::{wait_for_admitted, QUIET_MS, START_WAIT_MS};
+use crate::window_gate::{await_edits, edits_on_their_way, wait_for_admitted, QUIET_MS, START_WAIT_MS};
 
 const DEFAULT_MAX_WAIT_S: i64 = 280;
 const CARGO_FAILED: i32 = 101;
@@ -190,6 +190,7 @@ pub fn run_gated(build: &Build) -> i32 {
     let writer = meta.get("writer").and_then(Value::as_str).unwrap_or("").to_string();
     let flags = known_break::flags_of(args, machine.place());
     let mut on_broken_ms = 0;
+    let (mut compiles_past_edits, mut on_edits_ms) = (false, 0);
     let (mut outcome, slot, waiting_starts) = loop {
         let request = Request { ticket: ticket.clone(), label: &label, jobs: wanted, meta: meta.clone(), park_cap_ms: START_WAIT_MS, quiet_ms: quiet_ms(&machine) };
         let mut outcome = match acquire(&machine, request, &mut told) {
@@ -219,7 +220,18 @@ pub fn run_gated(build: &Build) -> i32 {
         };
         // A round's member compiled with it; any other may only be able to repeat a failure.
         let known = outcome.round.is_none().then(|| known_break::standing(&scope.scope, &flags, &writer, now_ms(), machine.place())).flatten();
-        let Some(known) = known else { break (outcome, slot, waiting_starts) };
+        let Some(known) = known else {
+            if outcome.round.is_some() || compiles_past_edits || !edits_on_their_way(&scope.scope, machine.place()) {
+                break (outcome, slot, waiting_starts);
+            }
+            // A build holding its cores would hold the message's next edit, and each would wait for the other.
+            slot.release();
+            eprintln!("[build-budget] edits to its sources are landing: it gives its cores back and asks again once they are in");
+            let began = now_ms();
+            compiles_past_edits = !await_edits(&scope.scope, machine.place());
+            on_edits_ms += now_ms() - began;
+            continue;
+        };
         let mut more = BuildLog::of_grant(&outcome, waiting_starts, slot.granted, slot.taken_ms);
         slot.release();
         if !known.own {
@@ -237,6 +249,7 @@ pub fn run_gated(build: &Build) -> i32 {
         log.end(more, &log::Seen::default(), CARGO_FAILED);
         return CARGO_FAILED;
     };
+    outcome.waited.admitted += on_edits_ms;
     if wanted > slot.granted {
         eprintln!("[build-budget] cargo asked for {wanted} cores, running on {}", slot.granted);
     }

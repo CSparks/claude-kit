@@ -130,7 +130,7 @@ impl Check for HolderBeat {
     fn call_refused(&self, call: &Call) {
         if call.event() == Event::PreToolUse && !is_gate_dry_run(&call.env) {
             if let Some(edit) = Edit::of(call) {
-                unmark_admitted(&edit.file, &writer_id(edit.session, &edit.agent), edit.at());
+                edit.unmark_the_message(&writer_id(edit.session, &edit.agent));
             }
         }
     }
@@ -193,6 +193,7 @@ impl<'a> Edit<'a> {
                 if let Some(root) = removed_in_use::crate_root(&self.file) {
                     self.hold_back_the_message(&writer, &[root]);
                 }
+                self.unmark_the_message(&writer);
                 let log = EditLog::new(self.call, &self.tree, &self.rel, &self.agent);
                 return Ok(with_log_fault(Answer::refuse(text), log.end(outcome::STRANDS, self.now, None, &[])));
             }
@@ -284,6 +285,7 @@ impl<'a> Edit<'a> {
             // A wait keeps a hold to itself; one that reached here refuses all the same.
             Refused::Held(held) => (self.held_text(&held, 0, &[]), outcome::AT_CAP, Vec::new()),
         };
+        self.unmark_the_message(&writer_id(self.session, &self.agent));
         with_log_fault(Answer::refuse(text), log.end(ended, self.now, hold, &others))
     }
 
@@ -369,7 +371,7 @@ impl<'a> Edit<'a> {
             hold.remove("phase");
         });
         self.beside = self.compiled_by(Some(&holds))?.map(|hold| (hold, outcome::PAST_COMPILE));
-        Ok(None)
+        self.held_for_the_others(&live_holds(&slot_dir(&self.call.env), self.now)?)
     }
 
     /// The refusal for this write. An edit it lets through is marked, which a build that starts from now on waits for.
@@ -386,9 +388,10 @@ impl<'a> Edit<'a> {
             return Ok(None);
         }
         mark_admitted(&self.file, writer, self.at())?;
+        self.mark_the_message(writer)?;
         let hold = self.holding()?;
         if hold.is_some() {
-            unmark_admitted(&self.file, writer, self.at());
+            self.unmark_waiting(writer);
         }
         Ok(hold)
     }

@@ -239,6 +239,46 @@ fn a_message_the_transcript_does_not_hold_is_judged_file_by_file() {
     assert_eq!(game.door("a"), None);
 }
 
+impl Crate {
+    /// The files marked as on their way.
+    fn marked(&self) -> Vec<String> {
+        let folder = std::fs::read_dir(self.temp.path("slots/admitted")).into_iter().flatten().flatten();
+        let mut files: Vec<String> = folder
+            .filter_map(|entry| serde_json::from_slice::<Value>(&std::fs::read(entry.path()).ok()?).ok())
+            .filter_map(|mark| Some(mark["file"].as_str()?.rsplit('/').next()?.to_string()))
+            .collect();
+        files.sort();
+        files
+    }
+}
+
+/// KIT-T2592: a build that asks once the first edit is in waits for every file of the message.
+#[test]
+fn the_first_edit_of_a_message_marks_all_its_files() {
+    let game = Crate::new("message-marks");
+    game.names("m1", "a", "src/door.rs");
+    game.names("m1", "b", "src/ball.rs");
+    assert_eq!(game.door("a"), None);
+    assert_eq!(game.marked(), ["door.rs", "repo"]);
+}
+
+/// KIT-T2592: a build that compiles only a later file of the message keeps the first edit out too, and nothing stays marked.
+#[test]
+fn a_build_of_a_later_file_of_the_message_holds_its_first_edit() {
+    let game = Crate::new("message-build-ahead");
+    game.temp.write("repo/other/Cargo.toml", "[package]\nname = \"other\"\n");
+    game.temp.write("repo/other/src/lib.rs", "pub fn there() {}\n");
+    let other = game.temp.path("repo/other");
+    let hold = json!({ "host": hostname(), "pid": std::process::id(), "writer": "o|x", "scope": [other], "ts": "2026-01-02T03:04:00.000Z", "cwd": other, "label": "cargo test" });
+    game.temp.write(SLOT, &hold.to_string());
+    game.names("m1", "a", "src/door.rs");
+    game.names("m1", "b", "other/src/lib.rs");
+    assert!(game.door("a").is_some(), "the message's other file is compiling");
+    assert_eq!(game.marked(), Vec::<String>::new());
+    game.build_ends();
+    assert_eq!(game.door("a"), None);
+}
+
 /// The check itself is as before: a message of its own that takes a used item away is refused each time.
 #[test]
 fn a_used_item_stays_refused_in_a_later_message() {

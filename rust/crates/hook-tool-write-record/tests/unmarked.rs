@@ -5,8 +5,9 @@ use hook_core::Call;
 use hook_tool_write_record::CHECK;
 use kit_base::Clock;
 use kit_broker::lock::hostname;
-use kit_broker::slots::admitted_edit::{is_marked, mark, MARK_S};
+use kit_broker::slots::admitted_edit::{is_marked, mark, mark_tree, marks_in, message_mark, MARK_S};
 use kit_broker::slots::iso_time::iso_string;
+use kit_broker::slots::tree_hold::Tree;
 use kit_broker::slots::write_window::Place;
 use serde_json::{json, Value};
 
@@ -40,6 +41,35 @@ fn landing(temp: &TempDir, file: &str) -> Call {
 fn lines(temp: &TempDir) -> Vec<Value> {
     let days = std::fs::read_dir(temp.path("kit/build-log")).into_iter().flatten().flatten();
     days.flat_map(|day| std::fs::read_to_string(day.path()).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect::<Vec<_>>()).collect()
+}
+
+/// KIT-T2592: the mark on a message's crates stands until the last of its edits is answered.
+#[test]
+fn the_message_mark_goes_with_the_last_edit_of_the_message() {
+    let temp = game(true);
+    let edit = |id: &str| {
+        let input = json!({ "file_path": temp.path("repo/src/lib.rs") });
+        json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "tool_use", "id": id, "name": "Edit", "input": input }] } }).to_string()
+    };
+    let answer = |id: &str| json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "tool_use_id": id }] } }).to_string();
+    let asked = format!("{}\n{}\n", edit("t1"), edit("t2"));
+    let transcript = temp.write("agent.jsonl", &asked);
+    let landed = |id: &str| {
+        let mut call = landing(&temp, "src/lib.rs");
+        let input = json!({ "file_path": temp.path("repo/src/lib.rs") });
+        let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Edit", "session_id": "s", "tool_use_id": id, "transcript_path": transcript, "tool_input": input });
+        call.payload = TestCall::new(payload).build().payload;
+        CHECK.run(&call).unwrap();
+    };
+    let call = landing(&temp, "src/lib.rs");
+    let (at, root) = (Place { cwd: &call.cwd, env: &call.env }, temp.path("repo"));
+    mark_tree(&Tree { root: root.clone(), recursive: true }, WRITER, &message_mark("m1"), Clock::system().now_ms, at).unwrap();
+    let standing = || marks_in(&[root.as_str()], Clock::system().now_ms, at).unwrap().len();
+    landed("t1");
+    assert_eq!(standing(), 1, "an edit of the message is still to come");
+    temp.write("agent.jsonl", &format!("{asked}{}\n", answer("t1")));
+    landed("t2");
+    assert_eq!(standing(), 0);
 }
 
 #[test]

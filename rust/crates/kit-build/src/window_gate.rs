@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use kit_broker::js_value;
-use kit_broker::slots::admitted_edit::{marks_in, ADMITTED, MARK_S};
+use kit_broker::slots::admitted_edit::{is_message_mark, marks_in, ADMITTED, MARK_S};
 use kit_broker::slots::iso_time::date_parse;
 use kit_broker::slots::queue_order::text;
 use kit_broker::slots::write_window::{blocking_windows, landed_at, Place, START_WAIT_S};
@@ -72,6 +72,25 @@ pub fn wait_for_admitted(scope: &[String], at: Place, out: &mut Outcome) {
         thread::sleep(LANDING_POLL);
         out.waited.admitted = now_ms() - begun;
     }
+}
+
+/// Whether a message some of whose edits in `scope` are let through has more to land.
+pub fn edits_on_their_way(scope: &[String], at: Place) -> bool {
+    let scope: Vec<&str> = scope.iter().map(String::as_str).collect();
+    marks_in(&scope, now_ms(), at).is_ok_and(|marks| marks.iter().any(is_message_mark))
+}
+
+/// Waits, holding nothing, until those edits have landed; false when some still stand after `MARK_S`. The next edit of a
+/// message is then not held by the build that waits for it (KIT-T2592).
+pub fn await_edits(scope: &[String], at: Place) -> bool {
+    let begun = now_ms();
+    while edits_on_their_way(scope, at) {
+        if now_ms() - begun >= MARK_S * MS_PER_SECOND {
+            return false;
+        }
+        thread::sleep(LANDING_POLL);
+    }
+    true
 }
 
 /// The gate of one build, which counts its wait from when it was first parked. Once the last edit that was under way when

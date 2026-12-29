@@ -50,7 +50,17 @@ pub fn mark_tree(tree: &Tree, writer: &str, call: &str, now_ms: i64, at: Place) 
     write_record(&dir, &path, &record)
 }
 
-/// The shell call ended: its marks go.
+/// The name the tree marks of a message's edits go by, apart from a shell call's.
+pub fn message_mark(message: &str) -> String {
+    format!("message:{message}")
+}
+
+/// Whether `mark` is one of those.
+pub fn is_message_mark(mark: &Value) -> bool {
+    mark["call"].as_str().is_some_and(|call| call.starts_with("message:"))
+}
+
+/// The shell call ended, or the message's last edit is answered: its marks go.
 pub fn unmark_call(call: &str, at: Place) {
     let dir = kit_base::jspath::join(kit_base::jspath::Style::native(), &[&slot_dir(at.env), FOLDER]);
     if call.is_empty() || !std::path::Path::new(&dir).is_dir() {

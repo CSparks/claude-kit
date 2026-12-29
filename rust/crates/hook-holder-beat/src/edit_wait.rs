@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError};
 
 use hook_core::{Answer, CheckError, Verdict};
 use kit_broker::builds::batch_refusal::{edit_key, note_batch_refusal};
-use kit_broker::slots::build_write_hold::{is_queued_ahead, note_refused_edit, unmark_admitted};
+use kit_broker::slots::build_write_hold::{is_queued_ahead, note_refused_edit};
 use kit_broker::slots::write_window::{kind, open_window, Place};
 use kit_store::tool_writes::same_writer_id;
 use serde_json::Value;
@@ -60,6 +60,7 @@ impl Waiter for EditWaiter<'_, '_> {
 
     fn keep_open(&mut self) {
         note_refused_edit(&self.edit.file, self.writer, self.edit.at());
+        self.edit.keep_the_message(self.writer);
     }
 
     fn queued_ahead(&mut self) -> Result<bool, CheckError> {
@@ -86,7 +87,7 @@ impl Edit<'_> {
     pub(crate) fn wait_out(&mut self, writer: &str, hold: Value) -> Verdict {
         let call = self.call;
         // A mark left by an earlier try would keep the build waiting for this edit.
-        unmark_admitted(&self.file, writer, self.at());
+        self.unmark_waiting(writer);
         let _place = match Waiting::join(&self.file, writer) {
             Ok(place) => place,
             Err(other) => return Ok(self.refuse(self.other_waits(&other))),
@@ -105,14 +106,14 @@ impl Edit<'_> {
             }
             End::Refused(refused) => return Ok(self.refuse_logged(refused, log, Some(&hold))),
             End::Stopped => {
-                unmark_admitted(&self.file, writer, self.at());
+                self.unmark_the_message(writer);
                 return Ok(self.stop(writer, log, &hold));
             }
             End::Failed(error) => Some(error),
             End::AtCap => None,
         };
         // The last look may have let the edit through too late.
-        unmark_admitted(&self.file, writer, self.at());
+        self.unmark_the_message(writer);
         let ended = if failure.is_some() || call.time_is_up() { outcome::FAILED } else { outcome::AT_CAP };
         let text = self.held_text(&hold, waited.elapsed.as_secs(), &self.left_broken(writer));
         note_refused_edit(&self.file, writer, self.at());
