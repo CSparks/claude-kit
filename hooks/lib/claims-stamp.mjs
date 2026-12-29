@@ -57,17 +57,33 @@ export function issueStamp(id, now = Date.now()) {
   return nonce;
 }
 
-export function consumeStamp(nonce, id, now = Date.now()) {
-  if (!NONCE.test(String(nonce || ''))) return false;
+// The stamp under `nonce`, spent by the read; null when there is none or it is too old.
+function spend(nonce, now) {
+  if (!NONCE.test(String(nonce || ''))) return null;
   const dir = stampDir(false);
-  if (!dir) return false;
+  if (!dir) return null;
   const file = join(dir, `${nonce}.json`);
   let stamp;
   try {
     stamp = JSON.parse(readFileSync(file, 'utf8'));
     rmSync(file);
-  } catch { return false; }
-  return stamp.id === String(id) && stamp.at <= now && now - stamp.at <= STAMP_TTL_MS;
+  } catch { return null; }
+  return stamp.at <= now && now - stamp.at <= STAMP_TTL_MS ? stamp : null;
+}
+
+export function consumeStamp(nonce, id, now = Date.now()) {
+  return spend(nonce, now)?.id === String(id);
+}
+
+/** What the stamp of a `claims --done` call opens with: `done <session>|<agent>`, the caller as the hook saw it. */
+export const DONE_PREFIX = 'done ';
+
+/** The writer a `claims --done` stamp names, `{ session, agent }`, once; null without such a stamp. */
+export function consumeDoneStamp(nonce, now = Date.now()) {
+  const id = String(spend(nonce, now)?.id || '');
+  if (!id.startsWith(DONE_PREFIX)) return null;
+  const [session, agent = ''] = id.slice(DONE_PREFIX.length).split('|');
+  return session ? { session, agent } : null;
 }
 
 export function stampedCommand(command, toolName, nonce) {

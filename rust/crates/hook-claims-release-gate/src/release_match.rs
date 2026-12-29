@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use kit_shell::shell_segments::{blind_segments, is_wholly_quoted, segments, shell_of_tool, shell_tokens, unquote_spans, Segment};
 use regex::Regex;
 
-const STAMP_WORDS: [&str; 4] = ["releaseDead", "releaseAgent", "CLAUDE_KIT_CLAIMS_STAMP", "claims-stamps"];
+const STAMP_WORDS: [&str; 6] = ["releaseDead", "releaseAgent", "releaseClaims", "releaseOwn", "CLAUDE_KIT_CLAIMS_STAMP", "claims-stamps"];
 const INERT_COMMANDS: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
 const READING_COMMANDS: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
 const WRAPPERS: [&str; 8] = ["env", "sudo", "time", "nohup", "exec", "command", "call", "start"];
@@ -231,6 +231,16 @@ pub fn names_release(command: &str, tool: &str) -> bool {
 
 /// The agent id the main thread's plain `claims --release <id>` names, or "".
 pub fn release_target(command: &str, tool: &str) -> String {
+    flag_argument(command, tool, is_release_flag)
+}
+
+/// Whether a plain command of the line is `claims --done <file>`.
+pub fn names_done(command: &str, tool: &str) -> bool {
+    !flag_argument(command, tool, |word| word.eq_ignore_ascii_case("--done")).is_empty()
+}
+
+/// The word that follows a flag `wanted` accepts in a plain claims invocation of the line, or "".
+fn flag_argument(command: &str, tool: &str, wanted: fn(&str) -> bool) -> String {
     let shell = shell_of_tool(tool);
     if segments(command, shell).ambiguous() {
         return String::new();
@@ -238,7 +248,7 @@ pub fn release_target(command: &str, tool: &str) -> String {
     for invocation in invocations(command, shell) {
         let Some(at) = invocation.at else { continue };
         let tokens: Vec<String> = invocation.tokens.iter().map(|t| unquote_spans(t)).collect();
-        let Some(flag) = (at + 1..tokens.len()).find(|&i| is_release_flag(&tokens[i])) else { continue };
+        let Some(flag) = (at + 1..tokens.len()).find(|&i| wanted(&tokens[i])) else { continue };
         if let Some(id) = tokens.get(flag + 1).filter(|id| !id.is_empty() && !id.starts_with("--")) {
             return id.clone();
         }

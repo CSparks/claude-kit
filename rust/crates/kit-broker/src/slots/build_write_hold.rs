@@ -252,6 +252,11 @@ pub fn landed_unmarked(file: &str, writer: &str, at: HoldContext) -> bool {
     is_build_input(&at.resolved(file)) && !admitted_edit::is_marked(file, writer, Clock::system().now_ms, at.place())
 }
 
+/// Whether `writer`'s edit of `file` was let through and has not landed; only a file a build reads is marked.
+pub fn is_writing(file: &str, writer: &str, at: HoldContext) -> bool {
+    admitted_edit::is_marked(file, writer, Clock::system().now_ms, at.place())
+}
+
 /// The edit is not on its way to landing.
 pub fn unmark_admitted(file: &str, writer: &str, at: HoldContext) {
     admitted_edit::unmark(file, writer, at.place());

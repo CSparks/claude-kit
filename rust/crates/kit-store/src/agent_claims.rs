@@ -36,17 +36,23 @@ pub fn own_standing_claim(claimants: &[Entry], tree: &str, agent: &str, rel: &st
 
 /// Other live writers whose standing claim covers `rel`. An unreadable claim registry is an error, never "no claim".
 pub fn claim_conflicts(holders: &Holders, tree: &str, session: &str, agent: &str, rel: &str, now_ms: i64, env: &Env) -> std::io::Result<Vec<Entry>> {
+    claim_conflicts_while(holders, tree, session, agent, rel, now_ms, env, &|_| false)
+}
+
+/// `claim_conflicts`, where a claimant `writing` answers for counts while the file is still clean: its write is on its way.
+#[allow(clippy::too_many_arguments)]
+pub fn claim_conflicts_while(holders: &Holders, tree: &str, session: &str, agent: &str, rel: &str, now_ms: i64, env: &Env, writing: &dyn Fn(&Entry) -> bool) -> std::io::Result<Vec<Entry>> {
     if holders.never_written() {
         return Ok(Vec::new());
     }
     let claimants = holders.live_claimants(tree, now_ms, true)?;
     // A committed claim is void whether or not the file is dirty, so history is asked first.
-    let standing: Vec<Entry> = claimants
+    let mut standing: Vec<Entry> = claimants
         .into_iter()
         .filter(|c| !same_writer(c, session, agent) && claim_head(c, rel).is_some_and(|head| !committed_since(tree, rel, head, env)))
         .collect();
-    if standing.is_empty() || !still_dirty(tree, &[rel.to_string()], env).contains(rel) {
-        return Ok(Vec::new());
+    if !standing.is_empty() && !still_dirty(tree, &[rel.to_string()], env).contains(rel) {
+        standing.retain(|c| writing(c));
     }
     Ok(standing)
 }
@@ -71,8 +77,9 @@ pub fn claim_message(rel: &str, tree: &str, claimants: &[Entry], footer: &str, m
         format!("BLOCKED: {} changed {rel} and has not committed it (KIT-T1114).", writers.join(" and ")),
         format!("  tree: {tree}"),
         String::new(),
-        "Two writers on one file lose work. Edit another file, or wait until that writer commits this one or stops; a writer".to_string(),
-        "on other files is never in your way. Your own files always pass.".to_string(),
+        "Two writers on one file lose work. Edit another file, or wait until that writer commits this one, releases it or stops;".to_string(),
+        "a writer on other files is never in your way. Your own files always pass.".to_string(),
+        format!("That writer, when its change there is finished, lets the file go without ending its run: `claims --done {rel}`."),
     ];
     if main_thread {
         lines.push("If that writer is dead (killed by an API error: no stop event), release its claims with `claims --release <agent id> --reason \"<why>\"`".to_string());
@@ -104,7 +111,7 @@ mod tests {
         assert_eq!(describe_writer(&main), "the main thread of session s1");
         let message = claim_message("a.rs", "/t", &[sub, main], "foot", false);
         assert!(message.starts_with("BLOCKED: agent a1 (build) of session s1 and the main thread of session s1 changed a.rs"));
-        assert!(message.ends_with("always pass.\n\nfoot"));
+        assert!(message.ends_with("`claims --done a.rs`.\n\nfoot"), "{message}");
     }
 
     #[test]

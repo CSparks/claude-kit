@@ -97,7 +97,9 @@ impl Edit<'_> {
         let hold = waited.hold;
         let failure = match waited.end {
             End::Free => {
-                self.admit(writer);
+                if let Some(refused) = self.admit(writer)? {
+                    return Ok(self.refuse_logged(refused, log, Some(&hold)));
+                }
                 let failed = log.end(outcome::LANDED, self.now, Some(&hold), &[]);
                 return Ok(with_log_fault(Answer::pass(), failed));
             }

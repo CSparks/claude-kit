@@ -161,6 +161,20 @@ fn the_main_thread_is_stamped_as_the_hook_stamps_it() {
     }
 }
 
+/// `--done` is stamped for a subagent as for the main thread (KIT-T2566).
+#[test]
+fn a_done_call_is_stamped_as_the_hook_stamps_it() {
+    let side = Side::new("done");
+    for agent in ["", "a1b2c3d4e5f6a7b8c"] {
+        let [js, rust] = both(&side, agent, "Bash", "claims --done src/a.rs");
+        for answer in [&js, &rust] {
+            assert!(answer.status == 0 && answer.stdout.contains("CLAUDE_KIT_CLAIMS_STAMP"), "{agent:?}: {} {}", answer.stdout, answer.stderr);
+        }
+    }
+    let [js, rust] = both(&side, "a1b2c3d4e5f6a7b8c", "Bash", "claims --done src/a.rs; claims --release a55dead0 --reason x");
+    assert_eq!((js.status, rust.status), (2, 2));
+}
+
 #[test]
 fn a_hook_run_is_judged_as_the_hook_judges_it() {
     let side = Side::new("entry");

@@ -16,7 +16,7 @@ mod release_match;
 mod stamp;
 
 use entries::{entry_named, hook_run, spawns_entry};
-use release_match::{names_release, release_target};
+use release_match::{names_done, names_release, release_target};
 use stamp::{carries_stamp, issue_stamp, stamped_command};
 
 pub const CHECK: &dyn Check = &ClaimsReleaseGate;
@@ -25,6 +25,8 @@ pub struct ClaimsReleaseGate;
 
 const CHECK_ID: &str = "claims-release";
 const HOOK_RUN_CHECK: &str = "hook-entry-run";
+/// What the stamp of a `claims --done` call opens with (hooks/lib/claims-stamp.mjs).
+const DONE_PREFIX: &str = "done ";
 
 /// The command lower-cased with the marks a shell drops inside a word taken out, for the first look.
 fn plain(command: &str) -> Cow<'_, str> {
@@ -99,14 +101,24 @@ impl Check for ClaimsReleaseGate {
         if !["release", "claims", "js"].iter().any(|word| seen.contains(word)) {
             return Ok(Answer::pass());
         }
-        if !call.agent().is_empty() {
-            return Ok(subagent(call, command, &seen));
+        let agent = call.agent();
+        if !agent.is_empty() {
+            let answer = subagent(call, command, &seen);
+            if answer.refusal.is_some() {
+                return Ok(answer);
+            }
         }
-        if !(seen.contains("release") && seen.contains("claims")) {
+        if !(seen.contains("claims") && (seen.contains("release") || seen.contains("done"))) {
             return Ok(Answer::pass());
         }
         let tool = call.payload.tool_name();
-        let id = release_target(command, tool);
+        // `--release` is stamped for the main thread alone; `--done` for whoever calls, under its own name.
+        let release = if agent.is_empty() { release_target(command, tool) } else { String::new() };
+        let id = match release.is_empty() {
+            false => release,
+            true if names_done(command, tool) => format!("{DONE_PREFIX}{}|{agent}", call.payload.session_id()),
+            true => release,
+        };
         if id.is_empty() || carries_stamp(command, tool, &id, &call.env, call.clock.now_ms) {
             return Ok(Answer::pass());
         }

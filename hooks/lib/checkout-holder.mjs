@@ -148,6 +148,21 @@ export function releaseAgent(agent) {
   }
 }
 
+/** Drops one writer's claim on one file of `tree` (`claims --done`); true when it held one. Its other claims stand. */
+export function releaseClaims({ tree, session, agent = '', rel }) {
+  let dropped = false;
+  for (const file of entryPaths(claimTreeDir(tree), false)) {
+    const entry = readEntry(file);
+    const own = entry && (agent ? entry.agent === agent : !entry.agent && entry.session === session);
+    if (!own || !Object.hasOwn(entry.claims || {}, rel)) continue;
+    delete entry.claims[rel];
+    if (Object.keys(entry.claims).length) writeFileSync(file, JSON.stringify(entry));
+    else rmSync(file, { force: true });
+    dropped = true;
+  }
+  return dropped;
+}
+
 /**
  * Every hold and file claim recorded for the agent named by `id` (the full id, or a prefix of at least MIN_AGENT_PREFIX
  * characters), with the time of its last write: [{ agent, beatAt, kind }]. Read by `claims --release` (KIT-T1287).

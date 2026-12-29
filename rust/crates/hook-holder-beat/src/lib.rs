@@ -29,16 +29,17 @@ use kit_broker::build_globs::is_build_input;
 use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, refused_earlier_in_batch};
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::build_slot_store::live_holds;
-use kit_broker::slots::build_write_hold::{batch_refusal_message, compiling_holds, is_held_kind, mark_admitted, note_edit_in_flight, still_held_message, unmark_admitted, HoldContext};
+use kit_broker::slots::build_write_hold::{batch_refusal_message, compiling_holds, is_held_kind, is_writing, mark_admitted, note_edit_in_flight, still_held_message, unmark_admitted, HoldContext};
+use kit_broker::slots::grant_turn::{GrantTurn, TURN_WAIT};
 use kit_shell::judges::shell_snapshot::content_hash_of;
-use kit_store::agent_claims::{claim_conflicts, claim_message, describe_writer};
-use kit_store::checkout_holder::{holders_dir, Beat, Claim, Holders};
+use kit_store::agent_claims::{claim_conflicts_while, claim_message, describe_writer};
+use kit_store::checkout_holder::{holders_dir, Beat, Claim, Entry, Holders};
 use kit_store::dispatch::live_claims::overlapping_holders;
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::turn_writes::repo_relative;
 use kit_store::hook_limits::hook_limit_ms;
 use kit_store::session_overlap::{overlap_lines, OverlapQuery};
-use kit_store::tool_writes::writer_id;
+use kit_store::tool_writes::{hash_of, writer_id};
 use kit_store::turn_state::TurnStore;
 use serde_json::Value;
 use tree_changes::turns_of;
@@ -57,6 +58,11 @@ const SCRIPT: &str = "holder-beat.mjs";
 const BUDGET_MS: u32 = 100;
 /// pre-write records the edit it lets through at about this moment; earlier edits are the writer's own history.
 const PREDICTED_WRITE_SLACK_MS: i64 = 1000;
+/// The folder of the slot folder whose turns admit one edit of a file at a time.
+const CLAIM_TURN_DIR: &str = "claim-turn";
+const CLAIM_TURN_BUCKET: usize = 2;
+/// How long a claim on an unmarked file counts before its write shows.
+const UNMARKED_WRITE_MS: i64 = 5000;
 
 pub struct HolderBeat;
 
@@ -182,7 +188,9 @@ impl<'a> Edit<'a> {
         } else if let Ok(Some(hold)) = self.compiled_by(None) {
             self.beside = Some((hold, outcome::EXCLUDED));
         }
-        self.admit(&writer);
+        if let Some(refused) = self.admit(&writer)? {
+            return Ok(self.refuse(refused));
+        }
         let failed = self.beside.take().and_then(|(hold, why)| {
             EditLog::new(self.call, &self.tree, &self.rel, &self.agent).end(why, self.now, Some(&hold), &[])
         });
@@ -237,8 +245,31 @@ impl<'a> Edit<'a> {
         Refused::SameFile { text, others: vec![format!("writer {other}")] }
     }
 
-    /// The edit lands: its window holds builds off until then, and the session and the agent claim the file.
-    fn admit(&self, writer: &str) {
+    /// The edit lands: its window holds builds off until then, and the session and the agent claim the file. Writers judged
+    /// at once are admitted one at a time, each asking for the others' claims again; the one that finds one is refused.
+    fn admit(&self, writer: &str) -> Result<Option<Refused>, CheckError> {
+        // A turn per file, so writers of different files never wait for each other; the name's first letters bound the folders.
+        let bucket = &hash_of(self.file.to_lowercase().as_bytes())[..CLAIM_TURN_BUCKET];
+        let turn_dir = jspath::join(Style::native(), &[&slot_dir(&self.call.env), CLAIM_TURN_DIR, bucket]);
+        std::fs::create_dir_all(&turn_dir)?;
+        let turn = GrantTurn::take(&turn_dir, TURN_WAIT)?;
+        let late = if turn.is_none() {
+            let text = format!("BLOCKED: other writers' edits held the claim turn, so {} was not checked against them (check-id {HOLDER_CHECK}).\n  Send the edit again.", self.rel);
+            Some(Refused::SameFile { text, others: Vec::new() })
+        } else if self.is_guarded() {
+            self.claimed()?
+        } else {
+            None
+        };
+        if late.is_some() {
+            unmark_admitted(&self.file, writer, self.at());
+            return Ok(late);
+        }
+        self.claim(writer);
+        Ok(None)
+    }
+
+    fn claim(&self, writer: &str) {
         let call = self.call;
         let now = self.now;
         // A window that cannot be held lapses on its own.
@@ -326,15 +357,34 @@ impl<'a> Edit<'a> {
         Ok(Some(earlier.map_or(Refused::Held(hold), |earlier| Refused::Batch { text: self.batch_text(&earlier) })))
     }
 
+    /// The refusal of a file another writer holds a claim on. A claim counts on a clean file while its write is on its way:
+    /// by its mark for a file a build reads, by its age for another.
+    fn claimed(&self) -> Result<Option<Refused>, CheckError> {
+        let (tree, rel, now, env) = (self.tree.as_str(), self.rel.as_str(), self.now, &self.call.env);
+        let marked = is_build_input(&self.file);
+        let writing = |claimant: &Entry| {
+            let field = |key: &str| claimant.get(key).and_then(Value::as_str).unwrap_or("");
+            if marked {
+                is_writing(&self.file, &writer_id(field("session"), field("agent")), self.at())
+            } else {
+                claimant.get("beatAt").and_then(Value::as_i64).is_some_and(|beat| now - beat < UNMARKED_WRITE_MS)
+            }
+        };
+        let claimants = claim_conflicts_while(&self.holders, tree, self.session, &self.agent, rel, now, env, &writing)?;
+        if claimants.is_empty() {
+            return Ok(None);
+        }
+        let text = claim_message(rel, tree, &claimants, &self.footer(), self.agent.is_empty());
+        Ok(Some(Refused::SameFile { text, others: claimants.iter().map(describe_writer).collect() }))
+    }
+
     /// The refusal of a file another writer changed. An agent's claim is asked first: it names the agent and outlives the
     /// session's.
     fn taken(&self) -> Result<Option<Refused>, CheckError> {
-        let (tree, rel, now, env) = (self.tree.as_str(), self.rel.as_str(), self.now, &self.call.env);
-        let claimants = claim_conflicts(&self.holders, tree, self.session, &self.agent, rel, now, env)?;
-        if !claimants.is_empty() {
-            let text = claim_message(rel, tree, &claimants, &self.footer(), self.agent.is_empty());
-            return Ok(Some(Refused::SameFile { text, others: claimants.iter().map(describe_writer).collect() }));
+        if let Some(claimed) = self.claimed()? {
+            return Ok(Some(claimed));
         }
+        let (tree, rel, now, env) = (self.tree.as_str(), self.rel.as_str(), self.now, &self.call.env);
         let paths = [self.rel.clone()];
         // Which session's kit script wrote a file is not known here (kit-script-writes.mjs has no port): the hold stands.
         let authored_by_other = |_: &str, _: &str, _: &str| false;

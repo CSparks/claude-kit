@@ -12,8 +12,8 @@
 
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from '../lib.mjs';
 import { subagentId } from '../lib/subagent-id.mjs';
-import { namesRelease, releaseTarget } from './lib/claims-release-match.mjs';
-import { issueStamp, stampedCommand } from '../lib/claims-stamp.mjs';
+import { namesDone, namesRelease, releaseTarget } from './lib/claims-release-match.mjs';
+import { DONE_PREFIX, issueStamp, stampedCommand } from '../lib/claims-stamp.mjs';
 import { hookEntryNames, runsHookEntry, spawnsHookEntry, unreadablePart } from './lib/hook-entries.mjs';
 import { checkFault } from '../lib/check-fault.mjs';
 
@@ -22,6 +22,8 @@ const hookEntryName = (command) => [...hookEntryNames()].find((n) => new RegExp(
 
 const CHECK = 'claims-release';
 const HOOK_RUN_CHECK = 'hook-entry-run';
+
+const rewrite = (p, input, command, id) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { ...input, command: stampedCommand(command, p.tool_name, issueStamp(id)) } } }));
 
 try {
   const p = await payload();
@@ -48,13 +50,11 @@ try {
       process.stderr.write(`\nBLOCKED: this command runs ${probe}, a script whose code spawns a kit hook entry point (KIT-T1357, KIT-T2018); only the harness and test files run hooks.\nInstead, put the run in the hook's test file (\`node hooks/<name>.test.mjs > <scratchpad>/<name>.txt 2>&1\`, then Read it), or import the hooks/lib function that builds what you want to measure.\nWhy: a hook takes its stdin as the harness's payload, so a script that feeds one acts with the harness's authority.\n${excludeFooter(HOOK_RUN_CHECK)}`);
       process.exit(2);
     }
-  } else {
-    const id = releaseTarget(command, p.tool_name);
-    if (id) {
-      const updated = { ...input, command: stampedCommand(command, p.tool_name, issueStamp(id)) };
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: updated } }));
-    }
   }
+  // `--release` is stamped for the main thread alone; `--done` for whoever calls, under its own name.
+  const id = subagentId(p) ? '' : releaseTarget(command, p.tool_name);
+  if (id) rewrite(p, input, command, id);
+  else if (namesDone(command, p.tool_name)) rewrite(p, input, command, `${DONE_PREFIX}${p.session_id || ''}|${subagentId(p) || ''}`);
 } catch (e) {
   checkFault('claims-release-gate', CHECK, e);
 }

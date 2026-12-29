@@ -23,8 +23,9 @@ import { blindSegments, segments, shellOfTool, shellTokens, unquoteSpans, WHOLLY
 import { STAMP_ENV } from '../../lib/claims-stamp.mjs';
 
 const CLAIMS_NAME = /^claims$/i;
-const HARD_NAME = new RegExp(`^(?:releaseDead|releaseAgent|${STAMP_ENV}|claims-stamps)$`, 'i');
+const HARD_NAME = new RegExp(`^(?:releaseDead|releaseAgent|releaseClaims|releaseOwn|${STAMP_ENV}|claims-stamps)$`, 'i');
 const RELEASE_FLAG = /^--release$/i;
+const DONE_FLAG = /^--done$/i;
 const SEPARATORS = /[\s/.=:,;(){}$<>|&@!*?[\]]+/;
 const QUOTE_MARKS = /["'`^]/g;
 const INERT_COMMANDS = new Set(['echo', 'printf', 'q', 't', 'cap', 'rem']);
@@ -121,15 +122,21 @@ export function namesRelease(command, toolName) {
   return assignsClaims(tokens) || found.length > 0;
 }
 
-export function releaseTarget(command, toolName) {
+// The word that follows `flag` in a plain claims invocation of the line, or ''.
+function flagArgument(command, toolName, wanted) {
   const segs = segments(String(command || ''), { shell: shellOfTool(toolName) });
   if (segs.ambiguous) return '';
   for (const { tokens: found, at } of invocations(command, toolName)) {
     if (at === LOOSE) continue;
     const tokens = found.map(unquoteSpans);
-    const flag = tokens.findIndex((t, i) => i > at && RELEASE_FLAG.test(t));
-    const id = flag < 0 ? '' : tokens[flag + 1] || '';
-    if (id && !id.startsWith('--')) return id;
+    const flag = tokens.findIndex((t, i) => i > at && wanted.test(t));
+    const value = flag < 0 ? '' : tokens[flag + 1] || '';
+    if (value && !value.startsWith('--')) return value;
   }
   return '';
 }
+
+export const releaseTarget = (command, toolName) => flagArgument(command, toolName, RELEASE_FLAG);
+
+/** Whether a plain command of the line is `claims --done <file>`. */
+export const namesDone = (command, toolName) => flagArgument(command, toolName, DONE_FLAG) !== '';
