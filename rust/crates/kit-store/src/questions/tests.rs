@@ -361,6 +361,13 @@ fn reaper_state_shells_and_scratch_copies_on_a_fixture() {
     fs::write(dir.join("z9").join("sess").join("tasks").join("bnew1234.output"), "running").expect("output");
     let any_age = orphan_shells::OrphanQuery { now_ms: later + 10 * 60_000 + 1, min_age_min: 0, ..query };
     assert!(orphan_shells::orphan_shells(&any_age, &env).iter().any(|shell| shell.id == "bnew1234"));
+    // A shell the remembered folders do not hold is looked for everywhere.
+    let late = dir.join("w9").join("sess").join("tasks");
+    fs::create_dir_all(&late).expect("tasks");
+    fs::write(late.join("blate12.output"), "running").expect("output");
+    let wanted = vec!["blate12".to_string()];
+    let by_id = orphan_shells::OrphanQuery { ids: Some(&wanted), ..any_age };
+    assert_eq!(orphan_shells::orphan_shells(&by_id, &env).iter().map(|shell| shell.id.as_str()).collect::<Vec<_>>(), ["blate12"]);
 
     let transcript = dir.join("t.jsonl");
     let use_line = json!({ "message": { "content": [{ "type": "tool_use", "name": "Bash", "id": "u1", "input": { "command": "make" } }] } });

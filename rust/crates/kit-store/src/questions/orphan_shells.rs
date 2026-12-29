@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use kit_base::jspath::{self, Style};
@@ -74,22 +74,28 @@ struct SessionDir {
     session: String,
 }
 
+/// The project folders last found to hold each session, by tasks base and session, with the time of that look.
+type Kept = HashMap<(String, String), (i64, Vec<String>)>;
+static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
+
+fn kept() -> MutexGuard<'static, Kept> {
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The project folders that hold a folder of the session. The base holds hundreds, so a query for shells older than
 /// `FOLDERS_KEPT_MIN` minutes looks for them that often; one for younger shells looks each time.
 fn holding(base: &str, session: &str, query: &OrphanQuery) -> Vec<String> {
-    type Kept = HashMap<(String, String), (i64, Vec<String>)>;
-    static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
     let now_ms = query.now_ms;
-    let fresh = |at: i64| (0..FOLDERS_KEPT_MIN.min(query.min_age_min) * MS_PER_MIN as i64).contains(&(now_ms - at));
+    let age_within = |at: i64, minutes: i64| (0..minutes * MS_PER_MIN as i64).contains(&(now_ms - at));
+    let fresh = |at: i64| age_within(at, FOLDERS_KEPT_MIN.min(query.min_age_min));
     let key = (base.to_string(), session.to_string());
-    let kept = || KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((_, folders)) = kept().get(&key).filter(|(at, _)| fresh(*at)) {
         return folders.clone();
     }
     let mut folders = children(base);
     folders.retain(|folder| Path::new(&join(&[base, folder, session])).exists());
     let mut kept = kept();
-    kept.retain(|_, (at, _)| fresh(*at));
+    kept.retain(|_, (at, _)| age_within(*at, FOLDERS_KEPT_MIN));
     kept.insert(key, (now_ms, folders.clone()));
     folders
 }
@@ -148,12 +154,31 @@ fn started_ms(meta: &fs::Metadata) -> f64 {
     }
 }
 
+/// The folders to read. A task id names one output file, so where the project's own folder and the ones the session
+/// was last found in hold every wanted one, no other project folder is asked.
+fn folders_to_read(query: &OrphanQuery, session: Option<&str>, env: &Env) -> Vec<SessionDir> {
+    if let (Some(session), Some(ids)) = (session, query.ids) {
+        let base = base_dir(env);
+        let found = kept().get(&(base.clone(), session.to_string())).map_or_else(Vec::new, |(_, folders)| folders.clone());
+        let others = found.iter().map(String::as_str).filter(|folder| *folder != query.project);
+        let known: Vec<SessionDir> = std::iter::once(query.project)
+            .chain(others)
+            .map(|folder| SessionDir { dir: join(&[&base, folder, session, "tasks"]), session: session.to_string() })
+            .collect();
+        let holds = |id: &String| known.iter().any(|d| Path::new(&join(&[&d.dir, &format!("{id}.output")])).exists());
+        if ids.iter().all(holds) {
+            return known;
+        }
+    }
+    session_dirs(query, session, env)
+}
+
 /// Never-exited background shells of a project or one session, oldest first.
 pub fn orphan_shells(query: &OrphanQuery, env: &Env) -> Vec<Orphan> {
     let shell_output = pattern!(r"^(b[a-z0-9]{5,12})\.output$");
     let session = query.session.filter(|s| !s.is_empty());
     let mut out = Vec::new();
-    for dir in session_dirs(query, session, env) {
+    for dir in folders_to_read(query, session, env) {
         for name in children(&dir.dir) {
             let Some(id) = shell_output.captures(&name).map(|m| m[1].to_string()) else { continue };
             if query.ids.is_some_and(|ids| !ids.contains(&id)) || (query.skip)(&id) {

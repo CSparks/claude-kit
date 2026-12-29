@@ -60,6 +60,8 @@ The other kit writer's a98f6842 (each agent definition read once an event) remov
 
 Live since runtime 0ea401fd, 2026-12-27 22:18Z.
 
+agent-roster on SubagentStop: before, live median 67 ms, 20 of 34 over. Removed the one-by-one search of 939 temp project folders (28 ms, now 3.6 after the first look) and a repeat parse of the agent list; numbers on KIT-T2386. Not yet read live. Stays open.
+
 ## Correction to the flush note above: what is sure and what is not
 
 - Sure: after a push or fetch the commit question starts no git (test). After commits on top of the last known one it starts one git for those alone.

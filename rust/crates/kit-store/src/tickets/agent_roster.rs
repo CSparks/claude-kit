@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 
+use kit_base::file_memo::FileMemo;
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
 use serde_json::{Map, Value};
@@ -172,7 +173,29 @@ fn last_lines(path: &str, tail: usize) -> std::io::Result<String> {
 
 /// The latest merged row per id among the last `tail` lines, oldest delegation first. `None` reads without reconciling.
 pub fn read_agents(root: &str, tail: usize, reconcile: Option<Reconcile>) -> Vec<Row> {
-    let Ok(content) = last_lines(&agents_path(root), tail) else { return Vec::new() };
+    let mut rows = listed(&agents_path(root), tail);
+    let Some(reconcile) = reconcile else { return rows };
+    let verdicts = reconcile(&rows);
+    for row in &mut rows {
+        if let Some(verdict) = verdicts.iter().find(|v| v.get("id") == row.get("id")) {
+            *row = verdict.clone();
+        }
+    }
+    rows
+}
+
+/// The rows as the file holds them. The usual tail is kept while the file stays the same: one run of a hook asks several
+/// times.
+fn listed(path: &str, tail: usize) -> Vec<Row> {
+    static LISTS: FileMemo<Vec<Row>> = FileMemo::new();
+    let parse = || last_lines(path, tail).map(|content| merged_rows(&content, tail));
+    if tail != AGENT_ROSTER_TAIL {
+        return parse().unwrap_or_default();
+    }
+    LISTS.try_get(path, parse).map(|rows| rows.to_vec()).unwrap_or_default()
+}
+
+fn merged_rows(content: &str, tail: usize) -> Vec<Row> {
     let lines: Vec<&str> = content.split('\n').filter(|line| !line.is_empty()).collect();
     let mut order: Vec<(Row, Value)> = Vec::new();
     let mut by_id: HashMap<String, usize> = HashMap::new();
@@ -196,13 +219,6 @@ pub fn read_agents(root: &str, tail: usize, reconcile: Option<Reconcile>) -> Vec
     }
     let mut rows: Vec<Row> = order.into_iter().map(|(row, _)| row).collect();
     rows.sort_by(|a, b| locale_compare(text(a, "firstSeen"), text(b, "firstSeen")));
-    let Some(reconcile) = reconcile else { return rows };
-    let verdicts = reconcile(&rows);
-    for row in &mut rows {
-        if let Some(verdict) = verdicts.iter().find(|v| v.get("id") == row.get("id")) {
-            *row = verdict.clone();
-        }
-    }
     rows
 }
 

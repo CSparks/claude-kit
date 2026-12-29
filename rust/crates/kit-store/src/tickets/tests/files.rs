@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::{kit_root, Fixture};
 use crate::registry::{read_registry, Registry};
-use crate::tickets::agent_roster::{append_row, ending_row, partition_agents, read_agents, record_agent, Row, AGENT_STALE_MS};
+use crate::tickets::agent_roster::{append_row, ending_row, partition_agents, read_agents, record_agent, Row, AGENT_ROSTER_TAIL, AGENT_STALE_MS};
 use crate::tickets::check_fault::file_tickets;
 use crate::tickets::anchor_guard::{assert_safe_anchor, assert_safe_backup_folder};
 use crate::tickets::model_tag::{latest_assistant_model, Definitions};
@@ -146,6 +146,26 @@ fn a_finished_row_stays_finished_and_old_live_rows_are_stale() {
     let parts = partition_agents(read_agents(&root, 400, None), AGENT_STALE_MS);
     assert_eq!((parts.in_flight.len(), parts.finished.len(), parts.stale.len()), (1, 1, 1));
     assert_eq!(read_agents(&root, 1, None)[0]["model"], "opus");
+}
+
+/// One run of a hook asks for the list several times, so a list that stands still is parsed once.
+#[test]
+fn a_list_that_keeps_its_time_and_size_is_not_parsed_again_and_a_written_one_is() {
+    let repo = Fixture::new("roster-kept");
+    let root = repo.text();
+    let list = repo.path.join(".ai/agents.jsonl");
+    let at = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let write = |text: &str| {
+        repo.write(".ai/agents.jsonl", text);
+        fs::File::options().write(true).open(&list).unwrap().set_modified(at).unwrap();
+    };
+    let ids = || -> Vec<Value> { read_agents(&root, AGENT_ROSTER_TAIL, None).iter().map(|r| r["id"].clone()).collect() };
+    write("{\"id\":\"a1\"}\n");
+    assert_eq!(ids(), [json!("a1")]);
+    write("{\"id\":\"a2\"}\n");
+    assert_eq!(ids(), [json!("a1")], "the same time and size read the file again");
+    write("{\"id\":\"a1\"}\n{\"id\":\"a3\"}\n");
+    assert_eq!(ids(), [json!("a1"), json!("a3")]);
 }
 
 /// The list is read from its end: rows wider than the first piece read, and a tail that ends on a line's first byte.

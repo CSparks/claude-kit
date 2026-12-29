@@ -31,6 +31,9 @@ fn pattern(text: &str) -> Regex {
 
 static HANDOFF_LABEL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i-u)^[ \t]*[-*]?[ \t]*\**(Jobs|State|Next|Files)\**[ \t]*:"));
 static NEXT_LABEL: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"^[-*{JS_SPACE}]*\**(?i-u:Next)\**[ \t]*:[ \t]*")));
+/// A Handoff heading; its group is the rest of the line, where the agent's id stands.
+static HANDOFF_HEAD: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?m)(?:^|[\r\x{2028}\x{2029}])[ \t]*(?:#{1,6}[ \t]*|\*\*)?(?i-u:Handoff)([^\n]*)$"));
 static NOTHING_OWED: LazyLock<Regex> = LazyLock::new(|| {
     pattern(r"(?i-u)^(?:none(?-u:\b)|nothing(?-u:\b)|no (?:successor|further|more)(?-u:\b)|n/a(?-u:\b)|stop(?:ped)?[ \t]*(?:[.;,:()-]|$))")
 });
@@ -147,22 +150,40 @@ fn id_prefix(agent_id: &str) -> String {
     String::from_utf16_lossy(&units)
 }
 
-/// The text as a pattern that takes either case of an ASCII letter. A case-blind group refuses other characters.
-fn either_case(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_ascii_alphabetic() { format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase()) } else { regex::escape(c.encode_utf8(&mut [0; 4])) })
-        .collect()
-}
-
 /// The `Jobs:`, `State:`, `Next:`, `Files:` lines of that agent's Handoff block.
 pub fn handoff_lines(env: &Env, root: &str, ticket: &str, agent_id: &str) -> Result<Vec<String>, String> {
     let notes = ticket_notes(env, root, ticket)?.unwrap_or_default();
-    let head = pattern(&format!(
-        r"(?m)(?:^|[\r\x{{2028}}\x{{2029}}])[ \t]*(?:#{{1,6}}[ \t]*|\*\*)?(?i-u:Handoff)[^\n]*{}[^\n]*$",
-        either_case(&id_prefix(agent_id))
-    ));
-    let Some(found) = head.find(&notes) else { return Ok(Vec::new()) };
-    Ok(notes[found.end()..].split('\n').filter(|line| HANDOFF_LABEL.is_match(line)).take(HANDOFF_LABEL_COUNT).map(|line| jstext::trim(line).to_string()).collect())
+    Ok(block_lines(&notes, agent_id))
+}
+
+fn block_lines(notes: &str, agent_id: &str) -> Vec<String> {
+    let id = id_prefix(agent_id).to_ascii_lowercase();
+    let names_it = |head: &regex::Captures| head.get(1).is_some_and(|rest| rest.as_str().to_ascii_lowercase().contains(&id));
+    let Some(found) = HANDOFF_HEAD.captures_iter(notes).find(names_it).and_then(|head| head.get(0)) else { return Vec::new() };
+    notes[found.end()..].split('\n').filter(|line| HANDOFF_LABEL.is_match(line)).take(HANDOFF_LABEL_COUNT).map(|line| jstext::trim(line).to_string()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A prompt asks once for each ended agent and ticket, so an ask compiles nothing.
+    #[test]
+    fn the_block_of_each_of_many_agents_is_read_within_the_time_of_a_prompt() {
+        let notes = "intro\n## Handoff (agent AB12cd34)\nState: half\n- **Next**: nothing\n".to_string();
+        let started = std::time::Instant::now();
+        for n in 0..1000 {
+            assert!(block_lines(&notes, &format!("{n:08x}ff")).is_empty());
+        }
+        assert_eq!(block_lines(&notes, "ab12CD34ff00"), ["State: half", "- **Next**: nothing"]);
+        for text in ["\r**Handoff** for ab12cd34\nJobs: j1", "Handoff Handoff ab12cd34 done\nJobs: j1", "  ### handoff x ab12cd34\r\nJobs: j1"] {
+            assert_eq!(block_lines(text, "ab12cd34"), ["Jobs: j1"], "{text:?}");
+        }
+        for text in ["a Handoff ab12cd34\nJobs: j1", "Handoff\nab12cd34\nJobs: j1"] {
+            assert!(block_lines(text, "ab12cd34").is_empty(), "{text:?}");
+        }
+        assert!(started.elapsed() < std::time::Duration::from_millis(100), "{:?}", started.elapsed());
+    }
 }
 
 /// The tickets the row was dispatched for: those its task label names, else all it cites.

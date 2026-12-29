@@ -2,7 +2,7 @@
 id: KIT-T2355
 title: hook holder-beat in excess on PreToolUse (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 type: bug
-status: todo
+status: review
 priority: high
 milestone:
 labels: [kit-bug]
@@ -11,7 +11,7 @@ files: []
 supersedes:
 superseded_by:
 created: 2026-12-26T00:10:59Z
-updated: 2026-12-26T00:10:59Z
+updated: 2026-12-29T02:41:24Z
 ---
 
 ## Description
@@ -44,6 +44,8 @@ Update (agent a5fc3d6bb08ab6927, 2026-12-28 00:31Z): runtime published at 62c7d9
 turn_state.rs is committed (1cd7c5eb) and published; nothing of agent a5fc3d6bb08ab6927 is uncommitted.
 
 Cause (session bd9db1e2, about 12 agents, CPU 44-70): an edit beside a live build asks whether any module reaches the file, and asked it twice; each ask read all 741 Rust files of the crate (43-53 ms). Passing edits of the not-yet-declared halves of a module split ran 125-155 ms against a 100 ms budget. Fix: hook-file-rules unreachable_source keeps each file's text and declarations while its stamp holds, the stamp taken from the folder listing; kit-base FileMemo::try_get_at. Live crate after: 6-9 ms an ask (first ask 40-60 ms). Test hook-holder-beat unreached_budget: 410 ms before, passes after; it also checks that a declaration written since holds the edit. Also: compare_pure was red before this change (its marker row omitted file and hash, added to the marker in KIT-T2466); fixed. Not confirmed live yet. Left: refused edits ran 144-467 ms in 9 rows, to be re-read on the new runtime; a first look on a cold machine still reads the whole crate (one probe 500 ms under virus scan).
+
+Live on 16994307, 2026-12-29 02:09-02:38Z: holder-beat 315 edits and writes, median 44-45 ms, 7 over (2 percent, was 54 of 786, 7 percent); the excess condition (half of runs over) no longer holds. Left: a refusal after the full 240 s wait is still flagged over by about 0.1 s of judging. Test hook-holder-beat unreached_budget, commit 16994307.
 
 ## History
 - [2026-12-26 00:11] (created) bug — hook holder-beat in excess on PreToolUse (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
@@ -80,3 +82,5 @@ Committed 32ed72b5. The writer filter is a superset of same_writer_id by constru
 - [2026-12-28 00:19] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session d1cc84dd-1673-409d-9e1e-1aeddf0e6271, a5fc3d6bb08ab6927, Edit. Every hook's times: hook-service --tim
 - [2026-12-28 00:42] (landed) 1cd7c5eb A ledger's newest records are read from its end, not from the whole file (implements KIT-T2355)
 - [2026-12-29 01:41] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session bd9db1e2-13d0-4110-b876-1b6283c30293, aeea65afbf0877336, Edit. Every hook's times: hook-service --tim
+- [2026-12-29 02:07] (landed) 16994307 The unreached-file verdict keeps what it read of each source (implements KIT-T2355)
+- [2026-12-29 02:41] (status) todo → review

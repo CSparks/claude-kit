@@ -304,6 +304,8 @@ a928e9a2 (published). Causes: (1) plan and design briefs re-read and re-weighed 
 
 Live on a928e9a2, 2026-12-29 01:39Z to about 01:47Z: no agent start yet, so no dispatch-guard row to read. Stays open.
 
+No agent start was timed between the a928e9a2 publish and 2026-12-29 02:38Z, so no live reading yet. Stays open.
+
 ## History
 - [2026-12-25 20:37] (created) bug — hook dispatch-guard in excess on PreToolUse (time): at least 5 runs in 5 minutes, and half of all, passed the time budget
 - [2026-12-27 16:48] (comment) seen again: Review the cause at once: what drives the runs, or what makes them slow, and remove it. Limit passed (time): at least 5 runs in 5 minutes, and half of all, passed the time budget. Driven by: session 96ca10c2-e760-4ffb-8224-e8adf3c87764, main thread, Agent. Every hook's times: hook-service --times di

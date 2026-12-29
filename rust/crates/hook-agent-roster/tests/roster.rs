@@ -114,6 +114,26 @@ fn an_ordinary_launch_starts_no_program() {
     call.assert_within(CHECK, CHECK.budget()).expect("the check runs");
 }
 
+/// Every session of the machine has a folder per project under the tasks base, so it holds hundreds.
+#[test]
+fn the_end_of_an_agent_with_a_shell_stays_inside_the_budget_beside_many_project_folders() {
+    let repo = adopted_repo("roster-folders");
+    for n in 0..5000 {
+        std::fs::create_dir_all(repo.path(&format!("tasks/project{n}/other-session"))).expect("made");
+    }
+    let line = |value: Value| format!("{value}\n");
+    let transcript = line(json!({ "message": { "content": [{ "type": "tool_use", "id": "t1", "name": "Bash", "input": { "command": "ping", "run_in_background": true } }] } }))
+        + &line(json!({ "toolUseResult": { "backgroundTaskId": "bgone12" }, "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "running" }] } }));
+    repo.write("home/projects/p/s1/subagents/agent-a1.jsonl", &transcript);
+    // The harness writes to a folder named by a hash, not by the project: found once, it is asked first.
+    repo.write("tasks/4770acc3d7bcc157/s1/tasks/bgone12.output", "[exited with code 0]\n");
+    let event = json!({ "hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": "a1", "agent_transcript_path": repo.path("home/projects/p/s1/subagents/agent-a1.jsonl") });
+    let call = [("CLAUDE_HOME", "home"), ("CLAUDE_KIT_HOLDERS_DIR", "holders"), ("CLAUDE_KIT_TASKS_BASE", "tasks"), ("CLAUDE_KIT_REAP_STAMP_DIR", "state")]
+        .iter()
+        .fold(TestCall::new(event).cwd(&repo.path("repo")).kit_root(&kit_root()), |call, (name, folder)| call.env(name, &repo.path(folder)));
+    call.assert_within(CHECK, CHECK.budget()).expect("the check runs");
+}
+
 const BUILD: &str = "bash -c source .claude/shell-snapshots/snapshot-bash-1.sh && eval 'export CLAUDE_KIT_BUILD_WRITER=session|";
 const ME: u32 = 999;
 
