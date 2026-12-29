@@ -80,6 +80,13 @@ export function supersededSessions(items, now) {
   return items.filter((it) => it.kind === KIND.incremental && !current.has(it) && now - it.lastUse >= IN_USE_KEEP_MS);
 }
 
+const STALE_MS = 24 * MS_PER_HOUR;
+
+/** The compile caches no build used for over a day: what a filling drive gives up before it is past a limit. */
+export function staleCaches(items, now) {
+  return items.filter((it) => it.kind === KIND.incremental && now - it.lastUse >= STALE_MS);
+}
+
 export function chooseItems(items, { need, now = Date.now() }) {
   const age = (it) => now - it.lastUse;
   const days = (it) => Math.floor(age(it) / (HOURS_PER_DAY * MS_PER_HOUR));

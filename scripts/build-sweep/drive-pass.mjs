@@ -19,7 +19,7 @@ import { clearItems } from './clear.mjs';
 import { KIND } from './inventory.mjs';
 import { patchDrive, readDrive } from './ledger.mjs';
 import { attempt, drivePlan } from './plan.mjs';
-import { chooseItems } from './prune.mjs';
+import { chooseItems, staleCaches } from './prune.mjs';
 import { limitsFor } from './storage-config.mjs';
 import { READ, measure } from './survey.mjs';
 
@@ -36,7 +36,8 @@ export function limitState(drive, output, cfg) {
   const over = output > limits.cap;
   const under = drive.free < limits.startFree;
   const need = Math.max(over ? output - limits.capTarget : 0, under ? limits.freeTarget - drive.free : 0);
-  return { ...limits, over, under, need };
+  const filling = output > limits.capTarget || drive.free < limits.freeTarget;
+  return { ...limits, over, under, need, filling };
 }
 
 function rowsOf(chosen, now) {
@@ -100,10 +101,14 @@ export async function passDrive(profiles, ctx) {
   const limits = limitState(drive, plan.output(), cfg);
   const exhausted = !idle && limits.need > 0 && now - (readDrive(drive.id).exhaustedAt || 0) < RETRY_EXHAUSTED_MS;
   const clearing = limits.need > 0 && !exhausted && (idle || enforcing);
-  if (clearing) plan.readItems();
+  const staleDue = limits.filling && (idle || enforcing);
+  if (clearing || staleDue) plan.readItems();
   const unread = clearing ? plan.unread() : 0;
   const need = clearing && (!unread || limits.under) ? limits.need : 0;
   const whole = idle && idleSince > 0 ? plan.idleFolders().map((it) => ({ ...it, reason: 'idle' })) : [];
+  const stale = staleDue ? staleCaches(plan.items(new Set(whole.map((it) => it.name))), now).map((it) => ({ ...it, reason: 'stale' })) : [];
+  // What goes whatever the need; the need is filled from the rest.
+  const due = [...whole, ...stale];
   const projects = {};
   for (const f of plan.list) projects[f.project] = (projects[f.project] || 0) + plan.output(f);
   const report = {
@@ -118,17 +123,17 @@ export async function passDrive(profiles, ctx) {
     Object.assign(tally, { removed: items.length, wholeDirs: items.filter((it) => it.kind === KIND.folder).length, bytes: report.cleared, failed });
   };
   if (!enforcing) {
-    const gone = new Set(whole.map((it) => it.name));
-    const chosen = need || whole.length ? [...whole, ...plan.confirm(() => chooseItems(plan.items(gone), { need: need - bytesOf(whole), now }))] : [];
+    const gone = new Set([...whole.map((it) => it.name), ...stale.map(attempt)]);
+    const chosen = need || due.length ? [...due, ...plan.confirm(() => chooseItems(plan.items(gone), { need: need - bytesOf(due), now }))] : [];
     settle(chosen, 0, false);
     report.items = chosen.map((it) => ({ reason: it.reason, kind: it.kind, days: Math.round((now - it.lastUse) / MS_PER_DAY), bytes: it.bytes, paths: listed(it) }));
     return { report, left: leftAlone(plan, drive.id), tally };
   }
-  if (!need && !whole.length) {
+  if (!need && !due.length) {
     settle([], 0, false);
     return { report, left: leftAlone(plan, drive.id), tally };
   }
-  const done = await clearDrive(plan, whole, need, ctx);
+  const done = await clearDrive(plan, due, need, ctx);
   settle(done.items, done.failed, done.cut);
   const left = leftAlone(plan, drive.id);
   for (const [dir, reason] of done.blocked) left.push({ why: 'busy', dir: slashed(dir), drive: drive.id, reason });

@@ -45,7 +45,7 @@ export function unverifiedAlerts(r) {
 }
 
 const KIND_NAME = { incremental: 'incremental sessions', test: 'test programs', unit: 'compiled units', folder: 'whole idle folder' };
-const REASON_NAME = { idle: 'unused past the idle limit', limit: 'least recently used, to get the drive back within its limits' };
+const REASON_NAME = { idle: 'unused past the idle limit', stale: 'compile cache unused for over a day, on a drive that is filling',limit: 'least recently used, to get the drive back within its limits' };
 
 function used(row) {
   const from = Math.floor(row.newestDays);

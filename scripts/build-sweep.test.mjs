@@ -287,4 +287,21 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   s.remove();
 }
 
+{
+  // A drive near its cap, still within it, gives up the compile cache no build used for over a day, and nothing else.
+  const s = scratch('sweep-stale');
+  put(s.at('a', 'Cargo.toml'), 1);
+  const debug = buildFolder(s.at('a', 'target'));
+  const BYTES = 100000;
+  unit(debug, { pkg: 'serde', unit: 'lib-serde', hash: H.a, ageDays: 5 });
+  session(debug, 'game-1a2b3c4d5e6f7', 5, BYTES);
+  session(debug, 'tool-7f6e5d4c3b2a1', 0.5, BYTES);
+  const cacheNames = () => readdirSync(join(debug, 'incremental')).sort();
+  await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: QUIET });
+  same('with room to spare a day-old cache stays', cacheNames(), ['game-1a2b3c4d5e6f7', 'tool-7f6e5d4c3b2a1']);
+  const receipt = await sweep({ roots: [s.root], cfg: limits(2.2 * BYTES), holds: [], system: QUIET });
+  same('a filling drive loses it, under its cap',[cacheNames(), receipt.drives[0].rows.map((r) => r.reason)], [['tool-7f6e5d4c3b2a1'], ['stale']]);
+  s.remove();
+}
+
 console.log(`build-sweep: ${passed} passed, 0 failed`);
