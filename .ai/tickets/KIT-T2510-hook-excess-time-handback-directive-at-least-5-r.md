@@ -36,6 +36,8 @@ Item 3 not taken: the CPU read 41-100 percent during this session, with no build
 
 Before and after live numbers for this hook are in the latest note on KIT-T2386. Latest line: 57 ms against the 50 ms budget, one first-after-publish prompt, no normal prompt yet, so not set to review. Largest part left: handbacks.seen, 24 ms.
 
+Lines since: hand-back 57 and 55 ms against 50 (both first prompts after a publish). Left open; numbers on KIT-T2386.
+
 ## History
 - [2026-12-28 17:38] (created) bug — HOOK EXCESS (time): handback-directive: at least 5 runs in 5 minutes, and half of all, passed the time budget.
 - [2026-12-28 17:50] (landed) aba242e5 The prompt hook no longer builds a live-worker list it throws away (implements KIT-T2510, KIT-T2386)
@@ -44,3 +46,4 @@ Before and after live numbers for this hook are in the latest note on KIT-T2386.
 - [2026-12-28 22:36] (landed) cfb066f8 Store: landing lines of the hand-back hook and rulings check (implements KIT-T2386, KIT-T2503, KIT-T2510)
 - [2026-12-28 23:02] (landed) e70df8e3 The hook times tell which part of the hand-back check took how long (implements KIT-T2386, KIT-T2510)
 - [2026-12-28 23:33] (landed) 14b31646 The hook service reads a live session's transcripts ahead of its next prompt (implements KIT-T2386, KIT-T2510)
+- [2026-12-29 00:01] (landed) 96c55069 Store: live prompt times, the board rebuild cost and a non-converging supersede report (implements KIT-T2386, KIT-T2510,

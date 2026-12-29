@@ -58,6 +58,8 @@ Second round (22a4c853). First prompt after the 14b31646 publish (23:35:27 UTC, 
 
 Third round, live (service of 22a4c853, 23:55:46 UTC): one prompt line, the first after that publish, none after a fetch and no later normal prompt, so the normal case is NOT shown and the ticket stays open. Before and after, ms. Normal prompts before the read-ahead (1d4e31b0): hand-back 69, 225, 98, 71; landed notice 22, 2290, 19, 21. First prompts before: hand-back 297, 271, 252; landed 447, 352, 411; whole event 450, 357, 415. First prompt after 14b31646: hand-back 53, landed 15, whole 93. The 23:55:46 line: hand-back 57 (budget 50), landed 23, whole 210. Largest part left in the hand-back check: looking whether the agent already saw its result, 24 of 57 (ticket lookups now 10, roster 5). Largest in the whole event: stale-capability notice 183 (1 to 2 ms on later prompts). Read-ahead at that restart took 9.2 s in the background with builds running (449 ms the time before); it now includes the cold git question.
 
+Prompt lines since (2026-12-29): 23:55:46 hand-back 57, landed 23, whole 210, stale-capability 183; 00:01:54 hand-back 55, landed 25, whole 156, stale-capability 127. The second came 90 s after a fetch moved rapid-game's origin/main (00:00:24): landed notice 25 ms, where the two earlier first asks after a fetch took 1152 and 2290 (a read-ahead at service start had also run in between, so the 5 s look is not shown on its own). Both lines were the first prompt after a publish. Hand-back check 5 to 7 ms over its 50 ms budget (seen 21 to 24, tickets 9 to 10): left as is and not set to review.
+
 ## The programs are named, and the cause is removed
 
 Live record of 2026-12-28 00:51:13Z, the first slow prompt with names (runtime 9b80a318): five of its seven programs were `git rev-parse --show-superproject-working-tree`, 117 to 495 ms each, one after another; the other two were the landed-commit questions of another check. The successor check's stop at 00:51:26Z started the same git over and over.
@@ -104,3 +106,4 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-28 23:33] (landed) 14b31646 The hook service reads a live session's transcripts ahead of its next prompt (implements KIT-T2386, KIT-T2510)
 - [2026-12-28 23:50] (landed) 22a4c853 Have the landed-work git answer ready before the prompt, and ask for the hand-back tickets in one query (implements KIT-
 - [2026-12-28 23:55] (landed) cb635c53 Note the second prompt-time round on its ticket (implements KIT-T2386)
+- [2026-12-29 00:01] (landed) 96c55069 Store: live prompt times, the board rebuild cost and a non-converging supersede report (implements KIT-T2386, KIT-T2510,
