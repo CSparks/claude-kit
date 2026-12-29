@@ -137,6 +137,32 @@ fn a_report_with_an_edit_newer_than_its_check_is_held_once_until_the_check_runs(
     assert_eq!(hand_back(), "", "the second delivery of the same state passes");
 }
 
+/// Another writer's uncommitted error is theirs even once its claim has lapsed: the checker never touched the file.
+#[test]
+fn a_failure_in_a_file_another_writer_left_uncommitted_is_not_the_checkers() {
+    let pair = edited_by("parity|b2");
+    let side = &pair.sides[1];
+    let repo = std::path::Path::new(&side.repo);
+    side.write("repo/src/own.rs", "pub fn mine() {}\n");
+    let state = repo.parent().expect("a fixture").join("state");
+    let key = side.repo.replace([':', '\\', '/', ' '], "-");
+    let ledger = state.join(format!("{}.toolwrites.jsonl", key.trim_start_matches('-')));
+    let mine = json!({ "p": "src/own.rs", "h": "y", "ts": 11, "w": "parity|a1" });
+    let rows = std::fs::read_to_string(&ledger).expect("a ledger");
+    std::fs::write(&ledger, format!("{rows}{mine}\n")).expect("a ledger");
+    let run = |payload: Value| {
+        let mut call = TestCall::new(payload).cwd(&side.repo).build();
+        call.env = side.env.for_event();
+        CHECK.run(&call).expect("the check runs").refusal.unwrap_or_default()
+    };
+    let failed = "error[E0432]: unresolved import `super::launcher`\n --> src/lib.rs:1:5\nerror: could not compile `one` (lib) due to 1 previous error\n";
+    let mut check = json!({ "hook_event_name": "PostToolUse", "session_id": "parity", "cwd": side.repo, "agent_id": "a1" });
+    check.as_object_mut().expect("fields").extend(ran("cargo check", failed).as_object().expect("fields").clone());
+    run(check);
+    let stopped = run(json!({ "hook_event_name": "SubagentStop", "session_id": "parity", "cwd": side.repo, "agent_id": "a1" }));
+    assert!(!stopped.contains("FAILED"), "{stopped}");
+}
+
 /// A queued build lets the hand-back through, and the crate is named unchecked to the coordinator, once.
 #[test]
 fn a_hand_back_on_a_build_still_queued_names_the_crate_unchecked() {

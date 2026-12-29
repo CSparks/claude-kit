@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
-    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, unverified_crates, CheckRecord, Culprit,
-    Uncommitted, UnverifiedQuery,
+    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, uncommitted_files, unverified_crates,
+    CheckRecord, Culprit, Uncommitted, UnverifiedQuery,
 };
 use kit_base::jspath::{self, Style};
 use kit_base::paths;
@@ -176,7 +176,8 @@ impl Watch<'_> {
         let unfinished = killed || locked || failed_in.is_empty();
         let claimants = self.claimants(&files);
         let found = culprits(&files, &self.writer, &claimants, &|_, file| repo_relative(file, &self.call.env));
-        let theirs = !files.is_empty() && files.iter().all(|file| found.iter().any(|c| c.file == *file) && !self.has_edited(file));
+        let claimed = |file: &str| found.iter().any(|c| c.file == file);
+        let theirs = !files.is_empty() && files.iter().all(|file| !self.has_edited(file) && (claimed(file) || self.left_uncommitted(file)));
         self.record(CheckRecord { writer, ts: now, ok: false, scope: scope.clone(), failed: Some(failed_in.clone()), unfinished, theirs });
         if failed_in.is_empty() {
             return None;
@@ -199,10 +200,23 @@ impl Watch<'_> {
         claimants
     }
 
-    fn has_edited(&self, file: &str) -> bool {
+    /// Who is on record as having written `file`.
+    fn writers_of(&self, file: &str) -> Vec<String> {
         let tree = paths::git_root_of_file(file, &self.call.env);
         let path = repo_relative(file, &self.call.env);
-        self.turns.read_records(&tree, "toolwrites").iter().any(|edit| edit["w"].as_str() == Some(&self.writer) && edit["p"].as_str() == Some(&path))
+        let edits = self.turns.read_records(&tree, "toolwrites");
+        edits.iter().filter(|edit| edit["p"].as_str() == Some(&path)).filter_map(|edit| edit["w"].as_str().map(str::to_string)).collect()
+    }
+
+    fn has_edited(&self, file: &str) -> bool {
+        self.writers_of(file).contains(&self.writer)
+    }
+
+    /// A change no commit holds, on record as another writer's: its claim may have lapsed with its report.
+    fn left_uncommitted(&self, file: &str) -> bool {
+        let env = &self.call.env;
+        let path = repo_relative(file, env).to_lowercase();
+        !self.writers_of(file).is_empty() && uncommitted_files(&paths::git_root_of_file(file, env), env).is_some_and(|dirty| dirty.contains(&path))
     }
 
     /// Marks the failed crates and says who the writer waits on, `None` when it waits on nobody.
