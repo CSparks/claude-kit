@@ -235,19 +235,21 @@ impl Roster<'_> {
         }
         let scope = first_string(&[(payload, "agent_type"), (payload, "agentType")]);
         let transcript = first_string(&[(payload, "agent_transcript_path"), (payload, "agentTranscriptPath")]);
-        // Releasing the holds lists hundreds of folders and needs nothing of the transcript, so the two run side by side.
+        // Releasing the holds and reading the agent list need nothing of the transcript, so the three run side by side.
         let holders = self.holders();
-        let outcome = std::thread::scope(|running| {
-            running.spawn(|| holders.release_agent(id));
-            outcome::from_transcript(transcript, &call.env)
+        let (root, clock, env, kit_root) = (self.root, call.clock, &call.env, &call.kit_root);
+        let (outcome, rows) = std::thread::scope(|running| {
+            running.spawn(|| env.timed("stop.release", || holders.release_agent(id)));
+            let rows = running.spawn(|| env.timed("stop.agents", || read_reconciled(root, clock, env, kit_root)));
+            let outcome = env.timed("stop.transcript", || outcome::from_transcript(transcript, env));
+            (outcome, rows.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
         });
-        let rows = read_reconciled(self.root, call.clock, &call.env, &call.kit_root);
         let roster = rows.into_iter().find(|r| r.get("id").and_then(Value::as_str) == Some(id)).unwrap_or_default();
         let mut answer = Answer::pass();
         let mut seen = roster.clone();
         seen.insert("id".into(), id.into());
         seen.extend(outcome.clone());
-        answer = self.report_orphans(answer, id, &seen, transcript);
+        answer = env.timed("stop.shells", || self.report_orphans(answer, id, &seen, transcript));
         let model = [roster.get("model"), outcome.get("resolvedModel")].into_iter().flatten().find(|m| m.as_str().is_some_and(|s| !s.is_empty())).cloned();
         let mut patch = record(vec![("status", "done".into())]);
         if !scope.is_empty() {
@@ -258,14 +260,14 @@ impl Roster<'_> {
         }
         patch.extend(outcome.clone());
         patch.insert("source".into(), "subagentstop".into());
-        answer = unlisted(answer, self.update(id, patch));
+        answer = unlisted(answer, env.timed("stop.row", || self.update(id, patch)));
         let mut flagged = seen.clone();
         flagged.insert("transcript".into(), transcript.into());
-        let flag = waste_flag(&flagged, &call.env, &|lines: &[&str]| collapse_repeats(lines, MIN_RUN));
+        let flag = env.timed("stop.waste", || waste_flag(&flagged, env, &|lines: &[&str]| collapse_repeats(lines, MIN_RUN)));
         if !flag.is_empty() {
             answer = answer.note(&format!("RETIRE {}:{flag}\n", agent_ref(&seen, self.ladder)));
         }
-        outcome::append(self.root, id, &roster, payload, &outcome, call.clock.now_ms);
+        env.timed("stop.outcome", || outcome::append(self.root, id, &roster, payload, &outcome, clock.now_ms));
         answer
     }
 
