@@ -81,7 +81,7 @@ fn a_refused_edit_names_the_crates_left_broken() {
         left_broken_note(&f.markers, &f.turns, &query, &f.env)
     };
     assert!(note("s|a").is_empty(), "with no check recorded nothing is unchecked");
-    let record = CheckRecord { writer: "s|b".into(), ts: TEST_NOW_MS - 10, ok: true, scope: Vec::new(), failed: None, unfinished: false };
+    let record = CheckRecord { writer: "s|b".into(), ts: TEST_NOW_MS - 10, ok: true, scope: Vec::new(), ..CheckRecord::default() };
     record_check(&f.turns, &tree, &record, &f.env);
     let lines = note("s|a");
     assert_eq!(lines.len(), 2);

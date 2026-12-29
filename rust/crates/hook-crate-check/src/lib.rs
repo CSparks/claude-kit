@@ -3,20 +3,21 @@
 //! names the writer whose edit holds the failing file and marks the crate broken; a subagent handing back or ending with
 //! an edited crate no check covered is told once. A call that compiles, lands or reads nothing leaves at once.
 
+use std::fs;
 use std::sync::LazyLock;
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use hook_file_rules::broken_crates::{blocked_text, culprit_text, mark_broken, package_crates, Failure, Marker, Markers, Writers};
 use hook_file_rules::crate_checks::{
-    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, unverified_crates, CheckRecord, Uncommitted,
-    UnverifiedQuery,
+    cargo_compiles, crate_dir_of, culprits, error_files, nudge_text, read_checks, record_check, unverified_crates, CheckRecord, Culprit,
+    Uncommitted, UnverifiedQuery,
 };
 use kit_base::jspath::{self, Style};
 use kit_base::paths;
 use kit_broker::builds::detached_run::locate_run;
 use kit_shell::shell_cwd::command_cwd;
 use kit_shell::shell_segments::shell_of_tool;
-use kit_store::checkout_holder::{holders_dir, Holders};
+use kit_store::checkout_holder::{holders_dir, Entry, Holders};
 use kit_store::exclusions::exclude_footer;
 use kit_store::frameworks::check_roots::{check_trees, submodule_paths};
 use kit_store::frameworks::turn_writes::repo_relative;
@@ -55,6 +56,13 @@ fn text_of(value: Option<&Value>) -> String {
         Some(Value::Object(map)) => joined(map.values().map(|v| text_of(Some(v))).collect()),
         _ => String::new(),
     }
+}
+
+/// What the files hold that the command's output went to.
+fn redirected(call: &Call, cwd: &str) -> String {
+    let style = Style::native();
+    let files = tree_changes::redirect_targets(call).into_iter().filter(|target| !target.starts_with('&'));
+    files.filter_map(|target| fs::read(jspath::resolve(style, cwd, &[&target])).ok()).map(|bytes| format!("\n{}", String::from_utf8_lossy(&bytes))).collect()
 }
 
 /// A call's markers and the turn state they are attributed from.
@@ -127,8 +135,12 @@ impl Watch<'_> {
         let first = compiles.first()?;
         let env = &self.call.env;
         let cwd = command_cwd(command, start, Some(first.at), shell, env);
-        let output = self.said();
+        let mut output = self.said();
         let compile_only = compiles.iter().all(|c| c.compile_only);
+        // A failure whose text went to a file is read from that file.
+        if matches!(outcome::of(command, &output, compile_only, self.call.event() == Event::PostToolUseFailure), Outcome::Silent) {
+            output.push_str(&redirected(self.call, &cwd));
+        }
         let scope = run_credits::scopes_of(self.call, command, start, shell);
         let errored = self.call.event() == Event::PostToolUseFailure;
         let green = CheckRecord { writer: self.writer.clone(), ts: self.call.clock.now_ms, ok: true, scope: scope.clone(), ..CheckRecord::default() };
@@ -161,15 +173,39 @@ impl Watch<'_> {
             }
         }
         let unfinished = killed || locked || failed_in.is_empty();
-        self.record(CheckRecord { writer, ts: now, ok: false, scope: scope.clone(), failed: Some(failed_in.clone()), unfinished });
+        let claimants = self.claimants(&files);
+        let found = culprits(&files, &self.writer, &claimants, &|_, file| repo_relative(file, &self.call.env));
+        let theirs = !files.is_empty() && files.iter().all(|file| found.iter().any(|c| c.file == *file) && !self.has_edited(file));
+        self.record(CheckRecord { writer, ts: now, ok: false, scope: scope.clone(), failed: Some(failed_in.clone()), unfinished, theirs });
         if failed_in.is_empty() {
             return None;
         }
-        self.blame(output, &files, &crates, &scope)
+        self.blame(output, &files, &crates, &scope, &found)
+    }
+
+    /// The live claims of the trees that hold these files.
+    fn claimants(&self, files: &[String]) -> Vec<Entry> {
+        let env = &self.call.env;
+        let holders = Holders { dir: holders_dir(env) };
+        let mut claimants = Vec::new();
+        for file in files {
+            let tree = paths::git_root_of_file(file, env);
+            for mut claimant in holders.live_claimants(&tree, self.call.clock.now_ms, false).unwrap_or_default() {
+                claimant.insert("tree".to_string(), Value::from(tree.clone()));
+                claimants.push(claimant);
+            }
+        }
+        claimants
+    }
+
+    fn has_edited(&self, file: &str) -> bool {
+        let tree = paths::git_root_of_file(file, &self.call.env);
+        let path = repo_relative(file, &self.call.env);
+        self.turns.read_records(&tree, "toolwrites").iter().any(|edit| edit["w"].as_str() == Some(&self.writer) && edit["p"].as_str() == Some(&path))
     }
 
     /// Marks the failed crates and says who the writer waits on, `None` when it waits on nobody.
-    fn blame(&self, output: &str, files: &[String], crates: &[String], scope: &[String]) -> Option<String> {
+    fn blame(&self, output: &str, files: &[String], crates: &[String], scope: &[String], found: &[Culprit]) -> Option<String> {
         let env = &self.call.env;
         let now = self.call.clock.now_ms;
         let holders = Holders { dir: holders_dir(env) };
@@ -180,16 +216,6 @@ impl Watch<'_> {
         marked.iter().filter(|m| m.writer == self.writer).for_each(|m| self.markers.mark_told(m, &self.writer));
         let waited = if marked.is_empty() && files.is_empty() { self.markers.broken_in(scope, now) } else { marked };
         let waits_on: Vec<Marker> = waited.into_iter().filter(|m| !m.writer.is_empty() && m.writer != self.writer).collect();
-        let mut claimants = Vec::new();
-        for file in files {
-            let tree = tree_of(file);
-            for mut claimant in holders.live_claimants(&tree, now, false).unwrap_or_default() {
-                claimant.insert("tree".to_string(), Value::from(tree.clone()));
-                claimants.push(claimant);
-            }
-        }
-        let rel_of = |_: &str, file: &str| repo_relative(file, env);
-        let found = culprits(files, &self.writer, &claimants, &rel_of);
         if found.is_empty() && waits_on.is_empty() {
             return None;
         }

@@ -46,7 +46,7 @@ fn a_build_refusal_names_the_unchecked_crates_and_starts_nothing() {
     for path in ["edited/src/lib.rs", "landed/src/lib.rs"] {
         turns.append_record(&tree, "toolwrites", &json!({ "w": writer, "p": path, "ts": TEST_NOW_MS - 2000 }));
     }
-    let other = CheckRecord { writer: "o|x".into(), ts: TEST_NOW_MS - 10, ok: true, scope: Vec::new(), failed: None, unfinished: false };
+    let other = CheckRecord { writer: "o|x".into(), ts: TEST_NOW_MS - 10, ok: true, scope: Vec::new(), ..CheckRecord::default() };
     record_check(&turns, &tree, &other, &env);
     let pid = std::process::id();
     let hold = json!({ "host": hostname(), "pid": pid, "writer": "o|x", "scope": [temp.path("outer/sub/edited")], "ts": "2026-01-02T03:04:00.000Z", "cwd": sub, "label": "cargo check" });

@@ -38,6 +38,8 @@ pub struct CheckRecord {
     pub failed: Option<Vec<String>>,
     /// Killed, timed out, or its compiler died: it credits nothing and condemns no other crate.
     pub unfinished: bool,
+    /// Every error is in a file another live writer holds and this one never edited: its writer owes nothing for it.
+    pub theirs: bool,
 }
 
 impl CheckRecord {
@@ -49,6 +51,7 @@ impl CheckRecord {
             scope: strings(value.get("scope")).unwrap_or_default(),
             failed: strings(value.get("failed")),
             unfinished: value["unfinished"].as_bool() == Some(true),
+            theirs: value["theirs"].as_bool() == Some(true),
         }
     }
 
@@ -63,6 +66,9 @@ impl CheckRecord {
         }
         if self.unfinished {
             map.insert("unfinished".into(), true.into());
+        }
+        if self.theirs {
+            map.insert("theirs".into(), true.into());
         }
         Value::Object(map)
     }
@@ -234,7 +240,7 @@ pub fn unverified_crates(turns: &TurnStore, query: &UnverifiedQuery, env: &Env) 
             let covering = mine.iter().rev().filter(|c| covers(c)).max_by_key(|c| c.ts);
             let crate_dir = low_slash(&dir);
             match covering {
-                Some(check) if check.ts >= edited_at => (!check.ok).then(|| {
+                Some(check) if check.ts >= edited_at => (!check.ok && !check.theirs).then(|| {
                     let failed = check.failed.as_ref().is_none_or(|list| list.contains(&crate_dir));
                     Unverified { crate_dir, failed, unfinished: !failed && check.unfinished }
                 }),

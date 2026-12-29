@@ -66,7 +66,7 @@ fn an_edited_crate_is_unverified_until_a_later_check_covers_it() {
     };
     assert_eq!(ask(&[]).len(), 1);
     let scope = vec![crate_dir_of(&temp.path("a/src/lib.rs"))];
-    let check = |ts, ok, failed: Option<Vec<String>>| CheckRecord { writer: "s|a".into(), ts, ok, scope: scope.clone(), failed, unfinished: false };
+    let check = |ts, ok, failed: Option<Vec<String>>| CheckRecord { writer: "s|a".into(), ts, ok, scope: scope.clone(), failed, ..CheckRecord::default() };
     assert!(ask(&[check(20, true, None)]).is_empty());
     assert!(ask(&[check(20, false, None)])[0].failed);
     assert!(!ask(&[check(20, false, Some(vec!["other".into()]))])[0].failed);

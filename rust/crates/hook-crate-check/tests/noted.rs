@@ -3,7 +3,9 @@
 use hook_core::testing::TestCall;
 use hook_crate_check::CHECK;
 use hook_parity::{Pair, Side};
+use kit_store::checkout_holder::{holders_dir, Beat, Claim, Holders};
 use serde_json::{json, Value};
+use tree_changes::turns_of;
 
 const MANIFEST: &str = "[package]\nname = \"one\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
 const BROKEN: &str = "src/lib.rs:1:15: error[E0425]: cannot find value `x`\nerror: could not compile `one` (lib) due to 1 previous error\n";
@@ -57,6 +59,35 @@ fn a_redirected_check_that_failed_leaves_the_mark() {
     assert!(marked(side).ends_with("src/lib.rs"), "a check that exited 101 is no pass");
     judged(side, "PostToolUse", "cargo check 2>&1 | tail -1", "");
     assert!(marked(side).ends_with("src/lib.rs"), "silence over an untouched file is no pass");
+}
+
+/// What a stop of writer `s|a1` is told after it edited `src/mine.rs` and ran a redirected check that failed in
+/// `src/lib.rs`, which `holder` has claimed. The check's text is in the file its output went to.
+fn told_at_stop(holder: &str, said: &str) -> String {
+    let pair = game();
+    let side = &pair.sides[1];
+    side.write("repo/src/mine.rs", "pub fn b() {}\n");
+    side.write("repo/target/c.txt", said);
+    let mut payload = json!({ "hook_event_name": "PostToolUse", "session_id": "s", "cwd": side.repo, "tool_name": "Bash", "agent_id": "a1", "tool_input": { "command": REDIRECTED }, "tool_response": { "stdout": "exit=101\n" } });
+    let mut call = TestCall::new(payload.clone()).cwd(&side.repo).build();
+    call.env = side.env.for_event();
+    let holders = Holders { dir: holders_dir(&call.env) };
+    let now = call.clock.now_ms;
+    turns_of(&call).append_record(&side.repo, "toolwrites", &json!({ "w": "s|a1", "p": "src/mine.rs", "ts": now - 1 }));
+    holders.beat(&Beat { tree: &side.repo, session: "s", label: "subagent", agent: holder, origin: &side.repo, edited: "src/lib.rs", now_ms: now });
+    holders.claim_file(&Claim { tree: &side.repo, session: "s", agent: holder, label: "subagent", rel: "src/lib.rs", head: "", now_ms: now });
+    CHECK.run(&call).expect("the check runs");
+    payload["hook_event_name"] = Value::from("SubagentStop");
+    let mut stop = TestCall::new(payload).cwd(&side.repo).build();
+    stop.env = side.env.for_event();
+    CHECK.run(&stop).expect("the stop runs").refusal.unwrap_or_default()
+}
+
+#[test]
+fn a_check_that_failed_only_in_another_writers_files_lets_its_writer_stop() {
+    assert_eq!(told_at_stop("a2", BROKEN), "");
+    let own = told_at_stop("a1", BROKEN);
+    assert!(own.contains("your last cargo check of it FAILED"), "{own}");
 }
 
 #[test]

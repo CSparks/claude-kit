@@ -152,6 +152,7 @@ fn the_rust_reads_and_writes_what_the_javascript_does() {
         scope: vec![at("tree/c")],
         failed: Some(vec!["C:\\X\\Y".into()]),
         unfinished: true,
+        theirs: false,
     };
     record_check(&turns, &tree, &record, &env);
     let message = put("msg.txt", "mine");
