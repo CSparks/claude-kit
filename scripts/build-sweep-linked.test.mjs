@@ -10,7 +10,8 @@ import { findBuildDirs } from './build-sweep/discover.mjs';
 import { QUIET, limits } from './build-sweep/fixture.mjs';
 import { sweep } from './build-sweep/sweep.mjs';
 
-const ROOMY_CAP = 2 ** 40;
+// A cap everything is over; what a build used in the last hours stays all the same.
+const TIGHT_CAP = 1;
 const DAY = 86400000;
 const NOW = Date.now();
 const OLD = 'aaaaaaaaaaaaaaaa';
@@ -35,7 +36,7 @@ const link = (to, at) => {
 };
 // Two generations of one crate: one file in deps/, one in .fingerprint/ and one in build/ each.
 const profile = (dir) => {
-  for (const [hash, age] of [[OLD, 30], [NEW, 1]]) {
+  for (const [hash, age] of [[OLD, 30], [NEW, 0]]) {
     put(join(dir, 'deps', `libserde-${hash}.rlib`), age);
     put(join(dir, '.fingerprint', `serde-${hash}`, 'lib-serde'), age);
     put(join(dir, 'build', `serde-${hash}`, 'output'), age);
@@ -54,7 +55,7 @@ const found = (root) => findBuildDirs(root).flatMap((b) => b.profiles.map((p) =>
 const temp = realpathSync.native(mkdtempSync(join(tmpdir(), 'sweep-linked-')));
 process.env.CLAUDE_KIT_SWEEP_HOME = join(temp, 'home');
 const root = join(temp, 'dev');
-const quiet = { roots: [root], walk: true, cfg: limits(ROOMY_CAP), holds: [], system: QUIET };
+const quiet = { roots: [root], walk: true, cfg: limits(TIGHT_CAP), holds: [], system: QUIET };
 const away = join(temp, 'other-drive');
 const R = (...p) => join(root, ...p);
 const A = (...p) => join(away, ...p);
@@ -89,7 +90,7 @@ const dry = await sweep({ ...quiet, dryRun: true });
 same('a dry run touches nothing', filesUnder(moved), before);
 const real = await sweep(quiet);
 const gone = [`.fingerprint/serde-${OLD}/lib-serde`, `build/serde-${OLD}/output`, `deps/libserde-${OLD}.rlib`, `examples/demo-${OLD}.exe`];
-same('only the unit nobody used for weeks goes', before.filter((f) => !filesUnder(moved).includes(f)), gone);
+same('only the unit used longest ago goes, the one just built stays',before.filter((f) => !filesUnder(moved).includes(f)), gone);
 same('the receipt counts the bytes removed from the linked folder', [real.bytes, dry.bytes], [(gone.length - 1) * BODY.length, (gone.length - 1) * BODY.length]);
 ok('the link is still the same link', isLink(R('app', 'target', 'debug')) && realpathSync.native(R('app', 'target', 'debug')) === moved);
 

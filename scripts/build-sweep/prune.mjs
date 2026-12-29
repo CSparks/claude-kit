@@ -1,9 +1,9 @@
 // prune.mjs — which items of a drive go, and their removal (KIT-T2267).
 //
-//   chooseItems(items, { need, now, idleMs }) -> [{ ...item, reason }]   in the order they go
-//     Items unused for `idleMs` go whatever the drive holds (reason 'idle'; Infinity turns that off). Then, until `need` bytes are
-//     chosen, the least recently used (reason 'limit'). Within one day of use the cheapest to rebuild go first: incremental
-//     sessions, test programs, other units, whole folders. Nothing used in the last RECENT_MS goes.
+//   chooseItems(items, { need, now }) -> [{ ...item, reason: 'limit' }]   in the order they go, until `need` bytes are chosen; none
+//     when the drive is within its limits. Compile cache goes before anything a build or a run links: first the sessions of a crate
+//     that a newer session of it has superseded, then the other sessions, then the rest. Within each, the least recently used first,
+//     and within one day of use test programs before other units. Nothing used in the last RECENT_MS goes. Whole folders are plan.mjs's.
 //   treeSize(path)          -> bytes under path, links unfollowed except a followable profile link directly under it (KIT-T2223)
 //   touchedSince(path, ms)  -> true when anything anywhere under path was modified at or after ms
 //   removeItem(item)        -> true when all of it is gone. Except for a whole folder, whose caller has asked safety.mjs, an item may
@@ -20,7 +20,7 @@ const RM_RETRIES = 2;
 const MS_PER_HOUR = 60 * 60 * 1000;
 const HOURS_PER_DAY = 24;
 export const RECENT_MS = 2 * MS_PER_HOUR;
-const REBUILD_ORDER = [KIND.incremental, KIND.test, KIND.unit, KIND.folder];
+const REBUILD_ORDER = [KIND.test, KIND.unit];
 const CLEARABLE = new Map([
   ['deps', ARTIFACT_HASH], ['examples', ARTIFACT_HASH], ['build', ARTIFACT_HASH], ['.fingerprint', ARTIFACT_HASH], ['incremental', INCREMENTAL_HASH],
 ]);
@@ -61,16 +61,27 @@ export function treeSize(path) {
   }, walkSize(path));
 }
 
-export function chooseItems(items, { need = 0, now = Date.now(), idleMs = Infinity } = {}) {
+// The newest session of each crate of each profile; every other session of that crate is superseded.
+function newestSessions(items) {
+  const newest = new Map();
+  const crateOf = (it) => `${it.profile}|${parseName(it.name, INCREMENTAL_HASH)?.crate}`;
+  for (const it of items.filter((i) => i.kind === KIND.incremental)) {
+    if (!(newest.get(crateOf(it))?.lastUse >= it.lastUse)) newest.set(crateOf(it), it);
+  }
+  return new Set(newest.values());
+}
+
+export function chooseItems(items, { need, now = Date.now() }) {
   const age = (it) => now - it.lastUse;
   const days = (it) => Math.floor(age(it) / (HOURS_PER_DAY * MS_PER_HOUR));
-  const order = [...items].filter((it) => age(it) >= RECENT_MS).sort((a, b) =>
-    days(b) - days(a) || REBUILD_ORDER.indexOf(a.kind) - REBUILD_ORDER.indexOf(b.kind) || a.lastUse - b.lastUse || a.name.localeCompare(b.name));
-  const chosen = order.filter((it) => age(it) >= idleMs).map((it) => ({ ...it, reason: 'idle' }));
-  let left = need - chosen.reduce((sum, it) => sum + it.bytes, 0);
+  const current = newestSessions(items);
+  const tier = (it) => (it.kind !== KIND.incremental ? 2 : current.has(it) ? 1 : 0);
+  const order = [...items].filter((it) => age(it) >= RECENT_MS && it.bytes > 0).sort((a, b) =>
+    tier(a) - tier(b) || days(b) - days(a) || REBUILD_ORDER.indexOf(a.kind) - REBUILD_ORDER.indexOf(b.kind) || a.lastUse - b.lastUse || a.name.localeCompare(b.name));
+  const chosen = [];
+  let left = need;
   for (const it of order) {
     if (left <= 0) break;
-    if (age(it) >= idleMs || it.bytes <= 0) continue;
     chosen.push({ ...it, reason: 'limit' });
     left -= it.bytes;
   }

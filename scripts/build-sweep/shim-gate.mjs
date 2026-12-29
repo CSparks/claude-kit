@@ -2,8 +2,9 @@
 //
 //   profileFolderOf({ args, targetDir, cwd })  -> the profile folder the build writes into: its drive is the one that fills up
 //   beforeBuild(build) -> text | null   the refusal to print instead of building. Under the floor it clears that drive's least
-//                                       recently used output first, for at most CLEAR_MS, and refuses only if that was not enough
-//   whileBuilding(build) -> { poll() -> text | null }   under the floor it starts a clearing beside the build; below limitsFor().stopAt
+//                                       recently used output first, for at most CLEAR_MS, and refuses only if that was not enough.
+//                                       Under limitsFor().startFree it starts a clearing beside the build and does not wait
+//   whileBuilding(build) -> { poll() -> text | null }   under startFree it starts a clearing beside the build; below limitsFor().stopAt
 //                                       it returns the reason to stop the build, because a full drive fails every program on it
 //   afterBuild(build)                   measures the folder and applies the limits in a process of its own; never waits for it
 //     build = { args, targetDir, cwd }
@@ -79,11 +80,15 @@ async function clearThenJudge(build) {
   return now.drive.free < now.floor ? `not started: ${shortOf(now)} after clearing old build output. ${await holding(now.drive.id)}` : null;
 }
 
-export async function beforeBuild(build) {
+export async function beforeBuild(build, { start = startSweep } = {}) {
   try {
     if (isOff(build.cwd)) return null;
     const at = room(build);
-    if (!at || at.drive.free >= at.floor) return null;
+    if (!at || at.drive.free >= at.startFree) return null;
+    if (at.drive.free >= at.floor) {
+      if (at.enforcing) start(['--check']);
+      return null;
+    }
     if (at.enforcing) return await clearThenJudge(build);
     say(`warning: ${shortOf(at)}. ${await holding(at.drive.id)}`);
   } catch (e) {
@@ -106,7 +111,7 @@ export function whileBuilding(build, { start = startSweep, now = Date.now } = {}
   let broken = false;
   const look = () => {
     const at = room(build);
-    if (!at || at.drive.free >= at.floor) return null;
+    if (!at || at.drive.free >= (at.enforcing ? at.startFree : at.floor)) return null;
     if (!at.enforcing) {
       if (!warned) say(`warning: ${shortOf(at)} while this build runs`);
       warned = true;

@@ -3,58 +3,40 @@
 //   limitState(drive, output, cfg) -> { ...limitsFor, over, under, need }   `need` = bytes to clear to be back at the targets
 //   passDrive(profiles, ctx) -> { report, left, tally }
 //     ctx = { state(), os, live, cfg, now, idle, idleSince, deadline, enforcing, trigger }   state() = guard.mjs's reads, taken once
-//     report  { id, total, free, cap, floor, need, output, projects, clearable, cleared, rows, items?, waiting? }
-//             `items` (a preview only) names every path; `waiting` = nothing could be cleared a moment ago, so nothing was tried
+//     report  { id, total, free, cap, floor, need, output, projects, clearable?, cleared, rows, items?, waiting?, cut?, unread?, stale? }
+//             `clearable` only when something had to go; `items` (a preview only) names every path; `waiting` = nothing could be cleared
+//             a moment ago, so nothing was tried; `cut` = the deadline ended it, the next run carries on; `unread` = profile folders
+//             whose content is not known yet; `stale` = sizes that are the last recorded ones
 //     left    [{ why: 'held'|'unverified'|'busy'|'kept', dir, drive, bytes, reason?, date?, count? }]   what stays, and why
 //     tally   { removed, wholeDirs, bytes, failed }
+//
+// A drive within its limits loses only whole idle folders, and only on a run that asks for the idle rule. Past a limit, or once
+// free space is under the level a clearing starts at, items go in prune.mjs's order. That needs the items of every folder, so while some are unread only a drive short of free space is cleared.
 
 import { readdirSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import { clearItems, itemKey } from './clear.mjs';
-import { driveOf } from './drives.mjs';
-import { inUse } from './guard.mjs';
+import { clearItems } from './clear.mjs';
 import { KIND } from './inventory.mjs';
 import { patchDrive, readDrive } from './ledger.mjs';
-import { chooseItems, touchedSince, treeSize } from './prune.mjs';
+import { attempt, drivePlan } from './plan.mjs';
+import { chooseItems } from './prune.mjs';
 import { limitsFor } from './storage-config.mjs';
-import { measure } from './survey.mjs';
+import { READ, measure } from './survey.mjs';
 
 const MS_PER_MINUTE = 60 * 1000;
 const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
 const RETRY_EXHAUSTED_MS = 15 * MS_PER_MINUTE;
-const MAX_ROUNDS = 5;
-const REASON = { idle: 'idle', limit: 'limit' };
 
-export const slashed = (p) => p.split(sep).join('/');
+const slashed = (p) => p.split(sep).join('/');
 const sum = (list, pick) => list.reduce((n, x) => n + pick(x), 0);
+const bytesOf = (items) => sum(items, (it) => it.bytes);
 
 export function limitState(drive, output, cfg) {
   const limits = limitsFor(drive, cfg);
   const over = output > limits.cap;
-  const under = drive.free < limits.floor;
+  const under = drive.free < limits.startFree;
   const need = Math.max(over ? output - limits.capTarget : 0, under ? limits.freeTarget - drive.free : 0);
   return { ...limits, over, under, need };
-}
-
-// One item for a folder nobody used for weeks, with its lanes; null when it must stay or was used since.
-function wholeFolder(folder, all, idleSince) {
-  const inside = all.filter((f) => f === folder || f.dir.startsWith(folder.dir + sep));
-  if (inside.some((f) => f.hold || !f.verified || f.busy || f.kept.some((k) => !k.cargo) || f.items.some((it) => it.lastUse >= idleSince))) return null;
-  if (folder.wholeBlocker() || touchedSince(folder.dir, idleSince)) return null;
-  const lastUse = Math.max(0, ...inside.flatMap((f) => f.items.map((it) => it.lastUse)));
-  return { kind: KIND.folder, name: folder.dir, paths: [folder.dir], bytes: treeSize(folder.dir), lastUse, folder, idleSince };
-}
-
-function candidates(list, idleSince) {
-  const items = [];
-  const whole = [];
-  for (const folder of list.filter((f) => f.verified && !f.hold && !f.busy)) {
-    if (whole.some((w) => folder.dir.startsWith(w.name + sep))) continue;
-    const item = wholeFolder(folder, list, idleSince);
-    if (item) whole.push(item);
-    else items.push(...folder.items);
-  }
-  return [...whole, ...items];
 }
 
 function rowsOf(chosen, now) {
@@ -64,7 +46,7 @@ function rowsOf(chosen, now) {
     const days = group.map((it) => (now - it.lastUse) / MS_PER_DAY);
     return {
       project: (first.folder || first.owner.folder).project, folder: slashed(first.profile || first.name), kind: first.kind, reason: first.reason,
-      count: group.length, bytes: sum(group, (it) => it.bytes), oldestDays: Math.max(...days), newestDays: Math.min(...days),
+      count: group.length, bytes: bytesOf(group), oldestDays: Math.max(...days), newestDays: Math.min(...days),
     };
   }).sort((a, b) => b.bytes - a.bytes);
 }
@@ -72,87 +54,87 @@ function rowsOf(chosen, now) {
 // A whole folder is listed with what lies in it, so a reader of the preview sees more than its name.
 const listed = (it) => (it.kind === KIND.folder ? [it.name, ...readdirSync(it.name).map((n) => join(it.name, n))] : it.paths).map(slashed);
 
-const usedNow =(profile) => new Map(measure(profile, { fresh: true }).items.map((it) => [itemKey(it), it.lastUse]));
-
-// A folder that turns out to be in use leaves the pool and the next round makes up for it from the others.
-async function clearDrive(list, need, { live, os, now, deadline, idleSince, idleMs }) {
+// Each round clears what the plan holds oldest. An item that turned out to be used since stays, its folder is known afresh, and the
+// next round makes up for it; every round tries at least one item no round tried before, so the rounds end.
+async function clearDrive(plan, whole, need, { live, os, now, deadline }) {
   const total = { removed: 0, bytes: 0, failed: 0, items: [], blocked: new Map() };
-  let open = list;
-  for (let round = 0; round < MAX_ROUNDS && Date.now() <= deadline; round += 1) {
-    const taken = new Set(total.items.map((it) => it.paths[0]));
-    const pool = candidates(open, idleSince).filter((it) => !taken.has(it.paths[0]));
-    const chosen = chooseItems(pool, { need: need - total.bytes, now, idleMs });
-    const r = await clearItems(chosen, { live, lock: os.lock, usedNow, deadline });
-    total.removed += r.removed;
-    total.bytes += r.bytes;
-    total.failed += r.failed;
+  const taken = new Set();
+  let chosen = whole;
+  const next = () => chooseItems(plan.items(taken), { need: need - total.bytes, now });
+  if (!chosen.length) chosen = next();
+  while (chosen.length && Date.now() <= deadline) {
+    const r = await clearItems(chosen, { live, lock: os.lock, usedNow: plan.refresh, deadline, lockHoldMs: os.lockHoldMs });
+    for (const key of ['removed', 'bytes', 'failed']) total[key] += r[key];
     total.items.push(...r.done);
-    for (const [dir, reason] of r.blocked) total.blocked.set(dir, reason);
-    open = open.filter((f) => !total.blocked.has(f.dir));
-    if (!r.blocked.size) break;
+    for (const [dir, reason] of r.blocked) {
+      total.blocked.set(dir, reason);
+      taken.add(dir);
+    }
+    for (const it of chosen) taken.add(attempt(it));
+    for (const it of r.done.filter((d) => d.kind === KIND.folder)) taken.add(it.name);
+    chosen = next();
   }
+  total.cut = chosen.length > 0;
   return total;
 }
 
-const busyNow = (folder, { state, os }) => inUse(folder, state()) || (folder.profiles.some((p) => os.lockedNow(p.path)) ? 'cargo is compiling in it' : null);
-
-function foldersOn(profiles, measured, ctx) {
-  return [...Map.groupBy(profiles, (p) => p.folder)].map(([folder, mine]) => {
-    const found = mine.map((p) => measured.get(p));
-    const busy = ctx && busyNow(folder, ctx);
-    return { ...folder, busy, bytes: sum(found, (m) => m.total), items: found.flatMap((m) => m.items || []), kept: found.flatMap((m) => m.kept || []) };
-  });
-}
-
-function leftAlone(list, drive) {
-  return list.flatMap((f) => {
-    const at = { dir: slashed(f.dir), project: f.project, drive, bytes: f.bytes };
-    if (f.hold) return [{ why: 'held', ...at, reason: f.hold.reason, date: f.hold.date }];
-    if (!f.verified) return [{ why: 'unverified', ...at }];
-    if (f.busy) return [{ why: 'busy', ...at, reason: f.busy }];
-    const kept = f.kept.filter((k) => !k.cargo);
-    return kept.length ? [{ why: 'kept', ...at, bytes: sum(kept, (k) => k.bytes), count: kept.length }] : [];
+function leftAlone(plan, drive) {
+  const busy = plan.busyFolders();
+  const at = (f) => ({ dir: slashed(f.dir), project: f.project, drive, bytes: plan.output(f) });
+  return plan.list.flatMap((f) => {
+    if (f.hold) return [{ why: 'held', ...at(f), reason: f.hold.reason, date: f.hold.date }];
+    if (!f.verified) return [{ why: 'unverified', ...at(f) }];
+    const inUse = busy.find((b) => b.folder === f);
+    if (inUse) return [{ why: 'busy', ...at(f), reason: inUse.reason }];
+    const kept = plan.kept(f);
+    return sum(kept, (k) => k.count) ? [{ why: 'kept', ...at(f), bytes: bytesOf(kept), count: sum(kept, (k) => k.count) }] : [];
   });
 }
 
 export async function passDrive(profiles, ctx) {
-  const { cfg, now, idle, idleSince, deadline, enforcing, trigger } = ctx;
-  const drive = driveOf(profiles[0].path);
-  const readAll = (fresh) => new Map(profiles.map((p) => [p, measure(p, { fresh, now })]));
-  let measured = readAll(idle);
-  const limits = limitState(drive, sum([...measured.values()], (m) => m.total), cfg);
+  const { cfg, now, idle, idleSince, deadline, enforcing, trigger, os } = ctx;
+  const drive = os.driveOf(profiles[0].path);
+  const plan = drivePlan(profiles, ctx);
+  // Half of the time that is left, so that a clearing gets its share.
+  plan.readTotals(deadline === Infinity ? deadline : (Date.now() + deadline) / 2);
+  const limits = limitState(drive, plan.output(), cfg);
   const exhausted = !idle && limits.need > 0 && now - (readDrive(drive.id).exhaustedAt || 0) < RETRY_EXHAUSTED_MS;
-  const judging = idle || (enforcing && limits.need > 0 && !exhausted);
-  if (judging && !idle) measured = readAll(true);
-  const list = foldersOn(profiles, measured, judging ? ctx : null);
+  const clearing = limits.need > 0 && !exhausted && (idle || enforcing);
+  if (clearing) plan.readItems();
+  const unread = clearing ? plan.unread() : 0;
+  const need = clearing && (!unread || limits.under) ? limits.need : 0;
+  const whole = idle && idleSince > 0 ? plan.idleFolders().map((it) => ({ ...it, reason: 'idle' })) : [];
   const projects = {};
-  for (const f of list) projects[f.project] = (projects[f.project] || 0) + f.bytes;
-  const pool = judging ? candidates(list, idleSince) : [];
+  for (const f of plan.list) projects[f.project] = (projects[f.project] || 0) + plan.output(f);
   const report = {
-    ...drive, cap: limits.cap, floor: limits.floor, need: limits.need, output: sum(list, (f) => f.bytes), projects,
-    clearable: sum(pool, (it) => it.bytes), cleared: 0, rows: [], ...(exhausted ? { waiting: true } : {}),
+    ...drive, cap: limits.cap, floor: limits.floor, need: limits.need, output: plan.output(), projects, cleared: 0, rows: [],
+    ...(clearing ? { clearable: bytesOf(plan.items()) } : {}), ...(exhausted ? { waiting: true } : {}), ...(unread ? { unread } : {}), ...(plan.stale() ? { stale: plan.stale() } : {}),
   };
-  const left = leftAlone(list, drive.id);
   const tally = { removed: 0, wholeDirs: 0, bytes: 0, failed: 0 };
-  const idleMs = idle ? now - idleSince : Infinity;
-  if (!judging) return { report, left, tally };
-  const settle = (items, bytes, failed) => {
-    report.cleared = bytes;
+  const settle = (items, failed, cut) => {
+    report.cleared = bytesOf(items);
     report.rows = rowsOf(items, now);
-    Object.assign(tally, { removed: items.length, wholeDirs: items.filter((it) => it.kind === KIND.folder).length, bytes, failed });
+    if (cut || Date.now() > deadline) report.cut = true;
+    Object.assign(tally, { removed: items.length, wholeDirs: items.filter((it) => it.kind === KIND.folder).length, bytes: report.cleared, failed });
   };
   if (!enforcing) {
-    const chosen = chooseItems(pool, { need: limits.need, now, idleMs });
-    settle(chosen, sum(chosen, (it) => it.bytes), 0);
+    const gone = new Set(whole.map((it) => it.name));
+    const chosen = need || whole.length ? [...whole, ...plan.confirm(() => chooseItems(plan.items(gone), { need: need - bytesOf(whole), now }))] : [];
+    settle(chosen, 0, false);
     report.items = chosen.map((it) => ({ reason: it.reason, kind: it.kind, days: Math.round((now - it.lastUse) / MS_PER_DAY), bytes: it.bytes, paths: listed(it) }));
-    return { report, left, tally };
+    return { report, left: leftAlone(plan, drive.id), tally };
   }
-  const done = await clearDrive(list, limits.need, { ...ctx, idleMs });
-  settle(done.items.map((it) => ({ ...it, reason: now - it.lastUse >= idleMs ? REASON.idle : REASON.limit })), done.bytes, done.failed);
+  if (!need && !whole.length) {
+    settle([], 0, false);
+    return { report, left: leftAlone(plan, drive.id), tally };
+  }
+  const done = await clearDrive(plan, whole, need, ctx);
+  settle(done.items, done.failed, done.cut);
+  const left = leftAlone(plan, drive.id);
   for (const [dir, reason] of done.blocked) left.push({ why: 'busy', dir: slashed(dir), drive: drive.id, reason });
-  for (const p of new Set(done.items.map((it) => it.owner).filter(Boolean))) measure(p, { fresh: true, now });
-  const short = Math.max(0, limits.need - done.bytes);
-  const tried = Date.now() <= deadline;
-  patchDrive(drive.id, { exhaustedAt: short > 0 && tried ? now : null, lastClearing: { at: new Date(now).toISOString(), trigger, removed: tally.removed, bytes: done.bytes, short } });
+  for (const p of new Set(done.items.map((it) => it.owner).filter(Boolean))) measure(p, { level: READ.fresh, now });
+  const short = Math.max(0, need - done.bytes);
+  // A folder a build held for a moment may give way at the next one, so only a clearing nothing stood in the way of backs off.
+  patchDrive(drive.id, { exhaustedAt: short > 0 && !report.cut && !done.blocked.size ? now : null,lastClearing: { at: new Date(now).toISOString(), trigger, removed: tally.removed, bytes: done.bytes, short } });
   return { report, left, tally };
 }

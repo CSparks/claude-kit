@@ -19,6 +19,7 @@ import { sweep } from './build-sweep/sweep.mjs';
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'build-sweep.mjs');
 const H = { a: 'aaaaaaaaaaaaaaaa', b: 'bbbbbbbbbbbbbbbb', c: 'cccccccccccccccc', d: 'dddddddddddddddd', e: 'eeeeeeeeeeeeeeee' };
 const ROOMY = limits(2 ** 40);
+const FULL = limits(1);
 let passed = 0;
 const ok = (name, cond) => { assert.ok(cond, name); passed += 1; };
 const same = (name, actual, expected) => { assert.deepEqual(actual, expected, name); passed += 1; };
@@ -71,16 +72,18 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   unit(debug, { pkg: 'syn', unit: 'lib-syn', hash: H.b, ageDays: 2 });
   unit(debug, { pkg: 'rand', unit: 'lib-rand', hash: H.c, ageDays: 40 });
   const before = listing(debug);
-  const reported = await sweep({ roots: [s.root], cfg: { ...ROOMY, mode: 'report' }, holds: [], system: QUIET });
+  // A cap one unit over its lower target.
+  const tight = limits(250);
+  const reported = await sweep({ roots: [s.root], cfg: { ...tight, mode: 'report' }, holds: [], system: QUIET });
   same('with the switch off nothing is deleted', listing(debug), before);
   ok('with the switch off the receipt lists what would go, with paths', reported.dryRun && reported.removed === 1 && reported.drives[0].items[0].paths.length === 2);
-  const dry = await sweep({ roots: [s.root], cfg: ROOMY, dryRun: true, holds: [], system: QUIET });
+  const dry = await sweep({ roots: [s.root], cfg: tight, dryRun: true, holds: [], system: QUIET });
   same('a dry run deletes nothing', listing(debug), before);
-  const real = await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: QUIET });
+  const real = await sweep({ roots: [s.root], cfg: tight, holds: [], system: QUIET });
   ok('the real run removes what the dry run said', real.removed === dry.removed && real.bytes === dry.bytes);
-  same('only the unit nobody used for weeks goes; the old unit a build read yesterday stays beside its newer sibling', gone(before, listing(debug)), [
+  same('only the unit used longest ago goes; the old unit a build read yesterday stays beside its newer sibling', gone(before, listing(debug)), [
     `.fingerprint/rand-${H.c}/invoked.timestamp`, `.fingerprint/rand-${H.c}/lib-rand`, `deps/librand-${H.c}.rlib`]);
-  const again = await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: QUIET });
+  const again = await sweep({ roots: [s.root], cfg: tight, holds: [], system: QUIET });
   ok('a second run finds nothing more', again.removed === 0);
   s.remove();
 }
@@ -94,7 +97,7 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   for (const age of ages) unit(debug, { pkg: `crate${age}`, unit: 'lib-x', hash: H.a.slice(2) + String(age).padStart(2, '0'), ageDays: age, bytes: 10000 });
   const cfg = limits(90000);
   const unread = await sweep({ roots: [s.root], cfg: { ...cfg, mode: 'report' }, holds: [], idle: false, system: { ...QUIET, processes: () => assert.fail('scanned') } });
-  ok('a check that may not delete only measures: no process scan, no candidates', unread.drives[0].need > 0 && unread.removed === 0 && unread.drives[0].clearable === 0);
+  ok('a check that may not delete only measures: no process scan, no candidates', unread.drives[0].need > 0 && unread.removed === 0 && unread.drives[0].clearable === undefined);
   await sweep({ roots: [s.root], cfg, holds: [], idle: false, system: QUIET });
   const kept = ages.filter((age) => existsSync(join(debug, 'deps', `libcrate${age}-${H.a.slice(2)}${String(age).padStart(2, '0')}.rlib`)));
   same('the oldest use goes first and the clearing stops at the lower target', kept, [1, 2, 3, 4, 5, 6, 7]);
@@ -129,7 +132,7 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
     lockedNow: (p) => p === debug.locked,
     lock: async (p) => (p === debug.taken ? null : { release: async () => {} }),
   };
-  const receipt = await sweep({ roots: [s.root], cfg: ROOMY, holds: [{ dir: s.at('held', 'target'), reason: 'waiting', date: '2026-11-09' }], system });
+  const receipt = await sweep({ roots: [s.root], cfg: FULL, holds: [{ dir: s.at('held', 'target'), reason: 'waiting', date: '2026-11-09' }], system });
   const swept = names.filter((n) => !existsSync(join(debug[n], 'deps', `libx-${H.a}.rlib`)));
   same('only the project nothing uses is cleared, although a cargo of unknown owner runs', swept, ['free']);
   const why = Object.fromEntries(receipt.skipped.map((k) => [k.dir.split('/').at(-2), k.reason]));
@@ -139,7 +142,7 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
 
   for (const [what, broken] of [['process list', { processes: () => null }], ['build budget', { budgetHolds: () => null }]]) {
     unit(debug.free, { pkg: 'x', unit: 'lib-x', hash: H.a, ageDays: 30 });
-    const blind = await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: { ...QUIET, ...broken } });
+    const blind = await sweep({ roots: [s.root], cfg: FULL, holds: [], system: { ...QUIET, ...broken } });
     ok(`an unreadable ${what} deletes nothing and says so`, blind.removed === 0 && existsSync(join(debug.free, 'deps', `libx-${H.a}.rlib`)) && blind.skipped.every((k) => k.reason.includes(what)));
   }
   s.remove();
@@ -156,12 +159,12 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   let released = 0;
   const lock = async () => ({ release: async () => { released += 1; } });
   const arriving = { ...QUIET, lock, budgetHolds: () => (existsSync(lib(H.a)) ? [] : [{ pid: 9, targetDir: s.at('app', 'target') }]) };
-  const cut = await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: arriving });
+  const cut = await sweep({ roots: [s.root], cfg: FULL, holds: [], system: arriving });
   ok('the clearing stops after the item in hand', cut.removed === 1 && !existsSync(lib(H.a)) && existsSync(lib(H.b)) && existsSync(lib(H.c)));
   ok('cargo\'s lock is given back', released === 1);
   fill();
   const readMeanwhile = { ...QUIET, lock: async () => { aged(join(debug, '.fingerprint', `x-${H.b}`, 'lib-x'), 39, 0); return { release: async () => {} }; } };
-  await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: readMeanwhile });
+  await sweep({ roots: [s.root], cfg: FULL, holds: [], system: readMeanwhile });
   ok('a unit a build read after the plan stays, the others go', existsSync(lib(H.b)) && !existsSync(lib(H.a)) && !existsSync(lib(H.c)));
   s.remove();
 }
@@ -175,7 +178,7 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   unit(debug, { pkg: 'dylib', unit: 'lib-dylib', hash: H.b, ageDays: 30, files: [`dylib-${H.b}.dll`] });
   unit(debug, { pkg: 'x', unit: 'lib-x', hash: H.c, ageDays: 30 });
   const running = { ...QUIET, processes: () => [{ pid: 4, name: `app-${H.a}.exe`, exe: join(debug, 'deps', `app-${H.a}.exe`), cmd: '' }] };
-  await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: running });
+  await sweep({ roots: [s.root], cfg: FULL, holds: [], system: running });
   same('the running program and the library stay, the rest goes', listing(join(debug, 'deps')), [`app-${H.a}.exe`, `dylib-${H.b}.dll`]);
   s.remove();
 }
@@ -220,7 +223,7 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   const receipt = await sweep({ roots: [s.root], cfg: ROOMY, holds: [], system: QUIET });
   same('an idle folder holding anything cargo did not provably make never goes whole', byHand.filter((p) => !existsSync(p)), []);
   ok('the idle folder and the idle lane go whole', receipt.wholeDirs === 2 && !existsSync(idle) && !existsSync(lane));
-  ok('a primary target stays, only its idle units go', existsSync(join(primary, 'doc', 'index.html')) && !existsSync(join(primary, 'debug', 'deps', `libx-${H.a}.rlib`)));
+  ok('a primary target stays whole inside the limits', existsSync(join(primary, 'doc', 'index.html')) && existsSync(join(primary, 'debug', 'deps', `libx-${H.a}.rlib`)));
   ok('a tracked folder, one holding a manifest and one with a fresh file deep inside stay', [tracked, manifest, fresh].every((d) => existsSync(join(d, 'doc', 'index.html'))));
   ok('a folder whose units a build read yesterday stays whole', existsSync(join(read, 'debug', 'deps', `libx-${H.a}.rlib`)));
   s.remove();
@@ -259,6 +262,8 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   same('a submodule target is found at depth, node_modules and a skipped tree are not', findBuildDirs(s.root, (d) => d === s.at('off')).map((b) => b.dir), [s.at('a', 'rapid-game', 'rust', 'sub', 'target')]);
   const env = { ...process.env, CLAUDE_KIT_REGISTRY: join(s.home, 'registry.json'), CLAUDE_KIT_BUILD_SLOT_DIR: join(s.home, 'slots') };
   writeFileSync(env.CLAUDE_KIT_REGISTRY, JSON.stringify({ projects: { a: s.at('a') }, excluded: [s.at('off')] }));
+  // A cap anything is over, with the switch off.
+  writeFileSync(join(s.home, 'claude-kit-build-storage.json'), JSON.stringify({ capGb: 1e-9 }));
   const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env });
   const before = listing(s.root);
   const list = join(s.home, 'list.tsv');

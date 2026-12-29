@@ -57,8 +57,11 @@ function driveLines(d, dryRun) {
   const state = d.need > 0 ? `needs ${gb(d.need)} GB cleared` : 'within its limits';
   const lines = [
     `${d.id} ${gb(d.free)} GB free of ${gb(d.total)} (floor ${gb(d.floor)}); build output ${gb(d.output)} GB (cap ${gb(d.cap)}); ${state}`,
-    `  ${dryRun ? 'would clear' : 'cleared'} ${gb(d.cleared)} GB of ${gb(d.clearable)} GB clearable${d.waiting ? '; nothing more could be cleared a moment ago, not tried again yet' : ''}`,
+    `  ${dryRun ? 'would clear' : 'cleared'} ${gb(d.cleared)} GB${d.clearable === undefined ? '' : ` of ${gb(d.clearable)} GB clearable`}${d.waiting ? '; nothing more could be cleared a moment ago, not tried again yet' : ''}`,
   ];
+  if (d.cut) lines.push('  stopped at its time limit; the next run carries on from here');
+  if (d.unread) lines.push(`  ${d.unread} profile folder(s) not read yet${d.free < d.floor ? '' : ', so nothing goes for the cap until they are'}`);
+  if (d.stale) lines.push(`  ${d.stale} size(s) as last recorded, the folders were built into since`);
   for (const [project, bytes] of Object.entries(d.projects).sort((a, b) => b[1] - a[1])) {
     lines.push(`  ${project}: ${gb(bytes)} GB`);
     for (const r of d.rows.filter((x) => x.project === project)) {
@@ -68,11 +71,21 @@ function driveLines(d, dryRun) {
   return lines;
 }
 
+// Said by every run that did not look everywhere for build folders.
+function lookedLine({ walked, lookedFor }) {
+  if (walked || !lookedFor) return [];
+  const { never, oldest } = lookedFor;
+  const when = oldest ? new Date(oldest).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'no date recorded';
+  const why = walked === undefined ? 'this run did not look for new build folders (--walk does)' : 'this run looked for new build folders until its time was up';
+  return [`${why}: any made since the last look may be missing; last look: ${when}${never ? `, ${never} project folder(s) not looked in yet` : ''}`];
+}
+
 export function formatReceipt(r) {
   if (r.busy) return ['build-sweep: another sweep is running, nothing done'];
   const lines = [
     `build-sweep ${r.dryRun ? '(nothing deleted) ' : ''}${r.root}: ${r.buildDirs} build folder(s), ${r.profiles} profile folder(s)`,
     `${r.dryRun ? 'would remove' : 'removed'} ${r.removed} item(s), ${gb(r.bytes)} GB${r.wholeDirs ? `, ${r.wholeDirs} of them whole idle folders` : ''}${r.failed ? `, ${r.failed} failed` : ''}`,
+    ...lookedLine(r),
     ...r.drives.flatMap((d) => driveLines(d, r.dryRun)),
   ];
   for (const h of r.held) lines.push(`on hold, never touched: ${h.dir} ${gb(h.bytes)} GB${h.reason ? ` (${h.reason}${h.date ? `, ${h.date}` : ''})` : ''}`);

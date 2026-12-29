@@ -2,9 +2,10 @@
 //
 //   ledgerDir()                     -> <sweepHome>/claude-kit-build-storage
 //   rememberFolder(dir) / knownFolders() / forgetFolder(dir)   the build folders seen so far, by a walk or by a build
-//   readMeasure(profile) / writeMeasure(profile, record) / allMeasures()
-//     record = { profile, folder, project, drive, total, state, at, sizes, held? }   one profile folder, inventory.mjs's numbers
-//     allMeasures leaves out `sizes` and drops the record of a profile folder that is gone
+//   readMeasure(profile) / writeMeasure(profile, record) / allMeasures()   survey.mjs's record of one profile folder
+//   readSizes(profile) / readItems(profile)   the record's `sizes` and `items` (inventory.mjs), kept in files of their own because they
+//                                             are large; no items on record = undefined
+//     allMeasures drops the record of a profile folder that is gone
 //   readDrive(id) / patchDrive(id, patch)     { lastClearing, exhaustedAt, accessTimes } of one drive
 //   readNote(name) / writeNote(name, value)   one small JSON value of the sweep itself (when it last walked everything)
 //   claimSweep() -> release() | null           one sweep at a time on this machine; a dead holder's claim is taken over
@@ -14,7 +15,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { pathKey } from '../../hooks/lib/stat-cache.mjs';
 import { pidAlive } from '../broker/lock.mjs';
 import { sweepHome } from './receipt.mjs';
@@ -22,6 +23,7 @@ import { sweepHome } from './receipt.mjs';
 const FOLDER = 'folder';
 const MEASURE = 'measure';
 const SIZES = 'sizes';
+const ITEMS = 'items';
 const DRIVE = 'drive';
 const NOTE = 'note';
 const CLAIM = 'sweep.lock';
@@ -61,18 +63,21 @@ export const rememberFolder = (dir) => {
 export const forgetFolder = (dir) => rmSync(fileOf(FOLDER, resolve(dir)), { force: true });
 export const knownFolders = () => readAll(FOLDER).map((r) => r.dir).filter(Boolean);
 
-export function readMeasure(profile) {
-  const record = readJson(fileOf(MEASURE, profile));
-  return record && { ...record, sizes: readJson(fileOf(SIZES, profile)) || {} };
+export const readMeasure = (profile) => readJson(fileOf(MEASURE, profile));
+export const readSizes = (profile) => readJson(fileOf(SIZES, profile)) || {};
+export function readItems(profile) {
+  const items = readJson(fileOf(ITEMS, profile));
+  return Array.isArray(items) ? items.map((it) => ({ ...it, paths: it.paths.map((p) => join(profile, p)) })) : undefined;
 }
 
-export function writeMeasure(profile, { sizes, ...record }) {
+export function writeMeasure(profile, { sizes, items, ...record }) {
   writeJson(fileOf(MEASURE, profile), { ...record, profile });
   if (sizes) writeJson(fileOf(SIZES, profile), sizes);
+  if (items) writeJson(fileOf(ITEMS, profile), items.map((it) => ({ ...it, paths: it.paths.map((p) => relative(profile, p)) })));
 }
 
 function dropMeasure(profile) {
-  for (const kind of [MEASURE, SIZES]) rmSync(fileOf(kind, profile), { force: true });
+  for (const kind of [MEASURE, SIZES, ITEMS]) rmSync(fileOf(kind, profile), { force: true });
 }
 
 export function allMeasures() {

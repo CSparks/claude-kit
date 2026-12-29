@@ -94,6 +94,9 @@ function describe(dir, primary, depth) {
   return { dir, primary, cargo, profiles, lanes };
 }
 
+/** The folders directly in `dir` that a walk goes into. */
+export const walkable = (dir) => subdirs(dir).filter((e) => !PRUNED.has(e.name)).map((e) => join(dir, e.name));
+
 export function findBuildDirs(root, skip = () => false) {
   const found = [];
   const walk = (dir) => {
@@ -103,7 +106,7 @@ export function findBuildDirs(root, skip = () => false) {
       found.push(here);
       return;
     }
-    for (const e of subdirs(dir)) if (!PRUNED.has(e.name)) walk(join(dir, e.name));
+    for (const inner of walkable(dir)) walk(inner);
   };
   walk(root);
   return found;

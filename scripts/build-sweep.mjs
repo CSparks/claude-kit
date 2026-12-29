@@ -3,8 +3,9 @@
 //
 //   node scripts/build-sweep.mjs --status                 per drive: cap, floor, free space, output by project, last clearing
 //   node scripts/build-sweep.mjs [root...] [--dry-run] [--walk] [--json] [--list <file>]
-//        one full pass: what nobody used for weeks, then least recently used output until each drive is within its limits.
-//        --dry-run deletes nothing; --walk looks for build folders on the disk first; --list writes every path with its reason
+//        one full pass: whole non-primary build folders nobody used for two weeks and, on a drive past a limit, least recently used
+//        output until it is within its limits. --dry-run deletes nothing; --walk looks for build folders on the disk first; --list
+//        writes every path with its reason. Every run ends within minutes and the next one carries on
 //   node scripts/build-sweep.mjs --install | --uninstall  the scheduled job (Task Scheduler or launchd)
 //   --scheduled (the job, hourly): a full pass with a walk once a night, otherwise --check. `--daily-suite` is its older name.
 //   --check: only drives past a limit. --after-build <folder>: the same, once that build folder is recorded (the build shim).
@@ -29,8 +30,11 @@ import { within } from './build-sweep/guard.mjs';
 export { devRoot };
 
 const SELF = fileURLToPath(import.meta.url);
-const MS_PER_HOUR = 60 * 60 * 1000;
-const NIGHTLY = 'nightly';
+const MS_PER_MINUTE = 60 * 1000;
+const MS_PER_HOUR = 60 * MS_PER_MINUTE;
+// One minute under the five of KIT-D104: the folder in hand is finished after it.
+const TIME_LIMIT_MS = 4 * MS_PER_MINUTE;
+const NIGHTLY ='nightly';
 const NIGHT_HOURS = [2, 3, 4, 5, 6];
 const NIGHTLY_GAP_MS = 20 * MS_PER_HOUR;
 const NIGHTLY_OVERDUE_MS = 30 * MS_PER_HOUR;
@@ -90,7 +94,7 @@ async function main(argv) {
   }
   const mode = modeOf(flags);
   if (mode.trigger !== 'manual') setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
-  const receipt = await sweep({ roots, excluded, dryRun: flags.has('--dry-run'), ...mode });
+  const receipt = await sweep({ roots, excluded, dryRun: flags.has('--dry-run'), deadlineMs: TIME_LIMIT_MS, ...mode });
   if (mode.trigger === NIGHTLY && !receipt.busy) writeNote(NIGHTLY, { at: Date.now() });
   if (!flags.has('--dry-run') && !receipt.busy && (mode.idle || receipt.removed)) appendReceipt(receipt);
   if (flags.has('--list')) writeFileSync(flags.get('--list'), `${receipt.drives.flatMap((d) => (d.items || []).map((it) => [d.id, it.reason, it.kind, `${it.days}d`, it.bytes, ...it.paths].join('\t'))).join('\n')}\n`);

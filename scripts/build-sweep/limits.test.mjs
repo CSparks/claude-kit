@@ -39,7 +39,7 @@ writeFileSync(storageConfigPath(), JSON.stringify({ mode: 'enforce', capGb: 80, 
 const own = readStorageConfig();
 same('the machine value and the drive value override, a bad value does not', [own.mode, inGb(limitsFor(drive(466), own)), inGb(limitsFor(drive(466, 'D:'), own))], ['enforce', [80, 12], [80, 47]]);
 const need = (free, output) => Math.round(limitState(drive(466, 'E:', free), output * GIB, defaults).need / GIB);
-same('nothing to clear inside the limits; past one, down to the lower target', [need(60, 200), need(200, 240), need(40, 100)], [0, 42, 18]);
+same('nothing to clear with room to spare; a clearing starts before the floor and goes to two floors', [need(75, 200), need(60, 200), need(200, 240), need(40, 100)], [0, 33, 42, 53]);
 
 // 2. drives, on a fake macOS
 const DEV = { system: 1, data: 2, fast: 3 };

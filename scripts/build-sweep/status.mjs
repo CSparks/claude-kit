@@ -28,7 +28,7 @@ export function driveStatus({ measures = allMeasures(), cfg = readStorageConfig(
     drives.set(drive.id, at);
   }
   return [...drives.values()].map((d) => ({
-    ...d, over: d.output > d.cap, under: d.free < d.floor, near: d.output > d.cap * NEAR_SHARE || d.free < d.freeTarget, lastClearing: readDrive(d.id).lastClearing || null,
+    ...d, over: d.output > d.cap, under: d.free < d.floor, near: d.output > d.cap * NEAR_SHARE || d.free < d.startFree, lastClearing: readDrive(d.id).lastClearing || null,
   })).sort((a, b) => a.id.localeCompare(b.id));
 }
 

@@ -79,7 +79,8 @@ function filesUnder(dir, out = []) {
   return out;
 }
 
-const newestOf = (dir) => entries(dir).filter((e) => e.isDirectory())
+/** When a folder or a folder directly in it last changed: the last use of an incremental session. */
+export const newestOf = (dir) => entries(dir).filter((e) => e.isDirectory())
   .reduce((newest, e) => Math.max(newest, stat(join(dir, e.name))?.mtimeMs ?? 0), stat(dir)?.mtimeMs ?? 0);
 
 function folderSize(dir, newest, ctx) {
