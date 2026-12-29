@@ -71,10 +71,13 @@ function newestSessions(items) {
   return new Set(newest.values());
 }
 
-/** What a folder in use can give up: the sessions a newer one of their crate superseded. Its builds reuse the newest. */
-export function supersededSessions(items) {
+// The library, test and check builds of a crate keep sessions under one name, so recent use is what tells a live one apart.
+const IN_USE_KEEP_MS = 12 * MS_PER_HOUR;
+
+/** What a folder in use can give up: the sessions a newer one of their crate superseded and no build used lately. */
+export function supersededSessions(items, now) {
   const current = newestSessions(items);
-  return items.filter((it) => it.kind === KIND.incremental && !current.has(it));
+  return items.filter((it) => it.kind === KIND.incremental && !current.has(it) && now - it.lastUse >= IN_USE_KEEP_MS);
 }
 
 export function chooseItems(items, { need, now = Date.now() }) {

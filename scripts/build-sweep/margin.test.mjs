@@ -84,8 +84,12 @@ const config = (values) => ({ mode: ENFORCE, idleDays: 36500, capGb: 1e9, drives
   session(debug, `game-${code(1)}`, 30);
   session(debug, `game-${code(2)}`, 20);
   session(debug, `tool-${code(3)}`, 30);
+  // The library, its test build and its check of one crate each keep a session of their own under one name.
+  session(debug, `app-${code(4)}`, 8 / 24);
+  session(debug, `app-${code(5)}`, 2 / 24);
+  session(debug, `app-${code(6)}`, 1 / 24);
   const receipt = await sweep({ roots: [s.root], cfg: config({ capGb: 1 / GIB, floorGb: 1 / GIB }), holds: [], system: { ...QUIET, budgetHolds: () => budgetHolds(slots) } });
-  same('only the session a newer one of its crate superseded goes: the compiled unit and the newest session of each crate stay, however old', [readdirSync(join(debug, 'incremental')).sort(), existsSync(join(debug, 'deps', `libserde-${hash(1)}.rlib`)), receipt.removed > 0], [[`game-${code(2)}`, `tool-${code(3)}`], true, true]);
+  same('only the session a newer one of its crate superseded goes: the compiled unit, the newest session of each crate and every session used today stay', [readdirSync(join(debug, 'incremental')).sort(), existsSync(join(debug, 'deps', `libserde-${hash(1)}.rlib`)), receipt.removed > 0], [[`app-${code(4)}`, `app-${code(5)}`, `app-${code(6)}`, `game-${code(2)}`, `tool-${code(3)}`], true, true]);
   s.remove();
 }
 
