@@ -135,6 +135,16 @@ pub fn requested_jobs(args: &[String]) -> Option<i64> {
     largest
 }
 
+/// The command line without its compile job counts.
+pub fn without_jobs(args: &[String]) -> Vec<String> {
+    let end = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let takes = |at: usize| ["-j", "--jobs"].contains(&args[at].as_str()) && args.get(at + 1).is_some_and(|next| is_number(next));
+    let attached = |arg: &str| arg.strip_prefix("--jobs=").or_else(|| arg.strip_prefix("-j")).is_some_and(is_number);
+    let dropped = |at: usize| at < end && (takes(at) || attached(&args[at]) || (at > 0 && takes(at - 1)));
+    args.iter().enumerate().filter(|(at, _)| !dropped(*at)).map(|(_, arg)| arg.clone()).collect()
+}
+
 /// The command line with no core count above `cores`.
 pub fn clamp_jobs(args: &[String], cores: i64) -> Vec<String> {
     each_count(args, |count| count.min(cores))

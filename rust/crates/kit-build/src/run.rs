@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 use crate::{edits_first, log, machine};
 use crate::align::align_sources;
 use crate::carry_out::Granted;
-use crate::command::{config_jobs, is_quiet, requested_jobs, Judged};
+use crate::command::{config_jobs, is_quiet, requested_jobs, without_jobs, Judged};
 use crate::entry::{hand_over, Kit, EXIT_NOT_STARTED, EXIT_QUEUED, EXIT_REFUSED};
 use crate::job_pool::{JobPool, MAKEFLAGS_ENV};
 use crate::log::BuildLog;
@@ -140,6 +140,12 @@ pub fn run_gated(build: &Build) -> i32 {
     if let Some(refused) = foreign_target(&target_dir_of(args, env, "", cwd), args, cwd) {
         eprintln!("{refused}\n{}", not_built("the target folder was refused (above)"));
         return EXIT_REFUSED;
+    }
+    // Others queue for the workspace's own target folder, so no `-j` keeps a build narrow there.
+    let wider = without_jobs(args);
+    if wider != args && target_dir_of(args, env, "", cwd).is_empty() {
+        eprintln!("[build-budget] -j set aside: other builds queue for this target folder, so this one takes the free cores; a --target-dir of its own keeps -j");
+        return run_gated(&Build { args: &wider, ..*build });
     }
     let asked = requested_jobs(args)
         .or_else(|| number_in(env, "CARGO_BUILD_JOBS"))
