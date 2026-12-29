@@ -150,6 +150,30 @@ fn a_changed_signature_still_called_elsewhere_names_its_callers() {
 }
 
 #[test]
+fn a_new_file_deriving_an_engine_type_without_the_import_is_given_the_line() {
+    let dir = TempDir::new("derives");
+    dir.write("repo/.git/HEAD", "ref: refs/heads/main\n");
+    for folder in ["repo/.git/objects", "repo/.git/refs", "repo/.ai"] {
+        fs::create_dir_all(dir.path(folder)).unwrap();
+    }
+    dir.write("repo/game/Cargo.toml", "[package]\nname = \"game\"\n[dependencies]\nrg-engine.workspace = true\n");
+    dir.write("repo/plain/Cargo.toml", "[package]\nname = \"plain\"\n");
+    let created = |file: &str, content: &str| {
+        dir.write(file, content);
+        let payload = json!({ "hook_event_name": "PostToolUse", "tool_name": "Write", "session_id": "S1",
+            "tool_input": { "content": content }, "tool_response": { "type": "create", "filePath": dir.path(file) } });
+        let call = TestCall::new(payload).cwd(&dir.path("repo")).env("CLAUDE_KIT_BUILD_SLOT_DIR", &dir.path("slots")).build();
+        CHECK.run(&call).unwrap().context.unwrap_or_default()
+    };
+    let bare = "#[derive(Clone, Component)]\nstruct Chest;\n";
+    assert!(created("repo/game/tests/chest.rs", bare).contains("use rg_engine::derive_paths::*;"));
+    for (file, content) in [("repo/game/tests/a.rs", "use rg_engine::derive_paths::*;\n#[derive(Component)]\nstruct A;\n"),
+        ("repo/game/tests/b.rs", "#[derive(Clone, Debug)]\nstruct B;\n"), ("repo/plain/tests/c.rs", bare)] {
+        assert_eq!(created(file, content), "", "{file}");
+    }
+}
+
+#[test]
 fn an_unadopted_or_excluded_repo_keeps_the_notice() {
     let plain = tree(false);
     assert!(!plain.run("S1", "agentBreaker").is_refusal());

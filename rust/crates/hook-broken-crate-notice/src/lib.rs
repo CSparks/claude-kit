@@ -3,8 +3,10 @@
 //! fails in the crate; this delivers it to the writer named in it on that writer's next tool call, once per marker.
 //! It starts no program and runs no build. The main thread is also told of its session's long build holds here
 //! (KIT-T2339), a writer that creates a source file how to compile it before linking it (KIT-T2533), and one that
-//! changes a signature still called elsewhere who calls it (KIT-T2535), on the call the event already makes.
+//! changes a signature still called elsewhere who calls it (KIT-T2535), and one that creates a file deriving an engine
+//! type which import it lacks (KIT-T2536), on the call the event already makes.
 
+mod derives;
 mod long_hold;
 mod signature;
 mod unlanded;
@@ -44,7 +46,7 @@ impl Check for BrokenCrateNotice {
         let agent = call.agent();
         let held = (agent.is_empty() && !call.time_is_up()).then(|| long_hold::take(&call.env, session)).flatten();
         let mut answer = self.broken(call, session, &agent)?;
-        for note in [unlinked::note, signature::note] {
+        for note in [unlinked::note, derives::note, signature::note] {
             if let Some(text) = note(call).filter(|_| !call.time_is_up()) {
                 answer = answer.context(text);
             }
