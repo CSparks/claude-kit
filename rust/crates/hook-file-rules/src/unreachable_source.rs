@@ -3,9 +3,10 @@
 //! `mod name;` declarations from one.
 //!
 //! The chain follows the module path rules: `mod x;` in lib.rs, main.rs, mod.rs or a target file names `x.rs` or
-//! `x/mod.rs` beside it; in any other `y.rs` it names `y/x.rs` or `y/x/mod.rs`. A crate that uses `#[path]`,
-//! `include!`, a custom target `path =` in its manifest, or a `mod x;` inside an inline `mod {}` is not walked: there a
-//! file is unreachable only when no file of the crate names its module at all.
+//! `x/mod.rs` beside it; in any other `y.rs` it names `y/x.rs` or `y/x/mod.rs`; `#[path = "z.rs"] mod x;` names `z.rs`
+//! beside the declaring file. A crate that uses any other path attribute, `include!`, a custom target `path =` in its
+//! manifest, or a `mod x;` inside an inline `mod {}` is not walked: there a file is unreachable only when no file of the
+//! crate names its module at all.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -132,9 +133,19 @@ fn modules_dir(file: &str, roots: &HashSet<String>) -> String {
     join(style, &[&dirname(style, file), &module_name(file)])
 }
 
+/// The files `#[path = "..."] mod name;` places, and whether every path attribute of the text is of that plain form.
+fn placed_files(source: &str) -> (Vec<String>, bool) {
+    let plain = lazy!(r#"#\[{S}*path{S}*={S}*"([^"\\]+)"{S}*\]{S}*(?:#\[[^\]]*\]{S}*)*(?:pub(?:{S}*\([^)]*\))?{S}+)?mod{S}+[A-Za-z_][A-Za-z0-9_]*{S}*;"#);
+    let placed: Vec<String> = plain.captures_iter(source).map(|found| found[1].to_string()).collect();
+    let attributes = lazy!(r"#\[{S}*(?:cfg_attr{S}*\([^\]]*)?(?-u:\b)path{S}*=").find_iter(source).count();
+    let all_plain = attributes == placed.len();
+    (placed, all_plain)
+}
+
 /// What a file declares, and whether its layout can be walked.
 struct Declared {
     names: Vec<String>,
+    placed: Vec<String>,
     unwalkable: bool,
 }
 
@@ -144,14 +155,16 @@ fn declared(file: &str, stamp: Option<Stamp>) -> Option<Arc<Declared>> {
     static DECLARED: FileMemo<Declared> = FileMemo::holding(MOST_KEPT_FILES);
     let work_out = |source: String| {
         let (names, nested) = declarations(&source);
-        Declared { names, unwalkable: nested || lazy!(r"#\[{S}*path{S}*=|(?-u:\b)include!{S}*\(").is_match(&source) }
+        let (placed, all_plain) = placed_files(&source);
+        Declared { names, placed, unwalkable: nested || !all_plain || lazy!(r"(?-u:\b)include!{S}*\(").is_match(&source) }
     };
     DECLARED.try_get_at(file, stamp, || read(file).map(work_out).ok_or(())).ok()
 }
 
 fn walked_from(entries: &[&Listed], files: &[Listed], target: &str) -> Option<HashSet<String>> {
     let style = Style::native();
-    let roots: HashSet<String> = entries.iter().map(|f| norm(&f.path)).collect();
+    // The files whose modules sit beside them: the targets, and every file a path attribute loads.
+    let mut roots: HashSet<String> = entries.iter().map(|f| norm(&f.path)).collect();
     let mut present: HashMap<String, Option<Stamp>> = files.iter().map(|f| (norm(&f.path), f.stamp)).collect();
     present.entry(norm(target)).or_default();
     let mut seen = HashSet::new();
@@ -163,9 +176,15 @@ fn walked_from(entries: &[&Listed], files: &[Listed], target: &str) -> Option<Ha
             continue;
         }
         let dir = modules_dir(&file, &roots);
-        for name in &declared(&file, stamp)?.names {
+        let found = declared(&file, stamp)?;
+        for name in &found.names {
             let beside = [join(style, &[&dir, &format!("{name}.rs")]), join(style, &[&dir, name, "mod.rs"])];
             queue.extend(beside.into_iter().find(|c| present.contains_key(&norm(c))));
+        }
+        for placed in &found.placed {
+            let loaded = resolve(style, &dirname(style, &file), &[placed]);
+            roots.insert(norm(&loaded));
+            queue.push(loaded);
         }
     }
     Some(seen)
@@ -232,6 +251,24 @@ mod tests {
         assert!(!is_unreachable_source(&path("src/deep.rs")));
         temp.write("src/lib.rs", "fn nothing_declared() {}\n");
         assert!(is_unreachable_source(&path("src/deep.rs")));
+    }
+
+    #[test]
+    fn a_path_attribute_in_an_unlinked_file_links_nothing() {
+        let temp = TempDir::new("unreachable-path-unlinked");
+        temp.write("Cargo.toml", "[package]\nname = \"a\"\n");
+        temp.write("src/lib.rs", "mod boss;\n");
+        temp.write("src/boss/mod.rs", "mod phases;\n");
+        temp.write("src/boss/phases.rs", "#[cfg(test)]\n#[path = \"phase_tests.rs\"]\nmod tests;\n");
+        temp.write("src/boss/guard.rs", "#[cfg(test)]\n#[path = \"guard_tests.rs\"]\nmod tests;\n");
+        temp.write("src/boss/guard_tests.rs", "mod helpers;\n");
+        let path = |below: &str| resolve(Style::native(), &temp.path(below), &[]);
+        assert!(is_unreachable_source(&path("src/boss/guard_tests.rs")), "no mod line reaches guard.rs");
+        assert!(!is_unreachable_source(&path("src/boss/phase_tests.rs")));
+        temp.write("src/boss/mod.rs", "mod phases;\nmod guard;\n");
+        assert!(!is_unreachable_source(&path("src/boss/guard_tests.rs")));
+        // A file a path attribute loads names its own modules beside itself.
+        assert!(!is_unreachable_source(&path("src/boss/helpers.rs")));
     }
 
     #[test]
