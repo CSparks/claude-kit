@@ -49,9 +49,9 @@ impl Check for Flush {
         let mut notes = String::new();
         let anchor = jspath::join(Style::native(), &[&store.root, ".ai", "SESSION.md"]);
         if let Some(text) = call.file_text(&anchor) {
-            notes.push_str(&citations::warning(call, Path::new(&store.root), &anchor, &text));
+            notes.push_str(&call.env.timed("flush.citations", || citations::warning(call, Path::new(&store.root), &anchor, &text)));
         }
-        for warning in health_warnings(&store.root, &call.env) {
+        for warning in call.env.timed("flush.health", || health_warnings(&store.root, &call.env)) {
             notes.push_str(&format!("⚠ {warning}\n"));
         }
         if call.event().name() == "Stop" {

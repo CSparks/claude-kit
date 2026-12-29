@@ -144,15 +144,15 @@ pub fn answer(call: &Call, store: &Store, mut notes: String) -> Answer {
     let mut unchecked: Option<Unavailable> = None;
     // The catch-all store's commits are other sessions' syncs, so it has no anchor to nudge and no work of its own.
     if !store.unbounded {
-        match open_asks(call, root, session) {
+        match call.env.timed("flush.asks", || open_asks(call, root, session)) {
             Ok(text) => notes.push_str(&text),
             Err(why) => unchecked = Some(why),
         }
-        notes.push_str(&orphans(call, root, session));
+        notes.push_str(&call.env.timed("flush.orphans", || orphans(call, root, session)));
     }
-    let turn = digest(call).map(|digest| turn_start_of(&digest)).unwrap_or_default();
+    let turn = call.env.timed("flush.turn", || digest(call).map(|digest| turn_start_of(&digest)).unwrap_or_default());
     let stop_active = set(call, "stop_hook_active");
-    let rulings = rulings::at_stop(call, root, turn.turn_start_ms, stop_active).unwrap_or_else(|why| {
+    let rulings = call.env.timed("flush.rulings", || rulings::at_stop(call, root, turn.turn_start_ms, stop_active)).unwrap_or_else(|why| {
         unchecked = Some(why);
         rulings::RulingStop::default()
     });
@@ -161,20 +161,22 @@ pub fn answer(call: &Call, store: &Store, mut notes: String) -> Answer {
     }
     // Read before the landing lines move it.
     let touched_ms = session_mtime_ms(root);
-    let noted = match !store.unbounded && turn.turn_start_ms != 0 && landings::may_have_landed(call, root, turn.turn_start_ms) {
-        true => landings::note_landings(call, root, turn.turn_start_ms),
-        false => Vec::new(),
-    };
+    let noted = call.env.timed("flush.landings", || {
+        match !store.unbounded && turn.turn_start_ms != 0 && landings::may_have_landed(call, root, turn.turn_start_ms) {
+            true => landings::note_landings(call, root, turn.turn_start_ms),
+            false => Vec::new(),
+        }
+    });
     let anchor = match store.unbounded || stop_active {
         true => String::new(),
-        false => anchor_nudge(call, root, turn.turn_start_ms, touched_ms, &noted).unwrap_or_else(|why| {
+        false => call.env.timed("flush.anchor", || anchor_nudge(call, root, turn.turn_start_ms, touched_ms, &noted)).unwrap_or_else(|why| {
             unchecked = Some(why);
             String::new()
         }),
     };
-    let uat = if store.unbounded { String::new() } else { uat(call, root, &turn) };
+    let uat = if store.unbounded { String::new() } else { call.env.timed("flush.uat", || uat(call, root, &turn)) };
     let mut blocks: Vec<String> = [rulings.block, anchor, uat].into_iter().filter(|block| !block.is_empty()).collect();
-    let wiring = wiring::warning(call);
+    let wiring = call.env.timed("flush.wiring", || wiring::warning(call));
     if let Some(said) = unchecked.and_then(|why| say_once(&call.env, session, &why)) {
         notes.push_str(&said);
     }
