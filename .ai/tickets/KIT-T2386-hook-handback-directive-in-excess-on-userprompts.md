@@ -60,6 +60,8 @@ Third round, live (service of 22a4c853, 23:55:46 UTC): one prompt line, the firs
 
 Prompt lines since (2026-12-29): 23:55:46 hand-back 57, landed 23, whole 210, stale-capability 183; 00:01:54 hand-back 55, landed 25, whole 156, stale-capability 127. The second came 90 s after a fetch moved rapid-game's origin/main (00:00:24): landed notice 25 ms, where the two earlier first asks after a fetch took 1152 and 2290 (a read-ahead at service start had also run in between, so the 5 s look is not shown on its own). Both lines were the first prompt after a publish. Hand-back check 5 to 7 ms over its 50 ms budget (seen 21 to 24, tickets 9 to 10): left as is and not set to review.
 
+Stale-table notice: the start-up read-ahead now reads the capability table and lineup as the check does (2631caf0), same answer and no program started on the prompt (hook-riders read_ahead test, 1 passed; hook-service read_ahead 2 and whole_events 4 passed). Live timing on a first prompt after a publish not yet measured.
+
 ## The programs are named, and the cause is removed
 
 Live record of 2026-12-28 00:51:13Z, the first slow prompt with names (runtime 9b80a318): five of its seven programs were `git rev-parse --show-superproject-working-tree`, 117 to 495 ms each, one after another; the other two were the landed-commit questions of another check. The successor check's stop at 00:51:26Z started the same git over and over.
@@ -107,3 +109,5 @@ b6d5db61: the handback pass is grouped by agent and asks liveness lazily. Releas
 - [2026-12-28 23:50] (landed) 22a4c853 Have the landed-work git answer ready before the prompt, and ask for the hand-back tickets in one query (implements KIT-
 - [2026-12-28 23:55] (landed) cb635c53 Note the second prompt-time round on its ticket (implements KIT-T2386)
 - [2026-12-29 00:01] (landed) 96c55069 Store: live prompt times, the board rebuild cost and a non-converging supersede report (implements KIT-T2386, KIT-T2510,
+- [2026-12-29 00:06] (landed) 36a0f5c3 Store: the supersede report's cause, the latest prompt times and a publish race (implements KIT-T2524, KIT-T2386, KIT-T2
+- [2026-12-29 00:18] (landed) 2631caf0 Hand over to the next kit copy by its own folder, and read the capability table ahead (implements KIT-T2526, KIT-T2386)
