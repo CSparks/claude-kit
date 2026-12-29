@@ -14,13 +14,13 @@ pub type Shim<'a> = &'a dyn Fn(&str, &str) -> String;
 
 pub const DECISION_SEARCH_STEP: &str = "q gates question --check-text \"<q>\"";
 
-pub const REPLACEMENT_TITLE: &str = "=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD (one line per intent) ===";
+pub const REPLACEMENT_TITLE: &str = "=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD ===";
 
 pub const REPLACEMENT_TABLE: [&str; 4] = [
-    "- A pattern in ONE named file: `q code <text> --dir <file>` (q scans any file, indexed or not); never a shell grep, rg, awk or sed.",
-    "- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; inside a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.",
-    "- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.",
-    "- A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.",
+    "- A pattern in ONE named file: `q code <text> --dir <file>` (indexed or not).",
+    "- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; in a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.",
+    "- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or Read it with offset and limit.",
+    "- A tree or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.",
 ];
 
 pub const BASELINE_ROUTE: [&str; 5] = [
@@ -54,16 +54,16 @@ pub fn gate_guide() -> Vec<String> {
     lines.extend(
         [
             "- A git call goes in a call of its own, never after `export`, `set` or another environment assignment (check source-shell-write).",
-            "- A saved log is one named file: search it in a call after the one that wrote it; a folder of logs (target/) is `q code <text> --dir <folder>`.",
-            "- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy.",
+            "- A saved log is one named file: search it in a later call; a folder of logs (target/) is `q code <text> --dir <folder>`.",
+            "- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read it.",
         ]
         .map(str::to_string),
     );
     lines.push(format!("- Build then measure is one chain, `{BUILD_AND_MEASURE_FORM}`: no `;`, pipe or filter on the build."));
     lines.push(conflict_and_size_line());
-    lines.push(format!("- A test call's exit status: `{TEST_STATUS_FORM}`; never `${{PIPESTATUS[0]}}` or a filler heredoc (check hook-entry-run)."));
-    lines.push("- A baseline is never a stash of the shared tree: take it before your first edit, read `git show HEAD:<path>`, or stash only files you wrote, by name; else ask the coordinator.".to_string());
-    lines.push("- A gate that stopped reasonable work is recorded: `gate-strictness mark <check-id> stopped \"<what>\"`.".to_string());
+    lines.push(format!("- A test's exit status: `{TEST_STATUS_FORM}`; never `${{PIPESTATUS[0]}}` or a filler heredoc (check hook-entry-run)."));
+    lines.push("- Never stash the shared tree for a baseline: take it before your first edit, read `git show HEAD:<path>`, or stash only files you wrote, by name; else ask the coordinator.".to_string());
+    lines.push("- Record a gate that stopped reasonable work: `gate-strictness mark <check-id> stopped \"<what>\"`.".to_string());
     lines
 }
 
@@ -72,7 +72,7 @@ pub fn builds_run_line(writer: &str, shim: Shim) -> String {
     if writer.is_empty() {
         return String::new();
     }
-    format!("- A `builds --run` call carries your writer name in front: `{}` (check build-wrap).", shim(RUN_FORM, writer))
+    format!("- `builds --run` takes your writer name in front: `{}` (check build-wrap).", shim(RUN_FORM, writer))
 }
 
 /// A Cargo repo's one build line for a subagent: the whole prefix build-wrap accepts.
@@ -82,7 +82,7 @@ pub fn build_prefix_line(writer: &str, shim: Shim) -> String {
     }
     let shimmed = shim("cargo build", writer);
     let prefix = shimmed.strip_suffix("cargo build").map_or(shimmed.as_str(), |head| head.trim_end_matches(jstext::is_space));
-    format!("- Paste before any cargo or `builds --run` command, no git in that call: `{prefix}` (check build-wrap).")
+    format!("- Paste before any cargo or `builds --run` command: `{prefix}` (check build-wrap).")
 }
 
 /// The accepted form of a cargo call for one writer (session|agent).
@@ -233,7 +233,7 @@ mod tests {
     fn use_lines_quote_the_file_and_the_shim_prefix_is_cut() {
         assert_eq!(use_read("a b", &["cat a b", "head -n 5"], false), "USE: Read tool: file_path \"a b\", offset 1, limit 5; inside a shell command: q lines \"a b\" --range 1-5");
         let shim = |command: &str, writer: &str| format!("export W='{writer}'; {command}");
-        assert_eq!(build_prefix_line("s|a", &shim), "- Paste before any cargo or `builds --run` command, no git in that call: `export W='s|a';` (check build-wrap).");
+        assert_eq!(build_prefix_line("s|a", &shim), "- Paste before any cargo or `builds --run` command: `export W='s|a';` (check build-wrap).");
         assert_eq!(cargo_call_line("", &shim), "");
         assert_eq!(gate_guide().len(), 13);
     }

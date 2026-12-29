@@ -41,6 +41,7 @@ try {
   }
   check('a file with no standing-rules block is left alone', readFileSync(join(dir, 'no-block.md'), 'utf8') === `${FRONT}${TAIL}` && syncedText(`${FRONT}${TAIL}`) === null);
   check('a block under a title whose note differs is found and replaced', syncedText(CURRENT.replace(RULE_BLOCK_TITLE, `${BLOCK_HEAD}an older note) ===`)) === CURRENT);
+  check('a table under a title whose note differs is replaced, not doubled', syncedText(CURRENT.replace(' ===\n- A pattern', ' (an older note) ===\n- A pattern')) === CURRENT);
   check('README.md is never touched', readFileSync(join(dir, 'README.md'), 'utf8') === 'readme\n');
   check('a second run is idempotent and changes nothing', syncAgents(dir).length === 0 && readFileSync(join(dir, 'stale-rule.md'), 'utf8') === CURRENT);
   check('the block title stands once per file', readFileSync(join(dir, 'stale-table.md'), 'utf8').split(RULE_BLOCK_TITLE).length === 2);

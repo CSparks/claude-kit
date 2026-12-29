@@ -62,7 +62,7 @@ try {
   ok(`the standing rules stay short (${standing.length} of ${BLOCK_MAX_CHARS} chars)`, standing.length <= BLOCK_MAX_CHARS);
   ok(`the build rules stay short (${builds.length} of ${BUILDS_MAX_CHARS} chars) and end the block`, builds.length <= BUILDS_MAX_CHARS && block === `${standing}\n${builds}`);
   ok('KIT-D240: they say who may edit, that an edit waits by itself, one build once, what to do meanwhile and where the receipts are',
-    [/edit different files of one repo at once/, /waits by itself, up to 240 s.*just send it, no `builds --wait`, poll or sleep/, /send it again first/, /ask for its build once.*plain cargo through the shims/, /others queue; never go around it or to another target folder/, /While a build runs: read, plan/, /`builds --log \[project\] \[--since 2h\] \[--failed\]`/].every((re) => re.test(builds)));
+    [/edit different files of one repo at once/, /waits by itself, up to 240 s.*just send it, no `builds --wait`/, /send it again first/, /ask for its build once.*plain cargo through the shims/, /others queue; never go around it or to another target folder/, /While a build runs: read, plan/, /`builds --log \[project\] \[--since 2h\] \[--failed\]`/].every((re) => re.test(builds)));
   const advisers = ['docs/wait-rule.md', 'docs/delegation.md', ...['agents', 'commands'].flatMap((dir) => readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.md')).map((f) => `${dir}/${f}`))]
     .filter((f) => readFileSync(join(ROOT, f), 'utf8').includes('builds --wait'));
   ok('KIT-D240: no agent definition, brief or doc tells an agent to run builds --wait for an edit', advisers.length === 0, advisers.join(', '));

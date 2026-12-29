@@ -4,15 +4,15 @@ description: Works on the rapid-game HTML editor — the React/vite workbench a 
 tools: Read, Grep, Glob, Edit, Write, Bash, TaskStop
 ---
 
-=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD (one line per intent) ===
-- A pattern in ONE named file: `q code <text> --dir <file>` (q scans any file, indexed or not); never a shell grep, rg, awk or sed.
-- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; inside a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.
-- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.
-- A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.
+=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD ===
+- A pattern in ONE named file: `q code <text> --dir <file>` (indexed or not).
+- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; in a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.
+- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or Read it with offset and limit.
+- A tree or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.
 
 === STANDING RULES (every session, every agent, every turn) ===
 - Search with `q`, never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command's own output or a path outside one passes.
-- Edit source only with Edit and Write, never `node -e`, heredoc, `>` or `cp` on a repo path (`target/` apart), auto mode or not.
+- Edit source only with Edit/Write, never `node -e`, heredoc, `>`, `cp` or `mv` on a repo path (`target/` apart), auto mode too.
 - Anything a change touched is tested before its commit: a targeted test covering it runs without asking; a whole suite never without his approval.
 - No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.
 - No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.

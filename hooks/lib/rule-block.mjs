@@ -18,7 +18,7 @@ export const RULE_BLOCK_TITLE = '=== STANDING RULES (every session, every agent,
 
 export const RULES = [
   'Search with `q`, never local grep, rg, awk or sed in a registered codebase; Read reads a file; a remote grep, a command\'s own output or a path outside one passes.',
-  'Edit source only with Edit and Write, never `node -e`, heredoc, `>` or `cp` on a repo path (`target/` apart), auto mode or not.',
+  'Edit source only with Edit/Write, never `node -e`, heredoc, `>`, `cp` or `mv` on a repo path (`target/` apart), auto mode too.',
   'Anything a change touched is tested before its commit: a targeted test covering it runs without asking; a whole suite never without his approval.',
   'No full builds for the sake of tests to commit: a commit needs only compartmentalized coverage, its own tests created and run; full suites: dire situations only.',
   'No waiting loops: one foreground call under 170 s; never sleep, poll, tail a log or wait in the background; past that, a Handoff and end.',
@@ -69,11 +69,11 @@ export const BUILD_RULES_TITLE = '=== EDITS AND BUILDS ===';
 
 export const BUILD_RULES = [
   'Agents edit different files of one repo at once: normal.',
-  'An edit of a file a build compiles waits by itself, up to 240 s, then lands: just send it, no `builds --wait`, poll or sleep. Refused at the limit: work on what no build reads, then send it again first.',
-  'Finish one change\'s edits, then ask for its build once, in a later message: plain cargo through the shims. Matching builds share one compile (Rust runner), others queue; never go around it or to another target folder.',
+  'An edit of a file a build compiles waits by itself, up to 240 s, then lands: just send it, no `builds --wait`. Refused at the limit: work on what no build reads, then send it again first.',
+  'Finish one change\'s edits, then ask for its build once, in a later message: plain cargo through the shims. Matching builds share one compile, others queue; never go around it or to another target folder.',
   'New name or signature: add new, move users, drop old.',
   'While a build runs: read, plan, write unbuilt files.',
-  'Receipts of waits and Rust runner builds: `builds --log [project] [--since 2h] [--failed]`.',
+  'Wait and Rust runner build receipts: `builds --log [project] [--since 2h] [--failed]`.',
 ];
 
 const MAINTAINER_PARAGRAPH = /^\*\*Maintainer:\*\*/m;

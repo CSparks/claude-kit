@@ -33,13 +33,13 @@ export const BASELINE_ROUTE = [
 
 export const DECISION_SEARCH_STEP = 'q gates question --check-text "<q>"';
 
-export const REPLACEMENT_TITLE = '=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD (one line per intent) ===';
+export const REPLACEMENT_TITLE = '=== REFUSED SHELL SEARCH OR READ? CALL THIS INSTEAD ===';
 
 export const REPLACEMENT_TABLE = [
-  '- A pattern in ONE named file: `q code <text> --dir <file>` (q scans any file, indexed or not); never a shell grep, rg, awk or sed.',
-  '- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; inside a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.',
-  '- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or the Read tool with offset and limit on that file.',
-  '- A tree, directory or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.',
+  '- A pattern in ONE named file: `q code <text> --dir <file>` (indexed or not).',
+  '- An excerpt of ONE named file or saved log: the Read tool, file_path, offset and limit; in a shell command `q lines <file> --range A-B` (-N: the last N); never head, tail, sed -n or cat.',
+  '- A saved run output under target/: `builds --result <run id>` (exit, time, output tail), or Read it with offset and limit.',
+  '- A tree or glob: `q code <text>`, `q sym <name>`, `q file <glob>`; a work-store item (.ai): `q show <id>`.',
 ];
 
 export const replacementTableText = () => [REPLACEMENT_TITLE, ...REPLACEMENT_TABLE].join('\n');
@@ -50,12 +50,12 @@ const RUN_FORM = 'builds --run "<command>" --out target/<file> --timeout 170 --t
 
 /** The `builds --run` line for one agent: the call with the writer-name prefix build-wrap accepts (`writer`: its id). */
 export const buildsRunLine = (writer) => (writer
-  ? `- A \`builds --run\` call carries your writer name in front: \`${shimmedCommand(RUN_FORM, 'Bash', undefined, writer)}\` (check build-wrap).`
+  ? `- \`builds --run\` takes your writer name in front: \`${shimmedCommand(RUN_FORM, 'Bash', undefined, writer)}\` (check build-wrap).`
   : '');
 
 /** A Cargo repo's one build line for a subagent: the whole prefix build-wrap accepts, for cargo and builds calls alike. */
 export const buildPrefixLine = (writer) => (writer
-  ? `- Paste before any cargo or \`builds --run\` command, no git in that call: \`${shimmedCommand('cargo build', 'Bash', undefined, writer).replace(/\s*cargo build$/, '')}\` (check build-wrap).`
+  ? `- Paste before any cargo or \`builds --run\` command: \`${shimmedCommand('cargo build', 'Bash', undefined, writer).replace(/\s*cargo build$/, '')}\` (check build-wrap).`
   : '');
 
 export const CONFLICT_AND_SIZE_LINE = `- A conflict: Edit the markers, \`git add\`; never checkout \`--theirs\`/\`--ours\`. Past ${FILE_HARD} lines: a new module.`;
@@ -74,13 +74,13 @@ export const GATE_GUIDE = [
   REPLACEMENT_TITLE,
   ...REPLACEMENT_TABLE,
   '- A git call goes in a call of its own, never after `export`, `set` or another environment assignment (check source-shell-write).',
-  '- A saved log is one named file: search it in a call after the one that wrote it; a folder of logs (target/) is `q code <text> --dir <folder>`.',
-  '- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read that copy.',
+  '- A saved log is one named file: search it in a later call; a folder of logs (target/) is `q code <text> --dir <folder>`.',
+  '- A long work-store item: `q show <id> > <scratchpad>/<id>.md`, then Read it.',
   BUILD_AND_MEASURE_LINE,
   CONFLICT_AND_SIZE_LINE,
-  `- A test call's exit status: \`${TEST_STATUS_FORM}\`; never \`\${PIPESTATUS[0]}\` or a filler heredoc (check hook-entry-run).`,
-  '- A baseline is never a stash of the shared tree: take it before your first edit, read `git show HEAD:<path>`, or stash only files you wrote, by name; else ask the coordinator.',
-  '- A gate that stopped reasonable work is recorded: `gate-strictness mark <check-id> stopped "<what>"`.',
+  `- A test's exit status: \`${TEST_STATUS_FORM}\`; never \`\${PIPESTATUS[0]}\` or a filler heredoc (check hook-entry-run).`,
+  '- Never stash the shared tree for a baseline: take it before your first edit, read `git show HEAD:<path>`, or stash only files you wrote, by name; else ask the coordinator.',
+  '- Record a gate that stopped reasonable work: `gate-strictness mark <check-id> stopped "<what>"`.',
 ];
 
 const RUN_RESULT = "a run's output: builds --result <run id> (exit, time and output tail)";

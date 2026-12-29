@@ -22,9 +22,9 @@ try {
   const parsed = JSON.parse(guide.out);
   const added = parsed.hookSpecificOutput.additionalContext;
   ok('SubagentStart: an adopted repo gets additionalContext under the SubagentStart event', guide.code === 0 && parsed.hookSpecificOutput.hookEventName === 'SubagentStart');
-  ok('the guide names Read, q code --dir on one file, q for a tree, Edit for a write and the baseline route', /the Read tool, file_path, offset and limit/.test(added) && /A pattern in ONE named file: `q code <text> --dir <file>`/.test(added) && /q code <text>/.test(added) && /Edit source only with Edit and Write/.test(added) && /never a stash of the shared tree/.test(added));
+  ok('the guide names Read, q code --dir on one file, q for a tree, Edit for a write and the baseline route', /the Read tool, file_path, offset and limit/.test(added) && /A pattern in ONE named file: `q code <text> --dir <file>`/.test(added) && /q code <text>/.test(added) && /Edit source only with Edit\/Write/.test(added) && /Never stash the shared tree/.test(added));
   ok('KIT-T1616: the guide sends a saved log to Read or q code --dir in a call of its own, and lets a command\'s own output pass',
-    /saved log is one named file: search it in a call after the one that wrote it/.test(added)
+    /saved log is one named file: search it in a later call/.test(added)
     && /a command's own output or a path outside one passes/.test(added));
   ok('KIT-D181: the guide never names the Grep tool as a search route and states what stays ungated', !/search it with the Grep tool|the Grep tool \(pattern/.test(added) && /a remote grep, a command's own output/.test(added));
   ok('KIT-T1662: the build rules put the edits of a change and its build in separate messages, edits first', /Finish one change's edits, then ask for its build once, in a later message/.test(added));

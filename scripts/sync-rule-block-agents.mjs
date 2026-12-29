@@ -13,6 +13,8 @@ import { RULE_BLOCK_TITLE, standingRulesText } from '../hooks/lib/rule-block.mjs
 
 // The title up to its note in brackets, so a definition is found when that note's words differ.
 export const BLOCK_HEAD = RULE_BLOCK_TITLE.slice(0, RULE_BLOCK_TITLE.indexOf('(') + 1);
+// The table's title likewise: up to its question mark.
+const TABLE_HEAD = REPLACEMENT_TITLE.slice(0, REPLACEMENT_TITLE.indexOf('?') + 1);
 const BLANK_LINE = '\n\n';
 const AGENTS_DIR = fileURLToPath(new URL('../agents/', import.meta.url));
 
@@ -21,7 +23,7 @@ export function syncedText(text) {
   const blockStart = text.indexOf(BLOCK_HEAD);
   if (blockStart < 0) return null;
   const blockEnd = text.indexOf(BLANK_LINE, blockStart);
-  const titleAt = text.indexOf(REPLACEMENT_TITLE);
+  const titleAt = text.indexOf(TABLE_HEAD);
   const start = titleAt >= 0 && titleAt < blockStart ? titleAt : blockStart;
   const end = blockEnd < 0 ? text.length : blockEnd;
   return `${text.slice(0, start)}${replacementTableText()}${BLANK_LINE}${standingRulesText()}${text.slice(end)}`;
