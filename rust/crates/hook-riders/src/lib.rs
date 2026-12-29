@@ -15,6 +15,7 @@ mod check_fault_notice;
 mod design_rulings_notice;
 mod gates_off_notice;
 mod habit_reminder_notice;
+mod quiet_agent;
 mod reply_shape_notice;
 mod session_words;
 mod uat_due_notice;
@@ -32,6 +33,7 @@ pub const CHECKS: &[&dyn Check] = &[
     &blocks_hit_check::BlocksHitCheck,
     &gates_off_notice::GatesOffNotice,
     &design_rulings_notice::DesignRulingsNotice,
+    &quiet_agent::QuietAgentNotice,
 ];
 
 /// Reads the capability table as the stale-table notice does, into this process's caches: a published copy asks git for
