@@ -26,7 +26,7 @@ use kit_base::local_path::is_local;
 use kit_base::repo_fs::head_commit;
 use kit_base::paths;
 use kit_broker::build_globs::is_build_input;
-use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, refused_earlier_in_batch};
+use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, note_message_refusal, refused_earlier_in_batch, refused_in_message};
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::build_slot_store::live_holds;
 use kit_broker::slots::build_write_hold::{batch_refusal_message, compiling_holds, is_held_kind, is_writing, mark_admitted, note_edit_in_flight, still_held_message, unmark_admitted, HoldContext};
@@ -39,6 +39,7 @@ use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::turn_writes::repo_relative;
 use kit_store::hook_limits::hook_limit_ms;
 use kit_store::session_overlap::{overlap_lines, OverlapQuery};
+use kit_store::subagent_transcript::message_of;
 use kit_store::tool_writes::{hash_of, writer_id};
 use kit_store::turn_state::TurnStore;
 use serde_json::Value;
@@ -176,7 +177,13 @@ impl<'a> Edit<'a> {
     fn judge(&mut self) -> Verdict {
         let writer = writer_id(self.session, &self.agent);
         if self.is_guarded() {
+            if let Some(text) = self.follows_a_refusal(&writer)? {
+                return Ok(self.refuse(Refused::Batch { text }));
+            }
             if let Some(text) = self.strands_uses() {
+                if let Some(root) = removed_in_use::crate_root(&self.file) {
+                    self.hold_back_the_message(&writer, &[root]);
+                }
                 let log = EditLog::new(self.call, &self.tree, &self.rel, &self.agent);
                 return Ok(with_log_fault(Answer::refuse(text), log.end(outcome::STRANDS, self.now, None, &[])));
             }
@@ -195,6 +202,38 @@ impl<'a> Edit<'a> {
             EditLog::new(self.call, &self.tree, &self.rel, &self.agent).end(why, self.now, Some(&hold), &[])
         });
         Ok(with_log_fault(Answer::pass(), failed))
+    }
+
+    /// The id of the message that sent this call.
+    fn message(&self) -> Option<String> {
+        message_of(&self.call.transcript(), self.call.payload.tool_use_id())
+    }
+
+    /// The refusal of an edit sent after a refused one in the same message.
+    fn follows_a_refusal(&self, writer: &str) -> Result<Option<String>, CheckError> {
+        if !is_build_input(&self.file) {
+            return Ok(None);
+        }
+        let earlier = refused_in_message(&self.file, writer, || self.message(), self.now, &self.call.env)?;
+        Ok(earlier.map(|earlier| {
+            let refused = earlier["file"].as_str().unwrap_or("");
+            format!(
+                "BLOCKED: an earlier edit of this message to this crate ({refused}) was refused, so {} is refused too (check-id {HOLDER_CHECK}, KIT-T2564).\n  The edits of one message stand together: letting the rest through would leave the crate half edited.\n  Send them again in a new message, in an order that compiles at each step: add the new item, move its uses, take the old away last; in one file, one Edit of both.\n{}",
+                self.rel,
+                self.footer()
+            )
+        }))
+    }
+
+    /// Later edits of this message inside `scope` are refused with this one.
+    fn hold_back_the_message(&self, writer: &str, scope: &[String]) {
+        if is_gate_dry_run(&self.call.env) {
+            return;
+        }
+        // Without its record the refusal still stands.
+        if let Some(message) = self.message() {
+            let _ = note_message_refusal(&self.file, writer, &message, scope, self.now, &self.call.env);
+        }
     }
 
     /// The refusal of an edit that takes an item away from under its uses, in a source a build reads.

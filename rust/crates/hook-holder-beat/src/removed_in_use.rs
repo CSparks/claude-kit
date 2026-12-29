@@ -88,7 +88,7 @@ fn sources(path: &Path, out: &mut Vec<String>) {
     }
 }
 
-fn crate_root(file: &str) -> Option<String> {
+pub(crate) fn crate_root(file: &str) -> Option<String> {
     let style = Style::native();
     let mut dir = dirname(style, file);
     while !Path::new(&join(style, &[&dir, MANIFEST])).exists() {

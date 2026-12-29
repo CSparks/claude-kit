@@ -4,8 +4,9 @@
 use hook_core::Call;
 use kit_base::jspath::{self, Style};
 use kit_broker::build_globs::is_build_input;
-use kit_broker::builds::batch_refusal::{refused_earlier_in_batch, BATCH_REFUSAL_S};
+use kit_broker::builds::batch_refusal::{refused_earlier_in_batch, refused_in_message, BATCH_REFUSAL_S};
 use kit_shell::shell_segments::{segments, shell_args, shell_of_tool, to_path};
+use kit_store::subagent_transcript::message_of;
 
 /// The operands of a command that removes or moves files; none for any other.
 fn taken_away(segment: &str) -> Vec<String> {
@@ -29,7 +30,9 @@ pub(crate) fn refusal(call: &Call, writer: &str, check_id: &str) -> Option<Strin
             return None;
         }
         // A marker that cannot be read holds nothing back.
-        refused_earlier_in_batch(&path, writer, call.clock.now_ms, &call.env).ok().flatten().map(|earlier| {
+        let sent_by = || message_of(&call.transcript(), call.payload.tool_use_id());
+        let of_message = refused_in_message(&path, writer, sent_by, call.clock.now_ms, &call.env).ok().flatten();
+        of_message.or_else(|| refused_earlier_in_batch(&path, writer, call.clock.now_ms, &call.env).ok().flatten()).map(|earlier| {
             format!(
                 "BLOCKED: an edit of this crate in the same batch was refused ({}), so {file} is not removed either (check-id {check_id}, KIT-T2548).\nSend the refused edit again, then this command; the refusal lapses {BATCH_REFUSAL_S} s after that edit was refused.",
                 earlier["file"].as_str().unwrap_or("")

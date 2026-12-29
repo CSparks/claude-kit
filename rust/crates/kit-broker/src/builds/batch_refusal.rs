@@ -24,8 +24,10 @@ fn dir(env: &Env) -> String {
     jspath::join(Style::native(), &[&slot_dir(env), "batch-refusals"])
 }
 
-fn made_dir(env: &Env) -> Result<String, String> {
-    let dir = dir(env);
+/// How long the refusal of a message's edit is kept for the rest of that message.
+const MESSAGE_REFUSAL_S: i64 = 3600;
+
+fn made_dir(dir: String) -> Result<String, String> {
     fs::create_dir_all(&dir).map_err(|e| format!("{dir}: {e}"))?;
     Ok(dir)
 }
@@ -37,7 +39,10 @@ fn scope_of(record: &Value) -> Vec<&str> {
 /// The markers still standing at `now_ms`, in name order. Lapsed ones are removed, and unreadable ones once they are too
 /// old to be in their writer's hands (`differences.json`).
 fn live(env: &Env, now_ms: i64) -> Result<Vec<Value>, String> {
-    let dir = made_dir(env)?;
+    live_in(made_dir(dir(env))?, now_ms)
+}
+
+fn live_in(dir: String, now_ms: i64) -> Result<Vec<Value>, String> {
     let entries = fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))?;
     let mut names: Vec<String> = entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort_by(|a, b| jstext::cmp_utf16(a, b));
@@ -98,7 +103,7 @@ pub fn note_batch_refusal(file: &str, writer: &str, scope: &[String], edit: &str
     if writer.is_empty() || scope.is_empty() {
         return Ok(None);
     }
-    let dir = made_dir(env)?;
+    let dir = made_dir(dir(env))?;
     let standing = of_writer(writer, now_ms, env)?;
     let first = standing.first().map_or(edit, |record| record["edit"].as_str().unwrap_or(""));
     let record = json!({
@@ -125,6 +130,41 @@ pub fn refused_earlier_in_batch(file: &str, writer: &str, now_ms: i64, env: &Env
         return Ok(None);
     }
     Ok(live(env, now_ms)?.into_iter().find(|record| record["writer"].as_str() == Some(writer) && in_scope(file, &scope_of(record))))
+}
+
+fn message_dir(env: &Env) -> String {
+    jspath::join(Style::native(), &[&slot_dir(env), "message-refusals"])
+}
+
+/// Records that an edit of `file` sent by `writer`'s message `message` was refused: that message's later edits inside
+/// `scope` are refused with it, however long it takes to send them (KIT-T2564).
+pub fn note_message_refusal(file: &str, writer: &str, message: &str, scope: &[String], now_ms: i64, env: &Env) -> Result<(), String> {
+    if writer.is_empty() || message.is_empty() || scope.is_empty() {
+        return Ok(());
+    }
+    let dir = made_dir(message_dir(env))?;
+    let record = json!({ "file": file, "writer": writer, "message": message, "scope": scope, "ts": iso_string(now_ms), "until": now_ms + MESSAGE_REFUSAL_S * MS_PER_SECOND });
+    let digest = hash_of(format!("{writer}|{message}|{}", scope.join("|")).as_bytes());
+    let name = format!("{}.json", &digest[..HASH_CHARS]);
+    if !write_replacing(&dir, &name, &jstext::to_json(&record)) {
+        return Err(format!("{}: not written", jspath::join(Style::native(), &[&dir, &name])));
+    }
+    Ok(())
+}
+
+/// The refusal that covers this edit of `file`: one of the message that sends it, which `message` is asked for only
+/// when `writer` has a refusal whose scope holds the file.
+pub fn refused_in_message(file: &str, writer: &str, message: impl FnOnce() -> Option<String>, now_ms: i64, env: &Env) -> Result<Option<Value>, String> {
+    let dir = message_dir(env);
+    if writer.is_empty() || !std::path::Path::new(&dir).is_dir() {
+        return Ok(None);
+    }
+    let covering: Vec<Value> = live_in(dir, now_ms)?.into_iter().filter(|record| record["writer"].as_str() == Some(writer) && in_scope(file, &scope_of(record))).collect();
+    if covering.is_empty() {
+        return Ok(None);
+    }
+    let sent_by = message();
+    Ok(covering.into_iter().find(|record| record["message"].as_str() == sent_by.as_deref()))
 }
 
 #[cfg(test)]

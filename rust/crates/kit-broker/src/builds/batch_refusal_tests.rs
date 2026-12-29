@@ -18,6 +18,24 @@ fn slot_env(folder: &str) -> Env {
 }
 
 #[test]
+fn a_messages_refusal_covers_that_message_alone_and_outlasts_the_marker() {
+    let scratch = Scratch::new("message");
+    let env = slot_env(&scratch.path("slots"));
+    let scope = vec![scratch.path("crates/a")];
+    let inside = scratch.path("crates/a/src/lib.rs");
+    let unasked = || -> Option<String> { unreachable!("no refusal stands, so the message is not looked up") };
+    assert_eq!(refused_in_message(&inside, WRITER, unasked, NOW, &env), Ok(None));
+    note_message_refusal(&inside, WRITER, "msg_1", &scope, NOW, &env).expect("noted");
+    let late = NOW + 4 * BATCH_REFUSAL_S * MS_PER_SECOND;
+    let of = |message: &str, file: &str| refused_in_message(file, WRITER, || Some(message.to_string()), late, &env).expect("read").is_some();
+    assert!(of("msg_1", &inside));
+    assert!(!of("msg_2", &inside), "a new message starts over");
+    assert!(!of("msg_1", &scratch.path("crates/b/src/lib.rs")), "another crate");
+    assert_eq!(refused_in_message(&inside, "S1|agentB", unasked, late, &env), Ok(None));
+    assert_eq!(refused_in_message(&inside, WRITER, || None, late, &env), Ok(None), "an unread transcript holds nothing back");
+}
+
+#[test]
 fn a_marker_holds_its_writers_scope_until_it_lapses() {
     let scratch = Scratch::new("batch");
     let env = slot_env(&scratch.path("slots"));

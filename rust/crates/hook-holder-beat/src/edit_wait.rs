@@ -118,6 +118,7 @@ impl Edit<'_> {
         note_refused_edit(&self.file, writer, self.at());
         let scope: Vec<String> = hold.get("scope").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
         let _ = note_batch_refusal(&self.file, writer, &scope, &edit_key(call.payload.tool_input()), self.now, &call.env);
+        self.hold_back_the_message(writer, &scope);
         let mut answer = with_log_fault(Answer::refuse(text), log.end(ended, self.now, Some(&hold), &[]));
         if let Some(error) = failure {
             answer = answer.fault("checkout-holder", error);
