@@ -9,6 +9,7 @@ use std::time::Duration;
 use kit_broker::slots::iso_time::iso_string;
 use kit_broker::slots::slot_write::ticket_name;
 use kit_broker::slots::write_window::{kind, open_window, settle_windows, Place};
+use kit_build::edits_first::note_failed_build;
 use kit_build::machine::{now_ms, Machine, Seen};
 use kit_build::queue::{acquire, Request, Waiting};
 use kit_build::window_gate::{StartGate, START_WAIT_MS};
@@ -111,6 +112,21 @@ fn a_build_of_a_broken_crate_holds_until_an_edit_lands_in_it() {
     thread::sleep(Duration::from_millis(50));
     game.at.write("game/src/other.rs", "a fix in a file the first error does not name");
     assert!(game.starts(&mut gate, now_ms()), "an edit landed in the crate");
+}
+
+/// The edit guard lets a fix land the moment the failed build ends; the mark is written after that, and hashes the fixed file.
+#[test]
+fn a_fix_that_landed_before_the_mark_was_written_counts() {
+    let game = Game::new("late-mark");
+    note_failed_build(std::slice::from_ref(&game.crate_dir), now_ms(), game.place());
+    thread::sleep(Duration::from_millis(50));
+    game.at.write("game/src/lib.rs", "fixed");
+    thread::sleep(Duration::from_millis(50));
+    let now = iso_string(now_ms());
+    let mark = json!({ "crate": game.crate_dir, "since": now, "checkedAt": now, "file": game.lib.replace('\\', "/"), "hash": hash_of(b"fixed"), "told": [] });
+    game.at.write("slots/broken-crates/x.json", &mark.to_string());
+    let scope = [game.crate_dir.as_str()];
+    assert!(game.starts(&mut game.gate(&scope, true), now_ms()));
 }
 
 #[test]

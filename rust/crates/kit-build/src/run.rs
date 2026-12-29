@@ -15,7 +15,7 @@ use kit_broker::slots::to_compile::missing_dependencies;
 use kit_broker::slots::write_window::START_WAIT_S;
 use serde_json::{json, Map, Value};
 
-use crate::{log, machine};
+use crate::{edits_first, log, machine};
 use crate::align::align_sources;
 use crate::carry_out::Granted;
 use crate::command::{config_jobs, is_quiet, requested_jobs, Judged};
@@ -237,6 +237,10 @@ pub fn run_gated(build: &Build) -> i32 {
         note_round(&mut more, granted.round.as_ref());
     }
     let exit = if goes_on { granted.run_own() } else { EXIT_NOT_STARTED };
+    // Noted while the slot is still held; a failing test is no failed compile.
+    if exit != 0 && granted.seen.error.as_deref().is_some_and(|line| !line.starts_with("error: test failed")) {
+        edits_first::note_failed_build(&scope.scope, closed_ms, machine.place());
+    }
     // A member finds everything compiled, unless its sources changed after all.
     if let Some(crates) = granted.seen.crates.as_ref().filter(|_| granted.round.as_ref().is_some_and(|round| !round.leads)) {
         more["compiled_again"] = (!crates.is_empty()).into();

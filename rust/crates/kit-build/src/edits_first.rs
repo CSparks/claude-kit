@@ -8,7 +8,10 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use hook_file_rules::broken_crates::{Marker, Markers};
+use kit_base::jspath::{self, Style};
 use kit_broker::build_budget::project_switch;
+use kit_broker::slots::build_slot_dir::slot_dir;
+use kit_broker::slots::cargo_scope_dirs::in_scope;
 use kit_broker::slots::build_write_hold::{build_hold_conflict, HoldContext};
 use kit_broker::slots::iso_time::date_parse;
 use kit_broker::slots::queue_order::text;
@@ -44,6 +47,31 @@ enum Turn {
 pub struct EditsFirst {
     pub on: bool,
     turn: Turn,
+}
+
+fn failed_dir(at: Place) -> String {
+    jspath::join(Style::native(), &[&slot_dir(at.env), "failed-builds"])
+}
+
+/// Notes, before the build lets go of its sources, that the compile of `scope` which closed them at `took_ms` failed. The
+/// broken-crate mark is written only after the failing call returns, by when a fix may have landed.
+pub fn note_failed_build(scope: &[String], took_ms: i64, at: Place) {
+    let dir = failed_dir(at);
+    let record = json!({ "scope": scope, "took": took_ms }).to_string();
+    let name = format!("{}.json", hash_of(scope.join("|").as_bytes()));
+    // A courtesy to later builds: without it they compare against the mark's own time.
+    let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(jspath::join(Style::native(), &[&dir, &name]), record));
+}
+
+/// When the failed compile behind `mark` closed the sources: the latest noted one over its crate, else the mark's time.
+fn failed_at(mark: &Marker, checked_ms: i64, at: Place) -> i64 {
+    let lib = jspath::join(Style::native(), &[&mark.crate_dir, "src", "lib.rs"]);
+    let noted = std::fs::read_dir(failed_dir(at)).into_iter().flatten().flatten().filter_map(|entry| {
+        let record: Value = serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok()?;
+        let scope: Vec<&str> = record.get("scope")?.as_array()?.iter().filter_map(Value::as_str).collect();
+        record.get("took")?.as_i64().filter(|took| *took <= checked_ms && in_scope(&lib, &scope))
+    });
+    noted.max().unwrap_or(checked_ms)
 }
 
 fn modified_ms(path: &Path) -> Option<i64> {
@@ -90,7 +118,7 @@ impl EditsFirst {
                     return Ok(Some(first.clone()));
                 }
             }
-            if now_ms - failed_ms < BROKEN_HOLD_MS && !is_fixed(&mark, failed_ms) {
+            if now_ms - failed_ms < BROKEN_HOLD_MS && !is_fixed(&mark, failed_at(&mark, failed_ms, at)) {
                 return Ok(Some(json!({ "file": mark.file, "writer": mark.writer, "broken": mark.error })));
             }
         }
