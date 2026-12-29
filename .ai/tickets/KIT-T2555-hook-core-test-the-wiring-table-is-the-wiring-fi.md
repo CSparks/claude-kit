@@ -27,5 +27,8 @@ first seen in claude-kit. Filed automatically (KIT-T286): every kit bug is a tic
 ## Plan
 1.
 
+## Notes
+Cause: 6b1e5546 (note a failed compile however it ran) added crate-check on a failed shell call to WIRING, the copy of the frozen JavaScript wiring (hooks/legacy/hooks.json, not hooks/hooks.json, which only loads the service). The addition was right; its place was not. Nothing was unwired: the service runs the table, so crate-check did run on failed calls. Fix: the line moved to RUST_ONLY, same hooks in the same order (hooks/wiring-table.mjs unchanged, wiring_table passes); the stale module comment that named hooks/hooks.json is corrected and the test's failure says where a new hook goes. No generation added: one side is frozen history, and the only live list is wiring.rs, from which wiring-table.mjs is already printed. javascript 4 passed, wiring_table 1 passed.
+
 ## History
 - [2026-12-29 09:27] (created) bug — hook-core test the_wiring_table_is_the_wiring_file fails on main: the PostToolUseFailure rows of wiring.rs differ from hooks/hooks.json…

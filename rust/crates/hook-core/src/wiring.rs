@@ -1,6 +1,7 @@
-//! Which checks answer an event, in the order their texts are read. [`WIRING`] is `hooks/hooks.json` with its shell line
-//! expanded (hooks/lib/shared-run/shell-checks-list.mjs); `tests/javascript.rs` compares the two. Where the Rust hooks are
-//! cut another way, [`RUST_ONLY`], [`REPLACED`] and [`RETIRED`] say so, and [`hooks_for`] gives what runs.
+//! Which checks answer an event, in the order their texts are read. [`WIRING`] is the frozen JavaScript wiring,
+//! `hooks/legacy/hooks.json`, with its shell line expanded, and `tests/javascript.rs` holds it to that file: a hook or a
+//! line added since goes in [`RUST_ONLY`], never here. [`REPLACED`] and [`RETIRED`] say what the Rust hooks leave out,
+//! and [`hooks_for`] gives what runs. `hooks/wiring-table.mjs` is printed from it for the JavaScript tests.
 
 use std::sync::LazyLock;
 
@@ -64,7 +65,7 @@ const WIRING: &[(Event, &str, &[&str])] = &[
     (Event::PostToolUse, "mcp__.*context7", &["context7-ledger"]),
     (Event::PostToolUse, QUESTIONS, &["question-brief-audit"]),
     (Event::PostToolUseFailure, FILES, &["tool-write-record"]),
-    (Event::PostToolUseFailure, SHELL, &["broker-wait-release", "hand-write-detect", "crate-check"]),
+    (Event::PostToolUseFailure, SHELL, &["broker-wait-release", "hand-write-detect"]),
     (Event::UserPromptSubmit, ANY, &["capture-prompt", "big-ask-nudge", "handback-directive", "landed-notice"]),
     (Event::SessionStart, ANY, &["rules-start", "orient", "housekeeping", "review-lapse", "orphan-reaper", "framework-pin"]),
     (Event::SessionStart, "compact", &["gate-digest"]),
@@ -102,6 +103,8 @@ const RUST_ONLY: &[(Event, &str, &str)] = &[
     (Event::PreToolUse, SHELL, "destructive-gate"),
     (Event::PreToolUse, SHELL, "shell-hold"),
     (Event::PostToolUse, SHELL, "shell-hold"),
+    // A compile that failed is noted too, not only one whose call exited zero.
+    (Event::PostToolUseFailure, SHELL, "crate-check"),
     (Event::PostToolUseFailure, SHELL, "shell-hold"),
     (Event::PreToolUse, "Bash|PowerShell|Read|Grep", "clean-room-gate"),
     (Event::PreToolUse, "SubagentHandback", "crate-check-handback"),

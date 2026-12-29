@@ -39,7 +39,7 @@ fn the_wiring_table_is_the_wiring_file() {
             .filter(|w| w.event == event)
             .map(|w| json!([event.name(), w.matcher, format!("{}.mjs", w.hook), if w.rules_apart { "--rules-apart" } else { "" }]))
             .collect();
-        assert_eq!(ours, theirs, "{event}");
+        assert_eq!(ours, theirs, "{event}: the retired file is frozen, so a hook added since goes in RUST_ONLY of src/wiring.rs, not WIRING");
     }
 }
 
