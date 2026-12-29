@@ -52,6 +52,10 @@ Changed: the notice for a silent shell call now leads with the prompt as the usu
 
 Can the kit's rewriting cause a prompt: not determined. What was seen is that a rewritten call can be refused, not held: 02:21Z auto mode gave no verdict because a hook had changed the input (KIT-T2532). Also: the quiet-agent notice rides the main thread's PostToolUse and UserPromptSubmit, so it could not reach a main thread held in a questionnaire (03:32:56-04:20:59).
 
+CORRECTION of the note above: no prompt is certain. All three "The user doesn't want to proceed with this tool use" results coincide to the second with a TaskStop by the main thread (a851f16a 03:32:18, aa1cc4b1 20:49:23, and a second a851f16a row with no time), so that text came from stopping the agent, not from a refused prompt.
+
+What holds: between 03:33 and 04:20 other agents finished shell calls freely (a1f661bc 42, a6a767f4 38, a55126b4 36) while the hung ones were still out, so particular calls were held, and they were released right after the main thread's questionnaire was answered. A prompt waiting on screen fits; nothing records one. Not proven. The notice now says "may be held by a permission prompt".
+
 ## History
 - [2026-12-29 04:22] (created) bug — [agent] A live agent that hangs is never reported: on 2026-12-28 two agents of session bd9db1e2 (a851f16a2bd348fa3, ae28e3588966cbcff)…
 - [2026-12-29 04:44] (landed) d89404db The orchestrator is told of a subagent that hangs (implements KIT-T2530)

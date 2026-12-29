@@ -77,8 +77,8 @@ fn line(found: &Found, now_ms: i64) -> String {
     let minutes = (now_ms - owed.since_ms) / 60_000;
     let shell = ["Bash call", "PowerShell call"].iter().any(|call| owed.last_action.starts_with(call));
     let prompt = if shell {
-        "A shell call silent this long is usually held by a permission prompt: ask the maintainer to answer the one on screen for that command; \
-         only with none there"
+        "A shell call silent this long may be held by a permission prompt: ask the maintainer whether one for that command is on screen; \
+         with none there"
     } else {
         "Look for a permission prompt waiting on screen; else"
     };

@@ -59,6 +59,9 @@ KIT-D240 and KIT-D241 read: neither changes the conclusion on builds.
 
 Prevention built: a message to an agent whose edits are sent and not yet in is refused with their names, to be sent again (hook-resume-check). Waiting inside the call was not chosen: an edit can be held 240 s. The other choice needs nothing: the agent already gets "has not run" on each dropped call and the broken-crate notice lists them. Not covered: background-task notices and messages the harness delivers itself.
 
+Qualification of the note above: the message was not the first cause in four of the five. In the overworld, walls 23:16, sound and floor cases the message was itself the "your change breaks the build" one, so it lengthened a break that had already happened; only the items message of 04:46:33 came ahead of any break notice. First failing check times were not lined up beside each send time in this pass. The message hold therefore does nothing for breaks started by a build closing between edits (sound, floor, walls 23:02): those still need his ruling.
+
 ## History
 - [2026-12-29 05:14] (created) bug — process failure (marblequest, power items agent, 2026-12-29 04:49Z): a shared struct's field was renamed in easel.rs before its user in…
 - [2026-12-29 05:28] (landed) 3a738538 The writer of a broken crate is told its edits that never landed (implements KIT-T2531)
+- [2026-12-29 06:00] (landed) 5bbab19f A message waits while the recipient's edits are out, so it cannot drop half a change (implements KIT-T2531)
