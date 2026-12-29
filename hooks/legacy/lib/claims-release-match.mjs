@@ -138,5 +138,9 @@ function flagArgument(command, toolName, wanted) {
 
 export const releaseTarget = (command, toolName) => flagArgument(command, toolName, RELEASE_FLAG);
 
-/** Whether a plain command of the line is `claims --done <file>`. */
-export const namesDone = (command, toolName) => flagArgument(command, toolName, DONE_FLAG) !== '';
+/** Whether any command of the line runs claims with `--done`, however it is written. */
+export function namesDone(command, toolName) {
+  const segs = segments(String(command || ''), { shell: shellOfTool(toolName) });
+  if (segs.ambiguous || printsOnly(segs) || readsOnly(segs)) return false;
+  return invocations(command, toolName).some(({ tokens, at }) => at !== LOOSE && tokens.slice(at + 1).some((t) => DONE_FLAG.test(unquoteSpans(t))));
+}

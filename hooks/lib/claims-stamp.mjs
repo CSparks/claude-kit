@@ -14,7 +14,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { DIR_MODE, FILE_MODE, privateStateDir } from './turn-state.mjs';
 
 export const STAMP_ENV = 'CLAUDE_KIT_CLAIMS_STAMP';
@@ -75,15 +75,57 @@ export function consumeStamp(nonce, id, now = Date.now()) {
   return spend(nonce, now)?.id === String(id);
 }
 
-/** What the stamp of a `claims --done` call opens with: `done <session>|<agent>`, the caller as the hook saw it. */
-export const DONE_PREFIX = 'done ';
+// A `claims --done` call runs as it was written: the hook records its caller and files here, and the script reads them
+// (KIT-T2567). Nothing travels in the command.
+const DONE_PREFIX = 'done-';
+const BASH_WORD = `(?:[A-Za-z0-9_./:@+,=-]+|"[^"$\`\\r\\n]+"|'[^'\\r\\n]+')`;
+const POWERSHELL_WORD = `(?:[A-Za-z0-9_./\\\\:@+,=-]+|"[^"$\`\\r\\n]+"|'[^'\\r\\n]+')`;
+const doneLine = (word) => new RegExp(`^claims[ \\t]+--done((?:[ \\t]+${word})+)$`);
+const BASH_LINE = doneLine(BASH_WORD);
+const POWERSHELL_LINE = doneLine(POWERSHELL_WORD);
 
-/** The writer a `claims --done` stamp names, `{ session, agent }`, once; null without such a stamp. */
-export function consumeDoneStamp(nonce, now = Date.now()) {
-  const id = String(spend(nonce, now)?.id || '');
-  if (!id.startsWith(DONE_PREFIX)) return null;
-  const [session, agent = ''] = id.slice(DONE_PREFIX.length).split('|');
-  return session ? { session, agent } : null;
+/** The files of a command that is one plain `claims --done <file> ...` and nothing else; null for any other. */
+export function plainDone(command, toolName) {
+  const line = (toolName === 'PowerShell' ? POWERSHELL_LINE : BASH_LINE).exec(String(command || '').trim());
+  if (!line) return null;
+  const files = line[1].match(new RegExp(POWERSHELL_WORD, 'g')).map((word) => word.replace(/^["']|["']$/g, ''));
+  return files.some((file) => file.startsWith('-')) ? null : files;
+}
+
+// The one spelling of a path both sides compare: absolute, forward slashes, no case on Windows.
+function fileKey(cwd, file) {
+  const windows = process.platform === 'win32';
+  // Git Bash hands a program `D:/x` for `/d/x`.
+  const path = resolve(cwd, windows ? file.replace(/^\/([A-Za-z])(\/|$)/, '$1:/') : file).replace(/\\/g, '/');
+  return windows ? path.toLowerCase() : path;
+}
+
+const fileKeys = (cwd, files) => [...new Set(files.map((file) => fileKey(cwd, file)))].sort();
+
+/** Notes that the writer `caller` (`{ session, agent }`) asked to let go of `files`; throws when nothing can be kept. */
+export function recordDoneCall({ files, cwd, caller, call = '' }, now = Date.now()) {
+  const dir = stampDir(true);
+  if (!dir) throw new Error('claims done: the turn state folder is not a private directory of this user');
+  sweep(dir, now);
+  const file = join(dir, `${DONE_PREFIX}${randomBytes(NONCE_BYTES).toString('hex')}.json`);
+  writeFileSync(file, JSON.stringify({ done: caller, files: fileKeys(cwd, files), call, at: now }), { flag: 'wx', mode: FILE_MODE });
+}
+
+/** The writer whose recorded call named exactly `files`, `{ session, agent }`, once; null when there is none, or when
+ * records of different writers name them, which all lapse: a run cannot tell which of them is its own. */
+export function takeDoneCall({ files, cwd }, now = Date.now()) {
+  const dir = stampDir(false);
+  if (!dir) return null;
+  const wanted = fileKeys(cwd, files).join('\n');
+  const writers = new Map();
+  for (const name of readdirSync(dir).filter((n) => n.startsWith(DONE_PREFIX))) {
+    let record;
+    try { record = JSON.parse(readFileSync(join(dir, name), 'utf8')); } catch { continue; }
+    if (record.files?.join('\n') !== wanted || now - record.at > STAMP_TTL_MS || !record.done?.session) continue;
+    try { rmSync(join(dir, name)); } catch { continue; }
+    writers.set(`${record.done.session}|${record.done.agent}`, record.done);
+  }
+  return writers.size === 1 ? [...writers.values()][0] : null;
 }
 
 export function stampedCommand(command, toolName, nonce) {

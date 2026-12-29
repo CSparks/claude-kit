@@ -3,8 +3,11 @@
 
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use hook_claims_release_gate::CHECK;
+use hook_core::{Call, Check, Payload};
+use kit_base::Clock;
 use hook_parity::{js_hook, kit_root, run_rust, Outcome, Side};
 use serde_json::{json, Value};
 
@@ -161,18 +164,77 @@ fn the_main_thread_is_stamped_as_the_hook_stamps_it() {
     }
 }
 
-/// `--done` is stamped for a subagent as for the main thread (KIT-T2566).
+/// Who the script finds on record for `files`, asked twice.
+fn taken(side: &Side, files: &str) -> String {
+    let module = format!("{}/hooks/lib/claims-stamp.mjs", kit_root().replace('\\', "/"));
+    let read = format!(
+        "import('file:///{}').then((m) => {{ const ask = () => m.takeDoneCall({{ files: {files}, cwd: process.cwd() }})?.agent ?? 'none'; console.log(ask(), ask()); }})",
+        module.trim_start_matches('/')
+    );
+    let answer = node(side, &["--input-type=module", "-e", &read], "");
+    assert_eq!(answer.status, 0, "{}", answer.stderr);
+    answer.stdout.trim().to_string()
+}
+
+/// A plain `--done` passes as written, and the script reads its caller from the record, once (KIT-T2567).
 #[test]
-fn a_done_call_is_stamped_as_the_hook_stamps_it() {
+fn a_plain_done_call_is_left_as_written_and_recorded() {
     let side = Side::new("done");
-    for agent in ["", "a1b2c3d4e5f6a7b8c"] {
-        let [js, rust] = both(&side, agent, "Bash", "claims --done src/a.rs");
-        for answer in [&js, &rust] {
-            assert!(answer.status == 0 && answer.stdout.contains("CLAUDE_KIT_CLAIMS_STAMP"), "{agent:?}: {} {}", answer.stdout, answer.stderr);
+    for (tool, command) in [("Bash", "claims --done src/a.rs"), ("Bash", "claims --done \"src/a.rs\""), ("PowerShell", "claims --done src\\a.rs")] {
+        let payload = payload(&side, "a1b2c3d4e5f6a7b8c", tool, command);
+        let rust = run_rust(CHECK, &payload, &side);
+        assert_eq!((rust.status, rust.stdout.as_str()), (0, ""), "{command}: {}", rust.stderr);
+        if tool == "Bash" || cfg!(windows) {
+            assert_eq!(taken(&side, "['src/a.rs']"), "a1b2c3d4e5f6a7b8c none", "{command}");
         }
+        let js = node(&side, &[&js_hook("claims-release-gate")], &payload.to_string());
+        assert_eq!((js.status, js.stdout.as_str()), (0, ""), "{command}: {}", js.stderr);
+        assert_eq!(taken(&side, "['src/a.rs']").split(' ').nth(1), Some("none"), "{command}");
     }
-    let [js, rust] = both(&side, "a1b2c3d4e5f6a7b8c", "Bash", "claims --done src/a.rs; claims --release a55dead0 --reason x");
-    assert_eq!((js.status, rust.status), (2, 2));
+}
+
+#[test]
+fn a_done_call_written_any_other_way_is_refused_and_leaves_no_record() {
+    let side = Side::new("done-other");
+    check(agree(
+        &side,
+        2,
+        &[
+            "claims --done src/a.rs; claims --release a55dead0 --reason x",
+            "claims --done src/a.rs && git status",
+            "cd src && claims --done a.rs",
+            "claims --done $F",
+            "claims --done src/a.rs --release a55dead0",
+            "claims --done",
+            "bash -c \"claims --done src/a.rs\"",
+            "export CLAUDE_KIT_CLAIMS_STAMP='00000000000000000000000000000000'; claims --done src/a.rs",
+        ],
+    ));
+    let [js, rust] = both(&side, "", "Bash", "cd src && claims --done a.rs");
+    assert_eq!((js.status, rust.status), (2, 2), "the main thread too");
+    assert_eq!(taken(&side, "['src/a.rs']"), "none none");
+}
+
+#[test]
+fn records_of_two_writers_for_one_file_release_neither_and_a_refused_call_leaves_none() {
+    let side = Side::new("done-two");
+    for agent in ["aaaa1111bbbb2222c", "dddd3333eeee4444f"] {
+        assert_eq!(run_rust(CHECK, &payload(&side, agent, "Bash", "claims --done src/a.rs"), &side).status, 0);
+    }
+    assert_eq!(taken(&side, "['src/a.rs']"), "none none");
+    let payload = payload(&side, "aaaa1111bbbb2222c", "Bash", "claims --done src/a.rs");
+    let call = Call {
+        payload: Payload::from_value(payload).expect("an event"),
+        env: side.env.clone(),
+        clock: Clock::system(),
+        cwd: side.repo.clone(),
+        command_dir: String::new(),
+        kit_root: kit_root(),
+        deadline: Instant::now() + Duration::from_secs(60),
+    };
+    assert!(CHECK.run(&call).expect("verdict").refusal.is_none());
+    CHECK.call_refused(&call);
+    assert_eq!(taken(&side, "['src/a.rs']"), "none none");
 }
 
 #[test]

@@ -27,7 +27,7 @@ fn user_id() -> Option<u32> {
 }
 
 /// The stamps folder inside the verified private state folder.
-fn stamp_dir(env: &Env) -> Option<String> {
+pub(crate) fn stamp_dir(env: &Env) -> Option<String> {
     let uid = user_id();
     let turns = TurnStore { dir: state_dir(env, uid), uid, dry_run: false };
     let dir = jspath::join(Style::native(), &[&turns.private_dir(true)?, STAMP_DIR]);
@@ -44,7 +44,7 @@ fn stamp_dir(env: &Env) -> Option<String> {
     meta.is_dir().then_some(dir)
 }
 
-fn sweep(dir: &str, now_ms: i64) {
+pub(crate) fn sweep(dir: &str, now_ms: i64) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let stale = UNIX_EPOCH + Duration::from_millis(u64::try_from(now_ms - STAMP_TTL_MS).unwrap_or(0));
     for entry in entries.flatten() {
@@ -54,13 +54,17 @@ fn sweep(dir: &str, now_ms: i64) {
     }
 }
 
+pub(crate) fn new_nonce() -> Result<String, String> {
+    let mut bytes = [0u8; NONCE_BYTES];
+    getrandom::getrandom(&mut bytes).map_err(|error| format!("claims stamp: {error}"))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// A one-use nonce for `id`. An error leaves the call unstamped, so the release stays refused.
 pub fn issue_stamp(id: &str, env: &Env, now_ms: i64) -> Result<String, String> {
     let dir = stamp_dir(env).ok_or("claims stamp: the turn state folder is not a private directory of this user")?;
     sweep(&dir, now_ms);
-    let mut bytes = [0u8; NONCE_BYTES];
-    getrandom::getrandom(&mut bytes).map_err(|error| format!("claims stamp: {error}"))?;
-    let nonce: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let nonce = new_nonce()?;
     let file = jspath::join(Style::native(), &[&dir, &format!("{nonce}.json")]);
     if !write_exclusive(&file, &jstext::to_json(&json!({ "id": id, "at": now_ms }))) {
         return Err(format!("claims stamp: {file} could not be written"));

@@ -13,7 +13,7 @@
 import { payload, gitRoot, adopted, pathExcluded, excludeFooter } from '../lib.mjs';
 import { subagentId } from '../lib/subagent-id.mjs';
 import { namesDone, namesRelease, releaseTarget } from './lib/claims-release-match.mjs';
-import { DONE_PREFIX, issueStamp, stampedCommand } from '../lib/claims-stamp.mjs';
+import { issueStamp, plainDone, recordDoneCall, stampedCommand } from '../lib/claims-stamp.mjs';
 import { hookEntryNames, runsHookEntry, spawnsHookEntry, unreadablePart } from './lib/hook-entries.mjs';
 import { checkFault } from '../lib/check-fault.mjs';
 
@@ -51,10 +51,20 @@ try {
       process.exit(2);
     }
   }
-  // `--release` is stamped for the main thread alone; `--done` for whoever calls, under its own name.
-  const id = subagentId(p) ? '' : releaseTarget(command, p.tool_name);
-  if (id) rewrite(p, input, command, id);
-  else if (namesDone(command, p.tool_name)) rewrite(p, input, command, `${DONE_PREFIX}${p.session_id || ''}|${subagentId(p) || ''}`);
+  // A plain `--done` passes untouched with its caller on record; any other `--done` would spend another call's record.
+  if (namesDone(command, p.tool_name)) {
+    const files = plainDone(command, p.tool_name);
+    const root = gitRoot();
+    if (files) recordDoneCall({ files, cwd: p.cwd || process.cwd(), caller: { session: p.session_id || '', agent: subagentId(p) || '' }, call: p.tool_use_id || '' });
+    else if (adopted(root) && !pathExcluded(root, CHECK, root)) {
+      process.stderr.write(`\nBLOCKED: \`claims --done\` runs only as a command of its own (KIT-T2567).\nSend it alone, the files written out and nothing else on the line: claims --done <file> [<file> ...]\n${excludeFooter(CHECK)}`);
+      process.exit(2);
+    }
+  } else {
+    // `--release` is stamped for the main thread alone.
+    const id = subagentId(p) ? '' : releaseTarget(command, p.tool_name);
+    if (id) rewrite(p, input, command, id);
+  }
 } catch (e) {
   checkFault('claims-release-gate', CHECK, e);
 }

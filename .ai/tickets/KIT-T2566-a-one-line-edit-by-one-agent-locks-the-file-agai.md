@@ -36,5 +36,8 @@ Release: `claims --done <file> ...` drops the caller's own claim on those files 
 
 Limits: a release does not commit: uncommitted lines stay in the tree and go with whoever commits the file next. Another SESSION's edit can still be refused by the session write ledger after a release. The JavaScript twin of the edit guard (hooks/legacy/holder-beat.mjs) has only the new message, not the race fix. A claim cannot protect a file the writer means to change but has not edited yet.
 
+Published 1519b333. Passing a file on is not yet usable by a subagent in auto mode: see KIT-T2567.
+
 ## History
 - [2026-12-29 12:11] (created) bug — A one-line edit by one agent locks the file against every other writer until that agent's run ends (up to 2 h), and the agent cannot…
+- [2026-12-29 12:30] (landed) ef2d502c Admit one writer of a file at a time, and let a writer release a finished file (implements KIT-T2566)

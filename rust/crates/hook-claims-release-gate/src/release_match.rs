@@ -234,9 +234,17 @@ pub fn release_target(command: &str, tool: &str) -> String {
     flag_argument(command, tool, is_release_flag)
 }
 
-/// Whether a plain command of the line is `claims --done <file>`.
+/// Whether any command of the line runs claims with `--done`, however it is written.
 pub fn names_done(command: &str, tool: &str) -> bool {
-    !flag_argument(command, tool, |word| word.eq_ignore_ascii_case("--done")).is_empty()
+    let shell = shell_of_tool(tool);
+    let parsed = segments(command, shell);
+    if parsed.ambiguous() || prints_only(&parsed.parts) || reads_only(&parsed.parts) {
+        return false;
+    }
+    invocations(command, shell).iter().any(|invocation| {
+        let after = invocation.at.map_or(invocation.tokens.len(), |at| at + 1);
+        invocation.tokens.iter().skip(after).any(|token| unquote_spans(token).eq_ignore_ascii_case("--done"))
+    })
 }
 
 /// The word that follows a flag `wanted` accepts in a plain claims invocation of the line, or "".

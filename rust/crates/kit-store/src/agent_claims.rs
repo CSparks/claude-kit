@@ -79,7 +79,7 @@ pub fn claim_message(rel: &str, tree: &str, claimants: &[Entry], footer: &str, m
         String::new(),
         "Two writers on one file lose work. Edit another file, or wait until that writer commits this one, releases it or stops;".to_string(),
         "a writer on other files is never in your way. Your own files always pass.".to_string(),
-        format!("That writer, when its change there is finished, lets the file go without ending its run: `claims --done {rel}`."),
+        format!("That writer, when its change there is finished, lets the file go without ending its run: `claims --done \"{tree}/{rel}\"`, sent as a command of its own."),
     ];
     if main_thread {
         lines.push("If that writer is dead (killed by an API error: no stop event), release its claims with `claims --release <agent id> --reason \"<why>\"`".to_string());
@@ -111,7 +111,7 @@ mod tests {
         assert_eq!(describe_writer(&main), "the main thread of session s1");
         let message = claim_message("a.rs", "/t", &[sub, main], "foot", false);
         assert!(message.starts_with("BLOCKED: agent a1 (build) of session s1 and the main thread of session s1 changed a.rs"));
-        assert!(message.ends_with("`claims --done a.rs`.\n\nfoot"), "{message}");
+        assert!(message.ends_with("`claims --done \"/t/a.rs\"`, sent as a command of its own.\n\nfoot"), "{message}");
     }
 
     #[test]

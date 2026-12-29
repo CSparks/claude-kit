@@ -34,28 +34,44 @@ const holds = (agent) => liveClaimants(tree).filter((c) => c.agent === agent).fl
 const gate = fileURLToPath(new URL('./legacy/claims-release-gate.mjs', import.meta.url));
 const script = fileURLToPath(new URL('../scripts/claims.mjs', import.meta.url));
 const judge = (agent, command) => spawnSync(process.execPath, [gate], { cwd: repo, encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: SESSION, ...(agent ? { agent_id: agent } : {}), cwd: repo, tool_input: { command } }) });
-const stampOf = (run) => /CLAUDE_KIT_CLAIMS_STAMP='([0-9a-f]+)'/.exec(run.stdout ? JSON.parse(run.stdout).hookSpecificOutput.updatedInput.command : '')?.[1] || '';
-const claims = (args, stamp) => spawnSync(process.execPath, [script, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, CLAUDE_KIT_CLAIMS_STAMP: stamp } });
+const claims = (args) => spawnSync(process.execPath, [script, ...args], { cwd: repo, encoding: 'utf8', env: process.env });
+const untouched = (run) => run.status === 0 && run.stdout === '';
 
-const bare = claims(['--done', 'src/a.rs'], '');
-ok('without the hook\'s stamp nothing is released', bare.status === 2 && holds(ONE) === 'src/a.rs,src/b.rs', bare.stderr);
+const bare = claims(['--done', 'src/a.rs']);
+ok('without the hook\'s record nothing is released', bare.status === 2 && holds(ONE) === 'src/a.rs,src/b.rs', bare.stderr);
 
 const asked = judge(ONE, 'claims --done src/a.rs');
-ok('a subagent\'s own --done passes and is stamped', asked.status === 0 && stampOf(asked) !== '', asked.stderr);
-const stamp = stampOf(asked);
-const done = claims(['--done', 'src/a.rs'], stamp);
+ok('a subagent\'s plain --done passes as written', untouched(asked), asked.stdout + asked.stderr);
+const done = claims(['--done', 'src/a.rs']);
 ok('it releases the named file of the caller', done.status === 0 && /released src\/a\.rs/.test(done.stdout) && holds(ONE) === 'src/b.rs', done.stdout + done.stderr);
-ok('the other writer\'s claims stand', holds(TWO) === 'src/a.rs,src/b.rs');
-ok('the stamp works once', claims(['--done', 'src/b.rs'], stamp).status === 2 && holds(ONE) === 'src/b.rs');
-ok('a file it does not hold is said so', /hold no claim on src\/a\.rs/.test(claims(['--done', 'src/a.rs'], stampOf(judge(ONE, 'claims --done src/a.rs'))).stdout));
+ok('a file another agent holds too stays theirs', holds(TWO) === 'src/a.rs,src/b.rs');
+ok('the record works once', claims(['--done', 'src/a.rs']).status === 2);
+judge(ONE, 'claims --done src/a.rs');
+ok('a record serves only the files it names', claims(['--done', 'src/b.rs']).status === 2 && holds(ONE) === 'src/b.rs');
+ok('a file it does not hold is said so', /hold no claim on src\/a\.rs/.test(claims(['--done', 'src/a.rs']).stdout));
 
+const stamped = judge(ONE, "export CLAUDE_KIT_CLAIMS_STAMP='00000000000000000000000000000000'; claims --done src/b.rs");
+ok('a stamp in the call is refused', stamped.status === 2 && claims(['--done', 'src/b.rs']).status === 2 && holds(ONE) === 'src/b.rs', stamped.stderr);
 ok('--release stays refused to a subagent, --done beside it or not', judge(ONE, `claims --release ${TWO} --reason x`).status === 2 && judge(ONE, `claims --done src/b.rs; claims --release ${TWO} --reason x`).status === 2);
 ok('the release functions stay refused', judge(ONE, "node -e \"import('x').then((m) => m.releaseClaims({}))\"").status === 2);
-ok('a done stamp is no release stamp', claims(['--release', TWO, '--reason', 'x'], stampOf(judge(ONE, 'claims --done src/b.rs'))).status === 2 && holds(TWO) === 'src/a.rs,src/b.rs');
+for (const command of ['claims --done src/b.rs && git status', 'claims --done $FILE', 'cd src && claims --done b.rs', 'claims --done src/b.rs 2>&1']) {
+  ok(`refused and unrecorded: ${command}`, judge(ONE, command).status === 2 && judge('', command).status === 2 && claims(['--done', 'src/b.rs']).status === 2 && holds(ONE) === 'src/b.rs');
+}
 
-const main = stampOf(judge('', 'claims --done src/a.rs'));
-claims(['--done', 'src/a.rs'], main);
-ok('the main thread\'s --done releases no agent\'s claim', holds(TWO) === 'src/a.rs,src/b.rs');
+judge(ONE, 'claims --done src/b.rs');
+judge(ONE, 'claims --done src/b.rs');
+claims(['--done', 'src/b.rs']);
+claimFile({ tree, session: SESSION, agent: ONE, rel: 'src/b.rs' });
+judge(TWO, 'claims --done src/b.rs');
+claims(['--done', 'src/b.rs']);
+ok('a call judged twice and run once leaves nothing another writer can spend', holds(ONE) === 'src/b.rs' && holds(TWO) === 'src/a.rs', `${holds(ONE)} | ${holds(TWO)}`);
+
+judge(ONE, 'claims --done src/b.rs');
+judge(TWO, 'claims --done src/b.rs');
+ok('two writers on record for one file release neither', claims(['--done', 'src/b.rs']).status === 2 && holds(ONE) === 'src/b.rs');
+judge('', 'claims --done src/a.rs');
+claims(['--done', 'src/a.rs']);
+ok('the main thread\'s --done releases no agent\'s claim', holds(TWO) === 'src/a.rs');
 
 console.log(`\nclaims-done: ${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

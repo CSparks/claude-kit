@@ -41,7 +41,7 @@ export function claimMessage({ rel, tree, claimants, footer, mainThread = false 
     '',
     'Two writers on one file lose work. Edit another file, or wait until that writer commits this one, releases it or stops;',
     'a writer on other files is never in your way. Your own files always pass.',
-    `That writer, when its change there is finished, lets the file go without ending its run: \`claims --done ${rel}\`.`,
+    `That writer, when its change there is finished, lets the file go without ending its run: \`claims --done "${tree}/${rel}"\`, sent as a command of its own.`,
     ...(mainThread ? ['If that writer is dead (killed by an API error: no stop event), release its claims with `claims --release <agent id> --reason "<why>"`', '(refused for an agent that wrote in the last 5 minutes).'] : []),
     '',
     footer,

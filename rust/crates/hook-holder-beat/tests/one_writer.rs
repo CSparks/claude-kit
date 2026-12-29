@@ -26,7 +26,7 @@ fn a_file_admitted_to_one_writer_is_refused_to_the_next_before_the_write_shows()
     for file in ["src/f0.rs", "README.md"] {
         assert_eq!(game.edit("a", file, LONG_MS).refusal, None);
         let text = game.edit("b", file, LONG_MS).refusal.expect("a's write is on its way");
-        assert!(text.contains("agent a") && text.contains(&format!("claims --done {file}")), "{text}");
+        assert!(text.contains("agent a") && text.contains("claims --done \"") && text.contains(&format!("/{file}\"")), "{text}");
         assert_eq!(game.edit("a", file, LONG_MS).refusal, None, "its own file stays its own");
     }
 }

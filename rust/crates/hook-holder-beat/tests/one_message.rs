@@ -114,7 +114,7 @@ fn a_file_another_writer_holds_is_refused_from_the_first_edit_and_the_rest_waits
     let game = Crate::new("message-claimed");
     assert_eq!(game.send("other", 0, "o1", "1", "src/ball.rs", ("pub fn roll() {}\n", "pub fn roll() {}\n// one more\n")), None);
     let first = game.send("mine", 0, "m1", "1", "src/ball.rs", ("pub fn roll() {}\n", "pub fn spin() {}\n")).expect("held by the other");
-    assert!(first.contains("agent other") && first.contains("claims --done src/ball.rs"), "{first}");
+    assert!(first.contains("agent other") && first.contains("claims --done \"") && first.contains("/src/ball.rs\""), "{first}");
     let next = game.send("mine", 0, "m1", "2", "src/door.rs", MOVE_USE).expect("written around the refused file");
     assert!(next.contains("earlier edit of this message"), "{next}");
     assert_eq!(game.send("other", 0, "o2", "1", "src/door.rs", MOVE_USE), None, "the other writer is not held back");

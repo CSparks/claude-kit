@@ -36,6 +36,9 @@ Next, one call each in rust/: cargo test -p hook-holder-beat --test one_message;
 
 Tested 07:22: one_message 6, one_writer 3, port 4 (time budget within 100 ms), wait 15, running_build 10, removal 6, batch_over 2, hook-shell-writes hold 17 and shell_writes 8, kit-broker build_globs 1. The budget failure was build_globs.rs compiling its globs on every ask (about 18 ms each in a test build, several per edit); they are now compiled once.
 
+Published 1519b333. Passing a file on is not yet usable by a subagent in auto mode: see KIT-T2567.
+
 ## History
 - [2026-12-29 12:11] (created) bug — checkout-holder: a file handed to one writer was taken over mid-batch (MAR-T079, 2026-12-29 12:07Z).
 - [2026-12-29 13:24] (status) todo → review
+- [2026-12-29 13:24] (landed) 1519b333 Hold the rest of a message after a held-file refusal; compile the build globs once (implements KIT-T2565, KIT-T2562)

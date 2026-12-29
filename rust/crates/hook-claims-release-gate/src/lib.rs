@@ -1,6 +1,7 @@
 //! PreToolUse (Bash|PowerShell): `claims --release` is the main thread's verb (hooks/claims-release-gate.mjs,
-//! KIT-T1287). A subagent's release is refused; the main thread's plain call is stamped. A subagent's command that runs
-//! a kit hook entry point is refused too (KIT-T1357).
+//! KIT-T1287). A subagent's release is refused; the main thread's plain call is stamped. Anyone's plain
+//! `claims --done <file>` passes as written and its caller is recorded; a `--done` written any other way is refused. A
+//! subagent's command that runs a kit hook entry point is refused too (KIT-T1357).
 //!
 //! A command with no `claims`, `release` or script name in it leaves before any file access.
 
@@ -10,6 +11,7 @@ use hook_core::{Answer, Call, Check, Verdict};
 use kit_store::exclusions::exclude_footer;
 use serde_json::Value;
 
+mod done_call;
 mod entries;
 mod heredocs;
 mod release_match;
@@ -25,8 +27,6 @@ pub struct ClaimsReleaseGate;
 
 const CHECK_ID: &str = "claims-release";
 const HOOK_RUN_CHECK: &str = "hook-entry-run";
-/// What the stamp of a `claims --done` call opens with (hooks/lib/claims-stamp.mjs).
-const DONE_PREFIX: &str = "done ";
 
 /// The command lower-cased with the marks a shell drops inside a word taken out, for the first look.
 fn plain(command: &str) -> Cow<'_, str> {
@@ -58,6 +58,28 @@ fn spawn_block(script: &str, transcript: &str) -> String {
         "\nBLOCKED: this command runs {script}, a script whose code spawns a kit hook entry point (KIT-T1357, KIT-T2018); only the harness and test files run hooks.\nInstead, put the run in the hook's test file (`node hooks/<name>.test.mjs > <scratchpad>/<name>.txt 2>&1`, then Read it), or import the hooks/lib function that builds what you want to measure.\nWhy: a hook takes its stdin as the harness's payload, so a script that feeds one acts with the harness's authority.\n{}",
         exclude_footer(HOOK_RUN_CHECK, transcript)
     )
+}
+
+fn caller<'a>(call: &'a Call, agent: &'a str) -> done_call::Caller<'a> {
+    done_call::Caller { session: call.payload.session_id(), agent, call: call.payload.tool_use_id() }
+}
+
+/// A plain `--done` passes untouched with its caller on record. One written any other way is refused: unrecorded, it would
+/// spend the record another writer's call left.
+fn done(call: &Call, agent: &str) -> Verdict {
+    let Some(files) = done_call::plain_done(call.payload.command(), call.payload.tool_name()) else {
+        if !gated(call, CHECK_ID) {
+            return Ok(Answer::pass());
+        }
+        return Ok(Answer::refuse(format!(
+            "\nBLOCKED: `claims --done` runs only as a command of its own (KIT-T2567).\nSend it alone, the files written out and nothing else on the line: claims --done <file> [<file> ...]\n{}",
+            exclude_footer(CHECK_ID, &call.transcript())
+        )));
+    };
+    let cwd = call.payload.cwd();
+    let cwd = if cwd.is_empty() { &call.cwd } else { cwd };
+    done_call::record(&files, cwd, &caller(call, agent), &call.env, call.clock.now_ms)?;
+    Ok(Answer::pass())
 }
 
 /// Whether the repo takes `check`: adopted and not excluding its own root.
@@ -95,6 +117,13 @@ impl Check for ClaimsReleaseGate {
         CHECK_ID
     }
 
+    /// A `--done` another check refused never runs, so its record goes.
+    fn call_refused(&self, call: &Call) {
+        if done_call::plain_done(call.payload.command(), call.payload.tool_name()).is_some() {
+            done_call::forget(&caller(call, &call.agent()), &call.env);
+        }
+    }
+
     fn run(&self, call: &Call) -> Verdict {
         let command = call.payload.command();
         let seen = plain(command);
@@ -108,17 +137,15 @@ impl Check for ClaimsReleaseGate {
                 return Ok(answer);
             }
         }
-        if !(seen.contains("claims") && (seen.contains("release") || seen.contains("done"))) {
+        let tool = call.payload.tool_name();
+        if seen.contains("claims") && seen.contains("done") && names_done(command, tool) {
+            return done(call, &agent);
+        }
+        // `--release` is stamped for the main thread alone.
+        if !(agent.is_empty() && seen.contains("claims") && seen.contains("release")) {
             return Ok(Answer::pass());
         }
-        let tool = call.payload.tool_name();
-        // `--release` is stamped for the main thread alone; `--done` for whoever calls, under its own name.
-        let release = if agent.is_empty() { release_target(command, tool) } else { String::new() };
-        let id = match release.is_empty() {
-            false => release,
-            true if names_done(command, tool) => format!("{DONE_PREFIX}{}|{agent}", call.payload.session_id()),
-            true => release,
-        };
+        let id = release_target(command, tool);
         if id.is_empty() || carries_stamp(command, tool, &id, &call.env, call.clock.now_ms) {
             return Ok(Answer::pass());
         }

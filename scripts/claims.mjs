@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // claims.mjs — `claims --done <file> ...`: a writer lets go of its own claim on the files it is finished with and goes on
-// working; hooks/claims-release-gate.mjs stamps the call with the caller it saw, so nobody releases another's (KIT-T2566).
+// working; hooks/claims-release-gate.mjs records the caller of the plain call, so nobody releases another's (KIT-T2567).
 //
 // `claims --release <agent id> --reason "<why>"` (KIT-T1287). An agent killed by an API error (a usage limit) sends
 // no stop event, so its file claims and write holds outlive it for the whole claim window and lock its files against its
@@ -27,7 +27,7 @@ import { gitRootOfFile } from '../hooks/lib/paths.mjs';
 import { repoRelative } from '../hooks/turn-writes.mjs';
 import { endAgent, updateAgent } from '../hooks/lib/agent-roster.mjs';
 import { lastActivityMs } from '../hooks/lib/subagent-transcript.mjs';
-import { consumeDoneStamp, consumeStamp, STAMP_ENV } from '../hooks/lib/claims-stamp.mjs';
+import { consumeStamp, STAMP_ENV, takeDoneCall } from '../hooks/lib/claims-stamp.mjs';
 
 export const QUIET_MIN = 5;
 const MS_PER_MINUTE = 60000;
@@ -54,10 +54,10 @@ export function releaseDead({ id, reason, root = repoRoot(process.cwd()), now = 
   return { ok: true, code: EXIT.OK, text: `claims --release: released ${entries.length} claim(s) and hold(s) of agent ${agent} (last write ${Math.round((now - latest) / MS_PER_MINUTE)} min ago); recorded in the roster` };
 }
 
-export function releaseOwn({ files, cwd = process.cwd(), env = process.env }) {
+export function releaseOwn({ files, cwd = process.cwd() }) {
   if (!files.length) return { ok: false, code: EXIT.USAGE, text: 'claims --done <file> [<file> ...]: name the files you are finished with' };
-  const writer = consumeDoneStamp(env[STAMP_ENV]);
-  if (!writer) return { ok: false, code: EXIT.REFUSED, text: 'claims --done: refused, the kit could not tell who calls. Write it plainly, as its own command: claims --done <file>' };
+  const writer = takeDoneCall({ files, cwd });
+  if (!writer) return { ok: false, code: EXIT.REFUSED, text: 'claims --done: refused, the kit could not tell who calls. Send it again, alone on the line: claims --done <file>' };
   const lines = files.map((file) => {
     const path = resolve(cwd, file);
     const tree = gitRootOfFile(path);
