@@ -19,6 +19,7 @@ use crate::edits_first::{self, YIELDS};
 use crate::long_hold::report_long_hold;
 use crate::machine::{now_ms, patiently, Machine, Seen};
 use crate::origin::started_by;
+use crate::replaced;
 use crate::round::{is_on_turn, needs_tidying, round_of, tidy, Round};
 use crate::share;
 use crate::slot::Slot;
@@ -82,6 +83,8 @@ pub struct Outcome {
     pub waited: Waited,
     /// The edits it waited for, each `{ writer, file }`.
     pub edits: Vec<Value>,
+    /// The command of its writer's later build that took its place; this one ends.
+    pub replaced_by: Option<String>,
 }
 
 impl Outcome {
@@ -183,7 +186,6 @@ fn cause(seen: &Seen, ticket: &Value, own: &str, window: bool, quiet: bool) -> C
 /// Waits until this build holds cores, or `waiting` gives up.
 pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -> io::Result<Outcome> {
     let asked_ms = now_ms();
-    let name = request.ticket;
     let mut record = request.meta;
     record.insert("pid".into(), std::process::id().into());
     record.insert("host".into(), hostname().into());
@@ -193,6 +195,11 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
     record.insert("ts".into(), iso_string(asked_ms).into());
     let held = record.clone();
     record.insert("elastic".into(), true.into());
+    let line = machine.look()?.tickets;
+    let name = match replaced::place_of(&line, &Value::Object(record.clone())) {
+        Some(earlier) => format!("{earlier}-{}", std::process::id()),
+        None => request.ticket,
+    };
     let mut ticket = Ticket { dir: machine.dir.clone(), path: jspath::join(Style::native(), &[&machine.queue, &name]), name: name.clone(), record };
     ticket.write()?;
 
@@ -200,7 +207,7 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
     let scope = crate::window_gate::scope_of(&own).unwrap_or_default();
     let first = edits_first::is_on(machine);
     let mut gate = StartGate::new(&scope, text(&own, "writer"), asked_ms, request.park_cap_ms, request.quiet_ms).edits_first(first);
-    let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new() };
+    let mut out = Outcome { slot: None, round: None, was_left: false, ticket: name.clone(), asked_ms, waited: Waited::default(), edits: Vec::new(), replaced_by: None };
     let mut read_at = asked_ms;
     let mut last: Option<Cause> = None;
     let mut is_member = false;
@@ -265,6 +272,10 @@ pub fn acquire(machine: &Machine, request: Request, waiting: &mut dyn Waiting) -
         if std::mem::take(&mut is_member) {
             out.was_left = true;
             ticket.stands_alone()?;
+        }
+        if let Some(later) = replaced::replaced_by(&seen.tickets, &ticket.named()) {
+            out.replaced_by = Some(later.to_string());
+            return Ok(out);
         }
         let window = patiently(|| gate.window(seen.now_ms, machine.place()))?;
         ticket.note_yield(gate.yields())?;

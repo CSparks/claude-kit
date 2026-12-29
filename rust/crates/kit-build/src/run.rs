@@ -26,6 +26,7 @@ use crate::machine::{now_ms, Machine};
 use crate::priority::Level;
 use crate::queue::{acquire, Request, Waiting};
 use crate::refusals::{foreign_target, unloaded_config_warnings};
+use crate::replaced;
 use crate::round::Round;
 use crate::share::Share;
 use crate::storage::Storage;
@@ -125,6 +126,10 @@ fn meta_of(build: &Build, scope: &Scope, target_dir: &str) -> Map<String, Value>
     if let Some(targets) = Targets::selected_by(build.args) {
         meta.insert("targets".into(), targets.to_value());
     }
+    let asks_no_run = build.args.iter().take_while(|arg| *arg != "--").any(|arg| arg == "--no-run");
+    if !build.judged.runs && (!build.judged.tests || asks_no_run) {
+        meta.insert(replaced::COMPILE_ONLY.into(), true.into());
+    }
     meta
 }
 
@@ -182,40 +187,56 @@ pub fn run_gated(build: &Build) -> i32 {
     let log = BuildLog::begin(build, &ticket, &meta, share.as_ref());
     let starts = env.starts();
     let mut told = Told { env, wanted, max_wait_s, since_ms: now_ms(), told: false };
-    let request = Request { ticket, label: &label, jobs: wanted, meta: meta.clone(), park_cap_ms: START_WAIT_MS, quiet_ms: quiet_ms(&machine) };
-    let mut outcome = match acquire(&machine, request, &mut told) {
-        Ok(outcome) => outcome,
-        Err(error) => {
-            eprintln!("{}", not_built(&format!("the build queue cannot be read or written: {error}")));
-            clear_waiting(env);
-            log.lost_its_queue(EXIT_NOT_STARTED);
-            return EXIT_NOT_STARTED;
-        }
-    };
-    clear_waiting(env);
-    let waiting_starts = env.starts() - starts;
-    let Some(slot) = outcome.slot.take() else {
-        if let Ok(seen) = machine.look() {
-            eprintln!("{}{}", seen.holder_line(), seen.readout());
-        }
-        eprintln!("{}", gave_up(max_wait_s));
-        note_give_up(env);
-        log.gave_up(&outcome, waiting_starts, EXIT_QUEUED);
-        return EXIT_QUEUED;
-    };
     let writer = meta.get("writer").and_then(Value::as_str).unwrap_or("").to_string();
     let flags = known_break::flags_of(args, machine.place());
-    // A round's member compiled with it; any other may only be able to repeat a failure.
-    let known = outcome.round.is_none().then(|| known_break::standing(&scope.scope, &flags, now_ms(), machine.place())).flatten();
-    if let Some(said) = known {
+    let mut on_broken_ms = 0;
+    let (mut outcome, slot, waiting_starts) = loop {
+        let request = Request { ticket: ticket.clone(), label: &label, jobs: wanted, meta: meta.clone(), park_cap_ms: START_WAIT_MS, quiet_ms: quiet_ms(&machine) };
+        let mut outcome = match acquire(&machine, request, &mut told) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                eprintln!("{}", not_built(&format!("the build queue cannot be read or written: {error}")));
+                clear_waiting(env);
+                log.lost_its_queue(EXIT_NOT_STARTED);
+                return EXIT_NOT_STARTED;
+            }
+        };
+        clear_waiting(env);
+        let waiting_starts = env.starts() - starts;
+        let Some(mut slot) = outcome.slot.take() else {
+            if let Some(later) = &outcome.replaced_by {
+                eprintln!("[build-budget] replaced by your later build, which compiles all this one asked: {later}\n  Read that build's result; send neither again.");
+                log.gave_up(&outcome, waiting_starts, EXIT_QUEUED);
+                return EXIT_QUEUED;
+            }
+            if let Ok(seen) = machine.look() {
+                eprintln!("{}{}", seen.holder_line(), seen.readout());
+            }
+            eprintln!("{}", gave_up(max_wait_s));
+            note_give_up(env);
+            log.gave_up(&outcome, waiting_starts, EXIT_QUEUED);
+            return EXIT_QUEUED;
+        };
+        // A round's member compiled with it; any other may only be able to repeat a failure.
+        let known = outcome.round.is_none().then(|| known_break::standing(&scope.scope, &flags, &writer, now_ms(), machine.place())).flatten();
+        let Some(known) = known else { break (outcome, slot, waiting_starts) };
         let mut more = BuildLog::of_grant(&outcome, waiting_starts, slot.granted, slot.taken_ms);
-        let mut slot = slot;
         slot.release();
-        eprintln!("{said}");
+        if !known.own {
+            eprintln!("{}\n[build-budget] another writer's source: this build waits for it to be written, holding no cores", known.said);
+            let began = now_ms();
+            let written = known_break::await_write(&scope.scope, &flags, &writer, told.since_ms + max_wait_s * 1000, machine.place());
+            on_broken_ms += now_ms() - began;
+            if written {
+                continue;
+            }
+        }
+        eprintln!("{}", known.said);
         more["known_break"] = true.into();
+        more["waited_on_broken_ms"] = on_broken_ms.into();
         log.end(more, &log::Seen::default(), CARGO_FAILED);
         return CARGO_FAILED;
-    }
+    };
     if wanted > slot.granted {
         eprintln!("[build-budget] cargo asked for {wanted} cores, running on {}", slot.granted);
     }

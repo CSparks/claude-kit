@@ -3,7 +3,7 @@
 
 mod support;
 
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, UNIX_EPOCH};
 
 use hook_file_rules::broken_crates::Markers;
@@ -55,7 +55,12 @@ fn a_build_of_the_sources_that_just_failed_does_not_start_and_one_after_an_edit_
     let (_, said, line) = build(&at, &["build", "--release"]);
     assert_eq!(line["known_break"].as_bool(), None, "other flags may compile other code: {said}");
 
+    // Another writer's build waits for the broken source to be written instead of ending with its error.
+    let mut other = at.rust(&long(&at.path("game")), &["build"]).env("CLAUDE_KIT_BUILD_WRITER", "s|b").stderr(Stdio::piped()).spawn().unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(other.try_wait().unwrap(), None, "it ended while the crate was broken");
     at.write("game/src/lib.rs", &format!("{}\npub fn later() -> u32 {{\n    1\n}}\n", GAME_LIB.replace("    1\n}", "    later()\n}")));
-    let (exit, said, line) = build(&at, &["build"]);
-    assert_eq!((exit, line["known_break"].as_bool()), (0, None), "{said}");
+    let ran = other.wait_with_output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(String::from_utf8_lossy(&ran.stderr).contains("waits for it to be written"), "{}", String::from_utf8_lossy(&ran.stderr));
 }

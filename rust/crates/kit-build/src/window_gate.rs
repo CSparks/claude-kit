@@ -28,8 +28,6 @@ const LANDING_POLL: Duration = Duration::from_millis(25);
 pub const QUIET_MS: i64 = 15_000;
 /// The ticket field that tells the other runners when a build's quiet time ends.
 pub const QUIET_UNTIL: &str = "quietUntil";
-/// Quiet times that end this close to one another count as ending together.
-pub const QUIET_ENDS_TOGETHER_MS: i64 = 1000;
 
 /// The paths a ticket or hold compiles, `None` when it names none.
 pub fn scope_of(record: &Value) -> Option<Vec<&str>> {

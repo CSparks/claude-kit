@@ -1,9 +1,10 @@
 //! A compile that failed, noted as it ends and while its sources are still closed: the broken-crate mark, and for a library
-//! the failure itself. A queued build with the same features would only repeat it, so it ends at its grant while the mark
-//! stands and no source in the failed build's scope has been written since.
+//! the failure itself. A queued build with the same features would only repeat it while the mark stands and no source in
+//! the failed build's scope has been written since: at its grant it lets its cores go and waits for such a write, within
+//! its limit. A writer that may have broken the crate is told at once.
 
 use std::path::Path;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use hook_file_rules::broken_crates::{errors, mark_broken, package_crates, Failure, Markers, Writers};
 use hook_file_rules::crate_checks::error_files;
@@ -21,10 +22,13 @@ use kit_store::turn_state::{state_dir, TurnStore};
 use serde_json::{json, Value};
 
 use crate::edits_first::written_since;
+use crate::machine::now_ms;
 
 const DIR: &str = "known-breaks";
 /// A failure whose cure is no source write, such as a file a macro reads, stops nothing after this long.
 const STANDS_MS: i64 = 10 * 60 * 1000;
+/// How often a waiting build looks whether the failed sources have been written.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// An error of code generation, which a check of the same sources does not reach.
 const ONLY_A_BUILD_SEES: &str = "error[E0080]";
 const FLAGS: [&str; 4] = ["--release", "-r", "--all-features", "--no-default-features"];
@@ -77,7 +81,7 @@ pub fn note(scope: &[String], flags: &[String], writer: &str, output: &str, bega
         return;
     }
     let name = format!("{}.json", hash_of([libraries.join("|"), flags.join("|")].join("|").as_bytes()));
-    let record = json!({ "crates": libraries, "flags": flags, "scope": scope, "at": began_ms, "errors": said });
+    let record = json!({ "crates": libraries, "flags": flags, "scope": scope, "at": began_ms, "errors": said, "writer": writer });
     let dir = breaks_dir(at);
     // Without the record a later build compiles and fails by itself.
     let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(jspath::join(Style::native(), &[&dir, &name]), record.to_string()));
@@ -102,27 +106,51 @@ fn changed(scope: &[String], crates: &[String], since_ms: i64) -> bool {
         || manifests.into_iter().any(|file| newer(&file, since_ms))
 }
 
-/// What a build of `scope` is told in place of compiling, `None` when it may give another answer than the failure.
-pub fn standing(scope: &[String], flags: &[String], now_ms: i64, at: Place) -> Option<String> {
+/// A failure a build would only repeat.
+pub struct Known {
+    /// What the build is told in place of compiling.
+    pub said: String,
+    /// The asking writer may have broken it, so the fix is its own to make and it is not kept waiting.
+    pub own: bool,
+}
+
+/// Blocks while a failure another writer's source made stands for `scope`; false when it still does at `until_ms`.
+pub fn await_write(scope: &[String], flags: &[String], writer: &str, until_ms: i64, at: Place) -> bool {
+    while standing(scope, flags, writer, now_ms(), at).is_some() {
+        if now_ms() >= until_ms {
+            return false;
+        }
+        std::thread::sleep(LOOK_AGAIN);
+    }
+    true
+}
+
+/// The failure that stands for a build of `scope`, `None` when it may give another answer.
+pub fn standing(scope: &[String], flags: &[String], writer: &str, now_ms: i64, at: Place) -> Option<Known> {
     let entries = std::fs::read_dir(breaks_dir(at)).ok()?;
     let in_new: Vec<&str> = scope.iter().map(String::as_str).collect();
     // An edit on its way has not been written yet.
     if marks_in(&in_new, now_ms, at).map_or(true, |marks| !marks.is_empty()) {
         return None;
     }
-    let marked: Vec<String> = Markers::of(at.env).broken_in(scope, now_ms).into_iter().map(|mark| mark.crate_dir).collect();
+    let marks = Markers::of(at.env).broken_in(scope, now_ms);
+    let marked: Vec<&String> = marks.iter().map(|mark| &mark.crate_dir).collect();
     entries.flatten().find_map(|entry| {
         let record: Value = serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok()?;
         let (crates, took) = (texts(&record, "crates"), record["at"].as_i64()?);
         let compiles = |dir: &String| in_scope(&jspath::join(Style::native(), &[dir, "src", "lib.rs"]), &in_new);
-        let same = now_ms - took < STANDS_MS && texts(&record, "flags") == flags && crates.iter().all(|dir| marked.contains(dir) && compiles(dir));
-        (same && !changed(&texts(&record, "scope"), &crates, took)).then(|| {
-            format!(
+        let same = now_ms - took < STANDS_MS && texts(&record, "flags") == flags && crates.iter().all(|dir| marked.contains(&dir) && compiles(dir));
+        let own = writer.is_empty()
+            || record["writer"].as_str() == Some(writer)
+            || marks.iter().any(|mark| crates.contains(&mark.crate_dir) && mark.names(writer));
+        (same && !changed(&texts(&record, "scope"), &crates, took)).then(|| Known {
+            said: format!(
                 "[build-budget] not compiled: {} failed {} s ago and no source it read has been written since. Its errors:\n{}\nerror: could not compile, as before",
                 crates.join(", "),
                 (now_ms - took) / 1000,
                 texts(&record, "errors").join("\n")
-            )
+            ),
+            own,
         })
     })
 }

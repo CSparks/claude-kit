@@ -26,6 +26,7 @@ pub mod phase;
 pub mod priority;
 pub mod queue;
 pub mod refusals;
+pub mod replaced;
 pub mod round;
 pub mod run;
 pub mod share;

@@ -19,7 +19,7 @@ use kit_broker::slots::write_window::Place;
 use serde_json::Value;
 
 use crate::round::{blocking_round, is_round};
-use crate::window_gate::{parked_on, QUIET_ENDS_TOGETHER_MS, QUIET_UNTIL};
+use crate::window_gate::{parked_on, QUIET_UNTIL};
 
 /// How often the queue is read before it counts as not readable, and the time between.
 const LOOKS: usize = 8;
@@ -159,10 +159,10 @@ impl Seen {
         self.parked.iter().any(|name| name == text(ticket, "name")) || self.quiet_end(text(ticket, "name")).is_some()
     }
 
-    /// Whether a round that opens now leaves `name` out: an edit holds it back, or its quiet time has a while to run. Builds
-    /// that waited for one edit end theirs within a poll of each other and share.
+    /// Whether a round that opens now leaves `name` out: an edit it waits for has not landed. One in its quiet time has
+    /// every edit it waited for, and the round compiles the tree as its leader finds it, so it joins.
     pub fn is_kept_from_round(&self, name: &str) -> bool {
-        self.parked.iter().any(|one| one == name) || self.quiet_end(name).is_some_and(|until| until > self.now_ms + QUIET_ENDS_TOGETHER_MS)
+        self.parked.iter().any(|one| one == name)
     }
 
     /// The hold whose folder lock `ticket` waits for.

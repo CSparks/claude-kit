@@ -273,7 +273,8 @@ fn an_edit_burst_after_a_build_is_compiled_once_and_the_log_says_what_the_build_
     assert_eq!(compiled, 1, "{}{}", said(&ran[0]), said(&ran[1]));
     let ends = ends(&game.at);
     let waits: Vec<i64> = ends.iter().filter_map(|line| line["wait_by"]["quiet"].as_i64()).filter(|ms| *ms > 0).collect();
-    assert!(waits.len() == 1 && (QUIET_MS - 5_000..QUIET_MS + LATE).contains(&waits[0]), "{ends:?}");
+    // The writer's own build, 4 s after the landing, ends the quiet time by taking the waiting one into its round.
+    assert!(waits.len() == 1 && (2_000..QUIET_MS).contains(&waits[0]), "{ends:?}");
     let read = game.at.reader(&[]).output().unwrap();
     let read = String::from_utf8_lossy(&read.stdout).into_owned();
     assert!(read.contains("the quiet time after an edit"), "{read}");
@@ -290,6 +291,42 @@ fn two_builds_that_waited_for_one_edit_share_one_compile_after_the_quiet_time() 
     assert!(ran.iter().all(|output| output.status.success()), "{}{}", said(&ran[0]), said(&ran[1]));
     let ends = ends(&game.at);
     assert!(ends.len() == 2 && ends.iter().all(|line| line["round"]["members"] == 2), "{ends:?}");
+}
+
+/// KIT-T2585: a build still in its quiet time joins the round of one that has nothing to wait for.
+#[test]
+fn a_build_in_its_quiet_time_joins_the_round_of_one_that_waits_for_nothing() {
+    let game = Game::new("quiet-joins", "{}");
+    open_window(&game.lib, EDITOR, 60, kind::REFUSED, now_ms(), game.place()).unwrap();
+    let waiter = game.asks("s|a");
+    thread::sleep(Duration::from_secs(1));
+    game.edits("\npub fn two() -> u32 {\n    2\n}\n");
+    thread::sleep(Duration::from_secs(2));
+    let later = game.asks("s|b");
+    let ran = [waiter, later].map(|build| build.wait_with_output().unwrap());
+    assert!(ran.iter().all(|output| output.status.success()), "{}{}", said(&ran[0]), said(&ran[1]));
+    let ends = ends(&game.at);
+    assert!(ends.len() == 2 && ends.iter().all(|line| line["round"]["members"] == 2), "{ends:?}");
+}
+
+/// KIT-T2585: the same command sent again by the same writer takes the waiting one's place.
+#[test]
+fn a_writers_later_check_replaces_its_earlier_waiting_one() {
+    let game = Game::new("quiet-replaced", "{}");
+    open_window(&game.lib, EDITOR, 60, kind::REFUSED, now_ms(), game.place()).unwrap();
+    let asks = || {
+        let child = game.at.rust(&game.dir, &["check"]).env("CLAUDE_KIT_BUILD_WRITER", "s|a").stderr(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        until("the build queues", || !game.at.tickets().is_empty());
+        child
+    };
+    let earlier = asks();
+    let later = asks();
+    let ended = earlier.wait_with_output().unwrap();
+    assert!(said(&ended).contains("replaced by your later build"), "{}", said(&ended));
+    assert_eq!(ended.status.code(), Some(75));
+    game.edits("\npub fn two() -> u32 {\n    2\n}\n");
+    let ran = later.wait_with_output().unwrap();
+    assert!(ran.status.success(), "{}", said(&ran));
 }
 
 #[test]
