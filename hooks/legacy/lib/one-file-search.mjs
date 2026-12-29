@@ -139,6 +139,7 @@ export function fedRead(tool, argv, file) {
 // The runner's end-of-run log: one line per run, grown past the Read tool's size limit; read one run, or its end by offset (KIT-T1686).
 const finishedLogLines = (file) => [
   `${file} is the build runner's end-of-run log, one line per run. FIRST:`,
+  '  The last ended runs: builds --ended [N]  (run id, exit, time, agent, command).',
   '  One run: builds --result <run id>  (its exit, its time and the tail of its output).',
   `  Its last lines: Read tool, file_path ${JSON.stringify(file)}, offset = its line count (wc -l ${file}) minus the lines wanted;`,
   '  the whole file is past the Read tool\'s size limit, so always give an offset.',

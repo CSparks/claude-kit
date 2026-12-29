@@ -74,6 +74,7 @@ fn chained_line(command: &str, chain: &str, env: &Env) -> String {
 fn finished_log_lines(file: &str) -> Vec<String> {
     vec![
         format!("{file} is the build runner's end-of-run log, one line per run. FIRST:"),
+        "  The last ended runs: builds --ended [N]  (run id, exit, time, agent, command).".to_string(),
         "  One run: builds --result <run id>  (its exit, its time and the tail of its output).".to_string(),
         format!("  Its last lines: Read tool, file_path {}, offset = its line count (wc -l {}) minus the lines wanted;", json(file), path_arg(file)),
         "  the whole file is past the Read tool's size limit, so always give an offset.".to_string(),

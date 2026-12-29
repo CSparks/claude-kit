@@ -125,3 +125,13 @@ fn a_start_with_no_home_folder_writes_no_registry_and_says_so() {
         assert!(!std::path::Path::new(&base).join(".claude/claude-kit-projects.json").exists(), "{base} got a registry");
     }
 }
+
+#[test]
+fn the_read_and_write_rule_names_the_command_for_ended_runs() {
+    let fixture = Fixture::new("lines-ended-runs");
+    let call = fixture.call().build();
+    let mut ctx = hook_orient::Ctx::new(&call, &common::NEVER);
+    notices::header(&mut ctx);
+    let at = ctx.out.iter().position(|line| line.starts_with("--- READ AND WRITE")).expect("the rule");
+    assert!(ctx.out[at + 1].contains("builds --ended [N]"), "{:?}", &ctx.out[at..]);
+}

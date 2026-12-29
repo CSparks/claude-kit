@@ -14,6 +14,7 @@
 // `--run "<command>"` runs a long command once in a process that outlives the agent's turn and `--result <id>` reads it (detached-run.mjs, KIT-T1283).
 // `--cancel <id>` ends a queued or running run of the caller's own session (detached-cancel.mjs, KIT-T2529).
 // `--wait <file>` blocks once until no build compiles that file (build-wait.mjs, KIT-T1142); an edit needs none, it waits by itself.
+// `--ended [N]` lists the last N ended runs (ended-runs.mjs, KIT-T2542).
 // `--log [<project>] [--since 2h] [--failed]` reads the build log back (rust/crates/kit-build/src/log_reader.rs).
 // `--help` / `-h` prints every form (BUILDS_HELP, KIT-T1687).
 
@@ -76,6 +77,10 @@ if (isMain(import.meta.url)) {
   if (['--run', '--result', '--cancel'].some((verb) => process.argv.includes(verb))) {
     const { runCli } = await import('./detached-run.mjs');
     process.exit(await runCli(process.argv.slice(2)));
+  }
+  if (process.argv.includes('--ended')) {
+    const { runEnded } = await import('./ended-runs.mjs');
+    process.exit(runEnded(process.argv.slice(2)));
   }
   if (process.argv.includes('--log')) {
     const [{ spawnSync }, { RUST_RUNNER }] = await Promise.all([import('node:child_process'), import('./build-env.mjs')]);

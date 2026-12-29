@@ -106,7 +106,7 @@ const git = (cwd, args) => { try { return execFileSync('git', args, { cwd, encod
 
 // The checkouts a run started from `cwd`'s tree may have recorded in: its own root, the superprojects above it and the
 // submodules of each (a run started in rapid-game/rust keeps its record under rapid-game, looked up from the demo root).
-function runRoots(cwd) {
+export function runRoots(cwd) {
   const own = repoRoot(cwd);
   const roots = [own];
   for (let up = git(own, ['rev-parse', '--show-superproject-working-tree']); up && !roots.includes(up); up = git(up, ['rev-parse', '--show-superproject-working-tree'])) roots.push(up);

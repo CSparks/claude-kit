@@ -25,6 +25,7 @@ export const BUILDS_HELP = [
   `${LAUNCHER_USAGE}`,
   '                               run a long command once in a process that outlives your turn; it waits once inside the call',
   'builds --result <run id>       one read of a run: still running, or how it ended and the tail of its output',
+  'builds --ended [N]             the last N ended runs (default 10): run id, exit, time taken, agent, command',
   'builds --cancel <run id>       end a queued or running run that this session started',
   'builds --log [<project>] [--since 2h] [--failed]',
   '                               the receipts: who waited for which build and how long, each build\'s wait, compile and result, totals',
@@ -33,6 +34,6 @@ export const BUILDS_HELP = [
   'builds --audit                 the readout plus project settings asking for more cores than the budget',
   `example: ${LAUNCHER_EXAMPLE}`,
   ...LAUNCHER_NOTES,
-  'A run\'s end is one line in target/broker/finished.log: read one run with builds --result <id>, never tail the log.',
+  'A run\'s end is one line in target/broker/finished.log: list them with builds --ended [N] and read one with builds --result <id>, never tail the log.',
   `A runner that starts units one after another (a feed or census loop) reads ${RUN_WINDOW_END_ENV} (epoch seconds: the end of this call's wait window) and must stop starting a unit whose expected seconds exceed what is left, so the run ends inside the window; a node runner calls unitFits from scripts/broker/run-window.mjs.`,
 ];

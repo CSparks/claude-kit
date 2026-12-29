@@ -32,13 +32,14 @@ const SESSION_ID_CHARS: usize = 8;
 
 pub const BILL_HEADER: &str = "--- BILL OF WORK REQUIRED (KIT-D132) ---";
 
-const RETRIEVAL: [&str; 6] = [
+const RETRIEVAL: [&str; 7] = [
     "--- RETRIEVAL FIRST (before proposing/designing/claiming ANYTHING) ---",
     "  q fts <nouns>        already settled/filed? SEARCH before you design — relitigation is a process failure",
     "  q recent [Nd] [scope] what happened lately: decisions, fixed, moves, created (default 7d)",
     "  q open | trail <id> | governing <path> | doc-trail <id> | show <id>   (full surface: q --help)",
     "  q gates agent|plan|question|source   read first (KIT-D147); dry-run a brief or questionnaire (q gates agent|question --draft <file.json>) until PASS",
     "--- READ AND WRITE (one refused segment throws away the whole batched call) ---",
+    "  the last ended runs (id, exit, time, agent, command): builds --ended [N], never tail or cat target/broker/finished.log",
 ];
 
 const SEARCH_GUIDE: [&str; 6] = [

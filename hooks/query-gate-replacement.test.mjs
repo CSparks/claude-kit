@@ -49,6 +49,9 @@ try {
     for (const re of expected) ok(`${name}: the USE line matches ${re}`, re.test(use), use || r.out.trim());
   }
 
+  const log = refusal('tail -5 target/broker/finished.log');
+  ok('the finished log refusal names the command that lists the ended runs', log.out.includes('builds --ended [N]'), log.out.trim());
+
   const tool = refusal('', 'Grep', { pattern: 'usePhysics', path: 'crates' });
   ok('the Grep tool over a directory: the USE line is q code with its pattern', tool.code === BLOCK && /code usePhysics/.test(useLine(tool.out)), tool.out.trim());
 

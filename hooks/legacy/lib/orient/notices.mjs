@@ -26,6 +26,7 @@ const PAYLOAD_WAIT_MS = 500;
 const GATES_LINE = '  q gates agent|plan|question|source   read first (KIT-D147); dry-run a brief or questionnaire (q gates agent|question --draft <file.json>) until PASS';
 const READ_WRITE_LINES = [
   '--- READ AND WRITE (one refused segment throws away the whole batched call) ---',
+  '  the last ended runs (id, exit, time, agent, command): builds --ended [N], never tail or cat target/broker/finished.log',
   `  ${HABITS['one-file-search']}. ${HABITS['store-grep']}`,
   `  ${HABITS['source-shell-write']}`,
   `  ${HABITS['store-write']}`,
