@@ -13,28 +13,25 @@
 // waiting for someone to remember this script. CLI execution is guarded below so the import
 // has no side effects.
 
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareIds, readIdConfig } from './id-utils.mjs';
 import { query } from './q-lib.mjs';
 import { reconcileSupersede, autoDedupTickets } from './reconcile-supersede.mjs';
 
-const SKIP = new Set(['_TEMPLATE.md', 'INDEX.md']);
-
 // Shared comment-aware, CRLF-tolerant parser (KIT-T107/KIT-T124). The local copies this
 // replaced: field()'s naive `(^|\s)#` strip (KIT-T063) — superseded by stripComment's
 // quote/bracket awareness — and an LF-only block regex that returned NO frontmatter for a
 // file whose first line ends CRLF (junk board rows, duplicate-id aborts).
-import { frontmatterBlock, field, listField } from './frontmatter.mjs';
+import { field, listField } from './frontmatter.mjs';
+import { ticketHeads } from './ticket-heads.mjs';
 import { isMain } from './is-main.mjs';
 
 function readTickets(dir, archived) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith('.md') && !SKIP.has(f))
-    .map((f) => {
-      const fm = frontmatterBlock(readFileSync(join(dir, f), 'utf8'));
+  return ticketHeads(dir)
+    .map(({ name: f, fm: block }) => {
+      const fm = block ?? '';
       const id = field(fm, 'id') || (f.match(/[A-Za-z]+-\d+/) || [])[0] || f.replace(/\.md$/, '');
       return {
         id,

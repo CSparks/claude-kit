@@ -17,7 +17,7 @@
 // Safety: only ever flips a ticket TO `superseded`; never un-flips, never edits a ticket
 // that has no supersede pointer on either side, never touches the live replacement's status.
 
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { query } from './q-lib.mjs';
@@ -29,8 +29,7 @@ import { writeItemFile } from '../hooks/lib.mjs';
 // (mass phantom-supersede, 2026-07-14).
 import { splitFrontmatter, field } from './frontmatter.mjs';
 import { isMain } from './is-main.mjs';
-
-const SKIP = new Set(['_TEMPLATE.md', 'INDEX.md']);
+import { ticketHeads } from './ticket-heads.mjs';
 
 // Set a frontmatter scalar, preserving an existing (possibly empty) line in place; append a
 // new line at the end of the block if the key is absent. Returns the new frontmatter text.
@@ -38,13 +37,6 @@ function setField(fm, key, value) {
   const re = new RegExp(`^(${key}:)[ \\t]*.*$`, 'm');
   if (re.test(fm)) return fm.replace(re, `$1 ${value}`);
   return `${fm}\n${key}: ${value}`;
-}
-
-function ticketFiles(dir) {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith('.md') && !SKIP.has(f))
-    .map((f) => join(dir, f));
 }
 
 // Normalized title key for the UNAMBIGUOUS-duplicate test: lowercase, strip every char
@@ -80,20 +72,15 @@ function normTitleKey(title) {
 // Idempotent: once the edge exists the pair is already superseded (dropped from the active
 // candidate set), so a re-run finds nothing. Returns { changed, scanned } for logging.
 export async function autoDedupTickets(root) {
-  const dir = join(root, '.ai', 'tickets');
-  const files = ticketFiles(dir);
-
   // Active tickets only: skip anything already retired so a re-run is a no-op.
   const active = [];
-  for (const path of files) {
-    const text = readFileSync(path, 'utf8');
-    const parts = splitFrontmatter(text);
-    if (!parts) continue;
-    const id = field(parts.fm, 'id') || (path.match(/[A-Za-z]+-\d+/) || [])[0];
+  for (const { path, fm } of ticketHeads(join(root, '.ai', 'tickets'))) {
+    if (fm === null) continue;
+    const id = field(fm, 'id') || (path.match(/[A-Za-z]+-\d+/) || [])[0];
     if (!id) continue;
-    if (field(parts.fm, 'status') === 'superseded' || field(parts.fm, 'superseded_by')) continue;
+    if (field(fm, 'status') === 'superseded' || field(fm, 'superseded_by')) continue;
     const scope = (id.match(/^([A-Za-z]+)-/) || [])[1] || '';
-    active.push({ id, scope, path, parts, title: field(parts.fm, 'title') });
+    active.push({ id, scope, path, fm, title: field(fm, 'title') });
   }
 
   // Group by (scope + normalized title); only groups with >1 member are duplicate clusters.
@@ -114,7 +101,7 @@ export async function autoDedupTickets(root) {
     // Already linked to a different ticket → leave the whole cluster for the operator rather
     // than overwrite a deliberate edge (a survivor retiring multiple dups would need a list;
     // in practice clusters are pairs).
-    if (field(survivor.parts.fm, 'supersedes')) continue;
+    if (field(survivor.fm, 'supersedes')) continue;
 
     // Confirm via the KIT-T024 detector: each loser must be an independently-surfaced
     // same-store candidate for the survivor's title. One shared query per group.
@@ -129,9 +116,8 @@ export async function autoDedupTickets(root) {
     const loser = members.find((m) => m !== survivor && candidateIds.has(m.id));
     if (!loser) continue; // detector didn't confirm any cluster member → not unambiguous
 
-    survivor.parts = { ...survivor.parts, fm: setField(survivor.parts.fm, 'supersedes', loser.id) };
-    const out = survivor.parts.open + survivor.parts.fm + survivor.parts.close + survivor.parts.rest;
-    await writeItemFile(survivor.path, out);
+    const parts = splitFrontmatter(readFileSync(survivor.path, 'utf8'));
+    await writeItemFile(survivor.path, parts.open + setField(parts.fm, 'supersedes', loser.id) + parts.close + parts.rest);
     changed.push(`${survivor.id} supersedes ${loser.id} (auto-dedup: identical title "${normTitleKey(survivor.title)}", detector-confirmed)`);
   }
 
@@ -141,18 +127,13 @@ export async function autoDedupTickets(root) {
 // Reconcile every ticket under <root>/.ai/tickets (active set only — archived tickets are
 // frozen and excluded). Returns { changed: [...descriptions], scanned } so callers can log.
 export async function reconcileSupersede(root) {
-  const dir = join(root, '.ai', 'tickets');
-  const files = ticketFiles(dir);
-
-  // First pass: load every ticket's parsed frontmatter + raw text, keyed by id.
+  // First pass: every ticket's frontmatter, keyed by id.
   const byId = new Map();
-  for (const path of files) {
-    const text = readFileSync(path, 'utf8');
-    const parts = splitFrontmatter(text);
-    if (!parts) continue;
-    const id = field(parts.fm, 'id') || (path.match(/[A-Za-z]+-\d+/) || [])[0];
+  for (const { path, fm } of ticketHeads(join(root, '.ai', 'tickets'))) {
+    if (fm === null) continue;
+    const id = field(fm, 'id') || (path.match(/[A-Za-z]+-\d+/) || [])[0];
     if (!id) continue;
-    byId.set(id, { path, text, parts, id });
+    byId.set(id, { path, fm, id });
   }
 
   // Resolve every declared edge to a canonical (newer→older) pair, from whichever side it
@@ -164,13 +145,13 @@ export async function reconcileSupersede(root) {
     pairs.set(`${newer}->${older}`, { newer, older });
   };
   for (const t of byId.values()) {
-    addPair(t.id, field(t.parts.fm, 'supersedes'));
-    addPair(field(t.parts.fm, 'superseded_by'), t.id);
+    addPair(t.id, field(t.fm, 'supersedes'));
+    addPair(field(t.fm, 'superseded_by'), t.id);
   }
 
   // Plan idempotent mutations per ticket, then write each file at most once.
   const edits = new Map(); // id -> { fm } (mutated frontmatter)
-  const fmOf = (t) => (edits.get(t.id) ?? t.parts.fm);
+  const fmOf = (t) => (edits.get(t.id) ?? t.fm);
   const changed = [];
 
   for (const { newer, older } of pairs.values()) {
@@ -196,8 +177,9 @@ export async function reconcileSupersede(root) {
 
   for (const [id, fm] of edits) {
     const t = byId.get(id);
-    const out = t.parts.open + fm + t.parts.close + t.parts.rest;
-    if (out !== t.text) await writeItemFile(t.path, out);
+    if (fm === t.fm) continue;
+    const parts = splitFrontmatter(readFileSync(t.path, 'utf8'));
+    await writeItemFile(t.path, parts.open + fm + parts.close + parts.rest);
   }
 
   return { changed, scanned: byId.size };
