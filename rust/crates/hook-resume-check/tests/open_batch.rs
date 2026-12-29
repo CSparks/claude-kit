@@ -34,7 +34,7 @@ fn a_message_waits_while_the_recipients_edits_are_out() {
     assert_eq!(said(edit("one", 9_000) + &done("one")), "", "all in");
     assert_eq!(said(edit("old", 11 * 60 * 1000)), "", "a hung agent is still reachable");
     assert_eq!(said(write("repo/target/scratch/ideas.py")), "", "no build compiles a file under target");
-    assert_eq!(said(write("notes/plan.md")), "", "a file of no crate");
+    assert_eq!(said(write("repo/.ai/notes.md")), "", "a file no build reads");
 
     // An edit the guard let through is out before its own line reaches the transcript.
     let slots = dir.path("slots");

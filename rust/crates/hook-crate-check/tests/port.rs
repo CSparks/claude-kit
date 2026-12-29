@@ -149,6 +149,8 @@ fn a_hand_back_on_a_build_still_queued_names_the_crate_unchecked() {
     let mut call = TestCall::new(payload).cwd(&side.repo).build();
     call.env = side.env.for_event();
     assert_eq!(HANDBACK.run(&call).expect("the check runs").refusal, None, "nothing is refused");
+    let starts = call.env.starts() + call.env.shared_starts();
+    assert!(starts <= 4, "{starts} programs, the budget of a hand-back is 4");
     let tell = || kit_store::unchecked_handbacks::tell(&tree_changes::turns_of(&call), &call.root(), "parity");
     let lines = tell();
     assert!(lines.len() == 1 && lines[0].contains("agent a1") && lines[0].contains("still queued or running"), "{lines:?}");

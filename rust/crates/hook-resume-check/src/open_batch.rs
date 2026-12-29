@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hook_core::Call;
+use kit_broker::build_globs::is_build_input;
 use kit_broker::slots::admitted_edit::files_marked_by;
 use kit_broker::slots::write_window::Place;
 use kit_store::subagent_transcript::tail_text;
@@ -23,6 +24,9 @@ fn name_of(path: &str) -> String {
 /// Whether `path` is a file of a crate, outside its build folder: a message cutting the edits of anything else leaves no
 /// build broken.
 fn of_a_crate(path: &str) -> bool {
+    if !is_build_input(path) {
+        return false;
+    }
     let path = Path::new(path);
     let root = path.ancestors().skip(1).find(|dir| dir.join("Cargo.toml").exists());
     root.and_then(|root| path.strip_prefix(root).ok()).is_some_and(|below| !below.starts_with("target"))
