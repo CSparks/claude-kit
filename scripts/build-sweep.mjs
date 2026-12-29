@@ -39,6 +39,8 @@ const NIGHT_HOURS = [2, 3, 4, 5, 6];
 const NIGHTLY_GAP_MS = 20 * MS_PER_HOUR;
 const NIGHTLY_OVERDUE_MS = 30 * MS_PER_HOUR;
 const WITH_VALUE = new Set(['--list', '--after-build']);
+const SWITCHES = new Set(['--status', '--dry-run', '--walk', '--json', '--install', '--uninstall', '--scheduled', '--daily-suite', '--check', '--help']);
+const USAGE = `usage: node scripts/build-sweep.mjs [root...] ${[...SWITCHES, ...WITH_VALUE].join(' ')}`;
 
 /** Is the once-a-night full pass due? At night when the last was not tonight, or at any hour when it is overdue. */
 export function nightlyDue(last, now = new Date()) {
@@ -68,6 +70,15 @@ function modeOf(flags) {
 
 async function main(argv) {
   const { flags, roots: named } = parse(argv);
+  const unknown = argv.filter((arg) => arg.startsWith('-') && !SWITCHES.has(arg) && !WITH_VALUE.has(arg));
+  if (unknown.length) {
+    console.error(`build-sweep: unknown ${unknown.join(' ')}, nothing done\n${USAGE}`);
+    return 2;
+  }
+  if (flags.has('--help')) {
+    console.log(USAGE);
+    return 0;
+  }
   if (flags.has('--status')) {
     console.log(statusLines().join('\n'));
     return 0;

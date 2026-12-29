@@ -278,6 +278,12 @@ same('unhashed name is not an artifact', parseName('libfoo.rlib'), null);
   ok('--list writes every path with its reason', readFileSync(list, 'utf8').includes(`libx-${H.a}.rlib`));
   const status = run('--status');
   ok('--status reads the ledger', /build storage: limits are only reported/.test(status.stdout) && /cap .*\n {2}a 0\.0 GB/.test(status.stdout));
+  const logged = readFileSync(join(s.home, 'build-sweep.log'), 'utf8');
+  const unknown = run('--dry-rum');
+  ok('a flag it does not know is refused before anything runs', unknown.status === 2 && /--dry-rum/.test(unknown.stderr) && unknown.stdout === '');
+  const help = run('--help');
+  ok('--help prints the usage and runs nothing', help.status === 0 && /usage:/.test(help.stdout) && !/removed|would remove/.test(help.stdout));
+  same('neither one logged a run', readFileSync(join(s.home, 'build-sweep.log'), 'utf8'), logged);
   s.remove();
 }
 
