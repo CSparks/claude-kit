@@ -23,6 +23,7 @@ use kit_store::frameworks::check_roots::{check_trees, submodule_paths};
 use kit_store::frameworks::turn_writes::repo_relative;
 use kit_store::tool_writes::writer_id;
 use kit_store::turn_state::TurnStore;
+use kit_store::unchecked_handbacks;
 use regex::Regex;
 use serde_json::Value;
 
@@ -266,14 +267,37 @@ impl Watch<'_> {
     /// The report reaches the caller at the hand-back, so an unchecked edit holds it there: once for one set of crates,
     /// since a check can be unable to finish.
     fn at_hand_back(&self) -> Option<String> {
-        let said = self.at_stop()?;
-        let slot = format!("handback-held-{}", self.writer.replace('|', "-"));
-        let held = Value::from(said.clone());
-        if self.turns.read(&self.root, &slot).as_ref() == Some(&held) {
-            return None;
+        if let Some(said) = self.at_stop() {
+            let slot = format!("handback-held-{}", self.writer.replace('|', "-"));
+            let held = Value::from(said.clone());
+            if self.turns.read(&self.root, &slot).as_ref() != Some(&held) {
+                self.turns.write(&self.root, &held, &slot);
+                return Some(format!("\nYour report was not delivered (KIT-T2418). Run the check, then deliver it again. If the check cannot finish now, deliver it again and say in it that the crate is unchecked: the second delivery of the same state passes.\n{said}"));
+            }
         }
-        self.turns.write(&self.root, &held, &slot);
-        Some(format!("\nYour report was not delivered (KIT-T2418). Run the check, then deliver it again. If the check cannot finish now, deliver it again and say in it that the crate is unchecked: the second delivery of the same state passes.\n{said}"))
+        self.name_unchecked();
+        None
+    }
+
+    /// A report that goes out on a queued build, another writer's failure or a second delivery names no crate itself, so
+    /// the coordinator is told which have no passed check (KIT-T2543).
+    fn name_unchecked(&self) {
+        if self.nothing_watched() {
+            return;
+        }
+        let env = &self.call.env;
+        let trees = check_trees(&self.root, env);
+        let (ended, live) = run_credits::writer_credits(self.call, &trees, &self.writer);
+        let mut checks = read_checks(&self.turns, &self.root, env);
+        checks.retain(|check| check.ok);
+        checks.extend(ended);
+        let query = UnverifiedQuery { uncommitted: Uncommitted::Git, trees: &trees, writer: &self.writer, checks: &checks, not_after: i64::MAX, since: 0 };
+        let open: Vec<String> = unverified_crates(&self.turns, &query, env).into_iter().map(|u| u.crate_dir.replace('\\', "/")).collect();
+        if open.is_empty() {
+            return;
+        }
+        let why = if live.is_empty() { "no check of it passed after the last edit" } else { "a build of it is still queued or running" };
+        unchecked_handbacks::note(&self.turns, &self.root, self.call.payload.session_id(), &self.call.agent(), &open, why);
     }
 
     fn at_stop(&self) -> Option<String> {

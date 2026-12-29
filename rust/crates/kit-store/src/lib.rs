@@ -29,6 +29,7 @@ pub mod store_link;
 pub mod store_write;
 pub mod subagent_transcript;
 pub mod unbounded;
+pub mod unchecked_handbacks;
 pub mod write_policy;
 
 pub mod agent_claims;

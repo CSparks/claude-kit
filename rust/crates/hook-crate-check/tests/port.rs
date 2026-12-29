@@ -137,6 +137,24 @@ fn a_report_with_an_edit_newer_than_its_check_is_held_once_until_the_check_runs(
     assert_eq!(hand_back(), "", "the second delivery of the same state passes");
 }
 
+/// A queued build lets the hand-back through, and the crate is named unchecked to the coordinator, once.
+#[test]
+fn a_hand_back_on_a_build_still_queued_names_the_crate_unchecked() {
+    let pair = edited_by("parity|a1");
+    let side = &pair.sides[1];
+    let started = kit_base::iso_time::iso_string(std::time::UNIX_EPOCH.elapsed().expect("clock").as_millis() as i64);
+    let record = json!({ "command": "cargo check", "cwd": side.repo, "writer": "parity|a1", "status": "running", "limitS": 900, "startedAt": started });
+    side.write("repo/target/broker/runs/run-20261229000000-aaaa.json", &record.to_string());
+    let payload = json!({ "hook_event_name": "PreToolUse", "session_id": "parity", "cwd": side.repo, "tool_name": "SubagentHandback", "agent_id": "a1" });
+    let mut call = TestCall::new(payload).cwd(&side.repo).build();
+    call.env = side.env.for_event();
+    assert_eq!(HANDBACK.run(&call).expect("the check runs").refusal, None, "nothing is refused");
+    let tell = || kit_store::unchecked_handbacks::tell(&tree_changes::turns_of(&call), &call.root(), "parity");
+    let lines = tell();
+    assert!(lines.len() == 1 && lines[0].contains("agent a1") && lines[0].contains("still queued or running"), "{lines:?}");
+    assert_eq!(tell(), Vec::<String>::new());
+}
+
 #[test]
 fn a_call_that_compiles_nothing_and_a_stop_with_nothing_edited_start_nothing() {
     let repo = TempDir::new("crates");

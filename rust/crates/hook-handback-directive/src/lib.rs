@@ -3,7 +3,7 @@
 
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_dispatch_rules::live_roster::read_reconciled;
-use hook_reply_rules::stop::{field, session};
+use hook_reply_rules::stop::{field, session, turn_store};
 use hook_session_rules::handback::{reconcile_handbacks, Options};
 use hook_session_rules::Host;
 use kit_base::Env;
@@ -11,6 +11,7 @@ use kit_broker::slots::collapse_repeats::{collapse_repeats, MIN_RUN};
 use kit_store::frameworks::block_once::first_sighting;
 use kit_store::questions::bill_of_work::open_notice;
 use kit_store::tickets::agent_roster::{partition_agents, read_agents, AGENT_ROSTER_TAIL};
+use kit_store::unchecked_handbacks;
 
 pub const CHECK: &dyn Check = &HandbackDirective;
 
@@ -63,15 +64,16 @@ impl Check for HandbackDirective {
         };
         let mut items = call.env.timed("handbacks", || reconcile_handbacks(&root, &rows, &options))?;
         items.retain(|item| !call.excluded(CHECK_ID, item.ticket.as_deref().or(item.job.as_deref()).unwrap_or("")));
+        let unchecked: String = unchecked_handbacks::tell(&turn_store(call), &root, field(call, "session_id")).iter().map(|line| format!("{line}\n")).collect();
         if items.is_empty() {
-            return Ok(Answer::pass());
+            return Ok(Answer::pass().print(&unchecked));
         }
         let finding = items.iter().map(|i| format!("{}:{}", i.key, i.step)).collect::<Vec<_>>().join(",");
         if !call.env.timed("say", || first_sighting(&format!("handback-prompt-{}", session(call)), &finding, &call.env)) {
-            return Ok(Answer::pass());
+            return Ok(Answer::pass().print(&unchecked));
         }
         let facts: Vec<String> = items.iter().map(|i| format!("  {}", i.text)).collect();
         let notice = open_notice(&facts, &format!("{} ended worker(s) left work open (KIT-D132).", items.len()));
-        Ok(Answer::pass().print(&format!("{notice}\n")))
+        Ok(Answer::pass().print(&format!("{unchecked}{notice}\n")))
     }
 }

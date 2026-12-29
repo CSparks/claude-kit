@@ -78,6 +78,17 @@ impl Repo {
 }
 
 #[test]
+fn a_prompt_tells_a_noted_unchecked_hand_back_once() {
+    let repo = Repo::new();
+    let turns = kit_store::turn_state::TurnStore { dir: repo.dir.path("state"), uid: None, dry_run: false };
+    let env = Env::from_process().for_event();
+    let root = kit_base::paths::git_root(&repo.dir.path("repo"), &env);
+    kit_store::unchecked_handbacks::note(&turns, &root, SESSION, "a9", &["crates/x".to_string()], "queued");
+    assert!(repo.prompt().contains("UNCHECKED: agent a9 handed back crates/x"));
+    assert!(!repo.prompt().contains("UNCHECKED"));
+}
+
+#[test]
 fn a_prompt_answers_the_same_after_and_beside_a_reading_ahead() {
     let cold = Repo::new().prompt();
     assert!(cold.contains("left work open") && cold.contains("j-1"), "the case meant to speak does: {cold}");
