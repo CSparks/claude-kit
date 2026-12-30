@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use kit_base::detached::{pass_on_nothing, spawn_in};
 use kit_broker::builds::detached_run::runs_dir;
+use kit_broker::flags::Flags;
 use kit_broker::slots::iso_time::iso_string;
 use kit_broker::slots::wait_limits::{DEFAULT_TOOL_TIMEOUT_S, DEFAULT_WAIT_S, HARNESS_FOREGROUND_S, TOOL_MARGIN_S};
 use kit_build::refusals::unloaded_config_warnings;
@@ -12,7 +13,6 @@ use kit_shell::shell_segments::{segments, shell_args};
 use kit_store::command::{Answer, Call, MISUSED};
 
 use crate::describe::{describe, missing};
-use crate::flags::Flags;
 use crate::record::{checkout_of, locate, path_of, wait, Record, RUNNING};
 use crate::usage::{command_missing, limit_problem, DEFAULT_LIMIT_S, FORM};
 use crate::writer::named;

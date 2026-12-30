@@ -14,7 +14,10 @@ struct Launched {
     code: i32,
 }
 
-const LAUNCHED: [Launched; 3] = [
+const LAUNCHED: [Launched; 6] = [
+    Launched { name: "asked", words: &["answer", "two words", "an answer"], refusal: "asked: no question \"two words\"; asked list shows them", code: 1 },
+    Launched { name: "claims", words: &["--done", "two words"], refusal: "claims --done: refused, the kit could not tell who calls.", code: 2 },
+    Launched { name: "gate-strictness", words: &["mark", "a-check", "two words"], refusal: "usage: gate-strictness mark", code: 1 },
     Launched { name: "t", words: &["note", "x", "--two words"], refusal: "t: unknown flag --two words", code: 2 },
     Launched {
         name: "cap",
@@ -33,7 +36,7 @@ impl Published {
         let home = std::env::temp_dir().join(format!("kit launch {name} {}", std::process::id()));
         let bin = home.join("current/bin");
         std::fs::create_dir_all(&bin).expect("folder");
-        for held in ["kit-cap", "kit-builds"] {
+        for held in ["kit-cap", "kit-builds", "kit-records"] {
             std::fs::create_dir_all(home.join("current/rust/crates").join(held)).expect("folder");
         }
         std::fs::copy(PROGRAM, bin.join(Path::new(PROGRAM).file_name().expect("a name"))).expect("copied");
@@ -45,8 +48,9 @@ impl Published {
         command.args(launched.words).current_dir(&self.0).env("CLAUDE_KIT_RUNTIME", &self.0).env("CLAUDE_KIT_REGISTRY", self.0.join("registry.json"));
         // An agent's shell, where a wait checks the writer it is given.
         command.env_remove("CLAUDE_KIT_LIVE").env_remove("CLAUDE_CODE_SESSION_ID").env("CLAUDECODE", "1");
-        let Output { stderr, status, .. } = command.output().expect("started");
-        let said = String::from_utf8_lossy(&stderr);
+        command.env("CLAUDE_HOME", self.0.join("home")).env("CLAUDE_KIT_TURN_STATE", self.0.join("turns"));
+        let Output { stdout, stderr, status } = command.output().expect("started");
+        let said = String::from_utf8_lossy(&stderr) + String::from_utf8_lossy(&stdout);
         assert!(said.starts_with(launched.refusal) && status.code() == Some(launched.code), "{}: {status} {said}", launched.name);
     }
 }

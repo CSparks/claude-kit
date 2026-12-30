@@ -86,11 +86,28 @@ pub fn stamped_command(command: &str, tool: &str, nonce: &str) -> String {
     format!("{}{nonce}'; {command}", opening(tool))
 }
 
+fn is_nonce(text: &str) -> bool {
+    text.len() == NONCE_BYTES * 2 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Spends the stamp under `nonce`: true once, for a fresh one of `id`. One read is gone, whatever it held; one that cannot
+/// be removed does not count.
+pub fn consume_stamp(nonce: &str, id: &str, env: &Env, now_ms: i64) -> bool {
+    let Some(dir) = Some(nonce).filter(|nonce| is_nonce(nonce)).and_then(|_| stamp_dir(env)) else { return false };
+    let file = jspath::join(Style::native(), &[&dir, &format!("{nonce}.json")]);
+    let Some(stamp) = fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok()) else { return false };
+    fs::remove_file(&file).is_ok() && stamp["id"] == id && stamp["at"].as_i64().is_some_and(|at| is_fresh(at, now_ms))
+}
+
+pub(crate) fn is_fresh(at: i64, now_ms: i64) -> bool {
+    at <= now_ms && now_ms - at <= STAMP_TTL_MS
+}
+
 /// Whether `command` already carries an unused stamp for `id`: a stamped call sent again must pass as sent, since auto
 /// mode takes no changed input.
 pub fn carries_stamp(command: &str, tool: &str, id: &str, env: &Env, now_ms: i64) -> bool {
     let Some(nonce) = command.strip_prefix(&opening(tool)).and_then(|rest| rest.split('\'').next()) else { return false };
-    if nonce.len() != NONCE_BYTES * 2 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !is_nonce(nonce) {
         return false;
     }
     let Some(dir) = stamp_dir(env) else { return false };

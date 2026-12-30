@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_broker::builds::batch_refusal::close_batch_refusals;
+use kit_broker::flags::Flags;
 use kit_broker::slots::build_write_hold::{compiling_holds, describe_hold, hold_starter, HoldContext};
 use kit_broker::slots::cargo_scope_dirs::held_crates;
 use kit_broker::slots::iso_time::date_parse;
@@ -16,7 +17,6 @@ use kit_build::machine::Machine;
 use kit_store::command::{Answer, Call, MISUSED};
 use serde_json::Value;
 
-use crate::flags::Flags;
 use crate::now_ms;
 use crate::run::wait_window;
 use crate::writer::{named, unknown};

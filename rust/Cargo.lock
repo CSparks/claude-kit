@@ -1617,6 +1617,7 @@ dependencies = [
  "kit-builds",
  "kit-cap",
  "kit-publish",
+ "kit-records",
  "kit-service-link",
  "kit-shell",
  "kit-store",
@@ -1768,6 +1769,20 @@ dependencies = [
  "kit-store",
  "regex",
  "rusqlite",
+ "serde_json",
+]
+
+[[package]]
+name = "kit-records"
+version = "0.1.0"
+dependencies = [
+ "hook-claims-release-gate",
+ "hook-core",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-broker",
+ "kit-store",
+ "regex",
  "serde_json",
 ]
 

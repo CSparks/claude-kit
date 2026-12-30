@@ -461,6 +461,28 @@ impl Holders {
         let _ = self.write_entry(&file, entry);
     }
 
+    /// Drops one writer's claim on `rel`; its other claims stand. A writer is its agent id, or its session when it is a main
+    /// thread. Tells whether it held one.
+    pub fn release_claim(&self, tree: &str, session: &str, agent: &str, rel: &str) -> bool {
+        let is_own = |entry: &Entry| text(entry, "agent") == agent && (!agent.is_empty() || text(entry, "session") == session);
+        let mut dropped = false;
+        for file in self.entry_paths(&self.claim_tree_dir(tree), false).unwrap_or_default() {
+            let Some(mut entry) = read_entry(&file).filter(is_own) else { continue };
+            let mut claims = object(&entry, "claims");
+            if claims.shift_remove(rel).is_none() {
+                continue;
+            }
+            let left = if claims.is_empty() {
+                remove(&file)
+            } else {
+                entry.insert("claims".into(), Value::Object(claims));
+                self.write_entry(&file, entry)
+            };
+            dropped |= left.is_ok();
+        }
+        dropped
+    }
+
     /// Writers of every session in `tree` with a claim still standing: a subagent for two hours after its last write,
     /// a main thread for the holder window.
     pub fn live_claimants(&self, tree: &str, now_ms: i64, strict: bool) -> std::io::Result<Vec<Entry>> {

@@ -11,11 +11,11 @@ use hook_core::{Answer, Call, Check, Verdict};
 use kit_store::exclusions::exclude_footer;
 use serde_json::Value;
 
-mod done_call;
+pub mod done_call;
 mod entries;
 mod heredocs;
 mod release_match;
-mod stamp;
+pub mod stamp;
 
 use entries::{entry_named, hook_run, spawns_entry};
 use release_match::{names_done, names_release, release_target};

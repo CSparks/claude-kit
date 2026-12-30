@@ -11,7 +11,7 @@ use kit_base::{jstext, Env};
 use regex::Regex;
 use serde_json::{json, Value};
 
-use crate::stamp::{new_nonce, stamp_dir, sweep};
+use crate::stamp::{is_fresh, new_nonce, stamp_dir, sweep};
 
 const PREFIX: &str = "done-";
 
@@ -56,15 +56,46 @@ pub struct Caller<'a> {
 pub fn record(files: &[String], cwd: &str, caller: &Caller, env: &Env, now_ms: i64) -> Result<(), String> {
     let dir = stamp_dir(env).ok_or("claims done: the turn state folder is not a private directory of this user")?;
     sweep(&dir, now_ms);
-    let mut keys: Vec<String> = files.iter().map(|file| key(cwd, file)).collect();
-    keys.sort();
-    keys.dedup();
     let file = jspath::join(Style::native(), &[&dir, &format!("{PREFIX}{}.json", new_nonce()?)]);
-    let record = json!({ "done": { "session": caller.session, "agent": caller.agent }, "files": keys, "call": caller.call, "at": now_ms });
+    let record = json!({ "done": { "session": caller.session, "agent": caller.agent }, "files": keys(cwd, files), "call": caller.call, "at": now_ms });
     if !write_exclusive(&file, &jstext::to_json(&record)) {
         return Err(format!("claims done: {file} could not be written"));
     }
     Ok(())
+}
+
+fn keys(cwd: &str, files: &[String]) -> Vec<String> {
+    let mut keys: Vec<String> = files.iter().map(|file| key(cwd, file)).collect();
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// The writer of a recorded call.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Writer {
+    pub session: String,
+    /// Empty for a main thread.
+    pub agent: String,
+}
+
+/// The writer whose recorded call named exactly `files`, once. `None` too when records of different writers name them, which
+/// all lapse: a run cannot tell which of them is its own.
+pub fn take(files: &[String], cwd: &str, env: &Env, now_ms: i64) -> Option<Writer> {
+    let wanted = json!(keys(cwd, files));
+    let mut writers = std::collections::HashSet::new();
+    let entries = fs::read_dir(stamp_dir(env)?).ok()?;
+    for entry in entries.flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with(PREFIX)) {
+        let Some(record) = fs::read(entry.path()).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) else { continue };
+        let said = |key: &str| record["done"][key].as_str().unwrap_or_default().to_string();
+        let writer = Writer { session: said("session"), agent: said("agent") };
+        let counts = record["files"] == wanted && record["at"].as_i64().is_some_and(|at| is_fresh(at, now_ms)) && !writer.session.is_empty();
+        if counts && fs::remove_file(entry.path()).is_ok() {
+            writers.insert(writer);
+        }
+    }
+    let mut writers = writers.into_iter();
+    writers.next().filter(|_| writers.next().is_none())
 }
 
 /// Drops the record of a call that another check refused.

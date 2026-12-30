@@ -5,7 +5,6 @@ mod audit;
 mod cancel;
 mod describe;
 mod ended;
-mod flags;
 mod folders;
 mod limit;
 mod outside;

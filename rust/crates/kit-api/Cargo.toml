@@ -13,6 +13,7 @@ kit-base.workspace = true
 kit-builds = { path = "../kit-builds" }
 kit-cap = { path = "../kit-cap" }
 kit-publish = { path = "../kit-publish" }
+kit-records = { path = "../kit-records" }
 kit-service-link = { path = "../kit-service-link" }
 kit-store.workspace = true
 kit-t = { path = "../kit-t" }

@@ -1,6 +1,7 @@
-//! The options of a `builds` line: `--name value`, or `--name` alone when another option or nothing follows.
+//! The options of a command line: `--name value`, or `--name` alone when another option or nothing follows
+//! (scripts/broker/cli.mjs).
 
-use kit_broker::js_value;
+use crate::js_value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Given {

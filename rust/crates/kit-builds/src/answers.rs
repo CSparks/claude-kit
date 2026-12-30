@@ -1,8 +1,8 @@
 //! One `builds` line and its answer.
 
+use kit_broker::flags::Flags;
 use kit_store::command::{Answer, Call, FAILED};
 
-use crate::flags::Flags;
 use crate::{cancel, ended, readout, run as runs, usage, wait, worker, WORKER};
 
 fn said(text: &str) -> Answer {
