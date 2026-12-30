@@ -2,6 +2,7 @@
 //! the door of the next copy takes over.
 
 mod doors;
+mod every_address;
 mod machine;
 
 use std::fs;
@@ -11,8 +12,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
-use doors::{shared, EVERY_ADDRESS, LOOPBACK};
+use doors::{shared, LOOPBACK};
 use doors::{event, machine, open_door, strict_machine, JSON};
+use every_address::Elsewhere;
+use hook_service::door::keep::{ensure, Shut};
 use hook_service::door::DOOR;
 use hook_service::http::send;
 use machine::{PROGRAM, UNLABELLED, WAIT};
@@ -125,9 +128,19 @@ fn no_other_program_gets_the_connections_while_the_door_lives() {
     let free = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
     assert!(shared(LOOPBACK, free).is_some(), "a free port is to be had that way");
     // One that listens on every address may do so, and gets none of the connections to this one.
-    let others = [TcpListener::bind((std::net::Ipv4Addr::from(EVERY_ADDRESS), port)).ok(), shared(EVERY_ADDRESS, port)];
+    let mut others = [false, true].map(|sharing| Elsewhere::at(port, sharing));
     println!("listens on every address beside the door: plain {}, sharing {}", others[0].is_some(), others[1].is_some());
     assert!((0..20).all(|_| door.answers()));
+    assert!(others.iter_mut().flatten().all(|other| other.connections() == 0));
+}
+
+#[test]
+fn a_program_that_listens_on_every_address_is_told_from_an_empty_port_when_no_door_can_start() {
+    let (machine, port) = strict_machine();
+    let asked = || ensure(&machine.place(), &machine.dir.path("no kit"), &machine.env()).unwrap_err();
+    assert!(matches!(asked(), Shut::Failed(why) if why.contains("holds no hook service")));
+    let _other = Elsewhere::at(port, false).unwrap();
+    assert!(matches!(asked(), Shut::Taken(_)));
 }
 
 #[cfg(windows)]
@@ -135,7 +148,7 @@ fn no_other_program_gets_the_connections_while_the_door_lives() {
 fn a_program_that_listens_on_every_address_does_not_keep_the_door_from_its_port() {
     for sharing in [false, true] {
         let (mut machine, port) = machine();
-        let _other = if sharing { shared(EVERY_ADDRESS, port) } else { TcpListener::bind((std::net::Ipv4Addr::from(EVERY_ADDRESS), port)).ok() }.unwrap();
+        let _other = Elsewhere::at(port, sharing).unwrap();
         let door = open_door(&mut machine, &machine::kit_root());
         assert!((0..20).all(|_| door.answers()), "sharing: {sharing}");
     }

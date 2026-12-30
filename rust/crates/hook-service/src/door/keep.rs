@@ -137,14 +137,12 @@ mod tests {
     #[test]
     fn a_stranger_at_the_port_is_told_from_an_empty_port_when_no_door_can_start() {
         let dir = TempDir::new("keep");
-        for address in ["127.0.0.1", "0.0.0.0"] {
-            let port = free_port();
-            let env = Env::from_pairs([(DIR_ENV, dir.path("service").as_str()), (super::super::PORT_ENV, &port.to_string())]);
-            let asked = || ensure(&Place::of(&env), &dir.path("no kit"), &env).unwrap_err();
-            assert!(matches!(asked(), Shut::Failed(why) if why.contains("holds no hook service")));
-            let _stranger = TcpListener::bind((address, port)).unwrap();
-            assert!(matches!(asked(), Shut::Taken(_)), "{address}");
-        }
+        let port = free_port();
+        let env = Env::from_pairs([(DIR_ENV, dir.path("service").as_str()), (super::super::PORT_ENV, &port.to_string())]);
+        let asked = || ensure(&Place::of(&env), &dir.path("no kit"), &env).unwrap_err();
+        assert!(matches!(asked(), Shut::Failed(why) if why.contains("holds no hook service")));
+        let _stranger = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        assert!(matches!(asked(), Shut::Taken(_)));
     }
 
     #[test]

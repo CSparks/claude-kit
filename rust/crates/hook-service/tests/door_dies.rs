@@ -3,6 +3,7 @@
 #![cfg(windows)]
 
 mod doors;
+mod every_address;
 mod machine;
 mod stand_in;
 
@@ -12,7 +13,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use doors::{event, machine, open_door, shared, strict_machine, EVERY_ADDRESS, JSON, LOOPBACK};
+use doors::{event, machine, open_door, shared, strict_machine, JSON, LOOPBACK};
+use every_address::Elsewhere;
 use hook_service::door::keep::{live_door, runs};
 use hook_service::door::spare::{is_held, port_of_service, Spare};
 use hook_service::door::DOOR;
@@ -56,8 +58,7 @@ fn no_program_gets_the_port_of_a_killed_door_and_no_event_passes_unjudged() {
     let (mut machine, port) = machine();
     let root = copy(&machine);
     both(&mut machine, &root, port);
-    let elsewhere = TcpListener::bind((Ipv4Addr::from(EVERY_ADDRESS), port)).unwrap();
-    elsewhere.set_nonblocking(true).unwrap();
+    let mut elsewhere = Elsewhere::at(port, false).unwrap();
     let body = event(&machine, UNLABELLED);
     let (over, tries, got) = (AtomicBool::new(false), AtomicUsize::new(0), AtomicUsize::new(0));
     let answers = thread::scope(|scope| {
@@ -99,7 +100,7 @@ fn no_program_gets_the_port_of_a_killed_door_and_no_event_passes_unjudged() {
     assert!(tries.load(Ordering::SeqCst) > 100 && judged.len() > ASKERS);
     assert!(judged.iter().flatten().all(|(status, text)| *status == 200 && text.contains("\"deny\"")), "{judged:?}");
     assert!(cut.len() <= ASKERS * DEATHS, "{cut:?}");
-    assert!(elsewhere.accept().is_err(), "a program that listens on every address got a connection");
+    assert_eq!(elsewhere.connections(), 0, "a program that listens on every address got a connection");
 }
 
 #[test]
@@ -225,8 +226,7 @@ fn a_program_that_is_not_on_record_can_end_neither_by_what_it_sends() {
 fn a_full_queue_overflows_to_no_other_program() {
     let own = TcpListener::bind((Ipv4Addr::from(LOOPBACK), 0)).unwrap();
     let port = own.local_addr().unwrap().port();
-    let elsewhere = TcpListener::bind((Ipv4Addr::from(EVERY_ADDRESS), port)).unwrap();
-    elsewhere.set_nonblocking(true).unwrap();
+    let mut elsewhere = Elsewhere::at(port, false).unwrap();
     let address = SocketAddr::from((LOOPBACK, port));
     let mut waiting = Vec::new();
     let refused = loop {
@@ -237,5 +237,8 @@ fn a_full_queue_overflows_to_no_other_program() {
         assert!(waiting.len() < 10_000, "the queue has no end");
     };
     println!("{} connections wait, the next: {refused}", waiting.len());
-    assert!(elsewhere.accept().is_err());
+    assert_eq!(elsewhere.connections(), 0);
+    drop((own, waiting));
+    let _next = TcpStream::connect_timeout(&address, WAIT).unwrap();
+    assert_eq!(elsewhere.connections(), 1, "with nobody at 127.0.0.1 it gets them, so none would have gone unseen");
 }

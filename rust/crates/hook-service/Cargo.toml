@@ -113,6 +113,11 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
+# For the tests alone; no published copy holds it.
+[[bin]]
+name = "every-address-listener"
+path = "tests/every_address/program.rs"
+
 # Its program is also the one that never ends.
 [[test]]
 name = "slow_program"

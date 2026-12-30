@@ -1,7 +1,13 @@
 //! A machine of a test with a door port of its own, and the programs that would like to have that port.
 #![allow(dead_code)]
 
+#[cfg(windows)]
+mod sharing;
+
 use std::net::TcpListener;
+
+#[cfg(windows)]
+pub use sharing::shared;
 
 #[cfg(windows)]
 use hook_service::door::peer::record;
@@ -42,21 +48,3 @@ pub fn event(machine: &Machine, script: &str) -> String {
 }
 
 pub const LOOPBACK: [u8; 4] = [127, 0, 0, 1];
-pub const EVERY_ADDRESS: [u8; 4] = [0; 4];
-
-/// Listens on `port` as a program that asks to share it (`SO_REUSEADDR`), if the system lets it.
-#[cfg(windows)]
-pub fn shared(address: [u8; 4], port: u16) -> Option<TcpListener> {
-    use std::os::windows::io::FromRawSocket;
-    use windows_sys::Win32::Networking::WinSock::{bind, listen, setsockopt, socket, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN, SOCK_STREAM, SOL_SOCKET, SO_REUSEADDR};
-    let yes = 1i32;
-    let address = IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from_ne_bytes(address) } };
-    let address = SOCKADDR_IN { sin_family: AF_INET, sin_port: port.to_be(), sin_addr: address, sin_zero: [0; 8] };
-    // SAFETY: each structure outlives its call and is passed with its own size; the listener owns the socket.
-    unsafe {
-        let socket = socket(i32::from(AF_INET), SOCK_STREAM, 0);
-        let listener = TcpListener::from_raw_socket(socket as _);
-        assert_eq!(setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, (&raw const yes).cast(), 4), 0);
-        (bind(socket, (&raw const address).cast(), size_of::<SOCKADDR_IN>() as i32) == 0 && listen(socket, 8) == 0).then_some(listener)
-    }
-}
