@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use hook_core::Call;
 use kit_base::jspath::Style;
-use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jstext;
 use kit_base::kit_command::second_reading;
 use kit_base::local_path::is_local;
@@ -14,16 +13,12 @@ use kit_store::dispatch::turn_text::{calls_of, turn_of, TurnCall, TurnText};
 use kit_store::exclusions::marker_excluded_lines;
 use kit_store::tickets::id_utils::read_id_config;
 use kit_store::transcript::{shared, Digest};
-use kit_store::turn_state::{state_dir, TurnStore};
+use kit_store::turn_state::TurnStore;
 use serde_json::Value;
 
 /// The turn state of the call's user, where the JavaScript hooks keep it too.
 pub fn turn_store(call: &Call) -> TurnStore {
-    #[cfg(unix)]
-    let uid = std::fs::metadata(call.env.home_dir()).ok().map(|home| std::os::unix::fs::MetadataExt::uid(&home));
-    #[cfg(not(unix))]
-    let uid = None;
-    TurnStore { dir: state_dir(&call.env, uid), uid, dry_run: is_gate_dry_run(&call.env) }
+    TurnStore::of(&call.env)
 }
 
 /// A database read of the project at `root`, taken as empty when the database answers and holds no file of the

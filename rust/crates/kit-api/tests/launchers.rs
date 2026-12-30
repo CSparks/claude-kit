@@ -27,6 +27,9 @@ const LAUNCHED: &[Launched] = &[
         code: 1,
     },
     Launched { name: "builds", words: &["--wait", "x", "--writer", "two words"], refusal: "builds --wait: \"two words\" is not a known writer", code: 2 },
+    Launched { name: "move-lines", words: &["a.rs", "two words"], refusal: "move-lines: bad spec 'two words': use <ranges>=<dest>", code: 1 },
+    Launched { name: "restore-tree", words: &["--two words", "a"], refusal: "restore-tree: unknown option --two words; usage: restore-tree", code: 1 },
+    Launched { name: "duplicates", words: &["two words", "a"], refusal: "usage: duplicates <folder>", code: 2 },
 ];
 
 /// A published copy that holds the program and a store of its own to refuse words in.
@@ -37,7 +40,7 @@ impl Published {
         let home = std::env::temp_dir().join(format!("kit launch {name} {}", std::process::id()));
         let bin = home.join("current/bin");
         std::fs::create_dir_all(&bin).expect("folder");
-        for held in ["kit-cap", "kit-builds", "kit-records", "kit-graph"] {
+        for held in ["kit-cap", "kit-builds", "kit-records", "kit-graph", "kit-files"] {
             std::fs::create_dir_all(home.join("current/rust/crates").join(held)).expect("folder");
         }
         std::fs::copy(PROGRAM, bin.join(Path::new(PROGRAM).file_name().expect("a name"))).expect("copied");

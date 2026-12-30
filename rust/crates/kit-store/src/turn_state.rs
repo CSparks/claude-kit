@@ -4,7 +4,9 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 
+use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
+use kit_base::private_dir::user_id;
 use kit_base::{jstext, Env};
 use serde_json::Value;
 
@@ -84,6 +86,12 @@ pub struct TurnStore {
 }
 
 impl TurnStore {
+    /// The turn state of the user who runs this process.
+    pub fn of(env: &Env) -> TurnStore {
+        let uid = user_id();
+        TurnStore { dir: state_dir(env, uid), uid, dry_run: is_gate_dry_run(env) }
+    }
+
     /// The state directory only when it is a real directory (never a link) its user owns.
     pub fn private_dir(&self, create: bool) -> Option<String> {
         if create {

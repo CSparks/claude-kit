@@ -466,7 +466,6 @@ dependencies = [
  "hook-parity",
  "kit-base",
  "kit-store",
- "libc",
  "serde_json",
 ]
 
@@ -480,7 +479,6 @@ dependencies = [
  "kit-base",
  "kit-shell",
  "kit-store",
- "libc",
  "regex",
  "serde_json",
 ]
@@ -1616,6 +1614,7 @@ dependencies = [
  "kit-base",
  "kit-builds",
  "kit-cap",
+ "kit-files",
  "kit-graph",
  "kit-publish",
  "kit-records",
@@ -1716,6 +1715,17 @@ dependencies = [
  "kit-t",
  "regex",
  "sha1",
+]
+
+[[package]]
+name = "kit-files"
+version = "0.1.0"
+dependencies = [
+ "hook-core",
+ "kit-base",
+ "kit-shell",
+ "kit-store",
+ "regex",
 ]
 
 [[package]]
@@ -2333,7 +2343,6 @@ dependencies = [
  "kit-base",
  "kit-shell",
  "kit-store",
- "libc",
  "regex",
  "serde_json",
 ]

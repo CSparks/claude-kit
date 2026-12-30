@@ -7,6 +7,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use kit_base::jspath::{self, Style};
 use kit_base::private_dir::write_exclusive;
 use kit_base::{jstext, Env};
+use kit_base::private_dir::user_id;
 use kit_store::turn_state::{state_dir, TurnStore};
 use serde_json::json;
 
@@ -14,17 +15,6 @@ pub const STAMP_ENV: &str = "CLAUDE_KIT_CLAIMS_STAMP";
 const STAMP_TTL_MS: i64 = 60_000;
 const STAMP_DIR: &str = "claims-stamps";
 const NONCE_BYTES: usize = 16;
-
-#[cfg(unix)]
-fn user_id() -> Option<u32> {
-    // SAFETY: getuid reads the process's user id and cannot fail.
-    Some(unsafe { libc::getuid() })
-}
-
-#[cfg(not(unix))]
-fn user_id() -> Option<u32> {
-    None
-}
 
 /// The stamps folder inside the verified private state folder.
 pub(crate) fn stamp_dir(env: &Env) -> Option<String> {

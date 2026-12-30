@@ -14,4 +14,7 @@ pub const COMMANDS: &[(&str, Run)] = &[
     ("gate-strictness", kit_records::gate_strictness::run),
     ("asked", kit_records::asked::run),
     ("claims", kit_records::claims::run),
+    ("move-lines", kit_files::move_lines::run),
+    ("restore-tree", kit_files::restore_tree::run),
+    ("duplicates", kit_files::duplicates::run),
 ];

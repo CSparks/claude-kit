@@ -24,6 +24,7 @@ pub mod framework_store;
 mod keyless_framework_tests;
 pub mod git_state;
 pub mod governs;
+pub mod history_blobs;
 pub mod kit_data;
 pub mod maintenance_log;
 pub mod reminders;

@@ -14,12 +14,19 @@ fn join(parts: &[&str]) -> String {
     jspath::join(Style::native(), parts)
 }
 
+/// The user this process runs as; `None` on Windows.
+pub fn user_id() -> Option<u32> {
+    // SAFETY: getuid reads the process's user id and cannot fail.
+    #[cfg(unix)]
+    return Some(unsafe { libc::getuid() });
+    #[cfg(not(unix))]
+    None
+}
+
 #[cfg(unix)]
 fn owned_and_closed(meta: &fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: getuid reads the process's user id and cannot fail.
-    let user = unsafe { libc::getuid() };
-    meta.uid() == user && meta.mode() & 0o022 == 0
+    Some(meta.uid()) == user_id() && meta.mode() & 0o022 == 0
 }
 
 #[cfg(not(unix))]

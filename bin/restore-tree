@@ -1,8 +1,13 @@
 #!/bin/sh
 # Put directories back to a revision and remove the files it lacks; `--back` returns them to HEAD (KIT-T1340).
-# Runs the published kit runtime's copy of the script; CLAUDE_KIT_LIVE=1 runs this checkout's copy (KIT-T1633).
+# Runs the published kit runtime's program, or its copy of the script when it holds none (KIT-T2574); CLAUDE_KIT_LIVE=1 runs
+# this checkout's script (KIT-T1633). A copy whose program has no `restore-tree` has no such crate folder either.
 script=scripts/restore-tree.mjs
-target="$(dirname "$0")/../$script"
-runtime="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current/$script"
-if [ "$CLAUDE_KIT_LIVE" != 1 ] && [ -f "$runtime" ]; then target=$runtime; fi
-exec node "$target" "$@"
+current="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current"
+if [ "$CLAUDE_KIT_LIVE" != 1 ]; then
+  for program in "$current/bin/kit.exe" "$current/bin/kit"; do
+    if [ -x "$program" ] && [ -d "$current/rust/crates/kit-files" ]; then exec "$program" restore-tree "$@"; fi
+  done
+  if [ -f "$current/$script" ]; then exec node "$current/$script" "$@"; fi
+fi
+exec node "$(dirname "$0")/../$script" "$@"

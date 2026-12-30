@@ -3,9 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kit_base::exec::{git_try, run_status};
+use kit_base::exec::{git_try, run_status, GIT_LIMIT_MS};
 use kit_shell::source_path::is_source_path;
 use kit_store::exclusions::path_excluded;
+use kit_store::history_blobs::{blob_id, endings, recorded_blobs};
 use kit_store::tickets::tool_text::hash_of;
 use kit_store::tickets::tool_write_ledger::tool_write_hashes;
 use kit_store::tool_writes::staged_renames;
@@ -22,18 +23,6 @@ struct Judged {
     /// The bytes the commit takes as they are, with LF and with CRLF endings.
     readings: Vec<Vec<u8>>,
     index_differs: bool,
-}
-
-fn blob_id(bytes: &[u8]) -> String {
-    let mut object = format!("blob {}\0", bytes.len()).into_bytes();
-    object.extend_from_slice(bytes);
-    hash_of(&object)
-}
-
-fn endings(raw: Vec<u8>) -> Vec<Vec<u8>> {
-    let lf = String::from_utf8_lossy(&raw).replace("\r\n", "\n");
-    let crlf = lf.replace('\n', "\r\n").into_bytes();
-    vec![raw, lf.into_bytes(), crlf]
 }
 
 fn literal(repo: &Repo, args: &[&str], rels: &[&str]) -> String {
@@ -65,22 +54,11 @@ fn judged(repo: &Repo, rel: &str, id: Option<&String>, from_worktree: bool) -> O
 
 /// Of `wanted` as `(file, path)`, the files whose bytes some reachable commit holds at that path.
 fn in_history<'f>(repo: &Repo, wanted: &[(&'f Judged, &str)]) -> HashSet<&'f str> {
-    if wanted.is_empty() {
-        return HashSet::new();
-    }
-    let flags = ["log", "HEAD", "--branches", "--tags", "--remotes", "--no-renames", "-m", "--format=", "--raw", "--no-abbrev", "-z"];
     let paths: Vec<&str> = wanted.iter().map(|(_, path)| *path).collect();
-    let log = literal(repo, &flags, &paths);
-    let mut recorded: HashMap<&str, HashSet<&str>> = HashMap::new();
-    let mut parts = log.split('\0');
-    while let Some(part) = parts.next() {
-        let Some(meta) = part.trim_start_matches('\n').strip_prefix(':') else { continue };
-        let (Some(id), Some(path)) = (meta.split(' ').nth(3), parts.next()) else { continue };
-        recorded.entry(path).or_default().insert(id);
-    }
+    let recorded = recorded_blobs(repo.root, &paths, repo.env, GIT_LIMIT_MS);
     wanted
         .iter()
-        .filter(|(file, path)| recorded.get(path).is_some_and(|ids| file.readings.iter().any(|b| ids.contains(blob_id(b).as_str()))))
+        .filter(|(file, path)| recorded.get(*path).is_some_and(|ids| file.readings.iter().any(|b| ids.contains(&blob_id(b)))))
         .map(|(file, _)| file.rel.as_str())
         .collect()
 }

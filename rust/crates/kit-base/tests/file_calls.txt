@@ -73,7 +73,6 @@ hook-orphan-reaper/src/lib.rs 1
 hook-reply-rules/src/asked_page.rs 6
 hook-reply-rules/src/asked_store.rs 6
 hook-reply-rules/src/question_audits.rs 3
-hook-reply-rules/src/stop.rs 1
 hook-reply-rules/src/stop_rules_config.rs 1
 hook-riders/src/asset_handback.rs 2
 hook-riders/src/gates_off_notice.rs 11
@@ -252,6 +251,7 @@ hook-file-rules/src/python_stdin.rs 1
 kit-build/ 50
 kit-builds/ 43
 kit-cap/ 2
+kit-files/ 4
 kit-gates/ 5
 kit-graph/ 2
 kit-publish/ 32

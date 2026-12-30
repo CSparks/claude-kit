@@ -27,10 +27,9 @@ pub use unhooked::drop_saved_elsewhere;
 use std::sync::Arc;
 
 use hook_core::Call;
-use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::paths::adopted;
 use kit_store::frameworks::hand_writes::{note_unjudged, snapshot_slot};
-use kit_store::turn_state::{state_dir, TurnStore};
+use kit_store::turn_state::TurnStore;
 use serde_json::json;
 
 pub use compare::{Changes, Gone, Written};
@@ -106,16 +105,5 @@ pub fn forget(call: &Call) {
 
 /// The turn state of the call's user.
 pub fn turns_of(call: &Call) -> TurnStore {
-    TurnStore { dir: state_dir(&call.env, user_id()), uid: user_id(), dry_run: is_gate_dry_run(&call.env) }
-}
-
-#[cfg(unix)]
-fn user_id() -> Option<u32> {
-    // SAFETY: getuid reads the process's user id and cannot fail.
-    Some(unsafe { libc::getuid() })
-}
-
-#[cfg(not(unix))]
-fn user_id() -> Option<u32> {
-    None
+    TurnStore::of(&call.env)
 }

@@ -12,6 +12,7 @@ use kit_base::Env;
 use serde_json::{Map, Value};
 
 use crate::frameworks::turn_writes::{head_of, index_blob};
+use crate::history_blobs::blob_id;
 use crate::tickets::tool_text::{to_crlf, to_lf};
 use crate::tickets::tool_write_ledger::{append_tool_write_entries, tool_write_entries};
 use crate::turn_state::TurnStore;
@@ -91,13 +92,6 @@ pub fn holds_input(file: &Path, tool_input: &Value) -> bool {
         None | Some(Value::Null) => true,
         Some(value) => value.as_str().is_some_and(|new| text.contains(&to_lf(new))),
     }
-}
-
-/// The id git gives a file of these bytes.
-fn blob_id(bytes: &[u8]) -> String {
-    let mut object = format!("blob {}\0", bytes.len()).into_bytes();
-    object.extend_from_slice(bytes);
-    hash_of(&object)
 }
 
 /// True when git stores `bytes`, as they are or with LF endings, as the blob `id`.
