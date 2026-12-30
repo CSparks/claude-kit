@@ -18,6 +18,7 @@ use crate::hooks::ported;
 use crate::lease::{Lease, Place, Starting};
 use crate::lifetime::{claude_runs, newer_runtime, Facts, Step, Timing, Watch};
 use crate::meter::Meter;
+use crate::pause::Pauses;
 use crate::proof;
 use crate::self_check;
 use crate::server::Server;
@@ -51,7 +52,9 @@ impl Service<'_> {
         let port = listener.local_addr()?.port();
         let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root: root.clone() };
         let ahead = Ahead::on(place.dir(), &root, env);
-        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter: Meter::new(place.times()), ahead, later: Default::default() };
+        let pauses = Pauses::on(&place.pauses(), Clock::system().now_ms);
+        let meter = Meter::new(place.times());
+        let host = Host { runner: Runner::new(ported()), machine: env.clone(), kit_root: root.clone(), meter, ahead, later: Default::default(), pauses };
         let server = Server::new(host, lease.token.clone(), port);
         let accepting = Arc::clone(&server);
         thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(listener))?;

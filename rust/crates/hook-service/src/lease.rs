@@ -28,9 +28,10 @@ const PROVED: &str = "proved.json";
 const CLAIM: &str = "start.claim";
 const TIMES: &str = "times.jsonl";
 const FALLBACKS: &str = "fallbacks.jsonl";
+const PAUSES: &str = "pauses.jsonl";
 const STARTS: &str = "starts";
 const LOADED: &str = "loaded";
-const FILES: [&str; 7] = [LEASE, STARTING, CLAIM, REFUSED, PROVED, TIMES, FALLBACKS];
+const FILES: [&str; 8] = [LEASE, STARTING, CLAIM, REFUSED, PROVED, TIMES, FALLBACKS, PAUSES];
 const FOLDERS: [&str; 2] = [STARTS, LOADED];
 /// A start that takes longer has died, and its lock is taken over.
 const START_TIME: Duration = Duration::from_secs(60);
@@ -130,6 +131,11 @@ impl Place {
     /// The events a program of its own answered, one line each.
     pub fn fallbacks(&self) -> String {
         self.file(FALLBACKS)
+    }
+
+    /// The pauses of the checks, one line each ([`crate::pause`]).
+    pub fn pauses(&self) -> String {
+        self.file(PAUSES)
     }
 
     /// The starts of the last minute and hour ([`crate::starts`]).

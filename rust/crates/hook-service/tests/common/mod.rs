@@ -17,10 +17,11 @@ use hook_service::event::Host;
 use hook_service::hooks::ported;
 use hook_service::http::{self, TOKEN_HEADER};
 use hook_service::meter::{FileTickets, Meter};
+use hook_service::pause::Pauses;
 use hook_service::proof::{self, NONCE_HEADER};
 use hook_service::server::Server;
 use hook_service::times;
-use kit_base::Env;
+use kit_base::{Clock, Env};
 use serde_json::{json, Value};
 
 pub const WAIT: Duration = Duration::from_secs(20);
@@ -73,7 +74,9 @@ impl Service {
         // A web server that runs, so that none is started.
         dir.write("home/claude-kit-web/server.json", &json!({ "pid": std::process::id(), "port": 1 }).to_string());
         let kit_root = kit_base::jspath::realpath(concat!(env!("CARGO_MANIFEST_DIR"), "/../../..")).expect("the kit's folder");
+        let pauses = Pauses::on(&dir.path("pauses.jsonl"), Clock::system().now_ms);
         let host = Host {
+            pauses,
             runner: Runner::new(checks),
             machine: Env::from_process(),
             kit_root,

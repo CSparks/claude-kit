@@ -1314,6 +1314,7 @@ dependencies = [
  "kit-cache-watch",
  "kit-shell",
  "kit-store",
+ "regex",
  "serde_json",
  "sha2",
  "windows-sys 0.61.2",

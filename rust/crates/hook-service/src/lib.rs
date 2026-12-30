@@ -30,6 +30,7 @@ pub mod lease;
 pub mod lifetime;
 pub mod meter;
 pub mod once;
+pub mod pause;
 #[cfg(windows)]
 mod processes;
 pub mod proof;

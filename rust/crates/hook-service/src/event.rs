@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use crate::ahead::Ahead;
 use crate::later::Later;
 use crate::meter::Meter;
+use crate::pause::Pauses;
 use crate::session_env::session_env;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +41,7 @@ pub struct Host {
     pub meter: Meter,
     pub ahead: Ahead,
     pub later: Later,
+    pub pauses: Pauses,
 }
 
 /// The directory a shell command acts in, "" for any other call (`useCommandDirectory` of hooks/lib/stdin.mjs).
@@ -97,6 +99,10 @@ fn respond<R>(host: &Host, event_name: &str, body: &str, defers: bool, send: imp
         Ok(call) => call,
         Err(why) => return send(&Reply::of(unread(event, &why))),
     };
+    host.pauses.hear(&call);
+    if host.pauses.skips(&call) {
+        return send(&Reply::of(Outcome::default()));
+    }
     let said = call.env.timed("any.after-wait", || host.later.settle(call.payload.session_id()));
     let after = defers && host.runner.has_after_answer(&call);
     let answered = host.runner.answer_part(&call, if after { Part::Now } else { Part::Whole });
@@ -104,7 +110,7 @@ fn respond<R>(host: &Host, event_name: &str, body: &str, defers: bool, send: imp
     host.ahead.saw(&call);
     let reply = match answered {
         Ok(answered) => {
-            let mut outcome = host.meter.note(&call, answered);
+            let mut outcome = host.pauses.tell(&call, host.meter.note(&call, answered));
             outcome.stderr.push_str(&said);
             Reply::of(outcome)
         }
