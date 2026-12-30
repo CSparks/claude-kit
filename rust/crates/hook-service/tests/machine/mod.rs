@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 pub const UNLABELLED: &str = "await agent('look', { effort: 1 });";
 pub const PROGRAM: &str = env!("CARGO_BIN_EXE_hook-service");
 pub const WAIT: Duration = Duration::from_secs(20);
+/// A state that has not come by then never comes: far above a start on a machine at full load.
+const HANGS: Duration = Duration::from_secs(90);
 const REFUSED: u16 = 403;
 
 pub fn kit_root() -> String {
@@ -92,7 +94,7 @@ impl Machine {
             if let Some(found) = look(&place) {
                 return found;
             }
-            assert!(started.elapsed() < WAIT, "nothing in time: {}", self.told());
+            assert!(started.elapsed() < HANGS, "nothing in time: {}", self.told());
             thread::sleep(Duration::from_millis(20));
         }
     }
@@ -101,7 +103,7 @@ impl Machine {
     fn told(&self) -> String {
         let names: Vec<String> = fs::read_dir(self.dir.path("lease")).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
         let read = |name: &str| fs::read_to_string(self.dir.path(&format!("lease/{name}"))).unwrap_or_default();
-        format!("{names:?} {} {}", read("fallbacks.jsonl"), read("refused.json"))
+        format!("{names:?} {} {} {}", read("fallbacks.jsonl"), read("refused.json"), read("proved.json"))
     }
 
     /// The environment one session sends, its state folders its own.

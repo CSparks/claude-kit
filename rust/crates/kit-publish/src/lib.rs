@@ -14,10 +14,11 @@
 //! lists of the copy `current` leads to and of the one it would go to, and says so.
 //!
 //! The runtime folder holds one sealed copy per `<sha>` (the tree of the commit, its programs in `bin/` and the sizes of
-//! those in `program-sizes.json`), the link `current`, `previous` (the sha `current` left, for the moment of a move with the
-//! one left before it on a second line), `cache` (linked into each copy as `.cache`), `cargo-target` (the build
-//! folder of the programs) and, while one publish runs, `publish.lock`. scripts/runtime-publish.mjs keeps the same folder in
-//! the same form, and the two keep each other out.
+//! those in `program-sizes.json`, its web page in `web-page/` and what that was built from in `page-files.json`), the link
+//! `current`, `previous` (the sha `current` left, for the moment of a move with the one left before it on a second line),
+//! `cache` (linked into each copy as `.cache`), `cargo-target` (the build folder of the programs, that of the page in its
+//! `page/`) and, while one publish runs, `publish.lock`. scripts/runtime-publish.mjs keeps the same folder in the same form
+//! without the page, and the two keep each other out.
 
 mod agent_dates;
 mod back;
@@ -28,6 +29,7 @@ mod faulty;
 mod followup;
 mod holders;
 mod lock;
+mod page;
 mod places;
 mod programs;
 mod prune;

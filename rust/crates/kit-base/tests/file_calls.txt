@@ -255,7 +255,7 @@ kit-cap/ 2
 kit-files/ 3
 kit-gates/ 5
 kit-graph/ 3
-kit-publish/ 38
+kit-publish/ 45
 kit-q/ 11
 kit-records/ 2
 kit-t/ 14

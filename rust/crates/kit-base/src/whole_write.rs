@@ -18,15 +18,21 @@ pub fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> 
     let name = path.file_name().ok_or_else(|| io::Error::other("the path names no file"))?.to_string_lossy();
     let beside = path.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), WRITTEN.fetch_add(1, Ordering::Relaxed)));
     fs::write(&beside, bytes).and_then(|()| keep_permissions(path, &beside)).inspect_err(|_| drop(fs::remove_file(&beside)))?;
-    let mut placed = fs::rename(&beside, path);
+    place(&beside, path).inspect_err(|_| drop(fs::remove_file(&beside)))
+}
+
+/// Renames the written file `fresh` to `path`, again for a moment while another program holds one of the two.
+pub fn place(fresh: impl AsRef<Path>, path: impl AsRef<Path>) -> io::Result<()> {
+    let (fresh, path) = (fresh.as_ref(), path.as_ref());
+    let mut placed = fs::rename(fresh, path);
     for _ in 1..TRIES {
         if placed.is_ok() {
             break;
         }
         thread::sleep(PAUSE);
-        placed = fs::rename(&beside, path);
+        placed = fs::rename(fresh, path);
     }
-    placed.inspect_err(|_| drop(fs::remove_file(&beside)))
+    placed
 }
 
 /// A script stays one that can be run. A new file has none to keep.

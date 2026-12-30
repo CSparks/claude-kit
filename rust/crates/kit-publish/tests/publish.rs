@@ -141,6 +141,56 @@ fn a_copy_holds_the_programs_its_own_commit_names_or_is_not_published() {
     assert!(has_no_rest(&place));
 }
 
+/// A page whose builder writes the files a page has, its title from `ui/src`.
+fn with_page(place: &Place, title: &str) {
+    place.write("rust/web-page/Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [\"build\"]\n");
+    place.write("rust/web-page/Cargo.lock", "version = 3\n\n[[package]]\nname = \"build-page\"\nversion = \"0.1.0\"\n");
+    place.write("rust/web-page/build/Cargo.toml", "[package]\nname = \"build-page\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    place.write(
+        "rust/web-page/build/src/main.rs",
+        "fn main() {\n    let out = std::env::args().nth(1).unwrap();\n    std::fs::create_dir_all(format!(\"{out}/fonts\")).unwrap();\n    for name in [\"page.js\", \"page_bg.wasm\", \"page.css\", \"fonts/a.woff2\"] {\n        std::fs::write(format!(\"{out}/{name}\"), name).unwrap();\n    }\n    std::fs::write(format!(\"{out}/index.html\"), include_str!(\"../../../../ui/src/title.txt\")).unwrap();\n}\n",
+    );
+    place.write("ui/src/title.txt", title);
+}
+
+#[test]
+fn a_copy_brings_the_page_of_its_own_commit_and_one_that_does_not_build_is_not_published() {
+    let place = Place::new("publish-page");
+    place.published();
+    assert!(!fs::exists(place.dir.path("runtime/current/web-page")).unwrap(), "a commit without a page");
+    with_page(&place, "one");
+    let first = place.commit();
+    place.write("ui/src/title.txt", "not committed");
+    assert_eq!(place.publish(&[]).code, 0);
+    let page = |sha: &str, file: &str| fs::read_to_string(format!("{}/web-page/{file}", place.copy(sha))).unwrap_or_default();
+    assert_eq!((place.current(), page(&first, "index.html"), page(&first, "fonts/a.woff2")), (first.clone(), "one".into(), "fonts/a.woff2".into()));
+    place.write("ui/src/title.txt", "one");
+
+    // The same sources need no build: the folder the page is built in stays gone.
+    let built = place.dir.path("runtime/cargo-target");
+    fs::remove_dir_all(&built).unwrap();
+    let second = place.published();
+    assert_eq!((page(&second, "index.html"), page(&second, "fonts/a.woff2"), fs::exists(&built).unwrap()), ("one".into(), "fonts/a.woff2".into(), false));
+
+    // A copy that lost a file of its page, or was made by a publisher that knew of none, gets it.
+    fs::write(format!("{}/web-page/page.js", place.copy(&second)), "").unwrap();
+    assert_eq!((place.publish(&[]).code, page(&second, "page.js")), (0, "page.js".to_string()));
+    fs::remove_dir_all(format!("{}/web-page", place.copy(&second))).unwrap();
+    assert_eq!((place.publish(&[]).code, page(&second, "index.html")), (0, "one".to_string()));
+
+    place.write("ui/src/title.txt", "");
+    let empty = place.commit();
+    let answer = place.publish(&[]);
+    assert_eq!(answer.stderr, format!("runtime-publish: not published, `current` is unchanged: the web page was built without index.html\nNOT LIVE: `current` leads to {second}\n"));
+    place.write("rust/web-page/build/src/main.rs", "fn main() { no such thing }\n");
+    let broken = place.commit();
+    let answer = place.publish(&[]);
+    assert!(answer.code == 1 && answer.stderr.contains("`current` is unchanged: the build of the web page failed (cargo ended with 101)"), "{}", answer.stderr);
+    assert!([empty, broken].iter().all(|sha| !fs::exists(place.copy(sha)).unwrap()));
+    assert_eq!(place.current(), second);
+    assert!(has_no_rest(&place));
+}
+
 #[test]
 fn a_copy_in_which_no_check_would_run_is_not_published() {
     let place = Place::new("publish-wiring");

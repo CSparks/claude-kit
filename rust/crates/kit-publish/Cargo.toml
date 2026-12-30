@@ -9,10 +9,12 @@ kit-base.workspace = true
 kit-broker.workspace = true
 kit-store.workspace = true
 regex.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 hook-core = { path = "../hook-core" }
+kit-service-link = { path = "../kit-service-link" }
 
 # Its program is also the stand-in for cargo.
 [[test]]

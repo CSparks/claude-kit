@@ -44,6 +44,15 @@ fn stand_in(args: &[String]) {
     }
 }
 
+/// `cargo run … -p build-page -- <folder>`: puts a file in the place of each the web page needs.
+fn stand_in_for_page(args: &[String]) {
+    let out = args.last().unwrap();
+    fs::create_dir_all(out).unwrap();
+    for name in ["index.html", "page.js", "page_bg.wasm", "page.css"] {
+        fs::write(format!("{out}/{name}"), name).unwrap();
+    }
+}
+
 const FILE: &str = "file";
 
 /// What a folder holds, and where each link leads. Paths in the runtime folder are written alike for all.
@@ -107,8 +116,12 @@ impl Pair {
         let theirs = told(self.of_theirs(&env, args), &self.theirs);
         assert_eq!(ours, theirs, "{name}: what is printed, ours first");
         let (mut left, right) = (held(&self.ours), held(&self.theirs));
-        // Only this publisher keeps the sizes of a copy's programs.
-        left.retain(|path, _| !path.ends_with("/program-sizes.json"));
+        // Only this publisher keeps the sizes of a copy's programs and brings the web page.
+        let is_ours = |path: &str| {
+            let below = path.trim_start_matches('/').split_once('/').map_or("", |(_, below)| below);
+            ["program-sizes.json", "page-files.json", "web-page", "page-out"].iter().any(|own| below == *own || below.starts_with(&format!("{own}/")))
+        };
+        left.retain(|path, _| !is_ours(path));
         let differs: Vec<_> = left.iter().filter(|(path, what)| right.get(*path) != Some(what)).chain(right.iter().filter(|(path, _)| !left.contains_key(*path))).collect();
         assert!(differs.is_empty(), "{name}: {differs:?}");
         for path in left.iter().filter(|(_, what)| *what == FILE).map(|(path, _)| path) {
@@ -346,6 +359,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("build") => return stand_in(&args),
+        Some("run") => return stand_in_for_page(&args),
         Some("wait") => {
             let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
             return;

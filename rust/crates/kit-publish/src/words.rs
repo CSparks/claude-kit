@@ -11,7 +11,7 @@ use crate::children::git;
 use crate::places::{current, join};
 use crate::prune::Pruning;
 use crate::seal::{Sealing, UNCHANGED};
-use crate::{drift, followup, holders, lock, service};
+use crate::{drift, followup, holders, lock, page, service};
 
 /// How every line for the reader begins, the ones of scripts/runtime-publish.mjs too.
 const NAME: &str = "runtime-publish";
@@ -63,7 +63,8 @@ impl<'a> Asked<'a> {
         let target = join(&[runtime, BUILD_TARGET]);
         let mut notes = Vec::new();
         let build = |programs: &crate::programs::Programs, tree: &str| programs.build(tree, &target, &call.cwd, &call.env);
-        let sealed = Sealing { repo: &repo, runtime, commit: &commit, sha: &sha, env: &call.env, build: &build }.seal(&mut notes);
+        let build_page = |tree: &str| page::build(runtime, tree, &target, &call.cwd, &call.env);
+        let sealed = Sealing { repo: &repo, runtime, commit: &commit, sha: &sha, env: &call.env, build: &build, build_page: &build_page }.seal(&mut notes);
         note(out, &notes);
         sealed?;
         run_end::still_wanted(&call.env).map_err(unwanted)?;

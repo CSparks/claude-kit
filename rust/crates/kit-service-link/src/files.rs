@@ -4,7 +4,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 
-use kit_base::jstext;
+use kit_base::{jstext, whole_write};
 use serde_json::Value;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub fn replace(file: &str, value: &Value) -> io::Result<()> {
     open.write_all(jstext::to_json(value).as_bytes())?;
     open.sync_all()?;
     drop(open);
-    fs::rename(&temp, file)
+    whole_write::place(&temp, file)
 }
 
 /// The lines of a log; one that is no text is given as far as it is.
@@ -65,6 +65,25 @@ mod tests {
         replace(&file, &json!({ "a": 1 })).unwrap();
         assert_eq!(read_object(&file), Some(json!({ "a": 1 })));
         assert_eq!(fs::read_dir(dir.path(".")).unwrap().count(), 1, "nothing is left beside it");
+    }
+
+    /// As a virus scanner holds what was just written.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_for_a_moment_is_replaced_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const NOT_SHARED: u32 = 0;
+        let dir = TempDir::new("files");
+        let file = dir.write("one.json", "{}");
+        let held = OpenOptions::new().read(true).share_mode(NOT_SHARED).open(&file).unwrap();
+        assert!(fs::rename(dir.write("other", ""), &file).is_err(), "one try is not enough");
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(held);
+        });
+        replace(&file, &json!({ "a": 1 })).unwrap();
+        holder.join().unwrap();
+        assert_eq!(read_object(&file), Some(json!({ "a": 1 })));
     }
 
     #[test]

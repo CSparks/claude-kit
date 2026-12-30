@@ -1786,8 +1786,10 @@ dependencies = [
  "hook-core",
  "kit-base",
  "kit-broker",
+ "kit-service-link",
  "kit-store",
  "regex",
+ "serde",
  "serde_json",
 ]
 
