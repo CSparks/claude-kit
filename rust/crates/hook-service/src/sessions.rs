@@ -142,8 +142,8 @@ mod tests {
         }
     }
 
-    /// Programs with an environment of their own.
-    const NO_HOOKS: &[&str] = &["hook-parity", "kit-build", "kit-q", "kit-t"];
+    /// Programs with an environment of their own, and commands, whose request carries every variable of the caller.
+    const NO_HOOKS: &[&str] = &["hook-parity", "kit-build", "kit-builds", "kit-cap", "kit-q", "kit-t"];
 
     #[test]
     fn every_variable_the_hooks_read_is_named() {

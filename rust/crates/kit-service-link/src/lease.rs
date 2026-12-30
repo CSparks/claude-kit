@@ -57,20 +57,25 @@ pub struct Lease {
 impl Lease {
     /// The status its service gives its health with, None when what answers does not prove itself. The port may be another
     /// program's by now: it gets no token.
-    fn health(&self) -> Option<u16> {
+    fn health(&self, wait: Duration) -> Option<u16> {
         let nonce = proof::random().ok()?;
-        let (status, text) = http::send(self.port, "GET", "/health", &[(NONCE_HEADER, &nonce)], "", HEALTH_WAIT).ok()?;
+        let (status, text) = http::send(self.port, "GET", "/health", &[(NONCE_HEADER, &nonce)], "", wait).ok()?;
         (proof::open(&self.token, &nonce, &text)?["pid"] == self.pid).then_some(status)
     }
 
     /// True when its service proves itself and takes events.
     pub fn answers(&self) -> bool {
-        self.health() == Some(SERVING)
+        self.answers_within(HEALTH_WAIT)
+    }
+
+    /// [`Lease::answers`] for a caller that has another way and does not wait long.
+    pub fn answers_within(&self, wait: Duration) -> bool {
+        self.health(wait) == Some(SERVING)
     }
 
     /// True when its service proves itself, one that is leaving too.
     pub fn is_proved(&self) -> bool {
-        self.health().is_some()
+        self.health(HEALTH_WAIT).is_some()
     }
 }
 

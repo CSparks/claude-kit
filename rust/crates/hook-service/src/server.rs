@@ -12,8 +12,10 @@ use std::time::{Duration, Instant};
 use hook_core::Event;
 use hook_holder_beat::stopped::note_stopped;
 use kit_base::jstext;
+use kit_service_link::command::COMMAND;
 use serde_json::json;
 
+use crate::command;
 use crate::door::spare::{Spare, HOLD};
 use crate::door::SHARE;
 use crate::event::{self, Host, Reply};
@@ -52,6 +54,8 @@ enum Asked<'a> {
     Health,
     /// The answer to the event of this name.
     Event(&'a str),
+    /// The answer to a line of the command of this name.
+    Command(&'a str),
     /// That no check goes on for the call of this id: its turn was stopped.
     Stop(&'a str),
     /// To hold the port of the door that runs.
@@ -120,10 +124,11 @@ impl Server {
         let asked = match (head.method.as_str(), head.path.as_str()) {
             ("GET", "/health") => Asked::Health,
             ("POST", HOLD) => Asked::Hold,
-            ("POST", path) => match (path.strip_prefix("/cancel/"), path.strip_prefix(SHARE)) {
-                (Some(call), _) => Asked::Stop(call),
-                (_, Some(process)) => Asked::Share(process.parse().map_err(|_| refusal(403, "refused"))?),
-                _ =>Asked::Event(path.strip_prefix(EVENT).or_else(|| path.strip_prefix(ENDED)).unwrap_or("")),
+            ("POST", path) => match (path.strip_prefix("/cancel/"), path.strip_prefix(SHARE), path.strip_prefix(COMMAND)) {
+                (Some(call), ..) => Asked::Stop(call),
+                (_, Some(process), _) => Asked::Share(process.parse().map_err(|_| refusal(403, "refused"))?),
+                (.., Some(name)) => Asked::Command(name),
+                _ => Asked::Event(path.strip_prefix(EVENT).or_else(|| path.strip_prefix(ENDED)).unwrap_or("")),
             },
             _ => Asked::Event(""),
         };
@@ -186,6 +191,12 @@ impl Server {
             Ok(Asked::Share(process)) => {
                 let given = self.spare.give(process).map_or_else(|error| json!({ "error": error.to_string() }), |port| json!({ "port": port }));
                 send(connection, &Reply::new(200, given))
+            }
+            Ok(Asked::Command(name)) => {
+                drop(unproved);
+                let body = connection.body(&head)?;
+                *self.last_request.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+                send(connection, &command::answer(&self.host.kit_root, name, &body))
             }
             Ok(Asked::Event(event)) => {
                 drop(unproved);

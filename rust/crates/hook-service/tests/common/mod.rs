@@ -16,6 +16,7 @@ use hook_core::{Answer, Call, Check, Event, Runner, Verdict};
 use hook_service::event::Host;
 use hook_service::hooks::ported;
 use hook_service::http::{self, TOKEN_HEADER};
+use hook_service::lease::Lease;
 use hook_service::meter::{FileTickets, Meter};
 use hook_service::pause::Pauses;
 use hook_service::proof::{self, NONCE_HEADER};
@@ -92,6 +93,11 @@ impl Service {
         let service = Service { dir, server, port };
         service.repo("repo");
         service
+    }
+
+    /// Its lease, as a client reads it.
+    pub fn lease(&self) -> Lease {
+        Lease { pid: std::process::id(), port: self.port, token: TOKEN.into(), root: self.server.host.kit_root.clone() }
     }
 
     /// Makes a repo that uses the kit.

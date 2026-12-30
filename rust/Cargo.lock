@@ -1231,8 +1231,6 @@ dependencies = [
 name = "hook-service"
 version = "0.1.0"
 dependencies = [
- "getrandom 0.3.4",
- "hmac",
  "hook-agent-roster",
  "hook-asked-gate",
  "hook-bare-id-gate",
@@ -1307,14 +1305,18 @@ dependencies = [
  "hook-workflow-gate",
  "hook-workspace-crate-guard",
  "hook-worktree-guard",
- "httparse",
  "kit-background-facts",
  "kit-base",
  "kit-broker",
+ "kit-builds",
  "kit-cache-watch",
+ "kit-cap",
  "kit-publish",
+ "kit-q",
+ "kit-service-link",
  "kit-shell",
  "kit-store",
+ "kit-t",
  "regex",
  "serde_json",
  "sha2",
@@ -1615,6 +1617,7 @@ dependencies = [
  "kit-builds",
  "kit-cap",
  "kit-publish",
+ "kit-service-link",
  "kit-shell",
  "kit-store",
  "kit-t",
@@ -1757,13 +1760,29 @@ name = "kit-q"
 version = "0.1.0"
 dependencies = [
  "fancy-regex",
+ "hook-core",
  "hook-dispatch-rules",
  "kit-base",
  "kit-gates",
+ "kit-service-link",
  "kit-store",
  "regex",
  "rusqlite",
  "serde_json",
+]
+
+[[package]]
+name = "kit-service-link"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hmac",
+ "hook-core",
+ "httparse",
+ "kit-base",
+ "kit-store",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use kit_base::jspath;
 
 use crate::closed::Room;
-use crate::ctx::{exists, join, relative, Ctx};
+use crate::ctx::{exists, relative, Ctx};
 use crate::filter::drop_legacy;
 use crate::flags::{parse, Flags, PathTest};
 use crate::index::{Index, Indexes, Source};
@@ -166,9 +166,4 @@ impl Call<'_> {
         rows.extend(summed.map(|(scan, dir)| Row::note(summary(self.ctx, dir, scan))));
         Ok(rows)
     }
-}
-
-/// Where the kit keeps its scripts, from the kit folder.
-pub fn script(ctx: &Ctx, name: &str) -> String {
-    join(&[&ctx.kit_root, "scripts", name])
 }

@@ -7,9 +7,13 @@ publish.workspace = true
 [dependencies]
 kit-base.workspace = true
 kit-gates = { path = "../kit-gates" }
+kit-service-link = { path = "../kit-service-link" }
 kit-store.workspace = true
 hook-dispatch-rules = { path = "../hook-dispatch-rules" }
 fancy-regex.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+
+[dev-dependencies]
+hook-core = { path = "../hook-core" }

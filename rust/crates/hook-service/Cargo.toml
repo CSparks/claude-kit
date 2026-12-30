@@ -8,12 +8,14 @@ publish.workspace = true
 hook-core = { path = "../hook-core" }
 kit-background-facts = { path = "../kit-background-facts" }
 kit-base.workspace = true
+kit-builds = { path = "../kit-builds" }
 kit-cache-watch = { path = "../kit-cache-watch" }
+kit-cap = { path = "../kit-cap" }
+kit-q = { path = "../kit-q" }
+kit-service-link = { path = "../kit-service-link" }
 kit-shell.workspace = true
 kit-store.workspace = true
-getrandom = "0.3"
-hmac = "0.12"
-httparse = "1"
+kit-t = { path = "../kit-t" }
 regex.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"

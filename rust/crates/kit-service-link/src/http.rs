@@ -145,28 +145,43 @@ impl Connection {
     }
 }
 
-/// One request to a port of this machine, `wait` for all of it: the status and the text of the answer.
-pub fn send(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str, wait: Duration) -> io::Result<(u16, String)> {
+/// A request whose last byte is on its way: from here on the other side may act on it.
+pub struct Asked(Connection);
+
+/// Sends one request to a port of this machine. After an error the other side does not have all of it.
+pub fn request(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str, wait: Duration) -> io::Result<Asked> {
     let mut stream = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), wait)?;
     stream.set_write_timeout(Some(wait))?;
     let headers: String = headers.iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
     stream.write_all(format!("{method} {path} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\n{headers}content-length: {}\r\n\r\n", body.len()).as_bytes())?;
     stream.write_all(body.as_bytes())?;
-    let mut answer = Connection::new(stream, Instant::now() + wait);
-    // The answer ends with the connection.
-    while answer.bytes.len() <= MAX_BODY {
-        match answer.more() {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::InvalidData => break,
-            Err(error) => return Err(error),
+    Ok(Asked(Connection::new(stream, Instant::now())))
+}
+
+impl Asked {
+    /// The status and the text of the answer, all of it within `wait`.
+    pub fn answer(self, wait: Duration) -> io::Result<(u16, String)> {
+        let mut answer = Connection { deadline: Instant::now() + wait, ..self.0 };
+        // The answer ends with the connection.
+        while answer.bytes.len() <= MAX_BODY {
+            match answer.more() {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::InvalidData => break,
+                Err(error) => return Err(error),
+            }
+        }
+        let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
+        let mut read = httparse::Response::new(&mut headers);
+        match read.parse(&answer.bytes).map_err(|error| bad(&error.to_string()))? {
+            httparse::Status::Complete(length) => Ok((read.code.unwrap_or(0), String::from_utf8_lossy(&answer.bytes[length..]).into_owned())),
+            httparse::Status::Partial => Err(bad("the answer ended early")),
         }
     }
-    let mut headers = [httparse::EMPTY_HEADER; MAX_HEADERS];
-    let mut read = httparse::Response::new(&mut headers);
-    match read.parse(&answer.bytes).map_err(|error| bad(&error.to_string()))? {
-        httparse::Status::Complete(length) => Ok((read.code.unwrap_or(0), String::from_utf8_lossy(&answer.bytes[length..]).into_owned())),
-        httparse::Status::Partial => Err(bad("the answer ended early")),
-    }
+}
+
+/// One request to a port of this machine, `wait` for all of it: the status and the text of the answer.
+pub fn send(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str, wait: Duration) -> io::Result<(u16, String)> {
+    request(port, method, path, headers, body, wait)?.answer(wait)
 }
 
 #[cfg(test)]

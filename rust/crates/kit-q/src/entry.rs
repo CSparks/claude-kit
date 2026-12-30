@@ -1,20 +1,17 @@
 //! `kit-q <verb> [arguments] [--json] [--root <store root>]`: answers one search and ends. A verb it does not answer goes to
 //! `scripts/q.mjs` of the same kit folder with the same arguments.
 
-use std::io::{ErrorKind, Write};
-use std::path::Path;
-use std::process::Command;
 use std::rc::Rc;
 
 use kit_base::excluded_trees::{excluded_roots, refusal};
-use kit_base::Env;
-use kit_store::command;
+use kit_service_link::front::Front;
+use kit_store::command::{self, FAILED, MISUSED};
 use kit_store::unbounded::resolve_store_root;
 use serde_json::{json, Value};
 
-use crate::answer::{registry_rows, script, Call};
+use crate::answer::{registry_rows, Call};
 use crate::code_root::code_root;
-use crate::ctx::{exists, join, Ctx};
+use crate::ctx::{is_absolute, Ctx};
 use crate::gates::{dry_run, gates};
 use crate::index::{Indexes, Source};
 use crate::show::{shown, Shown};
@@ -23,19 +20,9 @@ use crate::{fts, gap_hints, lines, registry, row, unserved, Stop};
 
 /// The verbs this program answers.
 pub const ANSWERED: &[&str] = &["code", "sym", "file", "lines", "show", "gates", "fts"];
-const SCRIPT: &str = "q.mjs";
-const EXIT_FAILED: i32 = 1;
-const EXIT_REFUSED: i32 = 2;
 /// The options these verbs take; any other is filed as a gap by the JavaScript.
 const LINES_OPTIONS: [&str; 6] = ["--rev", "--range", "--count", "--limit", "--clean-room", "--topic"];
 const SHOW_OPTIONS: [&str; 2] = ["--project", "--scope"];
-
-/// The nearest folder above this program that holds the kit's scripts.
-fn kit_root() -> String {
-    let program = std::env::current_exe().unwrap_or_default();
-    let holds = |dir: &&Path| exists(&join(&[&dir.to_string_lossy(), "scripts", SCRIPT]));
-    program.ancestors().skip(1).find(holds).map_or_else(String::new, |dir| dir.to_string_lossy().into_owned())
-}
 
 /// A command line without the options every verb takes.
 struct Line {
@@ -111,76 +98,66 @@ fn answer(ctx: &Rc<Ctx>, line: &Line) -> Result<Answer, Stop> {
     Call { ctx, indexes: Indexes::default(), verb, args, root: &root, source: Source::Repo, caller_root: None }.rows().map(Answer::Rows)
 }
 
-/// Runs the JavaScript on the same arguments, on this program's own streams.
-fn hand_over(ctx: &Ctx, args: &[String]) -> i32 {
-    let started = Command::new("node").arg(script(ctx, SCRIPT)).args(args).status();
-    match started {
-        Ok(status) => status.code().unwrap_or(EXIT_FAILED),
-        Err(error) => {
-            eprintln!("q: node did not start for a query this program does not answer: {error}");
-            EXIT_FAILED
+/// Answers one command line, or `None` when `scripts/q.mjs` has to; nothing is written then.
+pub fn run(call: &command::Call) -> Option<command::Answer> {
+    let ctx = Rc::new(Ctx::new(call.env.clone(), call.cwd.clone(), call.kit_root.clone()));
+    let said = |code: i32, stderr: String| command::Answer { stderr, code, ..command::Answer::default() };
+    let excluded = excluded_roots(&json!({ "excluded": Value::Array(ctx.registry.excluded.clone()) }));
+    if let Some(refused) = refusal("q", &ctx.cwd, &excluded) {
+        return Some(said(MISUSED, refused));
+    }
+    let mut line = read(&call.args);
+    line.root = line.root.map(|root| if is_absolute(&root) { root } else { ctx.resolve(&root) });
+    let printed = |stdout: String| command::Answer { stdout, ..command::Answer::default() };
+    let mut answer = match answer(&ctx, &line) {
+        Ok(Answer::Rows(rows)) => printed(row::printed(&rows, line.json)),
+        Ok(Answer::Items(Shown { lines, fault })) => {
+            let printed = printed(row::printed_lines(&lines, line.json));
+            fault.map_or(printed.clone(), |fault| command::Answer { stderr: format!("{fault}\n"), code: FAILED, ..printed })
         }
+        Ok(Answer::Text(text)) => printed(text),
+        Ok(Answer::Found(Found { text, notes })) => {
+            command::Answer { stderr: notes.iter().map(|note| format!("{note}\n")).collect(), ..printed(text) }
+        }
+        Ok(Answer::Judged(judged)) => judged,
+        Err(Stop::Refused(text)) => said(FAILED, format!("{text}\n")),
+        Err(Stop::Message(text)) => said(FAILED, format!("q: {text}\n")),
+        Err(Stop::HandOver) => return None,
+    };
+    if let Some(notice) = unserved::notice(&ctx.env) {
+        answer.stderr.insert_str(0, &format!("{notice}\n"));
     }
-}
-
-/// Writes the answer; a reader that closed early has all it wanted.
-fn print(text: &str) -> i32 {
-    let mut out = std::io::stdout().lock();
-    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        Err(error) if error.kind() != ErrorKind::BrokenPipe => EXIT_FAILED,
-        _ => 0,
-    }
+    Some(answer)
 }
 
 pub fn main(args: Vec<String>) -> i32 {
-    let cwd = std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
-    let ctx = Rc::new(Ctx::new(Env::from_process(), cwd, kit_root()));
-    let excluded = excluded_roots(&json!({ "excluded": Value::Array(ctx.registry.excluded.clone()) }));
-    if let Some(refused) = refusal("q", &ctx.cwd, &excluded) {
-        eprint!("{refused}");
-        return EXIT_REFUSED;
-    }
-    let line = read(&args);
-    let answered = answer(&ctx, &line);
-    if answered == Err(Stop::HandOver) {
-        return hand_over(&ctx, &args);
-    }
-    if let Some(notice) = unserved::notice(&ctx.env) {
-        eprintln!("{notice}");
-    }
-    match answered {
-        Ok(Answer::Rows(rows)) => print(&row::printed(&rows, line.json)),
-        Ok(Answer::Items(Shown { lines, fault })) => {
-            let printed = print(&row::printed_lines(&lines, line.json));
-            fault.map_or(printed, |fault| {
-                eprintln!("{fault}");
-                EXIT_FAILED
-            })
-        }
-        Ok(Answer::Text(text)) => print(&text),
-        Ok(Answer::Found(Found { text, notes })) => {
-            notes.iter().for_each(|note| eprintln!("{note}"));
-            print(&text)
-        }
-        Ok(Answer::Judged(command::Answer { stdout, stderr, code })) => {
-            eprint!("{stderr}");
-            print(&stdout).max(code)
-        }
-        Err(Stop::Refused(text)) => {
-            eprintln!("{text}");
-            EXIT_FAILED
-        }
-        Err(Stop::Message(text)) => {
-            eprintln!("q: {text}");
-            EXIT_FAILED
-        }
-        Err(Stop::HandOver) => EXIT_FAILED,
-    }
+    Front { name: "q", run, tells: false }.main(args)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hook_core::testing::TempDir;
+    use kit_base::Env;
+
+    const KIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+
+    #[test]
+    fn a_folder_named_by_root_starts_at_the_callers_folder() {
+        let dir = TempDir::new("q-root");
+        dir.write("shop/.ai/config.yml", "ids:\n  key: \"SHP\"\n");
+        dir.write("shop/.ai/tickets/SHP-T001-a.md", "---\nid: SHP-T001\ntitle: \"The till\"\nstatus: todo\n---\n\n# SHP-T001\n");
+        dir.write("registry.json", "{}\n");
+        let env = Env::from_pairs([("CLAUDE_KIT_REGISTRY", dir.path("registry.json").as_str()), ("CLAUDE_HOME", &dir.path("home")), ("CLAUDE_KIT_DB", &dir.path("kit.db"))]);
+        let ask = |cwd: String, root: &str| {
+            let args = ["show", "SHP-T001", "--root", root].map(str::to_string).to_vec();
+            run(&command::Call::new(args, cwd, env.clone(), KIT.to_string(), 0)).unwrap()
+        };
+        let whole = ask(dir.path("."), &dir.path("shop"));
+        assert!(whole.code == 0 && whole.stdout.contains("The till"), "{whole:?}");
+        assert_eq!(ask(dir.path("."), "shop"), whole);
+        assert!(!ask(dir.path("home"), "shop").stdout.contains("The till"));
+    }
 
     #[test]
     fn the_general_options_are_taken_from_anywhere() {

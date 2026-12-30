@@ -13,27 +13,25 @@
 //!
 //! `POST /event/<name>` takes `{ payload, env, cwd }` and gives `{ status, stdout, stderr }`, what the event's hook lines
 //! would have ended with, in the form of [`proof`]. Any other answer means nothing judged the event and the client starts
-//! one program with `--answer`. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
+//! one program with `--answer`. `POST /command/<name>` answers a line of `q`, `t`, `cap` or `builds` ([`command`]), so its
+//! program only sends it and prints. `GET /health` needs no token; a client asks it first, to see that the port is the service's.
 
 pub mod ahead;
 pub mod claude;
 pub mod client;
 pub mod codex;
+pub mod command;
 pub mod door;
 pub mod event;
 pub mod excess;
 pub mod failures;
-pub mod files;
 pub mod hooks;
-pub mod http;
 pub mod later;
-pub mod lease;
 pub mod lifetime;
 pub mod loaded;
 pub mod meter;
 pub mod once;
 pub mod pause;
-pub mod proof;
 pub mod resident;
 pub mod said;
 mod self_check;
@@ -44,3 +42,5 @@ mod slow_starts;
 pub mod start;
 mod starts;
 pub mod times;
+
+pub use kit_service_link::{files, http, lease, proof};
