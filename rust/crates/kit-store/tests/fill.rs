@@ -117,6 +117,51 @@ fn an_id_two_files_claim_goes_back_to_the_one_left() {
 }
 
 #[test]
+fn one_store_neither_replaces_nor_drops_the_item_of_another() {
+    let machine = Machine::new("two-stores");
+    let projects = format!("{{\"projects\":{{\"aa\":{:?},\"zz\":{:?}}}}}", machine.home.join("aa"), machine.home.join("zz"));
+    fs::write(machine.home.join("registry.json"), projects).expect("registry");
+    machine.write("aa", "config.yml", "ids:\n  key: AA\n");
+    let held = |machine: &Machine| machine.rows("SELECT id || ' ' || status || ' ' || scope FROM items ORDER BY id");
+
+    let stray = machine.write("aa", "tickets/ZZ-T1-copy.md", &ticket("ZZ-T1", "doing"));
+    machine.fill(Wanted::default()).expect("built");
+    assert_eq!(held(&machine), ["ZZ-T1 doing AA"], "nobody else has it");
+    let own = machine.write("zz", "tickets/ZZ-T1-a.md", &ticket("ZZ-T1", "todo"));
+    machine.fill(Wanted::default()).expect("read");
+    assert_eq!(held(&machine), ["ZZ-T1 todo ZZ"], "the store whose key the id carries owns it");
+
+    machine.write("aa", "tickets/ZZ-T1-copy.md", &ticket("ZZ-T1", "superseded"));
+    machine.fill_files(&[&stray]);
+    assert_eq!(held(&machine), ["ZZ-T1 todo ZZ"], "not replaced");
+    remove(&stray);
+    machine.fill_files(&[&stray]);
+    assert_eq!(held(&machine), ["ZZ-T1 todo ZZ"], "not dropped");
+
+    machine.write("aa", "tickets/ZZ-T1-copy.md", &ticket("ZZ-T1", "review"));
+    machine.fill(Wanted::default()).expect("read");
+    remove(&own);
+    machine.fill_files(&[&own]);
+    machine.fill(Wanted::default()).expect("compared");
+    assert_eq!(held(&machine), ["ZZ-T1 review AA"], "the copy is seen once the owner has dropped the id");
+}
+
+#[test]
+fn an_unreadable_file_fails_the_fill_though_the_others_are_in() {
+    let machine = Machine::new("unreadable");
+    machine.write("zz", "tickets/ZZ-T1-a.md", &ticket("ZZ-T1", "todo"));
+    let blocked = machine.home.join("zz/.ai/tickets/ZZ-T2-b.md");
+    fs::create_dir(&blocked).expect("a folder in the place of a file");
+    let why = machine.fill(Wanted::default()).expect_err("the failure is told");
+    assert!(matches!(&why, Failure::Unread(files) if files.len() == 1), "{why}");
+    assert_eq!(machine.statuses(), ["ZZ-T1 todo tickets/ZZ-T1-a.md"]);
+    assert!(fs::read_to_string(machine.db().with_file_name(FAILED_MARK)).expect("the mark").contains("ZZ-T2-b.md"));
+    fs::remove_dir(&blocked).expect("the folder");
+    machine.write("zz", "tickets/ZZ-T2-b.md", &ticket("ZZ-T2", "todo"));
+    assert_eq!(machine.fill(Wanted::default()).expect("still due"), (1, 0));
+}
+
+#[test]
 fn a_file_becomes_its_links_events_and_text() {
     let machine = Machine::new("rows");
     let text = "---\r\nid: ZZ-T1\r\ntitle: \"A # title\"\r\nstatus: todo # a note\r\ncreated: 2026-01-02 03:04\r\nlinks: [ZZ-D1, ZZ-D2]\r\nsupersedes:   # the older one\r\namends: ZZ-D1#1 ZZ-D3\r\n---\r\n\r\nSee [[ZZ-D2]] and [[ZZ-T9]].\r\n- [2026-02-03 04:05] (status) todo -> doing\r\n* [2026-02-04] a bare one\r\n";

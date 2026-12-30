@@ -49,6 +49,8 @@ pub enum Filled {
 #[derive(Debug)]
 pub enum Failure {
     Locked,
+    /// These store files are there and could not be read. All the others are in the database.
+    Unread(Vec<String>),
     Other(String),
 }
 
@@ -56,6 +58,7 @@ impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Failure::Locked => f.write_str("database is locked"),
+            Failure::Unread(files) => write!(f, "could not read {}", files.join(", ")),
             Failure::Other(why) => f.write_str(why),
         }
     }
@@ -199,6 +202,9 @@ fn sync(env: &Env, kit_root: &str, path: &str, dirs: &[String], wanted: &Wanted)
         }
     }
     writing.commit()?;
+    if !counts.unread.is_empty() {
+        return Err(Failure::Unread(counts.unread));
+    }
     Ok(Filled::Level { items, reparsed: counts.reparsed, deleted: counts.deleted, fresh })
 }
 
@@ -240,11 +246,13 @@ pub fn fill_fronts(env: &Env, kit_root: &str) -> Result<usize, Failure> {
         return Ok(0);
     }
     let mut writer = open(&path, lock_wait)?;
-    let mut read = 0;
+    let (mut read, mut unread) = (0, Vec::new());
     plan_fronts(&db, &stores(env, kit_root), FILES_AT_ONCE, |plans| {
         let writing = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        read += apply(&writing, plans)?.reparsed;
+        let counts = apply(&writing, plans)?;
+        read += counts.reparsed;
+        unread.extend(counts.unread);
         writing.commit()
     })?;
-    Ok(read)
+    if unread.is_empty() { Ok(read) } else { Err(Failure::Unread(unread)) }
 }

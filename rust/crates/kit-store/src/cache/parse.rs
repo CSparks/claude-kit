@@ -1,5 +1,6 @@
 //! One store file as the database's rows (scripts/db-parse.mjs, scripts/item-front.mjs). No database here.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -126,9 +127,10 @@ fn first_of(texts: [String; 2]) -> String {
 /// The links of the block and the `[[ID]]` mentions of the body, each once, then the named relations.
 fn links_of(block: &str, body: &str, parent: &str) -> Vec<(&'static str, String)> {
     let mentions = pattern!(r"\[\[([A-Za-z]+-[A-Za-z]?\d+)\]\]").captures_iter(body).map(|found| found[1].to_string());
+    let mut known = HashSet::new();
     let mut links: Vec<(&'static str, String)> = Vec::new();
     for to in list_field(block, "links").into_iter().chain(mentions) {
-        if links.iter().all(|(_, known)| *known != to) {
+        if known.insert(to.clone()) {
             links.push(("link", to));
         }
     }
@@ -152,7 +154,8 @@ fn synthetic_id(scope: &str, store: &str, file: &str) -> String {
     format!("{}-{}-{stem}", if scope.is_empty() { "X" } else { scope }, store.to_uppercase())
 }
 
-/// The row of a file's text. `key` is the project's id key, for an id that carries none.
+/// The row of a file's text. `key` is the id key of the project whose store holds the file: the row is that project's,
+/// whatever key its id carries.
 pub fn row_of(text: &str, entry: &StoreFile, key: &str) -> Row {
     let block = frontmatter_block(text);
     let body = body_of(text, block);
@@ -160,11 +163,10 @@ pub fn row_of(text: &str, entry: &StoreFile, key: &str) -> Row {
     let id = Some(field(block, "id")).filter(|id| !id.is_empty()).unwrap_or_else(|| synthetic_id(key, &entry.store, &entry.file));
     let letter = STORE_TYPE.iter().find(|(name, _)| *name == entry.store).map_or(entry.store.as_str(), |(_, letter)| letter);
     let kind = [field(block, "type"), leading_type(body).to_string()].into_iter().find(|kind| !kind.is_empty());
-    let scope = pattern!(r"^([A-Za-z][A-Za-z0-9]*)-").captures(&id).map_or_else(|| key.to_string(), |found| found[1].to_string());
     let (title, parent) = (field(block, "title"), field(block, "parent"));
     Row {
         num: pattern!(r"(\d+)$").captures(&id).and_then(|found| found[1].parse().ok()),
-        scope,
+        scope: key.to_string(),
         store: entry.store.clone(),
         kind: kind.unwrap_or_else(|| letter.to_string()),
         status: field(block, "status"),
