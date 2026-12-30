@@ -43,6 +43,43 @@ fn an_unproved_wiring_is_refused_by_either_tool_and_a_proved_one_passes() {
 }
 
 #[test]
+fn a_shell_command_that_names_it_may_only_read_it() {
+    let dir = checkout();
+    let shell = |tool: &str, command: &str| refused(&dir, tool, json!({ "command": command }));
+    for command in [
+        "echo '{}' > hooks/hooks.json",
+        "cd hooks && cp /tmp/new.json hooks.json",
+        "sed -i s/modules/off/ hooks/hooks.json",
+        "python - <<'E'\nopen('hooks/hooks.json','w').write('{}')\nE",
+        "git checkout abc123 -- hooks/hooks.json",
+        "rm hooks/hooks.json",
+    ] {
+        assert!(shell("Bash", command), "{command}");
+    }
+    assert!(shell("PowerShell", "Set-Content hooks\\hooks.json '{}'"));
+    for command in [
+        "cat hooks/hooks.json",
+        "git diff hooks/hooks.json && git add hooks/hooks.json",
+        "cp hooks/hooks.json /tmp/kept.txt",
+        "git commit -m 'hooks.json loads the module'",
+        "cp /tmp/new.json hooks/codex/hooks.json",
+        "ls",
+    ] {
+        assert!(!shell("Bash", command), "{command}");
+    }
+}
+
+#[test]
+fn from_another_folder_it_is_known_by_the_checkouts_path() {
+    let other = TempDir::new("live-wiring-away");
+    other.write("kit/a.txt", "");
+    assert!(Command::new("git").args(["init", "-q", &other.path("kit")]).status().unwrap().success());
+    let shell = |command: &str| refused(&other, "Bash", json!({ "command": command }));
+    assert!(shell("cp new.json D:/dev/claude-kit/hooks/hooks.json"));
+    assert!(!shell("cp new.json hooks/hooks.json"), "the file of another project");
+}
+
+#[test]
 fn the_way_back_to_the_committed_text_is_open() {
     let dir = checkout();
     let live = dir.write("kit/hooks/hooks.json", LINES);

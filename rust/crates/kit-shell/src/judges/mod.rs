@@ -7,6 +7,7 @@ pub mod delete_guidance;
 pub mod heredoc;
 pub mod identical_renames;
 pub mod in_place_test_runs;
+pub mod named_file;
 pub mod redirect_operands;
 pub mod search_log;
 pub mod search_outside;

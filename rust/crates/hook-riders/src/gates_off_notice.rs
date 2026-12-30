@@ -1,17 +1,17 @@
 //! PostToolUse, UserPromptSubmit, SessionStart: tells a session that runs hooks where others run none (KIT-T2412,
-//! KIT-T2414, KIT-T2455). Two findings, each said once a day in each session, the first to the maintainer too:
+//! KIT-T2414, KIT-T2455). Two findings, said once a day on the machine, the first to the maintainer too:
 //!
 //! - a live Claude Code process that was prompted and has sent the hook service no event (it loaded the kit while the
 //!   hooks were off, or their module did not load);
 //! - hooks of the kit that Codex's `config.toml` holds switched off.
 //!
-//! Each run marks its own session as served. A process is judged only for a prompt after the first run on the machine.
+//! Each run, those before a tool call too, marks its own session as served. A process is judged only for a prompt after the first run on the machine.
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use hook_core::{Answer, Call, Check, Verdict};
+use hook_core::{Answer, Call, Check, Event, Verdict};
 use kit_base::jspath::{self, Style};
 use kit_base::{excluded_trees, Env};
 use kit_broker::lock::pid_alive;
@@ -26,6 +26,8 @@ const SERVED_DIR: &str = "claude-kit-served";
 /// A mark is dropped after this long; a session still running makes it again at its next event.
 const MARK_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const TOLD_AGAIN_MS: i64 = 24 * 60 * 60 * 1000;
+/// One record for all sessions: a new session does not say again what another said today (KIT-D247).
+const SAID_ON_THIS_MACHINE: &str = "gates-off";
 const WATCH_STAMP: &str = "watch-since";
 const CODEX_HOOK_KEY: &str = "[hooks.state.\"claude-kit@";
 
@@ -45,7 +47,8 @@ fn is_id(session: &str) -> bool {
     !session.is_empty() && session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Marks `session` as heard from and gives the time of the first mark on this machine.
+/// Marks `session` as heard from now (kit-q's `unserved` takes an old mark for none) and gives the time of the first mark on
+/// this machine.
 fn mark_served(dir: &str, session: &str, now_ms: i64) -> Option<i64> {
     fs::create_dir_all(dir).ok()?;
     let stamp = join(&[dir, WATCH_STAMP]);
@@ -55,16 +58,16 @@ fn mark_served(dir: &str, session: &str, now_ms: i64) -> Option<i64> {
     }
     if is_id(session) {
         let mark = join(&[dir, session]);
+        let at = UNIX_EPOCH + Duration::from_millis(u64::try_from(now_ms).ok()?);
         if !Path::new(&mark).exists() {
-            drop_old_marks(dir);
-            fs::write(mark, "").ok()?;
+            drop_old_marks(dir, at);
         }
+        File::options().write(true).create(true).truncate(false).open(mark).and_then(|open| open.set_modified(at)).ok()?;
     }
     Some(since.unwrap_or(now_ms))
 }
 
-fn drop_old_marks(dir: &str) {
-    let now = SystemTime::now();
+fn drop_old_marks(dir: &str, now: SystemTime) {
     let is_old = |entry: &fs::DirEntry| {
         let written = entry.metadata().and_then(|data| data.modified());
         entry.file_name() != WATCH_STAMP && written.is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > MARK_KEPT))
@@ -75,20 +78,24 @@ fn drop_old_marks(dir: &str) {
     }
 }
 
-fn ungated_line(record: &Value) -> String {
-    let text = |key: &str| record[key].as_str().unwrap_or("");
+/// `"<name>" (<folder>)` of each window.
+fn windows(silent: &[Value]) -> String {
+    let text = |record: &Value, key: &str| record[key].as_str().unwrap_or("").to_string();
+    silent.iter().map(|record| format!("\"{}\" ({})", text(record, "name"), text(record, "cwd"))).collect::<Vec<_>>().join(", ")
+}
+
+fn agent_text(silent: &[Value]) -> String {
     format!(
-        "KIT GATES OFF in another session: the Claude Code process {} \"{}\" in {} was prompted and has sent the hook service no event, so no kit hook runs there. Tell the maintainer: exit it and run `claude --resume`. Do not stop it yourself.",
-        record["pid"], text("name"), text("cwd"),
+        "The kit's checks run in THIS session. They do not run in these other windows, which never sent the hook service an event: {}. Only a restart there loads them: exit, then `claude --resume`. The maintainer is shown this too: do not repeat it, and do not stop those programs yourself.",
+        windows(silent)
     )
 }
 
-/// The same for the maintainer, who may never see what the agent was told.
-fn user_line(record: &Value) -> String {
-    let text = |key: &str| record[key].as_str().unwrap_or("");
+/// What the maintainer is shown, who may never see what the agent was told.
+fn user_text(silent: &[Value]) -> String {
     format!(
-        "KIT GATES OFF in the session \"{}\" ({}): none of its tool calls, commits or replies is checked. In its window: exit, then run `claude --resume`.",
-        text("name"), text("cwd"),
+        "Kit checks are ON in this session. They are off in other windows that are still open: {}. To switch them on there: exit that window, then run `claude --resume`.",
+        windows(silent)
     )
 }
 
@@ -139,7 +146,7 @@ fn codex_off(env: &Env) -> Option<String> {
     let off = switched_off(&config);
     (!off.is_empty()).then(|| {
         format!(
-            "KIT GATES OFF IN CODEX: config.toml holds these kit hooks switched off: {}. Codex runs none of them: no standing rules, no record of a ruling, no check of a tool call, as each name covers. Tell the maintainer: `/hooks` in Codex switches them on. Do not edit the file yourself.",
+            "Codex, not this session: its config.toml holds these kit hooks switched off: {}. Codex runs none of them: no standing rules, no record of a ruling, no check of a tool call, as each name covers. Tell the maintainer: `/hooks` in Codex switches them on. Do not edit the file yourself.",
             off.join(", ")
         )
     })
@@ -158,19 +165,18 @@ impl Check for GatesOffNotice {
         let session = call.payload.session_id();
         let dir = join(&[&home_of(&call.env, "CLAUDE_HOME", ".claude"), SERVED_DIR]);
         let since = mark_served(&dir, session, call.clock.now_ms);
-        // A subagent's text would not reach the maintainer's session.
-        if !call.agent().is_empty() {
+        // Before a call only the mark is made. A subagent's text would not reach the maintainer's session.
+        if call.event() == Event::PreToolUse || !call.agent().is_empty() {
             return Ok(Answer::pass());
         }
         let silent = since.map(|since| ungated(call, &dir, since)).unwrap_or_default();
-        let mut lines: Vec<String> = silent.iter().map(ungated_line).collect();
-        lines.extend(codex_off(&call.env));
-        let text = lines.join("\n");
+        let others = (!silent.is_empty()).then(|| agent_text(&silent));
+        let text = others.into_iter().chain(codex_off(&call.env)).collect::<Vec<_>>().join("\n");
         let finding = format!("{text}\n{}", call.clock.now_ms / TOLD_AGAIN_MS);
-        if text.is_empty() || !first_sighting(&format!("gates-off-{session}"), &finding, &call.env) {
+        if text.is_empty() || !first_sighting(SAID_ON_THIS_MACHINE, &finding, &call.env) {
             return Ok(Answer::pass());
         }
         let answer = Answer::pass().context(text);
-        Ok(if silent.is_empty() { answer } else { answer.tell_user(silent.iter().map(user_line).collect::<Vec<_>>().join("\n")) })
+        Ok(if silent.is_empty() { answer } else { answer.tell_user(user_text(&silent)) })
     }
 }

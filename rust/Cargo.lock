@@ -876,6 +876,7 @@ version = "0.1.0"
 dependencies = [
  "hook-core",
  "kit-base",
+ "kit-shell",
  "serde_json",
 ]
 

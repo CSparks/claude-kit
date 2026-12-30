@@ -54,9 +54,10 @@ fn a_prompted_process_that_sent_nothing_is_named_once() {
     process(&temp, "gone", u32::MAX - 1, 1);
     assert_eq!(told(&temp, "served", 2), "", "its event may still be on its way");
     let said = told(&temp, "served", 4);
-    assert!(said.contains("KIT GATES OFF in another session") && said.contains("\"silent\""), "{said}");
-    assert!(["heard", "gone", "old-prompt"].iter().all(|other| !said.contains(other)), "{said}");
-    assert_eq!(told(&temp, "served", 5), "", "once a session");
+    assert!(said.starts_with("The kit's checks run in THIS session.") && said.contains("\"silent\""), "{said}");
+    assert!(["\"heard\"", "\"gone\"", "\"old-prompt\""].iter().all(|other| !said.contains(other)), "{said}");
+    assert_eq!(told(&temp, "served", 5), "", "once");
+    assert_eq!(told(&temp, "started-later", 5), "", "once on the machine, not in each new session");
     assert_eq!(told(&temp, "silent", 6), "", "an event of its own clears it");
     assert_eq!(told(&temp, "another", 7), "");
 }
@@ -67,9 +68,25 @@ fn the_maintainer_is_told_too_and_again_the_next_day() {
     assert_eq!(answer(&temp, "served", 0).user_message, None);
     process(&temp, "silent", std::process::id(), 1);
     let said = answer(&temp, "served", 4).user_message.unwrap_or_default();
-    assert!(said.contains("KIT GATES OFF in the session \"silent\"") && said.contains("claude --resume"), "{said}");
+    assert!(said.starts_with("Kit checks are ON in this session.") && said.contains("\"silent\"") && said.contains("claude --resume"), "{said}");
+    assert!(!said.contains("GATES OFF"), "a window whose checks run does not open with that: {said}");
     assert_eq!(answer(&temp, "served", 5).user_message, None);
+    assert_eq!(answer(&temp, "started-later", 5).user_message, None);
     assert!(answer(&temp, "served", 4 + DAY_MINUTES).user_message.is_some(), "it still runs no hook");
+}
+
+/// A session that loses the module sends nothing more, and its mark is left to grow old.
+#[test]
+fn the_mark_of_a_session_is_as_old_as_its_last_event() {
+    let temp = TempDir::new("gates-off");
+    let marked = || std::fs::metadata(temp.path("claude/claude-kit-served/served")).unwrap().modified().unwrap();
+    assert_eq!(told(&temp, "served", 0), "");
+    let first = marked();
+    assert_eq!(told(&temp, "served", 30), "");
+    assert_eq!(marked().duration_since(first).unwrap().as_secs(), 30 * 60);
+    for tool in ["Bash", "PowerShell", "Edit"] {
+        assert!(wiring::hooks_for(Event::PreToolUse, tool).iter().any(|wired| wired.hook == NAME), "before {tool} too: a long call sends nothing");
+    }
 }
 
 #[test]
