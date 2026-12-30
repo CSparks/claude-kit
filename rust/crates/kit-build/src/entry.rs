@@ -1,7 +1,8 @@
 //! `kit-build [--kit <root>] [--node <program>] cargo <args...>`: carries out one cargo call and answers with its exit code.
 //!
 //! A call that compiles nothing, or one made by a build that already holds cores, runs untouched. A compiling call this
-//! program does not carry out goes to the Node runner, with the reason in the build log.
+//! program does not carry out goes to the Node runner, with the reason in the build log. With `--shim` in front, as the cargo
+//! shim calls it, a compiling call of a project whose builds the budget file does not give this program goes there too.
 //!
 //! `kit-build log [<project>] [--since 2h] [--failed]` reads that log back; `builds --log` hands over to it.
 
@@ -9,6 +10,7 @@ use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
+use kit_broker::build_budget::{budget_config_path, project_switch};
 use kit_broker::builds::build_run::find_real;
 use kit_broker::builds::shim_path;
 use kit_broker::slots::command_text::command_text;
@@ -69,15 +71,25 @@ fn run_untouched(real: &str, args: &[String], env: &Env) -> i32 {
 /// Gives the call to the Node runner and logs why; `sub` is the subcommand of cargo it names.
 pub fn hand_over(kit: &Kit, args: &[String], sub: &str, cwd: &str, env: &Env, why: &str) -> i32 {
     log::handed_over(env, cwd, &command_text(args, sub), why);
-    if kit.root.is_empty() || kit.node.is_empty() {
-        eprintln!("{}", not_built(&format!("{why}, and the kit's other build runner was not found")));
-        return EXIT_NOT_STARTED;
-    }
     let mut env = env.clone();
     env.set(RUNNER_ENV, "node");
+    run_in_node(kit, args, &env, why)
+}
+
+fn run_in_node(kit: &Kit, args: &[String], env: &Env, why: &str) -> i32 {
+    if kit.root.is_empty() || kit.node.is_empty() {
+        eprintln!("{}", not_built(&format!("{why}, and that runner or node was not found")));
+        return EXIT_NOT_STARTED;
+    }
     let call = [[runner_of(&kit.root), "cargo".to_string()].as_slice(), args].concat();
-    let Some(mut child) = start(&kit.node, &call, &env, None, Output::Inherit) else { return EXIT_NOT_STARTED };
+    let Some(mut child) = start(&kit.node, &call, env, None, Output::Inherit) else { return EXIT_NOT_STARTED };
     child.wait().map_or(EXIT_NOT_STARTED, exit_code)
+}
+
+/// Whether builds in `cwd` are this program's: the variable says so, else the budget file for the project.
+fn is_chosen(cwd: &str, env: &Env) -> bool {
+    let named = env.non_empty(RUNNER_ENV).map(str::to_string);
+    named.or_else(|| project_switch(&budget_config_path(env), "runner", cwd)).as_deref() == Some("rust")
 }
 
 /// Why the Node runner carries this call out.
@@ -93,6 +105,10 @@ pub fn main(mut args: Vec<String>) -> i32 {
     while args.len() > 1 && (args[0] == "--kit" || args[0] == "--node") {
         let value = args.remove(1);
         if args.remove(0) == "--kit" { kit.root = value } else { kit.node = value }
+    }
+    let by_shim = args.first().is_some_and(|word| word == "--shim");
+    if by_shim {
+        args.remove(0);
     }
     let env = Env::from_process();
     if args.first().is_some_and(|word| word == "log") {
@@ -125,6 +141,9 @@ pub fn main(mut args: Vec<String>) -> i32 {
     let judged = judge(args, &cwd);
     if env.non_empty(HELD_ENV).is_some() && judged.sub != "clean" {
         return run_untouched(&real, args, &env);
+    }
+    if by_shim && (judged.compiles || judged.sub == "clean") && !is_chosen(&cwd, &env) {
+        return run_in_node(&kit, args, &env, "this project's builds go to the kit's other build runner");
     }
     if let Some(why) = not_ours(&judged) {
         return hand_over(&kit, args, &judged.named,&cwd, &env, &why);
