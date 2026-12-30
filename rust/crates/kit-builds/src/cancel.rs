@@ -1,27 +1,20 @@
 //! `builds --cancel <run id>` ends a queued or running run of the caller's own session. It leaves a note beside the run's
-//! record; the process that carries the run out reads it and ends the command as its time limit does.
+//! record (`run_end` of kit-broker); the process that carries the run out reads it and ends the command as its time limit
+//! does. A run whose command is at a step that nothing may cut off is waited for, and the answer says how it ended.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use kit_broker::builds::run_end;
 use kit_store::command::{Answer, Call, MISUSED};
 
-use crate::describe::{describe, missing};
+use crate::describe::{describe, missing, CANCELLED};
 use crate::record::{locate, path_of, wait, Record};
 use crate::run::MISSING;
 use crate::writer::{named, session_of};
 
 const END_WAIT: Duration = Duration::from_secs(30);
+const ASK_EVERY: Duration = Duration::from_millis(250);
 const FLAG: &str = "--cancel";
-
-pub fn note_of(record_path: &str) -> String {
-    format!("{record_path}.cancel")
-}
-
-/// The writer that asked for the run at `record_path` to end.
-pub fn cancelled_by(record_path: &str) -> Option<String> {
-    let note = std::fs::read_to_string(note_of(record_path)).ok()?;
-    Some(note.trim().to_string()).filter(|writer| !writer.is_empty())
-}
 
 fn refusal(record: &Record, writer: &str) -> Option<String> {
     let id = record.text("id");
@@ -41,16 +34,35 @@ fn cancel(call: &Call, id: &str) -> Result<Record, String> {
     if let Some(why) = refusal(&record, &writer) {
         return Err(format!("builds {FLAG}: {why}."));
     }
-    let path = path_of(record.text("root"), id);
-    std::fs::write(note_of(&path), writer).map_err(|why| format!("builds {FLAG}: the note for run {id} could not be written: {why}"))?;
-    Ok(wait(record.text("root"), id, END_WAIT).unwrap_or(record))
+    let (root, began) = (record.text("root").to_string(), Instant::now());
+    let mut last = record;
+    loop {
+        let left = END_WAIT.saturating_sub(began.elapsed());
+        let will_end = run_end::ask_to_end(&path_of(&root, id), &writer).map_err(|why| format!("builds {FLAG}: the note for run {id} could not be written: {why}"))?;
+        last = wait(&root, id, if will_end { left } else { ASK_EVERY.min(left) }).unwrap_or(last);
+        if will_end || !last.is_running() || left.is_zero() {
+            return Ok(last);
+        }
+    }
+}
+
+/// What came of asking the run to end, and the exit code that says so.
+fn outcome(record: &Record) -> (String, i32) {
+    let id = record.text("id");
+    if record.is_running() {
+        (format!("run {id} is NOT cancelled yet: its command has not ended, or is at a step that nothing may cut off (a publish that moves `current`).\n"), MISUSED)
+    } else if record.text("status") == CANCELLED {
+        (String::new(), 0)
+    } else {
+        (format!("run {id} was NOT cancelled: it came to its own end first.\n"), MISSING)
+    }
 }
 
 pub fn answer(call: &Call, id: &str) -> Answer {
     match cancel(call, id) {
         Ok(record) => {
-            let text = describe(&record, crate::now_ms());
-            Answer { stdout: format!("{text}\n"), stderr: String::new(), code: if record.is_running() { MISUSED } else { 0 } }
+            let (came_of_it, code) = outcome(&record);
+            Answer { stdout: format!("{came_of_it}{}\n", describe(&record, crate::now_ms())), stderr: String::new(), code }
         }
         Err(why) => Answer { stdout: String::new(), stderr: format!("{why}\n"), code: MISSING },
     }

@@ -1,14 +1,16 @@
 //! The command line: what was asked, whether it may run, and what it prints.
 
 use kit_base::jspath::realpath;
+use kit_base::published_link::current_sha;
 use kit_base::runtime_path::runtime_root;
+use kit_broker::builds::run_end;
 use kit_store::command::{Answer, Call, FAILED};
 
-use crate::back::{go_back, lead_to};
+use crate::back::{lead_to, way_back};
 use crate::children::git;
 use crate::places::{current, join};
 use crate::prune::Pruning;
-use crate::seal::Sealing;
+use crate::seal::{Sealing, UNCHANGED};
 use crate::{drift, followup, holders, lock, service};
 
 /// How every line for the reader begins, the ones of scripts/runtime-publish.mjs too.
@@ -39,8 +41,10 @@ impl<'a> Asked<'a> {
     fn tell_service(&self, out: &mut Answer) {
         let own = self.call.resolve(&runtime_root(&self.call.env));
         if self.runtime == own || realpath(&self.runtime).is_some_and(|real| Some(real) == realpath(&own)) {
-            self.call.tell(out);
-            report(service::tell(&current(&self.runtime), &self.call.cwd, &self.call.env), out);
+            // The service outlives this run and has no part in its end.
+            let mut env = self.call.env.clone();
+            env.remove(run_end::NOTE_ENV);
+            report(service::tell(&current(&self.runtime), &self.call.cwd, &env), out);
         }
     }
 
@@ -62,24 +66,38 @@ impl<'a> Asked<'a> {
         let sealed = Sealing { repo: &repo, runtime, commit: &commit, sha: &sha, env: &call.env, build: &build }.seal(&mut notes);
         note(out, &notes);
         sealed?;
-        lead_to(runtime, &sha)?;
+        run_end::still_wanted(&call.env).map_err(unwanted)?;
         let keep = value(call, "--keep").and_then(|keep| keep.parse().ok()).filter(|keep| *keep > 0).unwrap_or(DEFAULT_KEEP);
-        note(out, &Pruning { runtime, keep, grace_ms: GRACE_MS, now_ms: call.now_ms, env: &call.env, running: &holders::running }.prune());
-        drop(held);
+        note(out, &Pruning { runtime, next: &sha, keep, grace_ms: GRACE_MS, now_ms: call.now_ms, env: &call.env, running: &holders::running }.prune());
         let leads = current(runtime);
-        out.stdout += &format!("runtime: {sha} -> {leads}\nrun kit scripts from {leads}/scripts/ (q.mjs, t.mjs, cap.mjs)\n");
-        self.tell_service(out);
-        Ok(())
+        self.go_live(held, &sha, &format!("runtime: {sha} -> {leads}\nrun kit scripts from {leads}/scripts/ (q.mjs, t.mjs, cap.mjs)\n"), out)
     }
 
     fn back(&self, out: &mut Answer) -> Result<(), String> {
         let held = lock::take(&self.runtime, self.call)?;
-        let sha = go_back(&self.runtime)?;
+        let sha = way_back(&self.runtime, &self.repo()?)?;
+        self.go_live(held, &sha, &format!("runtime: back to {sha} -> {}\n", current(&self.runtime)), out)
+    }
+
+    /// Moves `current` to the copy `sha`, unless this run was asked to end first, and has the service follow. Nobody ends the
+    /// run between the two.
+    fn go_live(&self, held: lock::Held, sha: &str, said: &str, out: &mut Answer) -> Result<(), String> {
+        let _committed = run_end::commit(&self.call.env).map_err(unwanted)?;
+        lead_to(&self.runtime, sha)?;
         drop(held);
-        out.stdout += &format!("runtime: back to {sha} -> {}\n", current(&self.runtime));
+        out.stdout += said;
+        self.call.tell(out);
         self.tell_service(out);
+        match current_sha(&self.runtime) {
+            leads if leads == sha => out.stdout += &format!("LIVE: `current` leads to {sha}\n"),
+            _ => return Err(format!("`current` was moved to {sha} and another program moved it since")),
+        }
         Ok(())
     }
+}
+
+fn unwanted(why: String) -> String {
+    format!("{UNCHANGED}: {why}")
 }
 
 fn is_named(call: &Call, flag: &str) -> bool {
@@ -136,6 +154,8 @@ pub fn run(call: &Call) -> Option<Answer> {
     let done = if goes_back { asked.back(&mut out) } else { asked.publish(&mut out) };
     if let Err(why) = done {
         refuse(&mut out, &why);
+        let leads = current_sha(&asked.runtime);
+        out.stderr += &format!("NOT LIVE: `current` leads to {}\n", if leads.is_empty() { "no copy" } else { &leads });
     }
     Some(out)
 }

@@ -213,6 +213,33 @@ fn a_module_of_the_same_name_is_no_use_of_the_function() {
     assert!(game.edit("pub fn roll()", "pub fn turn()").is_some());
 }
 
+/// KIT-T2625.
+#[test]
+fn a_path_into_another_crate_is_no_use_and_one_into_this_crate_is() {
+    let game = Crate::new();
+    game.temp.write("repo/Cargo.toml", "[package]\nname = \"game\"\n[dependencies]\nkit-base.workspace = true\n");
+    game.temp.write("repo/src/ball.rs", "fn decoded(text: &str) -> u32 {\n    1\n}\npub fn open() -> u32 {\n    decoded(\"\")\n}\n");
+    let away = "pub fn open() -> u32 {\n    kit_base::percent::decoded(\"\").map(::kit_base::percent::decoded)\n}\n";
+    assert_eq!(rewritten(&game, away), None);
+
+    game.temp.write("repo/src/ball.rs", BALL);
+    let door = |text: &str| game.temp.write("repo/src/door.rs", text);
+    for other in ["use kit_base::ball;\npub fn open() -> u32 {\n    ball::roll()\n}\n", "use kit_base::{ball as dice, x};\npub fn open() -> u32 {\n    dice::roll() + kit_base::roll()\n}\n", "pub fn open() {\n    std::ball::roll()\n}\n"] {
+        door(other);
+        assert_eq!(game.edit("pub fn roll()", "pub fn spin()"), None, "{other}");
+    }
+    let own = [
+        "use crate::ball;\npub fn open() {\n    ball::roll()\n}\n",
+        "pub fn open() {\n    super::ball::roll()\n}\n",
+        "pub fn open() {\n    game::ball::roll()\n}\n",
+        "use kit_base::x;\nmod kit_base;\npub fn open() { kit_base::roll() }\n",
+    ];
+    for text in own {
+        door(text);
+        assert!(game.edit("pub fn roll()", "pub fn spin()").is_some(), "{text}");
+    }
+}
+
 #[test]
 fn an_item_that_is_still_declared_or_has_moved_passes() {
     let game = Crate::new();

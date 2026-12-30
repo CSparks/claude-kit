@@ -42,16 +42,13 @@ pub fn current(runtime: &str) -> String {
     join(&[runtime, CURRENT])
 }
 
-/// The sha of the copy `current` leads to, "" when it leads nowhere.
-pub fn current_sha(runtime: &str) -> String {
-    jspath::realpath(&current(runtime)).map_or_else(String::new, |copy| jspath::basename(Style::native(), &copy).to_string())
-}
-
 /// The sha `current` left at its last move, "" when none is recorded.
 pub fn previous(runtime: &str) -> String {
     fs::read_to_string(join(&[runtime, PREVIOUS])).map_or_else(|_| String::new(), |sha| sha.trim().to_string())
 }
 
+/// Records `sha` as the copy `current` left; "" records that there is none.
 pub fn record_previous(runtime: &str, sha: &str) -> std::io::Result<()> {
-    kit_base::whole_write::write(join(&[runtime, PREVIOUS]), format!("{sha}\n"))
+    let file = join(&[runtime, PREVIOUS]);
+    if sha.is_empty() { fs::remove_file(file) } else { kit_base::whole_write::write(file, format!("{sha}\n")) }
 }

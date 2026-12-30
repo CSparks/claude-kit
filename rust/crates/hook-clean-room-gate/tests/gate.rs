@@ -118,26 +118,28 @@ fn another_spelling_of_a_closed_file_is_closed_too() {
 }
 
 #[test]
-fn an_address_of_a_file_is_judged_as_its_path() {
+fn an_address_of_a_file_is_refused_unread_where_the_project_has_a_list() {
     let project = Project::tagged();
     let root = project.temp.path("repo").replace('\\', "/");
     let below = root.trim_start_matches('/');
     for command in [
         format!("curl file:///{below}/vendor/closed/voice.cpp"),
-        format!("curl FILE://localhost/{below}/vendor/closed/voice.cpp"),
-        format!("curl file:/{below}/vendor/closed/voice.cpp"),
+        format!("curl FILE://localhost/{below}/src/open.cpp"),
         format!("curl --url=file:///{below}/%76endor/closed%2Fvoice.cpp"),
-        format!("curl file:///{below}/src/open.cpp%"),
-        format!("curl file:///{below}/{{vendor}}/closed/voice.cpp"),
-        "curl file://other/share/open.cpp".to_string(),
-        "curl file://$PWD/vendor/closed/voice.cpp".to_string(),
+        format!("curl \"file:///{below}/src/open.cpp\""),
+        format!("curl file:///{}/vendor/closed/voice.cpp", below.replacen(':', "%7C", 1)),
+        "cat file:/../vendor/closed/voice.cpp".to_string(),
+        "cat 'File:/../vendor/closed/voice.cpp'".to_string(),
         "curl ftp://example.org/a/b".to_string(),
     ] {
         assert!(project.shell(&command), "{command}");
     }
-    for command in [format!("curl file:///{below}/src/open.cpp"), "curl https://example.org/vendor/closed/voice.cpp".into(), "git clone ssh://git@example.org/a/b".into(), "echo file: x".into()] {
-        assert!(!project.shell(&command), "{command}");
+    for command in ["curl https://example.org/vendor/closed/voice.cpp", "git clone ssh://git@example.org/a/b", "echo profile: x", "grep -c file src/open.cpp"] {
+        assert!(!project.shell(command), "{command}");
     }
+    project.temp.write("repo/.ai/config.yml", "ids:\n  key: \"T\"\n");
+    assert!(!project.shell("echo file: x") && project.shell(&format!("curl file:///{below}/src/open.cpp")), "without a list no word is refused for its form");
+    project.temp.write("repo/.ai/config.yml", "closed_paths:\n  - vendor/closed\n");
     if let Some((drive, path)) = root.split_once(":/").filter(|_| cfg!(windows)) {
         let far = format!("cat {drive}://{path}/vendor/closed/voice.cpp");
         assert!(project.shell(&far) && !project.shell(&format!("cat {drive}://{path}/src/open.cpp")), "{far}");

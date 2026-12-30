@@ -64,7 +64,9 @@ fn a_copy_something_runs_from_stays() {
     }
     assert_eq!(prune(&place), "");
     let stay: Vec<bool> = old.iter().map(|sha| holds(&place, sha)).collect();
-    assert_eq!(stay, [true, false, true, true, true, false, false], "{left} is the copy that was left, which goes with --keep 1");
+    assert_eq!(stay, [true, false, true, true, true, false, true], "`current` led to {left} until this publish ended");
+    assert_eq!(prune(&place), "");
+    assert!(!holds(&place, left), "the copy that was left goes with --keep 1");
     drop((by_line, by_link));
     place.env.set("CLAUDE_KIT_REGISTRY", &place.dir.path("none.json"));
     fs::remove_dir_all(place.dir.path(&format!("runtime/{marked}/.in-use"))).unwrap();
@@ -89,8 +91,10 @@ fn a_broker_that_names_no_copy_holds_the_one_current_when_it_started() {
     let lock = json!({ "pid": std::process::id(), "host": hostname(), "ts": kit_base::iso_time::iso_string(started) });
     place.dir.write("proj/target/broker/broker.lock", &lock.to_string());
     place.dir.write("registry.json", &json!({ "projects": { "proj": place.dir.path("proj") } }).to_string());
-    assert_eq!(prune(&place), "");
-    assert_eq!(old.iter().map(|sha| holds(&place, sha)).collect::<Vec<_>>(), [false, false, true]);
+    for _ in ["while `current` leads there", "after"] {
+        assert_eq!(prune(&place), "");
+        assert_eq!(old.iter().map(|sha| holds(&place, sha)).collect::<Vec<_>>(), [false, false, true]);
+    }
 }
 
 #[test]
@@ -107,6 +111,7 @@ fn doubt_about_who_runs_from_a_copy_keeps_them_all() {
 fn nothing_is_deleted_through_a_link_and_what_is_no_copy_is_left_alone() {
     let place = Place::new("prune-links");
     let [old] = &place.old_copies(1)[..] else { panic!() };
+    place.published();
     for folder in ["far/unit", "modules/dep", "runtime/.staging-abc1234-7", "runtime/writer-notes"] {
         place.dir.write(&format!("{folder}/kept"), "x");
         age(&place.dir.path(folder), VERY_OLD_DAYS);
@@ -132,6 +137,7 @@ fn nothing_is_deleted_through_a_link_and_what_is_no_copy_is_left_alone() {
 fn a_copy_with_an_open_file_stays_whole() {
     let place = Place::new("prune-open");
     let [old] = &place.old_copies(1)[..] else { panic!() };
+    place.published();
     let before = names(&place.copy(old));
     let open = fs::File::open(place.dir.path(&format!("runtime/{old}/turns/0.txt"))).unwrap();
     let said = prune(&place);

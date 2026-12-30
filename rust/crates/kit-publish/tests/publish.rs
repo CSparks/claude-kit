@@ -27,7 +27,7 @@ fn a_copy_is_the_committed_tree_and_not_what_is_being_written() {
     let answer = place.publish(&[]);
     assert_eq!((answer.code, answer.stderr.as_str()), (0, ""));
     let current = kit_base::jspath::join(kit_base::jspath::Style::native(), &[&place.runtime(), "current"]);
-    assert_eq!(answer.stdout, format!("runtime: {sha} -> {current}\nrun kit scripts from {current}/scripts/ (q.mjs, t.mjs, cap.mjs)\n"));
+    assert_eq!(answer.stdout, format!("runtime: {sha} -> {current}\nrun kit scripts from {current}/scripts/ (q.mjs, t.mjs, cap.mjs)\nLIVE: `current` leads to {sha}\n"));
     let held = |file: &str| fs::read_to_string(place.dir.path(&format!("runtime/current/{file}"))).unwrap_or_default().replace("\r\n", "\n");
     assert_eq!((held("scripts/lib.txt"), held("scripts/new.txt")), ("one\n".to_string(), String::new()));
     assert_eq!((held("node_modules/dep/file"), held("server/node_modules/dep/file")), ("own".to_string(), "server's".to_string()));
@@ -58,7 +58,7 @@ fn nothing_runs_outside_its_npm_script() {
 #[test]
 fn a_step_back_returns_to_the_copy_that_was_left_and_the_next_comes_forward() {
     let place = Place::new("publish-back");
-    let none = "no earlier published copy to go back to (none recorded); `current` is unchanged\n";
+    let none = "no earlier published copy to go back to (none recorded); `current` is unchanged\nNOT LIVE: `current` leads to no copy\n";
     assert_eq!(place.back().stderr, format!("runtime-publish: {none}"));
     let first = place.published();
     assert_eq!((place.back().code, place.current()), (1, first.clone()));
@@ -67,6 +67,7 @@ fn a_step_back_returns_to_the_copy_that_was_left_and_the_next_comes_forward() {
     for (to, left) in [(&first, &second), (&second, &first)] {
         let answer = place.back();
         assert!(answer.code == 0 && answer.stdout.starts_with(&format!("runtime: back to {to} -> ")), "{answer:?}");
+        assert!(answer.stdout.ends_with(&format!("\nLIVE: `current` leads to {to}\n")), "{answer:?}");
         assert_eq!((&place.current(), place.previous()), (to, format!("{left}\n")));
     }
     assert_eq!(place.publish(&[]).code, 0);
@@ -104,7 +105,7 @@ fn a_copy_holds_the_programs_its_own_commit_names_or_is_not_published() {
     with_program(&place, &json!({ "tiny": ["tiny", "beta"] }));
     let short = place.commit();
     let answer = place.publish(&[]);
-    assert_eq!(answer.stderr, format!("runtime-publish: not published, `current` is unchanged: the build left out beta{EXE}\n"));
+    assert_eq!(answer.stderr, format!("runtime-publish: not published, `current` is unchanged: the build left out beta{EXE}\nNOT LIVE: `current` leads to {whole}\n"));
     place.write("rust/tiny/src/main.rs", "fn main() { no such thing }\n");
     let broken = place.commit();
     let answer = place.publish(&[]);
@@ -152,11 +153,11 @@ fn text_that_sessions_would_not_get_refuses_a_publish_until_the_version_moves() 
     place.commit();
     place.write(".claude-plugin/plugin.json", "{\"version\":\"9.9.9\"}");
     let drift = "refusing to publish; `current` is unchanged.\n  - 1 agent/skill/command/hook file(s) changed since the plugin cache was copied, under plugin version 1.0.0, so sessions would keep the old text: agents/worker.md. Bump the version in both .claude-plugin/plugin.json and .codex-plugin/plugin.json, commit, then publish.\n";
-    assert_eq!(place.publish(&[]).stderr, format!("runtime-publish: {drift}"), "an uncommitted version counts for nothing");
+    assert_eq!(place.publish(&[]).stderr, format!("runtime-publish: {drift}NOT LIVE: `current` leads to {published}\n"), "an uncommitted version counts for nothing");
 
     manifests("1.0.1", "1.0.0");
     place.commit();
-    assert!(place.publish(&[]).stderr.ends_with("  - .claude-plugin/plugin.json is 1.0.1 and .codex-plugin/plugin.json is 1.0.0: bump both to the same version.\n"));
+    assert!(place.publish(&[]).stderr.contains("  - .claude-plugin/plugin.json is 1.0.1 and .codex-plugin/plugin.json is 1.0.0: bump both to the same version.\n"));
     assert_eq!(place.current(), published);
 
     manifests("1.0.0", "1.0.0");

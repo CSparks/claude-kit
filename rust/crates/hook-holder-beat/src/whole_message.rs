@@ -3,11 +3,12 @@
 //! landed. Its first edit lands only when no build compiles any of its files, and the crates the message edits are marked
 //! as on their way until its last edit is answered, so a build that asks meanwhile waits for all of them (KIT-T2592).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use hook_core::CheckError;
 use kit_base::gate_dry_flag::is_gate_dry_run;
+use kit_base::jspath::{dirname, Style};
 use kit_base::local_path::LocalPath;
 use kit_broker::build_globs::is_build_input;
 use kit_broker::slots::admitted_edit::{mark_tree, message_mark, unmark_call};
@@ -99,7 +100,9 @@ impl<'a> Edit<'a> {
         if sources.len() < 2 {
             return Ok(());
         }
-        let roots: HashSet<String> = sources.iter().filter_map(|file| removed_in_use::crate_root(file)).collect();
+        // Files of one folder are of one crate.
+        let one_of_each: HashMap<String, &String> = sources.iter().map(|file| (dirname(Style::native(), file), file)).collect();
+        let roots: HashSet<String> = one_of_each.into_values().filter_map(|file| removed_in_use::crate_root(file)).collect();
         for root in roots {
             mark_tree(&Tree { root, recursive: true }, writer, &message_mark(&message.message), self.now, self.place())?;
         }

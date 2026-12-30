@@ -8,6 +8,9 @@
 //! ```
 //!
 //! The first two refuse outside `npm run publish:runtime` and `npm run publish:back`. The working tree is never published.
+//! `current` moves last, and only when the run they belong to was not asked to end before (`run_end` of kit-broker). Their
+//! last line says where `current` then leads: `LIVE` when that is what was asked for, else `NOT LIVE`.
+//! `rust/faulty-copies.json` of the checkout names the copies `--back` refuses.
 //!
 //! The runtime folder holds one sealed copy per `<sha>` (the tree of the commit and its programs in `bin/`), the link
 //! `current`, `previous` (the sha `current` left), `cache` (linked into each copy as `.cache`), `cargo-target` (the build
@@ -19,6 +22,7 @@ mod back;
 mod children;
 mod drift;
 mod export;
+mod faulty;
 mod followup;
 mod holders;
 mod lock;

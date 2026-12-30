@@ -14,16 +14,17 @@ use kit_base::tree_stop::{in_own_group, StoppedTree};
 use kit_base::{exec, process_table, Env};
 use kit_broker::builds::build_run::shim_dir;
 use kit_broker::builds::detached_run::runs_dir;
+use kit_broker::builds::run_end;
 use kit_broker::finished_log::{record_finished, Finished};
 use kit_broker::slots::build_slot_store::HALF_WRITTEN_MS;
 use kit_broker::slots::iso_time::iso_string;
 use kit_store::writer_env::WRITER_ENV;
 use regex::Regex;
 
-use crate::cancel::cancelled_by;
 use crate::describe::{CANCELLED, QUEUED_TIMEOUT, TIMEOUT};
 use crate::folders::{built_folders, Queue};
 use crate::limit::{note_waiting, waiting_since, Clock};
+use crate::live::Live;
 use crate::record::{join, waiting_dir, Record};
 use crate::usage::WINDOW_END_ENV;
 use crate::{rebuilt, shell, stale_link};
@@ -38,6 +39,10 @@ const EXIT_CANCELLED: i64 = 130;
 const LOOK_EVERY: Duration = Duration::from_millis(25);
 const TICK_EVERY: Duration = Duration::from_millis(250);
 const FOLDER_EVERY: Duration = Duration::from_millis(500);
+/// Above what a publish gives the service to follow it.
+const FINISH_WITHIN: Duration = Duration::from_secs(240);
+/// Who asks a run to end that has used its limit up.
+const LIMIT: &str = "its time limit";
 const MS_PER_SECOND: i64 = 1000;
 
 fn now_ms() -> i64 {
@@ -63,6 +68,9 @@ struct Worker<'a> {
     shown_wait_s: i64,
     child: Option<Child>,
     stopped: Option<Stopped>,
+    /// Until when a command past its limit may go on, being at a step nothing may cut off.
+    finishes_by: Option<Instant>,
+    live: Option<Live>,
     /// What a stop ended; its build folders stay taken until all of it is gone.
     stopped_tree: Option<StoppedTree>,
 }
@@ -78,6 +86,7 @@ fn environment(record: &Record, path: &str, kit_root: &str, env: &Env) -> Env {
     if !record.text("writer").is_empty() {
         env.set(WRITER_ENV, record.text("writer"));
     }
+    env.set(run_end::NOTE_ENV, &run_end::note_path(path));
     env.set(QUEUED_ENV, &format!("{path}.queued"));
     env.set(WAITING_ENV, &waiting_dir(record));
     env.set(MOST_WAIT_ENV, &record.shown("limitS"));
@@ -111,7 +120,7 @@ impl Worker<'_> {
         self.ticked = Instant::now();
         let is_waiting = waiting_since(&waiting_dir(&self.record)).is_some();
         let is_over = self.clock.tick(now_ms(), is_waiting);
-        self.stopped = cancelled_by(self.path).map(Stopped::By).or(is_over.then_some(Stopped::AtLimit));
+        self.stopped = run_end::asked_by(self.path).map(Stopped::By).or_else(|| (is_over && self.ends_at_limit()).then_some(Stopped::AtLimit));
         if self.stopped.is_some() {
             self.stop_command();
         } else if self.clock.waited_s() != self.shown_wait_s {
@@ -119,6 +128,17 @@ impl Worker<'_> {
             self.record.set("waitedS", self.shown_wait_s);
             self.save();
         }
+    }
+
+    /// Whether a run that has used its limit up ends now. A command at a step nothing may cut off gets time to finish it.
+    fn ends_at_limit(&mut self) -> bool {
+        if run_end::ask_to_end(self.path, LIMIT).unwrap_or(true) {
+            return true;
+        }
+        if self.finishes_by.is_none() {
+            self.say(&format!("[builds] past its limit, at a step that is not cut off: it has {} s to finish\n", FINISH_WITHIN.as_secs()));
+        }
+        Instant::now() >= *self.finishes_by.get_or_insert_with(|| Instant::now() + FINISH_WITHIN)
     }
 
     /// Sleeps `pause`, ticking when it is due; whether the run goes on.
@@ -289,8 +309,14 @@ impl Worker<'_> {
         if let Some(reasons) = rebuilt::harvest(self.text("out")) {
             self.record.set("dirty", reasons);
         }
-        let _ = fs::remove_file(crate::cancel::note_of(self.path));
-        self.save();
+        if let Some(live) = &self.live {
+            let line = live.after(&self.env);
+            self.say(&line);
+        }
+        // The note goes last: a command that outlived its stop finds the note or the end of the run, and takes no step more.
+        if self.record.write(self.path).is_ok() {
+            let _ = fs::remove_file(run_end::note_path(self.path));
+        }
         let named = |text: &str| Some(text.to_string()).filter(|text| !text.is_empty());
         let why = named(self.text("why"));
         let finished = Finished {
@@ -335,6 +361,8 @@ pub fn work(path: &str, kit_root: &str, env: &Env) -> i32 {
         shown_wait_s: 0,
         child: None,
         stopped: None,
+        finishes_by: None,
+        live: Live::before(record.text("command"), &env),
         stopped_tree: None,
         env,
         record,

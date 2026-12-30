@@ -102,6 +102,7 @@ kit-broker/src/builds/ledger.rs 4
 kit-broker/src/builds/live_patch.rs 1
 kit-broker/src/builds/preimage.rs 1
 kit-broker/src/builds/receipt.rs 1
+kit-broker/src/builds/run_end.rs 5
 kit-broker/src/builds/schedule.rs 1
 kit-broker/src/builds/stats.rs 2
 kit-broker/src/builds/storage_config.rs 1
@@ -254,7 +255,7 @@ kit-cap/ 2
 kit-files/ 4
 kit-gates/ 5
 kit-graph/ 2
-kit-publish/ 32
+kit-publish/ 34
 kit-q/ 11
 kit-records/ 1
 kit-t/ 12

@@ -1,19 +1,23 @@
-//! Which published copies go, and how. A copy stays when `current` leads to it or left it last, when it is one of the newest
-//! or young (a session that started inside calls its scripts by path), and when something runs from it.
+//! Which published copies go, and how. It runs before `current` moves, so the copy it is to lead to stays as well as the one it
+//! leads to. A copy also stays when `current` left it last, when it is one of the newest or young (a session that started
+//! inside calls its scripts by path), and when something runs from it.
 
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::guarded_delete::{is_plain_folder, remove_folder_beneath};
+use kit_base::published_link::current_sha;
 use kit_base::Env;
 use regex::Regex;
 
 use crate::holders;
-use crate::places::{copies, current_sha, join, previous, Copy};
+use crate::places::{copies, join, previous, Copy};
 
 pub struct Pruning<'a> {
     pub runtime: &'a str,
+    /// The copy `current` is to lead to.
+    pub next: &'a str,
     /// How many of the newest copies stay whatever else holds. With 1 the copy `current` left may go too.
     pub keep: usize,
     /// How long a copy stays after its folder last changed.
@@ -43,7 +47,7 @@ impl Pruning<'_> {
             }
         };
         let back = if self.keep > 1 { previous(self.runtime) } else { String::new() };
-        let is_old = |copy: &&Copy| copy.changed_ms <= self.now_ms - self.grace_ms && copy.sha != back && !brokers.contains(&copy.sha);
+        let is_old = |copy: &&Copy| copy.changed_ms <= self.now_ms - self.grace_ms && copy.sha != back && copy.sha != self.next && !brokers.contains(&copy.sha);
         for copy in all.iter().skip(self.keep).filter(is_old) {
             // Asked anew for each: a program may start from a copy at any time.
             let Some(lines) = (self.running)() else {

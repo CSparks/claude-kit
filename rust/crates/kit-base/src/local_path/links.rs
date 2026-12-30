@@ -118,6 +118,7 @@ fn look(part: &str) -> io::Result<Found> {
 
 /// An error when a link on the way to `path` is refused or cannot be told.
 pub fn check(path: &str, last: bool) -> io::Result<()> {
+    super::WALKS.set(super::WALKS.get().wrapping_add(1));
     walk(path, last, Style::native(), &look)
 }
 

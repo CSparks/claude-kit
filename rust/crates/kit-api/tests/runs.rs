@@ -1,67 +1,14 @@
 //! `builds --run` on real commands, in a checkout and a build queue of the test's own.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+mod checkout;
+
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use checkout::Checkout;
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_kit");
-const WRITER_ENV: &str = "CLAUDE_KIT_BUILD_WRITER";
-const WRITER: &str = "s1|a1";
 /// Long enough that only its end by another hand explains a sooner one.
 const LONG: &str = "sleep 60; echo late";
-
-struct Checkout(PathBuf);
-
-struct Said {
-    out: String,
-    err: String,
-    code: Option<i32>,
-}
-
-impl Checkout {
-    fn new(name: &str) -> Checkout {
-        let root = std::env::temp_dir().join(format!("kit runs {name} {}", std::process::id()));
-        std::fs::create_dir_all(root.join("sub")).expect("folder");
-        assert!(Command::new("git").args(["init", "-q"]).current_dir(&root).status().expect("git").success());
-        Checkout(root)
-    }
-
-    fn builds_as(&self, writer: &str, args: &[&str]) -> Said {
-        let mut command = Command::new(PROGRAM);
-        command.arg("builds").args(args).current_dir(self.0.join("sub"));
-        for (name, folder) in [("CLAUDE_KIT_BUILD_SLOT_DIR", "slots"), ("CLAUDE_KIT_RUNTIME", "runtime"), ("CLAUDE_KIT_CACHE_DIR", "cache")] {
-            command.env(name, self.0.join(folder));
-        }
-        command.env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_SESSION_ID").env_remove("CARGO_LOG").env(WRITER_ENV, writer);
-        let Output { stdout, stderr, status } = command.output().expect("started");
-        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-        Said { out: text(&stdout), err: text(&stderr), code: status.code() }
-    }
-
-    fn builds(&self, args: &[&str]) -> Said {
-        self.builds_as(WRITER, args)
-    }
-
-    /// The record of the only run.
-    fn record(&self) -> Value {
-        let folder = std::fs::read_dir(self.0.join("target/broker/runs")).expect("runs");
-        let files: Vec<PathBuf> = folder.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|end| end == "json")).collect();
-        let [file] = &files[..] else { panic!("one record expected: {files:?}") };
-        serde_json::from_slice(&std::fs::read(file).expect("read")).expect("a record")
-    }
-
-    fn output(&self, file: &str) -> String {
-        std::fs::read_to_string(self.0.join("sub").join(file)).unwrap_or_default()
-    }
-}
-
-impl Drop for Checkout {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 #[test]
 fn a_run_gives_its_output_and_its_own_exit() {

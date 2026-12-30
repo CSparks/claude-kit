@@ -7,6 +7,7 @@
 pub mod device_name;
 mod links;
 
+use std::cell::Cell;
 use std::fmt;
 use std::fs::{self, DirEntry, File, Metadata};
 use std::io;
@@ -16,6 +17,16 @@ use crate::jspath::{self, Style};
 
 /// `C:`.
 const DRIVE_LENGTH: usize = 2;
+
+thread_local! {
+    static WALKS: Cell<u32> = const { Cell::new(0) };
+}
+
+/// How many paths this thread has walked so far, one for each file call here and in `local_files`: the cost of a check that
+/// no load of the machine changes, for its test.
+pub fn walks() -> u32 {
+    WALKS.get()
+}
 
 /// Win32: only `X:\...` or `X:/...`, so every share, device and object-manager spelling is refused. Posix: an absolute
 /// path that does not start with `//`.

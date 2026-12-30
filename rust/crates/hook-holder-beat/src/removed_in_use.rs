@@ -10,9 +10,10 @@ use kit_base::local_path::LocalPath;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::foreign_paths::Foreign;
 use crate::local_names::without_local;
 
-const MANIFEST: &str = "Cargo.toml";
+pub(crate) const MANIFEST: &str = "Cargo.toml";
 /// Where a crate's own sources are; a folder below the crate with a manifest of its own is another crate.
 const SOURCE_PLACES: &[&str] = &["src", "tests", "examples", "benches", "build.rs"];
 const MOST_PLACES: usize = 12;
@@ -40,10 +41,16 @@ fn declared(text: &str) -> BTreeSet<Item> {
     DECLARATION.captures_iter(text).map(|found| Item { name: found[3].to_string(), public: found.get(1).is_some(), function: found.get(2).is_some() }).collect()
 }
 
-/// Declared, or brought in by a `use`, under this name.
-fn provides(text: &str, name: &str) -> bool {
-    let imported = Regex::new(&format!(r"(?m)^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?use\b[^;]*\b{name}\b")).map(|pattern| pattern.is_match(text));
-    declared(text).iter().any(|item| item.name == name) || imported.unwrap_or(false)
+/// Those of `items` that `text` neither declares nor brings in by a `use`, under their name. An ordinary edit takes nothing
+/// away, and then no more than the declarations of `text` is looked for.
+fn missing_from(text: &str, mut items: Vec<Item>) -> Vec<Item> {
+    let there: BTreeSet<String> = declared(text).into_iter().map(|item| item.name).collect();
+    let imports = |name: &str| {
+        let pattern = Regex::new(&format!(r"(?m)^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?use\b[^;]*\b{name}\b"));
+        text.contains(name) && pattern.is_ok_and(|pattern| pattern.is_match(text))
+    };
+    items.retain(|item| !there.contains(&item.name) && !imports(&item.name));
+    items
 }
 
 /// Whether a `use` takes `name` from outside this crate: every mention in that file is then the other crate's.
@@ -54,13 +61,18 @@ fn from_elsewhere(text: &str, name: &str) -> bool {
 
 /// Whether `text` defines a function or method `name`, at any depth.
 fn defines_fn(text: &str, name: &str) -> bool {
-    Regex::new(&format!(r"\bfn[ \t]+{name}\b")).is_ok_and(|pattern| pattern.is_match(text))
+    text.contains(name) && Regex::new(&format!(r"\bfn[ \t]+{name}\b")).is_ok_and(|pattern| pattern.is_match(text))
 }
 
 /// The numbers of the lines that name `item`, comments, strings, enum variants, definitions and local names of the same
-/// spelling aside. `redefined`: the name is still some method's or nested function's, so a bare value of it counts too.
-fn uses(text: &str, item: &Item, redefined: bool) -> Vec<usize> {
+/// spelling and paths into another crate aside. `redefined`: the name is still some method's or nested function's, so a bare
+/// value of it counts too.
+fn uses(text: &str, item: &Item, redefined: bool, foreign: &Foreign) -> Vec<usize> {
     let name = &item.name;
+    // Most sources name it nowhere, and every pattern below is compiled anew for each.
+    if !text.contains(name.as_str()) {
+        return Vec::new();
+    }
     // A function is called, pathed or imported; a bare word of its name is as likely a local of the same spelling.
     // With a method taking the name over, such a word passed as a value cannot be told from a local, and counts.
     let value = match redefined {
@@ -80,7 +92,7 @@ fn uses(text: &str, item: &Item, redefined: bool) -> Vec<usize> {
     let (Ok(pattern), Ok(held), Ok(variant), Ok(declaring)) = (Regex::new(&pattern), Regex::new(&held), Regex::new(&variant), Regex::new(&declaring)) else { return Vec::new() };
     let mut body = false;
     let mut found = Vec::new();
-    let text = without_local(text, name, item.function);
+    let text = without_local(&foreign.written_over(text, name), name, item.function);
     for (at, line) in text.lines().enumerate() {
         let code = NOT_CODE.replace_all(line, "");
         body = (body && !line.starts_with('}')) || ENUM_OPENS.is_match(&code);
@@ -163,7 +175,7 @@ pub(crate) fn refusal(file: &LocalPath, input: &Map<String, Value>, later: impl 
     let before = file.read_text().ok()?.replace('\r', "");
     let file = file.as_str();
     let next = after(&before, input)?;
-    let mut gone: Vec<Item> = declared(&before).into_iter().filter(|item| !provides(&next, &item.name)).collect();
+    let gone = missing_from(&next, declared(&before).into_iter().collect());
     if gone.is_empty() {
         return None;
     }
@@ -171,7 +183,7 @@ pub(crate) fn refusal(file: &LocalPath, input: &Map<String, Value>, later: impl 
     let later = later();
     let mut left = left_by(file, next, &later);
     let (file, next) = left.remove(&file.replace('\\', "/").to_lowercase())?;
-    gone.retain(|item| !provides(&next, &item.name));
+    let gone = missing_from(&next, gone);
     let mut others = Vec::new();
     for place in SOURCE_PLACES.iter().filter_map(|place| LocalPath::of(place, &root)) {
         let is_dir = place.is_dir();
@@ -187,6 +199,7 @@ pub(crate) fn refusal(file: &LocalPath, input: &Map<String, Value>, later: impl 
     others.extend(left.into_iter().filter(|(key, _)| key.starts_with(&below) && key.ends_with(".rs")).map(|(_, one)| one));
     others.sort();
     let relative = |path: &str| path.get(root.len() + 1..).unwrap_or(path).to_string();
+    let foreign = Foreign::of(&root);
     let mut places = Vec::new();
     for item in gone {
         // Declared elsewhere in the crate: it moved.
@@ -194,10 +207,10 @@ pub(crate) fn refusal(file: &LocalPath, input: &Map<String, Value>, later: impl 
             continue;
         }
         let redefined = item.function && std::iter::once(&next).chain(others.iter().map(|(_, text)| text)).any(|text| defines_fn(text, &item.name));
-        let own = uses(&next, &item, redefined).into_iter().map(|line| format!("  {}: {}:{line} (as this edit leaves it)", item.name, relative(&file)));
+        let own = uses(&next, &item, redefined, &foreign).into_iter().map(|line| format!("  {}: {}:{line} (as this edit leaves it)", item.name, relative(&file)));
         places.extend(own);
-        for (path, text) in others.iter().filter(|(_, text)| item.public && !from_elsewhere(text, &item.name)) {
-            places.extend(uses(text, &item, redefined).into_iter().map(|line| format!("  {}: {}:{line}", item.name, relative(path))));
+        for (path, text) in others.iter().filter(|(_, text)| item.public && text.contains(&item.name) && !from_elsewhere(text, &item.name)) {
+            places.extend(uses(text, &item, redefined, &foreign).into_iter().map(|line| format!("  {}: {}:{line}", item.name, relative(path))));
         }
     }
     if places.is_empty() {

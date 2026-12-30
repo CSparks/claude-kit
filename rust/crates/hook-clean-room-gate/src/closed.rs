@@ -85,6 +85,11 @@ impl Closed {
         Closed { own, folders: RefCell::default(), answers: RefCell::default() }
     }
 
+    /// Whether the call's own checkout says what is closed.
+    pub fn has_list(&self) -> bool {
+        !self.own.is_empty()
+    }
+
     fn judge(&self, path: &str) -> bool {
         let Some(full) = canonical(path) else { return true };
         let mut lists = vec![self.own.clone()];

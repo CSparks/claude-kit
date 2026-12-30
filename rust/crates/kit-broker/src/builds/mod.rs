@@ -19,6 +19,7 @@ pub mod pin_scope;
 pub mod preimage;
 pub mod queue_age;
 pub mod receipt;
+pub mod run_end;
 pub mod schedule;
 pub mod shim_path;
 pub mod stats;

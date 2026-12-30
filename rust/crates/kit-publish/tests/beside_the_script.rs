@@ -100,7 +100,9 @@ impl Pair {
         if let Some(script) = script {
             env.set("npm_lifecycle_event", script);
         }
-        let told = |answer: Answer, runtime: &str| Answer { stdout: alike(&answer.stdout, runtime), stderr: alike(&answer.stderr, runtime), code: answer.code };
+        // Only this publisher ends by saying where `current` leads.
+        let rest = |text: &str| text.split_inclusive('\n').filter(|line| !line.starts_with("LIVE: ") && !line.starts_with("NOT LIVE: ")).collect::<String>();
+        let told = |answer: Answer, runtime: &str| Answer { stdout: rest(&alike(&answer.stdout, runtime)), stderr: rest(&alike(&answer.stderr, runtime)), code: answer.code };
         let ours = told(self.of_ours(&env, args), &self.ours);
         let theirs = told(self.of_theirs(&env, args), &self.theirs);
         assert_eq!(ours, theirs, "{name}: what is printed, ours first");
@@ -243,6 +245,10 @@ fn prunes(place: &Place, pair: &Pair, shas: &mut Vec<String>) {
     assert!([marked, named, broker].iter().all(|sha| fs::exists(format!("{}/{sha}", pair.ours)).unwrap()) && !fs::exists(format!("{}/{dead_mark}", pair.ours)).unwrap());
     drop(running);
     place.dir.write("registry.json", "{}");
+    // This publisher deletes before it moves `current`, so with --keep 1 the copy that is left goes one publish later.
+    let mut env = pair.env.clone();
+    env.set("npm_lifecycle_event", PUBLISH);
+    assert_eq!((pair.of_ours(&env, &["--keep", "1"]).code, pair.of_theirs(&env, &["--keep", "1"]).code), (0, 0));
     pair.step("the same with --keep 1 and nothing running", Some(PUBLISH), &["--keep", "1"]);
     println!("      {}", left("it"));
 }

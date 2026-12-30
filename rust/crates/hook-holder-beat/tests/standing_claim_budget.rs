@@ -49,11 +49,13 @@ fn edit(temp: &TempDir, repo: &str, file: &str, starts: u32) {
 }
 
 fn refusal(temp: &TempDir, repo: &str, file: &str, starts: u32) -> Option<String> {
-    refusal_in_message(temp, repo, file, starts, "")
+    // Several git calls of a debug build take longer than the check's time budget; their number is what is asked of them.
+    let ms = if starts > 1 { GIT_RUNS_MS } else { CHECK.budget().ms };
+    edit_call(temp, repo, file, "").assert_within(CHECK, Budget { starts, ms }).unwrap().refusal
 }
 
-/// `refusal` of the call `first` of the transcript at `transcript`.
-fn refusal_in_message(temp: &TempDir, repo: &str, file: &str, starts: u32, transcript: &str) -> Option<String> {
+/// The edit of `file` that is the call `first` of the transcript at `transcript`.
+fn edit_call(temp: &TempDir, repo: &str, file: &str, transcript: &str) -> TestCall {
     let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_use_id": "first", "transcript_path": transcript, "session_id": "new", "agent_id": AGENT, "tool_input": { "file_path": file } });
     let mut call = TestCall::new(payload).cwd(repo);
     for name in ["PATH", "PATHEXT", "SystemRoot"] {
@@ -61,15 +63,11 @@ fn refusal_in_message(temp: &TempDir, repo: &str, file: &str, starts: u32, trans
             call = call.env(name, &value);
         }
     }
-    let call = call
-        .env("CLAUDE_KIT_TURN_STATE", &temp.path("state"))
+    call.env("CLAUDE_KIT_TURN_STATE", &temp.path("state"))
         .env("CLAUDE_KIT_HOLDERS_DIR", &temp.path("holders"))
         .env("CLAUDE_KIT_BUILD_SLOT_DIR", &temp.path("slots"))
         .env("USERPROFILE", &temp.path("home"))
-        .env("HOME", &temp.path("home"));
-    // Several git calls of a debug build take longer than the check's time budget; their number is what is asked of them.
-    let ms = if starts > 1 { GIT_RUNS_MS } else { CHECK.budget().ms };
-    call.assert_within(CHECK, Budget { starts, ms }).unwrap().refusal
+        .env("HOME", &temp.path("home"))
 }
 
 /// KIT-T2572: git is asked whether another writer's file is still uncommitted once, not again for every edit of it while
@@ -85,11 +83,10 @@ fn another_writers_uncommitted_change_is_asked_about_once_while_it_stands() {
     edit(&temp, &repo, &file, 6);
 }
 
-/// KIT-T2581: the other files of a long message are asked about within the check's time and start nothing.
-#[test]
-fn a_long_message_of_free_files_is_looked_through_within_the_budget() {
+/// The paths asked for the first edit of a message that writes `files` new files.
+fn walks_of_message(files: u32) -> u32 {
     let (temp, repo, _) = written("holder-beat-long-message", AGENT);
-    let lines: String = (0..30)
+    let lines: String = (0..files)
         .map(|n| {
             let call = if n == 0 { "first".to_string() } else { format!("call{n}") };
             let input = json!({ "file_path": temp.path(&format!("repo/f{n}.rs")) });
@@ -97,7 +94,20 @@ fn a_long_message_of_free_files_is_looked_through_within_the_budget() {
         })
         .collect();
     let transcript = temp.write("agent-me.jsonl", &lines);
-    assert_eq!(refusal_in_message(&temp, &repo, &temp.path("repo/f0.rs"), 0, &transcript), None);
+    let (answer, walks) = edit_call(&temp, &repo, &temp.path("repo/f0.rs"), &transcript).work(CHECK);
+    assert_eq!(answer.unwrap().refusal, None);
+    walks
+}
+
+/// KIT-T2581: the other files of a long message are asked about without a program, and each costs the same few looks at the
+/// disk however many there are.
+#[test]
+fn a_long_message_of_free_files_costs_a_few_looks_for_each() {
+    const SHORT: u32 = 2;
+    const LONG: u32 = 30;
+    const LOOKS_PER_FILE: u32 = 4;
+    let (short, long) = (walks_of_message(SHORT), walks_of_message(LONG));
+    assert!(long - short <= (LONG - SHORT) * LOOKS_PER_FILE, "{short} paths for {SHORT} files, {long} for {LONG}");
 }
 
 #[test]

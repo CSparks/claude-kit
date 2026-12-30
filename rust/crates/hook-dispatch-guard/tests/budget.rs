@@ -1,4 +1,5 @@
-//! An ordinary launch is answered inside 50 ms and starts no program.
+//! What a launch costs: an ordinary one starts no program and looks at few files, and one beside a long session or many
+//! decisions is answered inside 50 ms.
 
 #[allow(dead_code)]
 mod world;
@@ -73,8 +74,10 @@ fn a_plan_brief_in_a_store_of_many_decisions_holds_its_time() {
     call().assert_within(CHECK, Budget::ORDINARY).expect("no fault");
 }
 
+/// Its work is counted, not timed: the time of a debug build beside other builds says more of the machine.
 #[test]
-fn an_ordinary_launch_starts_no_program() {
+fn an_ordinary_launch_starts_no_program_and_looks_at_few_files() {
+    const MOST_LOOKS: u32 = 40;
     let sides = world::pair(&|_| {});
     let side = &sides[1];
     let writer = format!("[job: build] {TAGS} [paths: src/laps.rs] fix KIT-T9002, the lap counter. Leave it compiling.");
@@ -83,16 +86,10 @@ fn an_ordinary_launch_starts_no_program() {
         let input = json!({ "subagent_type": kind, "description": "[Sonnet 5.6] laps", "model": "sonnet", "prompt": prompt });
         let payload = json!({ "hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": "budget", "cwd": side.repo, "tool_input": input });
         let call = || side.env.iter().fold(TestCall::new(payload.clone()).cwd(&side.repo).kit_root(&kit_root()).now_ms(world::now_ms()), |call, (name, value)| call.env(name, value));
-        let first = call().build();
-        let started = Instant::now();
-        let _ = Check::run(CHECK, &first);
-        println!("{kind}: {:.1} ms, {} programs", started.elapsed().as_secs_f64() * 1e3, first.env.starts() + first.env.shared_starts());
-        assert_eq!(first.env.starts() + first.env.shared_starts(), 0, "{kind}: the first launch starts a program");
-        let warm = call().build();
-        let started = Instant::now();
-        let _ = Check::run(CHECK, &warm);
-        println!("{kind}: {:.1} ms warm", started.elapsed().as_secs_f64() * 1e3);
-        let answer = call().assert_within(CHECK, Budget::ORDINARY).expect("no fault");
+        let _the_first_reads_the_store = call().work(CHECK);
+        let (answer, looks) = call().work(CHECK);
+        assert!(looks <= MOST_LOOKS, "{kind}: a launch asked for {looks} paths");
+        let answer = answer.expect("no fault");
         assert!(answer.refusal.is_none(), "{kind}: {:?}", answer.refusal);
     }
 }

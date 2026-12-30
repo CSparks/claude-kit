@@ -2,8 +2,6 @@
 //! name a closed file.
 
 use hook_core::Call;
-use kit_base::jspath::slashed;
-use kit_base::percent::unescaped;
 use kit_shell::command_leads::command_leads;
 use kit_shell::shell_segments::{segments, shell_args, shell_of_tool};
 
@@ -16,8 +14,7 @@ const SHELLS: &[&str] = &["bash", "sh", "powershell", "pwsh", "cmd"];
 const INLINE: &[&str] = &["-c", "-command", "/c", "-lc"];
 /// What an address of another machine starts with.
 const REMOTE: &[&str] = &["http://", "https://", "ssh://", "git://"];
-/// A query, a fragment, curl's own patterns and a shell variable.
-const UNTOLD_IN_ADDRESS: [char; 7] = ['?', '#', '[', ']', '{', '}', '$'];
+const FILE_ADDRESS: &str = "file:";
 
 /// Lower-case basename of a command word, without the extension a launcher adds.
 fn tool(word: &str) -> String {
@@ -76,39 +73,17 @@ fn searches(command: &str, shell: &str) -> Option<String> {
     })
 }
 
-/// `word` without `lead`, in any case.
-fn without<'a>(word: &'a str, lead: &str) -> Option<&'a str> {
-    word.get(..lead.len()).filter(|start| start.eq_ignore_ascii_case(lead)).map(|_| &word[lead.len()..])
-}
-
-/// The path of a `file:` address, `rest` being what follows the scheme. None where it names another machine, or may stand
-/// for another path than the one written.
-fn file_of_address(rest: &str) -> Option<String> {
-    let rest = slashed(rest);
-    if rest.contains(UNTOLD_IN_ADDRESS) {
-        return None;
-    }
-    let path = match rest.strip_prefix("//") {
-        Some(named) => {
-            let (host, path) = named.split_at(named.find('/')?);
-            (host.is_empty() || host.eq_ignore_ascii_case("localhost")).then_some(path)?
-        }
-        None => &rest,
-    };
-    let path = unescaped(path)?;
-    let from_drive = path.strip_prefix('/').filter(|below| matches!(below.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic()));
-    Some(from_drive.unwrap_or(&path).to_string())
+/// Whether `word` begins with `lead`, in any case.
+fn begins(word: &str, lead: &str) -> bool {
+    word.get(..lead.len()).is_some_and(|start| start.eq_ignore_ascii_case(lead))
 }
 
 /// Whether a word is, or names, a closed file. Only an address of another machine is no path, and with a `..` in it that
 /// and a `rev:path` may name a file here as well (`http://../a.h` opens `a.h`).
 fn names_closed(word: &str, holds: &dyn Fn(&str) -> bool) -> bool {
     let climbs = word.split(['/', '\\']).any(|part| part == "..");
-    if !climbs && REMOTE.iter().any(|scheme| without(word, scheme).is_some()) {
+    if !climbs && REMOTE.iter().any(|scheme| begins(word, scheme)) {
         return false;
-    }
-    if let Some(rest) = without(word, "file:").filter(|rest| rest.starts_with(['/', '\\', '%'])) {
-        return file_of_address(rest).is_none_or(|path| holds(&path));
     }
     // A colon after a drive letter is part of the path.
     let Some((rev, path)) = word.split_once(':').filter(|(before, _)| before.len() > 1) else { return holds(word) };
@@ -116,13 +91,19 @@ fn names_closed(word: &str, holds: &dyn Fn(&str) -> bool) -> bool {
     holds(path) || if is_rev_path { holds(rev) } else { holds(word) }
 }
 
-/// The first word of the line that names a closed file, a `rev:path` read included.
-fn closed_word<'a>(command: &'a str, holds: &dyn Fn(&str) -> bool) -> Option<&'a str> {
-    let mut words = command.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c));
-    words.find(|word| !word.is_empty() && !word.starts_with('-') && names_closed(word, holds))
+/// What a word of the line names and may not: a closed file, a `rev:path` read included, and where the project has a list
+/// any `file:` address, which each program reads by rules of its own.
+fn closed_word(command: &str, has_list: bool, holds: &dyn Fn(&str) -> bool) -> Option<String> {
+    let mut words = command.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c)).filter(|word| !word.is_empty() && !word.starts_with('-'));
+    words.find_map(|word| {
+        if has_list && begins(word, FILE_ADDRESS) {
+            return Some(format!("the command names {word}, an address of a file: write its plain path instead"));
+        }
+        names_closed(word, holds).then(|| format!("the command names {word}, which closed_paths lists"))
+    })
 }
 
-pub fn breach(call: &Call, command: &str, holds: &dyn Fn(&str) -> bool) -> Option<String> {
-    searches(command, shell_of_tool(call.payload.tool_name()))
-        .or_else(|| closed_word(command, holds).map(|word| format!("the command names {word}, which closed_paths lists")))
+/// `has_list`: the project of the call says what is closed.
+pub fn breach(call: &Call, command: &str, has_list: bool, holds: &dyn Fn(&str) -> bool) -> Option<String> {
+    searches(command, shell_of_tool(call.payload.tool_name())).or_else(|| closed_word(command, has_list, holds))
 }

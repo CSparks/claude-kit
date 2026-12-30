@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use kit_base::local_path::walks;
 use kit_base::{Clock, Env};
 use serde_json::Value;
 
@@ -116,6 +117,18 @@ impl TestCall {
         }
         assert!(!budget.is_slow(best), "{} took {best:.1} ms at best, its budget is {} ms", check.name(), budget.ms);
         last.expect("it ran")
+    }
+
+    /// Runs the check once and gives its answer with the paths it asked the disk for ([`kit_base::local_path::walks`]). It may
+    /// start no program. For a check whose time says more of the machine and of an unoptimized build than of its work.
+    pub fn work(self, check: &dyn Check) -> (Verdict, u32) {
+        let mut call = self.0;
+        call.env = call.env.for_event();
+        let before = walks();
+        let verdict = check.run(&call);
+        let starts = call.env.starts() + call.env.shared_starts();
+        assert_eq!(starts, 0, "{} started a program", check.name());
+        (verdict, walks() - before)
     }
 }
 

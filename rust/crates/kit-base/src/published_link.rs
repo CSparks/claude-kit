@@ -19,6 +19,12 @@ pub fn make(link: &str, to: &str) -> io::Result<()> {
     link::make(link, &jspath::resolve(Style::native(), to, &[]))
 }
 
+/// The sha of the copy the `current` of the folder `runtime` leads to, "" when it leads nowhere.
+pub fn current_sha(runtime: &str) -> String {
+    let style = Style::native();
+    jspath::realpath(&jspath::join(style, &[runtime, CURRENT])).map_or_else(String::new, |copy| jspath::basename(style, &copy).to_string())
+}
+
 /// Makes the `current` beside the published `copy` lead to it.
 pub fn point_at(copy: &str) -> io::Result<()> {
     let copy = jspath::realpath(copy).ok_or_else(|| io::Error::other(format!("there is no {copy}")))?;

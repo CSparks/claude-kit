@@ -44,7 +44,7 @@ fn breach(call: &Call) -> Option<String> {
                     .then(|| "Grep of a directory: search with `q code <text> --clean-room --path <dir>`".to_string())
             }
         }
-        _ => commands::breach(call, text("command"), &|word| closed.holds(&absolute(call, word))),
+        _ => commands::breach(call, text("command"), closed.has_list(), &|word| closed.holds(&absolute(call, word))),
     }
 }
 
