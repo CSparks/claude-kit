@@ -1315,6 +1315,7 @@ dependencies = [
  "kit-shell",
  "kit-store",
  "kit-t",
+ "kit-web",
  "regex",
  "serde_json",
  "sha2",

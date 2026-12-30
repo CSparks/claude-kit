@@ -4,6 +4,7 @@
 //
 //   webDir(home?)                        -> `<claude home>/claude-kit-web`
 //   serverFile()                         -> the server entry to start (the published runtime's when there is one)
+//   hasBuiltPage(root) / isPagePublished() -> that kit folder, or the published copy in use, brings the page the Rust hook service serves
 //   DEFAULT_PORT                         -> the known address's port
 //   touchActive(dir)                     -> a hook or request ran: the server stays up
 //   readLease(dir) / liveLease(dir)      -> { pid, port, root, startedAt }; live = the process still exists
@@ -32,12 +33,17 @@ const START_LOCK_MS = 20 * 1000;
 const claudeHome = () => process.env.CLAUDE_HOME || join(homedir(), '.claude');
 export const webDir = (home = claudeHome()) => join(home, DIR_NAME);
 
+const published = () => join(process.env.CLAUDE_KIT_RUNTIME || join(claudeHome(), 'claude-kit-runtime'), 'current');
+
 /** The server entry to start: the published runtime's when there is one (a checkout never holds the machine's port), else this tree's. */
 export function serverFile() {
-  const runtime = process.env.CLAUDE_KIT_RUNTIME || join(claudeHome(), 'claude-kit-runtime');
-  const published = join(runtime, 'current', 'server', 'index.mjs');
-  return existsSync(published) ? published : join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'server', 'index.mjs');
+  const file = join(published(), 'server', 'index.mjs');
+  return existsSync(file) ? file : join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'server', 'index.mjs');
 }
+
+export const hasBuiltPage = (root) => existsSync(join(root, 'web-page', 'index.html'));
+
+export const isPagePublished = () => hasBuiltPage(published());
 
 function touch(file) {
   const now = new Date();

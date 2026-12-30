@@ -11,6 +11,7 @@ mod projects;
 mod questions;
 mod reply;
 mod request;
+pub mod resident;
 mod routes;
 mod server;
 mod stream;
@@ -19,7 +20,7 @@ mod title;
 mod waiting;
 mod writes;
 
-use std::net::TcpListener;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -38,6 +39,8 @@ use reply::{Fault, Reply};
 pub const PORT: u16 = 4319;
 /// Where the page also stands while the development server of its JavaScript form shows it.
 const PAGE_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
+
+const WAKE_TIME: Duration = Duration::from_secs(1);
 
 /// What a web page is served with.
 pub struct Settings {
@@ -91,9 +94,11 @@ impl Web {
         self.last_asked.lock().unwrap_or_else(PoisonError::into_inner).elapsed()
     }
 
-    /// Takes no further request, ends the open streams and commits what waits for its commit.
+    /// Takes no further request, gives the port back, ends the open streams and commits what waits for its commit.
     pub fn leave(&self) {
         self.leaving.store(true, Ordering::SeqCst);
+        // The accepting thread waits for a connection: this one shows it that it is to end.
+        let _ = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, self.port)), WAKE_TIME);
         self.commits.flush();
     }
 

@@ -11,7 +11,7 @@
 
 import http from 'node:http';
 import { basename, join } from 'node:path';
-import { webDir } from '../hooks/lib/web-ui.mjs';
+import { hasBuiltPage, webDir } from '../hooks/lib/web-ui.mjs';
 import { resolveConfig } from './config.mjs';
 import { buildApp } from './app.mjs';
 import { createBackend } from './lib/backend-pool.mjs';
@@ -19,6 +19,9 @@ import { ROOT, startResident } from './resident.mjs';
 import { uiIsBuilt } from './lib/static-ui.mjs';
 import { buildUiIfMissing } from './lib/ui-on-demand.mjs';
 import { warmPaths } from './routes/backend-proxy.mjs';
+
+// The hook service of a copy with a built page serves it on this port.
+if (hasBuiltPage(ROOT)) process.exit(0);
 
 const BIND_RETRY_MS = 300;
 const BIND_RETRIES = 20;

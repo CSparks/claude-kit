@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use kit_base::jspath::{self, Style};
 use kit_base::jsjson;
 use kit_base::jstext;
+use kit_base::local_files;
+use kit_base::runtime_path::runtime_current;
+use kit_base::served_mark::claude_home;
 use kit_base::Env;
 use kit_store::kit_checkout::is_kit_checkout;
 pub use kit_store::registry::kit_repo;
@@ -14,6 +17,8 @@ use serde_json::Value;
 
 const DEFAULT_PORT: u64 = 4319;
 const VITE_PORT: u16 = 5173;
+/// Where the publisher puts the built page inside a copy of the kit.
+const BUILT_PAGE: &str = "web-page";
 pub const HOST: &str = "127.0.0.1";
 
 pub fn vite_port(env: &Env) -> u16 {
@@ -33,9 +38,31 @@ pub fn vite_ui(env: &Env) -> Option<(PathBuf, PathBuf)> {
     held.then_some((ui, bin))
 }
 
-/// The Questions section's address: the Vite page, else the resident server's.
+/// The files of the kit's web page that its server and the hooks share.
+pub fn web_dir(env: &Env) -> PathBuf {
+    Path::new(&claude_home(env)).join("claude-kit-web")
+}
+
+/// Names the process that has the page's port.
+pub fn server_lease(env: &Env) -> PathBuf {
+    web_dir(env).join("server.json")
+}
+
+/// The built page of a kit folder, which the hook service of that copy serves; none in a checkout.
+pub fn built_page(kit_root: &str) -> Option<String> {
+    let page = jspath::join(Style::native(), &[kit_root, BUILT_PAGE]);
+    local_files::is_file(&jspath::join(Style::native(), &[&page, "index.html"])).then_some(page)
+}
+
+/// True when the published copy in use brings its page: then no other server is started or named.
+pub fn is_page_published(env: &Env) -> bool {
+    let current = runtime_current(env);
+    !current.is_empty() && built_page(&current).is_some()
+}
+
+/// The Questions section's address: the Vite page while the published copy brings none, else the resident server's.
 pub fn questions_url(dir: &str, env: &Env) -> String {
-    if vite_ui(env).is_some() {
+    if !is_page_published(env) && vite_ui(env).is_some() {
         return format!("http://{HOST}:{}/questions", vite_port(env));
     }
     let style = Style::native();

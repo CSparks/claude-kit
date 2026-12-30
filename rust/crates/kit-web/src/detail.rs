@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kit_base::iso_time::iso_string;
 use kit_base::jstext::trim;
 use kit_base::Env;
 use kit_store::comments::{acknowledged, parse_comments};
@@ -17,7 +18,7 @@ use crate::projects::Project;
 use crate::reply::{Fault, Reply};
 use crate::tickets::{body, or_null, rows, text};
 use crate::title::shown;
-use crate::Web;
+use crate::{now_ms, Web};
 
 const TICKET: &str = "SELECT id, scope, type, status, priority, title, parent, milestone, archived, fts_rowid FROM items WHERE id = ?1 AND scope = ?2";
 const HISTORY: &str = "SELECT ts, event, detail FROM history WHERE item_id = ?1 ORDER BY ts";
@@ -68,6 +69,8 @@ impl Remotes {
 
 pub fn ticket(web: &Web, project: &Project, id: &str, agent: Option<&str>) -> Result<Reply, Fault> {
     let env = &web.env();
+    // Taken before the read: `scripts/md-cache.mjs` compares it with the time of a write to see whether the answer holds it.
+    let read_at = iso_string(now_ms());
     let missing = || Fault::missing(format!("unknown ticket '{id}' in project '{}'", project.key));
     let row = rows(env, TICKET, &[id, &project.key])?.into_iter().next().ok_or_else(missing)?;
     let body = body(env, &row)?;
@@ -83,5 +86,5 @@ pub fn ticket(web: &Web, project: &Project, id: &str, agent: Option<&str>) -> Re
         "links": all(LINKS)?, "description": section(&body, "Description"), "acceptanceCriteria": criteria, "notes": section(&body, "Notes"),
         "history": all(HISTORY)?, "comments": comments(id, &body, project.root.as_deref(), &agent),
     });
-    Ok(Reply::data(data, json!({ "cached": true })))
+    Ok(Reply::data(data, json!({ "cached": true, "cachedAt": read_at })))
 }

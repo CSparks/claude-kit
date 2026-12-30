@@ -160,6 +160,21 @@ test('pageUrl is the Vite page when a checkout is found, else the resident serve
   withRegistry(join(base, 'missing.json'), () => assert.equal(pageUrl(web, '/questions'), 'http://127.0.0.1:4319/questions'));
 });
 
+test('a published copy that brings its page needs no Vite and no checkout, and its address is the one port', () => {
+  const runtime = join(base, 'with-page');
+  mkdirSync(join(runtime, 'current', 'web-page'), { recursive: true });
+  writeFileSync(join(runtime, 'current', 'web-page', 'index.html'), '');
+  const before = process.env.CLAUDE_KIT_RUNTIME;
+  process.env.CLAUDE_KIT_RUNTIME = runtime;
+  try {
+    withRegistry(registry, () => {
+      assert.equal(kitUiDir(), '');
+      assert.equal(pageUrl(web, '/questions'), 'http://127.0.0.1:4319/questions');
+    });
+    assert.equal(withRegistry(join(base, 'missing.json'), () => unsetNotice(join(base, 'told-page'))), '');
+  } finally { if (before === undefined) delete process.env.CLAUDE_KIT_RUNTIME; else process.env.CLAUDE_KIT_RUNTIME = before; }
+});
+
 test('ensureVite: no checkout is absent, an answering port is running with nothing spawned, else it spawns Vite strict on the port', async () => {
   const fakeChild = { pid: 4242, on() {}, unref() {} };
   const calls = [];

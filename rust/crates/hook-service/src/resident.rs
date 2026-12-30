@@ -11,6 +11,7 @@ use hook_core::Runner;
 use kit_base::published_link::repair;
 use kit_base::{jspath, Clock, Env};
 use kit_store::hook_limits::EDIT_LIMIT_MS;
+use kit_web::resident::Resident as Page;
 
 use crate::ahead::Ahead;
 use crate::event::Host;
@@ -85,14 +86,15 @@ impl Service<'_> {
         }
     }
 
-    fn step(&self, watch: &mut Watch) -> Step {
+    fn step(&self, watch: &mut Watch, page: Option<&Page>) -> Step {
+        let quiet_for = self.server.quiet_for();
         repair(&self.root);
         let facts = Facts {
             off: self.place.is_off(),
             newer: newer_runtime(&self.root).filter(|next| self.place.refused(next).is_none()),
             root: &self.root,
             abandoned: self.server.host.runner.abandoned(),
-            quiet_for: self.server.quiet_for(),
+            quiet_for: page.and_then(Page::quiet_for).map_or(quiet_for, |page| page.min(quiet_for)),
             claude_runs: &|| claude_runs(&self.root, self.env),
         };
         match watch.next(&facts, &self.timing, Instant::now()) {
@@ -106,21 +108,26 @@ impl Service<'_> {
         self.server.spare.take(&self.place, self.env);
         let database = kit_cache_watch::start(self.env, &self.root);
         self.server.host.ahead.start(Clock::system().now_ms);
+        let mut page = Page::of(self.env, &self.root);
         let (mut watch, mut looked) = (Watch::default(), Instant::now());
         let mut looks_without = 0;
         while !self.is_replaced(&mut looks_without) {
             thread::sleep(LEASE_LOOK.min(self.timing.check));
             self.server.host.ahead.look(Clock::system().now_ms);
             self.server.spare.look(&self.place, &self.root, self.env);
+            if let Some(page) = &mut page {
+                page.look();
+            }
             if looked.elapsed() < self.timing.check {
                 continue;
             }
             looked = Instant::now();
             self.server.host.meter.times.flush();
-            match self.step(&mut watch) {
+            match self.step(&mut watch, page.as_ref()) {
                 Step::Stay => {}
                 Step::End => {
                     self.place.remove_own(&self.lease);
+                    page.into_iter().for_each(Page::leave);
                     return self.end();
                 }
                 // Another took the lease since the look above, as a publish's own restart does: nothing is left to hand over.
@@ -134,6 +141,7 @@ impl Service<'_> {
                 }
             }
         }
+        page.into_iter().for_each(Page::leave);
         database.stop();
         self.linger();
         self.end();

@@ -5,7 +5,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -114,4 +114,16 @@ test('with no hook and no Claude process the server ends itself and removes its 
   assert.ok(await until(() => !pidAlive(who.pid)), 'the server ended');
   assert.equal(readLease(dir), null);
   writeFileSync(join(base, 'done'), '');
+});
+
+test('a copy that brings the built page leaves the port to the hook service', async () => {
+  const copy = join(base, 'abc1234');
+  for (const part of ['server', 'hooks', 'scripts']) cpSync(join(ROOT, part), join(copy, part), { recursive: true });
+  mkdirSync(join(copy, 'web-page'));
+  writeFileSync(join(copy, 'web-page', 'index.html'), '');
+  const away = join(base, 'away');
+  const own = { ...env, CLAUDE_HOME: away, KIT_SERVER_PORT: String(await freePort()) };
+  const started = spawnSync(process.execPath, [join(copy, 'server', 'index.mjs')], { env: own, encoding: 'utf8', windowsHide: true, timeout: WAIT_MS });
+  assert.equal(started.status, 0, started.stderr);
+  assert.equal(readLease(join(away, 'claude-kit-web')), null);
 });

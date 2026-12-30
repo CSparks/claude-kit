@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use hook_core::testing::{TestCall, TEST_NOW_MS};
 use hook_core::Answer;
 use hook_parity::Side;
+use hook_reply_rules::asked_page::questions_url;
 use hook_riders::CHECKS;
 use serde_json::{json, Value};
 
@@ -99,6 +100,36 @@ fn the_page_server_starts_from_the_named_checkout_unless_its_port_answers() {
     assert_eq!(ran(&vite)["args"], json!(["--host", "127.0.0.1", "--port", port, "--strictPort"]));
     let lease = ran(&web(&side, "vite.json"));
     assert!(lease["pid"].is_u64() && lease["port"].to_string() == port, "{lease}");
+}
+
+#[test]
+fn nothing_starts_and_the_one_port_is_named_when_the_published_copy_brings_its_page() {
+    let mut side = machine();
+    side.write("kit/package.json", "{ \"name\": \"claude-kit\" }");
+    side.write("kit/ui/vite.config.ts", "");
+    side.write("kit/ui/node_modules/vite/bin/vite.js", STAND_IN);
+    let (kit, asked) = (format!("{}/kit", side.dir), web(&side, "../asked"));
+    side.env.set("CLAUDE_KIT_REPO", &kit);
+    let address = |side: &Side| {
+        let env = side.env.iter().fold(kit_base::Env::empty(cfg!(windows)), |mut env, (name, value)| {
+            env.set(name, value);
+            env
+        });
+        questions_url(&asked, &env)
+    };
+    assert_eq!(address(&side), "http://127.0.0.1:5173/questions");
+
+    side.write("runtime/current/scripts/q.mjs", "");
+    side.write("runtime/current/web-page/index.html", "");
+    side.env.remove("CLAUDE_KIT_REPO");
+    assert_eq!(run(&side, "UserPromptSubmit"), Answer::pass(), "no checkout is needed for the page");
+    side.env.set("CLAUDE_KIT_REPO", &kit);
+    run(&side, "Stop");
+    assert!(Path::new(&web(&side, "active")).exists());
+    for lock in ["starting.lock", "vite-starting.lock"] {
+        assert!(!Path::new(&web(&side, lock)).exists(), "{lock}");
+    }
+    assert_eq!(address(&side), "http://127.0.0.1:4319/questions");
 }
 
 #[test]

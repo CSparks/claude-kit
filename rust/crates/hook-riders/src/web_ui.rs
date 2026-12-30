@@ -2,18 +2,13 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use kit_base::Env;
+pub use hook_reply_rules::asked_page::web_dir;
 use kit_broker::lock::{pid_alive, read_lock};
-use kit_store::subagent_transcript::claude_home;
 use serde_json::Value;
 
 const ADDRESS_TOLD: &str = "address-told";
-
-pub fn web_dir(env: &Env) -> PathBuf {
-    Path::new(&claude_home(env).home).join("claude-kit-web")
-}
 
 /// The server's lease while its process exists.
 pub fn live_lease(dir: &Path) -> Option<Value> {

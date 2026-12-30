@@ -1,6 +1,7 @@
 //! SessionStart, UserPromptSubmit, PostToolUse, Stop: keeps the kit web UI up while a session runs (hooks/web-ui-ensure.mjs,
-//! KIT-D185). It marks the machine active and starts the data server and the page server when they do not run. It waits for
-//! neither, and no failure of the page is told: a machine may be without it.
+//! KIT-D185). It marks the machine active and starts the data server and the page server when they do not run, unless the
+//! published copy brings the built page: the hook service serves that one. It waits for neither, and no failure of the page is
+//! told: a machine may be without it.
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -11,7 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
-use hook_reply_rules::asked_page::{kit_repo, vite_port, vite_ui, HOST};
+use hook_reply_rules::asked_page::{is_page_published, kit_repo, vite_port, vite_ui, HOST};
 use kit_base::detached::spawn_in;
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::iso_time::iso_string;
@@ -115,6 +116,9 @@ impl Check for WebUiEnsure {
     fn run(&self, call: &Call) -> Verdict {
         let web = web_dir(&call.env);
         if is_gate_dry_run(&call.env) || fs::create_dir_all(&web).and_then(|()| fs::write(web.join("active"), "")).is_err() {
+            return Ok(Answer::pass());
+        }
+        if is_page_published(&call.env) {
             return Ok(Answer::pass());
         }
         if live_lease(&web).is_none() {

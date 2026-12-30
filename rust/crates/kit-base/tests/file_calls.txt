@@ -259,7 +259,7 @@ kit-publish/ 38
 kit-q/ 11
 kit-records/ 2
 kit-t/ 14
-kit-web/ 1
+kit-web/ 3
 
 # Fixtures of tests in scratch folders.
 hook-parity/ 13

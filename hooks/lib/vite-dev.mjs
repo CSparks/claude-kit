@@ -18,7 +18,7 @@ import net from 'node:net';
 import { isAbsolute, join, relative } from 'node:path';
 import { isKitCheckout } from './kit-checkout.mjs';
 import { readRegistry, SET_COMMAND } from './registry.mjs';
-import { HOST, pidAlive, takeLock, webUrl } from './web-ui.mjs';
+import { HOST, isPagePublished, pidAlive, takeLock, webUrl } from './web-ui.mjs';
 
 const UNSET_TOLD = 'kit-repo-told';
 const DEFAULT_VITE_PORT = 5173;
@@ -43,15 +43,15 @@ export const kitRepo = (env = process.env) => env.CLAUDE_KIT_REPO || readRegistr
 
 /** The one line that says how to set the kit checkout, once per machine while it is unset; '' when it is set or has been said. */
 export function unsetNotice(dir) {
-  if (kitRepo() || existsSync(join(dir, UNSET_TOLD))) return '';
+  if (isPagePublished() || kitRepo() || existsSync(join(dir, UNSET_TOLD))) return '';
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, UNSET_TOLD), new Date().toISOString());
   return `The kit web page server on port ${vitePort()} did not start: the kit checkout is not set. Run once: node "${SET_COMMAND}" kit-repo "<path of the claude-kit checkout>"\n`;
 }
 
-/** The ui folder of the named kit checkout; '' unless it is the kit (package name), has Vite installed, and its ui folder and Vite binary stay inside its real path. */
+/** The ui folder of the named kit checkout; '' when the published copy brings its page, and unless it is the kit (package name), has Vite installed, and its ui folder and Vite binary stay inside its real path. */
 export function kitUiDir() {
-  const repo = kitRepo();
+  const repo = isPagePublished() ? '' : kitRepo();
   if (!repo || !isKitCheckout(repo)) return '';
   const root = realPath(repo);
   const ui = join(repo, 'ui');
