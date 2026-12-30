@@ -1,4 +1,4 @@
-//! The watcher against real folders, the real JavaScript hydrate and a small database.
+//! The watcher against real folders and a small database.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use kit_base::Env;
 use kit_cache_watch::{start, Watch};
-use kit_store::cache::{front_held, is_indexed, items, Query};
+use kit_store::cache::{fill, front_held, is_indexed, items, Query};
 
 const SETTLE: Duration = Duration::from_millis(1_500);
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -26,8 +26,8 @@ impl Machine {
         let mut env = Env::from_process();
         env.set("CLAUDE_KIT_REGISTRY", &text(&home.join("registry.json")));
         env.set("CLAUDE_KIT_DB", &text(&home.join("cache/db.sqlite")));
-        // The real checkout, whose scripts run; its own store is read into the fixture's database with the others.
-        let kit_root = text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+        // A kit with no store of its own.
+        let kit_root = text(&home.join("kit"));
         Machine { home, env, kit_root }
     }
 
@@ -160,26 +160,17 @@ fn a_moved_archive_and_a_changed_project_key_are_followed() {
     assert_eq!(is_indexed(&machine.env, "ZL"), Ok(true));
 }
 
-/// The kit's scripts of a version that keeps no frontmatter, with no store of their own.
-fn older_kit(machine: &Machine) -> String {
-    let older = machine.home.join("older");
-    fs::create_dir_all(&older).expect("a folder");
-    let ran = |program: &str, args: &[&str]| std::process::Command::new(program).args(args).current_dir(&older).status().expect(program).success();
-    assert!(ran("git", &["-C", &machine.kit_root, "archive", "-o", &machine.home.join("older.tar").to_string_lossy(), "b6c74b07", "scripts", "hooks", "package.json"]));
-    assert!(ran("tar", &["-xf", "../older.tar"]));
-    older.to_string_lossy().into_owned()
-}
-
 #[test]
 fn what_an_older_kit_version_left_out_is_read_in_the_background() {
     let machine = Machine::new("older");
-    let older = older_kit(&machine);
     machine.write("zz", "config.yml", "ids:\n  key: ZO\n");
     machine.ticket("zz", "ZO-T1", "todo");
     machine.register(&["zz"]);
-    let watch = start(&machine.env, &older);
-    machine.becomes("ZO", &["ZO-T1 todo"]);
-    watch.stop();
+    fill::hydrate(&machine.env, &machine.kit_root, &fill::Wanted::default()).expect("filled");
+    // A version that keeps no frontmatter leaves no such table.
+    let db = rusqlite::Connection::open(machine.home.join("cache/db.sqlite")).expect("open");
+    db.execute_batch("DROP TABLE item_front").expect("dropped");
+    drop(db);
     let held = || front_held(&machine.env, "ZO", "tickets/ZO-T1-a.md") == Ok(true);
     assert!(!held());
 

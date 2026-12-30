@@ -1,9 +1,13 @@
-//! The work-item database the JavaScript hydrates from the store files (scripts/hydrate-db.mjs). Hooks query it; they
-//! never list a store folder. This crate only reads it: the files stay the source and the JavaScript the one parser.
+//! The work-item database, read from the store files by [`fill`]. Hooks query it; they never list a store folder. The
+//! files stay the source.
 
+pub mod fill;
 mod front;
+pub mod parse;
 pub mod pending;
 mod reader;
+mod schema;
+mod sync;
 pub mod testing;
 
 pub use front::{

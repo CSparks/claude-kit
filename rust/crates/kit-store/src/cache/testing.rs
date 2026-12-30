@@ -1,8 +1,8 @@
-//! For tests only: a database of one fixture store, built with the JavaScript hydrate.
+//! For tests only: a database of one fixture store.
 
 use kit_base::Env;
 
-use super::DB_ENV;
+use super::{fill, DB_ENV};
 
 /// The environment a test asks with after `root`'s store was read into a database of its own in the temp folder, outside
 /// the fixture's work tree. The fixture's config names an id key, or the store gets one here.
@@ -17,11 +17,9 @@ pub fn hydrated(root: &str) -> Env {
         let _ = std::fs::create_dir_all(config.parent().expect("the store folder"));
         std::fs::write(&config, "ids:\n  key: \"KIT\"\n").expect("fixture config");
     }
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/hydrate-db.mjs");
     let db = folder.join("kit-test.sqlite").to_string_lossy().into_owned();
-    let ran = std::process::Command::new("node").arg(script).args(["--root", root, "--db", &db]).output().expect("node");
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     let mut env = Env::from_process();
+    fill::hydrate(&env, root, &fill::Wanted { root: Some(root), db: Some(&db), ..Default::default() }).expect("a filled database");
     env.set(DB_ENV, &db);
     env
 }

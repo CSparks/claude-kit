@@ -1,9 +1,9 @@
 //! Keeps the work-item database level with the store files, whoever writes them. The hook service calls [`start`] once.
 //!
-//! The operating system's notices name the changed files; a burst is gathered and the JavaScript hydrate reads those
-//! files only. The one full comparison ([`compare`]) runs off the request path when the watcher starts, when notices were
-//! lost, when a store folder is new or another one and when the database file appears anew. Queries are kept out only
-//! while the hydrate runs.
+//! The operating system's notices name the changed files; a burst is gathered and [`cache::fill`] reads those files only,
+//! in this process. The one full comparison ([`compare`]) runs off the request path when the watcher starts, when notices
+//! were lost, when a store folder is new or another one and when the database file appears anew. Queries go on meanwhile,
+//! and are kept out only while the database file is replaced.
 
 mod compare;
 mod os;
@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kit_base::jspath::{self, Style};
-use kit_base::runner::{run_program, Program};
 use kit_base::Env;
+use kit_store::cache::fill::{Wanted, FAILED_MARK};
 use kit_store::cache::{self, pending};
 
 use sources::{Folders, Seen, Sources};
@@ -32,8 +32,6 @@ const LONGEST_RETRY_MS: u64 = 60_000;
 /// How often the folders are held against the registry and the disk, and how soon again when one could not be watched.
 const LOOK_MS: u64 = 10_000;
 const LOOK_AGAIN_MS: u64 = 2_000;
-const HYDRATE_LIMIT_MS: u64 = 120_000;
-const FAILED_MARK: &str = "refresh-failed";
 
 enum Job {
     File(String),
@@ -64,7 +62,7 @@ impl Watch {
         self.stopped.store(true, Ordering::SeqCst);
     }
 
-    /// How many times node has been started to refresh the database.
+    /// How many times the database has been refreshed.
     pub fn runs(&self) -> usize {
         self.runs.load(Ordering::SeqCst)
     }
@@ -214,11 +212,9 @@ impl Worker {
             }
         }
         // With nothing to read it still runs: a database of another version is rebuilt.
-        let closed = cache::refreshing(&self.env);
         self.intake.refreshing.store(true, Ordering::SeqCst);
         let failed = hydrate(&self.env, &self.kit_root, is_listed.then_some(&self.files));
         self.intake.refreshing.store(false, Ordering::SeqCst);
-        drop(closed);
         if failed.is_none() {
             if self.all && cache::fronts_behind(&self.env) != Ok(false) {
                 fill(&self.env, &self.kit_root, &self.watch.filling);
@@ -258,18 +254,16 @@ mod tests {
     }
 }
 
-/// `node scripts/hydrate-fill.mjs`: reads what an older kit version sharing the database left out of the items it read. In
-/// the background: it rebuilds nothing, so queries run meanwhile. One at a time; the next full comparison starts another.
+/// Reads what an older kit version sharing the database left out of the items it read. In the background, one at a time;
+/// the next full comparison starts another.
 fn fill(env: &Env, kit_root: &str, filling: &Arc<AtomicBool>) {
     if filling.swap(true, Ordering::SeqCst) {
         return;
     }
     let (env, kit_root, over) = (env.clone(), kit_root.to_string(), Arc::clone(filling));
     let started = std::thread::Builder::new().name("cache-fill".into()).spawn(move || {
-        let script = jspath::join(Style::native(), &[&kit_root, "scripts", "hydrate-fill.mjs"]);
-        let args = [script.as_str(), "--db", &cache::db_path(&env)];
         // Items not read by the end stay marked as such for every reader.
-        run_program(&Program { program: "node", args: &args, cwd: &kit_root, env: &env, stdin: None, limit_ms: Some(HYDRATE_LIMIT_MS) });
+        let _ = cache::fill::fill_fronts(&env, &kit_root);
         over.store(false, Ordering::SeqCst);
     });
     if started.is_err() {
@@ -277,30 +271,16 @@ fn fill(env: &Env, kit_root: &str, filling: &Arc<AtomicBool>) {
     }
 }
 
-/// `node scripts/hydrate-db.mjs`, with `--files` and the list on standard input when the changed files are known. Gives why
-/// it failed.
+/// Reads the changed files, or all of them when they are not known, into the database. Gives why it failed.
 fn hydrate(env: &Env, kit_root: &str, files: Option<&BTreeSet<String>>) -> Option<String> {
-    let script = jspath::join(Style::native(), &[kit_root, "scripts", "hydrate-db.mjs"]);
-    let db = cache::db_path(env);
-    let list = files.map(|files| files.iter().map(String::as_str).collect::<Vec<_>>().join("\n"));
-    let mut args = vec![script.as_str(), "--db", db.as_str()];
-    if list.is_some() {
-        args.push("--files");
+    let files: Option<Vec<String>> = files.map(|files| files.iter().cloned().collect());
+    match cache::fill::hydrate(env, kit_root, &Wanted { files: files.as_deref(), ..Wanted::default() }) {
+        Ok(_) => {
+            // The mark is one this refresh has just answered.
+            let folder = jspath::dirname(Style::native(), &cache::db_path(env));
+            let _ = std::fs::remove_file(jspath::join(Style::native(), &[&folder, FAILED_MARK]));
+            None
+        }
+        Err(why) => Some(format!("its refresh failed: {why}")),
     }
-    let ran = run_program(&Program {
-        program: "node",
-        args: &args,
-        cwd: kit_root,
-        env,
-        stdin: list.as_deref().map(str::as_bytes),
-        limit_ms: Some(HYDRATE_LIMIT_MS),
-    });
-    if ran.succeeded() {
-        // The mark is one this refresh has just answered.
-        let _ = std::fs::remove_file(jspath::join(Style::native(), &[&jspath::dirname(Style::native(), &db), FAILED_MARK]));
-        return None;
-    }
-    let said = String::from_utf8_lossy(&ran.stderr);
-    let last = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it gave no reason");
-    Some(format!("its refresh failed: {}", last.trim()))
 }

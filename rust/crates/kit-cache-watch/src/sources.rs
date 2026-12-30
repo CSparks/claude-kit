@@ -7,12 +7,11 @@ use std::time::UNIX_EPOCH;
 use kit_base::jspath::{self, Style};
 use kit_base::runtime_path::is_sealed_runtime;
 use kit_base::Env;
-use kit_store::cache;
+use kit_store::cache::{self, fill::FAILED_MARK};
 use kit_store::registry::{project_ai_dirs, read_registry, registry_path};
 use kit_store::tickets::id_utils::{is_item_path, read_id_config};
 
 use super::os::folder_id;
-use super::FAILED_MARK;
 
 #[derive(Clone)]
 struct Source {
