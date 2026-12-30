@@ -106,6 +106,7 @@ maintainer took out gets one in `RETIRED`.
 `npm run publish:runtime` builds `hook-service` and `kit-sync-data` in release from the export of HEAD and puts them in the
 copy's `bin/`; with either missing, `current` does not move. Nor does it when the export's `hooks/hooks.json` does not load
 the service's module in `modules`, or names a file the export does not hold (`scripts/publish-wiring.mjs`).
+`hook-service --wiring <tree>` prints the same faults; the publisher does not call it yet.
 
 A publish, `npm run publish:back` (`current` returns to the copy it left; again: forward) and `npm run service:restart` (no publish) then put
 a service of the copy `current` names in the place of the running one and print which one answers. There is no gap: the new one opens a port
@@ -125,6 +126,12 @@ The exception is a tool that had no hook before: `hooks/service-module/wiring.js
 `hooks/service-module/module.js` sends every event to the service. A tool call without an answer is refused; any other event goes on
 without its hooks and the transcript says so. When the person stops the turn, no hook is waited for. Where the module does not load, no
 kit hook runs at all: `loaded.mjs`, the one command in `hooks.json`, says that at the start of the session.
+`kit-hook loaded` says the same without Node; `hooks.json` does not name it yet.
+
+The door asks the system which program sent an event (`hook-service/src/door/program`). That folder builds alone for another system:
+`rustc --edition 2021 --test --target x86_64-unknown-linux-musl -C linker-flavor=ld.lld -C linker=<rust-lld> hook-service/src/door/program/mod.rs`
+gives a program that runs its tests in WSL. The macOS part has never run on a Mac, and only Windows hands the open port from one door to
+the next.
 
 ## What the hooks cost
 
