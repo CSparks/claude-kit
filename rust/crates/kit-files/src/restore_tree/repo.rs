@@ -21,6 +21,9 @@ const SUBMODULE: &str = "160000";
 /// The bytes as they are and with LF endings: the two forms a blob of the file can have.
 const STORED_FORMS: usize = 2;
 
+/// The ids each file's bytes could have in git when it was judged.
+pub type Judged = BTreeMap<String, Vec<String>>;
+
 pub struct Repo<'a> {
     /// The real path of the checkout's top.
     pub root: String,
@@ -106,7 +109,7 @@ impl<'a> Repo<'a> {
     }
 
     /// The files on disk in the folders, but for ignored ones, and how each stands to the revision's `target` and to history.
-    pub fn found(&self, folders: &[String], target: &BTreeMap<String, String>) -> Result<BTreeMap<String, Found>, String> {
+    pub fn found(&self, folders: &[String], target: &BTreeMap<String, String>) -> Result<(BTreeMap<String, Found>, Judged), String> {
         let folders_named = words(folders);
         let tracked = self.git(&["ls-files", "-z", "--cached"], &folders_named)?;
         let tracked: BTreeSet<&str> = listed(&tracked).collect();
@@ -115,22 +118,31 @@ impl<'a> Repo<'a> {
         self.check_folders(tracked.iter().copied().chain(listed(&others)).chain(target.keys().map(String::as_str)))?;
 
         let mut found = BTreeMap::new();
-        let mut unproven: Vec<(&str, Vec<String>)> = Vec::new();
+        let mut judged = Judged::new();
+        let mut unproven: Vec<&str> = Vec::new();
         for path in tracked.iter().copied().chain(listed(&others)).filter(|path| holds_a_file(&self.at(path))) {
             let forms = self.stored_forms(path);
             let is = |blobs: &BTreeMap<String, String>| blobs.get(path).is_some_and(|id| forms.contains(id));
             let stands = Found { is_tracked: tracked.contains(path), is_target: is(target), is_recoverable: is(&head) };
             found.insert(path.to_string(), stands);
             if !stands.is_target && !stands.is_recoverable {
-                unproven.push((path, forms));
+                unproven.push(path);
             }
+            judged.insert(path.to_string(), forms);
         }
-        let recorded = self.recorded(&unproven.iter().map(|(path, _)| *path).collect::<Vec<_>>());
-        for (path, forms) in unproven {
-            let is_recorded = recorded.get(path).is_some_and(|ids| forms.iter().any(|form| ids.contains(form)));
+        let recorded = self.recorded(&unproven);
+        for path in unproven {
+            let is_recorded = recorded.get(path).is_some_and(|ids| judged[path].iter().any(|form| ids.contains(form)));
             found.entry(path.to_string()).and_modify(|stands| stands.is_recoverable = is_recorded);
         }
-        Ok(found)
+        Ok((found, judged))
+    }
+
+    /// Refuses a file that holds other bytes than the ones it was judged by. Reading the history takes long enough for
+    /// another writer to save it, so it is asked right before the file changes. One that is gone loses nothing.
+    fn check_unchanged(&self, file: &str, judged: &Judged) -> Result<(), String> {
+        let is_same = !holds_a_file(&self.at(file)) || judged.get(file).is_some_and(|forms| !forms.is_empty() && *forms == self.stored_forms(file));
+        if is_same { Ok(()) } else { Err(format!("{file} was saved by another writer meanwhile: stopped before it and the rest, run it again")) }
     }
 
     /// The ids the bytes on disk can have in git; none for a file too large to judge or one that cannot be read.
@@ -174,16 +186,21 @@ impl<'a> Repo<'a> {
 
     /// Git writes the commit's version of the files. With `is_head` their index entries are set too: git may write a file
     /// with other line ends than the entry was made from, and would then list it as changed.
-    pub fn check_out(&self, commit: &str, files: &[String], is_head: bool) -> Result<(), String> {
+    pub fn check_out(&self, commit: &str, files: &[String], is_head: bool, judged: &Judged) -> Result<(), String> {
         let source = format!("--source={commit}");
         let args: &[&str] = if is_head { &[&source, "--worktree", "--staged"] } else { &[&source, "--worktree"] };
-        self.restore(args, &words(files))
+        files.chunks(CHUNK).try_for_each(|files| {
+            self.check_folders(files.iter().map(String::as_str))?;
+            files.iter().try_for_each(|file| self.check_unchanged(file, judged))?;
+            self.restore(args, &words(files))
+        })
     }
 
     /// Each folder is judged again right before its file goes: a link may have taken its place since the plan was made.
-    pub fn remove(&self, files: &[String], emptied: &[String]) -> Result<(), String> {
+    pub fn remove(&self, files: &[String], emptied: &[String], judged: &Judged) -> Result<(), String> {
         for file in files {
             self.check_folders(std::iter::once(file.as_str()))?;
+            self.check_unchanged(file, judged)?;
             remove(&self.at(file)).map_err(|why| format!("{file}: {why}"))?;
         }
         for folder in emptied {
@@ -196,4 +213,40 @@ impl<'a> Repo<'a> {
 
 fn words(list: &[String]) -> Vec<&str> {
     list.iter().map(String::as_str).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use hook_core::testing::TempDir;
+
+    use super::*;
+
+    const WHO: [&str; 6] = ["-c", "user.name=a", "-c", "user.email=a@b", "-c", "core.autocrlf=false"];
+
+    #[test]
+    fn a_file_saved_after_it_was_judged_is_neither_removed_nor_overwritten() {
+        let (dir, env) = (TempDir::new("restore-judged"), Env::from_process());
+        let root = dir.path("");
+        let git = |args: &[&str]| assert!(git_try_within(&[&WHO, args].concat(), &root, &env, GIT_LIMIT_MS).ok, "git {args:?}");
+        git(&["init", "-q"]);
+        for file in ["a/kept.rs", "a/saved.rs"] {
+            dir.write(file, "old\n");
+        }
+        git(&["add", "."]);
+        git(&["commit", "-qm", "one"]);
+
+        let repo = Repo::of(&root, &env).unwrap();
+        let folders = ["a".to_string()];
+        let (_, judged) = repo.found(&folders, &repo.blobs("HEAD", &folders).unwrap()).unwrap();
+        dir.write("a/saved.rs", "another writer's\n");
+        dir.write("a/new.rs", "another writer's\n");
+        let both = ["a/kept.rs", "a/saved.rs"].map(String::from);
+
+        let written = repo.check_out("HEAD", &both, false, &judged);
+        assert!(written.is_err_and(|why| why.contains("a/saved.rs was saved by another writer")));
+        assert!(repo.check_out("HEAD", &["a/new.rs".to_string()], false, &judged).is_err(), "a file that was not there");
+        assert!(repo.remove(&both, &[], &judged).is_err());
+        assert_eq!(std::fs::read_to_string(dir.path("a/saved.rs")).unwrap(), "another writer's\n");
+        assert!(!std::path::Path::new(&dir.path("a/kept.rs")).exists(), "the unchanged one goes");
+    }
 }

@@ -10,11 +10,12 @@
 //   recoverablePaths(root, rels) -> Set of the `rels` whose bytes on disk some commit holds at that path (HEAD first, then history)
 //   unrecoverableStaged(root, paths) -> the `paths` whose index blob no commit reachable from HEAD, a branch, a tag or a remote holds at that path (HEAD's own blob always passes)
 //   dropStaged(root, paths, tracked) -> removes the index entries of those paths that `tracked` (the index's paths) holds
-//   checkout(root, commit, files, { alsoIndex }) -> git writes the commit's version of each file into the work tree. The index is
+//   judge(root, paths) -> Map path -> what the file on disk holds; removeFiles and checkout stop before one that holds something else by then
+//   checkout(root, commit, files, judged, { alsoIndex }) -> git writes the commit's version of each file into the work tree. The index is
 //     untouched, except with alsoIndex (the commit is HEAD): those entries are set to HEAD's too, which is what leaves `git status`
 //     clean for a file git wrote with CRLF line endings (a worktree-only restore leaves its index entry stale and status shows it modified)
 //   checkFolders(root, files) -> throws when the folder of a file is, or lies behind, a link: a change there would land elsewhere
-//   removeFiles(root, files, emptiedDirs) -> deletes the files, then the directories they emptied; judges each folder again right before
+//   removeFiles(root, files, emptiedDirs, judged) -> deletes the files, then the directories they emptied; judges each folder again right before
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
@@ -90,7 +91,16 @@ const isLink = (path) => { try { return lstatSync(path).isSymbolicLink(); } catc
 // A link in the file's place holds the other file's bytes, not its own.
 const bytesOf = (root, rel) => (isLink(join(root, rel)) ? [] : variants(root, rel, FILE_MAX_BYTES));
 
-export const sameBytes = (root, path, id) => bytesOf(root, path).slice(0, 2).map(blobId).includes(id);
+const formsOf = (root, path) => bytesOf(root, path).slice(0, 2).map(blobId);
+
+export const sameBytes = (root, path, id) => formsOf(root, path).includes(id);
+
+export const judge = (root, paths) => new Map([...paths].map((path) => [path, formsOf(root, path).join()]));
+
+function checkUnchanged(root, file, judged) {
+  try { lstatSync(join(root, file)); } catch { return; }
+  if (!judged.get(file) || judged.get(file) !== formsOf(root, file).join()) throw new Error(`${file} was saved by another writer meanwhile: stopped before it and the rest, run it again`);
+}
 
 /** The paths of `rels` whose bytes on disk HEAD, or a commit reachable from HEAD, a branch, a tag or a remote, holds at that path. */
 export function recoverablePaths(root, rels) {
@@ -123,14 +133,20 @@ export function dropStaged(root, paths, tracked) {
   for (let i = 0; i < staged.length; i += CHUNK) run(root, ['restore', '--source=HEAD', '--staged', '--', ...staged.slice(i, i + CHUNK)]);
 }
 
-export function checkout(root, commit, files, { alsoIndex = false } = {}) {
+export function checkout(root, commit, files, judged, { alsoIndex = false } = {}) {
   const index = alsoIndex ? ['--staged'] : [];
-  for (let i = 0; i < files.length; i += CHUNK) run(root, ['restore', `--source=${commit}`, '--worktree', ...index, '--', ...files.slice(i, i + CHUNK)]);
+  for (let i = 0; i < files.length; i += CHUNK) {
+    const chunk = files.slice(i, i + CHUNK);
+    checkFolders(root, chunk);
+    for (const file of chunk) checkUnchanged(root, file, judged);
+    run(root, ['restore', `--source=${commit}`, '--worktree', ...index, '--', ...chunk]);
+  }
 }
 
-export function removeFiles(root, files, emptiedDirs) {
+export function removeFiles(root, files, emptiedDirs, judged) {
   for (const file of files) {
     checkFolders(root, [file]);
+    checkUnchanged(root, file, judged);
     rmSync(join(root, file), { force: true });
   }
   for (const dir of emptiedDirs) {

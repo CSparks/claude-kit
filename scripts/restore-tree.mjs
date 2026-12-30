@@ -21,7 +21,7 @@
 
 import { isMain } from './is-main.mjs';
 import { emptiedParents, planRestore, STAGED } from './restore-tree/plan.mjs';
-import { checkFolders, checkout,commitOf, diskFiles, dropStaged, recoverablePaths, removeFiles, repoPaths, sameBytes, trackedFiles, treeBlobs, treeRoot, unrecoverableStaged } from './restore-tree/repo.mjs';
+import { checkFolders, checkout,commitOf, diskFiles, dropStaged, judge, recoverablePaths, removeFiles, repoPaths, sameBytes, trackedFiles, treeBlobs, treeRoot, unrecoverableStaged } from './restore-tree/repo.mjs';
 
 const SHOWN = 20;
 const USAGE = 'usage: restore-tree [--dry-run] <rev> <dir> [<dir> ...]   |   restore-tree [--dry-run] --back <dir> [<dir> ...]';
@@ -44,14 +44,15 @@ function planFor(root, commit, paths, atHead) {
   const disk = diskFiles(root, paths);
   const tracked = trackedFiles(root, paths);
   checkFolders(root, [...disk, ...tracked, ...target.keys()]);
-  const touched = [...disk].filter((p) => !target.has(p) || !sameBytes(root, p, target.get(p)));
+  const judged = judge(root, disk);
+  const touched =[...disk].filter((p) => !target.has(p) || !sameBytes(root, p, target.get(p)));
   const plan = planRestore({ target, disk, tracked, matchesTarget: (p) => sameBytes(root, p, target.get(p)), recoverable: recoverablePaths(root, touched) });
   if (atHead) {
     const refused = new Set(plan.refuse.map((r) => r.path));
     const indexReset = [...plan.write, ...plan.remove].filter((p) => tracked.has(p));
     for (const path of unrecoverableStaged(root, indexReset)) if (!refused.has(path)) plan.refuse.push({ path, why: STAGED });
   }
-  return { ...plan, tracked };
+  return { ...plan, tracked, judged };
 }
 
 export function restoreTree(argv, { out = process.stdout, err = process.stderr, cwd = process.cwd() } = {}) {
@@ -73,9 +74,9 @@ export function restoreTree(argv, { out = process.stdout, err = process.stderr, 
       return 0;
     }
     checkFolders(root, [...plan.remove, ...plan.write]);
-    removeFiles(root, plan.remove, emptiedParents(plan.remove, paths));
+    removeFiles(root, plan.remove, emptiedParents(plan.remove, paths), plan.judged);
     if (atHead) dropStaged(root, plan.remove, plan.tracked);
-    checkout(root, commit, plan.write, { alsoIndex: atHead });
+    checkout(root, commit, plan.write, plan.judged, { alsoIndex: atHead });
     out.write(`restore-tree: ${paths.join(', ')} ${label}: ${summary}\n${plan.leave.length ? `left alone:\n${shown(plan.leave).join('\n')}\n` : ''}${back ? '' : '  return them with: restore-tree --back ' + dirs.join(' ') + '\n'}`);
     return 0;
   } catch (e) {

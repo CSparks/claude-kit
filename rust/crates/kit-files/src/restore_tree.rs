@@ -60,7 +60,7 @@ fn run_typed(call: &Call, typed: &Typed) -> Result<String, String> {
     let commit = repo.commit(&typed.rev)?;
     let is_head = commit == repo.commit(HEAD)?;
     let target = repo.blobs(&commit, &folders)?;
-    let found = repo.found(&folders, &target)?;
+    let (found, judged) = repo.found(&folders, &target)?;
     let mut plan = plan::plan(target.keys(), &found);
     let is_tracked = |path: &&String| found.get(*path).is_some_and(|found| found.is_tracked);
     if is_head {
@@ -79,11 +79,11 @@ fn run_typed(call: &Call, typed: &Typed) -> Result<String, String> {
         return Ok(format!("restore-tree (dry run, nothing changed): {named} {place}: {summary}\n{}\n", shown(steps)));
     }
     repo.check_folders(plan.remove.iter().chain(&plan.write).map(String::as_str))?;
-    repo.remove(&plan.remove,&emptied(&plan.remove, &folders))?;
+    repo.remove(&plan.remove, &emptied(&plan.remove, &folders), &judged)?;
     if is_head {
         repo.unstage(&plan.remove.iter().filter(is_tracked).map(String::as_str).collect::<Vec<_>>())?;
     }
-    repo.check_out(&commit, &plan.write, is_head)?;
+    repo.check_out(&commit, &plan.write, is_head, &judged)?;
     let left = if plan.leave.is_empty() { String::new() } else { format!("left alone:\n{}\n", shown(plan.leave.iter().cloned())) };
     let way_back = if typed.is_back { String::new() } else { format!("  return them with: restore-tree --back {}\n", typed.folders.join(" ")) };
     Ok(format!("restore-tree: {named} {place}: {summary}\n{left}{way_back}"))
