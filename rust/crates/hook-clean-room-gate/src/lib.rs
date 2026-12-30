@@ -6,6 +6,7 @@
 //! agent and the main thread pass.
 
 mod brief;
+mod built_words;
 mod closed;
 mod commands;
 

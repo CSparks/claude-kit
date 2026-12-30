@@ -1,9 +1,13 @@
 //! What a clean-room agent's shell line may not do: run a search without the switch, run one that cannot take it, or
 //! name a closed file.
 
+use std::collections::HashSet;
+
 use hook_core::Call;
 use kit_shell::command_leads::command_leads;
 use kit_shell::shell_segments::{segments, shell_args, shell_of_tool};
+
+use crate::built_words::{as_the_shell_joins, may_be_a_file_address, without_quotes};
 
 /// The verbs that answer from files and take the switch.
 const SWITCHED: &[&str] = &["code", "sym", "file", "lines"];
@@ -119,15 +123,31 @@ fn may_hide_an_address(word: &str) -> bool {
         let (before, rest) = (&lower[..at], &lower[at + FILE_ADDRESS.len()..]);
         before.ends_with(|c: char| !c.is_alphabetic()) && !rest.is_empty()
     };
-    // `${HOME}:/a` is a variable and no pattern.
-    let is_patterned = |scheme: &str| scheme.char_indices().any(|(at, sign)| matches!(sign, '{' | '[') && !scheme[..at].ends_with('$'));
-    lower.contains("://") || lower.match_indices(FILE_ADDRESS).any(after_a_sign) || lower.split_once(':').is_some_and(|(scheme, rest)| is_patterned(scheme) && leads_or_hides(rest))
+    lower.contains("://") || lower.match_indices(FILE_ADDRESS).any(after_a_sign) || may_be_a_file_address(word)
+}
+
+/// The words of a line, broken at quotes too.
+fn words_of(line: &str) -> impl Iterator<Item = &str> {
+    line.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c)).filter(|word| !word.is_empty() && !word.starts_with('-'))
+}
+
+/// What a word that the shell puts together from quoted parts names and may not.
+fn closed_built_word(command: &str, shell: &str, holds: &dyn Fn(&str) -> bool) -> Option<String> {
+    if let Some(word) = words_of(&without_quotes(command)).find(|word| may_be_a_file_address(word)) {
+        return Some(format!("the command names {word}, which may be an address of a file: write its plain path instead"));
+    }
+    let built = as_the_shell_joins(command, shell);
+    let written: HashSet<&str> = words_of(command).collect();
+    let mut words = words_of(&built).filter(|word| !written.contains(word) || word.contains('\\'));
+    words.find_map(|word| {
+        let closed = names_closed(word, holds) || (word.contains('\\') && names_closed(&word.replace('\\', ""), holds));
+        closed.then(|| format!("the command names {word}, which closed_paths lists"))
+    })
 }
 
 /// What a word of the line names and may not: a closed file, a `rev:path` read included, and an address of a file.
 fn closed_word(command: &str, has_list: bool, holds: &dyn Fn(&str) -> bool) -> Option<String> {
-    let mut words = command.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c)).filter(|word| !word.is_empty() && !word.starts_with('-'));
-    words.find_map(|word| {
+    words_of(command).find_map(|word| {
         if is_file_address(word, has_list) {
             return Some(format!("the command names {word}, an address of a file: write its plain path instead"));
         }
@@ -140,5 +160,6 @@ fn closed_word(command: &str, has_list: bool, holds: &dyn Fn(&str) -> bool) -> O
 
 /// `has_list`: the project of the call says what is closed.
 pub fn breach(call: &Call, command: &str, has_list: bool, holds: &dyn Fn(&str) -> bool) -> Option<String> {
-    searches(command, shell_of_tool(call.payload.tool_name())).or_else(|| closed_word(command, has_list, holds))
+    let shell = shell_of_tool(call.payload.tool_name());
+    searches(command, shell).or_else(|| closed_word(command, has_list, holds)).or_else(|| closed_built_word(command, shell, holds))
 }

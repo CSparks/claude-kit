@@ -87,7 +87,7 @@ fn closed_files_are_not_read_by_any_tool() {
     assert!(project.refuses("Grep", json!({ "pattern": "x", "path": project.temp.path("repo/vendor/closed/voice.cpp") }), "a1"));
     assert!(project.refuses("Grep", json!({ "pattern": "x" }), "a1"));
     assert!(!project.refuses("Grep", json!({ "pattern": "x", "path": project.temp.path("repo/src/open.cpp") }), "a1"));
-    for command in ["cat vendor/closed/voice.cpp", "sed -n 1,9p src/dsp/one.h", "git show HEAD:vendor/closed/voice.cpp", "cd vendor/closed && cat voice.cpp"] {
+    for command in ["cat vendor/closed/voice.cpp", "sed -n 1,9p src/dsp/one.h", "git show HEAD:vendor/closed/voice.cpp", "cd vendor/closed && cat voice.cpp", "cat ven\"dor\"/closed/voice.cpp", r"cat ven\dor/clo'se'd/voice.cpp"] {
         assert!(project.shell(command), "{command}");
     }
     for command in ["cat src/open.cpp", "sed s:a:b: src/open.cpp", "echo x // a comment", "cat src/none.cpp"] {
@@ -147,8 +147,29 @@ fn an_address_of_a_file_is_refused_unread() {
         "curl 'x,file:C%7C/dev/x'",
         "curl fil\"\"e:///C%7C/dev/x/vendor/closed/voice.cpp",
         "curl gopher://example.org/a",
+        "curl 'fil{e:}///C%7C/dev/x/vendor/closed/voice.cpp'",
+        "curl 'fil{e:}/C%7C/dev/x/vendor/closed/voice.cpp'",
+        "curl '[f-f]ile{:}///C%7C/dev/x/vendor/closed/voice.cpp'",
+        "curl '[a-z]ile{:}/dev/x/vendor/closed/voice.cpp'",
+        "curl '{http,file}{:,x}/C%7C/dev/x/vendor/closed/voice.cpp'",
+        "curl fi\"l\"e:/C%7C/dev/x/vendor/closed/voice.cpp",
+        "curl fi'le':/C%7C/dev/x/vendor/closed/voice.cpp",
+        r"curl fi\le:/C%7C/dev/x/vendor/closed/voice.cpp",
+        "curl --url=\"fi\"le:/C%7C/dev/x/vendor/closed/voice.cpp",
+        "curl \"file\"\":\"C%7C/dev/x/vendor/closed/voice.cpp",
+        "curl fi`le:/C%7C/dev/x/vendor/closed/voice.cpp",
+        "curl fi\\\nle:/C%7C/dev/x/vendor/closed/voice.cpp",
+        "cmd /c curl fi^le:/C%7C/dev/x/vendor/closed/voice.cpp",
+        r"curl $'fi\x6ce:/C%7C/dev/x/vendor/closed/voice.cpp'",
+        r"curl $'\146ile:/C%7C/dev/x/vendor/closed/voice.cpp'",
+        "curl fi\"l{e:\"}/dev/x/vendor/closed/voice.cpp",
     ];
-    let plain = ["curl https://example.org/a?b=c://d", "docker run -v ${PWD}:/app x", "git show HEAD@{1}:src/none.cpp", "echo [file: x]", "echo profile:/a"];
+    let plain = [
+        r#"curl -d '{"a":"b/c","profile":"/opt/a"}' https://example.org/a"#,
+        r#"echo '{"file":"none"}'"#,
+        r"sed 's/a\.b\/c: d/e/' src/none.cpp",
+        "git log --format='%h %an: %s' {a,b}:c/d",
+        "echo '[x-z]:/a' \"it's 50%: file\"","curl https://example.org/a?b=c://d", "docker run -v ${PWD}:/app x", "git show HEAD@{1}:src/none.cpp", "echo [file: x]", "echo profile:/a"];
     let judged = |list: &str| {
         for command in hidden {
             assert!(project.shell(command), "{list} list: {command}");
