@@ -106,7 +106,7 @@ impl Web {
         }
     }
 
-    fn serve(&self, mut stream: TcpStream) -> io::Result<()> {
+    fn serve(self: &Arc<Web>, mut stream: TcpStream) -> io::Result<()> {
         stream.set_write_timeout(Some(WRITE_TIME))?;
         stream.set_nodelay(true)?;
         let mut connection = Connection::new(stream.try_clone()?, Instant::now() + REQUEST_TIME);
@@ -122,7 +122,7 @@ impl Web {
         if head.method == "GET" && path == stream::PATH {
             return self.stream(stream, &head);
         }
-        let answered = body(&mut connection, &head).and_then(|body| Request::new(&head.method, &head.path, body)).and_then(|asked| routes::answer(self, &asked));
+        let answered = body(&mut connection, &head).and_then(|body| Request::new(&head.method, &head.path, body)).and_then(|asked| routes::answer(self, &head.path, asked));
         send(&mut stream, &head, &answered.unwrap_or_else(Reply::from))?;
         finish(&mut stream)
     }

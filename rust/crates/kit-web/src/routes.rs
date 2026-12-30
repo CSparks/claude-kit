@@ -1,6 +1,7 @@
 //! Which part answers which address.
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use kit_store::cache::select::select;
 use serde_json::json;
@@ -15,6 +16,8 @@ const SERVICE: &str = "claude-kit-web";
 const FILLED: &str = "SELECT value FROM meta WHERE key = 'hydrated_at'";
 /// The addresses whose answers come from the database.
 const FROM_DATABASE: [&str; 3] = ["mentions", "projects", "waiting"];
+/// The answers that read files in the folder of every project.
+const FROM_EVERY_PROJECT: [&str; 4] = ["mentions", "projects", "questions", "waiting"];
 
 fn health(web: &Web) -> Reply {
     Reply::data(json!({ "status": "ok", "cacheFresh": filled(web).is_ok() }), json!({}))
@@ -40,7 +43,7 @@ fn resident(web: &Web) -> Reply {
 }
 
 fn project(web: &Web, asked: &Request, key: &str, rest: &[&str]) -> Option<Result<Reply, Fault>> {
-    let of = |act: &dyn Fn(&Project) -> Result<Reply, Fault>| Some(Project::of(&web.env(), key).and_then(|project| act(&project)));
+    let of = |act: &dyn Fn(&Project) -> Result<Reply, Fault>| Some(Project::named_by(&web.projects(), key).and_then(act));
     match (asked.method.as_str(), rest) {
         ("GET" | "HEAD", ["tickets"]) => of(&|project| tickets::list(&web.env(), project, asked)),
         ("GET" | "HEAD", ["tickets", id]) => of(&|project| detail::ticket(web, project, id, asked.asked("agent"))),
@@ -79,7 +82,17 @@ fn api(web: &Web, asked: &Request, parts: &[&str]) -> Option<Result<Reply, Fault
     }
 }
 
-pub fn answer(web: &Web, asked: &Request) -> Result<Reply, Fault> {
+/// The answer to one request, `address` being its path and query as sent.
+pub fn answer(web: &Arc<Web>, address: &str, asked: Request) -> Result<Reply, Fault> {
+    let reads_every_project = asked.is_read && matches!(&asked.parts[..], [api, what] if api == "api" && FROM_EVERY_PROJECT.contains(&what.as_str()));
+    if !reads_every_project {
+        return found(web, &asked);
+    }
+    let (own, asked) = (Arc::clone(web), Arc::new(asked));
+    web.answers.get(address, move || found(&own, &asked))
+}
+
+fn found(web: &Web, asked: &Request) -> Result<Reply, Fault> {
     let parts: Vec<&str> = asked.parts.iter().map(String::as_str).collect();
     let answered = match parts.as_slice() {
         ["health"] if asked.is_read => Some(Ok(health(web))),

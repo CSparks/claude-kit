@@ -35,6 +35,7 @@ pub struct Project {
 }
 
 impl Project {
+    /// Reads the settings of each, so a request takes them from [`Web::projects`].
     pub fn all(env: &Env) -> Vec<Project> {
         let found = project_ai_dirs(&read_registry(&registry_path(env))).into_iter().map(|(name, ai_dir)| {
             let key = Some(read_id_config(Path::new(&ai_dir)).key).filter(|key| !key.is_empty()).unwrap_or_else(|| name.clone());
@@ -58,10 +59,10 @@ impl Project {
         project_name::proper_name(&self.named())
     }
 
-    /// The project an address names, in any letter case.
-    pub fn of(env: &Env, key: &str) -> Result<Project, Fault> {
+    /// The project of `all` that an address names, in any letter case.
+    pub fn named_by<'a>(all: &'a [Project], key: &str) -> Result<&'a Project, Fault> {
         let wanted = key.to_lowercase();
-        Project::all(env).into_iter().find(|project| project.key.to_lowercase() == wanted).ok_or_else(|| Fault::missing(format!("unknown project '{key}'")))
+        all.iter().find(|project| project.key.to_lowercase() == wanted).ok_or_else(|| Fault::missing(format!("unknown project '{key}'")))
     }
 
     /// The name its settings give it, read each time so that a change shows at once.
@@ -103,7 +104,7 @@ pub fn list(web: &Web) -> Result<Reply, Fault> {
     let env = web.env();
     let (counts, last) = (by_scope(&env, OPEN)?, by_scope(&env, LAST)?);
     let of = |rows: &HashMap<String, Record>, key: &str, column: &str| rows.get(key).and_then(|row| row.get(column)).cloned();
-    let row = |project: Project| {
+    let row = |project: &Project| {
         let words = words(&project.ai_dir);
         json!({
             "key": project.key, "name": project.name, "displayName": project.display_name(),
@@ -111,7 +112,7 @@ pub fn list(web: &Web) -> Result<Reply, Fault> {
             "lastActivity": of(&last, &project.key, "ts"), "types": words.types, "priorities": words.priorities,
         })
     };
-    let data: Vec<Value> = Project::all(&env).into_iter().map(row).collect();
+    let data: Vec<Value> = web.projects().iter().map(row).collect();
     let count = data.len();
     Ok(Reply::data(data.into(), json!({ "count": count })))
 }

@@ -1,5 +1,7 @@
 //! Every comment of every project that calls someone with `@`, and the notes that they read it.
 
+use std::sync::Arc;
+
 use kit_base::jstext::is_space;
 use kit_store::cache::commented_tickets;
 use kit_store::comments::{acknowledged, parse_comments};
@@ -33,10 +35,10 @@ struct Mention {
 }
 
 /// Those of every project, unread first and then the newest, and one row for each project that could be read.
-fn collected(web: &Web, agent: &str) -> (Vec<(usize, Mention)>, Vec<Project>, Vec<Value>) {
+fn collected(web: &Web, agent: &str) -> (Vec<(usize, Mention)>, Arc<Vec<Project>>, Vec<Value>) {
     let env = web.env();
     let (mut found, mut rows) = (Vec::new(), Vec::new());
-    let projects = Project::all(&env);
+    let projects = web.projects();
     for (at, project) in projects.iter().enumerate() {
         // A project whose store the database does not hold leaves the others in the list.
         let Ok(tickets) = commented_tickets(&env, &project.key, &format!("@{agent}")) else { continue };
@@ -79,7 +81,8 @@ pub fn list(web: &Web, asked: &Request) -> Reply {
 pub fn read_one(web: &Web, asked: &Request) -> Result<Reply, Fault> {
     let agent = who(web, asked.word("agent"));
     let reference = asked.word("ref").ok_or_else(|| Fault::request("ref is required (<id>#<ordinal>)"))?;
-    let project = Project::of(&web.env(), &asked.sent("projectKey").unwrap_or_default())?;
+    let projects = web.projects();
+    let project = Project::named_by(&projects, &asked.sent("projectKey").unwrap_or_default())?;
     let refusal = || Fault::new(409, "not_writable", format!("project '{}' has no local repo here — acks are not writable", project.key));
     let root = project.root.as_deref().ok_or_else(refusal)?;
     let (reference, already) = acknowledge(root, &reference, &agent, now_ms()).map_err(|why| Fault::new(400, "ack_failed", why))?;

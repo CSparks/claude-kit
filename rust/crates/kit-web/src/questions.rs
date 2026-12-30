@@ -14,7 +14,6 @@ use kit_store::questions::js::utf16_prefix;
 use kit_store::tickets::js_text::locale_compare;
 use serde_json::{json, Value};
 
-use crate::projects::Project;
 use crate::reply::{Fault, Reply};
 use crate::request::Request;
 use crate::{now_ms, Web};
@@ -105,7 +104,7 @@ pub fn list(web: &Web, asked: &Request) -> Result<Reply, Fault> {
     if status.is_some_and(|status| !STATUSES.contains(&status)) {
         return Err(Fault::request(format!("status must be one of {}", STATUSES.join(", "))));
     }
-    let labels: HashMap<String, String> = Project::all(&web.settings.env).into_iter().map(|one| (one.name.clone(), one.display_name())).collect();
+    let labels: HashMap<String, String> = web.projects().iter().map(|one| (one.name.clone(), one.display_name())).collect();
     let number = |name: &str| asked.asked(name).and_then(|text| trim(text).parse::<usize>().ok()).filter(|number| *number > 0);
     let size = number("pageSize").filter(|size| PAGE_SIZES.contains(size)).unwrap_or(PAGE_SIZE);
     let read = web.questions.read(&web.asked());

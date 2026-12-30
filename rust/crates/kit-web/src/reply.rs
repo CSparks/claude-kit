@@ -7,6 +7,7 @@ pub const JSON: &str = "application/json; charset=utf-8";
 /// Seconds after which an answer that was not ready may be asked for again.
 const ASK_AGAIN: &str = "2";
 
+#[derive(Clone)]
 pub struct Reply {
     pub status: u16,
     pub kind: &'static str,
@@ -33,7 +34,7 @@ impl Reply {
 }
 
 /// A refusal, or an answer that could not be given.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Fault {
     pub status: u16,
     pub code: &'static str,

@@ -61,12 +61,13 @@ fn flagged(session: &str, viewer: &str) -> Vec<String> {
 
 pub fn board(web: &Web) -> Result<Reply, Fault> {
     let (env, viewer) = (web.env(), web.viewer());
-    let mut projects = Project::all(&env);
+    let all = web.projects();
+    let mut projects: Vec<&Project> = all.iter().collect();
     projects.sort_by(|a, b| a.name.cmp(&b.name));
     let mut board = Vec::new();
     for project in projects {
         let session = local_files::read(&jspath::join(Style::native(), &[&project.ai_dir, "SESSION.md"])).unwrap_or_default();
-        let mut items = reviews(&env, &project)?;
+        let mut items = reviews(&env, project)?;
         items.extend(questions(&project.ai_dir));
         items.extend(flagged(&String::from_utf8_lossy(&session), &viewer).into_iter().map(|text| json!({ "kind": "needs", "text": text })));
         if !items.is_empty() {

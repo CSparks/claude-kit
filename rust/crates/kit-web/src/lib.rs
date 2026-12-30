@@ -6,6 +6,7 @@ mod detail;
 mod files;
 mod guard;
 mod mentions;
+mod newest;
 mod projects;
 mod questions;
 mod reply;
@@ -28,6 +29,10 @@ use kit_base::identity::resolve_user;
 use kit_base::Env;
 use kit_store::command::Call;
 use kit_store::registry::{read_registry, registry_path};
+
+use newest::Newest;
+use projects::Project;
+use reply::{Fault, Reply};
 
 /// The port the page has when none is named.
 pub const PORT: u16 = 4319;
@@ -53,6 +58,9 @@ pub struct Web {
     /// The database has read the stores at least once.
     is_filled: AtomicBool,
     questions: questions::Held,
+    projects: Arc<Newest<Arc<Vec<Project>>>>,
+    /// By address, those that take a file of every project.
+    answers: Arc<Newest<Result<Reply, Fault>>>,
     remotes: detail::Remotes,
     commits: Arc<commit::Commits>,
 }
@@ -67,6 +75,8 @@ impl Web {
             last_asked: Mutex::new(Instant::now()),
             is_filled: AtomicBool::new(false),
             questions: questions::Held::default(),
+            projects: Arc::default(),
+            answers: Arc::default(),
             remotes: detail::Remotes::default(),
             commits: commit::Commits::new(&settings.env),
             settings,
@@ -94,6 +104,12 @@ impl Web {
     /// The environment of one request: what a read notes stays with it.
     fn env(&self) -> Env {
         self.settings.env.for_event()
+    }
+
+    /// Every project with its settings as they are now, or as they last were while a folder is slow to answer.
+    fn projects(&self) -> Arc<Vec<Project>> {
+        let env = self.settings.env.clone();
+        self.projects.get("", move || Arc::new(Project::all(&env)))
     }
 
     fn asked(&self) -> String {

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>claude-kit</title>
+    <script>
+      // Sets data-theme before the first paint, by the rules of src/live/theme.rs: anything but light or dark means system.
+      (function () {
+        var choice = null;
+        try { choice = localStorage.getItem('kit:theme'); } catch (e) { choice = null; }
+        var dark = matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = choice === 'light' || choice === 'dark' ? choice : dark ? 'dark' : 'light';
+      })();
+    </script>
+    <link rel="stylesheet" href="/page.css" />
+    <link rel="modulepreload" href="/page.js" />
+    <link rel="preload" href="/page_bg.wasm" as="fetch" type="application/wasm" crossorigin />
+    <script type="module">
+      import start from '/page.js';
+      start({ module_or_path: '/page_bg.wasm' });
+    </script>
+  </head>
+  <body></body>
+</html>
