@@ -180,6 +180,11 @@ impl Place {
         self.file(SESSIONS)
     }
 
+    /// The folder of the signs that a session's module loaded ([`crate::loaded`]).
+    pub fn loaded(&self) -> String {
+        self.file(LOADED)
+    }
+
     /// The folder of the programs that may send the door events ([`crate::door::peer`]).
     pub fn callers(&self) -> String {
         self.file(CALLERS)
