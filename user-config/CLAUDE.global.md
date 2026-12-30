@@ -71,6 +71,10 @@ tracked (`search-report.mjs`): the share of greps against q is a measured regres
   exports (CSV/OBJ/JSON), invariant checks. The maintainer judges visuals finally; his
   UAT overrides any finding. Screenshots are the last smell test, never the first: find
   and prove a fault with a numeric census over the whole world (road-generator RDG-D195).
+- **Routine usage of the kit opens no window (KIT-D251).** His words: "Routine usage of teh kit processes
+  should not open windows." It holds for the kit's own processes, its tests too, and for what an agent's
+  use of the kit starts: no console, no flash, no Alt-Tab entry. It does not cover other apps (a game, a
+  program a project builds or runs), nor something an agent opens for him in a browser or because he asked.
 - Minimize prepositional phrases and adverbs.
 - **Compress every reply. Lead with the answer; cut preamble and process narration.**
   Tight bullets, one idea each. Expand only when asked or genuinely needed. A yes/no
