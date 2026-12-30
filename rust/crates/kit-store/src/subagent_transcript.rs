@@ -11,7 +11,7 @@ use std::thread;
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::{jstext, stat_cache, Env};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::folder_names::names_in;
 
@@ -258,6 +258,8 @@ pub struct MessageEdits {
     pub landed: bool,
     /// The files of the other calls that have no result yet.
     pub pending: Vec<String>,
+    /// What the calls sent after this one ask for, in their order, where they have no result yet.
+    pub later: Vec<Map<String, Value>>,
 }
 
 /// The reach of the look for the other edits of a message.
@@ -277,7 +279,7 @@ pub fn message_edits(path: &str, tool_use_id: &str) -> Option<MessageEdits> {
         let sends = blocks(&entry).iter().any(|block| text(block, "type") == "tool_use" && text(block, "id") == tool_use_id);
         sends.then(|| id_of(&entry))?
     })?;
-    let (mut ids, mut files) = (Vec::new(), Vec::new());
+    let (mut ids, mut files, mut inputs) = (Vec::new(), Vec::new(), Vec::new());
     for entry in tail.lines().filter(|line| line.contains(&message)).filter_map(parsed).filter(|entry| id_of(entry).as_deref() == Some(&message)) {
         for block in blocks(&entry) {
             let input = block.get("input");
@@ -285,6 +287,7 @@ pub fn message_edits(path: &str, tool_use_id: &str) -> Option<MessageEdits> {
             if text(&block, "type") == "tool_use" && matches!(text(&block, "name"), "Edit" | "Write" | "MultiEdit") {
                 ids.push(text(&block, "id").to_string());
                 files.push(file.to_string());
+                inputs.push(input.and_then(Value::as_object).cloned().unwrap_or_default());
             }
         }
     }
@@ -294,7 +297,9 @@ pub fn message_edits(path: &str, tool_use_id: &str) -> Option<MessageEdits> {
     let landed = results.iter().any(|block| block.get("is_error").and_then(Value::as_bool) != Some(true) && answers_one(block));
     let waiting = |id: &String| id != tool_use_id && !results.iter().any(|block| text(block, "tool_use_id") == id);
     let pending = ids.iter().zip(&files).filter(|(id, _)| waiting(id)).map(|(_, file)| file.clone()).collect();
-    Some(MessageEdits { message, files, landed, pending })
+    let behind = ids.iter().position(|id| id == tool_use_id).map_or(ids.len(), |own| own + 1);
+    let later = ids.iter().zip(inputs).skip(behind).filter(|(id, _)| waiting(id)).map(|(_, input)| input).collect();
+    Some(MessageEdits { message, files, landed, pending, later })
 }
 
 /// The non-blank lines of the file's last 16 KiB.

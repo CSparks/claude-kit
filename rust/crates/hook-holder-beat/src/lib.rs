@@ -251,7 +251,8 @@ impl<'a> Edit<'a> {
         if !self.file.ends_with(".rs") || !is_build_input(&self.file) || path_excluded(&self.tree, REMOVAL_CHECK, &self.file) {
             return None;
         }
-        let text = removed_in_use::refusal(&self.file, self.call.payload.tool_input(), REMOVAL_CHECK)?;
+        let later = || self.later_edits();
+        let text = removed_in_use::refusal(&self.file, self.call.payload.tool_input(), later, REMOVAL_CHECK)?;
         // Asked last: whether a module chain reaches the file reads the whole crate.
         let footer = exclude_footer(REMOVAL_CHECK, &self.call.transcript());
         (!is_unreachable_source(&self.file)).then(|| format!("{text}\n{footer}"))

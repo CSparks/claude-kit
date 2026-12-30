@@ -14,13 +14,23 @@ use kit_broker::slots::build_write_hold::unmark_admitted;
 use kit_broker::slots::tree_hold::Tree;
 use kit_broker::slots::write_window::Place;
 use kit_store::subagent_transcript::{message_edits, MessageEdits};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{removed_in_use, Edit, Refused, HOLDER_CHECK};
 
 impl<'a> Edit<'a> {
     fn message(&self) -> Option<MessageEdits> {
         message_edits(&self.call.transcript(), self.call.payload.tool_use_id())
+    }
+
+    /// The edits sent behind this one in its message, each with the file it names in full. The transcript holds them when
+    /// the first is judged, except those the model is still sending.
+    pub(crate) fn later_edits(&self) -> Vec<(String, Map<String, Value>)> {
+        let named = |input: Map<String, Value>| {
+            let file = input.get("file_path").or_else(|| input.get("path")).and_then(Value::as_str)?;
+            Some((jspath::resolve(Style::native(), &self.call.cwd, &[file]), input))
+        };
+        self.message().map_or_else(Vec::new, |message| message.later.into_iter().filter_map(named).collect())
     }
 
     fn place(&self) -> Place<'_> {

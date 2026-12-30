@@ -279,6 +279,71 @@ fn a_build_of_a_later_file_of_the_message_holds_its_first_edit() {
     assert_eq!(game.door("a"), None);
 }
 
+impl Crate {
+    /// Sends a message of edits, all of them in the transcript before the first is judged, and saves those that pass.
+    /// Answers with each edit's refusal.
+    fn message(&self, message: &str, edits: &[(&str, &str, &str)]) -> Vec<Option<String>> {
+        let id = |at: usize| format!("toolu_{message}_{at}");
+        for (at, (file, old, new)) in edits.iter().enumerate() {
+            let input = json!({ "file_path": self.temp.path(&format!("repo/{file}")), "old_string": old, "new_string": new });
+            let call = json!({ "type": "tool_use", "id": id(at), "name": "Edit", "input": input });
+            self.record(json!({ "type": "assistant", "message": { "id": message, "content": [call] } }));
+        }
+        let judged = edits.iter().enumerate().map(|(at, (file, old, new))| {
+            let refusal = self.judge("", 0, &id(at), file, (old, new));
+            if refusal.is_none() {
+                let path = self.temp.path(&format!("repo/{file}"));
+                let text = std::fs::read_to_string(&path).unwrap();
+                std::fs::write(&path, text.replacen(old, new, 1)).unwrap();
+            }
+            self.answered(&id(at), refusal.is_some());
+            refusal
+        });
+        judged.collect()
+    }
+}
+
+const RENAME: (&str, &str, &str) = ("src/ball.rs", "pub const RADIUS", "pub const REACH");
+
+/// A rename sent in one message, the definition first, is judged by what the message leaves (KIT-T2564).
+#[test]
+fn a_rename_whose_uses_follow_in_the_same_message_passes() {
+    let game = Crate::new("message-rename");
+    let judged = game.message("m1", &[RENAME, ("src/door.rs", "ball::RADIUS", "ball::REACH"), ("src/door.rs", "    RADIUS\n", "    REACH\n")]);
+    assert_eq!(judged, [None, None, None]);
+}
+
+#[test]
+fn a_rename_that_leaves_a_use_is_refused_with_the_place_and_takes_the_message_with_it() {
+    let game = Crate::new("message-rename-left");
+    let judged = game.message("m1", &[RENAME, ("src/door.rs", "ball::RADIUS", "ball::REACH")]);
+    let first = judged[0].as_deref().expect("door.rs still reads it");
+    assert!(first.contains("removed-in-use") && first.contains("src/door.rs:3") && !first.contains("src/door.rs:1"), "{first}");
+    assert!(first.contains("1 later edit(s) seen"), "{first}");
+    assert!(judged[1].is_some(), "nothing of the message lands");
+}
+
+/// Only an edit that would land counts: one whose old text is not there, or is there twice, leaves the use.
+#[test]
+fn a_later_edit_that_would_fail_moves_no_use() {
+    for old in ["    RADIUS;\n", "RADIUS"] {
+        let game = Crate::new("message-rename-fails");
+        let judged = game.message("m1", &[RENAME, ("src/door.rs", old, "REACH")]);
+        assert!(judged[0].as_deref().is_some_and(|text| text.contains("src/door.rs:3")), "{judged:?}");
+    }
+}
+
+/// The edits of an earlier message, and those sent before this one, are not later ones.
+#[test]
+fn an_edit_of_another_message_moves_no_use() {
+    let game = Crate::new("message-rename-other");
+    let refused = game.message("m1", &[RENAME]);
+    assert!(refused[0].is_some());
+    let input = json!({ "file_path": game.temp.path("repo/src/door.rs"), "old_string": MOVE_USE.0, "new_string": MOVE_USE.1 });
+    game.record(json!({ "type": "assistant", "message": { "id": "m0", "content": [{ "type": "tool_use", "id": "toolu_m0", "name": "Edit", "input": input }] } }));
+    assert!(game.message("m2", &[RENAME])[0].is_some());
+}
+
 /// The check itself is as before: a message of its own that takes a used item away is refused each time.
 #[test]
 fn a_used_item_stays_refused_in_a_later_message() {

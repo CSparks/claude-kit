@@ -1,7 +1,7 @@
 //! An edit that takes a top-level item of a crate away while the crate still names it leaves every other writer's build
 //! broken until the last use follows (KIT-T2547). It is refused with the places, so the uses move first.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -17,8 +17,7 @@ const MANIFEST: &str = "Cargo.toml";
 const SOURCE_PLACES: &[&str] = &["src", "tests", "examples", "benches", "build.rs"];
 const MOST_PLACES: usize = 12;
 /// The order of edits that passes, told where the other one was just refused (KIT-T2563).
-const WHAT_WORKS: &str = "Edits are judged one at a time, in the order sent: a use fixed by a later edit of this message does not count.\n\
-In one file: one Edit that covers the definition and every use.\n\
+const WHAT_WORKS: &str = "In one file: one Edit that covers the definition and every use.\n\
 Across files, or uses far apart: 1. add the new item and keep the old, 2. move the uses, 3. take the old away last.";
 
 static DECLARATION: LazyLock<Regex> = LazyLock::new(|| {
@@ -133,21 +132,44 @@ fn after(before: &str, input: &Map<String, Value>) -> Option<String> {
     Some(if every { before.replace(&old, &new) } else { before.replacen(&old, &new, 1) })
 }
 
-/// The refusal of a call that takes an item away from under its uses.
-pub(crate) fn refusal(file: &str, input: &Map<String, Value>, check_id: &str) -> Option<String> {
+/// The sources a message leaves, by path in lower case with forward slashes: `next` for `file`, and each file a later edit
+/// changes as they leave it. An edit that would fail changes nothing.
+fn left_by(file: &str, next: String, later: &[(String, Map<String, Value>)]) -> BTreeMap<String, (String, String)> {
+    let key = |path: &str| path.replace('\\', "/").to_lowercase();
+    let mut left = BTreeMap::from([(key(file), (file.replace('\\', "/"), next))]);
+    for (path, input) in later {
+        let held = left.get(&key(path)).map(|(_, text)| text.clone());
+        let before = held.or_else(|| fs::read_to_string(path).ok().map(|text| text.replace('\r', ""))).unwrap_or_default();
+        let old = input.get("old_string").and_then(Value::as_str).map(|old| old.replace('\r', "")).filter(|old| !old.is_empty());
+        let every = input.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
+        let lands = every || old.is_none_or(|old| before.matches(&old).count() == 1);
+        if let Some(text) = after(&before, input).filter(|_| lands) {
+            left.insert(key(path), (path.replace('\\', "/"), text));
+        }
+    }
+    left
+}
+
+/// The refusal of a call that takes an item away from under its uses, once the `later` edits of its message are in too.
+pub(crate) fn refusal(file: &str, input: &Map<String, Value>, later: impl FnOnce() -> Vec<(String, Map<String, Value>)>, check_id: &str) -> Option<String> {
     let before = fs::read_to_string(file).ok()?.replace('\r', "");
     let next = after(&before, input)?;
-    let gone: Vec<Item> = declared(&before).into_iter().filter(|item| !provides(&next, &item.name)).collect();
+    let mut gone: Vec<Item> = declared(&before).into_iter().filter(|item| !provides(&next, &item.name)).collect();
     if gone.is_empty() {
         return None;
     }
     let root = crate_root(file)?.replace('\\', "/");
-    let file = file.replace('\\', "/");
+    let later = later();
+    let mut left = left_by(file, next, &later);
+    let (file, next) = left.remove(&file.replace('\\', "/").to_lowercase())?;
+    gone.retain(|item| !provides(&next, &item.name));
     let mut others = Vec::new();
     SOURCE_PLACES.iter().for_each(|place| sources(&Path::new(&root).join(place), &mut others));
-    others.retain(|other| !other.eq_ignore_ascii_case(&file));
+    others.retain(|other| !other.eq_ignore_ascii_case(&file) && !left.contains_key(&other.to_lowercase()));
+    let below = format!("{}/", root.to_lowercase());
+    let mut others: Vec<(String, String)> = others.into_iter().filter_map(|path| fs::read_to_string(&path).ok().map(|text| (path, text))).collect();
+    others.extend(left.into_iter().filter(|(key, _)| key.starts_with(&below) && key.ends_with(".rs")).map(|(_, one)| one));
     others.sort();
-    let others: Vec<(String, String)> = others.into_iter().filter_map(|path| fs::read_to_string(&path).ok().map(|text| (path, text))).collect();
     let relative = |path: &str| path.get(root.len() + 1..).unwrap_or(path).to_string();
     let mut places = Vec::new();
     for item in gone {
@@ -170,8 +192,12 @@ pub(crate) fn refusal(file: &str, input: &Map<String, Value>, check_id: &str) ->
     if more > 0 {
         places.push(format!("  and {more} more"));
     }
+    let counted = match later.len() {
+        0 => "No later edit of this message was seen, so the uses it may still move did not count.".to_string(),
+        seen => format!("The {seen} later edit(s) seen of this message are counted in: these uses are left after all of them."),
+    };
     Some(format!(
-        "BLOCKED: this edit takes away what the crate still names, so every writer's build would fail until the last use follows (check-id {check_id}, KIT-T2547).\n{}\n{WHAT_WORKS}",
+        "BLOCKED: this edit takes away what the crate still names, so every writer's build would fail until the last use follows (check-id {check_id}, KIT-T2547).\n{}\n{counted}\n{WHAT_WORKS}",
         places.join("\n")
     ))
 }
