@@ -1,6 +1,7 @@
 //! A request's address and body as the routes read them.
 
 use kit_base::jstext::trim;
+use kit_base::percent::unescaped;
 use serde_json::Value;
 
 use crate::reply::Fault;
@@ -17,30 +18,10 @@ pub struct Request {
     pub body: Value,
 }
 
-fn hex(byte: Option<&u8>) -> Option<u8> {
-    byte.and_then(|byte| char::from(*byte).to_digit(16)).and_then(|digit| u8::try_from(digit).ok())
-}
-
-/// The text of a percent-escaped one; none when an escape is broken or the bytes are no UTF-8.
-fn decoded(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let (mut out, mut at) = (Vec::with_capacity(bytes.len()), 0);
-    while let Some(byte) = bytes.get(at) {
-        if *byte == b'%' {
-            out.push(hex(bytes.get(at + 1))? << 4 | hex(bytes.get(at + 2))?);
-            at += 3;
-        } else {
-            out.push(*byte);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
 fn pairs(query: &str) -> Vec<(String, String)> {
     let plain = |text: &str| {
         let spaced = text.replace('+', " ");
-        decoded(&spaced).unwrap_or(spaced)
+        unescaped(&spaced).unwrap_or(spaced)
     };
     query.split('&').filter(|pair| !pair.is_empty()).map(|pair| pair.split_once('=').unwrap_or((pair, ""))).map(|(name, value)| (plain(name), plain(value))).collect()
 }
@@ -48,7 +29,7 @@ fn pairs(query: &str) -> Vec<(String, String)> {
 impl Request {
     pub fn new(method: &str, address: &str, body: Value) -> Result<Request, Fault> {
         let (path, query) = address.split_once('?').unwrap_or((address, ""));
-        let parts: Option<Vec<String>> = path.split('/').filter(|part| !part.is_empty()).map(decoded).collect();
+        let parts: Option<Vec<String>> = path.split('/').filter(|part| !part.is_empty()).map(unescaped).collect();
         Ok(Request {
             is_read: is_read(method),
             method: method.to_string(),
