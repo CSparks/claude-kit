@@ -95,11 +95,42 @@ fn points_away(top: &str) -> bool {
     dir.is_some_and(|dir| !stays_local(&dir) || !stays_local(&common_dir_of(&dir)))
 }
 
-/// Whether git, started in the folder `dir`, stays on the local drives: it follows what the `.git` it finds names.
-pub fn git_stays_local(dir: &str) -> bool {
-    let above = |at: &String| Some(jspath::dirname(Style::native(), at)).filter(|parent| parent != at);
-    let Some(real) = jspath::realpath(dir) else { return false };
-    std::iter::successors(Some(real), above).find(|at| has_marker(at)).is_none_or(|top| !points_away(&top))
+/// What holds a folder, as far as the folders themselves tell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Holder {
+    /// A work tree and its git directory, which is one git accepts and lies on a local drive with the one it shares.
+    Repo { top: String, git_dir: String },
+    Nothing,
+    /// A folder that is not there or lies elsewhere, a git directory itself, a `.git` that is broken or leads away.
+    Refused,
+}
+
+/// True for a folder that is itself laid out as a git directory, a bare repository among them, wherever its shared part is.
+fn is_bare(dir: &str) -> bool {
+    is_head(&join(&[dir, "HEAD"])) && (is_git_dir(dir) || !stays_local(&common_dir_of(dir)))
+}
+
+/// The repository that holds the folder `dir`. A `.git` folder git does not accept is passed over, as git passes it over.
+pub fn holder_of(dir: &str) -> Holder {
+    let Some(mut at) = jspath::realpath(dir).filter(|real| is_dir(real)) else { return Holder::Refused };
+    loop {
+        if has_marker(&at) {
+            if let Some(git_dir) = git_dir_of(&at) {
+                return Holder::Repo { top: jspath::slashed(&at), git_dir: jspath::slashed(&git_dir) };
+            }
+            if points_away(&at) || !is_dir(&join(&[&at, ".git"])) {
+                return Holder::Refused;
+            }
+        }
+        if is_bare(&at) {
+            return Holder::Refused;
+        }
+        let parent = jspath::dirname(Style::native(), &at);
+        if parent == at {
+            return Holder::Nothing;
+        }
+        at = parent;
+    }
 }
 
 fn inside_git_dir(path: &str) -> bool {

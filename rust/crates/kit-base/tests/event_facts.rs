@@ -59,7 +59,7 @@ fn the_common_git_facts_start_no_program() {
     git(&bare, &["init", "-q", "--bare"]);
     assert_eq!(paths::git_root_of_file_checked(&scratch.at("x.rs"), &env), Ok(String::new()));
     assert!(paths::git_root_of_file_checked(&format!("{bare}/x.rs"), &env).is_err(), "a bare repo is not no repo");
-    assert_eq!(env.starts(), 2);
+    assert_eq!(env.starts(), 0, "the folders tell both");
 }
 
 #[test]

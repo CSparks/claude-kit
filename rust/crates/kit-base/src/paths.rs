@@ -7,7 +7,9 @@ use crate::exec::{git_try, GitOutcome};
 use crate::jspath::{self, Style};
 use crate::jstext;
 use crate::local_files::{exists, is_dir, read};
-use crate::repo_fs::{git_stays_local, repo_top, GIT_ENV};
+use crate::local_files::stays_local;
+use crate::repo_fs::{holder_of, repo_top, Holder, GIT_ENV};
+use crate::repo_git::{self, Outside};
 
 const ROOT_MARKERS: &[&str] = &["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "CMakeLists.txt", ".git"];
 const VENDORED_DIRS: &[&str] = &["node_modules", "vendor", ".venv", "venv", "dist", "build", "target", ".git"];
@@ -22,10 +24,22 @@ fn dirname(path: &str) -> String {
     jspath::dirname(Style::native(), path)
 }
 
-/// What git says of the folder `dir`, asked in its real place: not at all where that would lead git to another machine.
+const NO_REPO: &str = "not a git repository";
+
+/// What git says of the folder `dir`, asked in its real place: of the repository `GIT_DIR` names, else of the one that holds
+/// it, and not at all where that would lead git to another machine.
 fn ask_git(args: &[&str], dir: &str, env: &Env) -> GitOutcome {
-    let real = jspath::realpath(dir).filter(|dir| git_stays_local(dir));
-    real.map_or_else(|| GitOutcome { ok: false, out: format!("{dir} is no folder of a local drive") }, |dir| git_try(args, &dir, env))
+    let untold = |out: String| GitOutcome { ok: false, out };
+    let Some(real) = jspath::realpath(dir) else { return untold(format!("{dir} is no folder of a local drive")) };
+    if let Some(named) = env.non_empty("GIT_DIR") {
+        let git_dir = jspath::resolve(Style::native(), &real, &[named]);
+        return if stays_local(&git_dir) { git_try(args, &real, env) } else { untold(format!("GIT_DIR {named} is no folder of a local drive")) };
+    }
+    match repo_git::named(&real, env) {
+        Ok((before, env)) => git_try(&before.iter().map(String::as_str).chain(args.iter().copied()).collect::<Vec<_>>(), &real, &env),
+        Err(Outside::NoRepo) => untold(NO_REPO.to_string()),
+        Err(Outside::Refused) => untold(format!("{dir} is in no work tree of a local drive that git accepts")),
+    }
 }
 
 /// The trimmed answer, "" for none.
@@ -51,7 +65,8 @@ pub fn git_root(cwd: &str, env: &Env) -> String {
 
 /// The superproject of the repo at `root`, "" when none.
 pub fn superproject_of(root: &str, env: &Env) -> String {
-    if !ancestors(&dirname(root)).any(|at| exists(&join(&[&at, ".git"]))) {
+    // Git looks for this one by itself, upward from the folder above.
+    if !matches!(holder_of(&dirname(root)), Holder::Repo { .. }) {
         return String::new();
     }
     told_by_git(&["rev-parse", "--show-superproject-working-tree"], root, env)
@@ -81,7 +96,7 @@ pub fn git_root_of_file_checked(file: &str, env: &Env) -> Result<String, String>
     if found.ok {
         return Ok(jstext::trim(&found.out).to_string());
     }
-    if found.out.to_ascii_lowercase().contains("not a git repository") {
+    if found.out.to_ascii_lowercase().contains(NO_REPO) {
         return Ok(String::new());
     }
     let said: Vec<u16> = jstext::trim(&found.out).encode_utf16().take(ERROR_UNITS).collect();

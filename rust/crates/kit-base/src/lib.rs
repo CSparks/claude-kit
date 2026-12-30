@@ -39,6 +39,7 @@ pub mod process_table;
 pub mod published_link;
 pub mod quiet_work;
 pub mod repo_fs;
+pub mod repo_git;
 pub mod runner;
 pub mod runtime_path;
 pub mod served_mark;

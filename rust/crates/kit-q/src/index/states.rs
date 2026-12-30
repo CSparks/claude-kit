@@ -151,8 +151,8 @@ mod tests {
             fs::create_dir_all(dirname(&file)).unwrap();
             fs::write(&file, if path == ".gitignore" { "*.log\n" } else { "x" }).unwrap();
         }
+        assert!(std::process::Command::new("git").args(["init", "-q", &dir]).status().unwrap().success());
         let git = |args: &[&str]| output_text(&dir, args, &env).unwrap();
-        git(&["init", "-q"]);
         git(&["add", "tracked.rs", ".gitignore"]);
         git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "t"]);
         fs::write(join(&[&dir, "tracked.rs"]), "yy").unwrap();

@@ -5,7 +5,8 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{git, init_repo, Scratch};
-use kit_base::repo_fs::repo_top;
+use kit_base::repo_fs::{holder_of, repo_top, Holder};
+use kit_base::repo_git::{self, Outside};
 use kit_base::{paths, Env};
 
 const FAR: &str = "//kit-no-such-host.invalid/share";
@@ -49,6 +50,59 @@ fn a_git_folder_a_file_names_on_another_machine_is_not_read() {
     }
     assert_eq!(env.starts(), 0, "git follows such a pointer itself");
     assert!(start.elapsed() < NOTHING_ASKED, "{:?}", start.elapsed());
+}
+
+/// Git passes over a `.git` it does not accept and looks further up; a repo can hold the files of a bare one.
+#[test]
+fn a_repository_git_would_find_by_itself_is_not_asked() {
+    let scratch = Scratch::new();
+    let mut env = Env::from_process();
+    scratch.write("pointed/.git", &format!("gitdir: {FAR}/git\n"));
+    scratch.folder("pointed/nested/.git");
+    let repo = scratch.folder("repo");
+    init_repo(&repo);
+    scratch.write("repo/bare/HEAD", "ref: refs/heads/main\n");
+    scratch.write("repo/bare/commondir", &format!("{FAR}/git\n"));
+    scratch.write("repo/bare/objects/kept", "");
+    scratch.write("repo/bare/refs/kept", "");
+    git(&repo, &["add", "bare"]);
+    git(&repo, &["commit", "-qm", "a bare layout"]);
+    assert_eq!(git(&repo, &["ls-files"]).lines().count(), 4);
+    let start = Instant::now();
+    for place in ["pointed/nested", "repo/bare", "repo/bare/refs"].map(|name| scratch.at(name)) {
+        assert_eq!(holder_of(&place), Holder::Refused, "{place}");
+        assert_eq!(repo_git::run(&place, &["status"], None, None, &env, &[]).err(), Some(Outside::Refused), "{place}");
+    }
+    assert_eq!(paths::git_root(&scratch.at("pointed/nested"), &env), "");
+    assert_eq!(paths::superproject_of(&scratch.at("pointed/nested/below"), &env), "");
+    env.set("GIT_DIR", &format!("{FAR}/git"));
+    assert_eq!(paths::git_root(&repo, &env), "");
+    assert_eq!(env.starts(), 0);
+    assert!(start.elapsed() < NOTHING_ASKED, "{:?}", start.elapsed());
+}
+
+#[test]
+fn the_named_repository_answers_as_the_one_git_finds() {
+    let scratch = Scratch::new();
+    let main = scratch.folder("main");
+    init_repo(&main);
+    scratch.write("main/sub/kept.txt", "x");
+    git(&main, &["add", "."]);
+    git(&main, &["commit", "-qm", "one"]);
+    let linked = scratch.at("linked");
+    git(&main, &["worktree", "add", "-q", "--detach", &linked]);
+    // An empty `.git` git passes over.
+    scratch.folder("main/sub/.git");
+    let mut env = Env::from_process();
+    env.set("GIT_INDEX_FILE", &scratch.at("no-index"));
+    for place in [main.clone(), scratch.at("main/sub"), linked.clone(), scratch.at("linked/sub")] {
+        for args in [&["rev-parse", "--show-toplevel"] as &[&str], &["rev-parse", "HEAD"], &["ls-files"], &["status", "--porcelain"]] {
+            let ran = repo_git::run(&place, args, None, None, &env, &[]).expect("a repo");
+            assert!(ran.succeeded(), "{place} {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
+            assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), git(&place, args), "{place} {args:?}");
+        }
+    }
+    assert_eq!(repo_git::run(&scratch.at("."), &["status"], None, None, &env, &[]).err(), Some(Outside::NoRepo));
 }
 
 /// Windows opens `repo.` as `repo`: a check asked about a file named that way must still find the project.

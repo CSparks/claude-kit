@@ -1,7 +1,7 @@
 //! A repo counts as fetched only when a fetch of it succeeded. The gits run one after the other.
 
 use kit_base::Env;
-use kit_store::git_state::{fetch_due, fetch_repos};
+use kit_store::git_state::{fetch_due, fetch_repos, wip_summary};
 
 const MINUTE_MS: i64 = 60_000;
 const START_MS: i64 = 1_800_000_000_000;
@@ -50,6 +50,19 @@ fn a_fetch_that_failed_is_tried_again_after_a_short_pause() {
     fetch_repos(std::slice::from_ref(&mine), START_MS, MINUTE_MS as u64, &env, &kit);
     assert!(!due(1_000), "not at the next event");
     assert!(due(3 * MINUTE_MS), "a failed fetch is no fetch");
+}
+
+/// An empty `.git` below a folder whose `.git` names a share: git itself goes on to the share.
+#[test]
+fn no_git_is_started_for_a_repository_on_another_machine() {
+    let dir = TempDir::new("fetch-far");
+    let (env, kit) = (Env::from_process(), dir.path("kit"));
+    std::fs::create_dir_all(dir.path("pointed/nested/.git")).expect("folders");
+    std::fs::write(dir.path("pointed/.git"), "gitdir: //kit-no-such-host.invalid/share/git\n").expect("a pointer");
+    let nested = dir.path("pointed/nested");
+    fetch_repos(std::slice::from_ref(&nested), START_MS, MINUTE_MS as u64, &env, &kit);
+    assert!(fetch_due(&nested, START_MS + 3 * MINUTE_MS, &env, &kit), "it is not taken for fetched");
+    assert_eq!((wip_summary(&nested, &env).dirty.len(), env.starts()), (0, 0));
 }
 
 #[test]

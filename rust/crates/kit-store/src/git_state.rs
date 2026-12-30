@@ -5,7 +5,7 @@ use std::fs::{self, File, FileTimes};
 use std::time::{Duration, UNIX_EPOCH};
 
 use kit_base::jspath::{self, Style};
-use kit_base::runner::{run_program, Program, Ran};
+use kit_base::repo_git::{self, Outside};
 use kit_base::{jstext, stat_cache, Env};
 
 use crate::js::pattern;
@@ -20,24 +20,14 @@ const UNPUSHED_LINE_MAX: usize = 140;
 
 const CALL_LIMIT_MS: u64 = 30_000;
 
-/// Runs a git that asks nobody for anything, takes no index lock and works on the repository `-C` names: an inherited
-/// `GIT_DIR` would outrank it, and a bare repository is not discovered. No hook of the repository runs.
-fn run_git(repo: &str, args: &[&str], env: &Env, limit_ms: u64) -> Ran {
-    let mut quiet = env.git_by_folder();
-    for (name, value) in [("GIT_TERMINAL_PROMPT", "0"), ("GIT_OPTIONAL_LOCKS", "0"), ("GCM_INTERACTIVE", "never")] {
-        quiet.set(name, value);
-    }
-    let all: Vec<&str> = ["-c", "safe.bareRepository=explicit", "-c", "core.hooksPath=/dev/null", "-C", repo].into_iter().chain(args.iter().copied()).collect();
-    run_program(&Program { program: "git", args: &all, cwd: repo, env: &quiet, stdin: None, limit_ms: Some(limit_ms) })
-}
+/// It asks nobody for anything and takes no index lock.
+const QUIET: [(&str, &str); 3] = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_OPTIONAL_LOCKS", "0"), ("GCM_INTERACTIVE", "never")];
 
-/// The trimmed output, or empty when git failed, could not start or passed its time limit.
+/// The trimmed output, or empty when git failed, was not started or passed its time limit.
 pub(crate) fn git(repo: &str, args: &[&str], env: &Env) -> String {
-    let ran = run_git(repo, args, env, CALL_LIMIT_MS);
-    if ran.succeeded() {
-        jstext::trim(&String::from_utf8_lossy(&ran.stdout)).to_string()
-    } else {
-        String::new()
+    match repo_git::run(repo, args, None, Some(CALL_LIMIT_MS), env, &QUIET) {
+        Ok(ran) if ran.succeeded() => jstext::trim(&String::from_utf8_lossy(&ran.stdout)).to_string(),
+        _ => String::new(),
     }
 }
 
@@ -126,8 +116,7 @@ fn stamp_fetch(repo: &str, succeeded: bool, now_ms: i64, env: &Env, kit_root: &s
 /// `git fetch --quiet`, ended at its time limit. False when it did not bring the repository up to date; a folder that
 /// is no repository has nothing to fetch.
 fn fetch(repo: &str, env: &Env, limit_ms: u64) -> bool {
-    let ran = run_git(repo, &["fetch", "--quiet"], env, limit_ms);
-    ran.succeeded() || String::from_utf8_lossy(&ran.stderr).contains("not a git repository")
+    repo_git::run(repo, &["fetch", "--quiet"], None, Some(limit_ms), env, &QUIET).map_or_else(|why| why == Outside::NoRepo, |ran| ran.succeeded())
 }
 
 /// Fetches every due repo at once and returns when all have ended. Each may take `left_ms`, 30 s at most, so only a run
