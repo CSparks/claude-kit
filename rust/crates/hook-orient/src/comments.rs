@@ -1,12 +1,9 @@
 //! What the project's tickets say back to a session: comments that mention it (scripts/comments.mjs) and tickets asked
 //! for again (scripts/asked-again.mjs). Both come from the database.
 
-use std::sync::LazyLock;
-
 use kit_store::cache::{commented_tickets, fronts, Front, Wanted};
+use kit_store::comments::{acknowledged, parse_comments};
 use kit_store::questions::bill_of_work::AWAITING_BILL;
-use regex::Regex;
-use serde_json::Value;
 
 use crate::decision_facts::scope;
 use crate::{clip, Ctx};
@@ -21,68 +18,21 @@ const CLOSED: [&str; 3] = ["review", "done", "superseded"];
 const ARCHIVE: &str = "tickets/archive/";
 const DEFAULT_AGENT: &str = "claude";
 
-static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-*]\s*\[([^\]]+)\]\s*\(comment\)\s*@([A-Za-z0-9_-]+):[ \t]*(.*)$").expect("fixed pattern"));
-static SPILL_HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^###\s+comment\s+#([0-9]+)(?-u:\b)").expect("fixed pattern"));
-static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#{2,3}\s").expect("fixed pattern"));
-static MENTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([A-Za-z0-9_-]+)").expect("fixed pattern"));
-
-#[derive(Debug, PartialEq)]
-pub struct Comment {
-    pub ordinal: usize,
-    pub ts: String,
-    pub author: String,
-    /// The whole text: the block in Notes when the History line only names it.
-    pub text: String,
-}
-
-/// Every authored comment of a ticket's body, oldest first.
-pub fn parse_comments(body: &str) -> Vec<Comment> {
-    let lines: Vec<&str> = body.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)).collect();
-    let mut spills = std::collections::HashMap::new();
-    for (at, line) in lines.iter().enumerate() {
-        let Some(number) = SPILL_HEAD.captures(line).and_then(|c| c[1].parse::<usize>().ok()) else { continue };
-        let text: Vec<&str> = lines[at + 1..].iter().take_while(|l| !HEADING.is_match(l)).copied().collect();
-        spills.insert(number, text.join("\n").trim().to_string());
-    }
-    lines
-        .iter()
-        .filter_map(|line| COMMENT.captures(line))
-        .enumerate()
-        .map(|(at, c)| Comment {
-            ordinal: at + 1,
-            ts: c[1].trim().to_string(),
-            author: c[2].to_string(),
-            text: spills.get(&(at + 1)).cloned().unwrap_or_else(|| c[3].trim().to_string()),
-        })
-        .collect()
-}
-
 fn agent(ctx: &Ctx) -> String {
     let env = &ctx.call.env;
     let named = env.non_empty("KIT_AGENT").or_else(|| env.non_empty("CLAUDE_AGENT")).map_or("", str::trim);
     if named.is_empty() { DEFAULT_AGENT } else { named }.to_string()
 }
 
-/// The `ref`s this agent has acknowledged, from the committed receipts beside the store.
-fn acked(ctx: &Ctx, agent: &str) -> Vec<String> {
-    let file = std::path::Path::new(&ctx.root).join(".ai").join("read-receipts.json");
-    let Ok(bytes) = std::fs::read(file) else { return Vec::new() };
-    let Ok(found) = serde_json::from_slice::<Value>(&bytes) else { return Vec::new() };
-    let text = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-    let acks = found.get("acks").and_then(Value::as_array);
-    acks.map(|acks| acks.iter().filter(|a| text(a, "agent") == agent).map(|a| text(a, "ref")).collect()).unwrap_or_default()
-}
-
 pub fn mentions(ctx: &mut Ctx) {
     let agent = agent(ctx);
     // The open-work block has already said why the database did not answer.
     let Ok(found) = commented_tickets(&ctx.call.env, &scope(&ctx.root), &format!("@{agent}")) else { return };
-    let acked = acked(ctx, &agent);
-    let wanted = agent.to_lowercase();
+    let acknowledged = acknowledged(&ctx.root, &agent);
     let unread: Vec<String> = found
         .iter()
         .flat_map(|(id, body)| parse_comments(body).into_iter().map(move |c| (format!("{id}#{}", c.ordinal), c)))
-        .filter(|(named, c)| MENTION.captures_iter(&c.text).any(|m| m[1].to_lowercase() == wanted) && !acked.contains(named))
+        .filter(|(named, c)| c.mentions(&agent) && !acknowledged.contains(named))
         .map(|(named, c)| {
             let text = c.text.split_whitespace().collect::<Vec<_>>().join(" ");
             format!("  {named} [{}] @{}: {}", c.ts, c.author, clip(&clip(&text, TEXT_MAX), LINE_MAX))

@@ -1,5 +1,6 @@
-//! `kit-q`: the search command of the kit. It answers the verbs named in [`entry::ANSWERED`] and gives every other call to
-//! `scripts/q.mjs` of the same kit folder, whose output it leaves untouched.
+//! `kit-q`: the search command of the kit. It answers the verbs about code and text named in [`entry::ANSWERED`] and those
+//! about work items in [`work`], and gives every other call to `scripts/q.mjs` of the same kit folder, whose output it
+//! leaves untouched.
 //!
 //! One run answers one call: nothing stays resident, and the index of a repo is a database file two runs may share.
 
@@ -36,6 +37,7 @@ pub mod show;
 pub mod target;
 pub mod text;
 pub mod verbs;
+pub mod work;
 
 pub(crate) use kit_store::unserved;
 

@@ -8,6 +8,7 @@ pub mod pending;
 mod reader;
 mod schema;
 pub mod search;
+pub mod select;
 pub mod similar;
 mod sync;
 pub mod testing;

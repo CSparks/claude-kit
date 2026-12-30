@@ -16,12 +16,15 @@ use crate::gates::{dry_run, gates};
 use crate::index::{Indexes, Source};
 use crate::show::{shown, Shown};
 use crate::fts::Found;
+use crate::work::{self, help, How};
 use crate::{fts, gap_hints, lines, registry, row, unserved, Stop};
 
-/// The verbs this program answers.
+/// The verbs this program answers beside those about work items.
 pub const ANSWERED: &[&str] = &["code", "sym", "file", "lines", "show", "gates", "fts"];
+/// The option that stands for the verb `topic`, whatever verb is named.
+const TOPIC: &str = "--topic";
 /// The options these verbs take; any other is filed as a gap by the JavaScript.
-const LINES_OPTIONS: [&str; 6] = ["--rev", "--range", "--count", "--limit", "--clean-room", "--topic"];
+const LINES_OPTIONS: [&str; 5] = ["--rev", "--range", "--count", "--limit", "--clean-room"];
 const SHOW_OPTIONS: [&str; 2] = ["--project", "--scope"];
 
 /// A command line without the options every verb takes.
@@ -45,7 +48,7 @@ fn read(args: &[String]) -> Line {
 }
 
 /// An option in the shape `--name`, all lower case.
-fn is_long_option(arg: &str) -> bool {
+pub(crate) fn is_long_option(arg: &str) -> bool {
     arg.strip_prefix("--").is_some_and(|name| name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
 }
 
@@ -71,14 +74,31 @@ fn search_store(ctx: &Ctx, line: &Line, args: &[String], root: &str) -> Result<A
     fts::fts(ctx, args, root, line.root.as_deref(), line.json).map(Answer::Found)
 }
 
-fn answer(ctx: &Rc<Ctx>, line: &Line) -> Result<Answer, Stop> {
-    let Some((verb, args)) = line.rest.split_first() else { return Err(Stop::HandOver) };
-    let asks_for_help = args.iter().any(|arg| arg == "--help");
-    if !ANSWERED.contains(&verb.as_str()) || asks_for_help || line.rest.iter().any(|arg| arg == "--topic") {
+fn answer(ctx: &Rc<Ctx>, line: &Line, now_ms: i64) -> Result<Answer, Stop> {
+    let store_root = || line.root.clone().or_else(|| resolve_store_root(&ctx.cwd, &ctx.env)).unwrap_or_else(|| ctx.cwd.clone());
+    let about_items = |verb: &str, args: &[String]| {
+        let how = How { json: line.json, no_db: line.no_db, forced_root: line.root.as_deref(), now_ms };
+        work::answer(ctx, verb, args, &store_root(), &how).map(Answer::Judged)
+    };
+    if let Some(at) = line.rest.iter().position(|arg| arg == TOPIC) {
+        return about_items("topic", line.rest.get(at + 1).map(std::slice::from_ref).unwrap_or_default());
+    }
+    let Some((verb, args)) = line.rest.split_first() else {
+        return Ok(Answer::Judged(command::Answer { stderr: help::SURFACE.to_string(), code: MISUSED, ..command::Answer::default() }));
+    };
+    if ["--help", "-h", "help"].contains(&verb.as_str()) {
+        return Ok(Answer::Text(help::SURFACE.to_string()));
+    }
+    if args.iter().any(|arg| arg == "--help") {
+        return Ok(Answer::Text(help::of(verb)));
+    }
+    if work::is_verb(verb) {
+        return about_items(verb, args);
+    }
+    if !ANSWERED.contains(&verb.as_str()) {
         return Err(Stop::HandOver);
     }
     let lacks = |options: &[&str]| args.iter().any(|arg| is_long_option(arg) && !options.contains(&arg.as_str()));
-    let store_root = || line.root.clone().or_else(|| resolve_store_root(&ctx.cwd, &ctx.env)).unwrap_or_else(|| ctx.cwd.clone());
     match verb.as_str() {
         "lines" if lacks(&LINES_OPTIONS) => return Err(Stop::HandOver),
         "show" if lacks(&SHOW_OPTIONS) => return Err(Stop::HandOver),
@@ -109,7 +129,7 @@ pub fn run(call: &command::Call) -> Option<command::Answer> {
     let mut line = read(&call.args);
     line.root = line.root.map(|root| if is_absolute(&root) { root } else { ctx.resolve(&root) });
     let printed = |stdout: String| command::Answer { stdout, ..command::Answer::default() };
-    let mut answer = match answer(&ctx, &line) {
+    let mut answer = match answer(&ctx, &line, call.now_ms) {
         Ok(Answer::Rows(rows)) => printed(row::printed(&rows, line.json)),
         Ok(Answer::Items(Shown { lines, fault })) => {
             let printed = printed(row::printed_lines(&lines, line.json));

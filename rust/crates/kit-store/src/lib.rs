@@ -14,6 +14,7 @@ pub mod agent_reconcile;
 pub mod block_triage;
 pub mod closure_scans;
 pub mod command;
+pub mod comments;
 pub mod config;
 pub mod difficulty;
 pub mod exclusions;
@@ -22,6 +23,7 @@ pub mod framework_store;
 #[cfg(test)]
 mod keyless_framework_tests;
 pub mod git_state;
+pub mod governs;
 pub mod kit_data;
 pub mod maintenance_log;
 pub mod reminders;

@@ -13,11 +13,12 @@ use crate::questions::js::{utf16_len, utf16_prefix};
 use crate::tickets::id_utils::compare_ids;
 
 /// The links that lead to where an item came from. `superseded_by` and `fixed_by` lead away from it.
-const UP: [&str; 6] = ["link", "parent", "supersedes", "regressed_from", "introduced_by", "caused_by"];
+pub const UP: [&str; 6] = ["link", "parent", "supersedes", "regressed_from", "introduced_by", "caused_by"];
 /// Decisions and documents first: they are to be read before acting.
 const STORE_ORDER: [(&str, u8); 7] = [("decisions", 0), ("research", 1), ("docs", 1), ("requests", 2), ("questions", 3), ("tickets", 4), ("notes", 5)];
 const LAST: u8 = 9;
-const GIST_UNITS: usize = 80;
+/// The length of the one line that stands for an item in a list.
+pub const GIST_UNITS: usize = 80;
 pub const SELF: &str = "self";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,7 +40,8 @@ struct Node {
     body_len: i64,
 }
 
-fn store_rank(store: &str) -> u8 {
+/// The place of a store in a list of what an item came from.
+pub fn store_rank(store: &str) -> u8 {
     STORE_ORDER.iter().find(|(name, _)| *name == store).map_or(LAST, |(_, rank)| *rank)
 }
 
@@ -54,7 +56,8 @@ fn is_commit(id: &str) -> bool {
     pattern!(r"(?i)^[0-9a-f]{7,40}$").is_match(id)
 }
 
-fn is_target(id: &str) -> bool {
+/// True for an item id or a commit. Older items hold a sentence where a link belongs.
+pub fn is_target(id: &str) -> bool {
     pattern!(r"^[A-Za-z][A-Za-z0-9]*-[A-Za-z]?\d+$").is_match(id) || is_commit(id)
 }
 
