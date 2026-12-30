@@ -6,10 +6,8 @@
 
 mod place;
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::BTreeMap;
 use std::fs;
-use std::hash::Hasher;
 use std::path::Path;
 use std::process::Command;
 
@@ -36,6 +34,9 @@ fn stand_in(args: &[String]) {
     let list: Value = serde_json::from_str(&list).unwrap();
     let out = Path::new(&std::env::var("CARGO_TARGET_DIR").unwrap()).join("release");
     fs::create_dir_all(&out).unwrap();
+    // Compared with the rest of the folder: both have to ask the real cargo for the same, from the same place.
+    let asked = args.iter().filter(|arg| *arg != manifest).cloned().collect::<Vec<_>>().join(" ");
+    fs::write(out.join("asked.txt"), format!("{asked}\n{}\n", std::env::current_dir().unwrap().display())).unwrap();
     for package in args.iter().enumerate().filter(|(at, _)| *at > 0 && args[at - 1] == "-p").map(|(_, package)| package) {
         for name in list[package].as_array().unwrap().iter().filter_map(Value::as_str).filter(|name| std::env::var(LEFT_OUT).as_deref() != Ok(name)) {
             fs::write(out.join(format!("{name}{EXE}")), format!("the program {name}")).unwrap();
@@ -43,7 +44,9 @@ fn stand_in(args: &[String]) {
     }
 }
 
-/// What a folder holds: a mark for a file's bytes, where a link leads. Paths in the runtime folder are written alike for all.
+const FILE: &str = "file";
+
+/// What a folder holds, and where each link leads. Paths in the runtime folder are written alike for all.
 fn held(runtime: &str) -> BTreeMap<String, String> {
     fn walk(runtime: &str, below: &str, found: &mut BTreeMap<String, String>) {
         for name in names(&format!("{runtime}/{below}")) {
@@ -56,9 +59,7 @@ fn held(runtime: &str) -> BTreeMap<String, String> {
                 found.insert(path.clone(), "folder".to_string());
                 walk(runtime, &path, found);
             } else {
-                let mut hasher = DefaultHasher::new();
-                hasher.write(&fs::read(&full).unwrap());
-                found.insert(path, format!("{} {:x}", meta.len(), hasher.finish()));
+                found.insert(path, FILE.to_string());
             }
         }
     }
@@ -106,6 +107,9 @@ impl Pair {
         let (left, right) = (held(&self.ours), held(&self.theirs));
         let differs: Vec<_> = left.iter().filter(|(path, what)| right.get(*path) != Some(what)).chain(right.iter().filter(|(path, _)| !left.contains_key(*path))).collect();
         assert!(differs.is_empty(), "{name}: {differs:?}");
+        for path in left.iter().filter(|(_, what)| *what == FILE).map(|(path, _)| path) {
+            assert!(fs::read(format!("{}{path}", self.ours)).unwrap() == fs::read(format!("{}{path}", self.theirs)).unwrap(), "{name}: {path} has other bytes");
+        }
         println!("ok    {name}: exit code {}, {} entries alike", ours.code, left.len());
         ours
     }
