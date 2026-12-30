@@ -1,0 +1,112 @@
+//! The kit's web page and the answers it asks for, on one port of this machine. Reads come from the work-item database, which
+//! whoever runs this keeps level; writes go through the code of the `t` verbs. A slow answer holds up its own connection only.
+
+mod commit;
+mod detail;
+mod files;
+mod guard;
+mod mentions;
+mod projects;
+mod questions;
+mod reply;
+mod request;
+mod routes;
+mod server;
+mod stream;
+mod tickets;
+mod title;
+mod waiting;
+mod writes;
+
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use hook_reply_rules::asked_store::asked_dir;
+use kit_base::identity::resolve_user;
+use kit_base::Env;
+use kit_store::command::Call;
+use kit_store::registry::{read_registry, registry_path};
+
+/// The port the page has when none is named.
+pub const PORT: u16 = 4319;
+/// Where the page also stands while the development server of its JavaScript form shows it.
+const PAGE_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
+
+/// What a web page is served with.
+pub struct Settings {
+    pub env: Env,
+    pub kit_root: String,
+    /// The folder of the built page; none leaves only the answers.
+    pub page: Option<String>,
+    /// When this process began, as an ISO time.
+    pub started_at: String,
+}
+
+pub struct Web {
+    settings: Settings,
+    port: u16,
+    leaving: AtomicBool,
+    open: Arc<AtomicUsize>,
+    last_asked: Mutex<Instant>,
+    questions: questions::Held,
+    commits: Arc<commit::Commits>,
+}
+
+impl Web {
+    /// Serves on `listener`, which stands on 127.0.0.1, until the process ends.
+    pub fn start(settings: Settings, listener: TcpListener) -> std::io::Result<Arc<Web>> {
+        let web = Arc::new(Web {
+            port: listener.local_addr()?.port(),
+            leaving: AtomicBool::new(false),
+            open: Arc::default(),
+            last_asked: Mutex::new(Instant::now()),
+            questions: questions::Held::default(),
+            commits: commit::Commits::new(&settings.env),
+            settings,
+        });
+        let own = Arc::clone(&web);
+        std::thread::Builder::new().name("web".into()).spawn(move || own.accept(&listener))?;
+        Ok(web)
+    }
+
+    /// How long ago a page last asked for something.
+    pub fn quiet_for(&self) -> Duration {
+        self.last_asked.lock().unwrap_or_else(PoisonError::into_inner).elapsed()
+    }
+
+    /// Takes no further request, ends the open streams and commits what waits for its commit.
+    pub fn leave(&self) {
+        self.leaving.store(true, Ordering::SeqCst);
+        self.commits.flush();
+    }
+
+    fn touch(&self) {
+        *self.last_asked.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+    }
+
+    /// The environment of one request: what a read notes stays with it.
+    fn env(&self) -> Env {
+        self.settings.env.for_event()
+    }
+
+    fn asked(&self) -> String {
+        asked_dir(&self.settings.env)
+    }
+
+    fn call(&self, env: &Env) -> Call {
+        let root = &self.settings.kit_root;
+        Call::new(Vec::new(), root.clone(), env.clone(), root.clone(), now_ms())
+    }
+
+    /// The name of whoever reads the page.
+    fn viewer(&self) -> String {
+        let env = &self.settings.env;
+        resolve_user(env, read_registry(&registry_path(env)).user.as_str())
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+}

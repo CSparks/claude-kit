@@ -1860,6 +1860,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-web"
+version = "0.1.0"
+dependencies = [
+ "hook-file-rules",
+ "hook-reply-rules",
+ "kit-base",
+ "kit-cache-watch",
+ "kit-service-link",
+ "kit-store",
+ "kit-t",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "kqueue"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

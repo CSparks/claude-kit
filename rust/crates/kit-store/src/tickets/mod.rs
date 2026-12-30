@@ -5,6 +5,7 @@ pub mod agent_roster;
 pub mod anchor_guard;
 pub mod check_fault;
 pub mod dispatch_ladder;
+pub mod evidence;
 pub mod frontmatter;
 pub mod gate_tokens;
 pub mod id_checks;
