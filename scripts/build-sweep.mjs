@@ -7,7 +7,7 @@
 //        output until it is within its limits. --dry-run deletes nothing; --walk looks for build folders on the disk first; --list
 //        writes every path with its reason. Every run ends within minutes and the next one carries on
 //   node scripts/build-sweep.mjs --install | --uninstall  the scheduled job (Task Scheduler or launchd)
-//   --scheduled (the job, hourly): a full pass with a walk once a night, otherwise --check. `--daily-suite` is its older name.
+//   --daily-suite (the job, every day at 3:30): a full pass with a walk. --scheduled, for an hourly job: that once a night, else --check.
 //   --check: only drives past a limit. --after-build <folder>: the same, once that build folder is recorded (the build shim).
 //
 // Nothing is deleted unless "mode" is "enforce" in the machine's limits file (build-sweep/storage-config.mjs). roots default to the

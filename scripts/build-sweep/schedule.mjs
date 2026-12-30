@@ -1,10 +1,10 @@
-// schedule.mjs — register / remove / probe the hourly build-sweep job (KIT-T636, KIT-T2267).
+// schedule.mjs — register / remove / probe the daily build-sweep job (KIT-T636, KIT-T2267, KIT-T2632).
 //
-//   installSchedule(script)   -> { name, next }   Windows Task Scheduler or a macOS launchd agent, every hour at half past
+//   installSchedule(script)   -> { name, next }   Windows Task Scheduler or a macOS launchd agent, every day at 3:30
 //   uninstallSchedule()       -> boolean
 //   isScheduled()             -> boolean          CLAUDE_KIT_SWEEP_SCHEDULED=1|0 overrides the probe
 //
-// The job runs `build-sweep.mjs --scheduled`, which does the full pass once a night and only checks the limits at other hours.
+// The job runs `build-sweep.mjs --daily-suite`: one full pass with a walk.
 // Windows: a per-user task that starts when missed and on battery. macOS: ~/Library/LaunchAgents.
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -14,15 +14,17 @@ import { dirname, join } from 'node:path';
 
 export const TASK_NAME = 'claude-kit-build-sweep';
 export const LAUNCHD_LABEL = 'com.claude-kit.build-sweep';
+const RUN_HOUR = 3;
 const RUN_MINUTE = 30;
+const RUN_AT = `${RUN_HOUR}:${RUN_MINUTE}`;
 const TIME_LIMIT_HOURS = 6;
-const JOB_FLAG = '--scheduled';
+const JOB_FLAG = '--daily-suite';
 const plistPath = () => join(homedir(), 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`);
 
 // The task scheduler gives Node a console window; under a headless console host there is none.
 export const windowsRegisterScript = () => `
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument ('--headless "' + $env:SWEEP_NODE + '" "' + $env:SWEEP_SCRIPT + '" ${JOB_FLAG}')
-$trigger = New-ScheduledTaskTrigger -Once -At '00:${RUN_MINUTE}' -RepetitionInterval (New-TimeSpan -Hours 1)
+$trigger = New-ScheduledTaskTrigger -Daily -At '${RUN_AT}'
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours ${TIME_LIMIT_HOURS})
 Register-ScheduledTask -TaskName '${TASK_NAME}' -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
 (Get-ScheduledTaskInfo -TaskName '${TASK_NAME}').NextRunTime.ToString('s')
@@ -35,7 +37,7 @@ export const launchdPlist = (node, script) => `<?xml version="1.0" encoding="UTF
 <plist version="1.0"><dict>
 <key>Label</key><string>${LAUNCHD_LABEL}</string>
 <key>ProgramArguments</key><array><string>${xml(node)}</string><string>${xml(script)}</string><string>${JOB_FLAG}</string></array>
-<key>StartCalendarInterval</key><dict><key>Minute</key><integer>${RUN_MINUTE}</integer></dict>
+<key>StartCalendarInterval</key><dict><key>Hour</key><integer>${RUN_HOUR}</integer><key>Minute</key><integer>${RUN_MINUTE}</integer></dict>
 </dict></plist>
 `;
 
@@ -54,9 +56,9 @@ export function installSchedule(script) {
     // A job already loaded keeps its old schedule until it is unloaded.
     spawnSync('launchctl', ['unload', path], { stdio: 'ignore' });
     execFileSync('launchctl', ['load', '-w', path]);
-    return { name: LAUNCHD_LABEL, next: `every hour at :${RUN_MINUTE}` };
+    return { name: LAUNCHD_LABEL, next: `every day at ${RUN_AT}` };
   }
-  throw new Error(`no scheduler support on ${process.platform}; run build-sweep.mjs --scheduled from cron every hour`);
+  throw new Error(`no scheduler support on ${process.platform}; run build-sweep.mjs ${JOB_FLAG} from cron every day at ${RUN_AT}`);
 }
 
 export function uninstallSchedule() {

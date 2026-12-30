@@ -110,8 +110,8 @@ next();
 
 // 6. the schedule
 const plist = launchdPlist('/opt/node', '/Users/a&b/kit/build-sweep.mjs');
-ok('macOS: the agent runs the scheduled mode every hour', /<string>--scheduled<\/string>/.test(plist) && /StartCalendarInterval<\/key><dict><key>Minute<\/key><integer>30<\/integer><\/dict>/.test(plist) && plist.includes('a&amp;b'));
-ok('Windows: the task repeats every hour', /-RepetitionInterval \(New-TimeSpan -Hours 1\)/.test(windowsRegisterScript()) && /--scheduled/.test(windowsRegisterScript()));
+ok('macOS: the agent runs the full pass every day at 3:30', /<string>--daily-suite<\/string>/.test(plist) && /StartCalendarInterval<\/key><dict><key>Hour<\/key><integer>3<\/integer><key>Minute<\/key><integer>30<\/integer><\/dict>/.test(plist) && plist.includes('a&amp;b'));
+ok('Windows: the task runs the full pass every day at 3:30 and never repeats within the day', /-Daily -At '3:30'/.test(windowsRegisterScript()) && /--daily-suite/.test(windowsRegisterScript()) && !/-RepetitionInterval/.test(windowsRegisterScript()));
 ok('Windows: the task runs under a console host without a window', /-Execute 'conhost\.exe' -Argument \('--headless "' \+ \$env:SWEEP_NODE/.test(windowsRegisterScript()));
 const at = (hour) => new Date(2026, 5, 10, hour, 30);
 same('the full pass: once a night, by day only when overdue', [nightlyDue(null, at(14)), nightlyDue(at(3).getTime() - DAY, at(3)), nightlyDue(at(3).getTime(), at(4)), nightlyDue(at(3).getTime(), at(14)), nightlyDue(at(3).getTime() - DAY, at(14))], [true, true, false, false, true]);

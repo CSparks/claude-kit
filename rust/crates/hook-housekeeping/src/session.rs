@@ -27,7 +27,7 @@ const SWEEP: Kind = Kind { name: "publish-copies", stale_after_ms: 60_000, limit
 const DOCS: Kind = Kind { name: "doc-review", stale_after_ms: 60_000, limit_ms: 60_000 };
 /// Reads every process of the machine.
 const STUCK: Kind = Kind { name: "stuck-hooks", stale_after_ms: 60_000, limit_ms: 30_000 };
-/// Asks the system whether the hourly sweep is installed.
+/// Asks the system whether the daily sweep is installed.
 const STORAGE: Kind = Kind { name: "build-storage", stale_after_ms: 60_000, limit_ms: 30_000 };
 /// Asks git once per commit of the kit.
 const MODELS: Kind = Kind { name: "model-reassessment", stale_after_ms: 60_000, limit_ms: 30_000 };

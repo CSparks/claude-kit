@@ -1,4 +1,4 @@
-//! Whether the hourly build sweep is installed (`isScheduled` of scripts/build-sweep/schedule.mjs). Installing and
+//! Whether the daily build sweep is installed (`isScheduled` of scripts/build-sweep/schedule.mjs). Installing and
 //! removing it stay JavaScript.
 
 use kit_base::jspath::{self, Style};
