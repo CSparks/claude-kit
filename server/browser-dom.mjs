@@ -1,7 +1,8 @@
 // browser-dom — loads a page in a real headless Chromium-based browser and returns what it shows once a marker has appeared.
 // Drives the browser over its debugging socket, so a page that keeps a server-sent event stream open still answers.
 //
-//   findBrowser()                      -> path of Edge or Chrome on this machine, or undefined
+//   findBrowser()                      -> path of the newest headless shell Playwright downloaded, or undefined: a build of
+//                                         Chromium that has no window code (`npx playwright install chromium-headless-shell`)
 //   freePort()                         -> an unused local port
 //   renderPage(browser, url, opts)     -> { html, text, results, measured } as soon as `until` is in the page's HTML, else the last read
 //     opts.until      text that must appear in the HTML
@@ -23,12 +24,15 @@
 //   Companions: page-actions.mjs (action expressions), layout-probe.mjs (measure expressions and assertions).
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const BROWSERS = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'];
+// Playwright's download folder on each system. The installed Edge lists its headless pages in Alt-Tab and leaves them there.
+const DOWNLOADS = [process.env.PLAYWRIGHT_BROWSERS_PATH, process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'ms-playwright'), join(homedir(), 'Library/Caches/ms-playwright'), join(homedir(), '.cache/ms-playwright')];
+const SHELL_FOLDER = /^chromium_headless_shell-(\d+)$/;
+const SHELL_PROGRAM = /^(?:chrome-headless-shell|headless_shell)(?:\.exe)?$/;
 const POLL_MS = 250;
 const SETTLE_MS = 400;
 const VIEW_WIDTH = 1280;
@@ -38,7 +42,20 @@ const DEFAULT_LIMIT_MS = 45000;
 const READ_HTML = 'document.documentElement.outerHTML';
 const READ_TEXT = 'document.body ? document.body.innerText : ""';
 
-export const findBrowser = () => BROWSERS.find(existsSync);
+const names = (folder) => { try { return readdirSync(folder); } catch { return []; } };
+
+function shellIn(download) {
+  const builds = names(download).filter((name) => SHELL_FOLDER.test(name)).sort((a, b) => SHELL_FOLDER.exec(b)[1] - SHELL_FOLDER.exec(a)[1]);
+  for (const build of builds) {
+    for (const folder of names(join(download, build))) {
+      const program = names(join(download, build, folder)).find((name) => SHELL_PROGRAM.test(name));
+      if (program) return join(download, build, folder, program);
+    }
+  }
+  return undefined;
+}
+
+export const findBrowser = () => DOWNLOADS.filter(Boolean).map(shellIn).find(Boolean);
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -105,7 +122,7 @@ const setScheme = (send, value) => send('Emulation.setEmulatedMedia', { features
 async function withPage(browser, limitMs, run) {
   const profile = mkdtempSync(join(tmpdir(), 'kit-browser-'));
   const debugPort = await freePort();
-  const child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+  const child = spawn(browser, ['--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
   const deadline = Date.now() + limitMs;
   try {
     const socket = new WebSocket(await pageSocket(debugPort, deadline));
