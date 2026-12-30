@@ -170,6 +170,13 @@ fn an_address_of_a_file_is_refused_unread() {
         "f=file: ; curl $f/dev/x",
         "f=file ; curl $f:/dev/x",
         "echo it's",
+        "echo $'a\\nb'",
+        "echo \"fi`u{6c}e\"",
+        "echo \u{2018}a\u{2019}",
+        "echo \u{201e}a\u{201c}",
+        "curl f{i,x}le",
+        "curl [a-f]ile",
+        "curl \"a\"'-x:/{b}'",
     ];
     let plain = [
         "git commit -m \"The gate can't stick: a/b holds [KIT-T1], see https://example.org/a\"",
@@ -218,6 +225,19 @@ fn a_wrapped_search_is_held_to_the_switch_too() {
     let project = Project::tagged();
     for command in ["timeout 30 q code voice", "builds --run \"q code voice\" --out target/x", "nice -n 5 /k/bin/q sym voice", "kit q code voice", "/k/bin/kit-q.exe code voice", "kit builds --run \"kit q code voice\""] {
         assert!(project.shell(command), "{command}");
+    }
+    for command in [
+        "bash -c \"echo a # b\" q code voice",
+        "bash -c \"q code voice\" --clean-room",
+        "bash -c \"q code voice\" x --clean-room",
+        "timeout 9 bash -c \"cargo check\" ; sh -c \"q code voice\"",
+        "bash -c \"echo a\" bash -c \"q code voice\" --clean-room",
+        "cmd /c q code voice",
+    ] {
+        assert!(project.shell(command), "{command}");
+    }
+    for command in ["bash -c \"q code voice --clean-room\" x", "cmd /c q code voice --clean-room", "bash -c \"cargo check\" a b"] {
+        assert!(!project.shell(command), "{command}");
     }
     assert!(!project.shell("timeout 30 q code voice --clean-room") && !project.shell("kit q code voice --clean-room"));
 }

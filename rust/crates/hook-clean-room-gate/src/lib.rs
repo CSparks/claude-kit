@@ -2,6 +2,9 @@
 //! clean room (KIT-T2444). Its `q code|sym|file|lines` calls carry `--clean-room`, the searches that cannot take the
 //! switch are refused, and no Read, Grep or shell command names a file in the project's `closed_paths`.
 //!
+//! It keeps an honest agent from reading closed files by habit or mistake and is no wall against one that hides a command.
+//! Spellings hidden beyond those the tests hold are out of scope: a wall is a checkout without the files, or file rights.
+//!
 //! No ignore marker and no exclusion lifts a refusal: the agent it binds would be the one writing them. Every other
 //! agent and the main thread pass.
 

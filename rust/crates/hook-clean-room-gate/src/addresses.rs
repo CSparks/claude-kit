@@ -56,12 +56,13 @@ fn holds_file_address(word: &str, is_strict: bool) -> bool {
 }
 
 /// Whether `word` may be an address of a file. `is_strict`: the project lists closed files or the line fetches, so a bare
-/// `file:` is refused too. `is_fetched`: a word of a line that fetches, where every address begins with its remote scheme.
+/// `file:` is refused too. `is_fetched`: a word of a line that fetches, where every address begins with its remote scheme and
+/// no other word holds a pattern.
 pub fn may_be_a_file(word: &str, is_strict: bool, is_fetched: bool) -> bool {
     if is_remote(word) {
         return false;
     }
-    if holds_file_address(word, is_strict) {
+    if holds_file_address(word, is_strict) || (is_fetched && word.contains(['{', '['])) {
         return true;
     }
     let Some((scheme, rest)) = word.split_once(':') else { return false };

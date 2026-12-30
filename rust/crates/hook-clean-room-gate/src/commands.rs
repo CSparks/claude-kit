@@ -20,6 +20,10 @@ const INLINE: &[&str] = &["-c", "-command", "/c", "-lc"];
 /// How many lines inside lines are read; a line that goes deeper is refused.
 const DEEPEST: usize = 8;
 
+/// What parts a line beside white space, and which of it may stand inside one word.
+const BREAKS: &str = "'\"`;|&()<>=";
+const INSIDE_A_WORD: &str = "'\"`=";
+
 /// Lower-case basename of a command word, without the extension a launcher adds.
 fn tool(word: &str) -> String {
     let word = word.trim_start_matches(['(', '{', '`', '$']);
@@ -72,6 +76,7 @@ fn searches(command: &str, shell: &str, depth: usize) -> Option<String> {
 
 /// The commands among the words of one segment.
 fn among(words: &[String], shell: &str, depth: usize) -> Option<String> {
+    let mut is_joined = false;
     for (at, word) in words.iter().enumerate() {
         let args = &words[at + 1..];
         let found = if word.contains(char::is_whitespace) {
@@ -80,11 +85,11 @@ fn among(words: &[String], shell: &str, depth: usize) -> Option<String> {
             let first = lines.find(|rest| rest.split_whitespace().next().is_some_and(is_search));
             first.and_then(|rest| searches(rest, shell, depth - 1))
         } else if SHELLS.contains(&tool(word).as_str()) {
-            if let Some(inline) = args.iter().position(|a| INLINE.contains(&a.to_lowercase().as_str())) {
-                // Its line is all that follows, so nothing is left to read after it.
-                return searches(&args[inline + 1..].join(" "), shell, depth - 1);
-            }
-            None
+            let line = args.iter().position(|a| INLINE.contains(&a.to_lowercase().as_str())).map_or(&[] as &[String], |inline| &args[inline + 1..]);
+            // cmd and PowerShell run every word that follows. The first such text holds those of the shells after it.
+            let joined = if line.len() > 1 && !is_joined { searches(&line.join(" "), shell, depth - 1) } else { None };
+            is_joined |= line.len() > 1;
+            joined.or_else(|| line.first().and_then(|own| searches(own, shell, depth - 1)))
         } else {
             of_command(&tool(word), args)
         };
@@ -108,8 +113,15 @@ fn names_closed(word: &str, holds: &dyn Fn(&str) -> bool) -> bool {
     holds(path) || if is_rev_path { holds(rev) } else { holds(word) }
 }
 
+/// The words of a line without its options, broken at quotes and `=` too. A piece that begins with `-` inside a word is none.
 fn words_of(line: &str) -> impl Iterator<Item = &str> {
-    line.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c)).filter(|word| !word.is_empty() && !word.starts_with('-'))
+    let mut before = ' ';
+    line.split_inclusive(|c: char| c.is_whitespace() || BREAKS.contains(c)).filter_map(move |piece| {
+        let word = piece.trim_end_matches(|c: char| c.is_whitespace() || BREAKS.contains(c));
+        let is_option = word.starts_with('-') && !INSIDE_A_WORD.contains(before);
+        before = piece.chars().next_back().unwrap_or(' ');
+        (!word.is_empty() && !is_option).then_some(word)
+    })
 }
 
 /// What a word of the line, in any of its readings, names and may not: a closed file, a `rev:path` read included, and what

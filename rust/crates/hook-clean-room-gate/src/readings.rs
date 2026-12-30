@@ -8,10 +8,16 @@ pub struct Readings {
     pub texts: Vec<String>,
 }
 
-/// Whether a `$'..'` word spells a letter by its number (`$'\x64'`).
-fn numbers_a_letter(line: &str) -> bool {
-    let spans = line.split("$'").skip(1).map(|rest| rest.split('\'').next().unwrap_or(""));
-    spans.flat_map(|span| span.split('\\').skip(1)).any(|escape| escape.starts_with(['x', 'u', 'U']) || escape.starts_with(|c: char| c.is_digit(8)))
+/// A sign that may spell a word otherwise than it is written; the line is refused for it unread.
+fn unread_sign(line: &str) -> Option<&'static str> {
+    let mut numbered = line.split("$'").skip(1).filter_map(|rest| rest.split('\'').next());
+    if numbered.any(|span| span.contains('\\')) {
+        return Some("holds a backslash inside $'..'");
+    }
+    if line.contains("`u{") {
+        return Some("holds `u{, a letter spelled by its number");
+    }
+    line.contains(|c| ('\u{2018}'..='\u{201E}').contains(&c)).then_some("holds a typographic quote")
 }
 
 /// The line without the quotes that the shell takes out; a quote inside other quotes stays. None when they do not close.
@@ -34,8 +40,8 @@ fn as_joined(line: &str, shell: &str) -> Option<String> {
 impl Readings {
     /// The error says why the line cannot be read.
     pub fn of(command: &str, shell: &str) -> Result<Readings, &'static str> {
-        if numbers_a_letter(command) {
-            return Err("spells a letter by its number inside $'..'");
+        if let Some(why) = unread_sign(command) {
+            return Err(why);
         }
         let one_line = command.replace("\r\n", "\n");
         let one_line = ESCAPES.iter().fold(one_line, |text, escape| text.replace(&format!("{escape}\n"), ""));
