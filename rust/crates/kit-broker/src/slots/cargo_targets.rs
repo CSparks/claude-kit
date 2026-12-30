@@ -65,7 +65,7 @@ fn join(parts: &[&str]) -> String {
     jspath::join(Style::native(), parts)
 }
 
-fn package_dir(path: &str) -> Option<String> {
+pub(super) fn package_dir(path: &str) -> Option<String> {
     let style = Style::native();
     let mut dir = jspath::dirname(style, path);
     while jspath::dirname(style, &dir) != dir {

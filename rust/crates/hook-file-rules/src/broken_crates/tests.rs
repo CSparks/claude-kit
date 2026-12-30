@@ -203,7 +203,7 @@ fn a_refused_edit_names_the_crates_left_broken() {
     record_check(&f.turns, &tree, &record, &f.env);
     let lines = note("s|a");
     assert_eq!(lines.len(), 2);
-    assert!(lines[0].contains("(the crate of this edit) has edits of yours no cargo check has covered"), "{}", lines[0]);
+    assert!(lines[0].contains("MAY BE LEFT HALF EDITED") && lines[0].contains("(the crate of this edit) has edits of yours no cargo check has covered"), "{}", lines[0]);
     assert!(note("").is_empty() && note("s|c").is_empty());
 }
 

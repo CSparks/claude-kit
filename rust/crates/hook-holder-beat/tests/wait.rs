@@ -317,7 +317,9 @@ fn another_sessions_edit_is_answered_while_many_edits_wait() {
     static FREEZE: Quiet = Quiet("legacy-freeze-gate");
     static REGISTRY: Quiet = Quiet("registry-guard");
     let game = Crate::new("wait-many");
-    let runner = Runner::new(vec![&PRE_WRITE, &LIVENESS, CHECK, &FREEZE, &REGISTRY]);
+    static WIRING: Quiet = Quiet("live-wiring");
+    static GATES_OFF: Quiet = Quiet("gates-off-notice");
+    let runner = Runner::new(vec![&PRE_WRITE, &LIVENESS, CHECK, &FREEZE, &REGISTRY, &WIRING, &GATES_OFF]);
     game.build_starts();
     thread::scope(|scope| {
         let waiting: Vec<_> = (0..WAITERS)

@@ -13,9 +13,10 @@ use serde_json::Value;
 use super::admitted_edit;
 use super::build_slot_dir::{queue_dir, slot_dir};
 use super::build_slot_store::{alive, live_holds, names_in, read_rec, UNREADABLE};
-use super::cargo_scope_dirs::{held_crates, in_scope, scope_via};
-use super::cargo_targets::test_file_unread;
+use super::cargo_scope_dirs::{held_crates, in_scope, is_of_dependency, scope_via};
+use super::cargo_targets::{package_dir, test_file_unread};
 use super::iso_time::date_parse;
+use super::test_module::is_only_in_tests;
 use super::wait_limits::{HARNESS_FOREGROUND_S, MAX_FOREGROUND_WAIT_S};
 use super::write_window::{self as window, kind, Place};
 use crate::build_globs::is_build_input;
@@ -81,7 +82,18 @@ fn compiles(hold: &Value, path: &str) -> bool {
     }
     let Some(scope) = hold.get("scope").and_then(Value::as_array) else { return false };
     let scope: Vec<&str> = scope.iter().filter_map(Value::as_str).collect();
-    in_scope(path, &scope) && !test_file_unread(path, hold.get("targets"))
+    in_scope(path, &scope) && !test_file_unread(path, hold.get("targets")) && !is_test_of_dependency(path, hold)
+}
+
+/// Whether the build of `hold` has the crate of `path` as a dependency alone, and `path` is of that crate's own tests.
+fn is_test_of_dependency(path: &str, hold: &Value) -> bool {
+    package_dir(path).is_some_and(|package| is_of_dependency(path, &package, hold.get("scopeVia"))) && is_only_in_tests(path)
+}
+
+/// Of `holds`, one that lets an edit of `file` in though its build compiles the crate: the file is of the crate's tests.
+pub fn hold_beside_tests<'a>(file: &str, holds: &'a [Value], at: HoldContext) -> Option<&'a Value> {
+    let path = at.resolved(file);
+    holds.iter().find(|hold| !is_unreadable(hold) && is_test_of_dependency(&path, hold))
 }
 
 /// Every live hold whose build is compiling `file`, whoever started it. `holds` stands in for the slot folder's.

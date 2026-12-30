@@ -94,6 +94,9 @@ fn same_crate(a: &str, b: &str) -> bool {
     slashed(a).to_lowercase() == slashed(b).to_lowercase()
 }
 
+/// Said of a crate of which it is not known whether it compiles.
+const UNCHECKED: &str = "has edits of yours no cargo check has covered";
+
 pub struct LeftBroken<'a> {
     pub tree: &'a str,
     pub checks_root: &'a str,
@@ -133,7 +136,7 @@ pub fn left_broken_note(markers: &Markers, turns: &TurnStore, query: &LeftBroken
         };
         for u in unverified_crates(turns, &asked, env) {
             if !crates.iter().any(|(dir, _)| *dir == u.crate_dir) {
-                let state = if u.failed { "FAILED your last cargo check" } else { "has edits of yours no cargo check has covered" };
+                let state = if u.failed { "FAILED your last cargo check" } else { UNCHECKED };
                 crates.push((u.crate_dir, state.to_string()));
             }
         }
@@ -146,6 +149,9 @@ pub fn left_broken_note(markers: &Markers, turns: &TurnStore, query: &LeftBroken
         .iter()
         .map(|(dir, state)| {
             let this = if !here.is_empty() && same_crate(&here, dir) { " (the crate of this edit)" } else { "" };
+            if *state == UNCHECKED {
+                return format!("  YOUR CRATE MAY BE LEFT HALF EDITED: {dir}{this} {state}; if this edit completes one of them, every other writer's check fails until it is in.");
+            }
             format!("  YOUR CRATE IS LEFT HALF EDITED: {dir}{this} {state}; every other writer's check of it fails until your change is whole.")
         })
         .collect();

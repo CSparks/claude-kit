@@ -315,6 +315,15 @@ pub fn scope_via(file: &str, via: Option<&Value>) -> String {
     covering.first().and_then(|(_, chain)| chain.as_str()).unwrap_or("").to_string()
 }
 
+/// Whether every held path covering `file` was reached through another crate, and none is the whole `package` folder, which
+/// is held of a crate that is built itself. A round of several builds has the paths of each.
+pub fn is_of_dependency(file: &str, package: &str, via: Option<&Value>) -> bool {
+    let target = slash(file);
+    let mut covering = via.and_then(Value::as_object).into_iter().flatten().filter(|(held, _)| under(&target, held)).peekable();
+    let is_dependency = |(held, chain): (&String, &Value)| slash(held) != slash(package) && chain.as_str().is_some_and(|chain| chain.contains(CHAIN_SEPARATOR));
+    covering.peek().is_some() && covering.all(is_dependency)
+}
+
 /// Whether a write to `file` lands in a recorded scope: held paths minus the `!` ones.
 pub fn in_scope(file: &str, scope: &[&str]) -> bool {
     let target = slash(file);

@@ -132,6 +132,75 @@ fn a_method_of_another_type_with_the_same_name_hides_no_use() {
     assert_eq!(game.edit("pub fn roll() -> u32", "pub fn spin() -> u32"), None, "the other type's method is no use");
 }
 
+/// `ball.rs` with a private function `sign` and its uses, and what each edit of it leaves (KIT-T2621).
+const SIGN: &str = "fn sign(bit: u32) -> f32 {\n    1.0\n}\npub fn force() -> f32 {\n    sign(1)\n}\n";
+
+#[test]
+fn a_name_that_is_bound_where_it_is_used_is_no_use() {
+    let game = Crate::new();
+    game.temp.write("repo/src/door.rs", "pub fn open() {}\n");
+    let local = [
+        "pub fn force() -> f32 {\n    let sign = |bit: u32| if bit == 0 { -1.0 } else { 1.0 };\n    let all = [1, 2].map(|bit| sign(bit) * 2.0);\n    all[0] + sign(1) + Some(1).map(sign).unwrap()\n}\n",
+        "pub fn force() -> f32 {\n    let (low, mut sign): (f32, fn(u32) -> f32) = pair(\"}\", '{');\n    if low > 0.0 {\n        return sign(1);\n    }\n    sign(2)\n}\n",
+        "pub fn force<F: Fn(u32) -> f32>(sign: F) -> f32 {\n    sign(1)\n}\n",
+        "pub fn force(all: &[fn(u32) -> f32]) -> f32 {\n    for sign in all {\n        sign(1);\n    }\n    all.iter().map(|sign| sign(1)).sum()\n}\n",
+        "pub fn force(one: Option<fn(u32) -> f32>) -> f32 {\n    if let Some(sign) = one {\n        return sign(1);\n    }\n    0.0\n}\n",
+        "pub fn force() -> f32 {\n    fn sign(bit: u32) -> f32 {\n        1.0\n    }\n    sign(1)\n}\n",
+    ];
+    for content in local {
+        game.temp.write("repo/src/ball.rs", SIGN);
+        assert_eq!(rewritten(&game, content), None, "{content}");
+    }
+    game.temp.write("repo/src/ball.rs", BALL);
+    let inner = "pub const RADIUS: f32 = 1.0;\npub fn roll() -> u32 {\n    const LIMIT: u32 = 3;\n    LIMIT\n}\n";
+    assert_eq!(rewritten(&game, inner), None, "a constant of the function's own");
+}
+
+/// The line of each case that still means the removed function, though the same spelling is bound somewhere near.
+#[test]
+fn a_use_the_local_name_does_not_reach_is_refused() {
+    let game = Crate::new();
+    game.temp.write("repo/src/door.rs", "pub fn open() {}\n");
+    let left = [
+        (3, "pub fn force() -> f32 {\n    let one = 1;\n    let sign = sign(one);\n    sign\n}\n", "the value of the binding"),
+        (2, "pub fn force() -> f32 {\n    let before = sign(1);\n    let sign = |bit: u32| 1.0;\n    before + sign(1)\n}\n", "before the binding"),
+        (6, "pub fn force() -> f32 {\n    {\n        let sign = |bit: u32| 1.0;\n        sign(1);\n    }\n    sign(1)\n}\n", "after its block"),
+        (6, "pub fn force(sign: fn(u32) -> f32) -> f32 {\n    sign(1)\n}\n\npub fn other() -> f32 {\n    sign(1)\n}\n", "another function"),
+        (4, "pub fn force() -> f32 {\n    let sign = |bit: u32| 1.0;\n    fn inner() -> f32 {\n        sign(1)\n    }\n    sign(1) + inner()\n}\n", "a function inside does not see it"),
+        (3, "pub fn force() -> f32 {\n    let sign = |bit: u32| 1.0;\n    self::sign(1) + sign(1)\n}\n", "a path"),
+        (2, "pub fn force(all: &[fn(u32) -> f32]) -> f32 {\n    all.iter().map(|sign| sign(1)).sum::<f32>() + sign(2)\n}\n", "after the closure"),
+        (5, "pub fn force(one: Option<fn(u32) -> f32>) -> f32 {\n    if let Some(sign) = one {\n        return sign(1);\n    }\n    sign(1)\n}\n", "after the condition's block"),
+        (2, "pub fn force() -> f32 {\n    let sign = |bit: u32| 1.0; let twice = crate::ball::sign(1); twice\n}}\n", "brackets that do not pair"),
+    ];
+    for (line, content, why) in left {
+        game.temp.write("repo/src/ball.rs", SIGN);
+        let refusal = rewritten(&game, content).unwrap_or_else(|| panic!("{why}"));
+        assert!(refusal.contains(&format!("sign: src/ball.rs:{line} (")), "{why}: {refusal}");
+        assert_eq!(refusal.matches("sign: src/ball.rs:").count(), 1, "{why}: {refusal}");
+    }
+}
+
+#[test]
+fn a_local_name_in_another_file_is_no_use_and_a_call_beside_it_is() {
+    let game = Crate::new();
+    game.temp.write("repo/src/door.rs", "pub fn open(roll: fn() -> u32) -> u32 {\n    roll()\n}\n");
+    assert_eq!(game.edit("pub fn roll()", "pub fn spin()"), None);
+    game.temp.write("repo/src/door.rs", "use crate::ball::*;\npub fn open(roll: fn() -> u32) -> u32 {\n    roll()\n}\npub fn shut() -> u32 {\n    roll()\n}\n");
+    let refusal = game.edit("pub fn roll()", "pub fn spin()").expect("shut calls the function");
+    assert!(refusal.contains("src/door.rs:6") && !refusal.contains("src/door.rs:3"), "{refusal}");
+}
+
+/// The path of a module that is spelled like the function is not the function's.
+#[test]
+fn a_module_of_the_same_name_is_no_use_of_the_function() {
+    let game = Crate::new();
+    game.temp.write("repo/src/door.rs", "use crate::roll::{Gate, Lock};\npub fn open() -> u32 {\n    crate::roll::spin()\n}\n");
+    game.temp.write("repo/src/roll.rs", "pub struct Gate;\npub struct Lock;\npub fn spin() -> u32 {\n    1\n}\n");
+    assert_eq!(game.edit("pub fn roll()", "pub fn turn()"), None);
+    game.temp.write("repo/src/door.rs", "pub fn open() -> u32 {\n    crate::ball::roll()\n}\n");
+    assert!(game.edit("pub fn roll()", "pub fn turn()").is_some());
+}
+
 #[test]
 fn an_item_that_is_still_declared_or_has_moved_passes() {
     let game = Crate::new();

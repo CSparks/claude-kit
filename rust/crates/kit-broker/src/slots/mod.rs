@@ -27,6 +27,7 @@ pub mod readout;
 pub mod slot_write;
 pub mod submissions;
 pub mod subtree;
+pub mod test_module;
 pub mod tree_hold;
 pub mod wait_limits;
 pub mod wait_reason;

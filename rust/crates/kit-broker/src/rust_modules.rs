@@ -46,12 +46,20 @@ pub struct Declared {
     pub unwalkable: bool,
 }
 
+/// Every comment, string and character of a source text.
+static LITERALS: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
+    let pattern = spaced(r##"/\*[\s\S]*?\*/|//[^\n]*|(?<![A-Za-z0-9_])r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^']+|[^\\'])'"##);
+    fancy_regex::Regex::new(&pattern).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
+});
+
+/// `source` with its comments, strings and characters blanked; every other byte and every line keeps its place.
+pub fn code_only(source: &str) -> String {
+    let blanked = |found: &fancy_regex::Captures| found[0].bytes().map(|byte| if byte == b'\n' { '\n' } else { ' ' }).collect::<String>();
+    LITERALS.replace_all(source, blanked).into_owned()
+}
+
 /// The `mod name;` declarations of a source text, and whether any sits inside an inline block.
 fn declarations(source: &str) -> (Vec<String>, bool) {
-    static LITERALS: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
-        let pattern = spaced(r##"/\*[\s\S]*?\*/|//[^\n]*|(?<![A-Za-z0-9_])r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^']+|[^\\'])'"##);
-        fancy_regex::Regex::new(&pattern).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
-    });
     static DECLARATION: LazyLock<regex::Regex> = LazyLock::new(|| fixed(r"(?-u:\b)mod{S}+([A-Za-z_][A-Za-z0-9_]*){S}*(;|\{)"));
     let text = LITERALS.replace_all(source, " ");
     let (mut names, mut nested, mut depth, mut at) = (Vec::new(), false, 0i64, 0);
@@ -89,6 +97,15 @@ pub fn parse(source: &str) -> Declared {
     let (names, nested) = declarations(source);
     let (placed, all_plain) = placed_files(source);
     Declared { names, placed, unwalkable: nested || !all_plain || INCLUDE.is_match(source) }
+}
+
+/// `source` without the `mod name;` lines directly under a plain `#[cfg(test)]` that begins its line; any other form of the
+/// condition stays, as does a line with a comment between the two.
+pub fn without_tests(source: &str) -> std::borrow::Cow<'_, str> {
+    static TESTS: LazyLock<regex::Regex> = LazyLock::new(|| {
+        fixed(r"(?m)^{S}*#\[{S}*cfg{S}*\({S}*test{S}*\){S}*\]{S}*(?:#\[[^\]]*\]{S}*)*(?:pub(?:{S}*\([^)]*\))?{S}+)?mod{S}+[A-Za-z_][A-Za-z0-9_]*{S}*;")
+    });
+    TESTS.replace_all(source, "\n")
 }
 
 /// The folder the declarations of `file` name their files in.

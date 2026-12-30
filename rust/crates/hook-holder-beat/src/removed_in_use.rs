@@ -10,6 +10,8 @@ use kit_base::jspath::{dirname, join, Style};
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::local_names::without_local;
+
 const MANIFEST: &str = "Cargo.toml";
 /// Where a crate's own sources are; a folder below the crate with a manifest of its own is another crate.
 const SOURCE_PLACES: &[&str] = &["src", "tests", "examples", "benches", "build.rs"];
@@ -56,8 +58,8 @@ fn defines_fn(text: &str, name: &str) -> bool {
     Regex::new(&format!(r"\bfn[ \t]+{name}\b")).is_ok_and(|pattern| pattern.is_match(text))
 }
 
-/// The numbers of the lines that name `item`, comments, strings, enum variants and definitions of the same spelling
-/// aside. `redefined`: the name is still some method's or nested function's, so a bare value of it counts too.
+/// The numbers of the lines that name `item`, comments, strings, enum variants, definitions and local names of the same
+/// spelling aside. `redefined`: the name is still some method's or nested function's, so a bare value of it counts too.
 fn uses(text: &str, item: &Item, redefined: bool) -> Vec<usize> {
     let name = &item.name;
     // A function is called, pathed or imported; a bare word of its name is as likely a local of the same spelling.
@@ -79,6 +81,7 @@ fn uses(text: &str, item: &Item, redefined: bool) -> Vec<usize> {
     let (Ok(pattern), Ok(held), Ok(variant), Ok(declaring)) = (Regex::new(&pattern), Regex::new(&held), Regex::new(&variant), Regex::new(&declaring)) else { return Vec::new() };
     let mut body = false;
     let mut found = Vec::new();
+    let text = without_local(text, name, item.function);
     for (at, line) in text.lines().enumerate() {
         let code = NOT_CODE.replace_all(line, "");
         body = (body && !line.starts_with('}')) || ENUM_OPENS.is_match(&code);

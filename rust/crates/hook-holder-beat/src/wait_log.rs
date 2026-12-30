@@ -19,7 +19,8 @@ pub mod outcome {
     pub const LANDED: &str = "landed";
     pub const PAST_COMPILE: &str = "landed: the build is past its compile phase";
     pub const UNREACHED: &str = "landed: no module reaches the file";
-    pub const EXCLUDED: &str = "landed: the project excludes the file from this check";
+    pub const TESTS_OF_DEPENDENCY: &str = "landed: the build reads the crate without its tests, and the file is one of them";
+    pub const EXCLUDED:&str = "landed: the project excludes the file from this check";
     pub const AT_CAP: &str = "refused at the cap";
     pub const SAME_FILE: &str = "refused for the same file";
     pub const BATCH: &str = "refused for the batch";

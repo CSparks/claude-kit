@@ -11,6 +11,7 @@
 
 mod edit_wait;
 pub mod hold_wait;
+mod local_names;
 mod removed_in_use;
 pub mod stopped;
 #[cfg(test)]
@@ -29,7 +30,7 @@ use kit_broker::build_globs::is_build_input;
 use kit_broker::builds::batch_refusal::{batch_starts_over, edit_key, note_message_refusal, refusal_of_message, refused_earlier_in_batch};
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::build_slot_store::live_holds;
-use kit_broker::slots::build_write_hold::{batch_refusal_message, compiling_holds, is_held_kind, is_writing, mark_admitted, note_edit_in_flight, still_held_message, unmark_admitted, HoldContext};
+use kit_broker::slots::build_write_hold::{batch_refusal_message, compiling_holds, hold_beside_tests, is_held_kind, is_writing, mark_admitted, note_edit_in_flight, still_held_message, unmark_admitted, HoldContext};
 use kit_broker::slots::grant_turn::{GrantTurn, TURN_WAIT};
 use kit_shell::judges::shell_snapshot::content_hash_of;
 use kit_store::agent_claims::{claim_conflicts_while, claim_message, describe_writer};
@@ -367,10 +368,11 @@ impl<'a> Edit<'a> {
             self.beside = Some((hold, outcome::UNREACHED));
             return Ok(None);
         }
+        let beside_tests = hold_beside_tests(&self.file, &holds, self.at()).cloned();
         holds.iter_mut().filter_map(Value::as_object_mut).for_each(|hold| {
             hold.remove("phase");
         });
-        self.beside = self.compiled_by(Some(&holds))?.map(|hold| (hold, outcome::PAST_COMPILE));
+        self.beside = self.compiled_by(Some(&holds))?.map(|hold| (hold, outcome::PAST_COMPILE)).or(beside_tests.map(|hold| (hold, outcome::TESTS_OF_DEPENDENCY)));
         self.held_for_the_others(&live_holds(&slot_dir(&self.call.env), self.now)?)
     }
 

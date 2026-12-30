@@ -69,6 +69,6 @@ fn a_build_refusal_names_the_unchecked_crates_and_starts_nothing() {
         .env("HOME", &temp.path("home"));
     let answer = call.assert_within(CHECK, CHECK.budget()).unwrap();
     let stderr = answer.refusal.expect("the build holds the file");
-    assert!(stderr.contains("YOUR CRATE IS LEFT HALF EDITED") && stderr.contains("/outer/sub/edited"), "{stderr}");
+    assert!(stderr.contains("YOUR CRATE MAY BE LEFT HALF EDITED") && stderr.contains("/outer/sub/edited"), "{stderr}");
     assert!(!stderr.contains("/landed "), "a crate with no uncommitted edit is not named: {stderr}");
 }
