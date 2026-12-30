@@ -103,10 +103,17 @@ maintainer took out gets one in `RETIRED`.
 
 ## Publishing and going back
 
-`npm run publish:runtime` builds `hook-service` and `kit-sync-data` in release from the export of HEAD and puts them in the
-copy's `bin/`; with either missing, `current` does not move. Nor does it when the export's `hooks/hooks.json` does not load
-the service's module in `modules`, or names a file the export does not hold (`scripts/publish-wiring.mjs`).
-`hook-service --wiring <tree>` prints the same faults; the publisher does not call it yet.
+`npm run publish:runtime` builds the programs of `published-programs.json` in release from the export of HEAD and puts them in
+the copy's `bin/`; with one missing, `current` does not move. Nor does it when the export's `hooks/hooks.json` has no call
+judged, or names a file the export does not hold.
+
+There are two publishers, and `scripts/publish-runtime` starts one of them: scripts/runtime-publish.mjs of the checkout, or, with
+`CLAUDE_KIT_PUBLISH=rust`, `kit publish` of the published copy (`kit-publish`). They keep the same folder in the same form and hold
+the same lock, so either can go back from what the other published. `kit publish` is always the one published last: a change of it
+takes effect one publish later. Where the two differ, the Rust one keeps more: a copy a program was started from through a link, a
+copy with an open file, and every copy while the project registry or the running processes cannot be read. Every delete goes through
+`kit_base::guarded_delete`. `kit-publish/tests/beside_the_script.rs` runs both side by side; with
+`KIT_PUBLISH_COPY_OF=<runtime folder>` it starts from copies of that folder, which takes minutes.
 
 A publish, `npm run publish:back` (`current` returns to the copy it left; again: forward) and `npm run service:restart` (no publish) then put
 a service of the copy `current` names in the place of the running one and print which one answers. There is no gap: the new one opens a port

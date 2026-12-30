@@ -1,0 +1,15 @@
+#!/bin/sh
+# What the npm scripts publish:runtime, publish:back, publish:followup and service:restart start, always for this checkout.
+# Runs this checkout's scripts; CLAUDE_KIT_PUBLISH=rust runs the program of the published kit instead (KIT-T2574), and
+# refuses when the published kit does not hold it yet.
+here="$(cd "$(dirname "$0")" && pwd)"
+if [ "$CLAUDE_KIT_PUBLISH" = rust ]; then
+  current="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current"
+  for program in "$current/bin/kit.exe" "$current/bin/kit"; do
+    if [ -x "$program" ] && [ -d "$current/rust/crates/kit-publish" ]; then exec "$program" publish --repo "$here/.." "$@"; fi
+  done
+  echo "publish-runtime: CLAUDE_KIT_PUBLISH=rust, but $current holds no publisher in Rust; nothing was done" >&2
+  exit 1
+fi
+if [ "$1" = --restart-service ]; then exec node "$here/publish-service.mjs"; fi
+exec node "$here/runtime-publish.mjs" "$@"

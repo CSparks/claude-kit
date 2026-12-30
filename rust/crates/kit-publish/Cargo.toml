@@ -13,3 +13,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 hook-core = { path = "../hook-core" }
+
+# Its program is also the stand-in for cargo.
+[[test]]
+name = "beside_the_script"
+harness = false
