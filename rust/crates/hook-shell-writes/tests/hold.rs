@@ -56,6 +56,39 @@ fn a_removal_after_a_refused_edit_of_the_crate_is_refused_too() {
     assert_eq!(run("ls crates/a/src/old.rs"), "");
 }
 
+/// The two calls an agent sent together: the restore was refused, and the delete left the crate without its module.
+#[test]
+fn a_source_file_stays_while_a_mod_line_names_it() {
+    let game = Game::new();
+    let write = |file: &str, text: &str| game.repo_files.write(&format!("crates/a/src/{file}"), text);
+    write("lib.rs", "mod speed;\nmod stage;\n#[cfg(wip_a)]\nmod later;\n");
+    for file in ["speed.rs", "stage/mod.rs", "later.rs", "loose.rs"] {
+        write(file, "");
+    }
+    let run = |command: &str| {
+        let call = game.call("PreToolUse", command, "d-1", LONG_MS);
+        let refused = HOLD.run(&call).unwrap().refusal.unwrap_or_default();
+        assert_eq!(call.env.starts() + call.env.shared_starts(), 0, "no program is started");
+        refused
+    };
+    for command in [
+        "rm crates/a/src/speed.rs",
+        "rm -f crates/a/src/loose.rs crates/a/src/speed.rs",
+        "cd crates/a && rm src/speed.rs",
+        "git rm -q crates/a/src/speed.rs",
+        "rm -r crates/a/src/stage",
+        "rm crates/a/src/stage/mod.rs",
+    ] {
+        let refused = run(command);
+        assert!(refused.contains("still names it") && refused.contains("git stash push -u"), "{command}: {refused}");
+    }
+    for command in ["rm crates/a/src/loose.rs", "rm crates/a/src/later.rs", "rm -r crates/a", "git mv crates/a/src/speed.rs crates/a/src/speed/mod.rs", "git rm --cached crates/a/src/speed.rs"] {
+        assert_eq!(run(command), "", "{command}");
+    }
+    write("lib.rs", "mod stage;\n");
+    assert_eq!(run("rm crates/a/src/speed.rs"), "", "the line went first");
+}
+
 #[test]
 fn a_failed_or_refused_call_drops_its_mark() {
     let game = Game::new();

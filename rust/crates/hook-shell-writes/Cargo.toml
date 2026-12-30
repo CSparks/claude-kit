@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 hook-core = { path = "../hook-core" }
+hook-file-rules = { path = "../hook-file-rules" }
 hook-holder-beat = { path = "../hook-holder-beat" }
 tree-changes = { path = "../tree-changes" }
 kit-base.workspace = true

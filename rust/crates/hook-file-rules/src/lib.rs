@@ -15,6 +15,7 @@ pub mod doc_tree;
 pub mod git_refs;
 pub mod gitlinks;
 pub mod message_file_owner;
+pub mod module_lines;
 pub mod push_drift;
 pub mod push_hooks;
 pub mod push_pins;

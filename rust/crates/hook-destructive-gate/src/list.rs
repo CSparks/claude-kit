@@ -54,12 +54,12 @@ pub const LIST: &[Entry] = &[
     },
     Entry {
         name: "git checkout over uncommitted files",
-        safe: "`git stash push -m <why> -- <paths>` keeps the changes; `git show HEAD:<path>` reads the committed text.",
+        safe: "`git stash push -u -m <why> -- <each file of yours>` puts the changes and the new files aside in one step, with no delete to send, and `git stash pop` brings them back; `git show HEAD:<path>` reads the committed text.",
         risk: checkout,
     },
     Entry {
         name: "git restore over uncommitted files",
-        safe: "`git stash push -m <why> -- <paths>` keeps the changes; `git restore --staged <paths>` only unstages.",
+        safe: "`git stash push -u -m <why> -- <each file of yours>` puts the changes and the new files aside in one step, with no delete to send, and `git stash pop` brings them back; `git restore --staged <paths>` only unstages.",
         risk: restore,
     },
     Entry {

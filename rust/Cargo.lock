@@ -1344,6 +1344,7 @@ name = "hook-shell-writes"
 version = "0.1.0"
 dependencies = [
  "hook-core",
+ "hook-file-rules",
  "hook-hand-write-detect",
  "hook-holder-beat",
  "kit-base",

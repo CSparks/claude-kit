@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use hook_core::Call;
 use hook_file_rules::crate_checks::{last_green, private_passed_at, read_checks, sent_at};
+use hook_file_rules::module_lines::{files_of, mod_lines};
 use kit_base::paths;
 use kit_store::exclusions::path_excluded;
 use kit_store::tool_writes::writer_id;
@@ -37,37 +38,11 @@ fn change(call: &Call) -> Option<Change<'_>> {
     }
 }
 
-/// Each `mod name;` line of `text`, and whether a `cfg` stands in front of it.
-fn mod_lines(text: &str) -> Vec<(&str, bool)> {
-    let mut found = Vec::new();
-    let mut guarded = false;
-    for line in text.lines() {
-        let mut rest = line.trim();
-        while rest.starts_with("#[") {
-            guarded |= rest.starts_with("#[cfg(");
-            rest = rest.split_once(']').map_or("", |(_, after)| after.trim_start());
-        }
-        if rest.is_empty() || rest.starts_with("//") {
-            continue;
-        }
-        if rest.starts_with("pub") {
-            rest = rest.split_once(' ').map_or("", |(_, after)| after);
-        }
-        if let Some(name) = rest.strip_prefix("mod ").and_then(|named| named.split_once(';')).map(|(name, _)| name.trim()) {
-            found.push((name, guarded));
-        }
-        guarded = false;
-    }
-    found
-}
-
 /// When the file `mod name;` in `parent` names last changed; `i64::MAX` with no such file yet.
 fn changed_at(parent: &str, name: &str) -> i64 {
-    let Some((folder, file)) = parent.rsplit_once('/') else { return i64::MAX };
-    let stem = file.trim_end_matches(".rs");
-    let base = if matches!(stem, "lib" | "main" | "mod") { folder.to_string() } else { format!("{folder}/{stem}") };
-    [format!("{base}/{name}.rs"), format!("{base}/{name}/mod.rs")]
+    files_of(parent, name)
         .iter()
+        .flatten()
         .find_map(|path| fs::metadata(path).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok())
         .and_then(|at| i64::try_from(at.as_millis()).ok())
         .unwrap_or(i64::MAX)
