@@ -33,7 +33,7 @@ fn ask_with(repo: &TempDir, agent: &str, builds: &str) -> Option<String> {
         payload["agent_id"] = agent.into();
     }
     let call = TestCall::new(payload).cwd(&repo.path("")).env("CLAUDE_KIT_TURN_STATE", &repo.path("state")).build();
-    CHECK.run(&call).expect("judged").refusal
+    hook_core::judged(CHECK, &call).expect("judged").refusal
 }
 
 #[test]

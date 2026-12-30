@@ -222,7 +222,12 @@ impl Runner {
             let until = Instant::now() + SETTLE_TIME;
             let tell = |check: &'static dyn Check| {
                 let call = call.clone();
-                self.bounded.start(move || check.call_refused(&call))
+                self.bounded.start(move || {
+                    check.call_refused(&call);
+                    if let Some(second) = crate::readings::second_call(&call) {
+                        check.call_refused(&second);
+                    }
+                })
             };
             let settling: Vec<_> = lanes.iter().flat_map(|lane| &lane.checks).map(|check| tell(*check)).collect();
             settling.into_iter().for_each(|one| drop(one.wait_until(until)));

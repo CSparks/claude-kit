@@ -1,7 +1,7 @@
 use hook_core::merge::{merge, Row};
 use hook_core::outcome::outcome_of;
 use hook_core::testing::{TempDir, TestCall};
-use hook_core::{Check, Event};
+use hook_core::{judged, Check, Event};
 use hook_parity::{check_cases, check_shell_hook, compare, tool_call};
 use hook_row_tag::CHECK;
 use serde_json::{json, Value};
@@ -42,7 +42,7 @@ fn merged_input(input: Value) -> (Value, Vec<bool>) {
         .into_iter()
         .map(|check: &dyn Check| {
             let call = TestCall::new(payload.clone()).kit_root(kit).build();
-            let outcome = outcome_of(check, check.run(&call), &call, &|_| Vec::new());
+            let outcome = outcome_of(check, judged(check, &call), &call, &|_| Vec::new());
             Row { hook: check.name().to_string(), rider: false, outcome }
         })
         .collect();

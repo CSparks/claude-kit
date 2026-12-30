@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use hook_core::Call;
 use kit_base::iso_time::date_parse;
 use kit_base::jspath::{self, Style};
-use kit_base::kit_command::as_named;
+use kit_base::kit_command::second_reading;
 use kit_base::paths::git_root;
 use kit_shell::shell_cwd::command_cwd;
 use kit_shell::shell_segments::shell_of_tool;
@@ -145,12 +145,13 @@ fn shell_wrote(text: &str, request: &Request, root: &str, rel: &str, changed_ms:
     if !matches!(tool, "Bash" | "PowerShell") || changed_ms < asked - CLOCK_SLACK_MS {
         return false;
     }
-    let command = &as_named(command);
     let shell = shell_of_tool(tool);
     let dir = command_cwd(command, cwd, None, shell, &call.env);
     let home = call.env.home_dir();
     let place = Place { dir: &dir, kit_root: &call.kit_root, home: &home };
-    if !names(command, &jspath::slashed(&dir), rel) || kind_of(command, shell == "powershell", place).0 <= Kind::Builder {
+    let may_write = |command: &str| kind_of(command, shell == "powershell", place).0 > Kind::Builder;
+    let writes = may_write(command) || second_reading(command).is_some_and(|reading| may_write(&reading.text));
+    if !names(command, &jspath::slashed(&dir), rel) || !writes {
         return false;
     }
     let id = request.block["id"].as_str().unwrap_or_default();

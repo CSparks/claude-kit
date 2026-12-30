@@ -9,10 +9,11 @@ use std::time::Instant;
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::{wiring, Answer, Check, Event};
 use hook_service::hooks::ported;
-use kit_base::kit_command::as_named;
+use kit_base::kit_command::second_reading;
 use regex::Regex;
 use serde_json::{json, Value};
 
+const KIT_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 const AGENT: &str = "a1";
 const BASH: &str = "Bash";
 const POWERSHELL: &str = "PowerShell";
@@ -70,8 +71,7 @@ impl Project {
         for (name, value) in [("session_id", "s1"), ("cwd", &repo), ("transcript_path", &self.0.path("home/projects/p/s1.jsonl"))] {
             payload[name] = json!(value);
         }
-        let kit = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
-        let mut call = TestCall::new(payload).kit_root(kit).env("CLAUDE_KIT_PIN_FETCH", "0").env("PATH", &std::env::var("PATH").unwrap_or_default());
+        let mut call = TestCall::new(payload).kit_root(KIT_ROOT).env("CLAUDE_KIT_PIN_FETCH", "0").env("PATH", &std::env::var("PATH").unwrap_or_default());
         for (name, below) in [
             ("HOME", "home"), ("USERPROFILE", "home"), ("CLAUDE_HOME", "home"), ("TEMP", "temp"), ("TMP", "temp"),
             ("CLAUDE_KIT_REGISTRY", "registry.json"), ("CLAUDE_KIT_DB", "none.db"), ("CLAUDE_KIT_TURN_STATE", "state"),
@@ -99,8 +99,9 @@ fn told(answer: &Answer) -> String {
     let mut answer = answer.clone();
     // What runs is the call as it was sent, so it alone keeps the longer form.
     if let Some(input) = answer.changed_input.as_mut() {
-        let read = as_named(input["command"].as_str().expect("a command")).into_owned();
-        input.insert("command".into(), json!(read));
+        if let Some(reading) = second_reading(input["command"].as_str().expect("a command")) {
+            input.insert("command".into(), json!(reading.text));
+        }
     }
     VARIES.replace_all(&format!("{answer:?}"), "<varies>").into_owned()
 }
@@ -135,7 +136,7 @@ fn all_alike(event: Event, agents: &[&str]) -> BTreeSet<String> {
 fn alike(check: &dyn Check, event: Event, agent: &str) -> BTreeSet<String> {
     let mut refused = BTreeSet::new();
     for command in COMMANDS {
-        for (tool, longer) in [(BASH, format!("kit {command}")), (POWERSHELL, format!("& 'C:\\Users\\A B\\claude-kit-runtime\\current\\bin\\kit.exe' {command}"))] {
+        for (tool, longer) in [(BASH, format!("kit {command}")), (POWERSHELL, format!("& '{KIT_ROOT}/bin/kit.exe' {command}"))] {
             // `& name` is how PowerShell calls a name that is a text.
             let plain = if tool == POWERSHELL { format!("& {command}") } else { command.to_string() };
             let (short, long) = (judge(check, event, tool, agent, &plain), judge(check, event, tool, agent, &longer));
@@ -164,6 +165,79 @@ fn every_check_before_a_shell_call_judges_both_forms_alike() {
 #[test]
 fn every_check_after_a_shell_call_judges_both_forms_alike() {
     all_alike(Event::PostToolUse, &[AGENT]);
+}
+
+/// What some check refuses before a call, one of each kind.
+const REFUSED: &[&str] = &[
+    "git reset --hard",
+    "git clean -fdx",
+    "git checkout -b other",
+    "git worktree add ../w",
+    "git push --force",
+    "git commit -am x",
+    "rm -rf src",
+    "claims --release a9f",
+    "cargo test -p a",
+    "builds --run 'cargo test -p a' --out target/a.txt",
+    "grep -rn main src",
+    "tail -n 3 src/a.rs",
+    "sed -i s/a/b/ src/a.rs",
+    "echo x > src/a.rs",
+    "node hooks/a.mjs",
+    "sleep 60",
+];
+/// A command (`CMD`) run by a word, an option or a value of the kit's program.
+const HOLDERS: &[(&str, &str)] = &[
+    (BASH, "\"$(CMD)/claude-kit/bin/kit\" t x"),
+    (BASH, "$(CMD)/kit t x"),
+    (BASH, "`CMD`/kit t x"),
+    (BASH, "\"$(echo \"$(CMD)\")/kit\" t x"),
+    (BASH, "kit-build --kit \"$(CMD)\" cargo check"),
+    (BASH, "kit-build --kit `CMD` --shim cargo check"),
+    (BASH, "kit-build --kit <(CMD) cargo check"),
+    (BASH, "kit-build --kit >(CMD) cargo check"),
+    (BASH, "kit t notes KIT-T1 \"$(CMD)\""),
+    (BASH, "kit t notes KIT-T1 `CMD`"),
+    (BASH, "kit t notes KIT-T1 <(CMD)"),
+    (BASH, "kit t notes KIT-T1 >(CMD)"),
+    (BASH, "kit t x; CMD"),
+    (BASH, "CMD && kit t x"),
+    (POWERSHELL, "& \"$(CMD)/kit.exe\" t x"),
+    (POWERSHELL, "& kit-build --kit $(CMD) cargo check"),
+    (POWERSHELL, "kit t notes KIT-T1 \"$(CMD)\""),
+    (POWERSHELL, "kit t x; CMD"),
+];
+
+/// A command put inside a call of the kit's program is refused as inside a call of any other program.
+#[test]
+fn nothing_hides_behind_the_kits_program() {
+    let failures: Vec<String> = thread::scope(|scope| {
+        let runs: Vec<_> = shell_checks(Event::PreToolUse)
+            .into_iter()
+            .map(|check| {
+                scope.spawn(move || {
+                    let mut hidden = Vec::new();
+                    let mut met = 0;
+                    for command in REFUSED {
+                        for (tool, holder) in HOLDERS {
+                            let held = holder.replace("CMD", command);
+                            let other = held.replace("claude-kit/bin/kit", "x/bin/tool").replace("kit-build", "tool").replace("kit", "tool");
+                            if judge(check, Event::PreToolUse, tool, AGENT, &other).is_refusal() {
+                                met += 1;
+                                if !judge(check, Event::PreToolUse, tool, AGENT, &held).is_refusal() {
+                                    hidden.push(format!("{} on {tool}: {held}", check.name()));
+                                }
+                            }
+                        }
+                    }
+                    println!("{}: {met} refused", check.name());
+                    hidden
+                })
+            })
+            .collect();
+        runs.into_iter().flat_map(|run| run.join().expect("every command is judged")).collect()
+    });
+    assert_eq!(failures, Vec::<String>::new());
 }
 
 /// A subagent may not release another agent's claims, and lets go of its own files in a call of nothing else.
@@ -207,10 +281,11 @@ fn a_stop_check_reads_both_forms_of_the_turn_s_commands_alike() {
     };
     let of = |name: &str| ported().into_iter().find(|check| check.name() == name).expect("a ported check");
     let mut refused = Vec::new();
-    for check in ["process-failure-dispatch", "red-test-dispatch", "request-gate"].map(of) {
+    for check in ["process-failure-dispatch", "red-test-dispatch"].map(of) {
         for command in ["cap bug 'PROCESS FAILURE: the reader test fails'", "t new feature 'a button'", "ls"] {
             let (short, long) = (stop(check, command, "Noted."), stop(check, &format!("kit {command}"), "Noted."));
-            assert_eq!(told(&short), told(&long), "{} on `kit {command}`", check.name());
+            // The text quotes the command as it was sent.
+            assert_eq!(told(&short), told(&long).replace(&format!("kit {command}"), command), "{} on `kit {command}`", check.name());
             if short.is_refusal() {
                 refused.push(format!("{}: {command}", check.name()));
             }
@@ -223,6 +298,8 @@ fn a_stop_check_reads_both_forms_of_the_turn_s_commands_alike() {
             "red-test-dispatch: cap bug 'PROCESS FAILURE: the reader test fails'",
         ]
     );
+    // What excuses a turn is read as it was sent, so the second reading excuses nothing.
     let asked = |command: &str| told(&stop(of("request-gate"), command, "Noted."));
-    assert_ne!(asked("kit t new feature 'a button'"), asked("ls"), "a request filed with either form is routed");
+    assert_eq!(asked("kit t new feature 'a button'"), asked("ls"));
+    assert_ne!(asked("t new feature 'a button'"), asked("ls"));
 }

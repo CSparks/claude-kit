@@ -67,7 +67,7 @@ fn sort(into: &mut Verdicts, gate: &'static str, verdict: Verdict) {
 pub fn verdicts(checks: &[&'static dyn Check], call: &Call) -> Verdicts {
     let mut all = Verdicts::default();
     thread::scope(|scope| {
-        let running: Vec<_> = checks.iter().map(|check| (check.name(), scope.spawn(move || check.run(call)))).collect();
+        let running: Vec<_> = checks.iter().map(|check| (check.name(), scope.spawn(move || hook_core::judged(*check, call)))).collect();
         for (gate, thread) in running {
             match thread.join() {
                 Ok(verdict) => sort(&mut all, gate, verdict),

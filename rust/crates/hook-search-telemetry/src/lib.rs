@@ -23,8 +23,13 @@ impl Check for SearchTelemetry {
     }
 
     fn run(&self, call: &Call) -> Verdict {
-        let input = Value::Object(call.payload.tool_input().clone());
-        let rows = classify_calls(call.payload.tool_name(), &input);
+        let rows_of = |input: &Map<String, Value>| classify_calls(call.payload.tool_name(), &Value::Object(input.clone()));
+        let mut rows = rows_of(call.payload.tool_input());
+        if call.payload.is_second_reading() {
+            // Those of the first reading are logged.
+            let logged = rows_of(call.payload.written_input());
+            rows.retain(|row| !logged.contains(row));
+        }
         if rows.is_empty() {
             return Ok(Answer::pass());
         }

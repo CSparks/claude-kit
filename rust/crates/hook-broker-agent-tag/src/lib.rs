@@ -46,7 +46,7 @@ impl Check for BrokerAgentTag {
 
     fn run(&self, call: &Call) -> Verdict {
         let agent = call.agent();
-        let command = call.payload.written_command();
+        let command = call.payload.command();
         if agent.is_empty() || !command.contains(".mjs") {
             return Ok(Answer::pass());
         }
@@ -81,7 +81,7 @@ impl Check for BrokerAgentTag {
         if tagged == command && !waits {
             return Ok(Answer::pass());
         }
-        let mut input = call.payload.written_input().clone();
+        let mut input = call.payload.tool_input().clone();
         input.insert("command".to_string(), Value::from(tagged.into_owned()));
         if waits {
             input.insert("timeout".to_string(), js_number(tool_ms));

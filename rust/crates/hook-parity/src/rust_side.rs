@@ -23,6 +23,6 @@ pub fn run_rust(check: &dyn Check, payload: &Value, side: &Side) -> Outcome {
         kit_root: kit_root(),
         deadline: Instant::now() + CHECK_TIME,
     };
-    let ended = outcome_of(check, check.run(&call), &call, &|tickets| file_tickets(&call, tickets));
+    let ended = outcome_of(check, hook_core::judged(check, &call), &call, &|tickets| file_tickets(&call, tickets));
     Outcome { status: ended.status, stdout: ended.stdout, stderr: ended.stderr }
 }

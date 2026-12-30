@@ -6,6 +6,7 @@ use hook_core::Call;
 use kit_base::jspath::Style;
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jstext;
+use kit_base::kit_command::second_reading;
 use kit_base::local_path::is_local;
 use kit_base::Env;
 use kit_store::cache::{is_indexed, Unavailable};
@@ -75,10 +76,16 @@ pub fn reached(call: &Call, tools: &[&str]) -> bool {
     calls(call, tools).iter().any(|c| !c.denied)
 }
 
-/// The command of each shell call of the turn.
+/// The command of each shell call of the turn, and its second reading where it has one: what a check looks for something to
+/// refuse in, never for what excuses the turn.
 pub fn shell_commands(call: &Call) -> Vec<String> {
     let commands = calls(call, &["Bash", "PowerShell"]).into_iter();
-    commands.filter_map(|c| c.input.get("command").and_then(Value::as_str).map(str::to_string)).collect()
+    let sent = commands.filter_map(|c| c.input.get("command").and_then(Value::as_str).map(str::to_string));
+    sent.flat_map(|command| {
+        let second = second_reading(&command).map(|reading| reading.text);
+        [Some(command), second].into_iter().flatten()
+    })
+    .collect()
 }
 
 /// The guard most Stop hooks open with: a repeated stop or an event with no transcript named, a subagent, a repo that

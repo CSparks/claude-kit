@@ -79,7 +79,7 @@ impl TestCall {
     }
 
     pub fn run(self, check: &dyn Check) -> Verdict {
-        check.run(&self.build())
+        crate::readings::judged(check, &self.build())
     }
 
     /// Runs the check on its ordinary path and panics when it starts more programs or takes longer than `budget`. Every

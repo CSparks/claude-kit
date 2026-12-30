@@ -74,6 +74,12 @@ pub fn registry_path(env: &Env) -> String {
     }
 }
 
+/// The kit checkout the maintainer names (hooks/lib/vite-dev.mjs).
+pub fn kit_repo(env: &Env) -> Option<String> {
+    let recorded = || read_registry(&registry_path(env)).kit_repo.as_str().map(str::to_string);
+    env.non_empty("CLAUDE_KIT_REPO").map(str::to_string).or_else(recorded).filter(|repo| !repo.is_empty())
+}
+
 pub fn read_registry(path: &str) -> Registry {
     let (parsed, missing) = match std::fs::read(path) {
         Ok(bytes) => (serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).ok().filter(|v| !v.is_null()), false),

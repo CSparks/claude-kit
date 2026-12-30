@@ -9,18 +9,12 @@ use kit_base::jsjson;
 use kit_base::jstext;
 use kit_base::Env;
 use kit_store::kit_checkout::is_kit_checkout;
-use kit_store::registry::{read_registry, registry_path};
+pub use kit_store::registry::kit_repo;
 use serde_json::Value;
 
 const DEFAULT_PORT: u64 = 4319;
 const VITE_PORT: u16 = 5173;
 pub const HOST: &str = "127.0.0.1";
-
-/// The kit checkout the maintainer names (hooks/lib/vite-dev.mjs).
-pub fn kit_repo(env: &Env) -> Option<String> {
-    let recorded = || read_registry(&registry_path(env)).kit_repo.as_str().map(str::to_string);
-    env.non_empty("CLAUDE_KIT_REPO").map(str::to_string).or_else(recorded).filter(|repo| !repo.is_empty())
-}
 
 pub fn vite_port(env: &Env) -> u16 {
     env.non_empty("KIT_VITE_PORT").and_then(|port| port.parse().ok()).filter(|port| *port != 0).unwrap_or(VITE_PORT)

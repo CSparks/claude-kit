@@ -154,6 +154,10 @@ impl Check for WaitPoll {
     }
 
     fn run(&self, call: &Call) -> Verdict {
+        // It counts calls and finds `builds` behind any word, so the first reading has judged and counted this one.
+        if call.payload.is_second_reading() {
+            return Ok(Answer::pass());
+        }
         let command = call.payload.command();
         let agent = call.agent();
         let files = output_reads(call);

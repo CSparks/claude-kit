@@ -20,8 +20,6 @@ pub enum Program {
     Search,
 }
 
-/// How the folders of the kit's checkout and of its published copies start.
-const KIT_FOLDER: &str = "claude-kit";
 const EXTENSIONS: [&str; 5] = [".exe", ".cmd", ".bat", ".ps1", ".com"];
 
 /// The quote that opens at `at` and its byte length: `"`, `'`, or `\"` inside a text that is quoted itself.
@@ -99,8 +97,12 @@ pub fn name_of(word: &str) -> String {
     base(&unquoted(word).replace('\\', "/"))
 }
 
-/// The program of the kit a word names, a backslash read as a separator or as an escape, and the folder it is in when that
-/// is not the kit's own.
+/// Whether a shell runs something while it reads this text.
+pub fn runs_something(text: &str) -> bool {
+    text.contains('`') || text.as_bytes().windows(2).any(|pair| matches!(pair, b"$(" | b"@(" | b"<(" | b">(" | b"${"))
+}
+
+/// The program of the kit a word names, a backslash read as a separator or as an escape, and its path with `/`.
 pub fn program(word: &str) -> Option<(Program, String)> {
     let paired = ['"', '\''].iter().all(|&quote| word.matches(quote).count() % 2 == 0);
     if !paired {
@@ -114,19 +116,8 @@ pub fn program(word: &str) -> Option<(Program, String)> {
             "kit-q" => Program::Search,
             _ => return None,
         };
-        Some((found, foreign_folder(path)))
+        Some((found, path.clone()))
     })
-}
-
-/// The folder of `path` in the letters every reader takes as one word, "" for none and for the `bin` of a kit.
-fn foreign_folder(path: &str) -> String {
-    let Some((folder, _)) = path.rsplit_once('/') else { return String::new() };
-    let is_own = folder.split('/').any(|part| part.starts_with(KIT_FOLDER)) && folder.ends_with("/bin");
-    if is_own {
-        return String::new();
-    }
-    let kept = folder.chars().filter(|c| c.is_alphanumeric() || matches!(c, '/' | ':' | '.' | '_' | '-' | '$' | '~'));
-    format!("{}/", kept.collect::<String>())
 }
 
 fn is_variable(name: &str) -> bool {

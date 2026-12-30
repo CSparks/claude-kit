@@ -31,7 +31,7 @@ fn judged(side: &Side, event: &str, command: &str, said: &str) {
     }
     let mut call = TestCall::new(payload).cwd(&side.repo).build();
     call.env = side.env.for_event();
-    CHECK.run(&call).expect("the check runs");
+    hook_core::judged(CHECK, &call).expect("the check runs");
 }
 
 /// The failing file of the one mark, empty when nothing is marked.

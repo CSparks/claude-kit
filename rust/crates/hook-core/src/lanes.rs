@@ -88,7 +88,7 @@ fn start(bounded: &Bounded, lane: &Lane, at: usize, call: &Call) -> Going {
     own.deadline = started + limit;
     let work = bounded.start(move || {
         let begun = Instant::now();
-        let verdict = check.run(&own);
+        let verdict = crate::readings::judged(check, &own);
         (verdict, ms_since(begun))
     });
     Going { check, rider: at > 0, limit, counted, started, work }
