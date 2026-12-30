@@ -3,13 +3,52 @@
 //! drives, by itself or by a link on its way, belongs to nothing: it is not opened and git is not started there.
 
 use crate::env::Env;
-use crate::exec::{git_try, GitOutcome};
+use crate::exec::git_try;
 use crate::jspath::{self, Style};
 use crate::jstext;
 use crate::local_files::{exists, is_dir, read};
-use crate::local_files::stays_local;
-use crate::repo_fs::{holder_of, repo_top, Holder, GIT_ENV};
-use crate::repo_git::{self, Outside};
+use crate::local_path::LocalPath;
+use crate::repo_fs::{leads_away, repo_top, GIT_ENV};
+use crate::repo_git::{place_of, ready, Outside};
+
+const TOP: [&str; 2] = ["rev-parse", "--show-toplevel"];
+
+/// Why git told nothing.
+enum Untold {
+    NoRepo,
+    /// It failed or was not started, and what is known of it.
+    Failed(String),
+}
+
+/// `env` with what `GIT_DIR` and its companions name for a git started in `dir` as full paths; `None` when one leads off the
+/// local drives. With `/`: beside a file named with `\` git does not find the folder the file names.
+fn with_judged_places(dir: &str, env: &Env) -> Option<Env> {
+    let mut judged = env.clone();
+    for name in ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE"] {
+        if let Some(value) = env.non_empty(name) {
+            let place = LocalPath::of(value, dir).filter(|place| !leads_away(place.as_str()))?;
+            judged.set(name, &jspath::slashed(place.as_str()));
+        }
+    }
+    Some(judged)
+}
+
+/// The trimmed answer of git about the folder `dir`: on the repository `GIT_DIR` names, else on the one that holds it, looked
+/// for no higher than `highest`, its top when that is empty. It is not asked where that would lead it to another machine.
+fn told(args: &[&str], dir: &str, highest: &str, env: &Env) -> Result<String, Untold> {
+    let failed = |why: &str| Untold::Failed(format!("{dir} {why}"));
+    let real = jspath::realpath(dir).ok_or_else(|| failed("is no folder of a local drive"))?;
+    let answer = if env.non_empty("GIT_DIR").is_some() {
+        let away = "would be asked about by a GIT_DIR, GIT_COMMON_DIR or GIT_WORK_TREE off the local drives";
+        git_try(args, &real, &with_judged_places(&real, env).ok_or_else(|| failed(away))?)
+    } else {
+        let refused = |why: Outside| if why == Outside::NoRepo { Untold::NoRepo } else { failed("is in no work tree of a local drive that git accepts") };
+        let top = place_of(&real).map_err(refused)?.top;
+        let (before, env) = ready(&top, if highest.is_empty() { &top } else { highest }, env).map_err(refused)?;
+        git_try(&[&before, args].concat(), &top, &env)
+    };
+    if answer.ok { Ok(jstext::trim(&answer.out).to_string()) } else { Err(Untold::Failed(answer.out)) }
+}
 
 const ROOT_MARKERS: &[&str] = &["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "CMakeLists.txt", ".git"];
 const VENDORED_DIRS: &[&str] = &["node_modules", "vendor", ".venv", "venv", "dist", "build", "target", ".git"];
@@ -24,30 +63,6 @@ fn dirname(path: &str) -> String {
     jspath::dirname(Style::native(), path)
 }
 
-const NO_REPO: &str = "not a git repository";
-
-/// What git says of the folder `dir`, asked in its real place: of the repository `GIT_DIR` names, else of the one that holds
-/// it, and not at all where that would lead git to another machine.
-fn ask_git(args: &[&str], dir: &str, env: &Env) -> GitOutcome {
-    let untold = |out: String| GitOutcome { ok: false, out };
-    let Some(real) = jspath::realpath(dir) else { return untold(format!("{dir} is no folder of a local drive")) };
-    if let Some(named) = env.non_empty("GIT_DIR") {
-        let git_dir = jspath::resolve(Style::native(), &real, &[named]);
-        return if stays_local(&git_dir) { git_try(args, &real, env) } else { untold(format!("GIT_DIR {named} is no folder of a local drive")) };
-    }
-    match repo_git::named(&real, env) {
-        Ok((before, env)) => git_try(&before.iter().map(String::as_str).chain(args.iter().copied()).collect::<Vec<_>>(), &real, &env),
-        Err(Outside::NoRepo) => untold(NO_REPO.to_string()),
-        Err(Outside::Refused) => untold(format!("{dir} is in no work tree of a local drive that git accepts")),
-    }
-}
-
-/// The trimmed answer, "" for none.
-fn told_by_git(args: &[&str], dir: &str, env: &Env) -> String {
-    let told = ask_git(args, dir, env);
-    if told.ok { jstext::trim(&told.out).to_string() } else { String::new() }
-}
-
 /// `dir` and each folder above it, nearest first.
 fn ancestors(dir: &str) -> impl Iterator<Item = String> {
     std::iter::successors(Some(dir.to_string()), |at| {
@@ -58,7 +73,7 @@ fn ancestors(dir: &str) -> impl Iterator<Item = String> {
 
 /// The work tree holding `cwd`, "" when none. Git is asked only where the folders cannot say.
 pub fn git_root(cwd: &str, env: &Env) -> String {
-    let find = |env: &Env| repo_top(cwd, env).unwrap_or_else(|| told_by_git(&["rev-parse", "--show-toplevel"], cwd, env));
+    let find = |env: &Env| repo_top(cwd, env).unwrap_or_else(|| told(&TOP, cwd, "", env).unwrap_or_default());
     // A caller that points git elsewhere asks another question than the event's.
     if GIT_ENV.iter().any(|name| env.non_empty(name).is_some()) { find(env) } else { env.once("git_root", cwd, find) }
 }
@@ -66,10 +81,8 @@ pub fn git_root(cwd: &str, env: &Env) -> String {
 /// The superproject of the repo at `root`, "" when none.
 pub fn superproject_of(root: &str, env: &Env) -> String {
     // Git looks for this one by itself, upward from the folder above.
-    if !matches!(holder_of(&dirname(root)), Holder::Repo { .. }) {
-        return String::new();
-    }
-    told_by_git(&["rev-parse", "--show-superproject-working-tree"], root, env)
+    let Ok(outer) = place_of(&dirname(root)) else { return String::new() };
+    told(&["rev-parse", "--show-superproject-working-tree"], root, &outer.top, env).unwrap_or_default()
 }
 
 /// The nearest ancestor of `file` that is an existing directory.
@@ -88,19 +101,18 @@ pub fn git_root_of_file(file: &str, env: &Env) -> String {
 /// `git_root_of_file` telling "no repository here" (`Ok("")`) from a git call that failed (`Err`).
 pub fn git_root_of_file_checked(file: &str, env: &Env) -> Result<String, String> {
     let dir = nearest_directory(file);
-    // No repo in the folders can also be a bare one: only git tells that from none.
+    // No repo by `repo_top` can also be a bare one or one that leads away.
     if let Some(top) = repo_top(&dir, env).filter(|top| !top.is_empty()) {
         return Ok(top);
     }
-    let found = ask_git(&["rev-parse", "--show-toplevel"], &dir, env);
-    if found.ok {
-        return Ok(jstext::trim(&found.out).to_string());
+    match told(&TOP, &dir, "", env) {
+        Ok(top) => Ok(top),
+        Err(Untold::NoRepo) => Ok(String::new()),
+        Err(Untold::Failed(why)) => {
+            let said: Vec<u16> = jstext::trim(&why).encode_utf16().take(ERROR_UNITS).collect();
+            Err(format!("git could not be run in {dir}: {}", String::from_utf16_lossy(&said)))
+        }
     }
-    if found.out.to_ascii_lowercase().contains(NO_REPO) {
-        return Ok(String::new());
-    }
-    let said: Vec<u16> = jstext::trim(&found.out).encode_utf16().take(ERROR_UNITS).collect();
-    Err(format!("git could not be run in {dir}: {}", String::from_utf16_lossy(&said)))
 }
 
 /// True when the repo has adopted the workflow: `.ai/` or a root `ROADMAP.md`.

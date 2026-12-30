@@ -70,9 +70,9 @@ pub fn repo_relative(file: &str, env: &Env) -> String {
         return String::new();
     }
     let real = |path: &str| jspath::realpath(path).map(|real| jspath::slashed(&real).trim_end_matches('/').to_string());
-    let (Some(top), Some(dir)) = (real(&top), real(&dir)) else { return String::new() };
-    let Some(below) = dir.strip_prefix(&top) else { return String::new() };
-    let below = below.trim_start_matches('/');
+    // Many files of one event lie in one folder.
+    let below = env.once("folder_in_repo", &format!("{top}\0{dir}"), |_| Some(real(&dir)?.strip_prefix(&real(&top)?)?.trim_start_matches('/').to_string()));
+    let Some(below) = below else { return String::new() };
     let separator = if below.is_empty() { "" } else { "/" };
     format!("{below}{separator}{}", unborn.join("/"))
 }

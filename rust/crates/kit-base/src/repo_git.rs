@@ -1,11 +1,15 @@
-//! Git on the repository that holds a folder. The repository is found and judged here and named to git, which then searches
-//! for none: a `.git` it would find by itself can lead to another machine.
+//! Git on the repository that holds a folder. The repository is found and judged here; git is then started at its top and may
+//! look no higher, for a `.git` further up can lead to another machine. Git still finds it by itself, so that it refuses one
+//! another user owns.
 
 use std::io::ErrorKind;
 
 use crate::env::Env;
+use crate::jspath::{self, Style};
 use crate::repo_fs::{holder_of, Holder};
 use crate::runner::{run_program, Ending, Program, Ran};
+
+const LIST_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
 
 /// No bare repository is taken for the folder's own, and no program the repository's settings name runs as a hook or a monitor.
 const SETTINGS: [&str; 6] = ["-c", "safe.bareRepository=explicit", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
@@ -15,29 +19,51 @@ const SETTINGS: [&str; 6] = ["-c", "safe.bareRepository=explicit", "-c", "core.h
 pub enum Outside {
     /// No repository holds it.
     NoRepo,
-    /// `Holder::Refused`.
+    /// `Holder::Refused`, or a folder no search can be ended above.
     Refused,
 }
 
-/// What stands before a git command about the folder `dir`, and the environment it runs in: what the session points git at
-/// does not count.
-pub fn named(dir: &str, env: &Env) -> Result<(Vec<String>, Env), Outside> {
-    let (top, git_dir) = match holder_of(dir) {
-        Holder::Repo { top, git_dir } => (top, git_dir),
-        Holder::Nothing => return Err(Outside::NoRepo),
-        Holder::Refused => return Err(Outside::Refused),
-    };
-    let mut before: Vec<String> = SETTINGS.iter().map(|word| (*word).to_string()).collect();
-    before.extend([format!("--git-dir={git_dir}"), format!("--work-tree={top}")]);
-    Ok((before, env.git_by_folder()))
+/// A folder in its repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub top: String,
+    /// The folder relative to `top` with `/`, "" for the top itself.
+    pub below: String,
 }
 
-/// `git <args>` in the folder `dir`, with `input` to read and `extra` set in its environment.
+pub fn place_of(dir: &str) -> Result<Place, Outside> {
+    match holder_of(dir) {
+        Holder::Repo { top, .. } => {
+            let real = jspath::realpath(dir).ok_or(Outside::Refused)?;
+            let below = jspath::slashed(&jspath::relative(Style::native(), &top, &real));
+            Ok(Place { top, below })
+        }
+        Holder::Nothing => Err(Outside::NoRepo),
+        Holder::Refused => Err(Outside::Refused),
+    }
+}
+
+/// What stands before a git command at `top`, and the environment it runs in: no search goes above `highest`, and what the
+/// session points git at does not count.
+pub fn ready<'a>(top: &'a str, highest: &str, env: &Env) -> Result<(Vec<&'a str>, Env), Outside> {
+    let above = jspath::dirname(Style::native(), highest);
+    // The list of such folders has no way to write one that holds its separator.
+    if above.contains(LIST_SEPARATOR) {
+        return Err(Outside::Refused);
+    }
+    let mut env = env.git_by_folder();
+    env.set("GIT_CEILING_DIRECTORIES", &above);
+    Ok(([&SETTINGS[..], &["-C", top]].concat(), env))
+}
+
+/// `git <args>` at the top of the repository that holds the folder `dir`, with `input` to read and `extra` set in its
+/// environment: a path in `args` or in the answer is relative to that top. A git that refuses the repository's owner is one
+/// that ran and failed.
 pub fn run(dir: &str, args: &[&str], input: Option<&[u8]>, limit_ms: Option<u64>, env: &Env, extra: &[(&str, &str)]) -> Result<Ran, Outside> {
-    let (before, mut env) = named(dir, env)?;
+    let top = place_of(dir)?.top;
+    let (before, mut env) = ready(&top, &top, env)?;
     extra.iter().for_each(|(name, value)| env.set(name, value));
-    let args: Vec<&str> = before.iter().map(String::as_str).chain(args.iter().copied()).collect();
-    Ok(run_program(&Program { program: "git", args: &args, cwd: dir, env: &env, stdin: input, limit_ms }))
+    Ok(run_program(&Program { program: "git", args: &[&before, args].concat(), cwd: &top, env: &env, stdin: input, limit_ms }))
 }
 
 impl From<Outside> for Ran {

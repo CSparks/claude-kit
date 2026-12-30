@@ -9,7 +9,6 @@ use kit_base::{local_files, Env};
 use kit_store::dispatch::code_index_extract::classify;
 use kit_store::tickets::js_text::locale_compare;
 
-use super::git::output_text;
 use super::parallel;
 use crate::ctx::{exists, join, relative, Ctx};
 
@@ -109,13 +108,9 @@ pub fn store_files(root: &Root) -> Vec<String> {
 
 /// Every path of a root, indexed or not.
 fn universe(root: &Root, env: &Env) -> Vec<String> {
-    let listed = output_text(&root.dir, &["ls-files", "-t", "-co", "--exclude-standard", "-z"], env);
+    let listed = super::git::ls_files(&root.dir, &["-co", "--exclude-standard"], env);
     let code: Vec<String> = match listed {
-        // Each entry is a tag, a space and the path.
-        Some(out) => {
-            let kept = |entry: &&str| !entry.is_empty() && !entry.strip_prefix(UNTRACKED).is_some_and(is_scratch);
-            out.split('\0').filter(kept).map(|entry| entry.get(UNTRACKED.len()..).unwrap_or_default().to_string()).collect()
-        }
+        Some(files) => files.into_iter().filter(|(tag, path)| !(UNTRACKED.starts_with(*tag) && is_scratch(path))).map(|(_, path)| path).collect(),
         None => {
             let mut out = Vec::new();
             walk(&root.dir, "", &mut out);

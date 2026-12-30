@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use kit_base::local_path::LocalPath;
 use kit_base::Env;
 use kit_q::ctx::Ctx;
-use kit_q::index::git::output_text;
 use kit_q::index::source::{roots, Root};
 use kit_store::config::legacy_dir;
 
@@ -36,9 +35,9 @@ fn walk(dir: &LocalPath, rel: &str, out: &mut Vec<String>) {
 
 /// The files of one tree, relative to it.
 fn listed(dir: &LocalPath, env: &Env) -> Vec<String> {
-    let told = output_text(dir.as_str(), &["ls-files", "-co", "--exclude-standard", "-z"], env).filter(|told| !told.is_empty());
+    let told = kit_q::index::git::ls_files(dir.as_str(), &["-co", "--exclude-standard"], env).filter(|told| !told.is_empty());
     let mut files: Vec<String> = match told {
-        Some(told) => told.split('\0').filter(|path| !path.is_empty()).map(str::to_string).collect(),
+        Some(told) => told.into_iter().map(|(_, path)| path).collect(),
         None => {
             let mut out = Vec::new();
             walk(dir, "", &mut out);

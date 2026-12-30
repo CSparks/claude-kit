@@ -85,21 +85,26 @@ fn has_marker(top: &str) -> bool {
     LocalPath::full(&join(&[top, ".git"])).is_some_and(|marker| marker.symlink_metadata().is_ok())
 }
 
-/// Whether the `.git` of `top` leads off the local drives: by a link, by the folder a `.git` file names or by `commondir`.
-fn points_away(top: &str) -> bool {
-    let marker = join(&[top, ".git"]);
-    if !stays_local(&marker) {
+/// Whether what stands for a git directory leads off the local drives, a `.git` or what `GIT_DIR` names: by a link, by the
+/// folder a file names or by `commondir`.
+pub(crate) fn leads_away(git_dir: &str) -> bool {
+    if !stays_local(git_dir) {
         return true;
     }
-    let dir = if is_dir(&marker) { Some(marker) } else { gitdir_target(&read(&marker)).map(|target| resolve(top, target)) };
+    let beside = jspath::dirname(Style::native(), git_dir);
+    let dir = if is_dir(git_dir) { Some(git_dir.to_string()) } else { gitdir_target(&read(git_dir)).map(|target| resolve(&beside, target)) };
     dir.is_some_and(|dir| !stays_local(&dir) || !stays_local(&common_dir_of(&dir)))
+}
+
+fn points_away(top: &str) -> bool {
+    leads_away(&join(&[top, ".git"]))
 }
 
 /// What holds a folder, as far as the folders themselves tell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Holder {
-    /// A work tree and its git directory, which is one git accepts and lies on a local drive with the one it shares.
-    Repo { top: String, git_dir: String },
+    /// A work tree whose git directory is one git accepts and lies on a local drive, as does the one it shares.
+    Repo { top: String },
     Nothing,
     /// A folder that is not there or lies elsewhere, a git directory itself, a `.git` that is broken or leads away.
     Refused,
@@ -115,8 +120,8 @@ pub fn holder_of(dir: &str) -> Holder {
     let Some(mut at) = jspath::realpath(dir).filter(|real| is_dir(real)) else { return Holder::Refused };
     loop {
         if has_marker(&at) {
-            if let Some(git_dir) = git_dir_of(&at) {
-                return Holder::Repo { top: jspath::slashed(&at), git_dir: jspath::slashed(&git_dir) };
+            if git_dir_of(&at).is_some() {
+                return Holder::Repo { top: jspath::slashed(&at) };
             }
             if points_away(&at) || !is_dir(&join(&[&at, ".git"])) {
                 return Holder::Refused;

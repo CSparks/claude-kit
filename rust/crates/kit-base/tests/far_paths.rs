@@ -75,14 +75,78 @@ fn a_repository_git_would_find_by_itself_is_not_asked() {
     }
     assert_eq!(paths::git_root(&scratch.at("pointed/nested"), &env), "");
     assert_eq!(paths::superproject_of(&scratch.at("pointed/nested/below"), &env), "");
-    env.set("GIT_DIR", &format!("{FAR}/git"));
-    assert_eq!(paths::git_root(&repo, &env), "");
+    // What GIT_DIR names is judged as a `.git` is, and its companions with it.
+    let git_dir = scratch.at("repo/.git");
+    let bare = scratch.at("repo/bare");
+    let pointer = scratch.at("pointed/.git");
+    let far = format!("{FAR}/git");
+    for (name, value) in [("GIT_DIR", far.as_str()), ("GIT_DIR", &pointer), ("GIT_DIR", &bare), ("GIT_COMMON_DIR", &far), ("GIT_WORK_TREE", &far)] {
+        env = env.git_by_folder();
+        env.set("GIT_DIR", &git_dir);
+        env.set(name, value);
+        assert_eq!(paths::git_root(&repo, &env), "", "{name}={value}");
+        assert!(paths::git_root_of_file_checked(&format!("{repo}/x.rs"), &env).is_err(), "{name}={value}");
+    }
     assert_eq!(env.starts(), 0);
     assert!(start.elapsed() < NOTHING_ASKED, "{:?}", start.elapsed());
 }
 
 #[test]
-fn the_named_repository_answers_as_the_one_git_finds() {
+fn a_git_dir_that_is_a_file_is_followed_to_a_local_repository() {
+    let scratch = Scratch::new();
+    let main = scratch.folder("main");
+    init_repo(&main);
+    let mut env = Env::from_process();
+    env.set("GIT_DIR", &scratch.write("pointer", "gitdir: main/.git\n"));
+    assert_eq!(paths::git_root(&main, &env), git(&main, &["rev-parse", "--show-toplevel"]));
+    assert_eq!(env.starts(), 1);
+}
+
+/// Another user's repository can name programs in its settings, so git refuses it, which is not to say there is none. The
+/// folders' names hold what git says where there is none.
+#[test]
+fn a_repository_of_another_user_is_refused_and_no_name_makes_that_nothing() {
+    let scratch = Scratch::new();
+    let mut env = Env::from_process();
+    let repo = scratch.folder("not a git repository");
+    init_repo(&repo);
+    // Only git tells a folder below a `.git` it does not accept.
+    scratch.folder("not a git repository/below/.git");
+    let below = scratch.at("not a git repository/below");
+    let file = format!("{below}/x.rs");
+    assert_eq!(paths::git_root_of_file_checked(&file, &env), Ok(git(&repo, &["rev-parse", "--show-toplevel"])));
+
+    env.set("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+    let ran = repo_git::run(&below, &["status"], None, None, &env, &[]).expect("it is started");
+    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+    assert!(!ran.succeeded() && said.contains("dubious ownership"), "{said}");
+    let told = paths::git_root_of_file_checked(&file, &env);
+    assert!(told.as_ref().is_err_and(|why| why.contains("dubious ownership")), "{told:?}");
+    assert_eq!(paths::git_root(&below, &env), "");
+
+    scratch.write("not a git repository/broken/.git", "gitdir: nowhere\n");
+    assert!(paths::git_root_of_file_checked(&scratch.at("not a git repository/broken/x.rs"), &env).is_err());
+    assert_eq!(paths::git_root_of_file_checked(&scratch.at("x.rs"), &env), Ok(String::new()));
+}
+
+#[test]
+fn the_repo_around_a_submodule_is_found_some_folders_up() {
+    let scratch = Scratch::new();
+    let inner = scratch.folder("inner");
+    let outer = scratch.folder("outer");
+    for repo in [&inner, &outer] {
+        init_repo(repo);
+        git(repo, &["commit", "-qm", "one", "--allow-empty"]);
+    }
+    git(&outer, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", &inner, "libs/deep/inner"]);
+    let submodule = scratch.at("outer/libs/deep/inner");
+    let env = Env::from_process();
+    assert_eq!(paths::superproject_of(&submodule, &env), git(&submodule, &["rev-parse", "--show-superproject-working-tree"]));
+    assert_eq!(paths::superproject_of(&submodule, &env), git(&outer, &["rev-parse", "--show-toplevel"]));
+}
+
+#[test]
+fn the_judged_repository_answers_as_the_one_git_finds() {
     let scratch = Scratch::new();
     let main = scratch.folder("main");
     init_repo(&main);
@@ -95,11 +159,12 @@ fn the_named_repository_answers_as_the_one_git_finds() {
     scratch.folder("main/sub/.git");
     let mut env = Env::from_process();
     env.set("GIT_INDEX_FILE", &scratch.at("no-index"));
-    for place in [main.clone(), scratch.at("main/sub"), linked.clone(), scratch.at("linked/sub")] {
+    for (place, top, below) in [(main.clone(), &main, ""), (scratch.at("main/sub"), &main, "sub"), (linked.clone(), &linked, ""), (scratch.at("linked/sub"), &linked, "sub")] {
+        assert_eq!(repo_git::place_of(&place).expect("a repo").below, below);
         for args in [&["rev-parse", "--show-toplevel"] as &[&str], &["rev-parse", "HEAD"], &["ls-files"], &["status", "--porcelain"]] {
             let ran = repo_git::run(&place, args, None, None, &env, &[]).expect("a repo");
             assert!(ran.succeeded(), "{place} {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
-            assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), git(&place, args), "{place} {args:?}");
+            assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), git(top, args), "{place} {args:?}");
         }
     }
     assert_eq!(repo_git::run(&scratch.at("."), &["status"], None, None, &env, &[]).err(), Some(Outside::NoRepo));
