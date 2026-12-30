@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
 use kit_base::jspath::{self, Style};
+use kit_base::served_mark::{self, claude_home, is_id, WATCH_STAMP};
 use kit_base::{excluded_trees, Env};
 use kit_broker::lock::pid_alive;
 use kit_store::frameworks::block_once::first_sighting;
@@ -21,14 +22,11 @@ use serde_json::{json, Value};
 
 /// A prompt this young may still be on its way to the service.
 const GRACE_MS: i64 = 120_000;
-/// Under Claude's home, which every session of the user shares, whatever its temp folder.
-const SERVED_DIR: &str = "claude-kit-served";
 /// A mark is dropped after this long; a session still running makes it again at its next event.
 const MARK_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const TOLD_AGAIN_MS: i64 = 24 * 60 * 60 * 1000;
 /// One record for all sessions: a new session does not say again what another said today (KIT-D247).
 const SAID_ON_THIS_MACHINE: &str = "gates-off";
-const WATCH_STAMP: &str = "watch-since";
 const CODEX_HOOK_KEY: &str = "[hooks.state.\"claude-kit@";
 
 pub struct GatesOffNotice;
@@ -37,18 +35,8 @@ fn join(parts: &[&str]) -> String {
     jspath::join(Style::native(), parts)
 }
 
-/// The folder a variable names, else the one of this name in the home folder.
-fn home_of(env: &Env, variable: &str, name: &str) -> String {
-    env.non_empty(variable).map_or_else(|| join(&[&env.home_dir(), name]), str::to_string)
-}
-
-/// A session id is a file name here, so one that is a path names no session.
-fn is_id(session: &str) -> bool {
-    !session.is_empty() && session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
-
-/// Marks `session` as heard from now (kit-q's `unserved` takes an old mark for none) and gives the time of the first mark on
-/// this machine.
+/// Marks `session` as heard from now ([`served_mark::is_heard`] takes an old mark for none) and gives the time of the first mark
+/// on this machine.
 fn mark_served(dir: &str, session: &str, now_ms: i64) -> Option<i64> {
     fs::create_dir_all(dir).ok()?;
     let stamp = join(&[dir, WATCH_STAMP]);
@@ -102,7 +90,7 @@ fn user_text(silent: &[Value]) -> String {
 /// The record of each live, prompted, interactive Claude Code process the service never heard from.
 fn ungated(call: &Call, dir: &str, since: i64) -> Vec<Value> {
     let env = &call.env;
-    let records = join(&[&home_of(env, "CLAUDE_HOME", ".claude"), "sessions"]);
+    let records = join(&[&claude_home(env), "sessions"]);
     let Ok(entries) = fs::read_dir(records) else { return Vec::new() };
     let excluded = read_registry(&registry_path(env)).excluded;
     let roots = excluded_trees::excluded_roots(&json!({ "excluded": excluded }));
@@ -142,7 +130,8 @@ fn switched_off(config: &str) -> Vec<&str> {
 }
 
 fn codex_off(env: &Env) -> Option<String> {
-    let config = fs::read_to_string(join(&[&home_of(env, "CODEX_HOME", ".codex"), "config.toml"])).ok()?;
+    let home = env.non_empty("CODEX_HOME").map_or_else(|| join(&[&env.home_dir(), ".codex"]), str::to_string);
+    let config = fs::read_to_string(join(&[&home, "config.toml"])).ok()?;
     let off = switched_off(&config);
     (!off.is_empty()).then(|| {
         format!(
@@ -163,7 +152,7 @@ impl Check for GatesOffNotice {
 
     fn run(&self, call: &Call) -> Verdict {
         let session = call.payload.session_id();
-        let dir = join(&[&home_of(&call.env, "CLAUDE_HOME", ".claude"), SERVED_DIR]);
+        let dir = served_mark::dir(&call.env);
         let since = mark_served(&dir, session, call.clock.now_ms);
         // Before a call only the mark is made. A subagent's text would not reach the maintainer's session.
         if call.event() == Event::PreToolUse || !call.agent().is_empty() {

@@ -48,8 +48,8 @@ mkdirSync(join(repo, 'rust'), { recursive: true });
 writeFileSync(join(repo, 'rust', 'Cargo.toml'), '[workspace]\n');
 const first = commit('rust');
 publish();
-const PROGRAMS = ['hook-service', 'kit-sync-data', 'kit-hook', 'kit-build', 'kit-q'];
-ok('the copy holds the service and, beside it, the sync worker, the program of Codex, the build runner and the search', current() === first
+const PROGRAMS = ['hook-service', 'kit-sync-data', 'kit-hook', 'kit-build', 'kit-q', 'kit-status-line'];
+ok('the copy holds the service and, beside it, the sync worker, the program of Codex, the build runner, the search and the status line', current() === first
   && PROGRAMS.every((name) => requiredPrograms(join(runtimeRoot, first)).some((file) => file.startsWith(name)))
   && missingPrograms(join(runtimeRoot, first)).length === 0);
 ok('the copy left is recorded', previousRuntime(runtimeRoot) === plain);

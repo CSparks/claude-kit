@@ -36,6 +36,7 @@ pub mod quiet_work;
 pub mod repo_fs;
 pub mod runner;
 pub mod runtime_path;
+pub mod served_mark;
 pub mod short_names;
 pub mod stat_cache;
 pub mod shared_run;

@@ -5,15 +5,11 @@
 use std::fs;
 use std::time::Duration;
 
+use kit_base::served_mark::{self, age, is_heard, is_id};
 use kit_base::Env;
 
-use crate::ctx::{exists, join};
+use crate::ctx::join;
 
-const SERVED_DIR: &str = "claude-kit-served";
-/// Written once the service on this machine marks sessions at all.
-const WATCH_STAMP: &str = "watch-since";
-/// Above the longest foreground shell call of Claude Code, ten minutes.
-const MARK_HOLDS: Duration = Duration::from_secs(15 * 60);
 const TOLD_AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
 const NOTICE: &str = "KIT GATES OFF in this session: the hook service does not hear from it, so no kit hook runs here: no call, commit, questionnaire or reply is checked, and no ruling is put before you. \
 Tell the maintainer in your next reply, before anything else: exit this session and run `claude --resume`. Until then hold every standing rule by hand, start no agent that writes files, \
@@ -27,19 +23,11 @@ struct Session {
     id: String,
 }
 
-/// How long ago `file` was written; one of the future counts as written now.
-fn age(file: &str) -> Option<Duration> {
-    fs::metadata(file).and_then(|meta| meta.modified()).ok().map(|at| at.elapsed().unwrap_or_default())
-}
-
 /// This session when no hook runs in it; `None` outside Claude Code and where the service has marked nothing yet.
 fn unheard(env: &Env) -> Option<Session> {
-    let id = env.non_empty("CLAUDE_CODE_SESSION_ID").filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))?;
-    let home = env.non_empty("CLAUDE_HOME").map_or_else(|| join(&[&env.home_dir(), ".claude"]), str::to_string);
-    let dir = join(&[&home, SERVED_DIR]);
-    let is_heard = age(&join(&[&dir, id])).is_some_and(|age| age < MARK_HOLDS);
-    let is_unheard = !is_heard && exists(&join(&[&dir, WATCH_STAMP]));
-    is_unheard.then(|| Session { dir, id: id.to_string() })
+    let id = env.non_empty("CLAUDE_CODE_SESSION_ID").filter(|id| is_id(id))?;
+    let dir = served_mark::dir(env);
+    (!is_heard(&dir, id)).then(|| Session { dir, id: id.to_string() })
 }
 
 /// Whether no hook runs in this session.
@@ -67,17 +55,17 @@ mod tests {
     #[test]
     fn a_session_whose_mark_grew_old_is_told_once() {
         let home = join(&[&std::env::temp_dir().to_string_lossy(), &format!("kit-q-unserved-{}", std::process::id())]);
-        let served = join(&[&home, SERVED_DIR]);
-        fs::create_dir_all(&served).unwrap();
         let mut env = Env::from_process();
         for (name, value) in [("CLAUDE_HOME", home.as_str()), ("CLAUDE_CODE_SESSION_ID", "s1")] {
             env.set(name, value);
         }
+        let served = served_mark::dir(&env);
+        fs::create_dir_all(&served).unwrap();
         let mark = |ago: Duration| File::create(join(&[&served, "s1"])).unwrap().set_modified(SystemTime::now() - ago).unwrap();
-        fs::write(join(&[&served, WATCH_STAMP]), "1").unwrap();
+        fs::write(join(&[&served, served_mark::WATCH_STAMP]), "1").unwrap();
         mark(Duration::from_secs(11 * 60));
         assert!(!is_unserved(&env), "a call may last that long");
-        mark(MARK_HOLDS + Duration::from_secs(1));
+        mark(served_mark::HOLDS +Duration::from_secs(1));
         assert!(is_unserved(&env));
         assert_eq!(notice(&env), Some(NOTICE));
         assert_eq!(notice(&env), None, "once");

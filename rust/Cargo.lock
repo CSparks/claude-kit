@@ -1696,6 +1696,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-status-line"
+version = "0.1.0"
+dependencies = [
+ "kit-base",
+ "serde_json",
+]
+
+[[package]]
 name = "kit-store"
 version = "0.1.0"
 dependencies = [
