@@ -146,6 +146,10 @@ fn a_name_that_is_bound_where_it_is_used_is_no_use() {
         "pub fn force(all: &[fn(u32) -> f32]) -> f32 {\n    for sign in all {\n        sign(1);\n    }\n    all.iter().map(|sign| sign(1)).sum()\n}\n",
         "pub fn force(one: Option<fn(u32) -> f32>) -> f32 {\n    if let Some(sign) = one {\n        return sign(1);\n    }\n    0.0\n}\n",
         "pub fn force() -> f32 {\n    fn sign(bit: u32) -> f32 {\n        1.0\n    }\n    sign(1)\n}\n",
+        "pub fn force(one: Way) -> f32 {\n    match one {\n        Way::Up(low, sign) if sign(low) > 0.0 => sign(1),\n        Way::Down { sign, .. } | Way::Side { by: ref sign } => {\n            sign(1)\n        }\n        #[cfg(test)]\n        sign => sign.pair::<u8, u8>(1),\n    }\n}\n",
+        "pub fn force(all: &[Way], Way { sign, .. }: Way) -> f32 {\n    for Way { sign } in all {\n        sign(1);\n    }\n    all.iter().map(|Way { by: sign }| sign(1));\n    sign(1)\n}\n",
+        "pub fn force(one: Way) -> f32 {\n    let Way { by: Some(sign), .. } = one else { return 0.0 };\n    if let Way { sign } = one {\n        return sign(1);\n    }\n    sign(1)\n}\n",
+        "pub fn force(one: Way) -> f32 {\n    let all = match one { Way::Up(sign) => match sign(1) { 1.0 => sign(2), other => { sign(3) } }, _ => 0.0 };\n    all\n}\n",
     ];
     for content in local {
         game.temp.write("repo/src/ball.rs", SIGN);
@@ -171,6 +175,14 @@ fn a_use_the_local_name_does_not_reach_is_refused() {
         (2, "pub fn force(all: &[fn(u32) -> f32]) -> f32 {\n    all.iter().map(|sign| sign(1)).sum::<f32>() + sign(2)\n}\n", "after the closure"),
         (5, "pub fn force(one: Option<fn(u32) -> f32>) -> f32 {\n    if let Some(sign) = one {\n        return sign(1);\n    }\n    sign(1)\n}\n", "after the condition's block"),
         (2, "pub fn force() -> f32 {\n    let sign = |bit: u32| 1.0; let twice = crate::ball::sign(1); twice\n}}\n", "brackets that do not pair"),
+        (4, "pub fn force(one: Way) -> f32 {\n    match one {\n        Way::Up(sign) => sign(1),\n        Way::Down => sign(2),\n    }\n}\n", "the arm after"),
+        (4, "pub fn force(one: Way) -> f32 {\n    match one {\n        Way::Up(sign) => { sign(1) }\n        Way::Down => sign(2),\n    }\n}\n", "the arm after one with a block"),
+        (3, "pub fn force(one: Way) -> f32 {\n    match one {\n        Way::Up { sign: by } => sign(1) + by,\n        _ => 0.0,\n    }\n}\n", "a field of that name in an arm"),
+        (3, "pub fn force(one: Way) -> f32 {\n    let Way { sign: by } = one;\n    sign(1) + by\n}\n", "a field of that name in a let"),
+        (3, "pub fn force(one: Way) -> f32 {\n    let by = 1.0;\n    let made = Way { sign: sign(1) };\n    by\n}\n", "a value that is made of it"),
+        (3, "pub fn force(one: Way) -> f32 {\n    match one {\n        Way::Up => sign(2).pair::<u8, u8>(1), Way::Down(sign) => 0.0,\n    }\n}\n", "a comma between the types of a call"),
+        (4, "pub fn force(one: Way) -> f32 {\n    match one {\n        Way::Up => by.pair::<u8, u8>(1),\n        Way::Down => pair::<u8, u8>(sign(2), sign),\n        Way::Side => 0.0,\n    }\n}\n", "a value that reads like a pattern"),
+        (3, "pub fn force(one: Way) -> f32 {\n    match one {\n        Way::Up => match sign(1) { by => by },\n        Way::Side(sign) => 0.0,\n    }\n}\n", "the value of a match inside"),
     ];
     for (line, content, why) in left {
         game.temp.write("repo/src/ball.rs", SIGN);

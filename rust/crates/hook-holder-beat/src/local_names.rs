@@ -1,8 +1,8 @@
 //! Which mentions of a name in a Rust source mean something local: a `let`, a parameter, a loop variable or an item declared
 //! in the block (KIT-T2621).
 //!
-//! What this cannot read with certainty stays a mention: a binding of a `match` arm, a pattern with braces, a text whose
-//! brackets do not pair.
+//! What this cannot read with certainty stays a mention: a binding of `matches!`, an arm after one whose end is not plain, a
+//! text whose brackets do not pair.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -52,12 +52,15 @@ fn fixed(source: &str) -> Regex {
 static FUNCTION: LazyLock<Regex> = LazyLock::new(|| fixed(r"\bfn\s+\w+"));
 static MODULE: LazyLock<Regex> = LazyLock::new(|| fixed(r"\bmod\s+\w+\s*$"));
 static MEMBERS: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:^|[\s\]])(?:impl|trait)\b"));
-/// What opens a block of its own inside a condition.
-static INNER: LazyLock<Regex> = LazyLock::new(|| fixed(r"\b(?:match|if|loop|unsafe)\b"));
+/// What opens a block of its own inside a condition, or ends the guard of an arm.
+static INNER: LazyLock<Regex> = LazyLock::new(|| fixed(r"\b(?:match|if|loop|unsafe)\b|=>"));
+/// The head of a block of arms, with what it matches on.
+static MATCH: LazyLock<Regex> = LazyLock::new(|| fixed(r"^(?s:.*)\bmatch\b(?P<value>[^{};]*)$"));
+static GUARD: LazyLock<Regex> = LazyLock::new(|| fixed(r"\bif\b"));
 static LET: LazyLock<Regex> = LazyLock::new(|| fixed(r"\blet\s"));
 static CONDITION: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:\b(?:if|while)|&&)$"));
-static FOR: LazyLock<Regex> = LazyLock::new(|| fixed(r"\bfor\s+([^{};]*?)\s+in\b"));
-static CLOSURE: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:[(,=;{>]|\bmove|\breturn)\s*\|([^|{};]*)\|"));
+static FOR: LazyLock<Regex> = LazyLock::new(|| fixed(r"\bfor\s+((?:[^{};]|\{[^{};]*\})*?)\s+in\b"));
+static CLOSURE: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:[(,=;{>]|\bmove|\breturn)\s*\|((?:[^|{};]|\{[^|{};]*\})*)\|"));
 /// What follows a name that is a module's.
 static PATH: LazyLock<Regex> = LazyLock::new(|| fixed(r"^\s*::\s*[A-Za-z_{*]"));
 
@@ -131,7 +134,7 @@ impl Source<'_> {
     /// Whether the pattern in `range` binds the name.
     fn binds(&self, range: &Range<usize>) -> bool {
         let text = &self.code[range.clone()];
-        text.contains(self.name) && !text.contains('{') && pattern(&format!(r"(?:^|[^:.\w]|[^:]:)\s*\b{}\s*(?:$|[,)\]@|])", self.name)).is_some_and(|found| found.is_match(text))
+        text.contains(self.name) && pattern(&format!(r"(?:^|[^:.\w]|[^:]:)\s*\b{}\s*(?:$|[,)\]}}@|])", self.name)).is_some_and(|found| found.is_match(text))
     }
 
     /// The patterns of a parameter list, without their types.
@@ -168,6 +171,31 @@ impl Source<'_> {
         let open = end_of(self.code, from, |bytes, at| bytes[at] == b'{');
         let block = self.blocks.iter().find(|block| block.open == open)?;
         (!INNER.is_match(&self.code[from..open])).then_some(block.open..block.close)
+    }
+
+    /// The pattern of each arm of a `match`, and its guard and value, which see what it binds. Ends at the first arm whose end
+    /// it is not sure of: one that has no comma after an `if` or a `match`, or a comma between two types.
+    fn arms(&self, block: &Block) -> Vec<(Range<usize>, Range<usize>)> {
+        let is_arrow = |bytes: &[u8], at: usize| bytes[at..].starts_with(b"=>");
+        let is_comma = |bytes: &[u8], at: usize| bytes[at] == b',';
+        let after_space = |from: usize| from + self.code[from..].len() - self.code[from..].trim_start().len();
+        let (mut from, mut found) = (block.open + 1, Vec::new());
+        loop {
+            let arrow = end_of(self.code, from, is_arrow);
+            if arrow >= block.close || end_of(self.code, from, is_comma) < arrow {
+                return found;
+            }
+            let value = after_space(arrow + "=>".len());
+            let own = self.blocks.iter().find(|inner| inner.open == value);
+            let end = own.map_or_else(|| end_of(self.code, value, is_comma), |own| own.close + 1);
+            if own.is_none() && end_of(self.code, value, is_arrow) < end {
+                return found;
+            }
+            let guard = GUARD.find(&self.code[from..arrow]).map_or(arrow, |guard| from + guard.start());
+            found.push((from..guard, guard..end));
+            let next = after_space(end);
+            from = if self.code[next..].starts_with(',') { next + 1 } else { next };
+        }
     }
 
     /// The items of the name declared inside a block, which all of that block sees.
@@ -209,6 +237,8 @@ impl Source<'_> {
             let body = whole.end()..end_of(self.code, whole.end(), |bytes, at| matches!(bytes[at], b',' | b';'));
             found.extend(self.parameters(bound.range()).into_iter().map(|bound| (bound, body.clone())));
         }
+        let is_match = |block: &&Block| MATCH.captures(&self.code[block.head.clone()]).is_some_and(|head| !INNER.is_match(&head["value"]));
+        found.extend(self.blocks.iter().filter(is_match).flat_map(|block| self.arms(block)));
         found.retain(|(bound, _)| self.binds(bound));
         Some(found)
     }
