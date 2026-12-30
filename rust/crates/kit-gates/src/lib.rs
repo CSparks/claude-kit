@@ -15,8 +15,7 @@ mod reply;
 mod skeleton;
 
 use hook_core::outcome::REFUSED;
-use kit_base::jspath::{self, Style};
-use kit_base::local_path::is_local;
+use kit_base::local_path::LocalPath;
 use kit_base::{Clock, Env};
 use kit_store::command::{file_error, Answer, FAILED};
 
@@ -42,8 +41,12 @@ pub struct Dry {
 
 impl Dry {
     fn text(&self, file: &str) -> Result<String, String> {
-        let full = jspath::resolve(Style::native(), &self.cwd, &[file]);
-        std::fs::read(&full).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).map_err(|why| file_error(&why, "open", &full))
+        let full = self.local(file)?;
+        full.read().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).map_err(|why| file_error(&why, "open", full.as_str()))
+    }
+
+    fn local(&self, file: &str) -> Result<LocalPath, String> {
+        LocalPath::of(file, &self.cwd).ok_or_else(|| format!("'{file}' is not on a local drive, and no other file is opened"))
     }
 }
 
@@ -111,15 +114,18 @@ fn judge_drafts(dry: &Dry, gate: &str, args: &[String]) -> Answer {
     if files.is_empty() {
         return failed(format!("q gates {gate} {DRAFT}: give the draft file, e.g. {usage}"));
     }
-    let is_far = |file: &&str| !file.is_empty() && !is_local(&jspath::resolve(Style::native(), &dry.cwd, &[file]), Style::native());
-    if let Some(file) = files.iter().copied().chain([transcript]).find(is_far) {
-        return failed(format!("q gates {gate} {DRAFT}: '{file}' is not on a local drive, and no other file is opened"));
+    if let Some(why) = files.iter().find_map(|file| dry.local(file).err()) {
+        return failed(format!("q gates {gate} {DRAFT}: {why}"));
     }
+    let transcript = match Some(transcript).filter(|file| !file.is_empty()).map(|file| dry.local(file)).transpose() {
+        Ok(local) => local.map(LocalPath::into_string).unwrap_or_default(),
+        Err(why) => return failed(format!("q gates {gate} {DRAFT}: {why}")),
+    };
     // A check that cannot run there reads as a pass.
     if !std::path::Path::new(&dry.dir).is_dir() {
         return failed(format!("q gates {gate} {DRAFT}: {} is not a directory, so no gate can run there", dry.dir));
     }
-    all(dry, &files, transcript, *run)
+    all(dry, &files, &transcript, *run)
 }
 
 /// Answers `q gates <gate> <flag> ...`; `args` begins with the flag. Exit code 0 passes, [`REFUSED`] refuses, 1 judged

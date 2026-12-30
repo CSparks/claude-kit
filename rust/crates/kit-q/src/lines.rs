@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::LocalPath;
 use kit_store::js::number;
 use regex::Regex;
 
@@ -108,21 +109,22 @@ impl Reader<'_> {
     }
 
     fn rows(&mut self, file: &str) -> Vec<Row> {
-        let path = match self.ctx.local(".", file) {
-            Ok(path) => path,
+        let local = match self.ctx.local(".", file) {
+            Ok(local) => local,
             Err(why) => return vec![Row::note(format!("q lines: {why}"))],
         };
+        let path = local.as_str();
         if self.asked.clean_room {
-            let roots = [code_root(self.ctx, &self.ctx.cwd, None), code_root(self.ctx, &dirname(&path), None)];
-            let refusal = Room::open(self.ctx, &roots.each_ref().map(String::as_str)).map_or_else(Some, |room| room.refuse(std::slice::from_ref(&path)));
+            let roots = [code_root(self.ctx, &self.ctx.cwd, None), code_root(self.ctx, &dirname(path), None)];
+            let refusal = Room::open(self.ctx, &roots.each_ref().map(String::as_str)).map_or_else(Some, |room| room.refuse(&[path.to_string()]));
             if let Some(refusal) = refusal {
                 return vec![refusal];
             }
         }
         let rev = self.asked.rev.as_deref().filter(|rev| !rev.is_empty());
         let read = match rev {
-            Some(rev) => self.committed(&path, rev),
-            None => from_disk(&path),
+            Some(rev) => self.committed(path, rev),
+            None => from_disk(&local),
         };
         match read {
             Ok(bytes) => shown(&rev.map_or_else(|| file.to_string(), |rev| format!("{file}@{rev}")), &bytes, self.asked),
@@ -132,12 +134,12 @@ impl Reader<'_> {
     }
 }
 
-fn from_disk(path: &str) -> Result<Vec<u8>, Lacking> {
-    let meta = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file).ok_or(Lacking::Missing)?;
+fn from_disk(path: &LocalPath) -> Result<Vec<u8>, Lacking> {
+    let meta = path.metadata().ok().filter(std::fs::Metadata::is_file).ok_or(Lacking::Missing)?;
     if meta.len() > MAX_FILE_BYTES {
         return Err(Lacking::Fault(format!("{path}: over {} MB; read it with the Read tool by offset", MAX_FILE_BYTES / BYTES_PER_MB)));
     }
-    std::fs::read(path).map_err(|error| Lacking::Fault(format!("{path}: {error}")))
+    path.read().map_err(|error| Lacking::Fault(format!("{path}: {error}")))
 }
 
 fn shown(name: &str, bytes: &[u8], asked: &Asked) -> Vec<Row> {

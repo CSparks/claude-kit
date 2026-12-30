@@ -89,9 +89,9 @@ impl Walk {
 
 pub fn scan(ctx: &Ctx, target: &str) -> Result<Scan, Stop> {
     let base = ctx.local(".", target).map_err(Stop::Message)?;
-    let meta = fs::metadata(&base).map_err(|_| Stop::message(format!("q --dir: {base} does not exist")))?;
+    let meta = base.metadata().map_err(|_| Stop::message(format!("q --dir: {base} does not exist")))?;
     let mut walk = Walk { index: Index::default(), skipped: Vec::new(), build_dirs: Vec::new(), deadline: Instant::now() + BUDGET };
-    let is_whole = if meta.is_file() { walk.add(&base) } else { walk.folder(&base) };
+    let is_whole = if meta.is_file() { walk.add(base.as_str()) } else { walk.folder(base.as_str()) };
     Ok(Scan { index: Rc::new(walk.index), skipped: walk.skipped, is_cut: !is_whole, build_dirs: walk.build_dirs })
 }
 

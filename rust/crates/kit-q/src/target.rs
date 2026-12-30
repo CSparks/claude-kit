@@ -1,11 +1,10 @@
 //! Which tree a search answers from (scripts/q-code-target.mjs, scripts/q-dir-target.mjs): the caller's repo, a registered
 //! project, the checkout another folder lies in, or that folder read off the disk.
 
-use std::fs;
-
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::LocalPath;
 
-use crate::ctx::{dirname, exists, is_absolute, relative, Ctx};
+use crate::ctx::{dirname, is_absolute, relative, Ctx};
 use crate::flags::Flags;
 use crate::index::git::run;
 use crate::index::Source;
@@ -48,10 +47,9 @@ pub fn repo_relative(root: &str, path: &str) -> String {
 }
 
 /// The checkout that indexes `dir`, and `dir` relative to its top. `None` for a folder in no work tree and an ignored one.
-fn indexed_place(ctx: &Ctx, dir: &str) -> Option<(String, String)> {
-    let path = ctx.resolve(dir);
-    let meta = fs::metadata(&path).ok()?;
-    let cwd = if meta.is_dir() { path.clone() } else { dirname(&path) };
+fn indexed_place(ctx: &Ctx, dir: &LocalPath) -> Option<(String, String)> {
+    let path = dir.as_str().to_string();
+    let cwd = if dir.metadata().ok()?.is_dir() { path.clone() } else { dirname(&path) };
     let ask = |args: &[&str]| run(&cwd, args, None, Some(GIT_LIMIT_MS), &ctx.env);
     let top = ask(&["rev-parse", "--show-toplevel"]);
     let top_dir = String::from_utf8_lossy(&top.stdout).trim().to_string();
@@ -75,7 +73,7 @@ pub fn resolve(ctx: &Ctx, flags: &Flags, root: &str, source: &Source) -> Result<
     if let Some(repo) = &flags.repo {
         if project::is_known(ctx, repo) {
             named = Some(repo.clone());
-        } else if exists(&ctx.local(".", repo).map_err(Stop::Message)?) {
+        } else if ctx.local(".", repo).map_err(Stop::Message)?.exists() {
             dir = Some(repo.clone());
         } else {
             return Err(Lost::Note(Row::note(format!("q --repo {repo}: neither a registered project nor an existing directory"))));
@@ -85,7 +83,7 @@ pub fn resolve(ctx: &Ctx, flags: &Flags, root: &str, source: &Source) -> Result<
         return in_project(ctx, &name, path);
     }
     if let (None, Some(outside)) = (&dir, path.as_ref().filter(|path| is_absolute(path) && repo_relative(root, path) == **path)) {
-        if !exists(outside) {
+        if !ctx.local(".", outside).map_err(Stop::Message)?.exists() {
             return Err(Lost::Note(Row::note(format!("q --path {outside}: outside the index and not found on disk"))));
         }
         dir = path.take();
@@ -93,7 +91,7 @@ pub fn resolve(ctx: &Ctx, flags: &Flags, root: &str, source: &Source) -> Result<
     let Some(dir) = dir else {
         return Ok(Target { path: path.map(|path| repo_relative(root, &path)), root: root.to_string(), source: source.clone(), scanned: None, prefix: None });
     };
-    if let Some((top, place)) = indexed_place(ctx, &dir) {
+    if let Some((top, place)) = indexed_place(ctx, &ctx.local(".", &dir).map_err(Stop::Message)?) {
         let inner = path.map(|path| repo_relative(&top, &path));
         let path = [Some(place), inner].into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("/");
         return Ok(Target { path: Some(path).filter(|path| !path.is_empty()), prefix: Some(top.clone()), root: top, source: Source::Repo, scanned: None });

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::answer::{registry_rows, Call};
 use crate::code_root::code_root;
-use crate::ctx::{is_absolute, Ctx};
+use crate::ctx::Ctx;
 use crate::gates::{dry_run, gates};
 use crate::index::{Indexes, Source};
 use crate::show::{shown, Shown};
@@ -129,8 +129,7 @@ pub fn run(call: &command::Call) -> Option<command::Answer> {
     let mut line = read(&call.args);
     if let Some(root) = &line.root {
         match ctx.local(".", root) {
-            Ok(full) if !is_absolute(root) => line.root = Some(full),
-            Ok(_) => {}
+            Ok(full) => line.root = Some(full.into_string()),
             Err(why) => return Some(said(FAILED, format!("q: --root {why}\n"))),
         }
     }
@@ -191,7 +190,7 @@ mod tests {
         dir.write("registry.json", "{}\n");
         let env = Env::from_pairs([("CLAUDE_KIT_REGISTRY", dir.path("registry.json").as_str()), ("CLAUDE_HOME", &dir.path("home")), ("CLAUDE_KIT_DB", &dir.path("kit.db"))]);
         let ask = |words: &[&str]| run(&command::Call::new(words.iter().map(|word| (*word).to_string()).collect(), dir.path("."), env.clone(), KIT.to_string(), 0)).unwrap();
-        for far in ["//host/share/a.rs", r"\\host\share\a.rs", r"\\?\UNC\host\share\a.rs"] {
+        for far in ["//host", r"\\host", "//host/", r"\??\UNC\host\share", "//host/share/a.rs", r"\\host\share\a.rs", r"\\?\UNC\host\share\a.rs"] {
             for words in [
                 &["open", "--root", far][..],
                 &["drift", "--root", far],

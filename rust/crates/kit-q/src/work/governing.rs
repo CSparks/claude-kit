@@ -3,9 +3,8 @@
 
 use std::sync::LazyLock;
 
-use kit_base::jspath::Style;
 use kit_base::jstext::cmp_utf16;
-use kit_base::local_path::is_local;
+use kit_base::local_path::LocalPath;
 use kit_store::governs::{covers, norm};
 use kit_store::js::regex;
 use regex::Regex;
@@ -13,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::scan::{in_order, items, Scanned};
 use super::{Asked, MORE};
-use crate::ctx::{exists, join};
+use crate::ctx::join;
 
 /// Where a project keeps a part it retired but still shows. Any one of them is enough.
 const RETIRED_FOLDERS: [&str; 4] = ["legacy", "frozen", "src/legacy", "src/frozen"];
@@ -50,10 +49,7 @@ pub fn governing(asked: &Asked) -> Value {
 }
 
 pub fn drift(asked: &Asked) -> Value {
-    let is_there = |path: &str| {
-        let full = join(&[asked.root, path]);
-        is_local(&full, Style::native()) && exists(&full)
-    };
+    let is_there = |path: &str| LocalPath::full(&join(&[asked.root, path])).is_some_and(|full| full.exists());
     let keeps_retired = RETIRED_FOLDERS.iter().any(|folder| is_there(folder));
     let items = items(asked.root);
     let row = |item: &Scanned| {
