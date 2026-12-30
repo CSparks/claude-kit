@@ -7,6 +7,7 @@
 //! hook-service --root <kit folder> --start    start one in the background unless one answers, and wait for it
 //! hook-service --root <kit folder> --restart  put a fresh one in the place of the running one, with no gap, and name it
 //! hook-service --root <kit folder> --answer   answer the one event on standard input, without a service
+//! hook-service --root <kit folder> --door     run as the door of Claude Code's `http` hook lines ([`door`])
 //! hook-service --times                        print what every hook cost and how often it ran
 //! ```
 //!
@@ -19,6 +20,7 @@ pub mod claude;
 pub mod client;
 pub mod codex;
 pub mod current;
+pub mod door;
 pub mod event;
 pub mod excess;
 pub mod failures;
@@ -39,6 +41,7 @@ pub mod said;
 mod self_check;
 pub mod server;
 pub mod session_env;
+pub mod sessions;
 mod slow_starts;
 pub mod start;
 mod starts;

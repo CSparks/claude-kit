@@ -122,6 +122,10 @@ impl Machine {
 
 impl Drop for Machine {
     fn drop(&mut self) {
+        // A service that finds this lease and no door would start one.
+        if let Some(door) = self.place().door() {
+            self.place().remove_door(&door);
+        }
         for child in &mut self.children {
             let _ = child.kill();
             let _ = child.wait();

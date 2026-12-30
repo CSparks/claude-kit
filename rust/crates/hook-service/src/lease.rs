@@ -31,8 +31,10 @@ const FALLBACKS: &str = "fallbacks.jsonl";
 const PAUSES: &str = "pauses.jsonl";
 const STARTS: &str = "starts";
 const LOADED: &str = "loaded";
-const FILES: [&str; 8] = [LEASE, STARTING, CLAIM, REFUSED, PROVED, TIMES, FALLBACKS, PAUSES];
-const FOLDERS: [&str; 2] = [STARTS, LOADED];
+const SESSIONS: &str = "sessions";
+const DOOR: &str = "door.json";
+const FILES: [&str; 9] = [LEASE, STARTING, CLAIM, REFUSED, PROVED, TIMES, FALLBACKS, PAUSES, DOOR];
+const FOLDERS: [&str; 3] = [STARTS, LOADED, SESSIONS];
 /// A start that takes longer has died, and its lock is taken over.
 const START_TIME: Duration = Duration::from_secs(60);
 /// A dead service is seen at once, as its port takes no connection. This long one waits for a slow one.
@@ -160,6 +162,26 @@ impl Place {
 
     pub fn read(&self) -> Option<Lease> {
         lease_of(&read_object(&self.file(LEASE))?)
+    }
+
+    /// The folder of the sessions' environments ([`crate::sessions`]).
+    pub fn sessions(&self) -> String {
+        self.file(SESSIONS)
+    }
+
+    /// The lease of the door ([`crate::door`]). One that died leaves its lease, one that ended does not.
+    pub fn door(&self) -> Option<Lease> {
+        lease_of(&read_object(&self.file(DOOR))?)
+    }
+
+    pub fn write_door(&self, lease: &Lease) -> io::Result<()> {
+        replace(&self.file(DOOR), &json_of(lease))
+    }
+
+    pub fn remove_door(&self, lease: &Lease) {
+        if self.door().as_ref() == Some(lease) {
+            let _ = fs::remove_file(self.file(DOOR));
+        }
     }
 
     /// Takes the lease from the one that has it, which goes on for `linger`. While another copy stands refused, the lease tells

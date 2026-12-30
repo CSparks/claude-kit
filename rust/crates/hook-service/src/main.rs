@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use hook_service::lease::Place;
-use hook_service::{once, resident, start, times};
+use hook_service::{door, once, resident, start, times};
 use kit_base::Env;
 
 fn main() -> ExitCode {
@@ -13,7 +13,7 @@ fn main() -> ExitCode {
     }
     let root = args.iter().position(|arg| arg == "--root").and_then(|at| args.get(at + 1));
     let Some(root) = root else {
-        eprintln!("usage: hook-service --root <kit folder> [--start | --restart | --answer] | hook-service --times");
+        eprintln!("usage: hook-service --root <kit folder> [--start | --restart | --answer | --door] | hook-service --times");
         return ExitCode::from(2);
     };
     let asked = |mode: &str| args.iter().any(|arg| arg == mode);
@@ -23,6 +23,8 @@ fn main() -> ExitCode {
         start::restart(root, &env)
     } else if asked("--answer") {
         once::answer(root, &env)
+    } else if asked(door::DOOR) {
+        door::run(root, &env, asked(start::TAKE_OVER))
     } else {
         resident::run(root, &env, asked(start::TAKE_OVER))
     };

@@ -3,7 +3,7 @@
 // that writes files; a release build from an export is the publish itself.
 // Run: node scripts/publish-programs.test.mjs
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -126,6 +126,16 @@ ok('a named program the build left out is not published', thrown(() => publish(b
 const wired = commit('wired');
 publish();
 ok('a wired export that names a built program is published', current() === wired);
+
+const HELD_BY_THE_KIT = readFileSync(join(import.meta.dirname, '..', 'rust', 'crates', 'hook-service', 'wiring', 'claude-http.json'), 'utf8');
+const ofTheDoor = (change = (wiring) => wiring) => put('hooks/hooks.json', JSON.stringify(change(JSON.parse(HELD_BY_THE_KIT))));
+ofTheDoor((wiring) => { delete wiring.hooks.PreToolUse[0].hooks[0].onFailure; return wiring; });
+commit('door passes');
+ok('an export whose door would let a call pass when it is gone is not published', thrown(() => publish()).includes('refuses the call when it fails') && current() === wired);
+ofTheDoor();
+const door = commit('door');
+publish();
+ok('an export wired to the door is published', current() === door);
 
 const broken = join(tmp, 'broken');
 mkdirSync(join(broken, 'rust'), { recursive: true });

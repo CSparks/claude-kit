@@ -13,6 +13,7 @@ use kit_store::hook_limits::EDIT_LIMIT_MS;
 
 use crate::ahead::Ahead;
 use crate::current::repair;
+use crate::door;
 use crate::event::Host;
 use crate::hooks::ported;
 use crate::lease::{Lease, Place, Starting};
@@ -109,6 +110,7 @@ impl Service<'_> {
         while !self.is_replaced(&mut looks_without) {
             thread::sleep(LEASE_LOOK.min(self.timing.check));
             self.server.host.ahead.look(Clock::system().now_ms);
+            door::keep::door(&self.place, &self.root, self.env);
             if looked.elapsed() < self.timing.check {
                 continue;
             }

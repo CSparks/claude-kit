@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "description": "The hook lines of Claude Code: each event is posted to the door of the hook service, and no program starts for a check. Claude Code sends no SessionStart by http, so a program judges that one and starts the door; one more starts it at a prompt, should it be gone. Made from rust/crates/hook-core; cargo test -p hook-service --test claude_wiring prints it when the two differ.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Agent|AskUserQuestion|Bash|Edit|ExitPlanMode|Grep|Monitor|NotebookEdit|PowerShell|Read|SendMessage|SubagentHandback|Task|Workflow|Write|request_user_input",
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/PreToolUse", "timeout": 600, "onFailure": "block" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/PostToolUse", "timeout": 600 }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|Edit|PowerShell|Write",
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/PostToolUseFailure", "timeout": 600 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/UserPromptSubmit/1/2", "timeout": 600 },
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/UserPromptSubmit/2/2", "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "wake"], "timeout": 60 }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "SessionStart", "1/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "SessionStart", "2/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "SessionStart", "3/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "SessionStart", "4/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "SessionStart", "5/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "SessionStart", "6/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "SessionStart", "7/8"], "timeout": 600 },
+          { "type": "command", "command": "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook", "args": ["door", "SessionStart", "8/8"], "timeout": 600 }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/PreCompact", "timeout": 600 }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/SubagentStart/1/2", "timeout": 600 },
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/SubagentStart/2/2", "timeout": 600 }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/SubagentStop", "timeout": 600 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "http", "url": "http://127.0.0.1:28457/claude/Stop", "timeout": 600 }
+        ]
+      }
+    ]
+  }
+}

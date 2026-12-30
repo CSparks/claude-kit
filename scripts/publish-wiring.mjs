@@ -10,6 +10,10 @@ import { join } from 'node:path';
 const HOOKS = 'hooks';
 const WIRING = 'hooks.json';
 const CLIENT = '${CLAUDE_PLUGIN_ROOT}/bin/kit-hook';
+/** The door of the hook service, which a line of type `http` posts to (rust/crates/hook-service/src/door). */
+const DOOR = /^http:\/\/127\.0\.0\.1:\d+\/claude\/PreToolUse$/;
+/** A program of the published copy, named from the plugin's data folder. */
+const PUBLISHED = /claude-kit-runtime\/current\/([^"'\s]+)/g;
 /** The other way to have calls judged, as hooks.json names it: relative to the hooks folder. */
 const MODULE = './service-module/module.js';
 const ROOTED = /\$\{CLAUDE_PLUGIN_ROOT\}\/([^"'\s]+)/g;
@@ -18,7 +22,7 @@ const LAUNCHED = /compat-run\.mjs"?((?:\s+[^\s"']+)+)/;
 
 function named(wiring) {
   const commands = Object.values(wiring.hooks ?? {}).flat().flatMap((group) => group.hooks ?? []).map((line) => line.command ?? '');
-  const rooted = commands.flatMap((command) => [...command.matchAll(ROOTED)].map((found) => found[1]));
+  const rooted = commands.flatMap((command) => [ROOTED, PUBLISHED].flatMap((place) => [...command.matchAll(place)]).map((found) => found[1]));
   const launched = commands.flatMap((command) => (LAUNCHED.exec(command)?.[1].trim().split(/\s+/) ?? [])
     .filter((word) => word.endsWith('.mjs')).map((word) => `${HOOKS}/${word}`));
   const modules = (wiring.modules ?? []).map((path) => join(HOOKS, path).replace(/\\/g, '/'));
@@ -27,7 +31,7 @@ function named(wiring) {
 
 /** The module, or the line whose failure refuses the call: with neither, a tool call that nothing judged would run. */
 const judgesCalls = (wiring) => (wiring.modules ?? []).includes(MODULE) || (wiring.hooks?.PreToolUse ?? []).flatMap((group) => group.hooks ?? [])
-  .some((line) => line.command === CLIENT && line.onFailure === 'block');
+  .some((line) => (line.command === CLIENT || DOOR.test(line.url ?? '')) && line.onFailure === 'block');
 
 /** A program is named without the extension its file has on Windows. */
 const held = (tree, path) => [path, `${path}.exe`].some((file) => existsSync(join(tree, file)));
@@ -40,6 +44,6 @@ export function wiringFaults(tree) {
   } catch (error) {
     return [`${HOOKS}/${WIRING} cannot be read (${error.message})`];
   }
-  const unjudged = judgesCalls(wiring) ? [] : [`${HOOKS}/${WIRING} does not load ${MODULE}, and has no PreToolUse line that runs ${CLIENT} and refuses the call when it fails`];
+  const unjudged = judgesCalls(wiring) ? [] : [`${HOOKS}/${WIRING} does not load ${MODULE}, and has no PreToolUse line that runs ${CLIENT} or posts to the door of the hook service and refuses the call when it fails`];
   return [...unjudged,...named(wiring).filter((path) => !held(tree, path)).map((path) => `${HOOKS}/${WIRING} names ${path}, which the copy does not hold`)];
 }

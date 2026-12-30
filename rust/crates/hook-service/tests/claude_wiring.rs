@@ -1,5 +1,5 @@
-//! `wiring/claude.json`, the hook lines for Claude Code, is written from hook-core: this test prints it when the two differ.
-//! No session reads it. `hooks/hooks.json` of the checkout is what every running session reads, and reads again as soon as it
+//! `wiring/claude.json` and `wiring/claude-http.json`, the two ways to wire Claude Code, by a program for each event and by the
+//! door, are written from hook-core: this test prints a file when it differs. No session reads them. `hooks/hooks.json` of the checkout is what every running session reads, and reads again as soon as it
 //! changes, so these lines are put there only once a session of its own has proved them (KIT-T2597).
 
 use std::collections::BTreeSet;
@@ -10,6 +10,7 @@ use hook_service::claude::{parts_of, LINE_TIMEOUT_S};
 use serde_json::{json, Value};
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/wiring/claude.json");
+const OF_THE_DOOR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/wiring/claude-http.json");
 
 /// The tools of an event's line, empty for every tool: a tool no hook answers to starts no program.
 fn matcher(event: Event) -> String {
@@ -34,7 +35,35 @@ fn line(event: Event, part: Option<String>) -> Value {
     line
 }
 
+/// The published copy's client: the plugin's own folder may be a checkout, which holds no program, and its data folder is
+/// `<settings>/plugins/data/<plugin>` wherever the plugin came from.
+const CLIENT: &str = "${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook";
+
+fn door_line(event: Event, part: Option<String>) -> Value {
+    if event == Event::SessionStart {
+        return json!({ "type": "command", "command": CLIENT, "args": ["door", event.name(), part.unwrap()], "timeout": LINE_TIMEOUT_S });
+    }
+    let path = [event.name().to_string()].into_iter().chain(part).collect::<Vec<_>>().join("/");
+    let mut line = json!({ "type": "http", "url": format!("http://127.0.0.1:{}/claude/{path}", hook_service::door::PORT), "timeout": LINE_TIMEOUT_S });
+    if event == Event::PreToolUse {
+        line["onFailure"] = "block".into();
+    }
+    line
+}
+
+fn expected_of_the_door() -> Value {
+    let mut wiring = wired(door_line);
+    let wake = json!({ "type": "command", "command": CLIENT, "args": ["door", "wake"], "timeout": 60 });
+    wiring["hooks"]["UserPromptSubmit"][0]["hooks"].as_array_mut().unwrap().push(wake);
+    wiring["description"] = "The hook lines of Claude Code: each event is posted to the door of the hook service, and no program starts for a check. Claude Code sends no SessionStart by http, so a program judges that one and starts the door; one more starts it at a prompt, should it be gone. Made from rust/crates/hook-core; cargo test -p hook-service --test claude_wiring prints it when the two differ.".into();
+    wiring
+}
+
 fn expected() -> Value {
+    wired(line)
+}
+
+fn wired(line: impl Fn(Event, Option<String>) -> Value) -> Value {
     let hooks = Event::ALL.into_iter().map(|event| {
         let of = parts_of(event);
         let lines: Vec<Value> = (1..=of).map(|number| line(event, (of > 1).then(|| format!("{number}/{of}")))).collect();
@@ -55,6 +84,13 @@ fn expected() -> Value {
 fn the_wiring_names_every_event_once_and_only_the_tools_that_have_hooks() {
     let held: Value = serde_json::from_slice(&fs::read(FILE).unwrap_or_default()).unwrap_or_default();
     assert!(held == expected(), "wiring/claude.json has to hold:\n{}", serde_json::to_string_pretty(&expected()).unwrap());
+}
+
+#[test]
+fn the_wiring_of_the_door_posts_every_event_but_the_start_of_a_session() {
+    let held: Value = serde_json::from_slice(&fs::read(OF_THE_DOOR).unwrap_or_default()).unwrap_or_default();
+    let expected = expected_of_the_door();
+    assert!(held == expected, "wiring/claude-http.json has to hold:\n{}", serde_json::to_string_pretty(&expected).unwrap());
 }
 
 #[test]
