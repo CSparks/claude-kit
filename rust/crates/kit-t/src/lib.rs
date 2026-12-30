@@ -15,6 +15,7 @@ mod item_file;
 pub mod lapsed;
 mod link;
 mod new;
+pub mod page;
 mod pattern;
 mod reserve;
 mod status;

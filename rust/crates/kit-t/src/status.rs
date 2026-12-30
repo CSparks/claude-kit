@@ -149,13 +149,20 @@ pub fn status(task: &mut Task) -> Done {
     if state == "doing" {
         show_trail(task, &id)?;
     }
-    let Set { from, kind, is_archived, is_fix_unnamed } = set(task, &id, &state).map_err(thrown)?;
+    let done = set(task, &id, &state).map_err(thrown)?;
     task.refresh();
-    task.say(format!("status: {id} {from} → {state}{}", if is_archived { " (archived)" } else { "" }));
-    if is_fix_unnamed {
-        task.warn(format!("  ⚠ set fixed_commit on this {kind}: t status {id} done --fixed-commit <sha> (or t link {id} fixed_commit <sha>) — regression tracking needs the fixing commit"));
+    task.say(format!("status: {id} {} → {state}{}", done.from, if done.is_archived { " (archived)" } else { "" }));
+    if let Some(warning) = done.fix_warning(&id) {
+        task.warn(format!("  ⚠ {warning}"));
     }
     Ok(())
+}
+
+/// Every refusal [`set`] has, with nothing written: for a caller that writes something else first.
+pub fn check(task: &Task, id: &str, state: &str) -> Result<(), String> {
+    let config = config::read(&task.ai());
+    checked(task, &config, &find(&task.root, id)?, id, state)?;
+    if state == DONE { config.archive_folder(&task.ai()).map(drop) } else { Ok(()) }
 }
 
 pub struct Set {
@@ -164,6 +171,22 @@ pub struct Set {
     is_archived: bool,
     /// The item is a bug, it is done now, and no commit is named that fixed it.
     is_fix_unnamed: bool,
+}
+
+impl Set {
+    pub fn from(&self) -> &str {
+        &self.from
+    }
+
+    pub fn is_archived(&self) -> bool {
+        self.is_archived
+    }
+
+    pub fn fix_warning(&self, id: &str) -> Option<String> {
+        self.is_fix_unnamed.then(|| {
+            format!("set fixed_commit on this {}: t status {id} done --fixed-commit <sha> (or t link {id} fixed_commit <sha>) — regression tracking needs the fixing commit", self.kind)
+        })
+    }
 }
 
 /// Puts the ticket in the state and its file where that belongs. The board and the database are the caller's to bring level.

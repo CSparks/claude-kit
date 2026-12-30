@@ -39,6 +39,11 @@ fn scan(lines: &[&str]) -> Vec<Criterion> {
     lines.iter().enumerate().take(end).skip(start).filter_map(read).collect()
 }
 
+/// Every criterion of the body and whether it is checked, in the order an ordinal counts.
+pub fn listed(body: &str) -> Vec<(String, bool)> {
+    scan(&body.split('\n').collect::<Vec<_>>()).into_iter().map(|one| (one.text, one.is_checked)).collect()
+}
+
 impl Criterion {
     fn line(&self, mark: char, text: &str) -> String {
         let gap = if text.is_empty() { "" } else { " " };

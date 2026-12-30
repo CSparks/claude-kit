@@ -7,8 +7,7 @@ use kit_store::questions::uat_day::{record_elsewhere, record_handoff, uat_log, u
 use kit_store::t_session::{edit_session, write_session, Edit, WriteOptions};
 
 use crate::args::Flags;
-use crate::item_file::{find, find_with_front};
-use crate::pattern::pattern;
+use crate::item_file::find_with_front;
 use crate::{comments, create, criteria, edit, files, link, new, status, thrown, usage, Done, Stop, Task};
 
 /// The verbs `scripts/t.mjs` still answers.
@@ -156,16 +155,7 @@ fn ack(task: &mut Task) -> Done {
     if agent.is_empty() {
         return Err(thrown("t ack: --agent <name> is required"));
     }
-    let Some(found) = pattern!(r"^([A-Za-z]+-[A-Za-z]?\d+)#(\d+)$").captures(&reference) else {
-        return Err(thrown(format!("t ack: reference must be <id>#<comment-ordinal> (e.g. KIT-T130#2), got '{reference}'")));
-    };
-    let (id, number) = (&found[1], found[2].parse::<usize>().unwrap_or(usize::MAX));
-    let all = comments::times(&find(&task.root, id).map_err(thrown)?.rest);
-    let Some(made) =number.checked_sub(1).and_then(|at| all.get(at)) else {
-        return Err(thrown(format!("{id}: no comment #{number} (ticket carries {} comment(s))", all.len())));
-    };
-    let reference = format!("{id}#{number}");
-    let already = comments::acknowledge(&task.root, &reference, &agent, made, &iso_string(task.call.now_ms)).map_err(thrown)?;
+    let (reference, already) = comments::read_by(&task.root, &reference, &agent, task.call.now_ms).map_err(thrown)?;
     task.say(format!("ack: {reference} by {agent}{}", if already { " (already acked)" } else { "" }));
     Ok(())
 }
