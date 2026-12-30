@@ -31,7 +31,9 @@ use hook_core::{Answer, Call, Check, Verdict};
 use hook_dispatch_rules::refused_draft::{draft_line, save_refused_draft};
 use serde_json::{Map, Value};
 
+pub use compile_state::COMPILE_STATE_CHECK;
 use facts::{Facts, Report};
+pub use unattended::UNATTENDED_CHECK;
 
 pub const CHECK: &dyn Check = &DispatchGuard;
 

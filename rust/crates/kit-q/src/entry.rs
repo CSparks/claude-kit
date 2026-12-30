@@ -8,13 +8,14 @@ use std::rc::Rc;
 
 use kit_base::excluded_trees::{excluded_roots, refusal};
 use kit_base::Env;
+use kit_store::command;
 use kit_store::unbounded::resolve_store_root;
 use serde_json::{json, Value};
 
 use crate::answer::{registry_rows, script, Call};
 use crate::code_root::code_root;
 use crate::ctx::{exists, join, Ctx};
-use crate::gates::gates;
+use crate::gates::{dry_run, gates};
 use crate::index::{Indexes, Source};
 use crate::show::{shown, Shown};
 use crate::fts::Found;
@@ -68,6 +69,7 @@ enum Answer {
     Items(Shown),
     Text(String),
     Found(Found),
+    Judged(command::Answer),
 }
 
 fn search_store(ctx: &Ctx, line: &Line, args: &[String], root: &str) -> Result<Answer, Stop> {
@@ -95,7 +97,10 @@ fn answer(ctx: &Rc<Ctx>, line: &Line) -> Result<Answer, Stop> {
         "show" if lacks(&SHOW_OPTIONS) => return Err(Stop::HandOver),
         "lines" => return Ok(Answer::Rows(lines::rows(ctx, args))),
         "show" => return shown(ctx, args, &store_root()).map(Answer::Items),
-        "gates" => return gates(ctx, args, &store_root()).map(Answer::Text),
+        "gates" => {
+            let judged = dry_run(ctx, args, &store_root(), line.root.as_deref())?;
+            return judged.map_or_else(|| gates(ctx, args, &store_root()).map(Answer::Text), |answer| Ok(Answer::Judged(answer)));
+        }
         "fts" => return search_store(ctx, line, args, &store_root()),
         _ => {}
     }
@@ -156,6 +161,10 @@ pub fn main(args: Vec<String>) -> i32 {
         Ok(Answer::Found(Found { text, notes })) => {
             notes.iter().for_each(|note| eprintln!("{note}"));
             print(&text)
+        }
+        Ok(Answer::Judged(command::Answer { stdout, stderr, code })) => {
+            eprint!("{stderr}");
+            print(&stdout).max(code)
         }
         Err(Stop::Refused(text)) => {
             eprintln!("{text}");

@@ -6,7 +6,7 @@ use kit_broker::slots::cargo_scope::has_tracked_cargo;
 use crate::facts::Facts;
 use crate::text::pattern;
 
-pub(crate) const COMPILE_STATE_CHECK: &str = "dispatch-compile-state";
+pub const COMPILE_STATE_CHECK: &str = "dispatch-compile-state";
 
 pub(crate) fn compile_state_warning(facts: &Facts) -> Option<String> {
     if !facts.writer() || facts.excluded(COMPILE_STATE_CHECK) {

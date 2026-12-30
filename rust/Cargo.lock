@@ -1713,6 +1713,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit-gates"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "hook-bare-id-gate",
+ "hook-closing-reply-gate",
+ "hook-core",
+ "hook-dispatch-guard",
+ "hook-dispatch-label",
+ "hook-dispatch-rules",
+ "hook-flush",
+ "hook-land-alert",
+ "hook-open-fault-dispatch",
+ "hook-process-failure-dispatch",
+ "hook-prose-ask-gate",
+ "hook-question-brief-audit",
+ "hook-question-gates",
+ "hook-red-test-dispatch",
+ "hook-reply-rules",
+ "hook-request-gate",
+ "kit-base",
+ "kit-store",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "kit-publish"
 version = "0.1.0"
 dependencies = [
@@ -1731,6 +1758,7 @@ dependencies = [
  "fancy-regex",
  "hook-dispatch-rules",
  "kit-base",
+ "kit-gates",
  "kit-store",
  "regex",
  "rusqlite",

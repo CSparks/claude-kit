@@ -8,7 +8,7 @@ mod terms;
 
 use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_dispatch_rules::question_standalone::standalone_problems;
-use hook_dispatch_rules::store_docs::store_docs;
+use hook_dispatch_rules::store_docs::{store_docs, StoreDoc};
 use hook_reply_rules::filing::{file_process_failure, filing};
 use hook_reply_rules::question_audits::{audited_calls, record_audit};
 use hook_reply_rules::question_bundle::{bundle_shortfalls, bundled_options, has_bundle_checked, unnamed_parts, Bundle};
@@ -106,6 +106,25 @@ fn unexplained_bundles(prose: &str, questions: &Value) -> Vec<(Bundle, Vec<Strin
         (b, unnamed)
     });
     judged.filter(|(b, unnamed)| !unnamed.is_empty() || unlisted.contains(&b.label)).collect()
+}
+
+/// What the audit would hold against a draft summary, before its questionnaire is sent: the check and its text.
+pub fn draft_faults(summary: &str, questions: &Value) -> Vec<(&'static str, String)> {
+    let asked: Vec<String> = list(questions).iter().map(whole).collect();
+    let checked = has_wait_checked(&format!("{summary} {}", asked.join(" ")));
+    let offers = if checked { Vec::new() } else { wait_offers(summary) };
+    let bundles = unexplained_bundles(summary, questions);
+    let faults = [
+        (WAIT_CHECK, messages::wait_faults(&offers.iter().collect::<Vec<_>>(), "")),
+        (BUNDLE_CHECK, messages::bundle_faults(&bundles.iter().collect::<Vec<_>>(), "")),
+    ];
+    faults.into_iter().filter(|(_, text)| !text.is_empty()).collect()
+}
+
+/// The note on terms the summary leaves unexplained, "" when it explains all.
+pub fn draft_terms(summary: &str, questions: &Value, docs: &[StoreDoc]) -> String {
+    let found = terms::unexplained(summary, questions, docs);
+    messages::terms(&found.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 fn terms_of(call: &Call, root: &str, prose: &str, questions: &Value) -> Vec<String> {

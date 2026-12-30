@@ -6,7 +6,7 @@ use regex::Regex;
 use crate::facts::Facts;
 use crate::text::{pattern, tail16};
 
-pub(crate) const UNATTENDED_CHECK: &str = "dispatch-unattended";
+pub const UNATTENDED_CHECK: &str = "dispatch-unattended";
 const FRAMEWORK_NAME: &str = "rapid-game";
 const ENV_NAME: &str = "RG_UNATTENDED";
 const NEGATION_REACH: usize = 60;

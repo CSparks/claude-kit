@@ -1,7 +1,8 @@
 //! A gate's process-failure filing. The ticket commands stay JavaScript (scripts/kit-bug.mjs), so this starts node
-//! once, on the rare path where a gate has already decided to block or report.
+//! once, on the rare path where a gate has already decided to block or report. A dry run files nothing.
 
 use hook_core::Call;
+use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 use kit_base::runner::{run_program, Program};
@@ -17,6 +18,9 @@ process.stdout.write(fileProcessFailure(JSON.parse(text)).note);";
 /// Files the failure as `fileProcessFailure` does and gives the sentence the gate prints about it. `filing` holds its
 /// arguments: gate, sessionId, title, detail, project, recurrence.
 pub fn file_process_failure(call: &Call, filing: Value) -> String {
+    if is_gate_dry_run(&call.env) {
+        return NOT_FILED.to_string();
+    }
     let script = jspath::join(Style::native(), &[&call.kit_root, "scripts", "kit-bug.mjs"]);
     let input = jstext::to_json(&filing);
     let ran = run_program(&Program {

@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 kit-base.workspace = true
+kit-gates = { path = "../kit-gates" }
 kit-store.workspace = true
 hook-dispatch-rules = { path = "../hook-dispatch-rules" }
 fancy-regex.workspace = true

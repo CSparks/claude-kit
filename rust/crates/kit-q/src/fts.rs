@@ -48,7 +48,7 @@ fn locked_out(waited_ms: u64) -> Stop {
 }
 
 /// Reads what changed in the stores into the database; the notes say what it could not take in.
-fn bring_level(ctx: &Ctx, forced_root: Option<&str>) -> Result<Vec<String>, Stop> {
+pub(crate) fn bring_level(ctx: &Ctx,forced_root: Option<&str>) -> Result<Vec<String>, Stop> {
     let has_snapshot = exists(&db_path(&ctx.env));
     let budget = lock_wait_ms(&ctx.env);
     let wait = if has_snapshot { budget.min(REFRESH_WAIT_MS) } else { budget };

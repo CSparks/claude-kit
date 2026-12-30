@@ -1,5 +1,7 @@
 //! The texts the audit sends (hooks/lib/question-audit.mjs, question-wait-audit.mjs, question-explain-audit.mjs).
 
+use hook_reply_rules::question_bundle::Bundle;
+use hook_reply_rules::wait_offer::Offer;
 use kit_store::exclusions::exclude_footer;
 use kit_store::questions::question_brief::{brief_rule, word_count};
 use kit_store::tickets::gate_tokens::{BUNDLE_CHECKED, WAIT_CHECKED};
@@ -52,7 +54,10 @@ pub(crate) fn brief(thin: &[&Found], filing_note: &str, transcript: &str) -> Str
 }
 
 pub(crate) fn waits(found: &[&Found], transcript: &str) -> String {
-    let offers: Vec<_> = found.iter().flat_map(|f| &f.offers).collect();
+    wait_faults(&found.iter().flat_map(|f| &f.offers).collect::<Vec<_>>(), transcript)
+}
+
+pub(crate) fn wait_faults(offers: &[&Offer], transcript: &str) -> String {
     if offers.is_empty() {
         return String::new();
     }
@@ -64,7 +69,10 @@ pub(crate) fn waits(found: &[&Found], transcript: &str) -> String {
 }
 
 pub(crate) fn bundles(found: &[&Found], transcript: &str) -> String {
-    let problems: Vec<_> = found.iter().flat_map(|f| &f.bundles).collect();
+    bundle_faults(&found.iter().flat_map(|f| &f.bundles).collect::<Vec<_>>(), transcript)
+}
+
+pub(crate) fn bundle_faults(problems: &[&(Bundle, Vec<String>)], transcript: &str) -> String {
     if problems.is_empty() {
         return String::new();
     }

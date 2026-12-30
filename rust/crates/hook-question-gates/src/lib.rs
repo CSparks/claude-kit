@@ -73,7 +73,44 @@ const GATES: [(&str, Gate); 11] = [
     ("quiet-hours-gate", form::quiet),
 ];
 
-fn consolidated(blocks: &[(&str, String)], resend_line: &str, transcript: &str) -> String {
+/// What the gates of a questionnaire say together.
+#[derive(Default)]
+pub struct Judged {
+    /// Each refusing gate and its text, in the order they are printed.
+    pub blocks: Vec<(&'static str, String)>,
+    pub context: Vec<String>,
+    /// Each gate that could not judge, and why.
+    pub faults: Vec<(&'static str, String)>,
+}
+
+fn judged(asked: &Asked) -> Judged {
+    let mut all = Judged::default();
+    for (name, gate) in GATES {
+        match gate(asked) {
+            Ok(said) => {
+                all.blocks.extend(said.refusal.map(|text| (name, text)));
+                all.context.extend(said.context);
+            }
+            Err(error) => all.faults.push((name, error)),
+        }
+    }
+    all
+}
+
+/// The questionnaire of a call, `None` when it holds no list of questions.
+fn asked_by(call: &Call) -> Option<Asked<'_>> {
+    let questions = call.payload.tool_input().get("questions").filter(|q| q.is_array())?;
+    let turn = digest(call).and_then(|digest| turn_of(&digest, None, false));
+    Some(Asked { call, questions, root: call.root(), transcript: call.transcript(), turn })
+}
+
+/// The verdict of the gates on a questionnaire, for a dry run of a draft: the kept summary is the caller's to judge.
+pub fn judge(call: &Call) -> Judged {
+    asked_by(call).map(|asked| judged(&asked)).unwrap_or_default()
+}
+
+/// The one text that refuses a questionnaire. `resend_line` names what to run before it is sent again.
+pub fn consolidated(blocks: &[(&str, String)], resend_line: &str, transcript: &str) -> String {
     let body: Vec<String> = blocks.iter().map(|(gate, text)| format!("== {gate} ==\n{}", strip_triage(text).trim())).collect();
     [
         String::new(),
@@ -103,29 +140,12 @@ impl Check for QuestionGates {
     }
 
     fn run(&self, call: &Call) -> Verdict {
-        let input = call.payload.tool_input();
-        let Some(questions) = input.get("questions").filter(|q| q.is_array()) else {
+        let Some(asked) = asked_by(call) else {
             return Ok(Answer::pass());
         };
-        let asked = Asked {
-            call,
-            questions,
-            root: call.root(),
-            transcript: call.transcript(),
-            turn: digest(call).and_then(|digest| turn_of(&digest, None, false)),
-        };
-        let mut answer = Answer::pass();
-        let mut blocks: Vec<(&str, String)> = Vec::new();
-        let mut context = Vec::new();
-        for (name, gate) in GATES {
-            match gate(&asked) {
-                Ok(said) => {
-                    blocks.extend(said.refusal.map(|text| (name, text)));
-                    context.extend(said.context);
-                }
-                Err(error) => answer = answer.fault(name, error),
-            }
-        }
+        let questions = asked.questions;
+        let Judged { mut blocks, mut context, faults } = judged(&asked);
+        let mut answer = faults.into_iter().fold(Answer::pass(), |answer, (name, error)| answer.fault(name, error));
         let summary = draft_summary(questions, call.clock.now_ms, &call.env);
         let enabled = |check: &str| asked.root.is_empty() || !call.excluded(check, ".");
         let missing = if enabled(SUMMARY_KEPT_CHECK) { kept_summary_problem(questions, call.clock.now_ms, &call.env) } else { String::new() };

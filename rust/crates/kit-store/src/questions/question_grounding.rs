@@ -160,15 +160,31 @@ pub struct Miss {
     pub words: Vec<String>,
 }
 
-/// The matches of every option not named by id in `cited`, one per document.
-pub fn grounding_misses(docs: &[Doc], questions: &Value, cited: &str) -> Vec<Miss> {
-    static CITE: LazyLock<Regex> = LazyLock::new(|| crate::js::regex(ID_CITE_SRC));
-    let named: HashSet<&str> = CITE.find_iter(cited).map(|m| m.as_str()).collect();
+fn index(docs: &[Doc]) -> (Vec<Indexed<'_>>, StemRarity) {
     let indexed: Vec<Indexed> = docs
         .iter()
         .map(|doc| Indexed { doc, title: option_stems(&doc.title), all: option_stems(&format!("{} {}", doc.title, doc.text)) })
         .collect();
     let rarity = StemRarity::new(indexed.iter().map(|d| &d.all), GROUNDED_DISTINCT_SHARE, GROUNDED_DISTINCT_MIN_DF);
+    (indexed, rarity)
+}
+
+/// What each option label matches, in the order of the labels.
+pub fn label_matches(docs: &[Doc], labels: &[String]) -> Vec<Vec<Miss>> {
+    let (indexed, rarity) = index(docs);
+    let matches = |label: &String| {
+        let option = grounding_label(&serde_json::json!({ "label": label }));
+        let found = matches_for(&indexed, &rarity, &option).into_iter();
+        found.map(|(doc, words)| Miss { option: option.clone(), id: doc.id.clone(), kind: doc.kind.clone(), title: doc.title.clone(), words }).collect()
+    };
+    labels.iter().map(matches).collect()
+}
+
+/// The matches of every option not named by id in `cited`, one per document.
+pub fn grounding_misses(docs: &[Doc], questions: &Value, cited: &str) -> Vec<Miss> {
+    static CITE: LazyLock<Regex> = LazyLock::new(|| crate::js::regex(ID_CITE_SRC));
+    let named: HashSet<&str> = CITE.find_iter(cited).map(|m| m.as_str()).collect();
+    let (indexed, rarity) = index(docs);
     let mut misses: Vec<Miss> = Vec::new();
     let list = |value: Option<&Value>| value.and_then(Value::as_array).cloned().unwrap_or_default();
     for question in list(Some(questions)) {

@@ -1,10 +1,10 @@
 //! The kept summary of a questionnaire draft that passed `q gates question --draft` (hooks/lib/summary-drafts.mjs). The
-//! JavaScript command records it; a hook reads it to show it above the dialog.
+//! dry run records it; a hook reads it to show it above the dialog.
 
 use kit_base::jspath::{self, Style};
-use kit_base::private_dir::{private_dir, read_private};
+use kit_base::private_dir::{private_dir, read_private, write_replacing};
 use kit_base::{jstext, Env};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::js;
@@ -45,19 +45,41 @@ fn entry_name(questions: &Value) -> String {
     format!("{hex}.json")
 }
 
+/// An entry still within the TTL.
+fn live_entry(file: &str, now_ms: i64) -> Option<Value> {
+    let entry = serde_json::from_str::<Value>(&read_private(file)).ok()?;
+    let at = entry.get("at").and_then(Value::as_f64).unwrap_or(0.0);
+    (now_ms as f64 - at < SUMMARY_TTL_MS as f64).then_some(entry)
+}
+
 /// The kept summary for this questionnaire within the TTL, "" when none.
 pub fn draft_summary(questions: &Value, now_ms: i64, env: &Env) -> String {
     let dir = private_dir(FOLDER, env);
     if dir.is_empty() {
         return String::new();
     }
-    let file = jspath::join(Style::native(), &[&dir, &entry_name(questions)]);
-    let Ok(entry) = serde_json::from_str::<Value>(&read_private(&file)) else { return String::new() };
-    let at = entry.get("at").and_then(Value::as_f64).unwrap_or(0.0);
-    if now_ms as f64 - at >= SUMMARY_TTL_MS as f64 {
-        return String::new();
+    let entry = live_entry(&jspath::join(Style::native(), &[&dir, &entry_name(questions)]), now_ms);
+    entry.and_then(|entry| Some(entry.get("summary")?.as_str()?.to_string())).unwrap_or_default()
+}
+
+fn is_entry_name(name: &str) -> bool {
+    name.strip_suffix(".json").is_some_and(|hex| hex.len() == Sha256::output_size() * 2 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// Keeps the summary for that questionnaire and removes the entries past the TTL; false when no safe folder exists.
+pub fn record_summary(questions: &Value, summary: &str, now_ms: i64, env: &Env) -> bool {
+    let dir = private_dir(FOLDER, env);
+    if dir.is_empty() {
+        return false;
     }
-    entry.get("summary").and_then(Value::as_str).unwrap_or("").to_string()
+    let names = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned());
+    for name in names.filter(|name| is_entry_name(name)) {
+        let file = jspath::join(Style::native(), &[&dir, &name]);
+        if live_entry(&file, now_ms).is_none() {
+            let _ = std::fs::remove_file(&file);
+        }
+    }
+    write_replacing(&dir, &entry_name(questions), &jstext::to_json(&json!({ "at": now_ms, "summary": jstext::trim(summary) })))
 }
 
 /// Whether a private folder exists to keep summaries in; without one none is demanded.
