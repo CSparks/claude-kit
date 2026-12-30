@@ -54,6 +54,11 @@ fn a_command_the_kit_runs_starts_a_line_of_its_own() {
         "xargs -0 rm ./kit ¶t status",
         "$(dirname x)/kit ¶claims --done a",
         "cat <<EOF > n\ndon't\nEOF\nkit ¶claims --done a",
+        "cat <<EOF > n\ndon't\nEOF\nsudo -u x kit ¶claims --done a",
+        "# don't\nenv -i kit ¶t status X done",
+        "# don't\n$(dirname x)/kit ¶claims --done a",
+        "# don't\nsudo -u x kit ¶claims --done 'a b'",
+        "# don't\n$(dirname x)/kit ¶claims --done 'a b'",
     ]);
     assert_eq!(text_of("kit-q.exe code x"), "kit-q.exe \nq code x");
 }

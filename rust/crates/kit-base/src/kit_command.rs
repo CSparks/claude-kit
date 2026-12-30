@@ -43,8 +43,6 @@ fn is_space(c: char) -> bool {
 struct Place {
     /// A command word may.
     open: bool,
-    /// It could be an operand as well.
-    unsure: bool,
     wrapped: bool,
     /// The word before was an option of a wrapper, which may take this one as its value.
     after_flag: bool,
@@ -54,7 +52,7 @@ struct Place {
 }
 
 impl Place {
-    const START: Place = Place { open: true, unsure: false, wrapped: false, after_flag: false, target: false, runs_text: false };
+    const START: Place = Place { open: true, wrapped: false, after_flag: false, target: false, runs_text: false };
 
     fn after(mut self, word: &str) -> Place {
         let name = name_of(word);
@@ -65,7 +63,7 @@ impl Place {
             return self;
         }
         if EXEC_FLAGS.contains(&word) || matches!(word, "=" | "+=") {
-            return Place { open: true, unsure: false, ..self };
+            return Place { open: true, ..self };
         }
         if !self.open {
             return self;
@@ -78,7 +76,6 @@ impl Place {
             self.wrapped = true;
         } else if self.wrapped && word.starts_with('-') {
             self.after_flag = word != "--";
-            self.unsure |= self.after_flag;
         } else {
             let is_switch = self.wrapped && word.starts_with('/') && word.len() == SWITCH_LENGTH;
             self.open = after_flag || is_switch || KEYWORDS.contains(&name) || is_number(word) || assignment(word).is_some();
@@ -201,7 +198,7 @@ impl Reader<'_> {
             }
             let opens_block = c == '{' && !self.text[at + 1..end].starts_with('}');
             if matches!(c, '\n' | ';' | '|' | '&' | '(' | ')' | '`') || opens_block {
-                place = Place { unsure: c == ')', ..Place::START };
+                place = Place::START;
                 variable = None;
                 at += 1;
                 continue;
@@ -215,8 +212,7 @@ impl Reader<'_> {
                 at += length;
                 continue;
             }
-            // Without its quotes a text is prose as well, so only what leads a command there counts.
-            if place.open && !(place.unsure && self.quoting == Quoting::Ignored) {
+            if place.open {
                 self.note(at, end);
             }
             let close = word_end(self.text, at, end, self.quoting, false).max(at + c.len_utf8());

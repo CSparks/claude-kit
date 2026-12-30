@@ -70,14 +70,23 @@ fn searches(command: &str, shell: &str) -> Option<String> {
     })
 }
 
+/// Whether a word is, or names, a closed file. With a `..` in it a URL or a `rev:path` may name a file here as well
+/// (`http://../a.h` opens `a.h`), so it is judged as a path.
+fn names_closed(word: &str, holds: &dyn Fn(&str) -> bool) -> bool {
+    let climbs = word.split(['/', '\\']).any(|part| part == "..");
+    if word.contains("://") && !climbs {
+        return false;
+    }
+    // A colon after a drive letter is part of the path.
+    let Some((rev, path)) = word.split_once(':').filter(|(before, _)| before.len() > 1) else { return holds(word) };
+    let is_rev_path = cfg!(windows) && !climbs && !path.contains(':');
+    holds(path) || if is_rev_path { holds(rev) } else { holds(word) }
+}
+
 /// The first word of the line that names a closed file, a `rev:path` read included.
 fn closed_word<'a>(command: &'a str, holds: &dyn Fn(&str) -> bool) -> Option<&'a str> {
-    let words = command.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c));
-    words.filter(|w| !w.is_empty() && !w.starts_with('-') && !w.contains("://")).find(|word| {
-        // A colon after a drive letter is part of the path.
-        let after_rev = word.split_once(':').filter(|(before, _)| before.len() > 1).map(|(_, path)| path);
-        holds(word) || after_rev.is_some_and(holds)
-    })
+    let mut words = command.split(|c: char| c.is_whitespace() || "'\"`;|&()<>=".contains(c));
+    words.find(|word| !word.is_empty() && !word.starts_with('-') && names_closed(word, holds))
 }
 
 pub fn breach(call: &Call, command: &str, holds: &dyn Fn(&str) -> bool) -> Option<String> {

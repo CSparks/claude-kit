@@ -24,10 +24,11 @@ pub struct Closed {
 }
 
 /// The path with its existing part resolved (links, 8.3 names), forward-slashed, case-folded where the disk ignores case.
-/// None where a link on the way leads to another machine or may not be read: what the path names cannot be told.
+/// None where what the path names cannot be told: a link on the way leads to another machine or may not be read, or a
+/// folder of it is written with a colon.
 fn canonical(path: &str) -> Option<String> {
     let full = jspath::resolve(Style::native(), path, &[]);
-    let full = file_of_stream(&full);
+    let full = file_of_stream(&full)?;
     if leads_away(full) {
         return None;
     }
@@ -36,13 +37,14 @@ fn canonical(path: &str) -> Option<String> {
     Some(if cfg!(windows) { text.to_lowercase() } else { text.to_string() })
 }
 
-/// Windows reads `a.h::$DATA` as `a.h`: the path up to a colon after the drive.
-fn file_of_stream(full: &str) -> &str {
+/// Windows reads `a.h::$DATA` as `a.h`: the path up to a colon after the drive. None where a separator follows the colon, as
+/// in `vendor::$INDEX_ALLOCATION/a.h`, which opens `vendor/a.h`.
+fn file_of_stream(full: &str) -> Option<&str> {
     let drive = "C:".len();
-    if !cfg!(windows) {
-        return full;
-    }
-    full.get(drive..).and_then(|rest| rest.find(':')).map_or(full, |at| &full[..drive + at])
+    let colon = if cfg!(windows) { full.get(drive..).and_then(|rest| rest.find(':')) } else { None };
+    let Some(colon) = colon else { return Some(full) };
+    let (file, stream) = full.split_at(drive + colon);
+    (!stream.contains(['/', '\\'])).then_some(file)
 }
 
 /// `//host/share`, in any slashes: a folder of another machine, which may be this one under another name.

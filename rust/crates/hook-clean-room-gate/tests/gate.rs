@@ -102,6 +102,19 @@ fn another_spelling_of_a_closed_file_is_closed_too() {
     for command in ["cat vendor/closed./voice.cpp", "cat src/dsp/one.h::$DATA", "cat 'src/dsp/one.h.'", "cat //localhost/d$/repo/vendor/closed/voice.cpp", r"type \\localhost\d$\repo\x"] {
         assert!(project.shell(command), "{command}");
     }
+    let folders_with_a_colon = ["vendor::$INDEX_ALLOCATION/closed/voice.cpp", r"vendor:$I30:$INDEX_ALLOCATION\closed\voice.cpp", "vendor/closed::$INDEX_ALLOCATION/voice.cpp"];
+    for file in folders_with_a_colon {
+        assert!(project.shell(&format!("cat '{file}'")), "{file}");
+        for (tool, field) in [("Read", "file_path"), ("Grep", "path")] {
+            assert!(project.refuses(tool, json!({ "pattern": "x", field: project.temp.path(&format!("repo/{file}")) }), "a1"), "{tool} {file}");
+        }
+    }
+    for command in ["cat http://../vendor/closed/voice.cpp", "cat a/xx:y/../../vendor/closed/voice.cpp", "git show HEAD:src/../vendor/closed/voice.cpp"] {
+        assert!(project.shell(command), "{command}");
+    }
+    for command in ["git show HEAD:src/open.cpp", "curl https://example.org/a/b", "sed s:a/b:c: src/open.cpp"] {
+        assert!(!project.shell(command), "{command}");
+    }
 }
 
 #[test]

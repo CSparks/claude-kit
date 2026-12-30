@@ -111,7 +111,7 @@ fn no_check_sees_a_file_tools_path_off_the_local_drives() {
     let home = Home::new();
     let odd = if cfg!(windows) { ["D:/a/x.rs.", "D:/a/b /x.rs", "D:/a/x.rs:y", "D:/a/nul"].as_slice() } else { &[] };
     for path in ["//host/share/x.rs", r"\??\UNC\host\share\x.rs"].iter().filter(|path| cfg!(windows) || path.starts_with('/')).chain(odd) {
-        for (tool, field) in [("Write", "file_path"), ("Edit", "file_path"), ("NotebookEdit", "notebook_path"), ("Read", "file_path"), ("Grep", "path")] {
+        for (tool, field) in [("Write", "file_path"), ("Edit", "file_path"), ("NotebookEdit", "notebook_path"), ("Read", "file_path"), ("Grep", "path"), ("Glob", "path"), ("Glob", "pattern")] {
             let payload = |event: &str| json!({ "hook_event_name": event, "session_id": "s1", "tool_name": tool, "tool_input": { field: path } });
             let before = home.answer(&wired_for("PreToolUse", tool), home.call(payload("PreToolUse"))).unwrap();
             assert!(before.status == 2 && before.stderr.contains("check-id local-path") && before.stderr.contains(path), "{tool} {path}: {before:?}");

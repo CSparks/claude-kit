@@ -27,7 +27,7 @@ pub fn is_local(path: &str, style: Style) -> bool {
 }
 
 /// `\\`, `//` in any mix, or `\??\`: a share, a device or a name of the object manager.
-fn leaves_the_drives(raw: &str) -> bool {
+pub fn leaves_the_drives(raw: &str) -> bool {
     let slashed = jspath::slashed(raw);
     slashed.starts_with("//") || slashed.starts_with("/??/")
 }
