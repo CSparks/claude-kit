@@ -16,7 +16,7 @@ const MACHINE: &[&str] = &[
 /// `LC_ALL` and its like.
 const LOCALE: &str = "LC_";
 
-fn is_machine(name: &str) -> bool {
+pub fn is_machine(name: &str) -> bool {
     let name = name.to_uppercase();
     MACHINE.contains(&name.as_str()) || name.starts_with(LOCALE)
 }

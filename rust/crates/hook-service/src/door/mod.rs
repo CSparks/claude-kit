@@ -10,10 +10,15 @@
 //! POST /leave                          that door answers now (needs the token)
 //! ```
 //!
-//! A hook line cannot carry the token, so an event needs none: the door takes one from this machine alone, never from a page in
-//! a browser. The door and the service look after each other ([`keep`]); a session's start sees to both ([`session`]).
+//! `/claude/SessionEnd` has nothing judged: the door forgets the session's environment ([`crate::sessions`]).
+//!
+//! A header of a hook line can hold only what Claude Code's own environment has, which every shell of a session reads too. So
+//! an event carries no secret; the door asks the system which program sent it, and takes one from Claude Code of the same user
+//! alone ([`peer`]). A hook line cannot tell who answers it: the door has its port to itself while it lives, and a prompt is
+//! refused while another program has that port. The door and the service look after each other ([`keep`]); a session's start sees to both ([`session`]).
 
 pub mod keep;
+mod peer;
 pub mod session;
 mod share;
 
@@ -40,8 +45,11 @@ use crate::start::TAKE_OVER;
 pub const PORT: u16 = 28_457;
 /// Another port, for a machine of a test.
 pub const PORT_ENV: &str = "KIT_HOOKS_DOOR_PORT";
+/// The path of one more program that may send events, for a test: a door on [`PORT`] does not read it.
+pub const PEER_ENV: &str = "KIT_HOOKS_DOOR_PEER";
 pub const DOOR: &str = "--door";
 const CLAUDE: &str = "/claude/";
+const SESSION_END: &str = "/claude/SessionEnd";
 const SHARE: &str = "/share/";
 const LEAVE: &str = "/leave";
 const REQUEST_TIME: Duration = Duration::from_secs(10);
@@ -72,6 +80,7 @@ enum Asked {
     Share(u32),
     Leave,
     Event(Event, Part),
+    SessionEnd,
 }
 
 /// `<event>` or `<event>/<part>/<of>`.
@@ -101,10 +110,11 @@ impl Door {
         if !is_local {
             return Err(403);
         }
-        if let Some((event, part)) = head.path.strip_prefix(CLAUDE).filter(|_| head.method == "POST").and_then(event_of) {
+        if let Some(path) = head.path.strip_prefix(CLAUDE).filter(|_| head.method == "POST") {
             // A page may send a plain form without asking; it may not send JSON.
             let is_json = head.header("content-type").to_ascii_lowercase().starts_with("application/json");
-            return if is_json { Ok(Asked::Event(event, part)) } else { Err(403) };
+            let asked = if head.path == SESSION_END { Some(Asked::SessionEnd) } else { event_of(path).map(|(event, part)| Asked::Event(event, part)) };
+            return asked.filter(|_| is_json).ok_or(403);
         }
         if !is_nonce(head.header(NONCE_HEADER)) {
             return Err(403);
@@ -112,7 +122,7 @@ impl Door {
         if (head.method.as_str(), head.path.as_str()) == ("GET", "/health") {
             return Ok(Asked::Health);
         }
-        if head.method != "POST" || head.header(TOKEN_HEADER) != self.lease.token {
+        if head.method != "POST" || !proof::is_same(head.header(TOKEN_HEADER), &self.lease.token) {
             return Err(403);
         }
         match head.path.strip_prefix(SHARE) {
@@ -135,12 +145,27 @@ impl Door {
         connection.reply(200, &claude::answer(event, part, &raw, &env).stdout)
     }
 
+    fn end(&self, connection: &mut Connection, head: &Head) -> io::Result<()> {
+        let payload: Value = serde_json::from_str(&connection.body(head)?).unwrap_or_default();
+        sessions::forget(&self.place, payload["session_id"].as_str().unwrap_or(""));
+        connection.reply(200, "")
+    }
+
     fn serve(&self, stream: TcpStream) -> io::Result<()> {
+        let from = stream.peer_addr()?.port();
         let mut connection = Connection::new(stream, Instant::now() + REQUEST_TIME);
         let head = connection.head()?;
-        let answer = match self.admit(&head) {
+        let asked = self.admit(&head);
+        if let Ok(Asked::Event(..) | Asked::SessionEnd) = asked {
+            let also = self.machine.get(PEER_ENV).filter(|_| self.lease.port != PORT);
+            if let Err(why) = peer::may_send(from, self.lease.port, also) {
+                return connection.refuse(403, &why);
+            }
+        }
+        let answer = match asked {
             Err(status) => return connection.refuse(status, "refused"),
             Ok(Asked::Event(event, part)) => return self.judge(&mut connection, &head, event, part),
+            Ok(Asked::SessionEnd) => return self.end(&mut connection, &head),
             Ok(Asked::Health) => json!({ "pid": self.lease.pid, "root": self.lease.root }),
             Ok(Asked::Share(process)) => share::give(&self.listener, process).map_or_else(|error| json!({ "error": error.to_string() }), |port| json!({ "port": port })),
             Ok(Asked::Leave) => {
@@ -240,12 +265,11 @@ fn taken_from(before: &Lease) -> io::Result<TcpListener> {
 
 /// Opens the port, or takes it over from the door of another copy when it is to; `None` when a door has it and keeps it.
 fn open_port(place: &Place, root: &str, port: u16, take_over: bool) -> io::Result<Option<(TcpListener, Option<Lease>)>> {
-    match TcpListener::bind(("127.0.0.1", port)) {
+    let error = match TcpListener::bind(("127.0.0.1", port)) {
         Ok(listener) => return Ok(Some((listener, None))),
-        Err(error) if error.kind() != io::ErrorKind::AddrInUse => return Err(error),
-        Err(_) => {}
-    }
-    let before = keep::live_door(place).filter(|lease| lease.port == port).ok_or_else(|| io::Error::other(format!("another program has port {port}")))?;
+        Err(error) => error,
+    };
+    let before = keep::live_door(place).filter(|lease| lease.port == port).ok_or(error)?;
     if before.root == root || !take_over {
         return Ok(None);
     }

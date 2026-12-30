@@ -55,7 +55,9 @@ fn expected_of_the_door() -> Value {
     let mut wiring = wired(door_line);
     let wake = json!({ "type": "command", "command": CLIENT, "args": ["door", "wake"], "timeout": 60 });
     wiring["hooks"]["UserPromptSubmit"][0]["hooks"].as_array_mut().unwrap().push(wake);
-    wiring["description"] = "The hook lines of Claude Code: each event is posted to the door of the hook service, and no program starts for a check. Claude Code sends no SessionStart by http, so a program judges that one and starts the door; one more starts it at a prompt, should it be gone. Made from rust/crates/hook-core; cargo test -p hook-service --test claude_wiring prints it when the two differ.".into();
+    let end = json!({ "type": "http", "url": format!("http://127.0.0.1:{}/claude/SessionEnd", hook_service::door::PORT) });
+    wiring["hooks"]["SessionEnd"] = json!([{ "hooks": [end] }]);
+    wiring["description"] = "The hook lines of Claude Code: each event is posted to the door of the hook service, and no program starts for a check. Claude Code sends no SessionStart by http, so a program judges that one and starts the door; one more starts it at a prompt, should it be gone, and refuses the prompt while another program has its port. Made from rust/crates/hook-core; cargo test -p hook-service --test claude_wiring prints it when the two differ.".into();
     wiring
 }
 

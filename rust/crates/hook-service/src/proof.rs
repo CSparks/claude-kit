@@ -40,6 +40,11 @@ pub fn proved(token: &str, nonce: &str, json: &str) -> String {
     format!("{}\n{json}", hex(&mac(token, nonce, json).finalize().into_bytes()))
 }
 
+/// Whether two tokens are the same, in a time that does not tell how much of them is.
+pub fn is_same(one: &str, other: &str) -> bool {
+    one.len() == other.len() && one.bytes().zip(other.bytes()).fold(0, |differs, (a, b)| differs | (a ^ b)) == 0
+}
+
 /// The JSON of an answer from the holder of `token`; `None` for any other text.
 pub fn open(token: &str, nonce: &str, text: &str) -> Option<Value> {
     let (_, json) = text.split_once('\n')?;
@@ -59,6 +64,12 @@ mod tests {
         for (token, nonce, text) in [("other", "nonce", text.as_str()), ("token", "again", &text), ("token", "nonce", &text.replace('0', "2")), ("token", "nonce", "{}")] {
             assert_eq!(open(token, nonce, text), None);
         }
+    }
+
+    #[test]
+    fn a_token_is_the_same_only_whole() {
+        assert!(is_same("token", "token"));
+        assert!(!is_same("token", "tokem") && !is_same("token", "toke") && !is_same("token", ""));
     }
 
     #[test]

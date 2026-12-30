@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use kit_base::Env;
 
+use super::peer::holder;
 use super::{port_of, DOOR};
 use crate::lease::{Lease, Place};
 use crate::start::program_of;
@@ -52,7 +53,7 @@ pub fn service(place: &Place, root: &str, env: &Env) {
     }
 }
 
-fn await_door(place: &Place, env: &Env) -> io::Result<()> {
+fn await_door(place: &Place, env: &Env) -> Result<(), Shut> {
     let started = Instant::now();
     while started.elapsed() < START_WAIT {
         if live_door(place).is_some() {
@@ -61,14 +62,31 @@ fn await_door(place: &Place, env: &Env) -> io::Result<()> {
         thread::sleep(LOOK_EVERY);
     }
     let port = port_of(env);
-    Err(io::Error::other(if takes_calls(port) { format!("another program has port {port}") } else { "the door did not start".to_string() }))
+    Err(if takes_calls(port) { Shut::Taken(taken(port, "another program")) } else { Shut::Failed("the door did not start".into()) })
+}
+
+fn taken(port: u16, by: &str) -> String {
+    format!("{by} has port {port} of this machine, which the checks of this kit listen on")
+}
+
+/// Why the door does not answer.
+#[derive(Debug)]
+pub enum Shut {
+    /// Another program listens in its place, and Claude Code would believe what that one answers.
+    Taken(String),
+    /// Nothing listens there, so every tool call is refused.
+    Failed(String),
 }
 
 /// Starts the door unless it answers, and waits until it does.
-pub fn ensure(place: &Place, root: &str, env: &Env) -> io::Result<()> {
+pub fn ensure(place: &Place, root: &str, env: &Env) -> Result<(), Shut> {
     if live_door(place).is_some() {
         return Ok(());
     }
-    begin_door(place, root, &[], env)?;
+    let port = port_of(env);
+    if let Some(stranger) = holder(port).filter(|program| !program.is_a_door()) {
+        return Err(Shut::Taken(taken(port, &stranger.path)));
+    }
+    begin_door(place, root, &[], env).map_err(|error| Shut::Failed(error.to_string()))?;
     await_door(place, env)
 }
