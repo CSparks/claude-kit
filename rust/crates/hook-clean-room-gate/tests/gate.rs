@@ -96,10 +96,10 @@ fn closed_files_are_not_read_by_any_tool() {
 #[test]
 fn a_wrapped_search_is_held_to_the_switch_too() {
     let project = Project::tagged();
-    for command in ["timeout 30 q code voice", "builds --run \"q code voice\" --out target/x", "nice -n 5 /k/bin/q sym voice"] {
+    for command in ["timeout 30 q code voice", "builds --run \"q code voice\" --out target/x", "nice -n 5 /k/bin/q sym voice", "kit q code voice", "/k/bin/kit-q.exe code voice", "kit builds --run \"kit q code voice\""] {
         assert!(project.shell(command), "{command}");
     }
-    assert!(!project.shell("timeout 30 q code voice --clean-room"));
+    assert!(!project.shell("timeout 30 q code voice --clean-room") && !project.shell("kit q code voice --clean-room"));
 }
 
 #[test]

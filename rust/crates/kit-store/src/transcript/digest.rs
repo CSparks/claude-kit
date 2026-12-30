@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use kit_base::iso_time::date_parse;
+use kit_base::kit_command::as_named;
 use kit_base::{jsjson, jstext};
 use regex::bytes::Regex as BytesRegex;
 use regex::Regex;
@@ -142,14 +143,16 @@ fn is_prompt(user: &UserEntry) -> bool {
         && !is_system_notice(text)
 }
 
+/// The command names the kit's commands as a check reads them.
 fn kept_input(name: &str, input: &Value) -> Value {
     if QUESTION_TOOLS.contains(&name) {
         return input.clone();
     }
-    let kept: Map<String, Value> = ["command", "prompt", "skill"]
-        .into_iter()
-        .filter_map(|key| Some((key.to_string(), input.get(key).filter(|v| v.is_string())?.clone())))
-        .collect();
+    let text = |key: &str| input.get(key).and_then(Value::as_str);
+    let command = text("command").map(|command| ("command", as_named(command).into_owned()));
+    let others = ["prompt", "skill"].into_iter().filter_map(|key| Some((key, text(key)?.to_string())));
+    let kept: Map<String, Value> =
+        command.into_iter().chain(others).map(|(key, text)| (key.to_string(), Value::from(text))).collect();
     Value::Object(kept)
 }
 

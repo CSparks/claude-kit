@@ -27,6 +27,7 @@ pub mod identity;
 pub mod ids;
 pub mod is_main;
 pub mod iso_time;
+pub mod kit_command;
 pub mod local_date;
 pub mod local_path;
 pub mod msys_path;

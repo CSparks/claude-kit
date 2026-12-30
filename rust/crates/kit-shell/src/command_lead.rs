@@ -1,12 +1,10 @@
 //! Which word leads a shell command once wrappers and grouping words are skipped.
 
+use kit_base::kit_command::WRAPPERS;
+
 use crate::js;
 use crate::shell_options::unescaped;
 
-const WRAPPERS: &[&str] = &[
-    "sudo", "doas", "env", "command", "exec", "nohup", "time", "nice", "ionice", "timeout", "stdbuf", "xargs",
-    "builtin", "setsid", "unbuffer",
-];
 const RESERVED: [&str; 8] = ["!", "if", "then", "else", "elif", "do", "while", "until"];
 const PREFIX_KEYWORDS: [&str; 9] = ["!", "if", "then", "else", "elif", "do", "while", "until", "{"];
 

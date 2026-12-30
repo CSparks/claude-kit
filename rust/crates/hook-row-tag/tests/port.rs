@@ -71,6 +71,14 @@ fn a_builds_call_beside_a_wait_keeps_row_tags_command() {
     assert_eq!(input["command"], format!("export CLAUDE_KIT_BUILD_WRITER='s|a1'; {command}"));
 }
 
+/// `kit builds` gets the prefix `builds` gets, and runs as it was sent.
+#[test]
+fn a_builds_call_through_the_kits_program_is_named_and_kept_as_written() {
+    let command = "kit builds --wait a.rs";
+    let (input, _) = merged_input(json!({ "command": command, "description": "wait", "run_in_background": true }));
+    assert_eq!(input["command"], format!("export CLAUDE_KIT_BUILD_WRITER='s|a1'; {command}"));
+}
+
 /// Under auto mode the changed input is sent again by the agent, so a second pass must change nothing.
 #[test]
 fn the_changed_input_sent_again_is_left_alone() {

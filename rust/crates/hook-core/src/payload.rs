@@ -1,10 +1,15 @@
 //! The event Claude Code reports: its kind and its JSON fields, read the way the JavaScript hooks read them.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
+use kit_base::kit_command::as_named;
 use kit_base::stdin;
 use serde_json::{Map, Value};
+
+/// The tools whose `command` a shell runs.
+const COMMAND_TOOLS: [&str; 3] = ["Bash", "PowerShell", "Monitor"];
 
 /// The hook events the kit answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -94,11 +99,29 @@ impl std::error::Error for PayloadError {}
 
 /// One event. A text accessor gives "" for a field that is missing or no string. A clone shares the fields: every check of
 /// the event has one.
+///
+/// Every reader gets a shell command with `kit <command>` as `<command>` ([`as_named`]), so a check knows the kit's
+/// commands by their own names alone. A check that changes the call starts from [`Payload::written_input`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Payload {
     event: Event,
     value: Arc<Value>,
     tool_input: Arc<Map<String, Value>>,
+    /// The input as it was sent, when its command reads otherwise.
+    written: Option<Arc<Map<String, Value>>>,
+}
+
+/// The input as it was sent, when `value` now holds its command by the names of the kit's commands.
+fn named(value: &mut Value) -> Option<Map<String, Value>> {
+    let is_shell = value.get("tool_name").and_then(Value::as_str).is_some_and(|tool| COMMAND_TOOLS.contains(&tool));
+    let input = value.get_mut("tool_input").filter(|_| is_shell)?.as_object_mut()?;
+    let read = match as_named(input.get("command")?.as_str()?) {
+        Cow::Borrowed(_) => return None,
+        Cow::Owned(read) => read,
+    };
+    let written = input.clone();
+    input.insert("command".to_string(), Value::from(read));
+    Some(written)
 }
 
 impl Payload {
@@ -107,11 +130,12 @@ impl Payload {
         Payload::from_value(stdin::parse_payload(raw).map_err(PayloadError::Unread)?)
     }
 
-    pub fn from_value(value: Value) -> Result<Payload, PayloadError> {
+    pub fn from_value(mut value: Value) -> Result<Payload, PayloadError> {
         let name = value.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
         let event = Event::parse(name).ok_or_else(|| PayloadError::UnknownEvent(name.to_string()))?;
+        let written = named(&mut value).map(Arc::new);
         let tool_input = value.get("tool_input").and_then(Value::as_object).cloned().unwrap_or_default();
-        Ok(Payload { event, value: Arc::new(value), tool_input: Arc::new(tool_input) })
+        Ok(Payload { event, value: Arc::new(value), tool_input: Arc::new(tool_input), written })
     }
 
     pub fn event(&self) -> Event {
@@ -160,6 +184,22 @@ impl Payload {
     /// The tool's arguments, empty when the event has none or they are no object.
     pub fn tool_input(&self) -> &Map<String, Value> {
         &self.tool_input
+    }
+
+    /// The tool's arguments as they were sent: what a check that changes the call hands back.
+    pub fn written_input(&self) -> &Map<String, Value> {
+        self.written.as_ref().unwrap_or(&self.tool_input)
+    }
+
+    /// The command as it was sent.
+    pub fn written_command(&self) -> &str {
+        self.written_input().get("command").and_then(Value::as_str).unwrap_or("")
+    }
+
+    /// `changed`, the command with something put in front, as a change of the command that was sent.
+    pub fn as_written(&self, changed: &str) -> String {
+        let front = changed.strip_suffix(self.command());
+        front.map_or_else(|| changed.to_string(), |front| format!("{front}{}", self.written_command()))
     }
 
     pub fn input_text(&self, field: &str) -> &str {
@@ -246,6 +286,22 @@ mod tests {
         assert_eq!((payload.command(), payload.input_text("description"), payload.session_id()), ("", "x", ""));
         let bare = Payload::from_value(json!({ "hook_event_name": "Stop", "tool_input": "text" })).unwrap();
         assert!(bare.tool_input().is_empty() && !bare.stop_hook_active());
+    }
+
+    #[test]
+    fn every_reader_of_a_shell_command_gets_the_kit_s_commands_by_their_own_names() {
+        for tool in COMMAND_TOOLS {
+            let input = json!({ "command": "cd x; kit.exe t status X done", "description": "d" });
+            let sent = json!({ "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input });
+            let payload = Payload::from_value(sent).unwrap();
+            let read = "cd x; t status X done";
+            assert_eq!(payload.command(), read);
+            assert_eq!((&payload.tool_input()["command"], &payload.value()["tool_input"]["command"]), (&json!(read), &json!(read)));
+            assert_eq!(Value::from(payload.written_input().clone()), input);
+            assert_eq!(payload.as_written(&format!("export A=1; {read}")), "export A=1; cd x; kit.exe t status X done");
+        }
+        let edit = json!({ "hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": { "command": "kit t" } });
+        assert_eq!(Payload::from_value(edit).unwrap().command(), "kit t");
     }
 
     #[test]

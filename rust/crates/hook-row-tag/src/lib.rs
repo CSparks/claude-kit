@@ -70,7 +70,7 @@ impl Check for RowTag {
         }
         let mut description = text_of(call, "description").to_string();
         if description.is_empty() {
-            description = clip(text_of(call, "command"));
+            description = clip(jstext::trim(call.payload.written_command()));
         }
         if description.is_empty() {
             return Ok(Answer::pass());
@@ -87,13 +87,13 @@ impl Check for RowTag {
                 shimmed_command(call.payload.command(), tool, &hook_build_wrap::shim_dir(&call.kit_root), &writer, call.payload.cwd(), &call.env)
             })
             .flatten();
-        let mut input = call.payload.tool_input().clone();
+        let mut input = call.payload.written_input().clone();
         if wrapped.is_none() && input.get("description").and_then(Value::as_str) == Some(label.as_str()) {
             return Ok(Answer::pass());
         }
         input.insert("description".to_string(), Value::from(label));
         if let Some(wrapped) = wrapped {
-            input.insert("command".to_string(), Value::from(wrapped));
+            input.insert("command".to_string(), Value::from(call.payload.as_written(&wrapped)));
         }
         Ok(Answer::pass().change_input(input))
     }

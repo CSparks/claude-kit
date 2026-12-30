@@ -12,7 +12,7 @@ const STAMP_WORDS: [&str; 8] =
 const INERT_COMMANDS: [&str; 6] = ["echo", "printf", "q", "t", "cap", "rem"];
 const READING_COMMANDS: [&str; 7] = ["cd", "cut", "grep", "head", "tail", "tr", "wc"];
 const WRAPPERS: [&str; 8] = ["env", "sudo", "time", "nohup", "exec", "command", "call", "start"];
-const MORE_WRAPPERS: [&str; 1] = ["xargs"];
+const MORE_WRAPPERS: [&str; 2] = ["xargs", "timeout"];
 const INTERPRETERS: [&str; 11] =
     ["bash", "sh", "zsh", "dash", "ksh", "powershell", "pwsh", "cmd", "eval", "builds", "iex"];
 const MORE_INTERPRETERS: [&str; 1] = ["invoke-expression"];
@@ -34,6 +34,7 @@ static SUBSTITUTION_BODY: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$\(([^)]
 static SINGLE_QUOTED: LazyLock<Regex> = LazyLock::new(|| pattern(r"'[^']*'"));
 static QUOTED_SPAN: LazyLock<Regex> = LazyLock::new(|| pattern(r#""[^"]*"|'[^']*'"#));
 static NO_FILE_REDIRECT: LazyLock<Regex> = LazyLock::new(|| pattern(r"[0-9]?>&[0-9]|[0-9&]?>\s*/dev/null"));
+static CMD_SWITCH: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^/[a-z]$"));
 static CODE_FLAG: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^(?:-e|--eval|-p|--print|-c)$"));
 
 fn pieces(token: &str) -> Vec<String> {
@@ -127,7 +128,9 @@ impl Scan<'_> {
         }
         let base = command_word(std::slice::from_ref(&lead));
         let rest = &tokens[i + 1..];
-        let operand = || rest.iter().position(|t| !t.starts_with('-') && !ASSIGNMENT.is_match(&unquote_spans(t)));
+        // `cmd /c`, `timeout 5`: the switch and the number are the wrapper's own.
+        let own = |t: &str| t.starts_with('-') || CMD_SWITCH.is_match(t) || t.bytes().all(|b| b.is_ascii_digit());
+        let operand = || rest.iter().position(|t| !own(t) && !ASSIGNMENT.is_match(&unquote_spans(t)));
         if among(&base, [&INTERPRETERS, &MORE_INTERPRETERS]) {
             let bodies: Vec<&str> = rest.iter().filter_map(|t| quoted_body(t)).collect();
             if !bodies.is_empty() {

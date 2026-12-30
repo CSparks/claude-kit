@@ -22,8 +22,13 @@ fn record(status: &str) -> String {
 
 /// The refusal for one `builds --result` call, `agent` empty for the main thread.
 fn ask(repo: &TempDir, agent: &str) -> Option<String> {
+    ask_with(repo, agent, "builds")
+}
+
+/// `ask` with the command `builds` is called by.
+fn ask_with(repo: &TempDir, agent: &str, builds: &str) -> Option<String> {
     let mut payload: Value = json!({ "hook_event_name": "PreToolUse", "session_id": "s", "tool_name": "Bash",
-        "tool_input": { "command": "builds --result run-1-a" }, "cwd": repo.path("") });
+        "tool_input": { "command": format!("{builds} --result run-1-a") }, "cwd": repo.path("") });
     if !agent.is_empty() {
         payload["agent_id"] = agent.into();
     }
@@ -39,6 +44,7 @@ fn a_second_ask_on_a_running_run_is_refused_in_one_line() {
     assert_eq!(refusal.trim().lines().count(), 1, "{refusal}");
     assert!(refusal.contains("run-1-a") && refusal.contains("orchestrator resumes you"), "{refusal}");
     assert_eq!(ask(&repo, "a2"), None, "each agent has its own ask");
+    assert!(ask_with(&repo, "a2", "kit builds").is_some(), "one ask, however the command is called");
 }
 
 #[test]

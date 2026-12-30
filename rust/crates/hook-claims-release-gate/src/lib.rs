@@ -150,8 +150,8 @@ impl Check for ClaimsReleaseGate {
             return Ok(Answer::pass());
         }
         let nonce = issue_stamp(&id, &call.env, call.clock.now_ms)?;
-        let mut input = call.payload.tool_input().clone();
-        input.insert("command".into(), Value::String(stamped_command(command, tool, &nonce)));
+        let mut input = call.payload.written_input().clone();
+        input.insert("command".into(), Value::String(stamped_command(call.payload.written_command(), tool, &nonce)));
         Ok(Answer::pass().change_input(input))
     }
 }

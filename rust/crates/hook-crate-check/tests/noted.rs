@@ -192,7 +192,9 @@ fn a_private_compile_of_unlinked_files_neither_marks_the_crate_nor_clears_it() {
 #[test]
 fn a_failed_detached_run_is_noted_when_it_ends_in_the_call_and_when_its_result_is_read() {
     let ran = format!("run {RUN}: cargo check --message-format short\n  ended with exit 101 after 81 s\n");
-    for command in [String::from("builds --run \"cargo check\" --out target/t.txt"), format!("builds --result {RUN}")] {
+    let plain = [String::from("builds --run \"cargo check\" --out target/t.txt"), format!("builds --result {RUN}")];
+    let through_kit = plain.clone().map(|command| format!("kit {command}"));
+    for command in plain.into_iter().chain(through_kit) {
         let pair = game();
         let side = &pair.sides[1];
         run_record(side, "2099-01-01T00:00:00.000Z");
