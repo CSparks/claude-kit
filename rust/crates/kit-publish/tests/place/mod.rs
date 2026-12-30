@@ -93,11 +93,16 @@ impl Place {
     }
 
     pub fn call_as(&self, script: Option<&str>, args: &[&str]) -> Answer {
+        self.run(script, &[&["--repo", &self.repo()], args].concat())
+    }
+
+    /// The publisher with no checkout named but in `args`.
+    pub fn run(&self, script: Option<&str>, args: &[&str]) -> Answer {
         let mut env = self.env.clone();
         if let Some(script) = script {
             env.set("npm_lifecycle_event", script);
         }
-        let mut words = vec!["--repo".to_string(), self.repo(), "--runtime".to_string(), self.runtime()];
+        let mut words = vec!["--runtime".to_string(), self.runtime()];
         words.extend(args.iter().map(|word| word.to_string()));
         kit_publish::run(&Call::new(words, self.repo(), env, String::new(), Clock::system().now_ms)).unwrap()
     }

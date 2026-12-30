@@ -54,13 +54,13 @@ pub fn create(task: &mut Task, verb: &str) -> Done {
     let id = reserve(task.call, &task.root, store).map_err(thrown)?;
     let (title, body) = (trim(&title), trim(&body));
     let new = New { store, id: &id, kind: None, priority: priority.as_deref(), title, links: &task.flags.list("links"), text: if body.is_empty() { title } else { body } };
-    let rel = write_new(&task.ai(), &new, task.call.now_ms).map_err(thrown)?;
+    let rel = write_new(task.call, &task.ai(), &new).map_err(thrown)?;
     let path = jspath::join(Style::native(), &[&task.ai(), &rel]);
     let mut text = read(&path).map_err(thrown)?.replacen("[<YYYY-MM-DD HH:MM>]", &format!("[{}]", stamp(task.call.now_ms)), 1);
     if let Some(who) = answerer {
         text = pattern!(r"(?m)^answerable_by:[^\r\n]*$").replace(&text, regex::NoExpand(&format!("answerable_by: {who}"))).into_owned();
     }
-    write(&path, &text).map_err(thrown)?;
+    write(task.call, &path, &text).map_err(thrown)?;
     task.refresh();
     let path = task.relative(&path);
     task.say(format!("{verb}: {id} -> {path}"));

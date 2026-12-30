@@ -3,8 +3,8 @@
 use std::fs;
 
 use kit_base::jspath::{self, Style};
-use kit_base::whole_write;
-use kit_store::command::file_error;
+use kit_store::command::{file_error, Call};
+use kit_store::store_writes::write_as_verb;
 use kit_store::tickets::frontmatter::{field, split_frontmatter};
 
 use crate::pattern::pattern;
@@ -35,8 +35,9 @@ pub fn read(path: &str) -> Result<String, String> {
     fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).map_err(|why| file_error(&why, "open", path))
 }
 
-pub fn write(path: &str, text: &str) -> Result<(), String> {
-    whole_write::write(path, text).map_err(|why| file_error(&why, "open", path))
+/// Writes a file of the store, on record as a verb's own write.
+pub fn write(call: &Call, path: &str, text: &str) -> Result<(), String> {
+    write_as_verb(&call.env, path, text, call.now_ms).map_err(|why| file_error(&why, "open", path))
 }
 
 impl Item {
@@ -74,8 +75,8 @@ impl Item {
         format!("{}{}{}{}", self.open, self.fm, self.close, self.rest)
     }
 
-    pub fn save(&self) -> Result<(), String> {
-        write(&self.path, &self.text())
+    pub fn save(&self, call: &Call) -> Result<(), String> {
+        write(call, &self.path, &self.text())
     }
 }
 

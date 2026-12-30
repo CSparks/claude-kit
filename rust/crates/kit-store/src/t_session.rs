@@ -2,14 +2,14 @@
 //! write first copies the previous file to `.ai/.session-backups/`. Errors carry the JavaScript's message text.
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, whole_write, Env};
+use kit_base::{jstext, Env};
 
 use crate::js::{iso_string, pattern};
 use crate::registry::{read_registry, registry_path};
+use crate::store_writes::{append_as_verb, write_as_verb};
 use crate::tickets::anchor_guard::{assert_safe_anchor, assert_safe_backup_folder, lexists};
 use crate::unbounded::unbounded_ai_dir;
 
@@ -138,17 +138,17 @@ pub fn write_session(root: &str, text: &str, options: &WriteOptions, env: &Env) 
     fs::create_dir_all(&dir).map_err(said)?;
     let path = join(&[&dir, "SESSION.md"]);
     let saved = if options.backup { backup(&dir, &path, options.now_ms)? } else { None };
+    let now_ms = options.now_ms;
+    let write = |text: &str| write_as_verb(env, &path, text, now_ms).map_err(said);
     if options.replace {
-        whole_write::write(&path, format!("{body}\n")).map_err(said)?;
+        write(&format!("{body}\n"))?;
     } else if !Path::new(&path).exists() {
-        whole_write::write(&path, format!("# SESSION\n\n{}\n", dated_line(body, options.now_ms))).map_err(said)?;
+        write(&format!("# SESSION\n\n{}\n", dated_line(body, now_ms)))?;
     } else if options.append {
-        let mut file = fs::OpenOptions::new().append(true).open(&path).map_err(said)?;
-        file.write_all(format!("\n{body}\n").as_bytes()).map_err(said)?;
+        append_as_verb(env, &path, &format!("\n{body}\n"), now_ms).map_err(said)?;
     } else {
-        let next = insert_under_top(&text_of(&path)?, &dated_line(body, options.now_ms));
-        whole_write::write(&path, next).map_err(said)?;
-        archive::roll(&dir, &path).map_err(said)?;
+        write(&insert_under_top(&text_of(&path)?, &dated_line(body, now_ms)))?;
+        archive::roll(env, &dir, &path, now_ms).map_err(said)?;
     }
     Ok(Written { path, lines: body.split('\n').count(), backup: saved })
 }
@@ -204,7 +204,7 @@ pub fn edit_session(root: &str, edit: &Edit, all: bool, now_ms: i64, env: &Env) 
         }
     };
     let saved = backup(&dir, &path, now_ms)?;
-    whole_write::write(&path, next).map_err(said)?;
+    write_as_verb(env, &path, &next, now_ms).map_err(said)?;
     Ok(Edited { path, changed, backup: saved })
 }
 

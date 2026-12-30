@@ -35,6 +35,7 @@ impl Store {
     fn call(&self) -> Call {
         let mut env = Env::from_process();
         env.set("CLAUDE_KIT_REGISTRY", &self.root.join("registry.json").to_string_lossy());
+        env.set("CLAUDE_KIT_TURN_STATE", &self.root.join("turns").to_string_lossy());
         Call::new(Vec::new(), self.root(), env, self.root(), 0)
     }
 
@@ -83,7 +84,7 @@ fn a_move_sees_the_ticket_first_and_puts_its_comment_before_the_status() {
 fn the_verbs_that_share_this_code_print_their_lines() {
     let store = Store::new("verbs");
     fs::write(store.root.join(".ai/tickets/TST-T001-seed.md"), TICKET.replace("type: feature", "type: bug")).unwrap();
-    comment(&store.root(), "TST-T001", &said("hello").unwrap(), 0).unwrap();
+    comment(&store.call(), &store.root(), "TST-T001", &said("hello").unwrap()).unwrap();
     let run = |line: &[&str]| {
         let mut call = store.call();
         call.env.set("CLAUDE_KIT_DB", &store.root.join("t.db").to_string_lossy());
@@ -104,11 +105,12 @@ fn the_verbs_that_share_this_code_print_their_lines() {
 #[test]
 fn criteria_are_counted_from_nought_as_the_page_lists_them() {
     let store = Store::new("criteria");
-    let (root, id) = (store.root(), "TST-T001");
-    assert_eq!(set_criterion(&root, id, 1, true, None, 0), Ok("second".into()));
-    assert!(set_criterion(&root, id, 1, true, None, 0).is_err_and(|why| why.contains("is already checked")));
-    assert!(set_criterion(&root, id, 9, true, None, 0).is_err() && set_criterion(&root, "TST-T9", 0, true, None, 0).is_err_and(|why| why.contains("unknown id")));
-    assert_eq!(add_criterion(&root, id, "  third ", 0), Ok("third".into()));
+    let (call, root, id) = (store.call(), store.root(), "TST-T001");
+    let check = |id: &str, at: usize| set_criterion(&call, &root, id, at, true, None);
+    assert_eq!(check(id, 1), Ok("second".into()));
+    assert!(check(id, 1).is_err_and(|why| why.contains("is already checked")));
+    assert!(check(id, 9).is_err() && check("TST-T9", 0).is_err_and(|why| why.contains("unknown id")));
+    assert_eq!(add_criterion(&call, &root, id, "  third "), Ok("third".into()));
     let listed: Vec<(String, bool)> = criteria_of(&store.ticket()).into_iter().map(|one| (one.text, one.is_checked)).collect();
     assert_eq!(listed, [("first".to_string(), true), ("second".into(), true), ("third".into(), false)]);
 }
@@ -116,12 +118,13 @@ fn criteria_are_counted_from_nought_as_the_page_lists_them() {
 #[test]
 fn a_comment_is_read_once_and_a_new_ticket_gets_the_next_id() {
     let store = Store::new("comment");
-    let root = store.root();
-    let added = comment(&root, "TST-T001", &said("--human @bob").unwrap(), 0).unwrap();
+    let (call, root) = (store.call(), store.root());
+    let added = comment(&call, &root, "TST-T001", &said("--human @bob").unwrap()).unwrap();
     assert_eq!((added.number, added.mentions), (1, vec!["bob".to_string()]));
-    assert_eq!(acknowledge(&root, "TST-T001#1", "bob", 0), Ok(("TST-T001#1".into(), false)));
-    assert_eq!(acknowledge(&root, "TST-T001#1", "bob", 0), Ok(("TST-T001#1".into(), true)));
-    assert!(acknowledge(&root, "TST-T001#2", "bob", 0).is_err() && acknowledge(&root, "../x#1", "bob", 0).is_err());
+    let read = |reference: &str| acknowledge(&call, &root, reference, "bob");
+    assert_eq!(read("TST-T001#1"), Ok(("TST-T001#1".into(), false)));
+    assert_eq!(read("TST-T001#1"), Ok(("TST-T001#1".into(), true)));
+    assert!(read("TST-T001#2").is_err() && read("../x#1").is_err());
 
     let known = words(&format!("{root}/.ai"));
     assert_eq!((known.types, known.priorities.len()), (vec!["feature".to_string()], 4));

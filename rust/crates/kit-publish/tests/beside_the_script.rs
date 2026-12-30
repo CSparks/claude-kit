@@ -106,7 +106,9 @@ impl Pair {
         let ours = told(self.of_ours(&env, args), &self.ours);
         let theirs = told(self.of_theirs(&env, args), &self.theirs);
         assert_eq!(ours, theirs, "{name}: what is printed, ours first");
-        let (left, right) = (held(&self.ours), held(&self.theirs));
+        let (mut left, right) = (held(&self.ours), held(&self.theirs));
+        // Only this publisher keeps the sizes of a copy's programs.
+        left.retain(|path, _| !path.ends_with("/program-sizes.json"));
         let differs: Vec<_> = left.iter().filter(|(path, what)| right.get(*path) != Some(what)).chain(right.iter().filter(|(path, _)| !left.contains_key(*path))).collect();
         assert!(differs.is_empty(), "{name}: {differs:?}");
         for path in left.iter().filter(|(_, what)| *what == FILE).map(|(path, _)| path) {

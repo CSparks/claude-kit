@@ -6,7 +6,8 @@ use std::path::Path;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
 use kit_store::cache::similar::{similar, terms, Similar};
-use kit_store::command::file_error;
+use kit_store::command::{file_error, Call};
+use kit_store::tickets::frontmatter::scalar;
 use kit_store::tickets::id_utils::{file_for_id, id_exists};
 use kit_store::tickets::md_body::stamp;
 
@@ -159,7 +160,7 @@ pub struct Wish<'a> {
 }
 
 /// Writes a ticket into the store of the project at `root`: its id and its file.
-pub fn write_ticket(call: &kit_store::command::Call, root: &str, wish: &Wish) -> Result<(String, String), String> {
+pub fn write_ticket(call: &Call, root: &str, wish: &Wish) -> Result<(String, String), String> {
     let ai = jspath::join(Style::native(), &[root, ".ai"]);
     let (kind, title) = (wish.kind, wish.title);
     let priority = checked(&config::read(&ai), kind, title, wish.priority)?;
@@ -175,12 +176,13 @@ pub fn write_ticket(call: &kit_store::command::Call, root: &str, wish: &Wish) ->
     let notes = [apart, notes].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n");
     let notes = if notes.is_empty() { notes } else { format!("\n## Notes\n{notes}\n") };
     let (title, now, at) = (trim(title), seconds_iso(call.now_ms), stamp(call.now_ms));
+    let label = scalar(title);
     let (description, criteria, plan) = (or(description, "<!-- what and why — fill in via Edit -->"), or(criteria, "- [ ]"), or(plan, "1."));
     std::fs::create_dir_all(&folder).map_err(|why| file_error(&why, "mkdir", &folder))?;
     let text = format!(
         "---
 id: {id}
-title: {title}
+title: {label}
 type: {kind}
 status: todo
 priority: {priority}
@@ -208,7 +210,7 @@ updated: {now}
 - [{at}] (created) {kind} — {title}
 "
     );
-    write(&path, &text).map(|()| (id, path))
+    write(call, &path, &text).map(|()| (id, path))
 }
 
 pub fn new(task: &mut Task) -> Done {
@@ -223,7 +225,7 @@ pub fn new(task: &mut Task) -> Done {
     }
     let (id, path) = scaffold(task, &kind, &title, &description).map_err(thrown)?;
     for (rel, target) in causes {
-        link::link(&task.root, &id, rel, &target, task.call.now_ms).map_err(thrown)?;
+        link::link(task.call, &task.root, &id, rel, &target).map_err(thrown)?;
     }
     let path = task.relative(&path);
     task.say(format!("new: {id} -> {path}"));

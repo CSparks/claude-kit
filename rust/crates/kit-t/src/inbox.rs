@@ -4,7 +4,8 @@
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
 use kit_base::local_files;
-use kit_store::command::file_error;
+use kit_store::command::{file_error, Call};
+use kit_store::store_writes::move_new_as_verb;
 
 use crate::new::{write_ticket, Wish};
 use crate::{cap_text, item_file, thrown, Done, Task};
@@ -44,14 +45,16 @@ pub fn notes(root: &str, wanted: &[String]) -> Result<Vec<String>, String> {
     wanted.iter().map(find).collect()
 }
 
-/// Moves a note out of the inbox and returns where it is now, from the store folder.
-pub fn to_triaged(ai: &str, file: &str) -> Result<String, String> {
+/// Moves a note out of the inbox and returns where it is now, from the store folder. Another note of its name stays.
+pub fn to_triaged(call: &Call, ai: &str, file: &str) -> Result<String, String> {
     let (from, folder) = (join(&[ai, INBOX, file]), join(&[ai, INBOX, "triaged"]));
     std::fs::create_dir_all(&folder).map_err(|why| file_error(&why, "mkdir", &folder))?;
-    if local_files::exists(&from) {
-        std::fs::rename(&from, join(&[&folder, file])).map_err(|why| file_error(&why, "rename", &from))?;
-    }
-    Ok(format!("{INBOX}/triaged/{file}"))
+    let name = if local_files::exists(&from) {
+        move_new_as_verb(&call.env, &from, &folder, file, call.now_ms).map_err(|why| file_error(&why, "rename", &from))?
+    } else {
+        file.to_string()
+    };
+    Ok(format!("{INBOX}/triaged/{name}"))
 }
 
 /// The capture a word names: a path, a file name in the inbox, or one without its ending.
@@ -68,14 +71,14 @@ fn capture(task: &Task, word: &str) -> Result<String, String> {
 }
 
 /// Makes a ticket of a capture, or with `--skip` only takes it out of the inbox; the line to print.
-fn triaged(task: &Task, word: &str) -> Result<String, String> {
+fn triaged(task: &mut Task, word: &str) -> Result<String, String> {
     if word.is_empty() {
         return Err("t triage: usage: t triage <inbox-file> [--type <type>] [--title \"<text>\"]".to_string());
     }
     let path = capture(task, word)?;
     let file = jspath::basename(Style::native(), &path);
     if task.flags.is_given("skip") {
-        return Ok(format!("triage: skipped, capture moved to {}", to_triaged(&task.ai(), file)?));
+        return Ok(format!("triage: skipped, capture moved to {}", to_triaged(task.call, &task.ai(), file)?));
     }
     let body = item_file::read(&path)?;
     let (own, text) = cap_text::kind_and_text(&body);
@@ -86,11 +89,17 @@ fn triaged(task: &Task, word: &str) -> Result<String, String> {
     let title = task.flags.text("title").map_or_else(|| cap_text::title(text), str::to_string);
     let wish = Wish { kind, title: trim(&title), description: text, priority: task.flags.text("priority"), ..Wish::default() };
     let (id, path) = write_ticket(task.call, &task.root, &wish)?;
-    Ok(format!("triage: {id} -> {} (capture moved to {})", task.relative(&path), to_triaged(&task.ai(), file)?))
+    let ticket = task.relative(&path);
+    let moved = to_triaged(task.call, &task.ai(), file).map_err(|why| {
+        task.refresh();
+        format!("t triage: the ticket {id} is written ({ticket}), but its capture is still in the inbox ({why}). Do not triage it again; run: t triage {file} --skip")
+    })?;
+    Ok(format!("triage: {id} -> {ticket} (capture moved to {moved})"))
 }
 
 pub fn triage(task: &mut Task) -> Done {
-    let line = triaged(task, task.word(0)).map_err(thrown)?;
+    let word = task.word(0).to_string();
+    let line = triaged(task, &word).map_err(thrown)?;
     task.refresh();
     task.say(line);
     Ok(())
@@ -113,8 +122,15 @@ mod tests {
         assert_eq!(named("2026-01-02"), Ok(vec!["2026-01-02-b.md".to_string()]));
         assert!(named("2026-01-01").is_err_and(|why| why.ends_with("ambiguous: 2026-01-01-1000-a.md, 2026-01-01-1000.md")));
         assert!(named("README").is_err_and(|why| why.starts_with("no inbox note 'README' in ")));
-        assert_eq!(to_triaged(&root.join(".ai").to_string_lossy(), "2026-01-02-b.md"), Ok("inbox/triaged/2026-01-02-b.md".to_string()));
-        assert!(inbox.join("triaged/2026-01-02-b.md").exists() && !inbox.join("2026-01-02-b.md").exists());
+        let env = kit_base::Env::from_pairs([("CLAUDE_KIT_TURN_STATE", root.join("turns").to_string_lossy().as_ref())]);
+        let call = Call::new(Vec::new(), String::new(), env, String::new(), 0);
+        let triaged = || to_triaged(&call, &root.join(".ai").to_string_lossy(), "2026-01-02-b.md");
+        assert_eq!(triaged(), Ok("inbox/triaged/2026-01-02-b.md".to_string()));
+        std::fs::write(inbox.join("2026-01-02-b.md"), "another").unwrap();
+        assert_eq!(triaged(), Ok("inbox/triaged/2026-01-02-b-2.md".to_string()));
+        let text = |name: &str| std::fs::read_to_string(inbox.join("triaged").join(name)).unwrap();
+        assert_eq!((text("2026-01-02-b.md").as_str(), text("2026-01-02-b-2.md").as_str()), ("x", "another"));
+        assert!(!inbox.join("2026-01-02-b.md").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

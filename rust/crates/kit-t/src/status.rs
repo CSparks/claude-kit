@@ -6,7 +6,9 @@ use kit_base::identity::resolve_user;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
 use kit_store::cache::trail::{clip, trail, Ancestor, SELF};
+use kit_store::command::Call;
 use kit_store::js::iso_string;
+use kit_store::store_writes::move_as_verb;
 use kit_store::tickets::frontmatter::{list_field, set_field};
 use kit_store::tickets::lapse_rule::{human_aliases, lapse_note, lapse_verdict, HUMAN_MARK, LAPSE_LABEL};
 use kit_store::tickets::md_body::{append_under_section, stamp};
@@ -95,9 +97,9 @@ fn checked(task: &Task, config: &Config, item: &Item, id: &str, state: &str) -> 
 }
 
 /// Moves the item's file to `folder`.
-fn moved(item: &Item, folder: &str) -> Result<(), String> {
+fn moved(call: &Call, item: &Item, folder: &str) -> Result<(), String> {
     let to = jspath::join(Style::native(), &[folder, &item.file]);
-    fs::create_dir_all(folder).and_then(|()| fs::rename(&item.path, &to)).map_err(|why| format!("{to}: {why}"))
+    fs::create_dir_all(folder).and_then(|()| move_as_verb(&call.env, &item.path, &to, call.now_ms)).map_err(|why| format!("{to}: {why}"))
 }
 
 /// The lines on where an item came from, and whether it came from anything.
@@ -223,9 +225,9 @@ pub fn set(task: &Task, id: &str, state: &str) -> Result<Set, String> {
     for line in lines {
         item.rest = append_under_section(&item.rest, "History", &format!("- [{at}] {line}"));
     }
-    item.save()?;
+    item.save(task.call)?;
     if let Some(folder) = destination {
-        moved(&item, &folder)?;
+        moved(task.call, &item, &folder)?;
     }
     Ok(Set { from, kind, is_archived, is_fix_unnamed })
 }

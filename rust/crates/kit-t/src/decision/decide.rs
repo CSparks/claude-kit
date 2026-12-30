@@ -6,15 +6,16 @@
 
 use kit_base::identity::resolve_user;
 use kit_base::jspath::{self, Style};
+use kit_store::command::file_error;
 use kit_store::t_session::decision_note::{note_decision, DECIDED};
-use kit_store::tickets::frontmatter::{field, split_frontmatter};
+use kit_store::tickets::frontmatter::{field, scalar, split_frontmatter};
 
 use super::labels::label_paragraphs;
 use super::mirror::mirror;
 use super::quotes::{attribution_problem, rejected_answer_problem};
 use super::related::{listed, related, restated, restated_refusal, same_refusal};
 use super::support::{marked, marked_decision, marked_title, title_problem, told, DECISION};
-use super::{amends, body_of, folder, is_date, is_named, names, sign, today, STORE};
+use super::{amends, body_of, cut, folder, is_date, is_named, names, sign, today, STORE};
 use crate::item_file::write;
 use crate::pattern::pattern;
 use crate::reserve::Ids;
@@ -149,6 +150,7 @@ fn record(task: &mut Task, text: &str, draft: &Draft) -> Result<Recorded, String
     let notes = inbox::notes(&root, &task.flags.list("from"))?;
 
     let (folder, ai) = (folder(&root), task.ai());
+    std::fs::create_dir_all(&folder).map_err(|why| file_error(&why, "mkdir", &folder))?;
     let ids = Ids::of(task.call, &ai, &root, STORE);
     let id = if draft.id.is_empty() { ids.next()? } else { claim(&ids, &folder, &draft.id).map_err(own)? };
     let path = jspath::join(Style::native(), &[&folder, &file_name(&id, &draft.title)]);
@@ -162,17 +164,22 @@ fn record(task: &mut Task, text: &str, draft: &Draft) -> Result<Recorded, String
     let date = if draft.date.is_empty() { today(now) } else { draft.date.clone() };
     let mut head = format!(
         "id: {id}\ntitle: {}\nsummary: {}\ndate: {date}\nsupersedes: {}\nsource: {}\nimplemented_by: {}\nno_work: {}",
-        title.text, summary.text, links.supersedes, draft.source, links.implemented_by, links.no_work
+        scalar(&title.text), scalar(&summary.text), links.supersedes, scalar(&draft.source), links.implemented_by, scalar(&links.no_work)
     );
     for (key, value) in [("amends", links.amends), ("signs", amends::joined(&signed.join(" "), ""))].into_iter().filter(|(_, value)| !value.is_empty()) {
         head.push_str(&format!("\n{key}: {value}"));
     }
     let checked = if apart.is_empty() { String::new() } else { format!("\n\n**Checked, not duplicates:** {}", apart.join(", ")) };
-    write(&path, &format!("---\n{head}\n---\n\n{}{checked}\n", decision.text))?;
+    write(task.call, &path, &format!("---\n{head}\n---\n\n{}{checked}\n", decision.text))?;
 
-    sign::mark(&root, &id, &signed, now)?;
+    // The decision is recorded from here on: what fails after it is told and stops nothing.
+    if let Err(why) = sign::mark(task.call, &root, &id, &signed) {
+        task.warn(format!("t decide: {id} is recorded, but not every ticket it signs is marked ({why}). Run: t sign {id} {}", signed.join(" ")));
+    }
     for note in &notes {
-        inbox::to_triaged(&ai, note)?;
+        if let Err(why) = inbox::to_triaged(task.call, &ai, note) {
+            task.warn(format!("t decide: {id} is recorded, but the note {note} is still in the inbox ({why}). Run: t triage {note} --skip"));
+        }
     }
     let unsigned = if signed.is_empty() { sign::unsigned(&root, &format!("{} {} {}", draft.title, draft.summary, draft.body)) } else { Vec::new() };
     let mirrored = mirror(task, &path);
@@ -184,8 +191,12 @@ pub fn decide(task: &mut Task) -> Done {
     let Some(text) = task.file_text()? else { return Err(Stop::misused(usage::DECIDE)) };
     let user = resolve_user(&task.call.env, task.registry.user.as_str());
     let draft = draft(&text, &user).map_err(|why| thrown(own(why)))?;
+    cut("t decide", &text).into_iter().for_each(|line| task.warn(line));
     task.level();
-    let found = related(task, &draft.title);
+    let found = related(task, &draft.title).unwrap_or_else(|why| {
+        task.warn(format!("t decide: not checked whether an earlier decision has a title like this one: {why}"));
+        Vec::new()
+    });
     for line in listed(&found) {
         task.say(line);
     }

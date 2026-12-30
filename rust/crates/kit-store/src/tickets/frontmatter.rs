@@ -1,5 +1,6 @@
 //! The comment-aware, CRLF-tolerant frontmatter parser (scripts/frontmatter.mjs). A leading byte-order mark is allowed.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use kit_base::jstext;
@@ -62,9 +63,28 @@ fn unquote(text: &str) -> &str {
     text.strip_suffix(['"', '\'']).unwrap_or(text)
 }
 
-fn raw_value<'a>(fm: &'a str, key: &str) -> Option<&'a str> {
+/// What stands behind `key:`, a comment included.
+fn whole_value<'a>(fm: &'a str, key: &str) -> Option<&'a str> {
     let value = lines_with_offsets(fm).find_map(|(_, line)| line.strip_prefix(key)?.strip_prefix(':'))?;
-    Some(jstext::trim(strip_comment(value.trim_start_matches([' ', '\t']))))
+    Some(value.trim_start_matches([' ', '\t']))
+}
+
+fn raw_value<'a>(fm: &'a str, key: &str) -> Option<&'a str> {
+    Some(jstext::trim(strip_comment(whole_value(fm, key)?)))
+}
+
+/// The end of a scalar that [`field`] leaves out as a comment, `None` when it leaves nothing out.
+pub fn comment_of<'a>(fm: &'a str, key: &str) -> Option<&'a str> {
+    let value = whole_value(fm, key)?;
+    Some(jstext::trim(&value[strip_comment(value).len()..])).filter(|cut| !cut.is_empty())
+}
+
+/// `text` as the value of a key: in quotes when [`field`] would take its end for a comment.
+pub fn scalar(text: &str) -> Cow<'_, str> {
+    if strip_comment(text).len() == text.len() {
+        return Cow::Borrowed(text);
+    }
+    ['"', '\''].into_iter().find(|quote| !text.contains(*quote)).map_or(Cow::Borrowed(text), |quote| Cow::Owned(format!("{quote}{text}{quote}")))
 }
 
 /// A frontmatter scalar, comment-stripped, trimmed and unquoted; "" when absent.

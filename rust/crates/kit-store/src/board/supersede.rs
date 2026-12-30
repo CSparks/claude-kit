@@ -4,10 +4,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 
-use kit_base::{jstext, whole_write, Env};
+use kit_base::{jstext, Env};
 
 use super::heads::heads;
-use super::text_error;
+use super::{text_error, write};
 use crate::cache::similar::similar;
 use crate::js::pattern;
 use crate::tickets::frontmatter::{field, set_field, split_frontmatter};
@@ -37,10 +37,10 @@ fn title_key(title: &str) -> String {
     jstext::trim(&words).to_string()
 }
 
-fn write_block(path: &str, change: impl FnOnce(&str) -> String) -> Result<(), String> {
+fn write_block(env: &Env, path: &str, change: impl FnOnce(&str) -> String) -> Result<(), String> {
     let text = String::from_utf8_lossy(&fs::read(path).map_err(text_error(path))?).into_owned();
     let Some(parts) = split_frontmatter(&text) else { return Ok(()) };
-    whole_write::write(path, format!("{}{}{}{}", parts.open, change(parts.fm), parts.close, parts.rest)).map_err(text_error(path))
+    write(env, path, &format!("{}{}{}{}", parts.open, change(parts.fm), parts.close, parts.rest))
 }
 
 /// Of the tickets with one identical title the lowest id retires one other, when the database's own search finds that one
@@ -73,14 +73,14 @@ pub fn link_identical_titles(env: &Env, cache: &str, folder: &str) -> Result<Vec
         let Ok(found) = similar(env, "tickets", &[], &field(&survivor.fm, "title")) else { continue };
         let found: HashSet<String> = found.into_iter().map(|hit| hit.id).collect();
         let Some(loser) = members[1..].iter().find(|member| found.contains(&member.id)) else { continue };
-        write_block(&survivor.path, |fm| set_field(fm, "supersedes", &loser.id))?;
+        write_block(env, &survivor.path, |fm| set_field(fm, "supersedes", &loser.id))?;
         changed.push(format!("auto-dedup: {} supersedes {} (auto-dedup: identical title \"{title}\", detector-confirmed)", survivor.id, loser.id));
     }
     Ok(changed)
 }
 
 /// Writes the missing half of every supersede link between two active tickets and retires the older one.
-pub fn make_consistent(cache: &str, folder: &str) -> Result<Vec<String>, String> {
+pub fn make_consistent(env: &Env, cache: &str, folder: &str) -> Result<Vec<String>, String> {
     let mut tickets: Vec<Active> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
     for ticket in active(cache, folder) {
@@ -121,7 +121,7 @@ pub fn make_consistent(cache: &str, folder: &str) -> Result<Vec<String>, String>
         }
     }
     for (ticket, _) in tickets.iter().zip(&before).filter(|(ticket, before)| ticket.fm != **before) {
-        write_block(&ticket.path, |_| ticket.fm.clone())?;
+        write_block(env, &ticket.path, |_| ticket.fm.clone())?;
     }
     Ok(changed)
 }

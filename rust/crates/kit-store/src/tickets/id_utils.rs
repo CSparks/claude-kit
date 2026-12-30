@@ -86,7 +86,8 @@ pub(super) fn item_file(name: &str) -> bool {
     name.len() > ".md".len() && name.ends_with(".md") && !SKIP.contains(&name)
 }
 
-pub(super) fn subdirs(store: &str) -> Vec<String> {
+/// The folders of the `.ai` folder that hold the items of `store`.
+pub fn subdirs(store: &str) -> Vec<String> {
     let mut out = vec![store.to_string()];
     if store == "tickets" {
         out.push(format!("{store}/archive"));

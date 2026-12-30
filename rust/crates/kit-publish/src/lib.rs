@@ -10,7 +10,8 @@
 //! The first two refuse outside `npm run publish:runtime` and `npm run publish:back`. The working tree is never published.
 //! `current` moves last, and only when the run they belong to was not asked to end before (`run_end` of kit-broker). Their
 //! last line says where `current` then leads: `LIVE` when that is what was asked for, else `NOT LIVE`.
-//! `rust/faulty-copies.json` of the checkout names the copies `--back` refuses.
+//! `rust/faulty-copies.json` of the checkout names the copies `--back` refuses. `--back` works without `--repo` too, by the
+//! lists of the copy `current` leads to and of the one it would go to, and says so.
 //!
 //! The runtime folder holds one sealed copy per `<sha>` (the tree of the commit, its programs in `bin/` and the sizes of
 //! those in `program-sizes.json`), the link `current`, `previous` (the sha `current` left, for the moment of a move with the

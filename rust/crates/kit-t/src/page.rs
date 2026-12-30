@@ -65,8 +65,8 @@ fn in_turn<T>(root: &str, act: impl FnOnce() -> T) -> T {
     act()
 }
 
-pub fn comment(root: &str, id: &str, said: &Said, now_ms: i64) -> Result<Added, String> {
-    in_turn(root, || comments::post(root, id, &said.author, &said.text, now_ms))
+pub fn comment(call: &Call, root: &str, id: &str, said: &Said) -> Result<Added, String> {
+    in_turn(root, || comments::post(call, root, id, &said.author, &said.text))
 }
 
 /// Moves a ticket. `judge` sees it first and gives the comment that goes before the move; its refusal, like every refusal
@@ -87,7 +87,7 @@ pub fn move_ticket<E: From<String>>(
         let said = judge(&Standing { text: item.text(), status: item.field("status"), uat, flow: config.flow })?;
         status::check(&task, id, state)?;
         if let Some(Said { author, text }) = said {
-            comments::post(root, id, &author, &text, call.now_ms)?;
+            comments::post(call, root, id, &author, &text)?;
         }
         let done = status::set(&task, id, state)?;
         let warnings = done.fix_warning(id).into_iter().collect();
@@ -96,21 +96,21 @@ pub fn move_ticket<E: From<String>>(
 }
 
 /// Checks or unchecks the criterion at `at`, from 0; its text.
-pub fn set_criterion(root: &str, id: &str, at: usize, checked: bool, note: Option<&str>, now_ms: i64) -> Result<String, String> {
-    changed(root, id, |body| criteria::set(body, &at.saturating_add(1).to_string(), checked, note, id, now_ms))
+pub fn set_criterion(call: &Call, root: &str, id: &str, at: usize, checked: bool, note: Option<&str>) -> Result<String, String> {
+    changed(call, root, id, |body| criteria::set(body, &at.saturating_add(1).to_string(), checked, note, id, call.now_ms))
 }
 
 /// Adds a criterion; its text as it stands in the ticket.
-pub fn add_criterion(root: &str, id: &str, text: &str, now_ms: i64) -> Result<String, String> {
-    changed(root, id, |body| criteria::add(body, text, id, now_ms))
+pub fn add_criterion(call: &Call, root: &str, id: &str, text: &str) -> Result<String, String> {
+    changed(call, root, id, |body| criteria::add(body, text, id, call.now_ms))
 }
 
-fn changed(root: &str, id: &str, change: impl FnOnce(&str) -> Result<criteria::Changed, String>) -> Result<String, String> {
+fn changed(call: &Call, root: &str, id: &str, change: impl FnOnce(&str) -> Result<criteria::Changed, String>) -> Result<String, String> {
     in_turn(root, || {
         let mut item = find_with_front(root, id)?;
         let done = change(&item.rest)?;
         item.rest = done.body;
-        item.save().map(|()| done.criterion)
+        item.save(call).map(|()| done.criterion)
     })
 }
 
@@ -120,6 +120,6 @@ pub fn new_ticket(call: &Call, root: &str, kind: &str, title: &str, priority: Op
 }
 
 /// Notes that `agent` read a comment, `<id>#<number>`: the reference, and whether that was noted before.
-pub fn acknowledge(root: &str, reference: &str, agent: &str, now_ms: i64) -> Result<(String, bool), String> {
-    in_turn(root, || comments::read_by(root, reference, agent, now_ms))
+pub fn acknowledge(call: &Call, root: &str, reference: &str, agent: &str) -> Result<(String, bool), String> {
+    in_turn(root, || comments::read_by(call, root, reference, agent))
 }

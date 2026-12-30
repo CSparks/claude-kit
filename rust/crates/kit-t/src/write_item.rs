@@ -5,8 +5,9 @@ use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
-use kit_store::command::file_error;
+use kit_store::command::{file_error, Call};
 use kit_store::js::iso_string;
+use kit_store::tickets::frontmatter::scalar;
 use kit_store::tickets::id_utils::{file_for_id, id_exists};
 
 use crate::cap_text;
@@ -79,7 +80,7 @@ fn plain(new: &New, label: &str, links: &str, now: &str) -> String {
 }
 
 /// Writes the item and returns its path in the store folder. An id some file already has is refused.
-pub fn write_new(ai: &str, new: &New, now_ms: i64) -> Result<String, String> {
+pub fn write_new(call: &Call, ai: &str, new: &New) -> Result<String, String> {
     let folder = jspath::join(Style::native(), &[ai, new.store]);
     fs::create_dir_all(&folder).map_err(|why| file_error(&why, "mkdir", &folder))?;
     let io = |why: std::io::Error| why.to_string();
@@ -90,14 +91,14 @@ pub fn write_new(ai: &str, new: &New, now_ms: i64) -> Result<String, String> {
             new.id
         ));
     }
-    let (now, links, label) = (iso_string(now_ms), format!("[{}]", new.links.join(", ")), cap_text::title(new.title));
+    let (now, links, label) = (iso_string(call.now_ms),format!("[{}]", new.links.join(", ")), cap_text::title(new.title));
     let template = jspath::join(Style::native(), &[&folder, "_TEMPLATE.md"]);
     let text = if Path::new(&template).exists() {
-        filled(&read(&template)?, new, &label, &links, &now)
+        filled(&read(&template)?, new, &scalar(&label), &links, &now)
     } else {
-        plain(new, &label, &links, &now)
+        plain(new, &scalar(&label), &links, &now)
     };
     let rel = format!("{}/{}-{}.md", new.store, new.id, cap_text::slug(&label, "item"));
-    write(&jspath::join(Style::native(), &[ai, &rel]), &text)?;
+    write(call, &jspath::join(Style::native(), &[ai, &rel]), &text)?;
     Ok(rel)
 }

@@ -3,7 +3,9 @@
 
 use std::fs;
 
-use kit_base::whole_write;
+use kit_base::Env;
+
+use crate::store_writes::write_as_verb;
 
 /// Entries move once they start past this many lines.
 const KEEP_LINES: usize = 60;
@@ -42,18 +44,18 @@ fn split(text: &str) -> Option<(String, String)> {
 
 /// Moves the old entries of the anchor at `path` to the archive in `dir`. The archive is written first, so a failure
 /// between the two writes leaves an entry in both and loses none.
-pub(super) fn roll(dir: &str, path: &str) -> std::io::Result<()> {
+pub(super) fn roll(env: &Env, dir: &str, path: &str, now_ms: i64) -> std::io::Result<()> {
     let text = String::from_utf8_lossy(&fs::read(path)?).into_owned();
     let Some((kept, moved)) = split(&text) else { return Ok(()) };
-    let archive = std::path::Path::new(dir).join(ARCHIVE);
+    let archive = super::join(&[dir, ARCHIVE]);
     let before = match fs::read(&archive) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
     };
     let older = before.strip_prefix(TITLE).unwrap_or(&before);
-    whole_write::write(&archive, format!("{TITLE}{moved}{older}"))?;
-    whole_write::write(path, kept)
+    write_as_verb(env, &archive, &format!("{TITLE}{moved}{older}"), now_ms)?;
+    write_as_verb(env, path, &kept, now_ms)
 }
 
 #[cfg(test)]

@@ -84,13 +84,13 @@ fn uat(task: &mut Task) -> Done {
     }
     // From a submodule too, the record goes to the project whose work is counted.
     let target = if task.flags.text("root").is_some() { task.root.clone() } else { uat_root(&task.root, &task.call.env) };
-    let at = iso_string(task.call.now_ms);
+    let (env, now) = (&task.call.env, task.call.now_ms);
     match elsewhere {
-        Some(words) => record_elsewhere(&target, &words, &at),
-        None => record_handoff(&target, &run.unwrap_or_default(), &what.unwrap_or_default(), &at),
+        Some(words) => record_elsewhere(env, &target, &words, now),
+        None => record_handoff(env, &target, &run.unwrap_or_default(), &what.unwrap_or_default(), now),
     }
     .map_err(Stop::failed)?;
-    task.say(format!("uat: handoff recorded {at} -> {}", uat_log(&target)));
+    task.say(format!("uat: handoff recorded {} -> {}", iso_string(now), uat_log(&target)));
     Ok(())
 }
 
@@ -103,7 +103,7 @@ fn tick(task: &mut Task, verb: &str) -> Done {
     let mut item = find_with_front(&task.root, &id).map_err(thrown)?;
     let done = criteria::set(&item.rest, &selector, checked, task.flags.text("note"), &id, task.call.now_ms).map_err(thrown)?;
     item.rest = done.body;
-    item.save().map_err(thrown)?;
+    item.save(task.call).map_err(thrown)?;
     task.refresh();
     task.say(format!("{verb}: {id} {} {}", if checked { '✓' } else { '↺' }, done.criterion));
     Ok(())
@@ -117,7 +117,7 @@ fn criterion(task: &mut Task) -> Done {
     let mut item = find_with_front(&task.root, &id).map_err(thrown)?;
     let done = criteria::add(&item.rest, &text, &id, task.call.now_ms).map_err(thrown)?;
     item.rest = done.body;
-    item.save().map_err(thrown)?;
+    item.save(task.call).map_err(thrown)?;
     task.refresh();
     task.say(format!("criterion: {id} + {}", done.criterion));
     Ok(())
@@ -141,7 +141,7 @@ fn comment(task: &mut Task) -> Done {
     if author.is_empty() {
         return Err(thrown("t comment: --author <who> is required"));
     }
-    let added = comments::post(&task.root, &id, &author, &text, task.call.now_ms).map_err(thrown)?;
+    let added = comments::post(task.call, &task.root, &id, &author, &text).map_err(thrown)?;
     task.refresh();
     let called: Vec<String> = added.mentions.iter().map(|name| format!("@{name}")).collect();
     let called = if called.is_empty() { String::new() } else { format!(" — mentions {}", called.join(" ")) };
@@ -158,7 +158,7 @@ fn ack(task: &mut Task) -> Done {
     if agent.is_empty() {
         return Err(thrown("t ack: --agent <name> is required"));
     }
-    let (reference, already) = comments::read_by(&task.root, &reference, &agent, task.call.now_ms).map_err(thrown)?;
+    let (reference, already) = comments::read_by(task.call, &task.root, &reference, &agent).map_err(thrown)?;
     task.say(format!("ack: {reference} by {agent}{}", if already { " (already acked)" } else { "" }));
     Ok(())
 }

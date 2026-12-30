@@ -1,4 +1,5 @@
-//! The published copies nobody may go back to: `rust/faulty-copies.json` of the checkout, each sha with what is wrong with it.
+//! The published copies nobody may go back to: `rust/faulty-copies.json`, each sha with what is wrong with it. The
+//! checkout holds the list, and each published copy the one of its commit.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -8,11 +9,15 @@ use crate::places::join;
 
 const LIST: [&str; 2] = ["rust", "faulty-copies.json"];
 
-/// What is wrong with the copy `sha`, as the checkout `repo` says. A list that cannot be read is an error: nobody can say
-/// then that the copy is sound.
-pub fn fault_of(repo: &str, sha: &str) -> Result<Option<String>, String> {
-    let file = join(&[repo, LIST[0], LIST[1]]);
-    let text = match fs::read_to_string(&file) {
+/// The list of the checkout or published copy at `root`.
+pub fn list_of(root: &str) -> String {
+    join(&[root, LIST[0], LIST[1]])
+}
+
+/// What is wrong with the copy `sha`, as the list `file` says; one that is not there says nothing. A list that cannot be read
+/// is an error: nobody can say then that the copy is sound.
+pub fn fault_of(file: &str, sha: &str) -> Result<Option<String>, String> {
+    let text = match fs::read_to_string(file) {
         Err(why) if why.kind() == ErrorKind::NotFound => return Ok(None),
         read => read.map_err(|why| format!("{file} cannot be read: {why}"))?,
     };

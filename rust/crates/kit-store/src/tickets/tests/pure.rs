@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 use serde_json::json;
 
 use crate::tickets::check_fault::with_context;
-use crate::tickets::frontmatter::{field, list_field, strip_comment};
+use crate::tickets::frontmatter::{comment_of, field, list_field, scalar, strip_comment};
 use crate::tickets::id_utils::{compare_ids, format_item_id, id_from_filename};
 use crate::tickets::js_text::{date_parse, iso_string};
 use crate::tickets::md_body::stamp;
@@ -22,6 +22,16 @@ fn a_comment_only_value_reads_empty() {
     assert_eq!(strip_comment("\"a # b\""), "\"a # b\"");
     assert_eq!(strip_comment("value # comment"), "value ");
     assert_eq!(field("title: hello\r\nstatus: todo\r", "status"), "todo");
+}
+
+#[test]
+fn a_value_that_would_be_cut_is_quoted_and_a_cut_one_is_named() {
+    for title in ["Road #3 first", "a \"b\" #3", "C# and a#b", "plain"] {
+        assert_eq!(field(&format!("title: {}", scalar(title)), "title"), title);
+    }
+    assert!(scalar("Road #3") == "\"Road #3\"" && scalar("C# a#b") == "C# a#b");
+    assert_eq!(comment_of("title: Road #3 first\r\nx: 1", "title"), Some("#3 first"));
+    assert_eq!((comment_of("title: \"Road #3\"", "title"), comment_of("x: 1", "title")), (None, None));
 }
 
 #[test]

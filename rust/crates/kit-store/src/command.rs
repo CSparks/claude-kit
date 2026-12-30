@@ -77,9 +77,10 @@ impl Call {
         jspath::resolve(Style::native(), &self.cwd, &[path])
     }
 
-    /// The text of a file the command line names.
+    /// The text of a file the command line names. One that is not UTF-8 is refused: its letters would be lost unseen.
     pub fn text(&self, path: &str) -> Result<String, String> {
         let full = self.resolve(path);
-        kit_base::local_files::read(&full).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).map_err(|why| file_error(&why, "open", &full))
+        let bytes = kit_base::local_files::read(&full).map_err(|why| file_error(&why, "open", &full))?;
+        String::from_utf8(bytes).map_err(|_| format!("the file is not UTF-8 text, save it as UTF-8 first: {full}"))
     }
 }

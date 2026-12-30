@@ -65,9 +65,9 @@ pub fn mirror(task: &Task, path: &str) -> Result<Option<String>, String> {
         links: std::slice::from_ref(&id),
         text: &body,
     };
-    let file = jspath::join(Style::native(), &[&ai, &write_new(&ai, &new, task.call.now_ms)?]);
-    write(&file, &with_field(&with_field(&read(&file)?, "status", "todo"), "labels", "[framework-decision]"))?;
-    write(path, &text.replacen('\n', &format!("\npromoted: {ticket}\n"), 1))?;
+    let file = jspath::join(Style::native(), &[&ai, &write_new(task.call, &ai, &new)?]);
+    write(task.call, &file,&with_field(&with_field(&read(&file)?, "status", "todo"), "labels", "[framework-decision]"))?;
+    write(task.call, path, &text.replacen('\n', &format!("\npromoted: {ticket}\n"), 1))?;
     Ok(Some(ticket))
 }
 

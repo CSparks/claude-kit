@@ -12,6 +12,7 @@ mod support;
 mod words;
 
 use kit_base::jspath::{self, Style};
+use kit_store::tickets::frontmatter::{comment_of, frontmatter_block};
 
 pub use decide::decide;
 pub use quotes::rejected_answer_problem;
@@ -46,6 +47,16 @@ fn is_date(text: &str) -> bool {
 fn body_of(text: &str) -> &str {
     let text = text.strip_prefix("\r\n").or_else(|| text.strip_prefix('\n')).unwrap_or(text);
     text.trim_end_matches(kit_base::jstext::is_space)
+}
+
+/// A line for each value of a draft whose end is taken for a comment and left out.
+fn cut(verb: &str, draft: &str) -> Vec<String> {
+    let front = frontmatter_block(draft);
+    let line = |key: &str| {
+        let cut = comment_of(front, key)?;
+        Some(format!("{verb}: the {key} ends before \"{cut}\", for a # after a space starts a comment. To keep it, write the {key} in quotes ({key}: \"…\")."))
+    };
+    ["title", "summary", "source", "no_work"].into_iter().filter_map(line).collect()
 }
 
 fn today(now_ms: i64) -> String {

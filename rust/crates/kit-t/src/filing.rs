@@ -1,15 +1,13 @@
 //! A fault or a missing part of the kit as a ticket of the kit's own store (scripts/kit-bug.mjs, scripts/asked-again.mjs).
 //! One ticket is open for each shape; the same shape again is a line on it.
 
-use std::fs;
-use std::io::Write;
-
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::trim;
 use kit_base::stat_cache::{cache_dir, path_key, stat_cached, stat_markdown_files};
 use kit_store::command::Call;
 use kit_store::questions::js::{collapse_space, utf16_prefix};
+use kit_store::store_writes::append_as_verb;
 use kit_store::tickets::check_fault::is_storeless_test;
 use kit_store::tickets::frontmatter::{field, set_field, split_frontmatter};
 use kit_store::tickets::kit_bugs::kit_store_root;
@@ -71,7 +69,7 @@ fn set_after(front: &str, key: &str, value: &str, after: &str) -> String {
 }
 
 /// One more ask for a ticket: it is counted, and the priority goes up a step.
-fn ask_again(path: &str, reference: &str, priorities: &[String], now_ms: i64) -> Result<(), String> {
+fn ask_again(call: &Call, path: &str, reference: &str, priorities: &[String]) -> Result<(), String> {
     let text = read(path)?;
     let parts = split_frontmatter(&text).ok_or_else(|| format!("asked-again: no frontmatter in {path}"))?;
     let asked = field(parts.fm, "asked").parse::<u64>().ok().filter(|asked| *asked > 0).unwrap_or(1) + 1;
@@ -81,9 +79,9 @@ fn ask_again(path: &str, reference: &str, priorities: &[String], now_ms: i64) ->
     if let Some(to) = higher {
         front = set_after(&front, "priority", to, "status");
     }
-    let at = stamp(now_ms);
+    let at = stamp(call.now_ms);
     let body = append_under_section(parts.rest, "History", &format!("- [{at}] (asked again) {} — {reference}", &at[..DAY_LETTERS]));
-    write(path, &format!("{}{front}{}{body}", parts.open, parts.close))
+    write(call, path,&format!("{}{front}{}{body}", parts.open, parts.close))
 }
 
 fn seen_again(call: &Call, root: &str, path: &str, filing: &Filing, place: &str) -> Result<Filed, String> {
@@ -92,11 +90,11 @@ fn seen_again(call: &Call, root: &str, path: &str, filing: &Filing, place: &str)
     let said = format!("seen again{place}: {quoted}");
     if !text.contains(&said) {
         let line = format!("- [{}] (comment) {said}\n", stamp(call.now_ms));
-        fs::OpenOptions::new().append(true).open(path).and_then(|mut file| file.write_all(line.as_bytes())).map_err(|why| why.to_string())?;
+        append_as_verb(&call.env, path, &line, call.now_ms).map_err(|why| why.to_string())?;
     }
     if filing.is_asked {
         let priorities = config::read(&jspath::join(Style::native(), &[root, ".ai"])).priorities;
-        ask_again(path, filing.shape, &priorities, call.now_ms)?;
+        ask_again(call, path, filing.shape, &priorities)?;
     }
     let id = pattern!(r"(?m)^id:\s*(\S+)").captures(&text).map_or_else(String::new, |found| found[1].to_string());
     Ok(Filed { id, is_new: false })
@@ -112,7 +110,7 @@ fn new_ticket(call: &Call, root: &str, filing: &Filing, place: &str) -> Result<F
     let (kind, label) = if filing.kind == FEATURE { (FEATURE, "kit-feature") } else { ("bug", "kit-bug") };
     let (id, path) = write_ticket(call, root, &Wish { kind, title: &title, description: &description, ..Wish::default() })?;
     let text = pattern!(r"(?m)^labels: \[\]$").replace(&read(&path)?, regex::NoExpand(&format!("labels: [{label}]"))).into_owned();
-    write(&path, &text).map(|()| Filed { id, is_new: true })
+    write(call, &path, &text).map(|()| Filed { id, is_new: true })
 }
 
 /// Files it, or notes it on the open ticket of its shape. `Ok(None)`: this run files nothing, or there is no kit store.
@@ -133,13 +131,16 @@ mod tests {
     #[test]
     fn a_ticket_asked_for_again_is_counted_and_goes_up_a_step() {
         let path = std::env::temp_dir().join(format!("kit-t-asked-{}.md", std::process::id())).to_string_lossy().into_owned();
-        write(&path, "---\nid: ZZ-T001\nstatus: todo\npriority: medium\nlabels: []\n---\n\n## History\n- one\n").unwrap();
+        let env = kit_base::Env::from_pairs([("CLAUDE_KIT_TURN_STATE", format!("{path}-turns").as_str())]);
+        let call = Call::new(Vec::new(), String::new(), env, String::new(), 0);
+        write(&call, &path, "---\nid: ZZ-T001\nstatus: todo\npriority: medium\nlabels: []\n---\n\n## History\n- one\n").unwrap();
         let priorities = ["critical", "high", "medium"].map(str::to_string);
         for _ in 0..3 {
-            ask_again(&path, "cap:bug:x", &priorities, 0).unwrap();
+            ask_again(&call, &path, "cap:bug:x", &priorities).unwrap();
         }
         let text = read(&path).unwrap();
-        fs::remove_file(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir_all(format!("{path}-turns")).unwrap();
         assert!(text.starts_with("---\nid: ZZ-T001\nstatus: todo\npriority: critical\nasked: 4\nlabels: []\n---\n"), "{text}");
         assert_eq!(text.matches("(asked again)").count(), 3);
     }

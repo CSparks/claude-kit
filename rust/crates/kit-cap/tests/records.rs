@@ -25,4 +25,23 @@ fn a_capture_is_on_record_as_a_verbs_own_write() {
     let file = inbox.next().expect("the capture").path().to_string_lossy().into_owned();
     assert!(inbox.next().is_none());
     assert!(verbs_left(&TurnStore::of(&env), &file, None, stamp_of(&file), now));
+
+    // Two of one minute that begin alike are two files, and the second is told by its own name.
+    let first = "the gate of the northern yard squeaks whenever the wind";
+    let told = |end: &str| {
+        let answer = kit_cap::run(&Call::new(vec![format!("{first} {end}")], dir.path("repo"), env.clone(), KIT.to_string(), now)).expect("an answer");
+        assert_eq!(answer.code, 0, "{answer:?}");
+        answer.stdout
+    };
+    let said = [told("turns"), told("dies")];
+    let mut kept: Vec<(String, String)> = std::fs::read_dir(dir.path("repo/.ai/inbox"))
+        .expect("the inbox")
+        .flatten()
+        .map(|entry| (entry.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(entry.path()).expect("a capture")))
+        .filter(|(_, text)| text.contains(first))
+        .collect();
+    kept.sort_by_key(|(name, _)| name.len());
+    let [(one, turns), (two, dies)] = &kept[..] else { panic!("{kept:?}") };
+    assert!(turns.contains("wind turns") && dies.contains("wind dies") && two.ends_with("-2.md"), "{kept:?}");
+    assert!(said[0].contains(one) && said[1].contains(two), "{said:?}");
 }

@@ -99,7 +99,7 @@ pub fn reopen(call: &Call, registry: &Registry, root: &str, all: &[Ticket], text
     let mut task = Task::inner(call, registry.clone(), root, flags);
     let mut lines = Vec::new();
     for id in ids {
-        let done = status::set(&task, &id, "todo").and_then(|_| comments::post(root, &id, &author, text, call.now_ms));
+        let done = status::set(&task, &id, "todo").and_then(|_| comments::post(call, root, &id, &author, text));
         if let Err(why) = done {
             return (Vec::new(), format!("reopen-on-collision failed, no lapsed ticket was confirmed reopened: {why}\n"));
         }

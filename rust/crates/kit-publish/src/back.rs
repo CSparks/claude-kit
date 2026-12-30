@@ -4,7 +4,7 @@ use kit_base::jspath::realpath;
 use kit_base::published_link::{current_sha, point_at};
 
 use crate::export::persist;
-use crate::faulty::fault_of;
+use crate::faulty::{fault_of, list_of};
 use crate::places::{current, exists, join, previous, record_previous};
 use crate::seal::UNCHANGED;
 
@@ -33,15 +33,24 @@ pub fn lead_to(runtime: &str, sha: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The copy `current` left last, when it can be gone back to; the checkout `repo` says which ones are faulty.
-pub fn way_back(runtime: &str, repo: &str) -> Result<String, String> {
+/// The lists of faulty copies a step back goes by: the checkout's when one is named, else those of the copy `current` leads to
+/// and of the one it would go to.
+pub fn lists(runtime: &str, repo: Option<&str>) -> Vec<String> {
+    let copies = || [current(runtime), join(&[runtime, &previous(runtime)])].map(|copy| list_of(&copy)).into_iter().filter(|list| exists(list)).collect();
+    repo.map_or_else(copies, |repo| vec![list_of(repo)])
+}
+
+/// The copy `current` left last, when it can be gone back to and none of `lists` marks it as faulty.
+pub fn way_back(runtime: &str, lists: &[String]) -> Result<String, String> {
     let sha = previous(runtime);
     if sha.is_empty() || !exists(&join(&[runtime, &sha])) {
         let named = if sha.is_empty() { "none recorded" } else { &sha };
         return Err(format!("no earlier published copy to go back to ({named}); `current` is unchanged"));
     }
-    match fault_of(repo, &sha)? {
-        Some(fault) => Err(format!("{sha}, the copy `current` left, is marked as faulty: {fault}; `current` is unchanged. Publish a good commit instead")),
-        None => Ok(sha),
+    for list in lists {
+        if let Some(fault) = fault_of(list, &sha)? {
+            return Err(format!("{sha}, the copy `current` left, is marked as faulty: {fault}; `current` is unchanged. Publish a good commit instead"));
+        }
     }
+    Ok(sha)
 }

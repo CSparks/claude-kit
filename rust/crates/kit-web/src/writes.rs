@@ -17,7 +17,7 @@ use crate::projects::Project;
 use crate::reply::{Fault, Reply};
 use crate::request::{text, Request};
 use crate::title::pattern;
-use crate::{now_ms, Web};
+use crate::Web;
 
 const NAME_UNITS: usize = 48;
 
@@ -37,7 +37,7 @@ fn needed(asked: &Request, name: &str) -> Result<String, Fault> {
 pub fn comment(web: &Web, project: &Project, id: &str, asked: &Request) -> Result<Reply, Fault> {
     let root = project.writable()?;
     let said = Said { author: asked.word("author").unwrap_or_else(|| web.viewer()), text: needed(asked, "text")? };
-    let added = page::comment(root, id, &said, now_ms())?;
+    let added = page::comment(&web.call(&web.env()), root, id, &said)?;
     after_write(web, root, &format!("comment {id}"));
     Ok(Reply::made(json!({ "id": id, "ref": format!("{id}#{}", added.number), "ordinal": added.number, "mentions": added.mentions, "spilled": added.is_long })))
 }
@@ -46,14 +46,14 @@ pub fn comment(web: &Web, project: &Project, id: &str, asked: &Request) -> Resul
 pub fn criterion(web: &Web, project: &Project, (id, at): (&str, &str), checked: bool, asked: &Request) -> Result<Reply, Fault> {
     let root = project.writable()?;
     let at: usize = at.parse().map_err(|_| Fault::request("index must be a non-negative integer"))?;
-    let text = page::set_criterion(root, id, at, checked, asked.word("note").as_deref(), now_ms())?;
+    let text = page::set_criterion(&web.call(&web.env()), root, id, at, checked, asked.word("note").as_deref())?;
     after_write(web, root, &format!("tick {id}"));
     Ok(Reply::written(json!({ "id": id, "index": at, "checked": checked, "criterion": text })))
 }
 
 pub fn new_criterion(web: &Web, project: &Project, id: &str, asked: &Request) -> Result<Reply, Fault> {
     let root = project.writable()?;
-    let text = page::add_criterion(root, id, &needed(asked, "text")?, now_ms())?;
+    let text = page::add_criterion(&web.call(&web.env()), root, id, &needed(asked, "text")?)?;
     after_write(web, root, &format!("add criterion {id}"));
     Ok(Reply::made(json!({ "id": id, "criterion": text })))
 }

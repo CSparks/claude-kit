@@ -2,7 +2,6 @@
 //! `.ai/uat-handoffs.jsonl` of the project; the count of session work lives in machine-local turn state.
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
@@ -12,7 +11,8 @@ use serde_json::{json, Value};
 
 use super::js;
 use crate::frameworks::check_roots::outermost_root;
-use crate::js::{date_parse, pattern};
+use crate::js::{date_parse, iso_string, pattern};
+use crate::store_writes::append_as_verb;
 use crate::turn_state::TurnStore;
 
 pub const UAT_CHECK: &str = "uat-day";
@@ -46,17 +46,17 @@ pub fn uat_root(fallback: &str, env: &Env) -> String {
     }
 }
 
-fn append(root: &str, record: &Value) -> Result<(), String> {
+fn append(env: &Env, root: &str, record: &Value, now_ms: i64) -> Result<(), String> {
     let file = uat_log(root);
-    let written = Path::new(&file).parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
-        let mut log = fs::OpenOptions::new().create(true).append(true).open(&file)?;
-        log.write_all(format!("{}\n", jstext::to_json(record)).as_bytes())
-    });
+    let written = Path::new(&file)
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| append_as_verb(env, &file, &format!("{}\n", jstext::to_json(record)), now_ms));
     written.map_err(|why| format!("{file}: {why}"))
 }
 
 /// Records something he can run and what to do in it.
-pub fn record_handoff(root: &str, run: &str, what: &str, at: &str) -> Result<(), String> {
+pub fn record_handoff(env: &Env, root: &str, run: &str, what: &str, now_ms: i64) -> Result<(), String> {
     let (run, what) = (jstext::trim(run), jstext::trim(what));
     if run.is_empty() || what.is_empty() {
         return Err(format!("a UAT handoff needs what he runs and what to do in it: {RECORD_USAGE}"));
@@ -64,16 +64,16 @@ pub fn record_handoff(root: &str, run: &str, what: &str, at: &str) -> Result<(),
     if pattern!(r"(?i)^\s*(?:(?:the|a|an|my)\s+)?(?:\w+\s+){0,2}?(?:screenshots?|plans?|results?|pushe?s?|pushed|commits?|diffs?)\b|^\s*(?:cargo\s+(?:test|check)|tests?)\b").is_match(run) {
         return Err(format!("\"{run}\" is not a handoff: a screenshot, plan, test result or push is never one. Name the app or command he starts: {RECORD_USAGE}"));
     }
-    append(root, &json!({ "at": at, "run": run, "do": what }))
+    append(env, root, &json!({ "at": iso_string(now_ms), "run": run, "do": what }), now_ms)
 }
 
 /// Records UAT he did outside a Claude session, in his words.
-pub fn record_elsewhere(root: &str, words: &str, at: &str) -> Result<(), String> {
+pub fn record_elsewhere(env: &Env, root: &str, words: &str, now_ms: i64) -> Result<(), String> {
     let said = jstext::trim(words);
     if said.is_empty() {
         return Err(format!("UAT done elsewhere is recorded with his words as the source: {ELSEWHERE_USAGE}"));
     }
-    append(root, &json!({ "at": at, "said": said }))
+    append(env, root, &json!({ "at": iso_string(now_ms), "said": said }), now_ms)
 }
 
 /// `{ at, run, do }` or `{ at, said }`, oldest first.

@@ -19,15 +19,16 @@ const SECTIONS: [&str; 4] = ["Description", "Plan", "Notes", "Body"];
 const BODY: &str = "Body";
 
 /// Rewrites what follows the frontmatter of the item `id`, and returns its path.
-fn rewrite(ai: &str, verb: &str, id: &str, change: impl FnOnce(&str) -> Result<String, String>) -> Result<String, String> {
-    let rel = file_for_id(Path::new(ai), id).map_err(|why| why.to_string())?;
+fn rewrite(task: &Task, verb: &str, id: &str, change: impl FnOnce(&str) -> Result<String, String>) -> Result<String, String> {
+    let ai = task.ai();
+    let rel = file_for_id(Path::new(&ai), id).map_err(|why| why.to_string())?;
     if rel.is_empty() {
         return Err(format!("t {verb}: unknown id '{id}' — no item in {ai} carries it"));
     }
-    let path = jspath::join(Style::native(), &[ai, &rel]);
+    let path = jspath::join(Style::native(), &[&ai, &rel]);
     let text = read(&path)?;
     let parts = split_frontmatter(&text).ok_or_else(|| format!("t {verb}: {id} has no frontmatter block"))?;
-    write(&path, &format!("{}{}{}{}", parts.open, parts.fm, parts.close, change(parts.rest)?))?;
+    write(task.call, &path, &format!("{}{}{}{}", parts.open, parts.fm, parts.close, change(parts.rest)?))?;
     Ok(path)
 }
 
@@ -49,7 +50,7 @@ pub fn notes(task: &mut Task) -> Done {
     if trim(&text).is_empty() {
         return Err(thrown("t notes: non-empty \"<prose>\" (or --file <path>) is required"));
     }
-    let path = rewrite(&task.ai(), "notes", &id, |rest| Ok(with_notes(rest, &text))).map_err(thrown)?;
+    let path = rewrite(task, "notes", &id, |rest| Ok(with_notes(rest, &text))).map_err(thrown)?;
     task.refresh();
     let path = task.relative(&path);
     task.say(format!("notes: {id} + {path}"));
@@ -91,7 +92,7 @@ pub fn edit(task: &mut Task) -> Done {
         let replaced = replaced.ok_or_else(|| format!("t edit: {id} has no ## {heading} section to replace"))?;
         Ok(append_under_section(&replaced, "History", &line))
     };
-    let path = rewrite(&task.ai(), "edit", &id, change).map_err(thrown)?;
+    let path = rewrite(task, "edit", &id, change).map_err(thrown)?;
     task.refresh();
     let path = task.relative(&path);
     task.say(format!("edit: {id} {heading} replaced in {path}"));

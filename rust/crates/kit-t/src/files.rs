@@ -2,6 +2,7 @@
 //! none: a named one would keep matching the open-bug check after it left the list.
 
 use kit_base::jstext::trim;
+use kit_store::command::Call;
 use kit_store::tickets::frontmatter::{list_field, set_field};
 use kit_store::tickets::md_body::{append_under_section, stamp};
 
@@ -29,7 +30,7 @@ fn named(paths: &[String]) -> Result<Vec<String>, String> {
     }
 }
 
-fn change(root: &str, id: &str, paths: &[String], mode: &str, now_ms: i64) -> Result<Vec<String>, String> {
+fn change(call: &Call, root: &str, id: &str, paths: &[String], mode: &str) -> Result<Vec<String>, String> {
     let mut item = find_with_front(root, id)?;
     let (named, held) = (named(paths)?, list_field(&item.fm, "files"));
     let count = named.len();
@@ -44,9 +45,9 @@ fn change(root: &str, id: &str, paths: &[String], mode: &str, now_ms: i64) -> Re
         _ => named,
     };
     item.fm = set_field(&item.fm, "files", &format!("[{}]", files.join(", ")));
-    let line = format!("- [{}] (files) {mode} {count} path{}, list now {}", stamp(now_ms), if count == 1 { "" } else { "s" }, files.len());
+    let line = format!("- [{}] (files) {mode} {count} path{}, list now {}", stamp(call.now_ms), if count == 1 { "" } else { "s" }, files.len());
     item.rest = append_under_section(&item.rest, "History", &line);
-    item.save().map(|()| files)
+    item.save(call).map(|()| files)
 }
 
 pub fn files(task: &mut Task) -> Done {
@@ -60,7 +61,7 @@ pub fn files(task: &mut Task) -> Done {
         (false, true) => "remove",
         (false, false) => "set",
     };
-    let files = change(&task.root, &id, &task.rest[1..], mode, task.call.now_ms).map_err(thrown)?;
+    let files = change(task.call, &task.root, &id, &task.rest[1..], mode).map_err(thrown)?;
     task.refresh();
     task.say(format!("files: {id} {mode} -> {}", files.join(", ")));
     Ok(())

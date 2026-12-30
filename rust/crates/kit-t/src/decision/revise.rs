@@ -4,12 +4,12 @@
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::{is_space, trim};
 use kit_store::t_session::decision_note::{note_decision, REVISED};
-use kit_store::tickets::frontmatter::{field, split_frontmatter, Split};
+use kit_store::tickets::frontmatter::{field, scalar, split_frontmatter, Split};
 
 use super::decide::WHY;
 use super::quotes::rejected_answer_problem;
 use super::support::{marked, marked_decision, marked_title, title_problem, told, DECISION};
-use super::{amends, body_of, folder, is_date, is_named, names, today};
+use super::{amends, body_of, cut, folder, is_date, is_named, names, today};
 use crate::item_file::{read, write};
 use crate::pattern::pattern;
 use crate::{thrown, usage, Done, Stop, Task};
@@ -169,12 +169,12 @@ fn change(task: &mut Task, id: &str, draft: &str) -> Result<(String, Vec<String>
     let now = task.call.now_ms;
     let mut lines: Vec<String> = parts.fm.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_string()).collect();
     for (key, value) in &fields.0 {
-        set_line(&mut lines, key, value);
+        set_line(&mut lines, key, &scalar(value));
     }
     set_line(&mut lines, "revised", &today(now));
     let front = lines.join("\n");
     let next = format!("---\n{front}\n---{}", if body.is_empty() { parts.rest.to_string() } else { format!("\n\n{written}\n") });
-    write(&path, &next)?;
+    write(task.call, &path, &next)?;
     if content(&next) != content(&text) {
         let title = field(&front, "title");
         match note_decision(&task.root, REVISED, id, trim(&title), now, &task.call.env) {
@@ -192,6 +192,7 @@ pub fn revise(task: &mut Task) -> Done {
         return Err(Stop::misused(usage::REVISE));
     }
     let draft = task.file_text()?.unwrap_or_default();
+    cut("t revise", &draft).into_iter().for_each(|line| task.warn(line));
     let (path, changed) = change(task, &id, &draft).map_err(thrown)?;
     task.refresh();
     let path = task.relative(&path);

@@ -213,7 +213,7 @@ kit-store/src/kit_checkout.rs 1
 kit-store/src/kit_data.rs 2
 kit-store/src/session.rs 2
 kit-store/src/session_overlap.rs 1
-kit-store/src/store_writes.rs 6
+kit-store/src/store_writes.rs 12
 kit-store/src/tool_writes.rs 6
 kit-store/src/t_session.rs 11
 kit-store/src/board/heads.rs 1
@@ -254,7 +254,7 @@ kit-builds/ 43
 kit-cap/ 2
 kit-files/ 3
 kit-gates/ 5
-kit-graph/ 2
+kit-graph/ 4
 kit-publish/ 38
 kit-q/ 11
 kit-records/ 2

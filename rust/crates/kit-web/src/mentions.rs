@@ -13,7 +13,7 @@ use crate::projects::Project;
 use crate::reply::{Fault, Reply};
 use crate::request::{distinct, text, Request};
 use crate::title::pattern;
-use crate::{now_ms, Web};
+use crate::Web;
 
 const EXCERPT_UNITS: usize = 240;
 
@@ -85,7 +85,7 @@ pub fn read_one(web: &Web, asked: &Request) -> Result<Reply, Fault> {
     let project = Project::named_by(&projects, &asked.sent("projectKey").unwrap_or_default())?;
     let refusal = || Fault::new(409, "not_writable", format!("project '{}' has no local repo here — acks are not writable", project.key));
     let root = project.root.as_deref().ok_or_else(refusal)?;
-    let (reference, already) = acknowledge(root, &reference, &agent, now_ms()).map_err(|why| Fault::new(400, "ack_failed", why))?;
+    let (reference, already) = acknowledge(&web.call(&web.env()), root, &reference, &agent).map_err(|why| Fault::new(400, "ack_failed", why))?;
     Ok(Reply::written(json!({ "projectKey": project.key, "ref": reference, "agent": agent, "already": already })))
 }
 
@@ -96,9 +96,9 @@ pub fn read_all(web: &Web, asked: &Request) -> Reply {
     let chosen: Vec<String> = chosen.unwrap_or_default().into_iter().flatten().collect();
     let wanted = distinct(chosen.iter().map(String::as_str));
     let (found, projects, _) = collected(web, &agent);
-    let (mut noted, mut skipped) = (0, 0);
+    let (mut noted, mut skipped, call) = (0, 0, web.call(&web.env()));
     for (at, one) in found.iter().filter(|(at, one)| one.is_unread && (wanted.is_empty() || wanted.contains(&projects[*at].key))) {
-        let done = projects[*at].root.as_deref().is_some_and(|root| acknowledge(root, &one.reference, &agent, now_ms()).is_ok());
+        let done = projects[*at].root.as_deref().is_some_and(|root| acknowledge(&call, root, &one.reference, &agent).is_ok());
         if done { noted += 1 } else { skipped += 1 }
     }
     Reply::written(json!({ "agent": agent, "acked": noted, "skipped": skipped }))

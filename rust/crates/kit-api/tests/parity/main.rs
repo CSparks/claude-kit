@@ -215,7 +215,8 @@ fn new_items_the_anchor_and_handoffs_are_the_same() {
     );
 }
 
-/// The second project of the store stands for the kit: a fault or a wish aimed at it is a ticket.
+/// The second project of the store stands for the kit: a fault or a wish aimed at it is a ticket. No two captures here share a
+/// name: the JavaScript replaces the first of them, this program keeps both.
 #[test]
 fn captures_are_the_same() {
     let store = home("captures-store");
@@ -238,7 +239,7 @@ fn captures_are_the_same() {
         &["cap", "He said \"never paint the door red again\" today"],
         &["cap", "ann said the roof is ugly"],
         &["cap", "--file", "draft.md"],
-        &["cap", "feature", "--file", "draft.md"],
+        &["cap", "feature", "--file", "ticket.md"],
         &["cap", "two", "words", "--file", "draft.md"],
         &["cap", "--file", "missing.md"],
         &["cap", "--file"],

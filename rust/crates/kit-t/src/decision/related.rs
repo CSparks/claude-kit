@@ -48,11 +48,11 @@ fn store_titles(root: &str) -> Vec<String> {
     files.map(title).collect()
 }
 
-/// The decisions of the store with a title like `title`, best first. A database that does not answer names none.
-pub fn related(task: &Task, title: &str) -> Vec<Related> {
+/// The decisions of the store with a title like `title`, best first.
+pub fn related(task: &Task, title: &str) -> Result<Vec<Related>, Unavailable> {
     let key = key_of(&task.root);
     let scopes: Vec<&str> = Some(key.as_str()).filter(|key| !key.is_empty()).into_iter().collect();
-    let mut hits = similar(&task.call.env, STORE, &scopes, title).unwrap_or_default();
+    let mut hits = similar(&task.call.env, STORE, &scopes, title)?;
     hits.retain(|hit| hit.score >= RELATED_SCORE && !pattern!(r"(?i)supersed|reject|retired").is_match(&hit.status));
     let (none, common) = (Words::new(), common(&store_titles(&task.root)));
     let shared = |other: &str, without: &Words| subject(title, without).intersection(&subject(other, without)).count();
@@ -61,7 +61,7 @@ pub fn related(task: &Task, title: &str) -> Vec<Related> {
         let is_same = hit.score >= SAME_SCORE && words >= SAME_WORDS && shared(&hit.title, &common) >= SAME_RARE_WORDS;
         (words >= RELATED_WORDS).then_some(Related { id: hit.id, title: hit.title, is_same })
     });
-    judged.take(LISTED).collect()
+    Ok(judged.take(LISTED).collect())
 }
 
 /// The lines that name them.

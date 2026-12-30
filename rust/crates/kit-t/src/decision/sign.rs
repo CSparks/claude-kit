@@ -1,5 +1,6 @@
 //! A decision that signs work marks the tickets it names (scripts/t-sign.mjs): `signed_by:` on each, and a line in its History.
 
+use kit_store::command::Call;
 use kit_store::tickets::frontmatter::{field, set_field, split_frontmatter};
 use kit_store::tickets::md_body::{append_under_section, stamp};
 
@@ -22,7 +23,7 @@ pub fn checked(root: &str, list: &str) -> Result<Vec<String>, String> {
 }
 
 /// Marks the tickets. One the decision signed before gets no second line.
-pub fn mark(root: &str, decision: &str, tickets: &[String], now_ms: i64) -> Result<(), String> {
+pub fn mark(call: &Call, root: &str, decision: &str, tickets: &[String]) -> Result<(), String> {
     for id in tickets {
         let mut ticket = find(root, id)?;
         if !ticket.has_front {
@@ -30,10 +31,10 @@ pub fn mark(root: &str, decision: &str, tickets: &[String], now_ms: i64) -> Resu
         }
         let before = ticket.field(SIGNED_BY);
         if !ids(&before).iter().any(|held| held == decision) {
-            ticket.rest = append_under_section(&ticket.rest, "History", &format!("- [{}] (signed) {decision} signs this ticket", stamp(now_ms)));
+            ticket.rest = append_under_section(&ticket.rest, "History", &format!("- [{}] (signed) {decision} signs this ticket", stamp(call.now_ms)));
         }
         ticket.fm = set_field(&ticket.fm, SIGNED_BY, &joined(&before, decision));
-        ticket.save()?;
+        ticket.save(call)?;
     }
     Ok(())
 }
@@ -67,9 +68,9 @@ fn sign_tickets(task: &Task, decision: &str, list: &str) -> Result<Vec<String>, 
     }
     let text = read(&path)?;
     let parts = split_frontmatter(&text).ok_or_else(|| format!("t sign: {decision} has no frontmatter block"))?;
-    mark(&task.root, decision, &tickets, task.call.now_ms)?;
+    mark(task.call, &task.root, decision, &tickets)?;
     let front = set_field(parts.fm, SIGNS, &joined(&field(parts.fm, SIGNS), &tickets.join(" ")));
-    write(&path, &format!("{}{front}{}{}", parts.open, parts.close, parts.rest))?;
+    write(task.call, &path,&format!("{}{front}{}{}", parts.open, parts.close, parts.rest))?;
     Ok(tickets)
 }
 

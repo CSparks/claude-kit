@@ -2,6 +2,7 @@
 //! long for a line has its text under Notes. Its number never changes.
 
 use kit_base::jspath::{self, Style};
+use kit_store::command::Call;
 use kit_store::comments::parse_comments;
 use kit_store::js::iso_string;
 use kit_store::questions::js::{utf16_len, utf16_prefix};
@@ -57,11 +58,11 @@ pub fn add(body: &str, author: &str, text: &str, stamp: &str) -> Added {
 }
 
 /// Puts a comment on the item `id` names. The board and the database are the caller's to bring level.
-pub fn post(root: &str, id: &str, author: &str, text: &str, now_ms: i64) -> Result<Added, String> {
+pub fn post(call: &Call, root: &str, id: &str, author: &str, text: &str) -> Result<Added, String> {
     let mut item = find_with_front(root, id)?;
-    let added = add(&item.rest, author, text, &stamp(now_ms));
+    let added = add(&item.rest, author, text, &stamp(call.now_ms));
     item.rest.clone_from(&added.body);
-    item.save().map(|()| added)
+    item.save(call).map(|()| added)
 }
 
 fn receipts_path(root: &str) -> String {
@@ -74,20 +75,20 @@ fn receipts(path: &str) -> Value {
 }
 
 /// Notes that `agent` read comment `reference`; true when it was noted before.
-fn acknowledge(root: &str, reference: &str, agent: &str, comment_at: &str, now: &str) -> Result<bool, String> {
+fn acknowledge(call: &Call, root: &str, reference: &str, agent: &str, comment_at: &str) -> Result<bool, String> {
     let path = receipts_path(root);
     let mut held = receipts(&path);
     let Some(acks) = held["acks"].as_array_mut() else { return Ok(false) };
     if acks.iter().any(|ack| ack["ref"] == reference && ack["agent"] == agent) {
         return Ok(true);
     }
-    acks.push(json!({ "ref": reference, "agent": agent, "ts": comment_at, "at": now }));
+    acks.push(json!({ "ref": reference, "agent": agent, "ts": comment_at, "at": iso_string(call.now_ms) }));
     let text = serde_json::to_string_pretty(&held).map_err(|why| why.to_string())?;
-    write(&path, &format!("{text}\n")).map(|()| false)
+    write(call, &path,&format!("{text}\n")).map(|()| false)
 }
 
 /// Notes that `agent` read the comment `<id>#<number>`: the reference as it is kept, and whether that was noted before.
-pub fn read_by(root: &str, reference: &str, agent: &str, now_ms: i64) -> Result<(String, bool), String> {
+pub fn read_by(call: &Call, root: &str, reference: &str, agent: &str) ->Result<(String, bool), String> {
     let Some(found) = pattern!(r"^([A-Za-z]+-[A-Za-z]?\d+)#(\d+)$").captures(reference) else {
         return Err(format!("t ack: reference must be <id>#<comment-ordinal> (e.g. KIT-T130#2), got '{reference}'"));
     };
@@ -97,7 +98,7 @@ pub fn read_by(root: &str, reference: &str, agent: &str, now_ms: i64) -> Result<
         return Err(format!("{id}: no comment #{number} (ticket carries {} comment(s))", all.len()));
     };
     let reference = format!("{id}#{number}");
-    let already = acknowledge(root, &reference, agent, made, &iso_string(now_ms))?;
+    let already = acknowledge(call, root, &reference, agent, made)?;
     Ok((reference, already))
 }
 

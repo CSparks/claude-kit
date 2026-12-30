@@ -6,7 +6,7 @@ use kit_base::runtime_path::runtime_root;
 use kit_broker::builds::run_end;
 use kit_store::command::{Answer, Call, FAILED};
 
-use crate::back::{lead_to, way_back};
+use crate::back::{lead_to, lists, way_back};
 use crate::children::git;
 use crate::places::{current, join};
 use crate::prune::Pruning;
@@ -73,9 +73,16 @@ impl<'a> Asked<'a> {
         self.go_live(held, &sha, &format!("runtime: {sha} -> {leads}\nrun kit scripts from {leads}/scripts/ (q.mjs, t.mjs, cap.mjs)\n"), out)
     }
 
+    /// Goes back without a checkout too: it is the way out when nothing else works.
     fn back(&self, out: &mut Answer) -> Result<(), String> {
         let held = lock::take(&self.runtime, self.call)?;
-        let sha = way_back(&self.runtime, &self.repo()?)?;
+        let repo = self.repo().ok();
+        let lists = lists(&self.runtime, repo.as_deref());
+        if repo.is_none() {
+            let read = if lists.is_empty() { "none, the published copies hold no list".to_string() } else { lists.join(" and ") };
+            note(out, &[format!("no checkout is named; the list of faulty copies used: {read}")]);
+        }
+        let sha = way_back(&self.runtime, &lists)?;
         self.go_live(held, &sha, &format!("runtime: back to {sha} -> {}\n", current(&self.runtime)), out)
     }
 

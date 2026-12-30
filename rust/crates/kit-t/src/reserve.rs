@@ -1,15 +1,17 @@
 //! An id no other writer of the machine can take too (scripts/id-reserve.mjs). Taking one leaves an empty-handed marker file
 //! named by it in the temporary folder, which only the first writer can create. An id once taken is never given again.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_base::private_dir::safe_folder;
 use kit_base::stat_cache::cache_dir;
 use kit_store::command::{file_error, Call};
-use kit_store::tickets::id_utils::{format_item_id, max_num, read_id_config, scan_stores_cached};
+use kit_store::tickets::id_utils::{format_item_id, id_from_filename, max_num, read_id_config, scan_stores_cached, subdirs};
 use sha1::{Digest, Sha1};
 
 const FOLDER: &str = "claude-kit-id-reserve";
@@ -52,8 +54,27 @@ impl<'a> Ids<'a> {
         max_num(&scan_stores_cached(self.ai, &cache_dir(&self.call.env, &self.call.kit_root)), self.store)
     }
 
+    /// The ids the files of the store are named by. A folder that is there and cannot be read is an error.
+    fn held(&self) -> Result<HashSet<String>, String> {
+        let mut held = HashSet::new();
+        for folder in subdirs(self.store) {
+            let folder = jspath::join(Style::native(), &[self.ai, &folder]);
+            match local_files::entries(&folder) {
+                Ok(entries) => held.extend(entries.map(|entry| id_from_filename(&entry.file_name().to_string_lossy()).to_string())),
+                Err(why) if why.kind() == ErrorKind::NotFound => {}
+                Err(why) => return Err(file_error(&why, "scandir", &folder)),
+            }
+        }
+        Ok(held)
+    }
+
     /// Takes the first free id above `number`.
     pub fn above(&self, number: u64) -> Result<String, String> {
+        self.taken(number).map(|(_, id)| id)
+    }
+
+    /// [`Ids::above`] with its number.
+    fn taken(&self, number: u64) -> Result<(u64, String), String> {
         let project = Sha1::digest(self.call.resolve(self.owner).to_lowercase().as_bytes());
         let project: String = project.iter().take(NAME_BYTES).map(|byte| format!("{byte:02x}")).collect();
         let folder = own_folder(&self.call.env.temp_dir(), &project)?;
@@ -63,7 +84,7 @@ impl<'a> Ids<'a> {
             match fs::OpenOptions::new().write(true).create_new(true).open(&marker) {
                 Ok(mut file) => {
                     file.write_all(std::process::id().to_string().as_bytes()).map_err(|why| file_error(&why, "write", &marker))?;
-                    return Ok(id);
+                    return Ok((number, id));
                 }
                 Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
                 Err(why) => return Err(file_error(&why, "open", &marker)),
@@ -72,13 +93,18 @@ impl<'a> Ids<'a> {
         Err(format!("could not reserve a free {} id after {TRIES} attempts", self.store))
     }
 
-    /// Takes the next free id.
+    /// Takes the next free id. A number taken by a file the scan for the highest one missed is passed over.
     pub fn next(&self) -> Result<String, String> {
         if self.key.is_empty() {
             let config = jspath::join(Style::native(), &[self.ai, "config.yml"]);
             return Err(format!("no ids.key in {config} — add an ids block (ids: key: ABC, pad: 3)"));
         }
-        self.above(self.highest())
+        let (mut number, mut id) = self.taken(self.highest())?;
+        let held = self.held()?;
+        while held.contains(&id) {
+            (number, id) = self.taken(number)?;
+        }
+        Ok(id)
     }
 }
 
@@ -113,6 +139,31 @@ mod tests {
             assert!(own_folder(&temp(planted), "p").unwrap_err().contains("is a link"), "{planted}");
         }
         assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A folder behind a link is one the scan for the highest number does not go into.
+    #[test]
+    fn a_number_some_file_has_is_passed_over_and_an_unreadable_folder_is_an_error() {
+        let home = std::env::temp_dir().join(format!("kit-t-reserve-held-{}", std::process::id()));
+        let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+        let (ai, elsewhere) = (home.join(".ai"), home.join("elsewhere"));
+        fs::create_dir_all(&ai).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::create_dir_all(home.join("temp")).unwrap();
+        fs::write(ai.join("config.yml"), "ids:\n  key: ZZ\n  pad: 3\n").unwrap();
+        for name in ["ZZ-D001-one.md", "ZZ-D002.md", "ZZ-D004-four.md"] {
+            fs::write(elsewhere.join(name), "---\nid: x\n---\n").unwrap();
+        }
+        link(&ai.join("decisions"), &elsewhere);
+        fs::write(ai.join("notes"), "no folder").unwrap();
+        let temp = text(home.join("temp"));
+        let env = kit_base::Env::from_pairs([("TEMP", temp.as_str()), ("TMP", &temp), ("TMPDIR", &temp), ("CLAUDE_KIT_CACHE_DIR", &temp)]);
+        let call = Call::new(Vec::new(), text(home.clone()), env, text(home.clone()), 0);
+        assert_eq!(reserve(&call, &call.cwd, "decisions"), Ok("ZZ-D003".to_string()));
+        assert_eq!(reserve(&call, &call.cwd, "decisions"), Ok("ZZ-D005".to_string()));
+        assert!(reserve(&call, &call.cwd, "notes").is_err_and(|why| why.contains("notes")));
+        assert_eq!(reserve(&call, &call.cwd, "tickets"), Ok("ZZ-T001".to_string()));
         fs::remove_dir_all(&home).unwrap();
     }
 }

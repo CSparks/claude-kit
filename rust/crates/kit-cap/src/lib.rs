@@ -23,7 +23,7 @@ use kit_store::js::iso_string;
 use kit_store::questions::js::utf16_prefix;
 use kit_store::registry::{read_registry, registry_path, Registry};
 use kit_store::session_identity::{identity_block, normalize_topic, read_identity, write_identity, Patch};
-use kit_store::store_writes::write_as_verb;
+use kit_store::store_writes::write_new_as_verb;
 use kit_store::unbounded::{no_store_message, resolve_store_root};
 use kit_t::filing::{self, Filing};
 use kit_t::{lapsed, refused, slug, turn, unserved_line};
@@ -77,17 +77,16 @@ fn topic(call: &Call, out: &mut Answer) -> Done {
     Ok(())
 }
 
-/// Writes an item and brings its row of the database level.
-fn write_item(call: &Call, out: &mut Answer, folder: &str, name: &str, text: &str) -> Done {
-    let path = join(&[folder, name]);
+/// Writes an item by `name`, or the next free one, and brings its row of the database level. Returns the name.
+fn write_item(call: &Call, out: &mut Answer, folder: &str, name: &str, text: &str) -> Result<String, Stop> {
     std::fs::create_dir_all(folder).map_err(|why| failed(file_error(&why, "mkdir", folder)))?;
-    write_as_verb(&call.env, &path, text, call.now_ms).map_err(|why| failed(file_error(&why, "open", &path)))?;
-    let Some(root) = paths::store_root(folder) else { return Ok(()) };
+    let name = write_new_as_verb(&call.env, folder, name, text, call.now_ms).map_err(|why| failed(file_error(&why, "open", &join(&[folder, name]))))?;
+    let Some(root) = paths::store_root(folder) else { return Ok(name) };
     let wanted = Wanted { root: Some(&root), lock_wait_ms: Some(REFRESH_WAIT_MS.min(lock_wait_ms(&call.env))), ..Wanted::default() };
     if let Err(why) = hydrate(&call.env, &call.kit_root, &wanted) {
-        out.stderr.push_str(&format!("writeItemFile: hydrate failed for {path} — cache may be stale ({why})\n"));
+        out.stderr.push_str(&format!("writeItemFile: hydrate failed for {} — cache may be stale ({why})\n", join(&[folder, &name])));
     }
-    Ok(())
+    Ok(name)
 }
 
 /// What makes two captures the same work: the whole text, so two that only begin alike are two tickets.
@@ -183,7 +182,7 @@ fn capture(call: &Call, registry: &Registry, out: &mut Answer) -> Done {
     let (tag, typed_as) = if kind.is_empty() { (String::new(), String::new()) } else { (format!("({kind}) "), format!(" ({kind})")) };
 
     if typed.is_done {
-        write_item(call, out, &join(&[&target.ai, "resolved"]), &name, &format!("{tag}{text}\nresolved: {iso}\n{identity}"))?;
+        let name = write_item(call, out, &join(&[&target.ai, "resolved"]), &name, &format!("{tag}{text}\nresolved: {iso}\n{identity}"))?;
         out.stdout = format!("resolved{typed_as} -> {}/resolved/{name}{}\n", target.name, target.mark());
         return Ok(());
     }
@@ -194,7 +193,7 @@ fn capture(call: &Call, registry: &Registry, out: &mut Answer) -> Done {
         return Ok(());
     }
     let body = format!("{tag}{text}");
-    write_item(call, out, &join(&[&target.ai, "inbox"]), &name, &format!("{body}\n{identity}"))?;
+    let name = write_item(call, out, &join(&[&target.ai, "inbox"]), &name, &format!("{body}\n{identity}"))?;
     let user = resolve_user(&call.env, registry.user.as_str());
     let last = is_ruling(&body, &user).then(|| ruling_demand(name.trim_end_matches(".md")));
     let line = format!("captured{typed_as} -> {}/inbox/{name}{}", target.name, target.mark());

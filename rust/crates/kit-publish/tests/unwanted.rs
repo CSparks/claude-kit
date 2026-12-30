@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kit_broker::builds::run_end::{ask_to_end, asked_by, note_path, NOTE_ENV};
-use place::{names, Place};
+use place::{names, Place, BACK};
 use serde_json::json;
 
 const WHO: &str = "s1|a1";
@@ -109,6 +109,28 @@ fn nobody_goes_back_to_a_copy_marked_as_faulty() {
     refused("{ cut off", "faulty-copies.json cannot be read");
     place.write("rust/faulty-copies.json", &json!({ &good: "another copy" }).to_string());
     assert_eq!((place.back().code, place.current()), (0, bad));
+}
+
+#[test]
+fn a_step_back_without_a_checkout_goes_by_the_lists_of_the_published_copies() {
+    let place = Place::new("faulty-no-checkout");
+    let bad = place.published();
+    let good = place.published();
+    let back = || place.run(Some(BACK), &["--back"]);
+    let used = "runtime-publish: no checkout is named; the list of faulty copies used: ";
+    for holder in ["current", &bad] {
+        let list = format!("runtime/{holder}/rust/faulty-copies.json");
+        place.dir.write(&list, &json!({ &bad: "it lost files" }).to_string());
+        let answer = back();
+        let first = answer.stderr.lines().next().unwrap_or_default();
+        assert!(answer.code == 1 && first.starts_with(used) && first.contains(holder) && first.ends_with("faulty-copies.json"), "{answer:?}");
+        assert!(answer.stderr.contains(&format!("{bad}, the copy `current` left, is marked as faulty: it lost files; ")), "{answer:?}");
+        assert_eq!((place.current(), place.previous()), (good.clone(), format!("{bad}\n")));
+        fs::remove_file(place.dir.path(&list)).unwrap();
+    }
+    let answer = back();
+    assert!(answer.code == 0 && answer.stderr == format!("{used}none, the published copies hold no list\n"), "{answer:?}");
+    assert_eq!(place.current(), bad);
 }
 
 #[test]

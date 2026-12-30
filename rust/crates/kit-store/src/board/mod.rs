@@ -5,11 +5,13 @@ mod heads;
 mod supersede;
 mod views;
 
+use kit_base::clock::Clock;
 use kit_base::jspath::{self, Style};
 use kit_base::stat_cache::cache_dir;
-use kit_base::{whole_write, Env};
+use kit_base::Env;
 
 use crate::cache::fill::{hydrate, Wanted};
+use crate::store_writes::write_as_verb;
 use heads::Ticket;
 use supersede::{link_identical_titles, make_consistent};
 
@@ -32,6 +34,10 @@ fn join(parts: &[&str]) -> String {
 
 fn text_error(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
     move |why| format!("{path}: {why}")
+}
+
+fn write(env: &Env, path: &str, text: &str) -> Result<(), String> {
+    write_as_verb(env, path, text, Clock::system().now_ms).map_err(text_error(path))
 }
 
 /// Ids two files claim, in the order they appear.
@@ -59,7 +65,7 @@ pub fn rebuild(env: &Env, kit_root: &str, root: &str) -> Result<Rebuilt, String>
     // Without a database no title is judged identical; the views need none.
     let _ = hydrate(env, kit_root, &Wanted { root: Some(root), ..Wanted::default() });
     changed.extend(link_identical_titles(env, &cache, &folder)?);
-    changed.extend(make_consistent(&cache, &folder)?);
+    changed.extend(make_consistent(env, &cache, &folder)?);
 
     let mut tickets = heads::tickets(&cache, &folder, false);
     tickets.extend(heads::tickets(&cache, &join(&[&folder, "archive"]), true));
@@ -70,10 +76,7 @@ pub fn rebuild(env: &Env, kit_root: &str, root: &str) -> Result<Rebuilt, String>
             shared.join(", ")
         ));
     }
-    let write = |parts: &[&str], text: String| {
-        let path = join(parts);
-        whole_write::write(&path, text).map_err(text_error(&path))
-    };
+    let write = |parts: &[&str], text: String| write(env, &join(parts), &text);
     let board = views::board(&tickets);
     write(&[&folder, "INDEX.md"], board.text)?;
     let (regressions, regression_chains) = views::regressions(&tickets);
