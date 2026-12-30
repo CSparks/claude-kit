@@ -29,6 +29,7 @@ pub mod refusals;
 pub mod replaced;
 pub mod round;
 pub mod run;
+pub mod run_copy;
 pub mod share;
 pub mod slot;
 pub mod storage;

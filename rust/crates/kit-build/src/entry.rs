@@ -26,6 +26,8 @@ pub const EXIT_NOT_STARTED: i32 = 126;
 pub const EXIT_REFUSED: i32 = 64;
 pub const EXIT_QUEUED: i32 = 75;
 pub const HELD_ENV: &str = "CLAUDE_KIT_BUILD_HELD";
+/// The word that has this program run a copy of a built one ([`crate::run_copy`]).
+pub const RUN_COPY: &str = "run-copy";
 /// `node` keeps a call with the Node runner, whatever the budget file says.
 pub const RUNNER_ENV: &str = "CLAUDE_KIT_BUILD_RUNNER";
 const DEPTH_ENV: &str = "CLAUDE_KIT_SHIM_DEPTH";

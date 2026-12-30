@@ -29,11 +29,11 @@ use crate::phase::{PhaseWatch, Stretch, POLL_MS};
 use crate::priority::{own_number, Level};
 use crate::round::{needs_tidying, tidy, Round};
 use crate::run::{number_in, Build};
+use crate::run_copy::PROGRAM_PRIORITY_ENV;
 use crate::slot::Slot;
 use crate::storage::Storage;
 use crate::waiting::not_built;
 
-const PROGRAM_PRIORITY_ENV: &str = "CLAUDE_KIT_RUN_PRIORITY";
 const THREAD_ENVS: [&str; 3] = ["CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "NEXTEST_TEST_THREADS"];
 /// How often cargo's end is looked for.
 const LOOK: Duration = Duration::from_millis(25);
@@ -245,10 +245,10 @@ impl Granted<'_> {
 
     /// Runs the command as written and answers with its exit code.
     pub fn run_own(&mut self) -> i32 {
-        let Build { args, cwd, env, judged, kit, real } = *self.build;
+        let Build { args, cwd, env, judged, real, .. } = *self.build;
         let mut env = self.pooled(held_env(env, self.slot.granted));
         let clamped = clamp_jobs(args, self.slot.granted);
-        let copied = with_copy_runner(&clamped, &judged.sub, cwd, &env, kit);
+        let copied = with_copy_runner(&clamped, &judged.sub, cwd, &env);
         if judged.runs && copied.is_some() {
             env.set(PROGRAM_PRIORITY_ENV, &own_number().to_string());
         }

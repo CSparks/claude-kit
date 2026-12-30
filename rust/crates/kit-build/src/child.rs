@@ -54,6 +54,11 @@ pub fn exit_code(status: ExitStatus) -> i32 {
     status.code().unwrap_or(1)
 }
 
+/// From now on an interrupt ends the program this process waits for, and not this process.
+pub fn outlive_interrupts() {
+    interrupts::pass_to_child();
+}
+
 /// Whether the console interrupted this command since its first program started.
 pub fn is_interrupted() -> bool {
     interrupts::came()

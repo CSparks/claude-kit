@@ -249,7 +249,7 @@ tree-changes/src/unhooked.rs 3
 hook-file-rules/src/python_stdin.rs 1
 
 # A command of the user's own: it writes stores, copies and caches at places it resolved; what its line names is a LocalPath.
-kit-build/ 50
+kit-build/ 55
 kit-builds/ 43
 kit-cap/ 2
 kit-files/ 3
