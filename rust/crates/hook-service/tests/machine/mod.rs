@@ -128,6 +128,8 @@ impl Drop for Machine {
         }
         if let Some(lease) = self.place().read() {
             let _ = fs::write(self.dir.path("lease/off"), "");
+            // A service whose test set its check to never still looks for its lease.
+            let _ = fs::remove_file(self.dir.path("lease/service.json"));
             let started = Instant::now();
             while TcpStream::connect(("127.0.0.1", lease.port)).is_ok() && started.elapsed() < WAIT {
                 thread::sleep(Duration::from_millis(20));

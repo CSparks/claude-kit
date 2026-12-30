@@ -1,13 +1,14 @@
 //! The pause of the checks in every session, which only the maintainer's own typed prompt starts (KIT-D248): "Pause the checks for
-//! 30 minutes". There is no command for it, so an agent has nothing to call.
+//! 30 minutes". There is no command for it. What a program of the same user forges, a transcript row or a request with the
+//! lease's token, is not told from his prompt; [`Pauses::on`]'s log shows the words that started each pause.
 //!
 //! The service takes the order from the prompt event of a main session, and starts the pause once the transcript that event named
 //! notes that a person typed that prompt in a window. Claude Code notes on each prompt where it came from, so the message of
 //! another agent, a finish notice, a scheduled prompt and the prompt of a headless session start nothing.
 //!
-//! While it lasts no event refuses anything: the gates do not run, and what keeps records goes on. It lasts [`MOST_MINUTES`] at
-//! most and ends by itself. It is held in the memory of the service alone: no file switches the checks off, and a service that
-//! starts has them on.
+//! While it lasts no hook runs on the events that can refuse ([`Event::is_gate`]), so none keeps a record or changes a call
+//! there either; the hooks of the other events go on, without their refusals. It lasts [`MOST_MINUTES`] at most and ends by
+//! itself. It is held in the memory of the service alone: no file switches the checks off, and a service that starts has them on.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
@@ -27,22 +28,22 @@ use crate::files::lines_of;
 
 pub const MOST_MINUTES: i64 = 120;
 const MINUTE_MS: i64 = 60_000;
-/// How long the note of an order may take to reach the transcript.
-const NOTED_WITHIN_MS: i64 = 2 * MINUTE_MS;
+/// How far the note of an order in the transcript may lie from its event: prompts queued behind a turn are noted together,
+/// minutes after the events of the first.
+const NOTED_WITHIN_MS: i64 = 10 * MINUTE_MS;
 /// How long after a pause the sessions are told that it is over.
 const OVER_TOLD_MS: i64 = 60 * MINUTE_MS;
-/// A longer prompt holds pasted text, whose words are not an order.
-const LONGEST_ORDER: usize = 600;
 /// How much of the end of a transcript is searched for the prompt.
 const TAIL_BYTES: u64 = 8 * 1024 * 1024;
 /// The events whose answer reaches the agent and the person.
 const TELLING: [Event; 3] = [Event::SessionStart, Event::UserPromptSubmit, Event::PostToolUse];
 const OVER: &str = "Kit checks are ON again in every session: the pause is over.";
+const UNCONFIRMED: &str = "Kit checks are still ON: a prompt here orders a pause, and it starts when this session's transcript shows that a person typed that prompt.";
 
-/// A sentence that begins with the order, and what follows the order in it.
+/// A prompt that opens with the order, and what follows the order in its sentence.
 fn sentence(verb: &str) -> Regex {
     let words = format!(
-        r"(?i)(?:^|[\n.!;])[ \t]*(?:(?:ok|okay|yes|please|now)[,.]?[ \t]+)*{verb}[ \t]+(?:(?:all|the|my|claude|kit|kit's)[ \t]+)*(?:checks|gates|hooks)\b([^\n.!;?]*\??)"
+        r"(?i)^(?:(?:ok|okay|yes|please|now)[,.]?[ \t]+)*{verb}[ \t]+(?:(?:all|the|my|claude|kit|kit's)[ \t]+)*(?:checks|gates|hooks)\b([^\n.!;?]*\??)"
     );
     Regex::new(&words).expect("a fixed pattern")
 }
@@ -68,8 +69,7 @@ fn minutes_of(rest: &str) -> Option<i64> {
 }
 
 fn ordered_minutes(words: &str) -> Option<i64> {
-    let short = words.chars().count() <= LONGEST_ORDER;
-    PAUSE.captures_iter(words).filter(|_| short).find_map(|order| minutes_of(&order[1]))
+    minutes_of(&PAUSE.captures(words)?[1])
 }
 
 fn orders_resume(words: &str) -> bool {
@@ -182,17 +182,18 @@ impl Pauses {
         }
     }
 
-    /// The last prompt of a session is the one that counts.
     fn take_order(&self, call: &Call, session: &str) {
-        let words = own_words(call.payload.value()["prompt"].as_str().unwrap_or(""));
+        let words = own_words(call.payload.prompt());
         let mut state = self.state();
-        if state.paused && orders_resume(&words) {
-            state.end(call.clock.now_ms);
+        if orders_resume(&words) {
+            state.orders.clear();
+            if state.paused {
+                state.end(call.clock.now_ms);
+            }
         }
-        match ordered_minutes(&words) {
-            Some(minutes) => state.orders.insert(session.to_string(), Order { words, minutes, transcript: call.transcript(), at: call.clock.now_ms }),
-            None => state.orders.remove(session),
-        };
+        if let Some(minutes) = ordered_minutes(&words) {
+            state.orders.insert(session.to_string(), Order { words, minutes, transcript: call.transcript(), at: call.clock.now_ms });
+        }
     }
 
     fn start(&self, order: &Order, id: String, session: &str, clock: Clock) {
@@ -233,6 +234,9 @@ impl Pauses {
         let is_news = state.paused || (!starts && call.clock.now_ms - state.until <= OVER_TOLD_MS);
         if tells && is_news && (state.told.insert(call.payload.session_id().to_string()) || starts) {
             outcome.stdout = with_notice(&outcome.stdout, event, &state.notice);
+        }
+        if event == Event::UserPromptSubmit && state.orders.get(call.payload.session_id()).is_some_and(|order| order.at == call.clock.now_ms) {
+            outcome.stdout = with_notice(&outcome.stdout, event, UNCONFIRMED);
         }
         outcome
     }

@@ -4,7 +4,7 @@
 //! other event goes on and the transcript says so. The program ends with 0: a refusal is in what it prints.
 
 mod parts;
-mod reply;
+pub(crate) mod reply;
 
 use std::time::{Duration, Instant};
 
