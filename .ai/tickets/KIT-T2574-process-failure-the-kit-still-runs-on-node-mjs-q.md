@@ -200,6 +200,120 @@ NOT READY TO SWITCH: the listener cannot be proved within a turn (see "Open"). h
 
 Commits: 8fc8b480, e668b1db and the one after it that records the caller.
 
+2026-12-30 04:10, loader hand-back: door written and tested, NOT live (nothing published, hooks.json untouched). Open: a stranger taking the port mid-turn after the door dies is believed until the next prompt. Options for Chris after 9 AM: door for everything / a program for every event / program for PreToolUse only and door for the rest (agent's recommendation, one program start per tool call). First the agent tries a listening socket shared by door and service, which would close the gap without program starts. Windows only so far.
+
+2026-12-30, commit review of the t port: archive_done_to from config.yml can point outside the store (kit-t/src/status.rs). Sent to the commands agent: one checked helper for every path read from config.yml, refuse outside .ai.
+
+2026-12-30: published copy c5f50a62 runs t in Rust (bin/kit.exe). Way back: npm run publish:back (returns to 49709ee3, whose bin has no kit.exe, so bin/t starts scripts/t.mjs again by itself).
+
+2026-12-30, review of the shared-socket commit: the service token goes to an unproved peer on a stale lease's port (door/spare.rs is_held, port_of_service, Spare::take). Sent to the loader agent: one helper, health proof first, test with a stranger. Condition before any switch.
+
+### The gap within a turn: the listening socket shared by door and service (2026-12-30)
+
+This replaces, in the section above, the rows "door dies" and "stranger takes the port within a turn", the line "The gap within a turn" under Open, and "no published copy holds the door". Commits 00f0231e (shared socket) and 59a53abe (proof before token). Not published by this agent, hooks/hooks.json unchanged, `rust/target/proved-hooks.json` not written.
+
+**How.** The service holds a duplicate of the door's listening socket. The port stays bound while either process lives, calls wait in the kernel's queue meanwhile, and the next door takes the port from the service. If no door can start, the service closes the waiting connections, so calls are refused at once.
+
+**Trials (real Claude Code sessions, own settings folder, stand-in model).**
+- Door killed within a turn, a stranger trying for the port from then on: it did not get the port; the forbidden branch command was refused by its own check; 0 hook lines failed.
+- Door killed twice under load: 26 events judged, 8 cut off while being judged (connection reset, which PreToolUse refuses); about 2,100 tries to take the port, 0 succeeded.
+- Door AND service killed at one moment: the port is free. A stranger that takes it is believed until the next prompt: the forbidden call ran, the next prompt was refused.
+
+**What remains.**
+1. Both dead at one moment, as above.
+2. One holder only, so its death frees the port: from a door's start until the service has its hold (at once if a service runs, otherwise from the service's own start); from a service's death until the next is up; and all the time while the service is switched off by its `off` file.
+3. Windows only. On macOS and Linux every call is refused: the caller cannot be told, and there is no handover. Left as it is; still a blocker for one hooks file on all machines.
+
+**Can a stranger cause it?** Nobody inside the threat model was found able to end both.
+- A web page has its head read and gets 403. Another user's program reaches only the two ports. Floods of 1,024 half requests, oversized or malformed heads and 200 odd requests left both alive and answering (tests/door_dies.rs).
+- No `panic = "abort"` in rust/Cargo.toml, so a fault in one request does not end the process.
+- Another user who is not an administrator cannot end this user's processes by Windows' own rules: not tried with a second account.
+- Not ruled out: using up the memory of the whole machine. A stranger could otherwise only wait for both to die by chance.
+- A flood can make calls be refused, never let one pass.
+
+**Options.**
+- Door for everything (recommended): no program start per event, 8 per session start and 1 per prompt. Leaves the both-dead case and the short single-holder windows, Windows only.
+- `kit-hook` for everything: a program start per event. Leaves no gap at the port, because it proves the service first.
+- Mixed, `kit-hook` for PreToolUse and the door for the rest: a program start per checked tool call. Leaves the door's gap for Stop and the other events only. NOT written: it was to be written only if the shared socket failed.
+No timing: the machine was busy.
+
+**Conditions before the switch.**
+- CLOSED: events at the door are authenticated (caller is a Claude Code process on record, of this user).
+- CLOSED: caller accepted by program name alone; a taken port only warned about; a live door accepted on another port.
+- CLOSED: session environment kept by broad prefixes.
+- CLOSED: the token went to an unproved peer on a stale lease's port. `door::post` is the one function there that sends a token or leads to a socket, and it runs the token-free /health proof first. Test: `a_stranger_on_the_port_of_a_stale_lease_gets_no_token_and_gives_no_port`; its stale door lease names a process whose command line does hold `--door`, so `keep::runs` alone would have been fooled.
+- NARROWED, for Chris: the fixed port proves its listener only at a session start and a prompt; within a turn it now takes the death of both.
+- OPEN: macOS and Linux.
+- OPEN: the published copy. Runtime 2c67e63a, published by another agent, knows `--door` but without the shared socket and the proof. A publish holding 00f0231e and 59a53abe comes before the steps under "Switch, once decided".
+
+Tests on this code: door_dies 7, door 9, swap 11, codex 5, claude_http_trial 5 of 6 (the published-copy trial not run). On 00f0231e: service 10, claude 6, claude_wiring 3, scripts/publish-programs.test.mjs 27 (with another writer's uncommitted edits in it).
+
+2026-12-30, addition to the shared-socket section, third commit '8c97fe84'. (1) A service that is leaving answered /health without proof, so the door never told it of a stopped call; it now proves itself with the status of leaving, and door::post asks for the proof alone. (2) Who sends a token: door::post (proof inside); client.rs ask_lease, whose two callers take only a lease that proved itself just before; self_check.rs, which posts to the port its own process listens on. Between proof and post there are two connections, so a peer that dies in between and is replaced at that instant is not caught. (3) Rerun on this code: door_dies 7, door 9, service 10, swap 11, codex 5, claude_http_trial 5 (published-copy trial not run), publish-programs 27. (4) The published copy is now b8aa89af; not checked whether it holds the shared socket.
+
+2026-12-30, correction to the addition above: its commit is 85cecb0b. The published copy b8aa89af is built from a commit that holds 00f0231e, 59a53abe and 395e177b, and not 85cecb0b. So the condition 'published copy' is narrowed to: one more publish, for the leaving service's proof. The http lines are still in no hooks file, so the door is not started.
+
+2026-12-30 07:15: shared listening socket works (00f0231e, 59a53abe, 85cecb0b): a stranger gets the port only when door and service die at the same moment, believed until the next prompt; no way found for anyone in the threat model to cause that. Recommendation to Chris is now: door for everything. Question after 9 AM. Loader agent goes on with publish-wiring.mjs, loaded.mjs, macOS/Linux caller identity.
+
+2026-12-30, review of the builds port: a junction under incremental/ could lead a delete outside the checkout (kit-builds/src/stale_link.rs); outside Windows a stopped build leaves children running (worker.rs). Sent to the commands agent, the delete first.
+
+cap and builds run in Rust and are live. cap: b8aa89af. builds: ff3d4959 with its safety fixes 9c346941; the live copy is 9c346941. Way back: npm run publish:back (goes to the copy left last). Both publishes carried the loader agent's hook-service commits.
+
+A first builds publish (ff3d4959) was cancelled before it went live, after the commit review: the stale-link recovery could delete through a linked incremental folder. Every folder delete now goes through kit-base guarded_delete (refuses any reparse point below the checked folder, re-checked right before each delete); no crate named clears nothing. A stopped run ends its whole tree (own process group outside Windows) and its build folders stay taken until that tree is gone. The JavaScript (scripts/broker/incremental.mjs, detached-run.mjs) has both faults still; it runs only for callers that import it.
+Run on Linux (WSL): the kit-base tests of the delete and of the tree stop, 4 passed. NOT run on Unix: kit-builds as a whole (SQLite needs a C compiler for that target here), so builds --run itself is unproven there.
+
+To the loader agent (a45fb3a18c2af6ce1): builds --wait is mine and is done; bin/builds --wait uses kit-broker's build_write_hold, not hooks/lib/build-write-hold.mjs. scripts/broker/build-wait.mjs is no longer reached through bin/builds.
+
+Measured, median of 5 (processes, ms, machine busy): run 12, 913, 28% -> 7, 309, 31%; result 8, 381, 13% -> 2, 40, 38%; wait on a free file 4, 520, 26% -> 2, 57, 39%; ended 8, 471, 13% -> 9, 186, 42% (git per checkout); broken 4, 222, 18% -> 2, 39, 35%; help 4, 217, 12% -> 2, 39, 28%; readout 6, 1053, 20% -> 2, 56, 29%. cap bug 2, 2042, 35% -> 2, 455, 51%; cap note 2, 2123, 42% -> 2, 481, 52%.
+
+Proof: 11 command lines gave the same output, error text, exit code and output file from both programs, and each read the other's run records; --help, --broken, --ended, --result, refusals byte-equal. Tests: kit-builds 20, kit-api runs 6, waits 4, launchers 2, supporting crates' named tests passed.
+
+Deliberate differences: a wrong --cancel or --result without an id says a run id is required; a stale link with a link in the way, or no crate named, is not retried; bash is assumed to know pipefail on Windows without a probe.
+Still Node inside builds: a git push inside a run starts scripts/broker/push-gate.mjs.
+
+Hook service side, what was still JavaScript. (1) hook-service --wiring <tree> (hook-service/src/published_wiring.rs) prints what scripts/publish-wiring.mjs says; compared case by case with the script on today's hooks.json, claude-http.json and claude.json, whole and with faults (tests/published_wiring.rs, 5 passed). Only the words of the JSON reader after 'cannot be read' differ. runtime-publish.mjs still calls the script: its tests publish stand-in programs that are text files. (2) kit-hook loaded (src/loaded.rs) equals hooks/service-module/loaded.mjs in words and files left (tests/loaded.rs 1, lib loaded:: 4 passed). hooks.json not changed: once a published copy holds this kit-hook, the line is command '${CLAUDE_PLUGIN_DATA}/../../../claude-kit-runtime/current/bin/kit-hook' with args [loaded]; the door wiring needs no such line. (3) builds --wait landed in Rust by the commands agent (ff3d4959), left alone. (4) door/program: Linux by /proc ran for real in WSL (10 passed; as another user it answers none); macOS by libproc only type-checked, its structure offsets tested on made-up bytes, never run on a Mac. The whole hook service was never built for either system (bundled SQLite needs a C compiler for the target). Port handover, the service's hold on the port and the door-process check stay Windows only. Claude Code is also known by its installer's folder claude/versions.
+
+2026-12-30 08:30: loader round 4: wiring check and session-start guard in Rust with parity (not called live yet), caller identity on Linux run in WSL, macOS never run (ca6dfe3c, 5972f281, 99b1fa90, fd11d9b0). List of JavaScript left on that side is in the agent's hand-back: the hooks module (goes with the door), gate-wiring.test.mjs, the publisher with 13 scripts and 8 tests. Publisher port started; no live publish with it without its own check.
+
+q fts is answered in Rust since b7603d38, with a fix in 1b47ffb4, both published. 95 real command lines gave the same output, error text and exit code in both programs. Now 6 processes, none of them Node, and 304 ms (median of 5, machine 67 % busy); the JavaScript took 571 ms (68 % busy). FAULT OF MINE, live for about 10 minutes between the two publishes: started from the runtime's link 'current', the program took the .ai snapshot in the published copy for a second kit store, so each q fts read thousands of items anew and took 2 to 16 s. Cause: is_sealed_runtime knew a published copy by its commit name only. Now it knows the link too; kit-store tests/fill.rs shows a second fill reads nothing. t and cap filled the database through the same function and are cured with it. Lesson for each later port: time the published program itself before leaving it live, not only the build in target/. Still to Node: q fts of a root the registry does not know, --no-db, and an option it lacks (files a gap). Way back: npm run publish:back.
+
+2026-12-30 06:00: automated commit review, two points in rust/crates/kit-gates: network paths from a prompt touched before the local check (src/place.rs), guessable temp folder for the dry-run transcript (src/agent.rs). Sent to agent afb30a54daf44ab07 with a search for the same shapes in the other crates.
+
+The publisher is in Rust: crate kit-publish, run as 'kit publish', landed df93db9b (link and command-line reader moved to kit-base), 85361745 (the publisher), 45932c21 (launcher scripts/publish-runtime, npm scripts go through it). The npm scripts still run scripts/runtime-publish.mjs; CLAUDE_KIT_PUBLISH=rust runs the published 'kit publish' and refuses while the published kit holds none. No live publish was made with it. Tests: kit-publish tests publish 7, prune 6, lock 3, followup 1, wiring 4, lib 3; beside_the_script runs both publishers through the same 26 steps and compares output, exit code, every file and link, and the words given to cargo; kit-api publish_launcher 1 runs the four npm scripts through cmd and sh. Differences on purpose, all keep more: a copy a program was started from through a link, a copy with an open file, and every copy while the registry or the processes cannot be read. Way in: one ordinary publish installs the program; then a publish of a later commit with CLAUDE_KIT_PUBLISH=rust and --keep above the number of copies, so nothing is deleted; read back current, previous, the file list and the service; undo with npm run publish:back without the variable. The .mjs files stay until that was read back; then the default in scripts/publish-runtime(.cmd) flips, and the marker in hook-housekeeping/src/session.rs (scripts/runtime-publish.mjs exists) has to name another file before that script goes.
+
+Handoff, 2026-12-30, commands agent (brief items 2 and 3).
+
+Runs in Rust and starts no Node (published): `t` notes, edit, session, uat, note, epic, request, question, new, status, tick, untick, criterion, link, unlink, files, comment, ack; `cap`; `builds` (--run, --result, --wait, --ended, --broken, readout); the cargo shim's own part; `q` code, sym, file, lines, show, fts; `q gates <gate>` and its dry runs --draft, --check and --check-text (b26aac20), several drafts in one call.
+
+Processes and median time, before then after (machine busy 12 to 47 % unless said):
+- t notes 6, 1613 ms; 2, 440 ms. t session 6, 1384; 2, 387. t comment 6, 4529; 2, 477. t note 6, 2401; 2, 823.
+- cap bug 2, 2042; 2, 455. cap note 2, 2123; 2, 481.
+- builds --run 12, 913; 7, 309. --result 8, 381; 2, 40. --wait 4, 520; 2, 57. --ended 8, 471; 9, 186. --broken 4, 222; 2, 39. readout 6, 1053; 2, 56.
+- cargo --version by the shim 6, 281 to 572; 6, 123 (none of them Node now).
+- q show 4, 69; 2, 48. q code 8, 302; 6, 392 (80 % busy). q fts 6, 571 (68 %); 6, 304 (67 %).
+- q gates reply --draft 20, 1110 (29 to 35 %); 2, 454 (23 to 27 %). agent 18, 1292; 2, 454. question 17, 730 (40 to 44 %); 2, 675 (24 to 26 %). Three reply drafts in one call: 479.
+
+Still starts Node, with the ticket's calls in 5 days: `t` decide 639, and its verbs revise, triage, sign, asked, ask, resolve, config, red-by-design, move, receipt, and edit of a decision's body; gate-strictness 464; asked 194; claims 61; code-graph, deck-deploy, duplicates, land-patch, move-lines, rem and restore-tree (calls not counted); `q` recent and the other verbs not named above, and q fts with --no-db, --topic, --help, an unknown --root or an option it lacks; a git push inside `builds --run` (scripts/broker/push-gate.mjs); builds of every project not set to "rust" in ~/.claude/claude-kit-build-budget.json (only marblequest is); cargo-nextest and cargo-ndk; the daily code index sweep; the live filing of check faults and process failures (kit_t::filing::file can do it now: check_fault.rs file_tickets and hook-reply-rules filing.rs are the callers to move).
+
+Item 2, the service as the API, is NOT built. The commands are written for it: kit_store::command takes Call{args, cwd, env, kit_root, now_ms, early} and gives Answer{stdout, stderr, code}, with no print, exit or process folder inside t and cap. Each now runs in the small Rust program itself. Next step there: one module in hook-service and one route line in server.rs before event::answer_then; send only when the lease's kit root is the client's own; a call accepted and then lost is reported, never run twice; `builds --run` stays in the client. No route line exists yet, so the loader agent has nothing of mine in its files.
+
+Next step in the port: `t decide` with its duplicate, restate and terms checks, then revise and triage.
+
+Deliberate differences from the JavaScript: q gates judges the session of the caller (CLAUDE_CODE_SESSION_ID) before the newest transcript; it leaves the triage line out; a check that failed is said to have judged nothing; JSON errors are worded by serde. `t` archives old session entries, finds an id by file name first, and says on stderr when a verb is still JavaScript. `builds` says a missing id for --cancel and --result. q fts names a store file it could not read.
+
+Proof of the dry runs: 145 real drafts of marblequest judged by both programs, every verdict and exit code equal. In 7 the text differed: 6 are wordings and one note that the live Rust checks have and the old JavaScript copies lack, 1 is one more word in an advisory list of terms (cause not checked). No .mjs was deleted: the old modules are still imported by the tests and hooks/legacy.
+
+Review of 2026-12-30, two findings in kit-gates, both real, fixed in 4086fd13: a path in a prompt was opened before it was known to be local; the stand-in transcript lay in a known temp folder. One check now, kit_store dispatch_target::is_openable. The same shapes elsewhere: the dispatch guard's worktree search let `/\host\share` through (fixed); the id folder of `t` and the transcript measures' cache followed a planted folder (fixed). Left for their owners: hook-commit-gate embeds.rs `kept_in` (temp/claude-kit-embeds) and kit-publish followup.rs `failed_of` (temp/kit-publish-<process id>, create_dir_all). The JavaScript id-reserve.mjs still follows a planted folder until `t decide` is ported. kit-q rev.rs is safe: create_dir refuses a name that is there.
+
+Way back from a publish: `npm run publish:back`.
+
+Publisher, later the same day: 06453d9d adds a hook-service test (swap, a_step_back_of_the_publisher_hands_over_and_the_service_it_started_stays) that moves current three times through 'kit publish --back' with a built service; the last service still judges after the publisher ended. Copies of the real runtime folder: two runs (rust/target/publish-real.txt with nothing deleted, 30265 entries alike; publish-real-2.txt with --keep 2, the two oldest copies deleted by both, 18934 entries alike), every step alike. Both runs then ended red on the test's own last check, that the real folder had not changed: ordinary publishes by another agent ran meanwhile (b26aac20, 4086fd13, 32515008). No finished copy was gone. The check now looks at finished copies only; the run of that is run-20261230122109-e71f, output rust/target/publish-real-3.txt, read with builds --result. The launcher is in live use on its default route since 4086fd13. The published copy 32515008 already holds kit publish, so the first live Rust publish needs no publish before it. Left alone and untested: 17 .staging-* folders of dead publishes in the real runtime folder, which neither publisher sweeps.
+
+Addition to the handoff: 32515008 is live; timed while other agents built: q gates reply 2 processes, 596 ms (56 % busy); q fts 6, 860 ms (57 %); builds --ended 9, 325 ms (82 %); t --help 2, 48 ms (66 %). 01931577 adds a test of a brief judged with no session on the machine. The search for the two shapes covered drive-letter patterns and temp_dir uses only. One more place for its owner: hook-sync-data replay.rs puts a git index at a guessable name in the temp folder. kit-store turn_state.rs checks its folder for a link and an owner before use.
+
+2026-12-30: for the questionnaire after 9 AM: only marblequest's builds use the Rust runner; agent recommends all projects (~/.claude/claude-kit-build-budget.json). Agent afb30a54daf44ab07 goes on with the service API, then gate-strictness and t decide.
+
+run-20261230122109-e71f ended green (rust/target/publish-real-3.txt): on copies of the real runtime folder a publish that deletes the two oldest copies, a step back and a step forward are alike by both publishers, 18979 entries, and the real folder is unchanged.
+
 ## History
 - [2026-12-29 16:26] (created) bug — Process failure: the kit still runs on Node .mjs. q, t, cap and other kit scripts are .mjs under node (bin/q execs node scripts/q.mjs);…
 - [2026-12-29 16:37] (comment) criterion added: The standing-rules block and every agent definition say the kit is Rust only
