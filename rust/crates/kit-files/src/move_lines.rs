@@ -136,16 +136,23 @@ fn run_typed(call: &Call, typed: &Typed) -> Result<String, String> {
         return Ok(format!("move-lines (dry run, nothing written)\n  {summary}\n"));
     }
 
+    // Hand-written text stays one: a file that holds some after the move is not recorded as a tool's own save.
+    let is_clean = |file: &Written| file.before.as_deref().is_none_or(|before| guard.is_accounted_for(file.path, before));
+    let is_source_clean = is_clean(left);
+    let (credited, by_hand): (Vec<&Written>, Vec<&Written>) = files.iter().partition(|file| is_source_clean && is_clean(file));
+
     let written = files.iter().try_for_each(|file| on_disk::write(file.path, &file.after)).map_err(|why| why.to_string());
     if let Err(why) = written.and_then(|()| prove(&old.lines, left, dests, &moved)) {
         let stuck: Vec<String> = files.iter().filter_map(|file| Some(format!("{} ({})", file.path, file.put_back().err()?))).collect();
         let end = if stuck.is_empty() { "every file put back".to_string() } else { format!("NOT put back: {}", stuck.join(", ")) };
         return Err(format!("{why}; {end}"));
     }
-    guard.credit(files.iter().map(|file| file.path), call.now_ms);
+    guard.credit(credited.iter().map(|file| file.path), call.now_ms);
+    let told = |file: &&Written| format!("  {} is not recorded as a tool's own save: it holds lines that neither HEAD nor an Edit or Write accounts for\n", file.path);
+    let by_hand: String = by_hand.iter().map(told).collect();
     let emptied = if moves.kept.is_empty() { format!("  {source} is now empty and left in place: remove it through the normal, guarded route (q gates source)\n") } else { String::new() };
     Ok(format!(
-        "move-lines: moved {} lines verbatim\n  {summary}\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty ({} lines)\n{emptied}",
+        "move-lines: moved {} lines verbatim\n  {summary}\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty ({} lines)\n{by_hand}{emptied}",
         moved.len(),
         old.lines.len()
     ))

@@ -96,6 +96,28 @@ fn a_file_a_tool_saved_moves_and_one_changed_since_does_not() {
     assert_eq!(sides.agree("move-lines", &["changed.cpp", "1=changed-part.cpp"]).code, 1);
 }
 
+/// A file edited by hand stays unrecorded, whichever way its lines go.
+#[test]
+fn a_move_records_no_hand_edit_as_a_tools_own() {
+    let sides = Sides::new("move-credit");
+    sides.commit(&[("clean.cpp", &numbered(5, "\n")), ("crlf.cpp", &numbered(5, "\r\n")), ("edited.cpp", "a\n"), ("part.cpp", "a\n"), ("kept.cpp", "a\n")]);
+    sides.write(&[("repo/edited.cpp", &numbered(5, "\n")), ("repo/part.cpp", "by hand\n")]);
+    let recorded = |file: &str| {
+        let [old, new] = sides.recorded(file);
+        assert_eq!(old, new, "{file}");
+        new
+    };
+    sides.agree("move-lines", &["clean.cpp", "1=new.cpp", "--append", "2=part.cpp", "3=kept.cpp"]);
+    assert!(recorded("clean.cpp") && recorded("new.cpp") && recorded("kept.cpp"), "committed text and a new file");
+    assert!(!recorded("part.cpp"), "lines written by hand stood in it");
+    sides.agree("move-lines", &["crlf.cpp", "1=crlf-new.cpp"]);
+    assert!(recorded("crlf.cpp") && recorded("crlf-new.cpp"));
+    sides.agree("move-lines", &["edited.cpp", "1=from-edited.cpp"]);
+    assert!(!recorded("edited.cpp") && !recorded("from-edited.cpp"), "the source was edited by hand");
+    sides.agree("move-lines", &["--append", "clean.cpp", "1=kept.cpp"]);
+    assert!(recorded("clean.cpp") && recorded("kept.cpp"), "what a move recorded stays accounted for");
+}
+
 #[test]
 fn the_kits_own_hooks_do_not_move() {
     let sides = Sides::new("move-kit");

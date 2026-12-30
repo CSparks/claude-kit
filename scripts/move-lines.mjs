@@ -22,7 +22,7 @@ import { dirname } from 'node:path';
 import { fileLengthVerdict } from '../hooks/lib/limits.mjs';
 import { isMain } from './is-main.mjs';
 import { parseMoveLinesArgs } from './move-lines/args.mjs';
-import { creditMove, moveLinesProblem } from './move-lines/guard.mjs';
+import { creditMove, isAccountedFor, moveLinesProblem } from './move-lines/guard.mjs';
 import { joinLines, planMoves, sortedDiff, splitLines } from './move-lines/plan.mjs';
 
 const DIFF_SHOWN = 10;
@@ -72,6 +72,11 @@ export function moveLines(argv, { out = process.stdout, err = process.stderr, cw
   const summary = [`${source}: ${lines.length} -> ${carve.kept.length} lines`, ...plans.map((p) => `${p.dest}: ${p.before.length} -> ${splitLines(p.text).lines.length} lines (${p.created ? 'created' : 'appended'})`)];
   if (dryRun) { out.write(`move-lines (dry run, nothing written)\n  ${summary.join('\n  ')}\n`); return 0; }
 
+  // Hand-written text stays one: a file that holds some after the move is not recorded as a tool's own save.
+  const sourceClean = isAccountedFor(source, cwd);
+  const credited = !sourceClean ? [] : [...plans.filter((p) => p.created || isAccountedFor(p.dest, cwd)).map((p) => p.dest), source];
+  const byHand = [...plans.map((p) => p.dest), source].filter((file) => !credited.includes(file));
+
   const originals = plans.map((p) => ({ dest: p.dest, existed: !p.created, text: p.created ? '' : readFileSync(p.dest, 'utf8') }));
   const restore = () => {
     for (const o of originals) { if (o.existed) writeFileSync(o.dest, o.text); else rmSync(o.dest, { force: true }); }
@@ -83,9 +88,10 @@ export function moveLines(argv, { out = process.stdout, err = process.stderr, cw
     const failure = verify(lines, source, plans, movedAll);
     if (failure) { restore(); err.write(`move-lines: verbatim proof failed, every file put back: ${failure}\n`); return 1; }
   } catch (e) { restore(); err.write(`move-lines: ${e.message}; every file put back\n`); return 1; }
-  creditMove({ files: [source, ...plans.map((p) => p.dest)], cwd });
+  creditMove({ files: credited, cwd });
+  const told = byHand.map((file) => `  ${file} is not recorded as a tool's own save: it holds lines that neither HEAD nor an Edit or Write accounts for\n`).join('');
   const emptied = carve.kept.length ? '' : `  ${source} is now empty and left in place: remove it through the normal, guarded route (q gates source)\n`;
-  out.write(`move-lines: moved ${movedAll.length} lines verbatim\n  ${summary.join('\n  ')}\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (${lines.length} lines)\n${emptied}`);
+  out.write(`move-lines: moved ${movedAll.length} lines verbatim\n  ${summary.join('\n  ')}\n  proof: sorted line diff of the source before against the source after plus the moved lines is empty (${lines.length} lines)\n${told}${emptied}`);
   return 0;
 }
 

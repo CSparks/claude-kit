@@ -11,7 +11,7 @@ use kit_base::clock::Clock;
 use kit_base::jspath::realpath;
 use kit_base::Env;
 use kit_store::command::{Answer, Call};
-use kit_store::tool_writes::{hash_of, record_tool_write};
+use kit_store::tool_writes::{hash_of, record_tool_write, tool_write_proves};
 use kit_store::turn_state::TurnStore;
 use regex::Regex;
 
@@ -89,6 +89,13 @@ impl Side {
         record_tool_write(&TurnStore::of(&self.env), &root, file, &hash_of(&bytes), Clock::system().now_ms, "s1|", false);
     }
 
+    /// Whether the file as it is now is on record as a tool's own save.
+    fn is_recorded(&self, file: &str) -> bool {
+        let bytes = fs::read(self.path(&format!("repo/{file}"))).expect("the file");
+        let root = realpath(&self.path("repo")).expect("the repo");
+        tool_write_proves(&TurnStore::of(&self.env), &root, file, 0, &[hash_of(&bytes)], "", false)
+    }
+
     /// The text without what is this copy's own.
     fn plain(&self, text: &str) -> String {
         let real = realpath(&self.path("")).expect("the copy's folder");
@@ -155,6 +162,10 @@ impl Sides {
         self.each(|side| files.iter().for_each(|(path, text)| drop(side.dir.write(&format!("repo/{path}"), text))));
         self.git(&["add", "-A"]);
         self.git(&["commit", "-q", "-m", "a commit"]);
+    }
+
+    pub fn recorded(&self, file: &str) -> [bool; 2] {
+        [0, 1].map(|at| self.0[at].is_recorded(file))
     }
 
     /// The library alone.

@@ -8,6 +8,7 @@ use kit_base::exec::git_try;
 use kit_base::jspath::{self, slashed, Style};
 use kit_base::{local_files, paths, Env};
 use kit_shell::source_path::is_source_path;
+use kit_store::history_blobs::{blob_id, endings};
 use kit_store::kit_checkout::is_kit_checkout;
 use kit_store::tool_writes::{hash_of, record_tool_write, tool_write_proves};
 use kit_store::turn_state::TurnStore;
@@ -18,6 +19,8 @@ use crate::on_disk::{is_inside, link_on_the_way, relative};
 const WRITER: &str = "move-lines|";
 const PROTECTED_FOLDERS: [&str; 5] = [".claude", ".claude-plugin", ".githooks", ".husky", ".ai"];
 const KIT_HOOKS: &str = "hooks/";
+/// Of the endings of a text: as it is, and with LF.
+const AS_GIT_KEEPS_THEM: usize = 2;
 
 pub struct Guard<'a> {
     /// The real path of the checkout's top.
@@ -64,12 +67,24 @@ impl<'a> Guard<'a> {
         Ok(())
     }
 
+    fn is_saved(&self, rel: &str, bytes: &[u8]) -> bool {
+        tool_write_proves(&self.turns, &self.root, rel, 0, &[hash_of(bytes)], "", false)
+    }
+
+    /// Whether these bytes of a file are what HEAD holds of it or what a tool saved: nobody wrote in it by hand since.
+    pub fn is_accounted_for(&self, path: &str, bytes: &[u8]) -> bool {
+        let Some(real) = jspath::realpath(path) else { return false };
+        let rel = self.below(&real);
+        let head = git_try(&["rev-parse", "--verify", "--quiet", &format!("HEAD:{rel}")], &self.root, self.env);
+        let is_head = || endings(bytes.to_vec()).iter().take(AS_GIT_KEEPS_THEM).any(|bytes| blob_id(bytes) == head.out.trim());
+        head.ok && is_head() || self.is_saved(&rel, bytes)
+    }
+
     fn may_read(&self, source: &str) -> Result<(), String> {
         let real = jspath::realpath(source).ok_or_else(|| format!("{source} does not exist"))?;
         let rel = self.below(&real);
         let is_tracked = git_try(&["--literal-pathspecs", "ls-files", "--error-unmatch", "--", &rel], &self.root, self.env).ok;
-        let is_saved = || local_files::read(&real).is_ok_and(|bytes| tool_write_proves(&self.turns, &self.root, &rel, 0, &[hash_of(&bytes)], "", false));
-        if is_tracked || is_saved() {
+        if is_tracked || local_files::read(&real).is_ok_and(|bytes| self.is_saved(&rel, &bytes)) {
             return Ok(());
         }
         Err(format!("{source} is neither tracked by git nor a file an Edit or Write tool left as it is: commit it, or save it with Write first"))

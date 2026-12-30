@@ -1,6 +1,7 @@
 // guard.mjs — which files move-lines may read lines from and write lines into (KIT-T1159).
 //
 //   creditMove({ files, cwd })   record the content of each file a finished move wrote in the accepted-writes ledger
+//   isAccountedFor(file, cwd)    the file is what HEAD holds or a tool saved, so a move may record it; asked before the move
 //   moveLinesProblem({ source, dests, cwd }) -> string   '' when the move is allowed, else the first reason it is not
 //     source and every dest (absolute paths): inside the git root of `cwd` by real path, a hand-authored source path
 //     (isSourcePath, judged on the root-relative path), no symlink or junction on the way from the root to it, and
@@ -12,6 +13,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gitTry } from '../../hooks/lib/exec.mjs';
+import { blobId, byteVariants } from '../../hooks/lib/history-blobs.mjs';
 import { isKitCheckout } from '../../hooks/lib/kit-checkout.mjs';
 import { isSourcePath, slashed } from '../../hooks/lib/source-path.mjs';
 import { hashOf, recordToolWrite, toolWriteProves } from '../../hooks/lib/tool-writes.mjs';
@@ -71,6 +73,17 @@ function sourceProblem(source, realRoot) {
 function gitRootOf(cwd) {
   const top = gitTry(['rev-parse', '--show-toplevel'], cwd);
   return top.ok ? realOrNull(top.out.trim()) : null;
+}
+
+/** Whether the file holds what HEAD holds of it or what a tool saved: nobody wrote in it by hand since. */
+export function isAccountedFor(file, cwd = process.cwd()) {
+  const realRoot = gitRootOf(cwd);
+  const real = realOrNull(file);
+  if (realRoot === null || real === null) return false;
+  const rel = slashed(relative(realRoot, real));
+  const head = gitTry(['rev-parse', '--verify', '--quiet', `HEAD:${rel}`], realRoot);
+  const [raw, lf] = byteVariants(readFileSync(real));
+  return (head.ok && [raw, lf].map(blobId).includes(head.out.trim())) || toolWriteProves(realRoot, rel, 0, hashOf(raw));
 }
 
 /** Credit the files a finished move wrote to the accepted-writes ledger, so the shell-call attribution does not blame the call for them. */
