@@ -4,11 +4,12 @@
 // and the Vite page server (port 5173, lib/vite-dev.mjs) when none answers, detached and hidden. Waits only for one local port
 // probe, fails open, and prints nothing except, once per machine, the command that sets the kit checkout while it is unset.
 
-import { ensureUp, serverFile, webDir } from '../lib/web-ui.mjs';
+import { ensureUp, isPagePublished, serverFile, touchActive, webDir } from '../lib/web-ui.mjs';
 import { ensureVite, unsetNotice } from '../lib/vite-dev.mjs';
 
 try {
-  ensureUp({ dir: webDir(), serverFile: serverFile() });
+  if (isPagePublished()) touchActive(webDir());
+  else ensureUp({ dir: webDir(), serverFile: serverFile() });
   await ensureVite({ dir: webDir() });
   process.stdout.write(unsetNotice(webDir()));
 } catch {

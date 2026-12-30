@@ -119,7 +119,6 @@ fn nothing_starts_and_the_one_port_is_named_when_the_published_copy_brings_its_p
     };
     assert_eq!(address(&side), "http://127.0.0.1:5173/questions");
 
-    side.write("runtime/current/scripts/q.mjs", "");
     side.write("runtime/current/web-page/index.html", "");
     side.env.remove("CLAUDE_KIT_REPO");
     assert_eq!(run(&side, "UserPromptSubmit"), Answer::pass(), "no checkout is needed for the page");
