@@ -1894,7 +1894,9 @@ name = "kit-t"
 version = "0.1.0"
 dependencies = [
  "hook-dispatch-rules",
+ "hook-reply-rules",
  "kit-base",
+ "kit-broker",
  "kit-store",
  "regex",
  "serde_json",

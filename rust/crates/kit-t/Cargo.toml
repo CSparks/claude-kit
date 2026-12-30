@@ -6,7 +6,9 @@ publish.workspace = true
 
 [dependencies]
 hook-dispatch-rules = { path = "../hook-dispatch-rules" }
+hook-reply-rules = { path = "../hook-reply-rules" }
 kit-base.workspace = true
+kit-broker = { path = "../kit-broker" }
 kit-store.workspace = true
 regex.workspace = true
 serde_json.workspace = true

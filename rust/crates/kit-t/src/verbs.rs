@@ -6,17 +6,13 @@ use kit_store::js::iso_string;
 use kit_store::questions::uat_day::{record_elsewhere, record_handoff, uat_log, uat_root, ELSEWHERE_USAGE, RECORD_USAGE};
 use kit_store::t_session::{edit_session, write_session, Edit, WriteOptions};
 
-use crate::item_file::find_with_front;
-use crate::{comments, create, criteria, decision, edit, files, inbox, link, new, status, thrown, usage, Done, Stop, Task};
+use crate::filing::ask_again;
+use crate::item_file::{find, find_with_front};
+use crate::{comments, config, config_edit, create, criteria, decision, edit, files, inbox, link, move_item, new, questions, receipt, red_tests, status};
+use crate::{thrown, usage, Done, Stop, Task};
 
-/// The verbs `scripts/t.mjs` still answers.
-const HANDED_OVER: &[&str] = &["config", "red-by-design", "asked", "ask", "resolve", "move", "receipt"];
 /// The options a comment takes: any other is likely meant for another verb.
 const COMMENT_FLAGS: [&str; 3] = ["author", "file", "root"];
-
-pub fn is_handed_over(verb: &str) -> bool {
-    HANDED_OVER.contains(&verb)
-}
 
 pub fn act(verb: &str, task: &mut Task) -> Done {
     match verb {
@@ -37,6 +33,13 @@ pub fn act(verb: &str, task: &mut Task) -> Done {
         "files" => files::files(task),
         "comment" => comment(task),
         "ack" => ack(task),
+        "asked" => asked(task),
+        "ask" => questions::ask(task),
+        "resolve" => questions::resolve(task),
+        "move" => move_item::move_item(task),
+        "receipt" => receipt::receipt(task),
+        "red-by-design" => red_tests::red_by_design(task),
+        "config" => config_edit::config(task),
         _ => Err(Stop::misused(format!("t: unknown subcommand '{verb}'\n{}", usage::ALL))),
     }
 }
@@ -146,6 +149,19 @@ fn comment(task: &mut Task) -> Done {
     let called: Vec<String> = added.mentions.iter().map(|name| format!("@{name}")).collect();
     let called = if called.is_empty() { String::new() } else { format!(" — mentions {}", called.join(" ")) };
     task.say(format!("comment: {id}#{} by @{author}{}{called}", added.number, if added.is_long { " (body → Notes)" } else { "" }));
+    Ok(())
+}
+
+fn asked(task: &mut Task) -> Done {
+    let id = task.word(0).to_string();
+    if id.is_empty() {
+        return Err(Stop::misused(usage::ASKED));
+    }
+    let item = find(&task.root, &id).map_err(thrown)?;
+    let note = task.flags.text("note").unwrap_or("asked again");
+    let done = ask_again(task.call, &item.path, note, &config::read(&task.ai()).priorities).map_err(thrown)?;
+    task.refresh();
+    task.say(format!("asked: {} asked {}x, priority {} -> {}", item.field("id"), done.times, done.from, done.to));
     Ok(())
 }
 

@@ -90,7 +90,12 @@ impl Task<'_> {
 
     /// Brings the database and the generated views level. The item is written by now, so a failure is told and is no error.
     pub fn refresh(&mut self) {
-        if let Err(why) = board::rebuild(&self.call.env, &self.call.kit_root, &self.root) {
+        self.refresh_at(&self.root.clone());
+    }
+
+    /// [`Task::refresh`] for the project at `root`.
+    pub fn refresh_at(&mut self, root: &str) {
+        if let Err(why) = board::rebuild(&self.call.env, &self.call.kit_root, root) {
             self.warn(format!("t: the item is written; the board index failed: {}", why.lines().next().unwrap_or_default()));
         }
     }
@@ -169,9 +174,6 @@ pub fn run(call: &Call) -> Option<Answer> {
         return Some(out);
     }
     let Some(verb) = verb else { return ended(out, Stop::misused(usage::ALL)) };
-    if verbs::is_handed_over(&verb) {
-        return None;
-    }
     out.stderr = unserved_line(call);
     let root = match flags.text("root") {
         Some(root) => call.resolve(root),

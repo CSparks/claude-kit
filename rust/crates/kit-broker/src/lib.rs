@@ -11,6 +11,7 @@ pub mod build_wrap;
 pub mod builds;
 pub mod cargo_lock;
 pub mod config;
+pub mod config_schema;
 pub mod config_yaml;
 pub mod finished_log;
 pub mod flags;

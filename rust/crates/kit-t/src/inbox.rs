@@ -10,7 +10,7 @@ use kit_store::store_writes::move_new_as_verb;
 use crate::new::{write_ticket, Wish};
 use crate::{cap_text, item_file, thrown, Done, Task};
 
-const INBOX: &str = "inbox";
+pub const INBOX: &str = "inbox";
 const NOTE: &str = ".md";
 const README: &str = "readme";
 

@@ -91,6 +91,14 @@ pub fn append_as_verb(env: &Env, path: &str, text: &str, now_ms: i64) -> io::Res
     Ok(())
 }
 
+/// Removes a file of the store as one of its verbs.
+pub fn remove_as_verb(env: &Env, path: &str, now_ms: i64) -> io::Result<()> {
+    let before = stamp_of(path);
+    std::fs::remove_file(path)?;
+    record_store_write(&TurnStore::of(env), path, before, now_ms);
+    Ok(())
+}
+
 /// Moves a file and records both ends; `held` is what stood at `to` before the verb.
 fn move_over(env: &Env, from: &str, to: &str, held: Stamp, now_ms: i64) -> io::Result<()> {
     let before = stamp_of(from);

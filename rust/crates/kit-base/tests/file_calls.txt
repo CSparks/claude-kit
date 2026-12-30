@@ -213,7 +213,7 @@ kit-store/src/kit_checkout.rs 1
 kit-store/src/kit_data.rs 2
 kit-store/src/session.rs 2
 kit-store/src/session_overlap.rs 1
-kit-store/src/store_writes.rs 12
+kit-store/src/store_writes.rs 13
 kit-store/src/tool_writes.rs 6
 kit-store/src/t_session.rs 11
 kit-store/src/board/heads.rs 1
@@ -228,7 +228,7 @@ kit-store/src/frameworks/turn_writes.rs 2
 kit-store/src/frameworks/hand_writes/pending.rs 3
 kit-store/src/questions/queued_dispatch.rs 3
 kit-store/src/questions/q_framework.rs 1
-kit-store/src/questions/red_by_design.rs 2
+kit-store/src/questions/red_by_design.rs 3
 kit-store/src/questions/uat_day.rs 3
 kit-store/src/tickets/agent_roster.rs 3
 kit-store/src/tickets/anchor_guard.rs 2

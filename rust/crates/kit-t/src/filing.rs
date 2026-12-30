@@ -68,8 +68,16 @@ fn set_after(front: &str, key: &str, value: &str, after: &str) -> String {
     }
 }
 
+/// What one more ask made of a ticket.
+pub(crate) struct Asked {
+    pub times: u64,
+    /// The priority before and after.
+    pub from: String,
+    pub to: String,
+}
+
 /// One more ask for a ticket: it is counted, and the priority goes up a step.
-fn ask_again(call: &Call, path: &str, reference: &str, priorities: &[String]) -> Result<(), String> {
+pub(crate) fn ask_again(call: &Call, path: &str, reference: &str, priorities: &[String]) -> Result<Asked, String> {
     let text = read(path)?;
     let parts = split_frontmatter(&text).ok_or_else(|| format!("asked-again: no frontmatter in {path}"))?;
     let asked = field(parts.fm, "asked").parse::<u64>().ok().filter(|asked| *asked > 0).unwrap_or(1) + 1;
@@ -81,7 +89,8 @@ fn ask_again(call: &Call, path: &str, reference: &str, priorities: &[String]) ->
     }
     let at = stamp(call.now_ms);
     let body = append_under_section(parts.rest, "History", &format!("- [{at}] (asked again) {} — {reference}", &at[..DAY_LETTERS]));
-    write(call, path,&format!("{}{front}{}{body}", parts.open, parts.close))
+    write(call, path, &format!("{}{front}{}{body}", parts.open, parts.close))?;
+    Ok(Asked { times: asked, to: higher.unwrap_or(&from).clone(), from })
 }
 
 fn seen_again(call: &Call, root: &str, path: &str, filing: &Filing, place: &str) -> Result<Filed, String> {
