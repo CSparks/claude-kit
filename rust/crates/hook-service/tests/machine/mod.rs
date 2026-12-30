@@ -142,6 +142,19 @@ impl Drop for Machine {
     }
 }
 
+/// Ends a process of this test at once, as a crash does.
+pub fn kill(process: u32) {
+    kill_all(&[process]);
+}
+
+pub fn kill_all(processes: &[u32]) {
+    #[cfg(windows)]
+    let ended = Command::new("taskkill").arg("/f").args(processes.iter().flat_map(|process| ["/pid".to_string(), process.to_string()])).output();
+    #[cfg(unix)]
+    let ended = Command::new("kill").arg("-9").args(processes.iter().map(u32::to_string)).output();
+    assert!(ended.unwrap().status.success(), "one of the processes {processes:?} was not there");
+}
+
 pub fn ask(lease: &Lease, event: &str, body: &str) -> io::Result<(u16, Value)> {
     let nonce = proof::random()?;
     let headers = [(NONCE_HEADER, nonce.as_str()), (TOKEN_HEADER, lease.token.as_str())];

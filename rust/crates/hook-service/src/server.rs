@@ -14,8 +14,11 @@ use hook_holder_beat::stopped::note_stopped;
 use kit_base::jstext;
 use serde_json::json;
 
+use crate::door::spare::{Spare, HOLD};
+use crate::door::SHARE;
 use crate::event::{self, Host, Reply};
 use crate::http::{Connection, Head, CALL_HEADER, TOKEN_HEADER};
+use crate::lease::Place;
 use crate::proof::{is_nonce, proved, NONCE_HEADER};
 
 /// How long a client may take to send its request, from the moment it connected.
@@ -40,6 +43,8 @@ pub struct Server {
     last_request: Mutex<Instant>,
     /// The calls whose start was judged here and whose end has not come.
     began: Mutex<HashSet<String>>,
+    /// The service's hold on the door's port.
+    pub spare: Spare,
 }
 
 /// What a request asks.
@@ -49,13 +54,17 @@ enum Asked<'a> {
     Event(&'a str),
     /// That no check goes on for the call of this id: its turn was stopped.
     Stop(&'a str),
+    /// To hold the port of the door that runs.
+    Hold,
+    /// The held port, for the door that this process will be.
+    Share(u32),
 }
 
 /// Counted as long as it lives, however its thread ends.
-struct Counted(Arc<AtomicUsize>);
+pub struct Counted(Arc<AtomicUsize>);
 
 impl Counted {
-    fn new(count: &Arc<AtomicUsize>) -> Counted {
+    pub fn new(count: &Arc<AtomicUsize>) -> Counted {
         count.fetch_add(1, Ordering::SeqCst);
         Counted(Arc::clone(count))
     }
@@ -78,6 +87,7 @@ fn refusal(status: u16, error: &str) -> Reply {
 impl Server {
     pub fn new(host: Host, token: String, port: u16) -> Arc<Server> {
         Arc::new(Server {
+            spare: Spare::default(),
             host,
             token,
             port,
@@ -109,16 +119,18 @@ impl Server {
         }
         let asked = match (head.method.as_str(), head.path.as_str()) {
             ("GET", "/health") => Asked::Health,
-            ("POST", path) => match path.strip_prefix("/cancel/") {
-                Some(call) => Asked::Stop(call),
-                None => Asked::Event(path.strip_prefix(EVENT).or_else(|| path.strip_prefix(ENDED)).unwrap_or("")),
+            ("POST", HOLD) => Asked::Hold,
+            ("POST", path) => match (path.strip_prefix("/cancel/"), path.strip_prefix(SHARE)) {
+                (Some(call), _) => Asked::Stop(call),
+                (_, Some(process)) => Asked::Share(process.parse().map_err(|_| refusal(403, "refused"))?),
+                _ =>Asked::Event(path.strip_prefix(EVENT).or_else(|| path.strip_prefix(ENDED)).unwrap_or("")),
             },
             _ => Asked::Event(""),
         };
         if !matches!(asked, Asked::Health) && !same(head.header(TOKEN_HEADER), &self.token) {
             return Err(refusal(403, "refused"));
         }
-        if !matches!(asked, Asked::Stop(_)) && self.leaving.load(Ordering::SeqCst) {
+        if !matches!(asked, Asked::Stop(_) | Asked::Hold | Asked::Share(_)) && self.leaving.load(Ordering::SeqCst) {
             return Err(refusal(503, "leaving"));
         }
         if head.path.starts_with(ENDED) && !self.calls().contains(head.header(CALL_HEADER)) {
@@ -162,6 +174,16 @@ impl Server {
             Ok(Asked::Stop(call)) => {
                 note_stopped(call);
                 send(connection, &Reply::new(200, json!({})))
+            }
+            Ok(Asked::Hold) => {
+                if !self.leaving.load(Ordering::SeqCst) {
+                    self.spare.take(&Place::of(&self.host.machine), &self.host.machine);
+                }
+                send(connection, &Reply::new(200, json!({ "port": self.spare.port() })))
+            }
+            Ok(Asked::Share(process)) => {
+                let given = self.spare.give(process).map_or_else(|error| json!({ "error": error.to_string() }), |port| json!({ "port": port }));
+                send(connection, &Reply::new(200, given))
             }
             Ok(Asked::Event(event)) => {
                 drop(unproved);

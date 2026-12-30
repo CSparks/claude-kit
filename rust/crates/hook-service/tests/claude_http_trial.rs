@@ -12,13 +12,14 @@ mod stand_in;
 use std::fs;
 use std::net::TcpListener;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use hook_live_wiring::PROVED;
 use hook_service::door::{PORT, PORT_ENV};
 use hook_service::lease::Lease;
-use machine::{kit_root, Machine, PROGRAM};
+use machine::{kill, kill_all, kit_root, Machine, PROGRAM};
 use serde_json::{json, Value};
 use stand_in::{agent, hooks, model, plugin, session, shell, Answer, Post};
 
@@ -58,14 +59,6 @@ fn end_door_file(machine: &Machine) -> Option<Lease> {
     let door = machine.place().door()?;
     machine.place().remove_door(&door);
     Some(door)
-}
-
-fn kill(process: u32) {
-    #[cfg(windows)]
-    let ended = Command::new("taskkill").args(["/f", "/pid", &process.to_string()]).output();
-    #[cfg(unix)]
-    let ended = Command::new("kill").args(["-9", &process.to_string()]).output();
-    assert!(ended.unwrap().status.success(), "process {process} was not there");
 }
 
 /// What the tools of a session gave back, each once.
@@ -146,35 +139,59 @@ fn no_prompt_is_taken_while_another_program_has_the_port() {
     assert_eq!(turns.lock().unwrap().len(), 0);
 }
 
-/// What the wiring cannot keep: within a turn no program of the kit is asked, so a program that takes the port in the moment
-/// between a door's death and the next one is believed until the next prompt.
-#[test]
-#[ignore = "starts Claude Code"]
-fn a_program_that_takes_the_port_within_a_turn_is_believed_until_the_next_prompt() {
+/// A session whose first call runs while `killed` of the door and the service are killed at once, with another program that
+/// tries to take the port from then on. Gives whether that got it, what the session printed and the model's last request.
+fn with_a_death_in_its_turn(killed: impl Fn(&Machine) -> Vec<u32> + Sync) -> (Machine, bool, Vec<Value>, String) {
     let (machine, wiring) = machine(PROGRAM, CLIENT);
     let (model, turns) = model(vec![shell("sleep 4 && echo step-one"), shell("git checkout -b unseen"), shell("sleep 1")], vec![]);
     let folder = plugin(&machine, &wiring);
-    let printed = thread::scope(|scope| {
-        scope.spawn(|| {
+    let over = AtomicBool::new(false);
+    let (is_taken, printed) = thread::scope(|scope| {
+        let taker = scope.spawn(|| {
             let started = Instant::now();
             while turns.lock().unwrap().is_empty() {
                 assert!(started.elapsed() < Duration::from_secs(60), "the session did not begin");
                 thread::sleep(Duration::from_millis(20));
             }
             thread::sleep(Duration::from_millis(1_500));
-            kill(machine.place().door().unwrap().pid);
-            let taken = (0..500).find_map(|_| {
+            kill_all(&killed(&machine));
+            while !over.load(Ordering::SeqCst) {
+                if let Ok(taken) = TcpListener::bind(("127.0.0.1", port_of(&machine))) {
+                    stranger(taken);
+                    return true;
+                }
                 thread::sleep(Duration::from_millis(1));
-                TcpListener::bind(("127.0.0.1", port_of(&machine))).ok()
-            });
-            stranger(taken.expect("the door was back first"));
+            }
+            false
         });
-        session(&machine, &folder, model, &["go", "and on"], &[])
+        let printed = session(&machine, &folder, model, &["go", "and on"], &[]);
+        over.store(true, Ordering::SeqCst);
+        (taker.join().unwrap(), printed)
     });
-    end_door_file(&machine);
     let all = turns.lock().unwrap().last().unwrap().to_string();
-    println!("the call of that turn was refused: {}; prompts refused after it: {}", all.contains("BLOCKED: a second branch"), refusals(&printed));
-    assert!(!all.contains("BLOCKED: a second branch") && refusals(&printed) >= 1, "{all}");
+    (machine, is_taken, printed, all)
+}
+
+#[test]
+#[ignore = "starts Claude Code"]
+fn no_program_gets_the_port_within_a_turn_when_the_door_dies() {
+    let (machine, is_taken, printed, all) = with_a_death_in_its_turn(|machine| vec![machine.place().door().unwrap().pid]);
+    end_door(&machine);
+    let failed = printed.iter().filter(|line| line["subtype"] == "hook_response" && line["outcome"] != "success").count();
+    println!("another program got the port: {is_taken}; the branch was refused by its check: {}; hook lines that failed: {failed}", all.contains("BLOCKED: a second branch"));
+    assert!(!is_taken && all.contains("BLOCKED: a second branch") && all.contains("step-one"), "{all}");
+    assert_eq!((failed, refusals(&printed)), (0, 0));
+}
+
+/// What the wiring cannot keep: within a turn no program of the kit is asked, so one that takes the port once the door and the
+/// service are both gone is believed until the next prompt.
+#[test]
+#[ignore = "starts Claude Code"]
+fn a_program_that_takes_the_port_when_door_and_service_die_at_once_is_believed_until_the_next_prompt() {
+    let (machine, is_taken, printed, all) = with_a_death_in_its_turn(|machine| vec![machine.place().door().unwrap().pid, machine.place().read().unwrap().pid]);
+    end_door_file(&machine);
+    println!("another program got the port: {is_taken}; the call of that turn was refused: {}; prompts refused after it: {}", all.contains("BLOCKED: a second branch"), refusals(&printed));
+    assert!(is_taken && !all.contains("BLOCKED: a second branch") && refusals(&printed) >= 1, "{all}");
 }
 
 /// The service, the door, then both are killed under a running session.

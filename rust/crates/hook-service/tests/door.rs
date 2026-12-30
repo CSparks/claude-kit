@@ -1,6 +1,7 @@
 //! The door of the built service, asked as Claude Code asks it: whom it answers, and that no event finds the port closed while
 //! the door of the next copy takes over.
 
+mod doors;
 mod machine;
 
 use std::fs;
@@ -10,43 +11,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
-use hook_service::door::peer::record;
-use hook_service::door::{DOOR, PORT_ENV};
+use doors::{shared, EVERY_ADDRESS, LOOPBACK};
+use doors::{event, machine, open_door, strict_machine, JSON};
+use hook_service::door::DOOR;
 use hook_service::http::send;
-use hook_service::lease::Lease;
-use hook_service::start::TAKE_OVER;
-use machine::{Machine, PROGRAM, UNLABELLED, WAIT};
+use machine::{PROGRAM, UNLABELLED, WAIT};
 use serde_json::{json, Value};
 
-const JSON: (&str, &str) = ("content-type", "application/json");
 const EXE: &str = std::env::consts::EXE_SUFFIX;
-
-/// A machine with no Claude Code on record.
-fn strict_machine() -> (Machine, u16) {
-    let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-    (Machine::new().with(PORT_ENV, &port.to_string()), port)
-}
-
-/// One that has this test on record as Claude Code.
-fn machine() -> (Machine, u16) {
-    let (machine, port) = strict_machine();
-    #[cfg(windows)]
-    record(&machine.place(), std::process::id()).unwrap();
-    (machine, port)
-}
-
-/// Starts the door of a copy, which needs no service: it has one started.
-fn open_door(machine: &mut Machine, root: &str) -> Lease {
-    let child = machine.command(root).args([DOOR, TAKE_OVER]).spawn().unwrap();
-    let process = child.id();
-    machine.children.push(child);
-    machine.wait_for(|place| place.door().filter(|door| door.pid == process))
-}
-
-fn event(machine: &Machine, script: &str) -> String {
-    let input = json!({ "script": script });
-    json!({ "hook_event_name": "PreToolUse", "session_id": "one", "cwd": machine.dir.path("repo"), "tool_name": "Workflow", "tool_use_id": "toolu_1", "tool_input": input }).to_string()
-}
 
 /// The door takes events on Windows alone: elsewhere it cannot tell yet which program sent one, and refuses each.
 #[cfg(windows)]
@@ -145,28 +117,6 @@ fn the_end_of_a_session_removes_what_was_kept_of_it() {
 }
 
 #[cfg(windows)]
-const LOOPBACK: [u8; 4] = [127, 0, 0, 1];
-#[cfg(windows)]
-const EVERY_ADDRESS: [u8; 4] = [0; 4];
-
-/// Listens on `port` as a program that asks to share it (`SO_REUSEADDR`), if the system lets it.
-#[cfg(windows)]
-fn shared(address: [u8; 4], port: u16) -> Option<TcpListener> {
-    use std::os::windows::io::FromRawSocket;
-    use windows_sys::Win32::Networking::WinSock::{bind, listen, setsockopt, socket, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN, SOCK_STREAM, SOL_SOCKET, SO_REUSEADDR};
-    let yes = 1i32;
-    let address = IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from_ne_bytes(address) } };
-    let address = SOCKADDR_IN { sin_family: AF_INET, sin_port: port.to_be(), sin_addr: address, sin_zero: [0; 8] };
-    // SAFETY: each structure outlives its call and is passed with its own size; the listener owns the socket.
-    unsafe {
-        let socket = socket(i32::from(AF_INET), SOCK_STREAM, 0);
-        let listener = TcpListener::from_raw_socket(socket as _);
-        assert_eq!(setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, (&raw const yes).cast(), 4), 0);
-        (bind(socket, (&raw const address).cast(), size_of::<SOCKADDR_IN>() as i32) == 0 && listen(socket, 8) == 0).then_some(listener)
-    }
-}
-
-#[cfg(windows)]
 #[test]
 fn no_other_program_gets_the_connections_while_the_door_lives() {
     let (mut machine, port) = machine();
@@ -219,7 +169,8 @@ fn no_event_finds_the_port_closed_while_the_next_door_takes_over() {
     let (mut machine, port) = machine();
     let program = fs::read(PROGRAM).unwrap();
     let name = format!("hook-service{EXE}");
-    let roots = ["kit/aaa1111", "kit/bbb2222", "kit/ccc3333"].map(|below| machine.publish(below, &[(&name, &program)]));
+    // Not named as published copies are: a door of one of those makes way by itself for the one `current` leads to.
+    let roots = ["kit/first", "kit/second", "kit/third"].map(|below| machine.publish(below, &[(&name, &program)]));
     machine.start(&roots[0]);
     let first = open_door(&mut machine, &roots[0]);
     let body = event(&machine, UNLABELLED);

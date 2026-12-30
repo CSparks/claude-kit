@@ -13,7 +13,6 @@ use kit_store::hook_limits::EDIT_LIMIT_MS;
 
 use crate::ahead::Ahead;
 use crate::current::repair;
-use crate::door;
 use crate::event::Host;
 use crate::hooks::ported;
 use crate::lease::{Lease, Place, Starting};
@@ -70,6 +69,7 @@ impl Service<'_> {
     }
 
     fn end(&self) {
+        self.server.spare.release();
         let started = Instant::now();
         while self.server.leave() > 0 && started.elapsed() < DRAIN_TIME {
             thread::sleep(DRAIN_LOOK);
@@ -103,6 +103,7 @@ impl Service<'_> {
 
     /// Until the lifetime rules end it or another service has the lease.
     fn serve(&self) {
+        self.server.spare.take(&self.place, self.env);
         let database = kit_cache_watch::start(self.env, &self.root);
         self.server.host.ahead.start(Clock::system().now_ms);
         let (mut watch, mut looked) = (Watch::default(), Instant::now());
@@ -110,7 +111,7 @@ impl Service<'_> {
         while !self.is_replaced(&mut looks_without) {
             thread::sleep(LEASE_LOOK.min(self.timing.check));
             self.server.host.ahead.look(Clock::system().now_ms);
-            door::keep::door(&self.place, &self.root, self.env);
+            self.server.spare.look(&self.place, &self.root, self.env);
             if looked.elapsed() < self.timing.check {
                 continue;
             }

@@ -23,9 +23,20 @@ fn takes_calls(port: u16) -> bool {
     TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), CONNECT_WAIT).is_ok()
 }
 
+/// Whether the process of the door `lease` lives. Its port tells nothing: a service holds that open too.
+#[cfg(windows)]
+pub fn runs(lease: &Lease) -> bool {
+    crate::processes::runs_with(lease.pid, DOOR)
+}
+
+#[cfg(unix)]
+pub fn runs(lease: &Lease) -> bool {
+    takes_calls(lease.port)
+}
+
 /// The door that answers on `port`, the one the hook lines name. A lease of another port is none of theirs.
 pub fn live_door(place: &Place, port: u16) -> Option<Lease> {
-    place.door().filter(|door| door.port == port && door.answers())
+    place.door().filter(|door| door.port == port && runs(door) && door.answers())
 }
 
 /// Whether a door on `port` may have its lease in `place`: one on a port of a test would mislead every session of the machine
@@ -45,14 +56,12 @@ pub fn begin_door(place: &Place, root: &str, more: &[&str], env: &Env) -> io::Re
     begin(place, &program, root, &[&[DOOR], more].concat(), env).map(drop)
 }
 
-/// For the service: starts the door again when it died. One that ended by itself, or was never there, is not started.
-pub fn door(place: &Place, root: &str, env: &Env) {
+/// For the service: starts the door again when it died; false when none comes up. One that ended by itself, or was never there,
+/// is not started. The next look tries again, as often as the limit of the starts allows.
+pub fn door(place: &Place, root: &str, env: &Env) -> bool {
     let port = port_of(env);
-    if place.door().is_some_and(|door| door.port == port && !takes_calls(port)) {
-        // The next look tries again, as often as the limit of the starts allows.
-        let _ = begin_door(place, root, &[], env);
-        let _ = comes_up(place, port);
-    }
+    let is_dead = place.door().is_some_and(|door| door.port == port && !runs(&door));
+    !is_dead || (begin_door(place, root, &[], env).is_ok() && comes_up(place, port))
 }
 
 /// For the door: the same for the service.
@@ -65,7 +74,7 @@ pub fn service(place: &Place, root: &str, env: &Env) {
     }
 }
 
-fn comes_up(place: &Place, port: u16) -> bool {
+pub fn comes_up(place: &Place, port: u16) -> bool {
     let started = Instant::now();
     while started.elapsed() < START_WAIT {
         if live_door(place, port).is_some() {
@@ -86,9 +95,9 @@ pub enum Shut {
 }
 
 impl Shut {
-    /// No door answers on `port` because of `why`: what does listen there is a stranger.
-    pub fn of(port: u16, why: String) -> Shut {
-        if takes_calls(port) { Shut::taken(port, "another program") } else { Shut::Failed(why) }
+    /// No door answers on `port` because of `why`: what does listen there and is no service holding it is a stranger.
+    pub fn at(place: &Place, port: u16, why: String) -> Shut {
+        if takes_calls(port) && !super::spare::is_held(place, port) { Shut::taken(port, "another program") } else { Shut::Failed(why) }
     }
 
     fn taken(port: u16, by: &str) -> Shut {
@@ -102,7 +111,8 @@ pub fn ensure(place: &Place, root: &str, env: &Env) -> Result<(), Shut> {
     if live_door(place, port).is_some() {
         return Ok(());
     }
-    if let Some(stranger) = holder(port).filter(|program| !program.is_a_door()) {
+    // Of a port that was handed on the system may name the process that opened it first, though that has ended.
+    if let Some(stranger) = holder(port).filter(|program| !program.is_a_door() && !super::spare::is_held(place, port)) {
         return Err(Shut::taken(port, &stranger.path));
     }
     let why = match begin_door(place, root, &[], env) {
@@ -111,7 +121,7 @@ pub fn ensure(place: &Place, root: &str, env: &Env) -> Result<(), Shut> {
         Err(error) => error.to_string(),
         Ok(()) => "the door did not start".to_string(),
     };
-    if comes_up(place, port) { Ok(()) } else { Err(Shut::of(port, why)) }
+    if comes_up(place, port) { Ok(()) } else { Err(Shut::at(place, port, why)) }
 }
 
 #[cfg(test)]

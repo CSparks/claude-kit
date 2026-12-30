@@ -65,6 +65,11 @@ fn command_line(pid: u32) -> Option<String> {
     }
 }
 
+/// Whether the process `pid` runs and its command line has the word `argument`: its number may be another program's by now.
+pub fn runs_with(pid: u32, argument: &str) -> bool {
+    command_line(pid).is_some_and(|line| line.split_whitespace().any(|word| word == argument))
+}
+
 /// One entry per running `name`, `None` for a line that cannot be read; `None` when the processes cannot be listed.
 pub fn command_lines_of(name: &str) -> Option<Vec<Option<String>>> {
     Some(pids_of(name)?.into_iter().map(command_line).collect())

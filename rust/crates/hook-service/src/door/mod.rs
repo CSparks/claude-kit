@@ -6,7 +6,7 @@
 //! ```text
 //! POST /claude/<event>[/<part>/<of>]   the event as Claude Code writes it; answers what a hook line of Claude Code prints
 //! GET  /health                         as the service has it, proved with the token of `door.json`
-//! POST /share/<process id>             the open port for the door that follows (needs the token)
+//! POST /share/<process id>             the open port for the service or the door that follows (needs the token)
 //! POST /leave                          that door answers now (needs the token)
 //! ```
 //!
@@ -16,19 +16,21 @@
 //! an event carries no secret; the door asks the system which program sent it, and takes one from the Claude Code it has on
 //! record alone ([`peer`]). On another system than Windows it cannot ask yet and refuses every event.
 //!
-//! A hook line cannot tell who answers it: the door has its port to itself while it lives, and a prompt is refused while
-//! another program has that port. One that takes it in the moment between a door's death and the next door is believed until
-//! the next prompt. The door and the service look after each other ([`keep`]); a session's start sees to both ([`session`]).
+//! A hook line cannot tell who answers it, so the port is kept from every other program: the service holds it open too
+//! ([`spare`]), and an event that comes after a door's death waits for the next door. Another program gets the port only once the
+//! door and every service that holds it have ended; one that does is believed until the next prompt, which is refused while it
+//! is there. The door and the service look after each other ([`keep`]); a session's start sees to both ([`session`]).
 
 pub mod keep;
 pub mod peer;
 pub mod session;
 mod share;
+pub mod spare;
 
 use std::io;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -41,6 +43,7 @@ use crate::http::{self, Connection, Head, TOKEN_HEADER};
 use crate::lease::{Lease, Place};
 use crate::lifetime::{claude_runs, newer_runtime, Facts, Step, Timing, Watch};
 use crate::proof::{self, is_nonce, proved, NONCE_HEADER};
+use crate::server::{Counted, MOST_UNPROVED};
 use crate::sessions;
 use crate::start::TAKE_OVER;
 
@@ -51,7 +54,7 @@ pub const PORT_ENV: &str = "KIT_HOOKS_DOOR_PORT";
 pub const DOOR: &str = "--door";
 const CLAUDE: &str = "/claude/";
 const SESSION_END: &str = "/claude/SessionEnd";
-const SHARE: &str = "/share/";
+pub const SHARE: &str = "/share/";
 const LEAVE: &str = "/leave";
 const REQUEST_TIME: Duration = Duration::from_secs(10);
 const ASK_TIME: Duration = Duration::from_secs(10);
@@ -69,8 +72,11 @@ struct Door {
     place: Place,
     machine: Env,
     lease: Lease,
-    listener: TcpListener,
-    open: AtomicUsize,
+    /// The open port, until another door has it.
+    port: Mutex<Option<TcpListener>>,
+    open: Arc<AtomicUsize>,
+    /// The connections of which it is not known yet whether they may ask anything.
+    unproved: Arc<AtomicUsize>,
     /// Another door answers on the port.
     left: AtomicBool,
     last_event: Mutex<Instant>,
@@ -133,6 +139,14 @@ impl Door {
         }
     }
 
+    fn port(&self) -> MutexGuard<'_, Option<TcpListener>> {
+        self.port.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn give(&self, process: u32) -> io::Result<String> {
+        share::give(self.port().as_ref().ok_or_else(|| io::Error::other("another door has the port"))?, process)
+    }
+
     fn judge(&self, connection: &mut Connection, head: &Head, event: Event, part: Part) -> io::Result<()> {
         let raw = connection.body(head)?;
         *self.last_event.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
@@ -152,22 +166,23 @@ impl Door {
         connection.reply(200, "")
     }
 
-    fn serve(&self, stream: TcpStream) -> io::Result<()> {
+    fn serve(&self, stream: TcpStream, deadline: Instant, unproved: Counted) -> io::Result<()> {
         let from = stream.peer_addr()?.port();
-        let mut connection = Connection::new(stream, Instant::now() + REQUEST_TIME);
+        let mut connection = Connection::new(stream, deadline);
         let head = connection.head()?;
         let asked = self.admit(&head);
         if let Ok(Asked::Event(..) | Asked::SessionEnd) = asked {
             if let Err(why) = peer::may_send(&self.place, from, self.lease.port) {
                 return connection.refuse(403, &why);
             }
+            drop(unproved);
         }
         let answer = match asked {
             Err(status) => return connection.refuse(status, "refused"),
             Ok(Asked::Event(event, part)) => return self.judge(&mut connection, &head, event, part),
             Ok(Asked::SessionEnd) => return self.end(&mut connection, &head),
             Ok(Asked::Health) => json!({ "pid": self.lease.pid, "root": self.lease.root }),
-            Ok(Asked::Share(process)) => share::give(&self.listener, process).map_or_else(|error| json!({ "error": error.to_string() }), |port| json!({ "port": port })),
+            Ok(Asked::Share(process)) => self.give(process).map_or_else(|error| json!({ "error": error.to_string() }), |port| json!({ "port": port })),
             Ok(Asked::Leave) => {
                 self.left.store(true, Ordering::SeqCst);
                 json!({})
@@ -177,21 +192,22 @@ impl Door {
     }
 
     /// Until another door answers on the port. What this one took before is answered all the same.
-    fn accept(self: &Arc<Door>) {
+    fn accept(self: &Arc<Door>, listener: &TcpListener) {
         while !self.left.load(Ordering::SeqCst) {
-            let Ok((stream, _)) = self.listener.accept() else {
+            let Ok((stream, _)) = listener.accept() else {
                 thread::sleep(ACCEPT_PAUSE);
                 continue;
             };
-            let door = Arc::clone(self);
-            self.open.fetch_add(1, Ordering::SeqCst);
-            let started = thread::Builder::new().name("request".into()).spawn(move || {
-                let _open = Open(&door);
-                let _ = door.serve(stream);
-            });
-            if started.is_err() {
-                self.open.fetch_sub(1, Ordering::SeqCst);
+            // Whoever fills this up has calls refused, and none let through.
+            if self.unproved.load(Ordering::SeqCst) >= MOST_UNPROVED {
+                continue;
             }
+            let (door, deadline) = (Arc::clone(self), Instant::now() + REQUEST_TIME);
+            let (open, unproved) = (Counted::new(&self.open), Counted::new(&self.unproved));
+            let _ = thread::Builder::new().name("request".into()).spawn(move || {
+                let _open = open;
+                let _ = door.serve(stream, deadline, unproved);
+            });
         }
     }
 
@@ -208,11 +224,16 @@ impl Door {
         watch.next(&facts, timing, Instant::now())
     }
 
+    /// Two doors that started at once both get the open port from the service; the one whose lease stands stays.
+    fn is_replaced(&self) -> bool {
+        self.left.load(Ordering::SeqCst) || self.place.door().is_some_and(|door| door != self.lease)
+    }
+
     /// Until no session needs it or another door answers.
     fn stay(&self, accepting: &thread::JoinHandle<()>) {
         let timing = Timing::of(&self.machine);
         let (mut watch, mut looked, mut refused) = (Watch::default(), Instant::now(), None);
-        while !self.left.load(Ordering::SeqCst) {
+        while !self.is_replaced() {
             thread::sleep(LOOK.min(timing.check));
             if !std::fs::exists(self.place.dir()).unwrap_or(true) {
                 // With its folder went every session it could serve.
@@ -233,11 +254,14 @@ impl Door {
                 }
             }
         }
+        self.left.store(true, Ordering::SeqCst);
         // It waits for a connection: any one ends that, and those the next door gets are closed at once.
         while !accepting.is_finished() {
             drop(TcpStream::connect(("127.0.0.1", self.lease.port)));
             thread::sleep(DRAIN_LOOK);
         }
+        // A port held to the end of the last call here would keep the next door from it, should the others die.
+        *self.port() = None;
     }
 
     fn drain(&self) {
@@ -248,32 +272,20 @@ impl Door {
     }
 }
 
-/// A request counts as open as long as this lives, however its thread ends.
-struct Open<'a>(&'a Door);
-
-impl Drop for Open<'_> {
-    fn drop(&mut self) {
-        self.0.open.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-/// The open port of the door that answers now, which goes on until it is told to leave.
-fn taken_from(before: &Lease) -> io::Result<TcpListener> {
-    let answer = post(before, &format!("{SHARE}{}", std::process::id()))?;
-    share::take(answer["port"].as_str().ok_or_else(|| io::Error::other(answer["error"].as_str().unwrap_or("it gave no port").to_string()))?)
-}
-
-/// Opens the port, or takes it over from the door of another copy when it is to; `None` when a door has it and keeps it.
+/// Opens the port, or takes it over: from the door of another copy when it is to, or from the service when the door died. `None`
+/// when a door has it and keeps it.
 fn open_port(place: &Place, root: &str, port: u16, take_over: bool) -> io::Result<Option<(TcpListener, Option<Lease>)>> {
     let error = match TcpListener::bind(("127.0.0.1", port)) {
         Ok(listener) => return Ok(Some((listener, None))),
         Err(error) => error,
     };
-    let before = keep::live_door(place, port).ok_or(error)?;
+    let Some(before) = keep::live_door(place, port) else {
+        return Ok(Some((spare::port_of_service(place, port).ok_or(error)?, None)));
+    };
     if before.root == root || !take_over {
         return Ok(None);
     }
-    Ok(Some((taken_from(&before)?, Some(before))))
+    Ok(Some((spare::port_from(&before)?, Some(before))))
 }
 
 /// Serves as the door of the kit folder `root` until no session needs it. Returns at once when a door answers, unless it is to
@@ -287,11 +299,13 @@ pub fn run(root: &str, env: &Env, take_over: bool) -> io::Result<()> {
     let root = jspath::realpath(root).ok_or_else(|| io::Error::other("the kit folder does not exist"))?;
     let Some((listener, before)) = open_port(&place, &root, port, take_over)? else { return Ok(()) };
     let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root };
-    let (open, left, last_event) = (AtomicUsize::new(0), AtomicBool::new(false), Mutex::new(Instant::now()));
-    let door = Arc::new(Door { place, machine: env.clone(), lease, listener, open, left, last_event });
+    let (left, last_event, kept) = (AtomicBool::new(false), Mutex::new(Instant::now()), Mutex::new(Some(listener.try_clone()?)));
+    let door = Arc::new(Door { place, machine: env.clone(), lease, port: kept, open: Arc::default(), unproved: Arc::default(), left, last_event });
     let accepting = Arc::clone(&door);
-    let accepting = thread::Builder::new().name("accept".into()).spawn(move || accepting.accept())?;
+    let accepting = thread::Builder::new().name("accept".into()).spawn(move || accepting.accept(&listener))?;
     door.place.write_door(&door.lease)?;
+    // At once, not at the service's next look: until then the port is open only as long as this door lives.
+    spare::is_held(&door.place, port);
     if let Some(before) = before {
         // Both answer until then, so no event finds the port closed.
         let _ = post(&before, LEAVE);

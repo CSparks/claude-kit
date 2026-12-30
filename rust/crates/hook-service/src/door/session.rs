@@ -25,7 +25,7 @@ use crate::sessions;
 fn started(env: &Env) -> Result<(), Shut> {
     let place = Place::of(env);
     let recorded = record_parent(&place);
-    let root = own_root().ok_or_else(|| Shut::of(port_of(env), "the kit folder of the program is gone".into()))?;
+    let root = own_root().ok_or_else(|| Shut::at(&place, port_of(env), "the kit folder of the program is gone".into()))?;
     ensure(&place, &root, env)?;
     recorded.map_err(Shut::Failed)
 }

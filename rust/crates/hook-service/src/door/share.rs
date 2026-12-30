@@ -1,6 +1,7 @@
-//! Hands an open port from one process to the next, so that no connection finds it closed in between.
+//! Hands an open port from one process to the next, so that no connection finds it closed in between. The port is open until the
+//! last process that has it ends.
 
-pub use of_system::{give, take};
+pub use of_system::{give, is_asked, take};
 
 #[cfg(windows)]
 mod of_system {
@@ -10,7 +11,7 @@ mod of_system {
     use std::os::windows::io::{AsRawSocket, FromRawSocket};
 
     use windows_sys::Win32::Networking::WinSock::{
-        WSADuplicateSocketW, WSAGetLastError, WSASocketW, FROM_PROTOCOL_INFO, INVALID_SOCKET, SOCKET, WSAPROTOCOL_INFOW, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
+        WSADuplicateSocketW, WSAGetLastError, WSAPoll, WSASocketW, FROM_PROTOCOL_INFO, INVALID_SOCKET, POLLRDNORM, SOCKET, WSAPOLLFD, WSAPROTOCOL_INFOW, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
     };
 
     const HEX: u32 = 16;
@@ -45,6 +46,13 @@ mod of_system {
         // SAFETY: a listening socket nobody else in this process owns.
         Ok(unsafe { TcpListener::from_raw_socket(socket as _) })
     }
+
+    /// Whether a connection waits to be accepted.
+    pub fn is_asked(listener: &TcpListener) -> bool {
+        let mut asked = WSAPOLLFD { fd: listener.as_raw_socket() as SOCKET, events: POLLRDNORM, revents: 0 };
+        // SAFETY: one structure, which outlives the call; with no wait it returns at once.
+        unsafe { WSAPoll(&mut asked, 1, 0) > 0 && asked.revents & POLLRDNORM != 0 }
+    }
 }
 
 /// Every call of the next door that finds the port closed is refused, so it opens it at once when the first one lets it go.
@@ -59,5 +67,9 @@ mod of_system {
 
     pub fn take(_given: &str) -> io::Result<TcpListener> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn is_asked(_listener: &TcpListener) -> bool {
+        false
     }
 }
