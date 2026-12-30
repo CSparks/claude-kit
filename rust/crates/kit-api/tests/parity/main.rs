@@ -153,6 +153,24 @@ fn states_criteria_links_and_files_are_the_same() {
     );
 }
 
+/// A stated difference: the JavaScript moves the ticket wherever the setting says.
+#[test]
+fn a_ticket_never_leaves_the_store_and_stays_as_it_was() {
+    let home = home("outside");
+    let store = home.join("store");
+    small_store(&store);
+    let config = store.join(".ai/config.yml");
+    let text = std::fs::read_to_string(&config).expect("the settings");
+    write(&config, &format!("{text}history:\n  archive_done_to: ../../out\n"));
+    let side = Side::new(&home.join("new"), &store);
+    let before = side.files();
+    let said = side.rust(&lines(&[&["t", "status", "ZZ-T002", "done", "--human"]])[0]);
+    assert_eq!((said.code, said.stdout.as_str()), (Some(1), ""));
+    assert!(said.stderr.starts_with("t: archive_done_to in .ai/config.yml is '../../out'"), "{}", said.stderr);
+    assert!(differing(&before, &side.files()).is_empty() && !home.join("new/out").exists());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[test]
 fn new_items_the_anchor_and_handoffs_are_the_same() {
     agrees(

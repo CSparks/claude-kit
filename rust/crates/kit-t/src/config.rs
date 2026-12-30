@@ -70,6 +70,30 @@ fn text_of(ai: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The nearest folder on the way to `path` that is there, with every link followed.
+fn nearest_real(path: &str) -> Option<String> {
+    std::path::Path::new(path).ancestors().find_map(|folder| jspath::realpath(&folder.to_string_lossy()))
+}
+
+/// The folder in the store that a setting names. Every path out of `config.yml` comes through here: a cloned project brings its
+/// own file, so one that leads out of `.ai`, also by a link, is refused.
+fn store_folder(ai: &str, setting: &str, value: &str) -> Result<String, String> {
+    let is_plain = !value.is_empty() && !value.starts_with(['/', '\\']) && !value.contains(':') && value.split(['/', '\\']).all(|part| part != "..");
+    let folder = jspath::join(Style::native(), &[ai, value]);
+    let stays = |real: String| jspath::realpath(ai).is_some_and(|ai| std::path::Path::new(&real).starts_with(ai));
+    if is_plain && nearest_real(&folder).is_some_and(stays) {
+        return Ok(folder);
+    }
+    Err(format!("{setting} in .ai/config.yml is '{value}': it has to name a folder inside .ai, with no '..', root or drive. Nothing was changed."))
+}
+
+impl Config {
+    /// Where a closed ticket's file goes.
+    pub fn archive_folder(&self, ai: &str) -> Result<String, String> {
+        store_folder(ai, "archive_done_to", &self.archive)
+    }
+}
+
 /// Whether the project refuses to start work that points at nothing it came from.
 pub fn blocks_without_trail(ai: &str) -> bool {
     text_of(ai).is_some_and(|text| GATE.captures(&text).is_some_and(|found| &found[1] == "block"))
@@ -84,7 +108,7 @@ pub fn read(ai: &str) -> Config {
         off_board: list(pattern!(r"(?m)^\s*off_board:\s*\[([^\]]*)\]").captures(&text), or.off_board),
         priorities: list(pattern!(r"(?m)^priorities:\s*\[([^\]]*)\]").captures(&text), or.priorities),
         uat: UAT.captures(&text).map_or(or.uat, |found| found[1].to_string()),
-        archive: pattern!(r"archive_done_to:[ \t]*(\S+)").captures(&text).map_or(or.archive, |found| found[1].to_string()),
+        archive: pattern!(r"archive_done_to:[ \t]*(\S+)").captures(&text).map_or(or.archive, |found| unquoted(&found[1]).to_string()),
         ..Config::default()
     };
     let block = text.split('\n').skip_while(|line| !pattern!(r"^classifications:\s*$").is_match(line)).skip(1);
@@ -101,4 +125,28 @@ pub fn read(ai: &str) -> Config {
         config.classifications.push(name);
     }
     config
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_setting_stays_in_the_store() {
+        let home = std::env::temp_dir().join(format!("kit-t-config-{}", std::process::id()));
+        let ai = home.join(".ai").to_string_lossy().into_owned();
+        fs::create_dir_all(&ai).unwrap();
+        let folder = |value: &str| {
+            fs::write(home.join(".ai/config.yml"), format!("history:\n  archive_done_to: {value}\n")).unwrap();
+            read(&ai).archive_folder(&ai)
+        };
+        for value in ["tickets/archive", "\"tickets/archive\"", "old"] {
+            assert_eq!(folder(value), Ok(jspath::join(Style::native(), &[&ai, value.trim_matches('"')])), "{value}");
+        }
+        for value in ["../..", "tickets/../../..", r"tickets\..\..", r"C:\x", "C:x", "/x", r"\x", r"\\host\x", "''"] {
+            let refused = folder(value).expect_err(value);
+            assert!(refused.starts_with("archive_done_to in .ai/config.yml is '") && refused.contains("inside .ai"), "{refused}");
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
 }

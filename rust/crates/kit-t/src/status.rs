@@ -154,6 +154,12 @@ pub fn status(task: &mut Task) -> Done {
     let Move { from, remaining } = checked(task, &config, &item, &id, &state).map_err(thrown)?;
     let (now, lapsed) = (task.call.now_ms, task.flags.is_given("lapsed"));
     let is_reopened = from == DONE && state != DONE;
+    let is_archived = state == DONE && !item.archived && item.store == "tickets";
+    let destination = if is_archived {
+        Some(config.archive_folder(&task.ai()).map_err(thrown)?)
+    } else {
+        (is_reopened && item.archived).then(|| jspath::join(Style::native(), &[&task.ai(), "tickets"]))
+    };
     let kind = item.field("type");
     let is_fix_unnamed = state == DONE && (kind == "bug" || kind == "regression") && item.field("fixed_commit").is_empty();
 
@@ -177,12 +183,8 @@ pub fn status(task: &mut Task) -> Done {
     }
     item.save().map_err(thrown)?;
 
-    let folder = |name: &str| jspath::join(Style::native(), &[&task.ai(), name]);
-    let is_archived = state == DONE && !item.archived && item.store == "tickets";
-    if is_archived {
-        moved(&item, &folder(&config.archive)).map_err(thrown)?;
-    } else if is_reopened && item.archived {
-        moved(&item, &folder("tickets")).map_err(thrown)?;
+    if let Some(folder) = destination {
+        moved(&item, &folder).map_err(thrown)?;
     }
     task.refresh();
     task.say(format!("status: {id} {from} → {state}{}", if is_archived { " (archived)" } else { "" }));
