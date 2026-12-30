@@ -14,7 +14,7 @@
 //!
 //! A header of a hook line can hold only what Claude Code's own environment has, which every shell of a session reads too. So
 //! an event carries no secret; the door asks the system which program sent it, and takes one from the Claude Code it has on
-//! record alone ([`peer`]). On another system than Windows it cannot ask yet and refuses every event.
+//! record alone ([`peer`]). On another system than Windows, Linux and macOS it cannot ask and refuses every event.
 //!
 //! A hook line cannot tell who answers it, so the port is kept from every other program: the service holds it open too
 //! ([`spare`]), and an event that comes after a door's death waits for the next door. Another program gets the port only once the
@@ -23,6 +23,7 @@
 
 pub mod keep;
 pub mod peer;
+pub mod program;
 pub mod session;
 mod share;
 pub mod spare;
