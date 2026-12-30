@@ -1,43 +1,100 @@
 //! Which program is at the other end of a connection of this machine, read from the system itself: nothing the program says of
-//! itself counts. An event is taken from Claude Code alone, run by the user of the door.
+//! itself counts. An event is taken from Claude Code as it was recorded when it started `kit-hook door`: that very process, or
+//! another run of the same file.
+//!
+//! This keeps out another user's program, a stray program or a web page of this machine, and whoever guesses. A program of the
+//! same user can rewrite the hook lines themselves, so nothing here is meant to stop it.
 
+use std::fs;
+use std::io;
 use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use serde_json::{json, Value};
+
+use crate::files::{read_object, replace};
+use crate::lease::Place;
 
 pub use of_system::holder;
 
-/// The name of Claude Code's own program.
+/// How the name of Claude Code's own program starts, also after an update has renamed the running one.
 const CLAUDE_CODE: &str = "claude";
 /// The name of the program that has the door.
 const DOOR: &str = "hook-service";
+const KEPT_FOR: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 /// A running program, as the system has it.
+#[derive(Clone, Debug)]
 pub struct Program {
+    pub pid: u32,
+    /// When it started: a process number is given out again.
+    pub started: u64,
     pub path: String,
     pub is_of_this_user: bool,
 }
 
 impl Program {
-    fn is_named(&self, name: &str) -> bool {
-        Path::new(&self.path).file_stem().is_some_and(|stem| stem.eq_ignore_ascii_case(name))
+    fn name(&self) -> String {
+        Path::new(&self.path).file_stem().unwrap_or_default().to_string_lossy().to_lowercase()
     }
 
     pub fn is_a_door(&self) -> bool {
-        self.is_of_this_user && self.is_named(DOOR)
+        self.is_of_this_user && self.name() == DOOR
+    }
+
+    fn record(&self) -> Value {
+        json!({ "pid": self.pid, "started": self.started.to_string(), "path": self.path })
+    }
+
+    fn is_recorded(&self, records: &[Value]) -> bool {
+        let own = self.record();
+        records.iter().any(|record| record["pid"] == own["pid"] && record["started"] == own["started"] || record["path"] == own["path"])
     }
 }
 
-fn judged(program: Option<Program>, also: Option<&str>) -> Result<(), String> {
+/// Lets the program `pid` of this user send events.
+pub fn record(place: &Place, pid: u32) -> io::Result<()> {
+    let program = of_system::program(pid).filter(|program| program.is_of_this_user).ok_or_else(|| io::Error::other("the system does not say that this user runs it"))?;
+    let file = format!("{}/{pid}.json", place.callers());
+    if read_object(&file).as_ref() == Some(&program.record()) {
+        return Ok(());
+    }
+    place.create()?;
+    fs::create_dir_all(place.callers())?;
+    for old in fs::read_dir(place.callers())?.flatten() {
+        let made = old.metadata().and_then(|meta| meta.modified()).ok();
+        if made.and_then(|made| SystemTime::now().duration_since(made).ok()).is_some_and(|age| age > KEPT_FOR) {
+            let _ = fs::remove_file(old.path());
+        }
+    }
+    replace(&file, &program.record())
+}
+
+/// Records the Claude Code that started this program.
+pub fn record_parent(place: &Place) -> Result<(), String> {
+    let parent = of_system::parent().ok_or("the system does not say which program started this one, and the door takes events of Claude Code alone")?;
+    if !parent.name().starts_with(CLAUDE_CODE) {
+        return Err(format!("this session is run by {}, and the door takes events of Claude Code's own program alone", parent.path));
+    }
+    record(place, parent.pid).map_err(|error| error.to_string())
+}
+
+fn judged(program: Option<Program>, records: &[Value]) -> Result<(), String> {
     let Some(program) = program else { return Err("refused: the system does not say which program asks".into()) };
     if !program.is_of_this_user {
         return Err(format!("refused: {} runs as another user", program.path));
     }
-    let is_known = program.is_named(CLAUDE_CODE) || also.is_some_and(|also| Path::new(also) == Path::new(&program.path));
-    if is_known { Ok(()) } else { Err(format!("refused: {} is not Claude Code", program.path)) }
+    if program.is_recorded(records) {
+        return Ok(());
+    }
+    Err(format!("refused: {} is not the Claude Code that started these checks. A session that began before them is known from its next prompt on", program.path))
 }
 
-/// Whether the program that connected from the port `from` to the port `to` may send events; `also` is one more that may.
-pub fn may_send(from: u16, to: u16, also: Option<&str>) -> Result<(), String> {
-    judged(of_system::caller(from, to), also)
+/// Whether the program that connected from the port `from` to the port `to` may send events.
+pub fn may_send(place: &Place, from: u16, to: u16) -> Result<(), String> {
+    let entries = fs::read_dir(place.callers()).into_iter().flatten().flatten();
+    let records: Vec<Value> = entries.filter_map(|entry| read_object(&entry.path().to_string_lossy())).collect();
+    judged(of_system::caller(from, to), &records)
 }
 
 #[cfg(windows)]
@@ -46,11 +103,12 @@ mod of_system {
     use std::mem::size_of;
     use std::ptr::null_mut;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, NO_ERROR};
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE, NO_ERROR};
     use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_CLASS, TCP_TABLE_OWNER_PID_CONNECTIONS, TCP_TABLE_OWNER_PID_LISTENER};
     use windows_sys::Win32::Networking::WinSock::AF_INET;
     use windows_sys::Win32::Security::{EqualSid, GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
 
     use super::Program;
 
@@ -112,7 +170,15 @@ mod of_system {
         unsafe { EqualSid((*theirs.as_ptr().cast::<TOKEN_USER>()).User.Sid, (*own.as_ptr().cast::<TOKEN_USER>()).User.Sid) != 0 }
     }
 
-    fn program(pid: u32) -> Option<Program> {
+    fn started(process: HANDLE) -> Option<u64> {
+        let mut times = [FILETIME::default(); 4];
+        let [created, exited, kernel, user] = &mut times;
+        // SAFETY: the process is open and the structures outlive the call.
+        let read = unsafe { GetProcessTimes(process, created, exited, kernel, user) };
+        (read != 0).then_some(u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
+    }
+
+    pub fn program(pid: u32) -> Option<Program> {
         // SAFETY: the handle is checked before use.
         let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if process.is_null() {
@@ -125,7 +191,30 @@ mod of_system {
         if unsafe { QueryFullProcessImageNameW(process.0, 0, path.as_mut_ptr(), &mut length) } == 0 {
             return None;
         }
-        Some(Program { path: String::from_utf16_lossy(&path[..length as usize]), is_of_this_user: is_own_user(process.0) })
+        Some(Program { pid, started: started(process.0)?, path: String::from_utf16_lossy(&path[..length as usize]), is_of_this_user: is_own_user(process.0) })
+    }
+
+    fn parent_pid(pid: u32) -> Option<u32> {
+        // SAFETY: the entry states its own size, and the snapshot outlives its use.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return None;
+            }
+            let snapshot = Handle(snapshot);
+            let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..PROCESSENTRY32W::default() };
+            let mut found = Process32FirstW(snapshot.0, &mut entry);
+            while found != 0 && entry.th32ProcessID != pid {
+                found = Process32NextW(snapshot.0, &mut entry);
+            }
+            (found != 0).then_some(entry.th32ParentProcessID)
+        }
+    }
+
+    /// The program that started this one; `None` when it has ended, as its number may be another's by now.
+    pub fn parent() -> Option<Program> {
+        let own = program(std::process::id())?;
+        program(parent_pid(own.pid)?).filter(|parent| parent.started <= own.started)
     }
 
     pub fn caller(from: u16, to: u16) -> Option<Program> {
@@ -136,8 +225,8 @@ mod of_system {
     /// The program that has `port` of 127.0.0.1, `None` when none has. One that listens on every address does not keep the
     /// door from it.
     pub fn holder(port: u16) -> Option<Program> {
-        let row = rows(TCP_TABLE_OWNER_PID_LISTENER).into_iter().find(|row| row.dwLocalAddr == LOOPBACK && port_of(row.dwLocalPort) == port)?;
-        Some(program(row.dwOwningPid).unwrap_or_else(|| Program { path: format!("process {}", row.dwOwningPid), is_of_this_user: false }))
+        let pid = rows(TCP_TABLE_OWNER_PID_LISTENER).into_iter().find(|row| row.dwLocalAddr == LOOPBACK && port_of(row.dwLocalPort) == port)?.dwOwningPid;
+        Some(program(pid).unwrap_or_else(|| Program { pid, started: 0, path: format!("process {pid}"), is_of_this_user: false }))
     }
 }
 
@@ -145,6 +234,14 @@ mod of_system {
 #[cfg(unix)]
 mod of_system {
     use super::Program;
+
+    pub fn program(_pid: u32) -> Option<Program> {
+        None
+    }
+
+    pub fn parent() -> Option<Program> {
+        None
+    }
 
     pub fn caller(_from: u16, _to: u16) -> Option<Program> {
         None
@@ -159,21 +256,24 @@ mod of_system {
 mod tests {
     use super::*;
 
-    fn program(path: &str, is_of_this_user: bool) -> Option<Program> {
-        Some(Program { path: path.into(), is_of_this_user })
+    fn program(pid: u32, started: u64, path: &str, is_of_this_user: bool) -> Program {
+        Program { pid, started, path: path.into(), is_of_this_user }
     }
 
     #[test]
-    fn only_claude_code_of_this_user_may_send() {
-        assert_eq!(judged(program("/home/ann/bin/claude", true), None), Ok(()));
-        assert_eq!(judged(program("/tests/door", true), Some("/tests/door")), Ok(()));
+    fn only_the_recorded_program_of_this_user_may_send() {
+        let recorded = [program(7, 100, "/home/ann/bin/claude", true).record()];
+        let asked = |program: Option<Program>| judged(program, &recorded);
+        assert_eq!(asked(Some(program(7, 100, "/home/ann/bin/claude", true))), Ok(()));
+        assert_eq!(asked(Some(program(7, 100, "/home/ann/bin/claude.old", true))), Ok(()), "an update renamed the running program");
+        assert_eq!(asked(Some(program(9, 300, "/home/ann/bin/claude", true))), Ok(()), "another session of the same program");
         for (program, why) in [
-            (program("/home/bob/bin/claude", false), "another user"),
-            (program("/usr/bin/curl", true), "not Claude Code"),
-            (program("/usr/bin/not-claude", true), "not Claude Code"),
+            (Some(program(7, 100, "/home/ann/bin/claude", false)), "another user"),
+            (Some(program(8, 100, "/tmp/claude", true)), "is not the Claude Code"),
+            (Some(program(7, 200, "/usr/bin/curl", true)), "is not the Claude Code"),
             (None, "does not say"),
         ] {
-            assert!(judged(program, Some("/tests/door")).unwrap_err().contains(why), "{why}");
+            assert!(asked(program).unwrap_err().contains(why), "{why}");
         }
     }
 
@@ -186,7 +286,8 @@ mod tests {
         let own = std::env::current_exe().unwrap();
         for found in [holder(port), of_system::caller(stream.local_addr().unwrap().port(), port)] {
             let found = found.unwrap();
-            assert!(found.is_of_this_user && Path::new(&found.path) == own, "{}", found.path);
+            assert!(found.is_of_this_user && found.pid == std::process::id() && Path::new(&found.path) == own, "{found:?}");
         }
+        assert!(of_system::parent().is_some_and(|parent| parent.pid != std::process::id()));
     }
 }

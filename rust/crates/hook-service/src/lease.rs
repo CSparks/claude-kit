@@ -34,7 +34,8 @@ const LOADED: &str = "loaded";
 const SESSIONS: &str = "sessions";
 const DOOR: &str = "door.json";
 const FILES: [&str; 9] = [LEASE, STARTING, CLAIM, REFUSED, PROVED, TIMES, FALLBACKS, PAUSES, DOOR];
-const FOLDERS: [&str; 3] = [STARTS, LOADED, SESSIONS];
+const CALLERS: &str = "callers";
+const FOLDERS: [&str; 4] = [STARTS, LOADED, SESSIONS, CALLERS];
 /// A start that takes longer has died, and its lock is taken over.
 const START_TIME: Duration = Duration::from_secs(60);
 /// A dead service is seen at once, as its port takes no connection. This long one waits for a slow one.
@@ -167,6 +168,11 @@ impl Place {
     /// The folder of the sessions' environments ([`crate::sessions`]).
     pub fn sessions(&self) -> String {
         self.file(SESSIONS)
+    }
+
+    /// The folder of the programs that may send the door events ([`crate::door::peer`]).
+    pub fn callers(&self) -> String {
+        self.file(CALLERS)
     }
 
     /// The lease of the door ([`crate::door`]). One that died leaves its lease, one that ended does not.

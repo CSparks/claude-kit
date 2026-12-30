@@ -197,6 +197,8 @@ fn a_session_goes_on_when_the_service_or_the_door_dies() {
             };
             let place = machine.place();
             turn(1);
+            let kept: Vec<_> = fs::read_dir(place.sessions()).unwrap().flatten().map(|entry| fs::read_to_string(entry.path()).unwrap()).collect();
+            assert!(kept.len() == 1 && kept[0].contains("CLAUDE_KIT_REGISTRY"), "the environment of a running session: {kept:?}");
             let first = (place.read().unwrap().pid, place.door().unwrap().pid);
             kill(first.0);
             turn(2);

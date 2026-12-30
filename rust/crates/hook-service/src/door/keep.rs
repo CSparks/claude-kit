@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use kit_base::Env;
 
 use super::peer::holder;
-use super::{port_of, DOOR};
-use crate::lease::{Lease, Place};
+use super::{port_of, DOOR, PORT};
+use crate::lease::{Lease, Place, DIR_ENV};
 use crate::start::program_of;
 use crate::starts::begin;
 
@@ -23,8 +23,19 @@ fn takes_calls(port: u16) -> bool {
     TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), CONNECT_WAIT).is_ok()
 }
 
-pub fn live_door(place: &Place) -> Option<Lease> {
-    place.door().filter(Lease::answers)
+/// The door that answers on `port`, the one the hook lines name. A lease of another port is none of theirs.
+pub fn live_door(place: &Place, port: u16) -> Option<Lease> {
+    place.door().filter(|door| door.port == port && door.answers())
+}
+
+/// Whether a door on `port` may have its lease in `place`: one on a port of a test would mislead every session of the machine
+/// from the folder they all read.
+pub fn belongs(place: &Place, port: u16, env: &Env) -> bool {
+    let mut plain = env.clone();
+    plain.remove(DIR_ENV);
+    plain.remove("CLAUDE_HOME");
+    let written = |place: &Place| place.dir().replace('\\', "/").trim_end_matches('/').to_lowercase();
+    port == PORT || written(place) != written(&Place::of(&plain))
 }
 
 /// Starts the door of the kit folder `root`. One that finds a door ends again, unless `more` has it take over.
@@ -36,10 +47,11 @@ pub fn begin_door(place: &Place, root: &str, more: &[&str], env: &Env) -> io::Re
 
 /// For the service: starts the door again when it died. One that ended by itself, or was never there, is not started.
 pub fn door(place: &Place, root: &str, env: &Env) {
-    if place.door().is_some_and(|door| !takes_calls(door.port)) {
+    let port = port_of(env);
+    if place.door().is_some_and(|door| door.port == port && !takes_calls(port)) {
         // The next look tries again, as often as the limit of the starts allows.
         let _ = begin_door(place, root, &[], env);
-        let _ = await_door(place, env);
+        let _ = comes_up(place, port);
     }
 }
 
@@ -53,20 +65,15 @@ pub fn service(place: &Place, root: &str, env: &Env) {
     }
 }
 
-fn await_door(place: &Place, env: &Env) -> Result<(), Shut> {
+fn comes_up(place: &Place, port: u16) -> bool {
     let started = Instant::now();
     while started.elapsed() < START_WAIT {
-        if live_door(place).is_some() {
-            return Ok(());
+        if live_door(place, port).is_some() {
+            return true;
         }
         thread::sleep(LOOK_EVERY);
     }
-    let port = port_of(env);
-    Err(if takes_calls(port) { Shut::Taken(taken(port, "another program")) } else { Shut::Failed("the door did not start".into()) })
-}
-
-fn taken(port: u16, by: &str) -> String {
-    format!("{by} has port {port} of this machine, which the checks of this kit listen on")
+    false
 }
 
 /// Why the door does not answer.
@@ -78,15 +85,75 @@ pub enum Shut {
     Failed(String),
 }
 
+impl Shut {
+    /// No door answers on `port` because of `why`: what does listen there is a stranger.
+    pub fn of(port: u16, why: String) -> Shut {
+        if takes_calls(port) { Shut::taken(port, "another program") } else { Shut::Failed(why) }
+    }
+
+    fn taken(port: u16, by: &str) -> Shut {
+        Shut::Taken(format!("{by} has port {port} of this machine, which the checks of this kit listen on"))
+    }
+}
+
 /// Starts the door unless it answers, and waits until it does.
 pub fn ensure(place: &Place, root: &str, env: &Env) -> Result<(), Shut> {
-    if live_door(place).is_some() {
+    let port = port_of(env);
+    if live_door(place, port).is_some() {
         return Ok(());
     }
-    let port = port_of(env);
     if let Some(stranger) = holder(port).filter(|program| !program.is_a_door()) {
-        return Err(Shut::Taken(taken(port, &stranger.path)));
+        return Err(Shut::taken(port, &stranger.path));
     }
-    begin_door(place, root, &[], env).map_err(|error| Shut::Failed(error.to_string()))?;
-    await_door(place, env)
+    let why = match begin_door(place, root, &[], env) {
+        // What listens there may be a door another session is starting.
+        Err(error) if !takes_calls(port) => return Err(Shut::Failed(error.to_string())),
+        Err(error) => error.to_string(),
+        Ok(()) => "the door did not start".to_string(),
+    };
+    if comes_up(place, port) { Ok(()) } else { Err(Shut::of(port, why)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hook_core::testing::TempDir;
+    use std::net::TcpListener;
+
+    fn free_port() -> u16 {
+        TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port()
+    }
+
+    #[test]
+    fn a_stranger_at_the_port_is_told_from_an_empty_port_when_no_door_can_start() {
+        let dir = TempDir::new("keep");
+        for address in ["127.0.0.1", "0.0.0.0"] {
+            let port = free_port();
+            let env = Env::from_pairs([(DIR_ENV, dir.path("service").as_str()), (super::super::PORT_ENV, &port.to_string())]);
+            let asked = || ensure(&Place::of(&env), &dir.path("no kit"), &env).unwrap_err();
+            assert!(matches!(asked(), Shut::Failed(why) if why.contains("holds no hook service")));
+            let _stranger = TcpListener::bind((address, port)).unwrap();
+            assert!(matches!(asked(), Shut::Taken(_)), "{address}");
+        }
+    }
+
+    #[test]
+    fn a_lease_of_another_port_is_no_door_of_this_one() {
+        let dir = TempDir::new("keep");
+        let place = Place::of(&Env::from_pairs([(DIR_ENV, dir.path("service").as_str())]));
+        place.create().unwrap();
+        let lease = Lease { pid: 1, port: free_port(), token: "t".into(), root: "r".into() };
+        place.write_door(&lease).unwrap();
+        assert!(place.door().is_some() && live_door(&place, PORT).is_none());
+    }
+
+    #[test]
+    fn only_the_door_the_hook_lines_name_has_its_lease_in_the_folder_of_every_session() {
+        let everyones = Env::from_pairs([("HOME", "/home/ann"), ("USERPROFILE", "/home/ann")]);
+        let named = Env::from_pairs([("HOME", "/home/ann"), ("USERPROFILE", "/home/ann"), (DIR_ENV, Place::of(&everyones).dir())]);
+        let own = Env::from_pairs([("HOME", "/home/ann"), ("USERPROFILE", "/home/ann"), (DIR_ENV, "/tmp/trial")]);
+        for (env, port, is_right) in [(&everyones, PORT, true), (&everyones, 5000, false), (&named, 5000, false), (&own, 5000, true)] {
+            assert_eq!(belongs(&Place::of(env), port, env), is_right, "{} {port}", Place::of(env).dir());
+        }
+    }
 }

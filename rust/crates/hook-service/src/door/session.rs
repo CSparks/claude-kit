@@ -1,5 +1,5 @@
 //! What the wiring of the door still starts a program for. Claude Code sends no SessionStart by `http`, and only a program can
-//! start the door:
+//! start the door. Both lines also record which Claude Code started them, the only program the door takes events of:
 //!
 //! ```text
 //! kit-hook door SessionStart <part>/<of>   judges the start of a session as `kit-hook claude` does; the first part also keeps
@@ -15,20 +15,25 @@ use kit_base::Env;
 use serde_json::{json, Value};
 
 use super::keep::{ensure, Shut};
+use super::peer::record_parent;
+use super::port_of;
 use crate::claude::{self, Part, Printed};
 use crate::client::own_root;
 use crate::lease::Place;
 use crate::sessions;
 
 fn started(env: &Env) -> Result<(), Shut> {
-    let root = own_root().ok_or_else(|| Shut::Failed("the kit folder of the program is gone".into()))?;
-    ensure(&Place::of(env), &root, env)
+    let place = Place::of(env);
+    let recorded = record_parent(&place);
+    let root = own_root().ok_or_else(|| Shut::of(port_of(env), "the kit folder of the program is gone".into()))?;
+    ensure(&place, &root, env)?;
+    recorded.map_err(Shut::Failed)
 }
 
 fn told(shut: &Shut) -> String {
     match shut {
         Shut::Taken(why) => format!("hook service: {why}. It could let every tool call pass unchecked, so no prompt is taken until that program has ended."),
-        Shut::Failed(why) => format!("hook service: its door does not answer, so every tool call is refused until it does: {why}. The next prompt tries again."),
+        Shut::Failed(why) => format!("hook service: its door takes no call of this session, so every tool call is refused until it does: {why}. The next prompt tries again."),
     }
 }
 

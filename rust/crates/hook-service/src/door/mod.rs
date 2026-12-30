@@ -13,12 +13,15 @@
 //! `/claude/SessionEnd` has nothing judged: the door forgets the session's environment ([`crate::sessions`]).
 //!
 //! A header of a hook line can hold only what Claude Code's own environment has, which every shell of a session reads too. So
-//! an event carries no secret; the door asks the system which program sent it, and takes one from Claude Code of the same user
-//! alone ([`peer`]). A hook line cannot tell who answers it: the door has its port to itself while it lives, and a prompt is
-//! refused while another program has that port. The door and the service look after each other ([`keep`]); a session's start sees to both ([`session`]).
+//! an event carries no secret; the door asks the system which program sent it, and takes one from the Claude Code it has on
+//! record alone ([`peer`]). On another system than Windows it cannot ask yet and refuses every event.
+//!
+//! A hook line cannot tell who answers it: the door has its port to itself while it lives, and a prompt is refused while
+//! another program has that port. One that takes it in the moment between a door's death and the next door is believed until
+//! the next prompt. The door and the service look after each other ([`keep`]); a session's start sees to both ([`session`]).
 
 pub mod keep;
-mod peer;
+pub mod peer;
 pub mod session;
 mod share;
 
@@ -45,8 +48,6 @@ use crate::start::TAKE_OVER;
 pub const PORT: u16 = 28_457;
 /// Another port, for a machine of a test.
 pub const PORT_ENV: &str = "KIT_HOOKS_DOOR_PORT";
-/// The path of one more program that may send events, for a test: a door on [`PORT`] does not read it.
-pub const PEER_ENV: &str = "KIT_HOOKS_DOOR_PEER";
 pub const DOOR: &str = "--door";
 const CLAUDE: &str = "/claude/";
 const SESSION_END: &str = "/claude/SessionEnd";
@@ -157,8 +158,7 @@ impl Door {
         let head = connection.head()?;
         let asked = self.admit(&head);
         if let Ok(Asked::Event(..) | Asked::SessionEnd) = asked {
-            let also = self.machine.get(PEER_ENV).filter(|_| self.lease.port != PORT);
-            if let Err(why) = peer::may_send(from, self.lease.port, also) {
+            if let Err(why) = peer::may_send(&self.place, from, self.lease.port) {
                 return connection.refuse(403, &why);
             }
         }
@@ -269,7 +269,7 @@ fn open_port(place: &Place, root: &str, port: u16, take_over: bool) -> io::Resul
         Ok(listener) => return Ok(Some((listener, None))),
         Err(error) => error,
     };
-    let before = keep::live_door(place).filter(|lease| lease.port == port).ok_or(error)?;
+    let before = keep::live_door(place, port).ok_or(error)?;
     if before.root == root || !take_over {
         return Ok(None);
     }
@@ -279,10 +279,12 @@ fn open_port(place: &Place, root: &str, port: u16, take_over: bool) -> io::Resul
 /// Serves as the door of the kit folder `root` until no session needs it. Returns at once when a door answers, unless it is to
 /// `take_over` from the door of another folder.
 pub fn run(root: &str, env: &Env, take_over: bool) -> io::Result<()> {
-    let place = Place::of(env);
+    let (place, port) = (Place::of(env), port_of(env));
+    if !keep::belongs(&place, port, env) {
+        return Err(io::Error::other(format!("a door on port {port} has no place in {}, which every session reads: only port {PORT} has", place.dir())));
+    }
     place.create()?;
     let root = jspath::realpath(root).ok_or_else(|| io::Error::other("the kit folder does not exist"))?;
-    let port = port_of(env);
     let Some((listener, before)) = open_port(&place, &root, port, take_over)? else { return Ok(()) };
     let lease = Lease { pid: std::process::id(), port, token: proof::random()?, root };
     let (open, left, last_event) = (AtomicUsize::new(0), AtomicBool::new(false), Mutex::new(Instant::now()));

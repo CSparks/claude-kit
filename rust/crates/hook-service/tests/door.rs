@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use hook_service::door::{DOOR, PEER_ENV, PORT_ENV};
+#[cfg(windows)]
+use hook_service::door::peer::record;
+use hook_service::door::{DOOR, PORT_ENV};
 use hook_service::http::send;
 use hook_service::lease::Lease;
 use hook_service::start::TAKE_OVER;
@@ -19,16 +21,18 @@ use serde_json::{json, Value};
 const JSON: (&str, &str) = ("content-type", "application/json");
 const EXE: &str = std::env::consts::EXE_SUFFIX;
 
-/// A machine whose door takes events of Claude Code alone.
+/// A machine with no Claude Code on record.
 fn strict_machine() -> (Machine, u16) {
     let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
     (Machine::new().with(PORT_ENV, &port.to_string()), port)
 }
 
-/// One whose door takes those of this test too.
+/// One that has this test on record as Claude Code.
 fn machine() -> (Machine, u16) {
     let (machine, port) = strict_machine();
-    (machine.with(PEER_ENV, &std::env::current_exe().unwrap().to_string_lossy()), port)
+    #[cfg(windows)]
+    record(&machine.place(), std::process::id()).unwrap();
+    (machine, port)
 }
 
 /// Starts the door of a copy, which needs no service: it has one started.
@@ -44,6 +48,8 @@ fn event(machine: &Machine, script: &str) -> String {
     json!({ "hook_event_name": "PreToolUse", "session_id": "one", "cwd": machine.dir.path("repo"), "tool_name": "Workflow", "tool_use_id": "toolu_1", "tool_input": input }).to_string()
 }
 
+/// The door takes events on Windows alone: elsewhere it cannot tell yet which program sent one, and refuses each.
+#[cfg(windows)]
 #[test]
 fn it_judges_what_claude_code_posts_and_refuses_a_page_in_a_browser() {
     let (mut machine, port) = machine();
@@ -67,7 +73,48 @@ fn it_judges_what_claude_code_posts_and_refuses_a_page_in_a_browser() {
     assert_eq!(post("/claude/NoSuchEvent", &[JSON], &body).0, 403);
 }
 
+const TEST_PORT: &str = "DOOR_TEST_PORT";
+
+#[test]
+#[ignore = "the program another test runs from a place of its choice"]
+fn posts_one_event() {
+    let port = std::env::var(TEST_PORT).unwrap().parse().unwrap();
+    println!("answered {}", send(port, "POST", "/claude/Stop", &[JSON], "{}", WAIT).unwrap().0);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_program_is_known_by_its_file_and_not_by_its_name() {
+    let (mut machine, port) = machine();
+    let root = machine::kit_root();
+    machine.start(&root);
+    open_door(&mut machine, &root);
+    let own = std::env::current_exe().unwrap();
+    let named = std::path::PathBuf::from(machine.dir.path(&format!("claude{EXE}")));
+    fs::copy(&own, &named).unwrap();
+    for (program, answer) in [(own, "answered 200"), (named, "answered 403")] {
+        let ran = std::process::Command::new(&program).args(["--ignored", "--exact", "posts_one_event", "--nocapture"]).env(TEST_PORT, port.to_string()).output().unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(said.contains(answer), "{}: {said}", program.display());
+    }
+}
+
+/// The folder every session of the machine reads, here that of a home of its own.
+#[test]
+fn a_door_of_another_port_leaves_the_folder_of_every_session_alone() {
+    let (machine, _) = strict_machine();
+    let home = machine.dir.path("home");
+    fs::create_dir_all(&home).unwrap();
+    let mut command = machine.command(&machine::kit_root());
+    command.arg(DOOR).env_remove("CLAUDE_KIT_HOOK_SERVICE_DIR").env_remove("CLAUDE_HOME").env("HOME", &home).env("USERPROFILE", &home).stderr(std::process::Stdio::piped());
+    let ended = command.spawn().unwrap().wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&ended.stderr);
+    assert!(!ended.status.success() && said.contains("has no place in"), "{said}");
+    assert_eq!(fs::read_dir(&home).unwrap().count(), 0, "nothing was written");
+}
+
 /// Words nobody said would pass for the maintainer's.
+#[cfg(windows)]
 #[test]
 fn an_event_of_any_program_but_claude_code_is_refused() {
     let (mut machine, port) = strict_machine();
@@ -80,11 +127,12 @@ fn an_event_of_any_program_but_claude_code_is_refused() {
     fs::write(&kept, "{}").unwrap();
     for path in ["/claude/UserPromptSubmit", "/claude/PreToolUse", "/claude/SessionEnd"] {
         let (status, text) = send(port, "POST", path, &[JSON], &forged, WAIT).unwrap();
-        assert!(status == 403 && text.contains("is not Claude Code"), "{path}: {status} {text}");
+        assert!(status == 403 && text.contains("is not the Claude Code"), "{path}: {status} {text}");
     }
     assert!(fs::exists(kept).unwrap());
 }
 
+#[cfg(windows)]
 #[test]
 fn the_end_of_a_session_removes_what_was_kept_of_it() {
     let (mut machine, port) = machine();
@@ -96,31 +144,51 @@ fn the_end_of_a_session_removes_what_was_kept_of_it() {
     assert_eq!((status, fs::exists(file("one")).unwrap(), fs::exists(file("two")).unwrap()), (200, false, true));
 }
 
-/// Whether a program that asks to share `port` gets it.
 #[cfg(windows)]
-fn is_shared(port: u16) -> bool {
-    use windows_sys::Win32::Networking::WinSock::{bind, closesocket, setsockopt, socket, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN, SOCK_STREAM, SOL_SOCKET, SO_REUSEADDR};
+const LOOPBACK: [u8; 4] = [127, 0, 0, 1];
+#[cfg(windows)]
+const EVERY_ADDRESS: [u8; 4] = [0; 4];
+
+/// Listens on `port` as a program that asks to share it (`SO_REUSEADDR`), if the system lets it.
+#[cfg(windows)]
+fn shared(address: [u8; 4], port: u16) -> Option<TcpListener> {
+    use std::os::windows::io::FromRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{bind, listen, setsockopt, socket, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN, SOCK_STREAM, SOL_SOCKET, SO_REUSEADDR};
     let yes = 1i32;
-    let loopback = IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from_ne_bytes([127, 0, 0, 1]) } };
-    let address = SOCKADDR_IN { sin_family: AF_INET, sin_port: port.to_be(), sin_addr: loopback, sin_zero: [0; 8] };
-    // SAFETY: each structure outlives its call and is passed with its own size; the socket is closed once.
+    let address = IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from_ne_bytes(address) } };
+    let address = SOCKADDR_IN { sin_family: AF_INET, sin_port: port.to_be(), sin_addr: address, sin_zero: [0; 8] };
+    // SAFETY: each structure outlives its call and is passed with its own size; the listener owns the socket.
     unsafe {
         let socket = socket(i32::from(AF_INET), SOCK_STREAM, 0);
+        let listener = TcpListener::from_raw_socket(socket as _);
         assert_eq!(setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, (&raw const yes).cast(), 4), 0);
-        let is_bound = bind(socket, (&raw const address).cast(), size_of::<SOCKADDR_IN>() as i32) == 0;
-        closesocket(socket);
-        is_bound
+        (bind(socket, (&raw const address).cast(), size_of::<SOCKADDR_IN>() as i32) == 0 && listen(socket, 8) == 0).then_some(listener)
     }
 }
 
 #[cfg(windows)]
 #[test]
-fn no_other_program_gets_the_port_while_the_door_lives() {
+fn no_other_program_gets_the_connections_while_the_door_lives() {
     let (mut machine, port) = machine();
-    open_door(&mut machine, &machine::kit_root());
-    assert!(!is_shared(port) && TcpListener::bind(("127.0.0.1", port)).is_err());
+    let door = open_door(&mut machine, &machine::kit_root());
+    assert!(shared(LOOPBACK, port).is_none() && TcpListener::bind((std::net::Ipv4Addr::from(LOOPBACK), port)).is_err());
     let free = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-    assert!(is_shared(free), "a free port is to be had that way");
+    assert!(shared(LOOPBACK, free).is_some(), "a free port is to be had that way");
+    // One that listens on every address may do so, and gets none of the connections to this one.
+    let others = [TcpListener::bind((std::net::Ipv4Addr::from(EVERY_ADDRESS), port)).ok(), shared(EVERY_ADDRESS, port)];
+    println!("listens on every address beside the door: plain {}, sharing {}", others[0].is_some(), others[1].is_some());
+    assert!((0..20).all(|_| door.answers()));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_program_that_listens_on_every_address_does_not_keep_the_door_from_its_port() {
+    for sharing in [false, true] {
+        let (mut machine, port) = machine();
+        let _other = if sharing { shared(EVERY_ADDRESS, port) } else { TcpListener::bind((std::net::Ipv4Addr::from(EVERY_ADDRESS), port)).ok() }.unwrap();
+        let door = open_door(&mut machine, &machine::kit_root());
+        assert!((0..20).all(|_| door.answers()), "sharing: {sharing}");
+    }
 }
 
 #[test]
