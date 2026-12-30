@@ -15,7 +15,7 @@ fn is_sep(c: char) -> bool {
 }
 
 /// The real path, lower-cased where the file system ignores case.
-fn canonical(path: &str) -> String {
+pub(super) fn canonical(path: &str) -> String {
     let real = local_files::real(path).unwrap_or_else(|| path.to_string());
     if cfg!(windows) { real.to_lowercase() } else { real }
 }

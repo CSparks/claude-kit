@@ -30,5 +30,6 @@ pub fn answer(kit_root: &str, name: &str, body: &str) -> Reply {
         let stderr = format!("{name}: the kit's service broke off while it ran this (a kit bug). A change may be done in part: look before you send it again.\n");
         Some(Answer { stderr, code: BROKEN, ..Answer::default() })
     });
+    kit_graph::drop_unused(call.now_ms);
     Reply::new(200, told(answered.as_ref()))
 }

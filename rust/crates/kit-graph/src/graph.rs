@@ -1,14 +1,17 @@
 //! The files of a repo with what each defines, calls and imports, and the questions about them (scripts/code-graph.mjs).
 
 use std::collections::{BTreeMap, HashMap};
+use std::fs::Metadata;
 use std::io;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
-use kit_base::file_memo::{stamp_from, FileMemo};
+use kit_base::file_memo::stamp_from;
 use kit_base::jspath::slashed;
 use kit_base::local_path::LocalPath;
+use kit_base::Env;
 use kit_q::ctx::Ctx;
 use kit_q::index::parallel;
+use kit_q::index::texts::Texts;
 use kit_store::command::file_error;
 use kit_store::js::regex;
 use kit_store::tickets::js_text::locale_compare;
@@ -17,14 +20,13 @@ use serde_json::{json, Map, Value};
 
 use crate::crates::{dir_of, plain, under};
 use crate::extract::{extensions, read, File, Symbol, RUST};
+use crate::memory::{Files, MEMORY};
 use crate::resolve::{is_in_crate, Resolver};
 use crate::sources::{sources, Sources};
+use crate::stored::{is_settled, Kept, Stored};
 
-/// Room for a few projects, each with its framework.
-const MOST_KEPT_FILES: usize = 30_000;
-/// What each file says, kept by the resident service from one question to the next. The path in it is the one it was first
-/// asked by.
-static READ: FileMemo<File> = FileMemo::holding(MOST_KEPT_FILES);
+/// A project of so few files is read faster than the search index is opened or its kept files are loaded.
+const FEW: usize = 50;
 const UNREADABLE: &str = "unreadable";
 /// The names of the files an application starts from.
 const ENTRY_NAMES: [&str; 7] = ["index.html", "main.ts", "main.tsx", "main.js", "main.jsx", "index.tsx", "index.jsx"];
@@ -101,26 +103,52 @@ fn rust_edges(file: &File, resolver: &Resolver) -> Vec<Edge> {
     edges.into_values().collect()
 }
 
-impl Graph {
-    pub fn build(ctx: &Ctx, root: &LocalPath, with_legacy: bool) -> Graph {
-        let listed = sources(ctx, root, with_legacy);
-        let one = |path: &String| {
-            let gone = |reason: String| Stale { path: path.clone(), reason };
-            let full = root.join(path).ok_or_else(|| gone(UNREADABLE.to_string()))?;
-            let stamp = full.metadata().ok().and_then(|meta| stamp_from(&meta));
-            let parsed = READ.try_get_at(full.as_str(), stamp, || full.read().map(|bytes| read(path, &String::from_utf8_lossy(&bytes))));
-            let file = parsed.map_err(|why| gone(reason(&why, full.as_str())))?;
-            Ok(File { path: path.clone(), ..file.as_ref().clone() })
-        };
-        let (mut files, mut stale) = (Vec::new(), Vec::new());
-        for found in parallel::map(&listed.code, one) {
-            match found {
-                Ok(file) => files.push(file),
-                Err(gone) => stale.push(gone),
+/// The text of a file, from the search index where that holds it as it is now, for a disk can take long to open many files.
+fn text_of(path: &str, full: &LocalPath, meta: Option<&Metadata>, index: Option<&Texts>) -> io::Result<String> {
+    let settled = meta.filter(|meta| stamp_from(meta).is_some_and(|stamp| is_settled(&stamp)));
+    let indexed = settled.and_then(|meta| index?.get(path, meta));
+    indexed.map_or_else(|| full.read().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()), Ok)
+}
+
+/// Brings `known` level with the files at `paths` and gives what each says, or why it cannot be read.
+fn read_all(paths: &[String], root: &LocalPath, env: &Env, known: &mut Files) -> (Vec<File>, Vec<Stale>) {
+    let stored = Stored::of(root.as_str(), env);
+    let index = OnceLock::new();
+    let index = || if paths.len() > FEW { index.get_or_init(|| Texts::of(root.as_str(), env)).as_ref() } else { None };
+    if known.is_empty() && paths.len() > FEW {
+        *known = stored.load();
+    }
+    let one = |path: &String| {
+        let gone = |reason: String| Stale { path: path.clone(), reason };
+        let full = root.join(path).ok_or_else(|| gone(UNREADABLE.to_string()))?;
+        let meta = full.metadata().ok();
+        let read_text = || text_of(path, &full, meta.as_ref(), index());
+        Kept::now(known.get(path), meta.as_ref().and_then(stamp_from), read_text, |text| read(path, text)).map_err(|why| gone(reason(&why, full.as_str())))
+    };
+    let found = parallel::map_behind(paths, one);
+    let (mut files, mut stale, mut new) = (Vec::new(), Vec::new(), 0);
+    known.clear();
+    for (path, found) in paths.iter().zip(found) {
+        match found {
+            Ok((kept, was_read)) => {
+                new += usize::from(was_read);
+                files.push(kept.file.clone());
+                known.insert(path.clone(), kept);
             }
+            Err(gone) => stale.push(gone),
         }
+    }
+    stored.save(known, new);
+    (files, stale)
+}
+
+impl Graph {
+    /// The graph of the files as they are at `now_ms`.
+    pub fn build(ctx: &Ctx, root: &LocalPath, with_legacy: bool, now_ms: i64) -> Graph {
+        let listed = sources(ctx, root, with_legacy);
+        let (mut files, mut stale) = MEMORY.with(root.as_str(), now_ms, |known| read_all(&listed.code, root, &ctx.env, known));
         files.sort_by(|a, b| locale_compare(&a.path, &b.path));
-        stale.sort_by(|a: &Stale, b: &Stale| locale_compare(&a.path, &b.path));
+        stale.sort_by(|a, b| locale_compare(&a.path, &b.path));
         Graph { root: root.clone(), files, stale, listed }
     }
 
@@ -154,7 +182,7 @@ impl Graph {
             file.imports.iter().map(edge).collect()
         };
         let all: Vec<usize> = (0..self.files.len()).collect();
-        let found = parallel::map(&all, |at| {
+        let found = parallel::map_behind(&all, |at| {
             let file = &self.files[*at];
             if file.lang == RUST { rust_edges(file, &resolver) } else { of_file(file) }
         });

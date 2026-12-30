@@ -22,7 +22,7 @@ static CHARACTER: LazyLock<Regex> = LazyLock::new(|| regex(r"^'(?:\\(?:u\{[0-9a-
 static ALIASED: LazyLock<Regex> = LazyLock::new(|| regex(r"^(.*?)(?:\s+as\s+(\w+))?$"));
 
 /// A name a `pub use` gives on, `*` for all of a module.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Reexport {
     pub name: String,
     pub spec: String,

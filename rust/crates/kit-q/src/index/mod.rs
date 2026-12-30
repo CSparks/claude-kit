@@ -12,6 +12,7 @@ pub mod source;
 mod states;
 mod store;
 mod sweep;
+pub mod texts;
 
 use std::cell::RefCell;
 use std::collections::HashMap;

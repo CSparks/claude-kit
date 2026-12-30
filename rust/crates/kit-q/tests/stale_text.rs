@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
+use kit_base::Env;
+use kit_q::index::texts::Texts;
 use rusqlite::Connection;
 
 const DAY_MS: &str = "86400000";
@@ -81,6 +83,27 @@ fn a_file_written_while_the_state_was_clean_is_looked_at_by_the_next_run() {
     assert!(repo.finds("first"));
     let state: String = repo.index().query_row("SELECT value FROM meta WHERE key = 'git'", [], |row| row.get(0)).unwrap();
     assert!(state.contains("\"dirty\":[]"), "{state}");
+}
+
+#[test]
+fn a_text_is_given_only_for_the_file_as_it_is_and_only_of_the_folder_the_index_is_of() {
+    let repo = Repo::new("texts");
+    let (root, file) = (repo.root().to_string_lossy().into_owned(), repo.root().join("a.rs"));
+    let env = Env::from_pairs([("CLAUDE_KIT_CODE_INDEX_DIR", repo.0.join("index").to_string_lossy().as_ref())]);
+    assert!(Texts::of(&root, &env).is_none(), "there is no index yet");
+    assert!(repo.finds("first"));
+    let now = fs::metadata(&file).unwrap();
+    let texts = Texts::of(&root, &env).unwrap();
+    assert_eq!(texts.get("a.rs", &now).as_deref(), Some("fn first() {}\n"));
+    assert_eq!(texts.get("b.rs", &now), None);
+    repo.write("a.rs", "fn second_text() {}\n");
+    assert!(repo.finds("second_text"));
+    let later = fs::metadata(&file).unwrap();
+    assert_eq!((texts.get("a.rs", &now).as_deref(), texts.get("a.rs", &later)), (Some("fn first() {}\n"), None), "as the index was when it was opened");
+    drop(texts);
+    assert_eq!(Texts::of(&root, &env).unwrap().get("a.rs", &later).as_deref(), Some("fn second_text() {}\n"));
+    repo.index().execute("UPDATE meta SET value = 'another folder' WHERE key = 'root'", []).unwrap();
+    assert!(Texts::of(&root, &env).is_none());
 }
 
 #[test]

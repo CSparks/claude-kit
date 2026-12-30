@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use hook_file_rules::code_graph_families::RELATIVE_IMPORT_TARGETS;
 use kit_base::local_path::LocalPath;
+use kit_base::whole_write;
 use kit_q::ctx::Ctx;
 use kit_store::command::{file_error, Answer, Call, FAILED, MISUSED};
 use kit_store::js::regex;
@@ -163,7 +164,7 @@ fn write(out: &LocalPath, text: &str) -> Result<(), String> {
     if let Some(folder) = out.parent() {
         fs::create_dir_all(folder.as_str()).map_err(|why| file_error(&why, "mkdir", folder.as_str()))?;
     }
-    fs::write(out.as_str(), text).map_err(|why| file_error(&why, "open", out.as_str()))
+    whole_write::write(out.as_str(), text).map_err(|why| file_error(&why, "open", out.as_str()))
 }
 
 fn read(file: &LocalPath) -> Result<String, String> {
@@ -184,7 +185,7 @@ fn answer(call: &Call) -> Result<Answer, Answer> {
         let root = asked.root.unwrap_or_else(|| root.to_string());
         return Err(refused(MISUSED, format!("code-graph: '{root}' is not a directory — a positional argument is the repo ROOT.\n{USAGE}\n")));
     }
-    let graph = Graph::build(&Ctx::new(call.env.clone(), call.cwd.clone(), call.kit_root.clone()), &root, asked.legacy);
+    let graph = Graph::build(&Ctx::new(call.env.clone(), call.cwd.clone(), call.kit_root.clone()), &root, asked.legacy, call.now_ms);
     let failed = |why: String| refused(FAILED, format!("code-graph: {why}\n"));
     if asked.status {
         return Ok(told(&graph, status(&graph)));

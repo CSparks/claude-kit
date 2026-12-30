@@ -1769,6 +1769,7 @@ dependencies = [
  "kit-q",
  "kit-store",
  "regex",
+ "serde",
  "serde_json",
  "tree-sitter",
  "tree-sitter-go",

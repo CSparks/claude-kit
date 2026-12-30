@@ -40,7 +40,7 @@ const LOGGING: &str = "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL";
 
 const STATES_KEY: &str = "git";
 const STAMP_KEY: &str = "classify";
-const ROOT_KEY: &str = "root";
+pub(super) const ROOT_KEY:&str = "root";
 /// When every file was last looked at. The JavaScript writes the same index and may leave old text in it.
 const LISTED_KEY: &str = "listed";
 const LISTED_AGAIN_MS: u128 = 24 * 60 * 60 * 1000;
@@ -79,7 +79,7 @@ fn mark_used(path: &str) {
     let _ = marked;
 }
 
-fn meta(db: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn meta(db:&Connection, key: &str) -> rusqlite::Result<Option<String>> {
     db.query_row("SELECT value FROM meta WHERE key = ?", [key], |row| row.get(0)).optional()
 }
 

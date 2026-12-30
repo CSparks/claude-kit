@@ -25,7 +25,7 @@ static ANY_DEFINITION: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
     ]
 });
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Symbol {
     pub name: String,
     pub kind: String,
@@ -40,7 +40,7 @@ impl Symbol {
 }
 
 /// One file of the graph.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct File {
     /// Relative to the graph's root, with `/`.
     pub path: String,

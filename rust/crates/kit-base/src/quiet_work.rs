@@ -18,6 +18,19 @@ pub fn yield_to_others() {
 #[cfg(not(windows))]
 pub fn yield_to_others() {}
 
+/// The processor serves this thread after the threads somebody waits for more, until it ends. The disk serves it as before.
+#[cfg(windows)]
+pub fn step_back() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+    // SAFETY: the handle is this thread's own. A refusal leaves the priority as it is.
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn step_back() {}
+
 /// Every git started with `env` looks at the files of a work tree one by one. By default it uses up to 20 threads.
 pub fn git_looks_one_by_one(env: &mut Env) {
     let given = env.non_empty(COUNT).and_then(|count| count.parse::<usize>().ok()).unwrap_or(0);
@@ -50,11 +63,13 @@ mod tests {
         // SAFETY: the handle is the calling thread's own.
         let priority = || unsafe { GetThreadPriority(GetCurrentThread()) };
         let before = priority();
-        let yielded = std::thread::spawn(move || {
-            yield_to_others();
-            priority()
-        });
-        assert!(yielded.join().expect("no panic") < before);
+        for yields in [yield_to_others, step_back] {
+            let yielded = std::thread::spawn(move || {
+                yields();
+                priority()
+            });
+            assert!(yielded.join().expect("no panic") < before);
+        }
         assert_eq!(priority(), before);
     }
 }
