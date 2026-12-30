@@ -325,10 +325,13 @@ fn on_copies_of(real: &str) {
     }
     assert!(fs::exists(format!("{modules}/kept")).unwrap(), "nothing is deleted through a link of a copy");
     let after = (names(&real), jspath::realpath(&format!("{real}/current")).unwrap(), fs::read_to_string(format!("{real}/previous")).unwrap());
-    // An ordinary publish of this machine may add to it meanwhile, and moves `current` then.
-    let added = after.0.iter().filter(|name| !before.0.contains(name)).count();
-    println!("      the real folder: {added} names added by others, {} gone", before.0.iter().filter(|name| !after.0.contains(name)).count());
-    assert!(before.0.iter().all(|name| after.0.contains(name)) && (added > 0 || before == after), "the real folder is as it was");
+    // An ordinary publish of this machine may run meanwhile: it adds a copy, moves `current`, and has a lock and a folder it fills.
+    let lacks = |names: &[String], others: &[String]| names.iter().filter(|name| is_sealed_copy_name(name) && !others.contains(name)).cloned().collect::<Vec<_>>();
+    let (added, gone) = (lacks(&after.0, &before.0), lacks(&before.0, &after.0));
+    println!("      the real folder: copies added by others {added:?}, gone {gone:?}");
+    assert!(gone.is_empty() && (!added.is_empty() || (&before.1, &before.2) == (&after.1, &after.2)), "the real folder is as it was");
+    let there = names(&pair.ours);
+    assert!(shas[..2].iter().all(|sha| !there.contains(sha)), "the two oldest copies are deleted");
 }
 
 fn main() {
