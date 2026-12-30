@@ -1309,6 +1309,7 @@ dependencies = [
  "kit-builds",
  "kit-cache-watch",
  "kit-cap",
+ "kit-graph",
  "kit-publish",
  "kit-q",
  "kit-service-link",

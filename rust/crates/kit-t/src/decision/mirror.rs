@@ -44,7 +44,11 @@ pub fn mirror(task: &Task, path: &str) -> Result<Option<String>, String> {
     if is_ours || !consumes_framework(&task.root, &task.call.kit_root) || !is_framework_decision(&title, &summary) {
         return Ok(None);
     }
-    let ticket = Ids::of(task.call, &ai, &ai, TICKETS).next()?;
+    let ids = Ids::of(task.call, &ai, &ai, TICKETS);
+    if ids.key.is_empty() {
+        return Err(format!("no ids.key in {}", jspath::join(Style::native(), &[&ai, "config.yml"])));
+    }
+    let ticket = ids.next()?;
     let project = project_name(&task.root);
     let on = if date.is_empty() { String::new() } else { format!(" ({date})") };
     let summary = if summary.is_empty() { String::new() } else { format!("Summary: {summary}") };

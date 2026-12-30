@@ -67,7 +67,8 @@ impl Shop {
 #[test]
 fn a_question_has_the_answer_its_program_gives() {
     let shop = shop();
-    let lines: [(&str, fn(&Call) -> Option<Answer>, &[&str]); 8] = [
+    let lines: [(&str, fn(&Call) -> Option<Answer>, &[&str]); 9] = [
+        ("code-graph", kit_graph::run, &["--query", "defines", "nothing_of_this_name"]),
         ("q", kit_q::entry::run, &["show", "KIT-T001"]),
         ("q", kit_q::entry::run, &["code", "The till", "--dir", "../.ai/tickets/KIT-T001-the-till.md"]),
         ("q", kit_q::entry::run, &["lines", "../.ai/config.yml", "--range", "1-2"]),
@@ -83,7 +84,7 @@ fn a_question_has_the_answer_its_program_gives() {
         assert!(!(own.stdout.is_empty() && own.stderr.is_empty()), "{name} {words:?} says nothing");
     }
     assert!(shop.served("q", &["show", "KIT-T001"]).stdout.contains("The till"));
-    assert_eq!(ask("q", &shop.call("s1", &["open"])), Served::HandedOver);
+    assert_eq!(ask("q", &shop.call("s1", &["no-such-verb"])), Served::HandedOver);
 }
 
 #[test]

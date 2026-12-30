@@ -28,7 +28,7 @@ const CHANGE_WAIT: Duration = Duration::from_secs(150);
 /// Whether the service answers this command line.
 pub fn is_served(name: &str, args: &[String]) -> bool {
     match name {
-        "q" | "t" | "cap" => true,
+        "q" | "t" | "cap" | "code-graph" => true,
         "builds" => !args.iter().any(|arg| OWN_PROGRAM.contains(&arg.split('=').next().unwrap_or(arg))),
         _ => false,
     }
@@ -36,7 +36,7 @@ pub fn is_served(name: &str, args: &[String]) -> bool {
 
 /// Whether a command may run twice.
 fn only_asks(name: &str) -> bool {
-    matches!(name, "q" | "builds")
+    matches!(name, "q" | "builds" | "code-graph")
 }
 
 /// What became of a line a service was to answer.
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn a_line_that_starts_or_awaits_a_program_stays_with_its_caller() {
         let served = |name: &str, line: &str| is_served(name, &line.split(' ').map(str::to_string).collect::<Vec<_>>());
-        assert!(served("q", "code --run") && served("t", "notes x") && served("cap", "bug x") && served("builds", "--ended 3"));
+        assert!(served("q", "code --run") && served("t", "notes x") && served("cap", "bug x") && served("builds", "--ended 3") && served("code-graph", "status"));
         assert!(["--run x", "--wait x", "--cancel x", "--worker x", "--run=x"].iter().all(|line| !served("builds", line)));
         assert!(!served("publish", "") && !served("", ""));
     }

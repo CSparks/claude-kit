@@ -11,6 +11,7 @@ kit-base.workspace = true
 kit-builds = { path = "../kit-builds" }
 kit-cache-watch = { path = "../kit-cache-watch" }
 kit-cap = { path = "../kit-cap" }
+kit-graph = { path = "../kit-graph" }
 kit-q = { path = "../kit-q" }
 kit-service-link = { path = "../kit-service-link" }
 kit-shell.workspace = true

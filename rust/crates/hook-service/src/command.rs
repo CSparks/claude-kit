@@ -12,7 +12,8 @@ use crate::event::Reply;
 
 type Run = fn(&Call) -> Option<Answer>;
 
-const COMMANDS: [(&str, Run); 4] = [("q", kit_q::entry::run), ("t", kit_t::run), ("cap", kit_cap::run), ("builds", kit_builds::run)];
+const COMMANDS: &[(&str, Run)] =
+    &[("q", kit_q::entry::run), ("t", kit_t::run), ("cap", kit_cap::run), ("builds", kit_builds::run), ("code-graph", kit_graph::run)];
 /// What a Rust program that breaks off exits with.
 const BROKEN: i32 = 101;
 

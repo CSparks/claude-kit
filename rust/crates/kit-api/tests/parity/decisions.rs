@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::side::Side;
 use crate::{differences, home, lines, small_store, write};
 
 /// The drafts repeat one another, so each says that it may.
@@ -253,8 +254,10 @@ fn tickets_are_signed_and_captures_triaged_alike() {
     );
 }
 
-/// The decisions of a real store as drafts of new ones, as the new text of others, and signing work. `KIT_PARITY_STORE` is a
-/// folder that holds a copy of the store's `.ai` and nothing else, `KIT_PARITY_PART` which of how many parts, as `1/8`.
+/// The decisions of a real store as drafts of new ones, as the new text of others, and signing work, and its captures made
+/// tickets. `KIT_PARITY_STORE` is a folder that holds a copy of the store's `.ai` and nothing else, `KIT_PARITY_PART` which of
+/// how many parts, as `1/8`. An anchor that grows past the lines `t_session/archive.rs` keeps differs on purpose: the
+/// JavaScript moves no entry to the archive.
 #[test]
 #[ignore = "needs a copy of a real store"]
 fn real_decisions_are_taken_alike() {
@@ -269,7 +272,7 @@ fn real_decisions_are_taken_alike() {
         names
     };
     let id = |name: &str| name.splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
-    let (decisions, tickets) = (named("decisions"), named("tickets"));
+    let (decisions, tickets, captures) = (named("decisions"), named("tickets"), named("inbox"));
     let drafts = home(&format!("drafts-{part}"));
     let mut said: Vec<Vec<String>> = Vec::new();
     for (at, name) in decisions.iter().enumerate().skip(part - 1).step_by(parts).take(TAKEN) {
@@ -284,10 +287,46 @@ fn real_decisions_are_taken_alike() {
         said.push(line(&["t", "decide", "--file", &file, "--not-dup", &id(name), "--signs", &id(&tickets[at % tickets.len()])]));
         said.push(line(&["t", "revise", &other, "--file", &file]));
         said.push(line(&["t", "edit", &id(name), "--section", "Body", "--file", &file]));
+        said.push(line(&["t", "sign", &id(name), &id(&tickets[at * 3 % tickets.len()]), &id(&tickets[at * 7 % tickets.len()])]));
+        if let Some(capture) = captures.get(at) {
+            said.push(line(&["t", "triage", capture]));
+            said.push(line(&["t", "triage", capture, "--type", "feature"]));
+        }
     }
-    let found = differences(&store, &said, true, &format!("real-{part}"));
+    let found = differences(&store, &said, false,&format!("real-{part}"));
     let _ = std::fs::remove_dir_all(&drafts);
     assert!(found.is_empty(), "{} of {} lines, or files, differ:\n{}", found.len(), said.len(), found.join("\n"));
+}
+
+/// The decision stays when its line cannot go onto the anchor. Why it cannot is told in the system's words, which Node has its
+/// own for.
+#[test]
+fn a_decision_outlives_an_anchor_that_cannot_be_written() {
+    let store = Store::new("no-anchor");
+    let _ = std::fs::remove_file(store.0.join(".ai/SESSION.md"));
+    store.file(".ai/SESSION.md/inside", "x\n");
+    store.draft("gate", "title: a gate", DECIDED);
+    let home = home("no-anchor");
+    let (old, new) = (Side::new(&home.join("old"), &store.0), Side::new(&home.join("new"), &store.0));
+    let reason = regex::Regex::new(r"(is missing|note failed) \(.*\)\. ").expect("a pattern");
+    for words in lines(&[&["t", "decide", "--file", "drafts/gate.md"], &["t", "revise", "ZZ-D003", "--status-to", "x"]]) {
+        let [node, rust] = [old.node(&words), new.rust(&words)].map(|said| (said.stdout, reason.replace(&said.stderr, "$1. ").into_owned(), said.code));
+        assert!(node.1.starts_with("ACTION REQUIRED") && node.2 == Some(0), "{node:?}");
+        assert_eq!(node, rust);
+    }
+    let decided = |side: &Side| side.files().into_iter().filter(|(name, _)| name.contains("decisions")).collect::<Vec<_>>();
+    assert_eq!(decided(&old), decided(&new));
+    let _ = std::fs::remove_dir_all(&store.0);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_framework_without_a_key_is_told_alike() {
+    let store = Store::new("no-key");
+    store.file("rapid-game/rust/x", "");
+    store.file("rapid-game/.ai/config.yml", "classifications:\n  bug: { routes_to: tickets }\n");
+    store.draft("shared", "title: The shared crate owns the gate", DECIDED);
+    store.agrees("no-key", &[&["t", "decide", "--file", "drafts/shared.md"]]);
 }
 
 #[test]
