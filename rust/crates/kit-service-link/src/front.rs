@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 use kit_base::clock::Clock;
+use kit_base::detached::pass_on_nothing;
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
 use kit_store::command::{Answer, Call, FAILED};
@@ -67,6 +68,7 @@ impl Front {
             Served::Answered(answer) => Some(answer),
             Served::HandedOver => None,
             Served::Not => {
+                pass_on_nothing();
                 call.early = Some(|answer| {
                     print_both(answer);
                 });
