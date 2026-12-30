@@ -95,6 +95,7 @@ hook-worktree-guard = { path = "../hook-worktree-guard" }
 [dev-dependencies]
 hook-parity = { path = "../hook-parity" }
 kit-broker.workspace = true
+kit-publish = { path = "../kit-publish" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

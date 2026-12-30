@@ -1312,6 +1312,7 @@ dependencies = [
  "kit-base",
  "kit-broker",
  "kit-cache-watch",
+ "kit-publish",
  "kit-shell",
  "kit-store",
  "regex",

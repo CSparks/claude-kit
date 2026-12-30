@@ -305,16 +305,16 @@ fn on_copies_of(real: &str) {
     let pair = Pair { repo: jspath::realpath(KIT).unwrap(), env, ours: folder(&place, "ours"), theirs: folder(&place, "theirs") };
     pair.in_both(|runtime| {
         fs::create_dir_all(format!("{runtime}/cache")).unwrap();
-        for sha in &shas {
+        for (at, sha) in shas.iter().enumerate() {
             duplicate(&format!("{real}/{sha}"), &format!("{runtime}/{sha}"), (&real, runtime), &modules);
-            let days = changed(sha).elapsed().unwrap().as_secs() / (24 * 60 * 60);
-            age(&format!("{runtime}/{sha}"), u32::try_from(days).unwrap());
+            // Every one is old enough to go, the two oldest first.
+            age(&format!("{runtime}/{sha}"), 20 - u32::try_from(at).unwrap());
         }
         make(&format!("{runtime}/current"), &format!("{runtime}/{}", kept[0])).unwrap();
         fs::write(format!("{runtime}/previous"), &previous).unwrap();
     });
     for (name, script, args) in [
-        ("HEAD into a copy of the real folder", PUBLISH, &["--keep", "1"][..]),
+        ("HEAD into a copy of the real folder", PUBLISH, &["--keep", "2"][..]),
         ("a step back there", BACK, &["--back"]),
         ("a step forward there", BACK, &["--back"]),
     ] {
@@ -325,7 +325,10 @@ fn on_copies_of(real: &str) {
     }
     assert!(fs::exists(format!("{modules}/kept")).unwrap(), "nothing is deleted through a link of a copy");
     let after = (names(&real), jspath::realpath(&format!("{real}/current")).unwrap(), fs::read_to_string(format!("{real}/previous")).unwrap());
-    assert_eq!(before, after, "the real folder is as it was");
+    // An ordinary publish of this machine may add to it meanwhile, and moves `current` then.
+    let added = after.0.iter().filter(|name| !before.0.contains(name)).count();
+    println!("      the real folder: {added} names added by others, {} gone", before.0.iter().filter(|name| !after.0.contains(name)).count());
+    assert!(before.0.iter().all(|name| after.0.contains(name)) && (added > 0 || before == after), "the real folder is as it was");
 }
 
 fn main() {

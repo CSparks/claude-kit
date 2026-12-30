@@ -13,6 +13,8 @@ use hook_service::http::{self, TOKEN_HEADER};
 use hook_service::lease::Lease;
 use hook_service::proof::{self, NONCE_HEADER};
 use kit_base::published_link::point_at;
+use kit_base::Clock;
+use kit_store::command::Call;
 use machine::{ask, link, Machine, PROGRAM, UNLABELLED, WAIT};
 use serde_json::{json, Value};
 
@@ -135,6 +137,34 @@ fn the_restart_command_swaps_at_once_forward_and_back() {
         before = now;
     }
     assert!(machine.children[0].wait().unwrap().success());
+}
+
+/// The publisher itself moves `current` and tells the service, which has to outlive it.
+#[test]
+fn a_step_back_of_the_publisher_hands_over_and_the_service_it_started_stays() {
+    let mut machine = Machine::new().with("KIT_HOOKS_CHECK_MS", NEVER);
+    let old = publish(&machine, "aaa1111", Some(&built()));
+    publish(&machine, "bbb2222", Some(&built()));
+    point_at(&old).unwrap();
+    machine.dir.write("runtime/previous", "bbb2222\n");
+    let mut before = serve(&mut machine, &old);
+    let mut env = machine.env();
+    env.set("CLAUDE_KIT_RUNTIME", &machine.dir.path("runtime"));
+    env.set("npm_lifecycle_event", "publish:back");
+    let mut ran = Vec::new();
+    for name in ["bbb2222", "aaa1111", "bbb2222"] {
+        let done = kit_publish::run(&Call::new(vec!["--back".into()], machine.dir.path("repo"), env.clone(), String::new(), Clock::system().now_ms)).unwrap();
+        assert!(done.code == 0 && done.stdout.starts_with(&format!("runtime: back to {name} -> ")), "{done:?}");
+        assert!(done.stdout.contains(&format!("\nthe hook service of {name} answers")), "{done:?}");
+        let now = machine.place().live().expect("it answers when the publisher ends");
+        // Through the link and through the copy's own name it is one service.
+        assert!(now.pid != before.pid && judges(&machine, &now), "{now:?}");
+        ran.push(now.clone());
+        before = now;
+    }
+    assert!(machine.children[0].wait().unwrap().success(), "the first one ends");
+    thread::sleep(Duration::from_secs(1));
+    assert!(machine.place().live() == ran.pop() && judges(&machine, &before));
 }
 
 #[test]
