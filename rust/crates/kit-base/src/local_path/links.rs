@@ -52,12 +52,12 @@ fn target_of(raw: &str, folder: &str, style: Style) -> Option<String> {
     judged(raw, folder, style)
 }
 
-/// Walks `path`, a full one, link by link by what `look` finds. Without `last` a link that the path is itself is left
-/// alone. What does not exist ends the walk: nothing is followed from it.
-fn walk(path: &str, last: bool, style: Style, look: Look) -> io::Result<()> {
+/// Walks `path`, a full one, link by link by what `look` finds, and gives the path the links lead to. Without `last` a link
+/// that the path is itself is left alone. What does not exist ends the walk: nothing is followed from it.
+fn walk(path: &str, last: bool, style: Style, look: Look) -> io::Result<String> {
     let mut path = path.to_string();
     for _ in 0..=MOST_LINKS {
-        let Some(next) = past_first_link(&path, last, style, look)? else { return Ok(()) };
+        let Some(next) = past_first_link(&path, last, style, look)? else { return Ok(path) };
         path = next;
     }
     Err(refusal(format!("{path}: more links than the system follows")))
@@ -116,10 +116,15 @@ fn look(part: &str) -> io::Result<Found> {
     Ok(Found::Other)
 }
 
-/// An error when a link on the way to `path` is refused or cannot be told.
-pub fn check(path: &str, last: bool) -> io::Result<()> {
+/// `path` with its links replaced by what they name; an error when one is refused or cannot be told.
+pub fn followed(path: &str, last: bool) -> io::Result<String> {
     super::WALKS.set(super::WALKS.get().wrapping_add(1));
     walk(path, last, Style::native(), &look)
+}
+
+/// An error when a link on the way to `path` is refused or cannot be told.
+pub fn check(path: &str, last: bool) -> io::Result<()> {
+    followed(path, last).map(drop)
 }
 
 #[cfg(test)]
@@ -127,7 +132,7 @@ mod tests {
     use super::*;
 
     /// A walk over a disk with the links given; a part that ends in `none` does not exist, one in `locked` cannot be read.
-    fn walked(links: &[(&str, &str)], path: &str, last: bool, style: Style) -> io::Result<()> {
+    fn walked(links: &[(&str, &str)], path: &str, last: bool, style: Style) -> io::Result<String> {
         walk(path, last, style, &|part| {
             if part.ends_with("none") {
                 return Err(io::ErrorKind::NotFound.into());
@@ -166,7 +171,11 @@ mod tests {
         for path in [r"D:\x\far", r"C:\near\far", r"C:\near\far\a", r"C:\chain\far\a", r"C:\locked", r"C:\locked\a"] {
             assert!(!ok(path, true), "{path}");
         }
-        assert!(ok(r"D:\x\far", false) && !ok(r"D:\x\far\a", false), "the link itself is on this drive");
+        // A mapped drive is one by its letter, whatever share it stands for.
+        let mapped = [(r"C:\in", r"X:\repo"), (r"X:\repo\out", r"\\host\share")];
+        assert_eq!(walked(&mapped, r"C:\in\a", true, Style::Win32).ok().as_deref(), Some(r"X:\repo\a"));
+        assert!(walked(&mapped, r"C:\in\out\a", true, Style::Win32).is_err());
+        assert!(ok(r"D:\x\far", false) &&!ok(r"D:\x\far\a", false), "the link itself is on this drive");
         // Only the root is no part of the walk.
         let colon = [("/x:", "//host/b"), ("/a/x:", "//host/b")];
         for path in ["/x:", "/x:/c", "/a/x:/c"] {

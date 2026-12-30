@@ -35,7 +35,10 @@ pub fn read_reconciled(root: &str, clock: Clock, env: &Env, kit_root: &str) -> V
                 claude_home: &home,
                 registry: &registry,
                 update: &mut update,
-                wip_of: &|repo, env| wip_summary(repo, env).dirty,
+                wip_of: &|repo, env| {
+                    let wip = wip_summary(repo, env);
+                    wip.unread.map_or(wip.dirty, |why| vec![format!("not checked: {why}")])
+                },
                 release: &|id, trees| holders.release_agent_in(id, trees),
                 env,
             },

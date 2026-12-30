@@ -6,6 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use kit_base::jspath::{self, Style};
 use kit_base::repo_git::{self, Outside};
+use kit_base::runner::Ending;
 use kit_base::{jstext, stat_cache, Env};
 
 use crate::js::pattern;
@@ -23,12 +24,24 @@ const CALL_LIMIT_MS: u64 = 30_000;
 /// It asks nobody for anything and takes no index lock.
 const QUIET: [(&str, &str); 3] = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_OPTIONAL_LOCKS", "0"), ("GCM_INTERACTIVE", "never")];
 
+/// The trimmed output, or why there is none.
+fn answer(repo: &str, args: &[&str], env: &Env) -> Result<String, String> {
+    let ran = repo_git::run(repo, args, None, Some(CALL_LIMIT_MS), env, &QUIET).map_err(|why| match why {
+        Outside::NoRepo => "no repository holds it, so git was not started".to_string(),
+        Outside::Refused => "its repository is broken or leads to another machine, so git was not started".to_string(),
+    })?;
+    let text = |bytes: &[u8]| jstext::trim(&String::from_utf8_lossy(bytes)).to_string();
+    match ran.ending {
+        _ if ran.succeeded() => Ok(text(&ran.stdout)),
+        Ending::NotStarted(why) => Err(format!("git was not started ({why})")),
+        Ending::TimedOut => Err("git passed its time limit".to_string()),
+        Ending::Exited(_) => Err(format!("git failed ({})", text(&ran.stderr).lines().next().unwrap_or("without a word"))),
+    }
+}
+
 /// The trimmed output, or empty when git failed, was not started or passed its time limit.
 pub(crate) fn git(repo: &str, args: &[&str], env: &Env) -> String {
-    match repo_git::run(repo, args, None, Some(CALL_LIMIT_MS), env, &QUIET) {
-        Ok(ran) if ran.succeeded() => jstext::trim(&String::from_utf8_lossy(&ran.stdout)).to_string(),
-        _ => String::new(),
-    }
+    answer(repo, args, env).unwrap_or_default()
 }
 
 fn lines(text: &str) -> Vec<String> {
@@ -44,14 +57,19 @@ pub struct Wip {
     pub clean: bool,
     pub dirty: Vec<String>,
     pub unpushed: Vec<String>,
+    /// Why git did not tell; the lists are then empty and `clean` is false.
+    pub unread: Option<String>,
 }
 
 /// Uncommitted and unpushed, as raw lines. The whole output is trimmed, so the first line of an unstaged change loses
 /// its leading space, as in the JavaScript.
 pub fn wip_summary(repo: &str, env: &Env) -> Wip {
-    let dirty = git(repo, &["status", "--porcelain"], env);
-    let unpushed = git(repo, &["log", "--branches", "--not", "--remotes", "--oneline"], env);
-    Wip { clean: dirty.is_empty() && unpushed.is_empty(), dirty: lines(&dirty), unpushed: lines(&unpushed) }
+    let read = || -> Result<Wip, String> {
+        let dirty = answer(repo, &["status", "--porcelain"], env)?;
+        let unpushed = answer(repo, &["log", "--branches", "--not", "--remotes", "--oneline"], env)?;
+        Ok(Wip { clean: dirty.is_empty() && unpushed.is_empty(), dirty: lines(&dirty), unpushed: lines(&unpushed), unread: None })
+    };
+    read().unwrap_or_else(|why| Wip { unread: Some(why), ..Wip::default() })
 }
 
 /// The HTTPS web base of a remote URL in its common forms.
@@ -160,6 +178,9 @@ fn cut(line: &str) -> String {
 
 /// The working-tree readout of one repo, shared by orient and survey.
 pub fn format_wip(label: &str, files: usize, commits: usize, wip: &Wip) -> String {
+    if let Some(why) = &wip.unread {
+        return format!("{label}: not checked, {why}");
+    }
     if wip.clean {
         return format!("{label}: clean + pushed");
     }

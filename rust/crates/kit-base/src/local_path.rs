@@ -6,6 +6,7 @@
 
 pub mod device_name;
 mod links;
+pub(crate) mod mapped;
 
 use std::cell::Cell;
 use std::fmt;
@@ -28,8 +29,8 @@ pub fn walks() -> u32 {
     WALKS.get()
 }
 
-/// Win32: only `X:\...` or `X:/...`, so every share, device and object-manager spelling is refused. Posix: an absolute
-/// path that does not start with `//`.
+/// Win32: only `X:\...` or `X:/...`, so every share, device and object-manager spelling is refused; a letter the user mapped
+/// to a share is his local drive. Posix: an absolute path that does not start with `//`.
 pub fn is_local(path: &str, style: Style) -> bool {
     match style {
         Style::Win32 => matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()),

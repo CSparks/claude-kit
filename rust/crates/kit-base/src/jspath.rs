@@ -177,12 +177,18 @@ pub fn slashed(path: &str) -> String {
 }
 
 /// The path with links, short names and letter case resolved, without Windows' `\\?\` prefix. `None` when it cannot be, and
-/// for a path that leads off the local drives by its text or by a link: the other machine is never asked. A name Windows
-/// reads otherwise than it is written (`a.`) gives the file it stands for, so a judgement by the real path holds.
+/// for a path that leads off the local drives by its text or by a link: the other machine is never asked. A drive letter
+/// mapped to a share is a local drive, and its files keep the letter. A name Windows reads otherwise than it is written
+/// (`a.`) gives the file it stands for, so a judgement by the real path holds.
 pub fn realpath(path: &str) -> Option<String> {
     let full = local_path::asked(path)?;
-    let real = std::fs::canonicalize(full).ok()?.to_str()?.to_string();
-    Some(real.strip_prefix("\\\\?\\").map_or(real.clone(), str::to_string)).filter(|real| local_path::is_local(real, Style::native()))
+    let true_name = |path: &str| Some(std::fs::canonicalize(path).ok()?.to_str()?.to_string());
+    let real = true_name(&full)?;
+    let plain = real.strip_prefix("\\\\?\\").unwrap_or(&real);
+    if local_path::is_local(plain, Style::native()) {
+        return Some(plain.to_string());
+    }
+    local_path::mapped::by_drive_letter(&full, &real, &true_name)
 }
 
 /// The real path of the nearest folder above `path` that has one, or of the path itself, with the rest of the path after

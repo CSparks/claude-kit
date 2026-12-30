@@ -1,7 +1,7 @@
 //! A repo counts as fetched only when a fetch of it succeeded. The gits run one after the other.
 
 use kit_base::Env;
-use kit_store::git_state::{fetch_due, fetch_repos, wip_summary};
+use kit_store::git_state::{fetch_due, fetch_repos, format_wip, wip_summary};
 
 const MINUTE_MS: i64 = 60_000;
 const START_MS: i64 = 1_800_000_000_000;
@@ -62,7 +62,22 @@ fn no_git_is_started_for_a_repository_on_another_machine() {
     let nested = dir.path("pointed/nested");
     fetch_repos(std::slice::from_ref(&nested), START_MS, MINUTE_MS as u64, &env, &kit);
     assert!(fetch_due(&nested, START_MS + 3 * MINUTE_MS, &env, &kit), "it is not taken for fetched");
-    assert_eq!((wip_summary(&nested, &env).dirty.len(), env.starts()), (0, 0));
+    let wip = wip_summary(&nested, &env);
+    assert!(!wip.clean && wip.dirty.is_empty() && env.starts() == 0, "{wip:?}");
+    assert!(format_wip("it", 1, 1, &wip).starts_with("it: not checked, its repository is broken or leads to another machine"), "{wip:?}");
+}
+
+#[test]
+fn a_repository_git_does_not_tell_of_is_not_called_clean() {
+    let dir = TempDir::new("wip-unread");
+    let env = Env::from_process();
+    let mine = repo(&dir, "mine", None);
+    let told = |path: &str| format_wip("it", 1, 1, &wip_summary(path, &env));
+    assert_eq!(told(&mine), "it: clean + pushed", "one with no commit yet");
+    std::fs::create_dir_all(dir.path("bare")).expect("a folder");
+    assert_eq!(told(&dir.path("bare")), "it: not checked, no repository holds it, so git was not started");
+    std::fs::write(dir.path("mine/.git/config"), "[core\n").expect("a broken setting");
+    assert!(told(&mine).starts_with("it: not checked, git failed (fatal: "), "{}", told(&mine));
 }
 
 #[test]

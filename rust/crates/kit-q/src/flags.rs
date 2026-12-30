@@ -5,6 +5,7 @@ use std::rc::Rc;
 use kit_store::dispatch::code_index_extract::langs_of_token;
 use kit_store::js::number;
 
+use crate::filter::is_glob;
 use crate::js_pattern::{translate, Options, Refused};
 
 pub const DEFAULT_LIMIT: f64 = 40.0;
@@ -27,7 +28,7 @@ pub struct Flags {
     pub kinds: Option<Vec<String>>,
     pub types: Option<Vec<String>>,
     pub langs: Option<Vec<String>>,
-    /// The one `--path`; none when there are several, which are then in `any_paths`.
+    /// The one `--path`; none when it holds a wildcard or there are several, which are then in `any_paths`.
     pub path: Option<String>,
     pub paths: Vec<String>,
     pub any_paths: Option<Vec<String>>,
@@ -136,9 +137,9 @@ impl Flags {
     fn add_path(&mut self, value: String, next: Option<&String>) {
         self.path_next = next.filter(|next| !next.starts_with('-')).cloned();
         self.paths.push(value.clone());
-        let is_first = self.paths.len() == 1;
-        self.path = is_first.then_some(value);
-        self.any_paths = (!is_first).then(|| self.paths.clone());
+        let is_one_place = self.paths.len() == 1 && !is_glob(&value);
+        self.path = is_one_place.then_some(value);
+        self.any_paths = (!is_one_place).then(|| self.paths.clone());
     }
 
     fn take_value(&mut self, flag: &str, value: &str, next: Option<&String>) {
@@ -279,6 +280,8 @@ mod tests {
         assert_eq!((flags.langs.clone().unwrap(), flags.one_path(), flags.path_next.as_deref()), (vec!["rust".to_string()], Some("x/y"), Some("next")));
         assert!(!flags.has_limit());
         assert_eq!(read("x --path a --path b").1.any_paths.unwrap(), ["a", "b"]);
+        let lone = read("x --path a/*.rs").1;
+        assert_eq!((lone.one_path(), lone.any_paths.clone()), (None, Some(vec!["a/*.rs".to_string()])));
     }
 
     #[test]

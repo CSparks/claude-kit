@@ -261,6 +261,30 @@ fn a_release_stays_in_its_checkouts() {
     assert_eq!(holders.live_claimants("D:/two", 2, false).unwrap().len(), 1);
 }
 
+/// One message of a writer can give a file back and edit others, each a program of its own.
+#[test]
+fn a_claim_made_while_another_is_given_back_stands() {
+    const ROUNDS: usize = 100;
+    let dir = Fixture::new("release-race");
+    let claim = |rel: &str| {
+        let holders = Holders { dir: dir.path("holders") };
+        holders.claim_file(&Claim { tree: "D:/one", session: "s", agent: "agent-aaaaaaaa", rel, now_ms: 1, ..Claim::default() });
+        holders
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| (0..ROUNDS).for_each(|at| drop(claim(&format!("kept{at}")))));
+        scope.spawn(|| {
+            for at in 0..ROUNDS {
+                let rel = format!("back{at}");
+                assert!(claim(&rel).release_claim("D:/one", "s", "agent-aaaaaaaa", &rel), "{rel}");
+            }
+        });
+    });
+    let left = Holders { dir: dir.path("holders") }.live_claimants("D:/one", 2, false).unwrap();
+    let files: Vec<&String> = left[0]["claims"].as_object().unwrap().keys().collect();
+    assert!(files.len() == ROUNDS && files.iter().all(|file| file.starts_with("kept")), "{} left: {files:?}", files.len());
+}
+
 #[test]
 fn an_ended_agent_loses_its_own_holds_and_claims_in_every_checkout_and_no_others() {
     let dir = Fixture::new("release-all");

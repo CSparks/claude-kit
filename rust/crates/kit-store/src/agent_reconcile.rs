@@ -58,7 +58,7 @@ pub struct Reconcile<'a> {
     pub registry: &'a Registry,
     /// `(root, agent id, patch)`: appends the verdict to the roster.
     pub update: &'a mut dyn FnMut(&str, &str, &Map<String, Value>),
-    /// The uncommitted files of a repo.
+    /// The uncommitted files of a repo, or the line that says why they were not read.
     pub wip_of: &'a dyn Fn(&str, &Env) -> Vec<String>,
     /// `(agent id, trees)`: releases the agent's holds and claims on those checkouts.
     pub release: &'a dyn Fn(&str, &[String]),

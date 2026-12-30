@@ -1,12 +1,12 @@
 //! Which session holds a checkout with a live writer, and which files each writer has claimed
 //! (hooks/lib/checkout-holder.mjs). The registry is machine-wide and keyed by checkout path; entries keep every key of
-//! their JSON file. Writes are unlocked and best-effort, each moved over the old file whole.
+//! their JSON file. Writes are best-effort, each moved over the old file whole; claim records are rewritten one at a time.
 
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io::{Error, ErrorKind};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kit_base::jspath::{self, Style};
 use kit_base::{jstext, Env};
@@ -23,6 +23,9 @@ const AGENT_CLAIM_WINDOW_MS: i64 = 2 * 60 * 60 * 1000;
 const MAX_CLAIMS: usize = 500;
 const MIN_AGENT_PREFIX: usize = 8;
 const CLAIMS_DIR: &str = "_claims";
+/// How long a claim waits for its turn, which one rewrite of a small file holds.
+const TURN_WAIT: Duration = Duration::from_secs(1);
+const TURN_RETRY: Duration = Duration::from_millis(1);
 
 pub type Entry = Map<String, Value>;
 
@@ -227,9 +230,24 @@ impl Holders {
         fs::write(&temp, &text)?;
         fs::rename(&temp, file).or_else(|_| {
             // A file another program holds open cannot be replaced; it is still written.
-            let _ = fs::remove_file(&temp);
+            let _ = remove(&temp);
             fs::write(file, &text)
         })
+    }
+
+    /// The turn to read a claim record and write it back: a writer may give one file back while it claims another. Letting
+    /// go of the file gives the turn back, as the end of its program does. `None` when it could not be had in time; the
+    /// record is then rewritten without it.
+    fn claim_turn(&self) -> Option<File> {
+        let turn = File::create(format!("{}.turn", self.dir.trim_end_matches(['/', '\\']))).ok()?;
+        let end = Instant::now() + TURN_WAIT;
+        while let Err(TryLockError::WouldBlock) = turn.try_lock() {
+            if Instant::now() >= end {
+                return None;
+            }
+            std::thread::sleep(TURN_RETRY);
+        }
+        Some(turn)
     }
 
     fn claims_root(&self) -> String {
@@ -444,6 +462,7 @@ impl Holders {
         }
         let name = file_name(&format!("{}.{}", claim.session, claim.agent));
         let file = join(&[&self.claim_tree_dir(claim.tree), &name]);
+        let _turn = self.claim_turn();
         let prev = previous_entry(&file).unwrap_or_default();
         let mut claims = object(&prev, "claims");
         claims.shift_remove(claim.rel);
@@ -465,8 +484,12 @@ impl Holders {
     /// thread. Tells whether it held one.
     pub fn release_claim(&self, tree: &str, session: &str, agent: &str, rel: &str) -> bool {
         let is_own = |entry: &Entry| text(entry, "agent") == agent && (!agent.is_empty() || text(entry, "session") == session);
+        let own_records = self.entry_paths(&self.claim_tree_dir(tree), false).unwrap_or_default().into_iter().filter(|file| read_entry(file).is_some_and(|entry| is_own(&entry)));
+        let own_records: Vec<String> = own_records.collect();
         let mut dropped = false;
-        for file in self.entry_paths(&self.claim_tree_dir(tree), false).unwrap_or_default() {
+        let _turn = self.claim_turn();
+        for file in own_records {
+            // Read again: the writer may have claimed a file since.
             let Some(mut entry) = read_entry(&file).filter(is_own) else { continue };
             let mut claims = object(&entry, "claims");
             if claims.shift_remove(rel).is_none() {

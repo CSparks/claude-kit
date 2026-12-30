@@ -57,7 +57,7 @@ fn folded(path: &str) -> String {
 struct Unresolved(String);
 
 /// The full path `at` with its existing part resolved (links, short names, letter case), folded. Only what does not exist
-/// keeps the name it was given.
+/// keeps the name it was given, a wildcard and what is after it among them.
 fn canonical(at: &str) -> Result<String, Unresolved> {
     let mut at = at.to_string();
     let mut tail: Vec<String> = Vec::new();
@@ -67,7 +67,9 @@ fn canonical(at: &str) -> Result<String, Unresolved> {
         if let Some(real) = part.real() {
             return Ok(whole(real.as_str()));
         }
-        let is_missing = part.symlink_metadata().is_err_and(|why| matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory));
+        // Windows refuses to look such a name up, so it does not answer that nothing is there.
+        let is_pattern = cfg!(windows) && is_glob(&at);
+        let is_missing = is_pattern || part.symlink_metadata().is_err_and(|why| matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory));
         if !is_missing {
             return Err(Unresolved(at));
         }
@@ -207,12 +209,16 @@ mod tests {
             Project(dir)
         }
 
-        fn lines(&self, file: &str) -> String {
+        fn told(&self, words: &[&str]) -> String {
             let dir = &self.0;
             let env = Env::from_pairs([("CLAUDE_KIT_REGISTRY", dir.path("registry.json").as_str()), ("CLAUDE_HOME", &dir.path("home")), ("CLAUDE_KIT_DB", &dir.path("kit.db"))]);
-            let args = ["lines", file, "--clean-room"].map(str::to_string).to_vec();
+            let args = words.iter().chain(&["--clean-room"]).map(|word| word.to_string()).collect();
             let told = crate::entry::run(&kit_store::command::Call::new(args, dir.path("shop"), env, String::new(), 0)).expect("answered");
             told.stdout + &told.stderr
+        }
+
+        fn lines(&self, file: &str) -> String {
+            self.told(&["lines", file])
         }
 
         fn is_read(&self, file: &str) -> bool {
@@ -234,6 +240,27 @@ mod tests {
             assert!(!project.is_read(file), "{file}");
         }
         assert!(project.is_read("open/a.rs") && project.is_read("keys/plain/a.rs"));
+    }
+
+    #[test]
+    fn a_search_path_with_a_wildcard_is_closed_by_the_folder_before_it() {
+        for entry in ["closed folder", "closed*"] {
+            let project = Project::new("closed-wildcard", entry);
+            for words in [&["init", "-q"][..], &["add", "-A"]] {
+                let done = std::process::Command::new("git").args(words).current_dir(project.0.path("shop")).output().expect("git runs");
+                assert!(done.status.success(), "{words:?}");
+            }
+            link(&project.0.path("shop/closed folder"), &project.0.path("shop/other"));
+            let found = |path: &str| project.told(&["code", "_text", "--path", path]);
+            for path in ["open/*.rs", "ope?/a.rs", "o*/a.rs", "*/*.rs"] {
+                let told = found(path);
+                assert!(told.contains("open_text") && !told.contains("closed_text"), "{entry}, {path}: {told}");
+            }
+            for path in ["closed folder/*.rs", "closed folder/*/a.rs", "other/?.rs", "open/*/../../closed folder/a.rs"] {
+                let told = found(path);
+                assert!(told.contains("clean room: refused. That target is in closed_paths") && !told.contains("_text()"), "{entry}, {path}: {told}");
+            }
+        }
     }
 
     #[test]

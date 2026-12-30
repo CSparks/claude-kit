@@ -46,7 +46,7 @@ pub struct State {
     /// The latest fetch failed, so the distance is from an earlier one.
     #[serde(default)]
     pub fetch_failed: bool,
-    /// Why no git ran here; every other field is then empty.
+    /// Why no git ran here or why it did not tell; every other field is then empty.
     #[serde(default)]
     pub barred: Vec<String>,
 }
@@ -59,6 +59,9 @@ fn read_state(run: &Run, kit_root: &str) -> Option<State> {
     }
     fetch_repos(std::slice::from_ref(&run.repo), now, run.left_ms(), env, kit_root);
     let wip = wip_summary(repo, env);
+    if let Some(why) = wip.unread {
+        return Some(State { barred: vec![format!("  not checked: {why}")], ..State::default() });
+    }
     let fresh = recent_commits(repo, ORIENT_WINDOW_MIN, now, env).unwrap_or_default();
     Some(State {
         recent: git(&["-C", repo, "log", "--oneline", COMMITS], repo, env),
@@ -172,7 +175,7 @@ pub fn section(ctx: &mut Ctx) {
             ctx.out.extend(state.barred);
             continue;
         }
-        let wip = Wip { clean: state.dirty.is_empty() && state.unpushed.is_empty(), dirty: state.dirty, unpushed: state.unpushed };
+        let wip = Wip { clean: state.dirty.is_empty() && state.unpushed.is_empty(), dirty: state.dirty, unpushed: state.unpushed, unread: None };
         ctx.out.push(format_wip(&format!("{label} [{checked}]"), WIP_FILES_SHOWN, WIP_COMMITS_SHOWN, &wip));
         if state.fetch_failed {
             ctx.out.push("  !! the last fetch failed: what origin holds is from an earlier one".to_string());
