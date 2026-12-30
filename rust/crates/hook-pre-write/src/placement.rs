@@ -4,7 +4,6 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use hook_edit_rules::legacy::realish;
 use hook_file_rules::doc_tree::{adopted_doc_tree, unit_kind, Tree, HEADER, HEADER_MAX_LINES};
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
@@ -94,7 +93,7 @@ fn unit_once_added(tree: &Tree, dir: &str, name: &str) -> Option<&'static str> {
 /// The refusal when `file` is the first of a new crate or concern folder with no header doc, in a repo that adopted
 /// the doc tree. `exists`: the file was there before the write.
 pub fn missing_header(file: &str, exists: bool, cwd: &str, env: &Env) -> Option<String> {
-    let abs = realish(&jspath::resolve(native(), cwd, &[file]));
+    let abs = jspath::nearest_real(&jspath::resolve(native(), cwd, &[file]));
     let mut existing = jspath::dirname(native(), &abs);
     while !Path::new(&existing).exists() && jspath::dirname(native(), &existing) != existing {
         existing = jspath::dirname(native(), &existing);
@@ -103,7 +102,7 @@ pub fn missing_header(file: &str, exists: bool, cwd: &str, env: &Env) -> Option<
     if top.is_empty() || !adopted_doc_tree(&top) {
         return None;
     }
-    let root = realish(&top);
+    let root = jspath::nearest_real(&top);
     if exists || path_excluded(&root, "doc-tree", &abs) {
         return None;
     }

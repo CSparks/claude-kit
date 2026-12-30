@@ -1,10 +1,10 @@
 //! The commits of a command line and what each takes (hooks/lib/commit-spec.mjs). A path written as a variable is read
 //! from the assignments of the same command.
 
-use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{join, Style};
+use kit_base::local_files;
 use kit_base::Env;
 use kit_shell::hits::git_calls::{commit_calls, GitCall};
 use kit_shell::inert::shell_variables::{expand_variables, preceding_values};
@@ -81,7 +81,7 @@ fn unbraced(text: &str) -> Option<Vec<String>> {
 /// pieces: the quotes that would tell are gone.
 fn paths_of(word: &str, dir: &str, given: &[(String, String)]) -> Option<Vec<String>> {
     let is_plain = |text: &str| !text.contains(['$', '`', '{']) && !text.starts_with(['~', '(', '@']);
-    if is_plain(word) || Path::new(&join(Style::native(), &[dir, word])).exists() {
+    if is_plain(word) || local_files::exists(&join(Style::native(), &[dir, word])) {
         return Some(vec![word.to_string()]);
     }
     let values = values_of(word, given, &[])?;

@@ -1,13 +1,13 @@
 //! The thing a path belongs to (git root, project, `.ai` store, central data repo) and the path classes every quality
-//! gate shares. Paths are absolute; `git_root` takes the directory the hook or its command acts in.
-
-use std::path::Path;
+//! gate shares. Paths are absolute; `git_root` takes the directory the hook or its command acts in. A path off the local
+//! drives, by itself or by a link on its way, belongs to nothing: it is not opened and git is not started there.
 
 use crate::env::Env;
-use crate::exec::{git, git_try};
+use crate::exec::{git_try, GitOutcome};
 use crate::jspath::{self, Style};
 use crate::jstext;
-use crate::repo_fs::{repo_top, GIT_ENV};
+use crate::local_files::{exists, is_dir, read};
+use crate::repo_fs::{git_stays_local, repo_top, GIT_ENV};
 
 const ROOT_MARKERS: &[&str] = &["package.json", "pyproject.toml", "Cargo.toml", "go.mod", "CMakeLists.txt", ".git"];
 const VENDORED_DIRS: &[&str] = &["node_modules", "vendor", ".venv", "venv", "dist", "build", "target", ".git"];
@@ -22,12 +22,16 @@ fn dirname(path: &str) -> String {
     jspath::dirname(Style::native(), path)
 }
 
-fn exists(path: &str) -> bool {
-    Path::new(path).exists()
+/// What git says of the folder `dir`, asked in its real place: not at all where that would lead git to another machine.
+fn ask_git(args: &[&str], dir: &str, env: &Env) -> GitOutcome {
+    let real = jspath::realpath(dir).filter(|dir| git_stays_local(dir));
+    real.map_or_else(|| GitOutcome { ok: false, out: format!("{dir} is no folder of a local drive") }, |dir| git_try(args, &dir, env))
 }
 
-fn is_directory(path: &str) -> bool {
-    Path::new(path).is_dir()
+/// The trimmed answer, "" for none.
+fn told_by_git(args: &[&str], dir: &str, env: &Env) -> String {
+    let told = ask_git(args, dir, env);
+    if told.ok { jstext::trim(&told.out).to_string() } else { String::new() }
 }
 
 /// `dir` and each folder above it, nearest first.
@@ -40,7 +44,7 @@ fn ancestors(dir: &str) -> impl Iterator<Item = String> {
 
 /// The work tree holding `cwd`, "" when none. Git is asked only where the folders cannot say.
 pub fn git_root(cwd: &str, env: &Env) -> String {
-    let find = |env: &Env| repo_top(cwd, env).unwrap_or_else(|| jstext::trim(&git(&["rev-parse", "--show-toplevel"], cwd, env)).to_string());
+    let find = |env: &Env| repo_top(cwd, env).unwrap_or_else(|| told_by_git(&["rev-parse", "--show-toplevel"], cwd, env));
     // A caller that points git elsewhere asks another question than the event's.
     if GIT_ENV.iter().any(|name| env.non_empty(name).is_some()) { find(env) } else { env.once("git_root", cwd, find) }
 }
@@ -50,13 +54,13 @@ pub fn superproject_of(root: &str, env: &Env) -> String {
     if !ancestors(&dirname(root)).any(|at| exists(&join(&[&at, ".git"]))) {
         return String::new();
     }
-    jstext::trim(&git(&["rev-parse", "--show-superproject-working-tree"], root, env)).to_string()
+    told_by_git(&["rev-parse", "--show-superproject-working-tree"], root, env)
 }
 
 /// The nearest ancestor of `file` that is an existing directory.
 fn nearest_directory(file: &str) -> String {
     let mut dir = dirname(file);
-    while !is_directory(&dir) && dirname(&dir) != dir {
+    while !is_dir(&dir) && dirname(&dir) != dir {
         dir = dirname(&dir);
     }
     dir
@@ -73,7 +77,7 @@ pub fn git_root_of_file_checked(file: &str, env: &Env) -> Result<String, String>
     if let Some(top) = repo_top(&dir, env).filter(|top| !top.is_empty()) {
         return Ok(top);
     }
-    let found = git_try(&["rev-parse", "--show-toplevel"], &dir, env);
+    let found = ask_git(&["rev-parse", "--show-toplevel"], &dir, env);
     if found.ok {
         return Ok(jstext::trim(&found.out).to_string());
     }
@@ -108,7 +112,7 @@ fn is_plain_component(name: &str) -> bool {
 
 /// The `.claude-project` pointer's name when it is one plain path component, else the folder's name.
 pub fn project_name(root: &str) -> String {
-    if let Ok(bytes) = std::fs::read(join(&[root, ".claude-project"])) {
+    if let Ok(bytes) = read(&join(&[root, ".claude-project"])) {
         if let Some(name) = pointer_name(&String::from_utf8_lossy(&bytes)).map(jstext::trim).filter(|n| is_plain_component(n)) {
             return name.to_string();
         }

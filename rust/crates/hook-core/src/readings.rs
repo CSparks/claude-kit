@@ -92,7 +92,7 @@ mod tests {
     use super::*;
     use crate::testing::TestCall;
 
-    /// Refuses a command that holds `bad` or starts with `t`, and puts `X=1` in front of one that starts with `claims`.
+    /// Refuses a command that holds `bad` or a line of `t`, and puts `X=1` in front of one with a line of `claims`.
     struct Judge;
 
     impl Check for Judge {
@@ -106,10 +106,11 @@ mod tests {
 
         fn run(&self, call: &Call) -> Verdict {
             let command = call.payload.command();
-            if command.contains("bad") || command.starts_with("t ") {
+            let runs = |name: &str| command.lines().any(|line| line.starts_with(name));
+            if command.contains("bad") || runs("t ") {
                 return Ok(Answer::refuse(command));
             }
-            if command.starts_with("claims") {
+            if runs("claims") {
                 let mut input = call.payload.written_input().clone();
                 input.insert("command".into(), json!(call.payload.as_written(&format!("X=1 {command}"))));
                 return Ok(Answer::pass().change_input(input));
@@ -126,7 +127,7 @@ mod tests {
 
     #[test]
     fn a_call_is_refused_when_either_reading_is() {
-        assert_eq!(told("kit t x").refusal.as_deref(), Some("t x"));
+        assert_eq!(told("kit t x").refusal.as_deref(), Some("kit \nt x"));
         for command in [r#""$(bad)/claude-kit/bin/kit" q x"#, r#"kit-build --kit "$(bad)" cargo test"#, "kit-build --kit bad cargo test", "kit bad"] {
             assert_eq!(told(command).refusal.as_deref(), Some(command));
         }

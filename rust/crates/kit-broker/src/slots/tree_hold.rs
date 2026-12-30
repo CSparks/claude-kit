@@ -35,7 +35,7 @@ fn under(path: &str, folder: &str) -> bool {
 
 /// The work tree `path`, a file or a folder, belongs to.
 fn repo_of(path: &str, env: &Env) -> String {
-    let root = if std::path::Path::new(path).is_dir() { paths::git_root(path, env) } else { paths::git_root_of_file(path, env) };
+    let root = if kit_base::local_files::is_dir(path) { paths::git_root(path, env) } else { paths::git_root_of_file(path, env) };
     slash(&root)
 }
 

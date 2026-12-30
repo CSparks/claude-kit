@@ -31,7 +31,7 @@ const SEQUENCE: [&str; 3] = ["start", CHAIN, ";"];
 
 /// True when `path` is a folder now: the usual answer to whether a move into it succeeds.
 pub fn enters_directory(path: &str) -> bool {
-    std::path::Path::new(path).is_dir()
+    kit_base::local_files::is_dir(path)
 }
 
 /// The folders of one segment to run git in: the known ones, and of those only the ones that are there when any is,

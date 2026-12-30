@@ -71,7 +71,7 @@ pub fn reopen_state(root: &str, row: &Row, ticket: &str, now_ms: i64, since: &st
         }
     }
     let at = date_parse(text(latest?, "ts"));
-    let output = row.get("outputFile").and_then(Value::as_str).and_then(|path| std::fs::metadata(path).ok()).map_or(0.0, |m| kit_base::stat_cache::mtime_ms(&m));
+    let output = row.get("outputFile").and_then(Value::as_str).and_then(|path| kit_base::local_files::metadata(path).ok()).map_or(0.0, |m| kit_base::stat_cache::mtime_ms(&m));
     // An unreadable time never reads as silent.
     let silent = at.is_some_and(|at| now_ms as f64 - (at as f64).max(output) > SILENT_MS as f64);
     Some(if silent { Reopen::Silent } else { Reopen::Active })

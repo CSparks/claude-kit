@@ -9,6 +9,7 @@ pub mod bounded;
 pub mod budget;
 pub mod call;
 pub mod check;
+pub mod far_path;
 pub mod heartbeat;
 mod lanes;
 pub mod merge;

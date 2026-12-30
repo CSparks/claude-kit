@@ -164,8 +164,8 @@ fn saved(text: &str, request: &Request, file: &Path, since_ms: i64) -> bool {
     let input = &request.block["input"];
     // Following a path's links asks the disk, so only for an Edit or Write, which `accounts` knows by its fields.
     let Some(path) = input["file_path"].as_str() else { return false };
-    let target = fs::canonicalize(path).ok();
-    target.is_some_and(|target| fs::canonicalize(file).is_ok_and(|file| file == target))
+    let target = jspath::realpath(path);
+    target.is_some_and(|target| file.to_str().and_then(jspath::realpath).is_some_and(|file| file == target))
         && accounts(file, request.block["name"].as_str().unwrap_or_default(), input)
         && request.block["id"].as_str().is_some_and(|id| landed(text, id, since_ms))
 }

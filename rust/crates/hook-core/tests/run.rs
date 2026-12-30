@@ -98,6 +98,30 @@ fn an_event_with_a_hook_or_a_rider_that_has_no_port_is_not_answered() {
     assert!(!fs::exists(home.dir.path("state")).unwrap(), "no marker and no throttle stamp");
 }
 
+/// Every check before a Write but the ones a test puts in, each of which would open the path.
+fn wired_for(event: &'static str, tool: &'static str) -> Runner {
+    let opens = |_: &Call| -> Verdict { panic!("a check of a path nothing may open") };
+    let event = Event::parse(event).expect("an event");
+    let names = Runner::new(Vec::new()).unported(event, tool);
+    Runner::new(names.into_iter().map(|name| &*Box::leak(Box::new(fake(name, opens))) as &'static dyn Check).collect())
+}
+
+#[test]
+fn no_check_sees_a_file_tools_path_off_the_local_drives() {
+    let home = Home::new();
+    let odd = if cfg!(windows) { ["D:/a/x.rs.", "D:/a/b /x.rs", "D:/a/x.rs:y", "D:/a/nul"].as_slice() } else { &[] };
+    for path in ["//host/share/x.rs", r"\??\UNC\host\share\x.rs"].iter().filter(|path| cfg!(windows) || path.starts_with('/')).chain(odd) {
+        for (tool, field) in [("Write", "file_path"), ("Edit", "file_path"), ("NotebookEdit", "notebook_path"), ("Read", "file_path"), ("Grep", "path")] {
+            let payload = |event: &str| json!({ "hook_event_name": event, "session_id": "s1", "tool_name": tool, "tool_input": { field: path } });
+            let before = home.answer(&wired_for("PreToolUse", tool), home.call(payload("PreToolUse"))).unwrap();
+            assert!(before.status == 2 && before.stderr.contains("check-id local-path") && before.stderr.contains(path), "{tool} {path}: {before:?}");
+            let after = home.answer(&wired_for("PostToolUse", tool), home.call(payload("PostToolUse"))).unwrap();
+            assert_eq!(after, Outcome::default(), "{tool} {path}");
+        }
+    }
+    assert_eq!(home.failed(), []);
+}
+
 #[test]
 fn the_parts_a_check_times_come_back_with_the_answer() {
     static GATE: Fake = fake("workflow-gate", |call| {

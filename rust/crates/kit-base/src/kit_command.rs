@@ -1,18 +1,17 @@
-//! A second reading of a command line, with each `kit <command> …` as `<command> …`: the kit's program runs the command its
-//! first operand names, and the checks know `claims`, `t` and `builds` by those names.
+//! A second reading of a command line, in which each `kit <command> …` also stands as `<command> …`: the kit's program runs
+//! the command its first operand names, and the checks know `claims`, `t` and `builds` by those names.
 //!
-//! [`second_reading`] never stands for the line that was sent. A check judges that line whole and this reading besides, and
-//! only a refusal of the reading counts (`hook_core::readings`), so a line misread here is refused too often at worst.
-//! Whatever is called `kit` is read as the kit's program, wherever it lies.
-//!
-//! Where `kit` may be an operand (`xargs -0 rm ./kit t`), or its word or options run something themselves, the text stays
-//! and the command it might be is added as a line of its own.
+//! [`second_reading`] is the line that was sent, every character of it, with a line break put in before each such command.
+//! A check judges the line as sent and this reading besides, and only a refusal of the reading counts
+//! (`hook_core::readings`), so a line misread here is refused too often at worst. Whatever is called `kit` is read as the
+//! kit's program, wherever it lies, and also where it may be an operand (`sudo -u root kit t`).
 
 mod words;
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use words::{assignment, is_number, name_of, program, runs_something, spans, variable_assignment, word_end, Program, Quoting};
+use words::{assignment, is_number, name_of, program, spans, variable_assignment, word_end, Program, Quoting};
 
 /// Commands that run the command after their own options.
 pub const WRAPPERS: &[&str] = &[
@@ -30,6 +29,10 @@ const EXEC_FLAGS: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
 /// A `cmd` switch: `/c`, `/s`.
 const SWITCH_LENGTH: usize = 2;
 const MAX_NESTING: usize = 8;
+/// What makes the text behind it a command.
+const COMMAND_STARTS: &str = "\n";
+/// The same where the program is itself the command.
+const SEARCH_STARTS: &str = "\nq ";
 
 fn is_space(c: char) -> bool {
     c.is_whitespace()
@@ -87,10 +90,8 @@ impl Place {
 struct Reader<'a> {
     text: &'a str,
     quoting: Quoting,
-    /// In the order of the text, none inside another.
-    cuts: Vec<(Range<usize>, &'static str)>,
-    /// Commands that may be run, as lines of their own.
-    added: Vec<String>,
+    /// Where a command of the kit starts, and what is put in there.
+    starts: BTreeMap<usize, &'static str>,
     programs: Vec<String>,
     /// Variables that hold the kit's program.
     named: Vec<String>,
@@ -135,10 +136,31 @@ impl Reader<'_> {
         })
     }
 
+    /// Behind the parenthesis that closes the one at `at`, else the end.
+    fn past_parentheses(&self, at: usize, end: usize) -> usize {
+        let mut depth = 0;
+        for (behind, c) in self.text[at..end].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => continue,
+            }
+            if depth == 0 {
+                return at + behind + 1;
+            }
+        }
+        end
+    }
+
     /// Past the options `kit-build` takes before the name of its command.
     fn past_options(&self, mut at: usize, end: usize) -> Option<usize> {
         loop {
             let word = self.word(at, end);
+            if self.text[at..end].starts_with('(') {
+                // The rest of a value: `$(…)` or `<(…)`.
+                at = self.next_word(self.past_parentheses(at, end), end)?;
+                continue;
+            }
             if !word.starts_with("--") {
                 return Some(at);
             }
@@ -150,26 +172,16 @@ impl Reader<'_> {
         }
     }
 
-    /// Reads the program word at `at`; answers where reading goes on when it was taken out.
-    fn take(&mut self, at: usize, end: usize, place: Place) -> Option<usize> {
+    /// Notes the command that the program word at `at` runs, if it is one of the kit's.
+    fn note(&mut self, at: usize, end: usize) -> Option<()> {
         let (close, found, path) = self.program_at(at, end)?;
         let mut next = self.next_word(close, end)?;
         if found == Program::Build {
             next = self.past_options(next, end)?;
         }
         self.programs.push(path);
-        let stands_for = if found == Program::Search { "q " } else { "" };
-        // A quoted text with a space is a path, or the command line a shell is given.
-        let is_text = place.runs_text && self.text[at..close].contains(is_space);
-        // Read without its quotes, a word ends inside `$(`.
-        let cut_and_next = &self.text[at..next + self.text[next..].chars().next().map_or(0, char::len_utf8)];
-        if place.unsure || is_text || runs_something(cut_and_next) {
-            let line = self.text[next..end].lines().next().unwrap_or_default();
-            self.added.push(format!("{stands_for}{line}"));
-            return None;
-        }
-        self.cuts.push((at..next, stands_for));
-        Some(next)
+        self.starts.insert(next, if found == Program::Search { SEARCH_STARTS } else { COMMAND_STARTS });
+        Some(())
     }
 
     fn scan(&mut self, span: Range<usize>, depth: usize) {
@@ -179,6 +191,9 @@ impl Reader<'_> {
         let mut variable: Option<String> = None;
         while at < end {
             let Some(c) = self.text[at..end].chars().next() else { return };
+            if self.starts.contains_key(&at) {
+                place = Place { runs_text: place.runs_text, ..Place::START };
+            }
             let joined = self.continuation(at);
             if joined > 0 {
                 at += joined;
@@ -200,11 +215,9 @@ impl Reader<'_> {
                 at += length;
                 continue;
             }
-            if place.open {
-                if let Some(next) = self.take(at, end, place) {
-                    at = next;
-                    continue;
-                }
+            // Without its quotes a text is prose as well, so only what leads a command there counts.
+            if place.open && !(place.unsure && self.quoting == Quoting::Ignored) {
+                self.note(at, end);
             }
             let close = word_end(self.text, at, end, self.quoting, false).max(at + c.len_utf8());
             let word = &self.text[at..close];
@@ -225,32 +238,7 @@ impl Reader<'_> {
     }
 }
 
-/// `text` read once, and the programs that were read as the kit's; `None` where the reading is the text.
-fn read(text: &str, quoting: Quoting) -> Option<(String, Vec<String>)> {
-    let mut reader = Reader { text, quoting, cuts: Vec::new(), added: Vec::new(), programs: Vec::new(), named: Vec::new() };
-    reader.scan(0..text.len(), 0);
-    // Without its quotes a text is prose as well, so only what leads a command there counts.
-    let mut added = if quoting == Quoting::Read { reader.added } else { Vec::new() };
-    added.retain(|line| !text.lines().any(|have| have == line));
-    if reader.cuts.is_empty() && added.is_empty() {
-        return None;
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut from = 0;
-    for (cut, stands_for) in reader.cuts {
-        out.push_str(&text[from..cut.start]);
-        out.push_str(stands_for);
-        from = cut.end;
-    }
-    out.push_str(&text[from..]);
-    for line in added {
-        out.push('\n');
-        out.push_str(&line);
-    }
-    Some((out, reader.programs))
-}
-
-/// A line by the names of the kit's commands.
+/// A line in which the kit's commands stand by their own names too.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reading {
     pub text: String,
@@ -264,24 +252,28 @@ pub fn second_reading(command: &str) -> Option<Reading> {
     if !plain.to_ascii_lowercase().contains("kit") {
         return None;
     }
-    let mut found: Option<Reading> = None;
-    let mut again = |quoting| {
-        let text = found.as_ref().map_or(command, |reading| reading.text.as_str());
-        let Some((text, programs)) = read(text, quoting) else { return false };
-        let mut before = found.take().map_or_else(Vec::new, |reading| reading.programs);
-        before.extend(programs);
-        found = Some(Reading { text, programs: before });
-        true
-    };
-    // A line added by one reading may hold a `kit` itself.
-    for _ in 0..MAX_NESTING {
-        if !again(Quoting::Read) {
-            break;
-        }
-    }
+    let mut starts = BTreeMap::new();
+    let mut programs = Vec::new();
     // An apostrophe in a heredoc shifts every quote after it, so the line is read once more without them.
-    again(Quoting::Ignored);
-    found
+    for quoting in [Quoting::Read, Quoting::Ignored] {
+        let mut reader = Reader { text: command, quoting, starts, programs, named: Vec::new() };
+        reader.scan(0..command.len(), 0);
+        (starts, programs) = (reader.starts, reader.programs);
+    }
+    if starts.is_empty() {
+        return None;
+    }
+    programs.sort();
+    programs.dedup();
+    let mut text = String::with_capacity(command.len() + starts.len() * SEARCH_STARTS.len());
+    let mut from = 0;
+    for (at, put_in) in starts {
+        text.push_str(&command[from..at]);
+        text.push_str(put_in);
+        from = at;
+    }
+    text.push_str(&command[from..]);
+    Some(Reading { text, programs })
 }
 
 #[cfg(test)]

@@ -1,10 +1,10 @@
 //! The targets a cargo command line selects, and whether a file under a package's `tests/` directory can be read by them
 //! (scripts/broker/cargo-targets.mjs).
 
-use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_shell::js::SPACE_CLASS;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -69,7 +69,7 @@ pub(super) fn package_dir(path: &str) -> Option<String> {
     let style = Style::native();
     let mut dir = jspath::dirname(style, path);
     while jspath::dirname(style, &dir) != dir {
-        if Path::new(&join(&[&dir, "Cargo.toml"])).exists() {
+        if local_files::exists(&join(&[&dir, "Cargo.toml"])) {
             return Some(dir);
         }
         dir = jspath::dirname(style, &dir);
@@ -78,12 +78,12 @@ pub(super) fn package_dir(path: &str) -> Option<String> {
 }
 
 fn read(file: &str) -> String {
-    std::fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+    local_files::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
 /// The root file of a target of the folder `dir`, `<dir>/<name>.rs` or `<dir>/<name>/main.rs`.
 fn target_root(pkg: &str, dir: &str, name: &str) -> Option<String> {
-    [join(&[pkg, dir, &format!("{name}.rs")]), join(&[pkg, dir, name, "main.rs"])].into_iter().find(|p| Path::new(p).exists())
+    [join(&[pkg, dir, &format!("{name}.rs")]), join(&[pkg, dir, name, "main.rs"])].into_iter().find(|p| local_files::exists(p))
 }
 
 /// True only when the absolute `path` sits under a package's `tests/` directory and no selected test target can read it;
@@ -118,5 +118,5 @@ pub fn test_file_unread(path: &str, targets: Option<&Value>) -> bool {
         roots.extend(named.into_iter().flatten().filter_map(Value::as_str).filter_map(|t| target_root(&pkg, dir, t)));
     }
     let declared = |file: &str| Some(parse(&read(file))).filter(|d| !d.unwalkable).map(Arc::new);
-    walk(&roots, path, |file| Path::new(file).exists(), declared).is_some_and(|reached| !reached.contains(&norm(path)))
+    walk(&roots, path, |file| local_files::exists(file), declared).is_some_and(|reached| !reached.contains(&norm(path)))
 }

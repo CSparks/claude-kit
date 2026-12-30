@@ -55,7 +55,9 @@ fn searches(command: &str, shell: &str) -> Option<String> {
         let direct = words.iter().enumerate().find_map(|(at, word)| {
             let args = &words[at + 1..];
             if word.contains(char::is_whitespace) {
-                return word.split_whitespace().next().is_some_and(is_search).then(|| searches(word, shell)).flatten();
+                let lines = std::iter::once(0).chain(word.match_indices('\n').map(|(end, _)| end + 1));
+                let mut from_line = lines.map(|start| &word[start..]).filter(|rest| rest.split_whitespace().next().is_some_and(is_search));
+                return from_line.find_map(|rest| searches(rest, shell));
             }
             if SHELLS.contains(&tool(word).as_str()) {
                 let inline = args.iter().position(|a| INLINE.contains(&a.to_lowercase().as_str()));

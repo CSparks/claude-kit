@@ -11,6 +11,7 @@ use kit_base::file_memo::FileMemo;
 use kit_base::git_index::tracked_paths;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext::SPACE_CLASS;
+use kit_base::local_files;
 use kit_base::repo_fs::index_file;
 
 const LIST_MAX: usize = 8;
@@ -170,7 +171,7 @@ fn live_citations(root: &str, text: &str) -> Vec<String> {
 
 fn missing(call: &Call, root: &str, cited: &[String]) -> Vec<String> {
     let style = Style::native();
-    let there = |base: &str, path: &str| Path::new(&jspath::resolve(style, base, &[path])).exists();
+    let there = |base: &str, path: &str| local_files::exists(&jspath::resolve(style, base, &[path]));
     let mut absent: Vec<String> = cited.iter().filter(|path| !there(root, path)).cloned().collect();
     if absent.is_empty() {
         return absent;

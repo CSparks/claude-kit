@@ -1,7 +1,6 @@
 //! Finding the real build tool behind the build shims (scripts/broker/shim-path.mjs). The depth mark the shims pass to
 //! their children is read only by the build runner, which stays JavaScript.
 
-use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 use kit_base::Env;
@@ -33,7 +32,7 @@ fn in_folder(dir: &str, tool: &str, own_shim_dir: Option<&str>, env: &Env, cwd: 
     let extensions: &[&str] = if env.is_windows() { &[".exe", ".cmd", ".bat"] } else { &[""] };
     extensions.iter().find_map(|ext| {
         let file = jspath::join(style(env), &[dir, &format!("{tool}{ext}")]);
-        if !Path::new(&jspath::resolve(style(env), cwd, &[&file])).exists() {
+        if !kit_base::local_files::exists(&jspath::resolve(style(env), cwd, &[&file])) {
             return None;
         }
         let holder = jspath::dirname(style(env), &real(env, cwd, &file));

@@ -4,7 +4,7 @@
 //! A definition file not modified since the session started was there at the start. For one that changed later, the day
 //! it was added comes from the list the publish writes; git is asked only in a kit that carries no list.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::Read;
 use std::time::UNIX_EPOCH;
 
@@ -13,6 +13,7 @@ use kit_base::exec::git;
 use kit_base::jspath::{self, Style};
 use kit_base::jstext;
 use kit_base::local_date::local_date;
+use kit_base::local_files;
 use kit_store::tickets::dispatch_ladder::ladder_root;
 use kit_store::tickets::js_text::date_parse;
 use serde_json::Value;
@@ -32,7 +33,7 @@ fn millis(time: std::io::Result<std::time::SystemTime>) -> Option<i64> {
 
 /// The first timestamp of the transcript, else the time its file was made.
 fn session_start_ms(transcript: &str) -> Option<i64> {
-    let file = File::open(transcript).ok()?;
+    let file = local_files::open(transcript).ok()?;
     let made = millis(file.metadata().ok()?.created());
     let mut head = Vec::new();
     file.take(HEAD_BYTES).read_to_end(&mut head).ok()?;

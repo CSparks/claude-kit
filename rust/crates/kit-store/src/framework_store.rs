@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use kit_base::jspath::{self, Style};
-use kit_base::Env;
+use kit_base::{local_files, Env};
 
 use crate::git_state::web_url;
 use crate::js::{pattern, DOT};
@@ -25,20 +25,20 @@ fn within(dir: &str, parent: &str) -> bool {
 pub fn is_submodule_checkout(dir: &str) -> bool {
     let gitdir = pattern!(&format!(r"(?m)^gitdir:\s*{DOT}*[\\/]modules[\\/]"));
     let marker = jspath::join(Style::native(), &[dir, ".git"]);
-    Path::new(&marker).is_file() && std::fs::read(&marker).is_ok_and(|text| gitdir.is_match(&String::from_utf8_lossy(&text)))
+    local_files::read(&marker).is_ok_and(|text| gitdir.is_match(&String::from_utf8_lossy(&text)))
 }
 
 /// The `origin` address in a checkout's own config, read without starting git. `Ok(None)` when there is none; an error
 /// when a file is there and cannot be read.
 fn origin_url(checkout: &str) -> std::io::Result<Option<String>> {
-    let read = |path: &str| match std::fs::read(path) {
+    let read = |path: &str| match local_files::read(path) {
         Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     };
     let marker = jspath::join(Style::native(), &[checkout, ".git"]);
     let mut git_dir = marker.clone();
-    if Path::new(&marker).is_file() {
+    if local_files::is_file(&marker) {
         let text = read(&marker)?.unwrap_or_default();
         let Some(named) = text.trim().strip_prefix("gitdir:") else {
             return Ok(None);

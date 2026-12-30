@@ -5,13 +5,12 @@
 //! When the write was the crate's own manifest the target is the next call, and the advice says only that.
 
 use std::fs;
-use std::path::Path;
 use std::sync::LazyLock;
 
 use hook_core::{Answer, Call, Check, Verdict};
 use hook_file_rules::crate_folder_gate::{crate_batch, is_workspace, list_of, matching, CrateBatch, MANIFEST};
 use kit_base::jspath::{self, Style};
-use kit_base::paths;
+use kit_base::{local_files, paths};
 use kit_store::exclusions::{exclude_footer, path_excluded};
 use regex::Regex;
 use serde_json::Value;
@@ -70,7 +69,7 @@ struct Missing {
 }
 
 fn has_target(crate_dir: &str, manifest: &str) -> bool {
-    let is_file = |relative: &str| Path::new(&jspath::resolve(Style::native(), crate_dir, &[relative])).is_file();
+    let is_file = |relative: &str| local_files::is_file(&jspath::resolve(Style::native(), crate_dir, &[relative]));
     if DEFAULT_TARGETS.iter().any(|target| is_file(target)) {
         return true;
     }
@@ -100,7 +99,7 @@ fn missing_target(file: &str) -> Option<Missing> {
     let mut dir = jspath::dirname(style, &jspath::resolve(style, file, &["."]));
     loop {
         let manifest = jspath::join(style, &[&dir, MANIFEST]);
-        if let Ok(bytes) = fs::read(&manifest) {
+        if let Ok(bytes) = local_files::read(&manifest) {
             let text = String::from_utf8_lossy(&bytes).into_owned();
             match &found {
                 None if is_workspace(&text) => return None,

@@ -97,11 +97,6 @@ pub fn name_of(word: &str) -> String {
     base(&unquoted(word).replace('\\', "/"))
 }
 
-/// Whether a shell runs something while it reads this text.
-pub fn runs_something(text: &str) -> bool {
-    text.contains('`') || text.as_bytes().windows(2).any(|pair| matches!(pair, b"$(" | b"@(" | b"<(" | b">(" | b"${"))
-}
-
 /// The program of the kit a word names, a backslash read as a separator or as an escape, and its path with `/`.
 pub fn program(word: &str) -> Option<(Program, String)> {
     let paired = ['"', '\''].iter().all(|&quote| word.matches(quote).count() % 2 == 0);

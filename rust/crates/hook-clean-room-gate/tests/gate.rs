@@ -90,7 +90,18 @@ fn closed_files_are_not_read_by_any_tool() {
     for command in ["cat vendor/closed/voice.cpp", "sed -n 1,9p src/dsp/one.h", "git show HEAD:vendor/closed/voice.cpp", "cd vendor/closed && cat voice.cpp"] {
         assert!(project.shell(command), "{command}");
     }
-    assert!(!project.shell("cat src/open.cpp"));
+    for command in ["cat src/open.cpp", "sed s:a:b: src/open.cpp", "echo x // a comment", "cat src/none.cpp"] {
+        assert!(!project.shell(command), "{command}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn another_spelling_of_a_closed_file_is_closed_too() {
+    let project = Project::tagged();
+    for command in ["cat vendor/closed./voice.cpp", "cat src/dsp/one.h::$DATA", "cat 'src/dsp/one.h.'", "cat //localhost/d$/repo/vendor/closed/voice.cpp", r"type \\localhost\d$\repo\x"] {
+        assert!(project.shell(command), "{command}");
+    }
 }
 
 #[test]

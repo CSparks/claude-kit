@@ -8,6 +8,8 @@ use std::rc::Rc;
 
 use hook_core::Call;
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
+use kit_base::local_path::leads_away;
 use kit_store::config::closed_paths;
 use kit_store::exclusions::glob_to_regexp;
 
@@ -22,23 +24,31 @@ pub struct Closed {
 }
 
 /// The path with its existing part resolved (links, 8.3 names), forward-slashed, case-folded where the disk ignores case.
-fn canonical(path: &str) -> String {
-    let mut at = std::path::PathBuf::from(path);
-    let mut tail = Vec::new();
-    let real = loop {
-        if let Ok(real) = std::fs::canonicalize(&at) {
-            break real;
-        }
-        let Some(name) = at.file_name().map(ToOwned::to_owned) else { break at };
-        tail.push(name);
-        if !at.pop() {
-            break at;
-        }
-    };
-    let full = tail.iter().rev().fold(real, |path, name| path.join(name));
-    let text = full.to_string_lossy().replace('\\', "/");
-    let text = text.strip_prefix("//?/").unwrap_or(&text).trim_end_matches('/');
-    if cfg!(windows) { text.to_lowercase() } else { text.to_string() }
+/// None where a link on the way leads to another machine or may not be read: what the path names cannot be told.
+fn canonical(path: &str) -> Option<String> {
+    let full = jspath::resolve(Style::native(), path, &[]);
+    let full = file_of_stream(&full);
+    if leads_away(full) {
+        return None;
+    }
+    let text = jspath::slashed(&jspath::nearest_real(full));
+    let text = text.trim_end_matches('/');
+    Some(if cfg!(windows) { text.to_lowercase() } else { text.to_string() })
+}
+
+/// Windows reads `a.h::$DATA` as `a.h`: the path up to a colon after the drive.
+fn file_of_stream(full: &str) -> &str {
+    let drive = "C:".len();
+    if !cfg!(windows) {
+        return full;
+    }
+    full.get(drive..).and_then(|rest| rest.find(':')).map_or(full, |at| &full[..drive + at])
+}
+
+/// `//host/share`, in any slashes: a folder of another machine, which may be this one under another name.
+fn names_a_share(path: &str) -> bool {
+    let slashed = jspath::slashed(path);
+    slashed.strip_prefix("//").is_some_and(|rest| rest.split('/').filter(|part| !part.is_empty()).nth(1).is_some())
 }
 
 /// An entry closes the path it names and everything under it.
@@ -61,8 +71,9 @@ fn list_of(root: &str) -> List {
     if entries.is_empty() {
         return List::default();
     }
-    let base = canonical(root);
-    Rc::new(entries.iter().map(|entry| canonical(&jspath::resolve(Style::native(), &base, &[entry]))).collect())
+    let base = canonical(root).unwrap_or_else(|| jspath::slashed(root));
+    // An entry that cannot be told closes the whole folder.
+    Rc::new(entries.iter().map(|entry| canonical(&jspath::resolve(Style::native(), &base, &[entry])).unwrap_or_else(|| base.clone())).collect())
 }
 
 impl Closed {
@@ -73,22 +84,22 @@ impl Closed {
     }
 
     fn judge(&self, path: &str) -> bool {
-        let full = canonical(path);
+        let Some(full) = canonical(path) else { return true };
         let mut lists = vec![self.own.clone()];
         for folder in Path::new(path).ancestors().skip(1).filter_map(Path::to_str).filter(|f| !f.is_empty()) {
             let list = self.folders.borrow_mut().entry(folder.to_string()).or_insert_with(|| list_of(folder)).clone();
             lists.push(list);
         }
         if lists.iter().all(|list| list.is_empty()) {
-            return Path::new(path).is_file();
+            return local_files::is_file(path);
         }
         lists.iter().any(|list| list.iter().any(|entry| closes(entry, &full)))
     }
 
     pub fn holds(&self, path: &str) -> bool {
-        // A network path is never touched: asking another machine can outlast the check.
+        // A share is refused unasked, and `//` before a comment names nothing.
         if path.starts_with("//") || path.starts_with(r"\\") {
-            return false;
+            return names_a_share(path);
         }
         if let Some(&known) = self.answers.borrow().get(path) {
             return known;

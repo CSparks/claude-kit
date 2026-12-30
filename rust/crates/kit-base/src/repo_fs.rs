@@ -1,17 +1,18 @@
 //! What can be learned of a repo from its folders alone, with no git process.
 
 use std::fs;
-use std::path::Path;
 
 use crate::env::Env;
 use crate::jspath::{self, Style};
 use crate::jstext;
+use crate::local_files::{self, is_dir, metadata, stays_local};
+use crate::local_path::LocalPath;
 
 /// What sends git elsewhere than the folders say.
 pub(crate) const GIT_ENV: &[&str] = &["GIT_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES", "GIT_COMMON_DIR"];
 
 fn read(file: &str) -> String {
-    fs::read(file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
+    local_files::read(file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
 }
 
 fn join(parts: &[&str]) -> String {
@@ -55,8 +56,9 @@ pub fn common_git_dir(top: &str, env: &Env) -> Option<String> {
 
 /// True for a `HEAD` git accepts: a link or `ref:` into `refs/`, or an object name.
 fn is_head(file: &str) -> bool {
-    if let Ok(target) = fs::read_link(file) {
-        return jspath::slashed(&target.to_string_lossy()).starts_with("refs/");
+    let Some(here) = LocalPath::full(file) else { return false };
+    if here.symlink_metadata().is_ok_and(|found| found.file_type().is_symlink()) {
+        return fs::read_link(file).is_ok_and(|target| jspath::slashed(&target.to_string_lossy()).starts_with("refs/"));
     }
     let text = read(file);
     match text.strip_prefix("ref:") {
@@ -68,35 +70,58 @@ fn is_head(file: &str) -> bool {
 /// What git asks of a git directory: a valid `HEAD`, and `objects` and `refs` folders.
 fn is_git_dir(dir: &str) -> bool {
     let common = common_dir_of(dir);
-    is_head(&join(&[dir, "HEAD"])) && ["objects", "refs"].iter().all(|name| Path::new(&join(&[&common, name])).is_dir())
+    is_head(&join(&[dir, "HEAD"])) && ["objects", "refs"].iter().all(|name| is_dir(&join(&[&common, name])))
 }
 
 /// The git directory of the work tree `top`: its `.git` folder, or the folder a `.git` file points at.
 fn git_dir_of(top: &str) -> Option<String> {
     let marker = join(&[top, ".git"]);
-    let dir = if fs::metadata(&marker).ok()?.is_dir() { marker } else { resolve(top, gitdir_target(&read(&marker))?) };
+    let dir = if metadata(&marker).ok()?.is_dir() { marker } else { resolve(top, gitdir_target(&read(&marker))?) };
     is_git_dir(&dir).then_some(dir)
+}
+
+/// Whether `.git` of the folder `top` is there, wherever it leads.
+fn has_marker(top: &str) -> bool {
+    LocalPath::full(&join(&[top, ".git"])).is_some_and(|marker| marker.symlink_metadata().is_ok())
+}
+
+/// Whether the `.git` of `top` leads off the local drives: by a link, by the folder a `.git` file names or by `commondir`.
+fn points_away(top: &str) -> bool {
+    let marker = join(&[top, ".git"]);
+    if !stays_local(&marker) {
+        return true;
+    }
+    let dir = if is_dir(&marker) { Some(marker) } else { gitdir_target(&read(&marker)).map(|target| resolve(top, target)) };
+    dir.is_some_and(|dir| !stays_local(&dir) || !stays_local(&common_dir_of(&dir)))
+}
+
+/// Whether git, started in the folder `dir`, stays on the local drives: it follows what the `.git` it finds names.
+pub fn git_stays_local(dir: &str) -> bool {
+    let above = |at: &String| Some(jspath::dirname(Style::native(), at)).filter(|parent| parent != at);
+    let Some(real) = jspath::realpath(dir) else { return false };
+    std::iter::successors(Some(real), above).find(|at| has_marker(at)).is_none_or(|top| !points_away(&top))
 }
 
 fn inside_git_dir(path: &str) -> bool {
     path.split(['/', '\\']).any(|part| part.eq_ignore_ascii_case(".git"))
 }
 
-/// The work tree holding `dir` as `git rev-parse --show-toplevel` prints it, `Some("")` when none, `None` when only
-/// git can tell (`GIT_DIR` and friends, a folder inside `.git`, a broken `.git`).
+/// The work tree holding `dir` as `git rev-parse --show-toplevel` prints it, `Some("")` when none or when its `.git` leads
+/// off the local drives, `None` when only git can tell (`GIT_DIR` and friends, a folder inside `.git`, a broken `.git`).
 pub fn repo_top(dir: &str, env: &Env) -> Option<String> {
     if GIT_ENV.iter().any(|name| env.non_empty(name).is_some()) {
         return None;
     }
-    let Some(mut at) = jspath::realpath(dir).filter(|real| Path::new(real).is_dir()) else {
+    let Some(mut at) = jspath::realpath(dir).filter(|real| is_dir(real)) else {
         return Some(String::new());
     };
     if inside_git_dir(&at) {
         return None;
     }
     loop {
-        if Path::new(&join(&[&at, ".git"])).exists() {
-            return git_dir_of(&at).map(|_| jspath::slashed(&at));
+        if has_marker(&at) {
+            let top = git_dir_of(&at).map(|_| jspath::slashed(&at));
+            return top.or_else(|| points_away(&at).then(String::new));
         }
         let parent = jspath::dirname(Style::native(), &at);
         if parent == at {

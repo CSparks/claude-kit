@@ -3,8 +3,9 @@
 
 use std::sync::LazyLock;
 
+use kit_base::local_path::leads_away;
 use kit_base::runner::{run_program, Ending, Program};
-use kit_base::Env;
+use kit_base::{local_files, Env};
 use regex::Regex;
 
 use crate::policy::{is_own_slug, pattern};
@@ -32,7 +33,10 @@ pub fn read_git(args: &[&str], dir: &str, env: &Env) -> Result<String, String> {
 }
 
 fn read_git_within(args: &[&str], dir: &str, env: &Env, limit_ms: u64) -> Result<String, String> {
-    if !std::path::Path::new(dir).is_dir() {
+    if leads_away(dir) {
+        return Err(format!("{dir} goes through a link that leads to another machine"));
+    }
+    if !local_files::is_dir(dir) {
         return Ok(String::new());
     }
     let mut env = env.clone();

@@ -3,7 +3,6 @@
 //! names the writer whose edit holds the failing file and marks the crate broken; a subagent handing back or ending with
 //! an edited crate no check covered is told once. A call that compiles, lands or reads nothing leaves at once.
 
-use std::fs;
 use std::sync::LazyLock;
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
@@ -13,7 +12,7 @@ use hook_file_rules::crate_checks::{
     uncommitted_files, unverified_crates, CheckRecord, Culprit, Uncommitted, UnverifiedQuery,
 };
 use kit_base::jspath::{self, Style};
-use kit_base::paths;
+use kit_base::{local_files, paths};
 use kit_broker::builds::detached_run::locate_run;
 use kit_shell::shell_cwd::command_cwd;
 use kit_shell::shell_segments::shell_of_tool;
@@ -65,7 +64,7 @@ fn text_of(value: Option<&Value>) -> String {
 fn redirected(call: &Call, cwd: &str) -> String {
     let style = Style::native();
     let files = tree_changes::redirect_targets(call).into_iter().filter(|target| !target.starts_with('&'));
-    files.filter_map(|target| fs::read(jspath::resolve(style, cwd, &[&target])).ok()).map(|bytes| format!("\n{}", String::from_utf8_lossy(&bytes))).collect()
+    files.filter_map(|target| local_files::read(&jspath::resolve(style, cwd, &[&target])).ok()).map(|bytes| format!("\n{}", String::from_utf8_lossy(&bytes))).collect()
 }
 
 /// A call's markers and the turn state they are attributed from.

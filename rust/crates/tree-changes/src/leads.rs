@@ -1,7 +1,6 @@
 //! What a shell line can do to a repo, told from the first word of each of its commands. A word on none of these lists is
 //! [`Kind::Unlisted`]: the call is compared, and blamed only for a source file that did change.
 
-use std::path::Path;
 
 use kit_base::jspath::{self, Style};
 
@@ -196,7 +195,7 @@ fn word_kind(lead: &str, args: &[String], powershell: bool, place: Place) -> Kin
         _ if REWRITERS.contains(&lead) => Kind::Rewriter,
         // Reading a variable or a value, as `$x` or `$x.Count` alone on a PowerShell line does.
         _ if powershell && lead.starts_with('$') && args.is_empty() => Kind::Reader,
-        _ if !place.kit_root.is_empty() && Path::new(place.kit_root).join("bin").join(lead).is_file() => kit_kind(lead),
+        _ if !place.kit_root.is_empty() && kit_base::local_files::is_file(&format!("{}/bin/{lead}", place.kit_root)) => kit_kind(lead),
         _ => Kind::Unlisted,
     }
 }

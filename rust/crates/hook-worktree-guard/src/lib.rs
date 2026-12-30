@@ -114,7 +114,8 @@ impl Check for WorktreeGuard {
         let excluded = |check: &str| path_excluded(&root, check, &dir) || (!main.is_empty() && path_excluded(&main, check, &dir));
         let allowed = ALLOW.is_match(command)
             || env.non_empty("CLAUDE_KIT_ALLOW_STASH").is_some_and(|v| ["1", "true", "yes"].iter().any(|yes| v.eq_ignore_ascii_case(yes)));
-        let linked = || in_agent_tree(&dir) || git_dirs(&root).is_some_and(|dirs| dirs.is_linked_worktree());
+        // A git folder that may not be read is a folder elsewhere, as a linked work tree's is.
+        let linked = || in_agent_tree(&dir) || git_dirs(&root).is_none_or(|dirs| dirs.is_linked_worktree());
         if !allowed && !excluded("worktree-stash") && calls.iter().any(|git| git.sub == "stash") && linked() {
             return Ok(Answer::refuse(stash_refusal(command, &call.transcript())));
         }

@@ -333,6 +333,21 @@ fn a_later_edit_that_would_fail_moves_no_use() {
     }
 }
 
+/// A later edit of a file on another machine is neither opened nor counted, however its path is spelled.
+#[test]
+fn a_later_edit_on_another_machine_is_never_opened() {
+    for path in [r"\\kit-no-such-host.invalid\share\src\door.rs", "//kit-no-such-host.invalid/share/src/door.rs", r"\\.\pipe\door.rs"] {
+        let game = Crate::new("message-remote");
+        let calls = [("toolu_m1_0", game.temp.path("repo/src/ball.rs")), ("toolu_m1_1", path.to_string())];
+        for (id, file) in calls {
+            let input = json!({ "file_path": file, "old_string": "ball::RADIUS", "new_string": "ball::REACH" });
+            game.record(json!({ "type": "assistant", "message": { "id": "m1", "content": [{ "type": "tool_use", "id": id, "name": "Edit", "input": input }] } }));
+        }
+        let refusal = game.judge("", 0, "toolu_m1_0", RENAME.0, (RENAME.1, RENAME.2)).expect("door.rs still reads it");
+        assert!(refusal.contains("No later edit of this message was seen"), "{path}: {refusal}");
+    }
+}
+
 /// The edits of an earlier message, and those sent before this one, are not later ones.
 #[test]
 fn an_edit_of_another_message_moves_no_use() {

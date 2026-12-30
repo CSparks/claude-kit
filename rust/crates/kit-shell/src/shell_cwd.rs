@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use kit_base::jspath::{resolve, Style};
-use kit_base::Env;
+use kit_base::jspath::{join, resolve, Style};
+use kit_base::{local_files, Env};
 use serde_json::Value;
 
 use crate::command_lead::from_command_word;
@@ -14,7 +14,7 @@ use crate::shell_segments::{cd_target, inert_text, segments, shell_args, to_path
 use crate::temp_variables::expand_temp_variable;
 
 pub fn is_directory(path: &str) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| m.is_dir())
+    local_files::is_dir(path)
 }
 
 /// The directory a `cd` segment names, its leading OS temp variable read the way a write's path is.
@@ -197,7 +197,7 @@ fn folders(command: &str, start: &str, upto: Option<usize>, shell: &str, env: &E
 }
 
 fn in_a_repo(folder: &str) -> bool {
-    std::path::Path::new(folder).ancestors().any(|at| at.join(".git").exists())
+    std::path::Path::new(folder).ancestors().filter_map(|at| at.to_str()).any(|at| local_files::exists(&join(Style::native(), &[at, ".git"])))
 }
 
 /// The directory after every `cd <dir>` segment naming an existing directory; `start` when none. With `upto` (a segment

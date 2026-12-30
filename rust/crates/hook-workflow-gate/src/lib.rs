@@ -1,6 +1,7 @@
 //! PreToolUse (`Workflow`): every `agent()` in a workflow script names its model and labels its row with a model tag
 //! (hooks/workflow-gate.mjs). A workflow's agents fire no Agent PreToolUse, so the script is the only place the label can be
-//! enforced. A workflow run by name has no script here and passes with a notice; an unreadable script file passes.
+//! enforced. A workflow run by name has no script here and passes with a notice, and a path with no file passes; a file
+//! that is there and cannot be read is refused.
 
 use std::io::ErrorKind;
 
@@ -17,7 +18,7 @@ use workflow_lint::{has_escape, lint_workflow_script, Problem};
 pub const CHECK: &dyn Check = &WorkflowGate;
 
 const SHOWN: usize = 8;
-const NOT_READ: &str = "BLOCKED: Workflow scriptPath is a network or device path, which is not read, so its agent() calls cannot be checked (KIT-T461). Pass the script inline or from a local file.";
+const NOT_READ: &str = "BLOCKED: Workflow scriptPath is a network or device path, which is not read, or a file that did not open, so its agent() calls cannot be checked (KIT-T461). Pass the script inline or from a local file.";
 const BY_NAME: &str = "workflow-gate: workflow run by name, script not linted (KIT-T461) - every agent() in it must still pass model and a [Model] label.\n";
 
 pub struct WorkflowGate;
@@ -47,8 +48,8 @@ impl Check for WorkflowGate {
             return Ok(Answer::pass());
         };
         match read_script(&call.cwd, path) {
-            Script::Elsewhere => Ok(Answer::refuse(format!("{NOT_READ}\n{}", triage_footer(&call.transcript())))),
-            Script::Unreadable => Ok(Answer::pass()),
+            Script::Unread => Ok(Answer::refuse(format!("{NOT_READ}\n{}", triage_footer(&call.transcript())))),
+            Script::NoFile => Ok(Answer::pass()),
             Script::Text(script) => Ok(judge(&script, call).unwrap_or_default()),
         }
     }
@@ -56,9 +57,10 @@ impl Check for WorkflowGate {
 
 enum Script {
     Text(String),
-    Unreadable,
-    /// Its path, or a link on the way, leads off the local drives.
-    Elsewhere,
+    /// There is no such file, or it is a folder or a pipe: the Workflow tool runs nothing from it either.
+    NoFile,
+    /// It may be there, but it lies off the local drives or did not open.
+    Unread,
 }
 
 /// The refusal of one script, `None` when it passes.
@@ -71,12 +73,14 @@ fn judge(script: &str, call: &Call) -> Option<Answer> {
 }
 
 fn read_script(cwd: &str, path: &str) -> Script {
-    let Some(file) = LocalPath::of(path, cwd) else { return Script::Elsewhere };
+    let Some(file) = LocalPath::of(path, cwd) else { return Script::Unread };
+    let text = |bytes: Vec<u8>| Script::Text(String::from_utf8_lossy(&bytes).into_owned());
     match file.metadata() {
         // A pipe never ends.
-        Ok(found) if found.is_file() => file.read().map_or(Script::Unreadable, |bytes| Script::Text(String::from_utf8_lossy(&bytes).into_owned())),
-        Err(why) if why.kind() == ErrorKind::PermissionDenied => Script::Elsewhere,
-        _ => Script::Unreadable,
+        Ok(found) if !found.is_file() => Script::NoFile,
+        Ok(_) => file.read().map_or(Script::Unread, text),
+        Err(why) if why.kind() == ErrorKind::NotFound => Script::NoFile,
+        Err(_) => Script::Unread,
     }
 }
 

@@ -53,7 +53,7 @@ pub fn file_error(why: &io::Error, act: &str, path: &str) -> String {
     let (code, said) = match why.kind() {
         io::ErrorKind::NotFound => ("ENOENT", "no such file or directory".to_string()),
         io::ErrorKind::IsADirectory => ("EISDIR", "illegal operation on a directory".to_string()),
-        io::ErrorKind::PermissionDenied if std::path::Path::new(path).is_dir() => return "EISDIR: illegal operation on a directory, read".to_string(),
+        io::ErrorKind::PermissionDenied if kit_base::local_files::is_dir(path) => return "EISDIR: illegal operation on a directory, read".to_string(),
         io::ErrorKind::PermissionDenied => ("EPERM", "operation not permitted".to_string()),
         _ => return format!("{path}: {why}"),
     };
@@ -80,6 +80,6 @@ impl Call {
     /// The text of a file the command line names.
     pub fn text(&self, path: &str) -> Result<String, String> {
         let full = self.resolve(path);
-        std::fs::read(&full).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).map_err(|why| file_error(&why, "open", &full))
+        kit_base::local_files::read(&full).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).map_err(|why| file_error(&why, "open", &full))
     }
 }

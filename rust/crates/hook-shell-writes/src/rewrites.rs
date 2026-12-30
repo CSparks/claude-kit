@@ -50,7 +50,7 @@ pub struct RealDisk;
 
 impl Disk for RealDisk {
     fn is_dir(&self, path: &str) -> bool {
-        std::path::Path::new(path).is_dir()
+        kit_base::local_files::is_dir(path)
     }
 
     fn root_of(&self, path: &str, env: &Env) -> String {

@@ -8,6 +8,7 @@ use std::time::UNIX_EPOCH;
 use hook_session_rules::process_tree::{process_table, stem, Proc};
 use kit_background_facts::{pending, Kind};
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_broker::lock::pid_alive;
 
 use crate::facts::lines_of;
@@ -37,12 +38,12 @@ pub struct Lock {
 
 fn git_dir(root: &str) -> Option<String> {
     let dot = join(&[root, ".git"]);
-    if fs::metadata(&dot).ok()?.is_dir() {
+    if local_files::metadata(&dot).ok()?.is_dir() {
         return Some(dot);
     }
-    let text = fs::read_to_string(&dot).ok()?;
+    let text = local_files::read_text(&dot).ok()?;
     let target = text.lines().find_map(|line| line.strip_prefix("gitdir:"))?.trim();
-    (!target.is_empty()).then(|| jspath::resolve(Style::native(), root, &[target]))
+    (!target.is_empty()).then(|| jspath::resolve(Style::native(), root, &[target])).filter(|dir| local_files::stays_local(dir))
 }
 
 fn locks_in(dir: &str, deep: bool, now: i64, out: &mut Vec<Lock>) {

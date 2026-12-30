@@ -3,7 +3,6 @@
 
 use hook_core::{Answer, Call};
 use kit_base::jspath::{self, Style};
-use kit_base::Clock;
 use kit_broker::slots::build_log::{self, build_of};
 use kit_broker::slots::build_write_hold::{compiling_holds, landed_unmarked, HoldContext};
 use kit_broker::slots::iso_time::iso_string;
@@ -21,7 +20,7 @@ pub fn log_if_unmarked(call: &Call, root: &str, rel: &str, file: &str, writer: &
     if path_excluded(root, GUARD, file) || !landed_unmarked(file, writer, at) {
         return Answer::pass();
     }
-    let now = Clock::system().now_ms;
+    let now = call.clock.now_ms;
     let build = compiling_holds(file, None, at).ok().and_then(|holds| holds.first().map(build_of));
     let record = json!({
         "kind": "edit", "id": format!("{now}-{}", std::process::id()), "event": "end", "end": iso_string(now), "outcome": "landed without a mark",

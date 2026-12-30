@@ -3,7 +3,6 @@
 //! A command that does not hold `git` and one of the words that move a branch leaves before any file access. Branches,
 //! remotes and roots are read from the repo's files.
 
-use std::path::Path;
 use std::sync::LazyLock;
 
 use hook_core::{Answer, Budget, Call, Check, Verdict};
@@ -11,6 +10,7 @@ use hook_file_rules::branch_ops::{classify_git_segment, tokenize, Lookups, Verdi
 use hook_file_rules::git_refs::{files_answer, git_dirs};
 use kit_base::exec::git;
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_base::local_path::is_local;
 use kit_base::paths::{adopted, git_root};
 use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
@@ -97,7 +97,7 @@ impl Judge<'_> {
             return None;
         }
         let key = remote_key(source);
-        std::fs::read_dir(folder).ok()?.flatten().take(SIBLINGS_MAX).find_map(|entry| {
+        local_files::entries(folder).ok()?.take(SIBLINGS_MAX).find_map(|entry| {
             let dir = jspath::join(Style::native(), &[folder, &entry.file_name().to_string_lossy()]);
             let dirs = git_dirs(&dir).filter(|_| adopted(&dir))?;
             dirs.remote_urls().iter().any(|url| remote_key(url) == key).then_some(dir)
@@ -117,14 +117,14 @@ impl Judge<'_> {
         };
         let target = resolve(cwd, &to_path(&named, env));
         let mut above = parent(&target);
-        while on_this_machine(&above) && !Path::new(&above).exists() && parent(&above) != above {
+        while on_this_machine(&above) && !local_files::exists(&above) && parent(&above) != above {
             above = parent(&above);
         }
         let inside = self.adopted_root(&above);
         if !inside.is_empty() {
             return Some(format!("clones into project {inside}"));
         }
-        if on_this_machine(&local) && Path::new(&local).exists() {
+        if local_files::exists(&local) {
             let of = self.adopted_root(&local);
             if !of.is_empty() {
                 return Some(format!("copies project {of}"));

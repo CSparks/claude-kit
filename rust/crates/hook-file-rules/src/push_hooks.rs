@@ -3,11 +3,10 @@
 //!
 //! Every git call that fails is an `Err`: the caller refuses what it could not check.
 
-use std::path::Path;
-
 use kit_base::jspath::{self, Style};
+use kit_base::local_path::leads_away;
 use kit_base::runner::{run_program, Ending, Program};
-use kit_base::Env;
+use kit_base::{local_files, Env};
 
 use crate::pattern::{lazy, slashed};
 
@@ -120,7 +119,7 @@ pub fn push_hook_status(dir: &str, env: &Env) -> Result<HookStatus, String> {
     } else {
         resolved(&top, hooks_path)
     };
-    if Path::new(&resolved(&hooks_dir, HOOK)).exists() {
+    if local_files::exists(&resolved(&hooks_dir, HOOK)) {
         return Ok(HookStatus::Wired { top });
     }
     Ok(HookStatus::Unwired { top, hook_dir })
@@ -129,11 +128,11 @@ pub fn push_hook_status(dir: &str, env: &Env) -> Result<HookStatus, String> {
 /// Whether the git dir holds a hook git would stop running once `core.hooksPath` points elsewhere.
 fn has_own_hooks(top: &str, env: &Env) -> Result<bool, String> {
     let dir = resolved(top, must(&["rev-parse", "--git-path", "hooks"], top, env)?.trim());
-    if !Path::new(&dir).exists() {
+    if !local_files::exists(&dir) && !leads_away(&dir) {
         return Ok(false);
     }
-    let entries = std::fs::read_dir(&dir).map_err(|error| format!("{dir} could not be listed: {error}"))?;
-    Ok(entries.flatten().any(|e| !e.file_name().to_string_lossy().ends_with(".sample")))
+    let mut entries = local_files::entries(&dir).map_err(|error| format!("{dir} could not be listed: {error}"))?;
+    Ok(entries.any(|e| !e.file_name().to_string_lossy().ends_with(".sample")))
 }
 
 /// Sets the repo's own `core.hooksPath` when its tracked gate is unwired, no `core.hooksPath` is set at any scope and the

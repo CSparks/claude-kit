@@ -7,6 +7,9 @@ use hook_dispatch_rules::commit_cite_keys::foreign_cite_problem;
 use hook_file_rules::data_repo::{data_projects_spanned, is_data_repo};
 use hook_file_rules::gitlinks::gitlink_paths_by;
 use hook_file_rules::message_file_owner::message_file_problem;
+use kit_base::jspath::{resolve, Style};
+use kit_base::local_files::{exists, is_file};
+use kit_base::local_path::leads_away;
 use kit_base::paths::{adopted, git_root};
 use kit_base::Env;
 use kit_shell::hits::git_calls::commit_calls;
@@ -190,9 +193,9 @@ impl Commit<'_> {
             kind.ok && kind.out.trim() == "blob"
         };
         let file = |path: &str| {
-            let at = std::path::Path::new(&self.dir).join(path);
+            let at = resolve(Style::native(), &self.dir, &[path]);
             let below = from_root(self.repo.root, &self.dir, path, self.repo.env);
-            let found = !below.starts_with("..") && (at.is_file() || (!at.exists() && committed(&below)));
+            let found = !below.starts_with("..") && (is_file(&at) || (!exists(&at) && !leads_away(&at) && committed(&below)));
             found.then_some(below)
         };
         plain_commit_paths(self.command, self.shell)?.into_iter().map(file).collect()

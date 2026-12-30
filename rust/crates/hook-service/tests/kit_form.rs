@@ -9,7 +9,6 @@ use std::time::Instant;
 use hook_core::testing::{TempDir, TestCall};
 use hook_core::{wiring, Answer, Check, Event};
 use hook_service::hooks::ported;
-use kit_base::kit_command::second_reading;
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -96,14 +95,14 @@ fn judge(check: &dyn Check, event: Event, tool: &str, agent: &str, command: &str
 }
 
 fn told(answer: &Answer) -> String {
-    let mut answer = answer.clone();
-    // What runs is the call as it was sent, so it alone keeps the longer form.
-    if let Some(input) = answer.changed_input.as_mut() {
-        if let Some(reading) = second_reading(input["command"].as_str().expect("a command")) {
-            input.insert("command".into(), json!(reading.text));
-        }
-    }
     VARIES.replace_all(&format!("{answer:?}"), "<varies>").into_owned()
+}
+
+/// What an answer puts in front of `command`, the command of its call.
+fn put_before(answer: &Answer, command: &str) -> Option<String> {
+    let changed = answer.changed_input.as_ref()?["command"].as_str().expect("a command");
+    let before = changed.strip_suffix(command).unwrap_or_else(|| panic!("{command} was altered: {changed}"));
+    Some(VARIES.replace_all(before, "<varies>").into_owned())
 }
 
 /// The checks some shell call reaches.
@@ -112,8 +111,15 @@ fn shell_checks(event: Event) -> Vec<&'static dyn Check> {
     ported().into_iter().filter(|check| names.contains(check.name())).collect()
 }
 
+/// What some check refuses in both forms, and what it refuses in the kit's form alone.
+#[derive(Default)]
+struct Refused {
+    both: BTreeSet<String>,
+    kit_only: BTreeSet<String>,
+}
+
 /// The forms some check of `event` refuses, each check judged beside the others.
-fn all_alike(event: Event, agents: &[&str]) -> BTreeSet<String> {
+fn all_judged(event: Event, agents: &[&str]) -> Refused {
     // The checks of one event at a time: git does not see a project just written when too many start at once.
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -123,36 +129,49 @@ fn all_alike(event: Event, agents: &[&str]) -> BTreeSet<String> {
             .map(|check| {
                 scope.spawn(move || {
                     let started = Instant::now();
-                    let refused: BTreeSet<String> = agents.iter().flat_map(|agent| alike(check, event, agent)).collect();
+                    let mut refused = Refused::default();
+                    agents.iter().for_each(|agent| judge_forms(check, event, agent, &mut refused));
                     println!("{} {:.1} s", check.name(), started.elapsed().as_secs_f64());
                     refused
                 })
             })
             .collect();
-        runs.into_iter().flat_map(|run| run.join().expect("both forms are judged alike")).collect()
+        let mut all = Refused::default();
+        for run in runs {
+            let one = run.join().expect("no form of the kit's gets by");
+            all.both.extend(one.both);
+            all.kit_only.extend(one.kit_only);
+        }
+        all
     })
 }
 
-fn alike(check: &dyn Check, event: Event, agent: &str) -> BTreeSet<String> {
-    let mut refused = BTreeSet::new();
+/// The kit's form is refused wherever the plain one is, and changed as it is.
+fn judge_forms(check: &dyn Check, event: Event, agent: &str, refused: &mut Refused) {
     for command in COMMANDS {
         for (tool, longer) in [(BASH, format!("kit {command}")), (POWERSHELL, format!("& '{KIT_ROOT}/bin/kit.exe' {command}"))] {
             // `& name` is how PowerShell calls a name that is a text.
             let plain = if tool == POWERSHELL { format!("& {command}") } else { command.to_string() };
             let (short, long) = (judge(check, event, tool, agent, &plain), judge(check, event, tool, agent, &longer));
-            assert_eq!(told(&short), told(&long), "{} on {tool} `{longer}`, agent `{agent}`", check.name());
-            if short.is_refusal() {
-                refused.insert(format!("{}: {command}", check.name()));
+            let named = format!("{}: {command}", check.name());
+            assert!(long.is_refusal() || !short.is_refusal(), "{named} on {tool} `{longer}`, agent `{agent}`");
+            if !long.is_refusal() {
+                assert_eq!(put_before(&short, &plain), put_before(&long, &longer), "{named} on {tool}, agent `{agent}`");
+            }
+            if long.is_refusal() {
+                let list = if short.is_refusal() { &mut refused.both } else { &mut refused.kit_only };
+                list.insert(named);
             }
         }
     }
-    refused
 }
 
 #[test]
-fn every_check_before_a_shell_call_judges_both_forms_alike() {
-    let refused = all_alike(Event::PreToolUse, &["", AGENT]);
+fn every_check_before_a_shell_call_refuses_the_kits_form_where_it_refuses_the_plain_one() {
+    let Refused { both: refused, kit_only } = all_judged(Event::PreToolUse, &["", AGENT]);
     println!("{refused:#?}");
+    // A call that must stand alone is not alone behind the kit's program.
+    assert_eq!(kit_only.into_iter().collect::<Vec<_>>(), ["claims-release-gate: claims --done src/a.rs"]);
     for expected in [
         "claims-release-gate: claims --release a9f --reason gone",
         "claims-release-gate: claims --done src/a.rs && ls",
@@ -163,8 +182,8 @@ fn every_check_before_a_shell_call_judges_both_forms_alike() {
 }
 
 #[test]
-fn every_check_after_a_shell_call_judges_both_forms_alike() {
-    all_alike(Event::PostToolUse, &[AGENT]);
+fn every_check_after_a_shell_call_refuses_the_kits_form_where_it_refuses_the_plain_one() {
+    assert_eq!(all_judged(Event::PostToolUse, &[AGENT]).kit_only, BTreeSet::new());
 }
 
 /// What some check refuses before a call, one of each kind.
@@ -202,6 +221,14 @@ const HOLDERS: &[(&str, &str)] = &[
     (BASH, "kit t notes KIT-T1 >(CMD)"),
     (BASH, "kit t x; CMD"),
     (BASH, "CMD && kit t x"),
+    (BASH, "\"${X}/kit\" t x \\\n  && CMD"),
+    (BASH, "\"${X}/kit\" t notes KIT-T1 \"a\nb\" && CMD"),
+    (BASH, "\"$(pwd)/kit\" t x \\\n  && CMD"),
+    (BASH, "\"$(pwd)/kit\" t notes KIT-T1 \"a\nb\" && CMD"),
+    (BASH, "sudo -u x kit t x \\\n  && CMD"),
+    (BASH, "sudo -u x kit t notes KIT-T1 \"a\nb\" && CMD"),
+    (BASH, "sudo -u x kit \\\n CMD"),
+    (BASH, "\"${X}/kit\" \\\n CMD"),
     (POWERSHELL, "& \"$(CMD)/kit.exe\" t x"),
     (POWERSHELL, "& kit-build --kit $(CMD) cargo check"),
     (POWERSHELL, "kit t notes KIT-T1 \"$(CMD)\""),
@@ -259,7 +286,7 @@ fn the_claims_check_sees_the_command_however_the_kit_is_called() {
             }
         }
     }
-    for command in ["kit claims --done src/a.rs", "kit t notes KIT-T1 'kit claims --release is refused'", "git commit -m 'kit claims --release'"] {
+    for command in ["claims --done src/a.rs", "kit t notes KIT-T1 'kit claims --release is refused'", "git commit -m 'kit claims --release'"] {
         assert!(!judge(check, Event::PreToolUse, BASH, AGENT, command).is_refusal(), "{command}");
     }
 }

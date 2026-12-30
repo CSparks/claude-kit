@@ -1,10 +1,8 @@
 //! The `dispatch-difficulty` check of the dispatch gate (hooks/dispatch-difficulty.mjs).
 
-use std::fs::File;
 use std::io::{self, Read};
 
-use kit_base::jstext;
-use kit_base::Env;
+use kit_base::{jstext, local_files, Env};
 use kit_store::difficulty::{family_of_tier, parse_difficulty, split_reason, Difficulty, EXAMPLE_TAG, RUBRIC_LINES};
 use kit_store::dispatch::dispatch_job::model_override;
 use kit_store::dispatch::dispatch_outcomes::family_of;
@@ -26,7 +24,7 @@ pub fn enforced_since(env: &Env) -> Option<i64> {
 /// The first timestamp of the session transcript, read from its head only.
 fn session_start_ms(transcript: &str) -> Option<i64> {
     let mut head = Vec::new();
-    File::open(transcript).ok()?.take(HEAD_BYTES).read_to_end(&mut head).ok()?;
+    local_files::open(transcript).ok()?.take(HEAD_BYTES).read_to_end(&mut head).ok()?;
     let head = String::from_utf8_lossy(&head);
     let stamp = re!(r#""timestamp"\s*:\s*"([^"]+)""#).captures(&head)?;
     date_parse(&stamp[1])

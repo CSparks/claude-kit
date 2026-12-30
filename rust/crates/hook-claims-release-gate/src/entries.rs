@@ -4,10 +4,12 @@
 //! The entry names are those of the wiring table and the launchers. A heredoc is cut when node or python reads it, or
 //! when it writes script files (`heredocs`); a body that runs an entry refuses, and so does a heredoc left in.
 
+use std::io::ErrorKind;
 use std::sync::LazyLock;
 
 use hook_core::wiring::wired;
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_shell::lead_command_walk::{command_runs, MAX_NESTING};
 use kit_shell::shell_segments::{segments, shell_of_tool, shell_tokens, unquote_spans, Segment};
 use regex::Regex;
@@ -216,15 +218,20 @@ fn scripts_run(command: &str, shell: &str) -> Vec<String> {
         .collect()
 }
 
-/// The scratch script a line runs whose own source spawns a kit hook entry point. A file that cannot be read is not
-/// judged.
+/// The scratch script a line runs whose own source spawns a kit hook entry point. A script that is not there, or is longer
+/// than any scratch script, is not judged; one that is there and cannot be read counts as one.
 pub fn spawns_entry(command: &str, tool: &str, cwd: &str) -> Option<String> {
     scripts_run(command, shell_of_tool(tool)).into_iter().find(|script| {
         let path = jspath::resolve(Style::native(), cwd, &[script]);
-        if !SCRATCH_PATH.is_match(&path) || !std::fs::metadata(&path).is_ok_and(|m| m.len() <= SCRIPT_READ_MAX_BYTES) {
+        if !SCRATCH_PATH.is_match(&path) {
             return false;
         }
-        std::fs::read(&path).is_ok_and(|bytes| {
+        match local_files::metadata(&path) {
+            Ok(found) if !found.is_file() || found.len() > SCRIPT_READ_MAX_BYTES => return false,
+            Err(why) if why.kind() == ErrorKind::NotFound => return false,
+            _ => {}
+        }
+        local_files::read(&path).map_or(true, |bytes| {
             let source = String::from_utf8_lossy(&bytes);
             starts_programs(&source) && HOOKS_FOLDER.is_match(&source) && entry_literal(&source)
         })

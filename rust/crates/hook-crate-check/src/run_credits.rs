@@ -7,6 +7,7 @@ use std::time::UNIX_EPOCH;
 use hook_core::Call;
 use hook_file_rules::crate_checks::{cargo_compiles, error_files, exit_covers_every_compile, outcome_failed, CheckRecord};
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_broker::builds::build_run::find_real;
 use kit_broker::slots::cargo_scope_dirs::compiled_scope;
 use kit_broker::slots::iso_time::date_parse;
@@ -75,13 +76,13 @@ pub fn run_failure(record: &Value) -> Option<RunFailure> {
     if text(record, "status") != "ended" || record["exit"].as_i64() == Some(0) || compiles.is_empty() {
         return None;
     }
-    let output = String::from_utf8_lossy(&fs::read(text(record, "out")).ok()?).into_owned();
+    let output = String::from_utf8_lossy(&local_files::read(text(record, "out")).ok()?).into_owned();
     if !outcome_failed(&output, compiles.iter().all(|c| c.compile_only)) {
         return None;
     }
     let waited_ms = record["waitedS"].as_i64().unwrap_or(0) * MS_PER_SECOND as i64;
     let began = date_parse(text(record, "startedAt"))? + waited_ms;
-    let written = |file: &String| fs::metadata(file).and_then(|m| m.modified()).ok();
+    let written = |file: &String| local_files::metadata(file).and_then(|m| m.modified()).ok();
     let written_ms = error_files(&output, cwd).first().and_then(written).and_then(|at| at.duration_since(UNIX_EPOCH).ok());
     if written_ms.is_some_and(|at| at.as_millis() as i64 > began) {
         return None;

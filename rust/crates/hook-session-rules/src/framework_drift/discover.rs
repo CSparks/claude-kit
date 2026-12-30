@@ -53,7 +53,7 @@ fn child_dirs(dir: &str) -> Vec<String> {
 }
 
 fn read(path: &str) -> Option<String> {
-    std::fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    kit_base::local_files::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn gitdir_target(dot_git_file: &str, base: &str) -> Option<String> {
@@ -65,7 +65,7 @@ fn gitdir_target(dot_git_file: &str, base: &str) -> Option<String> {
 /// The project's `.git` folder, or the target of its `gitdir:` file.
 fn project_git_dir(project: &str) -> Option<String> {
     let dot_git = join(&[project, ".git"]);
-    if std::fs::metadata(&dot_git).ok()?.is_dir() {
+    if kit_base::local_files::metadata(&dot_git).ok()?.is_dir() {
         return Some(dot_git);
     }
     gitdir_target(&dot_git, project)

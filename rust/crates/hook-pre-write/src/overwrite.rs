@@ -24,8 +24,8 @@ pub(crate) fn refusal(call: &Call, file: &str, abs: &str, root: &str, rel: &str)
     if !unread_since_compaction(&call.transcript(), &|read| spelled(read) == wanted).ok()? {
         return None;
     }
-    let bytes = std::fs::read(abs).ok()?;
-    let lines = bytes.split_inclusive(|byte| *byte == b'\n').count();
+    // A file that does not open is still replaced by a Write.
+    let lines = std::fs::read(abs).map_or_else(|_| "unknown".to_string(), |bytes| bytes.split_inclusive(|byte| *byte == b'\n').count().to_string());
     Some(format!(
         "\nBLOCKED: {file} is a tracked file of {lines} lines that you have not read since your context was compacted: Write would replace all of it.\n  Read it with the Read tool, then change it with Edit, or Write it whole.\n"
     ))

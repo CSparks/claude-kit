@@ -7,6 +7,7 @@
 use std::sync::LazyLock;
 
 use kit_base::jspath::{resolve, Style};
+use kit_base::local_files;
 use regex::Regex;
 
 use super::pattern;
@@ -59,10 +60,8 @@ pub fn is_concrete_file(path: &str, cwd: &str) -> bool {
     if has_glob(path) || path.ends_with(['\\', '/']) {
         return false;
     }
-    match std::fs::metadata(resolve(Style::native(), cwd, &[path])) {
-        Ok(meta) => !meta.is_dir(),
-        Err(_) => FILE_NAME.is_match(path),
-    }
+    let full = resolve(Style::native(), cwd, &[path]);
+    if local_files::exists(&full) { !local_files::is_dir(&full) } else { FILE_NAME.is_match(path) }
 }
 
 /// True when there is at least one path and every one is a concrete file.

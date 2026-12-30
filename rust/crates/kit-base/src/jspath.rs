@@ -1,6 +1,8 @@
 //! Node's `path` functions. `std::path` neither normalises nor switches separators, so the hooks' path texts would
 //! differ. `Style` picks `path.win32` or `path.posix`; `realpath` is `fs.realpathSync.native`.
 
+use crate::local_path;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
     Win32,
@@ -30,7 +32,7 @@ fn has_drive(style: Style, path: &str) -> bool {
 }
 
 /// The byte length of the root (`C:\`, `C:`, `\\server\share\`, `/`), 0 for a relative path.
-fn root_len(style: Style, path: &str) -> usize {
+pub(crate) fn root_len(style: Style, path: &str) -> usize {
     let sep_at = |i: usize| path[i..].chars().next().is_some_and(|c| style.is_sep(c));
     if has_drive(style, path) {
         return if path.len() > 2 && sep_at(2) { 3 } else { 2 };
@@ -174,14 +176,31 @@ pub fn slashed(path: &str) -> String {
     path.replace('\\', "/")
 }
 
-/// The path with links, short names and letter case resolved, without Windows' `\\?\` prefix. `None` when it cannot be.
+/// The path with links, short names and letter case resolved, without Windows' `\\?\` prefix. `None` when it cannot be, and
+/// for a path that leads off the local drives by its text or by a link: the other machine is never asked. A name Windows
+/// reads otherwise than it is written (`a.`) gives the file it stands for, so a judgement by the real path holds.
 pub fn realpath(path: &str) -> Option<String> {
-    let real = std::fs::canonicalize(path).ok()?.to_str()?.to_string();
-    Some(match real.strip_prefix("\\\\?\\") {
-        Some(rest) => match rest.strip_prefix("UNC\\") {
-            Some(share) => format!("\\\\{share}"),
-            None => rest.to_string(),
-        },
-        None => real,
-    })
+    let full = local_path::asked(path)?;
+    let real = std::fs::canonicalize(full).ok()?.to_str()?.to_string();
+    Some(real.strip_prefix("\\\\?\\").map_or(real.clone(), str::to_string)).filter(|real| local_path::is_local(real, Style::native()))
+}
+
+/// The real path of the nearest folder above `path` that has one, or of the path itself, with the rest of the path after
+/// it. `path` is a full one, and is given back where nothing above it can be resolved.
+pub fn nearest_real(path: &str) -> String {
+    let style = Style::native();
+    let mut at = path.to_string();
+    let mut below = Vec::new();
+    loop {
+        if let Some(real) = realpath(&at) {
+            let parts: Vec<&str> = std::iter::once(real.as_str()).chain(below.iter().rev().map(String::as_str)).collect();
+            return join(style, &parts);
+        }
+        let above = dirname(style, &at);
+        if above == at {
+            return path.to_string();
+        }
+        below.push(basename(style, &at).to_string());
+        at = above;
+    }
 }

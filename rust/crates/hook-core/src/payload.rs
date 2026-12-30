@@ -343,7 +343,7 @@ mod tests {
             let payload = Payload::from_value(sent.clone()).unwrap();
             assert_eq!((payload.value(), Value::from(payload.tool_input().clone())), (&sent, input.clone()));
             let second = &payload.second().expect("a second reading").payload;
-            let read = "cd x; t status X done";
+            let read = "cd x; kit.exe \nt status X done";
             assert_eq!((second.command(), &second.value()["tool_input"]["command"]), (read, &json!(read)));
             assert_eq!(Value::from(second.written_input().clone()), input);
             assert_eq!(second.as_written(&format!("export A=1; {read}")), "export A=1; cd x; kit.exe t status X done");

@@ -29,7 +29,7 @@ use hook_file_rules::crate_folder_gate::crate_folder_violation;
 use hook_file_rules::store_write_gate::store_write_violation;
 use kit_base::identity::resolve_user;
 use kit_base::jspath::{self, Style};
-use kit_base::{local_path, paths};
+use kit_base::{local_files, local_path, paths};
 use kit_broker::builds::broker_hand_edit::{hand_edit_warning, HandEdit};
 use kit_shell::source_path::is_temp_path;
 use kit_store::config::legacy_dir;
@@ -407,7 +407,7 @@ impl Gate<'_> {
             if target.is_empty() || bad.iter().any(|b| b == target) {
                 continue;
             }
-            if !Path::new(&jspath::resolve(Style::native(), &dir, &[target])).exists() {
+            if !local_files::exists(&jspath::resolve(Style::native(), &dir, &[target])) {
                 bad.push(target.to_string());
             }
         }

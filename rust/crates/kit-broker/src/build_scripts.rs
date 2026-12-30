@@ -4,7 +4,7 @@
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
-use kit_base::Env;
+use kit_base::{local_files, Env};
 use kit_shell::js::SPACE_CLASS;
 use kit_shell::shell_segments::{segments, to_path};
 use regex::Regex;
@@ -120,8 +120,8 @@ fn operand<'a>(args: &[&'a str]) -> &'a str {
 }
 
 fn read(path: &str) -> String {
-    let small = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_SCRIPT_BYTES);
-    let bytes = if small { std::fs::read(path).unwrap_or_default() } else { Vec::new() };
+    let small = local_files::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_SCRIPT_BYTES);
+    let bytes = if small { local_files::read(path).unwrap_or_default() } else { Vec::new() };
     String::from_utf8_lossy(&bytes).into_owned()
 }
 

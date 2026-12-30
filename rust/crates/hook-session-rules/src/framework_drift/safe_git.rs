@@ -1,11 +1,9 @@
 //! Git against a checkout the census did not create (framework-drift/safe-git.mjs). Git is given exactly the paths that
 //! were judged, hardened on the command line, with no inherited `GIT_*` variable.
 
-use std::path::Path;
-
 use kit_base::jspath::{self, Style};
 use kit_base::stat_cache::cache_dir;
-use kit_base::Env;
+use kit_base::{local_files, Env};
 
 use super::git_dir_check::{git_paths, git_paths_within, GitPaths};
 use super::repo_config_check::inert_config;
@@ -26,7 +24,10 @@ fn join(parts: &[&str]) -> String {
 /// The paths, when every config file git would read through them is inert.
 fn with_inert_config(paths: GitPaths) -> Option<GitPaths> {
     let configs = [join(&[&paths.common_dir, "config"]), join(&[&paths.common_dir, "config.worktree"]), join(&[&paths.git_dir, "config.worktree"])];
-    let inert = configs.iter().all(|file| !Path::new(file).exists() || std::fs::read(file).is_ok_and(|bytes| inert_config(&String::from_utf8_lossy(&bytes))));
+    let inert = configs.iter().all(|file| match local_files::read(file) {
+        Ok(bytes) => inert_config(&String::from_utf8_lossy(&bytes)),
+        Err(why) => why.kind() == std::io::ErrorKind::NotFound,
+    });
     inert.then_some(paths)
 }
 

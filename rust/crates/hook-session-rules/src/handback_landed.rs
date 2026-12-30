@@ -1,9 +1,7 @@
 //! What the reconciler verifies before it names a step (hooks/lib/handback-landed.mjs).
 
-use std::path::Path;
-
 use kit_base::exec::git_try;
-use kit_base::Env;
+use kit_base::{local_files, Env};
 use kit_store::dispatch::Row;
 use kit_store::subagent_transcript::{claude_home, in_session};
 use serde_json::Value;
@@ -18,7 +16,7 @@ pub fn resumable(row: &Row, session_id: &str, env: &Env) -> bool {
         return false;
     }
     let transcript = row.get("outputFile").and_then(Value::as_str).unwrap_or("");
-    (!transcript.is_empty() && transcript.contains(session_id) && Path::new(transcript).exists())
+    (!transcript.is_empty() && transcript.contains(session_id) && local_files::exists(transcript))
         || in_session(&Value::Object(row.clone()), session_id, &claude_home(env))
 }
 

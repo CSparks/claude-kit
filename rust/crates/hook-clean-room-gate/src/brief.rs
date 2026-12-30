@@ -1,9 +1,9 @@
 //! Whether an agent's brief asks for a clean room. The brief is the first `user` row of its transcript that the harness
 //! did not add; rows before it (attachments, notices) are not read for the tag.
 
-use std::fs::File;
 use std::io::{BufRead, BufReader};
 
+use kit_base::local_files;
 use kit_store::tickets::gate_tokens::CLEAN_ROOM;
 use serde_json::Value;
 
@@ -20,7 +20,7 @@ fn text_of(content: &Value) -> String {
 
 /// False when the transcript cannot be read.
 pub fn is_clean_room(transcript: &str) -> bool {
-    let Ok(file) = File::open(transcript) else { return false };
+    let Ok(file) = local_files::open(transcript) else { return false };
     BufReader::new(file)
         .lines()
         .map_while(Result::ok)

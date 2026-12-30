@@ -18,12 +18,15 @@ pub mod stopped;
 mod tests;
 pub mod wait_log;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use hook_core::{Answer, Budget, Call, Check, CheckError, Event, Verdict};
 use hook_file_rules::broken_crates::{left_broken_note, LeftBroken, Markers};
 use hook_file_rules::unreachable_source::is_unreachable_source;
 use kit_base::gate_dry_flag::is_gate_dry_run;
 use kit_base::jspath::{self, Style};
-use kit_base::local_path::is_local;
+use kit_base::local_path::LocalPath;
 use kit_base::repo_fs::head_commit;
 use kit_base::paths;
 use kit_broker::build_globs::is_build_input;
@@ -40,7 +43,7 @@ use kit_store::exclusions::{exclude_footer, path_excluded};
 use kit_store::frameworks::turn_writes::repo_relative;
 use kit_store::hook_limits::hook_limit_ms;
 use kit_store::session_overlap::{overlap_lines, OverlapQuery};
-use kit_store::subagent_transcript::{sent, Sent};
+use kit_store::subagent_transcript::{sent, MessageEdits, Sent};
 use kit_store::tool_writes::{hash_of, writer_id};
 use kit_store::turn_state::TurnStore;
 use serde_json::Value;
@@ -83,6 +86,8 @@ struct Edit<'a> {
     now: i64,
     /// A build of the file's crate that does not keep the edit out, and why.
     beside: Option<(Value, &'static str)>,
+    /// The edits of the call's message, with the size of the transcript they were read from.
+    read_message: RefCell<Option<(u64, Option<Rc<MessageEdits>>)>>,
 }
 
 /// Why the edit may not land now.
@@ -162,8 +167,8 @@ impl<'a> Edit<'a> {
         if session.is_empty() {
             return None;
         }
-        let file = jspath::resolve(Style::native(), &call.cwd, &[file]);
-        if !is_local(&file, Style::native()) || paths::is_store_path(&file) {
+        let file = LocalPath::of(file, &call.cwd).filter(LocalPath::stays_local)?.into_string();
+        if paths::is_store_path(&file) {
             return None;
         }
         let tree = paths::git_root_of_file(&file, &call.env);
@@ -172,7 +177,7 @@ impl<'a> Edit<'a> {
         }
         let rel = repo_relative(&file, &call.env);
         let (holders, turns, now) = (Holders { dir: holders_dir(&call.env) }, turns_of(call), call.clock.now_ms);
-        Some(Edit { call, tree, file, rel, session, agent: call.agent(), holders, turns, now, beside: None })
+        Some(Edit { call, tree, file, rel, session, agent: call.agent(), holders, turns, now, beside: None, read_message: RefCell::default() })
     }
 
     fn at(&self) -> HoldContext<'_> {
@@ -252,7 +257,7 @@ impl<'a> Edit<'a> {
             return None;
         }
         let later = || self.later_edits();
-        let text = removed_in_use::refusal(&self.file, self.call.payload.tool_input(), later, REMOVAL_CHECK)?;
+        let text = removed_in_use::refusal(&LocalPath::full(&self.file)?, self.call.payload.tool_input(), later, REMOVAL_CHECK)?;
         // Asked last: whether a module chain reaches the file reads the whole crate.
         let footer = exclude_footer(REMOVAL_CHECK, &self.call.transcript());
         (!is_unreachable_source(&self.file)).then(|| format!("{text}\n{footer}"))
@@ -361,7 +366,7 @@ impl<'a> Edit<'a> {
         if !is_build_input(&self.file) {
             return Ok(None);
         }
-        let mut holds = live_holds(&slot_dir(&self.call.env), self.now)?;
+        let holds = live_holds(&slot_dir(&self.call.env), self.now)?;
         if let Some(hold) = self.compiled_by(Some(&holds))? {
             if !is_unreachable_source(&self.file) {
                 return Ok(Some(hold));
@@ -370,11 +375,12 @@ impl<'a> Edit<'a> {
             return Ok(None);
         }
         let beside_tests = hold_beside_tests(&self.file, &holds, self.at()).cloned();
-        holds.iter_mut().filter_map(Value::as_object_mut).for_each(|hold| {
+        let mut at_any_phase = holds.clone();
+        at_any_phase.iter_mut().filter_map(Value::as_object_mut).for_each(|hold| {
             hold.remove("phase");
         });
-        self.beside = self.compiled_by(Some(&holds))?.map(|hold| (hold, outcome::PAST_COMPILE)).or(beside_tests.map(|hold| (hold, outcome::TESTS_OF_DEPENDENCY)));
-        self.held_for_the_others(&live_holds(&slot_dir(&self.call.env), self.now)?)
+        self.beside = self.compiled_by(Some(&at_any_phase))?.map(|hold| (hold, outcome::PAST_COMPILE)).or(beside_tests.map(|hold| (hold, outcome::TESTS_OF_DEPENDENCY)));
+        self.held_for_the_others(&holds)
     }
 
     /// The refusal for this write. An edit it lets through is marked, which a build that starts from now on waits for.

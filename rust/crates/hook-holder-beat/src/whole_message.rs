@@ -4,10 +4,11 @@
 //! as on their way until its last edit is answered, so a build that asks meanwhile waits for all of them (KIT-T2592).
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use hook_core::CheckError;
 use kit_base::gate_dry_flag::is_gate_dry_run;
-use kit_base::jspath::{self, Style};
+use kit_base::local_path::LocalPath;
 use kit_broker::build_globs::is_build_input;
 use kit_broker::slots::admitted_edit::{mark_tree, message_mark, unmark_call};
 use kit_broker::slots::build_write_hold::unmark_admitted;
@@ -19,18 +20,30 @@ use serde_json::{Map, Value};
 use crate::{removed_in_use, Edit, Refused, HOLDER_CHECK};
 
 impl<'a> Edit<'a> {
-    fn message(&self) -> Option<MessageEdits> {
-        message_edits(&self.call.transcript(), self.call.payload.tool_use_id())
+    /// Read again only when the transcript has grown: one judgement asks for it several times.
+    fn message(&self) -> Option<Rc<MessageEdits>> {
+        let transcript = LocalPath::full(&self.call.transcript())?;
+        let size = transcript.metadata().ok()?.len();
+        let mut read = self.read_message.borrow_mut();
+        if read.as_ref().is_none_or(|(at, _)| *at != size) {
+            *read = Some((size, message_edits(transcript.as_str(), self.call.payload.tool_use_id()).map(Rc::new)));
+        }
+        read.as_ref().and_then(|(_, message)| message.clone())
     }
 
-    /// The edits sent behind this one in its message, each with the file it names in full. The transcript holds them when
-    /// the first is judged, except those the model is still sending.
-    pub(crate) fn later_edits(&self) -> Vec<(String, Map<String, Value>)> {
-        let named = |input: Map<String, Value>| {
+    /// The path a call of the message names; None for one of another machine, which nothing here may ask about.
+    fn local(&self, named: &str) -> Option<LocalPath> {
+        LocalPath::of(named, &self.call.cwd).filter(LocalPath::stays_local)
+    }
+
+    /// The edits sent behind this one in its message, each with the file it names. The transcript holds them when the
+    /// first is judged, except those the model is still sending.
+    pub(crate) fn later_edits(&self) -> Vec<(LocalPath, Map<String, Value>)> {
+        let named = |input: &Map<String, Value>| {
             let file = input.get("file_path").or_else(|| input.get("path")).and_then(Value::as_str)?;
-            Some((jspath::resolve(Style::native(), &self.call.cwd, &[file]), input))
+            Some((self.local(file)?, input.clone()))
         };
-        self.message().map_or_else(Vec::new, |message| message.later.into_iter().filter_map(named).collect())
+        self.message().map_or_else(Vec::new, |message| message.later.iter().filter_map(named).collect())
     }
 
     fn place(&self) -> Place<'_> {
@@ -82,8 +95,7 @@ impl<'a> Edit<'a> {
 
     /// Marks each crate a message of several edits writes sources of.
     fn mark_crates(&self, message: &MessageEdits, writer: &str) -> Result<(), CheckError> {
-        let sources = message.files.iter().map(|file| jspath::resolve(Style::native(), &self.call.cwd, &[file])).filter(|file| is_build_input(file));
-        let sources: Vec<String> = sources.collect();
+        let sources: Vec<String> = message.files.iter().filter_map(|file| self.local(file)).map(LocalPath::into_string).filter(|file| is_build_input(file)).collect();
         if sources.len() < 2 {
             return Ok(());
         }

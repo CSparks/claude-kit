@@ -14,6 +14,9 @@ use std::io;
 use self::device_name::is_device_name;
 use crate::jspath::{self, Style};
 
+/// `C:`.
+const DRIVE_LENGTH: usize = 2;
+
 /// Win32: only `X:\...` or `X:/...`, so every share, device and object-manager spelling is refused. Posix: an absolute
 /// path that does not start with `//`.
 pub fn is_local(path: &str, style: Style) -> bool {
@@ -29,23 +32,50 @@ fn leaves_the_drives(raw: &str) -> bool {
     slashed.starts_with("//") || slashed.starts_with("/??/")
 }
 
+/// Whether Windows opens a part of the path as something else than the file of that name: it drops a space or a dot at the
+/// end, reads a colon as a stream or a drive, and a device's name as the device.
+fn is_read_otherwise(path: &str) -> bool {
+    let below_drive = if is_local(path, Style::Win32) { &path[DRIVE_LENGTH..] } else { path };
+    let mut parts = below_drive.split(['/', '\\']).filter(|part| !matches!(*part, "." | ".."));
+    parts.any(|part| part.ends_with([' ', '.']) || part.contains(':') || is_device_name(part))
+}
+
+/// `raw` in full, seen from `cwd`. What the system would read otherwise than it is written is refused, never interpreted.
 fn judged(raw: &str, cwd: &str, style: Style) -> Option<String> {
     if raw.is_empty() || leaves_the_drives(raw) {
         return None;
     }
-    Some(jspath::resolve(style, cwd, &[raw])).filter(|full| is_local(full, style) && !names_a_device(full, style))
+    let full = jspath::resolve(style, cwd, &[raw]);
+    let refused = match style {
+        Style::Win32 => is_read_otherwise(raw) || is_read_otherwise(&full),
+        // Reading a device may never end.
+        Style::Posix => ["/dev/", "/proc/"].iter().any(|folder| full.starts_with(folder)),
+    };
+    (!refused && is_local(&full, style)).then_some(full)
 }
 
-/// Reading a device may never end.
-fn names_a_device(full: &str, style: Style) -> bool {
-    match style {
-        Style::Win32 => full.split('\\').any(is_device_name),
-        Style::Posix => full.starts_with("/dev/") || full.starts_with("/proc/"),
+/// Whether a link on the way to `path`, a full one of a local drive, leads off the drives or may not be read: what the path
+/// holds cannot be told, which a guard must not take for nothing.
+pub fn leads_away(path: &str) -> bool {
+    is_local(path, Style::native()) && links::check(path, true).is_err_and(|why| why.kind() == io::ErrorKind::PermissionDenied)
+}
+
+/// The full path whose true name the system may be asked for, a relative one seen from this program's folder; None for
+/// one that leads off the local drives, by its text or by a link on the way, and for a device.
+pub(crate) fn asked(raw: &str) -> Option<String> {
+    let style = Style::native();
+    if raw.is_empty() || leaves_the_drives(raw) {
+        return None;
     }
+    let from = if jspath::is_absolute(style, raw) { String::new() } else { std::env::current_dir().ok()?.to_str()?.to_string() };
+    let full = jspath::resolve(style, &from, &[raw]);
+    let is_device = style == Style::Win32 && full.split('\\').any(is_device_name);
+    (is_local(&full, style) && !is_device && links::check(&full, true).is_ok()).then_some(full)
 }
 
-/// A full path on a local drive that names no device. [`LocalPath::of`] and [`LocalPath::full`] are the ways to make it
-/// from a text. Its file functions first walk the links on the way and fail at one that leads off the local drives.
+/// A full path on a local drive that names a file by the name it is stored under, and no device. [`LocalPath::of`] and
+/// [`LocalPath::full`] are the ways to make it from a text. Its file functions first walk the links on the way and fail at
+/// one that leads off the local drives or cannot be told.
 ///
 /// It guards against a text (a prompt, a file, a web page, a cloned repo) that names a path elsewhere. It does not guard
 /// against a program of the same user that swaps a link between the walk and the opening.
@@ -88,7 +118,7 @@ impl LocalPath {
 
     /// The path with its links followed; None where it does not exist or a link leads off the local drives.
     pub fn real(&self) -> Option<LocalPath> {
-        LocalPath::full(&jspath::realpath(self.walked().ok()?)?)
+        LocalPath::full(&jspath::realpath(&self.0)?)
     }
 
     pub fn as_str(&self) -> &str {
@@ -189,13 +219,13 @@ mod tests {
 
     #[test]
     fn a_text_is_resolved_once_and_refused_when_it_leaves_the_drives() {
-        for (raw, full) in [("a/b", r"D:\x\a\b"), (r"C:\a\..\b", r"C:\b"), ("/a", r"D:\a"), ("../../../a", r"D:\a"), ("D:a", r"D:\x\a"), (".", r"D:\x")] {
+        for (raw, full) in [("a/b", r"D:\x\a\b"), (r"C:\a\..\b", r"C:\b"), ("/a", r"D:\a"), ("../../../a", r"D:\a"), (".", r"D:\x"), ("./.a..b", r"D:\x\.a..b")] {
             assert_eq!(judged(raw, r"D:\x", Style::Win32).as_deref(), Some(full), "{raw}");
         }
         for raw in ELSEWHERE.into_iter().chain([""]) {
             assert_eq!(judged(raw, r"D:\x", Style::Win32), None, "{raw}");
         }
-        for raw in ["NUL", "a/con.txt", r"C:\a\COM1 \b", "a/lpt\u{b2}:x"] {
+        for raw in ["NUL", "a/con.txt", r"C:\a\COM1 \b", "a/lpt\u{b2}:x", "a.", "a /b", "a/...", "a./../b", "a:b", "D:a", r"C:\a:b\..\c", "C:"] {
             assert_eq!(judged(raw, r"D:\x", Style::Win32), None, "{raw}");
             assert!(judged(raw, "/x", Style::Posix).is_some(), "{raw}");
         }

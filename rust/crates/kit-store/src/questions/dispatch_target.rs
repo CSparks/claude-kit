@@ -1,12 +1,10 @@
 //! Which working tree a delegation lands in (hooks/dispatch-target.mjs): the `[tree: <path>]` tag when that path is a repo
 //! root, else the session checkout. A path a brief merely mentions retargets nothing.
 
-use std::path::Path;
-
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
 use kit_base::paths::git_root;
-use kit_base::{jstext, Env};
+use kit_base::{jstext, local_files, Env};
 use serde_json::Value;
 
 use crate::js::pattern;
@@ -41,7 +39,8 @@ pub fn tree_token(input: &Value) -> String {
 
 /// A worktree's `.git` is a file, a normal checkout's a directory: both count.
 fn is_repo_root(path: &str) -> bool {
-    Path::new(&jspath::join(Style::native(), &[path, ".git"])).exists()
+    // A tag may name the tree by a path rooted at `/` alone.
+    jspath::realpath(path).is_some_and(|real| local_files::exists(&jspath::join(Style::native(), &[&real, ".git"])))
 }
 
 /// The checkout a brief declares with the tree tag when that path is a repo root, as git spells it; "" otherwise.

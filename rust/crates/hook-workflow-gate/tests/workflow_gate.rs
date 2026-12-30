@@ -158,7 +158,24 @@ fn a_network_or_device_path_is_refused_and_a_local_one_is_not() {
         let refused = run(json!({ "scriptPath": path }), &cwd).refusal.expect("a refusal");
         assert!(refused.starts_with("BLOCKED: Workflow scriptPath is a network or device path"), "{path}: {refused}");
     }
-    assert_eq!(run(json!({ "scriptPath": "scripts/console.js" }), &cwd), Answer::pass());
+    dir.write("folder/x.js", GOOD);
+    for none in ["scripts/console.js", "folder"] {
+        assert_eq!(run(json!({ "scriptPath": none }), &cwd), Answer::pass(), "{none}");
+    }
+}
+
+/// Another program holds the file so that nobody else may read it.
+#[cfg(windows)]
+#[test]
+fn a_file_that_is_there_and_does_not_open_is_refused() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = TempDir::new("workflow-held");
+    dir.write("held.js", GOOD);
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.path("held.js")).expect("held");
+    let refused = run(json!({ "scriptPath": "held.js" }), &dir.path("")).refusal.expect("a refusal");
+    assert!(refused.contains("a file that did not open"), "{refused}");
+    drop(held);
+    assert_eq!(run(json!({ "scriptPath": "held.js" }), &dir.path("")), Answer::pass());
 }
 
 #[test]

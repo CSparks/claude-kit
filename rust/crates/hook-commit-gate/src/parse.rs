@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use kit_base::exec::{git_try, GitOutcome};
 use kit_base::jspath::{is_absolute, realpath, relative, resolve, slashed, Style};
-use kit_base::local_path::is_local;
+use kit_base::local_files;
 use kit_base::msys_path::msys_to_native;
 use kit_base::Env;
 use kit_shell::folder_moves::{enters_directory, folders_per_segment, git_folders};
@@ -270,7 +270,7 @@ pub struct Message {
 /// The first [`MAX_MESSAGE_BYTES`] of a file on this machine.
 fn start_of(path: &str) -> Option<String> {
     let mut bytes = Vec::new();
-    let file = is_local(path, Style::native()).then(|| std::fs::File::open(path).ok()).flatten()?;
+    let file = local_files::open(path).ok()?;
     file.take(MAX_MESSAGE_BYTES).read_to_end(&mut bytes).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }

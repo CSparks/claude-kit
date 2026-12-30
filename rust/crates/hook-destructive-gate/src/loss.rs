@@ -1,15 +1,14 @@
 //! What a listed command would lose where it runs, as the text the refusal names; `None` when it loses nothing, or acts
 //! outside a project that has adopted the workflow.
 
-use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
 use hook_core::Call;
 use kit_base::exec::git_try_within;
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
-use kit_base::local_path::is_local;
+use kit_base::local_path::{is_local, leads_away};
+use kit_base::{jstext, local_files};
 use kit_base::paths::{adopted, git_root};
 use kit_store::exclusions::path_excluded;
 
@@ -102,7 +101,7 @@ fn checkout_paths(dir: &str, args: &[String], paths: Option<&[String]>) -> Optio
     let style = Style::native();
     let on_disk = |arg: &String| {
         let full = jspath::resolve(style, dir, &[arg]);
-        arg.contains(['*', '?']) || (is_local(&full, style) && Path::new(&full).exists())
+        arg.contains(['*', '?']) || leads_away(&full) || local_files::exists(&full)
     };
     let from_commit = args.len() > 1 && !on_disk(&args[0]);
     let paths: Vec<String> = args[usize::from(from_commit)..].iter().filter(|a| from_commit || on_disk(a)).cloned().collect();
@@ -131,25 +130,33 @@ fn glob_matches(pattern: &[u8], name: &[u8]) -> bool {
     pattern[p..].iter().all(|&c| c == b'*')
 }
 
-/// The folders on disk a delete operand names.
-fn on_disk(folder: &Folder) -> Vec<String> {
+/// The folder `path` names now, by its own name; an error where a link leads to another machine.
+fn standing(path: &str) -> Result<Option<String>, String> {
+    if leads_away(path) {
+        return Err(format!("{path} goes through a link that leads to another machine or cannot be read"));
+    }
+    Ok(jspath::realpath(path).filter(|real| local_files::is_dir(real)))
+}
+
+/// The folders on disk a delete operand names. A share is not asked: that would reach the other machine.
+fn on_disk(folder: &Folder) -> Result<Vec<String>, String> {
     let style = Style::native();
     if !is_local(&folder.path, style) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     if !folder.path.contains(['*', '?']) {
-        return Path::new(&folder.path).is_dir().then(|| folder.path.clone()).into_iter().collect();
+        return Ok(standing(&folder.path)?.map(|_| folder.path.clone()).into_iter().collect());
     }
     let parent = jspath::dirname(style, &folder.path);
-    let Some(pattern) = folder.path.get(parent.len()..).map(|p| p.trim_start_matches(['/', '\\'])) else { return Vec::new() };
-    let Ok(entries) = fs::read_dir(&parent) else { return Vec::new() };
-    entries
-        .flatten()
+    let Some(pattern) = folder.path.get(parent.len()..).map(|p| p.trim_start_matches(['/', '\\'])) else { return Ok(Vec::new()) };
+    let Some(real) = standing(&parent)? else { return Ok(Vec::new()) };
+    let entries = local_files::entries(&real).map_err(|why| format!("{parent} cannot be listed: {why}"))?;
+    let named = entries
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter_map(|entry| entry.file_name().into_string().ok())
         .filter(|name| (!name.starts_with('.') || pattern.starts_with('.')) && glob_matches(pattern.as_bytes(), name.as_bytes()))
-        .map(|name| jspath::join(style, &[&parent, &name]))
-        .collect()
+        .map(|name| jspath::join(style, &[&parent, &name]));
+    Ok(named.collect())
 }
 
 /// `path` below `base`, with `/`; `None` when it is not at or under it.
@@ -205,7 +212,7 @@ fn folder_loss(dir: &str, contents: bool, call: &Call) -> Result<Option<String>,
 fn measured(found: &Found, call: &Call) -> Result<Option<String>, String> {
     if let Risk::Folders(folders) = &found.risk {
         for folder in folders {
-            for dir in on_disk(folder) {
+            for dir in on_disk(folder)? {
                 if let Some(lost) = folder_loss(&dir, folder.contents, call)? {
                     return Ok(Some(lost));
                 }
@@ -213,7 +220,10 @@ fn measured(found: &Found, call: &Call) -> Result<Option<String>, String> {
         }
         return Ok(None);
     }
-    let Some(dir) = found.dir.as_deref().filter(|d| is_local(d, Style::native()) && Path::new(d).is_dir()) else { return Ok(None) };
+    let Some(dir) = found.dir.as_deref().filter(|dir| is_local(dir, Style::native())) else { return Ok(None) };
+    if standing(dir)?.is_none() {
+        return Ok(None);
+    }
     let Some(root) = Some(git_root(dir, &call.env)).filter(|root| adopted(root)) else { return Ok(None) };
     let uncommitted = "uncommitted file(s)";
     Ok(match &found.risk {

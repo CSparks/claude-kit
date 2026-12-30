@@ -2,13 +2,10 @@
 //! another session writes about it, so the answer rests on the record (KIT-T2497). A message sent while a turn runs reaches
 //! no prompt hook; the next tool call finds it in the transcript. Advisory: it refuses nothing.
 
-use std::fs;
-
 use hook_core::{Answer, Call, Check, Event, Verdict};
 use hook_dispatch_rules::design_rulings::{design_rulings, ruling_line, Ruling};
 use hook_reply_rules::stop::{field, session, turn_store};
-use kit_base::jspath::Style;
-use kit_base::local_path::is_local;
+use kit_base::local_files;
 use kit_base::paths::{adopted, git_root};
 use kit_store::exclusions::path_excluded;
 use kit_store::frameworks::block_once::first_sighting;
@@ -32,7 +29,7 @@ struct Transcript<'a> {
 
 fn transcript(call: &Call) -> Option<Transcript<'_>> {
     let file = field(call, "transcript_path");
-    let length = (!file.is_empty() && is_local(file, Style::native())).then(|| fs::metadata(file).ok()).flatten()?.len();
+    let length = local_files::metadata(file).ok()?.len();
     Some(Transcript { file, length })
 }
 

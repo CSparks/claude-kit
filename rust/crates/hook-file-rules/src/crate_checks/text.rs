@@ -1,9 +1,7 @@
 //! Reading a cargo command line and what cargo printed.
 
-use std::path::Path;
-
 use kit_base::jspath::{dirname, resolve, Style};
-use kit_base::jstext;
+use kit_base::{jstext, local_files};
 use kit_shell::command_lead::{command_word_index, WalkOptions};
 use kit_shell::shell_segments::segments;
 
@@ -108,7 +106,7 @@ pub fn error_files(output: &str, cwd: &str) -> Vec<String> {
         let mut dir = resolve(style, cwd, &[]);
         loop {
             let path = resolve(style, cwd, &[&dir, &site]);
-            if Path::new(&path).exists() {
+            if local_files::exists(&path) {
                 if !found.contains(&path) {
                     found.push(path);
                 }

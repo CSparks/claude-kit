@@ -2,11 +2,11 @@
 //! broken until the last use follows (KIT-T2547). It is refused with the places, so the uses move first.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use kit_base::jspath::{dirname, join, Style};
+use kit_base::jspath::{self, dirname, join, Style};
+use kit_base::local_path::LocalPath;
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -93,15 +93,22 @@ fn uses(text: &str, item: &Item, redefined: bool) -> Vec<usize> {
     found
 }
 
-fn sources(path: &Path, out: &mut Vec<String>) {
-    if path.is_dir() {
-        if path.join(MANIFEST).exists() {
-            return;
+/// The sources at or below `path`, which holds no manifest of its own.
+fn sources(path: LocalPath, is_dir: bool, out: &mut Vec<LocalPath>) {
+    if !is_dir {
+        if path.name().ends_with(".rs") {
+            out.push(path);
         }
-        let Ok(entries) = fs::read_dir(path) else { return };
-        entries.flatten().for_each(|entry| sources(&entry.path(), out));
-    } else if path.extension().is_some_and(|extension| extension == "rs") {
-        out.push(path.to_string_lossy().replace('\\', "/"));
+        return;
+    }
+    if path.join(MANIFEST).is_some_and(|manifest| manifest.exists()) {
+        return;
+    }
+    let Ok(entries) = path.entries() else { return };
+    for entry in entries {
+        let Some(below) = entry.file_name().to_str().and_then(|name| path.join(name)) else { continue };
+        let is_dir = entry.file_type().is_ok_and(|kind| if kind.is_symlink() { below.is_dir() } else { kind.is_dir() });
+        sources(below, is_dir, out);
     }
 }
 
@@ -134,12 +141,13 @@ fn after(before: &str, input: &Map<String, Value>) -> Option<String> {
 
 /// The sources a message leaves, by path in lower case with forward slashes: `next` for `file`, and each file a later edit
 /// changes as they leave it. An edit that would fail changes nothing.
-fn left_by(file: &str, next: String, later: &[(String, Map<String, Value>)]) -> BTreeMap<String, (String, String)> {
+fn left_by(file: &str, next: String, later: &[(LocalPath, Map<String, Value>)]) -> BTreeMap<String, (String, String)> {
     let key = |path: &str| path.replace('\\', "/").to_lowercase();
     let mut left = BTreeMap::from([(key(file), (file.replace('\\', "/"), next))]);
-    for (path, input) in later {
+    for (named, input) in later {
+        let path = named.as_str();
         let held = left.get(&key(path)).map(|(_, text)| text.clone());
-        let before = held.or_else(|| fs::read_to_string(path).ok().map(|text| text.replace('\r', ""))).unwrap_or_default();
+        let before = held.or_else(|| named.read_text().ok().map(|text| text.replace('\r', ""))).unwrap_or_default();
         let old = input.get("old_string").and_then(Value::as_str).map(|old| old.replace('\r', "")).filter(|old| !old.is_empty());
         let every = input.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
         let lands = every || old.is_none_or(|old| before.matches(&old).count() == 1);
@@ -151,8 +159,9 @@ fn left_by(file: &str, next: String, later: &[(String, Map<String, Value>)]) -> 
 }
 
 /// The refusal of a call that takes an item away from under its uses, once the `later` edits of its message are in too.
-pub(crate) fn refusal(file: &str, input: &Map<String, Value>, later: impl FnOnce() -> Vec<(String, Map<String, Value>)>, check_id: &str) -> Option<String> {
-    let before = fs::read_to_string(file).ok()?.replace('\r', "");
+pub(crate) fn refusal(file: &LocalPath, input: &Map<String, Value>, later: impl FnOnce() -> Vec<(LocalPath, Map<String, Value>)>, check_id: &str) -> Option<String> {
+    let before = file.read_text().ok()?.replace('\r', "");
+    let file = file.as_str();
     let next = after(&before, input)?;
     let mut gone: Vec<Item> = declared(&before).into_iter().filter(|item| !provides(&next, &item.name)).collect();
     if gone.is_empty() {
@@ -164,10 +173,17 @@ pub(crate) fn refusal(file: &str, input: &Map<String, Value>, later: impl FnOnce
     let (file, next) = left.remove(&file.replace('\\', "/").to_lowercase())?;
     gone.retain(|item| !provides(&next, &item.name));
     let mut others = Vec::new();
-    SOURCE_PLACES.iter().for_each(|place| sources(&Path::new(&root).join(place), &mut others));
-    others.retain(|other| !other.eq_ignore_ascii_case(&file) && !left.contains_key(&other.to_lowercase()));
+    for place in SOURCE_PLACES.iter().filter_map(|place| LocalPath::of(place, &root)) {
+        let is_dir = place.is_dir();
+        sources(place, is_dir, &mut others);
+    }
     let below = format!("{}/", root.to_lowercase());
-    let mut others: Vec<(String, String)> = others.into_iter().filter_map(|path| fs::read_to_string(&path).ok().map(|text| (path, text))).collect();
+    let mut others: Vec<(String, String)> = others
+        .into_iter()
+        .map(|source| (jspath::slashed(source.as_str()), source))
+        .filter(|(path, _)| !path.eq_ignore_ascii_case(&file) && !left.contains_key(&path.to_lowercase()))
+        .filter_map(|(path, source)| Some((path, source.read_text().ok()?)))
+        .collect();
     others.extend(left.into_iter().filter(|(key, _)| key.starts_with(&below) && key.ends_with(".rs")).map(|(_, one)| one));
     others.sort();
     let relative = |path: &str| path.get(root.len() + 1..).unwrap_or(path).to_string();

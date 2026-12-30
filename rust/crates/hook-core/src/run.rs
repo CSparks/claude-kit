@@ -20,6 +20,7 @@ use crate::bounded::{Bounded, Unanswered};
 use crate::budget::Budget;
 use crate::call::Call;
 use crate::check::{script_of, unsettled, Check, Verdict};
+use crate::far_path;
 use crate::heartbeat;
 use crate::lanes::{self, ms_since, Ended, Lane, Lead};
 use crate::merge::{self, merge, Row};
@@ -191,6 +192,9 @@ impl Runner {
         if in_excluded_tree(call) {
             return Ok(Answered::default());
         }
+        if let Some(path) = far_path::far_path(call) {
+            return Ok(if part == Part::After { Answered::default() } else { refused_unread(path, call) });
+        }
         let mut call = call.clone();
         call.env = call.env.for_event();
         // A git ended with the session holds no index lock.
@@ -299,6 +303,19 @@ impl Runner {
         failures.push(failed);
         (outcome, failures)
     }
+}
+
+/// The answer for a path no check opens: a refusal before the tool runs, nothing after it.
+fn refused_unread(path: &str, call: &Call) -> Answered {
+    if call.event() != Event::PreToolUse {
+        return Answered::default();
+    }
+    let outcome = Outcome { status: REFUSED, stderr: far_path::refusal(path), ..Outcome::default() };
+    let run = Run { hook: far_path::CHECK_ID, ms: 0.0, starts: 0, budget: Budget::ORDINARY, did: Did::Refused };
+    let mut ran = [Ran { row: Row { hook: far_path::CHECK_ID.to_string(), rider: false, outcome }, run, failures: Vec::new() }];
+    record_refusals(&mut ran, call);
+    let [ran] = ran;
+    Answered { outcome: merge(call.event(), &[ran.row], call.payload.tool_input()), runs: vec![ran.run], ..Answered::default() }
 }
 
 /// Said when a check judged by items the database had not read anew, at most once an hour in a session.

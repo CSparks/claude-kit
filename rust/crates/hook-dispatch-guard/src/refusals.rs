@@ -1,7 +1,5 @@
 //! Every refusal of a dispatch, in the order the JavaScript lists them.
 
-use std::path::Path;
-
 use hook_dispatch_rules::capability_stale::{stale_block, STALE_TABLE_CHECK};
 use hook_dispatch_rules::dispatch_difficulty::{difficulty_check, DIFFICULTY_CHECK};
 use hook_dispatch_rules::gate_protocol::COLD_BUILD_CHECK;
@@ -14,6 +12,7 @@ use hook_dispatch_rules::{
 use hook_session_rules::prior_work::{prior_work, prior_work_lines, Query};
 use kit_base::identity::resolve_user;
 use kit_base::jspath::{self, Style};
+use kit_base::local_files;
 use kit_broker::red_run::ticket_notes;
 use kit_broker::slots::collapse_repeats::{collapse_repeats, MIN_RUN};
 use kit_store::dispatch::agent_context::HandoffSources;
@@ -104,13 +103,15 @@ fn named_paths(prompt: &str) -> Vec<String> {
 
 /// Does the brief name a checkout that is a git worktree? Its `.git` is a file pointing into `.git/worktrees/`; a
 /// submodule's points into `.git/modules/`.
-fn names_worktree(prompt: &str) -> bool {
-    for named in named_paths(prompt) {
+fn names_worktree(facts: &Facts) -> bool {
+    for named in named_paths(facts.prompt) {
         let marker = jspath::join(Style::native(), &[&named, ".git"]);
-        if !Path::new(&marker).is_file() {
+        // A path in the prompt may be rooted at `/` alone.
+        let marker = jspath::resolve(Style::native(), &facts.call.cwd, &[&marker]);
+        if !local_files::is_file(&marker) {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&marker) else { return false };
+        let Ok(bytes) = local_files::read(&marker) else { return true };
         if pattern!(r"(?i)gitdir:.*[\\/]worktrees[\\/]").is_match(&String::from_utf8_lossy(&bytes)) {
             return true;
         }
@@ -119,7 +120,7 @@ fn names_worktree(prompt: &str) -> bool {
 }
 
 fn cold_worktree_block(facts: &Facts) -> Option<String> {
-    if !facts.isolated() && !names_worktree(facts.prompt) {
+    if !facts.isolated() && !names_worktree(facts) {
         return None;
     }
     if MAINTAINER_WORKTREE.is_in(facts.prompt) || facts.excluded(COLD_BUILD_CHECK) {

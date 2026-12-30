@@ -36,7 +36,7 @@ fn is_limit_notice(line: &str) -> bool {
 pub fn transcript_verdict(row: &Value, now_ms: i64, dirs: &ClaudeDirs) -> Option<Verdict> {
     let mut freshest: Option<(f64, String)> = None;
     for path in transcript_paths(row, dirs) {
-        let at = stat_cache::mtime_ms(&std::fs::metadata(&path).ok()?);
+        let at = stat_cache::mtime_ms(&kit_base::local_files::metadata(&path).ok()?);
         if freshest.as_ref().is_none_or(|(best, _)| at > *best) {
             freshest = Some((at, path));
         }

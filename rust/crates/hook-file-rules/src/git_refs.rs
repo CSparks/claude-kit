@@ -1,12 +1,10 @@
 //! Refs and linked work trees read from a repo's files, so a hook that asks about a name starts no git.
 
 use std::collections::hash_map::DefaultHasher;
-use std::fs;
 use std::hash::{Hash, Hasher};
-use std::path::Path;
 
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, Env};
+use kit_base::{jstext, local_files, Env};
 
 /// The git folders of the work tree `root`.
 pub struct GitDirs {
@@ -17,29 +15,30 @@ pub struct GitDirs {
 }
 
 fn read(path: &str) -> String {
-    fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
+    local_files::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default()
 }
 
 fn join(parts: &[&str]) -> String {
     jspath::join(Style::native(), parts)
 }
 
-fn hash_files(folder: &Path, into: &mut DefaultHasher) {
-    let mut entries: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+fn hash_files(folder: &str, into: &mut DefaultHasher) {
+    let mut entries: Vec<_> = local_files::entries(folder).into_iter().flatten().filter_map(|entry| entry.path().to_str().map(str::to_string)).collect();
     entries.sort();
     for path in entries {
         path.hash(into);
-        if path.is_dir() {
+        if local_files::is_dir(&path) {
             hash_files(&path, into);
         } else {
-            fs::read(&path).unwrap_or_default().hash(into);
+            local_files::read(&path).unwrap_or_default().hash(into);
         }
     }
 }
 
+/// None for a folder that is no work tree, and for one whose `.git` file points off the local drives.
 pub fn git_dirs(root: &str) -> Option<GitDirs> {
     let marker = join(&[root, ".git"]);
-    let own = if fs::metadata(&marker).ok()?.is_dir() {
+    let own = if local_files::metadata(&marker).ok()?.is_dir() {
         marker
     } else {
         let target = read(&marker).lines().find_map(|line| line.strip_prefix("gitdir:").map(|t| jstext::trim(t).to_string()))?;
@@ -47,7 +46,7 @@ pub fn git_dirs(root: &str) -> Option<GitDirs> {
     };
     let shared = jstext::trim(&read(&join(&[&own, "commondir"]))).to_string();
     let common = if shared.is_empty() { own.clone() } else { jspath::resolve(Style::native(), &own, &[&shared]) };
-    Some(GitDirs { own, common })
+    (local_files::stays_local(&own) && local_files::stays_local(&common)).then_some(GitDirs { own, common })
 }
 
 impl GitDirs {
@@ -64,7 +63,7 @@ impl GitDirs {
         if name.split('/').any(|part| part.is_empty() || part == "..") {
             return false;
         }
-        Path::new(&join(&[&self.common, name])).is_file() || self.packed().lines().any(|line| line.split_once(' ').is_some_and(|(_, found)| found == name))
+        local_files::is_file(&join(&[&self.common, name])) || self.packed().lines().any(|line| line.split_once(' ').is_some_and(|(_, found)| found == name))
     }
 
     /// The ref a symbolic ref such as `refs/remotes/origin/HEAD` points at, "" when there is none.
@@ -75,8 +74,8 @@ impl GitDirs {
     /// Some remote has a branch of this name.
     pub fn remote_has(&self, branch: &str) -> bool {
         let remotes = join(&[&self.common, "refs", "remotes"]);
-        let loose = fs::read_dir(&remotes)
-            .map(|entries| entries.flatten().any(|e| self.has_ref(&format!("refs/remotes/{}/{branch}", e.file_name().to_string_lossy()))))
+        let loose = local_files::entries(&remotes)
+            .map(|mut entries| entries.any(|e| self.has_ref(&format!("refs/remotes/{}/{branch}", e.file_name().to_string_lossy()))))
             .unwrap_or(false);
         loose
             || self.packed().lines().any(|line| {
@@ -106,7 +105,7 @@ impl GitDirs {
         let mut all = DefaultHasher::new();
         read(&join(&[&self.own, "HEAD"])).hash(&mut all);
         for folder in ["refs/heads", "refs/remotes"] {
-            hash_files(Path::new(&join(&[&self.common, folder])), &mut all);
+            hash_files(&join(&[&self.common, folder]), &mut all);
         }
         for file in ["packed-refs", "config"] {
             read(&join(&[&self.common, file])).hash(&mut all);
@@ -116,7 +115,7 @@ impl GitDirs {
 
     /// True where the refs are not files (`reftable`), so only git can answer.
     pub fn refs_need_git(&self) -> bool {
-        Path::new(&join(&[&self.common, "reftable"])).is_dir()
+        local_files::is_dir(&join(&[&self.common, "reftable"]))
     }
 }
 

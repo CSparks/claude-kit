@@ -11,7 +11,7 @@ pub use hold::HOLD;
 
 use hook_core::{Answer, Budget, Call, Check, Event, Verdict};
 use kit_base::jspath::{self, Style};
-use kit_base::local_path::is_local;
+use kit_base::local_files;
 use kit_base::msys_path::msys_to_native;
 use kit_base::paths::{adopted, git_root_of_file};
 use kit_base::repo_fs::head_commit;
@@ -48,7 +48,7 @@ fn redirected_elsewhere(call: &Call, changes: &Changes) -> Vec<(String, String)>
     let landed = |target: String| {
         let native = msys_to_native(&target, call.env.is_windows(), &call.env.temp_dir());
         let file = jspath::resolve(style, call.work_dir(), &[&native]);
-        if !is_local(&file, style) || mtime_ms(&std::fs::metadata(&file).ok()?) < changes.start_ms as f64 {
+        if mtime_ms(&local_files::metadata(&file).ok()?) < changes.start_ms as f64 {
             return None;
         }
         let root = git_root_of_file(&file, &call.env);

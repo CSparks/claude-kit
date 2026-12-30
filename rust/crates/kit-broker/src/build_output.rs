@@ -5,12 +5,11 @@
 //! counts that.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::exec::git_try;
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, Env};
+use kit_base::{jstext, local_files, Env};
 use regex::Regex;
 use serde_json::Value;
 
@@ -53,21 +52,7 @@ fn resolved(base: &str, path: &str) -> String {
 
 /// The path with its nearest existing ancestor in its real spelling.
 fn real_path(abs: &str) -> String {
-    let style = Style::native();
-    let mut tail: Vec<String> = Vec::new();
-    let mut head = abs.to_string();
-    while !Path::new(&head).exists() && jspath::dirname(style, &head) != head {
-        tail.insert(0, jspath::basename(style, &head).to_string());
-        head = jspath::dirname(style, &head);
-    }
-    match jspath::realpath(&head) {
-        Some(real) => {
-            let mut parts = vec![real.as_str()];
-            parts.extend(tail.iter().map(String::as_str));
-            jspath::join(style, &parts)
-        }
-        None => abs.to_string(),
-    }
+    jspath::nearest_real(abs)
 }
 
 /// `child` relative to `parent` when it is `parent` or lies under it, whichever way each is spelled.
@@ -127,7 +112,7 @@ impl<'a> BuildOutputJudge<'a> {
     fn vouched(&self, dir_rel: &str, name: &str) -> Option<String> {
         let path = self.marker_path(dir_rel, name);
         let rel = jspath::join(Style::native(), &[dir_rel, name]).replace('\\', "/");
-        (Path::new(&path).exists() && (self.options.marker_stands)(&rel)).then_some(path)
+        (local_files::exists(&path) &&(self.options.marker_stands)(&rel)).then_some(path)
     }
 
     fn standing(&self, dir_rel: &str, name: &str) -> bool {

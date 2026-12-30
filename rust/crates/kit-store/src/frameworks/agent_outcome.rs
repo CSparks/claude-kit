@@ -1,10 +1,9 @@
 //! What a delegation cost (hooks/agent-outcome.mjs): the outcome fields of a roster row. An outcome holds only the
 //! fields its source carries, in the JavaScript's key order. Nothing here fails.
 
-use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
-use kit_base::{jsjson, jstext};
+use kit_base::{jsjson, jstext, local_files};
 use serde_json::{Map, Value};
 
 use crate::js::date_parse;
@@ -61,8 +60,8 @@ pub fn usage_total(usage: &Value) -> f64 {
 
 /// The outcome of a subagent from its transcript JSONL; empty when unreadable or too large.
 pub fn outcome_from_transcript(path: &str) -> Map<String, Value> {
-    let small = !path.is_empty() && std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX_TRANSCRIPT_BYTES);
-    let Some(bytes) = small.then(|| std::fs::read(path).ok()).flatten() else { return Map::new() };
+    let small = local_files::metadata(path).is_ok_and(|m| m.len() <= MAX_TRANSCRIPT_BYTES);
+    let Some(bytes) = small.then(|| local_files::read(path).ok()).flatten() else { return Map::new() };
     // The last usage is that of the last message first seen: a repeated id keeps its place.
     let mut turns: Vec<(String, Value)> = Vec::new();
     let mut turn_at = std::collections::HashMap::new();
@@ -115,7 +114,7 @@ pub fn outcome_from_transcript(path: &str) -> Map<String, Value> {
 }
 
 fn tail(path: &str) -> Option<Vec<u8>> {
-    let mut file = File::open(path).ok()?;
+    let mut file = local_files::open(path).ok()?;
     let size = file.metadata().ok()?.len();
     let length = size.min(TAIL_BYTES);
     file.seek(SeekFrom::Start(size - length)).ok()?;

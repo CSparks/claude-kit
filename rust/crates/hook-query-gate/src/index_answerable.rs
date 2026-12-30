@@ -1,7 +1,6 @@
 //! Which grep and rg calls the code index answers exactly, and the `q code` command that does
 //! (hooks/lib/index-answerable.mjs).
 
-use std::path::Path;
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, is_absolute, Style};
@@ -56,17 +55,7 @@ pub fn path_arg(path: &str) -> String {
 
 /// The real path of the nearest existing ancestor plus the remainder.
 fn canon(path: &str, cwd: &str) -> String {
-    let style = Style::native();
-    let mut rest: Vec<String> = Vec::new();
-    let mut at = jspath::resolve(style, cwd, &[path]);
-    while !Path::new(&at).exists() && jspath::dirname(style, &at) != at {
-        rest.insert(0, jspath::basename(style, &at).to_string());
-        at = jspath::dirname(style, &at);
-    }
-    let real = jspath::realpath(&at).unwrap_or(at);
-    let mut parts = vec![real.as_str()];
-    parts.extend(rest.iter().map(String::as_str));
-    jspath::join(style, &parts)
+    jspath::nearest_real(&jspath::resolve(Style::native(), cwd, &[path]))
 }
 
 fn lang_of(path: &str) -> Option<&'static str> {

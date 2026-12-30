@@ -8,7 +8,7 @@ use kit_base::git_index::tracked_paths;
 use kit_base::jspath::{self, Style};
 use kit_base::paths::{git_root, superproject_of};
 use kit_base::repo_fs::{head_commit, index_file};
-use kit_base::Env;
+use kit_base::{local_files, Env};
 use serde_json::{json, Value};
 
 use super::hand_writes::{clear_hand_write, safe_name};
@@ -57,7 +57,7 @@ pub fn repo_relative(file: &str, env: &Env) -> String {
     let style = Style::native();
     let mut dir = jspath::dirname(style, file);
     let mut unborn = vec![jspath::basename(style, file).to_string()];
-    while !Path::new(&dir).exists() {
+    while !local_files::exists(&dir) {
         let up = jspath::dirname(style, &dir);
         if up == dir {
             break;

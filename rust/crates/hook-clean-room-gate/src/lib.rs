@@ -40,8 +40,7 @@ fn breach(call: &Call) -> Option<String> {
             if closed.holds(&path) {
                 Some(format!("Grep of {path}, which closed_paths lists"))
             } else {
-                std::path::Path::new(&path)
-                    .is_dir()
+                kit_base::local_files::is_dir(&path)
                     .then(|| "Grep of a directory: search with `q code <text> --clean-room --path <dir>`".to_string())
             }
         }

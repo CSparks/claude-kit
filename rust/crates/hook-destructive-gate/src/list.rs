@@ -1,10 +1,9 @@
 //! The list: every command this gate refuses, and no other. An entry belongs only if neither git nor a later check can
 //! undo the loss.
 
-use std::path::Path;
-
 use kit_base::jspath::Style;
-use kit_base::local_path::is_local;
+use kit_base::local_files::is_dir;
+use kit_base::local_path::{is_local, leads_away};
 use kit_base::Env;
 use kit_shell::git_subcommand::{git_command, GitCommand};
 
@@ -98,7 +97,7 @@ pub fn listed(command: &str, tool: &str, cwd: &str, env: &Env) -> Vec<Found> {
     if found.is_empty() {
         return found;
     }
-    found_in(commands(command, tool, cwd, env, &|dir| !is_local(dir, Style::native()) || Path::new(dir).is_dir()), env)
+    found_in(commands(command, tool, cwd, env, &|dir| !is_local(dir, Style::native()) || leads_away(dir) || is_dir(dir)), env)
 }
 
 fn found_in(commands: Vec<Command>, env: &Env) -> Vec<Found> {

@@ -11,7 +11,7 @@ use std::fs;
 use std::path::Path;
 
 use kit_base::jspath::{join, resolve, Style};
-use kit_base::{jstext, Env};
+use kit_base::{jstext, local_files, Env};
 use kit_broker::slots::build_slot_dir::slot_dir;
 use kit_broker::slots::cargo_scope_dirs::in_scope;
 use kit_store::checkout_holder::Holders;
@@ -256,7 +256,7 @@ pub fn package_crates(output: &str, scope: &[String], cwd: &str) -> Vec<String> 
     let mut found: Vec<String> = Vec::new();
     for entry in scope.iter().filter(|s| !s.starts_with('!')) {
         let manifest = if entry.to_lowercase().ends_with("cargo.toml") { entry.clone() } else { join(style, &[entry, "Cargo.toml"]) };
-        let Ok(bytes) = fs::read(&manifest) else { continue };
+        let Ok(bytes) = local_files::read(&resolve(style, cwd, &[&manifest])) else { continue };
         let text = String::from_utf8_lossy(&bytes);
         let name = lazy!(r#"(?m)^{S}*name{S}*={S}*"([^"]+)""#).captures(&text);
         if name.is_some_and(|n| names.iter().any(|x| *x == n[1])) {

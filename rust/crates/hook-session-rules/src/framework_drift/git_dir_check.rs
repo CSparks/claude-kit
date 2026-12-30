@@ -1,11 +1,11 @@
 //! The git directory, common directory and work tree git will use for a checkout, read the way git reads them and
 //! refused on any doubt (framework-drift/git-dir-check.mjs).
 
-use std::fs;
-use std::path::Path;
+use std::io::ErrorKind;
 
 use kit_base::jspath::{self, Style};
-use kit_base::jstext;
+use kit_base::local_path::LocalPath;
+use kit_base::{jstext, local_files};
 
 const GITDIR_PREFIX: &str = "gitdir: ";
 
@@ -35,14 +35,14 @@ pub fn read_git_pointer(text: &str, prefix: &str) -> Option<String> {
 /// A `.git` pointer file is followed only to a target inside `bound`.
 fn git_dir_of(path: &str, bound: &str) -> Option<String> {
     let dot_git = join(&[path, ".git"]);
-    let kind = fs::symlink_metadata(&dot_git).ok()?;
+    let kind = LocalPath::full(&dot_git)?.symlink_metadata().ok()?;
     if kind.file_type().is_symlink() {
         return None;
     }
-    if Path::new(&dot_git).is_dir() {
+    if local_files::is_dir(&dot_git) {
         return Some(real(&dot_git));
     }
-    let text = String::from_utf8_lossy(&fs::read(&dot_git).ok()?).into_owned();
+    let text = String::from_utf8_lossy(&local_files::read(&dot_git).ok()?).into_owned();
     let target = read_git_pointer(&text, GITDIR_PREFIX)?;
     let style = Style::native();
     let git_dir = real(&if jspath::is_absolute(style, &target) { target } else { jspath::resolve(style, path, &[&target]) });
@@ -52,10 +52,11 @@ fn git_dir_of(path: &str, bound: &str) -> Option<String> {
 
 fn common_dir_of(git_dir: &str) -> Option<String> {
     let file = join(&[git_dir, "commondir"]);
-    if !Path::new(&file).exists() {
-        return Some(git_dir.to_string());
-    }
-    let target = read_git_pointer(&String::from_utf8_lossy(&fs::read(&file).ok()?), "")?;
+    let bytes = match local_files::read(&file) {
+        Err(why) if why.kind() == ErrorKind::NotFound => return Some(git_dir.to_string()),
+        read => read.ok()?,
+    };
+    let target = read_git_pointer(&String::from_utf8_lossy(&bytes), "")?;
     Some(real(&jspath::resolve(Style::native(), git_dir, &[&target])))
 }
 
@@ -69,8 +70,8 @@ pub fn git_paths(path: &str) -> Option<GitPaths> {
 pub fn git_paths_within(path: &str, bound: &str) -> Option<GitPaths> {
     let git_dir = git_dir_of(path, bound)?;
     let common_dir = common_dir_of(&git_dir)?;
-    let whole = Path::new(&join(&[&git_dir, "HEAD"])).is_file()
-        && Path::new(&join(&[&common_dir, "objects"])).is_dir()
-        && Path::new(&join(&[&common_dir, "refs"])).is_dir();
+    let whole = local_files::is_file(&join(&[&git_dir, "HEAD"]))
+        && local_files::is_dir(&join(&[&common_dir, "objects"]))
+        && local_files::is_dir(&join(&[&common_dir, "refs"]));
     whole.then(|| GitPaths { git_dir, common_dir, work_tree: real(path) })
 }

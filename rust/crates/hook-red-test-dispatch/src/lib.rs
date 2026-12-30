@@ -23,7 +23,7 @@ static CAPTURE_SEGMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:c
 pub struct RedTestDispatch;
 
 fn is_capture(command: &str) -> bool {
-    command.split([';', '&', '|']).any(|segment| CAPTURE_SEGMENT.is_match(segment))
+    command.split([';', '&', '|', '\n']).any(|segment| CAPTURE_SEGMENT.is_match(segment))
 }
 
 fn message(report: &RedReport, source: &str) -> String {

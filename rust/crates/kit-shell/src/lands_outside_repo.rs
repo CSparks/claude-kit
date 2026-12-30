@@ -1,6 +1,7 @@
 //! Whether a copy or move destination provably lands outside a repo.
 
-use kit_base::jspath::{basename, dirname, join, realpath, resolve, Style};
+use kit_base::jspath::{nearest_real, resolve, Style};
+use kit_base::local_path::leads_away;
 use kit_base::Env;
 
 use crate::shell_cwd::is_directory;
@@ -9,22 +10,7 @@ use crate::shell_segments::to_path;
 /// The path with the realpath of its nearest existing ancestor, junctions and symlinks resolved; `path` is resolved
 /// against `cwd`.
 pub fn real_path(cwd: &str, path: &str) -> String {
-    let style = Style::native();
-    let full = resolve(style, cwd, &[path]);
-    let mut head = full.clone();
-    let mut tail: Vec<String> = Vec::new();
-    while !std::path::Path::new(&head).exists() {
-        let up = dirname(style, &head);
-        if up == head {
-            return full;
-        }
-        tail.push(basename(style, &head).to_string());
-        head = up;
-    }
-    let real = realpath(&head).unwrap_or(head);
-    let mut parts = vec![real.as_str()];
-    parts.extend(tail.iter().rev().map(String::as_str));
-    join(style, &parts)
+    nearest_real(&resolve(Style::native(), cwd, &[path]))
 }
 
 /// True when the resolved `path` is neither `root` nor under it; Windows compares without case.
@@ -43,5 +29,6 @@ pub fn lands_outside_repo(destination: &str, root: &str, cwd: &str, env: &Env) -
         return false;
     }
     let absolute = resolve(Style::native(), cwd, &[&to_path(destination, env)]);
-    !is_directory(&absolute) && outside(&real_path(cwd, root), &real_path(cwd, &absolute))
+    // Where a link leads to another machine cannot be told, so it proves nothing.
+    !is_directory(&absolute) && !leads_away(&absolute) && outside(&real_path(cwd, root), &real_path(cwd, &absolute))
 }

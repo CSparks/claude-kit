@@ -2,7 +2,7 @@
 //! Claude home, and a non-empty `outputFile`. A `row` is one roster row.
 
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::panic::resume_unwind;
 use std::sync::{Arc, OnceLock};
@@ -10,7 +10,7 @@ use std::thread;
 
 use kit_base::jspath::{self, Style};
 use kit_base::local_path::is_local;
-use kit_base::{jstext, stat_cache, Env};
+use kit_base::{jstext, local_files, stat_cache, Env};
 use serde_json::{Map, Value};
 
 use crate::folder_names::names_in;
@@ -167,7 +167,7 @@ fn subagent_files(id: &str, dirs: &ClaudeDirs) -> Vec<String> {
 }
 
 fn mtime(path: &str) -> Option<f64> {
-    fs::metadata(path).ok().map(|m| stat_cache::mtime_ms(&m))
+    local_files::metadata(path).ok().map(|m| stat_cache::mtime_ms(&m))
 }
 
 /// Is the agent's transcript in that session's own subagent folder, where a message resumes it from.
@@ -190,7 +190,7 @@ pub fn has_session(session_id: &str, dirs: &ClaudeDirs) -> bool {
 /// Every written transcript of the agent.
 pub fn transcript_paths(row: &Value, dirs: &ClaudeDirs) -> Vec<String> {
     let mut paths = agent_id(row).map_or_else(Vec::new, |id| subagent_files(id, dirs));
-    if let Some(output) = checked_output(text(row, "outputFile"), dirs).filter(|out| fs::metadata(out).is_ok_and(|m| m.len() > 0)) {
+    if let Some(output) = checked_output(text(row, "outputFile"), dirs).filter(|out| local_files::metadata(out).is_ok_and(|m| m.len() > 0)) {
         paths.push(output.to_string());
     }
     paths
@@ -207,7 +207,7 @@ pub fn is_live(row: &Value, now_ms: i64, dirs: &ClaudeDirs) -> bool {
 
 /// The text of the file's last `most` bytes.
 pub fn tail_text(path: &str, most: u64) -> std::io::Result<String> {
-    let mut file = File::open(path)?;
+    let mut file = local_files::open(path)?;
     let size = file.metadata()?.len();
     let length = size.min(most);
     file.seek(SeekFrom::Start(size - length))?;

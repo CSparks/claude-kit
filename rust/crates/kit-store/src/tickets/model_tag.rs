@@ -6,7 +6,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::LazyLock;
 
 use kit_base::jspath::{self, Style};
-use kit_base::{jstext, paths, Env};
+use kit_base::{jstext, local_files, paths, Env};
 use regex::Regex;
 use serde_json::Value;
 
@@ -247,7 +247,7 @@ impl Definitions<'_> {
 /// The model of the latest assistant turn of a transcript, "" when indeterminate.
 pub fn latest_assistant_model(transcript: &str) -> String {
     let tail = || -> std::io::Result<Vec<u8>> {
-        let mut file = fs::File::open(transcript)?;
+        let mut file = local_files::open(transcript)?;
         let size = file.metadata()?.len();
         file.seek(SeekFrom::Start(size.saturating_sub(TRANSCRIPT_TAIL_BYTES)))?;
         let mut bytes = Vec::new();
