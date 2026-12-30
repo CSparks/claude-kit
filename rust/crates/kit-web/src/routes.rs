@@ -1,5 +1,7 @@
 //! Which part answers which address.
 
+use std::sync::atomic::Ordering;
+
 use kit_store::cache::select::select;
 use serde_json::json;
 
@@ -9,10 +11,25 @@ use crate::request::Request;
 use crate::{detail, files, mentions, questions, tickets, waiting, writes, Web};
 
 const SERVICE: &str = "claude-kit-web";
+/// Written with the first whole read of the stores.
+const FILLED: &str = "SELECT value FROM meta WHERE key = 'hydrated_at'";
+/// The addresses whose answers come from the database.
+const FROM_DATABASE: [&str; 3] = ["mentions", "projects", "waiting"];
 
 fn health(web: &Web) -> Reply {
-    let is_level = select(&web.env(), "SELECT 1 AS one", &[]).is_ok();
-    Reply::data(json!({ "status": "ok", "cacheFresh": is_level }), json!({}))
+    Reply::data(json!({ "status": "ok", "cacheFresh": filled(web).is_ok() }), json!({}))
+}
+
+/// Refuses until the database has read the stores once: before that it answers every question with nothing.
+fn filled(web: &Web) -> Result<(), Fault> {
+    if web.is_filled.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    if select(&web.env(), FILLED, &[]).map_err(Fault::unread)?.is_empty() {
+        return Err(Fault::unread("it has not read the stores yet"));
+    }
+    web.is_filled.store(true, Ordering::Relaxed);
+    Ok(())
 }
 
 /// Who this server is: what a check needs to know that the one it expects answers.
@@ -26,7 +43,7 @@ fn project(web: &Web, asked: &Request, key: &str, rest: &[&str]) -> Option<Resul
     let of = |act: &dyn Fn(&Project) -> Result<Reply, Fault>| Some(Project::of(&web.env(), key).and_then(|project| act(&project)));
     match (asked.method.as_str(), rest) {
         ("GET" | "HEAD", ["tickets"]) => of(&|project| tickets::list(&web.env(), project, asked)),
-        ("GET" | "HEAD", ["tickets", id]) => of(&|project| detail::ticket(&web.env(), project, id, asked.asked("agent"))),
+        ("GET" | "HEAD", ["tickets", id]) => of(&|project| detail::ticket(web, project, id, asked.asked("agent"))),
         ("GET" | "HEAD", [store @ ("questions" | "decisions" | "inbox" | "notes")]) => of(&|project| tickets::others(&web.env(), project, store)),
         ("PATCH", []) => of(&|project| writes::rename(web, project, asked)),
         ("POST", ["tickets"]) => of(&|project| writes::new_ticket(web, project, asked)),
@@ -41,6 +58,11 @@ fn project(web: &Web, asked: &Request, key: &str, rest: &[&str]) -> Option<Resul
 }
 
 fn api(web: &Web, asked: &Request, parts: &[&str]) -> Option<Result<Reply, Fault>> {
+    if parts.first().is_some_and(|part| FROM_DATABASE.contains(part)) {
+        if let Err(fault) = filled(web) {
+            return Some(Err(fault));
+        }
+    }
     match (asked.method.as_str(), parts) {
         ("GET" | "HEAD", ["resident"]) => Some(Ok(resident(web))),
         ("GET" | "HEAD", ["me"]) => Some(Ok(Reply::data(json!({ "alias": web.viewer() }), json!({})))),

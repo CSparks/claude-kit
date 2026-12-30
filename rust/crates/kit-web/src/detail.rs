@@ -1,5 +1,9 @@
 //! One ticket whole: its fields, its sections, its history and its comments.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
 use kit_base::jstext::trim;
 use kit_base::Env;
 use kit_store::comments::{acknowledged, parse_comments};
@@ -13,11 +17,13 @@ use crate::projects::Project;
 use crate::reply::{Fault, Reply};
 use crate::tickets::{body, or_null, rows, text};
 use crate::title::shown;
+use crate::Web;
 
 const TICKET: &str = "SELECT id, scope, type, status, priority, title, parent, milestone, archived, fts_rowid FROM items WHERE id = ?1 AND scope = ?2";
 const HISTORY: &str = "SELECT ts, event, detail FROM history WHERE item_id = ?1 ORDER BY ts";
 const LINKS: &str = "SELECT rel, to_id AS \"to\" FROM links WHERE from_id = ?1";
 const AGENT: &str = "claude";
+const REMOTE_TIME: Duration = Duration::from_secs(10 * 60);
 
 /// Who a session acts as when nobody is named.
 pub fn acting_agent(env: &Env) -> String {
@@ -44,7 +50,24 @@ fn comments(id: &str, body: &str, root: Option<&str>, agent: &str) -> Vec<Value>
     parse_comments(body).into_iter().map(shape).collect()
 }
 
-pub fn ticket(env: &Env, project: &Project, id: &str, agent: Option<&str>) -> Result<Reply, Fault> {
+/// The web address of each repository. Asking for one starts git, so an answer is held for a while.
+#[derive(Default)]
+pub struct Remotes(Mutex<HashMap<String, (Instant, Option<String>)>>);
+
+impl Remotes {
+    fn of(&self, root: &str, env: &Env) -> Option<String> {
+        let held = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, address)) = held().get(root).filter(|(since, _)| since.elapsed() < REMOTE_TIME) {
+            return address.clone();
+        }
+        let address = remote_web_url(root, env);
+        held().insert(root.to_string(), (Instant::now(), address.clone()));
+        address
+    }
+}
+
+pub fn ticket(web: &Web, project: &Project, id: &str, agent: Option<&str>) -> Result<Reply, Fault> {
+    let env = &web.env();
     let missing = || Fault::missing(format!("unknown ticket '{id}' in project '{}'", project.key));
     let row = rows(env, TICKET, &[id, &project.key])?.into_iter().next().ok_or_else(missing)?;
     let body = body(env, &row)?;
@@ -56,7 +79,7 @@ pub fn ticket(env: &Env, project: &Project, id: &str, agent: Option<&str>) -> Re
         "id": row["id"], "scope": row["scope"], "type": row["type"], "status": row["status"], "priority": row["priority"],
         "title": shown(text(&row, "title"), &body), "milestone": or_null(&row, "milestone"), "parent": or_null(&row, "parent"),
         "archived": row["archived"].as_i64().is_some_and(|archived| archived != 0),
-        "remoteUrl": project.root.as_deref().and_then(|root| remote_web_url(root, env)),
+        "remoteUrl": project.root.as_deref().and_then(|root| web.remotes.of(root, env)),
         "links": all(LINKS)?, "description": section(&body, "Description"), "acceptanceCriteria": criteria, "notes": section(&body, "Notes"),
         "history": all(HISTORY)?, "comments": comments(id, &body, project.root.as_deref(), &agent),
     });

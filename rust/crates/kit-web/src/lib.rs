@@ -50,7 +50,10 @@ pub struct Web {
     leaving: AtomicBool,
     open: Arc<AtomicUsize>,
     last_asked: Mutex<Instant>,
+    /// The database has read the stores at least once.
+    is_filled: AtomicBool,
     questions: questions::Held,
+    remotes: detail::Remotes,
     commits: Arc<commit::Commits>,
 }
 
@@ -62,7 +65,9 @@ impl Web {
             leaving: AtomicBool::new(false),
             open: Arc::default(),
             last_asked: Mutex::new(Instant::now()),
+            is_filled: AtomicBool::new(false),
             questions: questions::Held::default(),
+            remotes: detail::Remotes::default(),
             commits: commit::Commits::new(&settings.env),
             settings,
         });

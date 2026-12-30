@@ -150,13 +150,14 @@ fn both_servers_answer_the_same_and_write_the_same() {
             differing.push(format!("{} {} {}\n  old {} {}\n  new {} {}", request.0, request.1, request.2, said.0, said.1, says.0, says.1));
         }
     }
+    // The remark above a project's name says what is so now.
+    let remark = Regex::new(r"(?m)^# (Human tab title|The project's name in).*\n").unwrap();
+    let bare = |text: String| remark.replace(&text, "").into_owned();
     for folder in ["repos", "data", "home/claude-kit-asked"] {
         let (was, is) = (files(&left.base.join(folder)), files(&right.base.join(folder)));
         let names = |files: &[(String, String)]| files.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&was), names(&is));
         for ((name, was), (_, is)) in was.iter().zip(&is) {
-            // The remark above a project's name says what is so now.
-            let bare = |text: String| Regex::new(r"(?m)^# (Human tab title|The project's name in).*\n").unwrap().replace(&text, "").into_owned();
             let (was, is) = (bare(plain(&left, was)), bare(plain(&right, is)));
             if was != is {
                 differing.push(format!("file {name}\n--- old\n{was}\n--- new\n{is}"));

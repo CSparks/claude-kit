@@ -1,14 +1,11 @@
 //! Comments on an item and the receipts of those who read them (scripts/comments.mjs). A comment is a History line; one too
 //! long for a line has its text under Notes. Its number never changes.
 
-use std::sync::LazyLock;
-
 use kit_base::jspath::{self, Style};
-use kit_base::jstext::trim;
-use kit_store::js::{iso_string, DOT};
+use kit_store::comments::parse_comments;
+use kit_store::js::iso_string;
 use kit_store::questions::js::{utf16_len, utf16_prefix};
 use kit_store::tickets::md_body::{append_under_section, stamp};
-use regex::Regex;
 use serde_json::{json, Value};
 
 use crate::item_file::{find, find_with_front, read, write};
@@ -16,8 +13,6 @@ use crate::pattern::pattern;
 
 const INLINE_UNITS: usize = 200;
 const HEAD_UNITS: usize = 120;
-
-static LINE: LazyLock<Regex> = LazyLock::new(|| kit_store::js::regex(&format!(r"^[-*]\s*\[([^\]]+)\]\s*\(comment\)\s*@([\w-]+):[ \t]*({DOT}*)$")));
 
 /// The names a text calls with `@`, each once.
 pub fn mentions(text: &str) -> Vec<String> {
@@ -32,7 +27,7 @@ pub fn mentions(text: &str) -> Vec<String> {
 
 /// When each comment was made, oldest first: comment 1 is the first.
 pub fn times(body: &str) -> Vec<String> {
-    body.split('\n').filter_map(|line| LINE.captures(line)).map(|found| trim(&found[1]).replacen(' ', "T", 1)).collect()
+    parse_comments(body).into_iter().map(|one| one.ts.replacen(' ', "T", 1)).collect()
 }
 
 pub struct Added {
@@ -118,5 +113,11 @@ mod tests {
         assert!(second.is_long && second.body.contains("@bob: line one (full comment #2 in ## Notes)"));
         assert!(second.body.contains("### comment #2 [2026-01-02 03:05] @bob\nline one\nline two @ann"));
         assert_eq!(times(&second.body), ["2026-01-02T03:04", "2026-01-02T03:05"]);
+    }
+
+    #[test]
+    fn comments_count_whatever_ends_their_lines() {
+        let body = "\n## History\r\n- [2026-01-01 00:00] (comment) @ann: one\r\n- [2026-01-01 00:01] (comment) @ann: two\n";
+        assert_eq!((times(body).len(), add(body, "bob", "three", "2026-01-02 03:04").number), (2, 3));
     }
 }

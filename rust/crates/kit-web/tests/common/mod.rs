@@ -117,11 +117,18 @@ impl Store {
     }
 
     pub fn serve(&self) -> Served {
-        let env = self.env();
-        let kit_root = self.path("kit");
-        fs::create_dir_all(&kit_root).unwrap();
-        fs::create_dir_all(self.base.join("cache")).unwrap();
-        hydrate(&env, &kit_root, &Wanted::default()).unwrap();
+        self.fill();
+        self.serve_unfilled()
+    }
+
+    /// Reads the stores into the database.
+    pub fn fill(&self) {
+        fs::create_dir_all(self.base.join("kit")).unwrap();
+        hydrate(&self.env(), &self.path("kit"), &Wanted::default()).unwrap();
+    }
+
+    pub fn serve_unfilled(&self) -> Served {
+        let (env, kit_root) = (self.env(), self.path("kit"));
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let web = Web::start(Settings { env, kit_root, page: Some(self.path("page")), started_at: "2026-12-30T00:00:00.000Z".into() }, listener).unwrap();

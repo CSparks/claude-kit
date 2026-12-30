@@ -105,6 +105,42 @@ fn a_comment_reaches_whom_it_calls_until_it_is_read() {
 }
 
 #[test]
+fn stores_that_were_not_read_yet_are_said_to_be_so_and_not_shown_as_empty() {
+    let store = Store::new("unread");
+    let served = store.serve_unfilled();
+    let asked = |path: &str| served.client.get(path);
+    // As a first read that is under way leaves it: the tables stand, and none of the stores is in them.
+    store.fill();
+    let unread = |is_unread: bool| {
+        let sql = if is_unread { "UPDATE meta SET key = 'kept' WHERE key = 'hydrated_at'" } else { "UPDATE meta SET key = 'hydrated_at' WHERE key = 'kept'" };
+        assert_eq!(rusqlite::Connection::open(store.path("cache/workflow.db")).unwrap().execute(sql, []).unwrap(), 1);
+    };
+    unread(true);
+    for path in ["/api/projects", "/api/waiting", "/api/mentions", TICKETS] {
+        let answer = asked(path);
+        assert_eq!(answer.refused(), (503, "warming".into()), "{path}");
+        assert!(answer.head.contains("retry-after"));
+    }
+    assert_eq!((asked("/health").data()["cacheFresh"].clone(), asked("/api/questions/counts").status), (json!(false), 200));
+    unread(false);
+    assert_eq!((asked("/api/projects").status, asked("/health").data()["cacheFresh"].clone()), (200, json!(true)));
+}
+
+#[test]
+fn a_comment_whose_line_ends_in_two_characters_is_one_too() {
+    let store = Store::new("ends");
+    let file = "repos/fixture-proj/.ai/tickets/TST-T001-seed.md";
+    let text = store.read(file) + "- [2026-07-24 09:00] (comment) @claude: one for @ann\r\n- [2026-07-24 09:01] (comment) @claude: two for @ann\n";
+    store.write(file, &text);
+    let served = store.serve();
+    let refs = column(&served.client.get("/api/mentions?project=TST").data()["mentions"], "ref");
+    assert_eq!(refs, ["TST-T001#2", "TST-T001#1"]);
+    assert_eq!(served.client.post("/api/mentions/ack", json!({ "projectKey": "TST", "ref": refs[0] })).data()["already"], false);
+    let after = served.client.get("/api/mentions?project=TST").data();
+    assert_eq!((&after["mentions"][0]["ref"], &after["mentions"][0]["excerpt"], &after["unreadCount"]), (&json!("TST-T001#1"), &json!("one for @ann"), &json!(1)));
+}
+
+#[test]
 fn a_move_keeps_every_refusal_of_the_command() {
     let store = Store::new("moves");
     let served = store.serve();
