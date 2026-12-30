@@ -242,6 +242,7 @@ fn a_replaced_service_keeps_a_waiting_edit_to_its_end() {
         machine.wait_for(|_| (told("start").len() == 2).then_some(()));
         assert!(restart(&machine, &new, &[]).status.success());
         machine.wait_for(|_| (status_of(&first, "GET", "/health", &first.token) == LEAVING).then_some(()));
+        assert!(first.is_proved() && !first.answers(), "it proves itself, so a stop may be sent to it, and takes no event");
         assert_eq!(status_of(&first, "POST", "/cancel/lands", "wrong"), 403);
         assert_eq!(status_of(&first, "POST", "/cancel/stops", &first.token), 200, "a service that leaves still hears of a stop");
         let answer = stopped.join().unwrap();

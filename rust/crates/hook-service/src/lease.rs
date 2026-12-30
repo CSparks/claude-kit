@@ -43,6 +43,8 @@ const HEALTH_WAIT: Duration = Duration::from_secs(20);
 /// A copy that did not take over is not tried again before this.
 const REFUSED_FOR: Duration = Duration::from_secs(60 * 60);
 
+const SERVING: u16 = 200;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lease {
     pub pid: u32,
@@ -53,14 +55,22 @@ pub struct Lease {
 }
 
 impl Lease {
-    /// True when its service answers and proves itself. The port may be another program's by now: it gets no token.
+    /// The status its service gives its health with, None when what answers does not prove itself. The port may be another
+    /// program's by now: it gets no token.
+    fn health(&self) -> Option<u16> {
+        let nonce = proof::random().ok()?;
+        let (status, text) = http::send(self.port, "GET", "/health", &[(NONCE_HEADER, &nonce)], "", HEALTH_WAIT).ok()?;
+        (proof::open(&self.token, &nonce, &text)?["pid"] == self.pid).then_some(status)
+    }
+
+    /// True when its service proves itself and takes events.
     pub fn answers(&self) -> bool {
-        let said = || {
-            let nonce = proof::random().ok()?;
-            let (_, text) = http::send(self.port, "GET", "/health", &[(NONCE_HEADER, &nonce)], "", HEALTH_WAIT).ok()?;
-            Some(proof::open(&self.token, &nonce, &text)?["pid"] == self.pid)
-        };
-        said() == Some(true)
+        self.health() == Some(SERVING)
+    }
+
+    /// True when its service proves itself, one that is leaving too.
+    pub fn is_proved(&self) -> bool {
+        self.health().is_some()
     }
 }
 

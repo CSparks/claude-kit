@@ -130,7 +130,7 @@ impl Server {
         if !matches!(asked, Asked::Health) && !same(head.header(TOKEN_HEADER), &self.token) {
             return Err(refusal(403, "refused"));
         }
-        if !matches!(asked, Asked::Stop(_) | Asked::Hold | Asked::Share(_)) && self.leaving.load(Ordering::SeqCst) {
+        if !matches!(asked, Asked::Health | Asked::Stop(_) | Asked::Hold | Asked::Share(_)) && self.leaving.load(Ordering::SeqCst) {
             return Err(refusal(503, "leaving"));
         }
         if head.path.starts_with(ENDED) && !self.calls().contains(head.header(CALL_HEADER)) {
@@ -157,8 +157,10 @@ impl Server {
         calls.insert(id.to_string());
     }
 
+    /// Proved while it is leaving too, with the status of that: what stops a call may then be sent to it.
     fn health(&self) -> Reply {
-        Reply::new(200, json!({ "pid": std::process::id(), "root": self.host.kit_root, "abandoned": self.host.runner.abandoned() }))
+        let status = if self.leaving.load(Ordering::SeqCst) { 503 } else { 200 };
+        Reply::new(status,json!({ "pid": std::process::id(), "root": self.host.kit_root, "abandoned": self.host.runner.abandoned() }))
     }
 
     fn serve(&self, stream: TcpStream, deadline: Instant, unproved: Counted) -> io::Result<()> {

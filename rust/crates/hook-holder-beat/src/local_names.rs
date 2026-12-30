@@ -5,6 +5,7 @@
 //! brackets do not pair.
 
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use kit_broker::rust_modules::code_only;
 use regex::Regex;
@@ -39,17 +40,33 @@ struct Source<'a> {
     blocks: Vec<Block>,
 }
 
+/// A pattern that holds the name looked for.
 fn pattern(source: &str) -> Option<Regex> {
     Regex::new(source).ok()
 }
 
+fn fixed(source: &str) -> Regex {
+    Regex::new(source).unwrap_or_else(|error| unreachable!("fixed pattern: {error}"))
+}
+
+static FUNCTION: LazyLock<Regex> = LazyLock::new(|| fixed(r"\bfn\s+\w+"));
+static MODULE: LazyLock<Regex> = LazyLock::new(|| fixed(r"\bmod\s+\w+\s*$"));
+static MEMBERS: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:^|[\s\]])(?:impl|trait)\b"));
+/// What opens a block of its own inside a condition.
+static INNER: LazyLock<Regex> = LazyLock::new(|| fixed(r"\b(?:match|if|loop|unsafe)\b"));
+static LET: LazyLock<Regex> = LazyLock::new(|| fixed(r"\blet\s"));
+static CONDITION: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:\b(?:if|while)|&&)$"));
+static FOR: LazyLock<Regex> = LazyLock::new(|| fixed(r"\bfor\s+([^{};]*?)\s+in\b"));
+static CLOSURE: LazyLock<Regex> = LazyLock::new(|| fixed(r"(?:[(,=;{>]|\bmove|\breturn)\s*\|([^|{};]*)\|"));
+/// What follows a name that is a module's.
+static PATH: LazyLock<Regex> = LazyLock::new(|| fixed(r"^\s*::\s*[A-Za-z_{*]"));
+
 fn kind_of(head: &str) -> Kind {
-    let is = |source: &str| pattern(source).is_some_and(|found| found.is_match(head));
-    if is(r"\bfn\s+\w") {
+    if FUNCTION.is_match(head) {
         Kind::Function
-    } else if is(r"\bmod\s+\w+\s*$") {
+    } else if MODULE.is_match(head) {
         Kind::Module
-    } else if is(r"(?:^|[\s\]])(?:impl|trait)\b") {
+    } else if MEMBERS.is_match(head) {
         Kind::Members
     } else {
         Kind::Other
@@ -114,7 +131,7 @@ impl Source<'_> {
     /// Whether the pattern in `range` binds the name.
     fn binds(&self, range: &Range<usize>) -> bool {
         let text = &self.code[range.clone()];
-        !text.contains('{') && pattern(&format!(r"(?:^|[^:.\w]|[^:]:)\s*\b{}\s*(?:$|[,)\]@|])", self.name)).is_some_and(|found| found.is_match(text))
+        text.contains(self.name) && !text.contains('{') && pattern(&format!(r"(?:^|[^:.\w]|[^:]:)\s*\b{}\s*(?:$|[,)\]@|])", self.name)).is_some_and(|found| found.is_match(text))
     }
 
     /// The patterns of a parameter list, without their types.
@@ -132,7 +149,7 @@ impl Source<'_> {
     /// The parameter list of the function a block's head declares.
     fn parameter_list(&self, head: &Range<usize>) -> Option<Range<usize>> {
         let text = &self.code[head.clone()];
-        let start = head.start + pattern(r"\bfn\s+\w+")?.find(text)?.end();
+        let start = head.start + FUNCTION.find(text)?.end();
         let bytes = self.code.as_bytes();
         let mut generics = 0usize;
         for at in start..head.end {
@@ -150,7 +167,7 @@ impl Source<'_> {
     fn body_after(&self, from: usize) -> Option<Range<usize>> {
         let open = end_of(self.code, from, |bytes, at| bytes[at] == b'{');
         let block = self.blocks.iter().find(|block| block.open == open)?;
-        (!pattern(r"\b(?:match|if|loop|unsafe)\b")?.is_match(&self.code[from..open])).then_some(block.open..block.close)
+        (!INNER.is_match(&self.code[from..open])).then_some(block.open..block.close)
     }
 
     /// The items of the name declared inside a block, which all of that block sees.
@@ -167,10 +184,10 @@ impl Source<'_> {
     /// Each pattern that binds the name to a variable, and where the variable is seen.
     fn variables(&self) -> Option<Vec<(Range<usize>, Range<usize>)>> {
         let mut found = Vec::new();
-        for start in pattern(r"\blet\s")?.find_iter(self.code) {
+        for start in LET.find_iter(self.code) {
             let bound = start.end()..end_of(self.code, start.end(), |bytes, at| is_type_colon(bytes, at) || matches!(bytes[at], b'=' | b';'));
             let before = self.code[..start.start()].trim_end();
-            let seen = if pattern(r"(?:\b(?:if|while)|&&)$")?.is_match(before) {
+            let seen = if CONDITION.is_match(before) {
                 self.body_after(bound.end)
             } else {
                 // The value of a `let` does not see its variable.
@@ -179,7 +196,7 @@ impl Source<'_> {
             };
             found.extend(seen.map(|seen| (bound, seen)));
         }
-        for start in pattern(r"\bfor\s+([^{};]*?)\s+in\b")?.captures_iter(self.code) {
+        for start in FOR.captures_iter(self.code) {
             let (whole, bound) = (start.get(0)?, start.get(1)?);
             found.extend(self.body_after(whole.end()).map(|seen| (bound.range(), seen)));
         }
@@ -187,7 +204,7 @@ impl Source<'_> {
             let bound = self.parameter_list(&block.head).map(|list| self.parameters(list)).unwrap_or_default();
             found.extend(bound.into_iter().map(|bound| (bound, block.open..block.close)));
         }
-        for start in pattern(r"(?:[(,=;{>]|\bmove|\breturn)\s*\|([^|{};]*)\|")?.captures_iter(self.code) {
+        for start in CLOSURE.captures_iter(self.code) {
             let (whole, bound) = (start.get(0)?, start.get(1)?);
             let body = whole.end()..end_of(self.code, whole.end(), |bytes, at| matches!(bytes[at], b',' | b';'));
             found.extend(self.parameters(bound.range()).into_iter().map(|bound| (bound, body.clone())));
@@ -207,6 +224,9 @@ impl Source<'_> {
 /// `text` with every mention of `name` that means something local written over, each line where it was. `function`: the item
 /// looked for is one, so a variable can take its name, and `name::other` is a module's.
 pub(crate) fn without_local(text: &str, name: &str, function: bool) -> String {
+    if !text.contains(name) {
+        return text.to_string();
+    }
     let code = code_only(text);
     let Some(blocks) = blocks(&code) else { return text.to_string() };
     let source = Source { code: &code, name, blocks };
@@ -216,11 +236,11 @@ pub(crate) fn without_local(text: &str, name: &str, function: bool) -> String {
             scopes.extend([bound, seen].map(|range| Scope { range, variable: true }));
         }
     }
-    let (Some(mention), Some(module)) = (pattern(&format!(r"\b{name}\b")), pattern(r"^\s*::\s*[A-Za-z_{*]")) else { return text.to_string() };
+    let Some(mention) = pattern(&format!(r"\b{name}\b")) else { return text.to_string() };
     let mut out = text.to_string();
     for found in mention.find_iter(&code) {
         let pathed = code[..found.start()].trim_end().ends_with("::");
-        let is_module = function && module.is_match(&code[found.end()..]);
+        let is_module = function && PATH.is_match(&code[found.end()..]);
         if is_module || (!pathed && scopes.iter().any(|scope| source.is_seen(scope, found.start()))) {
             out.replace_range(found.range(), &"_".repeat(found.len()));
         }

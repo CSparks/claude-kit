@@ -106,7 +106,7 @@ fn stop(place: &Place, id: &str) {
 /// One proved answer to a request without a body, the one way a token is sent from here. The port of a lease may be another
 /// program's by now, so whatever listens there first proves without the token that it is the one the lease names.
 fn post(lease: &Lease, path: &str) -> io::Result<Value> {
-    if !lease.answers() {
+    if !lease.is_proved() {
         return Err(io::Error::other(format!("process {} of the kit does not answer on port {}", lease.pid, lease.port)));
     }
     let nonce = proof::random()?;
