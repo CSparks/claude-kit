@@ -107,10 +107,10 @@ maintainer took out gets one in `RETIRED`.
 the copy's `bin/`; with one missing, `current` does not move. Nor does it when the export's `hooks/hooks.json` has no call
 judged, or names a file the export does not hold.
 
-There are two publishers, and `scripts/publish-runtime` starts one of them: scripts/runtime-publish.mjs of the checkout, or, with
-`CLAUDE_KIT_PUBLISH=rust`, `kit publish` of the published copy (`kit-publish`). They keep the same folder in the same form and hold
-the same lock, so either can go back from what the other published. `kit publish` is always the one published last: a change of it
-takes effect one publish later. Where the two differ, the Rust one keeps more: a copy a program was started from through a link, a
+There are two publishers, and `scripts/publish-runtime` starts one of them: `kit publish` of the published copy (`kit-publish`), or,
+with `CLAUDE_KIT_PUBLISH=node`, scripts/runtime-publish.mjs of the checkout, the way back and the way in on a machine without a
+published kit. They keep the same folder in the same form and hold the same lock, so either can go back from what the other
+published. `kit publish` is always the one published last: a change of it takes effect one publish later. Where the two differ, the Rust one keeps more: a copy a program was started from through a link, a
 copy with an open file, and every copy while the project registry or the running processes cannot be read. Every delete goes through
 `kit_base::guarded_delete`. `kit-publish/tests/beside_the_script.rs` runs both side by side; with
 `KIT_PUBLISH_COPY_OF=<runtime folder>` it starts from copies of that folder, which takes minutes.

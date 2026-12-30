@@ -1,15 +1,15 @@
 #!/bin/sh
 # What the npm scripts publish:runtime, publish:back, publish:followup and service:restart start, always for this checkout.
-# Runs this checkout's scripts; CLAUDE_KIT_PUBLISH=rust runs the program of the published kit instead (KIT-T2574), and
-# refuses when the published kit does not hold it yet.
+# Runs `kit publish` of the published kit, and refuses when that holds none. CLAUDE_KIT_PUBLISH=node runs this checkout's
+# scripts instead, the way back and the way in on a machine without a published kit (KIT-T2574).
 here="$(cd "$(dirname "$0")" && pwd)"
-if [ "$CLAUDE_KIT_PUBLISH" = rust ]; then
-  current="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current"
-  for program in "$current/bin/kit.exe" "$current/bin/kit"; do
-    if [ -x "$program" ] && [ -d "$current/rust/crates/kit-publish" ]; then exec "$program" publish --repo "$here/.." "$@"; fi
-  done
-  echo "publish-runtime: CLAUDE_KIT_PUBLISH=rust, but $current holds no publisher in Rust; nothing was done" >&2
-  exit 1
+if [ "$CLAUDE_KIT_PUBLISH" = node ]; then
+  if [ "$1" = --restart-service ]; then exec node "$here/publish-service.mjs"; fi
+  exec node "$here/runtime-publish.mjs" "$@"
 fi
-if [ "$1" = --restart-service ]; then exec node "$here/publish-service.mjs"; fi
-exec node "$here/runtime-publish.mjs" "$@"
+current="${CLAUDE_KIT_RUNTIME:-${CLAUDE_HOME:-$HOME/.claude}/claude-kit-runtime}/current"
+for program in "$current/bin/kit.exe" "$current/bin/kit"; do
+  if [ -x "$program" ] && [ -d "$current/rust/crates/kit-publish" ]; then exec "$program" publish --repo "$here/.." "$@"; fi
+done
+echo "publish-runtime: $current holds no publisher; nothing was done. CLAUDE_KIT_PUBLISH=node runs the one of this checkout" >&2
+exit 1

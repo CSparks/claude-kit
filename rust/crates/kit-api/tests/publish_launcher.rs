@@ -1,5 +1,5 @@
-//! `npm run publish:runtime` and its three siblings start the checkout's scripts, and with `CLAUDE_KIT_PUBLISH=rust` the
-//! published program, through the shell npm takes by itself and through `sh`. All in a checkout and a runtime of the test's own.
+//! `npm run publish:runtime` and its three siblings start the published program, and with `CLAUDE_KIT_PUBLISH=node` the
+//! checkout's scripts, through the shell npm takes by itself and through `sh`. All in a checkout and a runtime of the test's own.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,8 +50,8 @@ impl Checkout {
         command.current_dir(self.0.join("check out")).env("CLAUDE_KIT_RUNTIME", self.0.join("run time")).env("CLAUDE_KIT_REGISTRY", self.0.join("none.json"));
         command.env("CLAUDE_KIT_HOOK_SERVICE_DIR", self.0.join("service")).env("HOME", &self.0).env("USERPROFILE", &self.0);
         command.env("GIT_CEILING_DIRECTORIES", &self.0).env_remove("CLAUDE_HOME").env_remove("CLAUDE_KIT_PUBLISH");
-        if by_program {
-            command.env("CLAUDE_KIT_PUBLISH", "rust");
+        if !by_program {
+            command.env("CLAUDE_KIT_PUBLISH", "node");
         }
         let ran = command.output().unwrap();
         let said = [ran.stdout, ran.stderr].concat();
@@ -70,7 +70,7 @@ fn sh() -> Option<&'static str> {
 }
 
 #[test]
-fn the_npm_scripts_reach_the_checkouts_scripts_and_the_program_when_told_to() {
+fn the_npm_scripts_reach_the_program_and_the_checkouts_scripts_when_told_to() {
     let package = std::fs::read_to_string(Path::new(KIT).join("package.json")).unwrap();
     for (name, line) in SCRIPTS {
         assert!(package.contains(&format!("\"{name}\": \"{line}\"")), "{name} of the kit is another line");
@@ -84,7 +84,7 @@ fn the_npm_scripts_reach_the_checkouts_scripts_and_the_program_when_told_to() {
         assert_eq!(ran(&["publish:followup", "--", "abc"]), (Some(3), "runtime-publish.mjs --followup|abc".to_string()), "{shell:?}");
         assert!(matches!(ran(&["service:restart"]), (Some(4), said) if said.starts_with("publish-service.mjs")), "{shell:?}");
         let (code, said) = checkout.npm(*shell, true, &["publish:runtime"]);
-        assert!(code == Some(1) && said.ends_with("holds no publisher in Rust; nothing was done"), "{shell:?}: {code:?} {said}");
+        assert!(code == Some(1) && said.contains("holds no publisher; nothing was done"), "{shell:?}: {code:?} {said}");
     }
     checkout.publish_program();
     for shell in &shells {
